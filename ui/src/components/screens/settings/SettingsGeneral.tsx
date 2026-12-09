@@ -421,9 +421,6 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
             </Button>
           </SetRow>
         )}
-        {/* 关闭日志写盘 → sing-box log.disabled（builder/log.rs:37,51；运行中保存由
-            runtime/proxy.rs:4874-4878 重启生效）。归在隐私块，并保留实时日志/诊断失效这一必要代价；
-            省去实现细节与重复解释，避免单行说明膨胀。 */}
         <SetRow
           label={t('settings.advanced.disableLogFile')}
           tip={t('settings.advanced.disableLogFileDescFull')}

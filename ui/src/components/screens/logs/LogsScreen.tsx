@@ -22,16 +22,15 @@ import { ConnectionDockCommands, type ConnectionDockDismiss } from '../connectio
  *  - 级别：app-store 原子 patch 写 config.logLevel（核记录 + 视图显示同一级别，无独立视图侧级别）。
  *    后端经 commands/config::broadcast_config_changed → logging::set_level 即刻改 max_level，而**内核日志
  *    也由同一个 max_level 在客户端筛**（proxy.rs 的核日志 relay 订阅管理 API `SubscribeLog`，该流恒
- *    全级别）⇒ 本页两侧日志与受管落盘改完即刻跟上。仍需重启内核的只有 pre-ready/helper stderr 级别。
+ *    全级别）⇒ 本页两侧日志与受管落盘跟随应用侧级别。
  *  - 会话诊断：后端进程态 `logs:setDiagnostic` 临时把 app sink + sing-box 实时 relay 抬到 DEBUG，
  *    不写 config、不重启核；页面卸载不误关，应用退出后状态自然消失。pre-ready/helper stderr 级别
- *    仍由内核状态标签如实显示（管理 API 没有 setter，不能伪装成已改变）。
+ *    仍由内核状态标签显示实际读回值。
  *  - 核在跑的真实级别：api.logs.runtimeLevel（管理 API `GetDefaultLogLevel`）→ `.log-core-lvl` 徽标。
  *    分段控件显示的是**我写下的值**，这颗徽标显示的是**核此刻实际在用的值**。
  *    **它管的是核 pre-ready/helper stderr 的默认级别**；本页显示和受管实时日志不受它影响
  *    （两者恒按分段控件选的级别在客户端筛）。
- *    与控件相同、核未运行或首次读取中均不占位置；仅不一致或读取失败时显示，成因二分
- *    （暂存未应用 / 核没重启）见 runtime-level.ts。
+ *    与控件相同、核未运行或首次读取中均不占位置。仅不一致或读取失败时显示。
  *  - 来源：后端 logging.rs::ui_source 把 target 归一为 'sing-box' | 'app'（裸 log::info! 默认 target
  *    是 Rust 模块路径，不归一则「应用」筛选恒空）
  *  - follow：暂停时缓冲新行入 pendingRef，恢复回填（对齐原型 logPending + updateLogPausedLabel）；
@@ -209,20 +208,18 @@ export function LogsScreen() {
   };
   /**
    * 核在跑的真实级别徽标（纯投影）。第三参取**盘上**那份 logLevel（非 staged 合并值），
-   * 用来区分「改动还在暂存区」与「已落盘但核没重启」—— 两者补救动作不同。
-   * 不变量与方向性见 runtime-level.ts。
+   * 用来区分「所选级别尚未保存」与「读回级别不一致」。
    */
   const runtimeView = runtimeLevelView(runtimeLevel, level, diskConfig?.logLevel ?? null);
   /**
-   * 徽标浮窗按分叉成因分文案（补救动作不同：应用+重启 / 只需重启）。
    * 写成三元而非 `t(\`logs.coreLevelDrift.${d}\`)` 是**故意的**：i18n-coverage 的 G6b
    * （声明而无消费点 = 死键）只认静态字面量键，拼出来的键会让这两条被判成死键。
    */
   const coreLevelTip =
     runtimeView.kind === 'known' && runtimeView.drift === 'unsaved'
       ? t('logs.coreLevelDriftUnsaved')
-      : runtimeView.kind === 'known' && runtimeView.drift === 'coreRestart'
-        ? t('logs.coreLevelDriftRestart')
+      : runtimeView.kind === 'known' && runtimeView.drift === 'mismatch'
+        ? t('logs.coreLevelDriftMismatch')
         : t('logs.coreLevelHint');
   /** 相同、未运行与读取中的状态都不占工具栏；只有不一致或读取失败才需要用户注意。 */
   const runtimeLevelNotice =

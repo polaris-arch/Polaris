@@ -472,7 +472,7 @@ export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false }:
       {backendReplacement && isIOS && <div className="card-sub">{t('ts.switchAccountNote')}</div>}
       {loginConnectionProgressKey(progress?.phase) && <div className="card-sub" role="status">{t(loginConnectionProgressKey(progress?.phase)!)}</div>}
       {progress?.phase === 'authorized' && <div className="card-sub" role="status">{t('ts.authorizationComplete')}</div>}
-      {progress?.phase === 'mainCore' && <div className="card-sub" role="status">{t(progress.reason === 'configurationPending' ? 'ts.loginInMainCoreNeedsRestart' : 'ts.mainCoreAwaitingAuthorization')}</div>}
+      {progress?.phase === 'mainCore' && <div className="card-sub" role="status">{t(progress.reason === 'configurationPending' ? 'ts.loginInMainCoreConfigPending' : 'ts.mainCoreAwaitingAuthorization')}</div>}
       {mode === 'authkey' && progress && loginAttemptActive(progress.phase) && !loginConnectionProgressKey(progress.phase) && <div className="card-sub" role="status">{t('ts.authorizing')}</div>}
       {mode === 'authkey' && loginTimedOut && <div className="dlg-err" role="alert">{t(saved ? 'ts.authorizationIncomplete' : 'ts.nodeSaveFailed')} {t(loginFailureReasonKey(progress?.reason))}</div>}
       {mode === 'browser' ? (

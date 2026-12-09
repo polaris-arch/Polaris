@@ -1532,6 +1532,7 @@ const TRAY_SLOT: Record<
   'tray.noNode': 'STATUS_SUB',
   // `.tray-note`（11px，break-word，高度自适应）
   'tray.fakeIpAutoEnabled': 'NOTE',
+  'tray.reconnectScheduled': 'NOTE',
   'tray.noTestableNodes': 'NOTE',
   'tray.checkingUpdate': 'NOTE',
   'tray.switchPending': 'NOTE',

@@ -670,8 +670,8 @@ export function MobileConnectionsScreen(): ReactElement {
   const coreLevelHint =
     runtimeView.kind === 'known' && runtimeView.drift === 'unsaved'
       ? tr('logs.coreLevelDriftUnsaved')
-      : runtimeView.kind === 'known' && runtimeView.drift === 'coreRestart'
-        ? tr('logs.coreLevelDriftRestart')
+      : runtimeView.kind === 'known' && runtimeView.drift === 'mismatch'
+        ? tr('logs.coreLevelDriftMismatch')
         : tr('logs.coreLevelHint');
   const coreLevelNotice =
     runtimeView.kind === 'known' && runtimeView.drift

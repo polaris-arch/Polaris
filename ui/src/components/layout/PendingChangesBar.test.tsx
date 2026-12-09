@@ -46,7 +46,7 @@ vi.mock('react', async original => ({
     });
   },
 }));
-vi.mock('react-i18next', async () => {
+vi.mock('react-i18next', async (importOriginal) => {
   const { default: { home, logs } } = await import('@/i18n/locales/en-US.json');
   const messages: Record<string, string> = {
     'home.pendingSavedChanges': home.pendingSavedChanges,
@@ -60,7 +60,7 @@ vi.mock('react-i18next', async () => {
   };
   const t = (key: string, values?: Record<string, string | number>) =>
     messages[key]?.replace(/{{(\w+)}}/g, (_, field: string) => String(values?.[field])) ?? key;
-  return { useTranslation: () => ({ t }) };
+  return { ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t }) };
 });
 vi.mock('@/lib/confirm-twice', () => ({
   useConfirmTwice: () => ({

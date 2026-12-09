@@ -611,7 +611,7 @@ export default function TrayMenu() {
         if (!current()) return;
         const guidance = pendingApply || status === 'needsManual'
           ? t('tray.manageInMain')
-          : autoRebuilt === true ? t('tray.autoRebuilt') : undefined;
+          : autoRebuilt === true ? t('tray.reconnectScheduled') : undefined;
         const feedback = [correction, guidance].filter(Boolean).join(' ');
         if (feedback) {
           setNotice(feedback);

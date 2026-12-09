@@ -3,7 +3,7 @@
  *
  *  1. 读不到绝不回落成某个具体级别；
  *  2. 任一方向不同都明示待同步，不把真实滞后吞成「无后果」；
- *  3. 成因二分（暂存未应用 ↔ 核没重启）按**盘上值**判，因为两者补救动作不同。
+ *  3. 有磁盘值可证实的未保存与一般读回差异分别呈现。
  *
  * 变异锁（逐条实测转红）见文件末尾清单。
  */
@@ -51,15 +51,15 @@ describe('双向一致性', () => {
     expect(runtimeLevelView({ level: 'info', reason: null }, 'debug', 'debug')).toEqual({
       kind: 'known',
       level: 'info',
-      drift: 'coreRestart',
+      drift: 'mismatch',
     });
   });
 
-  it('核比控件更啰嗦（刚把级别调低、核未重启）→ 仍报待同步', () => {
+  it('核比控件更啰嗦→ 仍报待同步', () => {
     expect(runtimeLevelView({ level: 'debug', reason: null }, 'error', 'error')).toEqual({
       kind: 'known',
       level: 'debug',
-      drift: 'coreRestart',
+      drift: 'mismatch',
     });
   });
 
@@ -67,12 +67,12 @@ describe('双向一致性', () => {
     expect(runtimeLevelView({ level: 'warn', reason: null }, 'info', 'info')).toEqual({
       kind: 'known',
       level: 'warn',
-      drift: 'coreRestart',
+      drift: 'mismatch',
     });
   });
 });
 
-/** 不变量 3：补救动作不同（应用+重启 ↔ 只需重启），故不能合并成一个 boolean。 */
+/** 不变量 3：只有已知磁盘值与所选不同才报告未保存。 */
 describe('成因分流', () => {
   it('盘上仍是旧值 → unsaved（改动还在暂存区）', () => {
     expect(runtimeLevelView({ level: 'info', reason: null }, 'debug', 'info')).toEqual({
@@ -82,19 +82,19 @@ describe('成因分流', () => {
     });
   });
 
-  it('盘上已是新值 → coreRestart（落盘了，核没重启）', () => {
+  it('盘上已是新值 → mismatch（实际读回级别不同）', () => {
     expect(runtimeLevelView({ level: 'info', reason: null }, 'debug', 'debug')).toEqual({
       kind: 'known',
       level: 'info',
-      drift: 'coreRestart',
+      drift: 'mismatch',
     });
   });
 
-  it('盘上值还没水合 → coreRestart，不猜成 unsaved', () => {
+  it('盘上值还没水合 → mismatch，不猜成 unsaved', () => {
     expect(runtimeLevelView({ level: 'info', reason: null }, 'debug', null)).toEqual({
       kind: 'known',
       level: 'info',
-      drift: 'coreRestart',
+      drift: 'mismatch',
     });
   });
 });
@@ -105,7 +105,7 @@ describe('未知级别名', () => {
     expect(runtimeLevelView({ level: 'trace', reason: null }, 'debug', 'debug')).toEqual({
       kind: 'known',
       level: 'trace',
-      drift: 'coreRestart',
+      drift: 'mismatch',
     });
   });
 
@@ -113,7 +113,7 @@ describe('未知级别名', () => {
     expect(runtimeLevelView({ level: 'verbose', reason: null }, 'info', 'info')).toEqual({
       kind: 'known',
       level: 'verbose',
-      drift: 'coreRestart',
+      drift: 'mismatch',
     });
   });
 });
@@ -122,7 +122,7 @@ describe('未知级别名', () => {
  * 变异锁（逐条实测转红）：
  *  · `level === null` 那支改成 `{ kind:'known', level: shown, drift:null }` → never_falls_back_* 两条红。
  *  · `driftOf` 对「核更啰嗦」特判返 null →「核比控件更啰嗦」+「trace」两条红。
- *  · `pendingCause` 恒返 'coreRestart' → 「盘上仍是旧值 → unsaved」红。
+ *  · `pendingCause` 恒返 'mismatch' → 「盘上仍是旧值 → unsaved」红。
  *  · `pendingCause` 的 `savedLevel !== null` 去掉（未水合时当成 unsaved）→ 「盘上值还没水合」红。
  *  · 未知级别名那支改成 `return null` → 「完全认不出的级别名」红。
  */

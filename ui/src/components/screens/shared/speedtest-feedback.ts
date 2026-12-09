@@ -67,23 +67,7 @@ export function speedTestErrorMessage(err: unknown, t: TFunction): string {
 /**
  * 本波「请求了但没测」的节点 → 提示文案；全测到则返 null（不打扰）。
  *
- * # 两类缺席**分开报**，不再合计（2026-07-31 修）
- *
- * 后端把它们分成两个键，因为它们是不同的物理事实、有**不同的修法**：
- *  - `notInPool`（`commands/speedtest.rs::partition_pool`）= 不在**运行核**的测速池里（订阅新增/改址后
- *    没重启核 ⇒ 其出站 tag 不是 `probe-selector-k` 成员）→ 修法是重启内核纳入；
- *  - `tsNotReady`（同文件 `partition_ts_not_ready`，判据 `ts_node_ready`）= 协议为 tailscale 但**尚未登录
- *    就绪**。此时运行核对该出口已让位直连（`login_fallback`），测它量到的是直连 RTT ⇒ 波前缺席 →
- *    修法是**去登录那个节点**。
- *
- * 合计成一条会把 TS 未登录说成「未入运行核测速池，重启内核后纳入」—— 用户照着去重启内核，重启完照旧，
- * 因为真正缺的是登录。本函数此前正是这么写的（连带一条注释断言 `tsNotReady` 判据「至今未接线、
- * `run_pool_speed_test` 恒返空数组」，那已不成立：`server_speed_test` 在
- * `commands/speedtest.rs` 里以 `ts_pending` 实参喂进 `partition_pool`，该列表在真机上非空）。
- *
- * 两类并存 → 两句都报（只报一半会让用户按错误的修法折腾，与后端 `zero_testable_envelope` 的
- * 「每一类非零的数都报」同口径）。`dirty`（已编辑未生效）后端另有独立键，渲染端尚未接线 ——
- * 同一事实由 Home 的「N 项待应用」操作条承载，故非静默，登记为已知残留。
+ * 分别报告运行核测速池缺席、Tailscale 登录未就绪与系统接口限制，沿用后端分类。
  */
 export function notInPoolMessage(
   r: Pick<SpeedTestInvokeResult, 'notInPool' | 'tsNotReady' | 'systemInterfaceBlocked'>,

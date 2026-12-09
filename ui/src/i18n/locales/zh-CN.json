@@ -258,8 +258,8 @@
     "coreLevelPending": "内核 {{level}} · 待同步",
     "coreLevelUnavailable": "读不到内核级别",
     "coreLevelHint": "内核当前启动诊断输出的实际级别；本页实时流与受管日志按页面级别筛选。",
-    "coreLevelDriftUnsaved": "级别改动尚未应用，内核启动诊断仍使用旧级别。应用并重启内核后同步。",
-    "coreLevelDriftRestart": "内核启动诊断仍使用旧级别；重启内核后同步。本页实时流与受管日志不受影响。",
+    "coreLevelDriftUnsaved": "所选日志级别尚未保存。",
+    "coreLevelDriftMismatch": "内核当前诊断级别与所选级别不一致。本页实时流与受管日志按页面级别筛选。",
     "sourceLabel": "来源",
     "levelAria": "日志显示级别",
     "sourceAria": "日志来源",
@@ -578,7 +578,7 @@
     "stagedConflictTitle": "保存冲突",
     "stagedOnlyBadge": "待保存",
     "stagedOnlyBlocked": "该项还没保存到配置文件，此操作要保存后才能进行。点条上的「保存」后再试",
-    "stagedOnlyHint": "尚未保存到配置文件：内核还看不到它，节点也暂时不能被选为出口。点条上的「保存」后生效。",
+    "stagedOnlyHint": "这项改动尚未保存。请先选择「保存」。",
     "stagedRuleOrder": "调整规则顺序",
     "stagedSetting": "修改设置 · {{key}}",
     "statusConnected": "已连接",
@@ -915,9 +915,9 @@
       "officialDashboardDesc": "在应用内打开 sing-box 面板；内核运行时自动连接"
     },
     "proxyMode": {
-      "confirmTitle": "确认切换代理模式",
-      "confirmDesc": "切换接管方式将立即应用，期间可能重启代理并短暂断开当前连接。",
-      "confirmPendingNote": "另有已保存、尚未应用的改动将一并生效。",
+      "confirmTitle": "确认切换接管方式",
+      "confirmDesc": "确认后将保存接管方式并尝试应用。应用时可能重启代理，短暂中断当前连接。",
+      "confirmPendingNote": "也会尝试应用其他已保存的待应用改动。",
       "confirmBtn": "确认切换",
       "failUpdate": "保存设置失败",
       "fakeIpAutoEnabled": "已随 TUN 模式自动启用 FakeIP（推荐）。可在 设置 → DNS 中关闭"
@@ -967,7 +967,7 @@
       },
       "autoSwitchNode": "节点故障自动切换",
       "autoSwitchNodeDesc": "当前节点检测到故障时自动切到可用节点。只走内网的组网节点不参与判定——没有可替代的节点，不会被自动切走。",
-      "disableLogFileDescFull": "关闭磁盘日志后，实时日志与日志诊断不可用；崩溃检测仍可用。运行中需保存后点“立即应用”；未运行时下次连接生效。",
+      "disableLogFileDescFull": "关闭磁盘日志后，实时日志与日志诊断不可用。崩溃检测仍可用。",
       "lanGatewayPrerequisite": "已设置路由型 MAC 过滤时，若确认 TUN 所需的 IP 转发未开启，则仅接管本机；无法确认时拒绝启动或应用。Polaris 不修改 IP 转发。短名解析无需路由器模式。",
       "lanShortNameHint": "短名解析不需要将本机设为路由器。",
       "lanGateway": "局域网网关",
@@ -2508,7 +2508,7 @@
     "speedTestNoActiveExit": "当前出口为直连或未选节点，无可测出站",
     "speedTestOnlyActive": "无法启动其他节点的测速，本次仅可测试当前出口",
     "speedTestSentinelExit": "直连或阻断时不经过代理节点，无法测量节点延迟",
-    "speedTestSkipped": "{{count}} 个节点未纳入本次测速（未入运行核测速池，重启内核后纳入）",
+    "speedTestSkipped": "{{count}} 个节点不在运行内核的测速池中，本次已跳过",
     "speedTestSkippedTsNotReady": "{{count}} 个 Tailscale 节点未纳入本次测速（尚未登录就绪，登录后可测）",
     "speedTestSystemInterfaceRequiresHelper": "这些节点需通过已启动的受管桌面 TUN 主核测速，或先关闭系统接口再进行临时测速。",
     "speedTestSkippedSystemInterface": "{{count}} 个节点未测速：请通过已启动的受管桌面 TUN 主核测速，或先关闭其系统接口。",
@@ -2916,7 +2916,7 @@
     "errControlUrl": "控制服务器 URL 无效",
     "controlUrlLoginHint": "自建控制面（如 headscale）填其地址；留空使用官方 controlplane.tailscale.com。首次登录前就要填对，否则会先向官方控制面认证一次。",
     "authKeySwitchLogoutNote": "已有登录状态：提交将先退出旧账号，再用 Auth Key 登录。",
-    "loginInMainCoreNeedsRestart": "配置已保存，但该节点正在运行中的内核里，需要重启代理后新的认证信息才生效。",
+    "loginInMainCoreConfigPending": "尚未确认运行中的内核正在使用这份登录配置。",
     "authKeyEphemeralHint": "需要临时节点时，请在控制面签发临时 Auth Key。",
     "authKeySaved": "已保存",
     "authKeyNone": "未保存",
@@ -3038,7 +3038,7 @@
     "systemInterfaceSavedManual": "已保存开启 · 手动接管下暂不生效",
     "systemInterfaceSavedWindows": "已保存开启 · Windows 不支持此组网接口",
     "title": "隧道入站连接策略",
-    "pendingApply": "应用更改后才生效；重新应用前仍使用旧策略。",
+    "pendingApply": "在更新生效前，运行中的隧道继续使用当前入站策略。",
     "legacy": "现有行为（未启用本地限制）",
     "block": "拒绝隧道转交的连接",
     "allowlist": "只允许指定连接",
@@ -3333,7 +3333,7 @@
   "mobileMeshInbound": {
     "boundary": "仅限制隧道转交的 TCP/UDP 连接及 DNS 解析。",
     "boundaryTs": "仅限制 Polaris 转交的 TCP/UDP 与 DNS；Tailscale 内置服务仍由 tailnet 权限控制。",
-    "applySummary": "保存后仍需应用更改。"
+    "applySummary": "更新生效前沿用当前策略。"
   },
   "mobileMeshRouteEvidence": {
     "title": "组网网段报告",

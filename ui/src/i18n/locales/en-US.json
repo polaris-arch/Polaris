@@ -258,8 +258,8 @@
     "coreLevelPending": "Core {{level}} · pending",
     "coreLevelUnavailable": "Core level can't be read",
     "coreLevelHint": "The core's current startup diagnostic level. The live stream and managed log follow this page's level.",
-    "coreLevelDriftUnsaved": "The change is not applied yet, so core startup diagnostics still use the old level. Apply it and restart the core to sync.",
-    "coreLevelDriftRestart": "Core startup diagnostics still use the old level. Restart the core to sync; the live stream and managed log are unaffected.",
+    "coreLevelDriftUnsaved": "The selected log level hasn't been saved.",
+    "coreLevelDriftMismatch": "The core's current diagnostic level differs from the selected level. The live stream and managed log follow this page's level.",
     "sourceLabel": "Source",
     "levelAria": "Log Display Level",
     "sourceAria": "Log Source",
@@ -578,7 +578,7 @@
     "stagedConflictTitle": "Save Conflict",
     "stagedOnlyBadge": "Unsaved",
     "stagedOnlyBlocked": "This item has not been saved to the config file yet, so this action cannot run. Press Save on the bar first",
-    "stagedOnlyHint": "Not yet written to the config file: the core cannot see it, and a node cannot be picked as the exit until then. Press Save on the bar to apply.",
+    "stagedOnlyHint": "This change hasn't been saved. Select Save first.",
     "stagedRuleOrder": "Reorder rules",
     "stagedSetting": "Setting changed · {{key}}",
     "statusConnected": "Connected",
@@ -915,9 +915,9 @@
       "officialDashboardDesc": "Open the sing-box dashboard in Polaris; it connects automatically while the core is running"
     },
     "proxyMode": {
-      "confirmTitle": "Confirm Proxy Mode Change",
-      "confirmDesc": "Switching the takeover mode applies it immediately and may restart the proxy, briefly dropping the current connection.",
-      "confirmPendingNote": "Other saved changes that have not been applied yet will take effect at the same time.",
+      "confirmTitle": "Confirm Takeover Mode Change",
+      "confirmDesc": "Polaris will save the takeover mode and try to apply it. This may restart the proxy and briefly interrupt the current connection.",
+      "confirmPendingNote": "Polaris will also try to apply any other saved changes that are still pending.",
       "confirmBtn": "Confirm Switch",
       "failUpdate": "Failed to save settings",
       "fakeIpAutoEnabled": "FakeIP was enabled automatically for TUN mode (recommended). You can turn it off in Settings → DNS"
@@ -967,7 +967,7 @@
       },
       "autoSwitchNode": "Auto-Switch Node on Failure",
       "autoSwitchNodeDesc": "Switches to a working node automatically when the current one is detected as faulty. Intranet-only mesh nodes are excluded: nothing can substitute for them, so they are never switched away.",
-      "disableLogFileDescFull": "Turning off disk logs disables live logs and log diagnostics; crash detection remains available. While connected, save and tap Apply Now; otherwise it takes effect on the next connection.",
+      "disableLogFileDescFull": "Turning off disk logs disables live logs and log diagnostics. Crash detection remains available.",
       "lanGatewayPrerequisite": "With routed MAC filtering configured, if IP forwarding is confirmed off for a required TUN address family, takeover is limited to this device. If forwarding cannot be verified, start or apply is refused. Polaris does not change IP forwarding. Short names work without router mode.",
       "lanShortNameHint": "Local short names work without using this device as a router.",
       "lanGateway": "LAN Gateway",
@@ -2508,7 +2508,7 @@
     "speedTestNoActiveExit": "Current exit is direct or unselected — nothing to test",
     "speedTestOnlyActive": "Testing other nodes could not start; only the current exit can be tested this time",
     "speedTestSentinelExit": "Direct and Block don’t use a proxy node, so there’s no node latency to measure",
-    "speedTestSkipped": "{{count}} node(s) not covered by this test (not in the running core's probe pool — restart the core to include them)",
+    "speedTestSkipped": "Nodes skipped because they are outside the running core's test pool: {{count}}",
     "speedTestSkippedTsNotReady": "{{count}} Tailscale node(s) not covered by this test (not logged in yet — sign in, then test)",
     "speedTestSystemInterfaceRequiresHelper": "These nodes need a managed desktop TUN core that is already running, or their system interfaces must be disabled before a temporary speed test.",
     "speedTestSkippedSystemInterface": "{{count}} node(s) skipped: use an already running managed desktop TUN core, or disable their system interfaces before testing.",
@@ -2916,7 +2916,7 @@
     "errControlUrl": "Invalid control server URL",
     "controlUrlLoginHint": "For a self-hosted control plane (headscale and the like), enter its URL; leave empty to use the official controlplane.tailscale.com. Set this before the first login, otherwise the first authentication goes to the official control plane.",
     "authKeySwitchLogoutNote": "Already signed in: submitting will sign out the old account before logging in with the Auth Key.",
-    "loginInMainCoreNeedsRestart": "Configuration saved, but this node is inside the running core. Restart the proxy for the new credentials to take effect.",
+    "loginInMainCoreConfigPending": "Polaris has yet to confirm that the running core is using these sign-in settings.",
     "authKeyEphemeralHint": "If you need a temporary node, issue an ephemeral Auth Key in your control plane.",
     "authKeySaved": "Saved",
     "authKeyNone": "Not saved",
@@ -3038,7 +3038,7 @@
     "systemInterfaceSavedManual": "Saved as on · Inactive in Manual mode",
     "systemInterfaceSavedWindows": "Saved as on · This mesh interface is unavailable on Windows",
     "title": "Tunnel Inbound Connection Policy",
-    "pendingApply": "Takes effect after changes are applied; the previous policy remains until reapplication.",
+    "pendingApply": "A running tunnel keeps using its current inbound policy until the update takes effect.",
     "legacy": "Existing Behavior (No Local Restriction)",
     "block": "Block Tunnel-Delivered Connections",
     "allowlist": "Allow Specified Connections Only",
@@ -3333,7 +3333,7 @@
   "mobileMeshInbound": {
     "boundary": "Limits only tunnel-forwarded TCP/UDP connections and DNS resolution.",
     "boundaryTs": "Limits only TCP/UDP and DNS forwarded by Polaris; Tailscale built-in services remain governed by tailnet permissions.",
-    "applySummary": "Apply pending changes after saving."
+    "applySummary": "The current policy stays in effect until updated."
   },
   "mobileMeshRouteEvidence": {
     "title": "Mesh Range Report",

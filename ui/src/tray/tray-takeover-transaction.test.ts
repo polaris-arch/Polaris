@@ -58,12 +58,12 @@ describe('takeover tray transaction', () => {
   });
 
   it.each([
-    [{ autoRebuilt: true }, 'tray.autoRebuilt'],
-    [{ corrected: true, autoRebuilt: true }, 'tray.fakeIpAutoEnabled tray.autoRebuilt'],
+    [{ autoRebuilt: true }, 'tray.reconnectScheduled'],
+    [{ corrected: true, autoRebuilt: true }, 'tray.fakeIpAutoEnabled tray.reconnectScheduled'],
     [{ autoRebuilt: true, pendingApply: true }, 'tray.manageInMain'],
     [{ autoRebuilt: true, status: 'needsManual' }, 'tray.manageInMain'],
     [{ autoRebuilt: false }, undefined],
-  ] as const)('shows automatic rebuilding only on a completed receipt (%o)', async (receipt, expected) => {
+  ] as const)('reports a scheduled reconnect unless the receipt needs attention in the main window (%o)', async (receipt, expected) => {
     const { change, hide, notice } = takeoverFixture(vi.fn().mockResolvedValue(receipt), {});
     await change('tun');
     expect(notice.mock.calls).toEqual(expected ? [[expected]] : []);

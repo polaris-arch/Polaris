@@ -965,7 +965,7 @@ describe('⑦ 桌面 data-tip 的落点（IA §4.12）', () => {
   const INDIRECT_TIP_KEYS = [
     'logs.coreLevelHint',
     'logs.coreLevelDriftUnsaved',
-    'logs.coreLevelDriftRestart',
+    'logs.coreLevelDriftMismatch',
   ];
 
   it('逐条有落点：要么移动端复用同一句 key，要么在处置表里登记', () => {

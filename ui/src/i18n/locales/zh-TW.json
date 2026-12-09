@@ -258,8 +258,8 @@
     "coreLevelPending": "核心 {{level}} · 待同步",
     "coreLevelUnavailable": "讀不到核心層級",
     "coreLevelHint": "核心目前啟動診斷輸出的實際層級；本頁即時串流與受管記錄依頁面層級篩選。",
-    "coreLevelDriftUnsaved": "層級變更尚未套用，核心啟動診斷仍使用舊層級。套用並重啟核心後同步。",
-    "coreLevelDriftRestart": "核心啟動診斷仍使用舊層級；重啟核心後同步。本頁即時串流與受管記錄不受影響。",
+    "coreLevelDriftUnsaved": "所選日誌層級尚未儲存。",
+    "coreLevelDriftMismatch": "核心目前的診斷層級與所選層級不一致。本頁即時串流與受管記錄依頁面層級篩選。",
     "sourceLabel": "來源",
     "levelAria": "記錄顯示層級",
     "sourceAria": "記錄來源",
@@ -578,7 +578,7 @@
     "stagedConflictTitle": "儲存衝突",
     "stagedOnlyBadge": "待儲存",
     "stagedOnlyBlocked": "該項尚未儲存到設定檔，此操作要儲存後才能進行。點列上的「儲存」後再試",
-    "stagedOnlyHint": "尚未儲存到設定檔：核心還看不到它，節點也暫時不能被選為出口。點列上的「儲存」後生效。",
+    "stagedOnlyHint": "這項變更尚未儲存。請先選擇「儲存」。",
     "stagedRuleOrder": "調整規則順序",
     "stagedSetting": "修改設定 · {{key}}",
     "statusConnected": "已連線",
@@ -915,9 +915,9 @@
       "officialDashboardDesc": "在應用程式內開啟 sing-box 面板；核心執行時自動連線"
     },
     "proxyMode": {
-      "confirmTitle": "確認切換代理模式",
-      "confirmDesc": "切換接管方式將立即套用，期間可能重新啟動代理並短暫中斷目前連線。",
-      "confirmPendingNote": "另有已儲存、尚未套用的變更將一併生效。",
+      "confirmTitle": "確認切換接管方式",
+      "confirmDesc": "確認後將儲存接管方式並嘗試套用。套用時可能重新啟動代理，短暫中斷目前連線。",
+      "confirmPendingNote": "也會嘗試套用其他已儲存的待套用變更。",
       "confirmBtn": "確認切換",
       "failUpdate": "儲存設定失敗",
       "fakeIpAutoEnabled": "已隨 TUN 模式自動啟用 FakeIP（建議）。可在 設定 → DNS 中關閉"
@@ -967,7 +967,7 @@
       },
       "autoSwitchNode": "節點故障自動切換",
       "autoSwitchNodeDesc": "目前節點偵測到故障時自動切到可用節點。只走內網的組網節點不參與判定——沒有可替代的節點，不會被自動切走。",
-      "disableLogFileDescFull": "關閉磁碟日誌後，即時日誌與日誌診斷將無法使用；崩潰偵測仍可使用。執行中需儲存後點「立即套用」；未執行時下次連線生效。",
+      "disableLogFileDescFull": "關閉磁碟日誌後，即時日誌與日誌診斷將無法使用。崩潰偵測仍可使用。",
       "lanGatewayPrerequisite": "如已設定路由型 MAC 篩選，確認 TUN 所需的 IP 轉送未開啟時，只接管本機；無法確認時拒絕啟動或套用。Polaris 不修改 IP 轉送。短名解析無需路由器模式。",
       "lanShortNameHint": "短名解析不需要將本機設為路由器。",
       "lanGateway": "區域網閘道",
@@ -2508,7 +2508,7 @@
     "speedTestNoActiveExit": "目前出口為直連或未選節點，無可測出站",
     "speedTestOnlyActive": "無法啟動其他節點的測速，本次僅可測試目前出口",
     "speedTestSentinelExit": "直連或阻斷時不經過代理節點，無法測量節點延遲",
-    "speedTestSkipped": "{{count}} 個節點未納入本次測速（未進入執行核心測速池，重啟核心後納入）",
+    "speedTestSkipped": "{{count}} 個節點不在執行中核心的測速池內，本次已略過",
     "speedTestSkippedTsNotReady": "{{count}} 個 Tailscale 節點未納入本次測速（尚未登入就緒，登入後可測）",
     "speedTestSystemInterfaceRequiresHelper": "這些節點需透過已啟動的受管桌面 TUN 主核心測速，或先關閉系統介面再進行臨時測速。",
     "speedTestSkippedSystemInterface": "{{count}} 個節點未測速：請透過已啟動的受管桌面 TUN 主核心測速，或先關閉其系統介面。",
@@ -2916,7 +2916,7 @@
     "errControlUrl": "控制伺服器 URL 無效",
     "controlUrlLoginHint": "自建控制平面（如 headscale）填其位址；留空使用官方 controlplane.tailscale.com。首次登入前就要填對，否則會先向官方控制平面認證一次。",
     "authKeySwitchLogoutNote": "已有登入狀態：提交將先登出舊帳號，再用 Auth Key 登入。",
-    "loginInMainCoreNeedsRestart": "設定已儲存，但該節點正在執行中的核心裡，需要重新啟動代理後新的認證資訊才會生效。",
+    "loginInMainCoreConfigPending": "尚未確認執行中的核心正在使用這份登入設定。",
     "authKeyEphemeralHint": "需要臨時節點時，請在控制面簽發臨時 Auth Key。",
     "authKeySaved": "已儲存",
     "authKeyNone": "未儲存",
@@ -3038,7 +3038,7 @@
     "systemInterfaceSavedManual": "已儲存啟用 · 手動接管下暫不生效",
     "systemInterfaceSavedWindows": "已儲存啟用 · Windows 不支援此組網介面",
     "title": "隧道入站連線策略",
-    "pendingApply": "套用變更後才生效；重新套用前仍使用舊策略。",
+    "pendingApply": "更新生效前，執行中的隧道會繼續使用目前的入站策略。",
     "legacy": "既有行為（未啟用本機限制）",
     "block": "拒絕隧道轉交的連線",
     "allowlist": "僅允許指定連線",
@@ -3333,7 +3333,7 @@
   "mobileMeshInbound": {
     "boundary": "僅限制隧道轉交的 TCP/UDP 連線及 DNS 解析。",
     "boundaryTs": "僅限制 Polaris 轉交的 TCP/UDP 與 DNS；Tailscale 內建服務仍由 tailnet 權限控制。",
-    "applySummary": "儲存後仍需套用變更。"
+    "applySummary": "更新生效前沿用目前的策略。"
   },
   "mobileMeshRouteEvidence": {
     "title": "組網網段報告",
