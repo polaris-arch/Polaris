@@ -7616,7 +7616,8 @@ impl ProxyRuntime {
                 || pending.system_tailscale_changed
                 || self.scoped_exit_pending(pending.generation)
             {
-                self.reconcile_emitted_exit_route(pending.generation).await;
+                self.reconcile_emitted_exit_route_then_probe(pending.generation, false)
+                    .await;
                 if self.core_generation() != pending.generation {
                     return self.committed_runtime_without_publication(
                         pending,
@@ -7846,7 +7847,8 @@ impl ProxyRuntime {
         if self.scoped_exit_pending(pending.generation) {
             // A NoOp Plan can still have unfinished native route work. Use
             // the just-published projection, so a retry cannot reselect an old exit.
-            self.reconcile_emitted_exit_route(pending.generation).await;
+            self.reconcile_emitted_exit_route_then_probe(pending.generation, false)
+                .await;
             #[cfg(target_os = "macos")]
             if self.core_generation() != pending.generation {
                 return RuntimeApplyResult::status("conflict");
@@ -8000,7 +8002,8 @@ impl ProxyRuntime {
                                     .emitted_exit_route_config()
                                     .is_some_and(|(_, tag)| tag.is_none()))
                         {
-                            me.reconcile_emitted_exit_route(generation).await;
+                            me.reconcile_emitted_exit_route_then_probe(generation, false)
+                                .await;
                         }
                     }
                     if scope.is_empty() {

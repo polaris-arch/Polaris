@@ -332,6 +332,7 @@ async fn ts_tunnel_ready_invalidates_unlock_and_refreshes_exit_ip_once() {
     }));
     // 选中出口 = 那个 TS 节点（触发点只关心**选中**出口：别的端点就绪不换我的出口 IP）。
     *rt.current_config.write().unwrap() = Some(serde_json::json!({ "selectedServerId": "srv-ts" }));
+    rt.status.write().unwrap().running = true;
     let tag_to_id = BTreeMap::from([("mesh-01".to_string(), "srv-ts".to_string())]);
     let frame = |state: &str| daemon::TailscaleStatusUpdate {
         endpoints: vec![daemon::TailscaleEndpointStatus {
@@ -426,6 +427,28 @@ async fn ts_tunnel_ready_invalidates_unlock_and_refreshes_exit_ip_once() {
         "端点消失后再回到 Running = 新的上升沿，须重探（出口在这期间确实换过）"
     );
     assert_eq!(inval.lock().unwrap().len(), 2, "同上：解锁快照同样须作废");
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let generation = rt.gate.generation();
+        let token = admit_ts_relay_fixture(&rt, &tag_to_id);
+        rt.apply_ts_status_frame(
+            &daemon::TailscaleStatusUpdate { endpoints: vec![] },
+            &tag_to_id,
+            generation,
+            token,
+        );
+        *rt.scoped_exit_unconfirmed.lock().unwrap() = Some(generation);
+        rt.ts_exit_recovering.store(true, Ordering::SeqCst);
+        rt.apply_ts_status_frame(&frame("Running"), &tag_to_id, generation, token);
+
+        assert!(rt.ts_exit_recover_pending.swap(false, Ordering::SeqCst));
+        assert_eq!(inval.lock().unwrap().len(), 3);
+        assert_eq!(*refreshes.lock().unwrap(), vec![true, true]);
+        rt.apply_ts_status_frame(&frame("Running"), &tag_to_id, generation, token);
+        assert!(!rt.ts_exit_recover_pending.load(Ordering::SeqCst));
+        assert_eq!(inval.lock().unwrap().len(), 3);
+    }
 }
 
 /// `endpoint_tag_to_id` = `build_id_to_tag_map` 的逆（tag→id）。打断（tuple 反了 → id→tag）→ 查 tag 取不到 → 转红。
@@ -659,7 +682,7 @@ async fn ts_exit_none_to_blocked_marks_terminal_state_and_invalidates_with_flag(
     save_ts_runtime_fixture(&rt, &ts_exit_config(None));
     seed_ts_frame(&rt, vec![]);
 
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
 
     assert_eq!(
         *marks.lock().unwrap(),
@@ -689,9 +712,9 @@ async fn ts_exit_same_state_frames_never_re_fire() {
     save_ts_runtime_fixture(&rt, &ts_exit_config(None));
     seed_ts_frame(&rt, vec![]);
 
-    rt.reconcile_ts_exit_block(rt.gate.generation());
-    rt.reconcile_ts_exit_block(rt.gate.generation());
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
 
     assert_eq!(marks.lock().unwrap().len(), 1, "同态帧不得重复落终态");
     assert_eq!(inval.lock().unwrap().len(), 1, "同态帧不得重复失效解锁");
@@ -710,10 +733,10 @@ async fn ts_exit_reason_change_is_a_transition_too() {
     };
     // ① exit peer 离线
     seed_ts_frame(&rt, vec![ts_peer("exit-host", "100.64.0.5", false, true)]);
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
     // ② 同一 peer 上线但未广告出口 → 原因变了
     seed_ts_frame(&rt, vec![ts_peer("exit-host", "100.64.0.5", true, false)]);
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
 
     assert_eq!(
         *marks.lock().unwrap(),
@@ -744,14 +767,14 @@ async fn ts_exit_blocked_to_none_runs_recovery_leg_not_a_bare_reprobe() {
     };
     // ① 无效（peer 离线）
     seed_ts_frame(&rt, vec![ts_peer("exit-host", "100.64.0.5", false, true)]);
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
     assert_eq!(marks.lock().unwrap().len(), 1);
     inval.lock().unwrap().clear();
 
     // ② 恢复有效（peer 上线且广告出口）。预置「恢复腿在飞」→ 本次只记 pending，不 spawn。
     rt.ts_exit_recovering.store(true, Ordering::SeqCst);
     seed_ts_frame(&rt, vec![ts_peer("exit-host", "100.64.0.5", true, true)]);
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), true);
 
     assert!(
         rt.ts_exit_recover_pending.load(Ordering::SeqCst),
@@ -911,7 +934,11 @@ async fn superseded_recovery_leg_must_not_reprobe_a_dead_core() {
         refreshes.lock().unwrap().is_empty(),
         "被接管的旧腿不得以「代理在跑」语义重探：它会对着已死的核探，并后发覆盖停核腿的 refresh(false)"
     );
+    rt.ts_exit_recover_once(rt.gate.generation()).await;
+    assert!(refreshes.lock().unwrap().is_empty(), "停机世代不得重探");
+
     // 正向对照：当权者仍必须跑完三步（守卫不得退化成「谁都不跑」）。
+    rt.status.write().unwrap().running = true;
     rt.ts_exit_recover_once(rt.gate.generation()).await;
     assert_eq!(
         *refreshes.lock().unwrap(),
@@ -941,7 +968,7 @@ async fn a_superseded_frame_must_not_poison_the_next_session_reconcile_cache() {
     rt.reset_ts_exit_block_state();
 
     // 旧世代的在飞帧此刻才跑到对账尾部。
-    rt.reconcile_ts_exit_block(stale);
+    rt.reconcile_ts_exit_block(stale, false);
 
     assert!(
         marks.lock().unwrap().is_empty(),
@@ -952,7 +979,7 @@ async fn a_superseded_frame_must_not_poison_the_next_session_reconcile_cache() {
         "② 残留的 Some(reason) 会让新会话同因 blocked 的首帧被同态早退吞掉 ⇒ 终态永不落"
     );
     // 正向对照：新会话的帧照常落终态。
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
     assert_eq!(marks.lock().unwrap().len(), 1, "新会话必须能正常落终态");
 }
 
@@ -965,7 +992,7 @@ async fn a_superseded_frame_must_not_poison_the_next_session_reconcile_cache() {
 fn reconcile_generation_guard_is_inside_the_cache_lock() {
     let seg = method_body(
         &module_code("runtime/proxy"),
-        "    pub(super) fn reconcile_ts_exit_block(self: &Arc<Self>, my_gen: u64) {",
+        "    pub(super) fn reconcile_ts_exit_block(self: &Arc<Self>, my_gen: u64, became_ready: bool) {",
     );
     let lock_at = seg
         .find("self.last_ts_exit_block.lock()")
@@ -984,9 +1011,7 @@ fn reconcile_generation_guard_is_inside_the_cache_lock() {
 
 /// **R2 恢复腿单轮**跑完三步后必须以「重探」收尾（顺序的可观测末端）。
 ///
-/// 核未运行 ⇒ `reapply_ts_exit_node` 守卫链在第一道就返 false（零 gRPC、零网络）、
-/// `exit_route_reassert` 在测试构造的 `enabled=false` op 下诚实 no-op（零 `ip`/`route` 进程）——
-/// 本测因此**绝不碰宿主网络**，却仍能证明整轮跑到了尾。
+/// 端口为 0，恢复不发 gRPC。桌面先以缺失已发配置测试确认失败，再以手动模式测试无需系统路由。
 ///
 /// **变异锁**：删掉末尾的 `schedule_exit_ip_refresh` → 空转红；把它挪到 reapply 之前 → 顺序守卫
 /// （`ts_exit_recover_once_order_is_reapply_reassert_refresh`）转红。
@@ -995,8 +1020,30 @@ async fn ts_exit_recover_once_ends_with_a_reprobe() {
     let (rt, _dir, _inval, refreshes, _marks) = test_runtime_r2();
     save_ts_runtime_fixture(&rt, &ts_exit_config(Some("exit-host")));
     *rt.current_config.write().unwrap() = Some(ts_exit_config(Some("exit-host")));
+    let generation = rt.gate.generation();
+    rt.status.write().unwrap().running = true;
 
-    rt.ts_exit_recover_once(rt.gate.generation()).await;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        *rt.scoped_exit_unconfirmed.lock().unwrap() = Some(generation);
+        rt.ts_exit_recover_once(generation).await;
+        assert!(rt.scoped_exit_pending(generation));
+        assert!(refreshes.lock().unwrap().is_empty());
+        *rt.switch_snapshot.write().unwrap() = Some(SwitchSnapshot::default());
+        assert!(
+            rt.reconcile_emitted_exit_route_then_probe(generation, false)
+                .await
+        );
+        assert!(
+            rt.reconcile_emitted_exit_route_then_probe(generation, false)
+                .await
+        );
+        assert_eq!(*refreshes.lock().unwrap(), [true]);
+        refreshes.lock().unwrap().clear();
+    }
+
+    rt.ts_exit_recover_once(generation).await;
+    assert!(!rt.scoped_exit_pending(generation));
 
     assert_eq!(
         *refreshes.lock().unwrap(),
@@ -1063,31 +1110,37 @@ fn periodic_legs_read_config_by_projection_not_full_clone() {
 
 #[test]
 fn ts_exit_recover_once_order_is_reapply_reassert_refresh() {
+    let source = module_code("runtime/proxy");
     let seg = method_body(
-        &module_code("runtime/proxy"),
+        &source,
         "    pub(super) async fn ts_exit_recover_once(&self, my_gen: u64) {",
     );
     let reapply = seg
         .find("self.reapply_ts_exit_node().await")
-        .expect("① 热重设");
+        .expect("热重设");
     let reassert = seg
-        .find("self.reconcile_emitted_exit_route(my_gen).await")
-        .expect("② 重申出口路由");
-    let refresh = seg
-        .find("self.schedule_exit_ip_refresh(true);")
-        .expect("③ 重探");
-    assert!(
-        reapply < reassert && reassert < refresh,
-        "恢复腿必须按 reapply → reassert → refresh 排列：先修核内 exit_node 与 System 路由，最后才探——\
-             顺序换了就是「对着恢复前的出口重探」，与不修一样"
-    );
-    // 世代守卫（#2）也归本段守：三步之间隔着 gRPC 往返与最长 18s 的路由手术，只在入口判一次等于没判。
+        .find("self.reconcile_emitted_exit_route_then_probe(my_gen, true)")
+        .expect("确认路由并重探");
+    assert!(reapply < reassert);
     assert_eq!(
         seg.matches("if self.gate.generation() != my_gen {").count(),
-        3,
-        "恢复腿必须在**每步之前**比对世代（3 处）：少一处就漏掉「停核卡 18s / 旧配置重装路由 / \
-             对死核重探」三条后果里的一条"
+        2
     );
+
+    let confirmation = method_body(
+        &source,
+        "    pub(super) async fn reconcile_emitted_exit_route_then_probe(",
+    );
+    let receipt = confirmation
+        .find("if !self.reconcile_emitted_exit_route(generation).await {")
+        .expect("确认路由");
+    let generation = confirmation
+        .find("self.gate.generation() != generation")
+        .expect("发布前复核世代");
+    let refresh = confirmation
+        .find("self.schedule_exit_ip_refresh(true);")
+        .expect("重探");
+    assert!(receipt < generation && generation < refresh);
 }
 
 /// **R1 热重设的守卫链**：核未运行 → 一律跳过（返 false），**零 gRPC 连接**（本机零网络的前提）。
@@ -1157,7 +1210,7 @@ async fn reset_clears_the_reconcile_cache_but_never_the_single_flight_token() {
     let (rt, _dir, _inval, _refreshes, marks) = test_runtime_r2();
     save_ts_runtime_fixture(&rt, &ts_exit_config(None));
     seed_ts_frame(&rt, vec![]);
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
     assert_eq!(marks.lock().unwrap().len(), 1);
     // 造出「旧会话的恢复腿仍在飞、且期间又记下一条边沿」的现场。
     assert!(rt.begin_ts_exit_recovery(), "首次抢占");
@@ -1166,7 +1219,7 @@ async fn reset_clears_the_reconcile_cache_but_never_the_single_flight_token() {
     rt.reset_ts_exit_block_state();
 
     // ① 复位后同一无效态必须能**重新**触发（会话起点语义）。
-    rt.reconcile_ts_exit_block(rt.gate.generation());
+    rt.reconcile_ts_exit_block(rt.gate.generation(), false);
     assert_eq!(
         marks.lock().unwrap().len(),
         2,
@@ -1188,14 +1241,15 @@ async fn reset_clears_the_reconcile_cache_but_never_the_single_flight_token() {
 ///
 /// 喂一帧真 proto 更新（选中 TS 出口无 exit_node ⇒ NoExitDevice）→ 终态必须被落下。
 ///
-/// **变异锁**：删掉 `apply_ts_status_frame` 尾部的 `self.reconcile_ts_exit_block(my_gen);` → marks 空 → 转红。
+/// **变异锁**：删掉 `apply_ts_status_frame` 的出口对账调用 → marks 空 → 转红。
 /// 这正是「逻辑在、接线不在」那类缺陷的守卫（本仓已栽过一次：`exit_route_reassert` 挂着
 /// `#[allow(dead_code)]` 全仓零调用点）。
 #[tokio::test]
 async fn ts_status_frame_drives_the_exit_block_reconcile() {
     use polaris_singbox_grpc::daemon;
-    let (rt, _dir, _inval, _refreshes, marks) = test_runtime_r2();
+    let (rt, _dir, inval, refreshes, marks) = test_runtime_r2();
     save_ts_runtime_fixture(&rt, &ts_exit_config(None));
+    rt.status.write().unwrap().running = true;
     let tag_to_id = BTreeMap::from([("组网出口".to_string(), "ts1".to_string())]);
     let update = daemon::TailscaleStatusUpdate {
         endpoints: vec![daemon::TailscaleEndpointStatus {
@@ -1222,6 +1276,8 @@ async fn ts_status_frame_drives_the_exit_block_reconcile() {
         vec!["ts-no-exit-device".to_string()],
         "STATUS 帧尾必须跑翻转对账，否则推侧整条腿是死代码（拉侧只在用户点检测那刻求值）"
     );
+    assert_eq!(*inval.lock().unwrap(), vec![(true, true)]);
+    assert!(refreshes.lock().unwrap().is_empty());
 }
 
 // TS-01: custody comes from the Ready applied instance, never from the status-frame cache.

@@ -7131,10 +7131,12 @@ async fn continuation_runs_strictly_after_reassert_puts() {
 
 #[tokio::test]
 async fn tun_reassert_releases_the_settle_gate_when_correction_finishes() {
-    for (platform, mode) in [
-        (Platform::Android, "systemProxy"),
-        (Platform::Ios, "tun"),
-        (Platform::Linux, "tun"),
+    for (platform, mode, route_pending) in [
+        (Platform::Android, "systemProxy", false),
+        (Platform::Ios, "tun", false),
+        (Platform::Linux, "tun", false),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        (Platform::Linux, "tun", true),
     ] {
         let (rt, _dir) = test_runtime_on(platform);
         mark_running(&rt);
@@ -7145,10 +7147,16 @@ async fn tun_reassert_releases_the_settle_gate_when_correction_finishes() {
             ..Default::default()
         });
         let invalidations = Arc::new(Mutex::new(Vec::new()));
+        let refreshes: ExitIpRefreshes = Arc::new(Mutex::new(Vec::new()));
         rt.set_error_emitter(Box::new(RecordingErrorEmitter {
             unlock_invalidations: Arc::clone(&invalidations),
+            exit_ip_refreshes: Arc::clone(&refreshes),
             ..Default::default()
         }));
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if route_pending {
+            *rt.scoped_exit_unconfirmed.lock().unwrap() = Some(rt.gate.generation());
+        }
         let mut cfg = reassert_config("node-a");
         cfg["proxyModeType"] = serde_json::json!(mode);
         let epoch = rt.network_settle.settled_epoch().unwrap();
@@ -7165,6 +7173,10 @@ async fn tun_reassert_releases_the_settle_gate_when_correction_finishes() {
             .expect("selector correction releases the settle gate");
         assert_eq!(sink.calls(), [("proxy-selector".into(), "A".into())]);
         assert_eq!(*invalidations.lock().unwrap(), [(true, false)]);
+        assert_eq!(
+            *refreshes.lock().unwrap(),
+            if route_pending { vec![] } else { vec![true] }
+        );
         assert_eq!(
             rt.network_settle.settled_epoch(),
             Some(epoch + 1),

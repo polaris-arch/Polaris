@@ -1124,6 +1124,33 @@ impl ProxyRuntime {
         }
     }
 
+    /// Recovering the selected TS exit needs a fresh probe. Ordinary retries only probe
+    /// if they settle a pending route, since the original change deferred its probe.
+    pub(super) async fn reconcile_emitted_exit_route_then_probe(
+        &self,
+        generation: u64,
+        exit_recovered: bool,
+    ) -> bool {
+        let should_probe = exit_recovered || self.scoped_exit_pending(generation);
+        if !self.reconcile_emitted_exit_route(generation).await {
+            return false;
+        }
+        if !should_probe {
+            return true;
+        }
+        let _publication = self.gate.lock_generation_publication();
+        if self.gate.generation() != generation
+            || !self.status().running
+            || self.scoped_exit_pending(generation)
+        {
+            return false;
+        }
+        if self.selected_ts_exit_block().is_none() {
+            self.schedule_exit_ip_refresh(true);
+        }
+        true
+    }
+
     pub(super) fn scoped_exit_pending(&self, generation: u64) -> bool {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {

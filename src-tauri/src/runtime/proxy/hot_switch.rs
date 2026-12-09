@@ -1893,7 +1893,9 @@ impl ProxyRuntime {
                 .await;
                 #[cfg(target_os = "macos")]
                 if self.scoped_exit_pending(switch_generation)
-                    && !self.reconcile_emitted_exit_route(switch_generation).await
+                    && !self
+                        .reconcile_emitted_exit_route_then_probe(switch_generation, false)
+                        .await
                 {
                     return SwitchOutcome::Pending;
                 }
@@ -2334,8 +2336,8 @@ impl ProxyRuntime {
                         self.invalidate_unlock_cache(true, false);
                         // 同理（上游「节点热切换」触发点）：热切换换掉的正是出口本身 ⇒ 状态栏 IP + 旗面
                         // + 伴测延迟全部作废，须重探。留着旧值 = 用上一个出口冒充当前出口。
-                        self.schedule_exit_ip_refresh(true);
                         if scoped_exit_confirmed {
+                            self.schedule_exit_ip_refresh(true);
                             SwitchOutcome::HotSwitched
                         } else {
                             SwitchOutcome::Pending
@@ -2415,7 +2417,9 @@ impl ProxyRuntime {
                 }
                 #[cfg(target_os = "macos")]
                 if self.scoped_exit_pending(switch_generation)
-                    && !self.reconcile_emitted_exit_route(switch_generation).await
+                    && !self
+                        .reconcile_emitted_exit_route_then_probe(switch_generation, false)
+                        .await
                 {
                     return SwitchOutcome::Pending;
                 }
@@ -2602,12 +2606,14 @@ impl ProxyRuntime {
 
         self.commit_applied(&reconciled_runtime);
         self.selector_reconcile.clear_required();
-        self.reconcile_emitted_exit_route(generation).await;
+        let scoped_exit_confirmed = self.reconcile_emitted_exit_route(generation).await;
         if !self.selector_operation_is_current(generation, intent_generation) {
             return SelectorReconcileOutcome::Superseded;
         }
         self.invalidate_unlock_cache(true, false);
-        self.schedule_exit_ip_refresh(true);
+        if scoped_exit_confirmed {
+            self.schedule_exit_ip_refresh(true);
+        }
         self.reconcile_login_fallback_locked(&switch_guard).await;
         if !self.selector_operation_is_current(generation, intent_generation) {
             return SelectorReconcileOutcome::Superseded;
@@ -3235,7 +3241,7 @@ impl ProxyRuntime {
         // A Stop may claim while the invalidation callback runs.
         self.invalidate_unlock_cache(true, false);
         let _publication = self.gate.lock_generation_publication();
-        if self.gate.generation() == my_gen {
+        if self.gate.generation() == my_gen && !self.scoped_exit_pending(my_gen) {
             self.schedule_exit_ip_refresh(true);
         }
     }

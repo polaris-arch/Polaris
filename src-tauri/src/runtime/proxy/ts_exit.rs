@@ -1,8 +1,7 @@
 //! R1/R2 Tailscale 出口域：STATUS relay 帧处理、出口无效直判【翻转对账】、出口恢复腿。
 //!
-//! 本模块并存**两套触发语义，互不化简**：`ts_exit_became_ready` 判 backendState 的**上升沿**
-//! （挡住 relay 每帧退化成轮询），`reconcile_ts_exit_block` 判 `cur != prev` 的**跨态**（同态帧
-//! 零动作）。二者回答的是两个物理问题——隧道通没通 / 出口设备还在不在。
+//! 隧道就绪与出口有效各自按边沿判定。两者在同一帧发生时，统一由 `reconcile_ts_exit_block`
+//! 决定先恢复路由、落无效终态或直接重探。
 //!
 //! 恢复腿的单飞令牌只由 [`TsExitRecoverGuard`] 的 Drop 归还，并在归还时按**当下**核状态补跑被
 //! Drop 窗口丢掉的 `blocked→none` 边沿（见该守卫文档）。
@@ -47,12 +46,10 @@ fn decode_unique_tailscale_status(
 /// 判**上升沿**而非当前值：STATUS relay 每秒量级推帧，稳态 Running 帧若也算「就绪」，出口 IP 重探就成了
 /// 每秒一次的轮询 —— 而本子系统（`commands::misc` 的 ipinfo）的设计前提正是**纯事件驱动、无轮询**。
 ///
-/// 三类不触发，各有理由：
+/// 只有跃迁到 `Running` 才触发：
 /// - `Running → Running`：稳态，出口没换（这条挡住的就是上面那个轮询退化）；
 /// - `None → None` / 任意 → 非 `Running`：选中的不是 TS 节点 / 首帧未到 / 还在登录中，隧道未就绪；
-/// - `None → Running`：**触发**。首帧就是 Running（核起时 TS 已登录且 key 未过期）同样意味着「此刻起
-///   公网经 TS 出口走」，与 `NeedsLogin → Running` 对用户是同一件事。起核腿那次重探跑在核就绪那一刻，
-///   彼时 TS 隧道未必已通 ⇒ 它探到的可能是让位期的直连出口，正需要本触发点纠正。
+/// - `None → Running`：首帧就绪也触发。起核时 TS 隧道未必已通，这一帧让出口在可用后重新确认。
 ///
 /// `expired` 帧已由 [`MeshRuntime::selected_exit_backend_state`](crate::runtime::mesh::MeshRuntime::selected_exit_backend_state)
 /// 投影成 `"NeedsLogin"`，故此处无需再判过期。
@@ -418,21 +415,10 @@ impl ProxyRuntime {
                 emitter.emit_tailscale_status(ev);
             }
         }
-        // 上游 触发点④「TS 隧道就绪」：**只在上升沿**触发，不是每帧（relay 每秒量级推帧，
-        // 稳态 Running 帧若也触发就成了轮询——而本子系统的设计前提是纯事件驱动、无轮询）。
-        if ts_exit_became_ready(before.as_deref(), after.as_deref()) {
-            log::debug!("TS 隧道就绪（{before:?} → Running）→ 失效解锁缓存 + 重探出口 IP");
-            // 新出口上线 ⇒ 解锁快照作废（与起核/热切/停核三点同语义）。
-            self.invalidate_unlock_cache(true, false);
-            // 新出口上线 ⇒ 状态栏出口 IP、两处旗面、伴测延迟全部作废，须重探（等选路收敛 4s）。
-            self.schedule_exit_ip_refresh(true);
-            if self.scoped_exit_pending(my_gen) && self.selected_ts_exit_block().is_none() {
-                self.spawn_ts_exit_recovery();
-            }
-        }
-        // R2：出口无效直判翻转对账（缓存已是本帧最新 → 据最新 peers/loggedIn 判 blocked 跨态）。
-        // 与上面的「隧道就绪」上升沿正交：那条判 backendState（隧道通没通），这条判 exit_node 有没有
-        // （通了也可能出口设备离线/未广告 ⇒ 公网出不去）。上游 同处也是两条并列（:7345-7346）。
+        self.reconcile_ts_exit_block(
+            my_gen,
+            ts_exit_became_ready(before.as_deref(), after.as_deref()),
+        );
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             reconnect_notice_changed |=
@@ -447,7 +433,6 @@ impl ProxyRuntime {
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         self.mobile_tailnet_status_received(my_gen);
-        self.reconcile_ts_exit_block(my_gen);
         true
     }
 
@@ -540,16 +525,15 @@ impl ProxyRuntime {
         }))
     }
 
-    /// **R2 翻转对账**（每帧 STATUS 末尾跑）：仅在 `cur != prev` 的**跨态**动作，同态帧一律早退。
+    /// 在本帧 STATUS 缓存更新后、释放世代发布锁前，统一处理出口跨态和隧道就绪。
     ///
     /// 三分支（上游 `reconcileTsExitBlock` 1:1）：
     /// - `none → blocked`（含 `blocked → blocked'` 原因变更）：出口 IP **不探测直落终态**
     ///   （[`mark_exit_blocked`](Self::mark_exit_blocked)）—— 探测在这种形态下必然打空转，20s 重试预算
     ///   耗尽后仍是 null，用户看到「一直在检测」而不是「出口无效」；同时令解锁快照失效并**带
     ///   `exit_blocked=true`**（渲染端据此复位 idle 而非留着陈旧绿点，R-gate 拦重跑）。
-    /// - `blocked → none`：起**出口恢复腿**（R1 热重设 exit_node → reassert System 路由 → 重探），
-    ///   并令解锁快照失效（有效出口恢复 ⇒ 自动重检，与重探同节奏）。
-    /// - 同态：零动作（relay 每秒量级推帧，level 触发就是每秒一次重探 + 每秒一次解锁失效）。
+    /// - `blocked → none` 或隧道就绪且本世代路由待确认：先恢复出口并核对路由，再重探。
+    /// - 出口可用且隧道刚就绪：令解锁快照失效并直接排一次重探。稳态帧零动作。
     ///
     /// **缓存先于动作更新**：先写 `last_ts_exit_block` 再动作，恢复腿里的 `selected_ts_exit_block()`
     /// 复查读到的才是本次已提交的态。
@@ -564,14 +548,14 @@ impl ProxyRuntime {
     ///
     /// 判据放在 `last_ts_exit_block` 的锁内、而不是函数入口：`reset_ts_exit_block_state` 持的是**同一把**
     /// 锁，故「判世代 + 写缓存」与「bump + 复位」不会交叉；放锁外就还是 check-then-act。
-    pub(super) fn reconcile_ts_exit_block(self: &Arc<Self>, my_gen: u64) {
+    pub(super) fn reconcile_ts_exit_block(self: &Arc<Self>, my_gen: u64, became_ready: bool) {
         let cur = self.selected_ts_exit_block();
         let prev = match self.last_ts_exit_block.lock() {
             Ok(mut g) => {
                 if self.gate.generation() != my_gen {
                     return; // 本帧所属的核会话已被停核/换核/新 start 接管 → 不得写进新会话的缓存
                 }
-                if *g == cur {
+                if *g == cur && !became_ready {
                     return; // 同态 → 零动作（挡住 level 触发退化成每秒轮询）
                 }
                 std::mem::replace(&mut *g, cur)
@@ -580,19 +564,23 @@ impl ProxyRuntime {
             Err(_) => return,
         };
         let running = self.status().running;
-        if let Some(reason) = cur {
-            log::info!("TS 出口直判无效（{prev:?} → {reason}）→ 出口 IP 落终态 + 解锁快照失效");
-            // 跨态即令解锁检测失效（G-flip）。`exit_blocked=true` 是本参数**唯一**的生产真值来源：
-            // 其余三个触发点（起核/停核/热切）传的都是 false。
-            self.invalidate_unlock_cache(running, true);
-            // 出口 IP 腿：无探测直落「出口无效」终态（与 schedule_exit_ip_refresh 互斥的另一条出口）。
-            self.mark_exit_blocked(reason);
-        } else {
-            log::info!("TS 出口恢复有效（{prev:?} → none）→ 热重设 exit_node + 重申路由 + 重探");
-            self.invalidate_unlock_cache(running, false);
-            // 出口 IP 腿：恢复腿内部按「reapply → reassert → refresh」顺序收尾重探（顺序不可换，
-            // 见 ts_exit_recover_once）。
-            self.spawn_ts_exit_recovery();
+        match cur {
+            Some(reason) if cur != prev => {
+                log::info!("TS 出口直判无效（{prev:?} → {reason}）→ 出口 IP 落终态 + 解锁快照失效");
+                self.invalidate_unlock_cache(running, true);
+                self.mark_exit_blocked(reason);
+            }
+            None if running && (prev.is_some() || self.scoped_exit_pending(my_gen)) => {
+                log::info!("TS 出口待恢复（{prev:?}）→ 热重设 exit_node + 确认路由后重探");
+                self.invalidate_unlock_cache(true, false);
+                self.spawn_ts_exit_recovery();
+            }
+            None if running && became_ready => {
+                log::debug!("TS 隧道就绪 → 失效解锁缓存 + 重探出口 IP");
+                self.invalidate_unlock_cache(true, false);
+                self.schedule_exit_ip_refresh(true);
+            }
+            _ => {}
         }
     }
 
@@ -672,9 +660,8 @@ impl ProxyRuntime {
     /// 1. [`reapply_ts_exit_node`](Self::reapply_ts_exit_node)：re-advertise 后运行中的 sing-box **不随
     ///    netmap 重解析 exit_node**（上游 watchState 缺陷）⇒ 不热重设的话，出口在 tailnet 侧已恢复、
     ///    核内部却还指着「已失效」的解析结果，后面两步全白做；
-    /// 2. `reconcile_emitted_exit_route`：补 macOS `resolveIface` 18s 轮询超时那次没装成的 System 出口路由
-    ///    （crate 侧只在「从未装成 / iface 已消失」两种真缺口下动手，不 churn 已存路由）；
-    /// 3. `schedule_exit_ip_refresh`：**最后**才重探——前两步没做完就探，探到的还是恢复前的出口。
+    /// 2. `reconcile_emitted_exit_route_then_probe`：先确认本世代所需的 System 出口路由；
+    /// 3. 路由确认成功且出口仍可用才重探，避免探到恢复前的出口。
     ///
     /// 全程 best-effort、绝不抛：恢复属增益路径，任一步失败都不该污染 STATUS 帧处理或阻断后续轮。
     ///
@@ -710,12 +697,8 @@ impl ProxyRuntime {
         if self.gate.generation() != my_gen {
             return;
         }
-        self.reconcile_emitted_exit_route(my_gen).await;
-        // ③ 之前：`running=true` 语义的重探不得在核已停/已换之后落地（会覆盖停核腿的 refresh(false)）。
-        if self.gate.generation() != my_gen {
-            return;
-        }
-        self.schedule_exit_ip_refresh(true);
+        self.reconcile_emitted_exit_route_then_probe(my_gen, true)
+            .await;
     }
 
     /// **R1 热重设选中 TS 出口的 `exit_node`**（gRPC `SetTailscaleExitNode` → `EditPrefs{ExitNodeID}`，

@@ -532,7 +532,10 @@ impl ProxyRuntime {
             self.invalidate_unlock_cache(true, false);
         }
         if before != status.actual_server_id && status.actual_server_id.is_some() {
-            self.schedule_exit_ip_refresh(true);
+            let _publication = self.gate.lock_generation_publication();
+            if self.gate.generation() == generation && !self.scoped_exit_pending(generation) {
+                self.schedule_exit_ip_refresh(true);
+            }
         }
         self.auto_select_announce();
         Some(revision + 1)
@@ -602,7 +605,8 @@ impl ProxyRuntime {
             if let Ok(groups) = self.native_read_groups(&api).await {
                 self.publish_native_groups(generation, revision, groups);
             }
-            self.reconcile_emitted_exit_route(generation).await;
+            self.reconcile_emitted_exit_route_then_probe(generation, false)
+                .await;
         }
     }
 
@@ -889,7 +893,10 @@ impl ProxyRuntime {
             };
             if !needs_restart {
                 self.selector_reconcile.clear_required();
-                if !self.reconcile_emitted_exit_route(generation).await {
+                if !self
+                    .reconcile_emitted_exit_route_then_probe(generation, false)
+                    .await
+                {
                     apply_outcome = "pending";
                 }
             }
@@ -1260,7 +1267,10 @@ impl ProxyRuntime {
                     self.finish_logical_exit_disconnect(captured, started_generation, generation)
                         .await;
                 }
-                if !self.reconcile_emitted_exit_route(started_generation).await {
+                if !self
+                    .reconcile_emitted_exit_route_then_probe(started_generation, false)
+                    .await
+                {
                     apply_outcome = Some("pending");
                 }
             } else {
@@ -1329,7 +1339,8 @@ impl ProxyRuntime {
             .await;
         if !matches!(outcome, HotSwitchOutcome::Applied { .. }) {
             self.selector_reconcile.mark_required();
-            self.reconcile_emitted_exit_route(generation).await;
+            self.reconcile_emitted_exit_route_then_probe(generation, false)
+                .await;
             return Some(SwitchOutcome::Pending);
         }
         let revision = self.native_observation_revision();
@@ -1365,11 +1376,16 @@ impl ProxyRuntime {
         }
         self.finish_logical_exit_disconnect(captured, generation, intent)
             .await;
-        Some(if self.reconcile_emitted_exit_route(generation).await {
-            SwitchOutcome::HotSwitched
-        } else {
-            SwitchOutcome::Pending
-        })
+        Some(
+            if self
+                .reconcile_emitted_exit_route_then_probe(generation, false)
+                .await
+            {
+                SwitchOutcome::HotSwitched
+            } else {
+                SwitchOutcome::Pending
+            },
+        )
     }
 
     /// Existing daemon URLTest is asynchronous: acknowledgement is not a winner

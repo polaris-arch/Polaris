@@ -689,7 +689,9 @@ impl ProxyRuntime {
                 return AutoHotSwitchOutcome::Superseded;
             }
             self.invalidate_unlock_cache(true, false);
-            self.schedule_exit_ip_refresh(true);
+            if scoped_exit_confirmed {
+                self.schedule_exit_ip_refresh(true);
+            }
             self.reconcile_login_fallback_locked(&switch_guard).await;
             if !self.selector_operation_is_current(generation, intent_generation) {
                 return AutoHotSwitchOutcome::Superseded;

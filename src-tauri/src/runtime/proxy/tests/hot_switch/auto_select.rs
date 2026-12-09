@@ -2476,8 +2476,10 @@ async fn native_manual_sentinels_are_runtime_attested_despite_pending_saved_sele
 async fn native_observation_fences_old_success_failure_and_relay_queue() {
     let (rt, _dir, sink, _) = native_fixture(Some(AutoSelectTarget::Global), false);
     let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let refreshes: ExitIpRefreshes = Arc::new(Mutex::new(Vec::new()));
     rt.set_error_emitter(Box::new(RecordingErrorEmitter {
         auto_select_status: Arc::clone(&events),
+        exit_ip_refreshes: Arc::clone(&refreshes),
         ..Default::default()
     }));
     let generation = rt.core_generation();
@@ -2530,6 +2532,21 @@ async fn native_observation_fences_old_success_failure_and_relay_queue() {
         "rejected frames must not announce stale state"
     );
     assert_eq!(events.lock().unwrap()[0]["actualServerId"], "node-b");
+    assert_eq!(*refreshes.lock().unwrap(), [true]);
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let selector = {
+        *rt.scoped_exit_unconfirmed.lock().unwrap() = Some(generation);
+        let next = rt
+            .publish_native_groups(generation, selector, a.clone())
+            .unwrap();
+        assert_eq!(
+            rt.native_auto_cached_status().actual_server_id.as_deref(),
+            Some("node-a")
+        );
+        assert_eq!(*refreshes.lock().unwrap(), [true]);
+        next
+    };
     rt.bump_generation();
     assert!(rt.publish_native_groups(generation, selector, a).is_none());
     assert_eq!(rt.native_auto_cached_status().actual_server_id, None);
