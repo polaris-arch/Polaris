@@ -377,6 +377,43 @@ it('shows the original named Save once when persistence retry and polling both c
   expect(toast.success).toHaveBeenCalledExactlyOnceWith('Delete rule Example saved');
 });
 
+it('finishes persistence recovery while a scoped exit route still needs Apply', async () => {
+  vi.useFakeTimers();
+  h.app.pendingChanges = { added: [], modified: [], removed: [], restartDeferred: true };
+  const owner = { transactionId: 'save-scoped-exit', runtimeGeneration: 7, selectionIntentGeneration: 9 };
+  h.savedRuntimeApply = { ...owner, ok: true, status: 'hotDurabilityPending',
+    coreState: 'committed', configurationDurable: false, changes: [{ label: 'Change exit node' }] };
+  h.coreRead.mockResolvedValueOnce({ ...owner, ok: false, status: 'unconfirmed',
+    coreState: 'committed', configurationDurable: true, pendingApply: true,
+    reasons: [{ code: 'TAILSCALE_SCOPED_EXIT_UNCONFIRMED', path: 'endpoints.tailscale.scoped_exit' }] });
+  renderBar();
+  button('home.pendingRetryPersistenceBtn');
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(h.coreRead).toHaveBeenCalledExactlyOnceWith(owner.transactionId);
+  expect(h.states[0]).toMatchObject({ phase: 'failed', configurationDurable: true, reconciling: false });
+  expect((h.states[0] as ApplyState).coreRecovery).toBeUndefined();
+  expect(markup()).toContain('home.pendingApplyFailedReason');
+  button('home.pendingRetryBtn');
+  expect(markup()).not.toContain('home.pendingRetryPersistenceBtn');
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it('keeps route work pending after the attributed restart reaches ready', async () => {
+  h.applyNow.mockResolvedValueOnce({ saved: true, ok: true, status: 'applied', applyId: 8, runtimeGeneration: 7 });
+  click('home.pendingApplyBtn');
+  await microtasks();
+  expect(h.states[0]).toMatchObject({ phase: 'applying', applyId: 8 });
+
+  h.app.pendingChanges = { added: [], modified: [], removed: [], restartDeferred: true };
+  h.app.proxyStatus = { running: true, mainGeneration: 8 };
+  const listener = h.lifecycleReady.mock.calls[0][0] as (event: unknown) => void;
+  listener({ kind: 'restart', phase: 'ready', terminal: true, applyId: 8, mainGeneration: 8 });
+  await microtasks();
+  expect(markup()).toContain('home.pendingBarConfigOnly');
+  button('home.pendingApplyBtn');
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
 it('keeps explicit ownership over a previously queued Save with the same selector intent', async () => {
   h.app.proxyStatus = { running: true, mainGeneration: 6 };
   h.savedRuntimeApply = { ok: true, status: 'hotApplied', transactionId: 'queued-save',

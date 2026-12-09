@@ -10,7 +10,7 @@ import type { PendingApplyResult } from '@/contracts/types';
 import { configRejectionText } from '@/domain/action-error-text';
 import type { ProxyErrorTranslate } from '@/domain/proxy-error-text';
 import {
-  applyReceiptState, hasPendingWork, hostEffectsAccepted, mergeNativeRetirements, nativeRetirementDebts, preserveNativeRetirements, runtimeApplyRejectedKey, runtimeApplyConflictKey, runtimePersistenceRecoveryEnded,
+  applyOutcome, applyReceiptState, hasPendingWork, hostEffectsAccepted, mergeNativeRetirements, nativeRetirementDebts, preserveNativeRetirements, runtimeApplyRejectedKey, runtimeApplyConflictKey, runtimePersistenceRecoveryEnded,
   type ApplyState, type RuntimeCoreRecovery,
 } from './pending-bar-logic';
 import { runtimeApplyPollDisposition, runtimeHostPollDisposition, runtimeNativePollDisposition, startRuntimeExecutionPolling } from './runtime-apply-polling';
@@ -257,6 +257,13 @@ export function useRuntimeApplyReconciliation(
       const next = applyReceiptState(bound, observed);
       if (observed.status === 'nativeCleanupUnknown' && !next.nativeRetirements?.length) {
         return { ...next, phase: 'failed', reason: t.current('home.pendingHotUnconfirmed'), reconciling: false };
+      }
+      // Persistence is settled even when an independent runtime effect still
+      // needs Apply. Retire the old persistence action and keep the Apply error.
+      if (observed.configurationDurable === true && observed.status === 'unconfirmed') {
+        const { phase, toast: notice } = applyOutcome(observed.status, observed.reasons);
+        return { ...next, phase, reason: notice ? t.current(notice.key) : null,
+          reconciling: false, persistenceOnly: false };
       }
       return observed.configurationDurable === true
         ? { ...next, phase: 'idle', reason: null, reconciling: false } : next;
