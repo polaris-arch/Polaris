@@ -444,7 +444,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     await all.click();
     expect(await page.evaluate(()=>(window as any).__speedFeedback.calls)).toBe(1);
     await page.evaluate(()=>(window as any).__speedFeedback.resolve({runId:'1',results:{'sub-a':26},outcome:'completed',notInPool:['manual-0'],tsNotReady:[]}));
-    await page.getByText('未纳入本次测速',{exact:false}).waitFor();
+    await page.getByText('1 个节点不在运行内核的测速池中，本次已跳过',{exact:true}).waitFor();
     expect(await page.locator('.h-latency-note[role="status"]').count()).toBe(1);
     await all.click();
     expect(await page.evaluate(()=>(window as any).__speedFeedback.calls)).toBe(2);
