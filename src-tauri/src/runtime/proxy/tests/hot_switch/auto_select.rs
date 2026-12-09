@@ -2042,6 +2042,7 @@ fn native_concurrent_announcements_never_deliver_an_old_generation_after_a_new_o
     assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn native_route_projection_uses_running_emitted_members_and_clears_unknown_or_stopped() {
     let (rt, _dir, _sink, config) = native_fixture(Some(AutoSelectTarget::Global), true);

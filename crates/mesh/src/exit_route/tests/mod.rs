@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 /// 记录型 op mock：记录 run_route 调用 + 返回可配置 utun/iface。
 type RouteLog = Vec<(String, String, Vec<String>)>; // (op, iface, cidrs)
+type EndpointLookup = (String, Option<u32>);
 #[derive(Default, Clone)]
 struct MockOp {
     routes: Arc<Mutex<RouteLog>>,
@@ -13,7 +14,7 @@ struct MockOp {
     route_ok: Arc<Mutex<bool>>,
     route_ack: Arc<Mutex<Option<bool>>>,
     macos_routes: Arc<Mutex<Vec<String>>>,
-    last_endpoint: Arc<Mutex<Option<(String, Option<u32>)>>>,
+    last_endpoint: Arc<Mutex<Option<EndpointLookup>>>,
     socket: Arc<Mutex<Option<MacosUtunSocket>>>,
     /// 模拟 macOS 轮询：反查期间跑 N 轮，每轮先查 `cancelled()`；被取消即返 None。
     /// `poll_rounds` = 剩余轮数（0 = 不轮询，立即返 `tailnet_iface`）。

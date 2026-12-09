@@ -2213,6 +2213,7 @@ struct PendingOperation {
     tailnet_suspended_token: Option<u64>,
     tailnet_bindings: BTreeMap<String, super::tailnet_rules::TailnetRouteBinding>,
     tailscale_claim: Option<TailscaleRuntimeClaim>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     system_tailscale_changed: bool,
     tailscale_replay: Option<u64>,
     /// Selector-first exit from mesh-direct; restored if Core proves the old graph unapplied.
@@ -6101,6 +6102,7 @@ impl ProxyRuntime {
             #[cfg(target_os = "android")]
             android_runtime_writer,
             tailscale_claim,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             system_tailscale_changed,
             tailscale_replay: None,
             left_mesh_direct: left.as_ref().map(|(plan, _)| plan.clone()),

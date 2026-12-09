@@ -2708,6 +2708,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         tailnet_suspended_token: None,
         tailnet_bindings,
         tailscale_claim: None,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         system_tailscale_changed: false,
         tailscale_replay: None,
         left_mesh_direct: None,
