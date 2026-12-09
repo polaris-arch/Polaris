@@ -41,7 +41,6 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appleRequired } from './apple-ci-impact.mjs';
 
 export const ALL_PACKAGE_PLATFORMS = Object.freeze([
   'linux',
@@ -548,7 +547,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: NO_LEG,
     android: false,
-    why: 'Only the iOS PacketTunnel links this static library. The Apple device build gate covers the native archive and its Swift consumer.',
+    why: 'Only the iOS PacketTunnel links this static library. The local Xcode build covers the native archive and its Swift consumer.',
   },
   'crates/config-engine/': {
     kernel: true,
@@ -808,7 +807,7 @@ const APP_LOGIC = (what) =>
  */
 export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/swift-rs/':
-    'swift-rs 本地副本（改用 base64 0.23），只在 iOS 构建期经 Tauri 使用，桌面与 Android 包不含它；Apple 构建门另验。',
+    'swift-rs 本地副本（改用 base64 0.23），只在 iOS 构建期经 Tauri 使用，桌面与 Android 包不含它，本机 iOS 构建另验。',
   'vendor/schannel/': 'schannel 本地副本（windows-sys 0.61 改 0.101），只在锁文件里出现，任何发行目标都不编译它。',
   'vendor/uds_windows/': 'uds_windows 本地副本（windows-sys 上限改 0.101），只在锁文件里出现，任何发行目标都不编译它。',
   'vendor/redox_users/': 'redox_users 本地副本（libredox 0.1 改 0.2），只在 Redox 上用，任何发行目标都不编译它。',
@@ -816,7 +815,7 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'vendor/reviewed-changes.sha256': '本地补丁副本已复核改动的内容哈希，只供依赖策略门禁比对，不进任何产物。',
   'crates/tauri-plugin-polaris-ios/':
     'iOS 原生 VPN/viewport bridge；runtime 依赖及 Swift 构建均限 target_os=ios。当前桌面/Android包不链接它，'
-    + '无 iOS CI 发布腿；共享纯 Rust lifecycle 测试由 workspace test 覆盖，Apple目标另以实际Xcode构建验证。',
+    + 'CI 运行 Swift 宿主行为测试及共享 Rust 测试，本机 Xcode 构建验证 iOS App 与扩展。',
   'src-tauri/Info.ios.plist':
     'iOS scene/bundle 配置，Tauri 仅在 iOS 构建消费；当前桌面与 Android 包不读取。无 iOS CI 发布腿，实际Xcode归档另验。',
   'crates/core-supervisor/': APP_LOGIC('sing-box 进程 spawn / readiness / 崩溃自愈；核路径由调用方传入'),
@@ -858,9 +857,8 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
 
   'src-tauri/tauri.ios.conf.json':
     'iOS 包的平台 conf（按平台重筛 bundle.resources；没有 identifier 覆盖，理由在 verify-packaging.mjs 的 '
-    + 'NON_CORE_CONFS 里）。**不影响任何现有腿的产物**，且比 android 那份更彻底：本仓至今没有任何 workflow '
-    + '构建 iOS（无 macOS/Xcode），Tauri 又只按当前构建平台自动合并同名 conf ⇒ 四条桌面腿与 android 腿都不会'
-    + '读到它 ⇒ kernel=false、platforms=[]。'
+    + 'NON_CORE_CONFS 里）。**不影响任何现有腿的产物**，CI 不构建 iOS。Tauri 只按当前构建平台自动合并同名 conf，'
+    + '四条桌面腿与 Android 腿都不会读到它 ⇒ kernel=false、platforms=[]。'
     + '🔴 这一点由 verify-packaging 的 `NON_CORE_CONFS[\'tauri.ios.conf.json\'].ciLeg = null` **主动断言**：'
     + '那条判据按整个 .github/workflows/ 目录枚举「提到这份 conf 的文件集合」，null 要求该集合恰为空。'
     + '哪天有人加了 iOS 腿，那边先红，本条也要跟着改成 PACKAGE_IMPACT_SCOPES 的 ios 腿。'
@@ -1184,7 +1182,7 @@ export function classifyNativeImpact(rawDiff) {
   if (new Set(paths).size !== paths.length) return full('duplicate-raw-path');
   const impact = classifyImpact(paths);
   if (impact.kernel || impact.preflight || impact.hasPackage || impact.platforms.length
-      || impact.android || impact.unregisteredScopes.length || appleRequired(paths))
+      || impact.android || impact.unregisteredScopes.length)
     return full('existing-release-impact-requires-native');
   return { nativeRequired: false, reason: 'existing-node-test-content-only; full Release Risk Node and UI gates still required', paths };
 }

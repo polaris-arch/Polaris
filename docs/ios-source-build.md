@@ -1,6 +1,6 @@
 # iOS 源码构建（ARM64，自行签名）
 
-iOS 和 iPadOS 需从源码构建并自行签名。GitHub Releases 不分发 IPA。
+iOS 和 iPadOS 在本机 Mac 从源码构建并自行签名。GitHub Actions 对 iOS 只运行代码检查。GitHub Releases 不分发 IPA。
 
 在 Mac 上准备 [Rust 工具链](../rust-toolchain.toml)、设备目标 `aarch64-apple-ios`、Node.js 26 和 [前端配置](../ui/package.json) 指定的 pnpm。Go、SagerNet gomobile/gobind、Xcode 和设备／模拟器 SDK 版本见[移动端构建配置](../scripts/mobile-core/source-contract.json)；完整依赖与校验规则见[移动内核构建说明](../scripts/mobile-core/README.md)。
 
@@ -24,6 +24,6 @@ node scripts/mobile-core/build-apple-app.mjs \
 
 将命令中的变量设为实际路径。`DEVELOPER_DIR` 指向 Xcode 的 `Contents/Developer`；工作目录和缓存目录须可写并位于同一文件系统。脚本会生成或核验共享组件，再构建 App 和 PacketTunnel。省略 `--signing-team` 时只编译、链接，不签名。
 
-共享组件支持 ARM64 真机与 ARM64 模拟器，最低 iOS 15；App 和 PacketTunnel 最低 iOS 17。Apple 工作流默认构建 ARM64 设备目标；模拟器构建需单独启用。
+共享组件支持 ARM64 真机与 ARM64 模拟器，最低 iOS 15。App 和 PacketTunnel 最低 iOS 17，默认构建真机目标。检查模拟器链接时先运行 `rustup target add aarch64-apple-ios-sim`，再给构建命令加上 `--simulator`。真机与模拟器各用一个空的 `--work` 目录，二者可共用 `--cache`。
 
 真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、已注册设备和匹配的描述文件。主 App 和 PacketTunnel 使用同一 Team、同一 App Group，并配置 Packet Tunnel 权限。主 App 的 Bundle ID 须与 Tauri identifier 一致，扩展 ID 在末尾加 `.PacketTunnel`。修改 `src-tauri/gen/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对两个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。
