@@ -533,7 +533,7 @@ impl ProxyRuntime {
         }
         if before != status.actual_server_id && status.actual_server_id.is_some() {
             let _publication = self.gate.lock_generation_publication();
-            if self.gate.generation() == generation && !self.scoped_exit_pending(generation) {
+            if self.gate.generation() == generation && !self.exit_ip_probe_deferred(generation) {
                 self.schedule_exit_ip_refresh(true);
             }
         }

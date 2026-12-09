@@ -830,6 +830,9 @@ pub trait ProxyErrorEmitter: Send + Sync {
     /// `AppHandleProxyErrorEmitter` 已持 `AppHandle`、已在 `lib.rs` setup 一次接线，扩方法**无需动 lib.rs**。
     fn schedule_exit_ip_refresh(&self, running: bool);
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn defer_exit_ip_refresh(&self);
+
     /// OS 网络变化后的恢复探测：先跑出口探测，成功后再由 command 层按旧快照/能力置信度决定是否补跑
     /// 解锁检测。与起停/热切的普通出口刷新分开，避免所有出口刷新都被误读成「网络恢复」。
     fn schedule_network_recovery_refresh(&self);
@@ -1114,6 +1117,11 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             &self.app,
             exit_ip_refresh_delay_ms(running),
         );
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn defer_exit_ip_refresh(&self) {
+        crate::commands::misc::defer_exit_ip_refresh(&self.app);
     }
 
     fn schedule_network_recovery_refresh(&self) {

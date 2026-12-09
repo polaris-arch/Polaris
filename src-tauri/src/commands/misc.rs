@@ -20,6 +20,8 @@ pub use dashboard::{
 pub(crate) use dashboard::{
     observe_singbox_dashboard_close, refresh_open_singbox_dashboard, DASHBOARD_WINDOW_LABEL,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use ipinfo::defer_exit_ip_refresh;
 pub use ipinfo::ipinfo_get;
 pub(super) use ipinfo::run_bound_ipinfo;
 pub use ipinfo::IPINFO_SETTLE_DELAY_MS;

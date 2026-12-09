@@ -1064,6 +1064,8 @@ impl ProxyErrorEmitter for RecordingErrorEmitter {
     fn schedule_exit_ip_refresh(&self, running: bool) {
         self.exit_ip_refreshes.lock().unwrap().push(running);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn defer_exit_ip_refresh(&self) {}
     fn schedule_network_recovery_refresh(&self) {
         self.network_recovery_refreshes
             .fetch_add(1, Ordering::SeqCst);

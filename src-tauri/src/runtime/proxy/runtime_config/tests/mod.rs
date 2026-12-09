@@ -94,11 +94,13 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
         .as_mut()
         .unwrap()
         .observed_active = active;
-    let running_config = json!({
-        "proxyMode": "smart",
-        "selectedServerId": "p",
-        "servers": [{"id":"p"}],
-    });
+    let mut running_config = runnable_config_fixture();
+    running_config["proxyMode"] = json!("smart");
+    running_config["selectedServerId"] = json!("p");
+    running_config["servers"] = json!([{
+        "id": "p", "name": "Probe fixture", "protocol": "socks",
+        "address": "127.0.0.1", "port": 1080
+    }]);
     *runtime.current_config.write().unwrap() = Some(running_config.clone());
     *runtime.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
         id_to_tag: BTreeMap::from([("p".into(), "leaf".into())]),
@@ -111,6 +113,26 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
     assert!(runtime.exit_ip_http_route(generation + 1).is_none());
     assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), Some(()));
     let pinned = runtime.pinned_exit_ip_route().unwrap();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        // The same running Core and graph are insufficient during native route
+        // cleanup. Neither a new request nor an old reply may use that route.
+        {
+            let _publication = runtime.gate.lock_generation_publication();
+            runtime.defer_scoped_exit_probe(generation);
+        }
+        assert!(runtime.exit_ip_probe_deferred(generation));
+        assert!(runtime
+            .wait_for_exit_ip_http_route(generation)
+            .await
+            .is_none());
+        assert!(runtime.exit_ip_http_route(generation).is_none());
+        assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), None);
+        assert_eq!(runtime.with_pinned_exit_ip_route(&pinned, || ()), None);
+        assert!(runtime.reconcile_emitted_exit_route(generation).await);
+        assert!(!runtime.exit_ip_probe_deferred(generation));
+        assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), Some(()));
+    }
     let switch = runtime.switch_serial.try_lock().unwrap();
     assert!(runtime.pinned_exit_ip_route().is_none());
     assert_eq!(runtime.with_pinned_exit_ip_route(&pinned, || ()), None);
@@ -156,6 +178,13 @@ async fn exit_ip_routes_reject_active_switch_and_stale_graphs() {
     let pinned = runtime.pinned_exit_ip_route().unwrap();
 
     runtime.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
+    assert!(!runtime.exit_ip_probe_deferred(generation));
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        pending.scoped_exit_changed = true;
+        runtime.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
+        assert!(runtime.exit_ip_probe_deferred(generation));
+    }
     assert_eq!(runtime.with_exit_ip_http_route(&route, || ()), None);
     assert_eq!(runtime.with_pinned_exit_ip_route(&pinned, || ()), None);
     assert!(runtime.exit_ip_http_route(generation).is_none());
@@ -2710,6 +2739,8 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         tailscale_claim: None,
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         system_tailscale_changed: false,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        scoped_exit_changed: false,
         tailscale_replay: None,
         left_mesh_direct: None,
     }

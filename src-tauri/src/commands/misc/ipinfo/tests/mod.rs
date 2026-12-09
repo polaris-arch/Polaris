@@ -567,6 +567,50 @@ fn ipinfo_retry_requires_a_real_selected_node() {
     assert!(!ipinfo_config_has_real_exit(&config(Some("missing-node"))));
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn ipinfo_carries_network_recovery_only_across_the_scoped_route_wait() {
+    let mut state = IpinfoState::default();
+    assert_eq!(
+        state.scoped_recovery_for_schedule(7, true, false, true),
+        None
+    );
+    assert_eq!(
+        state.scoped_recovery_for_schedule(7, true, false, false),
+        Some(false)
+    );
+
+    assert_eq!(
+        state.scoped_recovery_for_schedule(7, true, true, true),
+        None
+    );
+    assert_eq!(
+        state.scoped_recovery_for_schedule(7, true, false, true),
+        None
+    );
+    assert_eq!(
+        state.scoped_recovery_for_schedule(7, true, false, false),
+        Some(true)
+    );
+    assert_eq!(
+        state.scoped_recovery_for_schedule(7, true, false, false),
+        Some(false)
+    );
+
+    assert_eq!(
+        state.scoped_recovery_for_schedule(7, true, true, true),
+        None
+    );
+    assert_eq!(
+        state.scoped_recovery_for_schedule(8, false, false, false),
+        Some(false)
+    );
+    assert_eq!(
+        state.scoped_recovery_for_schedule(8, true, false, false),
+        Some(false)
+    );
+}
+
 #[test]
 fn exit_recovery_unlock_gate_requires_a_reachable_current_exit() {
     let unreachable = json!({

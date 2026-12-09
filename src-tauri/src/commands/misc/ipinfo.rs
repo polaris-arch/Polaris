@@ -89,6 +89,9 @@ struct IpinfoState {
     revision: u64,
     /// 延迟排程的归属。手动探测不取消它；更新的起停/热切事件会替换它。
     pending_seq: Option<u64>,
+    /// A real network event waiting on native readback for this Core.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    deferred_network_recovery: Option<u64>,
     /// Latest route-driven schedule or blocked verdict. A manual request does not revoke it.
     automatic_revocation: watch::Sender<u64>,
 }
@@ -100,12 +103,32 @@ impl Default for IpinfoState {
             visible: empty_ipinfo_snapshot(),
             revision: 0,
             pending_seq: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            deferred_network_recovery: None,
             automatic_revocation: watch::channel(0).0,
         }
     }
 }
 
 impl IpinfoState {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn scoped_recovery_for_schedule(
+        &mut self,
+        generation: u64,
+        delayed: bool,
+        recovery: bool,
+        route_pending: bool,
+    ) -> Option<bool> {
+        if delayed && route_pending {
+            if recovery {
+                self.deferred_network_recovery = Some(generation);
+            }
+            return None;
+        }
+        let deferred = self.deferred_network_recovery.take() == Some(generation);
+        Some(recovery || (delayed && deferred))
+    }
+
     fn publish(&mut self, mut snapshot: Value, cache: bool) -> Value {
         self.revision = self
             .revision
@@ -862,13 +885,17 @@ async fn build_ipinfo_snapshot(
     inputs: &IpinfoProbeInputs,
     direct: impl std::future::Future<Output = Result<Value, String>>,
     tested_route: &OnceLock<(ExitIpHttpRoute, Option<Value>)>,
-    prepare_proxy: impl std::future::Future<Output = Option<(ExitIpHttpRoute, Option<Value>)>>,
+    prepare_proxy: impl std::future::Future<Output = Option<PreparedHttpProbe>>,
     probe_kind: &ProxyProbe<'_>,
     probe: (u64, u64),
     publish_early: impl FnOnce(&Value),
 ) -> Value {
     let proxy_request = |attempts, retry_delay_ms, cutoff: Option<Instant>| async move {
-        let (route, config) = prepare_proxy
+        let PreparedHttpProbe {
+            runtime,
+            route,
+            config,
+        } = prepare_proxy
             .await
             .ok_or_else(|| "ipinfo: 代理探针入口未就绪".to_string())?;
         let lp = &route.proxy;
@@ -877,7 +904,17 @@ async fn build_ipinfo_snapshot(
         let mut first_request = Some((route, config));
         with_ipinfo_retry(
             || {
-                let route = first_request.take();
+                let confirmed = first_request
+                    .as_ref()
+                    .or_else(|| tested_route.get())
+                    .is_some_and(|(route, _)| {
+                        runtime.with_exit_ip_http_route(route, || ()).is_some()
+                    });
+                let first_request = if confirmed {
+                    first_request.take()
+                } else {
+                    None
+                };
                 let client = &client;
                 async move {
                     if cutoff.is_some_and(|cutoff| Instant::now() >= cutoff)
@@ -885,7 +922,10 @@ async fn build_ipinfo_snapshot(
                     {
                         return Err("ipinfo: 探测预算耗尽或已被更新操作取代".to_string());
                     }
-                    if let Some(route) = route {
+                    if !confirmed {
+                        return Err("ipinfo: 代理探针路由已变更或待确认".to_string());
+                    }
+                    if let Some(route) = first_request {
                         let _ = tested_route.set(route);
                     }
                     ipinfo_stage!(
@@ -1095,6 +1135,12 @@ fn ipinfo_config_has_real_exit(config: &Value) -> bool {
         })
 }
 
+struct PreparedHttpProbe {
+    runtime: std::sync::Arc<ProxyRuntime>,
+    route: ExitIpHttpRoute,
+    config: Option<Value>,
+}
+
 /// **探测 → 缓存 → 广播 → 出口伴测**：`ipinfo_get` 的 force 腿与事件驱动腿（[`schedule_ipinfo_refresh`]）
 /// 共用的唯一实现。抽出来是为了让「用户点网络检测」与「起核 / 热切 / 停核 / 启动自动触发」跑**同一条
 /// 编排**——两套逻辑必然漂移（本仓解锁检测已栽过一次：只移植了广播半边）。
@@ -1128,18 +1174,23 @@ async fn probe_publish_ipinfo(
     };
     let prepare_proxy = async {
         let runtime = app.try_state::<AppRuntime>()?;
-        let runtime = runtime.proxy();
-        if let Some(initial) =
+        let runtime = std::sync::Arc::clone(&runtime.proxy);
+        let (route, config) = if let Some(initial) =
             initial_route.filter(|route| runtime.with_exit_ip_http_route(route, || ()).is_some())
         {
-            return Some((initial, None));
-        }
-        if !matches!(&probe_kind, ProxyProbe::PostConnect(_)) {
+            (initial, None)
+        } else if matches!(&probe_kind, ProxyProbe::PostConnect(_)) {
+            runtime
+                .wait_for_exit_ip_http_route(inputs.status.main_generation)
+                .await?
+        } else {
             return None;
-        }
-        runtime
-            .wait_for_exit_ip_http_route(inputs.status.main_generation)
-            .await
+        };
+        Some(PreparedHttpProbe {
+            runtime,
+            route,
+            config,
+        })
     };
     let publish = |mut snap: Value, warm_rtt| {
         if let ProxyProbe::Verified { observed_at, .. } = &probe_kind {
@@ -1158,7 +1209,15 @@ async fn probe_publish_ipinfo(
                         .with_exit_ip_http_route(route, commit)
                         .flatten()
                 }),
-                None if snap["proxy"].is_null() => commit(),
+                None if snap["proxy"].is_null()
+                    && !app.try_state::<AppRuntime>().is_some_and(|state| {
+                        state
+                            .proxy()
+                            .exit_ip_probe_deferred(inputs.status.main_generation)
+                    }) =>
+                {
+                    commit()
+                }
                 None => None,
             },
         };
@@ -1565,7 +1624,31 @@ async fn try_first_proxy_probe(
     (committed, FirstProxyAttempt::Completed(partial))
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn defer_exit_ip_refresh(app: &AppHandle) {
+    let (_, frame) = declare_scheduled_refresh(IPINFO_SETTLE_DELAY_MS);
+    crate::events::broadcast(app, crate::events::channel::EVENT_IP_INFO_UPDATED, frame);
+}
+
 fn schedule_ipinfo_refresh_inner(app: &AppHandle, delay_ms: u64, recheck_unlock_on_recovery: bool) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let recheck_unlock_on_recovery = if let Some(runtime) = app.try_state::<AppRuntime>() {
+        // Hold the schedule lock across the decision. A route that clears
+        // concurrently must then consume any recovery intent on its new ticket.
+        let mut state = ipinfo_state().lock().unwrap();
+        let generation = runtime.proxy().core_generation();
+        let Some(recovery) = state.scoped_recovery_for_schedule(
+            generation,
+            delay_ms > 0,
+            recheck_unlock_on_recovery,
+            runtime.proxy().scoped_exit_pending(generation),
+        ) else {
+            return;
+        };
+        recovery
+    } else {
+        recheck_unlock_on_recovery
+    };
     // 宣告与可见帧落地同步完成：停核调用返回前，任何 peek 都已看不到旧代理出口。
     // 广播携带同一份 revision；若事件晚于下一帧抵达，渲染端可按 revision 丢弃。
     let previous_snapshot = if recheck_unlock_on_recovery {

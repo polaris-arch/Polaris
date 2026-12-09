@@ -1096,19 +1096,21 @@ impl ProxyRuntime {
         // Take R and its endpoint tags in publication lock order.
         let nodes = self.switch_snapshot.read().ok()?;
         let nodes = &nodes.as_ref()?.id_to_tag;
-        let mut config: UserConfig =
-            serde_json::from_value(self.current_config_snapshot()?).ok()?;
+        let config = serde_json::from_value(self.current_config_snapshot()?).ok()?;
+        Some(Self::project_scoped_exit_config(config, nodes))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn project_scoped_exit_config(
+        mut config: UserConfig,
+        nodes: &BTreeMap<String, String>,
+    ) -> (UserConfig, Option<String>) {
         config
             .servers
             .retain(|server| nodes.contains_key(&server.id));
-        let tag = match polaris_mesh::plan_mesh_exit_route(
-            &config,
-            config.enable_ipv6.unwrap_or(false),
-        ) {
-            Some(plan) => Some(nodes.get(&plan.server_id)?.clone()),
-            None => None,
-        };
-        Some((config, tag))
+        let tag = polaris_mesh::plan_mesh_exit_route(&config, config.enable_ipv6.unwrap_or(false))
+            .and_then(|plan| nodes.get(&plan.server_id).cloned());
+        (config, tag)
     }
 
     /// Whether the scoped exit is confirmed or the platform does not need one.
@@ -1151,7 +1153,7 @@ impl ProxyRuntime {
         true
     }
 
-    pub(super) fn scoped_exit_pending(&self, generation: u64) -> bool {
+    pub(crate) fn scoped_exit_pending(&self, generation: u64) -> bool {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             self.scoped_exit_unconfirmed
@@ -1162,6 +1164,18 @@ impl ProxyRuntime {
         {
             let _ = generation;
             false
+        }
+    }
+
+    /// The caller holds the generation publication fence for its committed graph.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn defer_scoped_exit_probe(&self, generation: u64) {
+        *self
+            .scoped_exit_unconfirmed
+            .lock()
+            .expect("scoped exit receipt lock poisoned") = Some(generation);
+        if let Some(emitter) = self.error_emitter.get() {
+            emitter.defer_exit_ip_refresh();
         }
     }
 

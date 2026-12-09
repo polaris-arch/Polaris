@@ -1780,10 +1780,32 @@ impl ProxyRuntime {
         .ok()?
     }
 
+    /// Core can publish a new graph before App receives its commit. Keep exit
+    /// observations stalled during that window and until native route readback.
+    pub(crate) fn exit_ip_probe_deferred(&self, generation: u64) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            self.scoped_exit_pending(generation)
+                || self.runtime_config_apply.try_lock().is_ok_and(|state| {
+                    state.pending.as_ref().is_some_and(|pending| {
+                        pending.generation == generation
+                            && !pending.published
+                            && pending.scoped_exit_changed
+                    })
+                })
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = generation;
+            false
+        }
+    }
+
     fn snapshot_exit_ip_http_route(&self, generation: u64, intent: u64) -> Option<ExitIpHttpRoute> {
         if !self.core_running()
             || self.selector_reconcile.is_required()
             || self.login_fallback_engaged()
+            || self.scoped_exit_pending(generation)
             || !self.exit_ip_graph_is_published(generation)
         {
             return None;
@@ -1958,6 +1980,7 @@ impl ProxyRuntime {
                 || self.gate.try_idle_generation() != Some(route.generation)
                 || !self.core_running()
                 || self.selector_reconcile.is_required()
+                || self.scoped_exit_pending(route.generation)
                 || !self.exit_ip_graph_is_published(route.generation)
                 || route.api_epoch.is_closed()
                 || !route.control.captured_transport_live()
@@ -2215,6 +2238,8 @@ struct PendingOperation {
     tailscale_claim: Option<TailscaleRuntimeClaim>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     system_tailscale_changed: bool,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    scoped_exit_changed: bool,
     tailscale_replay: Option<u64>,
     /// Selector-first exit from mesh-direct; restored if Core proves the old graph unapplied.
     left_mesh_direct: Option<polaris_config_engine::builder::hotswitch::HotSwitchPlan>,
@@ -6084,6 +6109,26 @@ impl ProxyRuntime {
             }
             Err(result) => return decline(*result),
         };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let scoped_exit_changed = {
+            let old_endpoint = system_tailscale(&baseline.generated);
+            let new_endpoint = system_tailscale(&generated);
+            let before = old_endpoint.and_then(|endpoint| {
+                let (config, tag) = self.emitted_exit_route_config()?;
+                let tag = tag.filter(|tag| tag == &endpoint.tag)?;
+                Some((tag, config.enable_ipv6.unwrap_or(false)))
+            });
+            let after = new_endpoint.and_then(|endpoint| {
+                let (config, tag) = Self::project_scoped_exit_config(typed.clone(), &targets);
+                let tag = tag.filter(|tag| tag == &endpoint.tag)?;
+                Some((tag, config.enable_ipv6.unwrap_or(false)))
+            });
+            before != after
+                || (before.is_some()
+                    && (system_tailscale_changed
+                        || old_endpoint.and_then(|ep| ep.exit_node.as_ref())
+                            != new_endpoint.and_then(|ep| ep.exit_node.as_ref())))
+        };
         let pending = PendingOperation {
             host_plan: Some(host_plan),
             api_handoff,
@@ -6104,6 +6149,8 @@ impl ProxyRuntime {
             tailscale_claim,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             system_tailscale_changed,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            scoped_exit_changed,
             tailscale_replay: None,
             left_mesh_direct: left.as_ref().map(|(plan, _)| plan.clone()),
             generation,
@@ -7013,6 +7060,12 @@ impl ProxyRuntime {
                 }
                 host_execution = Some(execution);
             }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if transaction_id.is_some() && pending.scoped_exit_changed {
+                // This receipt owns the next native route. Retire the previous
+                // exit observation before releasing the publication fence.
+                self.defer_scoped_exit_probe(pending.generation);
+            }
             self.coex
                 .commit_config(&mut current, pending.candidate.clone());
             *snapshot = Some(Self::build_switch_snapshot(
@@ -7608,6 +7661,10 @@ impl ProxyRuntime {
             self.spawn_runtime_host_effects(execution);
         }
         if !pending.published {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if pending.scoped_exit_changed {
+                self.push_pending_changes();
+            }
             if tailnet_context_changed {
                 self.restart_tailnet_relay_if_active(pending.generation);
             }
