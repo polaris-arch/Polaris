@@ -52,14 +52,14 @@ fn dialog_inner(err: &str, level: Level) {
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{HRESULT, PCWSTR};
 
-    extern "system" fn task_dialog_callback(
+    unsafe extern "system" fn task_dialog_callback(
       _hwnd: HWND,
-      msg: TASKDIALOG_NOTIFICATIONS,
+      msg: u32,
       _wparam: WPARAM,
       lparam: LPARAM,
       _data: isize,
     ) -> HRESULT {
-      if msg == TDN_HYPERLINK_CLICKED {
+      if msg == TDN_HYPERLINK_CLICKED.0 as u32 {
         let link = PCWSTR(lparam.0 as _);
         let _ = unsafe { ShellExecuteW(None, None, link, None, None, SW_SHOWNORMAL) };
       }
