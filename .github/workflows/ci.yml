@@ -318,8 +318,7 @@ jobs:
       # 键里只留本文件自己写下的字面量，才谈得上稳定。
       # Rust 缓存只在 main 保存：work 分支、PR 与 tag 先查本 ref 再回落到默认分支，只恢复不写，
       # 免得各分支各存一份按 LRU 挤掉 main 的热缓存。冻结时在 main 上 dispatch 刷新键。
-      # lint 只存 macOS：Linux/Windows 冷跑约 8 分钟，不在关键路径上；macOS 腿占着 macOS 槽位，
-      # Release Risk 的 Apple component 要等它让出。
+      # lint 只存 macOS：Linux/Windows 冷跑约 8 分钟，不在关键路径上。
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
@@ -684,6 +683,25 @@ jobs:
         run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "POLARIS_RELEASE_JOB_DEADLINE_MS=" + (Date.now() + 119 * 60000) + "\n")'
 
       - uses: actions/checkout@v7
+
+      - name: Test iOS lifecycle, monitor and evidence logic on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # These host executables use assertions and do not require an iOS build.
+          xcrun swiftc -Onone -parse-as-library \
+            src-tauri/gen/apple/PacketTunnel/TunnelLifecycle.swift \
+            crates/tauri-plugin-polaris-ios/ios/Sources/VpnEvidence.swift \
+            crates/tauri-plugin-polaris-ios/ios/Tests/LifecycleTests.swift \
+            -o "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
+          "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
+          # Separate @main executable for monitor incarnation/registration races.
+          xcrun swiftc -Onone -parse-as-library \
+            src-tauri/gen/apple/PacketTunnel/TunnelMonitorSession.swift \
+            crates/tauri-plugin-polaris-ios/ios/Tests/MonitorTests.swift \
+            -o "$RUNNER_TEMP/polaris-ios-monitor-tests"
+          "$RUNNER_TEMP/polaris-ios-monitor-tests"
 
       # 与 lint job 同口径钉 Node 26（测试会读仓库脚本；不借 runner 镜像的浮动预装版本）。
       - name: Setup Node

@@ -117,7 +117,7 @@ Rust download and compiled-dependency keys are independent. Download identity
 retains exact Cargo format/tool bytes and lock/manifests/source configuration.
 Compiled identity excludes the Android-only NDK installer and SDK view, including
 the historical implementation. It retains the shared producer and
-`source-admission.mjs`, unknown producer files, the Apple workflow, tools, SDK,
+`source-admission.mjs`, unknown producer files, Apple tools, SDK,
 configuration and flags. The full provenance records all producer files. The
 cache excludes final App outputs.
 New key versions initially miss. These cache changes do not measure or promise
@@ -198,76 +198,13 @@ pre-link hook verifies the exact link-context SHA and original static input.
 byte-equal DerivedData static archive and generated headers, linker-map member
 origins, bundle/App Group/device-family/platform/minimum-OS facts, and absence of
 installed static SDK payloads. It does not assert signing permission/trust,
-installation, device lifecycle or App acceptance. No Apple CI is dispatched by
-these source entries.
-The source-owned `.github/workflows/apple.yml` calls `ci-apple.mjs`
-prepare/build/evidence from the existing Release Risk graph. Selection reads
-actual changed paths through `apple-ci-impact.mjs`; the aggregate refuses a
-selected failed/cancelled/skipped Apple leg. The hosted `xcode-27` runner uses its
-active Xcode and applies the same version rule without fallback. The viewport's
-iOS27.1 APIs retain runtime availability guards and the iOS17.0 App deployment
-target remains. The one fixed `~/Code/polaris-mobile-apple-ci`
-root has one component slot, one cache (20GiB maximum including a shared Rust
-target). The default App scope is device-arm64; `include_simulator: true`
-(or Release Risk manual `apple_include_simulator: true`) additionally selects
-sim-arm64, sequentially under the
-existing 16GiB peak/1GiB margin reservation and cache lease. No signing secrets,
-simulator boot, device deployment or mobile publication are part of that graph.
-The hosted preview advertises 14GiB storage; actual free space must still pass
-the unchanged 16GiB peak plus 1GiB margin admission. A smaller/unavailable runner
-is an environment failure, never grounds to weaken the reservation or skip a
-selected leg. The eventual unified run must establish actual runner resources.
+installation, device lifecycle or App acceptance. The iOS App, PacketTunnel
+and Libbox component are built on a local Mac. The macOS test job in `ci.yml`
+runs the Swift lifecycle, monitor and evidence tests using the host SDK. The
+Linux cross-target job checks the eligible iOS Rust crates.
 
-The shared component and all requested carriers run in the same admitted hosted job.
-The public Libbox component still contains both device and simulator ARM64
-slices. Component two-slice validation does not claim simulator App validation.
-Default success proves only the unsigned device-arm64 App + PacketTunnel
-compile/link checks; it requires no connected device and proves neither signing
-trust nor execution on an iPhone. Simulator App compilation is manual opt-in.
-Early admission observes the tools in the running image. The local-import adapter reuses the frozen
-component and the existing complete original-source/compiler/SDK byte verifier,
-without extracting over files or manufacturing a new receipt. Each carrier has
-its own work/derived-data and target triple; execution is initially sequential
-because the checkout's arm64 Externals staging is shared. This reduces cross-host
-drift, not a claim of faster wall time.
-
-Each slot exports create-new summary files under summaries/<slot>. Its original
-linked Rust archive is copied and checked before another arm64 platform can
-replace staging; success and failure originals have distinct slot ZIP names.
-A failed slot does not suppress the remaining selected slots, and the final
-aggregate independently receives the declared scope and requires exactly its
-`requiredSlots`, including actual final App/PacketTunnel verification for every
-requested platform. Missing, extra, skipped or failed required slots cannot pass.
-The upstream host job must succeed, including original and summary uploads.
-New component/carrier handoff wrappers use v2 with fingerprint-bound
-`carrierScope`/`requiredSlots`; new unsigned-chain v3 reports `validatedSlots`,
-`completeSlots`, and `notRequestedSlots`. A default sim-arm64 slot is not
-requested, never passed. Original
-component/App/Rust receipts are retained byte-for-byte.
-Shared component uploads, protobuf setup, cache setup and local verification
-must all succeed before any carrier is selected; a carrier failure does not
-change that shared readiness for later slots. Slot ZIPs retain the independent
-stdout/stderr raw streams even when the combined log is unfinished. Staging
-bytes that disagree with a Rust receipt are copied as explicitly unaccepted
-evidence with their actual hash. Unsafe or incomplete preservation blocks the
-next slot sharing that staging path, while different staging remains eligible.
-After an original ZIP uploads, retirement borrows the same work/cache locks,
-checks the retained archive's native bytes, then removes only that slot's
-rebuildable Rust target triple and derived-data. A surviving child-held lock or
-incomplete original preservation prevents retirement. Component inputs, shared
-host dependencies, receipts, logs, IPA and original ZIPs remain, with the fixed
-20GiB cache bound and existing build reservation unchanged.
-
-Rust registry and dependency caches are reported separately. Each target/profile
-uses an explicit restore/save path through a stable ignored cache staging
-directory, rather than archiving a run-id-specific absolute Cargo target path.
-Dependency directories move on the same filesystem without a second snapshot;
-save follows successful carrier/original/summary upload and precedes retirement.
-Cache keys bind scope, target, profile, actual Rust toolchain, selected Xcode/SDK
-and source-owned build inputs. Cache hits never skip Cargo, link, or original
-receipt verification and never substitute an accepted App product. Cache
-compression also requires disk headroom; no warm-hit or speedup is claimed until
-an actual subsequent run establishes it.
+The shared Libbox component contains device and simulator ARM64 slices. Use
+`--simulator` to verify the simulator App and PacketTunnel link on the Mac.
 
 CPU/affinity/quota, load and memory observations guide child Go/Rust/Xcode
 concurrency. The 2GiB/compiler plus 1GiB headroom is an unmeasured estimate,
@@ -279,13 +216,12 @@ explicit child limits are validated, so invalid limits retain the observation.
 An actual compiler/OOM failure remains a failure; this policy does not predict
 peak RSS or relax the independent filesystem reservation.
 
-Hosted and local entries now share the same protected reservation ledger and
-inheritable descriptor; hosted admission never substitutes a space-only yield.
+The local builder uses a protected reservation ledger and inheritable descriptor.
 The child's reservation identity includes the actual inode, filesystem, owner,
 private mode and held flock. Compiler children receive that descriptor before
 any Cargo invocation; the Xcode metadata-only verifier does not reuse it.
 
-Both the direct builder and hosted entry materialize the actual iOS config's
+The local builder materializes the actual iOS config's
 28 `.srs` files and three license/notice texts into the generated
 `gen/apple/assets/_up_` tree before the App link context is frozen. Unknown
 stages or differing retained bytes are preserved and refused. The context binds
