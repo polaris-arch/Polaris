@@ -325,16 +325,16 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
           onValidationError?.('basic');
           return;
         }
-        const related: StagedEntry[] = order && editRoute(orderKey, stagingNow) === 'staged'
-          ? [{
+        const result = order && editRoute(orderKey, stagingNow) === 'staged'
+          ? await submitEdit({ ...first, groupId: first.id }, {
               id: `order:${orderKey}`,
               kind: 'rule',
               label: t('home.stagedRuleOrder'),
               entityPath: [orderKey],
               nextValue: order,
-            }]
-          : [];
-        const result = await submitEdit(first, ...related);
+              groupId: first.id,
+            })
+          : await submitEdit(first);
         if (result !== 'ignored' && isCurrent()) close('submitted');
         return;
       }

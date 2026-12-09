@@ -15,7 +15,7 @@ vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn(), success: vi.fn(
 import type { TFunction } from 'i18next';
 import { IpcError } from '@/ipc';
 import type { Rule, UserConfig } from '@/contracts/types';
-import type { StagedEntry } from '@/lib/staged-config';
+import { revertEntry, type StagedEntry } from '@/lib/staged-config';
 import { submitRule, type RuleSubmitArgs } from './rule-submit';
 import { formatConditionValues } from './rule-cond';
 
@@ -217,13 +217,14 @@ describe('new rule position', () => {
     [undefined, ['new','c','a','b']],
     [{kind:'last'}, ['c','a','b','new']],
     [{kind:'before',ruleId:'a'}, ['c','new','a','b']],
-  ] as const)('bundles rule and exact staged order for %j', async (placement, order) => {
+  ] as const)('submits and undoes the rule and exact staged order together for %j', async (placement, order) => {
     const x = args({ networkProfileId: 'np-corp', placement });
     await submitRule(x.a);
     expect(x.staged).toHaveLength(2);
     expect(x.submitEdit).toHaveBeenCalledExactlyOnceWith(...x.staged);
     const id = (x.staged[0].nextValue as Rule).id;
     expect(x.staged[1]).toMatchObject({ entityPath: ['routeRuleOrder'], nextValue: order.map(k=>k==='new'?id:k) });
+    for (const entry of x.staged) expect(revertEntry(x.staged, entry.id)).toEqual([]);
     expect(ipc.add).not.toHaveBeenCalled();
   });
 
