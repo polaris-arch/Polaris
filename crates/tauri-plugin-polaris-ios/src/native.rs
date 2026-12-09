@@ -381,7 +381,8 @@ struct NativeStartCell {
     native_generation: u64,
     shared_generation: u64,
     request_id: String,
-    config: String,
+    // Replaced only by the one preflight rebind before activation.
+    config: Mutex<String>,
     no_store: OnceLock<NativeNoStoreTerminal>,
     dispatched: std::sync::atomic::AtomicBool,
 }
@@ -1689,15 +1690,70 @@ pub fn prepare_start(config: &str, shared_generation: u64) -> Result<StartSessio
         native_generation,
         shared_generation,
         request_id,
-        config: config.to_owned(),
+        config: Mutex::new(config.to_owned()),
         no_store: OnceLock::new(),
         dispatched: std::sync::atomic::AtomicBool::new(false),
     })))
 }
 
 pub async fn start_prepared(custody: &StartSessionCustody) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, false, None, None).await
+    start_prepared_mode(custody, false, None, None, None).await
 }
+
+/// Per-source Libbox checks the provider runs while it awaits activation. Its
+/// one decisive rejection reaches the host, which answers with [`rebind_start`].
+pub struct RulePreflight {
+    pub checks: Vec<String>,
+    pub rejected: tokio::sync::oneshot::Sender<Vec<RuleCheckResult>>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RuleCheckResult {
+    pub validation: String,
+    pub validation_error: String,
+}
+
+/// Answers this pending start's preflight once: `config` replaces its
+/// configuration before activation, `None` lets it activate unchanged.
+pub async fn rebind_start(
+    custody: &StartSessionCustody,
+    config: Option<&str>,
+    measurement: Option<&ColdMeasurementStart>,
+) -> Result<(), String> {
+    if !state()
+        .lock()
+        .map_err(|_| "iOS VPN state lock poisoned")?
+        .admit_rebind(custody.native_generation())
+    {
+        return Err("StartCancelled: iOS start can no longer be rebound".into());
+    }
+    call::<serde_json::Value>(
+        "rebindStart",
+        serde_json::json!({
+            "requestID": custody.request_id(), "configContent": config,
+            "measurementCapture": measurement.and_then(|capture| serde_json::to_string(capture).ok())
+                .filter(|capture| capture.len() <= 128 * 1024),
+        }),
+        REBIND_START_SECONDS,
+        None,
+        None,
+    )
+    .await
+    .map_err(NativeCallFailure::message)?;
+    if let Some(config) = config {
+        *custody
+            .0
+            .config
+            .lock()
+            .map_err(|_| "iOS start custody poisoned")? = config.to_owned();
+    }
+    Ok(())
+}
+
+/// The provider rebinds in one IPC round trip; the plugin's own wait for this
+/// answer is shorter, so a late answer finds activation already proceeding.
+const REBIND_START_SECONDS: u64 = 10;
 
 /// The saved-config projection for native diagnostics of this exact boot graph.
 /// The management credential stays with the saved configuration in the host.
@@ -1765,16 +1821,25 @@ fn directory_source_identity(source: &serde_json::Value) -> Result<String, Strin
 pub async fn start_managed_prepared(
     custody: &StartSessionCustody,
     measurement: Option<&ColdMeasurementStart>,
+    preflight: RulePreflight,
 ) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, true, None, measurement).await
+    start_prepared_mode(custody, true, None, measurement, Some(preflight)).await
 }
 
 pub async fn start_legacy_recovery_prepared(
     custody: &StartSessionCustody,
     report_digest: &str,
     measurement: Option<&ColdMeasurementStart>,
+    preflight: RulePreflight,
 ) -> Result<ReadySessionReceipt, String> {
-    start_prepared_mode(custody, true, Some(report_digest), measurement).await
+    start_prepared_mode(
+        custody,
+        true,
+        Some(report_digest),
+        measurement,
+        Some(preflight),
+    )
+    .await
 }
 
 async fn start_prepared_mode(
@@ -1782,6 +1847,7 @@ async fn start_prepared_mode(
     managed: bool,
     legacy_recovery_digest: Option<&str>,
     measurement: Option<&ColdMeasurementStart>,
+    preflight: Option<RulePreflight>,
 ) -> Result<ReadySessionReceipt, String> {
     let expected_source = if managed {
         Some(expected_directory_source_identity()?)
@@ -1805,10 +1871,31 @@ async fn start_prepared_mode(
     }
     let _receipt = RequestReceipt(generation);
     let original = custody.clone();
+    let config = custody
+        .0
+        .config
+        .lock()
+        .map_err(|_| "iOS start custody poisoned")?
+        .clone();
+    let (rule_checks, rule_check_events) = match preflight.filter(|p| !p.checks.is_empty()) {
+        Some(RulePreflight { checks, rejected }) => {
+            let rejected = Mutex::new(Some(rejected));
+            let events = tauri::ipc::Channel::new(move |body| {
+                let sender = rejected.lock().ok().and_then(|mut sender| sender.take());
+                if let (Some(sender), Ok(results)) = (sender, body.deserialize()) {
+                    let _ = sender.send(results);
+                }
+                Ok(())
+            });
+            (checks, Some(events))
+        }
+        None => (Vec::new(), None),
+    };
     let result = call::<NativeStartResponse>(
         "start",
         serde_json::json!({
-            "configContent": custody.0.config, "requestID": custody.request_id(),
+            "configContent": config, "requestID": custody.request_id(),
+            "ruleChecks": rule_checks, "ruleCheckEvents": rule_check_events,
             "managedBootstrap": managed, "expectedDirectorySourceIdentity": expected_source,
             "legacyRecoveryDigest": legacy_recovery_digest,
             "measurementCapture": measurement.and_then(|capture| serde_json::to_string(capture).ok())

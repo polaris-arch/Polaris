@@ -668,9 +668,9 @@ pub(super) fn builtin_source_digests(
         .collect()
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "ios"))]
 pub(super) fn builtin_rule_check_config(
-    config: &UserConfig,
+    tags: impl IntoIterator<Item = String>,
     rules_dir: &str,
 ) -> Option<SingBoxConfig> {
     use polaris_config_engine::user_config::{
@@ -678,9 +678,9 @@ pub(super) fn builtin_rule_check_config(
         rule::{resource_file_usable, RuleResourceFormat},
     };
 
-    // Only construct the saved policy's required factory rule sources. The
-    // probe has no listeners, DNS transport, or node credentials.
-    let sources: Vec<_> = crate::runtime::geo_seed::required_builtin_rule_tags(config)
+    // Only construct the given factory rule sources. The probe has no
+    // listeners, DNS transport, or node credentials.
+    let sources: Vec<_> = tags
         .into_iter()
         .filter_map(|tag| {
             let builtin = find_builtin(&tag)?;
@@ -700,6 +700,41 @@ pub(super) fn builtin_rule_check_config(
         "route": { "rule_set": sources, "rules": [], "final": "direct" }
     }))
     .ok()
+}
+
+/// One check config per built-in source this generation uses: the legacy
+/// router stops at its first bad source, so a shared config hides the rest.
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn ios_rule_check_configs(
+    config: &SingBoxConfig,
+    rules_dir: &str,
+) -> Vec<SingBoxConfig> {
+    config
+        .route
+        .iter()
+        .flat_map(|route| route.rule_set.iter().flatten())
+        .filter(|source| canonical_builtin_source(source, rules_dir).is_some())
+        .filter_map(|source| builtin_rule_check_config([source.tag.clone()], rules_dir))
+        .collect()
+}
+
+/// Built-ins named by the provider's per-source Libbox checks, in one set so
+/// the start regenerates once. Only a decisive `Rejected` attributes; a
+/// timeout or internal failure is no conclusion and the start activates as is.
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn ios_preflight_rejections<'a>(
+    checks: &[SingBoxConfig],
+    results: impl IntoIterator<Item = (&'a str, &'a str)>,
+    rules_dir: &str,
+) -> BTreeSet<String> {
+    checks
+        .iter()
+        .zip(results)
+        .filter(|(_, (validation, _))| *validation == "Rejected")
+        .filter_map(|(check, (_, error))| {
+            rejected_builtin_source(check, rules_dir, legacy_rule_source_ordinal(error)?)
+        })
+        .collect()
 }
 
 pub(super) fn load_kernel_gate_cache(path: &Path) -> Option<KernelGateCacheRecord> {
@@ -1992,88 +2027,33 @@ impl ProxyRuntime {
                     return Err(e.into());
                 }
             };
-            // 起核 gate 剔除结果推渲染端（标灰 + 原因 tooltip）。发在 runtime 而非 command（入口不止 IPC：
-            // 托盘/自动连接/restart 直调 self.start/崩溃自愈重启）。恒发（含空数组）：空 = 无非法节点 → 清陈旧标灰。
-            // **闸门剥掉的、以及被拒的那个选中节点，都在这一份里**（走同一条通道，不另开机制；
-            // 后者为什么也要进见 `GateOutcome::assemble`）。
-            self.emit_invalid_nodes(&gate.invalid_nodes);
-            // 内核拒的正是用户选中的节点 → 终态，不 spawn（理由见 `classify_peel_target`）。
-            // **emit 必须在本判定之前**（上一行）：这条腿要 `return Err`，emit 排在后面就永远发不出去，
-            // 于是恰恰是「唯一让起核失败的那个节点」拿不到标灰 —— 最需要可视标记的一次反而没有。
-            // 用户由此同时拿到：持久标灰的那张卡 + 一句指名道姓的错误，而不是今天那句无从下手的「启动失败」。
-            if let Some((blocked, detail)) = gate.blocked {
-                let msg = format!(
-                    "选中的节点「{}」被 sing-box 内核拒收，已跳过起核（请修正该节点或改选其他节点）：{detail}",
-                    blocked.tag
-                );
-                self.set_error(&msg, code::STARTUP_FAILED);
-                return Err(StartError::coded(msg, code::STARTUP_FAILED));
-            }
-            // 因本地 .srs 缺失被 fail-closed 剪枝的 rule_set tag（空 = 规则集完整）。随本次尝试的
-            // config 一起带出循环：出口自证与用户可见信号都必须对账**这一次**生成的产物。
-            let pruned_rule_set_tags = gate.pruned_rule_set_tags;
-            self.require_builtin_rule_repair(
-                pruned_rule_set_tags
-                    .iter()
-                    .filter(|tag| {
-                        polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
-                            .is_some()
-                    })
-                    .cloned()
-                    .collect(),
-            );
-            // 网络场景规则报告（剔除 + 告警）：同上，必须是**这一次**生成的产物（R4 重试腿会变）。
-            let pruned_env_rules = gate.pruned_env_rules;
-            // 本次写进配置的 canary 表（同上：随**这一次**的配置带出，探测对的是运行核）。
-            let network_canary = gate.network_canary;
-            // Android 起核腿要把**这一份字节**交给进程内的 libbox（与刚写下去的盘上那份同源）。
-            // 桌面腿不消费它（核自己去读 `config_path`）。
-            let gate_config_json = gate.config_json;
-            let singbox_config = gate.config;
-            #[cfg(windows)]
-            let (singbox_config, gate_config_json) = {
-                let mut config = singbox_config;
-                let mut json = gate_config_json;
-                if config.polaris_windows_directory.is_none()
-                    && startup_cli_proof
-                        .as_ref()
-                        .is_some_and(|proof| proof.windows_tailscale_v2)
-                {
-                    // The empty envelope belongs to the actual standalone run.
-                    // The prior config check has no Tailscale writer or run root.
-                    crate::runtime::windows_directory::bind_empty_startup(
-                        &mut config,
-                        self.config.dir(),
-                    );
-                    if config.polaris_windows_directory.is_some() {
-                        json = serde_json::to_string(&config).map_err(|error| error.to_string())?;
-                        write_private_runtime_config(&config_path, &json)
-                            .map_err(|error| error.to_string())?;
-                    }
-                }
-                (config, json)
-            };
-            require_management_api_auth(&singbox_config)?;
-            let effective_user_config = gate.effective_user_config;
-            let mesh_route_prepared = self.prepare_mesh_route_run(
-                gate.mesh_route_candidates,
-                gate.mesh_route_total_candidate_count,
-                gate.mesh_route_diagnostics_limited,
-                gate.mesh_route_dns_owner_server_id,
-                &gate.invalid_nodes,
+            let GateRun {
+                singbox_config,
+                gate_config_json,
+                effective_user_config,
+                mesh_route_prepared,
+                pruned_rule_set_tags,
+                pruned_env_rules,
+                network_canary,
+                invalid_nodes,
+                checks_run,
+            } = self.consume_gate_outcome(
+                gate,
                 &user_config,
                 &config,
-                &singbox_config,
-                writes_startup_config_file(Platform::parse(&deps.platform))
-                    .then_some(config_path.as_path()),
-                &gate_config_json,
+                &config_path,
+                &deps,
                 my_gen,
-            );
+                #[cfg(windows)]
+                startup_cli_proof
+                    .as_ref()
+                    .is_some_and(|proof| proof.windows_tailscale_v2),
+            )?;
             let config_gen_attempt_ms = t_config_gen.elapsed().as_millis();
             config_gen_ms += config_gen_attempt_ms;
             log::info!(
                 "起核耗时：配置生成+内核闸门={config_gen_attempt_ms}ms（第{attempt}次尝试，check {} 次，累计剥除 {} 个节点）",
-                gate.checks_run,
+                checks_run,
                 kernel_peeled.len()
             );
 
@@ -2124,7 +2104,7 @@ impl ProxyRuntime {
                     .map(ServerLikeRef)
                     .collect();
                 let tags = build_id_to_tag_map(&wrappers);
-                let mut invalid_nodes = gate.invalid_nodes;
+                let mut invalid_nodes = invalid_nodes;
                 for endpoint in singbox_config
                     .endpoints
                     .iter()
@@ -2229,6 +2209,9 @@ impl ProxyRuntime {
                     "Core bytes changed after preflight; retry startup".to_owned(),
                 ));
             }
+            // The iOS preflight's single regeneration, once the provider took it.
+            #[cfg(target_os = "ios")]
+            let mut ios_rebound: Option<GateRun> = None;
             let pid = if cfg!(target_os = "android") {
                 // ── Android 腿（既有 `via_helper` seam 的**第三条腿**）──
                 // 不 spawn、无 child、无 pid：核跑在**本进程内**的 libbox 里，由 `VpnService` 承载
@@ -2321,6 +2304,8 @@ impl ProxyRuntime {
             } else if cfg!(target_os = "ios") {
                 #[cfg(target_os = "ios")]
                 {
+                    let rule_checks =
+                        ios_rule_check_configs(&singbox_config, &deps.runtime_rules_dir);
                     let prepare = || {
                         self.gate.with_current_generation(my_gen, |_live| {
                             let mut slot = self.ios_ready_session.write().map_err(|_| {
@@ -2376,24 +2361,141 @@ impl ProxyRuntime {
                                 network_canary.as_ref(),
                             )
                         });
-                        let ready = match native_producer
-                            .as_ref()
-                            .and_then(|producer| producer.legacy_recovery_digest.get())
-                        {
-                            Some(digest) => {
-                                tauri_plugin_polaris_ios::start_legacy_recovery_prepared(
-                                    &start,
-                                    digest,
-                                    measurement.as_ref(),
-                                )
-                                .await?
+                        let (rejected, preflight_rejected) = tokio::sync::oneshot::channel();
+                        let preflight = tauri_plugin_polaris_ios::RulePreflight {
+                            checks: rule_checks
+                                .iter()
+                                .filter_map(|check| serde_json::to_string(check).ok())
+                                .collect(),
+                            rejected,
+                        };
+                        let started = async {
+                            match native_producer
+                                .as_ref()
+                                .and_then(|producer| producer.legacy_recovery_digest.get())
+                            {
+                                Some(digest) => {
+                                    tauri_plugin_polaris_ios::start_legacy_recovery_prepared(
+                                        &start,
+                                        digest,
+                                        measurement.as_ref(),
+                                        preflight,
+                                    )
+                                    .await
+                                }
+                                None => {
+                                    tauri_plugin_polaris_ios::start_managed_prepared(
+                                        &start,
+                                        measurement.as_ref(),
+                                        preflight,
+                                    )
+                                    .await
+                                }
                             }
-                            None => {
-                                tauri_plugin_polaris_ios::start_managed_prepared(
+                        };
+                        tokio::pin!(started);
+                        // A decisive rejection arrives while the provider still awaits
+                        // activation; this same start regenerates once and rebinds.
+                        let ready = tokio::select! {
+                            ready = &mut started => ready?,
+                            Ok(results) = preflight_rejected => {
+                                let tags = ios_preflight_rejections(
+                                    &rule_checks,
+                                    results.iter().map(|result| {
+                                        (result.validation.as_str(), result.validation_error.as_str())
+                                    }),
+                                    &deps.runtime_rules_dir,
+                                );
+                                let mut regenerated = None;
+                                if !tags.is_empty() {
+                                    isolated_builtins.extend(tags);
+                                    let run = match Box::pin(
+                                        self.generate_and_gate_with_runtime_bindings(
+                                            &user_config,
+                                            &deps,
+                                            &config_path,
+                                            binary_res.as_deref().ok(),
+                                            &mut kernel_peeled,
+                                            &mut isolated_builtins,
+                                            &runtime_binding_plan.bindings,
+                                        ),
+                                    )
+                                    .await
+                                    {
+                                        Ok(gate) => self
+                                            .consume_gate_outcome(
+                                                gate,
+                                                &user_config,
+                                                &config,
+                                                &config_path,
+                                                &deps,
+                                                my_gen,
+                                            )
+                                            .map_err(|error| error.to_string()),
+                                        Err(error) => Err(error),
+                                    };
+                                    // The Tailscale main reservation was computed from the
+                                    // first config; isolating rule sources leaves endpoints.
+                                    match run {
+                                        Ok(run)
+                                            if serde_json::to_value(&run.singbox_config.endpoints)
+                                                .ok()
+                                                == serde_json::to_value(&singbox_config.endpoints)
+                                                    .ok() =>
+                                        {
+                                            regenerated = Some(run)
+                                        }
+                                        Ok(_) => log::error!(
+                                            "iOS 预检后的重新生成改变了 endpoints，不重绑，原配置照常激活"
+                                        ),
+                                        Err(error) => log::warn!(
+                                            "iOS 预检后的重新生成失败，不重绑，原配置照常激活：{error}"
+                                        ),
+                                    }
+                                }
+                                let rebind_measurement = regenerated.as_ref().and_then(|run| {
+                                    probe_proxy_port.and_then(|probe_port| {
+                                        super::prerequisite::ios_measurement_start_capture(
+                                            &config,
+                                            &run.effective_user_config,
+                                            &run.singbox_config,
+                                            api_port,
+                                            probe_port,
+                                            run.network_canary.as_ref(),
+                                        )
+                                    })
+                                });
+                                match tauri_plugin_polaris_ios::rebind_start(
                                     &start,
-                                    measurement.as_ref(),
+                                    regenerated.as_ref().map(|run| run.gate_config_json.as_str()),
+                                    rebind_measurement.as_ref(),
                                 )
-                                .await?
+                                .await
+                                {
+                                    Ok(()) => {
+                                        if let Some(run) = regenerated {
+                                            let digest = polaris_updater::sha256_hex(
+                                                run.gate_config_json.as_bytes(),
+                                            );
+                                            self.gate.with_current_generation(my_gen, |_live| {
+                                                if let Ok(mut slot) = self.ios_ready_session.write() {
+                                                    if let Some(owner) = slot.as_mut().filter(|owner| {
+                                                        owner.request_id() == start.request_id()
+                                                    }) {
+                                                        owner.config_digest = digest;
+                                                    }
+                                                }
+                                            });
+                                            ios_rebound = Some(run);
+                                        }
+                                    }
+                                    // The provider never received a new identity, or the
+                                    // original start's own result settles an unknown one.
+                                    Err(error) => {
+                                        log::warn!("iOS 预检重绑未完成：{error}")
+                                    }
+                                }
+                                started.await?
                             }
                         };
                         // Reload can complete between Ready and host publication.
@@ -2440,7 +2542,9 @@ impl ProxyRuntime {
                             if let Some(tag) =
                                 initial_rule_source_ordinal(&msg).and_then(|ordinal| {
                                     rejected_builtin_source(
-                                        &singbox_config,
+                                        ios_rebound
+                                            .as_ref()
+                                            .map_or(&singbox_config, |run| &run.singbox_config),
                                         &deps.runtime_rules_dir,
                                         ordinal,
                                     )
@@ -2633,6 +2737,32 @@ impl ProxyRuntime {
                         return Err(StartError::coded(msg, code::STARTUP_FAILED));
                     }
                 }
+            };
+            #[cfg(target_os = "ios")]
+            let (
+                singbox_config,
+                effective_user_config,
+                mesh_route_prepared,
+                pruned_rule_set_tags,
+                pruned_env_rules,
+                network_canary,
+            ) = match ios_rebound {
+                Some(run) => (
+                    run.singbox_config,
+                    run.effective_user_config,
+                    run.mesh_route_prepared,
+                    run.pruned_rule_set_tags,
+                    run.pruned_env_rules,
+                    run.network_canary,
+                ),
+                None => (
+                    singbox_config,
+                    effective_user_config,
+                    mesh_route_prepared,
+                    pruned_rule_set_tags,
+                    pruned_env_rules,
+                    network_canary,
+                ),
             };
             let spawn_attempt_ms = t_spawn.elapsed().as_millis();
             spawn_ms += spawn_attempt_ms;
@@ -5079,6 +5209,104 @@ impl ProxyRuntime {
         StartError::coded(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED)
     }
 
+    /// Consume one gate outcome into the run inputs. The iOS preflight
+    /// regeneration reuses it, so both generations report the same way.
+    #[allow(clippy::too_many_arguments)]
+    fn consume_gate_outcome(
+        &self,
+        gate: GateOutcome,
+        user_config: &UserConfig,
+        config: &Value,
+        config_path: &Path,
+        deps: &GenerateConfigDeps,
+        my_gen: u64,
+        #[cfg(windows)] windows_tailscale_v2: bool,
+    ) -> Result<GateRun, StartError> {
+        // 起核 gate 剔除结果推渲染端（标灰 + 原因 tooltip）。发在 runtime 而非 command（入口不止 IPC：
+        // 托盘/自动连接/restart 直调 self.start/崩溃自愈重启）。恒发（含空数组）：空 = 无非法节点 → 清陈旧标灰。
+        // **闸门剥掉的、以及被拒的那个选中节点，都在这一份里**（走同一条通道，不另开机制；
+        // 后者为什么也要进见 `GateOutcome::assemble`）。
+        self.emit_invalid_nodes(&gate.invalid_nodes);
+        // 内核拒的正是用户选中的节点 → 终态，不 spawn（理由见 `classify_peel_target`）。
+        // **emit 必须在本判定之前**（上一行）：这条腿要 `return Err`，emit 排在后面就永远发不出去，
+        // 于是恰恰是「唯一让起核失败的那个节点」拿不到标灰 —— 最需要可视标记的一次反而没有。
+        // 用户由此同时拿到：持久标灰的那张卡 + 一句指名道姓的错误，而不是今天那句无从下手的「启动失败」。
+        if let Some((blocked, detail)) = gate.blocked {
+            let msg = format!(
+                "选中的节点「{}」被 sing-box 内核拒收，已跳过起核（请修正该节点或改选其他节点）：{detail}",
+                blocked.tag
+            );
+            self.set_error(&msg, code::STARTUP_FAILED);
+            return Err(StartError::coded(msg, code::STARTUP_FAILED));
+        }
+        // 因本地 .srs 缺失被 fail-closed 剪枝的 rule_set tag（空 = 规则集完整）。随本次尝试的
+        // config 一起带出循环：出口自证与用户可见信号都必须对账**这一次**生成的产物。
+        let pruned_rule_set_tags = gate.pruned_rule_set_tags;
+        self.require_builtin_rule_repair(
+            pruned_rule_set_tags
+                .iter()
+                .filter(|tag| {
+                    polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
+                        .is_some()
+                })
+                .cloned()
+                .collect(),
+        );
+        // 网络场景规则报告（剔除 + 告警）：同上，必须是**这一次**生成的产物（R4 重试腿会变）。
+        let pruned_env_rules = gate.pruned_env_rules;
+        // 本次写进配置的 canary 表（同上：随**这一次**的配置带出，探测对的是运行核）。
+        let network_canary = gate.network_canary;
+        // Android 起核腿要把**这一份字节**交给进程内的 libbox（与刚写下去的盘上那份同源）。
+        // 桌面腿不消费它（核自己去读 `config_path`）。
+        let gate_config_json = gate.config_json;
+        let singbox_config = gate.config;
+        #[cfg(windows)]
+        let (singbox_config, gate_config_json) = {
+            let mut config = singbox_config;
+            let mut json = gate_config_json;
+            if config.polaris_windows_directory.is_none() && windows_tailscale_v2 {
+                // The empty envelope belongs to the actual standalone run.
+                // The prior config check has no Tailscale writer or run root.
+                crate::runtime::windows_directory::bind_empty_startup(
+                    &mut config,
+                    self.config.dir(),
+                );
+                if config.polaris_windows_directory.is_some() {
+                    json = serde_json::to_string(&config).map_err(|error| error.to_string())?;
+                    write_private_runtime_config(config_path, &json)
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+            (config, json)
+        };
+        require_management_api_auth(&singbox_config)?;
+        let effective_user_config = gate.effective_user_config;
+        let mesh_route_prepared = self.prepare_mesh_route_run(
+            gate.mesh_route_candidates,
+            gate.mesh_route_total_candidate_count,
+            gate.mesh_route_diagnostics_limited,
+            gate.mesh_route_dns_owner_server_id,
+            &gate.invalid_nodes,
+            user_config,
+            config,
+            &singbox_config,
+            writes_startup_config_file(Platform::parse(&deps.platform)).then_some(config_path),
+            &gate_config_json,
+            my_gen,
+        );
+        Ok(GateRun {
+            singbox_config,
+            gate_config_json,
+            effective_user_config,
+            mesh_route_prepared,
+            pruned_rule_set_tags,
+            pruned_env_rules,
+            network_canary,
+            invalid_nodes: gate.invalid_nodes,
+            checks_run: gate.checks_run,
+        })
+    }
+
     #[cfg(desktop)]
     pub(crate) async fn check_builtin_rules_on_open(
         &self,
@@ -5093,7 +5321,10 @@ impl ProxyRuntime {
         }
         let rules = self.config.join("rules");
         let rules_dir = rules.to_str()?;
-        let config = builtin_rule_check_config(saved, rules_dir)?;
+        let config = builtin_rule_check_config(
+            crate::runtime::geo_seed::required_builtin_rule_tags(saved),
+            rules_dir,
+        )?;
         let observed = builtin_source_digests(&config, rules_dir)?;
         let json = serde_json::to_vec(&config).ok()?;
         let path = self.config.join(format!(
@@ -5288,6 +5519,19 @@ pub(super) fn validate_startup_cli_proof(
 }
 
 /// `ProxyRuntime::generate_and_gate` 的产物：候选内核配置和本次全部剔除报告。
+/// One consumed generation: the inputs the start carries to its core.
+pub(super) struct GateRun {
+    singbox_config: SingBoxConfig,
+    gate_config_json: String,
+    effective_user_config: UserConfig,
+    mesh_route_prepared: super::mesh_route_report::MeshRouteRunEvidence,
+    pruned_rule_set_tags: Vec<String>,
+    pruned_env_rules: Vec<PrunedEnvRule>,
+    network_canary: Option<NetworkCanaryPlan>,
+    invalid_nodes: Vec<InvalidNode>,
+    checks_run: u32,
+}
+
 pub(super) struct GateOutcome {
     pub(super) config: SingBoxConfig,
     pub(super) mesh_route_candidates:

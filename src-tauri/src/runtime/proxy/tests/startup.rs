@@ -1,6 +1,7 @@
 use super::*;
 use crate::runtime::proxy::startup::{
-    builtin_source_digests, kernel_gate_cache_record, rejected_builtin_source,
+    builtin_source_digests, ios_preflight_rejections, ios_rule_check_configs,
+    kernel_gate_cache_record, rejected_builtin_source,
 };
 use polaris_config_engine::builder::system_interfaces::managed_system_interfaces;
 use polaris_config_engine::singbox::RouteRule;
@@ -3776,6 +3777,116 @@ fn builtin_source_attribution_and_cache_follow_the_generated_path_and_bytes() {
         Some("geosite-cn")
     );
     assert_eq!(rejected_builtin_source(&config, rules_dir, 2), None);
+}
+
+#[test]
+fn ios_preflight_isolates_every_decisive_builtin_rejection_in_one_regeneration() {
+    let directory = fresh_test_dir();
+    let rules_dir = directory.to_str().unwrap();
+    let source = |tag: &str| {
+        serde_json::json!({ "type": "local", "format": "binary", "tag": tag,
+            "path": format!("{rules_dir}/{tag}.srs") })
+    };
+    for tag in ["geosite-cn", "geoip-cn", "custom-list"] {
+        std::fs::write(format!("{rules_dir}/{tag}.srs"), b"SRS\x01\x78\x9cenvelope").unwrap();
+    }
+    let config: SingBoxConfig = serde_json::from_value(serde_json::json!({
+        "log": { "level": "warn", "timestamp": false }, "inbounds": [], "outbounds": [],
+        "route": { "rules": [], "rule_set": [
+            source("geosite-cn"), source("custom-list"), source("geoip-cn"),
+        ] }
+    }))
+    .unwrap();
+    // One single-source config per built-in; a user source is not checked.
+    let checks = ios_rule_check_configs(&config, rules_dir);
+    assert_eq!(checks.len(), 2);
+    let rejected = "initialize router: parse rule-set[0]: decode rule-set: invalid";
+    assert_eq!(
+        ios_preflight_rejections(
+            &checks,
+            [("Rejected", rejected), ("Rejected", rejected)],
+            rules_dir
+        ),
+        BTreeSet::from(["geoip-cn".to_owned(), "geosite-cn".to_owned()]),
+        "every rejected built-in is isolated by the single regeneration"
+    );
+    assert!(
+        ios_preflight_rejections(&checks, [("Accepted", ""), ("Accepted", "")], rules_dir)
+            .is_empty(),
+        "no rejection: no rebind"
+    );
+    assert!(
+        ios_preflight_rejections(
+            &checks,
+            [
+                ("InternalFailure", "context deadline exceeded"),
+                ("Rejected", "context canceled"),
+            ],
+            rules_dir
+        )
+        .is_empty(),
+        "a timeout or unattributable failure is no conclusion: activate as is"
+    );
+}
+
+#[test]
+fn ios_preflight_regeneration_keeps_endpoints() {
+    let mut raw = two_node_config(17890, "node-a");
+    raw["servers"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "mesh-wg", "name": "mesh-wg", "protocol": "wireguard",
+            "address": "127.0.0.1", "port": 51820,
+            "wireguardSettings": {
+                "privateKey": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+                "peerPublicKey": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+                "localAddress": ["10.40.0.2/32"], "allowedIPs": ["10.10.0.0/24"],
+                "allowInternet": false,
+            },
+        }));
+    raw["trafficRules"] = serde_json::json!([
+        {"id": "cn", "type": "geosite", "values": ["cn"], "enabled": true, "action": "direct"}
+    ]);
+    let config: UserConfig = serde_json::from_value(raw).unwrap();
+    let deps = probe_pool_generate_deps(0);
+    let generate = |isolated: Vec<std::path::PathBuf>| {
+        crate::runtime::proxy::runtime_config::RejectedRuleSource::isolating_builtins(
+            &deps,
+            isolated,
+            |deps| {
+                polaris_config_engine::builder::generate_sing_box_config(
+                    &config,
+                    &BTreeMap::new(),
+                    deps,
+                )
+                .unwrap()
+            },
+        )
+    };
+    let tags = |config: &SingBoxConfig| -> Vec<String> {
+        config
+            .route
+            .iter()
+            .flat_map(|route| route.rule_set.iter().flatten())
+            .map(|source| source.tag.clone())
+            .collect()
+    };
+    let first = generate(Vec::new());
+    assert!(tags(&first).iter().any(|tag| tag == "geosite-cn"));
+    assert!(!first.endpoints.as_deref().unwrap_or_default().is_empty());
+    let builtin =
+        polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin("geosite-cn")
+            .unwrap();
+    let second = generate(vec![
+        std::path::Path::new(&deps.runtime_rules_dir).join(builtin.file_name)
+    ]);
+    assert!(!tags(&second).iter().any(|tag| tag == "geosite-cn"));
+    assert_eq!(
+        serde_json::to_value(&first.endpoints).unwrap(),
+        serde_json::to_value(&second.endpoints).unwrap(),
+        "the Tailscale main reservation stays valid across the rebind"
+    );
 }
 
 #[cfg(unix)]

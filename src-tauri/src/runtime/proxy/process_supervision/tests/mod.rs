@@ -208,7 +208,9 @@ fn ios_managed_start_keeps_logical_bytes_off_shared_disk() {
         "runtime/proxy/startup.rs",
     );
     let startup_compact: String = startup.split_whitespace().collect();
-    assert!(startup_compact.contains("start_managed_prepared(&start,measurement.as_ref(),)"));
+    assert!(
+        startup_compact.contains("start_managed_prepared(&start,measurement.as_ref(),preflight,)")
+    );
     assert!(startup_compact.contains(
         "ifwrites_startup_config_file(Platform::parse(&deps.platform)){write_private_runtime_config(config_path,&json)",
     ));

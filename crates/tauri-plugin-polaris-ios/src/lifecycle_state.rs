@@ -7,6 +7,7 @@ pub(crate) struct LifecycleState {
     running: Option<bool>,
     pending_start: Option<(u64, String)>,
     revoked_shared_generation: u64,
+    rebound: bool,
 }
 
 impl LifecycleState {
@@ -18,6 +19,7 @@ impl LifecycleState {
         self.pending = true;
         self.running = None;
         self.pending_start = None;
+        self.rebound = false;
         Ok(self.generation)
     }
 
@@ -85,6 +87,20 @@ impl LifecycleState {
             return false;
         }
         self.pending_start = None;
+        true
+    }
+
+    /// One preflight rebind per native start, only while it still awaits its
+    /// terminal: an activated or replaced start is never rebound.
+    pub(crate) fn admit_rebind(&mut self, generation: u64) -> bool {
+        if self.generation != generation
+            || !self.pending
+            || self.pending_start.is_none()
+            || self.rebound
+        {
+            return false;
+        }
+        self.rebound = true;
         true
     }
 

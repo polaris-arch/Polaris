@@ -174,3 +174,23 @@ fn stop_target_waits_for_native_terminal_after_receiver_loss() {
     assert!(state.native_terminal(start));
     assert!(state.accepts_stop_target(start));
 }
+
+#[test]
+fn preflight_rebind_is_admitted_once_and_only_before_activation() {
+    let mut state = LifecycleState::default();
+    let start = state.begin_start(1, "start-a".into()).unwrap();
+    assert!(state.admit_rebind(start));
+    assert!(!state.admit_rebind(start), "a second rebind is rejected");
+    assert!(state.finish(start, Some(true)));
+
+    let next = state.begin_start(2, "start-b".into()).unwrap();
+    assert!(
+        !state.admit_rebind(start),
+        "a replaced start is never rebound"
+    );
+    assert!(state.finish(next, Some(true)));
+    assert!(
+        !state.admit_rebind(next),
+        "an activated start is never rebound"
+    );
+}
