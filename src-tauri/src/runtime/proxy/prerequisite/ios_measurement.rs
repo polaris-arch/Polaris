@@ -32,8 +32,9 @@ use super::super::network_canary::{
 };
 use super::super::{ProxyRuntime, ProxyStatus};
 use super::{
-    digest, ios_measurement_targets, select_local_http_proxy, ActionBinding, MainPrerequisiteError,
-    NormalMainAction, ObservedIosReadAttempt, ReadyMainCore, ReadyMainTicket,
+    digest, ios_measurement_http_proxy, ios_measurement_targets, read_ios_measurement_exit,
+    ActionBinding, MainPrerequisiteError, ObservedIosReadAttempt, ObservedIosTargets,
+    ReadyMainCore, ReadyMainTicket,
 };
 
 pub(in crate::runtime::proxy) enum IosReadyMain {
@@ -52,13 +53,15 @@ pub(crate) struct ColdIosMeasurement {
     generation: u64,
     session: ObservedSessionReceipt,
     saved: Weak<Value>,
-    targets: Arc<BTreeMap<String, String>>,
+    targets: Arc<ObservedIosTargets>,
     pub(super) client: Arc<SingBoxApiClient>,
     active: RuntimeIdentity,
     control_revision: u64,
     pub(super) binary_sha256: String,
+    api_secret: String,
     api_port: u16,
     probe_port: u16,
+    live_exit: Option<String>,
     pub(super) actual_id: Option<String>,
     blocks_exit: Option<bool>,
     pub(super) epoch: String,
@@ -134,8 +137,7 @@ impl ColdIosMeasurement {
     }
 
     pub(crate) fn http_probe(&self) -> Option<super::LocalHttpProxy> {
-        self.actual_id.as_ref()?;
-        select_local_http_proxy(0, Some(self.probe_port), None)
+        ios_measurement_http_proxy(self.live_exit.as_deref(), self.probe_port).ok()
     }
 
     fn belongs_to(
@@ -217,30 +219,19 @@ impl ProxyRuntime {
             return Err(MainPrerequisiteError::ConfigurationChanged);
         }
         let proof = self.capture_observed_ios_read(generation, &saved).await?;
-        if binding.current_ios_exit {
-            let id = proof
-                .actual_id
-                .clone()
-                .ok_or(MainPrerequisiteError::TargetMissing)?;
-            binding.target_ids = vec![id];
-        }
-        if binding.action == NormalMainAction::ManualSpeedTest
-            && !matches!(binding.target_ids.as_slice(), [id] if Some(id) == proof.actual_id.as_ref() && proof.targets.contains_key(id))
-        {
-            return Err(MainPrerequisiteError::TargetMissing);
-        }
+        binding.bind_ios_measurement_target(proof.actual_id.as_deref(), &proof.targets.saved)?;
         let ticket = ReadyMainTicket {
             core: Arc::new(ReadyMainCore {
                 generation,
                 saved_digest: binding.saved_digest.clone(),
                 emission_digest: proof.active.effective_digest.clone(),
                 diagnostic_secret_keys: BTreeSet::new(),
-                targets: Arc::clone(&proof.targets),
+                targets: Arc::clone(&proof.targets.saved),
                 status: ProxyStatus {
                     clash_api_port: proof.api_port,
                     ..ProxyStatus::default()
                 },
-                api_secret: crate::runtime::management_api::clash_api_secret_in(&saved),
+                api_secret: proof.api_secret.clone(),
                 probe_ports: Vec::new(),
                 local_http_proxy: proof.http_probe(),
                 committed: AtomicBool::new(true),
@@ -283,10 +274,13 @@ impl ProxyRuntime {
             effective_digest: observation.effective_digest,
         };
         let api_port = observation.api_port;
+        let probe_port = observation.probe_port;
         let previous_carrier = cached.as_ref().filter(|proof| {
-            proof.session == observation.session
+            proof.generation == generation
+                && proof.session == observation.session
                 && proof.active == active
                 && proof.api_port == api_port
+                && proof.api_secret == api_secret
                 && proof.client.captured_transport_live()
         });
         let (client, binary_sha256) = if let Some(proof) = previous_carrier {
@@ -295,7 +289,7 @@ impl ProxyRuntime {
             let client = Arc::new(
                 SingBoxApiClient::connect_captured(
                     Endpoint::new("127.0.0.1", api_port),
-                    api_secret,
+                    api_secret.clone(),
                 )
                 .await
                 .map_err(|_| unknown())?,
@@ -313,8 +307,8 @@ impl ProxyRuntime {
             }
             (client, sha)
         };
-        let (targets, blocks_exit, hot_status) = self
-            .observed_ios_measurement_targets(
+        let (live_targets, exact, blocks_exit, hot_status) = self
+            .observed_ios_measurement_binding(
                 &client,
                 &active,
                 observation.control_revision,
@@ -322,15 +316,32 @@ impl ProxyRuntime {
                 observation.targets,
             )
             .await?;
-        let targets = Arc::new(targets);
-        let actual_id = read_ios_measurement_exit(
+        let previous = previous_carrier.filter(|proof| {
+            proof.probe_port == probe_port && proof.control_revision == observation.control_revision
+        });
+        let targets = previous
+            .filter(|proof| {
+                std::ptr::eq(proof.saved.as_ptr(), saved.as_ref())
+                    && proof.targets.live == live_targets
+            })
+            .map(|proof| Arc::clone(&proof.targets))
+            .unwrap_or_else(|| {
+                Arc::new(ObservedIosTargets::for_saved(
+                    live_targets,
+                    exact,
+                    saved,
+                    previous.map(|proof| proof.targets.as_ref()),
+                ))
+            });
+        let live_exit = read_ios_measurement_exit(
             &client,
             &active,
             observation.control_revision,
-            &targets,
+            &targets.live,
             blocks_exit,
         )
         .await?;
+        let actual_id = targets.saved_exit(live_exit.as_deref()).map(str::to_owned);
         let canary_plan = self
             .resolve_observed_canary(saved, &profiles, observation.network_canary, hot_status)
             .await;
@@ -344,8 +355,10 @@ impl ProxyRuntime {
                 active,
                 control_revision: observation.control_revision,
                 binary_sha256,
+                api_secret,
                 api_port,
-                probe_port: observation.probe_port,
+                probe_port,
+                live_exit,
                 actual_id,
                 blocks_exit,
                 epoch: uuid::Uuid::new_v4().to_string(),
@@ -357,7 +370,7 @@ impl ProxyRuntime {
         )
     }
 
-    pub(in crate::runtime::proxy) async fn observed_ios_measurement_targets(
+    pub(in crate::runtime::proxy) async fn observed_ios_measurement_binding(
         &self,
         client: &SingBoxApiClient,
         active: &RuntimeIdentity,
@@ -367,6 +380,7 @@ impl ProxyRuntime {
     ) -> Result<
         (
             BTreeMap<String, String>,
+            bool,
             Option<bool>,
             Option<RuntimeConfigStatus>,
         ),
@@ -382,7 +396,7 @@ impl ProxyRuntime {
                 if saved_digest != digest(saved)? {
                     return Err(MainPrerequisiteError::ConfigurationChanged);
                 }
-                return Ok((targets, Some(blocked_runtime_exit(saved)), None));
+                return Ok((targets, true, Some(blocked_runtime_exit(saved)), None));
             }
             MeasurementTargets::Hot(binding) => {
                 hot_status = Some(
@@ -395,16 +409,12 @@ impl ProxyRuntime {
             }
         };
         let Some(binding) = binding else {
-            return Ok((BTreeMap::new(), None, hot_status));
+            return Ok((BTreeMap::new(), false, None, hot_status));
         };
-        let targets = if binding.targets_digest == digest(&saved["servers"])? {
-            binding.targets
-        } else {
-            BTreeMap::new()
-        };
+        let exact = binding.targets_digest == digest(&saved["servers"])?;
         let blocks_exit =
             (binding.blocks_exit == blocked_runtime_exit(saved)).then_some(binding.blocks_exit);
-        Ok((targets, blocks_exit, hot_status))
+        Ok((binding.targets, exact, blocks_exit, hot_status))
     }
 
     // Recover the same graph even if the former host died before receiving its
@@ -495,6 +505,7 @@ impl ProxyRuntime {
                                 && Arc::ptr_eq(&previous.client, &candidate.client)
                                 && previous.active == candidate.active
                                 && previous.control_revision == candidate.control_revision
+                                && previous.live_exit == candidate.live_exit
                                 && previous.actual_id == candidate.actual_id
                                 && previous.probe_port == candidate.probe_port
                                 && previous.canary_plan == candidate.canary_plan
@@ -521,19 +532,23 @@ impl ProxyRuntime {
         &self,
         proof: &Arc<ColdIosMeasurement>,
     ) -> Result<(), MainPrerequisiteError> {
+        // The obsolete ticket cannot authorize a read, but its graph evidence
+        // can be reused by a new capture of the same provider after a save.
+        if proof.saved.strong_count() == 0 {
+            return Err(MainPrerequisiteError::Superseded);
+        }
         let valid = async {
-            proof.saved.upgrade()?;
-            let actual = read_ios_measurement_exit(
+            let live_exit = read_ios_measurement_exit(
                 &proof.client,
                 &proof.active,
                 proof.control_revision,
-                &proof.targets,
+                &proof.targets.live,
                 proof.blocks_exit,
             )
             .await
             .ok()?;
             let status = tauri_plugin_polaris_ios::status().await.ok()?;
-            (actual == proof.actual_id && proof.session.matches_running_status(&status))
+            (live_exit == proof.live_exit && proof.session.matches_running_status(&status))
                 .then_some(())
         }
         .await
@@ -543,9 +558,17 @@ impl ProxyRuntime {
         }
         let cleared = self
             .with_idle_core_generation(proof.generation, || {
-                let mut slot = self.ios_ready_session.write().ok()?;
-                let owner = slot.as_mut().filter(|owner| owner.has_measurement(proof))?;
-                owner.measurement.take()
+                self.config
+                    .try_with_saved_commit(|saved| {
+                        if !std::ptr::eq(proof.saved.as_ptr(), saved) {
+                            return None;
+                        }
+                        let mut slot = self.ios_ready_session.write().ok()?;
+                        let owner = slot.as_mut().filter(|owner| owner.has_measurement(proof))?;
+                        owner.measurement.take()
+                    })
+                    .ok()
+                    .flatten()
             })
             .flatten();
         if cleared.is_some() {
@@ -813,36 +836,4 @@ impl ProxyRuntime {
             )
         })
     }
-}
-
-async fn read_ios_measurement_exit(
-    client: &SingBoxApiClient,
-    active: &RuntimeIdentity,
-    control_revision: u64,
-    targets: &BTreeMap<String, String>,
-    blocks_exit: Option<bool>,
-) -> Result<Option<String>, MainPrerequisiteError> {
-    let stale = || MainPrerequisiteError::ApiViewStale;
-    let groups = if blocks_exit == Some(false) {
-        client.first_groups_snapshot().await.ok()
-    } else {
-        None
-    };
-    let caps = client
-        .get_runtime_capabilities()
-        .await
-        .map_err(|_| stale())?;
-    if !client.captured_transport_live()
-        || caps.active.as_ref() != Some(active)
-        || caps.control_revision != control_revision
-    {
-        return Err(stale());
-    }
-    Ok(match blocks_exit {
-        Some(true) => Some("__block__".into()),
-        Some(false) => groups.as_ref().and_then(|groups| {
-            super::super::native_auto::tcp_leaf("proxy-selector", groups, targets)
-        }),
-        None => None,
-    })
 }

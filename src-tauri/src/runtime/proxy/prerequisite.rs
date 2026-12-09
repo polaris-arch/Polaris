@@ -109,6 +109,24 @@ impl ActionBinding {
         self.existing_only()
     }
 
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn bind_ios_measurement_target(
+        &mut self,
+        actual_id: Option<&str>,
+        targets: &BTreeMap<String, String>,
+    ) -> Result<(), MainPrerequisiteError> {
+        if self.current_ios_exit {
+            let id = actual_id.ok_or(MainPrerequisiteError::TargetMissing)?;
+            self.target_ids = vec![id.to_owned()];
+        }
+        if self.action == NormalMainAction::ManualSpeedTest
+            && !matches!(self.target_ids.as_slice(), [id] if Some(id.as_str()) == actual_id && targets.contains_key(id))
+        {
+            return Err(MainPrerequisiteError::TargetMissing);
+        }
+        Ok(())
+    }
+
     pub(crate) fn for_attempt(
         mut self,
         expected_generation: u64,
@@ -609,6 +627,99 @@ fn ios_measurement_targets(
                 .map(|endpoint| endpoint.tag.as_str()),
         );
     Some(targets_from_tags(effective, tags))
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(super) async fn read_ios_measurement_exit(
+    client: &polaris_singbox_grpc::SingBoxApiClient,
+    active: &polaris_singbox_grpc::daemon::RuntimeIdentity,
+    control_revision: u64,
+    targets: &BTreeMap<String, String>,
+    blocks_exit: Option<bool>,
+) -> Result<Option<String>, MainPrerequisiteError> {
+    let stale = || MainPrerequisiteError::ApiViewStale;
+    let groups = if blocks_exit == Some(false) {
+        client.first_groups_snapshot().await.ok()
+    } else {
+        None
+    };
+    let caps = client
+        .get_runtime_capabilities()
+        .await
+        .map_err(|_| stale())?;
+    if !client.captured_transport_live()
+        || caps.active.as_ref() != Some(active)
+        || caps.control_revision != control_revision
+    {
+        return Err(stale());
+    }
+    Ok(match blocks_exit {
+        Some(true) => Some("__block__".into()),
+        Some(false) => groups
+            .as_ref()
+            .and_then(|groups| super::native_auto::tcp_leaf("proxy-selector", groups, targets)),
+        None => None,
+    })
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn ios_measurement_http_proxy(
+    exit: Option<&str>,
+    probe_port: u16,
+) -> Result<LocalHttpProxy, MainPrerequisiteError> {
+    exit.and_then(|_| select_local_http_proxy(0, Some(probe_port), None))
+        .ok_or(MainPrerequisiteError::ReadyUnknown)
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(super) struct ObservedIosTargets {
+    pub(super) live: BTreeMap<String, String>,
+    pub(super) saved: Arc<BTreeMap<String, String>>,
+    connections: BTreeMap<String, String>,
+}
+
+#[cfg(any(target_os = "ios", test))]
+impl ObservedIosTargets {
+    pub(super) fn for_saved(
+        live: BTreeMap<String, String>,
+        exact: bool,
+        saved: &Value,
+        previous: Option<&Self>,
+    ) -> Self {
+        // The provider still attests the boot tags. A save can change the
+        // measured node behind an unchanged ID, including its detour chain.
+        let mut connections = crate::runtime::node_fingerprints::measurement_table_json(saved);
+        connections.retain(|id, connection| {
+            live.contains_key(id)
+                && (exact
+                    || previous.is_some_and(|old| {
+                        old.live.get(id) == live.get(id)
+                            && old.connections.get(id) == Some(connection)
+                    }))
+        });
+        let saved_targets = if exact {
+            live.clone()
+        } else {
+            live.iter()
+                .filter(|(id, _)| connections.contains_key(*id))
+                .map(|(id, tag)| (id.clone(), tag.clone()))
+                .collect()
+        };
+        Self {
+            live,
+            saved: Arc::new(saved_targets),
+            connections,
+        }
+    }
+
+    pub(super) fn saved_exit<'a>(&self, live_exit: Option<&'a str>) -> Option<&'a str> {
+        use polaris_config_engine::user_config::dns_constants::{
+            BLOCK_SERVER_ID, DIRECT_SERVER_ID,
+        };
+        live_exit.filter(|id| {
+            matches!(*id, BLOCK_SERVER_ID | DIRECT_SERVER_ID) || self.saved.contains_key(*id)
+        })
+    }
 }
 
 /// The production bound selector and its tests share both transport construction and the

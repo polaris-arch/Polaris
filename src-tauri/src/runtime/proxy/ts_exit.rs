@@ -191,8 +191,8 @@ impl ProxyRuntime {
             SingBoxApiClient::connect_captured(Endpoint::new("127.0.0.1", scope.api_port), secret)
                 .await
                 .ok()?;
-        let (targets, _, _) = self
-            .observed_ios_measurement_targets(
+        let (targets, exact, _, _) = self
+            .observed_ios_measurement_binding(
                 &client,
                 &active,
                 scope.control_revision,
@@ -201,6 +201,9 @@ impl ProxyRuntime {
             )
             .await
             .ok()?;
+        if !exact {
+            return None;
+        }
         let target_count = targets.len();
         let tag_to_id: BTreeMap<_, _> = targets.into_iter().map(|(id, tag)| (tag, id)).collect();
         if tag_to_id.is_empty() || tag_to_id.len() != target_count {

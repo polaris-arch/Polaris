@@ -6624,6 +6624,155 @@ async fn native_retirement_rpc_peer(
     (fixture, server)
 }
 
+#[tokio::test]
+async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile() {
+    use crate::runtime::proxy::prerequisite::{
+        digest, ios_measurement_http_proxy, read_ios_measurement_exit, ActionBinding,
+        MainPrerequisiteError, NormalMainAction, ObservedIosTargets,
+    };
+
+    let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut raw = runnable_config_fixture();
+    raw["servers"] = json!([
+        {"id":"active", "name":"Original", "protocol":"socks", "address":"active.invalid", "port":1080},
+        {"id":"other", "name":"Other", "protocol":"socks", "address":"other.invalid", "port":1080},
+    ]);
+    raw["selectedServerId"] = json!("active");
+    runtime.config.save_full(&raw).unwrap();
+    let saved = runtime.config.current_snapshot().unwrap();
+    let boot_digest = digest(&saved["servers"]).unwrap();
+    let targets = BTreeMap::from([("active".into(), "Original".into())]);
+    let pending = ts_pending_raw_fixture(&runtime, saved.as_ref().clone());
+    let receipt = committed_ts_receipt(&pending);
+    let active = receipt.active.clone().unwrap();
+    let revision = receipt.control_revision;
+    let (peer, server) = native_retirement_rpc_peer(&runtime, &pending, receipt).await;
+    *peer.selected_group_member.lock().unwrap() = Some("Original".into());
+    let client = runtime
+        .runtime_management_client(pending.generation)
+        .await
+        .unwrap();
+    let before_targets = ObservedIosTargets::for_saved(targets.clone(), true, &saved, None);
+    let before = read_ios_measurement_exit(
+        &client,
+        &active,
+        revision,
+        &before_targets.live,
+        Some(false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(before.as_deref(), Some("active"));
+    let probe_port = 9228;
+    assert_eq!(
+        ios_measurement_http_proxy(before.as_deref(), probe_port)
+            .unwrap()
+            .port,
+        probe_port
+    );
+
+    // Reconcile persists a different desired document without applying the graph.
+    let (_, edit) = runtime
+        .config
+        .prepare_config_edit(|candidate| {
+            candidate["servers"][1]["port"] = json!(1081);
+            crate::runtime::config::Decision::Write(())
+        })
+        .unwrap();
+    assert!(matches!(
+        runtime
+            .apply_hot_subscription_edit(&edit.unwrap(), false)
+            .await
+            .unwrap(),
+        HotConfigEditOutcome::Saved {
+            saved_offline: true,
+            runtime_apply: None,
+            ..
+        }
+    ));
+    let latest = runtime.config.current_snapshot().unwrap();
+    assert!(!Arc::ptr_eq(&saved, &latest));
+    assert_ne!(digest(&latest["servers"]).unwrap(), boot_digest);
+    let after_targets =
+        ObservedIosTargets::for_saved(targets.clone(), false, &latest, Some(&before_targets));
+    let after =
+        read_ios_measurement_exit(&client, &active, revision, &after_targets.live, Some(false))
+            .await
+            .unwrap();
+    assert_eq!(
+        ios_measurement_http_proxy(after.as_deref(), probe_port).map(|proxy| proxy.port),
+        Ok(probe_port),
+        "a saved-only reconcile cannot revoke a verified path",
+    );
+    let speed = |saved: &Value, targets: &ObservedIosTargets| {
+        let mut binding = ActionBinding::new(
+            NormalMainAction::ManualSpeedTest,
+            "measure".into(),
+            saved,
+            vec![],
+            None,
+        )
+        .unwrap()
+        .current_ios_exit();
+        binding.bind_ios_measurement_target(targets.saved_exit(after.as_deref()), &targets.saved)
+    };
+    assert_eq!(speed(&latest, &after_targets), Ok(()));
+
+    // A fresh host without a matching boot document can read the same live
+    // path, but cannot attribute it to a saved node for speed testing.
+    let unbound = ObservedIosTargets::for_saved(targets.clone(), false, &latest, None);
+    assert_eq!(unbound.live, after_targets.live);
+    assert_eq!(
+        speed(&latest, &unbound),
+        Err(MainPrerequisiteError::TargetMissing)
+    );
+
+    // A refresh can keep an ID while changing its connection, or pick a new
+    // desired selection. Neither makes those saved nodes the running exit.
+    let mut updated = latest.as_ref().clone();
+    updated["servers"][0]["address"] = json!("replacement.invalid");
+    updated["selectedServerId"] = json!("other");
+    runtime.config.save_full(&updated).unwrap();
+    let changed = runtime.config.current_snapshot().unwrap();
+    let changed_targets =
+        ObservedIosTargets::for_saved(targets, false, &changed, Some(&after_targets));
+    assert_eq!(changed_targets.live, after_targets.live);
+    assert_eq!(
+        speed(&changed, &changed_targets),
+        Err(MainPrerequisiteError::TargetMissing)
+    );
+    assert_eq!(runtime.gate.generation(), pending.generation);
+    assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
+
+    // A wrong group selection does not grant an HTTP path without attribution.
+    *peer.selected_group_member.lock().unwrap() = Some("unattested".into());
+    let unknown = read_ios_measurement_exit(
+        &client,
+        &active,
+        revision,
+        &changed_targets.live,
+        Some(false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        ios_measurement_http_proxy(unknown.as_deref(), probe_port),
+        Err(MainPrerequisiteError::ReadyUnknown)
+    );
+    assert_eq!(
+        read_ios_measurement_exit(
+            &client,
+            &active,
+            revision + 1,
+            &changed_targets.live,
+            Some(false)
+        )
+        .await,
+        Err(MainPrerequisiteError::ApiViewStale)
+    );
+    server.abort();
+}
+
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {

@@ -3075,7 +3075,7 @@ pub async fn server_speed_test(
         proxy.management_target_for(&active).map(|(_, _, tag)| tag)
     };
     let (fingerprints, connections) = if observed_exit.is_some() {
-        // The observed ticket matched this exact saved configuration to the live provider.
+        // The observed ticket attributed the live exit to this saved node.
         (
             current_server_fingerprints(&config),
             crate::runtime::node_fingerprints::measurement_table_json(&config),
