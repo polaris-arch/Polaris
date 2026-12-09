@@ -889,7 +889,9 @@ impl ProxyRuntime {
             };
             if !needs_restart {
                 self.selector_reconcile.clear_required();
-                self.reconcile_emitted_exit_route(generation).await;
+                if !self.reconcile_emitted_exit_route(generation).await {
+                    apply_outcome = "pending";
+                }
             }
         }
         if apply_outcome == "applied"
@@ -1217,6 +1219,7 @@ impl ProxyRuntime {
                 ));
             }
         };
+        let mut apply_outcome = None;
         if let Some(projected) = projected.as_ref().filter(|_| started_running) {
             if attested {
                 if !self.with_native_projection_claim(started_generation, generation, || {
@@ -1257,14 +1260,18 @@ impl ProxyRuntime {
                     self.finish_logical_exit_disconnect(captured, started_generation, generation)
                         .await;
                 }
-                self.reconcile_emitted_exit_route(started_generation).await;
+                if !self.reconcile_emitted_exit_route(started_generation).await {
+                    apply_outcome = Some("pending");
+                }
             } else {
                 // New reference adds native outbounds; request only explicit Apply.
                 self.defer_selected_projection(projected, started_generation, generation);
             }
             let _ = &serial;
         }
-        Ok(self.native_auto_status().await)
+        let mut status = self.native_auto_status().await;
+        status.apply_outcome = apply_outcome;
+        Ok(status)
     }
     /// Pin a clean existing node through the existing hot-switch executor.
     /// Auto and a concrete node are different logical exits, including equal TCP leaves.
@@ -1358,8 +1365,11 @@ impl ProxyRuntime {
         }
         self.finish_logical_exit_disconnect(captured, generation, intent)
             .await;
-        self.reconcile_emitted_exit_route(generation).await;
-        Some(SwitchOutcome::HotSwitched)
+        Some(if self.reconcile_emitted_exit_route(generation).await {
+            SwitchOutcome::HotSwitched
+        } else {
+            SwitchOutcome::Pending
+        })
     }
 
     /// Existing daemon URLTest is asynchronous: acknowledgement is not a winner

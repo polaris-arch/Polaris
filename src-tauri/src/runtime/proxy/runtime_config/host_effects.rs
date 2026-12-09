@@ -536,6 +536,10 @@ impl ProxyRuntime {
     }
 
     pub(crate) fn host_effect_pending(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.linux_scoped_exit_pending(self.core_generation()) {
+            return true;
+        }
         self.runtime_config_apply
             .lock()
             .map(|state| state.host.pending())

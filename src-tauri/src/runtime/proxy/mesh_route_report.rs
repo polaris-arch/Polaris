@@ -1,6 +1,8 @@
 //! 运行核 force-route 报告取材。只保存最终生成轮的脱敏审计与外化文件基线。
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+#[cfg(not(target_os = "linux"))]
+use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -1068,6 +1070,14 @@ impl ProxyRuntime {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(super) struct LinuxScopedExitAttempt {
+    generation: u64,
+    // A successful withdrawal ends live retry. Independent stop-time inventory
+    // still checks routes from a retired graph whose endpoint is no longer addressable.
+    clear_required: bool,
+}
+
 impl ProxyRuntime {
     /// Route demand comes from running R intersected with the emitted graph.
     /// Saved D and configured-but-pruned endpoints cannot authorize OS routes.
@@ -1085,27 +1095,23 @@ impl ProxyRuntime {
         Some(config)
     }
 
-    pub(super) async fn reconcile_emitted_exit_route(&self, generation: u64) {
-        self.reconcile_emitted_exit_route_with_baseline(generation, None)
-            .await;
-    }
-
-    pub(super) async fn reconcile_emitted_exit_route_with_baseline(
-        &self,
-        generation: u64,
-        baseline: Option<HashSet<String>>,
-    ) {
+    /// Whether the Linux scoped exit is confirmed or does not need a write.
+    /// Other platforms retain their existing best-effort reconciliation.
+    pub(super) async fn reconcile_emitted_exit_route(&self, generation: u64) -> bool {
         #[cfg(target_os = "linux")]
         {
-            let _ = baseline;
-            self.reconcile_linux_scoped_exit(generation).await;
+            self.reconcile_linux_scoped_exit(generation).await
         }
         #[cfg(not(target_os = "linux"))]
-        self.reconcile_helper_exit_route(generation, baseline).await;
+        {
+            self.reconcile_emitted_exit_route_with_baseline(generation, None)
+                .await;
+            true
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
-    async fn reconcile_helper_exit_route(
+    pub(super) async fn reconcile_emitted_exit_route_with_baseline(
         &self,
         generation: u64,
         baseline: Option<HashSet<String>>,
@@ -1130,42 +1136,88 @@ impl ProxyRuntime {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) async fn reconcile_linux_scoped_exit(&self, generation: u64) {
+    pub(super) fn linux_scoped_exit_pending(&self, generation: u64) -> bool {
+        self.linux_scoped_exit_unconfirmed
+            .lock()
+            .is_ok_and(|pending| *pending == Some(generation))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn reconcile_linux_scoped_exit(&self, generation: u64) -> bool {
         let mut attempted = self.linux_scoped_exit.lock().await;
-        if self.core_generation() != generation || !self.core_via_helper.load(Ordering::SeqCst) {
-            return;
-        }
         let status = self.status();
         if !status.running || status.main_generation != generation {
-            return;
+            return false;
         }
-        let plan = self.emitted_exit_route_config().and_then(|config| {
+        let clear_required = attempted
+            .as_ref()
+            .is_some_and(|attempt| attempt.generation == generation && attempt.clear_required);
+        let result: Result<(), String> = async {
+            let Some(config) = self.emitted_exit_route_config() else {
+                // A missing emitted graph cannot prove that an owned route
+                // is no longer wanted. Stop retains its native cleanup check.
+                return if clear_required || self.linux_scoped_exit_pending(generation) {
+                    Err("emitted configuration unavailable".into())
+                } else {
+                    Ok(())
+                };
+            };
             let ipv6 = config.enable_ipv6.unwrap_or(false);
-            polaris_mesh::plan_mesh_exit_route(&config, ipv6).map(|plan| (plan, ipv6))
-        });
-        let (tag, ipv6) = match plan {
-            Some((plan, ipv6)) => {
-                let tag = self.switch_snapshot.read().ok().and_then(|snapshot| {
-                    snapshot.as_ref()?.id_to_tag.get(&plan.server_id).cloned()
-                });
-                let Some(tag) = tag else { return };
-                (tag, ipv6)
+            let tag = match polaris_mesh::plan_mesh_exit_route(&config, ipv6) {
+                Some(plan) => self
+                    .switch_snapshot
+                    .read()
+                    .ok()
+                    .and_then(|snapshot| snapshot.as_ref()?.id_to_tag.get(&plan.server_id).cloned())
+                    .ok_or("emitted endpoint tag unavailable")?,
+                None if clear_required => String::new(),
+                None => return Ok(()),
+            };
+            if !self.core_via_helper.load(Ordering::SeqCst) {
+                return Err("managed Core unavailable".into());
             }
-            None if *attempted == Some(generation) => (String::new(), false),
-            None => return,
-        };
-        let Ok(Some((control, lease))) = self.managed_api_call(status.clash_api_port) else {
-            log::warn!("Linux TS scoped exit: captured Core management channel unavailable");
-            return;
-        };
-        if self.core_generation() != generation {
-            return;
+            let (control, lease) = self
+                .managed_api_call(status.clash_api_port)?
+                .ok_or("captured Core management channel unavailable")?;
+            if self.core_generation() != generation {
+                return Err("Core generation changed".into());
+            }
+            // Record cleanup custody before the RPC, even if its reply is lost.
+            let attempt = attempted.insert(LinuxScopedExitAttempt {
+                generation,
+                clear_required: true,
+            });
+            let clearing = tag.is_empty();
+            control
+                .as_ref()
+                .clone()
+                .retain_lifetime(lease)
+                .set_tailscale_scoped_exit(tag, ipv6 && !clearing)
+                .await
+                .map_err(|error| error.to_string())?;
+            attempt.clear_required = !clearing;
+            Ok(())
         }
-        *attempted = Some(generation);
-        let client = control.as_ref().clone().retain_lifetime(lease);
-        if let Err(error) = client.set_tailscale_scoped_exit(tag, ipv6).await {
+        .await;
+        let Some(changed) = self.gate.with_current_generation(generation, |_| {
+            let mut pending = self
+                .linux_scoped_exit_unconfirmed
+                .lock()
+                .expect("Linux scoped exit receipt lock poisoned");
+            let was_pending = *pending == Some(generation);
+            *pending = result.is_err().then_some(generation);
+            was_pending != result.is_err()
+        }) else {
+            return false;
+        };
+        drop(attempted);
+        if let Err(error) = &result {
             log::warn!("Linux TS scoped exit: {error}");
         }
+        if changed {
+            self.push_pending_changes();
+        }
+        result.is_ok()
     }
 
     #[cfg(target_os = "linux")]

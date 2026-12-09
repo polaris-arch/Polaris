@@ -1553,7 +1553,9 @@ pub struct ProxyRuntime {
     /// Linux route changes belong to the managed Core. Retain the attempted
     /// generation until its scoped routes have been read back after stopping.
     #[cfg(target_os = "linux")]
-    linux_scoped_exit: AsyncMutex<Option<u64>>,
+    linux_scoped_exit: AsyncMutex<Option<mesh_route_report::LinuxScopedExitAttempt>>,
+    #[cfg(target_os = "linux")]
+    linux_scoped_exit_unconfirmed: Mutex<Option<u64>>,
     status: RwLock<ProxyStatus>,
     builtin_rule_repairs: RwLock<Vec<String>>,
     /// 运行核启动时的配置快照（待应用差集基准，上游 ProxyManager.startupSnapshot）。
@@ -1977,6 +1979,8 @@ impl ProxyRuntime {
             mesh,
             #[cfg(target_os = "linux")]
             linux_scoped_exit: AsyncMutex::new(None),
+            #[cfg(target_os = "linux")]
+            linux_scoped_exit_unconfirmed: Mutex::new(None),
             status: RwLock::new(ProxyStatus::default()),
             builtin_rule_repairs: RwLock::default(),
             startup_snapshot: RwLock::new(None),

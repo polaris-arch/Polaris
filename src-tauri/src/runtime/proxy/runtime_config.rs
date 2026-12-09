@@ -3517,6 +3517,30 @@ impl ProxyRuntime {
         annotate_native_retirement_debts(result, self.native_retirement_debts());
     }
 
+    #[cfg(target_os = "linux")]
+    fn annotate_linux_scoped_exit_result(&self, result: &mut RuntimeApplyResult) {
+        let generation = self.core_generation();
+        const CODE: &str = "TAILSCALE_SCOPED_EXIT_UNCONFIRMED";
+        if result
+            .runtime_generation
+            .is_none_or(|owner| owner == generation)
+            && self.linux_scoped_exit_pending(generation)
+            && matches!(
+                result.status,
+                "hotApplied" | "hotDurabilityPending" | "unconfirmed"
+            )
+            && !result.reasons.iter().any(|reason| reason.code == CODE)
+        {
+            result.ok = false;
+            result.status = "unconfirmed";
+            result.pending_apply = true;
+            result.reasons.push(RuntimeApplyReason {
+                code: CODE,
+                path: "endpoints.tailscale.scoped_exit".into(),
+            });
+        }
+    }
+
     fn runtime_native_result(&self, mut result: RuntimeApplyResult) -> RuntimeApplyResult {
         self.annotate_runtime_native_result(&mut result);
         result
@@ -3534,6 +3558,10 @@ impl ProxyRuntime {
         {
             self.restart_deferred.store(true, Ordering::SeqCst);
         }
+        // Keep the cached Core and host receipts independent of the Core-owned
+        // route. A later scoped-route acknowledgement can clear only this work.
+        #[cfg(target_os = "linux")]
+        self.annotate_linux_scoped_exit_result(&mut result);
         self.push_pending_changes();
         result
     }
@@ -7609,6 +7637,14 @@ impl ProxyRuntime {
             self.spawn_runtime_host_effects(execution);
         }
         if !pending.published {
+            #[cfg(target_os = "linux")]
+            if system_tailscale(&pending.generated).is_some()
+                || pending.system_tailscale_edit.is_some()
+                || self.linux_scoped_exit_pending(pending.generation)
+            {
+                self.reconcile_linux_scoped_exit(pending.generation).await;
+            }
+            #[cfg(not(target_os = "linux"))]
             if let Some(edit) = pending.system_tailscale_edit.as_ref() {
                 self.reconcile_emitted_exit_route_with_baseline(
                     pending.generation,
@@ -7836,6 +7872,12 @@ impl ProxyRuntime {
         }
         if rearm_canary {
             self.rearm_published_network_canary(&pending);
+        }
+        #[cfg(target_os = "linux")]
+        if self.linux_scoped_exit_pending(pending.generation) {
+            // A NoOp Plan can still have unfinished native route work. Use
+            // the just-published projection, so a retry cannot reselect an old exit.
+            self.reconcile_linux_scoped_exit(pending.generation).await;
         }
         let mut result = RuntimeApplyResult::status("hotApplied");
         result.core_state = Some("unchanged");
@@ -8678,6 +8720,8 @@ impl ProxyRuntime {
             .await;
         result.transaction_id = Some(transaction_id);
         self.annotate_runtime_host_result(&mut result);
+        #[cfg(target_os = "linux")]
+        self.annotate_linux_scoped_exit_result(&mut result);
         result
     }
 

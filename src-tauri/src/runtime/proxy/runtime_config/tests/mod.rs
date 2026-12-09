@@ -6113,6 +6113,7 @@ struct NativeRetirementRpcFixture {
     failed_plan_reply: Arc<std::sync::Mutex<Option<daemon::RuntimeConfigPlan>>>,
     graph_on_failed_plan: Arc<std::sync::Mutex<Option<(daemon::RuntimeIdentity, u64)>>>,
     scoped_exit_requests: Arc<std::sync::Mutex<Vec<daemon::SetTailscaleScopedExitRequest>>>,
+    reject_scoped_exit: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -6269,6 +6270,11 @@ impl daemon::runtime_config_service_server::RuntimeConfigService for NativeRetir
             .lock()
             .unwrap()
             .push(request.into_inner());
+        if self.reject_scoped_exit.load(Ordering::SeqCst) {
+            return Err(polaris_singbox_grpc::tonic::Status::failed_precondition(
+                "scoped route operation failed",
+            ));
+        }
         Ok(polaris_singbox_grpc::tonic::Response::new(()))
     }
 
@@ -6524,6 +6530,7 @@ async fn native_retirement_rpc_peer(
         failed_plan_reply: Arc::default(),
         graph_on_failed_plan: Arc::default(),
         scoped_exit_requests: Arc::default(),
+        reject_scoped_exit: Arc::default(),
     };
     let incoming = futures::stream::unfold(listener, |listener| async move {
         let next = listener.accept().await.map(|(stream, _)| stream);
@@ -6580,7 +6587,11 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
     };
 
     let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
-    let pending = ts_pending_raw_fixture(&runtime, runnable_config_fixture());
+    let mut direct = runnable_config_fixture();
+    direct["proxyModeType"] = json!("tun");
+    direct["dnsConfig"]["takeoverSystemDns"] = json!(false);
+    runtime.config.save_full(&direct).unwrap();
+    let mut pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
     let generation = pending.generation;
     let (peer, server) =
         native_retirement_rpc_peer(&runtime, &pending, committed_ts_receipt(&pending)).await;
@@ -6598,6 +6609,13 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
         let mut status = runtime.status.write().unwrap();
         status.running = true;
         status.clash_api_port = port;
+        status.mixed_port = pending
+            .generated
+            .inbounds
+            .iter()
+            .find(|inbound| inbound.tag == MIXED_INBOUND_TAG)
+            .and_then(|inbound| inbound.listen_port)
+            .unwrap_or(0);
     }
     *runtime.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
         id_to_tag: BTreeMap::from([("ts".into(), "emitted-ts".into())]),
@@ -6618,23 +6636,82 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
             })),
             ..Default::default()
         }],
-        ..Default::default()
+        ..pending.typed.clone()
     };
     *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
-    runtime.reconcile_emitted_exit_route(generation).await;
+    assert!(runtime.reconcile_emitted_exit_route(generation).await);
     assert!(peer.scoped_exit_requests.lock().unwrap().is_empty());
+    assert!(!runtime.host_effect_pending());
 
     config.proxy_mode_type = ProxyModeType::Tun;
     *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
-    runtime.reconcile_emitted_exit_route(generation).await;
+    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
     runtime.core_via_helper.store(true, Ordering::SeqCst);
     runtime.reconcile_emitted_exit_route(generation + 1).await;
     assert!(peer.scoped_exit_requests.lock().unwrap().is_empty());
 
-    runtime.reconcile_emitted_exit_route(generation).await;
-    config.selected_server_id = Some(DIRECT_SERVER_ID.into());
-    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
-    runtime.reconcile_emitted_exit_route(generation).await;
+    runtime.status.write().unwrap().clash_api_port = 0;
+    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
+    assert!(runtime.host_effect_pending());
+    assert!(runtime.linux_scoped_exit.lock().await.is_none());
+    runtime.status.write().unwrap().clash_api_port = port;
+
+    peer.reject_scoped_exit.store(true, Ordering::SeqCst);
+    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
+    assert!(runtime.host_effect_pending());
+    assert!(runtime.linux_scoped_exit.lock().await.is_some());
+
+    *runtime.current_config.write().unwrap() = Some(pending.candidate.clone());
+    pending.plan.no_op = true;
+    pending.plan.expires_at_unix_milli = i64::MAX;
+    {
+        let caps = peer.capabilities.lock().unwrap();
+        pending.plan.expected = caps.active.clone();
+        pending.plan.expected_control_revision = caps.control_revision;
+    }
+    pending.host_plan = Some(
+        runtime
+            .prepare_runtime_host_effects(
+                &pending.desired,
+                &runtime.current_config_snapshot().unwrap(),
+                generation,
+                pending.intent,
+                false,
+            )
+            .unwrap_or_else(|result| {
+                panic!(
+                    "could not prepare the NoOp host plan: {} {:?}",
+                    result.status, result.reasons
+                )
+            }),
+    );
+    let client = runtime.runtime_management_client(generation).await.unwrap();
+    let result = runtime
+        .execute_runtime_host_only(&client, pending.clone(), None)
+        .await;
+    assert_eq!(result.status, "unconfirmed");
+    assert_eq!(result.core_state, Some("unchanged"));
+    assert_eq!(result.configuration_durable, Some(true));
+    assert!(result.pending_apply);
+    assert_eq!(result.reasons[0].code, "TAILSCALE_SCOPED_EXIT_UNCONFIRMED");
+    assert_eq!(
+        ProxyRuntime::runtime_result_outcome(&result),
+        SwitchOutcome::Pending
+    );
+    assert!(runtime.linux_scoped_exit.lock().await.is_some());
+
+    peer.reject_scoped_exit.store(false, Ordering::SeqCst);
+    let result = runtime
+        .execute_runtime_host_only(&client, pending, None)
+        .await;
+    assert_eq!(result.status, "hotApplied");
+    assert_eq!(result.core_state, Some("unchanged"));
+    assert!(!runtime.host_effect_pending());
+    assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
+    assert!(runtime.linux_scoped_exit.lock().await.is_some());
+    runtime.status.write().unwrap().clash_api_port = 0;
+    assert!(runtime.reconcile_emitted_exit_route(generation).await);
+    assert!(!runtime.host_effect_pending());
     assert_eq!(
         *peer.scoped_exit_requests.lock().unwrap(),
         [
@@ -6642,6 +6719,7 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
                 endpoint_tag: "emitted-ts".into(),
                 ipv6: true
             },
+            daemon::SetTailscaleScopedExitRequest::default(),
             daemon::SetTailscaleScopedExitRequest::default(),
         ]
     );

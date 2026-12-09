@@ -97,6 +97,8 @@ pub(super) fn heartbeat_mode_blocked(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum AutoHotSwitchOutcome {
     Applied,
+    /// The selector read back, but the Linux Core-owned route still needs acknowledgement.
+    ScopedExitUnconfirmed,
     Busy,
     Superseded,
     NotEligible,
@@ -681,7 +683,7 @@ impl ProxyRuntime {
                     applied_disconnects = log_auto_switch_disconnect(captured.close(api).await);
                 }
             }
-            self.reconcile_emitted_exit_route(generation).await;
+            let scoped_exit_confirmed = self.reconcile_emitted_exit_route(generation).await;
             if !self.selector_operation_is_current(generation, intent_generation) {
                 log::info!("自动故障切换：出口路由对账期间 selector 所有权已交接 → 抑制旧成功通知");
                 return AutoHotSwitchOutcome::Superseded;
@@ -697,7 +699,11 @@ impl ProxyRuntime {
                 "自动故障切换：selector 已热切并通过运行态回读，精准断连 {} 条",
                 applied_disconnects
             );
-            return AutoHotSwitchOutcome::Applied;
+            return if scoped_exit_confirmed {
+                AutoHotSwitchOutcome::Applied
+            } else {
+                AutoHotSwitchOutcome::ScopedExitUnconfirmed
+            };
         }
 
         // The guarded path has not published its candidate. It can restore R
@@ -1286,7 +1292,9 @@ impl ProxyRuntime {
                 self.spawn_selector_reconciliation(generation, intent_generation);
                 return false;
             }
-            AutoHotSwitchOutcome::Failed => return false,
+            AutoHotSwitchOutcome::Failed | AutoHotSwitchOutcome::ScopedExitUnconfirmed => {
+                return false;
+            }
         }
         log::info!("自动换节点已自证成功: {}", payload.new_server_name);
         self.auto_select_note_failover(
@@ -2425,6 +2433,7 @@ impl ProxyRuntime {
                 self.spawn_selector_reconciliation(generation, intent_generation);
                 Some(CommitFailure::Reconciling)
             }
+            AutoHotSwitchOutcome::ScopedExitUnconfirmed => Some(CommitFailure::Reconciling),
             AutoHotSwitchOutcome::Failed => {
                 log::warn!("自动选择：换到 {target} 未能自证，已恢复原出口");
                 Some(CommitFailure::Failed)

@@ -426,6 +426,10 @@ impl ProxyRuntime {
             self.invalidate_unlock_cache(true, false);
             // 新出口上线 ⇒ 状态栏出口 IP、两处旗面、伴测延迟全部作废，须重探（等选路收敛 4s）。
             self.schedule_exit_ip_refresh(true);
+            #[cfg(target_os = "linux")]
+            if self.linux_scoped_exit_pending(my_gen) && self.selected_ts_exit_block().is_none() {
+                self.spawn_ts_exit_recovery();
+            }
         }
         // R2：出口无效直判翻转对账（缓存已是本帧最新 → 据最新 peers/loggedIn 判 blocked 跨态）。
         // 与上面的「隧道就绪」上升沿正交：那条判 backendState（隧道通没通），这条判 exit_node 有没有
@@ -691,6 +695,10 @@ impl ProxyRuntime {
     ///
     /// 三步之间隔着 gRPC 往返与最长 18s 的路由手术，世代随时可能变 —— 只在入口判一次等于没判。
     pub(super) async fn ts_exit_recover_once(&self, my_gen: u64) {
+        // Linux reasserts routes on the current graph. Serialize with switch
+        // and Apply so recovery cannot race the publication of a new exit.
+        #[cfg(target_os = "linux")]
+        let _serial = self.switch_serial.lock().await;
         if self.gate.generation() != my_gen {
             return;
         }

@@ -1891,6 +1891,10 @@ impl ProxyRuntime {
                     switch_guard,
                 )
                 .await;
+                #[cfg(target_os = "linux")]
+                if self.linux_scoped_exit_pending(switch_generation) {
+                    return SwitchOutcome::Pending;
+                }
                 return SwitchOutcome::Unchanged;
             }
             ClassifiedSwitch::Fallback(why) => {
@@ -2282,7 +2286,8 @@ impl ProxyRuntime {
                         self.selector_reconcile.clear_required();
                         // C5：热切换可能切换了全局出口节点（到/离 TS System 全隧道出口）→ 对齐出口路由。
                         // 重启腿的出口路由由重启后 start_inner 的就绪后 reconcile 覆盖，故仅热切腿需在此显式对齐。
-                        self.reconcile_emitted_exit_route(switch_generation).await;
+                        let scoped_exit_confirmed =
+                            self.reconcile_emitted_exit_route(switch_generation).await;
                         let disconnect = self
                             .finish_logical_exit_disconnect(
                                 captured,
@@ -2299,7 +2304,7 @@ impl ProxyRuntime {
                         // Report the running graph's own proxy-selector flag, generated
                         // only without auto members; selection PUTs never change it.
                         log::info!(
-                            "switchMode：热切换成功（核未重启），内核 selector 中断={}；应用侧补关 选中 {} / 确认 {} / 失败 {}",
+                            "switchMode：selector 已热切（核未重启），出口路由确认={scoped_exit_confirmed}，内核 selector 中断={}；应用侧补关 选中 {} / 确认 {} / 失败 {}",
                             if self.runtime_config_baseline.read().is_ok_and(|baseline| {
                                 baseline.as_ref().is_some_and(|baseline| {
                                     baseline.generated.outbounds.iter().any(|outbound| {
@@ -2325,7 +2330,11 @@ impl ProxyRuntime {
                         // 同理（上游「节点热切换」触发点）：热切换换掉的正是出口本身 ⇒ 状态栏 IP + 旗面
                         // + 伴测延迟全部作废，须重探。留着旧值 = 用上一个出口冒充当前出口。
                         self.schedule_exit_ip_refresh(true);
-                        SwitchOutcome::HotSwitched
+                        if scoped_exit_confirmed {
+                            SwitchOutcome::HotSwitched
+                        } else {
+                            SwitchOutcome::Pending
+                        }
                     }
                     // Failure or missing readiness remains visibly pending. Do not
                     // fall through to no-op success or authorize an implicit restart.
@@ -2399,7 +2408,15 @@ impl ProxyRuntime {
                 } else {
                     self.commit_applied(&new_config);
                 }
-                SwitchOutcome::NoOp
+                #[cfg(target_os = "linux")]
+                let pending = self.linux_scoped_exit_pending(switch_generation);
+                #[cfg(not(target_os = "linux"))]
+                let pending = false;
+                if pending {
+                    SwitchOutcome::Pending
+                } else {
+                    SwitchOutcome::NoOp
+                }
             }
             SwitchDecision::Defer => {
                 if selected_only {
