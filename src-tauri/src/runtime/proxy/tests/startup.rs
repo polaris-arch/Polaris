@@ -1,7 +1,7 @@
 use super::*;
 use crate::runtime::proxy::startup::{
     builtin_source_digests, ios_preflight_rejections, ios_rule_check_configs,
-    kernel_gate_cache_record, rejected_builtin_source,
+    kernel_gate_cache_record, rejected_builtin_source, IosRebind,
 };
 use polaris_config_engine::builder::system_interfaces::managed_system_interfaces;
 use polaris_config_engine::singbox::RouteRule;
@@ -3904,13 +3904,15 @@ fn ios_preflight_regeneration_is_published_only_after_the_rebind_commits() {
         tag: "节点X".into(),
         reason: "detour-cascade",
     }];
+    let config: SingBoxConfig = serde_json::from_value(serde_json::json!({
+        "log": { "level": "warn", "timestamp": false }, "inbounds": [], "outbounds": []
+    }))
+    .unwrap();
+    let config_json = serde_json::to_string(&config).unwrap();
     let regenerate = || {
-        let config: SingBoxConfig = serde_json::from_value(serde_json::json!({
-            "log": { "level": "warn", "timestamp": false }, "inbounds": [], "outbounds": []
-        }))
-        .unwrap();
+        let config = config.clone();
         let gate = GateOutcome {
-            config_json: serde_json::to_string(&config).unwrap(),
+            config_json: config_json.clone(),
             config,
             mesh_route_candidates: Vec::new(),
             mesh_route_total_candidate_count: 0,
@@ -3937,25 +3939,66 @@ fn ios_preflight_regeneration_is_published_only_after_the_rebind_commits() {
         .ok()
     };
 
-    // Consuming a generation shows nothing; a refused or lost rebind drops it.
-    assert!(rt
-        .settle_ios_rebind(regenerate(), Err("StartCancelled".into()))
-        .is_none());
-    assert!(
-        frames.lock().unwrap().is_empty(),
-        "no greying for a run that never ran"
-    );
-    assert!(
-        rt.builtin_rule_repairs.read().unwrap().is_empty(),
-        "no repair prompt for a run that never ran"
+    let published = |rt: &ProxyRuntime| {
+        (
+            frames.lock().unwrap().clone(),
+            rt.builtin_rule_repairs.read().unwrap().clone(),
+        )
+    };
+    let shown = (vec![invalid.clone()], vec!["geosite-cn".to_owned()]);
+    let original = "a".repeat(64);
+    let taken = polaris_updater::sha256_hex(config_json.as_bytes());
+
+    // Consuming a generation shows nothing; a refused rebind drops it.
+    assert!(matches!(
+        rt.settle_ios_rebind(regenerate(), Ok(Err("StartCancelled".into()))),
+        IosRebind::Settled(None)
+    ));
+    assert_eq!(
+        published(&rt),
+        (Vec::new(), Vec::new()),
+        "no greying or repair prompt for a run that never ran"
     );
 
-    assert!(rt.settle_ios_rebind(regenerate(), Ok(())).is_some());
-    assert_eq!(*frames.lock().unwrap(), vec![invalid.clone()]);
+    // A lost answer keeps the run unseen until the start receipt decides.
+    let undecided = || match rt.settle_ios_rebind(regenerate(), Err("timed out".into())) {
+        IosRebind::Undecided(run) => run,
+        IosRebind::Settled(_) => panic!("a lost rebind answer is not a refusal"),
+    };
+    let run = undecided();
+    assert_eq!(published(&rt), (Vec::new(), Vec::new()));
+    assert!(rt
+        .decide_ios_rebind(run, &original, &original)
+        .unwrap()
+        .is_none());
     assert_eq!(
-        *rt.builtin_rule_repairs.read().unwrap(),
-        vec!["geosite-cn".to_owned()]
+        published(&rt),
+        (Vec::new(), Vec::new()),
+        "the provider kept the original run"
     );
+    let run = undecided();
+    let error = rt
+        .decide_ios_rebind(run, &original, &"b".repeat(64))
+        .err()
+        .unwrap();
+    assert!(error.starts_with("ReadyUnknown:"), "{error}");
+    assert_eq!(published(&rt), (Vec::new(), Vec::new()));
+    let run = undecided();
+    assert!(
+        rt.decide_ios_rebind(run, &original, &taken)
+            .unwrap()
+            .is_some(),
+        "the receipt names the regenerated run"
+    );
+    assert_eq!(published(&rt), shown);
+
+    frames.lock().unwrap().clear();
+    rt.builtin_rule_repairs.write().unwrap().clear();
+    assert!(matches!(
+        rt.settle_ios_rebind(regenerate(), Ok(Ok(()))),
+        IosRebind::Settled(Some(_))
+    ));
+    assert_eq!(published(&rt), shown);
 }
 
 #[cfg(unix)]

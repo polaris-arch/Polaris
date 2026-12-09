@@ -381,8 +381,7 @@ struct NativeStartCell {
     native_generation: u64,
     shared_generation: u64,
     request_id: String,
-    // Replaced only by the one preflight rebind before activation.
-    config: Mutex<String>,
+    config: String,
     no_store: OnceLock<NativeNoStoreTerminal>,
     dispatched: std::sync::atomic::AtomicBool,
 }
@@ -1690,7 +1689,7 @@ pub fn prepare_start(config: &str, shared_generation: u64) -> Result<StartSessio
         native_generation,
         shared_generation,
         request_id,
-        config: Mutex::new(config.to_owned()),
+        config: config.to_owned(),
         no_store: OnceLock::new(),
         dispatched: std::sync::atomic::AtomicBool::new(false),
     })))
@@ -1716,19 +1715,26 @@ pub struct RuleCheckResult {
 
 /// Answers this pending start's preflight once: `config` replaces its
 /// configuration before activation, `None` lets it activate unchanged.
+/// `Ok(Err(_))` is the plugin's refusal, so the original configuration stands;
+/// an outer `Err` is a lost answer, which only the start receipt can settle.
 pub async fn rebind_start(
     custody: &StartSessionCustody,
     config: Option<&str>,
     measurement: Option<&ColdMeasurementStart>,
-) -> Result<(), String> {
-    if !state()
+) -> Result<Result<(), String>, String> {
+    match state()
         .lock()
-        .map_err(|_| "iOS VPN state lock poisoned")?
-        .admit_rebind(custody.native_generation())
+        .map(|mut lifecycle| lifecycle.admit_rebind(custody.native_generation()))
     {
-        return Err("StartCancelled: iOS start can no longer be rebound".into());
+        Ok(true) => {}
+        Ok(false) => {
+            return Ok(Err(
+                "StartCancelled: iOS start can no longer be rebound".into()
+            ))
+        }
+        Err(_) => return Ok(Err("iOS VPN state lock poisoned".into())),
     }
-    call::<serde_json::Value>(
+    match call::<serde_json::Value>(
         "rebindStart",
         serde_json::json!({
             "requestID": custody.request_id(), "configContent": config,
@@ -1740,19 +1746,15 @@ pub async fn rebind_start(
         None,
     )
     .await
-    .map_err(NativeCallFailure::message)?;
-    if let Some(config) = config {
-        *custody
-            .0
-            .config
-            .lock()
-            .map_err(|_| "iOS start custody poisoned")? = config.to_owned();
+    {
+        Ok(_) => Ok(Ok(())),
+        Err(NativeCallFailure::Terminal(refusal)) => Ok(Err(refusal)),
+        Err(NativeCallFailure::Unknown(lost)) => Err(lost),
     }
-    Ok(())
 }
 
-/// The provider rebinds in one IPC round trip; the plugin's own wait for this
-/// answer is shorter, so a late answer finds activation already proceeding.
+/// The provider rebinds in one IPC round trip; a slower answer is lost,
+/// never a refusal, since the provider may still take the new configuration.
 const REBIND_START_SECONDS: u64 = 10;
 
 /// The saved-config projection for native diagnostics of this exact boot graph.
@@ -1871,12 +1873,6 @@ async fn start_prepared_mode(
     }
     let _receipt = RequestReceipt(generation);
     let original = custody.clone();
-    let config = custody
-        .0
-        .config
-        .lock()
-        .map_err(|_| "iOS start custody poisoned")?
-        .clone();
     let (rule_checks, rule_check_events) = match preflight.filter(|p| !p.checks.is_empty()) {
         Some(RulePreflight { checks, rejected }) => {
             let rejected = Mutex::new(Some(rejected));
@@ -1894,7 +1890,7 @@ async fn start_prepared_mode(
     let result = call::<NativeStartResponse>(
         "start",
         serde_json::json!({
-            "configContent": config, "requestID": custody.request_id(),
+            "configContent": custody.0.config, "requestID": custody.request_id(),
             "ruleChecks": rule_checks, "ruleCheckEvents": rule_check_events,
             "managedBootstrap": managed, "expectedDirectorySourceIdentity": expected_source,
             "legacyRecoveryDigest": legacy_recovery_digest,

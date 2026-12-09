@@ -2228,6 +2228,9 @@ impl ProxyRuntime {
             // The iOS preflight's single regeneration, once the provider took it.
             #[cfg(target_os = "ios")]
             let mut ios_rebound: Option<GateRun> = None;
+            // A failed start after a lost rebind answer names neither run's rule sets.
+            #[cfg(target_os = "ios")]
+            let mut ios_rebind_undecided = false;
             let pid = if cfg!(target_os = "android") {
                 // ── Android 腿（既有 `via_helper` seam 的**第三条腿**）──
                 // 不 spawn、无 child、无 pid：核跑在**本进程内**的 libbox 里，由 `VpnService` 承载
@@ -2487,8 +2490,7 @@ impl ProxyRuntime {
                                     rebind_measurement.as_ref(),
                                 )
                                 .await;
-                                ios_rebound = self.settle_ios_rebind(regenerated, rebind);
-                                if let Some(run) = &ios_rebound {
+                                let adopt = |run: &GateRun| {
                                     let digest =
                                         polaris_updater::sha256_hex(run.gate_config_json.as_bytes());
                                     self.gate.with_current_generation(my_gen, |_live| {
@@ -2500,8 +2502,32 @@ impl ProxyRuntime {
                                             }
                                         }
                                     });
+                                };
+                                match self.settle_ios_rebind(regenerated, rebind) {
+                                    IosRebind::Settled(run) => {
+                                        ios_rebound = run;
+                                        if let Some(run) = &ios_rebound {
+                                            adopt(run);
+                                        }
+                                        started.await?
+                                    }
+                                    IosRebind::Undecided(run) => {
+                                        ios_rebind_undecided = true;
+                                        let ready = started.await?;
+                                        ios_rebind_undecided = false;
+                                        ios_rebound = self.decide_ios_rebind(
+                                            run,
+                                            &polaris_updater::sha256_hex(
+                                                gate_config_json.as_bytes(),
+                                            ),
+                                            ready.config_digest(),
+                                        )?;
+                                        if let Some(run) = &ios_rebound {
+                                            adopt(run);
+                                        }
+                                        ready
+                                    }
                                 }
-                                started.await?
                             }
                         };
                         // Reload can complete between Ready and host publication.
@@ -2545,8 +2571,9 @@ impl ProxyRuntime {
                             if self.gate.generation() != my_gen {
                                 return Ok(self.status());
                             }
-                            if let Some(tag) =
-                                initial_rule_source_ordinal(&msg).and_then(|ordinal| {
+                            if let Some(tag) = initial_rule_source_ordinal(&msg)
+                                .filter(|_| !ios_rebind_undecided)
+                                .and_then(|ordinal| {
                                     rejected_builtin_source(
                                         ios_rebound
                                             .as_ref()
@@ -5315,21 +5342,50 @@ impl ProxyRuntime {
     }
 
     /// The preflight regeneration replaces the run, and becomes visible, only
-    /// once the provider took it. A failed rebind drops it unseen: the original
+    /// once the provider took it. A refused rebind drops it unseen: the original
     /// run stands as already published, and its own start result settles it.
+    /// A lost answer keeps it undecided until the start receipt names the
+    /// configuration the provider activated.
     #[cfg(any(target_os = "ios", test))]
     pub(super) fn settle_ios_rebind(
         &self,
         regenerated: Option<GateRun>,
-        rebind: Result<(), String>,
-    ) -> Option<GateRun> {
-        if let Err(error) = rebind {
-            log::warn!("iOS 预检重绑未完成，丢弃重新生成的结果：{error}");
-            return None;
+        rebind: Result<Result<(), String>, String>,
+    ) -> IosRebind {
+        match (rebind, regenerated) {
+            (Ok(Ok(())), Some(run)) => {
+                self.publish_gate_effects(&run.invalid_nodes, &run.pruned_rule_set_tags);
+                IosRebind::Settled(Some(run))
+            }
+            (Ok(Ok(())), None) => IosRebind::Settled(None),
+            (Err(error), Some(run)) => {
+                log::warn!("iOS 预检重绑结果未知，等启动回执的配置摘要决定：{error}");
+                IosRebind::Undecided(run)
+            }
+            (Ok(Err(error)) | Err(error), _) => {
+                log::warn!("iOS 预检重绑未完成，丢弃重新生成的结果：{error}");
+                IosRebind::Settled(None)
+            }
         }
-        let run = regenerated?;
-        self.publish_gate_effects(&run.invalid_nodes, &run.pruned_rule_set_tags);
-        Some(run)
+    }
+
+    /// Settles an undecided rebind by the start receipt's config digest:
+    /// matching neither the original nor the regenerated run is ReadyUnknown.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn decide_ios_rebind(
+        &self,
+        run: GateRun,
+        original_digest: &str,
+        receipt_digest: &str,
+    ) -> Result<Option<GateRun>, String> {
+        if receipt_digest == polaris_updater::sha256_hex(run.gate_config_json.as_bytes()) {
+            self.publish_gate_effects(&run.invalid_nodes, &run.pruned_rule_set_tags);
+            Ok(Some(run))
+        } else if receipt_digest == original_digest {
+            Ok(None)
+        } else {
+            Err("ReadyUnknown: iOS start receipt matches neither preflight configuration".into())
+        }
     }
 
     #[cfg(desktop)]
@@ -5554,6 +5610,15 @@ pub(super) struct GateRun {
     network_canary: Option<NetworkCanaryPlan>,
     invalid_nodes: Vec<InvalidNode>,
     checks_run: u32,
+}
+
+/// The host's view of the one iOS preflight rebind before the start receipt.
+#[cfg(any(target_os = "ios", test))]
+pub(super) enum IosRebind {
+    /// The provider runs this regenerated run, or (`None`) the original.
+    Settled(Option<GateRun>),
+    /// The rebind answer was lost; the start receipt decides.
+    Undecided(GateRun),
 }
 
 /// `ProxyRuntime::generate_and_gate` 的产物：候选内核配置和本次全部剔除报告。

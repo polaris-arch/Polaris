@@ -927,6 +927,8 @@ final class VpnPlugin: Plugin {
                 }
                 intent["runIdentity"] = next
                 try self.writePreferenceIntent(intent)
+                // As at submission: a failed start stops the run the intent now names.
+                op.startIntent?.submitted(next)
             } catch {
                 invoke.reject("StartCancelled: " + error.localizedDescription)
                 activate(generation, ownerNonce); return
@@ -956,7 +958,6 @@ final class VpnPlugin: Plugin {
                         op.identity = next
                         op.managedConfig = config
                         op.managedMeasurementCapture = capture
-                        op.startIntent?.submitted(next)
                         invoke.resolve()
                         activate(generation, ownerNonce)
                     }
