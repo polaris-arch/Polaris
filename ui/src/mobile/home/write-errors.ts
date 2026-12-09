@@ -76,7 +76,7 @@ export function writeFailureText(t: TFunction, err: unknown): string {
   if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
     const reason = proxyErrorReason({ errorCode: err.code }, (key) => t(key));
     if (reason) return reason;
-    if (err.code === 'readyUnknown' || err.code === 'IOS_READY_UNKNOWN') return t('prerequisite.readyUnknown');
+    if (err.code === 'readyUnknown' || err.code === 'IOS_READY_UNKNOWN' || err.code === 'apiViewStale') return t('prerequisite.readyUnknown');
     if (err.code === 'cancelled' || err.code === 'IOS_START_CANCELLED') return t('prerequisite.cancelled');
     if (err.code === 'configurationPending' || err.code === 'unsavedConfiguration') return t('prerequisite.saveConfiguration');
     return t('errors.operationFailed');
