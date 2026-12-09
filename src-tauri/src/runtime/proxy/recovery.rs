@@ -182,13 +182,6 @@ impl ProxyRuntime {
                                 // **不**拿旧 pid 的令牌去比新 pid（那会是一次必然的假不匹配）。
                                 if identity.as_ref().is_none_or(|(bp, _)| *bp != p) {
                                     identity = process_identity(p).map(|tok| (p, tok));
-                                    if identity.is_none() && !identity_unobservable_logged {
-                                        identity_unobservable_logged = true;
-                                        log::warn!(
-                                            "崩溃监测：取不到 pid={p} 的进程身份令牌 → \
-                                             本代只按 pid 探活（pid 复用不可发现）"
-                                        );
-                                    }
                                 }
                                 let due = ticks.is_multiple_of(PID_IDENTITY_RECHECK_TICKS);
                                 let verdict = if due {
@@ -228,6 +221,12 @@ impl ProxyRuntime {
                                             // 「这个号码上换了进程」。旧 helper 不回传 ⇒ 令牌 None ⇒
                                             // 判 Unobservable ⇒ 维持原有探活口径，绝不误报崩溃。
                                             let token = helper_identity_token(created);
+                                            if token.is_none() && !identity_unobservable_logged {
+                                                identity_unobservable_logged = true;
+                                                log::warn!(
+                                                    "崩溃监测：本地与助手均无法核对 pid={p} 的进程身份，暂按 PID 探活"
+                                                );
+                                            }
                                             let verdict = pid_identity_verdict(
                                                 helper_identity
                                                     .as_ref()

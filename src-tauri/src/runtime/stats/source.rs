@@ -479,7 +479,11 @@ impl StatusStream {
     pub(super) async fn recv(&mut self) -> Option<StatusFrame> {
         #[cfg(not(target_os = "android"))]
         {
-            let (st, reset) = tokio::select! {_ = relay_cancelled(&self.api_borrow)=>None, v=self.inner.recv_with_reset()=>v}?;
+            let (st, reset) = tokio::select! {
+                biased;
+                _ = relay_cancelled(&self.api_borrow) => None,
+                frame = self.inner.recv_with_reset() => frame,
+            }?;
             Some(StatusFrame {
                 status: super::relay::daemon_status_to_engine(&st),
                 observed_at_ms: crate::runtime::proxy::mono_now_ms(),

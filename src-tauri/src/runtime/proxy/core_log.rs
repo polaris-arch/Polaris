@@ -142,11 +142,11 @@ impl ProxyRuntime {
             // 核恒推 trace 在内的每一帧，用户却常年停在 info，两者之比只能靠猜。退场时把它说出来，
             // 于是真机上「这条流到底白搬了多少」是一个可读的数，而不是一个待办事项。
             let mut filtered: u64 = 0;
-            log::info!("核日志 relay 起（世代 {my_gen}，apiPort={api_port}）");
+            log::debug!("核日志转发开始（世代 {my_gen}，apiPort={api_port}）");
             loop {
                 if me.gate.generation() != my_gen {
-                    log::info!(
-                        "核日志 relay 退场（世代 {my_gen}→{}）：本代共转发 {forwarded} 行、筛掉 {filtered} 行",
+                    log::debug!(
+                        "核日志转发结束（世代 {my_gen}→{}）：转发 {forwarded} 行、筛掉 {filtered} 行",
                         me.gate.generation()
                     );
                     // 交接闸复位：本腿的管道任务可能还活着（子进程尚未收尸），别让它一直哑着。
