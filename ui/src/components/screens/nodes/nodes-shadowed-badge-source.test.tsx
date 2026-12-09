@@ -57,7 +57,7 @@ vi.mock('react-i18next', () => ({
 
 /** node 无 document，而部分模块加载期就要写 `<html dir/lang>` / portal 到 body。 */
 (globalThis as unknown as { document: unknown }).document = {
-  documentElement: { dir: '', lang: '', getAttribute: () => null, setAttribute: () => {} },
+  documentElement: { dir: '', lang: '', dataset: {}, getAttribute: () => null, setAttribute: () => {} },
   body: { nodeType: 1 },
 };
 
