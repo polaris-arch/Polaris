@@ -30,7 +30,6 @@ import type { ProxyErrorEvent } from '../contracts/types/runtime';
 import { notifyDesktop } from '../lib/desktop-notify';
 import { isProxyStartClaimed } from '../lib/proxy-start-claim';
 import { proxyErrorText } from './proxy-error-text';
-import { observeBuiltinRuleRepair } from './builtin-rule-repair';
 import { receiveSwitchRejection } from '@/components/screens/shared/switch-receipt-feedback';
 
 /**
@@ -119,7 +118,6 @@ export function handleProxyErrorEvent(
     return;
   }
   if (data.errorCode === 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED') {
-    observeBuiltinRuleRepair(data);
     void refreshProxyStatus();
     return;
   }

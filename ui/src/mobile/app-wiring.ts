@@ -206,8 +206,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
       ...prompt,
       onConfirm: async () => {
         if (!forms.hasInstance(instanceId)) return;
-        forms.closeInstance(instanceId);
-        await prompt.onConfirm();
+        await prompt.onConfirm(() => forms.closeInstance(instanceId));
       },
     } });
     return () => forms.hasInstance(instanceId);

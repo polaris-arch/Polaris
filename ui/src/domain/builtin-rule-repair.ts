@@ -1,17 +1,14 @@
 import type { ProxyStatus } from '@/contracts/types';
 import { api } from '@/ipc';
+import { IpcError } from '@/ipc/ipc-client';
 import { toast } from '@/lib/error-handler';
 import { builtinRuleRepairErrorText } from './action-error-text';
-
-interface RepairNotice {
-  builtinRuleTags?: readonly string[];
-}
 
 interface RepairPrompt {
   title: string;
   message: string;
   confirmLabel: string;
-  onConfirm: () => Promise<void>;
+  onConfirm: (close: () => void) => Promise<void>;
 }
 
 type OpenRepairPrompt = (prompt: RepairPrompt) => () => boolean;
@@ -21,25 +18,27 @@ let isPromptOpen: (() => boolean) | undefined;
 let currentTags: string[] = [];
 let shownKey: string | undefined;
 let repairing = false;
+let lifecycleBusy = false;
 
 function present(): void {
-  if (!openPrompt || repairing || !currentTags.length || isPromptOpen?.()) return;
+  if (!openPrompt || lifecycleBusy || repairing || !currentTags.length || isPromptOpen?.()) return;
   const key = JSON.stringify(currentTags);
   if (shownKey === key) return;
   shownKey = key;
   openPrompt();
 }
 
-/** Only the backend's confirmed built-in tags can open a repair prompt. */
-export function observeBuiltinRuleRepair(notice: RepairNotice): void {
-  if (!notice.builtinRuleTags) return;
-  const next = [...new Set(notice.builtinRuleTags)].sort();
+/** The same status read confirms the damage and that the Core has settled. */
+export function observeBuiltinRuleRepair(status: ProxyStatus): void {
+  lifecycleBusy = status.lifecycleBusy === true || status.starting === true;
+  if (!status.builtinRuleTags) return;
+  const next = [...new Set(status.builtinRuleTags)].sort();
   if (next.length !== currentTags.length || next.some((tag, index) => currentTags[index] !== tag)) {
     currentTags = next;
   }
   if (!currentTags.length) {
     shownKey = undefined;
-  } else if (isPromptOpen?.()) {
+  } else if (!repairing && isPromptOpen?.()) {
     // The open prompt covers the current damage, including updates since it opened.
     shownKey = JSON.stringify(currentTags);
   }
@@ -61,14 +60,21 @@ export function attachBuiltinRuleRepair(t: (key: string) => string, open: OpenRe
       title: t('resources.repairBuiltinTitle'),
       message: t('resources.repairBuiltinMessage'),
       confirmLabel: t('resources.resetBuiltin'),
-      onConfirm: async () => {
-        if (repairing || !currentTags.length) return;
-        try {
-          if (await resetBuiltinRuleResources(currentTags)) toast.success(t('resources.resetBuiltinDone'));
-          else toast.warning(t('resources.repairBuiltinUnconfirmed'));
-        } catch (error) {
-          toast.error(builtinRuleRepairErrorText(error, t));
+      onConfirm: async (close) => {
+        if (repairing) return;
+        const submitted = currentTags;
+        if (submitted.length) {
+          try {
+            if (await resetBuiltinRuleResources(submitted)) toast.success(t('resources.resetBuiltinDone'));
+            else toast.warning(t('resources.repairBuiltinUnconfirmed'));
+          } catch (error) {
+            toast.error(builtinRuleRepairErrorText(error, t));
+            // A transition can claim the lifecycle after the snapshot that opened this prompt.
+            if (error instanceof IpcError && error.code === 'RESOURCE_LIFECYCLE_BUSY') return;
+          }
         }
+        close();
+        if (currentTags.some((tag) => !submitted.includes(tag))) present();
       },
     });
   };

@@ -1036,6 +1036,9 @@ pub async fn rule_resources_reset_builtin(
                 ApiResponse::ok(result)
             }
             Err(ResetBuiltinError::Other(error)) => ApiResponse::err(error),
+            Err(ResetBuiltinError::LifecycleBusy) => {
+                ApiResponse::err_with_code(RESOURCE_LIFECYCLE_BUSY, "RESOURCE_LIFECYCLE_BUSY")
+            }
             #[cfg(any(target_os = "android", target_os = "ios"))]
             Err(ResetBuiltinError::SystemVpnActive) => ApiResponse::err_with_code(
                 "当前 VPN 仍在运行，无法核验内置规则集修复。请断开 VPN 后修复",
@@ -1048,6 +1051,7 @@ pub async fn rule_resources_reset_builtin(
 #[derive(Debug)]
 pub(crate) enum ResetBuiltinError {
     Other(String),
+    LifecycleBusy,
     #[cfg(any(target_os = "android", target_os = "ios"))]
     SystemVpnActive,
 }
@@ -1101,7 +1105,7 @@ pub(crate) async fn reset_builtin_rule_resources(
     let _publication = config.lock_builtin_rule_publication().await;
     let serial = proxy.lock_config_patch().await;
     if proxy.core_lifecycle_busy() {
-        return Err(RESOURCE_LIFECYCLE_BUSY.into());
+        return Err(ResetBuiltinError::LifecycleBusy);
     }
     let generation = proxy.core_generation();
     let active = proxy.core_running() && !proxy.provider_exited();

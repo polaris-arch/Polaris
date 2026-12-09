@@ -312,6 +312,9 @@ pub struct ProxyStatus {
     /// **再叠一次启动**（TrayMenu.tsx 原 :219-236 的缺陷）。
     #[serde(default, skip_serializing_if = "is_false")]
     pub starting: bool,
+    /// The public status snapshot projects the Core lifecycle gate, including Stop and Restart.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lifecycle_busy: bool,
     /// Android native dual-mode reload was rejected; the live core remains up,
     /// but the user must reconnect through the app for a fresh API endpoint.
     #[serde(default, skip_serializing_if = "is_false")]

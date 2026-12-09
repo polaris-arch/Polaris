@@ -1532,6 +1532,7 @@ fn proxy_status_serializes_camel_case_contract() {
         update_in_port: 45678,
         subscription_update_in_port: 45679,
         starting: false,
+        lifecycle_busy: false,
         reconnect_required: true,
         #[cfg(any(target_os = "android", target_os = "ios"))]
         tailnet_reconnect_required: true,
@@ -2895,8 +2896,34 @@ async fn public_status_busy_envelope_never_contains_owned_stop_context() {
         assert!(busy.get("data").is_none());
         assert_eq!(rt.core_generation(), before);
     }
+    let repair_busy_observations = Arc::new(Mutex::new(Vec::new()));
+    let observed = Arc::clone(&repair_busy_observations);
+    let weak = Arc::downgrade(&rt);
+    rt.set_error_emitter(Box::new(RecordingErrorEmitter {
+        error_hook: Some(Arc::new(move || {
+            let rt = weak.upgrade().unwrap();
+            observed
+                .lock()
+                .unwrap()
+                .push(rt.status_with_owned_stop_context().unwrap().lifecycle_busy);
+        })),
+        ..Default::default()
+    }));
+    rt.gate.begin();
+    rt.gate.begin();
+    rt.require_builtin_rule_repair(vec!["geosite-private".into()]);
+    let transitioning =
+        serde_json::to_value(crate::commands::proxy::proxy_status_response(&rt)).unwrap();
+    assert_eq!(transitioning["data"]["lifecycleBusy"], true);
+    assert!(transitioning["data"].get("starting").is_none());
+    rt.finish_lifecycle(LifecycleKind::Stop);
+    assert_eq!(*repair_busy_observations.lock().unwrap(), [true]);
+    rt.finish_lifecycle(LifecycleKind::Restart);
+    assert_eq!(*repair_busy_observations.lock().unwrap(), [true, false]);
+
     let ready = serde_json::to_value(crate::commands::proxy::proxy_status_response(&rt)).unwrap();
     assert_eq!(ready["success"], true);
+    assert!(ready["data"].get("lifecycleBusy").is_none());
     assert_eq!(ready["data"]["mainGeneration"], before);
     assert_eq!(
         ready["data"]["ownedStopContext"]["selectedServerId"],

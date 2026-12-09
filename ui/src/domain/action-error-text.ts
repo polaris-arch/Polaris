@@ -72,6 +72,9 @@ export function configSaveErrorText(error: unknown, t: Translate): string {
 }
 
 export function builtinRuleRepairErrorText(error: unknown, t: Translate): string {
+  if (error instanceof IpcError && error.code === 'RESOURCE_LIFECYCLE_BUSY') {
+    return t('resources.repairBuiltinBusy');
+  }
   if (error instanceof IpcError && error.code === 'BUILTIN_RULE_REPAIR_SYSTEM_VPN_ACTIVE') {
     return t('resources.repairBuiltinSystemVpnActive');
   }

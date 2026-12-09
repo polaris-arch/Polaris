@@ -348,8 +348,7 @@ export default function App() {
         ...prompt,
         onConfirm: async () => {
           if (!dialogs.hasInstance(instanceId)) return;
-          dialogs.closeInstance(instanceId);
-          await prompt.onConfirm();
+          await prompt.onConfirm(() => dialogs.closeInstance(instanceId));
         },
       } });
       return () => dialogs.hasInstance(instanceId);

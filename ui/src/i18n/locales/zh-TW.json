@@ -2704,6 +2704,7 @@
     "repairBuiltinTitle": "修復內建規則資源",
     "repairBuiltinMessage": "部分內建資源遺失或損毀，相關分流規則暫時無法使用。可從應用程式隨附的副本重設，也可稍後到「資源」頁重試。",
     "repairBuiltinUnconfirmed": "尚未確認內建資源已復原，可在「資源」頁重試",
+    "repairBuiltinBusy": "核心正在啟動或停止，請稍後重試",
     "repairBuiltinSystemVpnActive": "目前 VPN 仍在連線，無法確認修復。請中斷 VPN 連線後重試",
     "resetBuiltin": "重設內建資源",
     "resetBuiltinConfirm": "重設內建資源？",

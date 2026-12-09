@@ -1529,6 +1529,7 @@ impl ProxyRuntime {
                         .map_err(|_| ProxyStatusReadError::StatusUnavailable)?
                         .clone();
                     self.project_status_memory(&mut status, generation);
+                    status.lifecycle_busy = self.core_lifecycle_busy();
                     if status.running {
                         status.applied_proxy_mode_type = self.snapshot_proxy_mode_type();
                     }
@@ -2231,6 +2232,7 @@ impl ProxyRuntime {
         match result {
             LifecycleEndResult::StillBusy(depth) => {
                 log::debug!("lifecycle end（{kind:?}）：depth={depth} 仍在飞，pending 留给最外层");
+                return;
             }
             LifecycleEndResult::Stopped(discard) => {
                 // 停止终态：丢弃全部 pending（停止优先，不得停后又被拉起）。
@@ -2287,6 +2289,18 @@ impl ProxyRuntime {
                         });
                     }
                 }
+            }
+        }
+        // Stop and nested Restart can emit their lifecycle result before the gate drains.
+        // Re-read outstanding repairs at this boundary. Start has its own post-gate event.
+        if kind != LifecycleKind::Start {
+            let tags = self
+                .builtin_rule_repairs
+                .read()
+                .map(|tags| tags.clone())
+                .unwrap_or_default();
+            if !tags.is_empty() {
+                self.emit_builtin_rule_repair_status(&tags);
             }
         }
     }
