@@ -8015,6 +8015,23 @@ impl ProxyRuntime {
                     return;
                 }
                 if retirement == "DRAINED" {
+                    #[cfg(target_os = "linux")]
+                    if me.linux_scoped_exit_pending(generation) {
+                        // Regain the current selection before handling a delayed
+                        // retirement. A newer selection owns its own routes.
+                        let _serial = me.switch_serial.lock().await;
+                        if me.core_generation() == generation
+                            && me.emitted_exit_route_config().is_some_and(|config| {
+                                polaris_mesh::plan_mesh_exit_route(
+                                    &config,
+                                    config.enable_ipv6.unwrap_or(false),
+                                )
+                                .is_none()
+                            })
+                        {
+                            me.reconcile_linux_scoped_exit(generation).await;
+                        }
+                    }
                     if scope.is_empty() {
                         return;
                     }

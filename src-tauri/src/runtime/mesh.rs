@@ -1990,7 +1990,15 @@ async fn read_linux_exit_route_inventory(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) async fn verify_linux_exit_route_absent(iface: &str, cidrs: &[String]) -> bool {
+pub(super) async fn verify_linux_exit_route_absent() -> bool {
+    use polaris_config_engine::builder::endpoint_routes::TS_SYSTEM_INTERFACE_NAME;
+    use polaris_mesh::exit_route::{EXIT_DEFAULT_V4, EXIT_DEFAULT_V6};
+
+    let defaults = EXIT_DEFAULT_V4
+        .iter()
+        .chain(EXIT_DEFAULT_V6)
+        .map(|route| (*route).to_owned())
+        .collect::<Vec<_>>();
     for family in ["-4", "-6"] {
         let mut inventories = Vec::new();
         for args in linux_exit_route_inventory_args(family) {
@@ -2001,7 +2009,12 @@ pub(super) async fn verify_linux_exit_route_absent(iface: &str, cidrs: &[String]
             };
             inventories.push(value);
         }
-        if !linux_exit_route_inventory_absent(&inventories[0], &inventories[1], iface, cidrs) {
+        if !linux_exit_route_inventory_absent(
+            &inventories[0],
+            &inventories[1],
+            TS_SYSTEM_INTERFACE_NAME,
+            &defaults,
+        ) {
             return false;
         }
     }

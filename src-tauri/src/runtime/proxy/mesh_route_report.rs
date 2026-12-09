@@ -1195,6 +1195,11 @@ impl ProxyRuntime {
                 .set_tailscale_scoped_exit(tag, ipv6 && !clearing)
                 .await
                 .map_err(|error| error.to_string())?;
+            // A retired endpoint can leave the active graph before its Linux
+            // routes disappear. Its clear RPC alone cannot settle that debt.
+            if clearing && !crate::runtime::mesh::verify_linux_exit_route_absent().await {
+                return Err("scoped exit withdrawal not confirmed by the system".into());
+            }
             attempt.clear_required = !clearing;
             Ok(())
         }
@@ -1222,9 +1227,6 @@ impl ProxyRuntime {
 
     #[cfg(target_os = "linux")]
     pub(super) async fn confirm_linux_scoped_exit_stopped(&self, generation: u64) -> bool {
-        use polaris_config_engine::builder::endpoint_routes::TS_SYSTEM_INTERFACE_NAME;
-        use polaris_mesh::exit_route::{EXIT_DEFAULT_V4, EXIT_DEFAULT_V6};
-
         let mut attempted = self.linux_scoped_exit.lock().await;
         if self.core_generation() != generation {
             return false;
@@ -1232,16 +1234,7 @@ impl ProxyRuntime {
         if attempted.is_none() {
             return true;
         }
-        let defaults = EXIT_DEFAULT_V4
-            .iter()
-            .chain(EXIT_DEFAULT_V6)
-            .map(|route| (*route).to_owned())
-            .collect::<Vec<_>>();
-        let clean = crate::runtime::mesh::verify_linux_exit_route_absent(
-            TS_SYSTEM_INTERFACE_NAME,
-            &defaults,
-        )
-        .await;
+        let clean = crate::runtime::mesh::verify_linux_exit_route_absent().await;
         if clean {
             *attempted = None;
         }
