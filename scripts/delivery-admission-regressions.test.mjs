@@ -1338,7 +1338,7 @@ test('the normal mobile declaration worker supplies exact Android and Apple bind
       paths.gomobile, 'bind', '-o', paths.output, '-target', profile.targets.join(','), '-libname=box',
       '-trimpath', '-buildvcs=false', '-work', '-x', '-ldflags', ldflags, '-tags', profile.tags.join(','),
       ...(platform === 'android' ? ['-androidapi', '24', '-bootclasspath', paths.bootclasspath, '-javapkg=io.nekohasekai'] :
-        ['-iosversion', '15.0']), './experimental/libbox',
+        ['-iosversion', '17.0']), './experimental/libbox',
     ]);
     assert.deepEqual(facts, { schema: 'polaris-mobile-bind-input-v1', platform, targets: profile.targets, tags: profile.tags,
       gomobileVersion: source.gomobileVersion, gobindVersion: source.gobindVersion, artifactAcceptance: false });

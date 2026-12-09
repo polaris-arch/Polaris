@@ -35,7 +35,7 @@ Formal binding plans are explicit:
   are `ios-arm64` and `ios-arm64-simulator`; each `LibraryIdentifier` must be a
   safe basename, without requiring those exact directory names. The finite App
   slots are `device-arm64` and `sim-arm64`.
-  Library deployment minimum15 and App minimum17 remain distinct. Intel
+  Libbox, the App and PacketTunnel all target iOS 17.0 or later. Intel
   simulator, macOS and tvOS are outside the formal target set. Xcode **27.1**,
   build **27A9275**, and both iOS/Simulator SDKs **27.1** are mandatory; actual
   selected compiler/SDK identities are checked without version fallback.

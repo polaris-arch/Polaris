@@ -40,7 +40,7 @@ function appleGoObject(platform) {
   version.writeUInt32LE(0x32);
   version.writeUInt32LE(version.length, 4);
   version.writeUInt32LE(platform, 8);
-  version.writeUInt32LE(15 << 16, 12);
+  version.writeUInt32LE(17 << 16, 12);
   version.writeUInt32LE(27 << 16 | 2 << 8, 16);
   const segment = Buffer.alloc(72 + 2 * 80);
   const end = 32 + segment.length + version.length;

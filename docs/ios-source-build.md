@@ -24,6 +24,6 @@ node scripts/mobile-core/build-apple-app.mjs \
 
 将命令中的变量设为实际路径。`DEVELOPER_DIR` 指向 Xcode 的 `Contents/Developer`；工作目录和缓存目录须可写并位于同一文件系统。脚本会生成或核验共享组件，再构建 App 和 PacketTunnel。省略 `--signing-team` 时只编译、链接，不签名。
 
-共享组件支持 ARM64 真机与 ARM64 模拟器，最低 iOS 15。App 和 PacketTunnel 最低 iOS 17，默认构建真机目标。检查模拟器链接时先运行 `rustup target add aarch64-apple-ios-sim`，再给构建命令加上 `--simulator`。真机与模拟器各用一个空的 `--work` 目录，二者可共用 `--cache`。
+App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 17。支持 ARM64 真机与 ARM64 模拟器，默认构建真机目标。检查模拟器链接时先运行 `rustup target add aarch64-apple-ios-sim`，再给构建命令加上 `--simulator`。真机与模拟器各用一个空的 `--work` 目录，二者可共用 `--cache`。
 
 真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、已注册设备和匹配的描述文件。主 App 和 PacketTunnel 使用同一 Team、同一 App Group，并配置 Packet Tunnel 权限。主 App 的 Bundle ID 须与 Tauri identifier 一致，扩展 ID 在末尾加 `.PacketTunnel`。修改 `src-tauri/gen/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对两个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。
