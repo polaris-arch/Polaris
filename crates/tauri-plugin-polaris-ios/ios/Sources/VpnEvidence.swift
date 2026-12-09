@@ -329,19 +329,35 @@ func vpnIsLegacyFailedProfileSave(profile: [String: Any], preference: [String: A
     return true
 }
 
-/// Reuse the ordinary stopped check for Start admission only. The caller
-/// keeps the runtime identity unbound and does not publish the old receipt.
-func vpnLegacyStoppedProfileCanStart(profile: [String: Any], report: [String: Any]?,
-                                     status: Int, stopRequestID: String?) -> Bool {
+/// A matched terminal report can authorize a successor without granting
+/// authority over the previous run's files.
+func vpnTerminalReportConfirmsStop(identity: [String: Any], report: [String: Any]?,
+                                   status: Int, stopRequestID: String?) -> Bool {
     guard let report, let generation = vpnEvidenceGeneration(report["generation"]), generation > 1,
           let operation = report["operationRequestID"] as? String, !operation.isEmpty else { return false }
-    var evidence = vpnSessionEvidence(profileIdentity: profile, report: report, stopRequestID: stopRequestID)
+    var evidence = vpnSessionEvidence(profileIdentity: identity, report: report, stopRequestID: stopRequestID)
     evidence["status"] = status
     evidence["active"] = false
     evidence["running"] = false
     let source = vpnEvidenceGeneration(report["stopSourceGeneration"])
     guard report["stopSourceGeneration"] == nil || (source != nil && source != 0) else { return false }
     return vpnIdempotentStopIsConfirmed(evidence: evidence, expectedGeneration: source)
+}
+
+/// Called after a fresh preference load confirms that the Polaris profile is absent.
+func vpnRemovedProfileRunEnd(preference: [String: Any]?, report: [String: Any]?,
+                             directory: URL) -> [String: Any]? {
+    guard let preference, preference["unsubmittedIdentity"] == nil,
+          let report, let reported = report["identity"] as? [String: Any],
+          let run = vpnRuntimeIdentity(profile: (preference["profileIdentity"] as? [String: Any]) ?? reported,
+                                       preference: preference),
+          vpnIdentityMatches(run, reported),
+          let sessionID = run["sessionID"] as? String, let requestID = run["requestID"] as? String,
+          let configDigest = run["configDigest"] as? String,
+          vpnTerminalReportConfirmsStop(identity: run, report: report, status: 0, stopRequestID: nil)
+            || vpnProviderWitnessHasExited(report: report, directory: directory) else { return nil }
+    return ["sessionId": sessionID, "requestId": requestID,
+            "configDigest": configDigest, "cleanupEvidence": "RemovedProfileRunEnded"]
 }
 
 func vpnRunIntent(profile: [String: Any], run: [String: Any], unsubmitted: Bool = false) -> [String: Any] {

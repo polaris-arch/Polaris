@@ -418,15 +418,15 @@ struct LifecycleTests {
         assert(vpnRuntimeIdentity(profile: anchor, preference: failedSave) == nil)
         assert(!vpnMaySubmitOrdinaryStop(expected: anchor,
             actual: vpnRuntimeIdentity(profile: anchor, preference: failedSave)))
-        assert(vpnLegacyStoppedProfileCanStart(profile: anchor, report: oldReport, status: 1, stopRequestID: "stop-a"))
-        assert(!vpnLegacyStoppedProfileCanStart(profile: next, report: oldReport, status: 1, stopRequestID: "stop-a"))
-        assert(!vpnLegacyStoppedProfileCanStart(profile: anchor, report: oldReport, status: 3, stopRequestID: "stop-a"))
-        assert(!vpnLegacyStoppedProfileCanStart(profile: anchor, report: oldReport, status: 1, stopRequestID: "stop-b"))
+        assert(vpnTerminalReportConfirmsStop(identity: anchor, report: oldReport, status: 1, stopRequestID: "stop-a"))
+        assert(!vpnTerminalReportConfirmsStop(identity: next, report: oldReport, status: 1, stopRequestID: "stop-a"))
+        assert(!vpnTerminalReportConfirmsStop(identity: anchor, report: oldReport, status: 3, stopRequestID: "stop-a"))
+        assert(!vpnTerminalReportConfirmsStop(identity: anchor, report: oldReport, status: 1, stopRequestID: "stop-b"))
         for (key, value) in [("cleanupError", "Core close failed" as Any), ("lastError", "Stop timed out"),
                              ("uncertainSettingsGeneration", 1), ("generation", 3), ("runtimeStopped", 1)] {
             var incomplete = oldReport
             incomplete[key] = value
-            assert(!vpnLegacyStoppedProfileCanStart(profile: anchor, report: incomplete, status: 1, stopRequestID: "stop-a"), key)
+            assert(!vpnTerminalReportConfirmsStop(identity: anchor, report: incomplete, status: 1, stopRequestID: "stop-a"), key)
         }
         var currentSaveFailure = failedSave
         currentSaveFailure["operation"] = "save"
@@ -453,12 +453,29 @@ struct LifecycleTests {
         assert(!vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
         recorded["providerWitness"] = ["device": witness.device, "inode": witness.inode]
         assert(!vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
+        let originalPreference = vpnRunIntent(profile: identity, run: identity)
+        assert(vpnRemovedProfileRunEnd(preference: originalPreference, report: recorded, directory: directory) == nil)
+        var stopped = report
+        stopped["lifecycle"] = "stopped"
+        stopped["runtimeStopped"] = true
+        stopped["generation"] = 2
+        stopped["stopSourceGeneration"] = 1
+        assert(vpnRemovedProfileRunEnd(preference: originalPreference, report: stopped,
+                                       directory: directory)?["requestId"] as? String == identity["requestID"] as? String)
         assert(!witness.hasNoReaders(at: path))
         Darwin.close(first)
         assert(!vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
         assert(!witness.hasNoReaders(at: path))
         Darwin.close(second)
         assert(vpnWitnessedProviderExit(identity: identity, report: recorded, directory: directory))
+        let ended = vpnRemovedProfileRunEnd(preference: originalPreference, report: recorded, directory: directory)
+        assert(ended?["requestId"] as? String == identity["requestID"] as? String)
+        assert(ended?["cleanupEvidence"] as? String == "RemovedProfileRunEnded")
+        assert(ended?["runtimeStopped"] == nil)
+        var otherRun = identity
+        otherRun["requestID"] = "replacement-request"
+        assert(vpnRemovedProfileRunEnd(preference: vpnRunIntent(profile: identity, run: otherRun),
+                                       report: recorded, directory: directory) == nil)
         assert(witness.hasNoReaders(at: path))
         assert(!vpnIdempotentStopIsConfirmed(evidence: recorded, expectedGeneration: nil))
         // A retained server that failed before constructing a run produces an

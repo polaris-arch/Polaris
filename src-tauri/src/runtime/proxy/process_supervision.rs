@@ -1467,7 +1467,10 @@ impl ProxyRuntime {
     /// `polaris_core_supervisor::job_object`），本清扫收的是那之外的：起核与纳入作业之间的窗口、
     /// 没能纳入作业的那几次，以及读得到命令行的提权助手遗留核。
     /// True skips the deletion journal when iOS admits Start without a Stop receipt.
-    pub(super) async fn cleanup_stale_cores(&self) -> Result<bool, StartError> {
+    pub(super) async fn cleanup_stale_cores(
+        &self,
+        _ts_gate: &tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<bool, StartError> {
         // 实跑计数：置于所有早退腿之前 —— 计的是「清扫这条腿被走到几次」，而非「杀掉几个孤儿」。
         self.stale_sweep_runs.fetch_add(1, Ordering::SeqCst);
         // ── Android 腿：孤儿的形态是「系统拉起的核」，不是进程（见 [`Self::stop_system_started_core`]）──
@@ -1480,6 +1483,11 @@ impl ProxyRuntime {
                 let session = tauri_plugin_polaris_ios::status()
                     .await
                     .map_err(|error| StartError::coded(error, super::code::STARTUP_FAILED))?;
+                if session.confirms_removed_profile_run_end() {
+                    self.release_removed_ios_owner(&session, _ts_gate)?;
+                    // A successor can start; this evidence does not retire files.
+                    return Ok(true);
+                }
                 let error_code = if session.active {
                     super::code::IOS_SESSION_ACTIVE
                 } else {
@@ -1729,6 +1737,35 @@ impl ProxyRuntime {
             )),
             Err(error) => Err(unavailable(error)),
         }
+    }
+
+    #[cfg(target_os = "ios")]
+    fn release_removed_ios_owner(
+        &self,
+        session: &tauri_plugin_polaris_ios::TunnelStatus,
+        ts_gate: &tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<(), StartError> {
+        let unknown = || StartError::coded("nativeRetirementUnknown", code::IOS_RETIREMENT_UNKNOWN);
+        let mut slot = self.ios_ready_session.write().map_err(|_| unknown())?;
+        let Some(owner) = slot.as_ref().filter(|owner| !owner.allows_successor()) else {
+            return Ok(());
+        };
+        if session.request_id.as_deref() != Some(owner.request_id())
+            || session.config_digest.as_deref() != Some(owner.config_digest.as_str())
+        {
+            return Err(unknown());
+        }
+        if let Some(token) = &owner.main_token {
+            if !self
+                .mesh
+                .release_tailscale_main_states_if_token(token, ts_gate)
+                .map_err(StartError::from)?
+            {
+                return Err(unknown());
+            }
+        }
+        *slot = None;
+        Ok(())
     }
 
     #[cfg(target_os = "ios")]

@@ -1538,8 +1538,9 @@ async fn real_core_stale_cleanup_kills_own_orphan_spares_foreign() {
 
     // ── stale 清扫：按「运行着本 app 配置目录下的配置」判定 ──
     // 同用户起的孤儿用户态就杀得动 → 不该走到 T3 提权腿，必须干净返回 Ok。
+    let gate = rt.mesh.tailscale_state_gate().await;
     assert!(
-        rt.cleanup_stale_cores().await.is_ok(),
+        rt.cleanup_stale_cores(&gate).await.is_ok(),
         "[⑩] 同用户孤儿用户态可杀 → 不得落 ROOT_ORPHAN_BLOCKED"
     );
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -3058,8 +3059,7 @@ fn stale_sweep_spares_inflight_tailscale_login_cores() {
 /// 抹成空格、偏移与行号守恒 ⇒ `find` 比大小的顺序语义不变）后同一变异必红。
 #[test]
 fn stale_sweep_reads_exclusions_after_scanning_candidates() {
-    const HEAD: &str =
-        "    pub(super) async fn cleanup_stale_cores(&self) -> Result<bool, StartError> {";
+    const HEAD: &str = "    pub(super) async fn cleanup_stale_cores(";
     let body = method_body(&module_code("runtime/proxy"), HEAD);
     let scan_at = body
         .find("scan_running_cores()")
@@ -3759,10 +3759,7 @@ fn ios_cold_and_pre_ready_consumers_keep_original_custody_and_strict_stop() {
         &proxy,
         "    pub(crate) async fn reconcile_ios_session_on_startup(&self) -> bool {",
     );
-    let start = method_body(
-        &proxy,
-        "    pub(super) async fn cleanup_stale_cores(&self) -> Result<bool, StartError> {",
-    );
+    let start = method_body(&proxy, "    pub(super) async fn cleanup_stale_cores(");
     for consumer in [&observed, &start] {
         let permit = consumer
             .find("session.permits_start_after_provider_exit()")

@@ -2317,7 +2317,9 @@ fn tailscale_ownership_wiring_covers_main_start_cleanup_spawn_and_snapshot() {
     let gate = compact
         .find("self.mesh.tailscale_state_gate().await")
         .unwrap();
-    let sweep = compact.find("self.cleanup_stale_cores().await").unwrap();
+    let sweep = compact
+        .find("self.cleanup_stale_cores(&_tailscale_gate).await")
+        .unwrap();
     let early_fence = compact
         .find("self.gate.generation()!=requested_generation")
         .unwrap();
@@ -2367,7 +2369,7 @@ fn android_global_custody_is_checked_before_claim_and_stale_sweep() {
         .find("self.claim_android_global_start_generation_expected(completion.map(|claim|claim.expected),)")
         .expect("explicit Android Start must claim under global custody");
     let sweep = compact
-        .find("self.cleanup_stale_cores().await")
+        .find("self.cleanup_stale_cores(&_tailscale_gate).await")
         .expect("stale cleanup entry");
     let gate_recheck = compact[..sweep]
         .rfind("self.admit_direct_slot()")

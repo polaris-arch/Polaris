@@ -1555,7 +1555,8 @@ final class VpnPlugin: Plugin {
                 guard !completed else { return }; completed = true; deadline.cancel()
                 do { invoke.resolve(try snapshot.get()) } catch { invoke.reject(error.localizedDescription) }
             }
-            if let manager = self.statusManager {
+            if let manager = self.statusManager,
+               !checkDisconnect || (manager.connection.status != .invalid && manager.connection.status != .disconnected) {
                 self.readSnapshot(manager, checkDisconnect: checkDisconnect, completion: finish); return
             }
             let epoch = self.statusEpoch
@@ -1871,12 +1872,20 @@ final class VpnPlugin: Plugin {
         let preference = try readPreferenceIntent()
         let preferenceError = pendingPreferenceFailure(preference)
         guard let values = runtimeIdentity(manager, preference: preference) else {
+            if !exists, ne == .invalid || ne == .disconnected, !preferenceMutation.pending, preferenceError == nil,
+               startOperation.map(current) ?? (operation == nil),
+               let preference, let report = try? readLifecycleReport(),
+               let ended = try vpnRemovedProfileRunEnd(preference: preference, report: report.document,
+                                                      directory: groupDirectory()) {
+                result.merge(ended) { _, evidence in evidence }
+                return result
+            }
             if includeHostUncertainty, stopRequestID == nil, exists, uncertainReason == nil, !preferenceMutation.pending,
                ne == .invalid || ne == .disconnected, startOperation.map(current) ?? (operation == nil),
                let profile = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration,
                vpnIsLegacyFailedProfileSave(profile: profile, preference: preference),
-               try vpnLegacyStoppedProfileCanStart(profile: profile, report: readLifecycleReport()?.document,
-                   status: ne.rawValue, stopRequestID: stopIntent(for: profile)) {
+               try vpnTerminalReportConfirmsStop(identity: profile, report: readLifecycleReport()?.document,
+                                                 status: ne.rawValue, stopRequestID: stopIntent(for: profile)) {
                 result["cleanupEvidence"] = vpnLegacyFailedSaveProfileReusable
                 return result
             }

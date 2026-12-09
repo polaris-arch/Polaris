@@ -1948,7 +1948,7 @@ fn public_start_arms_network_settle_before_any_await() {
         .find("let _network_settle = self.network_settle.begin(\"proxy-start\")")
         .expect("public start 必须占住订阅稳定门");
     let first_await = body
-        .find("self.cleanup_stale_cores().await")
+        .find("self.cleanup_stale_cores(&_tailscale_gate).await")
         .expect("stale 清扫锚必须存在");
     assert!(arm < first_await, "稳定门必须先于 start 的第一个 await");
 }

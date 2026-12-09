@@ -1157,7 +1157,7 @@ impl ProxyRuntime {
             && !passive_android
             && !self.stale_sweep_disabled.load(Ordering::SeqCst)
         {
-            match self.cleanup_stale_cores().await {
+            match self.cleanup_stale_cores(&_tailscale_gate).await {
                 Ok(skip) => skip_deferred_cleanup = skip,
                 Err(error) => {
                     log::info!(

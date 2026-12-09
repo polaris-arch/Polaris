@@ -1272,6 +1272,17 @@ impl TunnelStatus {
             }
     }
 
+    pub fn confirms_removed_profile_run_end(&self) -> bool {
+        self.status == 0
+            && !self.profile_exists
+            && !self.active
+            && !self.running
+            && self.cleanup_evidence == "RemovedProfileRunEnded"
+            && !self.session_id.as_deref().is_none_or(str::is_empty)
+            && !self.request_id.as_deref().is_none_or(str::is_empty)
+            && !self.config_digest.as_deref().is_none_or(str::is_empty)
+    }
+
     pub fn has_confirmed_stop(&self) -> bool {
         !self.active
             && !self.running
