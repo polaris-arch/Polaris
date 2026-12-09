@@ -13,8 +13,8 @@ struct MockOp {
     route_ok: Arc<Mutex<bool>>,
     route_ack: Arc<Mutex<Option<bool>>>,
     macos_routes: Arc<Mutex<Vec<String>>>,
-    /// 记录 `find_tailnet_iface` 最近一次收到的 baseline（验证时序 diff 锚点确被 apply 透传）。
-    last_baseline: Arc<Mutex<Option<HashSet<String>>>>,
+    last_endpoint: Arc<Mutex<Option<(String, Option<u32>)>>>,
+    socket: Arc<Mutex<Option<MacosUtunSocket>>>,
     /// 模拟 macOS 轮询：反查期间跑 N 轮，每轮先查 `cancelled()`；被取消即返 None。
     /// `poll_rounds` = 剩余轮数（0 = 不轮询，立即返 `tailnet_iface`）。
     poll_rounds: Arc<Mutex<u32>>,
@@ -34,7 +34,16 @@ struct MockOp {
 
 #[async_trait]
 impl ExitRouteOp for MockOp {
-    async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> bool {
+    async fn run_route(
+        &self,
+        op: &str,
+        iface: &str,
+        socket: Option<MacosUtunSocket>,
+        cidrs: &[String],
+    ) -> bool {
+        if socket.is_some() && *self.socket.lock().unwrap() != socket {
+            return true;
+        }
         if let Some(hook) = self.on_route.lock().unwrap().as_ref() {
             hook(op);
         }
@@ -53,26 +62,33 @@ impl ExitRouteOp for MockOp {
         }
         self.route_ack.lock().unwrap().unwrap_or(ok)
     }
-    async fn macos_scoped_routes(&self, _iface: &str, cidrs: &[String]) -> Option<Vec<String>> {
+    async fn macos_scoped_routes(
+        &self,
+        iface: &str,
+        socket: MacosUtunSocket,
+        cidrs: &[String],
+    ) -> Option<MacosScopedRoutes> {
+        if !self.utuns.lock().unwrap().as_ref()?.contains(iface)
+            || *self.socket.lock().unwrap() != Some(socket)
+        {
+            return Some(MacosScopedRoutes::Retired);
+        }
         let present = self.macos_routes.lock().unwrap();
-        Some(
+        Some(MacosScopedRoutes::Present(
             cidrs
                 .iter()
                 .filter(|cidr| present.contains(cidr))
                 .cloned()
                 .collect(),
-        )
-    }
-    async fn list_utuns(&self) -> Option<HashSet<String>> {
-        self.utuns.lock().unwrap().clone()
+        ))
     }
     async fn find_tailnet_iface(
         &self,
-        _logical_name: &str,
-        baseline: Option<&HashSet<String>>,
+        server_id: &str,
+        core_pid: Option<u32>,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
-    ) -> Option<String> {
-        *self.last_baseline.lock().unwrap() = baseline.cloned();
+    ) -> Option<(String, MacosUtunSocket)> {
+        *self.last_endpoint.lock().unwrap() = Some((server_id.to_owned(), core_pid));
         // 契约实现：每个轮询点先查取消判据（真实现见 runtime/mesh.rs `poll_for_tailnet_iface`）。
         let rounds = *self.poll_rounds.lock().unwrap();
         for r in 0..rounds {
@@ -90,7 +106,7 @@ impl ExitRouteOp for MockOp {
                 hook();
             }
         }
-        found
+        found.zip(*self.socket.lock().unwrap())
     }
 }
 
@@ -290,6 +306,11 @@ fn mock_with_iface(iface: &str) -> MockOp {
     let op = MockOp::default();
     *op.route_ok.lock().unwrap() = true;
     *op.tailnet_iface.lock().unwrap() = Some(iface.to_string());
+    *op.utuns.lock().unwrap() = Some(HashSet::from([iface.to_string()]));
+    *op.socket.lock().unwrap() = Some(MacosUtunSocket {
+        pid: 42,
+        generation: 16,
+    });
     op
 }
 
@@ -366,7 +387,7 @@ async fn reconcile_skips_iface_not_found() {
     *op.route_ok.lock().unwrap() = true;
     *op.tailnet_iface.lock().unwrap() = None; // 反查失败
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
-    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Linux);
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     let out = reconcile_now(&mut mgr, &cfg, false).await;
     // changed=true（先清了旧 None→no-op，尝试装但 iface 找不到→未装）；installed 仍 None。
     assert!(mgr.installed().is_none());
@@ -428,6 +449,7 @@ async fn clear_on_windows_is_noop() {
         server_id: "ts1".into(),
         iface: "polaris-ts".into(),
         cidrs: vec!["0.0.0.0/0".into()],
+        macos_socket: None,
     });
     mgr.clear().await;
     // Windows clear 不发 route del、不清 installed（reconcile 入口已 no-op，clear 同款）。
@@ -476,20 +498,24 @@ async fn macos_partial_install_keeps_cleanup_custody_until_both_families_confirm
     *op.route_ack.lock().unwrap() = Some(false);
     assert!(reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
     assert!(!mgr.has_route_custody());
+    *op.route_ack.lock().unwrap() = Some(true);
     assert!(reconcile_now(&mut mgr, &cfg, true).await.confirmed);
     assert!(mgr.has_route_custody());
     let routes = op.routes.lock().unwrap();
     assert_eq!(
         routes
             .iter()
-            .map(|route| route.0.as_str())
+            .map(|route| (route.0.as_str(), route.2[0].as_str()))
             .collect::<Vec<_>>(),
-        ["add", "del", "del", "add"]
+        [
+            ("add", "0.0.0.0/0"),
+            ("add", "::/0"),
+            ("del", "0.0.0.0/0"),
+            ("del", "0.0.0.0/0"),
+            ("add", "0.0.0.0/0"),
+            ("add", "::/0"),
+        ]
     );
-    assert_eq!(routes[0].2, ["0.0.0.0/0", "::/0"]);
-    assert_eq!(routes[1].2, ["0.0.0.0/0"]);
-    assert_eq!(routes[2].2, ["0.0.0.0/0"]);
-    assert_eq!(routes[3].2, ["0.0.0.0/0", "::/0"]);
 }
 
 #[tokio::test]
@@ -519,10 +545,9 @@ async fn macos_scoped_exit_leaves_preexisting_route_and_repairs_only_missing_fam
 }
 
 #[tokio::test]
-async fn macos_timed_out_add_can_still_be_retired_after_late_kernel_writes() {
+async fn macos_unacknowledged_writes_wait_for_readback_without_replay() {
     let op = mock_with_iface("utun9");
-    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun9".into()]));
-    *op.route_ok.lock().unwrap() = false; // no reply or visible write yet
+    *op.route_ok.lock().unwrap() = false;
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
     let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     assert!(!reconcile_now(&mut mgr, &cfg, true).await.confirmed);
@@ -530,30 +555,32 @@ async fn macos_timed_out_add_can_still_be_retired_after_late_kernel_writes() {
     assert_eq!(
         op.routes.lock().unwrap().len(),
         1,
-        "do not replay a queued add"
+        "do not replay or dispatch another family"
     );
 
+    // The old Helper writes IPv4 after the original wait. Cleanup observes the
+    // write, but its own delete acknowledgement can also go missing.
+    op.macos_routes.lock().unwrap().push("0.0.0.0/0".into());
     let withdrawn = UserConfig::default();
     assert!(!reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
-    assert_eq!(op.routes.lock().unwrap().len(), 1, "no route to delete yet");
-    *op.route_ok.lock().unwrap() = true;
-    op.macos_routes.lock().unwrap().push("0.0.0.0/0".into());
     assert!(!reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
-    op.macos_routes.lock().unwrap().push("::/0".into());
+    assert_eq!(
+        op.routes.lock().unwrap().len(),
+        2,
+        "do not replay a queued deletion"
+    );
+    op.macos_routes.lock().unwrap().clear();
     assert!(reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
     let routes = op.routes.lock().unwrap();
+    assert_eq!(routes[0].2, ["0.0.0.0/0"]);
     assert_eq!(routes[1].2, ["0.0.0.0/0"]);
-    assert_eq!(routes[2].2, ["::/0"]);
     assert!(!mgr.has_route_custody());
 }
 
 #[tokio::test]
 async fn clear_macos_skips_delete_when_iface_gone() {
     // macOS BUG2 防误删：装在 utun9，停核后 utun9 消失 → 跳过 route delete。
-    let op = MockOp::default();
-    *op.route_ok.lock().unwrap() = true;
-    *op.tailnet_iface.lock().unwrap() = Some("utun9".to_string());
-    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun9".to_string()]));
+    let op = mock_with_iface("utun9");
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
     let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     reconcile_now(&mut mgr, &cfg, false).await;
@@ -569,10 +596,7 @@ async fn clear_macos_skips_delete_when_iface_gone() {
 
 #[tokio::test]
 async fn clear_macos_deletes_when_iface_still_present() {
-    let op = MockOp::default();
-    *op.route_ok.lock().unwrap() = true;
-    *op.tailnet_iface.lock().unwrap() = Some("utun9".to_string());
-    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun9".to_string()]));
+    let op = mock_with_iface("utun9");
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
     let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     reconcile_now(&mut mgr, &cfg, false).await;
@@ -613,10 +637,7 @@ async fn reassert_no_op_when_installed_intact() {
 
 #[tokio::test]
 async fn reassert_macos_reinstalls_when_iface_disappeared() {
-    let op = MockOp::default();
-    *op.route_ok.lock().unwrap() = true;
-    *op.tailnet_iface.lock().unwrap() = Some("utun9".to_string());
-    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun9".to_string()]));
+    let op = mock_with_iface("utun9");
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
     let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     reconcile_now(&mut mgr, &cfg, false).await;
@@ -651,25 +672,43 @@ async fn reset_state_clears_installed_without_route_del() {
 }
 
 #[tokio::test]
-async fn snapshot_baseline_is_threaded_to_apply_find_iface() {
-    // 起核前基线 {utun3}；起核后 apply 反查须收到该基线（时序 diff 锚点，防误命中另跑的 Tailscale.app utun）。
-    // 变异：打断 apply 里 `self.baseline_utuns.as_ref()` → 传 None → last_baseline 为 None → 转红。
-    let op = MockOp::default();
-    *op.route_ok.lock().unwrap() = true;
-    *op.tailnet_iface.lock().unwrap() = Some("utun9".to_string());
-    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun3".to_string()])); // 基线快照读到 {utun3}
+async fn macos_retries_selected_endpoint_and_leaves_reused_interface_alone() {
+    let op = mock_with_iface("utun9");
+    *op.route_ok.lock().unwrap() = false;
+    *op.route_ack.lock().unwrap() = Some(true); // Helper completed without writing.
+    op.macos_routes.lock().unwrap().clear();
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
     let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
-    mgr.snapshot_baseline().await; // baseline = {utun3}
-    reconcile_now(&mut mgr, &cfg, false).await; // apply → find_tailnet_iface(logical, Some({utun3}))
-    let seen = op.last_baseline.lock().unwrap().clone();
-    let mut expected = HashSet::new();
-    expected.insert("utun3".to_string());
+    mgr.set_macos_core_pid(Some(42));
+    assert!(!reconcile_now(&mut mgr, &cfg, true).await.confirmed);
     assert_eq!(
-        seen,
-        Some(expected),
-        "apply 反查须收到起核前基线（snapshot_baseline → find_tailnet_iface 时序 diff 锚点）"
+        *op.last_endpoint.lock().unwrap(),
+        Some(("ts1".into(), Some(42)))
     );
+
+    // Retry installs only the missing family after kernel readback.
+    op.macos_routes.lock().unwrap().push("0.0.0.0/0".into());
+    op.routes.lock().unwrap().clear();
+    *op.route_ok.lock().unwrap() = true;
+    assert!(reconcile_now(&mut mgr, &cfg, true).await.confirmed);
+    assert_eq!(
+        op.routes.lock().unwrap().as_slice(),
+        &[("add".into(), "utun9".into(), vec!["::/0".into()])]
+    );
+
+    // XNU reused utun9 for another socket. Its similarly named routes belong to it.
+    *op.socket.lock().unwrap() = Some(MacosUtunSocket {
+        pid: 57,
+        generation: 21,
+    });
+    op.routes.lock().unwrap().clear();
+    assert!(mgr.clear().await);
+    assert!(op.routes.lock().unwrap().is_empty());
+    assert_eq!(
+        op.macos_routes.lock().unwrap().as_slice(),
+        ["0.0.0.0/0", "::/0"]
+    );
+    assert!(!mgr.has_route_custody());
 }
 
 // ── 取消令牌（MED：点停止最长卡 18s）──────────────────────────────
@@ -715,9 +754,9 @@ fn polling_mock(iface: &str, rounds: u32) -> MockOp {
 /// [`cancel_during_clear_inner_must_not_be_swallowed`]。
 #[tokio::test]
 async fn cancel_during_iface_poll_exits_within_one_round() {
-    let op = polling_mock("polaris-ts", 12);
+    let op = polling_mock("utun9", 12);
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
-    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Linux);
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     let cancel = mgr.cancel_handle();
     // 第 0 轮轮询期间「用户点了停止」：停核腿在锁外 cancel()。
     *op.on_poll.lock().unwrap() = Some(Box::new(move |r| {
@@ -747,9 +786,9 @@ async fn cancel_during_iface_poll_exits_within_one_round() {
 /// **变异锁**：删掉 `apply` 里 `find` 之后那道 `is_cancelled` 早退 → `routes` 出现一条 add → 转红。
 #[tokio::test]
 async fn cancel_between_find_and_route_add_skips_install() {
-    let op = mock_with_iface("polaris-ts"); // 不轮询：find 立刻返回
+    let op = mock_with_iface("utun9"); // 不轮询：find 立刻返回
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
-    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Linux);
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     let cancel = mgr.cancel_handle();
     // 反查成功返回 Some 的那一瞬间取消（= 停核腿刚好在此刻抢到 cancel）。
     *op.on_found.lock().unwrap() = Some(Box::new(move || cancel.cancel()));
@@ -842,9 +881,9 @@ async fn cancel_during_clear_inner_must_not_be_swallowed() {
 /// `is_cancelled` 恒 true → `installed` 仍为 None → 转红。
 #[tokio::test]
 async fn cancelled_round_does_not_poison_the_next_one() {
-    let op = polling_mock("polaris-ts", 12);
+    let op = polling_mock("utun9", 12);
     let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
-    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Linux);
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
     let cancel = mgr.cancel_handle();
     *op.on_poll.lock().unwrap() = Some(Box::new(move |r| {
         if r == 0 {

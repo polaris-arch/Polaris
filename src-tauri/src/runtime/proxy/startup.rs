@@ -1538,7 +1538,6 @@ impl ProxyRuntime {
         let mut config_gen_ms: u128 = 0;
         let mut spawn_ms: u128 = 0;
         let mut ready_ms: u128 = 0;
-        let mut mesh_baseline_ms: u128 = 0;
         let mut tun_adapter_ms: u128 = 0;
         let mut retry_backoff_ms: u128 = 0;
 
@@ -2168,10 +2167,6 @@ impl ProxyRuntime {
                 }
                 binary
             };
-            // C5：起核前快照 utun 基线（每尝试；macOS 时序 diff 锚点）——须在核创建 TS 内核接口**前**。
-            let t_mesh_baseline = std::time::Instant::now();
-            self.mesh.exit_route_snapshot_baseline().await;
-            mesh_baseline_ms += t_mesh_baseline.elapsed().as_millis();
             log::info!(
                 "起核（第 {attempt} 次尝试）：bin={} config={} mixedPort={mixed_port} apiPort={api_port} viaHelper={via_helper}",
                 binary.display(),
@@ -3569,7 +3564,6 @@ impl ProxyRuntime {
             // 预置阶段现在仅有逐目的网卡规划，归因总计保留同一墙钟字段。
             + parallel_prestart_ms
             + config_gen_ms
-            + mesh_baseline_ms
             + spawn_ms
             + ready_ms
             + tun_adapter_ms
@@ -3585,7 +3579,7 @@ impl ProxyRuntime {
              前置校验={preflight_ms}ms helper提权门={helper_gate_ms}ms 规则预置={rules_prep_ms}ms \
              TUN基线={tun_baseline_ms}ms 并行预置墙钟={parallel_prestart_ms}ms \
              [节点逐目的网卡={route_binding_ms}ms] 配置生成累计={config_gen_ms}ms \
-             mesh基线累计={mesh_baseline_ms}ms spawn累计={spawn_ms}ms 就绪等待累计={ready_ms}ms \
+             spawn累计={spawn_ms}ms 就绪等待累计={ready_ms}ms \
              TUN适配器累计={tun_adapter_ms}ms 重试退避累计={retry_backoff_ms}ms \
              TUN路由校验={tun_route_ms}ms 系统代理设置={system_proxy_ms}ms \
              mesh路由接线={mesh_route_ms}ms DNS接管={dns_ms}ms）"

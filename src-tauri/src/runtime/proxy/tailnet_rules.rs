@@ -602,6 +602,8 @@ impl ProxyRuntime {
         }) {
             return false;
         }
+        #[cfg(target_os = "macos")]
+        self.mesh.clear_ts_status();
         self.clear_tailnet_reconnect();
         let mut next = state.clone();
         for (id, binding) in &mut bindings {

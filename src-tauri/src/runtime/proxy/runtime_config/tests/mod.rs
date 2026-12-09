@@ -2497,20 +2497,20 @@ fn desktop_system_tailscale_edit_tracks_the_emitted_owner() {
         state_directory: Some("tailscale/node".into()),
         ..Default::default()
     }]);
-    assert!(system_tailscale_edit(&empty, &userspace).is_none());
+    assert!(!system_tailscale_changed(&empty, &userspace));
 
     let mut system = userspace.clone();
     system.endpoints.as_mut().unwrap()[0].system_interface = Some(true);
-    assert!(system_tailscale_edit(&empty, &system).unwrap().added);
-    assert!(system_tailscale_edit(&userspace, &system).unwrap().added);
-    assert!(!system_tailscale_edit(&system, &empty).unwrap().added);
-    assert!(system_tailscale_edit(&system, &system).is_none());
+    assert!(system_tailscale_changed(&empty, &system));
+    assert!(system_tailscale_changed(&userspace, &system));
+    assert!(system_tailscale_changed(&system, &empty));
+    assert!(!system_tailscale_changed(&system, &system));
 
     let mut renamed = system.clone();
     renamed.endpoints.as_mut().unwrap()[0].tag = "renamed".into();
-    assert!(system_tailscale_edit(&system, &renamed).unwrap().tag_only);
+    assert!(system_tailscale_changed(&system, &renamed));
     renamed.endpoints.as_mut().unwrap()[0].state_directory = Some("tailscale/other".into());
-    assert!(!system_tailscale_edit(&system, &renamed).unwrap().tag_only);
+    assert!(system_tailscale_changed(&system, &renamed));
 }
 
 #[tokio::test]
@@ -2708,7 +2708,7 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
         tailnet_suspended_token: None,
         tailnet_bindings,
         tailscale_claim: None,
-        system_tailscale_edit: None,
+        system_tailscale_changed: false,
         tailscale_replay: None,
         left_mesh_direct: None,
     }

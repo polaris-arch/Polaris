@@ -104,8 +104,8 @@ impl HelperStopTarget {
 /// helper flush-dns 通信超时（对齐 上游 `HelperManager.flushDns` 的 5000ms；flush 为瞬时操作）。
 const HELPER_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// helper route-add/route-del 通信超时（route 手术为瞬时操作，取 5s 同 flush 量级）。
-const HELPER_ROUTE_TIMEOUT: Duration = Duration::from_secs(5);
+/// One scoped route request gives the compatible Helper up to 8s to run /sbin/route.
+const HELPER_ROUTE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// SystemConfiguration 单事务通常为毫秒级；5s 只兜 configd 瞬态繁忙。超时属于结果未知，
 /// 调用方不会再回落 networksetup 重复写入。

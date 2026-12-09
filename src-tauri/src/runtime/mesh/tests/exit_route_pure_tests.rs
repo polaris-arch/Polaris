@@ -2,76 +2,56 @@
 //! 但 argv 与解析是纯字符串→数据，可离线单测 + 变异（防真机门代码悄悄写错却无人守）。
 use super::super::*;
 
-/// `ifconfig -l` → 仅 utun\d+ 名（滤掉 lo0/en0/非数字后缀 utunX）。
 #[test]
-fn parse_utun_list_filters_utun_only() {
-    let s = "lo0 gif0 stf0 en0 utun0 utun4 utunfoo utun12 bridge0";
-    let got = parse_utun_list(s);
-    let mut v: Vec<_> = got.into_iter().collect();
-    v.sort();
-    assert_eq!(v, vec!["utun0", "utun12", "utun4"]);
-}
-
-/// 全量 ifconfig → 每 utun 的 v4 地址（忽略 inet6、缩进明细归属当前接口头）。
-#[test]
-fn parse_ifconfig_ifaces_groups_v4_by_utun() {
-    let s = "\
-en0: flags=8863<UP> mtu 1500
-\tinet 192.168.1.10 netmask 0xffffff00
-utun4: flags=8051<UP> mtu 1400
-\tinet6 fe80::1 prefixlen 64
-\tinet 100.64.0.7 --> 100.64.0.7 netmask 0xffffffff
-utun5: flags=8051<UP> mtu 1280
-\tinet 10.0.0.2 --> 10.0.0.2 netmask 0xffffffff
+fn macos_scoped_exit_requires_current_core_socket_and_self_addresses() {
+    let fixture = "Registered kernel control modules
+Active kernel control sockets
+Proto Recv-Q Send-Q rxbytes txbytes rhiwat shiwat process:pid state options gencnt flags flags1 usecnt rtncnt fltrs unit id name
+kctl 0 0 0 0 524288 524288 OtherVPN:55 00182 00000000 0000000000001001 00008000 00000000 1 0 000000 4 5 com.apple.net.utun_control
+kctl 0 0 0 0 524288 524288 sing-box:42 00182 00000000 0000000000001002 00008000 00000000 1 0 000000 8 5 com.apple.net.utun_control
+kctl 0 0 0 0 524288 524288 sing-box:42 00182 00000000 0000000000001003 00008000 00000000 1 0 000000 9 5 com.apple.net.utun_control
 ";
-    let got = parse_ifconfig_ifaces(s);
-    // en0 非 utun → 不入。
-    assert_eq!(got.len(), 2);
-    assert_eq!(got[0].0, "utun4");
-    assert_eq!(got[0].1, vec!["100.64.0.7"]); // inet6 被忽略
-    assert_eq!(got[1].0, "utun5");
-    assert_eq!(got[1].1, vec!["10.0.0.2"]);
-}
-
-#[test]
-fn non_utun_headers_end_address_ownership_even_when_their_address_is_tailnet() {
-    let text = "utun4: flags=1\n\tinet6 fe80::1\nen9: flags=1\n\tinet 100.64.1.2 netmask 0xffffffff\nutun5: flags=1\n\tinet 100.64.2.3 netmask 0xffffffff\nbridge0: flags=1\n\tinet 100.64.3.4 netmask 0xffffffff\n";
-    assert_eq!(
-        parse_ifconfig_ifaces(text),
-        vec![
-            ("utun4".into(), Vec::<String>::new()),
-            ("utun5".into(), vec!["100.64.2.3".into()]),
-        ]
-    );
-}
-
-/// tailnet 100.64.0.0/10 边界（100.64–100.127 命中；100.63/100.128/非 100 不命中）。
-/// 变异：把范围写成 (64..=126) 或 0..=127 → 边界 case 转红。
-#[test]
-fn is_tailnet_addr_boundaries() {
-    assert!(is_tailnet_addr("100.64.0.1"));
-    assert!(is_tailnet_addr("100.127.255.255"));
-    assert!(!is_tailnet_addr("100.63.0.1"));
-    assert!(!is_tailnet_addr("100.128.0.1"));
-    assert!(!is_tailnet_addr("192.168.1.1"));
-    assert!(!is_tailnet_addr("10.64.0.1"));
-}
-
-#[test]
-fn pick_tailnet_iface_requires_unique_candidate_after_baseline() {
-    let ifaces = vec![
-        ("utun3".to_string(), vec!["100.100.0.1".to_string()]),
-        ("utun7".to_string(), vec!["100.64.0.9".to_string()]),
+    let sockets = parse_macos_utun_sockets(fixture).unwrap();
+    let addresses = [
+        "100.64.0.9".parse().unwrap(),
+        "fd7a:115c:a1e0::9".parse().unwrap(),
     ];
-    let baseline = HashSet::from(["utun3".to_owned()]);
-    assert_eq!(pick_tailnet_iface(&ifaces[..1], &baseline), None);
+    let source = "utun3: flags=1
+    inet 100.64.0.9
+    inet6 fd7a:115c:a1e0::9
+utun7: flags=1
+    inet6 fe80::7%utun7
+    inet 100.64.0.9
+    inet6 fd7a:115c:a1e0:0::9
+en0: flags=1
+    inet 100.64.0.9
+utun8: flags=1
+    inet 100.64.0.9
+";
+    let ifaces = parse_ifconfig_ifaces(source);
+    // A concurrent VPN with identical addresses finishes first.
     assert_eq!(
-        pick_tailnet_iface(&ifaces, &baseline).as_deref(),
-        Some("utun7")
+        pick_tailnet_iface(&ifaces[..1], &sockets, 42, &addresses),
+        None
     );
-    let mut ambiguous = ifaces;
-    ambiguous.push(("utun8".to_owned(), vec!["100.64.0.10".to_owned()]));
-    assert_eq!(pick_tailnet_iface(&ambiguous, &baseline), None);
+    assert_eq!(
+        pick_tailnet_iface(&ifaces, &sockets, 42, &addresses),
+        Some((
+            "utun7".into(),
+            MacosUtunSocket {
+                pid: 42,
+                generation: 0x1002
+            }
+        ))
+    );
+    assert_eq!(
+        pick_tailnet_iface(&ifaces, &sockets, 42, &addresses[..1]),
+        None
+    );
+    assert_eq!(pick_tailnet_iface(&ifaces, &sockets, 42, &[]), None);
+    let unstable = format!("{fixture}Some kctl sockets may have been created.\n");
+    assert!(parse_macos_utun_sockets(&unstable).is_none());
+    assert!(parse_macos_utun_sockets(&fixture.replace("gencnt", "unknown")).is_none());
 }
 
 #[test]

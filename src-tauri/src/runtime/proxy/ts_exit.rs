@@ -672,7 +672,7 @@ impl ProxyRuntime {
     /// 1. [`reapply_ts_exit_node`](Self::reapply_ts_exit_node)：re-advertise 后运行中的 sing-box **不随
     ///    netmap 重解析 exit_node**（上游 watchState 缺陷）⇒ 不热重设的话，出口在 tailnet 侧已恢复、
     ///    核内部却还指着「已失效」的解析结果，后面两步全白做；
-    /// 2. `exit_route_reassert`：补 macOS `resolveIface` 18s 轮询超时那次没装成的 System 出口路由
+    /// 2. `reconcile_macos_scoped_exit`：补 macOS `resolveIface` 18s 轮询超时那次没装成的 System 出口路由
     ///    （crate 侧只在「从未装成 / iface 已消失」两种真缺口下动手，不 churn 已存路由）；
     /// 3. `schedule_exit_ip_refresh`：**最后**才重探——前两步没做完就探，探到的还是恢复前的出口。
     ///
@@ -683,9 +683,9 @@ impl ProxyRuntime {
     /// 本腿跑在 `spawn` 出去的 `'static` 任务里，可以活过停核 / 换核 / 新 start，而三步全是「对着**当前**
     /// 核」的动作。三条坏后果各自独立（缺任一道守卫就漏一条）：
     ///
-    /// 1. `exit_route_reassert` 持 `mesh.exit_route` 的 tokio Mutex，macOS 下 `find_tailnet_iface` 最长
+    /// 1. `reconcile_macos_scoped_exit` 持 `mesh.exit_route` 的 tokio Mutex，macOS 下 `find_tailnet_iface` 最长
     ///    轮询 ~18s（`mesh.rs` `MACOS_RESOLVE_ATTEMPTS × MACOS_RESOLVE_DELAY`）—— 停核腿的
-    ///    `exit_route_clear` 与新 start 每轮的 `exit_route_snapshot_baseline` 都排在它后面 ⇒
+    ///    `exit_route_clear` 也排在它后面 ⇒
     ///    **点停止最长卡 18s**。守卫挡住的是「已被接管的旧腿还去**开启**一轮新的 18s 轮询」；
     /// 2. 快速 stop→start 后的 stale 腿会看到 `installed=None`（停核已清）+ 新核 utun 已现，于是按
     ///    **旧会话**的 `current_config`（停核**不**清它）重装出口路由，与新会话的 reconcile 争路；
@@ -713,18 +713,7 @@ impl ProxyRuntime {
         #[cfg(target_os = "linux")]
         self.reconcile_linux_scoped_exit(my_gen).await;
         #[cfg(target_os = "macos")]
-        {
-            let confirmed = if let Some(cfg) = self.emitted_exit_route_config() {
-                let ipv6 = cfg.enable_ipv6.unwrap_or(false);
-                self.mesh
-                    .exit_route_reassert(&cfg, ipv6, || self.core_generation() == my_gen)
-                    .await
-            } else {
-                self.macos_scoped_exit_unneeded_without_projection(my_gen)
-                    .await
-            };
-            self.record_macos_scoped_exit_result(my_gen, confirmed);
-        }
+        self.reconcile_macos_scoped_exit(my_gen).await;
         // ③ 之前：`running=true` 语义的重探不得在核已停/已换之后落地（会覆盖停核腿的 refresh(false)）。
         if self.gate.generation() != my_gen {
             return;

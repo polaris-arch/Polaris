@@ -57,9 +57,10 @@ async fn disabled_exit_route_op_is_honest_noop() {
         platform: Platform::current(),
         enabled: false,
         stats: Arc::new(ExitRouteOpStats::default()),
+        ts_status: Arc::default(),
     };
     assert!(
-        !op.run_route("add", "polaris-ts", &["0.0.0.0/0".to_string()])
+        !op.run_route("add", "polaris-ts", None, &["0.0.0.0/0".to_string()])
             .await,
         "禁用 op 绝不报 route 成功（否则假装 OS 路由已装）"
     );
@@ -69,7 +70,6 @@ async fn disabled_exit_route_op_is_honest_noop() {
             .is_none(),
         "禁用 op 反查内核接口恒 None"
     );
-    assert!(op.list_utuns().await.is_none(), "禁用 op 不采集 utun");
 }
 
 // ── 取消令牌接线（MED：点停止最长卡 18s）────────────────────────────────────────────
@@ -93,7 +93,7 @@ async fn poll_for_tailnet_iface_stops_within_one_round_after_cancel() {
     let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (probes_in, flag_in, flag_chk) = (Arc::clone(&probes), Arc::clone(&flag), flag);
     let cancelled = move || flag_chk.load(Ordering::SeqCst);
-    let out = poll_for_tailnet_iface(
+    let out: Option<String> = poll_for_tailnet_iface(
         MACOS_RESOLVE_ATTEMPTS,
         MACOS_RESOLVE_DELAY,
         &cancelled,
@@ -122,16 +122,17 @@ async fn poll_for_tailnet_iface_stops_within_one_round_after_cancel() {
 async fn poll_for_tailnet_iface_uses_full_budget_when_not_cancelled() {
     let probes = Arc::new(AtomicU64::new(0));
     let probes_in = Arc::clone(&probes);
-    let out = poll_for_tailnet_iface(MACOS_RESOLVE_ATTEMPTS, MACOS_RESOLVE_DELAY, &|| false, {
-        move || {
-            let probes = Arc::clone(&probes_in);
-            async move {
-                probes.fetch_add(1, Ordering::SeqCst);
-                None
+    let out: Option<String> =
+        poll_for_tailnet_iface(MACOS_RESOLVE_ATTEMPTS, MACOS_RESOLVE_DELAY, &|| false, {
+            move || {
+                let probes = Arc::clone(&probes_in);
+                async move {
+                    probes.fetch_add(1, Ordering::SeqCst);
+                    None
+                }
             }
-        }
-    })
-    .await;
+        })
+        .await;
     assert!(out.is_none());
     assert_eq!(
         probes.load(Ordering::SeqCst),
@@ -139,11 +140,11 @@ async fn poll_for_tailnet_iface_uses_full_budget_when_not_cancelled() {
     );
 }
 
-/// **抢占侧**：三条拆除/换代腿必须在**拿锁之前**把取消发出去。
+/// **抢占侧**：两条拆除/换代腿必须在**拿锁之前**把取消发出去。
 ///
 /// 发在锁内等于没发：取消信号自己要先排在那 18s 轮询后面。世代计数变化即「已发出」的可观测证据。
 ///
-/// **变异锁**：删掉 `exit_route_clear` / `exit_route_snapshot_baseline` /
+/// **变异锁**：删掉 `exit_route_clear` 或
 /// `exit_route_reset_state` 任一条里的 `self.exit_route_cancel.cancel()` → 对应断言转红。
 #[tokio::test]
 async fn teardown_legs_signal_cancel_outside_the_lock() {
@@ -153,13 +154,10 @@ async fn teardown_legs_signal_cancel_outside_the_lock() {
     mesh.exit_route_clear().await;
     let t1 = mesh.exit_route_cancel.token();
     assert_ne!(t1, t0, "停核腿须在锁外先请求取消（否则点停止仍卡 18s）");
-    mesh.exit_route_snapshot_baseline().await;
-    let t2 = mesh.exit_route_cancel.token();
-    assert_ne!(t2, t1, "新一轮起核的基线快照须抢占上一轮在飞反查");
     mesh.exit_route_reset_state().await;
     assert_ne!(
         mesh.exit_route_cancel.token(),
-        t2,
+        t1,
         "崩溃复位须抢占在飞反查（复位是重起核的前置）"
     );
 }
@@ -170,7 +168,7 @@ async fn teardown_legs_signal_cancel_outside_the_lock() {
 /// 恰在排队期间用户点了停止 —— 没有本判据的话，这条腿醒来会看到 `installed=None`（clear 刚清过）
 /// 而**给一个已停的核重装出口路由**（Linux 下反查直接返逻辑名，一装一个准）。
 ///
-/// **变异锁**：删掉 `exit_route_reassert`（或 `exit_route_reconcile`）里拿锁后的
+/// **变异锁**：删掉 `exit_route_reconcile`里拿锁后的
 /// `is_cancelled(token)` 早退 → 排队腿会走到 apply→`find_tailnet_iface` ⇒ `iface_lookups` 变 1 → 转红。
 /// 把 `token()` 快照挪到 `lock().await` **之后** → 快照到的已是取消后的新世代 → 同样转红。
 #[tokio::test]
@@ -182,7 +180,7 @@ async fn queued_leg_is_dropped_when_stop_preempts_it_while_waiting_for_the_lock(
     let queued = {
         let m = Arc::clone(&mesh);
         tokio::spawn(async move {
-            m.exit_route_reassert(&ts_system_exit_cfg(), false, || true)
+            m.exit_route_reconcile(&ts_system_exit_cfg(), false, None, || true)
                 .await;
         })
     };
@@ -214,7 +212,7 @@ async fn reconcile_reaches_state_machine_but_installs_nothing() {
     let dir = temp_dir("reconcile");
     let mesh = MeshRuntime::new(dir.clone());
     let confirmed = mesh
-        .exit_route_reconcile(&ts_system_exit_cfg(), false, None, false, || true)
+        .exit_route_reconcile(&ts_system_exit_cfg(), false, None, || true)
         .await;
     let supported = polaris_mesh::mesh_system_supported_on_platform(Platform::current());
     assert_eq!(confirmed, !supported);
@@ -224,7 +222,7 @@ async fn reconcile_reaches_state_machine_but_installs_nothing() {
             lookups, 0,
             "Windows 平台闸门：mesh System 出口不支持 → reconcile 早退，不触达 op"
         );
-    } else {
+    } else if cfg!(target_os = "macos") {
         assert!(
             lookups >= 1,
             "reconcile(mesh 出口) 须触达出口路由状态机的 apply→find_tailnet_iface"
@@ -243,7 +241,7 @@ async fn reconcile_yields_for_non_mesh_exit() {
     let dir = temp_dir("yield");
     let mesh = MeshRuntime::new(dir.clone());
     assert!(
-        mesh.exit_route_reconcile(&vless_cfg(), false, None, false, || true)
+        mesh.exit_route_reconcile(&vless_cfg(), false, None, || true)
             .await
     );
     assert_eq!(
@@ -253,12 +251,11 @@ async fn reconcile_yields_for_non_mesh_exit() {
     );
 }
 
-/// clear / snapshot_baseline / reset_state 生命周期腿：占位 op + 无 installed → 纯 no-op，不 panic、不触达 op。
+/// clear / reset_state 生命周期腿：占位 op + 无 installed → 纯 no-op，不 panic、不触达 op。
 #[tokio::test]
-async fn clear_baseline_reset_are_noop_without_installed() {
+async fn clear_and_reset_are_noop_without_installed() {
     let dir = temp_dir("clear");
     let mesh = MeshRuntime::new(dir.clone());
-    mesh.exit_route_snapshot_baseline().await;
     mesh.exit_route_clear().await;
     mesh.exit_route_reset_state().await;
     assert!(mesh.exit_route_installed().await.is_none());

@@ -1,7 +1,5 @@
 //! 运行核 force-route 报告取材。只保存最终生成轮的脱敏审计与外化文件基线。
 
-#[cfg(target_os = "macos")]
-use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
@@ -1104,8 +1102,7 @@ impl ProxyRuntime {
         }
         #[cfg(target_os = "macos")]
         {
-            self.reconcile_emitted_exit_route_with_baseline(generation, None, false)
-                .await
+            self.reconcile_macos_scoped_exit(generation).await
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
@@ -1115,12 +1112,7 @@ impl ProxyRuntime {
     }
 
     #[cfg(target_os = "macos")]
-    pub(super) async fn reconcile_emitted_exit_route_with_baseline(
-        &self,
-        generation: u64,
-        baseline: Option<HashSet<String>>,
-        verify_cached: bool,
-    ) -> bool {
+    pub(super) async fn reconcile_macos_scoped_exit(&self, generation: u64) -> bool {
         if self.core_generation() != generation {
             return false;
         }
@@ -1128,16 +1120,13 @@ impl ProxyRuntime {
         if self.core_generation() != generation {
             return false;
         }
+        let pid = self.pid.lock().ok().and_then(|pid| *pid);
         let confirmed = match config {
             Some(config) => {
                 self.mesh
-                    .exit_route_reconcile(
-                        &config,
-                        config.enable_ipv6.unwrap_or(false),
-                        baseline,
-                        verify_cached || self.scoped_exit_pending(generation),
-                        || self.core_generation() == generation,
-                    )
+                    .exit_route_reconcile(&config, config.enable_ipv6.unwrap_or(false), pid, || {
+                        self.core_generation() == generation
+                    })
                     .await
             }
             // Missing emitted state does not authorize removing a route or

@@ -39,7 +39,8 @@ pub mod warp_http;
 // Platform 直接从 helper-proto 转 re-export（exit_route 内只 `use`，未 re-export，故在此显式）。
 pub use exit_route::{
     mesh_system_supported_on_platform, plan_mesh_exit_route, ExitRouteCancel, ExitRouteLog,
-    ExitRouteOp, InstalledRoute, MeshExitRouteManager, MeshExitRoutePlan, NoopExitRouteLog,
+    ExitRouteOp, InstalledRoute, MacosScopedRoutes, MacosUtunSocket, MeshExitRouteManager,
+    MeshExitRoutePlan, NoopExitRouteLog,
 };
 pub use polaris_helper_proto::Platform;
 pub use tailscale_login::{

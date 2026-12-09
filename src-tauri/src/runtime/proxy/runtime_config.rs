@@ -1,6 +1,6 @@
 //! Additive, capability-negotiated configuration transactions. A failed transaction
 //! never authorizes a core restart. Startup facts are retained, not reallocated.
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{atomic::Ordering, Arc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -526,17 +526,7 @@ fn system_tailscale(config: &SingBoxConfig) -> Option<&SingBoxEndpoint> {
         .find(|ep| ep.type_field == "tailscale" && ep.system_interface == Some(true))
 }
 
-#[derive(Clone)]
-struct SystemTailscaleEdit {
-    added: bool,
-    tag_only: bool,
-    utuns_before: Option<HashSet<String>>,
-}
-
-fn system_tailscale_edit(
-    accepted: &SingBoxConfig,
-    candidate: &SingBoxConfig,
-) -> Option<SystemTailscaleEdit> {
+fn system_tailscale_changed(accepted: &SingBoxConfig, candidate: &SingBoxConfig) -> bool {
     let before = system_tailscale(accepted);
     let after = system_tailscale(candidate);
     let changed = match (before, after) {
@@ -549,19 +539,7 @@ fn system_tailscale_edit(
         (None, None) => false,
         _ => true,
     };
-    if !DESKTOP_TAILSCALE_HOT || !changed {
-        return None;
-    }
-    let tag_only = before.zip(after).is_some_and(|(before, after)| {
-        let mut renamed = before.clone();
-        renamed.tag.clone_from(&after.tag);
-        renamed == *after
-    });
-    Some(SystemTailscaleEdit {
-        added: after.is_some(),
-        tag_only,
-        utuns_before: None,
-    })
+    DESKTOP_TAILSCALE_HOT && changed
 }
 
 /// Desktop direct and helper births own every Tailscale writer of their
@@ -2235,7 +2213,7 @@ struct PendingOperation {
     tailnet_suspended_token: Option<u64>,
     tailnet_bindings: BTreeMap<String, super::tailnet_rules::TailnetRouteBinding>,
     tailscale_claim: Option<TailscaleRuntimeClaim>,
-    system_tailscale_edit: Option<SystemTailscaleEdit>,
+    system_tailscale_changed: bool,
     tailscale_replay: Option<u64>,
     /// Selector-first exit from mesh-direct; restored if Core proves the old graph unapplied.
     left_mesh_direct: Option<polaris_config_engine::builder::hotswitch::HotSwitchPlan>,
@@ -5388,8 +5366,9 @@ impl ProxyRuntime {
         }
         // All connected writers reserve before Plan. Early returns drop an
         // unarmed reservation; only the original receipt can settle an Apply.
-        let system_tailscale_edit = system_tailscale_edit(&baseline.generated, &outcome.config);
-        if system_tailscale_edit.is_some()
+        let system_tailscale_changed =
+            system_tailscale_changed(&baseline.generated, &outcome.config);
+        if system_tailscale_changed
             && !capabilities
                 .tailscale_hot_features
                 .iter()
@@ -5901,8 +5880,7 @@ impl ProxyRuntime {
             }
             // A resource rejection can precede Core's endpoint impact checks.
             // A recursive resource Plan must not reacquire this candidate's writer.
-            let reserved_tailscale_owner =
-                tailscale_claim.is_some() || system_tailscale_edit.is_some();
+            let reserved_tailscale_owner = tailscale_claim.is_some() || system_tailscale_changed;
             #[cfg(target_os = "android")]
             let reserved_tailscale_owner = reserved_tailscale_owner
                 || android_runtime_writer
@@ -6123,7 +6101,7 @@ impl ProxyRuntime {
             #[cfg(target_os = "android")]
             android_runtime_writer,
             tailscale_claim,
-            system_tailscale_edit,
+            system_tailscale_changed,
             tailscale_replay: None,
             left_mesh_direct: left.as_ref().map(|(plan, _)| plan.clone()),
             generation,
@@ -6365,23 +6343,6 @@ impl ProxyRuntime {
         // The graph may move the subscription egress: revoke forced fetches before Core sees it
         // and keep new ones out until the receipt is settled and published.
         let egress_write = SELECTOR_WRITE_FENCE.begin().await;
-        if cfg!(target_os = "macos") {
-            if let Some(edit) = pending
-                .system_tailscale_edit
-                .as_mut()
-                .filter(|edit| edit.added && !edit.tag_only)
-            {
-                edit.utuns_before = self.mesh.exit_route_hot_baseline().await;
-                if edit.utuns_before.is_none() {
-                    let mut result = RuntimeApplyResult::status("unconfirmed");
-                    result.reasons.push(RuntimeApplyReason {
-                        code: "TAILSCALE_SYSTEM_INTERFACE_BASELINE_UNAVAILABLE",
-                        path: "endpoints.tailscale.system_interface".into(),
-                    });
-                    return self.remember_runtime_result(result);
-                }
-            }
-        }
         // Pause a binding-changing writer BEFORE the RPC. Unknown completion
         // keeps it paused; a verified unapplied rejection alone may resume it.
         let mut tailnet_limited = false;
@@ -7645,30 +7606,22 @@ impl ProxyRuntime {
             self.spawn_runtime_host_effects(execution);
         }
         if !pending.published {
+            if tailnet_context_changed {
+                self.restart_tailnet_relay_if_active(pending.generation);
+            }
             #[cfg(target_os = "linux")]
             if system_tailscale(&pending.generated).is_some()
-                || pending.system_tailscale_edit.is_some()
+                || pending.system_tailscale_changed
                 || self.scoped_exit_pending(pending.generation)
             {
                 self.reconcile_linux_scoped_exit(pending.generation).await;
             }
             #[cfg(target_os = "macos")]
             if system_tailscale(&pending.generated).is_some()
-                || pending.system_tailscale_edit.is_some()
+                || pending.system_tailscale_changed
                 || self.scoped_exit_pending(pending.generation)
             {
-                self.reconcile_emitted_exit_route_with_baseline(
-                    pending.generation,
-                    pending
-                        .system_tailscale_edit
-                        .as_ref()
-                        .and_then(|edit| edit.utuns_before.clone()),
-                    pending
-                        .system_tailscale_edit
-                        .as_ref()
-                        .is_some_and(|edit| edit.tag_only),
-                )
-                .await;
+                self.reconcile_macos_scoped_exit(pending.generation).await;
                 if self.core_generation() != pending.generation {
                     return self.committed_runtime_without_publication(
                         pending,
@@ -7676,9 +7629,6 @@ impl ProxyRuntime {
                         "RUNTIME_PUBLICATION_UNCONFIRMED",
                     );
                 }
-            }
-            if tailnet_context_changed {
-                self.restart_tailnet_relay_if_active(pending.generation);
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
             self.schedule_mobile_tailnet_routes(pending.generation);
