@@ -1908,6 +1908,7 @@ export function MobileRulesScreen(): ReactElement {
           updatingIds={resUpdatingIds}
           onUpdateAll={() => void handleUpdateAll()}
           onResetBuiltin={handleResetBuiltin}
+          onCancelResetBuiltin={confirmation.reset}
           resetConfirming={armed === GEO_RESET_KEY}
           errorOf={errorOf}
           onUpdateOne={(id) => void handleUpdateOne(id)}

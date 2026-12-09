@@ -61,7 +61,7 @@ const RES_DEL_PREFIX = 'res-del:';
 export function ResourcesScreen() {
   const { t } = useTranslation();
   const openDialog = useDialogStore((s) => s.open);
-  const { armed, confirmTwice } = useConfirmTwice();
+  const { armed, confirmTwice, reset } = useConfirmTwice();
   const [source, setSource] = useState<SourceFilter>('all');
   const [items, setItems] = useState<RuleResourceListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -316,7 +316,7 @@ export function ResourcesScreen() {
     <section id="s-resources" className="screen">
       <h1 className="sr-only">{t('sidebar.ruleResources')}</h1>
 
-      <FloatingActions showCollapseIcon>
+      <FloatingActions showCollapseIcon onCollapse={armed === GEO_RESET_KEY ? reset : undefined}>
         <div className="floating-action-grid floating-action-tiles resource-dock-actions">
           <button
             type="button"

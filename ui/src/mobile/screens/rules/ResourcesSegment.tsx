@@ -55,6 +55,7 @@ export interface ResourcesSegmentProps {
   onUpdateAll: () => void;
   /** 重置内置资源（原地二次确认）。 */
   onResetBuiltin: () => void;
+  onCancelResetBuiltin: () => void;
   resetConfirming: boolean;
   onUpdateOne: (id: string) => void;
   onCancel: (id: string) => void;
@@ -122,6 +123,7 @@ export function ResourcesSegment({
   updatingIds,
   onUpdateAll,
   onResetBuiltin,
+  onCancelResetBuiltin,
   resetConfirming,
   onUpdateOne,
   onCancel,
@@ -219,7 +221,7 @@ export function ResourcesSegment({
           </div>}
         </div>
         {dockPageActions ? (
-          <FloatingActions showCollapseIcon>
+          <FloatingActions showCollapseIcon onCollapse={resetConfirming ? onCancelResetBuiltin : undefined}>
             <div className="floating-action-grid floating-action-tiles rc-floating-actions">
               {resourceEntries(true)}{maintenanceActions(true)}{updateSettingsAction(true)}
             </div>

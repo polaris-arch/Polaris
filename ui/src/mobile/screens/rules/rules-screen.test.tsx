@@ -417,6 +417,7 @@ const resourcesMarkup = (
       updatingAll={false}
       updatingIds={new Set()}
       onResetBuiltin={() => {}}
+      onCancelResetBuiltin={() => {}}
       resetConfirming={resetConfirming}
       errorOf={errorOf}
       onUpdateOne={() => {}}
@@ -444,7 +445,7 @@ describe('资源自动更新设置入口', () => {
     const tree = ResourcesSegment({
       t, source: 'all', onSourceChange: () => {}, ...state, groups: [],
       updatingAll: false, updatingIds: new Set(), onUpdateAll: onUpdate,
-      onResetBuiltin: () => {}, resetConfirming: false, onUpdateOne: onUpdate,
+      onResetBuiltin: () => {}, onCancelResetBuiltin: () => {}, resetConfirming: false, onUpdateOne: onUpdate,
       onCancel: () => {}, onDelete: () => {}, errorOf: noErrors,
       deleteConfirmingId: null,
       onCatalog: () => {}, onUrlDownload: () => {},
@@ -1304,6 +1305,7 @@ describe('⑥ 写操作失败必须有**可见**回显（行内，贴着那颗�
         updatingAll={false}
         updatingIds={new Set()}
         onResetBuiltin={() => {}}
+        onCancelResetBuiltin={() => {}}
         resetConfirming={false}
         errorOf={noErrors}
         onUpdateOne={() => {}}

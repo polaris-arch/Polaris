@@ -7,6 +7,7 @@ const root=path.resolve(import.meta.dirname,'../../../..');
 const entry=`
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { ResourcesSegment } from '/src/mobile/screens/rules/ResourcesSegment';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { installAndroidFoldLayout } from '/src/mobile/ios-layout';
@@ -33,12 +34,12 @@ function Fixture() {
  const [cancelled,setCancelled]=useState(null);
  const [deleted,setDeleted]=useState(null);
  const [updatingAll,setUpdatingAll]=useState(false);
- const {armed,confirmTwice}=useConfirmTwice();
+ const {armed,confirmTwice,reset}=useConfirmTwice();
  return <MobileShell active="rules" onSelect={noop}><div className="mr-screen">
  <ResourcesSegment t={(key,vars)=>i18n.t(key,vars)} source="all" onSourceChange={noop} loading={false} error={false}
   groups={[{key:'Geosite',label:'Geosite',rows:rows.filter(row=>row.id!==deleted).map(row=>row.id===cancelled?{...row,progress:undefined,cancelled:true}:row)}]} updatingAll={updatingAll} updatingIds={new Set(['builtin','download'])}
   onUpdateAll={()=>setUpdatingAll(true)} onResetBuiltin={()=>confirmTwice('reset',()=>{document.body.dataset.didReset='true';})}
-  resetConfirming={armed==='reset'} onUpdateOne={noop}
+  onCancelResetBuiltin={reset} resetConfirming={armed==='reset'} onUpdateOne={noop}
   autoUpdatePolicy={i18n.t('mobileSettings.update.ruleResourceManual')} autoUpdateStatus="manual" sourceCounts={{all:3,builtin:1,external:2}}
   onAutoUpdateSettings={()=>{document.body.dataset.openedSettings='true';}}
   onCancel={(id)=>setCancelled(id)} onDelete={id=>confirmTwice('delete:'+id,()=>setDeleted(id))}
@@ -46,7 +47,44 @@ function Fixture() {
   onCatalog={noop} onUrlDownload={noop}/>
  </div></MobileShell>;
 }
-createRoot(document.getElementById('root')).render(<Fixture/>);
+const dockTest = new URLSearchParams(location.search).get('dock');
+const app = createRoot(document.getElementById('root'));
+if (dockTest) {
+ const { IPC_CHANNELS } = await import('/src/domain/ipc-channels');
+ const { DEMO_CONFIG } = await import('/harness-fixture');
+ document.body.dataset.resetCalls = '0';
+ mockIPC(command => {
+  if (command === IPC_CHANNELS.RULE_RESOURCES_RESET_BUILTIN) {
+   document.body.dataset.resetCalls = String(Number(document.body.dataset.resetCalls) + 1);
+   return { success: true, data: { ok: true, repairedTags: ['geosite-cn'] } };
+  }
+  if (command === IPC_CHANNELS.PROXY_GET_STATUS) return { success: true, data: { running: false } };
+  if (command === IPC_CHANNELS.CONFIG_GET) return { success: true, data: DEMO_CONFIG };
+  return { success: true, data: [] };
+ }, { shouldMockEvents: true });
+ if (dockTest === 'desktop') {
+  const { ResourcesScreen } = await import('/src/components/screens/resources/ResourcesScreen');
+  const { FloatingActionDock } = await import('/src/shared/FloatingActions');
+  await import('/src/styles/index.css');
+  function DesktopFixture() {
+   const [dock, setDock] = useState(null);
+   return <main className="main"><FloatingActionDock.Provider value={dock}>
+    <ResourcesScreen/><div className="floating-action-dock" ref={setDock}/>
+   </FloatingActionDock.Provider></main>;
+  }
+  app.render(<DesktopFixture/>);
+ } else {
+  document.documentElement.dataset.mobileOs = 'android';
+  const { MobileRulesScreen } = await import('/src/mobile/screens/rules/RulesScreen');
+  const { handleBackPress } = await import('/src/mobile/MobileApp');
+  window.addEventListener('fixture-back', () => {
+   document.body.dataset.backOutcome = handleBackPress({ active: 'rules', goTo: noop, exit: noop, locked: false });
+  });
+  app.render(<MobileShell active="rules" onSelect={noop}><MobileRulesScreen/></MobileShell>);
+ }
+} else {
+ app.render(<Fixture/>);
+}
 `;
 let browser:Browser,origin:string;
 describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layout in real Chromium',()=>{
@@ -179,4 +217,35 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
    }finally{await page.close();}
   }
  },30_000);
+
+ it.each(['desktop', 'mobile'])('requires fresh reset confirmation after closing the %s resource dock', async (dock) => {
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: dock === 'desktop' ? 1100 : 390, height: 844 } });
+  try {
+   const copy = (await import('@/i18n/locales/en-US.json')).default;
+   await page.goto(origin + '/__resource-progress?dock=' + dock);
+   if (dock === 'mobile') await page.getByRole('tab', { name: copy.mobileRules.seg.resources }).click();
+   const trigger = page.locator('.floating-actions-trigger');
+   const reset = page.locator('.floating-actions-panel button:is(.rc-reset, .resource-dock-reset)');
+   const body = page.locator('body');
+   await trigger.click();
+   await reset.click();
+   await expect.poll(() => reset.getAttribute('aria-label')).toBe(copy.resources.resetBuiltinConfirm);
+   expect(await body.getAttribute('data-reset-calls')).toBe('0');
+
+   if (dock === 'desktop') await page.keyboard.press('Escape');
+   else {
+    await page.evaluate(() => window.dispatchEvent(new Event('fixture-back')));
+    expect(await body.getAttribute('data-back-outcome')).toBe('dismissed');
+   }
+   await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('false');
+   await expect.poll(() => trigger.evaluate(el => el === document.activeElement)).toBe(true);
+   await trigger.press('Enter');
+   await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true');
+   await reset.press('Enter');
+   expect(await body.getAttribute('data-reset-calls')).toBe('0');
+   expect(await reset.getAttribute('aria-label')).toBe(copy.resources.resetBuiltinConfirm);
+   await reset.press('Enter');
+   await expect.poll(() => body.getAttribute('data-reset-calls')).toBe('1');
+  } finally { await page.close(); }
+ });
 });
