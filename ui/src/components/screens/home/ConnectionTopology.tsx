@@ -69,6 +69,7 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<SVGGElement | null>(null);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [search, setSearch] = useState('');
@@ -227,9 +228,10 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
     };
   }, [menu]);
 
-  const openMenu = useCallback((value: string, clientX: number, clientY: number) => {
+  const openMenu = useCallback((value: string, clientX: number, clientY: number, trigger: SVGGElement) => {
     const wrap = wrapRef.current?.getBoundingClientRect();
     if (!wrap) return;
+    menuTriggerRef.current = trigger;
     setMenu({ x: clientX - wrap.left, y: clientY - wrap.top, value });
   }, []);
 
@@ -313,13 +315,6 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
             placeholder={t('home.searchTopology')}
             aria-label={t('home.searchTopology')}
           />
-          {search && (
-            <button type="button" className="search-clear" onClick={() => setSearch('')} aria-label={t('home.clear')}>
-              <svg viewBox="0 0 24 24" width="13" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M5 5l14 14M19 5L5 19" />
-              </svg>
-            </button>
-          )}
         </label>
       </div>
 
@@ -413,11 +408,11 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
                   ruleable
                     ? (e) => {
                         e.preventDefault();
-                        openMenu(n.name, e.clientX, e.clientY);
+                        openMenu(n.name, e.clientX, e.clientY, e.currentTarget);
                       }
                     : undefined
                 }
-                onClick={ruleable ? (e) => openMenu(n.name, e.clientX, e.clientY) : undefined}
+                onClick={ruleable ? (e) => openMenu(n.name, e.clientX, e.clientY, e.currentTarget) : undefined}
                 {...(ruleable
                   ? {
                       tabIndex: 0,
@@ -427,7 +422,7 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
                         if (e.key !== 'Enter' && e.key !== ' ') return;
                         e.preventDefault();
                         const r = e.currentTarget.getBoundingClientRect();
-                        openMenu(n.name, r.right, r.top);
+                        openMenu(n.name, r.right, r.top, e.currentTarget);
                       },
                     }
                   : {})}
@@ -499,7 +494,10 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
         {menu && menuSubject && (
           <div ref={menuRef} className="ctx-menu" style={menuPos ?? { left: 0, top: 0, opacity: 0 }}>
             {/* 「加入已有规则…」+「加入自定义规则」两项与连接页共用同一个组件（含排序判据与写入腿）。 */}
-            <RuleSubjectMenuItems subject={menuSubject} onDone={() => setMenu(null)} />
+            <RuleSubjectMenuItems subject={menuSubject} onDone={() => {
+              if (menuTriggerRef.current?.isConnected) menuTriggerRef.current.focus({ preventScroll: true });
+              setMenu(null);
+            }} />
             <button type="button" className="ctx-i" onClick={() => addSubjectRule(menuSubject, 'proxy')}>
               <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <path d="M5 12l5 5 9-11" />

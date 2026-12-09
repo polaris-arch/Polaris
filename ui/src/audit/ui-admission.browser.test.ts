@@ -45,6 +45,7 @@ function Consent(){const [disabled,setDisabled]=useState(false);const panel=useR
 useMobileFormStore.setState({hasInstance:()=>!window.__formGone});
 function Key(){const [mounted,setMounted]=useState(true);window.__unmount=()=>{window.__formGone=true;setMounted(false);};return mounted?<NodeFormPanel instanceId="key-form" initialProto="tailcat"/>:<p>Unmounted</p>;}
 function App(){if(location.search.includes('consent'))return <Consent/>;if(location.search.includes('key'))return <Key/>;if(location.search.includes('subscription'))return <Subscription/>;
+if(location.search.includes('policy-scroll'))return <><style>{'.mini-menu{background:white;max-height:160px;overflow-y:auto}.mini-menu button{display:block}'}</style><div id="policy-scroll" style={{height:180,overflowY:'auto'}}><PolicySelector appId="fixture" action="proxy" servers={DEMO_CONFIG.servers} subscriptions={DEMO_CONFIG.subscriptions} onPick={()=>{}}/><div style={{height:500}}/></div></>;
 return <PolicySelector appId="fixture" action="proxy" servers={[]} subscriptions={[]} onPick={()=>{}}/>;}
 createRoot(document.getElementById('root')).render(<App/>);
 `;
@@ -61,6 +62,30 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('UIP01/02/04/05 actual R
    for(const key of ['Enter','Space']){await trigger.focus();await page.keyboard.press(key);await page.locator('[role=menu]').waitFor();expect(await trigger.getAttribute('aria-expanded')).toBe('true');await page.keyboard.press('Escape');await page.locator('[role=menu]').waitFor({state:'detached'});expect(await page.locator('[role=menu]').count()).toBe(0);expect(await trigger.evaluate(el=>el===document.activeElement)).toBe(true);}
   }finally{await page.close();}
  });
+ it('keeps the application policy open when its node list scrolls but closes on anchor scroll',async()=>{
+  const page=await browser.newPage({viewport:{width:980,height:760},reducedMotion:'reduce'});
+  try {
+   await page.goto(origin+'/__audit-ui?policy-scroll');
+   const trigger=page.locator('.app-pol');
+   const menu=page.getByRole('menu');
+   await trigger.click();
+   await menu.locator('.ns-grp').first().click();
+   await menu.locator('.ns-node').first().waitFor({state:'visible',timeout:4500});
+   const scrolled=await menu.evaluate(async el=>{
+    el.scrollTop=el.scrollHeight;
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+    return el.isConnected&&el.scrollTop>0;
+   });
+   expect(scrolled).toBe(true);
+   await page.keyboard.press('Escape');
+   await menu.waitFor({state:'detached'});
+   expect(await trigger.evaluate(el=>el===document.activeElement)).toBe(true);
+   await trigger.click();
+   await menu.waitFor();
+   await page.locator('#policy-scroll').evaluate(el=>{el.scrollTop=100});
+   await menu.waitFor({state:'detached'});
+  } finally { await page.close(); }
+ },15000);
  for(const nested of [false,true])it('UIP02 focus isolation/restoration; nested='+nested,async()=>{
   const page=await browser.newPage();try{await page.goto(origin+'/__audit-ui?consent'+(nested?'&nested':''));const trigger=page.locator('#consent-trigger');
    await trigger.click();const dialog=page.getByRole('dialog');await dialog.waitFor();await page.waitForFunction(()=>document.querySelector('[role=dialog]')?.contains(document.activeElement));

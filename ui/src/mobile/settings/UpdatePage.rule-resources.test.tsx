@@ -22,6 +22,7 @@ const { UpdatePage } = await import('./UpdatePage');
 const { default: SettingsUpdate } = await import('@/components/screens/settings/SettingsUpdate');
 type NodeProps = {
   id?: string; children?: ReactNode; control?: ReactNode;
+  inlineField?: boolean; stacked?: boolean;
   value?: string; checked?: boolean; onChange?: (value: never) => void;
   'aria-label'?: string;
 };
@@ -59,6 +60,23 @@ describe('mobile rule-resource settings use an independent persisted policy', ()
     expect(control(tree, 'rule-resource-interval').props.value).toBe(String(interval));
     expect(commit).toHaveBeenCalledWith('rule-resource-auto', expect.any(Promise));
   });
+  it.each([
+    [6, true, undefined],
+    [undefined, true, undefined],
+    [0, true, 'mobileSettings.update.ruleResourceManual'],
+    [6, false, 'mobileSettings.update.ruleResourceOff'],
+  ])('omits the redundant active row, keeping manual and off explanations (%s/%s)', (period, enabled, expected) => {
+    const notes = elements(page(period, enabled)).filter((node) => node.props.id === 'rule-resource-policy');
+    expect(notes.map((note) => note.props.children)).toEqual(expected ? [expected] : []);
+  });
+  it('shares the adaptive settings row for re-download without changing its action', () => {
+    const row = elements(page(6)).find((node) => node.props.id === 'app-reinstall');
+    expect(row?.props.inlineField).toBe(true);
+    expect(row?.props.stacked).toBeUndefined();
+    expect(control(page(6), 'app-reinstall').props.children).toBe('settings.update.reinstallCurrent');
+    expect(update).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+  });
   it('changing subscriptions does not overwrite a distinct resource interval', () => {
     const tree = page(6);
     expect(control(tree, 'update-interval').props.value).toBe('24');
@@ -79,7 +97,7 @@ describe('mobile rule-resource settings use an independent persisted policy', ()
     [{ ruleResourceAutoUpdate: true, ruleResourceUpdateIntervalHours: 0 }, 'mobileSettings.update.ruleResourceManual'],
     [{ ruleResourceUpdateIntervalHours: 6, subscriptionUpdateIntervalHours: 0 }, 'mobileSettings.update.ruleResourceActive:6'],
     [{}, 'mobileSettings.update.ruleResourceActive:12'],
-  ])('settings and resource screen report the actual policy %j', (config, expected) => {
+  ])('shared policy copy remains accurate for consumers %j', (config, expected) => {
     expect(ruleResourceUpdatePolicyText(
       config as MobileSettingsPageProps['config'],
       (key, vars) => vars ? `${key}:${vars.hours}` : key,

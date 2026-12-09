@@ -40,6 +40,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { revealOnToggle } from '@/components/reveal';
+import { DiagnosticDetail } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 
 import type {
@@ -107,7 +108,7 @@ export function TunnelConflictBlock({ report, headerAction }: TunnelConflictBloc
           <span>{t('settings.tun.tunnelConflictFailed')}</span>
           <details className="tun-details" onToggle={revealOnToggle}>
             <summary>{t('settings.coex.reason')}</summary>
-            <div className="tun-details-body mono">{report.error}</div>
+            <div className="tun-details-body"><DiagnosticDetail>{report.error}</DiagnosticDetail></div>
           </details>
         </Warn>
       ) : report.conflicts.length === 0 ? (

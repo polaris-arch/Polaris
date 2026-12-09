@@ -538,6 +538,7 @@ export function NodeFormPanel({
         </label>
         <input
           id="mnf-name"
+          data-book-editor-wide=""
           className="m-form-input"
           value={name}
           placeholder={t('node.labelPh')}

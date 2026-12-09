@@ -227,7 +227,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('UI01 remaining capabi
         await expect.poll(() => page.locator('[data-node-source]').count()).toBe(1);
         expect(await page.locator('[data-node-source]').textContent()).toContain('Beta');
         await search.fill('');
-        await page.getByRole('button', { name: 'Empty', exact:true }).click();
+        const empty = mode === 'mobile'
+          ? page.locator('.mn-segs button').filter({ has: page.locator('.mn-seg-label', { hasText: /^Empty$/ }) })
+          : page.getByRole('button', { name: 'Empty', exact: true });
+        if (mode === 'mobile') {
+          expect(await empty.locator('.mn-seg-count').innerText()).toBe('0');
+        }
+        await empty.click();
+        if (mode === 'mobile') expect(await empty.getAttribute('aria-current')).toBe('true');
         expect(await page.evaluate(() => (window as any).__measurement.state().selected)).toBe('a');
       } catch (error) { await captureFailure(page, error); throw error; }
       finally { await page.close(); }
@@ -305,6 +312,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('UI01 remaining capabi
       expect(await confirm.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineWidth === '2px')).toBe(true);
       await cancel.click();
       await dialog.waitFor({state: 'detached'});
+      await expect.poll(() => trigger.evaluate(el => el === document.activeElement)).toBe(true);
       expect(await page.evaluate(() => (window as any).__measurement.calls)).toBe(0);
 
       await page.setViewportSize({ width: 740, height: 240 });
@@ -323,12 +331,25 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('UI01 remaining capabi
       const panel = (await dialog.locator('.m-form-panel').boundingBox())!;
       const heading = (await dialog.getByRole('heading').boundingBox())!;
       expect(panel.y).toBeGreaterThanOrEqual(16);
-      expect(panel.y + panel.height).toBeLessThanOrEqual(216);
+      // The card surface fills the bottom inset; only the controls must stay above it.
+      expect(panel.y + panel.height).toBe(240);
       expect(heading.y - panel.y).toBeLessThanOrEqual(24);
       for (const button of [cancel, confirm]) {
         const box = (await button.boundingBox())!;
         expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+        expect(box.y).toBeGreaterThanOrEqual(16);
+        expect(box.y + box.height).toBeLessThanOrEqual(216);
+        expect(await button.evaluate(el => {
+          const b = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+        })).toBe(true);
       }
+      await cancel.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await expect.poll(() => trigger.evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await page.evaluate(() => (window as any).__measurement.calls)).toBe(0);
+      await trigger.click();
+      await dialog.waitFor();
       await confirm.hover();
       await page.mouse.down();
       expect(await confirm.evaluate(el => getComputedStyle(el, '::before').borderTopColor)).not.toBe('rgba(0, 0, 0, 0)');
@@ -344,7 +365,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('UI01 remaining capabi
         await expect.poll(() => trigger.isVisible()).toBe(false);
       }
       await page.evaluate(() => (window as any).__measurement.observed(undefined));
-      expect(await page.getByRole('button', { name: '全部测速', exact: true }).isDisabled()).toBe(true);
+      const blockedAll = page.getByRole('button', { name: '全部测速', exact: true });
+      const reason = await blockedAll.getAttribute('aria-description');
+      expect(reason).toBeTruthy();
+      expect(await blockedAll.getAttribute('data-disabled-reason')).toBe('');
+      await blockedAll.click();
+      const explanation = page.getByRole('dialog', { name: '全部测速', exact: true });
+      await explanation.getByText(reason!, { exact: true }).waitFor();
+      expect(await page.evaluate(() => (window as any).__measurement.speedCalls.length)).toBe(2);
+      await explanation.getByRole('button', { name: '关闭', exact: true }).click();
+      await explanation.waitFor({ state: 'detached' });
+      expect(await blockedAll.evaluate(el => el === document.activeElement)).toBe(true);
       await trigger.click();
       await expect.poll(() => page.evaluate(() => (window as any).__measurement.speedCalls)).toEqual([
         { ids: ['a'], allowStart: true, currentOnly: false }, { ids: ['b'], allowStart: false, currentOnly: false },

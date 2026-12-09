@@ -27,6 +27,7 @@ export function ConfirmPanel({
   return (
     <FormSheet
       compact
+      placementTrigger={payload.placementTrigger}
       title={payload.title}
       onRequestClose={() => closeInstance(instanceId)}
       closeLabel={t('common.close')}

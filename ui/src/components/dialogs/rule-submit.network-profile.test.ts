@@ -5,16 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const ipc = vi.hoisted(() => ({
   add: vi.fn(),
   update: vi.fn(),
-  reorder: vi.fn(),
   validateRegex: vi.fn(),
 }));
 vi.mock('@/ipc', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/ipc')>();
-  return { ...real, api: { ...real.api, rules: { ...real.api.rules, add: ipc.add, update: ipc.update, reorder: ipc.reorder, validateRegex: ipc.validateRegex } } };
+  return { ...real, api: { ...real.api, rules: { ...real.api.rules, add: ipc.add, update: ipc.update, validateRegex: ipc.validateRegex } } };
 });
 vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 import type { TFunction } from 'i18next';
-import type { Rule } from '@/contracts/types';
+import { IpcError } from '@/ipc';
+import type { Rule, UserConfig } from '@/contracts/types';
 import type { StagedEntry } from '@/lib/staged-config';
 import { submitRule, type RuleSubmitArgs } from './rule-submit';
 import { formatConditionValues } from './rule-cond';
@@ -188,54 +188,62 @@ describe('submitRule · validation location', () => {
   );
 });
 
-describe('新建带场景的规则插到最前（spec §3.4-4，不改排序协议）', () => {
-  const planeOrder = { ruleIds: ['a', 'b', 'c'], persistedOrder: ['c', 'a', 'b'] };
+describe('new rule position', () => {
+  const existing = ['a', 'b', 'c'].map((id) => ({ ...base, id }));
   beforeEach(() => {
-    ipc.add.mockReset();
-    ipc.reorder.mockReset();
+    const config = { routeRuleOrder: ['c', 'a', 'b'], dnsRuleOrder: ['c', 'a', 'b'],
+      trafficRules: existing, dnsRules: existing } as UserConfig;
+    useAppStore.setState({ rules: existing, dnsRules: existing, config });
+    ipc.add.mockReset().mockResolvedValue({ id: 'native' });
   });
 
-  it('暂存腿：规则条目之后追加整序列顺序条目（与拖拽排序同形），新 id 在首位', async () => {
-    const x = args({ networkProfileId: 'np-corp', planeOrder });
+  it('scene default creates first atomically (no reorder transaction)', async () => {
+    const x = args({ networkProfileId: 'np-corp', stagingEnabled: false, initialPlane: 'dns' });
+    await submitRule(x.a);
+    expect(ipc.add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ networkProfileId: 'np-corp' }), 'dns', { kind: 'first' });
+  });
+
+  it('plain default omits placement and edits never alter placement', async () => {
+    await submitRule(args({ stagingEnabled: false }).a);
+    expect(ipc.add).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'route', undefined);
+    useAppStore.setState({ rules: [base] });
+    const edit = args({ isEdit: true, base, placement: {kind:'first'} });
+    await submitRule(edit.a);
+    expect(edit.staged).toHaveLength(1);
+    expect(ipc.add).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [undefined, ['new','c','a','b']],
+    [{kind:'last'}, ['c','a','b','new']],
+    [{kind:'before',ruleId:'a'}, ['c','new','a','b']],
+  ] as const)('bundles rule and exact staged order for %j', async (placement, order) => {
+    const x = args({ networkProfileId: 'np-corp', placement });
     await submitRule(x.a);
     expect(x.staged).toHaveLength(2);
     expect(x.submitEdit).toHaveBeenCalledExactlyOnceWith(...x.staged);
-    const newId = (x.staged[0].nextValue as Rule).id;
-    expect(x.staged[1]).toMatchObject({ id: 'order:routeRuleOrder', entityPath: ['routeRuleOrder'] });
-    expect(x.staged[1].nextValue).toEqual([newId, 'c', 'a', 'b']);
+    const id = (x.staged[0].nextValue as Rule).id;
+    expect(x.staged[1]).toMatchObject({ entityPath: ['routeRuleOrder'], nextValue: order.map(k=>k==='new'?id:k) });
+    expect(ipc.add).not.toHaveBeenCalled();
   });
 
-  it('直写腿：rules_add 之后用既有 rules_reorder 把后端发的 id 排到最前', async () => {
-    ipc.add.mockResolvedValue({ id: 'rule_new' });
-    ipc.reorder.mockResolvedValue(undefined);
-    const x = args({ networkProfileId: 'np-corp', planeOrder, stagingEnabled: false, initialPlane: 'dns', dnsAction: 'server:builtin-domestic' });
+  it('stale anchor after form open never stages the new rule', async () => {
+    const x = args({ placement: {kind:'before',ruleId:'removed'}, onValidationError: vi.fn(), close: vi.fn() });
     await submitRule(x.a);
-    expect(ipc.reorder).toHaveBeenCalledWith(['rule_new', 'c', 'a', 'b'], 'dns');
+    expect(x.staged).toHaveLength(0);
+    expect(x.a.close).not.toHaveBeenCalled();
+    expect(x.a.onValidationError).toHaveBeenCalledWith('basic');
   });
 
-  it('反向对照：不挂场景 / 编辑已有规则 ⇒ 不动顺序（沿用追加到末尾 / 原位置）', async () => {
-    const plain = args({ planeOrder });
-    await submitRule(plain.a);
-    expect(plain.staged).toHaveLength(1);
-
-    ipc.add.mockResolvedValue({ id: 'rule_new' });
-    await submitRule(args({ planeOrder, stagingEnabled: false }).a);
-    expect(ipc.reorder).not.toHaveBeenCalled();
-
-    const edit = args({ isEdit: true, base, networkProfileId: 'np-corp', planeOrder });
-    await submitRule(edit.a);
-    expect(edit.staged).toHaveLength(1);
-  });
-
-  it('重排失败不当作保存失败：弹窗照常关闭', async () => {
-    ipc.add.mockResolvedValue({ id: 'rule_new' });
-    ipc.reorder.mockRejectedValue(new Error('boom'));
-    const close = vi.fn();
-    await submitRule(args({ networkProfileId: 'np-corp', planeOrder, stagingEnabled: false, close }).a);
-    expect(close).toHaveBeenCalledTimes(1);
+  it('authoritative stale direct anchor refreshes without close and never retries as append', async () => {
+    ipc.add.mockRejectedValue(new IpcError('rules_add', 'gone', 'RULE_CONFLICT'));
+    const x = args({ placement: {kind:'before',ruleId:'a'}, stagingEnabled:false, close: vi.fn(), loadConfig: vi.fn() });
+    await submitRule(x.a);
+    expect(ipc.add).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'route', {kind:'before',ruleId:'a'});
+    expect(x.a.close).not.toHaveBeenCalled();
+    expect(x.a.loadConfig).toHaveBeenCalledExactlyOnceWith(true);
   });
 });
-
 
 describe('submitRule typed regex values', () => {
   it.each(['route', 'dns'] as const)('submits and re-edits comma-bearing expressions without splitting in %s', async (initialPlane) => {

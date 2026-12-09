@@ -61,17 +61,21 @@ describe('⓪ 四个层叠上下文', () => {
     });
   }
 
-  it('桌面链的顺序 = index.css 的 @import 序 + index.css 自身在最后', () => {
-    // 与 `mobile-token-parity.test.ts` 那条「@import 整表逐字对拍」互为前提：
-    // 那边钉住 @import 清单，这边钉住「本解析器确实照那个清单排」。
+  const indexChain = [
+    'src/styles/fonts.css',
+    'src/styles/tokens.css',
+    'src/styles/materials.css',
+    'src/styles/components.css',
+    'src/styles/screens.css',
+    'src/styles/app-policy-trigger.css',
+    'src/styles/prototype.css',
+    'src/styles/index.css',
+  ];
+  it('桌面入口图按静态遍历顺序精确包含组件 CSS、index.css 的递归导入和本体', () => {
     expect(context('desktop').files).toEqual([
-      'src/styles/fonts.css',
-      'src/styles/tokens.css',
-      'src/styles/materials.css',
-      'src/styles/components.css',
-      'src/styles/screens.css',
-      'src/styles/prototype.css',
-      'src/styles/index.css',
+      'src/components/dialogs/rule-pick-dialog.css',
+      'src/components/backup-sensitive-warning.css',
+      ...indexChain,
     ]);
   });
 
@@ -92,8 +96,9 @@ describe('⓪ 四个层叠上下文', () => {
     }
   });
 
-  it('托盘链 = 桌面链 + tray-overlay.css 压在最后；弹窗链只有它自己', () => {
-    expect(context('tray').files).toEqual([...context('desktop').files, 'src/tray/tray-overlay.css']);
+  it('托盘链 = index.css 递归导入及本体 + tray-overlay.css；弹窗链只有它自己', () => {
+    // 桌面 Backup 组件不在托盘入口的依赖图里。
+    expect(context('tray').files).toEqual([...indexChain, 'src/tray/tray-overlay.css']);
     expect(context('popup').files).toEqual(['src/update-popup/style.css']);
   });
 });

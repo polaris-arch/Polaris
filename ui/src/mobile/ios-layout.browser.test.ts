@@ -714,7 +714,7 @@ describe('local UIKit reserved-region consumption', () => {
     } finally { await page.close(); }
   });
 
-  it.each(['ios','android'])('%s tabletop bounds existing overlays and lock controls while the opaque privacy scrim stays full screen', async (platform) => {
+  it.each(['ios','android'])('%s tabletop bounds the page and lock controls without pinning modal hosts above the hinge', async (platform) => {
     const page = await fixture({ platform, withForm: true });
     try {
       await page.setViewportSize({ width: 1100, height: 800 });
@@ -729,11 +729,13 @@ describe('local UIKit reserved-region consumption', () => {
       }, platform);
       await settle(page);
       expect(await page.locator('html').getAttribute('data-fold-posture')).toBe('tabletop');
-      for (const selector of ['.m-shell','.m-nav','.m-pending-slot','.m-form-layer','.m-select-layer','.m-lock-viewport']) {
+      for (const selector of ['.m-shell','.m-nav','.m-pending-slot','.m-lock-viewport']) {
         const bounds = (await page.locator(selector).boundingBox())!;
         expect(bounds.y + bounds.height).toBeLessThanOrEqual(390);
       }
       expect(await page.locator('[data-overlay="privacy-lock"]').boundingBox()).toEqual({ x: 0, y: 0, width: 1100, height: 800 });
+      // Modal cards and their full-window scrims are exercised with the
+      // mounted shared sheet in sheet-focus.browser.test.ts.
       if (platform === 'android') {
         // Window-space hinge and pane, with independent WebView origin and DOM pan.
         const layouts = [
@@ -773,7 +775,7 @@ describe('local UIKit reserved-region consumption', () => {
             expect(await page.evaluate((layoutY) => document.elementFromPoint(550, layoutY)?.getAttribute('data-overlay'),
               hingeHitY - hostTop + pan)).toBe('privacy-lock');
           } else expect(await page.locator('html').getAttribute('data-fold-posture')).toBeNull();
-          for (const selector of ['.m-shell', '.m-form-layer', '.m-select-layer', '.m-lock-viewport']) {
+          for (const selector of ['.m-shell', '.m-lock-viewport']) {
             const bounds = (await page.locator(selector).boundingBox())!;
             expect([bounds.y - pan + hostTop, bounds.height]).toEqual([paneTop, paneHeight]);
           }
@@ -807,7 +809,7 @@ describe('local UIKit reserved-region consumption', () => {
           window.dispatchEvent(new Event('polaris-ios-viewport-change'));
         });
         await settle(page);
-        for (const selector of ['.m-shell','.m-form-layer','.m-select-layer','.m-lock-viewport']) {
+        for (const selector of ['.m-shell','.m-lock-viewport']) {
           const bounds = (await page.locator(selector).boundingBox())!;
           expect(bounds.y + bounds.height).toBeLessThanOrEqual(300);
         }

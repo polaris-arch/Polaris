@@ -41,7 +41,7 @@ let commandGate,readGate,proxyActionGate;
 let proxyRunning=false;
 let mainGeneration;
 let errorCode=iosRecovery?'IOS_PREVIOUS_OPERATION_UNCONFIRMED':undefined;
-let iosSystemVpn,nativeError;
+let iosSystemVpn,nativeError,iosMeasurement;
 const fixture=window.__manual={trace:[],messages:[],proxyActions:[],legacyStarts:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
  state:()=>({config:useAppStore.getState().config,selected:useAppStore.getState().selectedServerId}),
  effective:()=>getEffectiveConfig(),disk:()=>disk,releaseCommand:()=>commandGate?.(),releaseRead:()=>readGate?.(),
@@ -91,9 +91,9 @@ api.proxy.stop=()=>runProxyAction('stop');
 api.proxy.getStatus=async()=>{
  fixture.statusReads=(fixture.statusReads??0)+1;
  if(fixture.failStatus) throw Error('status refresh unavailable');
- return {running:proxyRunning,mainGeneration,starting:false,errorCode,iosSystemVpn,error:nativeError};
+ return {running:proxyRunning,mainGeneration,starting:false,errorCode,iosSystemVpn,iosMeasurement,error:nativeError};
 };
-fixture.setIosStatus=(phase,error)=>{iosSystemVpn=phase;nativeError=error;return useAppStore.getState().refreshProxyStatus();};
+fixture.setIosStatus=(phase,error,confirmedId)=>{iosSystemVpn=phase;nativeError=error;iosMeasurement=confirmedId?{epoch:'fixture-stop',serverId:confirmedId}:undefined;return useAppStore.getState().refreshProxyStatus();};
 if(iosRecovery){
  fixture.setError=code=>{errorCode=code;return useAppStore.getState().refreshProxyStatus();};
  api.proxy.removeIosVpnProfile=async()=>{await runProxyAction('remove');errorCode=undefined;};
@@ -206,15 +206,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }, args);
       const chart = page.locator('.h-series.dn');
-      const activity = page.getByRole('button', { name: '活动', exact: true });
-      const home = page.getByRole('button', { name: '首页，已连接', exact: true });
+      const navigation = page.getByRole('navigation', { name: '主要导航' });
+      const connections = navigation.getByRole('button', { name: '连接', exact: true });
+      const home = navigation.getByRole('button', { name: '首页，已连接', exact: true });
       await demand(true);
       await frame(1000, 0, 1);
       await frame(2000, 100, 1);
       await frame(3000, 200, 1);
       const originalPath = await chart.getAttribute('d');
+      expect(originalPath).toMatch(/^M /);
 
-      await activity.click();
+      await connections.click();
       await demand(false);
       await home.click();
       await demand(true);
@@ -226,7 +228,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await frame(6000, 1200, 1);
       expect((await chart.getAttribute('d'))?.match(/M /g)).toHaveLength(2);
 
-      await activity.click();
+      await connections.click();
       await demand(false);
       await page.evaluate(() => (window as any).__manual.setGeneration(2));
       await home.click();
@@ -397,6 +399,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(await exit.innerText()).toContain('198.51.100.33');
       expect(await exit.locator('.h-exit-direct').count()).toBe(1);
       expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['stop']);
+    } finally { await page.close(); }
+  });
+
+  it('keeps the confirmed iOS node title while disconnecting, then returns to the saved choice', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${origin}/__manual?screen=home&intent=manual&iosObservation`);
+      const title = page.locator('.h-nodename');
+      const connect = page.locator('[data-write-control="connect"]');
+      await page.evaluate(() => (window as any).__manual.setIosStatus('closing'));
+      await title.filter({ hasText: '出口未确认' }).waitFor();
+      await page.evaluate(() => (window as any).__manual.setIosStatus('ready', undefined, 'node-b'));
+      await title.filter({ hasText: 'Fixture b' }).waitFor();
+      await connect.click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      // The observation can lose its confirmed exit before the closing phase.
+      await page.evaluate(() => (window as any).__manual.setIosStatus('ready'));
+      expect(await title.textContent()).toBe('Fixture b');
+      await page.evaluate(() => (window as any).__manual.setIosStatus('closing'));
+      await page.locator('.h-runchip.s-stopping').waitFor();
+      expect(await title.textContent()).toBe('Fixture b');
+      expect(await page.locator('.h-nodemeta').textContent()).not.toContain('未选择节点');
+      expect(await connect.isDisabled()).toBe(true);
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await page.locator('.h-runchip.s-stopped').waitFor();
+      expect(await title.textContent()).toBe('Fixture a');
+      await page.evaluate(() => (window as any).__manual.setIosStatus('closing'));
+      await title.filter({ hasText: '出口未确认' }).waitFor();
     } finally { await page.close(); }
   });
 

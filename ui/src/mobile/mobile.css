@@ -193,6 +193,8 @@ body {
   scroll-behavior: smooth;
 }
 
+.m-scroll[data-node-search-reveal] > .m-page { min-block-size: var(--m-node-search-reveal); }
+
 @media (prefers-reduced-motion: reduce) {
   .m-scroll {
     scroll-behavior: auto;
@@ -204,18 +206,73 @@ body {
  * 只给 `--page-inset` 会让首字母压在挖孔底下。
  */
 .m-page {
-  --m-page-end-gap: var(--sp-4);
+  --m-page-edge-gap: var(--sp-3);
+  --m-compact-pane-gap: calc(var(--sp-2) + 2px);
+  --m-page-end-gap: var(--m-page-edge-gap);
   display: flex;
   flex-direction: column;
   width: 100%;
   max-width: 1120px;
   margin-inline: auto;
   gap: var(--section-gap);
-  padding-top: var(--sp-3); /* 头 → 第一个 section：12 */
+  padding-top: var(--m-page-edge-gap);
   padding-bottom: var(--m-page-end-gap); /* 导航在滚动区之外，这里只留内容收尾间距。 */
   padding-left: calc(var(--page-inset) + var(--safe-l));
   padding-right: calc(var(--page-inset) + var(--safe-r));
   box-sizing: border-box;
+}
+
+/* P140: continuous Home lanes use the shell's content-edge gap, not the old
+ * expanded-page gutters. Keep any physical safe insets and book tracks. */
+@container mscreen (min-width: 32.875em) {
+  :root:not([data-fold-posture='book']) .m-page:has(> .h-screen) {
+    --page-inset: var(--m-page-edge-gap);
+  }
+}
+
+/* Only a narrow Android split window uses the single-pane edge rhythm.
+ * At the shared wide-workspace break, keep the normal page gutter and its
+ * row spacing. Side insets and physical folds still have their own geometry. */
+@container mscreen (width < 32.875em) {
+  :root[data-android-multi-window]:not([data-fold-posture], [data-mobile-navigation-rail]) .m-page {
+    --page-inset: var(--m-page-edge-gap);
+    --m-sheet-inline-inset: var(--sp-4);
+  }
+  :root[data-android-multi-window]:not([data-fold-posture], [data-mobile-navigation-rail]) .m-page > .mn {
+    gap: var(--m-compact-pane-gap);
+  }
+}
+
+/* A single-pane page does not use the other display's space for its breakpoints. */
+.m-page[data-book-pane] {
+  width: var(--book-pane-width);
+  max-width: var(--book-pane-width);
+  margin-left: var(--book-pane-offset);
+  margin-right: 0;
+  container: mscreen / inline-size;
+}
+
+/* Book tracks are measured physically, then resolved in reading order. */
+.m-page[data-book-tracks] {
+  --book-reading-start: var(--book-track-start);
+  --book-reading-end: var(--book-track-end);
+}
+:root[dir='rtl'] .m-page[data-book-tracks] {
+  --book-reading-start: var(--book-track-end);
+  --book-reading-end: var(--book-track-start);
+}
+
+/* These pages keep a full-width scroll host. Card contents use the measured tracks. */
+.m-page[data-book-tracks]:has(
+  > .mr-screen[data-rules-view],
+  > .mc > .mc-body,
+  > .mn,
+  > .h-screen
+) {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  --page-inset: var(--sp-3);
 }
 
 /* Independent entries stay in DOM order and use at most two readable columns. */
@@ -241,25 +298,6 @@ body {
 [data-list-editor] .m-list-entry > input { min-width: 0; }
 .m-backup-categories { row-gap: 2px; }
 .m-backup-categories > [data-setting='backup-import-meshRouting'] { grid-column: 1 / -1; }
-
-@media (orientation: landscape) {
-  .m-page { --m-page-end-gap: var(--sp-3); }
-
-  /* Keep the sticky backdrop full width and align its divider with the content. */
-  .m-page :is(.mn-top, .mr-top, .mc:not([data-log-book]) > .mc-top) {
-    border-bottom-color: transparent;
-  }
-  :is(.mn-top, .mr-top, .mc:not([data-log-book]) > .mc-top)::after {
-    content: '';
-    position: absolute;
-    bottom: -1px;
-    left: calc(var(--page-inset) + var(--safe-l));
-    right: calc(var(--page-inset) + var(--safe-r));
-    height: 1px;
-    background: var(--activity-line, var(--rule-line, hsl(var(--hair))));
-    pointer-events: none;
-  }
-}
 
 /* 断点：medium ≥ 37.5em、expanded ≥ 52.5em（`core.json#breakpoints`）。
  * 外壳只解析三个响应标量；多列列流（column-count / break-inside）本批不做，理由见设计文档 §6。 */
@@ -356,7 +394,7 @@ body {
 .m-toast-host {
   position: absolute;
   z-index: 80;
-  bottom: 100%;
+  bottom: var(--m-toast-anchor-bottom, 100%);
   left: var(--safe-l);
   right: var(--safe-r);
   display: flex;
@@ -735,6 +773,15 @@ button.m-pending-text {
 }
 .m-nav-indicator svg { width: 10px; height: 10px; }
 .m-nav-indicator[data-state='error'] { background: hsl(var(--err-weak)); color: hsl(var(--err)); }
+/* Keep the Home glyph stable; share the compact badge in both native-sized
+ * Web docks. Native UIKit owns its own tab assets. */
+:root[data-ios-native-bar][data-mobile-navigation-rail] .m-nav-indicator[data-state='connected'],
+:root[data-mobile-os='ios'] .m-dock[data-action-compact-bottom] .m-nav-indicator[data-state='connected'] {
+  inset-inline-end: -5px;
+  width: 11px;
+  height: 11px;
+  border-color: var(--material-card);
+}
 
 .m-nav-label {
   /* type.navigation：11.5 / 500。除以 16 走 rem ⇒ 跟随 Dynamic Type；上面的几何不跟。 */
@@ -834,11 +881,26 @@ button.m-pending-text {
   border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: start;
 }
 .m-select-panel button[role='option'] { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.m-select-panel [data-pinned-first-option] {
+  max-height: min(360px, 55vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: auto;
+}
+.m-select-panel [data-pinned-first-option] > :first-child {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--material-card, hsl(var(--surface)));
+}
 .m-select-panel button[role='option'] > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.m-select-panel button[aria-selected="true"] { background: hsl(var(--flow-weak)); color: hsl(var(--flow-hi)); }
+.m-select-panel button[aria-selected="true"]:where(:not(:disabled)) { background: hsl(var(--flow-weak)); color: hsl(var(--flow-hi)); }
 .m-select-panel button:disabled { opacity: 0.45; }
 .m-select-panel button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
-.m-select-panel button:not(:disabled):active { background: hsl(var(--flow) / 0.22); }
+.m-select-panel button[role='option']:not(:disabled, [aria-disabled='true'], [aria-selected='true']):active {
+  background: var(--action-neutral-pressed);
+}
+.m-select-head .m-select-x:not(:disabled):active { opacity: .82; }
 .m-select-head .m-select-x { flex: none; width: var(--tap-min); min-height: var(--tap-min); padding: 0; justify-content: center; color: hsl(var(--fg-dim)); cursor: pointer; }
 .m-select-x svg { width: 20px; height: 20px; }
 .m-select-group { margin: 12px 12px 4px; color: hsl(var(--fg-dim)); font-size: 0.8125rem; }
@@ -1028,26 +1090,6 @@ button.m-pending-text {
   color: hsl(var(--flow-hi));
 }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-label { max-width: calc(100% - 4px); }
-
-/* Back keeps its position while the tabs scroll below it. The content
- * viewport starts below safe-top and ends at the inner edge of the rail. */
-:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail] .m-shell[data-rail-detail] {
-  --ios-back-slot: var(--tap-min);
-}
-:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail] .m-shell[data-rail-detail] .m-detail-back {
-  position: fixed;
-  top: var(--ios-nav-top);
-  width: var(--tap-min);
-  margin: 0;
-  border-radius: var(--r-sm);
-  background: hsl(var(--surface));
-}
-:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail='left'] .m-shell[data-rail-detail] .m-detail-back {
-  left: calc(var(--ios-nav-left) + (var(--ios-nav-width) - var(--tap-min)) / 2 - var(--ios-nav-space));
-}
-:root[data-mobile-os='ios'][data-ios-native-bar=''][data-mobile-navigation-rail='right'] .m-shell[data-rail-detail] .m-detail-back {
-  right: calc(var(--ios-nav-right) + (var(--ios-nav-width) - var(--tap-min)) / 2 - var(--ios-nav-space));
-}
 
 /* Reserved geometry adjusts only the colliding chrome in its existing flow or
  * containing block. The scroll/page dimensions are never assigned a safe pane. */
@@ -1281,8 +1323,8 @@ button.m-pending-text {
 }
 :root[data-fold-posture='tabletop'] .h-flow:not([data-home-split]):has(> .h-home-lane) { grid-template-columns: minmax(0, 1fr); }
 
-/* Keep the app and overlays above a half-open fold, where the lower display
-   belongs to the system keyboard. */
+/* Keep the page and privacy host in their measured tabletop pane.
+   Shared sheet material owns the full-window scrim and individual card placement. */
 :root[data-fold-posture='tabletop'] .m-shell {
   height: min(var(--m-vv-height, 100%), calc(var(--fold-start) - var(--m-vv-top, 0px)));
   padding-bottom: 0;
@@ -1290,8 +1332,6 @@ button.m-pending-text {
 :root[data-fold-posture='tabletop'] .m-nav {
   max-height: min(var(--m-vv-height, 100%), calc(var(--fold-start) - var(--m-vv-top, 0px)));
 }
-:root[data-fold-posture='tabletop'] .m-form-layer,
-:root[data-fold-posture='tabletop'] .m-select-layer,
 :root[data-fold-posture='tabletop'] .m-lock-viewport {
   height: min(var(--m-vv-height, 100%), calc(var(--fold-start) - var(--m-vv-top, 0px)));
   bottom: auto;
@@ -1302,14 +1342,12 @@ button.m-pending-text {
   --fold-lower-top: max(var(--fold-end), var(--m-vv-top, 0px));
   --fold-lower-height: calc(var(--m-vv-height, 100%) + var(--m-vv-top, 0px) - var(--fold-lower-top));
 }
-:root[data-fold-lower-pane] :is(.m-shell, .m-form-layer, .m-select-layer, .m-lock-viewport) {
+:root[data-fold-lower-pane] :is(.m-shell, .m-lock-viewport) {
   --safe-t: 0px;
   top: var(--fold-lower-top);
   height: var(--fold-lower-height);
 }
 :root[data-fold-lower-pane] .m-nav { max-height: var(--fold-lower-height); }
-:root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-form-layer,
-:root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-select-layer,
 :root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-lock-viewport {
   top: var(--ios-form-viewport-top, 0px);
   height: var(--ios-form-viewport-height, var(--fold-start));
@@ -1344,9 +1382,7 @@ button.m-pending-text {
   font: inherit;
   font-size: max(16px, 1rem);
 }
-.m-toolbar-search-field > input::-webkit-search-cancel-button { appearance: none; }
-.m-toolbar-search-toggle,
-.m-toolbar-search-clear {
+.m-toolbar-search-toggle {
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -1365,8 +1401,8 @@ button.m-pending-text {
   color: hsl(var(--flow));
   background: hsl(var(--flow-weak));
 }
-:is(.m-toolbar-search-toggle, .m-toolbar-search-clear) > svg { width: 20px; height: 20px; }
-:is(.m-toolbar-search-toggle, .m-toolbar-search-clear, .m-toolbar-search-field > input):focus-visible {
+.m-toolbar-search-toggle > svg { width: 20px; height: 20px; }
+:is(.m-toolbar-search-toggle, .m-toolbar-search-field > input):focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: -2px;
 }
@@ -1409,3 +1445,54 @@ button.m-pending-text {
   width: 20px;
   height: 20px;
 }
+
+/* In book posture, preserve the hinge-safe gutter for the guided compact detail. */
+:root[data-mobile-os='ios'][data-ios-native-bar][data-fold-posture='book'] .m-shell[data-settings-floating-back] .m-page:has(> .ms-layout) {
+  --page-inset: var(--sp-3);
+}
+
+/* Flat portrait uses the normal content inset once the compact detail
+ * uses the independent Back action. */
+@container mchrome (min-width: 37.5em) {
+  :root[data-mobile-os='ios']:not([data-fold-posture],[data-mobile-navigation-rail])
+    .m-shell[data-settings-floating-back] .m-page:has(> .ms-layout) {
+    --page-inset: var(--sp-3);
+  }
+}
+
+/* A regular UIKit phone canvas with a bottom bar is the flat inner portrait
+ * workspace. Share the flat-page edge gap without changing the native dock or
+ * taking the outer phone, iPad, side rail, or physical panes down this path. */
+@container mscreen (min-width: 37.5em) {
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-fold-posture], [data-mobile-navigation-rail])
+    .m-page:has(> :is(.mr-screen, .ms-layout, .mc, .mn)) {
+    --page-inset: var(--m-page-edge-gap);
+    max-width: none;
+  }
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-fold-posture], [data-mobile-navigation-rail])
+    .m-page > .mn {
+    gap: var(--m-compact-pane-gap);
+  }
+}
+
+/* A one-screen UIKit split uses the compact content gutter inside the measured rail. */
+@container mscreen (27.5em <= width < 32.875em) {
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture]) .m-page:has(> :is(.h-screen,.mr-screen,.mn,.mc,.ms-layout)) {
+    --page-inset: var(--m-page-edge-gap);
+  }
+  /* Keep the connection sheet's normal inset independent of the compact page. */
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture]) .m-page:has(> .mc) {
+    --m-sheet-inline-inset: var(--sp-4);
+  }
+}
+
+/* A wide UIKit rail already reserves its strip; retain the normal content gutter. */
+@container mchrome (min-width: 52.5em) {
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture]) .m-page:has(> :is(.mr-screen,.mn,.mc,.ms-layout)) {
+    --page-inset: var(--sp-3);
+  }
+}
+
+/* A guided modal does not return the native rail's physical inset to the page. */
+:root[data-ios-native-bar][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-l: 0px; }
+:root[data-ios-native-bar][data-mobile-navigation-rail='right'] .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-r: 0px; }

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
@@ -342,15 +343,18 @@ class MainActivity : TauriActivity() {
   private var foldViewportSnapshot: FoldViewportSnapshot? = null
   private var foldViewportScript: ScriptHandler? = null
   private var foldViewportSequence = 0L
+  private var lastPublishedFoldWindow: FoldWindow? = null
   private val viewportDisplayListener = object : DisplayManager.DisplayListener {
     override fun onDisplayAdded(displayId: Int) = Unit
     override fun onDisplayRemoved(displayId: Int) = Unit
     override fun onDisplayChanged(displayId: Int) {
       val webView = webViewTarget ?: return
       val display = webView.display ?: return
-      val reported = foldViewportSnapshot?.window ?: return
+      val reported = lastPublishedFoldWindow
       // A 180-degree turn can leave the view bounds and insets unchanged.
-      if (display.displayId == displayId && display.rotation != reported.rotation) publishFoldViewport(webView)
+      if (display.displayId == displayId &&
+        (reported?.displayId != displayId || reported?.rotation != display.rotation)
+      ) publishFoldViewport(webView)
     }
   }
   private val foldLayoutListener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -439,6 +443,7 @@ class MainActivity : TauriActivity() {
     foldViewportScript?.remove()
     foldViewportScript = null
     foldViewportSnapshot = null
+    lastPublishedFoldWindow = null
     webViewTarget = null
     super.onDestroy()
   }
@@ -482,6 +487,7 @@ class MainActivity : TauriActivity() {
   private fun insetHost(): View = findViewById(android.R.id.content)
 
   override fun onWebViewCreate(webView: WebView) {
+    if (webViewTarget !== webView) lastPublishedFoldWindow = null
     val host = insetHost()
     insetTarget = host
     webViewTarget?.removeOnLayoutChangeListener(foldLayoutListener)
@@ -762,9 +768,18 @@ class MainActivity : TauriActivity() {
     }
     val value = JSONObject().put("width", webView.width).put("height", webView.height)
       .put("reservedRegions", regions)
+      .put("multiWindow", isInMultiWindowMode)
     // adjustResize can shorten the WebView without rotating the app window.
     if (current.bounds.width > 0 && current.bounds.height > 0) {
       value.put("windowAspectRatio", current.bounds.width.toDouble() / current.bounds.height)
+    }
+    lastPublishedFoldWindow = current
+    if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+      // Display rotation compensates the physical turn: 90 is a left turn.
+      when (current.rotation) {
+        Surface.ROTATION_90 -> value.put("portraitBottomSide", "right")
+        Surface.ROTATION_270 -> value.put("portraitBottomSide", "left")
+      }
     }
     val sequence = ++foldViewportSequence
     val js = """

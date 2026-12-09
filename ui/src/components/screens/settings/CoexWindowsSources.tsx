@@ -1,5 +1,6 @@
 /** Source-local Windows observations. No interface join or safety verdict. */
 import { useState, type ReactNode } from 'react';
+import { DiagnosticDetail } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 import { revealElement, revealOnToggle, useRevealAfterCommit } from '@/components/reveal';
 import type { Fact } from '@/contracts/coex-snapshot';
@@ -7,7 +8,7 @@ import type { CoexWindowsSnapshot, WindowsReference, WindowsSource, WindowsRoute
 type Text = (key: string) => string;
 function Field<T>({ label, value, show, t }: { label: string; value: Fact<T>; show: (v: T) => ReactNode; t: Text }) {
   return <div className="card-sub"><b>{label}: </b>{value.status === 'known' ? show(value.value) : <>
-    <span>{t('settings.coex.unknown')}</span><details onToggle={revealOnToggle}><summary className="coex-reason">{t('settings.coex.reason')}</summary><span className="mono">{value.reason}</span></details>
+    <span>{t('settings.coex.unknown')}</span><details onToggle={revealOnToggle}><summary className="coex-reason">{t('settings.coex.reason')}</summary><DiagnosticDetail>{value.reason}</DiagnosticDetail></details>
   </>}</div>;
 }
 function Source<T>({ id, label, value, show, t }: { id: string; label: string; value: WindowsSource<T>; show: (v: T) => ReactNode; t: Text }) {
@@ -24,7 +25,7 @@ function Source<T>({ id, label, value, show, t }: { id: string; label: string; v
     <summary>{label}</summary>{open && <div className="tun-details-body">
       <Field label={t('settings.coex.completeness')} value={value.complete} t={t} show={(v) => t(v ? 'settings.coex.true' : 'settings.coex.false')} />
       <Field label={t('settings.coex.compartment')} value={value.compartment} t={t} show={(v) => <span className="mono">{v}</span>} />
-      <Field label={t('settings.coex.sourceError')} value={value.error} t={t} show={(v) => v === null ? t('settings.coex.noSourceError') : <span className="mono">{v}</span>} />
+      <Field label={t('settings.coex.sourceError')} value={value.error} t={t} show={(v) => v === null ? t('settings.coex.noSourceError') : <DiagnosticDetail>{v}</DiagnosticDetail>} />
       <Field label={t('settings.coex.rows')} value={value.rows} t={t} show={(rows) => <>
         <div>{t('settings.coex.total')}: {rows.length}</div>{rows.length === 0 ? <div>{t('settings.coex.observedEmpty')}</div> : <>
           <div>{t('settings.coex.displayed')}: {start + 1}–{Math.min(start + 20, rows.length)} / {rows.length}</div>
@@ -55,7 +56,7 @@ export function CoexUnconfirmedContext({ snapshot, t }: {
           [t('settings.coex.criteria'), snapshot.context.criteria],
           [t('settings.coex.history'), snapshot.context.repairHistory],
         ] as const).map(([label, value]) => <div key={label}>
-          <b>{label}: </b>{t('settings.coex.unknown')} · <span className="mono">{value.reason}</span>
+          <b>{label}: </b>{t('settings.coex.unknown')} · <DiagnosticDetail>{value.reason}</DiagnosticDetail>
         </div>)}
       </details>
     </div>

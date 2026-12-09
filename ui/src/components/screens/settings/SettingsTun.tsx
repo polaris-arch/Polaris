@@ -36,7 +36,6 @@ import {
   Select,
   TextInput,
   Button,
-  Pill,
 } from './Primitives';
 import { api } from '@/ipc';
 import { useAppStore } from '@/store/app-store';
@@ -233,6 +232,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
       return;
     }
     setMtuInvalid(false);
+    if (parsed.mtu === tun.mtu) return;
     const next: TunModeConfig = { ...tun };
     if (parsed.mtu === undefined) delete next.mtu;
     else next.mtu = parsed.mtu;
@@ -275,10 +275,10 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   const showIpv6Hint = isTun && !!config.enableIPv6 && !fakeIpEnabled;
 
   return (
-    <section className="screen" data-sec="tun">
+    <section className="screen neutral-action-material" data-sec="tun">
       <Phead title="TUN" sub={t('settings.tun.pageSub')} />
 
-      <div className="tun-anchor">
+      <SetBlock className="tun-anchor">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
           <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" />
         </svg>
@@ -294,7 +294,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
         >
           {t('settings.tun.switchOnHome')}
         </a>
-      </div>
+      </SetBlock>
 
       {/* 1. TUN 接管 */}
       <SetBlock header={t('settings.tun.takeoverBlock')}>
@@ -341,7 +341,8 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
             `Linux — ${t('settings.tun.detRouteLinux')}`,
           ].join(' · ')}
         >
-          <Switch checked={tun.autoRoute} onChange={(v) => patchTun({ autoRoute: v })} />
+          <Switch checked={tun.autoRoute} ineffective={!isTun}
+            tip={!isTun ? t('settings.tun.requiresTun') : undefined} onChange={(v) => patchTun({ autoRoute: v })} />
         </SetRow>
         {platform !== 'mac' && (
           <SetRow
@@ -350,7 +351,8 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
             tip={t('settings.tun.strictRouteDesc')}
             desc={platform === 'win' && tun.strictRoute ? t('settings.tun.strictRouteWindowsRisk') : undefined}
           >
-            <Switch checked={tun.strictRoute} onChange={(v) => patchTun({ strictRoute: v })} />
+            <Switch checked={tun.strictRoute} ineffective={!isTun}
+              tip={!isTun ? t('settings.tun.requiresTun') : undefined} onChange={(v) => patchTun({ strictRoute: v })} />
           </SetRow>
         )}
         {/* NAT 类型：内核侧是 udp_mapping × udp_filtering 两个字段，这里刻意收成**一颗**下拉。
@@ -583,12 +585,18 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           id="set-lan-gateway"
           header={
             <>
-              {t('settings.advanced.lanGateway')}{' '}
-              <Pill variant="region">{t('settings.network.onlyTunLinuxMac')}</Pill>
+              <span className="sr-title">
+                {t('settings.advanced.lanGateway')}
+                <InfoIcon
+                  tip={platform === 'lin'
+                    ? t('settings.advanced.lanGatewayPrerequisite')
+                    : t('settings.advanced.lanShortNameHint')}
+                  triggerLabel={t('common.viewDetails', { title: t('settings.advanced.lanGateway') })}
+                />
+              </span>
             </>
           }
         >
-          <p className="set-row-tip">{t('settings.advanced.lanGatewayPrerequisite')}</p>
           {/* neighborDomains → dns-local 的 neighbor_domain（builder/dns.rs:355-378） */}
           <SetRowGroup>
             <Fold
@@ -623,12 +631,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
             <SetRowGroup>
               <SetRow
                 id="set-mac-filter"
-                label={
-                  <>
-                    {t('settings.advanced.macFilter')}{' '}
-                    <Pill variant="region">{t('settings.network.onlyLinux')}</Pill>
-                  </>
-                }
+                label={t('settings.advanced.macFilter')}
                 tip={t('settings.advanced.macFilterDesc')}
               >
                 <Select

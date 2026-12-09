@@ -1,5 +1,5 @@
 /**
- * 一个**可折叠的字段分组** —— 移动端表单里页签的等价物。
+ * 一个可常驻或折叠的字段分组 —— 移动端表单里页签的等价物。
  *
  * # 为什么是折叠段而不是页签（唯一一处刻意的形态偏离，四张表共用同一条理由）
  *
@@ -24,21 +24,21 @@ import { useRef, type ReactElement, type ReactNode } from 'react';
 export function FormGroup({
   title,
   groupId,
-  open,
+  open = true,
   onToggle,
   children,
 }: {
   readonly title: string;
   /** 可选稳定定位键，供校验失败后在提交完成时滚到这一组。 */
   readonly groupId?: string;
-  readonly open: boolean;
-  readonly onToggle: (section: HTMLElement | null) => void;
+  readonly open?: boolean;
+  readonly onToggle?: (section: HTMLElement | null) => void;
   readonly children: ReactNode;
 }): ReactElement {
   const box = useRef<HTMLElement | null>(null);
   return (
     <section className="m-form-group" data-form-group={groupId} ref={box}>
-      <button
+      {onToggle ? <button
         type="button"
         className="m-form-group-h"
         aria-expanded={open}
@@ -48,8 +48,8 @@ export function FormGroup({
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
           <path d={open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
         </svg>
-      </button>
-      {open && <div className="m-form-group-b">{children}</div>}
+      </button> : <h3 className="m-form-group-h m-form-group-static"><span>{title}</span></h3>}
+      {(!onToggle || open) && <div className="m-form-group-b">{children}</div>}
     </section>
   );
 }

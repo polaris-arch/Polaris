@@ -199,6 +199,7 @@ function ProfileForm({
         </label>
         <input
           id="mnp-name"
+          data-book-editor-wide=""
           className="m-form-input"
           value={name}
           placeholder={tr('rules.networkProfile.namePh')}

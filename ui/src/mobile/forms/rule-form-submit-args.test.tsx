@@ -276,8 +276,7 @@ describe('① 装袋：实参袋逐格等于表单当下的取值', () => {
       { rules: [rule] },
     );
     expect(args.networkProfileId, '生效网络丢了 —— 这条规则会变成在任何网络都生效').toBe('np-office');
-    /* 新建带场景的规则插到最前（spec §3.4-4）：`planeOrder` 取本平面 effective 规则现序 + 持久化顺序。 */
-    expect(args.planeOrder).toEqual({ ruleIds: ['r1'], persistedOrder: [] });
+    expect(args.placement).toBeUndefined();
   });
 
   it('新建态「任何网络」= \'\'（不写键），反向对照：不是画死的', () => {

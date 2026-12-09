@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
 
@@ -146,16 +147,13 @@ fn validate_rule_plane(rule: &Value, plane: &str) -> Result<(), &'static str> {
     }
 }
 
-fn sync_plane_order(cfg: &mut Value, order_key: &str, rules: &[Value]) {
-    let Some(obj) = cfg.as_object_mut() else {
-        return;
-    };
+fn current_plane_order(cfg: &Value, order_key: &str, rules: &[Value]) -> Vec<String> {
     let members: Vec<String> = rules
         .iter()
         .filter_map(|rule| rule.get("id").and_then(Value::as_str).map(str::to_string))
         .collect();
     let member_set: std::collections::HashSet<&str> = members.iter().map(String::as_str).collect();
-    let mut order: Vec<String> = obj
+    let mut order: Vec<String> = cfg
         .get(order_key)
         .and_then(Value::as_array)
         .into_iter()
@@ -169,7 +167,34 @@ fn sync_plane_order(cfg: &mut Value, order_key: &str, rules: &[Value]) {
             order.push(id);
         }
     }
-    obj.insert(order_key.to_string(), json!(order));
+    order
+}
+
+fn write_plane_order(cfg: &mut Value, order_key: &str, order: Vec<String>) {
+    if let Some(obj) = cfg.as_object_mut() {
+        obj.insert(order_key.to_string(), json!(order));
+    }
+}
+
+fn sync_plane_order(cfg: &mut Value, order_key: &str, rules: &[Value]) {
+    let order = current_plane_order(cfg, order_key, rules);
+    write_plane_order(cfg, order_key, order);
+}
+
+/// Placement in the selected plane's existing custom rules only. Omitted keeps the legacy append.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum NewRulePlacement {
+    First {},
+    Last {},
+    Before {
+        #[serde(rename = "ruleId")]
+        rule_id: String,
+    },
+    After {
+        #[serde(rename = "ruleId")]
+        rule_id: String,
+    },
 }
 
 /// Writer-fenced admission: exact retries are no-ops, never replacements.
@@ -190,7 +215,62 @@ fn admit_rule_add(rules: &[Value], incoming: &Value) -> Result<bool, String> {
     }
 }
 
-/// 上游 `RULES_ADD`：新增规则（服务端兜底校验 + 生成 id）。
+fn rule_insertion_index(
+    placement: &NewRulePlacement,
+    order: &[String],
+) -> Result<usize, &'static str> {
+    match placement {
+        NewRulePlacement::First {} => Ok(0),
+        NewRulePlacement::Last {} => Ok(order.len()),
+        NewRulePlacement::Before { rule_id } | NewRulePlacement::After { rule_id } => order
+            .iter()
+            .position(|member| member == rule_id)
+            .map(|index| index + usize::from(matches!(placement, NewRulePlacement::After { .. })))
+            .ok_or("Rule placement target is no longer available in this rule plane"),
+    }
+}
+
+/// Run inside the configuration writer so the body and order commit together.
+fn apply_rule_insertion(
+    cfg: &mut Value,
+    collection_key: &str,
+    order_key: &str,
+    id: &str,
+    new_rule: Value,
+    placement: Option<&NewRulePlacement>,
+) -> Decision<Result<(), (String, &'static str)>> {
+    let mut rules = plane_rules(cfg, collection_key);
+    match admit_rule_add(&rules, &new_rule) {
+        // A retry must succeed before looking at order or at its former anchor.
+        Ok(false) => return Decision::Skip(Ok(())),
+        Err(msg) => return Decision::Skip(Err((msg, ERR_RULE_CONFLICT))),
+        Ok(true) => {}
+    }
+    let order = if let Some(placement) = placement {
+        let mut order = current_plane_order(cfg, order_key, &rules);
+        let index = match rule_insertion_index(placement, &order) {
+            Ok(index) => index,
+            Err(msg) => return Decision::Skip(Err((msg.to_owned(), ERR_RULE_CONFLICT))),
+        };
+        order.insert(index, id.to_owned());
+        Some(order)
+    } else {
+        None
+    };
+    if let Some(msg) = network_profile_ref_error(cfg, &new_rule) {
+        return Decision::Skip(Err((msg, ERR_RULE_INVALID)));
+    }
+    rules.push(new_rule);
+    if let Some(order) = order {
+        write_plane_order(cfg, order_key, order);
+    } else {
+        sync_plane_order(cfg, order_key, &rules);
+    }
+    write_plane_rules(cfg, collection_key, rules);
+    Decision::Write(Ok(()))
+}
+
+/// 上游 `RULES_ADD`：新增规则（服务端兜底校验 + 生成 id）；可选位置与新增写入保持原子。
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri IPC command owns its deserialized payload across the call"
@@ -201,6 +281,7 @@ pub async fn rules_add(
     state: State<'_, AppRuntime>,
     rule: Value,
     plane: String,
+    placement: Option<NewRulePlacement>,
 ) -> Result<ApiResponse<Value>, ()> {
     Ok(async {
         let (collection_key, order_key) = match plane_keys(&plane) {
@@ -224,12 +305,18 @@ pub async fn rules_add(
         if let Err(msg) = validate_rule_plane(&new_rule, &plane) {
             return ApiResponse::err_with_code(msg, ERR_RULE_INVALID);
         }
-        // Identity-only preflight under the existing writer fence. Every branch skips
-        // persistence: exact retries and conflicts must not depend on checker availability.
+        // Read-only preflight under the existing writer fence. Exact retries and
+        // stale anchors must not depend on checker availability.
         // This is not cached authorization; admission repeats after the await below.
         match state.config().update(|cfg| {
             let rules = plane_rules(cfg, collection_key);
-            Decision::Skip(admit_rule_add(&rules, &new_rule))
+            Decision::Skip(admit_rule_add(&rules, &new_rule).and_then(|insert| {
+                if let (true, Some(placement)) = (insert, placement.as_ref()) {
+                    let order = current_plane_order(cfg, order_key, &rules);
+                    rule_insertion_index(placement, &order).map_err(str::to_owned)?;
+                }
+                Ok(insert)
+            }))
         }) {
             Ok((Ok(false), None)) => return ApiResponse::ok(new_rule),
             Ok((Err(msg), None)) => return ApiResponse::err_with_code(msg, ERR_RULE_CONFLICT),
@@ -245,19 +332,14 @@ pub async fn rules_add(
         }
         let created = new_rule.clone();
         match state.config().update(|cfg| {
-            let mut rules = plane_rules(cfg, collection_key);
-            match admit_rule_add(&rules, &new_rule) {
-                Ok(false) => return Decision::Skip(Ok(())),
-                Err(msg) => return Decision::Skip(Err((msg, ERR_RULE_CONFLICT))),
-                Ok(true) => {}
-            }
-            if let Some(msg) = network_profile_ref_error(cfg, &new_rule) {
-                return Decision::Skip(Err((msg, ERR_RULE_INVALID)));
-            }
-            rules.push(new_rule);
-            sync_plane_order(cfg, order_key, &rules);
-            write_plane_rules(cfg, collection_key, rules);
-            Decision::Write(Ok(()))
+            apply_rule_insertion(
+                cfg,
+                collection_key,
+                order_key,
+                &id,
+                new_rule,
+                placement.as_ref(),
+            )
         }) {
             Ok((Ok(()), Some(cfg))) => {
                 broadcast_config_changed(&app, &cfg);

@@ -563,8 +563,7 @@ export function MobilePendingBar(): ReactElement | null {
       </div>
       {detailOpen && detail && (
         <FormSheet compact title={t(view.titleKey, view.titleVars)}
-          onRequestClose={() => setDetailOpen(false)} closeLabel={t('common.close')}
-          cancelLabel={t('common.close')}>
+          onRequestClose={() => setDetailOpen(false)} closeLabel={t('common.close')}>
           {stagedEntries.length > 0 && (
             <section>
               <h3 className="m-pending-h">{t('home.pendingGroupStaged')}</h3>

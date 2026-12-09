@@ -29,6 +29,7 @@ import { WgDialog } from './WgDialog';
 import { RuleDialog } from './RuleDialog';
 import { ProcPickDialog } from './ProcPickDialog';
 import { RulePickDialog } from './RulePickDialog';
+import { RuleRemovalDialog } from './RuleRemovalDialog';
 import { AppAddDialog } from './AppAddDialog';
 import { ResCatalogDialog } from './ResCatalogDialog';
 import { BackupImportDialog } from './BackupImportDialog';
@@ -85,6 +86,8 @@ function renderDialog(desc: DialogEntry) {
       return <ProcPickDialog initialSelected={desc.initialSelected} onPick={desc.onPick} />;
     case 'rule-pick':
       return <RulePickDialog subject={desc.subject} onPick={desc.onPick} />;
+    case 'rule-removal':
+      return <RuleRemovalDialog instanceId={desc.instanceId} subject={desc.subject} />;
     case 'app-add':
       return <AppAddDialog instanceId={desc.instanceId} />;
     case 'res-catalog':

@@ -281,6 +281,7 @@ export interface IosSheetBackdrop {
 export interface IosPageAction {
   id: string;
   rtl: boolean;
+  placement?: 'bottom-companion' | 'overlay-dismiss';
   items: readonly {
     kind: 'back' | 'close' | 'add' | 'more' | 'catalog' | 'url' | 'collapse' | 'previous' | 'next' | 'routing' | 'commands';
     label: string;

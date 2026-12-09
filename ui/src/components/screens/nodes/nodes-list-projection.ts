@@ -5,6 +5,15 @@ import { sortServersByName, type ServerGroup } from '@/domain/server-grouping';
 /** The list sort choices owned by the nodes toolbar. */
 export type NodesListSortKey = 'default' | 'name' | 'lat' | 'proto';
 
+/** P115 keeps import order as an explicit choice; Name is the initial sort. */
+export const DEFAULT_NODES_LIST_SORT = 'name' satisfies NodesListSortKey;
+export const NODE_LIST_SORT_OPTIONS = [
+  { value: 'default', labelKey: 'nodes.sort.default' },
+  { value: 'name', labelKey: 'nodes.sort.nameDefault' },
+  { value: 'lat', labelKey: 'nodes.sort.latency' },
+  { value: 'proto', labelKey: 'nodes.sort.protocol' },
+] as const satisfies readonly { value: NodesListSortKey; labelKey: string }[];
+
 /**
  * Derive the complete set of nodes addressed by the current toolbar state.
  *

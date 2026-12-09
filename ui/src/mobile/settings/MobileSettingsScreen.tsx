@@ -67,7 +67,7 @@
  * 组件里的 ref 跟着复位 ⇒ 那把闸的实际语义会退化成「每次进设置查一次」。
  */
 
-import { Fragment, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { useTranslation } from 'react-i18next';
 import type { UserConfig } from '@/contracts/types';
@@ -147,6 +147,36 @@ export function MobileSettingsScreen(): ReactElement {
   const { t } = useTranslation();
   const twoPane = useContext(SettingsLayoutContext);
   const { page, setPage, pageLayer } = useSettingsStack(twoPane);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const categoryOrigin = useRef<{ page: MobileSettingsPageId; compactTop?: number } | null>(null);
+  const openPage = (next: MobileSettingsPageId): void => {
+    const scroll = layoutRef.current?.closest<HTMLElement>('.m-scroll');
+    // A split detail may become a compact stack. Save its category as well,
+    // but never apply the split pane's scroll to the compact catalogue.
+    categoryOrigin.current = { page: next, compactTop: twoPane ? undefined : scroll?.scrollTop };
+    setPage(next);
+  };
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    if (layout.dataset.split === 'true') {
+      // Only the detail destination changes. Keep the category rail where it was.
+      layout.querySelector<HTMLElement>('.ms-detail')?.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    const scroll = layout.closest<HTMLElement>('.m-scroll');
+    if (page !== null) {
+      // A compact drill-in replaces the catalogue in the shared scroller.
+      // A new page starts at the top; resizing an existing page is not a push.
+      scroll?.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    const origin = categoryOrigin.current;
+    if (!origin) return;
+    categoryOrigin.current = null;
+    layout.querySelector<HTMLElement>(`.ms-categories [data-push="${origin.page}"]`)?.focus({ preventScroll: true });
+    if (origin.compactTop !== undefined) scroll?.scrollTo({ top: origin.compactTop, behavior: 'instant' });
+  }, [page]);
   const { config, loading, error, update, reload } = useConfig();
   const { errors, commit, report } = useWriteFeedback(t);
   const appUpdate = useAppUpdateEntry(config);
@@ -216,18 +246,18 @@ export function MobileSettingsScreen(): ReactElement {
       return <Page config={config} update={strictUpdate} commit={commit} />;
     }
 
-    return <SettingsRoot onOpen={setPage} appUpdate={appUpdate} />;
+    return <SettingsRoot onOpen={openPage} appUpdate={appUpdate} />;
   })();
 
   return (
     <WriteErrorsContext.Provider value={errors}>
-      <div className="ms-layout" data-split={twoPane}>
+      <div ref={layoutRef} className="ms-layout" data-split={twoPane}>
         <section className="ms-categories" hidden={!twoPane && page !== null}>
           <SettingsHeader title={t('mobileNav.settings')} backLabel={t('mobileSettings.back')} />
           {page === null && noticeBlock}
           <div className="ms-flow">
             {twoPane
-              ? <SettingsRoot onOpen={setPage} appUpdate={appUpdate} selectedPage={page ?? undefined} />
+              ? <SettingsRoot onOpen={openPage} appUpdate={appUpdate} selectedPage={page ?? undefined} />
               : page === null ? body : null}
           </div>
         </section>

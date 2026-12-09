@@ -13,6 +13,9 @@
 import type { ReactNode } from 'react';
 import { BRAND_SVGS, type BrandIconId } from './brand-svgs';
 
+/** Monochrome dark source artwork that needs a light face on dark cards. */
+const DARK_INK_BRANDS = new Set<BrandIconId>(['github', 'grok', 'x']);
+
 /** 应用分流预设 id → 解锁 canonical id 的别名（预设表历史命名差异）。 */
 const ALIASES: Record<string, BrandIconId> = {
   openai: 'chatgpt',
@@ -38,7 +41,7 @@ export function brandIcon(id: string): ReactNode | null {
   // **内联 svg 在 WebKit 不可靠**；渲染成 <img> 后 contain 对 replaced 元素稳定生效。
   // 图标不裁切还依赖承载 tile 不是 grid 容器，见 index.css「图标 tile 不用 grid 承载」。
   const src = `data:image/svg+xml,${encodeURIComponent(BRAND_SVGS[key])}`;
-  return <img className="brand-svg" src={src} alt="" aria-hidden draggable={false} />;
+  return <img className="brand-svg" data-brand-dark-ink={DARK_INK_BRANDS.has(key) ? '' : undefined} src={src} alt="" aria-hidden draggable={false} />;
 }
 
 /** 是否存在内置品牌图标（供调用方在不需要节点时判定分流）。 */

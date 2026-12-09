@@ -33,8 +33,8 @@
  * | `:437` 启停开关 | 开关的 `aria-label` + 面板里的可见条目 |
  * | `:449` 复制 / `:462` 编辑 / `:476` 删除 | 动作面板条目的可见文字（删除的「再点一次」同理） |
  *
- * 条件的**逐值明细**在桌面是 hover 详情卡（`RuleHoverCard`）。触屏没有 hover ⇒ 它跟着溢出入口
- * 一起被点开，落在面板顶部的只读说明块里。
+ * 条件的**逐值明细**在桌面是 hover 详情卡（`RuleHoverCard`）。触屏没有 hover ⇒ 它与操作入口
+ * 分开呈现为同行的只读详情；行尾溢出键只承载操作。
  */
 
 import {
@@ -47,7 +47,10 @@ import {
 import type { Rule } from '@/contracts/types';
 import { ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
 import { PROFILE_MATCH_KEYS, type RuleProfileBadge } from '@/domain/network-profile';
+import { RuleResourceNotice } from '@/components/screens/rules/RuleResourceNotice';
+import { ReferenceLinkIcon } from '@/components/Icons';
 import { MatchDot } from '@/components/screens/rules/MatchDot';
+import { reserveSheetFocusReturn } from '../../sheet-trigger';
 import {
   ActionSheet,
   DeleteIcon,
@@ -55,7 +58,8 @@ import {
   DuplicateIcon,
   EditIcon,
   GripIcon,
-  MoreIcon,
+  RowMoreButton,
+  RuleDetailGroup,
   MoveIcon,
   Switch,
   TypeIcon,
@@ -77,6 +81,7 @@ export interface RuleRowProps extends RuleRowStrings {
   dnsActionName?: string;
   /** 角标①：引用的规则资源本地缺失 ⇒ 生成配置时该条件被整条跳过（fail-closed）。 */
   hasMissingResource?: boolean;
+  onOpenResources?: (keyboard: boolean) => void;
   /** 角标②：ipCidr 与组网 force-route 段重叠（中性，不是错误）。 */
   hasMeshOverlap?: boolean;
   meshOverlapUnknown?: boolean;
@@ -180,6 +185,7 @@ export function RuleRow(props: RuleRowProps): ReactElement {
     targetNodeName,
     dnsActionName,
     hasMissingResource,
+    onOpenResources,
     hasMeshOverlap,
     meshOverlapUnknown,
     meshOverlapPrevious,
@@ -212,6 +218,7 @@ export function RuleRow(props: RuleRowProps): ReactElement {
   const startY = useRef(0);
   /** 已挂上的平移接管监听的卸载函数（`null` = 当前没接管）。 */
   const releaseScroll = useRef<(() => void) | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [dragDy, setDragDy] = useState<number | null>(null);
   const dragging = dragDy !== null;
 
@@ -316,8 +323,8 @@ export function RuleRow(props: RuleRowProps): ReactElement {
   const dns = ruleDnsEffect(rule);
   const act = route ? actionPill(route.action, t) : null;
   const conds = ruleConditions(rule);
-  const sep = rule.combineMode === 'and' ? '∧' : '·';
   const title = titleOf(rule);
+  const resourceNoticeId = `mr-rule-${plane}-${rule.id}-resource`;
 
   const dnsActionText = ((): string | null => {
     const action = dns?.action;
@@ -350,8 +357,6 @@ export function RuleRow(props: RuleRowProps): ReactElement {
     : meshOverlapUnknown
       ? 'mobileMeshRouteEvidence.possibleRuleOverlapUnknown'
       : 'mobileMeshRouteEvidence.possibleRuleOverlapKnown') });
-  if (hasMissingResource)
-    notes.push({ id: 'res-missing', text: t('rules.resourceMissingTip'), warn: true });
   if (targetMissing && route?.action === 'proxy')
     notes.push({ id: 'target-missing', text: t('rules.targetMissingTip'), warn: true });
   /* 角标⑤：桌面 `NetworkProfilePill` 挂在 `data-tip` 上的那几句，不生效的四档在这里常驻（§4.12）；
@@ -369,7 +374,7 @@ export function RuleRow(props: RuleRowProps): ReactElement {
     });
   const matchText = badge?.state === 'ok' ? t(PROFILE_MATCH_KEYS[badge.match]) : null;
 
-  const sheetActions: Array<SheetAction | 'separator'> = [
+  const moveActions: SheetAction[] = [
     {
       id: 'move-top',
       label: t('rules.moveTop'),
@@ -398,16 +403,8 @@ export function RuleRow(props: RuleRowProps): ReactElement {
       disabled: isLast,
       onSelect: () => onMove(rule, 'bottom'),
     },
-    'separator',
-    {
-      /*
-       * 启停也进面板。行尾那颗开关只有 `aria-label` —— 属性不是**常驻通道**（§4.12 要的是
-       * 看得见的字），且开关本身说不出「这是在启用还是停用这条规则」。
-       */
-      id: 'toggle',
-      label: t('rules.toggleEnabled'),
-      onSelect: () => onToggle(rule),
-    },
+  ];
+  const sheetActions: SheetAction[] = [
     {
       id: 'duplicate',
       label: t('rules.duplicate'),
@@ -420,7 +417,12 @@ export function RuleRow(props: RuleRowProps): ReactElement {
       icon: <EditIcon />,
       disabled: onEdit === undefined,
       description: onEdit === undefined ? editUnavailableReason : undefined,
-      onSelect: onEdit ? () => onEdit(rule) : undefined,
+      onSelect: onEdit ? () => {
+        // The action sheet unmounts during handoff; the row More button remains.
+        const opener = rowRef.current?.querySelector<HTMLButtonElement>(':scope > .mr-row-acts > .m-row-more');
+        if (opener) reserveSheetFocusReturn(opener);
+        onEdit(rule);
+      } : undefined,
     },
     {
       id: 'delete',
@@ -462,28 +464,19 @@ export function RuleRow(props: RuleRowProps): ReactElement {
       >
         <GripIcon />
       </span>
-      {/*
-        类型分类图标。位置同桌面（`RuleItem.tsx:285` 的 `.rule-type-ic`，在抓握条之后、行主体之前）。
-        桌面把 hover 详情卡的触发器挂在它身上；触屏没有 hover ⇒ 这里它只承担**分类识别**这一格，
-        详情由行尾那颗溢出键点开（同一份内容，见下面 `ActionSheet` 的 `body`）。
-        它不是装饰：条件摘要只在 `conds.length > 0` 时渲染，零条件规则的行上没有别的类型线索。
-      */}
       <span className="mr-row-ty" aria-hidden>
         <TypeIcon type={rule.type} />
       </span>
       <div className="mr-row-main">
-        <div className="mr-row-title">{title}</div>
-        {conds.length > 0 && (
-          <div className="mr-row-sub">
-            {conds.map((c, i) => (
-              <span key={`${c.type}-${i}`}>
-                {i > 0 && <span> {sep} </span>}
-                {t(`rules.types.${c.type}.name`)}
-                <span> ×{c.values.length}</span>
-              </span>
-            ))}
-          </div>
-        )}
+        <div className="rc-title-line mr-rule-title-line">
+          <div className="mr-row-title">{title}</div>
+          <button type="button" className="rc-reference-info mr-rule-details"
+            aria-haspopup="dialog" aria-expanded={detailsOpen}
+            aria-label={`${title} · ${t('rules.conditions')} / ${t(plane === 'dns' ? 'rules.dnsEffect' : 'rules.routeEffect')}`}
+            onClick={() => setDetailsOpen(true)}>
+            <ReferenceLinkIcon combinedStroke />
+          </button>
+        </div>
         <div className="mr-row-pills">
           {act && (
             <span className={routeInactive ? `mr-pill ${act.cls} inactive` : `mr-pill ${act.cls}`}>
@@ -510,7 +503,6 @@ export function RuleRow(props: RuleRowProps): ReactElement {
           )}
           {stagedOnly && <span className="mr-pill">{t('home.stagedOnlyBadge')}</span>}
           {hasMeshOverlap && <span className="mr-pill">{t('mobileMeshRouteEvidence.possibleRuleOverlap')}</span>}
-          {hasMissingResource && <span className="mr-pill warn">{t('rules.resourceMissing')}</span>}
           {/* 角标③与 `→ 节点名` 互斥：节点还在就显示名字，删了就显示角标，绝不显示空箭头。 */}
           {route?.action === 'proxy' &&
             (targetMissing ? (
@@ -541,94 +533,55 @@ export function RuleRow(props: RuleRowProps): ReactElement {
         <Switch
           id={`mr-rule-${plane}-${rule.id}`}
           checked={enabled}
+          describedBy={hasMissingResource ? resourceNoticeId : undefined}
+          effectiveState={enabled && hasMissingResource ? 'blocked-resource' : undefined}
           onChange={() => onToggle(rule)}
           label={t('rules.toggleEnabled')}
         />
-        <button
-          type="button"
-          className="mr-btn ghost icon"
-          aria-label={t('mobileRules.more')}
-          aria-haspopup="dialog"
-          aria-expanded={sheetOpen}
+        <RowMoreButton
+          label={t('mobileRules.more')}
+          expanded={sheetOpen}
           onClick={() => onOpenSheet(rule)}
-        >
-          <MoreIcon />
-        </button>
+        />
       </div>
+      {hasMissingResource && (
+        <RuleResourceNotice id={resourceNoticeId} text={t('rules.resourceMissingTip')}
+          label={t('appAdd.gotoResources')} onOpen={onOpenResources} />
+      )}
+      {detailsOpen && (
+        <ActionSheet title={title} actions={[]} onClose={() => setDetailsOpen(false)} closeLabel={t('common.close')}
+          body={<div className="rc-reference-details mr-rule-detail-groups">
+            {(!rule.enabled || conds.length > 1 || routeInactiveHint) && (
+              <p className="mr-note">{[
+                !rule.enabled ? t('rules.disabledBadge') : null,
+                conds.length > 1 ? t(rule.combineMode === 'and' ? 'rules.combineAnd' : 'rules.combineOr') : null,
+                routeInactiveHint,
+              ].filter(Boolean).join(' · ')}</p>
+            )}
+            {conds.length === 0
+              ? <RuleDetailGroup title={t('rules.conditions')} values={[t('rules.noConditions')]} />
+              : conds.map((c, i) => <RuleDetailGroup key={`${c.type}-${i}`}
+                  title={`${t(`rules.types.${c.type}.name`)} ×${Math.max(c.values.length, 1)}`}
+                  values={c.values.length ? c.values : [t('rules.noConditions')]} />)}
+            {act && route && <RuleDetailGroup title={t('rules.routeEffect')} values={[
+              act.text + (route.action === 'proxy' ? ` → ${targetNodeName ?? t('rules.targetDefaultProxy')}` : ''),
+            ]} />}
+            {dns && <RuleDetailGroup title={t('rules.dnsEffect')} values={[
+              t(dns.answerMode === 'fakeIp' ? 'rules.dnsAnswerFakeIp' : 'rules.dnsAnswerReal'),
+              ...(dnsActionText != null ? [dnsActionText] : dns.answerMode === 'real' ? [
+                t(dns.resolver === 'proxy' ? 'rules.dnsResolverProxy'
+                  : dns.resolver === 'direct' ? 'rules.dnsResolverDirect' : 'rules.dnsResolverInherit'),
+              ] : []),
+            ]} />}
+            {badge?.state === 'ok' && <RuleDetailGroup title={t('rules.networkProfile.title')} values={[
+              t('rules.networkProfile.badgeTipNoSource', { name: badge.name }),
+            ]} />}
+          </div>} />
+      )}
       {sheetOpen && (
-        <ActionSheet
-          title={title}
-          /*
-           * 桌面规则 hover 详情卡（`hover-cards/RuleHoverCard.tsx#RuleHoverCardContent`）在这里的落点。
-           * 触屏没有 hover ⇒ 同一份内容跟着行尾那颗溢出键被点开（§4.12：解释要有常驻通道）。
-           *
-           * 🔴 **四格此前整块缺**，逐条补齐（缺的那几格恰好在最需要解释的那些行上）：
-           *  ① **零条件**（`conds.length === 0`，一条匹配全部流量的规则）—— 桌面明写
-           *     `rules.noConditions`「（无条件）」，移动端此前 `conds.map` 对空数组渲染出**空白**：
-           *     点开面板什么都没有，与「详情坏了」同形；
-           *  ② **与/或标记** —— 多条件时桌面在头部画 `rules.combineAnd` / `rules.combineOr` 标签。
-           *     行摘要上那个 `∧` / `·` 连接符只有两个字符宽，读不出「全部满足」还是「满足任一」，
-           *     而这决定这条规则到底命中什么；
-           *  ③ **停用角标** `rules.disabledBadge` —— 判据是**裸 `rule.enabled`**（同桌面），
-           *     与行上那个按执行平面算的 `enabled` 不是一回事：一条整体停用的规则，在 DNS 平面
-           *     仍可能因为 `effects.dns.enabled !== false` 而在行上显示成开着的；
-           *  ④ **路由 / DNS 生效摘要** —— 桌面用两条 `.tc-row` 说「这条规则最终把流量送去哪、
-           *     DNS 怎么答」。行上的药丸只画了其中一部分且没有标签，说不出哪条是路由哪条是 DNS。
-           */
-          body={
-            <>
-              <div className="mr-row-pills">
-                {!rule.enabled && <span className="mr-pill warn">{t('rules.disabledBadge')}</span>}
-                {conds.length > 1 && (
-                  <span className="mr-pill">
-                    {t(rule.combineMode === 'and' ? 'rules.combineAnd' : 'rules.combineOr')}
-                  </span>
-                )}
-              </div>
-              {conds.length === 0 ? (
-                <div>{t('rules.noConditions')}</div>
-              ) : (
-                conds.map((c, i) => (
-                  <div key={`${c.type}-${i}`}>
-                    {t(`rules.types.${c.type}.name`)} · {c.values.length}
-                    {c.values.length > 0 && <div>{c.values.join(', ')}</div>}
-                  </div>
-                ))
-              )}
-              {route && (
-                <div>
-                  {t('rules.routeEffect')} ·{' '}
-                  {actionPill(route.action, t).text}
-                  {route.action === 'proxy' &&
-                    ` → ${targetNodeName ?? t('rules.targetDefaultProxy')}`}
-                </div>
-              )}
-              {routeInactiveHint && <div>{routeInactiveHint}</div>}
-              {badge?.state === 'ok' && (
-                <div>
-                  {t('rules.networkProfile.badgeTipNoSource', { name: badge.name })}
-                  {` · ${matchText}`}
-                </div>
-              )}
-              {dns && (
-                <div>
-                  {t('rules.dnsEffect')} ·{' '}
-                  {dns.answerMode === 'fakeIp'
-                    ? t('rules.dnsAnswerFakeIp')
-                    : t('rules.dnsAnswerReal')}
-                  {dns.answerMode === 'real' &&
-                    ` · ${
-                      dns.resolver === 'proxy'
-                        ? t('rules.dnsResolverProxy')
-                        : dns.resolver === 'direct'
-                          ? t('rules.dnsResolverDirect')
-                          : t('rules.dnsResolverInherit')
-                    }`}
-                </div>
-              )}
-            </>
-          }
+        <ActionSheet title={title}
           actions={sheetActions}
+          inlineActions={moveActions}
           onClose={() => onOpenSheet(null)}
           closeLabel={t('common.cancel')}
         />

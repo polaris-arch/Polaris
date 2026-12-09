@@ -32,6 +32,13 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 
+/** Scrolling an anchored menu itself does not move the trigger. */
+export function scrollMovesAnchor(target: EventTarget | null, anchor: Element | null): boolean {
+  if (!target || !anchor) return false;
+  return target === anchor.ownerDocument || target === anchor.ownerDocument.defaultView ||
+    (target instanceof Element && target.contains(anchor));
+}
+
 /** 滚动量计算：从纯几何量算，与 DOM/浏览器无关，故可脱离 jsdom 直接单测。 */
 export function computeRevealDelta(
   el: { top: number; bottom: number },

@@ -134,6 +134,26 @@ const UNLOCK_SVCS: UnlockSvcMeta[] = UNLOCK_SVC_META.filter((s) =>
  * 故并入 hover 文案，不另占版面。 */
 const UNLOCK_REASON_STATUSES: ReadonlySet<UnlockStatus> = new Set<UnlockStatus>(['blocked', 'restricted', 'timeout']);
 
+function HomeTargetIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+    </svg>
+  );
+}
+
+function HomeNetworkCheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 12L18 6M11 8.1a4 4 0 0 0-2.9 2.9" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 function UnlockBadge({
   svc,
   status,
@@ -1146,7 +1166,7 @@ export function HomeScreen() {
                 {/* 网络检测（原「延迟测试」⚡）：出口选单里已有「全部测速」，这颗再只做延迟就是重复入口。
                     改为一次跑完三件事 —— 延迟 + 解锁重检 + 出口 IP 强制重探（陈先生 2026-07-30 裁定），
                     原先分散在解锁区那颗 `.ub-detect` 上的能力整体并过来，那颗随之删除。
-                    图标同步换成雷达（原 ⚡ 只表达「测速」，撑不起合并后的语义）。 */}
+                    雷达扫描图区分检测和右侧的直达设置。 */}
                 <button
                   id="network-check-radar"
                   className="icon-btn"
@@ -1159,11 +1179,7 @@ export function HomeScreen() {
                   {testing || networkChecking ? (
                     <span className="spinner" />
                   ) : (
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <circle cx="12" cy="12" r="7.5" />
-                      <circle cx="12" cy="12" r="2.5" />
-                      <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22" />
-                    </svg>
+                    <HomeNetworkCheckIcon />
                   )}
                 </button>
                 <button
@@ -1241,10 +1257,7 @@ export function HomeScreen() {
                   data-tip={t('home.tunSettingsTip')}
                   aria-label={t('home.tunSettingsTip')}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
-                  </svg>
+                  <HomeTargetIcon />
                 </button>
               </div>
               <div className="seg-wrap">
@@ -1275,10 +1288,7 @@ export function HomeScreen() {
                   data-tip={t('home.networkSettingsTip')}
                   aria-label={t('home.networkSettingsTip')}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
-                  </svg>
+                  <HomeTargetIcon />
                 </button>
               </div>
               <div className="seg-wrap">

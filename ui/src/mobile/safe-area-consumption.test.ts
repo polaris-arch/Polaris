@@ -18,7 +18,7 @@
  *
  *  1. **写了但被后面的规则覆盖掉。** 2026-09-05 缺陷② 就是 `.m-section` 靠**进包顺序**赢下
  *     `.mn` 那条同特异度的取消规则 —— 文件里两条都在，真机上只有一条算数。
- *  2. **写在错误的分量里。** `rules-screen.css` 的 `.mr-top` 用的是 4 值 `padding` 简写
+ *  2. **写在错误的分量里。** 早期 `.mr-top` 用的是 4 值 `padding` 简写
  *     （`var(--sp-3) calc(…--safe-r) 0 calc(…--safe-l)`）。「这条声明里出现过 `--safe-r`」
  *     对右边距而言是**弱证据** —— 把两个变量对调，字符串判据照样绿，真机上左右安全区互换。
  *     故本文件把简写按 1/2/3/4 值展开到 TRBL，逐**分量**判。
@@ -102,9 +102,23 @@ const iosWidePhoneBottomNav = ios('.m-shell[data-navigation="visible"] .m-nav',
   '[data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture])');
 const fullWidthConnectionsHeader = selectorKey(':where(.mc:not([data-log-book])) > .mc-top');
 const iosScreenModal = (selector: string) => selectorKey(
-  `:root:has(.m-screen-viewport [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *))[data-mobile-os="ios"] ${selector}`,
+  `:root:not(:has([data-bottom-rail-sheet])):has(.m-screen-viewport [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *))[data-mobile-os="ios"] ${selector}`,
+);
+const iosScreenModalShell = selectorKey(
+  ':root:not([data-ios-native-bar], :has([data-bottom-rail-sheet])):has(.m-screen-viewport [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *))[data-mobile-os="ios"] .m-shell',
 );
 const iosFlatForm = (selector: string) => ios(selector, ':not([data-fold-posture="book"], [data-fold-posture="tabletop"])');
+const androidActionRail = selectorKey(":root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-layout] > .m-nav");
+const androidShortRail = selectorKey(":root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-short] > .m-nav");
+// The fullscreen shell override is only a fallback while a sheet has no
+// measured rail bounds. Once measured, the shell keeps its rail slot and the
+// active physical inset is already spent outside .m-screen-viewport.
+const androidUnmeasuredScreenModal = selectorKey(
+  ":root[data-mobile-os='android'][data-mobile-navigation-rail]:not(:has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *)) .m-shell[data-navigation='visible']",
+);
+const measuredScreenViewport = (side: 'left' | 'right') => selectorKey(
+  `:root[data-mobile-navigation-rail='${side}']:has([data-bottom-rail-sheet]) .m-shell[data-navigation='visible'] > .m-screen-viewport`,
+);
 
 // ════════════════════════════════════════════════════════════════════════════
 // ② 登记表：(贴边容器, 边, 盒属性族, 必须消费的变量)
@@ -137,16 +151,9 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [androidRail('.m-nav', 'right'), 'top', 'padding', '--safe-t'],
   [androidRail('.m-nav', 'right'), 'bottom', 'padding', '--safe-b'],
   [androidRail('.m-nav', 'right'), 'right', 'padding', '--safe-r'],
-  [selectorKey(":root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav"), 'bottom', 'padding', '--safe-b'],
-  // ── 满幅吸顶块：margin 与 padding 成对 ──
-  ['.mn-top', 'left', 'margin', '--safe-l'],
-  ['.mn-top', 'right', 'margin', '--safe-r'],
-  ['.mn-top', 'left', 'padding', '--safe-l'],
-  ['.mn-top', 'right', 'padding', '--safe-r'],
-  ['.mr-top', 'left', 'margin', '--safe-l'],
-  ['.mr-top', 'right', 'margin', '--safe-r'],
-  ['.mr-top', 'left', 'padding', '--safe-l'], // ← 4 值简写，逐分量判
-  ['.mr-top', 'right', 'padding', '--safe-r'], // ←
+  [androidActionRail, 'bottom', 'padding', '--safe-b'],
+  [androidShortRail, 'top', 'padding', '--safe-t'],
+  // 节点顶栏是内嵌卡片，依赖上方已登记的 .m-page 安全区，不再负边距拉满。
   [fullWidthConnectionsHeader, 'left', 'margin', '--safe-l'],
   [fullWidthConnectionsHeader, 'right', 'margin', '--safe-r'],
   [fullWidthConnectionsHeader, 'left', 'padding', '--safe-l'],
@@ -205,7 +212,7 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
 
 const key = (s: string, e: Edge, f: Family) => `${s}|${f}-${e}`;
 
-// A narrower iOS rule may transfer an inset to a specific containing block or
+// A narrowly scoped rule may transfer an inset to a specific containing block or
 // to the rail's physical outer edge. Pin both the exact replacement value and
 // the receiving owner. Unlisted overrides (including Android) still fail.
 type Transfer = readonly [selector: string, prop: string, value: string, owner: string, ownerProp: string, variable: string];
@@ -225,7 +232,7 @@ for (const edge of ['left', 'right']) {
 }
 transfer(iosBottomNavShell, 'padding-bottom', '0', iosBottomNav, 'padding-bottom', '--safe-b');
 // Blocking screen sheets paint through the former dock and now reserve the system strip themselves.
-transfer(iosScreenModal('.m-shell'), 'padding-bottom', '0', iosScreenModal('.mn-sheet'), 'padding-bottom', '--safe-b');
+transfer(iosScreenModalShell, 'padding-bottom', '0', iosScreenModal('.mn-sheet'), 'padding-bottom', '--safe-b');
 // For a flat form the card itself extends to the edge and clears the controls inside it.
 transfer(iosFlatForm('.m-form-layer'), 'padding-bottom', '0', iosFlatForm('.m-form-layer > .m-form-panel'),
   'padding-bottom', '--ios-form-safe-bottom');
@@ -238,12 +245,23 @@ transfer(ios('.m-form-foot'), 'padding-bottom', 'var(--sp-2)', ios('.m-form-laye
 transfer(ios('.m-form-foot'), 'padding-bottom', '0', ios('.m-form-layer'), '--ios-form-safe-bottom', '--safe-b');
 transfer(ios('.m-form-panel[data-ios-reserved-short] .m-form-foot'), 'padding-bottom', '0', ios('.m-form-layer'), '--ios-form-safe-bottom', '--safe-b');
 
+// The inset Rules shelf is a card within .m-page, not an edge-to-edge strip.
+const insetRulesShelf = '.mr-screen .mr-top';
+for (const [edge, variable] of [['left', '--safe-l'], ['right', '--safe-r']] as const) {
+  transfer(insetRulesShelf, `margin-${edge}`, '0', '.m-page', `padding-${edge}`, variable);
+  transfer(insetRulesShelf, `padding-${edge}`, 'var(--sp-2)', '.m-page', `padding-${edge}`, variable);
+}
+
 const assertNarrowConsumption = (decl: Decl, value: string, family: Family, edge: Edge, variable: string) => {
   const prop = `${family}-${edge}`;
   for (const sel of decl.sels) {
-    expect(sel, `较窄覆盖必须明确只匹配 iOS：${decl.file}:${decl.line}`).toContain('[data-mobile-os="ios"]');
-    if (readsVar(value, variable)) continue;
     const known = TRANSFERS.find(([s, p, v]) => s === sel && p === prop && v === value);
+    if (readsVar(value, variable)) {
+      expect(sel.includes('[data-mobile-os="ios"]') || REGISTRY.some(([s, e, f, v]) =>
+        s === sel && e === edge && f === family && v === variable),
+      `未登记的较窄消费点：${sel} ${prop}`).toBe(true);
+      continue;
+    }
     expect(known, `未裁定的较窄覆盖：${sel} ${prop}: ${value}`).toBeDefined();
     if (!known) throw new Error('Missing safe-area ownership transfer');
     if (sel === ios('.m-form-foot') && value === '0') {
@@ -333,11 +351,35 @@ describe('① 正向：登记的每个贴边容器，胜出声明里确实读到
             `\`${c.value}\`，丢掉了 ${variable} —— 某些断点/媒体条件下安全区会静默失效\n${explain(r)}`,
         ).toBe(true);
       }
-      // Android/unlisted overrides still fail. iOS must keep this physical
-      // variable or match an exact, proved ownership transfer above.
+      // Every Android refinement needs a registered consumer, or the exact
+      // explicit ownership transfer above. An unknown override still fails.
       for (const c of r.narrower) assertNarrowConsumption(c.decl, c.value, family, edge, variable);
     },
   );
+
+  it('keeps the Android modal fallback out of a measured sheet and only spends the rail-side inset', () => {
+    const fallback = DECLS.find(d => d.sels.includes(androidUnmeasuredScreenModal) && d.prop === 'padding-inline');
+    expect(fallback?.value).toBe('0');
+    for (const side of ['left', 'right'] as const) {
+      const owner = DECLS.filter(d => d.sels.includes(measuredScreenViewport(side)) && /^--safe-[lr]$/.test(d.prop));
+      expect(owner.map(({ prop, value }) => [prop, value])).toEqual([[
+        side === 'left' ? '--safe-l' : '--safe-r', '0px',
+      ]]);
+    }
+  });
+
+  it('pins exact Android rail consumers and the Rules shelf transfer', () => {
+    const rail = DECLS.find(d => d.sels.includes(androidActionRail) && d.prop === 'padding-bottom');
+    const shelf = DECLS.find(d => d.sels.includes(insetRulesShelf) && d.prop === 'padding' &&
+      edgeValueOf(d, 'padding', 'left') === 'var(--sp-2)');
+    if (!rail || !shelf) throw new Error('Missing production safe-area rule');
+    expect(() => assertNarrowConsumption(rail, rail.value, 'padding', 'bottom', '--safe-b')).not.toThrow();
+    expect(() => assertNarrowConsumption(rail, rail.value.replace('--safe-b', '--safe-t'), 'padding', 'bottom', '--safe-b')).toThrow();
+    expect(() => assertNarrowConsumption({ ...rail, sels: ['.m-dock > .m-nav'] }, rail.value, 'padding', 'bottom', '--safe-b')).toThrow();
+    expect(() => assertNarrowConsumption(shelf, 'var(--sp-2)', 'padding', 'left', '--safe-l')).not.toThrow();
+    expect(() => assertNarrowConsumption({ ...shelf, sels: ['.mr-top'] }, 'var(--sp-2)', 'padding', 'left', '--safe-l')).toThrow();
+    expect(resolve({ sel: insetRulesShelf, prop: 'position', ctx: 'mobile', where: ALL }).winner?.value).toBe('relative');
+  });
 
   it('较窄覆盖不能扩成 Android、未知 iOS 分支或把短高 footer 的零 inset 扩成常规档', () => {
     const original = DECLS.find((d) => d.sels.includes(ios('.m-form-foot')) && d.conds.length > 0 && d.prop === 'padding-bottom');

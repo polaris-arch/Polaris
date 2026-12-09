@@ -1,4 +1,6 @@
+import { LogActionIcon } from '@/icons/LogActionIcon';
 import { FloatingActions } from '@/shared/FloatingActions';
+import { ConnectionDockCommands, type ConnectionDockDismiss } from '../connections/ConnectionDockCommands';
 /**
  * Logs 屏 —— 逐字对齐原型 polaris-prototype.html #s-logs（L2041-2076）。
  *
@@ -36,8 +38,7 @@ import { FloatingActions } from '@/shared/FloatingActions';
  *    用户上滚脱离底部亦自动暂停 follow 并露出「回到底部」（契约：自动吸底跟随 + 回到底部）
  *  - 清空：confirmTwice 双击确认模式（对齐原型 L3211，2.6s 超时自动回退，非 onBlur）
  *
- * #log-view 空状态不渲染占位文案：原型 renderLogs() 对空数组是 `[].map().join('')`＝空字符串，
- *     无占位 markup；逐字复现故不额外发明空态提示。
+ * #log-view 按 P140 区分无数据和无匹配；加载、读取失败、隐私锁不显示空态。
  */
 
 import { configWriteFeedback } from '@/store/config-write-feedback';
@@ -59,7 +60,7 @@ import { runtimeLevelView } from './runtime-level';
 import type { LogLevel, RuntimeLogLevel } from '@/contracts/types';
 import { Csel, type CselOption } from '@/components/dialogs/Csel';
 import { InfoIcon } from '@/components/InfoIcon';
-import { ListPager, pageWindow } from '@/components/ListPager';
+import { ListPageButtons, ListPager, pageWindow } from '@/components/ListPager';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { isUpwardLogScrollKey, shouldPauseLogFollow } from './follow-scroll';
 
@@ -180,7 +181,7 @@ export function LogsScreen() {
   const displayedLogPageRef = useRef(0);
 
   /** 清空的原地二次确认 —— 走全仓唯一实现（`lib/confirm-twice.ts`），不再自己管定时器。 */
-  const { armed, confirmTwice } = useConfirmTwice();
+  const { armed, confirmTwice, reset: resetConfirmation } = useConfirmTwice();
   const confirmClear = armed === CLEAR_KEY;
   const confirmDeleteLegacy = armed === DELETE_LEGACY_KEY;
 
@@ -569,8 +570,9 @@ export function LogsScreen() {
 
   /* ── 清空：confirmTwice 原地二次确认（对齐原型 :4130 log-clear，2.6s 未二次点击自动回退）──
    * 原型 log-clear → confirmTwice 后 notify('日志已清空')（中性 kind）。 */
-  const onClearClick = useCallback(() => {
+  const onClearClick = useCallback((dismiss: ConnectionDockDismiss | null) => {
     confirmTwice(CLEAR_KEY, () => {
+      dismiss?.();
       void (async () => {
         try {
           logReadEpoch.current += 1;
@@ -713,6 +715,22 @@ export function LogsScreen() {
   displayedLogPageRef.current = logPagination.page;
   const renderedLogs = visible.slice(logPagination.start, logPagination.end);
 
+  const hasLogRows = renderedLogs.length > 0;
+  const showEmpty = !privacyMode && logStreamReady && !hasLogRows && (!query ||
+    (hydratedSearchKeyRef.current === activeSearchKey && searchSnapshot?.key === activeSearchKey));
+
+  /* Rewrapping can move the end without any new records. Keep following only
+   * while the user has not paused the stream to read earlier lines. */
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!hasLogRows || !view) return;
+    const resize = new ResizeObserver(() => {
+      if (followRef.current) scrollToBottom();
+    });
+    resize.observe(view);
+    return () => resize.disconnect();
+  }, [hasLogRows, scrollToBottom]);
+
   useEffect(() => {
     if (!follow && logPage !== logPagination.page) setLogPage(logPagination.page);
   }, [follow, logPage, logPagination.page]);
@@ -827,19 +845,14 @@ export function LogsScreen() {
             borderColor: 'hsl(var(--flow)/0.3)',
           }}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="5" y="11" width="14" height="9" rx="2" />
-            <path d="M8 11V8a4 4 0 018 0v3" />
-          </svg>
+          <LogActionIcon kind="redact" />
           <span>{t('logs.privacyNote')}</span>
         </div>
       )}
 
       {legacyLog?.exists && (
         <div className="mode-warn show" id="log-legacy-note">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3" />
-          </svg>
+          <LogActionIcon kind="legacy-delete" />
           <span>
             <strong>{t('logs.legacyTitle')}</strong>{' '}
             {t('logs.legacyBody', { size: fmtBytes(legacyLog.bytes) })}
@@ -865,8 +878,24 @@ export function LogsScreen() {
         </div>
       )}
 
-      <FloatingActions onCollapse={() => setSearch('')}>
-      <div className="card log-toolbar">
+      <FloatingActions showCollapseIcon onCollapse={() => {
+        setSearch('');
+        if (confirmClear) resetConfirmation();
+      }}>
+      <ConnectionDockCommands>{dismiss => <div className="card log-toolbar">
+        <label className="input search-box log-tb-search">
+          <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3-3" />
+          </svg>
+          <input
+            id="log-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label={t('logs.dock.search')}
+          />
+        </label>
         {/* 第一行：查看范围在左，诊断/导出/目录在右。筛选与操作同排但不混作同一字段。 */}
         <div className="log-tb-primary">
           <div className="log-filter-field log-level-filter">
@@ -879,7 +908,7 @@ export function LogsScreen() {
                 className="log-level-select"
                 value={displayLevel}
                 disabled={diagnosticMode === true || diagnosticBusy}
-                onChange={(value) => void onLevelChange(value as LogLevel)}
+                onChange={(value) => { void onLevelChange(value as LogLevel); dismiss?.(); }}
                 options={LEVEL_SELECT_OPTIONS}
                 ariaLabel={t('logs.levelAria')}
               />
@@ -891,7 +920,7 @@ export function LogsScreen() {
             <Csel
               className="log-source-select"
               value={source}
-              onChange={(value) => setSource(value as LogSource)}
+              onChange={(value) => { setSource(value as LogSource); dismiss?.(); }}
               options={sourceOptions}
               ariaLabel={t('logs.sourceAria')}
             />
@@ -902,15 +931,13 @@ export function LogsScreen() {
               type="button"
               className={`btn ghost sm log-diagnostic-toggle${diagnosticMode ? ' on' : ''}`}
               disabled={diagnosticMode === null || diagnosticBusy}
-              onClick={() => void onToggleDiagnostic()}
+              onClick={() => { void onToggleDiagnostic(); dismiss?.(); }}
               data-tip={diagnosticMode ? t('logs.diagnosticTipOn') : t('logs.diagnosticTipOff')}
               aria-pressed={diagnosticMode === true}
+              aria-label={t('logs.diagnosticMode')}
             >
-              <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M9 3h6M10 3v6l-5 8a2 2 0 001.7 3h10.6a2 2 0 001.7-3l-5-8V3" />
-                <path d="M8 14h8" />
-              </svg>
-              <span>{t('logs.diagnosticMode')}</span>
+              <LogActionIcon kind="diagnostic" width="14" />
+              <span>{t('logs.dock.diagnostics')}</span>
             </button>
             {runtimeLevelNotice && (
               <span className="pill warn log-core-lvl" data-tip={coreLevelTip}>
@@ -925,9 +952,7 @@ export function LogsScreen() {
                 aria-haspopup="menu"
                 aria-expanded={exportMenuOpen}
               >
-                <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M12 15V4M8 8l4-4 4 4M4 19h16" />
-                </svg>
+                <LogActionIcon kind="export" width="14" />
                 <span>{t('logs.export')}</span>
                 <svg className="log-export-chevron" viewBox="0 0 24 24" width="12" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M6 9l6 6 6-6" />
@@ -941,6 +966,7 @@ export function LogsScreen() {
                     role="menuitem"
                     onClick={() => {
                       setExportMenuOpen(false);
+                      dismiss?.();
                       void onExportDiag();
                     }}
                   >
@@ -956,6 +982,7 @@ export function LogsScreen() {
                     role="menuitem"
                     onClick={() => {
                       setExportMenuOpen(false);
+                      dismiss?.();
                       void onExportLogs();
                     }}
                   >
@@ -968,91 +995,70 @@ export function LogsScreen() {
             <button
               type="button"
               className="btn ghost sm"
-              onClick={onOpenLogDir}
+              onClick={() => { dismiss?.(); void onOpenLogDir(); }}
               data-tip={t('logs.openDirTip')}
+              aria-label={t('logs.openDir')}
             >
               <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <path d="M3 7a1 1 0 011-1h5l2 3h9a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1z" />
               </svg>
-              <span>{t('logs.openDir')}</span>
+              <span>{t('logs.dock.directory')}</span>
             </button>
           </div>
         </div>
 
-        {/* 第二行：搜索与当前结果操作。复制/清空紧邻脱敏，所见、所复制和所清理的范围保持连贯。 */}
+        {/* 当前结果操作。复制/清空紧邻脱敏，所见、所复制和所清理的范围保持连贯。 */}
         <div className="log-tb-main">
-          <label className="input search-box log-tb-search">
-            <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3-3" />
-            </svg>
-            <input
-              id="log-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('logs.searchPlaceholder')}
-            />
-          </label>
-
           <div className="log-tb-actions">
             <button
               type="button"
               className={`btn ghost sm${follow ? ' on' : ''}`}
-              onClick={toggleFollow}
+              onClick={() => { toggleFollow(); dismiss?.(); }}
               data-tip={follow ? t('logs.followTipOn') : t('logs.followTipOff')}
               aria-pressed={follow}
+              aria-label={t('logs.follow')}
             >
-              <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M12 5v14M6 13l6 6 6-6" />
-              </svg>
-              <span id="log-follow-state">{t('logs.follow')}</span>
+              <LogActionIcon kind="follow" width="14" />
+              <span id="log-follow-state">{t('logs.dock.follow')}</span>
               {pendingBadge !== null && <span className="cnt">{pendingBadge}</span>}
             </button>
             <button
               type="button"
               className={`btn ghost sm${shouldRedactLogs(privacyMode, redactLogs) ? ' on' : ''}`}
-              onClick={toggleRedactLogs}
+              onClick={() => { toggleRedactLogs(); dismiss?.(); }}
               data-tip={t('logs.redactTip')}
               aria-pressed={redactLogs}
             >
-              <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <rect x="5" y="11" width="14" height="9" rx="2" />
-                <path d="M8 11V8a4 4 0 018 0v3" />
-              </svg>
+              <LogActionIcon kind="redact" width="14" />
               <span>{t('logs.redact')}</span>
             </button>
             <button
               type="button"
               className="btn ghost sm"
-              onClick={onCopy}
+              onClick={() => { void onCopy(); dismiss?.(); }}
               disabled={visible.length === 0}
               data-tip={t('logs.copyTip')}
             >
-              <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <rect x="9" y="9" width="11" height="11" rx="2" />
-                <path d="M5 15V5a2 2 0 012-2h10" />
-              </svg>
+              <LogActionIcon kind="copy" width="14" />
               <span>{t('common.copy')}</span>
             </button>
             <button
               type="button"
-              className={`btn ghost sm${confirmClear ? ' confirming' : ''}`}
-              onClick={onClearClick}
+              className={`btn ghost sm danger-text${confirmClear ? ' confirming' : ''}`}
+              onClick={() => onClearClick(dismiss)}
               disabled={logs.length === 0 && pendingCount === 0 && visible.length === 0}
               data-tip={confirmClear ? t('logs.clearConfirm') : t('logs.clearTip')}
             >
-              <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13" />
-              </svg>
+              <LogActionIcon kind="clear" width="14" />
               <span>{confirmClear ? t('logs.clearConfirm') : t('logs.clear')}</span>
             </button>
           </div>
         </div>
-      </div>
+        <ListPageButtons {...logPagination} onPageChange={onLogPageChange} icons />
+      </div>}</ConnectionDockCommands>
       </FloatingActions>
 
-      {/* 日志流：原型 renderLogs() 的 .log-line 模板逐行 .map，空数组即空渲染（不发明占位态） */}
+      {/* 日志流：空态只在确定没有结果后显示，避免搜索期间闪现。 */}
       <div
         className="log-view"
         id="log-view"
@@ -1060,6 +1066,12 @@ export function LogsScreen() {
         tabIndex={0}
         aria-label={t('logs.liveStream')}
       >
+        {showEmpty && (
+          <div className="log-empty" data-empty-kind={query ? 'search' : 'plain'} role="status">
+            {query ? t('logs.noMatches') : t('logs.emptyTitle')}
+            <small>{query ? t('logs.noMatchesHint') : t('logs.emptyHint')}</small>
+          </div>
+        )}
         {renderedLogs.map((l, i) => (
           // key 用后端单调 `_id`（环形缓冲 seq）：缓冲滑动丢最旧时剩余行 key 不变。
           // 回落 `timestamp-index` 仅为缺字段的非 Tauri / 旧后端兜底（那时才有整列重 key 的老问题）。
@@ -1095,9 +1107,7 @@ export function LogsScreen() {
               /* 这颗只在暂停态出现，点它就是恢复 ⇒ 恒用 off 文案（「已暂停 · 点击恢复」）。 */
               data-tip={t('logs.followTipOff')}
             >
-              <svg viewBox="0 0 24 24" width="14" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M12 5v14M6 13l6 6 6-6" />
-              </svg>
+              <LogActionIcon kind="follow" width="14" />
               {/* logs 域自己的键：借 `home.scrollToBottom` 会让首页改文案时把日志页一起改掉
                   （两处的按钮语义相近但不同——首页那个只滚动，这里还要回填 pending + 恢复跟随）。 */}
               <span>{t('logs.scrollToBottom')}</span>
@@ -1108,6 +1118,7 @@ export function LogsScreen() {
           {...logPagination}
           total={visible.length}
           onPageChange={onLogPageChange}
+          controls={false}
         />
       </div>
     </section>

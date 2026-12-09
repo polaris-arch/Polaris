@@ -543,7 +543,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
       onClose={requestClose}
       closeDisabled={submitting}
       icon={<NodeIcon />}
-      className="entry-form-dlg"
+      className="entry-form-dlg form-dialog-material"
       footer={
         <>
           <button type="button" className="btn ghost" onClick={requestClose} disabled={submitting}>

@@ -227,7 +227,7 @@ function DnsServerForm({
       title={t(isEdit ? 'settings.dns.serverEditTitle' : 'settings.dns.serverAddTitle')}
       icon={<DnsServerIcon />}
       onClose={requestClose}
-      className="dns-resource-dlg"
+      className="dns-resource-dlg form-dialog-material"
       footer={
         <>
           <button type="button" className="btn ghost" onClick={requestClose} disabled={submitting}>
@@ -476,7 +476,7 @@ function DnsGroupForm({
       title={t(isEdit ? 'settings.dns.groupEditTitle' : 'settings.dns.groupAddTitle')}
       icon={<DnsGroupIcon />}
       onClose={requestClose}
-      className="dns-resource-dlg"
+      className="dns-resource-dlg form-dialog-material"
       footer={
         <>
           <button type="button" className="btn ghost" onClick={requestClose} disabled={submitting}>
@@ -656,7 +656,7 @@ function DnsResourceState({
         title={title}
         icon={icon}
         onClose={close}
-        className="dns-resource-dlg"
+        className="dns-resource-dlg form-dialog-material"
         footer={<button type="button" className="btn ghost" onClick={close}>{t('common.cancel')}</button>}
       >
         <div className="dns-workspace-loading"><Spinner /></div>
@@ -674,7 +674,7 @@ function DnsResourceState({
         title={title}
         icon={icon}
         onClose={close}
-        className="dns-resource-dlg"
+        className="dns-resource-dlg form-dialog-material"
         footer={
           <>
             <button type="button" className="btn ghost" onClick={close}>{t('common.close')}</button>

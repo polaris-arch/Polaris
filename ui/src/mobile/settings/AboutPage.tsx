@@ -11,13 +11,13 @@
  * 的问题。Polaris 的说明里保留系统卸载的路径及数据删除范围。
  */
 
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AppVersionInfo } from '@/contracts/types/update';
 import { systemApi, versionApi } from '@/ipc/api-client';
-import { SettingsGroup, SettingsRow } from './SettingsChrome';
+import { SETTINGS_ROW_GEOMETRY, SettingsGroup, SettingsRow } from './SettingsChrome';
 import { usesAppleAppUpdates } from './app-update-check';
-import { type CommitWrite } from './write-feedback';
+import { useWriteError, type CommitWrite } from './write-feedback';
 
 /** 仓库根的 LICENSE（MIT，Polaris 本体源码）与 NOTICE（第三方组件 + 按平台的分发条款）。 */
 const LICENSE_URL = 'https://github.com/polaris-arch/Polaris/blob/main/LICENSE';
@@ -38,48 +38,28 @@ const ISSUES_URL = 'https://github.com/polaris-arch/Polaris/issues';
  * 修法是复用本屏那一套（`write-feedback.ts` 的 `commit`）而不是另造：错误落进同一张表、渲染在
  * 同一格红字里。取文换成外链那两句 —— 这条腿一个字节的配置都不写，套「保存失败」的壳会让人去查配置。
  */
-function ExternalRow({
-  id,
-  url,
-  label,
-  commit,
-  first,
-}: {
-  id: string;
-  url: string;
-  label: ReactNode;
-  commit: CommitWrite;
-  first?: boolean;
-}): ReactElement {
+const ABOUT_ACTIONS = {
+  releases: { url: RELEASES_URL, label: 'settings.about.releases', icon: 'M12 3v11M8 10l4 4 4-4M4 19h16' },
+  issues: { url: ISSUES_URL, label: 'settings.about.reportIssue', icon: 'M12 3a9 9 0 1 0 .01 0M12 8v5M12 16h.01' },
+  license: { url: LICENSE_URL, label: null, icon: 'M6 3h9l4 4v14H6zM9 12h6M9 16h4' },
+  notice: { url: NOTICE_URL, label: 'settings.about.notice', icon: 'M12 3a9 9 0 1 0 .01 0M12 11v5M12 8h.01' },
+} as const;
+
+function ExternalAction({ id, commit }: { id: keyof typeof ABOUT_ACTIONS; commit: CommitWrite }): ReactElement {
   const { t } = useTranslation();
+  const action = ABOUT_ACTIONS[id];
+  const error = useWriteError(id);
   return (
-    <SettingsRow
-      id={id}
-      first={first}
-      label={
-        <button
-          type="button"
-          data-external={id}
-          onClick={() => {
-            commit(id, systemApi.openExternal(url), () => t('mobileSettings.about.openLinkFailed'),
-            );
-          }}
-          style={{
-            margin: 0,
-            padding: 0,
-            border: 0,
-            background: 'none',
-            color: 'hsl(var(--flow))',
-            font: 'inherit',
-            textAlign: 'start',
-            cursor: 'pointer',
-            touchAction: 'manipulation',
-          }}
-        >
-          {label}
-        </button>
-      }
-    />
+    <div className="m-about-action" data-setting={id} style={SETTINGS_ROW_GEOMETRY}>
+      <button type="button" className="m-settings-btn" data-external={id}
+        onClick={() => { commit(id, systemApi.openExternal(action.url), () => t('mobileSettings.about.openLinkFailed')); }}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d={action.icon} />
+        </svg>
+        {action.label ? t(action.label) : 'LICENSE'}
+      </button>
+      {error && <p className="m-about-link-error" data-write-error={id} role="status">{error}</p>}
+    </div>
   );
 }
 
@@ -111,27 +91,21 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
   return (
     <>
       <SettingsGroup>
-        <SettingsRow
-          first
-          id="about-version"
-          label="Polaris"
-          descDetails={
-            <>
-              <p>{t('settings.about.intro')}</p>
-              <p>{t('settings.about.noTelemetry')}</p>
-              <p>{t('mobileSettings.about.uninstallNote')}</p>
-            </>
-          }
-          control={
-            /* 两个版本串都是 IA §2.4「Data positions」登记的数据位，桌面同一行给的也是这两个
-               （`SettingsAbout.tsx:168-171` 的 `v{app} · sing-box {core}`）。内核版本读不到就整段不渲染
-               —— 报障时没有版本号，好过给一个编出来的。 */
-            <span style={{ fontSize: '0.75rem', color: 'hsl(var(--fg-dim))', fontFamily: 'var(--mono)' }}>
-              {info?.appVersion ? `v${info.appVersion}` : '—'}
-              {info?.coreVersion ? ` · sing-box ${info.coreVersion}` : ''}
-            </span>
-          }
-        />
+        <div className="m-about-hero" data-setting="about-version" style={SETTINGS_ROW_GEOMETRY}>
+          <img src="./polaris-logo.svg" width={64} height={64} alt="" />
+          <h2>Polaris</h2>
+          <p className="m-about-version">
+            {info?.appVersion ? `v${info.appVersion}` : '—'}
+            {info?.coreVersion ? ` · sing-box ${info.coreVersion}` : ''}
+          </p>
+          <p className="m-about-intro">{t('settings.about.intro')}</p>
+          <p className="m-about-note">{t('settings.about.noTelemetry')}</p>
+          <div className="m-about-actions">
+            {!isIOS && <ExternalAction id="releases" commit={commit} />}
+            <ExternalAction id="issues" commit={commit} />
+          </div>
+          <p className="m-about-note">{t('mobileSettings.about.uninstallNote')}</p>
+        </div>
       </SettingsGroup>
 
       <SettingsGroup header={t('mobileSettings.about.licenseBlock')}>
@@ -148,15 +122,10 @@ export function AboutPage({ commit }: { commit: CommitWrite }): ReactElement {
             ? 'mobileSettings.about.licenseArtifactNotice'
             : 'mobileSettings.about.licenseArtifactValue')}
         />
-        {/* 链接标签用**文件名**而不是桌面那句「开源许可 · MIT」：后者紧挨着上面「本产物 GPLv3」
-            那一行时会读成互相打架，而它其实只是「链到哪个文件」。文件名跨语种同形，不进 locale。 */}
-        <ExternalRow id="license" url={LICENSE_URL} label="LICENSE" commit={commit} />
-        <ExternalRow id="notice" url={NOTICE_URL} label={t('settings.about.notice')} commit={commit} />
-      </SettingsGroup>
-
-      <SettingsGroup>
-        {!isIOS && <ExternalRow first id="releases" url={RELEASES_URL} label={t('settings.about.releases')} commit={commit} />}
-        <ExternalRow first={isIOS} id="issues" url={ISSUES_URL} label={t('settings.about.reportIssue')} commit={commit} />
+        <div className="m-about-actions m-about-license-actions">
+          <ExternalAction id="license" commit={commit} />
+          <ExternalAction id="notice" commit={commit} />
+        </div>
       </SettingsGroup>
     </>
   );

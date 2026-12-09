@@ -9,7 +9,7 @@ import type { SubscriptionConfig } from '@/contracts/types';
  *
  * 屏级呈现以移动端能力保全重设计为准；本契约仍保持纯视图边界。
  */
-import type { ProxyMode, ProxyStatus, RuleAction, ServerConfig } from '@/contracts/types';
+import type { ProxyMode, ProxyStatus, ServerConfig } from '@/contracts/types';
 import type { UnlockResult, ServiceId } from '@/contracts/unlock-detection';
 import type { TsExitWarning } from '@/domain/tailscale-exit-warning';
 import type { ExitRegionDisplay } from '@/domain/exit-flag';
@@ -122,7 +122,7 @@ export interface NodePickRow {
  * 四颗一起平铺还塞得下，但「新建」与「合并」各自要一整屏的输入，只能是换视图而不是再叠一层
  * （再叠一层就有两个背幕，系统返回键要按两次才回得到卡上）。
  */
-export type RuleSubjectView = 'menu' | 'new' | 'pick';
+export type RuleSubjectView = 'menu' | 'pick';
 
 /** 面板当前挂着的那个观测对象。`null` = 面板没开。 */
 export interface RuleSubjectVM {
@@ -139,8 +139,10 @@ export interface RuleSubjectVM {
 /** 「合并进已有规则」列表里的一行。 */
 export interface AppendTargetVM {
   readonly target: RuleAppendTarget;
+  readonly stableId?: string;
   /** 上面还有一条更靠前的启用规则会先命中它 ⇒ 追加到这条也不会生效，如实标出来。 */
   readonly shadowed: boolean;
+  readonly containsStatus?: 'added' | 'staged';
 }
 
 /** 一个服务的解锁结果 + 它的品牌元数据。 */
@@ -176,6 +178,7 @@ export interface HomeScreenViewProps {
   readonly iosSystemVpn?: ProxyStatus['iosSystemVpn'];
   readonly connState: TakeoverConnState;
   readonly node: NodeIdentity;
+  readonly iosClosingNodeLabel?: { readonly name: string; readonly protocolLabel: string };
   readonly observedTailnetDetails?: ReactNode;
   readonly onToggleConnect: () => void;
   readonly connectBlocked?: string;
@@ -302,20 +305,16 @@ export interface HomeScreenViewProps {
   readonly onRuleSubjectView: (view: RuleSubjectView) => void;
   /** 快速规则：零输入直接落一条只含该对象的规则。 */
   readonly onQuickRule: (action: 'proxy' | 'direct') => void;
-  /* 「新建规则」视图的两格草稿。 */
-  readonly newRuleAction: RuleAction;
-  readonly onNewRuleAction: (action: RuleAction) => void;
-  readonly newRuleRemarks: string;
-  readonly onNewRuleRemarks: (remarks: string) => void;
-  /** 备注留空时**真正会落盘**的那一句（已本地化）。呈现层拿它当占位符 —— 占位符与落盘值同源，
-      否则输入框里灰着一句、存进去的是另一句。 */
-  readonly ruleRemarksHint: string;
-  readonly onCreateRule: () => void;
+  /** Open the shared route-rule form with the observed subject prefilled. */
+  readonly onOpenNewRule: () => void;
+  readonly newRuleEditorOpen?: boolean;
   /* 「合并进已有规则」视图。 */
   readonly appendQuery: string;
   readonly onAppendQuery: (query: string) => void;
   readonly appendTargets: readonly AppendTargetVM[];
   readonly onAppendToRule: (target: RuleAppendTarget) => void;
+  readonly appendBusy?: boolean;
+  readonly appendReceipt?: string | null;
   /** 三张卡共用的合计 = 它们各自展示的部分之和（`globalRules` 第 3 条）。 */
   readonly windowBytes: number;
   readonly windowConnections: number;

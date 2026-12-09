@@ -100,7 +100,7 @@ function App(){
   unlock:[],unlockCheckedLabel:'common.relJustNow',unlockRunning:false,unlockDetailId:null,onOpenUnlockDetail:noop,onCloseUnlockDetail:noop,
   samples:[],composition:[],ruleHits:[],hosts:[],hostsMasked:false,hostQuery:'',onHostQuery:noop,
   ruleSubject:null,ruleSubjectView:'menu',onOpenRuleSubject:noop,onCloseRuleSubject:noop,onRuleSubjectView:noop,onQuickRule:noop,
-  newRuleAction:'proxy',onNewRuleAction:noop,newRuleRemarks:'',onNewRuleRemarks:noop,ruleRemarksHint:'home.ruleRemarks',onCreateRule:noop,
+  onOpenNewRule:noop,
   appendQuery:'',onAppendQuery:noop,appendTargets:[],onAppendToRule:noop,
   windowBytes:0,windowConnections:0,kernelConnections:0};
  return <MobileShell active="home" onSelect={noop}><HomeScreenView {...props}/></MobileShell>;
@@ -298,6 +298,40 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     await sort.click();
     expect(await ids()).toEqual(nameOrder);
     await page.close();
+  },30_000);
+  it('reuses the shared neutral paint for the latency control in both themes and keeps its state', async () => {
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    try {
+      await page.goto(origin + '/__picker-speed');
+      const sort = page.locator('.h-picker-sort');
+      await sort.waitFor();
+      await page.evaluate(() => {
+        const ref = document.createElement('button');
+        ref.className = 'm-settings-btn';
+        ref.id = 'neutral-paint-reference';
+        document.querySelector('.m-shell')!.append(ref);
+      });
+      const paint = (selector: string) => page.locator(selector).evaluate(el => {
+        const p = getComputedStyle(el, '::before');
+        return [p.backgroundColor, p.borderTopColor, p.boxShadow, getComputedStyle(el).color];
+      });
+      for (const theme of ['light','dark']) {
+        await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+        const ref = await paint('#neutral-paint-reference');
+        const before = await paint('.h-picker-sort');
+        expect(before.slice(0,3)).toEqual(ref.slice(0,3));
+        expect(before[0]).toBe(theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(25, 35, 46)');
+        await sort.focus();
+        await sort.press('Space');
+        expect(await sort.getAttribute('aria-checked')).toBe('true');
+        const selected = await paint('.h-picker-sort');
+        expect(selected[0]).toBe(before[0]);
+        expect(selected[2]).toBe(before[2]);
+        expect(selected[3]).not.toBe(before[3]);
+        await sort.press('Space');
+        expect(await sort.getAttribute('aria-checked')).toBe('false');
+      }
+    } finally { await page.close(); }
   },30_000);
   it('keeps the heading and search reachable while a long picker list scrolls on all mobile widths and themes',async()=>{
     for (const width of [320,390,768]) for (const theme of ['light','dark']) {
@@ -505,7 +539,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.raw,n.speeds,n.mainStarts,n.mainStops];})).toEqual([[],[],0,0]);
       await page.evaluate(()=>{const n=(window as any).__networkTest;n.setStatus({running:true,mainGeneration:7,startTime:123});n.finish(null,'targetTimedOut');});
       await page.locator('[data-write-error="network-check"]').waitFor();
-      expect(await page.locator('[data-write-error="network-check"]').innerText()).toContain('服务可用性未能检测');
+      const partialFailure = await page.locator('[data-write-error="network-check"]').innerText();
+      expect(partialFailure).toContain('服务可用性未能检测');
+      expect(partialFailure).not.toContain('targetTimedOut');
       expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.state().ipInfo.revision,n.speeds,n.cancels,n.mainStops];})).toEqual([5,[],[],0]);
       await page.evaluate(()=>{const n=(window as any).__networkTest;
         n.setStatus({running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:{serverId:'node-a',epoch:'restored-session'}});

@@ -283,10 +283,7 @@ for (const mobile of [false, true]) {
     } else {
       await page.getByRole('button', { name: 'Back to App', exact: true }).click();
       await page.getByRole('navigation').getByRole('button', { name: 'Network Profiles', exact: true }).click();
-      const header = page.getByRole('main').locator('.phead').filter({
-        has: page.getByRole('heading', { level: 1, name: /^Network Profiles\b/ }),
-      });
-      await header.getByRole('button', { name: 'Add', exact: true }).click();
+      await page.getByRole('main').getByRole('button', { name: 'New Profile', exact: true }).click();
     }
     const profile = page.getByRole('dialog', { name: 'New Network Profile' });
     const addRow = profile.getByRole('button', { name: 'Add', exact: true }).first();
@@ -431,20 +428,25 @@ test('unsupported state uses compact warning, spaced actions, original diagnosti
   await page.screenshot({ path: info.outputPath('core-warning-dark.png') });
 });
 
-test('natural default order and sticky locate clear filters and reveal the selected deep batch', async ({ page }, info) => {
+test('natural default order and docked locate clear filters and reveal the selected deep batch', async ({ page }, info) => {
   await open(page);
   await page.evaluate(() => window.__uiLayoutHarness.main('nodes'));
   await expect(page.locator('.nd-card').first()).toBeVisible();
   await expect(page.locator('.nd-card .nd-name').nth(0)).toHaveText('JP01');
   await expect(page.locator('.nd-card .nd-name').nth(1)).toHaveText('JP01-H3');
   await expect(page.locator('.nd-card .nd-name').nth(2)).toHaveText('Jp01-MASQUE');
-  const locate = page.getByRole('button', { name: '定位当前', exact: true });
+  const actions = page.locator('.floating-action-dock');
+  const launcher = actions.getByRole('button', { name: '展开快捷操作', exact: true });
+  const locate = actions.getByRole('button', { name: '清除筛选并定位当前节点', exact: true });
+  await expect(launcher).toBeInViewport();
+  const initialDock = await launcher.boundingBox();
+  await launcher.click();
   await expect(locate).toBeEnabled();
-  const search = page.locator('.node-toolbar input');
+  const search = actions.getByRole('searchbox');
   await search.fill('no-such-fixture-node');
   await expect(page.locator('.nd-card')).toHaveCount(0);
   await locate.click();
-  await expect(search).toHaveValue('');
+  await expect(launcher).toHaveAttribute('aria-expanded', 'false');
   const target = page.locator('[data-node-id="layout-180"]');
   await expect(target).toBeVisible();
   await expect(target).toBeFocused();
@@ -458,13 +460,12 @@ test('natural default order and sticky locate clear filters and reveal the selec
   expect(rect!.y).toBeGreaterThanOrEqual(0);
   expect(rect!.y).toBeLessThan(page.viewportSize()!.height);
   expect(await page.locator('.nd-card').count()).toBeLessThan(320);
-  const position = await page.locator('.node-toolbar').evaluate(el => {
-    const parent=el.closest('.main-scroll')!.getBoundingClientRect();
-    return { top:el.getBoundingClientRect().top,parentTop:parent.top,position:getComputedStyle(el).position };
-  });
-  expect(position.position).toBe('sticky');
-  expect(position.top).toBeGreaterThanOrEqual(position.parentTop - 1);
-  // A second locate still works after the first highlight has ended.
+  await expect(launcher).toBeInViewport();
+  const scrolledDock = await launcher.boundingBox();
+  expect(scrolledDock!.y).toBeCloseTo(initialDock!.y, 0);
+  // The dock remains reachable after scrolling to the deeply batched target.
+  await launcher.click();
+  await expect(search).toHaveValue('');
   await locate.click();
   await expect(target).toBeFocused();
   await expect.poll(async () => {
@@ -480,17 +481,21 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
   await open(page);
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => { document.documentElement.dataset.theme=theme; }, theme);
-    for (const screen of ['home','nodes','rules','dnsrules','apppolicy','resources','connections','logs']) {
+    const mainScreens = {
+      home: '#s-home', nodes: '#s-nodes', rules: '#s-rules', dnsrules: '#s-dns-rules',
+      apppolicy: '#s-apppolicy', resources: '#s-resources', connections: '#s-connections', logs: '#s-logs',
+    };
+    for (const [screen, root] of Object.entries(mainScreens)) {
       await page.evaluate(screen => window.__uiLayoutHarness.main(screen), screen);
       await expect(page.locator('.statusbar')).toBeVisible();
-      await expect(page.locator('.main-scroll h1').first()).toBeVisible();
+      await expect(page.locator('.main-scroll').locator(root), screen).toBeVisible();
       if (screen === 'home') {
         const power = page.locator('#connect-btn');
         await expect(power).toBeEnabled();
         const [connected, hovered, foreground] = await power.evaluate(button => {
           const swatch = button.appendChild(document.createElement('span'));
-          const colors = ['--aurora', '--aurora-hi', '--on-flow'].map(token => {
-            swatch.style.color = `hsl(var(${token}))`;
+          const colors = ['hsl(var(--ok-weak))', 'hsl(var(--ok)/.16)', 'hsl(var(--ok))'].map(color => {
+            swatch.style.color = color;
             return getComputedStyle(swatch).color;
           });
           swatch.remove();
@@ -505,19 +510,28 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
         await expect(power).toHaveCSS('background-color', hovered!);
         await page.mouse.move(0, 0);
         // Hovering one ribbon lights only its target's path, and the highlight clears over empty canvas.
-        const links = page.locator('#topo-card .sankey .link');
+        const topology = page.locator('#topo-card .sankey');
+        await topology.scrollIntoViewIfNeeded();
+        const links = topology.locator('.link');
         await expect(links.first()).toBeAttached();
         const onRibbon = await links.first().evaluate((path: SVGPathElement) => {
+          // Mouse coordinates land on integer CSS pixels; a point on the SVG outline can miss its fill.
           for (let f = 0.5; f > 0; f -= 0.05) {
             const p = path.getPointAtLength(path.getTotalLength() * f).matrixTransform(path.getScreenCTM()!);
-            if (document.elementFromPoint(p.x, p.y) === path) return { x: p.x, y: p.y };
+            const x = Math.round(p.x);
+            const y = Math.round(p.y);
+            for (const dx of [-2, -1, 0, 1, 2]) {
+              for (const dy of [-2, -1, 0, 1, 2]) {
+                if (document.elementFromPoint(x + dx, y + dy) === path) return { x: x + dx, y: y + dy };
+              }
+            }
           }
           return null;
         });
         expect(onRibbon).not.toBeNull();
         await page.mouse.move(onRibbon!.x, onRibbon!.y);
         await expect(page.locator('#topo-card .sankey .link.hl')).toHaveCount(2);
-        const canvas = (await page.locator('#topo-card .sankey').boundingBox())!;
+        const canvas = (await topology.boundingBox())!;
         await page.mouse.move(canvas.x + 2, canvas.y + 2);
         await expect(page.locator('#topo-card .sankey .link.hl')).toHaveCount(0);
         await page.mouse.move(0, 0);
@@ -525,24 +539,48 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
         await expect(power).toHaveAttribute('aria-pressed', 'false');
       }
       if (screen === 'apppolicy' && theme === 'light') {
-        const actions = page.locator('#s-apppolicy .phead .acts');
+        const actions = page.locator('.floating-action-dock');
+        const launcher = actions.getByRole('button', { name: '展开快捷操作', exact: true });
+        await launcher.click();
         const master = actions.getByRole('switch');
         const checked = await master.getAttribute('aria-checked');
         expect(checked).toMatch(/^(true|false)$/);
-        const add = actions.getByRole('button', { name: '添加自定义应用', exact: true });
-        await expect(add).toHaveText('添加');
-        await expect(page.getByRole('button', { name: '添加自定义应用', exact: true })).toHaveCount(1);
+        const add = actions.getByRole('button', { name: '添加应用', exact: true });
+        await expect(add).toHaveText('添加应用');
+        await expect(page.getByRole('button', { name: '添加应用', exact: true })).toHaveCount(1);
         await add.click();
         const form = page.getByRole('dialog', { name: '添加自定义应用', exact: true });
         await form.getByRole('button', { name: '关闭', exact: true }).click();
         await expect(form).toBeHidden();
+        await expect(launcher).toHaveAttribute('aria-expanded', 'false');
+        await launcher.click();
         await expect(master).toHaveAttribute('aria-checked', checked!);
+        await actions.getByRole('button', { name: '收起快捷操作', exact: true }).click();
+      }
+      if (screen === 'logs') {
+        const launcher = page.getByRole('button', { name: '展开快捷操作', exact: true });
+        await launcher.click();
+        const level = page.getByRole('button', { name: '日志显示级别', exact: true });
+        await level.press('Enter');
+        const list = page.getByRole('listbox');
+        await expect(list.getByRole('option')).toHaveCount(5);
+        await expect.poll(async () => {
+          const trigger = await level.boundingBox();
+          const menu = await list.boundingBox();
+          if (!trigger || !menu) return null;
+          return Math.max(menu.y - trigger.y - trigger.height, trigger.y - menu.y - menu.height);
+        }).toBeCloseTo(5, 1);
+        await page.keyboard.press('Escape');
+        await expect(list).toBeHidden();
+        await expect(level).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(launcher).toHaveAttribute('aria-expanded', 'false');
       }
       await page.screenshot({ path: info.outputPath(`${theme}-main-${screen}.png`) });
     }
     for (const screen of ['general','display','network','dns','tun','update','backup','helper','about']) {
       await page.evaluate(screen => window.__uiLayoutHarness.settings(screen), screen);
-      await expect(page.locator('.main-scroll h1').first()).toBeVisible();
+      await expect(page.locator(`.main-scroll [data-sec="${screen}"]`), screen).toBeVisible();
       await page.screenshot({ path: info.outputPath(`${theme}-settings-${screen}.png`) });
     }
     await page.evaluate(() => window.__uiLayoutHarness.settings('update'));
@@ -551,6 +589,7 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
   }
   await page.setViewportSize({ width:1024,height:768 });
   await page.evaluate(() => window.__uiLayoutHarness.language('fa'));
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('#core-info-card')).toBeVisible();
   const overflow=await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
@@ -562,14 +601,19 @@ test('all desktop screens retain their layout across light/dark and RTL with no 
 test('locate uses the actual running identity and keeps unknown/Auto exits disabled', async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.__uiLayoutHarness.main('nodes'));
-  const locate = page.getByRole('button', { name: '定位当前', exact: true });
+  const actions = page.locator('.floating-action-dock');
+  const launcher = actions.getByRole('button', { name: '展开快捷操作', exact: true });
+  const locate = actions.getByRole('button', { name: '清除筛选并定位当前节点', exact: true });
   await expect(page.locator('[data-node-id="layout-190"]')).toHaveCount(0);
   await page.evaluate(() => window.__uiLayoutHarness.exitIdentity(true, 'layout-190', 'layout-180'));
-  const search = page.locator('.node-toolbar input');
+  await launcher.click();
+  const search = actions.getByRole('searchbox');
   await search.fill('no-such-fixture-node');
   await locate.click();
-  await expect(search).toHaveValue('');
   await expect(page.locator('[data-node-id="layout-190"]')).toBeFocused();
+  await expect(launcher).toHaveAttribute('aria-expanded', 'false');
+  await launcher.click();
+  await expect(search).toHaveValue('');
   expect(await page.evaluate(() => window.__uiLayoutHarness.selection())).toBe('layout-180');
   await page.evaluate(() => window.__uiLayoutHarness.exitIdentity(true, null, 'layout-180'));
   await expect(locate).toBeDisabled();
@@ -579,6 +623,7 @@ test('locate uses the actual running identity and keeps unknown/Auto exits disab
   await locate.click();
   await expect(page.locator('[data-node-id="layout-180"]')).toBeFocused();
   await page.evaluate(() => window.__uiLayoutHarness.exitIdentity(false, null, 'layout-180', true));
+  await launcher.click();
   await expect(locate).toBeDisabled();
   expect(await page.evaluate(() => window.__uiLayoutHarness.selection())).toBe('layout-180');
 });
@@ -629,24 +674,51 @@ test.describe('built mobile layout', () => {
       await page.evaluate(scale => document.documentElement.style.setProperty('--font-scale', String(scale)), fontScale);
       await expectMobileViewport(page, width, fontScale, ['.m-scroll']);
 
-      for (const label of ['节点', '分流', '活动', '设置']) {
+      for (const label of ['节点', '分流', '连接', '设置']) {
         await test.step(label, async () => {
-          const tab = nav.filter({ hasText: label });
+          const tab = page.locator('.m-nav').getByRole('button', { name: label, exact: true });
           await tab.click();
           await expect(tab).toHaveAttribute('aria-current', 'page');
           const selectors = label === '节点' ? ['.m-scroll', '.mn-segs'] : ['.m-scroll'];
           await expectMobileViewport(page, width, fontScale, selectors);
           if (label === '节点') {
-            await page.locator('.mn-seg-label').first().evaluate(el => { el.textContent = 'very_long_subscription_name_without_breaks_'.repeat(30); });
-            expect(await page.locator('.mn-segs').evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(1);
+            const longName = 'very_long_subscription_name_without_breaks_'.repeat(30);
+            const group = page.locator('.mn-segs > button').first();
+            const groupLabel = group.locator('.mn-seg-label');
+            await groupLabel.evaluate((element, value) => { element.textContent = value; }, longName);
+            await expect(group).toHaveAccessibleName(new RegExp('^' + longName));
+            await expect(groupLabel).toHaveCSS('text-overflow', 'ellipsis');
+            await expect(groupLabel).toHaveCSS('overflow-x', 'hidden');
+            const labelWidth = await groupLabel.evaluate(el => ({
+              visible: el.clientWidth, overflow: el.scrollWidth - el.clientWidth,
+            }));
+            expect(labelWidth.visible).toBeGreaterThan(0);
+            expect(labelWidth.overflow).toBeGreaterThan(1);
+            await expectMobileViewport(page, width, fontScale, selectors);
+          }
+          if (label === '连接') {
+            const activity = page.getByRole('tablist', { name: '连接', exact: true })
+              .getByRole('tab', { name: '活动', exact: true });
+            await activity.click();
+            await expect(activity).toHaveAttribute('aria-selected', 'true');
+            await expect(page.locator('.mc-body[data-segment="active"]')).toBeVisible();
             await expectMobileViewport(page, width, fontScale, selectors);
           }
         });
       }
 
-      await nav.filter({ hasText: '节点' }).click();
-      await page.locator('.mn-act.primary').click();
-      await page.locator('.mn-sheet-btn').filter({ hasText: '添加组网接入' }).click();
+      await page.locator('.m-nav').getByRole('button', { name: '节点', exact: true }).click();
+      const add = page.getByRole('button', { name: '添加', exact: true });
+      const launcher = page.getByRole('button', { name: '展开快捷操作', exact: true });
+      await expect(launcher).toBeVisible();
+      await expect(add).toHaveCount(0);
+      await launcher.click();
+      await expect(page.locator('.floating-actions-panel[data-expanded="true"]')).toBeVisible();
+      await add.click();
+      const addCard = page.getByRole('dialog', { name: '添加', exact: true });
+      await addCard.getByRole('button', { name: '添加组网接入', exact: true }).click();
+      await expect(addCard).toBeHidden();
+      await expect(page.locator('.floating-actions-panel[data-expanded="true"]')).toHaveCount(0);
       await page.locator('.m-info-summary').first().evaluate(el => { el.textContent = '一个很长且没有空格的提示示例'.repeat(12); });
       const form = ['.m-form-panel', '.m-form-body'];
       await expectMobileViewport(page, width, fontScale, form);

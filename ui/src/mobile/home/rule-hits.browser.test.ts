@@ -14,7 +14,7 @@ import { FormSheet } from '/src/mobile/forms/FormSheet';
 import { MobileSelect } from '/src/mobile/MobileSelect';
 import { dismissTop } from '/src/mobile/back-stack';
 import { api } from '/src/ipc/api-client';
-import i18n, { i18nReady } from '/src/i18n';
+import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
@@ -28,7 +28,7 @@ const hits=Array.from({length:30},(_,index)=>({key:'named:规则 '+index,rule:'�
 hits.push({key:'policy:direct',rule:'direct',kind:'policy',policy:'direct',count:2});
 const outbounds=[{key:'Proxy',bytes:50},{key:'Direct',bytes:30},{key:'Relay',bytes:15},
  {key:'Tailnet',bytes:5},{key:'Block',bytes:0}, ...Array.from({length:12},(_,i)=>({key:'Additional '+i,bytes:0}))];
-const fixture=window.__ruleHits={back:dismissTop,picked:null};
+const fixture=window.__ruleHits={back:dismissTop,picked:null,selectLanguage:syncLanguageChoice};
 const iosActions = location.search === '?ios-actions';
 if (iosActions) {
  document.documentElement.dataset.mobileOs = 'ios';
@@ -65,7 +65,7 @@ function App(){
   ruleSubject:subject&&{subject:{type:'domain',value:subject},coveringName:null},ruleSubjectView,
   onOpenRuleSubject:value=>{setRuleSubjectView('menu');setSubject(value);},onCloseRuleSubject:()=>setSubject(null),
   onRuleSubjectView:setRuleSubjectView,onQuickRule:noop,
-  newRuleAction:'proxy',onNewRuleAction:noop,newRuleRemarks:'',onNewRuleRemarks:noop,ruleRemarksHint:'',onCreateRule:noop,
+  onOpenNewRule:noop,
   appendQuery:'',onAppendQuery:noop,appendTargets:[],onAppendToRule:noop,
   windowBytes:composition.reduce((sum,row)=>sum+row.bytes,0),windowConnections:ruleHits.reduce((sum,hit)=>sum+hit.count,0),kernelConnections:0,
   onOpenRuleHit:hit=>fixture.picked=hit};
@@ -145,6 +145,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     } finally { await page.close(); }
   }, 30_000);
 
+  it('formats outbound shares in the selected App language even under an English WebView', async () => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(origin + '/__rule-hits');
+      const card = page.locator('[data-home-card="traffic-composition"]');
+      const trigger = card.locator('.h-outbounds-all');
+      await trigger.waitFor();
+      await page.evaluate(() => (window as any).__ruleHits.setComposition([
+        { key: 'First', bytes: 1 }, { key: 'Remaining', bytes: 7 },
+      ]));
+      await trigger.click();
+      const detail = page.locator('.h-outbounds-sheet');
+      await detail.waitFor();
+      for (const language of ['en-US', 'ru', 'fa', 'zh-TW', 'zh-CN']) {
+        const expected = await page.evaluate(language => {
+          (window as any).__ruleHits.selectLanguage(language);
+          return new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 }).format(0.125);
+        }, language);
+        await page.locator(`html[lang="${language}"]`).waitFor();
+        await expect.poll(() => card.locator('.h-legendshare').first().textContent(), {timeout: 1800}).toBe(expected);
+        await expect.poll(() => detail.locator('.h-legendshare').first().textContent(), {timeout: 1800}).toBe(expected);
+      }
+      await page.keyboard.press('Escape');
+      await detail.waitFor({ state: 'detached' });
+      expect(await trigger.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('all rules remain reachable while the overview keeps a horizontal row of labeled charts', async () => {
     for (const [width, scale] of [[320,1],[390,1],[1040,1],[320,2]]) {
       const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true }); await page.goto(origin+'/__rule-hits');
@@ -157,38 +187,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       const name = (await cell.locator('.h-ringname').boundingBox())!;
       expect(name.y).toBeGreaterThanOrEqual(chart.y + chart.height);
       expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-      const policy = page.locator('[data-home-card="mode-chips"]');
-      const group = policy.getByRole('group', { name: '分流策略' });
-      const title = (await policy.getByText('分流策略', { exact: true }).boundingBox())!;
-      const choices = (await group.boundingBox())!;
-      const nodeHeading = (await page.locator('.h-control-panel .h-nodetop').boundingBox())!;
-      const insideRight = await policy.evaluate(el => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
-      expect(Math.abs(title.x - nodeHeading.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(insideRight - choices.x - choices.width)).toBeLessThanOrEqual(1);
-      expect(title.x + title.width).toBeLessThanOrEqual(choices.x);
-      if (scale === 1) expect(Math.abs(title.y + title.height / 2 - choices.y - choices.height / 2)).toBeLessThanOrEqual(1);
-      if (width === 1040) {
-        const panel = (await page.locator('.h-control-panel').boundingBox())!;
-        const node = (await page.locator('[data-home-card="node-status-card"]').boundingBox())!;
-        const above = choices.y - (node.y + node.height), below = panel.y + panel.height - (choices.y + choices.height);
-        expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
-      }
-      const buttons = group.getByRole('button');
-      expect(await buttons.allTextContents()).toEqual(['智能', '全局', '直连']);
-      if (scale === 1) expect(await buttons.evaluateAll(els => new Set(els.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
-      const pressed = group.locator('button[aria-pressed="true"]');
-      expect(await pressed.allTextContents()).toEqual(['智能']);
-      for (const label of ['全局', '直连', '智能']) {
-        const choice = group.getByRole('button', { name: label, exact: true });
-        const bounds = (await choice.boundingBox())!;
-        expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44);
-        await choice.tap({ position: { x: 4, y: 4 } });
-        expect(await pressed.allTextContents()).toEqual([label]);
-        expect(await buttons.evaluateAll(els => els.filter(el => {
-          const style = getComputedStyle(el);
-          return style.borderBottomWidth === '2px' && style.borderBottomStyle === 'solid' && style.borderBottomColor !== 'rgba(0, 0, 0, 0)';
-        }).map(el => el.textContent))).toEqual([label]);
-      }
       await page.locator('.h-rulehits-all').click();
       const sheet = page.locator('.h-rulehits-sheet'), body = sheet.locator('.h-rulehits-body');
       await sheet.waitFor(); expect(await sheet.locator('.h-ringcell').count()).toBe(31);
@@ -206,7 +204,55 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     }
   }, 30_000);
 
-  it('hidden scrollbar chrome leaves page, horizontal/vertical tracks, body portals and textarea scrolling intact', async () => {
+  it('exposes the routing options in the floating dock without a duplicate card', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__rule-hits');
+      const trigger = page.getByRole('button', { name: '分流策略', exact: true });
+      await trigger.waitFor();
+      expect(await page.locator('[data-home-card="mode-chips"]').count()).toBe(0);
+      const group = page.getByRole('group', { name: '分流策略' });
+      for (const [previous, next] of [['智能', '全局'], ['全局', '直连'], ['直连', '智能']]) {
+        if (!(await group.isVisible())) await trigger.tap();
+        await group.waitFor();
+        expect(await group.getByRole('button').allTextContents()).toEqual(['智能', '全局', '直连']);
+        expect(await group.getByRole('button', { name: previous, exact: true }).getAttribute('aria-pressed')).toBe('true');
+        await group.getByRole('button', { name: next, exact: true }).tap();
+      }
+      if (!(await group.isVisible())) await trigger.tap();
+      await group.waitFor();
+      expect(await group.getByRole('button', { name: '智能', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps only complete rule-hit tiles as the content width changes', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__rule-hits');
+      const track = page.locator('.h-rings');
+      await track.waitFor();
+      for (const [width, height, fontSize] of [[390, 844, 16], [320, 640, 32], [667, 390, 16], [844, 390, 16]]) {
+        await page.setViewportSize({ width, height });
+        await track.evaluate((el, size) => { el.ownerDocument.documentElement.style.fontSize = `${size}px`; }, fontSize);
+        await expect.poll(() => track.evaluate((el, min) => {
+          const rect = el.getBoundingClientRect();
+          const gap = parseFloat(getComputedStyle(el).columnGap);
+          const fits = Math.min(4, Math.max(1, Math.floor((el.clientWidth + gap) / (min + gap))));
+          const tiles = Array.from(el.children, tile => tile.getBoundingClientRect());
+          return tiles.length === fits && tiles.every(tile =>
+            tile.x >= rect.x - 0.5 && tile.right <= rect.right + 0.5 && tile.y === tiles[0]?.y);
+        }, 4 * fontSize)).toBe(true);
+      }
+      await track.getByRole('button', { name: '规则 0 · 1', exact: true }).click();
+      expect(await page.evaluate(() => (window as any).__ruleHits.picked)).toEqual({ key: 'named:规则 0', label: '规则 0' });
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('hidden scrollbar chrome leaves page, vertical tracks, body portals and textarea scrolling intact', async () => {
     const page=await browser.newPage({viewport:{width:390,height:844}}); await page.goto(origin+'/__rule-hits');
     const track=page.locator('.h-rings'), scroller=page.locator('.m-scroll'); await track.waitFor();
     const hidden=async(selector:string)=>{
@@ -216,8 +262,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     await hidden('.m-scroll'); await hidden('.h-rings');
     await scroller.hover({position:{x:5,y:15}}); await page.mouse.wheel(0,300);
     await page.waitForFunction(()=>document.querySelector('.m-scroll')!.scrollTop>0);
-    await track.hover(); await page.mouse.wheel(350,0);
-    await page.waitForFunction(()=>document.querySelector('.h-rings')!.scrollLeft>0);
+    expect(await track.evaluate(el => el.scrollWidth)).toBe(await track.evaluate(el => el.clientWidth));
     await page.locator('.h-rulehits-all').click(); await hidden('.h-rulehits-body');
     const body=page.locator('.h-rulehits-body'); await body.hover(); await page.mouse.wheel(0,10000);
     await page.waitForFunction(()=>{const el=document.querySelector('.h-rulehits-body')!;return el.scrollTop+el.clientHeight>=el.scrollHeight-1;});
@@ -264,17 +309,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     await page.close();
   },30_000);
 
-  it('uses the native top-layer action for Home sheets, with Web and focus fallback', async () => {
+  it('keeps Home sheet Close in the heading and hands nested Back to UIKit', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     try {
       await page.goto(origin + '/__rule-hits?ios-actions');
-      const request = (after = '', label?: string, kind: 'close' | 'back' = 'close') => page.waitForFunction(({ after, label, kind }) => {
+      const request = (after = '', label?: string, kind: 'back' = 'back') => page.waitForFunction(({ after, label, kind }) => {
         const action = (window as any).__ruleHits.pageAction;
         return action && action.id !== after && action.items[0]?.kind === kind &&
           (label === undefined || action.items[0].label === label) && action;
       }, { after, label, kind }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const close = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
       const back = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'back'), id);
       const rotate = async (side: 'left' | 'unspecified') => {
         const { width, height } = side === 'left' ? { width: 678, height: 466 } : { width: 466, height: 678 };
@@ -288,124 +332,88 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
       };
       const service = page.getByRole('button', { name: /^Netflix:/ });
       const detail = page.getByRole('dialog', { name: 'Netflix', exact: true });
+      const webClose = async (dialog: typeof detail, name = '关闭') => {
+        const control = dialog.getByRole('button', { name, exact: true });
+        await control.waitFor();
+        expect(await control.evaluate(el => el.closest('[data-ios-page-action-native]') === null)).toBe(true);
+        await control.click();
+        await dialog.waitFor({ state: 'detached' });
+      };
       await service.click();
-      const serviceAction = await request();
-      expect(await detail.getByRole('button', { name: '关闭' }).count()).toBe(1);
-      expect(await present(serviceAction.id)).toBe(true);
-      expect(await detail.getByRole('button', { name: '关闭' }).count()).toBe(0);
-      await close(serviceAction.id);
-      await detail.waitFor({ state: 'detached' });
+      await webClose(detail);
       expect(await service.evaluate(button => button === document.activeElement)).toBe(true);
 
       const outbounds = page.locator('.h-outbounds-all');
       const sheet = page.locator('.h-outbounds-sheet');
       await outbounds.click();
-      const outboundAction = await request(serviceAction.id);
-      expect(await present(outboundAction.id)).toBe(true);
-      expect(await present(serviceAction.id)).toBe(false);
-      await close(serviceAction.id);
-      expect(await sheet.isVisible()).toBe(true);
       await page.evaluate(() => (window as any).__ruleHits.openForm());
       const form = page.getByRole('dialog', { name: 'Scroll fixture' });
-      const formAction = await request(outboundAction.id);
       expect(await form.getAttribute('data-compact')).toBe('');
-      expect(await present(outboundAction.id)).toBe(false);
-      expect(await present(formAction.id)).toBe(true);
       await page.evaluate(() => (window as any).__ruleHits.back());
       await form.waitFor({ state: 'detached' });
-      const resumed = await request(formAction.id);
-      expect(await present(resumed.id)).toBe(true);
-      await close(resumed.id);
-      await sheet.waitFor({ state: 'detached' });
+      await webClose(sheet);
       expect(await outbounds.evaluate(button => button === document.activeElement)).toBe(true);
 
       const node = page.locator('.h-nodelead');
       await node.click();
-      const nodes = await request(resumed.id, '关闭');
-      expect(await present(nodes.id)).toBe(true);
-      await close(nodes.id);
-      await page.getByRole('dialog', { name: '节点列表', exact: true }).waitFor({ state: 'detached' });
+      await webClose(page.getByRole('dialog', { name: '节点列表', exact: true }));
       expect(await node.evaluate(el => el === document.activeElement)).toBe(true);
 
       await page.locator('.h-rulehits-all').click();
-      const rules = await request(nodes.id, '关闭');
-      expect(await present(rules.id)).toBe(true);
-      await close(rules.id);
-      await page.locator('.h-rulehits-sheet').waitFor({ state: 'detached' });
+      await webClose(page.locator('.h-rulehits-sheet'));
 
       await page.locator('[data-home-card="host-traffic-top"] [aria-haspopup="dialog"]').click();
-      const rankClose = await request(rules.id, '关闭');
-      expect(await present(rankClose.id)).toBe(true);
       const ranking = page.getByRole('dialog', { name: '流量 TOP', exact: true });
       const host = ranking.getByRole('button', { name: /host-49\.example/ });
       await host.click();
       const subject = page.getByRole('dialog', { name: 'host-49.example', exact: true });
-      let menu = await request(rankClose.id, '返回', 'back');
-      for (const [button, title] of [['新建规则', '新建规则'], ['加入已有规则…', '加入已有规则']]) {
-        expect(await present(menu.id)).toBe(true);
-        await subject.getByRole('button', { name: button, exact: true }).click();
-        expect(await present(menu.id)).toBe(false);
-        await back(menu.id);
-        expect(await subject.locator('.h-sheettitle').innerText()).toBe(title);
-        const child = await request(menu.id, '返回', 'back');
-        expect(await present(child.id)).toBe(true);
-        expect(await subject.locator('.h-sheetclose').evaluate(el => el.getClientRects().length)).toBe(0);
-        await back(child.id);
-        await subject.getByRole('button', { name: button, exact: true }).waitFor();
-        menu = await request(child.id, '返回', 'back');
-      }
+      const menu = await request('', '返回');
       expect(await present(menu.id)).toBe(true);
+      await subject.getByRole('button', { name: '加入已有规则…', exact: true }).click();
+      expect(await present(menu.id)).toBe(false);
       await back(menu.id);
+      expect(await subject.locator('.h-sheettitle').innerText()).toBe('加入已有规则');
+      const child = await request(menu.id, '返回');
+      expect(await present(child.id)).toBe(true);
+      expect(await subject.locator('.h-sheetclose').evaluate(el => el.getClientRects().length)).toBe(0);
+      await back(child.id);
+      await subject.getByRole('button', { name: '加入已有规则…', exact: true }).waitFor();
+      const resumed = await request(child.id, '返回');
+      expect(await present(resumed.id)).toBe(true);
+      await back(resumed.id);
       await ranking.waitFor();
       await expect.poll(() => host.evaluate(el => el === document.activeElement)).toBe(true);
-      const rankAgain = await request(menu.id, '关闭');
-      expect(await present(rankAgain.id)).toBe(true);
-      await close(rankAgain.id);
-      await ranking.waitFor({ state: 'detached' });
+      await webClose(ranking);
 
       await page.evaluate(() => (window as any).__ruleHits.openForm());
-      const nestedFormAction = await request(rankAgain.id, 'Close');
-      expect(await present(nestedFormAction.id)).toBe(true);
       const draft = form.getByRole('textbox', { name: 'Scroll text' });
       const picker = form.getByRole('combobox', { name: 'Scroll choices' });
       const choices = page.getByRole('dialog', { name: 'Scroll choices' });
       await draft.fill('Unsaved form draft');
       await picker.click();
-      const pickerAction = await request(nestedFormAction.id, '关闭');
-      expect(await present(pickerAction.id)).toBe(true);
-      expect(await present(nestedFormAction.id)).toBe(false);
+      await choices.waitFor();
       await page.waitForFunction(() => document.activeElement?.matches('.m-select-panel [aria-selected="true"]'));
       for (const [key, focused] of [['Home', 'Choice 0'], ['ArrowUp', 'Choice 59'], ['ArrowDown', 'Choice 0'], ['End', 'Choice 59']]) {
         await page.keyboard.press(key);
         expect(await choices.getByRole('option', { name: focused, exact: true }).evaluate(el => el === document.activeElement)).toBe(true);
       }
-      expect(await choices.getByRole('button', { name: '关闭' }).count()).toBe(0);
-      await close(pickerAction.id);
-      await choices.waitFor({ state: 'detached' });
+      await webClose(choices);
       expect(await picker.evaluate(el => el === document.activeElement)).toBe(true);
       expect(await picker.innerText()).toContain('Choice 0');
       expect(await draft.inputValue()).toBe('Unsaved form draft');
 
       await page.evaluate(() => (window as any).__ruleHits.disableOptions());
       await picker.click();
-      const rotated = await request(pickerAction.id, '关闭');
-      expect(await present(rotated.id)).toBe(true);
+      await choices.waitFor();
       await page.waitForFunction(() => document.activeElement?.matches('.m-select-panel [role="listbox"]'));
       await page.keyboard.press('Tab');
-      expect(await choices.evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await choices.getByRole('button', { name: '关闭', exact: true }).evaluate(el => el === document.activeElement)).toBe(true);
       await rotate('unspecified');
-      const webClose = choices.getByRole('button', { name: '关闭' });
-      await webClose.waitFor();
-      await close(rotated.id);
-      expect(await choices.isVisible()).toBe(true);
-      await webClose.click();
-      await choices.waitFor({ state: 'detached' });
+      expect(await present(resumed.id)).toBe(false);
+      await webClose(choices);
       expect(await draft.inputValue()).toBe('Unsaved form draft');
       await rotate('left');
-      const formResumed = await request(rotated.id, 'Close');
-      expect(await present(formResumed.id)).toBe(true);
-      await close(formResumed.id);
-      await form.waitFor({ state: 'detached' });
+      await webClose(form, 'Close');
       await page.evaluate(() => window.dispatchEvent(new Event('polaris:ios-tab-navigation-unavailable')));
       await service.click();
       await detail.getByRole('button', { name: '关闭' }).click();

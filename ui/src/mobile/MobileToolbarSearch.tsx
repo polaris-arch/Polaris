@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDismissableLayer } from './back-stack';
 import { CloseIcon, SearchIcon } from './screens/rules/Primitives';
@@ -14,17 +14,20 @@ export function useMobileToolbarSearch(value: string, onChange: (value: string) 
     if (expanded) inputRef.current?.focus({ preventScroll: true });
   }, [expanded]);
 
-  const close = () => {
+  const reset = useCallback(() => {
     onChange('');
     setExpanded(false);
+  }, [onChange]);
+  const close = () => {
+    reset();
     triggerRef.current?.focus({ preventScroll: true });
   };
   useDismissableLayer(open, close, 'top', 'inline');
 
   return {
-    id, open, value, onChange, inputRef, triggerRef, close,
+    id, open, value, inputRef, triggerRef, close, reset,
+    onChange: (query: string) => { setExpanded(true); onChange(query); },
     toggle: () => { if (open) close(); else setExpanded(true); },
-    clear: () => { setExpanded(true); onChange(''); inputRef.current?.focus({ preventScroll: true }); },
   };
 }
 
@@ -34,14 +37,16 @@ type SearchControlProps = {
   className?: string;
 };
 
-export function MobileToolbarSearchToggle({ search, label, className }: SearchControlProps) {
+export function MobileToolbarSearchToggle({ search, label, className, showLabel = false, icon }: SearchControlProps & { showLabel?: boolean; icon?: ReactNode }) {
   const { t } = useTranslation();
+  const actionLabel = search.open ? t('common.closeSearch') : label;
   return (
     <button type="button" ref={search.triggerRef}
       className={`m-toolbar-search-toggle${className ? ` ${className}` : ''}`}
-      aria-label={search.open ? t('common.closeSearch') : label} aria-expanded={search.open} aria-controls={search.open ? search.id : undefined}
+      aria-label={actionLabel} aria-expanded={search.open} aria-controls={search.open ? search.id : undefined}
       onClick={search.toggle}>
-      {search.open ? <CloseIcon /> : <SearchIcon />}
+      {icon ?? (search.open ? <CloseIcon /> : <SearchIcon />)}
+      {showLabel && <span>{actionLabel}</span>}
     </button>
   );
 }
@@ -51,17 +56,17 @@ type SearchDataProps = {
 };
 
 type SearchInputProps = Omit<ComponentPropsWithoutRef<'input'>, 'aria-label' | 'onChange' | 'placeholder' | 'type' | 'value'> & SearchDataProps;
-type ClearButtonProps = Pick<ComponentPropsWithoutRef<'button'>, 'aria-label'> & SearchDataProps;
 
-export function MobileToolbarSearchField({ search, label, placeholder = label, className, inputProps, clearButtonProps }: SearchControlProps & {
+export function MobileToolbarSearchField({ search, label, placeholder = label, className, inputProps, bindInput }: SearchControlProps & {
   placeholder?: string;
   inputProps?: SearchInputProps;
-  clearButtonProps?: ClearButtonProps;
+  /** An owner that can move this field still updates search.inputRef. */
+  bindInput?: Ref<HTMLInputElement>;
 }) {
   if (!search.open) return null;
   return (
     <div id={search.id} className={`m-toolbar-search-field${className ? ` ${className}` : ''}`}>
-      <input enterKeyHint="search" {...inputProps} ref={search.inputRef} type="search" value={search.value} aria-label={label}
+      <input enterKeyHint="search" {...inputProps} ref={bindInput ?? search.inputRef} type="search" value={search.value} aria-label={label}
         placeholder={placeholder} data-sheet-escape="local" onChange={event => search.onChange(event.currentTarget.value)}
         onKeyDown={event => {
           inputProps?.onKeyDown?.(event);
@@ -70,12 +75,6 @@ export function MobileToolbarSearchField({ search, label, placeholder = label, c
           event.stopPropagation();
           search.close();
         }} />
-      {clearButtonProps && search.value !== '' && (
-        <button type="button" className="m-toolbar-search-clear"
-          {...clearButtonProps} onClick={search.clear}>
-          <CloseIcon />
-        </button>
-      )}
     </div>
   );
 }

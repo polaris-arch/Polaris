@@ -36,13 +36,16 @@ import '/src/mobile/mobile.css';
 import '/src/mobile/redesign.css';
 await i18nReady; await i18n.changeLanguage('en-US');
 const query = new URLSearchParams(location.search);
-if (query.get('page') === 'apps') {
+if (query.get('page') === 'apps' || query.get('page') === 'app-add') {
   await import('/src/mobile/forms/forms.css');
+}
+if (query.get('page') === 'apps') {
   if (query.has('dnsFixture')) await import('/src/mobile/screens/rules/rules-screen.css');
   await import('/src/mobile/screens/rules/rules-redesign.css');
 }
 const duoDetail = query.get('page') === 'duo-detail';
-const FormHost = duoDetail ? (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost : null;
+const startsOnRules = query.get('page') === 'apps' || query.has('dnsFixture');
+const FormHost = duoDetail || startsOnRules ? (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost : null;
 document.documentElement.dataset.mobileOs = query.get('os') ?? 'ios';
 if (duoDetail && document.documentElement.dataset.mobileOs === 'ios') {
   document.documentElement.dataset.iosLayoutSource = 'uikit-viewport';
@@ -96,7 +99,7 @@ api.systemBackup.getStatus = async () => { control.backupReads++; return false; 
 api.systemBackup.set = async value => { control.systemBackupSetting = value; };
 if (query.has('backupSwitches')) {
   api.backup.importPick = async () => ({
-    canceled: false, filePath: '/tmp/fixture.polaris-backup',
+    canceled: false, filePath: '/tmp/fixture.polaris-backup', previewDigest: 'fixture-preview-digest',
     available: ['manualNodes', 'meshRouting'], blockedCategories: ['meshRouting'],
   });
 }
@@ -112,8 +115,9 @@ updateApi.iosSource = async () => {
   if (source === 'unavailable') throw new Error('No native response');
   return { source, appStoreId: query.get('storeId') ?? undefined };
 };
-if (query.has('updateSource')) systemApi.openExternal = async url => {
+if (query.has('updateSource') || query.has('aboutLinks')) systemApi.openExternal = async url => {
   control.openedUpdateDestinations.push(url);
+  if (query.has('aboutLinks') && url.endsWith('/NOTICE')) throw new Error('Fixture rejected external URL');
 };
 updateApi.skip = version => new Promise((resolve, reject) => control.skipCalls.push({ version, resolve, reject }));
 versionApi.getInfo = async () => ({ appVersion: '1.0.0', coreVersion: '1.15.0', platform: document.documentElement.dataset.mobileOs });
@@ -256,7 +260,7 @@ await runAppUpdateCheck(async () => ({ hasUpdate: true, updateInfo: { version: '
 function App() {
   const [config, setConfig] = useState(initial);
   const [errors, setErrors] = useState({});
-  const [destination, setDestination] = useState('settings');
+  const [destination, setDestination] = useState(startsOnRules ? 'rules' : 'settings');
   const commit = useMemo(() => createCommit(setErrors, i18n.t.bind(i18n)), []);
   const update = async patch => { control.writes.push(patch); setConfig(previous => ({ ...previous, ...patch })); };
   const mode = query.get('page');
@@ -267,9 +271,7 @@ function App() {
     : mode === 'desktop-wifi' ? <><NetworkProfilesScreen /><DialogHost /></>
     : mode === 'root' ? <MobileSettingsScreen />
     : mode === 'app-add' ? <AppAddPanel instanceId="fixture-app" />
-    : mode === 'apps' ? (query.has('dnsFixture')
-      ? <MobileShell active="rules" onSelect={() => {}}><MobileRulesScreen /></MobileShell>
-      : <MobileRulesScreen />) : mode === 'backup'
+    : mode === 'backup'
     ? <BackupPage commit={commit} /> : mode === 'about' ? <AboutPage commit={commit} /> : mode === 'update'
     ? <UpdatePage config={config} update={update} commit={commit} />
     : mode === 'display' ? <DisplayPage config={config} update={update} commit={commit} />
@@ -308,6 +310,240 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     await page.locator('[data-setting], [data-push], .m-form-layer, .mr-screen').first().waitFor();
     return page;
   }
+
+  it('uses the actual safe content width for Android continuous portrait Settings', async () => {
+    const page = await browser.newPage({ viewport: { width: 700, height: 920 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail');
+      const layout = page.locator('.ms-layout');
+      const categories = page.locator('.ms-categories');
+      const detail = page.locator('.ms-detail');
+      const split = () => layout.getAttribute('data-split');
+      await expect.poll(split).toBe('true');
+      await categories.locator('[data-push="network"]').click();
+      expect((await categories.boundingBox())!.x).toBe(12);
+      expect((await detail.boundingBox())!.x).toBe(205);
+      expect(await detail.evaluate(el => getComputedStyle(el).overflowY)).toBe('auto');
+      expect((await layout.boundingBox())!.width).toBe(676);
+      const openDetail = await detail.elementHandle();
+
+      await page.setViewportSize({ width: 695, height: 920 });
+      await expect.poll(split).toBe('false');
+      expect(await categories.isVisible()).toBe(false);
+      expect(await detail.evaluate((el, previous) => el === previous, openDetail)).toBe(true);
+
+      await page.setViewportSize({ width: 700, height: 920 });
+      await expect.poll(split).toBe('true');
+      await page.evaluate(() => document.documentElement.style.setProperty('--safe-r', '8px'));
+      await expect.poll(split).toBe('false');
+      await page.evaluate(() => document.documentElement.style.removeProperty('--safe-r'));
+      await expect.poll(split).toBe('true');
+      expect(await detail.evaluate((el, previous) => el === previous, openDetail)).toBe(true);
+
+      await page.setViewportSize({ width: 390, height: 760 });
+      await expect.poll(split).toBe('false');
+      const back = page.getByRole('button', { name: 'Back', exact: true });
+      await back.waitFor();
+      await page.keyboard.press('Escape');
+      expect(await detail.isVisible()).toBe(true);
+      await back.press('Enter');
+      await categories.waitFor();
+      const network = categories.locator('[data-push="network"]');
+      await expect.poll(() => network.evaluate(el => el === document.activeElement)).toBe(true);
+      await network.click();
+      await back.waitFor();
+      expect(await page.evaluate('window.__platformSettings.dismissTop()')).toBe(true);
+      await expect.poll(() => network.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally { await page.close(); }
+  });
+
+  it('keeps Android book Settings panes out of the hinge and the edge opposite the rail', async () => {
+    const width = 920, height = 680;
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail');
+      await page.locator('.ms-categories').waitFor();
+      await page.evaluate(({ width, height }) => {
+        const root = document.documentElement;
+        root.style.setProperty('--safe-l', '16px');
+        root.style.setProperty('--safe-r', '28px');
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width, height, left: 16, right: 28, verticalBarSide: 'unspecified',
+          reservedRegions: [{ kind: 'division', orientation: 'vertical', x: 452, y: 0, width: 16, height }],
+        } };
+        window.dispatchEvent(new Event('polaris-android-viewport-change'));
+      }, { width, height });
+      const split = page.locator('.ms-layout[data-split="true"]');
+      await split.waitFor();
+      await split.locator('[data-push="display"]').click();
+      await expect.poll(() => page.locator('.m-page').evaluate(el => {
+        const css = getComputedStyle(el);
+        return [css.paddingLeft, css.paddingRight];
+      })).toEqual(['12px', '40px']);
+      const categories = (await split.locator('.ms-categories').boundingBox())!;
+      const detail = (await split.locator('.ms-detail').boundingBox())!;
+      expect(categories.x + categories.width).toBeLessThanOrEqual(452);
+      expect(detail.x).toBeGreaterThanOrEqual(468);
+      expect(detail.x + detail.width).toBeLessThanOrEqual(width - 28);
+      expect(await split.locator('.ms-detail').evaluate(el => getComputedStyle(el).overflowY)).toBe('auto');
+    } finally { await page.close(); }
+  });
+
+  it.each(['android', 'ios'] as const)('keeps the %s landscape rail on the physical portrait-bottom edge', async (os) => {
+    const page = await browser.newPage({ viewport: { width: 667, height: 390 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=' + os + '&page=duo-detail');
+      const nav = page.locator('.m-nav');
+      const rotate = async (sequence: number, side: 'left' | 'right' | undefined, systemSide?: 'left' | 'right') => {
+        await page.evaluate(({ os, sequence, side, systemSide }) => {
+          const root = document.documentElement;
+          root.dataset.iosVerticalSizeClass = 'compact';
+          root.dataset.iosVerticalBarSide = systemSide ?? 'unspecified';
+          // Equal left/right insets and identical window bounds remove geometry as a clue.
+          const value = { width: 667, height: 390, portraitBottomSide: side,
+            verticalBarSide: systemSide ?? 'unspecified' as const, reservedRegions: [] };
+          if (os === 'ios') window.__polarisIosViewport = { sequence, value };
+          else window.__polarisAndroidViewport = { sequence, value };
+          window.dispatchEvent(new Event('polaris-' + os + '-viewport-change'));
+        }, { os, sequence, side, systemSide });
+        await page.waitForFunction(edge => document.documentElement.dataset.mobileNavigationRail === edge, systemSide ?? side);
+      };
+      await rotate(1, 'right');
+      expect((await nav.boundingBox())!.x).toBeGreaterThan(570);
+      await rotate(2, 'left');
+      expect((await nav.boundingBox())!.x).toBeLessThan(30);
+      await page.locator('html').evaluate(root => { root.setAttribute('dir', 'rtl'); });
+      await rotate(3, 'right');
+      expect((await nav.boundingBox())!.x).toBeGreaterThan(570);
+      if (os === 'ios') {
+        await rotate(4, 'right', 'left');
+        expect((await nav.boundingBox())!.x).toBeLessThan(30);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('keeps separate UIKit-guided content gutters for outer and split portrait panes', async () => {
+    const page = await browser.newPage({ viewport: { width: 466, height: 678 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+      const pane = page.locator('.m-screen-viewport');
+      const settings = pane.locator('.ms-layout');
+      await settings.waitFor();
+      let sequence = 0;
+      for (const [width, height, side, gutter] of [
+        [466, 678, 'right', 16],
+        [520, 626, 'right', 12],
+        [520, 626, 'left', 12],
+        [466, 678, 'right', 16],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(({ width, height, side, sequence }) => {
+          const x = side === 'left' ? 0 : width - 56;
+          document.documentElement.dataset.iosVerticalBarSide = side;
+          window.__polarisIosViewport = { sequence, value: {
+            width, height, top: 18, bottom: 12, verticalBarSide: side,
+            windowAspectRatio: width / height, reservedRegions: [],
+            horizontalSizeClass: 'compact', verticalSizeClass: 'regular',
+            verticalBarLayout: { frame: { x, y: 8, width: 56, height: height - 16 },
+              statusBar: { x, y: 8, width: 56, height: 28 } },
+          } };
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        }, { width, height, side, sequence: ++sequence });
+        await expect.poll(() => pane.evaluate((el, side) => {
+          const pane = el.getBoundingClientRect();
+          const inner = el.querySelector('.ms-layout')?.getBoundingClientRect();
+          return [document.documentElement.dataset.iosNativeBar !== undefined,
+            document.documentElement.dataset.mobileNavigationRail === side,
+            pane.width, inner && inner.left - pane.left, inner && pane.right - inner.right];
+        }, side)).toEqual([true, true, width - 56, gutter, gutter]);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('keeps the opposing safe edge of a wide UIKit side rail', async () => {
+    const page = await browser.newPage({ viewport: { width: 960, height: 620 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+      const pane = page.locator('.m-screen-viewport');
+      await pane.locator('.ms-layout').waitFor();
+      for (const [side, sequence, left, right] of [
+        ['left', 1, 12, 40],
+        ['right', 2, 28, 12],
+      ] as const) {
+        await page.evaluate(({ side, sequence }) => {
+          const root = document.documentElement;
+          root.style.setProperty('--safe-l', '16px');
+          root.style.setProperty('--safe-r', '28px');
+          root.dataset.iosVerticalBarSide = side;
+          const x = side === 'left' ? 0 : 904;
+          window.__polarisIosViewport = { sequence, value: {
+            width: 960, height: 620, top: 18, bottom: 12, verticalBarSide: side,
+            windowAspectRatio: 960 / 620, reservedRegions: [],
+            horizontalSizeClass: 'regular', verticalSizeClass: 'regular',
+            verticalBarLayout: { frame: { x, y: 8, width: 56, height: 604 },
+              statusBar: { x, y: 8, width: 56, height: 28 } },
+          } };
+          window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+        }, { side, sequence });
+        await expect.poll(() => pane.evaluate(el => {
+          const outer = el.getBoundingClientRect();
+          const inner = el.querySelector('.ms-layout')?.getBoundingClientRect();
+          return [document.documentElement.dataset.mobileNavigationRail,
+            outer.width, inner && inner.left - outer.left, inner && outer.right - inner.right];
+        })).toEqual([side, 904, left, right]);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('keeps every Android rail destination reachable when a landscape window shrinks', async () => {
+    const page = await browser.newPage({ viewport: { width: 667, height: 390 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail');
+      const nav = page.locator('.m-nav');
+      const tabs = nav.locator('.m-nav-tabs');
+      const items = tabs.getByRole('button');
+      await tabs.waitFor();
+      await expect.poll(() => items.count()).toBe(5);
+      for (const height of [390, 240, 390]) {
+        await page.setViewportSize({ width: 667, height });
+        await expect.poll(() => items.evaluateAll(elements => elements.length === 5 && elements.every(el => {
+          const rect = el.getBoundingClientRect(), win = el.ownerDocument.defaultView!;
+          return rect.height >= 44 && rect.width >= 44 && rect.top >= 0 && rect.bottom <= win.innerHeight &&
+            el.contains(el.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        }))).toBe(true);
+        expect(await tabs.evaluate(el => el.scrollTop)).toBe(0);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('starts a compact Settings detail at the top after scrolling its categories', async () => {
+    const page = await browser.newPage({ viewport: { width: 667, height: 375 } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail');
+      const scroll = page.locator('.m-scroll');
+      const backup = page.locator('.ms-categories [data-push="backup"]');
+      await backup.scrollIntoViewIfNeeded();
+      expect(await page.locator('.ms-layout').getAttribute('data-split')).toBe('false');
+      const catalogueTop = await scroll.evaluate(el => el.scrollTop);
+      expect(catalogueTop).toBeGreaterThan(0);
+      const nav = page.locator('.m-nav');
+      const before = await nav.boundingBox();
+      await backup.click();
+      await page.locator('.ms-detail .ms-card').first().waitFor();
+      expect(await scroll.evaluate(el => el.scrollTop)).toBe(0);
+
+      const back = page.locator('.floating-action-dock [data-back=settings]');
+      expect(await nav.boundingBox()).toEqual(before);
+      expect(await nav.getByRole('button').count()).toBe(5);
+      expect(await nav.getByRole('button', { name: 'Settings', exact: true }).getAttribute('aria-current')).toBe('page');
+      expect(await page.locator('.ms-detail [data-back="settings"]').isVisible()).toBe(false);
+      await back.click();
+      await backup.waitFor();
+      expect(await scroll.evaluate(el => el.scrollTop)).toBe(catalogueTop);
+      expect(await backup.evaluate(el => document.activeElement === el)).toBe(true);
+    } finally { await page.close(); }
+  });
 
   it('collapses configured lists and keeps the editor mounted through resize and first save', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -441,11 +677,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   }, 15_000);
 
+  it('reuses the compact page inset only while the Android portrait window is split', async () => {
+    const width = 390;
+    const height = 700;
+    const page = await browser.newPage({ viewport: { width, height } });
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail');
+      await page.locator('[data-push="display"]').click();
+      const content = page.locator('.ms-detail .ms-card').first();
+      await content.waitFor();
+      const setMode = (sequence: number, multiWindow: boolean) => page.evaluate(({ sequence, multiWindow, width, height }) => {
+        window.__polarisAndroidViewport = { sequence, value: {
+          width, height, multiWindow, windowAspectRatio: width / height, verticalBarSide: 'unspecified', reservedRegions: [],
+        } };
+        window.dispatchEvent(new Event('polaris-android-viewport-change'));
+      }, { sequence, multiWindow, width, height });
+      expect((await content.boundingBox())!.x).toBe(16);
+      await setMode(1, true);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-android-multi-window'));
+      expect((await content.boundingBox())!.x).toBe(12);
+      await setMode(2, false);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-android-multi-window'));
+      expect((await content.boundingBox())!.x).toBe(16);
+    } finally { await page.close(); }
+  });
+
   it.each([
-    { os: 'ios', width: 440, height: 956, split: false, gap: 12 },
-    { os: 'ios', width: 812, height: 412, split: true, gap: 20 },
-    { os: 'android', width: 923, height: 411, split: true, gap: 18 },
-  ])('sizes the Settings panes and header gaps on $os at $width px', async ({ os, width, height, split, gap }) => {
+    { os: 'ios', width: 440, height: 956, split: false },
+    { os: 'ios', width: 812, height: 412, split: true },
+    { os: 'android', width: 923, height: 411, split: true },
+  ])('sizes the title-less Settings panes on $os at $width px', async ({ os, width, height, split }) => {
     const page = await browser.newPage({ viewport: { width, height } });
     try {
       await page.goto(origin + '/__platform-settings?os=' + os + '&page=duo-detail');
@@ -464,13 +725,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       }
       const categories = page.locator('.ms-categories');
       const detail = page.locator('.ms-detail');
-      const measureGap = async (section: ReturnType<Page['locator']>) => {
+      const expectNoHeaderGap = async (section: Locator) => {
         const card = section.locator('.ms-card').first();
         await card.waitFor();
-        const header = await section.locator('header').boundingBox();
-        return (await card.boundingBox())!.y - (header!.y + header!.height);
+        const header = section.locator(':scope > header');
+        expect(await header.count()).toBe(1);
+        expect(await header.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+        expect((await card.boundingBox())!.y).toBe((await section.boundingBox())!.y);
       };
-      expect(await measureGap(categories)).toBe(gap);
+      await expectNoHeaderGap(categories);
       const catalogBorders = await categories.locator('.ms-card > .ms-category-heading, .ms-card > [data-push]').evaluateAll(rows =>
         rows.map(row => {
           const style = getComputedStyle(row);
@@ -484,7 +747,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         ['heading', '0px', '1px'], ['update', '0px', '0px'], ['backup', '0px', '0px'], ['about', '0px', '0px'],
       ]);
       await categories.locator('[data-push="general"]').click();
-      expect(await measureGap(detail)).toBe(gap);
+      await expectNoHeaderGap(detail);
       const alwaysOnVpn = detail.locator('[data-setting="boot-auto-connect"]');
       expect(await alwaysOnVpn.locator('[aria-haspopup="dialog"]').count()).toBe(os === 'android' ? 1 : 0);
       expect(await page.locator('.ms-layout').getAttribute('data-split')).toBe(String(split));
@@ -531,7 +794,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.waitForFunction(() => document.querySelector('[data-setting="screen-orientation"] [role="switch"]')?.getAttribute('aria-checked') === 'true');
       await toggle.click();
       await page.evaluate(() => (window as any).__platformSettings.orientationWrites[1].reject(new Error('Native write rejected')));
-      await row.getByText(/Native write rejected/).waitFor();
+      await row.getByRole('status').filter({ hasText: 'Save failed' }).waitFor();
+      expect(await row.textContent()).not.toContain('Native write rejected');
       expect(await toggle.getAttribute('aria-checked')).toBe('true');
       await toggle.click();
       await page.evaluate(() => (window as any).__platformSettings.orientationWrites[2].resolve());
@@ -544,17 +808,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('keeps notification permissions, backup credentials and uninstall guidance in settings help', async () => {
+  it('keeps notification permissions and backup credentials in settings help', async () => {
     const page = await browser.newPage();
     try {
       for (const [screen, id, title, details] of [
         ['display', 'notifications', 'System Notifications', /permission is requested.*not controlled by this switch/s],
         ['backup', 'system-backup', 'Allow System Backup of App Data', /including node credentials.*Android 9 or later.*screen lock/s],
-        ['about', 'about-version', 'Polaris', /Zero telemetry.*uninstalling removes all of this app's data/s],
       ] as const) {
         await page.goto(origin + '/__platform-settings?os=android&page=' + screen);
         const row = page.locator(`[data-setting="${id}"]`);
-        if (screen === 'about') await row.getByText('v1.0.0 · sing-box 1.15.0').waitFor();
         expect(await row.innerText()).not.toMatch(details);
         await row.getByRole('button', { name: `View Details About ${title}` }).click();
         expect(await page.getByRole('dialog', { name: title }).innerText()).toMatch(details);
@@ -619,7 +881,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.waitForFunction(() => (window as any).__platformSettings.passwordReads.length > 0);
       await page.evaluate(() => (window as any).__platformSettings.passwordReads.at(-1).resolve(false));
       await passwordRow.getByRole('button', { name: 'Set Password' }).tap();
-      const password = passwordRow.locator('input');
+      const password = passwordRow.getByLabel('New password', { exact: true });
       await password.fill('fixture draft');
       await password.blur();
       await swipe(4, 200, 110);
@@ -675,8 +937,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await add.isVisible()).toBe(true);
 
       await page.getByRole('tab', { name: /^DNS/ }).tap();
-      await page.getByRole('button', { name: 'More', exact: true }).tap();
-      await page.getByRole('dialog').getByRole('button', { name: 'DNS Servers', exact: true }).tap();
+      await page.locator('.mr-dns-tabs').getByRole('tab', { name: 'Servers', exact: true }).tap();
       const dnsAdd = page.getByRole('button', { name: 'Add DNS Server', exact: true });
       await dnsAdd.tap();
       const dnsForm = page.getByRole('dialog', { name: 'Add DNS Server', exact: true });
@@ -701,7 +962,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     page.setDefaultTimeout(7_000);
     try {
       await page.goto(origin + '/__platform-settings?page=desktop-wifi');
-      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      await page.getByRole('button', { name: 'New Profile', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New Network Profile' });
       const allow = dialog.getByRole('button', { name: 'Recognize Current Wi-Fi' });
       const saved = dialog.getByRole('button', { name: 'Saved Wi-Fi' });
@@ -788,7 +1049,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     const page = await browser.newPage({ viewport: { width: 980, height: 760 } });
     try {
       await page.goto(origin + '/__platform-settings?page=desktop-wifi&os=win');
-      const add = page.getByRole('button', { name: 'Add', exact: true });
+      const add = page.getByRole('button', { name: 'New Profile', exact: true });
       await add.click();
       const form = page.getByRole('dialog', { name: 'New Network Profile' });
       const saved = form.getByRole('button', { name: 'Saved Wi-Fi', exact: true });
@@ -874,7 +1135,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await ask.tap();
       await ask.waitFor({ state: 'detached' });
       expect(await page.evaluate('window.__platformSettings.wifiRequests')).toBe(2);
-      await tabs.getByRole('tab', { name: /^Traffic\b/ }).tap();
+      await tabs.getByRole('tab', { name: /^Routing\b/ }).tap();
       expect(await networks.getAttribute('aria-selected')).toBe('false');
       await networks.tap();
       expect(await networks.getAttribute('aria-selected')).toBe('true');
@@ -1128,7 +1389,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   }, 12_000);
 
-  it('shares the native side guide between pushed Back buttons and the five main destinations', async () => {
+  it('keeps Back in the Settings slot of the UIKit-guided Web rail', async () => {
     const page = await browser.newPage({ viewport: { width: 466, height: 678 } });
     try {
       await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
@@ -1155,19 +1416,38 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const tabs = capsule.getByRole('button');
       const current = capsule.locator('[aria-current="page"]');
       expect(await current.evaluate(el => getComputedStyle(el).borderRadius)).toBe('24px');
-      expect(await current.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+      const marker = await current.evaluate(el => {
+        const tab = getComputedStyle(el);
+        const line = getComputedStyle(el, '::before');
+        return { face: tab.backgroundColor, mark: line.backgroundColor, width: line.width, height: line.height };
+      });
+      expect(marker.face).toBe('rgba(0, 0, 0, 0)');
+      expect(marker.mark).not.toBe('rgba(0, 0, 0, 0)');
+      expect(parseFloat(marker.width)).toBeLessThan(parseFloat(marker.height));
 
       const general = page.locator('[data-push="general"]');
+      const settings = capsule.getByRole('button', { name: 'Settings', exact: true });
+      const settingsSlot = (await settings.boundingBox())!;
       await general.click();
       const back = page.getByRole('button', { name: 'Back', exact: true });
-      expect(await tabs.count()).toBe(5);
-      expect(await back.boundingBox()).toMatchObject({ x: 390, y: 164, width: 48, height: 48 });
-      expect(await nav.boundingBox()).toMatchObject({ x: 382, y: 212, width: 64, height: 438 });
+      const expectBackInRail = async (x: number, height: number) => {
+        await expect.poll(() => nav.boundingBox()).toMatchObject({ x, y: 164, width: 64, height });
+        expect(await tabs.count()).toBe(5);
+        expect(await settings.getAttribute('aria-current')).toBe('page');
+        expect(await back.getAttribute('data-back')).toBe('settings');
+        expect(await capsule.locator('[data-back]').count()).toBe(0);
+        expect(await page.getByRole('button', { name: 'Back', exact: true }).count()).toBe(1);
+      };
+      await expectBackInRail(382, 486);
+      expect(await settings.boundingBox()).toEqual(settingsSlot);
+      expect(await back.evaluate(el => {
+        const b = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      })).toBe(true);
+
       await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
       await publish('left', 310);
-      expect(await back.boundingBox()).toMatchObject({ x: 28, y: 164 });
-      expect(await nav.boundingBox()).toMatchObject({ x: 20, y: 212, width: 64, height: 98 });
-      expect(await nav.evaluate(el => el.scrollHeight)).toBeGreaterThan(98);
+      await expectBackInRail(20, 146);
       for (const tab of await tabs.all()) {
         await tab.scrollIntoViewIfNeeded();
         expect(await tab.evaluate(el => {
@@ -1177,15 +1457,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         })).toBe(true);
       }
       await publish('left', 240);
-      expect(await back.evaluate(el => getComputedStyle(el).position)).toBe('static');
-      expect(await nav.boundingBox()).toMatchObject({ y: 164, height: 76 });
+      await expectBackInRail(20, 76);
       await publish('left', 0);
-      await nav.waitFor({ state: 'detached' });
-      expect(await back.evaluate(el => getComputedStyle(el).position)).toBe('static');
+      await nav.waitFor();
+      await back.waitFor();
+      expect(await settings.getAttribute('aria-current')).toBe('page');
+
       await publish('right');
       await nav.getByRole('button', { name: 'Routing', exact: true }).click();
       await nav.getByRole('button', { name: 'Settings', exact: true }).click();
-      expect(await back.boundingBox()).toMatchObject({ x: 390, y: 164 });
+      await expectBackInRail(382, 486);
       await back.click();
       await general.waitFor();
       expect(await back.count()).toBe(0);
@@ -1194,43 +1475,108 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.evaluate(() => { document.documentElement.dir = 'ltr'; });
       await nav.getByRole('button', { name: 'Routing', exact: true }).click();
       await page.getByRole('tab', { name: /^DNS/ }).click();
-      const more = page.getByRole('button', { name: 'More', exact: true });
       for (const [destination, addLabel, formTitle] of [
-        ['DNS Servers', 'Add DNS Server', 'Add DNS Server'],
+        ['Servers', 'Add DNS Server', 'Add DNS Server'],
         ['Server Groups', 'Add DNS Server Group', 'Add DNS Server Group'],
       ]) {
-        await more.click();
-        await page.getByRole('dialog').getByRole('button', { name: destination, exact: true }).click();
+        const section = page.locator('.mr-dns-tabs').getByRole('tab', { name: destination, exact: true });
+        await section.click();
+        expect(await section.getAttribute('aria-selected')).toBe('true');
         expect(await tabs.count()).toBe(5);
-        const backBounds = (await back.boundingBox())!;
-        expect(backBounds).toMatchObject({ x: 390, y: 164, width: 48, height: 48 });
+        expect(await back.count()).toBe(0);
         const add = page.getByRole('button', { name: addLabel, exact: true });
         const addBounds = (await add.boundingBox())!;
-        expect(addBounds.x + addBounds.width).toBeLessThanOrEqual(382);
+        expect(addBounds.x).toBeGreaterThanOrEqual(382);
+        expect(addBounds.x + addBounds.width).toBeLessThanOrEqual(446);
+        const navigation = await capsule.boundingBox();
+        expect(addBounds.y + addBounds.height).toBeLessThanOrEqual(navigation!.y);
         await add.click();
         const form = page.getByRole('dialog', { name: formTitle, exact: true });
         await form.getByRole('button', { name: 'Cancel', exact: true }).click();
-        await back.click();
-        await more.waitFor();
-        expect(await back.count()).toBe(0);
+        expect(await section.getAttribute('aria-selected')).toBe('true');
       }
     } finally { await page.close(); }
   }, 10_000);
 
-  it('DNS resources use two columns only when there is room and a single group spans both', async () => {
+  it('keeps the p100 Android action and bottom navigation distinct and touchable', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
+    page.setDefaultTimeout(3000);
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=apps&dnsFixture');
+      await page.getByRole('tab', { name: /^DNS/ }).click();
+      await page.locator('.mr-dns-tabs').getByRole('tab', { name: 'Servers', exact: true }).click();
+      const nav = page.locator('.m-dock > .m-nav');
+      const active = nav.locator('[aria-current="page"]');
+      const action = page.locator('.floating-action-dock').getByRole('button', { name: 'Add DNS Server', exact: true });
+      await action.waitFor();
+      expect(await nav.evaluate(el => getComputedStyle(el).borderTopLeftRadius)).toBe('26px');
+      const marker = await active.evaluate(el => {
+        const css = getComputedStyle(el, '::before');
+        const capsule = el.closest('.m-nav')!.getBoundingClientRect();
+        const outerGap = capsule.bottom - el.getBoundingClientRect().bottom + parseFloat(css.bottom);
+        return { size: [css.width, css.height], outerGap };
+      });
+      expect(marker.size).toEqual(['28px', '3px']);
+      expect(marker.outerGap).toBeGreaterThanOrEqual(0);
+      expect(marker.outerGap).toBeLessThanOrEqual(8);
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 760 });
+        for (const dir of ['ltr', 'rtl']) {
+          await page.evaluate(value => { document.documentElement.dir = value; }, dir);
+          const navRect = (await nav.boundingBox())!;
+          const actionRect = (await action.boundingBox())!;
+          const edges = [navRect.x, navRect.x + navRect.width, actionRect.x, actionRect.x + actionRect.width];
+          expect(Math.min(...edges)).toBeGreaterThanOrEqual(8);
+          expect(Math.max(...edges)).toBeLessThanOrEqual(width - 8);
+          expect(dir === 'ltr' ? actionRect.x - navRect.x - navRect.width : navRect.x - actionRect.x - actionRect.width).toBeGreaterThanOrEqual(7.9);
+          expect(actionRect.width).toBeGreaterThanOrEqual(44);
+          expect(await nav.getByRole('button').evaluateAll(elements => elements.every(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.width >= 44 && rect.height >= 44 && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          }))).toBe(true);
+        }
+      }
+      await action.click();
+      const form = page.getByRole('dialog', { name: 'Add DNS Server', exact: true });
+      await form.waitFor();
+      await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await action.waitFor();
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-l', '24px');
+        document.documentElement.style.setProperty('--safe-r', '24px');
+      });
+      await action.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Add DNS Server', exact: true }).waitFor();
+    } finally { await page.close(); }
+  }, 10_000);
+
+  it('DNS resources adapt to available width and keep one card in the first track', async () => {
     const page = await browser.newPage({ viewport: { width: 720, height: 820 } });
     try {
       await page.goto(origin + '/__platform-settings?os=android&page=apps&dnsFixture');
       await page.getByRole('tab', { name: /^DNS/ }).click();
-      const more = page.getByRole('button', { name: 'More', exact: true });
-      const resources = page.locator('.mr-dns-resource-screen .mr-flow');
+      const resources = page.locator('.mr-dns-resource-screen .mr-scene-grid');
       const open = async (name: string) => {
-        await more.click();
-        await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
-        await resources.locator('.mr-row').first().waitFor();
+        await page.locator('.mr-dns-tabs').getByRole('tab', { name, exact: true }).click();
+        await resources.locator('article').first().waitFor();
       };
-      await open('DNS Servers');
-      const rows = resources.locator(':scope > .mr-row');
+      await open('Servers');
+      const rows = resources.locator(':scope > article');
+      const builtinName = 'Built-In Domestic DNS';
+      const builtin = resources.getByRole('article', { name: builtinName, exact: true });
+      const refs = builtin.getByRole('button', { name: /^\d+ references?$/ });
+      await refs.click({ timeout: 2_500 });
+      const details = page.getByRole('dialog', { name: builtinName, exact: true });
+      const group = details.locator('section').filter({
+        has: page.getByRole('heading', { name: 'Server Groups', exact: true }),
+      });
+      const name = group.getByRole('listitem').filter({ hasText: '远程竞速' });
+      await name.waitFor({ timeout: 2_500 });
+      expect(await group.getByRole('listitem').allTextContents()).toEqual(['远程竞速']);
+      expect(await builtin.getByRole('button', { name: 'Delete', exact: true }).count()).toBe(0);
+      await page.keyboard.press('Escape');
+      await details.waitFor({ state: 'hidden' });
+      expect(await refs.evaluate(button => button === button.ownerDocument.activeElement)).toBe(true);
       const layout = () => rows.evaluateAll(nodes => nodes.map(node => {
         const { x, y } = node.getBoundingClientRect();
         return { x, y };
@@ -1246,10 +1592,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await resources.evaluate(node => node.scrollWidth)).toBe(await resources.evaluate(node => node.clientWidth));
       await page.evaluate(() => document.documentElement.style.removeProperty('--font-scale'));
       await page.setViewportSize({ width: 900, height: 820 });
-      await page.getByRole('button', { name: 'Back', exact: true }).click();
       await open('Server Groups');
       expect(await rows.count()).toBe(1);
-      expect((await rows.first().boundingBox())?.width).toBe((await resources.boundingBox())?.width);
+      // The approved DNS layout leaves the other track free when only one group exists.
+      const tracks = await resources.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(/\s+/).map(parseFloat));
+      expect(tracks).toHaveLength(2);
+      expect((await rows.first().boundingBox())?.width).toBeCloseTo(tracks[0], 1);
+      expect(await resources.evaluate(el => el.scrollWidth)).toBe(await resources.evaluate(el => el.clientWidth));
     } finally { await page.close(); }
   }, 10_000);
 
@@ -1282,7 +1631,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
   });
 
   it.each(['ios', 'android'])('%s shows the appropriate artifact license guidance in About', async (os) => {
-    const page = await fixture(`os=${os}&page=about`);
+    const page = await fixture(`os=${os}&page=about&aboutLinks`);
     try {
       const source = page.locator('[data-setting="license-source"]');
       const artifact = page.locator('[data-setting="license-artifact"]');
@@ -1295,6 +1644,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       }
       expect(await page.locator('[data-external="license"]').getAttribute('type')).toBe('button');
       expect(await page.locator('[data-external="notice"]').getAttribute('type')).toBe('button');
+      const hero = page.locator('[data-setting="about-version"]');
+      await hero.getByText('v1.0.0 · sing-box 1.15.0').waitFor();
+      expect(await hero.getByRole('heading', { name: 'Polaris' }).isVisible()).toBe(true);
+      expect(await hero.locator('img').evaluate(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)).toBe(true);
+      expect(await hero.innerText()).toMatch(/Zero telemetry.*uninstalling removes all of this app's data/s);
+      expect(await hero.locator('[aria-haspopup=dialog]').count()).toBe(0);
+      expect(await page.locator('[data-external=issues]').count()).toBe(1);
+      expect(await page.locator('[data-external=releases]').count()).toBe(os === 'android' ? 1 : 0);
+      const expected = os === 'android' ? ['releases', 'issues', 'license', 'notice'] : ['issues', 'license', 'notice'];
+      for (const id of ['about-version', 'license-source', 'license-artifact', ...expected]) {
+        const row = page.locator(`[data-setting="${id}"]`);
+        const geometry = await row.evaluate(el => {
+          const style = getComputedStyle(el);
+          return { minHeight: style.minHeight, boxSizing: style.boxSizing, height: el.getBoundingClientRect().height };
+        });
+        expect(geometry).toMatchObject({ minHeight: '48px', boxSizing: 'border-box' });
+        expect(geometry.height).toBeGreaterThanOrEqual(48);
+      }
+      for (const id of expected) await page.locator(`[data-external="${id}"]`).click();
+      const root = 'https://github.com/polaris-arch/Polaris/';
+      const suffix = { releases: 'releases', issues: 'issues', license: 'blob/main/LICENSE', notice: 'blob/main/NOTICE' };
+      expect(await page.evaluate(() => (window as any).__platformSettings.openedUpdateDestinations))
+        .toEqual(expected.map(id => root + suffix[id as keyof typeof suffix]));
+      await page.locator('[data-write-error=notice]').waitFor();
+      expect(await page.locator('[data-write-error=notice]').innerText()).not.toContain('Fixture rejected');
+      expect(await page.evaluate(() => (window as any).__platformSettings.writes)).toEqual([]);
     } finally { await page.close(); }
   });
 
@@ -1303,11 +1678,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     try {
       const row = (id: string) => page.locator(`[data-setting="${id}"]`);
       const sw = (id: string, name: string, checked: boolean) => row(id).getByRole('switch', { name, exact: true, checked });
-      const toggle = sw('backup-select-all', 'Select All', true);
+      const toggle = row('backup-select-all').getByRole('checkbox', { name: 'Select All', exact: true });
+      await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true');
+      const knobPosition = () => toggle.evaluate(button => {
+        const track = button.firstElementChild!;
+        return track.firstElementChild!.getBoundingClientRect().left - track.getBoundingClientRect().left;
+      });
+      const fullPosition = await knobPosition();
       await toggle.click();
       await sw('backup-manualNodes', 'Manual Nodes', false).waitFor();
+      expect(await toggle.getAttribute('aria-checked')).toBe('false');
+      expect(await knobPosition()).toBeLessThan(fullPosition);
       await sw('backup-manualNodes', 'Manual Nodes', false).click();
       await sw('backup-manualNodes', 'Manual Nodes', true).waitFor();
+      expect(await toggle.getAttribute('aria-checked')).toBe('mixed');
+      expect(await knobPosition()).toBe(fullPosition);
+      await toggle.press('Space');
+      await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true');
+      expect(await toggle.evaluate(el => el.ownerDocument.activeElement === el)).toBe(true);
       if (os === 'android') {
         const system = sw('system-backup', 'Allow System Backup of App Data', false);
         await system.click();
@@ -1347,8 +1735,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await row.textContent()).not.toContain('Not set');
       await page.waitForFunction(() => (window as any).__platformSettings.passwordReads.length === 1);
       await page.evaluate(() => (window as any).__platformSettings.passwordReads[0].reject(new Error('private backend detail')));
-      await page.locator('[data-write-error="privacy-password"]').waitFor();
-      expect(await row.textContent()).toContain('Could not read the lock password status. Please retry.');
+      const readError = page.locator('[data-write-error="auto-privacy-mode"]');
+      await readError.waitFor();
+      expect(await readError.textContent()).toBe('Could not read the privacy lock status. Please retry.');
+      expect(await readError.textContent()).not.toContain('private backend detail');
       expect(await row.textContent()).not.toContain('private backend detail');
       expect(await row.textContent()).not.toContain('Not set');
       await row.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -1356,7 +1746,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await page.evaluate(() => (window as any).__platformSettings.passwordReads[1].resolve(true));
       await row.getByRole('button', { name: 'Change Password', exact: true }).waitFor();
       expect(await row.textContent()).toContain('password required after idle');
-      expect(await page.locator('[data-write-error="privacy-password"]').count()).toBe(0);
+      expect(await readError.count()).toBe(0);
     } finally { await page.close(); }
   });
 
@@ -1479,23 +1869,48 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it('opens the app filter inline or on the next row without losing its query', async () => {
+  it('keeps app search in the floating action panel across viewport changes', async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 800 }, hasTouch: true });
     try {
       await page.goto(origin + '/__platform-settings?os=ios&page=apps');
       await page.getByRole('tab', { name: /^Apps/ }).tap();
-      const tools = page.locator('.rc-app-controls');
+      const launcher = page.getByRole('button', { name: 'Expand quick actions', exact: true });
+      const tools = page.locator('.m-dock .floating-actions-panel');
       const toggle = tools.locator('.m-toolbar-search-toggle');
       const input = tools.getByRole('searchbox');
-      expect(await input.count()).toBe(0);
-      await toggle.tap();
+      const viewChoices = tools.locator('.mr-ap-dock > .m-view-switch');
+      expect(await page.getByRole('searchbox').count()).toBe(0);
+      await launcher.tap();
+      expect(await viewChoices.isVisible()).toBe(false);
+      await tools.getByRole('button', { name: 'Search', exact: true }).tap();
       expect(await input.evaluate(el => el === document.activeElement)).toBe(true);
-      expect((await input.boundingBox())!.y).toBeGreaterThan((await toggle.boundingBox())!.y);
+      expect(await toggle.getAttribute('aria-label')).toBe('Close search');
+      const assertSearchFits = async () => {
+        expect(await input.evaluate(el => {
+          const field = el.getBoundingClientRect();
+          const panel = el.closest('.floating-actions-panel')!.getBoundingClientRect();
+          return field.width > 0 && field.height > 0 && field.top >= panel.top && field.bottom <= panel.bottom
+            && field.left >= panel.left && field.right <= panel.right;
+        })).toBe(true);
+      };
+      await assertSearchFits();
       await input.fill('non-matching app');
       expect(await page.locator('.rc-app-card').count()).toBe(0);
       await page.setViewportSize({ width: 768, height: 500 });
       expect(await input.inputValue()).toBe('non-matching app');
-      expect((await input.boundingBox())!.y).toBe((await toggle.boundingBox())!.y);
+      // Layout listens to orientation/ResizeObserver; wait for the control, not just viewport acknowledgement.
+      await viewChoices.getByRole('button', { name: 'List', exact: true }).waitFor({ timeout: 2_500 });
+      const viewButtons = await viewChoices.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+        const rect = button.getBoundingClientRect();
+        const css = getComputedStyle(button);
+        return { width: rect.width, height: rect.height,
+          selected: button.getAttribute('aria-pressed'), background: css.backgroundColor };
+      }));
+      expect(viewButtons).toHaveLength(2);
+      expect(viewButtons.every(button => button.width >= 44 && button.height >= 44)).toBe(true);
+      expect(viewButtons.filter(button => button.selected === 'true')).toHaveLength(1);
+      expect(viewButtons[0]!.background).not.toBe(viewButtons[1]!.background);
+      await assertSearchFits();
       expect(await tools.locator('.m-toolbar-search-clear').count()).toBe(0);
       await toggle.tap();
       await page.locator('.rc-app-card').waitFor();
@@ -1538,19 +1953,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await card.waitFor();
       expect(await appsTab.getAttribute('aria-selected')).toBe('true');
       expect(await card.count()).toBe(1);
-      at('read the YouTube card and the single page-level matching summary');
+      at('read the YouTube card and the single overview help');
       expect(await card.locator('.mr-row-title').textContent()).toBe('YouTube');
-      const platformGutters = await page.locator('.rc-app-platform').evaluate(element => {
-        const outer = element.getBoundingClientRect();
-        const info = element.querySelector('.m-info')!.getBoundingClientRect();
-        return [info.left - outer.left, outer.right - info.right];
-      });
-      expect(platformGutters).toEqual([13, 13]);
+      const overviewHelp = page.locator('.rc-app-overview').getByRole('button', { name: 'View Details About Matching Details', exact: true });
+      expect(await overviewHelp.count()).toBe(1);
       const matching = 'Domain / IP only · resource required';
       expect(await card.locator('.rc-app-match').count()).toBe(0);
-      expect(await page.getByText(matching, { exact: true }).count()).toBe(1);
+      expect(await page.getByText(matching, { exact: true }).count()).toBe(0);
       at('open the shared iOS matching help');
-      await page.locator('.rc-app-platform .m-info-trigger').click();
+      await overviewHelp.click();
       const help = page.locator('.m-info-layer');
       await help.waitFor();
       expect(await help.textContent()).toContain('iOS');
@@ -1582,13 +1993,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await card.getByRole('button', { name: 'YouTube · Policy', exact: true }).innerText()).toBe('Direct');
 
       at('switch to the list and verify the shared summary and row action');
-      await page.locator('.rc-app-controls').getByRole('button', { name: 'List', exact: true }).click();
+      await page.getByRole('button', { name: 'Expand quick actions', exact: true }).click();
+      await page.locator('.m-dock .floating-actions-panel').getByRole('button', { name: 'List', exact: true }).click();
+      await page.getByRole('button', { name: 'Collapse quick actions', exact: true }).click();
       const row = page.locator('.rc-app-list-row').filter({ hasText: 'YouTube' });
       await row.waitFor();
       expect(await row.locator('.rc-app-match').count()).toBe(0);
-      expect(await page.getByText(matching, { exact: true }).count()).toBe(1);
+      expect(await overviewHelp.count()).toBe(1);
       await row.getByRole('button', { name: 'YouTube · Policy', exact: true }).click();
       await policies.waitFor();
+      expect(await policies.getByText(matching, { exact: true }).count()).toBe(1);
       await close.click();
     } catch (error) {
       const snapshot = await page.locator('body').evaluate(body => ({

@@ -238,7 +238,7 @@ export function MobileApp(): ReactElement {
     <>
       {/* 锁定期间遮罩后面的一切都 `inert`：读屏、键盘、指针都进不去（设计 §8 第 12 条）。
           `display:contents` 不生成盒子，外壳与表单层的排版照旧；遮罩是这个包裹的兄弟，不受影响。 */}
-      <div inert={locked} style={{ display: 'contents' }}>
+      <div inert={locked} style={{ display: 'contents' }} data-mobile-layer-host="">
         <MobileShell
           active={active}
           onSelect={onSelect}

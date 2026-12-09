@@ -1,29 +1,20 @@
-import { configWriteFeedback } from '@/store/config-write-feedback';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 /** `RuleSubjectMenuItems`：连接页与拓扑共用的“把观测对象写入规则”菜单项；追加写入只保留这一条执行腿。 */
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ruleTypeNameKey, type RuleSubject } from '@/domain/rules';
 import { api } from '@/ipc';
-import { toast } from '@/lib/error-handler';
+import { PlusIcon } from '@/components/Icons';
+import type { RuleAppendResult } from './dialogs/RulePickDialog';
 import { editRoute } from '@/lib/staged-config';
 import { useAppStore, useEffectiveRules } from '@/store/app-store';
-import { useNavStore } from '@/store/nav-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
-import { useStagingActive } from '@/store/use-staging-active';
+import { getStagingActive } from '@/store/use-staging-active';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import {
   analyzeRuleCoverage,
   type RuleAppendTarget,
 } from '@/components/dialogs/rule-append';
-
-function PlusIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
 
 function MergeIcon() {
   return (
@@ -41,10 +32,8 @@ export function RuleSubjectMenuItems({
   onDone: () => void;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavStore((state) => state.navigate);
   const openDialog = useDialogStore((state) => state.open);
   const loadConfig = useAppStore((state) => state.loadConfig);
-  const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((state) => state.submit);
   const rules = useEffectiveRules();
 
@@ -59,37 +48,33 @@ export function RuleSubjectMenuItems({
 
   /** 追加到已有规则 —— 全仓唯一的 `api.rules.update` 追加调用点。 */
   const append = useCallback(
-    async (target: RuleAppendTarget) => {
-      const { base, next, stagingNow: stagingEnabled } = prepareRuleAppend(target, subject);
-      if (!next) {
-        if (target.block === 'contains') {
-          toast.success(t('rules.subjectAlreadyInRule', { value: subject.value }));
-        } else {
-          toast.error(t('rules.appendFail'));
-        }
-        return;
-      }
+    async (target: RuleAppendTarget): Promise<RuleAppendResult> => {
+      if (useAppStore.getState().privacyMode) return { kind: 'failed' };
+      const { base, next } = prepareRuleAppend(target, subject);
+      if (!next) return { kind: 'failed' };
+      const conditionIndex = target.condIndex < 0 ? (next.conditions?.length ?? 1) - 1 : target.condIndex;
       const label = next.remarks?.trim() || t(ruleTypeNameKey(next.type));
       try {
+        const stagingEnabled = getStagingActive();
         if (editRoute('trafficRules', stagingEnabled) === 'staged') {
-          void submitEdit({
+          const disposition = await submitEdit({
             id: `rule:${next.id}`,
             kind: 'rule',
             label: `${t('rules.editTitle')} ${label}`,
             entityPath: ['trafficRules', next.id],
             nextValue: next,
           });
-        } else {
-          const canAnnounce = configWriteFeedback();
-          await api.rules.update(next, 'route', base);
-          void loadConfig(true);
-          if (canAnnounce()) toast.success(t('rules.appendDone', { value: subject.value, rule: label }));
+          if (disposition === 'ignored') return { kind: 'ignored' };
+          return { kind: disposition === 'manual' ? 'staged' : 'added', conditionIndex };
         }
+        await api.rules.update(next, 'route', base);
+        await loadConfig(true);
+        return { kind: 'added', conditionIndex };
       } catch {
-        toast.error(t('rules.appendFail'));
+        return { kind: 'failed' };
       }
     },
-    [subject, t, stagingEnabled, submitEdit, loadConfig],
+    [subject, t, submitEdit, loadConfig],
   );
 
   const pickExisting = (
@@ -99,7 +84,7 @@ export function RuleSubjectMenuItems({
       className="ctx-i"
       onClick={() => {
         onDone();
-        openDialog({ kind: 'rule-pick', subject, onPick: (target) => void append(target) });
+        openDialog({ kind: 'rule-pick', subject, onPick: append });
       }}
       data-tip={covering ? t('rules.subjectAlreadyInRule', { value: subject.value }) : undefined}
     >
@@ -116,11 +101,10 @@ export function RuleSubjectMenuItems({
       className="ctx-i"
       onClick={() => {
         onDone();
-        navigate('rules');
         openDialog({ kind: 'rule', preset: { type: subject.type, value: subject.value } });
       }}
     >
-      <PlusIcon />
+      <PlusIcon width={15} />
       {t('rules.addNew')}
     </button>
   );

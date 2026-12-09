@@ -4,16 +4,18 @@
  * 原型 DOM（.card.geo-card，样式见 src/styles/prototype.css「RULES」段，勿改该文件）：
  *   头部：card-h + 说明入口 + .swt 总开关
  *   .geo-flow > .field-lbl + .rl-chain-flow（分流优先级流程条，rl-step「自定义规则」恒 .on，静态展示非动态）
- *   .field-lbl「你所在的地区」+ .geo-region（cn/ir/ru，margin-top:0 覆盖默认 10px）+ .geo-rev-btn（回国）+ info-i
+ *   .field-lbl「你所在的地区」+ .geo-region（cn/ir/ru，margin-top:0 覆盖默认 10px）+ 回国 Switch + info-i
  *
  * 数据源：UserConfig.regionRouting（经 effectiveRegionRouting 取生效值）。
  * 写入经 config.setValue('regionRouting', {...})。
  */
 
+import { Switch } from '@/components/screens/settings/Primitives';
 import { useTranslation } from 'react-i18next';
 import type { RegionId, RegionRoutingConfig } from '@/contracts/types';
 import { InfoIcon } from '@/components/InfoIcon';
 import { cn } from '@/lib/utils';
+import { regionRoutingHelpKeys } from '@/domain/region-routing';
 import { PriorityFlow } from './PriorityFlow';
 
 export interface GeoCardProps {
@@ -40,25 +42,13 @@ export function GeoCard({ regionRouting, onChange }: GeoCardProps) {
           <div className="card-h card-h-info">
             {t('rules.regionRouting')}
             <InfoIcon
-              tip={[t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub'), t('rules.routingPriority'), t('rules.priorityTip')].join('\n\n')}
+              tip={regionRoutingHelpKeys(reverse).map(key => t(key)).join('\n\n')}
               triggerLabel={t('common.viewDetails', { title: t('rules.regionRouting') })}
             />
           </div>
         </div>
-        <span
-          className={cn('swt', enabled && 'on')}
-          role="switch"
-          aria-checked={enabled}
-          aria-label={t('rules.regionRouting')}
-          tabIndex={0}
-          onClick={() => onChange({ ...regionRouting, enabled: !enabled })}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onChange({ ...regionRouting, enabled: !enabled });
-            }
-          }}
-        />
+        <Switch checked={enabled} aria-label={t('rules.regionRouting')}
+          onChange={(next) => onChange({ ...regionRouting, enabled: next })} />
       </div>
 
       {/* 分流优先级流程条：讲的是**全局**优先级链，与地区分流开关无关（关掉它不改变链本身），
@@ -104,17 +94,9 @@ export function GeoCard({ regionRouting, onChange }: GeoCardProps) {
               ))}
             </div>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <button
-                type="button"
-                className={cn('geo-rev-btn', reverse && 'on')}
-                role="switch"
-                aria-checked={reverse}
-                aria-label={t('rules.backHome')}
-                onClick={() => onChange({ ...regionRouting, reverse: !reverse })}
-              >
-                <span className="geo-rev-dot" />
-                <b>{t('rules.backHome')}</b>
-              </button>
+              <b className="me-0.5 text-[13px]">{t('rules.backHome')}</b>
+              <Switch checked={reverse === true} aria-label={t('rules.backHome')}
+                onChange={(next) => onChange({ ...regionRouting, reverse: next })} />
               <InfoIcon
                 tip={t('rules.backHomeTip')}
                 triggerLabel={t('common.viewDetails', { title: t('rules.backHome') })}

@@ -12,6 +12,9 @@
  * 数据源：Rule（store.rules）。条件摘要用 domain/rules.ruleConditions 汇总。
  */
 
+import { Switch } from '../settings/Primitives';
+import { RuleResourceNotice } from './RuleResourceNotice';
+import { useNavStore } from '@/store/nav-store';
 import { useTranslation } from 'react-i18next';
 import type { Rule, RuleCondition } from '@/contracts/types';
 import { ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
@@ -299,6 +302,8 @@ export function RuleItem({
   isLast,
 }: RuleItemProps) {
   const { t } = useTranslation();
+  const navigate = useNavStore((s) => s.navigate);
+  const resourceNoticeId = `rule-${rule.id}-resource`;
   const route = ruleRouteEffect(rule);
   const dns = ruleDnsEffect(rule);
   const act = route ? actionPill(route.action, t) : null;
@@ -320,8 +325,8 @@ export function RuleItem({
     if (action.type === 'predefined') return t('rules.dnsActionPredefined');
     return t('rules.dnsResolverInherit');
   })();
-  // 规则名 hover 详情卡（设计文档 §1.5 RuleHoverCard；原型 :3964 data-tipcard="rule" 挂在 .rule-main 上）。
-  const hc = useHoverCard<HTMLSpanElement>();
+  const detailsId = `rule-${encodeURIComponent(rule.id)}-details`;
+  const hc = useHoverCard<HTMLButtonElement>(true);
   return (
     <div
       className={cn('rule-item', !enabled && 'off', isDragging && 'dragging')}
@@ -336,13 +341,24 @@ export function RuleItem({
       </span>
       {/* hover 详情卡触发器挂在类型图标（logo）上，非整个 rule-main——用户要求 hover 只在 logo 触发，
           停在标题/节点切换区不弹，避免遮挡操作。 */}
-      <span className="rule-type-ic" ref={hc.triggerRef} {...hc.triggerHandlers}>
+      <button
+        type="button"
+        className="rule-type-ic"
+        style={{ padding: 0, cursor: 'inherit' }}
+        aria-label={t('common.viewDetails', { title: ruleTitle(rule) })}
+        aria-expanded={hc.open}
+        aria-describedby={hc.open ? detailsId : undefined}
+        ref={hc.triggerRef}
+        {...hc.triggerHandlers}
+        {...hc.keyboardHandlers}
+      >
         <TypeIcon rule={rule} />
-      </span>
+      </button>
       <div className="rule-main">
         <b>{ruleTitle(rule)}</b>
         <RuleMetaCounts rule={rule} />
         <HoverCardPanel
+          id={detailsId}
           cardRef={hc.cardRef}
           open={hc.open}
           pos={hc.pos}
@@ -417,9 +433,8 @@ export function RuleItem({
           {/* 角标①「资源缺失」：fail-closed 语义的唯一 UI 出口。后端生成配置时会静默跳过该条件
               （route.rs 按 fileExists 过滤），不标就等于规则失效而用户无感（上游 :237-247）。 */}
           {hasMissingResource && (
-            <span className="pill warn" data-tip={t('rules.resourceMissingTip')}>
-              {t('rules.resourceMissing')}
-            </span>
+            <RuleResourceNotice id={resourceNoticeId} text={t('rules.resourceMissingTip')}
+              label={t('appAdd.gotoResources')} onOpen={() => navigate('resources')} />
           )}
         </div>
         {/* 角标③「节点已失效」：指定出口节点被删 → 运行时回退跟随全局（上游 rules-page.tsx:215-224）。
@@ -492,20 +507,13 @@ export function RuleItem({
             </button>
           </span>
         )}
-        <span
-          className={cn('swt', enabled && 'on')}
-          role="switch"
-          aria-checked={enabled}
+        <Switch
+          checked={enabled}
+          ineffective={hasMissingResource || routeInactive}
+          describedBy={hasMissingResource ? resourceNoticeId : undefined}
           aria-label={t('rules.toggleEnabled')}
-          tabIndex={0}
-          data-tip={t('rules.toggleEnabled')}
-          onClick={() => onToggle?.(rule)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onToggle?.(rule);
-            }
-          }}
+          tip={routeInactiveHint ?? t('rules.toggleEnabled')}
+          onChange={() => onToggle?.(rule)}
         />
         {onDuplicate && (
           <button

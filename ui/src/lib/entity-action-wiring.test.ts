@@ -211,7 +211,7 @@ const SITES: readonly ActionSite[] = [
     file: 'components/dialogs/NodeDialog.tsx',
     callee: 'api.server.add',
     route: 'no-staged-only-id',
-    why: 'staged 分流后不可达；新建腿不传已有实体 id',
+    why: '暂存腿先匹配本平面 effective 锚点并整批暂存；直写插入锚点由 native 同一事务验证。',
   },
   {
     file: 'components/dialogs/NodeDialog.tsx',
@@ -412,14 +412,6 @@ const SITES: readonly ActionSite[] = [
     callee: 'api.rules.update',
     route: 'no-staged-only-id',
     why: 'staged 分流后不可达',
-  },
-  {
-    // 新建带场景的规则插到最前（spec §3.4-4）的直写腿：只在规则走直写时发生，此时暂存层不活跃
-    // （无暂存条目）⇒ 序列里不可能有 staged-only 的 id；新 id 取自 rules.add 的落盘返回。
-    file: 'components/dialogs/rule-submit.ts',
-    callee: 'api.rules.reorder',
-    route: 'no-staged-only-id',
-    why: 'staged 分流后不可达（暂存腿写顺序条目、不发 IPC）；直写腿时暂存层不活跃，序列里没有 staged-only id',
   },
   {
     file: 'components/RuleSubjectMenuItems.tsx',

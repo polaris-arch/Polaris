@@ -302,7 +302,7 @@ function SubForm({ instanceId, base, focus, onAdded }: SubFormProps) {
       onClose={requestOperationClose}
       closeDisabled={closeLocked}
       icon={<SubIcon />}
-      className="entry-form-dlg"
+      className="entry-form-dlg form-dialog-material"
       footer={
         <>
           <button type="button" className="btn ghost sm" onClick={() => void runPreview()} disabled={previewing || submitting || starting || cancelling || operationBusy} style={{ marginRight: 'auto' }}>

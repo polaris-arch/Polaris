@@ -61,7 +61,8 @@
  * # `@supports` 是唯一逃生口，且必须测它自己
  *
  * 包在 `@supports` 里的越界特性不算违规 —— 不支持时整块跳过，这正是「不静默失效」。
- * 但条件必须**测到这个特性本身**：`@supports (height:100dvh){ height:100dvh }` 放行，
+ * 一个正向媒体原子只可证明自己（例如明确允许透明）；不支持时未知，不为其他规则或值开例外。
+ * 其他条件必须**测到这个特性本身**：`@supports (height:100dvh){ height:100dvh }` 放行，
  * `@supports (display:grid){ height:100dvh }` 仍然红。否则逃生口会退化成万能豁免。
  */
 import { describe, it, expect } from 'vitest';
@@ -216,8 +217,13 @@ const collect = (css: string): Hit[] => {
     if (p.at) {
       const at = p.text.match(/^@([a-zA-Z-]+)/);
       if (at) push('at', at[1], p.index, p.guards);
-      for (const m of p.text.matchAll(/\(\s*(?:min-|max-)?([a-zA-Z-]+)\s*(?=[:<>=)])/g))
-        push('feature', m[1], p.index, p.guards);
+      for (const m of p.text.matchAll(/\(\s*(?:min-|max-)?([a-zA-Z-]+)\s*(?=[:<>=)])/g)) {
+        // MQ5: an unknown feature cannot satisfy this exact positive atom.
+        // It proves only its own optional override; unrelated declarations still
+        // require their own @supports checks, and mixed / negated syntax stays red.
+        const guards = /^@media\s+/i.test(p.text) ? [...p.guards, p.text] : p.guards;
+        push('feature', m[1], p.index, guards);
+      }
       for (const m of p.text.matchAll(FN)) push('selfn', m[1], p.index, p.guards);
     } else {
       for (const m of p.text.matchAll(/(::?)([a-zA-Z-]+)/g))
@@ -260,6 +266,17 @@ const BUILD_DIRECTIVES = new Set([
   'plugin',
   'reference',
 ]);
+
+// These exact flow-relative properties shipped before our floor. Chromium 87:
+// https://web.dev/articles/logical-property-shorthands ; local caniuse-lite marks
+// the complete logical feature at 89. Still scan the values (e.g. dvh) normally.
+const LOGICAL_BASELINE_PROPERTIES = [
+  'inset-inline',
+  'inline-size', 'block-size', 'min-inline-size', 'max-inline-size', 'min-block-size', 'max-block-size',
+  'margin-block-start', 'margin-block-end', 'padding-block-start', 'padding-block-end',
+  'border-block-start', 'border-block-end', 'border-block-color', 'border-block-end-color',
+  'border-inline-end-color',
+] as const;
 
 const BASELINE: Record<Cat, Set<string>> = {
   at: new Set([
@@ -359,6 +376,7 @@ const BASELINE: Record<Cat, Set<string>> = {
   ]),
   selfn: new Set([]),
   prop: new Set([
+    ...LOGICAL_BASELINE_PROPERTIES,
     // 布局 / 盒模型
     'display',
     'position',
@@ -847,10 +865,14 @@ function conditionCovers(condition: string, hit: Hit): boolean {
   return false;
 }
 
-/** Nested @supports blocks are an AND: one ancestor proof is enough. */
-const guardCovers = (h: Hit) => h.guards.some((condition) =>
-  conditionCovers(condition.replace(/^@supports\s+/i, ''), h),
-);
+/** Nested guards are an AND: one direct positive proof is enough. */
+const guardCovers = (h: Hit) => h.guards.some((condition) => {
+  if (/^@media\s+/i.test(condition)) {
+    return h.cat === 'feature' && h.name === 'prefers-reduced-transparency' &&
+      /^@media\s+\(\s*prefers-reduced-transparency\s*:\s*no-preference\s*\)$/i.test(condition);
+  }
+  return conditionCovers(condition.replace(/^@supports\s+/i, ''), h);
+});
 
 const lineOf = (css: string, index: number) => css.slice(0, index).split('\n').length;
 
@@ -883,7 +905,7 @@ const report = (vs: Violation[]) =>
     .map(
       (v) =>
         `  ${v.key}  @ ${v.where}` +
-        (v.guardedButUntested ? '（在 @supports 里，但条件没测到它自己）' : ''),
+        (v.guardedButUntested ? '（有条件，但未正向验证该特性）' : ''),
     )
     .join('\n');
 
@@ -1015,6 +1037,25 @@ describe('③ 反向对照：越界必红、合法必绿、守卫必须测它自
   const FIELD_SIZING = j('field-', 'sizing');
   const ANCHOR_NAME = j('anchor-', 'name');
   const POPOVER_OPEN = j('popover-', 'open');
+
+  it('已具备的逻辑属性不误报；同属性的不兼容值仍拒绝', () => {
+    const css = '.x {' + LOGICAL_BASELINE_PROPERTIES.map(prop =>
+      prop + ': ' + (prop.endsWith('-color') ? 'red' : prop.startsWith('border-') ? '1px solid' : '1px') + ';',
+    ).join(' ') + '}';
+    expect(collect(css).filter(h => h.cat === 'prop').map(h => h.name)).toEqual([...LOGICAL_BASELINE_PROPERTIES]);
+    expect(violationsIn('logical', css)).toEqual([]);
+    expect(violationsIn('logical-dvh', '.x{min-block-size:10dvh}').map(v => v.key)).toEqual(['unit:dvh']);
+  });
+  it('仅透明度正向特性查询条件化自己，不为任何其他语法作证明', () => {
+    const cond = '(prefers-reduced-transparency: no-preference)';
+    expect(violationsIn('mq-own-feature', '@media ' + cond + '{.x{opacity:.8}}')).toEqual([]);
+    expect(violationsIn('mq-unrelated-value', '@media ' + cond + '{.x{height:10dvh}}')
+      .map(v => v.key)).toEqual(['unit:dvh']);
+    for (const bad of ['not (prefers-reduced-transparency: reduce)', cond + ', (hover:hover)',
+      '(waterproof: no-preference)']) {
+      expect(violationsIn('mq-not-proved', '@media ' + bad + '{.x{opacity:.8}}')).toHaveLength(1);
+    }
+  });
 
   const MUTANTS: [string, string, string][] = [
     ['color-mix()（111）', '.x{ color: color-mix(in oklab, red, blue); }', 'fn:color-mix'],

@@ -10,7 +10,7 @@ import type {
 } from '@/contracts/types';
 import { api, IpcError } from '@/ipc';
 import { configCanonicalText, editRoute, type StagedEntry, type SubmitStagedEdit } from '@/lib/staged-config';
-import { effectiveCollection, useAppStore } from '@/store/app-store';
+import { effectiveCollection, getEffectiveConfig, useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { toast } from '@/lib/error-handler';
 import { isRuleTypeDnsEffectSupported, ruleTypeNameKey, validateRule } from '@/domain/rules';
@@ -18,7 +18,7 @@ import { invalidCondValues, parseConditionValues, type Cond } from './rule-cond'
 /* 🔴 两个符号都从纯 `.ts` 取。`splitDnsRecordLines` 此前 import 自 `./RuleDnsEffect`（`.tsx`），
    而本模块是移动端规则表单复用的提交腿 —— 那条边会把整份桌面 DNS 字段组件拖进移动端闭包。 */
 import { dnsActionFromChoice, splitDnsRecordLines } from './dns-action-options';
-import { orderWithNewRuleFirst } from '@/domain/network-profile';
+import { currentRuleOrder, insertRuleInOrder, type RulePlacement } from '@/domain/rule-placement';
 
 export interface RuleSubmitArgs {
   t: TFunction;
@@ -31,11 +31,8 @@ export interface RuleSubmitArgs {
   onValidationError?: (section: 'basic' | 'cond') => void;
   /** 生效网络：'' = 任何网络（不写 `networkProfileId`）。 */
   networkProfileId: string;
-  /**
-   * 本平面现有规则 id（集合顺序）与持久化顺序 —— 新建**带场景**的规则时用来把它排到最前
-   * （spec §3.4-4）。缺省 = 不调整顺序（沿用后端 `rules_add` 的追加到末尾）。
-   */
-  planeOrder?: { ruleIds: readonly string[]; persistedOrder: readonly string[] };
+  /** Insertion is a creation intent, never part of editing or serialized Rule data. */
+  placement?: RulePlacement;
   logic: 'and' | 'or';
   target: string;
   dnsAction: string;
@@ -81,7 +78,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
     setErrName,
     onValidationError,
     networkProfileId,
-    planeOrder,
+    placement,
     logic,
     target,
     dnsAction,
@@ -108,14 +105,9 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   const dnsEnabled = initialPlane === 'dns';
   const collectionKey = dnsEnabled ? 'dnsRules' : 'trafficRules';
   const orderKey = dnsEnabled ? 'dnsRuleOrder' : 'routeRuleOrder';
-  /**
-   * 新建带场景的规则插到最前（spec §3.4-4）：给出新 id 时的整序列；不需要调整时为 null。
-   * 只在新建分支里调用（编辑保持原位置），故这里不再判 isEdit。
-   */
-  const firstOrder = (newId: string): string[] | null =>
-    networkProfileId && planeOrder
-      ? orderWithNewRuleFirst(planeOrder.ruleIds, planeOrder.persistedOrder, newId)
-      : null;
+  // Preserve the existing default: named network rules first, other new rules appended.
+  const insertion: RulePlacement | undefined = isEdit ? undefined
+    : placement ?? (networkProfileId ? { kind: 'first' } : undefined);
 
   // 名称必填：与 SubDialog / NodeDialog / WarpDialog / WgDialog / AppAddDialog 同一口径（errName +
   // .err-line），此前本表单是全仓唯一放行空名的 —— 空 remarks 会让规则列表的标题回落成裸类型名
@@ -321,7 +313,18 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
         };
         // 顺序条目与 RulesScreen.commitOrder 同形（整序列、同一个条目 id ⇒ 覆盖而不叠加）；
         // replay 里实体在前、顺序在后，新规则的 id 在重放顺序时已存在。
-        const order = firstOrder(entityId);
+        const state = useAppStore.getState();
+        const disk = dnsEnabled ? state.dnsRules : state.rules;
+        const live = effectiveCollection(collectionKey, disk, useStagedConfigStore.getState().entries);
+        const order = insertion
+          ? insertRuleInOrder(currentRuleOrder(live.map((rule) => rule.id), getEffectiveConfig()?.[orderKey] ?? []),
+              entityId, insertion)
+          : null;
+        if (insertion && !order) {
+          toast.error(t('rules.placement.stale'));
+          onValidationError?.('basic');
+          return;
+        }
         const related: StagedEntry[] = order && editRoute(orderKey, stagingNow) === 'staged'
           ? [{
               id: `order:${orderKey}`,
@@ -336,17 +339,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
         return;
       }
       dispatched = true;
-      const created = await api.rules.add(rest, initialPlane);
-      const order = created?.id ? firstOrder(created.id) : null;
-      if (order) {
-        // 沿用既有 rules_reorder（不改排序协议）。规则已落盘，重排失败只提示、不当作保存失败。
-        try {
-          await api.rules.reorder(order, initialPlane);
-        } catch (err) {
-          console.error('[RuleDialog] move new rule to top failed:', err);
-          toast.error(t('rules.networkProfile.moveFirstFailed'));
-        }
-      }
+      await api.rules.add(rest, initialPlane, insertion);
     }
     void loadConfig(true); // 同上：不刷则列表看不到新增/编辑结果
     if (isCurrent()) close('saved');
@@ -356,6 +349,11 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
     // 写时校验（Rust 权威）：RULE_INVALID → 展示校验消息、弹窗不关；其它 → 通用可重试失败。
     if (e instanceof IpcError && e.code === 'RULE_CHECK_UNAVAILABLE') {
       toast.error(t('rules.syntaxUnavailable'));
+    } else if (!isEdit && (insertion?.kind === 'before' || insertion?.kind === 'after')
+      && e instanceof IpcError && e.code === 'RULE_CONFLICT') {
+      toast.error(t('rules.placement.stale'));
+      onValidationError?.('basic');
+      void loadConfig(true);
     } else if (e instanceof IpcError && e.code === 'RULE_INVALID') {
       toast.error(t('rules.invalidHead'));
     } else {

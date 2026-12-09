@@ -605,17 +605,16 @@ export default function TrayMenu() {
       if (intent !== takeoverIntent.current) return;
       try {
         // 迁移中的 FakeIP 修正同时走桌面通知和当前浮层提示。
-        const { corrected, pendingApply } = await api.config.setTakeover(modeType);
+        const { corrected, pendingApply, autoRebuilt, status } = await api.config.setTakeover(modeType);
         const correction = corrected && sameInteraction() ? t('tray.fakeIpAutoEnabled') : undefined;
         if (correction) void notifyDesktop(t('tray.takeoverTun'), correction);
         if (!current()) return;
-        const guidance = pendingApply ? t('tray.manageInMain') : undefined;
-        if (correction) {
-          setNotice(guidance ? `${correction} ${guidance}` : correction);
-          return;
-        }
-        if (guidance) {
-          setNotice(guidance);
+        const guidance = pendingApply || status === 'needsManual'
+          ? t('tray.manageInMain')
+          : autoRebuilt === true ? t('tray.autoRebuilt') : undefined;
+        const feedback = [correction, guidance].filter(Boolean).join(' ');
+        if (feedback) {
+          setNotice(feedback);
           return;
         }
       } catch (err) {

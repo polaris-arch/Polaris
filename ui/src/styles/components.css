@@ -50,7 +50,7 @@
 .card.pad{ padding:16px; }
 .card-h{ font-size:14px; font-weight:640; margin:0 0 3px; }
 .card-sub{ font-size:11.5px; color:hsl(var(--fg-dim)); }
-button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:pointer; }
+button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padding-inline-end:0; cursor:pointer; }
 @media (pointer:coarse) {
   button.info-i[data-tip-activate]{ width:44px; height:44px; }
 }
@@ -353,7 +353,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 /* ::backdrop —— 半透明遮罩 + blur。blur 在 WebKitGTK 的 ::backdrop 上表现需真机实测（§1.2），
    不支持时降级为纯半透明底（backdrop-filter 无效即忽略，视觉可接受）。 */
 .dlg::backdrop{ background:hsl(var(--scrim) / var(--scrim-alpha)); backdrop-filter:blur(2px); }
-.dlg-head{ display:flex; align-items:center; gap:11px; padding:16px 18px; border-bottom:1px solid hsl(var(--line)); flex:none; }
+.dlg-head{ display:flex; align-items:center; gap:11px; padding:16px 18px; border-bottom:1px solid var(--divider-quiet); flex:none; }
 .dlg-ic{ width:30px; height:30px; border-radius:var(--r-sm); display:grid; place-items:center;
   background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); flex:none; }
 .dlg-ic svg{ width:16px; height:16px; }
@@ -364,7 +364,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 .dlg-x:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:1px; }
 /* header/footer 固定，仅 dlg-body 滚动（原型 §fix :1192：整 dialog overflow:auto 会令 footer 随内容滚走）。 */
 .dlg-body{ padding:16px 18px; display:flex; flex-direction:column; gap:14px; flex:1 1 auto; overflow-y:auto; min-height:0; }
-.dlg-foot{ display:flex; gap:9px; justify-content:flex-end; padding:14px 18px; border-top:1px solid hsl(var(--line)); flex:none; }
+.dlg-foot{ display:flex; gap:9px; justify-content:flex-end; padding:14px 18px; border-top:1px solid var(--divider-group); flex:none; }
 .fld-l{ font-size:11.5px; font-weight:620; margin-bottom:7px; display:block; }
 .dlg-err{ font-size:11px; color:hsl(var(--err)); background:hsl(var(--err)/0.1); padding:8px 10px; border-radius:var(--r-sm); line-height:1.5; }
 .row2{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -588,11 +588,6 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
   flex:none; border:0; background:none; cursor:pointer; }
 .cond-del:hover{ background:hsl(var(--err-weak)); color:hsl(var(--err)); }
 .cond-del svg{ width:14px; }
-/* AND / OR 组合切换（≥2 条件时显示）。 */
-.logic-toggle{ display:inline-flex; gap:3px; padding:3px; border:1px solid hsl(var(--line)); border-radius:var(--r-sm); background:hsl(var(--surface-2)); }
-.logic-toggle button{ font-size:11.5px; font-weight:600; padding:5px 12px; border-radius:var(--r-xs); color:hsl(var(--fg-dim));
-  border:0; background:none; cursor:pointer; }
-.logic-toggle button.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:680; }
 /* 测试匹配折叠（<details>）。 */
 .rule-test-det > summary{ display:flex; align-items:center; gap:6px; cursor:pointer; list-style:none; margin:0; }
 .rule-test-det > summary::-webkit-details-marker{ display:none; }
@@ -637,7 +632,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 .hover-card .tc-conds{ display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
 .hover-card .tc-cond{ font-size:10.5px; font-family:var(--mono); padding:2px 6px; border-radius:5px; background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); }
 .hover-card .tc-cond b{ color:hsl(var(--flow-hi)); font-weight:640; }
-.hover-card .tc-sep{ height:1px; background:hsl(var(--line)); margin:7px 0; }
+.hover-card .tc-sep{ height:1px; background:var(--divider-quiet); margin:7px 0; }
 .hover-card .tc-row{ display:flex; align-items:center; gap:8px; font-size:11px; }
 .hover-card .tc-lbl{ color:hsl(var(--fg-faint)); }
 /* 规则名卡（原型 :5230-5249）：名称+标签 · 逐条件行 · 分隔线 · 策略行 */
@@ -918,7 +913,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 .pd-row .pd-l{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pd-x{ width:22px; height:22px; border-radius:var(--r-xs); display:grid; place-items:center; color:hsl(var(--fg-faint)); flex:none; }
 .pd-x:hover{ color:hsl(var(--err)); background:hsl(var(--err-weak)); }
-.pd-foot{ display:flex; gap:8px; justify-content:flex-end; padding:8px 6px 4px; margin-top:4px; border-top:1px solid hsl(var(--hair)); }
+.pd-foot{ display:flex; gap:8px; justify-content:flex-end; padding:8px 6px 4px; margin-top:4px; border-top:1px solid var(--divider-group); }
 /* `.pd-pop` 是 absolute → 定位上下文必须是操作条自己（否则会锚到更外层，明细飘到卡片外）。 */
 .pending-bar{ position:relative; }
 /* `.pb-tx` 基线带 `cursor:pointer`（prototype.css:564）。纯告知型的条（如系统代理降级横幅）没有可点的东西，
@@ -972,14 +967,14 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 /* ══════════ SETTINGS 块 + helper/core/about/danger（原型 L1122-1172）══════════ */
 .set-section{ } .set-section[hidden]{ display:none; }
 .set-block{ padding:4px 18px 8px; margin-bottom:16px; }
-.set-block-h{ font-size:13px; font-weight:660; padding:14px 0 4px; border-bottom:1px solid hsl(var(--hair)); margin-bottom:4px; }
+.set-block-h{ font-size:13px; font-weight:660; padding:14px 0 4px; border-bottom:1px solid var(--divider-quiet); margin-bottom:4px; }
 /* 图形兼容块：窗口特效行在 Linux 无等价物且特效分支不编译进 Linux → CSS 隐藏（下行）。
    硬件加速行的 mac 门控**已上移到组件层**（SettingsDisplay `showsHardwareAccelRow(os)`，用户 2026-07-22
    要求 mac 去掉该 no-op 开关）：组件层比 CSS `:root[data-os=mac] #set-hwaccel` 隐藏可靠——render 时按已
    落定的 data-os 直接决定入不入树，不吃 data-os 由 post-paint effect 写入的首帧/时机窗口，故此处不再留
    `#set-hwaccel` 隐藏规则。 */
 :root[data-os="lin"] #set-window-effects{ display:none; }
-.set-row{ display:flex; align-items:center; gap:14px; padding:13px 0; border-bottom:1px solid hsl(var(--hair)); }
+.set-row{ display:flex; align-items:center; gap:14px; padding:13px 0; border-bottom:1px solid var(--divider-quiet); }
 .set-row:last-child{ border-bottom:0; }
 .set-row.uninstall-step{ border-bottom:0; }
 .set-row .sr-tx{ flex:1; min-width:0; } .set-row .sr-tx b{ font-size:13px; font-weight:580; }
@@ -1015,10 +1010,6 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 .about .tagline{ font-size:14.5px; font-weight:550; color:hsl(var(--fg)); max-width:340px; margin:14px auto 7px; line-height:1.55; }
 .about .about-desc{ font-size:12.5px; color:hsl(var(--fg-dim)); max-width:400px; margin:0 auto 18px; line-height:1.65; }
 .about-links{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-.about-link{ display:inline-flex; align-items:center; gap:8px; font-size:12.5px; font-weight:580; padding:9px 15px;
-  border-radius:var(--r-sm); border:1px solid hsl(var(--line)); background:hsl(var(--surface-2)); color:hsl(var(--fg)); text-decoration:none; transition:.14s; }
-.about-link:hover{ border-color:hsl(var(--flow)/0.5); color:hsl(var(--flow-hi)); }
-.about-link svg{ width:16px; height:16px; }
 .danger-zone{ margin-top:20px; padding:14px 16px; border:1px solid hsl(var(--err)/0.3); border-radius:var(--r);
   background:hsl(var(--err-weak)/0.5); }
 
@@ -1168,8 +1159,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding:0; cursor:poi
 .le-imp textarea{ width:100%; resize:vertical; }
 .le-imp-acts{ display:flex; align-items:center; gap:8px; margin-top:8px; }
 .le-imp-hint{ font-size:10.5px; color:hsl(var(--fg-faint)); }
-.tun-anchor{ display:flex; align-items:center; gap:9px; font-size:11.5px; color:hsl(var(--fg-dim));
-  background:hsl(var(--surface-2)/0.6); border:1px solid hsl(var(--line)); border-radius:var(--r-sm); padding:9px 12px; margin-bottom:14px; }
+.set-block.tun-anchor{ display:flex; align-items:center; gap:9px; font-size:11.5px; color:hsl(var(--fg-dim)); padding-block:9px; }
 .tun-anchor svg{ width:15px; color:hsl(var(--flow-hi)); flex:none; } .tun-anchor a{ margin-left:auto; color:hsl(var(--flow-hi)); font-weight:600; cursor:pointer; }
 
 /* ══════════ 应用分流弹窗补齐：进程面板 + 分类组 + name/category 行（原型 L901-946）══════════ */

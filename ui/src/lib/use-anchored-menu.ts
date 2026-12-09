@@ -24,7 +24,7 @@
  * 需要先裁定事件类型（`click` vs `mousedown`）与跨浮层的 ESC 优先级链，**不在本 hook 射程内**。
  */
 import { useLayoutEffect, useRef, useState } from 'react';
-import { placeAnchoredMenu, type MenuAlign, type OverlayBox } from './overlay-position';
+import { placeAnchoredMenu, placeDockSideMenu, type MenuAlign, type OverlayBox } from './overlay-position';
 
 /** 菜单与触发钮的竖直间距 —— 沿用本仓既有的 6px（原型是 4px，此处不为对拍去动既定观感）。 */
 export const ANCHORED_MENU_GAP = 6;
@@ -37,21 +37,27 @@ export interface AnchoredMenu<A extends HTMLElement, M extends HTMLElement> {
   anchorRef: React.RefObject<A | null>;
   /** 挂在 `.mini-menu` 根上。 */
   menuRef: React.RefObject<M | null>;
-  /** 直接铺进菜单的 `style`。未测量前是 `visibility:hidden`，避免落位前闪一帧在左上角。 */
+  /** Keeps the menu unpainted before the first measurement. */
   style: React.CSSProperties;
+  /** The desktop dock child is inert while its first geometry is measured. */
+  positioned: boolean;
 }
 
 export function useAnchoredMenu<A extends HTMLElement, M extends HTMLElement>(
   open: boolean,
   align: MenuAlign,
+  placement?: 'desktop-dock-aside',
 ): AnchoredMenu<A, M> {
   const anchorRef = useRef<A>(null);
   const menuRef = useRef<M>(null);
+  const aside = placement === 'desktop-dock-aside';
+  const focusedMenu = useRef<M | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   useLayoutEffect(() => {
     if (!open) {
       setPos(null);
+      focusedMenu.current = null;
       return;
     }
     const anchor = anchorRef.current;
@@ -59,38 +65,58 @@ export function useAnchoredMenu<A extends HTMLElement, M extends HTMLElement>(
     if (!anchor || !menu) return;
 
     const wrapEl = document.querySelector('.win');
-    const wrapRect = wrapEl?.getBoundingClientRect();
-    // `.win` 拿不到（测试 / 极早期帧）时退到视口：宁可按视口 clamp，也不要退回「不 clamp」。
-    const box: OverlayBox = wrapRect
-      ? { left: wrapRect.left, top: wrapRect.top, width: wrapRect.width, height: wrapRect.height }
-      : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    const dock = aside ? anchor.closest<HTMLElement>('.floating-actions-panel') : null;
+    const position = () => {
+      const wrapRect = wrapEl?.getBoundingClientRect();
+      // Clamp into the app window if mounted, else into the viewport.
+      const box: OverlayBox = wrapRect ??
+        { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      const triggerRect = anchor.getBoundingClientRect();
+      const menuRect = menu.getBoundingClientRect();
+      const size = { w: menuRect.width, h: menuRect.height };
+      const placed = dock
+        ? placeDockSideMenu(triggerRect, dock.getBoundingClientRect(), size, box, ANCHORED_MENU_GAP)
+        : placeAnchoredMenu(triggerRect, size, box, align, ANCHORED_MENU_GAP);
 
-    const triggerRect = anchor.getBoundingClientRect();
-    const menuRect = menu.getBoundingClientRect();
-    const placed = placeAnchoredMenu(
-      triggerRect,
-      { w: menuRect.width, h: menuRect.height },
-      box,
-      align,
-      ANCHORED_MENU_GAP,
-    );
+      // Convert client coordinates back to the nearest positioning ancestor.
+      const parent = (menu.offsetParent as HTMLElement | null)?.getBoundingClientRect();
+      const left = placed.left - (parent?.left ?? 0);
+      const top = placed.top - (parent?.top ?? 0);
+      setPos(old => old?.left === left && old.top === top ? old : { left, top });
+    };
 
-    // 换回定位祖先的本地坐标系（菜单仍是 absolute）。offsetParent 缺席 ⇒ 已是相对视口，直接用。
-    const parent = (menu.offsetParent as HTMLElement | null)?.getBoundingClientRect();
-    setPos({
-      left: placed.left - (parent?.left ?? 0),
-      top: placed.top - (parent?.top ?? 0),
-    });
+    position();
+    if (!aside) {
+      menu.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus();
+      return;
+    }
+    const observer = new ResizeObserver(position);
+    observer.observe(menu);
+    if (dock) observer.observe(dock);
+    window.addEventListener('resize', position);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', position);
+    };
+  }, [open, align, aside]);
 
-    // 原型 `:3253`：打开即把焦点送进菜单，否则 Tab 序仍停在触发钮上、键盘用户进不去。
-    menu.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus();
-  }, [open, align]);
+  // The desktop dock child becomes focusable only after its measured position
+  // unhides it. Do this once per opening, not on every resize or scroll.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!aside || !open || !pos || !menu || focusedMenu.current === menu) return;
+    focusedMenu.current = menu;
+    menu.querySelector<HTMLElement>(MENU_ITEM_SELECTOR)?.focus({ preventScroll: true });
+  }, [aside, open, pos]);
 
   return {
     anchorRef,
     menuRef,
+    positioned: pos !== null,
+    // Opacity plus inert avoids inherited hidden visibility persisting onto the
+    // first item as layout commits and programmatic focus enters the menu.
     style: pos
       ? { position: 'absolute', left: pos.left, top: pos.top }
-      : { position: 'absolute', left: 0, top: 0, visibility: 'hidden' },
+      : { position: 'absolute', left: 0, top: 0, ...(aside ? { opacity: 0 } : { visibility: 'hidden' }) },
   };
 }

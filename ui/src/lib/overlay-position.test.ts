@@ -6,7 +6,7 @@
  * 抽成共享模块的同时把它的四条属性钉住。
  */
 import { describe, it, expect } from 'vitest';
-import { clampToWrap, placeAnchoredMenu, placeTip, OVERLAY_EDGE_PAD } from './overlay-position';
+import { clampToWrap, placeAnchoredMenu, placeDockSideMenu, placeTip, OVERLAY_EDGE_PAD } from './overlay-position';
 
 /** 400×300 的容器，左上角在视口 (100, 50)。 */
 const WRAP = { left: 100, top: 50, width: 400, height: 300 };
@@ -175,5 +175,26 @@ describe('placeAnchoredMenu', () => {
     const tiny = { left: 0, top: 0, width: 100, height: 90 };
     const p = placeAnchoredMenu({ left: 10, top: 10, width: 20, height: 20 }, MENU, tiny, 'left', GAP);
     expect(p).toEqual({ left: OVERLAY_EDGE_PAD, top: OVERLAY_EDGE_PAD });
+  });
+});
+
+describe('placeDockSideMenu', () => {
+  const viewport = { left: 20, top: 10, width: 980, height: 760 };
+  const dock = { left: 752, top: 370, width: 216, height: 290 };
+  const add = { left: 761, top: 379, width: 198, height: 36 };
+  const menu = { w: 190, h: 160 };
+
+  it('puts the menu at the Add row with an 8px gap from the dock surface', () => {
+    expect(placeDockSideMenu(add, dock, menu, viewport, 6)).toEqual({ left: 554, top: 379 });
+  });
+
+  it('goes above the dock instead of overlapping at a tight inline edge', () => {
+    expect(placeDockSideMenu({ ...add, left: 129 }, { ...dock, left: 120 }, menu, viewport, 6))
+      .toEqual({ left: 146, top: 204 });
+  });
+
+  it('clamps vertically while keeping the safe horizontal separation', () => {
+    expect(placeDockSideMenu({ ...add, top: 710 }, dock, menu, viewport, 6))
+      .toEqual({ left: 554, top: 602 });
   });
 });

@@ -51,6 +51,7 @@ export interface MobileConfirmPayload {
   /** 危险语气（确认键红）。删除类恒为真。 */
   readonly danger?: boolean;
   readonly onConfirm: () => void | Promise<void>;
+  readonly placementTrigger?: HTMLElement;
 }
 
 /**
@@ -171,11 +172,24 @@ interface MobileFormStore {
   closeAll: () => void;
 }
 
+// Only confirmations synchronously requested by a real book-editor close
+// command inherit its geometry. Do not use activeElement (touch may not focus).
+let closeOrigin: HTMLElement | undefined;
+export function withMobileFormCloseOrigin<T>(trigger: HTMLElement | undefined, close: () => T): T {
+  const previous = closeOrigin;
+  closeOrigin = trigger;
+  try { return close(); }
+  finally { closeOrigin = previous; }
+}
+
 export const useMobileFormStore = create<MobileFormStore>((set, get) => ({
   stack: [],
   open: (desc) => {
     const instanceId = newInstanceId();
-    set((s) => ({ stack: [...s.stack, { ...desc, instanceId } as MobileFormEntry] }));
+    const anchored = desc.kind === 'confirm' && closeOrigin && !desc.payload.placementTrigger
+      ? { ...desc, payload: { ...desc.payload, placementTrigger: closeOrigin } }
+      : desc;
+    set((s) => ({ stack: [...s.stack, { ...anchored, instanceId } as MobileFormEntry] }));
     return instanceId;
   },
   close: () => set((s) => ({ stack: s.stack.slice(0, -1) })),

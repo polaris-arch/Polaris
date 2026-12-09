@@ -76,6 +76,17 @@ describe('fmtBytes —— 单位由函数给出，调用点不得再拼一个', 
     expect(fmtRate(2500 / 3)).toBe('833.33 B/s');
   });
 
+  it('formats Home session totals without padding decimals or leaving a rounded 1024 in the smaller unit', () => {
+    expect(fmtBytes(125082028, 'compact-total')).toBe('119 MB');
+    expect(fmtBytes(17847923, 'compact-total')).toBe('17 MB');
+    expect(fmtBytes(1536, 'compact-total')).toBe('1.5 KB');
+    expect(fmtBytes(1024 ** 2 - 1, 'compact-total')).toBe('1 MB');
+    expect(fmtBytes(1024 ** 5, 'compact-total')).toBe('1 PB');
+    expect(fmtBytes(0, 'compact-total')).toBe('0 B');
+    expect(fmtBytes(-1, 'compact-total')).toBe('—');
+    expect(fmtBytes(Infinity, 'compact-total')).toBe('—');
+  });
+
   it('全仓无「fmtBytes(…) 后紧跟裸单位」的调用点', () => {
     const srcRoot = fileURLToPath(new URL('../../..', import.meta.url));
     // `fmtBytes(<无嵌套括号>)` 之后（可跨一个 JSX `}` 与空白）紧跟 B|KB|MB|GB|TB 词。

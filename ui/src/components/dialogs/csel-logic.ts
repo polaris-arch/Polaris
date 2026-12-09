@@ -46,6 +46,23 @@ export const CSEL_EDGE = 8;
 /** 触发器与菜单间距（原型 positionCsel 的 5px）。 */
 export const CSEL_GAP = 5;
 
+/** Width limits for filters displayed beside an expanded floating panel (p107). */
+export const CSEL_ASIDE_MIN_WIDTH = 200;
+export const CSEL_ASIDE_MAX_WIDTH = 208;
+const CSEL_ASIDE_OFFSET = 215;
+
+/** Keep the nested list next to, rather than on top of, the parent actions.
+ * Fall back to the trigger's ordinary dropdown if either axis is too cramped. */
+export function getCselAside(panel: Pick<OverlayBox, 'left' | 'top'>, boundary: OverlayBox) {
+  const left = Math.round(panel.left - CSEL_ASIDE_OFFSET);
+  const maxHeight = Math.min(280, boundary.height - 24);
+  if (left < boundary.left + 12 || maxHeight < 44 ||
+    left + CSEL_ASIDE_MAX_WIDTH > boundary.left + boundary.width - 12) return null;
+  const top = Math.round(Math.max(boundary.top + 10,
+    Math.min(panel.top, boundary.top + boundary.height - maxHeight - 12)));
+  return { left, top, maxHeight };
+}
+
 /**
  * 计算 fixed 定位的 csel 菜单位置（视口坐标）。
  *
@@ -58,6 +75,13 @@ export const CSEL_GAP = 5;
  * @param menuHeight 菜单实测高度（已受 CSS max-height 约束）
  * @param vp 视口尺寸
  */
+/** The content edge already includes the form inset; only the window needs an extra safety margin. */
+export function cselFieldHorizontalBounds(box: OverlayBox, viewportWidth: number) {
+  const left = Math.max(box.left, CSEL_EDGE);
+  const right = Math.min(box.left + box.width, viewportWidth - CSEL_EDGE);
+  return { left, right, width: Math.max(0, right - left) };
+}
+
 export function computeCselPosition(
   trigger: Rect,
   menuHeight: number,
@@ -65,6 +89,7 @@ export function computeCselPosition(
   menuWidth = trigger.width,
   boundary?: OverlayBox,
   rtl = false,
+  matchField = false,
 ): CselPosition {
   const box = intersectOverlayBoxes({ left: 0, top: 0, ...vp }, boundary ?? { left: 0, top: 0, ...vp });
   // Below one compact scrollable row (including menu border/padding), do not display a sliver.
@@ -72,7 +97,8 @@ export function computeCselPosition(
   if (box.width < 2 * CSEL_EDGE + 48 || box.height < 2 * CSEL_EDGE + 32) {
     return { left: box.left, top: box.top, width: 0, maxHeight: 0, flipped: false, usable: false };
   }
-  const width = Math.min(Math.max(0, menuWidth), Math.max(0, box.width - 2 * CSEL_EDGE));
+  const horizontal = matchField ? cselFieldHorizontalBounds(box, vp.width) : null;
+  const width = Math.min(Math.max(0, menuWidth), horizontal?.width ?? Math.max(0, box.width - 2 * CSEL_EDGE));
   const below = Math.max(0, box.top + box.height - CSEL_EDGE - trigger.bottom - CSEL_GAP);
   const above = Math.max(0, trigger.top - CSEL_GAP - box.top - CSEL_EDGE);
   const flipped = menuHeight > below && above > below;
@@ -89,7 +115,9 @@ export function computeCselPosition(
   const top = flipped
     ? Math.max(box.top + CSEL_EDGE, Math.min(trigger.top - CSEL_GAP - height, box.top + box.height - CSEL_EDGE - height))
     : anchored.top;
-  return { left: anchored.left, top, width, flipped, maxHeight: height, usable: true };
+  const wantedLeft = rtl ? trigger.left + trigger.width - width : trigger.left;
+  const left = horizontal ? Math.max(horizontal.left, Math.min(wantedLeft, horizontal.right - width)) : anchored.left;
+  return { left, top, width, flipped, maxHeight: height, usable: true };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

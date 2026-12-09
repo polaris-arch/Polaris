@@ -20,6 +20,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { parseSync, Visitor } from 'vite';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, relative, resolve as resolvePath } from 'node:path';
@@ -87,8 +88,11 @@ const ENTRY_MODULE = 'src/mobile/MobileMain.tsx';
  * 某一屏 import 回桌面层叠链时本门才能指出**是哪一份**多出来的，而不只是说「多了一份」。
  */
 const ALLOWED_CSS = [
+  // Desktop settings and mobile BackupPage render the same credential warning.
+  'src/components/backup-sensitive-warning.css',
   'src/mobile/connections/connections.css',
   'src/mobile/connections/connections-redesign.css',
+  'src/mobile/connections/log-actions.css',
   /* 表单宿主（`mobile/forms/**`）是**应用级**的一层，不属于任何一屏 —— 它由 `MobileApp` 挂在
      外壳之外，节点屏与首页都开得动它。样式另成一份而不是并进 `mobile.css`：外壳那份已定稿，
      且屏不许往里塞（同上一条理由）。2026-09-06 批 2 登记。 */
@@ -103,6 +107,7 @@ const ALLOWED_CSS = [
   'src/mobile/screens/rules/rules-redesign.css',
   'src/mobile/settings/settings.css',
   'src/styles/fonts.css',
+  'src/styles/app-policy-trigger.css',
   // Paint-only material tokens shared with desktop so the two ends cannot drift (like fonts.css).
   'src/styles/materials.css',
   'src/styles/tokens.resolved.css',
@@ -121,19 +126,31 @@ const REGISTERED: ReadonlyArray<readonly [string, string]> = [
 
 // ── 模块图走查 ───────────────────────────────────────────────────────────────
 
-/** TS/TSX 的静态与动态 import（含 `export … from`），剥注释后取。 */
-const TS_SPEC = /\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|^[ \t]*import\s+['"]([^'"]+)['"]/gm;
 /** CSS 的 `@import`。 */
 const CSS_SPEC = /@import\s+['"]([^'"]+)['"]/g;
 
-const specifiersOf = (src: string, isCss: boolean): string[] => {
+const specifiersOf = (src: string, file: string): string[] => {
+  if (file.endsWith('.css')) return [...strip(src).matchAll(CSS_SPEC)].map(m => m[1]);
+  const { program, errors } = parseSync(file, src);
+  if (errors.length) throw new Error(`移动入口解析失败（${file}）：${JSON.stringify(errors)}`);
   const out: string[] = [];
-  const body = strip(src);
-  if (isCss) {
-    for (const m of body.matchAll(CSS_SPEC)) out.push(m[1]);
-  } else {
-    for (const m of body.matchAll(TS_SPEC)) out.push(m[1] ?? m[2] ?? m[3]);
-  }
+  new Visitor({
+    // Use the production parser's distinction between erased modules and runtime edges.
+    // Keep every ordinary declaration, even one with inline type specifiers: its
+    // import may still induce side effects (e.g. under verbatimModuleSyntax).
+    ImportDeclaration(node) {
+      if (node.importKind !== 'type' && typeof node.source.value === 'string') out.push(node.source.value);
+    },
+    ExportNamedDeclaration(node) {
+      if (node.exportKind !== 'type' && typeof node.source?.value === 'string') out.push(node.source.value);
+    },
+    ExportAllDeclaration(node) {
+      if (node.exportKind !== 'type' && typeof node.source.value === 'string') out.push(node.source.value);
+    },
+    ImportExpression(node) {
+      if (node.source.type === 'Literal' && typeof node.source.value === 'string') out.push(node.source.value);
+    },
+  }).visit(program);
   return out;
 };
 
@@ -169,7 +186,7 @@ function moduleGraph(): string[] {
     seen.add(cur);
     // 只有源码与 CSS 会再引出边；`.json`（语言包）是叶子，按 TS 解析它只会读出噪声。
     if (!/\.(?:tsx?|css)$/.test(cur)) continue;
-    for (const spec of specifiersOf(readFileSync(cur, 'utf8'), cur.endsWith('.css'))) {
+    for (const spec of specifiersOf(readFileSync(cur, 'utf8'), cur)) {
       const next = resolveSpec(spec, cur);
       if (next !== null && !seen.has(next)) queue.push(next);
     }
@@ -238,6 +255,23 @@ describe('② 装载面：Android / iOS 上真的有人打开这份文档', () =
 });
 
 describe('③ 契约 A1：入口链路上只许有移动端那一份 CSS', () => {
+  it('只忽略擦除的类型边，仍发现真实 CSS、副作用、动态导入和转出', () => {
+    const src = `
+      import type { Label } from './erased.ts';
+      export type { Label } from './also-erased.ts';
+      type Model = import('./type-query.ts').Model;
+      import './render.css';
+      import { type Name } from './potential-side-effect.ts';
+      export * from './value-export.ts';
+      void import('./lazy.tsx');
+      const text = "import './fake.css'";
+    `;
+    expect(specifiersOf(src, 'fixture.tsx')).toEqual([
+      './render.css', './potential-side-effect.ts', './value-export.ts', './lazy.tsx',
+    ]);
+  });
+
+
   it('模块图里的 CSS 集合恰等于允许集（多一份少一份都红）', () => {
     expect(GRAPH_CSS.sort()).toEqual([...ALLOWED_CSS].sort());
   });

@@ -304,7 +304,7 @@ export default function SettingsDns({
   }
 
   return (
-    <section className={embedded ? 'dns-runtime-workspace' : 'screen'} data-sec="dns">
+    <section className={embedded ? 'dns-runtime-workspace' : 'screen neutral-action-material'} data-sec="dns">
       {!embedded && <Phead title="DNS" sub={t('settings.dns.pageSub')} />}
 
       {displacedResolvers.length > 0 && (

@@ -113,7 +113,7 @@ const render = (report: TunnelConflictReport | null, lang: string): string => {
 
 const NOT_PROBED: TunnelConflictReport = { status: 'notProbed' };
 const UNSUPPORTED: TunnelConflictReport = { status: 'unsupported', platform: 'darwin' };
-const PROBE_FAILED: TunnelConflictReport = { status: 'probeFailed', error: 'ip: command not found' };
+const PROBE_FAILED: TunnelConflictReport = { status: 'probeFailed', error: 'ip: command not found\ncheck installation' };
 const PROBED_CLEAN: TunnelConflictReport = {
   status: 'probed',
   foreignTunnels: [{ interface: 'utun4', prefix: '198.18.0.0/16' }],
@@ -171,7 +171,7 @@ describe('判据 3 —— 未探测 ≠ 无冲突（逐态断言，中英双语�
     it(`[${lang}] probeFailed：说清失败 + 带后端诊断串，且不含「${needle}」`, () => {
       const markup = render(PROBE_FAILED, lang);
       expect(markup).toContain(translate(lang, 'settings.tun.tunnelConflictFailed'));
-      expect(markup).toContain('ip: command not found');
+      expect(markup).toContain('<pre class="diagnostic-detail" dir="auto">ip: command not found\ncheck installation</pre>');
       expect(markup).not.toContain(needle);
     });
 

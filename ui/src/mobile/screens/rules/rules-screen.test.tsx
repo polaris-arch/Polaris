@@ -60,6 +60,7 @@ import type { Rule } from '@/contracts/types';
 import { TrafficSegment, type RuleRowBinding } from './TrafficSegment';
 import { DnsResourcePage, DnsSegment } from './DnsSegment';
 import { AppsSegment, type AppRowModel } from './AppsSegment';
+import { ViewSwitch } from './Primitives';
 import { dropIndexAt } from './RuleRow';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { ResourcesSegment } from './ResourcesSegment';
@@ -305,7 +306,6 @@ const appsMarkup = (
     categorySheetOpen = false,
     policySheetAppId = null,
     rows = APP_ROWS,
-    search = '',
     errorOf = noErrors,
     view = 'list',
     removeConfirmingId = null,
@@ -317,7 +317,6 @@ const appsMarkup = (
     categorySheetOpen?: boolean;
     policySheetAppId?: string | null;
     rows?: readonly AppRowModel[];
-    search?: string;
     errorOf?: (key: string) => string | undefined;
     view?: 'cards' | 'list';
     removeConfirmingId?: string | null;
@@ -336,16 +335,12 @@ const appsMarkup = (
       categories={APP_CATEGORIES}
       category="all"
       onCategoryChange={() => {}}
-      search={search}
-      onSearchChange={() => {}}
       groups={[{ key: 'video', label: 'appPolicy.cat.video', rows }]}
       platformNote={isIOS ? 'mobileRules.appRoutingMatchNoteIos' : 'mobileRules.appRoutingMatchNote'}
       isIOS={isIOS}
       view={view}
-      onViewChange={() => {}}
       masterError={masterError}
       categorySheetOpen={categorySheetOpen}
-      onCategorySheetOpen={() => {}}
       onCategorySheetClose={() => {}}
       policySheetAppId={policySheetAppId}
       onPolicySheetOpen={() => {}}
@@ -360,7 +355,6 @@ const appsMarkup = (
   );
 
 const resourcesMarkup = (
-  sheetId: string | null,
   {
     errorOf = noErrors,
     deleteConfirmingId = null,
@@ -429,11 +423,11 @@ const resourcesMarkup = (
       onCancel={() => {}}
       onDelete={() => {}}
       deleteConfirmingId={deleteConfirmingId}
-      sheetId={sheetId}
-      onOpenSheet={() => {}}
       onCatalog={() => {}}
       onUrlDownload={() => {}}
       autoUpdatePolicy="mobileSettings.update.ruleResourceActive"
+      autoUpdateStatus="active"
+      sourceCounts={{ all: 0, builtin: 0, external: 0 }}
       onAutoUpdateSettings={() => {}}
     />,
   );
@@ -443,7 +437,8 @@ describe('资源自动更新设置入口', () => {
     { loading: false, error: false },
     { loading: true, error: false },
     { loading: false, error: true },
-  ])('资源为空、加载或失败时仍能查看策略并进入设置 %j', (state) => {
+  ].flatMap((state) => [false, true].map((dockPageActions) => ({ ...state, dockPageActions }))))(
+    '资源为空、加载或失败时入口可用，且只放在当前操作层 %j', (state) => {
     const onSettings = vi.fn();
     const onUpdate = vi.fn();
     const tree = ResourcesSegment({
@@ -451,9 +446,10 @@ describe('资源自动更新设置入口', () => {
       updatingAll: false, updatingIds: new Set(), onUpdateAll: onUpdate,
       onResetBuiltin: () => {}, resetConfirming: false, onUpdateOne: onUpdate,
       onCancel: () => {}, onDelete: () => {}, errorOf: noErrors,
-      deleteConfirmingId: null, sheetId: null, onOpenSheet: () => {},
+      deleteConfirmingId: null,
       onCatalog: () => {}, onUrlDownload: () => {},
       autoUpdatePolicy: 'mobileSettings.update.ruleResourceManual',
+      autoUpdateStatus: 'manual', sourceCounts: { all: 0, builtin: 0, external: 0 },
       onAutoUpdateSettings: onSettings,
     });
     type Props = { children?: ReactNode; 'aria-label'?: string; onClick?: () => void };
@@ -462,9 +458,11 @@ describe('资源自动更新设置入口', () => {
       if (!isValidElement<Props>(node)) return [];
       return [node, ...nodes(node.props.children)];
     }
-    const button = nodes(tree).find((node) => node.type === 'button' && node.props['aria-label'] === 'resources.autoUpdateSettings');
-    expect(button).toBeDefined();
-    expect(renderToStaticMarkup(tree)).toContain('mobileSettings.update.ruleResourceManual');
+    const buttons = nodes(tree).filter((node) => node.type === 'button' && node.props['aria-label'] === 'resources.autoUpdateSettings');
+    expect(buttons).toHaveLength(1);
+    const [button] = buttons;
+    expect(nodes(button).some((node) => node.props.children === 'resources.updateSettingsShort')).toBe(state.dockPageActions);
+    expect(renderToStaticMarkup(tree)).toContain('resources.autoUpdateOffLabel');
     expect(onUpdate).not.toHaveBeenCalled();
     button!.props.onClick!();
     expect(onSettings).toHaveBeenCalledTimes(1);
@@ -477,7 +475,7 @@ const dnsMarkup = (errorOf: (key: string) => string | undefined = noErrors): str
     <DnsSegment
       t={t}
       rows={RULE_ROWS}
-      defaultActionText="rules.dnsResolverInherit"
+      defaultControls="rules.dnsResolverInherit"
       systemPaneAbsentReason="mobileRules.dnsSystemPaneAbsent"
       errorOf={errorOf}
     />,
@@ -498,11 +496,12 @@ const dnsResourceMarkup = (
           enabled: true,
           builtin: true,
           /* 内置那条**被引用着**：删除护栏的两半（不画删除键 / 引用数在场）要同时有对象可判。 */
-          references: 2,
+          references: [{ scope: 'policy', name: 'policy 1' }, { scope: 'policy', name: 'policy 2' }],
         },
-        { id: 'x', name: 'custom', description: 'https', enabled: false, references: 0 },
+        { id: 'x', name: 'custom', description: 'https', enabled: false, references: [] },
       ]}
       emptyText="rules.dnsWorkspace.groupsEmpty"
+      enableLabel="settings.dns.serverEnabled"
       onToggle={() => {}}
       onEdit={() => {}}
       onDelete={() => {}}
@@ -600,7 +599,7 @@ describe('⓪ 自检：剥注释器与渲染面是活的', () => {
       ['traffic', trafficMarkup()],
       ['dns', dnsMarkup()],
       ['apps', appsMarkup()],
-      ['resources', resourcesMarkup('r2')],
+      ['resources', resourcesMarkup()],
       ['dnsResource', dnsResourceMarkup()],
     ] as const) {
       expect(html.length, `${name} 段渲染出来是空的`).toBeGreaterThan(500);
@@ -776,14 +775,16 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
     const triggers = html.match(/class="mr-sel-trigger[^"]*"/g) ?? [];
     expect(
       triggers.length,
-      '策略触发器数 ≠ 行数 + 分类筛选那一颗 —— 判据面塌了',
-    ).toBe(APP_ROWS.length + 1);
-    expect(html.match(/aria-haspopup="listbox"/g)?.length).toBe(APP_ROWS.length + 1);
+      '每个应用行都应有且只有一个策略触发器',
+    ).toBe(APP_ROWS.length);
+    expect(html.match(/aria-haspopup="listbox"/g)?.length).toBe(APP_ROWS.length);
     // 反面：只读时期那枚 pill 已经没了 —— 留着它就是同一件事有两个载体。
     expect(html, '策略 pill 还在只读态 —— 解禁没落到行上').not.toContain('data-readonly="1"');
     expect(textNodesOf(html)).not.toContain('mobileRules.appRoutingMatchNote');
-    expect(textNodesOf(html)).toContain('mobileHelp.appRoutingMatch');
-    expect(html).toContain('class="m-info-trigger"');
+    expect(textNodesOf(html)).not.toContain('mobileHelp.appRoutingMatch');
+    const overview = html.slice(html.indexOf('class="rc-app-overview"'), html.indexOf('class="mr-ap-body'));
+    expect(overview.match(/aria-haspopup="dialog"/g)).toHaveLength(1);
+    expect(overview).toContain('aria-label="common.viewDetails"');
   });
 
   it('🔴 触发器的可访问名是**控件名**，不是它的某一档（读屏那条腿）', () => {
@@ -939,16 +940,16 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
   it('卡片视图与列表视图承载的第二格不同（这是双视图存在的理由）', () => {
     const list = appsMarkup(undefined, { view: 'list' });
     const cards = appsMarkup(undefined, { view: 'cards' });
-    /* Android 列表显示应用包名，卡片显示分类。 */
+    /* Android 列表显示应用包名，卡片以类型概述与独立帮助呈现。 */
     expect(list, '列表行没画包名').toContain('>com.netflix.mediaclient</div>');
-    expect(cards, '卡片第二格是分类').not.toContain('>com.netflix.mediaclient</div>');
-    expect(cards, '卡片没画分类').toContain('mr-app-card');
+    expect(cards, '卡片不直接挤入包名').not.toContain('>com.netflix.mediaclient</div>');
+    expect(cards).toContain('rc-app-match-info');
     /* 两种排布都走多列容器（无序集合）；有序列表那条例外只针对规则列表。 */
     expect(cards, '卡片视图没走多列容器').toContain('data-flow="multi"');
     expect(list, '列表视图没走多列容器').toContain('data-flow="multi"');
   });
 
-  it.each(['cards', 'list'] as const)('Android %s 保留当前应用各自的匹配说明', (view) => {
+  it('Android 列表保留各应用匹配说明', () => {
     const direct = APP_ROWS.find((row) => row.id === 'telegram')!;
     const packaged = APP_ROWS.find((row) => row.id === 'youtube')!;
     const custom = APP_ROWS.find((row) => row.isCustom)!;
@@ -959,17 +960,29 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
       [custom, 'matchTrafficOnlyShort', 'matchCustomDetail'],
       [noPackage, 'matchTrafficOnlyShort', 'matchPresetNoPackageDetail'],
     ] as const) {
-      const html = appsMarkup(undefined, { view, rows: [row] });
+      const html = appsMarkup(undefined, { view: 'list', rows: [row] });
       const details = html.match(/<details class="rc-app-match"[^>]*>[\s\S]*?<\/details>/)?.[0] ?? '';
       expect(details).toContain(`mobileRules.${short}`);
       expect(details).toContain(`mobileRules.${detail}`);
     }
   });
 
+  it('Android 卡片以实际匹配类型和计数显示帮助入口，不外露规则明细', () => {
+    const row = { ...APP_ROWS[0], packages: undefined, geositeTags: ['tag-domain'], geoipTags: ['tag-ip'] };
+    const html = appsMarkup(undefined, { view: 'cards', rows: [row] });
+    expect(html).toContain('rc-app-match-info');
+    expect(html).toContain('rules.cat.domain');
+    expect(html).toContain('<b>+1</b>');
+    expect(html).not.toContain('tag-domain');
+    expect(html).not.toContain('tag-ip');
+  });
+
   it.each(['cards', 'list'] as const)('iOS %s 只显示一处平台匹配说明', (view) => {
     const html = appsMarkup(undefined, { view, isIOS: true });
     expect(html).not.toContain('class="rc-app-match"');
-    expect(html.match(/>mobileRules\.matchTrafficOnlyShort</g)).toHaveLength(1);
+    expect(textNodesOf(html)).not.toContain('mobileRules.matchTrafficOnlyShort');
+    const overview = html.slice(html.indexOf('class="rc-app-overview"'), html.indexOf('class="mr-ap-body'));
+    expect(overview.match(/aria-haspopup="dialog"/g)).toHaveLength(1);
     expect(html.match(/aria-label="[^"]+ · appPolicy\.policy"/g)).toHaveLength(APP_ROWS.length);
     expect(html).not.toContain('com.netflix.mediaclient');
   });
@@ -1008,16 +1021,14 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
     ['RuleItem.tsx:401 上移', 'rules.moveUp', () => trafficMarkup()],
     ['RuleItem.tsx:413 下移', 'rules.moveDown', () => trafficMarkup()],
     ['RuleItem.tsx:425 置底', 'rules.moveBottom', () => trafficMarkup()],
-    ['RuleItem.tsx:437 启停', 'rules.toggleEnabled', () => trafficMarkup()],
     ['RuleItem.tsx:449 复制', 'rules.duplicate', () => trafficMarkup()],
     ['RuleItem.tsx:462 编辑', 'common.edit', () => trafficMarkup()],
     ['RuleItem.tsx:476 删除', 'common.delete', () => trafficMarkup()],
 
-    ['ResourcesScreen.tsx:532 取消下载', 'resources.cancel', () => resourcesMarkup('r4')],
-    ['ResourcesScreen.tsx:547 更新', 'resources.update', () => resourcesMarkup('r3')],
-    ['ResourcesScreen.tsx:547 立即重试', 'resources.retryNow', () => resourcesMarkup('r2')],
-    ['ResourcesScreen.tsx:565 删除资源', 'common.delete', () => resourcesMarkup('r2')],
-    ['ResourcesScreen.tsx:650 未引用', 'resources.unreferenced', () => resourcesMarkup(null)],
+    ['ResourcesScreen.tsx:532 取消下载', 'resources.cancel', () => resourcesMarkup()],
+    ['ResourcesScreen.tsx:547 更新', 'resources.update', () => resourcesMarkup()],
+    ['ResourcesScreen.tsx:547 立即重试', 'resources.retryNow', () => resourcesMarkup()],
+    ['ResourcesScreen.tsx:565 删除资源', 'common.delete', () => resourcesMarkup()],
   ];
 
   it.each(RESIDENT)('%s → 常驻渲染（%s）', (_desktop, key, render) => {
@@ -1029,6 +1040,20 @@ describe('③ §4.12：没有一处解释只挂在 `data-tip` 上', () => {
      */
     const text = textNodesOf(render());
     expect(text, `${key} 在移动端没有任何**可见**的常驻落点（只在属性里不算）`).toContain(key);
+  });
+
+  it('规则详情和操作分离，启停只保留行内开关', () => {
+    const markup = trafficMarkup([bindingOf(ruleOf('a'), { sheetOpen: true })]);
+    expect(markup).toMatch(/mr-rule-details[^>]*aria-haspopup="dialog"/);
+    expect(markup).toContain('aria-label="rules.toggleEnabled"');
+    expect(textNodesOf(markup)).not.toContain('rules.toggleEnabled');
+    expect(markup).not.toContain('class="mr-row-sub"');
+  });
+
+  it('未引用保留可见横杠与读屏名称，引用详情是独立入口', () => {
+    const html = resourcesMarkup();
+    expect(html).toMatch(/class="rc-ref-none" role="img" aria-label="resources\.unreferenced"><svg[^>]*><path d="M6 12h12"/);
+    expect(html).toMatch(/class="rc-reference-info" aria-label="resources\.refCountAria[^"]*" aria-haspopup="dialog"/);
   });
 
   it('keeps built-in DNS enablement locked with a tappable explanation, not another text row', () => {
@@ -1154,7 +1179,7 @@ describe('⑤bis 资源行的大小与更新时间（`data-contract.json#sources
    * 更新旁边印「刚刚更新」是关于该次抓取的假话。故失败 / 已取消 / 下载中三态各自换掉它。
    */
   it('正常行：大小与更新时间**两格都画**，且走的是全仓那两条格式化腿', () => {
-    const html = resourcesMarkup(null);
+    const html = resourcesMarkup();
     const meta = /<div class="rc-meta" data-res-meta="r1">([\s\S]*?)<\/div>/.exec(html);
     expect(meta, '正常行的大小/更新时间那一格不见了 —— 登记了却没画').not.toBeNull();
     // `fmtBytes(1536)` = `1.5 KB`：断言的是**这条腿算出来的值**，不是「有个数字」。
@@ -1166,14 +1191,14 @@ describe('⑤bis 资源行的大小与更新时间（`data-contract.json#sources
   });
 
   it('反向对照：数字不是写死的 —— 换一个 size，画出来的就得跟着换', () => {
-    const html = resourcesMarkup(null);
+    const html = resourcesMarkup();
     expect(html).toContain(fmtBytes(2048));
     expect(html).toContain(fmtBytes(4096));
     expect(html, '0 字节要如实画成 0，不许当成「没有值」吞掉').toContain(fmtBytes(0));
   });
 
   it('三态优先：下载中 / 失败 / 已取消的行**不印**时间戳（那是上一次那个文件的）', () => {
-    const html = resourcesMarkup(null);
+    const html = resourcesMarkup();
     const metaOf = (id: string): string => {
       const hit = new RegExp(`<div class="rc-meta" data-res-meta="${id}">([\\s\\S]*?)</div>`).exec(html);
       expect(hit, `${id} 那一行的 meta 格没渲染`).not.toBeNull();
@@ -1244,9 +1269,9 @@ describe('⑥ 写操作失败必须有**可见**回显（行内，贴着那颗�
     ['DNS 段 · 单条规则写失败', () => dnsMarkup(errorOfWith('rule:b'))],
     ['DNS 二级页 · 开关写失败', () => dnsResourceMarkup(errorOfWith('dnsres:x'))],
     ['应用段 · 总开关写失败', () => appsMarkup(ERR_TEXT)],
-    ['资源段 · 全部更新失败', () => resourcesMarkup(null, { errorOf: errorOfWith('res:all') })],
-    ['资源段 · 重置内置失败', () => resourcesMarkup(null, { errorOf: errorOfWith('res:reset') })],
-    ['资源段 · 单条资源写失败', () => resourcesMarkup(null, { errorOf: errorOfWith('res:r2') })],
+    ['资源段 · 全部更新失败', () => resourcesMarkup({ errorOf: errorOfWith('res:all') })],
+    ['资源段 · 重置内置失败', () => resourcesMarkup({ errorOf: errorOfWith('res:reset') })],
+    ['资源段 · 单条资源写失败', () => resourcesMarkup({ errorOf: errorOfWith('res:r2') })],
   ];
 
   it.each(FAILURE_SURFACES)('行为面：%s → 用户看得见', (_name, render) => {
@@ -1259,7 +1284,7 @@ describe('⑥ 写操作失败必须有**可见**回显（行内，贴着那颗�
       dnsMarkup(),
       dnsResourceMarkup(),
       appsMarkup(),
-      resourcesMarkup(null),
+      resourcesMarkup(),
     ]) {
       expect(html).not.toContain(ERR_TEXT);
       expect(html).not.toContain('data-write-error');
@@ -1285,11 +1310,11 @@ describe('⑥ 写操作失败必须有**可见**回显（行内，贴着那颗�
         onCancel={() => {}}
         onDelete={() => {}}
         deleteConfirmingId={null}
-        sheetId={null}
-        onOpenSheet={() => {}}
           onCatalog={() => {}}
       onUrlDownload={() => {}}
       autoUpdatePolicy="mobileSettings.update.ruleResourceActive"
+      autoUpdateStatus="active"
+      sourceCounts={{ all: 0, builtin: 0, external: 0 }}
       onAutoUpdateSettings={() => {}}
       />,
     );
@@ -1317,14 +1342,15 @@ describe('⑦ 「再点一次确认」的 `.confirming` 契约（跨文件，静
   });
 
   it('资源删除：同一条契约', () => {
-    const armed = resourcesMarkup('r2', { deleteConfirmingId: 'r2' });
-    expect(armed).toMatch(/class="mr-sheet-item danger confirming"/);
-    expect(resourcesMarkup('r2')).not.toContain('confirming');
+    const armed = resourcesMarkup({ deleteConfirmingId: 'r2' });
+    expect(armed).toMatch(/class="mr-btn outline icon danger confirming" data-res-inline="delete"/);
+    expect(armed).toMatch(/class="rc-inline-confirm" role="status"/);
+    expect(resourcesMarkup()).not.toContain('confirming');
   });
 
   it('重置内置资源：同一条契约（它不在面板里，是屏内一颗按钮）', () => {
-    expect(resourcesMarkup(null, { resetConfirming: true })).toMatch(/<button[^>]+\bconfirming\b[^>]+aria-label="resources\.resetBuiltinConfirm"/);
-    expect(resourcesMarkup(null)).not.toContain('confirming');
+    expect(resourcesMarkup({ resetConfirming: true })).toMatch(/<button[^>]+\bconfirming\b[^>]+aria-label="resources\.resetBuiltinConfirm"/);
+    expect(resourcesMarkup()).not.toContain('confirming');
   });
 });
 
@@ -1375,26 +1401,39 @@ const wonMap = (selector: string) => winners({ sel: selector, ctx: 'mobile', whe
 describe('⑧ 分段控件：当前两层呈现与实际命中面', () => {
   afterAll(closeOracle, 30_000);
 
-  it('应用列表/卡片选择仍是互斥双选，选中态有单独可见 surface', () => {
-    const html = appsMarkup();
-    expect(html).toContain('class="m-view-switch"');
-    const track = html.match(/<div class="m-view-switch"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+  const dockViews = () => renderToStaticMarkup(
+    <div className="floating-actions-panel" data-expanded="true">
+      <div className="mr-ap-dock">
+        <ViewSwitch view="cards" onChange={() => {}} label="View" cardsLabel="Cards" listLabel="List" inActionPanel />
+      </div>
+    </div>,
+  );
+
+  it('应用正文不再显示视图切换，浮窗内仍是互斥双选', () => {
+    expect(appsMarkup()).not.toMatch(/class="[^"]*\bm-view-switch\b/);
+    const html = dockViews();
+    expect(html).toContain('class="m-view-switch floating-action-tiles"');
+    const track = html.match(/<div class="m-view-switch floating-action-tiles"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
     expect((track.match(/aria-pressed="true"/g) ?? [])).toHaveLength(1);
     expect((track.match(/<button/g) ?? [])).toHaveLength(2);
   });
 
-  it('窄屏浏览器里两个图标按钮各自可点，选中态有底色', async () => {
-    const html = inMobileShell(`<div class="mr-screen">${appsMarkup()}</div>`, 'rules');
-    const m = await measure({ ctx: 'mobile', html, viewport: { width: 390, height: 844 } }, [
+  it('窄屏不显示双视图，宽屏浮窗两颗按钮各有触控空间和选中态', async () => {
+    const html = inMobileShell(dockViews(), 'rules');
+    const narrow = await measure({ ctx: 'mobile', html, viewport: { width: 390, height: 844 } }, [
+      { select: '.mr-ap-dock > .m-view-switch', props: ['display'] },
+    ]);
+    expect(narrow.get('.mr-ap-dock > .m-view-switch', 'display')).toBe('none');
+    const m = await measure({ ctx: 'mobile', html, viewport: { width: 780, height: 440 } }, [
       { select: '.m-view-switch button', props: ['min-height', 'background-color'], many: 'all' },
-      { select: '.m-view-switch button', pseudo: '::before', props: ['height'], many: 'all' },
       { select: '.m-view-switch button[aria-pressed="true"]', props: ['background-color'] },
     ]);
     const buttons = m.rectAll('.m-view-switch button');
     expect(buttons).toHaveLength(2);
-    // 视觉框与同行下拉同高；命中区由 `::before` 外扩到触控下限。
-    for (const button of buttons) expect(button.width).toBeGreaterThanOrEqual(44);
-    for (const hit of m.getAll('.m-view-switch button', 'height', '::before')) expect(parseFloat(hit)).toBeGreaterThanOrEqual(44);
+    for (const button of buttons) {
+      expect(button.width).toBeGreaterThanOrEqual(44);
+      expect(button.height).toBeGreaterThanOrEqual(44);
+    }
     expect(m.get('.m-view-switch button[aria-pressed="true"]', 'background-color'))
       .not.toBe('rgba(0, 0, 0, 0)');
   }, 30_000);
@@ -1407,19 +1446,11 @@ describe('⑨ 分类筛选是 `select-sheet`，不是 `segmented-tabs`（IA §1.
    * 合并任何一对都会造出「两端都不存在的移动端专有词汇」。
    * 这里断言的是**渲染出来的 DOM**：类名在 CSS 里存在不算数，得真的渲染在分类筛选那一格上。
    */
-  it('触发器在场，显示当前值，且分类那一格不再是 tablist', () => {
+  it('正文不重复绘制浮窗中的分类筛选或搜索入口', () => {
     const html = appsMarkup();
-    expect(html, '分类筛选没有渲染 `select-sheet` 触发器').toContain('class="mr-sel-trigger"');
-    expect(html, '触发器没有说出当前选中的分类 —— 收起来的下拉不说值就只是一颗按钮').toContain(
-      'appPolicy.cat.all',
-    );
-    expect(html).toContain('aria-haspopup="listbox"');
-    /*
-     * 反面：本段不许再出现 `role="tablist"`。`.mr-seg` 只服务屏级四路分段条（那条在容器里，
-     * 不在本段），分类筛选借用它正是把两套桌面词汇并成一套。
-     */
-    expect(html, '分类筛选又变回 `segmented-tabs` 了').not.toContain('role="tablist"');
-    expect(html).not.toContain('class="mr-seg"');
+    expect(html).not.toContain('aria-label="appPolicy.categoryFilter"');
+    expect(html).not.toContain('m-toolbar-search-toggle');
+    expect(html).not.toContain('role="tablist"');
   });
 
   it('面板列出全部分类，恰好一个选中，且选中那行带勾', () => {
@@ -1478,11 +1509,8 @@ describe('⑩ 总开关关闭 / 非智能模式下，应用段正文整块置灰
     expect(declsOf('.mr-ap-body.dim')).toMatch(/opacity\s*:/);
     // 被灰掉的正文里，行控件本身没有被加上 disabled。
     const dimmed = appsMarkup(undefined, { masterEnabled: false, isSmartMode: false });
-    const search = /<button[^>]*class="m-toolbar-search-toggle"[^>]*>/.exec(dimmed);
-    expect(search?.[0]).toContain('aria-expanded="false"');
-    expect(search?.[0]).not.toContain('disabled');
+    expect(dimmed).not.toContain('m-toolbar-search-toggle');
     expect(dimmed).not.toContain('type="search"');
-    expect(appsMarkup(undefined, { search: 'YouTube' })).toMatch(/<input[^>]*type="search"[^>]*value="YouTube"/);
   });
 
   /*

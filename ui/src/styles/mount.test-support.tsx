@@ -32,7 +32,12 @@ import { DEFAULT_DESTINATION, type DestinationId } from '@/mobile/destinations';
 import { MobileShell } from '@/mobile/MobileShell';
 import { MobileLockOverlay } from '@/mobile/MobileLockOverlay';
 import { MobileToaster } from '@/mobile/MobileToaster';
-import { useAppStore } from '@/store/app-store';
+import { MobileReconnectNotice } from '@/mobile/MobileReconnectNotice';
+import { MobilePendingBar } from '@/mobile/MobilePendingBar';
+import { MobileFormHost } from '@/mobile/forms/MobileFormHost';
+import { MeasurementStartNotice } from '@/mobile/MeasurementStartNotice';
+import { mobileCoreLifecycle } from '@/mobile/mobile-power';
+import { selectMobileUiTheme, useAppStore } from '@/store/app-store';
 import type { MountedMarkup } from './css-oracle.test-support';
 
 /** 屏的插入位。渲染外壳时先放这个标记，再把屏的 markup 原样换进去。 */
@@ -47,14 +52,30 @@ export function inMobileShell(
   screenHtml: string,
   active: DestinationId = DEFAULT_DESTINATION,
 ): MountedMarkup {
-  const locked = useAppStore.getInitialState().privacyMode;
-  // 同 `MobileApp`：外壳包在锁定期间 `inert` 的 `display:contents` 容器里，遮罩是它的兄弟。
+  const initial = useAppStore.getInitialState();
+  const locked = initial.privacyMode;
+  const core = mobileCoreLifecycle(initial.proxyStatus, initial.proxyStarting, initial.proxyStopping, initial.proxyStatus === null);
+  const homeIndicator = core === 'running' ? 'connected' : core === 'error' && active !== 'home' ? 'error' : undefined;
+  // Keep the fixture on the same app-layer mount as MobileApp (including its siblings).
   const shell = renderToStaticMarkup(
-    <><div inert={locked} style={{ display: 'contents' }}>
-      <MobileShell active={active} onSelect={() => undefined} toastHost={<MobileToaster />}>
-        <div data-mobile-screen-slot="1" />
-      </MobileShell>
-    </div><MobileLockOverlay locked={locked} /></>,
+    <>
+      <div inert={locked} style={{ display: 'contents' }} data-mobile-layer-host="">
+        <MobileShell
+          active={active}
+          onSelect={() => undefined}
+          locked={locked}
+          uiTheme={selectMobileUiTheme(initial)}
+          homeIndicator={homeIndicator}
+          pendingBar={<><MobileReconnectNotice /><MobilePendingBar /></>}
+          toastHost={<MobileToaster />}
+        >
+          <div data-mobile-screen-slot="1" />
+        </MobileShell>
+        <MobileFormHost />
+      </div>
+      <MobileLockOverlay locked={locked} />
+      <MeasurementStartNotice disabled={locked} />
+    </>,
   );
   const at = shell.indexOf(SLOT);
   if (at < 0)

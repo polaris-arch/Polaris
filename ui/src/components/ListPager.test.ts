@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { pageWindow } from './ListPager';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { ListPageButtons, ListPager, pageWindow } from './ListPager';
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 describe('pageWindow', () => {
   it('空结果保持一个零长度页面', () => {
@@ -19,5 +23,30 @@ describe('pageWindow', () => {
   it('拒绝无效页面容量', () => {
     expect(() => pageWindow(10, 0, 0)).toThrow(RangeError);
     expect(() => pageWindow(10, 0, 2.5)).toThrow(RangeError);
+  });
+});
+
+
+describe('ListPager controls', () => {
+  const onPageChange = vi.fn();
+
+  it('can leave the live range in the footer without duplicated controls', () => {
+    const props = { ...pageWindow(26, 1, 20), total: 26, onPageChange };
+    expect(renderToStaticMarkup(createElement(ListPager, props))).toContain('<button');
+    const status = renderToStaticMarkup(createElement(ListPager, { ...props, controls: false }));
+    expect(status).toContain('aria-live="polite"');
+    expect(status).not.toContain('<button');
+  });
+
+  it('labels both icon actions, disables the boundary, and omits single-page controls', () => {
+    const last = renderToStaticMarkup(createElement(ListPageButtons, {
+      ...pageWindow(26, 1, 20), icons: true, onPageChange,
+    }));
+    expect(last).toContain('aria-label="common.previousPage"');
+    expect(last).toContain('aria-label="common.nextPage" disabled');
+    expect(last).toContain('<svg');
+    expect(renderToStaticMarkup(createElement(ListPageButtons, {
+      ...pageWindow(3, 0, 20), icons: true, onPageChange,
+    }))).toBe('');
   });
 });

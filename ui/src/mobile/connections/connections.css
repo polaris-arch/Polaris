@@ -290,43 +290,22 @@
   line-height: 18px;
 }
 
-/*
- * `segmented-control`（桌面 `.seg2`）—— 与 `.mc-seg` **不是**同一个控件，别合并。
- *
- * IA §3.1 #7 把它划为 touch-adapted：只放大命中面，边框 / 圆角 / 选中填充照搬桌面。
- * 轨道逐属性同构 `styles/components.css:82-83` 的 `.seg2`；选中态同 `:86-87` 的
- * `.seg2 button.on`（`--surface` 浮块 + `--flow-hi` 文字 + 投影）。
- * 少了轨道这一层，5/10/15 就读成三颗独立按钮里有一颗变了色 —— 深色主题下几乎看不出当前档。
- */
+/* Overview counts keep an outline and the shared ink selection, without a tinted tray. */
 .mc-choice {
   display: inline-flex;
-  gap: var(--sp-1);
-  padding: 3px;
-  border: 1px solid hsl(var(--line));
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0 1px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--tab-surface-edge);
   border-radius: var(--r-sm);
-  background: hsl(var(--surface-2));
-}
-
-/* 轨道内的按钮交出边框与底色；`min-height` 仍来自 `.mc-btn` = `--tap-min`。 */
-.mc-choice .mc-btn {
-  min-width: 40px;
-  padding: 0 var(--sp-2);
-  border: 0;
-  border-radius: 7px;
   background: transparent;
-  color: hsl(var(--fg-dim));
+  box-shadow: none;
 }
-
-/*
- * 选中态**只在轨道里**成立。刻意不写成裸 `.mc-btn[aria-pressed='true']`（那是这里的旧写法）：
- * 裸选择器会波及将来任何一颗带按下态的 `.mc-btn`，而分段控件的选中填充与
- * 「一颗独立按钮被按下」不是同一件事。
- */
-.mc-choice .mc-btn[aria-pressed='true'] {
-  background: hsl(var(--surface));
-  color: hsl(var(--flow-hi));
-  font-weight: 660;
-  box-shadow: 0 1px 3px hsl(var(--shadow) / 0.16);
+.mc-choice .mc-btn {
+  min-width: 44px;
+  padding: 0 10px;
 }
 
 /* ═══════════ 概览：排名条 ═══════════ */
@@ -401,7 +380,7 @@
   flex-direction: column;
   gap: var(--sp-2);
   padding: var(--sp-2) 0;
-  border-bottom: 1px solid hsl(var(--hair));
+  border-bottom: 1px solid var(--divider-quiet);
 }
 
 .mc-row-top {
@@ -626,12 +605,12 @@
   grid-column: var(--log-book-controls);
   min-width: 0;
 }
-:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book] > .mc-body {
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book] > :is(.mc-body, .mc-log-footer) {
   grid-column: var(--log-book-results);
   min-width: 0;
 }
 :root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='split'] {
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 :root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='split'] > :is(.mc-top, .mc-body) {
   grid-row: 1;
@@ -640,7 +619,13 @@
   align-self: start;
 }
 :root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='single'] {
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='split'] > .mc-log-footer {
+  grid-row: 2;
+}
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc[data-log-book='single'] > .mc-log-footer {
+  grid-row: 3;
 }
 
 .mc-logwrap {
@@ -752,28 +737,6 @@
   min-height: 1.5em;
 }
 
-.mc-body[data-segment='logs'] .mc-pager {
-  /* Keep the range and controls on independent rows as the counts change. */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  flex: none;
-  gap: var(--sp-1);
-}
-
-.mc-body[data-segment='logs'] .mc-pager:not([data-pager]) {
-  visibility: hidden;
-}
-
-.mc-body[data-segment='logs'] .mc-pager-status {
-  overflow-x: auto;
-  white-space: nowrap;
-}
-
-.mc-body[data-segment='logs'] .mc-pager-acts {
-  justify-self: end;
-  flex-wrap: wrap;
-}
-
 .mc-live {
   display: inline-flex;
   align-items: center;
@@ -819,7 +782,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  padding: var(--sp-2) calc(var(--page-inset) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--sp-4) + var(--m-sheet-scroll-padding, var(--m-overlay-safe-b, var(--safe-b)))) calc(var(--page-inset) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
+  padding: var(--sp-2) calc(var(--m-sheet-inline-inset, var(--page-inset)) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--sp-4) + var(--m-sheet-scroll-padding, var(--m-overlay-safe-b, var(--safe-b)))) calc(var(--m-sheet-inline-inset, var(--page-inset)) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   background: hsl(var(--surface));
   box-shadow: var(--shadow-pop);
@@ -831,6 +794,11 @@
   max-height: min(82%, var(--ios-region-height));
   margin-left: var(--ios-region-left);
   margin-bottom: var(--ios-region-bottom);
+}
+
+/* Match the guided sheet cap without shrinking action rows inside the pane. */
+:root[data-ios-native-bar] .mc-scrim > .mc-sheet[data-ios-reserved-adjusted] {
+  max-height: min(calc(100% * var(--mobile-rail-sheet-max-ratio)), var(--ios-region-height));
 }
 
 /* 拖拽提示 —— 桌面 scrim 关闭在触屏的对应物是「手势不能起自内容」。 */
@@ -853,7 +821,7 @@
 .mc-sheet-sep {
   height: 1px;
   margin: var(--sp-2) 0;
-  background: hsl(var(--hair));
+  background: var(--divider-group);
 }
 
 .mc-sheet-item {
@@ -978,4 +946,147 @@
   .mc-det-row dt {
     flex-basis: 7em;
   }
+}
+
+/* The Web dock owns page actions; no inline toolbar or extra scroll-tail row. */
+.mc-dock-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+.mc-dock-actions > .m-toolbar-search-field,
+.mc-dock-actions:not([data-segment='logs']) > .mc-dock-operation,
+.mc-dock-actions > :only-child { grid-column: 1 / -1; }
+.mc-dock-actions > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--mobile-tap);
+  font-size: .75rem;
+  line-height: 1.2;
+  font-weight: 560;
+}
+.mc-dock-actions > button > svg { width: 16px; height: 16px; flex: none; }
+.floating-actions-panel .mc-dock-actions > .mc-dock-page:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--material-edge);
+}
+.floating-actions-panel .mc-dock-actions.floating-action-tiles > .mc-dock-page:disabled {
+  color: hsl(var(--fg-disabled)); filter: grayscale(1); opacity: 1;
+}
+.mc-dock-page > .mc-dock-next, [dir="rtl"] .mc-dock-page > svg { transform:scaleX(-1); }
+[dir="rtl"] .mc-dock-page > .mc-dock-next { transform:none; }
+.mc-dock-actions > .m-toolbar-search-field { width:100%; box-sizing:border-box; }
+/* Open search is a different command, not a selected value. */
+.floating-actions-panel .mc-dock-actions.floating-action-tiles > .m-toolbar-search-toggle[aria-expanded="true"] {
+  color: hsl(var(--fg));
+}
+
+/* Keep one visual surface, one DOM record, and one pager on either side of a book hinge. */
+.m-page[data-book-tracks] > .mc:has(> .mc-body:is([data-segment='overview'], [data-segment='logs'])) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+:root[data-fold-posture='book'] .m-page[data-book-tracks] > .mc[data-log-book] {
+  display: flex;
+}
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) > .mc-body:is([data-segment='overview'], [data-segment='logs']) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+}
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) :is(.mc-seg, .mc-notice:not([role='status']), .mc-pager, .mc-logfoot),
+.m-page[data-book-occluding] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) :is(.mc-log-empty, .mc-notice[role='status']) {
+  max-width: var(--book-reading-start);
+  min-width: 0;
+}
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) :is(.mc-logwrap, .mc-logview, .mc-card) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) .mc-logview {
+  display: block;
+}
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) .mc-bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--book-reading-start) - 30px))
+    minmax(0, 1fr) minmax(0, calc(var(--book-reading-end) - 78px)) 38px;
+  gap: 8px;
+  align-items: center;
+}
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) .mc-bar-name {
+  grid-area: 1 / 1;
+  display: block;
+  max-width: min(100%, calc(var(--book-reading-start) - 38px));
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) .mc-bar { grid-area: 1 / 3; }
+.m-page[data-book-tracks] > .mc:where(:has(> .mc-body:is([data-segment="overview"], [data-segment="logs"]))) .mc-bar-v { grid-area: 1 / 4; }
+.m-page[data-book-tracks] > .mc:has(> .mc-body[data-segment='overview']) {
+  row-gap: calc(var(--sp-2) + 2px);
+}
+/* Both parts of the continuous overview use the shared card edge and finish. */
+.m-page[data-book-tracks] .mc .mc-body[data-segment='overview'],
+.m-page[data-book-tracks] .mc .mc-body[data-segment='overview'] > .mc-card {
+  border-color: var(--card-surface-edge);
+  border-radius: var(--r-md);
+  background: var(--material-card);
+  box-shadow: var(--material-card-shadow);
+}
+
+
+/* A list and its pager still belong to one flow, even when each row
+   places its label and controls on opposite sides of the hinge. */
+.m-page[data-book-tracks] > .mc > .mc-body:is([data-segment='active'],[data-segment='closed']) {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+.m-page[data-book-tracks] > .mc:has(> .mc-body:is([data-segment='active'],[data-segment='closed']))
+  :is(.mc-seg, .mc-pager, .mc-notice:not([role='status']), .mc-sortbar, .mc-exact-rule),
+.m-page[data-book-occluding] > .mc:has(> .mc-body:is([data-segment='active'],[data-segment='closed'])) .mc-notice[role='status'] {
+  min-width: 0;
+  max-width: var(--book-reading-start);
+}
+.m-page[data-book-tracks] .mc-body:is([data-segment='active'],[data-segment='closed']) .mc-list {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-row-top {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--book-reading-start) - 28px))
+    minmax(0, 1fr) minmax(0, calc(var(--book-reading-end) - 120px)) 44px 44px;
+  gap: 0;
+  min-width: 0;
+}
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-row-top > .mc-row-main { grid-area: 1 / 1; }
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-row-top > .mc-row-num {
+  grid-area: 1 / 3;
+  justify-self: end;
+  margin-inline-end: 8px;
+}
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-row-top > .mc-row-x { grid-area: 1 / 4; }
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-row-top > .mc-row-more { grid-area: 1 / 5; }
+/* Preserve the same command on expansion without letting it sit in the cut. */
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-row-top > .mc-collapse-detail {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-row-top:has(> .mc-collapse-detail:not([data-ios-page-action-native], [data-ios-page-action-covered])) > .mc-row-main {
+  margin-inline-end: var(--mobile-tap);
+}
+/* The read-only record can span a logical crease. Keep the physical-gap
+   summary, collapse trigger and detail text inside usable tracks. */
+.m-page[data-book-tracks][data-book-occluding] > .mc .mc-det {
+  min-width: 0;
+  max-width: var(--book-reading-start);
+  box-sizing: border-box;
 }

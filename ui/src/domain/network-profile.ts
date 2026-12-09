@@ -1,3 +1,4 @@
+import { currentRuleOrder } from './rule-placement';
 import type { NetworkProfile, ResolvedProbe, Rule } from '@/contracts/types';
 
 export const BUILTIN_NETENV_DHCP_ID = 'builtin-netenv-dhcp';
@@ -134,23 +135,9 @@ export function criteriaSummary(profile: NetworkProfile): { count: number; sampl
   return { count: ssids.length, sample: ssids.slice(0, 2).join(', ') + (ssids.length > 2 ? '…' : '') };
 }
 
-/**
- * 新建带场景的规则默认插到用户块最前（spec §3.4-4 / §5.4）。
- *
- * 不改排序协议：沿用 `rules_reorder` / 暂存 `order:<orderKey>` 条目的「整序列」形态，这里只算出那条序列。
- * 现序口径与规则列表一致（`RulesScreen.visibleRules`）：先按 `persistedOrder` 里认得的 id，再补不在序里的
- * 规则（按集合顺序）；最后把新规则放到第一位，并从原位置剔除（防重复）。
- */
+/** Existing scene-default ordering; shares the custom-rule sequence normalization. */
 export function orderWithNewRuleFirst(
-  ruleIds: readonly string[],
-  persistedOrder: readonly string[],
-  newId: string,
+  ruleIds: readonly string[], persistedOrder: readonly string[], newId: string,
 ): string[] {
-  const members = new Set(ruleIds);
-  const ordered: string[] = [];
-  for (const id of persistedOrder) {
-    if (members.has(id) && !ordered.includes(id)) ordered.push(id);
-  }
-  for (const id of ruleIds) if (!ordered.includes(id)) ordered.push(id);
-  return [newId, ...ordered.filter((id) => id !== newId)];
+  return [newId, ...currentRuleOrder(ruleIds, persistedOrder).filter((id) => id !== newId)];
 }

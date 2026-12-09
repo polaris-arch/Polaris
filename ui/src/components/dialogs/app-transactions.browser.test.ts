@@ -3,7 +3,7 @@ import { createServer, type ViteDevServer } from 'vite';
 import path from 'node:path';
 import { beforeAll, afterAll, afterEach, describe, expect, it, vi, type TestContext } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import type { ServerConfig } from '@/contracts/types';
+import type { Rule, ServerConfig } from '@/contracts/types';
 import { RUNTIME_APPLY_POLL_INTERVAL_MS } from '@/components/layout/runtime-apply-polling';
 import enUS from '@/i18n/locales/en-US.json';
 import zhCN from '@/i18n/locales/zh-CN.json';
@@ -504,6 +504,8 @@ import { useSubscriptionProgressStore } from '/src/store/use-subscription-progre
 import { setToastImpl } from '/src/lib/error-handler';
 import { createRoot } from 'react-dom/client';
 import { DialogHost } from '/src/components/dialogs/DialogHost';
+import { FloatingActionDock } from '/src/shared/FloatingActions';
+import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
 import { useDialogStore } from '/src/components/dialogs/dialog-store';
 import { useVpnStatusStore } from '/src/store/use-vpn-status-store';
 import { useSubscriptionCreateOperationStore } from '/src/store/subscription-create-operation-store';
@@ -557,7 +559,7 @@ const [
 await i18nReady;
 const initialGeneration = Number(new URLSearchParams(location.search).get('generation') ?? '10');
 const test = window.__transactions = { writes: 0, release: null, events: null };
-const config = { servers: [], subscriptions: [], trafficRules: [], dnsRules: [], proxyMode: 'smart', routeRuleOrder: [], dnsRuleOrder: [],
+const config = { servers: [], subscriptions: [], trafficRules: [], dnsRules: [], dnsServers: [], dnsServerGroups: [], proxyMode: 'smart', routeRuleOrder: [], dnsRuleOrder: [],
   defaultFakeIpFilterList: ['captive.apple.com', 'ntp.org'] };
 useAppStore.setState({ config, servers: [], rules: [], dnsRules: [], privacyMode: false, proxyStatus: { running: !new URLSearchParams(location.search).has('disconnected'), mainGeneration: initialGeneration }, loadConfig: async () => {} });
 useStagedConfigStore.setState({ enabled: true, hydrated: true, baseline: config, entries: [], conflict: null, saveStatus: 'idle' });
@@ -661,6 +663,17 @@ if (ruleMode) {
   useAppStore.setState({ config: { ...config }, rules: plane === 'route' ? [rule] : [], dnsRules: plane === 'dns' ? [rule] : [] });
   useStagedConfigStore.getState().hydrate(config);
   test.ruleCandidates = [];
+  if (new URLSearchParams(location.search).has('position')) {
+    const other = { ...rule, id: 'same-name-other-plane', remarks: 'Other-plane rule' };
+    const setOtherPlane = plane === 'dns' ? { rules: [other] } : { dnsRules: [other] };
+    useAppStore.setState(setOtherPlane);
+    api.rules.add = async (body, actualPlane, position) => {
+      test.ruleAdd = { body, plane: actualPlane, position };
+      test.writes++;
+      return { ...body, id: 'inserted' };
+    };
+    test.dropAnchor = () => useAppStore.setState(plane === 'dns' ? { dnsRules: [] } : { rules: [] });
+  }
   api.config.save = async (candidate, deferRestart, baseVersion, autoApply, hotOnly) => {
     if (baseVersion !== configBaseVersion(config)) return { status: 'conflict' };
     if (!deferRestart || !autoApply || !hotOnly) throw new Error('Fixture requires native hot admission');
@@ -668,6 +681,20 @@ if (ruleMode) {
     // Model a running generation whose rule change requires impact confirmation.
     return { status: 'needsManual' };
   };
+  if (mode === 'mobile-dns' && new URLSearchParams(location.search).has('fail-default')) {
+    config.dnsDefaults = { directServerId: 'builtin-domestic', proxyServerId: 'builtin-remote',
+      unmatchedAction: { type: 'fakeIp' } };
+    useAppStore.setState({ config: { ...config } });
+    useStagedConfigStore.setState({ enabled: false });
+    test.dnsDefaultWrites = [];
+    api.config.patch = async patch => {
+      test.dnsDefaultWrites.push(structuredClone(patch));
+      if (test.dnsDefaultWrites.length === 1) throw new Error('synthetic DNS default write failure');
+      Object.assign(config, patch);
+      return { ...config };
+    };
+    test.savedDnsDefault = () => config.dnsDefaults.unmatchedAction.type;
+  }
   test.disk = () => (plane === 'dns' ? useAppStore.getState().dnsRules : useAppStore.getState().rules)[0].effects[plane].enabled;
   test.revert = () => useStagedConfigStore.getState().revert('rule:r');
   test.reset = () => useStagedConfigStore.getState().reset();
@@ -805,7 +832,59 @@ if (mode === 'connections' || mode === 'desktop-connections') {
   api.connections.close = id => { test.closeCalls.push(id); return new Promise((resolve, reject) => { test.pending[id] = { resolve, reject }; }); };
   api.connections.closeAll = () => new Promise((resolve, reject) => { test.pending.all = { resolve, reject }; });
   test.sequence = 0;
-  test.emit = (ids, reset = false) => test.frame({ reset, generation: 1, sequence: ++test.sequence, at: test.sequence * 1000, connections: ids.map(id => ({ id, chains: ['node'], rule: 'MATCH', metadata: { host: id + '.example', network: 'tcp', destinationIP: '198.51.100.7' }, upload: 100, download: 200, start: '2026-01-01T00:00:00Z' })) });
+  const row = id => ({ id, chains: ['node'], rule: 'MATCH', metadata: { host: id + '.example', network: 'tcp', destinationIP: '198.51.100.7' }, upload: 100, download: 200, start: '2026-01-01T00:00:00Z' });
+  test.emit = (ids, reset = false) => test.frame({ reset, generation: 1, sequence: ++test.sequence, at: test.sequence * 1000, connections: ids.map(row) });
+  if (mode === 'desktop-connections') {
+    api.stats.onConnectionsClosed = listener => { test.closedFrame = listener; return () => {}; };
+    test.emitClosed = ids => test.closedFrame({reset: true, at: 2000, connections: ids.map(id => ({entry: row(id), closedAt: 1_800_000_000_000_000_000}))});
+    const removeCase = new URLSearchParams(location.search).get('remove-case');
+    if (removeCase) {
+      const first = { type: 'domain', values: ['a.example', 'A.EXAMPLE', 'keep.example'] };
+      const keeper = { type: 'port', values: ['443'] };
+      const rules = [
+        { id: 'domain-exact', ...first, conditions: [first, keeper], combineMode: 'and',
+          action: 'direct', enabled: true, remarks: 'Exact Domain' },
+        { id: 'destination-exact', type: 'ipCidr', values: ['198.51.100.7', '198.51.100.7/32', '198.51.100.0/24'],
+          action: 'direct', enabled: true, remarks: 'Exact Destination' },
+        { id: 'last-one', type: 'domain', values: ['a.example'], action: 'direct', enabled: true, remarks: 'Last Value' },
+        ...(removeCase === 'multiple' ? [{id:'multiple-exact', ...first,
+          conditions:[first, {...first, values:['a.example','second.example']}], combineMode:'or',
+          action:'direct', enabled:true, remarks:'Multiple Matches'}] : []),
+        { id: 'suffix', type: 'domainSuffix', values: ['a.example', 'keep.example'],
+          action: 'direct', enabled: true, remarks: 'Do Not Offer Suffix' },
+      ];
+      config.trafficRules = rules;
+      config.dnsServers = [];
+      config.dnsServerGroups = [];
+      useAppStore.setState({ rules, config: { ...config } });
+      useStagedConfigStore.getState().hydrate(config);
+      useStagedConfigStore.setState({ enabled: removeCase === 'staged' || removeCase === 'append-staged' });
+      test.removeUpdates = []; test.removeConfig = [];
+      test.removalDraft = () => useStagedConfigStore.getState().entries.find(e => e.id === 'rule:domain-exact');
+      test.acceptRemovalDraft = () => {
+        const draft = test.removalDraft();
+        if (!draft) throw new Error('Missing exact removal draft');
+        const saved = rules.map(rule => rule.id === 'domain-exact' ? draft.nextValue : rule);
+        useAppStore.setState({ rules: saved, config: { ...config, trafficRules: saved } });
+        useStagedConfigStore.getState().revert(draft.id);
+      };
+      test.removeRace = () => useAppStore.setState({rules: [{...rules[0], remarks:'A concurrent owner'}, ...rules.slice(1)]});
+      api.rules.update = async (next, plane, expected) => {
+        test.removeUpdates.push({next, plane, expected});
+        if (removeCase === 'append-rejected' || removeCase === 'stale') throw Error('synthetic rule conflict');
+        useAppStore.setState({rules: rules.map(rule => rule.id === next.id ? next : rule)});
+      };
+      api.config.save = async (candidate, deferRestart, baseVersion, autoApply, hotOnly) => {
+        if (baseVersion !== configBaseVersion(config) || !deferRestart || !autoApply || !hotOnly) {
+          throw new Error('Expected scoped rule configuration transaction');
+        }
+        test.removeConfig.push(candidate.trafficRules[0]);
+        return {status:'needsManual'};
+      };
+      test.removeClipboardCalls = 0;
+      Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {test.removeClipboardCalls++;}}});
+    }
+  }
 }
 if (mode === 'desktop-connections' || mode === 'update-banner' || mode === 'desktop-logs') {
   test.toasts = [];
@@ -817,6 +896,11 @@ if (mode === 'update-banner') {
 }
 if (mode === 'desktop-logs') {
   const failure = new URLSearchParams(location.search).get('failure');
+  const emptyTest = new URLSearchParams(location.search).has('log-empty');
+  if (emptyTest) {
+    test.logPrivacy = privacyMode => useAppStore.setState({privacyMode});
+    api.logs.search = () => new Promise(resolve => { test.completeLogSearch = resolve; });
+  }
   const row = id => ({_id: id, timestamp: '2026-01-01T00:00:00Z', level: 'info', source: 'app', message: 'Retained record ' + id});
   test.logRegistrations = 0; test.logReads = []; test.logUnsubscribed = []; test.logUnlistened = 0;
   test.emitLogRows = ids => test.logFrame(ids.map(row));
@@ -831,6 +915,7 @@ if (mode === 'desktop-logs') {
   };
   api.logs.get = async token => {
     test.logReads.push(token);
+    if (emptyTest) return new Promise(resolve => { test.completeLogRead = resolve; });
     if (failure === 'paused-get') {
       if (test.logReads.length === 1) return new Promise((resolve, reject) => { test.logGet = {resolve, reject}; });
       test.logFrame([row(1), row(2)]);
@@ -928,6 +1013,11 @@ function FixtureReady() {
   }, []);
   return null;
 }
+function DesktopDockFixture({ children }) {
+  const [dock, setDock] = useState(null);
+  return <main className="main" style={{ height: '100dvh' }}><FloatingActionDock.Provider value={dock}><div className="main-scroll">{children}</div></FloatingActionDock.Provider><div ref={setDock} className="floating-action-dock" /></main>;
+}
+const withDock = new URLSearchParams(location.search).has('dock');
 createRoot(document.getElementById('root')).render(<><DialogHost /><FixtureReady />
   {mode === 'node-menu' && <NodeMenuLifecycle />}
   {mode === 'apply' && <PendingChangesBar />}
@@ -936,7 +1026,7 @@ createRoot(document.getElementById('root')).render(<><DialogHost /><FixtureReady
   {mode === 'mobile-subscription-edit' && <MobileSubscriptionEdit />}
   {mode === 'mobile-nodes' && <main className="mobile-root"><MobileNodesScreen /></main>}
   {mode === 'connections' && <main className="mobile-root"><MobileConnectionsScreen /></main>}
-  {mode === 'desktop-connections' && <ConnectionsScreen />}
+  {mode === 'desktop-connections' && (withDock ? <DesktopDockFixture><ConnectionsScreen /></DesktopDockFixture> : <ConnectionsScreen />)}
   {mode === 'update-banner' && <AppUpdateBanner />}
   {mode === 'desktop-logs' && <LogsScreen />}
   {mode === 'desktop-lock-overlay' && <LockOverlay />}
@@ -944,7 +1034,7 @@ createRoot(document.getElementById('root')).render(<><DialogHost /><FixtureReady
   {mode === 'mobile-warp' && <main className="mobile-root"><WarpPanel instanceId={meshInstance} edit /></main>}
   {mode === 'mobile-ts' && <main className="mobile-root"><TsSettingsPanel instanceId={meshInstance} serverId="ts" /></main>}
   {(mode === 'route' || mode === 'dns') && <RulesScreen plane={plane} />}
-  {(mode === 'mobile-route' || mode === 'mobile-dns') && <main className="mobile-root"><MobileRulesScreen /></main>}
+  {(mode === 'mobile-route' || mode === 'mobile-dns') && <main className="mobile-root"><MobileRulesScreen /><MobileFormHost /></main>}
 </>);
 `;
 
@@ -1111,29 +1201,40 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     const palette = await page.evaluate(() => {
       const probe = document.createElement('meta');
       document.head.appendChild(probe);
-      const tone = (token: string) => { probe.style.color = `hsl(var(${token}))`; return getComputedStyle(probe).color; };
-      const colors = { fill: tone('--surface-3'), hover: tone('--fill-hover'), text: tone('--fg'), ring: tone('--ring') };
+      const tone = (value: string) => { probe.style.color = value; return getComputedStyle(probe).color; };
+      const colors = {
+        fill: tone('var(--action-neutral-face)'), edge: tone('var(--action-neutral-edge)'),
+        hover: tone('var(--action-neutral-hover)'), pressed: tone('var(--action-neutral-pressed)'),
+        disabled: tone('hsl(var(--surface-3))'), text: tone('hsl(var(--fg))'), ring: tone('hsl(var(--ring))'),
+      };
       probe.remove();
       return colors;
     });
     const buttons = page.locator('.nm-foot button');
     expect(await buttons.count()).toBe(2);
-    const menuFill = await page.locator('.node-menu').evaluate(el => getComputedStyle(el).backgroundColor);
     for (const button of await buttons.all()) {
       expect(await button.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(palette.fill);
       expect(await button.evaluate(el => getComputedStyle(el).color)).toBe(palette.text);
+      expect(await button.evaluate(el => getComputedStyle(el).borderTopColor)).toBe(palette.edge);
     }
-    expect(palette.fill).not.toBe(menuFill);
     await buttons.first().hover();
     await expect.poll(() => buttons.first().evaluate(el => getComputedStyle(el).backgroundColor)).toBe(palette.hover);
+    await page.mouse.down();
+    await expect.poll(() => buttons.first().evaluate(el => getComputedStyle(el).backgroundColor)).toBe(palette.pressed);
+    await page.mouse.move(1, 1);
+    await page.mouse.up();
     await buttons.first().focus();
     await page.keyboard.press('Tab');
     expect(await buttons.last().evaluate(el => el.matches(':focus-visible'))).toBe(true);
-    await expect.poll(() => buttons.last().evaluate(el => getComputedStyle(el).outlineColor)).toBe(palette.ring);
-    expect(await buttons.last().evaluate(el => getComputedStyle(el).outlineWidth)).toBe('2px');
+    // Ring color can reach its endpoint before the transitioned outline width.
+    await expect.poll(() => buttons.last().evaluate(el => {
+      const style = getComputedStyle(el);
+      return { visible: el.matches(':focus-visible'), color: style.outlineColor, width: style.outlineWidth };
+    })).toEqual({ visible: true, color: palette.ring, width: '2px' });
     await buttons.first().evaluate(el => { (el as HTMLButtonElement).disabled = true; });
     await expect.poll(() => buttons.first().evaluate(el => getComputedStyle(el).opacity)).toBe('0.5');
     expect(await buttons.first().evaluate(el => getComputedStyle(el).pointerEvents)).toBe('none');
+    expect(await buttons.first().evaluate(el => getComputedStyle(el).backgroundColor)).toBe(palette.disabled);
     await page.close();
   }));
 
@@ -1603,13 +1704,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     }));
     it.for(['ready', 'failed'])('binds an early intermediate restart and then owned %s', async (phase, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       const page = await browser.newPage({ locale: 'en-US' });
+      const waitingApply = mode === 'mobile-apply'
+        ? page.locator('.m-pending-acts').getByRole('button', { name: enUS.home.pendingApplyBtn, exact: true })
+        : page.locator(button);
       await openFixture(page, origin + '/__transactions?mode=' + mode);
       await page.locator(button).click();
       await page.waitForFunction('typeof window.__transactions.receipt === "function"');
       await page.evaluate('window.__transactions.events({ phase: "stopped", kind: "restart", terminal: false, applyId: 7, mainGeneration: 11 }); window.__transactions.receipt({ ok: true, status: "applied", applyId: 7 });');
-      await page.waitForFunction(selector => (document.querySelector(selector) as HTMLButtonElement | null)?.disabled === true, button);
+      await expect.poll(() => waitingApply.isDisabled()).toBe(true);
       await page.evaluate(`window.__transactions.events({ phase: "${phase}", kind: "restart", terminal: true, applyId: 6, mainGeneration: 12 });`);
-      expect(await page.locator(button).isDisabled()).toBe(true);
+      expect(await waitingApply.isDisabled()).toBe(true);
       await page.evaluate(`window.__transactions.events({ phase: "${phase}", kind: "restart", terminal: true, applyId: 7, mainGeneration: 12 });`);
       await page.waitForFunction(selector => (document.querySelector(selector) as HTMLButtonElement | null)?.disabled === false, button);
       expect(await page.locator(errorBar).count()).toBe(phase === 'failed' ? 1 : 0);
@@ -1617,6 +1721,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     }));
     it.for([['ready', true], ['failed', true], ['ready', false], ['failed', false]] as const)('retains the early generation high-water mark after buffer overflow: %s/attributed=%s', async ([phase, attributed], fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       const page = await browser.newPage({ locale: 'en-US' });
+      const waitingApply = mode === 'mobile-apply'
+        ? page.locator('.m-pending-acts').getByRole('button', { name: enUS.home.pendingApplyBtn, exact: true })
+        : page.locator(button);
       await openFixture(page, origin + '/__transactions?mode=' + mode + '&generation=100');
       await page.locator(button).click();
       await page.waitForFunction('typeof window.__transactions.receipt === "function"');
@@ -1629,7 +1736,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       // The maximum observation was the evicted 33rd-oldest payload. Neither old terminal
       // is current evidence, so the actual mounted bar must still wait with its timeout armed.
       await page.waitForFunction('typeof window.__transactions.fallback === "function"');
-      expect(await page.locator(button).isDisabled()).toBe(true);
+      expect(await waitingApply.isDisabled()).toBe(true);
       expect(await page.locator(errorBar).count()).toBe(0);
       await page.evaluate(`window.__transactions.events({ phase: "${phase}", kind: "restart", terminal: true, applyId: 7, mainGeneration: 103 });`);
       await page.waitForFunction(selector => (document.querySelector(selector) as HTMLButtonElement | null)?.disabled === false, button);
@@ -1670,6 +1777,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     }));
     it('a delayed lower-generation stop cannot cancel after a higher early observation', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       const page = await browser.newPage({ locale: 'en-US' });
+      const waitingApply = mode === 'mobile-apply'
+        ? page.locator('.m-pending-acts').getByRole('button', { name: enUS.home.pendingApplyBtn, exact: true })
+        : page.locator(button);
       await openFixture(page, origin + '/__transactions?mode=' + mode + '&generation=100');
       await page.locator(button).click();
       await page.waitForFunction('typeof window.__transactions.receipt === "function"');
@@ -1681,7 +1791,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         window.__transactions.receipt({ ok: true, status: "applied", applyId: 7 });
       `);
       await page.waitForFunction('typeof window.__transactions.fallback === "function"');
-      expect(await page.locator(button).isDisabled()).toBe(true);
+      expect(await waitingApply.isDisabled()).toBe(true);
       await page.evaluate('window.__transactions.events({ phase: "ready", kind: "restart", terminal: true, applyId: 7, mainGeneration: 104 })');
       await page.waitForFunction(selector => (document.querySelector(selector) as HTMLButtonElement | null)?.disabled === false, button);
       await page.close();
@@ -1701,6 +1811,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     }));
     it('awaits registration before Apply and ignores unowned broadcasts', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       const page = await browser.newPage({ locale: 'en-US' });
+      const waitingApply = mode === 'mobile-apply'
+        ? page.locator('.m-pending-acts').getByRole('button', { name: enUS.home.pendingApplyBtn, exact: true })
+        : page.locator(button);
       await openFixture(page, origin + '/__transactions?mode=' + mode + '&listener=deferred');
       await page.waitForFunction('typeof window.__transactions.releaseListener === "function"');
       await page.locator(button).click();
@@ -1713,7 +1826,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         window.__transactions.unownedStarted?.();
         window.__transactions.unownedError?.({errorCode:'STARTUP_FAILED',message:'private diagnostic'});
       `);
-      expect(await page.locator(button).isDisabled()).toBe(true);
+      expect(await waitingApply.isDisabled()).toBe(true);
       expect(await page.locator(errorBar).count()).toBe(0);
       await page.evaluate('window.__transactions.events({phase:"failed",kind:"restart",terminal:true,applyId:7,mainGeneration:11,errorCode:"STARTUP_FAILED",message:"private diagnostic"})');
       await page.locator(errorBar).waitFor();
@@ -1882,6 +1995,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.waitForFunction('typeof window.__transactions.frame === "function"');
     await page.evaluate('window.__transactions.emit(["a", "b"], true)');
     await page.locator('[data-conn-row="a"]').waitFor();
+    const overflow = page.getByRole('button', { name: enUS.mobileConnections.more, exact: true });
+    const sheet = page.getByRole('dialog', { name: enUS.mobileConnections.more, exact: true });
+    const command = (label: string) => sheet.getByRole('button').filter({ has: page.getByText(label, { exact: true }) });
     if (kind === 'single') {
       await page.locator('[data-conn-row="a"] .mc-row-x').click();
     } else {
@@ -1890,15 +2006,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         await page.getByRole('button', { name: searchLabel, exact: true }).click();
         await page.getByRole('searchbox', { name: searchLabel, exact: true }).fill('example');
       }
-      await page.locator('.mc-head .mc-btn').click();
-      const action = page.locator('.mc-sheet-item').nth(kind === 'all' ? 3 : 2);
-      await action.click(); await action.click();
+      await overflow.click();
+      await command(kind === 'all' ? enUS.connections.closeAll : enUS.connections.closeFiltered.replace('{{n}}', '2')).click();
+      await sheet.locator('button.confirming').click();
+      await sheet.waitFor({ state: 'hidden' });
     }
     await page.waitForFunction(kind === 'all' ? '!!window.__transactions.pending.all' : '!!window.__transactions.pending.a');
     await page.evaluate('window.__transactions.emit(["a", "b"])');
     // Freeze the live projection after it has hidden closing rows; rollback cannot await another frame.
-    if (kind === 'single') await page.locator('.mc-head .mc-btn').click();
-    await page.locator('.mc-sheet-item').first().click();
+    await overflow.click();
+    await command(enUS.connections.pause).click();
+    await sheet.waitFor({ state: 'hidden' });
     const settle = failure === 'false' ? 'resolve({ok:false})' : 'reject(new Error("synthetic"))';
     await page.evaluate('window.__transactions.pending.' + (kind === 'all' ? 'all' : 'a') + '.' + settle + (kind === 'filtered' ? '; window.__transactions.pending.b.resolve({ok:true})' : ''));
     await page.locator('[data-conn-row="a"]').waitFor();
@@ -1906,6 +2024,233 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await page.locator('[data-write-error]').count()).toBeGreaterThan(0);
     await page.close();
   }));
+  it('desktop Ended floating actions keep keyboard focus visible without covering controls', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 980, height: 760 } });
+    await openFixture(page, origin + '/__transactions?mode=desktop-connections&dock=1');
+    await page.getByRole('tab').nth(2).click();
+    const launcher = page.locator('.main > .floating-action-dock .floating-actions-trigger');
+    const panel = page.locator('.main > .floating-action-dock .floating-actions-panel[data-expanded=true]');
+    await launcher.click();
+    await panel.waitFor();
+    expect(await launcher.evaluate(el => getComputedStyle(el).zIndex)).toBe('auto');
+    const input = panel.getByRole('searchbox');
+    await input.fill('a.example');
+    await input.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    expect(await launcher.evaluate(el => el === document.activeElement && el.matches(':focus-visible'))).toBe(true);
+    await launcher.press('Enter');
+    await panel.waitFor();
+    await input.click({ trial: true });
+    const [box, layer] = await Promise.all([
+      launcher.evaluate(el => {
+        const style = getComputedStyle(el);
+        return { top: el.getBoundingClientRect().top, visible: el.matches(':focus-visible'), outline: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset), z: Number(style.zIndex) };
+      }),
+      panel.evaluate(el => {
+        const first = el.querySelector('input[type=search]');
+        const r = first?.getBoundingClientRect();
+        return { bottom: el.getBoundingClientRect().bottom, hit: !!r && first?.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) };
+      }),
+    ]);
+    expect(box.visible && box.outline > 0 && box.z > 0).toBe(true);
+    expect(box.top - layer.bottom).toBeGreaterThanOrEqual(box.outline);
+    expect(layer.hit).toBe(true);
+    await page.close();
+  }));
+  it('desktop connection empty state distinguishes loading, no records and no search match without overflow', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport:{width: 800, height: 760} });
+    await openFixture(page, origin + '/__transactions?mode=desktop-connections');
+    await page.getByRole('tab').nth(1).click();
+    await page.waitForFunction('typeof window.__transactions.frame === "function"');
+    const empty = page.locator('.conn-empty-row .stub[data-empty-kind]');
+    expect(await empty.count()).toBe(0);
+    await page.evaluate('window.__transactions.emit([], true)');
+    const hint = empty.locator('small');
+    await hint.waitFor();
+    expect(await hint.textContent()).toBe(enUS.connections.emptyActiveHint);
+    const noOverflow = () => page.locator('#conn-scroll').evaluate(el => el.scrollWidth === el.clientWidth);
+    expect(await noOverflow()).toBe(true);
+    await page.evaluate('window.__transactions.emit(["a"], true)');
+    await page.locator('.conn-data-row').filter({ hasText: 'a.example' }).waitFor();
+    expect(await empty.count()).toBe(0);
+    await page.locator('#conn-search').fill('does-not-match');
+    await hint.waitFor();
+    expect(await hint.textContent()).toBe(enUS.connections.emptySearchHint);
+    expect(await noOverflow()).toBe(true);
+    await page.locator('#conn-search').fill('');
+    await page.locator('.conn-data-row').filter({ hasText: 'a.example' }).waitFor();
+    expect(await empty.count()).toBe(0);
+    await page.close();
+  }));
+  it.for(['active', 'closed'])('desktop connection headers appear only after a %s data frame', async (view, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US' });
+    await openFixture(page, origin + '/__transactions?mode=desktop-connections');
+    await page.getByRole('tab').nth(view === 'active' ? 1 : 2).click();
+    const table = page.locator('#conn-scroll .conn-table');
+    await table.getByText(enUS.connections.loading, {exact:true}).waitFor();
+    expect(await table.locator('thead, colgroup').count()).toBe(0);
+    const callback = view === 'active' ? 'frame' : 'closedFrame';
+    await page.waitForFunction(`typeof window.__transactions.${callback} === "function"`);
+    await page.evaluate(view === 'active' ? 'window.__transactions.emit(["a"], true)' : 'window.__transactions.emitClosed(["a"])');
+    const row = table.locator('.conn-data-row').filter({hasText: 'a.example'});
+    await row.waitFor();
+    expect(await table.locator('thead, colgroup').count()).toBe(2);
+    if (view === 'active') {
+      await page.locator('#conn-pause-btn').click();
+      await row.waitFor();
+      expect(await table.locator('thead, colgroup').count()).toBe(2);
+      await page.locator('#conn-pause-btn').click();
+      await row.waitFor();
+      expect(await table.locator('thead, colgroup').count()).toBe(2);
+    }
+    await page.close();
+  }));
+  it.for(['direct', 'staged', 'rejected'])('desktop rule picker adds directly from the row: %s',
+    async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+      const page = await browser.newPage({ locale: 'en-US', viewport: {width: 980, height: 760} });
+      await openFixture(page, origin + '/__transactions?mode=desktop-connections&remove-case=append-' + mode);
+      await page.getByRole('tab').nth(1).click();
+      await page.waitForFunction('typeof window.__transactions.frame === "function"');
+      await page.evaluate('window.__transactions.emit(["a"], true)');
+      await page.locator('.conn-host').filter({hasText:'a.example'}).click({button:'right'});
+      await page.getByRole('button',{name:enUS.rules.addExisting,exact:false}).click();
+      const dialog = page.getByRole('dialog',{name:enUS.rules.pickTitle,exact:true});
+      await dialog.waitFor();
+      const target = dialog.locator('[data-rule-append-target="destination-exact"]');
+      const add = target.locator('[data-rule-append-action]');
+      await target.locator('.pp-nm').click();
+      const writes = () => page.evaluate('window.__transactions.removeUpdates.length + window.__transactions.removeConfig.length');
+      expect(await writes()).toBe(0);
+      const index = await target.evaluate(el=>[...el.parentElement!.children].indexOf(el));
+      await dialog.locator('.pp-tools input').fill('not-a-known-rule');
+      expect(await add.count()).toBe(0);
+      await dialog.locator('.pp-tools input').fill('');
+      expect(await target.locator('button').count()).toBe(1);
+      expect(await add.locator('svg').count()).toBe(1);
+      await add.press('Enter');
+      await page.waitForFunction('window.__transactions.removeUpdates.length + window.__transactions.removeConfig.length === 1');
+      expect(await page.getByRole('dialog').count()).toBe(1);
+      if (mode === 'rejected') {
+        await target.getByRole('alert').waitFor();
+        expect(await target.locator('[data-rule-append-status]').count()).toBe(0);
+        expect(await add.isEnabled()).toBe(true);
+      } else {
+        const status = mode==='staged'?'staged':'added';
+        const badge = target.locator('[data-rule-append-status='+status+']');
+        await badge.waitFor();
+        expect(await badge.textContent()).toBe(mode==='staged'?enUS.home.stagedOnlyBadge : enUS.rules.appendedBadge);
+        expect(await target.evaluate(el=>[...el.parentElement!.children].indexOf(el))).toBe(index);
+        expect(await add.count()).toBe(0);
+        expect(await dialog.locator('.pp-tools input').evaluate(el=>el.ownerDocument.activeElement===el)).toBe(true);
+        if(mode==='direct'){
+          const selected=await page.evaluate(()=>(window as any).__transactions.removeUpdates[0] as {expected:Rule; next:Rule});
+          expect(selected.expected.id).toBe('destination-exact');
+          expect(selected.expected.conditions).toBeUndefined();
+          expect(selected.next.conditions?.[1]).toEqual({type:'domain',values:['a.example']});
+        } else {
+          expect(await page.evaluate('window.__transactions.removeUpdates.length')).toBe(0);
+        }
+      }
+      expect(await page.evaluate('window.__transactions.toasts.length')).toBe(0);
+      await dialog.getByRole('button',{name:enUS.common.close,exact:true}).last().press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      await page.close();
+    }));
+  it.for(['direct', 'ip', 'staged', 'stale', 'editor', 'multiple', 'escape'])('desktop exact rule removal: %s',
+    async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+      const page = await browser.newPage({ locale: 'en-US', viewport: {width: 980, height: 760}, colorScheme: mode === 'ip' ? 'dark' : 'light' });
+      await openFixture(page, origin + '/__transactions?mode=desktop-connections&remove-case=' + mode);
+      const ended = mode === 'ip';
+      await page.getByRole('tab').nth(ended ? 2 : 1).click();
+      await page.waitForFunction(ended ? 'typeof window.__transactions.closedFrame === "function"' : 'typeof window.__transactions.frame === "function"');
+      await page.evaluate(ended ? 'window.__transactions.emitClosed(["a"])' : 'window.__transactions.emit(["a"], true)');
+      const row = page.locator('.conn-data-row').filter({hasText: 'a.example'});
+      await row.locator('.conn-host').click({button: 'right'});
+      if (ended) await page.getByRole('button', {name: enUS.connections.ruleSubjects.ip, exact: true}).click();
+      await page.locator('[data-rule-remove-entry]').click();
+      const dialog = page.getByRole('dialog', {name: enUS.rules.removeFromRule, exact: true});
+      const close = dialog.getByRole('button',{name: enUS.common.close,exact:true}).last();
+      const calls = () => page.evaluate(() => {
+        const fx = (window as any).__transactions;
+        return [fx.removeUpdates.length, fx.removeConfig.length, fx.removeClipboardCalls, fx.closeCalls.length];
+      });
+      expect(await dialog.locator('[data-rule-remove-confirm]').count()).toBe(0);
+      expect(await dialog.locator('[data-rule-remove-target="suffix"]').count()).toBe(0);
+      expect(await calls()).toEqual([0, 0, 0, 0]);
+      if (mode === 'editor' || mode === 'multiple') {
+        const blocked = dialog.locator(mode === 'multiple' ? '[data-rule-remove-target="multiple-exact"]' : '[data-rule-remove-target="last-one"]');
+        expect(await blocked.count()).toBe(1);
+        expect(await blocked.locator('[data-rule-remove-action]').count()).toBe(0);
+        expect(await blocked.locator('.pp-path').count()).toBe(1);
+        if(mode === 'editor') expect(await blocked.textContent()).toContain(enUS.rules.removeLastValue);
+        expect(await blocked.textContent()).toContain(enUS.rules.editTitle);
+        await blocked.locator('[data-rule-remove-edit]').click();
+        await dialog.waitFor({state:'hidden'});
+        await page.getByRole('dialog', {name: enUS.rules.editTitle, exact: true}).waitFor();
+        expect(await calls()).toEqual([0, 0, 0, 0]);
+      } else if (mode === 'escape') {
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        expect(await row.locator('.conn-host').evaluate(el => el === el.ownerDocument.activeElement)).toBe(true);
+        expect(await page.locator('.ctx-menu').count()).toBe(0);
+        expect(await calls()).toEqual([0, 0, 0, 0]);
+      } else {
+        const target = dialog.locator(ended ? '[data-rule-remove-target="destination-exact"]' : '[data-rule-remove-target="domain-exact"]');
+        await target.locator('.pp-nm').click();
+        expect(await target.locator('.pp-path,bdi').count()).toBe(0);
+        expect(await calls()).toEqual([0, 0, 0, 0]);
+        await target.locator('[data-rule-remove-action]').press('Enter');
+        if (mode === 'stale') {
+          await page.waitForFunction('window.__transactions.toasts.length === 1');
+          expect(await page.evaluate('window.__transactions.toasts[0]')).toMatchObject({
+            channel: 'error', message: enUS.rules.removeFromRuleFail,
+          });
+          expect(await calls()).toEqual([1, 0, 0, 0]);
+          expect(await target.locator('[data-rule-remove-action]').isVisible()).toBe(true);
+        } else {
+          if (mode === 'staged') {
+            await target.locator('[data-rule-remove-status=staged]').waitFor();
+            expect(await target.locator('[data-rule-remove-action]').count()).toBe(0);
+            expect(await calls()).toEqual([0, 1, 0, 0]);
+            expect(await page.evaluate('window.__transactions.removalDraft()')).toMatchObject({
+              entityPath: ['trafficRules', 'domain-exact'], nextValue: {values: ['keep.example'], combineMode:'and'},
+            });
+            expect(await page.evaluate('window.__transactions.toasts.length')).toBe(0);
+          } else {
+            await target.waitFor({state:'hidden'});
+            expect(await calls()).toEqual([1, 0, 0, 0]);
+            const saved = await page.evaluate(() =>
+              (window as any).__transactions.removeUpdates[0] as { plane: string; expected: Rule; next: Rule });
+            expect(saved.plane).toBe('route');
+            const previous = ended ? ['198.51.100.7','198.51.100.7/32','198.51.100.0/24']
+              : ['a.example','A.EXAMPLE','keep.example'];
+            expect(saved.expected.values).toEqual(previous);
+            expect(saved.next.values).toEqual([previous[previous.length - 1]]);
+            if (!ended) expect(saved.next.conditions?.[1].values).toEqual(['443']);
+            expect(await page.evaluate('window.__transactions.toasts[0].message')).toBe(enUS.rules.removeFromRuleDone);
+          }
+          expect(await dialog.isVisible()).toBe(true);
+          expect(await dialog.locator('.pp-tools input').evaluate(el=>el===el.ownerDocument.activeElement)).toBe(true);
+          await close.click();
+          await dialog.waitFor({state:'hidden'});
+          if (mode === 'direct' || mode === 'staged') {
+            await row.locator('.conn-host').click({button:'right'});
+            await page.getByRole('button',{name:enUS.rules.addExisting,exact:false}).click();
+            const candidate = page.getByRole('dialog',{name:enUS.rules.pickTitle,exact:true})
+              .locator('[data-rule-append-target="domain-exact"]');
+            const add = candidate.locator('[data-rule-append-action]');
+            if (mode === 'staged') {
+              await candidate.locator('[data-rule-append-status=staged]').waitFor();
+              expect(await add.count()).toBe(0);
+              await page.evaluate('window.__transactions.acceptRemovalDraft()');
+            }
+            await add.waitFor();
+            expect(await calls()).toEqual(mode === 'direct' ? [1, 0, 0, 0] : [0, 1, 0, 0]);
+          }
+        }
+      }
+      await page.close();
+    }));
   it.for(['partial', 'reject', 'false', 'missing-count', 'success'])('desktop close-all follows real detail frames and reports its receipt: %s', async (outcome, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'en-US' });
     await openFixture(page, origin + '/__transactions?mode=desktop-connections');
@@ -1958,6 +2303,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     const page = await browser.newPage({ locale: 'en-US' });
     await openFixture(page, origin + '/__transactions?mode=desktop-logs&failure=' + failure);
     await page.locator('#log-stream-error').waitFor();
+    expect(await page.locator('#log-view').getByRole('status').count()).toBe(0);
     expect(await page.locator('.log-live').count()).toBe(0);
     if (failure === 'get') expect(await page.locator('.log-line').filter({hasText: 'Retained record 1'}).count()).toBe(1);
     const readsBefore = await page.evaluate<string[]>('window.__transactions.logReads.slice()');
@@ -2014,6 +2360,56 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(copied.match(/Retained record 1/g)).toHaveLength(1);
     await page.close();
   }));
+  it('desktop logs follows wrapping on resize without moving a paused reader', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: {width: 1140, height: 760} });
+    await openFixture(page, origin + '/__transactions?mode=desktop-logs');
+    // This fixture mounts only the screen: constrain the viewport as the desktop shell does.
+    await page.addStyleTag({content: '#log-view { max-height: 220px; }'});
+    await page.locator('.log-live').waitFor();
+    await page.evaluate(`window.__transactions.logFrame(Array.from({length: 18}, (_, i) => ({
+      _id: i + 3, timestamp: '2026-01-01T00:00:00Z', level: 'info', source: 'app',
+      message: 'Synthetic log entry with wrapping text '.repeat(3) + i
+    })))`);
+    const view = page.locator('#log-view');
+    const overflow = () => view.evaluate(el => el.scrollHeight - el.clientHeight);
+    const atEnd = () => page.waitForFunction(() => {
+      const el = document.querySelector('#log-view')!;
+      return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    }, null, { timeout: 1500 });
+    await atEnd();
+    const wideOverflow = await overflow();
+    await page.setViewportSize({width: 800, height: 760});
+    expect(await overflow()).toBeGreaterThan(wideOverflow);
+    await atEnd();
+    await view.hover();
+    await page.mouse.wheel(0, -900);
+    await page.getByRole('button', {name: enUS.logs.scrollToBottom, exact: true}).waitFor();
+    await page.setViewportSize({width: 1140, height: 760});
+    expect(await view.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(1);
+    await page.getByRole('button', {name: enUS.logs.scrollToBottom, exact: true}).click();
+    await atEnd();
+    await page.close();
+  }));
+  it('desktop logs distinguishes confirmed empty results from loading, search, and privacy', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US' });
+    await openFixture(page, origin + '/__transactions?mode=desktop-logs&log-empty');
+    const status = page.locator('#log-view').getByRole('status');
+    await page.waitForFunction('!!window.__transactions.completeLogRead');
+    expect(await status.count()).toBe(0);
+    await page.evaluate('window.__transactions.completeLogRead([])');
+    await status.getByText(enUS.logs.emptyTitle, {exact: false}).waitFor();
+    expect(await status.textContent()).toContain(enUS.logs.emptyHint);
+    await page.locator('#log-search').fill('nothing-matched');
+    await page.waitForFunction('!!window.__transactions.completeLogSearch');
+    expect(await status.count()).toBe(0);
+    await page.evaluate('window.__transactions.completeLogSearch([])');
+    await status.getByText(enUS.logs.noMatches, {exact: false}).waitFor();
+    expect(await status.textContent()).toContain(enUS.logs.noMatchesHint);
+    await page.evaluate('window.__transactions.logPrivacy(true)');
+    await page.locator('#log-privacy-note').waitFor();
+    expect(await status.count()).toBe(0);
+    await page.close();
+  }));
   it('desktop logs shows a failed direct level save and keeps the configured level', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'en-US' });
     await openFixture(page, origin + '/__transactions?mode=desktop-logs');
@@ -2064,6 +2460,37 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await page.evaluate('window.__transactions.unlockCalls')).toEqual(['synthetic-password']);
     await page.close();
   }));
+  it('reports a rejected mobile DNS default write on its own row, then clears the error after retry', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 } });
+    try {
+      await openFixture(page, origin + '/__transactions?mode=mobile-dns&fail-default', 'en-US');
+      await page.locator('.mr-seg [role="tab"]').nth(1).click();
+      const label = enUS.settings.dns.defaultUnmatched;
+      const row = page.locator('[data-setting="dns-default-action"]');
+      const trigger = row.getByRole('button', { name: label, exact: true });
+      const reject = page.getByRole('dialog', { name: label, exact: true }).getByRole('option')
+        .filter({ hasText: enUS.rules.dnsActionReject });
+      const rowError = row.locator('[data-write-error="dns-default-action"]');
+      await trigger.click();
+      await reject.click();
+      await rowError.waitFor();
+      expect(await rowError.textContent()).toBe(enUS.common.saveFailed);
+      expect(await page.locator('[data-write-error="dns-real-query-fallback"]').count()).toBe(0);
+      expect(await trigger.textContent()).toContain(enUS.rules.dnsActionFakeIp);
+      expect(await page.evaluate('window.__transactions.savedDnsDefault()')).toBe('fakeIp');
+      expect(await page.evaluate('window.__transactions.dnsDefaultWrites.length')).toBe(1);
+      await trigger.click();
+      await reject.click();
+      await rowError.waitFor({ state: 'hidden' });
+      await expect.poll(() => trigger.textContent()).toContain(enUS.rules.dnsActionReject);
+      expect(await page.evaluate('window.__transactions.savedDnsDefault()')).toBe('reject');
+      expect(await page.evaluate('window.__transactions.dnsDefaultWrites.map(p => [p.dnsDefaults.unmatchedAction.type, p.dnsConfig.enableFakeIp])'))
+        .toEqual([['reject', false], ['reject', false]]);
+    } finally {
+      await page.close();
+    }
+  }));
+
   it.for(['en-US', 'fa'] as const)('opens all built-in DNS guidance from one %s help button', async (locale, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const narrow = locale === 'fa';
     const page = await browser.newPage({ locale, viewport: { width: narrow ? 320 : 390, height: 844 } });
@@ -2071,15 +2498,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     if (narrow) await page.evaluate(() => document.documentElement.style.setProperty('--font-scale', '2'));
     await page.locator('.mr-seg [role="tab"]').nth(1).click();
     const copy = fixtureCopy[locale];
-    const { systemRules, systemRulesAlwaysFirst, systemRuleNode, systemRuleBootstrap, systemRuleLocal } = copy.rules.dnsWorkspace;
+    const { systemRules, systemRulesAlwaysFirst, systemRuleNodeTitle, systemRuleNodeAction,
+      systemRuleBootstrapTitle, systemRuleBootstrapAction, systemRuleLocalTitle, systemRuleLocalAction } = copy.rules.dnsWorkspace;
     const help = page.getByRole('button', {name: copy.common.viewDetails.replace('{{title}}', systemRules), exact: true});
     const dialog = page.getByRole('dialog', {name: systemRules, exact: true});
     expect(await page.locator('details.mr-fold').count()).toBe(0);
     const box = (await help.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     await help.click();
-    for (const text of [copy.settings.dns.builtinTag, systemRulesAlwaysFirst, systemRuleNode, systemRuleBootstrap,
-      systemRuleLocal, copy.mobileRules.dnsSystemPaneAbsent]) {
+    expect(await dialog.getByText(copy.settings.dns.builtinTag, { exact: true }).count()).toBe(0);
+    for (const text of [systemRulesAlwaysFirst, systemRuleNodeTitle, systemRuleNodeAction, systemRuleBootstrapTitle,
+      systemRuleBootstrapAction, systemRuleLocalTitle, systemRuleLocalAction, copy.mobileRules.dnsSystemPaneAbsent]) {
       expect(await dialog.getByText(text, { exact: true }).isVisible()).toBe(true);
     }
     await page.keyboard.press('Escape');
@@ -2132,11 +2561,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await openFixture(page, origin + '/__transactions?mode=' + mode);
     if (mode === 'mobile-dns') await page.locator('.mr-seg [role="tab"]').nth(1).click();
     if (mode === 'dns') {
-      const { systemRules, systemRulesAlwaysFirst, defaultLast, systemRuleNode, systemRuleBootstrap, systemRuleLocal } = enUS.rules.dnsWorkspace;
+      const { systemRules, systemRulesAlwaysFirst, defaultLast, systemRuleSummary, systemRuleNodeTitle, systemRuleNodeAction,
+        systemRuleBootstrapTitle, systemRuleBootstrapAction, systemRuleLocalTitle, systemRuleLocalAction } = enUS.rules.dnsWorkspace;
+      const systemRuleSummaries = [[systemRuleNodeTitle, systemRuleNodeAction], [systemRuleBootstrapTitle, systemRuleBootstrapAction],
+        [systemRuleLocalTitle, systemRuleLocalAction]].map(([scope, action]) => systemRuleSummary.replace('{{scope}}', scope).replace('{{action}}', action));
       const fold = page.locator('details.dns-system-rules');
       const tip = page.locator('#tip.show');
       for (const [selector, title, description] of [
-        ['.dns-system-rules', systemRules, [systemRulesAlwaysFirst, systemRuleNode, systemRuleBootstrap, systemRuleLocal]],
+        ['.dns-system-rules', systemRules, [systemRulesAlwaysFirst, ...systemRuleSummaries]],
         ['.policy-default-policy', enUS.settings.dns.defaultUnmatched, [defaultLast]],
       ] as const) {
         const section = page.locator(selector);
@@ -2184,6 +2616,60 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await page.evaluate('window.__transactions.writes')).toBe(0);
     await page.close();
   }));
+  it.for([
+    { mode: 'route', locale: 'en-US' }, { mode: 'dns', locale: 'zh-CN' },
+    { mode: 'mobile-route', locale: 'en-US' }, { mode: 'mobile-dns', locale: 'fa' },
+  ] as const)('actual $mode rule creation selects and sends exact placement', async ({ mode, locale }, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const mobile = mode.startsWith('mobile-');
+    const lang = fixtureCopy[locale];
+    const page = await browser.newPage({ locale, viewport: { width: mobile ? 390 : 980, height: 800 }, hasTouch: mobile });
+    page.setDefaultTimeout(2200);
+    await openFixture(page, origin + '/__transactions?mode=' + mode + '&direct=1&position=1', locale);
+    if (mode === 'mobile-dns') await page.locator('.mr-seg [role="tab"]').nth(1).click();
+    await page.getByRole('button', {name:lang.rules.add, exact:true}).click();
+    const form = page.locator(mobile ? '.m-form-panel:visible' : '.dlg:visible').filter({has: page.locator('[data-rule-placement]')});
+    await form.waitFor();
+    const select = form.locator('[data-rule-placement] button');
+    await expect.poll(() => select.innerText()).toBe(lang.rules.placement.default);
+    await select.click();
+    await page.getByRole('option', { name: lang.rules.placement.before, exact: true }).click();
+    const anchor = form.locator('[data-rule-placement-anchor] button');
+    await anchor.click();
+    expect(await page.getByRole('option', { name:/Other-plane rule/ }).count()).toBe(0);
+    await page.getByRole('option', { name:/Rule under test/ }).click();
+    await form.locator(mobile ? '#mrf-name' : '#rule-name').fill('Inserted test rule');
+    await form.locator(mobile ? 'textarea.m-form-area' : 'textarea.cond-val-input').first().fill('inserted.example.test');
+    await form.getByRole('button', {name:lang.common.save, exact:true}).click();
+    await page.waitForFunction('window.__transactions.writes === 1');
+    expect(await page.evaluate('window.__transactions.ruleAdd')).toMatchObject({
+      body:{remarks:'Inserted test rule'}, plane:mode.endsWith('dns')?'dns':'route', position:{kind:'before', ruleId:'r'},
+    });
+    await form.waitFor({state:'hidden'});
+    await page.close();
+  }));
+  it('desktop rule placement returns focus when its last target disappears', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 980, height: 800 } });
+    page.setDefaultTimeout(2200);
+    await openFixture(page, origin + '/__transactions?mode=route&direct=1&position=1', 'en-US');
+    await page.getByRole('button', { name: enUS.rules.add, exact: true }).click();
+    const form = page.locator('.dlg:visible').filter({ has: page.locator('[data-rule-placement]') });
+    const mode = form.locator('[data-rule-placement] button');
+    await mode.click();
+    await page.getByRole('option', { name: enUS.rules.placement.before, exact: true }).click();
+    const target = form.locator('[data-rule-placement-anchor] button');
+    const draft = form.locator('#rule-name');
+    await draft.fill('Pending draft');
+    await target.click();
+    await page.getByRole('option', { name: /Rule under test/ }).waitFor();
+    await page.evaluate('window.__transactions.dropAnchor()');
+    await page.getByRole('listbox').waitFor({ state: 'hidden' });
+    await mode.and(page.locator(':focus')).waitFor();
+    expect(await target.isDisabled()).toBe(true);
+    expect(await target.getAttribute('aria-expanded')).toBe('false');
+    expect(await draft.inputValue()).toBe('Pending draft');
+    expect(await page.evaluate('window.__transactions.writes')).toBe(0);
+    await page.close();
+  }));
   it.for(['route', 'dns', 'mobile-route', 'mobile-dns'])('direct %s failure preserves newer same-ID and other-rule mirror updates', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'en-US' });
     await openFixture(page, origin + '/__transactions?mode=' + mode + '&direct=1');
@@ -2207,7 +2693,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
         return [paddingBlockStart, paddingBlockEnd];
       }));
       expect(spacing).toEqual([['9px', '7px'], ['7px', '9px']]);
-      const more = rows.first().locator('.mr-row-acts .mr-btn');
+      const more = rows.first().getByRole('button', { name: enUS.mobileRules.more, exact: true });
       const hit = (await more.boundingBox())!;
       expect(Math.min(hit.width, hit.height)).toBeGreaterThanOrEqual(44);
     }
@@ -2307,6 +2793,7 @@ import { DEMO_CONFIG } from '/harness-fixture';
 import i18n, { i18nReady } from '/src/i18n';
 const q = new URLSearchParams(location.search);
 const mobile = q.get('mode') === 'mobile';
+if (mobile && q.get('mobile-os') === 'android') document.documentElement.dataset.mobileOs = 'android';
 const helperBridge = q.has('helper-bridge');
 const recovery = q.get('recovery');
 if (recovery === 'seed') window.__POLARIS_TRAY_SCREEN__ = 'helper-recovery';
@@ -2654,7 +3141,30 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       Array.from(row.querySelectorAll('td'), cell => cell.textContent)))).toEqual([
       ['6', '7'], ['fixture-helper-earlier', 'fixture-current-app'],
     ]);
-    await diagnostics.locator('dt .info-i').click();
+    const providerInfo = diagnostics.getByRole('button', {
+      name: zhCN.common.viewDetails.replace('{{title}}', zhCN.helper.selectedCoreProvider), exact: true,
+    });
+    await providerInfo.scrollIntoViewIfNeeded();
+    expect(await providerInfo.evaluate(element => new Promise(resolve => {
+      let prior = '';
+      let stable = 0;
+      let frames = 0;
+      const measure = () => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        const current = [x, y, window.scrollX, window.scrollY].join(':');
+        stable = current === prior ? stable + 1 : 0;
+        prior = current;
+        if (stable === 3) {
+          resolve(document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button') === element);
+        } else if (++frames >= 30) {
+          resolve(false);
+        } else {
+          requestAnimationFrame(measure);
+        }
+      };
+      requestAnimationFrame(measure);
+    }))).toBe(true);
+    await providerInfo.click();
     expect(await page.locator('#tip.show').innerText()).toBe(zhCN.helper.providerFingerprintTip);
     await page.keyboard.press('Escape');
     const primary = page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true });
@@ -3101,16 +3611,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     expect(await page.evaluate('window.__feedback.installs')).toBe(0);
     await page.close();
   }));
-  it('the independent MobileToaster keeps long actions and dismissal reachable above a FormSheet', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+  it.for(['web', 'android'])('the independent MobileToaster keeps long actions and dismissal reachable above a FormSheet (%s)', async (platform, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 320, height: 568 } });
-    await openFixture(page, origin + '/__feedback?mode=mobile&theme=dark');
+    await openFixture(page, origin + '/__feedback?mode=mobile&theme=dark&mobile-os=' + platform);
     await page.locator('.m-form-notice-detailed').waitFor();
     const host = page.locator('#mobile-toast-host');
     expect(await host.evaluate(el => el.childElementCount === 0 && getComputedStyle(el).pointerEvents === 'none')).toBe(true);
     await page.evaluate('window.__feedback.connectionError()');
     const toast = page.locator('.m-toast-dismissible');
     await toast.waitFor();
-    await evidence(page, 'mobile-toast-long-actions-320-dark', '.m-toast-dismissible');
+    await evidence(page, 'mobile-toast-long-actions-320-dark' + (platform === 'android' ? '-android' : ''), '.m-toast-dismissible');
     const box = await toast.boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height).toBeLessThanOrEqual(569);

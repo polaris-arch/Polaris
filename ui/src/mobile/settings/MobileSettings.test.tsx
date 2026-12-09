@@ -58,7 +58,7 @@ import { IPC_CHANNELS } from '@/domain/ipc-channels';
 import { AboutPage, narrowVersionInfo } from './AboutPage';
 import { BackupPage } from './BackupPage';
 import { DisplayPage } from './DisplayPage';
-import { collapsibleGroups, DnsPage, openGroupOf } from './DnsPage';
+import { collapsibleGroups, DnsDefaultsRows, DnsPage, openGroupOf } from './DnsPage';
 import { GeneralPage } from './GeneralPage';
 import { NetworkPage } from './NetworkPage';
 import { MobileSettingsScreen, SettingsRoot } from './MobileSettingsScreen';
@@ -404,7 +404,7 @@ const EXPECTED_SWITCHES: Record<MobileSettingsPageId, readonly string[]> = {
   update: ['rule-resource-auto', 'auto-download-update', 'sub-auto-on-start'],
   // `system-backup` 2026-09-25 落地：系统自动备份（Google 云备份 + 换机迁移）的运行期闸门，默认关。
   // 执行侧 `PolarisBackupAgent.kt`，判据 ⑤c + `scripts/check-android-bridge.mjs` A14。
-  backup: ['backup-select-all', ...BACKUP_CATEGORIES.map((c) => `backup-${c}`), 'system-backup'],
+  backup: [...BACKUP_CATEGORIES.map((c) => `backup-${c}`), 'system-backup'],
   about: [],
 };
 
@@ -797,11 +797,14 @@ describe('⑥ 关于页保留 Android 产物许可，iOS 使用通用许可说�
     }
   });
 
-  it('About 只提供系统卸载的说明入口', () => {
+  it('About 常驻必要说明，但不提供移动端卸载动作', () => {
     expect(MARKUP.about).not.toContain(copy('settings.about.uninstallTitle'));
     expect(MARKUP.about).not.toContain(copy('settings.about.uninstallDesc'));
-    expect(rowOf(MARKUP.about, 'about-version')).toContain('aria-haspopup="dialog"');
-    expect(MARKUP.about).not.toContain(copy('mobileSettings.about.uninstallNote'));
+    expect(rowOf(MARKUP.about, 'about-version')).not.toContain('aria-haspopup="dialog"');
+    expect(MARKUP.about).toContain(copy('mobileSettings.about.uninstallNote'));
+    expect(MARKUP.about).toContain(copy('settings.about.intro'));
+    expect(MARKUP.about).toContain(copy('settings.about.noTelemetry'));
+    expect(MARKUP.about).toContain('polaris-logo.svg');
   });
 });
 
@@ -1053,6 +1056,7 @@ describe('⑨ 能力缺席：该缺的块整块不画，不画成禁用（§4.2 
 
   it('备份：类目选择在，导出/导入两颗按钮真的可点（W-18 已接线）', () => {
     expect(switchRows(MARKUP.backup)).toEqual([...EXPECTED_SWITCHES.backup]);
+    expect(rowOf(MARKUP.backup, 'backup-select-all')).toMatch(/role="checkbox"[^>]*aria-checked="true"/);
     expect(switchRows(MARKUP.backup)).toContain('backup-meshRouting');
     expect(MARKUP.backup).toContain(copy('settings.backup.catMeshRouting'));
     expect(rowOf(MARKUP.backup, 'backup-actions')).toContain('aria-haspopup="dialog"');
@@ -1146,9 +1150,7 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
       'browser-doh-list-editor',
       'fakeip-filter',
       'block-browser-doh',
-      // v2 默认 DNS 策略两格（2026-09-13 / 批 17 接通，`DnsDefaultsRows`）。它们与本页其余行
-      // 一样走 `commit(rowId, update(…))`：落盘失败时那一档弹回上一版，不报就是「选了又跳回去」。
-      // ⚠️ 两行都只在 v2 夹具下渲染（`DNS_V2_TOP`），`dns-default-fallback` 还要 `hostsFirst` 那一档。
+      // 同一共享 DNS 选择器：默认与 FakeIP 兜底在分流，Hosts 未命中的服务器仍在设置。
       'dns-default-action',
       'dns-default-fallback',
       'dns-real-query-fallback',
@@ -1422,7 +1424,10 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
           ? dnsMarkup({ resolveNodeDomainsAhead: true }, {}, injected)
             + dnsMarkup({}, { blockBrowserDoh: true }, injected)
             + dnsMarkup({}, DNS_V2_TOP, injected)
-            + dnsMarkup({}, DNS_V2_FAKEIP_TOP, injected)
+            + render(createElement(DnsDefaultsRows, {
+              config: { ...CONFIG, ...DNS_V2_FAKEIP_TOP } as UserConfig,
+              ruleCard: true, write: () => undefined,
+            }), injected)
           : '');
       // 去重：DNS 那两档共有的行会各出现一次，判的是**集合**恰等，不是出现次数。
       const shown = [
@@ -1989,44 +1994,43 @@ describe('⑫quater v2 默认 DNS 策略：两格真的改得动（批 17 接线
     v2NoHosts = dnsMarkup({}, DNS_V2_FAKEIP_TOP);
   });
 
-  it('自检：v2 夹具真的翻到了那一档（翻不到 ⇒ 下面每条都是对空气说话）', () => {
-    expect(v2, 'v2 夹具没渲染出默认策略行 —— 夹具或门控坏了').toContain('data-setting="dns-default-action"');
-    // 反向对照：schema v1 那一档一行都不画（`MARKUP.dns` 是 v1）。
-    expect(MARKUP.dns).not.toContain('data-setting="dns-default-action"');
-    expect(MARKUP.dns).not.toContain('data-setting="dns-default-fallback"');
-  });
+  const rulesDefaults = (fixture: Record<string, unknown>, writeErrors: WriteErrors = {}) =>
+    render(createElement(DnsDefaultsRows, {
+      config: { ...CONFIG, ...fixture } as UserConfig,
+      ruleCard: true,
+      write: () => undefined,
+    }), writeErrors);
 
-  it('🔴 两格都是**可点的控件**，不是只读文字（缺席理由的那句话一处都不剩）', () => {
-    // 触发器是按钮 + `aria-haspopup="listbox"`：收起来的下拉必须说得出自己是干什么的。
-    expect(v2).toContain('aria-haspopup="listbox"');
-    expect(v2).toContain(`aria-label="${copy('settings.dns.defaultUnmatched')}"`);
-    expect(v2).toContain(`aria-label="${copy('rules.dnsHostsFallback')}"`);
-    // 本页一条 `SettingsNote` 形态的缺席理由都不该再有「默认策略」那一条。
-    expect(v2).not.toContain('data-note="dns-defaults-absent"');
-  });
-
-  it('🔴 当前档显示的是**那一档的名字**，不是内部编码（`server:builtin-domestic` 之类）', () => {
-    expect(v2, 'Hosts 档的名字没显示出来').toContain('Hosts');
-    expect(v2, '触发器上印出了内部编码').not.toContain('server:builtin-domestic');
-    expect(v2).not.toContain('hosts:sys-hosts');
-  });
-
-  it('🔴 兜底那一行只在 `hostsFirst` 档出现（别的档整行不画，不画成禁用）', () => {
+  it('Settings DNS keeps Hosts but not the two rule-workspace controls', () => {
     expect(v2).toContain('data-setting="dns-default-fallback"');
-    expect(v2NoHosts, '非 Hosts 档也画了兜底行').not.toContain('data-setting="dns-default-fallback"');
-    // 正面对照：那一档主行还在（不是整块没渲染出来）。
-    expect(v2NoHosts).toContain('data-setting="dns-default-action"');
+    expect(v2).toContain(`aria-label="${copy('rules.dnsHostsFallback')}"`);
+    expect(v2NoHosts).not.toContain('data-setting="dns-default-fallback"');
+    for (const markup of [v2, v2NoHosts, MARKUP.dns]) {
+      expect(markup).not.toContain('data-setting="dns-default-action"');
+      expect(markup).not.toContain('data-setting="dns-real-query-fallback"');
+    }
   });
 
-  it('FakeIP displays the compatible domestic real-query fallback and the saved server/reject choice', () => {
-    expect(v2).not.toContain('data-setting="dns-real-query-fallback"');
-    expect(MARKUP.dns).not.toContain('data-setting="dns-real-query-fallback"');
-    expect(rowOf(v2NoHosts, 'dns-real-query-fallback')).toContain(copy('settings.dns.builtinDomesticName'));
+  it('Rules default picker preserves localized saved choices and does not duplicate the Hosts row', () => {
+    const html = rulesDefaults(DNS_V2_TOP);
+    expect(rowOf(html, 'dns-default-action')).toContain('Hosts');
+    expect(rowOf(html, 'dns-default-action')).toContain('aria-haspopup="listbox"');
+    expect(html).not.toContain('hosts:sys-hosts');
+    expect(html).not.toContain('data-setting="dns-default-fallback"');
+    expect(html).not.toContain('data-setting="dns-real-query-fallback"');
+  });
+
+  it('Rules FakeIP fallback shows the compatible domestic and saved server/reject labels; failures are row-local', () => {
+    const errors = { 'dns-real-query-fallback': 'fixture rejected' };
+    const defaultHtml = rulesDefaults(DNS_V2_FAKEIP_TOP, errors);
+    expect(rowOf(defaultHtml, 'dns-real-query-fallback')).toContain(copy('settings.dns.builtinDomesticName'));
+    expect(rowOf(defaultHtml, 'dns-real-query-fallback')).toContain('fixture rejected');
+    expect(rowOf(defaultHtml, 'dns-default-action')).not.toContain('fixture rejected');
     for (const [action, label] of [
       [{ type: 'server', serverId: 'builtin-remote' }, 'settings.dns.builtinRemoteName'],
       [{ type: 'reject', method: 'default' }, 'rules.dnsActionReject'],
     ] as const) {
-      const html = dnsMarkup({}, {
+      const html = rulesDefaults({
         ...DNS_V2_FAKEIP_TOP,
         dnsDefaults: {
           ...(DNS_V2_FAKEIP_TOP.dnsDefaults as object),
@@ -2202,22 +2206,25 @@ describe('⑭ 二级页页头固定，返回按钮不随内容滚走（§2.4 Fix
       }),
     );
 
-  it('页头是 sticky，且是不透明实底 + 发丝线收边（卡片要从它下面滚过去）', () => {
+  it('二级页保留读屏标题，不再显示带分割线的页头', () => {
     const html = header();
-    expect(html).toContain('position:sticky');
-    expect(html).toMatch(/top:0(px)?/);
+    expect(html).toContain('class="m-sr-only"');
+    expect(html).toMatch(/<h1[^>]*>DNS<\/h1>/);
+    expect(html).not.toContain('position:sticky');
   });
 
   it('自检 + 正面：这份 markup 里确实有那颗返回按钮（它才是被钉住的东西）', () => {
     const html = header();
     expect(html).toContain('data-back="settings"');
     expect(html).toContain(copy('mobileSettings.back'));
-    // 反向对照：根页（无 `onBack`）不画返回键，但页头照样是固定的。
+    // 根页和分栏详情无返回栏，保留读屏标题，不耗费可见布局空间。
     const root = render(
       createElement(SettingsHeader, { title: '设置', backLabel: copy('mobileSettings.back') }),
     );
     expect(root).not.toContain('data-back=');
-    expect(root).toContain('position:sticky');
+    expect(root).toContain('class="m-sr-only"');
+    expect(root).not.toContain('position:sticky');
+    expect(root).toMatch(/<h1[^>]*>设置<\/h1>/);
   });
 });
 

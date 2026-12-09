@@ -1,9 +1,9 @@
 /* Offline review skin for the production connection, history, and log views. */
 .mc {
-  --activity-paper: hsl(var(--surface));
+  --activity-paper: var(--material-card);
   --activity-ink: hsl(var(--fg));
   --activity-muted: hsl(var(--fg-dim));
-  --activity-line: hsl(var(--line));
+  --activity-line: var(--card-surface-line);
   --activity-accent: hsl(var(--flow-hi));
   --activity-soft: hsl(var(--flow-weak));
   width: min(100%, 1120px);
@@ -70,7 +70,9 @@
   /* Leave room for results above the keyboard, and let the screen scroll past the controls. */
   @container mscreen (max-height: 10em) {
     .mc > .mc-top { position: relative; }
-    :root:not([data-fold-posture]) .m-page:has(> .mc [data-conn-search]) { padding-top: 0; }
+    :root:not([data-fold-posture]) .m-page:has(> .mc [data-conn-search]),
+    :root:not([data-fold-posture]):has(.m-dock .floating-actions-panel input[type='search']:focus)
+      .m-page:has(> .mc > .mc-body:is([data-segment='active'], [data-segment='closed'])) { padding-top: 0; }
     :root:not([data-fold-posture]) .mc:has([data-conn-search]) { gap: var(--sp-1); }
     :root:not([data-fold-posture]) .mc .mc-top:has([data-conn-search]) {
       display: grid;
@@ -96,7 +98,7 @@
   gap: 9px;
   padding: 14px;
   border-color: var(--activity-line);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: var(--activity-paper);
 }
 .mc .mc-card-h { font-size: 0.875rem; }
@@ -116,10 +118,22 @@
   min-width: 0;
   padding: 14px;
   border: 0;
-  border-radius: 0;
-  background: transparent;
+  background: var(--material-card);
+  box-shadow: var(--material-card-shadow);
 }
-.mc .mc-body[data-segment='overview'] > .mc-card + .mc-card { border-top: 1px solid var(--activity-line); }
+.mc .mc-body[data-segment='overview'] > .mc-card + .mc-card { border-top: 1px solid var(--card-surface-edge); }
+
+/* A compact UIKit pane presents the same overview cards as separate rows. */
+@container mscreen (27.5em <= width < 32.875em) {
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture])
+    .m-page > .mc:has(> .mc-body[data-segment='overview']) {
+    row-gap: var(--m-compact-pane-gap);
+  }
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture])
+    .m-page > .mc > .mc-body[data-segment='overview'] {
+    display: contents;
+  }
+}
 .mc .mc-btn {
   position: relative;
   isolation: isolate;
@@ -151,18 +165,37 @@
   background: hsl(var(--mobile-action-neutral));
 }
 .mc .mc-btn:not(.icon)::before { inset: var(--mobile-action-inset) 0; box-sizing: border-box; }
-.mc .mc-choice .mc-btn { padding-block: 0; border: 1px solid transparent; font-weight: 400; line-height: normal; white-space: nowrap; }
-.mc .mc-choice .mc-btn::before { inset: 5px 0; }
 .mc .mc-btn.icon::before { border: 0; background: transparent; }
 .mc .mc-btn:not(.icon):not(:disabled):active::before { background: hsl(var(--surface-2)); }
 .mc .mc-btn.icon:not(:disabled):active { color: var(--activity-accent); opacity: 0.75; }
-.mc .mc-choice { width: max-content; border-color: var(--activity-line); border-radius: 8px; background: hsl(var(--surface-3)); }
-.mc .mc-choice .mc-btn { min-width: 44px; }
+.mc .mc-choice .mc-btn {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-height: 44px;
+  padding-block: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--activity-muted);
+  font-size: .8125rem;
+  font-weight: 580;
+  line-height: 1.25;
+}
+.mc .mc-choice .mc-btn::before { content: none; }
 .mc .mc-choice .mc-btn[aria-pressed='true'] { color: var(--activity-accent); }
-.mc .mc-choice .mc-btn::before { background: transparent; border-color: transparent; }
-.mc .mc-choice .mc-btn[aria-pressed='true']::before { background: var(--activity-paper); }
-.mc .mc-choice .mc-btn:not(:disabled):active::before { background: var(--activity-soft); }
-.mc .mc-choice .mc-btn[aria-pressed='true']:active::before { background: hsl(var(--surface-2)); }
+.mc .mc-choice .mc-btn[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 10px;
+  inset-block-end: 3px;
+  block-size: 2px;
+  border-radius: 2px 2px 0 0;
+  background: currentColor;
+  pointer-events: none;
+}
+.mc .mc-choice .mc-btn:not(:disabled):active { color: var(--activity-accent); opacity: .72; }
 .mc .mc-bar { background: hsl(var(--surface-3)); }
 .mc .mc-bar-v { color: var(--activity-muted); }
 
@@ -227,20 +260,22 @@
   border-color: var(--activity-line);
   border-radius: 10px;
   background: var(--activity-paper);
+  color:hsl(var(--fg));
   font-size: 0.6875rem;
   line-height: 1.5;
 }
 .mc .mc-log-line {
   display: block;
   padding: 4px 0;
-  border-bottom: 1px solid var(--activity-line);
+  border-bottom: 1px solid var(--divider-quiet);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .mc .mc-log-line:last-child { border-bottom: 0; }
 .mc .mc-log-msg { overflow-wrap: anywhere; }
+.mc .mc-log-lv.info { color:hsl(var(--fg-dim)); font-weight:650; }
+.mc .mc-log-lv.trace { color:hsl(var(--fg-faint)); }
 .mc .mc-logfoot { color: var(--activity-muted); font-size: 0.6875rem; }
-.mc:has(.mc-head [data-ios-page-action-native]) .mc-body[data-segment='logs'] .mc-pager:not([data-pager]) { display: none; }
 .mc .mc-live-dot.on { background: hsl(var(--ok)); }
 .mc .mc-notice { border-radius: 8px; font-size: 0.75rem; }
 
@@ -257,7 +292,8 @@
 .mc .mc-sheet-item.confirming:not(:disabled):active { background: hsl(var(--err-weak)); color: hsl(var(--err)); }
 .mc .mc-sheet-item-sub { color: var(--activity-muted); font-size: 0.6875rem; line-height: 1.4; }
 .mc .mc-sheet-h { font-size: 0.9375rem; }
-.mc .mc-sheet-sep { margin-block: 5px; background: var(--activity-line); }
+/* Action sheets use the stronger divider, not the activity card's recessed line. */
+.mc .mc-sheet-sep { margin-block: 5px; background: hsl(var(--line)); }
 .mc .mc-seg-item:focus-visible,
 .mc .mc-btn:focus-visible,
 .mc .mc-row-main:focus-visible,
@@ -281,3 +317,145 @@
 .mc-exact-rule strong { color: hsl(var(--fg)); font-weight: 600; }
 .mc-exact-rule button { flex: none; min-height: 36px; padding: 0 5px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; cursor: pointer; }
 .mc-exact-rule button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+
+/* Overview, active, ended and logs share the outer carrier with the tab shelf aligned to it. */
+.mc > :is(.mc-top, .mc-body) {
+  box-sizing:border-box; width:min(100%, 880px); margin-inline:auto; min-width:0;
+}
+.mc .mc-top {
+  padding:1px var(--sp-2); gap:0;
+  background:var(--material-card); border:1px solid var(--tab-surface-edge);
+  border-bottom:0; border-radius:var(--r-md);
+  box-shadow:inset 0 1px var(--tab-surface-rim), var(--tab-surface-contact);
+}
+.mc .mc-head { min-height:0; }
+.mc .mc-seg-item { min-height:var(--mobile-tap); border-bottom:0; }
+.mc .mc-seg-item[aria-selected="true"]::after {
+  content:""; position:absolute; left:10px; right:10px; bottom:3px; height:2px;
+  border-radius:2px; background:currentColor; pointer-events:none;
+}
+.m-shell .mc .mc-body[data-segment="overview"],
+.mc .mc-body:is([data-segment="active"],[data-segment="closed"]) > .mc-list,
+.mc .mc-body[data-segment="logs"] {
+  border:1px solid var(--card-surface-edge); border-radius:var(--r-md);
+  background:var(--activity-paper); box-shadow:var(--material-card-shadow);
+}
+.mc .mc-body[data-segment="logs"] { gap:0; min-width:0; overflow:clip; }
+.mc .mc-body[data-segment="logs"] > .mc-notice { margin:6px 8px 0; }
+.mc .mc-body[data-segment="logs"] > .mc-logwrap,
+.m-shell .mc .mc-logview {
+  background:transparent; border:0; border-radius:0; box-shadow:none;
+}
+
+
+/* Keep log status and page controls outside the reading surface. */
+.mc:has(> .mc-log-footer) { row-gap:8px; }
+.mc > .mc-log-footer {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 9px;
+  flex:none; box-sizing:border-box; width:min(100%,880px); margin-inline:auto;
+  min-width:0; min-height:22px; padding-inline:2px; color:hsl(var(--fg-dim));
+}
+.mc-log-footer > .mc-logfoot { gap:8px; min-height:0; }
+.mc-log-footer > .mc-logfoot:empty { display:none; }
+.mc-log-footer > .mc-pager {
+  display:flex; flex-wrap:wrap; min-width:0; gap:6px; padding:0; margin:0;
+}
+.mc-log-footer .mc-pager-status { overflow:visible; white-space:normal; overflow-wrap:anywhere; }
+.mc-body[data-segment='logs'] .mc-logview:focus-visible {
+  outline:2px solid hsl(var(--ring)); outline-offset:-3px;
+}
+.mc-body[data-segment='logs'] .mc-logview > .mc-log-empty {
+  display:grid; place-content:center; justify-items:center; gap:5px;
+  min-height:clamp(132px,28vh,218px);
+  padding:15px 12px;
+  border:0; background:transparent; color:hsl(var(--fg-dim));
+}
+.m-page[data-book-occluding] .mc-body[data-segment='logs'] .mc-logview > .mc-log-empty {
+  max-width:min(100%,calc(var(--book-reading-start) - 24px));
+  box-sizing:border-box;
+}
+@supports (height: 100dvh) {
+  .mc-body[data-segment='logs'] .mc-logview > .mc-log-empty {
+    min-height:clamp(132px,28dvh,218px);
+  }
+}
+.mc-body[data-segment='logs'] .mc-logview > .mc-log-empty::before {
+  content:"";
+  width:28px; height:28px; margin-bottom:3px;
+  background:hsl(var(--fg-faint));
+  --empty-result-mark:url("../../styles/empty-result-inbox.svg");
+  -webkit-mask:var(--empty-result-mark) center / 24px no-repeat;
+}
+.m-page:has(> .mc > .mc-body[data-segment='logs']) {
+  padding-bottom:max(8px,var(--m-page-end-gap));
+}
+
+/* On very short keyboard-reduced landscapes, keep at least one readable log
+   line; the outer scroller can reveal the footer without covering the reader. */
+@media (orientation: landscape) {
+  @container mscreen (max-height: 10em) {
+    .mc:has(> .mc-log-footer) { row-gap:var(--sp-1); }
+    .mc .mc-body[data-segment='logs'] { min-height:3.5em; }
+  }
+}
+
+/* In a multi-hinge book, the carrier spans the continuous surface while
+   the measured outer panes keep its interactive contents clear of hinges. */
+:root[data-fold-book-multi] .m-page[data-book-tracks] > .mc > .mc-top {
+  width: 100%;
+  max-width: none;
+}
+:root[data-fold-book-multi] .m-page[data-book-tracks] > .mc .mc-filter-row:not([data-conn-search]) > .mc-seg {
+  width: min(100%, var(--book-reading-start));
+}
+
+/* One actions card: subject, then operations, with the existing underline tabs. */
+.mc .mc-conn-subject-tabs { margin-block: 0; }
+.mc .mc-conn-value-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.mc .mc-conn-value-content { min-inline-size: 0; }
+.mc .mc-conn-value {
+  display: block;
+  overflow-wrap: anywhere;
+  text-align: match-parent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.mc .mc-conn-copy,
+.mc .mc-conn-rule-confirm { min-block-size: var(--tap-min); padding-inline: var(--sp-2); gap: var(--sp-1); }
+.mc .mc-conn-rule { margin-block-start: var(--sp-2); border-top: 1px solid hsl(var(--line)); }
+.mc .mc-conn-rule-trigger,
+.mc .mc-conn-new-rule { inline-size: 100%; }
+.mc .mc-conn-rule-trigger > svg:last-child { margin-inline-start: auto; }
+.mc .mc-conn-rule-trigger[aria-expanded='true'] > svg:last-child { transform: scaleY(-1); }
+.mc .mc-conn-rule-menu { padding-inline-start: var(--sp-2); }
+.mc .mc-conn-rule-search { margin-block: var(--sp-1) var(--sp-2); gap: var(--sp-1); }
+.mc .mc-conn-rule-search > svg { flex: none; inline-size: 18px; block-size: 18px; color: hsl(var(--fg-dim)); }
+.mc .mc-conn-targets {
+  max-block-size: 12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Matching width/alignment; Add and Remove live in distinct disclosures. */
+.mc .mc-conn-choice-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: var(--tap-min);
+  padding-inline: var(--sp-2);
+}
+.mc .mc-conn-choice-row > .mc-conn-rule-confirm,
+.mc .mc-conn-choice-row > .mc-pill { justify-self: end; }
+.mc .mc-conn-choice-row > .mc-pill { max-inline-size: 100%; overflow-wrap: anywhere; }
+.mc .mc-conn-choice-row > .mc-pill.ok { background: hsl(var(--ok-weak)); color: hsl(var(--ok)); }
+.mc .mc-conn-choice-row > .mc-pill.warn { background: hsl(var(--warn-weak)); color: hsl(var(--warn)); }
+.mc .mc-conn-target-group .mc-sheet-grp { min-block-size: auto; padding-block: var(--sp-1); }
+.mc .mc-conn-target-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.mc .mc-conn-actions .mc-sheet-item-sub,
+.mc .mc-conn-actions .mc-sheet-item-tx { overflow-wrap: anywhere; }
+.mc .mc-sheet-item > svg { flex: none; width: 18px; height: 18px; }

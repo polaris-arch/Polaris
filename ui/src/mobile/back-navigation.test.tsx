@@ -85,7 +85,6 @@ import { ActionSheet as RulesSheet, SelectSheetPanel } from './screens/rules/Pri
 import { FormSheet } from './forms/FormSheet';
 import { MobileRulesScreen } from './screens/rules/RulesScreen';
 import { MobileSettingsScreen } from './settings/MobileSettingsScreen';
-import i18next from 'i18next';
 import { useAppStore } from '@/store/app-store';
 import type { UserConfig } from '@/contracts/types';
 
@@ -94,16 +93,6 @@ const MOBILE = fileURLToPath(new URL('.', import.meta.url));
 /** 仓根（`src-tauri` 与 `ui` 的共同父目录）。 */
 const REPO_ROOT = resolve(MOBILE, '../../..');
 const rel = (abs: string): string => relative(MOBILE, abs).split('\\').join('/');
-
-/**
- * 文案**去问 i18next 自己**，不在判据里写死键名或译文。
- *
- * 理由是踩过的：本文件的 import 面（`MobileApp` → 五个屏）会把 `@/i18n` 一并拉起来，
- * 于是屏渲染出的是**译文**而不是 key；而相邻的 `screens/rules/rules-screen.test.tsx`
- * 因为 import 面更窄，同一棵树渲染出的是 key。断言写死哪一种都会随 import 面漂。
- * 走同一个默认实例问一次，两种初始化状态下都成立。
- */
-const tr = (key: string): string => String(i18next.t(key));
 
 // ── 取材器 ───────────────────────────────────────────────────────────────────
 
@@ -937,15 +926,7 @@ describe('③ 返回键的三档：关一层 / 回落点 / 交还系统', () => 
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-/**
- * ④ 规则屏二级页：不重复画底部导航 + 吃返回。
- *
- * 这是一个**独立于返回键**的既有缺陷：规则屏的 `page` 此前是屏内 `useState`，外壳读不到 ⇒
- * `MobileShell` 的 `pushed` 恒 false ⇒ 两个 DNS 二级页上照常画着五格导航
- * （`mobile-screen-shell.md#Variants` / IA §2.4 明文禁止）。设置屏是做对的那条腿，
- * 故这不是刻意取舍，是漏接 —— 判据渲染的是**整棵生产树**，判的是接线不是机制。
- */
-describe('④ 二级页：无底部导航，且系统返回键退得回来', () => {
+describe('④ 规则屏保留公共导航，标签不占返回栈', () => {
   const shell = (active: DestinationId, child: ReactElement): string =>
     renderToStaticMarkup(
       <MobileShell active={active} onSelect={() => undefined}>
@@ -957,28 +938,7 @@ describe('④ 二级页：无底部导航，且系统返回键退得回来', () 
   it('自检 + 正面对照：规则屏根页上导航真的画得出来（否则下面每条都恒绿）', () => {
     const html = rulesTree();
     expect(html).toContain('class="m-nav"');
-    // 分段条只在根页画（二级页是另一条渲染分支）⇒ 它就是"这棵树停在根页"的结构标记。
     expect(html, '渲染出来的不是规则屏根页').toContain('role="tablist"');
-  });
-
-  it('🔴 压栈之后：同一棵生产树上导航消失、二级页出现、停靠区留着', () => {
-    setPushedPage('rules', 'dns-servers');
-    const html = rulesTree();
-    expect(html, '规则屏二级页上仍然画着底部导航').not.toContain('class="m-nav"');
-    expect(html, '屏没读外壳那一格 —— 二级页没换出来').toContain(
-      tr('rules.dnsWorkspace.serversTab'),
-    );
-    expect(html, '二级页上还画着分段条').not.toContain('role="tablist"');
-    expect(html, '停靠区本体没了：二级页最后一行会压在手势条底下').toContain('class="m-dock"');
-  });
-
-  it('🔴 二级页登记了可关闭层，`dismissTop` 退得回根页（返回键在这一屏的全链路）', () => {
-    setPushedPage('rules', 'dns-servers');
-    expect(depthAfter(<MobileRulesScreen />), '二级页没登记 —— 在它上面按返回会直接回落点').toBe(1);
-    expect(dismissTop()).toBe(true);
-    const html = rulesTree();
-    expect(html, '关掉之后没回到根页').toContain('class="m-nav"');
-    expect(html).toContain('role="tablist"');
   });
 
   it('反向对照：根页上不登记任何层（否则上一条测的只是"栈里总有东西"）', () => {

@@ -14,7 +14,7 @@
  * mouseenter 500ms 后展开；mouseleave 留 80ms 宽限关闭，让指针能移入卡片本身（卡片的 mouseenter 会
  * 取消这个关闭计时）。ESC / 滚动 / resize 立即关闭。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
 const OPEN_DELAY = 500; // 原型 TIP_DELAY
@@ -40,11 +40,12 @@ function placeCard(triggerRect: DOMRect, size: { w: number; h: number }): Pos {
   return { left: Math.max(EDGE_PAD, left), top: Math.max(EDGE_PAD, top) };
 }
 
-export function useHoverCard<T extends HTMLElement = HTMLElement>() {
+export function useHoverCard<T extends HTMLElement = HTMLElement>(keyboardActivation = false) {
   const triggerRef = useRef<T>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const keyboardOpen = useRef(false);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<Pos | null>(null);
 
@@ -55,12 +56,14 @@ export function useHoverCard<T extends HTMLElement = HTMLElement>() {
   }, []);
 
   const scheduleHide = useCallback(() => {
+    if (keyboardOpen.current) return;
     clearTimeout(openTimer.current);
     clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => setOpen(false), CLOSE_GRACE);
   }, []);
 
   const hideNow = useCallback(() => {
+    keyboardOpen.current = false;
     clearTimeout(openTimer.current);
     clearTimeout(closeTimer.current);
     setOpen(false);
@@ -107,14 +110,38 @@ export function useHoverCard<T extends HTMLElement = HTMLElement>() {
     cardRef,
     open,
     pos,
+    dismiss: hideNow,
     /** 展开到触发元素上：`<b ref={triggerRef} {...triggerHandlers}>`。 */
     triggerHandlers: { onMouseEnter: show, onMouseLeave: scheduleHide },
+    // Opt-in for a native trigger only. Its Enter/Space (and assistive activation)
+    // dispatch a zero-detail click; normal pointer hover remains unchanged.
+    keyboardHandlers: keyboardActivation ? {
+      onClick: (event: ReactMouseEvent<T>) => {
+        if (event.detail !== 0) return;
+        if (keyboardOpen.current) { hideNow(); return; }
+        clearTimeout(openTimer.current);
+        clearTimeout(closeTimer.current);
+        keyboardOpen.current = true;
+        setOpen(true);
+      },
+      onBlur: () => { if (keyboardOpen.current) hideNow(); },
+      onKeyDown: (event: ReactKeyboardEvent<T>) => {
+        if (event.key !== 'Escape' || !keyboardOpen.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        hideNow();
+      },
+    } : {},
     /** 卡片本身也要接住这两个事件——指针移入卡片内应取消关闭，移出才真正关闭。 */
-    cardHandlers: { onMouseEnter: cancelHide, onMouseLeave: hideNow },
+    cardHandlers: {
+      onMouseEnter: cancelHide,
+      onMouseLeave: keyboardActivation ? () => { if (!keyboardOpen.current) hideNow(); } : hideNow,
+    },
   };
 }
 
 export function HoverCardPanel({
+  id,
   cardRef,
   open,
   pos,
@@ -122,6 +149,7 @@ export function HoverCardPanel({
   onMouseLeave,
   children,
 }: {
+  id?: string;
   cardRef: RefObject<HTMLDivElement | null>;
   open: boolean;
   pos: Pos | null;
@@ -135,6 +163,7 @@ export function HoverCardPanel({
   // 坐标恢复视口相对（hover 卡都在屏内容上、非 dialog 内，portal 到 body 恒安全）。
   return createPortal(
     <div
+      id={id}
       ref={cardRef}
       className="hover-card show"
       role="tooltip"

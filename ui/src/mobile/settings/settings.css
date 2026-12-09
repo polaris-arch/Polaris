@@ -40,17 +40,30 @@
 .ms-category-heading {
   margin: 0;
   padding-block: var(--sp-1);
-  border-bottom: 1px solid hsl(var(--hair));
+  border-bottom: 1px solid var(--divider-quiet);
   color: hsl(var(--fg-dim));
   font-size: .75rem;
   font-weight: 600;
   letter-spacing: .02em;
 }
-.ms-layout > section > header { margin-bottom: var(--section-gap); }
+.ms-layout > section > header:not(.m-sr-only) { margin-bottom: var(--section-gap); }
 .ms-layout > [hidden] { display: none; }
 .ms-detail [data-back='settings'] { margin: 0 0 0 -10px; background: none; }
 .m-shell[data-settings-layout='split'] .m-scroll { overflow: hidden; }
 .m-shell[data-settings-layout='split'] .m-page { height: 100%; }
+/* Set the content gutter without replacing the physical safe inset on the
+   opposite side of the rail; the shared page owns both physical edges. */
+:root[data-fold-posture='book'] .m-page:has(> .ms-layout[data-split='true']) {
+  --page-inset: var(--sp-3);
+}
+/* Continuous Android portrait measures these same physical gutters before mounting the split. */
+@media (orientation: portrait) {
+  :root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail])
+    .m-page:has(> .ms-layout[data-split='true']) {
+    --page-inset:var(--sp-3);
+  }
+}
+
 .ms-layout[data-split='true'] {
   display: grid;
   grid-template-columns: var(--settings-fold-columns, var(--ms-catalog-width, min(25%, 16rem)) minmax(0, 1fr));
@@ -59,6 +72,9 @@
   min-height: 0;
 }
 .ms-layout[data-split='true'] > section { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.m-page[data-settings-duo-flat]:has(> .ms-layout[data-split='true']) { padding-bottom: 0; }
+.m-page[data-settings-duo-flat] > .ms-layout[data-split='true'] { --ms-catalog-width: 12rem; }
+.m-page[data-settings-duo-flat] > .ms-layout[data-split='true'] > section { padding-bottom: var(--m-page-end-gap); }
 @media (orientation: landscape) {
   .ms-layout { --ms-catalog-width: calc(min(25%, 16rem) * 2 / 3); }
   /* Each pane scrolls independently. Its end gap belongs after its last card. */
@@ -124,7 +140,6 @@
 .ms-force-refresh:disabled { opacity: .5; cursor: default; }
 .ms-force-refresh:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .m-shell .ms-force-refresh:not(:disabled):active { opacity: 1; }
-.m-shell .ms-force-refresh:not(:disabled):active::before { border-color: hsl(var(--fg) / .35); }
 .ms-force-feedback { margin: 4px 0 0; color: hsl(var(--fg-dim)); font-size: .75rem; }
 .ms-force-feedback.error { color: hsl(var(--err)); }
 
@@ -148,3 +163,25 @@
     margin-bottom: var(--section-gap);
   }
 }
+
+/* About: desktop's information order with mobile card and button assets. */
+.m-about-hero {
+  display:grid;
+  justify-items:center;
+  gap:var(--sp-2);
+  text-align:center;
+  padding:var(--sp-3);
+}
+.m-about-hero > img { display:block; flex:none; }
+.m-about-hero > :is(h2,p), .m-about-action > p { margin:0; }
+.m-about-hero > h2 { font-size:1.2rem; font-weight:650; }
+.m-about-version { color:hsl(var(--fg-dim)); font: .75rem var(--mono); overflow-wrap:anywhere; }
+.m-about-intro { font-size:.875rem; line-height:1.5; }
+.m-about-note, .m-about-link-error { font-size:.75rem; line-height:1.5; }
+.m-about-note { color:hsl(var(--fg-dim)); }
+.m-about-link-error { color:hsl(var(--err)); }
+.m-about-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:var(--sp-2); }
+.m-about-license-actions { justify-content:flex-start; padding-block:var(--sp-2); }
+.m-about-action { display:grid; gap:var(--sp-1); max-inline-size:100%; }
+.m-about-action > .m-settings-btn { display:flex; align-items:center; justify-content:center; gap:var(--sp-2); min-height:var(--tap-min); }
+.m-about-action > .m-settings-btn > svg { width:16px; height:16px; flex:none; }

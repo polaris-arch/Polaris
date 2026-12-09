@@ -18,6 +18,7 @@
  * 补回换 prototype.css 时随 components/screens.css 丢失的全部端口样式，替代逐条手补。 */
 @import './components.css';
 @import './screens.css';
+@import './app-policy-trigger.css';
 @import './prototype.css';
 @config '../../tailwind.config.js';
 
@@ -48,6 +49,8 @@
 .conn-table button.conn-host:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; }
 .conn-table th .sort-ar{ position:absolute; inset-inline-end:5px; inset-block-end:1px; line-height:1; }
 .conn-table td.c-host{ padding-block:7px; }
+.conn-table[data-empty-results]{ min-width:0; }
+.conn-table:is([data-empty-results],[data-loading-placeholder]) .conn-empty-row td{ border:0; background:transparent; }
 .conn-table button.conn-host{ display:block; width:100%; min-height:24px; padding:0; border:0; border-radius:2px;
   background:none; color:inherit; text-align:start; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 .conn-details dl{ margin:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:10px 14px; }
@@ -87,9 +90,63 @@
 }
 .mini-menu, .node-menu, .csel-menu{ box-shadow:var(--material-float-shadow); }
 
+/* A disabled secondary action blends with its settings card, not the active raised face. */
+.screen.neutral-action-material .set-block .btn.ghost:disabled:not(.danger,.warn,.confirming,[aria-invalid=true]) {
+  background:var(--material-card); border-color:var(--card-surface-line); box-shadow:none;
+}
+/* Opt-in desktop neutral action material, shared by migrated cards and forms. */
+:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming) {
+  background:var(--action-neutral-face); border-color:var(--action-neutral-edge); box-shadow:var(--action-neutral-rim);
+}
+@media (hover:hover) {
+  :is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):hover {
+    background-color:var(--action-neutral-hover);
+  }
+  .dlg.form-dialog-material .btn.flow:not(:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):hover {
+    background-color:hsl(var(--flow-hover)); box-shadow:var(--action-neutral-rim);
+  }
+}
+:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):active {
+  background-color:var(--action-neutral-pressed); box-shadow:var(--action-neutral-inset);
+}
+.dlg.form-dialog-material .btn.flow:not(:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):active {
+  background-color:hsl(var(--flow-pressed)); box-shadow:var(--action-neutral-inset);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :root[data-theme="dark"] .dlg:is(.form-dialog-material, :where(:has(#pp-dlg-title, #rule-pick-title))) {
+    --dialog-form-face: color-mix(in srgb,var(--material-card) 62%,var(--material-float));
+    --dialog-form-field: color-mix(in srgb,var(--material-field) 58%,var(--material-trigger));
+    --dialog-form-field-edge: color-mix(in srgb,var(--dialog-form-field),hsl(var(--fg-dim)) 39%);
+    background-color:var(--dialog-form-face);
+    border-color:color-mix(in srgb,var(--dialog-form-face),hsl(var(--fg-dim)) 24%);
+  }
+  :root[data-theme="dark"] .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger) {
+    background-color:var(--dialog-form-field); border-color:var(--dialog-form-field-edge);
+  }
+  :root[data-theme="dark"] .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger):is(:focus-visible,:focus-within,[aria-expanded=true]) {
+    border-color:hsl(var(--ring));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .dlg:is(.form-dialog-material, :where(:has(#pp-dlg-title, #rule-pick-title))) {
+      --dialog-form-face: color-mix(in srgb,var(--material-card) 62%,var(--material-float));
+      --dialog-form-field: color-mix(in srgb,var(--material-field) 58%,var(--material-trigger));
+      --dialog-form-field-edge: color-mix(in srgb,var(--dialog-form-field),hsl(var(--fg-dim)) 39%);
+      background-color:var(--dialog-form-face);
+      border-color:color-mix(in srgb,var(--dialog-form-face),hsl(var(--fg-dim)) 24%);
+    }
+    :root:not([data-theme="light"]) .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger) {
+      background-color:var(--dialog-form-field); border-color:var(--dialog-form-field-edge);
+    }
+    :root:not([data-theme="light"]) .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger):is(:focus-visible,:focus-within,[aria-expanded=true]) {
+      border-color:hsl(var(--ring));
+    }
+  }
+}
+
 /* Wrap visually without changing the command string used by the copy buttons. */
 .term-row code{ white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:visible; }
-#tip{ overflow-wrap:anywhere; }
+#tip{ white-space:pre-line; overflow-wrap:anywhere; }
 
 /* “重新下载当前版本”是可逆的恢复动作：用琥珀色与普通检查区分，但不使用危险操作的红色。
  * 安装仍由后续“重启并安装”单独确认，因此这里不制造一次只确认带宽消耗的阻断弹窗。 */
@@ -106,8 +163,6 @@
  * 信息层级与按钮可点击面积，同时避免为追平按钮而放大标题、重新抬高整行。节点页的添加按钮包在
  * 定位容器内，故从 `.acts` 向下匹配，而不是只匹配直接子元素。 */
 .screen > .phead:not(.settings-phead) .acts .btn{ height:32px; padding-block:0; }
-/* 应用分流统计复用 `.ph-title` 后属于页头同行小字；清掉列表态为独立摘要预留的下边距。 */
-#s-apppolicy > .phead .app-summary{ margin-bottom:0; }
 
 /* Keep light semantic colors after the desktop prototype imports. */
 
@@ -271,44 +326,8 @@ body {
 /* ── 换 prototype.css 时随弃用的 components.css 一起丢失的 port 自有组件样式（这些类是端口发明的、
  *    原型 `<style>` 里没有，故 prototype.css 不含 → 真机全裸奔）。逐条从 components.css 提回。 ── */
 
-/* .hover-card：hover 详情卡根（rules/apppolicy/resources 三处 hover 卡共用挂载 HoverCardPanel）。
- * 根规则丢失 → 无 position/max-width/background/padding，内容裸文字撑破触发卡（真机所有卡 hover 皆溢出）。
- * 子类（.tc-* 与 .rl-hc-* 与 .tip-t 与 .ref-line）一并带回，保证整卡样式完整。
- * （不写成紧挨着的星号加斜杠：那两个字符会就地终止本条注释，其后的说明文字被当 CSS 解析 ——
- *   本行与 components.css 的 shell chrome 段此前都踩过，构建期两条 css-syntax-error 即由此来。）
- *
- * ⚠️ 与 `prototype.css:209-227` 的 `#tip.card` / `#tip .tc-* / .rl-hc-*` 是**同一套皮肤的两份**，
- * 声明逐字相同、只差前缀。这不是随手复制，是镜像分层的必然结果：
- *   - 原型用**一个** `#tip` 元素同时驱动 plain tip 与 rich card（`proto:195-198` 的署名决定）；
- *   - 本仓把两档拆开 —— plain 走 `lib/tooltip-engine.ts`（消费 `#tip` / `#tip.show`），
- *     rich 走 `HoverCard.tsx` 的 `.hover-card`（三个消费点分布在可滚动列表行内，无共同定位容器，
- *     定位语义与 tooltip 不同，见 `HoverCard.tsx:11-14` 的署名理由）。
- * ⇒ `prototype.css` 里那份是**原型正本的镜像**（禁区文件，不删）；本层这份是端口实际生效的那份。
- * 同 `.toast` 在 prototype.css / components.css 各存一套的既有形态：**改一份等于没改，两份必须同步**。
- * 若哪天 rich card 改回挂 `#tip.card`，本段应整体删除而不是继续维护两份。 */
-.hover-card{ position:fixed; z-index:200; max-width:300px; padding:8px 10px; border-radius:var(--r-sm);
-  background:hsl(var(--surface-2)); border:1px solid hsl(var(--line)); color:hsl(var(--fg));
-  font-size:11.5px; line-height:1.5; box-shadow:0 8px 24px -8px hsl(var(--shadow)/0.5);
-  pointer-events:auto; white-space:normal; }
-.hover-card .tip-t{ font-weight:600; }
-.hover-card .tc-conds{ display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
-.hover-card .tc-cond{ font-size:10.5px; font-family:var(--mono); padding:2px 6px; border-radius:5px; background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); }
-.hover-card .tc-cond b{ color:hsl(var(--flow-hi)); font-weight:640; }
-.hover-card .tc-sep{ height:1px; background:hsl(var(--line)); margin:7px 0; }
-.hover-card .tc-row{ display:flex; align-items:center; gap:8px; font-size:11px; }
-.hover-card .tc-lbl{ color:hsl(var(--fg-faint)); }
-.hover-card .rl-hc-head{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-.hover-card .rl-hc-nm{ font-weight:640; }
-.hover-card .rl-hc-tag{ font-size:9.5px; font-weight:640; padding:1px 6px; border-radius:20px; background:hsl(var(--surface-3)); color:hsl(var(--fg-faint)); letter-spacing:.02em; }
-.hover-card .rl-hc-tag.off{ background:hsl(var(--warn-weak)); color:hsl(var(--warn)); }
-.hover-card .rl-hc-conds{ display:flex; flex-direction:column; gap:5px; margin-top:7px; }
-.hover-card .rl-hc-cond{ display:flex; align-items:center; gap:7px; }
-.hover-card .rl-hc-ty{ flex:none; }
-.hover-card .rl-hc-val{ font-size:11px; color:hsl(var(--fg-dim)); word-break:break-all; }
-.hover-card .rl-hc-node{ font-size:11px; color:hsl(var(--fg-dim)); }
-.hover-card .ref-line{ display:flex; align-items:center; gap:7px; padding:2px 0; font-size:11.5px; white-space:nowrap; }
-.hover-card .ref-line:first-child{ padding-top:0; } .hover-card .ref-line:last-child{ padding-bottom:0; }
-
+/* Rich hover card layout and divider are owned by components.css; plain text
+ * tooltips continue to use the shared #tip engine. */
 /* .dlg-err：弹窗错误提示条。
  * 2026-07-30 后**只剩 2 处上下文级用法**：`TsLoginDialog.tsx:276`（贴着相关控件）与
  * `SubDialog.tsx:367`（订阅预检结果，与 `.mesh-success` 二选一）。原先那 13 处**提交级**用法
@@ -318,9 +337,6 @@ body {
  * 定义本身在 `components.css:392`（禁区），本层是端口覆盖。 */
 .dlg-err{ font-size:11px; color:hsl(var(--err)); background:hsl(var(--err)/0.1); padding:8px 10px; border-radius:var(--r-sm); line-height:1.5; }
 
-/* .search-clear：搜索框清除按钮。 */
-.search-clear{ flex:none; display:inline-flex; color:hsl(var(--fg-faint)); border-radius:999px; padding:2px; cursor:pointer; }
-.search-clear:hover{ color:hsl(var(--fg)); background:hsl(var(--surface-3)); }
 
 /* .sk-nomatch：拓扑/列表无匹配居中提示。 */
 .sk-nomatch{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); pointer-events:none;
@@ -513,24 +529,66 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 :root[data-os="mac"][data-window-effects="on"] .win{
   background:transparent; -webkit-backdrop-filter:none; backdrop-filter:none; }
 
-/* mac 内容区不透明（components.css:753「偏移②」的意图，此处令其真正生效——原规则与 prototype.css:237
- * 同选择器同特异性，而 prototype.css 后 import ⇒ 长期被 `bg/0.32` 覆盖，是**死代码**）。
- * 语义：vibrancy 只给侧栏（`.side` 在 mac 下已 transparent，components.css:684 / prototype.css:135），
- * 内容区自绘实色 —— 与 macOS 原生「侧栏 vibrancy + 内容区不透明」一致，也避免正文长文本压在随桌面
- * 变化的半透背景上（可读性）。`.main` 自带的圆角接缝 + 投影仍在，两列的视觉分层不靠透明度承担。
- * 不加 `[data-window-effects]` 门控：特效关时窗口本就是实色 #0B0F14 不透明窗，`.main` 实色同样正确，
- * 两支下都成立 ⇒ 无条件即可，少一个状态维度。 */
-:root[data-os="mac"] .main{ background:hsl(var(--bg)); backdrop-filter:none; }
-
-/* 侧栏 / 主体常驻逻辑边界。
- *
- * components.css / prototype.css 的旧兜底只在 `data-window-effects="off"` 或 Linux 下画线；但
- * Windows Mica / macOS vibrancy 的系统调用可能在配置仍为开启时失败，WebView 无法从配置字段判断这次
- * 真挂载结果。此时透明侧栏与主体会混成一片，fa 的 RTL 布局尤其明显。接缝不是特效的替代品，常驻一条
- * `border-inline-start` 不会改变布局方向：LTR 落左边，RTL 自动落右边。复用现有 `--hair`（比 `--line`
- * 稍清晰）而不另造颜色；放在全部 @import 后，明确覆盖原型里“展开态不画竖线”的旧取舍。 */
-.main{ border-inline-start:1px solid hsl(var(--hair)); }
-
+/* p102 desktop canvas. The sidebar frame is paint-only: leave the native
+   drag nodes and the window controls in their original layout and hit areas. */
+.win > .shell {
+  --desktop-chrome-inset: var(--sp-2);
+  --desktop-side-width: 148px;
+  --desktop-side-gutter: 10px;
+  --desktop-chrome-inner: calc(var(--desktop-chrome-inset) + 1px);
+  background: hsl(var(--bg));
+}
+.win > .shell:has(> .side.collapsed) { --desktop-side-width: 56px; }
+:root[data-os='mac'] .win > .shell:has(> .side.collapsed) { --desktop-side-width: 80px; }
+.win > .shell > .side {
+  position: relative;
+  width: var(--desktop-side-width);
+  padding-inline: calc(var(--desktop-side-gutter) + var(--desktop-chrome-inner))
+    calc(var(--desktop-side-gutter) - var(--desktop-chrome-inset) + 1px);
+  padding-bottom: calc(var(--sp-3) + var(--desktop-chrome-inner));
+  background: transparent;
+}
+.win > .shell > .side > .side-chrome {
+  margin-inline: calc(-1 * var(--desktop-chrome-inner)) calc(var(--desktop-chrome-inset) - 1px);
+}
+.win > .shell > .side > .side-chrome + .brand { margin-top: var(--desktop-chrome-inner); }
+.win > .shell:has(> .side:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  top: var(--desktop-chrome-inset);
+  bottom: var(--desktop-chrome-inset);
+  inset-inline-start: var(--desktop-chrome-inset);
+  width: var(--desktop-side-width);
+  border: 1px solid var(--navigation-capsule-edge);
+  border-radius: var(--r);
+  background: var(--material-card);
+  box-shadow: var(--navigation-capsule-shadow);
+  pointer-events: none;
+}
+.win > .shell > .main {
+  border-inline-start: 1px solid transparent;
+  /* Paint from the content edge so the sidebar's shadow cannot cross the
+   * workspace seam. The existing gutter and drag targets stay in place. */
+  background: hsl(var(--bg)) content-box;
+  border-radius: 0;
+  box-shadow: none;
+}
+.win > .shell:has(> .side:not([hidden])) > .main {
+  --desktop-content-inset: calc(var(--desktop-chrome-inset) - 1px);
+  padding-inline-start: var(--desktop-content-inset);
+}
+/* Win/Linux window controls are painted directly on the frame in p107.
+ * Preserve the existing drag zone, button hit targets and Tauri actions. */
+:root:is([data-os="win"],[data-os="lin"]) .win > .winctl {
+  right:8px; background:transparent; backdrop-filter:none; box-shadow:none;
+}
+.win > .shell > .main > .main-chrome { margin-inline-start: calc(-1 * var(--desktop-content-inset, 0px)); }
+.win > .shell .main-scroll > .screen { padding-top: 15px; }
+:root[data-os='mac'] .win > .shell .main-scroll > .screen { padding-top: var(--sp-1); }
+.win > .shell[data-scope='settings'] .main-scroll .card {
+  border-color: var(--desktop-card-edge);
+  box-shadow: var(--desktop-card-shadow);
+}
 /* ══════════ 选中态（.on）视觉语言统一 —— 按「结构族」归位，不逐处调色 ══════════
  * 基线 = 原型 polaris-prototype.html 的 <style>。原型里选中态只有三套语言，各自成族：
  *  A) 分段控件族（轨道 = surface-2 底 + line 边 + 3~4px 内衬，内含 r=7px 按钮）：
@@ -631,6 +689,23 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .input:focus-visible,
 .search-box:focus-within{ outline-width:1.5px; }
 
+/* Home's icon-only shortcuts share a neutral surface; their glyphs distinguish the actions. */
+#s-home :is(#network-check-radar, .cc-field .seg-gear) {
+  background:var(--action-neutral-face); border-color:var(--action-neutral-edge);
+  box-shadow:var(--action-neutral-rim); color:hsl(var(--fg-dim));
+}
+@media (hover:hover) {
+  #s-home :is(#network-check-radar, .cc-field .seg-gear):hover:not(:disabled) {
+    background:var(--action-neutral-hover); color:hsl(var(--fg));
+  }
+}
+#s-home :is(#network-check-radar, .cc-field .seg-gear):active:not(:disabled) {
+  background:var(--action-neutral-pressed); box-shadow:var(--action-neutral-inset);
+}
+#s-home :is(#network-check-radar, .cc-field .seg-gear):focus-visible {
+  outline:2px solid hsl(var(--ring)); outline-offset:2px;
+}
+
 /* 首页出口节点选择器（.node-trigger）加可见框：原型该触发器是无框文字态（border:0/background:none），
  * 真机看不出是「可点的下拉框」（用户反馈「下拉没有一个框」）。补一圈边框 + 底色，做成明确的下拉框态。 */
 .node-trigger{ border:1px solid hsl(var(--control-edge)); background:var(--material-trigger); border-radius:var(--r-md); padding:8px 11px; margin:0; }
@@ -696,23 +771,125 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 :root{ --shadow-card:0 1px 3px hsl(var(--shadow)/0.16); }
 @media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){ --shadow-card:0 1px 3px hsl(var(--shadow)/0.6); } }
 :root[data-theme="dark"]{ --shadow-card:0 1px 3px hsl(var(--shadow)/0.6); }
-.nd-card, .sub-info, .app-card, .ap-group, .mesh-col,
+.nd-card, .sub-info, .app-card, .mesh-col,
 #s-nodes.nodes-list-view .node-grid{ border-color:hsl(var(--hair)); box-shadow:var(--shadow-card); }
+/* p107 desktop node cards use the shared card face rather than the workspace surface.
+ * Keep the selection ring, confirming state and list rows independent. */
+#s-nodes:not(.nodes-list-view) .nd-card:is(.cur,:not(.confirming,:hover)) {
+  background-color:var(--material-card);
+}
+/* Repeated tiles keep a quieter edge at rest; hover, selection and
+ * destructive confirmation retain their own treatment. */
+#s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover) {
+  border-color:hsl(var(--line) / .55);
+}
+:root[data-theme="dark"] #s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover) {
+  border-color:hsl(var(--line) / .78);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) #s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover) {
+    border-color:hsl(var(--line) / .78);
+  }
+}
+#s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover,:focus-within) {
+  box-shadow:none;
+}
+#s-nodes:not(.nodes-list-view) .nd-card .nd-acts { border-top-color:var(--divider-group); }
+#s-nodes.nodes-list-view .node-grid[data-empty-results]{ border:0; background:transparent; box-shadow:none; overflow:visible; }
+#s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child),
+#s-nodes .node-grid .nodes-empty:not(:only-child),
+#s-resources .res-table:has(> .res-empty),
+#rules-body[data-empty-results]{
+  border:1px solid var(--card-surface-edge); border-radius:var(--r); background:var(--material-card);
+}
+.node-grid .nodes-empty,
+.res-table .res-empty,
+.rule-list .rules-empty{ display:grid; place-items:center; min-height:132px; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim)); }
+#rules-body[data-empty-results]{ padding:14px; }
+/* One responsive empty surface; populated grids and the other table empties keep their own sizing. */
+#s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child){
+  min-block-size:clamp(132px,28vh,218px);
+}
+@supports (height: 100dvh) {
+  #s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child){
+    min-block-size:clamp(132px,28dvh,218px);
+  }
+}
+/* P140 empty-state marks distinguish no data from an active filter. */
+.node-grid .nodes-empty,
+#s-logs .log-empty,
+#s-connections .conn-empty-row .stub[data-empty-kind]{
+  --empty-result-mark:url("./empty-result-inbox.svg");
+  place-content:center;
+  gap:5px;
+}
+.node-grid .nodes-empty{ grid-column:1 / -1; }
+.node-grid .nodes-empty[data-empty-kind="search"],
+#s-logs .log-empty[data-empty-kind="search"],
+#s-connections .conn-empty-row .stub[data-empty-kind="search"]{
+  --empty-result-mark:var(--empty-search-result-mark);
+}
+.node-grid .nodes-empty::before,
+#s-logs .log-empty::before,
+#s-connections .conn-empty-row .stub[data-empty-kind]::before{
+  content:"";
+  inline-size:28px;
+  block-size:28px;
+  margin-block-end:3px;
+  background:hsl(var(--fg-faint));
+  -webkit-mask:var(--empty-result-mark) center / 24px no-repeat;
+}
+@supports (mask: none) {
+  .node-grid .nodes-empty::before,
+  #s-logs .log-empty::before,
+  #s-connections .conn-empty-row .stub[data-empty-kind]::before{
+    mask:var(--empty-result-mark) center / 24px no-repeat;
+  }
+}
+#s-logs .log-empty{
+  display:grid; justify-items:center; min-block-size:clamp(132px,28vh,218px);
+  padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
+}
+@supports (height: 100dvh) {
+  #s-logs .log-empty{
+    min-block-size:clamp(132px,28dvh,218px);
+  }
+}
+#s-logs .log-empty > small,
+#s-connections .conn-empty-row .stub[data-empty-kind] > small{
+  display:block; font-size:11.5px; line-height:1.45; color:hsl(var(--fg-faint));
+}
+#s-connections .conn-empty-row .stub[data-empty-kind]{
+  display:grid; justify-items:center; min-block-size:126px;
+  border:0; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
+}
+#s-connections .conn-empty-row .stub[data-empty-kind] > h4{
+  margin:0; font-size:inherit; line-height:1.5; color:hsl(var(--fg));
+}
+.node-grid .nodes-empty p{
+  max-inline-size:300px;
+  margin:0 0 var(--sp-4);
+  font-size:.75rem;
+  line-height:1.6;
+}
 .card{ background-color:var(--material-card); border-color:var(--material-edge); box-shadow:var(--material-card-shadow); }
-.conn-card .cc-col.left{ background-color:var(--material-primary-card); box-shadow:var(--material-primary-shadow); }
+#s-home :is(.conn-card .cc-col,#topo-card) {
+  border-color:var(--desktop-card-edge); box-shadow:var(--desktop-card-shadow);
+}
+.conn-card .cc-col{ border-radius:var(--r-lg); }
+.conn-card .cc-col.right{ justify-content:start; }
+#s-home .cc-cols{ gap:calc((var(--sp-2) + var(--sp-3)) / 2); }
+#s-home .cc-hair{ background:var(--desktop-card-divider); }
 
-/* 浅色：卡片一律白底（--surface）。原本灰底的两处——`.mesh-col`（--surface-2/0.5，在白弹窗上读成
- * 「凹陷/禁用的输入槽」）与 `.ap-group`（--surface-2/0.16）——回到白底，靠描边 + 阴影成卡；分组头保留
- * --surface-3 色带区分组头与卡面。`.mesh-col` 悬停取改前的常态底 --surface-2/0.5：基线 0.85 会糊掉卡内浅蓝图标底。
- * 深色底色保持原值不动。 */
+/* Keep the mesh picker white in light mode and lift its hover separately. */
 @media (prefers-color-scheme: light){
-  :root:not([data-theme="dark"]) .ap-group{ background:hsl(var(--surface)); }
-  :root:not([data-theme="dark"]) .ap-group-head{ background:hsl(var(--surface-3)); }
+
+
   :root:not([data-theme="dark"]) .mesh-col:not(:hover){ background:hsl(var(--surface)); }
   :root:not([data-theme="dark"]) .mesh-col:hover{ background:hsl(var(--surface-2)/0.5); }
 }
-:root[data-theme="light"] .ap-group{ background:hsl(var(--surface)); }
-:root[data-theme="light"] .ap-group-head{ background:hsl(var(--surface-3)); }
+
+
 :root[data-theme="light"] .mesh-col:not(:hover){ background:hsl(var(--surface)); }
 :root[data-theme="light"] .mesh-col:hover{ background:hsl(var(--surface-2)/0.5); }
 
@@ -763,7 +940,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
  *   bottom = 状态栏高 + 呼吸间距；`--toast-gap` = toast 与状态栏顶边的净空。
  *   该净空曾取 28px（原型 96−32−36 的余项）—— 那是个**推导出来的余数**，不在本仓设计刻度上（--sp-*
  *   为 4/8/12/16/20/24/32，无 28）。用户拍板收到 16px 并改用 `--sp-4` 令其回到刻度内 ⇒
- *   bottom = 32 + 16 = 48px。数值可再演进，style-invariants 门只钉「必须由 --statusbar-h 推导」
+ *   bottom = 状态栏底部内缩 + 32 + 16。数值可再演进，style-invariants 门只钉「必须由 --statusbar-h 推导」
  *   这个关系，不钉具体像素。
  *
  * 不抄 上游：上游的 `.statusbar` 是 **30px**（conduit.css:96）且 toast 走 Sonner **右上角**
@@ -773,8 +950,20 @@ h1[tabindex='-1']:focus-visible { outline: none; }
  * 位置的其余属性（right/z-index/flex 栈）仍在 `Toaster.tsx` 内联：它们是布局不变量，不随任何元素尺寸走；
  * 唯独 bottom 必须跟着状态栏，故与状态栏 token 同处一地。 */
 :root{ --statusbar-h:32px; --toast-gap:var(--sp-4); }
+:root:has(.win > .shell){ --statusbar-inset:var(--sp-2); }
 .statusbar{ height:var(--statusbar-h); }
-#toast-stack{ bottom:calc(var(--statusbar-h) + var(--toast-gap)); }
+.win .main > .statusbar {
+  margin:0 var(--sp-6) var(--statusbar-inset, var(--sp-2));
+  border:1px solid var(--navigation-capsule-edge); border-radius:var(--r);
+  background:var(--material-card);
+  box-shadow:var(--navigation-capsule-shadow);
+}
+.win .main > .statusbar .sb-sep { background:hsl(var(--hair) / .35); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .win .main > .statusbar .sb-sep { background:hsl(var(--hair) / .42); }
+}
+:root[data-theme='dark'] .win .main > .statusbar .sb-sep { background:hsl(var(--hair) / .42); }
+#toast-stack{ bottom:calc(var(--statusbar-h) + var(--statusbar-inset, 0px) + var(--toast-gap)); }
 
 /* The live host uses a light tint and an icon for each tone in both themes. */
 #toast-stack .toast{
@@ -851,16 +1040,12 @@ h1[tabindex='-1']:focus-visible { outline: none; }
  * 降级行为如实记账：`:has()` 在旧 WebKitGTK（<2.34）不支持 ⇒ 该规则整条被丢弃 ⇒ 退回今天的重叠，
  * **不会更坏**，也不会影响上面那条基线。Windows WebView2 / macOS WKWebView(12.3+) 均支持。 */
 body:has(.pending-bar.show) #toast-stack{
-  bottom:calc(var(--statusbar-h) + var(--pending-bar-h) + var(--toast-gap));
+  bottom:calc(var(--statusbar-h) + var(--statusbar-inset, 0px) + var(--pending-bar-h) + var(--toast-gap));
 }
 
-/* 断开态 stub 的尺寸（陈先生 2026-07-29「虚线框没对齐连接拓扑的自适应」+ 07-30「增加窗口高度时
- * 虚线框没跟着变化」两轮真机反馈的合并落点）。
- *
- * 原型 `.stub`（prototype.css:1363）只有 padding、高度随内容 ⇒ 虚线框比图表区窄一大圈。
- * 连接态与断开态现在都只保留下限、不设上限：连接态按实测高度增加绘制槽位，断开态让居中的
- * 「图标 + 两行字」填满同一信封；两态随窗口共同增长，不再在大窗口下留下 340px 之后的死白。 */
-#sankey-stub{ flex:1 1 auto; min-height:180px; margin:0;
+/* The topology card owns the surface. When stopped, keep its chart-sized
+ * placeholder centered without a second outline. */
+#topo-card #sankey-stub{ flex:1 1 auto; min-height:180px; margin:0; border:0;
   display:flex; flex-direction:column; align-items:center; justify-content:center; }
 
 /* 节点卡「再点一次确认切换」的**就地**视觉。整卡是触发面之一，而卡上那颗按钮的 `.confirming` 翻红
@@ -1041,12 +1226,60 @@ body:has(.pending-bar.show) #toast-stack{
  * 落本覆盖层而非 prototype.css：`.ap-cat` 是端口新增的类（原型该位置是平铺 chips，无对应元素）。 */
 .ap-toolbar .ap-cat{ min-width:96px; }
 
-/* Let policy controls wrap below the app name and category without squeezing either label. */
-.app-card{ flex-wrap:wrap; align-content:start; align-items:start; row-gap:6px; }
-.app-card > .app-tx{ flex-basis:min(13ch, 60%); }
-.app-card > .app-pol{ margin-inline-start:auto; max-width:100%; text-align:start; }
-.app-card > .app-tx > :is(b, div),
-.app-card > .app-pol > span:last-child{ white-space:normal; overflow-wrap:anywhere; }
+/* Keep the policy beside its app on regular desktop cards. Use the actual
+ * grid width for the compact fallback, not a viewport or device guess. */
+#s-apppolicy .app-wall {
+  container:app-policy-grid / inline-size;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,238px),1fr));
+}
+#s-apppolicy .app-card {
+  display:grid; grid-template-columns:auto minmax(0,1fr) minmax(0,max-content);
+  align-items:center; align-content:center; gap:6px 8px;
+  min-block-size:54px; min-inline-size:0;
+  container:app-policy-card / inline-size;
+}
+#s-apppolicy .app-card > .app-tx { min-inline-size:0; }
+#s-apppolicy .app-card > .app-tx > :is(b,div) {
+  display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#s-apppolicy .app-pol {
+  min-inline-size:0; max-inline-size:100%;
+}
+#s-apppolicy .app-card > .app-pol {
+  justify-self:end;
+  /* Keep room for the icon, gaps and app name even in the smallest card. */
+  max-inline-size:max(0px, calc(100cqi - 104px));
+}
+#s-apppolicy .app-match-summary {
+  display:flex; align-items:center; gap:4px; min-inline-size:0; max-inline-size:100%;
+  padding:0; border:0; background:transparent; cursor:help; text-align:start;
+  font-family:inherit; font-size:.6875rem; line-height:1.25;
+  color:hsl(var(--fg-dim)); white-space:nowrap;
+}
+#s-apppolicy .app-match-summary:focus-visible { outline:2px solid hsl(var(--ring)); border-radius:3px; }
+#s-apppolicy .app-match-types { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#s-apppolicy .app-match-more { flex:none; font-variant-numeric:tabular-nums; font-weight:650; }
+
+/* Both views render the same policy trigger and accessible menu control. */
+#s-apppolicy .app-pol > .app-policy-value {
+  display:block; min-inline-size:0; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; text-align:start; line-height:1.5;
+}
+#s-apppolicy .app-pol.app-pol-action > .app-policy-value {
+  white-space:normal; overflow-wrap:anywhere;
+}
+#s-apppolicy .app-pol > .app-policy-chevron {
+  order:1; inline-size:12px; block-size:12px; flex:none; margin-inline-start:auto;
+  transform:rotate(-90deg); transition:transform .16s ease;
+}
+#s-apppolicy .app-pol[aria-expanded=true] > .app-policy-chevron { transform:rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  #s-apppolicy .app-pol > .app-policy-chevron { transition:none; }
+}
+@container app-policy-grid (width < 238px) {
+  #s-apppolicy .app-card { grid-template-columns:auto minmax(0,1fr); min-block-size:76px; }
+  #s-apppolicy .app-card > .app-pol { grid-column:2; max-inline-size:100%; }
+}
 
 /* ══════════ 资源库行：状态标签紧跟规则集名称 ══════════
  * 真机反馈「下载状态应该在规则集名称后面」的落点。只在 DOM 上把 `.cat-badge` 挪到 `.cat-nm` 之后
@@ -1062,7 +1295,7 @@ body:has(.pending-bar.show) #toast-stack{
  *
  * 写这里而非改 components.css/prototype.css：那两者是原型逐字镜像的只读区（判据同本文件 :396 段），
  * 端口侧改动一律走本覆盖层；本段位于全部 @import 之后，同特异性后者胜。 */
-.cat-item{ grid-template-columns:auto minmax(0,auto) auto 1fr; }
+.cat-item{ grid-template-columns:auto minmax(0,auto) auto 1fr; border-bottom-color:var(--divider-quiet); }
 .cat-item > .cat-nm, .res-name > .res-title{ white-space:normal; overflow-wrap:anywhere; }
 .cat-item > .cat-badge{ grid-column:3; }
 .cat-item > .cat-meta{ grid-column:4; justify-self:end; }
@@ -1265,19 +1498,33 @@ body:has(.pending-bar.show) #toast-stack{
  * 的三条理由见 domain/rules.ts），54px ≈ 2 行足够，省下的高度还给上面那个滚动区。 */
 .cond-head{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .cond-head > .sel{ flex:none; }
-.cond-head > .search-box{ flex:1 1 120px; min-width:120px; }
-/* 第二行 = 分类切换（可缺席）+ `已选 N` chip。分类切换原先自己 `flex:1 0 100%` 独占一行；
-   现在整行由 `.cond-grp-row` 承担，seg2 退回行内 `flex:1`、chip 定宽靠右。
-   进程池没有分类切换 ⇒ 这一行只剩 chip，靠左（`justify-content` 不动，flex 起点即左）。 */
-.cond-head > .cond-grp-row{ flex:1 0 100%; display:flex; align-items:center; gap:8px; }
-.cond-grp-row > .cond-grp{ flex:1; display:flex; min-width:0; }
-.cond-grp-row > .cond-grp button{ flex:1; padding:6px 9px; }
-/* chip 与 seg2 等高（seg2 = 容器 3px + 按钮 6px 竖向 padding）。字号回到 `.ap-chip` 基线 12px，
-   不跟 `.tagchip` 的 11px/mono —— 它是筛选器，不是候选项，形态上要与勾选区里的 chip 分得开。 */
-.cond-sel-chip{ flex:none; padding:6px 11px; }
+/* A lone match-type selector fills the value column; the delete button is a separate grid track. */
+.dlg-body .cond-head > .csel:only-child{ flex:1 1 0%; min-inline-size:0; }
+.cond-candidate-frame {
+  container: desktop-rule-candidates / inline-size;
+  min-inline-size:0; display:grid; grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr); block-size:12rem; box-sizing:border-box;
+}
+.cond-grp-row > .form-tabs[data-form-segments].cond-grp {
+  grid-area:1 / 1; min-width:0; max-width:100%; padding:0; border:0; background:transparent; box-shadow:none;
+}
+.cond-grp-row > .icon-btn{ grid-area:1 / 2; }
+.cond-grp-row > .icon-btn > svg{ width:16px; height:16px; }
+.cond-grp-row > .search-box{ grid-area:1 / 3; min-width:0; }
+@container desktop-rule-candidates (inline-size < 26rem) {
+  .cond-grp-row > .search-box { grid-area:2 / 1 / 3 / -1; }
+}
+.cond-sel-chip {
+  grid-area:1 / 4; margin-inline-start:auto; min-block-size:37px; max-width:100%; padding:0 9px;
+  border:0; border-radius:var(--r-xs); box-shadow:none; background:transparent; cursor:pointer;
+}
+.cond-sel-chip > .pill { white-space:normal; overflow-wrap:anywhere; }
+.cond-sel-chip:hover > .pill { color:hsl(var(--fg)); }
+.cond-sel-chip[aria-pressed="true"] > .pill { color:hsl(var(--flow-hi)); text-decoration:underline; text-underline-offset:.2em; }
+.cond-sel-chip:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:-3px; }
 .rv-pick{ display:flex; flex-wrap:wrap; align-content:flex-start; gap:6px;
-  max-height:132px; overflow-y:auto; padding:7px 8px;
-  border:1px solid hsl(var(--line)); border-radius:var(--r-sm); }
+  min-block-size:0; overflow-y:auto; padding:7px 8px;
+  border:0; }
 .rv-pick .rv-note{ width:100%; padding:2px 1px; }
 /* 「已选但候选池里没有」的项：虚线 + warn 边。它必然是选中态（`.on` 的 flow-weak 底 + flow-hi 字），
    故只动描边 —— 底色一动就会改掉「chip 族浅色分离度」那条实测结论的参照系（本文件 C 段，有门守）。
@@ -1361,41 +1608,57 @@ body:has(.pending-bar.show) #toast-stack{
  * 自己的 `tray-overlay.css` **在本文件之后**导入，故凡与它同选择器的必须靠**特异性**取胜，
  * 每条都比它多一个类，见各行注释。
  *
- * ── 轴 1：选中态 —— 统一为「flow-weak 填充 + flow-hi 文字 + 620 字重」 ────────────────────────
- *
- * 改动前三处的选中态是三个答案：
- *   · `.nm-item.on` / `.csel-opt.on` = 只换文字色 + 字重，**无背景**；
- *   · `.tray-i` 压根**没有 `.on` 这个类** —— 选中的节点行与旁边任何一行长得一模一样，
- *     唯一区别是行尾的延迟数字被换成了勾（而勾在未测速的行上本就没有数字可换）；
- *   · `.csel-menu` 里选中行**看起来有背景** —— 但那不是选中态，是 `Csel` 打开时把键盘高亮
- *     `active` 初始化到当前值那一行带来的 `surface-2`（`openMenu` 的 setActive）。同一个视觉
- *     由两种语义产生，正是「三处不一致」最难自查的那一种。
- *
- * 取 flow-weak 填充不是新造视觉：本设计系统里「选中」一直是这个词汇
- * （`.nav-item.on` :165 / `.ap-chip.on` :878 / `.tagchip.on` / `.icon-btn.on` :387 / `.rl-step.on` :806
- *  / `.emoji-opt.on` :927 全是 flow-weak 填充 + flow-hi 文字）。三处节点行是**唯一**没跟上的一族。
- *
- * 复合选择器（`.on.active` / `.on:hover`）不是啰嗦：hover/active 的 `surface-2` 与 `.on` 同特异性
- * （都是两个类档），只靠源序取胜；显式多一个类后不依赖源序，且鼠标扫过选中行时它不会「掉色」
- * 成普通 hover —— 那会让用户以为自己刚把选中项弄丢了。
- *
- * ⚠️ **射程说明**：`.csel-opt.on` 不带容器前缀 ⇒ 命中**全仓每一个 `Csel`**（设置页各下拉、节点弹窗
- * 协议选择、规则「匹配类型」、节点工具栏排序、应用分流分类筛选……），不止规则弹窗那一处。这是**有意
- * 的**：「下拉里被选中的那一项」在全仓本就该是同一个视觉，为把射程收窄到一处而新造一个变体类，恰恰
- * 是在 Csel 内部再造第四种风格。若将来真需要某处例外，加容器前缀覆盖本条即可（本段在最后 @import 之后）。 */
+ * 节点/托盘菜单保留 flow-weak/flow-hi；Csel 是表单选项而不是节点菜单，
+ * 以语义选中态和键盘焦点分别处理，见下方共享规则。 */
 .nm-item.on,
 .nm-item.on.active,
 .nm-item.on:hover,
 .node-menu .mi.on,
 .node-menu .mi.on:hover,
 .node-menu .mi.danger.on:hover,
-.csel-opt.on,
-.csel-opt.on.active,
-.csel-opt.on:hover,
 .tray-menu .tray-i.on,
 .tray-menu .tray-i.on:hover{
   background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:620;
 }
+
+/* Shared desktop option palette: a current value is distinct from hover/focus. */
+:is(.csel-menu,#s-apppolicy .mini-menu) { --menu-option-focus:hsl(var(--surface-2)); }
+@supports (color: color-mix(in srgb, white, black)) {
+  :is(.csel-menu,#s-apppolicy .mini-menu) {
+    --menu-option-focus:color-mix(in srgb,var(--material-card),hsl(var(--fg)) 7%);
+  }
+  :root[data-theme=dark] :is(.csel-menu,#s-apppolicy .mini-menu) {
+    --menu-option-focus:color-mix(in srgb,var(--material-float),hsl(var(--fg)) 12%);
+  }
+}
+/* Protocol lists keep “all” visible while scrolling; body overflow stays isolated. */
+.csel-menu[data-panel-aside] { overscroll-behavior:contain; scrollbar-width:auto; }
+@supports (scroll-padding-top:36px) {
+  .csel-menu[data-panel-aside] { scroll-padding-top:36px; }
+}
+@supports not (scrollbar-width:auto) {
+  .csel-menu[data-panel-aside]::-webkit-scrollbar { display:initial; }
+}
+.csel-menu[data-panel-aside] > .csel-opt:first-child {
+  position:sticky; top:0; z-index:2; background:var(--material-card);
+}
+.csel-menu .csel-opt[aria-selected=false]:not([aria-disabled=true],.danger).active {
+  background-color:var(--menu-option-focus);
+}
+.csel-menu .csel-opt[aria-selected=true]:not(.danger) {
+  background-color:var(--material-option-selected); color:hsl(var(--fg));
+}
+.csel-menu .csel-opt[aria-selected=true]:not(.danger) > .csel-ck { color:hsl(var(--flow-hi)); }
+
+#s-apppolicy .mini-menu .mi:has(> .mk-ck) { background-color:var(--material-option-selected); }
+#s-apppolicy .mini-menu .mi:has(> .mk-ck):not(.danger,.act-block-txt) { color:hsl(var(--fg)); }
+#s-apppolicy .mini-menu .mi > .mk-ck { color:hsl(var(--flow-hi)); }
+@media (hover:hover) {
+  #s-apppolicy .mini-menu .mi:not(.danger,.act-block-txt):not(:has(> .mk-ck)):hover {
+    background-color:var(--menu-option-focus);
+  }
+}
+.mini-menu .mm-sep, .node-menu .mm-sep { background:var(--divider-group); }
 
 /* ── 轴 2：hover 态 —— 三处统一「surface-2 填充 + fg 文字」 ──────────────────────────────────
  * `.mi` / `.csel-opt` / `.tray-i` 的 hover 都带 `color:hsl(var(--fg))`（从 dim 提亮到正常），
@@ -1431,6 +1694,7 @@ body:has(.pending-bar.show) #toast-stack{
 .csel-menu .csel-opt > .csel-lbl{ flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal; }
 .csel-menu .csel-opt > .csel-lbl.has-description{ display:flex; flex-direction:column; gap:2px; white-space:normal; }
 .csel-menu .csel-primary{ min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.np-saved-wifi.csel{ justify-self:stretch; min-inline-size:0; }
 .np-saved-wifi .csel-primary{ white-space:pre-wrap; unicode-bidi:plaintext; }
 .csel-menu .csel-description{ min-width:0; white-space:normal; overflow-wrap:anywhere; color:hsl(var(--fg-dim)); font-size:10.5px; font-weight:450; }
 /* 托盘色点对齐基准 `.nm-latdot` 的 7px。比 tray-overlay.css 的 `.tray-menu .tray-node-dot`
@@ -1488,6 +1752,7 @@ body:has(.pending-bar.show) #toast-stack{
   text-overflow:ellipsis; white-space:nowrap; font:11px var(--mono); color:hsl(var(--fg-dim)); }
 .ctx-i .ctx-note{ margin-left:auto; padding-left:10px; max-width:120px; overflow:hidden;
   text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:hsl(var(--fg-faint)); }
+dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ border-bottom-color:var(--divider-quiet); }
 .proc-pick-row[aria-disabled="true"]{ cursor:default; }
 .proc-pick-row[aria-disabled="true"]:hover{ background:none; }
 .proc-pick-row[aria-disabled="true"] .pp-nm{ color:hsl(var(--fg-dim)); }
@@ -1528,6 +1793,7 @@ body:has(.pending-bar.show) #toast-stack{
 .top-grid .top-card-h > span:first-child{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .top-grid .top-card-h .seg2{ flex:none; padding:2px; }
 .top-grid .top-card-h .seg2 button{ padding:3px 10px; font-size:11.5px; }
+#s-connections #top-host-n > button { padding-block-end:6px; }
 .top-grid .top-card-h > .pill{ flex:none; }
 
 /* ══════════ 侧栏 nav 文案的长语种适配（陈先生 2026-07-31 真机：「俄语容易超出导航栏边框」）══════════
@@ -1648,6 +1914,14 @@ body:has(.pending-bar.show) #toast-stack{
  * 结构门见 `dialog-body-shrink.test.ts`（**cascade 解析门，不是渲染门** —— vitest 无 jsdom）。 */
 .dlg-body > *{ flex-shrink:0; }
 
+/* Editor bodies already space consecutive fields; do not stack the legacy field margin. */
+:where(.dlg[aria-labelledby="nd-title"],
+       .dlg[aria-labelledby="rule-dlg-title"],
+       .dlg[aria-labelledby="dns-server-title"],
+       .dlg[aria-labelledby="dns-group-title"]) > .dlg-body > .fld + .fld {
+  margin-block-start: 0;
+}
+
 /* ══════════════════════════════════════════════════════════════════════════════════════════════
  * 开关的禁用态 —— 「可见但禁用 + 说明为什么」需要一个视觉语汇
  * ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -1665,11 +1939,11 @@ body:has(.pending-bar.show) #toast-stack{
 .screen[data-sec] .set-block .set-row{ flex-wrap:wrap; gap:4px 10px; padding-block:8px; }
 .screen[data-sec] .set-block .sr-tx:not(:last-child){ flex:1 1 10rem; overflow-wrap:anywhere; }
 .screen[data-sec] .set-block .sr-ctl{ max-width:100%; margin-inline-start:auto; }
-.set-row-group{ border-bottom:1px solid hsl(var(--hair)); }
+.set-row-group{ border-bottom:1px solid var(--divider-quiet); }
 .set-row-group:last-child{ border-bottom:0; }
 .set-row-group > .set-row{ border-bottom:0; }
 .set-row-group > .set-row-details{ margin:0 0 12px; }
-.set-row-section{ margin-top:12px; border-top:1px solid hsl(var(--hair)); }
+.set-row-section{ margin-top:12px; border-top:1px solid var(--divider-group); }
 .set-row-section > .set-row:last-child{ border-bottom:0; }
 .rule-resource-auto-control{ display:flex; align-items:center; gap:9px; }
 .card-h-info{ display:flex; align-items:center; gap:var(--info-leading-inset); }
@@ -1684,7 +1958,7 @@ body:has(.pending-bar.show) #toast-stack{
 .field-lbl-info > span:first-child{ min-width:0; }
 
 /* 紧凑协议与 WARP 保留渐进式分组；复杂协议及组网表单通过统一 FormTabs 切换任务页。 */
-.form-field-section{ margin-top:16px; padding-top:14px; border-top:1px solid hsl(var(--hair)); }
+.form-field-section{ margin-top:16px; padding-top:14px; border-top:1px solid var(--divider-group); }
 .form-field-section-title{ margin-bottom:11px; color:hsl(var(--fg-dim)); font-size:11px; font-weight:650; letter-spacing:.04em; }
 .form-field-section-body{ display:flex; flex-direction:column; gap:14px; }
 .form-field-section-body > .fld{ margin-top:0; }
@@ -1770,7 +2044,7 @@ body:has(.pending-bar.show) #toast-stack{
  * （`.dlg` 有 `max-height:calc(100vh-40px)`，正文再长只会把按钮挤出视野）。
  * **只给 y 轴**：CSS Overflow §3 规定一轴非 visible 时另一轴的 visible 计算成 auto ⇒
  * 这里必须显式把 x 轴按住，否则长节点名会长出一条横向滚动条（`.dlg-body` 踩过同款）。 */
-.imp-preview{ margin-top:12px; border-top:1px solid hsl(var(--line)); padding-top:11px; }
+.imp-preview{ margin-top:12px; border-top:1px solid var(--divider-group); padding-top:11px; }
 .imp-stats{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:9px; }
 .imp-stat{ font-size:10.5px; line-height:1.6; padding:1px 7px; border-radius:999px;
   background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); }
@@ -1851,7 +2125,6 @@ body:has(.pending-bar.show) #toast-stack{
 .auto-choice-card{align-self:start;}
 .auto-choice-details{margin-top:8px;font-size:12px;}
 .auto-choice-details>summary{cursor:pointer;}
-.auto-choice-divider{border:0;border-top:1px solid hsl(var(--line));margin-block:8px;}
 
 /* Persistent action feedback: compact hierarchy, no global typography changes. */
 .feedback-notice{ min-width:0; padding:12px; border:1px solid hsl(var(--err)/0.3); border-radius:var(--r-sm);
@@ -1877,6 +2150,12 @@ body:has(.pending-bar.show) #toast-stack{
 .feedback-notice.warning .feedback-notice-title{ color:hsl(var(--warn)); }
 .feedback-notice.warning .feedback-notice-actions .btn.ghost{ border-color:hsl(var(--warn)/.45); color:hsl(var(--warn)); }
 .feedback-notice.warning .feedback-notice-actions .btn.ghost:hover{ background:hsl(var(--warn)/.1); }
+/* Helper card: keep warning labels, with the shared neutral and quiet edges. */
+.helper-card .hc-head { border-bottom-color: var(--divider-quiet); }
+.helper-card.neutral-action-material .feedback-notice.warning .feedback-notice-actions .btn.ghost:not(:is(.danger,.warn,.warn-action,.confirming,[data-danger=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason])) {
+  border-color: var(--action-neutral-edge);
+}
+
 #core-info-card .sr-ctl{ min-width:0; max-width:62%; font-size:13px; line-height:1.5; text-align:end; overflow-wrap:anywhere; }
 .core-admission{ display:grid; gap:12px; margin-bottom:14px; }
 .core-card-note{ margin:12px 0 0; line-height:1.55; }
@@ -1923,33 +2202,636 @@ body:has(.pending-bar.show) #toast-stack{
 
 /* Zero-height dock between the scroll area and the persistent bars, inside .main. */
 .main > .floating-action-dock { position:relative; flex:none; height:0; z-index:22; }
+/* Do not leave the desktop action launcher visible through the dialog backdrop. */
+:root:has(dialog.dlg[open]:not([aria-hidden="true"])) .main > .floating-action-dock { opacity:0; }
 .main > .floating-action-dock > .floating-actions { position:absolute; inset-inline-end:12px; inset-block-end:10px; }
+/* Keep the keyboard focus ring above the expanded desktop panel shadow. */
+.main > .floating-action-dock > .floating-actions > .floating-actions-trigger[aria-expanded="true"]:focus-visible { position:relative; z-index:1; }
+/* Desktop standalone actions and node/app/resource panels share the compact round launcher. */
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) {
+  --action-dock-size: 36px;
+}
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger {
+  border-radius:999px;
+  border-color:var(--dock-action-edge);
+  background:var(--material-card);
+  box-shadow:inset 0 1px 0 var(--dock-action-rim),var(--dock-action-lift);
+}
+:root[data-theme="dark"] .main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) {
+  --node-dock-hover-face:var(--action-neutral-hover);
+  --node-dock-hover-depth:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-rim);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) .main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) {
+    --node-dock-hover-face:var(--action-neutral-hover);
+    --node-dock-hover-depth:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-rim);
+  }
+}
+@media (hover:hover) {
+  .main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger:hover:not([aria-expanded="true"],:active) {
+    background:var(--node-dock-hover-face,var(--material-card));
+    box-shadow:var(--node-dock-hover-depth,inset 0 1px 0 var(--dock-action-rim),var(--dock-action-hover));
+  }
+}
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger:is([aria-expanded="true"],:active) {
+  background:var(--material-card);
+  box-shadow:var(--dock-action-press);
+}
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger svg {
+  width: 18px;
+  height: 18px;
+}
+.main .floating-actions-panel:has(> :is(.nodes-dock-primary,.ap-toolbar)) {
+  width: min(216px, calc(100vw - 2 * var(--sp-4)));
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius:var(--r);
+  /* Desktop app and node panels use the chrome edge and desktop depth.
+   * Its child listboxes keep the separate floating-menu shadow. */
+  border-color:var(--navigation-capsule-edge);
+  box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel:has(> .nodes-dock-primary) { padding-bottom:10px; }
+.main .floating-actions-panel[data-expanded="true"]:has(> .ap-toolbar) { transform:none; }
+
+.main .floating-actions-panel > .ap-toolbar {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:6px;
+  align-items:stretch; margin:0; padding:0;
+}
+.main .floating-actions-panel > .ap-toolbar > :is(.search-box,.ap-cat,.seg2) { min-width:0; }
+.main .floating-actions-panel .ap-cat > .csel-trigger { height:32px; min-height:32px; padding-block:4px; }
+.main .floating-actions-panel .ap-toolbar > .seg2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.main .floating-actions-panel .ap-toolbar > .seg2 > button {
+  display:flex; align-items:center; justify-content:center; gap:5px;
+  min-height:36px; padding:0; font-size:12px; font-weight:560;
+  color:hsl(var(--fg)); background:transparent; box-shadow:none;
+}
+.main .floating-actions-panel .ap-toolbar > .seg2 > button.on { color:hsl(var(--flow-hi)); }
+.main .floating-actions-panel .ap-toolbar > .seg2 > button > svg { width:17px; height:17px; }
+.ap-dock-commands { display:grid; gap:4px; padding-top:7px; }
+.ap-dock-commands > .btn { min-height:34px; padding:0 8px; font-size:12px; }
+.main .floating-actions-panel .ap-dock-commands > .btn:not([role="switch"]) { justify-content:center; border:1px solid transparent; }
+.ap-dock-commands > .btn > svg { width:17px; height:17px; }
+.ap-dock-commands > [role="switch"] { border:0; background:transparent; box-shadow:none; }
 .main .floating-actions-panel .node-toolbar {
-  position:static; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:8px; align-items:stretch; padding:0; margin:0; background:none; width:290px;
-  max-width:calc(100vw - 40px);
+  position: static;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 4px;
+  align-items: stretch;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
 }
-.main .floating-actions-panel .node-toolbar .nh-search { grid-column:1 / -1; width:auto; min-width:0; }
-.main .floating-actions-panel .node-toolbar > :is(.nt-proto,.nh-sort) { min-width:0; max-width:none; width:100%; }
-.main .floating-actions-panel .node-toolbar .floating-action-grid { grid-column:1 / -1; }
-.main .floating-actions-panel .floating-action-grid .btn { overflow-wrap:anywhere; }
-
-.floating-actions-panel .connection-page-actions > :is(.input, #conn-close-filtered) { grid-column:1 / -1; }
-.floating-actions-panel .connection-page-actions input { min-width:0; }
-.floating-actions-panel .log-toolbar {
-  padding:0; margin:0; border:0; border-radius:0; background:none; box-shadow:none;
-  min-width:min(320px,calc(100vw - 48px));
+.main .floating-actions-panel .node-toolbar > :is(.nh-search,.nt-proto,.nh-sort,.nh-view) {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  box-sizing: border-box;
 }
-.floating-actions-panel .log-toolbar :is(.log-tb-primary,.log-tb-main,.log-primary-actions,.log-tb-actions) { flex-wrap:wrap; }
-.floating-actions-panel .log-primary-actions { justify-content:flex-start; }
-.floating-actions-panel .log-tb-search { flex:1 1 100%; min-width:0; }
+/* The floating search uses the approved inset field material. */
+.main .floating-actions-panel .node-toolbar .nh-search input {
+  background-color:var(--material-field);
+  box-shadow:var(--material-field-shadow);
+}
+.main .floating-actions-panel .node-toolbar .nh-view {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* The workspace view pair uses the same floating tiles as the adjacent actions. */
+.main .floating-actions-panel .node-toolbar .nh-view > button {
+  display:flex; align-items:center; justify-content:center; gap:5px;
+  min-width:0; min-height:36px; padding:4px 5px;
+}
+.main .floating-actions-panel .node-toolbar .nh-view > button > svg { width:16px; height:16px; flex:none; }
+.main .floating-actions-panel .node-toolbar .nh-view > button > span {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px;
+}
+.main .floating-actions-panel .node-toolbar .csel-trigger {
+  min-height: 32px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+/* Opt-in inline glyphs keep the Csel trigger's label and chevron in one flow. */
+.csel-trigger:has(> .csel-leading-icon) {
+  padding-inline:10px; min-width:0; font-size:12px; text-align:start;
+}
+.csel-trigger > .csel-leading-icon {
+  display:grid; place-items:center; flex:0 0 16px; color:inherit;
+}
+.sel .csel-trigger > .csel-leading-icon > svg {
+  position:static; inset:auto; transform:none; width:16px; height:16px; color:inherit;
+}
+.sel.csel .csel-trigger:has(> .csel-leading-icon) > .csel-chev {
+  position:static; inset:auto; flex:0 0 15px; height:17px; transform:none;
+}
+.main .floating-actions-panel .node-toolbar > button {
+  justify-content:center; gap:5px; min-height:36px; padding:0 4px;
+  border:1px solid transparent;
+  font-size:12px; overflow-wrap:anywhere;
+}
+.main .floating-actions-panel .node-toolbar > button > svg { width:17px; height:17px; flex:none; }
 
-.main .floating-actions-panel .nodes-dock-primary,
+.main .floating-actions-panel:has(> .connection-page-actions) {
+  width:min(220px,calc(100vw - 2 * var(--sp-4)));
+  min-width:0; box-sizing:border-box; padding:7px; border-radius:var(--r);
+  border-color:var(--navigation-capsule-edge); box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel[data-expanded="true"]:has(> .connection-page-actions) { transform:none; }
+.main .floating-actions-panel .connection-page-actions {
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 4px;
+}
+.main .floating-actions-panel .connection-page-actions > :is(.input, #conn-close-filtered) {
+  grid-column:1 / -1; min-width:0;
+}
+.main .floating-actions-panel .connection-page-actions > .input input { min-width:0; }
+.main .floating-actions-panel .connection-page-actions > .btn {
+  background-color:var(--material-trigger);
+  box-shadow:inset 0 0 0 1px var(--material-edge),0 1px 1px hsl(var(--shadow) / .09);
+}
+.main .floating-actions-panel .connection-page-actions > .btn {
+  min-width:0; width:100%; height:auto; padding-block:4px;
+}
+.main .floating-actions-panel .connection-page-actions > .btn:not(#conn-close-filtered) { grid-row:2; column-gap:6px; }
+.main .floating-actions-panel .connection-page-actions > .btn[hidden] { display:none; }
+.main .floating-actions-panel .connection-page-actions:not(:has(#conn-pause-btn)) > .btn {
+  grid-column:1/-1;
+}
+.main .floating-actions-panel .connection-page-actions > .btn > span {
+  min-width:0; white-space:normal; overflow-wrap:anywhere;
+}
+@media (hover:hover) {
+  .main .floating-actions-panel .connection-page-actions > .btn:hover:not(.confirming,:disabled) {
+    background-color:var(--action-neutral-hover);
+  }
+}
+.main .floating-actions-panel:has(> .log-toolbar) {
+  width:min(282px,calc(100vw - 2 * var(--sp-4)));
+  min-width:0; box-sizing:border-box; border-radius:var(--r);
+  border-color:var(--desktop-card-edge); box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel[data-expanded="true"]:has(> .log-toolbar) { transform:none; }
+.main .floating-actions-panel > .log-toolbar {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px;
+  min-width:0; padding:0; margin:0; border:0; background:none; box-shadow:none;
+}
+.main .floating-actions-panel .log-toolbar :is(.log-tb-primary,.log-tb-main) { display:contents; }
+.main .floating-actions-panel .log-toolbar .log-tb-search { grid-column:1/-1; min-width:0; }
+.main .floating-actions-panel .log-toolbar .log-filter-label:has(> .info-i) { column-gap:var(--info-leading-inset); }
+.main .floating-actions-panel .log-toolbar :is(.log-level-select,.log-source-select) { width:100%; }
+/* The desktop Logs selectors keep the same direction cue when expanded. */
+.main .floating-actions-panel .log-toolbar .sel.csel .csel-trigger > .csel-chev {
+  position:static; inset:auto; flex:none; order:4; transform:none;
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) {
+  display:grid; grid-column:1/-1; justify-self:stretch; align-items:stretch;
+  grid-template-columns:repeat(2,minmax(0,1fr)); width:auto; gap:4px;
+}
+.main .floating-actions-panel .log-toolbar .log-primary-actions {
+  grid-template-columns:repeat(3,minmax(0,1fr)); padding-top:5px;
+  border-top:1px solid var(--desktop-card-edge);
+}
+.main .floating-actions-panel .log-toolbar .log-core-lvl { grid-column:1/-1; grid-row:2; white-space:normal; }
+.main .floating-actions-panel .log-toolbar .log-export-menu {
+  inset-block-start:auto; inset-block-end:calc(100% + 5px);
+  inset-inline:auto 0; width:min(252px,calc(100vw - 44px));
+  transform:translateX(28%);
+}
+[dir="rtl"] .main .floating-actions-panel .log-toolbar .log-export-menu { transform:translateX(-28%); }
+/* Match the desktop Logs dock's inset focus ring without restyling other Csel or dialog controls. */
+.main .floating-actions-panel > .log-toolbar :is(.log-primary-actions > .btn,.log-primary-actions > .log-export > .btn[aria-haspopup="menu"],.log-tb-actions > .btn):focus-visible,
+.main .floating-actions-panel > .log-toolbar :is(.log-level-select,.log-source-select) > .csel-trigger:focus-visible {
+  outline-offset:-2px;
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn {
+  width:100%; min-width:0; min-height:32px; justify-content:flex-start;
+  gap:5px; padding-inline:6px; font-size:12px;
+  box-shadow:inset 0 0 0 1px var(--material-edge),0 1px 1px hsl(var(--shadow) / .09);
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn > svg { flex:none; }
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn > span:not(.cnt) {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.main .floating-actions-panel .connection-page-actions > .btn.confirming,
+.main .floating-actions-panel .log-toolbar .log-tb-actions .btn.confirming {
+  background:var(--material-trigger)!important; color:hsl(var(--err))!important;
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:not(.on,.confirming) {
+  background-color:var(--material-trigger); border-color:var(--action-neutral-edge);
+}
+.main .floating-actions-panel .log-toolbar .log-tb-actions > .btn:disabled {
+  background:transparent; border-color:transparent; box-shadow:none; opacity:1;
+}
+.main .floating-actions-panel .log-toolbar .log-tb-actions > .btn:disabled:not(.danger-text) {
+  color:hsl(var(--fg-disabled));
+}
+@media (hover:hover) {
+  .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:hover:not(.on,.confirming,:disabled) {
+    background-color:var(--action-neutral-hover);
+  }
+}
+/* The dock keeps its shallow pressed rim for latched controls; dark neutral
+   actions use the same recessed material as the existing neutral buttons. */
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:active:not(.confirming,:disabled) {
+  background-color:hsl(var(--surface-2));
+  box-shadow:inset 0 0 0 1px var(--material-edge);
+}
+:root[data-theme="dark"] .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:active:not(.confirming,:disabled):not(.on,[aria-pressed="true"],[aria-expanded="true"]) {
+  background-color:var(--action-neutral-pressed);
+  box-shadow:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-inset);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:active:not(.confirming,:disabled):not(.on,[aria-pressed="true"],[aria-expanded="true"]) {
+    background-color:var(--action-neutral-pressed);
+    box-shadow:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-inset);
+  }
+}
+
+.main .floating-actions-panel .list-pager-actions-icons {
+  display:grid; grid-column:1/-1; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:4px; padding-top:5px; border-block-start:1px solid var(--card-surface-line);
+}
+.main .floating-actions-panel .list-pager-actions-icons > .btn {
+  display:grid; place-items:center; width:100%; min-width:0; height:34px; min-height:34px;
+  box-sizing:border-box; padding:0; border:0;
+  background:var(--material-trigger); border-radius:var(--r-sm);
+  box-shadow:inset 0 0 0 1px var(--material-edge);
+}
+.main .floating-actions-panel .list-pager-actions-icons > .btn:disabled {
+  background:var(--material-card); color:hsl(var(--fg-disabled)); opacity:1;
+}
+@media (hover:hover) {
+  .main .floating-actions-panel .list-pager-actions-icons > .btn:hover:not(:disabled) {
+    background:var(--action-neutral-hover);
+  }
+}
+.list-pager-actions-icons > .btn > svg { width:17px; height:17px; }
+.list-pager-actions-icons .list-page-next, [dir="rtl"] .list-pager-actions-icons svg { transform:scaleX(-1); }
+[dir="rtl"] .list-pager-actions-icons .list-page-next { transform:none; }
+
+.main .floating-actions-panel .nodes-dock-primary {
+  display: grid;
+  gap: 6px;
+}
+/* Ordinary node commands retain their resting weight when selected or open.
+   Keep inputs, nested menu entries and other floating-control families out. */
+.main .floating-actions-panel .nodes-dock-primary :is(
+  .nodes-dock-add > button, .nodes-dock-speed > button,
+  .node-toolbar > button, .nh-view > button, .node-toolbar .csel-trigger
+) { font-weight:var(--floating-action-regular-weight); }
+.main .floating-actions-panel .nodes-dock-add { position: relative; }
+.main .floating-actions-panel .nodes-dock-add > .mini-menu {
+  width: min(190px, calc(100vw - 16px));
+  min-width: 0;
+  max-height: min(220px, calc(100vh - 16px));
+}
+@supports (height: 100dvh) {
+  .main .floating-actions-panel .nodes-dock-add > .mini-menu {
+    max-height: min(220px, calc(100dvh - 16px));
+  }
+}
+.main .floating-actions-panel .nodes-dock-add > button {
+  width:100%; min-height:36px; padding:0 8px; justify-content:center; gap:6px;
+  font-size:12px;
+}
 .main .floating-actions-panel .nodes-dock-speed {
-  display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 2px;
 }
-.main .floating-actions-panel .nodes-dock-primary { flex-direction:row-reverse; justify-content:space-between; margin-top:var(--sp-2); }
+.main .floating-actions-panel :is(.nodes-dock-speed > button,.connection-page-actions > .btn) {
+  min-height:34px; padding-inline:4px; justify-content:center; gap:4px;
+  font-size:12px; font-weight:var(--floating-action-regular-weight); overflow-wrap:anywhere;
+}
+.main .floating-actions-panel .nodes-dock-speed > button { padding-block:0; }
+.main .floating-actions-panel :is(.nodes-dock-speed > button,.connection-page-actions > .btn) > svg {
+  width:14px; height:14px; flex:none;
+}
 
 /* Section tabs share the same content edge after their adjacent tools move to the dock. */
 #s-connections .conn-toolbar > .sub-tabs,
 #s-dns-rules > .dns-workspace-tabs { width:100%; }
+
+/* Desktop workspace tabs and subscription summaries use the same card material. */
+:is(#s-nodes .nd-tabs-bar, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, #s-nodes .sub-info, #s-apppolicy > .phead:has(.app-summary)) {
+  background-color:var(--material-card); border-color:var(--card-surface-edge);
+  box-shadow:var(--material-card-shadow);
+}
+#s-nodes .sub-info .si-acts > .btn.ghost:not(.danger,.confirming) {
+  background-color:var(--material-card); border-color:var(--card-surface-line);
+  box-shadow:none;
+}
+#s-nodes .sub-info .si-acts > .btn.ghost:hover:not(.danger,.confirming,:disabled) {
+  background-color:hsl(var(--surface-2)); border-color:hsl(var(--control-edge));
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-nodes .sub-info .si-acts > .btn.ghost:hover:not(.danger,.confirming,:disabled) {
+    background-color:color-mix(in srgb,hsl(var(--surface-2)) 54%,var(--material-card));
+  }
+}
+/* App-policy counts share the workspace carrier, but are not tabs or buttons. */
+#s-apppolicy > .phead:has(.app-summary) {
+  box-sizing:border-box; inline-size:100%; --workspace-tabs-gap:16px;
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-apppolicy > .phead:has(.app-summary) {
+    --workspace-tabs-edge:color-mix(in srgb,var(--material-edge) 73%,var(--material-card));
+  }
+}
+#s-apppolicy > .phead > .ph-title { flex:1 1 auto; min-inline-size:0; }
+#s-apppolicy .app-summary {
+  flex:1 1 auto; min-inline-size:0; min-block-size:38px; margin:0;
+  gap:0 3px; font-size:12.5px; font-weight:560;
+}
+#s-apppolicy .app-summary > span {
+  display:inline-flex; align-items:center; gap:4px; padding:0 11px;
+  min-block-size:38px; white-space:nowrap;
+}
+#s-apppolicy .app-summary :is(.as-n,b) { font-weight:560; }
+
+/* Shared desktop workspace tabs: one material carrier and ink selection. */
+:is(#s-nodes .nd-tabs-bar, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, #s-apppolicy > .phead:has(.app-summary)) {
+  border:1px solid var(--workspace-tabs-edge,var(--card-surface-edge)); border-radius:var(--r);
+  padding:var(--workspace-tabs-padding,0 8px); min-height:40px; align-items:center;
+  margin-bottom:var(--workspace-tabs-gap,12px);
+}
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs) > button {
+  position:relative; flex:0 0 auto; min-height:38px; padding:0 11px;
+  color:hsl(var(--fg-dim)); background:transparent; border:0; border-radius:0;
+  box-shadow:none; white-space:nowrap; font-weight:680;
+}
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, .form-tabs:is([role="tablist"],[data-form-segments]), :where(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection])) > button:is(.on,[aria-selected="true"]) { color:hsl(var(--flow-hi)); }
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, .form-tabs:is([role="tablist"],[data-form-segments]), :where(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection])) > button:is(.on,[aria-selected="true"])::after {
+  content:""; position:absolute; left:11px; right:11px; bottom:3px; height:2px;
+  border-radius:2px; background:currentColor; pointer-events:none;
+}
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, .form-tabs:is([role="tablist"],[data-form-segments])) > button:focus-visible { outline-offset:-3px; }
+/* Home, the App Policy view switch and the topology count use the same
+   indicator as workspace tabs, without a separately painted tray or tile. */
+:is(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection]),
+:is(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection]) > button {
+  background:transparent; box-shadow:none;
+}
+:is(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection]) > button { position:relative; }
+/* Forms use the same ink selection, but keep equal-width task tabs and a compact carrier. */
+.form-tabs:is([role="tablist"],[data-form-segments]) {
+  background:var(--material-card); border:1px solid var(--card-surface-line);
+  border-radius:var(--r-sm); box-shadow:none; padding:0 7px; gap:2px;
+  max-inline-size:100%; overflow-x:auto;
+}
+.form-tabs:is([role="tablist"],[data-form-segments]) > button {
+  position:relative; flex:1; min-height:37px; min-inline-size:max-content; padding:0 11px;
+  color:hsl(var(--fg-dim)); border-radius:var(--r-xs,6px); white-space:nowrap; font-weight:560;
+}
+.form-tabs[data-form-segments] { width:auto; margin:0; }
+.form-tabs:is([role="tablist"],[data-form-segments]) > button:is([aria-selected="true"],[aria-pressed="true"]) {
+  background:transparent; box-shadow:none; font-weight:680;
+}
+/* The node strip keeps its existing scroll container and arrow columns. */
+#s-nodes .nd-tabs-bar { --workspace-tabs-padding:0; --workspace-tabs-gap:16px; }
+#s-nodes .nd-tabs-bar:not(.has-overflow) .nd-tabs-scroll { padding-inline:8px; }
+#s-nodes .nd-tabs-scroll > .sub-tabs {
+  padding:0; border:0; box-shadow:none; background:transparent;
+}
+#s-nodes .nd-tabs-scroll > .sub-tabs > button { font-weight:560; }
+#s-dns-rules > .dns-workspace-tabs { --workspace-tabs-gap:var(--sp-4); }
+#s-dns-rules .dns-rule-context {
+  margin-bottom:12px; padding:12px 14px 0;
+  border-color:var(--card-surface-edge); box-shadow:var(--desktop-card-shadow);
+}
+#s-dns-rules :is(.policy-default-policy,.dns-resource-card) {
+  border-color:var(--card-surface-edge); border-radius:var(--r-md);
+}
+.network-profile-screen .dns-resource-card {
+  border-color:var(--desktop-card-edge); border-radius:var(--r);
+  box-shadow:var(--desktop-card-shadow);
+}
+#s-dns-rules .policy-default-detail { border-color:var(--card-surface-line); }
+#s-dns-rules .dns-rule-stage-title { column-gap:var(--info-leading-inset); }
+#s-dns-rules :is(.dns-rule-context,.policy-default-policy) button.info-i[data-tip-activate] {
+  padding-inline-start:var(--info-leading-inset);
+}
+#s-dns-rules .policy-default-action .csel-trigger[aria-expanded="true"] {
+  background-color:var(--material-trigger); box-shadow:none;
+}
+#s-dns-rules .dns-rule-context > .dns-priority-flow {
+  padding:0 0 var(--sp-1); margin:0; border:0; background:transparent; box-shadow:none;
+}
+#s-dns-rules .dns-rule-context > .dns-system-rules {
+  border:0; border-radius:0;
+  background:transparent; box-shadow:none; margin:0;
+}
+#s-dns-rules .dns-rule-context > .dns-system-rules > summary { padding-inline:0; background:transparent; }
+#s-dns-rules .dns-rule-context .fld-fold-body { padding:0; border:0; background:transparent; }
+#s-dns-rules .dns-rule-context .dns-system-fakeip {
+  padding:0; border:0; border-radius:0; background:transparent; box-shadow:none;
+}
+#s-dns-rules .dns-rule-context .dns-system-fakeip .set-row { padding:8px 0; }
+#s-dns-rules .dns-rule-context #fold-fakeip-filter { margin:0 0 4px; }
+:is(#s-dns-rules,#s-rules) #rules-body:not([data-empty-results]) {
+  background:var(--material-card); padding:10px 12px 0; border:1px solid var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:var(--material-card-shadow);
+}
+:is(#s-dns-rules,#s-rules) #rule-list { border:0; box-shadow:none; background:transparent; }
+:is(#s-dns-rules,#s-rules) #rule-list > .rule-item:not(.dragging) {
+  background:transparent; border-bottom-color:var(--divider-quiet); border-radius:0; box-shadow:none;
+}
+/* Desktop route and DNS share the neutral content-card row hover. */
+:is(#s-dns-rules,#s-rules) #rule-list > .rule-item:hover:not(.dragging) {
+  background-color:hsl(var(--surface-2));
+}
+
+/* Application categories share card material; their list and grid keep distinct density. */
+#s-apppolicy .ap-group {
+  background:var(--material-card); border-color:var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:var(--material-card-shadow);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :is(#s-dns-rules,#s-rules) #rule-list > .rule-item:hover:not(.dragging) {
+    background-color:color-mix(in srgb,hsl(var(--surface-2)) 54%,var(--material-card));
+  }
+  #s-apppolicy .ap-group { border-color:color-mix(in srgb,var(--material-edge) 73%,var(--material-card)); }
+}
+#s-apppolicy .ap-group.is-list { box-shadow:none; }
+#s-apppolicy .ap-group.is-list .ap-group-head {
+  background:hsl(var(--surface-2)); border-block-end:1px solid var(--divider-table);
+}
+#s-apppolicy .ap-group.is-list :is(.apg-name,.apg-count) { color:hsl(var(--fg)); }
+#s-apppolicy .ap-group:not(.is-list) .ap-group-head { padding:8px 12px 0; background:transparent; border:0; }
+#s-apppolicy .ap-group:not(.is-list) .ap-group-body { padding:8px 10px 10px; }
+/* Keep the card surface behind its anchored menu; controls own focus and hover. */
+#s-apppolicy .ap-group:not(.is-list) .app-card {
+  background:hsl(var(--surface-2) / .48); border-color:var(--card-surface-line); box-shadow:none;
+}
+#s-apppolicy .app-ico { box-shadow:none; }
+
+/* Content material belongs to the scroll carrier; headers retain their own table rhythm. */
+#s-connections .conn-scroll,
+#s-logs .log-view {
+  background:var(--material-card); border-color:var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:none;
+}
+#s-connections #conn-scroll {
+  flex:0 1 auto; min-block-size:0;
+  max-block-size:clamp(180px,calc(100vh - 152px),78vh);
+}
+@supports (height: 100dvh) {
+  #s-connections #conn-scroll {
+    max-block-size:clamp(180px,calc(100dvh - 152px),78dvh);
+  }
+}
+#s-connections .conn-table thead th {
+  color:hsl(var(--fg-dim)); border-block-end:1px solid var(--divider-table);
+}
+
+@supports (color: color-mix(in srgb, white, black)) {
+  /* This mix belongs to the desktop table/list headings, not the root token contract. */
+  #s-connections, #s-apppolicy { --connection-table-heading-ink: 7%; }
+  :root[data-theme="dark"] #s-connections,
+  :root[data-theme="dark"] #s-apppolicy { --connection-table-heading-ink: 10%; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) #s-connections,
+    :root:not([data-theme="light"]) #s-apppolicy { --connection-table-heading-ink: 10%; }
+  }
+  #s-connections .conn-table thead th,
+  #s-apppolicy .ap-group.is-list .ap-group-head {
+    background-color:color-mix(in srgb,var(--material-card),hsl(var(--fg)) var(--connection-table-heading-ink));
+  }
+}
+#s-connections .conn-table:not([data-empty-results]) td { border-top-color:var(--divider-quiet); }
+#s-logs .log-tb-primary { border-color:var(--card-surface-line); }
+#s-logs .log-INFO { color:hsl(var(--fg-dim)); font-weight:650; }
+#s-logs > .log-foot { margin-top:8px; min-height:28px; }
+.main #s-connections > .conn-toolbar {
+  box-sizing:border-box; width:100%; min-width:0; min-height:40px; flex-wrap:nowrap;
+  margin-bottom:16px; padding:0 8px;
+  background:var(--material-card); border:1px solid var(--card-surface-edge);
+  border-radius:var(--r); box-shadow:var(--material-card-shadow);
+}
+.main #s-connections > .conn-toolbar > .sub-tabs {
+  width:auto; flex:1 1 auto; min-width:0; min-height:0;
+  background:transparent; border:0; border-radius:0; box-shadow:none; padding:0; gap:3px;
+}
+.main #s-connections > .conn-toolbar > .sub-tabs > button { font-weight:560; }
+
+/* Resource actions share the floating tiles, using the compact four-action grid. */
+.main .floating-actions-panel:has(> .resource-dock-actions) {
+  width:min(198px,calc(100vw - 2 * var(--sp-4))); min-width:0;
+  box-sizing:border-box; padding:4px; border-color:var(--navigation-capsule-edge);
+  border-radius:var(--r); box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel[data-expanded="true"]:has(> .resource-dock-actions) { transform:none; }
+.main .floating-actions-panel .resource-dock-actions { gap:var(--sp-1); }
+.main .floating-actions-panel .resource-dock-actions > button {
+  min-height:36px; box-sizing:border-box; padding:0 5px;
+  border:1px solid transparent; font-size:12px; gap:var(--sp-2);
+}
+.main .floating-actions-panel .resource-dock-actions > button > span { min-width:0; overflow-wrap:anywhere; }
+.main .floating-actions-panel .resource-dock-actions > .resource-dock-download { font-weight:660; }
+.main .floating-actions-panel .resource-dock-actions > .resource-dock-reset:not(:disabled) { color:hsl(var(--err)); }
+
+/* Resource catalogue: independently packed filter shelf and type cards. */
+#s-resources .resource-source-shelf,
+#s-resources .resource-category-card {
+  background:var(--material-card); border:1px solid var(--card-surface-edge);
+  border-radius:var(--r-md);
+}
+#s-resources .resource-source-shelf {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:var(--sp-2); margin-bottom:var(--sp-2); padding:var(--sp-2);
+  border-color:var(--card-surface-line); box-shadow:var(--material-card-shadow);
+}
+#s-resources .resource-category-card { box-shadow:none; }
+#s-resources .resource-source-tabs {
+  display:flex; min-width:0; padding:0; border:0;
+  background:transparent; box-shadow:none; overflow:auto;
+}
+#s-resources .resource-source-tabs > button {
+  padding:6px 15px; border:0; background:transparent; white-space:nowrap;
+  color:hsl(var(--fg-dim)); box-shadow:none;
+}
+#s-resources .resource-source-tabs > button[aria-pressed="true"] {
+  background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:660; border-radius:var(--r-sm);
+}
+#s-resources .resource-source-tabs > button:focus-visible { outline-offset:-2px; }
+#s-resources .resource-source-count {
+  margin-inline-start:var(--sp-1); color:hsl(var(--fg-dim)); font-variant-numeric:tabular-nums;
+}
+#s-resources .resource-source-count > span { margin-inline-end:var(--sp-1); }
+#s-resources .resource-source-policy { display:flex; align-items:center; flex:none; gap:var(--sp-2); }
+#s-resources .resource-category-stack { display:grid; gap:8px; }
+#s-resources .resource-category-card .res-grp {
+  color:hsl(var(--fg-dim)); border-color:var(--card-surface-line);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-resources .resource-category-card .res-grp {
+    background-color:color-mix(in srgb,hsl(var(--surface-2)) 54%,var(--material-card));
+  }
+}
+#s-resources .resource-category-card .res-row { border-bottom-color:var(--divider-quiet); }
+@media (hover:hover) {
+  @supports (color: color-mix(in srgb, white, black)) {
+    :is(#s-resources .resource-category-card, #s-connections .conn-table, #s-apppolicy .ap-group.is-list) {
+      --list-row-hover:color-mix(in srgb,var(--material-card),hsl(var(--flow)) 11%);
+    }
+    :root[data-theme="dark"] :is(#s-resources .resource-category-card, #s-connections .conn-table, #s-apppolicy .ap-group.is-list) {
+      --list-row-hover:color-mix(in srgb,var(--material-card),hsl(var(--flow-hi)) 23%);
+    }
+    @media (prefers-color-scheme:dark) {
+      :root:not([data-theme="light"]) :is(#s-resources .resource-category-card, #s-connections .conn-table, #s-apppolicy .ap-group.is-list) {
+        --list-row-hover:color-mix(in srgb,var(--material-card),hsl(var(--flow-hi)) 23%);
+      }
+    }
+  }
+  #s-resources .resource-category-card .res-row:not(.head,.res-empty):hover,
+  #s-connections .conn-table .conn-data-row:hover > td,
+  #s-apppolicy .ap-group.is-list .ap-row:hover {
+    background:var(--list-row-hover,hsl(var(--surface-2)));
+  }
+}
+#s-resources .resource-category-card .res-row.head {
+  min-height:32px; align-content:center; padding-block:7px; border-bottom:0;
+  font-size:.6875rem; font-weight:600;
+  background:transparent; color:hsl(var(--fg-dim));
+}
+
+/* Settings retain the scope strip, but their selected button uses the shared ink indicator. */
+#s-rules .geo-card { border-radius:var(--r-md); border-color:var(--card-surface-edge); }
+#s-rules .geo-card button.info-i[data-tip-activate] { padding-inline-start:var(--info-leading-inset); }
+:is(#s-rules .geo-card .geo-flow, #s-dns-rules .dns-priority-flow > .rl-chain-flow) {
+  padding:8px 13px; border:1px solid var(--card-surface-edge); border-radius:var(--r-sm);
+  background-color:var(--material-card); box-shadow:none;
+}
+#s-rules .geo-card .geo-flow { background-image:none; }
+#s-rules .geo-card .geo-flow .rl-chain-flow { margin-top:0; margin-bottom:0; }
+:is(#s-rules .geo-card, #s-dns-rules .dns-rule-context) .geo-flow .rl-step:not(.on) {
+  background:var(--material-card); border-color:var(--card-surface-edge); color:hsl(var(--fg-dim));
+}
+:is(#s-rules .geo-region, .screen[data-sec] .seg2[role="radiogroup"]) {
+  background:transparent; border:1px solid var(--card-surface-line); box-shadow:none;
+}
+#s-rules .geo-region > button { background:transparent; color:hsl(var(--fg-dim)); box-shadow:none; }
+#s-rules .geo-region > button.on { background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:680; }
+@supports (color:color-mix(in srgb, white, black)) {
+  #s-rules .geo-region > button.on { background-color:color-mix(in srgb,hsl(var(--flow-weak)) 82%,var(--material-card)); }
+}
+
+/* Rule-resource references: one reusable list, in flyout preview and in the body-level dialog. */
+.resource-ref-list{ list-style:none; margin:0; padding:0; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line{
+  display:flex; align-items:baseline; gap:7px; padding-block:2px; font-size:11.5px; white-space:normal;
+}
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line:first-child{ padding-block-start:0; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line:last-child{ padding-block-end:0; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line > .pill{ flex:none; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line > bdi{ min-width:0; overflow-wrap:anywhere; }
+.resource-ref-detail-list > .resource-ref-list{ margin-block-start:8px; }
+.resource-ref-detail-list > p{ margin-block:8px 0; color:hsl(var(--fg-dim)); }

@@ -74,7 +74,7 @@ function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['
         const delKey = `network-profile:${profile.id}`;
         const confirming = armed === delKey;
         return (
-          <article key={profile.id} className="card dns-resource-card">
+          <article key={profile.id} className="card dns-resource-card neutral-action-material">
             <div
               className="dns-resource-summary"
               style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}
@@ -160,7 +160,7 @@ function ConfigShell({
         title={title}
         icon={<NetworkProfileIcon />}
         onClose={close}
-        className="entry-form-dlg"
+        className="entry-form-dlg form-dialog-material"
         footer={
           <>
             <button type="button" className="btn ghost" onClick={close}>{t('common.close')}</button>
@@ -189,7 +189,7 @@ export default function NetworkProfilesScreen() {
   const { config, update, loading, error, reload } = useConfig();
   const title = t('rules.networkProfile.title');
   return (
-    <section className="screen">
+    <section className="screen network-profile-screen">
       <h1 className="sr-only">{title}</h1>
       <FloatingActions direct={
         <button type="button" className="floating-actions-trigger"
@@ -406,7 +406,7 @@ function ProfileForm({
       title={t(isEdit ? 'rules.networkProfile.editTitle' : 'rules.networkProfile.newTitle')}
       icon={<NetworkProfileIcon />}
       onClose={requestClose}
-      className="entry-form-dlg"
+      className="entry-form-dlg form-dialog-material"
       footer={
         <>
           <button type="button" className="btn ghost" onClick={requestClose} disabled={submitting}>
@@ -512,7 +512,7 @@ export function NetworkProfileDialog({
               title={title}
               icon={<NetworkProfileIcon />}
               onClose={close}
-              className="entry-form-dlg"
+              className="entry-form-dlg form-dialog-material"
               footer={<button type="button" className="btn ghost" onClick={close}>{t('common.close')}</button>}
             >
               <div className="stub"><p>{t('rules.networkProfile.missing')}</p></div>

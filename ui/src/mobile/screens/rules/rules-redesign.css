@@ -1,3 +1,5 @@
+@import '../../../styles/app-policy-trigger.css';
+
 /* Review-only rules presentation. Business decisions and form state stay in production. */
 .mr-screen {
   --rule-paper: hsl(var(--surface));
@@ -17,12 +19,6 @@
 /* Production controls use min-height plus padding. Keep their review geometry inside
  * the declared hit box so density does not grow by another two padding bands. */
 .mr-screen :is(button, input, .mr-sel-trigger, .rc-source, .rc-action) { box-sizing: border-box; }
-
-.mr-screen .mr-top {
-  background: var(--rule-canvas);
-  border-bottom-color: var(--rule-line);
-  padding-bottom: 3px;
-}
 
 .mr-screen .mr-head {
   min-height: 48px;
@@ -104,7 +100,7 @@
 .mr-screen .mr-list > .mr-row,
 .mr-screen .mr-flow > .mr-row {
   border: 0;
-  border-bottom: 1px solid var(--rule-line);
+  border-bottom: 1px solid var(--divider-quiet);
   border-radius: 0;
   background: transparent;
 }
@@ -287,16 +283,37 @@
 
 /* App policies keep the production controls, with the platform explanation
  * available on demand and one brief matching-path cue per application. */
-.mr-screen .rc-app-summary { line-height: 1.5; }
-.mr-screen .rc-app-platform {
-  border: 1px solid var(--rule-line);
-  border-radius: 9px;
-  padding-inline: 12px;
-  background: var(--rule-soft);
-  color: var(--rule-accent);
-  font-size: 0.75rem;
-  line-height: 1.45;
+.mr-screen:has(> .rc-app-overview) { row-gap:12px; }
+.mr-screen > .rc-app-overview {
+  display:flex; align-items:center; justify-content:space-between; gap:2px;
+  width:100%; min-width:0; min-height:44px; box-sizing:border-box; padding-inline:11px 3px;
+  background:var(--material-card); border:1px solid var(--tab-surface-edge); border-radius:var(--r-md);
+  box-shadow:inset 0 1px 0 var(--tab-surface-rim),var(--tab-surface-contact);
+  color:hsl(var(--fg-dim)); font-size:.75rem;
 }
+.rc-app-overview-list { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 9px; min-width:0; }
+.rc-app-overview-list > span { display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap; }
+.rc-app-overview-list b { color:hsl(var(--fg)); font-weight:650; font-variant-numeric:tabular-nums; }
+.rc-app-overview-list .mr-block-n:not([data-zero]) b { color:hsl(var(--err)); }
+.rc-app-overview .m-info { flex:none; }
+.rc-app-overview .m-info-trigger { min-width:44px; min-height:44px; margin:0; }
+.rc-app-group {
+  min-width:0; padding:10px; background:var(--material-card); border:1px solid var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:var(--material-card-shadow);
+}
+.mr-screen .rc-app-group > .mr-group-h {
+  min-height:0; margin:0 0 8px; padding:0 2px; background:transparent; border:0; color:hsl(var(--fg));
+}
+.rc-app-identity .rc-app-match-info { display:flex; gap:4px; align-items:center; min-width:0; max-width:100%; }
+.rc-app-identity .rc-app-match-info .m-info-summary { min-width:0; padding:0; }
+.rc-app-identity .rc-app-match-info .m-info-trigger { flex:none; margin:0; }
+.rc-app-match-types {
+  display:flex; align-items:center; gap:4px; min-width:0; max-width:100%; font-size:.6875rem;
+  line-height:1.25; color:hsl(var(--fg-dim)); white-space:nowrap;
+}
+.rc-app-match-types > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.rc-app-match-types > b { flex:none; font-variant-numeric:tabular-nums; font-weight:650; }
+
 .mr-screen .rc-app-match summary:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
@@ -306,7 +323,23 @@
 .mr-screen .rc-app-controls > .mr-sel-trigger { flex: 1 1 5.5rem; min-width: 0; }
 .mr-screen .rc-app-controls > .mr-geo-regions { margin: 0; }
 .mr-screen .rc-app-controls .mr-geo-regions .mr-btn { padding-inline: 10px; }
-.mr-screen .mr-cards.rc-app-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.mr-screen {
+  /* Two existing 224px cards, their 8px gap, and both 10px group pads/borders. */
+  --app-policy-inner-min: 478px;
+}
+.mr-screen .mr-cards.rc-app-grid {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,224px),1fr)); gap:8px;
+}
+@media (orientation: portrait) {
+  :root:not([data-fold-posture='tabletop']) .mr-screen:not([data-app-policy-inner-wide]) .mr-cards.rc-app-grid {
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+.mr-screen[data-app-policy-inner-wide] .mr-cards.rc-app-grid {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+/* Application groups keep the same columns when filtering leaves one card. */
+.mr-screen .rc-app-grid > .rc-app-card:only-child { grid-column:auto; }
 .mr-screen .mr-app-card.rc-app-card {
   display: flex;
   flex-direction: column;
@@ -314,9 +347,24 @@
   align-items: stretch;
   min-width: 0;
   padding: 11px 12px;
+  background:var(--card-inset-face); box-shadow:none;
+  container:app-policy-card / inline-size;
 }
-.mr-screen .rc-app-card-head,
-.mr-screen .rc-app-list-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+/* Inner application cards keep the content divider, not an outer card's light-theme edge. */
+.m-shell .mr-screen .rc-app-grid > .mr-app-card.rc-app-card { border-color:var(--card-surface-line); }
+.mr-screen .rc-app-card-head {
+  display:grid; grid-template-columns:auto minmax(0,1fr) minmax(0,max-content);
+  align-items:center; gap:9px 8px; min-width:0;
+}
+.mr-screen .rc-app-list-head { display:flex; align-items:center; gap:9px; min-width:0; }
+.mr-screen .rc-app-card-head > .rc-app-policy { justify-self:end; margin-inline:0; }
+@supports (width:1cqi) {
+  .mr-screen .rc-app-card-head > .rc-app-policy { max-width:max(0px, calc(100cqi - 104px)); }
+}
+@container app-policy-card (width < 248px) {
+  .mr-screen .rc-app-card-head { grid-template-columns:auto minmax(0,1fr); row-gap:4px; }
+  .mr-screen .rc-app-card-head > .rc-app-policy { grid-column:2; max-width:100%; }
+}
 .mr-screen .rc-app-icon {
   display: flex;
   flex: 0 0 34px;
@@ -332,65 +380,80 @@
   line-height: 1;
 }
 .mr-screen .rc-app-icon .brand-svg { display: block; width: 25px; height: 25px; object-fit: contain; }
+:root[data-theme=dark] .mr-screen .rc-app-icon .brand-svg[data-brand-dark-ink] {
+  filter:brightness(0) invert(.91);
+}
 .mr-screen .rc-app-identity { min-width: 0; flex: 1 1 auto; }
 .mr-screen .rc-app-identity .mr-row-sub { margin-top: 2px; }
-.mr-screen .rc-app-policy { flex: 0 1 auto; min-width: 0; margin-left: auto; }
-.mr-screen .rc-app-policy .mr-sel-trigger { max-width: 155px; min-height: 44px; white-space: nowrap; }
+.mr-screen .rc-app-policy { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; }
+.mr-screen .rc-app-list-head > .rc-app-policy {
+  max-width:max(0px, calc(100cqi - 100px));
+}
+.mr-screen .rc-app-policy .mr-sel-trigger { min-height: 44px; white-space: nowrap; }
 .mr-screen .rc-app-policy .mr-sel-val { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mr-screen .rc-app-policy .mr-sel-trigger:not(.act-proxy) .mr-sel-val {
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
 .mr-screen .rc-app-match { min-width: 0; color: var(--rule-muted); font-size: 0.6875rem; line-height: 1.4; }
 .mr-screen .rc-app-match summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; cursor: pointer; }
 .mr-screen .rc-app-match summary::marker { color: var(--rule-accent); }
 .mr-screen .rc-app-match-link { color: var(--rule-accent); text-decoration: underline; text-underline-offset: 2px; }
 .mr-screen .rc-app-match p { margin: 7px 0 0; }
-.mr-screen .rc-app-list-row { align-items: flex-start; }
+.mr-screen .rc-app-list-row { align-items: flex-start; container-type:inline-size; }
 .mr-screen .rc-app-list-row .mr-row-main { min-width: 0; width: 100%; }
 .mr-screen .rc-app-list-row .rc-app-match { margin-top: 5px; }
 .mr-screen .rc-app-list-row .mr-row-sub { overflow-wrap: anywhere; }
-
-@container mscreen (min-width: 37.5em) {
-  .mr-screen .mr-cards.rc-app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+/* Size-contained list rows cannot provide an intrinsic width to a start-
+   aligned flow. Only this newly eligible list lane needs to stretch them. */
+.mr-screen[data-app-policy-inner-wide] .mr-flow > .rc-app-list-row { align-self: stretch; }
 
 /* The resource view consumes the production props unchanged. */
-.mr-screen .rc-section { display: grid; gap: 8px; min-width: 0; }
+.mr-screen .rc-section {
+  --resource-row-divider:var(--card-surface-line);
+  display:grid; gap:10px; min-width:0;
+}
+@supports (color:color-mix(in srgb, white, black)) {
+  .mr-screen .rc-section { --resource-row-divider:color-mix(in srgb,var(--material-card),hsl(var(--fg)) 19%); }
+  :root[data-theme='dark'] .mr-screen .rc-section {
+    --resource-row-divider:color-mix(in srgb,var(--material-card),hsl(var(--fg)) 25%);
+  }
+}
 .mr-screen .rc-toolbar {
-  display: grid;
-  gap: 4px;
+  display:grid; gap:4px; padding:8px 10px;
+  border:1px solid var(--card-surface-edge); border-radius:var(--r-md);
+  background:var(--material-card); box-shadow:var(--material-card-shadow);
 }
 .mr-screen .rc-toolbar-head,
-.mr-screen .rc-toolbar-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.mr-screen .rc-toolbar-quick { justify-content: end; margin-inline-start: auto; max-width: 100%; }
-.mr-screen .rc-count { flex: 0 0 auto; padding: 0; background: transparent; color: var(--rule-muted); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mr-screen .rc-sources { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; min-width: 0; border-radius: 9px; background: hsl(var(--surface-3)); }
+.mr-screen .rc-toolbar-quick { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-width:0; }
+.mr-screen .rc-toolbar-quick { justify-content:end; margin-inline-start:auto; max-width:100%; }
+.mr-screen .rc-toolbar-update {
+  margin-inline-start:auto; display:flex; align-items:center; gap:2px; min-width:0; max-width:100%;
+}
+.mr-screen .rc-toolbar-update .m-info { flex:none; }
+.mr-screen .rc-update-state {
+  border-radius:var(--r-sm); padding:3px 6px; font-size:.75rem; font-weight:600;
+  line-height:1.25; background:hsl(var(--surface-2)); color:var(--rule-muted); overflow-wrap:anywhere;
+}
+.mr-screen .rc-update-state[data-active='true'] { background:hsl(var(--ok-weak)); color:hsl(var(--ok)); }
+.mr-screen .rc-sources {
+  display:inline-flex; flex-wrap:wrap; gap:2px; padding-inline:1px; min-width:0; max-width:100%;
+  background:var(--material-card); border:1px solid var(--tab-surface-edge); border-radius:var(--r-sm);
+  box-shadow:inset 0 1px 0 var(--tab-surface-rim),var(--tab-surface-contact);
+}
 .mr-screen .rc-source {
-  position: relative;
-  isolation: isolate;
-  min-height: 44px;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 0 12px;
-  background: transparent;
-  color: var(--rule-muted);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 580;
+  position:relative; display:inline-flex; justify-content:center; align-items:center;
+  flex:0 1 auto; min-width:44px; min-height:44px; max-width:100%; overflow-wrap:anywhere;
+  border:0; border-radius:0; padding:0 10px; background:transparent; color:var(--rule-muted);
+  font:inherit; font-size:.8125rem; font-weight:580; line-height:1.25; text-align:center;
 }
-.mr-screen .rc-source::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 5px 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+.mr-screen .rc-source[aria-pressed='true'] { color:var(--rule-accent); }
+.mr-screen .rc-source[aria-pressed='true']::after {
+  content:''; position:absolute; left:10px; right:10px; bottom:3px; height:2px;
+  border-radius:2px 2px 0 0; background:currentColor; pointer-events:none;
 }
-.mr-screen .rc-source[aria-pressed='true'] { background: transparent; border-color: transparent; color: var(--rule-accent); font-weight: 700; }
-.mr-screen .rc-source[aria-pressed='true']::before { background: var(--rule-paper); box-shadow: 0 1px 3px hsl(var(--fg) / 0.12); }
-.mr-screen .rc-source:not(:disabled):active::before { background: var(--rule-soft); }
-.mr-screen .rc-source[aria-pressed='true']:active::before { background: hsl(var(--surface-2)); }
+.mr-screen .rc-source:not(:disabled):active { color:var(--rule-accent); opacity:.72; }
+.mr-screen .rc-source-count { margin-inline-start:var(--sp-1); color:var(--rule-muted); font-variant-numeric:tabular-nums; }
 .mr-screen .rc-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .mr-screen .rc-action {
   position: relative;
@@ -428,15 +491,23 @@
 .mr-screen .rc-icon svg { flex: none; width: 18px; height: 18px; }
 .mr-screen .rc-reset.confirming { color: hsl(var(--err)); overflow-wrap: anywhere; max-width: 100%; }
 .mr-screen .rc-reset.confirming::before { background: hsl(var(--err-weak)); border-color: hsl(var(--err)); }
-.mr-screen .rc-toolbar-foot > .rc-group-note { margin: 0; }
-.mr-screen :is(.rc-source, .rc-action, .rc-more):disabled { opacity: 0.45; cursor: default; }
-.mr-screen .rc-groups { display: grid; gap: 16px; min-width: 0; }
-.mr-screen .rc-group { min-width: 0; }
-.mr-screen .rc-group-title { display: flex; align-items: center; gap: 8px; margin: 0 0 7px 2px; color: var(--rule-muted); font-size: 0.75rem; font-weight: 650; }
-.mr-screen .rc-group-title small { padding: 1px 6px; border-radius: 100px; background: hsl(var(--surface-3)); color: var(--rule-muted); font-size: 0.6875rem; }
-.mr-screen .rc-group-note { margin: 0 0 8px 2px; color: var(--rule-muted); font-size: 0.6875rem; line-height: 1.35; }
-.mr-screen .rc-list { border: 1px solid var(--rule-line); border-radius: 10px; background: var(--rule-paper); overflow: visible; }
-.mr-screen .rc-section[data-ios-reserved-adjusted] {
+.mr-screen .rc-toolbar-foot:empty { display:none; }
+.mr-screen :is(.rc-source, .rc-action):disabled { opacity:.45; cursor:default; }
+.mr-screen .rc-groups { display:grid; gap:9px; min-width:0; }
+.mr-screen .rc-group, .mr-screen .rc-section > .mr-empty {
+  min-width:0; background:var(--material-card); border:1px solid var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:var(--material-card-shadow);
+}
+.mr-screen .rc-group-title {
+  display:flex; align-items:center; box-sizing:content-box; min-height:32px;
+  margin:0; padding:10px 10px 5px; color:var(--rule-ink);
+  font-size:.875rem; font-weight:650; letter-spacing:.01em;
+}
+.mr-screen .rc-section .rc-group > .rc-list {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:0; background:transparent;
+}
+.mr-screen .rc-section .rc-list > .rc-row { grid-column:1/-1; }
+.m-page:not([data-book-tracks]) .mr-screen .rc-section[data-ios-reserved-adjusted] {
   width: var(--ios-region-width);
   margin-left: var(--ios-region-left);
   margin-right: auto;
@@ -453,14 +524,45 @@
   gap: 8px;
   min-height: 56px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--rule-line);
+  border-bottom: 1px solid var(--divider-quiet);
   box-sizing: border-box;
 }
 .mr-screen .rc-row:last-child { border-bottom: 0; }
 .mr-screen .rc-row-body { flex: 1 1 auto; min-width: 0; }
-.mr-screen .rc-title-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; }
-.mr-screen .rc-title-line h4 { margin: 0; overflow-wrap: anywhere; font-size: 0.875rem; line-height: 1.35; font-weight: 650; }
+.mr-screen .rc-title-line { display:flex; align-items:center; gap:var(--sp-2); min-width:0; }
+.mr-screen .rc-title-line > h4 { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size: 0.8125rem; line-height: 1.35; font-weight: 540; }
 .mr-screen .rc-origin { color: var(--rule-accent); font-size: 0.6875rem; font-weight: 650; }
+.mr-screen .rc-title-markers { display:inline-flex; flex:none; align-items:center; gap:var(--sp-1); white-space:nowrap; }
+.mr-screen .rc-reference-info {
+  display:inline-flex; align-items:center; justify-content:center; gap:var(--sp-1);
+  min-width:44px; min-height:44px; padding:0 var(--sp-1); margin:0;
+  border:0; border-radius:var(--r-sm); color:var(--rule-accent); background:transparent; font-variant-numeric:tabular-nums;
+}
+.mr-screen .rc-reference-info svg { width:16px; height:16px; }
+.mr-screen .mr-rule-title-line > .mr-row-title { min-width:0; overflow-wrap:anywhere; }
+.mr-screen .mr-rule-title-line > .mr-rule-details { flex:none; }
+.rc-reference-details.mr-rule-detail-groups { gap:var(--sp-2); }
+.mr-rule-detail-groups > .mr-note { margin:0; }
+.mr-rule-detail-group {
+  padding:8px 10px; border:1px solid var(--material-edge); border-radius:var(--r-sm); background:var(--material-card);
+}
+.mr-rule-detail-group h4 { margin:0 0 4px; color:hsl(var(--fg-dim)); font-size:.75rem; font-weight:600; }
+.mr-rule-detail-group ul { margin:0; padding:0; list-style:none; }
+.mr-rule-detail-group li { padding-block:5px; line-height:1.35; overflow-wrap:anywhere; }
+.mr-rule-detail-group li + li { border-top:1px solid var(--material-edge); }
+/* While the rail is hidden, its launcher may fall back inline. The read-only
+   sheet still owns the screen; don't let that inert action grow the header. */
+.mr-screen:has(.mr-rule-detail-groups) .mr-top > .mr-head { display:none; }
+.mr-screen .rc-ref-none {
+  display:inline-flex; align-items:center; justify-content:center; box-sizing:content-box;
+  min-width:24px; height:16px; padding-inline:5px; border-radius:var(--r-pill,99px);
+  color:hsl(var(--fg-faint)); box-shadow:inset 0 0 0 1px hsl(var(--hair));
+}
+.mr-screen .rc-ref-none svg { width:10px; height:10px; }
+.mr-screen .rc-title-markers .mr-sheet { white-space:normal; }
+.rc-reference-details { display:grid; gap:var(--sp-1); }
+.rc-reference-details .ref-line { display:flex; align-items:baseline; gap:var(--sp-2); overflow-wrap:anywhere; }
+.rc-reference-details .ref-line > :first-child { flex:none; font-weight:600; }
 .mr-screen .rc-meta { display: flex; flex-wrap: wrap; gap: 2px 11px; margin-top: 4px; color: var(--rule-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .mr-screen .rc-status { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .mr-screen .rc-status-item { padding: 2px 6px; border-radius: 5px; background: hsl(var(--surface-3)); color: var(--rule-muted); font-size: 0.6875rem; line-height: 1.35; }
@@ -468,11 +570,21 @@
 /* Progress follows badges/errors in normal flow; reserve a separate gap so the
    4px track never reads as a line through the final status badge. */
 .mr-screen .rc-row-body > .mr-progress { margin-top: 8px; }
-.mr-screen .rc-row-actions { flex: 0 0 auto; }
-.mr-screen .rc-more { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -4px 0 0; border: 0; border-radius: 8px; background: transparent; color: var(--rule-muted); }
-.mr-screen .rc-more svg { width: 20px; height: 20px; }
-.mr-screen .rc-more[aria-expanded='true'] { background: var(--rule-soft); color: var(--rule-accent); }
-.mr-screen .rc-more:not(:disabled):active { background: hsl(var(--surface-2)); color: var(--rule-accent); }
+.mr-screen .rc-row { container:resource-row / inline-size; }
+.mr-screen .rc-row-actions { display:flex; align-items:center; gap:2px; flex:none; }
+.mr-screen .rc-row-actions > .mr-btn {
+  width:44px; min-width:44px; min-height:44px; padding:0;
+}
+.mr-screen .rc-row-actions > .mr-btn:disabled { opacity:.45; cursor:default; }
+.mr-screen .rc-row-actions > .mr-btn:disabled::before { background:transparent; border-color:transparent; }
+.mr-screen .rc-row-actions > .mr-btn > svg { width:16px; height:16px; flex:none; }
+.mr-screen .rc-inline-label { display:none; }
+.mr-screen .rc-inline-confirm { color:hsl(var(--err)); font-size:.75rem; margin-top:4px; overflow-wrap:anywhere; }
+.mr-screen .rc-row-actions > .mr-btn.confirming::before { border-color:currentColor; }
+@container resource-row (min-width:550px) {
+  .mr-screen .rc-row-actions > .mr-btn:not(.confirming) { width:auto; padding-inline:8px; gap:4px; }
+  .mr-screen .rc-row-actions > .mr-btn:not(.confirming) .rc-inline-label { display:inline; }
+}
 .mr-screen .mr-sheet-item:not(.danger):not(.confirming):not(:disabled):active { background: hsl(var(--surface-2)); }
 .mr-screen .mr-sheet-item.danger:not(.confirming):not(:disabled):active { background: hsl(var(--err-weak)); color: hsl(var(--err)); }
 .mr-screen .mr-sheet-item.confirming:not(:disabled):active { background: hsl(var(--err)); color: hsl(var(--bg)); }
@@ -484,44 +596,159 @@
   .mr-screen .mr-cards { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 }
 
-.mr-dns-resource-screen .mr-flow { align-items: stretch; }
-
-@container mscreen (min-width: 42rem) {
-  .mr-screen.mr-dns-resource-screen .mr-flow {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: var(--sp-2);
-    border: 0;
-    background: transparent;
-  }
-  .mr-screen.mr-dns-resource-screen .mr-flow > .mr-row {
-    min-width: 0;
-    border: 1px solid var(--rule-line);
-    border-radius: 10px;
-    background: var(--rule-paper);
-  }
-  .mr-dns-resource-screen .mr-flow > .mr-row:only-child { grid-column: 1 / -1; }
+/* Routing, DNS, scenes, apps and resources use the same inset section tabs.
+   The card scrolls with the page, whose container owns physical safe areas. */
+.mr-screen .mr-top {
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  padding: 1px var(--sp-2);
+  background: var(--material-card);
+  border: 1px solid var(--tab-surface-edge);
+  border-bottom: 0;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 1px var(--tab-surface-rim), var(--tab-surface-contact);
 }
+/* A docked, native-owned, or obscured action must not leave an empty header row. */
+.mr-screen .mr-head:not(:has(.mr-acts:not([data-ios-page-action-native], [data-ios-page-action-covered]))) {
+  min-height: 0;
+}
+.mr-screen .mr-top .mr-seg-item { min-height: var(--mobile-tap); }
+.mr-dns-workspace { display: flex; flex-direction: column; gap: var(--section-gap); min-width: 0; }
+.mr-screen[data-dns-view="rules"] .mr-dns-workspace { gap: calc(var(--sp-3) + 2px); }
+/* Default and FakeIP fallback are peer controls, not pane-specific copies. */
+.mr-dns-default-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--sp-2) var(--sp-3);
+}
+.mr-dns-default-options .mr-sel-trigger { min-width: 0; max-inline-size: 100%; }
+.mr-dns-default-options .mr-sel-val { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.m-page[data-book-tracks] .mr-dns-workspace > .mr-card > .mr-dns-default-options {
+  max-inline-size: none;
+  column-gap: 0;
+  grid-template-columns: minmax(0, calc(var(--book-reading-start) - 34px)) minmax(0, 1fr)
+    minmax(0, calc(var(--book-reading-end) - 34px));
+}
+.m-page[data-book-tracks] .mr-dns-default-options > [data-setting="dns-default-action"] { grid-column: 1; }
+.m-page[data-book-tracks] .mr-dns-default-options > [data-setting="dns-real-query-fallback"] { grid-column: 3; }
+.mr-dns-tabs {
+  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--card-surface-edge);
+  border-radius: var(--r-md);
+  background: var(--material-card);
+  box-shadow: var(--material-card-shadow);
+}
+.mr-dns-tabs > .mr-seg { max-width: 100%; }
+.mr-screen .mr-dns-tabs .mr-seg-item { min-height: var(--mobile-tap); }
+/* Peer DNS tabs fit their card without clipping longer translated labels. */
+.mr-screen .mr-dns-tabs > [role=tablist] > [role=tab] {
+  flex:0 1 auto;
+  min-width:min-content;
+  white-space:normal;
+}
+.mr-screen :is(.mr-dns-context, .mr-dns-custom),
+.m-shell .m-page .mr-screen .mr-dns-workspace > .mr-card {
+  min-width: 0;
+  background: var(--material-card);
+  border: 1px solid var(--card-surface-edge);
+  border-radius: var(--r-md);
+  box-shadow: var(--material-card-shadow);
+}
+.mr-dns-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: var(--sp-3) 14px;
+}
+.mr-dns-context > .mr-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mr-dns-context > .mr-card-h { padding-top: 6px; }
+:is(.mr-dns-custom,.mr-custom-rules) { padding: var(--sp-2) 9px 0; }
+:is(.mr-dns-custom,.mr-custom-rules) > .mr-card-h {
+  margin: 0;
+  padding: 0 3px 6px;
+  min-height: 32px;
+}
+:is(.mr-dns-custom,.mr-custom-rules) > .mr-list {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(.mr-dns-custom,.mr-custom-rules) > .mr-list > .mr-row { border-bottom-color:var(--divider-quiet); }
+:is(.mr-dns-custom,.mr-custom-rules) > .mr-empty { border: 0; background: transparent; box-shadow: none; }
+.mr-dns-resource-screen .mr-scene-grid {
+  margin-top: calc(var(--sp-3) + 2px - var(--section-gap));
+}
+.mr-screen .mr-scene-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(18em, calc((100% - var(--sp-2)) / 2))), 1fr));
+  align-items: stretch;
+  gap: var(--sp-2);
+}
+/* Peer DNS tabs keep identical track geometry even when one contains a single card. */
+.mr-dns-resource-screen > .mr-scene-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container mscreen (min-width: 37em) {
+  .mr-dns-resource-screen > .mr-scene-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.m-page[data-book-tracks] > .mr-screen[data-dns-view]:not([data-dns-view='rules']),
+.m-page[data-book-tracks] > .mr-screen[data-dns-view]:not([data-dns-view='rules']) .mr-dns-workspace {
+  gap: calc(var(--sp-2) + 2px);
+}
+.m-page[data-book-tracks] > .mr-screen[data-dns-view]:not([data-dns-view='rules'])
+  :is(.mr-top, .mr-dns-tabs) > .mr-seg {
+  max-width: calc(var(--book-reading-start) - var(--sp-4));
+  overflow-x: auto;
+}
+.m-page[data-book-tracks] > .mr-screen[data-dns-view] .mr-dns-resource-screen > .mr-scene-grid {
+  grid-template-columns: var(--book-reading-start) var(--book-track-gap) var(--book-reading-end);
+  gap: calc(var(--sp-2) + 2px) 0;
+  margin-top: 0;
+}
+.m-page[data-book-tracks] .mr-dns-resource-screen > .mr-scene-grid > :nth-child(odd) { grid-column: 1; }
+.m-page[data-book-tracks] .mr-dns-resource-screen > .mr-scene-grid > :nth-child(even) { grid-column: 3; }
+.mr-scene-card {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-1);
+  padding: var(--card-padding);
+  min-width: 0;
+  background: var(--material-card);
+  border: 1px solid var(--material-edge);
+  border-radius: var(--r);
+  box-shadow: var(--material-card-shadow);
+}
+.mr-scene-head, .mr-scene-actions { display: flex; align-items: center; flex-wrap: wrap; }
+.mr-scene-head { gap: var(--sp-1) var(--sp-2); }
+.mr-scene-actions { gap: var(--sp-1); max-width: 100%; margin-inline-start: auto; }
+.mr-scene-head > .rc-title-line { align-items: center; gap: var(--sp-2); min-width: 0; }
+.mr-scene-head .mr-row-title { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* The title's spacing belongs to the DNS card, not the outer window orientation. */
+.mr-dns-resource-screen .rc-title-line > .mr-row-title { margin-block: 1em; }
+.mr-scene-head > .mr-row-title { flex:1 1 8ch; }
+.mr-scene-card .mr-note { margin:0; overflow-wrap:anywhere; }
+.mr-scene-card .dot { display:inline-block; width:7px; height:7px; border-radius:50%; flex:none; }
+.mr-scene-card .dot.ok { background:hsl(var(--ok)); box-shadow:0 0 0 3px hsl(var(--ok) / .18); }
+.mr-scene-card .dot.idle { background:hsl(var(--fg-faint)); }
+.mr-scene-card .dot.np-unknown { background:transparent; box-shadow:inset 0 0 0 1.5px hsl(var(--fg-faint)); }
 
-@container mscreen (min-width: 680px) {
-  .mr-screen .mr-geo-card.has-options {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(250px, 0.9fr);
-    align-items: start;
-    column-gap: 22px;
-  }
-  .mr-screen .mr-geo-card.has-options > .mr-card-h { grid-column: 1 / -1; }
-  .mr-screen .mr-geo-card.has-options > .mr-note,
-  .mr-screen .mr-geo-card.has-options > .mr-error,
-  .mr-screen .mr-geo-card.has-options > .mr-geo-priority { grid-column: 1; min-width: 0; }
-  .mr-screen .mr-geo-card.has-options > .mr-geo-options {
-    grid-column: 2;
-    grid-row: 2 / span 4;
-    margin-top: 0 !important;
-    padding-left: 18px;
-    border-left: 1px solid var(--rule-line);
-  }
+.mr-scene-detail { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mr-screen .mr-scene-actions > :is(.danger,[data-scene-danger]) { color:hsl(var(--err)); }
+.mr-screen .mr-scene-actions > .m-settings-btn.confirming::before { border-color: hsl(var(--err)); }
+.mr-scene-actions .mr-switch[data-disabled-reason] { opacity: 1; filter: grayscale(1); }
+.mr-screen .rc-title-markers > .rc-reference-info,
+.mr-scene-head .rc-reference-info { font: inherit; font-variant-numeric: tabular-nums; }
+.mr-reference-empty {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1);
+  font: inherit; font-variant-numeric: tabular-nums;
+  min-width: 24px; height: 16px; padding-inline: 5px; border-radius: var(--r-pill, 99px);
+  color: hsl(var(--fg-faint)); box-shadow: inset 0 0 0 1px hsl(var(--hair));
 }
 
 /* At desktop review width, title/condition and result are read across a row.
@@ -534,7 +761,6 @@
     column-gap: 16px;
     row-gap: 2px;
   }
-  .mr-screen .mr-list .mr-row-title,
   .mr-screen .mr-list .mr-row-sub { grid-column: 1; }
   .mr-screen .mr-list .mr-row-pills {
     grid-column: 2;
@@ -542,9 +768,355 @@
     justify-content: flex-end;
     margin-top: 0;
   }
-  .mr-screen .mr-list .mr-row-main > :not(.mr-row-title):not(.mr-row-sub):not(.mr-row-pills) { grid-column: 1 / -1; }
+  .mr-screen .mr-list .mr-row-main > :not(.mr-row-sub):not(.mr-row-pills) { grid-column: 1 / -1; }
 }
 
 @media (max-width: 370px) {
   .mr-screen .rc-row { padding-inline: 10px; }
 }
+
+.mr-screen .mr-list > .mr-row > .rule-resource-notice { grid-column:3 / -1; min-width:0; }
+.mr-switch[aria-checked="true"][data-rule-effective-state="blocked-resource"]::before { background:hsl(var(--warn)); }
+
+.m-shell .mr-screen :is(.mr-geo-card,.mr-custom-rules) {
+  background:var(--material-card); border-color:var(--card-surface-edge);
+  box-shadow:var(--material-card-shadow);
+}
+:root[data-theme='light'] .m-shell .mr-screen :is(.mr-geo-card,.mr-custom-rules) {
+  border-color:var(--card-surface-edge);
+}
+.mr-screen .mr-custom-rules { padding:var(--sp-2) 9px 0; }
+.mr-screen .mr-custom-rules > .mr-list { border:0; background:transparent; box-shadow:none; }
+.mr-screen .mr-custom-rules > .mr-list > .mr-row { border-bottom-color:var(--divider-quiet); }
+.mr-screen .mr-geo-card,
+.mr-screen .mr-geo-card.has-options {
+  display:flex; flex-direction:column; align-items:stretch; min-width:0;
+  container:route-region / inline-size;
+}
+.mr-screen :is(.mr-geo-card > .mr-geo-priority, .mr-dns-context > .mr-cards > [role="group"] > .mr-chain) {
+  width:100%; min-width:0; box-sizing:border-box; padding:8px 10px;
+  border:1px solid var(--card-surface-edge); border-radius:var(--r-sm);
+  background-color:var(--material-card);
+}
+.mr-screen .mr-geo-card.has-options > .mr-geo-options {
+  display:flex; align-items:stretch; flex-direction:column; gap:7px;
+  width:100%; min-width:0; box-sizing:border-box;
+  border:0; padding:0;
+}
+.mr-region-select { min-width:0; }
+.mr-region-help + .mr-region-help { margin-block-start: .65em; }
+.mr-screen .mr-geo-options .mr-geo-regions {
+  display:inline-flex; max-width:100%; gap:2px;
+  background:var(--material-card); border:1px solid var(--tab-surface-edge); border-radius:var(--r-sm);
+  padding:0 1px; margin:var(--sp-2) 0 0;
+  box-shadow:inset 0 1px var(--tab-surface-rim),var(--tab-surface-contact);
+}
+.mr-screen .mr-geo-options .mr-geo-regions > .mr-btn {
+  min-height:44px; border:0; border-radius:0; box-shadow:none; padding:0 10px;
+  font-size:.8125rem; font-weight:580; line-height:1.25; color:var(--rule-muted);
+}
+.mr-screen .mr-geo-options .mr-geo-regions > .mr-btn[aria-pressed="true"] {
+  box-shadow:none; font-weight:580; color:var(--rule-accent);
+}
+.mr-screen .mr-geo-options .mr-geo-regions > .mr-btn::before { content:none; }
+.mr-screen .mr-geo-options .mr-geo-regions > .mr-btn[aria-pressed="true"]::after {
+  content:""; position:absolute; left:10px; right:10px; bottom:3px; height:2px;
+  border-radius:2px 2px 0 0; background:currentColor; pointer-events:none;
+}
+@container route-region (min-width: 400px) {
+  .mr-screen .mr-geo-card.has-options > .mr-geo-options {
+    display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:end; gap:12px;
+  }
+}
+
+/* Apps commands stay in the same dock, including UIKit's Web panel. */
+.m-dock .floating-actions-panel > .mr-ap-dock,
+.m-native-commands-panel > .mr-ap-dock,
+.mr-head > .mr-ap-dock {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch; gap:4px; min-width:0;
+}
+.floating-actions-panel:has(> .mr-ap-dock) {
+  border-color:transparent; border-radius:var(--r-lg); box-shadow:var(--desktop-card-shadow);
+}
+.floating-actions-panel[data-expanded="true"]:has(> .mr-ap-dock) { transform:none; }
+.mr-ap-dock > :is(.m-toolbar-search-field,.mr-ap-dock-command) { grid-column:1 / -1; }
+
+.mr-ap-dock > button {
+  display:flex; align-items:center; justify-content:center;
+  min-width:0; min-height:44px; gap:8px; padding:4px 7px;
+}
+.mr-ap-dock > button > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mr-ap-dock > .mr-sel-trigger > svg:last-child { display:none; }
+.mr-ap-dock > .mr-ap-dock-command { padding-inline:8px; gap:7px; }
+.mr-ap-dock > [role="switch"] {
+  background:transparent; border:0; justify-content:flex-start; color:hsl(var(--fg));
+}
+
+.mr-ap-dock[data-app-policy-inner-wide] { --app-policy-view-display:grid; }
+@media (orientation: landscape) {
+  @container mchrome (min-width: 37.5em) {
+    .mr-ap-dock { --app-policy-view-display:grid; }
+  }
+}
+.mr-ap-dock > .m-view-switch {
+  display:var(--app-policy-view-display,none);
+  grid-column:1 / -1;
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; border:0; background:transparent;
+}
+.mr-ap-dock > .m-view-switch > button {
+  width:auto; min-height:44px; display:flex; align-items:center; justify-content:center;
+  gap:8px; padding:4px 7px;
+}
+
+/* Keep dock-owned options out of the Android tabletop hinge. */
+:root[data-mobile-os='android'][data-fold-posture='tabletop']:not([data-fold-lower-pane]) [data-dock-sheet] > .mr-sheet {
+  margin-bottom:max(0px,calc(var(--m-vv-top,0px) + var(--m-vv-height,100%) - var(--fold-start)));
+  max-height:min(80%,calc(var(--fold-start) - var(--m-vv-top,0px)));
+}
+:root[data-mobile-os='android'][data-fold-lower-pane] [data-dock-sheet] > .mr-sheet {
+  max-height:min(80%,var(--fold-lower-height));
+}
+
+.mr-ap-dock > button, .mr-ap-dock > .m-view-switch > button {
+  font:inherit; font-size:12px; font-weight:560; line-height:1.2;
+}
+.mr-ap-dock > button > svg, .mr-ap-dock > .m-view-switch > button > svg {
+  width:16px; height:16px; flex:none; color:inherit;
+  stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;
+}
+.floating-actions-panel .mr-ap-dock > .m-view-switch > button[aria-pressed='true'] {
+  box-shadow:var(--floating-action-tile-shadow);
+}
+
+
+/* The rule hierarchy stays ordered; only its content and action groups
+   occupy safe positions across the measured book tracks. */
+.m-page[data-book-tracks] > .mr-screen:is([data-rules-view='traffic'], [data-dns-view='rules']) {
+  gap: var(--m-compact-pane-gap, calc(var(--sp-2) + 2px));
+}
+
+@container mscreen (27.5em <= width < 32.875em) {
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture])
+    .m-page > .mr-screen:is([data-rules-view='traffic'],[data-rules-view='apps'],[data-rules-view='resources'],[data-rules-view='network-profiles'],[data-rules-view='dns']),
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture])
+    .m-page > .mr-screen :is(.mr-ap-body,.mr-scene-grid,.mr-dns-workspace),
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture])
+    .m-page > .mr-screen .rc-section > .rc-groups {
+    row-gap: var(--m-compact-pane-gap);
+  }
+  :root[data-mobile-os='ios'][data-ios-native-bar]:not([data-fold-posture])
+    .m-page .mr-dns-resource-screen > .mr-scene-grid {
+    margin-top: 0;
+  }
+}
+@container mscreen (width < 32.875em) {
+  :root[data-android-multi-window]:not([data-fold-posture], [data-mobile-navigation-rail])
+    .m-page > .mr-screen:is([data-rules-view='traffic'], [data-rules-view='apps'], [data-rules-view='network-profiles'], [data-rules-view='resources']),
+  :root[data-android-multi-window]:not([data-fold-posture], [data-mobile-navigation-rail])
+    .m-page > .mr-screen > :is(.mr-ap-body, .mr-scene-grid),
+  :root[data-android-multi-window]:not([data-fold-posture], [data-mobile-navigation-rail])
+    .m-page > .mr-screen .rc-section > .rc-groups {
+    row-gap: var(--m-compact-pane-gap, calc(var(--sp-2) + 2px));
+  }
+}
+.m-page[data-book-tracks] > .mr-screen[data-dns-view='rules'] .mr-dns-workspace {
+  gap: var(--m-compact-pane-gap, calc(var(--sp-2) + 2px));
+}
+.m-page[data-book-tracks] > .mr-screen[data-rules-view]
+  :is(.mr-top, .mr-dns-tabs) > .mr-seg {
+  max-width: calc(var(--book-reading-start) - var(--sp-4));
+  overflow-x: auto;
+}
+/* The shared multi-hinge tab rail uses one gutter on each side of the
+   reading track. Its selected tab stays visible without crossing a hinge. */
+:root[data-fold-book-multi] .m-page[data-book-tracks] > .mr-screen[data-rules-view] .mr-top > .mr-seg {
+  max-width: min(100%, calc(var(--book-reading-start) - 2 * var(--sp-3)));
+}
+/* An unoccluded Android fold can use the existing full-width section card.
+   Keep the pane cap when a real seam would cover interactive tab buttons. */
+:root[data-mobile-os='android'][data-fold-posture='book']:not([data-fold-book-occluding])
+  .m-page[data-book-tracks] > .mr-screen[data-rules-view] .mr-top > .mr-seg {
+  max-width: 100%;
+}
+.m-page[data-book-tracks] > .mr-screen[data-rules-view='traffic'] > .mr-cards {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.m-page[data-book-tracks] .mr-geo-card.has-options > .mr-geo-options {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--book-reading-start) - 34px))
+    minmax(0, 1fr) minmax(0, calc(var(--book-reading-end) - 34px));
+  gap: 0;
+  align-items: end;
+}
+.m-page[data-book-tracks] .mr-geo-card.has-options > .mr-geo-options > .mr-region-select { grid-area: 1 / 1; }
+/* Keep the label, details and switch together at the physical right edge. */
+.m-page[data-book-tracks] .mr-geo-card.has-options > .mr-geo-options > .mr-switch-row {
+  grid-area: 1 / 3;
+  justify-self: end;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+:root[dir='rtl'] .m-page[data-book-tracks] .mr-geo-card.has-options > .mr-geo-options > .mr-region-select { grid-column: 3; }
+:root[dir='rtl'] .m-page[data-book-tracks] .mr-geo-card.has-options > .mr-geo-options > .mr-switch-row {
+  grid-column: 1;
+  justify-self: start;
+}
+.m-page[data-book-tracks] .mr-dns-workspace > .mr-card > :not(.mr-card-h,.mr-dns-default-options,.mr-note),
+.m-page[data-book-occluding] .mr-dns-workspace > .mr-card > .mr-note {
+  max-inline-size: min(100%, calc(var(--book-reading-start) - 32px));
+}
+.m-page[data-book-tracks] .mr-screen:is([data-rules-view='traffic'], [data-dns-view='rules']) .mr-list > .mr-row > .mr-row-main {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.m-page[data-book-occluding] .mr-screen:is([data-rules-view='traffic'], [data-dns-view='rules']) .mr-list > .mr-row > .mr-row-main,
+.m-page[data-book-tracks]:not([data-book-occluding]) .mr-screen:is([data-rules-view='traffic'], [data-dns-view='rules']) .mr-rule-title-line {
+  /* The details button stays in its original pane. Read-only pills and notes
+     can use the rest of the existing grid cell across a non-occluding crease. */
+  max-width: min(100%, calc(var(--book-reading-start) - 112px));
+}
+.m-page[data-book-tracks] .mr-screen:is([data-rules-view='traffic'], [data-dns-view='rules']) .mr-row-pills > .mr-pill {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.m-page[data-book-tracks] .mr-screen:is([data-rules-view='traffic'], [data-dns-view='rules']) .mr-list .mr-row-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin-block-start: var(--sp-2);
+}
+.m-page[data-book-tracks] .mr-screen:is([data-rules-view='traffic'], [data-dns-view='rules']) .rule-resource-notice {
+  box-sizing: border-box;
+  max-inline-size: min(100%, calc(var(--book-reading-start) - 105px));
+}
+
+
+/* Application group surfaces remain continuous; only independent app cards
+    use both safe tracks. A singleton never turns into a card across the hinge. */
+.m-page[data-book-tracks] > .mr-screen:is([data-rules-view='apps'], [data-rules-view='network-profiles'], [data-rules-view='resources']),
+.m-page[data-book-tracks] > .mr-screen[data-rules-view='apps'] .mr-ap-body {
+  gap: calc(var(--sp-2) + 2px);
+}
+.m-page[data-book-tracks] .rc-app-group {
+  --app-group-inset: calc(2 * (var(--sp-2) + 3px));
+}
+.m-page[data-book-tracks] .mr-screen .rc-app-grid > .rc-app-card:only-child {
+  max-inline-size: calc(var(--book-reading-start) - var(--app-group-inset));
+}
+.m-page[data-book-tracks] .mr-screen .rc-app-grid:has(> :nth-child(2)) {
+  column-gap: 0;
+  grid-template-columns: minmax(0, calc(var(--book-reading-start) - var(--app-group-inset)))
+    calc(var(--book-track-gap) + var(--app-group-inset)) minmax(0, 1fr);
+}
+.m-page[data-book-tracks] .rc-app-grid > :nth-child(odd):not(:only-child) { grid-column: 1; }
+.m-page[data-book-tracks] .rc-app-grid > :nth-child(even) { grid-column: 3; }
+@container app-policy-card (width <= 290px) {
+  .m-page[data-book-tracks] .rc-app-grid:has(> :nth-child(2)) .rc-app-card-head {
+    grid-template-columns:auto minmax(0,1fr);
+    row-gap:4px;
+  }
+  .m-page[data-book-tracks] .rc-app-grid:has(> :nth-child(2)) .rc-app-card-head > .rc-app-policy {
+    grid-column:2;
+    max-inline-size:100%;
+  }
+  .m-page[data-book-tracks] .rc-app-grid:has(> :nth-child(2)) .rc-app-policy > .mr-sel-trigger {
+    max-inline-size:100%;
+    min-inline-size:0;
+  }
+}
+:root:not([data-mobile-os='android']) .m-page[data-book-tracks] .rc-app-list-row .mr-row-main {
+  max-inline-size: min(100%, calc(var(--book-reading-start) - 56px));
+}
+
+/* The row and divider span both tracks. Only its leading text and existing
+   policy selector are constrained to opposite, already measured safe tracks. */
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .mr-screen .mr-ap-body
+  .mr-flow:has(> .rc-app-list-row) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-inline-size: 0;
+}
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .mr-screen .mr-ap-body .mr-flow > .rc-app-list-row {
+  inline-size: 100%;
+  margin-inline: 0;
+  min-inline-size: 0;
+}
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .mr-screen .mr-ap-body .mr-flow > .rc-app-list-row:not(:last-child) {
+  border-block-end-color: var(--divider-table);
+}
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .rc-app-list-row > .mr-row-main {
+  flex: 1 1 0;
+  inline-size: auto;
+  min-inline-size: 0;
+}
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .rc-app-list-row .rc-app-list-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  column-gap: var(--sp-2);
+}
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .rc-app-list-row
+  :is(.mr-row-main > :not(.rc-app-list-head), .rc-app-list-head > .mr-row-title) {
+  max-inline-size: min(100%, max(0px, calc(var(--book-reading-start) - 56px)));
+  min-inline-size: 0;
+}
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .rc-app-list-row .rc-app-list-head > .mr-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-mobile-os='android'] .m-page[data-book-tracks] .rc-app-list-row .rc-app-list-head > .rc-app-policy {
+  justify-self: end;
+  margin-inline: 0;
+  max-inline-size: min(max(0px, calc(100cqi - 100px)), max(0px, calc(var(--book-reading-end) - 2 * var(--sp-3))));
+  min-inline-size: 0;
+}
+
+
+/* Scene cards keep the same measured tracks as the DNS peer card grid. */
+.m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid:has(> :nth-child(2)) {
+  grid-template-columns: var(--book-reading-start) var(--book-track-gap) var(--book-reading-end);
+  gap: calc(var(--sp-2) + 2px) 0;
+}
+/* The shared scene row starts together on the outer panes, but each
+   card keeps its intrinsic height in the multi-hinge design. */
+:root[data-fold-book-multi] .m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid {
+  align-items: start;
+}
+.m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid:has(> :nth-child(2)) > :nth-child(odd) { grid-column: 1; }
+.m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid > :nth-child(even) { grid-column: 3; }
+.m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid > :only-child {
+  max-inline-size: var(--book-reading-start);
+}
+
+/* Resource rows stay in order; the body and action group occupy opposite
+   reading tracks, leaving the hinge available only to the row surface. */
+.m-page[data-book-tracks] .mr-screen .rc-section :is(.rc-toolbar-head,.rc-toolbar-foot) {
+  max-inline-size: calc(var(--book-reading-start) - 2 * var(--sp-3));
+  flex-wrap: wrap;
+}
+.m-page[data-book-tracks] .mr-screen .rc-section .rc-groups { gap: calc(var(--sp-2) + 2px); }
+.m-page[data-book-tracks] .mr-screen .rc-section .rc-row {
+  display: grid;
+  grid-template-columns: minmax(0,calc(var(--book-reading-start) - 2 * var(--sp-3))) minmax(0,1fr) max-content;
+}
+.m-page[data-book-tracks] .mr-screen .rc-row-body { grid-area: 1 / 1; }
+.m-page[data-book-tracks] .mr-screen .rc-row-actions { grid-area: 1 / 3; }
+
+/* DNS rule explanations reuse the full-window MobileInfo sheet. */
+.mr-dns-help, .mr-dns-default-help { font-size: .875rem; line-height: 1.45; }
+.mr-dns-help :is(p, dl, dt, dd) { margin: 0; }
+.mr-dns-help > .mr-dns-help-order { font-weight: 650; color: hsl(var(--fg)); }
+.mr-dns-help > dl { border: 1px solid hsl(var(--hair)); border-radius: var(--r-md); padding-inline: 10px; background: hsl(var(--surface-2)); }
+.mr-dns-help > dl > div { padding-block: 8px; }
+.mr-dns-help > dl > div + div { border-block-start: 1px solid hsl(var(--hair)); }
+.mr-dns-help dt { font-weight: 650; color: hsl(var(--fg)); }
+.mr-dns-help dd, .mr-dns-help-foot { color: hsl(var(--fg-dim)); }

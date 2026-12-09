@@ -256,7 +256,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
       title={isEdit ? t('wg.editTitle') : t('wg.addTitle')}
       onClose={requestClose}
       icon={<WgIcon />}
-      className="entry-form-dlg"
+      className="entry-form-dlg form-dialog-material"
       footer={
         <>
           {/* 提交中**不锁**「取消」：原型 `:2545` 的 ghost 钮无 disabled，且本仓此前四个弹窗锁、

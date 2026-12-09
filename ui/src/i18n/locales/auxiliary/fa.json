@@ -39,6 +39,7 @@
     "lightweight": "حالت سبک",
     "quit": "خروج از Polaris",
     "manageInMain": "مدیریت در پنجره اصلی…",
+    "autoRebuilt": "به‌طور خودکار بازسازی شد",
     "actionFailed": "«{{action}}» ناموفق بود: {{detail}}",
     "actionFailedDetail": "عملیات انجام نشد",
     "switchPending": "{{node}} ذخیره شد؛ تغییر اتصال در حال اعمال است",

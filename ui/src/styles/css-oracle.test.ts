@@ -285,8 +285,15 @@ describe('⑤ R5-08：`@layer` 与构建期注入的 Tailwind', () => {
 
   it('桌面链吃的是**构建产物**：`@import \'tailwindcss\'` 真展开了，产物里不剩构建期构造', async () => {
     const units = cssBundleUnits('src/main.tsx');
-    expect(units, '桌面进包单元不是 index.css 一份 —— 打包形状变了').toEqual(['src/styles/index.css']);
-    const built = await buildCssUnit(units[0]);
+    const indexUnit = 'src/styles/index.css';
+    // Exact static PostCSS inputs. Vite can extract shared chunks afterward;
+    // the desktop picker is still a real unit, not part of index.css's @imports.
+    expect(units, '桌面 PostCSS 输入单元的集合或静态遍历顺序改变了').toEqual([
+      'src/components/dialogs/rule-pick-dialog.css',
+      'src/components/backup-sensitive-warning.css',
+      indexUnit,
+    ]);
+    const built = await buildCssUnit(indexUnit);
     expect(built.length, 'Tailwind 那一大块没进来').toBeGreaterThan(100_000);
     expect(built, '产物里还剩 @import —— 管线没真跑').not.toMatch(/@import\b/);
     expect(built, 'Tailwind 的层没建起来').toContain('@layer theme, base, components, utilities');

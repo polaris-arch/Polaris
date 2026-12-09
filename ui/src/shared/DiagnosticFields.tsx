@@ -19,3 +19,8 @@ export function DiagnosticStatus({ tone = 'neutral', children }: {
 export function coreVerificationTone(state: string | null): 'ok' | 'warn' | 'err' | 'neutral' {
   return state === 'present' ? 'ok' : state === 'invalid' ? 'err' : state === 'absent' ? 'warn' : 'neutral';
 }
+
+/** Preserve producer line breaks without guessing the structure of free-form output. */
+export function DiagnosticDetail({ children }: { children: string }) {
+  return <pre className="diagnostic-detail" dir="auto">{children}</pre>;
+}

@@ -265,7 +265,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
               : tr('resCatalog.noMatch')}
         </p>
       ) : (
-        <div className="mr-sel-list" role="listbox" aria-label={tr('resCatalog.title')} aria-multiselectable>
+        <div className="mr-sel-list m-resource-catalog-list" role="listbox" aria-label={tr('resCatalog.title')} aria-multiselectable>
           {filtered.map((item) => {
             const status = catalogItemStatus(item, downloadedIds);
             const checked = sel.has(item.id) || status !== null;

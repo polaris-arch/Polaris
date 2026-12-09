@@ -41,7 +41,7 @@
  * 会静默取到该行**最后一个**声明的值（实测踩过，得到过一整张错误的对照表）。
  *
  * ── 射程边界 ────────────────────────────────────────────────────────────────
- * 基线只覆盖 Polaris 自有的五个样式文件在**根元素**上声明的自定义属性。
+ * 基线覆盖下方 CASCADE 的根级 token；App Policy 专属增量单独守导入及取值，不复制进移动端入口。
  * `@import 'tailwindcss'` 注入的 Tailwind theme 变量不在射程内（不是设计 token，移动端也不靠它对齐视觉）。
  * 后代选择器（`:root[data-theme="dark"] .toast{…}`）里的自定义属性同样不在射程内——它们不作用于根元素。
  */
@@ -59,6 +59,9 @@ const stripComments = (src: string) =>
 // ── 层叠链 ────────────────────────────────────────────────────────────────────
 /** 源序 = index.css 的 @import 顺序 + index.css 自身（自有规则在全部 @import 之后）。 */
 const CASCADE = ['./tokens.css', './components.css', './screens.css', './prototype.css', './index.css'] as const;
+const APP_POLICY_CSS = './app-policy-trigger.css';
+const APP_POLICY_TOKEN = '--app-policy-trigger-size';
+const DESKTOP_SHELL_ROOT = ':root:has(.win > .shell)';
 
 // ── CSS 走查（保留 @media 归属）───────────────────────────────────────────────
 type Rule = { file: string; sel: string; body: string; at: string[]; order: number };
@@ -166,27 +169,90 @@ function atRuleApplies(at: string[], env: Env): boolean {
   return true;
 }
 
+/** 只有括号、属性、引号和转义外面的逗号或组合符参与顶层切分。 */
+function scanSelector(selector: string): { top: number[]; ends: Map<number, number> } {
+  const top: number[] = [];
+  const ends = new Map<number, number>();
+  const opens: { ch: string; index: number }[] = [];
+  let quote = '';
+  for (let i = 0; i < selector.length; i++) {
+    const ch = selector[i];
+    if (ch === '\\') {
+      const hex = /^[0-9a-f]{1,6}(?:\r\n|[\t\n\f\r ])?/i.exec(selector.slice(i + 1));
+      if (i + 1 === selector.length) throw new Error('selector 的转义未结束：' + selector);
+      i += hex?.[0].length ?? 1;
+    } else if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(' || ch === '[') {
+      if (opens.length === 0) top.push(i);
+      opens.push({ ch, index: i });
+    } else if (ch === ')' || ch === ']') {
+      const open = opens.pop();
+      if (open?.ch !== (ch === ')' ? '(' : '[')) throw new Error('selector 的括号不配平：' + selector);
+      ends.set(open.index, i);
+    } else if (opens.length === 0) {
+      top.push(i);
+    }
+  }
+  if (quote || opens.length > 0) throw new Error('selector 的引号或括号未结束：' + selector);
+  return { top, ends };
+}
+
+function selectorArms(selector: string): string[] {
+  const commas = scanSelector(selector).top.filter((i) => selector[i] === ',');
+  const offsets = [-1, ...commas, selector.length];
+  const arms = offsets.slice(1).map((end, i) => selector.slice(offsets[i] + 1, end).trim());
+  if (arms.some((arm) => !arm)) throw new Error('selector 有空分支：' + selector);
+  return arms;
+}
+
+/** 只判定选择器主体的目标。未建模的可能根目标继续失败。 */
+function mayTargetRoot(selector: string): boolean {
+  const { top, ends } = scanSelector(selector);
+  if (top.some((i) => /[\s>+~]/.test(selector[i]) || selector.startsWith('||', i))) return false;
+  if (/^(?:html\b|\*|\||\[)/i.test(selector)) return true;
+  if (top.some((i) => /^:root\b/i.test(selector.slice(i)))) return true;
+
+  const positive = /^:(?:is|where|matches|any)\(/i;
+  const branchMayTargetRoot = (i: number, prefix: string): boolean => {
+    const open = i + prefix.length - 1;
+    return selectorArms(selector.slice(open + 1, ends.get(open)!)).some(mayTargetRoot);
+  };
+  // :is() / :where() 的分支可能把根当主体；:has() 参数里的根不是主体。
+  const first = positive.exec(selector);
+  if (first) return branchMayTargetRoot(0, first[0]);
+  if (selector.startsWith(':')) return true;
+  // 普通组件类/ID不记为根；明确把 :root 放进目标分支时仍报错。
+  return top.some((i) => {
+    const match = positive.exec(selector.slice(i));
+    return match !== null && branchMayTargetRoot(i, match[0]);
+  });
+}
+
 /** 解析某条腿上全部根级自定义属性的终值（特异性优先，同特异性取源序在后者）。 */
-function resolveLeg(env: Env, rules: readonly Rule[] = ALL_RULES): Record<string, string> {
+function resolveLeg(env: Env, rules: readonly Rule[] = ALL_RULES, desktopShell = false): Record<string, string> {
   const win: Record<string, { spec: number; order: number; val: string }> = {};
   for (const r of rules) {
     const d = declsOf(r.body);
     if (Object.keys(d).length === 0) continue;
-    if (!atRuleApplies(r.at, env)) continue;
     let spec = -1;
-    for (const part of r.sel.split(',').map((s) => s.trim())) {
-      // 后代/兄弟选择器不作用于根元素（`:root[data-theme="dark"] .toast` 之类），跳过。
-      if (/[ >+~]/.test(part)) continue;
+    for (const part of selectorArms(r.sel)) {
+      if (part === DESKTOP_SHELL_ROOT) {
+        // 仅在有 .win > .shell 的桌面样本成立；:root 加两枚 class，特异性为 (0,3,0)。
+        if (desktopShell) spec = Math.max(spec, 3);
+        continue;
+      }
       const c = parseRootCompound(part);
       if (!c) {
-        // 单复合、又声明了自定义属性、还认不出来 ⇒ 可能作用于根元素而被漏算。必须自曝，不能静默跳过。
-        if (/^(:root|html\b|\*|:where|:is)/.test(part))
-          throw new Error(`根级 token 选择器无法归类，解析器需要扩展：${r.file} "${part}"`);
-        continue; // `.foo{--x}` 之类：不是根元素，正常跳过。
+        if (mayTargetRoot(part))
+          throw new Error('根级 token 选择器无法归类，解析器需要扩展：' + r.file + ' ' + part);
+        continue;
       }
       if (c.eq.every((v) => env.theme === v) && c.ne.every((v) => env.theme !== v)) spec = Math.max(spec, c.spec);
     }
-    if (spec < 0) continue;
+    if (spec < 0 || !atRuleApplies(r.at, env)) continue;
     for (const [k, v] of Object.entries(d)) {
       const cur = win[k];
       if (!cur || spec > cur.spec || (spec === cur.spec && r.order >= cur.order)) win[k] = { spec, order: r.order, val: v };
@@ -335,16 +401,42 @@ const BASELINE: Record<string, Record<string, string>> = {
 describe('§6.3.5 第 1 条右半边：桌面 token 终值基线（四条腿逐值对拍）', () => {
   it('index.css 的 @import 序与解析器假设的层叠链一致（基线的前提，序一变整张表失真）', () => {
     const imports = [...stripComments(read('./index.css')).matchAll(/@import\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
-    // tailwindcss 是裸包名、fonts.css 只带一条 @font-face，两者都不在 CASCADE 里（射程边界见文件头）；
-    // 其余四个必须按 CASCADE 顺序出现，且中间不许插入别的 @import（整表 toEqual，不是子序列匹配）。
+    // 打包顺序整表对拍。组件专属增量不应被要求抄进移动端 tokens.resolved.css。
     expect(imports).toEqual([
       'tailwindcss',
       './fonts.css',
       './tokens.css',
       './components.css',
       './screens.css',
+      APP_POLICY_CSS,
       './prototype.css',
     ]);
+  });
+
+  it('App Policy 的额外根 token 保持单一来源，并由桌面和移动各自导入', () => {
+    const imports = [...stripComments(read('../mobile/screens/rules/rules-redesign.css'))
+      .matchAll(/@import\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    expect(imports).toEqual(['../../../styles/app-policy-trigger.css']);
+    const source = srcOf(APP_POLICY_CSS);
+    const sourceRules = rulesOf([source]);
+    const dedicated = { [APP_POLICY_TOKEN]: '9rem' };
+    const desktopRules = rulesOf(CASCADE.flatMap((file) => file === './prototype.css' ? [source, srcOf(file)] : [srcOf(file)]));
+    for (const [leg, env] of Object.entries(LEGS)) {
+      expect(resolveLeg(env, sourceRules)).toEqual(dedicated);
+      expect(resolveLeg(env, desktopRules)).toEqual({ ...BASELINE[leg], ...dedicated });
+      expect(entryLeg(leg)).not.toHaveProperty(APP_POLICY_TOKEN);
+    }
+  });
+
+  it('桌面 shell 条件只有自己的状态栏内边距，不覆盖共享根 token', () => {
+    for (const [leg, env] of Object.entries(LEGS)) {
+      expect(resolveLeg(env, ALL_RULES, true)).toEqual({ ...BASELINE[leg], '--statusbar-inset': 'var(--sp-2)' });
+    }
+    const affected = rulesOf([{
+      file: 'synthetic.css', css: ':root { --token: base; } ' + DESKTOP_SHELL_ROOT + ' { --token: shell; }',
+    }]);
+    expect(resolveLeg(LEGS[':root'], affected)).toEqual({ '--token': 'base' });
+    expect(resolveLeg(LEGS[':root'], affected, true)).toEqual({ '--token': 'shell' });
   });
 
   for (const [leg, env] of Object.entries(LEGS)) {
@@ -390,6 +482,39 @@ describe('§6.3.5 第 1 条右半边：桌面 token 终值基线（四条腿逐�
     expect(resolveLeg(LEGS[':root@prefers-color-scheme:dark'], mutTokens)['--bg'], '改了 tokens.css 的 @media 深色腿，跟随系统腿却没变 —— 那条腿的胜出关系没被解析对').toBe('212.308 39.394% 7.471%');
     expect(resolveLeg(LEGS[":root[data-theme='dark']"], mutTokens)['--bg'], '只改了 @media 腿，显式深色腿却跟着变了 —— @media 归属被拍平了').toBe('212.308 39.394% 6.471%');
     expect(resolveLeg(LEGS[':root'], mutTokens), '只改了深色腿，浅色基线却动了').toEqual(LIGHT);
+  });
+
+  it('只解析可能影响根级 token 的条件；未知根级条件仍失败', () => {
+    const sample = (selector: string) => rulesOf([{
+      file: 'synthetic.css',
+      css: `:root { --test-token: base; } @supports (color: red) { ${selector} { --test-token: override; } }`,
+    }]);
+    expect(resolveLeg(LEGS[':root'], sample('.dialog'))['--test-token']).toBe('base');
+    expect(() => resolveLeg(LEGS[':root'], sample(':root'))).toThrow('未建模的条件组');
+  });
+
+  it('嵌套逗号不会发明根分支，真正的根目标及未知条件仍失败', () => {
+    const env = LEGS[':root'];
+    const sample = (selector: string) => rulesOf([{
+      file: 'synthetic.css',
+      css: ':root { --token: keep; } @supports (color: red) { ' + selector + ' { --token: wrong; } }',
+    }]);
+    const escaped = '.dlg\\,name[x="a,b"]:is(.regular, :where(:has(#a, #b)))';
+    expect(selectorArms(escaped + ', :root')).toEqual([escaped, ':root']);
+    expect(resolveLeg(env, sample(':root .dlg:is(.regular, :where(:has(#a, #b)))'))).toEqual({ '--token': 'keep' });
+    expect(resolveLeg(env, sample(':is(.csel-menu, #s-apppolicy .mini-menu)'))).toEqual({ '--token': 'keep' });
+    expect(() => resolveLeg(env, sample(':root .dlg:is(.regular, :where(:has(#a, #b))), :root')))
+      .toThrow('未建模的条件组');
+    for (const selector of [
+      ':is(.dlg, :root)',
+      ':where(:is(.dlg, :root))',
+      'html[data-mode="x,y"]',
+      '.sample:is(.child, :root)',
+      ':root:has(.other > .shell)',
+    ]) {
+      expect(() => resolveLeg(env, sample(selector))).toThrow('根级 token 选择器无法归类');
+    }
+    expect(() => selectorArms(':root, :is(.dlg, .other')).toThrow('未结束');
   });
 
   it('浅色语义色与各 CSS 入口使用同一候选色', () => {

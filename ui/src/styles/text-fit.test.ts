@@ -159,6 +159,7 @@
  * 改窄某个容器、加一条导航项、加一个语种、加一条长翻译，都会让本门转红。
  */
 import { describe, it, expect } from 'vitest';
+import { list as cssList } from 'postcss';
 import {
   UNCONDITIONAL,
   context,
@@ -447,6 +448,7 @@ const CSS_FILES = [
   '../mobile/screens/rules/rules-redesign.css',
   '../mobile/connections/connections.css',
   '../mobile/connections/connections-redesign.css',
+  '../mobile/connections/log-actions.css',
   '../mobile/settings/settings.css',
   /* 表单宿主（2026-09-06 批 2）。它不属于任何一屏 —— 由 `MobileApp` 挂在外壳之外，
      节点屏与首页都开得动它，故与五屏并列登记一条。 */
@@ -580,6 +582,7 @@ const CHAIN_OF: Readonly<Record<CssFile, CtxName>> = {
   '../mobile/screens/rules/rules-redesign.css': 'mobile',
   '../mobile/connections/connections.css': 'mobile',
   '../mobile/connections/connections-redesign.css': 'mobile',
+  '../mobile/connections/log-actions.css': 'mobile',
   '../mobile/settings/settings.css': 'mobile',
   '../mobile/forms/forms.css': 'mobile',
 };
@@ -1324,12 +1327,16 @@ describe('移动端与桌面 CSS 选择器隔离', () => {
   it('动画帧不当成文档选择器，普通同名元素规则仍保留', () => {
     expect(withoutKeyframes('@keyframes spin { from {opacity:0} to {opacity:1} } to {color:red}')).toBe(' to {color:red}');
   });
+  it('伪类参数里的逗号不拆成独立文档选择器', () => {
+    expect(cssList.comma('.a:not(.danger,:disabled), .b[data-label="a,b"]'))
+      .toEqual(['.a:not(.danger,:disabled)', '.b[data-label="a,b"]']);
+  });
   it('两条层叠链只共享根和文档选择器', () => {
     const selectors = (files: readonly CssFile[]) => {
       const out = new Set<string>();
       for (const file of files)
         for (const rule of withoutKeyframes(SRC.get(file)!).matchAll(/([^{}]+)\{([^{}]*)\}/g))
-          for (const selector of rule[1].split(';').pop()!.split(',')) out.add(selector.trim().replace(/\s+/g, ' '));
+          for (const selector of cssList.comma(rule[1].split(';').pop()!)) out.add(selector.trim().replace(/\s+/g, ' '));
       return out;
     };
     const desktop = selectors(['./components.css', './screens.css', './prototype.css', './index.css', '../tray/tray-overlay.css']);
@@ -2283,6 +2290,7 @@ function segment(src: string, from: string, to: string, what: string): string {
 // ── S14 移动端「节点」屏：几何链 ────────────────────────────────────────────────────────
 
 const NODES_CSS = '../mobile/nodes/nodes.css' as const;
+const FORMS_CSS = '../mobile/forms/forms.css' as const;
 const nodesView = () => src('../mobile/nodes/NodesScreenView.tsx');
 
 const mnActPadX = padX(resolveShell(decl(NODES_CSS, '.mn-act', 'padding'))); // 0 var(--sp-2) → 16
@@ -2307,9 +2315,18 @@ const MN_BATCH_TRACK = M_PAGE_CONTENT - mnBatchBorderX - mnBatchPadX;
 const mnListBorderX = borderX(NODES_CSS, '.mn-list');
 const mnStateInset = 3;
 const mnRowGap = px(resolveShell(decl(NODES_CSS, '.mn-row', 'column-gap'))); // var(--sp-1) = 4
-const mnRowMoreW = px(resolveShell(decl(REDESIGN_CSS, '.mn-row-more', 'width'))) * 2; // i + more: worst-case two 44px actions
+// NodeRow mounts two different shared actions in its widest state. Read both
+// actual hit widths; a later change to only the info or only the ellipsis must affect the budget.
+const mnRowActionW = (value: string) => {
+  // --mobile-tap is defined on the measured mobile root; use it, not the standalone fallback.
+  const width = resolveShell(value.replace(/var\(\s*(--mobile-tap)\s*,\s*[^()]+\)/g, 'var($1)')).trim();
+  if (!/^\d+(?:\.\d+)?px$/.test(width)) throw new Error(`节点行尾动作宽度不是可结算的 CSS 长度：${width}`);
+  return px(width);
+};
+const mnRowMoreW = mnRowActionW(decl(REDESIGN_CSS, '.m-row-more', 'inline-size'));
+const mnRowInfoW = mnRowActionW(decl(FORMS_CSS, '.m-info-trigger', 'width'));
 const mnRowMainPadX = px(resolveShell(decl(NODES_CSS, '.mn-row-main', 'padding-left'))) * 2; // horizontal 10px*2
-const MN_ROW_MAIN = M_PAGE_CONTENT - mnListBorderX - mnStateInset - mnRowGap - mnRowMoreW - mnRowMainPadX;
+const MN_ROW_MAIN = M_PAGE_CONTENT - mnListBorderX - mnStateInset - mnRowGap - mnRowMoreW - mnRowInfoW - mnRowMainPadX;
 
 /** 行内角标（`.mn-pills` 是 flex-wrap ⇒ 单颗角标最宽可占满整条行主体）。 */
 const mnPillPadX = padX(decl(NODES_CSS, '.mn-pill', 'padding')); // 2px 6px → 12
@@ -2319,7 +2336,7 @@ const MN_PILL_AVAIL = MN_ROW_MAIN - mnPillPadX - mnPillBorderX;
 
 /** 页头是图标按钮，其译文只提供可访问名称。 */
 const mnHeadActionLabels = () => grepAll(
-  segment(nodesView(), 'const allSpeedAction', 'const toolbarActions', '节点主操作'),
+  segment(nodesView(), 'const allSpeedAction', 'const groupSpeedAction', '节点主操作'),
   /(?:aria-label|label)=\{t\('([\w.]+)'\)\}/g,
   '页头图标的可访问名称',
 ).map((match) => match[1]);
@@ -2374,9 +2391,14 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
     expect(head, '节点主操作与测速分组必须提供独立的可访问名称').toEqual([
       'nodes.testAll',
       'nodes.add',
-      'nodes.speedScope.label',
     ]);
-    for (const key of [...head, 'nodes.speedScope.groupAction', 'nodes.speedScope.selectionAction', 'nodes.speedScope.group', 'nodes.speedScope.selection'])
+    const scopedSpeed = [...segment(nodesView(), 'const groupSpeedAction', 'const locateAction', '节点分组／当前测速')
+      .matchAll(/'(nodes\.speedScope\.[a-zA-Z]+)'/g)].map((match) => match[1]);
+    expect(scopedSpeed).toEqual([
+      'nodes.speedScope.selectionAction', 'nodes.speedScope.groupAction',
+      'nodes.speedScope.selection', 'nodes.speedScope.group',
+    ]);
+    for (const key of [...head, ...scopedSpeed])
       for (const loc of LOCALES)
         expect(DICT[loc][key]?.trim(), `${loc} 缺少可访问名称 ${key}`).toBeTruthy();
     expect(batch, '批量条的文案变了 —— 轨道预算要重推').toEqual([
@@ -2551,7 +2573,6 @@ const MR_PILL_KEYS_RULE = [
   'rules.dnsActionPredefined',
   'home.stagedOnlyBadge',
   'mobileMeshRouteEvidence.possibleRuleOverlap',
-  'rules.resourceMissing',
   'rules.targetMissing',
   // 角标⑤「生效网络」的静态那一档（场景已删除）。另一档 `rules.networkProfile.badge`（「仅 {{name}}」）
   // 插的是**场景名**（运行期用户数据），属文件头「射程之外 b.」，不测 —— 登记在下面的运行期插值集里。
@@ -2738,7 +2759,6 @@ describe('S15 移动端「规则」屏（compact 390px 参考视口，五语种�
 // ── S16 移动端「连接」屏：几何链 ────────────────────────────────────────────────────────
 
 const CONN_CSS = '../mobile/connections/connections.css' as const;
-const FORMS_CSS = '../mobile/forms/forms.css' as const;
 const connView = () => src('../mobile/connections/ConnectionsView.tsx');
 
 /**
@@ -2959,6 +2979,47 @@ describe('S16 移动端「连接」屏（compact 390px 参考视口，五语种�
     expect(worstLines, '卡头标题行数超出预算').toBeLessThanOrEqual(MC_CARD_H_MAX_LINES);
     expect(overWord, '卡头标题里有词比剩下那一截还宽 —— 会画到尾件下面').toEqual([]);
     expect(overLines.length, `概览卡头标题行数超预算：\n${fmt(overLines)}`).toBe(0);
+  });
+});
+
+// Logs use the same mobile Actions sheet, with three equal, wrapping text tabs.
+describe('S16 日志操作卡（compact 390px 参考视口，五语种）', () => {
+  it('观察、诊断、输出三段 × 5 语种：按真实三轨和间距不截字', () => {
+    const file = '../mobile/connections/log-actions.css';
+    const tabList = '.mc .mc-log-actions > .mc-seg';
+    const tab = tabList + ' > .mc-seg-item';
+    const layer = '../mobile/connections/connections-redesign.css';
+    const keys = keysOf(segment(src('../mobile/connections/LogActions.tsx'),
+      'const tabs = [', 'satisfies Array', '日志操作卡标签'), '日志操作卡标签');
+    expect(keys).toEqual([
+      'mobileConnections.logs.viewTab', 'logs.dock.diagnostics', 'mobileConnections.logs.outputTab',
+    ]);
+    expect(decl(file, tabList, 'inline-size')).toBe('100%');
+    expect(decl(file, tab, 'flex-basis')).toBe('0');
+    expect(decl(file, tab, 'flex-grow')).toBe('1');
+    expect(decl(file, tab, 'min-inline-size')).toBe('0');
+    // At compact 390 the sheet spans the viewport; base padding uses --page-inset.
+    const tabGap = px(resolveShell(decl(layer, '.mc .mc-seg', 'column-gap')));
+    const tabPad = (['padding-left', 'padding-right'] as const)
+      .reduce((sum, side) => sum + px(resolveShell(decl(file, tab, side))), 0);
+    const available = (M_PAGE_CONTENT - (keys.length - 1) * tabGap) / keys.length - tabPad;
+    expect(available).toBeGreaterThan(0);
+    const slot: Box = {
+      where: 'S16 日志操作卡标签', avail: available, maxLines: 2, wrap: wraps([tab]),
+      breakAnywhere: breaksAnywhere([tab]), type: { fontSize: remPx(decl(layer, '.mc .mc-seg-item', 'font-size')) },
+    };
+    expect(slot.wrap).toBe(true);
+    expect(slot.breakAnywhere).toBe(true);
+    expect(clips([tab])).toBe(false);
+    const over: Over[] = [];
+    for (const locale of LOCALES)
+      for (const key of keys) {
+        // This new slot's existing Russian output label wraps to two lines in the
+        // real 390px Chromium view; the conservative font envelope counts three.
+        const maxLines = locale === 'ru' && key === 'mobileConnections.logs.outputTab' ? 3 : slot.maxLines;
+        check(over, { ...slot, maxLines }, locale, key, DICT[locale][key]);
+      }
+    expect(over, fmt(over)).toEqual([]);
   });
 });
 

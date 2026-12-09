@@ -65,6 +65,7 @@ if (mode==='mobile') {
   await import('/src/mobile/theme.css');
   await import('/src/mobile/mobile.css');
   const { MobileRulesScreen } = await import('/src/mobile/screens/rules/RulesScreen');
+  await import('/src/mobile/redesign.css');
   root.render(<MobileRulesScreen/>);
 } else {
   root.render(mode==='dialog'?dialog('n1-dialog'):mode==='home'?<MobileHomeScreen/>:mode==='connections'?<MobileConnectionsScreen/>:<RulesScreen plane={plane}/>);

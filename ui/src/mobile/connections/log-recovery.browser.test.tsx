@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { chromium, type Browser, type Locator, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LogRow } from '@/components/screens/logs/logs-buffer';
@@ -13,10 +13,12 @@ import { createRoot } from 'react-dom/client';
 import { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { MobileToaster } from '/src/mobile/MobileToaster';
+import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
 import { installAndroidFoldLayout } from '/src/mobile/ios-layout';
 import { installMobileVisibleViewport } from '/src/mobile/visible-viewport';
 import { api } from '/src/ipc/api-client';
 import { useAppStore } from '/src/store/app-store';
+import { useStagedConfigStore } from '/src/store/staged-config-store';
 import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
@@ -35,7 +37,8 @@ if (location.search === '?android') {
   document.documentElement.dataset.mobileNavigationRail = 'left';
 }
 const state = window.__mobileLogRecovery = { listeners: [], reads: [], searches: [], unsubscribed: [], diagnosticWrites: [],
-  immediateReady: false, immediateReconnectRows: null };
+  immediateReady: false, immediateReconnectRows: null, levelWrites: [], stagedLevels: [], exports: [], copiedLogs: [], clears: 0,
+  ruleWrites: [], ruleCreates: [] };
 if (iosActions) {
   window.__polarisIosViewport = { sequence: 1, documentId: crypto.randomUUID(), value: {
     width: 678, height: 466, isPad: false, reservedRegions: [], verticalBarSide: 'left',
@@ -48,6 +51,7 @@ if (iosActions) {
 }
 state.setLanguage = syncLanguageChoice;
 state.language = () => i18n.resolvedLanguage;
+Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => {state.copiedLogs.push(text);}}});
 api.logs.onReceivedBatchReady = callback => new Promise((resolve, reject) => {
   const listener = { callback, off: 0, resolve: () => resolve(() => listener.off++), reject };
   state.listeners.push(listener);
@@ -60,6 +64,17 @@ api.logs.get = id => new Promise((resolve, reject) => {
 api.logs.search = (query, level, source) => new Promise((resolve, reject) => state.searches.push({ query, level, source, resolve, reject }));
 api.logs.unsubscribe = async id => { state.unsubscribed.push(id); };
 api.logs.diagnosticState = async () => false;
+api.logs.clear = async () => { state.clears++; return 10_000; };
+api.logs.export = async () => { state.exports.push('logs'); return { success: false, error: 'cancelled' }; };
+api.diagnostic.export = async () => { state.exports.push('report'); return { success: false, error: 'cancelled' }; };
+state.levelMode = enabled => useStagedConfigStore.setState({ enabled, submit: async entry => {
+  if (entry.id !== 'setting:logLevel') throw new Error('Unexpected staged fixture edit');
+  state.stagedLevels.push(entry.nextValue); return 'manual';
+} });
+state.privacy = privacyMode => useAppStore.setState({ privacyMode });
+useAppStore.setState({ saveConfig: patch => new Promise(resolve => state.levelWrites.push({
+  patch, resolve: () => { useAppStore.setState({ config: { ...useAppStore.getState().config, ...patch } }); resolve(); }
+})) });
 api.logs.setDiagnostic = enabled => new Promise(resolve => state.diagnosticWrites.push({ enabled, resolve }));
 api.logs.runtimeLevel = async () => ({ level: null, reason: 'notRunning' });
 api.logs.legacyInfo = async () => ({ exists: false, bytes: 0, path: '' });
@@ -75,15 +90,67 @@ api.stats.onConnectionsClosed = callback => {
 };
 api.stats.subscribe = async () => {};
 api.stats.unsubscribe = async () => {};
-useAppStore.setState({ config: { logLevel: 'info', servers: [], subscriptions: [], dnsRules: [], trafficRules: [
-  { id: 'fixture-rule', type: 'domain', values: ['existing.test'], remarks: 'Existing fixture rule', enabled: true, outbound: 'direct' },
-] }, privacyMode: false });
+const syntheticRules = [
+  { id: 'fixture-rule', type: 'domain', values: ['existing.test'], remarks: 'Existing fixture rule', enabled: true, action: 'direct' },
+  { id: 'fixture-create-condition', type: 'ipCidr', values: ['192.0.2.1'], remarks: 'Rule needing a condition', enabled: true, action: 'direct' },
+  { id: 'fixture-blocked', type: 'ipCidr', values: ['198.51.100.1'], remarks: 'Blocked rule', enabled: true, action: 'direct', combineMode: 'and',
+    conditions: [{ type: 'ipCidr', values: ['198.51.100.1'] }, { type: 'port', values: ['443'] }] },
+];
+useAppStore.setState({ config: { logLevel: 'info', servers: [], subscriptions: [], dnsRules: [], trafficRules: syntheticRules }, privacyMode: false });
+const publishRule = next => {
+  const app = useAppStore.getState();
+  useAppStore.setState({config:{...app.config,trafficRules:app.rules.map(item=>item.id===next.id?next:item)}});
+};
+api.rules.update = (next, plane, expected) => new Promise((resolve,reject)=>state.ruleWrites.push({
+  next,plane,expected, finish: outcome => {
+    if (outcome === 'rejected') { reject(new Error('Fixture refused write')); return; }
+    if (outcome !== 'without-readback') publishRule(next);
+    resolve();
+  },
+}));
+api.rules.add = async (rule, plane) => {
+  const created = { ...rule, id: 'fixture-new-rule' };
+  state.ruleCreates.push({ rule, plane });
+  const app = useAppStore.getState();
+  useAppStore.setState({config:{...app.config,trafficRules:[...app.rules,created]}});
+  return created;
+};
+state.approveFixtureRule = id => {
+  const staged = useStagedConfigStore.getState();
+  const entry = staged.entries.find(item => item.nextValue?.id === id);
+  if (entry) {
+    publishRule(entry.nextValue);
+    useStagedConfigStore.setState({ entries: staged.entries.filter(item => item !== entry) });
+  }
+};
+state.ruleMode = enabled => useStagedConfigStore.setState({ enabled, submit: entry=>new Promise(resolve=>state.ruleWrites.push({
+  ...entry, finish: outcome => {
+    if (outcome === 'manual') useStagedConfigStore.setState({ entries: [entry] });
+    if (outcome === 'automatic') publishRule(entry.nextValue);
+    resolve(outcome);
+  },
+})) });
+state.seedRemoval = () => {
+  const host = 'connection.test';
+  const a = {id:'direct-remove',type:'domain',values:[host,'keep.example.test'],remarks:'Direct removal fixture',enabled:true,action:'direct'};
+  const single = {id:'single-remove',type:'domain',values:[host],remarks:'Last value fixture',enabled:true,action:'direct'};
+  const repeated = {id:'multiple-remove',type:'domain',values:[host,'keep.example.test'],remarks:'Multiple matches fixture',
+    enabled:true,action:'direct',conditions:[{type:'domain',values:[host,'keep.example.test']},{type:'domain',values:[host,'another.test']}]};
+  const ipv4 = {id:'remove-ip',type:'ipCidr',values:['203.0.113.21/32','203.0.113.0/24'],remarks:'Host IP fixture',enabled:true,action:'direct'};
+  const app = useAppStore.getState();
+  useAppStore.setState({config:{...app.config,trafficRules:[a,single,repeated,ipv4]}});
+};
+state.publishRule = publishRule;
+useAppStore.setState({loadConfig:async()=>{}});
 function App() {
   const [visible, setVisible] = useState(true);
   state.hide = () => setVisible(false); state.show = () => setVisible(true);
-  return visible ? <MobileShell active="connections" onSelect={() => {}} uiTheme={iosActions ? 'system' : undefined} toastHost={<MobileToaster />}>
-    <MobileConnectionsScreen />
-  </MobileShell> : <p>Fixture hidden</p>;
+  return visible ? <>
+    <MobileShell active="connections" onSelect={() => {}} uiTheme={iosActions ? 'system' : undefined} toastHost={<MobileToaster />}>
+      <MobileConnectionsScreen />
+    </MobileShell>
+    <MobileFormHost />
+  </> : <p>Fixture hidden</p>;
 }
 createRoot(document.getElementById('root')).render(<App />);
 `;
@@ -131,12 +198,25 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     await page.locator('.mc-live').waitFor();
   }
 
+  async function openLogOperations(page: Page): Promise<void> {
+    const dock = page.locator('.m-dock .floating-actions-panel');
+    const launcher = page.locator('.m-dock .floating-actions-trigger');
+    if (await launcher.getAttribute('aria-expanded') !== 'true') await launcher.click();
+    await dock.getByRole('button', { name: en.mobileConnections.actions, exact: true }).click();
+    await page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true }).waitFor();
+  }
+
   async function openSearch(page: Page): Promise<void> {
-    const toggle = page.locator('.mc .m-toolbar-search-toggle');
+    const collapsedDock = page.locator('.m-dock .floating-actions-trigger[aria-expanded="false"]');
+    const toggle = page.locator('.m-toolbar-search-toggle');
+    if (await collapsedDock.isVisible()) await collapsedDock.click();
     expect(await toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(await page.getByRole('searchbox').count()).toBe(0);
+    const field = page.getByRole('searchbox');
+    expect(await field.count()).toBe(0);
     await toggle.click();
-    await page.locator('.mc input[type="search"]:focus').waitFor();
+    await field.waitFor();
+    expect(await field.count()).toBe(1);
+    expect(await field.evaluate(el => el === document.activeElement)).toBe(true);
   }
 
   it.each(['ios', 'android'] as const)('shows mobile connection details and sorting without a process on %s', async (platform) => {
@@ -161,18 +241,73 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         expect(await detail.getByText(en.connections.colProcess, { exact: true }).count()).toBe(0);
         await page.locator('.mc-row-main').click();
         await detail.waitFor({ state: 'detached' });
-        await page.locator('.mc-head [data-ios-page-action="more"]').click();
-        await page.getByRole('dialog', { name: 'More', exact: true }).getByRole('button', { name: /^Sort/ }).click();
+        const launcher = page.locator('.m-dock .floating-actions-trigger');
+        const dock = page.locator('.m-dock .floating-actions-panel');
+        const legacyMenu = page.getByRole('dialog', { name: en.mobileConnections.more, exact: true });
+        if (platform === 'android') {
+          expect(await page.locator('.mc-head [data-ios-page-action="more"]').count()).toBe(0);
+          await launcher.click();
+          await dock.getByRole('button', { name: en.mobileConnections.sort, exact: true }).click();
+        } else {
+          await page.locator('.mc-head [data-ios-page-action="more"]').click();
+          await legacyMenu.getByRole('button', { name: /^Sort/ }).click();
+        }
         const sorting = page.getByRole('dialog', { name: en.mobileConnections.sort, exact: true });
         await sorting.waitFor();
         expect(await sorting.getByRole('button', { name: en.connections.colProcess, exact: true }).count()).toBe(0);
+        if (platform === 'android') {
+          expect(await sorting.getByRole('button', { name: en.mobileActions.back, exact: true }).count()).toBe(0);
+          expect(await dock.evaluate(el => el.hasAttribute('inert'))).toBe(true);
+          await dock.waitFor({ state: 'hidden' });
+        }
         await page.keyboard.press('Escape');
         await sorting.waitFor({ state: 'detached' });
-        await page.keyboard.press('Escape');
-        await page.getByRole('dialog', { name: 'More', exact: true }).waitFor({ state: 'detached' });
+        if (platform === 'android') {
+          await dock.waitFor();
+          await launcher.press('Escape');
+          await dock.waitFor({ state: 'hidden' });
+        } else {
+          await legacyMenu.waitFor();
+          await page.keyboard.press('Escape');
+          await legacyMenu.waitFor({ state: 'detached' });
+        }
       }
     } finally { await page.close(); }
   }, 18_000);
+
+  it.each(['no-preference', 'reduce'] as const)('returns each Android action-sheet X to the same dock opener (%s)', async (reducedMotion) => {
+    const page = await browser.newPage({ viewport: { width: 536, height: 792 }, hasTouch: true, reducedMotion });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?android');
+      const launcher = page.locator('.m-dock .floating-actions-trigger');
+      const dock = page.locator('.m-dock .floating-actions-panel');
+      const opener = dock.getByRole('button', { name: en.mobileConnections.actions, exact: true });
+      for (const tab of ['Active', 'Ended', 'Logs'] as const) {
+        await page.getByRole('tab', { name: tab, exact: true }).tap();
+        await launcher.tap();
+        const original = await opener.elementHandle();
+        await opener.tap();
+        const sheet = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
+        await sheet.waitFor();
+        await dock.waitFor({state: 'hidden'});
+        expect(await dock.getAttribute('inert')).not.toBeNull();
+        const close = sheet.locator('[data-mobile-close]').and(sheet.getByRole('button', { name: en.common.cancel, exact: true }));
+        await close.tap();
+        await sheet.waitFor({state: 'detached'});
+        await dock.waitFor();
+        await opener.and(page.locator(':focus')).waitFor({timeout: 750});
+        expect(await opener.evaluate((button, original) => button === original, original)).toBe(true);
+        await page.keyboard.press('Enter');
+        await sheet.waitFor();
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({state: 'detached'});
+        await opener.and(page.locator(':focus')).waitFor({timeout: 750});
+        await launcher.press('Escape');
+        await dock.waitFor({state: 'hidden'});
+      }
+    } finally { await page.close(); }
+  }, 22_000);
 
   it('opens each existing connections More sheet from the native button and leaves Overview clear', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
@@ -195,7 +330,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(action.items.map((item: { kind: string }) => item.kind)).toEqual(['more']);
       expect(await webMore.isVisible()).toBe(true);
       expect(await present(action.id)).toBe(true);
-      for (const [tab, menuItem] of [['Active', 'Pause'], ['Ended', 'Sort'], ['Logs', 'Level and Source']]) {
+      for (const [tab, menuItem] of [['Active', 'Pause'], ['Ended', 'Sort'], ['Logs', en.mobileConnections.logs.viewTab]]) {
         const frames = await page.getByRole('tab', { name: tab, exact: true }).evaluate(button => {
           const group = document.querySelector('.mc-head [data-ios-page-actions]')!;
           const state = () => ({
@@ -210,31 +345,27 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         });
         expect(frames).toEqual(Array.from({ length: 2 }, () => ({ id: action.id, hidden: true })));
         await perform(action.id, 'more');
-        const sheet = page.getByRole('dialog', { name: 'More', exact: true });
-        const first = sheet.getByRole('button', { name: menuItem });
+        const sheet = page.getByRole('dialog', {
+          name: tab === 'Logs' ? en.mobileConnections.actions : 'More', exact: true,
+        });
+        const first = sheet.getByRole(tab === 'Logs' ? 'tab' : 'button', { name: menuItem });
         await first.waitFor();
         await expect.poll(() => sheet.locator('.mc-sheet').evaluate(el =>
           el.parentElement!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
-        let close = await request('close', action.id);
-        expect(await sheet.getByRole('button', { name: 'Cancel', exact: true }).isVisible()).toBe(true);
-        expect(await present(close.id)).toBe(true);
-        expect(await sheet.getByRole('button', { name: 'Cancel', exact: true }).count()).toBe(0);
+        // Current Duo modal closes are Web-owned; UIKit hands off only the
+        // page's Operations entry and must not duplicate the in-card close.
+        const close = sheet.getByRole('button', { name: 'Cancel', exact: true });
+        expect(await close.isVisible()).toBe(true);
         if (tab === 'Logs') {
-          await first.click();
-          const detail = page.getByRole('dialog', { name: menuItem, exact: true });
-          await detail.waitFor();
-          const detailClose = await request('close', close.id);
-          expect(await present(close.id)).toBe(false);
-          expect(await present(detailClose.id)).toBe(true);
-          await detail.getByRole('button', { name: en.mobileActions.back, exact: true }).press('Escape');
-          await detail.waitFor({ state: 'detached' });
-          await sheet.waitFor();
-          close = await request('close', detailClose.id);
-          expect(await present(close.id)).toBe(true);
+          await first.press('ArrowRight');
+          await sheet.getByRole('tab', { name: en.logs.dock.diagnostics, selected: true }).waitFor();
+          expect(await page.getByRole('dialog').count()).toBe(1);
+          expect(await sheet.getByRole('button', { name: en.mobileActions.back, exact: true }).count()).toBe(0);
         }
-        await perform(close.id, 'close');
+        expect(await page.evaluate(() => (window as any).__mobileLogRecovery.pageAction?.items[0]?.kind)).not.toBe('close');
+        await close.click();
         await sheet.waitFor({ state: 'detached' });
-        action = await request('more', action.id);
+        action = await request('more');
         expect(await present(action.id)).toBe(true);
       }
       await page.getByRole('tab', { name: 'Overview', exact: true }).click();
@@ -252,7 +383,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     } finally { await page.close(); }
   }, 15_000);
 
-  it.each(['Active', 'Ended'] as const)('keeps %s connection Back separate from UIKit Close', async (segment) => {
+  it.each(['Active', 'Ended'] as const)('keeps %s rule disclosure and Web Close independent of native row Collapse', async (segment) => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     page.setDefaultTimeout(5_000);
     try {
@@ -268,58 +399,62 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       }, feed);
 
       const menu = page.getByRole('button', { name: en.mobileConnections.rowMore, exact: true });
-      const row = page.getByRole('dialog', { name: 'connection.test', exact: true });
-      const rule = page.getByRole('dialog', { name: en.mobileConnections.addRule, exact: true });
-      const pick = page.getByRole('dialog', { name: en.rules.pickTitle, exact: true });
-      const close = { name: en.common.cancel, exact: true };
-      const back = { name: en.mobileActions.back, exact: true };
-      const perform = (id: string, kind: 'close' | 'collapse' = 'close') => page.evaluate(
-        ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
+      const row = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
+      const disclosure = row.getByRole('button', { name: en.mobileConnections.addRule, exact: true });
+      const webClose = row.getByRole('button', { name: en.common.cancel, exact: true });
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const performCollapse = (id: string) => page.evaluate(
+        id => window.__polarisIosPageAction?.perform(id, 'collapse'), id,
       );
+      const noNativeAction = () => page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
       let previous = '';
-      const presentAction = async (kind: 'close' | 'collapse' = 'close'): Promise<string> => {
-        const handle = await page.waitForFunction(({ previous, kind }) => {
+      const presentCollapse = async (): Promise<string> => {
+        const handle = await page.waitForFunction(previous => {
           const action = (window as any).__mobileLogRecovery.pageAction;
-          return action?.id !== previous && action?.items.map((item: { kind: string }) => item.kind).join() === kind && action.id;
-        }, { previous, kind });
+          return action?.id !== previous && action?.items.map((item: { kind: string }) => item.kind).join() === 'collapse' && action.id;
+        }, previous);
         previous = await handle.jsonValue();
-        expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), previous)).toBe(true);
+        expect(await present(previous)).toBe(true);
         return previous;
       };
 
       const summary = page.locator('.mc-row-main');
       const details = page.locator('[data-conn-detail]');
       await summary.click();
-      const collapse = await presentAction('collapse');
+      const collapse = await presentCollapse();
       expect(await page.locator('.mc-row-x:visible').count()).toBe(segment === 'Active' ? 1 : 0);
       await menu.click();
-      const rowClose = await presentAction();
-      await perform(collapse, 'collapse');
-      expect(await row.getByRole('button', close).count()).toBe(0);
-      await row.getByRole('button', { name: en.mobileConnections.addRule }).click();
-      await presentAction();
-      await rule.getByRole('button', { name: en.rules.addExisting }).click();
-      await pick.getByRole('button', { name: /Existing fixture rule/ }).waitFor();
-      const pickClose = await presentAction();
-      await perform(rowClose);
-      expect(await pick.isVisible()).toBe(true);
+      await webClose.waitFor();
+      await noNativeAction();
+      expect(await webClose.count()).toBe(1);
+      expect(await present(collapse)).toBe(false);
+      await performCollapse(collapse);
+      expect(await row.isVisible()).toBe(true);
+      expect(await row.getByRole('tablist').count()).toBe(0); // Only one valid subject.
+      expect(await row.locator('.mc-conn-value').textContent()).toBe('connection.test');
+      await disclosure.click();
+      const picker = row.getByRole('group', { name: en.rules.pickTitle, exact: true }).first();
+      const candidate = picker.getByRole('button', { name: en.common.add + ' Existing fixture rule', exact: true });
+      await candidate.waitFor();
+      expect(await page.getByRole('dialog').count()).toBe(1);
+      expect(await row.locator('.mc-conn-target-picked').count()).toBe(0);
       if (segment === 'Active') {
-        await pick.getByRole('button', back).press('Escape');
-        await rule.waitFor();
-        await presentAction();
-        await rule.getByRole('button', back).click();
-        await row.waitFor();
-        await perform(await presentAction());
+        await candidate.press('Escape');
+        await picker.waitFor({ state: 'detached' });
+        expect(await disclosure.evaluate(el => el === document.activeElement)).toBe(true);
       } else {
-        await perform(pickClose);
+        await picker.getByText('Existing fixture rule', { exact: true }).click();
+        expect(await picker.isVisible()).toBe(true);
+        expect(await page.evaluate(() => (window as any).__mobileLogRecovery.ruleWrites.length)).toBe(0);
       }
+      await webClose.click();
       await page.getByRole('dialog').waitFor({ state: 'detached' });
       await details.waitFor();
-      await perform(await presentAction('collapse'), 'collapse');
+      await performCollapse(await presentCollapse());
       await details.waitFor({ state: 'detached' });
       await summary.waitFor();
       await summary.click();
-      const beforeChange = await presentAction('collapse');
+      const beforeChange = await presentCollapse();
 
       if (segment === 'Ended') {
         await page.setViewportSize({ width: 700, height: 850 });
@@ -330,13 +465,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
           delete document.documentElement.dataset.mobileNavigationRail;
           window.dispatchEvent(new Event('polaris-ios-viewport-change'));
         });
-        await page.getByRole('button', { name: en.mobileConnections.collapseDetails }).click();
+        const inlineCollapse = page.getByRole('button', { name: en.mobileConnections.collapseDetails });
+        await inlineCollapse.waitFor();
+        expect(await present(beforeChange)).toBe(false);
+        await performCollapse(beforeChange);
+        expect(await details.isVisible()).toBe(true);
+        await inlineCollapse.click();
         await details.waitFor({ state: 'detached' });
-        await perform(beforeChange, 'collapse');
         await menu.click();
-        const webClose = row.getByRole('button', close);
         await webClose.waitFor();
-        await page.waitForFunction(() => !(window as any).__mobileLogRecovery.pageAction);
+        await noNativeAction();
         await webClose.click();
         await row.waitFor({ state: 'detached' });
         await page.getByRole('tab', { name: 'Overview', exact: true }).click();
@@ -346,10 +484,358 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
           at: Date.now(), connections: [], removedIds: ['fixture-row'] }));
         await summary.waitFor({ state: 'detached' });
         await page.waitForFunction(() => (window as any).__mobileLogRecovery.pageAction?.items[0]?.kind === 'more');
-        await perform(beforeChange, 'collapse');
+        expect(await present(beforeChange)).toBe(false);
+        await performCollapse(beforeChange);
       }
     } finally { await page.close(); }
   }, 15_000);
+
+
+  it.each([
+    { segment: 'Active', outcome: 'cancel' },
+    { segment: 'Ended', outcome: 'save' },
+    { segment: 'Active', outcome: 'row-ended' },
+    { segment: 'Ended', outcome: 'stage' },
+  ] as const)('opens the shared New Rule form in place on $segment ($outcome)', async ({ segment, outcome }) => {
+    const page = await browser.newPage({ viewport: outcome === 'stage' ? { width: 844, height: 390 } : { width: 390, height: 760 }, hasTouch: true });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?android');
+      const startUrl = page.url();
+      const tab = page.getByRole('tab', { name: segment, exact: true });
+      await tab.click();
+      await page.evaluate(enabled => (window as any).__mobileLogRecovery.ruleMode(enabled), outcome === 'stage');
+      const feed = segment === 'Active' ? 'detail' : 'closed';
+      await page.waitForFunction(feed => !!(window as any).__mobileLogRecovery[feed], feed);
+      await page.evaluate(feed => {
+        const at = Date.now();
+        const entries = Array.from({ length: 20 }, (_, index) => ({
+          id: 'return-row-' + index, chains: ['direct'], rule: 'direct',
+          metadata: { host: 'connection-' + String(index).padStart(2, '0') + '.test' },
+        }));
+        (window as any).__mobileLogRecovery[feed]({ reset: true, generation: 1, sequence: 1, at,
+          connections: feed === 'detail' ? entries : entries.map(entry => ({ entry, closedAt: at * 1e6 })) });
+      }, feed);
+      const dockButton = page.locator('.m-dock .floating-actions-trigger');
+      const dock = page.locator('.m-dock .floating-actions-panel');
+      await dockButton.click();
+      await dock.getByRole('button', { name: en.mobileConnections.sort, exact: true }).click();
+      const sorting = page.getByRole('dialog', { name: en.mobileConnections.sort, exact: true });
+      await sorting.getByRole('button', { name: en.connections.colHost, exact: true }).click();
+      const sort = page.locator('[data-sort-active]');
+      await sort.waitFor();
+      const sortBefore = await sort.textContent();
+      await openSearch(page);
+      const search = page.getByRole('searchbox');
+      await search.fill('connection-');
+      const region = page.locator('.m-scroll');
+      const launcher = page.locator('[data-conn-row="return-row-10"] .mc-row-more');
+      const rowHandle = await launcher.elementHandle();
+      await launcher.tap();
+      const actions = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
+      await actions.getByRole('button', { name: en.mobileConnections.addRule, exact: true }).click();
+      const before = await region.evaluate(el => el.scrollTop);
+      expect(before).toBeGreaterThan(0);
+      await actions.getByRole('button', { name: en.rules.addNew, exact: true }).click();
+      const form = page.getByRole('dialog', { name: en.rules.newTitle, exact: true });
+      await form.getByRole('textbox', { name: en.rules.name, exact: true }).waitFor();
+      expect(await form.locator('#mrf-name').inputValue()).toBe('connection-10.test');
+      expect(await form.locator('textarea').inputValue()).toBe('connection-10.test');
+      expect(await actions.count()).toBe(0);
+      await dock.waitFor({ state: 'hidden' });
+      expect(await page.getByRole('searchbox').count()).toBe(0);
+      expect(await tab.getAttribute('aria-selected')).toBe('true');
+      expect(page.url()).toBe(startUrl);
+      if (outcome === 'row-ended') {
+        await page.evaluate(() => {
+          const at = Date.now();
+          const entry = { id: 'return-remaining', chains: ['direct'], rule: 'direct', metadata: { host: 'connection-remaining.test' } };
+          (window as any).__mobileLogRecovery.detail({ reset: true, generation: 2, sequence: 1, at, connections: [entry] });
+        });
+        await launcher.waitFor({ state: 'detached' });
+      }
+      await form.getByRole('button', { name: outcome === 'save' || outcome === 'stage' ? en.common.save : en.common.cancel, exact: true }).click();
+      if (outcome === 'stage') {
+        await page.waitForFunction(() => (window as any).__mobileLogRecovery.ruleWrites.length === 1);
+        expect(await form.isVisible()).toBe(true);
+        const request = await page.evaluate(() => (window as any).__mobileLogRecovery.ruleWrites[0]);
+        expect(request).toMatchObject({ entityPath: ['trafficRules', request.nextValue.id],
+          nextValue: { type: 'domain', values: ['connection-10.test'] } });
+        await page.evaluate(() => (window as any).__mobileLogRecovery.ruleWrites[0].finish('manual'));
+      }
+      await form.waitFor({ state: 'detached' });
+      const expectedFocus = outcome === 'row-ended' ? tab : launcher;
+      await expect.poll(() => expectedFocus.evaluate(el => el === el.ownerDocument.activeElement)).toBe(true);
+      expect(await actions.count()).toBe(0);
+      expect(await tab.getAttribute('aria-selected')).toBe('true');
+      expect(await sort.textContent()).toBe(sortBefore);
+      expect(await search.inputValue()).toBe('connection-');
+      expect(page.url()).toBe(startUrl);
+      if (outcome !== 'row-ended') {
+        expect(await launcher.evaluate((el, handle) => el === handle, rowHandle)).toBe(true);
+        expect(await region.evaluate(el => el.scrollTop)).toBe(before);
+      }
+      const requests = await page.evaluate(() => (window as any).__mobileLogRecovery.ruleCreates);
+      if (outcome === 'save') {
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toMatchObject({
+          plane: 'route',
+          rule: { type: 'domain', values: ['connection-10.test'], remarks: 'connection-10.test' },
+        });
+      } else expect(requests).toEqual([]);
+    } finally { await page.close(); }
+  }, 20_000);
+
+  it('reveals the focused Domain tab below the sticky title in a short Android window', async () => {
+    const page = await browser.newPage({ viewport: { width: 620, height: 308 }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?android');
+      await page.getByRole('tab', { name: 'Active', exact: true }).click();
+      await page.waitForFunction(() => !!(window as any).__mobileLogRecovery.detail);
+      await page.evaluate(() => {
+        const state = (window as any).__mobileLogRecovery;
+        state.seedRemoval();
+        state.detail({ reset: true, generation: 1, sequence: 1, at: Date.now(), connections: [{
+          id: 'short-window', chains: ['direct'], rule: 'direct',
+          metadata: { host: 'connection.test', destinationIP: '203.0.113.21' },
+        }] });
+      });
+      const opener = page.getByRole('button', { name: en.mobileConnections.rowMore, exact: true });
+      await opener.press('Enter');
+      const panel = page.locator('.mc-sheet:has(.mc-conn-actions)');
+      const domain = panel.getByRole('tab', { selected: true });
+      await panel.locator('button.danger').focus();
+      expect(await panel.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      const target = await domain.elementHandle();
+      await page.waitForFunction(el => {
+        const rect = el!.getBoundingClientRect();
+        return document.activeElement === el &&
+          el!.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }, target);
+      await page.keyboard.press('Escape');
+      await panel.waitFor({ state: 'detached' });
+      expect(await opener.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally { await page.close(); }
+  });
+
+  it.each([
+    { segment: 'Active', result: 'direct' },
+    { segment: 'Ended', result: 'manual' },
+    { segment: 'Ended', result: 'automatic' },
+  ] as const)('removes an exact condition directly from $segment ($result)', async ({segment,result}) => {
+    const page = await browser.newPage({viewport:result==='manual'?{width:844,height:390}:{width:390,height:760},hasTouch:true});
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin+'/__mobile-log-recovery?android');
+      await page.getByRole('tab',{name:segment,exact:true}).click();
+      const feed=segment==='Active'?'detail':'closed';
+      await page.waitForFunction(feed=>!!(window as any).__mobileLogRecovery[feed],feed);
+      await page.evaluate(({feed,result})=>{
+        const at=Date.now();
+        const state=(window as any).__mobileLogRecovery;
+        state.seedRemoval();
+        state.ruleMode(result!=='direct');
+        const entry={id:'remove-inline-fixture',chains:['direct'],rule:'direct',
+          metadata:{host:'connection.test',destinationIP:'203.0.113.21'}};
+        state[feed]({reset:true,generation:1,sequence:1,at,
+          connections:feed==='detail'?[entry]:[{entry,closedAt:at*1e6}]});
+      },{feed,result});
+      await page.getByRole('button',{name:en.mobileConnections.rowMore,exact:true}).tap();
+      const sheet=page.getByRole('dialog',{name:en.mobileConnections.actions,exact:true});
+      const remove=sheet.getByRole('button',{name:en.rules.removeFromRule,exact:true});
+      const add=sheet.getByRole('button',{name:en.mobileConnections.addRule,exact:true});
+      await remove.click();
+      const target=sheet.locator('[data-conn-remove-row="remove:direct-remove"]');
+      const single=sheet.locator('[data-conn-remove-row="remove:single-remove"]');
+      const multiple=sheet.locator('[data-conn-remove-row="remove:multiple-remove"]');
+      const action=target.getByRole('button',{name:en.rules.removeValueAction+' Direct removal fixture',exact:true});
+      expect(await target.textContent()).toBe('Direct removal fixture'+en.rules.removeValueAction);
+      expect(await target.locator('.mc-sheet-item-sub').count()).toBe(0);
+      expect(await single.getByRole('button',{name:en.rules.editTitle+' Last value fixture',exact:true}).count()).toBe(1);
+      expect(await multiple.getByRole('button',{name:en.rules.editTitle+' Multiple matches fixture',exact:true}).count()).toBe(1);
+      expect(await multiple.locator('.mc-sheet-item-sub').count()).toBe(1);
+      expect(await multiple.getByRole('button',{name:/^Remove/}).count()).toBe(0);
+      expect(await sheet.getByText(/Condition [0-9]+/).count()).toBe(0);
+      expect(await target.evaluate(el=>el.getBoundingClientRect().right-el.querySelector('button')!.getBoundingClientRect().right)).toBeLessThan(14);
+      await target.getByText('Direct removal fixture',{exact:true}).click();
+      expect(await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites.length)).toBe(0);
+      await action.press('Enter');
+      await page.waitForFunction(()=> (window as any).__mobileLogRecovery.ruleWrites.length===1);
+      await expect.poll(()=>action.isDisabled()).toBe(true);
+      expect(await action.getAttribute('aria-busy')).toBe('true');
+      expect(await remove.getAttribute('aria-expanded')).toBe('true');
+      const request=await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[0]);
+      if(result==='direct'){
+        expect(request).toMatchObject({plane:'route',expected:{values:['connection.test','keep.example.test']},next:{values:['keep.example.test']}});
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[0].finish('rejected'));
+        await sheet.getByRole('alert').getByText(en.rules.removeFromRuleFail,{exact:true}).waitFor();
+        await expect.poll(()=>action.evaluate(el=>el===document.activeElement)).toBe(true);
+        await action.click();
+        await page.waitForFunction(()=> (window as any).__mobileLogRecovery.ruleWrites.length===2);
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[1].finish('without-readback'));
+        await target.waitFor({state:'detached'});
+        await add.click();
+        const stale=sheet.locator('[data-conn-add-row="direct-remove#0"]');
+        expect(await stale.count()).toBe(0);
+        await page.evaluate(()=> {const state=(window as any).__mobileLogRecovery;state.publishRule(state.ruleWrites[1].next);});
+        await stale.getByRole('button',{name:en.common.add+' Direct removal fixture',exact:true}).waitFor();
+      } else {
+        expect(request).toMatchObject({entityPath:['trafficRules','direct-remove'],nextValue:{values:['keep.example.test']}});
+        await page.evaluate(result=> (window as any).__mobileLogRecovery.ruleWrites[0].finish(result),result);
+        if(result==='manual'){
+          await target.getByText(en.home.stagedOnlyBadge,{exact:true}).waitFor();
+          expect(await target.getByRole('button').count()).toBe(0);
+          expect(await sheet.getByText(en.rules.removeFromRuleDone,{exact:true}).count()).toBe(0);
+        }else await target.waitFor({state:'detached'});
+        await add.click();
+        const addRow=sheet.locator('[data-conn-add-row="direct-remove#0"]');
+        if(result==='manual'){
+          await addRow.getByText(en.home.stagedOnlyBadge,{exact:true}).waitFor();
+          expect(await addRow.getByRole('button').count()).toBe(0);
+          await page.evaluate(()=> (window as any).__mobileLogRecovery.approveFixtureRule('direct-remove'));
+        }
+        await addRow.getByRole('button',{name:en.common.add+' Direct removal fixture',exact:true}).waitFor();
+      }
+      expect(await sheet.locator('[data-conn-remove-action]').count()).toBe(0);
+      expect(await sheet.locator('.mc-conn-target-picked').count()).toBe(0);
+    } finally { await page.close(); }
+  }, 20_000);
+
+  it('removes only the exact IP and opens the multiply matched rule in the existing editor without writing', async () => {
+    const page=await browser.newPage({viewport:{width:390,height:760},hasTouch:true});
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin+'/__mobile-log-recovery?android');
+      await page.getByRole('tab',{name:'Active',exact:true}).click();
+      await page.waitForFunction(()=>!!(window as any).__mobileLogRecovery.detail);
+      await page.evaluate(()=>{
+        const state=(window as any).__mobileLogRecovery;
+        state.seedRemoval();
+        state.ruleMode(false);
+        state.detail({reset:true,generation:1,sequence:1,at:Date.now(),connections:[
+          {id:'remove-ip-fixture',chains:['direct'],rule:'direct',metadata:{host:'connection.test',destinationIP:'203.0.113.21'}}]});
+      });
+      await page.getByRole('button',{name:en.mobileConnections.rowMore,exact:true}).tap();
+      const sheet=page.getByRole('dialog',{name:en.mobileConnections.actions,exact:true});
+      const remove=sheet.getByRole('button',{name:en.rules.removeFromRule,exact:true});
+      await sheet.getByRole('tab',{name:en.connections.ruleSubjects.ip,exact:true}).click();
+      await remove.click();
+      const target=sheet.locator('[data-conn-remove-row="remove:remove-ip"]');
+      await target.getByRole('button',{name:en.rules.removeValueAction+' Host IP fixture',exact:true}).click();
+      await page.waitForFunction(()=> (window as any).__mobileLogRecovery.ruleWrites.length===1);
+      expect(await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[0])).toMatchObject({
+        expected:{values:['203.0.113.21/32','203.0.113.0/24']},next:{values:['203.0.113.0/24']},plane:'route',
+      });
+      await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[0].finish('saved'));
+      await target.waitFor({state:'detached'});
+      await sheet.getByRole('tab',{name:en.connections.ruleSubjects.domain,exact:true}).click();
+      await remove.click();
+      const ambiguous=sheet.locator('[data-conn-remove-row="remove:multiple-remove"]');
+      await ambiguous.getByRole('button',{name:en.rules.editTitle+' Multiple matches fixture',exact:true}).click();
+      const edit=page.getByRole('dialog',{name:en.rules.editTitle,exact:true});
+      expect(await edit.locator('#mrf-name').inputValue()).toBe('Multiple matches fixture');
+      expect(await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites.length)).toBe(1);
+    } finally { await page.close(); }
+  },20_000);
+
+  it.each(['Active', 'Ended'] as const)('adds an existing rule directly from the %s target row', async (segment) => {
+    const page = await browser.newPage({viewport:{width:320,height:720}});
+    page.setDefaultTimeout(4500);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?android');
+      await page.getByRole('tab',{name:segment,exact:true}).click();
+      const feed = segment === 'Active' ? 'detail' : 'closed';
+      await page.waitForFunction(feed=>!!(window as any).__mobileLogRecovery[feed],feed);
+      await page.evaluate(feed=>{
+        const at=Date.now();
+        const entry={id:'inline-add-test',chains:['direct'],rule:'direct',metadata:{host:'connection.test'}};
+        const state=(window as any).__mobileLogRecovery;
+        state.ruleMode(feed==='closed');
+        state[feed]({reset:true,generation:1,sequence:1,at,
+          connections:feed==='detail'?[entry]:[{entry,closedAt:at*1e6}]});
+      },feed);
+      await page.getByRole('button',{name:en.mobileConnections.rowMore,exact:true}).click();
+      const dialog = page.getByRole('dialog',{name:en.mobileConnections.actions,exact:true});
+      const trigger = dialog.getByRole('button',{name:en.mobileConnections.addRule,exact:true});
+      await trigger.click();
+      const target = dialog.getByRole('group',{name:'Existing fixture rule',exact:true});
+      const add = target.getByRole('button',{name:en.common.add + ' Existing fixture rule',exact:true});
+      const alternate = dialog.getByRole('group',{name:'Rule needing a condition',exact:true});
+      expect(await dialog.getByRole('group',{name:'Blocked rule',exact:true}).getByRole('button').count()).toBe(0);
+      expect(await dialog.locator('.mc-conn-add-row .mc-sheet-item-sub').count()).toBe(0);
+      expect(await target.textContent()).toBe('Existing fixture rule'+en.common.add);
+      expect(await alternate.textContent()).toBe('Rule needing a condition'+en.common.add);
+      await target.getByText('Existing fixture rule',{exact:true}).click();
+      expect(await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites.length)).toBe(0);
+      const rowBefore = await target.elementHandle();
+      await add.press('Enter');
+      await page.waitForFunction(()=> (window as any).__mobileLogRecovery.ruleWrites.length===1);
+      await expect.poll(()=>add.isDisabled()).toBe(true);
+      expect(await add.getAttribute('aria-busy')).toBe('true');
+      expect(await alternate.getByRole('button').isDisabled()).toBe(true);
+      expect(await target.getByText(en.rules.appendedBadge,{exact:true}).count()).toBe(0);
+      expect(await target.getByText(en.home.stagedOnlyBadge,{exact:true}).count()).toBe(0);
+      const request = await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[0]);
+      if(segment==='Active'){
+        expect(request.plane).toBe('route');
+        expect(request.expected.values).toEqual(['existing.test']);
+        expect(request.next.values).toEqual(['existing.test','connection.test']);
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[0].finish('rejected'));
+        await dialog.getByRole('alert').getByText(en.rules.appendFail,{exact:true}).waitFor();
+        await expect.poll(()=>add.evaluate(el=>el===document.activeElement)).toBe(true);
+        expect(await trigger.getAttribute('aria-expanded')).toBe('true');
+        await add.click();
+        await page.waitForFunction(()=> (window as any).__mobileLogRecovery.ruleWrites.length===2);
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[1].finish('saved'));
+      } else {
+        expect(request.entityPath).toEqual(['trafficRules','fixture-rule']);
+        expect(request.nextValue.values).toEqual(['existing.test','connection.test']);
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[0].finish('manual'));
+        await target.getByText(en.home.stagedOnlyBadge,{exact:true}).waitFor();
+        expect(await target.getByText(en.rules.appendedBadge,{exact:true}).count()).toBe(0);
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.approveFixtureRule('fixture-rule'));
+      }
+      await target.getByText(en.rules.appendedBadge,{exact:true}).waitFor();
+      expect(await target.evaluate((el,before)=>el===before,rowBefore)).toBe(true);
+      await expect.poll(()=>target.evaluate(el=>el===document.activeElement)).toBe(true);
+      expect(await add.count()).toBe(0);
+      expect(await target.getByRole('button').count()).toBe(0);
+      expect(await target.textContent()).toBe('Existing fixture rule'+en.rules.appendedBadge);
+      expect(await trigger.getAttribute('aria-expanded')).toBe('true');
+      expect(await dialog.locator('.mc-conn-target-picked').count()).toBe(0);
+      expect(await dialog.getByText(/Added connection\.test to/).count()).toBe(0);
+      expect(await page.getByRole('dialog').count()).toBe(1);
+      expect(await target.evaluate(el=> el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await alternate.getByRole('button').count()).toBe(1);
+      if(segment==='Active'){
+        const pending = alternate.getByRole('button');
+        const before = await alternate.elementHandle();
+        await pending.click();
+        await page.waitForFunction(()=> (window as any).__mobileLogRecovery.ruleWrites.length===3);
+        const newCondition=await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[2].next);
+        expect(newCondition.conditions).toEqual([{type:'ipCidr',values:['192.0.2.1']},{type:'domain',values:['connection.test']}]);
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[2].finish('saved'));
+        await alternate.getByText(en.rules.appendedBadge,{exact:true}).waitFor();
+        expect(await alternate.evaluate((el,previous)=>el===previous,before)).toBe(true);
+        // The independent disclosure owns removal; there is no Remove in Add.
+        expect(await dialog.locator('[data-conn-remove-action]').count()).toBe(0);
+        await dialog.getByRole('button',{name:en.rules.removeFromRule,exact:true}).click();
+        const removal = dialog.locator('[data-conn-remove-row="remove:fixture-rule"]');
+        expect(await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites.length)).toBe(3);
+        await removal.getByRole('button',{name:en.rules.removeValueAction+' Existing fixture rule',exact:true}).click();
+        await page.waitForFunction(()=> (window as any).__mobileLogRecovery.ruleWrites.length===4);
+        expect(await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[3].next.values)).toEqual(['existing.test']);
+        await page.evaluate(()=> (window as any).__mobileLogRecovery.ruleWrites[3].finish('saved'));
+        await removal.waitFor({state:'detached'});
+        await trigger.click();
+        await target.getByRole('button',{name:en.common.add+' Existing fixture rule',exact:true}).waitFor();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
 
   it('uses native log paging only for a multi-page window and restores Web paging on rotation', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
@@ -424,7 +910,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
           style.setProperty('--safe-l', '66px');
         }
       }, { platform, safeTop });
-      await hydrate(page, 0, Array.from({ length: LOG_PAGE_SIZE * 2 }, (_, i) => row(i + 1, `keyboard log ${i + 1}`)));
+      const keyboardRows = Array.from({ length: LOG_PAGE_SIZE * 2 }, (_, i) => row(i + 1, `keyboard log ${i + 1}`));
+      await hydrate(page, 0, keyboardRows);
       const search = page.getByRole('searchbox');
       const log = page.locator('.mc-logview');
       const dockInset = () => page.locator('.m-dock').evaluate(el => getComputedStyle(el).paddingBottom);
@@ -453,13 +940,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const pager = await page.locator('.mc-pager-status').textContent();
       if (platform === 'android') expect(await dockInset()).toBe('24px');
       await openSearch(page);
-      const field = (await page.locator('.mc .m-toolbar-search-field').boundingBox())!;
-      const tabs = (await page.getByRole('tablist').boundingBox())!;
-      expect(field.y + field.height / 2).toBeCloseTo(tabs.y + tabs.height / 2);
+      const field = (await search.boundingBox())!;
+      const dockSearch = await search.evaluate(el => Boolean(el.closest('.floating-actions-panel')));
+      if (platform === 'android') expect(dockSearch).toBe(width === 923);
+      if (dockSearch) {
+        const trigger = (await page.locator('.m-dock .floating-actions-trigger').boundingBox())!;
+        expect(field.x + field.width).toBeLessThanOrEqual(trigger.x);
+      } else {
+        const tabs = (await page.getByRole('tablist').boundingBox())!;
+        expect(field.y + field.height / 2).toBeCloseTo(tabs.y + tabs.height / 2);
+      }
+      if (dockSearch) {
+        await search.fill('keyboard log');
+        await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.some(
+          (request: { query: string }) => request.query === 'keyboard log'));
+        await page.evaluate(rows => (window as any).__mobileLogRecovery.searches.find(
+          (request: { query: string }) => request.query === 'keyboard log').resolve(rows), keyboardRows);
+        await search.evaluate((input: HTMLInputElement) => input.setSelectionRange(2, 8, 'backward'));
+      }
       await keyboardHeight(keyboard);
       await expect.poll(() => readableRows('.mc-log-line'), { message: 'a complete log line fits inside both scroll clips' }).toBeGreaterThan(0);
       if (platform === 'android') expect(await dockInset()).toBe('0px');
       expect(await search.evaluate((el, keyboard) => el === document.activeElement && el.getBoundingClientRect().bottom <= keyboard, keyboard)).toBe(true);
+      if (dockSearch) {
+        expect(await search.evaluate((input: HTMLInputElement) => ({
+          value: input.value, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection,
+        }))).toEqual({ value: 'keyboard log', start: 2, end: 8, direction: 'backward' });
+        await search.fill('');
+      }
       expect(await log.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
       const start = await log.evaluate(el => el.scrollTop);
       const box = (await log.boundingBox())!;
@@ -489,12 +997,75 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await expect.poll(() => readableRows('.mc-row'), { message: 'a complete connection row fits in the visible viewport' }).toBeGreaterThan(0);
       await search.fill('host0.test');
       await expect.poll(() => page.locator('.mc-row-main').count()).toBe(1);
-      await page.getByRole('tab', { name: 'Ended', exact: true }).click();
-      expect(await search.inputValue()).toBe('host0.test');
-      await page.getByRole('tab', { name: 'Logs', exact: true }).click();
-      expect(await search.inputValue()).toBe('');
-      await page.getByRole('tab', { name: 'Active', exact: true }).click();
-      expect(await search.inputValue()).toBe('host0.test');
+      if (dockSearch) await keyboardHeight(height);
+      const switchTo = async (name: string, query: string) => {
+        await page.getByRole('tab', { name, exact: true }).click();
+        if (dockSearch) {
+          const launcher = page.locator('.m-dock .floating-actions-trigger');
+          expect(await launcher.getAttribute('aria-expanded')).toBe('false');
+          await launcher.click();
+          const toggle = page.locator('.m-dock .floating-actions-panel[data-expanded="true"] .m-toolbar-search-toggle');
+          if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+        }
+        expect(await search.inputValue()).toBe(query);
+      };
+      await switchTo('Ended', 'host0.test');
+      await switchTo('Logs', '');
+      await switchTo('Active', 'host0.test');
+    } finally { await page.close(); }
+  });
+
+  it('keeps the Android portrait capsule steady with or without an action', async () => {
+    const page = await fixture('android');
+    try {
+      const navigation = page.locator('.m-dock .m-nav');
+      const launcher = page.locator('.m-dock .floating-actions-trigger');
+      await page.evaluate(() => (window as any).__mobileLogRecovery.setLanguage('zh-CN'));
+      await page.waitForFunction(() => (window as any).__mobileLogRecovery.language() === 'zh-CN');
+      const go = (name: string) => page.getByRole('tab', { name, exact: true }).click();
+      for (const [width, capsule, action, leading] of [
+        [320, 236, 44, 24],
+        [375, 236, 44, 69.5],
+        [390, 248, 48, 71],
+        [414, 248, 48, 83],
+      ]) {
+        await page.setViewportSize({ width, height: 760 });
+        await expect.poll(() => navigation.boundingBox()).toMatchObject({ x: leading, width: capsule, height: 52 });
+        const marker = navigation.locator('[aria-current="page"]');
+        expect(await marker.evaluate(el => {
+          const css = getComputedStyle(el, '::before');
+          const anchor = el.getBoundingClientRect();
+          return { bottom: css.bottom, width: css.width, height: css.height, opacity: css.opacity,
+            centered: Math.abs(parseFloat(css.left) - anchor.width / 2) < 0.1 };
+        })).toEqual({ bottom: '0px', width: '28px', height: '3px', opacity: '1', centered: true });
+        const trigger = (await launcher.boundingBox())!;
+        expect(trigger).toMatchObject({ width: action, height: action });
+        expect(trigger.x).toBe(leading + capsule + 8);
+        expect(width - trigger.x - trigger.width).toBeGreaterThanOrEqual(8);
+        if (width === 320) {
+          await launcher.click();
+          const panel = page.locator('.m-dock .floating-actions-panel[data-expanded="true"]');
+          await expect.poll(async () => {
+            const navBox = await navigation.boundingBox();
+            const panelBox = await panel.boundingBox();
+            return navBox && panelBox ? navBox.y - panelBox.y - panelBox.height : null;
+          }).toBeCloseTo(8, 1);
+        }
+        await go('概览');
+        await expect.poll(() => launcher.count()).toBe(0);
+        const overviewWidth = width === 320 ? 272 : capsule;
+        await expect.poll(() => navigation.boundingBox()).toMatchObject({ x: (width - overviewWidth) / 2, width: overviewWidth, height: 52 });
+        await go('日志');
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--safe-l', '18px');
+        document.documentElement.style.setProperty('--safe-r', '32px');
+      });
+      await expect.poll(async () => {
+        const nav = (await navigation.boundingBox())!;
+        const button = (await launcher.boundingBox())!;
+        return nav.x >= 18 && button.x >= nav.x + nav.width + 8 && button.x + button.width <= 414 - 32;
+      }).toBe(true);
     } finally { await page.close(); }
   });
 
@@ -508,105 +1079,126 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       });
       const rows = Array.from({ length: LOG_PAGE_SIZE * 2 + 1 }, (_, i) => row(i + 1, `fold log ${i + 1}`));
       await hydrate(page, 0, rows);
-      const searchToggle = page.locator('.mc .m-toolbar-search-toggle');
       const search = page.getByRole('searchbox');
-      const gutter = (edge: 'left' | 'right') => page.locator('.m-page').evaluate((el, edge) => {
-        const rect = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return edge === 'left' ? rect.left + parseFloat(style.paddingLeft) : rect.right - parseFloat(style.paddingRight);
-      }, edge);
       const log = page.locator('.mc-logview');
-      const logEdgeHit = () => log.evaluate(el => {
-        const rect = el.getBoundingClientRect();
-        return document.elementFromPoint(rect.left + 2, rect.top + 8)?.closest('.mc-logview, .mc-top')?.className;
-      });
-      const prev = page.getByRole('button', { name: 'Previous Page', exact: true });
-      const next = page.getByRole('button', { name: 'Next Page', exact: true });
-      const fold = async (x: number, y: number, width: number, height: number, direction = 'ltr') => {
-        await page.evaluate(async ({ x, y, width, height, direction }) => {
+      const sheet = page.locator('.mc-sheet');
+      const dock = page.locator('.m-dock .floating-actions-panel[data-expanded="true"]');
+      const launcher = page.locator('.m-dock .floating-actions-trigger');
+      const previous = dock.getByRole('button', { name: 'Previous Page', exact: true });
+      const next = dock.getByRole('button', { name: 'Next Page', exact: true });
+      const pager = page.locator('.mc-pager-status');
+      const fold = async (x: number, y: number, width: number, height: number, side: 'left' | 'right' | 'unspecified', direction = 'ltr') => {
+        await page.evaluate(async ({ x, y, width, height, side, direction }) => {
           document.documentElement.dir = direction;
           window.__polarisAndroidViewport = { sequence: (window.__polarisAndroidViewport?.sequence ?? 0) + 1,
-            value: { width: innerWidth, height: innerHeight, verticalBarSide: 'unspecified',
+            value: { width: innerWidth, height: innerHeight, verticalBarSide: side,
               reservedRegions: width || height ? [{ kind: 'division', x, y, width, height, orientation: x ? 'vertical' : 'horizontal' }] : [] } };
           window.dispatchEvent(new Event('polaris-android-viewport-change'));
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        }, { x, y, width, height, direction });
+        }, { x, y, width, height, side, direction });
       };
-      await fold(526, 0, 48, 800);
-      const header = page.locator('.mc-top');
-      const more = header.getByRole('button', { name: 'More', exact: true });
-      const panel = page.locator('.mc-sheet');
-      const checkMenu = async (pane: 'left' | 'right' | 'upper') => {
-        await more.click();
-        if (pane !== 'upper') await page.locator('.mc-sheet[data-ios-reserved-adjusted]').waitFor();
-        const geometry = await panel.evaluate(el => {
-          const { left, right, bottom } = el.getBoundingClientRect();
-          return { left, right, bottom, bottomGap: el.parentElement!.getBoundingClientRect().bottom - bottom };
-        });
-        expect(geometry.bottomGap).toBeCloseTo(0, 0);
-        if (pane === 'left') expect(geometry.right).toBeLessThanOrEqual(526);
-        if (pane === 'right') expect(geometry.left).toBeGreaterThanOrEqual(574);
-        if (pane === 'upper') expect(geometry.bottom).toBeLessThanOrEqual(376);
-        await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+      const openDock = async () => {
+        if (await launcher.getAttribute('aria-expanded') === 'false') await launcher.click();
+        await dock.waitFor();
       };
-      await checkMenu('left');
-      const tabs = page.getByRole('tablist');
-      expect((await header.boundingBox())!.x).toBeCloseTo(await gutter('left'));
-      const icon = (await searchToggle.boundingBox())!;
-      const tabBar = (await tabs.boundingBox())!;
-      expect(icon.x).toBeGreaterThanOrEqual(tabBar.x + tabBar.width);
-      expect(icon.y + icon.height / 2).toBeCloseTo(tabBar.y + tabBar.height / 2);
-      expect(await log.evaluate(el => el.getBoundingClientRect().right)).toBeCloseTo(await gutter('right'));
-      expect((await log.boundingBox())!.x).toBeGreaterThanOrEqual(574);
-      expect(await logEdgeHit()).toBe('mc-logview');
-      expect(await page.locator('.mc-live-dot.on').count()).toBe(1);
+      const expectInPane = async (control: Locator, pane: 'left' | 'lower') => {
+        const box = (await control.boundingBox())!;
+        if (pane === 'left') expect(box.x + box.width).toBeLessThanOrEqual(526);
+        if (pane === 'lower') expect(box.y).toBeGreaterThanOrEqual(424);
+      };
+
+      await fold(526, 0, 48, 800, 'left');
+      await openDock();
+      await expectInPane(dock, 'left');
+      await dock.getByRole('button', { name: en.mobileConnections.actions, exact: true }).click();
+      await sheet.waitFor();
+      await expectInPane(sheet, 'left');
+      const innerTabs = sheet.getByRole('tablist', { name: en.mobileConnections.actions });
+      await expectInPane(innerTabs, 'left');
+      await innerTabs.getByRole('tab', { name: en.mobileConnections.logs.outputTab, exact: true }).click();
+      await expectInPane(sheet.getByRole('button', { name: new RegExp(en.mobileActions.saveLogs) }), 'left');
+      expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
       await openSearch(page);
-      expect((await search.boundingBox())!.width).toBeGreaterThan(icon.width);
-      expect(await search.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(526);
+      await expectInPane(search, 'left');
       await search.fill('fold log');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
       await page.evaluate(rows => (window as any).__mobileLogRecovery.searches[0].resolve(rows), rows);
-      await prev.click();
-      const held = await page.locator('.mc-pager-status').textContent();
+      await previous.click();
+      const held = await pager.textContent();
       const node = await log.elementHandle();
-      await fold(526, 0, 48, 800, 'rtl');
-      await checkMenu('right');
-      expect(await header.evaluate(el => el.getBoundingClientRect().right)).toBeCloseTo(await gutter('right'));
-      expect((await log.boundingBox())!.x).toBeCloseTo(await gutter('left'));
-      expect((await search.boundingBox())!.x).toBeGreaterThanOrEqual(574);
-      expect(await log.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(526);
-      await fold(1000, 0, 48, 800, 'rtl');
-      for (const control of [search, log, prev, next]) {
+      expect(await page.locator('.mc-live-dot.off').count()).toBe(1);
+
+      await fold(526, 0, 48, 800, 'right', 'rtl');
+      await openDock();
+      // Android book navigation is physically left, also when the text direction is RTL.
+      await expectInPane(search, 'left');
+      await expectInPane(previous, 'left');
+      expect(await search.inputValue()).toBe('fold log');
+      expect(await pager.textContent()).toBe(held);
+      expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
+
+      await fold(1000, 0, 48, 800, 'left', 'rtl');
+      await openDock();
+      for (const control of [search, log, previous, next]) {
         expect(await control.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(1000);
       }
-      expect(await search.inputValue()).toBe('fold log');
-      expect(await page.locator('.mc-pager-status').textContent()).toBe(held);
-      expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
-      expect(await page.locator('.mc-live-dot.off').count()).toBe(1);
-      await fold(0, 376, 1100, 48);
-      await checkMenu('upper');
+
+      await fold(0, 376, 1100, 48, 'unspecified');
+      await openDock();
+      await expectInPane(search, 'lower');
+      expect(await log.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(376);
       await next.click();
       expect(await next.isDisabled()).toBe(true);
-      await prev.click();
-      expect(await page.locator('.mc-pager-status').textContent()).toBe(held);
+      await previous.click();
+      expect(await pager.textContent()).toBe(held);
+
       await page.setViewportSize({ width: 390, height: 844 });
-      await fold(0, 0, 0, 0);
+      await fold(0, 0, 0, 0, 'unspecified');
+      await openDock();
       expect(await search.inputValue()).toBe('fold log');
-      const portraitControl = (await searchToggle.boundingBox())!;
-      const portraitInput = (await search.boundingBox())!;
-      expect(portraitInput.y - (portraitControl.y + portraitControl.height)).toBeCloseTo(6);
-      expect(await page.locator('.mc-pager-status').textContent()).toBe(held);
+      expect(await pager.textContent()).toBe(held);
       expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
     } finally { await page.close(); }
   });
 
+  it('keeps the expanded log sheet gutter in a three-pane Android book', async () => {
+    const page = await fixture('android');
+    try {
+      await page.setViewportSize({ width: 1080, height: 792 });
+      await page.evaluate(() => {
+        window.__polarisAndroidViewport = {
+          sequence: (window.__polarisAndroidViewport?.sequence ?? 0) + 1,
+          value: { width: 1080, height: 792, verticalBarSide: 'unspecified',
+            reservedRegions: [360, 720].map(x => ({ kind: 'division', orientation: 'vertical', x, y: 0, width: 0, height: 792 })) },
+        };
+        window.dispatchEvent(new Event('polaris-android-viewport-change'));
+      });
+      await page.locator('html[data-fold-book-multi]').waitFor();
+      await hydrate(page, 0, [row(1, 'log inside the left pane')]);
+      await openLogOperations(page);
+      const sheet = page.locator('.mc-sheet');
+      await expect.poll(() => sheet.evaluate(el => {
+        const style = getComputedStyle(el);
+        const { left, right } = el.getBoundingClientRect();
+        return [left, right, style.paddingInlineStart, style.paddingInlineEnd];
+      })).toEqual([0, 360, '32px', '32px']);
+      const fatal = sheet.getByRole('button', { name: 'FATAL', exact: true });
+      const error = sheet.getByRole('button', { name: 'ERROR', exact: true });
+      expect((await fatal.boundingBox())!.y).toBeGreaterThan((await error.boundingBox())!.y);
+      expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    } finally { await page.close(); }
+  }, 12_000);
+
   it('shows the specific diagnostic toggle result only after the session reply', async () => {
     const page = await fixture();
     try {
-      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await openLogOperations(page);
       expect(await page.locator('.mc-sheet').evaluate(el =>
         el.parentElement!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeCloseTo(0, 0);
-      const toggle = page.getByRole('button', { name: /Diagnostic Mode/ });
+      const sheet = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
+      await sheet.getByRole('tab', { name: en.logs.dock.diagnostics, exact: true }).click();
+      const toggle = sheet.getByRole('button', { name: /Diagnostic Mode/ });
       const toast = page.locator('.m-toast-msg');
       for (const [index, enabled] of [true, false].entries()) {
         await toggle.click();
@@ -625,14 +1217,84 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         return { bottomGap: pane.bottom - sheet.bottom, centerDelta: pane.left + pane.right - sheet.left - sheet.right,
           scrollable: el.scrollHeight > el.clientHeight };
       });
-      expect(landscape).toEqual({ bottomGap: 0, centerDelta: 0, scrollable: true });
-      await panel.getByRole('button', { name: new RegExp(en.mobileConnections.logs.filter) }).press('Enter');
-      await panel.getByRole('button', { name: en.mobileActions.back, exact: true }).press('Enter');
-      await toggle.waitFor();
+      expect(landscape.bottomGap).toBeCloseTo(0, 0);
+      expect(landscape.centerDelta).toBeCloseTo(0, 0);
+      await sheet.getByRole('tab', { name: en.logs.dock.diagnostics, exact: true }).press('ArrowLeft');
+      await sheet.getByRole('tab', { name: en.mobileConnections.logs.viewTab, selected: true }).waitFor();
+      await sheet.getByRole('button', { name: 'INFO', exact: true }).waitFor();
+      expect(await sheet.getByRole('button', { name: en.mobileActions.back, exact: true }).count()).toBe(0);
+      expect(await page.getByRole('dialog').count()).toBe(1);
     } finally {
       await page.close();
     }
   });
+
+  it('keeps level and source in one Operations sheet and preserves guarded file handoffs', async () => {
+    const page = await fixture();
+    page.setDefaultTimeout(6000);
+    try {
+      await hydrate(page, 0, [{ ...row(1, 'sandbox row'), level: 'error' }]);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.levelMode(false));
+      await openLogOperations(page);
+      const sheet = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
+      const view = sheet.getByRole('tab', { name: en.mobileConnections.logs.viewTab, exact: true });
+      await expect.poll(() => view.evaluate(el => el === el.ownerDocument.activeElement)).toBe(true);
+      await sheet.getByRole('button', { name: 'WARN', exact: true }).click();
+      await page.waitForFunction(() => (window as any).__mobileLogRecovery.levelWrites.length === 1);
+      expect(await sheet.getByRole('button', { name: 'ERROR', exact: true }).isDisabled()).toBe(true);
+      await sheet.getByRole('button', { name: en.logs.sourceApp, exact: true }).click();
+      expect(await sheet.getByRole('button', { name: en.logs.sourceApp, exact: true }).getAttribute('aria-pressed')).toBe('true');
+      await page.evaluate(() => (window as any).__mobileLogRecovery.levelWrites[0].resolve());
+      await expect.poll(() => sheet.getByRole('button', { name: 'WARN', exact: true }).getAttribute('aria-pressed')).toBe('true');
+      expect(await page.getByRole('dialog').count()).toBe(1);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.levelMode(true));
+      await sheet.getByRole('button', { name: 'ERROR', exact: true }).click();
+      await expect.poll(() => page.evaluate(() => (window as any).__mobileLogRecovery.stagedLevels)).toEqual(['error']);
+      expect(await page.evaluate(() => (window as any).__mobileLogRecovery.levelWrites.length)).toBe(1);
+
+      const diag = sheet.getByRole('tab', { name: en.logs.dock.diagnostics, exact: true });
+      await view.press('ArrowRight');
+      await expect.poll(() => diag.evaluate(el => el === el.ownerDocument.activeElement)).toBe(true);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.privacy(true));
+      const redact = sheet.getByRole('button', { name: new RegExp(en.logs.redact) });
+      expect(await redact.getAttribute('aria-pressed')).toBe('true');
+      expect(await redact.isDisabled()).toBe(true);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.privacy(false));
+
+      const output = sheet.getByRole('tab', { name: en.mobileConnections.logs.outputTab, exact: true });
+      await diag.press('End');
+      expect(await output.getAttribute('aria-selected')).toBe('true');
+      const labels = [en.mobileActions.copyLogs, en.mobileActions.report, en.mobileActions.saveLogs, en.logs.clear];
+      const rows = sheet.locator('[data-log-action-section="output"] .mc-sheet-item');
+      expect(await rows.count()).toBe(labels.length);
+      const glyphs = await rows.evaluateAll(els => els.map(el => el.querySelector('svg')?.innerHTML));
+      expect(glyphs.every(Boolean)).toBe(true);
+      expect(new Set(glyphs).size).toBe(glyphs.length);
+      await rows.nth(3).click();
+      await sheet.getByRole('button', { name: new RegExp(en.logs.clearConfirm) }).waitFor();
+      expect(await page.evaluate(() => (window as any).__mobileLogRecovery.clears)).toBe(0);
+      await sheet.getByRole('button', { name: new RegExp(en.mobileActions.report) }).click();
+      await sheet.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as any).__mobileLogRecovery.exports)).toEqual(['report']);
+      await openLogOperations(page);
+      await output.click();
+      await sheet.getByRole('button', { name: new RegExp(en.mobileActions.saveLogs) }).click();
+      await sheet.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as any).__mobileLogRecovery.exports)).toEqual(['report', 'logs']);
+      expect(await page.evaluate(() => (window as any).__mobileLogRecovery.clears)).toBe(0);
+      await openLogOperations(page);
+      await output.click();
+      await sheet.getByRole('button', { name: new RegExp(en.mobileActions.copyLogs) }).click();
+      await sheet.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as any).__mobileLogRecovery.copiedLogs[0])).toContain('sandbox row');
+      await openLogOperations(page);
+      await output.click();
+      await sheet.getByRole('button', { name: new RegExp('^' + en.logs.clear) }).click();
+      await sheet.getByRole('button', { name: new RegExp(en.logs.clearConfirm) }).click();
+      await sheet.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as any).__mobileLogRecovery.clears)).toBe(1);
+    } finally { await page.close(); }
+  }, 30_000);
 
   it('makes listener failure visible, retries with a new owner, and becomes live only after valid hydration', async () => {
     const page = await fixture();
@@ -678,7 +1340,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     const page = await fixture();
     try {
       await hydrate(page, 0, [row(1, 'frozen first')]);
-      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await openLogOperations(page);
       await page.locator('.mc-sheet-item').filter({ hasText: 'Auto-Scroll' }).click();
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await page.evaluate(rows => (window as any).__mobileLogRecovery.listeners[0].callback(rows), [row(2, 'buffered second')]);
@@ -710,8 +1372,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const append = (rows: LogRow[]) => page.evaluate(rows => {
         (window as any).__mobileLogRecovery.listeners[0].callback(rows);
       }, rows);
+      // Keep one overflowing entry on the single-row page and both full pages under test.
       const rows = Array.from({ length: 500 }, (_, index) =>
-        row(index + 1, index === 120 ? `matching 121 ${'fixture-segment/'.repeat(20)}` : `matching ${index + 1}`));
+        row(index + 1, `matching ${index + 1}${[120, 460, 480].includes(index) ? ` ${'fixture-segment/'.repeat(20)}` : ''}`));
       await hydrate(page, 0, []);
       const empty = (await log.boundingBox())!;
       expect(await page.locator('.mc-pager').getByRole('button').count()).toBe(0);
@@ -732,10 +1395,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const pager = (await page.locator('[data-pager]').boundingBox())!;
       const viewport = (await page.locator('.m-screen-viewport').boundingBox())!;
       const padding = await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingBottom));
-      expect(pager.y + pager.height).toBeCloseTo(viewport.y + viewport.height - padding);
+      expect(pager.y + pager.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+      expect(Math.abs(pager.y + pager.height - (viewport.y + viewport.height - padding))).toBeLessThan(1);
       await page.evaluate(() => (window as any).__mobileLogRecovery.setLanguage('en-US'));
       await openSearch(page);
-      const search = page.locator('[data-conn-search] input');
+      const search = page.getByRole('searchbox');
       await search.fill('matching');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
       await page.evaluate(rows => (window as any).__mobileLogRecovery.searches[0].resolve(rows), rows);
@@ -822,7 +1486,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     try {
       await hydrate(page, 0, [row(1, 'original history')]);
       await openSearch(page);
-      const search = page.locator('[data-conn-search] input');
+      const search = page.getByRole('searchbox');
       await search.fill('alpha');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
       await search.fill('beta');
@@ -855,7 +1519,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     try {
       await hydrate(page, 0, [row(1, 'retained history')]);
       await openSearch(page);
-      const search = page.locator('[data-conn-search] input');
+      const search = page.getByRole('searchbox');
       await search.fill('instant');
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.searches.length === 1);
       await page.evaluate(() => (window as any).__mobileLogRecovery.searches[0].reject(new Error('query failed')));

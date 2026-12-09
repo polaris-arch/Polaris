@@ -626,19 +626,14 @@
   position: absolute;
   z-index: -1;
   inset: var(--mobile-action-inset) 0;
-  border: 1px solid hsl(var(--line));
+  border: 1px solid transparent;
   border-radius: var(--r-sm);
-  background: hsl(var(--mobile-action-neutral));
 }
 .h-picker-sort[aria-checked='true'] {
   color: hsl(var(--flow-hi));
-}
-.h-picker-sort[aria-checked='true']::before {
-  border-color: hsl(var(--flow) / .45);
-  background: hsl(var(--flow-weak));
+  --action-neutral-edge: hsl(var(--flow) / .45);
 }
 .m-shell .h-picker-sort:active { opacity: 1; }
-.m-shell .h-picker-sort:active::before { border-color: hsl(var(--fg) / .35); }
 .h-picker-sort:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 
 .h-search {
@@ -692,7 +687,7 @@
   margin: 0;
   padding: var(--sp-2) 0;
   border: 0;
-  border-bottom: 1px solid hsl(var(--hair));
+  border-bottom: 1px solid var(--divider-quiet);
   background: none;
   appearance: none;
   -webkit-appearance: none;
@@ -744,14 +739,36 @@
   font-size: 0.9375rem;
 }
 
-/* 置灰的三档各自带出路（`rules.pickWhyAnd` / `pickWhyUnfit` / `subjectAlreadyInRule`），
-   可追加的行这里写的是「会落到哪个条件上」。整句允许换行 —— 它是理由不是标签。 */
+/* 受限操作的简短原因可换行；它是理由，不是操作标签。 */
 .h-optwhy {
   font-size: 0.78125rem;
   line-height: 1.35;
   color: hsl(var(--fg-faint));
   overflow-wrap: anywhere;
 }
+
+/* Compact rule rows are read-only content plus one explicit trailing action. */
+.h-append-row { cursor: default; }
+.h-append-name { min-width: 0; overflow-wrap: anywhere; }
+.h-append-row .h-optname { flex-wrap: wrap; }
+.h-append-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  min-inline-size: var(--tap-min);
+  min-block-size: var(--tap-min);
+  border: 0;
+  background: none;
+  padding: 0 var(--sp-2);
+  color: hsl(var(--flow));
+  font: inherit;
+  cursor: pointer;
+}
+.h-append-action > svg { flex: none; inline-size: 18px; block-size: 18px; }
+.h-append-action:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.h-append-action:disabled { opacity: 0.45; cursor: default; }
+.h-pill.h-append-added { background: hsl(var(--ok-weak)); color: hsl(var(--ok)); }
 
 .h-opt:is(:disabled, [data-disabled-reason]),
 .h-pickrow[data-disabled-reason] {
@@ -789,23 +806,6 @@
   margin-bottom: var(--sp-3);
 }
 
-.h-searchclear {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: var(--tap-min);
-  min-height: var(--tap-min);
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  appearance: none;
-  -webkit-appearance: none;
-  cursor: pointer;
-  color: hsl(var(--fg-dim));
-  touch-action: manipulation;
-}
 
 /* 「新建规则」的提交键。`--flow` 实心 —— 它是这一层里唯一的主动作。 */
 .h-sheetsubmit {
@@ -962,6 +962,10 @@
 
 .h-stdot.st-idle {
   opacity: 0.5;
+}
+
+.h-sheet:has(> .h-detailrow) > .h-sheethead {
+  border-bottom: 1px solid hsl(var(--hair));
 }
 
 /* 服务详情弹层的两行。状态那一行是**文字**，不再画一颗彩色点：详情层就是为了把颜色通道
@@ -1127,7 +1131,7 @@
 .h-outbounds-body li {
   min-height: 40px;
   align-items: center;
-  border-bottom: 1px solid hsl(var(--hair));
+  border-bottom: 1px solid var(--divider-quiet);
 }
 
 .h-outbounds-body li:last-child { border-bottom: 0; }
@@ -1350,7 +1354,6 @@
 }
 
 .h-hostrow:focus-visible,
-.h-searchclear:focus-visible,
 .h-sheetsubmit:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
@@ -1514,7 +1517,7 @@
 }
 
 /* The rail, safe areas and large text can leave less room than the window width. */
-.h-flow[data-home-split]:not([data-home-book]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.h-flow[data-home-split]:not([data-home-book]) { grid-template-columns: var(--home-first-lane, minmax(0, 1fr)) minmax(0, 1fr); }
 
 .h-check-btn {
   appearance: none; font: inherit; cursor: pointer; min-height: var(--tap-min);

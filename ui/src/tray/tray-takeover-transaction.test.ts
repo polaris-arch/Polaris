@@ -57,13 +57,26 @@ describe('takeover tray transaction', () => {
     expect(fail).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ autoRebuilt: true }, 'tray.autoRebuilt'],
+    [{ corrected: true, autoRebuilt: true }, 'tray.fakeIpAutoEnabled tray.autoRebuilt'],
+    [{ autoRebuilt: true, pendingApply: true }, 'tray.manageInMain'],
+    [{ autoRebuilt: true, status: 'needsManual' }, 'tray.manageInMain'],
+    [{ autoRebuilt: false }, undefined],
+  ] as const)('shows automatic rebuilding only on a completed receipt (%o)', async (receipt, expected) => {
+    const { change, hide, notice } = takeoverFixture(vi.fn().mockResolvedValue(receipt), {});
+    await change('tun');
+    expect(notice.mock.calls).toEqual(expected ? [[expected]] : []);
+    expect(hide).toHaveBeenCalledTimes(expected ? 0 : 1);
+  });
+
   it.each([false, true])('serializes a reversal and keeps only actual correction notifications (%s)', async corrected => {
     let finishFirst!: () => void;
     const firstReceipt = new Promise<void>(resolve => { finishFirst = resolve; });
     const setTakeover = vi.fn(async (mode: string) => {
       if (mode === 'tun') {
         await firstReceipt;
-        return { corrected, pendingApply: false };
+        return { corrected, autoRebuilt: true, pendingApply: false };
       }
       return { corrected: false, pendingApply: true };
     });

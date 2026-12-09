@@ -4,12 +4,13 @@
  *
  * # 为什么不能走 `shell_open_external`（先核清了再写，不猜 intent 串）
  *
- * `systemApi.openExternal` → Rust `shell_open_external`（`commands/misc/logs.rs:599`）→
- * `app.shell().open(url)`。在移动端这条链的终点是 tauri-plugin-shell 的 Kotlin 半边
- * （`tauri-plugin-shell-2.3.5/android/src/main/java/ShellPlugin.kt:19-29`）：
+ * 通用外链入口 `systemApi.openExternal` → Rust `shell_open_external`（`commands/misc/logs.rs`）
+ * 在迁移到 `tauri-plugin-opener` 后调用 `app.opener().open_url(&url, None::<&str>)`。
+ * Android 默认分支（不指定 `inAppBrowser`）仍使用 `Intent.ACTION_VIEW`，见
+ * https://github.com/tauri-apps/plugins-workspace/blob/opener-v2.7.3/plugins/opener/android/src/main/java/OpenerPlugin.kt#L24-L34
  *
  * ```kotlin
- * val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+ * val intent = Intent(Intent.ACTION_VIEW, args.url.toUri())
  * ```
  *
  * 它**只会**发 `ACTION_VIEW` + 一个 URI。而 Android 的设置页是按 **action** 打开的：

@@ -25,17 +25,32 @@ describe('UIKit points and reserved geometry', () => {
       expect(properties.get('--fold-start')).toBe('380px');
       expect(properties.get('--fold-end')).toBe('420px');
       expect(properties.get('--fold-gap')).toBe('40px');
+      expect(root.dataset.foldBookOccluding).toBe('');
       applyNativeFoldLayout(value);
       expect(dispatchEvent).toHaveBeenCalledTimes(1);
+      value.reservedRegions.push(region({ x: 300, width: 10, height: 400 }));
+      applyNativeFoldLayout(value);
+      expect(properties.get('--fold-end')).toBe('420px');
+      expect(root.dataset.foldBookMulti).toBe('');
+      expect(properties.get('--fold-book-start')).toBe('380px');
+      expect(properties.get('--fold-book-end')).toBe('620px');
+      value.reservedRegions[1] = region({ x: 310, width: 10, height: 400 });
+      applyNativeFoldLayout(value);
+      expect(dispatchEvent).toHaveBeenCalledTimes(3);
+      expect(properties.get('--fold-book-end')).toBe('640px');
       value.reservedRegions = [region({ x: 0, y: 200, width: 400, height: 0 })];
       applyNativeFoldLayout(value);
       expect(root.dataset.foldPosture).toBe('tabletop');
       expect(properties.get('--fold-start')).toBe('400px');
+      expect(properties.has('--fold-book-end')).toBe(false);
+      expect(root.dataset.foldBookMulti).toBeUndefined();
       vi.stubGlobal('window', { dispatchEvent, visualViewport: { offsetLeft: 35, offsetTop: 80, scale: 2 } });
-      value.reservedRegions = [region({ x: 200, width: 0, height: 400 })];
+      value.reservedRegions = [region({ x: 200, width: 0, height: 400 }), region({ x: 300, width: 0, height: 400 })];
       applyNativeFoldLayout(value);
       expect(root.dataset.foldPosture).toBe('book');
       expect(properties.get('--fold-start')).toBe('235px');
+      expect(properties.get('--fold-book-end')).toBe('335px');
+      expect(root.dataset.foldBookOccluding).toBeUndefined();
       value.reservedRegions = [];
       applyNativeFoldLayout(value);
       expect(root.dataset.foldPosture).toBeUndefined();
@@ -43,7 +58,7 @@ describe('UIKit points and reserved geometry', () => {
       root.clientWidth = 1200;
       applyNativeFoldLayout(null);
       expect(root.dataset.foldPosture).toBeUndefined();
-      expect(dispatchEvent).toHaveBeenCalledTimes(4);
+      expect(dispatchEvent).toHaveBeenCalledTimes(6);
     } finally { vi.unstubAllGlobals(); }
   });
 

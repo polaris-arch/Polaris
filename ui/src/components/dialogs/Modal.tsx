@@ -132,7 +132,21 @@ export function Modal({
       unregister(dialog);
       if (dialog.open) dialog.close();
       // 还原焦点（保底；多数实现原生会还原，spec 未强制）。
-      if (!useAppStore.getState().privacyMode && prevFocus && document.contains(prevFocus)) prevFocus.focus();
+      if (!useAppStore.getState().privacyMode && prevFocus?.isConnected) {
+        prevFocus.focus();
+        const layers = useDialogTopLayerStore.getState().els;
+        const top = layers[layers.length - 1];
+        // A confirmation and its parent can unmount in the same commit.
+        // The child can still make the opener inert during the parent's cleanup.
+        if (document.activeElement !== prevFocus && top && !top.contains(prevFocus)) {
+          queueMicrotask(() => {
+            if (!dialog.isConnected && prevFocus.isConnected && document.activeElement === document.body &&
+                !useAppStore.getState().privacyMode && useDialogTopLayerStore.getState().els.length === 0) {
+              prevFocus.focus();
+            }
+          });
+        }
+      }
     };
   }, [privacyMode]);
 

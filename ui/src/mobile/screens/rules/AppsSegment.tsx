@@ -17,10 +17,8 @@ import {
   NoticeBanner,
   SelectSheetPanel,
   SelectSheetTrigger,
-  ViewSwitch,
 } from './Primitives';
 import { isAppPolicyWritable, type AppPolicyWritablePick } from './app-policy-write';
-import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../../MobileToolbarSearch';
 
 /** 应用列表的两种排布。与桌面 `AppPolicyScreen.tsx:80` 的 `AppView` 同两档。 */
 export type AppView = 'cards' | 'list';
@@ -33,6 +31,8 @@ export interface AppRowModel {
   emoji: string;
   /** Android 预设实际关联的应用包名。 */
   packages?: string;
+  geositeTags?: readonly string[];
+  geoipTags?: readonly string[];
   /** 当前策略的可读文案（跟随全局 / 直连 / 阻断 / 指定节点名）。 */
   policyText: string;
   /** 策略动作，决定 pill 配色，与规则行同一套颜色角色。 */
@@ -65,8 +65,6 @@ export interface AppsSegmentProps {
   categories: ReadonlyArray<{ key: string; label: string }>;
   category: string;
   onCategoryChange: (next: string) => void;
-  search: string;
-  onSearchChange: (next: string) => void;
   /** 已筛选、已按分类分好组的行。 */
   groups: ReadonlyArray<{ key: string; label: string; rows: readonly AppRowModel[] }>;
   /** 应用识别的平台说明，分段标题和独立策略面板共用。 */
@@ -74,7 +72,6 @@ export interface AppsSegmentProps {
   isIOS?: boolean;
   /** 列表排布。桌面在同一处有这颗二选一，移动端同两档。 */
   view: AppView;
-  onViewChange: (next: AppView) => void;
   /** 总开关写失败的行内回显。 */
   masterError?: string;
   /**
@@ -82,7 +79,6 @@ export interface AppsSegmentProps {
    * 门因此能拿夹具把「面板开着」这一态直接渲染出来断言，不必先立起 store。
    */
   categorySheetOpen: boolean;
-  onCategorySheetOpen: () => void;
   onCategorySheetClose: () => void;
   /** 打开了策略面板的那一行（`null` = 都没开）。与分类面板同一套：单点持有，状态在容器。 */
   policySheetAppId: string | null;
@@ -143,16 +139,12 @@ export function AppsSegment({
   categories,
   category,
   onCategoryChange,
-  search,
-  onSearchChange,
   groups,
   platformNote,
   isIOS = false,
   view,
-  onViewChange,
   masterError,
   categorySheetOpen,
-  onCategorySheetOpen,
   onCategorySheetClose,
   policySheetAppId,
   onPolicySheetOpen,
@@ -166,8 +158,6 @@ export function AppsSegment({
 }: AppsSegmentProps): ReactElement {
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const matchingLabel = t('mobileRules.matchDetailsLabel');
-  const appSearch = useMobileToolbarSearch(search, onSearchChange);
-  const searchLabel = t('appPolicy.search');
 
   /*
    * 桌面 `AppPolicyScreen.tsx:334` 的 `bodyDimmed`，逐字同义。
@@ -250,25 +240,49 @@ export function AppsSegment({
     );
   };
 
+  const cardMatch = (row: AppRowModel): ReactElement | null => {
+    const types: Array<{ label: string; values: readonly string[] }> = [];
+    if (!isIOS && row.packages) types.push({ label: 'Android', values: [row.packages] });
+    if (row.geositeTags?.length) types.push({ label: t('rules.cat.domain'), values: row.geositeTags });
+    if (row.geoipTags?.length) types.push({ label: t('rules.types.geoip.name'), values: row.geoipTags });
+    const copy = matchCopy(row, t);
+    if (!types.length && isIOS) return null;
+    return (
+      <MobileInfo className="rc-app-match-info"
+        title={`${row.name} · ${t('rules.conditions')}`}
+        summary={<span className="rc-app-match-types">
+          <span>{types[0]?.label ?? copy.short}</span>
+          {types.length > 1 && <b>+{types.length - 1}</b>}
+        </span>}
+        details={<>
+          {types.length > 0 && <ul>{types.map(({ label, values }) =>
+            <li key={label}><b>{label}</b> · {values.join(' · ')}</li>
+          )}</ul>}
+          <p>{isIOS ? t('mobileRules.appRoutingMatchNoteIos') : copy.detail}</p>
+        </>}
+      />
+    );
+  };
+
+  const counts = [
+    ['appPolicy.followGlobal', summary.follow],
+    ['appPolicy.summary.node', summary.node],
+    ['appPolicy.summary.direct', summary.direct],
+    ['appPolicy.summary.block', summary.block],
+  ] as const;
+
   return (
     <>
-      {/* ① 五数摘要（桌面 `.app-summary`，随标题同行；移动端屏头容不下五个数，落在分段首块）。 */}
-      <div className="mr-sum rc-app-summary">
-        {summary.total} {t('rules.appCountUnit')} · {t('appPolicy.followGlobal')} {summary.follow} ·{' '}
-        {t('appPolicy.summary.node')} {summary.node} · {t('appPolicy.summary.direct')}{' '}
-        {summary.direct} ·{' '}
-        {/* 「阻断」在**动作标签轴**上恒 --err 且常驻（`styles/style-invariants.test.ts` 的两轴不变量）。
-            桌面汇总行同色；让同一个词在两端读成两个意思，是这条不变量存在的理由。 */}
-        <span className="mr-block-n">
-          {t('appPolicy.summary.block')} {summary.block}
-        </span>
+      <div className="rc-app-overview">
+        <div className="rc-app-overview-list">
+          {counts.map(([key, count]) => (
+            <span key={key} className={key === 'appPolicy.summary.block' ? 'mr-block-n' : undefined}
+              data-zero={count === 0 ? '' : undefined}>{t(key)}<b>{count}</b></span>
+          ))}
+        </div>
+        <MobileInfo title={matchingLabel} details={platformNote} />
       </div>
-
       <InlineError text={masterError} />
-
-      <div className="mr-note rc-app-platform">
-        <MobileInfo title={t(isIOS ? 'mobileRules.matchDetailsLabel' : 'mobileRules.matchSummary')} summary={t(isIOS ? 'mobileRules.matchTrafficOnlyShort' : 'mobileHelp.appRoutingMatch')} details={platformNote} />
-      </div>
 
       {/* ③ 预设加载失败 —— 降级为只剩自定义应用并明说，而不是白墙。 */}
       {presetsFailed && <NoticeBanner tone="warn" text={t('appPolicy.presetsLoadFailed')} />}
@@ -291,36 +305,12 @@ export function AppsSegment({
         只降透明度，控件仍可编辑（桌面 `.ap-disabled` 同一条口径）。
       */}
       <div className={bodyDimmed ? 'mr-ap-body dim' : 'mr-ap-body'}>
-        {/* ⑥ 分类筛选 + 搜索 + 视图切换（桌面同一条 flex 行的三件）。
-
-               分类筛选是 `select-sheet`（IA §1.2 那一行明写 “Category select-sheet”，
-               桌面 `AppPolicyScreen.tsx:466` 的 `Csel`），**不是** `.mr-seg`：
-               后者是 `segmented-tabs`（桌面 `.sub-tabs`），§3.3 第 1 条不许把这两套并成一套。
-
-               🔴 视图切换 2026-09-13（批 10）补上。上一版不移植，理由是「compact 下卡片墙就是
-               一行一张，即一个更高的列表，两种排布收敛到同一个东西」—— 那句话只在 compact 成立：
-               `Cards` 在 medium / expanded 下是**双列**（IA §2.2「Breakpoints」），
-               与单列的 `Flow` 行不是同一个东西。平板与折叠屏展开态正是这两档。 */}
-        <div className="rc-app-controls m-toolbar-search-row">
-          <SelectSheetTrigger
-            label={t('appPolicy.categoryFilter')}
-            options={categoryOptions}
-            value={category}
-            open={categorySheetOpen}
-            onOpen={onCategorySheetOpen}
-          />
-          <ViewSwitch view={view} onChange={onViewChange} label={t('appPolicy.viewAria')}
-            cardsLabel={t('appPolicy.view.cards')} listLabel={t('appPolicy.view.list')} />
-          <MobileToolbarSearchToggle search={appSearch} label={searchLabel} />
-          <MobileToolbarSearchField search={appSearch} label={searchLabel} />
-        </div>
-
         {/* ⑦ 分组应用行 / 卡。**无序集合** ⇒ 两种排布都走多列容器；有序列表那条例外只针对规则列表。 */}
         {rowCount === 0 ? (
           <EmptyState text={presetsPending ? t('common.loading') : t('appPolicy.empty')} />
         ) : (
           groups.map((group) => (
-            <div key={group.key}>
+            <div key={group.key} className="rc-app-group">
               <div className="mr-group-h">
                 <span>{group.label}</span>
                 <span className="mr-cnt">{group.rows.length}</span>
@@ -333,11 +323,10 @@ export function AppsSegment({
                         {iconOf(row)}
                         <div className="rc-app-identity">
                           <div className="mr-row-title">{row.name}</div>
-                          <div className="mr-row-sub">{t(`appPolicy.cat.${row.category}`)}</div>
+                          {cardMatch(row)}
                         </div>
                         <div className="rc-app-policy">{policyTrigger(row)}</div>
                       </div>
-                      {matchDetails(row)}
                       {removeButton(row)}
                       <InlineError text={errorOf(`appRule:${row.id}`)} />
                     </section>
@@ -381,6 +370,7 @@ export function AppsSegment({
         options={categoryOptions}
         value={category}
         open={categorySheetOpen}
+        inShellLayer
         onClose={onCategorySheetClose}
         onSelect={(next) => {
           onCategoryChange(next);
@@ -397,6 +387,7 @@ export function AppsSegment({
         四档现在都点得动。
       */}
       <SelectSheetPanel
+        appPolicyRow
         label={policyRow?.name ?? t('appPolicy.policy')}
         note={<MobileInfo title={t(isIOS ? 'mobileRules.matchDetailsLabel' : 'mobileRules.matchSummary')} summary={t(isIOS ? 'mobileRules.matchTrafficOnlyShort' : 'mobileHelp.appRoutingMatch')} details={platformNote} />}
         groups={policyGroups}

@@ -329,6 +329,24 @@ describe('TUN 局域网网关：非法条目内联标红', () => {
   const tunCfg = (extra: Record<string, unknown>) =>
     ({ proxyModeType: 'tun', tunConfig: { ...tunBase, ...extra } }) as Partial<UserConfig>;
 
+  it.each(['lin', 'mac', 'win', ''])('gateway capability follows the platform (%s)', (platform) => {
+    dataOs.value = platform;
+    const html = render(tunCfg({}), SettingsTun);
+    expect(html.includes('id="set-lan-gateway"')).toBe(platform === 'lin' || platform === 'mac');
+    expect(html.includes('id="set-mac-filter"')).toBe(platform === 'lin');
+    expect(html).not.toContain('settings.network.onlyTunLinuxMac');
+    if (platform === 'lin') expect(html).toContain('settings.advanced.lanGatewayPrerequisite');
+    if (platform === 'mac') expect(html).toContain('settings.advanced.lanShortNameHint');
+  });
+
+  it('keeps the saved TUN switch on but distinguishes inactive settings outside TUN mode', () => {
+    dataOs.value = 'lin';
+    const html = render({ ...tunCfg({}), proxyModeType: 'systemProxy' }, SettingsTun);
+    expect(html).toContain('data-switch-ineffective="true"');
+    expect(html).toContain('settings.tun.requiresTun');
+    expect(html).not.toContain('id="set-lan-gateway"');
+  });
+
   it('MAC 清单含非法条目 → 渲染 macInvalid 错误行（builder/inbounds.rs 会静默丢弃它们）', () => {
     dataOs.value = 'lin';
     const html = render(

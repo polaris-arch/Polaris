@@ -39,6 +39,7 @@
     "lightweight": "Лёгкий режим",
     "quit": "Выйти из Polaris",
     "manageInMain": "Управление в окне…",
+    "autoRebuilt": "Автоматически пересобрано",
     "actionFailed": "«{{action}}» не удалось: {{detail}}",
     "actionFailedDetail": "Не удалось выполнить действие",
     "switchPending": "{{node}} сохранено, изменение соединения применяется",

@@ -421,6 +421,9 @@ describe('① IA §2.3 内容序：四个分段，默认概览，每段的块按
     );
     expect(at.every((i) => i >= 0), `缺块：${at.join(',')}`).toBe(true);
     expect([...at].sort((x, y) => x - y)).toEqual(at);
+    const footer = html.indexOf('<footer class="mc-log-footer"');
+    expect(footer).toBeGreaterThan(at[1]);
+    expect(footer).toBeLessThan(at[2]);
     expect(html).toContain('logs.liveStream');
     expect(html).toContain('common.pageStatus');
     expect(html).not.toContain('mc-log-count');
@@ -437,7 +440,7 @@ describe('① IA §2.3 内容序：四个分段，默认概览，每段的块按
     const sheeted = render({
       segment: 'logs',
       sheet: {
-        title: 'mobileConnections.logs.filter',
+        title: 'mobileConnections.actions',
         items: [{ id: 'level-info', label: 'logs.currentLevel' }],
       },
     });
@@ -1366,11 +1369,11 @@ describe('⑫ 批 13：可折叠分组 / 旧日志提示', () => {
   it('旧日志提示：`exists` 为真才画，且两种语气各自可达', () => {
     const warn = render({
       segment: 'logs',
-      legacyNotice: { tone: 'warn', text: 'logs.legacyTitle logs.legacyBody' },
+      legacyNotice: { tone: 'warn', text: 'logs.legacyNotice' },
     });
     expect(warn).toContain('data-log-legacy');
     expect(warn).toContain('mc-notice warn');
-    expect(warn).toContain('logs.legacyBody');
+    expect(warn).toContain('logs.legacyNotice');
     const ok = render({ segment: 'logs', legacyNotice: { tone: 'ok', text: 'logs.deleteLegacyDone' } });
     expect(ok, '做完之后提示块凭空消失 —— 用户不知道刚才那一下成没成').toContain('mc-notice ok');
     expect(ok).toContain('logs.deleteLegacyDone');

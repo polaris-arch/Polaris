@@ -34,21 +34,16 @@
 
 /* ═══════════ ①② 页头 + 分组段（一块 sticky）═══════════ */
 
-/*
- * 满幅底：`.m-page` 左右有页边距，sticky 块若只在内容宽度内画底，滚动时内容会从两侧缝里透出来。
- * 负外边距把它拉到滚动区边沿，再用等量内边距把内容推回原位 —— 不引入任何新的数。
- */
 .mn-top {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: hsl(var(--bg));
-  margin-left: calc(-1 * (var(--page-inset) + var(--safe-l)));
-  margin-right: calc(-1 * (var(--page-inset) + var(--safe-r)));
-  padding-left: calc(var(--page-inset) + var(--safe-l));
-  padding-right: calc(var(--page-inset) + var(--safe-r));
-  padding-bottom: var(--sp-2);
-  border-bottom: 1px solid hsl(var(--hair));
+  background: var(--material-card);
+  border: 1px solid var(--tab-surface-edge);
+  border-bottom: 0;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 1px var(--tab-surface-rim), var(--tab-surface-contact);
+  padding: 1px var(--sp-2);
 }
 
 /* 横屏手机这类矮视口：头部随列表滚走，不把近一半高度钉在顶上；底部标签栏仍常驻。 */
@@ -126,7 +121,6 @@
 .mn-act:focus-visible,
 .mn-seg:focus-visible,
 .mn-row-main:focus-visible,
-.mn-row-more:focus-visible,
 .mn-sheet-btn:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: -2px;
@@ -160,11 +154,11 @@
 }
 .mn-group-strip:has(> .mn-group-step:first-child:not(:disabled))::before {
   inset-inline-start: var(--mobile-tap);
-  background: linear-gradient(var(--mn-group-fade-direction), hsl(var(--bg)), transparent);
+  background: linear-gradient(var(--mn-group-fade-direction), var(--material-card), transparent);
 }
 .mn-group-strip:has(> .mn-group-next:not(:disabled))::after {
   inset-inline-end: var(--mobile-tap);
-  background: linear-gradient(var(--mn-group-fade-direction), transparent, hsl(var(--bg)));
+  background: linear-gradient(var(--mn-group-fade-direction), transparent, var(--material-card));
 }
 .mn-group-strip .mn-segs {
   flex: 1 1 0;
@@ -187,7 +181,7 @@
   color: hsl(var(--fg-dim));
   touch-action: manipulation;
 }
-.mn-group-step:disabled { opacity: .28; }
+.mn-group-step:disabled { display: none; }
 .mn-group-step:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .mn-group-step:not(:disabled):active { background: hsl(var(--surface-2)); }
 .mn-group-step svg { width: 16px; height: 16px; }
@@ -218,7 +212,6 @@
 
 /* ═══════════ ③ 订阅摘要 ═══════════ */
 
-.mn-sub,
 .mn-empty {
   background: hsl(var(--surface));
   border: 1px solid hsl(var(--line));
@@ -226,7 +219,10 @@
 }
 
 .mn-empty { padding: var(--card-padding); }
+/* Status children can resolve to null; their empty shell must not paint a separator. */
+.mn-status-only:empty, .mn-list-status:empty { display: none; }
 .mn-sub {
+  border: 1px solid var(--card-surface-edge);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -328,6 +324,19 @@
 }
 .mn .mn-toolbar-select .m-select-value { display: none; }
 .mn .mn-toolbar-select:is([data-adjusted], [aria-expanded="true"]) { color: hsl(var(--flow)); }
+/* Keep a changed protocol or sort visible when the Nodes actions are closed. */
+.m-dock .floating-actions:has(> .floating-actions-panel .mn-page-actions [data-adjusted]) > .floating-actions-trigger::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 5px;
+  inset-block-start: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: hsl(var(--flow-hi));
+  outline: 2px solid var(--material-card);
+  pointer-events: none;
+}
 .mn .mn-head-acts .mn-test-all {
   display: inline-flex;
   align-items: center;
@@ -472,7 +481,6 @@
   overflow: visible;
 }
 
-.mn-card-grid[data-node-card-columns='1'] { grid-template-columns:minmax(0,1fr); }
 .mn-card-grid[data-node-card-columns='3'] { grid-template-columns:repeat(3,minmax(0,1fr)); }
 
 .mn-card-grid > .mn-list-status { grid-column: 1 / -1; }
@@ -512,6 +520,24 @@
   border-inline-start: 3px solid hsl(var(--flow-hi));
 }
 
+/* The current exit and the batch selection share the dark card surface,
+   with distinct strengths of the existing action accent. */
+@supports (color: color-mix(in srgb, white, black)) {
+  :root[data-theme='dark'] .mn {
+    --node-current-surface: color-mix(in srgb, var(--material-card) 76%, hsl(var(--flow-hi)));
+    --node-selection-surface: color-mix(in srgb, var(--material-card) 82%, hsl(var(--flow-hi)));
+  }
+}
+:root[data-theme='dark'] .mn .mn-row.cur {
+  background-color: var(--node-current-surface, hsl(var(--flow-weak)));
+}
+:root[data-theme='dark'] .mn .mn-row.sel:not(.cur) {
+  background-color: var(--node-selection-surface, hsl(var(--surface-2)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme='dark'] .mn .mn-row { transition: background-color 140ms ease-out; }
+}
+
 /* 整行即主动作（批选态 = 勾选，否则 = 设为出口）。 */
 .mn-row-main {
   display: flex;
@@ -546,6 +572,23 @@
 
 .mn-row-main:has(.mn-lat:not([data-numeric])) > .mn-row-copy {
   flex: none;
+}
+
+/* A short unmeasured label shares the metadata row when the pane fits it.
+ * Explanation and source text retain their own wrapping and reading order. */
+@container mscreen (min-width: 18rem) {
+  :is(.mn-list[data-node-compact-list], :where(.m-page[data-book-tracks] > .mn) > .mn-list:not(.mn-card-grid)) .mn-row-main:has(> .mn-lat > [data-measurement-state='unmeasured']):not(:has(.mn-note,.mn-route-summary,[data-node-source])) {
+    display:grid;
+    grid-template-columns:minmax(0,max-content) minmax(0,1fr);
+    gap:2px var(--sp-2);
+    align-items:center;
+  }
+  :is(.mn-list[data-node-compact-list], :where(.m-page[data-book-tracks] > .mn) > .mn-list:not(.mn-card-grid)) .mn-row-main:has(> .mn-lat > [data-measurement-state='unmeasured']):not(:has(.mn-note,.mn-route-summary,[data-node-source])) > .mn-row-copy {
+    display:contents;
+  }
+  :is(.mn-list[data-node-compact-list], :where(.m-page[data-book-tracks] > .mn) > .mn-list:not(.mn-card-grid)) .mn-row-main:has(> .mn-lat > [data-measurement-state='unmeasured']):not(:has(.mn-note,.mn-route-summary,[data-node-source])) .mn-row-head {
+    grid-column:1 / -1;
+  }
 }
 
 .mn-row-head {
@@ -715,29 +758,6 @@
   font-size: 0.6875rem;
 }
 
-/* 行尾那颗打开动作面（§3.1 第 18 条：动作从「铺开」改为「可达」）。 */
-.mn-row-more {
-  flex: none;
-  width: var(--tap-min);
-  min-height: var(--tap-min);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: hsl(var(--fg-dim));
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.mn-row-more svg {
-  width: 20px;
-  height: 20px;
-}
-
 .mn-empty {
   text-align: center;
   color: hsl(var(--fg-dim));
@@ -746,6 +766,38 @@
 
 .mn-empty p {
   margin: 0;
+}
+
+.mn-empty[data-empty-kind="search"] {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  min-height: 126px;
+  padding: 15px 12px;
+  border-color: var(--card-surface-edge);
+  background: var(--material-card);
+}
+
+.mn-empty[data-empty-kind="search"]::before {
+  content: "";
+  inline-size: 28px;
+  block-size: 28px;
+  margin-block-end: 3px;
+  background: hsl(var(--fg-faint));
+  -webkit-mask: var(--empty-search-result-mark) center / 24px no-repeat;
+}
+
+@supports (mask: none) {
+  .mn-empty[data-empty-kind="search"]::before {
+    mask: var(--empty-search-result-mark) center / 24px no-repeat;
+  }
+}
+
+.mn-empty[data-empty-kind="search"] small {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: hsl(var(--fg-faint));
 }
 
 /* ═══════════ ⑦ 批量条：停在滚动区底沿（= 底部导航正上方）═══════════ */
@@ -830,7 +882,7 @@
 
 .mn-sheet-head {
   padding-bottom: var(--sp-2);
-  border-bottom: 1px solid hsl(var(--hair));
+  border-bottom: 1px solid var(--divider-quiet);
   color: hsl(var(--fg-dim));
   font-size: 0.9375rem;
 }
@@ -851,10 +903,12 @@
 
 .mn-sheet-row {
   padding: var(--sp-1) 0;
-  border-bottom: 1px solid hsl(var(--hair));
 }
 
 .mn-sheet-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   width: 100%;
   min-height: var(--tap-min);
   padding: 0;
@@ -868,6 +922,8 @@
   cursor: pointer;
   touch-action: manipulation;
 }
+
+.mn-sheet-btn > svg { flex: none; inline-size: 18px; block-size: 18px; }
 
 .mn-sheet-btn:is(:disabled, [data-disabled-reason]) {
   opacity: 0.45;
@@ -936,26 +992,195 @@
   box-sizing: border-box;
 }
 
-.mn-dock-primary,
-.mn-dock-speed {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.mn-dock-primary { justify-content: space-between; }
-.mn-dock-speed { margin-inline-start: auto; justify-content: end; }
-.mn-dock-primary .mn-act { gap: var(--sp-1); }
-.mn-dock-primary .mn-act svg { flex: none; width: 18px; height: 18px; }
 .mn-toolbar-mode { display: contents; }
-.mn-dock-node-mode {
-  flex: 1 0 100%;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--sp-2);
+.mn-page-actions {
+  --mobile-select-hit: var(--mobile-tap);
+  --mn-action-glyph: 17px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1);
 }
-.mn-dock-node-mode .mn-act[aria-pressed='true'] {
+.mn-page-actions > :is(.m-toolbar-search-field,.m-view-switch) {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.floating-actions-panel .mn-page-actions > .m-toolbar-search-field {
+  box-sizing: border-box;
+  padding-block: 3px;
+  padding-inline: 6px;
+  gap: 0;
+  border: 1px solid var(--desktop-card-edge);
+  border-radius: var(--r-sm);
+  background: var(--material-card);
+  box-shadow: var(--desktop-card-shadow);
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-act {
+  font-family: Arial, sans-serif;
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-action-select {
+  font-family: var(--sans);
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > :is(.mn-act,.m-toolbar-search-toggle,.mn-action-select),
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .m-view-switch > button {
+  font-weight: var(--floating-action-regular-weight);
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .m-toolbar-search-toggle[aria-expanded="true"] {
+  color: hsl(var(--fg));
+}
+.mn-page-actions > :is(.mn-act,.m-toolbar-search-toggle,.mn-action-select) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  gap: var(--sp-1);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--mobile-tap);
+  padding: var(--sp-1);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.mn-page-actions > .mn-act { line-height: normal; }
+.mn-page-actions > .mn-action-select {
+  appearance: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: inherit;
+}
+.mn-page-actions > .mn-action-select .m-select-leading {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.mn-page-actions > button > svg,
+.mn-page-actions > .mn-action-select svg { flex: none; width: var(--mn-action-glyph); height: var(--mn-action-glyph); }
+.mn-page-actions > :is(.mn-act-add,.mn-action-select) { column-gap: 6px; }
+.mn-page-actions > .mn-act-add > svg { width: 15px; height: 15px; }
+.mn-page-actions > :is(.mn-act-locate,.mn-act-speed) > svg { width: 14px; height: 14px; }
+/* P140 uses an outlined Locate tile without an extra resting fill. Keep the
+   common focus, hover, and pressed feedback, and the same disabled state. */
+:root:is([data-fold-posture='tabletop'],[data-fold-posture='book']) .floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-act-locate:not(:hover,:active) {
+  background-color: transparent;
+}
+
+.mn-page-actions > .m-view-switch {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: var(--sp-1);
+  border: 0;
+  background: transparent;
+}
+.mn-page-actions > .m-view-switch > button {
+  display:flex; align-items:center; justify-content:center;
+  min-width:0; width:auto; min-height:var(--mobile-tap);
+  padding:4px 5px; font-size:.75rem;
+}
+.mn-page-actions > .m-view-switch svg { width: 16px; height: 16px; flex:none; }
+.mn-page-actions > .m-view-switch > button > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-page-actions > .mn-act[aria-pressed='true'] {
   color: hsl(var(--flow));
   background: hsl(var(--flow-weak));
+}
+
+
+/* Book node panels retain their existing list/card views; only a card grid
+   consumes both measured tracks as independent, hinge-safe columns. */
+.m-page[data-book-tracks] > .mn .mn-list.mn-card-grid {
+  grid-template-columns: var(--book-reading-start) var(--book-track-gap) var(--book-reading-end);
+  row-gap: calc(var(--sp-2) + 2px);
+  column-gap: 0;
+}
+.m-page[data-book-tracks] > .mn .mn-card-grid > .mn-row:not(.cur,.sel) {
+  border-color: var(--card-surface-edge,var(--material-edge));
+}
+.m-page[data-book-tracks] > .mn .mn-card-grid > :nth-child(odd of .mn-row) { grid-column: 1; }
+.m-page[data-book-tracks] > .mn .mn-card-grid > :nth-child(even of .mn-row) { grid-column: 3; }
+.m-page[data-book-occluding] > .mn .mn-sub-usage,
+.m-page[data-book-occluding] > .mn .mn-group-strip {
+  max-width: min(100%, calc(var(--book-reading-start) - 24px));
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* One card spans Book. Status stays physically left and actions right,
+   while each group inherits the actual label direction. */
+:root[dir='rtl'] .m-page[data-book-tracks]:not([data-book-occluding]) > .mn > .mn-sub > .mn-sub-head {
+  flex-direction: row-reverse;
+}
+.m-page[data-book-occluding] > .mn > .mn-sub > .mn-sub-head {
+  display: grid;
+  grid-template-columns:
+    minmax(0, calc(var(--book-reading-start) - var(--sp-3) - 1px))
+    minmax(var(--book-track-gap), 1fr)
+    minmax(0, calc(var(--book-reading-end) - var(--sp-3) - 1px));
+  gap: 4px 0;
+}
+.m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-status { grid-area: 1 / 1; }
+.m-page[data-book-tracks] > .mn .mn-sub-head > .mn-sub-actions {
+  justify-content: right;
+  min-width: 0;
+  margin-left: auto;
+  margin-right: 0;
+}
+.m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-actions {
+  grid-area: 1 / 3;
+  justify-self: end;
+  margin: 0;
+}
+:root[dir='rtl'] .m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-status {
+  grid-column: 3;
+}
+:root[dir='rtl'] .m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-actions {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.m-page[data-book-tracks] > .mn .mn-list:not(.mn-card-grid) .mn-row-main {
+  max-width: min(100%, var(--book-reading-start));
+  min-width: 0;
+}
+/* On a non-occluding crease, this is one full-width tab rail, whether
+   nodes use list or cards. Keep the existing safe tab limit for real gaps. */
+.m-page[data-book-tracks] > .mn:has(> .mn-list:not(.mn-card-grid)) > .mn-list,
+.m-page[data-book-occluding] > .mn:has(> .mn-list:not(.mn-card-grid)) > .mn-top {
+  box-sizing: border-box;
+  max-inline-size: var(--book-reading-start);
+}
+.m-page[data-book-tracks] > .mn {
+  max-width: none;
+  gap: calc(var(--sp-2) + 2px);
+}
+
+
+/* A wider portrait window beside the UIKit rail uses the shared pane rhythm. */
+@media (min-width: 30em) and (orientation: portrait) {
+  :root[data-ios-native-bar][data-mobile-navigation-rail]:not([data-fold-posture], [data-ios-pad]) .mn {
+    row-gap: var(--m-compact-pane-gap);
+  }
+}
+
+/* While the guided operation sheet owns focus, keep only the node tabs in
+   the background; the Web action fallback returns when the sheet closes. */
+:root[data-ios-native-bar]:has([data-full-window-scrim]) .mn-top > :is(.mn-inline-actions,.mn-toolbar) {
+  display: none;
+}
+:root[data-ios-native-bar] .mn-top:has(> .m-native-commands-bridge[data-ios-page-action-native]) > .mn-inline-actions {
+  display: none;
+}
+@container mchrome (min-width: 52.5em) {
+  :root[data-ios-native-bar]:not([data-fold-posture]) .mn { max-width: none; gap: calc(var(--sp-2) + 2px); }
+  :root[data-ios-native-bar]:not([data-fold-posture]) .mn :is(.mn-sub, .mn-card-grid > .mn-row:not(.cur,.sel)) {
+    border-color: var(--card-surface-edge,var(--material-edge));
+  }
+  :root[data-ios-native-bar]:not([data-fold-posture]) .mn-card-grid[data-node-card-columns='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: calc(var(--sp-2) + 2px);
+  }
 }

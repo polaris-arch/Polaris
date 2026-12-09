@@ -14,22 +14,23 @@
  * ruleResourceTags/appPresetResourceTags 做同源 tag 匹配，未新增算法、不影响 referencedBy 计数本身。
  */
 import { useTranslation } from 'react-i18next';
-import type { AppRule, CustomAppPreset, Rule } from '@/contracts/types';
+import type { AppRule, CustomAppPreset, Rule, UserConfig } from '@/contracts/types';
 import { getAppPreset, type AppPreset } from '@/domain/app-rules-preset';
 import { ruleResourceTags, appPresetResourceTags } from '@/domain/rule-resource-refs';
 import { ruleConditions } from '@/domain/rules';
 import { appPresetLabel } from './AppRuleHoverCard';
 
 export interface ResourceRef {
-  kind: 'route' | 'app' | 'system';
+  kind: 'route' | 'dns' | 'app' | 'system';
   label: string;
   /** kind==='app' 时：该应用是否自定义（决定 label 是否需要过 t()，见 appPresetLabel）；
-   *  route/system 两 kind 的 label 已是最终展示文案，恒为 undefined，渲染层不查该字段。 */
+   *  规则和系统引用的 label 已是最终展示文案，恒为 undefined，渲染层不查该字段。 */
   isCustom?: boolean;
 }
 
 const REF_KIND_CLS: Record<ResourceRef['kind'], string> = {
   route: 'proto',
+  dns: 'proto',
   app: 'aur',
   system: 'region',
 };
@@ -49,8 +50,15 @@ function ruleRefLabel(rule: Rule): string {
   return `${c0.type}: ${v0}`;
 }
 
+/** Shared legacy rules are already counted by the traffic plane. An explicit
+ * traffic plane, however, can coexist with a DNS fallback to the legacy rules. */
+export function dnsResourceRules(config: Partial<Pick<UserConfig, 'dnsRules' | 'trafficRules' | 'policyRules' | 'customRules'>> | null, effectiveDnsRules: readonly Rule[]): readonly Rule[] {
+  if (config?.dnsRules != null || effectiveDnsRules.length > 0) return effectiveDnsRules;
+  return config?.trafficRules != null ? config.policyRules ?? config.customRules ?? [] : [];
+}
+
 /**
- * 引用本资源（resId）的已启用路由规则 + 应用分流卡片（口径对齐 Rust enumerate_resource_refs：
+ * 引用本资源（resId）的已启用流量/DNS 规则与应用分流（对齐 Rust resource_refs：
  * ruleSet `res:<id>` 精确引用 / geosite·geoip 裸 tag 条件 / 应用预设 geositeTags·geoipTags 间接引用）。
  */
 export function resourceRefs(
@@ -59,12 +67,14 @@ export function resourceRefs(
   appRules: AppRule[],
   builtinPresets: AppPreset[],
   customPresets?: CustomAppPreset[],
+  dnsRules: readonly Rule[] = [],
 ): ResourceRef[] {
   const tag = geoTagOf(resId);
   const out: ResourceRef[] = [];
-  for (const r of rules) {
-    if (!r.enabled) continue;
-    if (ruleResourceTags(r).includes(tag)) out.push({ kind: 'route', label: ruleRefLabel(r) });
+  for (const [kind, source] of [['route', rules], ['dns', dnsRules]] as const) {
+    for (const rule of source) {
+      if (rule.enabled && ruleResourceTags(rule).includes(tag)) out.push({ kind, label: ruleRefLabel(rule) });
+    }
   }
   for (const ar of appRules) {
     if (!ar.enabled) continue;
@@ -85,17 +95,15 @@ export function resourceRefs(
 export function ResourceRefsHoverCardContent({ refs }: { refs: ResourceRef[] }) {
   const { t } = useTranslation();
   return (
-    <>
+    <ul className="resource-ref-list" role="list">
       {refs.map((r, i) => (
-        <div className="ref-line" key={i}>
+        <li className="ref-line" key={i}>
           <span className={`pill ${REF_KIND_CLS[r.kind]}`}>
-            {t(`resources.refKind.${r.kind}`)}
+            {t(r.kind === 'dns' ? 'sidebar.dns' : `resources.refKind.${r.kind}`)}
           </span>
-          <span>
-            {r.kind === 'app' ? appPresetLabel(t, r.label, r.label, r.isCustom ?? false) : r.label}
-          </span>
-        </div>
+          <bdi>{r.kind === 'app' ? appPresetLabel(t, r.label, r.label, r.isCustom ?? false) : r.label}</bdi>
+        </li>
       ))}
-    </>
+    </ul>
   );
 }

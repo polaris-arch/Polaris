@@ -24,10 +24,12 @@
  * 否则「按返回」与「点关闭」会在脏态确认这件事上给出两种行为。
  */
 
-import { useRef, type ReactElement, type ReactNode } from 'react';
+import { useRef, type ReactElement, type ReactNode, type MouseEvent } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
+import type { SheetTrigger } from '../sheet-trigger';
+import { withMobileFormCloseOrigin } from './form-store';
 
 export interface FormSheetProps {
   readonly title: string;
@@ -39,11 +41,14 @@ export interface FormSheetProps {
   /** 关闭被锁（写操作进行中、关掉会留下孤儿 continuation）。锁上时遮罩与关闭键都不响应。 */
   readonly closeLocked?: boolean;
   readonly closeLabel: string;
-  /** 已本地化的次动作（取消）。 */
-  readonly cancelLabel: string;
+  readonly placementTrigger?: HTMLElement;
+  readonly openingTrigger?: SheetTrigger;
+  readonly bookFieldFlow?: 'independent';
+  /** 已本地化的次动作（取消）。仅需标题关闭的只读面板可以省略。 */
+  readonly cancelLabel?: string;
   /** 已本地化的主动作。省略 ⇒ 只画取消（选择器类的面板没有提交动作）。 */
   readonly submitLabel?: string;
-  readonly onSubmit?: () => void;
+  readonly onSubmit?: (event?: MouseEvent<HTMLButtonElement>) => void;
   readonly submitDisabled?: boolean;
   readonly submitDanger?: boolean;
   /** 表单级错误/提示，落在脚上方（不是 toast：一屏表单里「哪一格错了」要留在原地）。 */
@@ -57,13 +62,18 @@ export function FormSheet(props: FormSheetProps): ReactElement {
   /* 本组件只在「这一层开着」时被渲染 ⇒ 恒 `true`（同 `NodesScreenView#Sheet`）。
      🔴 登记必须发生在**渲染期**，理由见 `back-stack.ts` 头注：判据面是 `renderToStaticMarkup`，
      它不跑 effect，登记挪进 effect 会让「这一层吃不吃返回」没有任何门守得住。 */
-  const requestClose = () => {
+  const requestClose = (event?: MouseEvent<HTMLButtonElement>) => {
     /* 🔴 锁住时返回 `false`（**不是**裸 `return`）。`dismissTop` 先出栈再调用，裸 `return`
        等于「这一层被静默摘掉、表单还开着」：下一次返回就落到应用级分支（回首页），再一次退出
        App，而那次写操作仍在后端跑、移动端没有恢复面。返回 `false` 让 `dismissTop` 把这一层
        压回原位，本次返回仍算被它吃掉 —— 用户看到「按了不关」，那正是「锁住」该有的表现。 */
     if (locked) return false;
-    props.onRequestClose();
+    const control = event?.currentTarget;
+    const trigger = control && panel.current?.hasAttribute('data-book-editor-sheet') &&
+      control.parentElement?.parentElement === panel.current &&
+      control.matches('.m-form-head > .m-form-x, .m-form-foot > .m-form-btn:not(.primary)')
+      ? control : undefined;
+    withMobileFormCloseOrigin(trigger, props.onRequestClose);
     return true;
   };
   const pageLayer = useDismissableLayer(true, requestClose);
@@ -73,6 +83,8 @@ export function FormSheet(props: FormSheetProps): ReactElement {
     layerKey: pageLayer,
     initialFocus: pageClose ? '.m-form-panel' : '.m-form-foot .m-form-btn',
     allowToast: true,
+    placementTrigger: props.placementTrigger,
+    openingTrigger: props.openingTrigger,
   });
   return (
     <div className="m-form-layer" data-compact={props.compact === true ? '' : undefined} role="dialog" aria-modal="true" aria-label={props.title}>
@@ -85,7 +97,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
         disabled={locked}
         onClick={requestClose}
       />
-      <div className="m-form-panel" ref={panel} tabIndex={-1}>
+      <div className="m-form-panel" ref={panel} tabIndex={-1} data-book-field-flow={props.bookFieldFlow}>
         <div className="m-form-grip" aria-hidden />
         <SheetHeading title={props.title} onClose={requestClose} closeLabel={props.closeLabel} closeDisabled={locked}
           className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} pageLayer={pageClose ? pageLayer : undefined} />
@@ -98,10 +110,10 @@ export function FormSheet(props: FormSheetProps): ReactElement {
             {props.notice.text}
           </p>
         )}
-        <div className="m-form-foot">
-          <button type="button" className="m-form-btn" disabled={locked} onClick={requestClose}>
+        {(props.cancelLabel !== undefined || props.submitLabel !== undefined) && <div className="m-form-foot">
+          {props.cancelLabel !== undefined && <button type="button" className="m-form-btn" disabled={locked} onClick={requestClose}>
             {props.cancelLabel}
-          </button>
+          </button>}
           {props.submitLabel !== undefined && (
             <button
               type="button"
@@ -112,7 +124,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
               {props.submitLabel}
             </button>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

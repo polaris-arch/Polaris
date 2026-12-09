@@ -357,3 +357,90 @@ fn legacy_long_regex_shape_and_unchanged_diff_remain_editable() {
         .collect();
     assert!(changed.is_empty());
 }
+
+#[test]
+fn placement_resolves_against_order_and_rejects_invalid_wire_data() {
+    let order = want(&["b", "anchor", "a"]);
+    for (value, index) in [
+        (json!({"kind":"first"}), 0),
+        (json!({"kind":"last"}), 3),
+        (json!({"kind":"before","ruleId":"anchor"}), 1),
+        (json!({"kind":"after","ruleId":"anchor"}), 2),
+    ] {
+        let placement = serde_json::from_value(value).unwrap();
+        assert_eq!(rule_insertion_index(&placement, &order), Ok(index));
+    }
+    for invalid in [
+        json!({"kind":"before"}),
+        json!({"kind":"after","rule_id":"anchor"}),
+        json!({"kind":"first","ruleId":"anchor"}),
+        json!({"kind":"absolute","index":3}),
+    ] {
+        assert!(serde_json::from_value::<NewRulePlacement>(invalid).is_err());
+    }
+}
+
+#[test]
+fn placement_uses_current_writer_order_and_retries_never_move_rules() {
+    use crate::runtime::config::ConfigManager;
+    use crate::test_support::TestDir;
+
+    let directory = TestDir::new("rule-placement-");
+    let manager = ConfigManager::new(directory.to_path_buf());
+    let (rules_key, order_key) = plane_keys("route").unwrap();
+    let rule = |id: &str| {
+        json!({"id":id,"type":"domain","values":["example.com"],"action":"proxy","enabled":true,
+               "effects":{"route":{"enabled":true,"action":"proxy"}}})
+    };
+    let incoming = rule("new");
+    let apply = |rule: Value, placement: Option<&NewRulePlacement>| {
+        manager
+            .update(|cfg| apply_rule_insertion(cfg, rules_key, order_key, "new", rule, placement))
+            .unwrap()
+    };
+    let arrange = |members: &[&str], order: &[&str]| {
+        manager
+            .update(|cfg| {
+                write_plane_rules(cfg, rules_key, members.iter().map(|id| rule(id)).collect());
+                write_plane_order(cfg, order_key, want(order));
+                Decision::Write(())
+            })
+            .unwrap();
+    };
+    let before = NewRulePlacement::Before {
+        rule_id: "anchor".to_owned(),
+    };
+    arrange(&["a", "anchor", "b"], &["a", "anchor", "b"]);
+    // Another writer changes the user's observed order before the add takes its lock.
+    arrange(&["a", "anchor", "b"], &["b", "a", "anchor"]);
+    let (result, saved) = apply(incoming.clone(), Some(&before));
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        saved.unwrap()[order_key],
+        json!(["b", "a", "new", "anchor"])
+    );
+    for (members, order) in [
+        (
+            &["a", "anchor", "b", "new"][..],
+            &["new", "b", "anchor", "a"][..],
+        ),
+        (&["a", "b", "new"][..], &["new", "b", "a"][..]),
+    ] {
+        arrange(members, order);
+        assert_eq!(apply(incoming.clone(), Some(&before)), (Ok(()), None));
+    }
+    let mut different = incoming.clone();
+    different["enabled"] = json!(false);
+    assert!(matches!(
+        apply(different, Some(&before)),
+        (Err((_, ERR_RULE_CONFLICT)), None)
+    ));
+    arrange(&["a", "b"], &["b", "a"]);
+    assert!(matches!(
+        apply(incoming.clone(), Some(&before)),
+        (Err((_, ERR_RULE_CONFLICT)), None)
+    ));
+    let (result, saved) = apply(incoming, None);
+    assert_eq!(result, Ok(()));
+    assert_eq!(saved.unwrap()[order_key], json!(["b", "a", "new"]));
+}

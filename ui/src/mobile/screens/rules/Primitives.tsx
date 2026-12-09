@@ -1,3 +1,4 @@
+import { CompactGridIcon, CompactListIcon } from '@/components/Icons';
 import { MobileActionReasonButton } from '../../MobileActionReasonButton';
 /**
  * 「规则」屏用到的移动端呈现原语（IA spec §3.1 增量表的落地）。
@@ -41,7 +42,8 @@ import { MobileActionReasonButton } from '../../MobileActionReasonButton';
  * 判据在 `rules-screen.test.tsx`：本目录源码里出现 `data-tip` 即红。
  */
 
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useDismissableLayer } from '../../back-stack';
 import { SheetHeading } from '../../SheetHeading';
 import { useSheetFocus } from '../../use-sheet-focus';
@@ -135,6 +137,18 @@ export function MoreIcon(): ReactElement {
       <circle cx="19" cy="12" r="1.6" />
     </svg>
   );
+}
+
+export function RowMoreButton({ label, onClick, expanded, className }: {
+  label: string;
+  onClick: () => void;
+  expanded?: boolean;
+  className?: string;
+}): ReactElement {
+  return <button type="button" className={className ? `m-row-more ${className}` : 'm-row-more'}
+    aria-label={label} aria-haspopup="dialog" aria-expanded={expanded} onClick={onClick}>
+    <MoreIcon />
+  </button>;
 }
 
 /**
@@ -454,20 +468,40 @@ export function SegmentedTabs<T extends string>({
   active,
   onSelect,
   label,
+  classes,
+  panelId,
 }: {
   items: ReadonlyArray<SegmentItem<T>>;
   active: T;
   onSelect: (id: T) => void;
   label: string;
+  /** Opt into platform-local classes without forking navigation or selection. */
+  classes?: { list: string; tab: string };
+  /** A consumer with a shared tabpanel opts into roving keyboard focus. */
+  panelId?: string;
 }): ReactElement {
   return (
-    <div className="mr-seg" role="tablist" aria-label={label}>
-      {items.map((item) => (
+    <div className={classes?.list ?? "mr-seg"} role="tablist" aria-label={label}>
+      {items.map((item, index) => (
         <button
           key={item.id}
           type="button"
           role="tab"
-          className="mr-seg-item"
+          className={classes?.tab ?? "mr-seg-item"}
+          id={panelId && panelId + '-' + item.id}
+          aria-controls={panelId}
+          tabIndex={panelId ? (item.id === active ? 0 : -1) : undefined}
+          onKeyDown={!panelId ? undefined : (event) => {
+            const step = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+              : event.key === 'ArrowRight' ? (index + step + items.length) % items.length
+              : event.key === 'ArrowLeft' ? (index - step + items.length) % items.length : -1;
+            if (next < 0) return;
+            event.preventDefault();
+            const current = items[next];
+            event.currentTarget.ownerDocument.getElementById(panelId + '-' + current.id)?.focus();
+            onSelect(current.id);
+          }}
           aria-selected={item.id === active}
           onClick={() => onSelect(item.id)}
         >
@@ -485,14 +519,16 @@ export function Choice<T extends string>({
   active,
   onSelect,
   label,
+  appearance,
 }: {
   items: ReadonlyArray<{ id: T; label: string }>;
   active: T;
   onSelect: (id: T) => void;
   label: string;
+  appearance?: 'ink';
 }): ReactElement {
   return (
-    <div className="mr-geo-regions" role="group" aria-label={label}>
+    <div className="mr-geo-regions" data-choice-appearance={appearance} role="group" aria-label={label}>
       {items.map((item) => (
         <button
           key={item.id}
@@ -509,27 +545,36 @@ export function Choice<T extends string>({
 }
 
 /** Card/list icon switch shared by Nodes and Apps; glyphs from desktop `NodesToolbar.tsx:58-73`. */
-export function ViewSwitch({ view, onChange, label, cardsLabel, listLabel }: {
+export function ViewSwitch({ view, onChange, label, cardsLabel, listLabel, inActionPanel = false, visibleLabels, glyphStyle = inActionPanel ? 'compact' : 'standard' }: {
   view: 'cards' | 'list';
   onChange: (next: 'cards' | 'list') => void;
   label: string;
   cardsLabel: string;
   listLabel: string;
+  inActionPanel?: boolean;
+  visibleLabels?: { cards: string; list: string };
+  glyphStyle?: 'standard' | 'compact';
 }): ReactElement {
   return (
-    <div className="m-view-switch" role="group" aria-label={label}>
+    <div className={inActionPanel ? 'm-view-switch floating-action-tiles' : 'm-view-switch'} role="group" aria-label={label}>
       <button type="button" aria-pressed={view === 'cards'} aria-label={cardsLabel} onClick={() => onChange('cards')}>
+        {glyphStyle === 'compact' ? <CompactGridIcon strokeLinecap="round" strokeLinejoin="round" /> : (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
           <rect x="3" y="3" width="8" height="8" rx="1.5" />
           <rect x="13" y="3" width="8" height="8" rx="1.5" />
           <rect x="3" y="13" width="8" height="8" rx="1.5" />
           <rect x="13" y="13" width="8" height="8" rx="1.5" />
         </svg>
+        )}
+        {inActionPanel && <span>{visibleLabels?.cards ?? cardsLabel}</span>}
       </button>
       <button type="button" aria-pressed={view === 'list'} aria-label={listLabel} onClick={() => onChange('list')}>
+        {glyphStyle === 'compact' ? <CompactListIcon strokeLinecap="round" strokeLinejoin="round" /> : (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
           <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
         </svg>
+        )}
+        {inActionPanel && <span>{visibleLabels?.list ?? listLabel}</span>}
       </button>
     </div>
   );
@@ -549,6 +594,7 @@ export function Switch({
   disabledReason,
   id,
   describedBy,
+  effectiveState,
 }: {
   checked: boolean;
   onChange: () => void;
@@ -557,6 +603,7 @@ export function Switch({
   disabledReason?: string;
   id: string;
   describedBy?: string;
+  effectiveState?: 'blocked-resource';
 }): ReactElement {
   return (
     <MobileActionReasonButton
@@ -567,6 +614,7 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-describedby={describedBy}
+      data-rule-effective-state={effectiveState}
       disabled={disabled && !disabledReason}
       onClick={onChange}
     />
@@ -660,15 +708,13 @@ export function SearchField({
 
 /* ═══════════ 折叠 / 优先级链 ═══════════ */
 
-/** `fold`（桌面 `components/Fold.tsx`）：带计数徽标的展开，本身就是个原生触控目标。 */
+/** `fold`（桌面 `components/Fold.tsx`）：有方向提示的展开，本身就是个原生触控目标。 */
 export function Fold({
   title,
-  count,
   help,
   children,
 }: {
   title: ReactNode;
-  count?: number;
   help?: ReactNode;
   children: ReactNode;
 }): ReactElement {
@@ -676,7 +722,7 @@ export function Fold({
     <details className="mr-fold" onToggle={revealOnToggle}>
       <summary>
         <span className="mr-fold-tx"><span>{title}</span></span>
-        {count != null && <span className="mr-cnt">{count}</span>}
+        <ChevronDownIcon />
       </summary>
       <div className="mr-fold-body">{children}</div>
     </details>
@@ -771,9 +817,12 @@ export function SelectSheetTrigger({
   options,
   value,
   valueLabel,
+  leadingIcon,
   toneClass,
+  className,
   open,
   onOpen,
+  buttonRef,
 }: {
   /** 控件的可访问名（触发器的 `aria-label` + 面板标题）。 */
   label: string;
@@ -787,6 +836,7 @@ export function SelectSheetTrigger({
    * 不给这一格，触发器会把用户选中的 `HK-01` 显示成「指定节点」，读作「我选的节点没了」。
    */
   valueLabel?: string;
+  leadingIcon?: ReactElement;
   /**
    * 追加在触发器根上的调色类（如 `act-direct` / `act-block`）。
    *
@@ -795,20 +845,24 @@ export function SelectSheetTrigger({
    * 不给它上色，这一档在本屏就没有颜色了。
    */
   toneClass?: string;
+  className?: string;
   open: boolean;
   onOpen: () => void;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 }): ReactElement {
   const current = options.find((o) => o.id === value);
   return (
     <button
+      ref={buttonRef}
       type="button"
-      className={['mr-sel-trigger', toneClass ?? ''].filter(Boolean).join(' ')}
+      className={['mr-sel-trigger', toneClass, className].filter(Boolean).join(' ')}
       aria-haspopup="listbox"
       aria-expanded={open}
       aria-label={label}
       onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}
     >
       {/* 当前值必须在触发器上看得见 —— 收起来的下拉如果不说自己选了什么，它就只是一颗按钮。 */}
+      {leadingIcon}
       <span className="mr-sel-val">{valueLabel ?? current?.label ?? value}</span>
       <ChevronDownIcon />
     </button>
@@ -847,6 +901,11 @@ export function SelectSheetPanel({
   onSelect,
   closeLabel,
   openGroupIds,
+  inShellLayer = false,
+  appPolicyRow = false,
+  bookPlacement,
+  openerRef,
+  fallbackRef,
 }: {
   label: string;
   /**
@@ -867,12 +926,34 @@ export function SelectSheetPanel({
   closeLabel: string;
   /** 打开时默认展开的组 id 集合（缺省 = 全折叠，**不猜第一组**）。 */
   openGroupIds?: ReadonlySet<string>;
+  /** A dock-owned sheet may not reflow the dock that launched it. */
+  inShellLayer?: boolean;
+  /** A row policy uses the full clear Android book, unlike the dock category picker. */
+  appPolicyRow?: boolean;
+  /** On a continuous Android book, keep this standalone selector in the opener’s pane. */
+  bookPlacement?: 'trigger';
+  openerRef?: RefObject<HTMLButtonElement | null>;
+  fallbackRef?: RefObject<HTMLButtonElement | null>;
 }): ReactElement {
   /* 系统返回键关掉的就是这一层。本组件由容器**无条件**渲染（面板要落在置灰包裹之外），
      开合靠 `open` ⇒ 登记也跟着 `open` 走，不是恒真。 */
   const pageLayer = useDismissableLayer(open, onClose);
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, open, onClose, { initialFocus: '[aria-selected="true"]:not(:disabled)' });
+  // A wide Android editor clips its own painted surface at the hinge. An
+  // opened selector still needs the whole-window layer, tied to its opener.
+  const bookTrigger = useRef<HTMLButtonElement | null>(null);
+  if (!open) bookTrigger.current = null;
+  else if (!bookTrigger.current && typeof document !== 'undefined') {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLButtonElement && focused.matches('.mr-sel-trigger')
+      && focused.closest('[data-book-editor-sheet] .m-form-body')) bookTrigger.current = focused;
+  }
+  const bookLayer = bookTrigger.current ? document.body : null;
+  useSheetFocus(panel, open, onClose, {
+    initialFocus: '[aria-selected="true"]:not(:disabled)',
+    restoreFocusTo: openerRef ?? bookTrigger,
+    fallbackFocusTo: fallbackRef,
+  });
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(openGroupIds ?? NO_OPEN_GROUPS);
   /*
    * 展开之后把**整段**滚进视区（全仓不变量，`components/reveal.test.ts` 守着）。
@@ -969,28 +1050,31 @@ export function SelectSheetPanel({
         )
       : (options ?? []).map((opt) => optionRow(opt));
 
-  return (
-    <>
-      {open && (
-        <div
-          className="mr-sheet-scrim"
-          role="dialog"
-          aria-modal="true"
-          aria-label={label}
-          onClick={onClose}
-        >
-          <div ref={panel} className="mr-sheet" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
-            <div className="mr-sheet-grip" />
-            <SheetHeading title={label} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h" pageLayer={pageLayer} />
-            {note != null && <div className="mr-note">{note}</div>}
-            <div className="mr-sel-list" role="listbox" aria-label={label}>
-              {body}
-            </div>
-          </div>
+  const sheet = open ? (
+    <div
+      className="mr-sheet-scrim"
+      data-dock-sheet={inShellLayer || undefined}
+      data-book-editor-picker-layer={bookLayer ? '' : undefined}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      onClick={onClose}
+    >
+      <div ref={panel} className="mr-sheet" data-app-policy-row-sheet={appPolicyRow || undefined}
+        data-book-trigger-picker={bookPlacement === 'trigger' || undefined} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <div className="mr-sheet-grip" />
+        <SheetHeading title={label} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h" pageLayer={pageLayer} />
+        {note != null && <div className="mr-note">{note}</div>}
+        <div className="mr-sel-list" role="listbox" aria-label={label}>
+          {body}
         </div>
-      )}
-    </>
-  );
+      </div>
+    </div>
+  ) : null;
+  const shellLayer = sheet && inShellLayer && typeof document !== 'undefined'
+    ? document.querySelector('[data-mobile-layer-host]') : null;
+  const owner = bookLayer ?? shellLayer;
+  return <>{owner ? createPortal(sheet, owner) : sheet}</>;
 }
 
 /* ═══════════ 动作面板 ═══════════ */
@@ -1015,15 +1099,78 @@ export type SheetAction = {
   onSelect?: () => void;
 };
 
+function SheetActionButton({ action, inline = false }: { action: SheetAction; inline?: boolean }): ReactElement {
+  return (
+    <button type="button"
+      className={['mr-sheet-item', action.danger ? 'danger' : '', action.confirming ? 'confirming' : ''].filter(Boolean).join(' ')}
+      disabled={action.disabled} aria-label={inline ? action.label : undefined} onClick={action.onSelect}>
+      {action.icon}
+      <span className={inline ? 'mr-sheet-item-label' : undefined}>
+        {action.label}
+        {action.description != null && <span className="mr-sheet-item-sub">{action.description}</span>}
+      </span>
+    </button>
+  );
+}
+
+function InlineSheetActions({ actions }: { actions: readonly SheetAction[] }): ReactElement {
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const labels = [...element.querySelectorAll<HTMLElement>('.mr-sheet-item-label')];
+    const fit = () => element.toggleAttribute('data-icon-only', labels.some(label => {
+      const button = label.parentElement!;
+      const icon = button.querySelector('svg');
+      const style = getComputedStyle(button);
+      const room = button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return label.getBoundingClientRect().width + (icon?.getBoundingClientRect().width ?? 0) + parseFloat(style.columnGap) > room + 0.5;
+    }));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    labels.forEach(label => observer.observe(label));
+    return () => observer.disconnect();
+  }, [actions]);
+  return <div className="mr-sheet-inline-actions" ref={row}>
+    {actions.map(action => <SheetActionButton key={action.id} action={action} inline />)}
+  </div>;
+}
+
 /**
  * `action-sheet`（IA §3.1 #19）：桌面把浮动菜单锚在触发器上，触屏没有 hover 去开、
  * 没有光标去锚、拇指也够不到屏幕上半部 ⇒ 它变成底部面板。条目行 / 分隔线 / 组标题 /
  * 危险变体全是桌面那套，只有容器与位置变了。
  */
+export function RuleDetailGroup({ title, values }: { title: string; values: readonly string[] }): ReactElement {
+  return <section className="mr-rule-detail-group">
+    <h4>{title}</h4>
+    <ul>{values.map((value, index) => <li key={index}>{value}</li>)}</ul>
+  </section>;
+}
+
+export function GroupedReferenceDetails<Kind extends string>({ summary, entries, titleOf }: {
+  summary: string;
+  entries: readonly { kind: Kind; label: string }[];
+  titleOf: (kind: Kind) => string;
+}): ReactElement {
+  const groups = new Map<Kind, string[]>();
+  for (const { kind, label } of entries) {
+    const values = groups.get(kind) ?? [];
+    values.push(label);
+    groups.set(kind, values);
+  }
+  return <div className="rc-reference-details mr-rule-detail-groups">
+    <p className="mr-note">{summary}</p>
+    {[...groups].map(([kind, values]) => <RuleDetailGroup key={kind} title={titleOf(kind)} values={values} />)}
+  </div>;
+}
+
 export function ActionSheet({
   title,
   body,
   actions,
+  inlineActions,
   onClose,
   closeLabel,
 }: {
@@ -1034,7 +1181,8 @@ export function ActionSheet({
    * 与 §4.12 同一条判断：解释不能只挂在一个触屏够不到的通道上。
    */
   body?: ReactNode;
-  actions: ReadonlyArray<SheetAction | 'separator'>;
+  actions: readonly SheetAction[];
+  inlineActions?: readonly SheetAction[];
   onClose: () => void;
   closeLabel: string;
 }): ReactElement {
@@ -1045,6 +1193,7 @@ export function ActionSheet({
   return (
     <div
       className="mr-sheet-scrim"
+      data-rule-row-actions={inlineActions?.length ? "" : undefined}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -1056,35 +1205,8 @@ export function ActionSheet({
         <div className="mr-sheet-grip" />
         <SheetHeading title={title} onClose={onClose} closeLabel={closeLabel} titleClassName="mr-sheet-h" pageLayer={pageLayer} />
         {body != null && <div className="mr-note">{body}</div>}
-        {actions.map((action, i) =>
-          action === 'separator' ? (
-            <div key={`sep-${i}`} className="mr-sheet-sep" />
-          ) : (
-            <button
-              key={action.id}
-              type="button"
-              className={[
-                'mr-sheet-item',
-                action.danger === true ? 'danger' : '',
-                action.confirming === true ? 'confirming' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              disabled={action.disabled}
-              onClick={() => {
-                action.onSelect?.();
-              }}
-            >
-              {action.icon}
-              <span>
-                {action.label}
-                {action.description != null && (
-                  <span className="mr-sheet-item-sub">{action.description}</span>
-                )}
-              </span>
-            </button>
-          ),
-        )}
+        {inlineActions?.length ? <InlineSheetActions actions={inlineActions} /> : null}
+        {actions.map(action => <SheetActionButton key={action.id} action={action} />)}
       </div>
     </div>
   );

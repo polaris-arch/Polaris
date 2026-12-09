@@ -92,6 +92,24 @@ export function placeAnchoredMenu(
   };
 }
 
+/** Desktop dock child: open beside the dock at the command's height; fall back above it. */
+export function placeDockSideMenu(
+  trigger: OverlayBox,
+  dock: OverlayBox,
+  menu: { w: number; h: number },
+  box: OverlayBox,
+  fallbackGap: number,
+): { left: number; top: number } {
+  const besideLeft = dock.left - menu.w - OVERLAY_EDGE_PAD;
+  const fitsBeside = besideLeft >= box.left + OVERLAY_EDGE_PAD;
+  const wantLeft = fitsBeside ? besideLeft : dock.left + dock.width - menu.w;
+  const wantTop = fitsBeside ? trigger.top : dock.top - menu.h - fallbackGap;
+  return {
+    left: box.left + clampAxis(wantLeft - box.left, box.width, menu.w),
+    top: box.top + clampAxis(wantTop - box.top, box.height, menu.h),
+  };
+}
+
 /** tooltip 相对触发元素的四个方位（原型 `tipPlace:3131-3152` 的 `side`）。 */
 export type TipSide = 'top' | 'bottom' | 'left' | 'right';
 

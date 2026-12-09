@@ -24,7 +24,7 @@ import { formatConditionValues } from './rule-cond';
  * 无「挂载后 reset」路径；Csel 受控无懒挂 Portal。脏态取消 → 嵌套 ConfirmDialog（复用 D1）。
  */
 
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { IpcError } from '@/ipc';
@@ -69,6 +69,7 @@ import { RuleTestFold } from './RuleTestFold';
 import { useRuleTestFold } from '@/hooks/use-rule-test';
 import { CondRow } from './RuleCondRow';
 import { Csel } from './Csel';
+import { chosenRulePlacement, isRulePlacementChoice, rulePlacementAnchorOptions, rulePlacementOptions, type RulePlacementChoice } from './rule-placement-options';
 import { NEW_PROFILE_CHOICE, networkProfileOptions } from './network-profile-options';
 
 // 「生效网络」候选与「新建场景…」哨兵住在 `network-profile-options.ts`（移动端规则表单共用同一份）。
@@ -99,16 +100,15 @@ interface RuleFormProps {
   isEdit: boolean;
   preset?: RulePreset;
   initialPlane?: 'route' | 'dns';
-  /** 本平面现有规则 id（新建带场景的规则插到最前时用，spec §3.4-4）。 */
-  planeRuleIds?: readonly string[];
+  planeRules: readonly Rule[];
 }
 
 /** footer 左侧「删除此规则」的原地二次确认 key（原型 :4095 `rule-del-dlg`）。 */
 const RULE_DEL_KEY = 'rule-del-dlg';
 
-function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane = 'route', planeRuleIds = [] }: RuleFormProps) {
+function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane = 'route', planeRules }: RuleFormProps) {
   const [base] = useState(() => currentRule);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
@@ -192,6 +192,24 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
   const [name, setName] = useState(base?.remarks ?? preset?.value ?? '');
   /** 生效网络：'' = 任何网络（`networkProfileId` 缺省）。 */
   const [networkProfileId, setNetworkProfileId] = useState(base?.networkProfileId ?? '');
+  const placementAnchorOptions = useMemo(() => isEdit ? [] : rulePlacementAnchorOptions(t, i18n.language, planeRules, persistedOrder), [t, i18n.language, planeRules, persistedOrder, isEdit]);
+  const [placementChoice, setPlacementChoice] = useState<RulePlacementChoice>('default');
+  const placementModeTrigger = useRef<HTMLButtonElement>(null);
+  const [placementAnchor, setPlacementAnchor] = useState('');
+  const placementMissing = placementChoice === 'before' && !placementAnchorOptions.some((item) => item.value === placementAnchor);
+  const [showPlacementError, setShowPlacementError] = useState(false);
+  const changePlacement = (value: string): void => {
+    if (!isRulePlacementChoice(value)) return;
+    setPlacementChoice(value);
+    if (value !== 'before') setPlacementAnchor('');
+    setShowPlacementError(false);
+    touch();
+  };
+  const changePlacementAnchor = (value: string): void => {
+    setPlacementAnchor(value);
+    setShowPlacementError(false);
+    touch();
+  };
   const [test, setTest] = useState('');
 
   const [dirty, setDirty] = useState(false);
@@ -199,7 +217,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
   const [errName, setErrName] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const beginSubmit = useInputRequest(JSON.stringify([conds, name, networkProfileId,
+  const beginSubmit = useInputRequest(JSON.stringify([conds, name, networkProfileId, placementChoice, placementAnchor,
     logic, target, dnsAction, dnsFallbackAction, dnsResolver, dnsAnswerMode,
     dnsPredefinedRcode, dnsPredefinedAnswer, dnsPredefinedNs, dnsPredefinedExtra]));
 
@@ -336,6 +354,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
      （route 与 DNS 的唯一耦合点即在那里：`effects.route`/`effects.dns` 二选一 + `collectionKey`）。 */
   const handleSubmit = () => {
     if (submitting) return;
+    if (!isEdit && placementMissing) { setShowPlacementError(true); return; }
     const canAnnounce = configWriteFeedback();
     return submitRule({
       isCurrent: beginSubmit(),
@@ -344,7 +363,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
       name,
       setErrName,
       networkProfileId,
-      planeOrder: { ruleIds: planeRuleIds, persistedOrder: persistedOrder ?? [] },
+      placement: chosenRulePlacement(placementChoice, placementAnchor),
       logic,
       target,
       dnsAction,
@@ -376,6 +395,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
     <Modal
       titleId="rule-dlg-title"
       title={isEdit ? t('rules.editTitle') : t('rules.newTitle')}
+      className="form-dialog-material"
       onClose={requestClose}
       icon={<RuleIcon />}
       footer={
@@ -425,6 +445,29 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
         {errName && <div className="err-line">{t('rules.errName')}</div>}
       </div>
 
+      {!isEdit && (
+        <>
+          <div className="fld" data-rule-placement>
+            <span className="fld-l">{t('rules.placement.title')}</span>
+            <Csel ariaLabel={t('rules.placement.title')} value={placementChoice}
+              options={rulePlacementOptions(t, placementAnchorOptions.length > 0 || placementChoice === 'before')}
+              triggerButtonRef={placementModeTrigger} onChange={changePlacement} />
+          </div>
+          {placementChoice === 'before' && (
+            <div className="fld" data-rule-placement-anchor>
+              <span className="fld-l">{t('rules.placement.anchor')}</span>
+              <Csel ariaLabel={t('rules.placement.anchor')} value={placementMissing ? '' : placementAnchor}
+                options={placementAnchorOptions} placeholder={t('rules.placement.selectAnchor')}
+                disabled={!placementAnchorOptions.length} disabledFocusFallback={placementModeTrigger}
+                onChange={changePlacementAnchor} />
+              {placementMissing && (showPlacementError || placementAnchor) && (
+                <div className="err-line" role="alert">{t(placementAnchor ? 'rules.placement.stale' : 'rules.placement.selectAnchor')}</div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
       {/* 匹配条件（多条件 AND/OR） */}
       <div className="fld">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
@@ -432,13 +475,14 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
             {t('rules.conditions')}
           </label>
           {conds.length >= 2 && (
-            <div className="logic-toggle" role="group" aria-label={t('rules.combineMode')}>
+            <div className="form-tabs" data-form-segments role="group" aria-label={t('rules.combineMode')}>
               {/* 裸 AND/OR 对非技术用户无信息量（且与 hover 卡上的中文「全部满足 / 满足任一」是
                   两套说法）。改用与 hover 卡**同一组 i18n key**（rules.combineAnd / combineOr），
                   弹窗与卡片再不会各说各话。 */}
               <button
                 type="button"
                 className={logic === 'and' ? 'on' : ''}
+                aria-pressed={logic === 'and'}
                 onClick={() => {
                   setLogic('and');
                   touch();
@@ -449,6 +493,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
               <button
                 type="button"
                 className={logic === 'or' ? 'on' : ''}
+                aria-pressed={logic === 'or'}
                 onClick={() => {
                   setLogic('or');
                   touch();
@@ -599,7 +644,7 @@ export function RuleDialog({
       isEdit={ruleId !== undefined}
       preset={preset}
       initialPlane={plane}
-      planeRuleIds={rules.map((r) => r.id)}
+      planeRules={rules}
     />
   );
 }

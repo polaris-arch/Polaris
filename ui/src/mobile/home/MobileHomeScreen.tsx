@@ -1,6 +1,7 @@
 import { detectionRelativeTime } from '@/lib/relative-time';
 import { hasBuiltinRuleRepairNotice } from '@/domain/builtin-rule-repair';
 import { configWriteFeedback } from '@/store/config-write-feedback';
+import { ruleRemovalTargets } from '@/domain/rule-removal';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
 import { measurementStartPermission } from '../MeasurementStartNotice';
@@ -58,7 +59,6 @@ import {
   type ProxyMode,
   type ProxyModeType,
   type ProxyStatus,
-  type RuleAction,
   type ServerConfig,
   type TrafficStatsUpdate,
 } from '@/contracts/types';
@@ -74,20 +74,19 @@ import {
 import { MobileObservedTailnetDetails } from '../MobileMeshRouteEvidence';
 import { isLatencyStale, useLatencyStore } from '@/store/use-latency-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
-import { useStagingActive } from '@/store/use-staging-active';
+import { getStagingActive, useStagingActive } from '@/store/use-staging-active';
 import {
   BLOCK_SERVER_ID,
   DIRECT_SERVER_ID,
   isBlockSelection,
   isDirectSelection,
 } from '@/domain/direct-selection';
-import { ruleSubjectForValue, ruleTypeNameKey, type RuleSubject } from '@/domain/rules';
+import { ruleConditions, ruleSubjectForValue, ruleTypeNameKey, type RuleSubject } from '@/domain/rules';
 import {
   analyzeRuleCoverage,
   isShadowedTarget,
   matchAppendTargets,
   ruleAppendTargets,
-  sortAppendTargets,
   type RuleAppendTarget,
 } from '@/components/dialogs/rule-append';
 import { isReverseRegionRouting } from '@/domain/region-routing';
@@ -103,7 +102,7 @@ import { deriveTakeoverConnState } from '@/components/screens/home/connection-st
 import { configSaveErrorText } from '@/domain/action-error-text';
 import type { ServiceId, UnlockSnapshot } from '@/contracts/unlock-detection';
 import { UNLOCK_SERVICES, unlockBadgeSrc } from './unlock-services';
-import { createRunWrite, iosVpnProfileRemovalFailure, withoutWriteError, writeErrorsFromProxyStatus } from './write-errors';
+import { createRunWrite, iosVpnProfileRemovalFailure, withoutWriteError, writeErrorsFromProxyStatus, writeFailureText } from './write-errors';
 import { EMPTY_TRAFFIC_BUFFER, pushIosTrafficHistory, pushTrafficStats, type TrafficBuffer } from './traffic-buffer';
 import {
   applyDetail,
@@ -126,6 +125,7 @@ import { mobileCoreLifecycle } from '../mobile-power';
 import type {
   AppendTargetVM,
   CoreLifecycle,
+  HomeScreenViewProps,
   NodeIdentity,
   NodePickRow,
   RuleSubjectVM,
@@ -348,6 +348,20 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     () => servers.find((s) => s.id === displayServerId),
     [servers, displayServerId],
   );
+  // Closing revokes the measurement epoch before Stop settles. Hold only the
+  // last confirmed card label during that transition, not the live exit data.
+  const lastIosNodeLabel = useRef<HomeScreenViewProps['iosClosingNodeLabel']>(undefined);
+  const iosDisconnecting = isIos && (iosSystemVpn === 'closing'
+    || (proxyStopping && (proxyRunning || iosSystemVpn === 'ready')));
+  const iosClosingNodeLabel = iosDisconnecting ? lastIosNodeLabel.current : undefined;
+  useLayoutEffect(() => {
+    if (!isIos) return;
+    if (measurementConnected && currentServer) {
+      lastIosNodeLabel.current = { name: currentServer.name, protocolLabel: protocolLabelOf(currentServer.protocol) };
+    } else if (!iosDisconnecting) {
+      lastIosNodeLabel.current = undefined;
+    }
+  }, [isIos, iosDisconnecting, measurementConnected, currentServer]);
   const observedTailnets = useAppStore((s) => iosObservedTailscaleByServer(s.iosObservedTailscaleStatuses, s));
   const observedTailnetDetails = useMemo(() => observedTailnets?.size ? servers.flatMap((server) => {
     const status = observedTailscaleForNode(observedTailnets, diskServers, server);
@@ -483,12 +497,11 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
      判定（是 IP 还是域名）在开面板那一刻做一次就够，存字符串会让每个消费点各判一遍。 */
   const [ruleSubject, setRuleSubject] = useState<RuleSubject | null>(null);
   const [ruleSubjectView, setRuleSubjectView] = useState<RuleSubjectView>('menu');
-  /* 「新建规则」视图的两格草稿。备注留空 = 用默认那句（`ruleRemarksHint`），
-     故这里不预填 —— 预填之后「用户改没改过」就再也分不出来了，换动作时要么覆盖用户输入，
-     要么留着一句与所选动作对不上的备注。 */
-  const [newRuleAction, setNewRuleAction] = useState<RuleAction>('proxy');
-  const [newRuleRemarks, setNewRuleRemarks] = useState('');
+  const [newRuleEditorId, setNewRuleEditorId] = useState<string | null>(null);
+  const newRuleEditorOpen = useMobileFormStore((store) => store.stack.some((entry) => entry.instanceId === newRuleEditorId));
   const [appendQuery, setAppendQuery] = useState('');
+  const [appendBusy, setAppendBusy] = useState(false);
+  const [appendReceipt, setAppendReceipt] = useState<string | null>(null);
   /* 网络检测卡里点开详情的那个服务（`unlock-detection.md`「Interaction」）。存 id 不存快照 ——
      结果对象会在下一轮检测里被整体替换，存快照的详情会停在旧结论上。这里**不写任何东西**，
      故不进 `WRITE_CONTROLS`：它是一次纯读的展开。 */
@@ -517,8 +530,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
 
   /** 客户端启发式覆盖提示（`analyzeRuleCoverage`）。只影响提示与排序，不禁用任何动作。 */
   const coverage = useMemo(
-    () => (ruleSubject === null ? null : analyzeRuleCoverage(rules, ruleSubject)),
-    [rules, ruleSubject],
+    () => (ruleSubject === null || privacyMode ? null : analyzeRuleCoverage(rules, ruleSubject)),
+    [rules, ruleSubject, privacyMode],
   );
 
   const ruleSubjectVM: RuleSubjectVM | null = useMemo(() => {
@@ -532,31 +545,28 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     };
   }, [ruleSubject, coverage, rules, t]);
 
-  /**
-   * 「合并进已有规则」的候选。三个纯函数的顺序**不能换**（与桌面 `RulePickDialog` 逐字相同）：
-   * 先按规则序展开全部目标，再按「可追加 → 已包含 → 置灰」重排，最后才按搜索词过滤 ——
-   * 反过来（先过滤再排序）会让排名在每次击键之间跳动。
-   */
+  // Preserve real priority order so a confirmed receipt replaces Add in the same row.
   const appendTargets: readonly AppendTargetVM[] = useMemo(() => {
-    if (ruleSubject === null || coverage === null) return [];
-    return matchAppendTargets(
-      sortAppendTargets(ruleAppendTargets(rules, ruleSubject)),
-      appendQuery,
-    ).map((target) => ({ target, shadowed: isShadowedTarget(coverage, target) }));
-  }, [rules, ruleSubject, coverage, appendQuery]);
-
-  /**
-   * 默认备注。`remarks` 在这条腿上是**必填**而不是可选：规则列表的标题在无备注时回落成裸类型名
-   * （`RuleItem.tsx::ruleTitle`），同类型的快速规则会完全无法区分，而顺序直接决定命中优先级。
-   * 这一条逐字取自桌面 `ConnectionTopology#addSubjectRule` 的注释。
-   */
-  const ruleRemarksHint =
-    ruleSubject === null
-      ? ''
-      : t('home.ruleRemarks', {
-          action: t(RULE_ACTION_KEY[newRuleAction]),
-          value: ruleSubject.value,
-        });
+    if (ruleSubject === null || coverage === null || privacyMode) return [];
+    const key = (target: { ruleId: string; condIndex: number }) => `${target.ruleId}#${target.condIndex}`;
+    const knownContents = (candidates: typeof rules) => new Set([
+      ...ruleAppendTargets(candidates, ruleSubject).filter((target) => target.block === 'contains').map(key),
+      ...ruleRemovalTargets(candidates, ruleSubject).map(key),
+    ]);
+    const saved = savedConfig ? knownContents(savedConfig.trafficRules ?? []) : null;
+    const effective = knownContents(rules);
+    return matchAppendTargets(ruleAppendTargets(rules, ruleSubject), appendQuery)
+      .map((target) => {
+        const contains = effective.has(key(target));
+        return {
+          stableId: `${target.ruleId}#${target.condIndex < 0 && target.block === null
+            ? ruleConditions(target.snapshot).filter(Boolean).length : target.condIndex}`,
+          target: contains ? { ...target, block: 'contains' as const } : target,
+          shadowed: !contains && isShadowedTarget(coverage, target),
+          containsStatus: contains && saved ? saved.has(key(target)) ? 'added' as const : 'staged' as const : undefined,
+        };
+      });
+  }, [rules, ruleSubject, coverage, appendQuery, savedConfig, privacyMode]);
 
   /* ── 写腿。每一处写调用都在 `runWrite(` 里，门逐个对拍 ─────────────────── */
 
@@ -679,6 +689,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     const ownsUnlockDisplay = () => checkRun.current.alive
       && checkRun.current.generation === generation
       && useAppStore.getState().unlock === requestedUnlockState;
+    let localPartialFailure: Error | undefined;
     void runWrite('network-check', async () => {
       if (requestId) {
         const allowStart = startedObservedVpn ? false : await measurementStartPermission();
@@ -710,7 +721,11 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
         }
         const failures = [result.ipInfo.error && t('prerequisite.ipInfoFailed'),
           result.unlock.error && t('prerequisite.unlockFailed')].filter(Boolean);
-        if (failures.length) throw new Error(failures.join(' '));
+        if (failures.length) {
+          // Only the two locally translated outcomes above can replace the generic error text.
+          localPartialFailure = new Error(failures.join(' '));
+          throw localPartialFailure;
+        }
         return;
       }
       beginUnlockCheck();
@@ -732,7 +747,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       }
       if (ip.status === 'rejected') throw ip.reason;
       if (services.status === 'rejected') throw services.reason;
-    }).finally(() => {
+    }, undefined, error => localPartialFailure && error === localPartialFailure
+      ? localPartialFailure.message : writeFailureText(t, error)).finally(() => {
       const requested = checkRun.current.backendRequested;
       checkRun.current.busy = false;
       checkRun.current.requestId = null;
@@ -828,7 +844,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     }
   }, [tsExitWarning, tsStatus?.authURL, tsAuthUrl, tsLoginAttempt, tsId, runWrite, openMobileForm, normalMainRequired]);
 
-  /* ── ⑦ 规则写腿。三个入口（快速两颗 / 新建 / 合并）共用一个控件 id 与一条暂存闸门 ──────── */
+  /* ── ⑦：一键预设保留默认顺序；显式新建调用共用表单 ──────── */
 
   /**
    * 打开「给这个主机加一条规则」面板。
@@ -837,26 +853,26 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    * ⇒ **不开面板**。呈现层对这类行也不画按钮，故这里只是二次守门。
    */
   const onOpenRuleSubject = useCallback((host: string) => {
-    if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
+    const state = useAppStore.getState();
+    if (state.privacyMode || isObservedIosVpn(state.proxyStatus)) return;
     const subject = ruleSubjectForValue(host);
     if (subject === null) return;
     ruleSession.current += 1;
     setRuleSubject(subject);
     setRuleSubjectView('menu');
-    setNewRuleAction('proxy');
-    setNewRuleRemarks('');
     setAppendQuery('');
+    setAppendReceipt(null);
   }, []);
 
   /**
-   * 新建一条只含该对象的规则 —— 快速两颗与「新建规则」视图共用这一条腿。
+   * 一键预设直接添加一条只含该对象的规则，不进入新建表单或调整默认顺序。
    *
    * 暂存闸门与桌面 `ConnectionTopology#addSubjectRule` 逐字同形：`trafficRules` 是 Class B、
    * 无副作用 ⇒ 默认腿（进暂存）。新增时**前端自铸 id**：条目现在就要一个稳定的实体寻址键，
    * 而后端只在落盘那一刻才发 id。
    */
   const addSubjectRule = useCallback(
-    (action: RuleAction, remarks: string) => {
+    (action: 'proxy' | 'direct', remarks: string) => {
       const subject = ruleSubject;
       if (subject === null || isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
       const session = ruleSession.current;
@@ -904,46 +920,60 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     [ruleSubject, addSubjectRule, t],
   );
 
-  const onCreateRule = useCallback(() => {
-    addSubjectRule(newRuleAction, newRuleRemarks.trim() || ruleRemarksHint);
-  }, [addSubjectRule, newRuleAction, newRuleRemarks, ruleRemarksHint]);
+  const onOpenNewRule = useCallback(() => {
+    const state = useAppStore.getState();
+    if (!ruleSubject || state.privacyMode || isObservedIosVpn(state.proxyStatus) || pendingRuleSession.current !== null) return;
+    ruleSession.current += 1;
+    setRuleSubject(null);
+    setNewRuleEditorId(openMobileForm({
+      kind: 'rule',
+      preset: { type: ruleSubject.type, value: ruleSubject.value },
+      initialPlane: 'route',
+    }));
+  }, [ruleSubject]);
 
-  /**
-   * 把该对象追加进一条已有规则。判据与变换全部是 `rule-append.ts` 的纯函数
-   * （桌面 `RuleSubjectMenuItems#append` 是同一条腿，那里是全仓唯一的 `api.rules.update` 追加点）。
-   *
-   * `appendSubjectToRule` 返回 `null` = 目标漂移（规则在面板开着的这段时间被别处改过）⇒ 如实报失败，
-   * **不静默当成功**。「已包含」那一档在呈现层就是禁用的，点不到这里。
-   */
+  // The only mutating control in the existing-rule picker is its explicit Add button.
   const onAppendToRule = useCallback(
     (target: RuleAppendTarget) => {
       const subject = ruleSubject;
-      if (subject === null || isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
+      const state = useAppStore.getState();
+      if (subject === null || state.privacyMode || isObservedIosVpn(state.proxyStatus)) return;
       const session = ruleSession.current;
-      if (pendingRuleSession.current === session) return;
+      if (pendingRuleSession.current !== null) return;
       pendingRuleSession.current = session;
+      setAppendBusy(true);
+      setAppendReceipt(null);
       void runWrite('rule-add', async () => {
-        const { base, next, stagingNow: stagingEnabled } = prepareRuleAppend(target, subject);
-        if (next === null) throw new Error(t('rules.appendFail'));
+        const { base, next } = prepareRuleAppend(target, subject);
+        if (!base || !next || ruleRemovalTargets([base], subject).some((entry) => entry.condIndex === target.condIndex)) {
+          throw new Error(t('rules.appendFail'));
+        }
         const label = next.remarks?.trim() || t(ruleTypeNameKey(next.type));
+        let manual = false;
+        const stagingEnabled = getStagingActive();
         if (editRoute('trafficRules', stagingEnabled) === 'staged') {
-          void submitEdit({
+          const result = await submitEdit({
             id: `rule:${next.id}`,
             kind: 'rule',
             label: `${t('rules.editTitle')} ${label}`,
             entityPath: ['trafficRules', next.id],
             nextValue: next,
           });
+          if (result === 'ignored') throw new Error(t('rules.appendFail'));
+          manual = result === 'manual';
         } else {
           await api.rules.update(next, 'route', base);
-          void loadConfig(true);
+          await loadConfig(true);
         }
-      }, () => ruleSession.current === session).then(() => {
+        if (ruleSession.current === session && !useAppStore.getState().privacyMode) {
+          setAppendReceipt(t(manual ? 'home.stagedOnlyBadge' : 'rules.appendedBadge'));
+        }
+      }, () => ruleSession.current === session, () => t('rules.appendFail')).finally(() => {
         if (pendingRuleSession.current === session) pendingRuleSession.current = null;
-        if (ruleSession.current === session) setRuleSubject(null);
+        setAppendBusy(false);
       });
     },
-    [ruleSubject, runWrite, rules, t, stagingEnabled, submitEdit, loadConfig],
+    [ruleSubject, runWrite, t, submitEdit, loadConfig],
   );
 
   const shownTraffic = measurementConnected && buffer.iosMeasurementEpoch === readEpoch &&
@@ -965,6 +995,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       iosSystemVpn={iosSystemVpn}
       connState={connState}
       node={node}
+      iosClosingNodeLabel={iosClosingNodeLabel}
       observedTailnetDetails={observedTailnetDetails.length > 0 ? observedTailnetDetails : undefined}
       onToggleConnect={onToggleConnect}
       connectBlocked={connectBlocked}
@@ -1026,21 +1057,19 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       hostsMasked={privacyMode}
       hostQuery={hostQuery}
       onHostQuery={setHostQuery}
-      ruleSubject={iosSystemVpn === undefined ? ruleSubjectVM : null}
+      ruleSubject={iosSystemVpn === undefined && !privacyMode ? ruleSubjectVM : null}
       ruleSubjectView={ruleSubjectView}
       onOpenRuleSubject={iosSystemVpn === undefined ? onOpenRuleSubject : undefined}
       onCloseRuleSubject={() => { ruleSession.current += 1; setRuleSubject(null); }}
       onRuleSubjectView={setRuleSubjectView}
       onQuickRule={onQuickRule}
-      newRuleAction={newRuleAction}
-      onNewRuleAction={setNewRuleAction}
-      newRuleRemarks={newRuleRemarks}
-      onNewRuleRemarks={setNewRuleRemarks}
-      ruleRemarksHint={ruleRemarksHint}
-      onCreateRule={onCreateRule}
+      onOpenNewRule={onOpenNewRule}
+      newRuleEditorOpen={newRuleEditorOpen}
       appendQuery={appendQuery}
       onAppendQuery={setAppendQuery}
       appendTargets={appendTargets}
+      appendBusy={appendBusy}
+      appendReceipt={appendReceipt}
       onAppendToRule={onAppendToRule}
       windowBytes={windowBytes}
       windowConnections={entries.length}

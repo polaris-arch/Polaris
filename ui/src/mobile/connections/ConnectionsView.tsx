@@ -1,4 +1,6 @@
-import { FloatingActions } from '@/shared/FloatingActions';
+import { LogActionIcon } from '@/icons/LogActionIcon';
+import { FloatingActionCommandIcon, FloatingActionDock, FloatingActions, FloatingActionsMoreIcon } from '@/shared/FloatingActions';
+import { ChevronLeftIcon } from '@/components/Icons';
 /**
  * 「连接」屏的呈现层（IA spec §2.3）。业务数据由 props 提供，零 IPC、零 store。
  *
@@ -19,10 +21,12 @@ import { FloatingActions } from '@/shared/FloatingActions';
  * 每个 `svg` 的路径数据逐字取自桌面客户端，出处在各函数注释里。
  */
 
-import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
+import { ConnectionRowActions, type ConnectionRowActionsVM } from './ConnectionRowActions';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
+import { ConnectionDockCommands, type ConnectionDockDismiss } from '@/components/screens/connections/ConnectionDockCommands';
 import { MobileInfo } from '../MobileInfo';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
@@ -77,15 +81,6 @@ function WarningIcon(): ReactElement {
   );
 }
 
-/** 「回到底部」箭头 —— 桌面 `LogsScreen.tsx` 底栏那颗（同 follow 按钮的路径数据）。 */
-function DownIcon(): ReactElement {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-      <path d="M12 5v14M6 13l6 6 6-6" />
-    </svg>
-  );
-}
-
 /* ═══════════ 通用原语 ═══════════ */
 
 /**
@@ -136,6 +131,7 @@ export type SheetItem = {
   /** 选中标记（排序 / 筛选面板用）。 */
   selected?: boolean;
   submenu?: boolean;
+  icon?: ReactNode;
   busy?: boolean;
   /**
    * 「再点一次即执行」的武装态。**必须落成 `.confirming` 类** —— 这不是样式，是与
@@ -189,6 +185,9 @@ export interface SheetVM {
   /** 面板内的失败回显 —— 破坏性动作就在这张面板上按下的，回显必须留在这里。 */
   error?: string;
   status?: string;
+  content?: ReactNode;
+  initialFocus?: string;
+  connectionActions?: ConnectionRowActionsVM;
 }
 
 /** 未传 `openGroups` 时的稳定空集（每次新建会让 `useState` 初值无谓抖动，同 `Csel.NO_OPEN_GROUPS`）。 */
@@ -211,7 +210,7 @@ function ChevronIcon(): ReactElement {
 }
 
 /** 面板里的一行（平铺区与分组区共用，两处各画一遍必然分叉）。 */
-function SheetRow({ item }: { item: SheetItem }): ReactElement {
+export function SheetRow({ item }: { item: SheetItem }): ReactElement {
   return (
     <button
       type="button"
@@ -229,6 +228,7 @@ function SheetRow({ item }: { item: SheetItem }): ReactElement {
       aria-busy={item.busy}
       onClick={() => item.onSelect?.()}
     >
+      {item.icon}
       <span className="mc-sheet-item-tx">
         <span>{item.label}</span>
         {item.description !== undefined && (
@@ -264,7 +264,7 @@ export function ActionSheet({
   /* 系统返回键关掉的就是这一层。容器只在 `props.sheet !== null` 时渲染本组件 ⇒ 恒 `true`。 */
   const layer = useDismissableLayer(true, onBack ?? onClose);
   const panel = useRef<HTMLDivElement>(null);
-  useSheetFocus(panel, nativeClose, onBack ?? onClose, { initialFocus: '.mc-sheet-item:not(:disabled)', allowToast: true });
+  useSheetFocus(panel, nativeClose, onBack ?? onClose, { initialFocus: sheet.initialFocus ?? '.mc-sheet-item:not(:disabled)', allowToast: true });
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
     () => sheet.openGroups ?? NO_OPEN_GROUPS,
   );
@@ -311,6 +311,8 @@ export function ActionSheet({
         {sheet.body !== undefined && <Note>{sheet.body}</Note>}
         <InlineError text={sheet.error} />
         {sheet.status && <p className="m-action-status" role="status">{sheet.status}</p>}
+        {sheet.content}
+        {sheet.connectionActions && <ConnectionRowActions vm={sheet.connectionActions} />}
         {sheet.items.map((item, i) =>
           item === 'separator' ? (
             <div key={`sep-${i}`} className="mc-sheet-sep" />
@@ -367,30 +369,28 @@ function Pager({
   window: win,
   total,
   onPage,
-  reserveSpace = false,
   logActions = false,
+  controlsInDock = false,
 }: {
   t: Translate;
   window: PageSlice;
   total: number;
   onPage: (page: number) => void;
-  reserveSpace?: boolean;
   logActions?: boolean;
+  controlsInDock?: boolean;
 }): ReactElement | null {
-  const paginated = win.pageCount > 1;
-  if (!paginated && !reserveSpace) return null;
-  const nativePagination = logActions && paginated;
+  if (win.pageCount <= 1) return null;
+  const nativePagination = logActions;
   return (
     <div
       className="mc-pager"
-      aria-live={paginated ? 'polite' : undefined}
-      aria-hidden={!paginated || undefined}
-      data-pager={paginated ? '1' : undefined}
+      aria-live="polite"
+      data-pager="1"
     >
       <span className="mc-pager-status">
         {t('common.pageStatus', { start: win.start + 1, end: win.end, total })}
       </span>
-      <div className="mc-pager-acts"
+      {!controlsInDock && <div className="mc-pager-acts"
         data-ios-page-actions={nativePagination ? '' : undefined}
         data-ios-page-action-part={nativePagination ? 'logs' : undefined}
         data-ios-page-action-value={nativePagination ? t('mobileConnections.logs.pagePosition', { page: win.page + 1, total: win.pageCount }) : undefined}
@@ -415,7 +415,7 @@ function Pager({
         >
           {t('common.nextPage')}
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -474,6 +474,7 @@ function ConnRow({
   onCollapse,
   onToggle,
   onMenu,
+  retainSearch,
   onClose,
   error,
 }: {
@@ -485,7 +486,8 @@ function ConnRow({
   detailLayer?: string;
   onCollapse: () => void;
   onToggle: (id: string) => void;
-  onMenu: (id: string) => void;
+  onMenu: (id: string, launcher: HTMLButtonElement) => void;
+  retainSearch?: boolean;
   onClose?: (id: string) => void;
   error?: string;
   status?: string;
@@ -556,7 +558,10 @@ function ConnRow({
           type="button"
           className="mc-row-more"
           aria-label={t('mobileConnections.rowMore')}
-          onClick={() => onMenu(row.id)}
+          // A row sheet (and the rule editor launched from it) should suspend
+          // the open search dock, not interpret the trigger as clearing search.
+          onPointerDown={retainSearch ? event => event.stopPropagation() : undefined}
+          onClick={(event) => onMenu(row.id, event.currentTarget)}
         >
           <MoreIcon />
         </button>
@@ -609,7 +614,8 @@ export interface ConnectionsViewProps {
 
   /** 屏头溢出入口。为空数组时按钮不渲染（一颗点开什么都没有的 `⋯` 比没有更坏）。 */
   overflow: ReadonlyArray<SheetItem | 'separator'>;
-  onOverflow: () => void;
+  onOverflow: (fromDock?: boolean, dismiss?: ConnectionDockDismiss | null) => void;
+  onDockSort?: (dismiss: ConnectionDockDismiss | null) => void;
 
   /** 概览段。 */
   privacy: boolean;
@@ -630,7 +636,7 @@ export interface ConnectionsViewProps {
   expandedLayer?: string;
   onCollapseRow: () => void;
   onToggleRow: (id: string) => void;
-  onRowMenu: (id: string) => void;
+  onRowMenu: (id: string, launcher: HTMLButtonElement) => void;
   onCloseRow?: (id: string) => void;
   sort: SortState<ConnSortKey> | null;
   paused: boolean;
@@ -670,11 +676,13 @@ export interface ConnectionsViewProps {
   sheet: SheetVM | null;
   nativeSheetClose?: boolean;
   onCloseSheet: () => void;
+  inPlaceRuleOpen?: boolean;
   onBackSheet?: () => void;
 }
 
 export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   const { t, segment } = props;
+  const actionDock = useContext(FloatingActionDock);
   const screenRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const screen = screenRef.current;
@@ -732,7 +740,51 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   const listSearch = useMobileToolbarSearch(props.search, props.onSearch, isList);
   const logSearch = useMobileToolbarSearch(props.search, props.onSearch, segment === 'logs');
   const search = segment === 'logs' ? logSearch : listSearch;
+  const [inlineLogOwner, setInlineLogOwner] = useState(false);
+  const logInput = logSearch.inputRef;
+  const pendingLogFocus = useRef<{ from: HTMLInputElement; start: number | null; end: number | null;
+    direction: HTMLInputElement['selectionDirection'] } | null>(null);
+  const bindDockLogInput = useCallback((input: HTMLInputElement | null) => {
+    const previous = logInput.current;
+    if (input === null && previous && previous.ownerDocument.activeElement === previous) {
+      pendingLogFocus.current = {
+        from: previous, start: previous.selectionStart, end: previous.selectionEnd, direction: previous.selectionDirection,
+      };
+    }
+    logInput.current = input;
+  }, [logInput]);
+  const bindInlineLogInput = useCallback((input: HTMLInputElement | null) => {
+    logInput.current = input;
+    const intent = pendingLogFocus.current;
+    if (!input || !intent) return;
+    pendingLogFocus.current = null;
+    const doc = input.ownerDocument;
+    // React detaches the focused dock input before attaching the inline one.
+    // Never take focus back from another control or a newly opened modal.
+    if (doc.activeElement !== doc.body && doc.activeElement !== intent.from) return;
+    input.focus({ preventScroll: true });
+    if (doc.activeElement === input && intent.start !== null && intent.end !== null) {
+      input.setSelectionRange(intent.start, intent.end, intent.direction ?? undefined);
+    }
+  }, [logInput]);
+  useLayoutEffect(() => {
+    // An unmount without an inline successor (close, navigation) is not a handoff.
+    pendingLogFocus.current = null;
+    if (!logSearch.open && inlineLogOwner) {
+      const inlineToggle = logSearch.triggerRef.current;
+      if (segment === 'logs' && actionDock && inlineToggle?.ownerDocument.activeElement === inlineToggle) {
+        actionDock.querySelector<HTMLButtonElement>('.floating-actions-trigger')?.focus({ preventScroll: true });
+      }
+      setInlineLogOwner(false);
+    }
+  });
+  const inlineLogSearch = segment === 'logs' && inlineLogOwner;
+  const inlineSearch = showSearch && (!actionDock || inlineLogSearch);
   const searchLabel = segment === 'logs' ? t('logs.searchPlaceholder') : t('connections.search');
+  const sortAction = props.overflow.find((item): item is SheetItem => item !== 'separator' && item.id === 'sort');
+  const pageWindow = isList ? props.listWindow : props.logWindow;
+  const turnPage = isList ? props.onListPage : props.onLogPage;
+
 
   const segments: ReadonlyArray<{ id: ConnSegment; label: string }> = [
     { id: 'overview', label: t('mobileConnections.seg.overview') },
@@ -755,20 +807,37 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
 
   return (
     <section ref={screenRef} className="mc" data-conn-scope="mobile-connections" aria-labelledby="mc-title">
-      {/*
-        ── 吸顶块（IA §2.3「Fixed and scrolling」）──────────────────────────────
-        分段条**和**搜索框都在这一块里，而这一块是唯一 `position: sticky` 的元素。
-
-        搜索框为什么必须留在吸顶块里：活动/已结束/日志三段读的都是**实时列表**，边读边改
-        检索条件是常态。把它随内容滚走，等于每改一次条件都要先滚回顶部 —— 那条路上列表还在
-        自己动，滚回去的时候已经不是刚才那一屏了。判据在门 ②：搜索框的祖先链里必须有本块。
-      */}
+      {/* The Web dock keeps search reachable while scrolling; the native/no-dock path retains its existing sticky controls. */}
       <div className="mc-top" data-sticky="header">
         <div className="mc-head">
           <h1 className="mc-title m-sr-only" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
-          {props.overflow.length > 0 && <FloatingActions direct={
+          {actionDock && showSearch && <FloatingActions key={segment} showCollapseIcon onCollapse={inlineLogSearch ? undefined : search.close} suspended={props.sheet !== null || props.inPlaceRuleOpen === true}>
+            <ConnectionDockCommands>{dismiss => <div className="mc-dock-actions floating-action-tiles" data-segment={segment}>
+              {!inlineLogSearch && <>
+                <MobileToolbarSearchField search={search} label={searchLabel}
+                  bindInput={segment === 'logs' ? bindDockLogInput : undefined} />
+                <MobileToolbarSearchToggle search={search} label={t('common.search')} showLabel
+                  icon={<FloatingActionCommandIcon kind={search.open ? 'closeSearch' : 'search'} />} />
+              </>}
+              {sortAction && <button type="button" className="mc-btn" onClick={() => props.onDockSort ? props.onDockSort(dismiss) : sortAction.onSelect?.()}>
+                <FloatingActionCommandIcon kind="sort" /><span>{sortAction.label}</span>
+              </button>}
+              {props.overflow.length > 0 && (
+                <button type="button" className="mc-btn mc-dock-operation" onClick={() => props.onOverflow(true, dismiss)}>
+                  <FloatingActionCommandIcon kind="actions" /><span>{t('mobileConnections.actions')}</span>
+                </button>
+              )}
+              {pageWindow.pageCount > 1 && <>
+                <button type="button" className="mc-btn mc-dock-page" aria-label={t('common.previousPage')} disabled={pageWindow.page === 0}
+                  onClick={() => turnPage(pageWindow.page - 1)}><ChevronLeftIcon aria-hidden="true" /></button>
+                <button type="button" className="mc-btn mc-dock-page" aria-label={t('common.nextPage')} disabled={pageWindow.page >= pageWindow.pageCount - 1}
+                  onClick={() => turnPage(pageWindow.page + 1)}><ChevronLeftIcon className="mc-dock-next" aria-hidden="true" /></button>
+              </>}
+            </div>}</ConnectionDockCommands>
+          </FloatingActions>}
+          {!actionDock && props.overflow.length > 0 && <FloatingActions direct={
           <div data-ios-page-actions="" data-ios-page-id={segment} hidden={props.overflow.length === 0}>
             {props.overflow.length > 0 && (
               <button
@@ -776,16 +845,16 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                 className="mc-btn icon"
                 aria-label={t('mobileConnections.more')}
                 data-ios-page-action="more"
-                onClick={props.onOverflow}
+                onClick={() => props.onOverflow()}
               >
-                <MoreIcon />
+                <FloatingActionsMoreIcon />
               </button>
             )}
           </div>
           } />}
         </div>
 
-        <div className="mc-filter-row m-toolbar-search-row" data-conn-search={showSearch ? '1' : undefined}>
+        <div className="mc-filter-row m-toolbar-search-row" data-conn-search={inlineSearch ? '1' : undefined}>
           <div className="mc-seg" role="tablist" aria-label={t('connections.pageTitle')}>
             {segments.map((s) => (
               <button
@@ -794,16 +863,19 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                 role="tab"
                 className="mc-seg-item"
                 aria-selected={s.id === segment}
+                onPointerDown={actionDock && search.open && s.id !== segment ? event => event.stopPropagation() : undefined}
                 onClick={() => props.onSegment(s.id)}
               >
                 <span>{s.label}</span>
               </button>
             ))}
           </div>
-          {showSearch && (
+          {inlineSearch && (
             <>
               <MobileToolbarSearchToggle search={search} label={searchLabel} />
-              <MobileToolbarSearchField search={search} label={searchLabel} />
+              <MobileToolbarSearchField search={search} label={searchLabel}
+                bindInput={segment === 'logs' ? bindInlineLogInput : undefined}
+                inputProps={segment === 'logs' ? { onFocus: () => setInlineLogOwner(true) } : undefined} />
             </>
           )}
         </div>
@@ -907,13 +979,14 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                   onCollapse={props.onCollapseRow}
                   onToggle={props.onToggleRow}
                   onMenu={props.onRowMenu}
+                  retainSearch={Boolean(actionDock && search.open)}
                   onClose={props.onCloseRow}
                   error={props.rowErrors[row.id]}
                 />
               ))}
             </div>
           )}
-          <Pager t={t} window={props.listWindow} total={props.listTotal} onPage={props.onListPage} />
+          <Pager t={t} window={props.listWindow} total={props.listTotal} onPage={props.onListPage} controlsInDock={Boolean(actionDock)} />
         </div>
       )}
 
@@ -923,7 +996,9 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           {(props.logStreamFailed || props.logSearchFailed) && (
             <div className="mc-notice" role="alert" data-log-stream-error="1">
               <span>{t(props.logStreamFailed ? 'logs.streamFailed' : 'errors.operationFailed')}</span>
-              <button type="button" className="mc-btn" onClick={props.onRetryLogs}>
+              {/* Retry the current query; the floating search must not clear it on pointer-down. */}
+              <button type="button" className="mc-btn" onClick={props.onRetryLogs}
+                onPointerDown={props.logSearchFailed && actionDock ? event => event.stopPropagation() : undefined}>
                 {t('common.retry')}
               </button>
             </div>
@@ -993,13 +1068,17 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                 data-log-jump="1"
                 onClick={props.onResumeFollow}
               >
-                <DownIcon />
+                <LogActionIcon kind="follow" strokeWidth={1.8} aria-hidden />
                 <span>{t('logs.scrollToBottom')}</span>
                 {props.pendingCount > 0 && <span className="mc-cnt">{props.pendingCount}</span>}
               </button>
             )}
           </div>
+        </div>
+      )}
 
+      {segment === 'logs' && (
+        <footer className="mc-log-footer">
           <div className="mc-logfoot">
             {props.logStreamReady !== false && <span className="mc-live">
               <span className={`mc-live-dot ${props.follow ? 'on' : 'off'}`} />
@@ -1011,8 +1090,8 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               </span>
             )}
           </div>
-          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} reserveSpace logActions />
-        </div>
+          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} logActions controlsInDock={Boolean(actionDock)} />
+        </footer>
       )}
 
       {props.sheet !== null && (

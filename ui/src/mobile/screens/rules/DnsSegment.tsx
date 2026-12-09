@@ -1,15 +1,10 @@
 /**
- * 「规则 → DNS」分段（IA §2.2「Content order — DNS segment」）+ 它的两个二级页。
+ * 「规则 → DNS」工作区：解析规则与 DNS 资源视图。
  *
  * 内容顺序：优先级链 → 系统保护规则帮助 → 自定义规则数 → 有序规则列表 → 未命中默认动作。
  * 对应桌面 `RulesScreen.tsx`（plane='dns'）的 :640-745。
  *
- * # 为什么服务器 / 分组是二级页，不是第二层分段条
- *
- * 桌面 DNS 工作区自己有三个视图（规则 / 服务器 / 分组，`RulesScreen.tsx:542`）。照搬会得到
- * 「四路分段条」套「三路分段条」两层：compact 下吃掉两行，且两层的活动态在视觉上读作
- * 「一个控件两个高亮」。收敛文档 §1.5 已裁定：**规则列表是 DNS 分段的主体，服务器与分组改为
- * 屏头溢出里的二级页**。决定性的是频次差 —— 规则天天读写，服务器/分组配一次用很久。
+ * 规则、服务器与服务器组共用工作区；切换标签不进入导航栈。
  *
  * # 本批做不到的两处，各自在场且带可见理由（IA §3.3 第 2 条）
  *
@@ -21,56 +16,68 @@
  *    隐藏它等于让用户以为默认动作不存在。
  */
 
-import type { ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
+import { ReferenceLinkIcon } from '@/components/Icons';
+import { dnsResourceReferenceText, type DnsResourceReference } from '@/components/dialogs/dns-resource-logic';
 import {
+  ActionSheet,
   Cards,
   EmptyState,
-  Flow,
+  GroupedReferenceDetails,
   InlineError,
   OrderedList,
   PriorityFlow,
-  SwitchRow,
+  Switch,
 } from './Primitives';
+import { DNS_SYSTEM_RULES } from '@/domain/dns-system-rules';
 import { RuleRow } from './RuleRow';
 import { MobileInfo } from '../../MobileInfo';
 import type { RuleRowBinding } from './TrafficSegment';
 
-/** 桌面 `RulesScreen.tsx:62-66` 那三条系统保护规则的文案 key，逐字照搬。 */
-export const DNS_SYSTEM_RULE_KEYS = [
-  'rules.dnsWorkspace.systemRuleNode',
-  'rules.dnsWorkspace.systemRuleBootstrap',
-  'rules.dnsWorkspace.systemRuleLocal',
-] as const;
-
-/**
- * 二级页的一条 DNS 服务器 / 分组。展示用值全部由容器解出来（本文件是纯呈现）。
- *
- * 🔴 **引用数这一栏 2026-09-13（批 10）补上，旧理由随之作废。**
- * 旧理由是「引用图是 `DnsPolicyWorkspace.tsx` 的文件内私有函数，照抄一份会让同一张图有两个实现」。
- * 本批把它搬进了 `@/components/dialogs/dns-resource-logic`（纯 `.ts`，两端 import **同一份**），
- * 「照抄」那条路因此不用走 —— 而删除入口既然接上了，删除前的护栏就必须在场：
- * 引用数正是「删了会不会让别的东西失效」的唯一依据。
- */
+/** Display names and formatted references come from the same config as the mutation guards. */
 export interface DnsResourceRow {
   id: string;
   name: string;
   description: string;
   enabled: boolean;
-  /** 内置服务器：不可停用、不可删（桌面 `isProtectedDnsServer`）。 */
   builtin?: boolean;
-  /** 被几处引用（规则 / 分组 / 其它服务器的 bootstrap / 默认动作）。删除护栏的依据。 */
-  references: number;
+  references: readonly DnsResourceReference[];
+}
+
+const DNS_REFERENCE_GROUP: Record<DnsResourceReference['scope'], string> = {
+  policy: 'mobileRules.seg.dns',
+  group: 'rules.dnsWorkspace.groupsTab',
+  server: 'rules.dnsWorkspace.shortServersTab',
+  defaults: 'rules.chainDefault',
+};
+
+function DnsResourceReferences({ row, t }: { row: DnsResourceRow; t: DnsSegmentProps['t'] }): ReactElement {
+  const [open, setOpen] = useState(false);
+  if (!row.references.length)
+    return <span className="mr-reference-empty" role="img" aria-label={t('resources.unreferenced')}>–</span>;
+  const summary = t('rules.dnsWorkspace.referenceCount', { count: row.references.length });
+  return <>
+    <button type="button" className="rc-reference-info" aria-label={summary} aria-haspopup="dialog"
+      aria-expanded={open} onClick={() => setOpen(true)}>
+      <ReferenceLinkIcon combinedStroke />
+      <bdi>{row.references.length}</bdi>
+    </button>
+    {open && <ActionSheet title={row.name} actions={[]} onClose={() => setOpen(false)} closeLabel={t('common.close')}
+      body={<GroupedReferenceDetails summary={summary} titleOf={kind => t(DNS_REFERENCE_GROUP[kind])}
+        entries={row.references.map(reference => ({
+          kind: reference.scope,
+          label: reference.scope === 'defaults' ? dnsResourceReferenceText(reference, t) : reference.name,
+        }))} />} />}
+  </>;
 }
 
 export interface DnsSegmentProps {
   t: (key: string, vars?: Record<string, unknown>) => string;
   rows: readonly RuleRowBinding[];
-  /** 未命中默认动作的当前值（已解成可读文案）。 */
-  defaultActionText: string;
+  /** Settings’ shared selector controls; supplied by the Rules config owner. */
+  defaultControls: ReactNode;
   /** `hostsFirst` 时的「未命中后的服务器」；其余动作为 undefined。 */
   defaultFallbackText?: string;
-  /** Effective non-address fallback while the default action is FakeIP. */
-  realQueryFallbackText?: string;
   errorOf: (key: string) => string | undefined;
   /** 帮助中的设置入口指引。 */
   systemPaneAbsentReason: string;
@@ -79,86 +86,72 @@ export interface DnsSegmentProps {
 export function DnsSegment({
   t,
   rows,
-  defaultActionText,
+  defaultControls,
   defaultFallbackText,
-  realQueryFallbackText,
   systemPaneAbsentReason,
   errorOf,
 }: DnsSegmentProps): ReactElement {
   const systemRulesTitle = t('rules.dnsWorkspace.systemRules');
-  const defaultRuleTitle = t('settings.dns.defaultUnmatched');
   return (
     <>
-      <Cards>
-        <PriorityFlow
-          label={t('rules.dnsWorkspace.priority')}
-          steps={[
-            { id: 'system', label: t('rules.dnsWorkspace.systemStage'), active: true },
-            { id: 'custom', label: t('rules.chainCustom') },
-            { id: 'default', label: t('rules.chainDefault') },
-          ]}
-        />
+      <section className="mr-dns-context">
+        <Cards>
+          <PriorityFlow
+            label={t('rules.dnsWorkspace.priority')}
+            steps={[
+              { id: 'system', label: t('rules.dnsWorkspace.systemStage'), active: true },
+              { id: 'custom', label: t('rules.chainCustom') },
+              { id: 'default', label: t('rules.chainDefault') },
+            ]}
+          />
+        </Cards>
         <div className="mr-card-h">
           <span>{systemRulesTitle}</span>
           <MobileInfo title={systemRulesTitle} details={
-            <>
-              <h3>{t('settings.dns.builtinTag')}</h3>
-              <p>{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</p>
-              <ul>{DNS_SYSTEM_RULE_KEYS.map(key => <li key={key}>{t(key)}</li>)}</ul>
-              <p>{systemPaneAbsentReason}</p>
-            </>
-          } />
-        </div>
-      </Cards>
-
-      <div>
-        <div className="mr-card-h">
-          <span>{t('rules.chainCustom')}</span>
-          <MobileInfo title={t('rules.chainCustom')} details={t('rules.priorityTip')} />
-          <span className="mr-cnt">{rows.length}</span>
-        </div>
-        <InlineError text={errorOf('order:dns')} />
-      </div>
-
-      {/* 有序列表：DNS 规则同样是「首个命中生效」，同样恒单列。 */}
-      {rows.length === 0 ? (
-        <EmptyState text={t('rules.empty')} />
-      ) : (
-        <OrderedList label={t('rules.chainCustom')}>
-          {rows.map((row, i) => (
-            <RuleRow
-              key={row.rule.id}
-              {...row}
-              t={t}
-              plane="dns"
-              index={i}
-              error={errorOf(`rule:${row.rule.id}`)}
-              isFirst={i === 0}
-              isLast={i === rows.length - 1}
-            />
-          ))}
-        </OrderedList>
-      )}
-
-      {/* 未命中默认动作：桌面 `DnsPolicyWorkspace.tsx:240-267`，位置同样在规则列表之后。 */}
-      <section className="mr-card">
-        <div className="mr-card-h">
-          <span>{defaultRuleTitle}</span>
-          <MobileInfo title={defaultRuleTitle} details={
-            <section>
-              <h3>{t('settings.dns.builtinTag')}</h3>
-              <p>{t('rules.dnsWorkspace.defaultLast')}</p>
+            <section className="mr-dns-help">
+              <p className="mr-dns-help-order">{t('rules.dnsWorkspace.systemRulesAlwaysFirst')}</p>
+              <dl>
+                {DNS_SYSTEM_RULES.map(({ scope, action }) => (
+                  <div key={scope}><dt>{t(scope)}</dt><dd>{t(action)}</dd></div>
+                ))}
+              </dl>
+              <p className="mr-dns-help-foot">{systemPaneAbsentReason}</p>
             </section>
           } />
         </div>
-        <div className="mr-row-title">
-          {defaultActionText}
+      </section>
+
+      <section className="mr-dns-custom">
+        <div className="mr-card-h">
+          <span>{t('rules.chainCustom')}</span>
+          <MobileInfo title={t('rules.chainCustom')} details={t('rules.priorityTip')} />
         </div>
-        {realQueryFallbackText != null && (
-          <div className="mr-note">
-            {t('settings.dns.realQueryFallback')} · {realQueryFallbackText}
-          </div>
+        <InlineError text={errorOf('order:dns')} />
+
+        {/* 有序列表：DNS 规则同样是「首个命中生效」，同样恒单列。 */}
+        {rows.length === 0 ? (
+          <EmptyState text={t('rules.empty')} />
+        ) : (
+          <OrderedList label={t('rules.chainCustom')}>
+            {rows.map((row, i) => (
+              <RuleRow
+                key={row.rule.id}
+                {...row}
+                t={t}
+                plane="dns"
+                index={i}
+                error={errorOf(`rule:${row.rule.id}`)}
+                isFirst={i === 0}
+                isLast={i === rows.length - 1}
+              />
+            ))}
+          </OrderedList>
         )}
+      </section>
+
+      {/* 未命中默认动作：桌面 `DnsPolicyWorkspace.tsx:240-267`，位置同样在规则列表之后。 */}
+      <section className="mr-card">
+        <div className="mr-dns-default-options">{defaultControls}</div>
         {defaultFallbackText != null && (
           <div className="mr-note">
             {t('rules.dnsHostsFallback')} · {defaultFallbackText}
@@ -169,19 +162,12 @@ export function DnsSegment({
   );
 }
 
-/**
- * 二级页：DNS 服务器 / 服务器组。
- *
- * 两者结构相同（名称 + 描述 + 引用数 + 启停），故共用一个呈现 —— 它们在桌面就是同一段 JSX
- * 的两个分支（`DnsPolicyWorkspace.tsx:272-370`）。
- *
- * **这是无序集合**，因此照常走 `Flow`（medium/expanded 双列）。规则列表那条「恒单列」的例外
- * 只针对有序列表，别把例外扩大成整屏。
- */
+/** Shared by the two peer DNS resource tabs; rule order is handled separately. */
 export function DnsResourcePage({
   t,
   rows,
   emptyText,
+  enableLabel,
   onToggle,
   onEdit,
   onDelete,
@@ -191,6 +177,7 @@ export function DnsResourcePage({
   t: (key: string, vars?: Record<string, unknown>) => string;
   rows: readonly DnsResourceRow[];
   emptyText: string;
+  enableLabel: string;
   onToggle: (id: string, next: boolean) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
@@ -200,59 +187,45 @@ export function DnsResourcePage({
 }): ReactElement {
   if (rows.length === 0) return <EmptyState text={emptyText} />;
   return (
-    <Flow>
+    <div className="m-item-grid mr-scene-grid" data-flow="multi">
       {rows.map((row) => {
         const confirming = deleteConfirmingId === row.id;
         return (
-          <div key={row.id} className="mr-row">
-            <div className="mr-row-main">
-              <div className="mr-row-title">{row.name}</div>
-              <div className="mr-row-sub">{row.description}</div>
-              {/* 引用数：0 引用时说「未被引用」而不是印一个孤零零的 0
-                  （与资源行的 `RefBadge` 同口径）。它是删除键旁边那条护栏的可见部分。 */}
-              <div className="mr-row-pills">
-                <span className="mr-pill">
-                  {row.references > 0
-                    ? t('rules.dnsWorkspace.referenceCount', { count: row.references })
-                    : t('resources.unreferenced')}
-                </span>
+          <article key={row.id} className="mr-scene-card page-content-surface" aria-label={row.name}>
+            <div className="mr-scene-head">
+              <div className="rc-title-line">
+                <h3 className="mr-row-title">{row.name}</h3>
+                <DnsResourceReferences row={row} t={t} />
               </div>
-              {/* 桌面把「内置服务器必须保持启用」挂在开关的 `data-tip` 上
-                  （`DnsPolicyWorkspace.tsx`）。移动端点置灰开关查看。 */}
-              <SwitchRow
-                id={`mr-dnsres-${row.id}`}
-                title={t('settings.dns.serverEnabled')}
-                disabledReason={row.builtin === true ? t('settings.dns.builtinRequired') : undefined}
-                checked={row.enabled}
-                onChange={() => onToggle(row.id, !row.enabled)}
-                disabled={row.builtin === true}
-              />
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" className="mr-btn" onClick={() => onEdit(row.id)}>
+              <div className="mr-scene-actions">
+                <Switch
+                  id={`mr-dnsres-${row.id}`}
+                  label={`${enableLabel} ${row.name}`}
+                  disabledReason={row.builtin === true ? t('settings.dns.builtinRequired') : undefined}
+                  checked={row.enabled}
+                  onChange={() => onToggle(row.id, !row.enabled)}
+                  disabled={row.builtin === true}
+                />
+                <button type="button" className="m-settings-btn" onClick={() => onEdit(row.id)}>
                   {t('common.edit')}
                 </button>
-                {/* 内置三个服务器**不画**删除键（同桌面 `DnsPolicyWorkspace.tsx:302`）：
-                    它们是引导链与两条默认解析腿的载体，删掉解析整条断。
-                    这不是「缺席带理由」那一档 —— 那一档针对的是移动端没接的能力，
-                    而这一颗在两端都不存在。 */}
                 {row.builtin !== true && (
                   <button
                     type="button"
-                    /* `.confirming` 是与 `lib/confirm-twice.ts` 的**跨文件契约**，不是样式：
-                       漏了它，第二次点击的 pointerdown 先解除武装、click 又重新武装，
-                       文案在「删除 ↔ 再点一次」之间无限翻转，永远删不掉。 */
-                    className={confirming ? 'mr-btn danger confirming' : 'mr-btn danger'}
+                    className={confirming ? 'm-settings-btn danger confirming' : 'm-settings-btn'}
+                    data-scene-danger=""
                     onClick={() => onDelete(row.id)}
                   >
                     {confirming ? t('common.confirmAgain') : t('common.delete')}
                   </button>
                 )}
               </div>
-              <InlineError text={errorOf(`dnsres:${row.id}`)} />
             </div>
-          </div>
+            <div className="mr-row-sub mr-scene-detail">{row.description}</div>
+            <InlineError text={errorOf(`dnsres:${row.id}`)} />
+          </article>
         );
       })}
-    </Flow>
+    </div>
   );
 }

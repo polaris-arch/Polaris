@@ -1,6 +1,9 @@
+import { FloatingActions } from '@/shared/FloatingActions';
+import { ChevronLeftIcon } from '@/components/Icons';
 import { MobileInfo } from '../MobileInfo';
 import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { MobileSelect as AppSelect } from '../MobileSelect';
+import { ChevronDownIcon } from '../screens/rules/Primitives';
 /**
  * 移动端设置屏的呈现原语（F4）。
  *
@@ -49,13 +52,17 @@ const CARD_HEADER: CSSProperties = {
 };
 
 /* 行用 48px 命中下限，辅助信息随文字自然换行增高；宽屏不为留白放大空行。 */
+export const SETTINGS_ROW_GEOMETRY: CSSProperties = {
+  minHeight: 'var(--tap-min)',
+  boxSizing: 'border-box',
+};
+
 const ROW: CSSProperties = {
+  ...SETTINGS_ROW_GEOMETRY,
   display: 'flex',
   alignItems: 'center',
   flexWrap: 'wrap',
   gap: '4px 8px',
-  minHeight: 'var(--tap-min)',
-  boxSizing: 'border-box',
   padding: '6px 0',
   borderTop: '1px solid hsl(var(--hair))',
 };
@@ -244,6 +251,11 @@ export function SettingsGroup({
   );
 }
 
+/** A read or validation failure shared by more than one field in a card. */
+export function SettingsGroupProblem({ id, children }: { id: string; children: ReactNode }): ReactElement {
+  return <p id={id} role="status" style={{ ...ROW_DESC, margin: 0, color: 'hsl(var(--err))' }}>{children}</p>;
+}
+
 /**
  * 常驻说明段（能力缺席登记的用户可见那一半）。
  *
@@ -309,27 +321,30 @@ const HIT_INSET_X = `calc((${SWITCH_W}px - var(--tap-min)) / 2)`;
 export function MobileSwitch({
   checked,
   onChange,
+  role = 'switch',
   ariaLabel,
   ariaLabelledBy,
   disabled,
   disabledReason,
 }: {
-  checked: boolean;
   onChange: (next: boolean) => void;
   ariaLabel: string;
   ariaLabelledBy?: string;
   disabled?: boolean;
   disabledReason?: string;
-}): ReactElement {
+} & ({ role?: 'switch'; checked: boolean } | { role: 'checkbox'; checked: boolean | 'mixed' })): ReactElement {
+  const isOn = checked === true;
+  const mixed = checked === 'mixed';
   return (
     <MobileActionReasonButton
       label={ariaLabel}
       reason={disabled ? disabledReason : undefined}
-      role="switch"
+      role={role}
+      className="m-settings-switch"
       aria-checked={checked}
       aria-labelledby={ariaLabelledBy}
       disabled={disabled && !disabledReason}
-      onClick={() => onChange(!checked)}
+      onClick={() => onChange(!isOn)}
       style={{
         minWidth: 'var(--tap-min)',
         minHeight: 'var(--tap-min)',
@@ -337,7 +352,6 @@ export function MobileSwitch({
         padding: 0,
         border: 0,
         background: 'none',
-        opacity: disabled ? 0.5 : 1,
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
@@ -355,9 +369,9 @@ export function MobileSwitch({
           padding: '3px',
           border: '1px solid hsl(var(--line))',
           borderRadius: `${SWITCH_H}px`,
-          background: checked ? 'hsl(var(--flow))' : 'hsl(var(--surface-2))',
+          background: mixed ? 'hsl(var(--warn))' : isOn ? 'hsl(var(--flow))' : 'hsl(var(--surface-2))',
           display: 'flex',
-          justifyContent: checked ? 'flex-end' : 'flex-start',
+          justifyContent: isOn || mixed ? 'flex-end' : 'flex-start',
           alignItems: 'center',
           boxSizing: 'border-box',
           transition: 'background 140ms ease',
@@ -394,19 +408,24 @@ export function MobileSelect({
   value,
   onChange,
   ariaLabel,
+  describedBy,
   children,
   disabled,
 }: {
   value: string;
   onChange: (next: string) => void;
   ariaLabel: string;
+  describedBy?: string;
   children: ReactNode;
   disabled?: boolean;
 }): ReactElement {
   return (
     <AppSelect
+      className="m-setting-select"
+      trailingIcon={<ChevronDownIcon />}
       value={value}
       aria-label={ariaLabel}
+      aria-describedby={describedBy}
       disabled={disabled}
       onChange={(e) => onChange(e.currentTarget.value)}
       style={{ ...FIELD, width: 'auto' }}
@@ -686,74 +705,17 @@ export function SettingsHeader({
 }): ReactElement {
   const titleId = useId();
   return (
-    <header
-      style={{
-        /* IA §2.4「Fixed and scrolling」把 screen header 列在**固定**那一格。外壳没有页头槽位
-           （`MobileShell` 把 children 整个交给滚动区），故与首页同法：屏内 `sticky` 兑现同一语义，
-           外壳零改动。
-           `top: 0` 不吃 `--safe-t` —— 状态栏安全区已由 `.m-shell` 在外层让过一次。
-           卡片会从下面滚过去 ⇒ 必须是不透明实底 + 一条发丝线收边，否则字叠字。 */
-        position: 'sticky',
-        top: 0,
-        zIndex: 2,
-        background: 'hsl(var(--bg))',
-        borderBottom: '1px solid hsl(var(--hair))',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        minHeight: '48px',
-      }}
-      aria-labelledby={titleId}
-    >
-      {onBack !== undefined && (
-        <button
-          type="button"
-          className="m-detail-back"
-          data-back="settings"
-          data-ios-page-action="back"
-          data-ios-page-layer={pageLayer}
-          data-ios-page-id={pageId}
-          aria-label={backLabel}
-          onClick={onBack}
-          style={{
-            minWidth: 'var(--tap-min)',
-            minHeight: 'var(--tap-min)',
-            padding: 0,
-            border: 0,
-            color: 'hsl(var(--fg))',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            touchAction: 'manipulation',
-          }}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="22"
-            height="22"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          >
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
+    <>
+      <header className="m-sr-only" aria-labelledby={titleId}>
+        <h1 id={titleId}>{title}</h1>
+      </header>
+      {onBack && <FloatingActions direct={
+        <button type="button" className="floating-actions-trigger m-settings-float-back"
+          data-back="settings" data-ios-page-action="back" data-ios-page-layer={pageLayer}
+          data-ios-page-id={pageId} aria-label={backLabel} onClick={onBack}>
+          <ChevronLeftIcon aria-hidden="true" strokeLinecap="round" strokeLinejoin="round" />
         </button>
-      )}
-      <h1
-        id={titleId}
-        style={{
-          margin: 0,
-          fontFamily: 'var(--disp)',
-          fontSize: '1.3125rem',
-          fontWeight: 600,
-          letterSpacing: '-0.01em',
-          lineHeight: 1.25,
-        }}
-      >
-        {title}
-      </h1>
-    </header>
+      } />}
+    </>
   );
 }

@@ -103,7 +103,7 @@ import {
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { asMeshRouteReport } from '../MobileMeshRouteEvidence';
 import { meshRouteMatchesVisibleConfig, verifiedRunningMeshRouteIds } from '../mesh-route-context';
-import { projectVisibleServers } from '@/components/screens/nodes/nodes-list-projection';
+import { DEFAULT_NODES_LIST_SORT, projectVisibleServers } from '@/components/screens/nodes/nodes-list-projection';
 import {
   notInPoolMessage,
   speedTestBlockedMessage,
@@ -194,7 +194,7 @@ export function MobileNodesScreen(): ReactElement {
 
   const [search, setSearch] = useState('');
   const [protoFilter, setProtoFilter] = useState('');
-  const [sortKey, setSortKey] = useState<NodesListSortKey>('default');
+  const [sortKey, setSortKey] = useState<NodesListSortKey>(DEFAULT_NODES_LIST_SORT);
   const [batchMode, setBatchMode] = useState(false);
   const preferredView = useNodeViewStore((s) => s.view);
   const setPreferredView = useNodeViewStore((s) => s.setView);

@@ -27,6 +27,7 @@ import {
 } from './Primitives';
 import { RuleRow, type RuleRowProps } from './RuleRow';
 import { MobileInfo } from '../../MobileInfo';
+import { regionRoutingHelpKeys } from '@/domain/region-routing';
 
 export type RuleRowBinding = Omit<RuleRowProps, 't' | 'index' | 'isFirst' | 'isLast' | 'plane'>;
 
@@ -58,11 +59,6 @@ export function TrafficSegment({
 
   return (
     <>
-      {/*
-        ①–② 是卡片块，medium/expanded 下可走双列（`Cards`）。
-        ③ 的计数头留在外面，跟着④的列表；
-        把它塞进双列会让「自定义规则 N」落到右栏、列表在下面横跨整幅。
-      */}
       <Cards>
         {/* ① 模式警告：global / direct 下**仅流量路由效果**未生效；DNS 效果仍生效。 */}
         {modeInactive && (
@@ -82,7 +78,7 @@ export function TrafficSegment({
               <span>{t('rules.regionRouting')}</span>
               <MobileInfo
                 title={t('rules.regionRouting')}
-                details={<><p>{t(reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub')}</p><p>{t('rules.routingPriority')}</p><p>{t('rules.priorityTip')}</p></>}
+                details={regionRoutingHelpKeys(reverse).map(key => <p className="mr-region-help" key={key}>{t(key)}</p>)}
               />
               <span style={{ marginLeft: 'auto' }}>
                 <Switch
@@ -120,18 +116,20 @@ export function TrafficSegment({
             点了不生效，却照样把值写进 config，真机表现成「切了地区没反应」。桌面为此改过一次。
           */}
           {enabled && (
-            <div className="mr-geo-options" style={{ marginTop: 12 }}>
-              <div className="mr-note">{t('rules.yourRegion')}</div>
-              <Choice
-                label={t('rules.yourRegion')}
-                active={region}
-                onSelect={(next) => onRegionChange({ ...regionRouting, region: next })}
-                items={[
-                  { id: 'cn' as const, label: t('rules.region.cn') },
-                  { id: 'ir' as const, label: t('rules.region.ir') },
-                  { id: 'ru' as const, label: t('rules.region.ru') },
-                ]}
-              />
+            <div className="mr-geo-options">
+              <div className="mr-region-select">
+                <div className="mr-note">{t('rules.yourRegion')}</div>
+                <Choice
+                  label={t('rules.yourRegion')}
+                  active={region}
+                  onSelect={(next) => onRegionChange({ ...regionRouting, region: next })}
+                  items={[
+                    { id: 'cn' as const, label: t('rules.region.cn') },
+                    { id: 'ir' as const, label: t('rules.region.ir') },
+                    { id: 'ru' as const, label: t('rules.region.ru') },
+                  ]}
+                />
+              </div>
               <SwitchRow
                 id="mr-geo-reverse"
                 title={t('rules.backHome')}
@@ -145,34 +143,33 @@ export function TrafficSegment({
 
       </Cards>
 
-      <div>
-        <div className="mr-card-h">
-          <span>{t('rules.priority')}</span>
-          <span className="mr-cnt">{rows.length}</span>
-        </div>
+      <Card className="mr-custom-rules" title={<>
+        <span>{t('rules.priority')}</span>
+        <MobileInfo title={t('rules.priority')} details={t('rules.priorityTip')} />
+      </>}>
         {meshInfo && <div className="mr-note">{meshInfo}</div>}
         <InlineError text={errorOf('order:route')} />
-      </div>
 
-      {/* ④ 有序列表。行号就是优先级，保持单列以符合求值顺序。 */}
-      {rows.length === 0 ? (
-        <EmptyState text={t('rules.empty')} />
-      ) : (
-        <OrderedList label={t('rules.priority')}>
-          {rows.map((row, i) => (
-            <RuleRow
-              key={row.rule.id}
-              {...row}
-              t={t}
-              plane="route"
-              index={i}
-              error={errorOf(`rule:${row.rule.id}`)}
-              isFirst={i === 0}
-              isLast={i === rows.length - 1}
-            />
-          ))}
-        </OrderedList>
-      )}
+        {/* 有序列表，保持单列以符合求值顺序。 */}
+        {rows.length === 0 ? (
+          <EmptyState text={t('rules.empty')} />
+        ) : (
+          <OrderedList label={t('rules.priority')}>
+            {rows.map((row, i) => (
+              <RuleRow
+                key={row.rule.id}
+                {...row}
+                t={t}
+                plane="route"
+                index={i}
+                error={errorOf(`rule:${row.rule.id}`)}
+                isFirst={i === 0}
+                isLast={i === rows.length - 1}
+              />
+            ))}
+          </OrderedList>
+        )}
+      </Card>
     </>
   );
 }

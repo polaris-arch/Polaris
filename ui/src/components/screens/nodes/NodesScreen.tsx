@@ -61,7 +61,7 @@ import { useNodeActions } from './use-node-actions';
 import { performMeshTsLogout } from './mesh-ts-logout';
 import { confirmStopThenTsLogout } from '@/components/dialogs/ts-logout-confirm';
 import { isMainCoreLogoutError } from '@/components/dialogs/ts-logout-flow';
-import type { NodesListSortKey } from './nodes-list-projection';
+import { DEFAULT_NODES_LIST_SORT, type NodesListSortKey } from './nodes-list-projection';
 import { useNodesRenderWindow } from './use-nodes-render-window';
 import { NodesHeader } from './NodesHeader';
 import { NodesTabs } from './NodesTabs';
@@ -168,21 +168,14 @@ export function NodesScreen() {
   const addWrapRef = useRef<HTMLDivElement>(null);
   /* 三处工具栏/网卡下拉菜单的定位与首项聚焦收口到 `useAnchoredMenu`（原型 miniMenu :3245-3253）：
      此前是纯 CSS 锚定（`top:calc(100% + 6px)` + `left/right:0`），零测量零 clamp ⇒ 窄窗时出屏。 */
-  const addAnchored = useAnchoredMenu<HTMLButtonElement, HTMLDivElement>(addMenu, 'right');
+  const addAnchored = useAnchoredMenu<HTMLButtonElement, HTMLDivElement>(addMenu, 'right', 'desktop-dock-aside');
   useEffect(() => {
     if (!addMenu) return;
     const onDown = (e: MouseEvent) => {
       if (!addWrapRef.current?.contains(e.target as Node)) setAddMenu(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAddMenu(false);
-    };
     document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
+    return () => document.removeEventListener('mousedown', onDown);
   }, [addMenu]);
 
   // 分组（单一真值：自建 → 组网 → 各订阅）
@@ -255,7 +248,7 @@ export function NodesScreen() {
   const sortByLatency = useNodeSortStore((s) => s.sortByLatency);
   const setSortByLatency = useNodeSortStore((s) => s.setSortByLatency);
   // 其余档（默认/名称/协议）无跨端语义（托盘只认「按延迟」与否），留局部态——原型 st.nodeSort 亦不持久化。
-  const [nonLatencySortKey, setNonLatencySortKey] = useState<SortKey>('name');
+  const [nonLatencySortKey, setNonLatencySortKey] = useState<SortKey>(DEFAULT_NODES_LIST_SORT);
   const sortKey: SortKey = sortByLatency ? 'lat' : nonLatencySortKey;
   const setSortKey = useCallback(
     (key: SortKey) => {
@@ -578,24 +571,7 @@ export function NodesScreen() {
         subscriptionActions={subscriptionActions}
       />
 
-      <FloatingActions onCollapse={() => setSearch('')}>
-        <NodesToolbar
-          t={t}
-          view={view}
-          setView={setView}
-          search={search}
-          setSearch={setSearch}
-          protoFilter={protoFilter}
-          setProtoFilter={setProtoFilter}
-          protoOptions={protoOptions}
-          sortKey={sortKey}
-          setSortKey={setSortKey}
-          locateCurrent={locateCurrent}
-          canLocateCurrent={canLocateCurrent}
-          batchMode={batchMode}
-          setBatchMode={setBatchMode}
-          exitBatch={exitBatch}
-        />
+      <FloatingActions showCollapseIcon onCollapse={() => setSearch('')}>
         <NodesHeader
           t={t}
           testAll={testAll}
@@ -611,7 +587,25 @@ export function NodesScreen() {
           openDialog={openDialog}
           setActiveTab={setActiveTab}
           openMeshJoin={openMeshJoin}
-        />
+        >
+          <NodesToolbar
+            t={t}
+            view={view}
+            setView={setView}
+            search={search}
+            setSearch={setSearch}
+            protoFilter={protoFilter}
+            setProtoFilter={setProtoFilter}
+            protoOptions={protoOptions}
+            sortKey={sortKey}
+            setSortKey={setSortKey}
+            locateCurrent={locateCurrent}
+            canLocateCurrent={canLocateCurrent}
+            batchMode={batchMode}
+            setBatchMode={setBatchMode}
+            exitBatch={exitBatch}
+          />
+        </NodesHeader>
       </FloatingActions>
 
       {batchMode && (

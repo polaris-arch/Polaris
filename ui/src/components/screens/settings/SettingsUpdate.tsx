@@ -86,6 +86,7 @@ export default function SettingsUpdate({ config, update }: SettingsUpdateProps) 
   const subPolicy: SubProxyPolicy = config.subscriptionProxyPolicy ?? 'follow';
   const resAutoStatus = ruleResourceAutoStatus(config);
   const subAutoStatus = subscriptionAutoUpdateStatus(config);
+  const subPerSubNote = t('settings.update.subPerSubNote');
 
   return (
     <section className="screen" data-sec="update">
@@ -202,11 +203,11 @@ export default function SettingsUpdate({ config, update }: SettingsUpdateProps) 
       <SetBlock header={t('settings.update.subBlock')}>
         <SetRow
           label={t('settings.update.subAutoOnStart')}
-          tip={`${
-            subAutoStatus === 'startup-only'
+          tip={subAutoStatus === 'off'
+            ? subPerSubNote
+            : (subAutoStatus === 'startup-only'
               ? t('settings.update.subAutoStartupOnly')
-              : t('settings.update.subAutoWithInterval')
-          } ${t('settings.update.subPerSubNote')}`}
+              : t('settings.update.subAutoWithInterval')) + ' ' + subPerSubNote}
         >
           <Switch
             checked={!!config.autoUpdateSubscriptionOnStart}

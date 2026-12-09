@@ -778,20 +778,12 @@ const SITES: readonly Site[] = [
   // ── W-d：customRules 族 ──
   // 提交逻辑（含这两个 IPC 调用）2026-08-30 随 5C 拆分外提到 rule-submit.ts（RuleDialog 只剩一个
   // 薄封装调用 submitRule(...)），登记表跟着落点走。
-  { file: 'components/dialogs/rule-submit.ts', callee: 'api.rules.add(', route: 'staged', why: 'customRules 是 UserConfig 字段（Class B），提交的是完整 Rule' },
+  { file: 'components/dialogs/rule-submit.ts', callee: 'api.rules.add(', route: 'staged', why: 'Class B；暂存同批包含新规则和可选顺序条目；直写由同一 IPC 原子落盘' },
   {
     file: 'components/dialogs/rule-submit.ts',
     callee: 'api.rules.update(',
     route: 'staged',
     why: 'customRules Class B；编辑提交的同样是完整 Rule（base 起底保全 tlsSpoof 等非模型字段）',
-  },
-  {
-    // 新建带网络场景的规则插到最前（spec §3.4-4）：暂存腿写 `order:<orderKey>` 整序列条目，
-    // 直写腿在 rules.add 之后调既有 rules.reorder —— 与 RulesScreen 拖拽排序同一对去向。
-    file: 'components/dialogs/rule-submit.ts',
-    callee: 'api.rules.reorder(',
-    route: 'staged',
-    why: 'routeRuleOrder / dnsRuleOrder 是 UserConfig 字段（Class B）；新建带场景规则的插首位，暂存腿与拖拽同形',
   },
   {
     // 规则删除的唯一执行腿（列表行内垃圾桶 + 规则弹窗 footer 共用），2026-07-30 从 RuleDialog 抽出。
@@ -856,6 +848,13 @@ const SITES: readonly Site[] = [
     callee: 'api.rules.update(',
     route: 'staged',
     why: 'customRules Class B；与桌面那条追加腿同形（写 appendSubjectToRule 返回的整条 Rule，幂等整体替换），闸门同为 editRoute(\'trafficRules\')',
+  },
+
+  {
+    file: 'lib/use-rule-removal.ts',
+    callee: 'api.rules.update(',
+    route: 'staged',
+    why: 'trafficRules Class B; both connection surfaces use exact value planning and expected-rule CAS, never whole-rule deletion.',
   },
 
   // ── W-d：subscriptions 族 ──

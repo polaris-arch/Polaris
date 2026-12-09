@@ -55,6 +55,7 @@ api.server.tailscaleStateExists = async ids => {
 };
 const server = mode?.startsWith('warp') ? warp : mode?.startsWith('ts-') ? tailscale : node;
 const groupsFixture = mode === 'subscription-tabs';
+if (groupsFixture) api.server.identityConflicts = async () => ({ version: 'fixture', groups: [] });
 const responsive = mode === 'responsive-view' || groupsFixture;
 const subscriptions = groupsFixture ? Array.from({ length: 9 }, (_, i) => ({
   id: 'sub-' + i, name: i === 2 ? 'A long subscription name for overflow' : 'Plan ' + (i+1),
@@ -200,7 +201,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
   it.each([[320, 'ltr'], [390, 'ltr'], [390, 'rtl']] as const)(
     'keeps search and filters inline and makes every subscription reachable at %spx %s',
     async (width, direction) => {
-      const page = await browser.newPage({ viewport: { width, height: 844 }, locale: 'en-US' });
+      const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390, locale: 'en-US' });
       page.setDefaultTimeout(8000);
       try {
         await page.goto(`${origin}/__nodes-toast?mode=subscription-tabs&dir=${direction}`);
@@ -211,6 +212,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
         const next = page.locator('.mn-group-next');
         const offset = () => nav.evaluate(el => el.scrollLeft);
         await next.waitFor();
+        expect(await previous.isHidden()).toBe(true);
         expect(await nav.locator('.mn-seg').count()).toBe(12);
         expect((await nav.boundingBox())!.y).toBeLessThan((await search.boundingBox())!.y);
         for (const control of [filter, search]) {
@@ -222,13 +224,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
 
         for (let i = 0; i < 24 && await next.isEnabled(); i++) {
           const before = await offset();
-          await next.click();
+          await next.press('Enter');
           await expect.poll(offset).not.toBe(before);
           await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
         }
-        expect(await next.isDisabled()).toBe(true);
+        expect(await next.isHidden()).toBe(true);
         expect(await previous.isEnabled()).toBe(true);
-        const last = nav.getByRole('button', { name: 'Plan 9', exact: true });
+        const last = nav.locator(':scope > .mn-seg').last();
+        expect(await last.innerText()).toContain('Plan 9');
+        expect(await last.evaluate(el => el === document.activeElement)).toBe(true);
         const bounds = (await nav.boundingBox())!;
         const tab = (await last.boundingBox())!;
         expect(tab.x).toBeGreaterThanOrEqual(bounds.x - 1);
@@ -238,9 +242,33 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
         expect(await page.getByRole('group', { name: 'Plan 9' }).isVisible()).toBe(true);
 
         const end = await offset();
-        await previous.click();
+        await previous.press('Enter');
         await expect.poll(offset).not.toBe(end);
         expect(Math.abs(await offset())).toBeLessThan(Math.abs(end));
+        for (let i = 0; i < 24 && await previous.isEnabled(); i++) {
+          const before = await offset();
+          await previous.press('Enter');
+          await expect.poll(offset).not.toBe(before);
+        }
+        expect(await previous.isHidden()).toBe(true);
+        const first = nav.locator(':scope > .mn-seg').first();
+        expect(await first.evaluate(el => el === document.activeElement)).toBe(true);
+        if (width === 390) {
+          const startOffset = await offset();
+          const track = (await nav.boundingBox())!;
+          const y = Math.round(track.y + track.height / 2);
+          const start = direction === 'rtl' ? .25 : .75;
+          const end = 1 - start;
+          const cdp = await page.context().newCDPSession(page);
+          try {
+            const pointer = (fraction: number) => [{ x: Math.round(track.x + track.width * fraction), y }];
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pointer(start) });
+            for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent',
+              { type: 'touchMove', touchPoints: pointer(start + (end - start) * i / 6) });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await expect.poll(offset).not.toBe(startOffset);
+          } finally { await cdp.detach(); }
+        }
         await search.click();
         const input = page.locator('.mn-toolbar .m-toolbar-search-field input');
         expect(await input.isVisible()).toBe(true);
@@ -250,12 +278,40 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     15_000,
   );
 
+  it('removes the empty status carrier and restores the populated node layout', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 760 }, locale: 'en-US' });
+    try {
+      await page.goto(`${origin}/__nodes-toast?mode=subscription-tabs`);
+      const tabs = page.locator('.mn-segs');
+      const self = tabs.locator('.mn-seg').nth(1);
+      const mesh = tabs.locator('.mn-seg').nth(2);
+      const list = page.locator('.mn-list[role=list]');
+      await self.click();
+      await list.waitFor();
+      const before = await list.boundingBox();
+      const count = await list.locator('.mn-row').count();
+      expect(count).toBeGreaterThan(0);
+      for (let round = 0; round < 3; round++) {
+        await mesh.click();
+        await page.locator('.mn-empty').waitFor();
+        expect(await page.locator('.mn-status-only').isVisible()).toBe(false);
+        expect(await list.count()).toBe(0);
+        await self.click();
+        await list.waitFor();
+        expect(await list.boundingBox()).toEqual(before);
+        expect(await list.locator('.mn-row').count()).toBe(count);
+        expect(await page.locator('.mn-empty').count()).toBe(0);
+      }
+    } finally { await page.close(); }
+  });
+
   it('switches the same rows using available content width and remembers the explicit view', async () => {
     const page = await browser.newPage({ viewport: { width: 1120, height: 720 }, locale: 'en-US' });
     page.setDefaultTimeout(4_000);
     try {
       await page.goto(`${origin}/__nodes-toast?mode=responsive-view`);
       const rows = page.locator('.mn-row');
+      await rows.first().waitFor();
       const cards = page.locator('.m-view-switch button').first();
       const list = page.locator('.m-view-switch button').last();
       const setWidth = (width: number) => page.locator('.mn').evaluate((section, value) => {
@@ -266,56 +322,82 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await expect.poll(layout).toBe('grid');
       expect(await cards.getAttribute('aria-pressed')).toBe('true');
       expect(await storedView()).toBeNull();
-      const anchored = rows.nth(22);
-      const offset = () => anchored.evaluate((row) =>
+      // 610px still has room for two 15em cards plus the gap.
+      await setWidth(610);
+      await expect.poll(() => page.locator('.mn-card-grid').getAttribute('data-node-card-columns')).toBe('2');
+      await setWidth(760);
+      await expect.poll(() => page.locator('.mn-card-grid').getAttribute('data-node-card-columns')).toBe('3');
+      const anchored = rows.nth(24);
+      const offset = (node = anchored) => node.evaluate((row) =>
         row.getBoundingClientRect().top - document.querySelector('.mn-top')!.getBoundingClientRect().bottom);
-      await anchored.evaluate((row) => {
+      const scrollBelowHeading = (node: typeof anchored) => node.evaluate(async (row) => {
         const scroller = row.closest('.m-scroll')!;
         const top = scroller.getBoundingClientRect().top + document.querySelector('.mn-top')!.getBoundingClientRect().height;
         const delta = row.getBoundingClientRect().top - top - 4;
+        const scrolled = new Promise(resolve => scroller.addEventListener('scroll', resolve, { once: true }));
         scroller.scrollBy({ top: delta, behavior: 'instant' });
+        await scrolled;
       });
+      await scrollBelowHeading(anchored);
       const before = await offset();
       expect(before).toBeGreaterThan(0);
       expect(before).toBeLessThan(8);
-      await setWidth(610);
+      await setWidth(470);
       await expect.poll(layout).toBe('block');
-      await expect.poll(offset).toBeCloseTo(before, 0);
+      await expect.poll(() => offset()).toBeCloseTo(before, 0);
       expect(await cards.count()).toBe(0);
       expect(await storedView()).toBeNull();
       await setWidth(760);
       await expect.poll(layout).toBe('grid');
-      await expect.poll(offset).toBeCloseTo(before, 0);
+      await expect.poll(() => offset()).toBeCloseTo(before, 0);
 
+      const scroller = page.locator('.m-scroll');
+      await scroller.hover();
+      const oldScroll = await scroller.evaluate(el => el.scrollTop);
+      await page.mouse.wheel(0, 200);
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(oldScroll + 100);
+      const firstFullyVisible = await rows.evaluateAll(nodes => {
+        const bottom = document.querySelector('.mn-top')!.getBoundingClientRect().bottom;
+        return nodes.findIndex(node => node.getBoundingClientRect().top >= bottom);
+      });
+      expect(firstFullyVisible).toBeGreaterThan(24);
+      const manuallyAnchored = rows.nth(firstFullyVisible);
+      const afterUserScroll = await offset(manuallyAnchored);
       await list.click();
       await expect.poll(layout).toBe('block');
+      await expect.poll(() => offset(manuallyAnchored)).toBeCloseTo(afterUserScroll, 0);
       expect(await list.getAttribute('aria-pressed')).toBe('true');
-      await setWidth(610);
+      await setWidth(470);
       await expect.poll(() => list.count()).toBe(0);
       await setWidth(760);
       await expect.poll(() => list.getAttribute('aria-pressed')).toBe('true');
       expect(await storedView()).toBe('list');
       await page.reload();
+      await rows.first().waitFor();
       await expect.poll(() => list.getAttribute('aria-pressed')).toBe('true');
       await cards.click();
       await rows.first().locator('.mn-row-more').click();
       await page.getByRole('dialog').locator('.mn-sheet-close').click();
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
-      const toggle = page.getByRole('button', { name: 'Search', exact: true });
+      const openSearch = page.getByRole('button', { name: 'Search', exact: true });
+      const closeSearch = page.getByRole('button', { name: 'Close search', exact: true });
       const search = page.getByRole('searchbox', { name: 'Search', exact: true });
       expect(await search.count()).toBe(0);
-      await toggle.click();
+      await openSearch.click();
       await expect.poll(() => search.evaluate(input => input === document.activeElement)).toBe(true);
-      expect((await toggle.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+      expect((await closeSearch.boundingBox())!.width).toBeGreaterThanOrEqual(44);
       expect((await search.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       // Search opens inside the action strip instead of spawning a new row.
       expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
-      expect(Math.abs((await search.boundingBox())!.y - (await toggle.boundingBox())!.y)).toBeLessThan(5);
+      expect(Math.abs((await search.boundingBox())!.y - (await closeSearch.boundingBox())!.y)).toBeLessThan(5);
+      const filteredOut = rows.filter({ hasText: 'Fixture 10' }).first();
+      await scrollBelowHeading(filteredOut);
       await search.fill('Fixture 2');
+      await filteredOut.waitFor({ state: 'detached' });
       await setWidth(320);
       await expect.poll(layout).toBe('block');
       expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
-      expect(Math.abs((await search.boundingBox())!.y - (await toggle.boundingBox())!.y)).toBeLessThan(5);
+      expect(Math.abs((await search.boundingBox())!.y - (await closeSearch.boundingBox())!.y)).toBeLessThan(5);
       expect(await search.evaluate((input) => input === document.activeElement)).toBe(true);
       expect(await search.inputValue()).toBe('Fixture 2');
       expect(await rows.count()).toBe(11);
@@ -327,8 +409,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       expect(await choice.getAttribute('aria-pressed')).toBe('true');
       await search.press('Escape');
       await search.waitFor({ state: 'detached' });
-      expect(await toggle.evaluate(button => button === document.activeElement)).toBe(true);
+      expect(await openSearch.evaluate(button => button === document.activeElement)).toBe(true);
       expect(await rows.count()).toBe(44);
+      await scroller.evaluate(el => el.scrollTo({ top: 0, behavior: 'instant' }));
+      await setWidth(470);
+      await expect.poll(layout).toBe('block');
+      expect(await scroller.evaluate(el => el.scrollTop)).toBe(0);
+      await setWidth(760);
+      await expect.poll(layout).toBe('grid');
+      expect(await scroller.evaluate(el => el.scrollTop)).toBe(0);
     } finally {
       await page.close();
     }

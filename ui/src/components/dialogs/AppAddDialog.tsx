@@ -339,6 +339,7 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
 
   return (
     <Modal
+      className="form-dialog-material"
       titleId="aad-title"
       title={t('appAdd.title')}
       onClose={requestClose}

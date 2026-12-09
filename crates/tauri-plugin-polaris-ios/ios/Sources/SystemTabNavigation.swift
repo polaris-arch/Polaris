@@ -37,12 +37,24 @@ struct TabNavigationSnapshot: Decodable {
             let value: String?
         }
 
+        enum Placement: String, Decodable {
+            case bottomCompanion = "bottom-companion"
+            case overlayDismiss = "overlay-dismiss"
+        }
+
         let id: String
         let rtl: Bool
         let items: [Item]
+        let placement: Placement?
 
         func accepts(on selected: String) -> Bool {
             guard !id.isEmpty, items.allSatisfy({ !$0.label.isEmpty }) else { return false }
+            if placement == .bottomCompanion {
+                guard items.count == 1 else { return false }
+                if items[0].kind == .back { return selected == "settings" }
+                guard [.routing, .commands, .more, .add].contains(items[0].kind) else { return false }
+            }
+            if placement == .overlayDismiss { return items.map(\.kind) == [.back] || items.map(\.kind) == [.close] }
             switch items.map(\.kind) {
             case [.back], [.close]: return true
             case [.routing]: return selected == "home"
@@ -160,6 +172,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         "settings": "gearshape",
     ]
 
+    private static let bottomActionIdentifier = "polaris-page-action"
+
     private let controller = SheetBackdropTabBarController()
     let documentId: String
     private weak var webview: WKWebView?
@@ -176,6 +190,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     private var applyingSnapshot = false
     private weak var pageActionNavigation: UINavigationController?
     private var pageActionID: String?
+    private var bottomPageCommand: TabNavigationSnapshot.PageAction.Item?
 
     static func canHost(_ webview: WKWebView) -> Bool {
         guard let window = webview.window, window.windowScene != nil,
@@ -267,7 +282,9 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
 
         let orderedTabs = snapshot.items.compactMap { item -> UITab? in
             guard let tab = byID[item.id] else { return nil }
-            if tab.title != item.title { tab.title = item.title }
+            if tab.title != item.title {
+                tab.title = item.title
+            }
             if item.id == "home" {
                 // Keep the tab glyph and its rendered frame stable. UIKit owns the status badge.
                 let badge: String?
@@ -280,7 +297,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             }
             return tab
         }
-        if controller.tabs.map(\.identifier) != orderedTabs.map(\.identifier) {
+        if controller.tabs.filter({ $0.identifier != Self.bottomActionIdentifier }).map(\.identifier) != orderedTabs.map(\.identifier) {
+            removePageAction()
             controller.setTabs(orderedTabs, animated: false)
         }
         if controller.isTabBarHidden == snapshot.visible {
@@ -383,6 +401,14 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     @available(iOS 18.0, *)
     func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
         guard tabBarController === controller else { return false }
+        if tab.identifier == Self.bottomActionIdentifier {
+            if #available(iOS 27.1, *), let command = bottomPageCommand, !command.disabled, let id = pageActionID,
+               tab.isEnabled, !controller.isTabBarHidden, let webview, hosts(webview) {
+                callPageAction("perform", id: id, kind: command.kind)
+            }
+            // The independent control sends a command, never changes the destination.
+            return false
+        }
         if applyingSnapshot { return true }
         guard let webview, hosts(webview), !controller.isTabBarHidden else { return false }
         // A tap is an intent even on the selected item. Only the next web
@@ -394,9 +420,24 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         return false
     }
 
+    @available(iOS 26.0, *)
     private func placePageAction(_ action: TabNavigationSnapshot.PageAction?, for page: UIViewController,
                                  in navigation: UINavigationController) {
-        guard let action, let webview, Self.hasPageActionPosition(for: webview) else {
+        guard let action, let webview else {
+            removePageAction()
+            return
+        }
+        if action.placement == .bottomCompanion {
+            guard #available(iOS 27.1, *), !controller.isTabBarHidden,
+                  let command = action.items.first,
+                  Self.hasBottomCompanionPosition(for: webview, settingsBack: command.kind == .back) else {
+                removePageAction()
+                return
+            }
+            placeBottomCompanion(action, command: command)
+            return
+        }
+        guard Self.hasPageActionPosition(for: webview, overlayDismiss: action.placement == .overlayDismiss, rtl: action.rtl) else {
             removePageAction()
             return
         }
@@ -434,7 +475,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             guard let self, let navigation, self.pageActionNavigation === navigation,
                   self.pageActionID == action.id else { return }
             // The device can change presentation while WebKit returns its ACK.
-            if accepted, let webview = self.webview, self.hosts(webview), Self.hasPageActionPosition(for: webview) {
+            if accepted, let webview = self.webview, self.hosts(webview), Self.hasPageActionPosition(for: webview, overlayDismiss: action.placement == .overlayDismiss, rtl: action.rtl) {
                 navigation.setNavigationBarHidden(false, animated: false)
             } else {
                 self.removePageAction()
@@ -442,8 +483,93 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         }
     }
 
-    private static func hasPageActionPosition(for webview: WKWebView) -> Bool {
+    @available(iOS 27.1, *)
+    private func placeBottomCompanion(_ action: TabNavigationSnapshot.PageAction,
+                                      command: TabNavigationSnapshot.PageAction.Item) {
+        if pageActionID == action.id { return }
+        removePageAction()
+        let tab = UITab(title: command.label, image: UIImage(systemName: command.kind.symbol),
+                        identifier: Self.bottomActionIdentifier) { _ in UIViewController() }
+        tab.isEnabled = false
+        pageActionID = action.id
+        bottomPageCommand = command
+        replaceBottomCompanion(with: tab)
+        controller.view.layoutIfNeeded()
+        guard tab.hasVisiblePlacement else { removePageAction(); return }
+        callPageAction("present", id: action.id) { [weak self, weak tab] accepted in
+            guard let self, let tab, self.pageActionID == action.id else { return }
+            // Do not hide the Web fallback unless UIKit still owns a visible slot.
+            guard accepted, let webview = self.webview, self.hosts(webview), !self.controller.isTabBarHidden,
+                  Self.hasBottomCompanionPosition(for: webview, settingsBack: command.kind == .back), tab.hasVisiblePlacement else {
+                self.removePageAction()
+                return
+            }
+            tab.isEnabled = !command.disabled
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private func replaceBottomCompanion(with tab: UITab?) {
+        let selected = controller.selectedTab
+        var destinations = controller.tabs.filter { $0.identifier != Self.bottomActionIdentifier }
+        if let tab { destinations.append(tab) }
+        if tab == nil { controller.setProminentTabIdentifier(nil, animated: false) }
+        controller.setTabs(destinations, animated: false)
+        if let tab { controller.setProminentTabIdentifier(tab.identifier, animated: false) }
+        if let selected, selected.identifier != Self.bottomActionIdentifier, controller.selectedTab !== selected {
+            controller.selectedTab = selected
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private static func hasBottomCompanionPosition(for webview: WKWebView, settingsBack: Bool) -> Bool {
         guard let window = webview.window else { return false }
+        let traits = webview.traitCollection
+        let edge = traits.verticalBarEdge
+        let bounds = webview.bounds
+        let insets = webview.safeAreaInsets
+        guard traits.userInterfaceIdiom == .phone, edge != .leading, edge != .trailing,
+              window.bounds.width <= window.bounds.height, bounds.width - insets.left - insets.right >= (settingsBack ? 296 : 600) else {
+            return false
+        }
+        let start = bounds.minX + insets.left
+        let end = bounds.maxX - insets.right
+        let top = bounds.minY + insets.top
+        let bottom = bounds.maxY - insets.bottom
+        let tap: CGFloat = 48
+        guard bottom - top >= tap else { return false }
+        let bottomBand = CGRect(x: start, y: bottom - tap, width: end - start, height: tap)
+        guard !webview.reservedRegions(kind: .occlusion).contains(where: {
+            $0.isActive && $0.frame.intersects(bottomBand)
+        }) else { return false }
+        let divisions = webview.reservedRegions(kind: .division).compactMap { region -> CGRect? in
+            guard region.isActive else { return nil }
+            let frame = region.frame.intersection(bounds)
+            return frame.isNull || frame.isInfinite ? nil : frame
+        }
+        if settingsBack { return !divisions.contains(where: { $0.intersects(bottomBand) }) }
+        if divisions.isEmpty {
+            return traits.horizontalSizeClass == .regular && traits.verticalSizeClass == .regular
+        }
+        guard divisions.count == 1, let hinge = divisions.first else { return false }
+        return hinge.width > hinge.height && hinge.minX <= start &&
+            hinge.maxX >= end && hinge.minY > top &&
+            bottom - hinge.maxY >= 3 * tap + 8
+    }
+
+    private static func hasPageActionPosition(for webview: WKWebView, overlayDismiss: Bool, rtl: Bool) -> Bool {
+        guard let window = webview.window else { return false }
+        if overlayDismiss {
+            let safe = webview.bounds.inset(by: webview.safeAreaInsets)
+            let tap: CGFloat = 48
+            guard safe.width >= 2 * tap, safe.height >= tap else { return false }
+            let leading = CGRect(x: rtl ? safe.maxX - tap : safe.minX, y: safe.minY, width: tap, height: tap)
+            if #available(iOS 27.1, *) {
+                return !webview.reservedRegions(kind: .occlusion).contains(where: { $0.isActive && $0.frame.intersects(leading) }) &&
+                    !webview.reservedRegions(kind: .division).contains(where: { $0.isActive && $0.frame.intersects(leading) })
+            }
+            return false
+        }
         if #available(iOS 27.1, *) {
             let edge = webview.traitCollection.verticalBarEdge
             if edge == .leading || edge == .trailing { return true }
@@ -452,6 +578,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     }
 
     private func removePageAction() {
+        if #available(iOS 27.1, *), bottomPageCommand != nil {
+            bottomPageCommand = nil
+            replaceBottomCompanion(with: nil)
+        }
         pageActionNavigation?.setNavigationBarHidden(true, animated: false)
         if let item = pageActionNavigation?.topViewController?.navigationItem {
             item.leftBarButtonItem = nil

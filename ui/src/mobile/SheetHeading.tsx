@@ -17,7 +17,7 @@ export function SheetHeading({ title, onClose, closeLabel, className, titleClass
     {leading}
     <h2 id={titleId} className={`m-sheet-title${titleClassName ? ` ${titleClassName}` : ''}`}>{title}</h2>
     <button type="button" className={`m-sheet-close${closeClassName ? ` ${closeClassName}` : ''}`} aria-label={closeLabel} onClick={onClose} disabled={closeDisabled}
-      data-ios-page-layer={pageLayer} data-ios-page-action={pageLayer === undefined ? undefined : 'close'}>
+      data-mobile-close="" data-ios-page-layer={pageLayer} data-ios-page-action={pageLayer === undefined ? undefined : 'close'}>
       {/* Existing registered action.close glyph, shared by form and menu headings. */}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
         <path d="M5 5l14 14M19 5L5 19" />

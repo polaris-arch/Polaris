@@ -23,6 +23,8 @@ await i18nReady; await i18n.changeLanguage('en-US');
 const config={servers:[],trafficRules:[],appRules:[],bypassLANList:[],tunConfig:{inboundExcludeCidrs:[],macFilterList:[],mtu:1500},dnsConfig:{},neighborDomains:[]};
 const test=window.__n1={ready:false,commits:0,calls:[],pending:[],conflictCalls:0,conflictPending:[],writes:[],replies:[],hold:false};
 test.language=syncLanguageChoice;
+test.mtuWrites=[];
+test.externalMtu=(mtu)=>useAppStore.setState(s=>({config:{...s.config,tunConfig:{...s.config.tunConfig,mtu}}}));
 api.config.tunExclusionPreview=()=>{test.calls.push(structuredClone(useAppStore.getState().config));return new Promise(resolve=>test.pending.push(resolve));};
 api.config.meshRouteReport=async()=>null;api.config.tunnelConflictReport=()=>{test.conflictCalls++;return new Promise((resolve,reject)=>test.conflictPending.push({resolve,reject}));};api.config.coexSnapshot=async()=>null;api.config.setStagedPending=async()=>{};
 useAppStore.setState({config,servers:[],proxyStatus:{running:false},tailscaleStatuses:{}});
@@ -55,6 +57,10 @@ test.save=()=>{useAppStore.setState({config:{...config,selectedServerId:'mesh'}}
 test.fake=()=>useAppStore.setState({config:{...useAppStore.getState().config,dnsDefaults:{strategy:'fakeip'},enableFakeIP:true}});
 async function update(patch){
   test.writes.push(patch.tunConfig?.inboundExcludeCidrs);
+  if (patch.tunConfig) test.mtuWrites.push({
+    mtu: patch.tunConfig.mtu ?? null,
+    present: Object.hasOwn(patch.tunConfig, 'mtu'),
+  });
   useAppStore.setState(state=>({config:{...state.config,...patch}}));
 }
 function App(){const config=useEffectiveConfig();useLayoutEffect(()=>{test.commits++;test.ready=true;return()=>{test.ready=false;};});return <SettingsTun config={config} update={update}/>;}
@@ -98,6 +104,53 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  it('desktop MTU only writes a changed normalized value on blur', async () => {
+    const page = await browser.newPage();
+    const pageErrors: string[] = [];
+    try {
+      await page.route(/^https?:\/\/(?!127\.0\.0\.1(?=[:/]))/, (route) => route.abort('blockedbyclient'));
+      await openFixture(page, pageErrors);
+      const mtu = page.getByRole('textbox', { name: 'MTU', exact: true });
+      const writes = () => page.evaluate(() => (window as any).__n1.mtuWrites);
+      expect(await mtu.inputValue()).toBe('1500');
+      await mtu.focus();
+      await page.keyboard.press('Tab');
+      expect(await mtu.evaluate(input => input !== input.ownerDocument.activeElement)).toBe(true);
+      expect(await writes()).toEqual([]);
+
+      await mtu.fill(' 01500 ');
+      await mtu.press('Enter');
+      expect(await writes()).toEqual([]);
+
+      await mtu.fill('invalid');
+      await mtu.press('Tab');
+      expect(await mtu.getAttribute('aria-invalid')).toBe('true');
+      expect(await writes()).toEqual([]);
+
+      await mtu.fill('1450');
+      await mtu.press('Enter');
+      expect(await mtu.getAttribute('aria-invalid')).toBe(null);
+      expect(await writes()).toEqual([{ mtu: 1450, present: true }]);
+
+      await mtu.fill('');
+      await mtu.press('Tab');
+      expect(await mtu.inputValue()).toBe('');
+      await mtu.focus();
+      await page.keyboard.press('Tab');
+      const expected = [{ mtu: 1450, present: true }, { mtu: null, present: false }];
+      expect(await writes()).toEqual(expected);
+
+      await page.evaluate(() => (window as any).__n1.externalMtu(1492));
+      await page.waitForFunction(() => (document.querySelector('#tun-mtu') as HTMLInputElement)?.value === '1492');
+      await mtu.focus();
+      await page.keyboard.press('Tab');
+      expect(await writes()).toEqual(expected);
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
   it('shows Linux inbound guidance until the current preview reports the ignored ranges', async () => {
     const page = await browser.newPage();

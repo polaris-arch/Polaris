@@ -1,13 +1,6 @@
 import { FloatingActions } from '@/shared/FloatingActions';
 /**
- * ResourcesScreen —— 规则资源屏（1:1 提取自原型 polaris-prototype.html L1941-1973 #s-resources）。
- *
- * 原型 DOM（class/层级对齐，样式见 src/styles/screens.css L「RESOURCES」段）：
- *   .screen
- *     .phead（标题 + .acts：重置内置 / 资源库 / URL 下载）
- *     .card-h「已下载资源」
- *     .seg2 源过滤（全部/内置/外置）+「全部更新」
- *     .res-table > .res-row.head + [.res-grp + .res-row]*（按分类分组，引用徽章）
+ * ResourcesScreen: p102 source shelf alongside categorised resource cards.
  *
  * 数据流：api.ruleResources.list()（RuleResourceListItem[]）。下载/更新/重置经同 api。
  * 进度经 api.ruleResources.onProgress。
@@ -28,7 +21,9 @@ import { FloatingActions } from '@/shared/FloatingActions';
 import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
 import { builtinRuleRepairErrorText } from '@/domain/action-error-text';
 import { configWriteFeedback } from '@/store/config-write-feedback';
-import { Fragment, useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useId } from 'react';
+import { createPortal } from 'react-dom';
+import { Modal } from '@/components/dialogs/Modal';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import type {
@@ -41,7 +36,7 @@ import { relativeTimeTextIso } from '@/lib/relative-time';
 import { categoryLabel } from '@/domain/rule-resource-catalog';
 import { resourceUpdateFeedback, resourceUpdateOutcome } from '@/domain/resource-update-outcome';
 import { cn } from '@/lib/utils';
-import { ResetIcon } from '@/components/Icons';
+import { ReferenceLinkIcon, ResetIcon, ResourceDownloadIcon } from '@/components/Icons';
 import { toast } from '@/lib/error-handler';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
@@ -50,8 +45,10 @@ import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
 import { useAppPresetsStore } from '@/store/use-app-presets-store';
+import { InfoIcon } from '@/components/InfoIcon';
+import { ruleResourceAutoStatus, ruleResourceIntervalSelectValue } from '@/components/screens/settings/settings-logic';
 import { useHoverCard, HoverCardPanel } from '@/components/hover-cards/HoverCard';
-import { resourceRefs, ResourceRefsHoverCardContent, type ResourceRef } from '@/components/hover-cards/ResourceRefsHoverCard';
+import { dnsResourceRules, resourceRefs, ResourceRefsHoverCardContent, type ResourceRef } from '@/components/hover-cards/ResourceRefsHoverCard';
 
 /** 资源来源过滤档（原型 .seg2「全部 / 内置 / 外置」）。 */
 type SourceFilter = 'all' | 'builtin' | 'external';
@@ -79,6 +76,7 @@ export function ResourcesScreen() {
   // resourceRefs 内部 for..of / .filter 在 undefined 上炸。
   const rules = useEffectiveRules() ?? [];
   const config = useEffectiveConfig();
+  const dnsRules = dnsResourceRules(config, useEffectiveRules('dns'));
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const effectiveResourceIds = useMemo(
@@ -89,6 +87,9 @@ export function ResourcesScreen() {
     [config]
   );
   const builtinPresets = useAppPresetsStore((s) => s.presets) ?? [];
+  const presetsLoaded = useAppPresetsStore((s) => s.loaded);
+  const refsComplete = config !== null &&
+    (presetsLoaded || !config.appRules?.some((rule) => rule.enabled));
   const loadPresets = useAppPresetsStore((s) => s.loadPresets);
   useEffect(() => {
     void loadPresets();
@@ -100,12 +101,9 @@ export function ResourcesScreen() {
     setError(false);
     try {
       const list = await api.ruleResources.list();
-      // 真实健壮性 bug 修复：invoke() 的 TS 返回类型 RuleResourceListItem[] 只是编译期断言，
-      // 后端在异常/未就绪路径可能实际下发 null/undefined（Tauri command 返回 Option::None 序列化即
-      // null）。此前 setItems(list) 直接吞入非数组值，下方 filtered useMemo 对其 [...list]/.filter
-      // 时以 "w is not iterable" / "Cannot read properties of undefined (reading 'servers')" 崩溃
-      // ——在此收口成 []，渲染空态而非炸屏。
-      setItems(Array.isArray(list) ? list : []);
+      // A failed or malformed read must not masquerade as a known empty catalogue.
+      if (Array.isArray(list)) setItems(list);
+      else setError(true);
     } catch (err) {
       console.error('[ResourcesScreen] list failed:', err);
       setError(true);
@@ -150,20 +148,22 @@ export function ResourcesScreen() {
     };
   }, [reload]);
 
-  // 源过滤 + 排序 + 分组（按 category 聚合，组内按 name 排序）。
-  const filtered = useMemo(() => {
-    // 双保险：items state 初值虽是 []，但 reload() 之外任何未来写路径万一塞入非数组，这里仍兜底，
-    // 不依赖单一写入点自律。
-    let list = Array.isArray(items) ? items : [];
-    // 后端列表反映磁盘与文件状态；暂存删除则由 effective config 覆盖展示面。内置 geo 不在
-    // `config.ruleResources`，始终保留。
-    if (effectiveResourceIds !== null) {
-      list = list.filter((resource) => resource.builtin || effectiveResourceIds.has(resource.id));
-    }
-    if (source === 'builtin') list = list.filter((r) => r.builtin);
-    else if (source === 'external') list = list.filter((r) => !r.builtin);
+  // Counts and groups must use the same effective catalogue, including staged deletions.
+  const catalogue = useMemo(() => {
+    const list = effectiveResourceIds === null ? items
+      : items.filter((resource) => resource.builtin || effectiveResourceIds.has(resource.id));
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
-  }, [effectiveResourceIds, items, source]);
+  }, [effectiveResourceIds, items]);
+  const builtinCount = catalogue.filter((item) => item.builtin).length;
+  const counts: Record<SourceFilter, number> = {
+    all: catalogue.length, builtin: builtinCount, external: catalogue.length - builtinCount,
+  };
+  const filtered = useMemo(() => source === 'all' ? catalogue : catalogue.filter((item) =>
+    source === 'builtin' ? item.builtin : !item.builtin), [catalogue, source]);
+  const updateStatus = config ? ruleResourceAutoStatus(config) : null;
+  const updatePolicy = updateStatus === 'active' && config
+    ? t('resources.autoUpdateInfoActive', { hours: Number(ruleResourceIntervalSelectValue(config)) })
+    : updateStatus === 'off' ? t('mobileSettings.update.ruleResourceOff') : t('mobileSettings.update.ruleResourceManual');
 
   const grouped = useMemo(() => {
     const map = new Map<RuleResourceCategory, RuleResourceListItem[]>();
@@ -316,11 +316,12 @@ export function ResourcesScreen() {
     <section id="s-resources" className="screen">
       <h1 className="sr-only">{t('sidebar.ruleResources')}</h1>
 
-      <FloatingActions>
-        <div className="floating-action-grid">
+      <FloatingActions showCollapseIcon>
+        <div className="floating-action-grid floating-action-tiles resource-dock-actions">
           <button
             type="button"
             className="btn ghost"
+            data-collapse-floating-actions
             onClick={() => openDialog({ kind: 'res-catalog' })}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
@@ -330,15 +331,14 @@ export function ResourcesScreen() {
           </button>
           <button
             type="button"
-            className="btn ghost"
+            className="btn ghost resource-dock-download"
+            data-collapse-floating-actions
             onClick={() => openDialog({ kind: 'res-url' })}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
-            </svg>
-            <span>{t('resources.download')}</span>
+            <ResourceDownloadIcon />
+            <span>{t('resources.urlDownload')}</span>
           </button>
-          <button type="button" className="btn ghost sm" disabled={updatingAll || updatingIds.size > 0 || loading || error || items.length === 0} onClick={handleUpdateAll}>
+          <button type="button" className="btn ghost sm" data-collapse-floating-actions disabled={updatingAll || updatingIds.size > 0 || loading || error || items.length === 0} onClick={handleUpdateAll}>
             <svg viewBox="0 0 24 24" width={14} fill="none" stroke="currentColor" strokeWidth={1.8}>
               <path d="M4 4v6h6M20 20v-6h-6" />
               <path d="M4 10a8 8 0 0114-3M20 14a8 8 0 01-14 3" />
@@ -347,7 +347,7 @@ export function ResourcesScreen() {
           </button>
           <button
             type="button"
-            className={cn('btn ghost', armed === GEO_RESET_KEY && 'confirming')}
+            className={cn('btn ghost resource-dock-reset', armed === GEO_RESET_KEY && 'confirming')}
             aria-label={t(armed === GEO_RESET_KEY ? 'resources.resetBuiltinConfirm' : 'resources.resetBuiltin')}
             onClick={handleResetBuiltin}
           >
@@ -361,52 +361,34 @@ export function ResourcesScreen() {
         </div>
       </FloatingActions>
 
-      {/* 资源来源过滤保留在列表旁 */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          marginBottom: 12,
-        }}
-      >
-        <div
-          className="seg2"
-          role="group"
-          aria-label={t('resources.srcFilter')}
-          style={{ display: 'flex', maxWidth: 340, flex: '0 1 auto' }}
-        >
-          {(['all', 'builtin', 'external'] as SourceFilter[]).map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={cn(source === s && 'on')}
-              style={{ flex: 1 }}
-              onClick={() => setSource(s)}
-            >
-              {s === 'all'
-                ? t('resources.src.all')
-                : s === 'builtin'
-                  ? t('resources.src.builtin')
-                  : t('resources.src.external')}
+      <div className="resource-source-shelf">
+        <div className="seg2 resource-source-tabs" role="group" aria-label={t('resources.srcFilter')}>
+          {(['all', 'builtin', 'external'] as const).map((s) => (
+            <button key={s} type="button" aria-pressed={source === s} onClick={() => setSource(s)}>
+              {s === 'all' ? t('resources.src.all')
+                : s === 'builtin' ? t('resources.src.builtin') : t('resources.src.external')}
+              {!loading && !error && <span className="resource-source-count"><span aria-hidden="true">·</span>{counts[s]}</span>}
             </button>
           ))}
         </div>
-
+        <div className="resource-source-policy">
+          {updateStatus !== null && (
+            <>
+              <span className={cn('pill', updateStatus === 'active' && 'ok')}>
+                {updateStatus === 'active' ? t('resources.autoUpdateOnLabel') : t('resources.autoUpdateOffLabel')}
+              </span>
+              <InfoIcon
+                tip={updatePolicy}
+                triggerLabel={t('common.viewDetails', { title: t('resources.autoUpdateOnLabel') })}
+              />
+            </>
+          )}
+        </div>
       </div>
 
-      {/* 资源表 */}
-      <div className="res-table">
-        <div className="res-row head">
-          <span>{t('resources.col.name')}</span>
-          <span>{t('resources.col.size')}</span>
-          <span className="rc-hide">{t('resources.col.updated')}</span>
-          <span className="res-actions" />
-        </div>
-
+      <div className="resource-category-stack">
         {loading ? (
-          <div className="res-row">
+          <div className="res-table"><div className="res-row">
             <span className="res-name">
               <span className="spinner" />
               {t('resources.loading')}
@@ -414,37 +396,33 @@ export function ResourcesScreen() {
             <span />
             <span className="rc-hide" />
             <span className="res-actions" />
-          </div>
+          </div></div>
         ) : error ? (
-          <div className="res-row">
+          <div className="res-table"><div className="res-row">
             <span className="res-name" style={{ color: 'hsl(var(--err))' }}>
               {t('resources.loadError')}
             </span>
             <span />
             <span className="rc-hide" />
             <span className="res-actions" />
-          </div>
+          </div></div>
         ) : grouped.length === 0 ? (
-          <div className="res-row">
-            <span className="res-name">
-              {t('resources.empty')}
-            </span>
-            <span />
-            <span className="rc-hide" />
-            <span className="res-actions" />
-          </div>
+          <div className="res-table"><div className="res-empty">
+            {t('resources.empty')}
+          </div></div>
         ) : (
-          // 原型 :1986-1995 res-grp/res-row 是 .res-table 的**扁平兄弟**（非嵌套包一层）。之前用
-          // <div key={cat}> 包一层分组：CSS `.res-grp:not(:first-child){border-top}` 判的是
-          // "是否为其真实 DOM 父元素的第一个子节点"——包一层后每个 .res-grp 都变成了自己那层 wrapper
-          // 的唯一/第一个子节点，规则永远不命中，组间分隔线（含首组紧邻表头那条）全部丢失。改用
-          // Fragment 保持扁平，才能让首组也命中 :not(:first-child)（首子节点是 .res-row.head，
-          // 首个 .res-grp 排第二位，原型demo正是如此）。
           grouped.map(([cat, catItems]) => (
-            <Fragment key={cat}>
+            <section className="res-table resource-category-card" key={cat}
+              aria-label={categoryLabel(cat, t('resources.categoryCustom'))}>
               <div className="res-grp">
                 <span>{categoryLabel(cat, t('resources.categoryCustom'))}</span>
                 <span className="grp-count mono">{catItems.length}</span>
+              </div>
+              <div className="res-row head">
+                <span>{t('resources.col.name')}</span>
+                <span>{t('resources.col.size')}</span>
+                <span className="rc-hide">{t('resources.col.updated')}</span>
+                <span className="res-actions" />
               </div>
               {catItems.map((item) => (
                 <ResRow
@@ -456,16 +434,18 @@ export function ResourcesScreen() {
                   onUpdate={() => handleUpdateOne(item)}
                   onCancel={() => handleCancelOne(item)}
                   onDelete={() => handleDeleteOne(item)}
+                  refsComplete={refsComplete}
                   refs={resourceRefs(
                     item.id,
                     rules,
                     config?.appRules ?? [],
                     builtinPresets,
                     config?.customAppPresets,
+                    dnsRules,
                   )}
                 />
               ))}
-            </Fragment>
+            </section>
           ))
         )}
       </div>
@@ -483,6 +463,7 @@ function ResRow({
   onCancel,
   onDelete,
   refs,
+  refsComplete,
 }: {
   item: RuleResourceListItem;
   progress?: RuleResourceProgress;
@@ -492,18 +473,22 @@ function ResRow({
   onCancel: () => void;
   onDelete: () => void;
   refs: ResourceRef[];
+  refsComplete: boolean;
 }) {
   const { t } = useTranslation();
   const downloading = progress?.status === 'downloading';
   const errorState = progress?.status === 'error';
   // 取消是终态但**不是失败**：不用 warn 配色，也不说「更新失败」（源没挂，是用户自己停的）。
   const cancelledState = progress?.status === 'cancelled';
+  // Match the live details/mobile count once the effective rules are known.
+  // While app presets are unavailable, do not weaken the backend's warning.
+  const referenceCount = refsComplete ? refs.length : Math.max(item.referencedBy, refs.length);
   /** 武装态的删除提示语 —— 被引用时用原型 :4217 那句带条数的警告，未引用时用「删除该资源？」。 */
   const deleteLabel = !deleteConfirming
     ? t('common.delete')
-    : item.referencedBy > 0
+    : referenceCount > 0
       ? t('resources.deleteConfirmRefd', {
-          count: item.referencedBy,
+          count: referenceCount,
         })
       : t('resources.deleteConfirmPlain');
   const updatedText = errorState
@@ -521,7 +506,7 @@ function ResRow({
         <span className="pill region">
           {item.builtin ? t('resources.src.builtin') : t('resources.src.external')}
         </span>
-        <RefBadge item={item} refs={refs} />
+        <RefBadge item={item} refs={refs} referenceCount={referenceCount} />
       </span>
       <span className="mono">{fmtBytes(item.size)}</span>
       <span
@@ -599,81 +584,78 @@ function ResRow({
   );
 }
 
-/**
- * 引用徽章：referencedBy>0（链接+数，hover 弹引用明细）/ 0（dash 未引用，原生 title——原型 :1992
- * 该态本就走纯文本 data-tip，不挂 tipcard）。hover 卡见 §1.5 refs（ResourceRefsHoverCard.tsx）。
- *
- * 内置 geo 单独一档 `ref-badge sys`（见下）—— 它们被智能分流**隐式**引用，`referencedBy` 实算恒 0，
- * 落到「未引用」那档会误导用户去删（而删不掉）。
- */
-function RefBadge({ item, refs }: { item: RuleResourceListItem; refs: ResourceRef[] }) {
+/** Pointer hover previews a few references; the activatable badge opens the entire read-only list. */
+function RefBadge({ item, refs, referenceCount }: { item: RuleResourceListItem; refs: ResourceRef[]; referenceCount: number }) {
   const { t } = useTranslation();
-  const hc = useHoverCard<HTMLSpanElement>();
-  if (item.referencedBy > 0) {
-    return (
-      <span
-        className="ref-badge"
-        ref={hc.triggerRef}
-        {...hc.triggerHandlers}
-        aria-label={t('resources.refCountAria', { count: item.referencedBy })}
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-          <path d="M10 13a5 5 0 007 0l2-2a5 5 0 00-7-7l-1 1" />
-          <path d="M14 11a5 5 0 00-7 0l-2 2a5 5 0 007 7l1-1" />
-        </svg>
-        <span>{item.referencedBy}</span>
-        <HoverCardPanel
-          cardRef={hc.cardRef}
-          open={hc.open}
-          pos={hc.pos}
-          onMouseEnter={hc.cardHandlers.onMouseEnter}
-          onMouseLeave={hc.cardHandlers.onMouseLeave}
-        >
-          <ResourceRefsHoverCardContent refs={refs} />
-        </HoverCardPanel>
-      </span>
-    );
-  }
-  if (item.builtin) {
-    // 内置 geo 被智能分流隐式引用（globe 图标）——refs 到这一分支恒为空（referencedBy===0），
-    // 合成一条系统行，与既有 sys 徽标「智能分流」同一口径（非新增判定）。
-    return (
-      <span
-        className="ref-badge sys"
-        ref={hc.triggerRef}
-        {...hc.triggerHandlers}
-        aria-label={t('resources.smartRouting')}
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M3 12h18M12 3c3 3 3 15 0 18" />
-        </svg>
-        <HoverCardPanel
-          cardRef={hc.cardRef}
-          open={hc.open}
-          pos={hc.pos}
-          onMouseEnter={hc.cardHandlers.onMouseEnter}
-          onMouseLeave={hc.cardHandlers.onMouseLeave}
-        >
-          <ResourceRefsHoverCardContent
-            refs={[{ kind: 'system', label: t('resources.refSystemBaseline') }]}
-          />
-        </HoverCardPanel>
-      </span>
-    );
-  }
-  // 未引用（dash，原型 :1992 走纯文本 data-tip，不挂 tipcard）。
-  // **注意 data-tip ≠ 原生 title**：原型 :195-198 的署名决定写着这套引擎存在的目的就是**取代**
-  // 原生 title=（§4 migration）。此处原注释曾把两者写成「对齐」，那条错误等价关系一度成了全仓
-  // 112 处沿用原生 title 的隐性依据（2026-07-29 二轮取证 §10.4）。纯文本档走引擎，富卡片档走
-  // HoverCard —— 两档都不是原生 title。
-  // 补 aria-label 对齐原型 aria-label="Unreferenced" 的存在性）
-  return (
-    <span className="ref-badge none" data-tip={t('resources.unreferenced')} aria-label={t('resources.unreferenced')}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+  const hover = useHoverCard<HTMLButtonElement>();
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const titleId = useId();
+  const summaryId = useId();
+  const explicit = referenceCount > 0;
+  const summary = explicit ? t('resources.refCountAria', { count: referenceCount })
+    : t(item.builtin ? 'resources.smartRouting' : 'resources.unreferenced');
+
+  if (!explicit && !item.builtin) return (
+    <span className="ref-badge none" data-tip={summary} aria-label={summary}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
         <path d="M6 12h12" />
       </svg>
     </span>
+  );
+  const entries: ResourceRef[] = explicit ? refs : [{ kind: 'system', label: t('resources.refSystemBaseline') }];
+  const preview = entries.slice(0, 5).filter(ref => ref.label.length <= 96);
+  const icon = explicit ? <ReferenceLinkIcon strokeWidth={2} /> : (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+    </svg>
+  );
+  const close = () => setOpen(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        style={{ border: 0 }}
+        className={explicit ? 'ref-badge' : 'ref-badge sys'}
+        ref={hover.triggerRef}
+        {...hover.triggerHandlers}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-describedby={!open && hover.open ? detailsId : undefined}
+        aria-label={summary}
+        onClick={(event) => {
+          // A WebKit pointer click need not focus its trigger automatically.
+          event.currentTarget.focus({ preventScroll: true });
+          hover.dismiss();
+          setOpen(true);
+        }}
+      >
+        {icon}
+        {explicit && <bdi>{referenceCount}</bdi>}
+      </button>
+      <HoverCardPanel id={detailsId} cardRef={hover.cardRef} open={!open && hover.open} pos={hover.pos}
+        onMouseEnter={hover.cardHandlers.onMouseEnter} onMouseLeave={hover.cardHandlers.onMouseLeave}>
+        <div className="resource-ref-preview">
+          <b>{summary}</b>
+          {preview.length > 0 && <ResourceRefsHoverCardContent refs={preview} />}
+        </div>
+      </HoverCardPanel>
+      {open && createPortal(
+        <Modal className="resource-ref-dialog form-dialog-material" icon={icon} title={item.name} titleId={titleId} onClose={close}
+          footer={<button type="button" className="btn" onClick={close}>{t('common.close')}</button>}>
+          <div className="resource-ref-detail-list" tabIndex={0} data-autofocus role="region" aria-labelledby={summaryId}>
+            <b id={summaryId}>{summary}</b>
+            {entries.length > 0 && <ResourceRefsHoverCardContent refs={entries} />}
+            {entries.length < referenceCount && (
+              <p>{t('resources.refIncomplete', { shown: entries.length, total: referenceCount })}</p>
+            )}
+          </div>
+        </Modal>,
+        document.body,
+      )}
+    </>
   );
 }
 

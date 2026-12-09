@@ -1,0 +1,5 @@
+:is(.rule-append-picker, .rule-removal-picker) .proc-pick-row { cursor: default; }
+:is(.rule-append-picker, .rule-removal-picker) .proc-pick-row:hover { background: none; }
+:is(.rule-append-picker, .rule-removal-picker) .pp-path { white-space: normal; overflow-wrap: anywhere; }
+:is(.rule-append-picker, .rule-removal-picker) .rule-append-action { flex: none; }
+.rule-removal-picker .proc-pick-row:not(:last-child) { border-bottom-color: var(--divider-quiet); }

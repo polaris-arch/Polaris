@@ -1,3 +1,7 @@
+import { useContext } from 'react';
+import { FloatingActionDismiss } from '@/shared/FloatingActions';
+import { NODE_LIST_SORT_OPTIONS } from './nodes-list-projection';
+import { NavRulesIcon, SortOrderIcon } from '@/components/Icons';
 import { NodeLocateIcon } from '@/icons/NodeLocateIcon';
 import type { TFunction } from 'i18next';
 import { Csel } from '@/components/dialogs/Csel';
@@ -43,34 +47,9 @@ export function NodesToolbar({
   setBatchMode,
   exitBatch,
 }: Props) {
+  const dismissDock = useContext(FloatingActionDismiss);
   return (
-    <div className="node-toolbar" id="node-shared-tools">
-      <div className="seg2 nh-view" role="group" aria-label={t('nodes.view.aria')}>
-        <button
-          type="button"
-          className={cn(view === 'cards' && 'on')}
-          onClick={() => setView('cards')}
-          aria-label={t('nodes.view.cards')}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <rect x="3" y="3" width="8" height="8" rx="1.5" />
-            <rect x="13" y="3" width="8" height="8" rx="1.5" />
-            <rect x="3" y="13" width="8" height="8" rx="1.5" />
-            <rect x="13" y="13" width="8" height="8" rx="1.5" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className={cn(view === 'list' && 'on')}
-          onClick={() => setView('list')}
-          aria-label={t('nodes.view.list')}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
-          </svg>
-        </button>
-      </div>
-
+    <div className="node-toolbar floating-action-tiles" id="node-shared-tools">
       <label className="input search-box nh-search">
         <svg viewBox="0 0 24 24" width={15} fill="none" stroke="currentColor" strokeWidth={1.8}>
           <circle cx="11" cy="11" r="7" />
@@ -79,7 +58,7 @@ export function NodesToolbar({
         <input
           id="node-search"
           type="search"
-          placeholder={t('nodes.search.placeholder')}
+          aria-label={t('nodes.search.placeholder')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -88,9 +67,11 @@ export function NodesToolbar({
       <Csel
         className="nt-proto"
         id="node-proto-filter"
+        leadingIcon={<NavRulesIcon strokeWidth={1.7} strokeLinecap="round" />}
+        panelAside
         ariaLabel={t('nodes.filter.protocol')}
         value={protoFilter}
-        onChange={setProtoFilter}
+        onChange={(value) => { setProtoFilter(value); dismissDock?.(); }}
         options={[
           { value: '', label: t('nodes.filter.allProto') },
           ...protoOptions.map((p) => ({ value: p, label: p === 'masque-client' ? 'MASQUE' : p })),
@@ -100,18 +81,44 @@ export function NodesToolbar({
       <Csel
         className="nh-sort"
         id="node-sort"
+        leadingIcon={<SortOrderIcon strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />}
         ariaLabel={t('nodes.sortBy')}
         value={sortKey}
-        onChange={(v) => setSortKey(v as SortKey)}
-        options={[
-          { value: 'default', label: t('nodes.sort.default') },
-          { value: 'name', label: t('nodes.sort.name') },
-          { value: 'lat', label: t('nodes.sort.latency') },
-          { value: 'proto', label: t('nodes.sort.protocol') },
-        ]}
+        onChange={(v) => { setSortKey(v as SortKey); dismissDock?.(); }}
+        options={NODE_LIST_SORT_OPTIONS.map(({ value, labelKey }) => ({ value, label: t(labelKey) }))}
       />
 
-      <button type="button" className="btn ghost sm" onClick={locateCurrent}
+      <div className="nh-view floating-action-tiles" role="group" aria-label={t('nodes.view.aria')}>
+        <button
+          type="button"
+          className={cn(view === 'cards' && 'on')}
+          onClick={() => setView('cards')}
+          aria-label={t('nodes.view.cards')}
+          aria-pressed={view === 'cards'}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+            <rect x="3" y="3" width="8" height="8" rx="1.5" />
+            <rect x="13" y="3" width="8" height="8" rx="1.5" />
+            <rect x="3" y="13" width="8" height="8" rx="1.5" />
+            <rect x="13" y="13" width="8" height="8" rx="1.5" />
+          </svg>
+          <span>{t('appPolicy.view.cards')}</span>
+        </button>
+        <button
+          type="button"
+          className={cn(view === 'list' && 'on')}
+          onClick={() => setView('list')}
+          aria-label={t('nodes.view.list')}
+          aria-pressed={view === 'list'}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+            <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+          </svg>
+          <span>{t('appPolicy.view.list')}</span>
+        </button>
+      </div>
+
+      <button type="button" className="btn ghost sm" data-collapse-floating-actions onClick={locateCurrent}
         disabled={!canLocateCurrent} aria-label={t('nodes.locateCurrentHint')} data-tip={t('nodes.locateCurrentHint')}>
         <NodeLocateIcon />
         <span>{t('nodes.locate')}</span>
@@ -122,6 +129,7 @@ export function NodesToolbar({
       <button
         type="button"
         id="batch-toggle"
+        data-collapse-floating-actions
         className={cn('btn ghost sm nt-hide-sub', batchMode && 'on')}
         aria-pressed={batchMode}
         onClick={() => (batchMode ? exitBatch() : setBatchMode(true))}

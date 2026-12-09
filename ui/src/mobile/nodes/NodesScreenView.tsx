@@ -1,6 +1,7 @@
+import { DEFAULT_NODES_LIST_SORT, NODE_LIST_SORT_OPTIONS } from '@/components/screens/nodes/nodes-list-projection';
 import { IosPageActions } from '../IosPageActions';
 import { NodeLocateIcon } from '@/icons/NodeLocateIcon';
-import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
+import { FloatingActions, FloatingActionDismiss, FloatingActionDock } from '@/shared/FloatingActions';
 import { selectedDeletableIds } from '@/components/screens/nodes/nodes-logic';
 import { MeasurementLabel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
@@ -40,6 +41,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  */
 import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
+import { ApprovedNodeDetailActionIcon, PowerOutlineIcon } from '@/components/Icons';
 import type { NodeViewMode } from '@/store/use-node-view-store';
 /* 延迟分档取桌面**已有**的那条腿，不在这里另写阈值：同一个 42ms 在两个客户端上必须读成同一档，
    就地抄一份阈值等于给「快」这个词造第二个定义。`format.ts` 是纯 `.ts`、无 CSS、不导出组件，
@@ -53,8 +55,12 @@ import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSe
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
-import { AddIcon, BackIcon, ViewSwitch } from '../screens/rules/Primitives';
+import { reserveSheetFocusReturn } from '../sheet-trigger';
+import { AddIcon, BackIcon, DeleteIcon, DuplicateIcon, EditIcon, RowMoreButton, ViewSwitch } from '../screens/rules/Primitives';
 import { speedTestBlockedReason } from './view-model';
+import { readIosViewport } from '../ios-layout';
+import { isIosInnerFlatPortrait } from '../ios-inner-portrait';
+
 import type {
   EmptyKind,
   GroupTabVM,
@@ -141,9 +147,35 @@ export function Sheet({
   );
 }
 
+function NodeSheetActionIcon({ id }: { id: string }): ReactElement | null {
+  switch (id) {
+    case 'speed-test': return <NodeSpeedIcon />;
+    case 'connect': return <PowerOutlineIcon />;
+    case 'clone': return <DuplicateIcon />;
+    case 'edit': return <EditIcon />;
+    case 'delete': return <DeleteIcon />;
+    case 'manual-add': return <AddIcon />;
+  }
+  return <ApprovedNodeDetailActionIcon id={id} />;
+}
+
+type DismissNodeDock = NonNullable<React.ContextType<typeof FloatingActionDismiss>>;
+
+function NodeAddAction({ floating, label, expanded, onOpen }: {
+  floating: boolean; label: string; expanded: boolean;
+  onOpen: (anchor: HTMLButtonElement, dismissDock?: DismissNodeDock) => void;
+}): ReactElement {
+  const dismissDock = useContext(FloatingActionDismiss);
+  return <button type="button" className={floating ? 'mn-act mn-act-add' : 'mn-act primary'}
+    aria-label={label} aria-haspopup="dialog" aria-expanded={expanded}
+    onClick={event => onOpen(event.currentTarget, dismissDock ?? undefined)}>
+    <AddIcon />{floating && <span>{label}</span>}
+  </button>;
+}
+
 /** Blocked actions stay in place and explain why on demand. */
-function SheetRow({ item, onDone, busy = false, stayOpen = false }: {
-  item: SheetItem; onDone: () => void; busy?: boolean; stayOpen?: boolean;
+function SheetRow({ item, onDone, busy = false, stayOpen = false, beforeSelect }: {
+  item: SheetItem; onDone: () => void; busy?: boolean; stayOpen?: boolean; beforeSelect?: () => void;
 }): ReactElement {
   return (
     <div className={`mn-sheet-row${item.danger === true ? ' danger' : ''}`}>
@@ -155,11 +187,12 @@ function SheetRow({ item, onDone, busy = false, stayOpen = false }: {
         disabled={busy}
         aria-busy={busy}
         onClick={() => {
-          item.onSelect?.();
+          if (item.onSelect) { beforeSelect?.(); item.onSelect(); }
           if (!stayOpen) onDone();
         }}
       >
-        {item.label}
+        <NodeSheetActionIcon id={item.id} />
+        <span>{item.label}</span>
       </MobileActionReasonButton>
     </div>
   );
@@ -195,6 +228,14 @@ function GroupSegments({
     const overflow = Math.max(first.right, last.right) - Math.min(first.left, last.left) > outer.clientWidth + 1;
     const previous = rtl ? first.right > bounds.right + 1 : first.left < bounds.left - 1;
     const next = rtl ? last.left < bounds.left - 1 : last.right > bounds.right + 1;
+    // A paging arrow can disappear at its edge. Keep keyboard focus in the
+    // strip by handing it to the edge tab before the arrow is hidden.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLButtonElement && focused.parentElement === outer && focused.matches('.mn-group-step')) {
+      const forward = focused.matches('.mn-group-next');
+      const edge = forward ? nav.lastElementChild : nav.firstElementChild;
+      if ((!overflow || !(forward ? next : previous)) && edge instanceof HTMLElement) edge.focus({ preventScroll: true });
+    }
     setEdges(current => current.overflow === overflow && current.previous === previous && current.next === next
       ? current : { overflow, previous, next });
   }, []);
@@ -246,7 +287,7 @@ function GroupSegments({
             onClick={() => onSelectTab(g.id)}
           >
             <span className="mn-seg-label">{g.label}</span>
-            {g.count > 0 && <span className="mn-seg-count">{g.count}</span>}
+            <span className="mn-seg-count">{g.count}</span>
             {/* 失败标记带**文案**，与桌面同键（`NodesTabs.tsx:71`）。此前这里是一个裸「!」：
                 不切过去就不知道它是什么意思，读屏软件读出来的也只是「感叹号」——§4.12 那句
                 「含义够不着的角标比没有角标更坏，它会被读成装饰」说的就是这一颗。
@@ -377,17 +418,11 @@ function NodeRow({
         </>}
       />}
       {!batchMode && (
-        <button
-          type="button"
+        <RowMoreButton
           className="mn-row-more"
-          aria-label={`${row.server.name} · ${t('nodes.mobileRowMore')}`}
+          label={`${row.server.name} · ${t('nodes.mobileRowMore')}`}
           onClick={() => onOpenActions(row)}
-        >
-          {/* `navigation.chevron`（已登记）：这颗打开的是本行的动作面，语义就是「展开到别处」。 */}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-            <path d="M9 6l6 6-6 6" />
-          </svg>
-        </button>
+        />
       )}
       </span>}
     </div>
@@ -419,6 +454,8 @@ const TS_EXIT_KEY: Record<string, string> = {
 };
 
 const NODE_CARD_MIN_EM = 15;
+// P140's tabletop grid uses the upper pane's content width, not the whole window.
+const TABLETOP_NODE_COLUMNS_REM = { two: 28, three: 43 } as const;
 
 export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const { t, preferredView } = props;
@@ -437,71 +474,144 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const [cardColumns, setCardColumns] = useState(1);
   const cardColumnsRef = useRef(1);
   const cardsFit = cardColumns > 1;
-  const view = cardsFit ? preferredView : 'cards';
+  // Narrow windows use one list card. Resize never overwrites the saved wide view.
+  const view = cardsFit ? preferredView : 'list';
   const scrollAnchor = useRef<{ row: Element; scroller: HTMLElement; offset: number } | null>(null);
 
-  const rememberScrollAnchor = useCallback(() => {
+  const stableScrollAnchor = useRef<typeof scrollAnchor.current>(null);
+  const readScrollAnchor = useCallback(() => {
     const list = listRef.current;
     const top = topRef.current;
     const scroller = list?.closest<HTMLElement>('.m-scroll');
-    if (!list || !top || !scroller?.scrollTop) return;
+    if (!list || !top || !scroller?.scrollTop) return null;
     const topEdge = top.getBoundingClientRect().bottom;
-    if (list.getBoundingClientRect().top >= topEdge) return;
+    if (list.getBoundingClientRect().top >= topEdge) return null;
     const bottomEdge = scroller.getBoundingClientRect().bottom;
-    let anchor: typeof scrollAnchor.current = null;
-    for (const row of list.children) {
-      if (!row.classList.contains('mn-row')) continue;
-      const bounds = row.getBoundingClientRect();
-      if (bounds.bottom <= topEdge) continue;
-      if (bounds.top >= bottomEdge) break;
-      if (!anchor || bounds.top >= topEdge) anchor = { row, scroller, offset: bounds.top - topEdge };
-      if (bounds.top >= topEdge) break;
+    const rows = list.children;
+    const start = rows[0]?.classList.contains('mn-list-status') ? 1 : 0;
+    // Grid and list both keep source order. Find the first full row without
+    // scanning every node as the user scrolls.
+    let first = start;
+    let end = rows.length;
+    while (first < end) {
+      const middle = Math.floor((first + end) / 2);
+      if (rows[middle]!.getBoundingClientRect().top < topEdge) first = middle + 1;
+      else end = middle;
     }
-    scrollAnchor.current = anchor;
+    const full = rows[first];
+    const fullTop = full?.getBoundingClientRect().top;
+    if (full && fullTop != null && fullTop < bottomEdge) {
+      return { row: full, scroller, offset: fullTop - topEdge };
+    }
+    // If the viewport fits only part of a row, inspect just that grid line.
+    let partial: typeof scrollAnchor.current = null;
+    const partialTop = rows[first - 1]?.getBoundingClientRect().top;
+    for (let i = first - 1; i >= start; i--) {
+      const row = rows[i]!;
+      const bounds = row.getBoundingClientRect();
+      if (bounds.top !== partialTop) break;
+      if (bounds.bottom > topEdge && bounds.top < bottomEdge) {
+        partial = { row, scroller, offset: bounds.top - topEdge };
+      }
+    }
+    return partial;
   }, []);
 
   useLayoutEffect(() => {
     const section = sectionRef.current;
     if (!section) return;
+    const scroller = section.closest<HTMLElement>('.m-scroll');
+    let stableWidth = section.getBoundingClientRect().width;
+    const rememberWhileStable = () => {
+      if (!scrollAnchor.current && section.getBoundingClientRect().width === stableWidth) {
+        stableScrollAnchor.current = readScrollAnchor();
+      }
+    };
+    scroller?.addEventListener('scroll', rememberWhileStable, { passive: true });
     const measure = (width: number) => {
       const style = getComputedStyle(section);
       const gap = parseFloat(style.getPropertyValue('--sp-3'));
       const cardMin = NODE_CARD_MIN_EM * parseFloat(style.fontSize);
-      const columns = width >= 3 * cardMin + 2 * gap ? 3 : width >= 2 * cardMin + gap ? 2 : 1;
-      if (columns === cardColumnsRef.current) return;
-      rememberScrollAnchor();
+      // Treat a portrait Android split as one reading column, even when a
+      // tablet pane happens to fit two cards. Use window bounds, not the
+      // keyboard-shortened WebView; real dividing hinges retain their tracks.
+      const native = document.documentElement.dataset.mobileOs === 'android'
+        ? readIosViewport(window.__polarisAndroidViewport?.value) : null;
+      const portraitSplit = native?.multiWindow && !native.reservedRegions.some(region => region.kind === 'division')
+        && (native.windowAspectRatio ?? native.width / native.height) <= 1;
+      // UIKit's regular phone viewport can be a continuous inner portrait
+      // canvas. Reuse measured card eligibility and keep at most two columns.
+      const portraitInner = isIosInnerFlatPortrait();
+      // The expanded continuous workspace reuses the two-lane fold layout.
+      const cap = portraitInner || style.getPropertyValue('--m-node-card-column-cap').trim() === '2' ? 2 : 3;
+      const root = document.documentElement;
+      const rem = parseFloat(getComputedStyle(root).fontSize);
+      const tabletop = root.dataset.foldPosture === 'tabletop';
+      const minTwo = tabletop ? TABLETOP_NODE_COLUMNS_REM.two * rem : 2 * cardMin + gap;
+      const minThree = tabletop ? TABLETOP_NODE_COLUMNS_REM.three * rem : 3 * cardMin + 2 * gap;
+      const columns = portraitSplit ? 1
+        : cap === 3 && width >= minThree ? 3 : width >= minTwo ? 2 : 1;
+      stableWidth = section.getBoundingClientRect().width;
+      if (columns === cardColumnsRef.current) {
+        rememberWhileStable();
+        return;
+      }
+      // ResizeObserver runs after width-driven reflow. Preserve the node the
+      // user saw before the old grid wrapped at the new width.
+      const anchor = stableScrollAnchor.current;
+      if (!scrollAnchor.current && scroller?.scrollTop && anchor?.row.isConnected) scrollAnchor.current = anchor;
       cardColumnsRef.current = columns;
       setCardColumns(columns);
     };
-    measure(section.getBoundingClientRect().width);
+    const measureCurrentWidth = () => measure(section.getBoundingClientRect().width);
+    measureCurrentWidth();
     const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
     observer.observe(section);
-    return () => observer.disconnect();
-  }, [rememberScrollAnchor]);
+    window.addEventListener('polaris-fold-layout-change', measureCurrentWidth);
+    window.addEventListener('polaris-android-viewport-change', measureCurrentWidth);
+    window.addEventListener('polaris-ios-viewport-change', measureCurrentWidth);
+    return () => {
+      scroller?.removeEventListener('scroll', rememberWhileStable);
+      observer.disconnect();
+      window.removeEventListener('polaris-fold-layout-change', measureCurrentWidth);
+      window.removeEventListener('polaris-android-viewport-change', measureCurrentWidth);
+      window.removeEventListener('polaris-ios-viewport-change', measureCurrentWidth);
+    };
+  }, [readScrollAnchor]);
 
   useLayoutEffect(() => {
     const anchor = scrollAnchor.current;
     scrollAnchor.current = null;
     const top = topRef.current;
-    if (!anchor?.row.isConnected || !top) return;
-    // Keep the existing row below the sticky header as the grid changes height.
-    const delta = anchor.row.getBoundingClientRect().top - top.getBoundingClientRect().bottom - anchor.offset;
-    anchor.scroller.scrollBy({ top: delta, behavior: 'instant' });
-  }, [view, cardColumns]);
+    if (anchor?.row.isConnected && top) {
+      // Keep the existing row below the sticky header as the grid changes height.
+      const delta = anchor.row.getBoundingClientRect().top - top.getBoundingClientRect().bottom - anchor.offset;
+      anchor.scroller.scrollBy({ top: delta, behavior: 'instant' });
+    }
+    stableScrollAnchor.current = readScrollAnchor();
+  }, [view, cardColumns, readScrollAnchor]);
+
+  useLayoutEffect(() => {
+    stableScrollAnchor.current = readScrollAnchor();
+  }, [props.rows, readScrollAnchor]);
 
   const changeView = (next: NodeViewMode): void => {
     if (next === view) return;
-    rememberScrollAnchor();
+    scrollAnchor.current = readScrollAnchor();
     props.onChangeView(next);
   };
 
   const [sheet, setSheet] = useState<
-    | { kind: 'add' }
+    | { kind: 'add'; returnTo: HTMLButtonElement }
     | { kind: 'row'; row: NodeRowVM }
     | { kind: 'sub' }
     | null
   >(null);
-  const closeSheet = (): void => setSheet(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const collapseToolbar = () => {
+    search.close();
+    setSheet(current => current?.kind === 'add' ? null : current);
+  };
   const actionDock = useContext(FloatingActionDock);
 
   // §4.10: keep the existing action visible and show the block reason only on activation.
@@ -523,78 +633,94 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const scopedTestBlocked = props.batchMode ? selectedTestBlocked
     : coreBlocked ?? (props.testableGroup === 0 ? t('nodes.noTestableNodes') : undefined);
   const allSpeedAction = (
-    <MobileActionReasonButton className="mn-act mn-test-all" label={t('nodes.testAll')}
-      reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
+    <MobileActionReasonButton className="mn-act mn-act-speed mn-test-all" label={t('nodes.testAll')}
+      data-collapse-floating-actions="" reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
       <NodeSpeedIcon /><span>{t('common.all')}</span>
     </MobileActionReasonButton>
   );
   const addAction = (floating: boolean) => (
-    <button type="button" className={floating ? 'mn-act' : 'mn-act primary'}
-      aria-label={t('nodes.add')} aria-haspopup="dialog"
-      aria-expanded={sheet?.kind === 'add'} onClick={() => setSheet({ kind: 'add' })}>
-      <AddIcon />{floating && <span>{t('nodes.add')}</span>}
-    </button>
+    <NodeAddAction floating={floating} label={t('nodes.add')} expanded={sheet?.kind === 'add'}
+      onOpen={(anchor, dismissDock) => {
+        const returnTo = dismissDock?.() ?? anchor;
+        reserveSheetFocusReturn(returnTo);
+        setSheet({ kind: 'add', returnTo });
+      }} />
   );
   const headerActions = <div className="mn-head-acts">{allSpeedAction}{addAction(false)}</div>;
-  const dockPrimaryActions = (
-    <div className="mn-dock-primary">
-      {addAction(true)}
-      <div className="mn-dock-speed" role="group" aria-label={t('nodes.speedScope.label')}>
-        <MobileActionReasonButton className="mn-act" label={t(props.batchMode ? 'nodes.speedScope.selectionAction' : 'nodes.speedScope.groupAction')}
-          reason={scopedTestBlocked} disabled={props.testing}
-          onClick={props.batchMode ? props.onBatchSpeedTest : props.onTestGroup}>
-          <NodeSpeedIcon /><span>{t(props.batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
-        </MobileActionReasonButton>
-        {allSpeedAction}
-      </div>
-    </div>
+  const groupSpeedAction = (
+    <MobileActionReasonButton className="mn-act mn-act-speed" label={t(props.batchMode ? 'nodes.speedScope.selectionAction' : 'nodes.speedScope.groupAction')}
+      data-collapse-floating-actions="" reason={scopedTestBlocked} disabled={props.testing}
+      onClick={props.batchMode ? props.onBatchSpeedTest : props.onTestGroup}>
+      <NodeSpeedIcon /><span>{t(props.batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
+    </MobileActionReasonButton>
   );
-  const toolbarActions = (floating: boolean) => (
-    <div className="mn-toolbar m-toolbar-search-row">
-    <div className="mn-toolbar-actions" data-search-open={search.open || undefined}>
-      <MobileToolbarSearchToggle search={search} label={t('common.search')} />
-      <MobileToolbarSearchField search={search} label={t('common.search')} />
-      {cardsFit && (
-        <ViewSwitch view={view} onChange={changeView} label={t('nodes.view.aria')}
-          cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')} />
-      )}
-      <MobileSelect className="mn-select mn-toolbar-select"
+  const locateAction = <button type="button" className="mn-act mn-act-locate" aria-label={t('nodes.locateCurrentHint')}
+    disabled={!props.locateCurrent} data-collapse-floating-actions="" onClick={() => {
+      search.close();
+      props.locateCurrent?.();
+      setLocating(true);
+    }}>
+    <NodeLocateIcon /><span>{t('nodes.locate')}</span>
+  </button>;
+  const batchAction = (floating: boolean) => (
+    <button type="button" className={floating ? 'mn-act' : 'mn-tool-icon'} aria-label={t('nodes.batch')}
+      data-collapse-floating-actions={floating ? '' : undefined}
+      aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}>
+      <NodeToolIcon kind="batch" />{floating && <span>{t('nodes.batch')}</span>}
+    </button>
+  );
+  const viewControl = (floating = false) => cardsFit && <ViewSwitch view={view} onChange={changeView}
+    label={t('nodes.view.aria')} cardsLabel={t('nodes.view.cards')} listLabel={t('nodes.view.list')}
+    inActionPanel={floating} glyphStyle="standard" visibleLabels={floating ? { cards: t('appPolicy.view.cards'), list: t('appPolicy.view.list') } : undefined} />;
+  const protocolControl = (floating: boolean) => <MobileSelect
+        className={floating ? 'mn-action-select' : 'mn-select mn-toolbar-select'}
+        triggerText={floating ? t('nodes.mobileProtocolFilter') : undefined}
+        dismissDockOnSelect={floating}
+        pinFirstOption
         leadingIcon={<NodeToolIcon kind="filter" />} value={props.protoFilter}
         data-adjusted={props.protoFilter !== '' || undefined}
         aria-label={t('nodes.mobileProtocolFilter')} onChange={(e) => props.onProtoFilter(e.target.value)}>
         <option value="">{t('nodes.filter.allProto')}</option>
         {props.protoOptions.map((p) => <option key={p} value={p}>{p}</option>)}
-      </MobileSelect>
-      <MobileSelect className="mn-select mn-toolbar-select"
+      </MobileSelect>;
+  const sortControl = (floating: boolean) => <MobileSelect
+        className={floating ? 'mn-action-select' : 'mn-select mn-toolbar-select'}
+        triggerText={floating ? t('mobileConnections.sort') : undefined}
+        dismissDockOnSelect={floating}
         leadingIcon={<NodeToolIcon kind="sort" />} value={props.sortKey}
-        data-adjusted={props.sortKey !== 'default' || undefined}
+        data-adjusted={props.sortKey !== DEFAULT_NODES_LIST_SORT || undefined}
         aria-label={t('nodes.sortBy')}
         onChange={(e) => props.onSortKey(e.target.value as NodesScreenViewProps['sortKey'])}>
-        <option value="default">{t('common.default')}</option>
-        <option value="name">{t('nodes.mobileSortName')}</option>
-        <option value="lat">{t('nodes.mobileSortLatency')}</option>
-        <option value="proto">{t('nodes.mobileSortProtocol')}</option>
-      </MobileSelect>
-      {!floating && <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
+        {NODE_LIST_SORT_OPTIONS.map(({ value, labelKey }) => (
+          <option key={value} value={value}>{t(labelKey)}</option>
+        ))}
+      </MobileSelect>;
+  const searchLabel = t('common.search');
+  const toolbarFallback = <div className="mn-toolbar m-toolbar-search-row">
+    <div className="mn-toolbar-actions" data-search-open={search.open || undefined}>
+      <MobileToolbarSearchToggle search={search} label={searchLabel} />
+      <MobileToolbarSearchField search={search} label={searchLabel} />
+      {viewControl()}
+      {protocolControl(false)}
+      {sortControl(false)}
+      <MobileActionReasonButton className="mn-tool-icon" label={t('nodes.testVisible')}
         reason={visibleTestBlocked} aria-description={t('nodes.testVisibleHint')}
-        onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>}
-      <div className={floating ? 'mn-dock-node-mode' : 'mn-toolbar-mode'}>
-        {floating && <button type="button" className="mn-act" aria-label={t('nodes.locateCurrentHint')}
-          disabled={!props.locateCurrent} onClick={() => {
-            search.close();
-            props.locateCurrent?.();
-            setLocating(true);
-          }}>
-          <NodeLocateIcon /><span>{t('nodes.locate')}</span>
-        </button>}
-        <button type="button" className={floating ? 'mn-act' : 'mn-tool-icon'} aria-label={t('nodes.batch')}
-          aria-pressed={props.batchMode} onClick={props.onToggleBatchMode}>
-          <NodeToolIcon kind="batch" />{floating && <span>{t('nodes.batch')}</span>}
-        </button>
-      </div>
+        onClick={props.onTestVisible} disabled={props.testing}><NodeSpeedIcon /></MobileActionReasonButton>
+      <div className="mn-toolbar-mode">{batchAction(false)}</div>
     </div>
-        </div>
-  );
+  </div>;
+  const pageActions = <div className="mn-page-actions floating-action-tiles">
+    {addAction(true)}
+    <MobileToolbarSearchToggle search={search} label={searchLabel} showLabel />
+    <MobileToolbarSearchField search={search} label={searchLabel} placeholder={actionDock ? "" : undefined} />
+    {protocolControl(true)}
+    {sortControl(true)}
+    {locateAction}
+    {batchAction(true)}
+    {groupSpeedAction}
+    {allSpeedAction}
+    {viewControl(true)}
+  </div>;
 
   return (
     <section ref={sectionRef} className="mn" aria-label={t('mobileNav.nodes')} data-exit-scope="mobile-nodes">
@@ -603,13 +729,10 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         <h1 className="mn-title m-sr-only">{t('mobileNav.nodes')}</h1>
         {!actionDock && <header className="mn-head mn-inline-actions">{headerActions}</header>}
         <GroupSegments groups={props.groups} activeTab={props.activeTab} onSelectTab={props.onSelectTab} t={t} />
-        {actionDock ? <FloatingActions onCollapse={search.close}>
-          <div className="mn-page-actions">
-            {toolbarActions(true)}
-            {dockPrimaryActions}
-          </div>
-        </FloatingActions> : <IosPageActions page="nodes" fallback={toolbarActions(false)} onCollapse={search.close}>
-          <div className="mn-page-actions">{toolbarActions(true)}{dockPrimaryActions}</div>
+        {actionDock ? <FloatingActions showCollapseIcon onCollapse={collapseToolbar}>
+          {pageActions}
+        </FloatingActions> : <IosPageActions page="nodes" fallback={toolbarFallback} onCollapse={collapseToolbar}>
+          {pageActions}
         </IosPageActions>}
       </div>
 
@@ -706,14 +829,17 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
       <MobileSpeedTestProgress />
 
       {/* ── ⑥ 列表 ─────────────────────────────────────────────────────────── */}
-      {props.rows.length === 0 && props.autoSelectStatus && <div className="mn-list">{props.autoSelectStatus}</div>}
+      {props.rows.length === 0 && props.autoSelectStatus && (
+        <div key="status" className="mn-list mn-status-only">{props.autoSelectStatus}</div>
+      )}
       {props.rows.length === 0 ? (
-        <div className="mn-empty">
+        <div key="empty" className="mn-empty" data-empty-kind={props.emptyKind === 'filtered' ? 'search' : undefined}>
           <p>{t(EMPTY_KEY[props.emptyKind])}</p>
+          {props.emptyKind === 'filtered' && <small>{t('connections.emptySearchHint')}</small>}
         </div>
       ) : (
-        <div ref={listRef} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'}
-          data-node-card-columns={view === 'cards' ? cardColumns : undefined} role="list">
+        <div key="rows" ref={listRef} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'}
+          data-node-card-columns={view === 'cards' ? cardColumns : undefined} data-node-compact-list={!cardsFit || undefined} role="list">
           {props.autoSelectStatus && <div className="mn-list-status" role="listitem">{props.autoSelectStatus}</div>}
           {props.rows.map((row) => (
             <NodeRow
@@ -790,8 +916,9 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
       {/* ── sheets ─────────────────────────────────────────────────────────── */}
       {sheet?.kind === 'add' && (
         <Sheet title={t('nodes.add')} closeLabel={t('common.close')} onClose={closeSheet} nativeClose>
-          {props.addItems.map((item) => (
-            <SheetRow key={item.id} item={item} onDone={closeSheet} />
+          {props.addItems.map(item => (
+            <SheetRow key={item.id} item={item} onDone={closeSheet}
+              beforeSelect={() => reserveSheetFocusReturn(sheet.returnTo)} />
           ))}
         </Sheet>
       )}

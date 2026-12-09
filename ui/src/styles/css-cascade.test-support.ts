@@ -827,7 +827,8 @@ const resolveSpec = (spec: string, importerAbs: string, fs: SourceFs): string | 
 };
 
 /**
- * CSS 进包顺序 = 入口模块图的**后序**遍历（依赖先于自身，同层按源码里的 import 次序）。
+ * CSS 静态入口图 = 模块图的**后序**遍历（依赖先于自身，同层按源码里的 import 次序）。
+ * Vite/Rolldown 可把跨入口共享样式提取到独立块；最终的 CSS link 顺序要看实际构建产物。
  *
  * 这正是 `MobileMain.tsx` 那条缺陷的机理：`import { MobileApp } from './MobileApp'` 排在
  * `import './mobile.css'` **之前**，于是各屏 CSS 整体先于外壳 CSS 进包，外壳的 `.m-section`

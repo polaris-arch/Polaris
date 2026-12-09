@@ -783,7 +783,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 
 /* ═══════════ RULES ═══════════ */
 .rule-list{ display:flex; flex-direction:column; gap:0; }
-.rule-item{ display:flex; align-items:center; gap:12px; padding:13px 14px; border-bottom:1px solid hsl(var(--hair));
+.rule-item{ display:flex; align-items:center; gap:12px; padding:13px 14px; border-bottom:1px solid var(--divider-quiet);
   background:hsl(var(--surface)); transition:background .12s; }
 /* §3.4 basic list-row hover feedback (was missing on rule/resource/app-policy rows; only .nd-card had it) */
 .rule-item:hover{ background:hsl(var(--surface-2)/0.55); }
@@ -883,7 +883,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .ap-toolbar .input{ flex:1; min-width:150px; }
 /* §9 list view — compact rows (reuses .res-row / .rule-item row language) */
 .ap-list{ display:flex; flex-direction:column; border:1px solid hsl(var(--line)); border-radius:var(--r); overflow:hidden; }
-.ap-row{ display:flex; align-items:center; gap:11px; padding:8px 13px; border-bottom:1px solid hsl(var(--hair)); position:relative; }
+.ap-row{ display:flex; align-items:center; gap:11px; padding:8px 13px; border-bottom:1px solid var(--divider-table); position:relative; }
 .ap-row:last-child{ border-bottom:0; }
 .ap-row .app-ico{ width:26px; height:26px; font-size:13px; border-radius:7px; }
 .ap-row-tx{ flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; }
@@ -1045,7 +1045,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 /* §8 category grouping — shared group header + mono count (SAME language reused by §9 app-policy) */
 .res-grp{ display:flex; align-items:baseline; gap:8px; padding:9px 14px 7px; font-size:11px; font-weight:660;
   color:hsl(var(--fg-dim)); background:hsl(var(--surface-2)/0.4); border-bottom:1px solid hsl(var(--hair)); }
-.res-grp:not(:first-child){ border-top:1px solid hsl(var(--hair)); }
+.res-grp:not(:first-child){ border-top:1px solid var(--divider-group); }
 .grp-count{ font-size:10.5px; font-weight:600; color:hsl(var(--fg-faint)); }
 /* §8b source-tab filter: class-hide (author display: wins over the [hidden] UA rule, so we can't use the attribute) */
 .res-row.f-hide, .res-grp.f-hide{ display:none; }
@@ -1136,14 +1136,14 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .conn-table .c-type{ padding-left:6px; padding-right:6px; }
 .conn-table th{ text-align:left; font-size:10.5px; font-weight:640; letter-spacing:.05em; text-transform:uppercase;
   color:hsl(var(--fg-faint)); padding:10px 12px; background:hsl(var(--surface-2)); position:sticky; top:0; z-index:1;
-  box-shadow:inset 0 -1px 0 hsl(var(--hair)); }
+}
 .conn-table th.sortable{ cursor:pointer; user-select:none; overflow:hidden; }
 .conn-table th.sortable > span:first-child{ display:inline-block; max-width:calc(100% - 12px); overflow:hidden;
   text-overflow:ellipsis; vertical-align:bottom; }
 .conn-table th.sortable:hover{ color:hsl(var(--fg)); }
 .conn-table th .sort-ar{ opacity:0; margin-left:3px; font-size:9px; }
 .conn-table th.sorted .sort-ar{ opacity:1; color:hsl(var(--flow-hi)); }
-.conn-table td{ overflow:hidden; padding:10px 12px; border-top:1px solid hsl(var(--hair)); }
+.conn-table td{ overflow:hidden; padding:10px 12px; border-top:1px solid var(--divider-quiet); }
 .conn-table tr:hover td{ background:hsl(var(--surface-2)/0.5); }
 .conn-host{ font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
 .conn-sub{ font-size:10.5px; color:hsl(var(--fg-faint)); font-family:var(--mono); }
@@ -1161,9 +1161,10 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .conn-x:focus-visible{ outline:2px solid hsl(var(--ring)); }
 .conn-x svg{ width:15px; height:15px; }
 /* §CN1: never hide columns on narrow — .conn-scroll (overflow:auto) + the table's min-width (920px, declared above) scroll horizontally instead, so every column stays reachable */
-.top-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.top-grid{ display:grid; grid-template-columns:1fr 1fr; align-items:start; gap:14px; }
+.top-grid > .card{ border-color:var(--desktop-card-edge); box-shadow:var(--desktop-card-shadow); }
 @container mainc (max-width:720px){ .top-grid{ grid-template-columns:1fr; } }
-.top-bar-row{ display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid hsl(var(--hair)); }
+.top-bar-row{ display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--divider-quiet); }
 .top-bar-row:last-child{ border-bottom:0; }
 .top-bar-row .tb-name{ width:120px; font-size:12px; font-weight:560; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .top-bar-row .bar{ flex:1; } .top-bar-row .tb-v{ font-size:11px; color:hsl(var(--fg-dim)); width:70px; text-align:right; flex:none; font-variant-numeric:tabular-nums; }
@@ -1221,14 +1222,14 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 /* ═══════════ SETTINGS ═══════════ */
 .set-section{ } .set-section[hidden]{ display:none; }
 .set-block{ padding:4px 18px 8px; margin-bottom:16px; }
-.set-block-h{ font-size:13px; font-weight:660; padding:14px 0 4px; border-bottom:1px solid hsl(var(--hair)); margin-bottom:4px; }
+.set-block-h{ font-size:13px; font-weight:660; padding:14px 0 4px; border-bottom:1px solid var(--divider-quiet); margin-bottom:4px; }
 /* 显示页「图形兼容」块。硬件加速行原「:root[data-os="mac"] #set-hwaccel{display:none}」隐藏**已改组件层
    门控**（用户 2026-07-22 要求 mac 去掉硬件加速开关）：WKWebView 无受支持的禁 GPU 开关（WebKit #26651
    常年未实现）→ mac 上摆它 = 死开关谎称生效，故在 mac 直接不渲染该行（SettingsDisplay
    `showsHardwareAccelRow`），此处不再留 `#set-hwaccel` 规则。Linux(WebKitGTK)/Windows(WebView2) 走环境
    变量、开关是活的 → 保留。窗口特效行在 Linux 无等价物 → 仍由 CSS 隐藏（下行，与 components.css 同步）。 */
 :root[data-os="lin"] #set-window-effects{ display:none; }
-.set-row{ display:flex; align-items:center; gap:14px; padding:13px 0; border-bottom:1px solid hsl(var(--hair)); }
+.set-row{ display:flex; align-items:center; gap:14px; padding:13px 0; border-bottom:1px solid var(--divider-quiet); }
 .set-row:last-child{ border-bottom:0; }
 .set-row .sr-tx{ flex:1; min-width:0; } .set-row .sr-tx b{ font-size:13px; font-weight:580; }
 .set-row .sr-tx div{ font-size:11.5px; color:hsl(var(--fg-dim)); margin-top:3px; line-height:1.5; }
@@ -1264,10 +1265,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .about .tagline{ font-size:14.5px; font-weight:550; color:hsl(var(--fg)); max-width:340px; margin:14px auto 7px; line-height:1.55; }
 .about .about-desc{ font-size:12.5px; color:hsl(var(--fg-dim)); max-width:400px; margin:0 auto 18px; line-height:1.65; }
 .about-links{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-.about-link{ display:inline-flex; align-items:center; gap:8px; font-size:12.5px; font-weight:580; padding:9px 15px;
-  border-radius:var(--r-sm); border:1px solid hsl(var(--line)); background:hsl(var(--surface-2)); color:hsl(var(--fg)); text-decoration:none; transition:.14s; }
-.about-link:hover{ border-color:hsl(var(--flow)/0.5); color:hsl(var(--flow-hi)); }
-.about-link svg{ width:16px; height:16px; }
 .danger-zone{ margin-top:20px; padding:14px 16px; border:1px solid hsl(var(--err)/0.3); border-radius:var(--r);
   background:hsl(var(--err-weak)/0.5); }
 
@@ -1291,14 +1288,14 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
   background:hsl(var(--surface)); border:1px solid hsl(var(--line)); border-radius:var(--r-lg); display:flex; flex-direction:column;
   box-shadow:0 34px 70px -26px hsl(var(--shadow)/0.7); }
 /* §fix: header/footer 固定,只滚动主体(dlg-body) — 原来整个 dialog overflow:auto 令 footer 随内容滚走 */
-.dlg-head{ display:flex; align-items:center; gap:11px; padding:16px 18px; border-bottom:1px solid hsl(var(--line)); flex:none; }
+.dlg-head{ display:flex; align-items:center; gap:11px; padding:16px 18px; border-bottom:1px solid var(--divider-quiet); flex:none; }
 .dlg-ic{ width:30px; height:30px; border-radius:var(--r-sm); display:grid; place-items:center; background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); flex:none; }
 .dlg-ic svg{ width:16px; height:16px; }
 .dlg-head b{ font-size:14px; font-weight:660; flex:1; }
 .dlg-x{ width:28px; height:28px; border-radius:7px; display:grid; place-items:center; color:hsl(var(--fg-faint)); }
 .dlg-x:hover{ background:hsl(var(--surface-3)); color:hsl(var(--fg)); }
 .dlg-body{ padding:16px 18px; display:flex; flex-direction:column; gap:14px; flex:1 1 auto; overflow-y:auto; min-height:0; }
-.dlg-foot{ display:flex; gap:9px; justify-content:flex-end; padding:14px 18px; border-top:1px solid hsl(var(--line)); flex:none; }
+.dlg-foot{ display:flex; gap:9px; justify-content:flex-end; padding:14px 18px; border-top:1px solid var(--divider-group); flex:none; }
 .fld{ } .fld-l{ font-size:11.5px; font-weight:620; margin-bottom:7px; display:block; }
 .fld + .fld{ margin-top:14px; }
 /* collapsible form section (native <details>) — transport/TLS, detour, subscription advanced */
@@ -1336,9 +1333,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 /* flex/grid mesh blocks whose display would otherwise defeat the [hidden] toggle (codebase pattern, cf .csel-menu[hidden]) */
 .ts-status[hidden], .mesh-success[hidden], .mesh-note[hidden], .wg-preview[hidden]{ display:none; }
 .logic-row{ display:flex; gap:8px; align-items:center; }
-.logic-toggle{ display:inline-flex; gap:3px; padding:3px; border:1px solid hsl(var(--line)); border-radius:var(--r-sm); background:hsl(var(--surface-2)); }
-.logic-toggle button{ font-size:11.5px; font-weight:600; padding:5px 12px; border-radius:var(--r-xs); color:hsl(var(--fg-dim)); }
-.logic-toggle button.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); }
 /* tray menu (B1 submenu · B3 state · B4 mac-drops-down / win-pops-up) */
 /* vh not cqh: .main is a container-type:inline-size query container with no block axis (see mini-menu comment below). */
 .tray-menu{ position:absolute; bottom:44px; right:34px; z-index:200; width:246px; max-width:calc(100% - 24px);
@@ -1413,7 +1407,7 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 
 /* ═══════════ iteration-1 additions ═══════════ */
 /* baseline keyboard focus ring (H) */
-button:focus-visible, [tabindex]:focus-visible, a.about-link:focus-visible,
+button:focus-visible, [tabindex]:focus-visible,
 select:focus-visible, .swt:focus-visible, .proto-chip:focus-visible, .app-pol:focus-visible{
   outline:2px solid hsl(var(--ring)); outline-offset:2px; }
 .swt{ padding:0; }
@@ -1555,8 +1549,7 @@ select:focus-visible, .swt:focus-visible, .proto-chip:focus-visible, .app-pol:fo
 .le-imp-acts{ display:flex; align-items:center; gap:8px; margin-top:8px; }
 .le-imp-hint{ font-size:10.5px; color:hsl(var(--fg-faint)); }
 /* settings jump anchor row (D1) */
-.tun-anchor{ display:flex; align-items:center; gap:9px; font-size:11.5px; color:hsl(var(--fg-dim));
-  background:hsl(var(--surface-2)/0.6); border:1px solid hsl(var(--line)); border-radius:var(--r-sm); padding:9px 12px; margin-bottom:14px; }
+.set-block.tun-anchor{ display:flex; align-items:center; gap:9px; font-size:11.5px; color:hsl(var(--fg-dim)); padding-block:9px; }
 .tun-anchor svg{ width:15px; color:hsl(var(--flow-hi)); flex:none; } .tun-anchor a{ margin-left:auto; color:hsl(var(--flow-hi)); font-weight:600; cursor:pointer; }
 .seg-gear{ width:26px; height:26px; border-radius:7px; display:grid; place-items:center; color:hsl(var(--fg-faint)); border:1px solid hsl(var(--line)); flex:none; margin-left:8px; }
 .seg-gear:hover{ color:hsl(var(--flow-hi)); } .seg-gear svg{ width:14px; }

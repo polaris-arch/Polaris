@@ -9,8 +9,7 @@
  * 那句话今天已经**过期**：`commands/picked_file.rs` 给了 content URI 感知的读写，
  * `misc/backup.rs` 的导出/导入两条腿都改成按目标形态分派 —— Android SAF 交回的
  * `FilePath::Url(content://…)` 不再被 `into_path().ok()` 吃成「用户取消了」。
- * 于是这两颗按钮的 `disabled` 一起解开，理由那句话也改成实话（`pickerNote`：说的是
- * 「走的是哪个系统面板」，不再是「这条腿没接」）。
+ * 两颗操作已接通；说明聚焦导出选择、导入预览与恢复的边界。
  *
  * 两个系统面板仍然是**两个不同的对象**、都不是分享面板：导出走
  * `Intent.ACTION_CREATE_DOCUMENT`（tauri-plugin-dialog 的 `DialogPlugin.kt:204 saveFileDialog`）＝
@@ -31,6 +30,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BackupSensitiveWarning } from '@/components/BackupSensitiveWarning';
 import {
   BACKUP_CATEGORIES,
   hasSensitiveBackupCategory,
@@ -238,7 +238,8 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           labelId={`${labelPrefix}-select-all`}
           control={
             <MobileSwitch
-              checked={allOn}
+              role="checkbox"
+              checked={selected.size > 0 && !allOn ? 'mixed' : allOn}
               ariaLabel={t('settings.advanced.backup.selectAll')}
               ariaLabelledBy={`${labelPrefix}-select-all`}
               onChange={() => setSelected(allOn ? new Set() : new Set(BACKUP_CATEGORIES))}
@@ -269,16 +270,18 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
           stacked
           id={ACTIONS_ROW}
           label={t('settings.nav.backup')}
-          descDetails={t('mobileSettings.backup.pickerNote')}
-          hint={hasSensitiveBackupCategory(selected) ? t('settings.backup.sensitiveExportHint') : undefined}
+          descDetails={t('settings.backup.actionsHelp')}
           control={
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <MobileButton disabled={busy || selectedArr.length === 0} onClick={doExport}>
-                {t('settings.backup.exportSelected')}
-              </MobileButton>
-              <MobileButton disabled={busy} onClick={doImportPick}>
-                {t('settings.backup.import')}
-              </MobileButton>
+            <div style={{ display: 'grid', gap: '8px', width: '100%' }}>
+              {hasSensitiveBackupCategory(selected) && <BackupSensitiveWarning />}
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <MobileButton disabled={busy || selectedArr.length === 0} onClick={doExport}>
+                  {t('settings.backup.exportSelected')}
+                </MobileButton>
+                <MobileButton disabled={busy} onClick={doImportPick}>
+                  {t('settings.backup.import')}
+                </MobileButton>
+              </div>
             </div>
           }
         />

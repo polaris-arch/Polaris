@@ -185,6 +185,7 @@ export function MobileToaster(): ReactElement {
             <button
               type="button"
               className="m-toast-close"
+              data-mobile-close=""
               aria-label={it.dismiss.label}
               // Dismissing with a pointer leaves focus in the current form or other notice.
               onMouseDown={event => event.preventDefault()}

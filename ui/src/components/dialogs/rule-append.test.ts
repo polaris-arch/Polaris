@@ -293,3 +293,40 @@ it('does not claim network-scoped or DNS-only rules shadow a connection', () => 
   const dnsOnly = rule({id:'dns', effects:{dns:{resolver:'proxy',answerMode:'real'}}});
   expect(analyzeRuleCoverage([scoped, dnsOnly], domain('example.com')).firstId).toBeNull();
 });
+
+describe('IP host aliases are exact duplicate append targets', () => {
+  it.each([
+    ['203.0.113.21', '203.0.113.21/32', '203.0.113.0/24'],
+    ['2001:db8::a', '2001:0DB8:0:0:0:0:0:A/128', '2001:db8::/64'],
+    ['2001:db8::A/128', '2001:DB8::a', '2001:db8::/56'],
+  ])('classifies %s and %s as the same host, not their covering prefix', (value, alias, subnet) => {
+    const subject = ip(value);
+    const base = multi('exact', [
+      { type: 'ipCidr', values: [alias, subnet] },
+      { type: 'domain', values: ['other.test'] },
+    ], { combineMode: 'or', remarks: 'retained', networkProfileId: 'guest' });
+    const target = ruleAppendTargets([base], subject)[0];
+    expect(target).toMatchObject({ condIndex: 0, block: 'contains' });
+    // Check the committed transform independently of disabled picker UI.
+    expect(appendSubjectToRule(base, { ...target, block: null }, subject)).toBeNull();
+
+    const coveringOnly = multi('covering', [
+      { type: 'ipCidr', values: [subnet] },
+      { type: 'domain', values: ['other.test'] },
+    ], { combineMode: 'or', remarks: 'retained', networkProfileId: 'guest' });
+    const add = ruleAppendTargets([coveringOnly], subject)[0];
+    expect(add.block).toBeNull();
+    const next = appendSubjectToRule(coveringOnly, add, subject)!;
+    expect(next.values).toEqual([subnet, value]);
+    expect(next.conditions?.[1]).toEqual(coveringOnly.conditions?.[1]);
+    expect(next).toMatchObject({ id: 'covering', combineMode: 'or', remarks: 'retained', networkProfileId: 'guest' });
+  });
+
+  it('does not alias IPv4 to mapped IPv6, or other condition types by network address', () => {
+    const base = rule({ id: 'other', type: 'ipCidr', values: ['::ffff:203.0.113.21/128'] });
+    const target = ruleAppendTargets([base], ip('203.0.113.21'))[0];
+    expect(target.block).toBeNull();
+    expect(appendSubjectToRule(base, target, ip('203.0.113.21'))?.values)
+      .toEqual(['::ffff:203.0.113.21/128', '203.0.113.21']);
+  });
+});

@@ -795,6 +795,24 @@ const MIRROR_SITES: readonly MirrorSite[] = [
     why: '「加入已有规则」的候选枚举：列的是用户现在这套规则（暂存中新建的也必须能当追加目标），选中后写的仍是整条规则、不按 id 查盘',
   },
   {
+    file: 'components/dialogs/RulePickDialog.tsx',
+    shape: 'useAppStore((s)=>s.rules)',
+    surface: 'operation',
+    why: '已添加标签以回读的磁盘镜像为准，不把手工暂存冒充保存',
+  },
+  {
+    file: 'components/dialogs/RuleRemovalDialog.tsx',
+    shape: 'useEffectiveRules()',
+    surface: 'display',
+    why: '列出可编辑的匹配候选，包括暂存中的规则',
+  },
+  {
+    file: 'components/dialogs/RuleRemovalDialog.tsx',
+    shape: 'useAppStore(s=>s.rules)',
+    surface: 'operation',
+    why: '只在保存回读确认后移走已删除行，仍在暂存的保留待保存标签',
+  },
+  {
     file: 'components/RuleSubjectMenuItems.tsx',
     shape: 'useEffectiveRules()',
     surface: 'display',
@@ -995,6 +1013,12 @@ const MIRROR_SITES: readonly MirrorSite[] = [
     shape: 'useEffectiveRules()',
     surface: 'display',
     why: '资源引用徽章：哪些规则引用了该资源，问的是用户现在这套规则',
+  },
+  {
+    file: 'components/screens/resources/ResourcesScreen.tsx',
+    shape: "useEffectiveRules('dns')",
+    surface: 'display',
+    why: 'DNS 的资源引用徽章与路由同样读取当前可编辑集合，计数和明细保持同源',
   },
   {
     file: 'components/screens/rules/NetworkProfilePanel.tsx',

@@ -1,40 +1,150 @@
 /* Paint only: content, recessed fields, selection triggers, and floating panels. */
 :root {
+  /* Internal separators, not focus, selected indicators, or surface edges. */
+  --divider-quiet: hsl(var(--hair) / .42);
+  --empty-search-result-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='M15 15l5 5'/%3E%3C/svg%3E");
+  --desktop-card-divider: hsl(var(--hair) / .35);
+  --divider-group: hsl(var(--hair) / .62);
+  --divider-table: var(--card-surface-line);
   --material-card: #fff;
+  --card-inset-face: hsl(var(--surface-2));
+  --card-surface-line: hsl(var(--line));
+  --navigation-capsule-edge: hsl(var(--line) / .42);
+  --navigation-capsule-shadow: 0 1px 3px hsl(var(--shadow) / .08), 0 5px 12px -11px hsl(var(--shadow) / .19);
+  --dock-action-edge: hsl(var(--fg) / .17);
+  --dock-action-rim: rgb(255 255 255 / .52);
+  --dock-action-lift: 0 1px 2px hsl(var(--shadow) / .16), 0 4px 9px hsl(var(--shadow) / .18);
+  --dock-action-hover: 0 2px 3px hsl(var(--shadow) / .20), 0 5px 11px hsl(var(--shadow) / .22);
+  --dock-action-press: inset 0 1px 2px hsl(var(--shadow) / .18), 0 1px 2px hsl(var(--shadow) / .16);
   --material-primary-card: var(--material-card);
   --material-field: #edf2f7;
+  --material-option-selected: hsl(var(--flow-weak));
   --material-trigger: #f9fbfd;
+  --action-inline-edge: hsl(var(--fg) / .18);
+  --action-inline-shadow: inset 0 1px 0 rgb(255 255 255 / .55), 0 1px 2px hsl(var(--shadow) / .13);
+  --action-neutral-face: var(--material-card);
+  --action-neutral-hover: #eaebec;
+  --action-neutral-pressed: #dadcdf;
+  --action-neutral-edge: #d1d3d5;
+  --action-neutral-rim: inset 0 1px 0 rgb(255 255 255 / .58), 0 1px 2px hsl(var(--shadow) / .12);
+  --action-neutral-inset: inset 0 1px 2px hsl(var(--shadow) / .19);
   --material-float: var(--material-card);
+  --action-panel-face: var(--material-card);
+  --action-panel-edge: #96a6b8;
+  --tab-surface-edge: #dcdee0;
+  --tab-surface-rim: hsl(0 0% 100% / .62);
+  --tab-surface-contact: 0 1px 2px hsl(var(--shadow) / .10);
+  --card-surface-edge: #d9e0e8;
   --material-edge: #cbd5df;
   --material-card-shadow: 0 1px 2px hsl(var(--shadow) / .08);
+  --desktop-card-edge: hsl(var(--line) / .55);
+  --desktop-card-shadow: 0 1px 3px hsl(var(--shadow) / .09), 0 6px 16px -13px hsl(var(--shadow) / .22);
   --material-primary-shadow: 0 1px 2px hsl(var(--shadow) / .12), 0 5px 12px -5px hsl(var(--shadow) / .24);
   --material-field-shadow: inset 0 1px 2px hsl(var(--shadow) / .10);
   --material-float-shadow: 0 2px 5px hsl(var(--shadow) / .14), 0 12px 28px -6px hsl(var(--shadow) / .26);
 }
 :root[data-theme='dark'] {
+  --desktop-card-divider: var(--divider-quiet);
   --material-card: #19232e;
+  --navigation-capsule-edge: hsl(var(--line) / .65);
+  --navigation-capsule-shadow: inset 0 1px hsl(0 0% 100% / .04);
+  --dock-action-edge: hsl(var(--fg) / .22);
+  --dock-action-rim: rgb(255 255 255 / .10);
+  --dock-action-lift: 0 1px 2px rgb(0 0 0 / .43), 0 4px 9px rgb(0 0 0 / .40);
+  --dock-action-hover: 0 2px 3px rgb(0 0 0 / .43), 0 5px 11px rgb(0 0 0 / .44);
+  --dock-action-press: inset 0 1px 3px rgb(0 0 0 / .34), 0 1px 2px rgb(0 0 0 / .28);
   --material-primary-card: #1b2633;
   --material-field: #101923;
   --material-trigger: #223041;
+  --action-inline-edge: hsl(var(--fg) / .25);
+  --action-inline-shadow: inset 0 1px 0 rgb(255 255 255 / .09), 0 1px 3px rgb(0 0 0 / .34);
+  --action-neutral-hover: #353e48;
+  --action-neutral-pressed: #4a525c;
+  --action-neutral-edge: #555d66;
+  --action-neutral-rim: inset 0 1px 0 rgb(255 255 255 / .09), 0 1px 2px rgb(0 0 0 / .26);
+  --action-neutral-inset: inset 0 1px 2px rgb(0 0 0 / .42);
   --material-float: #263547;
+  --action-panel-face: #202d3b;
+  --action-panel-edge: #6e8399;
+  --tab-surface-edge: #3d4650;
+  --tab-surface-rim: hsl(0 0% 100% / .075);
+  --tab-surface-contact: 0 1px 2px hsl(0 0% 0% / .32);
+  --card-surface-edge: #354557;
   --material-edge: #405266;
   --material-card-shadow: inset 0 1px hsl(0 0% 100% / .04);
+  --desktop-card-edge: hsl(var(--line) / .78);
+  --desktop-card-shadow: inset 0 1px hsl(0 0% 100% / .055), 0 2px 5px hsl(var(--shadow) / .20);
   --material-primary-shadow: inset 0 1px hsl(0 0% 100% / .08);
   --material-field-shadow: inset 0 1px 2px hsl(var(--shadow) / .24);
   --material-float-shadow: 0 8px 24px hsl(var(--shadow) / .42);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
+    --desktop-card-divider: var(--divider-quiet);
     --material-card: #19232e;
+    --navigation-capsule-edge: hsl(var(--line) / .65);
+    --navigation-capsule-shadow: inset 0 1px hsl(0 0% 100% / .04);
+    --dock-action-edge: hsl(var(--fg) / .22);
+    --dock-action-rim: rgb(255 255 255 / .10);
+    --dock-action-lift: 0 1px 2px rgb(0 0 0 / .43), 0 4px 9px rgb(0 0 0 / .40);
+    --dock-action-hover: 0 2px 3px rgb(0 0 0 / .43), 0 5px 11px rgb(0 0 0 / .44);
+    --dock-action-press: inset 0 1px 3px rgb(0 0 0 / .34), 0 1px 2px rgb(0 0 0 / .28);
     --material-primary-card: #1b2633;
     --material-field: #101923;
     --material-trigger: #223041;
+    --action-inline-edge: hsl(var(--fg) / .25);
+    --action-inline-shadow: inset 0 1px 0 rgb(255 255 255 / .09), 0 1px 3px rgb(0 0 0 / .34);
+    --action-neutral-hover: #353e48;
+    --action-neutral-pressed: #4a525c;
+    --action-neutral-edge: #555d66;
+    --action-neutral-rim: inset 0 1px 0 rgb(255 255 255 / .09), 0 1px 2px rgb(0 0 0 / .26);
+    --action-neutral-inset: inset 0 1px 2px rgb(0 0 0 / .42);
     --material-float: #263547;
+    --action-panel-face: #202d3b;
+    --action-panel-edge: #6e8399;
+    --tab-surface-edge: #3d4650;
+    --tab-surface-rim: hsl(0 0% 100% / .075);
+    --tab-surface-contact: 0 1px 2px hsl(0 0% 0% / .32);
+    --card-surface-edge: #354557;
     --material-edge: #405266;
     --material-card-shadow: inset 0 1px hsl(0 0% 100% / .04);
+    --desktop-card-edge: hsl(var(--line) / .78);
+    --desktop-card-shadow: inset 0 1px hsl(0 0% 100% / .055), 0 2px 5px hsl(var(--shadow) / .20);
     --material-primary-shadow: inset 0 1px hsl(0 0% 100% / .08);
     --material-field-shadow: inset 0 1px 2px hsl(var(--shadow) / .24);
     --material-float-shadow: 0 8px 24px hsl(var(--shadow) / .42);
+  }
+}
+
+/* Inset tab shelves use the same face as content cards. */
+@supports (color: color-mix(in srgb, white, black)) {
+  :root {
+    --material-option-selected: color-mix(in srgb,var(--material-card),hsl(var(--flow)) 15%);
+    --card-inset-face: color-mix(in srgb,var(--material-card),hsl(var(--fg)) 4%);
+    --tab-surface-edge: color-mix(in srgb, hsl(var(--fg)) 15%, var(--material-card));
+    --action-neutral-hover: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 9%);
+    --action-neutral-pressed: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 16%);
+    --action-neutral-edge: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 20%);
+    --card-surface-edge: color-mix(in srgb, var(--material-edge) 73%, var(--material-card));
+    --card-surface-line: color-mix(in srgb, var(--material-edge) 65%, var(--material-card));
+  }
+  :root[data-theme='dark'] {
+    --material-option-selected: color-mix(in srgb,var(--material-float),hsl(var(--flow-hi)) 24%);
+    --card-inset-face: color-mix(in srgb,var(--material-card),hsl(var(--fg)) 6%);
+    --tab-surface-edge: color-mix(in srgb, hsl(var(--fg)) 17%, var(--material-card));
+    --action-neutral-hover: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 13%);
+    --action-neutral-pressed: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 23%);
+    --action-neutral-edge: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 28%);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      --material-option-selected: color-mix(in srgb,var(--material-float),hsl(var(--flow-hi)) 24%);
+      --card-inset-face: color-mix(in srgb,var(--material-card),hsl(var(--fg)) 6%);
+      --tab-surface-edge: color-mix(in srgb, hsl(var(--fg)) 17%, var(--material-card));
+      --action-neutral-hover: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 13%);
+      --action-neutral-pressed: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 23%);
+      --action-neutral-edge: color-mix(in srgb, var(--action-neutral-face), hsl(var(--fg)) 28%);
+    }
   }
 }
 
@@ -90,14 +200,68 @@
 @media (hover:hover) { .floating-actions-trigger:hover { background:linear-gradient(var(--action-hover), var(--action-hover)), var(--material-float); } }
 .floating-actions-trigger:active { background:linear-gradient(var(--action-press), var(--action-press)), var(--material-float); box-shadow:var(--material-field-shadow); }
 .floating-actions-panel {
+  --floating-action-regular-weight:400;
   position:absolute; inset-inline-end:0; inset-block-end:calc(100% + var(--action-dock-gap));
   min-width:min(240px, calc(100vw - 2rem));
   padding:var(--action-dock-gap); border:1px solid var(--material-edge); border-radius:var(--r-md);
-  background:var(--material-float); box-shadow:var(--material-float-shadow);
+  background:var(--action-panel-face); outline:1px solid var(--action-panel-edge); outline-offset:-1px;
+  box-shadow:var(--material-float-shadow);
   opacity:0; visibility:hidden; pointer-events:none; transform:translateY(4px);
   transition:opacity 150ms ease, transform 150ms ease, visibility 150ms;
 }
 .floating-actions-panel[data-expanded='true'] { opacity:1; visibility:visible; pointer-events:auto; transform:translateY(0); }
+/* The approved p102 floating tile, separate from the launcher and form fields.
+   Apply to an action group only when its finalized layout uses these tiles. */
+.floating-actions-panel .floating-action-tiles {
+  --floating-action-tile-shadow: inset 0 0 0 1px var(--material-edge), 0 1px 1px hsl(var(--shadow) / .09);
+}
+.floating-actions-panel .floating-action-tiles > button:not([role='switch']) {
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--material-trigger);
+  color: hsl(var(--fg));
+  box-shadow: var(--floating-action-tile-shadow);
+}
+@media (hover:hover) {
+  .floating-actions-panel .floating-action-tiles > button:not([role='switch'],:disabled,[aria-disabled='true'],[data-disabled-reason]):hover {
+    background: linear-gradient(var(--action-hover, hsl(var(--fg) / .09)), var(--action-hover, hsl(var(--fg) / .09))), var(--material-trigger);
+  }
+}
+.floating-actions-panel .floating-action-tiles > button:not([role='switch'],:disabled,[aria-disabled='true'],[data-disabled-reason]):active {
+  background: linear-gradient(var(--action-press, hsl(var(--fg) / .16)), var(--action-press, hsl(var(--fg) / .16))), var(--material-trigger);
+}
+.floating-actions-panel .floating-action-tiles > button:is([aria-pressed='true'],[aria-expanded='true']):not([role='switch']) {
+  color: hsl(var(--flow-hi));
+}
+.floating-actions-panel .floating-action-tiles > button[aria-pressed='true']:not([role='switch']) {
+  background: hsl(var(--flow-weak));
+  box-shadow: inset 0 0 0 1px hsl(var(--flow) / .55), 0 1px 1px hsl(var(--shadow) / .09);
+}
+.floating-actions-panel .floating-action-tiles > button:is(:disabled,[aria-disabled='true'],[data-disabled-reason]):not([role='switch']) {
+  background: transparent;
+  box-shadow: none;
+  color: hsl(var(--fg-faint));
+}
+.floating-actions-panel .floating-action-tiles > button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
+.floating-action-switch-mark {
+  position:relative; flex:none; margin-inline-start:auto;
+  width:28px; height:16px; border-radius:999px;
+  border:1px solid hsl(var(--control-edge)); background:hsl(var(--surface-3));
+}
+.floating-action-switch-mark::after {
+  content:""; width:10px; height:10px; border-radius:50%; position:absolute;
+  inset-block-start:2px; inset-inline-start:2px; background:hsl(var(--fg-dim));
+}
+[role="switch"][aria-checked="true"] > .floating-action-switch-mark {
+  background:hsl(var(--flow)); border-color:hsl(var(--flow));
+}
+[role="switch"][aria-checked="true"] > .floating-action-switch-mark::after {
+  inset-inline-start:14px; background:hsl(var(--on-flow));
+}
 .floating-action-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--action-dock-gap); }
 .floating-action-grid > * { min-width:0; }
 .floating-action-grid > button { justify-content:center; min-height:36px; height:auto; white-space:normal; }
@@ -112,3 +276,96 @@ button.info-i[data-tip-activate],
 .card-h-info:has(> .info-i),
 .mr-card-h:has(> .m-info-icon-only),
 .mr-switch-title:has(> .m-info-icon-only) { column-gap:var(--info-leading-inset); }
+
+/* p102 · Rules: the same warning and jump affordance serve desktop and touch. */
+.rule-resource-notice {
+  display:flex; align-items:center; gap:var(--sp-1);
+  color:hsl(var(--warn)); font-size:.8125rem; line-height:1.4; overflow-wrap:anywhere;
+}
+.rule-resource-link {
+  display:grid; flex:none; place-items:center; width:var(--mobile-tap, 28px); min-height:var(--mobile-tap, 28px);
+  color:hsl(var(--flow-hi)); padding:0; border:0; border-radius:var(--r-xs); background:none; cursor:pointer;
+}
+.rule-resource-link svg { width:16px; height:16px; }
+.rule-resource-link:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:-2px; }
+
+/* Keep internal grouping distinct when the platform asks for extra contrast. */
+@media (prefers-contrast: more) {
+  :root {
+    --divider-quiet: hsl(var(--hair));
+    --desktop-card-divider: var(--divider-quiet);
+    --divider-group: hsl(var(--hair));
+    --divider-table: hsl(var(--hair));
+  }
+}
+
+.auto-choice-divider { border: 0; border-top: 1px solid var(--divider-group); margin-block: 8px; }
+
+.swt.on[data-switch-ineffective="true"],
+.swt.on[role="checkbox"][aria-checked="mixed"]{ background:hsl(var(--warn)); }
+.diagnostic-detail{ display:block; margin:0; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-family:var(--mono); }
+
+/* Route / DNS priority: sequence-wide tint, no gradient inside a label or badge. The
+ * existing first-stage active treatment and neutral band remain untouched. */
+:root :is(#s-rules .geo-card > .geo-flow .rl-chain-flow, .mr-screen .mr-geo-priority > div > .mr-chain) > span:nth-child(2) { --region-flow-fill:24%; --region-flow-edge:30%; }
+:root :is(#s-rules .geo-card > .geo-flow .rl-chain-flow, .mr-screen .mr-geo-priority > div > .mr-chain) > span:nth-child(3) { --region-flow-fill:18%; --region-flow-edge:26%; }
+:root :is(#s-rules .geo-card > .geo-flow .rl-chain-flow, .mr-screen .mr-geo-priority > div > .mr-chain) > span:nth-child(4),
+:root :is(#s-dns-rules .dns-priority-flow > .rl-chain-flow, .mr-screen .mr-dns-context .mr-chain) > span:nth-child(2) { --region-flow-fill:13%; --region-flow-edge:22%; }
+:root :is(#s-rules .geo-card > .geo-flow .rl-chain-flow, .mr-screen .mr-geo-priority > div > .mr-chain) > span:nth-child(5) { --region-flow-fill:9%;  --region-flow-edge:18%; }
+:root :is(#s-rules .geo-card > .geo-flow .rl-chain-flow, .mr-screen .mr-geo-priority > div > .mr-chain) > span:nth-child(6),
+:root :is(#s-dns-rules .dns-priority-flow > .rl-chain-flow, .mr-screen .mr-dns-context .mr-chain) > span:nth-child(3) { --region-flow-fill:5%;  --region-flow-edge:14%; }
+:root :is(#s-rules .geo-card > .geo-flow .rl-chain-flow, .mr-screen .mr-geo-priority > div > .mr-chain, #s-dns-rules .dns-priority-flow > .rl-chain-flow, .mr-screen .mr-dns-context .mr-chain) > span:nth-child(n + 2) > :is(.rl-step,.mr-chain-step):not(.on) {
+  background-color:hsl(var(--flow) / var(--region-flow-fill));
+  border-color:hsl(var(--flow) / var(--region-flow-edge));
+  color:hsl(var(--fg-dim));
+}
+@supports (color:color-mix(in srgb, white, black)) {
+  :root :is(#s-rules .geo-card > .geo-flow .rl-chain-flow, .mr-screen .mr-geo-priority > div > .mr-chain, #s-dns-rules .dns-priority-flow > .rl-chain-flow, .mr-screen .mr-dns-context .mr-chain) > span:nth-child(n + 2) > :is(.rl-step,.mr-chain-step):not(.on) {
+    color:color-mix(in srgb,hsl(var(--flow-hi)) var(--region-flow-fill),hsl(var(--fg-dim)));
+  }
+}
+
+/* Rule editor candidates share the desktop material on both platforms. */
+.rule-candidate-surface {
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r-sm);
+  background: var(--material-field);
+}
+.rule-candidate-surface > .rule-candidate-toolbar {
+  border-top-left-radius: calc(var(--r-sm) - 1px);
+  border-top-right-radius: calc(var(--r-sm) - 1px);
+  background: var(--material-card);
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 4px 8px 0;
+  border-block-end: 1px solid hsl(var(--hair));
+}
+.rule-candidate-surface .rule-candidate-toolbar .rule-candidate-search {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: hsl(var(--fg-dim));
+}
+.rule-candidate-surface .rule-candidate-toolbar .rule-candidate-search[aria-expanded="true"] {
+  color: hsl(var(--flow-hi));
+}
+.rule-candidate-surface :is(.tagchip, .m-rule-candidate-pill) {
+  border-color: hsl(var(--line));
+  background: hsl(var(--surface));
+  color: hsl(var(--fg-dim));
+}
+.rule-candidate-surface :is(.tagchip.on, .m-rule-candidate-chip[aria-selected="true"] > .m-rule-candidate-pill) {
+  border-color: hsl(var(--flow) / .5);
+  background: hsl(var(--flow-weak));
+  color: hsl(var(--flow-hi));
+}
+.rule-candidate-surface :is(.tagchip.off-pool.on, .m-rule-candidate-chip[data-off-pool] > .m-rule-candidate-pill) {
+  border-style: dashed;
+  border-color: hsl(var(--warn) / .6);
+}
+
+/* The same search field paint applies in both WebViews. Do not surface a separate native clear action. */
+input[type="search"]::-webkit-search-cancel-button { appearance: none; }

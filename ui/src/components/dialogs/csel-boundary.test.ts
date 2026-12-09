@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeCselPosition } from './csel-logic';
+import { computeCselPosition, getCselAside } from './csel-logic';
 import { getControlBoundary, type OverlayBox } from '@/lib/overlay-position';
 
 const vp = { width: 1000, height: 800 };
@@ -60,6 +60,20 @@ describe('shared select content boundaries', () => {
     const p = computeCselPosition({ ...trigger, left: 400 }, 100, vp, 300, undefined, true);
     expect(p.left).toBe(200);
     contained(p, { left: 0, top: 0, ...vp });
+  });
+});
+
+describe('floating action side list bounds', () => {
+  const viewport = { left: 0, top: 0, width: 1140, height: 690 };
+  it('uses the floating panel edge and clamps the top for long lists', () => {
+    expect(getCselAside({ left: 912, top: 295.25 }, viewport)).toEqual({ left: 697, top: 295, maxHeight: 280 });
+    expect(getCselAside({ left: 912, top: 605 }, viewport)).toEqual({ left: 697, top: 398, maxHeight: 280 });
+  });
+  it('uses the available height and defers to the normal dropdown without side room', () => {
+    expect(getCselAside({ left: 500, top: 50 }, { ...viewport, height: 220 })).toEqual({ left: 285, top: 12, maxHeight: 196 });
+    expect(getCselAside({ left: 226, top: 50 }, viewport)).toBeNull();
+    expect(getCselAside({ left: 912, top: 50 }, { ...viewport, height: 60 })).toBeNull();
+    expect(getCselAside({ left: 550, top: 50 }, { ...viewport, left: 400, width: 530 })).toBeNull();
   });
 });
 

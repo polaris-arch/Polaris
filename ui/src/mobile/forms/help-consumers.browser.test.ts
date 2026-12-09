@@ -16,6 +16,8 @@ import { MobileInfo } from '/src/mobile/MobileInfo';
 import { GeoCard } from '/src/components/screens/rules/GeoCard';
 import { TrafficSegment } from '/src/mobile/screens/rules/TrafficSegment';
 import { DnsSegment } from '/src/mobile/screens/rules/DnsSegment';
+import { DnsDefaultsRows } from '/src/mobile/settings/DnsPage';
+import { DEMO_CONFIG } from '/harness-fixture';
 import { initTooltips } from '/src/lib/tooltip-engine';
 import zhCN from '/src/i18n/locales/zh-CN.json';
 import i18n, { i18nReady } from '/src/i18n';
@@ -47,7 +49,7 @@ if (nodePlatform) {
 createRoot(document.getElementById('root')).render(nodePlatform
   ? <main className="mobile-root"><MobileFormHost /></main>
   : regionFixture === 'dns'
-  ? <main className="mobile-root"><DnsSegment t={t} rows={[]} defaultActionText="fixture-DNS"
+  ? <main className="mobile-root"><DnsSegment t={t} rows={[]} defaultControls={<DnsDefaultsRows config={DEMO_CONFIG} ruleCard write={() => test.changes++} />}
       errorOf={() => undefined} systemPaneAbsentReason="fixture-system" /></main>
   : regionFixture
   ? <RegionFixture desktop={regionFixture === 'desktop'} />
@@ -175,6 +177,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
 
       await regionHelp.tap();
       expect(await help.innerText()).toContain(forwardText);
+      expect(await help.textContent()).not.toContain('拖拽或用行内按钮排序');
+      if (desktop) {
+        expect(await help.evaluate(node => getComputedStyle(node).whiteSpace)).toBe('pre-line');
+      } else {
+        expect(await help.locator('.m-info-body > p').allTextContents()).toEqual([
+          forwardText, '分流优先级 · 从左到右，先命中先生效',
+        ]);
+      }
       expect(await regionSwitch.getAttribute('aria-checked')).toBe('true');
       expect(await reverseSwitch.getAttribute('aria-checked')).toBe('false');
       expect(await changes()).toBe(0);
@@ -215,15 +225,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
       expect(await page.locator('.mr-fold').count()).toBe(0);
       for (const [title, precedence] of [
         ['系统保护规则', '始终优先于自定义规则'],
-        ['默认规则', '所有自定义规则均未命中后执行'],
+        ['默认规则', '系统规则和自定义规则均未命中时，使用这里选择的处理方式。'],
       ]) {
         const trigger = page.getByRole('button', { name: `查看${title}说明`, exact: true });
-        await trigger.tap();
+        await trigger.tap({ timeout: 2_500 });
         const dialog = page.getByRole('dialog', { name: title, exact: true });
-        expect(await dialog.getByText('内置', { exact: true }).isVisible()).toBe(true);
+        expect(await dialog.getByText('内置', { exact: true }).count()).toBe(0);
         expect(await dialog.getByText(precedence, { exact: true }).isVisible()).toBe(true);
+        const rows = title === '系统保护规则' ? 3 : 0;
+        expect(await dialog.locator('dl dt').count()).toBe(rows);
+        expect(await dialog.locator('dl dd').count()).toBe(rows);
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'detached' });
+        expect(await trigger.evaluate(node => node === document.activeElement)).toBe(true);
+        expect(await page.evaluate(() => (window as any).__helpTest.changes)).toBe(0);
       }
     } finally {
       await page.close();

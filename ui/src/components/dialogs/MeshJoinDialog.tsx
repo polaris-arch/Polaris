@@ -151,7 +151,7 @@ export function MeshJoinDialogView({ onTsLogout, onWarpReregister, onWarpDeregis
       title={t('meshJoin.title')}
       icon={<JoinIcon />}
       onClose={close}
-      className="access-picker-dlg"
+      className="access-picker-dlg form-dialog-material"
       footer={
         <button type="button" className="btn ghost" onClick={close}>
           {t('common.cancel')}

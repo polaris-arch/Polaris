@@ -1,0 +1,27 @@
+/* Connections section tabs and commands keep their existing paint. */
+.mc .mc-log-actions { min-inline-size: 0; }
+.mc .mc-log-actions > .mc-seg {
+  display: flex;
+  inline-size: 100%;
+  margin-block-end: var(--sp-2);
+}
+.mc .mc-log-actions > .mc-seg > .mc-seg-item {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding-inline: var(--sp-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mc-log-choice {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: var(--sp-2) 0;
+}
+.mc-log-choice > legend { padding: 0; display: flex; align-items: center; gap: var(--sp-2); }
+.mc-log-choice > legend > svg,
+.mc .mc-log-actions .mc-sheet-item > svg { inline-size: 18px; block-size: 18px; flex: none; }
+.mc-log-choice > .mr-geo-regions { margin-block: var(--sp-1); }
+.mc-log-choice .mc-sheet-item-sub { margin: 0; }
+.mc .mc-log-actions .mc-sheet-item { inline-size: 100%; }
+.mc-log-danger, .mc-log-legacy { margin-block-start: var(--sp-2); }

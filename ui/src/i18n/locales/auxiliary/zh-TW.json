@@ -39,6 +39,7 @@
     "lightweight": "進入輕量模式",
     "quit": "結束 Polaris",
     "manageInMain": "在主視窗管理…",
+    "autoRebuilt": "已自動重建",
     "actionFailed": "「{{action}}」失敗：{{detail}}",
     "actionFailedDetail": "操作未完成",
     "switchPending": "{{node}} 已儲存，正在套用連線變更",

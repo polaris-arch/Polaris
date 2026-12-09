@@ -64,6 +64,7 @@ import {
 import {
   appUpdateErrText,
   backgroundIntervalSelectValue,
+  ruleResourceAutoStatus,
   ruleResourceAutoUpdateChecked,
   ruleResourceAutoUpdatePatch,
   ruleResourceIntervalSelectValue,
@@ -424,7 +425,9 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
             </MobileSelect>
           }
         />
-        <SettingsNote id="rule-resource-policy">{ruleResourceUpdatePolicyText(config, t)}</SettingsNote>
+        {ruleResourceAutoStatus(config) !== 'active' && (
+          <SettingsNote id="rule-resource-policy">{ruleResourceUpdatePolicyText(config, t)}</SettingsNote>
+        )}
       </SettingsGroup>
 
       <SettingsGroup header={t('mobileSettings.update.channelBlock')}>
@@ -601,7 +604,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           单飞、进度事件、复用本地已有包全部与「下载新版本」那条腿逐字相同。两套下载编排必然漂。
         */}
         <SettingsRow
-          stacked
+          inlineField
           id="app-reinstall"
           label={t('settings.update.reinstallCurrent')}
           descDetails={t('settings.update.reinstallCurrentTip')}

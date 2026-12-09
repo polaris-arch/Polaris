@@ -96,6 +96,31 @@ class FakeElement extends FakeNode {
   }
 }
 
+const tipTargets = new Map<FakeElement, () => void>();
+
+class FakeMutationObserver {
+  private target: FakeElement | null = null;
+
+  constructor(private readonly callback: () => void) {}
+
+  observe(target: FakeElement, options: MutationObserverInit) {
+    expect(options).toEqual({ attributes: true, attributeFilter: ['data-tip'] });
+    this.target = target;
+    tipTargets.set(target, this.callback);
+  }
+
+  disconnect() {
+    if (this.target) tipTargets.delete(this.target);
+    this.target = null;
+  }
+}
+
+function changeTip(target: FakeElement, text?: string) {
+  if (text === undefined) delete target.dataset.tip;
+  else target.dataset.tip = text;
+  tipTargets.get(target)?.();
+}
+
 const docListeners = new Map<string, Listener[]>();
 const winListeners = new Map<string, Listener[]>();
 const push = (m: Map<string, Listener[]>, k: string, fn: Listener) =>
@@ -109,9 +134,11 @@ function installDom(): void {
   body = new FakeElement('body');
   docListeners.clear();
   winListeners.clear();
+  tipTargets.clear();
   const g = globalThis as Record<string, unknown>;
   g.Node = FakeNode;
   g.Element = FakeElement;
+  g.MutationObserver = FakeMutationObserver;
   g.document = {
     body,
     createElement: (tag: string) => {
@@ -224,6 +251,63 @@ describe('aria-describedby —— 读屏播报能力不能随 title 一起丢', 
     expect(el.getAttribute('aria-describedby')).toBe(TIP_ELEMENT_ID);
     fire('focusout', { target: el });
     expect(el.getAttribute('aria-describedby')).toBe('existing-desc');
+  });
+});
+
+describe('更新当前可见提示', () => {
+  it('同一键盘焦点的 data-tip 更新后重新定位，并保留现有 aria 关系直至关闭', () => {
+    const el = trigger('展开');
+    el.setAttribute('aria-describedby', 'existing-description');
+    el.focusVisible = true;
+    fire('focusin', { target: el });
+    const tip = tipOf()!;
+    const firstLeft = tip.style.left;
+    tip.rect.width = 180;
+    changeTip(el, '收起快捷操作');
+    expect(tipOf()).toBe(tip);
+    expect(tip.textContent).toBe('收起快捷操作');
+    expect(tip.style.left).not.toBe(firstLeft);
+    expect(tip.classList.contains('show')).toBe(true);
+    expect(el.getAttribute('aria-describedby')).toBe(TIP_ELEMENT_ID);
+
+    fire('keydown', { key: 'Escape' });
+    expect(el.getAttribute('aria-describedby')).toBe('existing-description');
+    expect(tipTargets.size).toBe(0);
+    changeTip(el, '展开');
+    expect(tip.classList.contains('show')).toBe(false);
+    expect(tip.textContent).toBe('收起快捷操作');
+  });
+
+  it('空文案使其隐藏，不重新观察隐藏后的触发器', () => {
+    const el = trigger('展开');
+    el.focusVisible = true;
+    fire('focusin', { target: el });
+    changeTip(el);
+    expect(tipOf()?.classList.contains('show')).toBe(false);
+    expect(el.getAttribute('aria-describedby')).toBeNull();
+    expect(tipTargets.size).toBe(0);
+  });
+
+  it('换触发器后仅观察新元素，并完整还原旧关联', () => {
+    const a = trigger('第一颗');
+    const b = trigger('第二颗');
+    a.setAttribute('aria-describedby', 'first-description');
+    fire('mouseover', { target: a });
+    vi.advanceTimersByTime(TIP_DELAY);
+    fire('mouseover', { target: b });
+    vi.advanceTimersByTime(0);
+    expect([...tipTargets.keys()]).toEqual([b]);
+    expect(a.getAttribute('aria-describedby')).toBe('first-description');
+    changeTip(a, '不应该渲染');
+    expect(tipOf()?.textContent).toBe('第二颗');
+    changeTip(b, '新文案');
+    expect(tipOf()?.textContent).toBe('新文案');
+
+    teardown();
+    expect(tipTargets.size).toBe(0);
+    expect(b.getAttribute('aria-describedby')).toBeNull();
+    expect(tipOf()).toBeUndefined();
+    teardown = () => {};
   });
 });
 

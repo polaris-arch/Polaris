@@ -2,7 +2,7 @@ import { useRef, useState, type ReactElement } from 'react';
 import type { ProfileMatch } from '@/domain/network-profile';
 import { MatchDot } from '@/components/screens/rules/MatchDot';
 import { useWifiForegroundRefresh } from '@/shared/NetworkProfileWifiChoices';
-import { EmptyState, Flow, InlineError, NoticeBanner, Switch } from './Primitives';
+import { EmptyState, InlineError, NoticeBanner, Switch } from './Primitives';
 
 export interface NetworkProfileRowModel {
   id: string;
@@ -60,52 +60,42 @@ export function NetworkProfilesPage({
       {rows.length === 0 ? (
         <EmptyState text={t('rules.networkProfile.empty')} />
       ) : (
-        <Flow>
+        <div className="m-item-grid mr-scene-grid">
           {rows.map((row) => (
-            <div key={row.id} className="mr-row">
-              <div className="mr-row-main">
-                <div className="mr-row-title">{row.name}</div>
-                {row.summary.count > 0 && (
-                  <div className="mr-row-sub" style={{ whiteSpace: 'pre-wrap' }}>
-                    {t('rules.networkProfile.ssidSummary', { count: row.summary.count, names: `\u2068${row.summary.sample}\u2069` })}
-                  </div>
-                )}
-                <div className="mr-row-pills">
-                  {!row.enabled && (
-                    <span className="mr-pill warn">{t('rules.networkProfile.disabledBadge')}</span>
-                  )}
-                  <span className="mr-pill">{row.refs}</span>
-                </div>
-                {row.unavailable && <div className="mr-note warn">{row.unavailable}</div>}
-                {row.match !== undefined && (
-                  <div className="mr-note mr-np-match">
-                    <MatchDot match={row.match.state} label={row.match.text} />
-                    {row.match.text}
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="mr-btn" aria-label={`${t('common.edit')} ${row.name}`} onClick={() => onEdit(row.id)}>
+            <article key={row.id} className="mr-scene-card page-content-surface" aria-label={row.name}>
+              <div className="mr-scene-head">
+                <h3 className="mr-row-title">{row.name}</h3>
+                <div className="mr-scene-actions">
+                  <Switch id={`mr-np-${row.id}`} checked={row.enabled}
+                    onChange={() => onToggle(row.id, !row.enabled)} label={`${t('rules.networkProfile.enabled')} ${row.name}`} />
+                  <button type="button" className="m-settings-btn" aria-label={`${t('common.edit')} ${row.name}`} onClick={() => onEdit(row.id)}>
                     {t('common.edit')}
                   </button>
-                  {/* 删除走表单宿主上叠一层确认（`forms/ConfirmPanel`），正文说清「N 条规则将停止生效」——
-                      桌面把这句放在原地二次点击的武装态里，触屏上那一行在拇指底下被手指自己挡住。 */}
-                  <button type="button" className="mr-btn danger" aria-label={`${t('common.delete')} ${row.name}`} onClick={() => onDelete(row.id)}>
+                  <button type="button" className="m-settings-btn" data-scene-danger="" aria-label={`${t('common.delete')} ${row.name}`} onClick={() => onDelete(row.id)}>
                     {t('common.delete')}
                   </button>
                 </div>
-                <InlineError text={errorOf(`np:${row.id}`)} />
               </div>
-              <div className="mr-row-acts">
-                <Switch
-                  id={`mr-np-${row.id}`}
-                  checked={row.enabled}
-                  onChange={() => onToggle(row.id, !row.enabled)}
-                  label={`${t('rules.networkProfile.enabled')} ${row.name}`}
-                />
+              {row.summary.count > 0 && (
+                <div className="mr-row-sub mr-scene-detail">
+                  {t('rules.networkProfile.ssidSummary', { count: row.summary.count, names: `\u2068${row.summary.sample}\u2069` })}
+                </div>
+              )}
+              <div className="mr-row-pills">
+                {!row.enabled && <span className="mr-pill warn">{t('rules.networkProfile.disabledBadge')}</span>}
+                <span className="mr-note">{row.refs}</span>
               </div>
-            </div>
+              {row.unavailable && <div className="mr-note warn">{row.unavailable}</div>}
+              {row.match !== undefined && (
+                <div className="mr-note mr-np-match">
+                  <MatchDot match={row.match.state} label={row.match.text} />
+                  {row.match.text}
+                </div>
+              )}
+              <InlineError text={errorOf(`np:${row.id}`)} />
+            </article>
           ))}
-        </Flow>
+        </div>
       )}
     </>
   );

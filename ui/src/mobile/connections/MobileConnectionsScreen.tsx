@@ -1,5 +1,13 @@
+import { NavLogsIcon, ResourceDownloadIcon } from '@/components/Icons';
+import { LogActionIcon } from '@/icons/LogActionIcon';
+import { LogActions, type LogSource } from './LogActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
+import { PowerOutlineIcon } from '@/components/Icons';
+import type { ConnectionActionSubject, RuleActionStatus } from './ConnectionRowActions';
+import type { ConnectionDockDismiss } from '@/components/screens/connections/ConnectionDockCommands';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
+import { submitRuleRemoval } from '@/lib/use-rule-removal';
+import { ruleRemovalTargets, type RuleRemovalTarget } from '@/domain/rule-removal';
 /**
  * 移动端「连接」屏 —— 四合一入口（IA spec §1.1 第 7/8 行 + §2.3）。
  *
@@ -51,9 +59,9 @@ import { useDismissableLayer } from '../back-stack';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import { pageWindow } from '@/components/ListPager';
-import { useAppStore, useEffectiveConfig, useEffectiveRules } from '@/store/app-store';
+import { effectiveCollection, useAppStore, useEffectiveConfig, useEffectiveRules } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
-import { useStagingActive } from '@/store/use-staging-active';
+import { getStagingActive, useStagingActive } from '@/store/use-staging-active';
 import { useLogRedactStore } from '@/store/use-log-redact-store';
 import { editRoute } from '@/lib/staged-config';
 import { useConfirmTwice } from '@/lib/confirm-twice';
@@ -61,15 +69,13 @@ import { createTopicSubscription } from '@/lib/topic-subscription';
 import { iosMeasurementSession, isObservedIosVpn, matchesIosMeasurementEpoch } from '@/domain/actual-exit';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { redactSensitive, shouldRedactLogs } from '@/domain/privacy';
-import { ruleTypeNameKey, type RuleSubject } from '@/domain/rules';
+import { ruleConditions, ruleTypeNameKey, type RuleSubject } from '@/domain/rules';
 import {
-  analyzeRuleCoverage,
-  isShadowedTarget,
   ruleAppendTargets,
-  sortAppendTargets,
   type RuleAppendTarget,
 } from '@/components/dialogs/rule-append';
-import { closeMobileForm, openMobileForm } from '../forms/form-store';
+import { closeMobileForm, openMobileForm, useMobileFormStore } from '../forms/form-store';
+import { reserveSheetFocusReturn } from '../sheet-trigger';
 import {
   TOPOLOGY_OTHERS_KEY,
   type ConnectionsAggregate,
@@ -93,7 +99,6 @@ import {
   sortLabelKey,
   type BarVM,
   type ConnectionsViewProps,
-  type SheetGroup,
   type SheetItem,
   type SheetVM,
 } from './ConnectionsView';
@@ -140,9 +145,6 @@ const LEVEL_WEIGHT: Record<LogLevel, number> = {
   error: 3,
   fatal: 4,
 };
-const LEVEL_OPTIONS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error', 'fatal'];
-type LogSource = 'all' | 'sing-box' | 'app';
-const SOURCE_OPTIONS: readonly LogSource[] = ['all', 'sing-box', 'app'];
 
 let logSubscriptionSeq = 0;
 function nextLogSubscriptionId(): string {
@@ -180,21 +182,12 @@ function matchesLog(row: LogRow, threshold: number, source: LogSource, query: st
 /** 旧日志「归档 / 删除」的失败回显键（两颗都在「更多」面板里按下，故与屏级动作同档）。 */
 const LEGACY_WRITE_KEY = 'screen';
 
-/**
- * 打开哪张面板。`null` = 没有面板。
- *
- * `rule` / `pick` 是行动作那条链的第二、第三跳：行 → 「加入规则」（逐维两颗）→ 「加入已有规则」
- * 的规则选择器。桌面把这三层摆在同一个右键面板里（主体切换器 + 两颗菜单项 + 一个 `rule-pick`
- * 弹窗），触屏这边是同一条链的三张底部面板。
- */
+/** Screen command sheets and the connection row's single action sheet. */
+type OverflowSheet = 'overflow' | 'dock-overflow';
 type SheetKind =
-  | 'overflow'
+  | OverflowSheet | 'dock-sort'
   | 'sort'
-  | 'logFilter'
-  | 'export'
-  | { row: string }
-  | { rule: string }
-  | { pick: string; subject: RuleSubject };
+  | { row: string; launcher: HTMLButtonElement };
 
 export function MobileConnectionsScreen(): ReactElement {
   const exactRule = useExactRuleFilter((s) => s.exactRule);
@@ -221,10 +214,29 @@ export function MobileConnectionsScreen(): ReactElement {
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const redactLogs = useLogRedactStore((s) => s.redactLogs);
   const toggleRedactLogs = useLogRedactStore((s) => s.toggleRedactLogs);
-  const { armed, confirmTwice } = useConfirmTwice();
+  const { armed, confirmTwice, reset: resetConfirmation } = useConfirmTwice();
 
   const [segment, setSegment] = useState<ConnSegment>(exactRule === null ? 'overview' : 'active');
   const [sheet, setSheet] = useState<SheetKind | null>(null);
+  const [launchedRuleForm, setLaunchedRuleForm] = useState<string>();
+  const inPlaceRuleOpen = useMobileFormStore((state) =>
+    launchedRuleForm !== undefined && state.hasInstance(launchedRuleForm));
+  const dismissConnectionDock = useRef<ConnectionDockDismiss | null>(null);
+  const pendingDockDismiss = useRef<ConnectionDockDismiss | null>(null);
+  const finishSheetCommand = useCallback((run: () => void) => {
+    pendingDockDismiss.current = dismissConnectionDock.current;
+    dismissConnectionDock.current = null;
+    setSheet(null);
+    run();
+  }, []);
+  useLayoutEffect(() => {
+    if (sheet !== null) return;
+    // Let the child release its focus trap before returning to the dock
+    // launcher. A layout commit still collapses the dock before repaint.
+    const dismiss = pendingDockDismiss.current;
+    pendingDockDismiss.current = null;
+    dismiss?.();
+  }, [sheet]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   /* 展开的连接行是一个**模式态**，系统返回键先把它收起来 —— 登记点在下面 `visibleRows` 算出来之后，
      理由见那里。分段（概览/活动/已结束/日志）不吃返回：IA 里分段是屏内视图，不是栈，
@@ -703,11 +715,10 @@ export function MobileConnectionsScreen(): ReactElement {
     setFollow(false);
   }, []);
 
-  useEffect(() => {
-    if (segment === 'logs' && follow) scrollLogsToBottom();
-  }, [segment, logRows, follow, scrollLogsToBottom]);
-
   const hasLogRows = logRows.length > 0;
+  useEffect(() => {
+    if (segment === 'logs' && follow && hasLogRows) scrollLogsToBottom();
+  }, [segment, logRows, follow, hasLogRows, scrollLogsToBottom]);
   useEffect(() => {
     const view = logViewRef.current;
     if (segment !== 'logs' || !hasLogRows || !view) return;
@@ -814,6 +825,7 @@ export function MobileConnectionsScreen(): ReactElement {
 
   useEffect(() => {
     setSort(null);
+    dismissConnectionDock.current = null;
     setSheet(null);
     /* 换段即清失败回显：一条「关闭连接失败」挂在日志段的页头下面，指的是一颗现在看不见的按钮 ——
        那不是回显，是噪声。回显的寿命等于「用户还看得见那颗控件」。 */
@@ -984,28 +996,30 @@ export function MobileConnectionsScreen(): ReactElement {
       kind: 'confirm',
       payload: {
         title: trRef.current('logs.deleteLegacy'),
-        message: `${trRef.current('logs.legacyTitle')} ${trRef.current('logs.legacyBody', { size })}`,
+        message: trRef.current('logs.legacyDeleteConfirm', { size }),
         confirmLabel: trRef.current('common.delete'),
         danger: true,
         onConfirm: () => {
-          closeMobileForm(instanceId);
-          void runWrite(LEGACY_WRITE_KEY, 'logs.deleteLegacyFailed', async () => {
-            const res = await api.logs.deleteLegacy();
-            setLegacyLog((cur) => (cur === null ? cur : { ...cur, exists: false, bytes: 0 }));
-            if (res.deleted) toast.success(trRef.current('logs.deleteLegacyDone'));
-            return true;
+          finishSheetCommand(() => {
+            closeMobileForm(instanceId);
+            void runWrite(LEGACY_WRITE_KEY, 'logs.deleteLegacyFailed', async () => {
+              const res = await api.logs.deleteLegacy();
+              setLegacyLog((cur) => (cur === null ? cur : { ...cur, exists: false, bytes: 0 }));
+              if (res.deleted) toast.success(trRef.current('logs.deleteLegacyDone'));
+              return true;
+            });
           });
         },
       },
     });
-  }, [legacyLog, runWrite]);
+  }, [finishSheetCommand, legacyLog, runWrite]);
 
   /** 旧日志仍在时持续提醒；操作完成后由短 Toast 回执。 */
   const legacyNotice = useMemo((): { tone: 'warn'; text: string } | null => {
     if (legacyLog === null || !legacyLog.exists) return null;
     return {
       tone: 'warn',
-      text: `${tr('logs.legacyTitle')} ${tr('logs.legacyBody', { size: fmtBytes(legacyLog.bytes) })}`,
+      text: tr('logs.legacyNotice', { size: fmtBytes(legacyLog.bytes) }),
     };
   }, [legacyLog, tr]);
 
@@ -1036,7 +1050,7 @@ export function MobileConnectionsScreen(): ReactElement {
       const done = res.shared ? 'mobileActions.shareOpened' : 'logs.exportDiagDone';
       toast.success(trRef.current(done));
       return true;
-    }).finally(() => { exportInFlight.current = false; setExportBusy(null); });
+    }, 'toast').finally(() => { exportInFlight.current = false; setExportBusy(null); });
   }, [runWrite]);
 
   const onExportLogs = useCallback(() => {
@@ -1049,7 +1063,7 @@ export function MobileConnectionsScreen(): ReactElement {
       if (!res.success) return false;
       toast.success(trRef.current('logs.exportDone'));
       return true;
-    }).finally(() => { exportInFlight.current = false; setExportBusy(null); });
+    }, 'toast').finally(() => { exportInFlight.current = false; setExportBusy(null); });
   }, [runWrite]);
 
   const onCopyLogs = useCallback(() => {
@@ -1085,28 +1099,38 @@ export function MobileConnectionsScreen(): ReactElement {
     [runWrite],
   );
 
+  // The unified Operations sheet remains open while selecting Level and Source.
+  const levelWriteInFlight = useRef(false);
+  const [levelBusy, setLevelBusy] = useState(false);
   const onLevelChange = useCallback(
-    (next: LogLevel) => {
-      if (!diskConfig) return;
-      // 共用配置事务负责保存和运行核回执。
-      if (editRoute('logLevel', stagingEnabled) === 'staged') {
-        void submitEdit({
-          id: 'setting:logLevel',
-          kind: 'setting',
-          label: `${trRef.current('logs.currentLevel')} ${next}`,
-          entityPath: ['logLevel'],
-          nextValue: next,
+    async (next: LogLevel) => {
+      if (!diskConfig || diagnosticMode === true || next === displayLevel || levelWriteInFlight.current) return;
+      levelWriteInFlight.current = true;
+      setLevelBusy(true);
+      try {
+        // 共用配置事务负责保存和运行核回执。
+        if (editRoute('logLevel', stagingEnabled) === 'staged') {
+          await submitEdit({
+            id: 'setting:logLevel',
+            kind: 'setting',
+            label: `${trRef.current('logs.currentLevel')} ${next}`,
+            entityPath: ['logLevel'],
+            nextValue: next,
+          });
+          return;
+        }
+        await runWrite('screen', 'mobileConnections.logs.levelSaveFailed', async () => {
+          const canAnnounce = configWriteFeedback();
+          await saveConfig({ logLevel: next });
+          if (canAnnounce()) toast.success(trRef.current('home.pendingSavedLogLevel', { level: next.toUpperCase() }));
+          return true;
         });
-        return;
+      } finally {
+        levelWriteInFlight.current = false;
+        setLevelBusy(false);
       }
-      void runWrite('screen', 'mobileConnections.logs.levelSaveFailed', async () => {
-        const canAnnounce = configWriteFeedback();
-        await saveConfig({ logLevel: next });
-        if (canAnnounce()) toast.success(trRef.current('home.pendingSavedLogLevel', { level: next.toUpperCase() }));
-        return true;
-      });
     },
-    [diskConfig, stagingEnabled, submitEdit, saveConfig, runWrite],
+    [diskConfig, diagnosticMode, displayLevel, stagingEnabled, submitEdit, saveConfig, runWrite],
   );
 
   /* ═══════════ 把连接对象写进规则（桌面 `RuleSubjectMenuItems.tsx` 那两颗）═══════════ */
@@ -1125,37 +1149,54 @@ export function MobileConnectionsScreen(): ReactElement {
    * 复用的是它下面那整层纯函数。
    */
   const onAppendToRule = useCallback(
-    (subject: RuleSubject, target: RuleAppendTarget) => {
-      setSheet(null);
-      if (isObservedIosVpn(useAppStore.getState().proxyStatus)) return;
-      const { base, next, stagingNow: stagingEnabled } = prepareRuleAppend(target, subject);
-      if (!next) {
-        /* `null` = 无事可做 / 目标漂移 / 目标置灰。三种都不该走写腿，但**必须说话** ——
-           静默返回与「点了没反应」在用户那里是同一件事。 */
-        setWriteErrors((prev) => ({ ...prev, screen: trRef.current('rules.appendFail') }));
-        return;
-      }
+    async (subject: RuleSubject, target: RuleAppendTarget): Promise<RuleActionStatus> => {
+      const fail: RuleActionStatus = { kind: 'alert', text: trRef.current('rules.appendFail') };
+      const state = useAppStore.getState();
+      if (state.privacyMode || isObservedIosVpn(state.proxyStatus)) return fail;
+      const { base, next } = prepareRuleAppend(target, subject);
+      if (!next) return fail;
       const label = next.remarks?.trim() || trRef.current(ruleTypeNameKey(next.type));
-      // 暂存灰度的**唯一**闸门（与桌面 `RuleSubjectMenuItems` 同一个 `editRoute` + 同一个集合键）。
-      if (editRoute('trafficRules', stagingEnabled) === 'staged') {
-        void submitEdit({
-          id: `rule:${next.id}`,
-          kind: 'rule',
-          label: `${trRef.current('rules.editTitle')} ${label}`,
-          entityPath: ['trafficRules', next.id],
-          nextValue: next,
-        });
-        return;
-      }
-      void runWrite('screen', 'rules.appendFail', async () => {
+      const admission = { pending: false };
+      const ok = await runWrite('screen', 'rules.appendFail', async () => {
+        const stagingEnabled = getStagingActive();
+        if (editRoute('trafficRules', stagingEnabled) === 'staged') {
+          const outcome = await submitEdit({
+            id: `rule:${next.id}`,
+            kind: 'rule',
+            label: `${trRef.current('rules.editTitle')} ${label}`,
+            entityPath: ['trafficRules', next.id],
+            nextValue: next,
+          });
+          admission.pending = outcome === 'manual';
+          return outcome !== 'ignored';
+        }
         await api.rules.update(next, 'route', base);
-        /* 写后端即刷 store：`store.config` 只由 loadConfig/saveConfig 写，不刷则下一次打开这张
-           选择器看到的还是旧规则（后端广播是慢路径）。 */
         await loadConfig(true);
         return true;
       });
+      if (!ok) return fail;
+      return { kind: admission.pending ? 'staged' : 'added', text: admission.pending
+        ? trRef.current('home.pendingGroupStaged')
+        : trRef.current('rules.appendedBadge') };
     },
-    [rules, stagingEnabled, submitEdit, runWrite, loadConfig],
+    [submitEdit, runWrite, loadConfig],
+  );
+
+  const onRemoveFromRule = useCallback(
+    async (subject: RuleSubject, target: RuleRemovalTarget, label: string): Promise<RuleActionStatus> => {
+      const result = await submitRuleRemoval(target, subject, label);
+      if (result.kind === 'blocked') return {
+        kind: 'alert', text: trRef.current(result.reason === 'lastValue' ? 'rules.removeLastValue' : 'rules.removeRuleConflict'),
+      };
+      if (result.kind === 'failed' || (result.kind === 'staged' && result.disposition === 'ignored')) {
+        return { kind: 'alert', text: trRef.current('rules.removeFromRuleFail') };
+      }
+      const pending = result.kind === 'staged' && result.disposition === 'manual';
+      return { kind: pending ? 'staged' : 'removed', text: pending
+        ? trRef.current('home.pendingGroupStaged')
+        : trRef.current('rules.removeFromRuleDone', { value: subject.value, rule: label }) };
+    },
+    [],
   );
 
   /* ═══════════ 面板（屏头溢出 / 行菜单 / 排序 / 日志筛选 / 导出 / 规则）═══════════ */
@@ -1169,7 +1210,7 @@ export function MobileConnectionsScreen(): ReactElement {
           label: paused ? tr('connections.resume') : tr('connections.pause'),
           // 桌面把「暂停到底冻的是什么」留给了实现注释；触屏这边它是常驻的第二行。
           description: tr('mobileConnections.pauseNote'),
-          onSelect: () => setPaused((p) => !p),
+          onSelect: () => finishSheetCommand(() => setPaused((p) => !p)),
         },
         {
           id: 'sort',
@@ -1189,7 +1230,7 @@ export function MobileConnectionsScreen(): ReactElement {
           confirming: armed === CLOSE_FILTERED_KEY,
           // 桌面只在「搜索命中非空」时才显示这颗；这里在场并置灰 + 给理由（IA §3.3 第 2 条）。
           disabled: readOnly || (query === '' && exactRule === null) || filteredRows.length === 0,
-          onSelect: () => confirmTwice(CLOSE_FILTERED_KEY, onCloseFiltered),
+          onSelect: () => confirmTwice(CLOSE_FILTERED_KEY, () => finishSheetCommand(onCloseFiltered)),
         },
         {
           id: 'close-all',
@@ -1198,7 +1239,7 @@ export function MobileConnectionsScreen(): ReactElement {
           danger: true,
           confirming: armed === CLOSE_ALL_KEY,
           disabled: readOnly || activeRows.length === 0,
-          onSelect: () => confirmTwice(CLOSE_ALL_KEY, onCloseAll),
+          onSelect: () => confirmTwice(CLOSE_ALL_KEY, () => finishSheetCommand(onCloseAll)),
         },
       ];
       return items;
@@ -1223,142 +1264,124 @@ export function MobileConnectionsScreen(): ReactElement {
           danger: true,
           confirming: armed === CLEAR_CLOSED_KEY,
           disabled: readOnly || closedRows.length === 0,
-          onSelect: () => confirmTwice(CLEAR_CLOSED_KEY, onClearClosed),
+          onSelect: () => confirmTwice(CLEAR_CLOSED_KEY, () => finishSheetCommand(onClearClosed)),
         },
       ];
     }
-    return [
-      {
-        id: 'filter',
-        label: tr('mobileConnections.logs.filter'),
-        description: tr('mobileConnections.logs.filterSummary'),
-        submenu: true,
-        onSelect: () => setSheet('logFilter'),
-      },
-      {
-        id: 'diagnostic',
-        label: tr('logs.diagnosticMode'),
-        description:
-          diagnosticMode === true ? tr('logs.diagnosticTipOn') : tr('logs.diagnosticTipOff'),
-        selected: diagnosticMode === true,
-        disabled: diagnosticMode === null || diagnosticBusy,
-        onSelect: onToggleDiagnostic,
-      },
-      {
-        id: 'redact',
-        label: tr('logs.redact'),
-        description: tr('logs.redactTip'),
-        selected: shouldRedactLogs(privacyMode, redactLogs),
-        // 隐私锁开着时恒脱敏，这颗开关改不动它 —— 置灰并说清楚，而不是让它看起来能关。
-        disabled: privacyMode,
-        onSelect: toggleRedactLogs,
-      },
-      {
-        id: 'follow',
-        label: tr('logs.follow'),
-        description: follow ? tr('logs.followTipOn') : tr('logs.followTipOff'),
-        selected: follow,
-        onSelect: () => (follow ? pauseFollow() : resumeFollow()),
-      },
-      {
-        id: 'copy',
-        label: tr('mobileActions.copyLogs'),
-        description: tr('logs.copyTip'),
-        disabled: visibleLogs.length === 0 || copyBusy,
-        busy: copyBusy,
-        onSelect: onCopyLogs,
-      },
-      {
-        id: 'export',
-        label: tr('mobileActions.exportOptions'),
-        submenu: true,
-        description: tr('mobileActions.exportHint'),
-        onSelect: () => {
-          setSheet('export');
-        },
-      },
-      'separator',
-      {
-        id: 'clear',
-        label: armed === LOGS_CLEAR_KEY ? tr('logs.clearConfirm') : tr('logs.clear'),
-        description: tr('logs.clearTip'),
-        danger: true,
-        confirming: armed === LOGS_CLEAR_KEY,
-        disabled: logs.length === 0 && pendingCount === 0 && visibleLogs.length === 0,
-        onSelect: () => confirmTwice(LOGS_CLEAR_KEY, onClearLogs),
-      },
-      /* ── W26 前遗留的无界 `singbox.log`：**有这个文件才有这两行** ──────────────────
-         桌面把它们摆在提示块里的一行工具栏上；这里进「更多」（IA §2.3：破坏性动作不摆成工具栏）。
-         条件与桌面同源（`legacyInfo().exists`）—— 没有那个文件时两端都一行不画，
-         那不是「移动端少了两颗按钮」，是「没有可归档 / 可删除的对象」。 */
-      ...(legacyLog?.exists === true
-        ? ([
-            'separator',
-            {
-              id: 'archive-legacy',
-              label: tr('logs.archiveLegacy'),
-              /* 归档要**目标所在的目录**（同目录临时文件 + `sync_all` + `rename` 提交，见
-                 `logs.rs#archive_legacy_log`），而 SAF 交回的 content URI 上没有目录这个概念 ⇒
-                 后端对 URI 目标**显式报错**（不假装成功、也不假装取消），红字走 `runWrite`。
-                 这一行如实写出它要的是什么，用户才知道该往哪儿存。 */
-              description: tr('logs.legacyTitle'),
-              onSelect: onArchiveLegacy,
-            },
-            {
-              id: 'delete-legacy',
-              label: tr('logs.deleteLegacy'),
-              description: tr('logs.legacyBody', { size: fmtBytes(legacyLog.bytes) }),
-              danger: true,
-              onSelect: onDeleteLegacy,
-            },
-          ] as Array<SheetItem | 'separator'>)
-        : []),
-    ];
+    return [{ id: 'logs-actions', label: tr('mobileConnections.actions') }];
   }, [
-    legacyLog,
-    onArchiveLegacy,
-    onDeleteLegacy,
-    segment,
-    paused,
-    armed,
-    query,
-    filteredRows.length,
-    activeRows.length,
-    closedRows.length,
-    diagnosticBusy,
-    diagnosticMode,
-    privacyMode,
-    readOnly,
-    redactLogs,
-    follow,
-    logs.length,
-    pendingCount,
-    visibleLogs.length,
-    tr,
-    confirmTwice,
-    onCloseFiltered,
-    onCloseAll,
-    onClearClosed,
-    onClearLogs,
-    onToggleDiagnostic,
-    onCopyLogs,
-    copyBusy,
-    toggleRedactLogs,
-    pauseFollow,
-    resumeFollow,
+    segment, paused, armed, query, exactRule, filteredRows.length, activeRows.length, closedRows.length,
+    readOnly, tr, confirmTwice, finishSheetCommand, onCloseFiltered, onCloseAll, onClearClosed,
   ]);
 
   const sheetVM = useMemo((): SheetVM | null => {
     if (sheet === null) return null;
     const screenError = writeErrors['screen'];
-    if (sheet === 'overflow') {
+    if (sheet === 'overflow' || sheet === 'dock-overflow') {
+      if (segment === 'logs') {
+        return {
+          title: tr('mobileConnections.actions'),
+          resetKey: 'log-actions',
+          items: [],
+          error: screenError,
+          initialFocus: '[data-log-actions] [role="tab"][aria-selected="true"]',
+          content: (
+            <LogActions
+              t={tr}
+              level={displayLevel}
+              source={logSource}
+              levelBusy={levelBusy}
+              levelDisabled={!diskConfig || diagnosticMode === true}
+              levelHint={levelBusy ? tr('common.saving')
+                : !diskConfig ? tr('common.loading')
+                  : diagnosticMode === true ? tr('logs.diagnosticTipOn') : tr('logs.levelCaption')}
+              onLevel={(next) => { void onLevelChange(next); }}
+              onSource={setLogSource}
+              follow={{
+                id: 'follow', label: tr('logs.follow'),
+                description: follow ? tr('logs.followTipOn') : tr('logs.followTipOff'),
+                selected: follow, icon: <LogActionIcon kind="follow" aria-hidden="true" />,
+                onSelect: follow ? pauseFollow : resumeFollow,
+              }}
+              diagnostics={[
+                {
+                  id: 'diagnostic', label: tr('logs.diagnosticMode'), selected: diagnosticMode === true,
+                  description: diagnosticMode === null ? tr('common.loading')
+                    : tr(diagnosticMode ? 'logs.diagnosticTipOn' : 'logs.diagnosticTipOff'),
+                  disabled: diagnosticMode === null || diagnosticBusy, busy: diagnosticBusy,
+                  icon: <LogActionIcon kind="diagnostic" aria-hidden="true" />,
+                  onSelect: onToggleDiagnostic,
+                },
+                {
+                  id: 'redact', label: tr('logs.redact'),
+                  description: privacyMode ? tr('logs.privacyNote') : tr('logs.redactTip'),
+                  selected: shouldRedactLogs(privacyMode, redactLogs), disabled: privacyMode,
+                  icon: <LogActionIcon kind="redact" aria-hidden="true" />,
+                  onSelect: toggleRedactLogs,
+                },
+              ]}
+              outputStatus={exportBusy ? tr('mobileActions.preparing') : undefined}
+              output={[
+                {
+                  id: 'copy', label: tr('mobileActions.copyLogs'),
+                  description: tr(visibleLogs.length === 0 ? 'mobileConnections.logs.emptyTitle' : 'logs.copyTip'),
+                  disabled: visibleLogs.length === 0 || copyBusy, busy: copyBusy,
+                  icon: <LogActionIcon kind="copy" aria-hidden="true" />,
+                  onSelect: () => finishSheetCommand(onCopyLogs),
+                },
+                // Both original paths still open the native file picker; the
+                // Android SAF URI write is still handled by picked_file.rs.
+                {
+                  id: 'export-report', label: tr('mobileActions.report'),
+                  description: tr('mobileActions.reportHint'),
+                  disabled: exportBusy !== null, busy: exportBusy === 'report',
+                  icon: <LogActionIcon kind="export" aria-hidden="true" />,
+                  onSelect: () => finishSheetCommand(onExportReport),
+                },
+                {
+                  id: 'export-logs', label: tr('mobileActions.saveLogs'),
+                  description: tr('logs.exportLogsOnlyDesc'),
+                  disabled: exportBusy !== null, busy: exportBusy === 'logs',
+                  icon: <NavLogsIcon aria-hidden="true" />,
+                  onSelect: () => finishSheetCommand(onExportLogs),
+                },
+              ]}
+              clear={{
+                id: 'clear', label: tr(armed === LOGS_CLEAR_KEY ? 'logs.clearConfirm' : 'logs.clear'),
+                description: tr('logs.clearTip'), danger: true, confirming: armed === LOGS_CLEAR_KEY,
+                disabled: logs.length === 0 && pendingCount === 0 && visibleLogs.length === 0,
+                icon: <LogActionIcon kind="clear" aria-hidden="true" />,
+                onSelect: () => confirmTwice(LOGS_CLEAR_KEY, () => finishSheetCommand(onClearLogs)),
+              }}
+              legacy={legacyLog?.exists === true ? [
+                {
+                  id: 'archive-legacy', label: tr('logs.archiveLegacy'), description: tr('logs.legacyTitle'),
+                  icon: <ResourceDownloadIcon aria-hidden="true" />,
+                  onSelect: () => finishSheetCommand(onArchiveLegacy),
+                },
+                {
+                  id: 'delete-legacy', label: tr('logs.deleteLegacy'), danger: true,
+                  icon: <LogActionIcon kind="legacy-delete" aria-hidden="true" />,
+                  onSelect: () => finishSheetCommand(onDeleteLegacy),
+                },
+              ] : []}
+            />
+          ),
+        };
+      }
       return {
-        title: tr('mobileConnections.more'),
-        items: overflowItems,
+        title: tr(sheet === 'dock-overflow' ? 'mobileConnections.actions' : 'mobileConnections.more'),
+        items: sheet === 'dock-overflow'
+          ? overflowItems.filter((item, index) => {
+              if (item !== 'separator') return item.id !== 'sort';
+              const previous = overflowItems[index - 1];
+              return previous !== undefined && previous !== 'separator' && previous.id !== 'sort';
+            })
+          : overflowItems,
         error: screenError,
       };
     }
-    if (sheet === 'sort') {
+    if (sheet === 'sort' || sheet === 'dock-sort') {
       const keys = segment === 'closed' ? CLOSED_SORT_KEYS : ACTIVE_SORT_KEYS;
       return {
         title: tr('mobileConnections.sort'),
@@ -1371,230 +1394,120 @@ export function MobileConnectionsScreen(): ReactElement {
               ? tr(sort.dir > 0 ? 'mobileConnections.sortAsc' : 'mobileConnections.sortDesc')
               : undefined,
           selected: sort?.key === key,
-          onSelect: () => setSort((cur) => cycleSortState(cur, key)),
+          onSelect: () => finishSheetCommand(() => setSort((cur) => cycleSortState(cur, key))),
         })),
-      };
-    }
-    if (sheet === 'logFilter') {
-      return {
-        title: tr('mobileConnections.logs.filter'),
-        body: tr('logs.levelCaption'),
-        error: screenError,
-        items: [
-          ...LEVEL_OPTIONS.map((opt): SheetItem => ({
-            id: `level-${opt}`,
-            label: `${tr('logs.currentLevel')} · ${opt.toUpperCase()}`,
-            selected: displayLevel === opt,
-            disabled: diagnosticMode === true,
-            // 置灰必须带理由（IA §3.3 第 2 条）：诊断模式把本页门槛钉在 DEBUG，
-            // 不说出来的话这五行看起来就是「坏了」。
-            description: diagnosticMode === true ? tr('logs.diagnosticTipOn') : undefined,
-            onSelect: () => onLevelChange(opt),
-          })),
-          'separator',
-          ...SOURCE_OPTIONS.map((opt): SheetItem => ({
-            id: `source-${opt}`,
-            label:
-              opt === 'all'
-                ? `${tr('logs.sourceLabel')} · ${tr('common.all')}`
-                : opt === 'app'
-                  ? `${tr('logs.sourceLabel')} · ${tr('logs.sourceApp')}`
-                  : `${tr('logs.sourceLabel')} · sing-box`,
-            selected: logSource === opt,
-            onSelect: () => setLogSource(opt),
-          })),
-        ],
-      };
-    }
-    if (sheet === 'export') {
-      /* IA §4.15：两种导出都保留（它们回答不同的问题），载体是平台的原生对话框。
-         桌面日志工具栏上那颗「日志目录」在 Android 上**没有对应物**（应用私有内部存储没有任何
-         DocumentsProvider 暴露它，本应用能把私有文件交出去的两条路都是单个文件）。
-
-         🔴 **平台对象：是文件保存器，不是分享面板。** Android 上后端走的
-         `app.dialog().file().save_file(...)`（`src-tauri/src/commands/misc/logs.rs`，
-         与桌面同一行代码）落到 tauri-plugin-dialog 的 `DialogPlugin.kt:204 saveFileDialog`，
-         发的是 `Intent.ACTION_CREATE_DOCUMENT`；share sheet（`ACTION_SEND`）全程没出现过。
-
-         🔴 **W-18 起两颗按钮是真的接上了**（上一版是禁用 + 理由）。当时的缺口在 Rust 侧：
-         `logs.rs` 的 `into_path().ok()` 对 SAF 返的 `FilePath::Url(content://…)` 恒 Err ⇒
-         被当成「用户取消」静默失败。现在那两条腿按目标形态分派（`commands/picked_file.rs`），
-         content URI 经 `tauri-plugin-fs` 的 fd 写出去，桌面仍走 `std::fs`。 */
-      return {
-        title: tr('mobileActions.chooseExport'),
-        body: tr('mobileActions.exportHint'),
-        status: exportBusy ? tr('mobileActions.preparing') : undefined,
-        error: writeErrors['export:report'] ?? writeErrors['export:logs'],
-        items: [
-          {
-            id: 'export-report',
-            label: tr('mobileActions.report'),
-            disabled: exportBusy !== null,
-            busy: exportBusy === 'report',
-            description: tr('mobileActions.reportHint'),
-            onSelect: onExportReport,
-          },
-          {
-            id: 'export-logs',
-            label: tr('mobileActions.saveLogs'),
-            disabled: exportBusy !== null,
-            busy: exportBusy === 'logs',
-            description: tr('logs.exportLogsOnlyDesc'),
-            onSelect: onExportLogs,
-          },
-        ],
-      };
-    }
-    /* ── 「加入规则」那一层（桌面 `RuleSubjectMenuItems` 的两颗菜单项）───────────────
-       桌面一次只对**当前选中的那一维**出这两颗（右键面板里另有一个主体切换器）；这里逐维各铺
-       一组，理由同「复制主体」那一排：触屏没有「先选维再点动作」这一跳。 */
-    if (typeof sheet === 'object' && 'rule' in sheet) {
-      const ruleRow = listRows.find((r) => r.id === sheet.rule);
-      if (!ruleRow) return null;
-      const items: Array<SheetItem | 'separator'> = [];
-      for (const [i, subject] of subjectsOf(ruleRow).entries()) {
-        if (i > 0) items.push('separator');
-        const coverage = analyzeRuleCoverage(rules, subject);
-        const covering = coverage.firstId
-          ? (rules.find((rule) => rule.id === coverage.firstId) ?? null)
-          : null;
-        const subjectName = tr(`connections.ruleSubjects.${subject.kind}`);
-        /* 顺序随「这个对象已经被某条规则盖住了没有」翻转 —— 逐字同桌面
-           `RuleSubjectMenuItems` 的 `covering ? [pickExisting, createNew] : [createNew, pickExisting]`：
-           已经有规则盖住它时，「加进那一条」远比「再建一条更靠后的」更可能是用户想要的。 */
-        const createNew: SheetItem = {
-          id: `rule-new-${subject.kind}`,
-          label: `${tr('rules.addNew')} · ${subjectName}`,
-          description: subject.value,
-          onSelect: () => {
-            setSheet(null);
-            openMobileForm({ kind: 'rule', preset: { type: subject.type, value: subject.value } });
-          },
-        };
-        const pickExisting: SheetItem = {
-          id: `rule-existing-${subject.kind}`,
-          label: `${tr('rules.addExisting')} · ${subjectName}`,
-          description: covering
-            ? tr('rules.subjectAlreadyInRule', { value: subject.value })
-            : subject.value,
-          submenu: true,
-          onSelect: () => setSheet({ pick: ruleRow.id, subject }),
-        };
-        items.push(...(covering ? [pickExisting, createNew] : [createNew, pickExisting]));
-      }
-      return {
-        title: tr('mobileConnections.addRule'),
-        body: ruleRow.host || ruleRow.dest || ruleRow.id,
-        items,
-        error: screenError,
-      };
-    }
-    /* ── 「加入已有规则」的规则选择器（桌面 `RulePickDialog`）──────────────────────
-       判据全部来自 `rule-append.ts`：`ruleAppendTargets` 列出**每一条**规则的追加目标，
-       `sortAppendTargets` 定序（可追加 → 已包含 → 其余），`isShadowedTarget` 给优先级提示。 */
-    if (typeof sheet === 'object' && 'pick' in sheet) {
-      const subject = sheet.subject;
-      const targets = sortAppendTargets(ruleAppendTargets(rules, subject));
-      const coverage = analyzeRuleCoverage(rules, subject);
-      const toItem = (target: RuleAppendTarget): SheetItem => {
-        const ruleName = tr(ruleTypeNameKey(target.ruleType));
-        const typeName = tr(ruleTypeNameKey(target.type));
-        /* 无备注时的行名：没有目标条件的行（新开腿 / 置灰行）第二行放的是动作或原因，
-           规则身份必须挪到第一行来（逐字同桌面 `RulePickDialog#identity`）。 */
-        const identity =
-          target.condIndex < 0 && target.ruleValues.length > 0
-            ? `${ruleName}: ${target.ruleValues.join(', ')}`
-            : ruleName;
-        const why =
-          target.block === 'andMode'
-            ? tr('rules.pickWhyAnd')
-            : target.block === 'valueUnfit'
-              ? tr('rules.pickWhyUnfit', { value: subject.value, type: tr(ruleTypeNameKey(subject.type)) })
-              : target.block === 'contains'
-                ? tr('rules.subjectAlreadyInRule', { value: subject.value })
-                : null;
-        /* 遮蔽提示只对**可追加**的项有意义（置灰项本来就点不下去，再挂一个「前面可能先命中」是噪音），
-           且它**只是提示**：客户端启发式，权威匹配在内核 ⇒ 不据此禁用本项。 */
-        const shadowed = target.block === null && isShadowedTarget(coverage, target);
-        const detail =
-          why ??
-          (target.condIndex < 0
-            ? tr('rules.pickNewCond', { type: typeName })
-            : target.values.length > 0
-              ? `${typeName}: ${target.values.join(', ')}`
-              : typeName);
-        const tags = [
-          ...(target.enabled ? [] : [tr('rules.pickDisabledTag')]),
-          ...(shadowed ? [tr('rules.pickShadowTag')] : []),
-        ];
-        return {
-          id: `pick-${target.ruleId}#${target.condIndex}`,
-          label: target.remarks || identity,
-          description: tags.length > 0 ? `${detail} · ${tags.join(' · ')}` : detail,
-          disabled: target.block !== null,
-          onSelect: () => onAppendToRule(subject, target),
-        };
-      };
-      const appendable = targets.filter((target) => target.block === null);
-      const blocked = targets.filter((target) => target.block !== null);
-      return {
-        title: tr('rules.pickTitle'),
-        body:
-          targets.length === 0
-            ? tr('rules.pickEmpty')
-            : tr('rules.pickHint', {
-                value: subject.value,
-                type: tr(ruleTypeNameKey(subject.type)),
-              }),
-        resetKey: `pick:${sheet.pick}:${subject.kind}`,
-        items: [],
-        /* 可追加的那一组**不带 id ⇒ 恒展开**（主路径不许被折进去）；点不下去的那一组带 id ⇒
-           可折叠、默认折起，组头上的计数是「还有多少条、为什么点不了」的入口。
-           这正是桌面 `Csel` 那个可折叠组头在触屏上的对应物。 */
-        groups: [
-          ...(appendable.length > 0
-            ? [{ label: tr('mobileConnections.rules.canAppend'), items: appendable.map(toItem) }]
-            : []),
-          ...(blocked.length > 0
-            ? [
-                {
-                  id: 'blocked',
-                  label: tr('mobileConnections.rules.cannotAppend'),
-                  items: blocked.map(toItem),
-                },
-              ]
-            : []),
-        ] satisfies SheetGroup[],
-        error: screenError,
       };
     }
     const row = listRows.find((r) => r.id === sheet.row);
     if (!row) return null;
-    const subjects = subjectsOf(row);
-    const items: Array<SheetItem | 'separator'> = subjects.map((subject) => ({
-      id: `copy-${subject.kind}`,
-      label: tr('connections.copySubject', {
-        type: tr(`connections.ruleSubjects.${subject.kind}`),
-      }),
-      description: subject.detail || subject.value,
-      disabled: copyBusy,
-      busy: copyBusy,
-      onSelect: () => onCopyText(`row:${row.id}`, subject.value),
-    }));
-    if (!readOnly) items.push({
-      id: 'add-rule',
-      label: tr('mobileConnections.addRule'),
-      // 逐维两颗（新建 / 加入已有）在下一层，理由见那一支的注释。
-      description: subjects.map((subject) => subject.value).join(' · '),
-      submenu: true,
-      onSelect: () => setSheet({ rule: row.id }),
+    const reserveConnectionEditorReturn = () => {
+      const { launcher } = sheet;
+      // The connection may end while editing. Keep the current segment as a
+      // fallback without resetting its list or scroll position.
+      const selectedTab = launcher.closest('[data-conn-scope]')?.querySelector<HTMLElement>(
+        '.mc-filter-row [role="tab"][aria-selected="true"]',
+      );
+      reserveSheetFocusReturn(launcher, selectedTab ?? undefined);
+    };
+    const subjects: ConnectionActionSubject[] = subjectsOf(row).map((subject) => {
+      const label = tr(`connections.ruleSubjects.${subject.kind}`);
+      const saved = diskConfig?.trafficRules;
+      const exactByRule = new Map<string, RuleRemovalTarget[]>();
+      const pendingRemovals = new Map<string, RuleRemovalTarget>();
+      const ruleIds = new Set(rules.map(rule => rule.id));
+      if (!readOnly) {
+        for (const target of ruleRemovalTargets(rules, subject)) {
+          const group = exactByRule.get(target.ruleId) ?? [];
+          group.push(target);
+          exactByRule.set(target.ruleId, group);
+        }
+        // Effective config includes local drafts; disk still contains the
+        // subject until a manually staged removal is accepted.
+        for (const target of ruleRemovalTargets(saved ?? [], subject)) {
+          if (ruleIds.has(target.ruleId) && !exactByRule.has(target.ruleId)) pendingRemovals.set(target.ruleId, target);
+        }
+      }
+      const existingOnDisk = saved && new Set(ruleAppendTargets(saved, subject)
+        .filter((target) => target.block === 'contains').map((target) => `${target.ruleId}#${target.condIndex}`));
+      const targets = readOnly ? [] : ruleAppendTargets(rules, subject).map((target) => {
+        // A newly added condition uses its eventual index, so admission
+        // replaces the action in the same row even when `condIndex` starts at -1.
+        const index = target.condIndex < 0 && target.block === null
+          ? ruleConditions(target.snapshot).filter(Boolean).length : target.condIndex;
+        return {
+          id: `${target.ruleId}#${index}`,
+          ruleId: target.ruleId,
+          snapshot: JSON.stringify(target.snapshot),
+          label: target.remarks?.trim() || tr(ruleTypeNameKey(target.ruleType)),
+          description: '',
+          search: target.search,
+          disabled: target.block !== null || pendingRemovals.has(target.ruleId),
+          containsStatus: pendingRemovals.has(target.ruleId) ? 'staged' as const
+            : target.block === 'contains' && existingOnDisk
+              ? existingOnDisk.has(`${target.ruleId}#${target.condIndex}`) ? 'added' as const : 'staged' as const
+              : undefined,
+          onConfirm: () => onAppendToRule(subject, target),
+        };
+      });
+      return {
+        id: subject.kind,
+        label,
+        value: subject.value,
+        copyLabel: tr('connections.copySubject', { type: label }),
+        onCopy: () => onCopyText(`row:${row.id}`, subject.value),
+        onNewRule: readOnly ? undefined : () => {
+          const state = useAppStore.getState();
+          if (state.privacyMode || isObservedIosVpn(state.proxyStatus)) return;
+          reserveConnectionEditorReturn();
+          setSheet(null);
+          setLaunchedRuleForm(openMobileForm({
+            kind: 'rule', preset: { type: subject.type, value: subject.value }, initialPlane: 'route',
+          }));
+        },
+        targets,
+        removalTargets: readOnly ? [] : rules.flatMap(rule => {
+          const exact = exactByRule.get(rule.id);
+          const pending = pendingRemovals.get(rule.id);
+          const target = exact?.[0] ?? pending;
+          if (!target) return [];
+          const multiple = (exact?.length ?? 0) > 1;
+          const needsEditor = multiple || target.block === 'lastValue';
+          const label = rule.remarks?.trim() || tr(ruleTypeNameKey(target.type));
+          return [{
+            id: `remove:${rule.id}`,
+            ruleId: rule.id,
+            snapshot: target.snapshot,
+            label,
+            description: pending ? '' : multiple ? tr('rules.removeMultipleMatches')
+              : target.block === 'lastValue' ? tr('rules.removeLastValue') : '',
+            search: [label],
+            disabled: false,
+            ...(pending ? { removalPending: true } : needsEditor ? {
+              onEdit: () => {
+                const state = useAppStore.getState();
+                if (state.privacyMode || isObservedIosVpn(state.proxyStatus)) return false;
+                const current = effectiveCollection('trafficRules', state.rules, useStagedConfigStore.getState().entries);
+                const matches = ruleRemovalTargets(current, subject).filter(next => next.ruleId === target.ruleId);
+                if (matches[0]?.snapshot !== target.snapshot ||
+                    (multiple ? matches.length <= 1 : matches[0].block !== 'lastValue')) return false;
+                reserveConnectionEditorReturn();
+                setSheet(null);
+                openMobileForm({ kind: 'rule', ruleId: target.ruleId, initialPlane: 'route' });
+                return true;
+              },
+            } : { onConfirm: () => onRemoveFromRule(subject, target, label) }),
+          }];
+        }),
+      };
     });
+    const items: Array<SheetItem | 'separator'> = [];
     if (segment === 'active' && !readOnly) {
-      items.push('separator');
+      if (subjects.length > 0) items.push('separator');
       items.push({
         id: 'close',
         label: tr('connections.close'),
         danger: true,
+        icon: <PowerOutlineIcon />,
         onSelect: () => {
           setSheet(null);
           onCloseRow(row.id);
@@ -1602,9 +1515,29 @@ export function MobileConnectionsScreen(): ReactElement {
       });
     }
     return {
-      title: row.host || row.dest || row.id,
-      body: `${row.rule} › ${row.chain}`,
+      title: tr('mobileConnections.actions'),
+      resetKey: `connection-actions:${row.id}`,
       items,
+      connectionActions: {
+        subjects, copyBusy,
+        subjectLabel: tr('connections.ruleSubject'),
+        rulesLabel: tr('mobileConnections.addRule'),
+        createLabel: tr('rules.addNew'),
+        existingLabel: tr('rules.pickTitle'),
+        unavailableLabel: tr('mobileConnections.rules.cannotAppend'),
+        emptyLabel: tr('rules.pickEmpty'),
+        searchLabel: tr('rules.pickSearchPh'),
+        noMatchLabel: tr('rules.pickNoMatch'),
+        confirmLabel: tr('common.add'),
+        addedLabel: tr('rules.appendedBadge'),
+        stagedLabel: tr('home.stagedOnlyBadge'),
+        removeLabel: tr('rules.removeFromRule'),
+        removeTargetsLabel: tr('rules.removableMatches'),
+        removeEmptyLabel: tr('rules.removeRuleEmpty'),
+        removeConfirmLabel: tr('rules.removeValueAction'),
+        editRuleLabel: tr('rules.editTitle'),
+        ruleChangedLabel: tr('rules.removeRuleConflict'),
+      },
       error: writeErrors[`row:${row.id}`],
     };
   }, [
@@ -1612,14 +1545,16 @@ export function MobileConnectionsScreen(): ReactElement {
     segment,
     sort,
     overflowItems,
+    finishSheetCommand,
+    diskConfig,
     listRows,
     readOnly,
     rules,
     writeErrors,
-    displayLevel,
-    diagnosticMode,
-    logSource,
-    exportBusy,
+    displayLevel, diagnosticMode, diagnosticBusy, logSource, exportBusy, levelBusy, diskConfig,
+    follow, pauseFollow, resumeFollow, privacyMode, redactLogs, toggleRedactLogs, onToggleDiagnostic,
+    armed, confirmTwice, logs.length, pendingCount, visibleLogs.length, onClearLogs, onCopyLogs,
+    legacyLog, onArchiveLegacy, onDeleteLegacy,
     tr,
     onLevelChange,
     onCopyText,
@@ -1628,6 +1563,7 @@ export function MobileConnectionsScreen(): ReactElement {
     onExportReport,
     onExportLogs,
     onAppendToRule,
+    onRemoveFromRule,
   ]);
 
   const rowErrors = useMemo(() => {
@@ -1659,7 +1595,14 @@ export function MobileConnectionsScreen(): ReactElement {
       onClearExactRule={() => setExactRule(null)}
       onSearch={onSearchChange}
       overflow={overflowItems}
-      onOverflow={() => setSheet('overflow')}
+      onOverflow={(fromDock, dismiss) => {
+        dismissConnectionDock.current = dismiss ?? null;
+        setSheet(fromDock ? 'dock-overflow' : 'overflow');
+      }}
+      onDockSort={(dismiss) => {
+        dismissConnectionDock.current = dismiss;
+        setSheet('dock-sort');
+      }}
       privacy={privacyMode}
       aggregateLoaded={aggregate !== null}
       topN={topN}
@@ -1678,7 +1621,7 @@ export function MobileConnectionsScreen(): ReactElement {
       onToggleRow={(id) => {
         if (!privacyMode) setExpandedId((cur) => (cur === id ? null : id));
       }}
-      onRowMenu={(id) => setSheet({ row: id })}
+      onRowMenu={(id, launcher) => setSheet({ row: id, launcher })}
       onCloseRow={readOnly ? undefined : onCloseRow}
       sort={sort}
       paused={paused}
@@ -1705,13 +1648,14 @@ export function MobileConnectionsScreen(): ReactElement {
       writeError={writeErrors['screen']}
       rowErrors={rowErrors}
       sheet={sheetVM}
+      inPlaceRuleOpen={inPlaceRuleOpen}
       nativeSheetClose
-      onCloseSheet={() => setSheet(null)}
-      onBackSheet={sheet === null || sheet === 'overflow' || (typeof sheet === 'object' && 'row' in sheet) ? undefined : () => {
-        if (typeof sheet === 'object' && 'pick' in sheet) setSheet({ rule: sheet.pick });
-        else if (typeof sheet === 'object' && 'rule' in sheet) setSheet({ row: sheet.rule });
-        else setSheet('overflow');
+      onCloseSheet={() => {
+        dismissConnectionDock.current = null;
+        if (sheet === 'overflow' || sheet === 'dock-overflow') resetConfirmation();
+        setSheet(null);
       }}
+      onBackSheet={sheet === 'sort' ? () => setSheet('overflow') : undefined}
     />
   );
 }

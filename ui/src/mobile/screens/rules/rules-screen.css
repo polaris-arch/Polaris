@@ -37,26 +37,6 @@
   min-width: 0;
 }
 
-/*
- * 屏头与分段条共用一个吸顶块。IA §2.2「Fixed / sticky」：屏头固定，分段条吸在它下面
- * （它是**范围指示器** —— 分段标签滚走后，下面的内容读不出属于哪一段）。
- *
- * 负外边距把它撑回 `.m-page` 的页边距之外：不撑的话，吸顶时内容会从左右两条缝里穿过去。
- * 左右各自还原一份横向安全区（横屏刘海在侧边，`.m-page` 那两条 padding 就是这么算的）。
- */
-.mr-top {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: hsl(var(--bg));
-  margin-top: calc(-1 * var(--sp-3)); /* 抵消 .m-page 的 padding-top，贴住滚动区顶边 */
-  margin-left: calc(-1 * (var(--page-inset) + var(--safe-l)));
-  margin-right: calc(-1 * (var(--page-inset) + var(--safe-r)));
-  padding: var(--sp-3) calc(var(--page-inset) + var(--safe-r)) 0
-    calc(var(--page-inset) + var(--safe-l));
-  border-bottom: 1px solid hsl(var(--hair));
-}
-
 .mr-head {
   display: flex;
   align-items: flex-start;
@@ -929,6 +909,37 @@
   box-shadow: 0 1px 3px hsl(var(--shadow) / 0.16);
 }
 
+/* Boxed value choices: one material card, selected text and underline only.
+   Form choices opt in; Logs already uses this treatment. Tabs are separate. */
+:is(.mc-log-choice > .mr-geo-regions, .mr-geo-regions[data-choice-appearance="ink"]) {
+  display: flex;
+  background: var(--material-card);
+  border-color: hsl(var(--line));
+}
+:is(.mc-log-choice > .mr-geo-regions, .mr-geo-regions[data-choice-appearance="ink"]) > .mr-btn {
+  position: relative;
+  flex: 1 1 auto;
+  max-inline-size: 100%;
+  padding-block: var(--sp-1) var(--sp-2);
+  padding-inline: var(--sp-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.mc-log-choice > .mr-geo-regions, .mr-geo-regions[data-choice-appearance="ink"]) > .mr-btn[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+:is(.mc-log-choice > .mr-geo-regions, .mr-geo-regions[data-choice-appearance="ink"]) > .mr-btn[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: min(11px, 22%);
+  inset-block-end: 3px;
+  block-size: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  pointer-events: none;
+}
+:is(.mc-log-choice > .mr-geo-regions, .mr-geo-regions[data-choice-appearance="ink"]) > .mr-btn:focus-visible { outline-offset: -2px; }
 /* ═══════════ 行分组（应用 / 资源 / DNS 的分类头）═══════════ */
 
 .mr-group-h {
@@ -1080,10 +1091,19 @@
   line-height: 1.4;
 }
 
-.mr-sheet-sep {
-  height: 1px;
-  margin: var(--sp-2) var(--sp-2);
-  background: hsl(var(--hair));
+.mr-sheet-inline-actions {
+  display:flex; gap:var(--sp-1); min-width:0; overflow-x:auto;
+}
+.mr-screen .mr-sheet-inline-actions .mr-sheet-item {
+  position:relative; flex:1 0 0%; min-width:var(--tap-min); min-height:var(--tap-min);
+  width:auto; justify-content:center; gap:var(--sp-1); padding-inline:var(--sp-1);
+  font-size:.8125rem;
+}
+.mr-sheet-inline-actions .mr-sheet-item svg { width:16px; height:16px; }
+.mr-sheet-item:disabled svg { color:inherit; }
+.mr-sheet-inline-actions .mr-sheet-item-label { flex:none; white-space:nowrap; }
+.mr-sheet-inline-actions[data-icon-only] .mr-sheet-item-label {
+  position:absolute; visibility:hidden;
 }
 
 /* ═══════════ 选择面板（select-sheet，IA §3.1 #20）═══════════ */

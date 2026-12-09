@@ -16,6 +16,7 @@
 
 import { create } from 'zustand';
 import type { RulePreset, RuleSubject } from '@/domain/rules';
+import type { RuleAppendResult } from './RulePickDialog';
 import type { RuleAppendTarget } from './rule-append';
 
 /** 通用确认弹窗载荷（可复用基建：删除确认 / 放弃更改 / 危险操作二次确认）。 */
@@ -94,9 +95,9 @@ export type DialogDesc =
       initialSelected: string[];
       onPick: (processNames: string[]) => void;
     } // 完整选择集回调：初值中未运行/被隐藏的进程仍保留，可见项可取消；调用方整体替换自身值。
-  // 「加入已有规则…」的目标选择器：单击即选（一次点击写一条规则，没有批量语义），回调同 proc-pick
-  // 先例 —— 写入腿在唯一调用方 `components/RuleSubjectMenuItems.tsx` 里，弹窗本身只负责选。
-  | { kind: 'rule-pick'; subject: RuleSubject; onPick: (target: RuleAppendTarget) => void }
+  // 只在目标行的添加按钮上提交；结果留在原列表，写入腿仍在 RuleSubjectMenuItems。
+  | { kind: 'rule-pick'; subject: RuleSubject; onPick: (target: RuleAppendTarget) => Promise<RuleAppendResult> }
+  | { kind: 'rule-removal'; subject: RuleSubject }
   // D5：自定义应用 + 资源库 + 备份导入
   | { kind: 'app-add' } // 仅新增（自定义应用无编辑态）
   | { kind: 'res-catalog' }

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { ChevronLeftIcon } from './Icons';
 
 export interface PageWindow {
   page: number;
@@ -30,6 +31,7 @@ export function pageWindow(total: number, requestedPage: number, pageSize: numbe
 interface ListPagerProps extends PageWindow {
   total: number;
   onPageChange: (page: number) => void;
+  controls?: boolean;
 }
 
 /** 连接与日志共用的有界列表导航；文案只从 common i18n 读取。 */
@@ -40,6 +42,7 @@ export function ListPager({
   end,
   total,
   onPageChange,
+  controls = true,
 }: ListPagerProps) {
   const { t } = useTranslation();
   if (pageCount <= 1) return null;
@@ -47,24 +50,40 @@ export function ListPager({
   return (
     <div className="list-pager" aria-live="polite">
       <span>{t('common.pageStatus', { start: start + 1, end, total })}</span>
-      <div className="list-pager-actions">
-        <button
-          type="button"
-          className="btn ghost list-page-btn"
-          disabled={page === 0}
-          onClick={() => onPageChange(page - 1)}
-        >
-          {t('common.previousPage')}
-        </button>
-        <button
-          type="button"
-          className="btn ghost list-page-btn"
-          disabled={page >= pageCount - 1}
-          onClick={() => onPageChange(page + 1)}
-        >
-          {t('common.nextPage')}
-        </button>
-      </div>
+      {controls && <ListPageButtons page={page} pageCount={pageCount} onPageChange={onPageChange} />}
+    </div>
+  );
+}
+
+export function ListPageButtons({
+  page,
+  pageCount,
+  onPageChange,
+  icons = false,
+}: Pick<ListPagerProps, 'page' | 'pageCount' | 'onPageChange'> & { icons?: boolean }) {
+  const { t } = useTranslation();
+  if (pageCount <= 1) return null;
+
+  return (
+    <div className={icons ? 'list-pager-actions list-pager-actions-icons' : 'list-pager-actions'}>
+      <button
+        type="button"
+        className="btn ghost list-page-btn"
+        aria-label={icons ? t('common.previousPage') : undefined}
+        disabled={page === 0}
+        onClick={() => onPageChange(page - 1)}
+      >
+        {icons ? <ChevronLeftIcon aria-hidden="true" /> : t('common.previousPage')}
+      </button>
+      <button
+        type="button"
+        className="btn ghost list-page-btn"
+        aria-label={icons ? t('common.nextPage') : undefined}
+        disabled={page >= pageCount - 1}
+        onClick={() => onPageChange(page + 1)}
+      >
+        {icons ? <ChevronLeftIcon className="list-page-next" aria-hidden="true" /> : t('common.nextPage')}
+      </button>
     </div>
   );
 }

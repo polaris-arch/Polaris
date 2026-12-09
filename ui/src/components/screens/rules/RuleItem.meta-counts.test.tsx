@@ -109,3 +109,12 @@ it('非智能模式保留流量动作的置灰，行内提示只解释混合规�
   expect(inactive).toContain('data-tip="rules.routeInactiveHint"');
   expect(inactive).toContain('rules.dnsPill');
 });
+
+it('distinguishes enabled-but-ineffective route and DNS rules without changing saved enablement', () => {
+  const base = { rule: SINGLE, index: 1, hasMissingResource: true };
+  const on = renderToStaticMarkup(<RuleItem {...base} enabled={true} />);
+  const off = renderToStaticMarkup(<RuleItem {...base} enabled={false} />);
+  expect(on).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*data-switch-ineffective="true"/);
+  expect(off).toMatch(/role="switch"[^>]*aria-checked="false"/);
+  expect(off).not.toContain('data-switch-ineffective');
+});

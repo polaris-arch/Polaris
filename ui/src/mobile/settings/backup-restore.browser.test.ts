@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { Browser } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
 import { setupViteBrowser } from '@/test/vite-browser.test-support';
+import zhCN from '@/i18n/locales/zh-CN.json';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const backupName = `fixture-${'ab'.repeat(48)}.polaris-backup`;
@@ -105,7 +106,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       await exportButton.click();
       const success = page.locator('.m-dock .m-toast-ok').getByText('备份已导出');
       await success.waitFor();
-      expect(await page.locator('[data-hint="backup-actions"]').count()).toBe(0);
+      // The export safety hint is static while sensitive categories remain selected.
+      expect(await page.locator('[data-backup-sensitive-warning]').innerText()).toBe(zhCN.settings.backup.sensitiveExportHint);
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.exportCalls)).toHaveLength(1);
       await success.waitFor({ state: 'detached', timeout: 6_000 });
 
@@ -115,7 +117,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
         !document.querySelector('[data-setting="backup-actions"] button')?.hasAttribute('disabled'));
       expect(await page.locator('.m-toast').count()).toBe(0);
       expect(await page.locator('[data-write-error="backup-actions"]').count()).toBe(0);
-      expect(await page.locator('[data-hint="backup-actions"]').count()).toBe(0);
+      // The export safety hint is static while sensitive categories remain selected.
+      expect(await page.locator('[data-backup-sensitive-warning]').innerText()).toBe(zhCN.settings.backup.sensitiveExportHint);
 
       await page.evaluate(() => { (window as any).__backupRestoreTest.exportResult = { success: false, errorCode: 'writeFailed' }; });
       await exportButton.click();
@@ -147,8 +150,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       const dialog = page.getByRole('dialog', { name: '确认恢复所选类别？' });
       await dialog.waitFor();
       expect(await page.getByRole('dialog').count()).toBe(1);
-      expect(await dialog.innerText()).toContain('选中类别将被备份内容整体替换；未选类别保留不变。');
-      expect(await dialog.innerText()).toContain('手动节点 · 订阅（含展开节点）');
+      expect(await dialog.innerText()).toContain(zhCN.backupImport.replaceWarn);
+      expect(await dialog.innerText()).toContain('空类别会跳过');
+      expect(await dialog.innerText()).toContain('恢复后无法撤销');
+      expect(await dialog.innerText()).toContain('所选类别：手动节点 · 订阅（含展开节点）。');
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toEqual([]);
       await dialog.getByRole('button', { name: '取消' }).click();
       await dialog.waitFor({ state: 'detached' });
@@ -176,7 +181,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       await dialog.getByRole('button', { name: '恢复所选' }).click();
       await page.locator('.m-toast-ok').getByText('已恢复备份；其中 2 处本机不存在的网卡绑定已改为自动或继承', { exact: true }).waitFor();
       expect(await restore.count()).toBe(0);
-      expect(await page.locator('[data-hint="backup-actions"]').count()).toBe(0);
+      // The export safety hint is static while sensitive categories remain selected.
+      expect(await page.locator('[data-backup-sensitive-warning]').innerText()).toBe(zhCN.settings.backup.sensitiveExportHint);
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toHaveLength(2);
     } finally { await page.close(); }
   }, 45_000);

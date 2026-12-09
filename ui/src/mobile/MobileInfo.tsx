@@ -12,6 +12,7 @@ export interface MobileInfoProps {
   readonly summary?: ReactNode;
   readonly details: ReactNode;
   readonly triggerLabel?: string;
+  readonly triggerContent?: ReactNode;
   readonly tone?: 'plain' | 'warn';
   readonly className?: string;
 }
@@ -43,7 +44,7 @@ export function MobileInfoPanel({ title, children, onClose, closeLabel, restoreF
 }
 
 /** An i opens the complete explanation; no text-length heuristics or error folding live here. */
-export function MobileInfo({ title, summary, details, triggerLabel, tone = 'plain', className }: MobileInfoProps): ReactElement {
+export function MobileInfo({ title, summary, details, triggerLabel, triggerContent, tone = 'plain', className }: MobileInfoProps): ReactElement {
   const { t } = useTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
   const dialogId = useId();
@@ -54,7 +55,7 @@ export function MobileInfo({ title, summary, details, triggerLabel, tone = 'plai
       {summary !== undefined && <span className="m-info-summary">{summary}</span>}
       <button ref={trigger} type="button" className="m-info-trigger" aria-label={triggerLabel ?? t('common.viewDetails', { title })}
         aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? dialogId : undefined} onClick={(event) => { event.stopPropagation(); setOpen(true); }}>
-        <InfoIcon />
+        {triggerContent ?? <InfoIcon />}
       </button>
       {open && typeof document !== 'undefined' && createPortal(
         <MobileInfoPanel title={title} onClose={close} closeLabel={t('common.close')} restoreFocusTo={trigger} dialogId={dialogId}>{details}</MobileInfoPanel>, document.body,

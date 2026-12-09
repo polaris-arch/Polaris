@@ -41,17 +41,29 @@ export function latDotClass(v: number | null | undefined): string {
  * （陈先生 2026-07-29 真机：「速率列应该最多只保留小数点后两位」）。
  * 统一收敛到最多两位小数，`Number(...)` 再包一层是为了让整数仍打印成整数（1023 而非 1023.00）。
  */
-export function fmtBytes(n: number | null | undefined): string {
+const byteUnits = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const;
+
+export function fmtBytes(n: number | null | undefined, style?: 'compact-total'): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '—';
-  if (n < 1024) return `${Number(n.toFixed(2))} B`;
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let v = n / 1024;
+  const compact = style === 'compact-total';
+  if (compact && (!Number.isFinite(n) || n < 0)) return '—';
+  if (!compact && n < 1024) return `${Number(n.toFixed(2))} B`;
+  let v = n;
   let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
+  const last = compact ? byteUnits.length - 1 : byteUnits.length - 2;
+  while (v >= 1024 && i < last) {
     v /= 1024;
     i++;
   }
-  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`;
+  const precision = () => i === 0 || v >= 100 ? 0 : v >= 10 ? 1 : 2;
+  if (compact) {
+    if (i < last && Number(v.toFixed(precision())) >= 1024) {
+      v /= 1024;
+      i++;
+    }
+    return `${Number(v.toFixed(precision())).toLocaleString()} ${byteUnits[i]}`;
+  }
+  return `${v.toFixed(precision())} ${byteUnits[i]}`;
 }
 
 /** 字节/秒速率（连接信息页上下行）。 */

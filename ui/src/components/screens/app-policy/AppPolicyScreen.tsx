@@ -1,4 +1,5 @@
 import { FloatingActions } from '@/shared/FloatingActions';
+import { ChevronLeftIcon, CompactGridIcon, CompactListIcon, NavRulesIcon, PlusIcon } from '@/components/Icons';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
 import { autoSelectChoice, autoSelectTargetLabel } from '@/domain/auto-select-choice';
@@ -16,11 +17,11 @@ import { appRuleForPick, appRuleDisabled } from './app-policy-logic';
  *     .mode-warn（global/direct 模式未生效 + 「切回智能」按钮）
  *     .ap-off-note（总开关关时提示）
  *     #ap-body（.ap-disabled 门控总开关/非智能态的整体降透明——控件仍可编辑）
- *       .conn-toolbar.ap-toolbar（.sel.csel.ap-cat 分类下拉 + .input 搜索 + .seg2 视图
+ *     浮窗 .ap-toolbar（.sel.csel.ap-cat 分类下拉 + .input 搜索 + .seg2 视图
  *         —— **有意偏离原型**：原型此处是平铺 `.ap-chips/.ap-chip`，横向占用随类目数线性增长，
  *         新增类目会挤掉同排搜索框，故改下拉；prototype.css 的 .ap-chips/.ap-chip 规则随之无消费方，
  *         但那是禁区文件不删，见 styles/index.css 同题覆盖）
- *       #ap-content
+ *     #ap-content
  *         .ap-group（每类目一组，含 .ap-group-head 名称+计数 + .ap-group-body 承载卡片墙/列表）
  *
  * ⚠️ 策略选择控件**回退原型 `.app-pol`**（内联策略 pill，点击弹出 `.mini-menu`：3 个快速策略
@@ -83,7 +84,7 @@ import { Csel } from '@/components/dialogs/Csel';
 import { useHoverCard, HoverCardPanel } from '@/components/hover-cards/HoverCard';
 import { AppRuleHoverCardContent, appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
 import { APP_CATEGORY_ALL, compareLabel, sortAppCategories } from './app-policy-logic';
-import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
+import { revealSiblingGroup, scrollMovesAnchor, useRevealAfterCommit } from '@/components/reveal';
 
 type AppView = 'cards' | 'list';
 type AppCategory = 'all' | 'video' | 'social' | 'ai' | 'tools' | 'game';
@@ -380,55 +381,101 @@ export function AppPolicyScreen() {
             </span>
           </div>
         </div>
-        <FloatingActions>
-          <div className="floating-action-grid">
-          <button
-            type="button"
-            className={cn('swt', enabled && 'on')}
-            role="switch"
-            aria-checked={enabled}
-            aria-label={t('appPolicy.masterTip')}
-            tabIndex={0}
-            data-tip={t('appPolicy.masterTip')}
-            onClick={async () => {
-              const nextEnabled = !enabled;
-              const label = t(nextEnabled ? 'home.stagedAppRoutingOn' : 'home.stagedAppRoutingOff');
-              // appRules / customAppPresets / appRoutingEnabled 都是 Class B，三个入口都得过闸门。
-              if (editRoute('appRoutingEnabled', stagingEnabled) === 'staged') {
-                void submitEdit({
-                  id: 'setting:appRoutingEnabled',
-                  kind: 'setting',
-                  label,
-                  entityPath: ['appRoutingEnabled'],
-                  nextValue: nextEnabled,
-                });
-                return;
-              }
-              try {
-                const canAnnounce = configWriteFeedback();
-                await useAppStore.getState().saveConfig({ appRoutingEnabled: nextEnabled });
-                if (canAnnounce()) toast.success(t('common.savedValue', { value: label }));
-              } catch (err) {
-                // 写失败时 store 未 patch → 开关弹回原位，用户读作「开关坏了」而非「没存上」。
-                console.error('[AppPolicyScreen] toggle master:', err);
-                toast.error(
-                  t('appPolicy.masterToggleFail'),
-                );
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="btn ghost"
-            aria-label={t('appPolicy.addCustom')}
-            onClick={() => openDialog({ kind: 'app-add' })}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span>{t('common.add')}</span>
-          </button>
-        </div>
+        <FloatingActions showCollapseIcon onCollapse={() => { setSearch(''); setCategory('all'); }}>
+          <div className="ap-toolbar">
+            <label className="input search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} style={{ width: 15, color: 'hsl(var(--fg-faint))' }}>
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3-3" />
+              </svg>
+              <input
+                type="search"
+                aria-label={t('appPolicy.search')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ border: 0, background: 'none', outline: 'none', flex: 1, color: 'inherit' }}
+              />
+            </label>
+            <Csel
+              className="ap-cat"
+              id="ap-cat-filter"
+              leadingIcon={<NavRulesIcon strokeWidth={1.7} strokeLinecap="round" />}
+              ariaLabel={t('appPolicy.categoryFilter')}
+              value={category}
+              onChange={(v) => setCategory(v as AppCategory)}
+              options={sortedCats.map((c) => ({ value: c.key, label: c.label }))}
+            />
+            <div className="seg2" role="group" aria-label={t('appPolicy.viewAria')}>
+              <button
+                type="button"
+                className={cn(view === 'cards' && 'on')}
+                aria-pressed={view === 'cards'}
+                onClick={() => setView('cards')}
+              >
+                <CompactGridIcon />
+                {t('appPolicy.view.cards')}
+              </button>
+              <button
+                type="button"
+                className={cn(view === 'list' && 'on')}
+                aria-pressed={view === 'list'}
+                onClick={() => setView('list')}
+              >
+                <CompactListIcon />
+                {t('appPolicy.view.list')}
+              </button>
+            </div>
+            <div className="ap-dock-commands floating-action-tiles">
+              <button
+                type="button"
+                className="btn ghost"
+                role="switch"
+                aria-checked={enabled}
+                aria-label={t('appPolicy.masterTip')}
+                tabIndex={0}
+                data-tip={t('appPolicy.masterTip')}
+                onClick={async () => {
+                  const nextEnabled = !enabled;
+                  const label = t(nextEnabled ? 'home.stagedAppRoutingOn' : 'home.stagedAppRoutingOff');
+                  // appRules / customAppPresets / appRoutingEnabled 都是 Class B，三个入口都得过闸门。
+                  if (editRoute('appRoutingEnabled', stagingEnabled) === 'staged') {
+                    void submitEdit({
+                      id: 'setting:appRoutingEnabled',
+                      kind: 'setting',
+                      label,
+                      entityPath: ['appRoutingEnabled'],
+                      nextValue: nextEnabled,
+                    });
+                    return;
+                  }
+                  try {
+                    const canAnnounce = configWriteFeedback();
+                    await useAppStore.getState().saveConfig({ appRoutingEnabled: nextEnabled });
+                    if (canAnnounce()) toast.success(t('common.savedValue', { value: label }));
+                  } catch (err) {
+                    // 写失败时 store 未 patch → 开关弹回原位，用户读作「开关坏了」而非「没存上」。
+                    console.error('[AppPolicyScreen] toggle master:', err);
+                    toast.error(
+                      t('appPolicy.masterToggleFail'),
+                    );
+                  }
+                }}
+              >
+                <span>{t('sidebar.appPolicy')}</span>
+                <i className="floating-action-switch-mark" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                aria-label={t('appPolicy.addApp')}
+                data-collapse-floating-actions
+                onClick={() => openDialog({ kind: 'app-add' })}
+              >
+                <PlusIcon />
+                <span>{t('appPolicy.addApp')}</span>
+              </button>
+            </div>
+          </div>
         </FloatingActions>
       </div>
 
@@ -491,51 +538,6 @@ export function AppPolicyScreen() {
       )}
 
       <div id="ap-body" className={cn(bodyDimmed && 'ap-disabled')}>
-        {/* 工具栏 */}
-        <div className="conn-toolbar ap-toolbar">
-          {/* 分类筛选：下拉而非平铺 chips（用户真机反馈）。平铺的横向占用随类目数线性增长，六个已把
-              `.ap-toolbar` 首行吃掉大半，再加类目就把同排搜索框挤到换行；下拉的宽度与类目数无关。
-              复用既有 Csel（非 dialog 场景它自己 portal 到 body 逃 container-type 包含块，见其文件头注），
-              不新造下拉；可见文案与无障碍名称都从同一份 locale 取值。 */}
-          <Csel
-            className="ap-cat"
-            id="ap-cat-filter"
-            ariaLabel={t('appPolicy.categoryFilter')}
-            value={category}
-            onChange={(v) => setCategory(v as AppCategory)}
-            options={sortedCats.map((c) => ({ value: c.key, label: c.label }))}
-          />
-          <label className="input search-box">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} style={{ width: 15, color: 'hsl(var(--fg-faint))' }}>
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3-3" />
-            </svg>
-            <input
-              type="search"
-              placeholder={t('appPolicy.search')}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              style={{ border: 0, background: 'none', outline: 'none', flex: 1, color: 'inherit' }}
-            />
-          </label>
-          <div className="seg2" role="group" aria-label={t('appPolicy.viewAria')}>
-            <button
-              type="button"
-              className={cn(view === 'cards' && 'on')}
-              onClick={() => setView('cards')}
-            >
-              {t('appPolicy.view.cards')}
-            </button>
-            <button
-              type="button"
-              className={cn(view === 'list' && 'on')}
-              onClick={() => setView('list')}
-            >
-              {t('appPolicy.view.list')}
-            </button>
-          </div>
-        </div>
-
         {/* 内容：按类目分组（原型 renderAppPolicy 每类目一个 .ap-group，组内按名称排序），
             每组内部再切卡片墙 / 列表两态。 */}
         <div id="ap-content">
@@ -709,13 +711,36 @@ function AppCard({
   onRemove: (appId: string) => void;
 }) {
   const { t } = useTranslation();
-  const hc = useHoverCard<HTMLSpanElement>();
+  const hc = useHoverCard<HTMLElement>();
+  const matchTypes: string[] = [];
+  if (preset.processNames?.length) matchTypes.push(t('rules.cat.process'));
+  if (preset.geositeTags.length) matchTypes.push(t('rules.cat.domain'));
+  if (preset.geoipTags?.length) matchTypes.push(t('rules.types.geoip.name'));
+  const name = appPresetLabel(t, preset.labelKey, preset.id, isCustom);
+  const setTrigger = (element: HTMLElement | null) => { hc.triggerRef.current = element; };
   return (
     <div className="app-card">
-      <AppIcon preset={preset} rootRef={hc.triggerRef} rootHandlers={hc.triggerHandlers} />
+      <AppIcon preset={preset}
+        rootRef={matchTypes.length ? undefined : setTrigger}
+        rootHandlers={matchTypes.length ? undefined : hc.triggerHandlers}
+      />
       <div className="app-tx">
-        <b>{appPresetLabel(t, preset.labelKey, preset.id, isCustom)}</b>
-        <div>{t(`appPolicy.cat.${preset.category}`, preset.category)}</div>
+        <b data-tip={name}>{name}</b>
+        {matchTypes.length ? (
+          <button
+            type="button"
+            className="app-match-summary"
+            ref={setTrigger}
+            {...hc.triggerHandlers}
+            onFocus={hc.triggerHandlers.onMouseEnter}
+            onBlur={hc.triggerHandlers.onMouseLeave}
+            onClick={hc.triggerHandlers.onMouseEnter}
+            aria-label={[t('rules.conditions'), ...matchTypes].join(' · ')}
+          >
+            <span className="app-match-types">{matchTypes.slice(0, 2).join(' · ')}</span>
+            {matchTypes.length > 2 && <span className="app-match-more">+{matchTypes.length - 2}</span>}
+          </button>
+        ) : <div>{t(`appPolicy.cat.${preset.category}`, preset.category)}</div>}
       </div>
       <PolicySelector
         appId={preset.id}
@@ -897,6 +922,9 @@ export function PolicySelector({
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
+    const onScroll = (e: Event) => {
+      if (scrollMovesAnchor(e.target, anchorRef.current)) close();
+    };
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (!anchorRef.current?.contains(target) && !menuRef.current?.contains(target)) close();
@@ -910,12 +938,12 @@ export function PolicySelector({
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', close);
     };
   }, [open]);
@@ -949,10 +977,12 @@ export function PolicySelector({
         className={cn('app-pol', view.cls, (disabledRule || curKind !== 'node') && 'app-pol-action')}
         aria-haspopup="menu"
         aria-expanded={open}
+        data-tip={open ? undefined : view.label}
         onClick={toggleMenu}
       >
         <span className={cn('act-dot', view.dot)} />
-        <span>{view.label}</span>
+        <ChevronLeftIcon className="app-policy-chevron" aria-hidden="true" />
+        <span className="app-policy-value">{view.label}</span>
       </button>
       {open && (
         <div

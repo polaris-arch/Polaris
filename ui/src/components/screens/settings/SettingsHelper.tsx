@@ -334,7 +334,7 @@ export default function SettingsHelper() {
     <section className="screen" data-sec="helper">
       <Phead title={t('helper.title')} sub={t('helper.pageSub')} />
 
-      <div className="card helper-card" id="helper-card" data-state={state}>
+      <div className="card helper-card neutral-action-material" id="helper-card" data-state={state}>
         <div className="hc-head">
           <span className="hc-ic">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>

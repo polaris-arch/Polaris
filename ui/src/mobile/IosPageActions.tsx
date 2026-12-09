@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDismissableLayer } from './back-stack';
+import { FloatingActionDismiss, shouldCollapseFloatingActions } from '@/shared/FloatingActions';
 
 export function IosPageActions({ page, fallback, children, onCollapse }: {
   page: 'nodes' | 'dns' | 'apps' | 'resources';
@@ -57,10 +58,11 @@ export function IosPageActions({ page, fallback, children, onCollapse }: {
     </div>
     {!accepted && fallback}
     {accepted && <div ref={panel} id={id} className="floating-actions-panel m-native-commands-panel"
-      data-expanded={expanded} inert={!expanded} onKeyDown={event => {
+      data-expanded={expanded} inert={!expanded}
+      onClick={event => { if (shouldCollapseFloatingActions(event)) collapse(); }} onKeyDown={event => {
         if (event.key !== 'Escape' || event.defaultPrevented || panel.current?.querySelector('[aria-expanded="true"]:not(.m-toolbar-search-toggle)')) return;
         event.stopPropagation();
         collapse();
-      }}>{children}</div>}
+      }}><FloatingActionDismiss.Provider value={collapse}>{children}</FloatingActionDismiss.Provider></div>}
   </>;
 }

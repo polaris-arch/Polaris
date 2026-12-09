@@ -70,13 +70,15 @@ export function NodesGrid({
   blockedHint,
 }: Props) {
   const autoSelected = useAppStore(state => state.config?.selectionIntent !== undefined);
+  const empty = visibleServers.length === 0;
+  const filtered = Boolean(search || protoFilter);
   return (
-    <div className="node-grid" ref={gridRef}>
+    <div className="node-grid" ref={gridRef} data-empty-results={empty || undefined}>
       {!batchMode && !!activeGroup?.servers.length && <SavedAutoSelectControls t={t} target={autoSelectTarget(activeGroup)} variant="card" />}
-      {visibleServers.length === 0 ? (
-        <div className="stub" style={{ gridColumn: '1 / -1' }}>
+      {empty ? (
+        <div className="nodes-empty" data-empty-kind={filtered ? 'search' : 'plain'}>
           <p>
-            {search || protoFilter
+            {filtered
               ? t('nodes.emptyFiltered')
               : activeSub
                 ? t('nodes.emptySub')

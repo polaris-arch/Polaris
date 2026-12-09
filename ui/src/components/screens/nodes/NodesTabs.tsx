@@ -75,7 +75,7 @@ export function NodesTabs({
                   {failureDetail && (
                     <span className="pill err sub-tab-failure">{t('nodes.subUpdateFailed')}</span>
                   )}
-                  {g.servers.length > 0 && <span className="cnt">{g.servers.length}</span>}
+                  {(g.isMesh || g.servers.length > 0) && <span className="cnt">{g.servers.length}</span>}
                 </button>
               );
             })}

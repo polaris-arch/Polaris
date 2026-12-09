@@ -28,14 +28,14 @@ import { useTlsFingerprints } from '@/hooks/use-tls-fingerprints';
  * 任何一个把管理 API / 局域网开关加回来的改动都会当场把那个集合撑大。
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { useSpeedTestSchedule } from '@/hooks/use-speed-test-schedule';
 import { globalPeriodicSpeedTestEnabled, parseConcurrency } from '@/domain/periodic-speed-test';
 import type { SpeedTestMeteredPolicy } from '@/contracts/types';
 import { globalUtlsOptions, isSavedUtlsSelection, tlsFingerprintStatus } from '@/domain/utls';
-import { MobileSelect, MobileSwitch, MobileTextInput, SettingsGroup, SettingsRow } from './SettingsChrome';
+import { MobileSelect, MobileSwitch, MobileTextInput, SettingsGroup, SettingsGroupProblem, SettingsRow } from './SettingsChrome';
 import type { MobileSettingsPageProps } from './settings-pages';
 
 type WebRtcMode = 'off' | 'proxy' | 'block';
@@ -48,6 +48,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
   const { t } = useTranslation();
   const tlsFingerprints = useTlsFingerprints();
   const interfaces = useNetworkInterfaces();
+  const interfaceStatusId = useId();
   const directInterface = config.networkInterfaces?.direct ?? '';
   const proxyInterface = config.networkInterfaces?.proxy ?? '';
 
@@ -154,11 +155,11 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
           id="direct-interface"
           label={t('settings.network.directInterface')}
           descDetails={t('settings.network.directInterfaceDesc')}
-          problem={interfaces.failed ? t('settings.network.interfaceListFailed') : undefined}
           control={
             <MobileSelect
               value={directInterface}
               ariaLabel={t('settings.network.directInterface')}
+              describedBy={interfaces.failed ? interfaceStatusId : undefined}
               disabled={interfaces.loading && interfaces.items.length === 0}
               onChange={(v) => setInterface('direct-interface', 'direct', v)}
             >
@@ -175,6 +176,7 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
             <MobileSelect
               value={proxyInterface}
               ariaLabel={t('settings.network.proxyInterface')}
+              describedBy={interfaces.failed ? interfaceStatusId : undefined}
               disabled={interfaces.loading && interfaces.items.length === 0}
               onChange={(v) => setInterface('proxy-interface', 'proxy', v)}
             >
@@ -182,6 +184,11 @@ export function NetworkPage({ config, update, commit }: MobileSettingsPageProps)
             </MobileSelect>
           }
         />
+        {interfaces.failed && (
+          <SettingsGroupProblem id={interfaceStatusId}>
+            {t('settings.network.interfaceListFailed')}
+          </SettingsGroupProblem>
+        )}
       </SettingsGroup>
 
       <SettingsGroup header={t('settings.network.advancedTraffic')}>

@@ -1,6 +1,10 @@
+import { reserveSheetFocusReturn } from '../../sheet-trigger';
 import { IosPageActions } from '../../IosPageActions';
 import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
-import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
+import { isIosInnerFlatPortrait } from '../../ios-inner-portrait';
+import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../../MobileToolbarSearch';
+import { NavRulesIcon, PowerOutlineIcon } from '@/components/Icons';
+import { FloatingActions, FloatingActionDismiss, FloatingActionDock } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { builtinRuleRepairErrorText, configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
@@ -42,10 +46,9 @@ import { appRuleDisabled } from '@/components/screens/app-policy/app-policy-logi
  * 便于对差。
  */
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useDismissableLayer } from '../../back-stack';
-import { setPushedPage, usePushedPage } from '../../MobileShell';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { navigateMobile } from '../../navigate';
+import { ruleResourceAutoStatus } from '@/components/screens/settings/settings-logic';
 import { ruleResourceUpdatePolicyText } from '../../settings/rule-resource-update-policy';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
@@ -69,8 +72,7 @@ import {
   profileRowStatus,
   ruleProfileBadge,
 } from '@/domain/network-profile';
-import { dnsRealQueryFallbackChoice, netenvDnsDisplayName } from '@/components/dialogs/dns-action-options';
-import { DnsGroupIcon, DnsServerIcon } from '@/components/Icons';
+import { netenvDnsDisplayName } from '@/components/dialogs/dns-action-options';
 import { useResolvedProbes } from '@/components/screens/rules/network-profile-probes';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { asMeshRouteReport, meshRouteSummaryKey, MobileMeshRouteEvidence } from '../../MobileMeshRouteEvidence';
@@ -91,10 +93,12 @@ import { useConfirmTwice } from '@/lib/confirm-twice';
 import { useRuleDelete, useRuleDeleteConfirmation } from '@/lib/use-rule-delete';
 import { toast } from '@/lib/error-handler';
 import { appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
-import { resourceRefs } from '@/components/hover-cards/ResourceRefsHoverCard';
+import { dnsResourceRules, resourceRefs } from '@/components/hover-cards/ResourceRefsHoverCard';
 import { APP_CATEGORY_ALL, compareLabel, sortAppCategories } from '@/components/screens/app-policy/app-policy-logic';
+import { DnsDefaultsRows } from '../../settings/DnsPage';
+import { WriteErrorsContext } from '../../settings/write-feedback';
 import { useConfig } from '@/components/screens/settings/use-config';
-import { ActionSheet, AddIcon, BackIcon, MoreIcon, SegmentedTabs, Switch } from './Primitives';
+import { AddIcon, SegmentedTabs, SelectSheetTrigger, ViewSwitch } from './Primitives';
 import { TrafficSegment, type RuleRowBinding } from './TrafficSegment';
 import { DnsResourcePage, DnsSegment, type DnsResourceRow } from './DnsSegment';
 import { AppsSegment, type AppRowModel, type AppView } from './AppsSegment';
@@ -111,38 +115,17 @@ import { NetworkProfilesPage, type NetworkProfileRowModel } from './NetworkProfi
 import './rules-screen.css';
 
 type Segment = 'traffic' | 'dns' | 'network-profiles' | 'apps' | 'resources';
-/** 二级页（IA §1.2）：DNS 服务器与分组从 DNS 分段的「更多」进入。 */
-const PUSHED_PAGES = ['dns-servers', 'dns-groups'] as const;
-type PushedPage = (typeof PUSHED_PAGES)[number];
-const isPushedPage = (raw: string): raw is PushedPage =>
-  (PUSHED_PAGES as readonly string[]).includes(raw);
+type DnsTab = 'rules' | 'servers' | 'groups';
 
-/**
- * 本屏的栈 = 外壳那张表里 `rules` 那一格，与设置屏走同一条通道
- * （`MobileShell` 的 `usePushedPage` / `setPushedPage`）。
- *
- * 🔴 **此前是屏内 `useState`，那本身就是一个缺陷**：外壳读不到本屏压了栈 ⇒
- * `MobileShell.tsx` 里的 `pushed` 恒 `false` ⇒ 两个 DNS 二级页上照常画着底部导航，
- * 违反 `mobile-screen-shell.md#Variants`（pushed detail screen … **no duplicate bottom
- * navigation**）与 IA §2.4。设置屏是做对的那条腿 ⇒ 这不是刻意取舍，是漏接。
- * 顺带还修掉「在二级页上点导航，栈位连同页面一起丢」那半条。
- *
- * 收窄在读回处做：外壳那一格存的是裸 `string`（它不认识、也不该认识本屏的页 id 枚举），
- * 不在表里的值一律当「停在根页」，而不是渲染出一页空白。
- */
-function useRulesStack(): {
-  page: PushedPage | null;
-  pageLayer: string;
-  setPage: (next: PushedPage | null) => void;
-} {
-  const raw = usePushedPage('rules');
-  const setPage = useCallback((next: PushedPage | null) => {
-    setPushedPage('rules', next);
-  }, []);
-  const page = raw !== null && isPushedPage(raw) ? raw : null;
-  /* 系统返回键在二级页上 = 回根页，与屏头那颗返回按钮同一个动作、同一个闭包。 */
-  const pageLayer = useDismissableLayer(page !== null, () => setPage(null), 'bottom');
-  return { page, setPage, pageLayer };
+/** The category sheet is a sibling of the command panel; bind its owning dock without moving the sheet. */
+function BindAppDockDismiss({ handle }: { handle: RefObject<(() => HTMLButtonElement | void) | null> }): null {
+  const dismiss = useContext(FloatingActionDismiss);
+  useLayoutEffect(() => {
+    if (dismiss === null) return;
+    handle.current = dismiss;
+    return () => { if (handle.current === dismiss) handle.current = null; };
+  }, [dismiss, handle]);
+  return null;
 }
 
 const RES_DEL_PREFIX = 'res-del:';
@@ -157,6 +140,45 @@ const GEO_RESET_KEY = 'geo-reset';
 /** 应用分类表（桌面 `AppPolicyScreen.tsx:86-93` 那张，逐值同）。 */
 const APP_CATEGORY_KEYS = [APP_CATEGORY_ALL, 'video', 'social', 'ai', 'tools', 'game'] as const;
 
+const APP_POLICY_PORTRAIT = '(orientation: portrait)';
+type AppPolicyLayout = 'default' | 'portrait-single' | 'inner-wide';
+
+function useAppPolicyLayout(screenRef: RefObject<HTMLElement | null>): AppPolicyLayout {
+  const [layout, setLayout] = useState<AppPolicyLayout>('default');
+  useLayoutEffect(() => {
+    const screen = screenRef.current;
+    if (!screen) return;
+    const root = document.documentElement;
+    const orientation = window.matchMedia(APP_POLICY_PORTRAIT);
+    const measure = () => {
+      if (root.dataset.foldPosture === 'tabletop') {
+        setLayout('default');
+        return;
+      }
+      if (isIosInnerFlatPortrait()) {
+        const minimum = parseFloat(getComputedStyle(screen).getPropertyValue('--app-policy-inner-min'));
+        setLayout(Number.isFinite(minimum) && screen.clientWidth >= minimum ? 'inner-wide' : 'portrait-single');
+        return;
+      }
+      setLayout(orientation.matches ? 'portrait-single' : 'default');
+    };
+    const size = new ResizeObserver(measure);
+    const posture = new MutationObserver(measure);
+    size.observe(screen);
+    posture.observe(root, { attributes: true, attributeFilter: ['data-fold-posture', 'data-mobile-os'] });
+    orientation.addEventListener('change', measure);
+    window.addEventListener('polaris-ios-viewport-change', measure);
+    measure();
+    return () => {
+      size.disconnect();
+      posture.disconnect();
+      orientation.removeEventListener('change', measure);
+      window.removeEventListener('polaris-ios-viewport-change', measure);
+    };
+  }, [screenRef]);
+  return layout;
+}
+
 export function MobileRulesScreen(): ReactElement {
   const actionDock = useContext(FloatingActionDock);
   const mobileOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
@@ -169,11 +191,18 @@ export function MobileRulesScreen(): ReactElement {
   );
 
   const [segment, setSegment] = useState<Segment>('traffic');
-  const { page, setPage, pageLayer } = useRulesStack();
+  const workspaceTabs = useRef<HTMLDivElement>(null);
+  const focusResourceTab = useRef(false);
+  useLayoutEffect(() => {
+    if (segment !== 'resources' || !focusResourceTab.current) return;
+    focusResourceTab.current = false;
+    // The keyboard-activated notice unmounts; keep focus in the newly selected workspace.
+    const tab = workspaceTabs.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    tab?.focus({ preventScroll: true });
+    tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [segment]);
+  const [dnsTab, setDnsTab] = useState<DnsTab>('rules');
   const [sheetRuleId, setSheetRuleId] = useState<string | null>(null);
-  const [sheetResId, setSheetResId] = useState<string | null>(null);
-  /* DNS 服务器与分组共用屏头菜单。 */
-  const [headSheet, setHeadSheet] = useState(false);
 
   const config = useEffectiveConfig();
   const servers = useEffectiveServers();
@@ -264,7 +293,7 @@ export function MobileRulesScreen(): ReactElement {
 
   const routeOrdered = useMemo(() => orderedOf('route'), [orderedOf]);
   const dnsOrdered = useMemo(() => orderedOf('dns'), [orderedOf]);
-  const activeRulePlane = page !== null || sheetRuleId === null ? undefined
+  const activeRulePlane = (segment === 'dns' && dnsTab !== 'rules') || sheetRuleId === null ? undefined
     : segment === 'traffic' ? 'route' : segment === 'dns' ? 'dns' : undefined;
   const { armedRule, confirmRuleDelete } = useRuleDeleteConfirmation(
     confirmation, activeRulePlane, activeRulePlane === 'dns' ? dnsOrdered : routeOrdered,
@@ -312,9 +341,8 @@ export function MobileRulesScreen(): ReactElement {
   const reloadResources = useCallback(async () => {
     try {
       const list = await api.ruleResources.list();
-      // IPC 边界不可信 TS 的类型承诺（异常路径可能下发 null）：非数组一律当空集。
-      setResItems(Array.isArray(list) ? list : []);
-      setResError(false);
+      if (Array.isArray(list)) setResItems(list);
+      setResError(!Array.isArray(list));
     } catch {
       setResError(true);
     } finally {
@@ -363,12 +391,12 @@ export function MobileRulesScreen(): ReactElement {
   const availableResTags = useMemo(() => availableResourceTagSet(resItems), [resItems]);
 
   const missingResRoute = useMemo(
-    () => missingResourceRuleIds(routeOrdered, availableResTags),
-    [routeOrdered, availableResTags],
+    () => resLoading || resError ? new Set<string>() : missingResourceRuleIds(routeOrdered, availableResTags),
+    [routeOrdered, availableResTags, resLoading, resError],
   );
   const missingResDns = useMemo(
-    () => missingResourceRuleIds(dnsOrdered, availableResTags),
-    [dnsOrdered, availableResTags],
+    () => resLoading || resError ? new Set<string>() : missingResourceRuleIds(dnsOrdered, availableResTags),
+    [dnsOrdered, availableResTags, resLoading, resError],
   );
 
   /* Use backend candidates, never the old report's ExactInline absorbed/covered claim. */
@@ -672,10 +700,32 @@ export function MobileRulesScreen(): ReactElement {
 
   const [appCategory, setAppCategory] = useState<string>(APP_CATEGORY_ALL);
   /* 排布档（卡片 / 列表）。与桌面同：纯组件状态，不落盘 —— 它是一个观看偏好，不是配置。 */
-  const [appView, setAppView] = useState<AppView>('cards');
+  const [preferredAppView, setAppView] = useState<AppView>('cards');
+  const screenRef = useRef<HTMLElement>(null);
+  const appPolicyLayout = useAppPolicyLayout(screenRef);
+  const appSingleColumn = appPolicyLayout === 'portrait-single';
+  const appView = appSingleColumn ? 'cards' : preferredAppView;
   const [appSearch, setAppSearch] = useState('');
+  const toolbarSearch = useMobileToolbarSearch(appSearch, setAppSearch, segment === 'apps');
   /* 分类 `select-sheet` 的开合态。与本屏其余面板同一套：状态在容器，分段是纯呈现。 */
   const [appCategorySheet, setAppCategorySheet] = useState(false);
+  const dismissAppDock = useRef<(() => HTMLButtonElement | void) | null>(null);
+  const selectAppCategory = useCallback((next: string) => {
+    // Run the ordinary close/reset first, then commit the selected category rather than resetting it.
+    const launcher = dismissAppDock.current?.();
+    setAppCategory(next);
+    // The category sheet still traps focus during this event; focus its surviving launcher after close.
+    if (launcher) requestAnimationFrame(() => launcher.focus({ preventScroll: true }));
+  }, []);
+  const resetSearch = toolbarSearch.reset;
+  const resetAppDock = useCallback(() => {
+    resetSearch();
+    setAppCategory(APP_CATEGORY_ALL);
+    setAppCategorySheet(false);
+  }, [resetSearch]);
+  useEffect(() => {
+    if (segment !== 'apps') resetAppDock();
+  }, [segment, resetAppDock]);
   /* 打开了策略面板的那一行。单点持有 —— 同屏两个面板同时开是误触面（与资源行同口径）。 */
   const [appPolicySheetId, setAppPolicySheetId] = useState<string | null>(null);
 
@@ -752,6 +802,8 @@ export function MobileRulesScreen(): ReactElement {
         name,
         emoji: preset.emoji,
         packages,
+        geositeTags: preset.geositeTags,
+        geoipTags: preset.geoipTags,
         policyText: policy.text,
         policyTone: policy.tone,
         policyValue: policy.value,
@@ -1012,8 +1064,10 @@ export function MobileRulesScreen(): ReactElement {
     [config],
   );
 
-  const resourceGroups = useMemo(() => {
+  const { resourceGroups, resourceSourceCounts } = useMemo(() => {
+    const counts = { all: 0, builtin: 0, external: 0 };
     const byCat = new Map<string, ResourceRowModel[]>();
+    const dnsReferences = dnsResourceRules(config, dnsRules);
     for (const item of resItems) {
       if (
         effectiveResourceIds !== null &&
@@ -1022,6 +1076,8 @@ export function MobileRulesScreen(): ReactElement {
       ) {
         continue;
       }
+      counts.all++;
+      counts[item.builtin === true ? 'builtin' : 'external']++;
       if (resSource === 'builtin' && item.builtin !== true) continue;
       if (resSource === 'external' && item.builtin === true) continue;
       const progress = resProgress[item.id];
@@ -1031,12 +1087,14 @@ export function MobileRulesScreen(): ReactElement {
         config?.appRules ?? [],
         presets ?? [],
         config?.customAppPresets,
+        dnsReferences,
       );
       const row: ResourceRowModel = {
         id: item.id,
         name: item.name,
         builtin: item.builtin === true,
         references: refs.length,
+        refDetails: refs,
         progress:
           progress?.status === 'downloading' || progress?.status === 'queued'
             ? (progress.percent ?? 0) / 100
@@ -1053,8 +1111,8 @@ export function MobileRulesScreen(): ReactElement {
       if (bucket) bucket.push(row);
       else byCat.set(key, [row]);
     }
-    return [...byCat.entries()].map(([key, rows]) => ({ key, label: key, rows }));
-  }, [resItems, resSource, resProgress, routeRules, config, presets, tr, effectiveResourceIds]);
+    return { resourceGroups: [...byCat.entries()].map(([key, rows]) => ({ key, label: key, rows })), resourceSourceCounts: counts };
+  }, [resItems, resSource, resProgress, routeRules, dnsRules, config, presets, tr, effectiveResourceIds]);
 
   const handleUpdateAll = useCallback(async () => {
     if (resUpdatingAll || resUpdatingIds.size > 0) return;
@@ -1085,7 +1143,6 @@ export function MobileRulesScreen(): ReactElement {
       if (!item) return;
       if (resUpdatingAll || resUpdatingIds.has(id)) return;
       setResUpdatingIds((prev) => new Set(prev).add(id));
-      setSheetResId(null);
       clearWriteError(`res:${id}`);
       try {
         // 内置与外置是**两条不同的更新腿**（内置按 name 走出厂源，外置按 id 重下）。
@@ -1109,7 +1166,6 @@ export function MobileRulesScreen(): ReactElement {
 
   const handleCancelRes = useCallback(
     async (id: string) => {
-      setSheetResId(null);
       clearWriteError(`res:${id}`);
       try {
         // 后端返回被真正中断的传输数；0 = 下载在这次点击之前就已经结束（不是失败）。
@@ -1148,7 +1204,6 @@ export function MobileRulesScreen(): ReactElement {
             entityPath: ['ruleResources', id],
             nextValue: null,
           });
-          setSheetResId(null);
           return;
         }
         void (async () => {
@@ -1156,7 +1211,6 @@ export function MobileRulesScreen(): ReactElement {
             const canAnnounce = configWriteFeedback();
             await api.ruleResources.delete(id, true);
             if (canAnnounce()) toast.info(tr('resources.deleteDone'));
-            setSheetResId(null);
           } catch (err) {
             console.error('[MobileRulesScreen] delete resource failed:', err);
             toast.error(tr('resources.deleteFail'));
@@ -1225,8 +1279,8 @@ export function MobileRulesScreen(): ReactElement {
   /* 引用图与**写腿读同一个源**（`dnsConfig`）：展示读一个源、判据取另一个，
      两个源今天恰好同值不代表明天还同值（它们各自的合成时机不同）。 */
   const dnsServerRows = useMemo<DnsResourceRow[]>(
-    () =>
-      (dnsConfig?.dnsServers ?? []).map((server) => ({
+    () => dnsConfig == null ? [] :
+      (dnsConfig.dnsServers ?? []).map((server) => ({
         id: server.id,
         name: dnsServerNameById.get(server.id) ?? server.name,
         description: tr(`settings.dns.serverType_${server.type}`),
@@ -1234,21 +1288,21 @@ export function MobileRulesScreen(): ReactElement {
         /* 内置判据走共享的 `isProtectedDnsServer`，不用 `id.startsWith('builtin-')` 猜：
            那个前缀只是命名习惯，而「哪三个不许删」是一张白名单。 */
         builtin: isProtectedDnsServer(server.id),
-        references: dnsConfig == null ? 0 : dnsServerReferences(dnsConfig, server.id).length,
+        references: dnsServerReferences(dnsConfig, server.id),
       })),
     [dnsConfig, dnsServerNameById, tr],
   );
 
   const dnsGroupRows = useMemo<DnsResourceRow[]>(
-    () =>
-      (dnsConfig?.dnsServerGroups ?? []).map((group) => ({
+    () => dnsConfig == null ? [] :
+      (dnsConfig.dnsServerGroups ?? []).map((group) => ({
         id: group.id,
         name: group.name,
         description: tr(
           group.mode === 'race' ? 'settings.dns.groupRace' : 'settings.dns.groupFallback',
         ),
         enabled: group.enabled !== false,
-        references: dnsConfig == null ? 0 : dnsGroupReferences(dnsConfig, group.id).length,
+        references: dnsGroupReferences(dnsConfig, group.id),
       })),
     [dnsConfig, tr],
   );
@@ -1501,35 +1555,14 @@ export function MobileRulesScreen(): ReactElement {
     [networkProfiles, routeRules, dnsRules, updateConfig, clearWriteError, reportWriteError, tr],
   );
 
-  /** 未命中默认动作的当前值（只读展示；改它要 `select-sheet` + 完整选项集，归后续线）。 */
-  const dnsDefaultActionText = useMemo(() => {
-    /*
-     * `dnsDefaults` 缺席时**不能**显示「跟随流量路由」：未命中默认动作没有「继承」可言，
-     * 那是一个错的当前值。桌面 `DnsPolicyWorkspace.tsx:124-131` 按 `enableFakeIp` 推缺省 ——
-     * 开着 = 返回 FakeIP，关着 = 走内置国内服务器。照抄。
-     */
-    const action =
-      config?.dnsDefaults?.unmatchedAction ??
-      (config?.dnsConfig?.enableFakeIp === false
-        ? ({ type: 'server', serverId: 'builtin-domestic' } as const)
-        : ({ type: 'fakeIp' } as const));
-    if (action.type === 'server')
-      return tr('rules.dnsActionServer', {
-        name: dnsServerNameById.get(action.serverId) ?? action.serverId,
-      });
-    if (action.type === 'group')
-      return tr('rules.dnsActionGroup', {
-        name: dnsGroupNameById.get(action.groupId) ?? action.groupId,
-      });
-    if (action.type === 'hostsFirst')
-      return tr('rules.dnsActionHosts', {
-        name: dnsServerNameById.get(action.hostsServerId) ?? action.hostsServerId,
-      });
-    if (action.type === 'reject') return tr('rules.dnsActionReject');
-    if (action.type === 'predefined') return tr('rules.dnsActionPredefined');
-    if (action.type === 'fakeIp') return tr('rules.dnsActionFakeIp');
-    return tr('rules.dnsResolverInherit');
-  }, [config?.dnsDefaults, config?.dnsConfig, dnsServerNameById, dnsGroupNameById, tr]);
+  const writeDnsDefault = useCallback(async (id: string, patch: Parameters<typeof updateConfig>[0]) => {
+    clearWriteError(id);
+    try {
+      await updateConfig(patch, { throwOnError: true });
+    } catch (err) {
+      reportWriteError(id, configSaveErrorText(err, tr));
+    }
+  }, [clearWriteError, reportWriteError, tr, updateConfig]);
 
   /** `hostsFirst` 的「未命中后的服务器」那一行（桌面 `DnsPolicyWorkspace.tsx:256-267`）。 */
   const dnsDefaultFallbackText = useMemo(() => {
@@ -1549,21 +1582,17 @@ export function MobileRulesScreen(): ReactElement {
     return tr('rules.dnsResolverInherit');
   }, [config?.dnsDefaults, dnsServerNameById, dnsGroupNameById, tr]);
 
-  const dnsRealQueryFallbackText = useMemo(() => {
-    const defaultAction = config?.dnsDefaults?.unmatchedAction;
-    const fakeIp = defaultAction ? defaultAction.type === 'fakeIp' : config?.dnsConfig?.enableFakeIp !== false;
-    if (!fakeIp) return undefined;
-    const choice = dnsRealQueryFallbackChoice(config?.dnsDefaults ?? {});
-    if (choice === 'reject') return tr('rules.dnsActionReject');
-    const serverId = choice.startsWith('server:') ? choice.slice(7) : choice;
-    return tr('rules.dnsActionServer', { name: dnsServerNameById.get(serverId) ?? serverId });
-  }, [config?.dnsDefaults, config?.dnsConfig, dnsServerNameById, tr]);
-
   /* ═══════════ 规则行绑定 ═══════════ */
 
   /* 规则行徽标的场景表取**展示面**（暂存中新建的场景也要认得，同桌面 `RulesScreen`）；
      探测源取后端解析结果（与二级页同一份拉取）。 */
   const badgeProfiles = useMemo(() => config?.networkProfiles ?? [], [config?.networkProfiles]);
+
+  const openRuleResources = useCallback((keyboard: boolean) => {
+    focusResourceTab.current = keyboard;
+    setSheetRuleId(null);
+    setSegment('resources');
+  }, [setSegment]);
 
   const bindRows = useCallback(
     (plane: 'route' | 'dns', list: Rule[]): RuleRowBinding[] =>
@@ -1589,6 +1618,7 @@ export function MobileRulesScreen(): ReactElement {
           dnsActionName,
           targetMissing: !!targetServerId && !serverNameById.has(targetServerId),
           stagedOnly: (plane === 'dns' ? stagedOnlyDns : stagedOnlyRoute).has(rule.id),
+          onOpenResources: openRuleResources,
           hasMissingResource: (plane === 'dns' ? missingResDns : missingResRoute).has(rule.id),
           hasMeshOverlap: plane === 'route' && meshRuleHints.ids.has(rule.id),
           meshOverlapUnknown: plane === 'route' && meshRuleHints.unknown,
@@ -1605,7 +1635,10 @@ export function MobileRulesScreen(): ReactElement {
           onDelete: (r) => requestDeleteRule(plane, r),
           /* 编辑开表单宿主那一层（`forms/RuleFormPanel`）。表单读 **effective** 规则、
              提交走共享的 `submitRule` ⇒ 暂存分流与校验只有一份实现。 */
-          onEdit: (r) => openMobileForm({ kind: 'rule', ruleId: r.id, initialPlane: plane }),
+          onEdit: (r) => {
+            setSheetRuleId(null);
+            openMobileForm({ kind: 'rule', ruleId: r.id, initialPlane: plane });
+          },
         };
       }),
     [
@@ -1617,6 +1650,7 @@ export function MobileRulesScreen(): ReactElement {
       stagedOnlyDns,
       missingResRoute,
       missingResDns,
+      openRuleResources,
       meshRuleHints,
       modeInactive,
       badgeProfiles,
@@ -1646,78 +1680,43 @@ export function MobileRulesScreen(): ReactElement {
     { id: 'resources' as const, label: tr('mobileRules.seg.resources'), count: resItems.length },
   ];
 
-  if (page === 'dns-servers' || page === 'dns-groups') {
-    const isServers = page === 'dns-servers';
-    return (
-      <section className="mr-screen mr-dns-resource-screen" aria-label={tr('mobileNav.rules')}>
-        <div className="mr-top">
-          <div className="mr-head" data-ios-page-actions="" data-ios-page-layer={pageLayer} data-ios-page-id={page}>
-            <button
-              type="button"
-              className="mr-btn ghost icon m-detail-back"
-              data-ios-page-action="back"
-              aria-label={tr('mobileRules.back')}
-              onClick={() => setPage(null)}
-            >
-              <BackIcon />
-            </button>
-            <div className="mr-head-tx">
-              <h1 className="mr-title">
-                {tr(isServers ? 'rules.dnsWorkspace.serversTab' : 'rules.dnsWorkspace.groupsTab')}
-              </h1>
-            </div>
-            <div className="mr-acts">
-              {/* 新建。桌面是页头那颗 `+` 按 `dnsView` 分派（`RulesScreen.tsx:538-547`）；
-                  移动端把服务器 / 分组做成了二级页 ⇒ 分派落在「你现在在哪一页」上，语义同。 */}
-              <button
-                type="button"
-                className="mr-btn flow icon"
-                data-ios-page-action="add"
-                aria-label={tr(isServers ? 'settings.dns.addServer' : 'settings.dns.addGroup')}
-                onClick={() =>
-                  openMobileForm(isServers ? { kind: 'dns-server' } : { kind: 'dns-group' })
-                }
-              >
-                <AddIcon />
-              </button>
-            </div>
-          </div>
-        </div>
-        <DnsResourcePage
-          t={tr}
-          rows={isServers ? dnsServerRows : dnsGroupRows}
-          emptyText={tr(
-            isServers ? 'mobileRules.dnsServersEmpty' : 'rules.dnsWorkspace.groupsEmpty',
-          )}
-          onToggle={isServers ? toggleDnsServer : toggleDnsGroup}
-          onEdit={(id) =>
-            openMobileForm(isServers ? { kind: 'dns-server', serverId: id } : { kind: 'dns-group', groupId: id })
-          }
-          onDelete={isServers ? requestDeleteDnsServer : requestDeleteDnsGroup}
-          deleteConfirmingId={
-            armed?.startsWith(isServers ? DNS_SRV_DEL_PREFIX : DNS_GRP_DEL_PREFIX) === true
-              ? armed.slice((isServers ? DNS_SRV_DEL_PREFIX : DNS_GRP_DEL_PREFIX).length)
-              : null
-          }
-          errorOf={errorOf}
-        />
-      </section>
-    );
-  }
-
+  const isDnsServers = dnsTab === 'servers';
+  const dnsResourceAction = isDnsServers ? 'settings.dns.addServer' : 'settings.dns.addGroup';
+  const appCategoryOptions = appCategories.map(({ key, label }) => ({ id: key, label }));
   const headActions = segment === 'resources' ? null : (
-    <div className="mr-acts" data-ios-page-actions="" data-ios-page-id={segment}>
+    <div className={segment === 'apps' ? 'mr-acts mr-ap-dock floating-action-tiles' : 'mr-acts'} data-ios-page-actions="" data-ios-page-id={segment}
+      data-ios-page-target={segment === 'dns' ? dnsTab : undefined}
+      data-app-policy-inner-wide={segment === 'apps' && appPolicyLayout === 'inner-wide' ? '' : undefined}>
       {segment === 'apps' && (
         <>
-          <Switch
-            id="mr-app-master"
-            checked={appMasterEnabled}
-            onChange={() => void toggleAppMaster()}
-            label={tr('appPolicy.masterTip')}
+          <BindAppDockDismiss handle={dismissAppDock} />
+          <MobileToolbarSearchField search={toolbarSearch} label={tr('appPolicy.search')} placeholder="" />
+          <MobileToolbarSearchToggle search={toolbarSearch} label={tr('common.search')} showLabel />
+          <SelectSheetTrigger
+            label={tr('appPolicy.categoryFilter')}
+            options={appCategoryOptions}
+            value={appCategory}
+            valueLabel={appCategory === APP_CATEGORY_ALL ? tr('appAdd.category') : undefined}
+            leadingIcon={<NavRulesIcon aria-hidden="true" />}
+            open={appCategorySheet}
+            onOpen={() => setAppCategorySheet(true)}
           />
-          <button type="button" className="mr-btn flow icon" data-ios-page-action="add"
-            aria-label={tr('appPolicy.addCustom')} onClick={() => openMobileForm({ kind: 'app-add' })}>
-            <AddIcon />
+          {!appSingleColumn && <ViewSwitch view={appView} onChange={setAppView} label={tr('appPolicy.viewAria')}
+            cardsLabel={tr('appPolicy.view.cards')} listLabel={tr('appPolicy.view.list')} inActionPanel />}
+          <button type="button" id="mr-app-master" className="mr-btn ghost mr-ap-dock-command"
+            role="switch" aria-checked={appMasterEnabled} aria-label={tr('appPolicy.masterTip')}
+            onClick={() => void toggleAppMaster()}>
+            <PowerOutlineIcon />
+            <span>{tr('sidebar.appPolicy')}</span>
+            <i className="floating-action-switch-mark" aria-hidden="true" />
+          </button>
+          <button type="button" className="mr-btn ghost mr-ap-dock-command" data-ios-page-action="add"
+            aria-label={tr('appPolicy.addApp')} onClick={() => {
+              const launcher = dismissAppDock.current?.();
+              if (launcher) reserveSheetFocusReturn(launcher);
+              openMobileForm({ kind: 'app-add' });
+            }}>
+            <AddIcon /><span>{tr('appPolicy.addApp')}</span>
           </button>
         </>
       )}
@@ -1728,45 +1727,37 @@ export function MobileRulesScreen(): ReactElement {
         </button>
       )}
       {(segment === 'traffic' || segment === 'dns') && (
-        <>
-          {segment === 'dns' && (
-            <button type="button" className="mr-btn ghost icon" aria-haspopup="dialog"
-              aria-expanded={headSheet} aria-label={tr('mobileRules.more')} data-ios-page-action="more"
-              onClick={() => setHeadSheet(true)}>
-              <MoreIcon />
-            </button>
-          )}
-          <button type="button" className="mr-btn flow icon" aria-label={tr('rules.add')}
-            data-ios-page-action="add"
-            onClick={() => openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })}>
-            <AddIcon />
-          </button>
-        </>
+        <button type="button" className="mr-btn flow icon"
+          aria-label={tr(segment === 'dns' && dnsTab !== 'rules' ? dnsResourceAction : 'rules.add')}
+          data-ios-page-action="add"
+          onClick={() => segment === 'dns' && dnsTab !== 'rules'
+            ? openMobileForm(isDnsServers ? { kind: 'dns-server' } : { kind: 'dns-group' })
+            : openMobileForm({ kind: 'rule', initialPlane: segment === 'dns' ? 'dns' : 'route' })}>
+          <AddIcon />
+        </button>
       )}
     </div>
   );
 
   return (
-    <section className="mr-screen" aria-label={tr('mobileNav.rules')}>
-      {/* 屏头与分段条一同吸顶，滚动时仍能看到当前分段。 */}
-      <div className="mr-top">
+    <section ref={screenRef} className="mr-screen" data-app-policy-inner-wide={segment === 'apps' && appPolicyLayout === 'inner-wide' ? '' : undefined} data-rules-view={segment} data-dns-view={segment === 'dns' ? dnsTab : undefined} aria-label={tr('mobileNav.rules')}>
+      {/* 分段卡跟随页面滚动；浮动命令由外壳单独承载。 */}
+      <div ref={workspaceTabs} className="mr-top">
         <div className="mr-head">
           <div className="mr-head-tx">
             <h1 className="mr-title m-sr-only">{tr('mobileNav.rules')}</h1>
           </div>
-          {segment === 'apps' || segment === 'dns'
+          {segment === 'apps'
             ? actionDock
-              ? <FloatingActions key={segment}>{headActions}</FloatingActions>
-              : <IosPageActions key={segment} page={segment} fallback={headActions}>{headActions}</IosPageActions>
+              ? <FloatingActions key={segment} showCollapseIcon onCollapse={resetAppDock}>{headActions}</FloatingActions>
+              : <IosPageActions key={segment} page={segment} fallback={headActions} onCollapse={resetAppDock}>{headActions}</IosPageActions>
             : headActions && <FloatingActions direct={headActions} />}
         </div>
         <SegmentedTabs
           items={segments}
           active={segment}
           onSelect={(id) => {
-            setHeadSheet(false);
             setSheetRuleId(null);
-            setSheetResId(null);
             setSegment(id);
           }}
           label={tr('mobileNav.rules')}
@@ -1794,15 +1785,56 @@ export function MobileRulesScreen(): ReactElement {
       )}
 
       {segment === 'dns' && (
-        <DnsSegment
-          t={tr}
-          rows={dnsRows}
-          defaultActionText={dnsDefaultActionText}
-          defaultFallbackText={dnsDefaultFallbackText}
-          realQueryFallbackText={dnsRealQueryFallbackText}
-          systemPaneAbsentReason={tr('mobileRules.dnsSystemPaneAbsent')}
-          errorOf={errorOf}
-        />
+        <section className="mr-dns-workspace" aria-label={tr('rules.dnsWorkspace.ariaLabel')}>
+          <div className="mr-dns-tabs">
+            <SegmentedTabs<DnsTab>
+              label={tr('rules.dnsWorkspace.ariaLabel')}
+              active={dnsTab}
+              items={[
+                { id: 'rules', label: tr('mobileRules.dnsRulesTab') },
+                { id: 'servers', label: tr('mobileRules.dnsServersTab') },
+                { id: 'groups', label: tr('rules.dnsWorkspace.groupsTab') },
+              ]}
+              onSelect={(next) => { setSheetRuleId(null); setDnsTab(next); }}
+            />
+          </div>
+          {dnsTab === 'rules' ? (
+            <DnsSegment
+              t={tr}
+              rows={dnsRows}
+              defaultControls={dnsConfig ? (
+                <WriteErrorsContext.Provider value={writeErrors}>
+                  <DnsDefaultsRows config={dnsConfig} ruleCard write={writeDnsDefault} />
+                </WriteErrorsContext.Provider>
+              ) : <p className="mr-note">{configError ?? tr('common.loading')}</p>}
+              defaultFallbackText={dnsDefaultFallbackText}
+              systemPaneAbsentReason={tr('mobileRules.dnsSystemPaneAbsent')}
+              errorOf={errorOf}
+            />
+          ) : (
+            <div className="mr-dns-resource-screen">
+              <DnsResourcePage
+                t={tr}
+                rows={isDnsServers ? dnsServerRows : dnsGroupRows}
+                emptyText={tr(
+                  isDnsServers ? 'mobileRules.dnsServersEmpty' : 'rules.dnsWorkspace.groupsEmpty',
+                )}
+                enableLabel={tr(isDnsServers ? 'settings.dns.serverEnabled' : 'settings.dns.groupEnabled')}
+                onToggle={isDnsServers ? toggleDnsServer : toggleDnsGroup}
+                onEdit={(id) =>
+                  openMobileForm(isDnsServers ? { kind: 'dns-server', serverId: id } : { kind: 'dns-group', groupId: id })
+                }
+                onDelete={isDnsServers ? requestDeleteDnsServer : requestDeleteDnsGroup}
+                deleteConfirmingId={
+                  armed?.startsWith(isDnsServers ? DNS_SRV_DEL_PREFIX : DNS_GRP_DEL_PREFIX) === true
+                    ? armed.slice((isDnsServers ? DNS_SRV_DEL_PREFIX : DNS_GRP_DEL_PREFIX).length)
+                    : null
+                }
+                errorOf={errorOf}
+              />
+            </div>
+          )}
+        </section>
       )}
 
       {segment === 'network-profiles' && (
@@ -1836,17 +1868,13 @@ export function MobileRulesScreen(): ReactElement {
           onBackToSmart={() => void handleBackToSmart()}
           categories={appCategories}
           category={appCategory}
-          onCategoryChange={setAppCategory}
-          search={appSearch}
-          onSearchChange={setAppSearch}
+          onCategoryChange={selectAppCategory}
           groups={appGroups}
           platformNote={tr(isIOS ? 'mobileRules.appRoutingMatchNoteIos' : 'mobileRules.appRoutingMatchNote')}
           isIOS={isIOS}
           view={appView}
-          onViewChange={setAppView}
           masterError={errorOf('appRoutingEnabled')}
           categorySheetOpen={appCategorySheet}
-          onCategorySheetOpen={() => setAppCategorySheet(true)}
           onCategorySheetClose={() => setAppCategorySheet(false)}
           policySheetAppId={appPolicySheetId}
           onPolicySheetOpen={setAppPolicySheetId}
@@ -1875,6 +1903,7 @@ export function MobileRulesScreen(): ReactElement {
           loading={resLoading}
           error={resError}
           groups={resourceGroups}
+          sourceCounts={resourceSourceCounts}
           updatingAll={resUpdatingAll || resUpdatingIds.size > 0}
           updatingIds={resUpdatingIds}
           onUpdateAll={() => void handleUpdateAll()}
@@ -1887,11 +1916,10 @@ export function MobileRulesScreen(): ReactElement {
           deleteConfirmingId={
             armed?.startsWith(RES_DEL_PREFIX) === true ? armed.slice(RES_DEL_PREFIX.length) : null
           }
-          sheetId={sheetResId}
-          onOpenSheet={setSheetResId}
           onCatalog={() => openMobileForm({ kind: 'res-catalog' })}
           onUrlDownload={() => openMobileForm({ kind: 'res-url' })}
           autoUpdatePolicy={config ? ruleResourceUpdatePolicyText(config, tr) : tr('common.loading')}
+          autoUpdateStatus={config ? ruleResourceAutoStatus(config) : null}
           onAutoUpdateSettings={() => {
             clearWriteError('res:settings');
             if (!navigateMobile('settings', 'update')) {
@@ -1901,33 +1929,6 @@ export function MobileRulesScreen(): ReactElement {
         />
       )}
 
-      {segment === 'dns' && headSheet && (
-        <ActionSheet
-          title={tr('rules.dnsWorkspace.ariaLabel')}
-          actions={[
-            {
-              id: 'dns-servers',
-              label: tr('rules.dnsWorkspace.serversTab'),
-              icon: <DnsServerIcon />,
-              onSelect: () => {
-                setHeadSheet(false);
-                setPage('dns-servers');
-              },
-            },
-            {
-              id: 'dns-groups',
-              label: tr('rules.dnsWorkspace.groupsTab'),
-              icon: <DnsGroupIcon />,
-              onSelect: () => {
-                setHeadSheet(false);
-                setPage('dns-groups');
-              },
-            },
-          ]}
-          onClose={() => setHeadSheet(false)}
-          closeLabel={tr('common.close')}
-        />
-      )}
     </section>
   );
 }

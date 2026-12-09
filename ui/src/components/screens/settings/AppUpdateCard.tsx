@@ -73,7 +73,7 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
   );
 
   return (
-    <Card className="core-card" id="app-update-card">
+    <Card className="core-card neutral-action-material" id="app-update-card">
       <CardH>{t('settings.update.appVersionCard')}</CardH>
 
       {us === 'idle' && (
@@ -327,14 +327,7 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
           <Switch
             id="auto-dl-swt"
             checked={!!config.autoDownloadUpdate}
-            onChange={(value) => {
-              void update({ autoDownloadUpdate: value });
-              toast.success(
-                value
-                  ? t('settings.update.autoDownloadOnToast')
-                  : t('settings.update.autoDownloadOffToast'),
-              );
-            }}
+            onChange={(value) => void update({ autoDownloadUpdate: value })}
             aria-label={t('settings.update.autoDownloadApp')}
           />
         </SetRow>

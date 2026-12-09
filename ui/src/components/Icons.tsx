@@ -11,9 +11,65 @@ import type { ToastKind } from './layout/toast-queue';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
+// P140's approved node detail action glyphs. Keep the path data literal here
+// so this shared source can be inventoried; callers don't draw private copies.
+const approvedNodeDetailPaths = {
+  'mesh-join': <path d="M6 12h12m-6-6v12M2 10v4h4v-4zM18 10v4h4v-4z" />,
+  import: <path d="M11 4h6l4 4v12H11v-4m7-12v5h3M3 12h13m-4-4 4 4-4 4" />,
+  subscription: <path d="M4 4a16 16 0 0 1 16 16M4 10a10 10 0 0 1 10 10M4 17v3h3" />,
+  rename: <path d="M5 7V5h14v2M12 5v14m-3 0h6" />,
+  interval: <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2" />,
+  'copy-link': <path d="M9 5H6v16h12V5h-3M9 3h6v4H9zM10 15l4-4m-3-1h4v4m-2 2H9v-4" />,
+  'ts-login': <path d="M13 4h7v16h-7M3 12h12m-4-4 4 4-4 4" />,
+  'edit-url': <path d="M4 7h16v5H4zM4 16h6m2 5 2-4 4-4 2 2-4 4-4 2Z" />,
+} as const;
+
+export function ApprovedNodeDetailActionIcon({ id }: { id: string }) {
+  const key = id === 'copy-url' ? 'copy-link' : id;
+  if (!Object.prototype.hasOwnProperty.call(approvedNodeDetailPaths, key)) return null;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {approvedNodeDetailPaths[key as keyof typeof approvedNodeDetailPaths]}
+    </svg>
+  );
+}
+
+export const PowerOutlineIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...p}>
+    <path d="M12 3v8m-5-6a8 8 0 1 0 10 0" />
+  </svg>
+);
+
+/** Compact view-mode glyphs for the application-policy segment. */
+export const CompactGridIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden="true" {...p}>
+    <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+  </svg>
+);
+
+export const CompactListIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden="true" {...p}>
+    <path d="M6 6h14M6 12h14M6 18h14" />
+  </svg>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
     <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+
+const referenceLinkFirst = "M10 13a5 5 0 007 0l2-2a5 5 0 00-7-7l-1 1";
+const referenceLinkSecond = "M14 11a5 5 0 00-7 0l-2 2a5 5 0 007 7l1-1";
+
+export const ReferenceLinkIcon = ({ combinedStroke, ...p }: IconProps & { combinedStroke?: boolean }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
+    {combinedStroke ? <path d={referenceLinkFirst + referenceLinkSecond} /> : <>
+      <path d={referenceLinkFirst} />
+      <path d={referenceLinkSecond} />
+    </>}
   </svg>
 );
 
@@ -68,6 +124,12 @@ export const NavRulesIcon = (p: IconProps) => (
   </svg>
 );
 
+export const SortOrderIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" focusable="false" {...p}>
+    <path d="M4 6h13M4 12h8M4 18h8M17 14v7M14 17l3 3 3-3" />
+  </svg>
+);
+
 export const NavAppPolicyIcon = (p: IconProps) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...p}>
     <path d="M6 3v6a3 3 0 003 3h6" />
@@ -83,6 +145,29 @@ export const NavResourcesIcon = (p: IconProps) => (
     <path d="M12 11v6M9 14l3 3 3-3" />
   </svg>
 );
+
+export const ResourceDownloadIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" {...p}>
+    <path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4" />
+  </svg>
+);
+
+/** Commands in the finalized resource dock, distinct from row and navigation glyphs. */
+const resourceDockGlyph = {
+  catalog: 'M4 5h16v4H4zM5 9v10h14V9m-9 4h4',
+  update: 'M20 7v5h-5M4 17v-5h5M6 8a7 7 0 0111-2l3 3M4 15l3 3a7 7 0 0011-2',
+  reset: 'M4 11a8 8 0 118 9M4 5v6h6',
+  settings: 'M4 7h16M4 12h16M4 17h16m-9-12v4m5 1v4m-7 1v4',
+} as const;
+
+export function ResourceDockIcon({ kind }: { kind: keyof typeof resourceDockGlyph | 'download' }) {
+  const line = { strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+  return kind === 'download' ? <ResourceDownloadIcon {...line} /> : (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" {...line}>
+      <path d={resourceDockGlyph[kind]} />
+    </svg>
+  );
+}
 
 /** Restore to the built-in state: one counterclockwise arrow, apart from the two-arrow refresh/update glyph. */
 export const ResetIcon = (p: IconProps) => (

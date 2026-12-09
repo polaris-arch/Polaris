@@ -48,8 +48,9 @@ import { disableNativeContextMenu } from '@/lib/native-context-menu';
 import { injectStaticFailureDom, installErrorForwarding } from '@/lib/renderer-recovery';
 import { reportRendererReady } from '@/lib/renderer-ready';
 import { MobileApp } from './MobileApp';
-import { installAndroidFoldLayout, installIosLayout, refreshNativeViewportCss } from './ios-layout';
+import { installAndroidFoldLayout, installIosLayout, refreshNativeViewportCss, revealFocusedFormField } from './ios-layout';
 import { DebugReportButton } from './DebugReportButton';
+import { installSheetTriggerCapture } from './sheet-trigger';
 import '../styles/tokens.resolved.css';
 import './theme.css';
 import './mobile.css';
@@ -60,6 +61,8 @@ import './connections/connections-redesign.css';
 
 installErrorForwarding();
 disableNativeContextMenu();
+const disposeSheetTriggers = installSheetTriggerCapture();
+import.meta.hot?.dispose(disposeSheetTriggers);
 
 if (isTauri() && platform() === 'android') {
   document.documentElement.dataset.mobileOs = 'android';
@@ -86,48 +89,22 @@ if (isTauri() && platform() === 'ios') {
       const scale = viewport.scale || 1;
       // Native reports a height from the physical WebView top. offsetTop only
       // locates that visible region within the layout viewport; don't subtract it.
-      const height = Math.max(0, Math.min(
-        viewport.height,
-        Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity,
-        document.documentElement.dataset.foldPosture === 'tabletop'
-          ? Number.parseFloat(style.getPropertyValue('--fold-start')) - viewport.offsetTop : Infinity,
-      ));
+      const availableHeight = Math.min(viewport.height, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity);
+      const foldLimit = document.documentElement.dataset.foldPosture === 'tabletop'
+        ? Number.parseFloat(style.getPropertyValue('--fold-start')) - viewport.offsetTop : Infinity;
+      const height = Math.max(0, Math.min(availableHeight, foldLimit));
+      // A physical hinge ends the content pane, not the keyboard. Keep the
+      // form's bottom breathing room on that edge unless the keyboard itself
+      // has reduced the visible part of the pane.
+      const atHinge = Number.isFinite(foldLimit) && foldLimit > 0 && foldLimit <= availableHeight;
       style.setProperty('--ios-form-viewport-height', `${height}px`);
       style.setProperty('--ios-form-viewport-top', `${viewport.offsetTop}px`);
       style.setProperty('--ios-form-visual-scale', String(scale));
       style.setProperty(
         '--ios-form-viewport-bottom-gap',
-        `${Math.max(0, (nativeViewport?.height ?? document.documentElement.clientHeight) / scale - height)}px`,
+        `${atHinge ? 0 : Math.max(0, (nativeViewport?.height ?? document.documentElement.clientHeight) / scale - height)}px`,
       );
-      const focused = document.activeElement;
-      if (!(focused instanceof HTMLElement)) return;
-      const body = focused.closest<HTMLElement>('.m-form-body');
-      if (!body) return;
-      const panel = focused.closest<HTMLElement>('.m-form-panel');
-      const scroller = window.getComputedStyle(body).overflowY === 'visible' ? panel : body;
-      if (!scroller) return;
-      const field = focused.getBoundingClientRect();
-      const fieldStyle = window.getComputedStyle(focused);
-      // Outlines paint outside the border box returned by getBoundingClientRect.
-      const outline = fieldStyle.outlineStyle === 'none' ? 0 : Math.max(0,
-        (Number.parseFloat(fieldStyle.outlineWidth) || 0) +
-        (Number.parseFloat(fieldStyle.outlineOffset) || 0),
-      );
-      const fieldTop = field.top - outline;
-      const fieldBottom = field.bottom + outline;
-      const bounds = scroller.getBoundingClientRect();
-      const scrollerStyle = window.getComputedStyle(scroller);
-      // The scrollport excludes its border, when present.
-      const top = bounds.top + (Number.parseFloat(scrollerStyle.borderTopWidth) || 0);
-      const innerBottom = bounds.bottom - (Number.parseFloat(scrollerStyle.borderBottomWidth) || 0);
-      const footer = panel?.querySelector<HTMLElement>('.m-form-foot');
-      const bottom = scroller === panel && footer && window.getComputedStyle(footer).position === 'sticky'
-        ? Math.min(innerBottom, footer.getBoundingClientRect().top)
-        : innerBottom;
-      if (fieldTop < top) scroller.scrollTop += fieldTop - top;
-      else if (fieldBottom > bottom) {
-        scroller.scrollTop += Math.min(fieldBottom - bottom, fieldTop - top);
-      }
+      revealFocusedFormField(window, document.activeElement);
     };
     const schedule = (): void => {
       if (!frame) frame = window.requestAnimationFrame(update);

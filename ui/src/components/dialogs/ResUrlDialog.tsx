@@ -131,6 +131,7 @@ export function ResUrlDialog({ instanceId }: { instanceId: string }) {
   return (
     <Modal
       titleId="res-dlg-title"
+      className="form-dialog-material"
       title={t('resources.urlDlgTitle')}
       onClose={requestClose}
       icon={

@@ -1,4 +1,5 @@
 import { FloatingActions } from '@/shared/FloatingActions';
+import { ConnectionDockCommands } from './ConnectionDockCommands';
 /**
  * Connections 屏（逐元素复现原型 polaris-prototype.html #s-connections L2000-2040 +
  * 动态行模板 renderConn/renderTopN L5037-5047/3765-3771，rebuild-plan B3）。
@@ -32,9 +33,10 @@ import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import { useAppStore } from '@/store/app-store';
 import { RuleSubjectMenuItems } from '@/components/RuleSubjectMenuItems';
+import { RuleRemoveMenuItem } from '@/components/dialogs/RuleRemovalDialog';
 import { Modal } from '@/components/dialogs/Modal';
 import { NavConnectionsIcon } from '@/components/Icons';
-import { ListPager, pageWindow } from '@/components/ListPager';
+import { ListPageButtons, ListPager, pageWindow } from '@/components/ListPager';
 import { HorizontalScrollArrow, useHorizontalScroll } from '@/components/HorizontalScroll';
 import { clampToWrap } from '@/lib/overlay-position';
 import { createTopicSubscription } from '@/lib/topic-subscription';
@@ -309,6 +311,7 @@ export function ConnectionsScreen() {
    * 表一滚两者就错位。fixed 没有这个歧义，代价是滚动时要主动关（下方 effect 一并处理）。
    */
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuRowFocus = useRef<HTMLButtonElement | null>(null);
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
@@ -318,6 +321,13 @@ export function ConnectionsScreen() {
     closable: boolean;
   } | null>(null);
   const [menuSize, setMenuSize] = useState({ w: 0, h: 0 });
+
+  const closeRuleSubjectMenu = () => {
+    // The menu is transient. Let Modal capture the durable row trigger for focus
+    // restoration without navigating or jumping the table when the menu closes.
+    if (menuRowFocus.current?.isConnected) menuRowFocus.current.focus({ preventScroll: true });
+    setMenu(null);
+  };
   const { armed, confirmTwice, reset: resetConnectionConfirmation } = useConfirmTwice();
 
   /** 应用 generation/sequence 守卫后的活动连接增量，只重建真正变化的行对象。 */
@@ -589,6 +599,11 @@ export function ConnectionsScreen() {
   }, [listRows, matchRow, sort, sortAt, sortSequence]);
   const pagination = pageWindow(filteredRows.length, page, CONNECTION_PAGE_SIZE);
   const visibleRows = filteredRows.slice(pagination.start, pagination.end);
+  const tableEmpty = !privacyMode && listLoaded && visibleRows.length === 0;
+  const emptyKind = tableEmpty ? (listRows.length === 0 ? 'plain' : 'search') : undefined;
+  // The initial read has just a status row. Pausing a loaded table keeps its rows and headings.
+  const tableLoading = !privacyMode && !listLoaded && (view === 'closed' || activeStatus === 'loading');
+  const showTableColumns = !tableEmpty && !tableLoading;
 
   useEffect(() => {
     setPage(0);
@@ -873,8 +888,11 @@ export function ConnectionsScreen() {
           收起操作区时清除隐藏的搜索条件；暂停状态不受影响。
         */}
         {(view === 'active' || view === 'closed') && (
-          <FloatingActions key={view} onCollapse={() => setSearch('')}>
-            <div className="floating-action-grid connection-page-actions">
+          <FloatingActions key={view} showCollapseIcon onCollapse={() => {
+            setSearch('');
+            resetConnectionConfirmation();
+          }}>
+            <ConnectionDockCommands>{dismiss => <div className="floating-action-grid connection-page-actions">
             {/* 搜索 */}
             <label className="input" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 11px', cursor: 'text' }}>
               <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'hsl(var(--fg-faint))', flex: 'none' }}>
@@ -886,13 +904,15 @@ export function ConnectionsScreen() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('connections.search')}
+                aria-label={t('connections.search')}
                 style={{ border: 0, background: 'none', outline: 'none', flex: 1, padding: '8px 0', font: 'inherit', color: 'inherit' }}
               />
             </label>
 
             {view === 'active' && <>
-            <button className="btn ghost" id="conn-pause-btn" onClick={togglePause}>
+            <button className="btn ghost" id="conn-pause-btn" onClick={() => { togglePause(); dismiss?.(); }}
+              aria-label={t(paused ? 'connections.resume' : 'connections.pause')}
+              data-tip={t(paused ? 'connections.resume' : 'connections.pause')}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <rect x="6" y="5" width="4" height="14" rx="1" />
                 <rect x="14" y="5" width="4" height="14" rx="1" />
@@ -906,7 +926,11 @@ export function ConnectionsScreen() {
               className={`btn ghost${confirmingFiltered ? ' confirming' : ''}`}
               hidden={!(q && filteredRows.length > 0)}
               style={{ color: 'hsl(var(--err))' }}
-              onClick={() => confirmTwice(CLOSE_FILTERED_KEY, () => void onCloseFiltered())}
+              onClick={() => confirmTwice(CLOSE_FILTERED_KEY, () => {
+                void onCloseFiltered();
+                dismiss?.();
+              })}
+              aria-label={confirmingFiltered ? t('connections.confirm') : t('connections.closeFiltered', { n: filteredRows.length })}
               data-tip={
                 confirmingFiltered
                   ? t('connections.confirm')
@@ -930,7 +954,11 @@ export function ConnectionsScreen() {
             <button
               className={`btn ghost${confirmingAll ? ' confirming' : ''}`}
               style={{ color: 'hsl(var(--err))' }}
-              onClick={() => confirmTwice(CLOSE_ALL_KEY, () => void onCloseAll())}
+              onClick={() => confirmTwice(CLOSE_ALL_KEY, () => {
+                void onCloseAll();
+                dismiss?.();
+              })}
+              aria-label={t(confirmingAll ? 'connections.confirm' : 'connections.closeAll')}
               data-tip={confirmingAll ? t('connections.confirm') : t('connections.closeAllTitle')}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -946,7 +974,11 @@ export function ConnectionsScreen() {
               <button
                 className={`btn ghost${confirmingClear ? ' confirming' : ''}`}
                 style={{ color: 'hsl(var(--err))' }}
-                onClick={() => confirmTwice(CLEAR_CLOSED_KEY, () => void onClearClosed())}
+                onClick={() => confirmTwice(CLEAR_CLOSED_KEY, () => {
+                  void onClearClosed();
+                  dismiss?.();
+                })}
+                aria-label={t(confirmingClear ? 'connections.confirmClearClosed' : 'connections.clearClosed')}
                 data-tip={
                   confirmingClear
                     ? t('connections.confirmClearClosed')
@@ -963,10 +995,11 @@ export function ConnectionsScreen() {
                 </span>
               </button>
             )}
-            </div>
+            <ListPageButtons {...pagination} onPageChange={setPage} icons />
+            </div>}</ConnectionDockCommands>
           </FloatingActions>
         )}
-        {view !== 'top' && tableNavigation.overflow && (
+        {view !== 'top' && !tableEmpty && tableNavigation.overflow && (
           <div className="conn-horizontal-nav">
             <HorizontalScrollArrow navigation={tableNavigation} direction={-1}
               label={t('connections.previousColumns')} controls="conn-scroll" />
@@ -981,8 +1014,9 @@ export function ConnectionsScreen() {
       <div id="conn-table-view">
         <div className="conn-scroll" id="conn-scroll" ref={tableScrollRef} onScroll={tableNavigation.measure}>
           <div className="conn-list-wrap" ref={tableNavigation.contentRef}>
-            <table className={`conn-table conn-table-${view}`}>
-              <colgroup>
+            <table className={`conn-table conn-table-${view}`} data-empty-results={tableEmpty || undefined}
+              data-loading-placeholder={tableLoading || undefined}>
+              {showTableColumns && <colgroup>
                 {view === 'active' && <col className="c-close" />}
                 <col className="c-type" />
                 <col className="c-host" />
@@ -994,8 +1028,8 @@ export function ConnectionsScreen() {
                 <col className="c-time" />
                 {view === 'closed' && <col className="c-ended" />}
                 <col className="c-proc" />
-              </colgroup>
-              <thead>
+              </colgroup>}
+              {showTableColumns && <thead>
                 <tr>
                   {view === 'active' && (
                     <th className="c-close" aria-label={t('connections.close')} />
@@ -1011,12 +1045,13 @@ export function ConnectionsScreen() {
                   {view === 'closed' && thSortable('ended', t('connections.colEnded'), 'c-ended')}
                   {thSortable('proc', t('connections.colProcess'), 'c-proc')}
                 </tr>
-              </thead>
+              </thead>}
               <tbody id="conn-tbody">
                 {privacyMode || !listLoaded || visibleRows.length === 0 ? (
                   <tr className="conn-empty-row">
                     <td colSpan={view === 'active' ? 10 : 9}>
-                      <div className="stub" style={{ border: 0, padding: 30 }}>
+                      <div className="stub" data-empty-kind={emptyKind}
+                        style={emptyKind ? undefined : { border: 0, padding: 30 }}>
                         <h4>
                           {privacyMode
                             ? t('connections.privacyHidden')
@@ -1029,6 +1064,13 @@ export function ConnectionsScreen() {
                                   : t('connections.noClosed')
                               : t('connections.noMatch')}
                         </h4>
+                        {emptyKind && (
+                          <small>{emptyKind === 'search'
+                            ? t('connections.emptySearchHint')
+                            : view === 'active'
+                              ? t('connections.emptyActiveHint')
+                              : t('connections.emptyClosedHint')}</small>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1048,9 +1090,14 @@ export function ConnectionsScreen() {
                       <tr
                         className="conn-data-row"
                         key={r.entry.id}
+                        onPointerDown={(event) => {
+                          // Opening the row menu is not an outside dismissal of the search dock.
+                          if (event.button === 2) event.stopPropagation();
+                        }}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           const subjects = connectionRuleSubjects(r.entry);
+                          menuRowFocus.current = e.currentTarget.querySelector<HTMLButtonElement>('.conn-host');
                           setMenuSize({ w: 0, h: 0 }); // 换行即重测，别拿上一行的尺寸定位
                           setMenu({
                             x: e.clientX,
@@ -1165,12 +1212,14 @@ export function ConnectionsScreen() {
           {...pagination}
           total={filteredRows.length}
           onPageChange={setPage}
+          controls={false}
         />
         {/* 行右键菜单：域名/IP/进程先选一个规则对象，复制、新建、追加三条动作共用该对象。 */}
         {menu && (
           <div
             ref={menuRef}
             className="ctx-menu"
+            onPointerDown={(event) => event.stopPropagation()}
             style={{ position: 'fixed', ...(menuPos ?? { left: 0, top: 0, opacity: 0 }) }}
           >
             {menu.subject && (
@@ -1208,7 +1257,8 @@ export function ConnectionsScreen() {
                     type: t(`connections.ruleSubjects.${menu.subject.kind}`),
                   })}
                 </button>
-                <RuleSubjectMenuItems subject={menu.subject} onDone={() => setMenu(null)} />
+                <RuleSubjectMenuItems subject={menu.subject} onDone={closeRuleSubjectMenu} />
+                <RuleRemoveMenuItem subject={menu.subject} onDone={closeRuleSubjectMenu} />
               </>
             )}
             {menu.closable && <button
@@ -1232,7 +1282,7 @@ export function ConnectionsScreen() {
 
       {details && (
         <Modal
-          className="conn-details"
+          className="conn-details form-dialog-material"
           title={`${t('connections.pageTitle')} · ${t(view === 'closed' ? 'connections.closedTab' : 'connections.activeTab')}`}
           titleId={detailsTitleId}
           icon={<NavConnectionsIcon width={16} aria-hidden="true" />}

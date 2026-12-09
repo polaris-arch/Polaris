@@ -28,24 +28,14 @@ export { InfoIcon } from '../../InfoIcon';
 /** SetRow 将可见标题提供给右侧控件，避免每一颗 Switch 重复维护同一无障碍名称。 */
 const SetRowLabelContext = createContext<string | undefined>(undefined);
 
-/* ── phead：设置页头（左侧 h1 + 同行右侧 sub + 最右侧 acts） ── 原型 .phead L255 */
-export function Phead({
-  title,
-  sub,
-  children,
-}: {
-  title: ReactNode;
-  sub?: ReactNode;
-  children?: ReactNode;
-}) {
+/* Desktop Settings navigation names the visible section. Keep the heading for
+ * screen readers and AppShell's route focus without adding a visual title row. */
+export function Phead({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="phead settings-phead">
-      <div className="settings-phead-copy">
-        <h1>{title}</h1>
-        {sub && <div className="sub">{sub}</div>}
-      </div>
-      {children && <div className="acts">{children}</div>}
-    </div>
+    <header className="sr-only">
+      <h1>{title}</h1>
+      {sub && <p>{sub}</p>}
+    </header>
   );
 }
 
@@ -192,9 +182,12 @@ export function SetRow({
 export function Switch({
   checked,
   onChange,
+  role = 'switch',
   disabled,
   /** 半选态（原型 .swt.indet L303，如备份「全选」主开关部分勾选） */
   indeterminate,
+  ineffective,
+  describedBy,
   className,
   id,
   /** disabled=true 时的悬浮提示——「假可用」标记统一走 disabled + tip（见 NodesScreen 移动到分组按钮范式）。 */
@@ -202,9 +195,12 @@ export function Switch({
   'aria-label': ariaLabel,
 }: {
   checked: boolean;
+  role?: 'switch' | 'checkbox';
   onChange: (next: boolean) => void;
   disabled?: boolean;
   indeterminate?: boolean;
+  ineffective?: boolean;
+  describedBy?: string;
   className?: string;
   id?: string;
   /** 走统一 tooltip 引擎（`data-tip`），不是原生 `title`——理由见 lib/tooltip-engine.ts 头注。 */
@@ -215,13 +211,15 @@ export function Switch({
   return (
     <span
       id={id}
-      role="switch"
+      role={role}
       tabIndex={disabled && !tip ? -1 : 0}
       aria-checked={indeterminate ? 'mixed' : checked}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabel ? undefined : labelledBy}
       aria-disabled={disabled || undefined}
-      aria-description={disabled ? tip : undefined}
+      aria-description={disabled || ineffective ? tip : undefined}
+      aria-describedby={describedBy}
+      data-switch-ineffective={checked && ineffective ? true : undefined}
       data-tip={tip}
       onClick={() => !disabled && onChange(!checked)}
       onKeyDown={(e) => {
@@ -231,7 +229,7 @@ export function Switch({
           onChange(!checked);
         }
       }}
-      className={cn('swt', indeterminate ? 'indet' : checked && 'on', className)}
+      className={cn('swt', indeterminate ? (role === 'checkbox' ? 'on' : 'indet') : checked && 'on', className)}
       /* 只降不透明度、不设 pointer-events:none —— 后者会把该 span 移出命中测试，
        * disabled 态搭配的 tip 提示（「假可用」标注的原因说明）就永远碰不到 hover，
        * 等于标了原因也没人看得到。原生点击守卫已在 onClick/onKeyDown 里判 disabled，
@@ -272,6 +270,7 @@ export function Segmented<T extends string>({
     <div
       id={id}
       role="radiogroup"
+      data-ink-selection=""
       aria-label={ariaLabel}
       aria-disabled={disabled || undefined}
       data-tip={tip}

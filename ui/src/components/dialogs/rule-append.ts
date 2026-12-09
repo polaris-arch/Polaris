@@ -6,6 +6,7 @@
  * 最终却仍写成域名规则。
  */
 import type { Rule, RuleCondition, RuleType } from '@/contracts/types';
+import { ipCidrIdentity } from '@/domain/ip-cidr';
 import { configCanonicalText } from '@/lib/staged-config';
 import {
   RULE_TYPE_IDS,
@@ -59,6 +60,15 @@ export interface RuleAppendTarget {
 
 const lower = (value: string): string => value.trim().toLowerCase();
 
+/** A bare IP and its full-host CIDR denote the same destination, not a covering subnet. */
+function containsAppendValue(values: readonly string[], type: RuleType, value: string): boolean {
+  const normalized = lower(value);
+  const identity = type === 'ipCidr' ? ipCidrIdentity(value) : undefined;
+  const host = identity && /^(v4:.*\/32|v6:.*\/128)$/.test(identity) ? identity : undefined;
+  return values.some((item) => lower(item) === normalized
+    || (host !== undefined && ipCidrIdentity(item) === host));
+}
+
 function condValues(cond: RuleCondition): string[] {
   return Array.isArray(cond.values)
     ? cond.values.filter((value): value is string => typeof value === 'string')
@@ -72,7 +82,6 @@ export function ruleAppendTargets(
 ): RuleAppendTarget[] {
   const value = subject.value.trim();
   if (!value) return [];
-  const normalized = value.toLowerCase();
   const appendable = new Set(appendableRuleTypes(subject));
   const out: RuleAppendTarget[] = [];
 
@@ -107,7 +116,7 @@ export function ruleAppendTargets(
           condIndex,
           type: cond.type,
           values,
-          block: values.some((item) => lower(item) === normalized) ? 'contains' : null,
+          block: containsAppendValue(values, cond.type, value) ? 'contains' : null,
         });
       }
       return;
@@ -181,7 +190,7 @@ export function appendSubjectToRule(
     const cond = conds[target.condIndex];
     if (!cond || cond.type !== target.type || !appendable.has(cond.type)) return null;
     const values = condValues(cond);
-    if (values.some((item) => lower(item) === value.toLowerCase())) return null;
+    if (containsAppendValue(values, cond.type, value)) return null;
     next = conds.map((item, index) =>
       index === target.condIndex ? { type: item.type, values: [...values, value] } : item,
     );

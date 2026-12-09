@@ -35,6 +35,7 @@ export function ConfirmDialog({ payload, instanceId }: { payload: ConfirmPayload
 
   return (
     <Modal
+      className="form-dialog-material"
       titleId="confirm-dlg-title"
       title={payload.title}
       onClose={dismiss}

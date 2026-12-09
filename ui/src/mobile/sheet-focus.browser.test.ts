@@ -14,10 +14,13 @@ import { RuleRow } from '/src/mobile/screens/rules/RuleRow';
 import { FormSheet } from '/src/mobile/forms/FormSheet';
 import { MobileShell, setPushedPage, usePushedPage } from '/src/mobile/MobileShell';
 import { installMobileNavigator, navigateMobile } from '/src/mobile/navigate';
+import { installAndroidFoldLayout, installIosLayout } from '/src/mobile/ios-layout';
+import { installMobileVisibleViewport } from '/src/mobile/visible-viewport';
 import { MobileToaster } from '/src/mobile/MobileToaster';
 import { toast } from '/src/lib/error-handler';
 import { IPC_CHANNELS as C } from '/src/domain/ipc-channels';
 import { dismissTop, useDismissableLayer } from '/src/mobile/back-stack';
+import { installSheetTriggerCapture } from '/src/mobile/sheet-trigger';
 import { SettingsHeader } from '/src/mobile/settings/SettingsChrome';
 import { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
@@ -31,6 +34,15 @@ import '/src/mobile/redesign.css';
 await i18nReady;
 const NodeScreen=location.search.includes('node-actions') && (await import('/src/mobile/nodes/MobileNodesScreen')).MobileNodesScreen;
 const RulesScreen=location.search.includes('rule-actions') && (await import('/src/mobile/screens/rules/RulesScreen')).MobileRulesScreen;
+const rowNodes=location.search.includes("node-row-close") ? [{id:"node-a", name:"Verified node", protocol:"vless", address:"198.51.100.7", port:443}] : [];
+const placementFixture=location.search.includes('rule-placement-target');
+const placementRule={id:'fixture-placement-rule',type:'domain',values:['placement.example.test'],action:'direct',enabled:true,remarks:'Placement fixture'};
+if(placementFixture){
+ const {useAppStore}=await import('/src/store/app-store');
+ window.__setPlacementTarget=on=>useAppStore.setState({rules:on?[placementRule]:[]});
+ window.__placementWrites=[];
+}
+if (rowNodes.length) { const {useAppStore}=await import("/src/store/app-store"); useAppStore.setState({servers:rowNodes,config:{servers:rowNodes,subscriptions:[]}}); }
 const networkProfiles=location.search.includes('scene-rows') ? Array.from({length:12},(_,index)=>({
  id:'scene-'+index,name:'Test network '+(index+1),enabled:true,match:{ssids:['Fixture Wi-Fi '+(index+1)]},
 })) : [];
@@ -40,8 +52,11 @@ if (PendingBar) {
  useStagedConfigStore.setState({entries:Array.from({length:location.search.includes('long-pending') ? 20 : 1},(_,i)=>({id:i===0?'fixture-draft':'fixture-draft-'+i,label:i===0?'Staged fixture change':'Change '+i}))});
 }
 const connectionActions=new URLSearchParams(location.search).has('connection-actions');
+const DnsDefaults=location.search.includes('dns-picker-book') && (await import('/src/mobile/settings/DnsPage')).DnsDefaultsRows;
+if(DnsDefaults)await import('/src/mobile/settings/settings.css');
 const FormHost=(NodeScreen || RulesScreen) && (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost;
 window.__sheetBack=dismissTop;
+if (location.search.includes('picker-trigger-pane')) installSheetTriggerCapture();
 window.__sheetToast=()=>toast.info('Visible above details', {dismiss:{label:'Dismiss message'}});
 const options=Array.from({length:40},(_,index)=>({id:String(index),label:'Option '+index}));
 const defaults=new Set(['items']);
@@ -52,7 +67,7 @@ function App(){
   <input aria-label="Fixture text" />
   <button onClick={()=>setActionOpen(true)}>Open actions</button>
   {actionOpen && <ActionSheet title="Rule actions" closeLabel="Close actions" onClose={()=>setActionOpen(false)} actions={[{id:'first',label:'First action'},{id:'last',label:'Last action'}]} body={<MobileInfo title="Nested explanation" summary="Nested details" details={<p>Top-layer details</p>}/>} />}
-  <MobileSelect aria-label="Simple choice" value={value} onChange={event=>setValue(event.currentTarget.value)}>{options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</MobileSelect>
+  <MobileSelect aria-label="Simple choice" value={value} pinFirstOption={location.search.includes('pinned-choice')} onChange={event=>setValue(event.currentTarget.value)}>{options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</MobileSelect>
   <SelectSheetTrigger label="Grouped choice" value={value} options={options} open={open} onOpen={()=>setOpen(true)}/>
   <SelectSheetPanel label="Grouped choice" value={value} groups={groups} openGroupIds={defaults} open={open} onClose={()=>setOpen(false)} onSelect={id=>{setValue(id);setOpen(false);}} closeLabel="Close choice" note={<MobileInfo title="Choice explanation" summary="Short explanation" details={<p>Complete explanation</p>}/>}/>
  </FormSheet>}</>;
@@ -110,6 +125,8 @@ function NativeTabsFixture() {
  const [confirm,setConfirm]=useState(false);
  const [closeLocked,setCloseLocked]=useState(false);
  window.__nativeTabs.closeLocked=setCloseLocked;
+ const [unanchored,setUnanchored]=useState(false);
+ if(DnsDefaults)window.__nativeTabs.openUnanchored=()=>setUnanchored(true);
  const [theme,setTheme]=useState(location.search.includes('theme-hydration') ? undefined : 'system');
  window.__nativeTabs.theme=setTheme;
  const pushed=usePushedPage(active);
@@ -119,13 +136,20 @@ function NativeTabsFixture() {
  useEffect(()=>installMobileNavigator(setActive),[]);
  return <>
   <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
-    pendingBar={PendingBar ? <PendingBar /> : <button type="button">Apply pending changes</button>}>
+    pendingBar={PendingBar ? <PendingBar /> : location.search.includes('tabletop-dock') ? undefined
+      : <button type="button">Apply pending changes</button>}>
    {NodeScreen && active==='nodes' ? <NodeScreen /> : RulesScreen && active==='rules' ? <RulesScreen /> : connectionActions && active==='connections' ? <NativeConnectionActionsFixture /> : <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
+    {DnsDefaults && <div className="mr-dns-workspace"><div className="mr-card"><div className="mr-dns-default-options">
+     <DnsDefaults config={{dnsDefaults:{realQueryFallbackAction:{type:'reject'}}}} ruleCard write={()=>{window.__nativeTabs.dnsWrites=(window.__nativeTabs.dnsWrites??0)+1;}} />
+    </div></div></div>}
+    {DnsDefaults && <SelectSheetPanel label="Unanchored grouped picker" bookPlacement="trigger" groups={groups}
+      open={unanchored} openGroupIds={defaults} onClose={()=>setUnanchored(false)} onSelect={()=>{}} value="32" closeLabel="Close choice"/>}
     {pushed && (localizedHeader
       ? <SettingsHeader title="Settings fixture" onBack={onBack} backLabel={t('mobileSettings.back')} pageLayer={pageLayer} pageId={pushed}/>
       : <button onClick={onBack}>Back from detail</button>)}
     <button onClick={()=>setDialog(true)}>Open tab-blocking form</button>
+    {location.search.includes('tabletop-sheet-test') && <MobileInfo title="Read-only fixture" details={<p>Details stay below the hinge.</p>} />}
     {location.search.includes('delayed-backdrop') && <MobileSelect aria-label="Theme test choice" value="32" onChange={()=>{}}>
       {options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}
     </MobileSelect>}
@@ -134,11 +158,21 @@ function NativeTabsFixture() {
   </MobileShell>
   {FormHost && <FormHost />}
   {dialog && <FormSheet title="Native tabs form" closeLabel="Close native tabs form" cancelLabel="Cancel" submitLabel="Save"
-    closeLocked={closeLocked} onSubmit={()=>{}} onRequestClose={()=>pageActionFixture ? setConfirm(true) : setDialog(false)}>
+    compact={location.search.includes('short-pane-sheet')}
+    closeLocked={closeLocked} onSubmit={()=>{
+      if(location.search.includes('ime-reveal-test'))window.__nativeTabs.imeSaveCount=(window.__nativeTabs.imeSaveCount??0)+1;
+    }} onRequestClose={()=>pageActionFixture || location.search.includes('tabletop-sheet-test') ? setConfirm(true) : setDialog(false)}>
     <button style={{visibility:'hidden'}}>Hidden fixture action</button>
     <button aria-hidden="true">Decorative fixture action</button>
     <button tabIndex={-1}>Pointer-only fixture action</button>
-    <input aria-label="Native tabs text" />
+    {location.search.includes('ime-reveal-test') && <div aria-hidden="true" style={{minHeight:110}} />}
+    {!location.search.includes('short-pane-sheet') && <input aria-label="Native tabs text" />}
+    {location.search.includes('tabletop-sheet-test') && <>
+      <MobileSelect aria-label="Stacked chooser" value="32" onChange={()=>{}}>
+        {options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}
+      </MobileSelect>
+      {options.map(option=><p key={option.id}>{option.label}</p>)}
+    </>}
   </FormSheet>}
   {confirm && <FormSheet compact title="Discard draft?" closeLabel="Keep editing" cancelLabel="Cancel" submitLabel="Discard"
     onSubmit={()=>{setConfirm(false);setDialog(false);}} onRequestClose={()=>setConfirm(false)} />}
@@ -173,7 +207,8 @@ if(location.search.includes('native-tabs')){
  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}};
  window.__TAURI_INTERNALS__={transformCallback(){return ++callback;},invoke(command,args){
   if(command==='plugin:event|listen')return Promise.resolve(++callback);
-  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:[],subscriptions:[],rules:[],networkProfiles,proxyMode:'smart',appRoutingEnabled:false}});
+  if(placementFixture&&/^(rules_(add|update|delete|remove)|config_(save|apply|replace))/.test(command))window.__placementWrites.push(command);
+  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:rowNodes,subscriptions:[],rules:[],networkProfiles,proxyMode:'smart',appRoutingEnabled:false}});
   if(command===C.APP_PRESETS_LIST)return Promise.resolve({success:true,data:[]});
   if(command!=='mobile_set_tab_navigation')return Promise.resolve({success:true});
   calls.push({...args,webButtons:document.querySelectorAll('.m-nav button').length});
@@ -184,6 +219,9 @@ if(location.search.includes('native-tabs')){
   }
   return Promise.resolve({success:true,data:{managed:!location.search.includes('unsupported')}});
  }};
+ if(location.search.includes('ime-reveal-test')) window.__installVisibleViewport=()=>installMobileVisibleViewport(window,document.documentElement);
+ if(location.search.includes('pane-layout')) window.__installPaneLayout=
+   document.documentElement.dataset.mobileOs==='ios' ? installIosLayout : installAndroidFoldLayout;
  root.render(<StrictMode><NativeTabsFixture/></StrictMode>);
 }else root.render(location.search.includes('drag')?<DragFixture/>:<App/>);
 `;
@@ -222,6 +260,116 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+  it('paints one shared Duo Web Close role across forms, choices, information and Toast, not Cancel or other platforms', async () => {
+    const page = await browser.newPage({ viewport: { width: 626, height: 890 } });
+    try {
+      await page.goto(origin + '/__sheet-focus');
+      const form = page.getByRole('dialog', { name: 'Editing fixture' });
+      const close = form.getByRole('button', { name: 'Close form' });
+      const cancel = form.getByRole('button', { name: 'Cancel edit' });
+      await close.waitFor();
+      const filter = (control: Locator) => control.evaluate(el => getComputedStyle(el).backdropFilter);
+      const glass = 'blur(12px) saturate(1.15)';
+      const shape = (os: string, horizontal: string, pad = false) => page.evaluate(({ os, horizontal, pad }) => {
+        const root = document.documentElement;
+        root.dataset.mobileOs = os;
+        root.dataset.iosLayoutSource = 'uikit-viewport';
+        root.dataset.iosHorizontalSizeClass = horizontal;
+        root.dataset.iosVerticalSizeClass = 'regular';
+        root.toggleAttribute('data-ios-pad', pad);
+      }, { os, horizontal, pad });
+      for (const [os, horizontal, pad] of [
+        ['ios', 'compact', false], ['android', 'regular', false], ['ios', 'regular', true],
+      ] as const) {
+        await shape(os, horizontal, pad);
+        expect(await filter(close)).toBe('none');
+      }
+      await shape('ios', 'regular');
+      expect(await close.getAttribute('data-mobile-close')).toBe('');
+      expect(await filter(close)).toBe(glass);
+      expect(await cancel.getAttribute('data-mobile-close')).toBeNull();
+      expect(await filter(cancel)).toBe('none');
+
+      await page.evaluate(() => (window as any).__sheetToast());
+      const toast = page.getByRole('button', { name: 'Dismiss message' });
+      await toast.waitFor();
+      expect(await toast.getAttribute('data-mobile-close')).toBe('');
+      expect(await filter(toast)).toBe(glass);
+      const session = await page.context().newCDPSession(page);
+      await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+      expect(await filter(close)).toBe('none');
+      expect(await filter(toast)).toBe('none');
+      await session.send('Emulation.setEmulatedMedia', { features: [] });
+
+      await form.getByRole('combobox', { name: 'Simple choice' }).click();
+      const picker = page.getByRole('dialog', { name: 'Simple choice' });
+      const pickerClose = picker.getByRole('button', { name: 'Close' });
+      expect(await filter(pickerClose)).toBe(glass);
+      await pickerClose.click();
+      await picker.waitFor({ state: 'detached' });
+      await form.getByRole('button', { name: 'Open actions' }).click();
+      const actions = page.getByRole('dialog', { name: 'Rule actions' });
+      const actionClose = actions.getByRole('button', { name: 'Close actions' });
+      expect(await filter(actionClose)).toBe(glass);
+      await actions.getByRole('button', { name: /Nested explanation/i }).click();
+      const info = page.getByRole('dialog', { name: 'Nested explanation' });
+      const infoClose = info.getByRole('button', { name: 'Close' });
+      expect(await filter(infoClose)).toBe(glass);
+      await infoClose.click();
+      await info.waitFor({ state: 'detached' });
+      await actionClose.click();
+      await actions.waitFor({ state: 'detached' });
+      await close.click();
+      await form.waitFor({ state: 'detached' });
+    } finally { await page.close(); }
+  }, 15_000);
+  it.each(['flat portrait', 'horizontal tabletop'] as const)('offers one UIKit companion for a safe %s pane and waits for native acceptance', async (posture) => {
+    const page = await browser.newPage({ viewport: { width: 626, height: 890 } });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&node-actions');
+      await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
+      const tabletop = posture === 'horizontal tabletop';
+      const wide = {width:626,height:890,keyboardVisibleBottom:890,
+        horizontalSizeClass:tabletop ? 'compact' : 'regular',verticalSizeClass:'regular'};
+      const safeRegions = tabletop ? [{kind:'division',x:0,y:439,width:626,height:12}]
+        : [{kind:'occlusion',x:250,y:0,width:126,height:28}];
+      const publish = (layout: object) => page.evaluate(value => (window as any).__nativeTabs.viewport(false, true, value), layout);
+      await publish({ ...wide, reservedRegions: safeRegions });
+      const companion = await page.waitForFunction(() => {
+        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+        return action?.placement === 'bottom-companion' ? action : null;
+      }).then(handle => handle.jsonValue());
+      const slot = page.locator('.m-native-commands-bridge[data-ios-page-id="nodes"]');
+      const panel = page.locator('.m-native-commands-panel');
+      expect(companion.items.map((item: {kind: string}) => item.kind)).toEqual(['commands']);
+      expect(await slot.getAttribute('data-ios-page-action-native')).toBeNull();
+      await page.evaluate(({id}) => window.__polarisIosPageAction?.perform(id, 'commands'), companion);
+      expect(await panel.count()).toBe(0);
+      expect(await page.evaluate(({id}) => window.__polarisIosPageAction?.present(id), companion)).toBe(true);
+      await page.evaluate(({id}) => window.__polarisIosPageAction?.perform(id, 'commands'), companion);
+      await panel.locator('button').first().waitFor();
+      expect((await panel.boundingBox())!.y).toBeGreaterThan(440);
+
+      // A lower occlusion invalidates that placement; the old action cannot be replayed.
+      await publish({ ...wide, reservedRegions: [...safeRegions, {kind:'occlusion',x:500,y:850,width:100,height:40}] });
+      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
+      expect(await page.evaluate(({id}) => window.__polarisIosPageAction?.present(id), companion)).toBe(false);
+      expect(await slot.getAttribute('data-ios-page-action-native')).toBeNull();
+      await panel.waitFor({ state: 'detached' });
+
+      for (const geometry of [
+        { ...wide, width:590, reservedRegions:[] },
+        { ...wide, reservedRegions:[{kind:'division',x:306,y:0,width:14,height:890}] },
+        { ...wide, reservedRegions:[{kind:'division',x:0,y:790,width:626,height:12}] },
+      ]) {
+        await publish(geometry);
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
+        expect(await slot.getAttribute('data-ios-page-action-native')).toBeNull();
+      }
+    } finally { await page.close(); }
+  });
+
   it('keeps Android system appearance live after hydration and releases it on unmount', async () => {
     const page = await browser.newPage({ colorScheme: 'light' });
     try {
@@ -255,88 +403,43 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await page.locator('html').getAttribute('data-theme')).toBe('light');
     } finally { await page.close(); }
   });
-  it('gives only the foremost full-screen page action to UIKit and restores its Web control on loss', async () => {
+  it('keeps the inline modal Close and draft across resized Duo and stacked confirmation', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&page-action');
       const close = page.locator('button[data-ios-page-action][aria-label="Close native tabs form"]');
       await close.waitFor();
-      expect(await close.isVisible()).toBe(true);
-      await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
-      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
-      expect(await close.isVisible()).toBe(true);
-      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
-      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
-        verticalBarSide: 'right', verticalBarLayout: {
-          frame: { x: 310, y: 0, width: 80, height: 844 },
-          statusBar: { x: 310, y: 0, width: 80, height: 72 },
-        },
-      }));
-      const request = (after?: string, unlockedRtl = false) => page.waitForFunction(({ after, unlockedRtl }) => {
-        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-        return action && action.id !== after && (!unlockedRtl || (action.rtl && action.items[0]?.disabled === false)) && action;
-      }, { after, unlockedRtl }).then(handle => handle.jsonValue());
-      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), id);
-      const full = await request();
-      expect(full.items).toEqual([{ kind: 'close', label: 'Close native tabs form', disabled: false }]);
-      expect(await present(full.id)).toBe(true);
-      expect(await close.isVisible()).toBe(false);
-      expect(await close.evaluate(button => button.getClientRects().length)).toBe(0);
+      const viewport = async (width: number, height: number, wide: boolean) => {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(({ width, height, wide }) => (window as any).__nativeTabs.viewport(false, true, {
+          width, height, keyboardVisibleBottom: height, horizontalSizeClass: wide ? 'regular' : 'compact',
+          ...(!wide ? { verticalBarSide: 'right', verticalBarLayout: { frame: { x: width - 80, y: 0, width: 80, height } } } : {}),
+        }), { width, height, wide });
+      };
+      await viewport(390, 844, false);
+      await page.locator('.m-shell[data-navigation="native"]').waitFor();
       const draft = page.getByRole('textbox', { name: 'Native tabs text' });
       await draft.fill('An unsaved draft');
-
-      await page.setViewportSize({ width: 740, height: 800 });
-      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
-        width: 740, height: 700, keyboardVisibleBottom: 700, windowAspectRatio: 740 / 800,
-        horizontalSizeClass: 'regular',
-      }));
-      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
-      expect(await close.evaluate(button => button.getClientRects().length)).toBe(1);
-      expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
-      expect(await present(full.id)).toBe(false);
-      await perform(full.id);
-      const compact = page.getByRole('dialog', { name: 'Discard draft?' });
-      expect(await compact.count()).toBe(0);
+      await viewport(844, 460, true);
+      expect(await close.isVisible()).toBe(true);
       expect(await draft.inputValue()).toBe('An unsaved draft');
-
-      await page.setViewportSize({ width: 844, height: 460 });
-      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
-        width: 844, height: 460, keyboardVisibleBottom: 460, horizontalSizeClass: 'regular',
-      }));
-      const wide = await request(full.id);
-      expect(await present(wide.id)).toBe(true);
       await page.getByRole('dialog', { name: 'Native tabs form' }).getByRole('button', { name: 'Save', exact: true }).focus();
       await page.keyboard.press('Tab');
-      expect(await draft.evaluate(input => document.activeElement === input)).toBe(true);
-      const duringConfirm = await watchCoveredAction(close, '[role="dialog"][aria-label="Discard draft?"]');
-      await perform(wide.id);
+      expect(await close.evaluate(button => document.activeElement === button)).toBe(true);
+      const compact = page.getByRole('dialog', { name: 'Discard draft?' });
+      await close.click();
       await compact.waitFor();
-      expect(await duringConfirm.evaluate(probe => probe.frames)).toEqual([true, true]);
-      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
+      await expect.poll(() => close.isVisible()).toBe(false);
       expect(await compact.locator('.m-sheet-close').isVisible()).toBe(true);
       expect(await compact.getByRole('button', { name: 'Cancel', exact: true }).isVisible()).toBe(true);
       expect(await compact.getByRole('button', { name: 'Discard', exact: true }).isVisible()).toBe(true);
-      expect(await present(wide.id)).toBe(false);
-      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), wide.id);
-      expect(await close.evaluate(button => {
-        button.focus();
-        return button.getClientRects().length === 0 && document.activeElement !== button;
-      })).toBe(true);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.some((call: any) => call.pageAction?.items[0]?.kind === 'close'))).toBe(false);
       await compact.locator('.m-sheet-close').click();
-      const restored = await request(wide.id);
-      expect(await close.isVisible()).toBe(true);
-      expect(await present(restored.id)).toBe(true);
-      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), wide.id);
-      expect(await close.isVisible()).toBe(false);
-      expect(await draft.inputValue()).toBe('An unsaved draft');
+      await close.waitFor();
 
       await page.evaluate(() => (window as any).__nativeTabs.closeLocked(true));
-      const locked = await request(restored.id);
-      expect(locked.items[0].disabled).toBe(true);
-      expect(await present(locked.id)).toBe(true);
-      await perform(locked.id);
+      await expect.poll(() => close.isDisabled()).toBe(true);
       await page.keyboard.press('Escape');
       expect(await page.evaluate(() => (window as any).__sheetBack())).toBe(true);
       expect(await compact.count()).toBe(0);
@@ -345,18 +448,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(() => {
         document.documentElement.dir = 'rtl';
         (window as any).__nativeTabs.closeLocked(false);
+        (window as any).__nativeTabs.unavailable();
       });
-      const rtl = await request(locked.id, true);
-      expect(rtl.rtl).toBe(true);
-      expect(rtl.items[0].disabled).toBe(false);
-      expect(await present(rtl.id)).toBe(true);
-      await page.evaluate(() => (window as any).__nativeTabs.unavailable());
-      await close.waitFor();
-      expect(await close.evaluate(button => button.getClientRects().length)).toBe(1);
-      expect(await present(rtl.id)).toBeUndefined();
+      await expect.poll(() => close.isEnabled()).toBe(true);
       await close.click();
       await compact.waitFor();
-      expect(await close.isVisible()).toBe(false);
       await compact.locator('.m-sheet-close').click();
       await close.waitFor();
     } finally { await page.close(); }
@@ -400,7 +496,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
 
-  it('keeps the Android pending details below the backdrop without losing the footer', async () => {
+  it('keeps the Android pending details below the backdrop with one local Close', async () => {
     const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pending-actions&long-pending');
@@ -416,13 +512,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(paint.top).toBeGreaterThanOrEqual(60);
       expect(paint.bottom).toBeCloseTo(390, 0);
       expect(paint.scrollable).toBe(true);
-      const footerClose = dialog.locator('.m-form-foot button');
-      await footerClose.click();
+      const close = dialog.locator('.m-sheet-close');
+      expect(await close.count()).toBe(1);
+      await close.click();
       await dialog.waitFor({ state: 'detached' });
       await expect.poll(() => page.locator('.m-pending-text').evaluate(button => button === document.activeElement)).toBe(true);
     } finally { await page.close(); }
   });
-  it('only drops the redundant pending detail footer after UIKit presents Close', async () => {
+  it('keeps one in-card Close for pending read-only detail with a Duo guide', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
@@ -431,58 +528,46 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await trigger.click();
       const dialog = page.getByRole('dialog');
       const close = dialog.locator('.m-sheet-close');
-      const footer = dialog.locator('.m-form-foot');
-      expect(await close.isVisible()).toBe(true);
-      expect(await footer.isVisible()).toBe(true);
-
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
-        verticalBarSide: 'right', verticalBarLayout: {
-          frame: { x: 310, y: 0, width: 80, height: 844 },
-        },
+        verticalBarSide: 'right', verticalBarLayout: { frame: { x: 310, y: 0, width: 80, height: 844 } },
       }));
-      const action = await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)
-        .then(handle => handle.jsonValue());
-      expect(action.items).toEqual([{ kind: 'close', label: 'Close', disabled: false }]);
-      expect(await footer.isVisible()).toBe(true);
-      expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), action.id)).toBe(true);
-      expect(await close.isVisible()).toBe(false);
-      expect(await footer.isVisible()).toBe(false);
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
+      expect(await close.isVisible()).toBe(true);
+      expect(await dialog.getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
       expect(await dialog.getByText('Staged fixture change').isVisible()).toBe(true);
-
-      await page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'close'), action.id);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
+      await close.click();
       await dialog.waitFor({ state: 'detached' });
-      await trigger.click();
-      const reopened = await page.waitForFunction(previous => {
-        const next = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-        return next && next.id !== previous && next;
-      }, action.id).then(handle => handle.jsonValue());
-      expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), reopened.id)).toBe(true);
-      await page.evaluate(() => (window as any).__nativeTabs.unavailable());
-      await close.waitFor();
-      await footer.getByRole('button', { name: 'Close', exact: true }).click();
-      await dialog.waitFor({ state: 'detached' });
+      await expect.poll(() => trigger.evaluate(node => document.activeElement === node)).toBe(true);
     } finally { await page.close(); }
   });
-  it('passes each localized Settings Back label and direction on a wide landscape pane', async () => {
-    const page = await browser.newPage({ viewport: { width: 844, height: 460 } });
+  it.each([[844, 460], [740, 900], [390, 844]])('uses a separate native Back without replacing Settings at %i×%i', async (width, height) => {
+    const page = await browser.newPage({ viewport: { width, height } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&localized-back');
       await page.locator('.m-nav').waitFor();
-      await page.evaluate(() => {
+      await page.evaluate(({width, height}) => {
         const tabs = (window as any).__nativeTabs;
-        tabs.viewport(false, true, { width: 844, height: 460, keyboardVisibleBottom: 460, horizontalSizeClass: 'regular' });
+        tabs.viewport(false, true, { width, height, keyboardVisibleBottom: height,
+          horizontalSizeClass: width >= 600 ? 'regular' : 'compact',
+          verticalBarSide: width > height ? 'right' : undefined });
         tabs.go('settings', 'update');
-      });
+      }, {width, height});
       for (const [locale, label, rtl] of [
         ['en-US', 'Back', false], ['zh-CN', '返回', false], ['zh-TW', '返回', false],
         ['ru', 'Назад', false], ['fa', 'بازگشت', true],
       ] as const) {
         await page.evaluate(locale => (window as any).__nativeTabs.language(locale), locale);
-        await page.waitForFunction(({ locale, label, rtl }) => {
-          const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-          return document.documentElement.lang === locale && action?.items[0]?.kind === 'back' && action.items[0].label === label && action.rtl === rtl;
-        }, { locale, label, rtl });
+        await page.waitForFunction(({ locale, label, rtl, horizontal }) => {
+          const snapshot = (window as any).__nativeTabs.calls.at(-1);
+          const action = snapshot?.pageAction;
+          return snapshot?.visible && snapshot.selected === 'settings' &&
+            snapshot.items.length === 5 && snapshot.items.find((item:any) => item.id === 'settings')?.title !== label &&
+            action?.placement === (horizontal ? undefined : 'bottom-companion') &&
+            document.documentElement.lang === locale && action.items[0]?.kind === 'back' &&
+            action.items[0].label === label && action.rtl === rtl;
+        }, { locale, label, rtl, horizontal: width > height });
       }
       const id = await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).pageAction.id);
       const back = page.locator('[data-back="settings"]');
@@ -494,10 +579,82 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         if (window.__polarisIosPageAction?.present(id)) window.__polarisIosPageAction.perform(id, 'back');
       }, id);
       await page.waitForFunction(() => document.querySelector('[data-active]')?.textContent === 'settings');
+      await page.waitForFunction(() => {
+        const snapshot = (window as any).__nativeTabs.calls.at(-1);
+        return snapshot?.visible && snapshot.selected === 'settings' && !snapshot.pageAction;
+      });
       expect(await page.locator('[data-ios-page-action-native]').count()).toBe(0);
     } finally { await page.close(); }
   });
-  it('keeps node header actions in Web while leaving sheet closing to UIKit', async () => {
+  it.each([false, true])('uses the appropriate Duo sheet Close and restores independent Back (tabletop: %s)', async tabletop => {
+    const width = 626, height = 890;
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&localized-back');
+      await page.locator('.m-nav').waitFor();
+      await page.evaluate(({width, height, tabletop}) => {
+        const tabs = (window as any).__nativeTabs;
+        tabs.viewport(false, true, { width, height, keyboardVisibleBottom: height,
+          horizontalSizeClass: tabletop ? 'compact' : 'regular', verticalSizeClass: 'regular',
+          reservedRegions: tabletop ? [{kind: 'division', orientation: 'horizontal', x: 0, y: 439, width, height: 12}] : [] });
+        tabs.go('settings', 'update');
+      }, {width, height, tabletop});
+      const getAction = (placement: string, kind: string, visible: boolean) =>
+        page.waitForFunction(({kind, placement, visible}) => {
+          const snapshot = (window as any).__nativeTabs.calls.at(-1);
+          const action = snapshot?.pageAction;
+          return snapshot?.visible === visible && action?.placement === placement && action.items[0]?.kind === kind && action;
+        }, {kind, placement, visible}).then(handle => handle.jsonValue());
+      const first = await getAction('bottom-companion', 'back', true);
+      expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), first.id)).toBe(true);
+      await page.getByRole('button', {name: 'Open tab-blocking form'}).click();
+      const button = page.locator('[role=dialog] [data-ios-page-action=close]');
+      await page.waitForFunction(() => {
+        const snapshot = (window as any).__nativeTabs.calls.at(-1);
+        return snapshot?.visible === false && !snapshot.pageAction;
+      });
+      expect(await page.evaluate(id => window.__polarisIosPageAction?.present(id), first.id)).toBe(false);
+      expect(await button.count()).toBe(1);
+      await button.click();
+      await page.getByRole('dialog').waitFor({state: 'detached'});
+      const restored = await getAction('bottom-companion', 'back', true);
+      expect(restored.id).not.toBe(first.id);
+      expect(await page.locator('[data-back=settings]').count()).toBe(1);
+    } finally { await page.close(); }
+  });
+  it.each(['flat portrait', 'tabletop', 'side rail'] as const)('assigns one Close to the actual node row card in %s', async mode => {
+    const rail = mode === 'side rail';
+    const width = rail ? 520 : 626, height = rail ? 626 : 890;
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&node-actions&node-row-close');
+      const trigger = page.locator('.mn-row-more').first();
+      await trigger.waitFor();
+      const layout = {
+        width, height, keyboardVisibleBottom: height,
+        horizontalSizeClass: mode === 'flat portrait' ? 'regular' : 'compact',
+        verticalSizeClass: 'regular',
+        ...(rail ? { verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 42, width: 56, height: 570 } } } : {}),
+        ...(mode === 'tabletop' ? { reservedRegions: [{ kind: 'division', x: 0, y: 439, width, height: 12 }] } : {}),
+      };
+      const viewport = (value: object) => page.evaluate(value => (window as any).__nativeTabs.viewport(false, true, value), value);
+      await viewport(layout);
+      await trigger.click();
+      const dialog = page.getByRole('dialog', { name: 'Verified node' });
+      const close = dialog.locator('.mn-sheet-close');
+      await page.waitForFunction(() => {
+        const snapshot = (window as any).__nativeTabs.calls.at(-1);
+        return snapshot?.visible === false && !snapshot.pageAction;
+      });
+      expect(await close.count()).toBe(1);
+      await close.click();
+      await dialog.waitFor({ state: 'detached' });
+      await expect.poll(() => trigger.evaluate(button => button === document.activeElement)).toBe(true);
+    } finally { await page.close(); }
+  });
+  it('keeps localized node controls and modal Close in Web while UIKit owns tabs', async () => {
     const page = await browser.newPage({ viewport: { width: 740, height: 900 } });
     page.setDefaultTimeout(5_000);
     try {
@@ -512,12 +669,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.setViewportSize({ width: wide.width, height: wide.height });
       await page.evaluate(wide => (window as any).__nativeTabs.viewport(false, true, wide), wide);
 
-      const requestClose = (after = '') => page.waitForFunction(after => {
-        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-        return action && action.id !== after && action.items[0]?.kind === 'close' && action;
-      }, after).then(handle => handle.jsonValue());
-      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const perform = (id: string, kind: 'close') => page.evaluate(({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind });
       for (const [locale, addLabel, rtl] of [
         ['zh-CN', '添加', false], ['zh-TW', '新增', false], ['ru', 'Добавить', false],
         ['fa', 'افزودن', true], ['en-US', 'Add', false],
@@ -529,16 +680,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         expect(rects[0]!.x > rects[1]!.x).toBe(rtl);
       }
       await add.click();
-      const menuClose = await requestClose();
-      expect(await present(menuClose.id)).toBe(true);
+      await close.waitFor();
       await page.evaluate(wide => (window as any).__nativeTabs.viewport(false, true, {
         ...wide, reservedRegions: [{ kind: 'division', x: 415, y: 0, width: 14, height: wide.height }],
       }), wide);
       await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
-      expect(await close.evaluate(button => button.getClientRects().length)).toBe(1);
-      expect(await present(menuClose.id)).toBe(false);
-      await perform(menuClose.id, 'close');
-      expect(await menu.isVisible()).toBe(true);
+      expect(await close.isVisible()).toBe(true);
 
       await page.setViewportSize({ width: 522, height: 390 });
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
@@ -553,15 +700,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await form.locator('button[data-ios-page-action="close"]').evaluate(button => button.getClientRects().length)).toBe(1);
       await page.setViewportSize({ width: wide.width, height: wide.height });
       await page.evaluate(wide => (window as any).__nativeTabs.viewport(false, true, wide), wide);
-      const formClose = await requestClose(menuClose.id);
-      expect(await present(menuClose.id)).toBe(false);
-      expect(await present(formClose.id)).toBe(true);
       const draft = form.locator('#mnf-name');
       await draft.fill('Unsaved test node');
-      await perform(formClose.id, 'close');
+      await form.locator('.m-sheet-close').click();
       const confirm = page.getByRole('dialog', { name: 'Discard changes?' });
       await confirm.waitFor();
-      expect(await present(formClose.id)).toBe(false);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
       expect(await draft.inputValue()).toBe('Unsaved test node');
       await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
       await form.waitFor({ state: 'detached' });
@@ -595,7 +739,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
           (count === undefined || action.items.length === count) && action;
       }, { after, first, count }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const perform = (id: string, kind: 'add' | 'more' | 'close' | 'back') => page.evaluate(
+      const perform = (id: string, kind: 'add' | 'more' | 'back' | 'commands') => page.evaluate(
         ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
       );
       const traffic = await request('', 'add', 1);
@@ -605,112 +749,90 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await perform(traffic.id, 'add');
       const form = page.getByRole('dialog', { name: 'New Rule' });
       await form.getByText('Traffic Routing', { exact: true }).waitFor();
-      const formClose = await request(traffic.id, 'close');
-      expect(await present(formClose.id)).toBe(true);
-      await perform(formClose.id, 'close');
+      expect(await present(traffic.id)).toBe(false);
+      await form.locator('.m-sheet-close').click();
       await form.waitFor({ state: 'detached' });
 
-      const afterForm = await request(formClose.id);
+      const afterForm = await request(traffic.id);
       expect(await present(afterForm.id)).toBe(true);
-      const dnsTab = page.getByRole('tab', { name: /^DNS\b/ });
+      const dnsTab = page.locator('.mr-top').getByRole('tab', { name: /^DNS\b/ });
       const networksTab = page.getByRole('tab', { name: 'Networks 12', exact: true });
       const appsTab = page.getByRole('tab', { name: /^Apps\b/ });
       expect(await networksTab.evaluate(tab => tab.previousElementSibling?.querySelector('span')?.textContent)).toBe('DNS');
       expect(await appsTab.evaluate(tab => tab.previousElementSibling?.querySelector('span')?.textContent)).toBe('Networks');
       await dnsTab.click();
-      const dns = await request(afterForm.id, 'add', 2);
+      const dns = await request(afterForm.id, 'add', 1);
       expect(await actions.isVisible()).toBe(true);
       expect(await present(afterForm.id)).toBe(false);
       expect(await present(dns.id)).toBe(true);
-      await perform(dns.id, 'more');
-      const dnsMenu = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'DNS Servers' }) });
-      const dnsServers = dnsMenu.getByRole('button', { name: 'DNS Servers' });
-      await dnsServers.waitFor();
-      await dnsMenu.getByRole('button', { name: 'Server Groups' }).waitFor();
-      expect(await dnsMenu.getByRole('button', { name: 'Networks' }).count()).toBe(0);
-      const dnsMenuClose = await request(dns.id, 'close');
-      expect(await present(dnsMenuClose.id)).toBe(true);
-      await expect.poll(() => dnsServers.evaluate(button => button === document.activeElement)).toBe(true);
-      await page.keyboard.press('Tab');
-      expect(await dnsMenu.evaluate(sheet => sheet.contains(document.activeElement))).toBe(true);
-      expect(await page.evaluate(() => (window as any).__sheetBack())).toBe(true);
-      await dnsMenu.waitFor({ state: 'detached' });
-      const afterDnsMenu = await request(dnsMenuClose.id);
-      expect(await present(afterDnsMenu.id)).toBe(true);
-      await perform(afterDnsMenu.id, 'add');
+      expect(await page.locator('.mr-dns-tabs').getByRole('tab').count()).toBe(3);
+      await perform(dns.id, 'add');
       await form.getByText('DNS Resolution', { exact: true }).waitFor();
-      const dnsClose = await request(afterDnsMenu.id, 'close');
-      expect(await present(dnsClose.id)).toBe(true);
-      await perform(dnsClose.id, 'close');
+      expect(await present(dns.id)).toBe(false);
+      await form.locator('.m-sheet-close').click();
       await form.waitFor({ state: 'detached' });
 
-      const afterDnsForm = await request(dnsClose.id);
+      const afterDnsForm = await request(dns.id);
       expect(await present(afterDnsForm.id)).toBe(true);
-      await page.getByRole('tab', { name: 'Traffic' }).click();
-      await page.getByRole('tab', { name: 'DNS' }).click();
-      await page.getByRole('tab', { name: 'Traffic' }).click();
-      const trafficAgain = await request(afterDnsForm.id, 'add', 1);
+      const routingTab = page.locator('.mr-top').getByRole('tab', { name: /^Routing/ });
+      await routingTab.click();
+      const trafficHop = await request(afterDnsForm.id, 'add', 1);
+      await dnsTab.click();
+      const dnsHop = await request(trafficHop.id, 'add', 1);
+      await routingTab.click();
+      const trafficAgain = await request(dnsHop.id, 'add', 1);
       expect(await present(afterDnsForm.id)).toBe(false);
       await perform(afterDnsForm.id, 'add');
       expect(await form.count()).toBe(0);
       expect(await present(trafficAgain.id)).toBe(true);
       await perform(trafficAgain.id, 'add');
       await form.getByText('Traffic Routing', { exact: true }).waitFor();
-      const trafficClose = await request(trafficAgain.id, 'close');
-      expect(await present(trafficClose.id)).toBe(true);
-      await perform(trafficClose.id, 'close');
+      expect(await present(trafficAgain.id)).toBe(false);
+      await form.locator('.m-sheet-close').click();
       await form.waitFor({ state: 'detached' });
-      const afterTrafficForm = await request(trafficClose.id);
+      const afterTrafficForm = await request(trafficAgain.id);
       expect(await present(afterTrafficForm.id)).toBe(true);
       await page.getByRole('tab', { name: 'Apps' }).click();
       expect(await present(afterTrafficForm.id)).toBe(false);
-      const appAdd = page.getByRole('button', { name: 'Add Custom App', exact: true });
+      const appAdd = page.getByRole('button', { name: 'Add app', exact: true });
       const master = actions.locator('#mr-app-master');
       const appForm = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
-      const apps = await request(afterTrafficForm.id, 'add', 1);
-      expect(apps.items).toEqual([{ kind: 'add', label: 'Add Custom App', disabled: false }]);
+      const apps = await request(afterTrafficForm.id, 'commands', 1);
+      expect(apps.items[0]?.kind).toBe('commands');
       expect(await appAdd.count()).toBe(1);
-      expect(await actions.getByRole('button', { name: 'Add Custom App', exact: true }).isVisible()).toBe(true);
+      expect(await actions.getByRole('button', { name: 'Add app', exact: true }).isVisible()).toBe(true);
       expect(await master.getAttribute('aria-checked')).toBe('false');
       await perform(afterTrafficForm.id, 'add');
       expect(await appForm.count()).toBe(0);
       expect(await present(apps.id)).toBe(true);
       expect(await appAdd.count()).toBe(0);
-      expect(await master.isVisible()).toBe(true);
-      await perform(apps.id, 'add');
+      await perform(apps.id, 'commands');
+      await master.waitFor();
+      await appAdd.click();
       await appForm.waitFor();
-      const appClose = await request(apps.id, 'close');
-      expect(await present(appClose.id)).toBe(true);
+      expect(await present(apps.id)).toBe(false);
       const help = appForm.locator('.m-info-trigger').first();
       const detail = page.locator('.m-info-layer');
       const formCloseButton = appForm.locator('button[data-ios-page-action="close"]');
       const duringHelp = await watchCoveredAction(formCloseButton, '.m-info-layer');
       await help.click();
       expect(await duringHelp.evaluate(probe => probe.frames)).toEqual([true, true]);
-      const detailClose = await request(appClose.id, 'close');
       const detailButton = detail.locator('.m-sheet-close');
       expect(await detail.getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
-      expect(await present(appClose.id)).toBe(false);
-      expect(await present(detailClose.id)).toBe(true);
-      expect(await detail.getByRole('button', { name: 'Close', exact: true }).count()).toBe(0);
-      await perform(appClose.id, 'close');
-      expect(await detail.isVisible()).toBe(true);
-      expect(await appForm.isVisible()).toBe(true);
-      await perform(detailClose.id, 'close');
+      expect(await formCloseButton.isVisible()).toBe(false);
+      await detailButton.click();
       await detail.waitFor({ state: 'detached' });
       expect(await help.evaluate(button => button === document.activeElement)).toBe(true);
-      const recoveredForm = await request(detailClose.id, 'close');
-      expect(await present(recoveredForm.id)).toBe(true);
-      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), appClose.id);
-      expect(await formCloseButton.isVisible()).toBe(false);
-      await perform(recoveredForm.id, 'close');
+      await formCloseButton.click();
       await appForm.waitFor({ state: 'detached' });
       expect(await master.getAttribute('aria-checked')).toBe('false');
 
       const portrait = { width: 740, height: 900, keyboardVisibleBottom: 900, horizontalSizeClass: 'regular' };
       await page.setViewportSize({ width: portrait.width, height: portrait.height });
       await page.evaluate(portrait => (window as any).__nativeTabs.viewport(false, true, portrait), portrait);
-      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1)?.pageAction);
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction?.placement === 'bottom-companion');
+      // Pending UIKit handoff must not remove the Web action before ACK.
+      expect(await appAdd.isVisible()).toBe(true);
       expect(await present(apps.id)).toBe(false);
       await perform(apps.id, 'add');
       expect(await appForm.count()).toBe(0);
@@ -726,48 +848,42 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         verticalBarSide: 'left', verticalBarLayout: { frame: { x: 0, y: 64, width: 80, height: 780 } },
       }));
       await page.getByRole('tab', { name: 'DNS' }).click();
-      const afterApps = await request(afterDnsForm.id, 'add', 2);
+      const afterApps = await request(afterDnsForm.id, 'add', 1);
       expect(await present(afterApps.id)).toBe(true);
 
       let previous = afterApps.id;
-      for (const [detail, heading, formName] of [
-        ['dns-servers', 'DNS Servers', 'Add DNS Server'],
-        ['dns-groups', 'Server Groups', 'Add DNS Server Group'],
+      for (const [name, formName] of [
+        ['Servers', 'Add DNS Server'],
+        ['Server Groups', 'Add DNS Server Group'],
       ]) {
-        await page.evaluate(detail => (window as any).__nativeTabs.go('rules', detail), detail);
-        const head = page.locator('.mr-head[data-ios-page-layer]');
-        const back = head.locator('[data-ios-page-action="back"]');
-        const add = head.locator('[data-ios-page-action="add"]');
-        const pageHeading = head.getByRole('heading', { name: heading, exact: true });
-        await pageHeading.waitFor();
-        const pair = await request(previous, 'back');
-        expect(pair.items.map((item: { kind: string }) => item.kind)).toEqual(['back', 'add']);
-        expect(await back.isVisible() && await add.isVisible()).toBe(true);
-        expect(await present(pair.id)).toBe(true);
-        expect(await back.isVisible() || await add.isVisible()).toBe(false);
-        expect(await head.getByRole('heading', { name: heading, exact: true }).isVisible()).toBe(true);
-        await perform(pair.id, 'add');
+        const tab = page.locator('.mr-dns-tabs').getByRole('tab', { name, exact: true });
+        await tab.click();
+        expect(await tab.getAttribute('aria-selected')).toBe('true');
+        expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
+        const single = await request(previous, 'add', 1);
+        expect(single.items.map((item: { kind: string }) => item.kind)).toEqual(['add']);
+        expect(await present(previous)).toBe(false);
+        expect(await present(single.id)).toBe(true);
+        await perform(single.id, 'add');
         const detailForm = page.getByRole('dialog', { name: formName, exact: true });
         await detailForm.waitFor();
-        const close = await request(pair.id, 'close');
-        if (detail === 'dns-servers') {
-          const name = detailForm.locator('#mdsf-name');
-          await name.fill('DNS draft');
-          expect(await name.evaluate(el => el === document.activeElement)).toBe(true);
-          await perform(pair.id, 'back');
-          expect(await name.inputValue()).toBe('DNS draft');
+        expect(await present(single.id)).toBe(false);
+        if (name === 'Servers') {
+          const nameInput = detailForm.locator('#mdsf-name');
+          await nameInput.fill('DNS draft');
+          expect(await nameInput.evaluate(el => el === document.activeElement)).toBe(true);
+          await perform(single.id, 'add');
+          expect(await nameInput.inputValue()).toBe('DNS draft');
         }
-        expect(await present(close.id)).toBe(true);
-        await perform(close.id, 'close');
-        if (detail === 'dns-servers') {
+        await detailForm.locator('.m-sheet-close').click();
+        if (name === 'Servers') {
           await page.getByRole('dialog', { name: 'Discard changes?' })
             .getByRole('button', { name: 'Discard', exact: true }).click();
         }
         await detailForm.waitFor({ state: 'detached' });
-        const restored = await request(close.id, 'back');
+        const restored = await request(single.id, 'add', 1);
         expect(await present(restored.id)).toBe(true);
-        await perform(restored.id, 'back');
-        await head.waitFor({ state: 'detached' });
+        expect(await tab.getAttribute('aria-selected')).toBe('true');
         previous = restored.id;
       }
 
@@ -776,7 +892,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await networksTab.click();
       const scenesAdd = actions.getByRole('button', { name: 'New Profile', exact: true });
       const scenesForm = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
-      await page.getByText('Network Profiles', { exact: true }).first().waitFor();
+      await scenesAdd.waitFor();
       expect(await networksTab.getAttribute('aria-selected')).toBe('true');
       expect(await dnsTab.getAttribute('aria-selected')).toBe('false');
       expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
@@ -796,11 +912,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(scrollTop).toBeGreaterThan(0);
       await perform(scenes.id, 'add');
       await scenesForm.waitFor();
-      const scenesClose = await request(scenes.id, 'close');
-      expect(await present(scenesClose.id)).toBe(true);
-      await perform(scenesClose.id, 'close');
+      expect(await present(scenes.id)).toBe(false);
+      await scenesForm.locator('.m-sheet-close').click();
       await scenesForm.waitFor({ state: 'detached' });
-      const restoredScenes = await request(scenesClose.id, 'add', 1);
+      const restoredScenes = await request(scenes.id, 'add', 1);
       expect(await present(restoredScenes.id)).toBe(true);
       expect(await networksTab.getAttribute('aria-selected')).toBe('true');
       expect(await scroll.evaluate(el => el.scrollTop)).toBe(scrollTop);
@@ -853,7 +968,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await editScene.evaluate(button => document.activeElement === button)).toBe(true);
     } finally { await page.close(); }
   }, 20_000);
-  it('takes over both resource actions together and restores their original Web buttons outside the native layout', async () => {
+  it('uses one native resource launcher and restores the original Web buttons outside the native layout', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
@@ -880,33 +995,40 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         return action?.id !== after && action?.items[0]?.kind === kind && action;
       }, { kind, after }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
-      const perform = (id: string, kind: 'catalog' | 'url' | 'close') => page.evaluate(
+      const perform = (id: string, kind: 'commands') => page.evaluate(
         ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
       );
-      const actions = await request('url');
-      expect(actions.items).toEqual([
-        { kind: 'url', label: 'URL Download', disabled: false },
-        { kind: 'catalog', label: 'Resource Library', disabled: false },
-      ]);
+      const panel = page.locator('.m-native-commands-panel:has(.rc-floating-actions)');
+      const actions = await request('commands');
+      expect(actions.items).toHaveLength(1);
       expect(await catalog.isVisible() && await url.isVisible()).toBe(true);
       expect(await present(actions.id)).toBe(true);
-      expect(await pair.evaluate(el => el.getClientRects().length)).toBe(0);
+      await pair.waitFor({ state: 'detached' });
+      await panel.waitFor({ state: 'attached' });
+      expect(await panel.getAttribute('data-expanded')).toBe('false');
       expect(await page.locator('.rc-toolbar').evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(fallbackHeight);
       expect(await gear.isVisible()).toBe(true);
 
       let current = actions;
-      for (const [kind, title] of [['catalog', 'Resource Library'], ['url', 'URL Download']] as const) {
-        await perform(current.id, kind);
+      for (const title of ['Resource Library', 'URL Download']) {
+        await expect.poll(() => panel.getAttribute('data-expanded')).toBe('false');
+        await perform(current.id, 'commands');
+        await panel.waitFor();
+        for (const name of ['Resource Library', 'URL Download']) {
+          const entry = panel.getByRole('button', { name, exact: true });
+          expect(await entry.isVisible()).toBe(true);
+          expect(await page.getByRole('button', { name, exact: true }).count()).toBe(1);
+        }
+        await panel.getByRole('button', { name: title, exact: true }).click();
         const form = page.getByRole('dialog', { name: title, exact: true });
         await form.waitFor();
-        expect(await pair.evaluate(el => el.getClientRects().length)).toBe(0);
-        const close = await request('close', current.id);
+        await panel.waitFor({ state: 'hidden' });
         expect(await present(current.id)).toBe(false);
-        expect(await present(close.id)).toBe(true);
-        await perform(close.id, 'close');
+        await form.locator('.m-sheet-close').click();
         await form.waitFor({ state: 'detached' });
-        current = await request('url', close.id);
+        current = await request('commands', current.id);
         expect(await present(current.id)).toBe(true);
+        await pair.waitFor({ state: 'detached' });
       }
 
       await page.setViewportSize({ width: 740, height: 800 });
@@ -925,7 +1047,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
         width: 844, height: 460, keyboardVisibleBottom: 460, horizontalSizeClass: 'regular',
       }));
-      const rotated = await request('url', current.id);
+      const rotated = await request('commands', current.id);
       expect(await present(rotated.id)).toBe(true);
       await page.evaluate(() => (window as any).__nativeTabs.unavailable());
       await catalog.waitFor();
@@ -1089,7 +1211,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(() => (window as any).__nativeTabs.intent('nodes'));
       await page.waitForFunction(() => document.querySelector('.m-scroll')!.scrollTop === 0);
       expect(await page.evaluate(() => (window as any).__nativeTabs.go('settings', 'update'))).toBe(true);
-      await presentation(false, 'settings');
+      await presentation(true, 'settings');
       await checkTheme('light', 'light');
       expect(await active.textContent()).toBe('settings/update');
       await page.getByRole('button', { name: 'Back from detail' }).click();
@@ -1208,6 +1330,664 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await page.getByRole('dialog', { name: 'Add Node' }).isVisible()).toBe(true);
     } finally { await page.close(); }
   });
+  it('measures Android book rule tracks inside an opposite-edge safe inset', async () => {
+    const width = 920, height = 680;
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    page.setDefaultTimeout(4000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&rule-actions');
+      await page.locator('.mr-screen[data-rules-view]').waitFor();
+      await page.evaluate(({ width, height }) => {
+        document.documentElement.style.setProperty('--safe-l', '16px');
+        document.documentElement.style.setProperty('--safe-r', '28px');
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width, height, left: 16, right: 28, verticalBarSide: 'unspecified',
+          reservedRegions: [{ kind: 'division', orientation: 'vertical', x: 452, y: 0, width: 16, height }],
+        } };
+        (window as unknown as { __installPaneLayout(): void }).__installPaneLayout();
+      }, { width, height });
+      const frame = page.locator('.m-page[data-book-tracks]');
+      await frame.waitFor();
+      const geometry = await frame.evaluate(el => {
+        const css = getComputedStyle(el);
+        const tokens = ['--book-track-start', '--book-track-gap', '--book-track-end']
+          .map(token => parseFloat(css.getPropertyValue(token)));
+        const bounds = el.getBoundingClientRect();
+        return { left: parseFloat(css.paddingLeft), right: parseFloat(css.paddingRight),
+          tracks: tokens.reduce((total, value) => total + value, 0), width: bounds.width,
+          leftTrackEnd: bounds.left + parseFloat(css.paddingLeft) + tokens[0],
+          rightTrackStart: bounds.left + parseFloat(css.paddingLeft) + tokens[0] + tokens[1] };
+      });
+      expect([geometry.left, geometry.right]).toEqual([12, 40]);
+      expect(geometry.tracks + geometry.left + geometry.right).toBeCloseTo(geometry.width, 0);
+      expect(geometry.leftTrackEnd).toBeLessThanOrEqual(452);
+      expect(geometry.rightTrackStart).toBeGreaterThanOrEqual(468);
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it.each([0, 16])('anchors an independent Android picker in the clicked book pane with a %ipx crease', async gap => {
+    const width = 1080, height = 792;
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&delayed-backdrop&picker-trigger-pane');
+      const trigger = page.getByRole('combobox', { name: 'Theme test choice' });
+      await trigger.waitFor();
+      await page.evaluate(({ width, height, gap }) => {
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width, height, portraitBottomSide: 'left', verticalBarSide: 'unspecified',
+          reservedRegions: [360, 720].map(x => ({ kind: 'division', orientation: 'vertical', x: x - gap / 2, y: 0, width: gap, height })),
+        } };
+        (window as unknown as { __installPaneLayout(): void }).__installPaneLayout();
+      }, { width, height, gap });
+      await page.locator('html[data-fold-posture="book"][data-mobile-navigation-rail="left"]').waitFor();
+      await trigger.evaluate(el => Object.assign(el.style, { position: 'fixed', top: '100px', right: '12px' }));
+      expect((await trigger.boundingBox())!.x).toBeGreaterThan(720 + gap / 2);
+      await trigger.click();
+      const panel = page.locator('.m-select-panel');
+      await panel.waitFor();
+      const box = (await panel.boundingBox())!;
+      expect(box.x).toBe(720 + gap / 2);
+      expect(await panel.getAttribute('data-book-opener-pane')).not.toBeNull();
+      expect(box.x + box.width).toBe(width);
+      expect(box.y + box.height).toBe(height);
+      const selected = panel.getByRole('option', { selected: true });
+      await selected.and(page.locator(':focus')).waitFor();
+      expect(await selected.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })).toBe(true);
+      await page.keyboard.press('Escape');
+      await panel.waitFor({ state: 'hidden' });
+      await trigger.and(page.locator(':focus')).waitFor();
+      expect(await trigger.getAttribute('aria-expanded')).toBe('false');
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it('closes the book placement picker and restores the insertion field when its last target disappears', async () => {
+    const width=1080,height=792;
+    const page=await browser.newPage({viewport:{width,height},hasTouch:true});
+    page.setDefaultTimeout(4200);
+    try {
+      await page.goto(origin+'/__sheet-focus?native-tabs&android-theme&pane-layout&rule-actions&picker-trigger-pane&rule-placement-target');
+      await page.locator('.mr-screen[data-rules-view]').waitFor();
+      await page.evaluate(async ({width,height})=>{
+        const v=window as any;
+        await v.__nativeTabs.language('zh-CN');
+        window.__polarisAndroidViewport={sequence:1,value:{width,height,verticalBarSide:'unspecified',reservedRegions:[392,753].map(x=>({kind:'division',orientation:'vertical',x,y:0,width:10,height}))}};
+        v.__installPaneLayout();
+        v.__setPlacementTarget(true);
+      },{width,height});
+      await page.locator('html[data-fold-posture="book"]').waitFor();
+      const add=page.getByRole('button',{name:'添加',exact:true}).filter({visible:true});
+      await add.first().tap();
+      const name=page.locator('#mrf-name');
+      await name.fill('Draft pending placement');
+      await page.locator('[data-rule-placement] .mr-sel-trigger').press('Enter');
+      await page.getByRole('option',{name:'插在某条规则之前',exact:true}).click();
+      const anchor=page.locator('[data-rule-placement-anchor] .mr-sel-trigger');
+      const panel=page.locator('.mr-sheet:has(> .mr-sel-list):visible');
+      await anchor.press('Enter');
+      await panel.waitFor();
+      const trigger=(await anchor.boundingBox())!, picker=(await panel.boundingBox())!;
+      expect(trigger.x + trigger.width / 2).toBeLessThan(392);
+      expect([picker.x, picker.width]).toEqual([0, 392]);
+      await page.keyboard.press('Escape');
+      await anchor.and(page.locator(':focus')).waitFor();
+      await anchor.press('Enter');await panel.waitFor();
+      await page.evaluate(()=> (window as any).__setPlacementTarget(false));
+      await anchor.waitFor({state:'detached'});
+      await panel.waitFor({state:'hidden'});
+      const mode=page.locator('[data-rule-placement] .mr-sel-trigger');
+      await mode.and(page.locator(':focus')).waitFor();
+      expect(await name.inputValue()).toBe('Draft pending placement');
+      await page.evaluate(()=> (window as any).__setPlacementTarget(true));
+      await anchor.waitFor();
+      expect(await panel.count()).toBe(0);
+      expect(await page.evaluate(()=> (window as any).__placementWrites)).toEqual([]);
+    } finally { await page.close(); }
+  },15000);
+  it('keeps each DNS grouped picker in its real Android book pane, with no opener fallback', async () => {
+    const width = 1080, height = 792, cuts = [454, 756];
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&picker-trigger-pane&dns-picker-book');
+      const picker = (id: string) => page.locator(`[data-setting="${id}"] [aria-haspopup=listbox]`);
+      const defaults = picker('dns-default-action'), fallback = picker('dns-real-query-fallback');
+      await defaults.waitFor();
+      await page.evaluate(({ width, height, cuts }) => {
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width, height, verticalBarSide: 'unspecified',
+          reservedRegions: cuts.map(x => ({ kind: 'division', orientation: 'vertical', x, y: 0, width: 0, height })),
+        } };
+        (window as unknown as { __installPaneLayout(): void }).__installPaneLayout();
+      }, { width, height, cuts });
+      const panel = page.locator('.mr-sheet:has(> .mr-sel-list):visible');
+      await fallback.evaluate(el => Object.assign(el.style, { position: "fixed", top: "100px", right: "12px" }));
+      await page.locator('html[data-fold-posture="book"][data-mobile-navigation-rail="left"]').waitFor();
+      for (const [trigger, left, right, keyboard] of [[defaults, 0, cuts[0], false], [fallback, cuts[1], width, true]] as const) {
+        const button = (await trigger.boundingBox())!;
+        expect(button.x + button.width / 2).toBeGreaterThan(left);
+        expect(button.x + button.width / 2).toBeLessThan(right);
+        if (keyboard) await trigger.press('Enter'); else await trigger.tap();
+        await expect.poll(async () => {
+          const box = (await panel.boundingBox())!;
+          return [box.x, box.x + box.width, box.y + box.height];
+        }).toEqual([left, right, height]);
+        expect(await panel.getAttribute('data-book-opener-pane')).not.toBeNull();
+        const selected = panel.getByRole('option', { selected: true }).and(page.locator(':focus'));
+        await selected.waitFor();
+        expect(await selected.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })).toBe(true);
+        await selected.press('Escape');
+        await trigger.and(page.locator(':focus')).waitFor();
+        expect(await trigger.getAttribute('aria-expanded')).toBe('false');
+      }
+      // Keep the same open selector while its live field moves from a single
+      // software window into the right pane of a restored unequal book layout.
+      async function resize(book: boolean): Promise<void> {
+        const w = book ? width : 390, h = book ? height : 690;
+        await page.setViewportSize({ width: w, height: h });
+        await page.evaluate(({ w, h, cuts }) => {
+          const sequence = (window.__polarisAndroidViewport?.sequence ?? 0) + 1;
+          window.__polarisAndroidViewport = { sequence, value: {
+            width: w, height: h, verticalBarSide: 'unspecified', multiWindow: cuts.length === 0,
+            reservedRegions: cuts.map(x => ({ kind: 'division', orientation: 'vertical', x, y: 0, width: 0, height: h })),
+          } };
+          window.dispatchEvent(new Event('polaris-android-viewport-change'));
+        }, { w, h, cuts: book ? cuts : [] });
+      }
+      await resize(false);
+      await page.locator('html[data-android-multi-window]:not([data-fold-posture])').waitFor({ state: 'attached' });
+      await fallback.tap();
+      await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(390);
+      await resize(true);
+      await expect.poll(async () => {
+        const box = (await panel.boundingBox())!;
+        return [box.x, box.x + box.width];
+      }).toEqual([cuts[1], width]);
+      await panel.getByRole('option', { selected: true }).and(page.locator(':focus')).waitFor();
+      await page.keyboard.press('Escape');
+      await fallback.and(page.locator(':focus')).waitFor();
+      expect(await fallback.getAttribute('aria-expanded')).toBe('false');
+      await page.evaluate(() => (window as unknown as { __nativeTabs: { openUnanchored(): void } }).__nativeTabs.openUnanchored());
+      await panel.waitFor();
+      expect(await panel.getAttribute('data-book-opener-pane')).toBeNull();
+      expect((await panel.boundingBox())!.x).toBe(0);
+      expect(await page.evaluate(() => (window as unknown as { __nativeTabs: { dnsWrites?: number } }).__nativeTabs.dnsWrites ?? 0)).toBe(0);
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it.each(['book', 'book-editor', 'split', 'split-inset'] as const)('covers the Android %s rail without moving the page or painting a separate footer', async (posture) => {
+    const book = posture === 'book' || posture === 'book-editor';
+    const editor = posture === 'book-editor';
+    const width = book ? 920 : 620;
+    const height = book ? 680 : 360;
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    try {
+      page.setDefaultTimeout(3000);
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout' +
+        (posture === 'book' ? '&short-pane-sheet' : ''));
+      await page.getByRole('button', { name: 'Open tab-blocking form' }).waitFor();
+      await page.evaluate(({ width, height, posture, book }) => {
+        document.documentElement.style.setProperty('--safe-b', '24px');
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width, height, bottom: 24, portraitBottomSide: 'right',
+          left: posture === 'split-inset' ? 12 : 0, right: posture === 'split-inset' ? 20 : 0,
+          verticalBarSide: 'unspecified', multiWindow: !book,
+          reservedRegions: book ? [{ kind: 'division', orientation: 'vertical', x: 452, y: 0, width: 16, height }] : [],
+        } };
+        (window as unknown as { __installPaneLayout(): void }).__installPaneLayout();
+      }, { width, height, posture, book });
+      await page.locator('html[data-mobile-navigation-rail]').waitFor();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const before = await page.locator('.m-screen-viewport').boundingBox();
+      const scroll = page.locator('.m-scroll');
+      const offset = await scroll.evaluate(el => {
+        el.scrollTo({ top: 10, behavior: 'instant' });
+        return el.scrollTop;
+      });
+      expect(offset).toBe(10);
+      await page.getByRole('button', { name: 'Open tab-blocking form' }).click();
+      const panel = page.locator(editor ? '.m-form-panel[data-book-editor-sheet]' : '.m-form-panel[data-pane-sheet-overlay]');
+      await panel.waitFor();
+      const box = (await panel.boundingBox())!;
+      expect(box.x).toBe(posture === 'split-inset' ? 12 : 0);
+      expect(box.x + box.width).toBe(posture === 'book' ? 452 : posture === 'split-inset' ? width - 20 : width);
+      expect(box.y + box.height).toBeCloseTo(height, 0);
+      expect(await page.locator('.m-screen-viewport').boundingBox()).toEqual(before);
+      expect(await scroll.evaluate(el => el.scrollTop)).toBe(offset);
+      const paint = await panel.evaluate(el => {
+        const scrim = el.parentElement!.querySelector('.m-form-scrim')!;
+        const panel = el.getBoundingClientRect();
+        const nav = document.querySelector('.m-nav-tabs')!.getBoundingClientRect();
+        const hit = document.elementFromPoint(nav.left + nav.width / 2, nav.bottom - 12);
+        const footer = el.querySelector('.m-form-foot button:last-of-type')!.getBoundingClientRect();
+        return { strip: getComputedStyle(scrim, '::after').height,
+          coversRail: el.contains(hit), footerClearsInset: footer.bottom <= panel.bottom - 24,
+          paintToEdge: el.contains(document.elementFromPoint(panel.left + panel.width / 2, panel.bottom - 1)) };
+      });
+      if (editor) {
+        expect(paint.strip).toBe('0px');
+        expect(paint.footerClearsInset).toBe(true);
+        const field = panel.getByRole('textbox', { name: 'Native tabs text' });
+        await field.fill('Draft survives');
+        expect(await field.inputValue()).toBe('Draft survives');
+        expect(await panel.getByRole('button', {name:'Save', exact:true}).isVisible()).toBe(true);
+      } else {
+        expect(paint).toEqual({ strip: '0px', coversRail: true, footerClearsInset: true, paintToEdge: true });
+      }
+      await panel.getByRole('button', { name: 'Close native tabs form' }).click();
+      await panel.waitFor({ state: 'detached' });
+      expect(await page.locator('.m-screen-viewport').boundingBox()).toEqual(before);
+      expect(await scroll.evaluate(el => el.scrollTop)).toBe(offset);
+      expect(await page.locator('.m-nav-tabs').isVisible()).toBe(true);
+    } finally { await page.close(); }
+  }, 15_000);
+  it.each([['left', 'ltr'], ['right', 'rtl']] as const)(
+    'keeps Android pane content clear of the physical %s rail while a landscape sheet owns focus (%s)',
+    async (side, dir) => {
+      const width = 844, height = 390, left = 30, right = 46;
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      try {
+        await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout');
+        const open = page.getByRole('button', { name: 'Open tab-blocking form' });
+        await open.waitFor();
+        await page.evaluate(({ width, height, left, right, side, dir }) => {
+          const root = document.documentElement;
+          root.dir = dir;
+          root.style.setProperty('--safe-l', left + 'px');
+          root.style.setProperty('--safe-r', right + 'px');
+          window.__polarisAndroidViewport = { sequence: 1, value: {
+            width, height, left, right, portraitBottomSide: side,
+            verticalBarSide: 'unspecified', reservedRegions: [],
+          } };
+          (window as unknown as { __installPaneLayout(): void }).__installPaneLayout();
+        }, { width, height, left, right, side, dir });
+        await page.locator(`html[data-mobile-navigation-rail="${side}"]`).waitFor({ state: 'attached' });
+        const viewport = page.locator('.m-screen-viewport');
+        const before = await viewport.boundingBox();
+        await open.click();
+        const panel = page.locator('.m-form-panel[data-bottom-rail-sheet]');
+        await panel.waitFor();
+        await expect.poll(() => panel.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          const rail = document.querySelector('.m-dock > .m-nav')!.getBoundingClientRect();
+          const viewport = el.ownerDocument.querySelector('.m-shell > .m-screen-viewport')!.getBoundingClientRect();
+          const after = el.ownerDocument.querySelector('.m-form-scrim[data-full-window-scrim]');
+          return { left: rect.left, right: rect.right, railLeft: rail.left, railRight: rail.right,
+            viewportLeft: viewport.left, viewportWidth: viewport.width, fullScrim: Boolean(after) };
+        })).toMatchObject({ viewportLeft: before!.x, viewportWidth: before!.width, fullScrim: true });
+        const p = (await panel.boundingBox())!;
+        const rail = (await page.locator('.m-dock > .m-nav').boundingBox())!;
+        expect(p.x).toBeGreaterThanOrEqual(left);
+        expect(p.x + p.width).toBeLessThanOrEqual(width - right);
+        if (side === 'left') expect(p.x).toBeGreaterThanOrEqual(rail.x + rail.width);
+        else expect(p.x + p.width).toBeLessThanOrEqual(rail.x);
+        await panel.getByRole('button', { name: 'Close native tabs form' }).click();
+        await panel.waitFor({ state: 'detached' });
+        expect(await viewport.boundingBox()).toEqual(before);
+      } finally { await page.close(); }
+    }, 15_000,
+  );
+  it('keeps one in-card Close for the full-width Duo pane sheet while UIKit owns tabs', async () => {
+    const height = 626;
+    const page = await browser.newPage({ viewport: { width: 520, height } });
+    page.setDefaultTimeout(3_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&pane-layout');
+      const open = page.getByRole('button', { name: 'Open tab-blocking form' });
+      await open.waitFor();
+      await page.evaluate(({ width, height }) => {
+        const root = document.documentElement;
+        root.dataset.iosLayoutSource = 'uikit-viewport';
+        root.dataset.iosVerticalBarSide = 'left';
+        (window as any).__nativeTabs.viewport(false, true, {
+          width, height, keyboardVisibleBottom: height, top: 18, bottom: 12,
+          windowAspectRatio: width / height, verticalBarSide: 'left',
+          verticalBarLayout: { frame: { x: 0, y: 8, width: 56, height: 610 } },
+        });
+        (window as any).__installPaneLayout();
+      }, { width: 520, height });
+      await page.locator('.m-shell[data-navigation="native"]').waitFor();
+      await page.locator('html[data-ios-native-bar][data-mobile-navigation-rail="left"]').waitFor({ state: 'attached' });
+      await open.click();
+      const panel = page.locator('.m-form-panel[data-pane-sheet-overlay]');
+      const close = panel.locator('button[data-ios-page-action="close"]');
+      await close.waitFor();
+      const read = () => page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction);
+      await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.visible === false);
+      expect(await read()).toBeUndefined();
+      const box = (await panel.boundingBox())!;
+      expect(box.x).toBe(0);
+      expect(box.width).toBe(520);
+      expect(box.y).toBeGreaterThanOrEqual(626 * 0.14);
+      expect(await panel.evaluate(el => [getComputedStyle(el).borderTopLeftRadius, getComputedStyle(el).borderBottomLeftRadius])).toEqual(['14px', '0px']);
+      expect(box.y + box.height).toBeCloseTo(height, 0);
+      expect(await close.count()).toBe(1);
+      expect(await close.getAttribute('data-mobile-close')).toBe('');
+      expect(await close.getAttribute('data-ios-page-action-native')).toBeNull();
+      expect(await close.evaluate(el => getComputedStyle(el).backdropFilter)).toBe('blur(12px) saturate(1.15)');
+      await close.click();
+      await panel.waitFor({ state: 'detached' });
+      await expect.poll(async () => await read()).toBeUndefined();
+    } finally { await page.close(); }
+  }, 15_000);
+  it.each(['android', 'ios'] as const)('keeps the %s tabletop editor above the hinge and its chooser, confirmation and details below', async platform => {
+    const width = 780, height = 720, topEdge = 410, lowerEdge = 422, iosBottomInset = 12;
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    page.setDefaultTimeout(5000);
+    try {
+      const android = platform === 'android';
+      await page.goto(origin + '/__sheet-focus?native-tabs&pane-layout&tabletop-sheet-test' +
+        (android ? '&android-theme&tabletop-dock' : ''));
+      const scroller = page.locator('.m-scroll');
+      const open = page.getByRole('button', { name: 'Open tab-blocking form' });
+      await open.waitFor();
+      const report = async (keyboardVisibleBottom: number, initial = false) => page.evaluate(({ android, width, height, topEdge, lowerEdge, keyboardVisibleBottom, initial, iosBottomInset }) => {
+        const value = { width, height, keyboardVisibleBottom, top: 0, bottom: iosBottomInset, verticalBarSide: 'unspecified' as const,
+          reservedRegions: [{ kind: 'division' as const, orientation: 'horizontal' as const, x: 0, y: topEdge, width, height: lowerEdge - topEdge }] };
+        if (android) {
+          document.documentElement.style.setProperty('--safe-b', '24px');
+          const old = window.__polarisAndroidViewport?.sequence ?? 0;
+          window.__polarisAndroidViewport = { sequence: old + 1, value: { ...value, bottom: 24 } };
+          window.dispatchEvent(new Event('polaris-android-viewport-change'));
+        } else {
+          document.documentElement.dataset.iosLayoutSource = 'uikit-viewport';
+          (window as any).__nativeTabs.viewport(false, true, value);
+        }
+        if (initial) (window as any).__installPaneLayout();
+      }, { android, width, height, topEdge, lowerEdge, keyboardVisibleBottom, initial, iosBottomInset });
+      await report(height, true);
+      await page.locator('html[data-fold-posture="tabletop"]').waitFor({ state: 'attached' });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      if (android) {
+        const dock = page.locator('.m-dock[data-action-lower-dock]');
+        await dock.waitFor();
+        expect(await dock.evaluate(el => getComputedStyle(el).paddingBottom)).toBe('24px');
+        const capsule = await dock.locator('.m-nav').boundingBox();
+        expect(capsule).not.toBeNull();
+        expect(capsule!.y).toBeGreaterThanOrEqual(lowerEdge);
+        expect(capsule!.y + capsule!.height).toBeLessThanOrEqual(height - 24);
+      }
+      const offset = await scroller.evaluate(el => {
+        el.scrollTo({ top: 10, behavior: 'instant' });
+        return el.scrollTop;
+      });
+      expect(offset).toBe(10);
+      const underlay = await page.locator('.m-screen-viewport').boundingBox();
+      const editor = page.getByRole('dialog', { name: 'Native tabs form' });
+      const info = page.getByRole('dialog', { name: 'Read-only fixture' });
+      await page.locator('.m-info-trigger').click();
+      const readOnly = info.locator('[data-tabletop-sheet]');
+      await readOnly.waitFor();
+      const readBox = (await readOnly.boundingBox())!;
+      expect(readBox.y).toBeGreaterThanOrEqual(lowerEdge + 12);
+      expect(readBox.y + readBox.height).toBeCloseTo(height, 0);
+      await info.locator('.m-sheet-close').click();
+      await info.waitFor({ state: 'detached' });
+      await open.click();
+      const form = editor.locator('[data-tabletop-sheet-editing]');
+      await form.waitFor();
+      const initialBox = (await form.boundingBox())!;
+      expect(initialBox.x).toBe(30);
+      expect(initialBox.width).toBe(720);
+      if (android) expect(initialBox.y).toBeGreaterThanOrEqual(12);
+      else expect(initialBox.y).toBe(12);
+      expect(initialBox.y + initialBox.height).toBeCloseTo(topEdge, 0);
+      expect(await editor.locator('.m-form-body').evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+      expect(await editor.locator('.m-form-foot button').last().isVisible()).toBe(true);
+      const field = editor.getByRole('textbox', { name: 'Native tabs text' });
+      await field.fill('Draft survives');
+      if (!android) {
+        await report(340);
+        await expect.poll(async () => {
+          const box = await form.boundingBox();
+          return box !== null ? Math.round(box.y + box.height) : null;
+        }).toBe(340);
+        expect(await field.inputValue()).toBe('Draft survives');
+        await report(height);
+        await expect.poll(async () => {
+          const box = await form.boundingBox();
+          return box !== null ? Math.round(box.y + box.height) : null;
+        }).toBe(topEdge);
+      }
+      await editor.getByRole('combobox', { name: 'Stacked chooser' }).click();
+      const picker = page.locator('.m-select-panel[data-tabletop-sheet]');
+      await picker.waitFor();
+      const pickerBox = (await picker.boundingBox())!;
+      expect(pickerBox.y).toBeGreaterThanOrEqual(lowerEdge + 12);
+      expect(pickerBox.width).toBe(640);
+      expect(pickerBox.y + pickerBox.height).toBeCloseTo(height, 0);
+      expect(await picker.evaluate(el => {
+        const panel = el.getBoundingClientRect();
+        const scrim = getComputedStyle(el.parentElement!, '::before');
+        return { coversFullViewport: parseFloat(scrim.height) === innerHeight,
+          bodyOutsideHinge: panel.top >= 422, bodyScrolls: el.scrollHeight > el.clientHeight };
+      })).toEqual({ coversFullViewport: true, bodyOutsideHinge: true, bodyScrolls: true });
+      await picker.locator('.m-select-x').click();
+      await picker.waitFor({ state: 'detached' });
+      expect(await field.inputValue()).toBe('Draft survives');
+      await editor.locator('.m-sheet-close').click();
+      const confirm = page.getByRole('dialog', { name: 'Discard draft?' });
+      const confirmation = confirm.locator('[data-tabletop-sheet]');
+      await confirmation.waitFor();
+      const confirmationBox = (await confirmation.boundingBox())!;
+      expect(confirmationBox.y).toBeGreaterThanOrEqual(lowerEdge + 12);
+      expect(confirmationBox.y + confirmationBox.height).toBeCloseTo(height, 0);
+      if (!android) {
+        const footer = confirmation.locator('.m-form-foot button').last();
+        const bottomGap = () => footer.evaluate(el =>
+          el.closest('.m-form-panel')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+        const fullBottomGap = await bottomGap();
+        expect(fullBottomGap).toBeGreaterThanOrEqual(iosBottomInset);
+        // A modeled keyboard can leave the lower pane visible but already hide the system gesture strip.
+        const keyboardBottom = 620;
+        await report(keyboardBottom);
+        await expect.poll(async () => {
+          const box = await confirmation.boundingBox();
+          return box !== null ? Math.round(box.y + box.height) : null;
+        }).toBe(keyboardBottom);
+        expect(await bottomGap()).toBeCloseTo(fullBottomGap - iosBottomInset, 0);
+        await report(height);
+        await expect.poll(bottomGap).toBeCloseTo(fullBottomGap, 0);
+      }
+      await confirm.getByRole('button', { name: 'Discard', exact: true }).click();
+      await editor.waitFor({ state: 'detached' });
+      expect(await scroller.evaluate(el => el.scrollTop)).toBe(offset);
+      expect(await page.locator('.m-screen-viewport').boundingBox()).toEqual(underlay);
+    } finally { await page.close(); }
+  }, 15_000);
+  it.each([
+    { width: 390, height: 760, split: false, gap: 96 },
+    { width: 390, height: 580, split: true, gap: 81.2 },
+    { width: 280, height: 300, split: true, gap: 12 },
+  ])('rounds the tall portrait form without changing width or bottom ($width×$height, split: $split)', async ({ width, height, split, gap }) => {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&tabletop-sheet-test');
+      const open = page.getByRole('button', { name: 'Open tab-blocking form' });
+      await open.waitFor();
+      if (split) await page.evaluate(({ width, height }) => {
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width, height, portraitBottomSide: 'right', verticalBarSide: 'unspecified', multiWindow: true, reservedRegions: [],
+        } };
+        (window as any).__installPaneLayout();
+      }, { width, height });
+      await open.click();
+      const dialog = page.getByRole('dialog', { name: 'Native tabs form' });
+      const panel = dialog.locator('.m-form-panel[data-portrait-form-sheet]');
+      await panel.waitFor();
+      const geometry = () => panel.evaluate(el => {
+        const bounds = el.getBoundingClientRect(), css = getComputedStyle(el);
+        const scrim = el.parentElement!.querySelector('.m-form-scrim')!;
+        const mask = getComputedStyle(scrim, '::before');
+        return { x: bounds.x, width: bounds.width, top: bounds.top, bottom: bounds.bottom, radius: css.borderTopLeftRadius,
+          rightRadius: css.borderTopRightRadius, bottomRadius: css.borderBottomLeftRadius, maskHeight: parseFloat(mask.height),
+          effect: Number.parseFloat(css.getPropertyValue('--m-sheet-portrait-headroom')) };
+      });
+      const measured = await geometry();
+      expect(measured.effect).toBeCloseTo(gap, 1);
+      expect(measured.top).toBeCloseTo(gap, 0);
+      expect(measured.x).toBe(0);
+      expect(measured.width).toBe(width);
+      expect(measured.bottom).toBe(height);
+      expect(measured.radius).toBe('14px');
+      expect(measured.rightRadius).toBe(measured.radius);
+      expect(measured.bottomRadius).toBe('0px');
+      expect(measured.maskHeight).toBe(height);
+      expect(await panel.evaluate(el => {
+        const body = el.querySelector('.m-form-body')!;
+        body.insertAdjacentHTML('beforeend', '<div class="m-form-group">One</div><div class="m-form-group">Two</div>');
+        return [getComputedStyle(body.lastElementChild!).borderTopWidth,
+          getComputedStyle(el.querySelector('.m-form-head')!).borderBottomWidth,
+          getComputedStyle(el.querySelector('.m-form-foot')!).borderTopWidth];
+      })).toEqual(['0px', '1px', '1px']);
+      if (!split) {
+        const field = dialog.getByRole('textbox', { name: 'Native tabs text' });
+        await field.fill('Draft survives');
+        await page.evaluate(() => {
+          const root = document.documentElement;
+          Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 330 });
+          root.style.setProperty('--m-vv-height', '330px');
+          root.style.setProperty('--m-vv-occluded-bottom', '430px');
+          window.visualViewport!.dispatchEvent(new Event('resize'));
+        });
+        await expect.poll(async () => (await geometry()).effect).toBe(12);
+        expect((await geometry()).top).toBe(12);
+        expect((await geometry()).bottom).toBe(330);
+        expect(await dialog.locator('.m-form-foot .primary').isVisible()).toBe(true);
+        expect(await field.inputValue()).toBe('Draft survives');
+      }
+    } finally { await page.close(); }
+  }, 15_000);
+  it.each([[667, 390, false, 0], [844, 390, false, 0], [620, 360, true, 0], [620, 360, true, 12]] as const)(
+    'reveals the Android editor itself on IME resize at %i×%i, split %s, inset %i', async (width, height, split, inset) => {
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      page.setDefaultTimeout(5000);
+      try {
+        await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&ime-reveal-test&tabletop-sheet-test');
+        const open = page.getByRole('button', { name: 'Open tab-blocking form' });
+        await open.waitFor();
+        await page.evaluate(({ width, height, split, inset }) => {
+          window.__polarisAndroidViewport = { sequence: 1, value: {
+            width, height, top: inset, bottom: inset, left: inset, right: inset,
+            portraitBottomSide: 'right', verticalBarSide: 'unspecified', multiWindow: split, reservedRegions: [],
+          } };
+          (window as any).__installPaneLayout();
+          (window as any).__installVisibleViewport();
+        }, { width, height, split, inset });
+        await page.locator('html[data-mobile-navigation-rail]').waitFor({ state: 'attached' });
+        const pageScroll = page.locator('.m-scroll');
+        const scrollTop = await pageScroll.evaluate(el => (el.scrollTop = 10, el.scrollTop));
+        await page.locator('.m-info-trigger').click();
+        const details = page.getByRole('dialog', { name: 'Read-only fixture' });
+        expect(await details.locator('[data-landscape-form-sheet]').count()).toBe(0);
+        await details.locator('.m-sheet-close').click();
+        await open.click();
+        const dialog = page.getByRole('dialog', { name: 'Native tabs form' });
+        const input = dialog.getByRole('textbox', { name: 'Native tabs text' });
+        const panel = dialog.locator('.m-form-panel');
+        await panel.locator('.m-form-body').waitFor();
+        await input.fill('Retained draft');
+        const rest = (await panel.boundingBox())!;
+        if (inset === 0) expect(rest.y).toBeCloseTo(12, 0);
+        const edge = Math.round(height * .62);
+        const keyboard = (open: boolean) => page.evaluate(({ open, edge }) => {
+          const viewport = window.visualViewport!;
+          if (open) Object.defineProperty(viewport, 'height', { configurable: true, value: edge });
+          else Reflect.deleteProperty(viewport, 'height');
+          viewport.dispatchEvent(new Event('resize'));
+        }, { open, edge });
+        const submit = dialog.getByRole('button', { name: 'Save', exact: true });
+        const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+        const geometry = () => panel.evaluate((el, { inset, height }) => {
+          const viewport = window.visualViewport!, root = document.documentElement;
+          const bounds = el.getBoundingClientRect();
+          const safe = { left: Math.max(viewport.offsetLeft, inset), top: Math.max(viewport.offsetTop, inset),
+            right: Math.min(viewport.offsetLeft + viewport.width, root.clientWidth - inset),
+            bottom: Math.min(viewport.offsetTop + viewport.height, height - inset) };
+          const within = (r: DOMRect) => r.x >= safe.left && r.right <= safe.right &&
+            r.y >= safe.top && r.bottom <= safe.bottom;
+          const body = el.querySelector('.m-form-body')!;
+          const clip = body.getBoundingClientRect();
+          const field = body.querySelector('input')!;
+          const f = field.getBoundingClientRect();
+          const buttons = Array.from(el.querySelectorAll('.m-form-foot > button'));
+          const [first, second] = buttons.map(n => n.getBoundingClientRect());
+          return {
+            sheetSafe: within(bounds),
+            fieldVisible: within(f) && f.top >= clip.top && f.bottom <= clip.bottom,
+            ownsFocus: field === document.activeElement,
+            editorScrolled: body.scrollTop > 0,
+            footerSameRow: buttons.length === 2 && Math.abs(first.top - second.top) < 1,
+            actionsHit: buttons.map((node, index) => {
+              const r = [first, second][index];
+              return within(r) && r.width >= 44 && r.height >= 44 &&
+                node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }),
+          };
+        }, { inset, height });
+        const expectEditingAboveKeyboard = async () => {
+          // Split may keep its landscape cap under IME. Observe visible geometry and actual
+          // input and footer reachability rather than the private cap's data attribute.
+          await expect.poll(geometry).toEqual({ sheetSafe: true, fieldVisible: true, ownsFocus: true,
+            editorScrolled: true, footerSameRow: true, actionsHit: [true, true] });
+          expect(await input.inputValue()).toBe('Retained draft');
+          expect(await pageScroll.evaluate(el => el.scrollTop)).toBe(scrollTop);
+        };
+        await keyboard(true);
+        await expectEditingAboveKeyboard();
+        await keyboard(false);
+        await expect.poll(() => panel.boundingBox()).toEqual(rest);
+        expect(await input.inputValue()).toBe('Retained draft');
+        expect(await pageScroll.evaluate(el => el.scrollTop)).toBe(scrollTop);
+
+        await input.focus();
+        await keyboard(true);
+        await expectEditingAboveKeyboard();
+        await submit.click();
+        const saveCount = () => page.evaluate(() => (window as any).__nativeTabs.imeSaveCount);
+        expect(await saveCount()).toBe(1);
+        await cancel.click();
+        const discard = page.getByRole('dialog', { name: 'Discard draft?' });
+        await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await expect.poll(() => discard.isVisible()).toBe(false);
+        expect(await input.inputValue()).toBe('Retained draft');
+        expect(await saveCount()).toBe(1);
+        expect(await pageScroll.evaluate(el => el.scrollTop)).toBe(scrollTop);
+      } finally { await page.close(); }
+    }, 15_000,
+  );
+  it('uses the landscape editor cap without moving the UIKit-guided outer pane edges', async () => {
+    const width = 678, height = 466;
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&pane-layout');
+      const open = page.getByRole('button', { name: 'Open tab-blocking form' });
+      await open.waitFor();
+      await page.evaluate(({ width, height }) => {
+        document.documentElement.dataset.iosLayoutSource = 'uikit-viewport';
+        (window as any).__nativeTabs.viewport(false, true, {
+          width, height, top: 18, bottom: 12, verticalBarSide: 'left',
+          keyboardVisibleBottom: height, verticalBarLayout: { frame: { x: 0, y: 0, width: 56, height } },
+        });
+        document.documentElement.dataset.iosVerticalBarSide = 'left';
+        (window as any).__installPaneLayout();
+      }, { width, height });
+      await page.locator('html[data-ios-native-bar][data-mobile-navigation-rail="left"]').waitFor({ state: 'attached' });
+      await open.click();
+      const panel = page.getByRole('dialog', { name: 'Native tabs form' }).locator('.m-form-panel[data-landscape-form-sheet]');
+      await panel.waitFor();
+      await expect.poll(() => panel.boundingBox()).toEqual({ x: 64, y: 18, width: 606, height: 436 });
+      expect(await panel.locator('.m-sheet-close').count()).toBe(1);
+      const footer = (await panel.locator('.m-form-foot .primary').boundingBox())!;
+      expect(footer.y + footer.height).toBeLessThanOrEqual(height - 12);
+    } finally { await page.close(); }
+  });
   it('keeps the dark canvas while a dropdown backdrop is in flight and the viewport rotates', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5000);
@@ -1272,13 +2052,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       const metrics = () => page.evaluate(() => {
         const { sheetBackdrop, visible } = (window as any).__nativeTabs.calls.at(-1);
         const { left, right } = document.querySelector('.m-form-panel')!.getBoundingClientRect();
+        const scrim = document.querySelector('.m-form-scrim[data-full-window-scrim]')!;
+        const swatch = document.createElement('canvas').getContext('2d')!;
+        for (const color of [getComputedStyle(document.body).backgroundColor,
+          getComputedStyle(scrim, '::before').backgroundColor]) {
+          swatch.fillStyle = color;
+          swatch.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+        const expectedDimmed = (r << 16) | (g << 8) | b;
         const canvas = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
         return { visible, sheetBackdrop, left: left / innerWidth, right: right / innerWidth,
-          canvas, page: getComputedStyle(document.body).backgroundColor };
+          canvas, expectedDimmed, page: getComputedStyle(document.body).backgroundColor };
       });
       let actual = await metrics();
       expect(actual.visible).toBe(false);
       expect(actual.canvas).toBe(actual.page);
+      expect(actual.sheetBackdrop.dimmed).toBe(actual.expectedDimmed);
       expect(actual.sheetBackdrop.footer.color).not.toBe(actual.sheetBackdrop.dimmed);
       expect(actual.sheetBackdrop.footer.left).toBeGreaterThan(0);
       expect(actual.sheetBackdrop.footer.right).toBeLessThan(1);
@@ -1395,6 +2185,34 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     }
     await page.close();
   }, 30_000);
+  it('keeps a pinned first choice visible without covering the next keyboard target', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 480 } });
+    try {
+      await page.goto(origin + '/__sheet-focus?pinned-choice');
+      const trigger = page.getByRole('combobox', { name: 'Simple choice' });
+      await trigger.press('Enter');
+      const list = page.getByRole('listbox', { name: 'Simple choice' });
+      await list.getByRole('option', { name: 'Option 32', exact: true }).and(page.locator(':focus')).waitFor();
+      expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      const reset = list.getByRole('option', { name: 'Option 0', exact: true });
+      expect(await reset.evaluate(el => getComputedStyle(el.parentElement!).position)).toBe('sticky');
+      await reset.scrollIntoViewIfNeeded();
+      expect(await reset.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })).toBe(true);
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowDown');
+      const next = list.getByRole('option', { name: 'Option 1', exact: true });
+      await expect.poll(() => next.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return document.activeElement === el &&
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })).toBe(true);
+      await page.keyboard.press('Escape');
+      await trigger.and(page.locator(':focus')).waitFor();
+    } finally { await page.close(); }
+  });
   it('selected grouped row gets focus after reset, and nested info Escape only closes the top layer', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); await page.goto(origin + '/__sheet-focus');
     const trigger = page.getByRole('button', { name: 'Grouped choice', exact: true }); await trigger.click();

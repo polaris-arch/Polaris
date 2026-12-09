@@ -51,6 +51,7 @@ private struct ViewportSnapshot: Encodable, Equatable {
     let keyboardVisibleBottom: Double
     let verticalBarEdge: String
     let verticalBarSide: String
+    let portraitBottomSide: String?
     let verticalBarLayout: VerticalBarViewportLayout?
     let reservedRegions: [ReservedViewportRegion]
 }
@@ -281,6 +282,12 @@ final class ViewportObserver: UIView {
                 ? bounds.height
                 : max(0, min(bounds.height, keyboardIntersection.minY - bounds.minY))
             let windowSize = window.bounds.size
+            let portraitBottomSide: String?
+            switch window.windowScene?.interfaceOrientation {
+            case .landscapeLeft: portraitBottomSide = "left"
+            case .landscapeRight: portraitBottomSide = "right"
+            default: portraitBottomSide = nil
+            }
             let snapshot = ViewportSnapshot(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height,
                 windowAspectRatio: windowSize.height > 0 ? windowSize.width / windowSize.height : nil,
                 top: insets.top, right: insets.right, bottom: insets.bottom, left: insets.left,
@@ -289,7 +296,7 @@ final class ViewportObserver: UIView {
                 isPad: webview.traitCollection.userInterfaceIdiom == .pad,
                 fontScale: UIFontMetrics(forTextStyle: .body).scaledValue(for: 16, compatibleWith: webview.traitCollection) / 16,
                 keyboardVisibleBottom: keyboardVisibleBottom,
-                verticalBarEdge: barEdge, verticalBarSide: barSide, verticalBarLayout: barLayout,
+                verticalBarEdge: barEdge, verticalBarSide: barSide, portraitBottomSide: portraitBottomSide, verticalBarLayout: barLayout,
                 reservedRegions: self.reservedRegions)
             if !force {
                 if snapshot == self.pending?.0 { return }

@@ -1,3 +1,4 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type { RuleResourceListItem, RuleType } from '@/contracts/types';
 import {
@@ -9,6 +10,7 @@ import {
 } from '@/domain/rules';
 import { useEffectiveConfig } from '@/store/app-store';
 import { cn } from '@/lib/utils';
+import { CloseIcon, SearchIcon } from '@/mobile/screens/rules/Primitives';
 import { useScrollBatch } from '@/lib/use-scroll-batch';
 import type { MainScreen } from '@/store/nav-store';
 import { Csel, type CselGroup } from './Csel';
@@ -112,6 +114,45 @@ export interface CondRowProps {
   closeAll: () => void;
 }
 
+function RuleCandidateSearch({ query, onChange, t }: {
+  query: string;
+  onChange: (query: string) => void;
+  t: TFunction;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const open = expanded || query !== '';
+  useLayoutEffect(() => {
+    if (expanded) input.current?.focus({ preventScroll: true });
+  }, [expanded]);
+  const close = () => {
+    onChange('');
+    setExpanded(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return <>
+    <button type="button" className="icon-btn rule-candidate-search" ref={trigger}
+      aria-label={t(open ? 'common.closeSearch' : 'common.search')}
+      aria-expanded={open} aria-controls={open ? id : undefined}
+      onClick={() => open ? close() : setExpanded(true)}>
+      {open ? <CloseIcon /> : <SearchIcon />}
+    </button>
+    {open && <label className="input search-box">
+      <input id={id} type="search" ref={input} value={query}
+        placeholder={t('common.search')} aria-label={t('common.search')}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }} />
+    </label>}
+  </>;
+}
+
 /** 一条规则条件行（`.cond-row`）：类型 + 搜索/分组切换 + 候选勾选区 + 手填折叠 + 规则集缺失提示。 */
 export function CondRow({
   c,
@@ -143,17 +184,13 @@ export function CondRow({
   /** 该条件是否走 `res:<id>` 寻址（= 规则集）—— 描述符字段，不点名类型。 */
   const isResRef = src.kind === 'pool' && src.addressing === 'res-id';
   const query = poolQuery[c.t] ?? '';
-  const group = poolGroup[c.t] ?? 'all';
+  const requestedGroup = poolGroup[c.t] ?? 'all';
   /* 候选面：`kind==='free'` ⇒ 恒 null，右侧**不渲染任何控件**（渲染一个禁用的搜索框
      是假控件：它宣称「这里可以搜」，而这个类型压根没有候选源）。 */
   const all = src.kind === 'pool' ? (poolOptions.get(c.t) ?? []) : null;
   const matched = all ? matchRuleValueOptions(all, query) : null;
-  /* 分组切换只在「描述符声明了轴」且「两组都真有东西」时出现：外置一条没下载时给个空 tab
-     是让用户去点一个必然空的东西。 */
-  const groupsPresent =
-    src.kind === 'pool' && src.groupBy !== null && all
-      ? (['builtin', 'external'] as const).filter((g) => all.some((o) => o.group === g))
-      : [];
+  const groupByOrigin = src.kind === 'pool' && src.groupBy === 'origin';
+  const group = groupByOrigin ? requestedGroup : 'all';
   const selected = selectedValueSet(c.v);
   const onlySel = poolOnlySel[c.t] === true;
   const poolLoading = src.kind === 'pool' && poolPhase(src.pool).loading;
@@ -177,16 +214,15 @@ export function CondRow({
       : t('rules.candidateNotLocal');
   const offPool = all && !poolLoading ? offPoolSelectedOptions(c.v, all, offHint) : null;
   const grouped =
-    matched && groupsPresent.length > 1 && group !== 'all'
+    matched && group !== 'all'
       ? matched.filter((o) => o.group === group)
       : matched;
   const poolShown =
     grouped && onlySel ? grouped.filter((o) => selected.has(o.value.toLowerCase())) : grouped;
-  /* 池外已选**恒排最前、且不受分类切换影响** —— 它们既不属内置也不属外置，按来源把一个
-     压根没有来源的值筛掉，等于把刚露出来的值又藏了一次。检索词仍作用于它们（用户主动
-     缩小范围时不该有豁免项）；「只看已选」对它们天然是恒真。 */
-  const shownOpts =
-    offPool && poolShown ? [...matchRuleValueOptions(offPool, query), ...poolShown] : poolShown;
+  // Entries without a known source stay visible in All, not in either source filter.
+  const shownOpts = group === 'all' && offPool && poolShown
+    ? [...matchRuleValueOptions(offPool, query), ...poolShown]
+    : poolShown;
   const emptyText = poolEmptyText(poolLoading, poolFailed, shownOpts?.length ?? 0);
   /* 「一条都挑不出来」与缺失引用**各自对应一个真实时刻**（陈先生 2026-07-30 裁定：
      两个都要，不互斥）。三态文案各不相同，但「前往规则资源」三态都给 —— 都是有效出路。
@@ -216,11 +252,6 @@ export function CondRow({
   return (
     <div className="cond-row">
       <div className="cond-fields">
-        {/* 条件行头部：[类型 170px][搜索框 flex:1] 同排，[分类切换] 独占第二行
-            （`kind==='free'` ⇒ 右侧留空，**不渲染禁用的假控件** —— 一个禁用的搜索框在宣称
-            「这里可以搜」，而这个类型压根没有候选源）。为什么分类切换不挤在同一排：
-            206px 的余量塞不下三件套，而换行时先掉下去的恰是检索框（见 styles/index.css）。
-            `.cond-row` 的 grid 不动，右列仍是 `.cond-del`。 */}
         <div className="cond-head">
           <Csel
             ariaLabel={t('rules.matchType')}
@@ -228,61 +259,6 @@ export function CondRow({
             onChange={(v) => setCondType(i, v as RuleType)}
             options={typeGroups(c.t)}
           />
-          {all && (
-            <label className="input search-box">
-              <svg viewBox="0 0 24 24" width={14} fill="none" stroke="currentColor" strokeWidth={1.8}>
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-3-3" />
-              </svg>
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setPoolQuery((prev) => ({ ...prev, [c.t]: e.target.value }))}
-                placeholder={t('common.search')}
-                aria-label={t('common.search')}
-              />
-            </label>
-          )}
-          {/* 第二行 = `[内置 | 外置 seg2]` + `[已选 N]` chip。geo 池两个都有，进程池只有后者
-              （它无 `groupBy`，本来没这一行）。
-              为什么筛选做成 chip 而不是「已选/未选/全部」三档 seg2：这一行已被分类切换占，
-              再塞一组约 120px 的 seg2 在 384px 的 `.cond-fields` 里会挤爆（弹窗不加宽是既有
-              裁定）；且「未选」那一档几乎无场景 —— 已选已被排序顶到最前，其余就是未选。
-              chip 把计数与开关二合一，约 60px。取消勾选后 N 会变，但**列表不重排**（排序键
-              是快照）。
-              分类切换本身：描述符声明了轴、且**两组都真有东西**才出现（外置一条没下载时给个
-              空 tab，是让用户去点一个必然空的东西）。`全部` 是默认档 —— 分两个 tab 时
-              「搜到了却在另一个 tab」是一类静默失败，默认跨组就没有这回事。 */}
-          {all && (
-            <div className="cond-grp-row">
-              {groupsPresent.length > 1 && (
-                <div className="seg2 cond-grp" role="group" aria-label={t('rules.candidateGroup')}>
-                  {(['all', ...groupsPresent] as GroupFilter[]).map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      className={cn(group === g && 'on')}
-                      onClick={() => setPoolGroup((prev) => ({ ...prev, [c.t]: g }))}
-                    >
-                      {g === 'all'
-                        ? t('common.all')
-                        : g === 'builtin'
-                          ? t('resCatalog.builtin')
-                          : t('resCatalog.external')}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button
-                type="button"
-                className={cn('ap-chip cond-sel-chip', onlySel && 'on')}
-                aria-pressed={onlySel}
-                onClick={() => setPoolOnlySel((prev) => ({ ...prev, [c.t]: !onlySel }))}
-              >
-                {t('rules.candidateSelected', { n: selected.size })}
-              </button>
-            </div>
-          )}
         </div>
         {/* 逐类型填写提示 —— locale 里那张 `rules.typeHints.*` 表（五语齐全）此前**零消费点**，
             15 条提示一条都没显示过。放在勾选区之上：geosite/geoip 那两句写着「或从下方候选中
@@ -297,24 +273,57 @@ export function CondRow({
             文本在结构上不可能失同步。自带 max-height + 滚动：不给的话 2000 条规则集会把
             弹窗那唯一的滚动容器撑成几十屏。 */}
         {shownOpts && (
-          <RuleValuePick
-            /* 按**类型**取 key（类型在一条规则里唯一）：`.cond-row` 用的是下标 key，
-               删掉中间某条后下标会平移，分批计数会跟着串到别的条件上。 */
-            key={c.t}
-            options={shownOpts}
-            batch={src.kind === 'pool' && src.scale === 'large'}
-            resetKey={`${query}|${group}|${onlySel}`}
-            selected={selected}
-            onToggle={(v) => toggleCondValue(i, v)}
-            emptyText={emptyText}
-            moreText={(shown, total) =>
-              t('appAdd.galleryMore', {
-                shown,
-                total,
-              })
-            }
-            ariaLabel={t(ruleTypeNameKey(c.t))}
-          />
+          <div className="cond-candidate-frame rule-candidate-surface">
+            <div className="cond-grp-row rule-candidate-toolbar">
+              {groupByOrigin && (
+                <div className="form-tabs cond-grp" data-form-segments role="group" aria-label={t('rules.candidateGroup')}>
+                  {(['all', 'builtin', 'external'] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      className={cn(group === g && 'on')}
+                      aria-pressed={group === g}
+                      onClick={() => setPoolGroup((prev) => ({ ...prev, [c.t]: g }))}
+                    >
+                      {g === 'all'
+                        ? t('common.all')
+                        : g === 'builtin'
+                          ? t('resCatalog.builtin')
+                          : t('resCatalog.external')}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <RuleCandidateSearch key={c.t} query={query} t={t}
+                onChange={(next) => setPoolQuery((prev) => ({ ...prev, [c.t]: next }))} />
+              <button
+                type="button"
+                className="card-sub cond-sel-chip"
+                aria-pressed={onlySel}
+                onClick={() => setPoolOnlySel((prev) => ({ ...prev, [c.t]: !onlySel }))}
+              >
+                <span className="pill region">{t('rules.candidateSelected', { n: selected.size })}</span>
+              </button>
+            </div>
+            <RuleValuePick
+              /* 按**类型**取 key（类型在一条规则里唯一）：`.cond-row` 用的是下标 key，
+                 删掉中间某条后下标会平移，分批计数会跟着串到别的条件上。 */
+              key={c.t}
+              options={shownOpts}
+              batch={src.kind === 'pool' && src.scale === 'large'}
+              resetKey={`${query}|${group}|${onlySel}`}
+              selected={selected}
+              onToggle={(v) => toggleCondValue(i, v)}
+              emptyText={emptyText}
+              moreText={(shown, total) =>
+                t('appAdd.galleryMore', {
+                  shown,
+                  total,
+                })
+              }
+              ariaLabel={t(ruleTypeNameKey(c.t))}
+            />
+          </div>
         )}
         {/* 原型 .cond-fields > textarea.input.mono.cond-val-input（无 .fld 包裹/无可见标签，:3921）。
             有勾选区时收矮一档 + **默认折叠**（陈先生 2026-07-30：「规则对应的文本框隐藏不显示，

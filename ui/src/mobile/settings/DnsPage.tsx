@@ -168,7 +168,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
 
   /*
    * v2 默认 DNS 策略。`hasDnsPolicyV2` 这个布尔**窄化不了类型**，而下面那块要逐字段读它 ⇒
-   * 单取一格 `policyDefaults`，由它自己的 `!= null` 去开那一支。
+   * 单取一格 `policyDefaults`，设置页只显示独立的 Hosts 未命中服务器。
    */
   const policyDefaults = hasDnsPolicyV2 ? config.dnsDefaults : undefined;
 
@@ -332,13 +332,12 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
             </MobileSelect>
           }
         />
-        {policyDefaults != null && (
+        {policyDefaults?.unmatchedAction?.type === 'hostsFirst' && (
           <DnsDefaultsRows
             config={config}
             defaults={policyDefaults}
             dns={dns}
-            update={update}
-            commit={commit}
+            write={(id, patch) => commit(id, update(patch))}
           />
         )}
         {!hasDnsPolicyV2 && (
@@ -655,22 +654,32 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
  * 两格共用 `commitDefaultAction`：行 id 由调用点逐字给，写失败的红字贴在动手的那一行下面
  * （`SettingsRow` 按 id 自取），与本页其余写腿同一条通道。
  */
-function DnsDefaultsRows({
+export function DnsDefaultsRows({
   config,
-  defaults,
-  dns,
-  update,
-  commit,
+  dns = config.dnsConfig ?? { ...DNS_FALLBACK, enableFakeIp: true },
+  defaults = config.dnsDefaults?.unmatchedAction ? config.dnsDefaults : {
+    directServerId: 'builtin-domestic',
+    proxyServerId: 'builtin-remote',
+    ...config.dnsDefaults,
+    unmatchedAction: dns.enableFakeIp === false
+      ? { type: 'server', serverId: 'builtin-domestic' }
+      : { type: 'fakeIp' },
+  },
+  write: commit,
+  ruleCard = false,
 }: {
   config: UserConfig;
-  defaults: DnsDefaults;
-  dns: DnsConfig;
-  update: MobileSettingsPageProps['update'];
-  commit: MobileSettingsPageProps['commit'];
+  defaults?: DnsDefaults;
+  dns?: DnsConfig;
+  ruleCard?: boolean;
+  write: (rowId: string, patch: Partial<UserConfig>) => void;
 }): ReactElement {
   const { t } = useTranslation();
   /* 同屏只许开一个面板：两个一起开是误触面（同 `forms/RuleFormPanel.tsx` 那条）。 */
   const [sheet, setSheet] = useState<'action' | 'fallback' | 'realQueryFallback' | null>(null);
+
+  const actionTrigger = useRef<HTMLButtonElement>(null);
+  const realQueryFallbackTrigger = useRef<HTMLButtonElement>(null);
 
   const actionValue = dnsDefaultActionChoice(defaults);
   const fallbackValue = dnsDefaultFallbackChoice(defaults);
@@ -706,29 +715,30 @@ function DnsDefaultsRows({
    * `fakeIpTogglePatch`（与本页那颗 v1 开关同一个函数），不在这里重写两个键。
    */
   function commitDefaultAction(rowId: string, unmatchedAction: DnsPolicyAction): void {
-    commit(
-      rowId,
-      update({
-        dnsConfig: { ...dns, ...fakeIpTogglePatch(unmatchedAction.type === 'fakeIp') },
-        dnsDefaults: { ...defaults, unmatchedAction },
-      }),
-    );
+    commit(rowId, {
+      dnsConfig: { ...dns, ...fakeIpTogglePatch(unmatchedAction.type === 'fakeIp') },
+      dnsDefaults: { ...defaults, unmatchedAction },
+    });
   }
 
   function commitRealQueryFallback(rowId: string, value: string): void {
     const realQueryFallbackAction = dnsRealQueryFallbackFromChoice(value);
     if (!realQueryFallbackAction) return;
-    commit(rowId, update({ dnsDefaults: { ...defaults, realQueryFallbackAction } }));
+    commit(rowId, { dnsDefaults: { ...defaults, realQueryFallbackAction } });
   }
 
   return (
     <>
-      <SettingsRow
+      {ruleCard && <SettingsRow
         inlineField
         id="dns-default-action"
+        first={ruleCard}
         label={t('settings.dns.defaultUnmatched')}
+        descDetails={t('mobileRules.dnsDefaultActionHint')}
         control={
           <SelectSheetTrigger
+            className="m-setting-select"
+            buttonRef={actionTrigger}
             label={t('settings.dns.defaultUnmatched')}
             options={[]}
             value={actionValue}
@@ -739,15 +749,18 @@ function DnsDefaultsRows({
             onOpen={() => setSheet('action')}
           />
         }
-      />
-      {actionValue === 'fakeIp' && (
+      />}
+      {ruleCard && actionValue === 'fakeIp' && (
         <SettingsRow
           inlineField
           id="dns-real-query-fallback"
+          first={ruleCard}
           label={t('settings.dns.realQueryFallback')}
-          descDetails={t('settings.dns.realQueryFallbackHint')}
+          descDetails={t('mobileRules.dnsFallbackActionHint')}
           control={
             <SelectSheetTrigger
+              className="m-setting-select"
+              buttonRef={realQueryFallbackTrigger}
               label={t('settings.dns.realQueryFallback')}
               options={[]}
               value={realQueryFallbackValue}
@@ -759,13 +772,14 @@ function DnsDefaultsRows({
         />
       )}
       {/* Hosts 优先这一档才有兜底可言（同桌面：非 hostsFirst 时整行不画，不画成禁用）。 */}
-      {hostsFirst && (
+      {!ruleCard && hostsFirst && (
         <SettingsRow
           inlineField
           id="dns-default-fallback"
           label={t('rules.dnsHostsFallback')}
           control={
             <SelectSheetTrigger
+              className="m-setting-select"
               label={t('rules.dnsHostsFallback')}
               options={[]}
               value={fallbackValue}
@@ -779,9 +793,11 @@ function DnsDefaultsRows({
       <SelectSheetPanel
         label={t('settings.dns.realQueryFallback')}
         groups={realQueryFallbackGroups}
+        bookPlacement="trigger"
+        openerRef={realQueryFallbackTrigger}
         value={realQueryFallbackValue}
         openGroupIds={openGroupOf(realQueryFallbackGroups, realQueryFallbackValue)}
-        open={sheet === 'realQueryFallback'}
+        open={ruleCard && sheet === 'realQueryFallback'}
         onClose={() => setSheet(null)}
         onSelect={(next) => {
           setSheet(null);
@@ -793,9 +809,11 @@ function DnsDefaultsRows({
       <SelectSheetPanel
         label={t('settings.dns.defaultUnmatched')}
         groups={actionGroups}
+        bookPlacement="trigger"
+        openerRef={actionTrigger}
         value={actionValue}
         openGroupIds={openGroupOf(actionGroups, actionValue)}
-        open={sheet === 'action'}
+        open={ruleCard && sheet === 'action'}
         onClose={() => setSheet(null)}
         onSelect={(next) => {
           setSheet(null);
@@ -810,7 +828,7 @@ function DnsDefaultsRows({
         groups={fallbackGroups}
         value={fallbackValue}
         openGroupIds={openGroupOf(fallbackGroups, fallbackValue)}
-        open={sheet === 'fallback'}
+        open={!ruleCard && sheet === 'fallback'}
         onClose={() => setSheet(null)}
         onSelect={(next) => {
           setSheet(null);

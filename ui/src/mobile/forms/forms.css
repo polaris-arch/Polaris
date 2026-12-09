@@ -89,7 +89,7 @@
   align-items: center;
   gap: var(--sp-2);
   padding-bottom: var(--sp-2);
-  border-bottom: 1px solid hsl(var(--hair));
+  border-bottom: 1px solid var(--divider-quiet);
   flex: none;
 }
 
@@ -145,7 +145,7 @@
   display: flex;
   gap: var(--sp-2);
   padding: var(--sp-2) 0 calc(var(--sp-2) + var(--m-overlay-safe-b, var(--safe-b)));
-  border-top: 1px solid hsl(var(--hair));
+  border-top: 1px solid var(--divider-group);
   /* Match the actual panel surface, including the bottom safe-area fill in dark mode. */
   background: hsl(var(--mobile-sheet, var(--surface)));
   flex: none;
@@ -182,7 +182,7 @@
 .m-info.warn > .m-info-summary { color: hsl(var(--warn)); }
 .m-info-trigger { flex: none; display: grid; place-items: center; width: var(--mobile-tap, 44px); min-height: var(--mobile-tap, 44px); margin: -4px 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: hsl(var(--fg-dim)); cursor: pointer; touch-action: manipulation; }
 .m-info-trigger svg { width: 18px; height: 18px; }
-.m-info-trigger:active { color: hsl(var(--flow)); background: hsl(var(--flow-weak)); }
+.m-info-trigger:not(:disabled):active { background: var(--action-neutral-pressed); }
 .m-info-trigger:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .m-info-icon-only > .m-info-trigger { margin: 0; }
 .m-info-layer { z-index: 70; }
@@ -205,11 +205,6 @@
 .m-form-btn.danger {
   background: hsl(var(--err));
   color: hsl(var(--bg));
-}
-
-.m-form-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 .m-form-btn:focus-visible,
@@ -287,6 +282,121 @@
   color: hsl(var(--fg-faint));
   font-size: 0.75rem;
   line-height: 1.5;
+}
+
+/* The source selectors, search controls and results share one candidate surface. */
+.m-rule-candidate-frame {
+  container: mobile-rule-candidates / inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  block-size: 14rem;
+  box-sizing: border-box;
+  min-inline-size: 0;
+}
+.m-rule-candidate-toolbar > .mr-geo-regions[data-choice-appearance="ink"] {
+  grid-area: 1 / 1;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.m-rule-candidate-toolbar > .m-toolbar-search-toggle { grid-area: 1 / 2; }
+.m-rule-candidate-toolbar > .m-toolbar-search-field {
+  grid-area: 1 / 3;
+}
+@container mobile-rule-candidates (inline-size < 26rem) {
+  .m-rule-candidate-toolbar > .m-toolbar-search-field { grid-area: 2 / 1 / 3 / -1; }
+}
+.m-rule-only-selected {
+  grid-area: 1 / 4;
+  min-block-size: var(--tap-min);
+  min-inline-size: var(--tap-min);
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+  padding: 0 var(--sp-1);
+  appearance: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--fg-dim));
+  font-family: inherit;
+  overflow-wrap: anywhere;
+  text-align: end;
+  cursor: pointer;
+}
+.m-rule-only-selected[aria-pressed="true"] > .mr-cnt {
+  color: hsl(var(--flow-hi));
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.m-rule-only-selected:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
+.m-rule-candidate-frame > .m-rule-candidate-list[aria-multiselectable="true"] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--sp-1);
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--sp-1) var(--sp-2) 0;
+  overflow-y: auto;
+}
+.m-rule-candidate-list > .m-rule-candidate-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  justify-content: center;
+  inline-size: auto;
+  min-inline-size: var(--tap-min);
+  max-inline-size: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.m-rule-candidate-chip > .m-rule-candidate-pill {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 42px;
+  min-block-size: 26px;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 3px 11px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+/* Paint the low profile chip, leaving the larger button transparent and tappable. */
+.m-rule-candidate-frame > .m-rule-candidate-list > .m-rule-candidate-chip[role="option"][aria-selected="true"]:not(.danger, :disabled, [aria-disabled="true"]),
+.m-rule-candidate-list > .m-rule-candidate-chip:active:not(:disabled) {
+  background: transparent;
+}
+.m-rule-candidate-frame ~ .mr-fold { margin-block-start: var(--sp-2); }
+
+/* The manual field keeps its disclosure arrow without adding a second filled surface. */
+.m-form-panel .mr-fold > summary {
+  padding-inline: var(--sp-2);
+  background: transparent;
+}
+.m-form-panel .mr-fold > summary > svg {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  color: hsl(var(--fg-faint));
+}
+.m-form-panel .mr-fold[open] > summary > svg { transform: rotate(180deg); }
+.m-form-panel .mr-fold > .mr-fold-body { padding: var(--sp-2); }
+
+.m-rule-candidate-list > .m-form-hint {
+  padding: var(--sp-2);
 }
 
 .m-form-err {
@@ -421,6 +531,8 @@
   cursor: pointer;
 }
 
+.m-form-group-static { margin: 0; cursor: default; }
+
 .m-form-group-h svg {
   flex: none;
   width: 18px;
@@ -459,7 +571,7 @@
   flex-direction: column;
   gap: var(--sp-3);
   padding: var(--sp-2);
-  border-top: 1px solid hsl(var(--hair));
+  border-top: 1px solid var(--divider-group);
 }
 
 /* ── 组网接入的五个选择 ───────────────────────────────────────────────────── */
@@ -469,7 +581,7 @@
   flex-direction: column;
   gap: var(--sp-1);
   padding-bottom: var(--sp-2);
-  border-bottom: 1px solid hsl(var(--hair));
+  border-bottom: 1px solid var(--divider-quiet);
 }
 
 .m-form-choice-btn {

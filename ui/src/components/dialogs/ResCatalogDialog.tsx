@@ -238,6 +238,7 @@ export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
   return (
     <Modal
       titleId="cat-dlg-title"
+      className="form-dialog-material"
       title={t('resCatalog.title')}
       onClose={() => { if (!downloading) close(); }}
       icon={<CatalogIcon />}
@@ -268,7 +269,7 @@ export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
       }
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div className="cat-tabs" role="tablist">
+        <div className="cat-tabs form-tabs" role="tablist" style={{ width: "auto", margin: 0 }}>
           <button
             type="button"
             role="tab"

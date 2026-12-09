@@ -7,7 +7,7 @@ import { CoexSnapshotDecodeError, type CoexSnapshot, type Fact } from '@/contrac
 import { SetBlock } from './Primitives';
 import { CoexUnconfirmedContext, CoexWindowsSources } from './CoexWindowsSources';
 import { revealOnToggle } from '@/components/reveal';
-import { DiagnosticStatus } from '@/shared/DiagnosticFields';
+import { DiagnosticDetail, DiagnosticStatus } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 
 type Text = (key: string) => string;
@@ -30,7 +30,7 @@ export function renderCoexFacts(
       <b>{label}: </b>
       {value.status === 'known' ? show(value.value) : <>
         <span>{t('settings.coex.unknown')}</span>
-        <details onToggle={revealOnToggle}><summary className="coex-reason">{t('settings.coex.reason')}</summary><span className="mono">{value.reason}</span></details>
+        <details onToggle={revealOnToggle}><summary className="coex-reason">{t('settings.coex.reason')}</summary><DiagnosticDetail>{value.reason}</DiagnosticDetail></details>
       </>}
     </div>
   );
@@ -191,7 +191,7 @@ export function CoexSnapshotBlock() {
       {state?.reason.status === 'known' && state.freshness !== 'latest' && <details className="card-sub" onToggle={revealOnToggle}><summary className="coex-reason">{t('settings.coex.reason')}</summary>{t(`settings.coex.runtimeReasons.${state.reason.value.code}`)}</details>}
       {error && <div className="card-sub" role="alert">
         {error.malformed ? t('settings.coex.malformed') : t('settings.coex.failed')}
-        <details onToggle={revealOnToggle}><summary className="coex-reason">{t('settings.coex.reason')}</summary><span className="mono">{error.detail}</span></details>
+        <details onToggle={revealOnToggle}><summary className="coex-reason">{t('settings.coex.reason')}</summary><DiagnosticDetail>{error.detail}</DiagnosticDetail></details>
       </div>}
       {snapshot && renderCoexFacts(snapshot, (key) => t(key), expanded, pages,
         (index) => { setExpanded(index); setPages(FIRST_PAGES); },

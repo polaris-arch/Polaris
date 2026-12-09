@@ -10,11 +10,84 @@
   --mobile-field: 40px;
   --mobile-tab: 40px;
   --mobile-tool: 38px;
+  --mobile-rail-sheet-max-ratio: .85;
+  --mobile-rail-sheet-max-width: 640px;
+  --mobile-rail-log-sheet-max-width: 600px;
 }
 
 .m-shell { max-width: 100%; }
 .m-scroll { min-width: 0; }
 .m-page { width: min(100%, 1120px); margin-inline: auto; }
+
+/* Flat portrait workspaces use the same content-edge gap as flat landscape.
+ * Physical hinges, software splits and the rail's own gutters stay separate. */
+@container mscreen (min-width: 37.5em) {
+  :root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail], [data-android-multi-window])
+    .m-page:has(> :is(.mr-screen,.mc,.mn)) {
+    --page-inset: var(--m-page-edge-gap);
+  }
+  :root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail], [data-android-multi-window])
+    .m-page > .mn {
+    --m-node-card-column-cap: 2;
+    gap: var(--m-compact-pane-gap);
+  }
+  :root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail], [data-android-multi-window])
+    .mn-card-grid {
+    row-gap: var(--m-compact-pane-gap);
+  }
+  :root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail], [data-android-multi-window])
+    .mn-card-grid > .mn-row:not(.cur,.sel) {
+    border-color: var(--card-surface-edge);
+  }
+  :root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail], [data-android-multi-window])
+    .mn-card-grid > .mn-row.cur {
+    border-block-color: hsl(var(--line));
+    border-inline-end-color: hsl(var(--line));
+    box-shadow: var(--shadow-card);
+  }
+}
+
+/* A continuous expanded Android workspace uses its measured width after the rail.
+ * Keep the small shared page edge and any physical safe insets; split panes and
+ * ordinary landscape widths retain their own gutters. */
+@container mscreen (min-width: 52.5em) {
+  :root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture], [data-android-multi-window]) .m-page {
+    width: 100%;
+    max-width: none;
+    --page-inset: var(--m-page-edge-gap);
+  }
+  /* Keep expanded operation-sheet insets independent of the page edge,
+   * including when a multi-hinge book constrains the sheet to one pane. */
+  :root[data-mobile-os='android'][data-mobile-navigation-rail]:is(
+    :not([data-fold-posture], [data-android-multi-window]),
+    [data-fold-posture='book'][data-fold-book-multi]
+  ) .mc .mc-sheet {
+    --m-sheet-inline-inset: var(--sp-7);
+  }
+  :root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture], [data-android-multi-window]) .m-page > .mn {
+    --m-node-card-column-cap: 2;
+    max-width: none;
+    gap: var(--m-compact-pane-gap);
+  }
+  :root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture], [data-android-multi-window])
+    .m-page > .mn .mn-card-grid {
+    row-gap: var(--m-compact-pane-gap);
+  }
+  :root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture], [data-android-multi-window])
+    .m-page > .mn .mn-card-grid > .mn-row:not(.cur,.sel) {
+    border-color: var(--card-surface-edge, var(--material-edge));
+  }
+  :root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture], [data-android-multi-window])
+    .m-page > .mn .mn-card-grid > .mn-row.cur {
+    border-block-color: hsl(var(--line));
+    border-inline-end-color: hsl(var(--line));
+    box-shadow: var(--shadow-card);
+  }
+}
+
+:root[data-mobile-os='android'][data-fold-posture='book'] .mc .mc-sheet[data-book-opener-pane]:has(> .mc-conn-actions) {
+  --m-sheet-inline-inset: var(--sp-7);
+}
 
 /* Keep the hit box intact. Feedback follows the painted control, rather than
    tinting the whole 44px target (including transparent corners). */
@@ -28,7 +101,6 @@
 .m-shell button.mn-act.primary:active { opacity: 1; }
 .m-shell .mn-act.primary:active::before { background: hsl(var(--flow) / .18); }
 .m-form-layer button.m-form-btn:active { opacity: 1; }
-.m-form-layer .m-form-btn:not(.primary):not(.danger):active::before { background: hsl(var(--surface-2)); }
 .m-form-layer .m-form-btn.primary:active::before { background: hsl(var(--flow-pressed)); border-color: hsl(var(--fg) / .35); }
 .m-form-layer .m-form-btn.danger:active::before { background: hsl(var(--err)); border-color: hsl(var(--bg) / .35); }
 .m-form-layer .m-form-seg > button.on:active::before { background: hsl(var(--surface-2)); }
@@ -67,23 +139,24 @@
 
 .h-card { padding: 12px 15px; border-radius: 14px; box-shadow: none; }
 /* Content containers share the desktop card finish; inner sections stay flat. */
-.mn-sub, .mn-list, .m-shell .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
-.mc .mc-body[data-segment='overview'], .mc .mc-logview { box-shadow: var(--shadow-card); }
+.mn-list, .m-shell .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
+.mc .mc-logview { box-shadow: var(--shadow-card); }
 .h-home-lane > .h-card {
   background-color: var(--material-card); border-color: var(--material-edge); box-shadow: var(--material-card-shadow);
 }
-/* SettingsGroup supplies the base color and border inline. Keep its geometry intact. */
+/* SettingsGroup supplies the base surface inline. Match the shared card finish. */
 .ms-flow .ms-card {
   background-color: var(--material-card) !important;
-  border-color: var(--material-edge) !important;
+  border-color: var(--card-surface-edge) !important;
+  border-radius: var(--r-md) !important;
   box-shadow: var(--material-card-shadow);
 }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme='dark']) :is(.mn-sub, .mn-list, .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
-    .mc .mc-body[data-segment='overview'], .mc .mc-logview) { border-color: hsl(var(--hair)); }
+  :root:not([data-theme='dark']) :is(.mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
+    .mc .mc-logview) { border-color: hsl(var(--hair)); }
 }
-:root[data-theme='light'] :is(.mn-sub, .mn-list, .mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
-  .mc .mc-body[data-segment='overview'], .mc .mc-logview) { border-color: hsl(var(--hair)); }
+:root[data-theme='light'] :is(.mr-screen .mr-card, .mr-screen .mr-list, .mr-screen .mr-flow,
+  .mc .mc-logview) { border-color: hsl(var(--hair)); }
 .h-cardhead { margin-bottom: 8px; }
 .h-cardtitle { font-size: 1rem; font-weight: 650; }
 .h-flag { width: 34px; height: 34px; border-radius: 8px; }
@@ -129,9 +202,10 @@
 .h-stdot.st-blocked::after { content: '×'; }
 .h-stdot.st-blocked { color: hsl(var(--err)); }
 .h-rings {
-  grid-template-columns:repeat(var(--h-rule-preview-count, 4), minmax(0, 1fr));
+  grid-template-columns: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   gap: 4px;
-  padding: 2px;
 }
 .h-ringcell {
   justify-content: flex-start;
@@ -156,18 +230,25 @@
 .h-breakdown-all { min-height: 44px; margin-block: -6px; padding: 7px 4px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; white-space: normal; cursor: pointer; }
 .h-breakdown-all:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .h-breakdown-sheet { display: flex; flex-direction: column; overflow: hidden; }
-.h-breakdown-sheet .h-sheethead { flex:none; border-bottom:1px solid hsl(var(--line)); }
 .h-traffic-totals {
   display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--sp-1) var(--sp-3);
-  padding-top:var(--sp-2); margin-top:var(--sp-2); border-top:1px solid hsl(var(--line));
-  color:hsl(var(--fg-dim)); font-size:.75rem;
+  padding-block-start:var(--sp-2); margin-block-start:var(--sp-2); border-block-start:1px solid var(--card-surface-line);
+  color:hsl(var(--fg-dim)); font-size:.75rem; font-variant-numeric:tabular-nums;
+}
+.h-traffic-total-item { display:inline-flex; align-items:baseline; gap:var(--sp-1); white-space:nowrap; }
+.h-traffic-total-item.dn { color:hsl(var(--dn)); }
+.h-traffic-total-item.up { color:hsl(var(--up)); }
+.h-traffic-total-item > strong { font-weight:600; unicode-bidi:isolate; }
+.h-card[data-home-card='traffic-chart'] .h-plotwrap:not(.empty) {
+  height:clamp(5.5rem,24vw,6.5rem); min-height:5.5rem; flex-shrink:0;
 }
 .h-breakdown-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .h-breakdown-body:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .h-rulehits-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 4rem), 1fr)); gap: 4px; }
 .h-card[data-home-card='diagnostic-list'] { padding-block: 2px; }
 
-.h-control-panel { min-width: 0; border: 1px solid var(--material-edge); border-radius: 14px; background: var(--material-primary-card); box-shadow: var(--material-primary-shadow); }
+.h-screen .h-card { border-color:var(--card-surface-edge); border-radius:var(--r-md); }
+.h-control-panel { min-width:0; border:1px solid var(--card-surface-edge); border-radius:var(--r-md); background:var(--material-card); box-shadow:var(--material-card-shadow); }
 .h-control-panel > .h-card { border: 0; border-radius: inherit; background: transparent; }
 .h-control-panel .h-cardhead { flex-wrap: wrap; margin-bottom: 0; }
 .h-control-panel .h-card[data-home-card='node-status-card'] { padding-bottom: 6px; }
@@ -179,6 +260,7 @@
 .h-latency-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 2px; margin-inline-start: auto; }
 .h-latency-action { min-height: 44px; padding: 0 5px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; cursor: pointer; }
 .h-latency-action:is(:disabled, [data-disabled-reason]) { color: hsl(var(--fg-dim)); cursor: default; }
+.h-latency-action[data-disabled-reason] { color: hsl(var(--fg-disabled)); filter:grayscale(1); }
 .h-latency-error { margin: 0 0 6px; color: hsl(var(--err)); font-size: .75rem; }
 .h-latency-note { margin: 0 0 6px; color: hsl(var(--fg-dim)); font-size: .75rem; overflow-wrap: anywhere; }
 .h-latency-note.ok { color: hsl(var(--ok)); }
@@ -199,6 +281,20 @@
 
 /* Node rows are a continuous list, with origin tabs as compact navigation. */
 .mn { width: 100%; max-width: 800px; margin-inline: auto; }
+/* Medium and wide Android software windows use the same card paint as the
+ * expanded workspace, independent of that workspace's grid and gutters. */
+@container mscreen (min-width: 37.5em) {
+  :root[data-android-multi-window][data-mobile-navigation-rail]:not([data-fold-posture])
+    .mn-card-grid > .mn-row:not(.cur,.sel) {
+    border-color: var(--card-surface-edge);
+  }
+  :root[data-android-multi-window][data-mobile-navigation-rail]:not([data-fold-posture])
+    .mn-card-grid > .mn-row.cur {
+    border-block-color: hsl(var(--line));
+    border-inline-end-color: hsl(var(--line));
+    box-shadow: var(--shadow-card);
+  }
+}
 .mn-title { font-size: 1.375rem; }
 .mn-head { padding-top: 4px; }
 .mn .mn-act:not(.more) { position: relative; isolation: isolate; box-sizing: border-box; min-height: var(--mobile-action-hit); padding-block: 10px; border: 0; border-radius: 8px; font-size: var(--mobile-control-font); font-weight: 500; line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
@@ -211,21 +307,87 @@
   background: hsl(var(--mobile-action-neutral));
 }
 .mn .mn-act:not(.more):not(.primary):not(.danger):not(:disabled):active::before { background: hsl(var(--surface-2)); }
-.mn-segs { gap: 4px; padding-top: 4px; }
-.mn-seg { min-height: var(--mobile-tab); }
-.mn-seg, .h-route-option {
+.mn-segs { gap: 4px; }
+.h-route-option {
   padding-inline: 9px; border: 0; border-bottom: 2px solid transparent;
   background: none; color: hsl(var(--fg-dim)); font-size: var(--mobile-control-font);
 }
-.mn-seg[aria-current='true'], .h-route-option[aria-pressed='true'] {
+.h-route-option[aria-pressed='true'] {
   color: hsl(var(--fg)); border-bottom-color: hsl(var(--flow));
 }
+.mn-seg {
+  position: relative;
+  min-height: var(--mobile-tap);
+  gap: var(--sp-2);
+  padding-inline: 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: hsl(var(--fg-dim));
+  font-size: .8125rem;
+  font-weight: 580;
+}
+.mn-seg[aria-current='true'] { color: hsl(var(--flow-hi)); }
+.mn-seg[aria-current='true']::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  pointer-events: none;
+}
+.mn-seg .mn-seg-count { font-size:.6875rem; font-weight:500; color:inherit; }
 .mn-sub { padding: 8px 10px; }
+.mn-sub,
+.mn .mn-list[data-node-compact-list],
+:where(.m-page[data-book-tracks]) > .mn > .mn-list:not(.mn-card-grid) {
+  background: var(--material-card);
+  border-color: var(--card-surface-edge);
+  border-radius: var(--r-md);
+  box-shadow: var(--material-card-shadow);
+}
 .mn-sub-actions { gap: 2px; }
+:root .mn .mn-sub-actions > button.mn-act:not(.more, .primary, .danger)::before {
+  background: var(--material-card);
+  border-color: var(--card-surface-line);
+  box-shadow: none;
+}
+:root .mn .mn-sub-actions > button.mn-act:not(.more, .primary, .danger, :disabled):is(:hover,:active)::before {
+  background-color: hsl(var(--surface-2));
+  border-color: hsl(var(--control-edge));
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :root .mn .mn-sub-actions > button.mn-act:not(.more, .primary, .danger, :disabled):is(:hover,:active)::before {
+    background-color: color-mix(in srgb, hsl(var(--surface-2)) 54%, var(--material-card));
+  }
+}
+
 .mn-select { min-height: var(--mobile-field); font-size: .875rem; }
 .mn-row { border-radius: 0; }
 .mn-row-main { min-height: var(--mobile-tap); padding-block: 6px; gap: 2px; }
-.mn-row-more { width: var(--mobile-tap); min-height: var(--mobile-tap); }
+.m-row-more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--mobile-tap);
+  min-block-size: var(--mobile-tap);
+  padding: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: hsl(var(--fg));
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  touch-action: manipulation;
+}
+.m-row-more > svg { inline-size: 20px; block-size: 20px; }
+.m-row-more:active { color: hsl(var(--flow-hi)); opacity: .75; }
+.m-row-more:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .mn-name { font-size: .875rem; }
 @container mscreen (min-width: 52.5em) {
   .mn-list { display: block; }
@@ -246,7 +408,7 @@
   .ms-layout[data-split='true'] .ms-categories .ms-card { padding-inline: 0 !important; }
   .ms-layout[data-split='true'] .ms-categories .ms-card > * { padding-inline: var(--ms-card-padding) !important; }
 }
-.ms-card [data-setting] { min-height: var(--mobile-tap) !important; padding-block: 4px !important; }
+.ms-card [data-setting] { min-height: var(--tap-min) !important; padding-block: 4px !important; }
 .ms-card [data-setting='about-version'] { flex-direction: column !important; align-items: stretch !important; gap: 4px !important; }
 .ms-card [data-setting='about-version'] > :last-child { min-width: 0; width: 100%; flex: 0 1 auto; }
 .ms-card [data-setting='about-version'] > :last-child > span { overflow-wrap: anywhere; }
@@ -255,12 +417,33 @@
   background-color: var(--material-field) !important;
   box-shadow: var(--material-field-shadow);
 }
-.ms-card :is(.m-select-trigger, .mr-sel-trigger) {
+.m-select-trigger { min-height: var(--mobile-select-hit, var(--mobile-field)) !important; font-size: .875rem; }
+/* Opt-in neutral Settings field face. Interactive hit area extends without
+   changing the established 40px painted field or the field's width. */
+:is(.m-select-trigger, .mr-sel-trigger).m-setting-select {
+  position: relative; box-sizing: border-box;
+  min-height: var(--mobile-field) !important;
+  max-inline-size: 100%; min-inline-size: 0;
+  padding: 8px 10px;
+  border: 1px solid hsl(var(--line)); border-radius: var(--r-sm);
   background-color: var(--material-trigger) !important;
+  color: hsl(var(--fg)); font-family: inherit; font-size: .875rem; font-weight: 400;
+  text-align: start;
 }
-.m-select-trigger { min-height: var(--mobile-field) !important; font-size: .875rem; }
+.m-setting-select::after {
+  content: ""; position: absolute; inset: calc(-1 * var(--mobile-action-inset)) 0;
+}
+.m-setting-select > .mr-sel-val {
+  min-inline-size: 0; white-space: normal; overflow-wrap: anywhere;
+}
+.m-setting-select > svg:last-child {
+  flex: none; width: var(--sp-3); height: 16px; color: hsl(var(--fg-dim));
+}
 .m-select-trigger.np-saved-wifi { min-height: var(--mobile-action-hit) !important; }
 .m-select-panel button { min-height: var(--mobile-tap); font-size: var(--mobile-control-font); }
+
+/* Keep a disabled switch legible without painting an extra button surface. */
+.m-settings-switch:is(:disabled,[aria-disabled='true'],[data-disabled-reason]) { filter:grayscale(1); }
 
 /* One menu vocabulary across body portals, screen sheets and read-only details. */
 .m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel {
@@ -281,6 +464,27 @@
   border-bottom-width: var(--m-overlay-safe-b, var(--safe-b));
 }
 .mn-sheet, .mr-sheet, .mc-sheet { width: 100%; max-width: 640px; align-self: center; }
+/* The backdrop owns both panes. Place a new dock sheet on the physical rail
+   side before the reserved-region observer can refine its bounds. */
+:root[data-mobile-os='android'][data-fold-posture='book']
+  :is([data-dock-sheet] > .mr-sheet, .mc-scrim > .mc-sheet:not([data-ios-reserved-adjusted])) {
+  margin-left:0; margin-right:auto;
+  max-width:min(640px,var(--fold-start));
+}
+:root[data-mobile-os='android'][data-fold-posture='book'][data-mobile-navigation-rail='right']
+  :is([data-dock-sheet] > .mr-sheet, .mc-scrim > .mc-sheet:not([data-ios-reserved-adjusted])) {
+  margin-left:auto; margin-right:0;
+  max-width:min(640px,calc(100% - var(--fold-end)));
+}
+/* A strategy opened from a book-mode app card follows its measured reading pane.
+   Leave the backdrop in the existing screen host so outside-tap dismissal still works. */
+:root[data-mobile-os='android'][data-fold-posture='book'] .m-page[data-book-pane]
+  .rc-app-overview ~ .mr-sheet-scrim > .mr-sheet {
+  width:min(640px,var(--book-pane-width));
+  max-width:min(640px,var(--book-pane-width));
+  margin-left:var(--book-pane-offset);
+  margin-right:auto;
+}
 :root[data-mobile-os='ios'] .mr-sheet-scrim > .mr-sheet[data-ios-reserved-adjusted] {
   align-self: var(--ios-region-align, start);
   width: var(--ios-region-width);
@@ -293,6 +497,7 @@
 .m-form-scrim, .mn-sheet-scrim, .h-scrim, .mr-sheet-scrim, .mc-scrim,
 :root[data-mobile-os='android'] .m-select-layer { background: hsl(var(--scrim) / var(--scrim-alpha)); }
 .m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: var(--m-sheet-surface); }
+:is(.m-select-panel,.mr-sheet,.mc-sheet,.h-breakdown-sheet) > .m-sheet-heading { border-bottom:1px solid var(--divider-quiet); }
 .m-sheet-heading > h2.m-sheet-title {
   flex: 1; min-width: 0; margin: 0; padding: 0; color: hsl(var(--fg));
   font-size: 1rem; font-weight: 600; line-height: 1.35; letter-spacing: normal;
@@ -309,21 +514,31 @@
 :is(.ms-detail > header, .m-form-head, .mn-sheet-head, .m-sheet-heading, .mr-acts) > :is([data-ios-page-action-native], [data-ios-page-action-covered]) {
   display: none !important; /* Override the Settings Back button's inline Web layout. */
 }
-/* Only the read-only pending detail hands its compact heading Close to UIKit. */
-.m-pending > .m-form-layer[data-compact] .m-form-panel:has(> .m-form-head > [data-ios-page-action='close'][data-ios-page-action-native]) > .m-form-foot {
-  display: none;
-}
 :root[dir="rtl"] [data-ios-page-action="back"] svg { transform: scaleX(-1); }
 .m-sheet-heading > .m-sheet-close svg { width: 18px; height: 18px; }
 .m-sheet-heading > .m-sheet-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .m-select-panel [role='option'], .mr-sel-opt { font-size: .875rem; font-weight: 400; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
-.m-select-panel button[aria-selected='true'], .mr-sel-opt[aria-selected='true']:not(.danger) { background: hsl(var(--flow-weak)); color: hsl(var(--fg)); }
+:is(.m-select-panel,.mr-sheet,:where(.m-form-panel) .mr-sel-list:where([aria-multiselectable='true'])) [role='option'][aria-selected='true']:not(.danger,:disabled,[aria-disabled='true']) {
+  background-color:var(--material-option-selected); color:hsl(var(--fg));
+}
+/* Inline rule candidates use the same selected-option recipe with the established soft accent. */
+.m-form-panel .mr-sel-list[aria-multiselectable='true'] { --material-option-selected:hsl(var(--flow-weak)); }
 .mr-sel-opt[aria-selected='true'] { font-weight: 400; }
 .m-select-check, .mr-sel-ck { color: hsl(var(--flow)); }
+:is(.m-select-panel,.mr-sheet) [role='option'][aria-selected='true']:not(.danger) :is(.m-select-check,.mr-sel-ck) {
+  color:hsl(var(--flow-hi));
+}
 .mr-sel-opt.danger[aria-selected='true'] { background: hsl(var(--err-weak)); color: hsl(var(--err)); }
 .mr-sel-opt.danger .mr-sel-ck { color: hsl(var(--err)); }
 .m-select-group, .mr-sel-grp, .mc-sheet-grp { font-size: .75rem; font-weight: 500; color: hsl(var(--fg-dim)); letter-spacing: normal; text-transform: none; }
-.m-select-panel button:disabled, .mr-sel-opt:disabled, .mr-sheet-item:disabled, .mc-sheet-item:disabled, .mn-sheet-btn:disabled { opacity: 1; color: hsl(var(--fg-dim)); }
+.m-select-panel button:disabled, .mr-sel-opt:disabled, .mr-sheet-item:disabled, .mn-sheet-btn:disabled { opacity: 1; color: hsl(var(--fg-dim)); }
+/* Unavailable picker options keep the same surface; only the text is muted. */
+.m-select-panel [role='option']:disabled { color: hsl(var(--fg-disabled)); filter: grayscale(1); }
+/* Bundled/downloaded catalog entries are status, not an available command. */
+.m-resource-catalog-list > .mr-sel-opt:disabled {
+  color: hsl(var(--fg-disabled));
+  filter: grayscale(1);
+}
 .mn-sheet-btn, .mc-sheet-item, .mr-sheet-item { font-size: .875rem; font-weight: 400; }
 
 /* The task feed supplies measured counts; the spinner marks only an actual busy phase. */
@@ -375,9 +590,22 @@
 .m-settings-btn.primary, .m-form-btn.primary, .h-sheetsubmit { font-weight: 600; }
 .m-settings-btn.primary { color: hsl(var(--on-flow)); }
 .m-settings-btn.primary::before, .h-sheetsubmit::before { border-color: transparent; background: hsl(var(--mobile-action-fill)); }
-.m-settings-btn:disabled { opacity: .5; cursor: default; }
 .m-settings-btn:focus-visible, .m-settings-list-remove:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
-.m-shell .m-settings-btn:not(.primary):not(:disabled):active::before { background: hsl(var(--surface-2)); }
+/* The same neutral action material is used by settings and sheet controls. */
+:is(.m-shell :is(.m-settings-btn, .h-picker-sort, .ms-force-refresh), .m-form-layer :is(.m-settings-btn, .m-settings-list-remove, .m-form-btn)):not(.primary,.danger,:disabled,[aria-disabled='true'],[data-disabled-reason])::before {
+  background: var(--action-neutral-face);
+  border-color: var(--action-neutral-edge);
+  box-shadow: var(--action-neutral-rim);
+}
+@media (hover: hover) {
+  :is(.m-shell :is(.m-settings-btn, .h-picker-sort, .ms-force-refresh), .m-form-layer :is(.m-settings-btn, .m-settings-list-remove, .m-form-btn)):not(.primary,.danger,:disabled,[aria-disabled='true'],[data-disabled-reason]):hover::before {
+    background: var(--action-neutral-hover);
+  }
+}
+:is(.m-shell :is(.m-settings-btn, .h-picker-sort, .ms-force-refresh), .m-form-layer :is(.m-settings-btn, .m-settings-list-remove, .m-form-btn)):not(.primary,.danger,:disabled,[aria-disabled='true'],[data-disabled-reason]):active::before {
+  background: var(--action-neutral-pressed);
+  box-shadow: var(--action-neutral-inset);
+}
 .m-settings-list-remove {
   position: relative; isolation: isolate; box-sizing: border-box;
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
@@ -394,6 +622,16 @@
 .m-form-btn.primary::before { border-color: transparent; background: hsl(var(--mobile-action-fill)); }
 .m-form-btn.danger { background: transparent; color: hsl(var(--bg)); }
 .m-form-btn.danger::before { border-color: transparent; background: hsl(var(--err)); }
+/* Unavailable text actions retain their semantics without a painted face. */
+:is(.m-settings-btn,.m-form-btn,.mc-sheet-item,.mr-sheet-item):is(:disabled,[aria-disabled='true'],[data-disabled-reason]) {
+  color: hsl(var(--fg-disabled)); filter: grayscale(1); opacity: 1;
+  background: transparent; border-color: transparent; box-shadow: none;
+  -webkit-tap-highlight-color: transparent; cursor: default;
+}
+:is(.m-settings-btn,.m-form-btn):is(:disabled,[aria-disabled='true'],[data-disabled-reason])::before {
+  background: transparent; border-color: transparent; box-shadow: none;
+}
+:is(.m-settings-btn,.m-form-btn)[data-disabled-reason]:not(:disabled) { cursor: help; }
 .m-form-row { gap: 4px; }
 .m-form-label { font-size: .75rem; }
 .m-form-input:not(.m-form-area), .m-form-select { min-height: var(--mobile-field); padding-inline: 10px; border-color: hsl(var(--control-edge)); font-size: .875rem; }
@@ -401,9 +639,40 @@
 .m-form-select { background: var(--material-trigger); }
 .m-form-area { border-color: hsl(var(--control-edge)); font-size: .875rem; }
 .m-form-panel .m-form-foot { background: var(--m-sheet-surface); }
-.m-form-group { border: 0; border-top: 1px solid hsl(var(--hair)); border-radius: 0; }
+.m-form-group { border: 0; border-radius: 0; }
 .m-form-group-h { padding-inline: 0; font-size: .8125rem; }
 .m-form-group-b { border-top: 0; padding: 4px 0 12px; gap: 10px; }
+
+/* The mobile editor already separates adjacent sections through the form body's gap. */
+:where(.m-form-panel:has(:is(#mnf-name, #mrf-name, #mdsf-name, #mdgf-name)))
+  .m-form-group:has(+ .m-form-group) > .m-form-group-b {
+  padding-block-end: var(--sp-1);
+}
+
+/* Compact passive spacing in the mobile editor surface. Touch rows, fixed
+   candidate list and the footer's safe-inset ownership are not changed. */
+:where(:root:not([data-fold-posture])) .m-form-panel:where(:has(:is(#mnf-name,#mrf-name,#mdsf-name,#mdgf-name)):not([data-book-field-composed]))
+  > .m-form-body {
+  padding-block-end: var(--sp-3);
+}
+:where(:root:not([data-fold-posture])) .m-form-panel:where(:has(:is(#mnf-name,#mrf-name,#mdsf-name,#mdgf-name)):not([data-book-field-composed]))
+  > .m-form-body:has(> [data-form-group]) {
+  row-gap: var(--sp-2);
+}
+:where(:root:not([data-fold-posture])) .m-form-panel:where(:has(:is(#mnf-name,#mrf-name,#mdsf-name,#mdgf-name)):not([data-book-field-composed]))
+  > .m-form-body > [data-form-group] > .m-form-group-b {
+  row-gap: var(--sp-2);
+}
+:where(:root:not([data-fold-posture])) .m-form-panel:where(:has(:is(#mnf-name,#mrf-name,#mdsf-name,#mdgf-name)):not([data-book-field-composed]))
+  > .m-form-body > [data-form-group]:has(+ [data-form-group]) > .m-form-group-b {
+  padding-block-end: 0;
+}
+@media (min-width: 600px) {
+  :where(:root:not([data-fold-posture])) .m-form-panel:where(:has(:is(#mnf-name,#mrf-name,#mdsf-name,#mdgf-name)):not([data-book-field-composed]))
+    > .m-form-body {
+    padding-block-end: var(--sp-4);
+  }
+}
 .m-form-notice { padding: 8px 10px; }
 .m-form-seg { width: max-content; max-width: 100%; background: hsl(var(--surface-3)); border-color: transparent; }
 .m-form-seg > button { position: relative; isolation: isolate; flex: 0 1 auto; min-width: 64px; min-height: var(--mobile-tab); background: transparent; font-size: var(--mobile-control-font); }
@@ -420,7 +689,7 @@
 
 /* The card, not a shadow, paints the entire iOS WebView through the
    gesture inset. Folded panes keep the existing layer-owned safe geometry. */
-:root[data-mobile-os='ios']:not([data-fold-posture='book'], [data-fold-posture='tabletop']) .m-form-layer {
+:root[data-mobile-os='ios']:not([data-fold-posture='book'], [data-fold-posture='tabletop'], [data-ios-native-bar]) .m-form-layer {
   padding-bottom: 0;
 }
 :root[data-mobile-os='ios']:not([data-fold-posture='book'], [data-fold-posture='tabletop']) .m-form-layer > .m-form-panel {
@@ -443,18 +712,47 @@
 }
 /* Screen-owned sheets need the dock's space; viewport portals already cover
    it and leave the resting layout untouched. */
-:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *)) .m-dock {
-  display: contents;
+/* The compact search field is shared by the connection and app-policy docks. */
+:is(.mc-dock-actions,.mr-ap-dock) > .m-toolbar-search-field {
+  background: var(--material-field); border: 1px solid var(--material-edge);
+  border-radius: var(--r-sm);
 }
-:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
+:is(.mc-dock-actions,.mr-ap-dock) > .m-toolbar-search-field > input { padding-inline:6px; }
+
+/* Mobile action docks share the compact geometry.
+   The narrow border-box applies to an upper rail slot and below a hinge. */
+:root:is([data-mobile-os='android'],[data-ios-native-bar]) .m-dock[data-action-rail-low],
+.m-dock[data-action-lower-dock] {
+  --m-compact-dock-trim:14px;
+}
+:root .m-dock .floating-actions-panel:has(> :is(.mc-dock-actions,.mr-ap-dock,.rc-floating-actions,.h-routing,.mn-page-actions)),
+:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-dock .floating-actions-panel:has(> :is(.mc-dock-actions,.mr-ap-dock,.rc-floating-actions,.h-routing,.mn-page-actions)) {
+  width:min(calc(var(--m-dock-preferred-width,208px) - var(--m-compact-dock-trim,0px)),
+    var(--m-rail-panel-width,100vw),calc(100vw - 2 * var(--m-action-margin)));
+  min-width:0; padding:6px;
+  border-color:transparent; border-radius:var(--r-lg); box-shadow:var(--desktop-card-shadow);
+}
+.m-dock .floating-actions-panel:has(> .h-routing) {
+  --m-dock-preferred-width:152px;
+}
+.m-dock .floating-actions-panel:has(> .mn-page-actions) {
+  --m-dock-preferred-width:202px;
+}
+
+:root:not([data-ios-native-bar], :has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *)) .m-dock {
+  display: contents;
+  /* The toast now anchors to the shell, not the hidden dock's box. */
+  --m-toast-anchor-bottom: var(--m-overlay-safe-b, var(--safe-b));
+}
+:root:not([data-ios-native-bar], :has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
   .m-dock :is(.m-nav, .m-pending-slot:not(:has([aria-modal='true']))) {
   display: none;
 }
-:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios']
+:root:not([data-ios-native-bar], :has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios']
   .m-shell {
   padding-bottom: 0;
 }
-:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios'] .mn-sheet {
+:root:not(:has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios'] .mn-sheet {
   padding-bottom: calc(var(--card-padding) + var(--m-overlay-safe-b, var(--safe-b)));
 }
 
@@ -463,7 +761,7 @@
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail]) { --nav-icon: 18px; --nav-indicator-w: 2px; }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-shell[data-navigation='visible'] { padding-left: calc(var(--m-navigation-rail-width) + var(--safe-l)); }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-shell[data-navigation='visible'] { padding-right: calc(var(--m-navigation-rail-width) + var(--safe-r)); }
-:root[data-mobile-os='android'][data-mobile-navigation-rail]:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
+:root[data-mobile-os='android'][data-mobile-navigation-rail]:not(:has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
   .m-shell[data-navigation='visible'] { padding-inline: 0; }
 @media (orientation: landscape) {
   /* The keyboard already covers any gesture inset outside the visual viewport. */
@@ -484,7 +782,7 @@
   bottom: auto;
   height: var(--m-vv-height, 100%);
   min-height: 0;
-  padding: calc(var(--safe-t) + 8px) 0 calc(var(--safe-b) + 8px);
+  padding: calc(var(--safe-t) + 8px + var(--m-rail-action-headroom, 0px)) 0 calc(var(--safe-b) + 8px);
   flex-direction: column;
   justify-content: flex-start;
   gap: 2px;
@@ -565,14 +863,36 @@
 
 /* Independent companion to Web navigation. Native hosts retain their own controls. */
 .m-dock > .floating-action-dock:empty { display:none; }
-.m-dock:has(> .floating-action-dock:not(:empty)) {
+/* Shared Android capsule material. Each carrier still owns placement and safe insets. */
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav,
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .m-nav > .m-nav-tabs {
+  border:1px solid var(--navigation-capsule-edge);
+  border-radius:var(--m-capsule-radius,calc(var(--nav-h) / 2));
+  background:var(--material-card);
+  box-shadow:var(--navigation-capsule-shadow);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .m-nav {
+  border:0;
+  background:transparent;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .m-nav > .m-nav-tabs {
+  --m-capsule-radius:999px;
+  display:flex;
+  flex-direction:column;
+  margin:auto var(--sp-1) 0;
+}
+.m-dock:is(:has(> .floating-action-dock:not(:empty)), [data-action-lower-dock]) {
   --m-action-gap:var(--sp-2);
   --m-action-margin:max(var(--sp-4), var(--safe-l), var(--safe-r));
   --m-bottom-margin:max(var(--safe-l), var(--safe-r), clamp(var(--sp-2), calc((100% - 6 * var(--tap-min) - var(--m-action-gap)) / 2), var(--sp-4)));
   --m-dock-content-width:min(calc(100% - 2 * var(--m-bottom-margin)), 500px);
   --m-bottom-action-size:clamp(var(--tap-min), calc(100vw - 2 * var(--m-action-margin) - 5 * var(--tap-min) - var(--m-action-gap)), var(--nav-h));
 }
-:root:not([data-mobile-navigation-rail]) .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav {
+/* The reference caps the capsule itself at 500 px, not the combined dock. */
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail]) .m-dock:is(:has(> .floating-action-dock:not(:empty)), [data-action-lower-dock]) {
+  --m-dock-content-width:min(calc(100% - 2 * var(--m-bottom-margin)), calc(500px + var(--m-bottom-action-size) + var(--m-action-gap)));
+}
+:root:not([data-mobile-navigation-rail]) .m-dock:not([data-action-compact-bottom]):has(> .floating-action-dock:not(:empty)) > .m-nav {
   width:calc(var(--m-dock-content-width) - var(--m-bottom-action-size) - var(--m-action-gap));
   margin-inline-start:calc((100% - var(--m-dock-content-width)) / 2) !important;
   margin-inline-end:0 !important;
@@ -597,17 +917,135 @@
 .m-dock .floating-actions > .mr-acts > .mr-btn {
   border-radius:50%;
 }
+/* Paint the Web companion as a separate raised face. An active UIKit host
+   owns its button; the regular phone rules here only apply to a mounted Web dock. */
+:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child) {
+  position: relative;
+  isolation: isolate;
+  width: var(--action-dock-size);
+  height: var(--action-dock-size);
+  min-width: var(--action-dock-size);
+  min-height: var(--action-dock-size);
+  color: hsl(var(--fg));
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill, 999px);
+  box-shadow: none;
+}
+/* The portrait companion has an outer card face beneath the existing raised rim. */
+:root:is([data-mobile-os='android'], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]))):where(:not([data-mobile-navigation-rail], [data-fold-posture]))
+  .m-dock:where([data-action-compact-bottom]) :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child),
+:root:where([data-mobile-os='ios'][data-fold-posture='tabletop']) .m-dock[data-action-lower-dock]
+  :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child) {
+  background:var(--material-card);
+  border-color:var(--card-surface-edge);
+  border-radius:50%;
+  box-shadow:var(--material-card-shadow);
+}
+:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):not(:disabled, [aria-disabled='true'], [data-disabled-reason])::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border: 1px solid var(--dock-action-edge);
+  border-radius: inherit;
+  background: var(--material-card);
+  box-shadow: inset 0 1px 0 var(--dock-action-rim), var(--dock-action-lift);
+  pointer-events: none;
+  z-index: -1;
+  transition: box-shadow 140ms ease-out;
+}
+:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):is(:disabled, [aria-disabled='true'], [data-disabled-reason]) {
+  color: hsl(var(--fg-disabled));
+}
+@media (hover: hover) {
+  :root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):hover::before {
+    box-shadow: inset 0 1px 0 var(--dock-action-rim), var(--dock-action-hover);
+  }
+}
+:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):is(:active, [aria-expanded='true'])::before {
+  box-shadow: var(--dock-action-press);
+}
+/* The open Web rail companion shows the same pressed elevation on its hit area. */
+:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock .floating-action-dock .floating-actions > button.floating-actions-trigger[aria-expanded='true'] {
+  box-shadow: var(--dock-action-press);
+}
+:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child) svg {
+  width: clamp(17px, calc(var(--action-dock-size) * .36), 22px);
+  height: clamp(17px, calc(var(--action-dock-size) * .36), 22px);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child)::before {
+    transition: none;
+  }
+}
+
+/* Keep the same physical-bottom marker with or without a docked action.
+   The system gesture inset remains owned by the dock. */
+@media (orientation: portrait) {
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty):not(:has(> .floating-action-dock:not(:empty))) {
+    background:transparent;
+    border-color:transparent;
+  }
+  @container mchrome (min-width: 37.5em) {
+    /* The wide portrait dock paints only its capsule and independent button. */
+    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) {
+      background:transparent;
+      border-color:transparent;
+    }
+  }
+  /* With no companion, mirror the original leading gutter without moving
+     ownership of the dock's physical safe-area padding. */
+  :root:not([data-mobile-os='ios'], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:not([data-action-compact-bottom]):has(> .m-pending-slot:empty):not(:has(> .floating-action-dock:not(:empty))) > .m-nav {
+    --m-portrait-gutter: max(var(--safe-l), var(--safe-r), clamp(var(--sp-2), calc(var(--sp-3) + (100vw - 320px) / 2), var(--sp-4)));
+    position: relative;
+    left: calc((var(--safe-r) - var(--safe-l)) / 2);
+    width: min(calc(100vw - 2 * var(--m-portrait-gutter)), 500px);
+    margin-inline: auto;
+    box-sizing: border-box;
+  }
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:not([data-action-compact-bottom]):has(> .floating-action-dock:not(:empty)) {
+    --m-nav-inner-pad: clamp(0px, calc((100vw - var(--safe-l) - var(--safe-r) - 300px) / 2), 10px);
+    --m-bottom-margin: clamp(8px, calc((100vw - var(--safe-l) - var(--safe-r) - 6 * var(--mobile-tap) - var(--m-action-gap) - 4px - 2 * var(--m-nav-inner-pad)) / 2), 16px);
+    --m-bottom-action-size: clamp(var(--mobile-tap), calc(100vw - var(--safe-l) - var(--safe-r) - 2 * var(--m-bottom-margin) - var(--m-action-gap) - 5 * var(--mobile-tap) - 2 * var(--m-nav-inner-pad) - 2px), var(--nav-h));
+  }
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:not([data-action-compact-bottom]):has(> .floating-action-dock:not(:empty)) > .m-nav {
+    padding-inline: var(--m-nav-inner-pad);
+  }
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) .m-nav-item {
+    min-width: var(--mobile-tap);
+    max-width: none;
+  }
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page']::before {
+    inset: auto auto calc(-1 * min(var(--sp-1), var(--m-overlay-safe-b))) 50%;
+    margin: 0;
+    width: 28px;
+    height: 3px;
+    transform: translateX(-50%);
+    border: 0;
+    border-radius: var(--r-pill, 999px);
+    z-index: 1;
+    background: hsl(var(--flow-hi));
+  }
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture])
+    .m-shell[data-navigation='visible']:not([data-settings-floating-back]) > .m-dock[data-action-compact-bottom]:has(> .m-pending-slot:empty):has(> .floating-action-dock:not(:empty))
+    .m-nav-item[aria-current='page']::before { bottom: var(--m-compact-nav-marker-bottom, var(--m-compact-nav-block-pad)); }
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture], [data-android-multi-window])
+    .m-shell[data-navigation='visible']:not([data-settings-floating-back]) > .m-dock[data-action-compact-bottom]:not([data-action-ime-occluded]):has(> .m-pending-slot:empty) {
+    --m-compact-nav-marker-bottom: 0px;
+  }
+}
+
 .m-dock .floating-actions-panel {
   width:min(300px, calc(100vw - 2 * var(--m-action-margin)));
   box-sizing:border-box;
 }
-.m-dock .floating-actions-panel .mn-head-acts { justify-content:flex-end; }
-.m-dock .floating-actions-panel .mn-toolbar-actions { justify-content:flex-start; flex-wrap:wrap; }
-.m-dock .floating-actions-panel .mn-toolbar { margin:0; padding:0; }
 
-:root:has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden])) .m-dock > .floating-action-dock,
-:root:has(.m-form-layer[role='dialog'][aria-modal='true']) .m-dock > .floating-action-dock {
-  visibility:hidden; pointer-events:none;
+/* A modal owns the screen regardless of its portal host. An in-panel search
+   or inline listbox has no modal role and leaves the parent dock in place. */
+:root:has(:is([role='dialog'][aria-modal='true'], [role='alertdialog'][aria-modal='true'], dialog[open]):not([hidden], [hidden] *, [aria-hidden='true'], [aria-hidden='true'] *))
+  :is(.m-dock > .floating-action-dock, .m-dock > .floating-action-dock .floating-actions-panel, .m-native-commands-panel) {
+  visibility:hidden;
+  pointer-events:none;
 }
 
 .m-dock .floating-actions > [data-ios-page-actions] > .mc-btn {
@@ -621,13 +1059,15 @@
   border:1px solid var(--material-edge); border-radius:var(--r-md);
   background:var(--material-float); box-shadow:var(--material-float-shadow); color:hsl(var(--fg));
 }
-.m-dock .floating-actions-panel > .h-routing { display:grid; }
-.m-dock .floating-actions-panel .h-route-option {
-  border:1px solid var(--material-edge); border-radius:var(--r-sm);
-  background:var(--material-card); color:hsl(var(--fg));
+.m-dock .floating-actions-panel > .h-routing {
+  display:grid; grid-template-columns:minmax(0,1fr); row-gap:2px;
+  justify-self:stretch; justify-content:stretch;
 }
-.m-dock .floating-actions-panel .h-route-option[aria-pressed='true'] {
-  color:hsl(var(--flow-hi)); background:hsl(var(--flow-weak));
+.m-dock .floating-actions-panel :is(.h-routing > .h-route-option, .rc-floating-actions > .rc-action) {
+  padding:4px 7px; font-size:.75rem; font-weight:560; line-height:1.2;
+}
+.m-dock .floating-actions-panel > .h-routing > .h-route-option[aria-pressed='true'] {
+  box-shadow:var(--floating-action-tile-shadow);
 }
 .rc-floating-actions > .rc-action {
   display:flex; align-items:center; justify-content:center; gap:var(--sp-1);
@@ -635,74 +1075,155 @@
   color:hsl(var(--fg)); background:var(--material-card); border:1px solid var(--material-edge);
   border-radius:var(--r-sm); font:inherit; cursor:pointer;
 }
+.m-dock .rc-floating-actions { gap:var(--sp-1); }
+.m-dock .rc-floating-actions > .rc-action {
+  min-height:var(--mobile-tap); gap:var(--sp-2);
+}
+.m-dock .floating-actions-panel .rc-floating-actions > button.rc-reset {
+  color:hsl(var(--err));
+}
+.rc-floating-actions > .rc-update-settings { grid-column:1 / -1; }
 .rc-floating-actions > .rc-action svg { width:16px; height:16px; flex:none; }
 .rc-floating-actions > .rc-action:disabled { color:hsl(var(--fg-disabled)); cursor:default; }
 .rc-floating-actions > .rc-action.confirming { color:hsl(var(--err)); border-color:hsl(var(--err)); }
 
-/* A measured rail companion reserves space only within the rail, never a row in the content. */
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav {
-  padding-bottom:calc(var(--safe-b) + var(--tap-min) + 2 * var(--m-action-gap));
+/* The window owns the rail position even on pages without a floating action. */
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-layout] > .m-nav {
+  padding-bottom:calc(var(--safe-b) + var(--sp-2));
   background:transparent;
   border:0;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-tabs {
-  display:flex;
-  flex-direction:column;
-  margin:auto var(--sp-1);
-  padding:2px;
-  border-radius:calc(var(--m-navigation-rail-width) / 2);
-  background:hsl(var(--surface));
-  box-shadow:inset 0 0 0 1px hsl(var(--line));
+/* Single-hinge book keeps its reading gutter. Multi-hinge book uses the
+   full-height scrollport and sheet host; the page already owns its end gap.
+   In both cases the fixed rail retains its measured edges and safe inset. */
+:root[data-mobile-os='android'][data-fold-posture='book'][data-mobile-navigation-rail]:not([data-fold-book-multi])
+  .m-shell[data-navigation='visible'] > .m-dock[data-action-rail-layout] {
+  padding-top:var(--sp-3);
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-low]:has(> .floating-action-dock:not(:empty)) .m-nav-tabs {
+/* A bottom-anchored rail keeps its action space above the destinations. */
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-layout][data-action-rail-low] {
+  --m-rail-action-headroom:calc(var(--tap-min) + var(--sp-2));
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-low] .m-nav-tabs {
+  margin-inline:5px;
   margin-bottom:0;
+  padding:calc(var(--sp-1) + 3px) 0;
+  gap:2px;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item {
-  min-height:var(--tap-min);
+/* Only the single-hinge rail has the smaller edge (5px with the border).
+   Multi-hinge book uses the shared low-rail capsule padding. */
+:root[data-mobile-os='android'][data-fold-posture='book'][data-mobile-navigation-rail]:not([data-fold-book-multi])
+  .m-dock[data-action-rail-low]:not([data-action-rail-compact]) .m-nav-tabs {
+  padding-block:var(--sp-1);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-compact] .m-nav-tabs {
+  --nav-icon:16px;
+  box-sizing:border-box;
+  width:calc(var(--mobile-tap) + 2px);
+  margin-inline:auto;
+  padding-block:calc(var(--sp-1) - 1px);
   gap:0;
+  overflow:visible;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page'] {
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-compact][data-action-rail-low] .m-nav-item {
+  min-height:var(--mobile-tap);
+  gap:2px;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-low] .m-nav-item {
+  min-height:var(--tap-min);
+  gap:var(--sp-1);
+}
+/* Clear unused launcher headroom only when translated labels cannot fit. */
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-short] > .m-nav {
+  padding-block-start:var(--safe-t);
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-short] .m-nav-label {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+/* One selected-state marker for measured Web rails. Managed UIKit tabs
+   do not render this navigation tree. */
+:root[data-mobile-navigation-rail]:is([data-mobile-os='android'],[data-ios-native-bar])
+  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page'] {
   background:none;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page']::before {
+:root[data-mobile-navigation-rail]:is([data-mobile-os='android'],[data-ios-native-bar])
+  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
   content:"";
+  top:50%;
   width:3px;
   height:20px;
   border-radius:3px;
+  transform:translateY(-50%);
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail='left'] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page']::before {
-  left:1px;
+/* Keep the marker two pixels inside the capsule on the display side. */
+:root[data-mobile-navigation-rail='left']:is([data-mobile-os='android'],[data-ios-native-bar])
+  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
+  left:2px;
   right:auto;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail='right'] .m-dock:has(> .floating-action-dock:not(:empty)) .m-nav-item[aria-current='page']::before {
-  right:1px;
+:root[data-mobile-navigation-rail='right']:is([data-mobile-os='android'],[data-ios-native-bar])
+  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
+  right:2px;
   left:auto;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .floating-action-dock:not(:empty) {
+:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-dock > .floating-action-dock:not(:empty) {
   position:fixed;
   inset:auto;
   left:var(--m-rail-action-x, -100px);
   top:var(--m-rail-action-y, -100px);
-  --action-dock-size:var(--tap-min);
+  --action-dock-size:var(--m-rail-action-size,var(--tap-min));
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock .floating-actions-panel {
+/* Keep the closed launcher below the rail's painted capsule, like the mockup.
+ * The empty rail itself must not intercept its clicks. Open panels stay above it. */
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .m-nav {
+  pointer-events:none;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .m-nav > .m-nav-tabs {
+  pointer-events:auto;
+}
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .floating-action-dock:not(:empty, :has(.floating-actions-panel[data-expanded='true'])) {
+  z-index:20;
+}
+/* Android paints to the capsule edge. The UIKit-guided Web button keeps the
+ * shared inset face while its hit area still aligns with the capsule. */
+:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock .floating-action-dock
+  :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child)::before {
+  inset:-1px;
+}
+:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-dock .floating-actions-panel {
   inset:auto;
-  bottom:0;
+  bottom:var(--m-rail-panel-offset,0px);
   width:var(--m-rail-panel-width, 240px);
   min-width:0;
   max-height:var(--m-rail-panel-height, 240px);
   overflow:auto;
   overscroll-behavior:contain;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail='left'] .m-dock .floating-actions-panel {
-  left:calc(100% + 2 * var(--m-action-gap));
+:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-dock .floating-action-dock[data-rail-panel-anchor] .floating-actions-panel {
+  top:var(--m-rail-panel-offset,0px);
+  bottom:auto;
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail='right'] .m-dock .floating-actions-panel {
-  right:calc(100% + 2 * var(--m-action-gap));
+:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail='left'] .m-dock .floating-actions-panel {
+  left:calc(100% + var(--m-rail-panel-gap,2 * var(--m-action-gap)));
+}
+:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail='right'] .m-dock .floating-actions-panel {
+  right:calc(100% + var(--m-rail-panel-gap,2 * var(--m-action-gap)));
 }
 
-/* A visible Android lower pane can host the controls without shortening the upper content. */
-:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock] {
+/* Compact mounted Web dock: shared with the visible lower tabletop pane,
+   never the UIKit-owned tab bar. */
+.m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
+  --nav-h:52px;
+  --m-compact-nav-width:248px;
+  --m-compact-nav-block-pad:3px;
+  --m-bottom-action-size:48px;
+  --m-compact-nav-start:calc((100% - var(--m-compact-nav-width)) / 2);
+}
+:root[data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock] {
+  --m-dock-safe-b:max(var(--safe-b), var(--sp-2));
+  display:block;
   position:fixed;
   left:var(--m-vv-left, 0px);
   bottom:calc(100% - var(--m-vv-top, 0px) - var(--m-vv-height, 100%));
@@ -711,18 +1232,87 @@
   background:transparent;
   border:0;
 }
-:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock] > .m-nav {
-  background:var(--material-card);
+:root[data-mobile-os] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .m-nav {
+  width:var(--m-compact-nav-width);
+  min-height:var(--nav-h);
+  margin-inline-start:var(--m-compact-nav-start) !important;
+  margin-inline-end:0 !important;
+  margin-block:0;
+  box-sizing:border-box;
+  padding:var(--m-compact-nav-block-pad) 7px;
+  gap:0;
+  border:1px solid var(--navigation-capsule-edge);
   border-radius:calc(var(--nav-h) / 2);
-  box-shadow:inset 0 0 0 1px hsl(var(--line));
+  background:var(--material-card);
+  box-shadow:var(--navigation-capsule-shadow);
 }
-:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock]:not(:has(> .floating-action-dock:not(:empty))) > .m-nav {
-  width:min(520px, calc(100% - 2 * var(--sp-3)));
-  margin-inline:auto;
+.m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .floating-action-dock:not(:empty)),
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture])
+  .m-shell[data-navigation='visible']:has(.m-page > .ms-layout) > .m-dock[data-action-compact-bottom] {
+  /* Preserve the center unless safe areas and the companion no longer fit.
+     Settings uses one anchor on both routes; no hidden action is needed. */
+  --m-compact-nav-start:min(calc((100% - var(--m-compact-nav-width)) / 2),
+    calc(100% - var(--m-compact-nav-width) - var(--m-bottom-action-size) - var(--m-action-gap,var(--sp-2)) - max(var(--safe-l),var(--safe-r),var(--sp-2))));
 }
-:root[data-mobile-os='android'][data-fold-posture='tabletop'] .m-dock[data-action-lower-dock] .floating-actions-panel {
+:root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail])
+  .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .floating-actions-panel {
+  /* Anchor above the capsule top, even when the companion is 44px. */
+  inset-block-end:calc(100% + var(--action-dock-gap) + (var(--nav-h) - var(--action-dock-size)) / 2);
+}
+.m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .floating-action-dock:not(:empty) {
+  inset-inline-start:calc(var(--m-compact-nav-start) + var(--m-compact-nav-width) + var(--m-action-gap));
+  inset-inline-end:auto;
+}
+/* The compact iOS Web capsule absorbs up to one page token of the safe inset.
+   Its independent companion uses the same remaining inset, not the full one. */
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-fold-posture], [data-mobile-navigation-rail], [data-ios-native-bar])
+  .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .floating-action-dock:not(:empty) {
+  inset-block-end:calc(max(0px, var(--safe-b) - var(--sp-3)) + (var(--nav-h) - var(--m-bottom-action-size)) / 2);
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-fold-posture], [data-mobile-navigation-rail], [data-ios-native-bar])
+  .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .floating-actions-panel {
+  inset-block-end:calc(100% + var(--action-dock-gap) + 2px);
+}
+:root[data-mobile-os] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .m-nav-item {
+  flex:1 1 var(--mobile-tap);
+  min-width:var(--mobile-tap);
+  min-height:var(--mobile-tap);
+  max-width:none;
+  padding-block:1px;
+}
+:root[data-mobile-os] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .m-nav-item[aria-current='page']::before {
+  inset:auto auto 0 50%;
+  width:28px;
+  height:3px;
+  transform:translateX(-50%);
+  border-radius:var(--r-pill, 999px);
+  background:hsl(var(--flow-hi));
+}
+@media (max-width:375px) {
+  .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
+    --m-compact-nav-width:236px;
+    --m-bottom-action-size:var(--mobile-tap);
+  }
+}
+/* When Overview has no companion, use the same start inset the compact
+   capsule with an action already uses, then mirror it across the viewport. */
+@media (orientation: portrait) and (width < 375px) {
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture], [data-android-multi-window])
+    .m-shell[data-navigation='visible']:has(.m-page > .mc .mc-body[data-segment='overview'])
+    > .m-dock[data-action-compact-bottom]:not([data-action-ime-occluded]):has(> .floating-action-dock:empty):has(> .m-pending-slot:empty)
+    > .m-nav {
+    --m-compact-nav-expand: clamp(0px,
+      calc(var(--m-compact-nav-width) + 2 * (var(--m-bottom-action-size) + 2 * var(--m-action-gap, var(--sp-2))) - 100%),
+      max(0px, calc(100% - var(--m-compact-nav-width))));
+    width: min(100%, calc(var(--m-compact-nav-width) + var(--m-compact-nav-expand)));
+    margin-inline-start: max(0px, calc((100% - var(--m-compact-nav-width) - var(--m-compact-nav-expand)) / 2)) !important;
+  }
+}
+:root[data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock] .floating-actions-panel {
   min-height:0;
-  max-height:calc(var(--m-action-lower-height) - var(--nav-h) - var(--sp-2));
+  inset-block-end:calc(100% + var(--action-dock-gap) + 2px);
+  /* Clear the dock margin, the opener gap, and the lower edge of the hinge. */
+  max-height:calc(var(--m-action-lower-height) - var(--nav-h) - 3 * var(--sp-2));
   overflow:auto;
   overscroll-behavior:contain;
 }
@@ -751,9 +1341,360 @@
 /* The root header no longer keeps a blank slot when tools live in the dock. */
 .mr-top > .mr-head { min-height:0; }
 
-/* Mobile does not load the desktop utility stylesheet. */
+/* Compact detail keeps the Settings destination; its separate action shares the dock. */
 .m-sr-only {
   position:absolute;
   width:1px; height:1px;
   overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+.ms-detail > .m-settings-float-back {
+  position:fixed;
+  z-index:32;
+  inset-block-start:calc(var(--safe-t) + var(--sp-2));
+  inset-inline-end:max(var(--safe-r), var(--safe-l), var(--sp-3));
+  inline-size:var(--tap-min);
+  block-size:var(--tap-min);
+  border:1px solid var(--material-edge);
+  border-radius:50%;
+  background:var(--material-card);
+  box-shadow:var(--material-card-shadow);
+}
+.m-settings-float-back:is([data-ios-page-action-native], [data-ios-page-action-covered]) { display:none; }
+:root[dir='rtl'] .m-settings-float-back svg { transform:scaleX(-1); }
+
+/* A UIKit-shaped sheet retains a usable Web dismiss button until the native
+ * bridge confirms placement. This is the same neutral face as the card. */
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+  [data-ios-native-bar], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+  :where([role='dialog']) button:is([data-ios-page-action='close'], [data-ios-page-action='back']) {
+  min-inline-size:var(--mobile-tap);
+  min-block-size:var(--mobile-tap);
+  border:1px solid var(--card-surface-edge);
+  border-radius:50%;
+  background:var(--material-card);
+  box-shadow:var(--material-card-shadow);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+    [data-ios-native-bar], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+    :where([role='dialog']) button:is([data-ios-page-action='close'], [data-ios-page-action='back']) {
+    border-color:color-mix(in srgb, var(--material-edge) 73%, var(--material-card));
+  }
+}
+
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-native-bar]:not([data-ios-pad]) {
+  /* Same default face as the existing UIKit guide tabs, including when native owns navigation. */
+  --m-close-guide-face: hsl(var(--surface-2));
+}
+/* A keyboard may hide the lower tabletop capsule. The Close role still
+ * uses that capsule's live theme tokens, not the flat dock fallback. */
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-fold-posture='tabletop']:not([data-ios-pad]) {
+  --m-tabletop-close-face: var(--material-card);
+  --m-tabletop-close-shadow: var(--navigation-capsule-shadow);
+}
+/* Browser approximation for Duo's semantic Close role. The existing UIKit
+ * ACK still owns eligible controls; no extra action or geometry is created. */
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+  [data-ios-native-bar], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+  button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
+  --m-close-glass-base: var(--m-tabletop-close-face, var(--m-close-companion-face, var(--m-companion-face, var(--m-close-guide-face, hsl(var(--surface))))));
+  --m-close-glass-edge: var(--card-surface-edge);
+  --m-close-glass-shadow: var(--m-tabletop-close-shadow, var(--m-close-companion-shadow, var(--m-companion-shadow, 0 0 0 0 transparent)));
+  border-color: transparent;
+  border-radius: 50%;
+  background: var(--m-close-glass-base);
+  box-shadow: inset 0 0 0 1px var(--m-close-glass-edge), var(--m-close-glass-shadow);
+}
+/* Keep compact title dividers clear of the Web-owned Duo Glass control.
+ * Node and form headings already provide their own spacing. */
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+  [data-ios-native-bar], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+  :is(.mr-sheet,.mc-sheet,.m-select-panel,.h-sheet) > :is(.m-sheet-heading,.h-sheethead):has(
+    > button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered])) {
+  padding-block-end:var(--sp-1);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+    [data-ios-native-bar], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+    button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
+    --m-close-glass-face: color-mix(in srgb, var(--m-close-glass-base) 78%, transparent);
+    --m-close-glass-edge: color-mix(in srgb, var(--m-close-glass-base) 68%, transparent);
+  }
+}
+@supports (color: color-mix(in srgb, white, black)) and ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+      [data-ios-native-bar], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+      button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
+      background: var(--m-close-glass-face);
+      -webkit-backdrop-filter: blur(12px) saturate(1.15);
+      backdrop-filter: blur(12px) saturate(1.15);
+    }
+  }
+}
+
+/* Paired Web controls borrow the actual capsule paint; only the silhouette
+ * differs. Remove the old double rim/lift. UIKit still renders native chrome. */
+.m-shell[data-companion-capsule-paint] :is(
+  .m-dock .floating-actions > .floating-actions-trigger,
+  .m-dock .floating-actions > .mr-acts > .mr-btn:only-child,
+  .m-dock .floating-actions > [data-ios-page-actions] > .mc-btn:only-child,
+  .ms-detail > .m-settings-float-back
+) {
+  border-radius:50%!important;
+  background:none!important;
+  background-color:var(--m-companion-face)!important;
+  background-image:var(--m-companion-image)!important;
+  border:var(--m-companion-edge)!important;
+  box-shadow:var(--m-companion-shadow)!important;
+  backdrop-filter:var(--m-companion-glass)!important;
+}
+.m-shell[data-companion-capsule-paint] :is(
+  .m-dock .floating-actions > .floating-actions-trigger,
+  .m-dock .floating-actions > .mr-acts > .mr-btn:only-child,
+  .m-dock .floating-actions > [data-ios-page-actions] > .mc-btn:only-child
+)::before { content:none!important; }
+.m-shell[data-companion-capsule-paint] .m-dock .floating-actions-trigger:active { color:hsl(var(--flow-hi)); }
+
+/* Quiet separators for node list and detail rows. */
+.mn-list:not(.mn-card-grid) .mn-row, .mn-sheet-field {
+  border-bottom-color: var(--divider-quiet);
+}
+.mn .mn-list[data-node-compact-list] > .mn-row:not(:last-child),
+:where(.m-page[data-book-tracks]) > .mn > .mn-list:not(.mn-card-grid) > .mn-row:not(:last-child) {
+  border-block-end-color: var(--card-surface-line);
+}
+
+/* The existing dismiss target paints the full window without moving its panel. */
+[data-full-window-scrim] {
+ background:transparent!important;
+ isolation:isolate;
+ overflow:visible!important;
+}
+[data-full-window-scrim]::before {
+ content:"";
+ position:absolute;
+ z-index:-1;
+ left:var(--m-sheet-mask-x);
+ top:var(--m-sheet-mask-y);
+ inline-size:var(--m-sheet-mask-w);
+ block-size:var(--m-sheet-mask-h);
+ background:hsl(var(--scrim) / var(--scrim-alpha));
+}
+:root[data-mobile-os=ios] .m-select-layer[data-full-window-scrim]::before {
+ background:#0006;
+}
+[data-full-window-scrim]::after {
+ content:"";
+ position:absolute;
+ z-index:-1;
+ left:var(--m-sheet-foot-x,0px);
+ top:var(--m-sheet-foot-y,0px);
+ inline-size:var(--m-sheet-foot-w,0px);
+ block-size:var(--m-sheet-foot-h,0px);
+ background:var(--m-sheet-foot-face,transparent);
+ pointer-events:none;
+}
+.m-screen-viewport:has([data-full-window-scrim]) { z-index:55; }
+.m-form-layer:has(.m-form-scrim[data-full-window-scrim]) { z-index:60; }
+.m-select-layer[data-full-window-scrim] { z-index:65; }
+
+/* Keep the web rail in its resting slot while a bottom sheet owns focus. */
+:root:has([data-bottom-rail-sheet]) .m-shell .m-nav,
+:root[data-ios-native-bar]:has([data-full-window-scrim]) .m-shell .m-nav {
+  visibility: visible !important;
+  pointer-events: none;
+}
+:root[data-mobile-navigation-rail='left']:has([data-bottom-rail-sheet]) .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-l: 0px; }
+:root[data-mobile-navigation-rail='right']:has([data-bottom-rail-sheet]) .m-shell[data-navigation='visible'] > .m-screen-viewport { --safe-r: 0px; }
+:root[data-mobile-navigation-rail] :is([data-bottom-rail-sheet], [data-pane-sheet-overlay]),
+:root[data-fold-posture='tabletop'] [data-tabletop-sheet] {
+  position: fixed !important;
+  inset: auto !important;
+  left: var(--m-sheet-rail-left) !important;
+  bottom: var(--m-sheet-rail-bottom) !important;
+  width: var(--m-sheet-rail-width) !important;
+  min-width: 0 !important;
+  max-width: var(--m-sheet-rail-width) !important;
+  max-height: var(--m-sheet-height-cap, min(calc(100% * var(--mobile-rail-sheet-max-ratio)), var(--m-sheet-rail-height))) !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+:root[data-mobile-navigation-rail] :is(.m-form-layer,.m-select-layer) > [data-pane-sheet-overlay],
+:root[data-fold-posture='tabletop'] :is(.m-form-layer,.m-select-layer) > [data-tabletop-sheet] {
+  position: absolute !important;
+}
+/* The card itself paints the gesture band. Controls retain their vertical
+   safe inset; the panel's width already excludes the horizontal insets. */
+:root[data-mobile-navigation-rail] [data-pane-sheet-overlay],
+[data-tabletop-sheet] {
+  --safe-l: 0px;
+  --safe-r: 0px;
+}
+
+/* Absolute Book sheets paint to the pane edge without consuming the layer's
+   bottom padding. Keep the actual controls above the remaining system inset. */
+:root[data-mobile-os='ios'][data-fold-posture='book'] .m-form-layer > .m-form-panel[data-pane-sheet-overlay] {
+  padding-bottom: var(--ios-form-safe-bottom);
+}
+
+/* The lower tabletop panel paints to the pane edge independently of the
+   upper form layer. Inset only the remaining visible gesture strip. */
+:root[data-mobile-os='ios'][data-fold-posture='tabletop'] .m-form-layer:not(.m-info-layer) > .m-form-panel[data-tabletop-sheet]:not([data-tabletop-sheet-editing]) {
+  padding-bottom: min(var(--ios-form-safe-bottom), var(--m-sheet-tabletop-safe-b, var(--ios-form-safe-bottom)));
+}
+
+/* Independently dock to the measured tabletop pane; only its own content scrolls. */
+[data-tabletop-sheet] { --m-sheet-height-cap: var(--m-sheet-rail-height); }
+[data-tabletop-sheet-editing] { --m-overlay-safe-b: 0px; }
+/* The upper iOS editor already has a measured safe top plus headroom. Do
+   not apply the generic wide form's second, percentage-based top gap. */
+@media (min-width: 600px) {
+  :root[data-mobile-os='ios'] .m-form-layer:not([data-compact]) > .m-form-panel[data-tabletop-sheet-editing] {
+    height: min(860px, var(--m-sheet-rail-height));
+  }
+}
+[data-tabletop-sheet-occluded] { visibility: hidden !important; pointer-events: none !important; }
+.m-form-panel[data-tabletop-sheet]:not([data-tabletop-sheet-short]) { overflow: hidden; }
+.m-form-panel[data-tabletop-sheet-short] > .m-form-body { flex: none; overflow-y: visible; }
+.m-form-panel[data-tabletop-sheet-short] > .m-form-foot { position: static; }
+
+/* The tall portrait form shares the rounded edge of short action cards.
+   Keep the existing geometry caps and the bottom's continuous surface. */
+.m-form-panel[data-portrait-form-sheet] {
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  --m-sheet-height-cap: min(calc(100% * var(--mobile-rail-sheet-max-ratio)), var(--m-sheet-rail-height), var(--m-sheet-portrait-cap));
+}
+:root:not([data-mobile-navigation-rail]) .m-form-layer:not([data-compact]) > .m-form-panel[data-portrait-form-sheet]:not([data-ios-reserved-adjusted]) {
+  /* Use the published occlusion immediately while the next viewport sample settles. */
+  --m-sheet-portrait-effective-gap: clamp(0px,
+    calc(var(--m-sheet-portrait-headroom) - var(--m-vv-occluded-bottom, 0px)),
+    var(--m-sheet-portrait-headroom));
+  --m-sheet-portrait-gap-outside-safe: max(0px, calc(
+    max(min(var(--m-sheet-portrait-headroom), var(--sp-3, 12px)), var(--m-sheet-portrait-effective-gap)) - var(--safe-t, 0px)));
+  max-height: min(900px, var(--m-sheet-portrait-cap), max(0px, calc(100% - var(--m-sheet-portrait-gap-outside-safe))));
+}
+
+/* Landscape editors keep the existing bottom and sides; only remove the
+   decorative percentage cap when the keyboard is not consuming that space. */
+.m-form-layer > .m-form-panel[data-landscape-form-sheet] {
+  height: var(--m-sheet-landscape-cap);
+  max-height: min(100%, 900px, var(--m-sheet-landscape-cap));
+  --m-sheet-height-cap: min(900px, var(--m-sheet-rail-height), var(--m-sheet-landscape-cap));
+}
+:root[data-mobile-os='ios'] .m-form-layer > .m-form-panel[data-landscape-form-sheet][data-ios-reserved-adjusted] {
+  max-height: min(var(--ios-region-height), var(--m-sheet-landscape-cap));
+}
+
+/* Book editors occupy the safe window, not separate copies per screen. A
+   physical gap cuts the card's paint and hit testing, not the document order. */
+:root[data-mobile-os='android'][data-fold-posture='book'] :is(.m-form-layer > [data-book-editor-sheet], .m-form-layer > [data-book-editor-confirm],
+  .m-select-layer > [data-book-editor-picker], .mr-sheet-scrim > [data-book-editor-picker]) {
+  position: absolute !important;
+  inset: auto !important;
+  left: var(--m-sheet-rail-left) !important;
+  bottom: var(--m-sheet-rail-bottom) !important;
+  width: var(--m-sheet-rail-width) !important;
+  max-width: var(--m-sheet-rail-width) !important;
+  max-height: min(var(--m-sheet-rail-height), var(--m-sheet-book-picker-cap, 100%)) !important;
+  margin: 0 !important;
+  --safe-l: 0px;
+  --safe-r: 0px;
+}
+[data-book-editor-picker] {
+  --m-sheet-book-picker-cap: calc(100% * var(--mobile-rail-sheet-max-ratio));
+}
+.mr-sheet-scrim[data-book-editor-picker-layer] { z-index: 65; }
+.m-form-panel[data-book-editor-sheet] {
+  height: var(--m-sheet-rail-height);
+  clip-path: var(--m-book-editor-clip, none);
+  overflow: hidden;
+}
+[data-book-editor-sheet] > :is(.m-form-foot,.m-form-notice) {
+  width: var(--m-book-editor-anchor-width);
+  max-width: var(--m-book-editor-anchor-width);
+  margin-left: var(--m-book-editor-anchor-inset);
+  margin-right: auto;
+}
+/* The import notice describes the continuous full-width text field. */
+[data-book-editor-continuous]:has(> .m-form-body #mif-text) > .m-form-notice {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
+[data-book-editor-sheet] > .m-form-body {
+  display: grid;
+  grid-template-columns: var(--m-book-editor-tracks);
+  column-gap: 0;
+  align-content: start;
+  align-items: start;
+}
+/* One shared heading/divider and footer. Only live controls use safe tracks;
+   the editor's existing clip protects actual hinges across the whole shell. */
+[data-book-editor-sheet] > .m-form-head,
+[data-book-editor-split-footer] > .m-form-foot {
+  display: grid;
+  grid-template-columns: var(--m-book-editor-tracks);
+  column-gap: 0;
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
+[data-book-editor-sheet] > .m-form-head > .m-form-title {
+  grid-column: var(--m-book-editor-first-track);
+  grid-row: 1;
+}
+[data-book-editor-sheet] > .m-form-head > .m-form-x {
+  grid-column: var(--m-book-editor-last-track);
+  grid-row: 1;
+  justify-self: end;
+}
+[data-book-editor-sheet] > .m-form-head > :not(.m-form-title,.m-form-x) {
+  grid-column: var(--m-book-editor-first-track);
+  grid-row: 1;
+  justify-self: start;
+}
+[data-book-editor-sheet] > .m-form-head:has(> :not(.m-form-title,.m-form-x)) > .m-form-title {
+  padding-inline-start: calc(var(--mobile-tap) + var(--sp-2));
+}
+[data-book-editor-continuous] > .m-form-grip { margin-inline: auto; }
+[data-book-editor-sheet][data-book-editor-split-footer] > .m-form-foot {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
+[data-book-editor-split-footer] > .m-form-foot > button.m-form-btn {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+[data-book-editor-split-footer] > .m-form-foot > button:not(.primary) { grid-column: var(--m-book-editor-first-track); }
+[data-book-editor-split-footer] > .m-form-foot > button.primary { grid-column: var(--m-book-editor-last-track); }
+[data-book-editor-sheet][data-book-field-composed] > .m-form-body {
+  position: relative;
+  display: block;
+}
+[data-book-field-composed] > .m-form-body > [data-book-field-row] {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  inset-inline-start: var(--m-book-field-x);
+  top: var(--m-book-field-y);
+  width: var(--m-book-field-width);
+}
+[data-book-field-composed] > .m-form-body::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  height: 1px;
+  width: 1px;
+  inset-inline-start: 0;
+  top: var(--m-book-field-end);
+}
+
+[data-book-editor-sheet] > .m-form-body > * {
+  grid-column: var(--m-book-editor-column);
 }

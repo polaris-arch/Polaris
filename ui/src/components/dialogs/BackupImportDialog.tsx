@@ -198,6 +198,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
 
   return (
     <Modal
+      className="form-dialog-material"
       titleId="import-dlg-title"
       title={t('backupImport.title')}
       onClose={requestClose}

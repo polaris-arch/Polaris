@@ -45,7 +45,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { ServerConfig } from '@/contracts/types';
-import { HomeScreenView, RuleHitsSheet, RULE_ACTION_KEY, RULE_ACTION_ORDER } from './HomeScreenView';
+import { HomeScreenView, RuleHitsSheet, RULE_ACTION_KEY } from './HomeScreenView';
 import {
   HOME_CARD_ORDER,
   WRITE_CONTROLS,
@@ -282,12 +282,7 @@ const baseProps = (over: Partial<HomeScreenViewProps> = {}): HomeScreenViewProps
   onCloseRuleSubject: () => {},
   onRuleSubjectView: () => {},
   onQuickRule: () => {},
-  newRuleAction: 'proxy',
-  onNewRuleAction: () => {},
-  newRuleRemarks: '',
-  onNewRuleRemarks: () => {},
-  ruleRemarksHint: 'home.ruleRemarks',
-  onCreateRule: () => {},
+  onOpenNewRule: () => {},
   appendQuery: '',
   onAppendQuery: () => {},
   appendTargets: [],
@@ -447,7 +442,9 @@ describe('① DOM 序 = 重要性序，不许被断点重排', () => {
 
 describe('② 三档断点内容完全一致（Content parity）', () => {
   it('按正文净宽分列，不以设备名称或物理窗宽决定首页结构', () => {
-    expect(HOME_TEXT).toContain('flow.clientWidth');
+    expect(HOME_TEXT).toContain('flow.getBoundingClientRect().width');
+    expect(HOME_TEXT).toContain('getComputedStyle(flow).columnGap');
+    expect(HOME_TEXT).toContain('width >= 2 * minLaneWidth + gap');
     expect(HOME_TEXT).toContain('flow.dataset.homeBook');
     expect(HOME_TEXT).not.toMatch(/(?:screen\.width|window\.innerWidth|matchMedia)\b/);
   });
@@ -867,8 +864,9 @@ describe('⑦ 无源不画：陈旧 / 哨兵 / 隐私 / 空态', () => {
     const html = render({ trafficTotals: { download: 3_840, upload: 620 } });
     expect(html).not.toContain('connections.active');
     expect(html).toContain('mobileHome.trafficSessionTotal');
-    expect(html).toContain('mobileHome.trafficDownload 3.75 KB');
-    expect(html).toContain('mobileHome.trafficUpload 620 B');
+    expect(html).toContain('mobileHome.trafficDownload</span><strong>3.75 KB</strong>');
+    expect(html).toContain('mobileHome.trafficUpload</span><strong>620 B</strong>');
+    expect(render()).toContain('mobileHome.trafficUpload</span><strong>—</strong>');
   });
 
   /** 渲染出的某颗控件的**开标签**（用来判 `disabled`）。 */
@@ -1348,29 +1346,23 @@ describe('⑬ 哨兵出口 / 空态入口 / 主机行规则面板：能力真的
     expect(menu.slice(0, menu.indexOf('</div>')), '覆盖提示把动作禁掉了').not.toContain('disabled');
   });
 
-  it('「新建规则」视图：三档动作 + 备注占位符就是真正会落盘的那一句', () => {
-    const html = render({
-      ruleSubject: SUBJECT_VM,
-      ruleSubjectView: 'new',
-      ruleRemarksHint: 'REMARKS-HINT',
-    });
-    for (const action of RULE_ACTION_ORDER) {
-      expect(html, `少了 ${action} 这一档`).toContain(RULE_ACTION_KEY[action]);
-    }
-    expect(html, '三档不是单选（读屏说不出「三选一，当前第几个」）').toContain('role="radiogroup"');
-    expect(html).toContain('aria-checked="true"');
-    expect(html, '占位符与落盘值不同源 —— 灰着一句、存进去的是另一句').toContain(
-      'placeholder="REMARKS-HINT"',
-    );
-    expect(html, '提交键不见了').toContain('h-sheetsubmit');
-    // 「阻断」那一档常驻红（动作标签轴），不等选中或悬停才显出危险度。
-    expect(html).toContain('h-opt blk');
+  it('规则命令保留两个一键预设，新建启动共用表单而非写入首页小表单', () => {
+    const html = render({ ruleSubject: SUBJECT_VM });
+    const start = html.indexOf('class="h-sheet"');
+    const scope = html.slice(start);
+    for (const label of Object.values(RULE_ACTION_KEY)) expect(scope).toContain(label);
+    const newButton = /<button[^>]*>rules\.addNew<\/button>/.exec(scope)?.[0];
+    expect(newButton).toBeTruthy();
+    expect(newButton).not.toContain('data-write-control');
+    expect(scope).not.toContain('h-sheetsubmit');
+    expect(scope).not.toContain('role="radiogroup"');
   });
 
-  it('「合并进已有规则」视图：候选、置灰三档各自的出路、影子提示、清空键', () => {
+  it('「合并进已有规则」视图：独立添加、仅角标、不展示条件值、搜索', () => {
     const rows: AppendTargetVM[] = [
       appendRow(),
-      appendRow({ ruleId: 'r2', remarks: '已包含', block: 'contains' }),
+      { ...appendRow({ ruleId: 'r2', remarks: '已包含', block: 'contains' }), containsStatus: 'added' },
+      { ...appendRow({ ruleId: 'r7', remarks: '草稿包含', block: 'contains' }), containsStatus: 'staged' },
       appendRow({ ruleId: 'r3', remarks: 'AND 规则', block: 'andMode' }),
       appendRow({ ruleId: 'r4', remarks: '值不适用', block: 'valueUnfit' }),
       appendRow({ ruleId: 'r5', remarks: '已禁用', enabled: false }),
@@ -1382,23 +1374,24 @@ describe('⑬ 哨兵出口 / 空态入口 / 主机行规则面板：能力真的
       appendTargets: rows,
       appendQuery: 'net',
     });
-    // 三档置灰**各自带出路**，不是一句笼统的「不可追加」。
     expect(html).toContain('rules.pickWhyAnd');
-    expect(html).toContain('rules.pickWhyUnfit');
-    expect(html).toContain('rules.subjectAlreadyInRule');
+    expect(html).toContain('mobileConnections.rules.cannotAppend');
+    expect(html).not.toContain('rules.subjectAlreadyInRule');
+    expect(html).not.toContain('rules.pickNewCond');
+    expect(html).not.toContain('rules.pickHint');
+    expect(html).toContain('data-rule-result="added"');
+    expect(html).toContain('data-rule-result="staged"');
+    expect(html).toContain('rules.appendedBadge');
+    expect(html).toContain('home.stagedOnlyBadge');
+    expect(html.match(/class="h-append-action"/g)).toHaveLength(3);
     expect(html).toContain('rules.pickDisabledTag');
     expect(html, '「前面可能先命中」没提示').toContain('rules.pickShadowTag');
     // 影子那一行**不禁用** —— 用户完全可以就是想把值加进后面那条。
-    const shadow = html.slice(html.lastIndexOf('<button', html.indexOf('被前面挡住')), html.indexOf('被前面挡住'));
-    expect(shadow, '影子行被禁用了 —— 那份判断只是启发式，权威匹配在内核').not.toContain('disabled');
-    // 清空键：有搜索词才出现。
-    // ⚠️ 它**不抵** `ConnectionTopology.tsx|k:home.clear` 那笔账（那一条如实留在债务侧）——
-    // 桌面那颗清的是拓扑图主机筛选框，移动端没有那个对象；这一颗服务的是规则选择器，
-    // 只是恰好同名。这条断言守的是这一颗本身在不在，不证明另一颗接上了。
-    expect(html).toContain("aria-label=\"home.clear\"");
-    expect(render({ ruleSubject: SUBJECT_VM, ruleSubjectView: 'pick', appendTargets: rows })).not.toContain(
-      "aria-label=\"home.clear\"",
-    );
+    const shadow = html.slice(html.indexOf('被前面挡住'), html.indexOf('</li>', html.indexOf('被前面挡住')));
+    expect(shadow, '影子行不能被启发式提前禁用').toContain('data-write-control="rule-add"');
+    expect(html).toContain('aria-label="rules.pickSearchPh"');
+    expect(html).toContain('value="net"');
+    expect(html).not.toContain('aria-label="home.clear"');
     // 空态两句分得开：没搜过 vs 搜了没命中。
     expect(render({ ruleSubject: SUBJECT_VM, ruleSubjectView: 'pick' })).toContain('rules.pickEmpty');
     expect(
@@ -1409,22 +1402,21 @@ describe('⑬ 哨兵出口 / 空态入口 / 主机行规则面板：能力真的
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * ⑭ 批 18 接上的**主机筛选**（桌面 `ConnectionTopology.tsx|k:home.clear` 那笔账）。
+ * ⑭ 批 18 接上的**主机筛选**。
  *
  * 为什么必须有这一组：与 ⑬ 同一条理由 —— 源码文本锚只证明那段文本在。这一组断言的是这条
- * 能力今天真的渲染得出、三档分支各自成立、且与同屏那颗同名的清空键分得开。
+ * 能力今天真的渲染得出、三档分支各自成立。
  *
  * 🔴 **射程自曝（不许把这一组读成行为验证）**：本仓 vitest 跑 `environment:'node'`、刻意不装
  * jsdom ⇒ `useEffect` 不执行、事件也派发不了。故：
  *
- *  · **能真渲染、这一组管**：三档渲染分支（无筛选词 / 有筛选词 / 筛了没命中）、两颗清空键
- *    同屏并存且各自认得出、默认收起搜索、筛空仍能清空。这些是 `renderToStaticMarkup` 的 DOM 断言。
+ *  · **能真渲染、这一组管**：三档渲染分支（无筛选词 / 有筛选词 / 筛了没命中）、默认收起搜索、筛空仍能编辑。这些是 `renderToStaticMarkup` 的 DOM 断言。
  *  · **不在本组射程内**：「敲字 → `onHostQuery` → 重算 `hosts` → 重渲染」这条交互链路；
  *    「先筛后排名」由 ⑥ 组对 `hostTopOf(filterByHostQuery(…))` 的纯函数断言覆盖。
- *  · **归真机验收**：筛选框的输入法 / 软键盘 / `type="search"` 的原生清除叉与我们这颗的共存。
+ *  · **归真机验收**：筛选框的输入法 / 软键盘 / `type="search"` 的原生清除按钮是否隐藏。
  * ═════════════════════════════════════════════════════════════════════════ */
 
-describe('⑭ 主机 Top 卡的筛选 + 清空键：能力真的在，且与同屏那颗同名清空键分得开', () => {
+describe('⑭ 主机 Top 卡的筛选与原位关闭', () => {
   /** 主机 Top 那张卡的 HTML 切片（`data-home-card="host-traffic-top"` 到下一张卡之间）。 */
   const hostCard = (html: string): string => {
     const at = html.indexOf('data-home-card="host-traffic-top"');
@@ -1450,13 +1442,11 @@ describe('⑭ 主机 Top 卡的筛选 + 清空键：能力真的在，且与同�
     expect(hostTopOf(filterByHostQuery(entries, 'host-54.')).hosts).toEqual([{ key: 'host-54.example', bytes: 1 }]);
   });
 
-  it('清空键只在有筛选词时出现（无筛选词时它是常驻噪音）', () => {
-    expect(hostCard(render({ hostQuery: 'cdn' })), '有筛选词却没有清空键').toContain(
-      'data-host-filter="clear"',
-    );
-    expect(hostCard(render({ hostQuery: '' })), '没筛选词也画了清空键').not.toContain(
-      'data-host-filter="clear"',
-    );
+  it('已输入查询仍只有原搜索入口负责关闭，不画清空按钮', () => {
+    const card = hostCard(render({ hostQuery: 'cdn' }));
+    expect(card).toContain('data-host-filter="query"');
+    expect(card).toContain('aria-label="Close search"');
+    expect(card).not.toContain('m-toolbar-search-clear');
   });
 
   it('筛选没有命中时仍能修改或清空查询', () => {
@@ -1464,7 +1454,8 @@ describe('⑭ 主机 Top 卡的筛选 + 清空键：能力真的在，且与同�
     expect(card, '没命中就把筛选框一起收掉了 —— 用户被困在一个筛空的卡里').toContain(
       'data-host-filter="query"',
     );
-    expect(card, '没命中却没有清空键 —— 唯一的出路没了').toContain('data-host-filter="clear"');
+    expect(card).toContain('aria-label="Close search"');
+    expect(card).not.toContain('m-toolbar-search-clear');
   });
 
   it('空态两句分得开：窗口里没有连接 vs 筛了没命中（同一句会被读成「代理断了」）', () => {
@@ -1482,44 +1473,11 @@ describe('⑭ 主机 Top 卡的筛选 + 清空键：能力真的在，且与同�
     expect(hit).not.toContain('home.searchTopologyNoMatch');
   });
 
-  /*
-   * 🔴 **两颗 `home.clear` 的分身判据。**
-   *
-   * 同屏有两颗清空键，两颗都用 `aria-label={t('home.clear')}`：一颗是本批接的主机筛选
-   * （桌面拓扑图卡头那个搜索框的落点，就是登记表 `ConnectionTopology.tsx|k:home.clear` 那笔账），
-   * 另一颗是「合并进已有规则」选择器的搜索框（⑬ 组守着它，它**不抵**这笔账）。
-   *
-   * 登记表按 id 认人，锚指的是 `data-host-filter="clear"` 而**不是** `aria-label` —— 后者两颗
-   * 都命中。这一条正面证明「分得开」：两颗同屏并存、数得出、且各自有一条只认得自己的判据。
-   */
-  it('🔴 两颗同名清空键同屏并存，且各自认得出（登记的锚指的是主机筛选那一颗）', () => {
+  it('同时打开主机筛选与规则选择器，不出现任何独立清空按钮', () => {
     const html = render({ hostQuery: 'cdn', ruleSubject: SUBJECT_VM, ruleSubjectView: 'pick', appendQuery: 'net' });
-    /* 逐颗取出带 `home.clear` 的那个 `<button>` 开标签。按颗取而不是整片 slice：规则选择器那张
-       弹层**渲染在主机 Top 卡内部**（`RuleSubjectPanel` 就挂在那张 Card 里），按 DOM 区间切
-       分不开两颗 —— 只有逐颗看它自己的属性才分得开。 */
-    const clearButtons = html.match(/<button\b[^>]*aria-label="home\.clear"[^>]*>/g) ?? [];
-    // 两颗都在：`aria-label` 这一面上它们无从区分，故这里数的是**颗数**。
-    expect(
-      clearButtons.length,
-      '同屏应当恰有两颗 `home.clear`：主机筛选一颗、规则选择器一颗',
-    ).toBe(2);
-    // 恰好一颗带主机筛选的标记 —— 多一颗或少一颗，登记的锚都不再唯一指人。
-    const tagged = clearButtons.filter((b) => b.includes('data-host-filter="clear"'));
-    expect(
-      tagged.length,
-      '带 `data-host-filter="clear"` 的不是恰好一颗 ⇒ 锚要么同时命中两颗（账变僵尸）、要么一颗都不命中',
-    ).toBe(1);
-    // 另一颗**不带**任何 `data-host-filter` —— 这就是锚分得开的全部理由。
-    expect(
-      clearButtons.filter((b) => !b.includes('data-host-filter="clear"'))[0],
-      '规则选择器那颗也带上了主机筛选的标记 ⇒ 锚会同时命中两颗',
-    ).not.toContain('data-host-filter');
-    expect(hostCard(html)).toContain('data-host-filter="clear"');
-    // 反向对照：把规则选择器关掉，`home.clear` 只剩主机筛选那一颗 —— 证明上面数到的 2 不是同一颗
-    // 被重复计数，也证明「删掉规则选择器的搜索」不会把这笔账一起带走。
-    const onlyHost = render({ hostQuery: 'cdn' });
-    expect((onlyHost.match(/aria-label="home\.clear"/g) ?? []).length).toBe(1);
-    expect(onlyHost).toContain('data-host-filter="clear"');
+    expect(hostCard(html)).toContain('data-host-filter="query"');
+    expect(html).toContain('aria-label="rules.pickSearchPh"');
+    expect(html).not.toContain('aria-label="home.clear"');
   });
 });
 

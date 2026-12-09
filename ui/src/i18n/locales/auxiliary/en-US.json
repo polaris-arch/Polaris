@@ -39,6 +39,7 @@
     "lightweight": "Lightweight Mode",
     "quit": "Quit Polaris",
     "manageInMain": "Manage in main window…",
+    "autoRebuilt": "Rebuilt automatically",
     "actionFailed": "\"{{action}}\" failed: {{detail}}",
     "actionFailedDetail": "The operation could not be completed",
     "switchPending": "{{node}} saved; applying connection change",

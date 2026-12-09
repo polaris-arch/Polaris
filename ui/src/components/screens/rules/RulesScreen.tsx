@@ -54,17 +54,12 @@ import { toast } from '@/lib/error-handler';
 import { RuleItem } from './RuleItem';
 import { GeoCard } from './GeoCard';
 import { PriorityFlow } from './PriorityFlow';
+import { DNS_SYSTEM_RULES } from '@/domain/dns-system-rules';
 import { useResolvedProbes } from './network-profile-probes';
 import {
   DnsPolicyWorkspace,
   type DnsWorkspaceView,
 } from './DnsPolicyWorkspace';
-
-const DNS_SYSTEM_RULE_KEYS = [
-  'rules.dnsWorkspace.systemRuleNode',
-  'rules.dnsWorkspace.systemRuleBootstrap',
-  'rules.dnsWorkspace.systemRuleLocal',
-] as const;
 
 export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
   const { t } = useTranslation();
@@ -164,24 +159,23 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
   // 随模式隐藏。否则 global/direct 下 DNS 规则失效，页面却只告诉用户「DNS 仍生效」。
 
   // 资源可用集：挂载拉一次，并随 config 变化重拉（在资源页删/恢复资源会改 config）→ 角标即时反映。
-  const [availableResTags, setAvailableResTags] = useState<Set<string>>(new Set());
+  const [availableResTags, setAvailableResTags] = useState<Set<string> | null>(null);
   useEffect(() => {
     let active = true;
     api.ruleResources
       .list()
       .then((list) => {
-        // IPC 边界不可信 TS 类型承诺（异常路径可能下发 null）：非数组一律当空集，
-        // 空集会让所有引用资源的规则都标「缺失」——那是**假警报**，故此处宁可不标（[]→ 谓词恒 false 才对）。
-        if (active) setAvailableResTags(availableResourceTagSet(Array.isArray(list) ? list : []));
+        // Unknown/failed is not an authoritative empty inventory.
+        if (active) setAvailableResTags(Array.isArray(list) ? availableResourceTagSet(list) : null);
       })
-      .catch(() => {});
+      .catch(() => { if (active) setAvailableResTags(null); });
     return () => {
       active = false;
     };
   }, [config]);
 
   const missingResIds = useMemo(() => {
-    return missingResourceRuleIds(planeRules, availableResTags);
+    return availableResTags ? missingResourceRuleIds(planeRules, availableResTags) : new Set<string>();
   }, [planeRules, availableResTags]);
 
   // S2 实际报告给出本层已确认的有效段；无法取证时角标为 unknown，不能当无重叠。
@@ -627,30 +621,32 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
 
       {/* 流量规则与 DNS 规则是两个独立集合；本页只展示当前集合。 */}
       {plane === 'dns' && (
-        <PriorityFlow
-          className="dns-priority-flow"
-          label={t('rules.dnsWorkspace.priority')}
-          steps={[
-            { id: 'system', label: t('rules.dnsWorkspace.systemStage'), active: true },
-            { id: 'custom', label: t('rules.chainCustom') },
-            { id: 'default', label: t('rules.chainDefault') },
-          ]}
-        />
+        <div className="card dns-rule-context">
+          <PriorityFlow
+            className="dns-priority-flow"
+            label={t('rules.dnsWorkspace.priority')}
+            steps={[
+              { id: 'system', label: t('rules.dnsWorkspace.systemStage'), active: true },
+              { id: 'custom', label: t('rules.chainCustom') },
+              { id: 'default', label: t('rules.chainDefault') },
+            ]}
+          />
+          <Fold
+            className="dns-system-rules"
+            title={t('rules.dnsWorkspace.systemRules')}
+            tip={[
+              t('settings.dns.builtinTag'),
+              t('rules.dnsWorkspace.systemRulesAlwaysFirst'),
+              ...DNS_SYSTEM_RULES.map(({ scope, action }) => t('rules.dnsWorkspace.systemRuleSummary', {
+                scope: t(scope), action: t(action),
+              })),
+            ].join(' · ')}
+          >
+            <DnsPolicyWorkspace view="system" />
+          </Fold>
+        </div>
       )}
-      {plane === 'dns' && (
-        <Fold
-          className="dns-system-rules"
-          title={t('rules.dnsWorkspace.systemRules')}
-          tip={[
-            t('settings.dns.builtinTag'),
-            t('rules.dnsWorkspace.systemRulesAlwaysFirst'),
-            ...DNS_SYSTEM_RULE_KEYS.map(key => t(key)),
-          ].join(' · ')}
-        >
-          <DnsPolicyWorkspace view="system" />
-        </Fold>
-      )}
-      <div id="rules-body">
+      <div id="rules-body" data-empty-results={visibleRules.length === 0 || undefined}>
         {/* 自定义规则头 */}
         <div
           style={{
@@ -660,7 +656,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
             marginBottom: 10,
           }}
         >
-          <div className="card-h" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="card-h" style={{ display: 'flex', alignItems: 'center', gap: plane === 'dns' ? 'var(--info-leading-inset)' : 6 }}>
             <span>{t(plane === 'dns' ? 'rules.chainCustom' : 'rules.priority')}</span>
             {plane === 'dns' && <span
               className="info-i"
@@ -682,9 +678,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
 
         <div className="rule-list" id="rule-list">
           {visibleRules.length === 0 ? (
-            <div className="stub">
-              <p>{t('rules.empty')}</p>
-            </div>
+            <div className="rules-empty">{t('rules.empty')}</div>
           ) : (
             visibleRules.map((rule, i) => {
               const route = ruleRouteEffect(rule);

@@ -226,6 +226,7 @@ export function DnsServerFormPanel({
 
   return (
     <FormSheet
+      bookFieldFlow="independent"
       title={isEdit ? tr('settings.dns.serverEditTitle') : tr('settings.dns.serverAddTitle')}
       onRequestClose={requestClose}
       closeLocked={submitting}
@@ -245,6 +246,7 @@ export function DnsServerFormPanel({
         </label>
         <input
           id="mdsf-name"
+          data-book-editor-wide=""
           className="m-form-input"
           value={name}
           disabled={builtin}
@@ -553,6 +555,7 @@ export function DnsGroupFormPanel({
 
   return (
     <FormSheet
+      bookFieldFlow="independent"
       title={isEdit ? tr('settings.dns.groupEditTitle') : tr('settings.dns.groupAddTitle')}
       onRequestClose={requestClose}
       closeLocked={submitting}
@@ -572,6 +575,7 @@ export function DnsGroupFormPanel({
         </label>
         <input
           id="mdgf-name"
+          data-book-editor-wide=""
           className="m-form-input"
           value={name}
           onChange={(e) => {
@@ -670,6 +674,7 @@ export function DnsGroupFormPanel({
         )}
         {/* 「添加成员」是一颗 value 恒为空的 select：选中即 append（同桌面，不做多选面板）。 */}
         <MobileSelect
+          id="mdgf-add-member"
           className="m-form-select"
           aria-label={tr('settings.dns.groupAddMember')}
           value=""

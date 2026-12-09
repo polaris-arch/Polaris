@@ -4,6 +4,7 @@ import type { DialogDesc } from '@/components/dialogs/dialog-store';
 import type { AnchoredMenu } from '@/lib/use-anchored-menu';
 
 interface Props {
+  children: React.ReactNode;
   t: TFunction;
   testAll: () => void;
   testing: boolean;
@@ -22,6 +23,7 @@ interface Props {
 
 /** Node page actions that apply to the active group, selected nodes, or the whole list. */
 export function NodesHeader({
+  children,
   t,
   testAll,
   testing,
@@ -39,24 +41,18 @@ export function NodesHeader({
 }: Props) {
   return (
     <div className="nodes-dock-primary">
-        <div className="nodes-dock-speed" role="group" aria-label={t('nodes.speedScope.label')}>
-          <button type="button" className="btn ghost" onClick={testScoped}
-            aria-label={t(batchMode ? 'nodes.speedScope.selectionAction' : 'nodes.speedScope.groupAction')}
-            disabled={testing || !canTestScoped}>
-            <NodeSpeedIcon />
-            <span>{t(batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
-          </button>
-          <button type="button" className="btn ghost" onClick={testAll}
-            aria-label={t('nodes.testAll')} data-tip={t('nodes.testAll')}
-            disabled={testing || !canTestAll}>
-            <NodeSpeedIcon /><span>{t('common.all')}</span>
-          </button>
-        </div>
-        <div ref={addWrapRef} style={{ position: 'relative' }}>
+        <div ref={addWrapRef} className="nodes-dock-add floating-action-tiles" onKeyDown={event => {
+          if (!addMenu || event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          setAddMenu(false);
+          addAnchored.anchorRef.current?.focus({ preventScroll: true });
+        }}>
           <button
             ref={addAnchored.anchorRef}
             type="button"
             className="btn ghost"
+            aria-label={t('node.addTitle')}
             aria-haspopup="menu"
             aria-expanded={addMenu}
             onClick={() => setAddMenu((v) => !v)}
@@ -65,9 +61,6 @@ export function NodesHeader({
               <path d="M12 5v14M5 12h14" />
             </svg>
             <span>{t('nodes.add')}</span>
-            <svg viewBox="0 0 24 24" className="nd-chev" fill="none" stroke="currentColor" strokeWidth={1.9}>
-              <path d="M6 9l6 6 6-6" />
-            </svg>
           </button>
           {addMenu && (
             <div
@@ -75,11 +68,13 @@ export function NodesHeader({
               className="mini-menu"
               role="menu"
               style={addAnchored.style}
+              inert={!addAnchored.positioned}
             >
               <button
                 type="button"
                 className="mi"
                 role="menuitem"
+                data-collapse-floating-actions
                 onClick={() => {
                   setAddMenu(false);
                   setActiveTab('manual');
@@ -95,6 +90,7 @@ export function NodesHeader({
                 type="button"
                 className="mi"
                 role="menuitem"
+                data-collapse-floating-actions
                 onClick={() => {
                   setAddMenu(false);
                   openMeshJoin();
@@ -110,6 +106,7 @@ export function NodesHeader({
                 type="button"
                 className="mi"
                 role="menuitem"
+                data-collapse-floating-actions
                 onClick={() => {
                   setAddMenu(false);
                   openDialog({ kind: 'import', onAdded: () => setActiveTab('manual') });
@@ -124,6 +121,7 @@ export function NodesHeader({
                 type="button"
                 className="mi"
                 role="menuitem"
+                data-collapse-floating-actions
                 onClick={() => {
                   setAddMenu(false);
                   openDialog({ kind: 'sub', onAdded: setActiveTab });
@@ -136,6 +134,20 @@ export function NodesHeader({
               </button>
             </div>
           )}
+        </div>
+      {children}
+        <div className="nodes-dock-speed floating-action-tiles" role="group" aria-label={t('nodes.speedScope.label')}>
+          <button type="button" className="btn ghost" data-collapse-floating-actions onClick={testScoped}
+            aria-label={t(batchMode ? 'nodes.speedScope.selectionAction' : 'nodes.speedScope.groupAction')}
+            disabled={testing || !canTestScoped}>
+            <NodeSpeedIcon />
+            <span>{t(batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
+          </button>
+          <button type="button" className="btn ghost" data-collapse-floating-actions onClick={testAll}
+            aria-label={t('nodes.testAll')} data-tip={t('nodes.testAll')}
+            disabled={testing || !canTestAll}>
+            <NodeSpeedIcon /><span>{t('common.all')}</span>
+          </button>
         </div>
     </div>
   );

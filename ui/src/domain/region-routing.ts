@@ -17,6 +17,11 @@ export function effectiveRegionRouting(config: {
   return config.regionRouting ?? DEFAULT_REGION_ROUTING;
 }
 
+/** Both clients explain the active direction and the same global precedence. */
+export function regionRoutingHelpKeys(reverse: boolean) {
+  return [reverse ? 'rules.regionRoutingSubReverse' : 'rules.regionRoutingSub', 'rules.routingPriority'] as const;
+}
+
 /**
  * 是否处于「反向（回国）」语义：所在地区流量走代理、其余直连——与默认语义相反。
  *

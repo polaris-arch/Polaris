@@ -18,6 +18,7 @@ import {
 } from '@/domain/backup-categories';
 import { backupApi } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
+import { BackupSensitiveWarning } from '@/components/BackupSensitiveWarning';
 import { backupErrorText } from '@/domain/action-error-text';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Phead, SetBlock, SetRow, Switch, Button } from './Primitives';
@@ -89,13 +90,14 @@ export default function SettingsBackup({ config: _config }: SettingsBackupProps)
   }
 
   return (
-    <section className="screen" data-sec="backup">
+    <section className="screen neutral-action-material" data-sec="backup">
       <Phead title={t('settings.nav.backup')} sub={t('settings.backup.pageSub')} />
 
       <SetBlock id="backup-block">
         <SetRow label={t('settings.advanced.backup.selectAll')}>
           <Switch
             id="backup-master"
+            role="checkbox"
             checked={allOn}
             indeterminate={someOn}
             onChange={toggleAll}
@@ -114,15 +116,12 @@ export default function SettingsBackup({ config: _config }: SettingsBackupProps)
           </SetRow>
         ))}
 
-        {hasSensitiveBackupCategory(selected) && (
-          <div className="plat-warn" id="backup-sensitive-hint" style={{ display: 'flex' }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 8v5M12 16h.01" />
-            </svg>
-            <span>{t('settings.backup.sensitiveExportHint')}</span>
-          </div>
-        )}
+        <SetRow
+          label={t('settings.nav.backup')}
+          tip={t('settings.backup.actionsHelp')}
+          tipLabel={t('common.viewDetails', { title: t('settings.nav.backup') })}
+        />
+        {hasSensitiveBackupCategory(selected) && <BackupSensitiveWarning />}
 
         <div style={{ display: 'flex', gap: 9, paddingTop: 14 }}>
           <Button

@@ -79,6 +79,7 @@ export function initTooltips(): () => void {
   let tipEl: HTMLDivElement | null = null;
   let current: HTMLElement | null = null;
   let activated = false;
+  let textObserver: MutationObserver | null = null;
   /** 触发元素原有的 `aria-describedby`（显示期被我们占用，隐藏时还原；无原值则删属性）。 */
   let describedBySaved: string | null = null;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -98,19 +99,7 @@ export function initTooltips(): () => void {
   const triggerOf = (node: EventTarget | null): HTMLElement | null =>
     node instanceof Element ? node.closest<HTMLElement>(TIP_TRIGGER_SELECTOR) : null;
 
-  const show = (el: HTMLElement): void => {
-    const text = el.dataset.tip;
-    // 空串 / 元素已卸载都不显示：`data-tip={cond ? x : undefined}` 这种写法与原来的
-    // `title={cond ? x : undefined}` 语义一致（React 在 undefined 时根本不渲染该属性）。
-    if (!text || !el.isConnected) return;
-    const tip = ensure();
-    tip.textContent = text;
-    const host: Element = el.closest('dialog') ?? document.body;
-    if (tip.parentElement !== host) host.appendChild(tip);
-
-    // 两段式定位（同 HoverCard）：先归零测真实尺寸，再算位置。这次 `getBoundingClientRect` 顺带把
-    // `opacity:0` 冲刷成已计算样式，后面那句 `add('show')` 才有得过渡（否则同帧批处理掉 = 无淡入）。
-    tip.classList.remove('show');
+  const positionTip = (tip: HTMLDivElement, el: HTMLElement): void => {
     tip.style.position = 'fixed';
     tip.style.left = '0px';
     tip.style.top = '0px';
@@ -131,17 +120,13 @@ export function initTooltips(): () => void {
     );
     tip.style.left = `${p.left}px`;
     tip.style.top = `${p.top}px`;
-
-    current = el;
-    describedBySaved = el.getAttribute('aria-describedby');
-    el.setAttribute('aria-describedby', TIP_ELEMENT_ID);
-    tip.classList.add('show');
   };
 
   const hide = (): void => {
     clearTimeout(openTimer);
     openTimer = undefined;
     activated = false;
+    textObserver?.disconnect();
     if (current) {
       if (describedBySaved === null) current.removeAttribute('aria-describedby');
       else current.setAttribute('aria-describedby', describedBySaved);
@@ -150,6 +135,38 @@ export function initTooltips(): () => void {
       current = null;
     }
     tipEl?.classList.remove('show');
+  };
+
+  const show = (el: HTMLElement): void => {
+    const text = el.dataset.tip;
+    if (!text || !el.isConnected || el === current) return;
+    if (current) hide();
+    const tip = ensure();
+    tip.textContent = text;
+    const host: Element = el.closest('dialog') ?? document.body;
+    if (tip.parentElement !== host) host.appendChild(tip);
+
+    // Keep the existing initial appearance; a text update does not replay it.
+    tip.classList.remove('show');
+    positionTip(tip, el);
+    current = el;
+    describedBySaved = el.getAttribute('aria-describedby');
+    el.setAttribute('aria-describedby', TIP_ELEMENT_ID);
+    tip.classList.add('show');
+
+    // A focused toggle can change its label without firing a new focus event.
+    // Only the shown trigger is watched; keep its aria binding untouched.
+    textObserver ??= new MutationObserver(() => {
+      if (!current || !tipEl?.classList.contains('show')) return;
+      const next = current.dataset.tip;
+      if (!next || !current.isConnected) {
+        hide();
+      } else if (tipEl.textContent !== next) {
+        tipEl.textContent = next;
+        positionTip(tipEl, current);
+      }
+    });
+    textObserver.observe(el, { attributes: true, attributeFilter: ['data-tip'] });
   };
 
   const onOver = (e: Event): void => {

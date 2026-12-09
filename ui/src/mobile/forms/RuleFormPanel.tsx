@@ -47,7 +47,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 删除腿的错误由本面板接住并落 notice —— `useRuleDelete` 明确把错误抛给调用点。
  */
 
-import { useMemo, useState, type ReactElement } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react';
 import { useRuleTestFold } from '@/hooks/use-rule-test';
 import { useTranslation } from 'react-i18next';
 import type { Rule, RuleType } from '@/contracts/types';
@@ -75,7 +75,6 @@ import {
   offPoolSelectedOptions,
   selectedValueSet,
   setCondTypeAt,
-  parseConditionValues,
   formatConditionValues,
   toggleCondValueAt,
   type Cond,
@@ -89,6 +88,7 @@ import {
 } from '@/components/dialogs/rule-effect-state';
 import { submitRule } from '@/components/dialogs/rule-submit';
 import { toast } from '@/lib/error-handler';
+import { chosenRulePlacement, isRulePlacementChoice, rulePlacementAnchorOptions, rulePlacementOptions, type RulePlacementChoice } from '@/components/dialogs/rule-placement-options';
 import { NEW_PROFILE_CHOICE, networkProfileOptions } from '@/components/dialogs/network-profile-options';
 import { BUILTIN_NETENV_DHCP_ID } from '@/domain/network-profile';
 import { mobileReasonKey } from '../screens/rules/network-profile-copy';
@@ -98,10 +98,8 @@ import { useAppStore, useEffectiveConfig, useEffectiveRules, useEffectiveServers
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import {
-  CheckIcon,
   Choice,
   Fold,
-  SearchField,
   SelectSheetPanel,
   SelectSheetTrigger,
 } from '../screens/rules/Primitives';
@@ -110,14 +108,15 @@ import {
    而这一份早已在集合里（规则屏自己 import 它）⇒ 再 import 一次不改变集合，只保证
    「表单从任何入口打开时这套类都在」，不靠「规则屏一定先渲染过」这种时序巧合。 */
 import '../screens/rules/rules-screen.css';
+import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { FormGroup } from './FormGroup';
 import { FormSheet } from './FormSheet';
 import { MobileInfo } from '../MobileInfo';
 import { useMobileFormStore } from './form-store';
 
 /** 名称、匹配条件和执行效果共同定义一条规则；测试匹配是可选辅助操作。 */
-type Section = 'basic' | 'cond' | 'effect' | 'test';
-const REQUIRED_SECTIONS: readonly Section[] = ['basic', 'cond', 'effect'];
+type Section = 'basic' | 'effect' | 'test';
+const REQUIRED_SECTIONS: readonly Section[] = ['basic', 'effect'];
 
 /** 三个快速策略在目标出站里的值编码（`rule-submit.ts` 的反解协议，不是本地约定）。 */
 const TARGET_POLICY_VALUES = ['proxy', 'direct', 'block'] as const;
@@ -133,7 +132,7 @@ export function RuleFormPanel({
   preset?: RulePreset;
   initialPlane?: 'route' | 'dns';
 }): ReactElement {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tr = (key: string, vars?: Record<string, unknown>): string => t(key, vars ?? {}) as string;
   const open = useMobileFormStore((s) => s.open);
   const closeInstance = useMobileFormStore((s) => s.closeInstance);
@@ -164,14 +163,38 @@ export function RuleFormPanel({
     condition,
     draft: { t: condition.type, v: formatConditionValues(condition.type, condition.values) },
   })) : []);
-  const [conds, setConds] = useState<Cond[]>(() => baseConditions.length
-    ? baseConditions.map(({ draft }) => draft)
-    : [{ t: preset?.type ?? DEFAULT_RULE_TYPE, v: preset?.value ?? '' }]);
+  // UI 行 id 与规则类型、顺序和提交对象分离，换类型仍能回焦到原触发器。
+  const [conditionRows, setConditionRows] = useState(() => {
+    const drafts = baseConditions.length
+      ? baseConditions.map(({ draft }) => draft)
+      : [{ t: preset?.type ?? DEFAULT_RULE_TYPE, v: preset?.value ?? '' }];
+    return drafts.map((draft, id) => ({ id, draft }));
+  });
+  const nextConditionId = useRef(conditionRows.length);
+  const conds = useMemo(() => conditionRows.map(({ draft }) => draft), [conditionRows]);
   /** 多条件的合成方式。**默认 `or`** —— 契约、Rust 侧与两端详情卡三处同一个缺省。 */
   const [logic, setLogic] = useState<'and' | 'or'>(base?.combineMode === 'and' ? 'and' : 'or');
   const [name, setName] = useState(base?.remarks ?? preset?.value ?? '');
   /** 生效网络：'' = 任何网络（`networkProfileId` 缺省），同桌面 `RuleDialog`。 */
   const [networkProfileId, setNetworkProfileId] = useState(base?.networkProfileId ?? '');
+  const persistedPlacementOrder = plane === 'dns' ? config?.dnsRuleOrder : config?.routeRuleOrder;
+  const placementAnchorOptions = useMemo(() => isEdit ? [] : rulePlacementAnchorOptions(t, i18n.language, planeRules, persistedPlacementOrder).map(({value, label}) => ({id: value, label})), [t, i18n.language, planeRules, persistedPlacementOrder, isEdit]);
+  const [placementChoice, setPlacementChoice] = useState<RulePlacementChoice>('default');
+  const [placementAnchor, setPlacementAnchor] = useState('');
+  const placementMissing = placementChoice === 'before' && !placementAnchorOptions.some((item) => item.id === placementAnchor);
+  const [showPlacementError, setShowPlacementError] = useState(false);
+  const changePlacement = (value: string): void => {
+    if (!isRulePlacementChoice(value)) return;
+    setPlacementChoice(value);
+    if (value !== 'before') setPlacementAnchor('');
+    setShowPlacementError(false);
+    touch();
+  };
+  const changePlacementAnchor = (value: string): void => {
+    setPlacementAnchor(value);
+    setShowPlacementError(false);
+    touch();
+  };
   const [test, setTest] = useState('');
   const [errName, setErrName] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -179,8 +202,14 @@ export function RuleFormPanel({
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
   const [sections, setSections] = useState<ReadonlySet<Section>>(() => new Set(REQUIRED_SECTIONS));
   const scheduleReveal = useRevealAfterCommit();
-  /** 打开着的选择器面板（`type:<下标>` / `target` / `network-profile` / `dns-action` / `dns-fallback`）。 */
+  /** 打开着的选择器面板（`type:<行 id>` / `target` / `network-profile` / `dns-action` / `dns-fallback`）。 */
   const [sheet, setSheet] = useState<string | null>(null);
+  const placementModeTrigger = useRef<HTMLButtonElement>(null);
+  const hasPlacementAnchors = placementAnchorOptions.length > 0;
+  useLayoutEffect(() => {
+    if (sheet === 'placement-anchor' && !hasPlacementAnchors) setSheet(null);
+  }, [sheet, hasPlacementAnchors]);
+  const placementModes = rulePlacementOptions(t, placementAnchorOptions.length > 0 || placementChoice === 'before').map(({value, label}) => ({id: value, label}));
 
   const touch = (): void => setDirty(true);
   const toggleSection = (id: Section): void =>
@@ -192,7 +221,7 @@ export function RuleFormPanel({
     });
 
   const revealValidationSection = (section: 'basic' | 'cond'): void => {
-    setSections((previous) => new Set([...previous, section]));
+    if (section === 'basic') setSections((previous) => new Set([...previous, section]));
     scheduleReveal(() => {
       const key = `${instanceId}:rule:${section}`;
       const group = [...document.querySelectorAll<HTMLElement>('[data-form-group]')]
@@ -213,6 +242,13 @@ export function RuleFormPanel({
   const nodePlatform = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
   const pools = useRulePools(conds.filter(cond => isRuleTypePlatformSupported(cond.t, nodePlatform)), t);
 
+  const updateConditionDrafts = (update: (drafts: readonly Cond[]) => Cond[]): void => {
+    setConditionRows((rows) => {
+      const drafts = update(rows.map(({ draft }) => draft));
+      return rows.map((row, i) => drafts[i] === row.draft ? row : { ...row, draft: drafts[i] });
+    });
+  };
+
   /**
    * 切类型：值一律清空（`setCondTypeAt`），**并重建该类型的排序快照**。
    *
@@ -221,18 +257,18 @@ export function RuleFormPanel({
    * 跟着实时勾选态走的话，勾一个候选它就跳到顶部，列表在手指底下自己重排。
    */
   const setCondType = (index: number, next: RuleType): void => {
-    setConds((prev) => setCondTypeAt(prev, index, next));
+    updateConditionDrafts((prev) => setCondTypeAt(prev, index, next));
     pools.setPoolSnap((prev) => ({ ...prev, [next]: EMPTY_SNAP }));
     touch();
   };
 
   const setCondValue = (index: number, value: string): void => {
-    setConds((prev) => prev.map((c, i) => (i === index ? { ...c, v: value } : c)));
+    updateConditionDrafts((prev) => prev.map((c, i) => (i === index ? { ...c, v: value } : c)));
     touch();
   };
 
   const toggleCondValue = (index: number, value: string): void => {
-    setConds((prev) => toggleCondValueAt(prev, index, value));
+    updateConditionDrafts((prev) => toggleCondValueAt(prev, index, value));
     touch();
   };
 
@@ -241,11 +277,12 @@ export function RuleFormPanel({
 
   const addCond = (): void => {
     if (addableType === undefined) return;
-    setConds((prev) => [...prev, { t: addableType, v: '' }]);
+    const id = nextConditionId.current++;
+    setConditionRows((rows) => [...rows, { id, draft: { t: addableType, v: '' } }]);
     touch();
   };
   const removeCond = (index: number): void => {
-    setConds((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev));
+    setConditionRows((rows) => (rows.length > 1 ? rows.filter((_, i) => i !== index) : rows));
     touch();
   };
 
@@ -377,11 +414,20 @@ export function RuleFormPanel({
 
   /* ── 提交 / 删除 / 关闭 ─────────────────────────────────────────────── */
 
+  const submitTrigger = useRef<HTMLButtonElement | null>(null);
   const requestClose = (): void => {
     if (submitting) return;
     if (!dirty) {
       closeInstance(instanceId);
       return;
+    }
+    // Disabling Save during the write can leave focus on the document body.
+    // Give the discard layer an anchor inside this form, only if no other control owns focus.
+    const trigger = submitTrigger.current;
+    if (trigger?.isConnected && !trigger.disabled &&
+        !trigger.closest('[inert], [aria-hidden="true"]') &&
+        trigger.ownerDocument.activeElement === trigger.ownerDocument.body) {
+      trigger.focus({ preventScroll: true });
     }
     const confirmId = open({
       kind: 'confirm',
@@ -398,10 +444,17 @@ export function RuleFormPanel({
     });
   };
 
-  const beginSubmit = useInputRequest(JSON.stringify([conds, name, networkProfileId,
+  const beginSubmit = useInputRequest(JSON.stringify([conds, name, networkProfileId, placementChoice, placementAnchor,
     logic, target, dns]));
-  const submit = (): void => {
+  const submit = (event?: MouseEvent<HTMLButtonElement>): void => {
     if (submitting) return;
+    if (!isEdit && placementMissing) {
+      setShowPlacementError(true);
+      revealValidationSection('basic');
+      return;
+    }
+    const trigger = event?.currentTarget;
+    submitTrigger.current = trigger && trigger.ownerDocument.activeElement === trigger ? trigger : null;
     setNotice(undefined);
     const canAnnounce = configWriteFeedback();
     void submitRule({
@@ -417,12 +470,7 @@ export function RuleFormPanel({
       setErrName,
       onValidationError: revealValidationSection,
       networkProfileId,
-      /* 新建**带场景**的规则插到最前（spec §3.4-4）：序列由共享的 `orderWithNewRuleFirst` 算，
-         现序口径同规则列表（本平面 effective 规则 + 持久化顺序）。 */
-      planeOrder: {
-        ruleIds: planeRules.map((rule) => rule.id),
-        persistedOrder: (plane === 'dns' ? config?.dnsRuleOrder : config?.routeRuleOrder) ?? [],
-      },
+      placement: chosenRulePlacement(placementChoice, placementAnchor),
       logic,
       target,
       dnsAction: dns.dnsAction,
@@ -509,6 +557,7 @@ export function RuleFormPanel({
           </label>
           <input
             id="mrf-name"
+            data-book-editor-wide=""
             className="m-form-input"
             value={name}
             placeholder={tr('rules.namePh')}
@@ -520,6 +569,29 @@ export function RuleFormPanel({
           />
           {errName && <p className="m-form-err">{tr('rules.errName')}</p>}
         </div>
+        {!isEdit && (
+          <>
+            <div className="m-form-row" data-rule-placement>
+              <span className="m-form-label">{tr('rules.placement.title')}</span>
+              <SelectSheetTrigger label={tr('rules.placement.title')} options={placementModes}
+                value={placementChoice} open={sheet === 'placement'} onOpen={() => setSheet('placement')}
+                buttonRef={placementModeTrigger} />
+            </div>
+            {placementChoice === 'before' && (
+              <div className="m-form-row" data-rule-placement-anchor>
+                <span className="m-form-label">{tr('rules.placement.anchor')}</span>
+                {hasPlacementAnchors && (
+                  <SelectSheetTrigger label={tr('rules.placement.anchor')} options={placementAnchorOptions}
+                    value={placementAnchor} valueLabel={placementMissing ? tr('rules.placement.selectAnchor') : undefined}
+                    open={sheet === 'placement-anchor'} onOpen={() => setSheet('placement-anchor')} />
+                )}
+                {placementMissing && (showPlacementError || placementAnchor) && (
+                  <p className="m-form-err" role="alert">{tr(placementAnchor ? 'rules.placement.stale' : 'rules.placement.selectAnchor')}</p>
+                )}
+              </div>
+            )}
+          </>
+        )}
         {/* 生效网络与名称同属规则的基本属性。 */}
         <div className="m-form-row">
           <MobileInfo
@@ -538,18 +610,14 @@ export function RuleFormPanel({
         </div>
       </FormGroup>
 
-      <FormGroup
-        title={tr('rules.conditions')}
-        groupId={`${instanceId}:rule:cond`}
-        open={sections.has('cond')}
-        onToggle={() => toggleSection('cond')}
-      >
+      <FormGroup title={tr('rules.conditions')} groupId={`${instanceId}:rule:cond`}>
         {/* 多条件的合成方式。单条件时整块不渲染 —— 一条条件谈不上「全部满足」。 */}
         {conds.length > 1 && (
           <div className="m-form-row">
             <span className="m-form-label">{tr('rules.combineMode')}</span>
             <Choice
               label={tr('rules.combineMode')}
+              appearance="ink"
               active={logic}
               onSelect={(next) => {
                 setLogic(next);
@@ -563,12 +631,12 @@ export function RuleFormPanel({
           </div>
         )}
 
-        {conds.map((cond, index) => (
+        {conditionRows.map(({ id, draft: cond }, index) => (
           <CondEditor
-            key={`${cond.t}-${index}`}
+            key={id}
             t={tr}
             cond={cond}
-            index={index}
+            rowId={id}
             supported={isRuleTypePlatformSupported(cond.t, nodePlatform)}
             canRemove={conds.length > 1}
             typeGroups={typeGroups(cond.t)}
@@ -739,6 +807,17 @@ export function RuleFormPanel({
       )}
 
       {/* 选择器面板一律渲染在表单体内、按 `sheet` 开合（单点持有：同屏两个面板同时开是误触面）。 */}
+      {!isEdit && (
+        <>
+          <SelectSheetPanel label={tr('rules.placement.title')} options={placementModes}
+            value={placementChoice} open={sheet === 'placement'} onClose={() => setSheet(null)}
+            onSelect={(value) => { changePlacement(value); setSheet(null); }} closeLabel={tr('common.close')} />
+          <SelectSheetPanel label={tr('rules.placement.anchor')} options={placementAnchorOptions}
+            value={placementAnchor} open={sheet === 'placement-anchor' && hasPlacementAnchors}
+            fallbackRef={placementModeTrigger} onClose={() => setSheet(null)}
+            onSelect={(value) => { changePlacementAnchor(value); setSheet(null); }} closeLabel={tr('common.close')} />
+        </>
+      )}
       <SelectSheetPanel
         label={tr('rules.networkProfile.ruleField')}
         /* 置灰那一项只有「场景已删除」（当前值指向一个不在了的场景）—— 点不动的理由写成可见文字。 */
@@ -813,6 +892,18 @@ export function RuleFormPanel({
   );
 }
 
+function RuleCandidateSearch({ query, onChange, label }: {
+  query: string;
+  onChange: (query: string) => void;
+  label: string;
+}) {
+  const search = useMobileToolbarSearch(query, onChange);
+  return <>
+    <MobileToolbarSearchToggle search={search} label={label} className="rule-candidate-search" />
+    <MobileToolbarSearchField search={search} label={label} />
+  </>;
+}
+
 /**
  * 一条匹配条件的编辑器。
  *
@@ -823,7 +914,7 @@ export function RuleFormPanel({
 function CondEditor({
   t,
   cond,
-  index,
+  rowId,
   canRemove,
   supported,
   typeGroups,
@@ -837,7 +928,7 @@ function CondEditor({
 }: {
   t: (key: string, vars?: Record<string, unknown>) => string;
   cond: Cond;
-  index: number;
+  rowId: number;
   canRemove: boolean;
   supported: boolean;
   typeGroups: CselGroup[];
@@ -852,10 +943,10 @@ function CondEditor({
   const desc = RULE_TYPES[cond.t];
   const src = desc.source;
   const isResRef = src.kind === 'pool' && src.addressing === 'res-id';
-  const sheetId = `type:${index}`;
+  const sheetId = `type:${rowId}`;
 
   const query = pools.poolQuery[cond.t] ?? '';
-  const group = pools.poolGroup[cond.t] ?? 'all';
+  const requestedGroup = pools.poolGroup[cond.t] ?? 'all';
   const onlySel = pools.poolOnlySel[cond.t] === true;
   const phase = src.kind === 'pool' ? pools.poolPhase(src.pool) : null;
   const poolLoading = phase?.loading === true;
@@ -865,10 +956,8 @@ function CondEditor({
   const all = supported && src.kind === 'pool' ? (pools.poolOptions.get(cond.t) ?? []) : null;
   const matched = all ? matchRuleValueOptions(all, query) : null;
   const selected = selectedValueSet(cond.v);
-  const groupsPresent =
-    all && src.kind === 'pool' && src.groupBy !== null
-      ? (['builtin', 'external'] as const).filter((g) => all.some((o) => o.group === g))
-      : [];
+  const groupByOrigin = all !== null && src.kind === 'pool' && src.groupBy === 'origin';
+  const group = groupByOrigin ? requestedGroup : 'all';
   /* 加载中一律不判「池外已选」：那一刻池是空的，会把**每一个**已选值都标成「本地没有」。 */
   const offHint = poolFailed
     ? 'rules.candidatesFailed'
@@ -877,7 +966,7 @@ function CondEditor({
       : 'rules.candidateNotLocal';
   const offPool = all && !poolLoading ? offPoolSelectedOptions(cond.v, all, t(offHint)) : null;
   const grouped =
-    matched && groupsPresent.length > 1 && group !== 'all'
+    matched && group !== 'all'
       ? matched.filter((o) => o.group === group)
       : matched;
   const poolShown = grouped
@@ -885,17 +974,15 @@ function CondEditor({
       ? grouped.filter((o) => selected.has(o.value.toLowerCase()))
       : grouped
     : null;
-  /* 池外已选恒排最前、且不受分类切换影响 —— 它们是「你选了但这里没有」，藏起来等于让用户
-     以为自己没选过。 */
+  // Entries without a known source stay visible in All, not in either source filter.
   const shownOpts = poolShown
-    ? [...(offPool ? matchRuleValueOptions(offPool, query) : []), ...poolShown]
+    ? [...(group === 'all' && offPool ? matchRuleValueOptions(offPool, query) : []), ...poolShown]
     : null;
   const emptyText = pools.poolEmptyText(poolLoading, poolFailed, shownOpts?.length ?? 0);
   const rsMissing = isResRef ? pools.ruleSetMissing(cond.v) : [];
   const rsPick = isResRef ? ruleSetPickState(pools.resItems, query) : 'ok';
 
   const typeLabel = t(ruleTypeNameKey(cond.t));
-  const valueCount = parseConditionValues(cond.t, cond.v).length;
 
   return (
     <section className="m-form-group">
@@ -914,56 +1001,55 @@ function CondEditor({
 
       {shownOpts !== null && (
         <>
-          <SearchField
-            value={query}
-            onChange={(next) => pools.setPoolQuery((prev) => ({ ...prev, [cond.t]: next }))}
-            placeholder={t('common.search')}
-            clearLabel={t('common.close')}
-          />
-          {/* 来源筛选只在**两组都有货**时出现：只有一组时它是一颗恒等于「全部」的控件。 */}
-          {groupsPresent.length > 1 && (
-            <Choice
-              label={t('rules.candidateGroup')}
-              active={group}
-              onSelect={(next) => pools.setPoolGroup((prev) => ({ ...prev, [cond.t]: next }))}
-              items={[
-                { id: 'all' as const, label: t('common.all') },
-                { id: 'builtin' as const, label: t('resCatalog.builtin') },
-                { id: 'external' as const, label: t('resCatalog.external') },
-              ]}
-            />
-          )}
-          <button
-            type="button"
-            className={onlySel ? 'm-form-btn primary' : 'm-form-btn'}
-            aria-pressed={onlySel}
-            onClick={() => pools.setPoolOnlySel((prev) => ({ ...prev, [cond.t]: !onlySel }))}
-          >
-            {t('rules.candidateSelected', { n: selected.size })}
-          </button>
-          <div className="mr-sel-list" role="listbox" aria-label={typeLabel} aria-multiselectable>
-            {shownOpts.length === 0 ? (
-              <p className="m-form-hint">{emptyText}</p>
-            ) : (
-              shownOpts.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className="mr-sel-opt"
-                  role="option"
-                  aria-selected={selected.has(option.value.toLowerCase())}
-                  onClick={() => onToggleValue(option.value)}
-                >
-                  <span className="mr-sel-opt-tx">
-                    <span>{option.label}</span>
-                    {option.hint != null && <span className="mr-sheet-item-sub">{option.hint}</span>}
-                  </span>
-                  <span className="mr-sel-ck" aria-hidden>
-                    <CheckIcon />
-                  </span>
-                </button>
-              ))
-            )}
+          <div className="m-rule-candidate-frame rule-candidate-surface">
+            <div className="m-rule-candidate-toolbar rule-candidate-toolbar">
+              {groupByOrigin && (
+                <Choice
+                  label={t('rules.candidateGroup')}
+                  appearance="ink"
+                  active={group}
+                  onSelect={(next) => pools.setPoolGroup((prev) => ({ ...prev, [cond.t]: next }))}
+                  items={[
+                    { id: 'all' as const, label: t('common.all') },
+                    { id: 'builtin' as const, label: t('resCatalog.builtin') },
+                    { id: 'external' as const, label: t('resCatalog.external') },
+                  ]}
+                />
+              )}
+              <RuleCandidateSearch key={cond.t} query={query} label={t('common.search')}
+                onChange={(next) => pools.setPoolQuery((prev) => ({ ...prev, [cond.t]: next }))} />
+              <button
+                type="button"
+                className="m-form-hint m-rule-only-selected"
+                aria-pressed={onlySel}
+                onClick={() => pools.setPoolOnlySel((prev) => ({ ...prev, [cond.t]: !onlySel }))}
+              >
+                <span className="mr-cnt">{t('rules.candidateSelected', { n: selected.size })}</span>
+              </button>
+            </div>
+            <div className="mr-sel-list m-rule-candidate-list" role="listbox" aria-label={typeLabel} aria-multiselectable>
+              {shownOpts.length === 0 ? (
+                <p className="m-form-hint">{emptyText}</p>
+              ) : (
+                shownOpts.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className="mr-sel-opt m-rule-candidate-chip"
+                    role="option"
+                    aria-selected={selected.has(option.value.toLowerCase())}
+                    data-off-pool={option.offPool || undefined}
+                    aria-description={!option.offPool ? option.hint : undefined}
+                    onClick={() => onToggleValue(option.value)}
+                  >
+                    <span className="m-rule-candidate-pill">
+                      <span>{option.label}</span>
+                      {option.offPool && option.hint && <span className="mr-sheet-item-sub">{option.hint}</span>}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
           {isResRef && rsPick !== 'ok' && (
             <p className="m-form-hint">
@@ -981,7 +1067,7 @@ function CondEditor({
       {!supported ? (
         <p className="m-form-hint mono"><bdi>{cond.v}</bdi></p>
       ) : shownOpts !== null ? (
-        <Fold title={t('rules.manualInput')} count={valueCount}>
+        <Fold key={cond.t} title={t('rules.manualInput')}>
           <textarea
             className="m-form-input m-form-area mono"
             rows={3}

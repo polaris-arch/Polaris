@@ -1,4 +1,5 @@
 import { invoke, listen } from '../ipc-client';
+import type { RulePlacement } from '../../domain/rule-placement';
 import { IPC_CHANNELS } from '../../domain/ipc-channels';
 import type { Rule, RuleResourceDeleteResult, RuleResourceListItem, RuleResourceDownloadItem, RuleResourceDownloadResult, RuleResourceResetResult, RuleResourceProgress, RuleResourceCatalogResult } from '../../contracts/types';
 
@@ -13,8 +14,10 @@ export const rulesApi = {
   previewRegex(patterns: readonly string[], input: string): Promise<(boolean | null)[]> {
     return invoke(IPC_CHANNELS.RULES_PREVIEW_REGEX, { patterns, input });
   },
-  async add(rule: Omit<Rule, 'id'>, plane: 'route' | 'dns'): Promise<Rule> {
-    return invoke(IPC_CHANNELS.RULES_ADD, { rule, plane });
+  async add(
+    rule: Omit<Rule, 'id'> & { id?: string }, plane: 'route' | 'dns', placement?: RulePlacement,
+  ): Promise<Rule> {
+    return invoke(IPC_CHANNELS.RULES_ADD, { rule, plane, ...(placement ? { placement } : {}) });
   },
 
   async update(rule: Rule, plane: 'route' | 'dns', expectedRule?: Rule | null): Promise<void> {

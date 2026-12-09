@@ -345,7 +345,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
       )}
       onClose={requestClose}
       closeDisabled={localImportCloseLocked(importing)}
-      className="entry-form-dlg"
+      className="entry-form-dlg form-dialog-material"
       icon={
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
           <path d="M12 3v11M8 10l4 4 4-4M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" />

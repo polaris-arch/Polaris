@@ -13,7 +13,7 @@ import type {
 } from '@/contracts/types';
 import { toast } from '@/lib/error-handler';
 import { useConfirmTwice } from '@/lib/confirm-twice';
-import { Csel } from '@/components/dialogs/Csel';
+import { Csel, type CselGroup } from '@/components/dialogs/Csel';
 import { InfoIcon } from '@/components/InfoIcon';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import {
@@ -55,6 +55,17 @@ export {
 
 function viewError(t: (key: string) => string) {
   return <div className="stub"><p>{t('common.configLoadFail')}</p></div>;
+}
+
+/** Use the saved choice kind, never the translated label or a shifting group position. */
+function collapsibleDnsPolicyGroups(groups: readonly CselGroup[], selected: string) {
+  const options = groups.map((group) => {
+    const kind = group.options[0]?.value.split(':', 1)[0];
+    const id = kind === 'group' || kind === 'server' || kind === 'hosts' ? kind : 'response';
+    return { ...group, id };
+  });
+  const current = options.find((group) => group.options.some((option) => option.value === selected));
+  return { options, openGroupIds: new Set(current ? [current.id] : []) };
 }
 
 export function DnsPolicyWorkspace({ view }: { view: DnsWorkspaceView }) {
@@ -190,37 +201,35 @@ export function DnsPolicyWorkspace({ view }: { view: DnsWorkspaceView }) {
 
   if (view === 'rules') {
     const defaultRuleTitle = t('settings.dns.defaultUnmatched');
+    const fallbackRuleTitle = t('settings.dns.realQueryFallback');
+    const heading = (title: string, tip: string) => (
+      <div>
+        <div className="card-h dns-rule-stage-title">
+          <span>{title}</span>
+          <InfoIcon tip={tip} triggerLabel={t('common.viewDetails', { title })} />
+        </div>
+      </div>
+    );
     return (
       <section className="card policy-default-policy" aria-label={t('settings.dns.defaults')}>
         <div className="policy-default-row">
-          <div>
-            <div className="card-h dns-rule-stage-title">
-              <span>{defaultRuleTitle}</span>
-              <InfoIcon
-                tip={`${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.defaultLast')}`}
-                triggerLabel={t('common.viewDetails', { title: defaultRuleTitle })}
-              />
-            </div>
-          </div>
+          {heading(defaultRuleTitle, `${t('settings.dns.builtinTag')} · ${t('rules.dnsWorkspace.defaultLast')}`)}
           <Csel
             value={defaultActionValue}
             onChange={setDefaultAction}
-            options={defaultActionGroups}
+            {...collapsibleDnsPolicyGroups(defaultActionGroups, defaultActionValue)}
             ariaLabel={defaultRuleTitle}
             className="policy-default-action"
           />
         </div>
         {defaultActionValue === 'fakeIp' && (
-          <div className="policy-default-detail">
-            <div className="sr-title">
-              <span>{t('settings.dns.realQueryFallback')}</span>
-              <InfoIcon tip={t('settings.dns.realQueryFallbackHint')} />
-            </div>
+          <div className="policy-default-row policy-default-detail">
+            {heading(fallbackRuleTitle, t('settings.dns.realQueryFallbackHint'))}
             <Csel
               value={realQueryFallbackValue}
               onChange={setRealQueryFallback}
-              options={realQueryFallbackGroups}
-              ariaLabel={t('settings.dns.realQueryFallback')}
+              {...collapsibleDnsPolicyGroups(realQueryFallbackGroups, realQueryFallbackValue)}
+              ariaLabel={fallbackRuleTitle}
               className="policy-default-action"
             />
           </div>
@@ -249,7 +258,7 @@ export function DnsPolicyWorkspace({ view }: { view: DnsWorkspaceView }) {
             const builtin = isProtectedDnsServer(server.id);
             const referenceCount = dnsServerReferences(loadedConfig, server.id).length;
             return (
-              <article key={server.id} className="card dns-resource-card">
+              <article key={server.id} className="card dns-resource-card neutral-action-material">
                 <div className="dns-resource-summary">
                   <span className="dns-resource-title">{dnsServerName(server)}</span>
                   <span className="dns-resource-meta">
@@ -303,7 +312,7 @@ export function DnsPolicyWorkspace({ view }: { view: DnsWorkspaceView }) {
           )));
           const referenceCount = dnsGroupReferences(loadedConfig, group.id).length;
           return (
-          <article key={group.id} className="card dns-resource-card">
+          <article key={group.id} className="card dns-resource-card neutral-action-material">
             <div className="dns-resource-summary">
               <span className="dns-resource-title">{group.name}</span>
               <span className="dns-resource-meta">

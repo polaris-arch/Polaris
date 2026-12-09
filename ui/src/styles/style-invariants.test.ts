@@ -453,15 +453,15 @@ describe('拓扑 tooltip 的位置由 JS 独占：prototype 的 transform 必须
   });
 });
 
-describe('三处节点选择器的视觉统一：取值必须在同一条规则里，漏一处即红', () => {
+describe('节点菜单和共享 Csel 的选中态边界', () => {
   /**
    * 守的根因：「同一件事在三处各说一套」这类不一致，**纯逻辑单测永远抓不到** —— 三个组件各自
    * 全绿，视觉照样分叉。而它复发的具体形态是可预测的：有人为其中一处调选中色/组头字号，
    * 顺手只改那一处的选择器。
    *
    * 因此本门钉的是**结构**而非像素：
-   *   ① 选中态的三份取值必须落在**同一条 CSS 规则**（选择器列表里同时出现三个行类）——
-   *      拆开成三条、或只在其中一条上改值，本门立刻红；具体是 flow-weak 还是别的颜色不钉。
+   *   ① 首页/托盘节点菜单继续共享选中规则。p107 的表单下拉用同一个 Csel 菜单规则，
+   *      以 aria-selected 区分真实选中和键盘焦点，不引入页面专属变体。
    *   ② 三个组件都必须真的**发出 `on` 这个类**（CSS 有规则但 JSX 不发 = 死规则，视觉照旧不一致）。
    *   ③ 三处节点行都必须真的画国旗（前置图标那一轴的落点）。
    *   ④ `.csel-ico` 的 position/transform 复位（prototype `.sel svg{position:absolute}` 泄漏的
@@ -469,7 +469,7 @@ describe('三处节点选择器的视觉统一：取值必须在同一条规则�
    *   ⑤ 托盘组头的 uppercase 复位 + 特异性压得过 tray-overlay.css。
    *
    * 变异靶（逐条实跑过，见交付说明）：
-   *   · 把统一规则的选择器列表里 `.tray-menu .tray-i.on` 那行删掉（= 只改主窗两处）→ ① 红；
+   *   · 把统一规则的选择器列表里 `.tray-menu .tray-i.on` 那行删掉（= 漏掉托盘）→ ① 红；
    *   · 把 `TrayMenu.tsx` 里 `' on'` 拼接去掉（= CSS 改了组件没改）→ ② 红；
    *   · 把 `RuleDialog.tsx` 的 `FlagImg` 去掉（= 只给托盘补国旗）→ ③ 红；
    *   · 把 `.csel-ico` 复位删掉 → ④ 红；把托盘组头那条 `text-transform:none` 删掉 → ⑤ 红。
@@ -483,8 +483,8 @@ describe('三处节点选择器的视觉统一：取值必须在同一条规则�
   const rules = (css: string) =>
     [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
 
-  /** 三处的「节点行 / 选项行」类名 —— 统一态下它们必须共享同一条选中态规则。 */
-  const ROW_ON = ['.nm-item.on', '.csel-opt.on', '.tray-i.on'] as const;
+  /** 首页和托盘节点菜单的节点行仍共享选中规则。 */
+  const ROW_ON = ['.nm-item.on', '.tray-i.on'] as const;
 
   /** 参与统一的三个组件（去注释后断言，本仓注释习惯逐字引用被改掉的旧形态）。 */
   const CONSUMERS = [
@@ -495,16 +495,16 @@ describe('三处节点选择器的视觉统一：取值必须在同一条规则�
   ] as const;
   const consumers = CONSUMERS.map((rel) => ({ rel, src: stripComments(read(rel)) }));
 
-  it('① 选中态三处共享同一条规则（拆开或漏改任一处即红）', () => {
+  it('① 首页与托盘节点菜单共享选中态', () => {
     const unified = rules(indexCss).filter((r) => r.sel.includes(ROW_ON[0]));
     expect(unified.length, '覆盖层里找不到 .nm-item.on 的规则 —— 统一段被删了').toBeGreaterThan(0);
-    // 三个行类必须出现在**同一条**规则的选择器列表里：那是「不可能只改一处」的唯一结构保证。
+    // 节点行仍出现在同一条规则的选择器列表，表单选项另按 Csel 语义。
     const shared = unified.find((r) => ROW_ON.every((cls) => r.sel.includes(cls)));
     expect(
       shared,
       `选中态取值没有落在同一条规则里（缺：${ROW_ON.filter(
         (c) => !unified.some((r) => r.sel.includes(c))
-      ).join(' / ')}）—— 三处会各自演进`
+      ).join(' / ')}）—— 节点菜单会各自演进`
     ).toBeDefined();
   });
 
@@ -517,11 +517,35 @@ describe('三处节点选择器的视觉统一：取值必须在同一条规则�
   });
 
   it('① hover/active 不得把选中态盖掉：复合选择器必须显式列出', () => {
-    // `.csel-opt:hover`/`.nm-item.active` 与 `.csel-opt.on` 同为两个类档 ⇒ 只靠源序取胜太脆
+    // `.nm-item:hover`/`.nm-item.active` 与 `.nm-item.on` 同为两个类档 ⇒ 只靠源序取胜太脆
     // （@import 顺序一变、或有人把本段挪到前面，选中行鼠标一扫就「掉色」成普通 hover）。
     const sel = rules(indexCss).find((r) => ROW_ON.every((c) => r.sel.includes(c)))!.sel;
     expect(sel, '缺 .on:hover 腿 —— 鼠标扫过选中行会掉色').toMatch(/\.on:hover/);
-    expect(sel, '缺 .on.active 腿 —— csel 打开时键盘高亮会盖掉选中态').toMatch(/\.on\.active/);
+    expect(sel, '缺 .on.active 腿 —— 键盘高亮会盖掉节点菜单的选中态').toMatch(/\.on\.active/);
+  });
+
+  it('p107：共享 Csel 区分选中和键盘焦点，复用深浅色材质且保留危险项例外', () => {
+    const cssRules = rules(indexCss);
+    const current = cssRules.find((r) => r.sel === '.csel-menu .csel-opt[aria-selected=true]:not(.danger)');
+    const focus = cssRules.find((r) => r.sel === '.csel-menu .csel-opt[aria-selected=false]:not([aria-disabled=true],.danger).active');
+    const check = cssRules.find((r) => r.sel === '.csel-menu .csel-opt[aria-selected=true]:not(.danger) > .csel-ck');
+    expect(current?.body).toContain('var(--material-option-selected)');
+    expect(current?.body).toContain('hsl(var(--fg))');
+    expect(focus?.body).toContain('var(--menu-option-focus)');
+    expect(check?.body).toContain('hsl(var(--flow-hi))');
+    const material = stripComments(read('./materials.css'));
+    expect(material).toContain('--material-option-selected: color-mix(in srgb,var(--material-card),hsl(var(--flow)) 15%)');
+    expect(material.match(/--material-option-selected: color-mix\(in srgb,var\(--material-float\),hsl\(var\(--flow-hi\)\) 24%\)/g)).toHaveLength(2);
+    expect(read('../mobile/redesign.css')).toContain('background-color:var(--material-option-selected)');
+  });
+
+  it('P140 应用策略菜单复用选中、普通 hover、分组线，不覆盖阻断语义', () => {
+    const cssRules = rules(indexCss);
+    const current = cssRules.find((r) => r.sel === '#s-apppolicy .mini-menu .mi:has(> .mk-ck)');
+    const divider = cssRules.find((r) => r.sel === '.mini-menu .mm-sep, .node-menu .mm-sep');
+    expect(current?.body).toContain('var(--material-option-selected)');
+    expect(indexCss).toMatch(/@media \(hover:hover\)\s*\{\s*#s-apppolicy \.mini-menu \.mi:not\(\.danger,\.act-block-txt\):not\(:has\(> \.mk-ck\)\):hover\s*\{\s*background-color:var\(--menu-option-focus\)/);
+    expect(divider?.body).toContain('var(--divider-group)');
   });
 
   it('② 三处的 `on` 类都真的发得出来（CSS 有规则、组件不发 = 死规则）', () => {
@@ -655,6 +679,7 @@ describe('「阻断」配色两轴：动作标签轴恒 --err 且常驻，流量
    */
   const axisBranches = (sel: string) =>
     sel
+      .replace(/:not\([^()]*\)/g, '') // An explicitly excluded action is not styled by the rule.
       .split(',')
       .map((s) => s.trim())
       .filter((s) => BLOCK_SELECTOR_MARKERS.some((m) => s.includes(m)) && !s.includes('.on'));
@@ -993,8 +1018,12 @@ describe('主题两档同步：tokens 四块键集对等 + 主题条件规则必
     parts.push(css.slice(last));
     return parts.join('');
   };
-  const flatRules = (css: string) =>
-    [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  // Extract declarations, not the enclosing conditional block's first brace.
+  const flatRules = flat;
+  it('在特性守卫内也能读到首条真实主题规则', () => {
+    const css = '@supports (color: red) { :root[data-theme="dark"] .card { color: red; } }';
+    expect(flatRules(css)).toEqual([{ sel: ':root[data-theme="dark"] .card', body: ' color: red; ' }]);
+  });
   /** 声明体 → `--x` → 归一化取值。 */
   const varsOf = (body: string) =>
     new Map(

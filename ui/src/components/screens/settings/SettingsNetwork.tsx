@@ -334,7 +334,7 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
   }
 
   return (
-    <section className="screen" data-sec="network">
+    <section className="screen neutral-action-material" data-sec="network">
       <Phead title={t('settings.nav.network')} sub={t('settings.network.pageSub')} />
 
       <SetBlock header={t('settings.network.interfaceBlock')}>
@@ -669,42 +669,43 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
                 style={{ flex: 1, minWidth: 0 }}
                 aria-label={t('settings.network.mgmtSecret')}
               />
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => setShowSecret((s) => !s)}
                 aria-label={showSecret ? t('common.hideSecret') : t('common.showSecret')}
-                className="icon-btn"
                 data-tip={t('settings.network.secretToggleTip')}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
                   <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
                   <circle cx="12" cy="12" r="3" />
                 </svg>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => void copyText(secret)}
                 aria-label={t('settings.network.copySecret')}
-                className="icon-btn"
                 data-tip={t('common.copy')}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
                   <rect x="9" y="9" width="11" height="11" rx="2" />
                   <path d="M5 15V5a2 2 0 012-2h10" />
                 </svg>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => void update({ clashApiSecret: generateSecret() })}
                 aria-label={t('settings.network.secretRegenerateTip')}
-                className="icon-btn"
-                data-tip={t('settings.network.secretRegenerateTip')}
+                aria-description={t('settings.network.secretRegenerateDetails')}
+                data-tip={t('settings.network.secretRegenerateDetails')}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
                   <path d="M4 4v6h6M20 20v-6h-6" />
                   <path d="M4 10a8 8 0 0114-3M20 14a8 8 0 01-14 3" />
                 </svg>
-              </button>
+              </Button>
             </SetRow>
             {/* `open_singbox_dashboard`（commands/misc.rs:258-327）**是真实现**：真建
                 `WebviewWindow`（单例，已存在则 focus）加载核 serve 的 `/dashboard/`，经
@@ -735,7 +736,13 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
                     交给用户，供外部面板（yacd / metacubexd 等）或 curl 直连本机 clash_api。
                     两行的标签刻意**不走 i18n**：`API` / `Secret` 是外部面板输入框上的原文字段名，
                     翻译过去反而对不上（同 settings-logic.ts 里终端命令分组标签不翻译的理由）。 */}
-                <Button variant="ghost" size="sm" onClick={() => void copyDashboardConnection()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void copyDashboardConnection()}
+                  aria-description={t('settings.network.copyDashboardConnectionDetails')}
+                  data-tip={t('settings.network.copyDashboardConnectionDetails')}
+                >
                   <CopyIcon width={14} />
                   <span>{t('settings.network.copyDashboardConnection')}</span>
                 </Button>

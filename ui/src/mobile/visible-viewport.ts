@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
+import { revealFocusedFormField } from './ios-layout';
 
 const PROPERTIES = ['--m-vv-height', '--m-vv-width', '--m-vv-top', '--m-vv-left', '--m-vv-occluded-bottom'] as const;
 
-/** IME can resize only the visual viewport. Publish geometry once, without touching focus or state. */
+/** IME can resize only the visual viewport. Publish geometry once, without changing focus or draft state. */
 export function installMobileVisibleViewport(win: Window, root: HTMLElement): () => void {
   if (root.dataset?.mobileOs === 'ios') return () => {};
   const viewport = win.visualViewport;
@@ -18,6 +19,13 @@ export function installMobileVisibleViewport(win: Window, root: HTMLElement): ()
       else root.style.removeProperty(name);
     }
   };
+  const android = root.dataset?.mobileOs === 'android';
+  let previousHeight = viewport.height;
+  let frame = 0;
+  const cancelReveal = (): void => {
+    if (frame) win.cancelAnimationFrame(frame);
+    frame = 0;
+  };
   const publish = (): void => {
     const { height, width, offsetTop, offsetLeft, scale } = viewport;
     if (
@@ -25,6 +33,7 @@ export function installMobileVisibleViewport(win: Window, root: HTMLElement): ()
       height <= 0 || width <= 0 || Math.abs(scale - 1) > 0.01
     ) {
       // Pinch zoom keeps the original layout; CSS percentages remain the fallback.
+      cancelReveal();
       restore();
       return;
     }
@@ -36,10 +45,28 @@ export function installMobileVisibleViewport(win: Window, root: HTMLElement): ()
       ? win.innerHeight : visibleTop + height;
     const occludedBottom = Math.max(0, layoutBottom - (visibleTop + height));
     const values = [height, width, visibleTop, Math.max(0, offsetLeft), occludedBottom];
+    let changed = false;
     PROPERTIES.forEach((name, index) => {
       const value = `${values[index]}px`;
-      if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
+      if (root.style.getPropertyValue(name) === value) return;
+      root.style.setProperty(name, value);
+      changed = true;
     });
+    const shrinking = height < previousHeight - 1;
+    previousHeight = height;
+    if (!changed) return;
+    cancelReveal();
+    const focused = android ? win.document.activeElement : null;
+    if (focused?.closest('.m-form-body') && (occludedBottom > 1 || shrinking)) {
+      // Fold/sheet placement also coalesces their writes in a viewport frame.
+      // Read the resulting scrollport in the next frame, not its old height.
+      frame = win.requestAnimationFrame(() => {
+        frame = win.requestAnimationFrame(() => {
+          frame = 0;
+          revealFocusedFormField(win, focused);
+        });
+      });
+    }
   };
   viewport.addEventListener('resize', publish);
   viewport.addEventListener('scroll', publish);
@@ -49,6 +76,7 @@ export function installMobileVisibleViewport(win: Window, root: HTMLElement): ()
     viewport.removeEventListener('resize', publish);
     viewport.removeEventListener('scroll', publish);
     win.removeEventListener('resize', publish);
+    cancelReveal();
     restore();
   };
 }

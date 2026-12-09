@@ -83,9 +83,9 @@ function AboutExternalAction({ url, children }: { url: string; children: ReactNo
   }
 
   return (
-    <button type="button" className="about-link" onClick={() => void open()}>
+    <Button variant="ghost" size="sm" onClick={() => void open()}>
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -154,7 +154,7 @@ export default function SettingsAbout() {
     <section className="screen" data-sec="about">
       <Phead title={t('settings.nav.about')} />
 
-      <div className="card about">
+      <div className="card about neutral-action-material">
         <div className="about-mk">
           <svg viewBox="-46 -46 92 92">
             <use href="#polarisStar" />

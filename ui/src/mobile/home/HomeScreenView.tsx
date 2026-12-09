@@ -1,3 +1,4 @@
+import { PlusIcon } from '@/components/Icons';
 import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { MobilePowerGlyph } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
@@ -5,15 +6,17 @@ import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
 import { RuleHitButton } from './RuleHitButton';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { useContext, useLayoutEffect, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useDismissableLayer } from '../back-stack';
+import { layoutHomeBook } from '../ios-layout';
 import { MobileInfo } from '../MobileInfo';
 import { MobileActionReasonButton } from '../MobileActionReasonButton';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { SheetHeading } from '../SheetHeading';
+import { reserveSheetFocusReturn } from '../sheet-trigger';
 import { useSheetFocus } from '../use-sheet-focus';
 import { TS_EXIT_SUMMARY_KEY } from '../ts-exit-help';
-import type { RuleAction } from '@/contracts/types';
 import { ruleSubjectForValue, ruleTypeNameKey } from '@/domain/rules';
 import type {
   AppendTargetVM,
@@ -21,6 +24,7 @@ import type {
   WriteControlId,
 } from './view-model';
 import { HOME_CARD_ORDER } from './view-model';
+import { HOME_LANE_CARDS, balanceHomeLanes, type HomeLaneCard, type HomeLaneHeights, type HomeLanePlan } from './home-lanes';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
@@ -60,22 +64,6 @@ function ActionGlyph(): ReactElement {
   );
 }
 
-/** 搜索框的清空叉（`home.clear`）。与本屏其余字形同源：code-rendered、描边 1.8、currentColor。 */
-function ClearGlyph(): ReactElement {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M5 5l14 14M19 5L5 19" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 /**
  * 忙态：**顶替字形**，标签原样保留（`quick-actions.md`「States」）。
@@ -235,8 +223,8 @@ function Card({
  *
  * # 为什么是「换视图」而不是「再叠一层弹层」
  *
- * 「新建」与「合并」各自要一整屏的输入。再叠一层就有两个背幕，系统返回键要按两次才回得到卡上，
- * 而 `Scrim` 的返回栈登记是**按背幕**算的（见它的头注）。故三个视图共用同一层弹层。
+ * 合并在当前弹层内切视图；新建先关闭命令层，再使用共用规则表单，
+ * 以免重复维护位置选择与保存流程。
  *
  * # 判据一条都不在这里
  *
@@ -251,7 +239,6 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
   useSheetFocus(panel, vm !== null, props.onCloseRuleSubject);
   if (vm === null) return null;
   const value = vm.subject.value;
-  const typeName = t(ruleTypeNameKey(vm.subject.type));
   /* 二级视图的头键是「返回上一层」而不是「关掉」。文案借规则屏那条通用词
      （`mobileRules.back` = 「返回」）—— 本仓已有两份同义的 `*.back`，不再造第三份。 */
   const secondary = props.ruleSubjectView !== 'menu';
@@ -263,15 +250,12 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
       <div ref={panel} className="h-sheet" role="dialog" aria-modal="true" aria-label={value} tabIndex={-1}>
         <div className="h-sheethead">
           <span className="h-sheettitle">
-            {props.ruleSubjectView === 'new'
-              ? t('rules.newTitle')
-              : props.ruleSubjectView === 'pick'
-                ? t('rules.pickTitle')
-                : value}
+            {props.ruleSubjectView === 'pick' ? t('rules.pickTitle') : value}
           </span>
           <button
             type="button"
             className="h-sheetclose"
+            data-mobile-close={action === 'close' ? '' : undefined}
             aria-label={actionLabel}
             data-ios-page-layer={pageLayer}
             data-ios-page-action={action}
@@ -286,7 +270,7 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
 
         {/* 已被一条**启用中**的规则覆盖：如实说出来，但**不禁用任何一颗动作** ——
             这份判断是客户端启发式，权威匹配在内核（`rule-append.ts` 逐字写着这一条）。 */}
-        {vm.coveringName !== null && (
+        {vm.coveringName !== null && props.ruleSubjectView !== 'pick' && (
           <p className="h-sheetnote">
             {t('rules.subjectAlreadyInRule', { value })}
             <span className="h-pill">{vm.coveringName}</span>
@@ -321,7 +305,7 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
               <button
                 type="button"
                 className="h-opt"
-                onClick={() => props.onRuleSubjectView('new')}
+                onClick={props.onOpenNewRule}
               >
                 {t('rules.addNew')}
               </button>
@@ -338,54 +322,8 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
           </ul>
         )}
 
-        {props.ruleSubjectView === 'new' && (
-          <>
-            <p className="h-sheetnote">{`${typeName}: ${value}`}</p>
-            {/* 动作三档。`radiogroup` 而不是三颗独立按钮：读屏要能说出「三选一，当前第几个」。 */}
-            <ul className="h-optlist" role="radiogroup" aria-label={t('rules.name')}>
-              {RULE_ACTION_ORDER.map((action) => (
-                <li key={action}>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={props.newRuleAction === action}
-                    /* `blk` = 动作标签轴恒 `--err` 且**常驻**（`style-invariants.test.ts` ⑧ 的两轴
-                       规矩）：点下去会断掉这个目的地的流量，危险度不该等到选中或悬停才显出来。 */
-                    className={`h-opt${props.newRuleAction === action ? ' cur' : ''}${
-                      action === 'block' ? ' blk' : ''
-                    }`}
-                    onClick={() => props.onNewRuleAction(action)}
-                  >
-                    {t(RULE_ACTION_KEY[action])}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {/* 备注留空 = 落盘那句默认备注（占位符显示的就是它本身，两处同源）。
-                备注在这条腿上是必填：规则列表标题无备注时回落成裸类型名，同类型的快速规则
-                会完全无法区分，而顺序直接决定命中优先级。 */}
-            <input
-              className="h-search"
-              type="text"
-              value={props.newRuleRemarks}
-              placeholder={props.ruleRemarksHint}
-              aria-label={t('rules.name')}
-              onChange={(e) => props.onNewRuleRemarks(e.currentTarget.value)}
-            />
-            <button
-              type="button"
-              className="h-sheetsubmit"
-              data-write-control="rule-add"
-              onClick={props.onCreateRule}
-            >
-              {t('common.confirm')}
-            </button>
-          </>
-        )}
-
         {props.ruleSubjectView === 'pick' && (
           <>
-            <p className="h-sheetnote">{t('rules.pickHint', { value, type: typeName })}</p>
             <div className="h-searchrow">
               <input
                 className="h-search"
@@ -395,19 +333,6 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
                 aria-label={t('rules.pickSearchPh')}
                 onChange={(e) => props.onAppendQuery(e.currentTarget.value)}
               />
-              {/* 清空键。桌面那颗挂在拓扑图的搜索框上（`home.clear`）；移动端首页里**真正需要
-                  在一个大集合里定位**的搜索框就是这一处（规则可以有几十条，主机 Top 只有 5 行），
-                  故这颗零件跟着它走。触屏上逐字删一串搜索词的代价远高于鼠标，少了它就是缺陷。 */}
-              {props.appendQuery !== '' && (
-                <button
-                  type="button"
-                  className="h-searchclear"
-                  aria-label={t('home.clear')}
-                  onClick={() => props.onAppendQuery('')}
-                >
-                  <ClearGlyph />
-                </button>
-              )}
             </div>
             {props.appendTargets.length === 0 ? (
               <p className="h-empty">
@@ -417,98 +342,67 @@ function RuleSubjectPanel(props: HomeScreenViewProps & { fromRanking: boolean })
               <ul className="h-optlist">
                 {props.appendTargets.map((row) => (
                   <AppendRow
-                    key={`${row.target.ruleId}#${row.target.condIndex}`}
+                    key={row.stableId ?? `${row.target.ruleId}#${row.target.condIndex}`}
                     row={row}
-                    subjectValue={value}
-                    subjectTypeName={typeName}
+                    busy={props.appendBusy === true}
                     t={t}
                     onPick={props.onAppendToRule}
                   />
                 ))}
               </ul>
             )}
+            <WriteError id="rule-add" errors={props.writeErrors} />
+            {props.appendReceipt && <span className="m-sr-only" role="status">{props.appendReceipt}</span>}
           </>
         )}
       </div>} />
   );
 }
 
-/**
- * 「合并进已有规则」列表里的一行。
- *
- * 置灰的三档（已包含 / AND 规则 / 值不适用）**各自带出路**，不用一句笼统的「不可追加」——
- * 逐字沿用桌面 `RulePickDialog` 的 `whyText`。「前面可能先命中」只是提示，**不禁用**：
- * 判据是客户端启发式，用户完全可以就是想把值加进后面那条。
- */
+/** An existing rule is quiet/read-only until its explicit Add control is activated. */
 function AppendRow({
-  row,
-  subjectValue,
-  subjectTypeName,
-  t,
-  onPick,
+  row, busy, t, onPick,
 }: {
   row: AppendTargetVM;
-  subjectValue: string;
-  subjectTypeName: string;
+  busy: boolean;
   t: HomeScreenViewProps['t'];
   onPick: HomeScreenViewProps['onAppendToRule'];
 }): ReactElement {
-  const { target } = row;
+  const { target, containsStatus } = row;
+  const id = useId();
   const identity = target.remarks || t(ruleTypeNameKey(target.ruleType));
-  const why =
-    target.block === 'andMode'
-      ? t('rules.pickWhyAnd')
-      : target.block === 'valueUnfit'
-        ? t('rules.pickWhyUnfit', { value: subjectValue, type: subjectTypeName })
-        : target.block === 'contains'
-          ? t('rules.subjectAlreadyInRule', { value: subjectValue })
-          : target.condIndex < 0
-            ? t('rules.pickNewCond', { type: t(ruleTypeNameKey(target.type)) })
-            : target.values.length > 0
-              ? `${t(ruleTypeNameKey(target.type))}: ${target.values.join(', ')}`
-              : t(ruleTypeNameKey(target.type));
+  const why = target.block === 'andMode' ? t('rules.pickWhyAnd')
+    : target.block === 'valueUnfit' ? t('mobileConnections.rules.cannotAppend')
+    : null;
   return (
-    <li>
-      <MobileActionReasonButton
-        className="h-opt col"
-        label={identity}
-        reason={target.block !== null ? why : undefined}
-        data-write-control="rule-add"
-        onClick={() => onPick(target)}
-      >
+    <li className="h-opt h-append-row" data-rule-result={containsStatus} tabIndex={-1}>
+      <div className="h-append-name">
         <span className="h-optname">
-          {identity}
+          <span id={id + '-name'}>{identity}</span>
           {!target.enabled && <span className="h-pill">{t('rules.pickDisabledTag')}</span>}
           {row.shadowed && <span className="h-pill warn">{t('rules.pickShadowTag')}</span>}
         </span>
-        {target.block === null && <span className="h-optwhy">{why}</span>}
-      </MobileActionReasonButton>
+        {why && <span className="h-optwhy">{why}</span>}
+      </div>
+      {containsStatus && <span className={containsStatus === 'staged' ? 'h-pill warn' : 'h-pill h-append-added'}>
+        {t(containsStatus === 'staged' ? 'home.stagedOnlyBadge' : 'rules.appendedBadge')}
+      </span>}
+      {target.block === null && !containsStatus && <button type="button" className="h-append-action" disabled={busy}
+        data-write-control="rule-add" aria-labelledby={`${id}-action ${id}-name`} onClick={(event) => {
+          event.currentTarget.closest<HTMLElement>('.h-append-row')?.focus({ preventScroll: true });
+          onPick(target);
+        }}><PlusIcon aria-hidden="true" /><span id={id + '-action'}>{t('common.add')}</span></button>}
     </li>
   );
 }
 
 /* ═══════════ 文案表（键 → 值都是既有 locale 键，不新造同义键）═══════════ */
 
-/**
- * 规则动作 → 标签键。**接线层也引它**（拼默认备注，与桌面 `ConnectionTopology#addSubjectRule`
- * 的 `home.ruleRemarks` 逐字同形）—— 两处各写一张表会让「界面上写着代理、备注里写着别的」
- * 这种对不上的形态无声出现。
- *
- * 代理 / 直连两档取桌面快速腿用的那两条键（`home.*`），阻断取规则列表的目标标签
- * （`rules.targetBlock`）—— 快速腿本来就没有阻断这一档，不新造同义键。
- *
- * 🔴 **放在本文件而不是 `view-model.ts`**：`styles/style-invariants.test.ts` ⑧ 的花名册按
- * 「哪些文件引用了『阻断』文案键」取材，它数的是**渲染点**（每一处都要按两轴定一档颜色）。
- * 把这张表放进契约文件，会让一个不渲染任何东西的 `.ts` 出现在那张花名册上。
- */
-export const RULE_ACTION_KEY: Readonly<Record<RuleAction, string>> = {
+/** Default remark for the two one-tap presets. */
+export const RULE_ACTION_KEY = {
   proxy: 'home.ruleProxy',
   direct: 'home.ruleDirect',
-  block: 'rules.targetBlock',
-};
-
-/** 「新建规则」视图里三档动作的呈现序（代理最常用，阻断最危险，故排末位）。 */
-export const RULE_ACTION_ORDER: readonly RuleAction[] = ['proxy', 'direct', 'block'];
+} as const;
 
 export const ROUTING_KEY = {
   smart: 'home.routingSmart',
@@ -558,27 +452,33 @@ function BreakdownMeta({ title, count, toggleClass, open, onOpen, t }: {
   return <span className="h-breakdown-meta">
     {count > 0 && <button type="button" className={'h-breakdown-all ' + toggleClass}
       aria-label={title + ' · ' + label} aria-haspopup="dialog" aria-expanded={open}
-      onClick={event => { event.currentTarget.focus(); onOpen(); }}>
+      onClick={event => { event.currentTarget.focus({ preventScroll: true }); onOpen(); }}>
       {label}
     </button>}
   </span>;
 }
 
-const outboundPercent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
-
-function OutboundLegend({ composition, windowBytes }: Omit<OutboundProps, 't'>): ReactElement {
+function OutboundLegend({ composition, windowBytes, percentFormat }: Omit<OutboundProps, 't'> & {
+  percentFormat: Intl.NumberFormat;
+}): ReactElement {
   return <ul className="h-legend">
     {composition.map(({ key, bytes }, index) => <li key={key}>
       <span className={'h-swatch ' + catClass(index)} aria-hidden="true" />
       <span className="h-legendname">{key}</span>
       <span className="h-legendval h-legendshare">
-        {outboundPercent.format(windowBytes > 0 ? bytes / windowBytes : 0)}
+        {percentFormat.format(windowBytes > 0 ? bytes / windowBytes : 0)}
       </span>
     </li>)}
   </ul>;
 }
 
 export function OutboundDistributionCard({ composition, windowBytes, t }: OutboundProps): ReactElement {
+  const { i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const percentFormat = useMemo(
+    () => new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 1 }),
+    [language],
+  );
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const title = t('connections.topOutboundsTitle');
@@ -600,14 +500,14 @@ export function OutboundDistributionCard({ composition, windowBytes, t }: Outbou
                 cx="28" cy="28" r="22" pathLength="100" strokeDasharray={percent + ' 100'} strokeDashoffset={-start} />;
             })}
           </svg>
-          <OutboundLegend composition={composition.slice(0, 3)} windowBytes={windowBytes} />
+          <OutboundLegend composition={composition.slice(0, 3)} windowBytes={windowBytes} percentFormat={percentFormat} />
         </div>
       )}
     </Card>
     {open && <Scrim onClose={close} label={t('common.close')} renderPanel={pageLayer =>
       <BreakdownSheet kind="outbounds" title={title} t={t} onClose={close} pageLayer={pageLayer}>
         {composition.length === 0 ? <p className="h-empty" role="status">{t('connections.noActive')}</p>
-          : <OutboundLegend composition={composition} windowBytes={windowBytes} />}
+          : <OutboundLegend composition={composition} windowBytes={windowBytes} percentFormat={percentFormat} />}
       </BreakdownSheet>} />}
   </>;
 }
@@ -638,7 +538,7 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
     <Card id="rule-hits" title={title} meta={<BreakdownMeta title={title}
       count={ruleHits.length} toggleClass="h-rulehits-all" open={open} onOpen={() => setOpen(true)} t={t} />}>
       {ruleHits.length === 0 ? <p className="h-empty">{t('connections.noActive')}</p> : (
-        <div ref={gridRef} className="h-rings" style={{ '--h-rule-preview-count': Math.min(fitCount, ruleHits.length) } as CSSProperties}>
+        <div ref={gridRef} className="h-rings">
           {ruleHits.slice(0, fitCount).map(hit => <RuleHitButton key={hit.key} hit={hit}
             connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}
         </div>
@@ -658,12 +558,34 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const [nativeRouting, setNativeRouting] = useState(false);
   const homeFlow = useRef<HTMLDivElement>(null);
   const [splitHome, setSplitHome] = useState(false);
+  const [lanePlan, setLanePlan] = useState<HomeLanePlan>();
+  const connected = props.connState === 'connected';
   useLayoutEffect(() => {
     const flow = homeFlow.current;
     if (!flow) return;
+    const root = document.documentElement;
+    // Native geometry can precede the first Home render. Seed it in this
+    // commit instead of briefly laying an equal-width grid over the hinge.
+    if (root.dataset.foldPosture === 'book') layoutHomeBook(flow, root);
     const measure = () => {
       const book = flow.dataset.homeBook;
-      const room = flow.clientWidth >= 34 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const width = flow.getBoundingClientRect().width;
+      const font = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const gap = parseFloat(getComputedStyle(flow).columnGap) || 0;
+      // P140 fits two 260px cards plus the real grid gap at the default text
+      // size. Keep the minimum proportional to text size for enlarged text.
+      const minLaneWidth = 16.25 * font;
+      const room = width >= 2 * minLaneWidth + gap;
+      if (!book && room) {
+        // P140 keeps both lane starts on whole CSS pixels. The second lane
+        // consumes the remainder, so the content edge stays fixed on resize.
+        const firstLane = `${Math.round((width - gap) / 2)}px`;
+        if (flow.style.getPropertyValue('--home-first-lane') !== firstLane) {
+          flow.style.setProperty('--home-first-lane', firstLane);
+        }
+      } else {
+        flow.style.removeProperty('--home-first-lane');
+      }
       setSplitHome(book ? book === 'split' : room);
     };
     measure();
@@ -673,10 +595,46 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     layout.observe(flow, { attributes: true, attributeFilter: ['data-home-book'] });
     return () => { resize.disconnect(); layout.disconnect(); };
   }, []);
+  // Measure existing cards at each available width before choosing a lane.
+  // Don't reparent a card while its dialog or a focused control is active.
+  useLayoutEffect(() => {
+    const flow = homeFlow.current;
+    if (!flow || !splitHome) return;
+    const lanes = [...flow.querySelectorAll<HTMLElement>(':scope > .h-home-lane')];
+    if (lanes.length !== 2) return;
+    const cards = HOME_LANE_CARDS.map(key => flow.querySelector<HTMLElement>(
+      key === 'current' ? '.h-control-panel' : `[data-home-card="${key}"]`,
+    ));
+    if (cards.some(card => !card)) return;
+    const concrete = cards as HTMLElement[];
+    const measure = () => {
+      if (flow.contains(document.activeElement) || flow.querySelector('[aria-modal="true"]:not([hidden])')) return;
+      const widths = lanes.map(lane => lane.getBoundingClientRect().width);
+      if (widths.some(width => width <= 0)) return;
+      const gap = parseFloat(getComputedStyle(lanes[0]).rowGap) || 0;
+      const heights = Object.fromEntries(concrete.map((card, index) => {
+        const previous = card.style.inlineSize;
+        const byLane = widths.map(width => {
+          card.style.inlineSize = `${width}px`;
+          return card.getBoundingClientRect().height;
+        });
+        card.style.inlineSize = previous;
+        return [HOME_LANE_CARDS[index], byLane];
+      })) as unknown as HomeLaneHeights;
+      const next = balanceHomeLanes(heights, connected, gap);
+      setLanePlan(existing => existing && HOME_LANE_CARDS.every(key => existing[key] === next[key]) ? existing : next);
+    };
+    let frame = 0;
+    const queue = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure(); }); };
+    const observer = new ResizeObserver(queue);
+    for (const target of [...lanes, ...concrete]) observer.observe(target);
+    flow.addEventListener('focusout', queue);
+    measure();
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); flow.removeEventListener('focusout', queue); };
+  }, [splitHome, connected, lanePlan]);
   const [checkingIosVpn, setCheckingIosVpn] = useState(false);
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
-  const connected = props.connState === 'connected';
   const showSystemVpn = props.core === 'stopped' || props.core === 'error';
   const iosSystemVpn = showSystemVpn ? props.iosSystemVpn : undefined;
   const systemVpn = showSystemVpn ? iosSystemVpn ?? props.systemVpn : undefined;
@@ -688,6 +646,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     : willDisconnect ? 'mobileHome.disconnect'
     : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect');
   const hasSystemVpn = props.iosSystemVpn !== undefined || props.systemVpn !== undefined;
+  const nodeLabel = props.node.kind === 'node' ? props.node : props.iosClosingNodeLabel;
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : mobileLatencyLevel(props.node.latencyMs);
@@ -703,7 +662,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const detail = props.unlock.find((s) => s.id === props.unlockDetailId) ?? null;
 
   const routingChoices = (
-    <div className="h-routing" role="group" aria-label={t('home.routingStrategy')}>
+    <div className={actionDock ? "h-routing floating-action-tiles" : "h-routing"} role="group" aria-label={t('home.routingStrategy')}>
       {(['smart', 'global', 'direct'] as const).map((v) => (
         <button
           type="button"
@@ -722,14 +681,31 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const trafficCard = (
     <Card id="traffic-chart" title={t('mobileHome.trafficChart')} meta={t('mobileHome.trafficWindow')}>
       <TrafficChart samples={props.samples} trafficWindow={props.trafficWindow} t={t} />
-      <div className="h-traffic-totals">
+      <div className="h-traffic-totals" role="group" aria-label={t('mobileHome.trafficSessionTotal')}>
         <span>{t('mobileHome.trafficSessionTotal')}</span>
-        <span className="h-rate dn">{t('mobileHome.trafficDownload')} {props.trafficTotals ? fmtBytes(props.trafficTotals.download) : '—'}</span>
-        <span className="h-rate up">{t('mobileHome.trafficUpload')} {props.trafficTotals ? fmtBytes(props.trafficTotals.upload) : '—'}</span>
+        <span className="h-traffic-total-item dn">
+          <span>{t('mobileHome.trafficDownload')}</span>
+          <strong>{fmtBytes(props.trafficTotals?.download, 'compact-total')}</strong>
+        </span>
+        <span className="h-traffic-total-item up">
+          <span>{t('mobileHome.trafficUpload')}</span>
+          <strong>{fmtBytes(props.trafficTotals?.upload, 'compact-total')}</strong>
+        </span>
       </div>
     </Card>
   );
-  const rankingCards = <><OutboundDistributionCard {...props} /><RuleHitsCard {...props} /></>;
+  const detailCards = {
+    'traffic-chart': trafficCard,
+    'traffic-composition': <OutboundDistributionCard {...props} />,
+    'rule-hits': <RuleHitsCard {...props} />,
+    'host-traffic-top': <HostTrafficCard {...props} />,
+  };
+  const detailKeys = HOME_LANE_CARDS.slice(2) as readonly (keyof typeof detailCards)[];
+  const defaultLane = (key: HomeLaneCard) =>
+    key === 'traffic-chart' || key === 'host-traffic-top' || !connected ? 1 : 0;
+  const laneContents = (lane: 0 | 1) => detailKeys
+    .filter(key => !splitHome || (lanePlan?.[key] ?? defaultLane(key)) === lane)
+    .map(key => <Fragment key={key}>{detailCards[key]}</Fragment>);
 
   return (
     <div className="h-screen" data-native-routing-sheet={nativeRouting || undefined}>
@@ -787,22 +763,22 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                 {/* `copy` = 这一格装的是静态 i18n 整句而不是节点名，几何规矩因此不同
                     （见 home.css `.h-nodename.copy`：整句换行，节点名才省略号）。 */}
                 <span
-                  className={`h-nodename${props.node.kind === 'node' ? '' : ' copy'}${
+                  className={`h-nodename${nodeLabel ? '' : ' copy'}${
                     props.node.kind === 'block' ? ' blk' : ''
                   }`}
                 >
-                  {props.node.kind === 'node'
-                    ? props.node.name
+                  {nodeLabel
+                    ? nodeLabel.name
                     : props.node.kind === 'direct'
                       ? t('home.routingDirect')
                       : props.node.kind === 'block'
                         ? t('home.routingBlock')
-                        : t(hasSystemVpn ? 'mobileHome.systemVpnExitUnknown' : props.node.pending ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
+                        : t(hasSystemVpn ? 'mobileHome.systemVpnExitUnknown' : props.node.kind === 'none' && props.node.pending ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
                 </span>
                 <span className="h-nodemeta">
-                  {props.node.kind === 'node' ? (
+                  {nodeLabel ? (
                     <>
-                      <span className="h-pill">{props.node.protocolLabel}</span>
+                      <span className="h-pill">{nodeLabel.protocolLabel}</span>
                     </>
                   ) : !hasSystemVpn && (
                     /* 直连 / 阻断 / 未选：**不渲染协议与旗**，换成如实的路由语义
@@ -1091,15 +1067,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                 </p>
             </UnlockDetailSheet>
           )}
-        {!splitHome && trafficCard}
-        {(!splitHome || connected) && rankingCards}
-        {!splitHome && <HostTrafficCard {...props} />}
+        {laneContents(0)}
         </div>
-        {splitHome && <div className="h-home-lane">
-          {trafficCard}
-          <HostTrafficCard {...props} />
-          {!connected && rankingCards}
-        </div>}
+        {splitHome && <div className="h-home-lane">{laneContents(1)}</div>}
       </div>
     </div>
   );
@@ -1110,13 +1080,14 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
   const search = useMobileToolbarSearch(hostQuery, props.onHostQuery);
   const [rankingOpen, setRankingOpen] = useState(false);
   const [returnHost, setReturnHost] = useState<string | null>(null);
+  const ruleOpener = useRef<HTMLButtonElement | null>(null);
   const more = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const rankingId = useId();
   const preview = hosts.slice(0, 5);
   const title = t('mobileHome.hostTrafficTitle');
   const noResults = hostQuery.trim() ? t('home.searchTopologyNoMatch') : t('connections.noActive');
-  const rankVisible = rankingOpen && props.ruleSubject === null;
+  const rankVisible = rankingOpen && props.ruleSubject === null && props.newRuleEditorOpen !== true;
   const closeRanking = () => {
     setRankingOpen(false);
     setReturnHost(null);
@@ -1145,6 +1116,7 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
             data-host-return={inRanking && returnHost === host.key ? true : undefined}
             onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true });
+              ruleOpener.current = event.currentTarget;
               if (inRanking) setReturnHost(host.key);
               props.onOpenRuleSubject?.(host.key);
             }}>
@@ -1158,8 +1130,7 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
     <Card id="host-traffic-top" title={title}
       meta={<MobileToolbarSearchToggle search={search} label={t('home.searchTopology')} className="h-host-search" />}
       headerSearch={<MobileToolbarSearchField search={search} label={t('home.searchTopology')}
-        inputProps={{ 'data-host-filter': 'query' }}
-        clearButtonProps={{ 'aria-label': t('home.clear'), 'data-host-filter': 'clear' }} />}>
+        inputProps={{ 'data-host-filter': 'query' }} />}>
       {hosts.length > 0 && <div className="h-host-meta">
         <span>{t('mobileHome.hostTrafficCount', { shown: preview.length, total: hostCount })} · {t('mobileHome.listedHostsTotal')} {fmtBytes(preview.reduce((sum, h) => sum + h.bytes, 0))}</span>
         {hosts.length > preview.length && <button ref={more} type="button" className="h-sheetclose"
@@ -1182,7 +1153,11 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
             </div>
           </div>} />
       </div>}
-      <RuleSubjectPanel {...props} fromRanking={rankingOpen} />
+      <RuleSubjectPanel {...props} fromRanking={rankingOpen} onOpenNewRule={() => {
+        const target = ruleOpener.current?.isConnected ? ruleOpener.current : more.current ?? search.triggerRef.current;
+        if (target) reserveSheetFocusReturn(target);
+        props.onOpenNewRule();
+      }} />
     </Card>
   );
 }

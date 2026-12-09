@@ -1,14 +1,22 @@
+import { reserveSheetFocusReturn } from '../../sheet-trigger';
 import { IosPageActions } from '../../IosPageActions';
-import type { ReactElement } from 'react';
-import { FloatingActions } from '@/shared/FloatingActions';
-import { NavSettingsIcon, ResetIcon } from '@/components/Icons';
+import { MobileInfo } from '../../MobileInfo';
+import type { RuleResourceAutoStatus } from '@/components/screens/settings/settings-logic';
+import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import { FloatingActions, FloatingActionDismiss } from '@/shared/FloatingActions';
+import { appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
+import type { ResourceRef } from '@/components/hover-cards/ResourceRefsHoverCard';
+import { NavSettingsIcon, ReferenceLinkIcon, ResetIcon, ResourceDockIcon } from '@/components/Icons';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeTextIso } from '@/lib/relative-time';
 import {
   ActionSheet,
   EmptyState,
   InlineError,
-  MoreIcon,
+  CloseIcon,
+  DeleteIcon,
+  GroupedReferenceDetails,
   ProgressBar,
   RefreshIcon,
   type SheetAction,
@@ -21,6 +29,7 @@ export interface ResourceRowModel {
   builtin: boolean;
   /** 由规则集反算的引用数（0 = 未引用）。内置资源恒 0，用「系统」变体表达。 */
   references: number;
+  refDetails?: ResourceRef[];
   /** 下载中的完成比（0–1）；不在下载中为 undefined。 */
   progress?: number;
   /** 上一次更新失败 ⇒ 主动作文案换成「立即重试」。 */
@@ -36,6 +45,7 @@ export interface ResourceRowModel {
 export interface ResourcesSegmentProps {
   t: (key: string, vars?: Record<string, unknown>) => string;
   source: ResourceSource;
+  sourceCounts: Readonly<Record<ResourceSource, number>>;
   onSourceChange: (next: ResourceSource) => void;
   loading: boolean;
   error: boolean;
@@ -52,25 +62,58 @@ export interface ResourcesSegmentProps {
   errorOf: (key: string) => string | undefined;
   /** 处于「再点一次即删」待定态的资源 id。 */
   deleteConfirmingId: string | null;
-  /** 打开了动作面板的资源 id（单点持有：同屏两个面板同时开是误触面）。 */
-  sheetId: string | null;
-  onOpenSheet: (id: string | null) => void;
 
   /** 从内置目录挑一份资源加进来（开表单宿主的 `res-catalog` 那一层）。 */
   onCatalog: () => void;
   /** 按 URL 下载一份外部资源（开表单宿主的 `res-url` 那一层）。 */
   onUrlDownload: () => void;
   autoUpdatePolicy: string;
+  autoUpdateStatus: RuleResourceAutoStatus | null;
   onAutoUpdateSettings: () => void;
   dockPageActions?: boolean;
 }
 
+
+function ResourceReferenceDetails({ row, status, t }: { row: ResourceRowModel; status: string; t: ResourcesSegmentProps['t'] }): ReactElement {
+  const { t: translate } = useTranslation();
+  const refs: readonly ResourceRef[] = row.references > 0 ? row.refDetails ?? []
+    : [{ kind: 'system', label: t('resources.refSystemBaseline') }];
+  return <GroupedReferenceDetails summary={status} entries={refs.map(ref => ({
+    kind: ref.kind,
+    label: ref.kind === 'app' ? appPresetLabel(translate, ref.label, ref.label, ref.isCustom === true) : ref.label,
+  }))} titleOf={kind => t(kind === 'dns' ? 'mobileRules.seg.dns' : `resources.refKind.${kind}`)} />;
+}
+
+function ResourceReference({ row, t }: { row: ResourceRowModel; t: ResourcesSegmentProps['t'] }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const status = row.references > 0
+    ? t('resources.refCountAria', { count: row.references })
+    : t(row.builtin ? 'resources.smartRouting' : 'resources.unreferenced');
+  if (!row.builtin && row.references <= 0) return (
+    <span className="rc-ref-none" role="img" aria-label={status}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="M6 12h12" /></svg>
+    </span>
+  );
+  return <>
+    <button type="button" className="rc-reference-info" aria-label={status} aria-haspopup="dialog"
+      aria-expanded={open} onClick={() => setOpen(true)}>
+      {row.references > 0 ? <><ReferenceLinkIcon aria-hidden /><bdi>{row.references}</bdi></>
+        : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+          <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18" />
+        </svg>}
+    </button>
+    {open && <ActionSheet title={row.name} actions={[]} onClose={() => setOpen(false)} closeLabel={t('common.close')}
+      body={<ResourceReferenceDetails row={row} status={status} t={t} />}
+    />}
+  </>;
+}
 
 /** Mobile presentation: MobileRulesScreen still owns every
  * resource read, mutation, confirmation, staged edit and error decision. */
 export function ResourcesSegment({
   t,
   source,
+  sourceCounts,
   onSourceChange,
   loading,
   error,
@@ -85,16 +128,17 @@ export function ResourcesSegment({
   onDelete,
   errorOf,
   deleteConfirmingId,
-  sheetId,
-  onOpenSheet,
   onCatalog,
   onUrlDownload,
   autoUpdatePolicy,
+  autoUpdateStatus,
   onAutoUpdateSettings,
   dockPageActions = false,
 }: ResourcesSegmentProps): ReactElement {
   const rowCount = groups.reduce((count, group) => count + group.rows.length, 0);
   const updateLabel = t('resources.updateAll');
+  const updateStateLabel = t(autoUpdateStatus === null ? 'common.loading'
+    : autoUpdateStatus === 'active' ? 'resources.autoUpdateOnLabel' : 'resources.autoUpdateOffLabel');
   const resetLabel = resetConfirming ? t('resources.resetBuiltinConfirm') : t('resources.resetBuiltin');
   const sources = [
     { id: 'all' as const, label: t('resources.src.all') },
@@ -103,36 +147,47 @@ export function ResourcesSegment({
   ];
 
   const resourceEntries = (floating: boolean) => (
-    <>
-      <button type="button" className="rc-action" data-ios-page-action="catalog"
-        aria-label={t('resources.catalog')} aria-haspopup="dialog" onClick={onCatalog}>
-        {floating && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-          <path d="M4 6h16M4 12h16M4 18h10" />
-        </svg>}
-        <span>{t('resources.catalog')}</span>
-      </button>
-      <button type="button" className="rc-action" data-ios-page-action="url"
-        aria-label={t('resources.urlDownload')} aria-haspopup="dialog" onClick={onUrlDownload}>
-        {floating && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-          <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
-        </svg>}
-        <span>{t(floating ? 'resources.download' : 'resources.urlDownload')}</span>
-      </button>
-    </>
+    <FloatingActionDismiss.Consumer>{dismiss => {
+      const open = (action: () => void) => {
+        const launcher = floating ? dismiss?.() : undefined;
+        if (launcher) reserveSheetFocusReturn(launcher);
+        action();
+      };
+      return <>
+        <button type="button" className="rc-action" data-ios-page-action="catalog"
+          aria-label={t('resources.catalog')} aria-haspopup="dialog" onClick={() => open(onCatalog)}>
+          {floating && <ResourceDockIcon kind="catalog" />}
+          <span>{t('resources.catalog')}</span>
+        </button>
+        <button type="button" className="rc-action" data-ios-page-action="url"
+          aria-label={t('resources.urlDownload')} aria-haspopup="dialog" onClick={() => open(onUrlDownload)}>
+          {floating && <ResourceDockIcon kind="download" />}
+          <span>{t(floating ? 'resources.download' : 'resources.urlDownload')}</span>
+        </button>
+      </>;
+    }}</FloatingActionDismiss.Consumer>
   );
   const maintenanceActions = (floating: boolean) => (
     <>
       <button type="button" className="rc-action rc-icon" aria-label={updateLabel}
+        data-collapse-floating-actions={floating ? '' : undefined}
         disabled={updatingAll || loading || error || rowCount === 0} onClick={onUpdateAll}>
-        <RefreshIcon />
+        {floating ? <ResourceDockIcon kind="update" /> : <RefreshIcon />}
         {floating && <span>{t('resources.update')}</span>}
       </button>
       <button type="button" className={`rc-action rc-icon rc-reset${resetConfirming ? ' confirming' : ''}`}
         aria-label={resetLabel} onClick={onResetBuiltin}>
-        <ResetIcon />
+        {floating ? <ResourceDockIcon kind="reset" /> : <ResetIcon />}
         {resetConfirming ? <span>{resetLabel}</span> : floating && <span>{t('resources.resetShort')}</span>}
       </button>
     </>
+  );
+  const updateSettingsAction = (floating: boolean) => (
+    <button type="button" className={floating ? 'rc-action rc-update-settings' : 'rc-action rc-icon'}
+      aria-label={t('resources.autoUpdateSettings')} onClick={onAutoUpdateSettings}>
+      {floating ? <ResourceDockIcon kind="settings" /> : <NavSettingsIcon aria-hidden />}
+      {floating && <span>{t('resources.updateSettingsShort')}</span>}
+    </button>
   );
   return (
     <section className="rc-section" aria-label={t('mobileRules.seg.resources')}>
@@ -148,22 +203,25 @@ export function ResourcesSegment({
                 onClick={() => onSourceChange(option.id)}
               >
                 {option.label}
+                {!loading && !error && <span className="rc-source-count">{sourceCounts[option.id]}</span>}
               </button>
             ))}
           </div>
-          <div className="rc-toolbar-quick">
-            <span className="rc-count" aria-label={`${t('resources.srcFilter')} ${rowCount}`}>{rowCount}</span>
-            <button type="button" className="rc-action rc-icon" aria-label={t('resources.autoUpdateSettings')}
-              onClick={onAutoUpdateSettings}>
-              <NavSettingsIcon aria-hidden />
-            </button>
-            {!dockPageActions && <div className="rc-inline-maintenance">{maintenanceActions(false)}</div>}
+          <div className="rc-toolbar-update">
+            <span className="rc-update-state" data-active={autoUpdateStatus === 'active' || undefined}>
+              {updateStateLabel}
+            </span>
+            {autoUpdateStatus !== null && <MobileInfo title={updateStateLabel} details={autoUpdatePolicy} />}
           </div>
+          {!dockPageActions && <div className="rc-toolbar-quick">
+            {updateSettingsAction(false)}
+            <div className="rc-inline-maintenance">{maintenanceActions(false)}</div>
+          </div>}
         </div>
         {dockPageActions ? (
-          <FloatingActions>
-            <div className="floating-action-grid rc-floating-actions">
-              {resourceEntries(true)}{maintenanceActions(true)}
+          <FloatingActions showCollapseIcon>
+            <div className="floating-action-grid floating-action-tiles rc-floating-actions">
+              {resourceEntries(true)}{maintenanceActions(true)}{updateSettingsAction(true)}
             </div>
           </FloatingActions>
         ) : <IosPageActions page="resources" fallback={<div className="rc-toolbar-actions" data-ios-page-actions="" data-ios-page-id="resources">{resourceEntries(false)}</div>}>
@@ -172,7 +230,6 @@ export function ResourcesSegment({
           </div>
         </IosPageActions>}
         <div className="rc-toolbar-foot">
-          <span className="rc-group-note">{autoUpdatePolicy}</span>
           <InlineError text={errorOf('res:all')} />
           <InlineError text={errorOf('res:reset')} />
           <InlineError text={errorOf('res:settings')} />
@@ -189,19 +246,14 @@ export function ResourcesSegment({
         <div className="rc-groups">
           {groups.map((group) => (
             <section className="rc-group" key={group.key} aria-label={group.label}>
-              <h3 className="rc-group-title">
-                <span>{group.label}</span>
-                <small>{group.rows.length}</small>
-              </h3>
-              {group.rows.some((row) => row.builtin) && (
-                <p className="rc-group-note">{t('resources.refSystemBaseline')}</p>
-              )}
+              <h3 className="rc-group-title">{group.label}</h3>
               <div className="rc-list m-item-grid">
                 {group.rows.map((row) => {
                   const downloading = row.progress !== undefined;
                   const confirming = deleteConfirmingId === row.id;
-                  const actions: Array<SheetAction | 'separator'> = downloading
-                    ? [{ id: 'cancel', label: t('resources.cancel'), onSelect: () => onCancel(row.id) }]
+
+                  const actions: SheetAction[] = downloading
+                    ? [{ id: 'cancel', label: t('resources.cancel'), icon: <CloseIcon />, onSelect: () => onCancel(row.id) }]
                     : [
                         {
                           id: 'update',
@@ -212,6 +264,7 @@ export function ResourcesSegment({
                         },
                         ...(row.builtin ? [] : [{
                           id: 'delete',
+                          icon: <DeleteIcon />,
                           label: confirming
                             ? row.references > 0
                               ? t('resources.deleteConfirmRefd', { count: row.references })
@@ -227,9 +280,12 @@ export function ResourcesSegment({
                       <div className="rc-row-body">
                         <div className="rc-title-line">
                           <h4>{row.name}</h4>
-                          <span className="rc-origin">
-                            {row.builtin ? t('resources.src.builtin') : t('resources.src.external')}
-                          </span>
+                          <div className="rc-title-markers">
+                            <span className="rc-origin">
+                              {row.builtin ? t('resources.src.builtin') : t('resources.src.external')}
+                            </span>
+                            <ResourceReference row={row} t={t} />
+                          </div>
                         </div>
                         <div className="rc-meta" data-res-meta={row.id}>
                           <span>{t('resources.col.size')} {fmtBytes(row.size)}</span>
@@ -237,42 +293,29 @@ export function ResourcesSegment({
                             <span>{t('resources.col.updated')} {relativeTimeTextIso(row.updatedAt, t) || '—'}</span>
                           )}
                         </div>
-                        <div className="rc-status" aria-live="polite">
-                          {row.builtin ? (
-                            <span className="rc-status-item">{t('resources.smartRouting')}</span>
-                          ) : row.references > 0 ? (
-                            <span className="rc-status-item">
-                              {t('resources.refCountAria', { count: row.references })}
-                            </span>
-                          ) : (
-                            <span className="rc-status-item">{t('resources.unreferenced')}</span>
-                          )}
-                          {row.failed && <span className="rc-status-item warn">{t('resources.updateFailed')}</span>}
-                          {row.cancelled && <span className="rc-status-item">{t('resources.cancelled')}</span>}
-                        </div>
+                        {(row.failed || row.cancelled) && (
+                          <div className="rc-status" aria-live="polite">
+                            {row.failed && <span className="rc-status-item warn">{t('resources.updateFailed')}</span>}
+                            {row.cancelled && <span className="rc-status-item">{t('resources.cancelled')}</span>}
+                          </div>
+                        )}
                         <InlineError text={errorOf(`res:${row.id}`)} />
+                        {confirming && !downloading && !row.builtin && (
+                          <div className="rc-inline-confirm" role="status">{actions.find(({ id }) => id === 'delete')?.label}</div>
+                        )}
                         {downloading && <ProgressBar ratio={row.progress ?? 0} label={t('resources.update')} />}
                       </div>
                       <div className="rc-row-actions">
-                        <button
-                          type="button"
-                          className="rc-more"
-                          aria-label={`${row.name} · ${t('mobileRules.more')}`}
-                          aria-haspopup="dialog"
-                          aria-expanded={sheetId === row.id}
-                          onClick={() => onOpenSheet(row.id)}
-                        >
-                          <MoreIcon />
-                        </button>
+                        {actions.map((action) => (
+                          <button key={action.id} type="button"
+                            className={`mr-btn outline icon${action.danger ? ' danger' : ''}${action.confirming ? ' confirming' : ''}`}
+                            data-res-inline={action.id}
+                            aria-label={`${row.name} · ${action.label}`}
+                            disabled={action.disabled} onClick={action.onSelect}>
+                            {action.icon}<span className="rc-inline-label">{action.label}</span>
+                          </button>
+                        ))}
                       </div>
-                      {sheetId === row.id && (
-                        <ActionSheet
-                          title={row.name}
-                          actions={actions}
-                          onClose={() => onOpenSheet(null)}
-                          closeLabel={t('common.close')}
-                        />
-                      )}
                     </article>
                   );
                 })}

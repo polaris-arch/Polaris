@@ -14,7 +14,9 @@ export interface IosViewportValue {
   left?: number;
   keyboardVisibleBottom?: number;
   windowAspectRatio?: number;
+  multiWindow?: boolean;
   verticalBarSide: 'left' | 'right' | 'unspecified';
+  portraitBottomSide?: 'left' | 'right';
   verticalBarLayout?: VerticalBarLayout;
   reservedRegions: ReservedRegion[];
 }
@@ -65,7 +67,9 @@ export function readIosViewport(value: unknown): IosViewportValue | null {
   const verticalBarLayout = frame && (bar?.statusBar === undefined || statusBar)
     ? { frame, statusBar: statusBar ?? undefined } : undefined;
   return { width: v.width, height: v.height, ...insets,
+    multiWindow: typeof v.multiWindow === 'boolean' ? v.multiWindow : undefined,
     windowAspectRatio: finite(v.windowAspectRatio) && v.windowAspectRatio > 0 ? v.windowAspectRatio : undefined,
+    portraitBottomSide: v.portraitBottomSide === 'left' || v.portraitBottomSide === 'right' ? v.portraitBottomSide : undefined,
     verticalBarSide: v.verticalBarSide === 'left' || v.verticalBarSide === 'right' ? v.verticalBarSide : 'unspecified',
     verticalBarLayout,
     reservedRegions };
@@ -126,6 +130,11 @@ function navigationRailSide(root: HTMLElement, ios: boolean, value: IosViewportV
   const pixels = (name: string): number => parseFloat(style.getPropertyValue(name)) || 0;
   const left = pixels('--safe-l'), right = pixels('--safe-r');
   const available = width - pixels('--m-navigation-rail-width') - left - right;
+  // A phone's portrait bottom is a physical edge, not the logical trailing
+  // edge. A separating hinge and UIKit's own bar retain their layouts.
+  if (!root.dataset.foldPosture && aspect >= 4 / 3 && available >= 320 && value?.portraitBottomSide) {
+    return value.portraitBottomSide;
+  }
   // Match the expanded content breakpoint for Android's wide tablet layout.
   const expanded = !ios && available >= 52.5 * parseFloat(style.fontSize);
   if (expanded) return 'left';
@@ -159,10 +168,12 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
     width: visual?.width ?? window.innerWidth, height: visual?.height ?? window.innerHeight, scale: visual?.scale || 1 };
   const converted = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
   const regions = android ? converted.filter((r) => [r.x, r.y, right(r), bottom(r)].every(finite)) : converted;
+  const divisions = regions.filter((r) => r.kind === 'division');
+  const division = divisions[0];
+  const isHorizontal = (region: ReservedRegion) => region.orientation === 'horizontal' ||
+    (region.orientation !== 'vertical' && region.width > region.height);
   const factor = value ? root.clientWidth / value.width / viewport.scale : 0;
-  const division = regions.find((r) => r.kind === 'division');
-  const horizontal = division && (division.orientation === 'horizontal' ||
-    (division.orientation !== 'vertical' && division.width > division.height));
+  const horizontal = division && isHorizontal(division);
   const flatHinge = horizontal && division?.isFlatHinge === true;
   const origin = horizontal ? viewport.y : viewport.x;
   const start = division ? horizontal ? division.y : division.x : 0;
@@ -178,7 +189,12 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
   const fits = flatHinge ? lowerPane || upperHeight > 0 : start > origin && end < limit;
   const posture = division && finite(factor) && factor > 0 && finite(start) && finite(gap) && finite(limit) && fits
     ? horizontal ? 'tabletop' : 'book' : '';
-  const previous = `${root.dataset.foldPosture ?? ''}:${root.style.getPropertyValue('--fold-start')}:${root.style.getPropertyValue('--fold-end')}`;
+  const layoutKey = () => [
+    root.dataset.foldPosture ?? '', root.dataset.foldBookOccluding ?? 'clear',
+    ...['--fold-start', '--fold-end', '--fold-book-start', '--fold-book-end']
+      .map(key => root.style.getPropertyValue(key)),
+  ].join(':');
+  const previous = layoutKey();
   const usesLowerPane = Boolean(posture && lowerPane);
   const paneChanged = (root.dataset.foldLowerPane !== undefined) !== usesLowerPane;
   if (paneChanged) {
@@ -194,7 +210,23 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
     delete root.dataset.foldPosture;
     for (const key of ['--fold-start', '--fold-end', '--fold-gap']) root.style.removeProperty(key);
   }
-  const next = `${root.dataset.foldPosture ?? ''}:${root.style.getPropertyValue('--fold-start')}:${root.style.getPropertyValue('--fold-end')}`;
+  // Keep navigation and its popup anchored to the primary division. Book
+  // content reuses the two outside tracks without covering another hinge.
+  const book = posture === 'book' ? divisions.filter(r =>
+    !isHorizontal(r) && r.x > origin && right(r) < limit) : [];
+  // An interval between two zero-width creases is not itself a hidden area.
+  if (book.some(r => r.width > 0)) root.dataset.foldBookOccluding = '';
+  else delete root.dataset.foldBookOccluding;
+  if (book.length > 1) {
+    root.dataset.foldBookMulti = '';
+    root.style.setProperty('--fold-book-start', `${Math.min(...book.map(r => r.x))}px`);
+    root.style.setProperty('--fold-book-end', `${Math.max(...book.map(right))}px`);
+  } else {
+    delete root.dataset.foldBookMulti;
+    root.style.removeProperty('--fold-book-start');
+    root.style.removeProperty('--fold-book-end');
+  }
+  const next = layoutKey();
   let regionsChanged = false;
   if (android) {
     const key = regions.length ? JSON.stringify([viewport, regions.map((region) => JSON.stringify(region)).sort()]) : '';
@@ -300,6 +332,46 @@ export function avoidReserved(
   return candidates.find((c) => !regions.some((r) => intersectsReserved(c.frame, r))) ?? null;
 }
 
+export const FORM_TEXT_ENTRY = [
+  'input:not([readonly], :disabled, [type="button"], [type="checkbox"], [type="color"], [type="file"], [type="hidden"], [type="image"], [type="radio"], [type="range"], [type="reset"], [type="submit"])',
+  'textarea:not([readonly], :disabled)',
+  '[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]',
+].join(',');
+
+/** Reveal only the still-focused editor in its own scrollport, never the page. */
+export function revealFocusedFormField(win: Window, focused: Element | null): void {
+  if (!(focused instanceof HTMLElement) || win.document.activeElement !== focused ||
+    !focused.matches(FORM_TEXT_ENTRY) || focused.closest('[hidden], [inert]') ||
+    !focused.getClientRects().length) return;
+  const body = focused.closest<HTMLElement>('.m-form-body');
+  if (!body) return;
+  const panel = focused.closest<HTMLElement>('.m-form-panel');
+  const scroller = win.getComputedStyle(body).overflowY === 'visible' ? panel : body;
+  if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+  const field = focused.getBoundingClientRect();
+  const fieldStyle = win.getComputedStyle(focused);
+  // Outlines paint outside the border box returned by getBoundingClientRect.
+  const outline = fieldStyle.outlineStyle === 'none' ? 0 : Math.max(0,
+    (Number.parseFloat(fieldStyle.outlineWidth) || 0) +
+    (Number.parseFloat(fieldStyle.outlineOffset) || 0),
+  );
+  const fieldTop = field.top - outline;
+  const fieldBottom = field.bottom + outline;
+  const bounds = scroller.getBoundingClientRect();
+  const scrollerStyle = win.getComputedStyle(scroller);
+  // The scrollport excludes its border, when present.
+  const top = bounds.top + (Number.parseFloat(scrollerStyle.borderTopWidth) || 0);
+  const innerBottom = bounds.bottom - (Number.parseFloat(scrollerStyle.borderBottomWidth) || 0);
+  const footer = panel?.querySelector<HTMLElement>('.m-form-foot');
+  const bottom = scroller === panel && footer && win.getComputedStyle(footer).position === 'sticky'
+    ? Math.min(innerBottom, footer.getBoundingClientRect().top)
+    : innerBottom;
+  if (fieldTop < top) scroller.scrollTop += fieldTop - top;
+  else if (fieldBottom > bottom) {
+    scroller.scrollTop += Math.min(fieldBottom - bottom, fieldTop - top);
+  }
+}
+
 const BAR_CSS = ['--ios-nav-space', '--ios-nav-width', '--ios-nav-height',
   '--ios-nav-top', '--ios-nav-left', '--ios-nav-right'] as const;
 type BarCss = Record<(typeof BAR_CSS)[number], number>;
@@ -356,7 +428,8 @@ function setNativeBarCss(root: HTMLElement, bar: ReturnType<typeof placeNativeBa
   }
 }
 
-const BOOK_SHEETS = '.h-sheet,.mc-sheet,.mn-sheet,.m-form-panel,.m-select-panel,[data-fold-posture="book"] .mr-sheet';
+// Rule sheets also share the measured window on either side of a UIKit rail.
+const BOOK_SHEETS = '.h-sheet,.mc-sheet,.mn-sheet,.m-form-panel,.m-select-panel,:is([data-fold-posture="book"],[data-ios-native-bar]) .mr-sheet';
 const TARGETS = `.m-nav,.m-pending-slot,.m-toast-host,.rc-section,${BOOK_SHEETS}`;
 const OWNED = ['--ios-region-left', '--ios-region-top', '--ios-region-bottom', '--ios-region-width', '--ios-region-height', '--ios-region-align', '--resource-sheet-left'];
 const rectOf = (el: Element): LayoutRect => {
@@ -396,7 +469,8 @@ export function installIosLayout(onApplied: () => void = () => {}): () => void {
   return installNativeLayout(true, onApplied);
 }
 
-function layoutHomeBook(flow: HTMLElement, root: HTMLElement | null): void {
+/** Bind already-reported book geometry before Home is first painted. */
+export function layoutHomeBook(flow: HTMLElement, root: HTMLElement | null): void {
   const lanes = flow.querySelectorAll<HTMLElement>(':scope > .h-home-lane');
   if (root) {
     const style = getComputedStyle(root);
@@ -407,9 +481,20 @@ function layoutHomeBook(flow: HTMLElement, root: HTMLElement | null): void {
       const leftPane = Math.max(0, start - left - 8);
       const rightPane = Math.max(0, right - end - 8);
       const [before, after] = style.direction === 'rtl' ? [rightPane, leftPane] : [leftPane, rightPane];
+      const flowStyle = getComputedStyle(flow);
+      const trackStart = Number.parseFloat(flowStyle.getPropertyValue('--book-reading-start'));
+      const trackEnd = Number.parseFloat(flowStyle.getPropertyValue('--book-reading-end'));
+      // A full-width book page already measures both tracks after the rail and
+      // page gutters. Retain the native geometry path when no tracks are provided.
+      const hasReadingTracks = trackStart > 0 && trackEnd > 0;
+      const [first, last] = hasReadingTracks ? [trackStart, trackEnd] : [before, after];
       const minimum = 18 * Number.parseFloat(style.fontSize);
-      flow.style.setProperty('--home-book-columns', `${before}px minmax(0, 1fr) ${after}px`);
-      flow.dataset.homeBook = before >= minimum && after >= minimum ? 'split' : before >= after ? 'start' : 'end';
+      // Multi-hinge books already validate both outer reading tracks in the
+      // shell. Don't apply a second, wider cutoff to those same panes.
+      const split = hasReadingTracks && root.dataset.foldBookMulti !== undefined ||
+        first >= minimum && last >= minimum;
+      flow.style.setProperty('--home-book-columns', `${first}px minmax(0, 1fr) ${last}px`);
+      flow.dataset.homeBook = split ? 'split' : first >= last ? 'start' : 'end';
       const host = flow.closest('.m-screen-viewport')?.getBoundingClientRect();
       if (host) {
         for (const lane of lanes) {
@@ -469,6 +554,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       ? root.dataset.iosLayoutSource === 'uikit-viewport' ? readIosViewport(snapshot?.value) : null
       : readAndroidViewport(snapshot?.value);
     applyNativeFoldLayout(value);
+    root.toggleAttribute('data-android-multi-window', !ios && value?.multiWindow === true);
     const nativeViewport = ios ? refreshNativeViewportCss() : null;
     const rail = navigationRailSide(root, ios, value);
     if (rail && root.dataset.mobileNavigationRail !== rail) root.dataset.mobileNavigationRail = rail;
@@ -484,13 +570,25 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     const bookHinge = root.dataset.foldPosture === 'book' ? regions.find((region) => region.kind === 'division') : undefined;
     const nativeBar = ios ? placeNativeBar(root, value, rail, viewport, regions) : null;
     if (ios) setNativeBarCss(root, nativeBar);
-    let bookBarPane: LayoutRect | null = null;
-    if (bookHinge && nativeBar) {
+    let railSheetPane: LayoutRect | null = null;
+    let railSheetMaxHeight = viewport.height;
+    let railSheetMaxWidth = 640;
+    let railConnectionSheetMaxWidth = 600;
+    if (nativeBar) {
       // The validated UIKit guide reserves space on its physical edge, independent of text direction.
       const space = nativeBar.css['--ios-nav-space'];
-      const left = rail === 'left' ? viewport.x + space : right(bookHinge);
-      const end = rail === 'left' ? bookHinge.x : right(viewport) - space;
-      if (end > left) bookBarPane = { ...viewport, x: left, width: end - left };
+      const geometry = getComputedStyle(root);
+      const gap = Number.parseFloat(geometry.getPropertyValue('--sp-2')) || 8;
+      const ratio = Number.parseFloat(geometry.getPropertyValue('--mobile-rail-sheet-max-ratio')) || .85;
+      railSheetMaxHeight = viewport.height * ratio;
+      railSheetMaxWidth = Number.parseFloat(geometry.getPropertyValue('--mobile-rail-sheet-max-width')) || 640;
+      railConnectionSheetMaxWidth = Number.parseFloat(geometry.getPropertyValue('--mobile-rail-log-sheet-max-width')) || 600;
+      const left = (rail === 'left' ? viewport.x + space : bookHinge ? right(bookHinge) : viewport.x) + gap;
+      const end = (rail === 'left' ? bookHinge?.x ?? right(viewport) : right(viewport) - space) - gap;
+      const nativeScale = value && value.width > 0 ? root.clientWidth / value.width / viewport.scale : 1;
+      const nativeSafeBottom = value ? (value.height - (value.bottom ?? 0)) * nativeScale : bottom(viewport);
+      const height = Math.max(0, Math.min(bottom(viewport), nativeSafeBottom) - viewport.y);
+      if (end > left && height > 0) railSheetPane = { ...viewport, x: left, width: end - left, height };
     }
     const bookFlow = root.dataset.foldPosture === 'book'
       ? document.querySelector<HTMLElement>('.h-flow:has(> .h-home-lane)')
@@ -516,17 +614,23 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     const order = (el: HTMLElement): number => el.matches('.m-nav') ? 0 : el.matches('.m-pending-slot') ? 1 : 2;
     // Flow chrome reserves its space first; overlays then measure their real, updated owner.
     for (const el of [...tracked].sort((a, b) => order(a) - order(b))) {
-      if (el === bottomNav) continue; // The gesture-band padding is paint only.
+      // Shared sheet material owns the chosen tabletop pane; generic
+      // reserved-region avoidance must not move it to the other display or
+      // reintroduce the zero-width divider in a clear-book row policy.
+      if (el === bottomNav || el.matches('[data-tabletop-sheet],[data-book-editor-sheet],[data-book-editor-picker],[data-book-opener-pane],[data-book-flat-short-sheet],[data-book-clear-policy-sheet]')) continue;
       const target = rectOf(el);
       if (el.matches('.rc-section')) {
         // Keep each resource group and its action sheet in one usable pane while the page scrolls.
         const owner = el.closest('.m-screen-viewport');
         if (!owner || !bookHinge) continue;
         const horizontal = { ...target, y: bookHinge.y, height: 1 };
-        if (!intersectsReserved(horizontal, bookHinge)) continue;
-        const result = avoidReserved(horizontal, horizontal, [bookHinge], { width: 48, height: 1 });
-        if (!result) continue;
-        const { x, width } = result.frame;
+        // Even when the containing page already clears the hinge, the fixed
+        // resource sheet still needs the pane's explicit width and origin.
+        const frame = intersectsReserved(horizontal, bookHinge)
+          ? avoidReserved(horizontal, horizontal, [bookHinge], { width: 48, height: 1 })?.frame
+          : horizontal;
+        if (!frame) continue;
+        const { x, width } = frame;
         el.style.setProperty('--ios-region-left', `${x - target.x}px`);
         el.style.setProperty('--ios-region-width', `${width}px`);
         el.style.setProperty('--resource-sheet-left', `${x - rectOf(owner).x}px`);
@@ -537,7 +641,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       const rulesSheet = el.matches('.mr-sheet');
       // Without UIKit placement, the log More sheet stays with its controls.
       const logControls = connectionSheet && bookHinge ? el.closest('.mc[data-log-book]')?.querySelector('.mc-top') : null;
-      const barPane = el.matches(BOOK_SHEETS) ? bookBarPane : null;
+      const barPane = el.matches(BOOK_SHEETS) ? railSheetPane : null;
       const needsAvoidance = logControls || regions.some((r) => intersectsReserved(target, r));
       if (!target.width || !target.height || (!barPane && !needsAvoidance)) continue;
       const isNav = el.matches('.m-nav'), isPending = el.matches('.m-pending-slot');
@@ -573,8 +677,20 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
         : select ? Math.min(target.width, padding + 48) : Math.min(48, target.width);
       const minimumHeight = Math.max(Math.min(48, target.height), Number.parseFloat(panelStyle.minHeight) || 0);
       const preferred = barPane && intersectRects(bounds, barPane);
-      let result = preferred && avoidReserved(target, preferred, regions,
-        { width: Math.max(minimumWidth, Math.min(target.width, padding + 48)), height: minimumHeight });
+      if (preferred) {
+        // Match the bottom rail spacing: keep the sheet anchored to its safe
+        // bottom, letting long content scroll inside rather than consume the pane.
+        const editorCap = el.hasAttribute('data-landscape-form-sheet')
+          ? Number.parseFloat(panelStyle.getPropertyValue('--m-sheet-landscape-cap')) : NaN;
+        const height = Math.min(preferred.height, Number.isFinite(editorCap) ? editorCap : railSheetMaxHeight);
+        preferred.y += preferred.height - height;
+        preferred.height = height;
+      }
+      const requiredWidth = Math.max(minimumWidth, Math.min(target.width, padding + 48));
+      const width = preferred ? Math.min(preferred.width,
+        Math.max(requiredWidth, connectionSheet ? railConnectionSheetMaxWidth : railSheetMaxWidth)) : target.width;
+      const railTarget = preferred ? { ...target, x: Math.round(preferred.x + (preferred.width - width) / 2), width } : target;
+      let result = preferred && avoidReserved(railTarget, preferred, regions, { width: requiredWidth, height: minimumHeight });
       if (preferred && result) {
         bounds = preferred;
       } else {
@@ -657,6 +773,7 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     // CSS reflow can increase a component's intrinsic height. Report unresolved
     // geometry honestly instead of treating a predicted frame as proof.
     for (const el of tracked) {
+      if (el.hasAttribute('data-tabletop-sheet')) continue;
       const rect = rectOf(el), ownerBounds = appliedBounds.get(el);
       if (regions.some((r) => intersectsReserved(rect, r)) || (ownerBounds && !contains(ownerBounds, rect))) el.dataset.iosReservedUnresolved = 'true';
     }
@@ -691,5 +808,6 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     if (ios) setNativeBarCss(root, null);
     delete root.dataset.mobileNavigationRail;
     if (ios) root.removeAttribute('data-ios-bottom-nav-edge');
+    else root.removeAttribute('data-android-multi-window');
   };
 }

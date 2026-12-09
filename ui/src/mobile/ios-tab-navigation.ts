@@ -93,7 +93,27 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
     ? group.querySelector<HTMLButtonElement>('button[data-ios-page-action="add"]')
     : group;
   if (!slot) return;
-  const slots = pager ? [pager, slot] : [slot];
+  const regions = frame.reservedRegions;
+  const tap = 48;
+  const top = frame.top ?? 0;
+  const safeHeight = frame.height - top - (frame.bottom ?? 0);
+  const start = frame.left ?? 0, end = frame.width - (frame.right ?? 0);
+  const aspect = frame.windowAspectRatio ?? frame.width / frame.height;
+  const sideBar = frame.verticalBarSide === 'left' || frame.verticalBarSide === 'right';
+  const regularPane = frame.horizontalSizeClass === 'regular' && frame.verticalSizeClass === 'regular';
+  const bottom = frame.height - (frame.bottom ?? 0);
+  const bottomBand = { x: start, y: bottom - tap, width: end - start, height: tap };
+  const divisions = regions.filter(region => region.kind === 'division');
+  const hinge = divisions.length === 1 ? divisions[0] : undefined;
+  const lowerTabletop = hinge !== undefined && hinge.width > hinge.height &&
+    hinge.x <= start && hinge.x + hinge.width >= end && hinge.y > top &&
+    bottom - (hinge.y + hinge.height) >= 3 * tap + 8;
+  const bottomCompanion = !layer && !sideBar && aspect <= 1 && end - start >= 600 && safeHeight >= tap &&
+    ((regularPane && divisions.length === 0) || lowerTabletop) &&
+    !regions.some(region => intersectsReserved(bottomBand, region));
+  // The horizontal UIKit companion takes one command; inline log paging stays reachable.
+  const nativePager = bottomCompanion ? null : pager;
+  const slots = nativePager ? [nativePager, slot] : [slot];
   const buttons: HTMLButtonElement[] = [];
   const items: IosPageAction['items'][number][] = [];
   for (const actionSlot of slots) {
@@ -116,26 +136,41 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
         !(selected === 'connections' && kinds === 'collapse')) return;
   } else if (commandSlot) {
     const valid = selected === 'nodes' ? group.dataset.iosPageId === 'nodes'
-      : selected === 'rules' && ['dns', 'apps', 'resources'].includes(group.dataset.iosPageId ?? '');
+      : selected === 'rules' && ['apps', 'resources'].includes(group.dataset.iosPageId ?? '');
     if (!valid || kinds !== 'commands') return;
   } else if (selected === 'home') {
     if (kinds !== 'routing') return;
   } else if (selected === 'connections') {
-    if (kinds !== (pager ? 'previous,next,more' : 'more')) return;
+    if (kinds !== (nativePager ? 'previous,next,more' : 'more')) return;
   } else {
     const resources = selected === 'rules' && group.dataset.iosPageId === 'resources';
     const singleAdd = selected === 'rules' &&
-      (apps || group.dataset.iosPageId === 'traffic' || group.dataset.iosPageId === 'network-profiles');
+      (apps || ['traffic', 'dns', 'network-profiles'].includes(group.dataset.iosPageId ?? ''));
     const expected = resources ? 'catalog,url' : singleAdd ? 'add' : 'more,add';
     if (kinds !== expected) return;
   }
 
   const rtl = document.documentElement.dir === 'rtl';
-  const regions = frame.reservedRegions;
-  const tap = 48;
-  const top = frame.top ?? 0;
-  const safeHeight = frame.height - top - (frame.bottom ?? 0);
-  if (frame.verticalBarSide === 'left' || frame.verticalBarSide === 'right') {
+  // Modals keep their only Close in the shared card heading, including Duo.
+  // Native page Back and independent navigation commands keep their host.
+  if (layer && kinds === 'close') return;
+  const settingsBack = !!layer && selected === 'settings' && kinds === 'back' && slot.dataset.back === 'settings';
+  if (settingsBack && (items[0].disabled || safeHeight < tap)) return;
+  // Tabletop sheets own their dismiss control, independent of the dock's
+  // native settings-back / page-command ownership below the hinge.
+  if (layer && !settingsBack && kinds === 'back' &&
+      divisions.some(region => region.width > region.height)) return;
+  const settingsCompanion = settingsBack && !sideBar && aspect <= 1 && end - start >= 6 * tap + 8 &&
+    !regions.some(region => intersectsReserved(bottomBand, region));
+  const overlayDismiss = !!layer && !settingsBack && !sideBar && aspect <= 1 &&
+    kinds === 'back' && regularPane &&
+    end - start >= 2 * tap && safeHeight >= tap &&
+    !regions.some(region => intersectsReserved({ x: rtl ? end - tap : start, y: top, width: tap, height: tap }, region));
+  if (overlayDismiss) {
+    if (items.length !== 1) return;
+  } else if (settingsCompanion || bottomCompanion) {
+    if (items.length !== 1) return;
+  } else if (sideBar) {
     // UIKit's edge distinguishes a real side bar from a horizontal portrait bar.
     const bar = frame.verticalBarLayout;
     const height = buttons.length * tap;
@@ -145,12 +180,9 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
       if (!remaining || remaining.frame.width < tap || remaining.frame.height < height) return;
     } else if (safeHeight < height) return;
   } else {
-    const expanded = regions.some(region => region.kind === 'division') ||
-      (frame.horizontalSizeClass === 'regular' && frame.verticalSizeClass === 'regular');
-    const aspect = frame.windowAspectRatio ?? frame.width / frame.height;
+    const expanded = regions.some(region => region.kind === 'division') || regularPane;
     // Match the mobile wide-chrome breakpoint in the pane that owns the item.
     const width = 600;
-    const start = frame.left ?? 0, end = frame.width - (frame.right ?? 0);
     if (!expanded || !(aspect > 1 && end - start >= width && safeHeight >= tap)) return;
     const obstructed = (left: boolean) => regions.some(region =>
       intersectsReserved({ x: left ? start : end - width, y: top, width, height: tap }, region));
@@ -162,7 +194,7 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
     items.reverse();
     buttons.reverse();
   }
-  const action = { items, rtl };
+  const action: Omit<IosPageAction, 'id'> = { items, rtl, ...(overlayDismiss ? { placement: 'overlay-dismiss' } : settingsCompanion || bottomCompanion ? { placement: 'bottom-companion' } : {}) };
   // The same More button deliberately follows the current segment.
   const pageId = selected === 'connections' && !layer && kinds === 'more' ? undefined : slot.dataset.iosPageId;
   return { slots, buttons, action, key: JSON.stringify([layer, pageId, slot.dataset.iosPageTarget, action]) };
@@ -194,7 +226,11 @@ function readSheetBackdrop(panels: readonly HTMLElement[], context: CanvasRender
     const previous = panel.previousElementSibling;
     const scrim = panel.closest(SHEET_SCRIM) ?? dialog?.querySelector(SHEET_SCRIM) ??
       (previous?.matches(SHEET_SCRIM) ? previous : null);
-    if (scrim) fill(getComputedStyle(scrim).backgroundColor);
+    if (scrim) {
+      // The full-window mask is painted by ::before; the host itself is transparent.
+      const mask = scrim.hasAttribute('data-full-window-scrim') ? '::before' : null;
+      fill(getComputedStyle(scrim, mask).backgroundColor);
+    }
   }
   const dimmed = readColor();
   const { left, right, bottom, width } = top.getBoundingClientRect();
@@ -378,8 +414,9 @@ export function useIosTabNavigation(
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetBackdrop, setSheetBackdrop] = useState<IosSheetBackdrop>();
   const pageAction = useIosPageAction(locked, owner === 'native', selected, setDialogOpen, setSheetBackdrop);
-  const desired = useRef({ items, selected, visible, select, uiTheme });
-  desired.current = { items, selected, visible, select, uiTheme };
+  const navigationVisible = visible;
+  const desired = useRef({ items, selected, navigationVisible, select, uiTheme });
+  desired.current = { items, selected, navigationVisible, select, uiTheme };
   const started = useRef<string | null>(null);
   const lost = useRef(false);
   const acceptsIntent = useRef(false);
@@ -389,8 +426,8 @@ export function useIosTabNavigation(
   useLayoutEffect(() => {
     if (document.documentElement.dataset.mobileOs !== 'ios') return;
     const onIntent = (event: Event): void => {
-      const { visible, select } = desired.current;
-      if (!acceptsIntent.current || lost.current || !visible || started.current !== currentDocumentId() ||
+      const { navigationVisible, select } = desired.current;
+      if (!acceptsIntent.current || lost.current || !navigationVisible || started.current !== currentDocumentId() ||
           readiness() !== 'ready' || document.querySelector(DIALOG)) return;
       const id = (event as CustomEvent<{ id?: unknown }>).detail?.id;
       const destination = DESTINATIONS.find(item => item.id === id);
@@ -423,7 +460,7 @@ export function useIosTabNavigation(
         (owner === 'web' && (ready !== 'ready' || uiTheme === undefined))) return;
     let superseded = false;
     // Acquire hidden first. The Web buttons are removed in the commit before UIKit becomes interactive.
-    const show = owner === 'native' && visible && readyToShow;
+    const show = owner === 'native' && navigationVisible && readyToShow;
     if (!show || needsRelease.current) acceptsIntent.current = false;
     const isCurrentDocument = () => !lost.current && currentDocumentId() === documentId;
     const canPublish = () => !superseded && isCurrentDocument();
@@ -473,7 +510,7 @@ export function useIosTabNavigation(
       if (canPublish()) await hideBeforeGiveBack();
     });
     return () => { superseded = true; };
-  }, [dialogOpen, documentId, items, locked, owner, pageAction, ready, selected, sheetBackdrop, uiTheme, visible]);
+  }, [dialogOpen, documentId, items, locked, navigationVisible, owner, pageAction, ready, selected, sheetBackdrop, uiTheme]);
 
   return owner === 'native';
 }

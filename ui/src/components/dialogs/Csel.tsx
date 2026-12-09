@@ -26,18 +26,23 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { getControlBoundary } from '@/lib/overlay-position';
 import { ModalContext } from './Modal';
-import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
+import { revealSiblingGroup, scrollMovesAnchor, useRevealAfterCommit } from '@/components/reveal';
 import {
   buildCselRows,
   cselGroupIdAt,
   cselKeyReduce,
   computeCselPosition,
+  cselFieldHorizontalBounds,
   CSEL_GAP,
   CSEL_EDGE,
+  CSEL_ASIDE_MIN_WIDTH,
+  CSEL_ASIDE_MAX_WIDTH,
+  getCselAside,
   flattenCselOptions,
   type CselGroup,
   type CselPosition,
@@ -74,9 +79,16 @@ export interface CselProps {
   options: readonly CselOption[] | readonly CselGroup[];
   id?: string;
   ariaLabel?: string;
+  triggerButtonRef?: RefObject<HTMLButtonElement | null>;
+  /** Return an open selector to its owning control if its trigger becomes disabled. */
+  disabledFocusFallback?: RefObject<HTMLButtonElement | null>;
+  /** Optional decorative leading glyph; the trigger keeps its accessible name. */
+  leadingIcon?: ReactNode;
   /** 附加到 `.sel.csel` 外层的类名（工具栏 `.nt-proto`/`.nh-sort` 布局类须落在 `.sel` 上——
    *  `.node-toolbar > .sel` flex 规则依赖 `.sel` 为直接子；Settings 下拉的布局类同理）。 */
   className?: string;
+  /** Prefer a sibling list beside the desktop floating actions panel. */
+  panelAside?: boolean;
   /**
    * 可折叠分组（`CselGroup.id`）的**初始展开集**，每次打开菜单时重置为它。
    *
@@ -114,13 +126,18 @@ export function Csel({
   options,
   id,
   ariaLabel,
+  triggerButtonRef,
+  disabledFocusFallback,
+  leadingIcon,
   className,
+  panelAside,
   openGroupIds,
   placeholder,
 }: CselProps) {
   const ctx = useContext(ModalContext);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const localTriggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = triggerButtonRef ?? localTriggerRef;
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [state, setState] = useState<OpenState>({ open: false, rect: null });
@@ -151,7 +168,15 @@ export function Csel({
     // 焦点在 csel 内（trigger 或即将卸载的 option）→ 收回 trigger；在别处→不抢焦点。
     const wrap = wrapRef.current;
     if (wrap?.contains(document.activeElement) || menuRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
-  }, []);
+  }, [triggerRef]);
+
+  useLayoutEffect(() => {
+    if (!state.open || !disabled || !disabledFocusFallback) return;
+    const focused = document.activeElement;
+    const ownedFocus = focused === document.body || wrapRef.current?.contains(focused) || menuRef.current?.contains(focused);
+    closeMenu();
+    if (ownedFocus) disabledFocusFallback.current?.focus({ preventScroll: true });
+  }, [state.open, disabled, disabledFocusFallback, closeMenu]);
 
   const openMenu = useCallback(() => {
     const trig = triggerRef.current;
@@ -195,20 +220,28 @@ export function Csel({
     if (!menu) return;
     const trigger = triggerRef.current;
     if (!trigger) return;
+    const dock = trigger.closest<HTMLElement>('.floating-actions-panel');
+    const panel = panelAside ? dock : null;
     const update = () => {
       const rect = trigger.getBoundingClientRect();
       const vp = { width: window.innerWidth, height: window.innerHeight };
       const boundary = getControlBoundary(trigger, { left: 0, top: 0, ...vp }, false);
-      const maxWidth = Math.max(0, Math.min(320, boundary.width - 2 * CSEL_EDGE));
+      const aside = panel && getCselAside(panel.getBoundingClientRect(), boundary);
+      const matchField = !panelAside && !!trigger.closest('.dlg-body');
+      const maxWidth = aside ? CSEL_ASIDE_MAX_WIDTH : matchField
+        ? cselFieldHorizontalBounds(boundary, vp.width).width
+        : Math.max(0, Math.min(320, boundary.width - 2 * CSEL_EDGE));
       // Apply width constraints BEFORE measuring: wrapping changes the required height.
-      menu.style.width = 'max-content';
+      const triggerWidth = Math.min(rect.width, maxWidth);
+      menu.style.width = matchField ? `${triggerWidth}px` : 'max-content';
       menu.style.direction = getComputedStyle(trigger).direction;
-      menu.style.minWidth = `${Math.min(rect.width, maxWidth)}px`;
+      menu.style.minWidth = `${aside ? CSEL_ASIDE_MIN_WIDTH : triggerWidth}px`;
       menu.style.maxWidth = `${maxWidth}px`;
       const border = menu.offsetHeight - menu.clientHeight;
       const height = Math.min(300, vp.height * 0.52, menu.scrollHeight + border);
-      const next = computeCselPosition(rect, height, vp, menu.getBoundingClientRect().width,
-        boundary, getComputedStyle(trigger).direction === 'rtl');
+      const width = menu.getBoundingClientRect().width;
+      const next: CselPosition = aside ? { ...aside, width, usable: true, flipped: false }
+        : computeCselPosition(rect, height, vp, width, boundary, menu.style.direction === 'rtl', matchField);
       if (!next.usable) {
         menu.style.visibility = 'hidden';
         closeMenu();
@@ -220,6 +253,7 @@ export function Csel({
     const observer = new ResizeObserver(update);
     observer.observe(menu);
     observer.observe(trigger);
+    if (panel) observer.observe(panel);
     for (const boundary of new Set([
       trigger.closest('[data-overlay-boundary], .card, .dlg-body, dialog'),
       trigger.closest('[data-overlay-boundary]'),
@@ -228,8 +262,19 @@ export function Csel({
     ])) {
       if (boundary) observer.observe(boundary);
     }
-    return () => observer.disconnect();
-  }, [state.open, state.rect, openGroups, options, closeMenu]);
+    // A dropdown can open before its owning dock finishes translating.
+    // ResizeObserver does not report transform-only changes to a fixed menu's anchor.
+    const settleDockAnchor = (event: TransitionEvent) => {
+      if (event.target === dock && event.propertyName === 'transform' && dock?.dataset.expanded === 'true') update();
+    };
+    dock?.addEventListener('transitionend', settleDockAnchor);
+    dock?.addEventListener('transitioncancel', settleDockAnchor);
+    return () => {
+      observer.disconnect();
+      dock?.removeEventListener('transitionend', settleDockAnchor);
+      dock?.removeEventListener('transitioncancel', settleDockAnchor);
+    };
+  }, [state.open, state.rect, openGroups, options, closeMenu, panelAside]);
 
   // 打开态副作用：上报 Modal（ESC/scrim 先关菜单）+ 外部点击/滚动/缩放关菜单（对齐原型 :5502）。
   useLayoutEffect(() => {
@@ -244,11 +289,8 @@ export function Csel({
       closeMenu();
     };
     const onScroll = (e: Event) => {
-      const target = e.target;
       // Close when the anchor moves. Scrolling menu items or editing a sibling input does not move it.
-      if (target === document || (target instanceof Element && target.contains(triggerRef.current))) {
-        closeMenu();
-      }
+      if (scrollMovesAnchor(e.target, triggerRef.current)) closeMenu();
     };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('scroll', onScroll, true);
@@ -312,7 +354,7 @@ export function Csel({
   // 左上角偏移（工具栏/Settings 下拉右漂 148px 并裁切，真机实测）。dialog 内的 Csel 在 `<dialog>` top-layer
   // 里逃逸 containment（ctx 存在），故仅在**非 dialog（!ctx）**时 portal 到 body 逃出容器；坐标即恢复视口相对。
   const menuNode = (
-    <div ref={menuRef} className="csel-menu" role="listbox" style={menuStyle}>
+    <div ref={menuRef} className="csel-menu" role="listbox" data-panel-aside={panelAside || undefined} style={menuStyle}>
       {rows.map((row) => {
         if (row.kind === 'header') {
           const gid = row.groupId;
@@ -400,6 +442,7 @@ export function Csel({
         }}
         onKeyDown={onTriggerKeyDown}
       >
+        {leadingIcon && <span className="csel-leading-icon" aria-hidden="true">{leadingIcon}</span>}
         <span className="csv">{currentLabel}</span>
         <svg className="csel-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
           <path d="M6 9l6 6 6-6" />
