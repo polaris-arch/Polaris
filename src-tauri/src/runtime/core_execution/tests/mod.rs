@@ -21,6 +21,23 @@ impl LifecycleFixtureSpawner {
         use std::process::Stdio;
         let mut command = tokio::process::Command::new(&request.binary);
         command.args(request.argv()).stdin(Stdio::null());
+        // Windows standalone startup binds the empty directory envelope to -D.
+        // The fixture has no PreparedExecution, so argv() does not add it.
+        #[cfg(windows)]
+        if let Some(directory) = request
+            .working_dir
+            .as_deref()
+            .filter(|dir| dir.is_absolute())
+            .and_then(Path::to_str)
+            .filter(|directory| {
+                request
+                    .extra_args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--resource-directory" && pair[1].as_str() == *directory)
+            })
+        {
+            command.arg("-D").arg(directory);
+        }
         if let Some(dir) = request.working_dir {
             command.current_dir(dir);
         }
