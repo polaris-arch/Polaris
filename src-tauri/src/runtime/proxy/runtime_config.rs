@@ -171,6 +171,73 @@ fn runtime_plan_ticket_is_live(expires_at_unix_milli: i64) -> bool {
     expires_at_unix_milli > 0 && (expires_at_unix_milli as u128) > now.as_millis()
 }
 
+/// A disk-only withdrawal must leave every other saved field and the node
+/// roster intact. Within edited nodes, each changed field must return to R.
+fn withdraws_saved_node_edit(edit: &PreparedConfigEdit, running: &Value) -> bool {
+    let (Some(before), Some(after), Some(applied)) = (
+        edit.previous.as_object(),
+        edit.candidate.as_object(),
+        running.get("servers").and_then(Value::as_array),
+    ) else {
+        return false;
+    };
+    if before
+        .keys()
+        .chain(after.keys().filter(|key| !before.contains_key(*key)))
+        .any(|key| key != "servers" && before.get(key) != after.get(key))
+    {
+        return false;
+    }
+    let (Some(before), Some(after)) = (
+        before.get("servers").and_then(Value::as_array),
+        after.get("servers").and_then(Value::as_array),
+    ) else {
+        return false;
+    };
+    before.len() == after.len()
+        && before.iter().zip(after).all(|(before, after)| {
+            if before == after {
+                return true;
+            }
+            let Some(id) = after.get("id").and_then(Value::as_str) else {
+                return false;
+            };
+            let Some(running) = applied
+                .iter()
+                .find(|row| row.get("id").and_then(Value::as_str) == Some(id))
+            else {
+                return false;
+            };
+            let protocol = after.get("protocol");
+            before.get("id").and_then(Value::as_str) == Some(id)
+                && (after == running
+                    || (before.get("protocol") == protocol
+                        && running.get("protocol") == protocol
+                        && restores_running_fields(Some(before), Some(after), Some(running))))
+        })
+}
+
+fn restores_running_fields(
+    before: Option<&Value>,
+    after: Option<&Value>,
+    running: Option<&Value>,
+) -> bool {
+    if before == after || after == running {
+        return true;
+    }
+    match (before, after, running) {
+        (Some(Value::Object(before)), Some(Value::Object(after)), Some(Value::Object(running))) => {
+            before.iter().all(|(key, value)| {
+                restores_running_fields(Some(value), after.get(key), running.get(key))
+            }) && after
+                .iter()
+                .filter(|(key, _)| !before.contains_key(*key))
+                .all(|(key, value)| running.get(key) == Some(value))
+        }
+        _ => false,
+    }
+}
+
 // The protocol is an authenticated observation of a previously byte/source-admitted
 // core. Its manifest digest is metadata, NOT a signature or substitute for that
 // admission. A concrete expected build digest must come from the reviewed receipt.
@@ -3867,6 +3934,46 @@ impl ProxyRuntime {
             return Ok(not_committed(HotConfigEditOutcome::Retryable));
         }
         if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
+            if matches!(blocker, HotConfigEditOutcome::BlockedByPending) {
+                // Bind the proof to the saved writer and hold the accepted
+                // runtime publication fence through persistence. Do not wait
+                // on the lifecycle while holding the saved writer.
+                let mut publication = None;
+                let committed = self.config.commit_prepared_config_edit(
+                    edit,
+                    || {
+                        publication = self.gate.try_lock_generation_publication();
+                        publication.is_some()
+                            && same_idle_owner()
+                            && self.status.try_read().is_ok_and(|status| status.running)
+                            && !self.selector_reconcile.is_required()
+                            && self
+                                .pending_force_restart
+                                .try_read()
+                                .is_ok_and(|choice| choice.is_none())
+                            && self.runtime_config_apply.try_lock().is_ok_and(|state| {
+                                state.pending.is_none()
+                                    && state.automatic_edit.is_none()
+                                    && !state.host.has_pending()
+                            })
+                            && self.current_config.try_read().is_ok_and(|current| {
+                                current
+                                    .as_ref()
+                                    .is_some_and(|running| withdraws_saved_node_edit(edit, running))
+                            })
+                    },
+                    |_| {},
+                )?;
+                drop(publication);
+                if let Some(revision) = committed {
+                    self.push_pending_changes();
+                    return Ok(HotConfigEditOutcome::Saved {
+                        runtime_apply: None,
+                        revision,
+                        saved_offline: false,
+                    });
+                }
+            }
             return Ok(not_committed(blocker));
         }
         let observed = observe_resources

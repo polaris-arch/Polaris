@@ -1440,6 +1440,95 @@ async fn hot_config_edit_without_pairing_never_writes_or_publishes_the_candidate
 }
 
 #[tokio::test]
+async fn hot_config_edit_withdraws_only_the_requested_saved_node_change() {
+    use crate::runtime::config::Decision;
+    use crate::runtime::node_fingerprints;
+
+    for (unrelated_save, protocol_edit) in [(false, false), (true, false), (false, true)] {
+        let (rt, _dir, mut running, _) = host_dns_restart_fixture();
+        running["servers"] = json!([{
+            "id": "wg-1", "name": "WG", "protocol": "wireguard",
+            "address": "192.0.2.22", "port": 51820,
+            "wireguardSettings": {
+                "privateKey": "private", "localAddress": ["172.16.0.2/32"], "peerPublicKey": "peer",
+                "allowedIPs": ["0.0.0.0/0"], "mtu": 1400, "persistentKeepalive": 15
+            }
+        }]);
+        rt.config.save_full(&running).unwrap();
+        let running = rt.config.current().unwrap();
+        *rt.current_config.write().unwrap() = Some(running.clone());
+        *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+        *rt.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
+            fingerprints: node_fingerprints::modified_table_json(&running),
+            ..Default::default()
+        });
+        let generation = rt.core_generation();
+        let mut saved = running.clone();
+        if protocol_edit {
+            saved["servers"][0] = json!({
+                "id": "wg-1", "name": "HTTP", "protocol": "http",
+                "address": "192.0.2.22", "port": 8080
+            });
+        } else {
+            saved["servers"][0]["port"] = json!(51821);
+            saved["servers"][0]["wireguardSettings"]["persistentKeepalive"] = json!(25);
+        }
+        rt.config.save_full(&saved).unwrap();
+        assert_eq!(rt.pending_changes().modified, vec!["wg-1"]);
+
+        let prepare = |port| {
+            rt.config
+                .prepare_config_edit(|candidate| {
+                    if protocol_edit {
+                        candidate["servers"][0] = running["servers"][0].clone();
+                    }
+                    candidate["servers"][0]["port"] = json!(port);
+                    candidate["servers"][0]["wireguardSettings"]["persistentKeepalive"] = json!(15);
+                    Decision::Write(())
+                })
+                .unwrap()
+                .1
+                .unwrap()
+        };
+        assert!(matches!(
+            rt.apply_hot_config_edit(&prepare(51822)).await.unwrap(),
+            HotConfigEditOutcome::BlockedByPending,
+        ));
+
+        if unrelated_save {
+            let stale = prepare(51820);
+            saved["servers"][0]["wireguardSettings"]["mtu"] = json!(1420);
+            saved["logLevel"] = json!("warn");
+            rt.config.save_full(&saved).unwrap();
+            assert!(matches!(
+                rt.apply_hot_config_edit(&stale).await.unwrap(),
+                HotConfigEditOutcome::Conflict,
+            ));
+        }
+        assert!(matches!(
+            rt.apply_hot_config_edit(&prepare(51820)).await.unwrap(),
+            HotConfigEditOutcome::Saved {
+                runtime_apply: None,
+                saved_offline: false,
+                ..
+            },
+        ));
+        saved["servers"][0] = if unrelated_save {
+            let mut expected = running["servers"][0].clone();
+            expected["wireguardSettings"]["mtu"] = json!(1420);
+            expected
+        } else {
+            running["servers"][0].clone()
+        };
+        assert_eq!(rt.config.current().unwrap(), saved);
+        assert_eq!(rt.current_config_snapshot(), Some(running));
+        assert_eq!(rt.pending_changes().pending_apply, unrelated_save);
+        assert_eq!(rt.core_generation(), generation);
+        assert!(rt.pending_force_restart.read().unwrap().is_none());
+    }
+}
+
+#[tokio::test]
 async fn hot_config_edit_while_stopped_saves_for_next_start_without_a_runtime_receipt() {
     let (rt, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Mac);
     rt.config.save_full(&runnable_config_fixture()).unwrap();
