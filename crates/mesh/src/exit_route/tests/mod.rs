@@ -11,6 +11,8 @@ struct MockOp {
     utuns: Arc<Mutex<Option<HashSet<String>>>>,
     tailnet_iface: Arc<Mutex<Option<String>>>,
     route_ok: Arc<Mutex<bool>>,
+    route_ack: Arc<Mutex<Option<bool>>>,
+    macos_routes: Arc<Mutex<Vec<String>>>,
     /// 记录 `find_tailnet_iface` 最近一次收到的 baseline（验证时序 diff 锚点确被 apply 透传）。
     last_baseline: Arc<Mutex<Option<HashSet<String>>>>,
     /// 模拟 macOS 轮询：反查期间跑 N 轮，每轮先查 `cancelled()`；被取消即返 None。
@@ -40,7 +42,26 @@ impl ExitRouteOp for MockOp {
             .lock()
             .unwrap()
             .push((op.to_string(), iface.to_string(), cidrs.to_vec()));
-        *self.route_ok.lock().unwrap()
+        let ok = *self.route_ok.lock().unwrap();
+        if ok {
+            let mut present = self.macos_routes.lock().unwrap();
+            if op == "add" {
+                present.extend_from_slice(cidrs);
+            } else {
+                present.retain(|cidr| !cidrs.contains(cidr));
+            }
+        }
+        self.route_ack.lock().unwrap().unwrap_or(ok)
+    }
+    async fn macos_scoped_routes(&self, _iface: &str, cidrs: &[String]) -> Option<Vec<String>> {
+        let present = self.macos_routes.lock().unwrap();
+        Some(
+            cidrs
+                .iter()
+                .filter(|cidr| present.contains(cidr))
+                .cloned()
+                .collect(),
+        )
     }
     async fn list_utuns(&self) -> Option<HashSet<String>> {
         self.utuns.lock().unwrap().clone()
@@ -49,7 +70,6 @@ impl ExitRouteOp for MockOp {
         &self,
         _logical_name: &str,
         baseline: Option<&HashSet<String>>,
-        _require_new: bool,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Option<String> {
         *self.last_baseline.lock().unwrap() = baseline.cloned();
@@ -297,6 +317,7 @@ async fn windows_reconcile_does_not_touch_routes() {
     let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Win);
     let out = reconcile_now(&mut mgr, &cfg, false).await;
     assert!(!out.changed);
+    assert!(out.confirmed);
     assert!(out.installed.is_none());
     assert!(op.routes.lock().unwrap().is_empty());
 }
@@ -426,6 +447,107 @@ async fn clear_linux_deletes_and_resets_installed() {
 }
 
 #[tokio::test]
+async fn macos_partial_install_keeps_cleanup_custody_until_both_families_confirm() {
+    let op = mock_with_iface("utun9");
+    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun9".into()]));
+    *op.route_ok.lock().unwrap() = false;
+    *op.route_ack.lock().unwrap() = Some(true);
+    let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
+
+    // A best-effort batch wrote IPv4 but failed before writing IPv6.
+    let present = op.macos_routes.clone();
+    *op.on_route.lock().unwrap() = Some(Box::new(move |op| {
+        if op == "add" {
+            present.lock().unwrap().push("0.0.0.0/0".into());
+        }
+    }));
+    let failed_add = reconcile_now(&mut mgr, &cfg, true).await;
+    assert!(!failed_add.confirmed);
+    assert!(failed_add.installed.is_none());
+    assert!(mgr.has_route_custody());
+    *op.on_route.lock().unwrap() = None;
+
+    let withdrawn = UserConfig::default();
+    let failed_delete = reconcile_now(&mut mgr, &withdrawn, true).await;
+    assert!(!failed_delete.confirmed);
+    assert!(mgr.has_route_custody());
+    *op.route_ok.lock().unwrap() = true;
+    *op.route_ack.lock().unwrap() = Some(false);
+    assert!(reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
+    assert!(!mgr.has_route_custody());
+    assert!(reconcile_now(&mut mgr, &cfg, true).await.confirmed);
+    assert!(mgr.has_route_custody());
+    let routes = op.routes.lock().unwrap();
+    assert_eq!(
+        routes
+            .iter()
+            .map(|route| route.0.as_str())
+            .collect::<Vec<_>>(),
+        ["add", "del", "del", "add"]
+    );
+    assert_eq!(routes[0].2, ["0.0.0.0/0", "::/0"]);
+    assert_eq!(routes[1].2, ["0.0.0.0/0"]);
+    assert_eq!(routes[2].2, ["0.0.0.0/0"]);
+    assert_eq!(routes[3].2, ["0.0.0.0/0", "::/0"]);
+}
+
+#[tokio::test]
+async fn macos_scoped_exit_leaves_preexisting_route_and_repairs_only_missing_family() {
+    let op = mock_with_iface("utun9");
+    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun9".into()]));
+    op.macos_routes.lock().unwrap().push("0.0.0.0/0".into());
+    let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
+    assert!(!reconcile_now(&mut mgr, &cfg, true).await.confirmed);
+    assert!(!mgr.has_route_custody());
+    assert!(mgr.clear().await);
+    assert!(op.routes.lock().unwrap().is_empty());
+
+    op.macos_routes.lock().unwrap().clear();
+    assert!(reconcile_now(&mut mgr, &cfg, true).await.confirmed);
+    op.routes.lock().unwrap().clear();
+    op.macos_routes
+        .lock()
+        .unwrap()
+        .retain(|cidr| cidr != "::/0");
+    assert!(reassert_now(&mut mgr, &cfg, true).await.confirmed);
+    assert_eq!(
+        op.routes.lock().unwrap().as_slice(),
+        &[("add".into(), "utun9".into(), vec!["::/0".into()])]
+    );
+}
+
+#[tokio::test]
+async fn macos_timed_out_add_can_still_be_retired_after_late_kernel_writes() {
+    let op = mock_with_iface("utun9");
+    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun9".into()]));
+    *op.route_ok.lock().unwrap() = false; // no reply or visible write yet
+    let cfg = config_with(ts_system_exit_server(Some("100.64.0.1")));
+    let mut mgr = MeshExitRouteManager::new(op.clone(), NoopExitRouteLog, Platform::Mac);
+    assert!(!reconcile_now(&mut mgr, &cfg, true).await.confirmed);
+    assert!(!reconcile_now(&mut mgr, &cfg, true).await.confirmed);
+    assert_eq!(
+        op.routes.lock().unwrap().len(),
+        1,
+        "do not replay a queued add"
+    );
+
+    let withdrawn = UserConfig::default();
+    assert!(!reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
+    assert_eq!(op.routes.lock().unwrap().len(), 1, "no route to delete yet");
+    *op.route_ok.lock().unwrap() = true;
+    op.macos_routes.lock().unwrap().push("0.0.0.0/0".into());
+    assert!(!reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
+    op.macos_routes.lock().unwrap().push("::/0".into());
+    assert!(reconcile_now(&mut mgr, &withdrawn, true).await.confirmed);
+    let routes = op.routes.lock().unwrap();
+    assert_eq!(routes[1].2, ["0.0.0.0/0"]);
+    assert_eq!(routes[2].2, ["::/0"]);
+    assert!(!mgr.has_route_custody());
+}
+
+#[tokio::test]
 async fn clear_macos_skips_delete_when_iface_gone() {
     // macOS BUG2 防误删：装在 utun9，停核后 utun9 消失 → 跳过 route delete。
     let op = MockOp::default();
@@ -500,14 +622,19 @@ async fn reassert_macos_reinstalls_when_iface_disappeared() {
     reconcile_now(&mut mgr, &cfg, false).await;
     op.routes.lock().unwrap().clear();
     *op.utuns.lock().unwrap() = None;
-    assert!(!reassert_now(&mut mgr, &cfg, false).await.changed);
+    let unconfirmed = reassert_now(&mut mgr, &cfg, false).await;
+    assert!(!unconfirmed.changed);
+    assert!(!unconfirmed.confirmed);
     assert_eq!(mgr.installed().unwrap().iface, "utun9");
     assert!(op.routes.lock().unwrap().is_empty());
-    // utun9 消失 → reassert 复位重装（find_tailnet_iface 仍返 utun9）。
-    *op.utuns.lock().unwrap() = Some(HashSet::new());
+    // The old interface and its scoped route disappear before the replacement.
+    *op.utuns.lock().unwrap() = Some(HashSet::from(["utun10".into()]));
+    *op.tailnet_iface.lock().unwrap() = Some("utun10".into());
+    op.macos_routes.lock().unwrap().clear();
     let out = reassert_now(&mut mgr, &cfg, false).await;
     assert!(out.changed);
-    assert!(mgr.installed().is_some());
+    assert!(out.confirmed);
+    assert_eq!(mgr.installed().unwrap().iface, "utun10");
 }
 
 #[tokio::test]

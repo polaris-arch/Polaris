@@ -1891,8 +1891,13 @@ impl ProxyRuntime {
                     switch_guard,
                 )
                 .await;
-                #[cfg(target_os = "linux")]
-                if self.linux_scoped_exit_pending(switch_generation) {
+                #[cfg(target_os = "macos")]
+                if self.scoped_exit_pending(switch_generation)
+                    && !self.reconcile_emitted_exit_route(switch_generation).await
+                {
+                    return SwitchOutcome::Pending;
+                }
+                if self.scoped_exit_pending(switch_generation) {
                     return SwitchOutcome::Pending;
                 }
                 return SwitchOutcome::Unchanged;
@@ -2408,11 +2413,13 @@ impl ProxyRuntime {
                 } else {
                     self.commit_applied(&new_config);
                 }
-                #[cfg(target_os = "linux")]
-                let pending = self.linux_scoped_exit_pending(switch_generation);
-                #[cfg(not(target_os = "linux"))]
-                let pending = false;
-                if pending {
+                #[cfg(target_os = "macos")]
+                if self.scoped_exit_pending(switch_generation)
+                    && !self.reconcile_emitted_exit_route(switch_generation).await
+                {
+                    return SwitchOutcome::Pending;
+                }
+                if self.scoped_exit_pending(switch_generation) {
                     SwitchOutcome::Pending
                 } else {
                     SwitchOutcome::NoOp

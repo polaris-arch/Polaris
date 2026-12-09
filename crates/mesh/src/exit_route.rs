@@ -281,8 +281,11 @@ impl ExitRouteCancel {
 /// 全部永不 panic（Polaris 一致：catch→忽略/日志）。本 crate 消费 bool / Option。
 #[async_trait]
 pub trait ExitRouteOp: Send + Sync {
-    /// 装/删路由。返回 ok=true 表成功。op="add"|"del"。
+    /// 装/删路由。macOS 返回请求是否已结束，实际路由由系统读回。op="add"|"del"。
     async fn run_route(&self, op: &str, iface: &str, cidrs: &[String]) -> bool;
+
+    /// 在指定接口上读回请求中的 macOS 直连默认路由；查询失败返回 None。
+    async fn macos_scoped_routes(&self, iface: &str, cidrs: &[String]) -> Option<Vec<String>>;
 
     /// 列出当前 utun 接口名集合；未枚举或查询失败返 None。上游 `listUtuns`。
     async fn list_utuns(&self) -> Option<HashSet<String>>;
@@ -292,7 +295,7 @@ pub trait ExitRouteOp: Send + Sync {
     ///
     /// `baseline` = 起核前的 utun 快照（[`MeshExitRouteManager::snapshot_baseline`] 采集）：macOS 时序 diff
     /// 锚点——「起核后新增的 utun」即 sing-box 创建的，比纯地址反推更稳（不误命中另跑的 Tailscale.app utun）。
-    /// `None` = 无基线（退化为纯地址反推，上游 `probeMacosTailnetIface` 兜底）；非 macOS 平台忽略。
+    /// `None` 时无法确认属于本代 Core 的 macOS 接口；非 macOS 平台忽略。
     ///
     /// # `cancelled`：实现方**必须**在每个轮询点检查（契约，不是建议）
     ///
@@ -304,7 +307,6 @@ pub trait ExitRouteOp: Send + Sync {
         &self,
         logical_name: &str,
         baseline: Option<&HashSet<String>>,
-        require_new: bool,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Option<String>;
 }
@@ -331,23 +333,27 @@ pub struct MeshExitRouteManager<O, L> {
     installed: Option<InstalledRoute>,
     // Failed deletion custody, not evidence that the route remains installed.
     cleanup_pending: Option<InstalledRoute>,
+    // A timed-out macOS Helper request may still install an unobserved family.
+    // Only routes absent before our own request can enter this list.
+    macos_unobserved_add: Vec<String>,
     reconciling: bool,
     pending: Option<(bool, Option<MeshExitRoutePlan>)>, // (enable_ipv6, plan)
     baseline_utuns: Option<HashSet<String>>,
-    require_new_utun: bool,
     /// 在飞作业取消令牌（见 [`ExitRouteCancel`]）。管理器自持一份，调用方经
     /// [`cancel_handle`](Self::cancel_handle) 取同一个 `Arc` —— 它必须在**锁外**可达，
     /// 否则「让持锁的 18s 轮询提前收手」这件事本身就得先拿到那把锁。
     cancel: Arc<ExitRouteCancel>,
 }
 
-/// 对账结果（便于测试断言；Polaris 无显式返回，靠日志/副作用）。
+/// 出口路由的对账回执。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReconcileOutcome {
     /// 本次对账后已装路由（None=未装/已清）。
     pub installed: Option<InstalledRoute>,
     /// 是否做了变更（装/清）。
     pub changed: bool,
+    /// 本次目标态已确认，或平台不适用。
+    pub confirmed: bool,
 }
 
 impl<O, L> MeshExitRouteManager<O, L>
@@ -363,10 +369,10 @@ where
             platform,
             installed: None,
             cleanup_pending: None,
+            macos_unobserved_add: Vec::new(),
             reconciling: false,
             pending: None,
             baseline_utuns: None,
-            require_new_utun: false,
             cancel: Arc::new(ExitRouteCancel::default()),
         }
     }
@@ -383,6 +389,10 @@ where
         self.installed.as_ref()
     }
 
+    pub fn has_route_custody(&self) -> bool {
+        self.installed.is_some() || self.cleanup_pending.is_some()
+    }
+
     /// macOS：起核前快照 utun 列表（时序 diff 锚点）。上游 `snapshotBaseline`。
     /// 其它平台 no-op。ProxyManager 在起核前调用。
     pub async fn snapshot_baseline(&mut self) {
@@ -390,13 +400,13 @@ where
             return;
         }
         self.baseline_utuns = self.op.list_utuns().await;
-        self.require_new_utun = false;
     }
 
     /// Establish the pre-Apply inventory only after Core confirms this birth.
     pub fn accept_hot_baseline(&mut self, before: HashSet<String>) {
         self.baseline_utuns = Some(before);
-        self.require_new_utun = true;
+        // The newly emitted endpoint must not inherit an earlier utun claim.
+        self.reset_state();
     }
 
     /// 对齐到目标态：起核就绪 / 切节点 / 切模式后调用（fire-and-forget，绝不抛）。
@@ -419,11 +429,13 @@ where
             return ReconcileOutcome {
                 installed: self.installed.clone(),
                 changed: false,
+                confirmed: false,
             };
         }
         self.reconciling = true;
         let mut changed = false;
         let mut last_installed = self.installed.clone();
+        let mut confirmed = false;
         // drain pending：latest-wins 续跑。
         //
         // 取消判据**不放在这里**：本方法持 `&mut self`（生产侧还外套一把 tokio Mutex），drain 期间
@@ -438,11 +450,13 @@ where
                 changed = true;
             }
             last_installed = outcome.installed;
+            confirmed = outcome.confirmed;
         }
         self.reconciling = false;
         ReconcileOutcome {
             installed: last_installed,
             changed,
+            confirmed,
         }
     }
 
@@ -460,7 +474,30 @@ where
             return ReconcileOutcome {
                 installed: self.installed.clone(),
                 changed: false,
+                confirmed: true,
             };
+        }
+        if !self.macos_unobserved_add.is_empty() {
+            if let Some((owner, plan)) = self.cleanup_pending.as_ref().zip(plan.as_ref()) {
+                if owner.server_id == plan.server_id && owner.cidrs == plan.cidrs {
+                    // A live retry can observe the delayed request; it must not
+                    // delete the working family or submit a duplicate write.
+                    let confirmed = self
+                        .op
+                        .macos_scoped_routes(&owner.iface, &owner.cidrs)
+                        .await
+                        .is_some_and(|present| present.len() == owner.cidrs.len());
+                    if confirmed {
+                        self.installed = self.cleanup_pending.take();
+                        self.macos_unobserved_add.clear();
+                    }
+                    return ReconcileOutcome {
+                        installed: self.installed.clone(),
+                        changed: false,
+                        confirmed,
+                    };
+                }
+            }
         }
         // macOS 接口名动态（plan 为逻辑名、installed 为 utunN），故比较节点身份与 CIDR。
         let same_plan = match (plan.as_ref(), self.installed.as_ref()) {
@@ -475,6 +512,7 @@ where
             return ReconcileOutcome {
                 installed: self.installed.clone(),
                 changed: false,
+                confirmed: true,
             };
         }
         // 先清旧。
@@ -482,24 +520,30 @@ where
             return ReconcileOutcome {
                 installed: self.installed.clone(),
                 changed: false,
+                confirmed: false,
             };
         }
         // 再装新。
-        if let Some(p) = plan {
-            self.apply(&p, token).await;
-        }
+        let confirmed = match plan {
+            Some(plan) => {
+                self.apply(&plan, token).await;
+                self.installed.is_some()
+            }
+            None => true,
+        };
         ReconcileOutcome {
             installed: self.installed.clone(),
             changed: true,
+            confirmed,
         }
     }
 
-    /// 出口路由重申（TS 出口 re-advertise 恢复腿调用，R3）。修两个真缺口而**不 churn 已存路由**：
+    /// 出口路由重申（TS 出口 re-advertise 恢复腿调用，R3）。已确认的路由保持原状：
     /// ① installed 为空——resolveIface 18s 轮询超时过 → 路由从未装成 → 重新 reconcile 补装；
     /// ② macOS installed.iface 已消失（接口换名/停了 → 其 ifscope 路由随接口自动失效，内存 installed 残留）
     ///   → 复位 installed 后 reconcile 重装。
     /// ③ 选中节点/模式/CIDR 已变 → 清旧并按新计划对账。
-    /// 其余情形不动——避免对已存 ifscope 路由重发 `route add` 的 EEXIST 噪音。上游 `reassert`。
+    /// ④ macOS 接口仍在 → 读回各地址族，只补装缺失的路由。上游 `reassert`。
     ///
     /// `token` 语义同 [`reconcile`](Self::reconcile)（调用方拿锁前快照，一路带到 `apply`）。
     pub async fn reassert(
@@ -512,6 +556,7 @@ where
             return ReconcileOutcome {
                 installed: self.installed.clone(),
                 changed: false,
+                confirmed: true,
             };
         }
         let plan = plan_mesh_exit_route(config, enable_ipv6);
@@ -524,6 +569,7 @@ where
                 return ReconcileOutcome {
                     installed: None,
                     changed: false,
+                    confirmed: true,
                 }
             }
             (Some(plan), Some(installed))
@@ -532,13 +578,15 @@ where
         }
         // macOS：installed.iface 是否已消失。
         if self.platform == Platform::Mac {
-            if let Some(cur) = &self.installed {
-                if self
-                    .op
-                    .list_utuns()
-                    .await
-                    .is_some_and(|utuns| !utuns.contains(&cur.iface))
-                {
+            if let Some(cur) = self.installed.clone() {
+                let Some(utuns) = self.op.list_utuns().await else {
+                    return ReconcileOutcome {
+                        installed: self.installed.clone(),
+                        changed: false,
+                        confirmed: false,
+                    };
+                };
+                if !utuns.contains(&cur.iface) {
                     self.log.log(
                         "info",
                         &format!("出口路由重申:接口 {} 已不在 → 复位重装", cur.iface),
@@ -546,12 +594,31 @@ where
                     self.installed = None;
                     return self.reconcile(config, enable_ipv6, token).await;
                 }
+                match self.op.macos_scoped_routes(&cur.iface, &cur.cidrs).await {
+                    Some(present) if present.len() == cur.cidrs.len() => {}
+                    Some(present) => {
+                        let confirmed = self.write_macos_missing(cur, &present, token).await;
+                        return ReconcileOutcome {
+                            installed: self.installed.clone(),
+                            changed: true,
+                            confirmed,
+                        };
+                    }
+                    None => {
+                        return ReconcileOutcome {
+                            installed: self.installed.clone(),
+                            changed: false,
+                            confirmed: false,
+                        };
+                    }
+                }
             }
         }
         // 其余情形不动。
         ReconcileOutcome {
             installed: self.installed.clone(),
             changed: false,
+            confirmed: true,
         }
     }
 
@@ -566,7 +633,7 @@ where
     /// clear 的核心逻辑（含 macOS BUG2 防误删：接口已消失 → 跳过 route delete）。
     async fn clear_inner(&mut self) -> bool {
         self.reset_state();
-        let Some(cur) = self.cleanup_pending.as_ref() else {
+        let Some(cur) = self.cleanup_pending.as_ref().cloned() else {
             return true;
         };
         // macOS BUG2 防误删：停核时 sing-box 拆除 TS utun，其 ifscope 路由随接口自动消失。此时若再对
@@ -586,23 +653,54 @@ where
                     ),
                 );
                 self.cleanup_pending = None;
+                self.macos_unobserved_add.clear();
                 return true;
             }
         }
-        let ok = self.op.run_route("del", &cur.iface, &cur.cidrs).await;
-        if ok {
+        let remaining = if self.platform == Platform::Mac {
+            let Some(present) = self.op.macos_scoped_routes(&cur.iface, &cur.cidrs).await else {
+                return false;
+            };
+            self.macos_unobserved_add
+                .retain(|cidr| !present.contains(cidr));
+            let known_remaining = if present.is_empty() {
+                Some(present)
+            } else {
+                // Retire the already absent requests that were known complete.
+                // Pending additions must survive a missing deletion readback.
+                let owner = self.cleanup_pending.as_mut().expect("cleanup owner");
+                owner.cidrs.clone_from(&present);
+                owner
+                    .cidrs
+                    .extend(self.macos_unobserved_add.iter().cloned());
+                let _ = self.op.run_route("del", &cur.iface, &present).await;
+                self.op.macos_scoped_routes(&cur.iface, &present).await
+            };
+            known_remaining.map(|mut remaining| {
+                remaining.extend(self.macos_unobserved_add.iter().cloned());
+                remaining
+            })
+        } else {
+            self.op
+                .run_route("del", &cur.iface, &cur.cidrs)
+                .await
+                .then(Vec::new)
+        };
+        let cleared = remaining.as_ref().is_some_and(Vec::is_empty);
+        if cleared {
             self.log.log(
                 "info",
                 &format!("出口路由已清理: {} {}", cur.iface, cur.cidrs.join(",")),
             );
             self.cleanup_pending = None;
         } else {
-            self.log.log(
-                "warn",
-                &format!("出口路由清理失败(best-effort): {}", cur.iface),
-            );
+            self.log
+                .log("warn", &format!("出口路由清理未确认: {}", cur.iface));
+            if let Some(remaining) = remaining {
+                self.cleanup_pending.as_mut().expect("cleanup owner").cidrs = remaining;
+            }
         }
-        ok
+        cleared
     }
 
     /// 拆除前将已装路由移交给可重试的清理状态。崩溃 / giveUp 也走这一步。
@@ -634,12 +732,7 @@ where
         // 传入起核前 utun 基线（macOS 时序 diff 锚点；其它平台忽略）。
         let iface = match self
             .op
-            .find_tailnet_iface(
-                &plan.iface,
-                self.baseline_utuns.as_ref(),
-                self.require_new_utun,
-                &cancelled,
-            )
+            .find_tailnet_iface(&plan.iface, self.baseline_utuns.as_ref(), &cancelled)
             .await
         {
             Some(i) => i,
@@ -669,13 +762,27 @@ where
             );
             return;
         }
-        let ok = self.op.run_route("add", &iface, &plan.cidrs).await;
-        if ok {
-            self.installed = Some(InstalledRoute {
-                server_id: plan.server_id.clone(),
-                iface: iface.clone(),
-                cidrs: plan.cidrs.clone(),
-            });
+        let route = InstalledRoute {
+            server_id: plan.server_id.clone(),
+            iface: iface.clone(),
+            cidrs: plan.cidrs.clone(),
+        };
+        let confirmed = if self.platform == Platform::Mac {
+            match self.op.macos_scoped_routes(&iface, &plan.cidrs).await {
+                // Even a matching native route grants no cleanup claim if it
+                // was present before Polaris attempted the write.
+                Some(present) if present.is_empty() => {
+                    self.write_macos_missing(route, &present, token).await
+                }
+                _ => false,
+            }
+        } else if self.op.run_route("add", &iface, &plan.cidrs).await {
+            self.installed = Some(route);
+            true
+        } else {
+            false
+        };
+        if confirmed {
             self.log.log(
                 "info",
                 &format!(
@@ -687,8 +794,58 @@ where
         } else {
             self.log.log(
                 "warn",
-                &format!("出口路由装失败: {} {}", iface, plan.cidrs.join(",")),
+                &format!("出口路由安装未确认: {} {}", iface, plan.cidrs.join(",")),
             );
+        }
+    }
+
+    async fn write_macos_missing(
+        &mut self,
+        mut route: InstalledRoute,
+        present: &[String],
+        token: u64,
+    ) -> bool {
+        if self.cancel.is_cancelled(token) {
+            return false;
+        }
+        let missing = route
+            .cidrs
+            .iter()
+            .filter(|cidr| !present.contains(cidr))
+            .cloned()
+            .collect::<Vec<_>>();
+        // The compatible Helper is best-effort. Its reply is neither proof of
+        // installation nor evidence that a failed request left no routes.
+        let settled = self.op.run_route("add", &route.iface, &missing).await;
+        match self
+            .op
+            .macos_scoped_routes(&route.iface, &route.cidrs)
+            .await
+        {
+            Some(observed) if observed.len() == route.cidrs.len() => {
+                self.installed = Some(route);
+                true
+            }
+            observed => {
+                self.installed = None;
+                if !settled {
+                    self.macos_unobserved_add = missing
+                        .into_iter()
+                        .filter(|cidr| {
+                            observed
+                                .as_ref()
+                                .is_none_or(|routes| !routes.contains(cidr))
+                        })
+                        .collect();
+                }
+                if let Some(observed) = observed {
+                    route.cidrs.retain(|cidr| {
+                        observed.contains(cidr) || self.macos_unobserved_add.contains(cidr)
+                    });
+                }
+                self.cleanup_pending = (!route.cidrs.is_empty()).then_some(route);
+                false
+            }
         }
     }
 }

@@ -515,6 +515,23 @@ pub fn parse_netstat_routes(
     stdout: &str,
     family: IpFamily,
 ) -> Result<Vec<RouteEntry>, RouteTableParseError> {
+    parse_netstat_rows(stdout, family, false)
+}
+
+/// Static, directly attached macOS interface-scoped defaults (`route -ifscope -interface`).
+/// Gateway routes, including macOS VPN fallback defaults, are excluded.
+pub fn parse_macos_scoped_interface_defaults(
+    stdout: &str,
+    family: IpFamily,
+) -> Result<Vec<RouteEntry>, RouteTableParseError> {
+    parse_netstat_rows(stdout, family, true)
+}
+
+fn parse_netstat_rows(
+    stdout: &str,
+    family: IpFamily,
+    scoped_interface_defaults_only: bool,
+) -> Result<Vec<RouteEntry>, RouteTableParseError> {
     const CMD: &str = "netstat -rn";
     const COL: &str = "Netif";
     /// 作用域路由（`RTF_IFSCOPE`）在 `Flags` 列里的字母。
@@ -568,8 +585,16 @@ pub fn parse_netstat_routes(
 
         let dest = tokens[0];
         if dest == "default" {
-            // 作用域默认路由不是声索（见本函数头注的 `Flags` 一节）。
-            if tokens[flags_at].contains(IFSCOPE_FLAG) {
+            let flags = tokens[flags_at];
+            let scoped = flags.contains(IFSCOPE_FLAG);
+            // RTF_STATIC (S) and absence of RTF_GATEWAY (G) identify -interface routes.
+            let selected = if scoped_interface_defaults_only {
+                scoped && flags.contains('S') && !flags.contains('G')
+            } else {
+                // 作用域默认路由不是声索（见 `parse_netstat_routes` 的 `Flags` 一节）。
+                !scoped
+            };
+            if !selected {
                 continue;
             }
             out.push(RouteEntry {
@@ -585,10 +610,12 @@ pub fn parse_netstat_routes(
                 dest: dest.to_string(),
             });
         };
-        out.push(RouteEntry {
-            prefix,
-            interface: tokens[idx].to_string(),
-        });
+        if !scoped_interface_defaults_only {
+            out.push(RouteEntry {
+                prefix,
+                interface: tokens[idx].to_string(),
+            });
+        }
     }
 
     if netif_idx.is_none() {

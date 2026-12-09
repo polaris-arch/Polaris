@@ -2505,6 +2505,12 @@ fn desktop_system_tailscale_edit_tracks_the_emitted_owner() {
     assert!(system_tailscale_edit(&userspace, &system).unwrap().added);
     assert!(!system_tailscale_edit(&system, &empty).unwrap().added);
     assert!(system_tailscale_edit(&system, &system).is_none());
+
+    let mut renamed = system.clone();
+    renamed.endpoints.as_mut().unwrap()[0].tag = "renamed".into();
+    assert!(system_tailscale_edit(&system, &renamed).unwrap().tag_only);
+    renamed.endpoints.as_mut().unwrap()[0].state_directory = Some("tailscale/other".into());
+    assert!(!system_tailscale_edit(&system, &renamed).unwrap().tag_only);
 }
 
 #[tokio::test]
@@ -6576,6 +6582,101 @@ async fn native_retirement_rpc_peer(
     assert!(control.captured_transport_live());
     runtime.bind_runtime_api_control(pending.generation, Arc::new(control));
     (fixture, server)
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
+    let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut direct = runnable_config_fixture();
+    direct["proxyModeType"] = json!("tun");
+    direct["dnsConfig"]["takeoverSystemDns"] = json!(false);
+    runtime.config.save_full(&direct).unwrap();
+    let mut pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
+    let generation = pending.generation;
+    let (peer, server) =
+        native_retirement_rpc_peer(&runtime, &pending, committed_ts_receipt(&pending)).await;
+    let port = runtime
+        .runtime_config_baseline
+        .read()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .management
+        .as_ref()
+        .unwrap()
+        .port;
+    {
+        let mut status = runtime.status.write().unwrap();
+        status.clash_api_port = port;
+        status.mixed_port = pending
+            .generated
+            .inbounds
+            .iter()
+            .find(|inbound| inbound.tag == MIXED_INBOUND_TAG)
+            .and_then(|inbound| inbound.listen_port)
+            .unwrap_or(0);
+    }
+    *runtime.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
+        id_to_tag: BTreeMap::from([("ts".into(), "emitted-ts".into())]),
+        ..Default::default()
+    });
+    let mut active = pending.candidate.clone();
+    active["selectedServerId"] = json!("ts");
+    active["servers"] = json!([{
+        "id": "ts", "name": "ts", "protocol": "tailscale",
+        "tailscaleSettings": {"reverseMesh": true, "exitNode": "100.64.0.77"}
+    }]);
+    *runtime.current_config.write().unwrap() = Some(active);
+    // Test runtime has no installed Helper or OS route access.
+    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
+    assert!(runtime.host_effect_pending());
+    assert!(!runtime.record_macos_scoped_exit_result(generation + 1, true));
+    assert!(runtime.scoped_exit_pending(generation));
+
+    let mut graph = RuntimeApplyResult::status("hotApplied");
+    graph.runtime_generation = Some(generation);
+    graph.core_state = Some("committed");
+    graph.configuration_durable = Some(true);
+    let receipt = runtime.remember_runtime_result(graph);
+    assert_eq!(receipt.status, "unconfirmed");
+    assert_eq!(receipt.core_state, Some("committed"));
+    assert_eq!(receipt.configuration_durable, Some(true));
+    assert_eq!(receipt.reasons[0].code, "TAILSCALE_SCOPED_EXIT_UNCONFIRMED");
+    assert_eq!(
+        ProxyRuntime::runtime_result_outcome(&receipt),
+        SwitchOutcome::Pending
+    );
+
+    *runtime.current_config.write().unwrap() = Some(pending.candidate.clone());
+    pending.plan.no_op = true;
+    pending.plan.expires_at_unix_milli = i64::MAX;
+    {
+        let caps = peer.capabilities.lock().unwrap();
+        pending.plan.expected = caps.active.clone();
+        pending.plan.expected_control_revision = caps.control_revision;
+    }
+    pending.host_plan = Some(
+        runtime
+            .prepare_runtime_host_effects(
+                &pending.desired,
+                &pending.candidate,
+                generation,
+                pending.intent,
+                false,
+            )
+            .unwrap_or_else(|result| panic!("NoOp host plan: {}", result.status)),
+    );
+    let client = runtime.runtime_management_client(generation).await.unwrap();
+    let result = runtime
+        .execute_runtime_host_only(&client, pending, None)
+        .await;
+    assert_eq!(result.status, "hotApplied");
+    assert_eq!(result.core_state, Some("unchanged"));
+    assert!(!runtime.host_effect_pending());
+    assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
+    server.abort();
+    let _ = server.await;
 }
 
 #[cfg(target_os = "linux")]

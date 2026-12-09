@@ -640,8 +640,7 @@ impl ProxyRuntime {
                     .unwrap_or(deferred)
             };
         let host_pending = self.host_effect_pending();
-        #[cfg(target_os = "linux")]
-        if host_pending && self.linux_scoped_exit_pending(self.core_generation()) {
+        if host_pending && self.scoped_exit_pending(self.core_generation()) {
             config_changes.push(PendingConfigChange::ScopedExitRoute);
         }
         let rule_content_pending = self.has_uncommitted_rule_content();

@@ -1071,7 +1071,7 @@ fn ts_exit_recover_once_order_is_reapply_reassert_refresh() {
         .find("self.reapply_ts_exit_node().await")
         .expect("① 热重设");
     let reassert = seg
-        .find("self.mesh.exit_route_reassert(&cfg, ipv6).await")
+        .find(".exit_route_reassert(&cfg, ipv6,")
         .expect("② 重申出口路由");
     let refresh = seg
         .find("self.schedule_exit_ip_refresh(true);")

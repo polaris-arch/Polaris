@@ -2214,21 +2214,16 @@ impl HelperRuntime {
         }
     }
 
-    /// C5：经 root/SYSTEM helper 装/删 mesh 出口路由（mac：`route add/del -ifscope`；win：`route add/del`）。
-    /// `op`="add"|"del"。**Linux 不经此腿**——app 自身 CAP_NET_ADMIN 直接 `ip route`（独立表 7732 + oif 规则，
-    /// 见 `runtime/mesh.rs::HelperExitRouteOp`）；helper 协议蓄意无 Linux route 命令。
-    ///
-    /// 契约（对齐 上游 `MeshExitRouteManager.runRoute` 的 best-effort）：**永不 panic** —— 建 client /
-    /// 通信 / 协议 / helper 侧失败一律收敛为 `false`，调用方（`HelperExitRouteOp::run_route`）据此不标 installed。
-    ///
-    /// **真机门**：真改宿主路由表需 mac/win 真机 + 已装就绪 helper；本机（Linux）不经此腿。
+    /// Send the macOS scoped route command. `false` means the Helper could
+    /// still execute a request whose acknowledgement was lost. A settled
+    /// reply or a known pre-send failure still needs kernel readback.
     #[must_use]
-    pub fn route_op(&self, op: &str, iface: &str, cidrs: &[String]) -> bool {
+    pub fn route_op_settled(&self, op: &str, iface: &str, cidrs: &[String]) -> bool {
         let client = match self.build_client() {
             Ok(c) => c,
             Err(e) => {
                 log::warn!("出口路由 helper：建 client 失败（{e}）→ route-{op} 失败");
-                return false;
+                return true;
             }
         };
         let params = RouteParams {
@@ -2244,11 +2239,11 @@ impl HelperRuntime {
             Ok(Response::Ok(ResponseKind::Route)) => true,
             Ok(other) => {
                 log::warn!("helper route-{op} 返回非预期响应（可能 helper 版本过旧）：{other:?}");
-                false
+                true
             }
             Err(e) => {
                 log::warn!("helper route-{op} 通信失败：{e}");
-                false
+                matches!(e, polaris_helper_client::ClientError::Connect(_))
             }
         }
     }

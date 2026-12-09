@@ -529,6 +529,7 @@ fn system_tailscale(config: &SingBoxConfig) -> Option<&SingBoxEndpoint> {
 #[derive(Clone)]
 struct SystemTailscaleEdit {
     added: bool,
+    tag_only: bool,
     utuns_before: Option<HashSet<String>>,
 }
 
@@ -548,8 +549,17 @@ fn system_tailscale_edit(
         (None, None) => false,
         _ => true,
     };
-    (DESKTOP_TAILSCALE_HOT && changed).then_some(SystemTailscaleEdit {
+    if !DESKTOP_TAILSCALE_HOT || !changed {
+        return None;
+    }
+    let tag_only = before.zip(after).is_some_and(|(before, after)| {
+        let mut renamed = before.clone();
+        renamed.tag.clone_from(&after.tag);
+        renamed == *after
+    });
+    Some(SystemTailscaleEdit {
         added: after.is_some(),
+        tag_only,
         utuns_before: None,
     })
 }
@@ -3517,14 +3527,13 @@ impl ProxyRuntime {
         annotate_native_retirement_debts(result, self.native_retirement_debts());
     }
 
-    #[cfg(target_os = "linux")]
-    fn annotate_linux_scoped_exit_result(&self, result: &mut RuntimeApplyResult) {
+    fn annotate_scoped_exit_result(&self, result: &mut RuntimeApplyResult) {
         let generation = self.core_generation();
         const CODE: &str = "TAILSCALE_SCOPED_EXIT_UNCONFIRMED";
         if result
             .runtime_generation
             .is_none_or(|owner| owner == generation)
-            && self.linux_scoped_exit_pending(generation)
+            && self.scoped_exit_pending(generation)
             && matches!(
                 result.status,
                 "hotApplied" | "hotDurabilityPending" | "unconfirmed"
@@ -3558,10 +3567,9 @@ impl ProxyRuntime {
         {
             self.restart_deferred.store(true, Ordering::SeqCst);
         }
-        // Keep the cached Core and host receipts independent of the Core-owned
-        // route. A later scoped-route acknowledgement can clear only this work.
-        #[cfg(target_os = "linux")]
-        self.annotate_linux_scoped_exit_result(&mut result);
+        // Keep the cached Core and host receipts independent of the scoped
+        // route so a later route acknowledgement clears only this work.
+        self.annotate_scoped_exit_result(&mut result);
         self.push_pending_changes();
         result
     }
@@ -6361,7 +6369,7 @@ impl ProxyRuntime {
             if let Some(edit) = pending
                 .system_tailscale_edit
                 .as_mut()
-                .filter(|edit| edit.added)
+                .filter(|edit| edit.added && !edit.tag_only)
             {
                 edit.utuns_before = self.mesh.exit_route_hot_baseline().await;
                 if edit.utuns_before.is_none() {
@@ -7640,17 +7648,34 @@ impl ProxyRuntime {
             #[cfg(target_os = "linux")]
             if system_tailscale(&pending.generated).is_some()
                 || pending.system_tailscale_edit.is_some()
-                || self.linux_scoped_exit_pending(pending.generation)
+                || self.scoped_exit_pending(pending.generation)
             {
                 self.reconcile_linux_scoped_exit(pending.generation).await;
             }
-            #[cfg(not(target_os = "linux"))]
-            if let Some(edit) = pending.system_tailscale_edit.as_ref() {
+            #[cfg(target_os = "macos")]
+            if system_tailscale(&pending.generated).is_some()
+                || pending.system_tailscale_edit.is_some()
+                || self.scoped_exit_pending(pending.generation)
+            {
                 self.reconcile_emitted_exit_route_with_baseline(
                     pending.generation,
-                    edit.utuns_before.clone(),
+                    pending
+                        .system_tailscale_edit
+                        .as_ref()
+                        .and_then(|edit| edit.utuns_before.clone()),
+                    pending
+                        .system_tailscale_edit
+                        .as_ref()
+                        .is_some_and(|edit| edit.tag_only),
                 )
                 .await;
+                if self.core_generation() != pending.generation {
+                    return self.committed_runtime_without_publication(
+                        pending,
+                        &operation,
+                        "RUNTIME_PUBLICATION_UNCONFIRMED",
+                    );
+                }
             }
             if tailnet_context_changed {
                 self.restart_tailnet_relay_if_active(pending.generation);
@@ -7873,11 +7898,14 @@ impl ProxyRuntime {
         if rearm_canary {
             self.rearm_published_network_canary(&pending);
         }
-        #[cfg(target_os = "linux")]
-        if self.linux_scoped_exit_pending(pending.generation) {
+        if self.scoped_exit_pending(pending.generation) {
             // A NoOp Plan can still have unfinished native route work. Use
             // the just-published projection, so a retry cannot reselect an old exit.
-            self.reconcile_linux_scoped_exit(pending.generation).await;
+            self.reconcile_emitted_exit_route(pending.generation).await;
+            #[cfg(target_os = "macos")]
+            if self.core_generation() != pending.generation {
+                return RuntimeApplyResult::status("conflict");
+            }
         }
         let mut result = RuntimeApplyResult::status("hotApplied");
         result.core_state = Some("unchanged");
@@ -8016,7 +8044,7 @@ impl ProxyRuntime {
                 }
                 if retirement == "DRAINED" {
                     #[cfg(target_os = "linux")]
-                    if me.linux_scoped_exit_pending(generation) {
+                    if me.scoped_exit_pending(generation) {
                         // Regain the current selection before handling a delayed
                         // retirement. A newer selection owns its own routes.
                         let _serial = me.switch_serial.lock().await;
@@ -8737,8 +8765,7 @@ impl ProxyRuntime {
             .await;
         result.transaction_id = Some(transaction_id);
         self.annotate_runtime_host_result(&mut result);
-        #[cfg(target_os = "linux")]
-        self.annotate_linux_scoped_exit_result(&mut result);
+        self.annotate_scoped_exit_result(&mut result);
         result
     }
 

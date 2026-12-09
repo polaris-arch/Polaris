@@ -426,8 +426,7 @@ impl ProxyRuntime {
             self.invalidate_unlock_cache(true, false);
             // 新出口上线 ⇒ 状态栏出口 IP、两处旗面、伴测延迟全部作废，须重探（等选路收敛 4s）。
             self.schedule_exit_ip_refresh(true);
-            #[cfg(target_os = "linux")]
-            if self.linux_scoped_exit_pending(my_gen) && self.selected_ts_exit_block().is_none() {
+            if self.scoped_exit_pending(my_gen) && self.selected_ts_exit_block().is_none() {
                 self.spawn_ts_exit_recovery();
             }
         }
@@ -695,9 +694,9 @@ impl ProxyRuntime {
     ///
     /// 三步之间隔着 gRPC 往返与最长 18s 的路由手术，世代随时可能变 —— 只在入口判一次等于没判。
     pub(super) async fn ts_exit_recover_once(&self, my_gen: u64) {
-        // Linux reasserts routes on the current graph. Serialize with switch
-        // and Apply so recovery cannot race the publication of a new exit.
-        #[cfg(target_os = "linux")]
+        // Serialize the native route recovery with switch and Apply so it
+        // cannot race the publication of a new exit in the same generation.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let _serial = self.switch_serial.lock().await;
         if self.gate.generation() != my_gen {
             return;
@@ -713,12 +712,18 @@ impl ProxyRuntime {
         }
         #[cfg(target_os = "linux")]
         self.reconcile_linux_scoped_exit(my_gen).await;
-        #[cfg(not(target_os = "linux"))]
-        if let Some(cfg) = self.emitted_exit_route_config() {
-            let ipv6 = cfg.enable_ipv6.unwrap_or(false);
-            self.mesh.exit_route_reassert(&cfg, ipv6).await;
-        } else if self.gate.generation() == my_gen {
-            self.mesh.exit_route_clear().await;
+        #[cfg(target_os = "macos")]
+        {
+            let confirmed = if let Some(cfg) = self.emitted_exit_route_config() {
+                let ipv6 = cfg.enable_ipv6.unwrap_or(false);
+                self.mesh
+                    .exit_route_reassert(&cfg, ipv6, || self.core_generation() == my_gen)
+                    .await
+            } else {
+                self.macos_scoped_exit_unneeded_without_projection(my_gen)
+                    .await
+            };
+            self.record_macos_scoped_exit_result(my_gen, confirmed);
         }
         // ③ 之前：`running=true` 语义的重探不得在核已停/已换之后落地（会覆盖停核腿的 refresh(false)）。
         if self.gate.generation() != my_gen {

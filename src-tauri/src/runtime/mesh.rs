@@ -1340,26 +1340,38 @@ impl MeshRuntime {
     /// 同一份 `token` 还要**传进状态机**：拿锁后的这次判定只覆盖「排队期间」，而锁内还有
     /// `clear_inner` 的真实 await —— 那段窗口里发生的 cancel 只有靠这份凭据一路传到 `apply` 才认得出
     /// （状态机内部二次快照 = 把取消吞掉，见 `ExitRouteCancel::token` 文档）。
-    #[cfg(any(not(target_os = "linux"), test))]
+    #[cfg(any(target_os = "macos", test))]
     pub async fn exit_route_reconcile(
         &self,
         config: &UserConfig,
         enable_ipv6: bool,
         hot_baseline: Option<HashSet<String>>,
-    ) {
+        verify_cached: bool,
+        generation_current: impl FnOnce() -> bool,
+    ) -> bool {
         let token = self.exit_route_cancel.token();
         let mut mgr = self.exit_route.lock().await;
-        if self.exit_route_cancel.is_cancelled(token) {
+        if !generation_current() || self.exit_route_cancel.is_cancelled(token) {
             log::debug!("mesh 出口路由 reconcile：排队期间已被停核/复位抢占 → 放弃本轮");
-            return;
+            return false;
         }
         if let Some(before) = hot_baseline {
             mgr.accept_hot_baseline(before);
         }
-        let outcome = mgr.reconcile(config, enable_ipv6, token).await;
+        let outcome = if verify_cached {
+            mgr.reassert(config, enable_ipv6, token).await
+        } else {
+            mgr.reconcile(config, enable_ipv6, token).await
+        };
         if outcome.changed {
             log::debug!("mesh 出口路由 reconcile：状态机判定有变更");
         }
+        outcome.confirmed && !self.exit_route_cancel.is_cancelled(token)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub async fn exit_route_has_custody(&self) -> bool {
+        self.exit_route.lock().await.has_route_custody()
     }
 
     /// 停核 / teardown：清理已装出口路由（未装成 / 禁用 op 下 `installed` 恒 None → clear_inner 早退 = 纯 no-op）。
@@ -1382,15 +1394,21 @@ impl MeshRuntime {
     /// 世代，但那之后还要排 `exit_route` 这把锁 —— 恰在排队期间停核的话，`clear` 先跑完，本腿随后
     /// 醒来会看到 `installed=None` 而去**给一个已停的核重装出口路由**（Linux 下反查直接返逻辑名，
     /// 一装一个准）。世代守卫够不着这个窗口（它在锁外判、锁在它之后拿），故这里再判一次凭据。
-    #[cfg(any(not(target_os = "linux"), test))]
-    pub async fn exit_route_reassert(&self, config: &UserConfig, enable_ipv6: bool) {
+    #[cfg(any(target_os = "macos", test))]
+    pub async fn exit_route_reassert(
+        &self,
+        config: &UserConfig,
+        enable_ipv6: bool,
+        generation_current: impl FnOnce() -> bool,
+    ) -> bool {
         let token = self.exit_route_cancel.token();
         let mut mgr = self.exit_route.lock().await;
-        if self.exit_route_cancel.is_cancelled(token) {
+        if !generation_current() || self.exit_route_cancel.is_cancelled(token) {
             log::debug!("mesh 出口路由 reassert：排队期间已被停核/复位抢占 → 放弃本轮");
-            return;
+            return false;
         }
-        mgr.reassert(config, enable_ipv6, token).await;
+        let outcome = mgr.reassert(config, enable_ipv6, token).await;
+        outcome.confirmed && !self.exit_route_cancel.is_cancelled(token)
     }
 
     /// 崩溃 / 非正常拆除：撤销 installed 断言但保留待核清理身份。
@@ -1692,15 +1710,20 @@ impl ExitRouteOp for HelperExitRouteOp {
                 );
                 false
             }
-            // mac/win：经 root/SYSTEM helper（`route -ifscope`）。res.ok 决定是否标 installed（诚实）。
-            Platform::Mac | Platform::Win => match &self.helper {
-                Some(h) => h.route_op(op, iface, cidrs),
-                None => {
-                    log::warn!("出口路由:helper 不可用,无法 route-{op}(System+exit 出网将不通)");
-                    false
-                }
-            },
+            Platform::Mac => self
+                .helper
+                .as_ref()
+                .is_none_or(|helper| helper.route_op_settled(op, iface, cidrs)),
+            // Windows does not generate a System Tailscale endpoint.
+            Platform::Win => false,
         }
+    }
+
+    async fn macos_scoped_routes(&self, iface: &str, cidrs: &[String]) -> Option<Vec<String>> {
+        if !self.enabled || self.platform != Platform::Mac {
+            return None;
+        }
+        read_macos_scoped_exit_routes(iface, cidrs).await
     }
 
     async fn list_utuns(&self) -> Option<HashSet<String>> {
@@ -1714,7 +1737,6 @@ impl ExitRouteOp for HelperExitRouteOp {
         &self,
         logical_name: &str,
         baseline: Option<&HashSet<String>>,
-        require_new: bool,
         cancelled: &(dyn Fn() -> bool + Send + Sync),
     ) -> Option<String> {
         self.stats.iface_lookups.fetch_add(1, Ordering::SeqCst);
@@ -1728,17 +1750,46 @@ impl ExitRouteOp for HelperExitRouteOp {
         // macOS：核连上 tailnet 后 TS utun 才出现（起核后数秒）→ 轮询等待。
         // 轮询编排（含取消判据）抽成 [`poll_for_tailnet_iface`]：真 `ifconfig` 是真机门（本机绝不
         // spawn），而「取消后几轮内退出」是可测的纯编排 —— 单测注入假 probe 覆盖。
+        let baseline = baseline?;
         poll_for_tailnet_iface(
             MACOS_RESOLVE_ATTEMPTS,
             MACOS_RESOLVE_DELAY,
             cancelled,
             || async {
                 let out = run_command_stdout("ifconfig", &[]).await?;
-                pick_tailnet_iface(&parse_ifconfig_ifaces(&out), baseline, require_new)
+                pick_tailnet_iface(&parse_ifconfig_ifaces(&out), baseline)
             },
         )
         .await
     }
+}
+
+async fn read_macos_scoped_exit_routes(iface: &str, cidrs: &[String]) -> Option<Vec<String>> {
+    use polaris_system_integration::route_probe::{
+        parse_macos_scoped_interface_defaults, IpFamily,
+    };
+
+    let read = async {
+        let mut present = Vec::new();
+        for cidr in cidrs {
+            let (family, family_arg) = match cidr.as_str() {
+                "0.0.0.0/0" => (IpFamily::V4, "inet"),
+                "::/0" => (IpFamily::V6, "inet6"),
+                _ => return None,
+            };
+            let output =
+                run_command_stdout("/usr/sbin/netstat", &["-rn", "-f", family_arg]).await?;
+            let routes = parse_macos_scoped_interface_defaults(&output, family).ok()?;
+            if routes.iter().any(|route| route.interface == iface) {
+                present.push(cidr.clone());
+            }
+        }
+        Some(present)
+    };
+    tokio::time::timeout(Duration::from_secs(2), read)
+        .await
+        .ok()
+        .flatten()
 }
 
 async fn list_macos_utuns() -> Option<HashSet<String>> {
@@ -1846,35 +1897,16 @@ fn is_tailnet_addr(ip: &str) -> bool {
         .is_some_and(|n| (64..=127).contains(&n))
 }
 
-/// 从 ifconfig 解析结果挑 TS 内核接口：优先「起核后新增（不在 baseline）且带 tailnet 地址」的 utun；
-/// 兜底全量 utun 里带 tailnet 地址的（无 baseline / baseline 偏差）。上游 `probeMacosTailnetIface` 决策。纯函数。
+/// Select only a unique Tailnet interface created after the Core baseline.
 fn pick_tailnet_iface(
     ifaces: &[(String, Vec<String>)],
-    baseline: Option<&HashSet<String>>,
-    require_new: bool,
+    baseline: &HashSet<String>,
 ) -> Option<String> {
-    let has_tailnet = |ips: &[String]| ips.iter().any(|ip| is_tailnet_addr(ip));
-    // 候选：起核后新增（不在 baseline）；无 baseline → 全部。
     let mut new = ifaces
         .iter()
-        .filter(|(n, _)| baseline.is_none_or(|b| !b.contains(n)))
-        .filter(|(_, ips)| has_tailnet(ips));
-    let first = new.next();
-    if require_new {
-        // While the added node acquires its address, an older Tailscale utun
-        // can still be present. Neither it nor an ambiguous new pair owns this route.
-        return first
-            .filter(|_| new.next().is_none())
-            .map(|(name, _)| name.clone());
-    }
-    if let Some((name, _)) = first {
-        return Some(name.clone());
-    }
-    // 兜底：全量 utun 里找带 tailnet 地址的。
-    ifaces
-        .iter()
-        .find(|(_, ips)| has_tailnet(ips))
-        .map(|(n, _)| n.clone())
+        .filter(|(name, ips)| !baseline.contains(name) && ips.iter().any(|ip| is_tailnet_addr(ip)));
+    let (name, _) = new.next()?;
+    new.next().is_none().then(|| name.clone())
 }
 
 // Parse only successful, structured inventories. Unknown shapes remain cleanup debt.
@@ -2024,6 +2056,7 @@ pub(super) async fn verify_linux_exit_route_absent() -> bool {
 /// 运行命令取 stdout（失败 → None）。macOS `ifconfig` 反查用。**真机门**。
 async fn run_command_stdout(program: &str, args: &[&str]) -> Option<String> {
     let out = tokio::process::Command::new(program)
+        .kill_on_drop(true)
         .args(args)
         .output()
         .await

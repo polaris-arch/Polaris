@@ -367,6 +367,32 @@ fn macos_section(id: &str) -> String {
 const MAC_TS_OFF: &str = "macos-p101-routes-ts-off-2026-09-12.txt";
 const MAC_TS_ON: &str = "macos-p101-routes-ts-on-2026-09-12.txt";
 
+#[test]
+fn macos_scoped_exit_readback_distinguishes_interface_defaults_from_gateways() {
+    let v4 = fixture_section(MAC_TS_ON, "V4");
+    let v6 = fixture_section(MAC_TS_ON, "V6");
+    let expected = |family: IpFamily| RouteEntry {
+        prefix: family.default_route_prefix().to_owned(),
+        interface: "utun11".into(),
+    };
+    assert!(parse_macos_scoped_interface_defaults(&v4, IpFamily::V4)
+        .unwrap()
+        .contains(&expected(IpFamily::V4)));
+    assert!(
+        !parse_macos_scoped_interface_defaults(&v6, IpFamily::V6)
+            .unwrap()
+            .contains(&expected(IpFamily::V6)),
+        "the same utun only has a gateway default in this IPv6 capture"
+    );
+    let v6_installed = format!("{v6}\ndefault link#29 UCSIg utun11\n");
+    assert!(
+        parse_macos_scoped_interface_defaults(&v6_installed, IpFamily::V6)
+            .unwrap()
+            .contains(&expected(IpFamily::V6))
+    );
+    assert!(parse_macos_scoped_interface_defaults("Routing tables\n", IpFamily::V6).is_err());
+}
+
 /// 拿某份 macOS 抓取的三个判据分节，跑一遍**真正的** macOS 腿。
 fn macos_leg(file: &str) -> ForeignTunnelSnapshot {
     let sections = [

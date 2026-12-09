@@ -57,50 +57,21 @@ fn is_tailnet_addr_boundaries() {
     assert!(!is_tailnet_addr("10.64.0.1"));
 }
 
-/// 反查优先「起核后新增（不在 baseline）且带 tailnet 地址」的 utun。
-/// 变异：删掉 baseline 过滤（filter）→ 会错命中 baseline 里的 Tailscale.app utun（utun3）→ 转红。
 #[test]
-fn pick_tailnet_iface_prefers_new_utun_over_baseline() {
-    // utun3 = 起核前已存在的 Tailscale.app 接口（在 baseline，也带 tailnet 地址）；
-    // utun7 = 起核后 sing-box 新建的 TS 接口（不在 baseline）。应挑 utun7。
+fn pick_tailnet_iface_requires_unique_candidate_after_baseline() {
     let ifaces = vec![
         ("utun3".to_string(), vec!["100.100.0.1".to_string()]),
         ("utun7".to_string(), vec!["100.64.0.9".to_string()]),
     ];
-    let mut baseline = HashSet::new();
-    baseline.insert("utun3".to_string());
+    let baseline = HashSet::from(["utun3".to_owned()]);
+    assert_eq!(pick_tailnet_iface(&ifaces[..1], &baseline), None);
     assert_eq!(
-        pick_tailnet_iface(&ifaces, Some(&baseline), false).as_deref(),
-        Some("utun7"),
-        "须优先起核后新增的 utun（时序 diff），不误命中 baseline 里的 Tailscale.app utun"
-    );
-    assert_eq!(
-        pick_tailnet_iface(&ifaces[..1], Some(&baseline), true),
-        None
-    );
-    assert_eq!(
-        pick_tailnet_iface(&ifaces, Some(&baseline), true).as_deref(),
+        pick_tailnet_iface(&ifaces, &baseline).as_deref(),
         Some("utun7")
     );
     let mut ambiguous = ifaces;
     ambiguous.push(("utun8".to_owned(), vec!["100.64.0.10".to_owned()]));
-    assert_eq!(pick_tailnet_iface(&ambiguous, Some(&baseline), true), None);
-}
-
-/// 无 baseline → 退化为纯地址反推（Polaris 兜底）：取第一张带 tailnet 地址的 utun。
-#[test]
-fn pick_tailnet_iface_falls_back_to_address_when_no_baseline() {
-    let ifaces = vec![
-        ("utun5".to_string(), vec!["10.0.0.2".to_string()]),
-        ("utun6".to_string(), vec!["100.96.1.2".to_string()]),
-    ];
-    assert_eq!(
-        pick_tailnet_iface(&ifaces, None, false).as_deref(),
-        Some("utun6")
-    );
-    // 无任何 tailnet 地址 → None。
-    let none = vec![("utun5".to_string(), vec!["10.0.0.2".to_string()])];
-    assert_eq!(pick_tailnet_iface(&none, None, false), None);
+    assert_eq!(pick_tailnet_iface(&ambiguous, &baseline), None);
 }
 
 #[test]

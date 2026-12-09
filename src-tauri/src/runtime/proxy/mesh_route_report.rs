@@ -1,6 +1,6 @@
 //! 运行核 force-route 报告取材。只保存最终生成轮的脱敏审计与外化文件基线。
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -1081,6 +1081,7 @@ pub(super) struct LinuxScopedExitAttempt {
 impl ProxyRuntime {
     /// Route demand comes from running R intersected with the emitted graph.
     /// Saved D and configured-but-pruned endpoints cannot authorize OS routes.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn emitted_exit_route_config(&self) -> Option<UserConfig> {
         if !self.core_running() {
             return None;
@@ -1095,51 +1096,105 @@ impl ProxyRuntime {
         Some(config)
     }
 
-    /// Whether the Linux scoped exit is confirmed or does not need a write.
-    /// Other platforms retain their existing best-effort reconciliation.
+    /// Whether the scoped exit is confirmed or the platform does not need one.
     pub(super) async fn reconcile_emitted_exit_route(&self, generation: u64) -> bool {
         #[cfg(target_os = "linux")]
         {
             self.reconcile_linux_scoped_exit(generation).await
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
         {
-            self.reconcile_emitted_exit_route_with_baseline(generation, None)
-                .await;
+            self.reconcile_emitted_exit_route_with_baseline(generation, None, false)
+                .await
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = generation;
             true
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     pub(super) async fn reconcile_emitted_exit_route_with_baseline(
         &self,
         generation: u64,
         baseline: Option<HashSet<String>>,
-    ) {
+        verify_cached: bool,
+    ) -> bool {
         if self.core_generation() != generation {
-            return;
+            return false;
         }
         let config = self.emitted_exit_route_config();
         if self.core_generation() != generation {
-            return;
+            return false;
         }
-        match config {
+        let confirmed = match config {
             Some(config) => {
                 self.mesh
-                    .exit_route_reconcile(&config, config.enable_ipv6.unwrap_or(false), baseline)
+                    .exit_route_reconcile(
+                        &config,
+                        config.enable_ipv6.unwrap_or(false),
+                        baseline,
+                        verify_cached || self.scoped_exit_pending(generation),
+                        || self.core_generation() == generation,
+                    )
                     .await
             }
+            // Missing emitted state does not authorize removing a route or
+            // forgetting an outstanding request for this generation.
             None => {
-                let _ = self.mesh.exit_route_clear().await;
+                self.macos_scoped_exit_unneeded_without_projection(generation)
+                    .await
             }
+        };
+        self.record_macos_scoped_exit_result(generation, confirmed)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) async fn macos_scoped_exit_unneeded_without_projection(
+        &self,
+        generation: u64,
+    ) -> bool {
+        !self.scoped_exit_pending(generation) && !self.mesh.exit_route_has_custody().await
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn record_macos_scoped_exit_result(&self, generation: u64, confirmed: bool) -> bool {
+        let Some(changed) = self.update_scoped_exit_pending(generation, confirmed) else {
+            return false;
+        };
+        if changed {
+            self.push_pending_changes();
+        }
+        confirmed
+    }
+
+    pub(super) fn scoped_exit_pending(&self, generation: u64) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            self.scoped_exit_unconfirmed
+                .lock()
+                .is_ok_and(|pending| *pending == Some(generation))
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = generation;
+            false
         }
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) fn linux_scoped_exit_pending(&self, generation: u64) -> bool {
-        self.linux_scoped_exit_unconfirmed
-            .lock()
-            .is_ok_and(|pending| *pending == Some(generation))
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn update_scoped_exit_pending(&self, generation: u64, confirmed: bool) -> Option<bool> {
+        self.gate.with_current_generation(generation, |_| {
+            let mut pending = self
+                .scoped_exit_unconfirmed
+                .lock()
+                .expect("scoped exit receipt lock poisoned");
+            let was_pending = *pending == Some(generation);
+            let is_pending = !confirmed;
+            *pending = is_pending.then_some(generation);
+            was_pending != is_pending
+        })
     }
 
     #[cfg(target_os = "linux")]
@@ -1156,7 +1211,7 @@ impl ProxyRuntime {
             let Some(config) = self.emitted_exit_route_config() else {
                 // A missing emitted graph cannot prove that an owned route
                 // is no longer wanted. Stop retains its native cleanup check.
-                return if clear_required || self.linux_scoped_exit_pending(generation) {
+                return if clear_required || self.scoped_exit_pending(generation) {
                     Err("emitted configuration unavailable".into())
                 } else {
                     Ok(())
@@ -1204,15 +1259,7 @@ impl ProxyRuntime {
             Ok(())
         }
         .await;
-        let Some(changed) = self.gate.with_current_generation(generation, |_| {
-            let mut pending = self
-                .linux_scoped_exit_unconfirmed
-                .lock()
-                .expect("Linux scoped exit receipt lock poisoned");
-            let was_pending = *pending == Some(generation);
-            *pending = result.is_err().then_some(generation);
-            was_pending != result.is_err()
-        }) else {
+        let Some(changed) = self.update_scoped_exit_pending(generation, result.is_ok()) else {
             return false;
         };
         drop(attempted);
