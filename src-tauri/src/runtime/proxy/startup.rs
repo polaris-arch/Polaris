@@ -3421,8 +3421,8 @@ impl ProxyRuntime {
             tunnel_conflict_criteria,
             own_tunnel_interfaces,
         );
-        // Reconcile only the emitted System Tailscale exit demand. Linux writes
-        // the scoped routes in the same managed Core that owns the interface.
+        // Reconcile the emitted System Tailscale exit after binding the
+        // management channel to this Core generation.
         let t_mesh_route = std::time::Instant::now();
         self.reconcile_emitted_exit_route(my_gen).await;
         let mesh_route_ms = t_mesh_route.elapsed().as_millis();

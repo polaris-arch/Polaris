@@ -181,9 +181,10 @@ fn acknowledgement_request() -> daemon::RuntimePersistenceAcknowledgementRequest
 impl RuntimeConfigService for Mock {
     async fn set_tailscale_scoped_exit(
         &self,
-        _: Request<daemon::SetTailscaleScopedExitRequest>,
+        request: Request<daemon::SetTailscaleScopedExitRequest>,
     ) -> Result<Response<()>, Status> {
-        Err(Status::unimplemented("scoped Tailscale exit"))
+        self.check(&request)?;
+        Ok(Response::new(()))
     }
 
     async fn lookup_public_dns(
@@ -545,6 +546,12 @@ async fn unimplemented_is_unsupported_for_each_rpc() {
         Err(RuntimeConfigError::Unsupported(_))
     ));
     assert!(matches!(
+        client
+            .set_tailscale_scoped_exit("endpoint".into(), true)
+            .await,
+        Err(RuntimeConfigError::Unsupported(_))
+    ));
+    assert!(matches!(
         client.authorize_pool_probe(pool_request()).await,
         Err(RuntimeConfigError::Unsupported(_))
     ));
@@ -588,6 +595,10 @@ async fn other_statuses_are_not_unsupported() {
             "secret",
         )
         .await;
+        assert!(matches!(
+            client.set_tailscale_scoped_exit("endpoint".into(), true).await,
+            Err(RuntimeConfigError::Call(ClientError::Status(status))) if status.code() == code
+        ));
         match client.get_runtime_capabilities().await {
             Err(RuntimeConfigError::Call(ClientError::Status(status))) => {
                 assert_eq!(status.code(), code)

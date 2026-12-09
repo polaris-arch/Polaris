@@ -6119,7 +6119,8 @@ struct NativeRetirementRpcFixture {
     failed_plan_reply: Arc<std::sync::Mutex<Option<daemon::RuntimeConfigPlan>>>,
     graph_on_failed_plan: Arc<std::sync::Mutex<Option<(daemon::RuntimeIdentity, u64)>>>,
     scoped_exit_requests: Arc<std::sync::Mutex<Vec<daemon::SetTailscaleScopedExitRequest>>>,
-    reject_scoped_exit: Arc<std::sync::atomic::AtomicBool>,
+    scoped_exit_error: Arc<std::sync::Mutex<Option<polaris_singbox_grpc::tonic::Code>>>,
+    scoped_exit_hold: RuntimeRpcReplyHold,
 }
 
 #[derive(Clone)]
@@ -6276,8 +6277,14 @@ impl daemon::runtime_config_service_server::RuntimeConfigService for NativeRetir
             .lock()
             .unwrap()
             .push(request.into_inner());
-        if self.reject_scoped_exit.load(Ordering::SeqCst) {
-            return Err(polaris_singbox_grpc::tonic::Status::failed_precondition(
+        let hold = self.scoped_exit_hold.lock().unwrap().take();
+        if let Some((entered, release)) = hold {
+            entered.send(()).unwrap();
+            release.await.unwrap();
+        }
+        if let Some(code) = *self.scoped_exit_error.lock().unwrap() {
+            return Err(polaris_singbox_grpc::tonic::Status::new(
+                code,
                 "scoped route operation failed",
             ));
         }
@@ -6536,7 +6543,8 @@ async fn native_retirement_rpc_peer(
         failed_plan_reply: Arc::default(),
         graph_on_failed_plan: Arc::default(),
         scoped_exit_requests: Arc::default(),
-        reject_scoped_exit: Arc::default(),
+        scoped_exit_error: Arc::default(),
+        scoped_exit_hold: Arc::default(),
     };
     let incoming = futures::stream::unfold(listener, |listener| async move {
         let next = listener.accept().await.map(|(stream, _)| stream);
@@ -6587,6 +6595,8 @@ async fn native_retirement_rpc_peer(
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
+    use polaris_singbox_grpc::tonic::Code;
+
     let (runtime, _dir, _) = crate::runtime::proxy::tests::test_runtime_recording();
     let mut direct = runnable_config_fixture();
     direct["proxyModeType"] = json!("tun");
@@ -6609,6 +6619,7 @@ async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
     {
         let mut status = runtime.status.write().unwrap();
         status.clash_api_port = port;
+        status.pid = 42;
         status.mixed_port = pending
             .generated
             .inbounds
@@ -6627,11 +6638,14 @@ async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
         "id": "ts", "name": "ts", "protocol": "tailscale",
         "tailscaleSettings": {"reverseMesh": true, "exitNode": "100.64.0.77"}
     }]);
-    *runtime.current_config.write().unwrap() = Some(active);
-    // Test runtime has no installed Helper or OS route access.
+    active["enableIPv6"] = json!(true);
+    *runtime.current_config.write().unwrap() = Some(active.clone());
+    runtime.core_via_helper.store(true, Ordering::SeqCst);
+    *peer.scoped_exit_error.lock().unwrap() = Some(Code::FailedPrecondition);
     assert!(!runtime.reconcile_emitted_exit_route(generation).await);
+    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
     assert!(runtime.host_effect_pending());
-    assert!(!runtime.record_macos_scoped_exit_result(generation + 1, true));
+    assert!(!runtime.reconcile_emitted_exit_route(generation + 1).await);
     assert!(runtime.scoped_exit_pending(generation));
 
     let mut graph = RuntimeApplyResult::status("hotApplied");
@@ -6648,7 +6662,14 @@ async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
         SwitchOutcome::Pending
     );
 
+    // Once Core might own a route, even a later Unsupported reply cannot
+    // authorize a second writer on the same generation.
+    *peer.scoped_exit_error.lock().unwrap() = Some(Code::Unimplemented);
+    assert!(!runtime.reconcile_emitted_exit_route(generation).await);
+    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
+
     *runtime.current_config.write().unwrap() = Some(pending.candidate.clone());
+    *peer.scoped_exit_error.lock().unwrap() = None;
     pending.plan.no_op = true;
     pending.plan.expires_at_unix_milli = i64::MAX;
     {
@@ -6675,6 +6696,61 @@ async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
     assert_eq!(result.core_state, Some("unchanged"));
     assert!(!runtime.host_effect_pending());
     assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
+    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
+    assert_eq!(
+        *peer.scoped_exit_requests.lock().unwrap(),
+        [
+            daemon::SetTailscaleScopedExitRequest {
+                endpoint_tag: "emitted-ts".into(),
+                ipv6: true,
+            },
+            daemon::SetTailscaleScopedExitRequest {
+                endpoint_tag: "emitted-ts".into(),
+                ipv6: true,
+            },
+            daemon::SetTailscaleScopedExitRequest::default(),
+        ]
+    );
+
+    // No native route remains after the empty-tag receipt. Begin another
+    // birth on the existing fixture's authenticated channel.
+    let next = runtime.gate.bump_generation();
+    assert!(runtime.confirm_macos_scoped_exit_stopped(next).await);
+    let pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
+    let (old_core, old_core_server) =
+        native_retirement_rpc_peer(&runtime, &pending, committed_ts_receipt(&pending)).await;
+    {
+        let mut status = runtime.status.write().unwrap();
+        status.pid = 43;
+        status.clash_api_port = runtime
+            .runtime_config_baseline
+            .read()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .management
+            .as_ref()
+            .unwrap()
+            .port;
+    }
+    *runtime.current_config.write().unwrap() = Some(active);
+    *old_core.scoped_exit_error.lock().unwrap() = Some(Code::Unavailable);
+    assert!(!runtime.reconcile_emitted_exit_route(next).await);
+    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 0);
+    *old_core.scoped_exit_error.lock().unwrap() = Some(Code::Unimplemented);
+    assert!(!runtime.reconcile_emitted_exit_route(next).await);
+    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 1);
+    assert!(!runtime.reconcile_emitted_exit_route(next).await);
+    assert_eq!(runtime.mesh.legacy_exit_route_lookups(), 2);
+    assert_eq!(old_core.scoped_exit_requests.lock().unwrap().len(), 2);
+
+    // The test Helper performs no native writes. Its original cleanup owns
+    // teardown, and stop sends no RPC through the obsolete Core channel.
+    let stopped = runtime.gate.bump_generation();
+    assert!(runtime.confirm_macos_scoped_exit_stopped(stopped).await);
+    assert_eq!(old_core.scoped_exit_requests.lock().unwrap().len(), 2);
+    old_core_server.abort();
+    let _ = old_core_server.await;
     server.abort();
     let _ = server.await;
 }
@@ -6756,17 +6832,18 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
     runtime.status.write().unwrap().clash_api_port = 0;
     assert!(!runtime.reconcile_emitted_exit_route(generation).await);
     assert!(runtime.host_effect_pending());
-    assert!(runtime.linux_scoped_exit.lock().await.is_none());
+    assert!(runtime.scoped_exit.lock().await.is_none());
     assert!(runtime
         .pending_changes()
         .config_changes
         .contains(&PendingConfigChange::ScopedExitRoute));
     runtime.status.write().unwrap().clash_api_port = port;
 
-    peer.reject_scoped_exit.store(true, Ordering::SeqCst);
+    *peer.scoped_exit_error.lock().unwrap() =
+        Some(polaris_singbox_grpc::tonic::Code::FailedPrecondition);
     assert!(!runtime.reconcile_emitted_exit_route(generation).await);
     assert!(runtime.host_effect_pending());
-    assert!(runtime.linux_scoped_exit.lock().await.is_some());
+    assert!(runtime.scoped_exit.lock().await.is_some());
 
     *runtime.current_config.write().unwrap() = Some(pending.candidate.clone());
     pending.plan.no_op = true;
@@ -6805,9 +6882,9 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
         ProxyRuntime::runtime_result_outcome(&result),
         SwitchOutcome::Pending
     );
-    assert!(runtime.linux_scoped_exit.lock().await.is_some());
+    assert!(runtime.scoped_exit.lock().await.is_some());
 
-    peer.reject_scoped_exit.store(false, Ordering::SeqCst);
+    *peer.scoped_exit_error.lock().unwrap() = None;
     let result = runtime
         .execute_runtime_host_only(&client, pending, None)
         .await;
@@ -6819,7 +6896,7 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
         .pending_changes()
         .config_changes
         .contains(&PendingConfigChange::ScopedExitRoute));
-    assert!(runtime.linux_scoped_exit.lock().await.is_some());
+    assert!(runtime.scoped_exit.lock().await.is_some());
     runtime.status.write().unwrap().clash_api_port = 0;
     assert!(runtime.reconcile_emitted_exit_route(generation).await);
     assert!(!runtime.host_effect_pending());
@@ -6834,6 +6911,21 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
             daemon::SetTailscaleScopedExitRequest::default(),
         ]
     );
+    // An accepted request can lose the App generation before its reply.
+    runtime.status.write().unwrap().clash_api_port = port;
+    *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
+    let (entered, request_entered) = tokio::sync::oneshot::channel();
+    let (release, request_release) = tokio::sync::oneshot::channel();
+    *peer.scoped_exit_hold.lock().unwrap() = Some((entered, request_release));
+    let inflight = {
+        let runtime = Arc::clone(&runtime);
+        tokio::spawn(async move { runtime.reconcile_emitted_exit_route(generation).await })
+    };
+    request_entered.await.unwrap();
+    let successor = runtime.gate.bump_generation();
+    release.send(()).unwrap();
+    assert!(!inflight.await.unwrap());
+    assert!(!runtime.scoped_exit_pending(successor));
     server.abort();
     let _ = server.await;
 }

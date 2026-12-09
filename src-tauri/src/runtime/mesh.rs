@@ -1355,11 +1355,6 @@ impl MeshRuntime {
         outcome.confirmed && !self.exit_route_cancel.is_cancelled(token)
     }
 
-    #[cfg(target_os = "macos")]
-    pub async fn exit_route_has_custody(&self) -> bool {
-        self.exit_route.lock().await.has_route_custody()
-    }
-
     /// 停核 / teardown：清理已装出口路由（未装成 / 禁用 op 下 `installed` 恒 None → clear_inner 早退 = 纯 no-op）。
     ///
     /// **先 cancel 再排队**：这正是「点停止最长卡 18s」的修法 —— 取消信号必须走锁外通道发出去，
@@ -1383,6 +1378,11 @@ impl MeshRuntime {
     #[cfg(test)]
     async fn exit_route_installed(&self) -> Option<polaris_mesh::InstalledRoute> {
         self.exit_route.lock().await.installed().cloned()
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn legacy_exit_route_lookups(&self) -> u64 {
+        self.exit_route_stats.iface_lookups.load(Ordering::SeqCst)
     }
 
     /// **仅测试**：占住 `exit_route` 锁直到被通知放手，给 `runtime::proxy::lifecycle` 的 `ProxyRuntime::stop_inner` 换代守卫
@@ -1785,6 +1785,15 @@ async fn read_macos_scoped_exit_routes(iface: &str, cidrs: &[String]) -> Option<
 async fn read_macos_utun_sockets() -> Option<BTreeMap<String, MacosUtunSocket>> {
     let output = run_command_stdout("/usr/sbin/netstat", &["-anv", "-f", "system"]).await?;
     parse_macos_utun_sockets(&output)
+}
+
+/// The kernel detaches a scoped default with its owning utun. Confirm that
+/// the reaped Core has no utun control sockets; do not delete by interface name.
+#[cfg(target_os = "macos")]
+pub(super) async fn verify_macos_utun_retired(pid: u32) -> bool {
+    read_macos_utun_sockets()
+        .await
+        .is_some_and(|sockets| sockets.values().all(|socket| socket.pid != pid))
 }
 
 /// A new socket on the same unit confirms replacement. A name without a

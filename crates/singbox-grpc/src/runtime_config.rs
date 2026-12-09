@@ -60,12 +60,12 @@ impl SingBoxApiClient {
         request
     }
 
-    /// Reconcile the scoped default on the authenticated Linux Core.
+    /// Reconcile the scoped default on the authenticated desktop Core.
     pub async fn set_tailscale_scoped_exit(
         &self,
         endpoint_tag: String,
         ipv6: bool,
-    ) -> Result<(), ClientError> {
+    ) -> Result<(), RuntimeConfigError> {
         let mut client = self.runtime_config_client();
         self.unary(
             client.set_tailscale_scoped_exit(self.runtime_config_request(
@@ -73,7 +73,8 @@ impl SingBoxApiClient {
                 UNARY_DEADLINE,
             )),
         )
-        .await?;
+        .await
+        .map_err(classify)?;
         Ok(())
     }
 

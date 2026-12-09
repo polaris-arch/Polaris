@@ -7609,19 +7609,12 @@ impl ProxyRuntime {
             if tailnet_context_changed {
                 self.restart_tailnet_relay_if_active(pending.generation);
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if system_tailscale(&pending.generated).is_some()
                 || pending.system_tailscale_changed
                 || self.scoped_exit_pending(pending.generation)
             {
-                self.reconcile_linux_scoped_exit(pending.generation).await;
-            }
-            #[cfg(target_os = "macos")]
-            if system_tailscale(&pending.generated).is_some()
-                || pending.system_tailscale_changed
-                || self.scoped_exit_pending(pending.generation)
-            {
-                self.reconcile_macos_scoped_exit(pending.generation).await;
+                self.reconcile_emitted_exit_route(pending.generation).await;
                 if self.core_generation() != pending.generation {
                     return self.committed_runtime_without_publication(
                         pending,
@@ -7993,21 +7986,19 @@ impl ProxyRuntime {
                     return;
                 }
                 if retirement == "DRAINED" {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
                     if me.scoped_exit_pending(generation) {
-                        // Regain the current selection before handling a delayed
-                        // retirement. A newer selection owns its own routes.
+                        // Reconcile current demand after the original endpoint
+                        // retires. The old edit no longer owns selection.
                         let _serial = me.switch_serial.lock().await;
                         if me.core_generation() == generation
-                            && me.emitted_exit_route_config().is_some_and(|config| {
-                                polaris_mesh::plan_mesh_exit_route(
-                                    &config,
-                                    config.enable_ipv6.unwrap_or(false),
-                                )
-                                .is_none()
-                            })
+                            && me.scoped_exit_pending(generation)
+                            && (cfg!(target_os = "macos")
+                                || me
+                                    .emitted_exit_route_config()
+                                    .is_some_and(|(_, tag)| tag.is_none()))
                         {
-                            me.reconcile_linux_scoped_exit(generation).await;
+                            me.reconcile_emitted_exit_route(generation).await;
                         }
                     }
                     if scope.is_empty() {

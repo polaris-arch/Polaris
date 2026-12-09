@@ -1550,10 +1550,9 @@ pub struct ProxyRuntime {
     helper: Arc<HelperRuntime>,
     /// Mesh state and macOS scoped exit routes.
     mesh: Arc<MeshRuntime>,
-    /// Linux route changes belong to the managed Core. Retain the attempted
-    /// generation until its scoped routes have been read back after stopping.
-    #[cfg(target_os = "linux")]
-    linux_scoped_exit: AsyncMutex<Option<mesh_route_report::LinuxScopedExitAttempt>>,
+    /// Keep the physical writer for this Core generation and any cleanup debt.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    scoped_exit: AsyncMutex<Option<mesh_route_report::ScopedExitAttempt>>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     scoped_exit_unconfirmed: Mutex<Option<u64>>,
     status: RwLock<ProxyStatus>,
@@ -1977,8 +1976,8 @@ impl ProxyRuntime {
             config,
             helper,
             mesh,
-            #[cfg(target_os = "linux")]
-            linux_scoped_exit: AsyncMutex::new(None),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            scoped_exit: AsyncMutex::new(None),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             scoped_exit_unconfirmed: Mutex::new(None),
             status: RwLock::new(ProxyStatus::default()),

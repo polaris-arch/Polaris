@@ -21,6 +21,8 @@ use polaris_config_engine::user_config::cidr::normalize_cidr;
 use polaris_config_engine::user_config::server_config::is_mesh_node;
 use polaris_singbox_grpc::daemon::{RuleSetStatusResponse, RuntimeIdentity};
 use polaris_singbox_grpc::SingBoxApiClient;
+#[cfg(target_os = "macos")]
+use polaris_singbox_grpc::{tonic::Code, ClientError, RuntimeConfigError};
 
 use crate::commands::config::{MeshRouteConfigBinding, SavedMeshRouteReport};
 use serde_json::Value;
@@ -1068,94 +1070,58 @@ impl ProxyRuntime {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(super) struct LinuxScopedExitAttempt {
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+enum MacosScopedExitOwner {
+    Core { pid: u32, supported: bool },
+    Helper,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) struct ScopedExitAttempt {
     generation: u64,
-    // A successful withdrawal ends live retry. Independent stop-time inventory
-    // still checks routes from a retired graph whose endpoint is no longer addressable.
     clear_required: bool,
+    #[cfg(target_os = "macos")]
+    owner: MacosScopedExitOwner,
 }
 
 impl ProxyRuntime {
     /// Route demand comes from running R intersected with the emitted graph.
     /// Saved D and configured-but-pruned endpoints cannot authorize OS routes.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn emitted_exit_route_config(&self) -> Option<UserConfig> {
+    pub(super) fn emitted_exit_route_config(&self) -> Option<(UserConfig, Option<String>)> {
         if !self.core_running() {
             return None;
         }
-        let mut config: UserConfig =
-            serde_json::from_value(self.current_config_snapshot()?).ok()?;
+        // Take R and its endpoint tags in publication lock order.
         let nodes = self.switch_snapshot.read().ok()?;
         let nodes = &nodes.as_ref()?.id_to_tag;
+        let mut config: UserConfig =
+            serde_json::from_value(self.current_config_snapshot()?).ok()?;
         config
             .servers
             .retain(|server| nodes.contains_key(&server.id));
-        Some(config)
+        let tag = match polaris_mesh::plan_mesh_exit_route(
+            &config,
+            config.enable_ipv6.unwrap_or(false),
+        ) {
+            Some(plan) => Some(nodes.get(&plan.server_id)?.clone()),
+            None => None,
+        };
+        Some((config, tag))
     }
 
     /// Whether the scoped exit is confirmed or the platform does not need one.
     pub(super) async fn reconcile_emitted_exit_route(&self, generation: u64) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
-            self.reconcile_linux_scoped_exit(generation).await
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.reconcile_macos_scoped_exit(generation).await
+            self.reconcile_desktop_scoped_exit(generation).await
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = generation;
             true
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(super) async fn reconcile_macos_scoped_exit(&self, generation: u64) -> bool {
-        if self.core_generation() != generation {
-            return false;
-        }
-        let config = self.emitted_exit_route_config();
-        if self.core_generation() != generation {
-            return false;
-        }
-        let pid = self.pid.lock().ok().and_then(|pid| *pid);
-        let confirmed = match config {
-            Some(config) => {
-                self.mesh
-                    .exit_route_reconcile(&config, config.enable_ipv6.unwrap_or(false), pid, || {
-                        self.core_generation() == generation
-                    })
-                    .await
-            }
-            // Missing emitted state does not authorize removing a route or
-            // forgetting an outstanding request for this generation.
-            None => {
-                self.macos_scoped_exit_unneeded_without_projection(generation)
-                    .await
-            }
-        };
-        self.record_macos_scoped_exit_result(generation, confirmed)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(super) async fn macos_scoped_exit_unneeded_without_projection(
-        &self,
-        generation: u64,
-    ) -> bool {
-        !self.scoped_exit_pending(generation) && !self.mesh.exit_route_has_custody().await
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(super) fn record_macos_scoped_exit_result(&self, generation: u64, confirmed: bool) -> bool {
-        let Some(changed) = self.update_scoped_exit_pending(generation, confirmed) else {
-            return false;
-        };
-        if changed {
-            self.push_pending_changes();
-        }
-        confirmed
     }
 
     pub(super) fn scoped_exit_pending(&self, generation: u64) -> bool {
@@ -1186,20 +1152,28 @@ impl ProxyRuntime {
         })
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) async fn reconcile_linux_scoped_exit(&self, generation: u64) -> bool {
-        let mut attempted = self.linux_scoped_exit.lock().await;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    async fn reconcile_desktop_scoped_exit(&self, generation: u64) -> bool {
+        let mut attempted = self.scoped_exit.lock().await;
         let status = self.status();
         if !status.running || status.main_generation != generation {
             return false;
         }
-        let clear_required = attempted
-            .as_ref()
-            .is_some_and(|attempt| attempt.generation == generation && attempt.clear_required);
         let result: Result<(), String> = async {
-            let Some(config) = self.emitted_exit_route_config() else {
-                // A missing emitted graph cannot prove that an owned route
-                // is no longer wanted. Stop retains its native cleanup check.
+            #[cfg(target_os = "macos")]
+            if let Some(old) = attempted.as_ref().filter(|old| old.generation != generation) {
+                if !self.confirm_macos_exit_owner_retired(old).await {
+                    return Err("previous Core scoped exit retirement unconfirmed".into());
+                }
+                if self.core_generation() != generation {
+                    return Err("Core generation changed".into());
+                }
+                *attempted = None;
+            }
+            let current = attempted.as_ref().filter(|attempt| attempt.generation == generation);
+            let clear_required = current.is_some_and(|attempt| attempt.clear_required);
+            let Some((config, tag)) = self.emitted_exit_route_config() else {
+                // A missing emitted graph cannot authorize route removal.
                 return if clear_required || self.scoped_exit_pending(generation) {
                     Err("emitted configuration unavailable".into())
                 } else {
@@ -1207,13 +1181,20 @@ impl ProxyRuntime {
                 };
             };
             let ipv6 = config.enable_ipv6.unwrap_or(false);
-            let tag = match polaris_mesh::plan_mesh_exit_route(&config, ipv6) {
-                Some(plan) => self
-                    .switch_snapshot
-                    .read()
-                    .ok()
-                    .and_then(|snapshot| snapshot.as_ref()?.id_to_tag.get(&plan.server_id).cloned())
-                    .ok_or("emitted endpoint tag unavailable")?,
+            #[cfg(target_os = "macos")]
+            if current.is_some_and(|a| matches!(a.owner, MacosScopedExitOwner::Helper)) {
+                return self
+                    .reconcile_legacy_macos_scoped_exit(
+                        attempted.as_mut().expect("legacy attempt"),
+                        &config,
+                        ipv6,
+                        status.pid,
+                        tag.is_some(),
+                    )
+                    .await;
+            }
+            let tag = match tag {
+                Some(tag) => tag,
                 None if clear_required => String::new(),
                 None => return Ok(()),
             };
@@ -1226,21 +1207,62 @@ impl ProxyRuntime {
             if self.core_generation() != generation {
                 return Err("Core generation changed".into());
             }
-            // Record cleanup custody before the RPC, even if its reply is lost.
-            let attempt = attempted.insert(LinuxScopedExitAttempt {
+            #[cfg(target_os = "macos")]
+            if status.pid == 0 {
+                return Err("managed Core PID unavailable".into());
+            }
+            #[cfg(target_os = "macos")]
+            let supported = current.is_some_and(|a| {
+                matches!(a.owner, MacosScopedExitOwner::Core { supported: true, .. })
+            });
+            // Retain cleanup custody if the RPC fails or its reply is lost.
+            let attempt = attempted.insert(ScopedExitAttempt {
                 generation,
                 clear_required: true,
+                #[cfg(target_os = "macos")]
+                owner: MacosScopedExitOwner::Core { pid: status.pid, supported },
             });
             let clearing = tag.is_empty();
-            control
+            let reply = control
                 .as_ref()
                 .clone()
                 .retain_lifetime(lease)
                 .set_tailscale_scoped_exit(tag, ipv6 && !clearing)
-                .await
-                .map_err(|error| error.to_string())?;
-            // A retired endpoint can leave the active graph before its Linux
-            // routes disappear. Its clear RPC alone cannot settle that debt.
+                .await;
+            #[cfg(target_os = "macos")]
+            if reply.is_ok()
+                || matches!(&reply, Err(RuntimeConfigError::Call(ClientError::Status(status)))
+                    if matches!(status.code(), Code::FailedPrecondition | Code::NotFound | Code::InvalidArgument))
+            {
+                // A method-specific result proves which side owns writes. A
+                // transient transport failure does not establish capability.
+                attempt.owner = MacosScopedExitOwner::Core { pid: status.pid, supported: true };
+            }
+            match reply {
+                Ok(()) => {}
+                #[cfg(target_os = "macos")]
+                Err(RuntimeConfigError::Unsupported(_)) if !supported => {
+                    if self.core_generation() != generation {
+                        // The old Core explicitly made no write. No legacy
+                        // operation is authorized after this generation lost ownership.
+                        *attempted = None;
+                        return Err("Core generation changed".into());
+                    }
+                    attempt.owner = MacosScopedExitOwner::Helper;
+                    return self
+                        .reconcile_legacy_macos_scoped_exit(
+                            attempt,
+                            &config,
+                            ipv6,
+                            status.pid,
+                            !clearing,
+                        )
+                        .await;
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+            // On Linux, an empty-tag RPC alone cannot settle retired policy routes.
+            #[cfg(target_os = "linux")]
             if clearing && !crate::runtime::mesh::verify_linux_exit_route_absent().await {
                 return Err("scoped exit withdrawal not confirmed by the system".into());
             }
@@ -1253,7 +1275,7 @@ impl ProxyRuntime {
         };
         drop(attempted);
         if let Err(error) = &result {
-            log::warn!("Linux TS scoped exit: {error}");
+            log::warn!("TS scoped exit: {error}");
         }
         if changed {
             self.push_pending_changes();
@@ -1261,9 +1283,68 @@ impl ProxyRuntime {
         result.is_ok()
     }
 
+    #[cfg(target_os = "macos")]
+    async fn reconcile_legacy_macos_scoped_exit(
+        &self,
+        attempt: &mut ScopedExitAttempt,
+        config: &UserConfig,
+        ipv6: bool,
+        pid: u32,
+        route_requested: bool,
+    ) -> Result<(), String> {
+        let generation = attempt.generation;
+        attempt.clear_required |= route_requested;
+        if self
+            .mesh
+            .exit_route_reconcile(config, ipv6, Some(pid), || {
+                self.core_generation() == generation
+            })
+            .await
+        {
+            attempt.clear_required = route_requested;
+            Ok(())
+        } else {
+            Err("legacy scoped exit route unconfirmed".into())
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    async fn confirm_macos_exit_owner_retired(&self, attempt: &ScopedExitAttempt) -> bool {
+        match attempt.owner {
+            MacosScopedExitOwner::Core { pid, .. } => {
+                !attempt.clear_required
+                    || crate::runtime::mesh::verify_macos_utun_retired(pid).await
+            }
+            MacosScopedExitOwner::Helper => self.mesh.exit_route_clear().await,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) async fn confirm_macos_scoped_exit_stopped(&self, generation: u64) -> bool {
+        // Signal and drain the legacy writer before waiting for the shared
+        // lock. A legacy reconcile may already hold it while looking up utun.
+        let helper_clean = self.mesh.exit_route_clear().await;
+        let mut attempted = self.scoped_exit.lock().await;
+        if self.core_generation() != generation || !helper_clean {
+            return false;
+        }
+        if let Some(attempt) = attempted.as_ref() {
+            if matches!(attempt.owner, MacosScopedExitOwner::Core { .. })
+                && !self.confirm_macos_exit_owner_retired(attempt).await
+            {
+                return false;
+            }
+        }
+        if self.core_generation() != generation {
+            return false;
+        }
+        *attempted = None;
+        true
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) async fn confirm_linux_scoped_exit_stopped(&self, generation: u64) -> bool {
-        let mut attempted = self.linux_scoped_exit.lock().await;
+        let mut attempted = self.scoped_exit.lock().await;
         if self.core_generation() != generation {
             return false;
         }

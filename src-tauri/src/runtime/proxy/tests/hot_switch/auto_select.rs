@@ -2055,7 +2055,7 @@ fn native_route_projection_uses_running_emitted_members_and_clears_unknown_or_st
         .unwrap()
         .id_to_tag
         .remove("node-c");
-    let projected = rt.emitted_exit_route_config().unwrap();
+    let (projected, _) = rt.emitted_exit_route_config().unwrap();
     assert_eq!(projected.servers.len(), 2);
     assert!(!projected.servers.iter().any(|node| node.id == "node-c"));
     assert_eq!(
