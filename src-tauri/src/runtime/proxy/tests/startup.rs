@@ -3924,8 +3924,17 @@ fn ios_preflight_regeneration_is_published_only_after_the_rebind_commits() {
             blocked: None,
             effective_user_config: UserConfig::default(),
         };
-        rt.consume_gate_outcome(gate, &user_config, &source, &config_path, &deps, 1)
-            .ok()
+        rt.consume_gate_outcome(
+            gate,
+            &user_config,
+            &source,
+            &config_path,
+            &deps,
+            1,
+            #[cfg(windows)]
+            false,
+        )
+        .ok()
     };
 
     // Consuming a generation shows nothing; a refused or lost rebind drops it.
