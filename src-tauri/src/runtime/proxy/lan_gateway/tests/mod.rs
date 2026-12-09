@@ -268,6 +268,55 @@ fn saved_mac_filter_without_forwarding_runs_local_only_and_restores() {
     ));
 }
 
+/// A forwarding flip is an effective-state switch of the same saved TUN; a MAC
+/// list edit or any other inbound change while the form switches is an edit.
+#[test]
+fn forwarding_form_switch_is_only_the_gate_toggle() {
+    let saved = |mode: &str, macs: Value| {
+        let mut user =
+            serde_json::to_value(polaris_config_engine::user_config::UserConfig::default())
+                .unwrap();
+        user["proxyModeType"] = json!("tun");
+        user["tunConfig"] = serde_json::to_value(
+            polaris_config_engine::user_config::tun_config::TunModeConfig::default(),
+        )
+        .unwrap();
+        user["tunConfig"]["macFilterMode"] = json!(mode);
+        user["tunConfig"]["macFilterList"] = macs;
+        serde_json::from_value::<UserConfig>(user).unwrap()
+    };
+    let form = |user: &UserConfig, forwarding: &'static str| {
+        let mut rows = user_inbounds(user, "linux");
+        assert_eq!(
+            gate_inbounds(&mut rows, "linux", |_| Ok(forwarding.into())),
+            Ok(())
+        );
+        rows
+    };
+    for mode in ["include", "exclude"] {
+        let user = saved(mode, json!(["00:11:22:33:44:55"]));
+        let (full, local) = (form(&user, "1"), form(&user, "0"));
+        assert_ne!(full, local, "{mode}");
+        // 0 -> 1 restores the MAC filter; 1 -> 0 degrades. Both are switches.
+        assert!(forwarding_form_switch(&local, &full), "{mode}");
+        assert!(forwarding_form_switch(&full, &local), "{mode}");
+        assert!(!forwarding_form_switch(&full, &full), "{mode}");
+        assert!(!forwarding_form_switch(&local, &local), "{mode}");
+        // A MAC list edit under unchanged forwarding stays an edit.
+        let edited = form(&saved(mode, json!(["66:77:88:99:aa:bb"])), "1");
+        assert!(!forwarding_form_switch(&full, &edited), "{mode}");
+        // Another TUN field changing alongside the switch is an edit.
+        let mut other = full.clone();
+        let tun = other
+            .iter_mut()
+            .find(|row| row.type_field == "tun")
+            .unwrap();
+        tun.mtu = Some(tun.mtu.unwrap_or(9000) + 1);
+        assert!(!forwarding_form_switch(&local, &other), "{mode}");
+        assert!(!forwarding_form_switch(&other, &local), "{mode}");
+    }
+}
+
 #[test]
 fn startup_and_hot_apply_share_readonly_gate_before_commit() {
     let start = crate::test_support::crate_source("runtime/proxy/startup.rs");

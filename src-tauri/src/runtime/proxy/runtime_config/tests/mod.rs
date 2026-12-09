@@ -2619,6 +2619,54 @@ pub(super) fn ts_pending_raw_fixture(rt: &Arc<ProxyRuntime>, raw: Value) -> Pend
     }
 }
 
+/// Core marks replacing `tun-in` as reconnect-required. When the only inbound
+/// difference is the forwarding form switch it applies without confirmation;
+/// the same impact from an inbound edit, or any other confirming impact, still
+/// needs the user.
+#[test]
+fn forwarding_form_switch_needs_no_confirmation_but_other_impacts_still_do() {
+    let tun_in = daemon::RuntimeImpact {
+        update_class: daemon::RuntimeUpdateClass::AffectedReconnect as i32,
+        effective_path: "inbounds".into(),
+        reconnect_required: true,
+        affected_session_classes: vec![
+            "existing TUN TCP flows".into(),
+            "existing TUN UDP associations".into(),
+            "changed ingress admissions".into(),
+        ],
+        ..Default::default()
+    };
+    let plan = daemon::RuntimeConfigPlan {
+        applicable: true,
+        client_impact_policy_version: CLIENT_IMPACT_POLICY_VERSION,
+        impact_confirmation_required: true,
+        impacts: vec![tun_in],
+        ..Default::default()
+    };
+    assert!(runtime_plan_impacts_supported(&plan));
+    assert!(!runtime_plan_needs_local_confirmation(&plan, true));
+    assert!(runtime_plan_needs_local_confirmation(&plan, false));
+
+    let mut with_vpn = plan.clone();
+    with_vpn.impacts.push(daemon::RuntimeImpact {
+        update_class: daemon::RuntimeUpdateClass::AffectedReconnect as i32,
+        effective_path: "endpoints.vpn".into(),
+        reconnect_required: true,
+        affected_session_classes: vec!["connections using the changed VPN endpoint".into()],
+        ..Default::default()
+    });
+    assert!(runtime_plan_impacts_supported(&with_vpn));
+    assert!(runtime_plan_needs_local_confirmation(&with_vpn, true));
+
+    let mut route = plan.clone();
+    route.impacts.push(daemon::RuntimeImpact {
+        update_class: 3,
+        effective_path: "route".into(),
+        ..Default::default()
+    });
+    assert!(runtime_plan_needs_local_confirmation(&route, true));
+}
+
 #[test]
 fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
     let mut plan = daemon::RuntimeConfigPlan {
@@ -2637,7 +2685,7 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
         ..Default::default()
     };
     assert!(runtime_plan_impacts_supported(&plan));
-    assert!(runtime_plan_needs_local_confirmation(&plan));
+    assert!(runtime_plan_needs_local_confirmation(&plan, false));
     for class in [
         "connections using the changed OpenConnect endpoint",
         "connections using the changed VPN endpoint",
@@ -2646,7 +2694,7 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
         endpoint.impacts[0].update_class = daemon::RuntimeUpdateClass::AffectedReconnect as i32;
         endpoint.impacts[0].affected_session_classes = vec![class.into()];
         assert!(runtime_plan_impacts_supported(&endpoint));
-        assert!(runtime_plan_needs_local_confirmation(&endpoint));
+        assert!(runtime_plan_needs_local_confirmation(&endpoint, false));
         endpoint.impact_confirmation_required = false;
         endpoint.impacts[0].update_class = daemon::RuntimeUpdateClass::LocalReplace as i32;
         endpoint.impacts[0].reconnect_required = false;
@@ -2691,7 +2739,7 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
         ..Default::default()
     });
     assert!(runtime_plan_impacts_supported(&restart));
-    assert!(!runtime_plan_needs_local_confirmation(&restart));
+    assert!(!runtime_plan_needs_local_confirmation(&restart, false));
     restart.impact_confirmation_required = true;
     assert!(!runtime_plan_impacts_supported(&restart));
     let mut advisory = daemon::RuntimeConfigPlan {
@@ -2734,14 +2782,17 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
         rejected_only.applicable = false;
         rejected_only.impacts[0].update_class = daemon::RuntimeUpdateClass::RestartRequired as i32;
         assert!(runtime_plan_impacts_supported(&rejected_only));
-        assert!(!runtime_plan_needs_local_confirmation(&rejected_only));
+        assert!(!runtime_plan_needs_local_confirmation(
+            &rejected_only,
+            false
+        ));
     }
     // Legacy producers do not promise the v1 confirmation bit. The new client
     // still binds its own explicit choice to a known disruptive legacy plan.
     plan.client_impact_policy_version = 0;
     plan.impact_confirmation_required = false;
     assert!(runtime_plan_impacts_supported(&plan));
-    assert!(runtime_plan_needs_local_confirmation(&plan));
+    assert!(runtime_plan_needs_local_confirmation(&plan, false));
     let noop = daemon::RuntimeConfigPlan {
         no_op: true,
         applicable: true,
@@ -2749,7 +2800,7 @@ fn incoming_plan_effects_require_known_scope_and_consistent_explicit_policy() {
         ..Default::default()
     };
     assert!(runtime_plan_impacts_supported(&noop));
-    assert!(!runtime_plan_needs_local_confirmation(&noop));
+    assert!(!runtime_plan_needs_local_confirmation(&noop, false));
 }
 
 #[test]

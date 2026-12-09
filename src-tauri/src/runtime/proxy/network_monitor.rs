@@ -221,7 +221,7 @@ impl ProxyRuntime {
                     let status = runtime
                         .reconcile_forwarding(generation)
                         .await
-                        .map(|result| result.status);
+                        .map(|result| (result.status, result.reasons));
                     log::info!("宿主转发变化 → TUN 按已接受配置重建并热应用：{status:?}");
                 });
             }

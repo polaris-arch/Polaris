@@ -2685,14 +2685,28 @@ fn runtime_plan_impacts_supported(plan: &daemon::RuntimeConfigPlan) -> bool {
         || plan.impact_confirmation_required == (plan.applicable && disruptive)
 }
 
-fn runtime_plan_needs_local_confirmation(plan: &daemon::RuntimeConfigPlan) -> bool {
+/// `forwarding_form_switch`: the only inbound difference is the saved Linux
+/// MAC-filter TUN moving between its local-only and full forms because host
+/// forwarding changed (see [`super::lan_gateway::forwarding_form_switch`]).
+/// That inbound replacement is an effective-state switch and applies without
+/// confirmation; every other impact is judged as usual. Core's plan-level flag
+/// is derived from the same impacts (`runtime_plan_impacts_supported` rejects a
+/// plan where it disagrees), so the remaining impacts decide on their own.
+fn runtime_plan_needs_local_confirmation(
+    plan: &daemon::RuntimeConfigPlan,
+    forwarding_form_switch: bool,
+) -> bool {
     plan.applicable
-        && (plan.impact_confirmation_required
-            || plan.impacts.iter().any(|impact| {
-                impact.reconnect_required
-                    || impact.update_class == 3
-                    || runtime_impact_scope_requires_confirmation(impact)
-            }))
+        && ((plan.impact_confirmation_required && !forwarding_form_switch)
+            || plan
+                .impacts
+                .iter()
+                .filter(|impact| !(forwarding_form_switch && impact.effective_path == "inbounds"))
+                .any(|impact| {
+                    impact.reconnect_required
+                        || impact.update_class == 3
+                        || runtime_impact_scope_requires_confirmation(impact)
+                }))
 }
 
 fn stale_receipt_releases_pending(
@@ -3311,7 +3325,7 @@ impl ProxyRuntime {
 
     /// Host forwarding moved the selected TUN between local-only and full. Core
     /// replaces `tun-in` in place, so this is the same running policy rebuild
-    /// as a rule file change.
+    /// as a rule file change; the form switch itself needs no confirmation.
     pub(super) async fn reconcile_forwarding(
         self: &Arc<Self>,
         generation: u64,
@@ -5986,7 +6000,13 @@ impl ProxyRuntime {
             tailnet_suspended_token: None,
             tailnet_bindings,
         };
-        let core_confirmation = runtime_plan_needs_local_confirmation(&pending.plan);
+        let core_confirmation = runtime_plan_needs_local_confirmation(
+            &pending.plan,
+            super::lan_gateway::forwarding_form_switch(
+                &baseline.generated.inbounds,
+                &pending.generated.inbounds,
+            ),
+        );
         let host_confirmation = pending.host_plan.as_ref().is_some_and(|plan| {
             if offer_confirmation {
                 plan.effects

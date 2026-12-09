@@ -93,9 +93,37 @@ fn forwarding_changed_with(
     if platform != "linux" {
         return false;
     }
-    let degraded = |rows: &[Inbound]| rows.iter().any(|row| row.include_interface.is_some());
     let mut inbounds = user_inbounds(config, platform);
     gate_inbounds(&mut inbounds, platform, read).is_ok() && degraded(&inbounds) != degraded(running)
+}
+
+fn degraded(rows: &[Inbound]) -> bool {
+    rows.iter().any(|row| row.include_interface.is_some())
+}
+
+/// Whether `running` and `candidate` differ only by the forwarding form: one is
+/// local-only, the other full, and degrading the full side yields the other.
+/// That is an effective-state switch of the saved TUN, not a configuration edit.
+pub(super) fn forwarding_form_switch(running: &[Inbound], candidate: &[Inbound]) -> bool {
+    let local_only = |rows: &[Inbound]| {
+        let mut rows = rows.to_vec();
+        rows.iter_mut()
+            .filter(|row| mac_filtered(row))
+            .for_each(degrade);
+        rows
+    };
+    degraded(running) != degraded(candidate) && local_only(running) == local_only(candidate)
+}
+
+fn mac_filtered(row: &Inbound) -> bool {
+    row.include_mac_address.is_some() || row.exclude_mac_address.is_some()
+}
+
+fn degrade(tun: &mut Inbound) {
+    tun.auto_redirect = None;
+    tun.include_mac_address = None;
+    tun.exclude_mac_address = None;
+    tun.include_interface = Some(vec!["lo".into()]);
 }
 
 /// Forwarding off: drop auto_redirect (it would set ip_forward=1) and the MAC
@@ -116,15 +144,10 @@ fn gate_inbounds(
         Err(REQUIRED) => (),
         result => return result,
     }
-    for tun in inbounds
+    inbounds
         .iter_mut()
-        .filter(|row| row.include_mac_address.is_some() || row.exclude_mac_address.is_some())
-    {
-        tun.auto_redirect = None;
-        tun.include_mac_address = None;
-        tun.exclude_mac_address = None;
-        tun.include_interface = Some(vec!["lo".into()]);
-    }
+        .filter(|row| mac_filtered(row))
+        .for_each(degrade);
     Ok(())
 }
 
