@@ -6628,10 +6628,11 @@ async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
             .and_then(|inbound| inbound.listen_port)
             .unwrap_or(0);
     }
-    *runtime.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
+    let scoped_snapshot = super::super::hot_switch::SwitchSnapshot {
         id_to_tag: BTreeMap::from([("ts".into(), "emitted-ts".into())]),
         ..Default::default()
-    });
+    };
+    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot.clone());
     let mut active = pending.candidate.clone();
     active["selectedServerId"] = json!("ts");
     active["servers"] = json!([{
@@ -6733,6 +6734,7 @@ async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
             .unwrap()
             .port;
     }
+    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot);
     *runtime.current_config.write().unwrap() = Some(active);
     *old_core.scoped_exit_error.lock().unwrap() = Some(Code::Unavailable);
     assert!(!runtime.reconcile_emitted_exit_route(next).await);
@@ -6796,10 +6798,11 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
             .and_then(|inbound| inbound.listen_port)
             .unwrap_or(0);
     }
-    *runtime.switch_snapshot.write().unwrap() = Some(super::super::hot_switch::SwitchSnapshot {
+    let scoped_snapshot = super::super::hot_switch::SwitchSnapshot {
         id_to_tag: BTreeMap::from([("ts".into(), "emitted-ts".into())]),
         ..Default::default()
-    });
+    };
+    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot.clone());
     let mut config = UserConfig {
         proxy_mode: ProxyMode::Smart,
         proxy_mode_type: ProxyModeType::SystemProxy,
@@ -6914,6 +6917,7 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
     // An accepted request can lose the App generation before its reply.
     runtime.status.write().unwrap().clash_api_port = port;
     *runtime.current_config.write().unwrap() = Some(serde_json::to_value(&config).unwrap());
+    *runtime.switch_snapshot.write().unwrap() = Some(scoped_snapshot);
     let (entered, request_entered) = tokio::sync::oneshot::channel();
     let (release, request_release) = tokio::sync::oneshot::channel();
     *peer.scoped_exit_hold.lock().unwrap() = Some((entered, request_release));
@@ -6921,7 +6925,10 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
         let runtime = Arc::clone(&runtime);
         tokio::spawn(async move { runtime.reconcile_emitted_exit_route(generation).await })
     };
-    request_entered.await.unwrap();
+    tokio::time::timeout(polaris_singbox_grpc::UNARY_DEADLINE, request_entered)
+        .await
+        .expect("managed RPC was not sent to the captured Core")
+        .unwrap();
     let successor = runtime.gate.bump_generation();
     release.send(()).unwrap();
     assert!(!inflight.await.unwrap());
