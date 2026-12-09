@@ -108,8 +108,30 @@ async fn builtin_update_commits_live_and_metadata_before_done() {
 
 #[tokio::test]
 async fn builtin_http_or_invalid_content_failure_preserves_live() {
-    for (status, body) in [(500, EMPTY_SRS_V1), (200, b"<html>"), (200, b"SRS\x07\x08")] {
+    let complete = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../resources/data/geosite-cn.srs"
+    ));
+    let truncated = &complete[..complete.len() - 1];
+    assert!(validate_resource_bytes(RuleResourceFormat::Binary, truncated).is_ok());
+    for (status, body, reason) in [
+        (500, EMPTY_SRS_V1, "HTTP 500"),
+        (200, b"<html>", "缺少完整的 .srs 规则集结构"),
+        (200, b"SRS\x07\x08", "缺少完整的 .srs 规则集结构"),
+        (200, truncated, ".srs 压缩数据不完整"),
+    ] {
         let (plan, dir) = fixture();
+        let live = dir.join(&plan.file_name);
+        let manager = ConfigManager::new(dir.join("config"));
+        manager.load_full().unwrap();
+        manager
+            .set_value(
+                "builtinGeoMeta",
+                json!({ "geosite-cn": { "updatedAt": "2026-01-01T00:00:00.000Z" } }),
+            )
+            .unwrap();
+        let config_before = std::fs::read(manager.path()).unwrap();
+        let revision = manager.saved_revision();
         let sink = RecordingSink::default();
         let client = TestHttp::new(status, body);
         let outcome = update_builtin_resource(
@@ -118,20 +140,31 @@ async fn builtin_http_or_invalid_content_failure_preserves_live() {
             &PublicLookup,
             &plan,
             &dir,
-            async |_, _, _, _| panic!("下载失败不能保存元数据"),
+            async |resource, staged, operation, stage| {
+                save_resource_change(
+                    &manager,
+                    "geosite-cn",
+                    &resource.downloaded_at,
+                    (staged, &live, stage),
+                    operation,
+                    StagedSaveOwner {
+                        generation: 0,
+                        intent: 0,
+                        revision,
+                    },
+                )
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+            },
         )
         .await;
-        assert!(matches!(
-            outcome,
-            DownloadOutcome::Failed {
-                code: ERR_RESOURCE_DOWNLOAD_FAILED,
-                ..
-            }
-        ));
-        assert_eq!(
-            std::fs::read(dir.join(&plan.file_name)).unwrap(),
-            EMPTY_SRS_V2
-        );
+        let result = outcome.into_value(&plan);
+        assert_eq!(result["ok"], false);
+        assert_eq!(result["errorCode"], ERR_RESOURCE_DOWNLOAD_FAILED);
+        assert!(result["error"].as_str().unwrap().contains(reason));
+        assert_eq!(std::fs::read(&live).unwrap(), EMPTY_SRS_V2);
+        assert_eq!(std::fs::read(manager.path()).unwrap(), config_before);
+        assert_eq!(manager.saved_revision(), revision);
         assert_eq!(sink.statuses(), ["downloading", "error"]);
         assert_eq!(std::fs::read_dir(dir.join(".update")).unwrap().count(), 0);
         std::fs::remove_dir_all(dir.path()).unwrap();

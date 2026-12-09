@@ -12,14 +12,15 @@ use crate::commands::rules::new_uuid;
 use crate::events::{broadcast, channel::EVENT_RULE_RESOURCE_PROGRESS};
 use crate::response::ApiResponse;
 use crate::runtime::config::{ConfigManager, Decision, DeferredConfigDeletion, PreparedConfigEdit};
+use crate::runtime::geo_seed::damaged_srs_payload;
 use crate::runtime::http::{app_user_agent, UpdateHttp};
 use crate::runtime::proxy::runtime_config::{HotConfigEditOutcome, StagedSaveOwner};
 use crate::runtime::proxy::ProxyRuntime;
 use crate::runtime::subscription_scheduler::now_ms;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
-    builtin_geo_rulesets, builtin_id_for, find_builtin, is_bundled_geo_tag, is_valid_srs_file,
-    BuiltinGeoRuleSet, GeoCategory,
+    builtin_geo_rulesets, builtin_id_for, find_builtin, is_builtin_id, is_bundled_geo_tag,
+    is_valid_srs_file, BuiltinGeoRuleSet, GeoCategory,
 };
 use polaris_config_engine::user_config::rule::{
     resource_file_usable, validate_resource_bytes, RuleResource, RuleResourceFormat,
@@ -2428,6 +2429,7 @@ async fn fetch_resource_bytes<H: HttpClient, L: DnsLookup>(
     url: &str,
     format: RuleResourceFormat,
     conditional: Option<&Conditional>,
+    check_builtin_stream: bool,
 ) -> Result<MinimalResponse, String> {
     let mut headers = Vec::new();
     let sent_conditional = conditional.is_some_and(|c| c.append_headers(&mut headers));
@@ -2452,6 +2454,12 @@ async fn fetch_resource_bytes<H: HttpClient, L: DnsLookup>(
         return Err(format!("下载失败：HTTP {}", resp.status));
     }
     validate_resource_bytes(format, &resp.body)?;
+    if check_builtin_stream
+        && format == RuleResourceFormat::Binary
+        && damaged_srs_payload(&resp.body[4..]).map_err(|error| error.to_string())?
+    {
+        return Err("下载内容的 .srs 压缩数据不完整或已损坏".to_owned());
+    }
     Ok(resp)
 }
 
@@ -2476,12 +2484,14 @@ async fn download_and_store<H: HttpClient, L: DnsLookup>(
         last_modified: old.last_modified.clone(),
     });
     let mut source_leg = plan.fetch_url == plan.url;
+    let check_builtin_stream = is_builtin_id(&plan.id);
     let mut attempt = fetch_resource_bytes(
         client,
         lookup,
         &plan.fetch_url,
         plan.format,
         conditional.as_ref().filter(|_| source_leg),
+        check_builtin_stream,
     )
     .await;
     if let (Err(e), false) = (&attempt, source_leg) {
@@ -2493,9 +2503,15 @@ async fn download_and_store<H: HttpClient, L: DnsLookup>(
             plan.fetch_url
         );
         source_leg = true;
-        attempt =
-            fetch_resource_bytes(client, lookup, &plan.url, plan.format, conditional.as_ref())
-                .await;
+        attempt = fetch_resource_bytes(
+            client,
+            lookup,
+            &plan.url,
+            plan.format,
+            conditional.as_ref(),
+            check_builtin_stream,
+        )
+        .await;
     }
     let resp = match attempt {
         Ok(r) => r,

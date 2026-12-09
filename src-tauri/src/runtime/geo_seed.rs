@@ -28,6 +28,7 @@
 //! 调用点两处（对齐 上游 `index.ts:1834` + `ProxyManager.ts:6375`）：应用启动时 + **每次起核前**。
 
 use std::collections::BTreeSet;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -370,11 +371,9 @@ pub(crate) fn damaged_builtin_rule_tags(tags: BTreeSet<String>, rules: &Path) ->
 }
 
 fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
-    use flate2::{Decompress, FlushDecompress, Status};
     use polaris_config_engine::user_config::rule::{
         validate_resource_bytes, RULE_RESOURCE_MAX_BYTES,
     };
-    use std::io::{BufRead, BufReader};
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
 
@@ -388,6 +387,23 @@ fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
         return Ok(false);
     }
     input.consume(4); // SRS magic and version precede the zlib stream.
+    if !damaged_srs_payload(input)? {
+        return Ok(false);
+    }
+    let current = std::fs::metadata(path)?;
+    #[cfg(unix)]
+    if current.dev() != original.dev() || current.ino() != original.ino() {
+        return Ok(false);
+    }
+    Ok(current.len() == original.len() && current.modified()? == original.modified()?)
+}
+
+/// Check the zlib payload after the SRS header within the existing decoded-size budget.
+/// Core still performs the full rule-set decode.
+pub(crate) fn damaged_srs_payload(mut input: impl BufRead) -> io::Result<bool> {
+    use flate2::{Decompress, FlushDecompress, Status};
+    use polaris_config_engine::user_config::rule::RULE_RESOURCE_MAX_BYTES;
+
     let mut decoder = Decompress::new(true);
     let mut output = [0; 8192];
     while decoder.total_out() < RULE_RESOURCE_MAX_BYTES as u64 {
@@ -400,14 +416,7 @@ fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
             return Ok(false);
         }
         if result.is_err() || (eof && decoder.total_out() == written) {
-            let current = std::fs::metadata(path)?;
-            #[cfg(unix)]
-            if current.dev() != original.dev() || current.ino() != original.ino() {
-                return Ok(false);
-            }
-            return Ok(
-                current.len() == original.len() && current.modified()? == original.modified()?
-            );
+            return Ok(true);
         }
         if consumed == 0 && decoder.total_out() == written {
             return Ok(false);
