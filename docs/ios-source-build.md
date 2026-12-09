@@ -23,7 +23,7 @@ node scripts/mobile-core/build-apple-app.mjs \
 
 将命令中的变量设为实际路径。脚本沿用 `xcode-select` 选中的 Xcode，已有 `DEVELOPER_DIR` 时沿用该设置。工作目录和缓存目录须可写并位于同一文件系统。脚本会生成或核验共享组件，再构建 App 和 PacketTunnel。传入 `--signing-team` 可选择签名团队，默认仅编译和链接。
 
-共享组件支持 ARM64 真机与 ARM64 模拟器，最低 iOS 15。App 和 PacketTunnel 最低 iOS 17，默认构建真机目标。检查模拟器链接时先运行 `rustup target add aarch64-apple-ios-sim`，再给构建命令加上 `--simulator`。真机与模拟器各用一个空的 `--work` 目录，二者可共用 `--cache`。
+App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 17。支持 ARM64 真机与 ARM64 模拟器，默认构建真机目标。检查模拟器链接时先运行 `rustup target add aarch64-apple-ios-sim`，再给构建命令加上 `--simulator`。真机与模拟器各用一个空的 `--work` 目录，二者可共用 `--cache`。
 
 | 设备 | 系统标签栏与原生导航 |
 | --- | --- |

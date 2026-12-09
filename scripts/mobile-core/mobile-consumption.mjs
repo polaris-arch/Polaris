@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { APPLE, ROOT, canonical, demand, equal, filePin, inspectAar, inspectFramework, inspectionStage,
+import { APPLE, ROOT, appleVersionRaw, canonical, demand, equal, filePin, inspectAar, inspectFramework, inspectionStage,
   openComponentZip, parsePlist, readPinned, readReceipt, receiptDigest, receiptPolicy, verifyNativeInputs,
   within, AppleBuildInfoBatch } from './component-admission.mjs';
 import { decode, pinned, readMobileSource } from './source-admission.mjs';
@@ -460,12 +460,7 @@ function verifyAppleResources(archive, appRoot, expected) {
   }));
 }
 
-export function appleVersionRaw(version) {
-  demand(typeof version === 'string' && /^\d+(?:\.\d+){1,2}$/.test(version), 'explicit Apple deployment/SDK version required');
-  const [major, minor, patch = 0] = version.split('.').map(Number);
-  demand(major > 0 && major <= 0xffff && minor <= 0xff && patch <= 0xff, 'Apple deployment/SDK version out of range');
-  return major * 0x10000 + minor * 0x100 + patch;
-}
+export { appleVersionRaw };
 
 export async function tailnetNativeIdentity(path, simulator, sdkVersion, run) {
   const header = await run(['xcrun', 'otool', '-hv', path]);

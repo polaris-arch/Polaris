@@ -113,7 +113,7 @@ export function validateMobileSource(value) {
     android.ndkPackage === 'android-ndk-r30' && android.ndkArchivePath === 'scripts/mobile-core/ndk-r30-linux.json',
   'formal Android NDK differs');
   demand(object(apple) && exactList(apple.targets, ['ios/arm64', 'iossimulator/arm64']) &&
-    exactList(apple.slices, ['ios-arm64', 'ios-arm64-simulator']) && apple.minimumOS === '15.0' &&
+    exactList(apple.slices, ['ios-arm64', 'ios-arm64-simulator']) && apple.minimumOS === apple.appMinimumOS &&
     apple.appMinimumOS === '17.0' && apple.macOSTvOSIncluded === false,
   'formal Apple requires exactly two arm64 iOS platform slices');
   demand(typeof apple.minimumXcodeExclusive === 'string' && /^\d+(?:\.\d+){1,2}$/u.test(apple.minimumXcodeExclusive),

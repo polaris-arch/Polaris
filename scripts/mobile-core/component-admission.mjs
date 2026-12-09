@@ -322,8 +322,16 @@ export async function parsePlist(bytes, { run, scratch }) {
   });
 }
 
+export function appleVersionRaw(version) {
+  demand(typeof version === 'string' && /^\d+(?:\.\d+){1,2}$/.test(version), 'explicit Apple deployment/SDK version required');
+  const [major, minor, patch = 0] = version.split('.').map(Number);
+  demand(major > 0 && major <= 0xffff && minor <= 0xff && patch <= 0xff, 'Apple deployment/SDK version out of range');
+  return major * 0x10000 + minor * 0x100 + patch;
+}
+
 export async function inspectFramework({ framework, source, graph, expectedId, run, scratch, inspectionProgress }) {
   validateMobileSource(source);
+  const minimum = appleVersionRaw(source.apple.minimumOS);
   const reads = {};
   return inspectionStage('framework-inspection', reads, inspectionProgress, async () => {
     const { container, FAT } = await import('../apple-carrier.mjs');
@@ -370,8 +378,8 @@ export async function inspectFramework({ framework, source, graph, expectedId, r
         const { sections, platformCommands } = member.machO;
         const go = sections.some(section => Object.hasOwn(section, 'buildInfo'));
         demand((!go || platformCommands.length > 0) && platformCommands.every(command =>
-          command.platform === platform && command.minOSRaw > 0 && command.minOSRaw <= 15 << 16 &&
-          (!go || command.minOSRaw === 15 << 16)), 'Apple archive deployment/platform differs');
+          command.platform === platform && command.minOSRaw > 0 && command.minOSRaw <= minimum &&
+          (!go || command.minOSRaw === minimum)), 'Apple archive deployment/platform differs');
         for (const section of sections) {
           if (section.buildInfo) infos.push(section.buildInfo);
           ids.push(...(section.buildIDs ?? []).map(note => note.value));
