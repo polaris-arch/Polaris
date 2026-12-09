@@ -2,7 +2,7 @@
 
 iOS 和 iPadOS 需从源码构建并自行签名。GitHub Releases 不分发 IPA。
 
-在 Mac 上准备 [Rust 工具链](../rust-toolchain.toml)、设备目标 `aarch64-apple-ios`、Node.js 26 和 [前端配置](../ui/package.json) 指定的 pnpm。Go、SagerNet gomobile/gobind、Xcode 和设备／模拟器 SDK 版本见[移动端构建配置](../scripts/mobile-core/source-contract.json)；完整依赖与校验规则见[移动内核构建说明](../scripts/mobile-core/README.md)。
+在 Mac 上准备 [Rust 工具链](../rust-toolchain.toml)、设备目标 `aarch64-apple-ios`、Node.js 26 和 [前端配置](../ui/package.json) 指定的 pnpm。Go 和 SagerNet gomobile/gobind 的版本见[移动端构建配置](../scripts/mobile-core/source-contract.json)。Xcode 须高于 27.1，脚本记录实际使用的 Xcode 版本、构建号和 iOS／模拟器 SDK。完整依赖与校验规则见[移动内核构建说明](../scripts/mobile-core/README.md)。
 
 `--source` 指向配置所指定的 [sing-box-polaris](https://github.com/polaris-arch/sing-box-polaris) 源码检出目录，而非 Polaris App 仓库。
 
@@ -18,11 +18,10 @@ pnpm --dir ui build
 node scripts/mobile-core/build-apple-app.mjs \
   --source "$CORE_SOURCE" \
   --go "$GO_BIN" --gomobile "$GOMOBILE_BIN" --gobind "$GOBIND_BIN" \
-  --developer "$DEVELOPER_DIR" \
   --work "$APPLE_WORK" --cache "$APPLE_CACHE"
 ```
 
-将命令中的变量设为实际路径。`DEVELOPER_DIR` 指向 Xcode 的 `Contents/Developer`；工作目录和缓存目录须可写并位于同一文件系统。脚本会生成或核验共享组件，再构建 App 和 PacketTunnel。省略 `--signing-team` 时只编译、链接，不签名。
+将命令中的变量设为实际路径。脚本沿用 `xcode-select` 选中的 Xcode，已有 `DEVELOPER_DIR` 时沿用该设置。工作目录和缓存目录须可写并位于同一文件系统。脚本会生成或核验共享组件，再构建 App 和 PacketTunnel。传入 `--signing-team` 可选择签名团队，默认仅编译和链接。
 
 共享组件支持 ARM64 真机与 ARM64 模拟器，最低 iOS 15；App 和 PacketTunnel 最低 iOS 17。Apple 工作流默认构建 ARM64 设备目标；模拟器构建需单独启用。
 
