@@ -330,11 +330,17 @@ final class VpnPlugin: Plugin {
     @objc func setTabNavigation(_ invoke: Invoke) {
         let snapshot = try? invoke.parseArgs(TabNavigationSnapshot.self)
         DispatchQueue.main.async {
+            // Keep the Web controls on older systems. Layout-specific UIKit
+            // features have their own availability checks in the native host.
+            guard #available(iOS 27.0, *) else {
+                invoke.resolve(["managed": false])
+                return
+            }
             if self.systemTabNavigation?.documentId == snapshot?.documentId {
                 self.reconcileSystemTabHost()
             }
             let webviews = self.eligibleTabWebviews()
-            guard #available(iOS 26.0, *), let snapshot, SystemTabNavigation.accepts(snapshot),
+            guard let snapshot, SystemTabNavigation.accepts(snapshot),
                   webviews.count == 1, let webview = webviews.first, !webview.isLoading,
                   let observer = self.viewportObservers.object(forKey: webview),
                   self.retiredTabDocumentId != snapshot.documentId else {
@@ -362,7 +368,7 @@ final class VpnPlugin: Plugin {
         }
     }
 
-    @available(iOS 26.0, *) @MainActor
+    @available(iOS 27.0, *) @MainActor
     private func applyTabNavigation(_ snapshot: TabNavigationSnapshot, to webview: WKWebView) -> Bool {
         if let navigation = systemTabNavigation, navigation.documentId != snapshot.documentId {
             releaseSystemTabHost(notify: false)

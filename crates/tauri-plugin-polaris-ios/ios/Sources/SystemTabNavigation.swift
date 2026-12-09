@@ -207,7 +207,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             (snapshot.pageAction?.accepts(on: snapshot.selected) ?? true)
     }
 
-    @available(iOS 26.0, *)
+    @available(iOS 27.0, *)
     init?(webview: WKWebView, snapshot: TabNavigationSnapshot) {
         guard Self.canHost(webview), let window = webview.window,
               let root = window.rootViewController, let rootView = root.viewIfLoaded,
@@ -263,7 +263,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         controller.delegate = self
     }
 
-    @available(iOS 26.0, *)
+    @available(iOS 27.0, *)
     func apply(_ snapshot: TabNavigationSnapshot) -> Bool {
         guard snapshot.documentId == documentId, let webview, let rootView, let window, hasRoot else { return false }
         let byID = Dictionary(uniqueKeysWithValues: controller.tabs.map { ($0.identifier, $0) })
@@ -420,7 +420,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         return false
     }
 
-    @available(iOS 26.0, *)
+    @available(iOS 27.0, *)
     private func placePageAction(_ action: TabNavigationSnapshot.PageAction?, for page: UIViewController,
                                  in navigation: UINavigationController) {
         guard let action, let webview else {
@@ -453,9 +453,9 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             item.accessibilityLabel = command.label
             item.accessibilityValue = command.value
             item.isEnabled = !command.disabled
+            if action.items.count > 1 { item.visibilityPriority = .high }
             if #available(iOS 27.1, *) {
                 item.axisBehavior = .verticalPreferred
-                if action.items.count > 1 { item.visibilityPriority = .high }
             }
             return item
         }

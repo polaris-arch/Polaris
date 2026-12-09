@@ -2114,11 +2114,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&unsupported');
-      await page.locator('.m-nav').waitFor();
+      const web = page.locator('.m-nav');
+      await web.waitFor();
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
       await page.waitForFunction(() => (window as any).__nativeTabs.calls.length === 1);
       const previousDocumentId = await page.evaluate(() => (window as any).__nativeTabs.calls[0].documentId);
-      expect(await page.locator('.m-nav button').count()).toBe(5);
+      expect(await web.locator('button').count()).toBe(5);
+      await page.evaluate(() => (window as any).__nativeTabs.intent('nodes'));
+      expect(await page.locator('[data-active]').textContent()).toBe('home');
+      await web.locator('button').nth(1).click();
+      expect(await page.locator('[data-active]').textContent()).toBe('nodes');
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.length)).toBe(1);
       await page.goto(origin + '/__sheet-focus?native-tabs');
       await page.locator('.m-nav').waitFor();
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false));
