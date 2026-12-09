@@ -664,7 +664,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard let object = try? JSONSerialization.jsonObject(with: messageData) as? [String: Any],
                   let command = object["command"] as? String,
                   let identity = identity(from: object) else { completionHandler?(nil); return }
-            if command == "bootstrapCapability" || command == "activateManaged" {
+            if ["bootstrapCapability", "preflightRuleChecks", "rebindManaged", "activateManaged"].contains(command) {
                 worker.async { self.handleManagedBootstrap(command, object: object, identity: identity, reply: completionHandler) }
                 return
             }
@@ -1074,6 +1074,52 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return (outcome, outcome == .applied ? localProof : nil)
     }
 
+    /// Libbox checks each built-in rule set alone while activation waits. One
+    /// bounded pass: a check left without budget is no conclusion.
+    private func preflightRuleChecks(_ checks: [String], requestID: String) -> [[String: String]] {
+        let deadline = DispatchTime.now() + .milliseconds(Self.ruleCheckBudgetMillis)
+        return checks.enumerated().map { index, check in
+            let now = DispatchTime.now()
+            guard now < deadline,
+                  let result = LibboxCheckConfigWithResult(check, "\(requestID):rule-check-\(index)",
+                      min(Int64((deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1_000_000) + 1, 2000))
+            else { return ["validation": "NotRun", "validationError": ""] }
+            return ["validation": result.getValidation(), "validationError": result.getValidationError()]
+        }
+    }
+    private static let ruleCheckBudgetMillis = 4000
+
+    /// The host already rewrote this run's intent under the admission lock.
+    /// Only the exact pending, never-activated start takes the new digest.
+    private func rebindManaged(_ pending: (identity: TunnelIdentity, token: UInt64, ownerNonce: String,
+                                           completion: TunnelCompletion<Error?>, failedStopRecovery: VpnFailedStopRecovery?),
+                               digest: String?, nonce: String) -> Data? {
+        guard let digest, digest.utf8.count == 64,
+              let configuration = protocolConfiguration as? NETunnelProviderProtocol,
+              let profile = identity(from: configuration.providerConfiguration) else { return nil }
+        let next = TunnelIdentity(sessionID: pending.identity.sessionID, requestID: pending.identity.requestID,
+                                  configDigest: digest)
+        do {
+            let directory = try sharedDirectory()
+            let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard descriptor >= 0 else { return nil }
+            defer { Darwin.close(descriptor) }
+            guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { return nil }
+            let intent = try JSONDecoder().decode(TunnelStartIntentRecord.self,
+                from: Data(contentsOf: directory.appendingPathComponent("vpn-preference-intent.json")))
+            guard intent.authorizesRebind(profile: profile, from: pending.identity, to: next) else { return nil }
+            reportLock.lock(); defer { reportLock.unlock() }
+            guard let reportURL,
+                  try lifecycle.rebind(pending.token, from: pending.identity, to: next, publish: { try $0.write(to: reportURL) })
+            else { return nil }
+            managedBootstrap = (next, pending.token, pending.ownerNonce, pending.completion, pending.failedStopRecovery)
+            commandIdentity = next
+            guard let observation = lifecycle.observeSession(identity: next, nonce: nonce, expectedGeneration: pending.token)
+            else { return nil }
+            return try JSONEncoder().encode(observation)
+        } catch { return nil }
+    }
+
     private struct TunnelRouteObservation: Encodable {
         let observationNonce: String
         let report: TunnelReport
@@ -1095,8 +1141,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             reply?(try? JSONSerialization.data(withJSONObject: response)); return
         }
         guard object["ownerNonce"] as? String == pending.ownerNonce,
-              (object["extensionGeneration"] as? NSNumber)?.uint64Value == pending.token,
-              let expectedSource = object["sourceIdentity"] as? String,
+              (object["extensionGeneration"] as? NSNumber)?.uint64Value == pending.token else { reply?(nil); return }
+        if command == "preflightRuleChecks" {
+            guard let checks = object["ruleChecks"] as? [String], !checks.isEmpty else { reply?(nil); return }
+            let response: [String: Any] = ["observationNonce": nonce,
+                "results": preflightRuleChecks(checks, requestID: identity.requestID)]
+            reply?(try? JSONSerialization.data(withJSONObject: response)); return
+        }
+        if command == "rebindManaged" {
+            reply?(rebindManaged(pending, digest: object["rebindConfigDigest"] as? String, nonce: nonce)); return
+        }
+        guard let expectedSource = object["sourceIdentity"] as? String,
               capability["sourceIdentity"] as? String == expectedSource,
               capability["participating"] as? Bool == true,
               let config = object["configContent"] as? String, !config.isEmpty,

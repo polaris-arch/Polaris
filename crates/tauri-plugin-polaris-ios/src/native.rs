@@ -1880,7 +1880,7 @@ async fn start_prepared_mode(
     let (rule_checks, rule_check_events) = match preflight.filter(|p| !p.checks.is_empty()) {
         Some(RulePreflight { checks, rejected }) => {
             let rejected = Mutex::new(Some(rejected));
-            let events = tauri::ipc::Channel::new(move |body| {
+            let events: tauri::ipc::Channel = tauri::ipc::Channel::new(move |body| {
                 let sender = rejected.lock().ok().and_then(|mut sender| sender.take());
                 if let (Some(sender), Ok(results)) = (sender, body.deserialize()) {
                     let _ = sender.send(results);

@@ -3889,6 +3889,66 @@ fn ios_preflight_regeneration_keeps_endpoints() {
     );
 }
 
+#[test]
+fn ios_preflight_regeneration_is_published_only_after_the_rebind_commits() {
+    let clearer: Box<dyn SystemProxyClearer> = Box::new(RecordingClearer {
+        calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+    });
+    let (rt, _dir, frames, _r) = test_runtime_recording_full(clearer);
+    let deps = probe_pool_generate_deps(0);
+    let user_config = UserConfig::default();
+    let source = serde_json::json!({});
+    let config_path = rt.config.join("ios-preflight-unused.json");
+    let invalid = vec![InvalidNode {
+        id: "x".into(),
+        tag: "节点X".into(),
+        reason: "detour-cascade",
+    }];
+    let regenerate = || {
+        let config: SingBoxConfig = serde_json::from_value(serde_json::json!({
+            "log": { "level": "warn", "timestamp": false }, "inbounds": [], "outbounds": []
+        }))
+        .unwrap();
+        let gate = GateOutcome {
+            config_json: serde_json::to_string(&config).unwrap(),
+            config,
+            mesh_route_candidates: Vec::new(),
+            mesh_route_total_candidate_count: 0,
+            mesh_route_diagnostics_limited: false,
+            mesh_route_dns_owner_server_id: None,
+            pruned_rule_set_tags: vec!["geosite-cn".into()],
+            pruned_env_rules: Vec::new(),
+            network_canary: None,
+            invalid_nodes: invalid.clone(),
+            checks_run: 0,
+            blocked: None,
+            effective_user_config: UserConfig::default(),
+        };
+        rt.consume_gate_outcome(gate, &user_config, &source, &config_path, &deps, 1)
+            .ok()
+    };
+
+    // Consuming a generation shows nothing; a refused or lost rebind drops it.
+    assert!(rt
+        .settle_ios_rebind(regenerate(), Err("StartCancelled".into()))
+        .is_none());
+    assert!(
+        frames.lock().unwrap().is_empty(),
+        "no greying for a run that never ran"
+    );
+    assert!(
+        rt.builtin_rule_repairs.read().unwrap().is_empty(),
+        "no repair prompt for a run that never ran"
+    );
+
+    assert!(rt.settle_ios_rebind(regenerate(), Ok(())).is_some());
+    assert_eq!(*frames.lock().unwrap(), vec![invalid.clone()]);
+    assert_eq!(
+        *rt.builtin_rule_repairs.read().unwrap(),
+        vec!["geosite-cn".to_owned()]
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn accepted_kernel_config_cache_survives_runtime_restart_and_misses_on_structure_change() {

@@ -14,7 +14,14 @@ private struct StartArgs: Decodable {
     let configContent: String; let requestID: String; let managedBootstrap: Bool?; let expectedDirectorySourceIdentity: String?
     let legacyRecoveryDigest: String?
     let measurementCapture: String?
+    let ruleChecks: [String]?
+    let ruleCheckEvents: Channel?
 }
+private struct RebindStartArgs: Decodable { let requestID: String; let configContent: String?; let measurementCapture: String? }
+private struct RuleCheckResult: Encodable { let validation: String; let validationError: String }
+// The provider spends at most 4 s on checks. Past this window the start
+// activates unchanged and a late rebindStart is refused.
+private let vpnRulePreflightSeconds = 8.0
 private struct StopArgs: Decodable {
     let requestID: String; let observationNonce: String; let stopOnly: Bool?; let ordinaryStop: Bool?
     let expectedStartRequestID: String?; let expectedSessionID: String?
@@ -67,6 +74,13 @@ private final class VpnOperation {
     var expectedDirectorySourceIdentity: String?
     var managedActivationPending = false
     var managedActivationGeneration: UInt64?
+    var ruleChecks: [String] = []
+    var ruleCheckEvents: Channel?
+    // Taken once: by a check reply without rejection, the host's rebindStart
+    // answer or the preflight deadline. A rebind runs only while it is awaited.
+    var preflightContinuation: ((config: String, capture: String?, invoke: Invoke)?) -> Void = { _ in }
+    var preflightPending = false
+    var rebindAwaited = false
     var legacyRecoveryDigest: String?
     var failedStopRecovery: VpnFailedStopRecovery?
     var identity: [String: Any]?
@@ -548,6 +562,8 @@ final class VpnPlugin: Plugin {
                             op.expectedDirectorySourceIdentity = source
                             op.managedConfig = args.configContent
                             op.managedMeasurementCapture = args.measurementCapture
+                            op.ruleChecks = args.ruleChecks ?? []
+                            op.ruleCheckEvents = args.ruleCheckEvents
                             op.managedActivationPending = true
                         } else {
                             try Data(args.configContent.utf8).write(to: configURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -845,6 +861,147 @@ final class VpnPlugin: Plugin {
             }
             self.finish(op, error: vpnError(message), noStoreEligible: false)
         }
+        func activate(_ generation: NSNumber, _ ownerNonce: String) {
+            // Recheck the actual saved manager immediately before disclosing config.
+            self.loadManager(create: false) { result in
+                guard self.current(op), op.managedActivationPending else { return }
+                do {
+                    guard let identity = op.identity, let current = try result.get().manager,
+                          current.connection.status == .connecting || current.connection.status == .connected,
+                          vpnIdentityMatches(identity, try self.readRuntimeIdentity(current)),
+                          let actualSession = current.connection as? NETunnelProviderSession,
+                          let config = op.managedConfig else { throw vpnError("Managed activation owner changed") }
+                    if let recovery = op.failedStopRecovery,
+                       try !recovery.permitsActivation(in: self.directory(), preference: self.readPreferenceIntent(), run: identity) {
+                        throw vpnError("The verified predecessor Stop changed before managed activation")
+                    }
+                    let activationNonce = freshVpnRequestID("g4-activate")
+                    var activation = identity
+                    activation["command"] = "activateManaged"
+                    activation["observationNonce"] = activationNonce
+                    activation["extensionGeneration"] = generation
+                    activation["ownerNonce"] = ownerNonce
+                    activation["sourceIdentity"] = expectedSource
+                    activation["configContent"] = config
+                    activation["measurementCapture"] = op.managedMeasurementCapture
+                    op.managedActivationGeneration = generation.uint64Value
+                    try actualSession.sendProviderMessage(JSONSerialization.data(withJSONObject: activation)) { data in
+                        DispatchQueue.main.async {
+                            guard self.current(op), op.managedActivationPending else { return }
+                            guard let data, let observed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                                fail("StartupFailed: Managed activation did not return the original owner terminal"); return
+                            }
+                            if let error = vpnFailedActivationRuleSourceError(identity: identity, observation: observed,
+                                nonce: activationNonce, generation: generation.uint64Value) {
+                                fail(error); return
+                            }
+                            guard vpnLiveEvidence(profileIdentity: identity, expectedIdentity: identity,
+                                    observation: observed, nonce: activationNonce, expectedGeneration: generation.uint64Value) != nil else {
+                                fail("StartupFailed: Managed activation did not return the original owner terminal"); return
+                            }
+                            op.managedConfig = nil
+                            op.managedMeasurementCapture = nil
+                            op.managedActivationPending = false
+                            self.check(op, wanted: .connected, allowInitialDisconnected: true)
+                        }
+                    }
+                } catch { fail("StartupFailed: " + error.localizedDescription) }
+            }
+        }
+        // Same session and request, new config digest. From the intent rewrite
+        // on, a lost provider answer leaves this run uncertain, never accepted.
+        func rebind(_ config: String, _ capture: String?, _ invoke: Invoke, _ generation: NSNumber, _ ownerNonce: String) {
+            let digest = SHA256.hash(data: Data(config.utf8)).map { String(format: "%02x", $0) }.joined()
+            guard let old = op.identity, old["configDigest"] as? String != digest else {
+                invoke.reject("StartCancelled: The preflight rebind does not change the VPN configuration")
+                activate(generation, ownerNonce); return
+            }
+            var next = old; next["configDigest"] = digest
+            do {
+                let lock = try self.lockRecoverySubmission()
+                defer { Darwin.close(lock) }
+                guard var intent = try self.readPreferenceIntent(), vpnPreferencePending(intent) == false,
+                      intent["requestID"] as? String == old["requestID"] as? String, intent["unsubmittedIdentity"] == nil,
+                      vpnIdentityMatches(old, intent["runIdentity"] as? [String: Any]) else {
+                    throw vpnError("The VPN start intent is no longer this run")
+                }
+                intent["runIdentity"] = next
+                try self.writePreferenceIntent(intent)
+            } catch {
+                invoke.reject("StartCancelled: " + error.localizedDescription)
+                activate(generation, ownerNonce); return
+            }
+            let rebindNonce = freshVpnRequestID("g4-rebind")
+            var message = old
+            message["command"] = "rebindManaged"
+            message["observationNonce"] = rebindNonce
+            message["extensionGeneration"] = generation
+            message["ownerNonce"] = ownerNonce
+            message["rebindConfigDigest"] = digest
+            func lost() {
+                invoke.reject("ReadyUnknown: The provider did not confirm the preflight rebind")
+                fail("ReadyUnknown: The provider did not confirm the preflight rebind")
+            }
+            do {
+                try session.sendProviderMessage(JSONSerialization.data(withJSONObject: message)) { data in
+                    DispatchQueue.main.async {
+                        guard self.current(op), op.managedActivationPending else {
+                            invoke.reject("StartCancelled: The VPN start ended during the preflight rebind"); return
+                        }
+                        guard let data, let observed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              observed["observationNonce"] as? String == rebindNonce,
+                              let report = observed["report"] as? [String: Any], report["lifecycle"] as? String == "starting",
+                              (report["generation"] as? NSNumber)?.uint64Value == generation.uint64Value,
+                              vpnIdentityMatches(next, report["identity"] as? [String: Any]) else { lost(); return }
+                        op.identity = next
+                        op.managedConfig = config
+                        op.managedMeasurementCapture = capture
+                        op.startIntent?.submitted(next)
+                        invoke.resolve()
+                        activate(generation, ownerNonce)
+                    }
+                }
+            } catch { lost() }
+        }
+        // Per-source checks run in the waiting provider. Only a decisive
+        // rejection reaches the host; anything else activates unchanged.
+        func preflight(_ generation: NSNumber, _ ownerNonce: String) {
+            guard !op.ruleChecks.isEmpty, let events = op.ruleCheckEvents else { activate(generation, ownerNonce); return }
+            let checks = op.ruleChecks
+            op.preflightPending = true
+            op.preflightContinuation = { answer in
+                op.preflightPending = false
+                op.rebindAwaited = false
+                guard let answer else { activate(generation, ownerNonce); return }
+                rebind(answer.config, answer.capture, answer.invoke, generation, ownerNonce)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + vpnRulePreflightSeconds) {
+                guard self.current(op), op.preflightPending else { return }
+                op.preflightContinuation(nil)
+            }
+            let checkNonce = freshVpnRequestID("g4-rule-check")
+            var message = identity
+            message["command"] = "preflightRuleChecks"
+            message["observationNonce"] = checkNonce
+            message["extensionGeneration"] = generation
+            message["ownerNonce"] = ownerNonce
+            message["ruleChecks"] = checks
+            do {
+                try session.sendProviderMessage(JSONSerialization.data(withJSONObject: message)) { data in
+                    DispatchQueue.main.async {
+                        guard self.current(op), op.preflightPending, !op.rebindAwaited else { return }
+                        let results = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                            .flatMap { $0["observationNonce"] as? String == checkNonce ? $0["results"] as? [[String: String]] : nil }?
+                            .compactMap { row in row["validation"].map { RuleCheckResult(validation: $0, validationError: row["validationError"] ?? "") } }
+                        guard let results, results.count == checks.count,
+                              results.contains(where: { $0.validation == "Rejected" }), (try? events.send(results)) != nil else {
+                            op.preflightContinuation(nil); return
+                        }
+                        op.rebindAwaited = true
+                    }
+                }
+            } catch { op.preflightContinuation(nil) }
+        }
         func poll(_ attempts: Int) {
             guard self.current(op), op.managedActivationPending else { return }
             guard attempts < 40 else { fail("StartupFailed: Original provider did not prove the managed directory ABI/source"); return }
@@ -863,57 +1020,36 @@ final class VpnPlugin: Plugin {
                                 let ownerNonce = proof["ownerNonce"] as? String else {
                                 fail("StartupFailed: Original provider capability/source binding differs"); return
                             }
-                            // Recheck the actual saved manager immediately before disclosing config.
-                            self.loadManager(create: false) { result in
-                                guard self.current(op), op.managedActivationPending else { return }
-                                do {
-                                    guard let current = try result.get().manager,
-                                          current.connection.status == .connecting || current.connection.status == .connected,
-                                          vpnIdentityMatches(identity, try self.readRuntimeIdentity(current)),
-                                          let actualSession = current.connection as? NETunnelProviderSession,
-                                          let config = op.managedConfig else { throw vpnError("Managed activation owner changed") }
-                                    if let recovery = op.failedStopRecovery,
-                                       try !recovery.permitsActivation(in: self.directory(), preference: self.readPreferenceIntent(), run: identity) {
-                                        throw vpnError("The verified predecessor Stop changed before managed activation")
-                                    }
-                                    let activationNonce = freshVpnRequestID("g4-activate")
-                                    var activation = identity
-                                    activation["command"] = "activateManaged"
-                                    activation["observationNonce"] = activationNonce
-                                    activation["extensionGeneration"] = generation
-                                    activation["ownerNonce"] = ownerNonce
-                                    activation["sourceIdentity"] = expectedSource
-                                    activation["configContent"] = config
-                                    activation["measurementCapture"] = op.managedMeasurementCapture
-                                    op.managedActivationGeneration = generation.uint64Value
-                                    try actualSession.sendProviderMessage(JSONSerialization.data(withJSONObject: activation)) { data in
-                                        DispatchQueue.main.async {
-                                            guard self.current(op), op.managedActivationPending else { return }
-                                            guard let data, let observed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                                                fail("StartupFailed: Managed activation did not return the original owner terminal"); return
-                                            }
-                                            if let error = vpnFailedActivationRuleSourceError(identity: identity, observation: observed,
-                                                nonce: activationNonce, generation: generation.uint64Value) {
-                                                fail(error); return
-                                            }
-                                            guard vpnLiveEvidence(profileIdentity: identity, expectedIdentity: identity,
-                                                    observation: observed, nonce: activationNonce, expectedGeneration: generation.uint64Value) != nil else {
-                                                fail("StartupFailed: Managed activation did not return the original owner terminal"); return
-                                            }
-                                            op.managedConfig = nil
-                                            op.managedMeasurementCapture = nil
-                                            op.managedActivationPending = false
-                                            self.check(op, wanted: .connected, allowInitialDisconnected: true)
-                                        }
-                                    }
-                                } catch { fail("StartupFailed: " + error.localizedDescription) }
-                            }
+                            preflight(generation, ownerNonce)
                         } catch { fail("StartupFailed: " + error.localizedDescription) }
                     }
                 }
             } catch { fail("StartupFailed: Managed bootstrap IPC failed: " + error.localizedDescription) }
         }
         poll(0)
+    }
+
+    /// The host's one answer to a preflight rejection of this pending start:
+    /// a new configuration to rebind before activation, or none.
+    @objc func rebindStart(_ invoke: Invoke) {
+        do {
+            let args = try invoke.parseArgs(RebindStartArgs.self)
+            DispatchQueue.main.async {
+                guard let op = self.operation, self.current(op), op.kind == "start", op.requestID == args.requestID,
+                      op.managedActivationPending, op.preflightPending, op.rebindAwaited else {
+                    invoke.reject("StartCancelled: The VPN start no longer awaits a preflight answer"); return
+                }
+                guard let config = args.configContent else {
+                    invoke.resolve()
+                    op.preflightContinuation(nil); return
+                }
+                guard !config.isEmpty else {
+                    invoke.reject("StartCancelled: The preflight rebind configuration is empty")
+                    op.preflightContinuation(nil); return
+                }
+                op.preflightContinuation((config, args.measurementCapture, invoke))
+            }
+        } catch { invoke.reject(error.localizedDescription) }
     }
 
     @objc func observeSession(_ invoke: Invoke) {
@@ -1908,6 +2044,8 @@ final class VpnPlugin: Plugin {
         op.completed = true
         op.managedConfig = nil
         op.managedMeasurementCapture = nil
+        op.preflightPending = false
+        op.preflightContinuation = { _ in }
         op.startIntent?.finish()
         operation = nil
         op.deadline?.cancel()

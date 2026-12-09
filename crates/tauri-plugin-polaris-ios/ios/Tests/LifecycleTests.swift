@@ -803,6 +803,7 @@ struct LifecycleTests {
         try reloadCustodyCases()
         managedBootstrapCases()
         try runtimeProtocolAdmissionCases()
+        try preflightRebindCases()
         try ordinaryStopDispatchCases()
         let identity = TunnelIdentity(sessionID: "session-a", requestID: "start-a", configDigest: "digest-a")
         let lifecycle = TunnelLifecycle()
@@ -1877,6 +1878,79 @@ struct LifecycleTests {
             "applied_revision": "1", "effective_digest": digest]
         return ["contract_version": 1, "connected_hot_enabled": true,
             "implementation_manifest_digest": digest, "active": identity, "fields": [protocolField]]
+    }
+
+    // The one preflight rebind: only the exact pending start, before
+    // activation, once, keeping session and request and the recovery fields.
+    static func preflightRebindCases() throws {
+        let digest = { (fill: Character) in String(repeating: fill, count: 64) }
+        let profile = TunnelIdentity(sessionID: "anchor-session", requestID: "anchor-start", configDigest: digest("0"))
+        let old = TunnelIdentity(sessionID: "rebind-session", requestID: "rebind-start", configDigest: digest("1"))
+        let next = TunnelIdentity(sessionID: old.sessionID, requestID: old.requestID, configDigest: digest("2"))
+        func decode(_ run: TunnelIdentity, extra: [String: Any] = [:]) throws -> TunnelStartIntentRecord {
+            let values = { (identity: TunnelIdentity) -> [String: Any] in identity.fields }
+            var record = vpnRunIntent(profile: values(profile), run: values(run))
+            record.merge(extra) { _, new in new }
+            return try JSONDecoder().decode(TunnelStartIntentRecord.self, from: JSONSerialization.data(withJSONObject: record))
+        }
+        let rewritten = try decode(next)
+        assert(rewritten.authorizesRebind(profile: profile, from: old, to: next))
+        let unwritten = try decode(old).authorizesRebind(profile: profile, from: old, to: next)
+        assert(!unwritten, "the host has not rewritten the run")
+        let otherSession = TunnelIdentity(sessionID: "other-session", requestID: old.requestID, configDigest: next.configDigest)
+        let otherSessionAuthorized = try decode(otherSession).authorizesRebind(profile: profile, from: old, to: otherSession)
+        assert(!otherSessionAuthorized)
+        assert(!rewritten.authorizesRebind(profile: profile, from: next, to: next), "the digest must change")
+        let recovery = try decode(next, extra: ["predecessorReportDigest": digest("d")])
+        assert(recovery.predecessorReportDigest == digest("d") && recovery.authorizesRebind(profile: profile, from: old, to: next))
+
+        var published: [TunnelReport] = []
+        let publish = { (report: TunnelReport) in published.append(report) }
+        let lifecycle = TunnelLifecycle()
+        let token = try lifecycle.start(old)
+        let stranger = TunnelIdentity(sessionID: old.sessionID, requestID: old.requestID, configDigest: digest("3"))
+        let strangerRebound = try lifecycle.rebind(token, from: stranger, to: next, publish: publish)
+        assert(!strangerRebound, "old identity differs")
+        let staleRebound = try lifecycle.rebind(token + 1, from: old, to: next, publish: publish)
+        assert(!staleRebound, "another generation")
+        let moved = TunnelIdentity(sessionID: old.sessionID, requestID: "another-start", configDigest: next.configDigest)
+        let movedRebound = try lifecycle.rebind(token, from: old, to: moved, publish: publish)
+        assert(!movedRebound, "request identity changes")
+        assert(published.isEmpty && lifecycle.report().identity == old)
+
+        let rebound = try lifecycle.rebind(token, from: old, to: next, publish: publish)
+        assert(rebound)
+        let report = lifecycle.report()
+        assert(report.identity == next && report.generation == token && report.lifecycle == "starting")
+        assert(report.identity?.sessionID == old.sessionID && report.identity?.requestID == old.requestID)
+        assert(report.operationRequestID == old.requestID)
+        assert(published.count == 1 && published[0].identity == next, "the rebound report is published first")
+        let third = TunnelIdentity(sessionID: old.sessionID, requestID: old.requestID, configDigest: digest("4"))
+        let secondRebound = try lifecycle.rebind(token, from: next, to: third, publish: publish)
+        assert(!secondRebound, "a second rebind is refused")
+        assert(lifecycle.report().identity == next && published.count == 1)
+
+        // Activation has begun: runtime admission is bound, then ready.
+        let activated = TunnelLifecycle()
+        let started = try activated.start(old)
+        try admitRuntimeFixture(activated, generation: started)
+        let admittedRebound = try activated.rebind(started, from: old, to: next, publish: publish)
+        assert(!admittedRebound, "activation has begun")
+        assert(activated.complete(started, phase: "running", stopped: false))
+        let runningRebound = try activated.rebind(started, from: old, to: next, publish: publish)
+        assert(!runningRebound, "a running start is never rebound")
+        assert(activated.report().identity == old)
+
+        // A failed publication keeps the old identity and spends the one rebind.
+        let failing = TunnelLifecycle()
+        let failed = try failing.start(old)
+        do {
+            _ = try failing.rebind(failed, from: old, to: next) { _ in throw NSError(domain: "LifecycleTestFixture", code: 2) }
+            assertionFailure("A failed report publication rebound the start")
+        } catch {}
+        assert(failing.report().identity == old)
+        let retriedRebound = try failing.rebind(failed, from: old, to: next, publish: publish)
+        assert(!retriedRebound)
     }
 
     static func admitRuntimeFixture(_ lifecycle: TunnelLifecycle, generation: UInt64) throws {

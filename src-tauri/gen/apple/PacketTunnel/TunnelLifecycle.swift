@@ -33,6 +33,13 @@ struct TunnelStartIntentRecord: Decodable {
             requestID == run.requestID &&
             profileIdentity == profile && runIdentity == run
     }
+
+    /// The host rewrote this run for the one preflight rebind: same session and
+    /// request, only a new config digest, with every recovery field kept.
+    func authorizesRebind(profile: TunnelIdentity, from old: TunnelIdentity, to new: TunnelIdentity) -> Bool {
+        new.sessionID == old.sessionID && new.requestID == old.requestID && new.configDigest != old.configDigest &&
+            authorizes(profile: profile, run: new)
+    }
 }
 
 struct TunnelProviderWitness: Codable, Equatable {
@@ -243,6 +250,7 @@ final class TunnelLifecycle {
     private var reloadStoreRuns: [TunnelReloadStoreRuns]?
     private var stopOriginalDirectoryScope: String?
     private var directoryTerminalRetained = false
+    private var rebound = false
     private typealias StopObserver = (nonce: String, callback: (TunnelObservation?) -> Void)
     private var stopObservation: StopObserver?
 
@@ -296,8 +304,24 @@ final class TunnelLifecycle {
         reloadStoreRuns = nil
         stopOriginalDirectoryScope = nil
         directoryTerminalRetained = false
+        rebound = false
         lastError = nil
         return generation
+    }
+
+    /// The one preflight rebind, only while this start awaits activation: the
+    /// same session and request take a new config digest. A refused or failed
+    /// publication keeps the old identity, and no second rebind is admitted.
+    func rebind(_ token: UInt64, from old: TunnelIdentity, to new: TunnelIdentity,
+                publish: (TunnelReport) throws -> Void) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard generation == token, !quarantined, !stopPending, phase == "starting", runtimeAdmission == nil,
+              !rebound, identity == old, new.sessionID == old.sessionID, new.requestID == old.requestID,
+              new.configDigest != old.configDigest else { return false }
+        rebound = true
+        identity = new
+        do { try publish(reportLocked()) } catch { identity = old; throw error }
+        return true
     }
 
     func stop() -> UInt64? {

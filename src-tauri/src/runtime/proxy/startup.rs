@@ -2027,6 +2027,22 @@ impl ProxyRuntime {
                     return Err(e.into());
                 }
             };
+            // 内核拒的正是用户选中的节点 → 终态，不 spawn（理由见 `classify_peel_target`）。
+            // **emit 必须在本判定之前**：这条腿要 `return Err`，emit 排在后面就永远发不出去，
+            // 于是恰恰是「唯一让起核失败的那个节点」拿不到标灰 —— 最需要可视标记的一次反而没有。
+            // 用户由此同时拿到：持久标灰的那张卡 + 一句指名道姓的错误，而不是今天那句无从下手的「启动失败」。
+            if let Some((blocked, detail)) = &gate.blocked {
+                self.emit_invalid_nodes(&gate.invalid_nodes);
+                let msg = format!(
+                    "选中的节点「{}」被 sing-box 内核拒收，已跳过起核（请修正该节点或改选其他节点）：{detail}",
+                    blocked.tag
+                );
+                self.set_error(&msg, code::STARTUP_FAILED);
+                return Err(StartError::coded(msg, code::STARTUP_FAILED));
+            }
+            // The first generation reports before it is consumed: a later
+            // consume error must not swallow the greying and repair prompt.
+            self.publish_gate_effects(&gate.invalid_nodes, &gate.pruned_rule_set_tags);
             let GateRun {
                 singbox_config,
                 gate_config_json,
@@ -2465,35 +2481,25 @@ impl ProxyRuntime {
                                         )
                                     })
                                 });
-                                match tauri_plugin_polaris_ios::rebind_start(
+                                let rebind = tauri_plugin_polaris_ios::rebind_start(
                                     &start,
                                     regenerated.as_ref().map(|run| run.gate_config_json.as_str()),
                                     rebind_measurement.as_ref(),
                                 )
-                                .await
-                                {
-                                    Ok(()) => {
-                                        if let Some(run) = regenerated {
-                                            let digest = polaris_updater::sha256_hex(
-                                                run.gate_config_json.as_bytes(),
-                                            );
-                                            self.gate.with_current_generation(my_gen, |_live| {
-                                                if let Ok(mut slot) = self.ios_ready_session.write() {
-                                                    if let Some(owner) = slot.as_mut().filter(|owner| {
-                                                        owner.request_id() == start.request_id()
-                                                    }) {
-                                                        owner.config_digest = digest;
-                                                    }
-                                                }
-                                            });
-                                            ios_rebound = Some(run);
+                                .await;
+                                ios_rebound = self.settle_ios_rebind(regenerated, rebind);
+                                if let Some(run) = &ios_rebound {
+                                    let digest =
+                                        polaris_updater::sha256_hex(run.gate_config_json.as_bytes());
+                                    self.gate.with_current_generation(my_gen, |_live| {
+                                        if let Ok(mut slot) = self.ios_ready_session.write() {
+                                            if let Some(owner) = slot.as_mut().filter(|owner| {
+                                                owner.request_id() == start.request_id()
+                                            }) {
+                                                owner.config_digest = digest;
+                                            }
                                         }
-                                    }
-                                    // The provider never received a new identity, or the
-                                    // original start's own result settles an unknown one.
-                                    Err(error) => {
-                                        log::warn!("iOS 预检重绑未完成：{error}")
-                                    }
+                                    });
                                 }
                                 started.await?
                             }
@@ -5209,10 +5215,11 @@ impl ProxyRuntime {
         StartError::coded(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED)
     }
 
-    /// Consume one gate outcome into the run inputs. The iOS preflight
-    /// regeneration reuses it, so both generations report the same way.
+    /// Consume one gate outcome into the run inputs, without any renderer-visible
+    /// effect: a generation is published only once it is the one that runs. A
+    /// blocked selection never becomes a run; the first generation reports it.
     #[allow(clippy::too_many_arguments)]
-    fn consume_gate_outcome(
+    pub(super) fn consume_gate_outcome(
         &self,
         gate: GateOutcome,
         user_config: &UserConfig,
@@ -5222,36 +5229,14 @@ impl ProxyRuntime {
         my_gen: u64,
         #[cfg(windows)] windows_tailscale_v2: bool,
     ) -> Result<GateRun, StartError> {
-        // 起核 gate 剔除结果推渲染端（标灰 + 原因 tooltip）。发在 runtime 而非 command（入口不止 IPC：
-        // 托盘/自动连接/restart 直调 self.start/崩溃自愈重启）。恒发（含空数组）：空 = 无非法节点 → 清陈旧标灰。
-        // **闸门剥掉的、以及被拒的那个选中节点，都在这一份里**（走同一条通道，不另开机制；
-        // 后者为什么也要进见 `GateOutcome::assemble`）。
-        self.emit_invalid_nodes(&gate.invalid_nodes);
-        // 内核拒的正是用户选中的节点 → 终态，不 spawn（理由见 `classify_peel_target`）。
-        // **emit 必须在本判定之前**（上一行）：这条腿要 `return Err`，emit 排在后面就永远发不出去，
-        // 于是恰恰是「唯一让起核失败的那个节点」拿不到标灰 —— 最需要可视标记的一次反而没有。
-        // 用户由此同时拿到：持久标灰的那张卡 + 一句指名道姓的错误，而不是今天那句无从下手的「启动失败」。
-        if let Some((blocked, detail)) = gate.blocked {
-            let msg = format!(
-                "选中的节点「{}」被 sing-box 内核拒收，已跳过起核（请修正该节点或改选其他节点）：{detail}",
-                blocked.tag
-            );
-            self.set_error(&msg, code::STARTUP_FAILED);
-            return Err(StartError::coded(msg, code::STARTUP_FAILED));
+        if gate.blocked.is_some() {
+            return Err("selected node rejected by the kernel gate"
+                .to_owned()
+                .into());
         }
         // 因本地 .srs 缺失被 fail-closed 剪枝的 rule_set tag（空 = 规则集完整）。随本次尝试的
         // config 一起带出循环：出口自证与用户可见信号都必须对账**这一次**生成的产物。
         let pruned_rule_set_tags = gate.pruned_rule_set_tags;
-        self.require_builtin_rule_repair(
-            pruned_rule_set_tags
-                .iter()
-                .filter(|tag| {
-                    polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
-                        .is_some()
-                })
-                .cloned()
-                .collect(),
-        );
         // 网络场景规则报告（剔除 + 告警）：同上，必须是**这一次**生成的产物（R4 重试腿会变）。
         let pruned_env_rules = gate.pruned_env_rules;
         // 本次写进配置的 canary 表（同上：随**这一次**的配置带出，探测对的是运行核）。
@@ -5305,6 +5290,46 @@ impl ProxyRuntime {
             invalid_nodes: gate.invalid_nodes,
             checks_run: gate.checks_run,
         })
+    }
+
+    /// The renderer-visible effects of the generation that runs: node greying
+    /// and the built-in repair prompt.
+    pub(super) fn publish_gate_effects(
+        &self,
+        invalid_nodes: &[InvalidNode],
+        pruned_rule_set_tags: &[String],
+    ) {
+        // 起核 gate 剔除结果推渲染端（标灰 + 原因 tooltip）。发在 runtime 而非 command（入口不止 IPC：
+        // 托盘/自动连接/restart 直调 self.start/崩溃自愈重启）。恒发（含空数组）：空 = 无非法节点 → 清陈旧标灰。
+        self.emit_invalid_nodes(invalid_nodes);
+        self.require_builtin_rule_repair(
+            pruned_rule_set_tags
+                .iter()
+                .filter(|tag| {
+                    polaris_config_engine::user_config::builtin_geo_rulesets::find_builtin(tag)
+                        .is_some()
+                })
+                .cloned()
+                .collect(),
+        );
+    }
+
+    /// The preflight regeneration replaces the run, and becomes visible, only
+    /// once the provider took it. A failed rebind drops it unseen: the original
+    /// run stands as already published, and its own start result settles it.
+    #[cfg(any(target_os = "ios", test))]
+    pub(super) fn settle_ios_rebind(
+        &self,
+        regenerated: Option<GateRun>,
+        rebind: Result<(), String>,
+    ) -> Option<GateRun> {
+        if let Err(error) = rebind {
+            log::warn!("iOS 预检重绑未完成，丢弃重新生成的结果：{error}");
+            return None;
+        }
+        let run = regenerated?;
+        self.publish_gate_effects(&run.invalid_nodes, &run.pruned_rule_set_tags);
+        Some(run)
     }
 
     #[cfg(desktop)]
@@ -5518,7 +5543,6 @@ pub(super) fn validate_startup_cli_proof(
     Ok(())
 }
 
-/// `ProxyRuntime::generate_and_gate` 的产物：候选内核配置和本次全部剔除报告。
 /// One consumed generation: the inputs the start carries to its core.
 pub(super) struct GateRun {
     singbox_config: SingBoxConfig,
@@ -5532,6 +5556,7 @@ pub(super) struct GateRun {
     checks_run: u32,
 }
 
+/// `ProxyRuntime::generate_and_gate` 的产物：候选内核配置和本次全部剔除报告。
 pub(super) struct GateOutcome {
     pub(super) config: SingBoxConfig,
     pub(super) mesh_route_candidates:
