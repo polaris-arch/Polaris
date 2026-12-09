@@ -135,18 +135,41 @@ impl ProxyRuntime {
             return RuntimeApplyResult::status("conflict");
         };
         let pending = &choice.pending;
-        let local_matches = || {
-            Instant::now() < choice.expires
-                && !self.gate.is_busy()
-                && self.core_running()
+        let running_matches = || {
+            !self.gate.is_busy()
                 && self.selector_operation_is_current(pending.generation, pending.intent)
-                && self.config.saved_revision() == choice.saved_revision
-                && self.config.current().ok().as_ref() == Some(&pending.desired)
                 && self.current_config_snapshot().as_ref() == Some(&choice.running)
         };
-        if !local_matches() {
+        let local_matches = || {
+            Instant::now() < choice.expires
+                && running_matches()
+                && self.config.saved_revision() == choice.saved_revision
+                && self.config.current().ok().as_ref() == Some(&pending.desired)
+        };
+        let retire_stale_choice = || {
             self.cancel_runtime_impact_choice(&token);
-            return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
+            let published_revision = self.config.published_config().map(|(_, revision)| revision);
+            let observed = self.pending_changes();
+            let pending_apply = observed.pending_apply
+                || !self
+                    .startup_snapshot
+                    .read()
+                    .is_ok_and(|snapshot| snapshot.is_some())
+                || self.runtime_configuration_unsettled_for_recovery()
+                || published_revision != Some(self.config.saved_revision());
+            // A withdrawn edit leaves no Apply to retry. Only a newer save
+            // with a verified running baseline can settle the old prompt this way.
+            let reverted = !pending_apply
+                && published_revision != Some(choice.saved_revision)
+                && running_matches();
+            let mut result =
+                RuntimeApplyResult::status(if reverted { "skipped" } else { "conflict" });
+            result.pending_apply = pending_apply;
+            result.native_retirements = observed.native_retirements;
+            result
+        };
+        if !local_matches() {
+            return retire_stale_choice();
         }
         let client = match self.runtime_management_client(pending.generation).await {
             Ok(client) => client,
@@ -158,8 +181,7 @@ impl ProxyRuntime {
             Ok(capabilities) => capabilities,
             Err(result) => return self.remember_runtime_result(*result),
         };
-        if !local_matches()
-            || !identity_equal(capabilities.active.as_ref(), pending.plan.expected.as_ref())
+        if !identity_equal(capabilities.active.as_ref(), pending.plan.expected.as_ref())
             || capabilities.control_revision != pending.plan.expected_control_revision
             || pending
                 .host_plan
@@ -168,6 +190,9 @@ impl ProxyRuntime {
         {
             self.cancel_runtime_impact_choice(&token);
             return self.remember_runtime_result(RuntimeApplyResult::status("conflict"));
+        }
+        if !local_matches() {
+            return retire_stale_choice();
         }
         self.execute_prepared_runtime_candidate(client, choice.pending, Some(token), true, 0)
             .await

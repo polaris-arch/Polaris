@@ -114,6 +114,68 @@ async fn expired_choice_and_changed_desired_running_generation_or_intent_fail_be
     }
 }
 
+#[tokio::test]
+async fn superseded_impact_confirmation_reports_only_current_pending_changes() {
+    for (revert, baseline_known) in [(true, true), (false, true), (true, false)] {
+        let (runtime, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+        let pending = candidate(&runtime);
+        let mut running = pending.desired.clone();
+        running["logLevel"] = serde_json::json!("debug");
+        *runtime.current_config.write().unwrap() = Some(running.clone());
+        *runtime.startup_snapshot.write().unwrap() = Some(running.clone());
+        runtime.status.write().unwrap().running = true;
+        let choice = runtime.prepare_runtime_impact_choice(pending);
+        let token = choice.impact_confirmation.unwrap();
+
+        let summary = runtime.pending_changes();
+        assert!(summary.pending_apply);
+        if revert {
+            assert!(
+                runtime
+                    .revert_saved_proxy_settings(
+                        &summary.saved_settings_revert_token.unwrap(),
+                        |_| {}
+                    )
+                    .await
+            );
+        } else {
+            let mut newer = running.clone();
+            newer["logLevel"] = serde_json::json!("warn");
+            runtime.config.save_full(&newer).unwrap();
+        }
+        assert_eq!(runtime.pending_changes().pending_apply, !revert);
+        if !baseline_known {
+            *runtime.startup_snapshot.write().unwrap() = None;
+        }
+        let saved_revision = runtime.config.saved_revision();
+        let saved = runtime.config.current().unwrap();
+
+        let result = runtime.confirm_runtime_impact_choice(token.clone()).await;
+        let restored = revert && baseline_known;
+        assert_eq!(result.status, if restored { "skipped" } else { "conflict" });
+        assert_eq!(result.pending_apply, !restored);
+        assert!(!result.restart_required);
+        assert!(result.restart_confirmation.is_none());
+        assert_eq!(runtime.apply_required_restart(result).await.apply_id, None);
+        assert_eq!(runtime.pending_changes().pending_apply, !revert);
+        assert_eq!(runtime.current_config_snapshot(), Some(running));
+        assert_eq!(runtime.config.saved_revision(), saved_revision);
+        assert_eq!(runtime.config.current().unwrap(), saved);
+        assert!(runtime.pending_force_restart.read().unwrap().is_none());
+        assert_eq!(
+            runtime.confirm_runtime_impact_choice(token).await.status,
+            "conflict"
+        );
+
+        let state = runtime.runtime_config_apply.lock().unwrap();
+        assert!(state.impact.is_none());
+        assert!(state.pending.is_none());
+        assert!(state.kernel.is_none());
+        assert!(state.restart.is_none());
+        assert!(state.last.is_none());
+    }
+}
+
 #[test]
 fn already_expired_kernel_plan_does_not_create_a_confirmation_choice() {
     let (runtime, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
