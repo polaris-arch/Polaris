@@ -10,7 +10,7 @@ import { AppleBuildInfoBatch, filePin, readReceipt } from './component-admission
 import { appIdentity, TAILNET_BRIDGES, TAILNET_INSTALL_NAME, TAILNET_POLICY, tailnetNativeIdentity,
   verifyLink } from './mobile-consumption.mjs';
 import { createNativeRunner, privateDir } from './native-runner.mjs';
-import { writeJson } from './producer.mjs';
+import { observeAppleToolchain, writeJson } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
 import { appleNativeTextDefinition } from './apple-admission.mjs';
 
@@ -144,14 +144,12 @@ async function buildReserved(env, runner, value, root) {
   const link = await links(env, privateDir(join(root, 'rust-link-check')), runner);
   demand(equal(link.App, identity), 'formal Rust source differs from frozen App input');
   const native = command => run(command, { env });
-  const sdk = realpathSync((await native(['xcrun', '--sdk', target.platform, '--show-sdk-path'])).trim());
+  const { xcode, sdk: observedSDKs } = await observeAppleToolchain(run, env, value.apple.minimumXcodeExclusive, [target.platform]);
+  const observedSDK = observedSDKs[target.platform];
+  const { path: sdk, version: sdkVersion } = observedSDK;
+  demand(xcode === link.producerInput.tools.xcode && equal(observedSDK, link.producerInput.tools.sdk[target.platform]),
+    'Rust Xcode and target SDK must match the original component tools');
   demand(realpathSync(env.SDKROOT) === sdk, 'Xcode SDKROOT differs from selected SDK');
-  const sdkVersion = value.apple[target.platform === 'iphoneos' ? 'iPhoneSDK' : 'simulatorSDK'];
-  demand((await native(['xcrun', '--sdk', target.platform, '--show-sdk-version'])).trim() === sdkVersion,
-    'actual App SDK version differs');
-  demand((await native(['xcodebuild', '-version'])).trim()
-    === 'Xcode ' + value.apple.xcodeVersion + '\nBuild version ' + value.apple.xcodeBuild,
-  'actual Xcode version/build differs');
   const macSdk = (await native(['xcrun', '--sdk', 'macosx', '--show-sdk-path'])).trim();
   const cargoEnv = { ...env, CARGO_TARGET_DIR: targetDir, IPHONEOS_DEPLOYMENT_TARGET: '17.0',
     TAURI_CONFIG: JSON.stringify(JSON.parse(readFileSync(CONFIG, 'utf8'))), TAURI_ENV_TARGET_TRIPLE: triple,
@@ -225,7 +223,7 @@ async function buildReserved(env, runner, value, root) {
   demand(equal(framework.binary, withPath(tailnetBinary, tailnetPin)) && equal(await status('tailnet-after'), identity),
     'Packet Tunnel Rust link bytes/source changed');
   const wirePin = { bytes: thin.length, sha256: sha(thin) };
-  const receipt = { schema: 'polaris-formal-apple-rust-v1', App: identity, target: triple, sdk, sdkVersion, command,
+  const receipt = { schema: 'polaris-formal-apple-rust-v1', App: identity, target: triple, xcode, sdk, sdkVersion, command,
     rustc: await native([tools.rustc.path, '-vV']), tools, cargoLock: filePin(CARGO_LOCK), iosConfig: filePin(CONFIG),
     swiftBridgeDefinitions: BRIDGES, swiftExportPolicy: exportPolicy(),
     tailnetPolicy: { command: tailnetCommand, framework, ...tailnetIdentity },
@@ -268,6 +266,9 @@ export async function verifyAppleRust(originalEnv = process.env) {
     && equal(filePin(expected), receipt.archive) && equal(receipt.cargoLock, filePin(CARGO_LOCK))
     && equal(receipt.iosConfig, filePin(CONFIG)) && equal(receipt.swiftBridgeDefinitions, BRIDGES)
     && equal(receipt.swiftExportPolicy, exportPolicy()) && realpathSync(env.SDKROOT) === receipt.sdk
+    && receipt.xcode === link.producerInput.tools.xcode
+    && receipt.sdk === link.producerInput.tools.sdk[target.platform].path
+    && receipt.sdkVersion === link.producerInput.tools.sdk[target.platform].version
     && equal(receipt.tailnetPolicy?.framework, tailnetFrameworkPins(tailnetExpected))
     && receipt.tailnetPolicy?.installName === TAILNET_INSTALL_NAME
     && equal(receipt.tailnetPolicy?.bridges, TAILNET_BRIDGES)

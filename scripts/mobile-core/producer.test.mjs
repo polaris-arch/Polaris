@@ -8,7 +8,8 @@ import test from 'node:test';
 import { fixtureZip } from '../lib/formal-package-fixtures.mjs';
 import { evidence } from './apple-evidence.mjs';
 import { bindCommand, canonical, declaredPlan, gitEnvironment, load, sha, toolEnvironment } from './fork-input.mjs';
-import { boundedModuleDownload, compilerFact, equivalentBinding, PRODUCER_FILES } from './producer.mjs';
+import { boundedModuleDownload, compilerFact, equivalentBinding, observeAppleToolchain, PRODUCER_FILES,
+  resolveAppleDeveloper } from './producer.mjs';
 import { install, recover } from './transaction.mjs';
 
 function temporary(t) {
@@ -38,6 +39,48 @@ test('formal binding plan retains configured targets, BuildID and clean explicit
   assert.equal(env.ANDROID_NDK_HOME, '/ndk');
   assert.equal(env.GOMODCACHE, '/cache/go-mod');
   assert.equal(env.DEVELOPER_DIR, undefined);
+});
+
+test('Apple admits the active Xcode numerically and records its real SDK and compiler facts', async t => {
+  const root = realpathSync(temporary(t));
+  const compiler = join(root, 'clang');
+  writeFileSync(compiler, 'observed compiler');
+  const versions = { iphoneos: '27.2', iphonesimulator: '27.2.1' };
+  for (const name of Object.keys(versions)) {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, 'SDKSettings.json'), name);
+  }
+  const developer = await resolveAppleDeveloper(async (argv, { env }) => {
+    assert.deepEqual(argv, ['/usr/bin/xcode-select', '--print-path']);
+    assert.equal(env.DEVELOPER_DIR, process.env.DEVELOPER_DIR);
+    return root + '\n';
+  });
+  const env = { DEVELOPER_DIR: developer };
+  const inspect = xcodeVersion => observeAppleToolchain(async (argv, options) => {
+    assert.equal(options.env, env);
+    if (argv[0] === 'xcodebuild') return 'Xcode ' + xcodeVersion + '\nBuild version 27B52\n';
+    if (argv[0] === compiler) return 'observed clang version';
+    const [, , name, action] = argv;
+    if (action === '--show-sdk-version') return versions[name];
+    if (action === '--find') return compiler;
+    assert.equal(action, '--show-sdk-path');
+    return join(root, name);
+  }, env, load().apple.minimumXcodeExclusive);
+
+  await assert.rejects(inspect('27.1'), /selected Xcode 27\.1 must be newer than 27\.1/);
+  await assert.rejects(inspect('27.0.9'), /must be newer/);
+  await assert.rejects(inspect('27.2 experimental'), /did not report/);
+  for (const version of ['27.1.1', '27.2', '27.10', '28']) {
+    const { xcode, sdk } = await inspect(version);
+    assert.equal(xcode, 'Xcode ' + version + '\nBuild version 27B52');
+    for (const [name, observed] of Object.entries(sdk)) {
+      assert.equal(observed.version, versions[name]);
+      assert.equal(observed.path, join(root, name));
+      assert.equal(observed.settings.sha256, sha(name));
+      assert.equal(observed.compiler.sha256, sha('observed compiler'));
+      assert.equal(observed.compilerVersion, 'observed clang version');
+    }
+  }
 });
 
 test('component rollback restores the entire original pair and retains the rejected bytes', async t => {

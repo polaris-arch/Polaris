@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Explicit App + PacketTunnel compile/link entry, with original source proof.
-import { fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -9,13 +9,13 @@ import { canonical, decode, load, require as demand, ROOT } from './fork-input.m
 import { filePin, parsePlist, readReceipt, receiptDigest } from './component-admission.mjs';
 import { appleLink, inspectAppleCarrier, materializeAppleResources, TAILNET_POLICY } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite } from './native-runner.mjs';
-import { writeJson } from './producer.mjs';
+import { resolveAppleDeveloper, writeJson } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
 import { verifyImport, writeArchiveZip } from './apple-handoff.mjs';
 import { observeTLS } from './apple-admission.mjs';
 
 const SCRIPT_ROOT = join(ROOT, 'scripts/mobile-core');
-const TOOLS = ['source', 'go', 'gomobile', 'gobind', 'developer'];
+const TOOLS = ['source', 'go', 'gomobile', 'gobind'];
 const REQUIRED = [...TOOLS, 'work', 'cache'];
 const SDK_BY_SLOT = new Map([['device-arm64', 'iphoneos'], ['sim-arm64', 'iphonesimulator']]);
 const APPLE_PHASES = new Set(['component-build-or-revalidate', 'component-import-verification', 'component-link-input',
@@ -83,7 +83,7 @@ function linkmaps(root) {
 
 async function main() {
   const { values: args } = parseArgs({ options: {
-    ...Object.fromEntries([...REQUIRED, 'simulator-arch', 'signing-team', 'component-work', 'rust-target',
+    ...Object.fromEntries([...REQUIRED, 'developer', 'simulator-arch', 'signing-team', 'component-work', 'rust-target',
       'slot', 'progress-fd'].map(name => [name, { type: 'string' }])),
     simulator: { type: 'boolean' }, 'imported-component': { type: 'boolean' },
   } });
@@ -104,6 +104,7 @@ async function main() {
   let phase;
   const run = (argv, options) => runner.run(argv, { observationFd: progressFd,
     observationPhase: phase, observationSlot: slot, ...options });
+  const developer = await resolveAppleDeveloper(run, args.developer);
   async function timed(name, action) {
     demand(APPLE_PHASES.has(name), 'unknown Apple progress phase');
     const previous = phase;
@@ -146,10 +147,10 @@ async function main() {
   await lease(root, cache, async () => { await materializeAppleResources(); });
   if (args['imported-component']) {
     await lease(root, cache, () => timed('component-import-verification',
-      () => verifyImport(component, cache, ...TOOLS.map(name => args[name]), runner)));
+      () => verifyImport(component, cache, ...TOOLS.map(name => args[name]), developer, runner)));
   } else {
     const argv = [process.execPath, join(SCRIPT_ROOT, 'producer.mjs'), 'apple',
-      ...TOOLS.flatMap(name => ['--' + name, args[name]]), '--work', component, '--cache', cache];
+      ...TOOLS.flatMap(name => ['--' + name, args[name]]), '--developer', developer, '--work', component, '--cache', cache];
     await timed('component-build-or-revalidate', () => run(argv,
       { log: join(root, 'original-component-runner.log'), capture: 'none', downstreamCleanupSeconds: 25 }));
   }
@@ -163,7 +164,7 @@ async function main() {
     }));
   }
   const build = async () => {
-    let env = { ...process.env, DEVELOPER_DIR: realpathSync(args.developer), POLARIS_LIBBOX_GENERATION_ROOT: component,
+    let env = { ...process.env, DEVELOPER_DIR: developer, POLARIS_LIBBOX_GENERATION_ROOT: component,
       POLARIS_MOBILE_LINK_INPUT: link, POLARIS_MOBILE_LINK_INPUT_SHA256: filePin(link).sha256,
       POLARIS_MOBILE_SCRATCH: privateDir(join(root, 'link-check')), POLARIS_FORMAL_APP_BUILD: '1',
       POLARIS_APP_WORK: root, POLARIS_APP_RUST_TARGET: rustTarget, PLATFORM_NAME: platform, CONFIGURATION: 'release',
@@ -216,7 +217,7 @@ async function main() {
     const final = await timed('final-carrier-inspection', () => inspectAppleCarrier({
       ipa, linkPath: link, linkSha: filePin(link).sha256, linkmap: maps[0], receiptPath,
       scratch: privateDir(join(root, 'final-check')), derived, simulatorArch: args.simulator ? 'arm64' : undefined,
-      run, runner,
+      run: (argv, options) => run(argv, { env, ...options }), runner,
     }));
     const rustReceipts = childrenWithSuffix(root, '.json').filter(path => basename(path).startsWith('rust-'));
     demand(rustReceipts.length === 1, 'one actual Rust target receipt required');

@@ -36,9 +36,9 @@ Formal binding plans are explicit:
   safe basename, without requiring those exact directory names. The finite App
   slots are `device-arm64` and `sim-arm64`.
   Library deployment minimum15 and App minimum17 remain distinct. Intel
-  simulator, macOS and tvOS are outside the formal target set. Xcode **27.1**,
-  build **27A9275**, and both iOS/Simulator SDKs **27.1** are mandatory; actual
-  selected compiler/SDK identities are checked without version fallback.
+  simulator, macOS and tvOS are outside the formal target set. The selected
+  Xcode must be newer than **27.1**. Its build and the actual iOS/Simulator
+  SDK and compiler identities are recorded and checked through compilation and link.
 - Tags are copied from the actual source-owned libbox declaration, including
   gvisor, Naive, Tailscale and Apple-only DHCP/low-memory flags. The Go module
   remains `github.com/sagernet/sing-box`; the pinned source repository is
@@ -78,8 +78,9 @@ those tests are distinct from actual component and App acceptance.
 
 The formal producer entry is `node scripts/mobile-core/producer.mjs android`
 or `apple`, with required `--source`, `--go`, `--gomobile`, `--gobind`, `--work`
-and `--cache`. Android also requires `--sdk --ndk --jdk`; Apple requires
-`--developer`. Use Node 26 and the repository-pinned Rust toolchain, which builds
+and `--cache`. Android also requires `--sdk --ndk --jdk`. Apple uses
+the active Xcode selected by `xcode-select` or `DEVELOPER_DIR`, with an optional
+`--developer` override. Use Node 26 and the repository-pinned Rust toolchain, which builds
 the Unix file-descriptor helper for the shared reservation. The entry verifies
 the supplied source and uses one fixed `work/build-view`
 shared-object Git clone at that exact commit. The generator writes/deletes its
@@ -202,12 +203,10 @@ these source entries.
 The source-owned `.github/workflows/apple.yml` calls `ci-apple.mjs`
 prepare/build/evidence from the existing Release Risk graph. Selection reads
 actual changed paths through `apple-ci-impact.mjs`; the aggregate refuses a
-selected failed/cancelled/skipped Apple leg. The hosted `xcode-27` runner must
-actually provide Xcode27.1 build27A9275 and both SDK27.1, explicitly selected via
-`/Applications/Xcode_27.1.app` (the installed 27.1 release candidate); admission
-fails without fallback on any other build or SDK. This SDK
-declares the viewport's iOS27.1 APIs; their runtime availability guards and the
-iOS17.0 App deployment target remain. Its one fixed `~/Code/polaris-mobile-apple-ci`
+selected failed/cancelled/skipped Apple leg. The hosted `xcode-27` runner uses its
+active Xcode and applies the same version rule without fallback. The viewport's
+iOS27.1 APIs retain runtime availability guards and the iOS17.0 App deployment
+target remains. The one fixed `~/Code/polaris-mobile-apple-ci`
 root has one component slot, one cache (20GiB maximum including a shared Rust
 target). The default App scope is device-arm64; `include_simulator: true`
 (or Release Risk manual `apple_include_simulator: true`) additionally selects
@@ -225,8 +224,7 @@ slices. Component two-slice validation does not claim simulator App validation.
 Default success proves only the unsigned device-arm64 App + PacketTunnel
 compile/link checks; it requires no connected device and proves neither signing
 trust nor execution on an iPhone. Simulator App compilation is manual opt-in.
-The official selected RC rollout must finish before dispatch; early admission
-does not pin a rolling hosted image. The local-import adapter reuses the frozen
+Early admission observes the tools in the running image. The local-import adapter reuses the frozen
 component and the existing complete original-source/compiler/SDK byte verifier,
 without extracting over files or manufacturing a new receipt. Each carrier has
 its own work/derived-data and target triple; execution is initially sequential

@@ -16,6 +16,7 @@ import {
   receiptChunks, receiptDigest, receiptFieldBytes, receiptLimit, treeInventory, verifyNativeInputs,
 } from './component-admission.mjs';
 import { decodeDocuments, pinned, receiptPolicy } from './source-admission.mjs';
+import { appleVersionRaw } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite, withNativeSignals } from './native-runner.mjs';
 import { install, recover } from './transaction.mjs';
 
@@ -366,6 +367,31 @@ function generatorBuildInfo(raw, name, value) {
   'actual mobile tool module differs: ' + name);
 }
 
+export async function resolveAppleDeveloper(run, selected = process.env.DEVELOPER_DIR) {
+  const env = { ...process.env };
+  if (selected !== undefined) env.DEVELOPER_DIR = selected;
+  return realpathSync(await command(run, ['/usr/bin/xcode-select', '--print-path'], { env }));
+}
+
+export async function observeAppleToolchain(run, env, minimumXcodeExclusive, platforms = ['iphoneos', 'iphonesimulator']) {
+  const tool = argv => run(argv, { env });
+  const xcode = (await tool(['xcodebuild', '-version'])).trim();
+  const version = /^Xcode (\d+(?:\.\d+){0,2})\r?\nBuild version [A-Za-z0-9]+$/u.exec(xcode)?.[1];
+  require(version, 'selected xcodebuild did not report a version and build');
+  require(appleVersionRaw(version.includes('.') ? version : version + '.0') > appleVersionRaw(minimumXcodeExclusive),
+    'selected Xcode ' + version + ' must be newer than ' + minimumXcodeExclusive);
+  const sdk = {};
+  for (const name of platforms) {
+    const xcrun = async (...argv) => (await tool(['xcrun', '--sdk', name, ...argv])).trim();
+    const version = await xcrun('--show-sdk-version');
+    appleVersionRaw(version);
+    const compiler = await xcrun('--find', 'clang'), path = realpathSync(await xcrun('--show-sdk-path'));
+    sdk[name] = { version, path, settings: filePin(join(path, 'SDKSettings.json')),
+      compiler: filePin(realpathSync(compiler)), compilerVersion: await tool([compiler, '--version']) };
+  }
+  return { xcode, sdk };
+}
+
 export async function toolFacts(args, value, env, run) {
   const names = ['go', 'gomobile', 'gobind'];
   const paths = Object.fromEntries(names.map(name => [name, realpathSync(args[name])]));
@@ -405,19 +431,7 @@ export async function toolFacts(args, value, env, run) {
     });
     require(same(executableDriverIdentity(readelfPath), readelf), 'readelf driver/physical bytes changed during observation');
   } else {
-    const xcode = await tool(['xcodebuild', '-version']);
-    require(xcode.includes('Xcode ' + value.apple.xcodeVersion) && xcode.includes('Build version ' + value.apple.xcodeBuild),
-      'selected Xcode version/build differs');
-    const sdk = {};
-    for (const [name, key] of [['iphoneos', 'iPhoneSDK'], ['iphonesimulator', 'simulatorSDK']]) {
-      const xcrun = async (...argv) => (await tool(['xcrun', '--sdk', name, ...argv])).trim();
-      const version = await xcrun('--show-sdk-version');
-      require(version === value.apple[key], 'actual Apple SDK version differs');
-      const compiler = await xcrun('--find', 'clang'), path = realpathSync(await xcrun('--show-sdk-path'));
-      sdk[name] = { version, path, settings: filePin(join(path, 'SDKSettings.json')),
-        compiler: filePin(realpathSync(compiler)), compilerVersion: await tool([compiler, '--version']) };
-    }
-    Object.assign(account, { xcode, sdk });
+    Object.assign(account, await observeAppleToolchain(run, env, value.apple.minimumXcodeExclusive));
   }
   require(same(originals(), executables), 'mobile tool bytes changed during observation');
   return { tools: paths, identities: account };
@@ -470,7 +484,8 @@ async function admittedBinding(args, value, work, cache, producer, initialSource
     env.CGO_LDFLAGS_ALLOW = '^-l:libcronet\\.a$';
   } else {
     require(process.platform === 'darwin', 'formal Apple bind requires a Mac host');
-    env = toolEnvironment(args.go, args.gomobile, args.gobind, cache, scratch, { developer: realpathSync(args.developer) });
+    const developer = await resolveAppleDeveloper(run, args.developer);
+    env = toolEnvironment(args.go, args.gomobile, args.gobind, cache, scratch, { developer });
   }
   output({ phase: 'component-validation-resources', platform: args.platform, capacity: nativeCapacity(),
     compilerAdmissionRequired: false, budget: { filesystemPeakReserveBytes: value.budget.buildPeakReserveBytes,
@@ -623,7 +638,7 @@ async function main() {
   const options = [...required, 'sdk', 'ndk', 'jdk', 'developer', 'progress-fd'];
   if (process.argv.length === 3 && process.argv[2] === '--help') {
     console.log('usage: producer.mjs android|apple ' + required.map(name => '--' + name + ' PATH').join(' ') +
-      ' (--sdk PATH --ndk PATH --jdk PATH | --developer PATH [--progress-fd FD])');
+      ' (--sdk PATH --ndk PATH --jdk PATH | [--developer PATH] [--progress-fd FD])');
     return;
   }
   const { positionals, values } = parseArgs({
@@ -633,7 +648,7 @@ async function main() {
     required.every(name => values[name]), 'formal platform and all source/tool/work/cache inputs required');
   const [platform] = positionals;
   require(platform === 'android' ? values.sdk && values.ndk && values.jdk && values.developer === undefined :
-    values.developer && ['sdk', 'ndk', 'jdk'].every(name => values[name] === undefined), 'platform tools differ');
+    ['sdk', 'ndk', 'jdk'].every(name => values[name] === undefined), 'platform tools differ');
   let borrowedProgressFd;
   if (values['progress-fd'] !== undefined) {
     borrowedProgressFd = Number(values['progress-fd']);

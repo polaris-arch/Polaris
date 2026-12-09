@@ -9,7 +9,7 @@ import { canonical, load, prepareSource, require as demand, ROOT, sha } from './
 import { filePin, readReceipt } from './component-admission.mjs';
 import { materializeAppleResources } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir } from './native-runner.mjs';
-import { producerCode, writeJson } from './producer.mjs';
+import { observeAppleToolchain, producerCode, resolveAppleDeveloper, writeJson } from './producer.mjs';
 import { carrierSummary, context, freeze, location, requiredSlots, scopeFields, transportPin,
   verifyImport } from './apple-handoff.mjs';
 import { admitResolvedSettings } from './apple-admission.mjs';
@@ -46,17 +46,9 @@ async function phaseTiming(phase, action) {
 }
 
 async function selectedAppleTools(value, run) {
-  // The hosted runner label does not grant a fallback Xcode/SDK.
-  const developer = realpathSync('/Applications/Xcode_27.1.app/Contents/Developer');
+  const developer = await resolveAppleDeveloper(run);
   const env = { ...process.env, DEVELOPER_DIR: developer };
-  const xcode = (await run(['xcodebuild', '-version'], { env })).trim();
-  demand(xcode === 'Xcode ' + value.apple.xcodeVersion + '\nBuild version ' + value.apple.xcodeBuild,
-    'runner does not provide the exact selected Xcode; no fallback/skip');
-  for (const [sdk, key] of [['iphoneos', 'iPhoneSDK'], ['iphonesimulator', 'simulatorSDK']]) {
-    demand((await run(['xcrun', '--sdk', sdk, '--show-sdk-version'], { env })).trim() === value.apple[key],
-      'runner does not provide the exact selected SDK');
-  }
-  return { developer, env, xcode };
+  return { developer, env, ...await observeAppleToolchain(run, env, value.apple.minimumXcodeExclusive) };
 }
 
 async function requireCandidate(run) {
@@ -68,9 +60,9 @@ async function requireCandidate(run) {
 async function admit(runner) {
   const value = load();
   const candidate = await requireCandidate(runner.run);
-  const { developer, xcode } = await selectedAppleTools(value, runner.run);
+  const { developer, xcode, sdk } = await selectedAppleTools(value, runner.run);
   const facts = { schema: 'polaris-apple-runner-tool-admission-v1', ...scopeFields(), candidate, xcode, developer,
-    iPhoneSDK: value.apple.iPhoneSDK, simulatorSDK: value.apple.simulatorSDK, compilerByteIdentityChecked: false,
+    iPhoneSDK: sdk.iphoneos.version, simulatorSDK: sdk.iphonesimulator.version, compilerByteIdentityChecked: false,
     carrierAccepted: false, devicePassed: false,
     scope: 'exact version/build/SDK admission only; original compiler byte verification still mandatory' };
   writeJson(join(location(), 'runner-tool-admission.json'), facts);
@@ -81,7 +73,7 @@ async function prepare(runner) {
   const { run } = runner;
   const value = load(), identity = await producerCode(run), root = location();
   await requireCandidate(run);
-  const { developer, env, xcode } = await selectedAppleTools(value, run);
+  const { developer, env, xcode, sdk } = await selectedAppleTools(value, run);
   // The Node admission owner waits for its own Xcode process group.
   await admitResolvedSettings(ROOT, root, env);
   const tools = privateDir(join(root, 'tools')), toolCache = privateDir(join(root, 'tool-cache'));
@@ -101,7 +93,7 @@ async function prepare(runner) {
     cache: privateDir(join(root, 'cache')), 'rust-target': privateDir(join(root, 'cache/rust-target')) };
   await prepareSource(paths.source, value, { run });
   demand(same(await producerCode(run), identity), 'App producer source changed during preparation');
-  const facts = { ...scopeFields(), App: identity, paths, xcode,
+  const facts = { ...scopeFields(), App: identity, paths, xcode, sdk,
     tools: Object.fromEntries(['go', 'gomobile', 'gobind'].map(name => [name, filePin(paths[name])])),
     rustc: await run(['rustc', '-vV']), devicePassed: false };
   facts.fingerprint = sha(canonical(facts));
@@ -132,9 +124,11 @@ async function build(runner) {
 
 async function importLocal(runner) {
   const root = location(), value = load();
-  await selectedAppleTools(value, runner.run);
   const tools = readReceipt(join(root, 'tools.json'));
   const { paths } = tools;
+  const { developer, xcode, sdk } = await selectedAppleTools(value, runner.run);
+  demand(developer === paths.developer && xcode === tools.xcode && same(sdk, tools.sdk),
+    'hosted Apple tools changed after preparation');
   await phaseTiming('component-local-verification', () => runner.withLease(privateDir(join(root, 'import-work')),
     paths.cache, value, () => verifyImport(paths['component-work'], paths.cache, ...TOOL_NAMES.map(name => paths[name]), runner)));
   demand(await runner.run(['rustc', '-vV']) === tools.rustc, 'actual consumer Rust toolchain differs');

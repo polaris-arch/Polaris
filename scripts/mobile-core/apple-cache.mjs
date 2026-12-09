@@ -47,7 +47,7 @@ export function cacheIdentities(tools, rustc, cargo, toolPins, config, env) {
   const overrides = Object.fromEntries(Object.entries(env).filter(([key]) => key !== 'CARGO_TARGET_DIR'
     && /^(?:CARGO_PROFILE_|CARGO_TARGET_|RUSTFLAGS|RUSTDOCFLAGS|CARGO_ENCODED_RUSTFLAGS|CFLAGS|CXXFLAGS|OBJC_INCLUDE_PATH)/.test(key)));
   const identity = sha(canonical({ policy: 'polaris-apple-rust-dependencies-v2',
-    rustc, cargo, tools: toolPins, xcode: tools.xcode, producerCode: appleRustBuildCode(tools.App), config,
+    rustc, cargo, tools: toolPins, xcode: tools.xcode, sdk: tools.sdk, producerCode: appleRustBuildCode(tools.App), config,
     profile: 'release', features: ['tauri/custom-protocol'], crateType: 'staticlib',
     deploymentTarget: '17.0', overrides, sourceOverrides }));
   const registryIdentity = sha(canonical({ policy: 'polaris-apple-registry-downloads-v2',

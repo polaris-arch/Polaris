@@ -353,6 +353,7 @@ export async function verifyLink({ path, expectedSha, scratch, runner, run, insp
   const receipt = await verifyOriginal({ component: link.framework, receiptPath: link.componentReceipt, platform: 'apple',
     scratch, run, inspectionProgress });
   demand(receipt.fingerprint === link.componentFingerprint && equal(receipt.output, link.componentOutput) &&
+    equal(receipt.input.tools, link.producerInput.tools) &&
     equal(await appIdentity({ runner, run }), link.App) && equal(appleResources(), link.resources),
   'actual component/App/resource link context changed');
   return link;
@@ -472,9 +473,10 @@ export async function tailnetNativeIdentity(path, simulator, sdkVersion, run) {
   const installName = (await run(['xcrun', 'otool', '-D', path])).trim().split('\n').at(-1);
   const bridges = (await run(['xcrun', 'nm', '-gUj', path])).trim().split('\n').sort();
   const uuid = /^UUID: ([A-F0-9-]{36}) \(arm64\) /u.exec(await run(['xcrun', 'dwarfdump', '--uuid', path]))?.[1];
+  const observedSDK = /^\s*sdk\s+([0-9.]+)$/mu.exec(build)?.[1];
   demand(/^\s*MH_MAGIC_64\s+ARM64\s+ALL\s+\S+\s+DYLIB\s+.*\bAPP_EXTENSION_SAFE\b/mu.test(header)
     && /^\s*platform\s+(\S+)$/mu.exec(build)?.[1] === (simulator ? 'IOSSIMULATOR' : 'IOS')
-    && /^\s*minos\s+17\.0$/mu.test(build) && /^\s*sdk\s+([0-9.]+)$/mu.exec(build)?.[1] === sdkVersion
+    && /^\s*minos\s+17\.0$/mu.test(build) && observedSDK && appleVersionRaw(observedSDK) === appleVersionRaw(sdkVersion)
     && installName === TAILNET_INSTALL_NAME && equal(bridges, TAILNET_BRIDGES) && uuid,
   'actual PacketTunnel policy dylib identity differs');
   return { installName, uuid, bridges };
@@ -501,7 +503,8 @@ export async function inspectAppleCarrier({
   const selectedTarget = simulatorArch ? 'ios-arm64-simulator' : 'ios-arm64';
   const [cpu, platform] = APPLE[selectedTarget];
   const minimum = appleVersionRaw(source.apple.appMinimumOS);
-  const sdkVersion = source.apple[simulatorArch ? 'simulatorSDK' : 'iPhoneSDK'];
+  const toolchain = receipt.input.tools;
+  const sdkVersion = toolchain.sdk[simulatorArch ? 'iphonesimulator' : 'iphoneos'].version;
   const sdk = appleVersionRaw(sdkVersion);
   const { container } = await import('../apple-carrier.mjs');
   const batch = new AppleBuildInfoBatch();
@@ -589,7 +592,8 @@ export async function inspectAppleCarrier({
     equal(filePin(ipa), artifactPin) && equal(filePin(linkmap), original.pin), 'final App/link source context changed');
   return { schema: 'polaris-mobile-apple-carrier-v1', App: current, ipa: artifactPin, binaries,
     producerCandidate: receipt.input.producer.candidate, componentFingerprint: receipt.fingerprint, linkInputSha256: linkSha,
-    selectedTarget, resources, tailnetPolicy, linkedOriginalStaticMembers: consumed, linkmap: original.pin, AppCarrierValidated: true,
+    selectedTarget, xcode: toolchain.xcode, sdkVersion, minimumOS: source.apple.appMinimumOS,
+    resources, tailnetPolicy, linkedOriginalStaticMembers: consumed, linkmap: original.pin, AppCarrierValidated: true,
     AppAccepted: false, devicePassed: false, signatureTrustValidated: false,
     scope: 'App/PacketTunnel compile/static source and original bytes; signing permissions/device lifecycle are separate' };
 }

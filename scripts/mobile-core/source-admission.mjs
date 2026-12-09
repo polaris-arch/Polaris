@@ -116,6 +116,8 @@ export function validateMobileSource(value) {
     exactList(apple.slices, ['ios-arm64', 'ios-arm64-simulator']) && apple.minimumOS === '15.0' &&
     apple.appMinimumOS === '17.0' && apple.macOSTvOSIncluded === false,
   'formal Apple requires exactly two arm64 iOS platform slices');
+  demand(typeof apple.minimumXcodeExclusive === 'string' && /^\d+(?:\.\d+){1,2}$/u.test(apple.minimumXcodeExclusive),
+    'explicit Apple Xcode version floor required');
   demand(apple.frameworkName === 'Libbox.xcframework' && android.libname === 'box' && apple.libname === 'box' &&
     android.javaPackage === 'io.nekohasekai', 'existing SDK bindings must be retained');
   for (const { tags, outputName } of [android, apple]) {
