@@ -74,6 +74,7 @@ pub struct PendingChangesSummary {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PendingConfigChange {
+    ScopedExitRoute,
     Exit {
         before: PendingExit,
         after: PendingExit,
@@ -639,6 +640,10 @@ impl ProxyRuntime {
                     .unwrap_or(deferred)
             };
         let host_pending = self.host_effect_pending();
+        #[cfg(target_os = "linux")]
+        if host_pending && self.linux_scoped_exit_pending(self.core_generation()) {
+            config_changes.push(PendingConfigChange::ScopedExitRoute);
+        }
         let rule_content_pending = self.has_uncommitted_rule_content();
         let pending_apply = !added.is_empty()
             || !modified.is_empty()

@@ -539,6 +539,7 @@
     "pendingConfigHttpPort": "درگاه HTTP",
     "pendingConfigTransition": "{{label}} · {{before}} ← {{after}}",
     "pendingConfigFieldChanged": "{{label}} تغییر کرد",
+    "pendingScopedExitRoute": "مسیرهای سیستم برای گره خروجی Tailscale هنوز تأیید نشده‌اند",
     "pendingConfigDetailsUnavailable": "جزئیات موارد در انتظار تأیید نشد.",
     "pendingRulesAdded": "افزوده: {{n}}",
     "pendingRulesModified": "ویرایش‌شده: {{n}}",

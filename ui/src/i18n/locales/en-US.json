@@ -517,6 +517,7 @@
     "pendingConfigHttpPort": "HTTP Port",
     "pendingConfigTransition": "{{label}} · {{before}} → {{after}}",
     "pendingConfigFieldChanged": "{{label}} changed",
+    "pendingScopedExitRoute": "The system routes for the Tailscale exit node are unconfirmed",
     "pendingConfigDetailsUnavailable": "Pending details could not be confirmed.",
     "pendingRulesAdded": "Added {{n}}",
     "pendingRulesModified": "Edited {{n}}",

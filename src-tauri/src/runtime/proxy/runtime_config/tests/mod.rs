@@ -6581,6 +6581,7 @@ async fn native_retirement_rpc_peer(
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_selection() {
+    use crate::runtime::proxy::pending_changes::PendingConfigChange;
     use polaris_config_engine::user_config::proxy_mode::{ProxyMode, ProxyModeType};
     use polaris_config_engine::user_config::server_config::{
         Protocol, ServerConfig, TailscaleSettings,
@@ -6591,6 +6592,7 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
     direct["proxyModeType"] = json!("tun");
     direct["dnsConfig"]["takeoverSystemDns"] = json!(false);
     runtime.config.save_full(&direct).unwrap();
+    *runtime.startup_snapshot.write().unwrap() = Some(direct);
     let mut pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
     let generation = pending.generation;
     let (peer, server) =
@@ -6654,6 +6656,10 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
     assert!(!runtime.reconcile_emitted_exit_route(generation).await);
     assert!(runtime.host_effect_pending());
     assert!(runtime.linux_scoped_exit.lock().await.is_none());
+    assert!(runtime
+        .pending_changes()
+        .config_changes
+        .contains(&PendingConfigChange::ScopedExitRoute));
     runtime.status.write().unwrap().clash_api_port = port;
 
     peer.reject_scoped_exit.store(true, Ordering::SeqCst);
@@ -6708,6 +6714,10 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
     assert_eq!(result.core_state, Some("unchanged"));
     assert!(!runtime.host_effect_pending());
     assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
+    assert!(!runtime
+        .pending_changes()
+        .config_changes
+        .contains(&PendingConfigChange::ScopedExitRoute));
     assert!(runtime.linux_scoped_exit.lock().await.is_some());
     runtime.status.write().unwrap().clash_api_port = 0;
     assert!(runtime.reconcile_emitted_exit_route(generation).await);

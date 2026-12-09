@@ -539,6 +539,7 @@
     "pendingConfigHttpPort": "Порт HTTP",
     "pendingConfigTransition": "{{label}} · {{before}} → {{after}}",
     "pendingConfigFieldChanged": "Изменено: {{label}}",
+    "pendingScopedExitRoute": "Системные маршруты для выходного узла Tailscale ещё не подтверждены",
     "pendingConfigDetailsUnavailable": "Не удалось подтвердить сведения о том, что ожидает обработки.",
     "pendingRulesAdded": "Добавлено: {{n}}",
     "pendingRulesModified": "Изменено: {{n}}",

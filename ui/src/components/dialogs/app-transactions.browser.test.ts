@@ -1383,6 +1383,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await page.evaluate(`window.__transactions.publishPending(true, [
         { kind: 'exit', before: { kind: 'direct' }, after: { kind: 'node', name: 'Node One' } },
         { kind: 'setting', field: 'mixedPort', before: 7890, after: 7891 },
+        { kind: 'scopedExitRoute' },
         { kind: 'rules', field: 'trafficRules', added: 1, modified: 2, modifiedName: 'Work routing', removed: 1, reordered: false },
         { kind: 'rules', field: 'networkProfiles', added: 1, addedName: 'Home network', modified: 0, removed: 0, reordered: false },
         { kind: 'setting', field: 'clashApiSecret', before: null, after: null },
@@ -1396,10 +1397,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       expect(await details.innerText()).toContain('Routing · Added 1 · Edited 2 (Work routing) · Deleted 1');
       expect(await details.innerText()).toContain('Network Profiles · Added 1 (Home network)');
       expect(await details.innerText()).toContain('API Secret changed');
+      expect(await details.getByText('The system routes for the Tailscale exit node are unconfirmed').count()).toBe(1);
       await page.evaluate(`window.__transactions.publishPending(true, [
         { kind: 'setting', field: 'selectedServerId', before: null, after: null },
       ])`);
       await details.getByText('Exit Node changed', { exact: true }).waitFor();
+      expect(await details.getByText('The system routes for the Tailscale exit node are unconfirmed').count()).toBe(0);
       await page.evaluate('window.__transactions.publishPending(true)');
       await details.getByText('Pending details could not be confirmed.', { exact: true }).waitFor();
       expect(await details.getByText('Config change — pending application', { exact: true }).count()).toBe(0);

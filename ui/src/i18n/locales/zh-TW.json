@@ -517,6 +517,7 @@
     "pendingConfigHttpPort": "HTTP 連接埠",
     "pendingConfigTransition": "{{label}} · {{before}} → {{after}}",
     "pendingConfigFieldChanged": "已修改{{label}}",
+    "pendingScopedExitRoute": "Tailscale 出口的系統路由尚未確認",
     "pendingConfigDetailsUnavailable": "暫時無法確認待處理項目的詳細資料。",
     "pendingRulesAdded": "新增 {{n}} 條",
     "pendingRulesModified": "修改 {{n}} 條",

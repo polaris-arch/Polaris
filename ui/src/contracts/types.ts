@@ -538,6 +538,7 @@ type PendingExit =
   | { kind: 'node'; name: string | null };
 
 export type PendingConfigChange =
+  | { kind: 'scopedExitRoute' }
   | { kind: 'exit'; before: PendingExit; after: PendingExit }
   | { kind: 'setting'; field: string; before: string | number | boolean | null; after: string | number | boolean | null }
   | {

@@ -104,7 +104,9 @@ describe('runtimePersistenceRecoveryEnded', () => {
 });
 
 describe('applyOutcome（spec §2.5 Q8：applied 不再报成功）', () => {
-  it('paired-core protocol mismatch stays failed and uses the existing localized core error', () => {
+  it('identifies an unconfirmed scoped exit route or paired-core protocol mismatch', () => {
+    expect(applyOutcome('unconfirmed', [{ code: 'TAILSCALE_SCOPED_EXIT_UNCONFIRMED', path: 'endpoints.tailscale.scoped_exit' }]))
+      .toEqual({ phase: 'failed', toast: { kind: 'error', key: 'home.pendingScopedExitRoute' } });
     expect(applyOutcome('unconfirmed', [{ code: 'CORE_BUNDLE_MISMATCH', path: 'runtime.protocol' }]))
       .toEqual({ phase: 'failed', toast: { kind: 'error', key: 'errors.coreBundleMismatch' } });
     for (const reasons of [undefined, [], [{ code: 'CORE_BUNDLE_MISMATCH', path: 'other' }],
