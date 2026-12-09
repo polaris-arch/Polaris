@@ -64,8 +64,6 @@ type Classifier = {
   NO_PACKAGE_IMPACT_SCOPES: Record<string, string>;
 };
 
-const { appleRequired } = await import(pathToFileURL(join(REPO_ROOT, 'scripts/apple-ci-impact.mjs')).href);
-
 const classifier: Classifier = await import(
   pathToFileURL(join(REPO_ROOT, 'scripts/classify-ci-impact.mjs')).href
 );
@@ -337,11 +335,9 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
         android: false,
         unregisteredScopes: [],
       });
-      expect(appleRequired(paths)).toBe(false);
     }
     const mixed = [removalHook, removalModule, 'src-tauri/src/lib.rs'];
     expect(classifyImpact(mixed).android).toBe(true);
-    expect(appleRequired(mixed)).toBe(true);
 
     for (const [key, why] of Object.entries(NO_PACKAGE_IMPACT_SCOPES)) {
       expect(
@@ -425,7 +421,6 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
       'package.yml': { signal: (impact) => impact.hasPackage, label: '打包腿' },
       'release-risk.yml': { signal: (impact) => impact.hasPackage, label: '打包腿' },
       'android.yml': { signal: (impact) => impact.android, label: 'Android APK 腿' },
-      'apple.yml': { signal: () => false, label: 'Apple unsigned App/PacketTunnel 腿' },
     };
 
     const invoked: Array<[string, string]> = [];
@@ -442,9 +437,7 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
     for (const [script, workflow] of invoked) {
       const { signal, label } = requiredLeg[workflow];
       expect(
-        workflow === 'apple.yml' || script === 'scripts/apple-ci-impact.mjs'
-          ? appleRequired([script])
-          : signal(classifyImpact([script])),
+        signal(classifyImpact([script])),
         `${workflow} 里真跑 ${script}，但改它不触发${label} —— 那条腿的一环没有合入前信号`,
       ).toBe(true);
     }

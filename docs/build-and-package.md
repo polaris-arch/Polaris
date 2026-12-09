@@ -270,7 +270,7 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   - `cross-target clippy + android face`（只在 Linux）：对 Windows / macOS / Android / iOS 四个交叉目标跑
     clippy，并对 Android 目标 `cargo check -p polaris`。
     带 C 依赖的包在部分目标上被豁免（见 `scripts/cross-target-exempt.json`），它不能代替原生平台测试。
-  - `build + test (<os>)`：`cargo build` 与 `cargo test`。
+  - `build + test (<os>)`：`cargo build` 与 `cargo test`。macOS 任务也运行两组 iOS Swift 宿主测试，覆盖 VPN 生命周期、监控会话与回执逻辑。
 
   触发与平台：
   - 推送 `main` 只跑 Linux 原生测试加交叉 clippy（纯文档改动不触发）。
@@ -284,7 +284,7 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   `cross-target clippy + android face` 设为 required checks。
 - **`ui.yml`** — 前端门禁：`pnpm run build`（tsc + vite build）、vitest、Playwright；PR / push 到 main 触发。
 - **`release-risk.yml`** — 发布风险门：PR / merge queue / push 到 main 均触发，在 job 内按改动路径分类，
-  只对受影响的面调用 `package.yml`、`android.yml` 与 `apple.yml`。常规桌面与 Android 风险检查使用轻量构型，安装包 / APK 不上传、不可分发。
+  只对受影响的面调用 `package.yml` 和 `android.yml`。常规桌面与 Android 风险检查使用轻量构型，安装包 / APK 不上传、不可分发。
   手动风险检查独立于打包。定位桌面打包问题时，可以用 Package 的 `platform` 选择目标平台。
   CI、Package 和 Release Risk 可在同一提交上并行运行。
   需要受控 Core 生命周期回执时，使用直接手动触发的 CI。
@@ -293,7 +293,8 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   触发 = tag（`v*`）/ 手动 / 被 `release-risk.yml` 调用；内置的 `ci` gate 只在 tag 与 main 上运行。发行构型用于构建可分发安装包；风险门轻量构型只验证打包链。tag 发布时建草稿 release、
   上传桌面资产，再调用 `android.yml` 上传签名 APK。全量对账后按标签决定是否保留草稿验收。
 - **`android.yml`** — 只被调用或手动触发：构建 release-profile APK 并做产物级检查；发布调用时产出三份正式签名 APK。
-- **`apple.yml`** — 由风险门选择或手动触发：默认核验设备 ARM64 App / PacketTunnel 的无签名编译与链接，模拟器 App 为显式选项；不发布 IPA，不证明设备安装、NE 授权或 VPN 运行。若同一构型需要设备和模拟器，首轮就启用模拟器，风险检查用 `apple_include_simulator=true`，直接触发 Apple 用 `include_simulator=true`。完整组件与证据约束见 [移动内核说明](../scripts/mobile-core/README.md)。汇总 job `unsigned-chain` 只接受本次运行同一次尝试（run attempt）的产物；它失败后只重跑这一个 job 必然再次失败，要用「Re-run all jobs」整体重跑。
+
+iOS / iPadOS 的 App、PacketTunnel 和 Libbox 组件均由本机 Mac 构建。设备与模拟器的构建及签名入口见 [iOS 源码构建](ios-source-build.md)。
 
 ## Windows 安装器与 WebView2
 
