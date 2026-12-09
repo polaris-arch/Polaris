@@ -961,7 +961,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await keyboardHeight(keyboard);
       await expect.poll(() => readableRows('.mc-log-line'), { message: 'a complete log line fits inside both scroll clips' }).toBeGreaterThan(0);
       if (platform === 'android') expect(await dockInset()).toBe('0px');
-      expect(await search.evaluate((el, keyboard) => el === document.activeElement && el.getBoundingClientRect().bottom <= keyboard, keyboard)).toBe(true);
+      await expect.poll(() => search.evaluate((el, keyboard) => {
+        const bottom = el.getBoundingClientRect().bottom;
+        return {
+          focused: el === document.activeElement,
+          aboveKeyboard: bottom <= keyboard,
+          bottom,
+          docked: Boolean(el.closest('.floating-actions-panel')),
+        };
+      }, keyboard)).toMatchObject({ focused: true, aboveKeyboard: true });
       if (dockSearch) {
         expect(await search.evaluate((input: HTMLInputElement) => ({
           value: input.value, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection,
