@@ -85,7 +85,7 @@
       "ios-arm64",
       "ios-arm64-simulator"
     ],
-    "minimumOS": "15.0",
+    "minimumOS": "17.0",
     "appMinimumOS": "17.0",
     "xcodeVersion": "27.1",
     "xcodeBuild": "27A9275",
