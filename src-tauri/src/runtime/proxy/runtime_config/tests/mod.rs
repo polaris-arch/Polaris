@@ -6643,6 +6643,9 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
     let boot_digest = digest(&saved["servers"]).unwrap();
     let targets = BTreeMap::from([("active".into(), "Original".into())]);
     let pending = ts_pending_raw_fixture(&runtime, saved.as_ref().clone());
+    // The fixture starts as an owned desktop Core. A reopened iOS host has
+    // detached custody even while the original provider still answers RPCs.
+    runtime.status.write().unwrap().running = false;
     let receipt = committed_ts_receipt(&pending);
     let active = receipt.active.clone().unwrap();
     let revision = receipt.control_revision;
