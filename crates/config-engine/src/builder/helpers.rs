@@ -49,6 +49,9 @@ pub const PROBE_PROXY_INBOUND_TAG: &str = "probe-proxy-in";
 /// 谁把它抄成字面量，改名那天就会静默失配——生成端改了、消费端还在按老前缀比，过滤变成永假且无人报错。
 pub const PROBE_POOL_INBOUND_TAG_PREFIX: &str = "probe-in-";
 
+/// Reserved outbound tag prefix for the generated speed-test pool selectors.
+pub const PROBE_POOL_SELECTOR_TAG_PREFIX: &str = "probe-selector-";
+
 /// 第 `k` 槽探测池入站 tag（`probe-in-{k}`）。见 [`PROBE_POOL_INBOUND_TAG_PREFIX`]。
 pub fn probe_pool_inbound_tag(k: usize) -> String {
     format!("{PROBE_POOL_INBOUND_TAG_PREFIX}{k}")
@@ -88,7 +91,7 @@ pub fn build_id_to_tag_map<S: ServerLike>(
                 UNNAMED_SERVER.to_string()
             } else if trimmed.starts_with("rule-sel-")
                 || trimmed.starts_with("stls-out-")
-                || trimmed.starts_with("probe-selector-")
+                || trimmed.starts_with(PROBE_POOL_SELECTOR_TAG_PREFIX)
                 || trimmed.starts_with(crate::user_config::auto_select::TAG_PREFIX)
             {
                 format!("node-{trimmed}")

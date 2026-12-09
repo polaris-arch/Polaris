@@ -1111,6 +1111,70 @@ fn assert_logical_exit_closures(sink: &TestPutSink, interrupt: bool, late: &[&st
 }
 
 #[tokio::test]
+async fn native_probe_slot_round_does_not_refresh_unlock_or_exit_ip() {
+    let (rt, _dir, sink, config) = native_fixture(Some(AutoSelectTarget::Global), true);
+    let slot = "probe-selector-0";
+    sink.native_groups
+        .lock()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .push(Group {
+            tag: slot.into(),
+            r#type: "selector".into(),
+            selected: "direct".into(),
+            items: ["direct", "Node A"]
+                .into_iter()
+                .map(|tag| GroupItem {
+                    tag: tag.into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        });
+    let invalidations: UnlockInvalidations = Arc::new(Mutex::new(Vec::new()));
+    let refreshes: ExitIpRefreshes = Arc::new(Mutex::new(Vec::new()));
+    rt.set_error_emitter(Box::new(RecordingErrorEmitter {
+        unlock_invalidations: Arc::clone(&invalidations),
+        exit_ip_refreshes: Arc::clone(&refreshes),
+        ..Default::default()
+    }));
+
+    // The first observation is still eligible for both connection checks.
+    assert_eq!(
+        rt.native_auto_status().await.actual_server_id.as_deref(),
+        Some("node-a")
+    );
+    assert_eq!(*invalidations.lock().unwrap(), [(true, false)]);
+    assert_eq!(*refreshes.lock().unwrap(), [true]);
+    invalidations.lock().unwrap().clear();
+    refreshes.lock().unwrap().clear();
+
+    for member in ["Node A", "direct"] {
+        sink.select_outbound(slot, member).await.unwrap();
+        assert_eq!(
+            rt.native_auto_status().await.actual_server_id.as_deref(),
+            Some("node-a")
+        );
+        assert!(
+            invalidations.lock().unwrap().is_empty(),
+            "probe-slot switch to {member} must not start an unlock round"
+        );
+        assert!(refreshes.lock().unwrap().is_empty());
+    }
+    assert_eq!(rt.config.current().unwrap(), config);
+
+    let global = native::urltest_tag(&AutoSelectTarget::Global);
+    set_native_selected(&sink, &global, "Node B");
+    assert_eq!(
+        rt.native_auto_status().await.actual_server_id.as_deref(),
+        Some("node-b")
+    );
+    assert_eq!(*invalidations.lock().unwrap(), [(true, false)]);
+    assert_eq!(*refreshes.lock().unwrap(), [true]);
+}
+
+#[tokio::test]
 async fn native_auto_internal_winner_changes_preserve_connections_with_either_preference() {
     for interrupt in [false, true] {
         let (rt, _dir, sink, mut config) = native_fixture(Some(AutoSelectTarget::Global), true);

@@ -14,6 +14,7 @@ use crate::builder::endpoints::{
 use crate::builder::helpers::{
     build_id_to_tag_map, effective_app_rules, effective_custom_rules, get_domestic_resolver_tag,
     get_node_dial_domain_resolver, get_node_resolver_tag, NodeResolverCtx, ServerLike,
+    PROBE_POOL_SELECTOR_TAG_PREFIX,
 };
 use crate::builder::outbound::{build_proxy_outbound, custom_passthrough_parts};
 use crate::builder::system_interfaces::managed_system_interfaces;
@@ -973,7 +974,7 @@ pub fn build_outbounds_with_runtime_bindings(
         let mut members = node_tags.clone();
         members.push(DIRECT_TAG.to_string());
         outbounds.push(selector_outbound(
-            &format!("probe-selector-{k}"),
+            &format!("{PROBE_POOL_SELECTOR_TAG_PREFIX}{k}"),
             "selector",
             members,
             Some(DIRECT_TAG),

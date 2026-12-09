@@ -2,6 +2,7 @@
 //! references, attests runtime choices, and transactionally changes wrapper mode.
 use super::ProxyRuntime;
 use crate::runtime::config::Decision;
+use polaris_config_engine::builder::helpers::PROBE_POOL_SELECTOR_TAG_PREFIX;
 use polaris_config_engine::user_config::{
     auto_select::{self as model, AutoSelectPin, AutoSelectTarget},
     UserConfig,
@@ -513,10 +514,15 @@ impl ProxyRuntime {
                 .iter()
                 .map(|group| (group.tag.as_str(), group.selected.as_str()))
                 .collect();
+            // Core reports temporary speed-test selectors in the same frames as routing groups.
+            // Selecting or releasing one of these slots does not invalidate the current exit's capabilities.
             let changed = state.generation != generation
-                || groups.iter().any(|group| {
-                    old.get(group.tag.as_str()).copied() != Some(group.selected.as_str())
-                });
+                || groups
+                    .iter()
+                    .filter(|group| !group.tag.starts_with(PROBE_POOL_SELECTOR_TAG_PREFIX))
+                    .any(|group| {
+                        old.get(group.tag.as_str()).copied() != Some(group.selected.as_str())
+                    });
             *state = NativeObservation {
                 generation,
                 revision: revision
