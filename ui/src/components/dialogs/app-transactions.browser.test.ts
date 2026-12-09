@@ -2156,11 +2156,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await dialog.waitFor({state:'hidden'});
       await page.close();
     }));
-  it.for(['direct', 'ip', 'staged', 'stale', 'editor', 'multiple', 'escape'])('desktop exact rule removal: %s',
+  it.for(['direct', 'ip', 'offline-ip', 'staged', 'stale', 'editor', 'multiple', 'escape'])('desktop exact rule removal: %s',
     async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       const page = await browser.newPage({ locale: 'en-US', viewport: {width: 980, height: 760}, colorScheme: mode === 'ip' ? 'dark' : 'light' });
-      await openFixture(page, origin + '/__transactions?mode=desktop-connections&remove-case=' + mode);
-      const ended = mode === 'ip';
+      const offline = mode === 'offline-ip';
+      await openFixture(page, origin + '/__transactions?mode=desktop-connections&remove-case=' + mode + (offline ? '&disconnected' : ''));
+      const ended = mode === 'ip' || offline;
       await page.getByRole('tab').nth(ended ? 2 : 1).click();
       await page.waitForFunction(ended ? 'typeof window.__transactions.closedFrame === "function"' : 'typeof window.__transactions.frame === "function"');
       await page.evaluate(ended ? 'window.__transactions.emitClosed(["a"])' : 'window.__transactions.emit(["a"], true)');
@@ -2227,7 +2228,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
             expect(saved.expected.values).toEqual(previous);
             expect(saved.next.values).toEqual([previous[previous.length - 1]]);
             if (!ended) expect(saved.next.conditions?.[1].values).toEqual(['443']);
-            expect(await page.evaluate('window.__transactions.toasts[0].message')).toBe(enUS.rules.removeFromRuleDone);
+            expect(await page.evaluate('window.__transactions.toasts')).toEqual(offline ? [] : [expect.objectContaining({
+              channel: 'success', message: enUS.rules.removeFromRuleDone,
+            })]);
           }
           expect(await dialog.isVisible()).toBe(true);
           expect(await dialog.locator('.pp-tools input').evaluate(el=>el===el.ownerDocument.activeElement)).toBe(true);

@@ -7,6 +7,7 @@ import { RuleValueRemoveIcon } from '@/icons/RuleValueRemoveIcon';
 import { toast } from '@/lib/error-handler';
 import { submitRuleRemoval } from '@/lib/use-rule-removal';
 import { useAppStore, useEffectiveRules } from '@/store/app-store';
+import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useNavStore } from '@/store/nav-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { Modal } from './Modal';
@@ -107,6 +108,7 @@ export function RuleRemovalDialog({ instanceId, subject }: { instanceId: string;
     setBusy(key);
     setAnnouncement('');
     try {
+      const canAnnounce = configWriteFeedback();
       const result = await submitRuleRemoval(target, subject, t('rules.removeFromRule') + ' · ' + label);
       if (!useDialogStore.getState().hasInstance(instanceId)) return;
       if (result.kind === 'saved' || (result.kind === 'staged' && result.disposition !== 'ignored')) {
@@ -116,7 +118,7 @@ export function RuleRemovalDialog({ instanceId, subject }: { instanceId: string;
         } else {
           setRemoved(current => new Map(current).set(key, target.snapshot));
           setAnnouncement(t('rules.removeFromRuleDone'));
-          if (result.kind === 'saved') toast.success(t('rules.removeFromRuleDone'));
+          if (result.kind === 'saved' && canAnnounce()) toast.success(t('rules.removeFromRuleDone'));
         }
         if (scope?.isConnected && (document.activeElement === button || document.activeElement === document.body)) {
           scope.querySelector<HTMLInputElement>('.pp-tools input')?.focus({ preventScroll: true });
