@@ -17,7 +17,7 @@
 //! ## 状态模型（移植自 `HelperStatus`，Polaris shared/types）
 //!
 //! [`HelperStatus`] 覆盖：installed / ready / version / loaded / needsRepair / upgradeable。
-//! ready = installed ∧ token 有效 ∧ ping 回 proto ≥ [`MIN_USABLE_PROTO`]（上游 `HelperManager.ts:183`）。
+//! ready = installed ∧ 当前平台鉴权通过 ∧ ping 回 proto ≥ [`MIN_USABLE_PROTO`]。
 //!
 //! ## 移植纪律
 //!
@@ -160,7 +160,7 @@ impl InstallPaths {
 pub struct HelperStatus {
     /// 是否已安装（二进制 + 描述符存在）。
     pub installed: bool,
-    /// 是否就绪（installed + token 有效 + ping proto ≥ MIN_USABLE）。
+    /// 是否就绪（installed + 当前平台鉴权通过 + ping proto ≥ MIN_USABLE）。
     pub ready: bool,
     /// 报告的 protoVersion（ping 回）。
     pub version: Option<u32>,
@@ -168,7 +168,7 @@ pub struct HelperStatus {
     pub build_id: Option<String>,
     /// 是否可升级（ready 且协议落后）；构建身份不用于覆盖较新 helper。
     pub upgradeable: bool,
-    /// 是否需修复（installed 但 !ready，如 token 丢失 / proto 过旧）。
+    /// 是否需修复（installed 但 !ready，如鉴权失败 / proto 过旧）。
     pub needs_repair: bool,
 }
 
@@ -356,8 +356,7 @@ impl HelperManager {
         if !installed {
             return HelperStatus::default();
         }
-        let tok = self.token();
-        if tok.is_empty() {
+        if self.platform.has_token_line() && self.token().is_empty() {
             return HelperStatus {
                 installed: true,
                 needs_repair: true,
@@ -380,14 +379,22 @@ impl HelperManager {
         // B3: a newer compatible helper serves multiple App/core versions.
         // Build id remains diagnostic; App overlays its own core-status id proof.
         let upgradeable = proto_version < expected_proto;
-        // No private endpoint for this user: an old helper still serves commands on the shared
-        // endpoint, a new one refuses them because this user is not authorized (needs repair).
-        let unauthorized = client.on_shared_endpoint()
-            && matches!(
+        let unauthorized = if self.platform == Platform::Linux {
+            // Linux Ping runs before the UID check. Status proves authorization
+            // on the actual endpoint, including when a private socket fell back to shared.
+            !matches!(
                 client.send(&Request::Status),
-                Ok(Response::Err(error))
-                    if polaris_helper_proto::user_endpoint::is_shared_refusal(&error)
-            );
+                Ok(Response::Ok(ResponseKind::Status(_)))
+            )
+        } else {
+            // Older token-based helpers can still serve commands on the shared endpoint.
+            client.on_shared_endpoint()
+                && matches!(
+                    client.send(&Request::Status),
+                    Ok(Response::Err(error))
+                        if polaris_helper_proto::user_endpoint::is_shared_refusal(&error)
+                )
+        };
         HelperStatus {
             installed: true,
             ready: ready && !unauthorized,

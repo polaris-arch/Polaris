@@ -316,26 +316,26 @@ fn status_not_installed_returns_empty() {
 
 #[test]
 fn status_installed_but_no_token_needs_repair() {
-    // installed 但 token 缺失 → needsRepair（token 文件读不到）
-    let paths = InstallPaths::mac();
-    let mut sysops = MockSysOps::default();
-    sysops.exists_paths.insert(paths.binary.clone());
-    sysops
-        .exists_paths
-        .insert(paths.descriptor.clone().expect("mac/linux 有描述符文件"));
-    let m = HelperManager::new(
-        Platform::Mac,
-        PathBuf::from("/nonexistent/path/token"), // 不存在
-        Box::new(sysops),
-    );
-    let connector = MockConnector {
-        streams: Arc::new(Mutex::new(vec![])),
-    };
-    let status =
-        m.compute_status_with_client(&HelperClient::new(Box::new(connector), Platform::Mac, ""));
-    assert!(status.installed);
-    assert!(!status.ready);
-    assert!(status.needs_repair);
+    let dir = tempfile::tempdir().unwrap();
+    for platform in [Platform::Mac, Platform::Win] {
+        let paths = InstallPaths::for_platform(platform);
+        let mut sysops = MockSysOps::default();
+        sysops.exists_paths.insert(paths.binary);
+        sysops.exists_paths.extend(paths.descriptor);
+        sysops
+            .registered_services
+            .insert(paths.service_label.to_owned());
+        let manager = HelperManager::new(platform, dir.path().join("token"), Box::new(sysops));
+        let connector = MockConnector {
+            streams: Arc::new(Mutex::new(vec![MockStream::with_response(
+                current_pong_wire(),
+            )])),
+        };
+        let client = HelperClient::new(Box::new(connector), platform, "");
+        let status = manager.compute_status_with_client(&client);
+        assert!(status.installed && status.needs_repair && !status.ready);
+        assert!(status.version.is_none(), "{platform:?}");
+    }
 }
 
 #[test]
@@ -369,39 +369,47 @@ fn status_ready_when_proto_above_min_usable() {
     assert!(!status.needs_repair);
 }
 
-/// 无专属入口时：新 helper 在公共入口拒命令（当前用户未授权 → 需要修复）；旧 helper 照常应答。
 #[test]
-fn shared_endpoint_status_tells_unauthorized_user_from_old_helper() {
-    struct Shared(MockConnector);
-    impl Connector for Shared {
+fn linux_readiness_uses_authorized_status_without_a_local_token() {
+    struct Endpoint(MockConnector, bool);
+    impl Connector for Endpoint {
         fn connect(&self) -> Result<Box<dyn crate::transport::ConnectionStream>, ClientError> {
             self.0.connect()
         }
         fn shared_endpoint(&self) -> bool {
-            true
+            self.1
         }
     }
     let paths = InstallPaths::linux();
     let mut sysops = MockSysOps::default();
-    sysops.exists_paths.insert(paths.binary.clone());
+    sysops.exists_paths.insert(paths.binary);
     sysops
         .exists_paths
         .insert(paths.descriptor.expect("linux 有描述符文件"));
-    let (m, _dir) = manager_with_token(Platform::Linux, sysops);
-    let status = |reply: &str| {
-        let connector = Shared(MockConnector {
-            streams: Arc::new(Mutex::new(vec![
-                MockStream::with_response(current_pong_wire()),
-                MockStream::with_response(reply.as_bytes().to_vec()),
-            ])),
-        });
-        m.compute_status_with_client(&HelperClient::new(Box::new(connector), Platform::Linux, ""))
-    };
-    let new_helper = status("ERR auth shared-endpoint\n");
-    assert!(new_helper.installed && new_helper.needs_repair && !new_helper.ready);
-    for old_helper in ["OK stopped\n", "ERR unauthorized\n"] {
-        let old = status(old_helper);
-        assert!(old.ready && !old.needs_repair, "{old_helper}");
+    let dir = tempfile::tempdir().unwrap();
+    let manager = HelperManager::new(Platform::Linux, dir.path().join("token"), Box::new(sysops));
+    for (shared, reply, ready) in [
+        (false, "OK running 4000\n", true),
+        (true, "OK stopped\n", true),
+        (true, "ERR auth shared-endpoint\n", false),
+        (true, "ERR unauthorized\n", false),
+        (false, "ERR unauthorized\n", false),
+        (false, "", false),
+    ] {
+        let connector = Endpoint(
+            MockConnector {
+                streams: Arc::new(Mutex::new(vec![
+                    MockStream::with_response(current_pong_wire()),
+                    MockStream::with_response(reply.as_bytes().to_vec()),
+                ])),
+            },
+            shared,
+        );
+        let client = HelperClient::new(Box::new(connector), Platform::Linux, "");
+        let status = manager.compute_status_with_client(&client);
+        assert!(status.installed && status.version.is_some());
+        assert_eq!(status.ready, ready, "{reply:?}");
+        assert_eq!(status.needs_repair, !ready, "{reply:?}");
     }
 }
 
@@ -2225,10 +2233,14 @@ fn unix_status_reports_protocol_order_without_rejecting_compatible_helpers() {
         sysops.exists_paths.insert(paths.binary);
         sysops.exists_paths.insert(paths.descriptor.unwrap());
         let (manager, _dir) = manager_with_token(platform, sysops);
+        let mut streams = vec![MockStream::with_response(
+            format!("OK pong uid=0 v{version} build=retained-helper\n").into_bytes(),
+        )];
+        if platform == Platform::Linux {
+            streams.push(MockStream::with_response(b"OK stopped\n".to_vec()));
+        }
         let connector = MockConnector {
-            streams: Arc::new(Mutex::new(vec![MockStream::with_response(
-                format!("OK pong uid=0 v{version} build=retained-helper\n").into_bytes(),
-            )])),
+            streams: Arc::new(Mutex::new(streams)),
         };
         let status = manager.compute_status_with_client(&HelperClient::new(
             Box::new(connector),
