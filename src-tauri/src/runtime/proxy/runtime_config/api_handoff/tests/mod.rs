@@ -143,6 +143,7 @@ async fn relay_epoch_joins_actual_task_and_waits_for_stream_borrower() {
 #[cfg(not(target_os = "ios"))]
 #[tokio::test]
 async fn generation_change_retires_ready_api_relay_before_reading_old_transport() {
+    use polaris_core_supervisor::LifecycleKind;
     use polaris_singbox_grpc::tonic::{Code, Status};
 
     let port = 39001;
@@ -157,6 +158,7 @@ async fn generation_change_retires_ready_api_relay_before_reading_old_transport(
     let pairing = observe_runtime_pairing(&super::super::tests::paired_capabilities()).unwrap();
     let generation = rt.core_generation();
     rt.capture_runtime_config_baseline(generation, deps, generated, typed, pairing);
+    let epoch = rt.runtime_api_relay_borrow().unwrap();
 
     for retired in [false, true] {
         let (entered, ready) = tokio::sync::oneshot::channel();
@@ -174,7 +176,11 @@ async fn generation_change_retires_ready_api_relay_before_reading_old_transport(
         });
         ready.await.unwrap();
         if retired {
-            rt.bump_generation();
+            assert!(rt
+                .claim_generation(Some(generation), LifecycleKind::Stop)
+                .is_some());
+            // The old epoch remains open pending the native Stop result.
+            assert!(!epoch.is_closed());
         } else {
             rt.gen_changed.notify_waiters();
         }

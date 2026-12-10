@@ -100,6 +100,7 @@ struct MockState {
     /// 为真时 `SubscribeConnections` 永不应答（核卡死）。
     connection_hang: Arc<std::sync::atomic::AtomicBool>,
     connection_snapshot: std::sync::Mutex<Option<FrameScript<daemon::ConnectionSnapshotChunk>>>,
+    status_end_error: std::sync::Mutex<Option<Status>>,
 }
 
 struct MockService {
@@ -504,6 +505,7 @@ impl StartedService for MockService {
         let (tx, rx) = tokio::sync::mpsc::channel(4);
         let frames = self.status_frames.load(Ordering::Relaxed);
         let memory_base = req.get_ref().interval; // 复用 interval 字段当 memory 种子，区分调用
+        let end_error = self.state.status_end_error.lock().unwrap().take();
         tokio::spawn(async move {
             for i in 0..frames {
                 let _ = tx
@@ -518,7 +520,9 @@ impl StartedService for MockService {
                     .await;
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            // 不显式 end——drop tx 让流自然结束（触发客户端重连）。
+            if let Some(error) = end_error {
+                let _ = tx.send(Err(error)).await;
+            }
         });
         Ok(Response::new(ReceiverStream::new(rx)))
     }
@@ -1239,8 +1243,10 @@ async fn subscribe_connections_delivers_reset_event() {
 
 #[tokio::test]
 async fn stream_auto_reconnects_after_server_drop() {
-    // server A 推 2 帧后流结束 → 客户端重连 → 因 A 已停，连新 server B → 继续收帧。
-    let (addr_a, _state_a, _h_a) = spawn_server(SECRET, 2).await;
+    // Same live session: the first subscription fails after two frames.
+    let (addr_a, state, _h_a) = spawn_server(SECRET, 2).await;
+    *state.status_end_error.lock().unwrap() =
+        Some(Status::unknown("stream ended without a status"));
     let client = SingBoxApiClient::connect(Endpoint::new("127.0.0.1", addr_a.port()), SECRET)
         .await
         .unwrap();
@@ -1258,18 +1264,12 @@ async fn stream_auto_reconnects_after_server_drop() {
             .unwrap();
     }
 
-    // 原流已结束。客户端会试图重连同一 target（A），但 A 的 h2 连接断后会重连成功
-    // （A 仍存活，再推 2 帧——status_frames=2 每次连接固定推 2 帧后断）。
-    // 验证重连后继续收到帧（memory 种子仍是 5000 → 5000/5001）。
+    // The same target accepts a new subscription and sends its first frame again.
     let frame = tokio::time::timeout(Duration::from_secs(5), stream.next())
         .await
         .expect("reconnect frame within timeout")
         .expect("frame present after reconnect");
-    assert!(
-        (5000..=5001).contains(&frame.memory),
-        "reconnected frame memory should be 5000/5001, got {}",
-        frame.memory
-    );
+    assert_eq!(frame.memory, 5000, "reconnected subscription starts fresh");
 }
 
 #[tokio::test]

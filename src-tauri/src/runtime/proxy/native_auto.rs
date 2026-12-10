@@ -1666,8 +1666,8 @@ impl ProxyRuntime {
             tokio::select! {
                 _=cancel.cancelled()=>break,
                 _=tokio::time::sleep_until(deadline)=>break,
-                frame=stream.recv()=>{
-                    let Some(frame)=frame else { break; };
+                frame=self.receive_current_api_frame(generation, stream.recv())=>{
+                    let Some(Some(frame))=frame else { break; };
                     // Fresh desired identity/ownership is required after every
                     // await; the request's original config is not frame authority.
                     let Some(status) = self.native_measure_frame_status(
@@ -1677,7 +1677,7 @@ impl ProxyRuntime {
                 }
             }
         }
-        if cancel.reason().is_some() {
+        if cancel.reason().is_some() || self.core_generation() != generation {
             return BTreeMap::new();
         }
         results

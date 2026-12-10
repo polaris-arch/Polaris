@@ -902,7 +902,7 @@ impl ProxyRuntime {
     }
 
     /// Wake the retired relay before polling its old Core stream.
-    pub(in crate::runtime::proxy) async fn receive_current_api_frame<T>(
+    pub(in crate::runtime) async fn receive_current_api_frame<T>(
         &self,
         generation: u64,
         receive: impl std::future::Future<Output = T>,

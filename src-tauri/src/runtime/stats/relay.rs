@@ -1044,8 +1044,16 @@ pub(super) async fn run_stats_stream(
             if !still_current() {
                 break;
             }
+            let receive = stream.recv();
+            #[cfg(not(target_os = "android"))]
+            let receive = async {
+                proxy
+                    .receive_current_api_frame(generation, receive)
+                    .await
+                    .flatten()
+            };
             tokio::select! {
-                frame = stream.recv() => match frame {
+                frame = receive => match frame {
                     Some(frame) => {
                         let st = &frame.status;
                         if !still_current() {
@@ -1077,7 +1085,7 @@ pub(super) async fn run_stats_stream(
                             }
                         }
                     }
-                    // ReconnectingStream 正常语义下不返 None；真返了说明它内部终止 → 重建。
+                    // 世代或 API 已换、或流已终止 → 退出并按当前状态重建。
                     None => break,
                 },
                 // 门关（退订 / 主窗隐藏）→ 跳出即 drop 流，整条链路成本归零。
