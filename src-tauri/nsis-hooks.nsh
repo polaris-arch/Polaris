@@ -3,6 +3,9 @@
 ; maintenance-page fix before the template includes pages/reinstall.nsh.
 !system 'node "${__FILEDIR__}/../scripts/patch-nsis-reinstall.mjs"' = 0
 
+!define POLARIS_AUTOSTART_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+Var PolarisAutoStartPreviousDir
+
 ; Polaris NSIS 安装/卸载钩子 —— 安装/卸载动文件前结束映像位于本安装目录内的内核进程；
 ; 安装前清旧资源；安装成功后归一化运行形态；卸载时清外置到 ProgramData 的提权 helper 服务。
 ;
@@ -290,6 +293,20 @@
     "در حال حذف منابع قدیمی Polaris از نصب قبلی (در صورت وجود)..."
   DetailPrint "$R8"
   RMDir /r "$INSTDIR\resources"
+
+  !if "${INSTALLMODE}" == "currentUser"
+    ${If} $WixUninstallKey == ""
+      ${If} $UninstallExitCode == "0"
+        ; Tauri remembers the directory of the NSIS child that removed the entry.
+        StrCpy $PolarisAutoStartPreviousDir $PreviousInstallDir
+      ${Else}
+        ; The product's last-used directory also survives standalone uninstall.
+        ; Read the active uninstall entry's quoted path to exclude stale installs.
+        ReadRegStr $R8 HKCU "${UNINSTKEY}" "InstallLocation"
+        StrCpy $PolarisAutoStartPreviousDir $R8 -1 1
+      ${EndIf}
+    ${EndIf}
+  !endif
   Pop $R8
 !macroend
 
@@ -312,6 +329,36 @@
     "در حال نهایی‌سازی چیدمان نسخه نصب‌شده Polaris..."
   DetailPrint "$R8"
   Delete "$INSTDIR\portable.marker"
+
+  !if "${INSTALLMODE}" == "currentUser"
+    ${If} $PolarisAutoStartPreviousDir != ""
+    ${AndIf} $PolarisAutoStartPreviousDir != $INSTDIR
+      Push $R9
+      Push $R0
+      Push $R1
+      ReadRegStr $R8 HKCU "${POLARIS_AUTOSTART_KEY}" "${PRODUCTNAME}"
+      StrCpy $R9 "$PolarisAutoStartPreviousDir\${MAINBINARYNAME}.exe"
+      ; Match both the current quoted executable and legacy unquoted values.
+      StrCpy $R1 $R8 1
+      ${If} $R1 == "$\""
+        StrCpy $R9 "$\"$R9$\""
+      ${EndIf}
+      StrLen $R0 $R9
+      StrCpy $R1 $R8 $R0
+      ${If} $R1 == $R9
+        StrCpy $R1 $R8 1 $R0
+        ${If} $R1 == ""
+        ${OrIf} $R1 == " "
+        ${OrIf} $R1 == "$\t"
+          StrCpy $R8 $R8 "" $R0
+          WriteRegStr HKCU "${POLARIS_AUTOSTART_KEY}" "${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\"$R8"
+        ${EndIf}
+      ${EndIf}
+      Pop $R1
+      Pop $R0
+      Pop $R9
+    ${EndIf}
+  !endif
   Pop $R8
 !macroend
 
