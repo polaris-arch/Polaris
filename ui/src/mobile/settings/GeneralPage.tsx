@@ -63,7 +63,7 @@
  * 锁关着时密码不参与任何判定，恒显只会让人以为「设了密码就有保护」；锁关着且确有密码时只给「清除密码」。
  */
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { autoCheckUpdateChecked } from '@/components/screens/settings/settings-logic';
 import { autoStartApi, privacyApi } from '@/ipc/api-client';
@@ -230,6 +230,16 @@ function PrivacyLockRows({
   const [toggleDraft, setToggleDraft] = useState('');
   /** 没有 Polaris 密码时拨开开关：先展开密码设置，保存后再打开（R4，§1.3 K1）。 */
   const [enabling, setEnabling] = useState(false);
+  const privacyToggleId = useId();
+  const passwordActionId = useId();
+  const [cancelledFrom, setCancelledFrom] = useState<{ id: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!cancelledFrom || document.activeElement !== document.body) return;
+    const trigger = document.getElementById(cancelledFrom.id);
+    if (trigger && !trigger.matches(':disabled, [aria-disabled="true"]')) {
+      trigger.focus({ preventScroll: true });
+    }
+  }, [cancelledFrom]);
   const rows = privacySettingsRows(autoPrivacyMode, hasPassword, enabling);
   /* 系统没有锁屏时 Android 可直达安全设置（设计 §4.2、§6.1）；iOS 跳不到锁屏设置，不显示。 */
   const lockSettings = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'android'
@@ -320,6 +330,7 @@ function PrivacyLockRows({
         ) : undefined}
         control={pendingToggle === null ? (
           <MobileSwitch
+            id={privacyToggleId}
             checked={autoPrivacyMode}
             disabled={auth === null || hasPassword === null}
             ariaLabel={t('settings.general.autoPrivacyMode')}
@@ -350,13 +361,18 @@ function PrivacyLockRows({
       {(rows.password || rows.clearPassword) && (
         <PrivacyPasswordRow
           key={rows.clearPassword ? 'clear' : 'edit'}
+          actionId={passwordActionId}
           commit={commit}
           hasPassword={hasPassword}
           clearOnly={rows.clearPassword}
           readFailed={readFailed}
           startEditing={enabling}
           onRetry={() => setReadAttempt((attempt) => attempt + 1)}
-          onCancel={() => setEnabling(false)}
+          onCancel={() => {
+            // The cancelled editor either replaced its action or came from the automatic-lock switch.
+            setCancelledFrom({ id: enabling ? privacyToggleId : passwordActionId });
+            setEnabling(false);
+          }}
           onSaved={() => {
             setHasPassword(!rows.clearPassword);
             if (!enabling) return;
@@ -408,6 +424,7 @@ function PrivacyLockRows({
  * 仍然活着（关掉隐私锁再打开，上一次没保存的草稿还在框里）。
  */
 function PrivacyPasswordRow({
+  actionId,
   commit,
   hasPassword,
   clearOnly,
@@ -417,6 +434,7 @@ function PrivacyPasswordRow({
   onCancel,
   onSaved,
 }: {
+  actionId: string;
   commit: MobileSettingsPageProps['commit'];
   hasPassword: boolean | null;
   clearOnly: boolean;
@@ -514,7 +532,7 @@ function PrivacyPasswordRow({
             </div>
           </div>
         ) : (
-          <MobileButton onClick={() => setEditing(true)}>
+          <MobileButton id={actionId} onClick={() => setEditing(true)}>
             {clearOnly
               ? t('settings.general.privacyPasswordClear')
               : hasPassword

@@ -111,7 +111,7 @@ export function WgPanel({
   const [dirty, setDirty] = useState(false);
   const [errName, setErrName] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string; field?: 'conf' } | undefined>();
   const [openGroups, setOpenGroups] = useState<ReadonlySet<WgFormGroup>>(new Set(['basic']));
   const scheduleReveal = useRevealAfterCommit();
 
@@ -137,7 +137,7 @@ export function WgPanel({
   const onParse = (): void => {
     const parsed = parseConfToDraft(confText);
     if (parsed === null) {
-      setNotice({ tone: 'err', text: t('wg.parseErr') });
+      setNotice({ tone: 'err', text: t('wg.parseErr'), field: 'conf' });
       return;
     }
     /* `.conf` 只承载协议字段；物理出口是本机策略，粘贴配置时不得顺手清掉（同桌面）。 */
@@ -276,6 +276,7 @@ export function WgPanel({
       submitDisabled={submitting}
       onSubmit={() => void submit()}
       notice={notice}
+      bookNoticeFlow={src === 'conf' && notice?.field === 'conf' ? 'continuous' : undefined}
     >
       <div className="m-form-row">
         <label className="m-form-label" htmlFor="mwg-name">

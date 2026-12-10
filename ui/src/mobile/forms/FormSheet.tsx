@@ -53,6 +53,8 @@ export interface FormSheetProps {
   readonly submitDanger?: boolean;
   /** 表单级错误/提示，落在脚上方（不是 toast：一屏表单里「哪一格错了」要留在原地）。 */
   readonly notice?: { readonly tone: 'ok' | 'info' | 'err'; readonly title?: string; readonly text: string };
+  /** Only the notice describing the active continuous form field may follow its span. */
+  readonly bookNoticeFlow?: 'continuous';
   readonly children: ReactNode;
 }
 
@@ -97,7 +99,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
         disabled={locked}
         onClick={requestClose}
       />
-      <div className="m-form-panel" ref={panel} tabIndex={-1} data-book-field-flow={props.bookFieldFlow}>
+      <div className="m-form-panel" ref={panel} tabIndex={-1} data-book-field-flow={props.bookFieldFlow} data-book-notice-flow={props.bookNoticeFlow}>
         <div className="m-form-grip" aria-hidden />
         <SheetHeading title={props.title} onClose={requestClose} closeLabel={props.closeLabel} closeDisabled={locked}
           className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} pageLayer={pageClose ? pageLayer : undefined} />

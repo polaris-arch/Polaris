@@ -312,6 +312,7 @@ export function ConnectionsScreen() {
    */
   const menuRef = useRef<HTMLDivElement>(null);
   const menuRowFocus = useRef<HTMLButtonElement | null>(null);
+  const focusRowMenuOnOpen = useRef(false);
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
@@ -322,12 +323,26 @@ export function ConnectionsScreen() {
   } | null>(null);
   const [menuSize, setMenuSize] = useState({ w: 0, h: 0 });
 
-  const closeRuleSubjectMenu = () => {
-    // The menu is transient. Let Modal capture the durable row trigger for focus
-    // restoration without navigating or jumping the table when the menu closes.
+  function openRowMenu(
+    row: ConnRow,
+    anchor: HTMLButtonElement | null,
+    x: number,
+    y: number,
+    fromKeyboard: boolean,
+  ) {
+    const subjects = connectionRuleSubjects(row.entry);
+    if (fromKeyboard && subjects.length === 0) return;
+    menuRowFocus.current = anchor;
+    focusRowMenuOnOpen.current = fromKeyboard;
+    setMenuSize({ w: 0, h: 0 });
+    setMenu({ x, y, row, subjects, subject: subjects[0] ?? null, closable: view === 'active' });
+  }
+
+  const closeRuleSubjectMenu = useCallback(() => {
+    // Restore the durable row trigger before removing the transient menu or opening a modal.
     if (menuRowFocus.current?.isConnected) menuRowFocus.current.focus({ preventScroll: true });
     setMenu(null);
-  };
+  }, []);
   const { armed, confirmTwice, reset: resetConnectionConfirmation } = useConfirmTwice();
 
   /** 应用 generation/sequence 守卫后的活动连接增量，只重建真正变化的行对象。 */
@@ -670,6 +685,10 @@ export function ConnectionsScreen() {
     if (!menu || !menuRef.current) return;
     const r = menuRef.current.getBoundingClientRect();
     setMenuSize((p) => (p.w === r.width && p.h === r.height ? p : { w: r.width, h: r.height }));
+    if (focusRowMenuOnOpen.current) {
+      focusRowMenuOnOpen.current = false;
+      menuRef.current.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({ preventScroll: true });
+    }
   }, [menu]);
 
   /* 点空白 / ESC / 表格滚动 → 关。滚动那条是 fixed 定位的代价：不关的话菜单会浮在原处，
@@ -680,9 +699,23 @@ export function ConnectionsScreen() {
       if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(null);
+      if (e.key !== 'Escape') return;
+      if (menuRef.current?.contains(document.activeElement)) closeRuleSubjectMenu();
+      else setMenu(null);
     };
-    const onScroll = () => setMenu(null);
+    const onScroll = () => {
+      const trigger = menuRowFocus.current;
+      const scroller = trigger?.closest('.conn-scroll');
+      if (menuRef.current?.contains(document.activeElement) && trigger?.isConnected && scroller) {
+        const row = trigger.getBoundingClientRect();
+        const pane = scroller.getBoundingClientRect();
+        if (row.bottom > pane.top && row.top < pane.bottom && row.right > pane.left && row.left < pane.right) {
+          closeRuleSubjectMenu();
+          return;
+        }
+      }
+      setMenu(null);
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     // capture：滚动事件不冒泡，`.conn-scroll` 的滚动只有在捕获阶段才收得到。
@@ -692,7 +725,7 @@ export function ConnectionsScreen() {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('scroll', onScroll, true);
     };
-  }, [menu]);
+  }, [menu, closeRuleSubjectMenu]);
 
   const menuPos = useMemo(() => {
     if (!menu) return null;
@@ -703,7 +736,7 @@ export function ConnectionsScreen() {
   /** 复制到剪贴板（失败给 toast —— 静默失败会让用户以为复制成功，去粘贴才发现是空的）。 */
   const copyText = useCallback(
     async (text: string) => {
-      setMenu(null);
+      closeRuleSubjectMenu();
       try {
         await navigator.clipboard.writeText(text);
         toast.success(t('connections.copied'));
@@ -711,7 +744,7 @@ export function ConnectionsScreen() {
         toast.error(t('connections.copyFailed'));
       }
     },
-    [t],
+    [closeRuleSubjectMenu, t],
   );
 
   /**
@@ -892,7 +925,7 @@ export function ConnectionsScreen() {
             setSearch('');
             resetConnectionConfirmation();
           }}>
-            <ConnectionDockCommands>{dismiss => <div className="floating-action-grid connection-page-actions">
+            <ConnectionDockCommands>{dismiss => <div className="floating-action-grid connection-page-actions" data-connection-view={view}>
             {/* 搜索 */}
             <label className="input" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 11px', cursor: 'text' }}>
               <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'hsl(var(--fg-faint))', flex: 'none' }}>
@@ -995,7 +1028,7 @@ export function ConnectionsScreen() {
                 </span>
               </button>
             )}
-            <ListPageButtons {...pagination} onPageChange={setPage} icons />
+            <ListPageButtons {...pagination} onPageChange={setPage} icons retainFocusAtBoundary={view === 'closed'} />
             </div>}</ConnectionDockCommands>
           </FloatingActions>
         )}
@@ -1096,17 +1129,13 @@ export function ConnectionsScreen() {
                         }}
                         onContextMenu={(e) => {
                           e.preventDefault();
-                          const subjects = connectionRuleSubjects(r.entry);
-                          menuRowFocus.current = e.currentTarget.querySelector<HTMLButtonElement>('.conn-host');
-                          setMenuSize({ w: 0, h: 0 }); // 换行即重测，别拿上一行的尺寸定位
-                          setMenu({
-                            x: e.clientX,
-                            y: e.clientY,
-                            row: r,
-                            subjects,
-                            subject: subjects[0] ?? null,
-                            closable: view === 'active',
-                          });
+                          openRowMenu(
+                            r,
+                            e.currentTarget.querySelector<HTMLButtonElement>('.conn-host'),
+                            e.clientX,
+                            e.clientY,
+                            false,
+                          );
                         }}
                       >
                         {view === 'active' && (
@@ -1144,6 +1173,17 @@ export function ConnectionsScreen() {
                                 id: r.entry.id,
                                 generation: view === 'active' ? activeClock.generation : null,
                               });
+                            }}
+                            onKeyDown={(event) => {
+                              if (
+                                view !== 'closed' ||
+                                (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))
+                              ) return;
+                              event.preventDefault();
+                              if (event.repeat) return;
+                              const anchor = event.currentTarget;
+                              const bounds = anchor.getBoundingClientRect();
+                              openRowMenu(r, anchor, bounds.left, bounds.bottom, true);
                             }}
                             data-tip={r.host !== '—' ? r.host : undefined}
                           >
@@ -1327,6 +1367,7 @@ export function ConnectionsScreen() {
                     key={n}
                     type="button"
                     className={topN === n ? 'on' : ''}
+                    aria-pressed={topN === n}
                     onClick={() => setTopN(n)}
                   >
                     {n}

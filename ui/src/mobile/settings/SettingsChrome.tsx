@@ -19,7 +19,7 @@ import { ChevronDownIcon } from '../screens/rules/Primitives';
  * 错误和动态状态保留原呈现；置灰原因由该控件点按后显示。
  */
 
-import { useEffect, useId, useState, type CSSProperties, type PointerEventHandler, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revealElement, useRevealAfterCommit } from '@/components/reveal';
 import { useListEditor, type ListEditorOptions } from '@/components/use-list-editor';
@@ -319,6 +319,7 @@ const HIT_INSET_X = `calc((${SWITCH_W}px - var(--tap-min)) / 2)`;
  * `appearance:none` + 伪元素重画，而伪元素内联写不了。
  */
 export function MobileSwitch({
+  id,
   checked,
   onChange,
   role = 'switch',
@@ -327,6 +328,7 @@ export function MobileSwitch({
   disabled,
   disabledReason,
 }: {
+  id?: string;
   onChange: (next: boolean) => void;
   ariaLabel: string;
   ariaLabelledBy?: string;
@@ -337,6 +339,7 @@ export function MobileSwitch({
   const mixed = checked === 'mixed';
   return (
     <MobileActionReasonButton
+      id={id}
       label={ariaLabel}
       reason={disabled ? disabledReason : undefined}
       role={role}
@@ -447,6 +450,7 @@ export function MobileTextInput({
   describedBy,
   mono,
   literal,
+  localEscape,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -460,6 +464,7 @@ export function MobileTextInput({
   describedBy?: string;
   mono?: boolean;
   literal?: boolean;
+  localEscape?: boolean;
 }): ReactElement {
   return (
     <input
@@ -468,6 +473,7 @@ export function MobileTextInput({
       aria-label={ariaLabel}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
+      data-sheet-escape={localEscape ? 'local' : undefined}
       placeholder={placeholder}
       inputMode={inputMode}
       autoCapitalize={literal ? 'none' : undefined}
@@ -490,22 +496,31 @@ export function MobileTextInput({
 }
 
 export function MobileButton({
+  id,
   onClick,
   onPointerDown,
   children,
   disabled,
   tone = 'plain',
+  buttonRef,
+  ariaExpanded,
 }: {
+  id?: string;
   onClick: () => void;
   onPointerDown?: PointerEventHandler<HTMLButtonElement>;
   children: ReactNode;
   disabled?: boolean;
   tone?: 'plain' | 'primary';
+  buttonRef?: Ref<HTMLButtonElement>;
+  ariaExpanded?: boolean;
 }): ReactElement {
   return (
     <button
       type="button"
       className={`m-settings-btn${tone === 'primary' ? ' primary' : ''}`}
+      id={id}
+      ref={buttonRef}
+      aria-expanded={ariaExpanded}
       onClick={onClick}
       onPointerDown={onPointerDown}
       disabled={disabled}
@@ -545,6 +560,12 @@ export function MobileListEditor({
   const { t } = useTranslation();
   const errorId = useId();
   const editor = useListEditor({ ...options, literalEntries });
+  const importTrigger = useRef<HTMLButtonElement>(null);
+  const cancelImport = () => {
+    editor.cancelImport();
+    const trigger = importTrigger.current;
+    if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+  };
   const invalidMessage = invalidEntryMessage ?? t('settings.listEntryInvalid');
 
   return (
@@ -556,12 +577,16 @@ export function MobileListEditor({
         return (
           <div className="m-item-grid-full" key={entry.key} data-list-row={entry.key}
             onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing && editor.cancelEdit(entry.key)) event.stopPropagation();
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229 ||
+                  !editor.cancelEdit(entry.key, true)) return;
+              event.preventDefault();
+              event.stopPropagation();
             }}>
             <div className="m-list-entry">
               <MobileTextInput
                 mono
                 literal={literalEntries}
+                localEscape={editor.isPendingRow(entry.key)}
                 value={entry.value}
                 ariaLabel={ariaLabel}
                 placeholder={placeholder}
@@ -594,12 +619,19 @@ export function MobileListEditor({
           </div>
         );
       })}
-      <div className="m-item-grid-full" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+      <div className="m-item-grid-full" ref={editor.controlsRef} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <MobileButton onPointerDown={editor.keepRowFocus} onClick={editor.add} disabled={editor.addDisabled}>{addLabel}</MobileButton>
-        {!literalEntries && <MobileButton onClick={editor.toggleImport} disabled={editor.importDisabled}>{importLabel}</MobileButton>}
+        {!literalEntries && <MobileButton onClick={editor.toggleImport} disabled={editor.importDisabled}
+          buttonRef={importTrigger} ariaExpanded={editor.importOpen}>{importLabel}</MobileButton>}
       </div>
       {editor.importOpen && (
-        <div className="m-item-grid-full" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div className="m-item-grid-full" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            event.stopPropagation();
+            cancelImport();
+          }}>
           <textarea
             ref={editor.importRef}
             rows={4}
@@ -618,7 +650,7 @@ export function MobileListEditor({
           </span>}
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <MobileButton tone="primary" onClick={editor.applyImport} disabled={!editor.importDraft.trim()}>{confirmLabel}</MobileButton>
-            <MobileButton onClick={editor.cancelImport}>{cancelLabel}</MobileButton>
+            <MobileButton onClick={cancelImport}>{cancelLabel}</MobileButton>
           </div>
         </div>
       )}

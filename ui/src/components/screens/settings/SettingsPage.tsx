@@ -6,7 +6,7 @@
  *  2. 用 useConfig 加载 UserConfig 一次，传给当前子页；
  *  3. 按 settingsScreen 路由到对应子页组件。
  *
- * 子页对齐原型 .set-section[data-sec]：
+ * 子页由各自的 section[data-sec] 标记：
  *   general | display | network | dns | tun | update | backup | helper | about
  *
  * 注：SettingsSidebar 由 AppShell 在 settings scope 下替换主 Sidebar 渲染（见 ScreenRouter 协议）。

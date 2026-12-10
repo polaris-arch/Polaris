@@ -283,17 +283,9 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
           <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" />
         </svg>
         <span id="tun-anchor-tx">{t('settings.tun.currentIntercept', { mode: interceptLabel })}</span>
-        {/* 原型 `goto-home-intercept`（:4052）不是「只导航」：落地首页后还要在接管方式分段控件上
-            冒一枚「在此切换接管方式」浮标。**先落意图再导航**，顺序反了首页会在意图落库前挂载完。 */}
-        <a
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            navigate('home');
-          }}
-        >
+        <button type="button" onClick={() => navigate('home')}>
           {t('settings.tun.switchOnHome')}
-        </a>
+        </button>
       </SetBlock>
 
       {/* 1. TUN 接管 */}

@@ -29,7 +29,10 @@ export function ConfirmPanel({
       compact
       placementTrigger={payload.placementTrigger}
       title={payload.title}
-      onRequestClose={() => closeInstance(instanceId)}
+      onRequestClose={() => {
+        closeInstance(instanceId);
+        payload.onCancel?.();
+      }}
       closeLabel={t('common.close')}
       cancelLabel={t('common.cancel')}
       submitLabel={payload.confirmLabel ?? t('common.confirm')}

@@ -475,10 +475,13 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       })),
     [unlock.results, unlock.running],
   );
-  // A route switch can precede the next unlock frame. Do not label the old proxy's
-  // service results as observations of the direct exit.
+  // A route switch can precede the next unlock frame. Do not attach the other
+  // egress's results or timestamp to the currently displayed address.
   const directUnlockCurrent = !!ipInfo?.direct?.ip && unlock.egress?.ip === ipInfo.direct.ip;
-  const visibleUnlockVms = measurementConnected && directRoute && !directUnlockCurrent && !unlock.running
+  const proxyUnlockDifferent = !!ipInfo?.proxy?.ip && !!unlock.egress?.ip && unlock.egress.ip !== ipInfo.proxy.ip;
+  const staleUnlockForRoute = measurementConnected && !unlock.running
+    && (directRoute ? !directUnlockCurrent : proxyUnlockDifferent);
+  const visibleUnlockVms = staleUnlockForRoute
     ? unlockVms.map((service) => ({ ...service, result: { status: 'idle' as const } }))
     : unlockVms;
 
@@ -1035,7 +1038,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       exitIp={hideExit ? null : privacyMode ? '••••' : (measurementConnected && !directRoute ? ipInfo?.proxy?.ip : ipInfo?.direct?.ip) ?? null}
       onSetRouting={onSetRouting}
       unlock={visibleUnlockVms}
-      unlockCheckedLabel={checkedLabel(t, unlock.checkedAt)}
+      unlockCheckedLabel={staleUnlockForRoute ? null : checkedLabel(t, unlock.checkedAt)}
       unlockRunning={unlock.running}
       unlockDetailId={unlockDetailId}
       onOpenUnlockDetail={setUnlockDetailId}

@@ -8,8 +8,8 @@
  *  - dialog 内保留 listbox 子树以遵循 top-layer；其他位置 portal 到 body，避开 containment。
  *  - listbox 用 `position:fixed` 按触发器 getBoundingClientRect() 定位 + 近边翻转（computeCselPosition）
  *    → fixed 逃出 `.dlg-body` 的 `overflow-y:auto` 裁切（R8 下拉遮挡根治），坐标视口相对；
- *  - 键盘协议照原型（↑/↓/Enter/Space/Tab，cselKeyReduce）；**ESC 不在此处理**，交 Modal 的 cancel 统一
- *    路由（csel 开→只关菜单；再 ESC→关弹窗），避免 keydown+cancel 双关；
+ *  - 键盘协议照原型（↑/↓/Enter/Space/Tab，cselKeyReduce）；非弹窗的 ESC 只关当前菜单，
+ *    弹窗中的 ESC 交给 Modal 路由（先关菜单，再关弹窗），避免 keydown+cancel 双关；
  *  - 受控组件 value/onChange，不保留隐藏原生 select（React 无存量 .value 读取包袱）；
  *  - 打开态经 ModalContext.cselCloseRef 上报 Modal（供 ESC/scrim 先关菜单）。
  *
@@ -41,8 +41,8 @@ import {
   CSEL_GAP,
   CSEL_EDGE,
   CSEL_ASIDE_MIN_WIDTH,
-  CSEL_ASIDE_MAX_WIDTH,
   getCselAside,
+  getCselAsideSpace,
   flattenCselOptions,
   type CselGroup,
   type CselPosition,
@@ -89,6 +89,10 @@ export interface CselProps {
   className?: string;
   /** Prefer a sibling list beside the desktop floating actions panel. */
   panelAside?: boolean;
+  /** Keep the first choice visible in a scrollable list (desktop protocol filter). */
+  stickyFirstOption?: boolean;
+  /** Keep a direct listbox at the trigger width and its inner field edges. */
+  matchTriggerWidth?: boolean;
   /**
    * 可折叠分组（`CselGroup.id`）的**初始展开集**，每次打开菜单时重置为它。
    *
@@ -131,6 +135,8 @@ export function Csel({
   leadingIcon,
   className,
   panelAside,
+  stickyFirstOption,
+  matchTriggerWidth,
   openGroupIds,
   placeholder,
 }: CselProps) {
@@ -226,20 +232,23 @@ export function Csel({
       const rect = trigger.getBoundingClientRect();
       const vp = { width: window.innerWidth, height: window.innerHeight };
       const boundary = getControlBoundary(trigger, { left: 0, top: 0, ...vp }, false);
-      const aside = panel && getCselAside(panel.getBoundingClientRect(), boundary);
-      const matchField = !panelAside && !!trigger.closest('.dlg-body');
-      const maxWidth = aside ? CSEL_ASIDE_MAX_WIDTH : matchField
+      const panelRect = panel?.getBoundingClientRect();
+      const asideSpace = panelRect && getCselAsideSpace(panelRect.left, boundary);
+      const matchField = !panelAside && (matchTriggerWidth === true || !!trigger.closest('.dlg-body'));
+      const maxWidth = asideSpace ? asideSpace.maxWidth : matchField
         ? cselFieldHorizontalBounds(boundary, vp.width).width
         : Math.max(0, Math.min(320, boundary.width - 2 * CSEL_EDGE));
       // Apply width constraints BEFORE measuring: wrapping changes the required height.
       const triggerWidth = Math.min(rect.width, maxWidth);
       menu.style.width = matchField ? `${triggerWidth}px` : 'max-content';
       menu.style.direction = getComputedStyle(trigger).direction;
-      menu.style.minWidth = `${aside ? CSEL_ASIDE_MIN_WIDTH : triggerWidth}px`;
+      menu.style.minWidth = `${asideSpace ? CSEL_ASIDE_MIN_WIDTH : triggerWidth}px`;
       menu.style.maxWidth = `${maxWidth}px`;
       const border = menu.offsetHeight - menu.clientHeight;
-      const height = Math.min(300, vp.height * 0.52, menu.scrollHeight + border);
+      const naturalHeight = menu.scrollHeight + border;
+      const height = Math.min(300, vp.height * 0.52, naturalHeight);
       const width = menu.getBoundingClientRect().width;
+      const aside = asideSpace && panelRect && getCselAside(panelRect.left, rect.top, width, naturalHeight, boundary);
       const next: CselPosition = aside ? { ...aside, width, usable: true, flipped: false }
         : computeCselPosition(rect, height, vp, width, boundary, menu.style.direction === 'rtl', matchField);
       if (!next.usable) {
@@ -274,7 +283,7 @@ export function Csel({
       dock?.removeEventListener('transitionend', settleDockAnchor);
       dock?.removeEventListener('transitioncancel', settleDockAnchor);
     };
-  }, [state.open, state.rect, openGroups, options, closeMenu, panelAside]);
+  }, [state.open, state.rect, openGroups, options, closeMenu, panelAside, matchTriggerWidth]);
 
   // 打开态副作用：上报 Modal（ESC/scrim 先关菜单）+ 外部点击/滚动/缩放关菜单（对齐原型 :5502）。
   useLayoutEffect(() => {
@@ -310,6 +319,14 @@ export function Csel({
     el?.scrollIntoView({ block: 'nearest' });
   }, [state.open, pos, active]);
 
+  const dismissOnEscape = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape' || ctx || e.defaultPrevented ||
+        e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) closeMenu();
+  };
+
   const onTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (!state.open) {
       if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
@@ -318,7 +335,10 @@ export function Csel({
       }
       return;
     }
-    if (e.key === 'Escape' && ctx) return; // Modal owns its native cancel event.
+    if (e.key === 'Escape') {
+      dismissOnEscape(e); // Modal owns its native cancel event when present.
+      return;
+    }
     // LOW-8：↑/↓ 跳过 disabled 选项，禁用行永不落为 active（否则 Enter 在其上是无声 no-op，体感卡死）。
     const { active: next, action } = cselKeyReduce(active, flat.length, e.key, (i) => flat[i]?.disabled === true);
     if (action === 'close-blur') {
@@ -327,9 +347,7 @@ export function Csel({
     }
     if (action === 'none') return;
     e.preventDefault();
-    if (action === 'close') {
-      closeMenu();
-    } else if (action === 'move') {
+    if (action === 'move') {
       setActive(next);
       // 落进折叠组 ⇒ 就地展开那一组。组头不在焦点链里（菜单一 Tab 就关），不展开的话折叠组里的
       // 选项对键盘用户是**不可达的死区** —— 折叠是给鼠标省滚动的，不该顺手把一批节点藏死。
@@ -354,7 +372,7 @@ export function Csel({
   // 左上角偏移（工具栏/Settings 下拉右漂 148px 并裁切，真机实测）。dialog 内的 Csel 在 `<dialog>` top-layer
   // 里逃逸 containment（ctx 存在），故仅在**非 dialog（!ctx）**时 portal 到 body 逃出容器；坐标即恢复视口相对。
   const menuNode = (
-    <div ref={menuRef} className="csel-menu" role="listbox" data-panel-aside={panelAside || undefined} style={menuStyle}>
+    <div ref={menuRef} className="csel-menu" role="listbox" onKeyDown={dismissOnEscape} data-panel-aside={(panelAside && stickyFirstOption) || undefined} style={menuStyle}>
       {rows.map((row) => {
         if (row.kind === 'header') {
           const gid = row.groupId;

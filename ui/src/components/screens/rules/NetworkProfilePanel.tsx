@@ -13,6 +13,7 @@ import {
   buildNetworkProfile,
   criteriaSummary,
   isValidSsid,
+  networkProfileWifiOverlaps,
   profileRowStatus,
   PROFILE_MATCH_KEYS,
   profileRefCounts,
@@ -32,6 +33,7 @@ import { shellPlatformFromDataOs } from '../settings/settings-logic';
 import { useResolvedProbes } from './network-profile-probes';
 import { MatchDot } from './MatchDot';
 import { NetworkProfileWifiChoices, useWifiForegroundRefresh, type MacWifiPermissionRead } from '@/shared/NetworkProfileWifiChoices';
+import { NetworkProfileWifiOverlap } from '@/shared/NetworkProfileWifiOverlap';
 
 /** 场景列表行的命中态一行（桌面专用排版；圆点本身与移动端共用 `MatchDot`）。 */
 function MatchLine({ match, t }: { match: ProfileMatch; t: TFunction }) {
@@ -59,7 +61,7 @@ function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['
 
   if (profiles.length === 0) {
     return (
-      <div className="stub">
+      <div className="stub network-profile-empty">
         <p>{t('rules.networkProfile.empty')}</p>
       </div>
     );
@@ -118,9 +120,10 @@ function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['
                 {summary.count > 0 && <>{t('rules.networkProfile.ssidSummary', { count: summary.count, names: `\u2068${summary.sample}\u2069` })}{' · '}</>}
                 {t('rules.networkProfile.refs', { route: refs.route, dns: refs.dns })}
               </span>
-              <span style={{ gridColumn: '1 / -1' }}>
+              <div style={{ gridColumn: '1 / -1' }}>
                 {status.state === 'ok' && <MatchLine match={status.match} t={t} />}
                 {status.state === 'unavailable' && <div className="warn-line">{t(status.messageKey)}</div>}
+                <NetworkProfileWifiOverlap overlaps={networkProfileWifiOverlaps(profile, profiles)} />
                 {/* 删除有引用的场景：原地二次点击的武装态里说清后果（spec §6.2「删除有引用的场景时二次确认，
                     并说明这些规则会停止生效」）。规则本身不动 —— 悬空引用按 fail-closed 不生成（§3.4-2）。 */}
                 {confirming && refs.route + refs.dns > 0 && (
@@ -128,7 +131,7 @@ function ProfileList({ config, update }: { config: NonNullable<UseConfigResult['
                     {t('rules.networkProfile.deleteRefsWarn', { count: refs.route + refs.dns })}
                   </div>
                 )}
-              </span>
+              </div>
             </div>
           </article>
         );
@@ -459,6 +462,7 @@ function ProfileForm({
           ariaLabel={t('rules.networkProfile.ssids')}
           addLabel={t('common.add')}
         />
+        <NetworkProfileWifiOverlap overlaps={networkProfileWifiOverlaps(draft, config.networkProfiles)} />
         {error && error !== 'name' && <div className="err-line">{t(errorKey)}</div>}
       </Field>
 

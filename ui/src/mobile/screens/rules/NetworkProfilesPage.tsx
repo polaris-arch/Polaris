@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactElement } from 'react';
-import type { ProfileMatch } from '@/domain/network-profile';
+import type { ProfileMatch, WifiSceneOverlap } from '@/domain/network-profile';
 import { MatchDot } from '@/components/screens/rules/MatchDot';
 import { useWifiForegroundRefresh } from '@/shared/NetworkProfileWifiChoices';
+import { NetworkProfileWifiOverlap } from '@/shared/NetworkProfileWifiOverlap';
 import { EmptyState, InlineError, NoticeBanner, Switch } from './Primitives';
 
 export interface NetworkProfileRowModel {
@@ -11,6 +12,7 @@ export interface NetworkProfileRowModel {
   summary: { count: number; sample: string };
   refs: string;
   unavailable?: string;
+  wifiOverlaps?: readonly WifiSceneOverlap[];
   match?: { state: ProfileMatch; text: string };
 }
 
@@ -92,6 +94,7 @@ export function NetworkProfilesPage({
                   {row.match.text}
                 </div>
               )}
+              <NetworkProfileWifiOverlap mobile overlaps={row.wifiOverlaps} />
               <InlineError text={errorOf(`np:${row.id}`)} />
             </article>
           ))}

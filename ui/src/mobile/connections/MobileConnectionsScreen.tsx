@@ -1314,7 +1314,8 @@ export function MobileConnectionsScreen(): ReactElement {
                 },
                 {
                   id: 'redact', label: tr('logs.redact'),
-                  description: privacyMode ? tr('logs.privacyNote') : tr('logs.redactTip'),
+                  description: privacyMode ? tr('logs.privacyNote') : undefined,
+                  accessibleDescription: !privacyMode ? tr('logs.redactTip') : undefined,
                   selected: shouldRedactLogs(privacyMode, redactLogs), disabled: privacyMode,
                   icon: <LogActionIcon kind="redact" aria-hidden="true" />,
                   onSelect: toggleRedactLogs,

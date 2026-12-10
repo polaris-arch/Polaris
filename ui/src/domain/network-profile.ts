@@ -36,6 +36,28 @@ export function buildNetworkProfile(
   };
 }
 
+export interface WifiSceneOverlap {
+  ssid: string;
+  profileNames: string[];
+}
+
+/** Scene overlap is a warning, not a change to how rules match. */
+export function networkProfileWifiOverlaps(
+  profile: NetworkProfile,
+  profiles: readonly NetworkProfile[] = [],
+): WifiSceneOverlap[] {
+  if (!profile.enabled) return [];
+  const matches = new Map(
+    [...new Set(profile.match?.ssids ?? [])].filter(isValidSsid).map(ssid => [ssid, [] as string[]]),
+  );
+  if (!matches.size) return [];
+  for (const other of profiles) {
+    if (!other.enabled || other.id === profile.id) continue;
+    for (const ssid of new Set(other.match?.ssids)) matches.get(ssid)?.push(other.name);
+  }
+  return [...matches].flatMap(([ssid, profileNames]) => profileNames.length ? [{ ssid, profileNames }] : []);
+}
+
 /** 引用计数：被多少条流量规则、多少条 DNS 规则引用（删除确认与列表都用它）。 */
 export function profileRefCounts(
   profileId: string,

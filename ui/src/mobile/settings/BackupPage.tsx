@@ -31,6 +31,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BackupSensitiveWarning } from '@/components/BackupSensitiveWarning';
+import { revealElement } from '@/components/reveal';
 import {
   BACKUP_CATEGORIES,
   hasSensitiveBackupCategory,
@@ -108,6 +109,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
   const previewRef = useRef({ pending, importPick });
   previewRef.current = { pending, importPick };
   const confirmIdRef = useRef<string | null>(null);
+  const restoreTrigger = useRef<HTMLButtonElement>(null);
 
   const allOn = selected.size === BACKUP_CATEGORIES.length;
   const selectedArr = useMemo(() => Array.from(selected), [selected]);
@@ -204,6 +206,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
     const categories = BACKUP_CATEGORIES.filter((cat) => importPick.has(cat));
     if (categories.length === 0) return;
     let submitted = false;
+    const trigger = restoreTrigger.current;
     const confirmId = openMobileForm({
       kind: 'confirm',
       payload: {
@@ -213,6 +216,13 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
         })}`,
         confirmLabel: t('backupImport.restoreSelected'),
         danger: true,
+        onCancel: () => {
+          confirmIdRef.current = null;
+          // Restore the visible backup action if rotation clipped it while confirmation covered the page.
+          requestAnimationFrame(() => {
+            if (trigger?.isConnected && trigger === document.activeElement) revealElement(trigger);
+          });
+        },
         onConfirm: () => {
           if (submitted || !useMobileFormStore.getState().hasInstance(confirmId)) return;
           const current = previewRef.current;
@@ -347,6 +357,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
                 <MobileButton
                   tone="primary"
                   disabled={busy || importPick.size === 0}
+                  buttonRef={restoreTrigger}
                   onClick={() => confirmImport(pending)}
                 >
                   {t('backupImport.restoreSelected')}

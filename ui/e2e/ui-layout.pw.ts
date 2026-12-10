@@ -475,6 +475,44 @@ test('natural default order and docked locate clear filters and reveal the selec
   await page.screenshot({ path: info.outputPath('nodes-locate.png') });
 });
 
+test('keeps capability badges in the divider width without enlarging them', async ({ page }) => {
+  await page.setViewportSize({ width: 1260, height: 780 });
+  await open(page, false);
+  const row = page.locator('#s-home .unlock-line');
+  await expect(row).toBeVisible();
+  const measure = () => row.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    const divider = el.closest('.cc-col')!.querySelector('.cc-hair')!.getBoundingClientRect();
+    const badges = [...el.querySelectorAll('.ub-ico')].map(badge => badge.getBoundingClientRect());
+    return {
+      dividerWidth: divider.width, width: bounds.width,
+      left: Math.min(...badges.map(b => b.left)) - divider.left,
+      right: divider.right - Math.max(...badges.map(b => b.right)),
+      sizes: badges.map(b => b.width),
+      offsets: badges.map(b => b.top + b.height / 2 - bounds.top - bounds.height / 2),
+    };
+  });
+  const wide = await measure();
+  expect(wide.sizes.length).toBeGreaterThan(3);
+  expect(wide.sizes.every(size => size === 36)).toBe(true);
+  // Stress the existing rendered badge layout with extra AI entries, without enabling any services.
+  await row.evaluate((el: HTMLElement) => {
+    const group = el.querySelector('[aria-label="AI"]')!;
+    for (let i = 0; i < 8; i++) group.append(group.firstElementChild!.cloneNode(true));
+    el.style.setProperty('--unlock-count', String(el.querySelectorAll('.ub').length));
+  });
+  const compact = await measure();
+  expect(compact.sizes.length).toBe(wide.sizes.length + 8);
+  expect(compact.width).toBeCloseTo(compact.dividerWidth, 1);
+  expect(compact.left).toBeGreaterThanOrEqual(-0.05);
+  expect(compact.right).toBeGreaterThanOrEqual(-0.05);
+  const [size] = compact.sizes;
+  expect(size).toBeLessThan(36);
+  expect(size).toBeGreaterThan(0);
+  expect(compact.sizes.every(badge => badge === size)).toBe(true);
+  expect(Math.max(...compact.offsets.map(Math.abs))).toBeLessThan(0.05);
+});
+
 test('all desktop screens retain their layout across light/dark and RTL with no page errors', async ({ page }, info) => {
   const errors: string[]=[];
   page.on('pageerror', error => errors.push(error.message));

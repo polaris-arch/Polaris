@@ -218,7 +218,12 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
       if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(null);
+      if (e.key !== 'Escape') return;
+      const trigger = menuTriggerRef.current;
+      if (menuRef.current?.contains(document.activeElement) && trigger?.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+      setMenu(null);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);

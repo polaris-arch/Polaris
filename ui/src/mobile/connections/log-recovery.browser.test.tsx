@@ -286,6 +286,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       for (const tab of ['Active', 'Ended', 'Logs'] as const) {
         await page.getByRole('tab', { name: tab, exact: true }).tap();
         await launcher.tap();
+        if (tab === 'Logs') {
+          const tiles = dock.locator('.mc-dock-actions > button');
+          expect(await tiles.count()).toBe(2);
+          await expect.poll(() => tiles.evaluateAll(([first, second]) => {
+            const top = first.getBoundingClientRect();
+            const bottom = second.getBoundingClientRect();
+            return top.width > 0 && top.left === bottom.left && top.width === bottom.width && top.bottom <= bottom.top;
+          })).toBe(true);
+        }
         const original = await opener.elementHandle();
         await opener.tap();
         const sheet = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
@@ -837,27 +846,86 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     }
   }, 20_000);
 
+  it.each([['Active', 'detail'], ['Ended', 'closed']] as const)('hands %s pagination to the UIKit bridge without duplicating controls', async (tab, feed) => {
+    const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?ios-actions');
+      await page.getByRole('tab', { name: tab, exact: true }).click();
+      await page.waitForFunction(kind => !!(window as any).__mobileLogRecovery[kind], feed);
+      await page.evaluate(kind => {
+        const at = Date.now();
+        const entries = Array.from({ length: 101 }, (_, i) => ({
+          id: 'pager-' + i, chains: ['direct'], rule: 'direct', metadata: { host: 'pager-' + i + '.test' },
+        }));
+        (window as any).__mobileLogRecovery[kind]({ reset: true, generation: 1, sequence: 1, at,
+          connections: kind === 'detail' ? entries : entries.map(entry => ({ entry, closedAt: at * 1e6 })) });
+      }, feed);
+      const request = async (pagePrefix = 'Page 1 of ') => (await page.waitForFunction(pagePrefix => {
+        const action = (window as any).__mobileLogRecovery.pageAction;
+        return action?.items.map((item: { kind: string }) => item.kind).join() === 'more,next,previous' &&
+          action.items[1].value?.startsWith(pagePrefix) && action;
+      }, pagePrefix)).jsonValue();
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const first = await request();
+      expect(first.items[1].disabled).toBe(false);
+      expect(first.items[2].disabled).toBe(true);
+      expect(await present(first.id)).toBe(true);
+      expect(await page.getByRole('button', { name: en.common.nextPage, exact: true }).count()).toBe(0);
+      await page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'next'), first.id);
+      const second = await request('Page 2 of ');
+      expect(second.id).toBe(first.id);
+      expect(second.items[2].disabled).toBe(false);
+      expect(await page.getByRole('button', { name: en.common.previousPage, exact: true }).count()).toBe(0);
+      expect(await page.locator('.mc-pager-status').isVisible()).toBe(true);
+      await page.evaluate(() => {
+        window.__polarisIosViewport!.value.verticalBarLayout = { frame: { x: 0, y: 344, width: 80, height: 100 } };
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      });
+      const compact = await page.waitForFunction(() => {
+        const action = (window as any).__mobileLogRecovery.pageAction;
+        return action?.items.map((item: { kind: string }) => item.kind).join() === 'more' && action;
+      }).then(handle => handle.jsonValue());
+      expect(await present(second.id)).toBe(false);
+      expect(await present(compact.id)).toBe(true);
+      expect(await page.getByRole('button', { name: en.common.previousPage, exact: true }).isVisible()).toBe(true);
+
+    } finally { await page.close(); }
+  }, 15_000);
+
   it('uses native log paging only for a multi-page window and restores Web paging on rotation', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__mobile-log-recovery?ios-actions');
       await page.getByRole('tab', { name: 'Logs', exact: true }).click();
-      const actions = async (kinds: string, after?: string) => (await page.waitForFunction(({ kinds, after }) => {
+      const actions = async (kinds: string, value?: string) => (await page.waitForFunction(({ kinds, value }) => {
         const action = (window as any).__mobileLogRecovery.pageAction;
-        return action?.id !== after && action?.items.map((item: { kind: string }) => item.kind).join() === kinds && action;
-      }, { kinds, after })).jsonValue();
+        return action?.items.map((item: { kind: string }) => item.kind).join() === kinds &&
+          (!value || action.items[1].value === value) && action;
+      }, { kinds, value })).jsonValue();
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
       const step = (id: string, kind: 'previous' | 'next') => page.evaluate(
         ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
       );
       const prev = page.getByRole('button', { name: en.common.previousPage, exact: true });
       const next = page.getByRole('button', { name: en.common.nextPage, exact: true });
+      const railHeight = (height: number) => page.evaluate(height => {
+        window.__polarisIosViewport!.value.verticalBarLayout = { frame: { x: 0, y: 52, width: 80, height } };
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      }, height);
+      await railHeight(100);
       const one = await actions('more');
       expect(await present(one.id)).toBe(true);
       expect(await page.locator('.mc-pager').isVisible()).toBe(false);
       await hydrate(page, 0, Array.from({ length: LOG_PAGE_SIZE * 2 + 1 }, (_, i) => row(i + 1, `native paging ${i + 1}`)));
-      const last = await actions('more,next,previous', one.id);
+      await prev.waitFor();
+      expect((await actions('more')).id).toBe(one.id);
+      expect(await present(one.id)).toBe(true);
+      expect(await prev.isEnabled()).toBe(true);
+      await railHeight(414);
+      const last = await actions('more,next,previous', 'Page 3 of 3');
+      expect(last.id).not.toBe(one.id);
       expect(await prev.isVisible()).toBe(true);
       expect(last.items.slice(1).map((item: { disabled: boolean; value?: string }) =>
         [item.disabled, item.value])).toEqual([[true, 'Page 3 of 3'], [false, 'Page 3 of 3']]);
@@ -869,12 +937,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await step(last.id, 'next');
       expect(await page.locator('[data-log-jump]').count()).toBe(0);
       await step(last.id, 'previous');
-      const middle = await actions('more,next,previous', last.id);
+      const middle = await actions('more,next,previous', 'Page 2 of 3');
       await page.locator('[data-log-jump]').waitFor();
-      expect(await present(last.id)).toBe(false);
-      expect(await present(middle.id)).toBe(true);
+      expect(middle.id).toBe(last.id);
+      expect(await prev.count()).toBe(0);
+      expect(await next.count()).toBe(0);
       await step(middle.id, 'previous');
-      const first = await actions('more,next,previous', middle.id);
+      const first = await actions('more,next,previous', 'Page 1 of 3');
+      expect(first.id).toBe(last.id);
       expect(first.items.slice(1).map((item: { disabled: boolean; value?: string }) =>
         [item.disabled, item.value])).toEqual([[false, 'Page 1 of 3'], [true, 'Page 1 of 3']]);
       expect(await present(first.id)).toBe(true);
@@ -1077,6 +1147,117 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
     } finally { await page.close(); }
   });
 
+  it('centers Android portrait actions on the actual capsule after late safe insets and font scaling', async () => {
+    const page = await fixture('android');
+    try {
+      const capsule = page.locator('.m-dock > .m-nav');
+      const action = page.locator('.m-dock .floating-actions-trigger');
+      await page.evaluate(() => (window as any).__mobileLogRecovery.setLanguage('ru'));
+      await page.waitForFunction(() => (window as any).__mobileLogRecovery.language() === 'ru');
+      for (const [width, inset, scale] of [[390, 0, 1], [390, 24, 1], [390, 48, 2], [620, 24, 2]]) {
+        await page.setViewportSize({ width, height: 860 });
+        await page.evaluate(({ inset, scale }) => {
+          document.documentElement.style.setProperty('--safe-b', inset + 'px');
+          document.documentElement.style.setProperty('--font-scale', String(scale));
+          window.dispatchEvent(new Event('polaris-android-viewport-change'));
+        }, { inset, scale });
+        await expect.poll(async () => {
+          const [nav, button] = await Promise.all([capsule.boundingBox(), action.boundingBox()]);
+          return nav && button ? Math.abs(nav.y + nav.height / 2 - button.y - button.height / 2) : Infinity;
+        }, { message: `width ${width}, inset ${inset}, scale ${scale}` }).toBeLessThan(0.2);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('keeps the iOS Web companion centered when the bottom gesture inset changes', async () => {
+    const page = await browser.newPage({ viewport: { width: 626, height: 890 }, hasTouch: true });
+    page.setDefaultTimeout(3500);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?ios');
+      await page.getByRole('tab', { name: 'Logs', exact: true }).tap();
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        delete root.dataset.mobileNavigationRail;
+        root.dataset.iosBottomNavEdge = '';
+      });
+      const capsule = page.locator('.m-dock > .m-nav');
+      const action = page.locator('.m-dock .floating-actions-trigger');
+      for (const inset of [0, 17, 34]) {
+        await page.evaluate(inset => document.documentElement.style.setProperty('--safe-b', inset + 'px'), inset);
+        await expect.poll(async () => {
+          const [nav, button] = await Promise.all([capsule.boundingBox(), action.boundingBox()]);
+          return nav && button ? Math.abs(nav.y + nav.height / 2 - button.y - button.height / 2) : Infinity;
+        }).toBeLessThan(0.2);
+      }
+      await action.press('Enter');
+      const panel = page.locator('.m-dock .floating-actions-panel[data-expanded="true"]');
+      await panel.getByRole('button', { name: en.common.search, exact: true }).and(page.locator(':focus')).waitFor();
+      const opener = panel.getByRole('button', { name: en.mobileConnections.actions, exact: true });
+      await opener.press('Enter');
+      const sheet = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
+      await sheet.waitFor();
+      await page.keyboard.press('Escape');
+      await opener.and(page.locator(':focus')).waitFor();
+      await action.press('Escape');
+      expect(await action.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally { await page.close(); }
+  }, 15_000);
+
+  it.each([[390, 720], [620, 360]])('keeps all Android connection actions reachable in a %i×%i split', async (width, height) => {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?android');
+      await page.evaluate(() => {
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width: innerWidth, height: innerHeight, portraitBottomSide: 'right',
+          verticalBarSide: 'unspecified', multiWindow: true, reservedRegions: [],
+        } };
+        window.dispatchEvent(new Event('polaris-android-viewport-change'));
+      });
+      await page.locator('html[data-android-multi-window] .m-dock .m-nav').waitFor();
+      const launcher = page.locator('.m-dock .floating-actions-trigger');
+      const dock = page.locator('.m-dock .floating-actions-panel');
+      const previous = dock.getByRole('button', { name: en.common.previousPage, exact: true });
+      const next = dock.getByRole('button', { name: en.common.nextPage, exact: true });
+      for (const [tab, feed] of [['Active', 'detail'], ['Ended', 'closed'], ['Logs', 'logs']] as const) {
+        await page.getByRole('tab', { name: tab, exact: true }).tap();
+        await launcher.tap();
+        expect(await previous.count()).toBe(0);
+        expect(await next.count()).toBe(0);
+        if (feed === 'logs') {
+          await hydrate(page, 0, Array.from({ length: LOG_PAGE_SIZE + 1 }, (_, i) => row(i + 1, 'split log ' + i)));
+        } else {
+          await page.waitForFunction(feed => !!(window as any).__mobileLogRecovery[feed], feed);
+          await page.evaluate(feed => {
+            const at = Date.now();
+            const rows = Array.from({ length: 101 }, (_, i) => ({
+              id: 'split-' + i, chains: ['direct'], rule: 'direct', metadata: { host: 'split.test' },
+            }));
+            (window as any).__mobileLogRecovery[feed]({ reset: true, generation: 1, sequence: 1, at,
+              connections: feed === 'detail' ? rows : rows.map(entry => ({ entry, closedAt: at * 1e6 })) });
+          }, feed);
+        }
+        await previous.waitFor();
+        await next.waitFor();
+        expect(await previous.isEnabled()).toBe(feed === 'logs');
+        expect(await next.isEnabled()).toBe(feed !== 'logs');
+        const pager = page.locator('.mc-pager-status');
+        const before = await pager.textContent();
+        await (feed === 'logs' ? previous : next).tap();
+        await expect.poll(() => pager.textContent()).not.toBe(before);
+        const more = dock.getByRole('button', { name: en.mobileConnections.actions, exact: true });
+        await more.tap();
+        const sheet = page.getByRole('dialog', { name: en.mobileConnections.actions, exact: true });
+        await sheet.locator('[data-mobile-close]').tap();
+        await sheet.waitFor({ state: 'detached' });
+        await more.and(page.locator(':focus')).waitFor();
+        await launcher.press('Escape');
+        await dock.waitFor({ state: 'hidden' });
+      }
+    } finally { await page.close(); }
+  }, 25_000);
+
   it('keeps log filters and paging usable across Android hinge layouts', async () => {
     const page = await fixture('android');
     try {
@@ -1095,15 +1276,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const previous = dock.getByRole('button', { name: 'Previous Page', exact: true });
       const next = dock.getByRole('button', { name: 'Next Page', exact: true });
       const pager = page.locator('.mc-pager-status');
-      const fold = async (x: number, y: number, width: number, height: number, side: 'left' | 'right' | 'unspecified', direction = 'ltr') => {
-        await page.evaluate(async ({ x, y, width, height, side, direction }) => {
+      const fold = async (x: number, y: number, width: number, height: number, side: 'left' | 'right' | 'unspecified', direction = 'ltr', multiWindow = false) => {
+        await page.evaluate(async ({ x, y, width, height, side, direction, multiWindow }) => {
           document.documentElement.dir = direction;
           window.__polarisAndroidViewport = { sequence: (window.__polarisAndroidViewport?.sequence ?? 0) + 1,
-            value: { width: innerWidth, height: innerHeight, verticalBarSide: side,
+            value: { width: innerWidth, height: innerHeight, verticalBarSide: side, multiWindow,
               reservedRegions: width || height ? [{ kind: 'division', x, y, width, height, orientation: x ? 'vertical' : 'horizontal' }] : [] } };
           window.dispatchEvent(new Event('polaris-android-viewport-change'));
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        }, { x, y, width, height, side, direction });
+        }, { x, y, width, height, side, direction, multiWindow });
       };
       const openDock = async () => {
         if (await launcher.getAttribute('aria-expanded') === 'false') await launcher.click();
@@ -1152,13 +1333,39 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         expect(await control.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(1000);
       }
 
+      await page.evaluate(() => document.documentElement.style.setProperty('--safe-b', '24px'));
       await fold(0, 376, 1100, 48, 'unspecified');
       await openDock();
       await expectInPane(search, 'lower');
+      await expect.poll(async () => {
+        const [nav, button] = await Promise.all([page.locator('.m-dock > .m-nav').boundingBox(), launcher.boundingBox()]);
+        return nav && button ? Math.abs(nav.y + nav.height / 2 - button.y - button.height / 2) : Infinity;
+      }).toBeLessThan(0.2);
       expect(await log.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(376);
       await next.click();
       expect(await next.isDisabled()).toBe(true);
       await previous.click();
+      expect(await pager.textContent()).toBe(held);
+
+      // The same log session moves from a physical hinge to a software
+      // split and back; neither navigation owner should discard its query/page.
+      await page.setViewportSize({ width: 620, height: 360 });
+      await fold(0, 0, 0, 0, 'unspecified', 'ltr', true);
+      await page.locator('html[data-android-multi-window]:not([data-fold-posture]) .m-nav').waitFor();
+      await openDock();
+      expect(await search.inputValue()).toBe('fold log');
+      expect(await pager.textContent()).toBe(held);
+      const operation = dock.getByRole('button', { name: en.mobileConnections.actions, exact: true });
+      await operation.click();
+      await sheet.waitFor();
+      await page.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'detached' });
+      await operation.and(page.locator(':focus')).waitFor();
+
+      await page.setViewportSize({ width: 1100, height: 800 });
+      await fold(0, 376, 1100, 48, 'unspecified', 'ltr');
+      await openDock();
+      await expectInPane(search, 'lower');
       expect(await pager.textContent()).toBe(held);
 
       await page.setViewportSize({ width: 390, height: 844 });
@@ -1168,29 +1375,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(await pager.textContent()).toBe(held);
       expect(await log.evaluate((el, node) => el === node, node)).toBe(true);
     } finally { await page.close(); }
-  });
+  }, 22_000);
 
   it('keeps the expanded log sheet gutter in a three-pane Android book', async () => {
     const page = await fixture('android');
     try {
       await page.setViewportSize({ width: 1080, height: 792 });
-      await page.evaluate(() => {
+      const reportHinges = (positions: number[]) => page.evaluate(async positions => {
         window.__polarisAndroidViewport = {
           sequence: (window.__polarisAndroidViewport?.sequence ?? 0) + 1,
           value: { width: 1080, height: 792, verticalBarSide: 'unspecified',
-            reservedRegions: [360, 720].map(x => ({ kind: 'division', orientation: 'vertical', x, y: 0, width: 0, height: 792 })) },
+            reservedRegions: positions.map(x => ({ kind: 'division', orientation: 'vertical', x, y: 0, width: 0, height: 792 })) },
         };
         window.dispatchEvent(new Event('polaris-android-viewport-change'));
-      });
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      }, positions);
+      await reportHinges([360, 720]);
       await page.locator('html[data-fold-book-multi]').waitFor();
       await hydrate(page, 0, [row(1, 'log inside the left pane')]);
       await openLogOperations(page);
       const sheet = page.locator('.mc-sheet');
-      await expect.poll(() => sheet.evaluate(el => {
+      const readGutter = () => sheet.evaluate(el => {
         const style = getComputedStyle(el);
         const { left, right } = el.getBoundingClientRect();
         return [left, right, style.paddingInlineStart, style.paddingInlineEnd];
-      })).toEqual([0, 360, '32px', '32px']);
+      });
+      await expect.poll(readGutter).toEqual([0, 360, '32px', '32px']);
+      const owner = await sheet.elementHandle();
+      await reportHinges([720, 360]);
+      expect(await readGutter()).toEqual([0, 360, '32px', '32px']);
+      expect(await sheet.evaluate((el, original) => el === original, owner)).toBe(true);
       const fatal = sheet.getByRole('button', { name: 'FATAL', exact: true });
       const error = sheet.getByRole('button', { name: 'ERROR', exact: true });
       expect((await fatal.boundingBox())!.y).toBeGreaterThan((await error.boundingBox())!.y);
@@ -1263,11 +1477,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const diag = sheet.getByRole('tab', { name: en.logs.dock.diagnostics, exact: true });
       await view.press('ArrowRight');
       await expect.poll(() => diag.evaluate(el => el === el.ownerDocument.activeElement)).toBe(true);
-      await page.evaluate(() => (window as any).__mobileLogRecovery.privacy(true));
       const redact = sheet.getByRole('button', { name: new RegExp(en.logs.redact) });
+      expect(await redact.textContent()).not.toContain(en.logs.redactTip);
+      expect(await redact.getAttribute('aria-description')).toBe(en.logs.redactTip);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.privacy(true));
       expect(await redact.getAttribute('aria-pressed')).toBe('true');
       expect(await redact.isDisabled()).toBe(true);
+      expect(await redact.textContent()).toContain(en.logs.privacyNote);
+      expect(await redact.getAttribute('aria-description')).toBeNull();
       await page.evaluate(() => (window as any).__mobileLogRecovery.privacy(false));
+      expect(await redact.textContent()).not.toContain(en.logs.privacyNote);
 
       const output = sheet.getByRole('tab', { name: en.mobileConnections.logs.outputTab, exact: true });
       await diag.press('End');

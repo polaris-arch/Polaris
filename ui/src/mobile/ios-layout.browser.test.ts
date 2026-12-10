@@ -41,7 +41,7 @@ const shell = `<div id="root"><div class="m-shell" data-navigation="visible">
     <div style="height:1800px">Continuous list content</div></section></div></div></div>
   <div class="m-dock"><div class="m-toast-host"><div class="m-toast">Feedback</div></div>
     <div class="m-pending-slot"><div class="m-pending"><span class="m-pending-text">Pending choice</span><button class="m-pending-btn">Apply</button></div></div>
-    <nav class="m-nav"><div class="m-nav-tabs">${['Home','Nodes','Rules','Connections','Settings'].map((name) => `<button class="m-nav-item"><span class="m-nav-label">${name}</span></button>`).join('')}</div></nav>
+    <nav class="m-nav"><div class="m-nav-tabs">${['Home','Nodes','Rules','Connections','Settings'].map((name) => `<button class="m-nav-item" aria-label="${name}"><svg class="m-nav-icon" aria-hidden="true"></svg></button>`).join('')}</div></nav>
   </div></div></div>`;
 const form = `<div class="m-form-layer"><button class="m-form-scrim"></button><section class="m-form-panel">
   <div class="m-form-grip"></div><div class="m-sheet-heading m-form-head"><h2 class="m-sheet-title m-form-title">Edit draft</h2><button class="m-sheet-close m-form-x">Close</button></div>
@@ -255,11 +255,9 @@ describe('local UIKit reserved-region consumption', () => {
           el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).borderTopWidth));
         expect(surface!.y - dockTop).toBe(capsuleGap);
         const contentOffset = await nav.locator('[aria-current="page"]').evaluate(tab => {
-          tab.insertAdjacentHTML('afterbegin', '<svg class="m-nav-icon" aria-hidden="true"></svg>');
           const item = tab.getBoundingClientRect();
           const icon = tab.querySelector('.m-nav-icon')!.getBoundingClientRect();
-          const label = tab.querySelector('.m-nav-label')!.getBoundingClientRect();
-          return (icon.top - item.top) - (item.bottom - label.bottom);
+          return (icon.top - item.top) - (item.bottom - icon.bottom);
         });
         expect(contentOffset).toBeCloseTo(0, 1);
         const root = page.locator('html');
@@ -397,15 +395,16 @@ describe('local UIKit reserved-region consumption', () => {
         expect(await selectedBackground(selected)).toEqual({ bottomGap: 2, outsideHit: false });
         const tabs = await bar.locator('.m-nav-item').evaluateAll((items, { left, right }) => items.map(tab => {
           const box = tab.getBoundingClientRect();
-          const label = tab.querySelector('.m-nav-label')!.getBoundingClientRect();
+          const icon = tab.querySelector('.m-nav-icon')!.getBoundingClientRect();
           const hit = document.elementFromPoint(box.x + box.width / 2, box.bottom - 1)?.closest('button') === tab;
           return { bottom: box.bottom, width: box.width, height: box.height, hit,
             withinSafeWidth: box.left >= left && box.right <= innerWidth - right,
-            labelFits: label.top >= box.top && label.bottom <= box.bottom && label.width <= box.width };
+            iconFits: icon.top >= box.top && icon.bottom <= box.bottom && icon.width <= box.width,
+            hasName: Boolean(tab.getAttribute('aria-label')) && !tab.textContent?.trim() };
         }), { left, right });
         expect(tabs).toHaveLength(5);
         for (const tab of tabs) {
-          expect(tab).toMatchObject({ bottom: height - 34, width: 96, hit: true, withinSafeWidth: true, labelFits: true });
+          expect(tab).toMatchObject({ bottom: height - 34, width: 96, hit: true, withinSafeWidth: true, iconFits: true, hasName: true });
           expect(tab.height).toBeGreaterThanOrEqual(48);
         }
       }

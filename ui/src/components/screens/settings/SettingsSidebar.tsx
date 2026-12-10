@@ -28,7 +28,7 @@ import type { ReactNode } from 'react';
 /** 设置子页导航项定义（对齐原型 .set-nav[data-set]）。 */
 interface SetNavDef {
   key: SettingsScreen;
-  label: ReactNode;
+  label: string;
   /** 小图标（原型 set-nav svg 17×17） */
   Icon: (p: { className?: string }) => ReactNode;
 }
@@ -128,10 +128,12 @@ function settingsGroups(
 function SetNavItem({
   def,
   active,
+  collapsed,
   onClick,
 }: {
   def: SetNavDef;
   active: boolean;
+  collapsed: boolean;
   onClick: () => void;
 }) {
   const { Icon } = def;
@@ -140,6 +142,7 @@ function SetNavItem({
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
+      aria-label={collapsed ? def.label : undefined}
       className={cn('set-nav', 'nav-item', active && 'on')}
     >
       <Icon />
@@ -192,6 +195,7 @@ export default function SettingsSidebar() {
               key={def.key}
               def={def}
               active={settingsScreen === def.key}
+              collapsed={collapsed}
               onClick={() => setSettingsScreen(def.key)}
             />
           ))}
@@ -201,7 +205,7 @@ export default function SettingsSidebar() {
       <div className="spacer" />
 
       {/* 返回应用（贴底，镜像主侧栏 settings 入口位置） */}
-      <button type="button" onClick={backToApp} className="nav-item">
+      <button type="button" onClick={backToApp} aria-label={collapsed ? t('settings.nav.back') : undefined} className="nav-item">
         <ChevronLeftIcon />
         <span>{t('settings.nav.back')}</span>
       </button>

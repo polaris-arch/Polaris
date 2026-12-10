@@ -1,4 +1,5 @@
 import path from 'node:path';
+import zhCN from '@/i18n/locales/zh-CN.json';
 import { chromium, type Browser, type Locator } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,7 +35,10 @@ import '/src/mobile/redesign.css';
 await i18nReady;
 const NodeScreen=location.search.includes('node-actions') && (await import('/src/mobile/nodes/MobileNodesScreen')).MobileNodesScreen;
 const RulesScreen=location.search.includes('rule-actions') && (await import('/src/mobile/screens/rules/RulesScreen')).MobileRulesScreen;
-const rowNodes=location.search.includes("node-row-close") ? [{id:"node-a", name:"Verified node", protocol:"vless", address:"198.51.100.7", port:443}] : [];
+const rowNodes=location.search.includes('native-node-pickers') ? [
+ {id:'fixture-vless',name:'Native VLESS fixture',protocol:'vless',address:'192.0.2.7',port:443},
+ {id:'fixture-trojan',name:'Native Trojan fixture',protocol:'trojan',address:'192.0.2.8',port:443},
+] : location.search.includes("node-row-close") ? [{id:"node-a", name:"Verified node", protocol:"vless", address:"198.51.100.7", port:443}] : [];
 const placementFixture=location.search.includes('rule-placement-target');
 const placementRule={id:'fixture-placement-rule',type:'domain',values:['placement.example.test'],action:'direct',enabled:true,remarks:'Placement fixture'};
 if(placementFixture){
@@ -287,6 +291,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await shape('ios', 'regular');
       expect(await close.getAttribute('data-mobile-close')).toBe('');
       expect(await filter(close)).toBe(glass);
+      const guidePaint = (theme: 'light' | 'dark', sampledColor?: string) => close.evaluate((el, { theme, sampledColor }) => {
+        const root = el.ownerDocument.documentElement;
+        root.dataset.iosNativeBar = '';
+        root.dataset.theme = theme;
+        if (sampledColor) root.style.setProperty('--m-close-companion-face', sampledColor);
+        else root.style.removeProperty('--m-close-companion-face');
+        return getComputedStyle(el).backgroundColor;
+      }, { theme, sampledColor });
+      const lightGuide = await guidePaint('light');
+      const darkGuide = await guidePaint('dark');
+      expect(lightGuide).not.toBe(darkGuide);
+      expect(await guidePaint('light', 'rgb(29, 37, 45)')).toBe(lightGuide);
+      expect(await guidePaint('dark', 'rgb(233, 237, 242)')).toBe(darkGuide);
+      await guidePaint('light');
+
       expect(await cancel.getAttribute('data-mobile-close')).toBeNull();
       expect(await filter(cancel)).toBe('none');
 
@@ -323,14 +342,102 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await form.waitFor({ state: 'detached' });
     } finally { await page.close(); }
   }, 15_000);
-  it.each(['flat portrait', 'horizontal tabletop'] as const)('offers one UIKit companion for a safe %s pane and waits for native acceptance', async (posture) => {
+  it.each(['light', 'dark'] as const)('keeps the Duo UIKit Nodes command chooser alive through native suspension (%s)', async (colorScheme) => {
+    const page = await browser.newPage({ viewport: { width: 626, height: 890 }, colorScheme, hasTouch: true });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&node-actions&native-node-pickers');
+      await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+        width: 626, height: 890, keyboardVisibleBottom: 890,
+        horizontalSizeClass: 'regular', verticalSizeClass: 'regular',
+        reservedRegions: [{ kind: 'occlusion', x: 250, y: 0, width: 126, height: 28 }],
+      }));
+      const request = (after?: string) => page.waitForFunction(afterId => {
+        const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
+        return action?.id !== afterId && action?.placement === 'bottom-companion' && action.items[0]?.kind === 'commands' && action.id;
+      }, after).then(handle => handle.jsonValue() as Promise<string>);
+      const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      const perform = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'commands'), id);
+      const clear = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.clear(id), id);
+      const slot = page.locator('.m-native-commands-bridge[data-ios-page-id="nodes"]');
+      const panel = page.locator('.m-native-commands-panel');
+      const protocol = panel.getByRole('combobox', { name: 'Protocol', exact: true });
+      const filter = page.getByRole('dialog', { name: 'Protocol', exact: true });
+      const sort = panel.getByRole('combobox', { name: 'Sort By', exact: true });
+      const sorter = page.getByRole('dialog', { name: 'Sort By', exact: true });
+      const vless = page.getByText('Native VLESS fixture', { exact: true });
+      const trojan = page.getByText('Native Trojan fixture', { exact: true });
+      let id = await request();
+      expect(await present(id)).toBe(true);
+      await perform(id);
+      expect(await panel.evaluate(element => {
+        const paint = getComputedStyle(element);
+        return [element.getBoundingClientRect().width, paint.paddingInlineStart, paint.borderTopColor];
+      })).toEqual([202, '6px', 'rgba(0, 0, 0, 0)']);
+      await protocol.tap();
+      await filter.getByRole('option', { name: 'trojan', exact: true }).waitFor();
+      await expect.poll(() => slot.getAttribute('data-ios-page-action-suspended')).toBe('');
+      expect(await panel.count()).toBe(1);
+      expect(await panel.isVisible()).toBe(false);
+      expect(await present(id)).toBe(false);
+
+      await filter.getByRole('button', { name: 'Close', exact: true }).tap();
+      await filter.waitFor({ state: 'detached' });
+      const superseded = id;
+      id = await request(superseded);
+      await clear(superseded);
+      expect(await slot.getAttribute('data-ios-page-action-suspended')).toBe('');
+      expect(await panel.isVisible()).toBe(false);
+      expect(await present(id)).toBe(true);
+      await protocol.waitFor();
+      await expect.poll(() => protocol.evaluate(button => button === document.activeElement)).toBe(true);
+
+      await sort.press('Enter');
+      await sorter.getByRole('option', { name: 'Import Order', exact: true }).press('Enter');
+      await sorter.waitFor({ state: 'detached' });
+      await expect.poll(() => page.getByText(/^Native (VLESS|Trojan) fixture$/).allTextContents())
+        .toEqual(['Native VLESS fixture', 'Native Trojan fixture']);
+      id = await request(id);
+      expect(await present(id)).toBe(true);
+      await expect.poll(() => panel.getAttribute('data-expanded')).toBe('false');
+      await perform(id);
+      await protocol.tap();
+      await filter.getByRole('option', { name: 'trojan', exact: true }).tap();
+      await filter.waitFor({ state: 'detached' });
+      await vless.waitFor({ state: 'detached' });
+      await trojan.waitFor();
+      id = await request(id);
+      expect(await present(id)).toBe(true);
+      await expect.poll(() => panel.getAttribute('data-expanded')).toBe('false');
+      await perform(id);
+      await protocol.tap();
+      await expect.poll(() => filter.getByRole('option', { name: 'trojan', exact: true }).getAttribute('aria-selected')).toBe('true');
+
+      if (colorScheme === 'light') {
+        // Reject the fresh placement without ever acknowledging it.
+        await filter.getByRole('button', { name: 'Close', exact: true }).tap();
+        await filter.waitFor({ state: 'detached' });
+        await clear(await request(id));
+      } else {
+        // A genuinely unavailable native bridge must not resume the old panel.
+        await page.evaluate(() => (window as any).__nativeTabs.unavailable());
+      }
+      await filter.waitFor({ state: 'detached' });
+      await panel.waitFor({ state: 'detached' });
+      expect(await slot.getAttribute('data-ios-page-action-suspended')).toBeNull();
+      await page.locator('.mn-toolbar').getByRole('combobox', { name: 'Protocol', exact: true }).tap();
+      await filter.getByRole('option', { name: 'trojan', exact: true }).waitFor();
+    } finally { await page.close(); }
+  }, 20_000);
+  it.each(['flat portrait', 'compact flat portrait', 'horizontal tabletop'] as const)('offers one UIKit companion for a safe %s pane and waits for native acceptance', async (posture) => {
     const page = await browser.newPage({ viewport: { width: 626, height: 890 } });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&node-actions');
       await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
       const tabletop = posture === 'horizontal tabletop';
       const wide = {width:626,height:890,keyboardVisibleBottom:890,
-        horizontalSizeClass:tabletop ? 'compact' : 'regular',verticalSizeClass:'regular'};
+        horizontalSizeClass:posture === 'flat portrait' ? 'regular' : 'compact',verticalSizeClass:'regular'};
       const safeRegions = tabletop ? [{kind:'division',x:0,y:439,width:626,height:12}]
         : [{kind:'occlusion',x:250,y:0,width:126,height:28}];
       const publish = (layout: object) => page.evaluate(value => (window as any).__nativeTabs.viewport(false, true, value), layout);
@@ -774,9 +881,44 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
       const afterDnsForm = await request(dns.id);
       expect(await present(afterDnsForm.id)).toBe(true);
+      const workspace = page.locator('.mr-dns-tabs');
+      let previousDnsAction = afterDnsForm.id;
+      for (const [label, title] of [
+        ['Servers', 'Add DNS Server'],
+        ['Server Groups', 'Add DNS Server Group'],
+      ]) {
+        await workspace.getByRole('tab', { name: label, exact: true }).click();
+        const nativeAdd = await request(previousDnsAction, 'add', 1);
+        expect(nativeAdd.items[0]?.label).toBe(title);
+        expect(await present(previousDnsAction)).toBe(false);
+        await perform(previousDnsAction, 'add');
+        expect(await page.getByRole('dialog').count()).toBe(0);
+        expect(await present(nativeAdd.id)).toBe(true);
+        await perform(nativeAdd.id, 'add');
+        const editor = page.getByRole('dialog', { name: title, exact: true });
+        if (label === 'Server Groups') {
+          const addMember = editor.locator('#mdgf-add-member');
+          await editor.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+          await editor.getByText('Add at least one member server', { exact: true }).waitFor();
+          expect(await addMember.evaluate(element => {
+            const hint = element.getAttribute('aria-describedby');
+            return { focused: element.ownerDocument.activeElement === element,
+              invalid: element.getAttribute('aria-invalid'),
+              description: hint && element.ownerDocument.getElementById(hint)?.textContent };
+          })).toEqual({ focused: true, invalid: 'true', description: 'Add at least one member server' });
+        }
+        await editor.locator('.m-sheet-close').click();
+        await editor.waitFor({ state: 'detached' });
+        previousDnsAction = (await request(nativeAdd.id, 'add', 1)).id;
+        expect(await present(previousDnsAction)).toBe(true);
+      }
+      await workspace.getByRole('tab', { name: 'Rules', exact: true }).click();
+      const dnsBack = await request(previousDnsAction, 'add', 1);
+      expect(await present(previousDnsAction)).toBe(false);
+      expect(await present(dnsBack.id)).toBe(true);
       const routingTab = page.locator('.mr-top').getByRole('tab', { name: /^Routing/ });
       await routingTab.click();
-      const trafficHop = await request(afterDnsForm.id, 'add', 1);
+      const trafficHop = await request(dnsBack.id, 'add', 1);
       await dnsTab.click();
       const dnsHop = await request(trafficHop.id, 'add', 1);
       await routingTab.click();
@@ -1418,7 +1560,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         v.__setPlacementTarget(true);
       },{width,height});
       await page.locator('html[data-fold-posture="book"]').waitFor();
-      const add=page.getByRole('button',{name:'添加',exact:true}).filter({visible:true});
+      const add=page.getByRole('button',{name:zhCN.rules.addNew,exact:true}).filter({visible:true});
       await add.first().tap();
       const name=page.locator('#mrf-name');
       await name.fill('Draft pending placement');

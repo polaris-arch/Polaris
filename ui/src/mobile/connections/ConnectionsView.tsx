@@ -21,7 +21,7 @@ import { ChevronLeftIcon } from '@/components/Icons';
  * 每个 `svg` 的路径数据逐字取自桌面客户端，出处在各函数注释里。
  */
 
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { ConnectionRowActions, type ConnectionRowActionsVM } from './ConnectionRowActions';
 import { SheetHeading } from '../SheetHeading';
@@ -111,10 +111,16 @@ function Note({ children }: { children: ReactNode }): ReactElement {
   return <div className="mc-note">{children}</div>;
 }
 
-function EmptyState({ text, mark }: { text: string; mark?: string }): ReactElement {
+function EmptyState({ text, mark, listEmpty }: {
+  text: string;
+  mark?: string;
+  listEmpty?: { kind: 'active' | 'closed' | 'search'; hint: string };
+}): ReactElement {
   return (
-    <div className="mc-empty" {...(mark === undefined ? {} : { [mark]: '1' })}>
+    <div className="mc-empty" data-empty-kind={listEmpty?.kind}
+      {...(mark === undefined ? {} : { [mark]: '1' })}>
       {text}
+      {listEmpty !== undefined && <small>{listEmpty.hint}</small>}
     </div>
   );
 }
@@ -126,6 +132,7 @@ export type SheetItem = {
   label: string;
   /** 禁用理由 / 补充说明 —— 桌面的 `data-tip` 在这里是可见的第二行（§4.12）。 */
   description?: string;
+  accessibleDescription?: string;
   danger?: boolean;
   disabled?: boolean;
   /** 选中标记（排序 / 筛选面板用）。 */
@@ -224,6 +231,7 @@ export function SheetRow({ item }: { item: SheetItem }): ReactElement {
         .join(' ')}
       disabled={item.disabled}
       aria-pressed={item.selected}
+      aria-description={item.accessibleDescription}
       aria-haspopup={item.submenu ? "dialog" : undefined}
       aria-busy={item.busy}
       onClick={() => item.onSelect?.()}
@@ -369,18 +377,17 @@ function Pager({
   window: win,
   total,
   onPage,
-  logActions = false,
+  segment,
   controlsInDock = false,
 }: {
   t: Translate;
   window: PageSlice;
   total: number;
   onPage: (page: number) => void;
-  logActions?: boolean;
+  segment: 'active' | 'closed' | 'logs';
   controlsInDock?: boolean;
 }): ReactElement | null {
   if (win.pageCount <= 1) return null;
-  const nativePagination = logActions;
   return (
     <div
       className="mc-pager"
@@ -391,15 +398,15 @@ function Pager({
         {t('common.pageStatus', { start: win.start + 1, end: win.end, total })}
       </span>
       {!controlsInDock && <div className="mc-pager-acts"
-        data-ios-page-actions={nativePagination ? '' : undefined}
-        data-ios-page-action-part={nativePagination ? 'logs' : undefined}
-        data-ios-page-action-value={nativePagination ? t('mobileConnections.logs.pagePosition', { page: win.page + 1, total: win.pageCount }) : undefined}
+        data-ios-page-actions=""
+        data-ios-page-action-part={segment}
+        data-ios-page-action-value={t('mobileConnections.logs.pagePosition', { page: win.page + 1, total: win.pageCount })}
       >
         <button
           type="button"
           className="mc-btn"
-          aria-label={nativePagination ? t('common.previousPage') : undefined}
-          data-ios-page-action={nativePagination ? 'previous' : undefined}
+          aria-label={t('common.previousPage')}
+          data-ios-page-action="previous"
           disabled={win.page === 0}
           onClick={() => onPage(win.page - 1)}
         >
@@ -408,8 +415,8 @@ function Pager({
         <button
           type="button"
           className="mc-btn"
-          aria-label={nativePagination ? t('common.nextPage') : undefined}
-          data-ios-page-action={nativePagination ? 'next' : undefined}
+          aria-label={t('common.nextPage')}
+          data-ios-page-action="next"
           disabled={win.page >= win.pageCount - 1}
           onClick={() => onPage(win.page + 1)}
         >
@@ -684,6 +691,14 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   const { t, segment } = props;
   const actionDock = useContext(FloatingActionDock);
   const screenRef = useRef<HTMLElement>(null);
+  const previousSegment = useRef(segment);
+  useLayoutEffect(() => {
+    // Segments replace the current page within the same shell scrollport.
+    // Same-segment paging and dialog return must not reset their position.
+    if (previousSegment.current === segment) return;
+    previousSegment.current = segment;
+    screenRef.current?.closest<HTMLElement>('.m-scroll')?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [segment]);
   useLayoutEffect(() => {
     const screen = screenRef.current;
     const root = document.documentElement;
@@ -785,6 +800,22 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   const pageWindow = isList ? props.listWindow : props.logWindow;
   const turnPage = isList ? props.onListPage : props.onLogPage;
 
+  function turnDockPage(event: MouseEvent<HTMLButtonElement>, nextPage: number) {
+    const origin = event.currentTarget;
+    const doc = origin.ownerDocument;
+    const keepDockFocus = isList && event.nativeEvent.isTrusted && event.detail === 0 && doc.activeElement === origin;
+    turnPage(nextPage);
+    if (!keepDockFocus) return;
+    // A pager command can disable itself at an endpoint. Keep keyboard focus
+    // in this dock without changing pointer focus or a still-enabled command.
+    doc.defaultView?.requestAnimationFrame(() => {
+      if (!origin.isConnected || !origin.disabled ||
+          (doc.activeElement !== doc.body && doc.activeElement !== origin) ||
+          origin.closest('[inert], [hidden]')) return;
+      origin.parentElement?.querySelector<HTMLButtonElement>('.mc-dock-page:not(:disabled)')?.focus({ preventScroll: true });
+    });
+  }
+
 
   const segments: ReadonlyArray<{ id: ConnSegment; label: string }> = [
     { id: 'overview', label: t('mobileConnections.seg.overview') },
@@ -793,13 +824,19 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
     { id: 'logs', label: t('mobileConnections.seg.logs') },
   ];
 
+  const query = props.search.trim();
+  const loadedListEmpty = isList && props.listStatus === 'loaded' && !props.privacy && props.listTotal === 0;
+  const listEmpty = !loadedListEmpty ? undefined
+    : query !== '' ? { kind: 'search' as const, hint: t('connections.emptySearchHint') }
+    : props.exactRule != null ? undefined
+    : { kind: segment, hint: t(segment === 'active' ? 'connections.emptyActiveHint' : 'connections.emptyClosedHint') };
   const emptyText = props.privacy
     ? t('connections.privacyHidden')
     : props.listStatus === 'tooLarge'
       ? t('connections.snapshotTooLarge')
       : props.listStatus === 'loading'
         ? t('connections.loading')
-        : props.listTotal === 0 && (props.search.trim() !== '' || props.exactRule != null)
+        : props.listTotal === 0 && (query !== '' || props.exactRule != null)
           ? t('connections.noMatch')
           : segment === 'active'
             ? t('connections.noActive')
@@ -813,7 +850,9 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           <h1 className="mc-title m-sr-only" id="mc-title">
             {t('connections.pageTitle')}
           </h1>
-          {actionDock && showSearch && <FloatingActions key={segment} showCollapseIcon onCollapse={inlineLogSearch ? undefined : search.close} suspended={props.sheet !== null || props.inPlaceRuleOpen === true}>
+          {actionDock && showSearch && <FloatingActions key={segment} showCollapseIcon
+            focusFirstOnOpen={document.documentElement.dataset.mobileOs === 'ios'}
+            onCollapse={inlineLogSearch ? undefined : search.close} suspended={props.sheet !== null || props.inPlaceRuleOpen === true}>
             <ConnectionDockCommands>{dismiss => <div className="mc-dock-actions floating-action-tiles" data-segment={segment}>
               {!inlineLogSearch && <>
                 <MobileToolbarSearchField search={search} label={searchLabel}
@@ -831,9 +870,9 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               )}
               {pageWindow.pageCount > 1 && <>
                 <button type="button" className="mc-btn mc-dock-page" aria-label={t('common.previousPage')} disabled={pageWindow.page === 0}
-                  onClick={() => turnPage(pageWindow.page - 1)}><ChevronLeftIcon aria-hidden="true" /></button>
+                  onClick={event => turnDockPage(event, pageWindow.page - 1)}><ChevronLeftIcon aria-hidden="true" /></button>
                 <button type="button" className="mc-btn mc-dock-page" aria-label={t('common.nextPage')} disabled={pageWindow.page >= pageWindow.pageCount - 1}
-                  onClick={() => turnPage(pageWindow.page + 1)}><ChevronLeftIcon className="mc-dock-next" aria-hidden="true" /></button>
+                  onClick={event => turnDockPage(event, pageWindow.page + 1)}><ChevronLeftIcon className="mc-dock-next" aria-hidden="true" /></button>
               </>}
             </div>}</ConnectionDockCommands>
           </FloatingActions>}
@@ -964,7 +1003,8 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
             </div>
           )}
           {props.rows.length === 0 ? (
-            <EmptyState text={emptyText} mark="data-list-empty" />
+            <EmptyState text={emptyText} mark="data-list-empty"
+              listEmpty={listEmpty} />
           ) : (
             <div className="mc-list" role="list">
               {props.rows.map((row) => (
@@ -986,7 +1026,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               ))}
             </div>
           )}
-          <Pager t={t} window={props.listWindow} total={props.listTotal} onPage={props.onListPage} controlsInDock={Boolean(actionDock)} />
+          <Pager t={t} window={props.listWindow} total={props.listTotal} onPage={props.onListPage} segment={segment} controlsInDock={Boolean(actionDock)} />
         </div>
       )}
 
@@ -1090,7 +1130,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               </span>
             )}
           </div>
-          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} logActions controlsInDock={Boolean(actionDock)} />
+          <Pager t={t} window={props.logWindow} total={props.logTotal} onPage={props.onLogPage} segment="logs" controlsInDock={Boolean(actionDock)} />
         </footer>
       )}
 

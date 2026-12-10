@@ -4,9 +4,10 @@ import { MobilePowerGlyph } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
+import { UNLOCK_SERVICES } from './unlock-services';
 import { RuleHitButton } from './RuleHitButton';
 /** Pure mobile home presentation. State, network operations and write semantics stay in MobileHomeScreen. */
-import { Fragment, useContext, useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDismissableLayer } from '../back-stack';
 import { layoutHomeBook } from '../ios-layout';
@@ -30,6 +31,8 @@ import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
 
 /* ═══════════ 小原语（全部 code-rendered；本屏不引任何位图）═══════════ */
+
+const AI_UNLOCK_IDS = new Set(UNLOCK_SERVICES.filter(({ group }) => group === 'ai').map(({ id }) => id));
 
 function WarningGlyph(): ReactElement {
   return (
@@ -660,6 +663,32 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   /* 详情弹层看的是**当下**那条结果，不是打开那一刻的快照：检测在飞时结果整体被替换，
      存快照会让弹层停在旧结论上。找不到（服务已下线）就当没开，不画一个空壳。 */
   const detail = props.unlock.find((s) => s.id === props.unlockDetailId) ?? null;
+  const aiUnlock = props.unlock.filter(({ id }) => AI_UNLOCK_IDS.has(id));
+  const renderUnlockBadge = (s: HomeScreenViewProps['unlock'][number]) => (
+    /*
+      条目是**按钮**（`unlock-detection.md`「Interaction」：点服务开详情）。
+      这一层不是装饰：`blocked`（换国家）与 `restricted`（换同国干净出口）带的是两个
+      不同的用户动作，而卡面上它们的差别只有一颗 8px 的点的颜色 —— 一条纯颜色通道。
+    */
+    <button
+      type="button"
+      className="h-unlock"
+      key={s.id}
+      aria-label={`${s.name}: ${t(`home.unlockStatus.${s.result.status}`)}`}
+      aria-busy={s.result.status === 'checking'}
+      onClick={(event) => {
+        event.currentTarget.focus();
+        props.onOpenUnlockDetail(s.id);
+      }}
+    >
+      <span className={`h-badge st-${s.result.status}`}>
+        {s.badgeSrc !== null && <img src={s.badgeSrc} alt="" aria-hidden="true" />}
+        {/* 状态点：七态各一档。`blocked`（换国家）与 `restricted`（换同国干净出口）
+            **必须视觉可分** —— 那是检测引擎产出的唯一可行动差异。 */}
+        <i className={`h-stdot st-${s.result.status}`} aria-hidden="true" />
+      </span>
+    </button>
+  );
 
   const routingChoices = (
     <div className={actionDock ? "h-routing floating-action-tiles" : "h-routing"} role="group" aria-label={t('home.routingStrategy')}>
@@ -1009,31 +1038,13 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
           </div>
           <WriteError id="network-check" errors={err} />
           <div className="h-unlockgrid">
-            {props.unlock.map((s) => (
-              /*
-                条目是**按钮**（`unlock-detection.md`「Interaction」：点服务开详情）。
-                这一层不是装饰：`blocked`（换国家）与 `restricted`（换同国干净出口）带的是两个
-                不同的用户动作，而卡面上它们的差别只有一颗 8px 的点的颜色 —— 一条纯颜色通道。
-              */
-              <button
-                type="button"
-                className="h-unlock"
-                key={s.id}
-                aria-label={`${s.name}: ${t(`home.unlockStatus.${s.result.status}`)}`}
-                aria-busy={s.result.status === 'checking'}
-                onClick={(event) => {
-                  event.currentTarget.focus();
-                  props.onOpenUnlockDetail(s.id);
-                }}
-              >
-                <span className={`h-badge st-${s.result.status}`}>
-                  {s.badgeSrc !== null && <img src={s.badgeSrc} alt="" aria-hidden="true" />}
-                  {/* 状态点：七态各一档。`blocked`（换国家）与 `restricted`（换同国干净出口）
-                      **必须视觉可分** —— 那是检测引擎产出的唯一可行动差异。 */}
-                  <i className={`h-stdot st-${s.result.status}`} aria-hidden="true" />
-                </span>
-              </button>
-            ))}
+            {aiUnlock.length > 0 && (
+              <div className="h-unlock-ai" role="group" aria-label="AI"
+                style={{ '--ai-count': aiUnlock.length } as CSSProperties}>
+                {aiUnlock.map(renderUnlockBadge)}
+              </div>
+            )}
+            {props.unlock.filter(({ id }) => !AI_UNLOCK_IDS.has(id)).map(renderUnlockBadge)}
           </div>
         </Card>
           {/*

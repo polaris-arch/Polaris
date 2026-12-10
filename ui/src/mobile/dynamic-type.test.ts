@@ -40,6 +40,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { mobileNavGlyphSize } from './BottomNavigation';
 import {
   UNCONDITIONAL,
   context,
@@ -339,57 +340,15 @@ describe('④ 反向僵尸自检：回退块里的每一条声明都登记在案
   });
 });
 
-/**
- * ⑥ 底部导航在大字下不横向溢出（`bottom-navigation.md` 的两条明文）。
- *
- * spec 有两句直接相关的硬话：
- *   · 「Equal horizontal distribution; **labels never scroll horizontally**.」
- *   · 「`type.navigation`; **scaling may wrap to two lines only as a last resort**.」
- *
- * 2026-09-05 模拟器实测（412 CSS px / en-US / system font_scale = 2.0）：两条都被破了 ——
- * `Settings` 单格要 85px 而格子只有 82.4px，`Rules` / `Connections` / `Settings` 三格互相压字，
- * 文档 `scrollWidth` 413 > 视口 412（整页可横向滚动）。这**不是**本批引入的：Android WebView
- * 缺省就按系统字号缩排版，2.0x 下导航标签一直是 23px。但它是一条 Dynamic Type 缺陷，
- * 且两条 spec 明文都点到它，故与三处竖排回退同批收口。
- *
- * 判据钉两个点，缺哪个都救不回来：
- *  1. **`overflow-wrap: anywhere`**，不是 `break-word`。两者都能断超宽的词，但只有 `anywhere`
- *     把 **min-content 尺寸**压下去；标签是 `.m-nav-item`（`flex:1 1 0`）的 flex 子项、
- *     交叉轴按 fit-content 取宽，而 fit-content 的下限就是 min-content ⇒ `break-word`
- *     下格子仍按 max-content 互相挤，一个字都没救到。这条差别没有门就会在下一次"顺手改成
- *     更常见的 break-word"时静默回归。
- *  2. **导航高度是下限不是定值**。断词后标签会占两行，写死 `height: 64px` 会把第二行推到
- *     手势条上（`--safe-b` 加在 `.m-dock` 上，导航本体之外）。
- */
-describe('⑥ 底部导航：大字下断得动词、且导航让得出那一行', () => {
-  it('自检：导航的两个选择器都在树上，且几何仍是 px、排版仍是 rem（"框不动、字跟着走"）', () => {
-    const known = new Set(DECLS.flatMap((d) => d.sels));
-    for (const sel of ['.m-nav', '.m-nav-item', '.m-nav-label'])
-      expect(known.has(K(sel)), `${sel} 不在移动端 CSS 链上 —— 判据面塌了`).toBe(true);
-    // 正面：标签字号是 rem（跟随 `--font-scale`），导航高度是 px（不跟随）。
-    expect(winner('.m-nav-label', 'font-size', () => true)?.value).toMatch(/rem$/);
+describe('⑥ 主导航：图标尺寸取实际热区，不取系统字号', () => {
+  it('图标随按钮短边变化，但保持最小和最大视觉尺寸', () => {
+    expect([mobileNavGlyphSize(44, 24), mobileNavGlyphSize(44, 36), mobileNavGlyphSize(64, 44),
+      mobileNavGlyphSize(44, 64), mobileNavGlyphSize(96, 48), mobileNavGlyphSize(132, 64)])
+      .toEqual([14, 18, 22, 22, 24, 26]);
     expect(winner(':root', '--nav-h', () => true)?.value).toMatch(/px$/);
   });
 
-  it('`.m-nav-label` 的胜出 `overflow-wrap` 是 `anywhere`（`break-word` 压不下 min-content）', () => {
-    const win = winner('.m-nav-label', 'overflow-wrap', () => true);
-    expect(
-      win,
-      '`.m-nav-label` 没有 `overflow-wrap` —— 2.0x 下 `Connections` / `Settings` 要的宽度' +
-        '超过五等分的格子，格子之间互相压字，且整页出现横向滚动' +
-        '（spec：labels never scroll horizontally）',
-    ).not.toBeNull();
-    expect(
-      win?.value,
-      `\`.m-nav-label\` 的胜出值是 \`overflow-wrap: ${win?.value}\`。` +
-        '`break-word` 只在渲染时断词、**不改 min-content 尺寸**，而标签是 `flex:1 1 0` 项的' +
-        '子项、交叉轴按 fit-content 取宽（下限即 min-content）⇒ 格子仍按 max-content 互相挤，' +
-        '换了等于没换。只有 `anywhere` 同时压 min-content',
-    ).toBe('anywhere');
-  });
-
-  it('导航高度是**下限**不是定值（写死 = 断词后的第二行画到手势条上）', () => {
-    // Only the fixed Android rail may fill the viewport; bottom bars can grow with the labels.
+  it('底栏保留高度下限，只有固定侧栏可跟随可见视口高度', () => {
     const rails = ['left', 'right'].map(side => K(`:root:where([data-mobile-os="android"][data-mobile-navigation-rail="${side}"]) .m-nav`));
     const heights = DECLS.filter(d => expandDecl(d).has('height') && d.sels.some(sel => sel.endsWith('.m-nav')));
     expect(heights.filter(d => !d.sels.every(sel => rails.includes(sel)) && d.value !== 'auto').map(d => d.value)).toEqual([]);

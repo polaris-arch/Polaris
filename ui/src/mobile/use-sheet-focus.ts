@@ -117,6 +117,7 @@ export function useSheetFocus(panel: RefObject<HTMLDivElement | null>, active: b
     const keyboard = (event: KeyboardEvent): void => {
       if (!isTop() || locked()) return;
       if (event.key === 'Escape') {
+        if (event.isComposing || event.keyCode === 229) return;
         // Let the focused inline search clear itself before Escape can dismiss its sheet.
         if (event.target instanceof HTMLElement && root.contains(event.target) &&
             event.target.dataset.sheetEscape === 'local') return;

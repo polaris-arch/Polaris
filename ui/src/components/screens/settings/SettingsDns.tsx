@@ -7,7 +7,7 @@ import type { UseConfigResult } from './use-config';
  */
 
 import { dnsSuffixIdentity, isValidListDomain, type ListEntrySource } from '@/domain/list-entries';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   UserConfig,
@@ -154,6 +154,7 @@ export default function SettingsDns({
   );
   const [dnsErr, setDnsErr] = useState<{ foreignDns?: boolean; domesticDns?: boolean }>({});
   const [timeoutErr, setTimeoutErr] = useState(false);
+  const timeoutErrorId = useId();
   const seededRef = useRef({
     foreignDns: dns.foreignDns,
     domesticDns: dns.domesticDns,
@@ -501,12 +502,13 @@ export default function SettingsDns({
               if (e.key === 'Enter') e.currentTarget.blur();
             }}
             aria-invalid={timeoutErr || undefined}
+            aria-describedby={timeoutErr ? timeoutErrorId : undefined}
             style={timeoutErr ? { borderColor: 'hsl(var(--err))' } : undefined}
             className="mono"
             aria-label={t('settings.advanced.dnsTimeout')}
           />
           {timeoutErr && (
-            <div className="err-line">{t('settings.advanced.dnsTimeoutRange')}</div>
+            <div id={timeoutErrorId} className="err-line" role="alert">{t('settings.advanced.dnsTimeoutRange')}</div>
           )}
         </SetRow>
       </SetBlock>

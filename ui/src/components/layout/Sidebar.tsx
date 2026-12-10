@@ -163,6 +163,7 @@ export default function Sidebar() {
       <button
         type="button"
         onClick={() => enterSettings()}
+        aria-label={collapsed ? t('sidebar.settings') : undefined}
         data-tip={collapsed ? t('sidebar.settings') : undefined}
         data-tip-side="right"
         className="nav-item"

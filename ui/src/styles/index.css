@@ -95,18 +95,18 @@
   background:var(--material-card); border-color:var(--card-surface-line); box-shadow:none;
 }
 /* Opt-in desktop neutral action material, shared by migrated cards and forms. */
-:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming) {
+:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot, :where(#fold-fakeip-filter) > .fld-fold-body > .le-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming) {
   background:var(--action-neutral-face); border-color:var(--action-neutral-edge); box-shadow:var(--action-neutral-rim);
 }
 @media (hover:hover) {
-  :is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):hover {
+  :is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot, :where(#fold-fakeip-filter) > .fld-fold-body > .le-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):hover {
     background-color:var(--action-neutral-hover);
   }
   .dlg.form-dialog-material .btn.flow:not(:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):hover {
     background-color:hsl(var(--flow-hover)); box-shadow:var(--action-neutral-rim);
   }
 }
-:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):active {
+:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot, :where(#fold-fakeip-filter) > .fld-fold-body > .le-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):active {
   background-color:var(--action-neutral-pressed); box-shadow:var(--action-neutral-inset);
 }
 .dlg.form-dialog-material .btn.flow:not(:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):active {
@@ -157,12 +157,12 @@
 
 
 /* 主内容页的 h1 行高约 26px；页头动作与标题共享视觉中线。
- * 设置页自有同行说明/基线布局，不进入这条共享覆盖。 */
-.screen > .phead:not(.settings-phead){ align-items:center; }
+ * 设置页用 data-sec 标记路由，保留原有覆盖层优先级。 */
+.screen:not([data-sec]) > .phead{ align-items:center; }
 /* 页头是紧凑导航，不沿用正文标准按钮实测 36.75px 的高度。统一收到 32px：保留 23px 标题的
  * 信息层级与按钮可点击面积，同时避免为追平按钮而放大标题、重新抬高整行。节点页的添加按钮包在
  * 定位容器内，故从 `.acts` 向下匹配，而不是只匹配直接子元素。 */
-.screen > .phead:not(.settings-phead) .acts .btn{ height:32px; padding-block:0; }
+.screen:not([data-sec]) > .phead .acts .btn{ height:32px; padding-block:0; }
 
 /* Keep light semantic colors after the desktop prototype imports. */
 
@@ -552,6 +552,11 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   margin-inline: calc(-1 * var(--desktop-chrome-inner)) calc(var(--desktop-chrome-inset) - 1px);
 }
 .win > .shell > .side > .side-chrome + .brand { margin-top: var(--desktop-chrome-inner); }
+:root[dir="rtl"] .win .shell > .side .nav-item.on::before {
+  left: auto;
+  inset-inline-start: -10px;
+  border-radius: 3px 0 0 3px;
+}
 .win > .shell:has(> .side:not([hidden]))::before {
   content: "";
   position: absolute;
@@ -559,6 +564,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   bottom: var(--desktop-chrome-inset);
   inset-inline-start: var(--desktop-chrome-inset);
   width: var(--desktop-side-width);
+  transition: var(--desktop-side-width-motion);
   border: 1px solid var(--navigation-capsule-edge);
   border-radius: var(--r);
   background: var(--material-card);
@@ -710,6 +716,71 @@ h1[tabindex='-1']:focus-visible { outline: none; }
  * 真机看不出是「可点的下拉框」（用户反馈「下拉没有一个框」）。补一圈边框 + 底色，做成明确的下拉框态。 */
 .node-trigger{ border:1px solid hsl(var(--control-edge)); background:var(--material-trigger); border-radius:var(--r-md); padding:8px 11px; margin:0; }
 .node-trigger:hover{ border-color:hsl(var(--flow)/0.5); }
+/* The selected outlet keeps its controls still; only genuinely clipped text can move on hover. */
+#home-node-dd > .node-trigger > .exit-info { flex:1 1 auto; }
+#home-node-dd {
+  --home-exit-type-track:5.25rem;
+  --home-exit-latency-track:4.375rem;
+  --home-exit-trigger-gap:6px;
+  --home-exit-option-gap:8px;
+  --home-exit-option-trailing-gap:5px;
+}
+#home-node-dd .exit-name { flex-wrap:nowrap; }
+#home-node-dd .exit-name > .home-exit-text { flex:1 1 auto; }
+#home-node-dd .exit-name > .pill { flex:none; white-space:nowrap; }
+#home-node-dd .home-exit-text { display:block; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+/* Keep the flag/name band and hit area unchanged; close only the two trailing gaps. */
+#home-node-dd > .node-trigger:has(> .home-exit-lat-slot) { column-gap:var(--home-exit-trigger-gap); }
+#home-node-dd > .node-trigger:has(> .home-exit-lat-slot) > .exit-flag {
+  margin-inline-end:calc(11px - var(--home-exit-trigger-gap));
+}
+#home-node-dd > .node-trigger > .home-exit-lat-slot {
+  flex:none; min-inline-size:var(--home-exit-latency-track);
+  align-self:stretch; display:flex; align-items:center; justify-content:flex-end;
+  white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+#home-node-dd > .node-trigger > .home-exit-lat-slot + .nt-chev { margin-inline:0; }
+#home-node-dd #node-menu .nm-item {
+  display:grid; text-align:start; column-gap:0;
+  grid-template-columns:
+    [dot] 7px var(--home-exit-option-gap) [flag] 18px var(--home-exit-option-gap)
+    [name] minmax(0,1fr) var(--home-exit-option-gap) [type] minmax(max-content,var(--home-exit-type-track))
+    var(--home-exit-option-trailing-gap) [latency] minmax(max-content,var(--home-exit-latency-track))
+    var(--home-exit-option-trailing-gap) [check] 15px;
+}
+#home-node-dd #node-menu .nm-latdot { grid-column:dot; }
+#home-node-dd #node-menu .nm-item > .flag { grid-column:flag; }
+#home-node-dd #node-menu .nm-name { grid-column:name; }
+#home-node-dd #node-menu .nm-badge { grid-column:type; justify-self:end; white-space:nowrap; }
+#home-node-dd #node-menu .nm-lat { grid-column:latency; margin-inline:0; text-align:end; white-space:nowrap; }
+#home-node-dd #node-menu .nm-ck { grid-column:check; }
+#home-node-dd .exit-lat.fast { color:hsl(var(--ok)); }
+#home-node-dd .exit-lat.mid { color:hsl(var(--flow-hi)); }
+#home-node-dd .exit-lat.slow { color:hsl(var(--warn)); }
+#home-node-dd .exit-lat.dead { color:hsl(var(--err)); }
+#home-node-dd .home-exit-lat-slot > .exit-lat:not([data-measurement-state="success"]) {
+  display:block; max-inline-size:var(--home-exit-latency-track); overflow:hidden; text-overflow:ellipsis;
+}
+#home-node-dd .exit-lat.none { color:hsl(var(--fg-dim)); }
+#home-node-dd #node-menu .nm-lat > .home-exit-option-status {
+  display:block; max-inline-size:var(--home-exit-latency-track); overflow:hidden; text-overflow:ellipsis;
+}
+#home-node-dd #node-menu .home-exit-option-status[data-measurement-state="pending"] { color:hsl(var(--fg-dim)); }
+#home-node-dd #node-menu .nm-item:has(.home-exit-option-status[data-measurement-state="pending"]) > .nm-latdot {
+  background:hsl(var(--fg-faint));
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  #home-node-dd .home-exit-text[data-exit-overflow]:hover { text-overflow:clip; }
+  #home-node-dd .home-exit-text[data-exit-overflow]:hover > span {
+    display:inline-block;
+    animation:home-exit-overflow 3s linear infinite alternate;
+  }
+}
+@keyframes home-exit-overflow {
+  0%, 15% { transform:translateX(0); }
+  85%, 100% { transform:translateX(var(--exit-text-shift)); }
+}
+
 .node-dd.open .node-trigger{ border-color:hsl(var(--flow)); }
 /* 出口节点选单宽度对齐触发框：原型 .node-menu 固定 width:360px，与 flex:1 撑满的触发框不等宽（用户
  * 反馈「下拉宽度没对齐框」）。改为 100%（.node-menu 是 absolute 相对 .node-dd，即触发框容器 → 等宽）。 */
@@ -794,6 +865,9 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 #s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover,:focus-within) {
   box-shadow:none;
 }
+#s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover):focus-within {
+  box-shadow:var(--desktop-card-shadow);
+}
 #s-nodes:not(.nodes-list-view) .nd-card .nd-acts { border-top-color:var(--divider-group); }
 #s-nodes.nodes-list-view .node-grid[data-empty-results]{ border:0; background:transparent; box-shadow:none; overflow:visible; }
 #s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child),
@@ -818,7 +892,9 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 /* P140 empty-state marks distinguish no data from an active filter. */
 .node-grid .nodes-empty,
 #s-logs .log-empty,
-#s-connections .conn-empty-row .stub[data-empty-kind]{
+#s-connections .conn-empty-row .stub[data-empty-kind],
+#s-apppolicy .ap-empty[data-empty-kind="search"],
+.network-profile-screen > .network-profile-empty{
   --empty-result-mark:url("./empty-result-inbox.svg");
   place-content:center;
   gap:5px;
@@ -826,12 +902,15 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .node-grid .nodes-empty{ grid-column:1 / -1; }
 .node-grid .nodes-empty[data-empty-kind="search"],
 #s-logs .log-empty[data-empty-kind="search"],
+#s-apppolicy .ap-empty[data-empty-kind="search"],
 #s-connections .conn-empty-row .stub[data-empty-kind="search"]{
   --empty-result-mark:var(--empty-search-result-mark);
 }
 .node-grid .nodes-empty::before,
 #s-logs .log-empty::before,
-#s-connections .conn-empty-row .stub[data-empty-kind]::before{
+#s-apppolicy .ap-empty[data-empty-kind="search"]::before,
+#s-connections .conn-empty-row .stub[data-empty-kind]::before,
+.network-profile-screen > .network-profile-empty::before{
   content:"";
   inline-size:28px;
   block-size:28px;
@@ -842,19 +921,25 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 @supports (mask: none) {
   .node-grid .nodes-empty::before,
   #s-logs .log-empty::before,
-  #s-connections .conn-empty-row .stub[data-empty-kind]::before{
+  #s-apppolicy .ap-empty[data-empty-kind="search"]::before,
+  #s-connections .conn-empty-row .stub[data-empty-kind]::before,
+  .network-profile-screen > .network-profile-empty::before{
     mask:var(--empty-result-mark) center / 24px no-repeat;
   }
 }
-#s-logs .log-empty{
+#s-logs .log-empty,
+#s-apppolicy .ap-empty[data-empty-kind="search"]{
   display:grid; justify-items:center; min-block-size:clamp(132px,28vh,218px);
   padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
 }
 @supports (height: 100dvh) {
-  #s-logs .log-empty{
+  #s-logs .log-empty,
+  #s-apppolicy .ap-empty[data-empty-kind="search"]{
     min-block-size:clamp(132px,28dvh,218px);
   }
 }
+#s-nodes .nodes-empty[data-empty-kind="search"] > small,
+#s-apppolicy .ap-empty[data-empty-kind="search"] > small,
 #s-logs .log-empty > small,
 #s-connections .conn-empty-row .stub[data-empty-kind] > small{
   display:block; font-size:11.5px; line-height:1.45; color:hsl(var(--fg-faint));
@@ -862,6 +947,10 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 #s-connections .conn-empty-row .stub[data-empty-kind]{
   display:grid; justify-items:center; min-block-size:126px;
   border:0; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
+}
+#s-apppolicy .ap-empty[data-empty-kind="search"]{
+  border:1px solid color-mix(in srgb,var(--material-edge,hsl(var(--line))) 73%,var(--material-card,hsl(var(--surface))));
+  border-radius:var(--r-md); background:var(--material-card,hsl(var(--surface)));
 }
 #s-connections .conn-empty-row .stub[data-empty-kind] > h4{
   margin:0; font-size:inherit; line-height:1.5; color:hsl(var(--fg));
@@ -1093,130 +1182,49 @@ body:has(.pending-bar.show) #toast-stack{
 #s-nodes.nodes-list-view .nd-card{ border-color:hsl(var(--line)); border-bottom-color:hsl(var(--hair)); box-shadow:none; }
 #s-nodes.nodes-list-view .nd-card:last-child{ border-bottom-color:hsl(var(--hair)); }
 
-/* 能力检测徽章合并成一行（陈先生 2026-07-30：腾一行给连接拓扑）。
- * 原本 AI / 流媒体各占一行、各带一个 `.ul-lbl` 文字标签；现在两组同排、用一个 `·` 分隔。
- * `.ub-grp` 自己也是 flex 且**可换行**：窄窗口下徽章仍要能折行，只是折行发生在组内而不是
- * 把两组拆回两行 —— 否则窄窗口一到就退回改动前的高度，等于没改。
- * `.ub-sep` 用 `flex:none` + 固定横向留白：它是两组之间的视觉界桩，不参与压缩，
- * 被挤没了整行就读成一串来源不明的图标。 */
-.unlock-line .ub-grp{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; min-width:0; }
-/* 分隔符是**画出来的短虚线**，不是字符（陈先生 2026-07-30 第三轮：「移除中间分割 ·，换成一个短虚线」）。
- * 改画法顺带消掉一个跨引擎脆点：`·` 的盒宽取决于字形推进，本机 16px/700 量到 4.56px、
- * 把 stack 里能取到的 sans 全试一遍散布 3.94–6.08px ⇒ 换 WebKit/WebView2 最坏 +1.52px 行宽。
- * 画的线宽是 px 常量，行宽预算里这一项从此**恒定**。
- * `height:0` + `border-top`：让它在 flex 行里只占横向宽度、不参与撑高（撑高会顶到徽章行高度，
- * 而那正是「左列 = 119 + size」这条线性关系的输入）。 */
-/* **竖**虚线，不是横的（陈先生 2026-07-31 真机）：`width:0` + `border-left`。
- * 高度 14px 沿用横线时的长度（他认可的是「短虚线」这个尺度，只是方向错了），且必须
- * **远小于徽章 36px** —— 一旦 ≥36 它就成了行高的驱动者，上面「左列 = 119 + size」那条
- * 线性关系的输入就变了。
- * margin 3px → 10px 不是顺手调的：竖线的盒宽是 0 + 1px 边框 = 1px（横线时它自己占 14px），
- * 只转方向不动 margin 的话两组之间只剩 7px，而**组内图标间距是 9px** —— 分隔符两侧比组内
- * 还窄，读起来就不是分隔而是挤在一起。取 10px 后总横向足迹 1+20=21px，与改前的 14+6=20px
- * 只差 1px，行宽不动。 */
-.unlock-line .ub-sep{ flex:none; width:0; height:14px; padding:0; margin:0 10px;
-  border-left:1px dashed hsl(var(--fg-faint)); align-self:center; user-select:none; }
-
-/* 这一档**只压间距、不再压徽章尺寸**（陈先生 2026-07-30 真机：最小窗口下检测图标偏小，卡片还有高度余量）。
- * 原先这里有一条 `.unlock-line .ub-ico{ width/height:20px }`，前提是「旧 925px 窗口下 `.main` 只有 749px，
- * 26px 的徽章放不下要折成两行」。该前提在当前代码上不成立 —— 上线徽章只有 7 枚、且每枚都取到内联 SVG
- * （无文字回退），逐字量 dist 产物：925×740 下这一行可用 443.33px，26px 档只用掉 334.56px，
- * 单行还富余 108.77px。也就是说那条规则一行都没帮上，纯粹把图标白缩了 30%（20 vs 26）——正是真机看到的「偏小」。
- * 放大基本不吃卡片高度：925 下卡片高度由**右列**（接管方式+分流策略，161.5px）钉死，左列（出口区 86.0 +
- * 分隔线 1.0 + 徽章行 + 两道 16px gap）要涨到徽章 **42.5px** 才追平右列（本行原写 40px，是改动前的
- * 估算，2026-07-30 实测追平点是 42.5px —— 40px 时左列 159 vs 右列 161.5，仍差 2.5px）。
- * 实测常态（已配节点）下 20/26/30/34/40/41 各档的卡片 195.5px、拓扑 383.06px 逐像素相同，
- * 拓扑一个像素都没被挤回去。
- * 唯一例外是**空态**（一个节点都没配，左列换成两颗引导按钮 119.8px，改由左列定高）：卡片 206.75→212.75，
- * 多出的 6px 由拓扑出（`#sankey-stub` 下限 180px，够不着）。
- *（原本这里还写了空态拓扑的绝对值，已删：那是量自某个特定窗口**高度**的值，拓扑高随窗高走，
- * 只有差值可比，绝对值放在这里只会误导。）
- * ⚠️ 本段当初取 26px 为上限的理由「宽窗口 = 原型基线」**已被推翻**，现行值是 32px，
- * 判据与实测表见下方「能力检测徽章 26 → 32px」那一整段。本段只保留间距压缩。
- * 间距压缩（`.ub-grp` gap / `.ub-sep` 留白）保留：那一档本来就更挤，与折不折行无关。
- * 原型 720 那档（禁区文件，20px）保持不动 —— 那是 `.main`≤720 的真·极窄兜底，最小窗口够不到。 */
-@container mainc (max-width:820px){
-  .unlock-line .ub-grp{ gap:7px; }
-  /* 竖线后同步压：这一档组内 gap 压到 7px，分隔符两侧跟着压到 7px，维持「≥ 组内间距」这条关系。 */
-  .unlock-line .ub-sep{ margin:0 7px; }
+/* This row and the divider above both use the left card's content width.
+ * Scale the whole badge budget together only when it would overflow. */
+.unlock-field .unlock-row { container-type:inline-size; min-inline-size:0; }
+.unlock-line {
+  --unlock-tile:36;
+  --unlock-dot:7;
+  --unlock-inner-gap:6;
+  --unlock-gap:9;
+  --unlock-group-gap:9;
+  --unlock-divider-margin:10;
+  --unlock-natural-width:calc(
+    var(--unlock-count) * (var(--unlock-tile) + var(--unlock-dot) + var(--unlock-inner-gap))
+    + max(0, var(--unlock-count) - 2) * var(--unlock-group-gap)
+    + 2 * (var(--unlock-gap) + var(--unlock-divider-margin))
+  );
+  --unlock-unit:1px;
+  --unlock-unit:min(1px, calc(max(0px, 100cqi - 1.25px) / var(--unlock-natural-width)));
+  gap:calc(var(--unlock-gap) * var(--unlock-unit));
+  flex-wrap:nowrap;
 }
-
-/* ══════════ 能力检测徽章 26 → 36px：**有意偏离原型基线**，不是漂移，别改回去 ══════════
- * 依据是陈先生 2026-07-30 真机裁定，**三轮**：
- *   第一轮（原话「现在首页能力检测是单行，所以图标大小应该适当再大一些，避免图标跟卡片下方的
- *   高度与右侧栏显得差距较大」）⇒ 按下面的实测取到量化最优 41px；
- *   第二轮（原话「首页图标可以缩减到 32 的大小」）⇒ 看过真机后按观感回调到 32px；
- *   第三轮（原话「大小从 32 调整到 36」）⇒ **现行值 36px**。
- * 所以下面那套「为什么是 41」的推导仍然有效、也仍然是本段数字的来源，但**最终值由观感裁定**：
- * 41 是「左右列差最小且单行」的解，32/36 是陈先生看过真机之后要的密度。两者不冲突 ——
- * 量化给出可行域，观感在可行域内选点。**别拿下面的 41.53 上限把 36 "修正"回 41。**
- *
- * 36 的账（由下面实测出的线性关系**推导**，非另行测量 —— 关系式本身是逐档量出来的）。
- * 分隔符改画线后行宽公式的常数项变了：原式那一项 `8.56` 是 `·` 的盒宽（字形推进 4.56 +
- * 窄档 padding `0 2px`），画线是 `width:14 + margin 0 2px` = **18**（以下仍记录旧 925×740
- * 量测基准；当前 980px 最小宽下 `.main`=832，不再命中 820px 窄档），⇒ **常数项 152.56 → 162.00**：
- *   左列 = 119 + size ⇒ 155.0，比右列 161.5 **矮 6.5px**（26px 档矮 16.5，32px 档矮 10.5，41px 档矮 1.5）。
- *     即：把 16.5 消掉了 10.0。这是观感与密度的取舍，不是算错。
- *   单行余量 = 443.33 − (7×36 + 162.00) = **29.33px**（32px 档 57.33）。
- *   🔴 **8 枚徽章时单行上限掉到 32px（36 > 32）** ⇒ **36px 挺不住再上线一个服务**，32px 刚好挺得住。
- *     `ENABLED_SERVICE_IDS` 加人时**必须**回来重算：8 枚行宽 = 8×size + 182.00 ≤ 443.33 ⇒ size ≤ 32.67。
- *     届时要么回落 32，要么接受折行（折行代价见下方「代价」段：卡片 195.5→246、拓扑 −50px）。
- *   空态（窄窗口）代价按同一线性关系：卡片 212.75→222.75、拓扑 365.81→355.81（下限 180px 够不着）。
- *   常态卡片/拓扑高仍**逐像素不变**（由右列钉死，只要 size < 42.5 就成立）。
- *
- * ⚠️ 分隔符换成画线后，41px 那档**已不再单行**：7×41 + 162.00 = 449.00 > 443.33。
- *   下方「实测正是这样：41px 用掉 439.56」是**换画线之前**的数（画线比 `·` 宽 18 − 8.56 = +9.44）。
- *   保留那段是因为可行域的推导方法仍然有效，但**上界已从 41.53 收到 40.19**（(443.33−162)/7）。
- * ⚠️ 本段所有 36 档数字都是**按线性关系推导的，没有另测 dist 产物**（不同于 26/41 两档 —— 那两档是
- *   逐字量的）。余量 29.33px 不算宽裕，真机若看到折行，第一嫌疑就是这里某项的实际值与推导不符。
- *
- * 本段取代上一段那句「上限就取 26px」。该段的**原则**仍然成立且本段照办：「窄窗口的图标不该
- * 比宽窗口大」—— 本段不是在窄窗口单独放大，而是**两档一起**抬到 32px。
- * 上一段被重测推翻的两处已**就地改掉**（追平点 40 → 42.5px；空态拓扑的绝对值删除，那是量自某个
- * 特定窗口高度的值，拓扑高随窗高走、只有差值可比，而两轮的差值都是 −6px、完全一致），
- * 所以上下两段现在不冲突，不要再照旧数字去推翻本段。本段数字是旧 925×740 / 1400×900 量测基准；
- * 当前 980×760 只增加横纵向余量，不改变 36px 的观感裁定。
- *
- * 为什么左列会矮：卡片两列由 `.cc-cols` 的 grid 拉平（`align-items:stretch`），所以两列的**盒**高恒等，
- * 目测到的「差距」是两列**内容**高之差 —— 量盒高一辈子看不见它，得逐个子项加起来：
- *   左列 = 出口区 86.0 + 分隔线 1.0 + 徽章行 (= 徽章边长) + 两道 16px gap = 119 + size
- *   右列 = 接管方式 72.75 + 分流策略 72.75 + 一道 16px gap = 161.5（与窗宽无关，两档同值）
- * ⇒ 26px 档左列 145.0，比右列**矮 16.5px**；`size = 42.5` 时两列内容高逐像素相等。
- *
- * 以下是 41 那一轮的完整推导，保留是因为**可行域的上界仍然由它给出**（现行 32 就在这个域里）。
- * 那为什么当时不取 42.5 而取 41：`size` 的上限由**最小窗口的单行**卡住，不是由 42.5 卡住。
- * 925×740（`minWidth/minHeight`，tauri.conf.json:18-21）下 `.main` = 925−148（`.side` 定宽）= 777，
- * 徽章行可用 443.33px，行宽 = 7×(size+13) + 5×7 + 8.56 + 2×9 = 7×size + 152.56
- * （13 = 状态点 7 + `.ub` gap 6；8.56 = `·` 的盒宽）⇒ 单行要求 size ≤ 41.53。
- * 实测正是这样：41px 用掉 439.56（余 3.77px，单行），42px 用掉 446.56 → 折成两行，卡片 195.5→246、
- * 拓扑 383.06→332.56，等于把上一轮省下来的那行又还回去。当时取整数上限 41px：左右列只差 1.5px，
- * 再大一档就得拿「拓扑少 50px」去换那 1.5px，不划算。
- * 换引擎（WebKit / WebView2）的余量核算：**这条已由「分隔符改画线」根治** —— 行宽里原先唯一的
- * 非 px 项是 `·` 的字形推进（本机 16px/700 量到 4.56px，stack 里各 sans 散布 3.94–6.08px ⇒ 最坏
- * +1.52px），现在换成 `width:14px` 的画线，**行宽各项全是 px 常量，跨引擎恒定**。
- * （余量对**徽章枚数**仍然敏感：7 → 8 枚时单行上限掉到 33px，而现行 36px 已经越过它 —— 见段首红字。）
- *
- * 代价（41 那轮逐字量 925×740 与 1400×900 两档 dist 产物；32 的对应值按线性关系推导，见段首）：
- *   常态（已配节点）：卡片高由**右列**钉死 ⇒ 只要 size < 42.5，卡片 195.5px、拓扑 383.06/543.06px
- *     **逐像素不变**，26/32/41 都落在这个区间里；
- *   空态（零节点，左列换成两颗引导按钮 119.75px、改由左列定高）：只在窄窗口有代价 ——
- *     925 下 26→41 是卡片 212.75→227.75、拓扑 365.81→350.81；36 档为 222.75 / 355.81
- *     （`#sankey-stub` 下限 180px，都够不着）；
- *     1400 下两颗按钮并排只占 55.25px，左列仍矮于右列 ⇒ 卡片 195.5、拓扑 543.06，一样不变。
- * padding 保持 3px 不跟着放大：白底内边距不动，图形净宽从 18px（26 档）涨到 30px（36 档，+67%），
- * 「图标显小」问的就是这块净宽，把 padding 一起放大等于把涨幅还掉一半。
- * border-radius 按原型自己的比例走（20→5、26→6，约 size/4.4）⇒ 36 取 8px，否则方块会显得偏方。
- *
- * 下面那条 `≤720` 不是新设计，是**把被自己盖掉的原型值还回去**：原型的极窄兜底
- * （prototype.css:543 / components.css:291，禁区，20px）选择器只有 `.ub-ico`(0,1,0)，
- * 会被上面这条 `.unlock-line .ub-ico`(0,2,0) 无条件盖掉 —— 不复述一遍，`.main`≤720 就会拿到 32px。
- * 用 `max-width:720px` 复述而不是给上面那条加 `min-width` 门：后者在 (720,721) 留一条谁都不命中的缝。
- * 该档在当前 `minWidth:980`（`.main`≥832）下走不到，留着是为了 minWidth 一旦下调它还在。 */
-.unlock-line .ub-ico{ width:36px; height:36px; border-radius:8px; }
-@container mainc (max-width:720px){
-  .unlock-line .ub-ico{ width:20px; height:20px; border-radius:5px; }
+.unlock-line .ub-grp {
+  display:flex; flex:none; flex-wrap:nowrap; align-items:center;
+  gap:calc(var(--unlock-group-gap) * var(--unlock-unit));
 }
-/* ══════════ 能力检测徽章尺寸段 END ══════════ */
+.unlock-line .ub { flex:none; gap:calc(var(--unlock-inner-gap) * var(--unlock-unit)); }
+.unlock-line .ub .dot { flex:none; width:calc(var(--unlock-dot) * var(--unlock-unit)); height:calc(var(--unlock-dot) * var(--unlock-unit)); }
+.unlock-line :is(.ub-ico, .ub-name) { width:calc(var(--unlock-tile) * var(--unlock-unit)); }
+.unlock-line .ub-ico {
+  height:calc(var(--unlock-tile) * var(--unlock-unit)); border-radius:calc(8 * var(--unlock-unit));
+  padding:calc(3 * var(--unlock-unit));
+}
+.unlock-line .ub-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.unlock-line .ub-sep {
+  flex:none; width:0; height:calc(14 * var(--unlock-unit)); padding:0;
+  margin:0 calc(var(--unlock-divider-margin) * var(--unlock-unit));
+  border-left:1px dashed hsl(var(--fg-faint)); align-self:center; user-select:none;
+}
+@container mainc (max-width:820px) {
+  .unlock-line { --unlock-group-gap:7; --unlock-divider-margin:7; }
+}
+@container mainc (max-width:720px) {
+  .unlock-line { --unlock-gap:7; }
+}
 
 /* 应用分流「分类筛选」下拉的最小宽度（与上方 `.node-toolbar .nt-proto/.nh-sort` 同因同治，见该处注释）：
  * Csel 触发器宽度随**当前选中值**的文字自适应，中文下「全部」↔「AI」逐字宽差明显，切分类时控件宽度
@@ -1640,7 +1648,7 @@ body:has(.pending-bar.show) #toast-stack{
   .csel-menu[data-panel-aside]::-webkit-scrollbar { display:initial; }
 }
 .csel-menu[data-panel-aside] > .csel-opt:first-child {
-  position:sticky; top:0; z-index:2; background:var(--material-card);
+  position:sticky; top:0; z-index:2; background-color:inherit;
 }
 .csel-menu .csel-opt[aria-selected=false]:not([aria-disabled=true],.danger).active {
   background-color:var(--menu-option-focus);
@@ -1943,6 +1951,10 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 .set-row-group:last-child{ border-bottom:0; }
 .set-row-group > .set-row{ border-bottom:0; }
 .set-row-group > .set-row-details{ margin:0 0 12px; }
+/* Match the quiet separator already used by the two desktop DNS disclosures. */
+:is(#fold-browser-doh,#fold-fakeip-filter).fld-fold[open] > summary {
+  border-bottom-color:var(--divider-quiet);
+}
 .set-row-section{ margin-top:12px; border-top:1px solid var(--divider-group); }
 .set-row-section > .set-row:last-child{ border-bottom:0; }
 .rule-resource-auto-control{ display:flex; align-items:center; gap:9px; }
@@ -2004,7 +2016,7 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 .tun-details{ border:1px solid hsl(var(--line)); border-radius:var(--r-sm); overflow:hidden; }
 .tun-details > summary{ display:flex; padding:9px 11px; background:hsl(var(--surface-2)/0.5); color:hsl(var(--fg-dim)); }
 .tun-details > summary::before{ flex:none; transform:none; }
-.tun-details[open] > summary{ color:hsl(var(--fg)); border-bottom:1px solid hsl(var(--line)); }
+.tun-details[open] > summary{ color:hsl(var(--fg)); border-bottom:1px solid var(--divider-quiet); }
 .tun-details[open] > summary::before{ transform:rotate(90deg); }
 .tun-details-body{ margin-top:0; padding:11px; }
 
@@ -2267,6 +2279,7 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
   color:hsl(var(--fg)); background:transparent; box-shadow:none;
 }
 .main .floating-actions-panel .ap-toolbar > .seg2 > button.on { color:hsl(var(--flow-hi)); }
+.main .floating-actions-panel .ap-toolbar > .seg2 > button:focus-visible { outline-offset:-2px; }
 .main .floating-actions-panel .ap-toolbar > .seg2 > button > svg { width:17px; height:17px; }
 .ap-dock-commands { display:grid; gap:4px; padding-top:7px; }
 .ap-dock-commands > .btn { min-height:34px; padding:0 8px; font-size:12px; }
@@ -2318,6 +2331,11 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
   min-height: 32px;
   padding-top: 4px;
   padding-bottom: 4px;
+}
+/* Keep desktop dock select focus rings inside their tiles. */
+.main .floating-actions-panel .node-toolbar :where(#node-proto-filter):focus-visible,
+.main .floating-actions-panel .ap-toolbar :where(#ap-cat-filter):focus-visible {
+  outline-offset: -2px;
 }
 /* Opt-in inline glyphs keep the Csel trigger's label and chevron in one flow. */
 .csel-trigger:has(> .csel-leading-icon) {
@@ -2420,7 +2438,8 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .main .floating-actions-panel .connection-page-actions > .btn.confirming,
-.main .floating-actions-panel .log-toolbar .log-tb-actions .btn.confirming {
+.main .floating-actions-panel .log-toolbar .log-tb-actions .btn.confirming,
+.main .floating-actions-panel .resource-dock-actions > .resource-dock-reset.confirming {
   background:var(--material-trigger)!important; color:hsl(var(--err))!important;
 }
 .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:not(.on,.confirming) {
@@ -2463,6 +2482,11 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
   box-sizing:border-box; padding:0; border:0;
   background:var(--material-trigger); border-radius:var(--r-sm);
   box-shadow:inset 0 0 0 1px var(--material-edge);
+}
+/* The desktop Closed dock buttons use the same inset keyboard ring as the P140 dock. */
+.main .floating-actions-panel .connection-page-actions[data-connection-view="closed"] > .btn:focus-visible,
+.main .floating-actions-panel .connection-page-actions[data-connection-view="closed"] > .list-pager-actions-icons > .btn:focus-visible {
+  outline-offset:-2px;
 }
 .main .floating-actions-panel .list-pager-actions-icons > .btn:disabled {
   background:var(--material-card); color:hsl(var(--fg-disabled)); opacity:1;
@@ -2610,6 +2634,17 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 #s-dns-rules :is(.policy-default-policy,.dns-resource-card) {
   border-color:var(--card-surface-edge); border-radius:var(--r-md);
 }
+.network-profile-screen > .network-profile-empty {
+  display:grid; justify-items:center;
+  min-block-size:clamp(132px,28vh,218px); padding:15px 12px;
+  border:1px solid var(--card-surface-edge); border-radius:var(--r-md);
+  background:var(--material-card); color:hsl(var(--fg-dim)); box-shadow:none;
+}
+@supports (height: 100dvh) {
+  .network-profile-screen > .network-profile-empty {
+    min-block-size:clamp(132px,28dvh,218px);
+  }
+}
 .network-profile-screen .dns-resource-card {
   border-color:var(--desktop-card-edge); border-radius:var(--r);
   box-shadow:var(--desktop-card-shadow);
@@ -2630,7 +2665,8 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
   background:transparent; box-shadow:none; margin:0;
 }
 #s-dns-rules .dns-rule-context > .dns-system-rules > summary { padding-inline:0; background:transparent; }
-#s-dns-rules .dns-rule-context .fld-fold-body { padding:0; border:0; background:transparent; }
+#s-dns-rules .dns-rule-context > .dns-system-rules[open] > summary { border-bottom-color:var(--divider-quiet); }
+#s-dns-rules .dns-rule-context > .dns-system-rules > .fld-fold-body { padding:0; border:0; background:transparent; }
 #s-dns-rules .dns-rule-context .dns-system-fakeip {
   padding:0; border:0; border-radius:0; background:transparent; box-shadow:none;
 }
@@ -2735,8 +2771,15 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
   border:1px solid transparent; font-size:12px; gap:var(--sp-2);
 }
 .main .floating-actions-panel .resource-dock-actions > button > span { min-width:0; overflow-wrap:anywhere; }
+.main .floating-actions-panel .resource-dock-actions > button > svg { flex:none; }
+.main .floating-actions-panel .resource-dock-actions > :is(.resource-dock-download,.resource-dock-update,.resource-dock-reset:not(.confirming)) { gap:var(--sp-1); }
 .main .floating-actions-panel .resource-dock-actions > .resource-dock-download { font-weight:660; }
 .main .floating-actions-panel .resource-dock-actions > .resource-dock-reset:not(:disabled) { color:hsl(var(--err)); }
+@media (hover:hover) {
+  .main .floating-actions-panel .resource-dock-actions > .resource-dock-reset.confirming:hover {
+    background:hsl(var(--surface-2))!important;
+  }
+}
 
 /* Resource catalogue: independently packed filter shelf and type cards. */
 #s-resources .resource-source-shelf,

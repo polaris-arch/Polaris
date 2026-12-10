@@ -148,13 +148,20 @@ export function MobileSettingsScreen(): ReactElement {
   const twoPane = useContext(SettingsLayoutContext);
   const { page, setPage, pageLayer } = useSettingsStack(twoPane);
   const layoutRef = useRef<HTMLDivElement>(null);
-  const categoryOrigin = useRef<{ page: MobileSettingsPageId; compactTop?: number } | null>(null);
+  const categoryOrigin = useRef<{ page: MobileSettingsPageId; compactTop?: number; fallback?: true } | null>(null);
   const openPage = (next: MobileSettingsPageId): void => {
     const scroll = layoutRef.current?.closest<HTMLElement>('.m-scroll');
     // A split detail may become a compact stack. Save its category as well,
     // but never apply the split pane's scroll to the compact catalogue.
     categoryOrigin.current = { page: next, compactTop: twoPane ? undefined : scroll?.scrollTop };
     setPage(next);
+  };
+  const returnToCategories = (): void => {
+    // The Update shortcut can deep-link here without a mounted category trigger.
+    if (page === 'update' && categoryOrigin.current === null) {
+      categoryOrigin.current = { page, fallback: true };
+    }
+    setPage(null);
   };
   useLayoutEffect(() => {
     const layout = layoutRef.current;
@@ -174,7 +181,13 @@ export function MobileSettingsScreen(): ReactElement {
     const origin = categoryOrigin.current;
     if (!origin) return;
     categoryOrigin.current = null;
-    layout.querySelector<HTMLElement>(`.ms-categories [data-push="${origin.page}"]`)?.focus({ preventScroll: true });
+    const category = layout.querySelector<HTMLButtonElement>(`.ms-categories [data-push="${origin.page}"]`);
+    if (!origin.fallback || (
+      document.activeElement === document.body && category && !category.disabled &&
+      !category.closest('[hidden], [inert], [aria-hidden="true"]') && category.getClientRects().length > 0
+    )) {
+      category?.focus({ preventScroll: true });
+    }
     if (origin.compactTop !== undefined) scroll?.scrollTo({ top: origin.compactTop, behavior: 'instant' });
   }, [page]);
   const { config, loading, error, update, reload } = useConfig();
@@ -267,7 +280,7 @@ export function MobileSettingsScreen(): ReactElement {
             backLabel={t('mobileSettings.back')}
             pageLayer={pageLayer}
             pageId={page ?? undefined}
-            onBack={twoPane || page === null ? undefined : () => setPage(null)}
+            onBack={twoPane || page === null ? undefined : returnToCategories}
           />
           {page !== null && noticeBlock}
           <div className="ms-flow">{page !== null && body}</div>

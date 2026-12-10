@@ -381,7 +381,12 @@ export function MobileShell({
       const splitGap = parseFloat(rootStyle.getPropertyValue('--sp-6')) || 24;
       let split = width >= (relaxedDuo ? 32 * font + splitGap : 42 * font);
       page.toggleAttribute('data-settings-duo-flat', relaxedDuo && split);
-      for (const property of ['--settings-fold-columns', '--settings-fold-gap', '--settings-fold-offset', '--settings-fold-width']) page.style.removeProperty(property);
+      const foldStyle = {
+        '--settings-fold-columns': '',
+        '--settings-fold-gap': '',
+        '--settings-fold-offset': '',
+        '--settings-fold-width': '',
+      };
       if (root.dataset.foldPosture === 'book') {
         const { start, end } = bookEdges(rootStyle);
         if (Number.isFinite(start) && Number.isFinite(end)) {
@@ -390,8 +395,8 @@ export function MobileShell({
           const after = width - afterStart;
           split = before >= 12 * font && after >= 20 * font;
           if (split) {
-            page.style.setProperty('--settings-fold-columns', root.dir === 'rtl' ? `minmax(0, 1fr) ${before}px` : `${before}px minmax(0, 1fr)`);
-            page.style.setProperty('--settings-fold-gap', `${afterStart - before}px`);
+            foldStyle['--settings-fold-columns'] = root.dir === 'rtl' ? `minmax(0, 1fr) ${before}px` : `${before}px minmax(0, 1fr)`;
+            foldStyle['--settings-fold-gap'] = `${afterStart - before}px`;
           } else {
             // A single pane uses the current page bounds rather than a hypothetical rail.
             const compactLeft = rect.left + parseFloat(style.paddingLeft);
@@ -399,10 +404,17 @@ export function MobileShell({
             const compactBefore = Math.max(0, Math.min(compactWidth, start - compactLeft - 8));
             const compactAfterStart = Math.max(0, Math.min(compactWidth, end - compactLeft + 8));
             const compactAfter = compactWidth - compactAfterStart;
-            page.style.setProperty('--settings-fold-offset', `${compactAfter > compactBefore ? compactAfterStart : 0}px`);
-            page.style.setProperty('--settings-fold-width', `${Math.max(compactBefore, compactAfter)}px`);
+            foldStyle['--settings-fold-offset'] = `${compactAfter > compactBefore ? compactAfterStart : 0}px`;
+            foldStyle['--settings-fold-width'] = `${Math.max(compactBefore, compactAfter)}px`;
           }
         }
+      }
+      // Keep the current panes in place until all geometry reads finish.
+      // Reading with temporary fallback columns can clamp the detail scroll.
+      for (const [property, value] of Object.entries(foldStyle)) {
+        if (page.style.getPropertyValue(property) === value) continue;
+        if (value) page.style.setProperty(property, value);
+        else page.style.removeProperty(property);
       }
       setTwoPaneSettings(split);
     };
@@ -450,6 +462,9 @@ export function MobileShell({
   const [actionDock, setActionDock] = useState<HTMLDivElement | null>(null);
   const [canDockActions, setCanDockActions] = useState(false);
   const nodeSearchScreen = active === 'nodes';
+  const rulesScreen = active === 'rules';
+  const connectionsScreen = active === 'connections';
+  const settingsCatalogue = active === 'settings' && pushedPage === null && !twoPaneSettings;
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const dock = actionDock?.parentElement;
@@ -457,6 +472,8 @@ export function MobileShell({
     const tabs = nav?.querySelector<HTMLElement>('.m-nav-tabs');
     const scroll = scrollRef.current;
     const page = pageRef.current;
+    const rulesView = rulesScreen ? page?.querySelector<HTMLElement>('.mr-screen[data-rules-view]') : null;
+    const connectionsView = connectionsScreen ? page?.querySelector('[data-conn-scope="mobile-connections"]') : null;
     if (!viewport || !actionDock || !dock || !nav || !tabs || !navigationVisible) return;
     const root = document.documentElement;
     let raf = 0;
@@ -500,6 +517,10 @@ export function MobileShell({
         if (shell.style.getPropertyValue(property) !== value) shell.style.setProperty(property, value);
       }
     };
+    const clearSettingsBackInset = (): void => {
+      page?.removeAttribute('data-settings-side-back');
+      page?.style.removeProperty('--m-settings-back-content-inset');
+    };
     const measure = () => {
       raf = 0;
       const keyboard = Boolean(window.visualViewport && root.clientHeight - window.visualViewport.height > 128);
@@ -537,6 +558,27 @@ export function MobileShell({
         !side && !posture && box.height > box.width && box.width >= 37.5 * parseFloat(style.fontSize));
       dock.toggleAttribute('data-action-compact-bottom', compactBottom);
       dock.toggleAttribute('data-action-lower-dock', lowerDock);
+      // Inset and accessibility labels can grow or lift the real capsule
+      // independently of --nav-h. Anchor the Web companion to its center; UIKit owns its own row.
+      const webNavCenter = '--m-web-nav-center-from-end';
+      const webNavHeight = '--m-web-nav-height';
+      const webBottomDock = webOs === 'android' || (webOs === 'ios' && !root.hasAttribute('data-ios-native-bar'));
+      if (webBottomDock && !side && (!posture || lowerDock)) {
+        const capsule = nav.getBoundingClientRect();
+        // The iOS dock is display:contents; its absolute child resolves
+        // against the surrounding shell rather than the empty dock box.
+        const anchorBox = getComputedStyle(dock).display === 'contents' ? dock.parentElement ?? dock : dock;
+        const dockEnd = anchorBox.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(anchorBox).borderBottomWidth) || 0);
+        const write = (name: string, px: number) => {
+          const value = `${px}px`;
+          if (actionDock.style.getPropertyValue(name) !== value) actionDock.style.setProperty(name, value);
+        };
+        write(webNavCenter, dockEnd - capsule.top - capsule.height / 2);
+        write(webNavHeight, capsule.height);
+      } else {
+        actionDock.style.removeProperty(webNavCenter);
+        actionDock.style.removeProperty(webNavHeight);
+      }
       let reveal = 0;
       // A filtered empty result can scroll above the dock without moving the
       // dock, transferring focus or scrolling on the person's behalf.
@@ -568,6 +610,8 @@ export function MobileShell({
         scroll.toggleAttribute('data-node-search-reveal', true);
       } else clearNodeSearchReveal();
       if (lowerDock) {
+        clearSettingsBackInset();
+        dock.removeAttribute('data-action-rail-tight');
         dock.style.setProperty('--m-action-lower-height', `${lowerHeight}px`);
         setCanDockActions(true);
         paint();
@@ -586,20 +630,120 @@ export function MobileShell({
         dock.setAttribute('data-action-rail-low', '');
         dock.removeAttribute('data-action-rail-compact');
         dock.removeAttribute('data-action-rail-short');
+        dock.removeAttribute('data-action-rail-tight');
         const regularSize = Math.max(tap, Math.round(tabs.getBoundingClientRect().width));
         const compact = androidRail && tabs.scrollHeight + tabs.offsetHeight - tabs.clientHeight > bottom - top - regularSize - gap;
         // All five destinations stay visible. Tight windows use the existing
         // compact hit size and smaller visual gaps, never a scrolling rail.
         dock.toggleAttribute('data-action-rail-compact', compact);
         const compactHeight = tabs.scrollHeight + tabs.offsetHeight - tabs.clientHeight;
-        // Translated labels can still make a compact rail taller than its
-        // visible pane. Drop unused launcher headroom and cap labels to one line.
-        dock.toggleAttribute('data-action-rail-short', androidRail && compact && compactHeight > bottom - top);
+        // App Policy and Connections have existing in-page command owners.
+        // The Settings catalogue has no action; a pushed page retains Back.
+        const ordinaryAndroidRail = androidRail && !posture && !root.hasAttribute('data-android-multi-window');
+        const compactSize = Math.round(tabs.getBoundingClientRect().width);
+        const connectionsSegment = connectionsView?.querySelector(':scope > .mc-body[data-segment]')?.getAttribute('data-segment');
+        const connectionsOverview = connectionsSegment === 'overview';
+        const connectionsInline = connectionsSegment === 'active' || connectionsSegment === 'closed' || connectionsSegment === 'logs';
+        const shortCompanionSlot = ordinaryAndroidRail && compact && compactHeight + compactSize + gap > bottom - top;
+        const rulesSegment = rulesView?.dataset.rulesView;
+        const dnsSegment = rulesView?.dataset.dnsView;
+        const rulesInlineActions = rulesSegment === 'resources' ||
+          (rulesSegment === 'dns' && (dnsSegment === 'servers' || dnsSegment === 'groups'));
+        const hasInlineActions = rulesInlineActions || connectionsInline;
+        // A compact capsule can clip before the companion slot itself fails.
+        const clippedInlineRail = ordinaryAndroidRail && compact && hasInlineActions &&
+          tabs.scrollHeight > tabs.clientHeight;
+        const releaseActionSpace = clippedInlineRail || (shortCompanionSlot &&
+          (rulesSegment === 'apps' || settingsCatalogue || connectionsOverview || hasInlineActions));
         const roomForRail = width >= 240;
+        const visualLeft = window.visualViewport?.offsetLeft ?? 0;
+        const visualRight = visualLeft + (window.visualViewport?.width ?? root.clientWidth);
+        const insideLeft = Math.max(paneStart + gap, visualLeft + inset('--safe-l'));
+        const insideRight = Math.min(paneEnd - gap, visualRight - inset('--safe-r'));
+        const insideTop = Math.max(top, (window.visualViewport?.offsetTop ?? 0) + inset('--safe-t') + gap);
+        const backSize = inset('--mobile-tap') || tap;
+        const sideBack = shortCompanionSlot && webSettingsBack && !blocked && roomForRail &&
+          insideRight - insideLeft >= backSize && insideTop + backSize <= bottom;
+        // Drop unused launcher headroom if the compact rail exceeds the visible pane.
+        dock.toggleAttribute('data-action-rail-short', releaseActionSpace || sideBack ||
+          (androidRail && compact && compactHeight > bottom - top));
+        const placeAction = (x: number, y: number, size: number): void => {
+          actionDock.style.setProperty('--m-rail-action-x', `${x}px`);
+          actionDock.style.setProperty('--m-rail-action-y', `${y}px`);
+          actionDock.style.setProperty('--m-rail-action-size', `${size}px`);
+        };
+        // Count actual launchers. These registered screen owners can also
+        // regain their portal after a previous tight viewport put them inline.
+        const mountedCompanions = Array.from(actionDock.querySelectorAll('button'))
+          .filter(button => !button.closest('.floating-actions-panel')).length;
+        const noCompanion = settingsCatalogue || connectionsOverview;
+        const registeredCompanion = active === 'home' || nodeSearchScreen || Boolean(rulesSegment) || connectionsInline;
+        const hasCompanion = !noCompanion && !webSettingsBack &&
+          (mountedCompanions === 1 || (mountedCompanions === 0 && registeredCompanion));
+        const tabCount = tabs.querySelectorAll(':scope > .m-nav-item').length;
+        const tightCompanion = hasCompanion && (compactHeight + compactSize + gap > bottom - top || clippedInlineRail);
+        const tightTabsOnly = !hasCompanion && (noCompanion || releaseActionSpace) && compactHeight > bottom - top;
+        if (ordinaryAndroidRail && compact && !blocked && roomForRail && tabCount > 0 &&
+            (tightCompanion || tightTabsOnly)) {
+          const css = getComputedStyle(tabs);
+          const pixels = (value: string) => parseFloat(value) || 0;
+          const capsuleEdges = pixels(css.paddingTop) + pixels(css.paddingBottom) +
+            pixels(css.borderTopWidth) + pixels(css.borderBottomWidth);
+          const tabGap = pixels(css.rowGap) * (tabCount - 1);
+          const actionCount = tightCompanion ? 1 : 0;
+          const rows = tabCount + actionCount;
+          const usable = bottom - top - capsuleEdges - tabGap - actionCount * gap;
+          const companionIcon = pixels(css.getPropertyValue('--m-rail-companion-icon'));
+          // Keep the established small-window touch floor independent of visual glyph size.
+          const minRow = 32;
+          const height = Math.min(backSize, Math.floor(usable / rows));
+          if (height > 0 && height >= minRow && (height < backSize || tightCompanion)) {
+            dock.dataset.actionRailTight = tightCompanion ? 'companion' : 'tabs';
+            dock.style.setProperty('--m-rail-tight-height', `${height}px`);
+            dock.style.setProperty('--m-rail-tight-width', `${backSize}px`);
+            dock.style.setProperty('--m-rail-tight-companion-icon', `${companionIcon * Math.max(0.75, height / backSize)}px`);
+            dock.toggleAttribute('data-action-rail-short', true);
+            clearSettingsBackInset();
+            setCanDockActions(tightCompanion);
+            if (tightCompanion) {
+              const capsule = tabs.getBoundingClientRect();
+              const y = capsule.top - height - gap;
+              const x = capsule.left + (capsule.width - backSize) / 2;
+              placeAction(x, y, height);
+              const panel = actionDock.querySelector<HTMLElement>('.floating-actions-panel[data-expanded="true"]');
+              const upper = panel ? placeUpperRailPopup(y + height / 2, top, bottom,
+                panel.scrollHeight + panel.offsetHeight - panel.clientHeight) : null;
+              const panelBottom = Math.min(bottom, y + height * 0.5 + 46);
+              actionDock.toggleAttribute('data-rail-panel-anchor', upper !== null);
+              actionDock.style.setProperty('--m-rail-panel-width', `${Math.min(300, width - 2 * gap)}px`);
+              actionDock.style.setProperty('--m-rail-panel-offset', `${upper ? upper.y - y : y + height - panelBottom}px`);
+              actionDock.style.setProperty('--m-rail-panel-gap', `${gap}px`);
+              actionDock.style.setProperty('--m-rail-panel-height', `${upper?.maxHeight ?? Math.max(0, Math.min(350, panelBottom - top))}px`);
+            }
+            paint();
+            return;
+          }
+        }
+        if (sideBack) {
+          // Keep the existing Web Back portal. Only its anchor moves inward,
+          // leaving the bottom-packed five destinations their full height.
+          const left = side === 'left';
+          const actionX = left ? insideLeft : insideRight - backSize;
+          const edgeInset = left ? actionX + backSize + gap - box.left : box.right - actionX + gap;
+          if (page) {
+            page.dataset.settingsSideBack = side;
+            page.style.setProperty('--m-settings-back-content-inset', `${edgeInset}px`);
+          }
+          placeAction(actionX, insideTop, backSize);
+          setCanDockActions(true);
+          paint();
+          return;
+        }
+        clearSettingsBackInset();
         const capsule = tabs.getBoundingClientRect();
         const size = Math.round(capsule.width);
         const y = capsule.top - size - gap;
-        const fits = !blocked && roomForRail && y >= top && y + size <= bottom;
+        const fits = !blocked && !releaseActionSpace && roomForRail && y >= top && y + size <= bottom;
         setCanDockActions(fits);
         paint();
         if (!fits || actionDock.childElementCount === 0) return;
@@ -612,19 +756,19 @@ export function MobileShell({
           ? placeUpperRailPopup(y + size / 2, top, bottom, panel.scrollHeight + panel.offsetHeight - panel.clientHeight)
           : null;
         actionDock.toggleAttribute('data-rail-panel-anchor', upper !== null);
-        actionDock.style.setProperty('--m-rail-action-x', `${x}px`);
-        actionDock.style.setProperty('--m-rail-action-y', `${y}px`);
-        actionDock.style.setProperty('--m-rail-action-size', `${size}px`);
+        placeAction(x, y, size);
         actionDock.style.setProperty('--m-rail-panel-offset', `${upper ? upper.y - y : y + size - panelBottom}px`);
         actionDock.style.setProperty('--m-rail-panel-gap', `${gap}px`);
         actionDock.style.setProperty('--m-rail-panel-height', `${upper?.maxHeight ?? Math.max(0, Math.min(350, panelBottom - top))}px`);
         return;
       }
+      clearSettingsBackInset();
       actionDock.removeAttribute('data-rail-panel-anchor');
       dock.removeAttribute('data-action-rail-low');
       dock.removeAttribute('data-action-rail-layout');
       dock.removeAttribute('data-action-rail-short');
       dock.removeAttribute('data-action-rail-compact');
+      dock.removeAttribute('data-action-rail-tight');
       const horizontalWidth = box.width - inset('--safe-l') - inset('--safe-r');
       const mobileTap = inset('--mobile-tap') || 44;
       // Five destinations plus one action; if edge insets leave too little
@@ -642,9 +786,11 @@ export function MobileShell({
     observer.observe(nav);
     observer.observe(tabs);
     const layout = new MutationObserver(schedule);
-    layout.observe(root, { attributes: true, attributeFilter: ['data-mobile-navigation-rail', 'data-fold-posture', 'data-android-multi-window', 'data-theme', 'style'] });
+    layout.observe(root, { attributes: true, attributeFilter: ['data-mobile-navigation-rail', 'data-fold-posture', 'data-android-multi-window', 'data-ios-native-bar', 'data-theme', 'style'] });
     layout.observe(actionDock, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-expanded', 'aria-expanded'] });
     if (nodeSearchScreen && page) layout.observe(page, { childList: true, subtree: true });
+    if (rulesView) layout.observe(rulesView, { attributes: true, attributeFilter: ['data-rules-view', 'data-dns-view'] });
+    if (connectionsView) layout.observe(connectionsView, { childList: true });
     const pendingSlot = dock.querySelector('.m-pending-slot');
     if (pendingSlot) layout.observe(pendingSlot, { childList: true });
     window.visualViewport?.addEventListener('resize', schedule);
@@ -654,10 +800,12 @@ export function MobileShell({
       layout.disconnect();
       clearClosePaint();
       clearNodeSearchReveal();
+      clearSettingsBackInset();
       dock.removeAttribute('data-action-ime-occluded');
+      dock.removeAttribute('data-action-rail-tight');
       window.visualViewport?.removeEventListener('resize', schedule);
     };
-  }, [actionDock, navigationVisible, nodeSearchScreen]);
+  }, [actionDock, active, navigationVisible, nodeSearchScreen, rulesScreen, connectionsScreen, settingsCatalogue, webSettingsBack]);
 
   return (
     <SettingsLayoutContext.Provider value={twoPaneSettings}>

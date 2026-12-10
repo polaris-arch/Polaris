@@ -332,13 +332,14 @@ export function ResourcesScreen() {
           <button
             type="button"
             className="btn ghost resource-dock-download"
+            aria-label={t('resources.urlDownload')}
             data-collapse-floating-actions
             onClick={() => openDialog({ kind: 'res-url' })}
           >
             <ResourceDownloadIcon />
-            <span>{t('resources.urlDownload')}</span>
+            <span>{t('resources.download')}</span>
           </button>
-          <button type="button" className="btn ghost sm" data-collapse-floating-actions disabled={updatingAll || updatingIds.size > 0 || loading || error || items.length === 0} onClick={handleUpdateAll}>
+          <button type="button" className="btn ghost sm resource-dock-update" data-collapse-floating-actions disabled={updatingAll || updatingIds.size > 0 || loading || error || items.length === 0} onClick={handleUpdateAll}>
             <svg viewBox="0 0 24 24" width={14} fill="none" stroke="currentColor" strokeWidth={1.8}>
               <path d="M4 4v6h6M20 20v-6h-6" />
               <path d="M4 10a8 8 0 0114-3M20 14a8 8 0 01-14 3" />

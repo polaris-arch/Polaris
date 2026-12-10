@@ -23,6 +23,6 @@ describe('ordinary inline select width', () => {
   it('does not change the existing independent/side popup geometry', () => {
     const trigger = { left: 239, top: 124, bottom: 161, width: 502 };
     expect(computeCselPosition(trigger, 300, vp, 320, form)).toMatchObject({ left: 247, width: 320 });
-    expect(getCselAside({ left: 650, top: 200 }, form)).toMatchObject({ left: 435, top: 200 });
+    expect(getCselAside(650, 250, 200, 120, form)).toMatchObject({ left: 442, top: 250 });
   });
 });

@@ -582,6 +582,60 @@ describe('③ 日志空态有文案（IA 裁定 #5）', () => {
     expect(limited).not.toContain('connections.loading');
     expect(new Set([none, closed, loading, filtered, limited]).size).toBe(5);
   });
+
+  it('only true, loaded connection-list empty states own their existing localized card hints', () => {
+    const base: Partial<ConnectionsViewProps> = { segment: 'active', rows: [] };
+    const plain = render({ ...base, search: '  ' });
+    expect(plain).toContain('class="mc-empty" data-empty-kind="active" data-list-empty="1"');
+    expect(plain).toContain('<small>connections.emptyActiveHint</small>');
+    const closed = render({ segment: 'closed', rows: [] });
+    expect(closed).toContain('class="mc-empty" data-empty-kind="closed" data-list-empty="1"');
+    expect(closed).toContain('<small>connections.emptyClosedHint</small>');
+    expect(closed).not.toContain('connections.emptyActiveHint');
+    expect(plain).not.toContain('connections.emptyClosedHint');
+    const noTrueEmpty = [
+      render({ ...base, listStatus: 'loading' }),
+      render({ ...base, listStatus: 'tooLarge' }),
+      render({ ...base, privacy: true }),
+      render({ ...base, search: 'miss' }),
+      render({ ...base, exactRule: { key: 'my-rule', label: 'My rule' } }),
+      render({ ...base, listTotal: 1, rows: [row('a')] }),
+      render({ segment: 'closed', rows: [], search: 'miss' }),
+      render({ segment: 'closed', rows: [], privacy: true }),
+      render({ segment: 'closed', rows: [], listStatus: 'loading' }),
+      render({ segment: 'closed', rows: [row('closed-row')], listTotal: 1 }),
+      render({ segment: 'logs', logRows: [] }),
+    ];
+    for (const html of noTrueEmpty) {
+      expect(html).not.toContain('data-empty-kind="active"');
+      expect(html).not.toContain('connections.emptyActiveHint');
+      expect(html).not.toContain('data-empty-kind="closed"');
+      expect(html).not.toContain('connections.emptyClosedHint');
+    }
+  });
+
+  it('only settled actual Active or Closed searches own the localized search miss card', () => {
+    for (const segment of ['active', 'closed'] as const) {
+      const empty = { segment, listTotal: 0, search: ' nope ' };
+      const missed = render({ ...empty, rows: [] });
+      expect(missed).toContain('class="mc-empty" data-empty-kind="search" data-list-empty="1"');
+      expect(missed).toContain('connections.noMatch<small>connections.emptySearchHint</small>');
+      expect(missed).not.toContain('connections.emptyActiveHint');
+      expect(missed).not.toContain('connections.emptyClosedHint');
+      const excluded = [
+        render({ ...empty, rows: [], listStatus: 'loading' }),
+        render({ ...empty, rows: [], listStatus: 'tooLarge' }),
+        render({ ...empty, rows: [], privacy: true }),
+        render({ ...empty, rows: [], search: '  ', exactRule: { key: 'rule', label: 'Rule' } }),
+        render({ ...empty, rows: [row('found')], listTotal: 1 }),
+      ];
+      for (const html of excluded) {
+        expect(html).not.toContain('data-empty-kind="search"');
+        expect(html).not.toContain('connections.emptySearchHint');
+      }
+    }
+    expect(render({ segment: 'logs', search: 'none' })).not.toContain('connections.emptySearchHint');
+  });
 });
 
 describe('④ IA §2.3：四个破坏性/控制动作进 header overflow，不摆成一行工具栏', () => {

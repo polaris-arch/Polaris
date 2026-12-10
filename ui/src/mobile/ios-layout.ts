@@ -1,3 +1,4 @@
+import { isIosInnerFlatPortrait } from './ios-inner-portrait';
 /** UIKit regions use physical WebView points. These helpers never partition the scroll/list DOM. */
 export interface LayoutRect { x: number; y: number; width: number; height: number }
 export interface ReservedRegion extends LayoutRect {
@@ -169,10 +170,27 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
   const converted = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
   const regions = android ? converted.filter((r) => [r.x, r.y, right(r), bottom(r)].every(finite)) : converted;
   const divisions = regions.filter((r) => r.kind === 'division');
-  const division = divisions[0];
   const isHorizontal = (region: ReservedRegion) => region.orientation === 'horizontal' ||
     (region.orientation !== 'vertical' && region.width > region.height);
   const factor = value ? root.clientWidth / value.width / viewport.scale : 0;
+  const hasHorizontal = divisions.some(isHorizontal);
+  const hasVertical = divisions.some(region => !isHorizontal(region));
+  const mixed = android && hasHorizontal && hasVertical;
+  // Mixed Android regions reuse tabletop: select a horizontal split only
+  // when it separates two panes, independently of the native report order.
+  const tabletopLimit = viewport.y + (value?.height ?? 0) * factor;
+  const tabletopPrimary = mixed
+    ? divisions.filter(region => isHorizontal(region) && region.y > viewport.y && bottom(region) < tabletopLimit)
+        .sort((a, b) => a.y - b.y || b.height - a.height)[0]
+    : undefined;
+  // Android book navigation sits on the left. Select its nearest division
+  // from geometry, not from the order of the reported features.
+  const bookLimit = viewport.x + (value?.width ?? 0) * factor;
+  const bookPrimary = android && divisions.length > 1 && hasVertical
+    ? divisions.filter(region => !isHorizontal(region) && region.x > viewport.x && right(region) < bookLimit)
+        .sort((a, b) => a.x - b.x || b.width - a.width)[0]
+    : undefined;
+  const division = tabletopPrimary ?? bookPrimary ?? (mixed ? undefined : divisions[0]);
   const horizontal = division && isHorizontal(division);
   const flatHinge = horizontal && division?.isFlatHinge === true;
   const origin = horizontal ? viewport.y : viewport.x;
@@ -567,7 +585,9 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
       width: visual?.width ?? window.innerWidth,
       height: Math.max(0, Math.min(visual?.height ?? window.innerHeight, Number.isFinite(nativeBottom) ? nativeBottom / scale : Infinity)), scale };
     const regions = value ? iosRegionsInCss(value, root.clientWidth, viewport) : [];
-    const bookHinge = root.dataset.foldPosture === 'book' ? regions.find((region) => region.kind === 'division') : undefined;
+    const bookHinge = root.dataset.foldPosture === 'book'
+      ? regions.find(region => region.kind === 'division' && (ios || region.orientation === 'vertical'))
+      : undefined;
     const nativeBar = ios ? placeNativeBar(root, value, rail, viewport, regions) : null;
     if (ios) setNativeBarCss(root, nativeBar);
     let railSheetPane: LayoutRect | null = null;
@@ -608,7 +628,10 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     // Restore baseline in this coalesced frame before measuring; no intermediate state is painted.
     for (const el of tracked) clear(el);
     const bottomNav = ios && !rail ? bottomNavAtSafeEdge(root, value, nativeViewport?.height, viewport, regions) : null;
-    if (ios) root.toggleAttribute('data-ios-bottom-nav-edge', bottomNav !== null);
+    if (ios) {
+      root.toggleAttribute('data-ios-bottom-nav-edge', bottomNav !== null);
+      root.toggleAttribute('data-ios-inner-flat-portrait', isIosInnerFlatPortrait());
+    }
     let changed = false;
     const appliedBounds = new Map<HTMLElement, LayoutRect>();
     const order = (el: HTMLElement): number => el.matches('.m-nav') ? 0 : el.matches('.m-pending-slot') ? 1 : 2;
@@ -807,7 +830,10 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     applyNativeFoldLayout(null);
     if (ios) setNativeBarCss(root, null);
     delete root.dataset.mobileNavigationRail;
-    if (ios) root.removeAttribute('data-ios-bottom-nav-edge');
+    if (ios) {
+      root.removeAttribute('data-ios-bottom-nav-edge');
+      root.removeAttribute('data-ios-inner-flat-portrait');
+    }
     else root.removeAttribute('data-android-multi-window');
   };
 }

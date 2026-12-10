@@ -46,7 +46,7 @@ import { inboundExcludeIdentity, bypassEntryIdentity, isValidMobileBypassEntry, 
  *  ✘ **三平台机制说明的 `<details>`**：说的是 macOS/Windows/Linux 三家的路由机制，移动端一条都不适用。
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TunModeConfig, UdpNatType } from '@/contracts/types';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
@@ -120,6 +120,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
 
   const [mtu, setMtu] = useState(tun.mtu === undefined ? '' : String(tun.mtu));
   const [mtuInvalid, setMtuInvalid] = useState(false);
+  const mtuErrorId = useId();
   useEffect(() => {
     setMtu(tun.mtu === undefined ? '' : String(tun.mtu));
     setMtuInvalid(false);
@@ -199,13 +200,14 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
         id="tun-mtu"
         label="MTU"
         descDetails={t('settings.tun.mtuDesc')}
-        problem={mtuInvalid ? t('settings.tun.mtuInvalid', { min: MTU_MIN, max: MTU_MAX }) : undefined}
+        problem={mtuInvalid ? <span id={mtuErrorId} role="alert">{t('settings.tun.mtuInvalid', { min: MTU_MIN, max: MTU_MAX })}</span> : undefined}
         control={
           <MobileTextInput
             mono
             inputMode="numeric"
             value={mtu}
             invalid={mtuInvalid}
+            describedBy={mtuInvalid ? mtuErrorId : undefined}
             ariaLabel="MTU"
             placeholder={t('settings.tun.mtuAutoPlaceholder')}
             onChange={(v) => {

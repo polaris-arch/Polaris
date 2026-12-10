@@ -190,6 +190,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     private var applyingSnapshot = false
     private weak var pageActionNavigation: UINavigationController?
     private var pageActionID: String?
+    private var pageBarItems: [UIBarButtonItem] = []
     private var bottomPageCommand: TabNavigationSnapshot.PageAction.Item?
 
     static func canHost(_ webview: WKWebView) -> Bool {
@@ -432,6 +433,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
                   let command = action.items.first,
                   Self.hasBottomCompanionPosition(for: webview, settingsBack: command.kind == .back) else {
                 removePageAction()
+                callPageAction("clear", id: action.id)
                 return
             }
             placeBottomCompanion(action, command: command)
@@ -439,9 +441,18 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         }
         guard Self.hasPageActionPosition(for: webview, overlayDismiss: action.placement == .overlayDismiss, rtl: action.rtl) else {
             removePageAction()
+            callPageAction("clear", id: action.id)
             return
         }
-        if pageActionID == action.id, pageActionNavigation === navigation { return }
+        if pageActionID == action.id, pageActionNavigation === navigation, pageBarItems.count == action.items.count {
+            for (item, command) in zip(pageBarItems, action.items) {
+                item.title = command.label
+                item.accessibilityLabel = command.label
+                item.accessibilityValue = command.value
+                item.isEnabled = !command.disabled
+            }
+            return
+        }
         removePageAction()
 
         // UIKit lays out the actions in the pane's horizontal or vertical bar.
@@ -469,6 +480,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             navigationItem.trailingItemGroups = [UIBarButtonItemGroup(barButtonItems: Array(trailing), representativeItem: nil)]
         }
         navigation.navigationBar.semanticContentAttribute = action.rtl ? .forceRightToLeft : .forceLeftToRight
+        pageBarItems = items
         pageActionNavigation = navigation
         pageActionID = action.id
         callPageAction("present", id: action.id) { [weak self, weak navigation] accepted in
@@ -549,7 +561,9 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         }
         if settingsBack { return !divisions.contains(where: { $0.intersects(bottomBand) }) }
         if divisions.isEmpty {
-            return traits.horizontalSizeClass == .regular && traits.verticalSizeClass == .regular
+            // The shared safe-width guard above already excludes the compact outer phone.
+            return traits.verticalSizeClass == .regular &&
+                (traits.horizontalSizeClass == .regular || traits.horizontalSizeClass == .compact)
         }
         guard divisions.count == 1, let hinge = divisions.first else { return false }
         return hinge.width > hinge.height && hinge.minX <= start &&
@@ -587,6 +601,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             item.leftBarButtonItem = nil
             item.trailingItemGroups = []
         }
+        pageBarItems.removeAll()
         pageActionNavigation = nil
         if let id = pageActionID {
             pageActionID = nil

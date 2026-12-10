@@ -237,7 +237,7 @@
     "dock": {
       "diagnostics": "Diagnostics",
       "directory": "Folder",
-      "follow": "Follow",
+      "follow": "Auto-Scroll",
       "search": "Search logs"
     },
     "openDir": "Log Folder",
@@ -1826,6 +1826,7 @@
       "matchUnknown": "Cannot confirm the current Wi-Fi network",
       "ssids": "Wi-Fi Names",
       "ssidSummary": "Wi-Fi Names ({{count}}): {{names}}",
+      "wifiOverlap": "“{{ssid}}” is also used by: {{profiles}}",
       "ssidsHint": "Add a Wi-Fi name exactly as it appears on the device. Case and spaces matter. Any one of the names can match.",
       "ssidPh": "e.g. Office Wi-Fi",
       "errSsid": "A Wi-Fi name must be 1–32 bytes",

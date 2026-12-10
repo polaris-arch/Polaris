@@ -19,10 +19,11 @@
  * `SettingsNetwork`。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UserConfig } from '@/contracts/types';
 import { autoStartApi, privacyApi } from '@/ipc/api-client';
+import { useAppStore } from '@/store/app-store';
 import { toast } from '@/lib/error-handler';
 import {
   errorCode,
@@ -83,9 +84,32 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
   // 内联密码编辑器（替代简陋 window.prompt）：editing=展开输入行，pwCurrent/pwDraft/pwRepeat=当前、新、再次输入，
   // pwErr=错误行，saving=提交中。
   const [editing, setEditing] = useState(false);
+  const pwEditor = useRef<HTMLDivElement>(null);
+  const passwordActionId = useId();
+  const privacyToggleId = useId();
+  const dismissedFrom = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (editing || !dismissedFrom.current) return;
+    const trigger = document.getElementById(dismissedFrom.current);
+    dismissedFrom.current = null;
+    if (trigger && !trigger.matches(':disabled, [aria-disabled="true"]')) {
+      trigger.focus({ preventScroll: true });
+    }
+  }, [editing]);
   const [pwDraft, setPwDraft] = useState('');
   const [pwErr, setPwErr] = useState('');
   const [saving, setSaving] = useState(false);
+  const rejectedPasswordField = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (saving) return;
+    const field = rejectedPasswordField.current;
+    rejectedPasswordField.current = null;
+    if (field?.isConnected && pwEditor.current?.contains(field) && !field.disabled
+      && document.activeElement === document.body && document.hasFocus()
+      && !useAppStore.getState().privacyMode && !document.querySelector('dialog[open]')) {
+      field.focus({ preventScroll: true });
+    }
+  }, [saving, pwErr]);
   const [pwCurrent, setPwCurrent] = useState('');
   const [pwRepeat, setPwRepeat] = useState('');
   /** 后端判定的解锁方式，与「有没有密码」一次读齐；只决定开关用什么认证。 */
@@ -95,6 +119,21 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
   /** 等当前密码确认的目标开关值（系统认证不可用时改开关要先校验，R4 / R5）。 */
   const [pendingToggle, setPendingToggle] = useState<boolean | null>(null);
   const [toggleDraft, setToggleDraft] = useState('');
+  const returnToPrivacyToggle = useRef(false);
+  useLayoutEffect(() => {
+    if (pendingToggle !== null || !returnToPrivacyToggle.current) return;
+    returnToPrivacyToggle.current = false;
+    const trigger = document.getElementById(privacyToggleId);
+    if (trigger && !trigger.matches(':disabled, [aria-disabled="true"]')) {
+      trigger.focus({ preventScroll: true });
+    }
+  }, [pendingToggle, privacyToggleId]);
+
+  function dismissToggleChallenge() {
+    returnToPrivacyToggle.current = true;
+    setToggleDraft('');
+    setPendingToggle(null);
+  }
   const [privacyErr, setPrivacyErr] = useState('');
   const [lockErr, setLockErr] = useState('');
   const rows = privacySettingsRows(!!config.autoPrivacyMode, hasPassword, enabling);
@@ -157,6 +196,12 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
     setPwRepeat('');
   }
 
+  function dismissPwEditor() {
+    // The inline editor temporarily replaces its launcher, so restore after commit.
+    dismissedFrom.current = enabling ? privacyToggleId : passwordActionId;
+    closePwEditor();
+  }
+
   /** 认证结局 → 开关行：通过才把开关写成 `next`；方式变了就重读；取消不提示，其余落本行红字。 */
   const settleToggle = (next: boolean) => (outcome: UnlockOutcome): void => {
     if (outcome === 'unlocked') {
@@ -210,16 +255,26 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
       setPwErr(t(local));
       return;
     }
+    const origin = pwEditor.current?.ownerDocument.activeElement;
+    const startedInEditor = pwEditor.current?.contains(origin ?? null);
+    rejectedPasswordField.current = null;
+    const reportPasswordSaveFailure = (message: string) => {
+      if (startedInEditor && origin instanceof HTMLInputElement) rejectedPasswordField.current = origin;
+      setPwErr(message);
+    };
     setSaving(true);
     setPwErr('');
     try {
       const r = await privacyApi.setPassword(clearing ? '' : pwDraft, hasPassword ? pwCurrent : undefined);
       if (!r.success) {
-        setPwErr(t('common.saveFailed'));
+        reportPasswordSaveFailure(t('common.saveFailed'));
         return;
       }
       setHasPassword(!clearing);
       const enable = enabling;
+      if (startedInEditor && (document.activeElement === document.body || pwEditor.current?.contains(document.activeElement))) {
+        dismissedFrom.current = enabling || clearing ? privacyToggleId : passwordActionId;
+      }
       closePwEditor();
       if (!enable) return;
       if (auth?.method === 'system') void submitSystemUnlock(t('privacy.authReasonToggle'), settleToggle(true));
@@ -227,7 +282,7 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
     } catch (e) {
       // 后端拒绝细节不进入密码设置 DOM；日志保留它供导出诊断排查。
       console.error('[SettingsGeneral] save privacy password failed:', e);
-      setPwErr(errorCode(e) === 'PRIVACY_WRONG_PASSWORD' ? t('privacy.wrongPassword') : t('common.saveFailed'));
+      reportPasswordSaveFailure(errorCode(e) === 'PRIVACY_WRONG_PASSWORD' ? t('privacy.wrongPassword') : t('common.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -247,8 +302,11 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
       autoFocus={autoFocus}
       onChange={(e) => onChange(e.currentTarget.value)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') void savePassword();
-        if (e.key === 'Escape') closePwEditor();
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+          e.preventDefault();
+          if (!e.repeat) void savePassword();
+        }
+        if (e.key === 'Escape') dismissPwEditor();
       }}
     />
   );
@@ -324,6 +382,7 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
                 </Button>
               )}
               <Switch
+                id={privacyToggleId}
                 checked={!!config.autoPrivacyMode}
                 disabled={auth === null || hasPassword === null}
                 onChange={togglePrivacy}
@@ -341,14 +400,17 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
                 onChange={(e) => setToggleDraft(e.currentTarget.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') confirmToggle();
-                  if (e.key === 'Escape') setPendingToggle(null);
+                  if (e.key === 'Escape' && !e.nativeEvent.isComposing && !e.defaultPrevented) {
+                    e.preventDefault();
+                    dismissToggleChallenge();
+                  }
                 }}
                 style={{ flex: 1, minWidth: 0 }}
               />
               <Button variant="flow" size="sm" onClick={confirmToggle}>
                 <span>{t('common.confirm')}</span>
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => setPendingToggle(null)}>
+              <Button variant="ghost" size="sm" onClick={dismissToggleChallenge}>
                 <span>{t('common.cancel')}</span>
               </Button>
             </div>
@@ -374,7 +436,7 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
             align={editing ? 'start' : undefined}
           >
             {editing ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 240 }}>
+              <div ref={pwEditor} style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 240 }}>
                 {hasPassword && pwField(pwCurrent, setPwCurrent, 'settings.general.privacyPasswordCurrent', true)}
                 {!rows.clearPassword && pwField(pwDraft, setPwDraft, 'settings.general.privacyPasswordNew', !hasPassword)}
                 {!rows.clearPassword && pwField(pwRepeat, setPwRepeat, 'settings.general.privacyPasswordRepeat')}
@@ -382,7 +444,7 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
                   <Button variant="flow" size="sm" disabled={saving} onClick={() => void savePassword()}>
                     <span>{t(rows.clearPassword ? 'settings.general.privacyPasswordClear' : 'common.save')}</span>
                   </Button>
-                  <Button variant="ghost" size="sm" disabled={saving} onClick={closePwEditor}>
+                  <Button variant="ghost" size="sm" disabled={saving} onClick={dismissPwEditor}>
                     <span>{t('common.cancel')}</span>
                   </Button>
                 </div>
@@ -390,7 +452,8 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
               </div>
             ) : (
               <div style={{ display: 'flex', gap: 6 }}>
-                <Button variant="ghost" size="sm" disabled={hasPassword === null} onClick={openPwEditor}>
+                <Button variant="ghost" size="sm" id={passwordActionId} disabled={hasPassword === null} onClick={openPwEditor}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }}>
                   <span>
                     {rows.clearPassword
                       ? t('settings.general.privacyPasswordClear')

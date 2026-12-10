@@ -116,7 +116,7 @@ const SHOTS = [
   { name: 'nodes', nav: labels.sidebar.server, content: '#s-nodes', actions: true },
   { name: 'rules', nav: labels.sidebar.rules, content: '#s-rules' },
   { name: 'connections', nav: labels.sidebar.connections, content: '#s-connections' },
-  { name: 'settings', nav: labels.sidebar.settings, content: '.settings-phead' },
+  { name: 'settings', nav: labels.sidebar.settings, content: '.screen[data-sec="general"]' },
   { name: 'mobile-home', mobile: true, content: '[data-home-card="unlock-detection"]' },
   { name: 'mobile-nodes', mobile: true, nav: labels.mobileNav.nodes, content: '.mn', actions: true },
   { name: 'mobile-rules', mobile: true, nav: labels.mobileNav.rules, content: '.mr-screen' },

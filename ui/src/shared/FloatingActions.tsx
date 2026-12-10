@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissableLayer } from '@/mobile/back-stack';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +51,7 @@ export function shouldCollapseFloatingActions(event: MouseEvent<HTMLDivElement>)
 }
 
 /** Keeps the original controls and state; only their presentation moves to the shell dock. */
-export function FloatingActions({ children, direct, triggerLabel, triggerIcon, showCollapseIcon = false, onCollapse, suspended = false }: {
+export function FloatingActions({ children, direct, triggerLabel, triggerIcon, showCollapseIcon = false, onCollapse, suspended = false, focusFirstOnOpen = false, triggerRef }: {
   children?: ReactNode;
   direct?: ReactNode;
   triggerLabel?: string;
@@ -60,13 +60,19 @@ export function FloatingActions({ children, direct, triggerLabel, triggerIcon, s
   onCollapse?: () => void;
   /** A child sheet keeps ownership of focus and hit testing until it closes. */
   suspended?: boolean;
+  /** For an explicitly focused menu, move from its launcher into real commands. */
+  focusFirstOnOpen?: boolean;
+  /** An explicit page command outside the dock can return focus without collapsing it. */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const dock = useContext(FloatingActionDock);
   const { t } = useTranslation();
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
+  const internalToggle = useRef<HTMLButtonElement>(null);
+  const toggle = triggerRef ?? internalToggle;
   const [open, setOpen] = useState(false);
+  const focusMenu = useRef(false);
   const expanded = open && dock !== null && !suspended;
   const collapseRef = useRef(onCollapse);
   collapseRef.current = onCollapse;
@@ -79,8 +85,32 @@ export function FloatingActions({ children, direct, triggerLabel, triggerIcon, s
     const launcher = toggle.current;
     launcher?.focus({ preventScroll: true });
     return launcher ?? undefined;
-  }, [collapse]);
+  }, [collapse, toggle]);
   useDismissableLayer(expanded && Boolean(dock?.parentElement?.classList.contains('m-dock')), () => { dismiss(); }, 'top', 'inline');
+
+  useEffect(() => {
+    if (!expanded || !focusMenu.current) return;
+    focusMenu.current = false;
+    let frame = 0;
+    const until = performance.now() + 200;
+    const focusFirst = () => {
+      // Do not steal focus if the person has already moved into a command.
+      if (document.activeElement !== toggle.current && document.activeElement !== document.body) return;
+      const panel = root.current?.querySelector('.floating-actions-panel');
+      if (!panel) return;
+      if (getComputedStyle(panel).visibility !== 'visible') {
+        if (performance.now() < until) frame = requestAnimationFrame(focusFirst);
+        return;
+      }
+      const first = Array.from(panel.querySelectorAll<HTMLButtonElement>(
+        'button:not(:disabled, [tabindex="-1"], [aria-disabled="true"])',
+      )).find(button => button.getClientRects().length && !button.closest('[hidden], [inert]') &&
+        getComputedStyle(button).visibility === 'visible');
+      first?.focus({ preventScroll: true });
+    };
+    frame = requestAnimationFrame(focusFirst);
+    return () => cancelAnimationFrame(frame);
+  }, [expanded, toggle]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -138,7 +168,11 @@ export function FloatingActions({ children, direct, triggerLabel, triggerIcon, s
       dismiss();
     }}>
       <button ref={toggle} type="button" className="floating-actions-trigger" aria-controls={id}
-        aria-expanded={expanded} aria-label={label} data-tip={label} onClick={() => expanded ? dismiss() : setOpen(true)}>
+        aria-expanded={expanded} aria-label={label} data-tip={label} onClick={() => {
+          if (expanded) { dismiss(); return; }
+          focusMenu.current = focusFirstOnOpen;
+          setOpen(true);
+        }}>
         {expanded && showCollapseIcon ? <FloatingActionsCollapseIcon /> : triggerIcon ?? <FloatingActionsMoreIcon />}
       </button>
       <div id={id} className="floating-actions-panel" data-expanded={expanded} inert={!expanded}

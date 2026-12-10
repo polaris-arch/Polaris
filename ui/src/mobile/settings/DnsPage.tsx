@@ -6,7 +6,7 @@
  */
 
 import { dnsSuffixIdentity, isValidListDomain, type ListEntrySource } from '@/domain/list-entries';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DnsConfig, DnsPolicyAction, UserConfig } from '@/contracts/types';
 import type { CselGroup } from '@/components/dialogs/csel-logic';
@@ -115,6 +115,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
   const [domestic, setDomestic] = useState(dns.domesticDns);
   const [timeout, setTimeoutDraft] = useState(dns.dnsTimeoutMs != null ? String(dns.dnsTimeoutMs) : '');
   const [invalid, setInvalid] = useState<{ remote?: boolean; domestic?: boolean; timeout?: boolean }>({});
+  const timeoutErrorId = useId();
   const seeded = useRef({
     remote: dns.foreignDns,
     domestic: dns.domesticDns,
@@ -411,13 +412,14 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
           id="dns-timeout"
           label={t('settings.advanced.dnsTimeout')}
           descDetails={t('settings.advanced.dnsTimeoutDesc')}
-          problem={invalid.timeout ? t('settings.advanced.dnsTimeoutRange') : undefined}
+          problem={invalid.timeout ? <span id={timeoutErrorId} role="alert">{t('settings.advanced.dnsTimeoutRange')}</span> : undefined}
           control={
             <MobileTextInput
               mono
               inputMode="numeric"
               value={timeout}
               invalid={invalid.timeout}
+              describedBy={invalid.timeout ? timeoutErrorId : undefined}
               placeholder={t('settings.advanced.dnsTimeoutPlaceholder')}
               ariaLabel={t('settings.advanced.dnsTimeout')}
               onChange={(v) => {

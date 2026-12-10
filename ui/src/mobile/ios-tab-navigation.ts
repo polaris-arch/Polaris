@@ -5,6 +5,7 @@ import { appApi, type IosPageAction, type IosTabIndicator, type IosSheetBackdrop
 import { subscribeLayers, topDismissableKey } from './back-stack';
 import { DESTINATIONS, type DestinationId } from './destinations';
 import { avoidReserved, intersectsReserved } from './ios-layout';
+import { isIosInnerFlatPortrait } from './ios-inner-portrait';
 
 const INTENT = 'polaris:ios-tab-navigation-intent';
 const UNAVAILABLE = 'polaris:ios-tab-navigation-unavailable';
@@ -55,7 +56,7 @@ function changesPageStack({ type, target, attributeName, oldValue, addedNodes, r
 }
 
 type PageActionKind = IosPageAction['items'][number]['kind'];
-type PageTarget = { slots: HTMLElement[]; buttons: HTMLButtonElement[]; key: string; action: Omit<IosPageAction, 'id'> };
+type PageTarget = { slots: HTMLElement[]; buttons: HTMLButtonElement[]; key: string; pagerOwner?: string; action: Omit<IosPageAction, 'id'> };
 
 function pageActionSlot(selected: DestinationId, layer?: string): HTMLElement | null {
   if (layer) return document.querySelector<HTMLElement>(`[data-ios-page-layer="${CSS.escape(layer)}"]`);
@@ -63,10 +64,11 @@ function pageActionSlot(selected: DestinationId, layer?: string): HTMLElement | 
     ? document.querySelector<HTMLElement>('[data-ios-page-actions]:not([data-ios-page-layer], [data-ios-page-action-part]):has(button[data-ios-page-action])') : null;
 }
 
-function logPagerSlot(group: HTMLElement | null, selected: DestinationId, layer?: string): HTMLElement | null {
-  if (layer || selected !== 'connections' || group?.dataset.iosPageId !== 'logs') return null;
-  return group.closest('[data-conn-scope="mobile-connections"]')?.querySelector<HTMLElement>(
-    '[data-ios-page-actions][data-ios-page-action-part="logs"]',
+function connectionsPagerSlot(group: HTMLElement | null, selected: DestinationId, layer?: string): HTMLElement | null {
+  const segment = group?.dataset.iosPageId;
+  if (layer || selected !== 'connections' || (segment !== 'active' && segment !== 'closed' && segment !== 'logs')) return null;
+  return group?.closest('[data-conn-scope="mobile-connections"]')?.querySelector<HTMLElement>(
+    `[data-ios-page-actions][data-ios-page-action-part="${segment}"]`,
   ) ?? null;
 }
 
@@ -109,10 +111,20 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
     hinge.x <= start && hinge.x + hinge.width >= end && hinge.y > top &&
     bottom - (hinge.y + hinge.height) >= 3 * tap + 8;
   const bottomCompanion = !layer && !sideBar && aspect <= 1 && end - start >= 600 && safeHeight >= tap &&
-    ((regularPane && divisions.length === 0) || lowerTabletop) &&
+    (isIosInnerFlatPortrait() || lowerTabletop) &&
     !regions.some(region => intersectsReserved(bottomBand, region));
-  // The horizontal UIKit companion takes one command; inline log paging stays reachable.
-  const nativePager = bottomCompanion ? null : pager;
+  const sideBarFits = (count: number): boolean => {
+    const height = count * tap;
+    const bar = frame.verticalBarLayout;
+    if (!bar) return safeHeight >= height;
+    const obstacles = bar.statusBar ? [...regions, { ...bar.statusBar, kind: 'occlusion' as const }] : regions;
+    const remaining = avoidReserved(bar.frame, bar.frame, obstacles, { width: tap, height });
+    return remaining !== null && remaining.frame.width >= tap && remaining.frame.height >= height;
+  };
+  // A short rail can own More without also claiming the pager's two controls.
+  // Keep their Web owner until an anchored native popup actually takes them.
+  const compactRail = sideBar && pager && sideBarFits(1) && !sideBarFits(3);
+  const nativePager = bottomCompanion || compactRail ? null : pager;
   const slots = nativePager ? [nativePager, slot] : [slot];
   const buttons: HTMLButtonElement[] = [];
   const items: IosPageAction['items'][number][] = [];
@@ -171,14 +183,7 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
   } else if (settingsCompanion || bottomCompanion) {
     if (items.length !== 1) return;
   } else if (sideBar) {
-    // UIKit's edge distinguishes a real side bar from a horizontal portrait bar.
-    const bar = frame.verticalBarLayout;
-    const height = buttons.length * tap;
-    if (bar) {
-      const obstacles = bar.statusBar ? [...regions, { ...bar.statusBar, kind: 'occlusion' as const }] : regions;
-      const remaining = avoidReserved(bar.frame, bar.frame, obstacles, { width: tap, height });
-      if (!remaining || remaining.frame.width < tap || remaining.frame.height < height) return;
-    } else if (safeHeight < height) return;
+    if (!sideBarFits(buttons.length)) return;
   } else {
     const expanded = regions.some(region => region.kind === 'division') || regularPane;
     // Match the mobile wide-chrome breakpoint in the pane that owns the item.
@@ -197,14 +202,19 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
   const action: Omit<IosPageAction, 'id'> = { items, rtl, ...(overlayDismiss ? { placement: 'overlay-dismiss' } : settingsCompanion || bottomCompanion ? { placement: 'bottom-companion' } : {}) };
   // The same More button deliberately follows the current segment.
   const pageId = selected === 'connections' && !layer && kinds === 'more' ? undefined : slot.dataset.iosPageId;
-  return { slots, buttons, action, key: JSON.stringify([layer, pageId, slot.dataset.iosPageTarget, action]) };
+  const pagerOwner = nativePager ? JSON.stringify([pageId, action.placement, rtl, items.map(item => item.kind)]) : undefined;
+  return { slots, buttons, action, pagerOwner, key: JSON.stringify([layer, pageId, slot.dataset.iosPageTarget, action]) };
+}
+
+function samePageElements(previous: PageTarget, next: PageTarget): boolean {
+  return previous.slots.length === next.slots.length && previous.buttons.length === next.buttons.length &&
+    previous.slots.every((slot, index) => slot === next.slots[index]) &&
+    previous.buttons.every((button, index) => button === next.buttons[index]);
 }
 
 function samePageTarget(previous?: PageTarget, next?: PageTarget): boolean {
   return previous === next || (previous !== undefined && next !== undefined &&
-    previous.key === next.key && previous.slots.length === next.slots.length &&
-    previous.slots.every((slot, index) => slot === next.slots[index]) &&
-    previous.buttons.every((button, index) => button === next.buttons[index]));
+    previous.key === next.key && samePageElements(previous, next));
 }
 
 /** Sample the same canvas, scrim and surface colors the WebView is already painting. */
@@ -279,6 +289,11 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
         setSheetBackdrop(backdrop);
       }
     };
+    let suspendedCommands: HTMLElement | null = null;
+    const releaseSuspendedCommands = (): void => {
+      suspendedCommands?.removeAttribute('data-ios-page-action-suspended');
+      suspendedCommands = null;
+    };
     const readStack = () => {
       const { locked, selected } = context.current;
       const layer = topDismissableKey();
@@ -288,11 +303,17 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       const foremost = locked || (dialogOpen && !group?.closest(DIALOG)) ? null : group;
       return {
         layer, dialogOpen, foremost, obscured: locked || dialogOpen || layer !== undefined, selected, group,
-        pager: logPagerSlot(foremost, selected, layer),
+        pager: connectionsPagerSlot(foremost, selected, layer),
       };
     };
     const clear = (id?: string): void => {
-      if (!covered || (id !== undefined && covered.id !== id)) return;
+      if (id !== undefined && covered?.id !== id) {
+        if (front?.id === id && suspendedCommands && front.target.slots.includes(suspendedCommands)) {
+          releaseSuspendedCommands();
+        }
+        return;
+      }
+      if (!covered) return;
       for (const slot of covered.slots) slot.removeAttribute('data-ios-page-action-native');
       covered = undefined;
     };
@@ -323,7 +344,26 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
         observedGroup = slot;
         observedPager = pagerSlot;
       }
+      const rootCommands = enabled && !context.current.locked && !document.hidden
+        ? pageActionSlot(selected) : null;
+      if (suspendedCommands && (suspendedCommands !== rootCommands ||
+          (!obscured && !target?.slots.includes(suspendedCommands)))) releaseSuspendedCommands();
       if (samePageTarget(front?.target, target)) return;
+      // Keep the same native slots through a page turn. Only their labels,
+      // availability and page value change; a new segment remains a new owner.
+      if (front && target?.pagerOwner && target.pagerOwner === front.target.pagerOwner &&
+          samePageElements(front.target, target)) {
+        front = { id: front.id, target };
+        setAction({ ...target.action, id: front.id });
+        return;
+      }
+      if (obscured && rootCommands?.classList.contains('m-native-commands-bridge') &&
+          covered?.slots.includes(rootCommands) &&
+          rootCommands.querySelector('button[aria-expanded="true"]')) {
+        releaseSuspendedCommands();
+        suspendedCommands = rootCommands;
+        suspendedCommands.setAttribute('data-ios-page-action-suspended', '');
+      }
       clear();
       front = target ? { target, id: String(++serial.current) } : undefined;
       setAction(front && { ...front.target.action, id: front.id });
@@ -341,6 +381,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
         if (!target) return false;
         clear();
         for (const slot of target.slots) slot.setAttribute('data-ios-page-action-native', '');
+        if (suspendedCommands && target.slots.includes(suspendedCommands)) releaseSuspendedCommands();
         covered = { slots: target.slots, id };
         return true;
       },
@@ -371,12 +412,13 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     const offLayers = subscribeLayers(update);
     const offReadiness = subscribeReadiness(update);
     window.addEventListener(UNAVAILABLE, clearOnLoss);
-    function clearOnLoss() { clear(); publishBackdrop(false); }
+    function clearOnLoss() { clear(); releaseSuspendedCommands(); publishBackdrop(false); }
     update();
     return () => {
       if (enabled) delete window.__polarisIosPageAction;
       sync.current = undefined;
       clear();
+      releaseSuspendedCommands();
       cancelAnimationFrame(frame);
       buttonObserver.disconnect();
       directionObserver.disconnect();

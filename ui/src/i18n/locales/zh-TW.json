@@ -237,7 +237,7 @@
     "dock": {
       "diagnostics": "診斷",
       "directory": "目錄",
-      "follow": "跟隨",
+      "follow": "捲動",
       "search": "搜尋記錄"
     },
     "openDir": "記錄目錄",
@@ -1826,6 +1826,7 @@
       "matchUnknown": "暫時無法確認目前的 Wi-Fi",
       "ssids": "Wi-Fi 名稱",
       "ssidSummary": "Wi-Fi 名稱（{{count}} 個）：{{names}}",
+      "wifiOverlap": "Wi-Fi「{{ssid}}」也用於：{{profiles}}",
       "ssidsHint": "依裝置顯示的名稱逐項新增，區分大小寫並保留空格。符合任一名稱即符合場景。",
       "ssidPh": "例如 Office Wi-Fi",
       "errSsid": "Wi-Fi 名稱須為 1–32 位元組",

@@ -442,7 +442,14 @@ export function LogsScreen() {
       if (!exportMenuRef.current?.contains(event.target as Node)) setExportMenuOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setExportMenuOpen(false);
+      if (event.key !== 'Escape') return;
+      const owner = exportMenuRef.current;
+      const focused = owner?.ownerDocument.activeElement;
+      // Closing a focused menu item must return focus to its surviving invoker.
+      if (focused && owner?.querySelector(':scope > .log-export-menu')?.contains(focused)) {
+        owner.querySelector<HTMLButtonElement>(':scope > button[aria-haspopup="menu"]')?.focus({ preventScroll: true });
+      }
+      setExportMenuOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -903,6 +910,7 @@ export function LogsScreen() {
             <div className="log-filter-value">
               <Csel
                 className="log-level-select"
+                matchTriggerWidth
                 value={displayLevel}
                 disabled={diagnosticMode === true || diagnosticBusy}
                 onChange={(value) => { void onLevelChange(value as LogLevel); dismiss?.(); }}
@@ -916,6 +924,7 @@ export function LogsScreen() {
             <span className="log-filter-label">{t('logs.sourceLabel')}</span>
             <Csel
               className="log-source-select"
+              matchTriggerWidth
               value={source}
               onChange={(value) => { setSource(value as LogSource); dismiss?.(); }}
               options={sourceOptions}
@@ -941,7 +950,12 @@ export function LogsScreen() {
                 {runtimeLevelNotice}
               </span>
             )}
-            <div className="log-export" ref={exportMenuRef}>
+            <div className="log-export" ref={exportMenuRef} onKeyDown={(event) => {
+              // One held Escape must not close both the export menu and its dock.
+              if (event.key !== 'Escape' || !event.repeat) return;
+              event.preventDefault();
+              event.stopPropagation();
+            }}>
               <button
                 type="button"
                 className={`btn ghost sm${exportMenuOpen ? ' on' : ''}`}

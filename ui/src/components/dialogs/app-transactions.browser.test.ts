@@ -517,7 +517,7 @@ import '/src/mobile/screens/rules/rules-screen.css';
 import { useAppPresetsStore } from '/src/store/use-app-presets-store';
 import '/src/mobile/nodes/nodes.css';
 import '/src/mobile/connections/connections.css';
-import { systemApi } from '/src/ipc/api-client';
+import { systemApi, autoStartApi, privacyApi } from '/src/ipc/api-client';
 import { useMobileFormStore } from '/src/mobile/forms/form-store';
 import { api } from '/src/ipc';
 import i18n, { i18nReady } from '/src/i18n';
@@ -557,12 +557,29 @@ const [
   mode === 'desktop-lock-overlay' ? import('/src/components/layout/LockOverlay') : { default: undefined },
 ]);
 await i18nReady;
+const SettingsGeneral = mode === 'desktop-settings-general' ? (await import('/src/components/screens/settings/SettingsGeneral')).default : undefined;
 const initialGeneration = Number(new URLSearchParams(location.search).get('generation') ?? '10');
 const test = window.__transactions = { writes: 0, release: null, events: null };
 const config = { servers: [], subscriptions: [], trafficRules: [], dnsRules: [], dnsServers: [], dnsServerGroups: [], proxyMode: 'smart', routeRuleOrder: [], dnsRuleOrder: [],
   defaultFakeIpFilterList: ['captive.apple.com', 'ntp.org'] };
 useAppStore.setState({ config, servers: [], rules: [], dnsRules: [], privacyMode: false, proxyStatus: { running: !new URLSearchParams(location.search).has('disconnected'), mainGeneration: initialGeneration }, loadConfig: async () => {} });
 useStagedConfigStore.setState({ enabled: true, hydrated: true, baseline: config, entries: [], conflict: null, saveStatus: 'idle' });
+if (mode === 'desktop-settings-general') {
+  config.autoPrivacyMode = true;
+  autoStartApi.getStatus = async () => false;
+  privacyApi.hasPassword = async () => true;
+  privacyApi.authMethod = async () => ({method:'password',biometry:null});
+  privacyApi.setPassword = async () => {
+    test.writes++;
+    if (new URLSearchParams(location.search).has('defer-pw-fixture')) {
+      return new Promise(resolve => {
+        const release = (success = true) => { test.releasePassword = undefined; resolve({success}); };
+        test.releasePassword = release;
+      });
+    }
+    return {success:true};
+  };
+}
 api.config.setStagedPending = async () => {};
 api.config.get = async () => config;
 // Same raw-document projection as ConfigManager::identity_conflicts: group only
@@ -1028,8 +1045,9 @@ createRoot(document.getElementById('root')).render(<><DialogHost /><FixtureReady
   {mode === 'connections' && <main className="mobile-root"><MobileConnectionsScreen /></main>}
   {mode === 'desktop-connections' && (withDock ? <DesktopDockFixture><ConnectionsScreen /></DesktopDockFixture> : <ConnectionsScreen />)}
   {mode === 'update-banner' && <AppUpdateBanner />}
-  {mode === 'desktop-logs' && <LogsScreen />}
+  {mode === 'desktop-logs' && (withDock ? <DesktopDockFixture><LogsScreen /></DesktopDockFixture> : <LogsScreen />)}
   {mode === 'desktop-lock-overlay' && <LockOverlay />}
+  {mode === 'desktop-settings-general' && <SettingsGeneral config={config} update={async () => {}} />}
   {mode === 'resources' && <main className="mobile-root"><ResCatalogPanel instanceId={resourceInstance} /></main>}
   {mode === 'mobile-warp' && <main className="mobile-root"><WarpPanel instanceId={meshInstance} edit /></main>}
   {mode === 'mobile-ts' && <main className="mobile-root"><TsSettingsPanel instanceId={meshInstance} serverId="ts" /></main>}
@@ -2027,6 +2045,42 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await page.locator('[data-write-error]').count()).toBeGreaterThan(0);
     await page.close();
   }));
+  it('desktop Ended context menu restores its visible row after wheel dismissal', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 980, height: 760 } });
+    await openFixture(page, origin + '/__transactions?mode=desktop-connections&dock=1');
+    await page.getByRole('tab').nth(2).click();
+    await page.waitForFunction('typeof window.__transactions.closedFrame === "function"');
+    await page.evaluate('window.__transactions.emitClosed(["a", ...Array.from({length: 49}, (_, i) => "row"+i)])');
+    const scroll = page.locator('#conn-scroll');
+    const trigger = scroll.getByRole('button', {name:'a.example', exact:true});
+    await trigger.waitFor();
+    await trigger.press('Shift+F10');
+    const menu = page.locator('.ctx-menu');
+    await menu.waitFor();
+    expect(await menu.evaluate(el => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state:'hidden'});
+    expect(await trigger.evaluate(el => el === document.activeElement)).toBe(true);
+    await trigger.press('Shift+F10');
+    await menu.waitFor();
+    const bounds = await scroll.boundingBox();
+    if (!bounds) throw new Error('missing scroll bounds');
+    await page.mouse.move(bounds.x + bounds.width - 32, bounds.y + bounds.height / 2);
+    await page.mouse.wheel(0, 16);
+    await menu.waitFor({state:'hidden', timeout:3000});
+    const state = await trigger.evaluate(el => {
+      const pane = el.closest('#conn-scroll')!;
+      const rowRect = el.getBoundingClientRect();
+      const paneRect = pane.getBoundingClientRect();
+      return {
+        focused: el === document.activeElement,
+        offset: pane.scrollTop, rowVisible: rowRect.bottom > paneRect.top && rowRect.top < paneRect.bottom
+      };
+    });
+    expect(state.offset).toBeGreaterThan(0);
+    expect(state.rowVisible).toBe(true);
+    expect(state.focused).toBe(true);
+  }));
   it('desktop Ended floating actions keep keyboard focus visible without covering controls', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'en-US', viewport: { width: 980, height: 760 } });
     await openFixture(page, origin + '/__transactions?mode=desktop-connections&dock=1');
@@ -2366,6 +2420,35 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(copied.match(/Retained record 1/g)).toHaveLength(1);
     await page.close();
   }));
+  it('desktop logs holds Escape within one export-menu layer until release', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 980, height: 760 } });
+    await openFixture(page, origin + '/__transactions?mode=desktop-logs&dock');
+    const launcher = page.locator('.floating-actions-trigger');
+    await launcher.click();
+    const exportButton = page.locator('.log-export > button');
+    await exportButton.click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor({ timeout: 1_000 });
+    await page.keyboard.press('Tab');
+    expect(await menu.getByRole('menuitem').first().evaluate(el => el === document.activeElement)).toBe(true);
+
+    await page.keyboard.down('Escape');
+    try {
+      await menu.waitFor({ state: 'detached' });
+      expect(await exportButton.evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await launcher.getAttribute('aria-expanded')).toBe('true');
+
+      await page.keyboard.down('Escape');
+      expect(await launcher.getAttribute('aria-expanded')).toBe('true');
+      expect(await exportButton.evaluate(el => el === document.activeElement)).toBe(true);
+    } finally {
+      await page.keyboard.up('Escape');
+    }
+    await page.keyboard.press('Escape');
+    expect(await launcher.getAttribute('aria-expanded')).toBe('false');
+    expect(await launcher.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.close();
+  }));
   it('desktop logs follows wrapping on resize without moving a paused reader', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'en-US', viewport: {width: 1140, height: 760} });
     await openFixture(page, origin + '/__transactions?mode=desktop-logs');
@@ -2425,6 +2508,108 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.waitForFunction('window.__transactions.toasts.length === 1');
     expect(await page.evaluate('window.__transactions.toasts')).toEqual([{channel: 'error', message: enUS.common.saveFailed}]);
     expect(await level.textContent()).toContain('INFO');
+    await page.close();
+  }));
+  it('Desktop inline Settings General editor maintains keyboard focus after successful update', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale:'en-US', viewport:{width:980,height:760} });
+    await openFixture(page, origin + '/__transactions?mode=desktop-settings-general');
+    const edit = page.getByRole('button', {name:enUS.settings.general.privacyPasswordChange, exact:true});
+    await edit.waitFor();
+    await edit.press('Enter');
+    const passwords = page.locator('input[type=password]');
+    await passwords.first().waitFor();
+    await passwords.first().press('Escape');
+    await passwords.first().waitFor({state:'hidden'});
+    expect(await edit.evaluate(el => document.activeElement === el)).toBe(true);
+    await edit.press('Enter');
+    const synthetic = ['fixture-before', 'fixture-after', 'fixture-after'];
+    for (const [i,value] of synthetic.entries()) await passwords.nth(i).fill(value);
+    await passwords.nth(2).press('Enter');
+    await passwords.first().waitFor({state:'hidden'});
+    await edit.waitFor();
+    expect(await page.evaluate('window.__transactions.writes')).toBe(1);
+    expect(await edit.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.close();
+  }));
+  it('A delayed Settings General completion does not steal intentionally moved focus', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale:'en-US', viewport:{width:980,height:760} });
+    await openFixture(page, origin + '/__transactions?mode=desktop-settings-general&defer-pw-fixture');
+    const edit = page.getByRole('button', {name:enUS.settings.general.privacyPasswordChange, exact:true});
+    await edit.press('Enter');
+    const passwords = page.locator('input[type=password]');
+    const synthetic = ['fixture-before', 'fixture-after', 'fixture-after'];
+    for (const [i,value] of synthetic.entries()) await passwords.nth(i).fill(value);
+    await passwords.nth(2).press('Enter');
+    await page.waitForFunction('typeof window.__transactions.releasePassword === "function"');
+    const next = page.getByRole('button', {name:enUS.settings.general.lockNow,exact:true});
+    await next.focus();
+    await page.evaluate('window.__transactions.releasePassword()');
+    await edit.waitFor();
+    expect(await next.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate('window.__transactions.writes')).toBe(1);
+    await page.close();
+  }));
+  it('A refused Settings General password save restores its field and can be retried', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale:'en-US', viewport:{width:980,height:760} });
+    await openFixture(page, origin + '/__transactions?mode=desktop-settings-general&defer-pw-fixture');
+    const edit = page.getByRole('button', {name:enUS.settings.general.privacyPasswordChange, exact:true});
+    await edit.press('Enter');
+    const fields = page.locator('input[type=password]');
+    for (const [i,value] of ['fixture-before','fixture-after','fixture-after'].entries()) await fields.nth(i).fill(value);
+    const originField = fields.nth(2);
+    await originField.press('Enter');
+    await page.waitForFunction('typeof window.__transactions.releasePassword === "function"');
+    await page.evaluate('window.__transactions.releasePassword(false)');
+    const alert = page.getByRole('alert').getByText(enUS.common.saveFailed,{exact:true});
+    await alert.waitFor();
+    expect(await originField.evaluate(el => ({active: el === document.activeElement, enabled: !el.matches(':disabled'), valuesKept: (el as HTMLInputElement).value === 'fixture-after'})))
+      .toEqual({active:true, enabled:true, valuesKept:true});
+    await page.keyboard.press('Enter');
+    await page.waitForFunction('typeof window.__transactions.releasePassword === "function" && window.__transactions.writes === 2');
+    await page.evaluate('window.__transactions.releasePassword()');
+    await edit.waitFor();
+    expect(await alert.count()).toBe(0);
+    expect(await edit.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.close();
+  }));
+  it.for(['outside control','open dialog'])('A refused Settings General password save preserves focus in an %s', async (target, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale:'en-US', viewport:{width:980,height:760} });
+    await openFixture(page, origin + '/__transactions?mode=desktop-settings-general&defer-pw-fixture');
+    await page.getByRole('button', {name:enUS.settings.general.privacyPasswordChange, exact:true}).press('Enter');
+    const fields = page.locator('input[type=password]');
+    for (const [i,value] of ['fixture-before','fixture-after','fixture-after'].entries()) await fields.nth(i).fill(value);
+    await fields.nth(2).press('Enter');
+    await page.waitForFunction('typeof window.__transactions.releasePassword === "function"');
+    const outer = target === 'outside control' ? page.getByRole('button',{name:enUS.settings.general.lockNow,exact:true}) : page.locator('dialog[open] input').first();
+    if (target === 'open dialog') await page.evaluate('window.__transactions.openVpn("fixture-password-next-dialog")');
+    await outer.focus();
+    await page.evaluate('window.__transactions.releasePassword(false)');
+    await page.waitForFunction('!document.querySelector("[data-sec=general] input[type=password]:disabled")');
+    expect(await outer.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate('window.__transactions.writes')).toBe(1);
+    await page.close();
+  }));
+  it('Settings General shortcut guard does not submit an IME-marked Enter or reopen on held Enter', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale:'en-US', viewport:{width:980,height:760} });
+    await openFixture(page, origin + '/__transactions?mode=desktop-settings-general');
+    const edit = page.getByRole('button', {name:enUS.settings.general.privacyPasswordChange, exact:true});
+    await edit.press('Enter');
+    const passwords = page.locator('input[type=password]');
+    for (const [i,value] of ['fixture-before','fixture-after','fixture-after'].entries()) await passwords.nth(i).fill(value);
+    await passwords.nth(2).dispatchEvent('keydown', {key:'Enter',isComposing:true,bubbles:true,cancelable:true});
+    expect(await page.evaluate('window.__transactions.writes')).toBe(0);
+    await page.keyboard.down('Enter');
+    await edit.waitFor();
+    expect(await edit.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    expect(await page.evaluate('window.__transactions.writes')).toBe(1);
+    expect(await passwords.count()).toBe(0);
+    expect(await edit.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('Enter');
+    await passwords.first().waitFor();
+    expect(await passwords.first().evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate('window.__transactions.writes')).toBe(1);
     await page.close();
   }));
   it('desktop lock keeps a failed unlock-method read locked until an explicit retry succeeds', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
@@ -2632,7 +2817,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     page.setDefaultTimeout(2200);
     await openFixture(page, origin + '/__transactions?mode=' + mode + '&direct=1&position=1', locale);
     if (mode === 'mobile-dns') await page.locator('.mr-seg [role="tab"]').nth(1).click();
-    await page.getByRole('button', {name:lang.rules.add, exact:true}).click();
+    await page.getByRole('button', { name: mobile ? lang.rules.addNew : lang.rules.add, exact: true }).click();
     const form = page.locator(mobile ? '.m-form-panel:visible' : '.dlg:visible').filter({has: page.locator('[data-rule-placement]')});
     await form.waitFor();
     const select = form.locator('[data-rule-placement] button');
@@ -2873,6 +3058,11 @@ if (helperBridge) {
       case 'helper_get_status':
         state.checks++;
         if (payload?.force === true) state.forcedChecks++;
+        if (q.has('helper-status-race') && !state.releaseOlderReady && payload?.force !== true) {
+          return new Promise(resolve => { state.releaseOlderReady = () => resolve({ success: true, data: {
+            ...repair, needsRepair: false, ready: true, selectedCore: { ...repair.selectedCore, state: 'present' },
+          } }); });
+        }
         if (state.holdNextStatus && payload?.force !== true) {
           state.holdNextStatus = false;
           return new Promise(resolve => { state.releaseOldStatus = () => resolve({ success: true, data: repair }); });
@@ -3266,6 +3456,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.close();
   }));
 
+  it('keeps a newer manual Helper status when the initial read returns late', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'zh-CN' });
+    await openFixture(page, origin + '/__feedback?helper-bridge&core-unavailable&helper-status-race');
+    await page.waitForFunction('typeof window.__feedback.releaseOlderReady === "function"');
+    await page.locator('[data-s="checking"]').getByRole('button', { name: zhCN.helper.recheck, exact: true }).press('Enter');
+    const unavailable = page.locator('[data-s="admission-unavailable"]');
+    await unavailable.waitFor();
+    await page.evaluate(async () => {
+      (window as any).__feedback.releaseOlderReady();
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    expect(await unavailable.isVisible()).toBe(true);
+    expect(await page.locator('[data-s="installed"]').count()).toBe(0);
+    expect(await page.evaluate('window.__feedback.forcedChecks')).toBe(1);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual([]);
+    await page.close();
+  }));
+
   it('Helper raw status and CoreInfo keep service checks, versions and copied identities separate', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'zh-CN' });
     // Synthetic clipboard sink in this disposable context: the real UI handler
@@ -3565,9 +3773,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       expect(geometry.rowBottom).toBeLessThanOrEqual(geometry.fieldTop);
       expect(geometry.fieldBottom).toBeLessThanOrEqual(geometry.inputTop);
       expect(geometry.bodyFits).toBe(true);
-      for (const label of await page.locator('.m-nav-label').all()) {
-        expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      }
+      // FormSheet owns the viewport; its hidden primary navigation still
+      // retains all destination names without laying out five text labels.
+      const nav = page.locator('.m-nav');
+      expect(await nav.evaluate(el => getComputedStyle(el).display)).toBe('none');
+      expect(await nav.locator('.m-nav-item').evaluateAll(items => items.map(tab =>
+        Boolean(tab.getAttribute('aria-label')) && !tab.textContent?.trim() &&
+        tab.querySelector('svg.m-nav-icon')?.getAttribute('aria-hidden') === 'true',
+      ))).toEqual([true, true, true, true, true]);
       expect(await notice.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       expect(await notice.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
       await notice.focus();

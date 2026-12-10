@@ -24,7 +24,7 @@ import { realityUtlsError } from '@/domain/utls';
  * 脏态取消 → 嵌套 confirm（放弃更改，复用 D1 ConfirmDialog）。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { getEffectiveConfig, useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/app-store';
@@ -33,7 +33,7 @@ import { useStagingActive } from '@/store/use-staging-active';
 import { configCanonicalText, editRoute } from '@/lib/staged-config';
 import { api } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
-import { Modal } from './Modal';
+import { Modal, ModalContext } from './Modal';
 import { Csel, type CselGroup, type CselOption } from './Csel';
 import { useDialogStore } from './dialog-store';
 import {
@@ -85,6 +85,34 @@ function NodeIcon() {
       <path d="M7 7.5h.01M7 16.5h.01" />
     </svg>
   );
+}
+
+/** Own keyboard Escape before the browser's possibly non-cancelable dialog cancel. */
+function NodeEscapeGuard({ instanceId, busy, onClose }: {
+  instanceId: string;
+  busy: boolean;
+  onClose: () => void;
+}) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const modal = useContext(ModalContext);
+  useLayoutEffect(() => {
+    const dialog = anchor.current?.closest('dialog');
+    if (!dialog || !modal) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing
+        || event.keyCode === 229 || !dialog.open) return;
+      const { stack } = useDialogStore.getState();
+      if (stack[stack.length - 1]?.instanceId !== instanceId) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      const closeSelect = modal.cselCloseRef.current;
+      if (closeSelect) closeSelect();
+      else if (!busy) onClose();
+    };
+    dialog.addEventListener('keydown', onKeyDown);
+    return () => dialog.removeEventListener('keydown', onKeyDown);
+  }, [instanceId, busy, onClose, modal]);
+  return <span ref={anchor} hidden />;
 }
 
 interface NodeFormProps {
@@ -560,6 +588,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
         </>
       }
     >
+      <NodeEscapeGuard instanceId={instanceId} busy={submitting} onClose={requestClose} />
       {/* 协议 */}
       <div className="fld">
         <div className="fld-l">

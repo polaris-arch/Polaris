@@ -22,7 +22,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 提交失败时表单会静静关掉、草稿全丢。这与规则屏那两个 DNS 开关是同一条理由。
  */
 
-import { useMemo, useState, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   DnsServerGroup,
@@ -57,6 +57,45 @@ function defaultPort(type: DnsServerKind): string {
   if (type === 'tls') return '853';
   if (type === 'udp' || type === 'tcp') return '53';
   return '';
+}
+
+const SERVER_ERROR_FIELD: Record<DnsServerFormError, string> = {
+  name: '#mdsf-name', host: '#mdsf-host', port: '#mdsf-port',
+  bootstrapIp: '#mdsf-host', bootstrapMissing: '#mdsf-bootstrap',
+};
+
+const GROUP_ERROR_FIELD: Record<DnsGroupFormError, string> = {
+  name: '#mdgf-name', members: '#mdgf-add-member',
+};
+
+type DnsInputError<T extends string> = { kind: T; submitter?: HTMLButtonElement };
+
+function useDnsValidationFocus<T extends string>(
+  error: DnsInputError<T> | null, fields: Record<T, string>, errorId: string,
+): void {
+  useLayoutEffect(() => {
+    const panel = error?.submitter?.closest<HTMLElement>('.m-form-panel');
+    if (!error || !panel?.isConnected) return;
+    const field = panel.querySelector<HTMLElement>(fields[error.kind]);
+    const reason = document.getElementById(errorId);
+    const body = field?.closest<HTMLElement>('.m-form-body');
+    const active = document.activeElement;
+    if (!field || !reason || !body || field.matches(':disabled, [aria-disabled="true"]') ||
+        (active !== document.body && !panel.contains(active))) return;
+    field.focus({ preventScroll: true });
+    // Reveal the field and the error inside this form only, never the page below it.
+    const scroller = getComputedStyle(body).overflowY === 'visible' ? panel : body;
+    if (scroller.scrollHeight <= scroller.clientHeight) return;
+    const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+    const footer = scroller === panel ? panel.querySelector<HTMLElement>('.m-form-foot') : null;
+    const bottom = Math.min(top + scroller.clientHeight, footer && getComputedStyle(footer).position === 'sticky'
+      ? footer.getBoundingClientRect().top : Infinity);
+    const fieldTop = field.getBoundingClientRect().top;
+    const reasonBottom = reason.getBoundingClientRect().bottom;
+    const delta = fieldTop < top ? Math.floor(fieldTop - top)
+      : Math.min(Math.ceil(reasonBottom - bottom), Math.floor(fieldTop - top));
+    if (fieldTop < top || reasonBottom > bottom) scroller.scrollBy({ top: delta, behavior: 'instant' });
+  }, [error, errorId, fields]);
 }
 
 export function DnsServerFormPanel({
@@ -95,7 +134,9 @@ export function DnsServerFormPanel({
   const [bootstrapServerId, setBootstrapServerId] = useState(base?.bootstrapServerId ?? '');
   const [paths, setPaths] = useState((base?.paths ?? []).join(', '));
   const [hosts, setHosts] = useState(formatHostsPredefined(base?.predefined));
-  const [error, setError] = useState<DnsServerFormError | null>(null);
+  const [error, setError] = useState<DnsInputError<DnsServerFormError> | null>(null);
+  const errorId = useId();
+  useDnsValidationFocus(error, SERVER_ERROR_FIELD, errorId);
   const [submitting, setSubmitting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
@@ -130,13 +171,16 @@ export function DnsServerFormPanel({
   );
 
   const errorText = (kind: DnsServerFormError): string | undefined => {
-    if (error !== kind) return undefined;
+    if (error?.kind !== kind) return undefined;
     if (kind === 'name') return tr('settings.dns.serverNameRequired');
     if (kind === 'host') return tr('settings.dns.serverHostRequired');
     if (kind === 'port') return tr('settings.dns.serverPortInvalid');
     if (kind === 'bootstrapIp') return tr('settings.dns.bootstrapIpOnly');
     return tr('settings.dns.serverBootstrapRequired');
   };
+
+  const validationAttrs = (...kinds: DnsServerFormError[]) =>
+    error && kinds.includes(error.kind) ? { 'aria-invalid': true, 'aria-describedby': errorId } as const : {};
 
   const requestClose = (): void => {
     if (submitting) return;
@@ -159,7 +203,7 @@ export function DnsServerFormPanel({
     });
   };
 
-  const submit = (): void => {
+  const submit = (event?: MouseEvent<HTMLButtonElement>): void => {
     if (submitting) return;
     const invalid = validateDnsServerForm({
       name,
@@ -170,8 +214,11 @@ export function DnsServerFormPanel({
       bootstrapServerId,
       validBootstrapServerIds: validBootstrapIds,
     });
-    setError(invalid);
-    if (invalid !== null) return;
+    if (invalid !== null) {
+      setError({ kind: invalid, submitter: event?.currentTarget });
+      return;
+    }
+    setError(null);
 
     const trimmedHost = host.trim();
     const next: DnsServerResource = {
@@ -246,6 +293,7 @@ export function DnsServerFormPanel({
         </label>
         <input
           id="mdsf-name"
+          {...validationAttrs('name')}
           data-book-editor-wide=""
           className="m-form-input"
           value={name}
@@ -256,7 +304,7 @@ export function DnsServerFormPanel({
           }}
         />
         {builtin && <p className="m-form-hint">{tr('settings.dns.builtinRequired')}</p>}
-        {errorText('name') != null && <p className="m-form-err">{errorText('name')}</p>}
+        {errorText('name') != null && <p id={errorId} className="m-form-err">{errorText('name')}</p>}
       </div>
 
       <div className="m-form-row">
@@ -332,6 +380,7 @@ export function DnsServerFormPanel({
             </label>
             <input
               id="mdsf-host"
+              {...validationAttrs('host', 'bootstrapIp')}
               className="m-form-input mono"
               value={host}
               onChange={(e) => {
@@ -340,7 +389,7 @@ export function DnsServerFormPanel({
               }}
             />
             {(errorText('host') ?? errorText('bootstrapIp')) != null && (
-              <p className="m-form-err">{errorText('host') ?? errorText('bootstrapIp')}</p>
+              <p id={errorId} className="m-form-err">{errorText('host') ?? errorText('bootstrapIp')}</p>
             )}
           </div>
 
@@ -351,6 +400,7 @@ export function DnsServerFormPanel({
             </label>
             <input
               id="mdsf-port"
+              {...validationAttrs('port')}
               className="m-form-input mono"
               inputMode="numeric"
               value={port}
@@ -359,7 +409,7 @@ export function DnsServerFormPanel({
                 touch();
               }}
             />
-            {errorText('port') != null && <p className="m-form-err">{errorText('port')}</p>}
+            {errorText('port') != null && <p id={errorId} className="m-form-err">{errorText('port')}</p>}
           </div>
 
           {type === 'https' && (
@@ -391,6 +441,7 @@ export function DnsServerFormPanel({
               </label>
               <MobileSelect
                 id="mdsf-bootstrap"
+                {...validationAttrs('bootstrapMissing')}
                 className="m-form-select"
                 value={bootstrapServerId}
                 onChange={(e) => {
@@ -406,7 +457,7 @@ export function DnsServerFormPanel({
                 ))}
               </MobileSelect>
               {errorText('bootstrapMissing') != null && (
-                <p className="m-form-err">{errorText('bootstrapMissing')}</p>
+                <p id={errorId} className="m-form-err">{errorText('bootstrapMissing')}</p>
               )}
             </div>
           )}
@@ -476,7 +527,11 @@ export function DnsGroupFormPanel({
   const [mode, setMode] = useState<DnsServerGroup['mode']>(base?.mode ?? 'race');
   const [members, setMembers] = useState<string[]>([...(base?.members ?? [])]);
   const [fallbackServerId, setFallbackServerId] = useState(base?.fallbackServerId ?? '');
-  const [error, setError] = useState<DnsGroupFormError | null>(null);
+  const [error, setError] = useState<DnsInputError<DnsGroupFormError> | null>(null);
+  const errorId = useId();
+  useDnsValidationFocus(error, GROUP_ERROR_FIELD, errorId);
+  const validationAttrs = (kind: DnsGroupFormError) => error?.kind === kind
+    ? { 'aria-invalid': true, 'aria-describedby': errorId } as const : {};
   const [submitting, setSubmitting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
@@ -519,11 +574,14 @@ export function DnsGroupFormPanel({
     });
   };
 
-  const submit = (): void => {
+  const submit = (event?: MouseEvent<HTMLButtonElement>): void => {
     if (submitting) return;
     const invalid = validateDnsGroupForm({ name, members });
-    setError(invalid);
-    if (invalid !== null) return;
+    if (invalid !== null) {
+      setError({ kind: invalid, submitter: event?.currentTarget });
+      return;
+    }
+    setError(null);
     const next: DnsServerGroup = {
       id: base?.id ?? `dns-group-${crypto.randomUUID()}`,
       name: name.trim(),
@@ -575,6 +633,7 @@ export function DnsGroupFormPanel({
         </label>
         <input
           id="mdgf-name"
+          {...validationAttrs('name')}
           data-book-editor-wide=""
           className="m-form-input"
           value={name}
@@ -583,7 +642,7 @@ export function DnsGroupFormPanel({
             touch();
           }}
         />
-        {error === 'name' && <p className="m-form-err">{tr('settings.dns.groupNameRequired')}</p>}
+        {error?.kind === 'name' && <p id={errorId} className="m-form-err">{tr('settings.dns.groupNameRequired')}</p>}
       </div>
 
       <div className="m-form-row">
@@ -675,6 +734,7 @@ export function DnsGroupFormPanel({
         {/* 「添加成员」是一颗 value 恒为空的 select：选中即 append（同桌面，不做多选面板）。 */}
         <MobileSelect
           id="mdgf-add-member"
+          {...validationAttrs('members')}
           className="m-form-select"
           aria-label={tr('settings.dns.groupAddMember')}
           value=""
@@ -691,8 +751,8 @@ export function DnsGroupFormPanel({
             </option>
           ))}
         </MobileSelect>
-        {error === 'members' && (
-          <p className="m-form-err">{tr('settings.dns.groupMembersRequired')}</p>
+        {error?.kind === 'members' && (
+          <p id={errorId} className="m-form-err">{tr('settings.dns.groupMembersRequired')}</p>
         )}
       </div>
 

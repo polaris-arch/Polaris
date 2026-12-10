@@ -11,10 +11,11 @@ import { createRoot } from 'react-dom/client';
 import { Modal } from '/src/components/dialogs/Modal';
 import { Csel } from '/src/components/dialogs/Csel';
 import LockOverlay from '/src/components/layout/LockOverlay';
+import SettingsGeneral from '/src/components/screens/settings/SettingsGeneral';
 import { useAppStore } from '/src/store/app-store';
 import { useDialogTopLayerStore } from '/src/components/dialogs/dialog-top-layer';
 import { api } from '/src/ipc';
-import { i18nReady } from '/src/i18n';
+import i18n, { i18nReady } from '/src/i18n';
 import '/src/styles/index.css';
 await i18nReady;
 const test = window.__lockTest = {};
@@ -31,19 +32,41 @@ if (mode === 'system') api.privacy.authMethod = async () => ({ method: 'system',
 test.authCalls = 0;
 api.privacy.authenticate = async () => { test.authCalls++; throw { code: test.authCode ?? 'PRIVACY_AUTH_CANCELED' }; };
 api.config.getPrivacyMode = async () => useAppStore.getState().privacyMode;
-function Select() { return <Csel value="a" onChange={() => {}} options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]} />; }
+const initialGroups = new Set(['first']);
+function Select() {
+  const options = [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }];
+  return mode === 'standalone-grouped'
+    ? <Csel value="a" onChange={() => {}} openGroupIds={initialGroups} options={[
+        { id: 'first', label: 'First group', options: options.slice(0, 1) },
+        { id: 'second', label: 'Second group', options: options.slice(1) },
+      ]} />
+    : <Csel value="a" onChange={() => {}} options={options} />;
+}
 function Fixture() {
-  const [ids, setIds] = useState(mode === 'standalone' ? [] : ['original']);
+  const standalone = mode === 'standalone' || mode === 'standalone-grouped';
+  const [ids, setIds] = useState(standalone ? [] : ['original']);
   test.lock = () => useAppStore.setState({ privacyMode: true });
   test.add = () => setIds((ids) => [...ids, 'late']);
   test.remove = (id) => setIds((ids) => ids.filter((value) => value !== id));
   test.layers = () => useDialogTopLayerStore.getState().els.map((el) => el.id || el.getAttribute('aria-labelledby'));
-  return <><button id="background">Background</button>{mode === 'standalone' && <Select />}
+  return <><button id="background">Background</button>{standalone && <Select />}
     {ids.map((id) => <Modal key={id} icon={null} title={id} titleId={id + '-title'} onClose={() => test.remove(id)} footer={null}>
       <input id={id + '-draft'} defaultValue="private draft" /><Select />
     </Modal>)}<LockOverlay /></>;
 }
-createRoot(document.getElementById('root')).render(<Fixture />);
+const root = createRoot(document.getElementById('root'));
+if (mode === 'settings-password') {
+  await i18n.changeLanguage('en-US');
+  test.settingsWrites = 0;
+  api.autoStart.getStatus = async () => false;
+  api.privacy.hasPassword = async () => true;
+  api.privacy.authMethod = async () => ({ method: 'password', biometry: null });
+  api.privacy.unlock = api.privacy.authenticate = api.privacy.setPassword = async () => {
+    test.settingsWrites++;
+    throw new Error('No writes in password challenge fixture');
+  };
+  root.render(<SettingsGeneral config={{ autoPrivacyMode: false }} update={async () => { test.settingsWrites++; }} />);
+} else root.render(<Fixture />);
 `;
 
 describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
@@ -66,7 +89,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     const address = server.httpServer!.address();
     if (!address || typeof address === 'string') throw new Error('No test listener');
     origin = `http://127.0.0.1:${address.port}`;
-    browser = await engine.launch({ headless: true });
+    browser = await engine.launch({
+      headless: true,
+      executablePath: _name === 'Chromium' ? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH : undefined,
+    });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
@@ -101,6 +127,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     await page.locator('#late-draft').waitFor({ state: 'visible' });
     expect(await page.locator('#original-draft').count()).toBe(0);
     await page.close();
+  });
+
+  it.each(['Escape', 'Cancel'] as const)('returns focus and drops the settings password challenge after %s', async (exit) => {
+    const page = await browser.newPage({ viewport: { width: 980, height: 760 } });
+    try {
+      await page.goto(origin + '/__privacy?mode=settings-password');
+      const owner = page.locator('.set-row').filter({ hasText: 'Auto Privacy Lock' }).getByRole('switch');
+      const field = page.getByLabel('Current password', { exact: true });
+      await owner.waitFor();
+      await expect.poll(() => owner.isEnabled()).toBe(true);
+      const ownerId = await owner.getAttribute('id');
+      expect(ownerId).toBeTruthy();
+      await owner.press('Space');
+      await field.waitFor();
+      expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
+      await field.fill('synthetic password');
+      if (exit === 'Escape') await page.keyboard.press('Escape');
+      else await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await owner.waitFor();
+      expect(await owner.getAttribute('id')).toBe(ownerId);
+      expect(await owner.getAttribute('aria-checked')).toBe('false');
+      expect(await owner.evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await field.count()).toBe(0);
+      await page.keyboard.press('Space');
+      await field.waitFor();
+      expect(await field.inputValue()).toBe('');
+      expect(await page.evaluate('window.__lockTest.settingsWrites')).toBe(0);
+    } finally {
+      await page.close();
+    }
   });
 
   it('system form: opaque, auto-prompts once per lock, and a still-unavailable fallback says so', async () => {
@@ -159,5 +215,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
       expect(await page.locator('.csel-menu').count()).toBe(0);
     }
     await page.close();
+  });
+
+  it('Escape dismisses only the open Csel from its focused group header', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(origin + '/__privacy?mode=standalone-grouped');
+      const trigger = page.locator('.csel-trigger');
+      await trigger.press('Enter');
+      const group = page.getByRole('button', { name: /Second group/ });
+      await group.click();
+      expect(await group.evaluate((button) => button === document.activeElement)).toBe(true);
+      await page.keyboard.press('Enter');
+      expect(await group.getAttribute('aria-expanded')).toBe('false');
+      await page.keyboard.press('Escape');
+      expect(await page.locator('.csel-menu').count()).toBe(0);
+      expect(await trigger.evaluate((button) => button === document.activeElement)).toBe(true);
+    } finally {
+      await page.close();
+    }
   });
 });

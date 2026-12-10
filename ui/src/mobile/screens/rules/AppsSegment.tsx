@@ -56,6 +56,7 @@ export interface AppsSegmentProps {
   summary: { total: number; follow: number; node: number; direct: number; block: number };
   /** 内置预设表还没到（loading）—— 空态文案要说「加载中」而不是「无匹配」。 */
   presetsPending: boolean;
+  activeSearch?: boolean;
   /** 内置预设加载失败：降级为只剩自定义应用，并明说，而不是给一面白墙。 */
   presetsFailed: boolean;
   /** 应用分流总开关（真值在 config，开关本体在屏头动作里）。 */
@@ -132,6 +133,7 @@ export function AppsSegment({
   t,
   summary,
   presetsPending,
+  activeSearch = false,
   presetsFailed,
   masterEnabled,
   isSmartMode,
@@ -158,6 +160,7 @@ export function AppsSegment({
 }: AppsSegmentProps): ReactElement {
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const matchingLabel = t('mobileRules.matchDetailsLabel');
+  const noSearchResults = rowCount === 0 && !presetsPending && !presetsFailed && activeSearch;
 
   /*
    * 桌面 `AppPolicyScreen.tsx:334` 的 `bodyDimmed`，逐字同义。
@@ -304,10 +307,12 @@ export function AppsSegment({
         提示条只在视野里待一屏，置灰是往下滚多远都还在的那个信号。
         只降透明度，控件仍可编辑（桌面 `.ap-disabled` 同一条口径）。
       */}
-      <div className={bodyDimmed ? 'mr-ap-body dim' : 'mr-ap-body'}>
+      <div className={bodyDimmed ? 'mr-ap-body dim' : 'mr-ap-body'} data-app-search-empty={noSearchResults ? '' : undefined}>
         {/* ⑦ 分组应用行 / 卡。**无序集合** ⇒ 两种排布都走多列容器；有序列表那条例外只针对规则列表。 */}
         {rowCount === 0 ? (
-          <EmptyState text={presetsPending ? t('common.loading') : t('appPolicy.empty')} />
+          <EmptyState text={presetsPending ? t('common.loading') : noSearchResults ? (
+            <>{t('appPolicy.empty')}<small>{t('connections.emptySearchHint')}</small></>
+          ) : t('appPolicy.empty')} />
         ) : (
           groups.map((group) => (
             <div key={group.key} className="rc-app-group">

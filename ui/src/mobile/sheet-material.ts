@@ -1,7 +1,7 @@
 import { bookEditorLayout } from './book-editor-layout';
 import { createBookFormFlow } from './book-editor-form-flow';
 import { avoidReserved, FORM_TEXT_ENTRY, intersectsReserved, iosRegionsInCss, readIosViewport, type LayoutRect, type ReservedRegion } from './ios-layout';
-import type { SheetTrigger } from './sheet-trigger';
+import { BOOK_PICKER_EDITOR_OWNER, type SheetTrigger } from './sheet-trigger';
 
 /** Measured vertical hinges are physical. A zero-width crease still informs
  * the book layout underneath, but isn't a hole in this card. */
@@ -224,7 +224,8 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
     const editor = Boolean(bookLayout && body && modal && editing && !host?.hasAttribute('data-compact')
       && !dnsBookForm && !rowEditor && bottom - bookTop >= 112);
     const bookTrigger = trigger?.isConnected && trigger.closest('[data-book-editor-sheet]');
-    const pickerFromEditor = Boolean(bookLayout && panel.matches('.m-select-panel,.mr-sheet') && bookTrigger);
+    const pickerFromEditor = Boolean(bookLayout && panel.matches('.m-select-panel,.mr-sheet')
+      && trigger?.isConnected && trigger.closest(BOOK_PICKER_EDITOR_OWNER));
     const confirmFromEditor = Boolean(bookLayout && modal && form && host?.hasAttribute('data-compact') && bookTrigger);
     panel.toggleAttribute('data-book-editor-sheet', editor);
     panel.toggleAttribute('data-book-editor-picker', pickerFromEditor);
@@ -367,6 +368,13 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
       const groupedTrigger = groupedAnchor || (panel.hasAttribute('data-book-trigger-picker') &&
         opening?.anchor.matches('.mr-sel-trigger[aria-haspopup="listbox"]'));
       const logicalPickerPane = clearBook && !pickerFromEditor && (panel.matches('.m-select-panel') || groupedTrigger);
+      // A compact information card belongs to its actual trigger's pane.
+      const logicalInfoPane = clearBook && !ios && host?.matches('.m-info-layer[data-compact]') &&
+        opening?.anchor.matches('.m-info-trigger');
+      // Backup confirmation is a short settings-detail card. Use the actual
+      // Restore activation, not the navigation pane, on a clear book.
+      const logicalBackupConfirmPane = clearBook && form && host?.hasAttribute('data-compact') &&
+        opening?.anchor.matches('.ms-detail [data-setting="backup-import-actions"] button.m-settings-btn.primary');
       // The original tap owns the first book layout. If the pane topology changes,
       // use the still-mounted field instead of projecting a tap from a different window.
       const livePicker = pickerAnchor && !pickerAnchor.closest('[hidden], [aria-hidden="true"], :disabled, [aria-disabled="true"]') &&
@@ -375,8 +383,8 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
       const originX = movedField?.width ? movedField.left + movedField.width / 2
         : opening && opening.windowWidth > 0 ? opening.x * root.clientWidth / opening.windowWidth : NaN;
       const local = book && Math.abs(scale - 1) < .01
-        ? bookTriggerPane(usable, regions, originX, (ios && asynchronousOpening) || Boolean(logicalPickerPane) ||
-          dnsBookForm || rowEditor || rowOwnedSheet || Boolean(settingsAnchor)) : null;
+        ? bookTriggerPane(usable, regions, originX, (ios && asynchronousOpening) || Boolean(logicalPickerPane) || logicalInfoPane ||
+          logicalBackupConfirmPane || dnsBookForm || rowEditor || rowOwnedSheet || Boolean(settingsAnchor)) : null;
       // Native obstacles remain authoritative. Don't move a bottom sheet
       // across a physical division or detach it to clear an obstruction.
       const obstacles = local ? regions.filter(r => r.kind !== 'division' || r.width > 0) : regions;

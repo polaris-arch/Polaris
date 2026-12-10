@@ -62,25 +62,9 @@ body *::-webkit-scrollbar { display: none; }
   --section-gap: var(--sp-3); /* 12 */
   --card-padding: var(--sp-4); /* 16 */
 
-  /*
-   * 底部导航几何。**不随 Dynamic Type 缩放**。
-   *
-   * ⚠️ 图标尺寸与指示条宽度**不取 `bottom-navigation.md`**：那份 md 写「Icon visual: 24」与
-   * 「Active indicator: … approximately 40 wide」，与原型 `mobile-home-breakpoints.html:163`
-   * 的 `.nav svg{width:23px}`、`:162` 的 `.nav a.on::before{width:28px}` 直接冲突。
-   * 按 kit `README.md`「Source of truth」：**原型与 kit 分歧时原型胜、kit 是错的**。
-   *
-   * 23 这一侧另有两个旁证（`core.json` 的 `layout.iconVisualSize`、`ui-manifest.json` 的
-   * bottom-navigation `dimensions.icon`），md 的 24 是 kit 里唯一的孤证；28 那一侧则连旁证都
-   * 不需要 —— manifest 的 `dimensions` 只登记了 `indicatorHeight: 2`，**没有登记宽度**，
-   * 故指示条宽度的唯一真值源就是原型。
-   *
-   * md 那两行仍旧写着 24 与 40（已在 kit 里就地标注为错，但 kit 在
-   * `~/docs` 的 vault 里、不进本仓版本控制）。
-   */
+  /* 主导航热区与安全区不随字号放大；图标视觉单独测量。 */
   --nav-h: 64px;
   --m-navigation-rail-width: 64px;
-  --nav-icon: 23px;
   --nav-item-min: 64px;
   --nav-item-max: 132px;
   --nav-indicator-w: 28px;
@@ -683,11 +667,6 @@ button.m-pending-text {
   display: flex;
   /* 宽容器上五项**居中**而不是拉伸：1024 宽拉满会把两侧目的地推出拇指范围（spec 明文）。 */
   justify-content: center;
-  /*
-   * 高度是**下限**，不是定值。`bottom-navigation.md`：「scaling may wrap to two lines only as a
-   * last resort」—— 大字下标签换行时导航必须让出那一行，写死 64 会让第二行画到手势条上。
-   * 几何本身仍**不随缩放**（64 不乘 `--font-scale`），它只在内容真的要不下时才长高。
-   */
   min-height: var(--nav-h);
 }
 
@@ -703,7 +682,6 @@ button.m-pending-text {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-1); /* 图标 → 文字：4 */
   /* 按钮复位（本入口不引 Tailwind preflight，浏览器默认样式要自己收）。 */
   margin: 0;
   padding: 0;
@@ -757,8 +735,8 @@ button.m-pending-text {
 }
 
 .m-nav-icon {
-  width: var(--nav-icon);
-  height: var(--nav-icon);
+  width: var(--m-nav-glyph, 23px);
+  height: var(--m-nav-glyph, 23px);
   flex-shrink: 0;
 }
 
@@ -781,28 +759,6 @@ button.m-pending-text {
   width: 11px;
   height: 11px;
   border-color: var(--material-card);
-}
-
-.m-nav-label {
-  /* type.navigation：11.5 / 500。除以 16 走 rem ⇒ 跟随 Dynamic Type；上面的几何不跟。 */
-  font-size: 0.71875rem;
-  font-weight: 500;
-  line-height: 1.2;
-  text-align: center;
-  /*
-   * 大字下必须**断得动词**。`bottom-navigation.md` 有两条硬话：「labels never scroll
-   * horizontally」与「scaling may wrap to two lines only as a last resort」。
-   *
-   * 关键是选 `anywhere` 而不是 `break-word`：两者都能断超宽的词，但只有 `anywhere` 把
-   * **min-content 尺寸**一并压下去。标签是 `.m-nav-item`（`flex:1 1 0`）的 flex 子项，
-   * 交叉轴按 fit-content 取宽，而 fit-content 的下限就是 min-content ⇒ 用 `break-word`
-   * 的话格子仍然按 max-content 互相挤，一个字都没救到。
-   *
-   * 2026-09-05 模拟器实测（412 CSS px / en-US）：不加这条时 2.0x 下 `Settings` 单格要 85px、
-   * 格子只有 82.4px，`Rules` / `Connections` / `Settings` 三格互相压字，且文档 scrollWidth
-   * 413 > 视口 412 —— 整页可以横向滚动，正是 spec 第一条明文禁止的形态。
-   */
-  overflow-wrap: anywhere;
 }
 
 /*
@@ -886,6 +842,9 @@ button.m-pending-text {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: auto;
+}
+@supports not (scrollbar-width: auto) {
+  .m-select-panel [data-pinned-first-option]::-webkit-scrollbar { display: initial; }
 }
 .m-select-panel [data-pinned-first-option] > :first-child {
   position: sticky;
@@ -1011,9 +970,6 @@ button.m-pending-text {
   transform: translateY(-50%);
   border-radius: var(--nav-indicator-h);
 }
-:root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-nav-label {
-  max-width: calc(var(--ios-rail-w) - 8px);
-}
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] {
   grid-template-columns: max-content minmax(0, 1fr);
 }
@@ -1089,7 +1045,6 @@ button.m-pending-text {
   border-radius: inherit;
   color: hsl(var(--flow-hi));
 }
-:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-label { max-width: calc(100% - 4px); }
 
 /* Reserved geometry adjusts only the colliding chrome in its existing flow or
  * containing block. The scroll/page dimensions are never assigned a safe pane. */
@@ -1146,7 +1101,7 @@ button.m-pending-text {
 
 
 /* The 554 screen boundary keeps containment and the original scroll node. */
-:root[data-mobile-os='ios'] .m-shell { top: 0; left: 0; width: 100%; height: 100%; padding-left: 0; --nav-icon: 23px; --nav-indicator-w: 28px; }
+:root[data-mobile-os='ios'] .m-shell { top: 0; left: 0; width: 100%; height: 100%; padding-left: 0; --nav-indicator-w: 28px; }
 :root[data-mobile-os='ios'] .m-screen-viewport { grid-area: 1 / 1; }
 :root[data-mobile-os='ios'] .m-nav {
   position: static;
@@ -1195,7 +1150,7 @@ button.m-pending-text {
 }
 
 @media (orientation: portrait) {
-  /* Use the compact content width at the default scale; larger text may wrap. */
+  /* Keep the compact bottom capsule inside the available width. */
   @container mchrome not (min-width: 600px) {
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
       --m-nav-inline-insets: calc(var(--safe-l) + var(--safe-r));
@@ -1282,9 +1237,13 @@ button.m-pending-text {
   }
 }
 
-/* Keep the Web fallback's contents and backing together above the scrolled screen. */
-:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
+/* Keep Web navigation and its backing in the same paint group. */
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav,
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail]:not([data-fold-posture], [data-ios-pad])
+  .m-shell[data-navigation='visible'] > .m-dock[data-action-rail-layout] > .m-nav {
   isolation: isolate;
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
   background-color: hsl(var(--surface));
 }
 
@@ -1446,6 +1405,15 @@ button.m-pending-text {
   height: 20px;
 }
 
+/* A short Android detail keeps one floating Back outside the scrollable
+ * form. Extend only the existing page inset next to the physical rail. */
+.m-page[data-settings-side-back='left']:has(> .ms-layout[data-split='false']) {
+  padding-left: max(calc(var(--page-inset) + var(--safe-l)), var(--m-settings-back-content-inset));
+}
+.m-page[data-settings-side-back='right']:has(> .ms-layout[data-split='false']) {
+  padding-right: max(calc(var(--page-inset) + var(--safe-r)), var(--m-settings-back-content-inset));
+}
+
 /* In book posture, preserve the hinge-safe gutter for the guided compact detail. */
 :root[data-mobile-os='ios'][data-ios-native-bar][data-fold-posture='book'] .m-shell[data-settings-floating-back] .m-page:has(> .ms-layout) {
   --page-inset: var(--sp-3);
@@ -1464,12 +1432,12 @@ button.m-pending-text {
  * workspace. Share the flat-page edge gap without changing the native dock or
  * taking the outer phone, iPad, side rail, or physical panes down this path. */
 @container mscreen (min-width: 37.5em) {
-  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-fold-posture], [data-mobile-navigation-rail])
+  :root[data-ios-inner-flat-portrait]
     .m-page:has(> :is(.mr-screen, .ms-layout, .mc, .mn)) {
     --page-inset: var(--m-page-edge-gap);
     max-width: none;
   }
-  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-fold-posture], [data-mobile-navigation-rail])
+  :root[data-ios-inner-flat-portrait]
     .m-page > .mn {
     gap: var(--m-compact-pane-gap);
   }

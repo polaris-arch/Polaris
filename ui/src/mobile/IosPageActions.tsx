@@ -13,26 +13,56 @@ export function IosPageActions({ page, fallback, children, onCollapse }: {
   const slot = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
-  const [accepted, setAccepted] = useState(false);
+  const [owner, setOwner] = useState<'fallback' | 'native' | 'suspended'>('fallback');
   const [open, setOpen] = useState(false);
+  const resumeFocus = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     const element = slot.current;
     if (!element) return;
     const read = () => {
-      const native = element.hasAttribute('data-ios-page-action-native');
-      setAccepted(native);
-      if (!native) setOpen(false);
+      if (element.hasAttribute('data-ios-page-action-suspended')) {
+        // A picker renders its dialog into a portal, but its lifetime still
+        // belongs to this command panel while UIKit hides the root launcher.
+        resumeFocus.current ??= panel.current?.querySelector<HTMLButtonElement>(
+          'button[role="combobox"][aria-expanded="true"]',
+        ) ?? null;
+        setOwner('suspended');
+      } else if (element.hasAttribute('data-ios-page-action-native')) {
+        setOwner('native');
+      } else {
+        resumeFocus.current = null;
+        setOwner('fallback');
+        setOpen(false);
+      }
     };
     const observer = new MutationObserver(read);
-    observer.observe(element, { attributes: true, attributeFilter: ['data-ios-page-action-native'] });
+    observer.observe(element, {
+      attributes: true, attributeFilter: ['data-ios-page-action-native', 'data-ios-page-action-suspended'],
+    });
     read();
     return () => observer.disconnect();
   }, [page]);
 
-  const expanded = accepted && open;
+  const expanded = owner === 'native' && open;
+  useEffect(() => {
+    if (!expanded) return;
+    const target = resumeFocus.current;
+    resumeFocus.current = null;
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body && !document.hidden &&
+          slot.current?.hasAttribute('data-ios-page-action-native') &&
+          target.isConnected && !target.disabled && !target.closest('[inert], [hidden], [aria-hidden="true"]') &&
+          target.getClientRects().length > 0 && getComputedStyle(target).visibility === 'visible') {
+        target.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
   const collapseRef = useRef(onCollapse);
   collapseRef.current = onCollapse;
   const collapse = useCallback(() => {
+    resumeFocus.current = null;
     setOpen(false);
     collapseRef.current?.();
   }, []);
@@ -56,9 +86,9 @@ export function IosPageActions({ page, fallback, children, onCollapse }: {
         aria-label={t('common.expandActions')} aria-controls={id} aria-expanded={expanded}
         onClick={() => expanded ? collapse() : setOpen(true)} />
     </div>
-    {!accepted && fallback}
-    {accepted && <div ref={panel} id={id} className="floating-actions-panel m-native-commands-panel"
-      data-expanded={expanded} inert={!expanded}
+    {owner === 'fallback' && fallback}
+    {owner !== 'fallback' && <div ref={panel} id={id} className="floating-actions-panel m-native-commands-panel"
+      data-expanded={expanded} inert={!expanded} hidden={owner === 'suspended'}
       onClick={event => { if (shouldCollapseFloatingActions(event)) collapse(); }} onKeyDown={event => {
         if (event.key !== 'Escape' || event.defaultPrevented || panel.current?.querySelector('[aria-expanded="true"]:not(.m-toolbar-search-toggle)')) return;
         event.stopPropagation();

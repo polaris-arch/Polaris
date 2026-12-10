@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeCselPosition, getCselAside } from './csel-logic';
+import { computeCselPosition, getCselAside, getCselAsideSpace } from './csel-logic';
 import { getControlBoundary, type OverlayBox } from '@/lib/overlay-position';
 
 const vp = { width: 1000, height: 800 };
@@ -66,14 +66,18 @@ describe('shared select content boundaries', () => {
 describe('floating action side list bounds', () => {
   const viewport = { left: 0, top: 0, width: 1140, height: 690 };
   it('uses the floating panel edge and clamps the top for long lists', () => {
-    expect(getCselAside({ left: 912, top: 295.25 }, viewport)).toEqual({ left: 697, top: 295, maxHeight: 280 });
-    expect(getCselAside({ left: 912, top: 605 }, viewport)).toEqual({ left: 697, top: 398, maxHeight: 280 });
+    expect(getCselAside(912, 432.25, 200, 151, viewport)).toEqual({ left: 704, top: 432.25, maxHeight: 280 });
+    expect(getCselAside(912, 432.25, 208, 151, viewport)).toEqual({ left: 696, top: 432.25, maxHeight: 280 });
+    expect(getCselAside(912, 605, 200, 151, viewport)).toEqual({ left: 704, top: 531, maxHeight: 280 });
+    expect(getCselAside(912, 605, 200, 450, viewport)).toEqual({ left: 704, top: 402, maxHeight: 280 });
+    expect(getCselAside(500, 50, 200, 450, { ...viewport, height: 220 })).toEqual({ left: 292, top: 8, maxHeight: 204 });
+    expect(getCselAside(912, 0, 200, 20, viewport)?.top).toBe(8);
   });
-  it('uses the available height and defers to the normal dropdown without side room', () => {
-    expect(getCselAside({ left: 500, top: 50 }, { ...viewport, height: 220 })).toEqual({ left: 285, top: 12, maxHeight: 196 });
-    expect(getCselAside({ left: 226, top: 50 }, viewport)).toBeNull();
-    expect(getCselAside({ left: 912, top: 50 }, { ...viewport, height: 60 })).toBeNull();
-    expect(getCselAside({ left: 550, top: 50 }, { ...viewport, left: 400, width: 530 })).toBeNull();
+  it('keeps a bounded side lane or defers to the normal dropdown', () => {
+    expect(getCselAsideSpace(215, viewport)).toBeNull();
+    expect(getCselAsideSpace(216, viewport)).toEqual({ maxWidth: 200, maxHeight: 280 });
+    expect(getCselAsideSpace(912, { ...viewport, height: 59 })).toBeNull();
+    expect(getCselAsideSpace(550, { ...viewport, left: 400, width: 530 })).toBeNull();
   });
 });
 

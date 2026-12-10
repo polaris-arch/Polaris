@@ -342,6 +342,7 @@ export function AppPolicyScreen() {
   // 主开关关闭 或 非智能模式：整个 #ap-body 置灰（仅透明度，控件仍可编辑，编辑经 config 保存——对齐原型
   // syncAppDim :3603 `dim = off || strategy!=='smart'`，dim 目标是 #ap-body 而非整屏，故不含 phead/摘要/提示条）。
   const bodyDimmed = !enabled || !isSmartMode;
+  const isSearchEmpty = visiblePresets.length === 0 && !presetsPending && presets.length > 0 && search.trim().length > 0;
 
   return (
     <section id="s-apppolicy" className="screen">
@@ -399,6 +400,7 @@ export function AppPolicyScreen() {
             <Csel
               className="ap-cat"
               id="ap-cat-filter"
+              panelAside
               leadingIcon={<NavRulesIcon strokeWidth={1.7} strokeLinecap="round" />}
               ariaLabel={t('appPolicy.categoryFilter')}
               value={category}
@@ -542,8 +544,9 @@ export function AppPolicyScreen() {
             每组内部再切卡片墙 / 列表两态。 */}
         <div id="ap-content">
           {visiblePresets.length === 0 ? (
-            <div className="ap-empty">
+            <div className="ap-empty" data-empty-kind={isSearchEmpty ? 'search' : undefined}>
               {presetsPending ? t('common.loading') : t('appPolicy.empty')}
+              {isSearchEmpty && <small>{t('connections.emptySearchHint')}</small>}
             </div>
           ) : (
             groupCats.map((cat) => {

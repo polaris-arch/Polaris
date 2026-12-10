@@ -86,6 +86,7 @@ export function NodesGrid({
                   ? t('nodes.meshEmpty')
                   : t('nodes.empty')}
           </p>
+          {filtered && <small>{t('connections.emptySearchHint')}</small>}
         </div>
       ) : (
         renderedServers.map((server) => {

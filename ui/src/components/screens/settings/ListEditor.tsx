@@ -75,7 +75,11 @@ export function ListEditor({
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
-                  if (e.key === 'Escape' && editor.cancelEdit(entry.key)) e.stopPropagation();
+                  if (e.key === 'Escape' && editor.cancelEdit(entry.key, true)) {
+                    // This key canceled the pending field, not the enclosing native dialog.
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
                 }}
                 aria-label={ariaLabel}
                 aria-invalid={editor.errors.has(entry.key) || undefined}
@@ -104,7 +108,7 @@ export function ListEditor({
           </div>
         ))}
       </div>
-      <div className="le-foot">
+      <div ref={editor.controlsRef} className="le-foot">
         <Button variant="ghost" size="sm" onPointerDown={editor.keepRowFocus} onClick={editor.add} disabled={editor.addDisabled}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
             <path d="M12 5v14M5 12h14" />

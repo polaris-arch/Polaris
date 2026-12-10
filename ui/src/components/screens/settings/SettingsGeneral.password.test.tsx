@@ -12,6 +12,8 @@ vi.mock('react', async (original) => ({
   },
   useRef: (initial: unknown) => { const i = h.ri++; return h.refs[i] ?? (h.refs[i] = { current: initial }); },
   useEffect: (effect: () => void | (() => void)) => { h.effects.push(effect); },
+  useLayoutEffect: (effect: () => void | (() => void)) => { h.effects.push(effect); },
+  useId: () => `settings-general-fixture-${h.ri++}`,
 }));
 vi.mock('react-i18next', async (original) => ({ ...await original<typeof import('react-i18next')>(),
   useTranslation: () => ({ t: (key: string) => key }), }));

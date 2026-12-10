@@ -1,3 +1,6 @@
+/** A picker in a pane-owned rule editor uses the same opener as a full book editor. */
+export const BOOK_PICKER_EDITOR_OWNER = '.m-form-panel:is([data-book-editor-sheet], [data-book-opener-pane]:has(#mrf-name))';
+
 /** A book-sheet activation expires after the opening commit. Using the real
  * tap also works when a WebView does not focus tapped buttons. */
 export interface SheetTrigger {

@@ -41,8 +41,9 @@ export function useListEditor({
   const contextKey = useRef(entryContextKey);
   const listEdit = useRef<ListEditState>({});
   const editorRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const importRef = useRef<HTMLTextAreaElement>(null);
-  const focusKey = useRef<string | undefined>(undefined);
+  const focusKey = useRef<{ key?: string; restore?: true } | undefined>(undefined);
   const suppressBlur = useRef(false);
 
   useEffect(() => {
@@ -90,16 +91,20 @@ export function useListEditor({
     } : null);
   }, [onPendingChange, pendingImport, unfinishedKey, errors]);
 
-  function focusRow(key: string) {
+  function focusRow(key: string, options?: FocusOptions) {
     const row = Array.from(editorRef.current?.querySelectorAll<HTMLElement>('[data-list-row]') ?? [])
       .find(element => element.dataset.listRow === key);
-    row?.querySelector('input')?.focus();
+    row?.querySelector('input')?.focus(options);
   }
 
   useLayoutEffect(() => {
-    if (!focusKey.current) return;
-    focusRow(focusKey.current);
+    const target = focusKey.current;
+    if (!target) return;
     focusKey.current = undefined;
+    // A blur handler or a new layer may already own focus.
+    if (target.restore && document.activeElement !== document.body) return;
+    if (target.key) focusRow(target.key, target.restore ? { preventScroll: true } : undefined);
+    else controlsRef.current?.querySelector('button')?.focus({ preventScroll: true });
   }, [draft]);
 
   function setRowError(key: string, error: RowError | null) {
@@ -203,7 +208,7 @@ export function useListEditor({
     }
     if (max !== undefined && draft.length >= max) return;
     const row = listEntryRow('');
-    focusKey.current = row.key;
+    focusKey.current = { key: row.key };
     blurWithoutCommit();
     setDraft(current => [...current, row]);
   }
@@ -217,10 +222,20 @@ export function useListEditor({
     setRowError(key, null);
   }
 
-  function cancelEdit(key: string) {
-    if (!pendingRows.some(row => row.key === key)) return false;
-    blurWithoutCommit();
+  function isPendingRow(key: string) {
+    return pendingRows.some(row => row.key === key);
+  }
+
+  function cancelEdit(key: string, restoreFocus = false) {
+    if (!isPendingRow(key)) return false;
     const original = submitted.current.find(row => row.key === key);
+    if (restoreFocus) {
+      const durable = submitted.current;
+      const rest = draft.filter(row => row.key !== key);
+      const retained = original ?? durable[durable.length - 1] ?? rest[rest.length - 1];
+      focusKey.current = { key: retained?.key, restore: true };
+    }
+    blurWithoutCommit();
     setDraft(current => original
       ? current.map(row => row.key === key ? original : row)
       : current.filter(row => row.key !== key));
@@ -269,7 +284,7 @@ export function useListEditor({
   }
 
   return {
-    draft, errors, editorRef, entryText, add, editRow, remove, cancelEdit, keepRowFocus,
+    draft, errors, editorRef, controlsRef, entryText, add, editRow, remove, isPendingRow, cancelEdit, keepRowFocus,
     commitRow: (row: ListEntryRow) => { if (!suppressBlur.current) commitRow(row); },
     addDisabled: max !== undefined && draft.length >= max && pendingRows.length === 0,
     importDisabled: max !== undefined && draft.length >= max,

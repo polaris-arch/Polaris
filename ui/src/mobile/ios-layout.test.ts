@@ -59,6 +59,16 @@ describe('UIKit points and reserved geometry', () => {
       applyNativeFoldLayout(null);
       expect(root.dataset.foldPosture).toBeUndefined();
       expect(dispatchEvent).toHaveBeenCalledTimes(6);
+
+      root.dataset.mobileOs = 'ios';
+      const vertical = region({ x: 200, height: 400 });
+      const horizontal = region({ x: 0, y: 200, width: 400, height: 0 });
+      value.reservedRegions = [vertical, horizontal];
+      applyNativeFoldLayout(value);
+      expect(root.dataset.foldPosture).toBe('book');
+      value.reservedRegions = [horizontal, vertical];
+      applyNativeFoldLayout(value);
+      expect(root.dataset.foldPosture).toBe('tabletop');
     } finally { vi.unstubAllGlobals(); }
   });
 
@@ -212,6 +222,11 @@ describe('Android WindowLayoutInfo geometry', () => {
       expect(dispatchEvent.mock.results[0].value.regions).toEqual([first, second]);
       apply(600, [first, first, second]);
       expect(dispatchEvent).toHaveBeenCalledTimes(1);
+      apply(600, [second, first]);
+      expect(properties.get('--fold-start')).toBe('320px');
+      expect(properties.get('--fold-book-end')).toBe('672px');
+      expect(getAndroidFoldLayout().regions).toEqual([second, first]);
+      expect(dispatchEvent).toHaveBeenCalledTimes(1);
 
       const moved = { ...second, x: 670 };
       apply(600, [first, moved]);
@@ -232,6 +247,12 @@ describe('Android WindowLayoutInfo geometry', () => {
       expect(root.dataset.foldPosture).toBe('tabletop');
       expect(properties.get('--fold-start')).toBe('260px');
       expect(dispatchEvent).toHaveBeenCalledTimes(3);
+      apply(600, [edge, hinge]);
+      expect(root.dataset.foldPosture).toBe('tabletop');
+      expect(properties.get('--fold-start')).toBe('260px');
+      expect(properties.get('--fold-end')).toBe('280px');
+      expect(getAndroidFoldLayout().regions).toEqual([edge, hinge]);
+      expect(dispatchEvent).toHaveBeenCalledTimes(3);
       visual.width = 680;
       root.clientWidth = 680;
       apply(600, [hinge, edge]);
@@ -248,18 +269,28 @@ describe('Android WindowLayoutInfo geometry', () => {
       expect(getAndroidFoldLayout().regions).toHaveLength(2);
       expect(dispatchEvent).toHaveBeenCalledTimes(5);
 
+      // A horizontal region clipped onto the window edge cannot split it.
+      const clipped = { ...hinge, y: -10 };
+      for (const packet of [[edge, clipped], [clipped, edge]]) {
+        apply(600, packet);
+        expect(root.dataset.foldPosture).toBe('book');
+        expect(properties.get('--fold-start')).toBe('120px');
+        expect(root.dataset.foldLowerPane).toBeUndefined();
+        expect(dispatchEvent).toHaveBeenCalledTimes(6);
+      }
+
       const full = { ...hinge, kind: 'occlusion' as const, isSeparating: false };
       apply(600, [full]);
       expect(root.dataset.foldPosture).toBeUndefined();
       expect(getAndroidFoldLayout().regions[0]).not.toHaveProperty('isFlatHinge');
       apply(600, [full]);
-      expect(dispatchEvent).toHaveBeenCalledTimes(6);
+      expect(dispatchEvent).toHaveBeenCalledTimes(7);
       apply(600, []);
       applyNativeFoldLayout(null);
       expect(getAndroidFoldLayout()).toEqual({ viewport: null, regions: [] });
       expect(root.dataset.foldPosture).toBeUndefined();
       expect(properties.size).toBe(0);
-      expect(dispatchEvent).toHaveBeenCalledTimes(7);
+      expect(dispatchEvent).toHaveBeenCalledTimes(8);
     } finally {
       applyNativeFoldLayout(null);
       vi.unstubAllGlobals();

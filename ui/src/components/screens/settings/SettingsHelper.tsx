@@ -6,13 +6,15 @@
  * 真实 app 只有一个当前平台，不需要「切换看别的平台」，故不搬。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { revealOnToggle } from '@/components/reveal';
 import { DiagnosticRow, DiagnosticStatus, coreVerificationTone } from '@/shared/DiagnosticFields';
 import { InfoIcon } from '@/components/InfoIcon';
 import { helperApi, type HelperActionErrorCode, type HelperInstallMode } from '@/ipc/api-client';
 import { useNavStore } from '@/store/nav-store';
+import { useAppStore } from '@/store/app-store';
 import { toast } from '@/lib/error-handler';
 import type { HelperStatus } from '@/contracts/types/runtime';
 import { Phead, Dot, Button, Spinner, FeedbackNotice } from './Primitives';
@@ -76,7 +78,12 @@ export default function SettingsHelper() {
   const cleanupPending = useRef(false);
   const installInFlight = useRef(false);
   const migrationConfirmation = useRef<string | null>(null);
+  const cardHeading = useRef<HTMLElement>(null);
+  const restoreMigrationFocus = useRef(false);
   const currentStatus = useRef<HelperStatus | null>(null);
+  // Automatic reads and explicit rechecks compete for the same status view.
+  const statusReadGeneration = useRef(0);
+  const recheckInFlight = useRef(false);
   const { armed, confirmTwice } = useConfirmTwice();
   const confirmingUninstall = armed === UNINSTALL_KEY;
 
@@ -96,22 +103,27 @@ export default function SettingsHelper() {
     setStatus(s);
     setState(deriveState(s, trustedRegistration, cleanupPending.current));
     if (!migrationAdmissionAvailable() && migrationConfirmation.current) {
-      useDialogStore.getState().closeInstance(migrationConfirmation.current);
+      const dialogs = useDialogStore.getState();
+      const id = migrationConfirmation.current;
+      if (cardHeading.current && dialogs.stack[dialogs.stack.length - 1]?.instanceId === id
+        && document.activeElement?.closest('dialog[open]')) {
+        restoreMigrationFocus.current = true;
+      }
+      dialogs.closeInstance(id);
       migrationConfirmation.current = null;
     }
   }
 
   useEffect(() => {
     let alive = true;
-    let readGeneration = 0;
     let wasInstalling = false;
     const readStatus = (force = false) => {
-      const generation = ++readGeneration;
+      const generation = ++statusReadGeneration.current;
       void helperApi.getStatus(force).then((s) => {
-        if (!alive || generation !== readGeneration) return;
+        if (!alive || generation !== statusReadGeneration.current) return;
         publishStatus(s);
       }).catch((err) => {
-        if (alive && generation === readGeneration) console.error('[SettingsHelper] getStatus failed:', err);
+        if (alive && generation === statusReadGeneration.current) console.error('[SettingsHelper] getStatus failed:', err);
       });
     };
     const offInstall = subscribeHelperInstall(({ busy: installing, failure }) => {
@@ -129,7 +141,7 @@ export default function SettingsHelper() {
     readStatus();
     return () => {
       alive = false;
-      readGeneration++;
+      statusReadGeneration.current++;
       offInstall();
       off();
       offRegistered();
@@ -139,6 +151,17 @@ export default function SettingsHelper() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!restoreMigrationFocus.current) return;
+    restoreMigrationFocus.current = false;
+    // Only fill a focus gap left by programmatic dismissal. Preserve other
+    // dialogs, privacy lock, and focus already restored by Modal.
+    if (document.activeElement === document.body
+      && !useDialogStore.getState().stack.length && !useAppStore.getState().privacyMode) {
+      cardHeading.current?.focus({ preventScroll: true });
+    }
+  }, [status]);
 
   /**
    * 以下三个动作都经 `onClick={install}` 这类形式挂到按钮上 —— React **丢弃**返回的 promise，
@@ -246,15 +269,31 @@ export default function SettingsHelper() {
     });
   }
 
-  async function recheck() {
+  async function recheck(event?: MouseEvent<HTMLButtonElement>) {
+    if (recheckInFlight.current || busy || helperInstallSnapshot().busy) return;
+    const origin = event?.currentTarget;
+    recheckInFlight.current = true;
+    const generation = ++statusReadGeneration.current;
     setBusy(true);
     try {
       const s = await helperApi.getStatus(true);
-      publishStatus(s);
+      if (generation !== statusReadGeneration.current) return;
+      if (!origin || document.activeElement !== origin) { publishStatus(s); return; }
+      const heading = origin.closest('[data-sec="helper"]')?.querySelector('h1');
+      if (!heading) { publishStatus(s); return; }
+      // Keep the ownership check and explicit status commit in one browser turn.
+      flushSync(() => publishStatus(s));
+      if (!origin.isConnected && heading.isConnected && document.activeElement === document.body
+        && document.hasFocus() && !useAppStore.getState().privacyMode
+        && !useDialogStore.getState().stack.length && !document.querySelector('dialog[open]')) {
+        heading.focus({ preventScroll: true });
+      }
     } catch (err) {
+      if (generation !== statusReadGeneration.current) return;
       console.error('[SettingsHelper] recheck failed:', err);
       reportFailure(t('helper.statusCheckFail'));
     } finally {
+      recheckInFlight.current = false;
       setBusy(helperInstallSnapshot().busy);
     }
   }
@@ -312,6 +351,13 @@ export default function SettingsHelper() {
   // retries ordinary install or selects migration without the explicit confirmation.
   const migrationAvailable = migrationAdmissionAvailable() && ['mac', 'lin'].includes(shellPlatformFromDataOs() ?? '') && installFailure === 'upgradeDeferred';
 
+  const rechecking = recheckInFlight.current;
+  const recheckButton = (
+    <Button variant="ghost" size="sm" onClick={recheck} disabled={busy && !rechecking} aria-disabled={rechecking || undefined}
+      style={rechecking ? { opacity: 0.5, pointerEvents: 'none' } : undefined}>
+      <span>{t('helper.recheck')}</span>
+    </Button>
+  );
   // A disappeared SCM service does not prove the protected support tree is clean.
   // Keep the same explicit-confirmation cleanup action in both recovery and none
   // states, including after reopening this page; status refresh cannot erase it.
@@ -343,7 +389,7 @@ export default function SettingsHelper() {
             </svg>
           </span>
           <div className="hc-tx">
-            <b id="hc-daemon-name">com.polaris.helper</b>
+            <b id="hc-daemon-name" ref={cardHeading} role="heading" aria-level={2} tabIndex={-1}>com.polaris.helper</b>
             <div id="hc-daemon-desc">{t('helper.daemonDesc')}</div>
           </div>
         </div>
@@ -355,11 +401,7 @@ export default function SettingsHelper() {
                 hint={t(shellPlatformFromDataOs() === 'lin' ? 'helper.linuxForwardOnlyRecovery' : 'helper.failureNextStep')} announce={false} actions={<>
               {/* Recovery remains status-only. States already exposing recheck or
                   stop-and-upgrade below keep that single action; others need it here. */}
-              {!['checking', 'installed', 'cleanup-pending', 'needs-btm', 'admission-unavailable'].includes(state) && (
-                <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}>
-                  <span>{t('helper.recheck')}</span>
-                </Button>
-              )}
+              {!['checking', 'installed', 'cleanup-pending', 'needs-btm', 'admission-unavailable'].includes(state) && recheckButton}
               {migrationAvailable && !['none', 'needs-upgrade', 'needs-repair'].includes(state) && (
                 <Button size="sm" className="danger" disabled={busy} onClick={stopAndUpgrade}>
                   {t('helper.stopAndUpgradeAction')}
@@ -379,7 +421,7 @@ export default function SettingsHelper() {
                   {needsApplicationSupport && <Button variant="ghost" size="sm" onClick={() => useNavStore.getState().setSettingsScreen('update')}>
                     <span>{t('settings.about.checkUpdate')}</span>
                   </Button>}
-                  <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}><span>{t('helper.recheck')}</span></Button>
+                  {recheckButton}
                   {/* An absent handshake may mean lost authorization or a temporary disconnect. */}
                   {platform !== 'lin' && !status?.selectedCore?.admission && status?.needsRepair && status.version == null && (
                     <Button variant="ghost" size="sm" onClick={install} disabled={busy}><span>{t('helper.repairAction')}</span></Button>
@@ -394,9 +436,7 @@ export default function SettingsHelper() {
                 <b>{t('helper.statusChecking')}</b>
               </div>
               <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
-                <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}>
-                  <span>{t('helper.recheck')}</span>
-                </Button>
+                {recheckButton}
               </div>
             </div>
           )}
@@ -426,9 +466,7 @@ export default function SettingsHelper() {
               </div>
               {state === 'cleanup-pending' && <div className="card-sub">{t('helper.actionError.partialCleanup')}</div>}
               <div style={{ display: 'flex', gap: 9, marginTop: 14, flexWrap: 'wrap' }}>
-                <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}>
-                  <span>{t('helper.recheck')}</span>
-                </Button>
+                {recheckButton}
                 {state === 'installed' && status?.ready && <Button variant="ghost" size="sm" onClick={install} disabled={busy}>
                   <span>{t('helper.restoreOfflineAction')}</span>
                 </Button>}
@@ -513,9 +551,7 @@ export default function SettingsHelper() {
                   </svg>
                   <span id="hc-btm-btn">{t('helper.btmCopyPath')}</span>
                 </Button>
-                <Button variant="ghost" size="sm" onClick={recheck} disabled={busy}>
-                  <span>{t('helper.recheck')}</span>
-                </Button>
+                {recheckButton}
               </div>
             </div>
           )}

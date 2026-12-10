@@ -600,6 +600,8 @@
 /* The picker alone keeps its controls outside the clipped list viewport. */
 .h-picker-sheet { display: flex; flex-direction: column; overflow: hidden; }
 .h-picker-sheet .h-sheethead, .h-picker-search { flex: none; }
+/* Match the finalized picker header separator without changing other Home sheets. */
+.h-picker-sheet:has(> .h-picker-search) > .h-sheethead { border-block-end: 1px solid hsl(var(--hair)); }
 .h-picker-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .h-picker-search { align-items: center; gap: 8px; }
 .h-picker-sort {

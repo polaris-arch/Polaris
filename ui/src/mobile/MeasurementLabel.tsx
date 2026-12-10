@@ -15,7 +15,7 @@ export function mobileLatencyLevel(latency: number | null | undefined) {
 }
 
 /** Shared desktop/mobile presentation. The store owns qualification and purpose. */
-export function MeasurementLabel({ serverId, purpose = 'candidate', displayedServer, translate, compact = false, mobileGrade = false }: { serverId: string; compact?: boolean; purpose?: 'candidate' | 'current'; displayedServer?: ServerConfig; translate?: (key: string, vars?: Record<string, unknown>) => string; mobileGrade?: boolean }) {
+export function MeasurementLabel({ serverId, purpose = 'candidate', displayedServer, translate, compact = false, mobileGrade = false, selectedExit, selectedExitTesting, homeExitOption, homeExitOptionTesting }: { serverId: string; compact?: boolean; purpose?: 'candidate' | 'current'; displayedServer?: ServerConfig; translate?: (key: string, vars?: Record<string, unknown>) => string; mobileGrade?: boolean; selectedExit?: boolean; selectedExitTesting?: boolean; homeExitOption?: boolean; homeExitOptionTesting?: boolean }) {
   const { t: sharedT } = useTranslation();
   const t = translate ?? sharedT;
   const result = useLatencyStore(state => {
@@ -27,7 +27,14 @@ export function MeasurementLabel({ serverId, purpose = 'candidate', displayedSer
     && state.snapshot.rows[serverId]?.nativeHttp === undefined
     && !!saved?.subscriptionId && Object.prototype.hasOwnProperty.call(state.snapshot.schedule.subscriptions ?? {}, saved.subscriptionId));
   const pauseReason = useLatencyStore(state => state.snapshot?.schedule.reason);
-  const readError = useLatencyStore(state => state.readError);
+  const ledgerState = useLatencyStore(state => {
+    if (state.readError) return 'readError';
+    if (!selectedExit && !homeExitOption) return 'projected';
+    if (!state.snapshot) return 'missing';
+    if (!Object.prototype.hasOwnProperty.call(state.snapshot.rows, serverId)) return 'untested';
+    return state.snapshot.rows[serverId].nativeHttp === null ? 'pending' : 'projected';
+  });
+  const readError = ledgerState === 'readError';
   const projected: MeasurementProjection = result === UNMEASURED_PROJECTION && paused ? { state: 'paused', reason: pauseReason } : result;
   const visible: MeasurementProjection = displayedServer && (!saved || configCanonicalText(displayedServer) !== configCanonicalText(saved))
     ? { state: 'unmeasured' as const, notIncluded: 'displayedEdit' } : projected;
@@ -46,6 +53,31 @@ export function MeasurementLabel({ serverId, purpose = 'candidate', displayedSer
     visible.bindingMismatch && t('measurement.bindingMismatch'),
     visible.state === 'expired' && t('measurement.expiredHint'),
   ].filter(Boolean).join(' · ') || undefined;
-  return <span data-tip={compact && detail && !incompatible ? `${text} · ${detail}` : detail} data-measurement-state={visible.state} data-measurement-purpose={visible.purpose ?? purpose} data-mobile-latency={grade}
-    style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{text}</span>;
+  if (selectedExit) {
+    const available = !incompatible && !readError && ledgerState !== 'missing' && !!saved
+      && !visible.bindingMismatch && !visible.notIncluded && visible.state !== 'paused';
+    const state = !available ? 'unavailable'
+      : selectedExitTesting || ledgerState === 'pending' ? 'pending'
+      : visible.state === 'success' && visible.latency !== undefined && Number.isFinite(visible.latency) && visible.latency >= 0 ? 'success'
+      : visible.state === 'failed' || visible.state === 'expired' ? visible.state
+      : ledgerState === 'untested' && visible === UNMEASURED_PROJECTION ? 'unmeasured' : 'unavailable';
+    const label = state === 'success' ? text
+      : t(state === 'unavailable' ? 'autoSelect.unavailable' : state === 'pending' ? 'mobileHome.latencyChecking' : `measurement.${state}`);
+    const color = state === 'success' ? latLevel(visible.latency) : state === 'failed' ? 'dead' : 'none';
+    return <span id="home-exit-latency" className={`exit-lat ${color}`} data-measurement-state={state}
+      title={state === 'success' ? undefined : readError ? t('measurement.unavailable') : label}>{label}</span>;
+  }
+  if (homeExitOption && !incompatible && !readError && !visible.notIncluded && !visible.bindingMismatch
+      && (homeExitOptionTesting || ledgerState === 'pending')) {
+    const label = t('mobileHome.latencyChecking');
+    return <span className="home-exit-option-status" title={label} data-measurement-state="pending">{label}</span>;
+  }
+  const compactExpired = homeExitOption && !incompatible && !readError && visible.state === 'expired';
+  const compactStatus = homeExitOption && (incompatible || readError || visible.state !== 'success');
+  const tip = compactExpired ? [text, detail].filter(Boolean).join(' · ') : compact && detail && !incompatible ? `${text} · ${detail}` : detail;
+  return <span className={compactStatus ? 'home-exit-option-status' : undefined} title={compactStatus ? text : undefined}
+    data-tip={tip} data-measurement-state={visible.state} data-measurement-purpose={visible.purpose ?? purpose} data-mobile-latency={grade}
+    style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{compactExpired ? <>
+      <span aria-hidden="true">{t('measurement.expired')}</span><span className="sr-only">{text}</span>
+    </> : text}</span>;
 }

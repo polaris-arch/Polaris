@@ -1,6 +1,7 @@
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
 import { autoSelectTarget } from '@/domain/auto-select-target';
 import { MeasurementLabel } from '@/mobile/MeasurementLabel';
+import { HomeExitText } from './HomeExitText';
 /**
  * NodeMenu —— 首页出口节点内联选单（1:1 提取自原型 polaris-prototype.html #node-menu，
  * renderNodeMenu/toggleNodeMenu/pickNode/pickDirectExit/toggleNmGroup，L3457-3521）。
@@ -67,6 +68,7 @@ export interface NodeMenuProps {
   onPickBlock: () => void;
   /** 非 null = 「阻断」项禁用并以此为 tooltip 原因（直连模式下阻断不生效）。 */
   blockDisabledReason: string | null;
+  testingTargets?: ReadonlySet<string>;
   testBusy?: boolean;
   onTestAll: (ids: string[]) => void;
   onManage: () => void;
@@ -92,6 +94,7 @@ function OpenNodeMenu({
   onPickDirect,
   onPickBlock,
   blockDisabledReason,
+  testingTargets,
   testBusy,
   onTestAll,
   onManage,
@@ -316,11 +319,13 @@ function OpenNodeMenu({
                   {/* 名称派生（语义 =「这个节点自称在哪」，见文件头注）。渲染器与状态栏/出口框共用
                       `FlagImg`——需要分开的是**数据源**，不是渲染体。默认 `.flag` 盒（18×12）即行内尺寸。 */}
                   <FlagImg code={flagCodeForName(s.name)} />
-                  <span className="nm-name">{s.name}</span>
+                  <HomeExitText className="nm-name" text={s.name} observeSize={false} />
                   <span className="nm-badge">
                     {s.protocol === 'masque-client' ? 'MASQUE' : s.protocol.toUpperCase()}
                   </span>
-                  <span className={cn('nm-lat', latLevel(lat))}>{<MeasurementLabel serverId={s.id} displayedServer={s} />}</span>
+                  <span className={cn('nm-lat', latLevel(lat))}>
+                    <MeasurementLabel serverId={s.id} displayedServer={s} homeExitOption homeExitOptionTesting={testingTargets?.has(s.id)} />
+                  </span>
                   {on && <NmCheck />}
                 </button>
               );

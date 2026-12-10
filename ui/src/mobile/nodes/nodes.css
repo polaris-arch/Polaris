@@ -768,7 +768,9 @@
   margin: 0;
 }
 
-.mn-empty[data-empty-kind="search"] {
+.mn-empty {
+  --node-empty-mark: url("../../styles/empty-result-inbox.svg");
+  border-radius: var(--r-md);
   display: grid;
   place-content: center;
   justify-items: center;
@@ -779,18 +781,28 @@
   background: var(--material-card);
 }
 
-.mn-empty[data-empty-kind="search"]::before {
+/* A real obstruction can cut the label; keep this read-only card on its measured reading track. */
+.m-page[data-book-occluding] > .mn > .mn-empty:not([data-empty-kind="search"]) {
+  margin-inline-end: max(0px, calc(100% - var(--book-reading-start)));
+}
+
+.mn-empty[data-empty-kind="search"] {
+  --node-empty-mark: var(--empty-search-result-mark);
+  border-radius: var(--r);
+}
+
+.mn-empty::before {
   content: "";
   inline-size: 28px;
   block-size: 28px;
   margin-block-end: 3px;
   background: hsl(var(--fg-faint));
-  -webkit-mask: var(--empty-search-result-mark) center / 24px no-repeat;
+  -webkit-mask: var(--node-empty-mark) center / 24px no-repeat;
 }
 
 @supports (mask: none) {
-  .mn-empty[data-empty-kind="search"]::before {
-    mask: var(--empty-search-result-mark) center / 24px no-repeat;
+  .mn-empty::before {
+    mask: var(--node-empty-mark) center / 24px no-repeat;
   }
 }
 

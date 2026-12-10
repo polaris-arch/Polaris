@@ -46,7 +46,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 两者与桌面同源。
  */
 
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
@@ -103,6 +103,8 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
   const [pkgSel, setPkgSel] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [errName, setErrName] = useState(false);
   const [errGeosite, setErrGeosite] = useState(false);
+  const nameErrorId = useId();
+  const geositeErrorId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
 
@@ -203,6 +205,8 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
 
   const dirty =
     name.trim() !== ''
+    || category !== 'video'
+    || customCategory.trim() !== ''
     || geositeSel.size > 0
     || geoipSel.size > 0
     || pkgSel.size > 0
@@ -224,7 +228,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
       else next.add(tag);
       return next;
     });
-    setErrGeosite(false);
+    if (tagKind === 'geosite' && !curSel.has(tag)) setErrGeosite(false);
   };
 
   const requestClose = (): void => {
@@ -339,6 +343,9 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
         <input
           id="maa-name"
           className="m-form-input"
+          aria-required="true"
+          aria-invalid={errName || undefined}
+          aria-describedby={errName ? nameErrorId : undefined}
           value={name}
           placeholder={tr('appAdd.namePh')}
           onChange={(e) => {
@@ -346,7 +353,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
             setErrName(false);
           }}
         />
-        {errName && <p className="m-form-err">{tr('appAdd.errName')}</p>}
+        {errName && <p id={nameErrorId} className="m-form-err" role="alert">{tr('appAdd.errName')}</p>}
       </div>
 
       <div className="m-form-row">
@@ -410,6 +417,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
             type="button"
             className={tagKind === 'geosite' ? 'm-form-btn primary' : 'm-form-btn'}
             aria-pressed={tagKind === 'geosite'}
+            aria-describedby={errGeosite && tagKind === 'geoip' ? geositeErrorId : undefined}
             onClick={() => setTagKind('geosite')}
           >
             Geosite
@@ -429,7 +437,15 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
           placeholder={tr('appAdd.tagSearchPh')}
           onChange={(e) => setTagQuery(e.target.value)}
         />
-        <div className="mr-sel-list" role="listbox" aria-label={tr('appAdd.resTags')} aria-multiselectable>
+        <div
+          className="mr-sel-list"
+          role="listbox"
+          aria-label={tr('appAdd.resTags')}
+          aria-multiselectable
+          aria-required={tagKind === 'geosite' || undefined}
+          aria-invalid={tagKind === 'geosite' && errGeosite ? true : undefined}
+          aria-describedby={tagKind === 'geosite' && errGeosite ? geositeErrorId : undefined}
+        >
           {filteredTags.length === 0 ? (
             <p className="m-form-hint">{tr('appAdd.noMatchTag')}</p>
           ) : (
@@ -458,7 +474,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
             })
           )}
         </div>
-        {errGeosite && <p className="m-form-err">{tr('appAdd.errGeosite')}</p>}
+        {errGeosite && <p id={geositeErrorId} className="m-form-err" role="alert">{tr('appAdd.errGeosite')}</p>}
       </div>
 
       {isAndroid && <div className="m-form-row">

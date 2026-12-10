@@ -47,6 +47,7 @@ import { createPortal } from 'react-dom';
 import { useDismissableLayer } from '../../back-stack';
 import { SheetHeading } from '../../SheetHeading';
 import { useSheetFocus } from '../../use-sheet-focus';
+import { BOOK_PICKER_EDITOR_OWNER, snapshotSheetTrigger } from '../../sheet-trigger';
 import { revealOnToggle, revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 import type { RuleType } from '@/contracts/types';
 import { RULE_TYPE_CATEGORY } from '@/domain/rules';
@@ -944,9 +945,12 @@ export function SelectSheetPanel({
   const bookTrigger = useRef<HTMLButtonElement | null>(null);
   if (!open) bookTrigger.current = null;
   else if (!bookTrigger.current && typeof document !== 'undefined') {
+    const ownsPicker = (el: Element | null | undefined): el is HTMLButtonElement =>
+      el instanceof HTMLButtonElement && el.matches('.mr-sel-trigger')
+      && el.getAttribute('aria-label') === label && !!el.closest(`${BOOK_PICKER_EDITOR_OWNER} .m-form-body`);
+    const clicked = snapshotSheetTrigger()?.anchor;
     const focused = document.activeElement;
-    if (focused instanceof HTMLButtonElement && focused.matches('.mr-sel-trigger')
-      && focused.closest('[data-book-editor-sheet] .m-form-body')) bookTrigger.current = focused;
+    bookTrigger.current = ownsPicker(clicked) ? clicked : ownsPicker(focused) ? focused : null;
   }
   const bookLayer = bookTrigger.current ? document.body : null;
   useSheetFocus(panel, open, onClose, {

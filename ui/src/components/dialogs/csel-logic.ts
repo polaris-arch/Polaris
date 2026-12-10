@@ -49,18 +49,25 @@ export const CSEL_GAP = 5;
 /** Width limits for filters displayed beside an expanded floating panel (p107). */
 export const CSEL_ASIDE_MIN_WIDTH = 200;
 export const CSEL_ASIDE_MAX_WIDTH = 208;
-const CSEL_ASIDE_OFFSET = 215;
+const CSEL_ASIDE_GAP = 8;
+const CSEL_ASIDE_HEIGHT = 280;
 
-/** Keep the nested list next to, rather than on top of, the parent actions.
- * Fall back to the trigger's ordinary dropdown if either axis is too cramped. */
-export function getCselAside(panel: Pick<OverlayBox, 'left' | 'top'>, boundary: OverlayBox) {
-  const left = Math.round(panel.left - CSEL_ASIDE_OFFSET);
-  const maxHeight = Math.min(280, boundary.height - 24);
-  if (left < boundary.left + 12 || maxHeight < 44 ||
-    left + CSEL_ASIDE_MAX_WIDTH > boundary.left + boundary.width - 12) return null;
-  const top = Math.round(Math.max(boundary.top + 10,
-    Math.min(panel.top, boundary.top + boundary.height - maxHeight - 12)));
-  return { left, top, maxHeight };
+/** Measure the free side before sizing the list; fall back when it is too narrow. */
+export function getCselAsideSpace(panelLeft: number, boundary: OverlayBox) {
+  const maxWidth = Math.min(CSEL_ASIDE_MAX_WIDTH, panelLeft - boundary.left - CSEL_EDGE - CSEL_ASIDE_GAP);
+  const maxHeight = Math.min(CSEL_ASIDE_HEIGHT, boundary.height - 2 * CSEL_EDGE);
+  return maxWidth >= CSEL_ASIDE_MIN_WIDTH && maxHeight >= 44 ? { maxWidth, maxHeight } : null;
+}
+
+/** Anchor to the clicked control, not to the dock's first row. */
+export function getCselAside(
+  panelLeft: number, triggerTop: number, width: number, naturalHeight: number, boundary: OverlayBox,
+) {
+  const space = getCselAsideSpace(panelLeft, boundary);
+  if (!space || width > space.maxWidth + 0.01) return null;
+  const top = Math.max(boundary.top + CSEL_EDGE,
+    Math.min(triggerTop, boundary.top + boundary.height - CSEL_EDGE - Math.min(naturalHeight, space.maxHeight)));
+  return { left: panelLeft - CSEL_ASIDE_GAP - width, top, maxHeight: space.maxHeight };
 }
 
 /**

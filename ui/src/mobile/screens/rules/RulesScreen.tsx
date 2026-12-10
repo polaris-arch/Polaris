@@ -4,7 +4,7 @@ import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
 import { isIosInnerFlatPortrait } from '../../ios-inner-portrait';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../../MobileToolbarSearch';
 import { NavRulesIcon, PowerOutlineIcon } from '@/components/Icons';
-import { FloatingActions, FloatingActionDismiss, FloatingActionDock } from '@/shared/FloatingActions';
+import { FloatingActionCommandIcon, FloatingActions, FloatingActionDismiss, FloatingActionDock } from '@/shared/FloatingActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { builtinRuleRepairErrorText, configSaveErrorText } from '@/domain/action-error-text';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
@@ -70,6 +70,7 @@ import {
   PROFILE_MATCH_KEYS,
   profileRefCounts,
   profileRowStatus,
+  networkProfileWifiOverlaps,
   ruleProfileBadge,
 } from '@/domain/network-profile';
 import { netenvDnsDisplayName } from '@/components/dialogs/dns-action-options';
@@ -202,6 +203,27 @@ export function MobileRulesScreen(): ReactElement {
     tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [segment]);
   const [dnsTab, setDnsTab] = useState<DnsTab>('rules');
+  const directActions = useRef<HTMLDivElement>(null);
+  const directFocus = useRef<{ node: HTMLButtonElement; owner: string; key: string } | null>(null);
+  const actionOwner = segment === 'dns' ? `dns:${dnsTab}` : segment;
+  useLayoutEffect(() => {
+    const previous = directFocus.current;
+    if (!isIOS || !previous || previous.owner !== actionOwner) {
+      directFocus.current = null;
+      return;
+    }
+    if (previous.node.isConnected) return;
+    const frame = requestAnimationFrame(() => {
+      if (directFocus.current !== previous || document.activeElement !== document.body) return;
+      directFocus.current = null;
+      const button = directActions.current?.querySelector<HTMLButtonElement>(`button[data-ios-page-action="${CSS.escape(previous.key)}"]`);
+      if (button && !button.disabled && button.getClientRects().length &&
+          getComputedStyle(button).visibility === 'visible' && !button.closest('[inert], [aria-hidden="true"]')) {
+        button.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [actionDock, actionOwner, isIOS]);
   const [sheetRuleId, setSheetRuleId] = useState<string | null>(null);
 
   const config = useEffectiveConfig();
@@ -1462,6 +1484,7 @@ export function MobileRulesScreen(): ReactElement {
             ? tr('rules.networkProfile.refs', { route: refs.route, dns: refs.dns })
             : tr('resources.unreferenced'),
           unavailable: status.state === 'unavailable' ? tr(status.messageKey) : undefined,
+          wifiOverlaps: networkProfileWifiOverlaps(profile, networkProfiles),
           match: status.state === 'ok'
             ? { state: status.match, text: tr(PROFILE_MATCH_KEYS[status.match]) }
             : undefined,
@@ -1684,14 +1707,25 @@ export function MobileRulesScreen(): ReactElement {
   const dnsResourceAction = isDnsServers ? 'settings.dns.addServer' : 'settings.dns.addGroup';
   const appCategoryOptions = appCategories.map(({ key, label }) => ({ id: key, label }));
   const headActions = segment === 'resources' ? null : (
-    <div className={segment === 'apps' ? 'mr-acts mr-ap-dock floating-action-tiles' : 'mr-acts'} data-ios-page-actions="" data-ios-page-id={segment}
+    <div ref={segment === 'apps' ? undefined : directActions}
+      onFocusCapture={isIOS && segment !== 'apps' ? event => {
+        const target = event.target;
+        if (target instanceof HTMLButtonElement && target.dataset.iosPageAction) {
+          directFocus.current = { node: target, owner: actionOwner, key: target.dataset.iosPageAction };
+        }
+      } : undefined}
+      onBlurCapture={isIOS && segment !== 'apps' ? event => {
+        if (event.relatedTarget && event.relatedTarget !== document.body) directFocus.current = null;
+      } : undefined}
+      className={segment === 'apps' ? 'mr-acts mr-ap-dock floating-action-tiles' : 'mr-acts'} data-ios-page-actions="" data-ios-page-id={segment}
       data-ios-page-target={segment === 'dns' ? dnsTab : undefined}
       data-app-policy-inner-wide={segment === 'apps' && appPolicyLayout === 'inner-wide' ? '' : undefined}>
       {segment === 'apps' && (
         <>
           <BindAppDockDismiss handle={dismissAppDock} />
           <MobileToolbarSearchField search={toolbarSearch} label={tr('appPolicy.search')} placeholder="" />
-          <MobileToolbarSearchToggle search={toolbarSearch} label={tr('common.search')} showLabel />
+          <MobileToolbarSearchToggle search={toolbarSearch} label={tr('common.search')} showLabel
+            icon={<FloatingActionCommandIcon kind={toolbarSearch.open ? 'closeSearch' : 'search'} />} />
           <SelectSheetTrigger
             label={tr('appPolicy.categoryFilter')}
             options={appCategoryOptions}
@@ -1728,7 +1762,7 @@ export function MobileRulesScreen(): ReactElement {
       )}
       {(segment === 'traffic' || segment === 'dns') && (
         <button type="button" className="mr-btn flow icon"
-          aria-label={tr(segment === 'dns' && dnsTab !== 'rules' ? dnsResourceAction : 'rules.add')}
+          aria-label={tr(segment === 'dns' && dnsTab !== 'rules' ? dnsResourceAction : 'rules.addNew')}
           data-ios-page-action="add"
           onClick={() => segment === 'dns' && dnsTab !== 'rules'
             ? openMobileForm(isDnsServers ? { kind: 'dns-server' } : { kind: 'dns-group' })
@@ -1863,6 +1897,9 @@ export function MobileRulesScreen(): ReactElement {
           summary={appSummary}
           presetsPending={presetsLoading || (!presetsLoaded && !presetsFailed)}
           presetsFailed={presetsFailed}
+          activeSearch={appSearch.trim().length > 0 && allPresets.some(
+            (preset) => appCategory === APP_CATEGORY_ALL || preset.category === appCategory,
+          )}
           masterEnabled={appMasterEnabled}
           isSmartMode={isSmartMode}
           onBackToSmart={() => void handleBackToSmart()}

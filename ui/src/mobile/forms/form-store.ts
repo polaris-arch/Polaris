@@ -51,6 +51,7 @@ export interface MobileConfirmPayload {
   /** 危险语气（确认键红）。删除类恒为真。 */
   readonly danger?: boolean;
   readonly onConfirm: () => void | Promise<void>;
+  readonly onCancel?: () => void;
   readonly placementTrigger?: HTMLElement;
 }
 

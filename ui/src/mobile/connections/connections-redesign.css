@@ -340,6 +340,30 @@
   border:1px solid var(--card-surface-edge); border-radius:var(--r-md);
   background:var(--activity-paper); box-shadow:var(--material-card-shadow);
 }
+/* P140 connection lists use a content card for true empty and settled search
+   misses. Rule-only filters, loading and privacy retain plain status. */
+.mc .mc-body:is([data-segment="active"],[data-segment="closed"]) > .mc-empty:is([data-empty-kind="active"],[data-empty-kind="closed"],[data-empty-kind="search"]) {
+  display:grid; place-content:center; justify-items:center; gap:5px;
+  min-block-size:clamp(132px,28vh,218px); padding:15px 12px;
+  border:1px solid var(--card-surface-edge); border-radius:var(--r-md);
+  background:var(--material-card); box-shadow:none;
+}
+@supports (height: 100dvh) {
+  .mc .mc-body:is([data-segment="active"],[data-segment="closed"]) > .mc-empty:is([data-empty-kind="active"],[data-empty-kind="closed"],[data-empty-kind="search"]) {
+    min-block-size:clamp(132px,28dvh,218px);
+  }
+}
+.mc .mc-body:is([data-segment="active"],[data-segment="closed"]) > .mc-empty:is([data-empty-kind="active"],[data-empty-kind="closed"],[data-empty-kind="search"])::before {
+  content:""; inline-size:28px; block-size:28px; margin-block-end:3px;
+  background:hsl(var(--fg-faint));
+  -webkit-mask:url("../../styles/empty-result-inbox.svg") center / 24px no-repeat;
+}
+.mc .mc-body:is([data-segment="active"],[data-segment="closed"]) > .mc-empty[data-empty-kind="search"]::before {
+  -webkit-mask-image:var(--empty-search-result-mark);
+}
+.mc .mc-body:is([data-segment="active"],[data-segment="closed"]) > .mc-empty:is([data-empty-kind="active"],[data-empty-kind="closed"],[data-empty-kind="search"]) > small {
+  display:block; font-size:11.5px; line-height:1.45; color:hsl(var(--fg-faint));
+}
 .mc .mc-body[data-segment="logs"] { gap:0; min-width:0; overflow:clip; }
 .mc .mc-body[data-segment="logs"] > .mc-notice { margin:6px 8px 0; }
 .mc .mc-body[data-segment="logs"] > .mc-logwrap,

@@ -40,11 +40,6 @@
 .phead .meta{ margin-left:auto; flex:none; text-align:right; font-size:11.5px; color:hsl(var(--fg-faint));
   font-variant-numeric:tabular-nums; }
 .phead .acts{ margin-left:auto; display:flex; gap:9px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
-.settings-phead{ align-items:baseline; }
-.settings-phead-copy{ flex:1; min-width:0; display:flex; align-items:baseline; gap:14px; }
-.settings-phead-copy > h1{ flex:none; }
-.settings-phead-copy > .sub{ min-width:0; margin:0; margin-inline-start:auto; overflow:hidden; text-align:end;
-  text-overflow:ellipsis; white-space:nowrap; }
 
 .card{ border:1px solid hsl(var(--line)); border-radius:var(--r); background:hsl(var(--surface)); }
 .card.pad{ padding:16px; }
@@ -695,14 +690,18 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
 .winctl .cls:hover{ background:hsl(var(--err)); color:#fff; }
 .winctl svg{ width:12px; height:12px; }
 
-.shell{ flex:1; display:flex; min-height:0; position:relative; }
+.shell{ flex:1; display:flex; min-height:0; position:relative;
+  --desktop-side-width-motion: width .3s ease-out; }
 
 /* ── sidebar（原型 L131-194）── */
 /* sidebar 与主体间竖直分割线去掉（用户 2026-07-22 要求；此处刻意偏离原型，与 prototype.css:131 同步，勿改回） */
 .side{ width:148px; flex:none;
   background:hsl(var(--surface-2)/0.42); display:flex; flex-direction:column; padding:0 10px 12px;
-  overflow-y:auto; overflow-x:hidden; transition:width .3s ease-out; }
+  overflow-y:auto; overflow-x:hidden; transition:var(--desktop-side-width-motion); }
 .side[hidden]{ display:none; }
+@media (prefers-reduced-motion: reduce) {
+  .shell{ --desktop-side-width-motion: width .01ms ease-out; }
+}
 /* mac：透明侧栏透出原生 vibrancy(Sidebar 材质)，与交通灯标题栏读作同一面 */
 :root[data-os="mac"] .side{ background:transparent; }
 /* win：半透明透出 Mica（需 alpha 才显色；原型未建模 win，此为真机语义补齐） */
@@ -965,7 +964,6 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
 .app-remove.confirming{ opacity:1; background:hsl(var(--err))!important; border-color:transparent!important; color:#fff!important; }
 
 /* ══════════ SETTINGS 块 + helper/core/about/danger（原型 L1122-1172）══════════ */
-.set-section{ } .set-section[hidden]{ display:none; }
 .set-block{ padding:4px 18px 8px; margin-bottom:16px; }
 .set-block-h{ font-size:13px; font-weight:660; padding:14px 0 4px; border-bottom:1px solid var(--divider-quiet); margin-bottom:4px; }
 /* 图形兼容块：窗口特效行在 Linux 无等价物且特效分支不编译进 Linux → CSS 隐藏（下行）。
@@ -1160,7 +1158,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
 .le-imp-acts{ display:flex; align-items:center; gap:8px; margin-top:8px; }
 .le-imp-hint{ font-size:10.5px; color:hsl(var(--fg-faint)); }
 .set-block.tun-anchor{ display:flex; align-items:center; gap:9px; font-size:11.5px; color:hsl(var(--fg-dim)); padding-block:9px; }
-.tun-anchor svg{ width:15px; color:hsl(var(--flow-hi)); flex:none; } .tun-anchor a{ margin-left:auto; color:hsl(var(--flow-hi)); font-weight:600; cursor:pointer; }
+.tun-anchor svg{ width:15px; color:hsl(var(--flow-hi)); flex:none; } .tun-anchor button{ margin-left:auto; padding:0; color:hsl(var(--flow-hi)); font-weight:600; cursor:pointer; text-align:inherit; }
 
 /* ══════════ 应用分流弹窗补齐：进程面板 + 分类组 + name/category 行（原型 L901-946）══════════ */
 .aad-proc-panel{ display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; padding:10px; border:1px solid hsl(var(--line));

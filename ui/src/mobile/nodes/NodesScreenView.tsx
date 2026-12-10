@@ -39,7 +39,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
  * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import { ApprovedNodeDetailActionIcon, PowerOutlineIcon } from '@/components/Icons';
 import type { NodeViewMode } from '@/store/use-node-view-store';
@@ -175,7 +175,7 @@ function NodeAddAction({ floating, label, expanded, onOpen }: {
 
 /** Blocked actions stay in place and explain why on demand. */
 function SheetRow({ item, onDone, busy = false, stayOpen = false, beforeSelect }: {
-  item: SheetItem; onDone: () => void; busy?: boolean; stayOpen?: boolean; beforeSelect?: () => void;
+  item: SheetItem; onDone: () => void; busy?: boolean; stayOpen?: boolean; beforeSelect?: (event: MouseEvent<HTMLButtonElement>) => void;
 }): ReactElement {
   return (
     <div className={`mn-sheet-row${item.danger === true ? ' danger' : ''}`}>
@@ -186,8 +186,8 @@ function SheetRow({ item, onDone, busy = false, stayOpen = false, beforeSelect }
         aria-description={item.description}
         disabled={busy}
         aria-busy={busy}
-        onClick={() => {
-          if (item.onSelect) { beforeSelect?.(); item.onSelect(); }
+        onClick={event => {
+          if (item.onSelect) { beforeSelect?.(event); item.onSelect(); }
           if (!stayOpen) onDone();
         }}
       >
@@ -604,7 +604,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const [sheet, setSheet] = useState<
     | { kind: 'add'; returnTo: HTMLButtonElement }
     | { kind: 'row'; row: NodeRowVM }
-    | { kind: 'sub' }
+    | { kind: 'sub'; returnTo: HTMLButtonElement }
     | null
   >(null);
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -758,7 +758,8 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
               >
                 {t('nodes.subRefresh')}
               </button>
-              <button type="button" className="mn-act" onClick={() => setSheet({ kind: 'sub' })}>
+              <button key={props.activeTab} type="button" className="mn-act"
+                onClick={event => setSheet({ kind: 'sub', returnTo: event.currentTarget })}>
                 {t('nodes.subMenu')}
               </button>
             </div>
@@ -939,7 +940,13 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         >
           {props.subItems.map((item) => (
             <SheetRow key={item.id} item={item} onDone={closeSheet}
-              stayOpen={item.id === 'copy-url'} busy={item.id === 'copy-url' && props.copyBusy} />
+              stayOpen={item.id === 'copy-url'} busy={item.id === 'copy-url' && props.copyBusy}
+              beforeSelect={() => {
+                // The editor replaces this menu. Restore its surviving opener.
+                if ((item.id === 'rename' || item.id === 'edit-url') && sheet.returnTo.isConnected) {
+                  reserveSheetFocusReturn(sheet.returnTo);
+                }
+              }} />
           ))}
         </Sheet>
       )}

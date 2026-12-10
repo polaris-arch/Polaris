@@ -259,12 +259,25 @@ export function NodesScreen() {
   );
   // 多选
   const [batchMode, setBatchMode] = useState(false);
+  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const exitBatch = useCallback(() => {
     setBatchMode(false);
     setSelectedIds(new Set());
   }, []);
+
+  function exitBatchFromBar() {
+    const active = document.activeElement;
+    const trigger = actionsTriggerRef.current;
+    // Move out of the disappearing bar before removing it. Leave live peer focus alone.
+    if ((active === document.body || active?.closest('#nodes-batch')) &&
+        trigger?.isConnected && trigger.getClientRects().length &&
+        getComputedStyle(trigger).visibility === 'visible' && !trigger.closest('[hidden], [inert]')) {
+      trigger.focus({ preventScroll: true });
+    }
+    exitBatch();
+  }
 
   /* 勾选集的**淘汰腿**：节点集一变（删除 / 订阅刷新的 reconcile / 撤销暂存新增），已经不存在的 id
      必须离开勾选集。没有这条腿，勾选集只增不减 —— 「已选 N 个」会把幽灵 id 算进去，`selectAll`
@@ -555,6 +568,7 @@ export function NodesScreen() {
       id="s-nodes"
       className={cn('screen', view === 'list' && 'nodes-list-view', batchMode && 'nodes-batch-mode')}
     >
+      <h1 className="sr-only">{t('sidebar.server')}</h1>
       <IdentityRecoveryEntry onOpen={() => openDialog({ kind: 'identity-repair' })} />
       <NodesTabs
         t={t}
@@ -571,7 +585,7 @@ export function NodesScreen() {
         subscriptionActions={subscriptionActions}
       />
 
-      <FloatingActions showCollapseIcon onCollapse={() => setSearch('')}>
+      <FloatingActions triggerRef={actionsTriggerRef} showCollapseIcon onCollapse={() => setSearch('')}>
         <NodesHeader
           t={t}
           testAll={testAll}
@@ -620,7 +634,7 @@ export function NodesScreen() {
           copyLinksBatch={copyLinksBatch}
           confirmArmed={confirmArmed}
           nodeDeletion={nodeDeletion}
-          exitBatch={exitBatch}
+          exitBatch={exitBatchFromBar}
         />
       )}
 

@@ -26,7 +26,7 @@ import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
  *  - 状态：proxyApi.getStatus / onStarted / onStopped / onError + ipInfoApi
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getEffectiveConfig, useAppStore, useEffectiveConfig } from '@/store/app-store';
 import { useNavStore } from '@/store/nav-store';
@@ -59,6 +59,8 @@ import { ConnectionTopology } from './ConnectionTopology';
 import { useSwitchNode } from '@/components/screens/shared/use-switch-node';
 import { beginSwitchToast } from '@/components/screens/shared/switch-receipt-feedback';
 import { NodeMenu } from './NodeMenu';
+import { HomeExitText } from './HomeExitText';
+import { MeasurementLabel } from '@/mobile/MeasurementLabel';
 import { TsExitWarning } from './TsExitWarning';
 import { MeshTunnelHealth } from './MeshTunnelHealth';
 import { ReverseRoutingBadge } from './ReverseRoutingBadge';
@@ -183,7 +185,7 @@ function UnlockBadge({
       data-tip={`${svc.name} · ${statusText}${suffix}${reason}${hint}`}
     >
       <span className="dot" />
-      {icon ? <span className="ub-ico">{icon}</span> : svc.name}
+      {icon ? <span className="ub-ico">{icon}</span> : <span className="ub-name">{svc.name}</span>}
     </span>
   );
 }
@@ -239,7 +241,8 @@ export function HomeScreen() {
   /** 启停失败（本地错误态，喂三态圆钮的 err 分支）：store/后端均无代理错误流可订阅，见 onConnectToggle。 */
   const [connectError, setConnectError] = useState(false);
   /** 测速中：临时显示 spinner。 */
-  const [testing, setTesting] = useState(false);
+  const [testingTargets, setTestingTargets] = useState<ReadonlySet<string> | null>(null);
+  const testing = testingTargets !== null;
   const speedTestInFlight = useRef(false);
   const networkCheckInFlight = useRef(false);
   const [networkChecking, setNetworkChecking] = useState(false);
@@ -360,7 +363,12 @@ export function HomeScreen() {
       if (!nodeDdRef.current?.contains(e.target as Node)) setNodeMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setNodeMenuOpen(false);
+      if (e.key !== 'Escape') return;
+      const owner = nodeDdRef.current;
+      if (owner?.querySelector('#node-menu:not([hidden])')?.contains(document.activeElement)) {
+        owner.querySelector<HTMLButtonElement>('#node-trigger')?.focus({ preventScroll: true });
+      }
+      setNodeMenuOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -660,7 +668,7 @@ export function HomeScreen() {
       return;
     }
     speedTestInFlight.current = true;
-    setTesting(true);
+    setTestingTargets(new Set([currentServer.id]));
     try {
       // 返回值兜底同步（事件丢失时补齐）+ 如实回报缺席节点（notInPool / tsNotReady）。
       const r = await api.server.speedTest([currentServer.id]);
@@ -673,7 +681,7 @@ export function HomeScreen() {
       toast.error(speedTestErrorMessage(err, t));
     } finally {
       speedTestInFlight.current = false;
-      setTesting(false);
+      setTestingTargets(null);
     }
   }, [sentinelSelected, currentServer, speedTestCaps, applyLatencyResults, t]);
 
@@ -748,7 +756,7 @@ export function HomeScreen() {
         return;
       }
       speedTestInFlight.current = true;
-      setTesting(true);
+      setTestingTargets(new Set(target));
       try {
         // 如实回报缺席节点：未入运行核测速池的节点（订阅新增/改址后未重启核）本轮不会被测。
         const r = await api.server.speedTest(target);
@@ -760,7 +768,7 @@ export function HomeScreen() {
         toast.error(speedTestErrorMessage(err, t));
       } finally {
         speedTestInFlight.current = false;
-        setTesting(false);
+        setTestingTargets(null);
       }
     },
     [servers, speedTestCaps, applyLatencyResults, t]
@@ -1099,9 +1107,11 @@ export function HomeScreen() {
                     aria-haspopup="listbox"
                     aria-expanded={nodeMenuOpen}
                     aria-controls="node-menu"
+                    aria-labelledby={cn("home-exit-trigger-label cur-node cur-addr", currentServer && "home-exit-latency")}
                     data-tip={t('home.switchNodeTip')}
                     aria-label={t('home.switchNodeTip')}
                   >
+                    <span hidden id="home-exit-trigger-label">{t('home.switchNodeTip')}</span>
                     {/* 出口旗面：**出口 IP 探测回来的 countryCode**，与状态栏同源同一次探测。
                         绝不用 currentServer.name/address 派生 —— 那是**入口**，中转链下真实落地可能在别处，
                         用入口冒充出口比不画旗更糟（详见 domain/exit-flag.ts）。**未连接同样不画**：本槽位
@@ -1117,13 +1127,11 @@ export function HomeScreen() {
                     <div className="exit-info">
                       <div className="exit-name">
                         {/* 动作标签轴：与状态栏那格同一状态的两个视图，色必须同源（详见 StatusBar 同段注释）。 */}
-                        <span id="cur-node" className={blockSelected ? 'act-block-txt' : undefined}>
-                          {directSelected
-                            ? t('home.routingDirect')
-                            : blockSelected
-                              ? t('home.routingBlock')
-                              : currentServer?.name ?? t(config?.selectionIntent || proxyStatus?.running ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
-                        </span>
+                        <HomeExitText id="cur-node" className={blockSelected ? 'act-block-txt' : undefined} text={directSelected
+                          ? t('home.routingDirect')
+                          : blockSelected
+                            ? t('home.routingBlock')
+                            : currentServer?.name ?? t(config?.selectionIntent || proxyStatus?.running ? 'autoSelect.pendingNode' : 'home.plsConfigServer')} />
                         {!sentinelSelected && currentServer?.protocol && (
                           <span className="pill proto" id="cur-proto">
                             {currentServer.protocol === 'masque-client'
@@ -1132,14 +1140,17 @@ export function HomeScreen() {
                           </span>
                         )}
                       </div>
-                      <div className="exit-addr" id="cur-addr">
-                        {directSelected
-                          ? t('home.directExitAddr')
-                          : blockSelected
-                            ? t('home.blockExitAddr')
-                            : (exitAddrText(currentServer) ?? '—')}
-                      </div>
+                      <HomeExitText className="exit-addr" id="cur-addr" text={directSelected
+                        ? t('home.directExitAddr')
+                        : blockSelected
+                          ? t('home.blockExitAddr')
+                          : (exitAddrText(currentServer) ?? '—')} />
                     </div>
+                    {currentServer && (
+                      <span className="home-exit-lat-slot">
+                        <MeasurementLabel serverId={currentServer.id} displayedServer={currentServer} selectedExit selectedExitTesting={testingTargets?.has(currentServer.id)} />
+                      </span>
+                    )}
                     <svg className="nt-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                       <path d="M7 10l5 5 5-5" />
                     </svg>
@@ -1155,6 +1166,7 @@ export function HomeScreen() {
                     onPickDirect={onPickDirectExit}
                     onPickBlock={onPickBlockExit}
                     blockDisabledReason={blockDisabledReason}
+                    testingTargets={testingTargets ?? undefined}
                     testBusy={testing || networkChecking}
                     onTestAll={onTestAllInMenu}
                     onManage={() => {
@@ -1224,7 +1236,7 @@ export function HomeScreen() {
                     分组语义不靠文字标签承载了 —— 用一个 `·` 分隔 + 每组一个 `role="group"`
                     的 `aria-label`：视觉上省掉两个词，读屏拿到的分组信息**一点没少**。
                     （把标签直接删掉而不补 aria 才是回归：徽章图标对读屏用户本就只有服务名。） */}
-                <div className="unlock-line">
+                <div className="unlock-line" style={{ '--unlock-count': UNLOCK_SVCS.length } as CSSProperties}>
                   {/* 「AI」不进 i18n：它在五种语言里都是同一个词，为它开一条键只会让五份 locale
                       各存一份 'AI'。流媒体那组有既有键，照用。 */}
                   <span role="group" aria-label="AI" className="ub-grp">

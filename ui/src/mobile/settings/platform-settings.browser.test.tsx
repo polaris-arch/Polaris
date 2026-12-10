@@ -242,7 +242,10 @@ api.config.onChangedReady = async listener => {
 };
 api.config.meshRouteReport = async () => null;
 api.system.listInstalledApps = async () => { control.installedReads++; return [{ packageName: 'fixture.app', label: 'Fixture app', system: false }]; };
-api.ruleResources.getCatalog = async () => ({ items: [{ name: 'youtube', category: 'geosite' }] });
+api.ruleResources.getCatalog = async () => ({ items: [
+  { name: 'youtube', category: 'geosite' },
+  ...(query.has('appAddValidation') ? [{ name: 'fixture-private', category: 'geoip' }] : []),
+] });
 api.ruleResources.list = async () => [{ id: 'youtube-resource', name: 'geosite-youtube' }];
 api.ruleResources.onProgress = () => () => {};
 useAppStore.setState({ config: initial, servers: [], subscriptions: [] });
@@ -390,6 +393,40 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
+  it('preserves the Android book detail scroll when canceling an inline backup preview', async () => {
+    const width = 920, height = 680;
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__platform-settings?os=android&page=duo-detail&backupSwitches');
+      await page.locator('.ms-categories').waitFor();
+      await page.evaluate(({ width, height }) => {
+        window.__polarisAndroidViewport = { sequence: 1, value: {
+          width, height, verticalBarSide: 'unspecified',
+          reservedRegions: [{ kind: 'division', orientation: 'vertical', x: 460, y: 0, width: 0, height }],
+        } };
+        window.dispatchEvent(new Event('polaris-android-viewport-change'));
+      }, { width, height });
+      const detail = page.locator('.ms-layout[data-split="true"] .ms-detail');
+      await page.locator('.ms-categories [data-push="backup"]').click();
+      await detail.locator('[data-setting="backup-actions"]').getByRole('button', { name: /import/i }).tap();
+      const preview = detail.locator('[data-setting="backup-import-file"]');
+      await preview.waitFor();
+      const bounds = (await detail.boundingBox())!;
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.wheel(0, 950);
+      await expect.poll(() => detail.evaluate(el => el.scrollTop === el.scrollHeight - el.clientHeight)).toBe(true);
+      await detail.locator('[data-setting="backup-import-actions"]').getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await preview.waitFor({ state: 'hidden' });
+      await page.evaluate(async () => {
+        window.dispatchEvent(new Event('polaris-fold-layout-change'));
+        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+      });
+      const [offset, max] = await detail.evaluate(el => [el.scrollTop, el.scrollHeight - el.clientHeight]);
+      expect(max).toBeGreaterThan(0);
+      expect(offset).toBe(max);
+    } finally { await page.close(); }
+  });
+
   it.each(['android', 'ios'] as const)('keeps the %s landscape rail on the physical portrait-bottom edge', async (os) => {
     const page = await browser.newPage({ viewport: { width: 667, height: 390 } });
     try {
@@ -505,13 +542,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const items = tabs.getByRole('button');
       await tabs.waitFor();
       await expect.poll(() => items.count()).toBe(5);
-      for (const height of [390, 240, 390]) {
+      for (const [height, minHeight] of [[390, 44], [240, 32], [390, 44]]) {
         await page.setViewportSize({ width: 667, height });
-        await expect.poll(() => items.evaluateAll(elements => elements.length === 5 && elements.every(el => {
+        await expect.poll(() => items.evaluateAll((elements, minHeight) => elements.length === 5 && elements.every(el => {
           const rect = el.getBoundingClientRect(), win = el.ownerDocument.defaultView!;
-          return rect.height >= 44 && rect.width >= 44 && rect.top >= 0 && rect.bottom <= win.innerHeight &&
-            el.contains(el.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-        }))).toBe(true);
+          return rect.height >= minHeight && rect.width >= 44 && rect.top >= 0 && rect.bottom <= win.innerHeight &&
+            [0.2, 0.5, 0.8].every(part =>
+              el.contains(el.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height * part)));
+        }), minHeight)).toBe(true);
         expect(await tabs.evaluate(el => el.scrollTop)).toBe(0);
       }
     } finally { await page.close(); }
@@ -1346,6 +1384,55 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   }, 15_000);
 
+  it('lets composing Escape stay in the iPhone editor, then handles normal Escape and restores focus', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    page.setDefaultTimeout(5000);
+    await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    try {
+      await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail&wifiFixture');
+      await page.getByRole('button', { name: 'Routing', exact: true }).tap();
+      await page.getByRole('tab', { name: 'Networks 1', exact: true }).tap();
+      await page.getByRole('button', { name: 'New Profile', exact: true }).tap();
+      const editor = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
+      const input = editor.locator('#mnp-name');
+      await input.tap();
+      const keyboard = await page.evaluateHandle(() => {
+        const events: boolean[] = [];
+        document.addEventListener('keydown', event => {
+          if (event.key === 'Escape') events.push(event.isComposing);
+        }, true);
+        return events;
+      });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.imeSetComposition', { text: 'zhong', selectionStart: 5, selectionEnd: 5 });
+      expect(await input.inputValue()).toBe('zhong');
+      await cdp.send('Input.insertText', { text: '中' });
+      expect(await input.inputValue()).toBe('中');
+
+      const confirm = page.getByRole('dialog', { name: 'Discard changes?', exact: true });
+      await cdp.send('Input.imeSetComposition', { text: 'wen', selectionStart: 3, selectionEnd: 3 });
+      await page.keyboard.press('Escape');
+      expect(await keyboard.jsonValue()).toEqual([true]);
+      expect(await confirm.count()).toBe(0);
+      expect(await input.evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await input.inputValue()).toContain('中');
+
+      // A CDP composition can stay active if Chromium did not cancel it itself.
+      await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+      await page.keyboard.press('Escape');
+      expect(await keyboard.jsonValue()).toEqual([true, false]);
+      await confirm.waitFor();
+      await page.keyboard.press('Escape');
+      await confirm.waitFor({ state: 'detached' });
+      await input.and(page.locator(':focus')).waitFor();
+      expect(await input.inputValue()).toContain('中');
+      expect(await page.evaluate(() => {
+        const f = (window as any).__platformSettings;
+        return { writes: f.writes.length, saves: f.saves.length, wifiRequests: f.wifiRequests };
+      })).toEqual({ writes: 0, saves: 0, wifiRequests: 0 });
+    } finally { await page.close(); }
+  });
+
   it('shows the current Wi-Fi inline on iOS without auto-selecting it or offering saved networks', async () => {
     const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 750 } });
     try {
@@ -1470,7 +1557,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       await back.click();
       await general.waitFor();
       expect(await back.count()).toBe(0);
-      expect(await current.allTextContents()).toEqual(['Settings']);
+      expect(await current.and(capsule.getByRole('button', { name: 'Settings', exact: true })).count()).toBe(1);
+      expect(await current.allTextContents()).toEqual(['']);
 
       await page.evaluate(() => { document.documentElement.dir = 'ltr'; });
       await nav.getByRole('button', { name: 'Routing', exact: true }).click();
@@ -1850,6 +1938,74 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(presets[0].packageNames).toBeUndefined();
     } finally { await page.close(); }
   });
+
+  it.each(['ios', 'android'])('%s custom app exposes required errors without treating GeoIP as Geosite', async (os) => {
+    const page = await fixture('os=' + os + '&page=app-add&appAddValidation');
+    try {
+      const form = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
+      const name = form.getByRole('textbox', { name: 'Name', exact: true });
+      const tags = form.getByRole('listbox', { name: 'Resource Tags', exact: true });
+      const add = form.getByRole('button', { name: 'Add Custom App', exact: true });
+      const geosite = form.getByRole('button', { name: 'Geosite', exact: true });
+      const geoip = form.getByRole('button', { name: 'GeoIP', exact: true });
+      const nameError = 'Please enter an app name';
+      const tagError = 'Please select at least one Geosite tag';
+      const saveCount = () => page.evaluate(() => (window as any).__platformSettings.saves.length);
+      const description = (target: Locator) => target.evaluate(el => {
+        const ref = el.getAttribute('aria-describedby');
+        return ref ? document.getElementById(ref)?.textContent ?? null : null;
+      });
+
+      await tags.getByRole('option', { name: /^youtube/ }).waitFor();
+      expect(await name.getAttribute('aria-required')).toBe('true');
+      expect(await tags.getAttribute('aria-required')).toBe('true');
+      expect(await name.getAttribute('aria-invalid')).toBeNull();
+      expect(await tags.getAttribute('aria-invalid')).toBeNull();
+      expect(await form.getByRole('alert').count()).toBe(0);
+      await add.press('Enter');
+      const alerts = form.getByRole('alert');
+      await alerts.filter({ hasText: nameError }).waitFor();
+      await alerts.filter({ hasText: tagError }).waitFor();
+      expect(await add.evaluate(el => el === document.activeElement)).toBe(true);
+      expect(await name.getAttribute('aria-invalid')).toBe('true');
+      expect(await tags.getAttribute('aria-invalid')).toBe('true');
+      expect(await description(name)).toBe(nameError);
+      expect(await description(tags)).toBe(tagError);
+      expect(await saveCount()).toBe(0);
+
+      await name.fill('Fixture validation app');
+      expect(await name.getAttribute('aria-invalid')).toBeNull();
+      expect(await description(name)).toBeNull();
+      expect(await description(tags)).toBe(tagError);
+      await geoip.click();
+      const ip = tags.getByRole('option', { name: /^fixture-private/ });
+      await ip.click();
+      expect(await ip.getAttribute('aria-selected')).toBe('true');
+      expect(await tags.getAttribute('aria-required')).toBeNull();
+      expect(await tags.getAttribute('aria-invalid')).toBeNull();
+      expect(await description(tags)).toBeNull();
+      expect(await description(geosite)).toBe(tagError);
+      expect(await alerts.allTextContents()).toEqual([tagError]);
+      await add.press('Enter');
+      expect(await saveCount()).toBe(0);
+      expect(await alerts.allTextContents()).toEqual([tagError]);
+
+      await geosite.click();
+      expect(await tags.getAttribute('aria-invalid')).toBe('true');
+      expect(await description(tags)).toBe(tagError);
+      const domain = tags.getByRole('option', { name: /^youtube/ });
+      await domain.click();
+      expect(await tags.getAttribute('aria-invalid')).toBeNull();
+      expect(await description(tags)).toBeNull();
+      expect(await alerts.count()).toBe(0);
+      expect(await saveCount()).toBe(0);
+      await add.press('Enter');
+      await page.waitForFunction(() => (window as any).__platformSettings.saves.length === 1);
+      const presets = await page.evaluate(() => (window as any).__platformSettings.saves[0].customAppPresets);
+      expect(presets).toHaveLength(1);
+      expect(presets[0]).toMatchObject({ name: 'Fixture validation app', geositeTags: ['youtube'], geoipTags: ['fixture-private'] });
+    } finally { await page.close(); }
+  }, 30_000);
 
   it('Android offers installed package selection', async () => {
     const page = await fixture('os=android&page=app-add');

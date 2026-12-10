@@ -26,7 +26,7 @@ import { useInputRequest } from '@/hooks/use-input-request';
  * （`subscriptionCreateProgressText`），不另写一套。
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import type { SubscriptionConfig } from '@/contracts/types';
@@ -100,6 +100,7 @@ export function SubFormPanel({
   const [dirty, setDirty] = useState(false);
   const [errName, setErrName] = useState(false);
   const [errUrl, setErrUrl] = useState(false);
+  const urlErrorId = useId();
   const [busy, setBusy] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [operationId, setOperationId] = useState<string | null>(null);
@@ -353,6 +354,8 @@ export function SubFormPanel({
         <input
           id="msf-url"
           className="m-form-input mono"
+          aria-invalid={errUrl || undefined}
+          aria-describedby={errUrl ? urlErrorId : undefined}
           value={url}
           placeholder="https://example.com/sub?token=…"
           autoFocus={focus === 'url'}
@@ -362,7 +365,7 @@ export function SubFormPanel({
             setErrUrl(false);
           }}
         />
-        {errUrl && <p className="m-form-err">{t('sub.errUrl')}</p>}
+        {errUrl && <p id={urlErrorId} className="m-form-err">{t('sub.errUrl')}</p>}
       </div>
 
       <div className="m-form-row">

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { NetworkProfile, ResolvedProbe, Rule } from '@/contracts/types';
 import {
   BUILTIN_NETENV_DHCP_ID, PROFILE_MATCH_DOT_CLASS, PROFILE_MATCH_KEYS,
-  buildNetworkProfile, criteriaSummary, isValidSsid, orderWithNewRuleFirst,
+  buildNetworkProfile, criteriaSummary, isValidSsid, networkProfileWifiOverlaps, orderWithNewRuleFirst,
   probeReasonKey, profileRefCounts, profileRowStatus, resolvedProfilesForConfig, ruleProfileBadge,
   validateNetworkProfileDraft,
 } from './network-profile';
@@ -29,6 +29,28 @@ describe('network profiles use exact Wi-Fi names', () => {
       match: { ssids: ssids.slice(0, 4) },
     });
     expect(criteriaSummary({ ...profile, match: { ssids } })).toEqual({ count: 6, sample: 'Office, office…' });
+  });
+
+  it('shows each exact overlap with other enabled scenes only, including after re-enabling', () => {
+    const other = (id: string, ssids: string[], enabled = true): NetworkProfile => ({
+      id, name: id, enabled, match: { ssids },
+    });
+    const local = other('local', ['Office', ' Office ', 'Office', 'office']);
+    const profiles = [
+      local,
+      other('Workshop', ['Office', 'Office', ' Office ']),
+      other('Meeting', ['Office', ' Office']),
+      other('Disabled', ['Office', 'office'], false),
+    ];
+    expect(networkProfileWifiOverlaps({ ...local, enabled: false }, profiles)).toEqual([]);
+    expect(networkProfileWifiOverlaps(local, profiles)).toEqual([
+      { ssid: 'Office', profileNames: ['Workshop', 'Meeting'] },
+      { ssid: ' Office ', profileNames: ['Workshop'] },
+    ]);
+    expect(networkProfileWifiOverlaps(other('new', ['office', 'OFFICE', ' Office']), profiles)).toEqual([
+      { ssid: 'office', profileNames: ['local'] },
+      { ssid: ' Office', profileNames: ['Meeting'] },
+    ]);
   });
 
   it('keeps a legacy profile and its references visible with a clear correction', () => {

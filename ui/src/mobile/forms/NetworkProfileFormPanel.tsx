@@ -6,11 +6,13 @@ import type { NetworkProfile, UserConfig } from '@/contracts/types';
 import {
   buildNetworkProfile,
   isValidSsid,
+  networkProfileWifiOverlaps,
   validateNetworkProfileDraft,
   type NetworkProfileFormError,
 } from '@/domain/network-profile';
 import { useConfig, type UseConfigResult } from '@/components/screens/settings/use-config';
 import { NetworkProfileWifiChoices } from '@/shared/NetworkProfileWifiChoices';
+import { NetworkProfileWifiOverlap } from '@/shared/NetworkProfileWifiOverlap';
 import { toast } from '@/lib/error-handler';
 import { editRoute } from '@/lib/staged-config';
 import { useStagingActive } from '@/store/use-staging-active';
@@ -237,6 +239,7 @@ function ProfileForm({
           ariaLabel={tr('rules.networkProfile.ssids')}
           {...listLabels}
         />
+        <NetworkProfileWifiOverlap mobile overlaps={networkProfileWifiOverlaps(draft, config.networkProfiles)} />
         {error && error !== 'name' && <p className="m-form-err">{tr(errorKey)}</p>}
       </div>
 

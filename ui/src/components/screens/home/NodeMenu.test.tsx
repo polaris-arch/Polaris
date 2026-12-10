@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { MeasurementProjection } from '@/contracts/measurement-display';
+import type { ServerConfig } from '@/contracts/types';
+import { MeasurementLabel } from '@/mobile/MeasurementLabel';
 import type { NodeMenuProps } from './NodeMenu';
 
 // Initial-render contract with actual React and grouping; no effect simulation.
@@ -7,7 +10,14 @@ import type { NodeMenuProps } from './NodeMenu';
 // app-transactions suite, which mounts the complete production component.
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/mobile/SavedAutoSelectControls', () => ({ SavedAutoSelectControls: () => null }));
-vi.mock('@/mobile/MeasurementLabel', () => ({ MeasurementLabel: () => null }));
+const measurements = vi.hoisted(() => ({
+  servers: [] as ServerConfig[],
+  projections: {} as Record<string, MeasurementProjection>,
+  snapshot: null as null | { schedule: { state: string }; rows: Record<string, { nativeHttp: null }> },
+  readError: false,
+}));
+vi.mock('@/store/app-store', () => ({ useAppStore: (pick: (state: unknown) => unknown) => pick({ config: { servers: measurements.servers } }) }));
+vi.mock('@/store/use-latency-store', () => ({ useLatencyStore: (pick: (state: unknown) => unknown) => pick(measurements) }));
 vi.mock('../nodes/NdFlag', () => ({ flagCodeForName: () => null }));
 vi.mock('@/components/FlagImg', () => ({ FlagImg: () => null }));
 const { NodeMenu } = await import('./NodeMenu');
@@ -18,6 +28,12 @@ const props: NodeMenuProps = {
   selectedServerId: 'node-a', latencies: {}, blockDisabledReason: null,
   onPick: () => {}, onPickDirect: () => {}, onPickBlock: () => {}, onTestAll: () => {}, onManage: () => {},
 };
+beforeEach(() => {
+  measurements.servers = props.servers;
+  measurements.projections = {};
+  measurements.snapshot = null;
+  measurements.readError = false;
+});
 describe('NodeMenu initial render (not a browser lifecycle substitute)', () => {
   it('commits the selected group expanded without waiting for a passive effect', () => {
     const html = renderToStaticMarkup(<NodeMenu {...props} />);
@@ -46,5 +62,25 @@ describe('NodeMenu initial render (not a browser lifecycle substitute)', () => {
     expect(html).toContain('role="listbox"');
     expect(html).toContain('hidden=""');
     expect(html).not.toContain('ns-grp');
+  });
+  it('shows pending only for the matching manual targets or native pending rows', () => {
+    const servers = [...props.servers, ...['B', 'C'].map(name => ({ ...props.servers[0], id: 'node-' + name.toLowerCase(), name }))];
+    measurements.servers = servers;
+    measurements.projections = { 'node-b': { state: 'success', latency: 9999 }, 'node-c': { state: 'failed' } };
+    measurements.snapshot = { schedule: { state: 'disabled' }, rows: { 'node-a': { nativeHttp: null } } };
+    const html = renderToStaticMarkup(<NodeMenu {...props} servers={servers} testingTargets={new Set(['node-b'])} testBusy />);
+    const rows = [...html.matchAll(/<button[^>]+role="option"[^>]*>(.*?)<\/button>/g)].map(match => match[1]);
+    expect(rows.filter(row => row.includes('data-measurement-state="pending"'))).toHaveLength(2);
+    expect(rows.find(row => row.includes('>Loop A<'))).toContain('>mobileHome.latencyChecking</span>');
+    expect(rows.find(row => row.includes('>B<'))).not.toContain('9999 ms');
+    expect(rows.find(row => row.includes('>C<'))).toContain('data-measurement-state="failed"');
+    expect(renderToStaticMarkup(<MeasurementLabel serverId="node-a" />)).toContain('data-measurement-state="unmeasured"');
+    const networkBusy = renderToStaticMarkup(<NodeMenu {...props} servers={servers} testBusy />);
+    expect(networkBusy).toContain('>9999 ms</span>');
+    expect(networkBusy.match(/data-measurement-state="pending"/g)).toHaveLength(1);
+    const changed = [{ ...servers[0], address: 'staged.invalid' }, ...servers.slice(1)];
+    expect(renderToStaticMarkup(<NodeMenu {...props} servers={changed} />)).not.toContain('data-measurement-state="pending"');
+    const notNodes = renderToStaticMarkup(<NodeMenu {...props} selectedServerId="__direct__" testingTargets={new Set(['__direct__', '__block__'])} />);
+    expect(notNodes).not.toContain('data-measurement-state=');
   });
 });

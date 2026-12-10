@@ -88,6 +88,12 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
   // 并发拉三个远程图库（Qure/homarr/edc ≈3100 项）——「默认折叠」形同装饰，绝大多数只想填个首字母
   // 图标的用户白白付了三次出站请求。现改为只有真的切到「在线图标」面板才拉。
   const [galleryStatus, setGalleryStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const galleryTab = useRef<HTMLButtonElement>(null);
+  const focusGalleryUrl = useRef(false);
+  const useGalleryUrl = () => {
+    focusGalleryUrl.current = true;
+    setIconMethod('url');
+  };
   const [imgError, setImgError] = useState(false);
 
   // 卸载守卫：拉取是异步的，弹窗中途关闭时不得 setState（沿用旧 alive 语义，改用 ref 以便 retry 复用）。
@@ -230,7 +236,8 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
   const missingChips = selectedChips.filter((c) => !available.has(`${c.kind}-${c.tag}`));
 
   const dirty = Boolean(
-    name.trim() || geositeSel.size || geoipSel.size || proc.trim() || iconUrlInput.trim() || emoji || onlineSel,
+    name.trim() || category !== 'video' || customCategory.trim()
+    || geositeSel.size || geoipSel.size || proc.trim() || iconUrlInput.trim() || emoji || onlineSel,
   );
 
   // picker 回传完整选择集；停止运行或被过滤的既有值由选择器保留，取消勾选也能真正生效。
@@ -385,6 +392,7 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
               ).map(([m, label]) => (
                 <button
                   key={m}
+                  ref={m === 'online' ? galleryTab : undefined}
                   type="button"
                   style={{ flex: 1 }}
                   className={cn(iconMethod === m && 'on')}
@@ -441,14 +449,18 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
                         <button
                           type="button"
                           className="btn ghost sm"
-                          onClick={() => void loadGalleries()}
+                          onClick={() => {
+                            // Retry is replaced by the loading state; keep focus on its stable tab.
+                            galleryTab.current?.focus({ preventScroll: true });
+                            void loadGalleries();
+                          }}
                         >
                           {t('appAdd.galleryRetry')}
                         </button>
                         <button
                           type="button"
                           className="btn ghost sm"
-                          onClick={() => setIconMethod('url')}
+                          onClick={useGalleryUrl}
                         >
                           {t('appAdd.galleryUseUrl')}
                         </button>
@@ -465,7 +477,7 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
                         type="button"
                         className="btn ghost sm"
                         style={{ marginTop: 8 }}
-                        onClick={() => setIconMethod('url')}
+                        onClick={useGalleryUrl}
                       >
                         {t('appAdd.galleryUseUrl')}
                       </button>
@@ -518,6 +530,11 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
 
             {iconMethod === 'url' && (
               <input
+                ref={(input) => {
+                  if (!input || !focusGalleryUrl.current) return;
+                  focusGalleryUrl.current = false;
+                  input.focus();
+                }}
                 className="input mono"
                 style={{ marginTop: 8 }}
                 value={iconUrlInput}

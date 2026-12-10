@@ -237,7 +237,7 @@
     "dock": {
       "diagnostics": "诊断",
       "directory": "目录",
-      "follow": "跟随",
+      "follow": "滚动",
       "search": "搜索日志"
     },
     "openDir": "日志目录",
@@ -1826,6 +1826,7 @@
       "matchUnknown": "暂时无法确认当前 Wi-Fi",
       "ssids": "Wi-Fi 名称",
       "ssidSummary": "Wi-Fi 名称（{{count}} 个）：{{names}}",
+      "wifiOverlap": "Wi-Fi「{{ssid}}」也用于：{{profiles}}",
       "ssidsHint": "按设备显示的名称逐项添加，区分大小写，保留空格。符合任一名称即匹配。",
       "ssidPh": "例如：Office Wi-Fi",
       "errSsid": "Wi-Fi 名称须为 1–32 字节",

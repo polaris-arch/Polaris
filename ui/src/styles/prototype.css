@@ -287,11 +287,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .phead .meta{ margin-left:auto; flex:none; text-align:right; font-size:11.5px; color:hsl(var(--fg-faint));
   padding-top:4px; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .phead .acts{ margin-left:auto; display:flex; gap:9px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
-.settings-phead{ align-items:baseline; }
-.settings-phead-copy{ flex:1; min-width:0; display:flex; align-items:baseline; gap:14px; }
-.settings-phead-copy > h1{ flex:none; }
-.settings-phead-copy > .sub{ min-width:0; margin:0; margin-inline-start:auto; overflow:hidden; text-align:end;
-  text-overflow:ellipsis; white-space:nowrap; }
 /* §N: title + inline count summary (上游 page-h parity) */
 .ph-title{ display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; min-width:0; }
 .nd-count{ font-size:12px; color:hsl(var(--fg-faint)); font-variant-numeric:tabular-nums; letter-spacing:.01em; }
@@ -1220,7 +1215,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .log-foot{ display:flex; align-items:center; justify-content:space-between; margin-top:10px; font-size:11.5px; color:hsl(var(--fg-dim)); }
 
 /* ═══════════ SETTINGS ═══════════ */
-.set-section{ } .set-section[hidden]{ display:none; }
 .set-block{ padding:4px 18px 8px; margin-bottom:16px; }
 .set-block-h{ font-size:13px; font-weight:660; padding:14px 0 4px; border-bottom:1px solid var(--divider-quiet); margin-bottom:4px; }
 /* 显示页「图形兼容」块。硬件加速行原「:root[data-os="mac"] #set-hwaccel{display:none}」隐藏**已改组件层
@@ -1550,7 +1544,7 @@ select:focus-visible, .swt:focus-visible, .proto-chip:focus-visible, .app-pol:fo
 .le-imp-hint{ font-size:10.5px; color:hsl(var(--fg-faint)); }
 /* settings jump anchor row (D1) */
 .set-block.tun-anchor{ display:flex; align-items:center; gap:9px; font-size:11.5px; color:hsl(var(--fg-dim)); padding-block:9px; }
-.tun-anchor svg{ width:15px; color:hsl(var(--flow-hi)); flex:none; } .tun-anchor a{ margin-left:auto; color:hsl(var(--flow-hi)); font-weight:600; cursor:pointer; }
+.tun-anchor svg{ width:15px; color:hsl(var(--flow-hi)); flex:none; } .tun-anchor button{ margin-left:auto; padding:0; color:hsl(var(--flow-hi)); font-weight:600; cursor:pointer; text-align:inherit; }
 .seg-gear{ width:26px; height:26px; border-radius:7px; display:grid; place-items:center; color:hsl(var(--fg-faint)); border:1px solid hsl(var(--line)); flex:none; margin-left:8px; }
 .seg-gear:hover{ color:hsl(var(--flow-hi)); } .seg-gear svg{ width:14px; }
 /* focus trap sentinels */

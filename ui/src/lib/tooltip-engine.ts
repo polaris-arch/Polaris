@@ -79,6 +79,7 @@ export function initTooltips(): () => void {
   let tipEl: HTMLDivElement | null = null;
   let current: HTMLElement | null = null;
   let activated = false;
+  let explicitlyKeyboardActivated = false;
   let textObserver: MutationObserver | null = null;
   /** 触发元素原有的 `aria-describedby`（显示期被我们占用，隐藏时还原；无原值则删属性）。 */
   let describedBySaved: string | null = null;
@@ -126,6 +127,7 @@ export function initTooltips(): () => void {
     clearTimeout(openTimer);
     openTimer = undefined;
     activated = false;
+    explicitlyKeyboardActivated = false;
     textObserver?.disconnect();
     if (current) {
       if (describedBySaved === null) current.removeAttribute('aria-describedby');
@@ -209,13 +211,19 @@ export function initTooltips(): () => void {
         show(el);
       }
       activated = current === el;
+      explicitlyKeyboardActivated = activated && (e as MouseEvent).detail === 0;
     } else if (activated) {
       hide();
     }
   };
 
   const onKeyDown = (e: Event): void => {
-    if ((e as KeyboardEvent).key === 'Escape') hide();
+    if ((e as KeyboardEvent).key !== 'Escape') return;
+    // Consume a keyboard-opened hint before the enclosing dialog's native cancel.
+    if (explicitlyKeyboardActivated && current === document.activeElement && current?.closest('dialog[open]')) {
+      e.preventDefault();
+    }
+    hide();
   };
 
   document.addEventListener('mouseover', onOver);

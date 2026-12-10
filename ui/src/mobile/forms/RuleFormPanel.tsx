@@ -47,7 +47,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 删除腿的错误由本面板接住并落 notice —— `useRuleDelete` 明确把错误抛给调用点。
  */
 
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react';
 import { useRuleTestFold } from '@/hooks/use-rule-test';
 import { useTranslation } from 'react-i18next';
 import type { Rule, RuleType } from '@/contracts/types';
@@ -197,6 +197,7 @@ export function RuleFormPanel({
   };
   const [test, setTest] = useState('');
   const [errName, setErrName] = useState(false);
+  const nameErrorId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
@@ -561,13 +562,16 @@ export function RuleFormPanel({
             className="m-form-input"
             value={name}
             placeholder={tr('rules.namePh')}
+            aria-required="true"
+            aria-invalid={errName || undefined}
+            aria-describedby={errName ? nameErrorId : undefined}
             onChange={(e) => {
               setName(e.target.value);
               setErrName(false);
               touch();
             }}
           />
-          {errName && <p className="m-form-err">{tr('rules.errName')}</p>}
+          {errName && <p id={nameErrorId} className="m-form-err" role="alert">{tr('rules.errName')}</p>}
         </div>
         {!isEdit && (
           <>

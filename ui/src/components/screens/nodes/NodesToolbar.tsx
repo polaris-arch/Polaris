@@ -69,6 +69,7 @@ export function NodesToolbar({
         id="node-proto-filter"
         leadingIcon={<NavRulesIcon strokeWidth={1.7} strokeLinecap="round" />}
         panelAside
+        stickyFirstOption
         ariaLabel={t('nodes.filter.protocol')}
         value={protoFilter}
         onChange={(value) => { setProtoFilter(value); dismissDock?.(); }}
@@ -82,6 +83,7 @@ export function NodesToolbar({
         className="nh-sort"
         id="node-sort"
         leadingIcon={<SortOrderIcon strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />}
+        panelAside
         ariaLabel={t('nodes.sortBy')}
         value={sortKey}
         onChange={(v) => { setSortKey(v as SortKey); dismissDock?.(); }}
