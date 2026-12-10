@@ -65,17 +65,18 @@ export function MeasurementLabel({ serverId, purpose = 'candidate', displayedSer
       : t(state === 'unavailable' ? 'autoSelect.unavailable' : state === 'pending' ? 'mobileHome.latencyChecking' : `measurement.${state}`);
     const color = state === 'success' ? latLevel(visible.latency) : state === 'failed' ? 'dead' : 'none';
     return <span id="home-exit-latency" className={`exit-lat ${color}`} data-measurement-state={state}
-      title={state === 'success' ? undefined : readError ? t('measurement.unavailable') : label}>{label}</span>;
+      data-tip={state === 'success' ? undefined : readError ? t('measurement.unavailable') : label}>{label}</span>;
   }
   if (homeExitOption && !incompatible && !readError && !visible.notIncluded && !visible.bindingMismatch
       && (homeExitOptionTesting || ledgerState === 'pending')) {
     const label = t('mobileHome.latencyChecking');
-    return <span className="home-exit-option-status" title={label} data-measurement-state="pending">{label}</span>;
+    return <span className="home-exit-option-status" data-tip={label} data-measurement-state="pending">{label}</span>;
   }
   const compactExpired = homeExitOption && !incompatible && !readError && visible.state === 'expired';
   const compactStatus = homeExitOption && (incompatible || readError || visible.state !== 'success');
-  const tip = compactExpired ? [text, detail].filter(Boolean).join(' · ') : compact && detail && !incompatible ? `${text} · ${detail}` : detail;
-  return <span className={compactStatus ? 'home-exit-option-status' : undefined} title={compactStatus ? text : undefined}
+  const tip = compactStatus || (compact && detail && !incompatible)
+    ? [text, detail].filter(Boolean).join(' · ') : detail;
+  return <span className={compactStatus ? 'home-exit-option-status' : undefined}
     data-tip={tip} data-measurement-state={visible.state} data-measurement-purpose={visible.purpose ?? purpose} data-mobile-latency={grade}
     style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{compactExpired ? <>
       <span aria-hidden="true">{t('measurement.expired')}</span><span className="sr-only">{text}</span>

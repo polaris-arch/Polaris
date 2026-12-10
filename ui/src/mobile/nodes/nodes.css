@@ -788,7 +788,7 @@
 
 .mn-empty[data-empty-kind="search"] {
   --node-empty-mark: var(--empty-search-result-mark);
-  border-radius: var(--r);
+  border-radius: var(--r-md);
 }
 
 .mn-empty::before {
@@ -1040,6 +1040,9 @@
 }
 .floating-actions-panel .mn-page-actions.floating-action-tiles > .m-toolbar-search-toggle[aria-expanded="true"] {
   color: hsl(var(--fg));
+}
+:root[data-mobile-os="android"] .m-dock .floating-actions-panel .mn-page-actions.floating-action-tiles > .m-toolbar-search-toggle[aria-expanded="true"]:not(:disabled,[aria-disabled="true"],[data-disabled-reason],:active) {
+  background: hsl(var(--surface-2));
 }
 .mn-page-actions > :is(.mn-act,.m-toolbar-search-toggle,.mn-action-select) {
   display: flex;
