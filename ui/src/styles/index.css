@@ -872,14 +872,11 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 #s-nodes.nodes-list-view .node-grid[data-empty-results]{ border:0; background:transparent; box-shadow:none; overflow:visible; }
 #s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child),
 #s-nodes .node-grid .nodes-empty:not(:only-child),
-#s-resources .res-table:has(> .res-empty),
-#rules-body[data-empty-results]{
+#s-resources .res-table:has(> .res-empty){
   border:1px solid var(--card-surface-edge); border-radius:var(--r); background:var(--material-card);
 }
 .node-grid .nodes-empty,
-.res-table .res-empty,
-.rule-list .rules-empty{ display:grid; place-items:center; min-height:132px; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim)); }
-#rules-body[data-empty-results]{ padding:14px; }
+.res-table .res-empty{ display:grid; place-items:center; min-height:132px; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim)); }
 /* One responsive empty surface; populated grids and the other table empties keep their own sizing. */
 #s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child){
   min-block-size:clamp(132px,28vh,218px);
@@ -891,6 +888,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 }
 /* P140 empty-state marks distinguish no data from an active filter. */
 .node-grid .nodes-empty,
+.rule-list .rules-empty,
 #s-logs .log-empty,
 #s-connections .conn-empty-row .stub[data-empty-kind],
 #s-apppolicy .ap-empty[data-empty-kind="search"],
@@ -907,6 +905,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   --empty-result-mark:var(--empty-search-result-mark);
 }
 .node-grid .nodes-empty::before,
+.rule-list .rules-empty::before,
 #s-logs .log-empty::before,
 #s-apppolicy .ap-empty[data-empty-kind="search"]::before,
 #s-connections .conn-empty-row .stub[data-empty-kind]::before,
@@ -920,6 +919,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 }
 @supports (mask: none) {
   .node-grid .nodes-empty::before,
+  .rule-list .rules-empty::before,
   #s-logs .log-empty::before,
   #s-apppolicy .ap-empty[data-empty-kind="search"]::before,
   #s-connections .conn-empty-row .stub[data-empty-kind]::before,
@@ -927,12 +927,15 @@ h1[tabindex='-1']:focus-visible { outline: none; }
     mask:var(--empty-result-mark) center / 24px no-repeat;
   }
 }
+.rule-list .rules-empty{ border:0; background:transparent; box-shadow:none; }
+.rule-list .rules-empty,
 #s-logs .log-empty,
 #s-apppolicy .ap-empty[data-empty-kind="search"]{
   display:grid; justify-items:center; min-block-size:clamp(132px,28vh,218px);
   padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
 }
 @supports (height: 100dvh) {
+  .rule-list .rules-empty,
   #s-logs .log-empty,
   #s-apppolicy .ap-empty[data-empty-kind="search"]{
     min-block-size:clamp(132px,28dvh,218px);
@@ -2029,6 +2032,7 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 .tun-report > .set-block-h{ margin-bottom:0; padding-bottom:8px; }
 .tun-report-heading{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; }
 .tun-report-heading > .btn{ flex:none; }
+[data-coex-snapshot] .tun-report-heading > .btn{ max-inline-size:100%; white-space:normal; }
 .tun-report .tun-details{ margin:0; }
 .tun-report .tun-details > summary{ font-size:11.5px; }
 [data-coex-facts]{ display:grid; gap:8px; }
@@ -2677,7 +2681,7 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 }
 #s-dns-rules .dns-rule-context .dns-system-fakeip .set-row { padding:8px 0; }
 #s-dns-rules .dns-rule-context #fold-fakeip-filter { margin:0 0 4px; }
-:is(#s-dns-rules,#s-rules) #rules-body:not([data-empty-results]) {
+:is(#s-dns-rules,#s-rules) #rules-body {
   background:var(--material-card); padding:10px 12px 0; border:1px solid var(--card-surface-edge);
   border-radius:var(--r-md); box-shadow:var(--material-card-shadow);
 }

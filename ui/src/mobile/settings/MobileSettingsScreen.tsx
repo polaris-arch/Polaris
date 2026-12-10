@@ -148,12 +148,16 @@ export function MobileSettingsScreen(): ReactElement {
   const twoPane = useContext(SettingsLayoutContext);
   const { page, setPage, pageLayer } = useSettingsStack(twoPane);
   const layoutRef = useRef<HTMLDivElement>(null);
-  const categoryOrigin = useRef<{ page: MobileSettingsPageId; compactTop?: number; fallback?: true } | null>(null);
+  const categoryOrigin = useRef<{ page: MobileSettingsPageId; compactTop?: number; compactHeight?: number; fallback?: true } | null>(null);
   const openPage = (next: MobileSettingsPageId): void => {
     const scroll = layoutRef.current?.closest<HTMLElement>('.m-scroll');
     // A split detail may become a compact stack. Save its category as well,
     // but never apply the split pane's scroll to the compact catalogue.
-    categoryOrigin.current = { page: next, compactTop: twoPane ? undefined : scroll?.scrollTop };
+    categoryOrigin.current = {
+      page: next,
+      compactTop: twoPane ? undefined : scroll?.scrollTop,
+      compactHeight: twoPane ? undefined : scroll?.clientHeight,
+    };
     setPage(next);
   };
   const returnToCategories = (): void => {
@@ -188,7 +192,21 @@ export function MobileSettingsScreen(): ReactElement {
     )) {
       category?.focus({ preventScroll: true });
     }
-    if (origin.compactTop !== undefined) scroll?.scrollTo({ top: origin.compactTop, behavior: 'instant' });
+    if (scroll && origin.compactTop !== undefined) {
+      let top = origin.compactTop;
+      if (category && origin.compactHeight !== undefined && scroll.clientHeight < origin.compactHeight) {
+        // An orientation change can leave the restored focus entirely outside the shorter scrollport.
+        // Predict the old bookmark before writing, so the detail-to-category transition scrolls only once.
+        const viewportTop = scroll.getBoundingClientRect().top + scroll.clientTop;
+        const viewportBottom = viewportTop + scroll.clientHeight;
+        top = Math.min(top, Math.max(0, scroll.scrollHeight - scroll.clientHeight));
+        const delta = scroll.scrollTop - top;
+        const box = category.getBoundingClientRect();
+        if (box.top + delta >= viewportBottom) top += box.bottom + delta - viewportBottom;
+        else if (box.bottom + delta <= viewportTop) top += box.top + delta - viewportTop;
+      }
+      scroll.scrollTo({ top, behavior: 'instant' });
+    }
   }, [page]);
   const { config, loading, error, update, reload } = useConfig();
   const { errors, commit, report } = useWriteFeedback(t);
