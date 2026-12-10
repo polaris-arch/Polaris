@@ -69,7 +69,7 @@ export interface ModalProps {
   style?: CSSProperties;
 }
 
-function focusFirst(dialog: HTMLDialogElement): void {
+function firstFocusTarget(dialog: HTMLDialogElement): HTMLElement {
   const body = dialog.querySelector<HTMLElement>('.dlg-body');
   const scope = body ?? dialog;
   // 只自动聚焦「输入类」控件（input/textarea/显式 autofocus）——聚焦输入框显示焦点环是预期 UX。
@@ -88,7 +88,7 @@ function focusFirst(dialog: HTMLDialogElement): void {
     scope.querySelector<HTMLElement>(
       '[autofocus], input:not([disabled]):not([type="hidden"]), textarea:not([disabled])',
     );
-  (target ?? dialog).focus();
+  return target ?? dialog;
 }
 
 export function Modal({
@@ -121,7 +121,7 @@ export function Modal({
     const prevFocus = document.activeElement as HTMLElement | null;
     if (!dialog.open) dialog.showModal();
     if (resumeFocus.current && dialog.contains(resumeFocus.current)) resumeFocus.current.focus();
-    else focusFirst(dialog);
+    else firstFocusTarget(dialog).focus();
     // 登记进 top-layer 元素栈 —— toast 要挂到「最顶层弹窗」的子树里才不会被 ::backdrop 压住
     // （理由与实测见 ./dialog-top-layer.ts 模块头）。**必须在 showModal 之后**：登记的语义是
     // 「这个元素现在在 top-layer 里」，提前登记会让 toast 挂到一个还没提层的节点上。
@@ -156,8 +156,18 @@ export function Modal({
     const dialog = dialogRef.current;
     const layers = useDialogTopLayerStore.getState().els;
     if (privacyMode || !dialog?.open || layers[layers.length - 1] !== dialog) return;
-    if (resumeFocus.current && dialog.contains(resumeFocus.current)) resumeFocus.current.focus();
-    else focusFirst(dialog);
+    const target = resumeFocus.current && dialog.contains(resumeFocus.current) ? resumeFocus.current : firstFocusTarget(dialog);
+    const previous = document.activeElement;
+    target.focus();
+    if (document.activeElement === target) return;
+
+    // WebKit can defer focus until the lock dialog has left the native top layer.
+    const frame = requestAnimationFrame(() => {
+      const current = useDialogTopLayerStore.getState().els;
+      if (document.activeElement === previous && dialog.open && current[current.length - 1] === dialog &&
+          !useAppStore.getState().privacyMode && target.isConnected) target.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [privacyMode]);
 
   return (

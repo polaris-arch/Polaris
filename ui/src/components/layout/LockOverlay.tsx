@@ -190,7 +190,10 @@ export default function LockOverlay() {
               disabled={busy}
               onChange={(e) => setPw(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') submitPassword();
+                if (e.key !== 'Enter') return;
+                // Unlock can restore a dialog before WebKit finishes activating the Enter key.
+                e.preventDefault();
+                submitPassword();
               }}
             />
             <button id="lock-submit" className="btn flow" disabled={busy} onClick={submitPassword}>

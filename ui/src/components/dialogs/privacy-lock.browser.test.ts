@@ -119,7 +119,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     await page.locator('#lock-pw').press('Enter');
     await page.locator('#original-draft').waitFor({ state: 'visible' });
     expect(await page.locator('#original-draft').inputValue()).toBe('keep this private');
-    expect(await page.evaluate('document.activeElement.id')).toBe('original-draft');
+    await expect.poll(() => page.evaluate('document.activeElement.id')).toBe('original-draft');
     await page.evaluate('window.__lockTest.lock(); window.__lockTest.remove("original"); window.__lockTest.add()');
     expect(await page.locator('#late-draft').isVisible()).toBe(false);
     await page.locator('#lock-pw').fill('open');
