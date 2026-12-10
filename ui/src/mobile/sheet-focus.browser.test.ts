@@ -1201,11 +1201,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.getByText('settings/update', { exact: true }).waitFor();
     } finally { await page.close(); }
   }, 20_000);
-  it('takes over the complete log pager and releases old actions on page, detail, and layout changes', async () => {
+  it('keeps log paging owned through page turns and hands it back when the native slot changes', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&connection-actions');
+      page.setDefaultTimeout(5_000);
       const pager = page.locator('[data-ios-page-action-part="logs"]');
       const more = page.getByRole('button', { name: 'Connection actions' });
       const status = page.locator('section [aria-live="polite"]');
@@ -1213,45 +1213,48 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       const side = (height: number) => page.evaluate(height => (window as any).__nativeTabs.viewport(false, true, {
         verticalBarSide: 'right', verticalBarLayout: { frame: { x: 310, y: 64, width: 80, height } },
       }), height);
-      const request = (kinds: string, after?: string) => page.waitForFunction(({ kinds, after }) => {
+      const request = (kinds: string, after?: string, pageValue?: string) => page.waitForFunction(({ kinds, after, pageValue }) => {
         const action = (window as any).__nativeTabs.calls.at(-1)?.pageAction;
-        return action && action.id !== after && action.items.map((item: { kind: string }) => item.kind).join(',') === kinds && action;
-      }, { kinds, after }).then(handle => handle.jsonValue());
+        return action && action.id !== after && action.items.map((item: { kind: string }) => item.kind).join(',') === kinds &&
+          (!pageValue || action.items.some((item: { value?: string }) => item.value === pageValue)) && action;
+      }, { kinds, after, pageValue }).then(handle => handle.jsonValue());
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
       const perform = (id: string, kind: 'more' | 'next' | 'previous' | 'collapse') => page.evaluate(
         ({ id, kind }) => window.__polarisIosPageAction?.perform(id, kind), { id, kind },
       );
       await go('Logs');
       await side(143);
-      await page.waitForFunction(() => (window as any).__nativeTabs.calls.length >= 2);
-      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
-      expect(await pager.isVisible() && await more.isVisible()).toBe(true);
+      const compact = await request('more');
+      expect(await present(compact.id)).toBe(true);
+      expect(await pager.isVisible()).toBe(true);
+      expect(await more.isVisible()).toBe(false);
       await side(780);
-      const first = await request('more,next,previous');
+      const first = await request('more,next,previous', compact.id);
       expect(first.items).toEqual([
         { kind: 'more', label: 'Connection actions', disabled: false },
         { kind: 'next', label: 'Next page', disabled: false, value: 'Page 1 of 3' },
         { kind: 'previous', label: 'Previous page', disabled: true, value: 'Page 1 of 3' },
       ]);
       expect(await present(first.id)).toBe(true);
+      expect(await present(compact.id)).toBe(false);
+      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), compact.id);
       expect(await more.count() + await pager.evaluate(el => el.getClientRects().length)).toBe(0);
       expect(await status.textContent()).toBe('Page 1 of 3');
       await perform(first.id, 'previous');
       expect(await status.textContent()).toBe('Page 1 of 3');
       await perform(first.id, 'next');
-      const second = await request('more,next,previous', first.id);
+      const second = await request('more,next,previous', undefined, 'Page 2 of 3');
+      expect(second.id).toBe(first.id);
       expect(second.items.slice(1).map((item: { disabled: boolean; value: string }) => [item.disabled, item.value]))
         .toEqual([[false, 'Page 2 of 3'], [false, 'Page 2 of 3']]);
-      expect(await present(first.id)).toBe(false);
-      expect(await present(second.id)).toBe(true);
-      await page.evaluate(id => window.__polarisIosPageAction?.clear(id), first.id);
       expect(await pager.isVisible()).toBe(false);
-      await perform(first.id, 'next');
-      expect(await status.textContent()).toBe('Page 2 of 3');
       await perform(second.id, 'next');
-      const third = await request('more,next,previous', second.id);
+      const third = await request('more,next,previous', undefined, 'Page 3 of 3');
+      expect(third.id).toBe(first.id);
       expect(third.items[1]).toMatchObject({ disabled: true, value: 'Page 3 of 3' });
-      expect(await present(third.id)).toBe(true);
+      await perform(third.id, 'next');
+      expect(await status.textContent()).toBe('Page 3 of 3');
+      expect(await pager.isVisible()).toBe(false);
       await go('Show one page');
       const single = await request('more', third.id);
       expect(await present(third.id)).toBe(false);
@@ -1407,7 +1410,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.items[0].title === '首页');
       await page.evaluate(() => (window as any).__nativeTabs.unavailable());
       await web.waitFor();
-      expect(await web.locator('[aria-current="page"]').innerText()).toBe('设置');
+      expect(await web.getByRole('button', { name: '设置', exact: true }).getAttribute('aria-current')).toBe('page');
       expect(await web.locator('button').count()).toBe(5);
       await page.evaluate(() => (window as any).__nativeTabs.theme('system'));
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
@@ -2312,7 +2315,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await web.count()).toBe(5);
       expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)))
         .toMatchObject({ selected: 'rules', visible: false, webButtons: 0 });
-      expect(await page.locator('.m-nav [aria-current="page"]').innerText()).toBe('Routing');
+      expect(await page.locator('.m-nav').getByRole('button', { name: 'Routing', exact: true }).getAttribute('aria-current')).toBe('page');
     } finally { await page.close(); }
   });
   it('simple selector reveals current row, traps Tab, and close paths restore its trigger', async () => {
