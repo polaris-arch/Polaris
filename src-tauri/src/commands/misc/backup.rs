@@ -684,7 +684,7 @@ pub async fn backup_import_apply(
                 let candidate = config.clone();
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    Box::pin(proxy.apply_staged_save_if_current(
+                    let receipt = Box::pin(proxy.apply_staged_save_if_current(
                         previous,
                         candidate,
                         owner,
@@ -692,6 +692,9 @@ pub async fn backup_import_apply(
                         |current| apply_process_config_projections(&app, current),
                     ))
                     .await;
+                    if let Some(receipt) = receipt {
+                        proxy.report_saved_config_rejection(owner, &receipt);
+                    }
                 });
                 config
             }

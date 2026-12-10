@@ -3809,6 +3809,23 @@ impl ProxyRuntime {
                 .is_ok_and(|choice| choice.is_none())
     }
 
+    /// A background publication can report a rejection independently of the
+    /// already successful save. Confirmation stays in the existing pending bar.
+    pub(crate) fn report_saved_config_rejection(
+        &self,
+        owner: StagedSaveOwner,
+        result: &RuntimeApplyResult,
+    ) {
+        if result.status == "rejected" && !self.gate.is_busy() && owner.is_current(self) {
+            if let Some(emitter) = self.error_emitter.get() {
+                emitter.emit_proxy_error(
+                    "runtime configuration rejected",
+                    super::code::RUNTIME_APPLY_REJECTED,
+                );
+            }
+        }
+    }
+
     /// A Save behind a lifecycle operation or a queued restart replays the
     /// newest saved revision once they clear. Later blocked Saves keep the first
     /// baseline. This Save supersedes a queued restart of `previous`, so the

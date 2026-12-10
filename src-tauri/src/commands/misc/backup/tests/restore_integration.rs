@@ -574,6 +574,22 @@ fn rule_restore_retains_its_baseline_and_cannot_claim_a_later_save() {
         .load_full_if_saved_revision(revision)
         .unwrap()
         .is_none());
+
+    let unchanged_rules = crate::commands::config::backup_import_save_core(
+        &manager,
+        &json!({
+            "trafficRules": candidate["trafficRules"],
+            "routeRuleOrder": candidate["routeRuleOrder"],
+            "logLevel": "debug",
+        }),
+        &[BackupCategory::CustomRules, BackupCategory::GeneralSettings],
+        None,
+        "linux",
+        None,
+    )
+    .unwrap();
+    assert!(unchanged_rules.previous_for_rule_apply.is_none());
+    assert_eq!(unchanged_rules.config["logLevel"], "debug");
 }
 
 #[test]

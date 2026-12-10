@@ -1429,9 +1429,11 @@ pub(crate) fn backup_import_save_core(
         preserve_server_owned_secrets_from(latest, &mut next);
         enforce_backend_authoritative_fields_from(latest, &mut next);
         log_invalidated_validators(invalidate_validators_on_global_ua_change(latest, &mut next));
-        let previous_for_rule_apply = effective_selected
-            .contains(&BackupCategory::CustomRules)
-            .then(|| latest.clone());
+        let previous_for_rule_apply = (effective_selected.contains(&BackupCategory::CustomRules)
+            && ["trafficRules", "routeRuleOrder"]
+                .into_iter()
+                .any(|key| latest.get(key) != next.get(key)))
+        .then(|| latest.clone());
         *latest = next;
         crate::runtime::config::Decision::Write(Ok((
             old_selected,
