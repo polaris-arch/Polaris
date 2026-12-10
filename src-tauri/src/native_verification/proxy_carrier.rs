@@ -342,7 +342,7 @@ async fn real_core_full_lifecycle() {
     let collected: Arc<Mutex<Vec<polaris_stats_engine::ConnectionEntry>>> =
         Arc::new(Mutex::new(Vec::new()));
     let sink = collected.clone();
-    tokio::spawn(async move {
+    let connection_observer = tokio::spawn(async move {
         let mut s = Box::pin(conn_stream);
         while let Some(ev) = s.next().await {
             for e in ev.events {
@@ -440,6 +440,13 @@ async fn real_core_full_lifecycle() {
         s0.memory > 0 && s0.goroutines > 0,
         "[③] Status 必须是真实运行数据"
     );
+
+    // These test-owned subscriptions must close before the runtime can restart the Core.
+    drop(status_stream);
+    connection_observer.abort();
+    if let Err(error) = connection_observer.await {
+        assert!(error.is_cancelled(), "connection observer failed: {error}");
+    }
 
     // ── ⑤ explicitly confirmed restart scheduling, not implicit HOT success ──
     let (ap, _) = rt.apply_confirmed_for_native_verification().await;
