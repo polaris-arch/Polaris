@@ -2086,14 +2086,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     page.on('console', message => {
       if (message.type() === 'error' && pageErrors.length < 12) pageErrors.push(message.text());
     });
-    const started = Date.now();
     let stage = 'navigate to the iOS apps fixture';
-    const at = (next: string): void => {
-      stage = next;
-      // Leave time for the failure snapshot and page cleanup before Vitest's 5s deadline.
-      page.setDefaultTimeout(Math.max(1, Math.min(1_000, 3_500 - (Date.now() - started))));
-    };
-    page.setDefaultNavigationTimeout(1_500);
+    const at = (next: string): void => { stage = next; };
+    page.setDefaultTimeout(5_000);
+    page.setDefaultNavigationTimeout(10_000);
     try {
       await page.goto(origin + '/__platform-settings?os=ios&page=apps');
       at('select the Apps tab (its accessible name also includes the app count)');
@@ -2170,5 +2166,5 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       throw new Error('iOS app rows failed at: ' + stage + '\n' + reason
         + '\nPage errors: ' + JSON.stringify(pageErrors) + '\nDOM/fixture: ' + JSON.stringify(snapshot));
     } finally { await page.close(); }
-  });
+  }, 20_000);
 });

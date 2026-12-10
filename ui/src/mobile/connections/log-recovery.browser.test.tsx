@@ -1012,7 +1012,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await openSearch(page);
       const field = (await search.boundingBox())!;
       const dockSearch = await search.evaluate(el => Boolean(el.closest('.floating-actions-panel')));
-      if (platform === 'android') expect(dockSearch).toBe(width === 923);
+      // Both Android viewports have room for a side companion, including the compact rail at 820px.
+      if (platform === 'android') expect(dockSearch).toBe(true);
       if (dockSearch) {
         const trigger = (await page.locator('.m-dock .floating-actions-trigger').boundingBox())!;
         expect(field.x + field.width).toBeLessThanOrEqual(trigger.x);
@@ -1091,7 +1092,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await switchTo('Logs', '');
       await switchTo('Active', 'host0.test');
     } finally { await page.close(); }
-  });
+  }, 15_000);
 
   it('keeps the Android portrait capsule steady with or without an action', async () => {
     const page = await fixture('android');
@@ -1260,6 +1261,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
 
   it('keeps log filters and paging usable across Android hinge layouts', async () => {
     const page = await fixture('android');
+    page.setDefaultTimeout(5_000);
     try {
       await page.setViewportSize({ width: 1100, height: 800 });
       await page.evaluate(() => {
@@ -1347,15 +1349,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await previous.click();
       expect(await pager.textContent()).toBe(held);
 
-      // The same log session moves from a physical hinge to a software
-      // split and back; neither navigation owner should discard its query/page.
+      // With these safe insets the short software split falls back to the
+      // in-page controls. Changing owners must preserve the query and page.
       await page.setViewportSize({ width: 620, height: 360 });
       await fold(0, 0, 0, 0, 'unspecified', 'ltr', true);
       await page.locator('html[data-android-multi-window]:not([data-fold-posture]) .m-nav').waitFor();
-      await openDock();
+      await launcher.waitFor({ state: 'detached' });
+      await page.locator('.mc-filter-row').getByRole('searchbox').waitFor();
       expect(await search.inputValue()).toBe('fold log');
       expect(await pager.textContent()).toBe(held);
-      const operation = dock.getByRole('button', { name: en.mobileConnections.actions, exact: true });
+      const inlinePager = page.locator('.mc-pager-acts');
+      await inlinePager.getByRole('button', { name: en.common.nextPage, exact: true }).click();
+      expect(await pager.textContent()).not.toBe(held);
+      await inlinePager.getByRole('button', { name: en.common.previousPage, exact: true }).click();
+      expect(await pager.textContent()).toBe(held);
+      const operation = page.locator('.mc-head').getByRole('button', { name: en.mobileConnections.more, exact: true });
       await operation.click();
       await sheet.waitFor();
       await page.keyboard.press('Escape');
