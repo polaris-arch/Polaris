@@ -264,7 +264,7 @@ The inventory covers `bundle.resources`. It does not cover ELF files or system l
 
 ## Continuous integration
 
-The main workflows divide the work (`.github/workflows/`):
+Develop on `dev` and promote the accepted commit to `polaris-main`. Create release tags from accepted `polaris-main` commits.
 
 - **`ci.yml`** — the Rust gate; its job is "is the change correct". Three parallel jobs:
   - `fmt + clippy (<os>)`: formatting and clippy (`-D warnings`); the Linux job also runs rustdoc and resolves the Cronet sources.
@@ -272,17 +272,17 @@ The main workflows divide the work (`.github/workflows/`):
   - `build + test (<os>)`: `cargo build` and `cargo test`. The macOS job also runs the iOS Swift host tests for VPN lifecycle, monitor sessions and evidence handling.
 
   Triggers and platforms:
-  - A push to `main` runs only the Linux native tests plus the cross-target clippy (a documentation-only push does not trigger it).
-  - The Windows and macOS native lint and tests run on pull requests, on manual dispatch, and for releases (a release calls this workflow from `package.yml` and is not published unless all three platforms pass).
-  - A change that touches platform-specific branches must have the three platforms dispatched manually before it lands: `gh workflow run ci.yml --ref <branch>`; add `-f os=windows-2022` or `-f os=macos-15` to confirm a single platform. A direct push to `main` does not run those two platforms, so a failure in a native test stays unseen until the next manual dispatch or release.
+  - Pushes to `dev` and `polaris-main` run Linux native lint and tests plus the cross-target clippy. The separate native DNS workflow still runs on its existing hosts when the commit selects a formal Core. Documentation-only pushes do not trigger CI.
+  - Pushes to `work/**`, pull requests targeting `polaris-main`, merge queue checks, and releases run the full three-platform matrix. The release calls this workflow through `package.yml` and requires all three platforms to pass.
+  - To verify native changes on a candidate already on `dev`, use `gh workflow run ci.yml --ref dev`. Add `-f os=windows-2022` or `-f os=macos-15` for a targeted check. Reuse completed verification on the same commit.
 
   Setting `fmt + clippy (<os>)` and `build + test (<os>)` for the three platforms, plus `cross-target clippy + android face`, as required checks is recommended.
-- **`ui.yml`** — frontend gate: `pnpm run build` (tsc + vite build), vitest, and Playwright; triggered on PRs and pushes to main.
-- **`release-risk.yml`** — release-risk gate: triggered on PRs, the merge queue, and pushes to main; it classifies the changed paths inside a job and calls `package.yml` and `android.yml` only for affected platforms. Ordinary desktop and Android risk checks use light builds: installers/APKs are not uploaded or distributable.
-  Manual risk checks run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
+- **`ui.yml`** — frontend gate: `pnpm run build` (tsc + vite build), vitest, and Playwright; triggered on pushes to `dev` and `polaris-main`, pull requests targeting `polaris-main`, and merge queue checks.
+- **`release-risk.yml`** — release-risk gate: triggered on pull requests targeting `polaris-main`, the merge queue, and pushes to `polaris-main`; it classifies the changed paths inside a job and calls `package.yml` and `android.yml` only for affected platforms. Ordinary desktop and Android risk checks use light builds: installers/APKs are not uploaded or distributable.
+  Manual risk checks compare the selected branch with `polaris-main` and run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
   CI, Package, and Release Risk can run in parallel on the same commit.
   Use direct manual CI when controlled Core lifecycle evidence is required. Pass `preserve_run` to keep a manual run.
-- **`package.yml`** — release engineering: four legs (Linux / Windows / macOS arm64 / macOS x64) running fetch + `tauri build` + artifact verification. Triggered by tags (`v*`), manually, or by a call from `release-risk.yml`; its built-in `ci` gate runs only on tags and main. The release profile produces distributable installers; the light risk profile validates only the packaging chain. For a tag release it creates the draft, uploads the desktop assets and calls `android.yml` to upload the signed APKs. After reconciliation it follows the tag's publication intent.
+- **`package.yml`** — release engineering: four legs (Linux / Windows / macOS arm64 / macOS x64) running fetch + `tauri build` + artifact verification. Triggered by tags (`v*`), manually, or by a call from `release-risk.yml`; its built-in `ci` gate runs only on tags and `polaris-main`. The release profile produces distributable installers; the light risk profile validates only the packaging chain. For a tag release it creates the draft, uploads the desktop assets and calls `android.yml` to upload the signed APKs. After reconciliation it follows the tag's publication intent.
 - **`android.yml`** — call-only or manual: builds a release-profile APK and runs artifact-level checks; release calls produce three formally signed APKs.
 
 Build the iOS / iPadOS App, PacketTunnel and Libbox component on a local Mac. See [iOS source builds](ios-source-build.md) for device and simulator builds and signing.

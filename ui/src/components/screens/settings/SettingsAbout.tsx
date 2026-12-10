@@ -59,8 +59,8 @@ const KIND_META: Record<UninstallOutcomeKind, { key: string; tone: string }> = {
 };
 
 /** 仓库根的 LICENSE（MIT，Polaris 本体）与 NOTICE（第三方组件及其许可）。 */
-const LICENSE_URL = 'https://github.com/polaris-arch/Polaris/blob/main/LICENSE';
-const NOTICE_URL = 'https://github.com/polaris-arch/Polaris/blob/main/NOTICE';
+const LICENSE_URL = 'https://github.com/polaris-arch/Polaris/blob/polaris-main/LICENSE';
+const NOTICE_URL = 'https://github.com/polaris-arch/Polaris/blob/polaris-main/NOTICE';
 
 /**
  * 关于页外链的唯一打开入口。

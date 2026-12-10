@@ -20,8 +20,8 @@ import { usesAppleAppUpdates } from './app-update-check';
 import { useWriteError, type CommitWrite } from './write-feedback';
 
 /** 仓库根的 LICENSE（MIT，Polaris 本体源码）与 NOTICE（第三方组件 + 按平台的分发条款）。 */
-const LICENSE_URL = 'https://github.com/polaris-arch/Polaris/blob/main/LICENSE';
-const NOTICE_URL = 'https://github.com/polaris-arch/Polaris/blob/main/NOTICE';
+const LICENSE_URL = 'https://github.com/polaris-arch/Polaris/blob/polaris-main/LICENSE';
+const NOTICE_URL = 'https://github.com/polaris-arch/Polaris/blob/polaris-main/NOTICE';
 const RELEASES_URL = 'https://github.com/polaris-arch/Polaris/releases';
 const ISSUES_URL = 'https://github.com/polaris-arch/Polaris/issues';
 

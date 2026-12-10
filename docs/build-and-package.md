@@ -263,7 +263,7 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
 
 ## 持续集成
 
-主要 workflow 分工（`.github/workflows/`）：
+后续开发在 `dev` 进行，候选验收通过后合入 `polaris-main`。发行标签从已验收并合入主线的提交创建。
 
 - **`ci.yml`** — Rust 门禁，职责 = 「改动是否正确」。三个并行 job：
   - `fmt + clippy (<os>)`：格式与 clippy（`-D warnings`）；Linux 任务还运行 rustdoc 与 Cronet 来源解析。
@@ -273,24 +273,24 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   - `build + test (<os>)`：`cargo build` 与 `cargo test`。macOS 任务也运行两组 iOS Swift 宿主测试，覆盖 VPN 生命周期、监控会话与回执逻辑。
 
   触发与平台：
-  - 推送 `main` 只跑 Linux 原生测试加交叉 clippy（纯文档改动不触发）。
-  - Windows 与 macOS 原生 lint 与测试在 pull_request、手动触发、发布时跑（发布经 `package.yml` 调用，
-    三平台不绿不发布）。
-  - 含平台分支的改动合入前须手动触发三平台：`gh workflow run ci.yml --ref <分支>`；只确认一个平台时加
-    `-f os=windows-2022` 或 `-f os=macos-15`。直接推送 `main` 不会跑这两个平台，原生平台测试上的失败要到下一次
-    手动触发或发布时才会出现。
+  - 推送 `dev` 或 `polaris-main` 时跑 Linux 原生 lint、测试及交叉 clippy（纯文档改动不触发）。
+    提交选用正式 Core 时，独立的原生 DNS 检查仍按现有主机矩阵运行。
+  - 推送 `work/**`、提交目标为 `polaris-main` 的 PR、进入合并队列或发布时跑完整三平台矩阵。
+    发布经 `package.yml` 调用，三平台通过后才可发布。
+  - 如需验证 `dev` 候选的平台改动，使用 `gh workflow run ci.yml --ref dev`；只确认一个平台时加
+    `-f os=windows-2022` 或 `-f os=macos-15`。同一提交已有相应验证时沿用回执。
 
   建议把三平台的 `fmt + clippy (<os>)`、`build + test (<os>)` 与
   `cross-target clippy + android face` 设为 required checks。
-- **`ui.yml`** — 前端门禁：`pnpm run build`（tsc + vite build）、vitest、Playwright；PR / push 到 main 触发。
-- **`release-risk.yml`** — 发布风险门：PR / merge queue / push 到 main 均触发，在 job 内按改动路径分类，
+- **`ui.yml`** — 前端门禁：`pnpm run build`（tsc + vite build）、vitest、Playwright；推送 `dev` 或 `polaris-main`、目标为 `polaris-main` 的 PR、进入合并队列时触发。
+- **`release-risk.yml`** — 发布风险门：目标为 `polaris-main` 的 PR、进入合并队列或推送 `polaris-main` 时触发，在 job 内按改动路径分类，
   只对受影响的面调用 `package.yml` 和 `android.yml`。常规桌面与 Android 风险检查使用轻量构型，安装包 / APK 不上传、不可分发。
-  手动风险检查独立于打包。定位桌面打包问题时，可以用 Package 的 `platform` 选择目标平台。
+  手动风险检查比较所选分支与 `polaris-main` 的差异，可独立于打包运行。定位桌面打包问题时，可以用 Package 的 `platform` 选择目标平台。
   CI、Package 和 Release Risk 可在同一提交上并行运行。
   需要受控 Core 生命周期回执时，使用直接手动触发的 CI。
   需要保留手动运行时传 `preserve_run`。
 - **`package.yml`** — 发布工程：Linux / Windows / macOS arm64 / macOS x64 分别获取资源、运行 `tauri build` 并校验产物。
-  触发 = tag（`v*`）/ 手动 / 被 `release-risk.yml` 调用；内置的 `ci` gate 只在 tag 与 main 上运行。发行构型用于构建可分发安装包；风险门轻量构型只验证打包链。tag 发布时建草稿 release、
+  触发 = tag（`v*`）/ 手动 / 被 `release-risk.yml` 调用；内置的 `ci` gate 只在 tag 与 `polaris-main` 上运行。发行构型用于构建可分发安装包；风险门轻量构型只验证打包链。tag 发布时建草稿 release、
   上传桌面资产，再调用 `android.yml` 上传签名 APK。全量对账后按标签决定是否保留草稿验收。
 - **`android.yml`** — 只被调用或手动触发：构建 release-profile APK 并做产物级检查；发布调用时产出三份正式签名 APK。
 
