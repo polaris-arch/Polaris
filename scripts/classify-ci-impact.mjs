@@ -1168,7 +1168,7 @@ function stdinPaths() {
 
 // Separate from kernel/package impact: pure Rust logic often has no package
 // impact but still requires native CI. Only existing Node-test content changes
-// on the ordinary main push may reuse the full Linux Node/UI gates instead.
+// on the ordinary polaris-main push may reuse the full Linux Node/UI gates instead.
 export function classifyNativeImpact(rawDiff) {
   const full = (reason) => ({ nativeRequired: true, reason });
   if (typeof rawDiff !== 'string' || !rawDiff || !rawDiff.endsWith('\0')) return full('missing-or-empty-diff');
@@ -1198,10 +1198,10 @@ export function classifyNativeImpact(rawDiff) {
 // inherit a push event. PR/merge queue retain their real three-host Node tests.
 export function classifyNativeCiEvent(env, event, run = execFileSync) {
   const full = (reason) => ({ nativeRequired: true, reason });
-  if (env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main'
+  if (env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/polaris-main'
       || env.GITHUB_WORKFLOW !== 'CI'
-      || env.GITHUB_WORKFLOW_REF !== `${env.GITHUB_REPOSITORY}/.github/workflows/ci.yml@refs/heads/main`)
-    return full('not-ordinary-direct-main-push');
+      || env.GITHUB_WORKFLOW_REF !== `${env.GITHUB_REPOSITORY}/.github/workflows/ci.yml@refs/heads/polaris-main`)
+    return full('not-ordinary-direct-polaris-main-push');
   if (!event || event.forced !== false || event.created !== false || event.deleted !== false)
     return full('forced-created-deleted-or-unknown-push');
   const sha = /^[0-9a-f]{40}$/;

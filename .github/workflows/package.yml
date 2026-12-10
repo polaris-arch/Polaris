@@ -210,7 +210,7 @@ jobs:
             [[ "$SYSTEM_CANDIDATE" =~ ^[a-f0-9]{40}$ ]] || exit 1
             [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || exit 1
             [ "$GITHUB_REPOSITORY" = polaris-arch/Polaris ] || exit 1
-            [ "$GITHUB_REF" = refs/heads/main ] || exit 1
+            [ "$GITHUB_REF" = refs/heads/polaris-main ] || exit 1
             [ "$SYSTEM_CANDIDATE" = "$GITHUB_SHA" ] || exit 1
             [ "$PLATFORM" = all ] || exit 1
             [ -z "$PLATFORMS_JSON" ] || exit 1
@@ -286,15 +286,15 @@ jobs:
             echo "release_tag_object=$release_tag_object"
           } >> "$GITHUB_OUTPUT"
 
-  # work/** 等分支上同 SHA 已有 push 触发的完整 CI（ci.yml），本门只在 tag 与 main 上调用；
-  # 分支候选冻结前须核对同 SHA 的 CI 结论，Package 绿不代表 CI 绿。
+  # dev 与 work/** 的 push 已触发 CI，本门只在 tag 与 polaris-main 上调用；
+  # 分支候选冻结前须核对同 SHA 的必要平台 CI，Package 绿不代表 CI 绿。
   ci:
     name: ci gate
     needs: setup
     if: >-
       (needs.setup.outputs.full == 'true'
       && inputs.skip_quality_gates != true
-      && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'))
+      && (startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/polaris-main'))
     uses: ./.github/workflows/ci.yml
     with:
       windows_system_candidate: ${{ inputs.windows_system_candidate || '' }}
@@ -609,14 +609,14 @@ jobs:
       #
       # 轻量构型再加 `-light` 后缀（2026-10-07）：两种构型的依赖产物不通用（fat LTO 要依赖带 bitcode，
       # 轻量不要），共用一个键就是互相覆盖、两边都冷编。发行构型的键仍是裸 label，与改动前逐字相同。
-      # 只在 main 保存、且只存发行构型（与 ci.yml 同一口径）：tag 与 work 分支从 main 恢复发行构型的热缓存；
-      # `-light` 只在风险门上跑，冷编也比 Apple 腿短，不保存。冻结时在 main 上 dispatch 刷新键。
+      # 只在 polaris-main 保存、且只存发行构型（与 ci.yml 同一口径）：tag、dev 与 work 分支从主线恢复发行构型的热缓存；
+      # `-light` 只在风险门上跑，冷编也比 Apple 腿短，不保存。冻结时在 polaris-main 上 dispatch 刷新键。
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
           key: ${{ matrix.label }}${{ env.POLARIS_LIGHT_BUILD == '1' && '-light' || '' }}
-          save-if: ${{ github.ref == 'refs/heads/main' && env.POLARIS_LIGHT_BUILD != '1' }}
+          save-if: ${{ github.ref == 'refs/heads/polaris-main' && env.POLARIS_LIGHT_BUILD != '1' }}
 
       # ── Linux 系统依赖（WebKitGTK 4.1 栈）── Tauri 2 打包必需，GitHub ubuntu-22.04 需补装。
       - name: Install Linux system dependencies
@@ -1535,7 +1535,7 @@ jobs:
     #     cancelled（手动取消、并发顶替、超时收尾）也满足「不等于 failure」，会在门尚未完成时
     #     就把包发出去。这正是本判据从 package job 搬过来时逐字保留的原因。
     #   · `startsWith(github.ref, 'refs/tags/v')` —— 只有 v* tag 才发布：本 workflow 也可在分支 ref 上
-    #     workflow_dispatch（手动验打包链），那种 ref 的 ref_name 是分支名（main），建出来的 release
+    #     workflow_dispatch（手动验打包链），那种 ref 的 ref_name 是分支名（如 polaris-main），建出来的 release
     #     名字是错的。在 tag ref 上 dispatch 则 ref 就是 tag ref，本条为真，幂等补资产路径成立。
     #   · `needs.setup.outputs.full == 'true'` —— 见上面 ④：只有全平台都构建了才准发布。
     # `github.ref` 与 `needs` 在 **job 级** 都可用（不同于 matrix 级——见 package job 搬走的那段

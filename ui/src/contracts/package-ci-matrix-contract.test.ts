@@ -115,16 +115,17 @@ function evaluateActions(expression: string, github: { event_name: string; ref: 
 
 /** 本仓 ci.yml 会遇到的全部入口（`os` 列：没有该输入的事件按 Actions 语义记作 ''）。 */
 const CI_ENTRIES = [
-  { label: 'push main', event_name: 'push', ref: 'refs/heads/main', os: '' },
+  { label: 'push polaris-main', event_name: 'push', ref: 'refs/heads/polaris-main', os: '' },
+  { label: 'push dev', event_name: 'push', ref: 'refs/heads/dev', os: '' },
   { label: 'push work branch', event_name: 'push', ref: 'refs/heads/work/ci-task-branch-validation-20261108', os: '' },
   { label: 'pull_request', event_name: 'pull_request', ref: 'refs/pull/7/merge', os: '' },
-  { label: 'merge_group', event_name: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/pr-7', os: '' },
+  { label: 'merge_group', event_name: 'merge_group', ref: 'refs/heads/gh-readonly-queue/polaris-main/pr-7', os: '' },
   { label: 'tag push 经 package.yml workflow_call', event_name: 'push', ref: 'refs/tags/v1.0.0', os: '' },
-  { label: 'package.yml 手动 dispatch 经 workflow_call（payload 无 os）', event_name: 'workflow_dispatch', ref: 'refs/heads/main', os: '' },
-  { label: 'ci dispatch os=all', event_name: 'workflow_dispatch', ref: 'refs/heads/main', os: 'all' },
-  { label: 'ci dispatch os=ubuntu-22.04', event_name: 'workflow_dispatch', ref: 'refs/heads/main', os: 'ubuntu-22.04' },
-  { label: 'ci dispatch os=windows-2022', event_name: 'workflow_dispatch', ref: 'refs/heads/main', os: 'windows-2022' },
-  { label: 'ci dispatch os=macos-15', event_name: 'workflow_dispatch', ref: 'refs/heads/main', os: 'macos-15' },
+  { label: 'package.yml 手动 dispatch 经 workflow_call（payload 无 os）', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: '' },
+  { label: 'ci dispatch os=all', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'all' },
+  { label: 'ci dispatch os=ubuntu-22.04', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'ubuntu-22.04' },
+  { label: 'ci dispatch os=windows-2022', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'windows-2022' },
+  { label: 'ci dispatch os=macos-15', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'macos-15' },
 ] as const;
 
 /**
@@ -152,7 +153,8 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     expect(test, 'lint 与 test 两个矩阵 job 的 os 表达式不再逐字相同 —— 同一事件下两边跑的平台分家了').toBe(lint);
     const all = ['ubuntu-22.04', 'windows-2022', 'macos-15'];
     const expected: Record<(typeof CI_ENTRIES)[number]['label'], string[]> = {
-      'push main': ['ubuntu-22.04'],
+      'push polaris-main': ['ubuntu-22.04'],
+      'push dev': ['ubuntu-22.04'],
       'push work branch': all,
       pull_request: all,
       merge_group: all,
@@ -375,7 +377,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     const system = {
       ...base, SYSTEM_CANDIDATE: candidate, GITHUB_SHA: candidate,
       GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'polaris-arch/Polaris',
-      GITHUB_REF: 'refs/heads/main', PLATFORM: 'all', PLATFORMS_JSON: '',
+      GITHUB_REF: 'refs/heads/polaris-main', PLATFORM: 'all', PLATFORMS_JSON: '',
       VALIDATION_SKIP_QUALITY: 'false',
     };
     const systemCases: [string, Record<string, string>, number][] = [
@@ -384,7 +386,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       ['SYSTEM malformed SHA', { SYSTEM_CANDIDATE: 'not-a-commit' }, 1],
       ['SYSTEM push', { GITHUB_EVENT_NAME: 'push' }, 1],
       ['SYSTEM other repository', { GITHUB_REPOSITORY: 'other/repo' }, 1],
-      ['SYSTEM other branch', { GITHUB_REF: 'refs/heads/other' }, 1],
+      ['SYSTEM dev branch', { GITHUB_REF: 'refs/heads/dev' }, 1],
       ['SYSTEM tag', { GITHUB_REF: 'refs/tags/v1.0.0' }, 1],
       ['SYSTEM narrowed platform', { PLATFORM: 'windows' }, 1],
       ['SYSTEM custom matrix', { PLATFORMS_JSON: '["windows"]' }, 1],
@@ -752,7 +754,7 @@ describe('风险门轻量构型：只在 release-risk 路径生效，发行构�
   }
 
   const LIGHT = 'CARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\n';
-  const branch = 'refs/heads/main';
+  const branch = 'refs/heads/polaris-main';
   const tag = 'refs/tags/v1.0.0';
 
   type WeightCase = [string, Record<string, string>, number, string];

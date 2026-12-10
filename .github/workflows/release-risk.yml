@@ -1,15 +1,15 @@
 name: Release Risk
 
-# 合入前与 main 集成态的发布风险门：workflow 永远触发，路径分类发生在 job 内。
+# 合入前与 polaris-main 集成态的发布风险门：workflow 永远触发，路径分类发生在 job 内。
 # 这样把最终 `release risk gate` 设为 required check 时，无关改动也会快速成功，
 # 不会因 workflow 级 paths 过滤而永久 Pending。
 on:
   pull_request:
-    branches: [main]
+    branches: [polaris-main]
   merge_group:
     types: [checks_requested]
   push:
-    branches: [main]
+    branches: [polaris-main]
   workflow_dispatch:
     inputs:
       preserve_run:
@@ -22,12 +22,12 @@ permissions:
 
 # 同一 PR / 同一分支上，新提交取消旧提交的在途运行（2026-10-07 复核并收口）。
 #
-# 🔴 此前「新一批 pending 到旧一批结束」的成因**不在本段**：本段早就对 PR 与 main 写了取消。
+# 🔴 此前「新一批 pending 到旧一批结束」的成因**不在本段**：本段早就对 PR 与主线写了取消。
 #    真正让取消落空的是 package.yml 的 package job 用 `always()` 作状态函数 —— 取消时 GitHub 对在途
 #    job 重新求值 `if`，恒真的不取消，四条打包腿（各 14–25 分钟）照跑到底，新跑在本并发组里干等。
 #    已在那边改成 `!cancelled()`（实证与 run 号写在该 job 的 `if` 上方）。只改本段修不了那个现象。
 #
-# Automatic PR/main tips and dispatches without preserve_run are replaceable by the same event only.
+# Automatic PR/polaris-main tips and dispatches without preserve_run are replaceable by the same event only.
 # Explicit fixed audits and merge groups use independent run IDs throughout reusable calls;
 # publishing tag paths remain outside this workflow. Cancellation must reach
 # nested installer/mobile jobs without bypassing their required result gates.
@@ -80,12 +80,12 @@ jobs:
               # 非分支 ref 当场红：tag 若全量分类，后续 Package 可能走到发布 job。
               [[ "$DISPATCH_REF" == refs/heads/* ]] || {
                 echo "::error::手动发布风险门只接受 branch ref：$DISPATCH_REF"; exit 1; }
-              # 刷新 main 后用共同祖先比较分支增量；ref 不存在、head 漂移、
+              # 刷新 polaris-main 后用共同祖先比较分支增量；ref 不存在、head 漂移、
               # fetch/merge-base 失败均落入下面的全量门。
-              if git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main \
+              if git fetch --no-tags origin +refs/heads/polaris-main:refs/remotes/origin/polaris-main \
                 && dispatch_head=$(git rev-parse --verify "${DISPATCH_REF}^{commit}" 2>/dev/null) \
                 && [ "$dispatch_head" = "$DISPATCH_SHA" ] \
-                && base=$(git merge-base refs/remotes/origin/main "$dispatch_head"); then
+                && base=$(git merge-base refs/remotes/origin/polaris-main "$dispatch_head"); then
                 head="$dispatch_head"
               fi ;;
             *) echo "::error::未登记的事件：$EVENT_NAME"; exit 1 ;;
