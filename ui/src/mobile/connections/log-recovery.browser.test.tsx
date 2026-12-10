@@ -1627,11 +1627,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(await log.boundingBox()).toEqual(empty);
       await expect.poll(() => log.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
       expect(await page.locator('.m-scroll').evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
-      const pager = (await page.locator('[data-pager]').boundingBox())!;
+      const footer = page.locator('.mc-log-footer');
+      const pager = footer.locator('[data-pager]');
+      await pager.waitFor({ state: 'visible' });
+      const footerBox = (await footer.boundingBox())!;
+      const pagerBox = (await pager.boundingBox())!;
       const viewport = (await page.locator('.m-screen-viewport').boundingBox())!;
       const padding = await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingBottom));
-      expect(pager.y + pager.height).toBeLessThanOrEqual(viewport.y + viewport.height);
-      expect(Math.abs(pager.y + pager.height - (viewport.y + viewport.height - padding))).toBeLessThan(1);
+      const footerBottom = footerBox.y + footerBox.height;
+      // Status and pager are centered in the footer and can have different font heights.
+      expect(footerBottom).toBeLessThanOrEqual(viewport.y + viewport.height);
+      expect(Math.abs(footerBottom - (viewport.y + viewport.height - padding))).toBeLessThan(1);
+      expect(pagerBox.x).toBeGreaterThanOrEqual(footerBox.x);
+      expect(pagerBox.x + pagerBox.width).toBeLessThanOrEqual(footerBox.x + footerBox.width);
+      expect(pagerBox.y).toBeGreaterThanOrEqual(footerBox.y);
+      expect(pagerBox.y + pagerBox.height).toBeLessThanOrEqual(footerBottom);
       await page.evaluate(() => (window as any).__mobileLogRecovery.setLanguage('en-US'));
       await openSearch(page);
       const search = page.getByRole('searchbox');
