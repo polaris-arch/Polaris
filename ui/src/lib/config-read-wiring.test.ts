@@ -400,7 +400,7 @@ const SITES: readonly Site[] = [
     file: 'mobile/connections/MobileConnectionsScreen.tsx',
     shape: 'useAppStore((s)=>s.config)',
     route: 'disk',
-    why: '与桌面日志屏逐条同形：日志级别的落盘基准必须是盘；另一路给 runtimeLevelView 当第三参，用来区分「暂存未应用」与「核没重启」——拿暂存合成值会让这两个成因分不开',
+    why: '与桌面日志屏共用口径：用已保存值作为日志级别的落盘基准，也让 runtimeLevelView 区分尚未保存的选择与读回差异',
   },
   {
     file: 'components/screens/home/HomeScreen.tsx',

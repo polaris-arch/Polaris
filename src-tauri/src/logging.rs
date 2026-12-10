@@ -471,8 +471,8 @@ pub fn session_diagnostic_enabled() -> bool {
 /// 开关会话级诊断模式。只改变本进程日志门槛，不写 `config.logLevel`、不重启内核。
 ///
 /// sing-box 的 `SubscribeLog` 恒送全级别，relay 又逐帧读取 `log::max_level()`，所以抬到 Debug 后应用日志
-/// 与受管 `logs/singbox.log` 都立即变详细；helper 的 pre-ready/FATAL stderr 仍按起核配置，UI 的
-/// 「内核实跑」徽标继续如实显示那一格，不能假装管理 API 有 setter。
+/// 与受管 `logs/singbox.log` 都立即变详细。helper 的 pre-ready/FATAL stderr 仍按起核配置；
+/// UI 的内核日志级别徽标来自管理 API 的读回值。
 pub fn set_session_diagnostic(enabled: bool) -> bool {
     let mut base = diagnostic_base();
     match (enabled, *base) {
@@ -533,14 +533,8 @@ fn level_from_config_file(config_dir: &Path) -> Option<LevelFilter> {
 
 /// 运行期改日志级别（`config.logLevel` 变更时调用）。无法识别的值 → no-op + warn，不悄悄降级。
 ///
-/// # 它的射程比「应用侧」大（本批起）
-///
-/// 本 sink 立即生效自不必说；**核日志现在也归它管**：`runtime/proxy.rs` 的核日志 relay 订阅管理 API
-/// 的 `SubscribeLog`，那条流恒是全级别，转发时走的就是 `log::log!` ⇒ 由这里设的 `max_level` 筛。
-/// 于是「把级别拨到 debug 立刻看到核的 debug 行」不再需要改核配置、更不需要重启核。
-///
-/// **仍然管不到的那一格**：核在 pre-ready / helper stderr 上使用的默认级别，是起核时注入进生成
-/// 配置的，改配置不追溯已在跑的核 —— UI 就这一格如实标注「需重启内核生效」，本函数不假装管得到。
+/// 此门槛同时过滤 App 日志和经 `SubscribeLog` 转发的核日志。helper 的 pre-ready/FATAL stderr
+/// 使用起核时生成的配置。运行中的核是否应用本次配置变更，由运行时应用回执确认。
 ///
 /// # 为什么 env 超驰在这里也要让位
 ///
@@ -572,7 +566,7 @@ pub fn set_level(level: &str) {
     }
     log::set_max_level(effective);
     drop(base);
-    log::info!("应用日志级别已切到 {effective}（sing-box 侧需重启内核生效）");
+    log::info!("应用日志级别已切到 {effective}");
 }
 
 fn open_log_file(path: &Path) -> Option<RotatingFile> {
