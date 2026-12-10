@@ -28,6 +28,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { getEffectiveConfig, useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/app-store';
+import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { configCanonicalText, editRoute } from '@/lib/staged-config';
@@ -143,9 +144,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
   const [detour, setDetour] = useState(base?.detour ?? '');
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const config = useEffectiveConfig((value) => value);
-  const proxyModeType = useAppStore((s) => s.proxyStatus?.running
-    ? s.proxyStatus.appliedProxyModeType
-    : s.config?.proxyModeType ?? 'systemProxy');
+  const proxyModeType = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
   const interfaces = useNetworkInterfaces();
   const [draft, setDraft] = useState<FormValues>(() =>
     base && isNodeProto(base.protocol)

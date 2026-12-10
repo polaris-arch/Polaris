@@ -34,6 +34,7 @@ import { toast } from '@/lib/error-handler';
 import { tsLoginErrorReason } from './ts-login-server';
 import { loginFailureReasonKey } from '@/domain/tailscale-login-progress';
 import { useAppStore, useEffectiveServers } from '@/store/app-store';
+import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { api } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import type { TailscaleSettings } from '@/contracts/types';
@@ -97,9 +98,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const proxyModeType = useAppStore((s) => s.proxyStatus?.running
-    ? s.proxyStatus.appliedProxyModeType
-    : s.config?.proxyModeType ?? 'systemProxy');
+  const proxyModeType = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const stagedEntries = useStagedConfigStore((s) => s.entries);

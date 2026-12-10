@@ -199,6 +199,12 @@ interface Site {
 }
 
 const SITES: readonly Site[] = [
+  ...['NodeDialog', 'TsSettingsDialog', 'WgDialog'].map((name): Site => ({
+    file: `components/dialogs/${name}.tsx`,
+    shape: shapeOf('useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType))'),
+    route: 'disk',
+    why: '对账类：运行时用 Core 回读的接管方式决定系统接口是否可用，停核时以已保存的接管方式为基准；节点编辑仍读 effective。',
+  })),
   {
     file: 'components/screens/rules/network-profile-probes.ts',
     shape: 'useAppStore((s)=>s.config?.networkProfiles)',

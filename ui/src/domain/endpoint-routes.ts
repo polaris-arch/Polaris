@@ -425,12 +425,20 @@ export function manualSpeedTestCaps(mainCorePool: boolean, mobileOs = typeof doc
   };
 }
 
+/** Running Core's takeover wins over a configuration that may still be pending. */
+export function desktopTakeoverMode(
+  status: ProxyStatus | null | undefined,
+  savedMode: ProxyModeType | undefined,
+): ProxyModeType | undefined {
+  return status?.running ? status.appliedProxyModeType : (savedMode ?? 'systemProxy');
+}
+
 export function desktopSpeedTestCaps(
   status: ProxyStatus | null | undefined,
   savedMode: ProxyModeType | undefined,
   shellOs = typeof document === 'undefined' ? undefined : document.documentElement.dataset.os,
 ): SpeedTestCaps {
-  const mode = status?.running ? status.appliedProxyModeType : (savedMode ?? 'systemProxy');
+  const mode = desktopTakeoverMode(status, savedMode);
   return {
     mainCorePool: status?.running === true,
     meshSystemAvailable: shellOs === 'win' || (mode !== undefined && mode !== 'tun') ? false : undefined,

@@ -116,8 +116,11 @@ describe('A3：浮层语言必须 live（warm WebView 存活期间不重载）',
 });
 
 describe('A5：托盘测速 = 全量，且与首页/节点页同一条过滤线', () => {
-  it('目标集走 speedTestableIds，并带 path-aware 的 mainCorePool 位', () => {
-    expect(MENU).toMatch(/speedTestableIds\(servers,\s*\{\s*mainCorePool:\s*running\s*\}\)/);
+  it('把 Core 回执和已保存的接管方式交给共享测速判定', () => {
+    // 平台和接管方式的行为用例在 domain/speed-testable-ids.test.ts。
+    expect(MENU).toMatch(
+      /speedTestableIds\(servers,\s*desktopSpeedTestCaps\(proxyStatus,\s*config\?\.proxyModeType\)\)/,
+    );
   });
 
   it('不得退回「只测当前选中节点」', () => {

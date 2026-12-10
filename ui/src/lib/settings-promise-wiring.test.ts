@@ -441,10 +441,8 @@ const REGISTRY: readonly PromiseRow[] = [
     snippet: '每行一个后缀（自动补前导点）',
     evidence: {
       kind: 'anchor',
-      // 模块取材面**含 tests/**：锚点是一条 `#[test]`，它住在 `dns/tests/`，生产面里没有。
       file: 'crates/config-engine/src/builder/dns',
-      needle: 'fn neighbor_domains_attached_to_dns_local_on_linux',
-      withTests: true,
+      needle: 'filter_map(|d| normalize_neighbor_domain(Some(d)))',
     },
   },
   {
