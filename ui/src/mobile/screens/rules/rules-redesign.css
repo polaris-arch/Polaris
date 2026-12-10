@@ -287,8 +287,13 @@
 .mr-ap-body[data-app-search-empty] > .mr-empty {
   display:grid; place-content:center; justify-items:center; gap:5px;
   min-block-size:clamp(132px,28vh,218px); padding:15px 12px;
-  border:1px solid color-mix(in srgb,var(--material-edge) 73%,var(--material-card));
+  border:1px solid var(--material-edge);
   background:var(--material-card); box-shadow:none;
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  .mr-ap-body[data-app-search-empty] > .mr-empty {
+    border-color:color-mix(in srgb,var(--material-edge) 73%,var(--material-card));
+  }
 }
 @supports (height: 100dvh) {
   .mr-ap-body[data-app-search-empty] > .mr-empty { min-block-size:clamp(132px,28dvh,218px); }
@@ -297,7 +302,11 @@
   content:""; inline-size:28px; block-size:28px; margin-block-end:3px;
   background:hsl(var(--fg-faint));
   -webkit-mask:var(--empty-search-result-mark) center / 24px no-repeat;
-  mask:var(--empty-search-result-mark) center / 24px no-repeat;
+}
+@supports (mask: none) {
+  .mr-ap-body[data-app-search-empty] > .mr-empty::before {
+    mask:var(--empty-search-result-mark) center / 24px no-repeat;
+  }
 }
 .mr-ap-body[data-app-search-empty] > .mr-empty > small {
   display:block; font-size:11.5px; line-height:1.45; color:hsl(var(--fg-faint));

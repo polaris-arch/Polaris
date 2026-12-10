@@ -949,8 +949,13 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   border:0; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
 }
 #s-apppolicy .ap-empty[data-empty-kind="search"]{
-  border:1px solid color-mix(in srgb,var(--material-edge,hsl(var(--line))) 73%,var(--material-card,hsl(var(--surface))));
+  border:1px solid var(--material-edge,hsl(var(--line)));
   border-radius:var(--r-md); background:var(--material-card,hsl(var(--surface)));
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-apppolicy .ap-empty[data-empty-kind="search"] {
+    border-color:color-mix(in srgb,var(--material-edge,hsl(var(--line))) 73%,var(--material-card,hsl(var(--surface))));
+  }
 }
 #s-connections .conn-empty-row .stub[data-empty-kind] > h4{
   margin:0; font-size:inherit; line-height:1.5; color:hsl(var(--fg));

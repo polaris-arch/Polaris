@@ -14,6 +14,7 @@ const measurements: unknown[] = [];
 let cssInputs: unknown[] = [];
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const runtime = stripTypeScriptTypes(readFileSync(new URL('./ios-layout.ts', import.meta.url), 'utf8'));
+const innerPortrait = stripTypeScriptTypes(readFileSync(new URL('./ios-inner-portrait.ts', import.meta.url), 'utf8'));
 // Execute the real entry's native layout block, including its keyboard/focus
 // scheduling. Only the Tauri platform providers are fixture bindings.
 const entryPath = fileURLToPath(new URL('./MobileMain.tsx', import.meta.url));
@@ -50,12 +51,32 @@ const form = `<div class="m-form-layer"><button class="m-form-scrim"></button><s
 
 async function fixture(options: { side?: string; dir?: string; platform?: string; withForm?: boolean } = {}): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 800, height: 800 } });
+  const origin = 'https://ios-layout.fixture';
+  const scripts: Record<string, string> = {
+    '/ios-layout': runtime,
+    '/ios-inner-portrait': innerPortrait,
+    '/entry.js': `import { installAndroidFoldLayout, installIosLayout, refreshNativeViewportCss, revealFocusedFormField } from './ios-layout';
+      import.meta.hot = { dispose: (callback) => { window.__disposeLayout = callback; } };
+      const isTauri = () => true; const platform = () => ${JSON.stringify(options.platform ?? 'ios')};
+      ${entry}
+      if (platform() === 'android') import.meta.hot.dispose(installAndroidFoldLayout());`,
+  };
+  // Serve the unmodified module imports on a browser origin without a network request.
+  await page.route(`${origin}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html></html>' });
+    const script = scripts[path];
+    if (script !== undefined) return route.fulfill({ contentType: 'text/javascript', body: script });
+    return route.abort();
+  });
+  await page.goto(origin);
   await page.setContent(`<html dir="${options.dir ?? 'ltr'}" data-mobile-os="${options.platform ?? 'ios'}" data-ios-layout-source="uikit-viewport" data-ios-vertical-bar-side="${options.side ?? 'unspecified'}" data-ios-horizontal-size-class="compact" data-ios-vertical-size-class="regular"><head><style>${css}</style></head><body>${shell}${options.withForm ? form : ''}</body></html>`);
   await page.evaluate(() => {
     for (const edge of ['t','r','b','l']) document.documentElement.style.setProperty(`--safe-${edge}`, '0px');
     (window as unknown as { __polarisIosViewport: unknown }).__polarisIosViewport = { sequence: 1, value: { width: 800, height: 800, verticalBarSide: 'unspecified', reservedRegions: [] } };
   });
-  await page.addScriptTag({ type: 'module', content: `${runtime}\nimport.meta.hot = { dispose: (callback) => { window.__disposeLayout = callback; } };\nconst isTauri = () => true; const platform = () => ${JSON.stringify(options.platform ?? 'ios')};\n${entry}\nif (platform() === 'android') import.meta.hot.dispose(installAndroidFoldLayout());` });
+  await page.addScriptTag({ type: 'module', url: `${origin}/entry.js` });
+  expect(await page.evaluate(() => typeof (window as unknown as { __disposeLayout?: unknown }).__disposeLayout)).toBe('function');
   await settle(page);
   return page;
 }
@@ -240,12 +261,15 @@ describe('local UIKit reserved-region consumption', () => {
       };
       const capsuleGap = platform === 'android' ? 4 : 0;
       const capsulePadding = platform === 'android' ? 4 : 0;
-      await checkTabs(48, 956 - inset - capsuleGap - capsulePadding);
+      const capsuleBorder = platform === 'android' ? 1 : 0;
+      const capsuleInset = capsulePadding + capsuleBorder;
+      await checkTabs(48, 956 - inset - capsuleGap - capsuleInset);
       const surface = await nav.boundingBox();
-      expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 + 2 * capsulePadding });
+      expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 + 2 * capsuleInset });
       expect(surface!.y + surface!.height).toBe(platform === 'ios' ? 934 : 932 - capsuleGap);
+      // Android's underline paints across the capsule padding up to its border.
       expect(await selectedBackground(nav.locator('[aria-current="page"]'))).toEqual({
-        bottomGap: capsulePadding + 2, outsideHit: false,
+        bottomGap: platform === 'android' ? capsuleBorder : 2, outsideHit: false,
       });
       expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight - 2)?.className))
         .toBe(platform === 'ios' ? 'm-shell' : 'm-dock');
@@ -265,13 +289,15 @@ describe('local UIKit reserved-region consumption', () => {
           el.style.setProperty('--m-vv-height', '600px');
           el.style.setProperty('--m-vv-occluded-bottom', '356px');
         });
-        await checkTabs(64, 600 - inset);
+        expect((await nav.boundingBox())!.height).toBe(64);
+        await checkTabs(64 - 2 * capsuleBorder, 600 - inset - capsuleBorder);
         await root.evaluate(el => {
           el.style.removeProperty('--m-vv-height');
           el.style.removeProperty('--m-vv-occluded-bottom');
           el.style.setProperty('--safe-b', '0px');
         });
-        await checkTabs(64, 956);
+        expect((await nav.boundingBox())!.height).toBe(64);
+        await checkTabs(64 - 2 * capsuleBorder, 956 - capsuleBorder);
       } else {
         await page.evaluate(() => Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 922 }));
         await regions(page, [camera]);
