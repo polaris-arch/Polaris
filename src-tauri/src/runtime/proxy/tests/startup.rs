@@ -434,12 +434,11 @@ fn core_ready_gate_shortens_poll_without_shrinking_timeout_budget() {
     );
     assert_eq!(
         READY_PROBE_TIMEOUT,
-        Duration::from_millis(250),
+        Duration::from_millis(if cfg!(target_os = "windows") { 80 } else { 250 }),
         "loopback 单次探测不得重新膨胀成肉眼可感的串行等待"
     );
 
-    // 等待窗口以「实际覆盖的时间」为准，而非轮数：max_polls = ceil(timeout/poll)。
-    // 缩 timeout 或（在 timeout 不变时）把两者一起改小，都会让本断言转红。
+    // 下限窗口可容纳的 50ms 休眠间隔数；运行时另以单调时钟判断截止时间。
     let max_polls = CORE_READY_TIMEOUT_FLOOR_MS
         .div_ceil(CORE_READY_POLL_MS)
         .max(1);

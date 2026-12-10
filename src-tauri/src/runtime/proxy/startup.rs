@@ -489,21 +489,22 @@ impl FreePortProvider for UdpPortProviderExcluding {
 /// 本值只决定**发现就绪的延迟**，不决定能等多久（那是 [`CORE_READY_TIMEOUT_FLOOR_MS`] 起算的
 /// [`main_core_ready_timeout_ms`]）。实测管理 API 口
 /// 在 97–221ms 就已 listen，而 500ms 的栅格把「已经就绪」的事实压到下一个刻度才发现 → 平均白等
-/// ~250ms、最坏 ~500ms，纯粹是采样精度造成的启动延迟。降到 50ms 后该项 ≤50ms（省 ~0.3s）。
+/// ~250ms、最坏 ~500ms，纯粹是采样精度造成的启动延迟。每次探测未就绪后，轮询休眠现为 50ms。
 ///
-/// **CPU 无虞**：每轮只是一次 loopback TCP connect（就绪前是即时 ECONNREFUSED），且一旦可连即
-/// 短路返回 —— 典型只多跑几轮，不是忙等。
+/// 每轮只做一次 loopback TCP connect，一旦可连即返回。若连接未立即失败（如 Windows），发现延迟还会
+/// 包含当前探测的剩余时间，见 [`READY_PROBE_TIMEOUT`]。
 ///
-/// **总预算不变**：`max_polls = ceil(timeout/poll)` 随之 24 → 240，覆盖的仍是同一个 12s 窗口
-/// （naive 出站多的批会按规模拿到更大的 `timeout`，轮数随之变多；间隔本身不变）。
+/// 等待总时长由单调时钟上的截止时间控制。下限为 12s，配置规模较大时会延长。
 pub(super) const CORE_READY_POLL_MS: u64 = 50;
 /// 单次 loopback TCP 就绪探测超时。
 ///
-/// 这是对 `127.0.0.1` 管理端口的采样，不是一次允许跑满 1s 的外网连接。Windows 在端口尚未
-/// listen 时可能让 connect 挂到超时；1s 会令每个失败样本遮住随后已经就绪的端口。250ms 只提高
-/// 重采样频率，是否最终判失败仍由独立的 [`main_core_ready_timeout_ms`] 总窗口（下限
-/// [`CORE_READY_TIMEOUT_FLOOR_MS`] = 12s）决定。
-pub(super) const READY_PROBE_TIMEOUT: Duration = Duration::from_millis(250);
+/// Windows 端口尚未监听时，connect 可能一直挂到超时，即使下一次拨号已经能连上。Win180 的隔离回环
+/// 对照验证了 80ms 可更快发现新监听。总等待仍由 [`main_core_ready_timeout_ms`] 决定。
+pub(super) const READY_PROBE_TIMEOUT: Duration = if cfg!(target_os = "windows") {
+    Duration::from_millis(80)
+} else {
+    Duration::from_millis(250)
+};
 /// **C6-5**：helper 起核时 daemon 侧 sing-box 早期 stdout/stderr 重定向的日志文件名（app 无法捕获 root
 /// 受管核的管道，故经 helper 落文件；对齐 上游 `singbox_startup.log`）。落 `<configDir>/`。
 pub(super) const SINGBOX_STARTUP_LOG: &str = "singbox-startup.log";
