@@ -573,10 +573,7 @@ pub async fn backup_import_pick(app: AppHandle) -> Result<ApiResponse<Value>, ()
 /// 失效 `selectedServerId` 已在 `merge_categories` 末尾归零（`validate_config` 对失效引用是 Err、非归零，
 /// 不兜底会令整份导入失败）。保存走 `save_full`（内部再跑 sanitize + validate）。
 ///
-/// 存盘成功后必须走 `broadcast_config_changed`：那是本仓配置变更的唯一汇流点（前端 store 对账 +
-/// `switch_mode` 热切换/重启判定 + `set_level` 跟随 logLevel）。本命令的落盘腿
-/// （[`crate::commands::config::backup_import_save_core`]）不含广播 → 少了这一步，导入的备份只落磁盘、
-/// 运行核与前端一无所知（一份含 logLevel/节点变更的备份导入后静默不生效）。
+/// 存盘后更新前端及运行态。配对 Core 的规则恢复复用限于本次修订的保存后应用事务。
 #[tauri::command]
 pub async fn backup_import_apply(
     app: AppHandle,
@@ -670,8 +667,47 @@ pub async fn backup_import_apply(
     // **不跑迁移链**，直接广播已保存配置会让旧 shape 未迁移即入核/下发前端。二次 load_full 触发 migrate_all，
     // 广播迁移后配置。load 异常（刚存的合法配置几乎不可能）→ 回落广播保存结果（仍带回填后的私密字段）。
     // 广播**回填后**（saved.config / 其迁移形）配置；导出侧脱敏的配置不可直接入核。
-    let broadcast_cfg = state.config().load_full().unwrap_or(saved.config);
-    crate::commands::config::broadcast_config_changed(&app, &broadcast_cfg);
+    use crate::commands::config::{
+        apply_process_config_projections, broadcast_config_changed, emit_config_changed_signal,
+    };
+    use crate::runtime::proxy::runtime_config::StagedSaveOwner;
+    let broadcast_cfg = if let Some(previous) = saved
+        .previous_for_rule_apply
+        .filter(|_| state.proxy().has_paired_runtime_graph())
+    {
+        let reloaded = state.config().load_full_if_saved_revision(saved.revision);
+        emit_config_changed_signal(&app);
+        let proxy = state.proxy().clone();
+        match reloaded {
+            Ok(Some((config, revision))) => {
+                let owner = StagedSaveOwner::capture(&proxy, revision);
+                let candidate = config.clone();
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    Box::pin(proxy.apply_staged_save_if_current(
+                        previous,
+                        candidate,
+                        owner,
+                        false,
+                        |current| apply_process_config_projections(&app, current),
+                    ))
+                    .await;
+                });
+                config
+            }
+            result => {
+                if let Err(error) = result {
+                    log::warn!("[backup] restored rules could not be loaded for Apply: {error}");
+                }
+                proxy.push_pending_changes();
+                saved.config
+            }
+        }
+    } else {
+        let config = state.config().load_full().unwrap_or(saved.config);
+        broadcast_config_changed(&app, &config);
+        config
+    };
     crate::commands::config::invalidate_unlock_on_exit_change(
         state.unlock(),
         &crate::runtime::unlock::BroadcastSink::new(&app),

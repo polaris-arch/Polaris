@@ -538,6 +538,45 @@ fn malformed_or_semantically_invalid_import_leaves_memory_disk_and_reopen_unchan
 }
 
 #[test]
+fn rule_restore_retains_its_baseline_and_cannot_claim_a_later_save() {
+    let dir = TestDir::new("polaris-backup-rule-apply-owner");
+    let manager = ConfigManager::new(dir);
+    let mut previous = seeded_config(&manager, "target");
+    previous["mixedPort"] = 31893.into();
+    manager.save_full(&previous).unwrap();
+    let previous = manager.load_full().unwrap();
+    let mut rule = previous["trafficRules"][0].clone();
+    rule["values"] = json!(["new.example.invalid"]);
+    let saved = crate::commands::config::backup_import_save_core(
+        &manager,
+        &json!({"trafficRules": [rule], "logLevel": "info"}),
+        &[BackupCategory::CustomRules, BackupCategory::GeneralSettings],
+        None,
+        "linux",
+        None,
+    )
+    .unwrap();
+    assert_eq!(saved.previous_for_rule_apply.as_ref(), Some(&previous));
+    let (candidate, revision) = manager
+        .load_full_if_saved_revision(saved.revision)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        candidate["trafficRules"][0]["values"],
+        json!(["new.example.invalid"])
+    );
+    assert_eq!(candidate["logLevel"], "info");
+    assert_eq!(candidate["mixedPort"], previous["mixedPort"]);
+
+    manager.save_full(&candidate).unwrap();
+    assert_eq!(manager.current().unwrap(), candidate);
+    assert!(manager
+        .load_full_if_saved_revision(revision)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn empty_foreign_rule_class_does_not_disable_or_clear_local_rules_and_dependencies() {
     let dir = TestDir::new("polaris-backup-empty-foreign-rules");
     let manager = ConfigManager::new(dir.clone());

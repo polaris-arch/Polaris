@@ -3070,6 +3070,15 @@ impl ProxyRuntime {
         Some(if fallback { "fallback" } else { "unprotected" })
     }
 
+    pub(crate) fn has_paired_runtime_graph(&self) -> bool {
+        self.runtime_config_baseline.read().is_ok_and(|baseline| {
+            baseline.as_ref().is_some_and(|baseline| {
+                baseline.generation == self.core_generation()
+                    && baseline.pairing.incarnation.is_some()
+            })
+        })
+    }
+
     pub(super) fn capture_runtime_config_baseline(
         &self,
         generation: u64,

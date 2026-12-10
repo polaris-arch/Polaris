@@ -1371,6 +1371,8 @@ fn sync_traffic_rules_projection(config: &mut Value) {
 /// 旧快照相同时差异为空，又会漏掉用户明确勾选的恢复。
 pub(crate) struct BackupImportSaved {
     pub config: Value,
+    pub previous_for_rule_apply: Option<Value>,
+    pub revision: u64,
     pub old_selected: Option<String>,
     pub skipped: Vec<BackupCategory>,
     pub cross_platform_disabled_rules: usize,
@@ -1385,7 +1387,7 @@ pub(crate) fn backup_import_save_core(
     current_platform: &str,
     available_interfaces: Option<&BTreeSet<String>>,
 ) -> Result<BackupImportSaved, polaris_store::StoreError> {
-    let (outcome, saved) = config.update_deferred_cleanup(|latest| {
+    let (outcome, saved, revision) = config.update_with_cleanup_revision(true, |latest| {
         // A portable policy has serverId references but no local epoch.
         // Restoring it needs a trusted old-owner scope snapshot and S4
         // lifecycle/state receipt. Keep every category unchanged until
@@ -1427,17 +1429,23 @@ pub(crate) fn backup_import_save_core(
         preserve_server_owned_secrets_from(latest, &mut next);
         enforce_backend_authoritative_fields_from(latest, &mut next);
         log_invalidated_validators(invalidate_validators_on_global_ua_change(latest, &mut next));
+        let previous_for_rule_apply = effective_selected
+            .contains(&BackupCategory::CustomRules)
+            .then(|| latest.clone());
         *latest = next;
         crate::runtime::config::Decision::Write(Ok((
             old_selected,
+            previous_for_rule_apply,
             outcome.skipped,
             cross_disabled,
             unavailable,
         )))
     })?;
-    let (old_selected, skipped, cross_disabled, unavailable) = outcome?;
+    let (old_selected, previous_for_rule_apply, skipped, cross_disabled, unavailable) = outcome?;
     Ok(BackupImportSaved {
         config: saved.expect("Decision::Write 必须返回已落盘配置"),
+        previous_for_rule_apply,
+        revision,
         old_selected,
         skipped,
         cross_platform_disabled_rules: cross_disabled,
@@ -2739,7 +2747,7 @@ pub(crate) fn emit_config_changed_signal(app: &AppHandle) {
 }
 
 /// 配置落盘后立即生效的 App/窗口投影，调用方在共享的运行时串行门内使用最新配置。
-fn apply_process_config_projections(app: &AppHandle, cfg: &Value) {
+pub(super) fn apply_process_config_projections(app: &AppHandle, cfg: &Value) {
     if let Some(level) = cfg.get("logLevel").and_then(Value::as_str) {
         crate::logging::set_level(level);
     }

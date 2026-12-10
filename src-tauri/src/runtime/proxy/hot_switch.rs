@@ -2781,6 +2781,16 @@ impl ProxyRuntime {
             return ClassifiedSwitch::Fallback("配置解析失败");
         };
 
+        // The selector norm omits external matcher values for legacy watchers.
+        // A paired Core owns those values through its graph, including after an
+        // earlier Apply has replaced the local source with inline rules.
+        if old_cfg.custom_rules != new_cfg.custom_rules
+            && self.has_paired_runtime_graph()
+            && build_custom_rule_files(&old_cfg) != build_custom_rule_files(&new_cfg)
+        {
+            return ClassifiedSwitch::Fallback("外化规则内容需要 Core Plan");
+        }
+
         // TUN 的逐目的网卡事实只在起核前（TUN 尚未接管路由时）可信。当前会话未覆盖的 automatic
         // physical root 不能靠 selector PUT 临时补算：活 TUN 下查询会命中 Polaris 自己，得到错误接口。
         // 因此切全局/规则到未覆盖根必须先走 stop→start，由 start_inner 在撤 TUN 后重新规划。

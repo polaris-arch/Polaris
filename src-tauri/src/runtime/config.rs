@@ -787,6 +787,24 @@ impl ConfigManager {
         self.load_full_under_write_lock()
     }
 
+    /// Reload an imported document for migration only while it is still the
+    /// saved revision. A successful migration may give that document a new revision.
+    pub(crate) fn load_full_if_saved_revision(
+        &self,
+        revision: u64,
+    ) -> Result<Option<(Value, u64)>, StoreError> {
+        deny_inside_projection("load_full_if_saved_revision");
+        let _writer = self
+            .write_lock
+            .lock()
+            .map_err(|_| StoreError::validation("config writer unavailable"))?;
+        if self.saved_revision() != revision {
+            return Ok(None);
+        }
+        let config = self.load_full_under_write_lock()?;
+        Ok(Some((config, self.saved_revision())))
+    }
+
     /// 调用方已持有 [`Self::write_lock`] 的加载腿。加载本身可能因首装或迁移而写盘，所以不能当成
     /// 普通只读操作从事务锁旁路执行。
     fn load_full_under_write_lock(&self) -> Result<Value, StoreError> {
