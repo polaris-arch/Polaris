@@ -92,9 +92,9 @@ export function attachBuiltinRuleRepair(
   };
 }
 
-function hasLiveTunnel(status: ProxyStatus): boolean {
-  return status.running || status.starting === true || status.iosSystemVpn !== undefined
-    || status.androidSystemVpn !== undefined;
+function isSettledOffline(status: ProxyStatus): boolean {
+  return !status.running && status.starting !== true && status.lifecycleBusy !== true
+    && status.iosSystemVpn === undefined && status.androidSystemVpn === undefined;
 }
 
 /** A live repair needs the exact resource transaction's durable runtime readback. */
@@ -114,7 +114,7 @@ export async function resetBuiltinRuleResources(
     const repaired = result.repairedTags;
     if (!repaired?.length || tags?.some((tag) => !repaired.includes(tag))) return 'unconfirmed';
     const receipt = result.runtimeApply;
-    if (!receipt) return hasLiveTunnel(status) ? 'unconfirmed' : 'offline';
+    if (!receipt) return isSettledOffline(status) ? 'offline' : 'unconfirmed';
     return status.running && receipt.ok && receipt.status === 'hotApplied' && receipt.configurationDurable === true
       && receipt.runtimeGeneration !== undefined && receipt.runtimeGeneration === status.mainGeneration
       ? 'online' : 'unconfirmed';

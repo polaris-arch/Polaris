@@ -57,6 +57,8 @@ const f=window.__actions={calls:[],proxyCalls:[],reads:0,jobs,readJobs,messages:
  configListeners:()=>listeners.filter(l=>l.event===C.EVENT_CONFIG_CHANGED).length,
  nativeConfigSignal(){for(const l of [...listeners])if(l.event===C.EVENT_CONFIG_CHANGED)handlers.get(l.handler)?.({payload:{}});},
  setProxy(value){proxyState={...proxyState,...value};},
+ refreshProxyStatus:()=>useAppStore.getState().refreshProxyStatus(),
+ readProxyStatus:()=>useAppStore.getState().proxyStatus,
  runtime(value){proxyState={...proxyState,...value};useAppStore.setState({proxyStatus:proxyState});},
  setIp(value){Object.assign(ipSnapshot,value);},
  nativeShow(){${trayShowScript}},
@@ -134,7 +136,12 @@ window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:surface==='tray'?'tra
   if(cmd===C.SERVER_IDENTITY_CONFLICTS)return Promise.resolve({success:true,data:{version:'fixture-config-version',groups:[]}});
   if(cmd===C.CONFIG_GET){f.reads++;if(f.delayNextRead){f.delayNextRead=false;const captured=structuredClone(disk);return new Promise(resolve=>{const release=()=>resolve({success:true,data:captured});f.releaseRead=release;readJobs.push({captured,release});});}return f.readFail?Promise.reject(Error('saved readback failed')):Promise.resolve({success:true,data:structuredClone(disk)});}
   if(cmd===C.AUTO_SELECT_STATUS)return Promise.resolve({success:true,data:structuredClone(status)});
-  if(cmd===C.PROXY_GET_STATUS){f.statusReads++;return Promise.resolve({success:true,data:structuredClone(proxyState)});}
+  if(cmd===C.PROXY_GET_STATUS){
+   f.statusReads++;
+   const response={success:true,data:structuredClone(proxyState)};
+   if(params.has('delayInitialStatus')&&f.statusReads===1)return new Promise(resolve=>{f.releaseInitialStatus=()=>resolve(response);});
+   return Promise.resolve(response);
+  }
   if(cmd===C.APP_TAKE_CLEAN_EXIT_FLAG){f.cleanReads++;return Promise.resolve({success:true,data:false});}
   if(cmd===C.SYSTEM_PROXY_GET_STATUS){f.liveReads++;if(f.holdLive)return new Promise(resolve=>f.liveJobs.push(resolve));return Promise.resolve({success:true,data:{pointsToUs:true}});}
   if(cmd===C.IP_INFO_GET&&args.peek){f.ipReads++;if(f.holdIp)return new Promise(resolve=>f.ipJobs.push(resolve));return Promise.resolve({success:true,data:structuredClone(ipSnapshot)});}
@@ -188,6 +195,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
  setupViteBrowser('polaris-auto-actions-', root, {name:'auto-actions-native-fixture',resolveId(id){if(id==='/auto-actions-native-fixture.tsx')return id;},load(id){if(id==='/auto-actions-native-fixture.tsx')return entry;},configureServer(vite){vite.middlewares.use('/__actions',async(_req,res)=>{res.setHeader('Content-Type','text/html');res.end(await vite.transformIndexHtml('/__actions','<html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/auto-actions-native-fixture.tsx"></script></html>'));});}}, (readyBrowser, readyOrigin) => {
    browser = readyBrowser;
    origin = readyOrigin;
+ });
+ it('does not let desktop home hydration overwrite a newer Core status', async () => {
+  const page = await browser.newPage({ viewport: { width: 1100, height: 844 } });
+  try {
+   await page.goto(`${origin}/__actions?surface=desktop-home&delayInitialStatus=1`);
+   await page.locator('#connect-btn').waitFor();
+   await expect.poll(() => page.evaluate(() => typeof (window as any).__actions?.releaseInitialStatus)).toBe('function');
+   const current = await page.evaluate(async () => {
+    const f = (window as any).__actions;
+    f.setProxy({ running: true, mainGeneration: 5, builtinRuleTags: ['geoip-extra'] });
+    await f.refreshProxyStatus();
+    f.releaseInitialStatus();
+    await f.checkpoint();
+    return f.readProxyStatus();
+   });
+   expect(current).toMatchObject({ running: true, mainGeneration: 5, builtinRuleTags: ['geoip-extra'] });
+  } finally { await page.close(); }
  });
  for (const [code, expected] of [
   ['STARTUP_FAILED', 'sing-box 启动失败，请检查服务器配置'],

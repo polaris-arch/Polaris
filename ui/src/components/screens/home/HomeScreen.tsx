@@ -227,7 +227,6 @@ export function HomeScreen() {
   const stopProxy = useAppStore((s) => s.stopProxy);
   // 起核 resolve 后回读真实状态，用于分辨「真连上了」与「让位/取消腿返 Ok 但核没起」。
   const refreshProxyStatus = useAppStore((s) => s.refreshProxyStatus);
-  const setProxyStatus = useAppStore((s) => s.setProxyStatus);
   const setUnlock = useAppStore((s) => s.setUnlock);
   const beginUnlockCheck = useAppStore((s) => s.beginUnlockCheck);
   const applyUnlockSnapshot = useAppStore((s) => s.applyUnlockSnapshot);
@@ -380,13 +379,8 @@ export function HomeScreen() {
 
   /* ── 初始拉一次状态（App 已拉，这里仅兜底刷新，防 store 水合滞后）── */
   useEffect(() => {
-    api.proxy
-      .getStatus()
-      .then((s) => setProxyStatus(s ?? null))
-      .catch(() => {
-        /* 非 Tauri 环境 mock undefined，忽略 */
-      });
-  }, [setProxyStatus]);
+    void refreshProxyStatus();
+  }, [refreshProxyStatus]);
 
   /* ── 解锁检测「完成」toast ──
    *

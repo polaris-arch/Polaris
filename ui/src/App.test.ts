@@ -174,6 +174,7 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
 
   it.each([
     { label: 'offline clear', running: false, eventGeneration: 0, outcome: 'offline' },
+    { label: 'a restart between stop and start', running: false, eventGeneration: 4, lifecycleBusy: true, outcome: 'unconfirmed' },
     { label: 'online clear', running: true, eventGeneration: 4, outcome: 'online' },
     { label: 'stale pre-reset damage', running: true, eventGeneration: 4, oldDamage: true, outcome: 'online' },
     { label: 'damage in the reset readback', running: true, eventGeneration: 4, readDamage: true, outcome: 'unconfirmed' },
@@ -181,7 +182,7 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     { label: 'newer event damage', running: true, eventGeneration: 4, newerEvent: true, eventDamage: true, outcome: 'unconfirmed' },
     { label: 'a replaced Core', running: true, eventGeneration: 5, newerEvent: true, outcome: 'unconfirmed' },
   ])('reconciles status reads settling during repair for $label', async ({
-    running, eventGeneration, oldDamage, readDamage, newerEvent, eventDamage, outcome,
+    running, eventGeneration, oldDamage, readDamage, newerEvent, eventDamage, lifecycleBusy, outcome,
   }) => {
     const { api } = await import('./ipc');
     const { useAppStore } = await import('./store/app-store');
@@ -189,7 +190,10 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     const builtinRuleTags = ['geosite-cn'];
     const refresh = useAppStore.getState().refreshProxyStatus;
     const eventRefresh = vi.fn(refresh);
-    const status: ProxyStatus = { running, mainGeneration: running ? 4 : 0, builtinRuleTags: readDamage ? ['geoip-extra'] : [] };
+    const status: ProxyStatus = {
+      running, lifecycleBusy, mainGeneration: eventGeneration === 0 ? 0 : 4,
+      builtinRuleTags: readDamage ? ['geoip-extra'] : [],
+    };
     const eventStatus: ProxyStatus = {
       running, mainGeneration: eventGeneration,
       builtinRuleTags: oldDamage ? builtinRuleTags : eventDamage ? ['geoip-extra'] : [],
@@ -225,7 +229,7 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     const close = vi.fn();
     const show = vi.fn((_prompt: { onConfirm: ConfirmRepair }) => () => close.mock.calls.length === 0);
     const off = attachBuiltinRuleRepair(t, show, refresh);
-    observeBuiltinRuleRepair({ ...status, builtinRuleTags });
+    observeBuiltinRuleRepair({ ...status, lifecycleBusy: false, builtinRuleTags });
     if (oldDamage) void eventRefresh();
     await show.mock.calls[0][0].onConfirm(close);
     expect(read).toHaveBeenCalledTimes(2);
