@@ -542,11 +542,11 @@ describe('edit admission before creating a manual draft', () => {
 
     store.hydrate(disk);
     saveMock.mockResolvedValueOnce({ status: 'rejected', reasons: [{
-      code: 'LAN_GATEWAY_FORWARDING_REQUIRED', path: 'inbounds.tun.gateway.forwarding',
+      code: 'LAN_GATEWAY_FORWARDING_UNCONFIRMED', path: 'inbounds.tun.gateway.forwarding',
     }] });
     const rejected = vi.fn();
     expect(await store.submitList(edit, { ...intent, baseline: ['198.51.100.0/24'] }, undefined, rejected)).toBe('ignored');
-    expect(rejected).toHaveBeenCalledExactlyOnceWith(i18n.t('errors.lanGatewayForwardingRequired'));
+    expect(rejected).toHaveBeenCalledExactlyOnceWith(i18n.t('errors.lanGatewayForwardingUnconfirmed'));
   });
 
   it.each(['readback', 'no-op'])('does not authorize an old list receipt after %s', async (timing) => {
@@ -672,7 +672,7 @@ describe('edit admission before creating a manual draft', () => {
     { reasons: [{ code: 'INVALID_ROUTE_TARGET', path: 'credential=private' }, { code: 'constructor', path: 'outbounds' }], detail: undefined },
     { reasons: [{ code: 'INVALID_ROUTE_TARGET', path: 'route.targetServerId' }], detail: 'node.customProbe.unsupportedWithPath', path: 'route.targetServerId' },
     { reasons: [{ code: 'detour-cascade', path: 'outbounds' }], detail: 'nodes.invalidDetourCascade' },
-    { reasons: [{ code: 'LAN_GATEWAY_FORWARDING_REQUIRED', path: 'inbounds.tun.gateway.forwarding' }], detail: 'errors.lanGatewayForwardingRequired' },
+    { reasons: [{ code: 'LAN_GATEWAY_FORWARDING_UNCONFIRMED', path: 'inbounds.tun.gateway.forwarding' }], detail: 'errors.lanGatewayForwardingUnconfirmed' },
   ])('reports that a rejected edit was not saved and offers no retry ($detail)', async ({ reasons, detail, path }) => {
     await i18nReady;
     const store = useStagedConfigStore;

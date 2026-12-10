@@ -637,16 +637,12 @@ describe('durable desired owner conflicts', () => {
 });
 
 
-describe('routed LAN prerequisites remain localized and fail closed', () => {
-  it.each([
-    ['LAN_GATEWAY_FORWARDING_REQUIRED', 'errors.lanGatewayForwardingRequired'],
-    ['LAN_GATEWAY_FORWARDING_UNCONFIRMED', 'errors.lanGatewayForwardingUnconfirmed'],
-  ])('%s maps only the exact gateway reason', (code, key) => {
-    expect(applyOutcome('rejected', [{ code, path: 'inbounds.tun.gateway.forwarding' }]))
-      .toEqual({ phase: 'failed', toast: { kind: 'error', key } });
-    expect(applyOutcome('rejected', [{ code, path: 'unrelated' }]))
-      .toEqual({ phase: 'failed', toast: { kind: 'error', key: 'home.pendingHotRejected' } });
-  });
+it('localizes an unconfirmed LAN gateway prerequisite only at the exact gateway path', () => {
+  const code = 'LAN_GATEWAY_FORWARDING_UNCONFIRMED';
+  expect(applyOutcome('rejected', [{ code, path: 'inbounds.tun.gateway.forwarding' }]))
+    .toEqual({ phase: 'failed', toast: { kind: 'error', key: 'errors.lanGatewayForwardingUnconfirmed' } });
+  expect(applyOutcome('rejected', [{ code, path: 'unrelated' }]))
+    .toEqual({ phase: 'failed', toast: { kind: 'error', key: 'home.pendingHotRejected' } });
 });
 
 

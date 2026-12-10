@@ -198,8 +198,9 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
 
   it.each([
     [undefined, 'resources.resetBuiltinFailed'],
+    ['invalid-receipt', 'resources.resetBuiltinFailed'],
     ['BUILTIN_RULE_REPAIR_SYSTEM_VPN_ACTIVE', 'resources.repairBuiltinSystemVpnActive'],
-  ])('waits for confirmed built-in tags and allows retry after failure with code %s', async (code, message) => {
+  ])('waits for confirmed built-in tags and allows retry after reset failure (%s)', async (code, message) => {
     const { api } = await import('./ipc');
     const { IpcError } = await import('./ipc/ipc-client');
     const { attachBuiltinRuleRepair, observeBuiltinRuleRepair, rearmBuiltinRuleRepair } = await import('./domain/builtin-rule-repair');
@@ -211,14 +212,17 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     expect(refreshProxyStatus).toHaveBeenCalledOnce();
     expect(show).not.toHaveBeenCalled();
     const tags = ['geoip-cn'];
-    const reset = vi.spyOn(api.ruleResources, 'resetBuiltin')
-      .mockRejectedValueOnce(new IpcError('rule_resources_reset_builtin', 'private diagnostics', code))
-      .mockResolvedValueOnce({ ok: true, repairedTags: tags });
-    vi.spyOn(api.proxy, 'getStatus').mockResolvedValue({ running: false, builtinRuleTags: [] });
+    const reset = vi.spyOn(api.ruleResources, 'resetBuiltin');
+    if (code === 'invalid-receipt') reset.mockResolvedValueOnce({ ok: false });
+    else reset.mockRejectedValueOnce(new IpcError('rule_resources_reset_builtin', 'private diagnostics', code));
+    reset.mockResolvedValueOnce({ ok: true, repairedTags: tags });
+    const status = vi.spyOn(api.proxy, 'getStatus').mockResolvedValue({ running: false, builtinRuleTags: [] });
     observeBuiltinRuleRepair({ running: false, builtinRuleTags: tags });
     await show.mock.calls[0][0].onConfirm(() => { open = false; });
     expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith(message);
     expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(toastWarningMock).not.toHaveBeenCalled();
+    expect(status).not.toHaveBeenCalled();
     observeBuiltinRuleRepair({ running: false, builtinRuleTags: tags });
     expect(show).toHaveBeenCalledOnce();
     rearmBuiltinRuleRepair();
@@ -426,13 +430,11 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     ]);
   });
 
-  it.each([
-    ['LAN_GATEWAY_FORWARDING_REQUIRED', 'lanGatewayForwardingRequired'],
-    ['LAN_GATEWAY_FORWARDING_UNCONFIRMED', 'lanGatewayForwardingUnconfirmed'],
-  ])('%s surfaces localized gateway prerequisites, not native details', (errorCode, key) => {
+  it('reports an unconfirmed LAN gateway prerequisite using localized copy', () => {
+    const errorCode = ProxyErrorCode.LAN_GATEWAY_FORWARDING_UNCONFIRMED;
     handleProxyErrorEvent({ errorCode, message: '/private/proc/raw error' }, { t, refreshProxyStatus });
     expect(refreshProxyStatus).toHaveBeenCalledTimes(1);
-    expect(toastErrorMock.mock.calls).toEqual([[`errors.${key}`]]);
+    expect(toastErrorMock.mock.calls).toEqual([['errors.lanGatewayForwardingUnconfirmed']]);
     expect(notifyDesktopMock).not.toHaveBeenCalled();
   });
 

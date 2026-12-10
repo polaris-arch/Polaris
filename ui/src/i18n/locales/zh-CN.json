@@ -1951,7 +1951,6 @@
     "createTaskRecoveredHint": "订阅添加在后台执行，应用重启后会在这里继续显示进度。"
   },
   "errors": {
-    "lanGatewayForwardingRequired": "所需地址族的局域网网关转发未开启。请在 Polaris 之外配置网关，或关闭路由型局域网 MAC 过滤。未修改主机网络设置",
     "lanGatewayForwardingUnconfirmed": "无法确认所需的局域网网关转发状态，已拒绝启动/应用。请检查网关配置。未修改主机网络设置",
     "dnsDependencyInvalid": "DNS 服务器或分组的引用无效或仍被使用。请检查 DNS 规则、默认 DNS 和分组引用后重试。",
     "iosSessionActive": "系统已有 Polaris VPN 会话，但尚未确认其状态。请稍后重试。",

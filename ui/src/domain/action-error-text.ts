@@ -84,10 +84,9 @@ export function builtinRuleRepairErrorText(error: unknown, t: Translate): string
 export function runtimeApplyRejectionReasonKey(reasons?: PendingApplyResult['reasons']): string | undefined {
   if (reasons?.some(reason => reason.code === 'androidTailscaleAdmissionQuarantined' && reason.path === 'endpoints.tailscale')) return 'home.pendingAndroidTailscaleReconnect';
   if (reasons?.some(reason => reason.code === 'VISION_TRANSPORT_UNSUPPORTED' && reason.path === 'outbounds.vision.transport')) return 'nodes.invalidVisionTransport';
-  const gateway = reasons?.find(reason => reason.path === 'inbounds.tun.gateway.forwarding' &&
-    (reason.code === 'LAN_GATEWAY_FORWARDING_REQUIRED' || reason.code === 'LAN_GATEWAY_FORWARDING_UNCONFIRMED'));
-  return gateway?.code === 'LAN_GATEWAY_FORWARDING_REQUIRED' ? 'errors.lanGatewayForwardingRequired'
-    : gateway ? 'errors.lanGatewayForwardingUnconfirmed' : undefined;
+  if (reasons?.some(reason => reason.code === 'LAN_GATEWAY_FORWARDING_UNCONFIRMED'
+    && reason.path === 'inbounds.tun.gateway.forwarding')) return 'errors.lanGatewayForwardingUnconfirmed';
+  return undefined;
 }
 
 const CONFIG_REJECTED_FIELD = new Map([

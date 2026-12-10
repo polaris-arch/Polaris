@@ -1,4 +1,5 @@
 import type { ProxyStatus } from '@/contracts/types';
+import i18n from '@/i18n';
 import { api } from '@/ipc';
 import { IpcError } from '@/ipc/ipc-client';
 import { toast } from '@/lib/error-handler';
@@ -97,7 +98,7 @@ export async function resetBuiltinRuleResources(tags?: readonly string[]): Promi
   repairing = true;
   try {
     const result = await api.ruleResources.resetBuiltin('all', tags);
-    if (!result?.ok) throw new Error('Built-in rule reset failed');
+    if (!result?.ok) throw new Error(i18n.t('resources.resetBuiltinFailed'));
     const beforeRead = currentTags;
     const status = await api.proxy.getStatus().catch(() => null);
     if (!status || beforeRead !== currentTags) return false;

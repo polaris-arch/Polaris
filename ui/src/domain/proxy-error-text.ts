@@ -47,7 +47,6 @@ export const PROXY_ERROR_TEXT_KEY: Readonly<Record<string, string>> = {
   SYSTEM_DNS_TAKEOVER_FAILED: 'errors.systemDnsTakeoverFailed',
   EXIT_MISMATCH: 'home.proxyMisdirected',
   CORE_NOT_EXECUTABLE: 'errors.coreNotExecutable',
-  LAN_GATEWAY_FORWARDING_REQUIRED: 'errors.lanGatewayForwardingRequired',
   LAN_GATEWAY_FORWARDING_UNCONFIRMED: 'errors.lanGatewayForwardingUnconfirmed',
   CORE_BUNDLE_MISMATCH: 'errors.coreBundleMismatch',
   HELPER_CORE_OCCUPIED: 'errors.helperCoreOccupied',

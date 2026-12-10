@@ -578,7 +578,6 @@ export function HomeScreen() {
           code === ProxyErrorCode.VISION_TRANSPORT_UNSUPPORTED ||
           code === ProxyErrorCode.HELPER_CORE_REGISTRATION_UNAVAILABLE ||
           code === ProxyErrorCode.HELPER_UPGRADE_REQUIRED ||
-          code === ProxyErrorCode.LAN_GATEWAY_FORWARDING_REQUIRED ||
           code === ProxyErrorCode.LAN_GATEWAY_FORWARDING_UNCONFIRMED) {
         reportConnectionFailure(proxyErrorText({ errorCode: code }, key => t(key)));
         return;
