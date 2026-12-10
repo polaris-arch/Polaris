@@ -10,6 +10,7 @@ describe('tray switch receipt', () => {
     ['pending', false, 'tray.switchPending:HK'],
     ['restarting', false, 'tray.switchRestarting:HK'],
     ['notRunning', false, null],
+    ['unconfirmed', false, 'tray.switchUnconfirmed:HK'],
     ['deferred', false, 'tray.switchRequiresApply:HK'],
     ['rejected', false, 'tray.actionFailedDetail:HK'],
     ['superseded', false, null],

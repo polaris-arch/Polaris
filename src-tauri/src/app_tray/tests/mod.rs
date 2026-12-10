@@ -665,6 +665,10 @@ fn native_exit_selection_notifies_only_when_the_receipt_needs_attention() {
     );
     assert_eq!(native_exit_selection_notice("notRunning", false), None);
     assert_eq!(
+        native_exit_selection_notice("unconfirmed", false),
+        Some(key::TRAY_SWITCH_UNCONFIRMED)
+    );
+    assert_eq!(
         native_exit_selection_notice("deferred", false),
         Some(key::TRAY_SWITCH_REQUIRES_APPLY)
     );

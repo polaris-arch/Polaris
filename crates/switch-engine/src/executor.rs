@@ -82,11 +82,14 @@ pub trait ManagementApi: Send + Sync {
 ///
 /// Polaris 把 gRPC SelectOutbound 的 throw 包成 `false`（退去抖重启兜底）。本 crate 保留错误
 /// 上下文（trait 调用方可记日志），决策层据 `Err` 退回重启。
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ManagementError {
     /// gRPC 调用失败（tonic::Status / transport error 的字符串化）。
     #[error("management API call failed: {0}")]
     Call(String),
+    /// The server may have accepted the selection before the response was lost.
+    #[error("selector result was not confirmed: {0}")]
+    SelectionUnconfirmed(String),
     /// 客户端未就绪（核未起 / API 未连）。上游 `管理 API 客户端未就绪` 路径。
     #[error("management API client not ready")]
     NotReady,
@@ -111,7 +114,7 @@ pub enum HotSwitchOutcome {
     Failed {
         failed_selector: String,
         failed_member: String,
-        error: String,
+        error: ManagementError,
     },
     /// 客户端未就绪（核未起 / 管理 API 未连）→ 退回重启。
     ///
@@ -155,7 +158,7 @@ impl SwitchExecutor {
                     return HotSwitchOutcome::Failed {
                         failed_selector: p.selector_tag.clone(),
                         failed_member: p.member_tag.clone(),
-                        error: e.to_string(),
+                        error: e,
                     };
                 }
             }

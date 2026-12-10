@@ -100,7 +100,7 @@ async fn execute_returns_failed_on_put_error() {
         } => {
             assert_eq!(failed_selector, "proxy-selector");
             assert_eq!(failed_member, "tagB");
-            assert!(error.contains("boom"));
+            assert_eq!(error, ManagementError::Call("boom".into()));
         }
         _ => panic!("expected Failed"),
     }

@@ -13,6 +13,7 @@ export function switchReceiptFeedback(
     case 'pending': return { tone: 'info', text: t('home.switchPending', { node }) };
     case 'restarting': return { tone: 'info', text: t('home.switchRestarting', { node }) };
     case 'notRunning': return null;
+    case 'unconfirmed': return { tone: 'warning', text: t('home.switchUnconfirmed', { node }) };
     case 'deferred': return { tone: 'warning', text: t('home.switchRequiresApply', { node }) };
     case 'rejected': return { tone: 'error', text: t('home.switchError') };
     case 'superseded': return null;

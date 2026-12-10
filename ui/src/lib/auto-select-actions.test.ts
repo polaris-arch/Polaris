@@ -33,6 +33,17 @@ describe('authoritative Auto selection actions', () => {
     await expect(runAutoSelectAction({ kind: 'manual', serverId: 'node-a' }, accept)).rejects.toMatchObject({ code: 'AUTO_SELECT_SWITCH_FAILED', savedContext: autoSelectContext(config()) });
     expect(accept).toHaveBeenCalledExactlyOnceWith(config());
   });
+  it('reports that leaving Auto was saved while the live selection remains unconfirmed', async () => {
+    const manual = config();
+    delete manual.selectionIntent;
+    native.config.get.mockResolvedValue(manual);
+    native.server.switch.mockResolvedValue({ status: 'unconfirmed' });
+    const result = await runAutoSelectAction({ kind: 'manual', serverId: 'node-a' }, vi.fn());
+    expect(autoSelectActionFeedback(result!, t)).toEqual({
+      tone: 'warning',
+      text: 'home.switchUnconfirmed{"node":"Node A"}',
+    });
+  });
   it('partial-save rejection still adopts authoritative readback', async () => {
     const accept = vi.fn(); native.server.autoSelectEnable.mockRejectedValue({ code: 'AUTO_SELECT_NO_TARGET' });
     await expect(runAutoSelectAction({ kind: 'enable', subscriptionId: 'sub-a' }, accept)).rejects.toMatchObject({ code: 'AUTO_SELECT_NO_TARGET' }); expect(accept).toHaveBeenCalledExactlyOnceWith(config());

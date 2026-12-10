@@ -2163,13 +2163,16 @@ fn native_runtime_snapshot_excludes_configured_but_unemitted_nodes() {
 
 #[tokio::test]
 async fn native_manual_unattested_put_does_not_fall_through_to_structural_restart() {
-    for target in ["node-a", "node-b"] {
+    for (target, response_lost) in [("node-a", false), ("node-b", false), ("node-b", true)] {
         let (rt, _dir, sink, mut config) = native_fixture(Some(AutoSelectTarget::Global), true);
         config["interruptConnectionsOnSwitch"] = serde_json::json!(true);
         let config = running(&rt, &config);
+        *rt.startup_snapshot.write().unwrap() = Some(config.clone());
         let wrapper = native::wrapper_tag(&AutoSelectTarget::Global);
         seed_logical_exit_connections(&sink, &["Node A", &wrapper, PROXY_SELECTOR_TAG]);
         sink.follow_puts.store(false, Ordering::SeqCst);
+        sink.selection_response_lost
+            .store(response_lost, Ordering::SeqCst);
         let (_, _, intent, _) = server_switch_core(
             &rt.config,
             target,
@@ -2177,11 +2180,18 @@ async fn native_manual_unattested_put_does_not_fall_through_to_structural_restar
             || rt.register_selector_intent(),
         )
         .unwrap();
+        let expected = if response_lost {
+            SwitchOutcome::SelectionUnconfirmed {
+                saved_revision: rt.config.saved_revision(),
+            }
+        } else {
+            SwitchOutcome::Pending
+        };
         assert_eq!(
             rt.switch_selected_server_if_current(target, intent)
                 .await
                 .unwrap(),
-            Some(SwitchOutcome::Pending),
+            Some(expected),
         );
         assert_eq!(
             rt.current_config_snapshot().unwrap()["selectionIntent"],
@@ -2194,7 +2204,12 @@ async fn native_manual_unattested_put_does_not_fall_through_to_structural_restar
         assert!(sink.closed_ids.lock().unwrap().is_empty());
         assert_eq!(sink.connection_snapshot_calls.load(Ordering::SeqCst), 1);
         assert!(rt.pending_force_restart.read().unwrap().is_none());
-        assert!(rt.selector_reconcile.is_required());
+        assert_eq!(rt.selector_reconcile.is_required(), !response_lost);
+        if response_lost {
+            assert_eq!(sink.calls(), [(PROXY_SELECTOR_TAG.into(), "Node B".into())]);
+            assert_eq!(rt.config.current().unwrap()["selectedServerId"], "node-b");
+            assert!(rt.pending_changes().pending_apply);
+        }
     }
 }
 

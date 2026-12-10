@@ -29,6 +29,13 @@ fn switch_receipt_distinguishes_pending_from_applied() {
     let tracked = ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::PendingReconciliation), 7);
     assert_eq!(tracked.status(), "pending");
     assert_eq!(tracked.selection_intent_generation, Some(7));
+    let unknown = ServerSwitchReceipt::from_outcome(
+        Some(SwitchOutcome::SelectionUnconfirmed { saved_revision: 7 }),
+        7,
+    );
+    assert_eq!(unknown.status(), "unconfirmed");
+    assert_eq!(unknown.reason, None);
+    assert!(!unknown.tracks_rejection());
     assert_eq!(
         ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::HotSwitched), 7).status(),
         "applied"

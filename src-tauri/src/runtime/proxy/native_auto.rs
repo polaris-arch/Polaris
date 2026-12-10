@@ -1295,14 +1295,15 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         projected: &Value,
         server_id: &str,
-        intent: u64,
+        owner: super::runtime_config::StagedSaveOwner,
     ) -> Option<super::hot_switch::SwitchOutcome> {
         use super::hot_switch::SwitchOutcome;
         use polaris_config_engine::builder::{
             hotswitch::{HotSwitchKind, HotSwitchPlan, HotSwitchPut},
             mesh_mode::{selected_mode, NORMAL},
         };
-        use polaris_switch_engine::HotSwitchOutcome;
+        use polaris_switch_engine::{HotSwitchOutcome, ManagementError};
+        let intent = owner.intent;
         let running = self.current_config_snapshot()?;
         polaris_store::auto_select::target(&running)?;
         let typed: UserConfig = serde_json::from_value(projected.clone()).ok()?;
@@ -1344,6 +1345,21 @@ impl ProxyRuntime {
             )
             .await;
         if !matches!(outcome, HotSwitchOutcome::Applied { .. }) {
+            if self.selector_operation_is_current(generation, intent)
+                && matches!(
+                    outcome,
+                    HotSwitchOutcome::Failed {
+                        error: ManagementError::SelectionUnconfirmed(_),
+                        ..
+                    }
+                )
+            {
+                log::warn!("自动选择切回手动节点的结果未确认：{outcome:?}");
+                self.push_pending_changes();
+                return Some(SwitchOutcome::SelectionUnconfirmed {
+                    saved_revision: owner.revision,
+                });
+            }
             self.selector_reconcile.mark_required();
             self.reconcile_emitted_exit_route_then_probe(generation, false)
                 .await;

@@ -44,6 +44,7 @@
     "actionFailedDetail": "Не удалось выполнить действие",
     "switchPending": "{{node}} сохранено, изменение соединения применяется",
     "switchRestarting": "{{node}}: перезапуск",
+    "switchUnconfirmed": "Выбор «{{node}}» сохранён, переключение не подтверждено",
     "switchRequiresApply": "{{node}} сохранено; примените ожидающие изменения"
   },
   "updatePopup": {

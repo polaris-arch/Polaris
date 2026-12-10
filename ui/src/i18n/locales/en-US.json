@@ -607,6 +607,7 @@
     "switchedToast": "{{node}} · switched",
     "switchPending": "{{node}} · saved; applying connection change",
     "switchRestarting": "{{node}} · saved; restarting the connection to complete the switch",
+    "switchUnconfirmed": "Saved {{node}}. Switch outcome unconfirmed",
     "switchRequiresApply": "{{node}} · saved; apply pending changes before use",
     "takeoverManual": "Local",
     "takeoverMethod": "Takeover",
