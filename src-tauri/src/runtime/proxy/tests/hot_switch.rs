@@ -5815,24 +5815,6 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         .await
         .expect("built-in repair notice did not follow accepted state");
     };
-    let wait_for_routes = move |phase: &'static str,
-                                host: &'static str,
-                                geosite: &'static str,
-                                fixture: &'static str| async move {
-        tokio::time::timeout(Duration::from_secs(8), async {
-            while !controlled_http_request_to(mixed, host, phase)
-                .await
-                .ends_with(geosite)
-                || !controlled_http_request(mixed, phase)
-                    .await
-                    .ends_with(fixture)
-            {
-                tokio::time::sleep(Duration::from_millis(80)).await;
-            }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("{phase}: routes did not follow the rule files"));
-    };
     let accepted_rules_use_geosite_cn = || {
         let baseline = rt.runtime_config_baseline.read().unwrap();
         let rules = &baseline
@@ -5847,6 +5829,29 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             .unwrap()
             .contains("\"geosite-cn\"")
     };
+    let wait_for_rule_projection = move |phase: &'static str,
+                                         host: &'static str,
+                                         geosite: &'static str,
+                                         fixture: &'static str,
+                                         uses_geosite_cn: bool| async move {
+        // Core can serve the new routes before App publishes the receipt.
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while !controlled_http_request_to(mixed, host, phase)
+                .await
+                .ends_with(geosite)
+                || !controlled_http_request(mixed, phase)
+                    .await
+                    .ends_with(fixture)
+                || accepted_rules_use_geosite_cn() != uses_geosite_cn
+            {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!("{phase}: Core routes and the App snapshot did not follow the rule files")
+        });
+    };
     assert!(accepted_rules_use_geosite_cn());
 
     // Core rejects a built-in and a registered source in one Plan: both stop
@@ -5858,14 +5863,14 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     std::fs::write(&previous, br#"{"version":3,"rules":[{"domain":true}]}"#).unwrap();
     drop(serial);
     wait_for_builtin_notice(true).await;
-    wait_for_routes(
+    wait_for_rule_projection(
         "two-sources-rejected",
         "geosite-fixture.invalid",
         "new-source",
         "new-source",
+        false,
     )
     .await;
-    assert!(!accepted_rules_use_geosite_cn());
     assert_eq!(dns_answer().await, ["192.0.2.22"]);
     assert_eq!(
         controlled_stream_echo(&mut held, "two-sources-rejected").await,
@@ -5874,14 +5879,14 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     std::fs::write(&builtin, &updated_geosite).unwrap();
     std::fs::write(&previous, old).unwrap();
     wait_for_builtin_notice(false).await;
-    wait_for_routes(
+    wait_for_rule_projection(
         "two-sources-restored",
         "geosite-fixture.invalid",
         "old-source",
         "old-source",
+        true,
     )
     .await;
-    assert!(accepted_rules_use_geosite_cn());
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
     assert_eq!(
         builtin_status().await.active_digest,
@@ -5905,10 +5910,9 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
         // region rules pause, and the fallback rule takes its traffic.
         wait_for_builtin_notice(true).await;
         for host in ["geosite-fixture.invalid", "baidu.com"] {
-            wait_for_routes(phase, host, "new-source", "old-source").await;
+            wait_for_rule_projection(phase, host, "new-source", "old-source", false).await;
         }
         assert_eq!(controlled_stream_echo(&mut held, phase).await, owner);
-        assert!(!accepted_rules_use_geosite_cn());
         assert!(rt
             .management_api()
             .await
