@@ -1383,11 +1383,14 @@ impl ProxyRuntime {
         if !self.selector_intent_is_current(intent_generation) {
             return None;
         }
-        let (generation, owner) = self.gate.generation_state();
+        let (generation, owner, lifecycle_busy) = self.gate.generation_state();
         if generation == starting_generation {
+            // Start/Restart remains the last claimant after settling. Stop can
+            // claim before entering its active scope, so keep that fence too.
             if matches!(outcome, Some(SwitchOutcome::Rejected { saved_revision } |
                 SwitchOutcome::SelectionUnconfirmed { saved_revision })
-                if owner.is_some() || !self.core_running() || self.config.saved_revision() != saved_revision)
+                if lifecycle_busy || owner == Some(LifecycleKind::Stop)
+                    || !self.core_running() || self.config.saved_revision() != saved_revision)
             {
                 return None;
             }

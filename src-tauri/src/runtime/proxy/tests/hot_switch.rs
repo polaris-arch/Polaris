@@ -1614,8 +1614,11 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
         let mut running = two_node_config(7891, "node-a");
         running["interruptConnectionsOnSwitch"] = serde_json::json!(case != "off");
         rt.config.save_full(&running).expect("seed D");
+        rt.gate.begin();
+        let generation = rt.claim_generation(None, LifecycleKind::Start).unwrap();
         mark_running_with_snapshot(&rt, &running);
         *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+        rt.finish_lifecycle(LifecycleKind::Start);
         let sink = Arc::new(TestPutSink::default());
         sink.selection_response_lost
             .store(case == "response-lost", Ordering::SeqCst);
@@ -1680,11 +1683,16 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
             assert_eq!(rt.config.current().unwrap(), disk);
             assert!(rt.pending_changes().pending_apply);
             assert!(rt.pending_force_restart.read().unwrap().is_none());
-            let generation = rt.core_generation();
             assert_eq!(
                 rt.settle_selected_switch_receipt(outcome, generation, intent),
                 outcome,
             );
+            rt.gate.begin();
+            assert_eq!(
+                rt.settle_selected_switch_receipt(outcome, generation, intent),
+                None,
+            );
+            rt.finish_lifecycle(LifecycleKind::Start);
             rt.config.save_full(&disk).unwrap();
             assert_eq!(
                 rt.settle_selected_switch_receipt(outcome, generation, intent),

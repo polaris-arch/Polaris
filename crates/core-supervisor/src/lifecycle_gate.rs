@@ -303,10 +303,10 @@ impl LifecycleGate {
             .and_then(|(generation, busy)| (!busy).then_some(generation))
     }
 
-    /// 世代与最后认领者须同锁读取，供异步选择回执判断是否被主动停止接管。
-    pub fn generation_state(&self) -> (u64, Option<LifecycleKind>) {
+    /// Read the generation, last claimant, and active lifecycle state together.
+    pub fn generation_state(&self) -> (u64, Option<LifecycleKind>, bool) {
         let g = self.inner.lock().expect("lifecycle lock poisoned");
-        (self.load_generation(), g.generation_owner)
+        (self.load_generation(), g.generation_owner, g.depth > 0)
     }
 
     /// 是否有 lifecycle 操作在飞（isLifecycleBusy，:1561）。
