@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Rule } from '@/contracts/types';
-import { dnsResourceRules, resourceRefs } from './ResourceRefsHoverCard';
+import { dnsResourceRules, resourceRefs } from './rule-resource-refs';
 
 const resourceRule = (remarks: string, enabled = true): Rule => ({
   id: remarks, type: 'ruleSet', values: ['res:geosite-demo'], action: 'proxy', enabled, remarks,

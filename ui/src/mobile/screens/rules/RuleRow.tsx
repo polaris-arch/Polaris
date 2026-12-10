@@ -47,7 +47,7 @@ import {
 import type { Rule } from '@/contracts/types';
 import { ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
 import { PROFILE_MATCH_KEYS, type RuleProfileBadge } from '@/domain/network-profile';
-import { RuleResourceNotice } from '@/components/screens/rules/RuleResourceNotice';
+import { RuleResourceNotice } from '@/shared/RuleResourceNotice';
 import { ReferenceLinkIcon } from '@/components/Icons';
 import { MatchDot } from '@/components/screens/rules/MatchDot';
 import { reserveSheetFocusReturn } from '../../sheet-trigger';

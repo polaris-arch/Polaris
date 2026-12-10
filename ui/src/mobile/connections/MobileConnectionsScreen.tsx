@@ -4,7 +4,7 @@ import { LogActions, type LogSource } from './LogActions';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { PowerOutlineIcon } from '@/components/Icons';
 import type { ConnectionActionSubject, RuleActionStatus } from './ConnectionRowActions';
-import type { ConnectionDockDismiss } from '@/components/screens/connections/ConnectionDockCommands';
+import type { FloatingActionDismissHandler } from '@/shared/FloatingActions';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { submitRuleRemoval } from '@/lib/use-rule-removal';
 import { ruleRemovalTargets, type RuleRemovalTarget } from '@/domain/rule-removal';
@@ -221,8 +221,8 @@ export function MobileConnectionsScreen(): ReactElement {
   const [launchedRuleForm, setLaunchedRuleForm] = useState<string>();
   const inPlaceRuleOpen = useMobileFormStore((state) =>
     launchedRuleForm !== undefined && state.hasInstance(launchedRuleForm));
-  const dismissConnectionDock = useRef<ConnectionDockDismiss | null>(null);
-  const pendingDockDismiss = useRef<ConnectionDockDismiss | null>(null);
+  const dismissConnectionDock = useRef<FloatingActionDismissHandler | null>(null);
+  const pendingDockDismiss = useRef<FloatingActionDismissHandler | null>(null);
   const finishSheetCommand = useCallback((run: () => void) => {
     pendingDockDismiss.current = dismissConnectionDock.current;
     dismissConnectionDock.current = null;

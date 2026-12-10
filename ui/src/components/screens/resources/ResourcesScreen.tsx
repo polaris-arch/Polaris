@@ -48,7 +48,8 @@ import { useAppPresetsStore } from '@/store/use-app-presets-store';
 import { InfoIcon } from '@/components/InfoIcon';
 import { ruleResourceAutoStatus, ruleResourceIntervalSelectValue } from '@/components/screens/settings/settings-logic';
 import { useHoverCard, HoverCardPanel } from '@/components/hover-cards/HoverCard';
-import { dnsResourceRules, resourceRefs, ResourceRefsHoverCardContent, type ResourceRef } from '@/components/hover-cards/ResourceRefsHoverCard';
+import { ResourceRefsHoverCardContent } from '@/components/hover-cards/ResourceRefsHoverCard';
+import { dnsResourceRules, resourceRefs, type ResourceRef } from '@/domain/rule-resource-refs';
 
 /** 资源来源过滤档（原型 .seg2「全部 / 内置 / 外置」）。 */
 type SourceFilter = 'all' | 'builtin' | 'external';

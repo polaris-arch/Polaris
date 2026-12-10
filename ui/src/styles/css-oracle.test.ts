@@ -290,7 +290,7 @@ describe('⑤ R5-08：`@layer` 与构建期注入的 Tailwind', () => {
     // the desktop picker is still a real unit, not part of index.css's @imports.
     expect(units, '桌面 PostCSS 输入单元的集合或静态遍历顺序改变了').toEqual([
       'src/components/dialogs/rule-pick-dialog.css',
-      'src/components/backup-sensitive-warning.css',
+      'src/shared/backup-sensitive-warning.css',
       indexUnit,
     ]);
     const built = await buildCssUnit(indexUnit);

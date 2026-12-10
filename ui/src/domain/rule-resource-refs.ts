@@ -1,25 +1,9 @@
 /**
- * 规则资源引用判定（**正向**：规则 → 它引用的资源是否本地可用）。
- *
- * # 反向枚举已移交 Rust（本批）
- *
- * 「某个资源被哪些规则引用」（`enumerateResourceRefs` / `isResourceReferenced`）**已删**，
- * 移至 `crates/config-engine/src/user_config/rule_resource_refs.rs`。原因不是「前端不能算」，
- * 而是**消费方定了**：它的两个消费点 `referencedBy`（`rule_resources_list`）与 `referencingRules`
- * （`rule_resources_delete`）都是 **command 返回的 DTO 字段** —— 依治理文档 §3.1 Q2
- * 「Rust 预计算派生字段随 DTO 下发（零漂移）> 前端谓词（有漂移敞口）」，后端算完下发即可，
- * 前端再持一份就是双份维护。审计 §B 曾判它「前端展示派生，合理」——那是消费方未定时的判断。
- *
- * # 本模块保留的（③类：同步渲染路径上的即时门控谓词）
- *
- * 正向判定服务于**规则列表/应用卡片的就地「资源缺失」角标**：输入（资源列表 + 规则）已在 store，
- * 逻辑是简单谓词，漂移后果仅为角标瑕疵（不进 config、不影响配置生成）。per-row 渲染无法逐次 invoke。
- * 与反向枚举互补，不是重复：反向答「删这个资源会影响谁」，正向答「这条规则现在能不能用」。
- *
- * tag 口径严格对齐 generateCustomRules / getRequiredGeoCategories（见各函数注释）。
- * 纯函数、无 I/O。
+ * 同步呈现规则资源引用：规则和应用的缺失提示，以及资源页的引用详情。
+ * 两端共用同一 tag 判定。IPC 的 referencedBy、删除确认及运行时配置由 Rust 计算。
+ * 页面根据 store 内的规则派生引用明细，无需调用 IPC。
  */
-import type { Rule, AppRule, CustomAppPreset, RuleResourceRef } from '../contracts/types';
+import type { Rule, AppRule, CustomAppPreset, RuleResourceRef, UserConfig } from '../contracts/types';
 import { ruleConditions } from './rules';
 import { getAppPreset, type AppPreset } from './app-rules-preset';
 
@@ -119,4 +103,64 @@ export function missingResourceAppIds(
     if (appPresetResourceTags(preset).some((t) => !available.has(t))) s.add(ar.appId);
   }
   return s;
+}
+
+export interface ResourceRef {
+  kind: 'route' | 'dns' | 'app' | 'system';
+  label: string;
+  /** kind==='app' 时：该应用是否自定义（决定 label 是否需要过 t()，见 appPresetLabel）；
+   *  规则和系统引用的 label 已是最终展示文案，恒为 undefined，渲染层不查该字段。 */
+  isCustom?: boolean;
+}
+
+/** 规则摘要文案：备注优先，否则首条件 `type: value`（截 24 字符），口径对齐 Rust enumerate_resource_refs。 */
+function ruleRefLabel(rule: Rule): string {
+  const remarks = rule.remarks?.trim();
+  if (remarks) return remarks;
+  const c0 = ruleConditions(rule)[0];
+  if (!c0) return rule.type;
+  const v0 = (c0.values[0] ?? '').slice(0, 24);
+  return `${c0.type}: ${v0}`;
+}
+
+/** Shared legacy rules are already counted by the traffic plane. An explicit
+ * traffic plane, however, can coexist with a DNS fallback to the legacy rules. */
+export function dnsResourceRules(
+  config: Partial<Pick<UserConfig, 'dnsRules' | 'trafficRules' | 'policyRules' | 'customRules'>> | null,
+  effectiveDnsRules: readonly Rule[],
+): readonly Rule[] {
+  if (config?.dnsRules != null || effectiveDnsRules.length > 0) return effectiveDnsRules;
+  return config?.trafficRules != null ? config.policyRules ?? config.customRules ?? [] : [];
+}
+
+/**
+ * 引用本资源（resId）的已启用流量/DNS 规则与应用分流（对齐 Rust resource_refs：
+ * ruleSet `res:<id>` 精确引用 / geosite·geoip 裸 tag 条件 / 应用预设 geositeTags·geoipTags 间接引用）。
+ */
+export function resourceRefs(
+  resId: string,
+  rules: Rule[],
+  appRules: AppRule[],
+  builtinPresets: AppPreset[],
+  customPresets?: CustomAppPreset[],
+  dnsRules: readonly Rule[] = [],
+): ResourceRef[] {
+  const tag = geoTagOf(resId);
+  const out: ResourceRef[] = [];
+  for (const [kind, source] of [['route', rules], ['dns', dnsRules]] as const) {
+    for (const rule of source) {
+      if (rule.enabled && ruleResourceTags(rule).includes(tag)) out.push({ kind, label: ruleRefLabel(rule) });
+    }
+  }
+  for (const ar of appRules) {
+    if (!ar.enabled) continue;
+    const preset = getAppPreset(ar.appId, builtinPresets, customPresets);
+    if (!preset) continue;
+    if (appPresetResourceTags(preset).includes(tag)) {
+      // 内置预设的 label 是翻译键，由呈现层按当前语言翻译。
+      const isCustom = !builtinPresets.some((bp) => bp.id === preset.id);
+      out.push({ kind: 'app', label: preset.labelKey || ar.appId, isCustom });
+    }
+  }
+  return out;
 }

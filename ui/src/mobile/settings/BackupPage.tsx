@@ -30,7 +30,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackupSensitiveWarning } from '@/components/BackupSensitiveWarning';
+import { BackupSensitiveWarning } from '@/shared/BackupSensitiveWarning';
 import { revealElement } from '@/components/reveal';
 import {
   BACKUP_CATEGORIES,

@@ -1,6 +1,5 @@
 import { LogActionIcon } from '@/icons/LogActionIcon';
-import { FloatingActions } from '@/shared/FloatingActions';
-import { ConnectionDockCommands, type ConnectionDockDismiss } from '../connections/ConnectionDockCommands';
+import { FloatingActions, FloatingActionDismiss, type FloatingActionDismissHandler } from '@/shared/FloatingActions';
 /**
  * Logs 屏 —— 逐字对齐原型 polaris-prototype.html #s-logs（L2041-2076）。
  *
@@ -574,7 +573,7 @@ export function LogsScreen() {
 
   /* ── 清空：confirmTwice 原地二次确认（对齐原型 :4130 log-clear，2.6s 未二次点击自动回退）──
    * 原型 log-clear → confirmTwice 后 notify('日志已清空')（中性 kind）。 */
-  const onClearClick = useCallback((dismiss: ConnectionDockDismiss | null) => {
+  const onClearClick = useCallback((dismiss: FloatingActionDismissHandler | null) => {
     confirmTwice(CLEAR_KEY, () => {
       dismiss?.();
       void (async () => {
@@ -886,7 +885,7 @@ export function LogsScreen() {
         setSearch('');
         if (confirmClear) resetConfirmation();
       }}>
-      <ConnectionDockCommands>{dismiss => <div className="card log-toolbar">
+      <FloatingActionDismiss.Consumer>{dismiss => <div className="card log-toolbar">
         <label className="input search-box log-tb-search">
           <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
             <circle cx="11" cy="11" r="7" />
@@ -1066,7 +1065,7 @@ export function LogsScreen() {
           </div>
         </div>
         <ListPageButtons {...logPagination} onPageChange={onLogPageChange} icons />
-      </div>}</ConnectionDockCommands>
+      </div>}</FloatingActionDismiss.Consumer>
       </FloatingActions>
 
       {/* 日志流：空态只在确定没有结果后显示，避免搜索期间闪现。 */}

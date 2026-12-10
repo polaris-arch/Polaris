@@ -1,5 +1,4 @@
-import { FloatingActions } from '@/shared/FloatingActions';
-import { ConnectionDockCommands } from './ConnectionDockCommands';
+import { FloatingActions, FloatingActionDismiss } from '@/shared/FloatingActions';
 /**
  * Connections 屏（逐元素复现原型 polaris-prototype.html #s-connections L2000-2040 +
  * 动态行模板 renderConn/renderTopN L5037-5047/3765-3771，rebuild-plan B3）。
@@ -925,7 +924,7 @@ export function ConnectionsScreen() {
             setSearch('');
             resetConnectionConfirmation();
           }}>
-            <ConnectionDockCommands>{dismiss => <div className="floating-action-grid connection-page-actions" data-connection-view={view}>
+            <FloatingActionDismiss.Consumer>{dismiss => <div className="floating-action-grid connection-page-actions" data-connection-view={view}>
             {/* 搜索 */}
             <label className="input" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 11px', cursor: 'text' }}>
               <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'hsl(var(--fg-faint))', flex: 'none' }}>
@@ -1029,7 +1028,7 @@ export function ConnectionsScreen() {
               </button>
             )}
             <ListPageButtons {...pagination} onPageChange={setPage} icons retainFocusAtBoundary={view === 'closed'} />
-            </div>}</ConnectionDockCommands>
+            </div>}</FloatingActionDismiss.Consumer>
           </FloatingActions>
         )}
         {view !== 'top' && !tableEmpty && tableNavigation.overflow && (

@@ -18,7 +18,7 @@ import {
 } from '@/domain/backup-categories';
 import { backupApi } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
-import { BackupSensitiveWarning } from '@/components/BackupSensitiveWarning';
+import { BackupSensitiveWarning } from '@/shared/BackupSensitiveWarning';
 import { backupErrorText } from '@/domain/action-error-text';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Phead, SetBlock, SetRow, Switch, Button } from './Primitives';

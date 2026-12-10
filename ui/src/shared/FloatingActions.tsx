@@ -41,7 +41,8 @@ function FloatingActionsCollapseIcon() {
 
 export const FloatingActionDock = createContext<HTMLElement | null>(null);
 /** Explicit completion for commands whose selection lives in a child portal. */
-export const FloatingActionDismiss = createContext<(() => HTMLButtonElement | void) | null>(null);
+export type FloatingActionDismissHandler = () => HTMLButtonElement | void;
+export const FloatingActionDismiss = createContext<FloatingActionDismissHandler | null>(null);
 
 /** Only opted-in actions inside the panel close it; portaled choices stay independent. */
 export function shouldCollapseFloatingActions(event: MouseEvent<HTMLDivElement>): boolean {

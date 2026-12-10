@@ -1,5 +1,12 @@
 import { LogActionIcon } from '@/icons/LogActionIcon';
-import { FloatingActionCommandIcon, FloatingActionDock, FloatingActions, FloatingActionsMoreIcon } from '@/shared/FloatingActions';
+import {
+  FloatingActionCommandIcon,
+  FloatingActionDismiss,
+  type FloatingActionDismissHandler,
+  FloatingActionDock,
+  FloatingActions,
+  FloatingActionsMoreIcon,
+} from '@/shared/FloatingActions';
 import { ChevronLeftIcon } from '@/components/Icons';
 /**
  * 「连接」屏的呈现层（IA spec §2.3）。业务数据由 props 提供，零 IPC、零 store。
@@ -26,7 +33,6 @@ import { useDismissableLayer } from '../back-stack';
 import { ConnectionRowActions, type ConnectionRowActionsVM } from './ConnectionRowActions';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
-import { ConnectionDockCommands, type ConnectionDockDismiss } from '@/components/screens/connections/ConnectionDockCommands';
 import { MobileInfo } from '../MobileInfo';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
@@ -621,8 +627,8 @@ export interface ConnectionsViewProps {
 
   /** 屏头溢出入口。为空数组时按钮不渲染（一颗点开什么都没有的 `⋯` 比没有更坏）。 */
   overflow: ReadonlyArray<SheetItem | 'separator'>;
-  onOverflow: (fromDock?: boolean, dismiss?: ConnectionDockDismiss | null) => void;
-  onDockSort?: (dismiss: ConnectionDockDismiss | null) => void;
+  onOverflow: (fromDock?: boolean, dismiss?: FloatingActionDismissHandler | null) => void;
+  onDockSort?: (dismiss: FloatingActionDismissHandler | null) => void;
 
   /** 概览段。 */
   privacy: boolean;
@@ -853,7 +859,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
           {actionDock && showSearch && <FloatingActions key={segment} showCollapseIcon
             focusFirstOnOpen={document.documentElement.dataset.mobileOs === 'ios'}
             onCollapse={inlineLogSearch ? undefined : search.close} suspended={props.sheet !== null || props.inPlaceRuleOpen === true}>
-            <ConnectionDockCommands>{dismiss => <div className="mc-dock-actions floating-action-tiles" data-segment={segment}>
+            <FloatingActionDismiss.Consumer>{dismiss => <div className="mc-dock-actions floating-action-tiles" data-segment={segment}>
               {!inlineLogSearch && <>
                 <MobileToolbarSearchField search={search} label={searchLabel}
                   bindInput={segment === 'logs' ? bindDockLogInput : undefined} />
@@ -874,7 +880,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
                 <button type="button" className="mc-btn mc-dock-page" aria-label={t('common.nextPage')} disabled={pageWindow.page >= pageWindow.pageCount - 1}
                   onClick={event => turnDockPage(event, pageWindow.page + 1)}><ChevronLeftIcon className="mc-dock-next" aria-hidden="true" /></button>
               </>}
-            </div>}</ConnectionDockCommands>
+            </div>}</FloatingActionDismiss.Consumer>
           </FloatingActions>}
           {!actionDock && props.overflow.length > 0 && <FloatingActions direct={
           <div data-ios-page-actions="" data-ios-page-id={segment} hidden={props.overflow.length === 0}>

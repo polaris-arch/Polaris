@@ -13,7 +13,7 @@
  */
 
 import { Switch } from '../settings/Primitives';
-import { RuleResourceNotice } from './RuleResourceNotice';
+import { RuleResourceNotice } from '@/shared/RuleResourceNotice';
 import { useNavStore } from '@/store/nav-store';
 import { useTranslation } from 'react-i18next';
 import type { Rule, RuleCondition } from '@/contracts/types';

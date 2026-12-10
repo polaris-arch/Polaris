@@ -30,6 +30,7 @@ vi.mock('@/store/app-store', async importOriginal => {
  * 渲染抛异常被吞，都会让它们一路绿灯。故否定式判据旁边都配一条正面对照。
  */
 import { beforeAll, describe, it, expect, vi } from 'vitest';
+import { parseSync } from 'vite';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -429,30 +430,24 @@ describe('② TsExitWarning 不变量（IA 裁定 #3）', () => {
      */
     const HELPER_IMPORTS: ReadonlyArray<readonly [string, string]> = [
       ['@/components/hover-cards/AppRuleHoverCard', 'appPresetLabel'],
-      ['@/components/hover-cards/ResourceRefsHoverCard', 'resourceRefs'],
       // F5（连接屏）：`pageWindow` 是一个把「请求页」夹到合法区间的纯函数，`ListPager.tsx`
       // 里与它同住的 `ListPager` 组件**没有**登记 ⇒ 谁哪天顺手把组件也 import 进来，本条照旧红。
       ['@/components/ListPager', 'pageWindow'],
     ];
     const offenders: string[] = [];
     for (const p of MOBILE_SRC) {
-      // 整条 import 语句一起抓（不能只抓 `from '…'` 那半截 —— 具名清单在它前面）。
-      for (const m of strip(read(p)).matchAll(
-        /import\s+(?:\{([^}]*)\}\s+)?[^;]*?from\s*'(@\/components\/[^']+)'/g,
-      )) {
-        const spec = m[2];
-        if (SHARED_PRIMITIVES.includes(spec)) continue;
-        // 具名纯函数豁免：本条 import 的符号必须**全部**在 (模块, 符号) 表里登记过。
-        // 只要有一个没登记（例如顺手多带了一个组件），本模块就不豁免，照旧计入违规。
-        const named = m[1] === undefined ? null : ([m[0], m[1]] as const);
-        if (named) {
-          const syms = named[1]
-            .split(',')
-            .map((x) => x.trim().split(/\s+as\s+/)[0].trim())
-            .filter(Boolean);
-          const allowed = HELPER_IMPORTS.filter(([mod]) => mod === spec).map(([, sym]) => sym);
-          if (syms.length > 0 && syms.every((sym) => allowed.includes(sym))) continue;
-        }
+      const { program, errors } = parseSync(p, read(p));
+      if (errors.length) throw new Error(`移动源码解析失败（${rel(p)}）：${JSON.stringify(errors)}`);
+      for (const node of program.body) {
+        // import type 整条擦除；普通 import 仍可能执行模块的副作用。
+        if (node.type !== 'ImportDeclaration' || node.importKind === 'type') continue;
+        const spec = node.source.value;
+        if (!spec.startsWith('@/components/') || SHARED_PRIMITIVES.includes(spec)) continue;
+        const allowed = HELPER_IMPORTS.filter(([mod]) => mod === spec).map(([, sym]) => sym);
+        if (node.specifiers.length > 0 && node.specifiers.every(binding =>
+          binding.type === 'ImportSpecifier' && binding.imported.type === 'Identifier' &&
+          allowed.includes(binding.imported.name),
+        )) continue;
         const base = join(SRC, spec.slice('@/'.length));
         // `.ts` = 纯逻辑/hook（可复用）；`.tsx` = 桌面屏组件（视觉全落在桌面层叠链上，
         // 且它内部的控件在本门的源码取材面之外 —— A 腿会漏掉藏在那里的出口入口）。

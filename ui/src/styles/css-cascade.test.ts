@@ -74,7 +74,7 @@ describe('⓪ 四个层叠上下文', () => {
   it('桌面入口图按静态遍历顺序精确包含组件 CSS、index.css 的递归导入和本体', () => {
     expect(context('desktop').files).toEqual([
       'src/components/dialogs/rule-pick-dialog.css',
-      'src/components/backup-sensitive-warning.css',
+      'src/shared/backup-sensitive-warning.css',
       ...indexChain,
     ]);
   });

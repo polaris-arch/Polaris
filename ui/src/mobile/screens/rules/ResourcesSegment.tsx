@@ -6,7 +6,7 @@ import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FloatingActions, FloatingActionDismiss } from '@/shared/FloatingActions';
 import { appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
-import type { ResourceRef } from '@/components/hover-cards/ResourceRefsHoverCard';
+import type { ResourceRef } from '@/domain/rule-resource-refs';
 import { NavSettingsIcon, ReferenceLinkIcon, ResetIcon, ResourceDockIcon } from '@/components/Icons';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeTextIso } from '@/lib/relative-time';

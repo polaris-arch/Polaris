@@ -60,7 +60,7 @@ import type {
   RuleResourceProgress,
 } from '@/contracts/types';
 import { effectiveRegionRouting } from '@/domain/region-routing';
-import { availableResourceTagSet, missingResourceRuleIds } from '@/domain/rule-resource-refs';
+import { availableResourceTagSet, dnsResourceRules, missingResourceRuleIds, resourceRefs } from '@/domain/rule-resource-refs';
 import { duplicateRulePayload } from '@/domain/rule-duplicate';
 import { ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
 import {
@@ -94,7 +94,6 @@ import { useConfirmTwice } from '@/lib/confirm-twice';
 import { useRuleDelete, useRuleDeleteConfirmation } from '@/lib/use-rule-delete';
 import { toast } from '@/lib/error-handler';
 import { appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
-import { dnsResourceRules, resourceRefs } from '@/components/hover-cards/ResourceRefsHoverCard';
 import { APP_CATEGORY_ALL, compareLabel, sortAppCategories } from '@/components/screens/app-policy/app-policy-logic';
 import { DnsDefaultsRows } from '../../settings/DnsPage';
 import { WriteErrorsContext } from '../../settings/write-feedback';
