@@ -44,6 +44,7 @@
     "actionFailedDetail": "عملیات انجام نشد",
     "switchPending": "{{node}} ذخیره شد؛ تغییر اتصال در حال اعمال است",
     "switchRestarting": "{{node}}؛ راه‌اندازی مجدد",
+    "switchUnconfirmed": "انتخاب «{{node}}» ذخیره شد؛ نتیجهٔ تغییر تأیید نشده است",
     "switchRequiresApply": "{{node}} ذخیره شد؛ پیش از استفاده تغییرات معلق را اعمال کنید"
   },
   "updatePopup": {

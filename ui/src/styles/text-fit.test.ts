@@ -1537,6 +1537,7 @@ const TRAY_SLOT: Record<
   'tray.checkingUpdate': 'NOTE',
   'tray.switchPending': 'NOTE',
   'tray.switchRequiresApply': 'NOTE',
+  'tray.switchUnconfirmed': 'NOTE',
   // 检查结果不再占 tray-note 新行，而是检查更新按钮右侧的固定宽短徽标。
   'tray.upToDate': 'BADGE',
   'tray.updateCheckFailed': 'BADGE',

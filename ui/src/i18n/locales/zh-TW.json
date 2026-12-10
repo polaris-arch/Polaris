@@ -607,6 +607,7 @@
     "switchedToast": "{{node}} · 已切換",
     "switchPending": "{{node}} · 已儲存，正在套用連線變更",
     "switchRestarting": "{{node}} · 已儲存，正在重新啟動連線以完成切換",
+    "switchUnconfirmed": "已儲存 {{node}}，切換結果未確認",
     "switchRequiresApply": "{{node}} · 已儲存，請套用待處理變更後使用",
     "takeoverManual": "本地",
     "takeoverMethod": "接管方式",

@@ -253,13 +253,16 @@ fn debounced_restart_claim_keeps_exact_force_id_when_busy() {
     assert_eq!(gate.depth(), 1);
     assert_eq!(
         gate.generation_state(),
-        (generation + 1, Some(LifecycleKind::Restart))
+        (generation + 1, Some(LifecycleKind::Restart), true)
     );
     assert!(matches!(
         gate.end_restart_after(Some(generation + 1)),
         LifecycleEndResult::Drained(_)
     ));
-    assert_eq!(gate.depth(), 0);
+    assert_eq!(
+        gate.generation_state(),
+        (generation + 1, Some(LifecycleKind::Restart), false)
+    );
 }
 
 #[test]
@@ -271,7 +274,10 @@ fn explicit_stop_supersedes_claimed_restart_and_discards_pending() {
     gate.set_switch_pending(23);
     let stop = gate.claim_generation(None, LifecycleKind::Stop).unwrap();
     assert!(stop > claimed);
-    assert_eq!(gate.generation_state(), (stop, Some(LifecycleKind::Stop)));
+    assert_eq!(
+        gate.generation_state(),
+        (stop, Some(LifecycleKind::Stop), true)
+    );
     assert!(matches!(
         gate.end_restart_after(Some(claimed)),
         LifecycleEndResult::Stopped(_)

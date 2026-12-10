@@ -192,6 +192,8 @@ pub enum SwitchOutcome {
     NoOp,
     /// 仅变更未引用节点 → 免整核重启（下次被选中/重启时生效）。
     Deferred,
+    /// The original selector response was lost and admits no exact recovery lookup.
+    SelectionUnconfirmed { saved_revision: u64 },
     /// Core confirmed that the explicit exit selection did not apply.
     Rejected { saved_revision: u64 },
     /// 等待生命周期排队重放或其他尚未跟踪的收敛。
@@ -285,6 +287,7 @@ pub(crate) struct TestPutSink {
     pub(super) calls: Mutex<Vec<(String, String)>>,
     /// 前 N 次 PUT 返回失败（模拟「管理 API 刚起还没接上」），其后成功。
     pub(super) fail_first: AtomicU32,
+    pub(super) selection_response_lost: AtomicBool,
     /// 置真 → PUT 直接 panic（验续延的 `.finally()` 语义：panic 展开也必跑续延）。
     pub(super) panic_on_put: AtomicBool,
     /// 续延探针：装上 `RecordingErrorEmitter` 的解锁失效记录句柄后，每次 PUT 都抄一份**当时**的长度。
@@ -526,7 +529,13 @@ impl ManagementApi for TestPutSink {
         member_tag: &str,
     ) -> Result<(), ManagementError> {
         self.put(selector_tag, member_tag)
-            .map_err(ManagementError::Call)
+            .map_err(ManagementError::Call)?;
+        if self.selection_response_lost.load(Ordering::SeqCst) {
+            return Err(ManagementError::SelectionUnconfirmed(
+                "test deadline".into(),
+            ));
+        }
+        Ok(())
     }
 
     async fn close_connection(&self, id: &str) -> Result<(), ManagementError> {
@@ -1374,10 +1383,14 @@ impl ProxyRuntime {
         if !self.selector_intent_is_current(intent_generation) {
             return None;
         }
-        let (generation, owner) = self.gate.generation_state();
+        let (generation, owner, lifecycle_busy) = self.gate.generation_state();
         if generation == starting_generation {
-            if matches!(outcome, Some(SwitchOutcome::Rejected { saved_revision })
-                if owner.is_some() || !self.core_running() || self.config.saved_revision() != saved_revision)
+            // Start/Restart remains the last claimant after settling. Stop can
+            // claim before entering its active scope, so keep that fence too.
+            if matches!(outcome, Some(SwitchOutcome::Rejected { saved_revision } |
+                SwitchOutcome::SelectionUnconfirmed { saved_revision })
+                if lifecycle_busy || owner == Some(LifecycleKind::Stop)
+                    || !self.core_running() || self.config.saved_revision() != saved_revision)
             {
                 return None;
             }
@@ -1593,10 +1606,7 @@ impl ProxyRuntime {
         }
         // Auto and a concrete node are distinct user exits, even at the same leaf.
         // Retain dormant native groups until the next authorized structural reload.
-        if let Some(outcome) = self
-            .native_manual_exit(&projected, server_id, intent_generation)
-            .await
-        {
+        if let Some(outcome) = self.native_manual_exit(&projected, server_id, owner).await {
             return Ok(Some(outcome));
         }
 
@@ -2369,6 +2379,22 @@ impl ProxyRuntime {
                         {
                             self.selector_reconcile.mark_required();
                             return SwitchOutcome::Pending;
+                        }
+                        if let (
+                            SwitchApplyScope::SelectedOnly { owner, .. },
+                            HotSwitchOutcome::Failed {
+                                error: ManagementError::SelectionUnconfirmed(_),
+                                ..
+                            },
+                        ) = (&scope, &other)
+                        {
+                            log::warn!("显式节点热切结果未确认：{other:?}");
+                            // The saved choice and last confirmed runtime still
+                            // differ, so the normal Apply action stays available.
+                            self.push_pending_changes();
+                            return SwitchOutcome::SelectionUnconfirmed {
+                                saved_revision: owner.revision,
+                            };
                         }
                         log::warn!(
                             "switchMode：热切换失败（{other:?}）→ 保持待应用，等待显式 Apply"

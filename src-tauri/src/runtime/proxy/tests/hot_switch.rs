@@ -1609,14 +1609,19 @@ async fn explicit_selection_requires_runtime_readback_and_keeps_staged_d_out_of_
 
 #[tokio::test]
 async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
-    for case in ["off", "readback-fail", "confirmed"] {
+    for case in ["off", "readback-fail", "response-lost", "confirmed"] {
         let (rt, _dir) = test_runtime();
         let mut running = two_node_config(7891, "node-a");
         running["interruptConnectionsOnSwitch"] = serde_json::json!(case != "off");
         rt.config.save_full(&running).expect("seed D");
+        rt.gate.begin();
+        let generation = rt.claim_generation(None, LifecycleKind::Start).unwrap();
         mark_running_with_snapshot(&rt, &running);
         *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+        rt.finish_lifecycle(LifecycleKind::Start);
         let sink = Arc::new(TestPutSink::default());
+        sink.selection_response_lost
+            .store(case == "response-lost", Ordering::SeqCst);
         *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
         let connection = |id: &str, chains: &[&str]| polaris_switch_engine::ConnectionSnapshot {
             id: id.into(),
@@ -1644,6 +1649,9 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
         *sink.groups.lock().unwrap() = Some(vec![group(PROXY_SELECTOR_TAG, readback)]);
         let mut disk = running.clone();
         disk["selectedServerId"] = serde_json::json!("node-b");
+        if case == "response-lost" {
+            disk["logLevel"] = serde_json::json!("debug");
+        }
         rt.config.save_full(&disk).unwrap();
         let intent = rt.register_selector_intent();
 
@@ -1658,11 +1666,39 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
             Vec::new()
         };
         assert_eq!(*sink.closed_ids.lock().unwrap(), expected, "{case}");
-        assert_eq!(
-            outcome == Some(SwitchOutcome::HotSwitched),
-            case != "readback-fail",
-            "{case}: {outcome:?}"
-        );
+        let expected = match case {
+            "response-lost" => SwitchOutcome::SelectionUnconfirmed {
+                saved_revision: rt.config.saved_revision(),
+            },
+            "readback-fail" => SwitchOutcome::Deferred,
+            _ => SwitchOutcome::HotSwitched,
+        };
+        assert_eq!(outcome, Some(expected), "{case}");
+        if case == "response-lost" {
+            assert_eq!(
+                *sink.calls.lock().unwrap(),
+                [(PROXY_SELECTOR_TAG.into(), "Node B".into())]
+            );
+            assert_eq!(rt.current_config_snapshot(), Some(running));
+            assert_eq!(rt.config.current().unwrap(), disk);
+            assert!(rt.pending_changes().pending_apply);
+            assert!(rt.pending_force_restart.read().unwrap().is_none());
+            assert_eq!(
+                rt.settle_selected_switch_receipt(outcome, generation, intent),
+                outcome,
+            );
+            rt.gate.begin();
+            assert_eq!(
+                rt.settle_selected_switch_receipt(outcome, generation, intent),
+                None,
+            );
+            rt.finish_lifecycle(LifecycleKind::Start);
+            rt.config.save_full(&disk).unwrap();
+            assert_eq!(
+                rt.settle_selected_switch_receipt(outcome, generation, intent),
+                None,
+            );
+        }
         if case == "off" {
             assert_eq!(sink.connection_snapshot_calls.load(Ordering::SeqCst), 0);
         }

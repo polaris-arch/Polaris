@@ -13,6 +13,7 @@ describe('server switch receipt feedback', () => {
     [{ status: 'applied' }, 'success', 'home.switchedToast'],
     [{ status: 'pending' }, 'info', 'home.switchPending'],
     [{ status: 'restarting' }, 'info', 'home.switchRestarting'],
+    [{ status: 'unconfirmed' }, 'warning', 'home.switchUnconfirmed'],
     [{ status: 'deferred', reason: 'nodeRequiresApply' }, 'warning', 'home.switchRequiresApply'],
     [{ status: 'rejected' }, 'error', 'home.switchError'],
   ] as const)('%s reports only its confirmed state', (receipt, tone, text) => {

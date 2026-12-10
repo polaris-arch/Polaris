@@ -72,6 +72,9 @@ export function autoSelectActionFeedback({ action, receipt, config }: AutoSelect
     const manualReceipt = receipt as ServerSwitchReceipt;
     if (manualReceipt.status === 'superseded') return null;
     if (config.selectionIntent !== undefined || config.selectedServerId !== action.serverId) return { tone: 'warning', text: t('autoSelect.selectionChanged') };
+    if (manualReceipt.status === 'unconfirmed') {
+      return { tone: 'warning', text: t('home.switchUnconfirmed', { node: name(action.serverId) }) };
+    }
     const feedback = receiptFeedback(manualReceipt.status, name(action.serverId), t);
     return feedback ? { ...feedback, text: `${t('autoSelect.manualSaved')} ${feedback.text}` } : null;
   }

@@ -265,10 +265,28 @@ impl ManagementApi for GrpcManagementApi {
         Box::pin(async move {
             let client = self.client()?;
             let _write = SELECTOR_WRITE_FENCE.begin().await;
+            let connected = client.captured_transport_live();
             client
                 .select_outbound(selector_tag, member_tag)
                 .await
-                .map_err(map_err)
+                .map_err(|error| {
+                    use polaris_singbox_grpc::tonic::Code;
+                    if matches!(
+                        &error,
+                        ClientError::Status(status)
+                            if matches!(
+                                status.code(),
+                                Code::DeadlineExceeded | Code::Cancelled
+                            ) || connected && matches!(
+                                status.code(),
+                                Code::Unavailable | Code::Unknown | Code::Internal
+                            )
+                    ) {
+                        ManagementError::SelectionUnconfirmed(error.to_string())
+                    } else {
+                        map_err(error)
+                    }
+                })
         })
     }
 

@@ -958,6 +958,7 @@ impl ServerSwitchReceipt {
                 ("pending", None)
             }
             Some(SwitchOutcome::NotRunning) => ("notRunning", None),
+            Some(SwitchOutcome::SelectionUnconfirmed { .. }) => ("unconfirmed", None),
             Some(SwitchOutcome::Deferred) => ("deferred", Some("nodeRequiresApply")),
             Some(SwitchOutcome::Rejected { .. }) => ("rejected", None),
             None => ("superseded", None),
