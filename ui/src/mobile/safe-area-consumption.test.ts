@@ -119,6 +119,9 @@ const androidUnmeasuredScreenModal = selectorKey(
 const measuredScreenViewport = (side: 'left' | 'right') => selectorKey(
   `:root[data-mobile-navigation-rail='${side}']:has([data-bottom-rail-sheet]) .m-shell[data-navigation='visible'] > .m-screen-viewport`,
 );
+const androidSettingsSideBack = (side: 'left' | 'right') => selectorKey(
+  `.m-page[data-settings-side-back='${side}']:has(> .ms-layout[data-split='false'])`,
+);
 
 // ════════════════════════════════════════════════════════════════════════════
 // ② 登记表：(贴边容器, 边, 盒属性族, 必须消费的变量)
@@ -140,6 +143,8 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   ['.m-shell', 'top', 'padding', '--safe-t'],
   ['.m-page', 'left', 'padding', '--safe-l'],
   ['.m-page', 'right', 'padding', '--safe-r'],
+  [androidSettingsSideBack('left'), 'left', 'padding', '--safe-l'],
+  [androidSettingsSideBack('right'), 'right', 'padding', '--safe-r'],
   ['.m-dock', 'bottom', 'padding', '--safe-b'], // ← 缺陷① / 变异 V-M3 的那一格
   ['.m-dock', 'left', 'padding', '--safe-l'],
   ['.m-dock', 'right', 'padding', '--safe-r'],

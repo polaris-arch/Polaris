@@ -501,10 +501,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await page.evaluate(() => (window as any).__manual.releaseProxyAction());
       await mark.waitFor();
       expect(await mark.locator('..').locator('..').getAttribute('aria-current')).toBe('page');
-      await nav.getByRole('button', { name: '节点', exact: true }).click();
+      const nodes = nav.getByRole('button', { name: '节点', exact: true });
+      await nodes.click();
       await power.waitFor({ state: 'detached' });
       await mark.waitFor();
-      expect(await nav.locator('[aria-current=page]').innerText()).toBe('节点');
+      expect(await nodes.getAttribute('aria-current')).toBe('page');
       await nav.getByRole('button', { name: '首页，已连接', exact: true }).click();
       await power.click();
       await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
