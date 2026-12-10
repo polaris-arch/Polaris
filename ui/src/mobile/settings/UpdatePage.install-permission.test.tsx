@@ -39,7 +39,10 @@ vi.mock('react', async (importOriginal) => {
     useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
   };
 });
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 vi.mock('@/ipc/api-client', () => ({
   updateApi: {
     requestInstallPermission: vi.fn(),
@@ -51,6 +54,7 @@ vi.mock('@/ipc/api-client', () => ({
   systemApi: {},
 }));
 
+await (await import('@/i18n')).i18nReady;
 const { updateApi } = await import('@/ipc/api-client');
 const { UpdatePage } = await import('./UpdatePage');
 

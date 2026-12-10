@@ -18,8 +18,12 @@ function translate(key: string, vars?: Record<string, unknown>): string {
   if (typeof value !== 'string') throw new Error(`${h.lang} missing ${key}`);
   return value.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(vars?.[name] ?? ''));
 }
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }));
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: translate }),
+}));
 
+await (await import('@/i18n')).i18nReady;
 const { MobileMeshRouteBlock } = await import('./TunReports');
 const { MobileMeshRouteEvidence, asMeshRouteReport, meshRouteState } = await import('../MobileMeshRouteEvidence');
 const servers: ServerConfig[] = [

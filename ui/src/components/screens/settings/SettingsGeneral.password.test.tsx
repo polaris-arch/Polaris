@@ -1,5 +1,5 @@
 import { isValidElement, type ReactElement } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ state: [] as unknown[], refs: [] as Array<{ current: unknown }>, si: 0, ri: 0,
   effects: [] as Array<() => void | (() => void)> }));
@@ -44,6 +44,7 @@ function action(label: string) { return nodes(passwordRow()).find(node => text(n
 async function settle() { await Promise.resolve(); await Promise.resolve(); }
 beforeEach(() => { h.state = []; h.refs = []; h.effects = []; vi.resetAllMocks(); vi.mocked(autoStartApi.getStatus).mockResolvedValue(false);
   vi.mocked(privacyApi.authMethod).mockResolvedValue({ method: 'password', biometry: null }); });
+afterEach(() => vi.restoreAllMocks());
 
 it('shows retry only after an autostart read fails and keeps the last OS value on re-entry', async () => {
   const row = () => nodes(render()).find(node => node.props.label === 'settings.general.autoStartTitle')!;
@@ -169,10 +170,18 @@ it('with the lock off, only an existing password gets a clear action that sends 
   const fields = () => view().filter(node => node.props.type === 'password');
   expect(fields().map(node => node.props['aria-label'])).toEqual(['settings.general.privacyPasswordCurrent']);
   (fields()[0].props.onChange as (e: unknown) => void)({ currentTarget: { value: 'bad' } });
-  vi.mocked(privacyApi.setPassword).mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'PRIVACY_WRONG_PASSWORD' }));
-  clear(); await settle();
-  expect(privacyApi.setPassword).toHaveBeenLastCalledWith('', 'bad');
-  expect(text(row())).toContain('privacy.wrongPassword');
+  const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  for (const [diagnostic, messageKey] of [
+    [Object.assign(new Error('raw password rejection'), { code: 'PRIVACY_WRONG_PASSWORD' }), 'privacy.wrongPassword'],
+    [new Error('raw save failure'), 'common.saveFailed'],
+  ] as const) {
+    vi.mocked(privacyApi.setPassword).mockRejectedValueOnce(diagnostic);
+    clear(); await settle();
+    expect(privacyApi.setPassword).toHaveBeenLastCalledWith('', 'bad');
+    expect(nodes(row()).filter(node => node.props.role === 'alert').map(node => text(node))).toEqual([messageKey]);
+    expect(text(row())).not.toContain(diagnostic.message);
+    expect(logError).toHaveBeenLastCalledWith(expect.any(String), diagnostic);
+  }
 
   (fields()[0].props.onChange as (e: unknown) => void)({ currentTarget: { value: 'right' } });
   vi.mocked(privacyApi.setPassword).mockResolvedValueOnce({ success: true });

@@ -15,7 +15,6 @@ function source(relative: string): string {
 const SUB_DIALOG = source('../components/dialogs/SubDialog.tsx');
 const IMPORT_DIALOG = source('../components/dialogs/ImportDialog.tsx');
 const NODE_DIALOG = source('../components/dialogs/NodeDialog.tsx');
-const GENERAL = source('../components/screens/settings/SettingsGeneral.tsx');
 const CONNECTIONS = source('../components/screens/connections/ConnectionsScreen.tsx');
 const TRAY = source('../tray/TrayMenu.tsx');
 const PROXY_ERROR_TEXT = source('../domain/proxy-error-text.ts');
@@ -24,13 +23,11 @@ const APP_PRESETS_STORE = source('../store/use-app-presets-store.ts');
 const PROCESS_PICKER = source('../components/dialogs/ProcPickDialog.tsx');
 
 describe('用户可见 IPC 失败面', () => {
-  it('订阅预检、文件选择、密码保存都本地化，原始诊断只写日志', () => {
+  it('订阅预检、文件选择都本地化，原始诊断只写日志', () => {
     expect(SUB_DIALOG).toContain("console.error('[SubDialog] preview failed:', e)");
     expect(SUB_DIALOG).toContain("setPreviewMsg({ ok: false, text: t('sub.previewFail') })");
     expect(IMPORT_DIALOG).toContain("console.error('[ImportDialog] pick file failed:', e)");
     expect(IMPORT_DIALOG).toContain("setFileHint(t('import.fileReadFail'))");
-    expect(GENERAL).toContain("console.error('[SettingsGeneral] save privacy password failed:', e)");
-    expect(GENERAL).toContain("setPwErr(t('common.saveFailed'))");
   });
 
   it('连接关闭、节点 IPC 失败与托盘 notice 不透传 Error.message', () => {
