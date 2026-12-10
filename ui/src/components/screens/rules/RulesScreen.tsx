@@ -678,7 +678,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
 
         <div className="rule-list" id="rule-list">
           {visibleRules.length === 0 ? (
-            <div className="rules-empty">{t('rules.empty')}</div>
+            <div className="stub rules-empty"><p>{t('rules.empty')}</p></div>
           ) : (
             visibleRules.map((rule, i) => {
               const route = ruleRouteEffect(rule);

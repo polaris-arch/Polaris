@@ -465,11 +465,34 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
   if (body) content?.observe(body, { childList: true, subtree: true });
   const theme = new MutationObserver(queue);
   theme.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-mobile-navigation-rail', 'data-fold-posture', 'data-fold-book-multi', 'data-ios-native-bar', 'data-android-multi-window', 'dir'] });
-  viewport?.addEventListener('resize', queue);
+  let previousVisualBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
+  let disposed = false;
+  const resizeViewport = (): void => {
+    const layoutBottom = window.innerHeight;
+    const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? layoutBottom);
+    const keyboardRestored = previousVisualBottom < layoutBottom - 1 && bottom >= layoutBottom - 1;
+    previousVisualBottom = bottom;
+    if (keyboardRestored && viewport?.scale === 1 && root.dataset.mobileOs === 'android' &&
+        form && editing && panel.hasAttribute('data-portrait-form-sheet') &&
+        !root.hasAttribute('data-mobile-navigation-rail') && !root.hasAttribute('data-android-multi-window') &&
+        !host?.hasAttribute('data-compact') && !panel.hasAttribute('data-ios-reserved-adjusted')) {
+      // The viewport publishes the expanded host synchronously. Reconcile the
+      // portrait cap after those listeners, before yielding a frame with old height.
+      queueMicrotask(() => {
+        if (disposed) return;
+        cancelAnimationFrame(frame);
+        update();
+      });
+      return;
+    }
+    queue();
+  };
+  viewport?.addEventListener('resize', resizeViewport);
   viewport?.addEventListener('scroll', queue);
   const windowEvents = ['resize', 'polaris-fold-layout-change', 'polaris-ios-viewport-change', 'polaris-android-viewport-change'];
   for (const event of windowEvents) window.addEventListener(event, queue);
   return () => {
+    disposed = true;
     cancelAnimationFrame(frame);
     observer?.disconnect();
     content?.disconnect();
@@ -477,7 +500,7 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
     composer?.dispose();
     scrim.removeEventListener('click', ignorePhysicalHinge, true);
     theme.disconnect();
-    viewport?.removeEventListener('resize', queue);
+    viewport?.removeEventListener('resize', resizeViewport);
     viewport?.removeEventListener('scroll', queue);
     for (const event of windowEvents) window.removeEventListener(event, queue);
     scrim.removeAttribute('data-full-window-scrim');
