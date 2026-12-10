@@ -696,6 +696,12 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: Object.freeze(['windows']),
     why: 'NSIS 安装/卸载钩子，只进 windows 安装器。',
   },
+  'scripts/patch-nsis-reinstall.mjs': {
+    kernel: false,
+    platforms: Object.freeze(['windows']),
+    android: false,
+    why: 'NSIS 安装钩子在编译期修正升级时对旧卸载器的调用。',
+  },
   'src-tauri/nsis-installer.nsi': {
     kernel: false,
     platforms: Object.freeze(['windows']),

@@ -21,6 +21,8 @@
 # 卸载后残留孤儿 LocalSystem 服务。用户数据不在这些钩子范围内 —— Tauri 模板自带的「删除应用数据」
 # 复选框已覆盖 `%APPDATA%\com.polaris.app` 与
 # `%LOCALAPPDATA%\com.polaris.app`。
+# setup 若先卸载旧 NSIS 安装，会给旧卸载器传 `/UPDATE`。该修正由钩子在编译时应用到 Tauri 生成的
+# `pages/reinstall.nsh`，可以保护已发布版本。直接从 Windows 设置卸载时仍执行上述清理。
 #
 # === WebView2（§E.2）===
 # CI 只产一个 polaris-{version}-{arch}-setup.exe，使用 tauri.conf.json 的 DownloadBootstrapper。

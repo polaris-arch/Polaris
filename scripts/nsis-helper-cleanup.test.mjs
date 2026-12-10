@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nsisHelperCleanupViolations, HELPER_CLEANUP_LINES } from './lib/nsis-helper-cleanup.mjs';
 
@@ -96,6 +98,45 @@ test('service absent plus an inaccessible protected tree still reaches native cl
     assert.ok(failures(mutant).length, guard);
   }
   assert.deepEqual(failures(hook), []);
+});
+
+test('maintain Tauri in-place and child-removal setup paths without patching unrelated code', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'polaris-nsis-reinstall-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(join(directory, 'pages'));
+  const include = join(directory, 'pages/reinstall.nsh');
+  const previousCommand = '      ${IfThen} $UpdateMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ${|} ; append /UPDATE';
+  const original = [
+    '\uFEFF; Tauri 2.13.0 maintenance branches',
+    '    StrCpy $ReinstallSecondOptionText "$(uninstallApp)"',
+    '  ${If} $VersionCompareResult = 0  ; Same version, proceed',
+    '    ${If} $ReinstallSelection = 1  ; User chose to add/reinstall',
+    '      Goto reinst_done',
+    '      ExecWait \'$UninstallCommand\' $UninstallExitCode', // WiX branch
+    '    ${Else}',
+    previousCommand,
+    '      ${IfThen} $PassiveMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /P" ${|}',
+    '      StrCpy $UninstallCommand "$UninstallCommand _?=$PreviousInstallDir"',
+    '',
+  ].join('\r\n');
+  const patch = () => spawnSync(process.execPath, [`${root}scripts/patch-nsis-reinstall.mjs`], { cwd: directory, encoding: 'utf8' });
+  writeFileSync(include, original);
+  const first = patch();
+  assert.equal(first.status, 0, first.stderr);
+  const updated = readFileSync(include, 'utf8');
+  assert.match(updated, /StrCpy \$ReinstallSecondOptionText "\$\(uninstallBeforeInstalling\)"/);
+  assert.match(updated, /\$PassiveMode = 1\r\n    \$\{AndIf\} \$CmdLineInstallDir == ""\r\n      Goto reinst_done/);
+  assert.match(updated, /\$UninstallExitCode\r\n    \$\{Else\}\r\n      StrCpy \$UninstallCommand "\$UninstallCommand \/UPDATE"/);
+  assert.ok(updated.includes('StrCpy $UninstallCommand "$UninstallCommand _?=$PreviousInstallDir"'));
+  assert.ok(updated.startsWith('\uFEFF'));
+  const second = patch();
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(readFileSync(include, 'utf8'), updated);
+
+  const unexpected = original.replace(previousCommand, '      ; upstream changed the command');
+  writeFileSync(include, unexpected);
+  assert.notEqual(patch().status, 0);
+  assert.equal(readFileSync(include, 'utf8'), unexpected);
 });
 
 test('actual configuration verifier accepts the native hook without an unprivileged absence gate', () => {

@@ -1,4 +1,8 @@
 !define POLARIS_NATIVE_CLEANER_PAYLOAD "${__FILEDIR__}\..\resources\win\polaris-helper-setup.exe"
+; Tauri writes its private NSIS includes before invoking makensis. Apply the
+; maintenance-page fix before the template includes pages/reinstall.nsh.
+!system 'node "${__FILEDIR__}/../scripts/patch-nsis-reinstall.mjs"' = 0
+
 ; Polaris NSIS 安装/卸载钩子 —— 安装/卸载动文件前结束映像位于本安装目录内的内核进程；
 ; 安装前清旧资源；安装成功后归一化运行形态；卸载时清外置到 ProgramData 的提权 helper 服务。
 ;
@@ -23,8 +27,8 @@
 ;   `deleteAppDataOnUninstall:false` 让它没有等价机制，不是本仓的情况。）
 ;
 ; ── 三条卸载路径的处置 ──
-;   1. **应用内更新**（updater 以 `/UPDATE` 跑旧版卸载器）→ 整体跳过。外置 helper 与 app 解耦，
-;      更新只换 app 文件、服务原样常驻；此处若动服务 = 每次更新断流 + 弹一次 UAC，正好违背外置初衷。
+;   1. **应用内更新 / 安装包升级或覆盖** → 只替换应用文件。应用内更新将 `/UPDATE` 传给 setup，
+;      直接覆盖；setup 需要先卸载旧应用时，将 `/UPDATE` 传给旧版卸载器，保留外置 helper。
 ;   2. **控制面板 / 设置里直接卸载**（app 未参与）→ 提权一次，清服务 + ProgramData。**本钩子的唯一目标场景。**
 ;   3. **应用内「完全卸载」**（`runtime/uninstall.rs`）→ 先同步请求 bundled cleaner UAC 清理，
 ;      再唤起本卸载器；本钩子仍交 native cleaner 复核。普通权限探测不能证明受保护目录已清空，
