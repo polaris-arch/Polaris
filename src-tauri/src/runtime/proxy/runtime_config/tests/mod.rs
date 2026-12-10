@@ -1036,6 +1036,43 @@ async fn save_behind_a_queued_rebuild_replays_the_latest_save() {
 }
 
 #[tokio::test]
+async fn scoped_save_behind_a_queued_rebuild_leaves_later_manual_save_pending() {
+    let (rt, _dir, server, running, candidate) = blocked_save_fixture().await;
+    let rebuild = rt
+        .apply_required_restart(rt.restart_choice_for_test())
+        .await;
+    assert_eq!(rebuild.status, "applied");
+    let (restored, owner) = save_log_level(&rt, &candidate);
+    assert!(rt
+        .apply_saved_edit_if_current(candidate, restored, owner, |_| {})
+        .await
+        .is_none());
+    assert!(rt
+        .runtime_config_apply
+        .lock()
+        .unwrap()
+        .blocked_save
+        .is_none());
+
+    let mut later = running.clone();
+    later["mixedPort"] = json!(18765);
+    rt.config.save_full(&later).unwrap();
+    let later = rt.config.current().unwrap();
+    for _ in 0..50 {
+        if queued_rebuild(&rt).is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(queued_rebuild(&rt).is_none());
+    assert_eq!(last_runtime_apply(&rt), None);
+    assert_eq!(rt.current_config_snapshot(), Some(running));
+    assert_eq!(rt.config.current().unwrap(), later);
+    assert!(rt.pending_changes().pending_apply);
+    server.abort();
+}
+
+#[tokio::test]
 async fn save_during_a_lifecycle_operation_replays_once_it_ends() {
     let idle = idle_save_outcome(false).await;
     assert!(idle.is_some());

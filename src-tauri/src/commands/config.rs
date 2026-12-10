@@ -1371,7 +1371,8 @@ fn sync_traffic_rules_projection(config: &mut Value) {
 /// 旧快照相同时差异为空，又会漏掉用户明确勾选的恢复。
 pub(crate) struct BackupImportSaved {
     pub config: Value,
-    pub previous_for_rule_apply: Option<Value>,
+    pub previous: Value,
+    pub restored_traffic_rules: bool,
     pub revision: u64,
     pub old_selected: Option<String>,
     pub skipped: Vec<BackupCategory>,
@@ -1429,24 +1430,26 @@ pub(crate) fn backup_import_save_core(
         preserve_server_owned_secrets_from(latest, &mut next);
         enforce_backend_authoritative_fields_from(latest, &mut next);
         log_invalidated_validators(invalidate_validators_on_global_ua_change(latest, &mut next));
-        let previous_for_rule_apply = (effective_selected.contains(&BackupCategory::CustomRules)
+        let restored_traffic_rules = effective_selected.contains(&BackupCategory::CustomRules)
             && ["trafficRules", "routeRuleOrder"]
                 .into_iter()
-                .any(|key| latest.get(key) != next.get(key)))
-        .then(|| latest.clone());
-        *latest = next;
+                .any(|key| latest.get(key) != next.get(key));
+        let previous = std::mem::replace(latest, next);
         crate::runtime::config::Decision::Write(Ok((
             old_selected,
-            previous_for_rule_apply,
+            previous,
+            restored_traffic_rules,
             outcome.skipped,
             cross_disabled,
             unavailable,
         )))
     })?;
-    let (old_selected, previous_for_rule_apply, skipped, cross_disabled, unavailable) = outcome?;
+    let (old_selected, previous, restored_traffic_rules, skipped, cross_disabled, unavailable) =
+        outcome?;
     Ok(BackupImportSaved {
         config: saved.expect("Decision::Write 必须返回已落盘配置"),
-        previous_for_rule_apply,
+        previous,
+        restored_traffic_rules,
         revision,
         old_selected,
         skipped,
@@ -2741,6 +2744,33 @@ pub(crate) fn broadcast_config_changed(app: &AppHandle, new_value: &Value) {
     broadcast_config_changed_with(app, new_value, false);
 }
 
+/// Publish a committed rule edit or restore under its exact saved revision.
+pub(crate) fn broadcast_saved_edit(
+    app: &AppHandle,
+    state: &AppRuntime,
+    previous: Value,
+    candidate: &Value,
+    revision: u64,
+) {
+    let proxy = state.proxy.clone();
+    let owner = StagedSaveOwner::capture(&proxy, revision);
+    emit_config_changed_signal(app);
+    let candidate = candidate.clone();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let receipt = Box::pin(proxy.apply_saved_edit_if_current(
+            previous,
+            candidate,
+            owner,
+            |current| apply_process_config_projections(&app, current),
+        ))
+        .await;
+        if let Some(receipt) = receipt {
+            proxy.report_saved_config_rejection(owner, &receipt);
+        }
+    });
+}
+
 /// 只广播“磁盘配置已变”信号，不把整份 D 送入运行核。自动故障切换已经自行完成了受限的
 /// `selectedServerId` 热切事务，必须用本腿刷新各 WebView/托盘；若复用 [`broadcast_config_changed`]
 /// 会再次调用普通 `switch_mode`，把 D 中其它已保存未 Apply 的字段夹带重启入核。
@@ -2749,7 +2779,7 @@ pub(crate) fn emit_config_changed_signal(app: &AppHandle) {
 }
 
 /// 配置落盘后立即生效的 App/窗口投影，调用方在共享的运行时串行门内使用最新配置。
-pub(super) fn apply_process_config_projections(app: &AppHandle, cfg: &Value) {
+fn apply_process_config_projections(app: &AppHandle, cfg: &Value) {
     if let Some(level) = cfg.get("logLevel").and_then(Value::as_str) {
         crate::logging::set_level(level);
     }

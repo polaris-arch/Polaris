@@ -540,7 +540,7 @@ fn malformed_or_semantically_invalid_import_leaves_memory_disk_and_reopen_unchan
 #[test]
 fn rule_restore_retains_its_baseline_and_cannot_claim_a_later_save() {
     let dir = TestDir::new("polaris-backup-rule-apply-owner");
-    let manager = ConfigManager::new(dir);
+    let manager = ConfigManager::new(dir.to_path_buf());
     let mut previous = seeded_config(&manager, "target");
     previous["mixedPort"] = 31893.into();
     manager.save_full(&previous).unwrap();
@@ -556,7 +556,8 @@ fn rule_restore_retains_its_baseline_and_cannot_claim_a_later_save() {
         None,
     )
     .unwrap();
-    assert_eq!(saved.previous_for_rule_apply.as_ref(), Some(&previous));
+    assert!(saved.restored_traffic_rules);
+    assert_eq!(saved.previous, previous);
     let (candidate, revision) = manager
         .load_full_if_saved_revision(saved.revision)
         .unwrap()
@@ -588,7 +589,8 @@ fn rule_restore_retains_its_baseline_and_cannot_claim_a_later_save() {
         None,
     )
     .unwrap();
-    assert!(unchanged_rules.previous_for_rule_apply.is_none());
+    assert!(!unchanged_rules.restored_traffic_rules);
+    assert_eq!(unchanged_rules.previous, candidate);
     assert_eq!(unchanged_rules.config["logLevel"], "debug");
 }
 

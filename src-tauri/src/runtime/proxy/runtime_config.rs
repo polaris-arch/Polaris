@@ -2151,6 +2151,13 @@ impl StagedSaveOwner {
     }
 }
 
+#[derive(Clone, Copy)]
+enum StagedSavePolicy {
+    Rebuild,
+    HotOnly,
+    ExactRevision,
+}
+
 pub(crate) enum HotConfigEditOutcome {
     Saved {
         runtime_apply: Option<Box<RuntimeApplyResult>>,
@@ -3079,6 +3086,22 @@ impl ProxyRuntime {
         })
     }
 
+    pub(crate) fn has_saved_external_rule_debt(&self, previous: &Value) -> bool {
+        let Some(running) = self.current_config_snapshot() else {
+            return false;
+        };
+        let platform = self.helper.platform();
+        match (
+            user_config_for_runtime_comparison(running, platform),
+            user_config_for_runtime_comparison(previous.clone(), platform),
+        ) {
+            (Ok(running), Ok(previous)) => {
+                build_custom_rule_files(&running) != build_custom_rule_files(&previous)
+            }
+            _ => true,
+        }
+    }
+
     pub(super) fn capture_runtime_config_baseline(
         &self,
         generation: u64,
@@ -3722,6 +3745,48 @@ impl ProxyRuntime {
     where
         F: FnOnce(&Value) + Send,
     {
+        let policy = if auto_rebuild {
+            StagedSavePolicy::Rebuild
+        } else {
+            StagedSavePolicy::HotOnly
+        };
+        self.apply_staged_save(previous, candidate, owner, policy, on_current)
+            .await
+    }
+
+    /// A committed edit can publish only its own revision. Occupied runtimes
+    /// leave it visible in the existing pending changes.
+    pub(crate) async fn apply_saved_edit_if_current<F>(
+        self: &Arc<Self>,
+        previous: Value,
+        candidate: Value,
+        owner: StagedSaveOwner,
+        on_current: F,
+    ) -> Option<RuntimeApplyResult>
+    where
+        F: FnOnce(&Value) + Send,
+    {
+        self.apply_staged_save(
+            previous,
+            candidate,
+            owner,
+            StagedSavePolicy::ExactRevision,
+            on_current,
+        )
+        .await
+    }
+
+    async fn apply_staged_save<F>(
+        self: &Arc<Self>,
+        previous: Value,
+        candidate: Value,
+        owner: StagedSaveOwner,
+        policy: StagedSavePolicy,
+        on_current: F,
+    ) -> Option<RuntimeApplyResult>
+    where
+        F: FnOnce(&Value) + Send,
+    {
         let _serial = self.switch_serial.lock().await;
         let current = || {
             self.selector_intent_is_current(owner.intent)
@@ -3738,6 +3803,7 @@ impl ProxyRuntime {
         }
         on_current(&candidate);
         let lifecycle_blocked = self.save_blocked_by_lifecycle();
+        let auto_rebuild = matches!(policy, StagedSavePolicy::Rebuild);
         if previous == candidate
             || self.provider_exited()
             || !self.selector_operation_is_current(owner.generation, owner.intent)
@@ -3761,9 +3827,15 @@ impl ProxyRuntime {
                 .lock()
                 .is_ok_and(|state| state.pending.is_none())
         {
-            if lifecycle_blocked {
+            if lifecycle_blocked && !matches!(policy, StagedSavePolicy::ExactRevision) {
                 self.defer_blocked_save(previous, auto_rebuild);
             }
+            self.push_pending_changes();
+            return None;
+        }
+        if matches!(policy, StagedSavePolicy::ExactRevision)
+            && !self.pending_changes_against(Some(&candidate)).pending_apply
+        {
             self.push_pending_changes();
             return None;
         }

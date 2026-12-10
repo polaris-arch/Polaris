@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
 
-use crate::commands::config::broadcast_config_changed;
+use crate::commands::config::{broadcast_config_changed, broadcast_saved_edit};
 use crate::commands::rules::new_uuid;
 use crate::response::ok_void;
 use crate::response::ApiResponse;
@@ -17,6 +17,34 @@ use polaris_helper_proto::Platform;
 /// 前者提示用户改表单、不重试；后者是 IO/写盘失败、可重试。D4 提交门权威即 add/update 的本校验。
 const ERR_RULE_INVALID: &str = "RULE_INVALID";
 const ERR_RULE_CONFLICT: &str = "RULE_CONFLICT";
+
+/// Keep an admitted rule write tied to the previous saved document and its
+/// own revision. Legacy Core sessions still use the existing watcher path.
+fn persist_rule_edit<R>(
+    app: &AppHandle,
+    state: &AppRuntime,
+    edit: impl FnOnce(&mut Value) -> Decision<R>,
+) -> Result<(R, Option<Value>), polaris_store::StoreError> {
+    let paired = state.proxy().has_paired_runtime_graph();
+    let mut previous = None;
+    let (result, saved, revision) =
+        state
+            .config()
+            .update_with_cleanup_revision(false, |config| {
+                if paired {
+                    previous = Some(config.clone());
+                }
+                edit(config)
+            })?;
+    if let Some(candidate) = &saved {
+        if let Some(previous) = previous {
+            broadcast_saved_edit(app, state, previous, candidate, revision);
+        } else {
+            broadcast_config_changed(app, candidate);
+        }
+    }
+    Ok((result, saved))
+}
 
 /// Guard only the selected entity, not unrelated rules or collection ordering.
 /// Called under the ConfigManager writer fence against its effective snapshot.
@@ -331,7 +359,7 @@ pub async fn rules_add(
             );
         }
         let created = new_rule.clone();
-        match state.config().update(|cfg| {
+        match persist_rule_edit(&app, &state, |cfg| {
             apply_rule_insertion(
                 cfg,
                 collection_key,
@@ -341,11 +369,7 @@ pub async fn rules_add(
                 placement.as_ref(),
             )
         }) {
-            Ok((Ok(()), Some(cfg))) => {
-                broadcast_config_changed(&app, &cfg);
-                ApiResponse::ok(created)
-            }
-            Ok((Ok(()), None)) => ApiResponse::ok(created),
+            Ok((Ok(()), _)) => ApiResponse::ok(created),
             Ok((Err((msg, code)), None)) => ApiResponse::err_with_code(msg, code),
             Ok(_) => unreachable!("rules_add decision and persistence must agree"),
             Err(e) => ApiResponse::err(format!("{e}")),
@@ -413,7 +437,7 @@ pub async fn rules_update(
                 code,
             );
         }
-        match state.config().update(|cfg| {
+        match persist_rule_edit(&app, &state, |cfg| {
             if let Some(msg) = network_profile_ref_error(cfg, &rule) {
                 return Decision::Skip(Err((msg, Some(ERR_RULE_INVALID))));
             }
@@ -445,10 +469,7 @@ pub async fn rules_update(
             write_plane_rules(cfg, collection_key, rules);
             Decision::Write(Ok(()))
         }) {
-            Ok((Ok(()), Some(cfg))) => {
-                broadcast_config_changed(&app, &cfg);
-                ok_void()
-            }
+            Ok((Ok(()), Some(_))) => ok_void(),
             Ok((Err((error, Some(code))), None)) => ApiResponse::err_with_code(error, code),
             Ok((Err((error, None)), None)) => ApiResponse::err(error),
             Ok(_) => unreachable!("rules_update decision and persistence must agree"),
@@ -476,7 +497,7 @@ pub fn rules_delete(
         Ok(keys) => keys,
         Err(message) => return ApiResponse::err(message),
     };
-    match state.config().update(|cfg| {
+    match persist_rule_edit(&app, &state, |cfg| {
         let mut rules = plane_rules(cfg, collection_key);
         let Some(idx) = rules
             .iter()
@@ -496,10 +517,7 @@ pub fn rules_delete(
         write_plane_rules(cfg, collection_key, rules);
         Decision::Write(Ok(()))
     }) {
-        Ok((Ok(()), Some(cfg))) => {
-            broadcast_config_changed(&app, &cfg);
-            ok_void()
-        }
+        Ok((Ok(()), Some(_))) => ok_void(),
         Ok((Err(error), None)) => ApiResponse::err_with_code(error, ERR_RULE_CONFLICT),
         Ok(_) => unreachable!("rules_delete decision and persistence must agree"),
         Err(e) => ApiResponse::err(format!("{e}")),
@@ -575,7 +593,7 @@ pub fn rules_reorder(
         Ok(keys) => keys,
         Err(message) => return ApiResponse::err(message),
     };
-    match state.config().update(|cfg| {
+    match persist_rule_edit(&app, &state, |cfg| {
         let rules = plane_rules(cfg, collection_key);
         // Check original members before HashMap/order projection can hide duplicates.
         if let Err(error) = polaris_store::validate::validate_rule_ids(&rules) {
@@ -625,11 +643,7 @@ pub fn rules_reorder(
         }
         Decision::Write(Ok(()))
     }) {
-        Ok((Ok(()), None)) => ok_void(),
-        Ok((Ok(()), Some(cfg))) => {
-            broadcast_config_changed(&app, &cfg);
-            ok_void()
-        }
+        Ok((Ok(()), _)) => ok_void(),
         Ok((Err(error), None)) => ApiResponse::err(error),
         Ok(_) => unreachable!("rules_reorder decision and persistence must agree"),
         Err(e) => ApiResponse::err(format!("{e}")),

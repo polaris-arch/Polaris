@@ -668,40 +668,24 @@ pub async fn backup_import_apply(
     // 广播迁移后配置。load 异常（刚存的合法配置几乎不可能）→ 回落广播保存结果（仍带回填后的私密字段）。
     // 广播**回填后**（saved.config / 其迁移形）配置；导出侧脱敏的配置不可直接入核。
     use crate::commands::config::{
-        apply_process_config_projections, broadcast_config_changed, emit_config_changed_signal,
+        broadcast_config_changed, broadcast_saved_edit, emit_config_changed_signal,
     };
-    use crate::runtime::proxy::runtime_config::StagedSaveOwner;
-    let broadcast_cfg = if let Some(previous) = saved
-        .previous_for_rule_apply
-        .filter(|_| state.proxy().has_paired_runtime_graph())
+    let proxy = state.proxy();
+    let broadcast_cfg = if proxy.has_paired_runtime_graph()
+        && (saved.restored_traffic_rules || proxy.has_saved_external_rule_debt(&saved.previous))
     {
-        let reloaded = state.config().load_full_if_saved_revision(saved.revision);
-        emit_config_changed_signal(&app);
-        let proxy = state.proxy().clone();
-        match reloaded {
+        // The legacy watcher compares the whole desired tree with the live
+        // one. An unrelated restore must not publish an older staged matcher.
+        match state.config().load_full_if_saved_revision(saved.revision) {
             Ok(Some((config, revision))) => {
-                let owner = StagedSaveOwner::capture(&proxy, revision);
-                let candidate = config.clone();
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let receipt = Box::pin(proxy.apply_staged_save_if_current(
-                        previous,
-                        candidate,
-                        owner,
-                        false,
-                        |current| apply_process_config_projections(&app, current),
-                    ))
-                    .await;
-                    if let Some(receipt) = receipt {
-                        proxy.report_saved_config_rejection(owner, &receipt);
-                    }
-                });
+                broadcast_saved_edit(&app, &state, saved.previous, &config, revision);
                 config
             }
             result => {
                 if let Err(error) = result {
-                    log::warn!("[backup] restored rules could not be loaded for Apply: {error}");
+                    log::warn!("[backup] restored config could not be loaded for Apply: {error}");
                 }
+                emit_config_changed_signal(&app);
                 proxy.push_pending_changes();
                 saved.config
             }

@@ -8712,6 +8712,42 @@ async fn cancelled_publication_save_only_repairs_r_without_applying_saved_d() {
     assert!(!rt.has_uncommitted_rule_content());
 }
 #[tokio::test]
+async fn scoped_save_keeps_earlier_external_matcher_pending_after_unrelated_edits() {
+    use crate::runtime::proxy::runtime_config::StagedSaveOwner;
+    use serde_json::json;
+
+    let (rt, _dir, running, saved_matcher, api) = rule_debt_fixture(false);
+    rt.config.save_full(&saved_matcher).unwrap();
+    let mut previous = rt.config.current().unwrap();
+    assert!(rt.has_saved_external_rule_debt(&previous));
+    let mut rules = previous["customRules"].clone();
+    rules[0]["remarks"] = json!("edited note");
+    for (key, value) in [("customRules", rules), ("uiTheme", json!("dark"))] {
+        let mut candidate = previous.clone();
+        candidate[key] = value;
+        rt.config.save_full(&candidate).unwrap();
+        let candidate = rt.config.current().unwrap();
+        let owner = StagedSaveOwner::capture(&rt, rt.config.saved_revision());
+        assert!(matches!(
+            rt.classify_switch(&candidate, false),
+            ClassifiedSwitch::Decided {
+                decision: SwitchDecision::NoOp,
+                ..
+            }
+        ));
+        assert!(rt
+            .apply_saved_edit_if_current(previous, candidate.clone(), owner, |_| {})
+            .await
+            .is_none());
+        assert_eq!(rt.current_config_snapshot().as_ref(), Some(&running));
+        assert!(rt.pending_changes().pending_apply);
+        assert_rule_bytes(&api, &running);
+        previous = candidate;
+    }
+    assert_eq!(api.reads.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn failed_repair_keeps_debt_and_new_core_invalidates_old_publication() {
     let (rt, _dir, a, b, api) = rule_debt_fixture(false);
     let intent = rt.register_selector_intent();
