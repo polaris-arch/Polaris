@@ -662,38 +662,32 @@ pub async fn backup_import_apply(
     }
     // Release the imported tree before reloading and publishing the saved config.
     drop(parsed);
-    // 恢复后二次 load_full 重走完整迁移链（migrate_all）再广播：备份可能来自旧版本（上游/旧 Polaris），含旧 shape
-    // 字段（legacy DomainRule / subscriptionUpdateViaProxy / 遗留 tunConfig.stack 等）。`save_full` 只 sanitize+validate、
-    // **不跑迁移链**，直接广播已保存配置会让旧 shape 未迁移即入核/下发前端。二次 load_full 触发 migrate_all，
-    // 广播迁移后配置。load 异常（刚存的合法配置几乎不可能）→ 回落广播保存结果（仍带回填后的私密字段）。
-    // 广播**回填后**（saved.config / 其迁移形）配置；导出侧脱敏的配置不可直接入核。
+    // Migrate older backups before publishing. The restore owns only the
+    // revision it saved, including when a concurrent edit follows a settings-only import.
     use crate::commands::config::{
         broadcast_config_changed, broadcast_saved_edit, emit_config_changed_signal,
     };
     let proxy = state.proxy();
-    let broadcast_cfg = if proxy.has_paired_runtime_graph()
-        && (saved.restored_traffic_rules || proxy.has_saved_external_rule_debt(&saved.previous))
-    {
-        // The legacy watcher compares the whole desired tree with the live
-        // one. An unrelated restore must not publish an older staged matcher.
-        match state.config().load_full_if_saved_revision(saved.revision) {
-            Ok(Some((config, revision))) => {
+    let broadcast_cfg = match state.config().load_full_if_saved_revision(saved.revision) {
+        Ok(Some((config, revision))) => {
+            if proxy.has_paired_runtime_graph()
+                && (saved.restored_traffic_rules
+                    || proxy.has_saved_external_rule_debt(&saved.previous))
+            {
                 broadcast_saved_edit(&app, &state, saved.previous, &config, revision);
-                config
+            } else {
+                broadcast_config_changed(&app, &config);
             }
-            result => {
-                if let Err(error) = result {
-                    log::warn!("[backup] restored config could not be loaded for Apply: {error}");
-                }
-                emit_config_changed_signal(&app);
-                proxy.push_pending_changes();
-                saved.config
-            }
+            config
         }
-    } else {
-        let config = state.config().load_full().unwrap_or(saved.config);
-        broadcast_config_changed(&app, &config);
-        config
+        result => {
+            if let Err(error) = result {
+                log::warn!("[backup] restored config could not be loaded for Apply: {error}");
+            }
+            emit_config_changed_signal(&app);
+            proxy.push_pending_changes();
+            saved.config
+        }
     };
     crate::commands::config::invalidate_unlock_on_exit_change(
         state.unlock(),
