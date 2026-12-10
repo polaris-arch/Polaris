@@ -305,7 +305,7 @@ export interface RuleResourceDownloadResult {
 
 export interface RuleResourceResetResult extends RuleResourceDownloadResult {
   repairedTags?: string[];
-  runtimeApply?: PendingApplyResult;
+  runtimeApply?: PendingApplyResult | null;
 }
 
 export interface RuleResourceProgress {

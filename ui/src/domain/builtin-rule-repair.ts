@@ -17,6 +17,7 @@ type OpenRepairPrompt = (prompt: RepairPrompt) => () => boolean;
 let openPrompt: (() => void) | undefined;
 let isPromptOpen: (() => boolean) | undefined;
 let currentTags: string[] = [];
+let lastObservedStatus: ProxyStatus | undefined;
 let shownKey: string | undefined;
 let repairing = false;
 let lifecycleBusy = false;
@@ -31,6 +32,7 @@ function present(): void {
 
 /** The same status read confirms the damage and that the Core has settled. */
 export function observeBuiltinRuleRepair(status: ProxyStatus): void {
+  lastObservedStatus = status;
   lifecycleBusy = status.lifecycleBusy === true || status.starting === true;
   if (!status.builtinRuleTags) return;
   const next = [...new Set(status.builtinRuleTags)].sort();
@@ -66,8 +68,9 @@ export function attachBuiltinRuleRepair(t: (key: string) => string, open: OpenRe
         const submitted = currentTags;
         if (submitted.length) {
           try {
-            if (await resetBuiltinRuleResources(submitted)) toast.success(t('resources.resetBuiltinDone'));
-            else toast.warning(t('resources.repairBuiltinUnconfirmed'));
+            const outcome = await resetBuiltinRuleResources(submitted);
+            if (outcome === 'online') toast.success(t('resources.resetBuiltinDone'));
+            else if (outcome === 'unconfirmed') toast.warning(t('resources.repairBuiltinUnconfirmed'));
           } catch (error) {
             toast.error(builtinRuleRepairErrorText(error, t));
             // A transition can claim the lifecycle after the snapshot that opened this prompt.
@@ -92,24 +95,30 @@ function hasLiveTunnel(status: ProxyStatus): boolean {
 }
 
 /** A live repair needs the exact resource transaction's durable runtime readback. */
-export async function resetBuiltinRuleResources(tags?: readonly string[]): Promise<boolean> {
-  if (repairing) return false;
+export async function resetBuiltinRuleResources(tags?: readonly string[]): Promise<'offline' | 'online' | 'unconfirmed'> {
+  if (repairing) return 'unconfirmed';
   const submitted = tags ?? currentTags;
   repairing = true;
   try {
     const result = await api.ruleResources.resetBuiltin('all', tags);
     if (!result?.ok) throw new Error(i18n.t('resources.resetBuiltinFailed'));
-    const beforeRead = currentTags;
+    const beforeRead = lastObservedStatus;
     const status = await api.proxy.getStatus().catch(() => null);
-    if (!status || beforeRead !== currentTags) return false;
-    observeBuiltinRuleRepair(status);
+    if (!status) return 'unconfirmed';
+    // The reset itself emits a status refresh. Accept matching confirmation
+    // without overwriting an observation that arrived during this read.
+    const observedDuringRead = lastObservedStatus !== beforeRead ? lastObservedStatus : undefined;
+    if (!observedDuringRead) observeBuiltinRuleRepair(status);
     const repaired = result.repairedTags;
-    if (!repaired?.length || tags?.some((tag) => !repaired.includes(tag))) return false;
-    if (currentTags.length) return false;
+    if (!repaired?.length || tags?.some((tag) => !repaired.includes(tag))) return 'unconfirmed';
     const receipt = result.runtimeApply;
-    if (!receipt) return !hasLiveTunnel(status);
-    return status.running && receipt.ok && receipt.status === 'hotApplied' && receipt.configurationDurable === true
-      && receipt.runtimeGeneration !== undefined && receipt.runtimeGeneration === status.mainGeneration;
+    if (receipt && (!receipt.ok || receipt.status !== 'hotApplied' || receipt.configurationDurable !== true
+      || receipt.runtimeGeneration === undefined)) return 'unconfirmed';
+    const observations = observedDuringRead ? [status, observedDuringRead] : [status];
+    const confirmed = observations.every((observation) => observation.builtinRuleTags?.length === 0
+      && (receipt ? observation.running && observation.mainGeneration === receipt.runtimeGeneration
+        : !hasLiveTunnel(observation)));
+    return confirmed ? (receipt ? 'online' : 'offline') : 'unconfirmed';
   } finally {
     repairing = false;
     if (currentTags.some((tag) => !submitted.includes(tag))) present();

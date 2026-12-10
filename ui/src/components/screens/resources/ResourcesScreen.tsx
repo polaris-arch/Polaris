@@ -299,10 +299,10 @@ export function ResourcesScreen() {
         // 后端 rule_resources_reset_builtin 对无法识别的 tag 走 `_ => None` = 两类全重置，故传 'all'。
         try {
           const canAnnounce = configWriteFeedback();
-          const confirmed = await resetBuiltinRuleResources();
+          const outcome = await resetBuiltinRuleResources();
           // 原型 :4198 geo-reset → notify('内置资源已重置','ok')。
-          if (!confirmed) toast.warning(t('resources.repairBuiltinUnconfirmed'));
-          else if (canAnnounce()) toast.success(t('resources.resetBuiltinDone'));
+          if (outcome === 'unconfirmed') toast.warning(t('resources.repairBuiltinUnconfirmed'));
+          else if (outcome === 'online' && canAnnounce()) toast.success(t('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[ResourcesScreen] resetBuiltin failed:', err);
           toast.error(builtinRuleRepairErrorText(err, t));

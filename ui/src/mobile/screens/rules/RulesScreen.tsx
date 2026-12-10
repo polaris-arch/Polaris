@@ -1264,9 +1264,9 @@ export function MobileRulesScreen(): ReactElement {
       void (async () => {
         try {
           const canAnnounce = configWriteFeedback();
-          const confirmed = await resetBuiltinRuleResources();
-          if (!confirmed) toast.warning(tr('resources.repairBuiltinUnconfirmed'));
-          else if (canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
+          const outcome = await resetBuiltinRuleResources();
+          if (outcome === 'unconfirmed') toast.warning(tr('resources.repairBuiltinUnconfirmed'));
+          else if (outcome === 'online' && canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[MobileRulesScreen] resetBuiltin failed:', err);
           const message = builtinRuleRepairErrorText(err, tr);
