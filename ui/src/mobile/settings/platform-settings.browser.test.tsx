@@ -1752,7 +1752,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       }
       for (const id of expected) await page.locator(`[data-external="${id}"]`).click();
       const root = 'https://github.com/polaris-arch/Polaris/';
-      const suffix = { releases: 'releases', issues: 'issues', license: 'blob/main/LICENSE', notice: 'blob/main/NOTICE' };
+      const suffix = { releases: 'releases', issues: 'issues', license: 'blob/polaris-main/LICENSE', notice: 'blob/polaris-main/NOTICE' };
       expect(await page.evaluate(() => (window as any).__platformSettings.openedUpdateDestinations))
         .toEqual(expected.map(id => root + suffix[id as keyof typeof suffix]));
       await page.locator('[data-write-error=notice]').waitFor();
