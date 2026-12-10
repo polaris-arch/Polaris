@@ -210,7 +210,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
       },
     } });
     return () => forms.hasInstance(instanceId);
-  }));
+  }, store().refreshProxyStatus));
   const pending = startPendingChangesSync((listener) => api.proxy.onPendingChanges(listener));
   offs.push(pending.dispose);
 

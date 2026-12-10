@@ -84,7 +84,7 @@ import { receiveSwitchRejection } from '@/components/screens/shared/switch-recei
  */
 export function handleProxyErrorEvent(
   data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery' | 'errorParams' | 'builtinRuleTags'>> & { errorCode?: string },
-  deps: { t: (key: string, fallback?: string) => string; refreshProxyStatus: () => Promise<void> }
+  deps: { t: (key: string, fallback?: string) => string; refreshProxyStatus: () => void }
 ): void {
   const { t, refreshProxyStatus } = deps;
   if (data.errorCode === 'RUNTIME_SELECTION_REJECTED') {

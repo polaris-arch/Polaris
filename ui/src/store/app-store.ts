@@ -440,7 +440,7 @@ export interface AppState {
   stopProxy: () => Promise<void>;
   switchServer: (serverId: string) => Promise<ServerSwitchReceipt | null>;
   setProxyStatus: (status: ProxyStatus | null) => void;
-  refreshProxyStatus: () => Promise<void>;
+  refreshProxyStatus: () => Promise<ProxyStatus | null>;
   setTrafficStats: (stats: TrafficStats | null) => void;
   setIpInfo: (info: IpInfoSnapshot | null) => void;
   setUnlock: (partial: Partial<UnlockDisplayState>) => void;
@@ -715,12 +715,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const status = await api.proxy.getStatus();
       // A delayed event read must not overwrite a newer read that already settled.
-      if (read <= appliedProxyStatusRead) return;
+      if (read <= appliedProxyStatusRead) {
+        return get().iosLegacyRecoveryRefused ? null : get().proxyStatus;
+      }
       appliedProxyStatusRead = read;
       get().setProxyStatus(status ?? null);
       if (status) observeBuiltinRuleRepair(status);
+      return status ?? null;
     } catch (err) {
       console.error('[app-store] refreshProxyStatus failed:', err);
+      return null;
     }
   },
   setTrafficStats: (stats) => set({ trafficStats: stats }),

@@ -20,6 +20,7 @@ import { FloatingActions } from '@/shared/FloatingActions';
 
 import { resetBuiltinRuleResources } from '@/domain/builtin-rule-repair';
 import { builtinRuleRepairErrorText } from '@/domain/action-error-text';
+import { useAppStore } from '@/store/app-store';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useEffect, useMemo, useState, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
@@ -299,7 +300,7 @@ export function ResourcesScreen() {
         // 后端 rule_resources_reset_builtin 对无法识别的 tag 走 `_ => None` = 两类全重置，故传 'all'。
         try {
           const canAnnounce = configWriteFeedback();
-          const outcome = await resetBuiltinRuleResources();
+          const outcome = await resetBuiltinRuleResources(useAppStore.getState().refreshProxyStatus);
           // 原型 :4198 geo-reset → notify('内置资源已重置','ok')。
           if (outcome === 'unconfirmed') toast.warning(t('resources.repairBuiltinUnconfirmed'));
           else if (outcome === 'online' && canAnnounce()) toast.success(t('resources.resetBuiltinDone'));

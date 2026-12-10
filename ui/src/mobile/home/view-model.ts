@@ -182,7 +182,7 @@ export interface HomeScreenViewProps {
   readonly observedTailnetDetails?: ReactNode;
   readonly onToggleConnect: () => void;
   readonly connectBlocked?: string;
-  readonly onCheckIosVpn?: () => Promise<void>;
+  readonly onCheckIosVpn?: () => Promise<unknown>;
   readonly iosProfileRecovery?: { pending: boolean; onRemove: () => void; canRecover?: boolean };
   readonly onNetworkCheck: () => void;
   readonly networkCheckBusy: boolean;

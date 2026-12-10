@@ -1264,7 +1264,7 @@ export function MobileRulesScreen(): ReactElement {
       void (async () => {
         try {
           const canAnnounce = configWriteFeedback();
-          const outcome = await resetBuiltinRuleResources();
+          const outcome = await resetBuiltinRuleResources(useAppStore.getState().refreshProxyStatus);
           if (outcome === 'unconfirmed') toast.warning(tr('resources.repairBuiltinUnconfirmed'));
           else if (outcome === 'online' && canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
         } catch (err) {

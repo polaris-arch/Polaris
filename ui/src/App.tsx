@@ -352,7 +352,7 @@ export default function App() {
         },
       } });
       return () => dialogs.hasInstance(instanceId);
-    });
+    }, refreshProxyStatus);
     const off = api.proxy.onError((data) =>
       handleProxyErrorEvent(data, { t: simpleT, refreshProxyStatus })
     );
