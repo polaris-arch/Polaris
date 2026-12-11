@@ -300,15 +300,15 @@ fn tray_icon_events_are_the_proxy_lifecycle_channels() {
     // 逐条列举而非只查前缀：CONFIG_CHANGED 不带 `event:proxy` 前缀，旧的前缀断言会把它误判成非法，
     // 而「只查前缀」本身也放得过 `event:proxyFoo` 这种拼错的近似名。
     assert_eq!(
-            TRAY_SYNC_EVENTS,
-            [
-                ch::EVENT_PROXY_STARTED,
-                ch::EVENT_PROXY_STOPPED,
-                ch::EVENT_PROXY_ERROR,
-                ch::EVENT_CONFIG_CHANGED,
-            ],
-            "三条代理终态 + 一条配置变更（后者喂原生菜单的勾选/语言，少了它 Linux 上要等 30s 轮询才回正）"
-        );
+        TRAY_SYNC_EVENTS,
+        [
+            ch::EVENT_PROXY_START_STATUS_CHANGED,
+            ch::EVENT_PROXY_STARTED,
+            ch::EVENT_PROXY_STOPPED,
+            ch::EVENT_PROXY_ERROR,
+            ch::EVENT_CONFIG_CHANGED,
+        ],
+    );
 }
 
 #[test]
