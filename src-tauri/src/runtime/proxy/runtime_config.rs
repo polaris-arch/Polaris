@@ -3959,13 +3959,29 @@ impl ProxyRuntime {
         ];
         let before_fields = before.as_object()?;
         let after_fields = after.as_object()?;
-        if !dns_fields
-            .iter()
-            .any(|key| before.get(key) != after.get(key))
-            || before_fields
+        let dns_config = "dnsConfig";
+        let timeout = "dnsTimeoutMs";
+        let timeout_edit = before.get(dns_config) != after.get(dns_config);
+        if timeout_edit {
+            let old_dns = before.get(dns_config)?.as_object()?;
+            let new_dns = after.get(dns_config)?.as_object()?;
+            if old_dns
                 .keys()
-                .chain(after_fields.keys())
-                .any(|key| !dns_fields.contains(&key.as_str()) && before.get(key) != after.get(key))
+                .chain(new_dns.keys())
+                .any(|key| key != timeout && old_dns.get(key) != new_dns.get(key))
+            {
+                return None;
+            }
+        }
+        if !(timeout_edit
+            || dns_fields
+                .iter()
+                .any(|key| before.get(key) != after.get(key)))
+            || before_fields.keys().chain(after_fields.keys()).any(|key| {
+                key != dns_config
+                    && !dns_fields.contains(&key.as_str())
+                    && before.get(key) != after.get(key)
+            })
         {
             return None;
         }
@@ -3978,6 +3994,13 @@ impl ProxyRuntime {
             if before.get(key) != after.get(key) {
                 restore_value(candidate.as_object_mut()?, key, after.get(key));
             }
+        }
+        if timeout_edit {
+            restore_value(
+                candidate.get_mut(dns_config)?.as_object_mut()?,
+                timeout,
+                after.get(dns_config)?.get(timeout),
+            );
         }
         Some((running, candidate))
     }
@@ -4587,8 +4610,8 @@ impl ProxyRuntime {
         }
     }
 
-    /// DNS resource, rule, and FakeIP exception edits can publish over saved listener
-    /// changes. The projection retains R for the saved CAS and changes only DNS in R.
+    /// DNS resource, rule, query timeout, and FakeIP exception edits can publish over
+    /// saved listener changes. The projection retains R for the saved CAS.
     fn hot_config_edit_projection(
         &self,
         before: &Value,

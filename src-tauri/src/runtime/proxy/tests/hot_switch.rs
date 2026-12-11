@@ -8837,6 +8837,9 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
                 // its name and type, omitting any EDNS records from the request.
                 let question_end =
                     12 + query[12..len].iter().position(|byte| *byte == 0).unwrap() + 5;
+                if query[13..question_end].starts_with(b"timeout-") {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
                 let mut response = query[..question_end].to_vec();
                 let is_a = response[question_end - 4..question_end - 2] == [0, 1];
                 response[2..4].copy_from_slice(&[0x81, 0x80]);
@@ -8871,22 +8874,25 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let started = rt.start(running.clone()).await.unwrap();
     let generation = rt.core_generation();
     let runtime = &rt;
-    let lookup = |name: &'static str| async move {
+    let lookup_result = |name: &'static str| async move {
         runtime
             .runtime_management_client(generation)
             .await
             .unwrap()
             .lookup_public_dns(name, Duration::from_secs(2))
             .await
-            .unwrap()
-            .addresses
     };
+    let lookup = |name| async move { lookup_result(name).await.unwrap().addresses };
     let dns_answer = || lookup("restore-dns.example.invalid");
     let resource_answer = || lookup("resource-dns.example.invalid");
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
     assert_eq!(resource_answer().await, ["192.0.2.31"]);
     assert_eq!(lookup(deleted_exception).await, ["192.0.2.41"]);
     assert_eq!(lookup(added_exception).await, ["192.0.2.42"]);
+    assert_eq!(
+        lookup("timeout-before.example.invalid").await,
+        ["192.0.2.42"]
+    );
     let mut held = controlled_connect(mixed, "192.0.2.1").await;
     let flow_owner = controlled_stream_echo(&mut held, "before-dns-edits").await;
 
@@ -8984,6 +8990,18 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         assert_eq!(lookup(added_exception).await, ["192.0.2.42"]);
     }
 
+    let mut dns_timeout = running["dnsConfig"].clone();
+    dns_timeout["dnsTimeoutMs"] = json!(80);
+    let mut mixed_dns = dns_timeout.clone();
+    mixed_dns["takeoverSystemDns"] = json!(false);
+    let mixed_edit = prepare("dnsConfig", mixed_dns, None);
+    assert!(matches!(
+        rt.apply_hot_config_edit(&mixed_edit).await.unwrap(),
+        HotConfigEditOutcome::BlockedByPending
+    ));
+    assert_eq!(rt.config.saved_revision(), mixed_edit.revision);
+    assert_eq!(rt.current_config_snapshot().as_ref(), Some(&running));
+
     let changed_order = json!(["restore-dns", "resource-dns", "condition-dns"]);
     let remaining_exceptions = json!([added_exception]);
     for (key, value, phase, name, expected) in [
@@ -9072,6 +9090,30 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
         ));
     }
+    let edit = prepare("dnsConfig", dns_timeout.clone(), None);
+    let HotConfigEditOutcome::Saved {
+        runtime_apply: Some(receipt),
+        ..
+    } = rt.apply_hot_config_edit(&edit).await.unwrap()
+    else {
+        panic!("DNS timeout must hot apply over a pending port change");
+    };
+    assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+    assert_eq!(receipt.core_state, Some("committed"));
+    assert_eq!(rt.config.current().unwrap(), edit.candidate);
+    let mut live = edit.candidate;
+    live["mixedPort"] = json!(mixed);
+    assert_eq!(rt.current_config_snapshot().unwrap(), live);
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(rt.core_generation(), generation);
+    assert_eq!(
+        controlled_stream_echo(&mut held, "dns-timeout").await,
+        flow_owner
+    );
+    assert!(matches!(
+        rt.pending_changes().config_changes.as_slice(),
+        [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
+    ));
     assert!(!rt.revert_saved_proxy_settings(&old_revert, |_| {}).await);
     assert_eq!(
         rt.confirm_runtime_impact_choice(choice.impact_confirmation.unwrap())
@@ -9091,6 +9133,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let port_revert = rt.pending_changes().saved_settings_revert_token.unwrap();
     assert!(rt.revert_saved_proxy_settings(&port_revert, |_| {}).await);
     let reverted = rt.config.current().unwrap();
+    assert_eq!(reverted["dnsConfig"], dns_timeout);
     assert_eq!(reverted["dnsRuleOrder"], changed_order);
     assert_eq!(reverted["dnsRules"], edited_rules);
     assert_eq!(reverted["fakeIpFilterList"], remaining_exceptions);
@@ -9104,10 +9147,36 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         controlled_stream_echo(&mut held, "revert-port").await,
         flow_owner
     );
+    assert!(matches!(
+        lookup_result("timeout-after.example.invalid").await,
+        Err(polaris_singbox_grpc::RuntimeConfigError::Call(
+            polaris_singbox_grpc::ClientError::Status(status)
+        )) if status.message() == "DNS lookup failed"
+    ));
 
     let mut pending = before_revert;
     pending["mixedPort"] = json!(next_mixed);
     rt.config.save_full(&pending).unwrap();
+    let reset = prepare("dnsConfig", running["dnsConfig"].clone(), None);
+    let HotConfigEditOutcome::Saved {
+        runtime_apply: Some(receipt),
+        ..
+    } = rt.apply_hot_config_edit(&reset).await.unwrap()
+    else {
+        panic!("clearing DNS timeout must hot apply over a pending port change");
+    };
+    assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+    assert_eq!(rt.config.current().unwrap(), reset.candidate);
+    assert_eq!(
+        rt.current_config_snapshot().unwrap()["dnsConfig"],
+        running["dnsConfig"]
+    );
+    assert_eq!(rt.current_config_snapshot().unwrap()["mixedPort"], mixed);
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(
+        lookup("timeout-reset.example.invalid").await,
+        ["192.0.2.42"]
+    );
 
     let categories = [BackupCategory::DnsRules, BackupCategory::DnsResources];
     let save = |backup| {
