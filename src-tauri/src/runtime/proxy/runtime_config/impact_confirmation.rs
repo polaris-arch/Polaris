@@ -1,6 +1,6 @@
 use super::{
-    identity_equal, paired_runtime_capabilities, with_listener_ports, PendingOperation,
-    ProxyRuntime, RuntimeApplyResult,
+    daemon, identity_equal, paired_runtime_capabilities, rule_source_impact, with_listener_ports,
+    PendingOperation, ProxyRuntime, RuntimeApplyResult,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -33,6 +33,14 @@ pub(super) struct PreparedImpactChoice {
 impl PreparedImpactChoice {
     pub(super) fn only_changes_proxy_listener_ports(&self) -> bool {
         let candidate = &self.pending.candidate;
+        // Core can include a rule consumer replacement when replanning the
+        // same sources. Only the listener handoff may require reconnection here.
+        let mut other_impacts = self
+            .pending
+            .plan
+            .impacts
+            .iter()
+            .filter(|impact| !rule_source_impact(impact));
         candidate != &self.running
             && candidate == &self.pending.desired
             && with_listener_ports(&self.running, candidate).as_ref() == Some(candidate)
@@ -42,11 +50,12 @@ impl PreparedImpactChoice {
                 .as_ref()
                 .is_some_and(|plan| plan.effects.is_empty())
             && matches!(
-                self.pending.plan.impacts.as_slice(),
-                [impact] if impact.effective_path == "inbounds"
-                    && impact.update_class == super::daemon::RuntimeUpdateClass::LocalReplace as i32
+                other_impacts.next(),
+                Some(impact) if impact.effective_path == "inbounds"
+                    && impact.update_class == daemon::RuntimeUpdateClass::LocalReplace as i32
                     && impact.reconnect_required
             )
+            && other_impacts.next().is_none()
     }
 }
 

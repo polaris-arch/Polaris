@@ -103,6 +103,31 @@ fn rule_source_reconcile_can_pass_only_a_listener_port_preview_without_host_effe
     assert!(!choice.only_changes_proxy_listener_ports());
     choice.pending.plan.impacts[0].effective_path = "inbounds".into();
 
+    for path in ["route", "route.rule_set", "dns"] {
+        choice.pending.plan.impacts.push(daemon::RuntimeImpact {
+            effective_path: path.into(),
+            update_class: daemon::RuntimeUpdateClass::LocalReplace as i32,
+            ..Default::default()
+        });
+        assert!(choice.only_changes_proxy_listener_ports());
+
+        choice.pending.plan.impacts[1].reconnect_required = true;
+        assert!(!choice.only_changes_proxy_listener_ports());
+        choice.pending.plan.impacts[1].reconnect_required = false;
+        choice.pending.plan.impacts[1].update_class =
+            daemon::RuntimeUpdateClass::RestartRequired as i32;
+        assert!(!choice.only_changes_proxy_listener_ports());
+        choice.pending.plan.impacts.pop();
+    }
+
+    choice.pending.plan.impacts.push(daemon::RuntimeImpact {
+        effective_path: "services".into(),
+        update_class: daemon::RuntimeUpdateClass::LocalReplace as i32,
+        ..Default::default()
+    });
+    assert!(!choice.only_changes_proxy_listener_ports());
+    choice.pending.plan.impacts.pop();
+
     choice.pending.desired["logLevel"] = json!("debug");
     assert!(!choice.only_changes_proxy_listener_ports());
     choice.pending.desired = choice.pending.candidate.clone();

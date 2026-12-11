@@ -1330,14 +1330,16 @@ impl RejectedRuleSource {
     }
 }
 
+fn rule_source_impact(impact: &daemon::RuntimeImpact) -> bool {
+    matches!(
+        impact.effective_path.as_str(),
+        "route" | "route.rule_set" | "dns"
+    ) && !impact.reconnect_required
+        && impact.update_class != daemon::RuntimeUpdateClass::RestartRequired as i32
+}
+
 fn rule_source_impacts_only(plan: &daemon::RuntimeConfigPlan) -> bool {
-    plan.impacts.iter().all(|impact| {
-        matches!(
-            impact.effective_path.as_str(),
-            "route" | "route.rule_set" | "dns"
-        ) && !impact.reconnect_required
-            && impact.update_class != daemon::RuntimeUpdateClass::RestartRequired as i32
-    })
+    plan.impacts.iter().all(rule_source_impact)
 }
 
 impl RuntimeConfigBaseline {
