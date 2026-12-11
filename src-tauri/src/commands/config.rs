@@ -1380,6 +1380,26 @@ pub(crate) struct BackupImportSaved {
     pub unavailable_interface_bindings: usize,
 }
 
+impl BackupImportSaved {
+    pub(crate) fn is_desktop_dns_restore(
+        &self,
+        selected: &[BackupCategory],
+        current_platform: &str,
+    ) -> bool {
+        let is_dns = |category: &BackupCategory| {
+            matches!(
+                category,
+                BackupCategory::DnsRules | BackupCategory::DnsResources
+            )
+        };
+        matches!(current_platform, "linux" | "darwin" | "win32")
+            && selected.iter().any(is_dns)
+            && selected
+                .iter()
+                .all(|category| is_dns(category) || self.skipped.contains(category))
+    }
+}
+
 pub(crate) fn backup_import_save_core(
     config: &ConfigManager,
     backup: &Value,
@@ -2751,6 +2771,7 @@ pub(crate) fn broadcast_saved_edit(
     previous: Value,
     candidate: &Value,
     revision: u64,
+    scope: crate::runtime::proxy::runtime_config::SavedEditScope,
 ) {
     let proxy = state.proxy.clone();
     let owner = StagedSaveOwner::capture(&proxy, revision);
@@ -2762,6 +2783,7 @@ pub(crate) fn broadcast_saved_edit(
             previous,
             candidate,
             owner,
+            scope,
             |current| apply_process_config_projections(&app, current),
         ))
         .await;

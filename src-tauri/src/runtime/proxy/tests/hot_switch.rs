@@ -8713,7 +8713,7 @@ async fn cancelled_publication_save_only_repairs_r_without_applying_saved_d() {
 }
 #[tokio::test]
 async fn scoped_save_keeps_earlier_external_matcher_pending_after_unrelated_edits() {
-    use crate::runtime::proxy::runtime_config::StagedSaveOwner;
+    use crate::runtime::proxy::runtime_config::{SavedEditScope, StagedSaveOwner};
     use serde_json::json;
 
     let (rt, _dir, running, saved_matcher, api) = rule_debt_fixture(false);
@@ -8736,7 +8736,13 @@ async fn scoped_save_keeps_earlier_external_matcher_pending_after_unrelated_edit
             }
         ));
         assert!(rt
-            .apply_saved_edit_if_current(previous, candidate.clone(), owner, |_| {})
+            .apply_saved_edit_if_current(
+                previous,
+                candidate.clone(),
+                owner,
+                SavedEditScope::Exact,
+                |_| {}
+            )
             .await
             .is_none());
         assert_eq!(rt.current_config_snapshot().as_ref(), Some(&running));
@@ -8745,6 +8751,134 @@ async fn scoped_save_keeps_earlier_external_matcher_pending_after_unrelated_edit
         previous = candidate;
     }
     assert_eq!(api.reads.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+#[ignore = "requires the paired desktop Core via POLARIS_SINGBOX_PATH"]
+async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent() {
+    use crate::commands::config::backup_import_save_core;
+    use crate::runtime::proxy::runtime_config::{SavedEditScope, StagedSaveOwner};
+    use polaris_store::backup::BackupCategory;
+    use serde_json::json;
+
+    let _serial = lock_real_core_tests().await;
+    let (rt, _dir, _core, _cleanup) = real_core_runtime();
+    let dns_policy = |suffix| {
+        json!({
+            "dnsRules": [{
+                "id":"restore-dns", "type":"domain", "values":["restore-dns.example.invalid"],
+                "action":"direct", "enabled":true,
+                "effects":{"dns":{"action":{"type":"predefined", "answer":[
+                    format!("restore-dns.example.invalid. 0 IN A 192.0.2.{suffix}")
+                ]}}}
+            }],
+            "dnsRuleOrder": ["restore-dns"],
+        })
+    };
+    let mixed = free_port();
+    let next_mixed = free_port();
+    let mut initial = polaris_store::default_config();
+    initial["proxyModeType"] = json!("manual");
+    initial["proxyMode"] = json!("smart");
+    initial["mixedPort"] = json!(mixed);
+    initial["dnsRules"] = dns_policy(21)["dnsRules"].clone();
+    initial["dnsRuleOrder"] = dns_policy(21)["dnsRuleOrder"].clone();
+    rt.config.save_full(&initial).unwrap();
+    let running = rt.config.current().unwrap();
+    let started = rt.start(running.clone()).await.unwrap();
+    let generation = rt.core_generation();
+    let dns_answer = || async {
+        rt.runtime_management_client(generation)
+            .await
+            .unwrap()
+            .lookup_public_dns("restore-dns.example.invalid", Duration::from_secs(2))
+            .await
+            .unwrap()
+            .addresses
+    };
+    assert_eq!(dns_answer().await, ["192.0.2.21"]);
+
+    let mut pending = running.clone();
+    pending["mixedPort"] = json!(next_mixed);
+    rt.config.save_full(&pending).unwrap();
+    let categories = [BackupCategory::DnsRules, BackupCategory::DnsResources];
+    let save = |backup| {
+        backup_import_save_core(
+            &rt.config,
+            &dns_policy(backup),
+            &categories,
+            None,
+            "linux",
+            None,
+        )
+        .unwrap()
+    };
+    let saved = save(22);
+    assert!(saved.is_desktop_dns_restore(&categories, "linux"));
+    let (desired, revision) = rt
+        .config
+        .load_full_if_saved_revision(saved.revision)
+        .unwrap()
+        .unwrap();
+    let receipt = rt
+        .apply_saved_edit_if_current(
+            saved.previous,
+            desired.clone(),
+            StagedSaveOwner::capture(&rt, revision),
+            SavedEditScope::DnsRestore,
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.status, "hotApplied");
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(rt.core_generation(), generation);
+    assert_eq!(rt.config.current().unwrap()["mixedPort"], next_mixed);
+    assert_eq!(rt.current_config_snapshot().unwrap()["mixedPort"], mixed);
+    assert_eq!(dns_answer().await, ["192.0.2.22"]);
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", mixed))
+        .await
+        .is_ok());
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", next_mixed))
+        .await
+        .is_err());
+
+    let pending = rt.pending_changes();
+    assert!(pending.pending_apply);
+    assert!(
+        rt.revert_saved_proxy_settings(&pending.saved_settings_revert_token.unwrap(), |_| {})
+            .await
+    );
+    let mut reverted = desired;
+    reverted["mixedPort"] = json!(mixed);
+    assert_eq!(rt.config.current().unwrap(), reverted);
+    assert_eq!(dns_answer().await, ["192.0.2.22"]);
+    assert!(!rt.pending_changes().pending_apply);
+
+    // A previously saved hot-capable edit must not publish with the DNS restore.
+    reverted["logLevel"] = json!("debug");
+    rt.config.save_full(&reverted).unwrap();
+    let saved = save(21);
+    let (desired, revision) = rt
+        .config
+        .load_full_if_saved_revision(saved.revision)
+        .unwrap()
+        .unwrap();
+    assert_eq!(desired["logLevel"], "debug");
+    assert!(rt
+        .apply_saved_edit_if_current(
+            saved.previous,
+            desired,
+            StagedSaveOwner::capture(&rt, revision),
+            SavedEditScope::DnsRestore,
+            |_| {},
+        )
+        .await
+        .is_none());
+    assert_ne!(rt.current_config_snapshot().unwrap()["logLevel"], "debug");
+    assert_eq!(dns_answer().await, ["192.0.2.22"]);
+    assert!(rt.pending_changes().pending_apply);
+    rt.stop().await.unwrap();
 }
 
 #[tokio::test]

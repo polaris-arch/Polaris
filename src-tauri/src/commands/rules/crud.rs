@@ -7,6 +7,7 @@ use crate::commands::rules::new_uuid;
 use crate::response::ok_void;
 use crate::response::ApiResponse;
 use crate::runtime::config::Decision;
+use crate::runtime::proxy::runtime_config::SavedEditScope;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::rule::Rule;
 use polaris_config_engine::user_config::rule_validate::validate_rule_for_platform;
@@ -38,7 +39,14 @@ fn persist_rule_edit<R>(
             })?;
     if let Some(candidate) = &saved {
         if let Some(previous) = previous {
-            broadcast_saved_edit(app, state, previous, candidate, revision);
+            broadcast_saved_edit(
+                app,
+                state,
+                previous,
+                candidate,
+                revision,
+                SavedEditScope::Exact,
+            );
         } else {
             broadcast_config_changed(app, candidate);
         }

@@ -667,14 +667,22 @@ pub async fn backup_import_apply(
     use crate::commands::config::{
         broadcast_config_changed, broadcast_saved_edit, emit_config_changed_signal,
     };
+    use crate::runtime::proxy::runtime_config::SavedEditScope;
     let proxy = state.proxy();
     let broadcast_cfg = match state.config().load_full_if_saved_revision(saved.revision) {
         Ok(Some((config, revision))) => {
+            let dns_restore = saved.is_desktop_dns_restore(&selected, platform);
             if proxy.has_paired_runtime_graph()
-                && (saved.restored_traffic_rules
+                && (dns_restore
+                    || saved.restored_traffic_rules
                     || proxy.has_saved_external_rule_debt(&saved.previous))
             {
-                broadcast_saved_edit(&app, &state, saved.previous, &config, revision);
+                let scope = if dns_restore {
+                    SavedEditScope::DnsRestore
+                } else {
+                    SavedEditScope::Exact
+                };
+                broadcast_saved_edit(&app, &state, saved.previous, &config, revision, scope);
             } else {
                 broadcast_config_changed(&app, &config);
             }

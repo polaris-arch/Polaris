@@ -2152,10 +2152,16 @@ impl StagedSaveOwner {
 }
 
 #[derive(Clone, Copy)]
+pub(crate) enum SavedEditScope {
+    Exact,
+    DnsRestore,
+}
+
+#[derive(Clone, Copy)]
 enum StagedSavePolicy {
     Rebuild,
     HotOnly,
-    ExactRevision,
+    ExactRevision(SavedEditScope),
 }
 
 pub(crate) enum HotConfigEditOutcome {
@@ -3761,6 +3767,7 @@ impl ProxyRuntime {
         previous: Value,
         candidate: Value,
         owner: StagedSaveOwner,
+        scope: SavedEditScope,
         on_current: F,
     ) -> Option<RuntimeApplyResult>
     where
@@ -3770,7 +3777,7 @@ impl ProxyRuntime {
             previous,
             candidate,
             owner,
-            StagedSavePolicy::ExactRevision,
+            StagedSavePolicy::ExactRevision(scope),
             on_current,
         )
         .await
@@ -3804,6 +3811,7 @@ impl ProxyRuntime {
         on_current(&candidate);
         let lifecycle_blocked = self.save_blocked_by_lifecycle();
         let auto_rebuild = matches!(policy, StagedSavePolicy::Rebuild);
+        let exact = matches!(policy, StagedSavePolicy::ExactRevision(_));
         if previous == candidate
             || self.provider_exited()
             || !self.selector_operation_is_current(owner.generation, owner.intent)
@@ -3821,26 +3829,38 @@ impl ProxyRuntime {
                 .current_config
                 .read()
                 .is_ok_and(|config| config.is_some())
-            || self.pending_changes_against(Some(&previous)).pending_apply
             || !self
                 .runtime_config_apply
                 .lock()
                 .is_ok_and(|state| state.pending.is_none())
         {
-            if lifecycle_blocked && !matches!(policy, StagedSavePolicy::ExactRevision) {
+            if lifecycle_blocked && !exact {
                 self.defer_blocked_save(previous, auto_rebuild);
             }
             self.push_pending_changes();
             return None;
         }
-        if matches!(policy, StagedSavePolicy::ExactRevision)
-            && !self.pending_changes_against(Some(&candidate)).pending_apply
+        let runtime_candidate = match policy {
+            StagedSavePolicy::ExactRevision(SavedEditScope::DnsRestore) => {
+                self.dns_restore_runtime_candidate(&previous, &candidate)
+            }
+            _ if self.pending_changes_against(Some(&previous)).pending_apply => None,
+            _ => Some(candidate.clone()),
+        };
+        let Some(runtime_candidate) = runtime_candidate else {
+            self.push_pending_changes();
+            return None;
+        };
+        if exact
+            && !self
+                .pending_changes_against(Some(&runtime_candidate))
+                .pending_apply
         {
             self.push_pending_changes();
             return None;
         }
         let mut result = Box::pin(self.apply_runtime_candidate_with_policy(
-            candidate.clone(),
+            runtime_candidate,
             Some(&candidate),
             Some(owner),
             true,
@@ -3871,6 +3891,45 @@ impl ProxyRuntime {
         // desired/selector intent. Stale success does not become a success toast.
         self.retain_staged_save_recovery_receipt(owner, &mut result)
             .then_some(result)
+    }
+
+    /// A DNS-only restore may leave previously saved listener ports in D.
+    /// The graph is planned from R plus this restore's DNS changes and their
+    /// dependencies. Every other kind of older runtime debt still blocks Save.
+    fn dns_restore_runtime_candidate(&self, previous: &Value, saved: &Value) -> Option<Value> {
+        let mut running = self.current_config_snapshot()?;
+        let mut prior_without_ports = previous.clone();
+        for key in PROXY_LISTENER_PORT_FIELDS
+            .into_iter()
+            .chain(["controlPort"])
+        {
+            restore_value(prior_without_ports.as_object_mut()?, key, running.get(key));
+        }
+        if self
+            .pending_changes_against(Some(&prior_without_ports))
+            .pending_apply
+        {
+            return None;
+        }
+
+        // The backup selector includes DNS resources and shared rule dependencies.
+        // Read values from D itself to retain local resource metadata.
+        use polaris_store::backup::{pick_categories, BackupCategory};
+        let categories = [BackupCategory::DnsRules];
+        let before = pick_categories(previous, &categories);
+        let after = pick_categories(saved, &categories);
+        let before = before.as_object()?;
+        let after = after.as_object()?;
+        let candidate = running.as_object_mut()?;
+        for key in before
+            .keys()
+            .chain(after.keys().filter(|key| !before.contains_key(*key)))
+        {
+            if previous.get(key) != saved.get(key) {
+                restore_value(candidate, key, saved.get(key));
+            }
+        }
+        Some(running)
     }
 
     fn save_blocked_by_lifecycle(&self) -> bool {
@@ -9515,6 +9574,8 @@ pub(super) fn user_config_for_runtime_comparison(
     Ok(config)
 }
 
+const PROXY_LISTENER_PORT_FIELDS: [&str; 2] = ["mixedPort", "httpPort"];
+
 /// Preview of changed host/service controls, not mere TUN/cache presence.
 /// Core changes still use Kernel Plan; host DNS needs application-managed restart.
 pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Platform) -> bool {
@@ -9545,7 +9606,7 @@ pub(super) fn structural_runtime_change(old: &Value, new: &Value, platform: Plat
     takeover_changed
         || old.get("allowLan").filter(non_default_lan)
             != new.get("allowLan").filter(non_default_lan)
-        || ["mixedPort", "httpPort"]
+        || PROXY_LISTENER_PORT_FIELDS
             .iter()
             .any(|key| old.get(*key) != new.get(*key))
         || (dashboard_enabled(old) != dashboard_enabled(new)

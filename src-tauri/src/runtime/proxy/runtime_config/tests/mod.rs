@@ -1044,7 +1044,7 @@ async fn scoped_save_behind_a_queued_rebuild_leaves_later_manual_save_pending() 
     assert_eq!(rebuild.status, "applied");
     let (restored, owner) = save_log_level(&rt, &candidate);
     assert!(rt
-        .apply_saved_edit_if_current(candidate, restored, owner, |_| {})
+        .apply_saved_edit_if_current(candidate, restored, owner, SavedEditScope::Exact, |_| {})
         .await
         .is_none());
     assert!(rt
