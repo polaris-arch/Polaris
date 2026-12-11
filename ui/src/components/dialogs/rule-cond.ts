@@ -59,22 +59,23 @@ export function setCondTypeAt(conds: readonly Cond[], i: number, tp: RuleType): 
   return conds.map((c, idx) => (idx === i && c.t !== tp ? { t: tp, v: '' } : c));
 }
 
-/** 该条件当前已选中的值（小写归一 —— geo 标签大小写不敏感、Windows 进程名亦然）。 */
-export function selectedValueSet(v: string): Set<string> {
-  return new Set(splitVals(v).map((s) => s.toLowerCase()));
+/** 进程名按 Core 的精确匹配保留大小写，其余候选沿用小写身份。 */
+export function ruleValueKey(type: RuleType, value: string): string {
+  return type === 'processName' ? value.trim() : value.toLowerCase();
 }
 
-/**
- * 勾选 / 取消一个候选值。取消按**小写**比对（勾选态就是这么算的，两处必须同口径，否则会出现
- * 「显示为勾上、点一下取消不掉」）；追加保留原样大小写。
- */
+export function selectedValueSet({ t, v }: Cond): Set<string> {
+  return new Set(splitVals(v).map((value) => ruleValueKey(t, value)));
+}
+
+/** 勾选和取消使用相同的候选身份，追加保留原样大小写。 */
 export function toggleCondValueAt(conds: readonly Cond[], i: number, value: string): Cond[] {
-  const lv = value.toLowerCase();
   return conds.map((c, idx) => {
     if (idx !== i) return c;
+    const key = ruleValueKey(c.t, value);
     const cur = splitVals(c.v);
-    const next = cur.some((x) => x.toLowerCase() === lv)
-      ? cur.filter((x) => x.toLowerCase() !== lv)
+    const next = cur.some((x) => ruleValueKey(c.t, x) === key)
+      ? cur.filter((x) => ruleValueKey(c.t, x) !== key)
       : [...cur, value];
     return { ...c, v: next.join(', ') };
   });
@@ -181,8 +182,10 @@ export function processPoolOptions(
     const value = wantPath ? p.path : p.name;
     // fail-closed 同上。真实命中：Linux 内核线程名含 `/`（`kworker/0:1`），过不了
     // `validateRuleValue('processName', …)` 的「不含路径分隔符」判据。
-    if (!value || seen.has(value.toLowerCase()) || !validateRuleValue(type, value)) continue;
-    seen.add(value.toLowerCase());
+    if (!value || !validateRuleValue(type, value)) continue;
+    const key = ruleValueKey(type, value);
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push({ value, label: p.name, hint: p.path, search: corpus({ name: p.name, path: p.path }, src.searchFields) });
   }
   return out;
@@ -198,17 +201,18 @@ export function processPoolOptions(
  * 那一侧由 `rule-cond.test.ts` 的接线门守。
  *
  * 「内置优先」只对 geo 池成立；进程池的项 `group` 恒 undefined ⇒ 该级恒相等，自动退化成
- * 「已选 > 名称」。故一个函数覆盖两个池，不按 `pool` 分叉、更不点名类型。
+ * 「已选 > 名称」。两个池共用排序，已选状态沿用各类型的候选身份。
  *
  * 注：候选池里的项**全部是本地已有 / 当前在跑的**（源为 `api.ruleResources.list()` /
  * `api.system.listProcesses()`）⇒「已下载」在这里不是区分维度，`builtin`/`external` 才是。
  * 陈先生说的「已下载优先」在**资源库**那边才是真维度。
  */
 export function sortRuleValueOptions(
+  type: RuleType,
   options: readonly RuleValueOption[],
   selected: ReadonlySet<string>
 ): RuleValueOption[] {
-  const selRank = (o: RuleValueOption) => (selected.has(o.value.toLowerCase()) ? 0 : 1);
+  const selRank = (o: RuleValueOption) => (selected.has(ruleValueKey(type, o.value)) ? 0 : 1);
   const grpRank = (o: RuleValueOption) => (o.group === 'external' ? 1 : 0);
   // Array#sort 自 ES2019 起保证稳定 ⇒ 三级键全相等时保持投影顺序，不需要再挂一个下标兜底。
   return options.slice().sort((a, b) => {
@@ -229,22 +233,21 @@ export function sortRuleValueOptions(
  * 是「无法修改」。这同时修掉一个既有盲区：改动前勾选区只映射候选池，引用了未下载 tag 的值
  * 在勾选区**根本不出现**，用户只能靠文本框看见它们。
  *
- * 比对按小写（与 `selectedValueSet` / `toggleCondValueAt` 同口径，三处必须同口径，否则会出现
- * 「显示为池外、点一下取消不掉」）；输出保留原样大小写，点掉时才能与文本里那份对上。
+ * 比对与 `selectedValueSet` / `toggleCondValueAt` 共用候选身份，输出保留原样大小写。
  */
 export function offPoolSelectedOptions(
-  value: string,
+  { t, v }: Cond,
   pool: readonly RuleValueOption[],
   hint: string
 ): RuleValueOption[] {
-  const inPool = new Set(pool.map((o) => o.value.toLowerCase()));
+  const inPool = new Set(pool.map((o) => ruleValueKey(t, o.value)));
   const out: RuleValueOption[] = [];
   const seen = new Set<string>();
-  for (const v of splitVals(value)) {
-    const lv = v.toLowerCase();
-    if (inPool.has(lv) || seen.has(lv)) continue;
-    seen.add(lv);
-    out.push({ value: v, label: v, hint, offPool: true, search: [lv] });
+  for (const value of splitVals(v)) {
+    const key = ruleValueKey(t, value);
+    if (inPool.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ value, label: value, hint, offPool: true, search: [value.toLowerCase()] });
   }
   return out;
 }

@@ -16,7 +16,7 @@ import {
   validateRuleValue,
   type RuleSubject,
 } from '@/domain/rules';
-import { matchConditionValues } from './rule-cond';
+import { matchConditionValues, ruleValueKey } from './rule-cond';
 
 const PATTERN_DOMAIN_TYPES: ReadonlySet<RuleType> = new Set(['domainRegex']);
 const DOMAIN_LITERAL_TYPES: readonly RuleType[] = RULE_TYPE_IDS.filter(
@@ -58,18 +58,12 @@ export interface RuleAppendTarget {
   readonly search: readonly string[];
 }
 
-const lower = (value: string): string => value.trim().toLowerCase();
-
 /** A bare IP and its full-host CIDR denote the same destination, not a covering subnet. */
 function containsAppendValue(values: readonly string[], type: RuleType, value: string): boolean {
-  if (type === 'processName') {
-    const name = value.trim();
-    return values.some((item) => item.trim() === name);
-  }
-  const normalized = lower(value);
+  const normalized = ruleValueKey(type, value.trim());
   const identity = type === 'ipCidr' ? ipCidrIdentity(value) : undefined;
   const host = identity && /^(v4:.*\/32|v6:.*\/128)$/.test(identity) ? identity : undefined;
-  return values.some((item) => lower(item) === normalized
+  return values.some((item) => ruleValueKey(type, item.trim()) === normalized
     || (host !== undefined && ipCidrIdentity(item) === host));
 }
 

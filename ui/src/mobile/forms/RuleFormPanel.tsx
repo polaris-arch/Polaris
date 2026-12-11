@@ -73,6 +73,7 @@ import type { CselGroup } from '@/components/dialogs/csel-logic';
 import {
   matchRuleValueOptions,
   offPoolSelectedOptions,
+  ruleValueKey,
   selectedValueSet,
   setCondTypeAt,
   formatConditionValues,
@@ -959,7 +960,8 @@ function CondEditor({
   /** `free` 类型没有候选面 ⇒ `all` 恒 `null`，右侧一个控件都不渲染（同桌面）。 */
   const all = supported && src.kind === 'pool' ? (pools.poolOptions.get(cond.t) ?? []) : null;
   const matched = all ? matchRuleValueOptions(all, query) : null;
-  const selected = selectedValueSet(cond.v);
+  const selected = selectedValueSet(cond);
+  const isSelected = (value: string) => selected.has(ruleValueKey(cond.t, value));
   const groupByOrigin = all !== null && src.kind === 'pool' && src.groupBy === 'origin';
   const group = groupByOrigin ? requestedGroup : 'all';
   /* 加载中一律不判「池外已选」：那一刻池是空的，会把**每一个**已选值都标成「本地没有」。 */
@@ -968,14 +970,14 @@ function CondEditor({
     : src.kind === 'pool' && src.pool === 'process'
       ? 'rules.candidateNotRunning'
       : 'rules.candidateNotLocal';
-  const offPool = all && !poolLoading ? offPoolSelectedOptions(cond.v, all, t(offHint)) : null;
+  const offPool = all && !poolLoading ? offPoolSelectedOptions(cond, all, t(offHint)) : null;
   const grouped =
     matched && group !== 'all'
       ? matched.filter((o) => o.group === group)
       : matched;
   const poolShown = grouped
     ? onlySel
-      ? grouped.filter((o) => selected.has(o.value.toLowerCase()))
+      ? grouped.filter((o) => isSelected(o.value))
       : grouped
     : null;
   // Entries without a known source stay visible in All, not in either source filter.
@@ -1041,7 +1043,7 @@ function CondEditor({
                     type="button"
                     className="mr-sel-opt m-rule-candidate-chip"
                     role="option"
-                    aria-selected={selected.has(option.value.toLowerCase())}
+                    aria-selected={isSelected(option.value)}
                     data-off-pool={option.offPool || undefined}
                     aria-description={!option.offPool ? option.hint : undefined}
                     onClick={() => onToggleValue(option.value)}

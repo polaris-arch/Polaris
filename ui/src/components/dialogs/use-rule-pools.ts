@@ -123,7 +123,7 @@ export function useRulePools(conds: readonly Cond[], t: TFunction) {
    */
   const [poolSnap, setPoolSnap] = useState<Partial<Record<RuleType, ReadonlySet<string>>>>(
     () =>
-      Object.fromEntries(conds.map((c) => [c.t, selectedValueSet(c.v)])) as Partial<
+      Object.fromEntries(conds.map((c) => [c.t, selectedValueSet(c)])) as Partial<
         Record<RuleType, ReadonlySet<string>>
       >,
   );
@@ -144,7 +144,7 @@ export function useRulePools(conds: readonly Cond[], t: TFunction) {
           : processPoolOptions(tp, procPool.items ?? []);
       /* 排序键取**快照**，不取实时勾选态 —— 依赖数组里因此没有 `conds`，只有 `poolSnap`
          （它一轮编辑里只在切类型时变一次）。这是本设计最容易退化的一处。 */
-      m.set(tp, sortRuleValueOptions(raw, poolSnap[tp] ?? EMPTY_SNAP));
+      m.set(tp, sortRuleValueOptions(tp, raw, poolSnap[tp] ?? EMPTY_SNAP));
     }
     return m;
   }, [poolTypesKey, geoPool.items, procPool.items, poolSnap]);

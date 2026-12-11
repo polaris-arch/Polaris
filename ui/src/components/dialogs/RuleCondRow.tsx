@@ -20,6 +20,7 @@ import type { GroupFilter } from './use-rule-pools';
 import {
   matchRuleValueOptions,
   offPoolSelectedOptions,
+  ruleValueKey,
   selectedValueSet,
   type RuleValueOption,
 } from './rule-cond';
@@ -38,7 +39,7 @@ function RuleValuePick({
   options,
   batch,
   resetKey,
-  selected,
+  isSelected,
   onToggle,
   emptyText,
   moreText,
@@ -49,7 +50,7 @@ function RuleValuePick({
   batch: boolean;
   /** 结果集身份（检索词 + 分组）—— 一变即回首批。 */
   resetKey: string;
-  selected: ReadonlySet<string>;
+  isSelected: (value: string) => boolean;
   onToggle: (value: string) => void;
   emptyText: string;
   moreText: (shown: number, total: number) => string;
@@ -64,7 +65,7 @@ function RuleValuePick({
       ) : (
         <>
           {shown.map((o) => {
-            const on = selected.has(o.value.toLowerCase());
+            const on = isSelected(o.value);
             return (
               <button
                 key={o.value}
@@ -191,7 +192,8 @@ export function CondRow({
   const matched = all ? matchRuleValueOptions(all, query) : null;
   const groupByOrigin = src.kind === 'pool' && src.groupBy === 'origin';
   const group = groupByOrigin ? requestedGroup : 'all';
-  const selected = selectedValueSet(c.v);
+  const selected = selectedValueSet(c);
+  const isSelected = (value: string) => selected.has(ruleValueKey(c.t, value));
   const onlySel = poolOnlySel[c.t] === true;
   const poolLoading = src.kind === 'pool' && poolPhase(src.pool).loading;
   const poolFailed = src.kind === 'pool' && poolPhase(src.pool).failed;
@@ -212,13 +214,13 @@ export function CondRow({
     : src.kind === 'pool' && src.pool === 'process'
       ? t('rules.candidateNotRunning')
       : t('rules.candidateNotLocal');
-  const offPool = all && !poolLoading ? offPoolSelectedOptions(c.v, all, offHint) : null;
+  const offPool = all && !poolLoading ? offPoolSelectedOptions(c, all, offHint) : null;
   const grouped =
     matched && group !== 'all'
       ? matched.filter((o) => o.group === group)
       : matched;
   const poolShown =
-    grouped && onlySel ? grouped.filter((o) => selected.has(o.value.toLowerCase())) : grouped;
+    grouped && onlySel ? grouped.filter((o) => isSelected(o.value)) : grouped;
   // Entries without a known source stay visible in All, not in either source filter.
   const shownOpts = group === 'all' && offPool && poolShown
     ? [...matchRuleValueOptions(offPool, query), ...poolShown]
@@ -312,7 +314,7 @@ export function CondRow({
               options={shownOpts}
               batch={src.kind === 'pool' && src.scale === 'large'}
               resetKey={`${query}|${group}|${onlySel}`}
-              selected={selected}
+              isSelected={isSelected}
               onToggle={(v) => toggleCondValue(i, v)}
               emptyText={emptyText}
               moreText={(shown, total) =>

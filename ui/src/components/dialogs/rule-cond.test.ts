@@ -56,7 +56,7 @@ describe('类型切换：一律清空（脏数据在结构上消掉，不是靠�
     const before: Cond[] = [{ t: 'ruleSet', v: 'res:builtin:geosite-cn, res:geosite-youtube' }];
     const after = setCondTypeAt(before, 0, 'geosite');
     expect(after[0].v).toBe('');
-    expect(selectedValueSet(after[0].v).size).toBe(0);
+    expect(selectedValueSet(after[0]).size).toBe(0);
   });
 
   it('`domainRegex` 永不接受任何「带过来的」值（`.` 从字面点变通配的转义陷阱）', () => {
@@ -106,14 +106,14 @@ describe('勾选与手填共用同一份值（结构上不可能失同步）', (
   });
 
   it('取消与勾选态同口径（都按小写比）—— 否则会出现「显示为勾上、点一下取消不掉」', () => {
-    // 变异靶：把 toggle 的比较改成大小写敏感 → 本条转红（selectedValueSet 恒小写）。
+    // Geo 标签沿用不区分大小写的比较。
     const conds = toggleCondValueAt([{ t: 'geosite', v: 'YouTube' }], 0, 'youtube');
     expect(conds[0].v).toBe('');
-    expect(selectedValueSet('YouTube').has('youtube')).toBe(true);
+    expect(selectedValueSet({ t: 'geosite', v: 'YouTube' }).has('youtube')).toBe(true);
   });
 
   it('手填进去的值同样算勾上（两个入口一份真值）', () => {
-    expect(selectedValueSet(' res:geosite-x ,\n res:geosite-y ')).toEqual(
+    expect(selectedValueSet({ t: 'ruleSet', v: ' res:geosite-x ,\n res:geosite-y ' })).toEqual(
       new Set(['res:geosite-x', 'res:geosite-y'])
     );
   });
@@ -145,6 +145,23 @@ describe('processPoolOptions —— proc-path 必须剔掉无 path 的进程', (
     const opts = processPoolOptions('processName', PROCS);
     expect(matchRuleValueOptions(opts, 'Applications').map((o) => o.value)).toEqual(['Telegram']);
     expect(matchRuleValueOptions(opts, 'CHROME').map((o) => o.value)).toEqual(['chrome.exe']);
+  });
+
+  it('同名的不同大小写可分别搜索、选中、取消，并保留到条件值', () => {
+    const options = processPoolOptions('processName', [
+      { name: 'a', count: 1 }, { name: 'A', count: 1 }, { name: 'a', count: 2 },
+    ]);
+    expect(matchRuleValueOptions(options, 'A').map((o) => o.value)).toEqual(['a', 'A']);
+    const draft: Cond = { t: 'processName', v: ' a ' };
+    const selected = selectedValueSet(draft);
+    expect(selected).toEqual(new Set(['a']));
+    expect(sortRuleValueOptions('processName', options, new Set(['A']))[0].value).toBe('A');
+    expect(offPoolSelectedOptions(draft, options.slice(1), 'h').map((o) => o.value)).toEqual(['a']);
+
+    const both = toggleCondValueAt([draft], 0, 'A');
+    expect(parseConditionValues('processName', both[0].v)).toEqual(['a', 'A']);
+    expect(toggleCondValueAt(both, 0, 'a')[0].v).toBe('A');
+    expect(toggleCondValueAt(both, 0, 'A')[0].v).toBe('a');
   });
 });
 
@@ -242,7 +259,7 @@ describe('候选排序：已选(快照) > 内置 > 名称，且排序键**是快
 
   it('三级键逐级生效（已选跨组顶到最前；同为已选/未选时内置在前；再同则名称）', () => {
     // 变异靶：删掉 `selRank` 那一级 → 本条转红（zeta 会掉到最后）。
-    expect(sortRuleValueOptions(GEO, new Set(['zeta'])).map((o) => o.value)).toEqual([
+    expect(sortRuleValueOptions('ruleSet', GEO, new Set(['zeta'])).map((o) => o.value)).toEqual([
       'zeta', // 已选（虽是 external、名称最末）
       'beta',
       'mike', // 内置组内按名称
@@ -251,7 +268,7 @@ describe('候选排序：已选(快照) > 内置 > 名称，且排序键**是快
   });
 
   it('「内置优先」那一级不得被名称吞掉（变异「只按名称排」即红）', () => {
-    expect(sortRuleValueOptions(GEO, new Set()).map((o) => o.value)).toEqual([
+    expect(sortRuleValueOptions('ruleSet', GEO, new Set()).map((o) => o.value)).toEqual([
       'beta',
       'mike',
       'alpha',
@@ -261,7 +278,7 @@ describe('候选排序：已选(快照) > 内置 > 名称，且排序键**是快
 
   it('进程池（无 group）自动退化成「已选 > 名称」，不需要按池分叉', () => {
     const procs = [opt('zsh'), opt('Chrome'), opt('ssh')];
-    expect(sortRuleValueOptions(procs, new Set(['zsh'])).map((o) => o.value)).toEqual([
+    expect(sortRuleValueOptions('processName', procs, new Set(['zsh'])).map((o) => o.value)).toEqual([
       'zsh',
       'Chrome',
       'ssh',
@@ -270,7 +287,7 @@ describe('候选排序：已选(快照) > 内置 > 名称，且排序键**是快
 
   it('比对按小写（候选写作 GeoSite-CN、快照里是小写 ⇒ 仍算已选）', () => {
     const list = [opt('aaa'), opt('GeoSite-CN')];
-    expect(sortRuleValueOptions(list, new Set(['geosite-cn']))[0].value).toBe('GeoSite-CN');
+    expect(sortRuleValueOptions('geosite', list, new Set(['geosite-cn']))[0].value).toBe('GeoSite-CN');
   });
 
   it('**核心**：排序只认传进来的那个集合 —— 「实时勾选态」与快照不同时，顺序跟快照走', () => {
@@ -279,7 +296,7 @@ describe('候选排序：已选(快照) > 内置 > 名称，且排序键**是快
     // 调用点由下面那组接线门守。
     const snapshot = new Set(['alpha']);
     const liveAfterUserClicked = new Set(['alpha', 'zeta']); // 用户又勾了 zeta
-    expect(sortRuleValueOptions(GEO, snapshot).map((o) => o.value)).toEqual([
+    expect(sortRuleValueOptions('ruleSet', GEO, snapshot).map((o) => o.value)).toEqual([
       'alpha',
       'beta',
       'mike',
@@ -287,14 +304,14 @@ describe('候选排序：已选(快照) > 内置 > 名称，且排序键**是快
     ]);
     // 同一份输入，若拿实时态去排，zeta 会立刻跳到第二位 —— 两个结果必须不同，
     // 否则本用例是在一个「怎么排都一样」的样本上恒绿。
-    expect(sortRuleValueOptions(GEO, liveAfterUserClicked).map((o) => o.value)).not.toEqual(
-      sortRuleValueOptions(GEO, snapshot).map((o) => o.value)
+    expect(sortRuleValueOptions('ruleSet', GEO, liveAfterUserClicked).map((o) => o.value)).not.toEqual(
+      sortRuleValueOptions('ruleSet', GEO, snapshot).map((o) => o.value)
     );
   });
 
   it('不原地改输入数组（候选池投影是 useMemo 的缓存值，就地 sort 会污染缓存）', () => {
     const input = [opt('zeta'), opt('alpha')];
-    sortRuleValueOptions(input, new Set());
+    sortRuleValueOptions('ruleSet', input, new Set());
     expect(input.map((o) => o.value)).toEqual(['zeta', 'alpha']);
   });
 });
@@ -304,28 +321,28 @@ describe('池外已选：「已选但候选池里没有」的值必须在勾选�
 
   it('池内的值不重复列出，池外的值原样保留大小写并打 offPool 标', () => {
     // 变异靶：把 `inPool.has(lv)` 那道过滤去掉 → 池内的值会重复出一份，本条转红。
-    const out = offPoolSelectedOptions('geosite-cn, MyOwnTag, res:x', POOL, 'hint');
+    const out = offPoolSelectedOptions({ t: 'ruleSet', v: 'geosite-cn, MyOwnTag, res:x' }, POOL, 'hint');
     expect(out.map((o) => o.value)).toEqual(['MyOwnTag', 'res:x']);
     expect(out.every((o) => o.offPool === true)).toBe(true);
     expect(out[0].hint).toBe('hint');
   });
 
   it('比对按小写（与 selectedValueSet / toggle 同口径，否则会「显示为池外、点一下取消不掉」）', () => {
-    expect(offPoolSelectedOptions('geosite-youtube', POOL, 'h')).toEqual([]);
+    expect(offPoolSelectedOptions({ t: 'ruleSet', v: 'geosite-youtube' }, POOL, 'h')).toEqual([]);
   });
 
   it('同一个值写两遍只出一个 chip（key 冲突 + 视觉重复）', () => {
-    expect(offPoolSelectedOptions('tagx, TAGX', POOL, 'h').map((o) => o.value)).toEqual(['tagx']);
+    expect(offPoolSelectedOptions({ t: 'ruleSet', v: 'tagx, TAGX' }, POOL, 'h').map((o) => o.value)).toEqual(['tagx']);
   });
 
   it('检索语料带上自己（勾选区的搜索框对它同样生效）', () => {
-    const out = offPoolSelectedOptions('MyOwnTag', POOL, 'h');
+    const out = offPoolSelectedOptions({ t: 'ruleSet', v: 'MyOwnTag' }, POOL, 'h');
     expect(matchRuleValueOptions(out, 'ownt').map((o) => o.value)).toEqual(['MyOwnTag']);
   });
 
   it('空值 / 池为空的边界（池空时全部已选值都是池外的 —— 清单加载失败那一态）', () => {
-    expect(offPoolSelectedOptions('', POOL, 'h')).toEqual([]);
-    expect(offPoolSelectedOptions('a, b', [], 'h').map((o) => o.value)).toEqual(['a', 'b']);
+    expect(offPoolSelectedOptions({ t: 'ruleSet', v: '' }, POOL, 'h')).toEqual([]);
+    expect(offPoolSelectedOptions({ t: 'ruleSet', v: 'a, b' }, [], 'h').map((o) => o.value)).toEqual(['a', 'b']);
   });
 });
 

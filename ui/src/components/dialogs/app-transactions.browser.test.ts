@@ -726,6 +726,21 @@ if (ruleMode) {
     useStagedConfigStore.setState({ enabled: false });
     api.rules.update = async () => { test.writes++; return new Promise((_resolve, reject) => { test.rejectToggle = reject; }); };
   }
+  if (new URLSearchParams(location.search).has('process-case')) {
+    document.documentElement.dataset.os = 'lin';
+    document.documentElement.dataset.mobileOs = 'linux';
+    api.system.listProcesses = async () => [{ name: 'A', count: 1 }, { name: 'a', count: 1 }];
+    api.rules.add = async (body, actualPlane) => {
+      const saved = { ...body, id: 'process-case' };
+      const next = [...config.trafficRules, saved];
+      useAppStore.setState({ config: { ...config, trafficRules: next }, rules: next });
+      test.processAdded = { body, plane: actualPlane };
+      return saved;
+    };
+    api.rules.update = async (body, actualPlane, base) => {
+      test.processUpdated = { body, plane: actualPlane, base };
+    };
+  }
 }
 if (mode === 'res-url' || mode === 'res-catalog' || mode === 'network-profile') {
   useStagedConfigStore.setState({ enabled: false });
@@ -2860,6 +2875,46 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       body:{remarks:'Inserted test rule'}, plane:mode.endsWith('dns')?'dns':'route', position:{kind:'before', ruleId:'r'},
     });
     await form.waitFor({state:'hidden'});
+    await page.close();
+  }));
+  it.for(['route', 'mobile-route'])('actual %s rule form selects and saves process name casing independently', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const mobile = mode === 'mobile-route';
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: mobile ? 390 : 980, height: 800 }, hasTouch: mobile });
+    await openFixture(page, origin + '/__transactions?mode=' + mode + '&direct=1&process-case=1', 'en-US');
+    await page.getByRole('button', { name: mobile ? enUS.rules.addNew : enUS.rules.add, exact: true }).click();
+    const form = page.locator(mobile ? '.m-form-panel:visible' : '.dlg:visible');
+    const processLabel = enUS.rules.types.processName.name;
+    await form.getByRole('button', { name: enUS.rules.matchType, exact: true }).click();
+    await page.getByRole('option', { name: processLabel, exact: true }).click();
+
+    const names = form.getByRole(mobile ? 'listbox' : 'group', { name: processLabel, exact: true });
+    const lower = names.getByRole(mobile ? 'option' : 'button', { name: 'a', exact: true });
+    const upper = names.getByRole(mobile ? 'option' : 'button', { name: 'A', exact: true });
+    const state = mobile ? 'aria-selected' : 'aria-pressed';
+    await lower.click();
+    expect(await lower.getAttribute(state)).toBe('true');
+    expect(await upper.getAttribute(state)).toBe('false');
+    await upper.click();
+    expect(await upper.getAttribute(state)).toBe('true');
+    expect(await lower.getAttribute(state)).toBe('true');
+    await form.locator(mobile ? '#mrf-name' : '#rule-name').fill('Case sensitive fixture');
+    await form.getByRole('button', { name: enUS.common.save, exact: true }).click();
+    await form.waitFor({ state: 'hidden' });
+    expect(await page.evaluate('window.__transactions.processAdded')).toMatchObject({
+      body: { type: 'processName', values: ['a', 'A'] }, plane: 'route',
+    });
+
+    const row = page.locator(mobile ? '.mr-row' : '.rule-item').filter({ hasText: 'Case sensitive fixture' });
+    if (mobile) await row.getByRole('button', { name: enUS.mobileRules.more, exact: true }).click();
+    await (mobile ? page : row).getByRole('button', { name: enUS.common.edit, exact: true }).click();
+    await lower.click();
+    expect(await lower.getAttribute(state)).toBe('false');
+    expect(await upper.getAttribute(state)).toBe('true');
+    await form.getByRole('button', { name: enUS.common.save, exact: true }).click();
+    await form.waitFor({ state: 'hidden' });
+    expect(await page.evaluate('window.__transactions.processUpdated')).toMatchObject({
+      base: { values: ['a', 'A'] }, body: { values: ['A'] }, plane: 'route',
+    });
     await page.close();
   }));
   it('desktop rule placement returns focus when its last target disappears', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
