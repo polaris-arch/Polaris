@@ -1436,14 +1436,8 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                     }
                     i18n::t(lang, i18n::key::TRAY_NO_UPDATE_AVAILABLE)
                 } else {
-                    let why = r
-                        .error
-                        .unwrap_or_else(|| i18n::t(lang, i18n::key::NATIVE_UNKNOWN_ERROR));
-                    log::warn!("托盘原生菜单检查更新失败: {why}");
-                    format!(
-                        "{}: {why}",
-                        i18n::t(lang, i18n::key::TRAY_UPDATE_CHECK_FAILED)
-                    )
+                    r.error
+                        .unwrap_or_else(|| i18n::t(lang, i18n::key::TRAY_UPDATE_CHECK_FAILED))
                 };
                 notify_user(
                     &app,

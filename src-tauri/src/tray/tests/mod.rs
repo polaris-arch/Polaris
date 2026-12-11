@@ -448,6 +448,10 @@ fn no_target_screen_lights_no_leg() {
 #[test]
 fn update_result_labels_are_localized_and_distinguishable() {
     use crate::i18n::key as k;
+    assert_eq!(
+        t(Lang::EnUS, k::TRAY_UPDATE_CHECK_FAILED),
+        "Update check failed"
+    );
     for lang in crate::i18n::SUPPORTED {
         for key in [
             k::NATIVE_UPDATE_NOTIFY_TITLE,
@@ -464,6 +468,10 @@ fn update_result_labels_are_localized_and_distinguishable() {
         assert_ne!(
             t(lang, k::TRAY_NO_UPDATE_AVAILABLE),
             t(lang, k::TRAY_UPDATE_CHECK_FAILED)
+        );
+        assert_ne!(
+            t(lang, k::TRAY_UPDATE_CHECK_FAILED),
+            t(lang, k::NATIVE_UPDATE_POPUP_FAILED)
         );
     }
 }

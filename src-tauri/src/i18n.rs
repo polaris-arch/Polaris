@@ -470,11 +470,11 @@ pub mod key {
     /// 未连接。
     pub const TRAY_STATUS_DISCONNECTED: &str = "tray.statusDisconnected";
 
-    // ── 检查更新结果（浮层 notice 行与原生通知共用）──
+    // ── 托盘检查更新结果 ──
     /// 已是最新版本。
     pub const TRAY_NO_UPDATE_AVAILABLE: &str = "tray.noUpdateAvailable";
-    /// 检查更新失败。
-    pub const TRAY_UPDATE_CHECK_FAILED: &str = "tray.updateCheckFailed";
+    /// 原生通知复用更新弹窗的完整失败短句，浮层保留紧凑徽标。
+    pub const TRAY_UPDATE_CHECK_FAILED: &str = "updatePopup.errRecheckFailed";
 
     // ── 原生文件对话框 ──
     /// 导出配置备份：保存框标题。

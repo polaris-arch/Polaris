@@ -212,9 +212,7 @@ pub fn tray_screen_boot_script(screen: &str) -> String {
 /// 预发布口径从 `config.appUpdateChannel` 读取，并随本次提醒写进弹窗会话；用户点“更新”时按
 /// 会话里记录的口径复查，不受期间配置变化影响。
 ///
-/// 错误串随 [`crate::i18n::app_lang`] 分档（浮层把它原样显示在 notice 行、原生菜单腿把它发进
-/// 系统通知）—— 2026-07-31 前先是硬编码中文、后是 zh/en 二态，俄语 / 波斯语 / 繁中用户拿到的
-/// 都不是自己的语言。
+/// 失败回执包含原生通知用的本地化文案，原始诊断留在日志。浮层按成功与否显示简短徽标。
 #[tauri::command]
 pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
     let lang = app_lang(&app);
@@ -229,13 +227,17 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
             .await
         {
             Ok(r) => r,
-            Err(()) => return ApiResponse::err(t(lang, key::TRAY_UPDATE_CHECK_FAILED)),
+            Err(()) => {
+                log::warn!("托盘检查更新失败：更新命令未返回结果");
+                return ApiResponse::err(t(lang, key::TRAY_UPDATE_CHECK_FAILED));
+            }
         };
     if !resp.success {
-        return ApiResponse::err(
-            resp.error
-                .unwrap_or_else(|| t(lang, key::TRAY_UPDATE_CHECK_FAILED)),
+        log::warn!(
+            "托盘检查更新失败: {}",
+            resp.error.as_deref().unwrap_or("no error detail")
         );
+        return ApiResponse::err(t(lang, key::TRAY_UPDATE_CHECK_FAILED));
     }
     let data = resp.data.unwrap_or(Value::Null);
     if data.get("hasUpdate").and_then(Value::as_bool) != Some(true) {
@@ -256,10 +258,11 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
     if r.success {
         ApiResponse::ok(true)
     } else {
-        ApiResponse::err(
-            r.error
-                .unwrap_or_else(|| t(lang, key::NATIVE_UPDATE_POPUP_FAILED)),
-        )
+        log::warn!(
+            "托盘打开更新提醒失败: {}",
+            r.error.as_deref().unwrap_or("no error detail")
+        );
+        ApiResponse::err(t(lang, key::NATIVE_UPDATE_POPUP_FAILED))
     }
 }
 
