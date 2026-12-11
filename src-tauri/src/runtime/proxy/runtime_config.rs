@@ -3380,10 +3380,14 @@ impl ProxyRuntime {
                 .is_ok_and(|choice| choice.is_none())
             || !self.runtime_config_apply.lock().is_ok_and(|state| {
                 state.pending.is_none()
-                    && state.impact.is_none()
                     && state.restart.is_none()
                     && state.automatic_edit.is_none()
                     && !state.host.has_pending()
+                    && state.impact.as_ref().is_none_or(|choice| {
+                        observed.is_some()
+                            && repaired_tags.is_empty()
+                            && choice.only_changes_proxy_listener_ports()
+                    })
             })
         {
             return None;
@@ -7337,7 +7341,36 @@ impl ProxyRuntime {
                 if !runtime_plan_ticket_is_live(pending.plan.expires_at_unix_milli) {
                     return false;
                 }
-                state.impact = None;
+                // An authenticated NoOp can accept a new rule-file stamp
+                // without changing the graph or invalidating an open listener preview.
+                let keep_listener_choice = confirmation.is_none()
+                    && pending.candidate == running
+                    && state.impact.as_ref().is_some_and(|choice| {
+                        choice.only_changes_proxy_listener_ports()
+                            && choice.running == running
+                            && choice.pending.desired == pending.desired
+                            && choice.saved_revision == self.config.saved_revision()
+                            && choice.pending.generation == pending.generation
+                            && choice.pending.intent == pending.intent
+                            && identity_equal(
+                                choice.pending.plan.expected.as_ref(),
+                                active.as_ref(),
+                            )
+                            && choice.pending.plan.expected_control_revision == control_revision
+                            && pending
+                                .host_plan
+                                .as_ref()
+                                .zip(choice.pending.host_plan.as_ref())
+                                .is_some_and(|(now, preview)| {
+                                    now.effects.is_empty()
+                                        && now.host_epoch == preview.host_epoch
+                                        && now.physical_facts_digest
+                                            == preview.physical_facts_digest
+                                })
+                    });
+                if !keep_listener_choice {
+                    state.impact = None;
+                }
                 state.restart = None;
             }
             if let Some(plan) = pending

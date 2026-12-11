@@ -63,6 +63,65 @@ async fn cancel_and_wrong_token_never_admit_or_replace_the_retained_plan() {
         .is_none());
 }
 
+#[test]
+fn rule_source_reconcile_can_pass_only_a_listener_port_preview_without_host_effects() {
+    use super::super::{
+        daemon,
+        host_effects::{HostEffectKind, HostEffectPlan, HostEffectPreview, HostEffectStrategy},
+    };
+    use serde_json::json;
+
+    let (runtime, _dir, _calls) = crate::runtime::proxy::tests::test_runtime_recording();
+    let mut pending = candidate(&runtime);
+    let running = pending.desired.clone();
+    pending.candidate["mixedPort"] = json!(19999);
+    pending.desired = pending.candidate.clone();
+    pending.plan.impacts = vec![daemon::RuntimeImpact {
+        effective_path: "inbounds".into(),
+        update_class: daemon::RuntimeUpdateClass::LocalReplace as i32,
+        reconnect_required: true,
+        ..Default::default()
+    }];
+    pending.host_plan = Some(HostEffectPlan {
+        effect_digest: String::new(),
+        physical_facts_digest: String::new(),
+        host_epoch: 1,
+        effects: Vec::new(),
+        strategy: HostEffectStrategy::AfterCoreCommit,
+        recipe: Value::Null,
+    });
+    let mut choice = PreparedImpactChoice {
+        token: "listener-preview".into(),
+        pending,
+        running,
+        saved_revision: runtime.config.saved_revision(),
+        expires: Instant::now() + Duration::from_secs(60),
+    };
+    assert!(choice.only_changes_proxy_listener_ports());
+
+    choice.pending.plan.impacts[0].effective_path = "services".into();
+    assert!(!choice.only_changes_proxy_listener_ports());
+    choice.pending.plan.impacts[0].effective_path = "inbounds".into();
+
+    choice.pending.desired["logLevel"] = json!("debug");
+    assert!(!choice.only_changes_proxy_listener_ports());
+    choice.pending.desired = choice.pending.candidate.clone();
+
+    choice
+        .pending
+        .host_plan
+        .as_mut()
+        .unwrap()
+        .effects
+        .push(HostEffectPreview {
+            kind: HostEffectKind::Dns,
+            scope_digest: String::new(),
+            before_digest: "old".into(),
+            target_digest: "new".into(),
+        });
+    assert!(!choice.only_changes_proxy_listener_ports());
+}
+
 #[tokio::test]
 async fn expired_choice_and_changed_desired_running_generation_or_intent_fail_before_rpc() {
     for drift in 0..6 {

@@ -1,5 +1,6 @@
 use super::{
-    identity_equal, paired_runtime_capabilities, PendingOperation, ProxyRuntime, RuntimeApplyResult,
+    identity_equal, paired_runtime_capabilities, with_listener_ports, PendingOperation,
+    ProxyRuntime, RuntimeApplyResult,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -27,6 +28,26 @@ pub(super) struct PreparedImpactChoice {
     pub(super) running: Value,
     pub(super) saved_revision: u64,
     expires: Instant,
+}
+
+impl PreparedImpactChoice {
+    pub(super) fn only_changes_proxy_listener_ports(&self) -> bool {
+        let candidate = &self.pending.candidate;
+        candidate != &self.running
+            && candidate == &self.pending.desired
+            && with_listener_ports(&self.running, candidate).as_ref() == Some(candidate)
+            && self
+                .pending
+                .host_plan
+                .as_ref()
+                .is_some_and(|plan| plan.effects.is_empty())
+            && matches!(
+                self.pending.plan.impacts.as_slice(),
+                [impact] if impact.effective_path == "inbounds"
+                    && impact.update_class == super::daemon::RuntimeUpdateClass::LocalReplace as i32
+                    && impact.reconnect_required
+            )
+    }
 }
 
 impl ProxyRuntime {
