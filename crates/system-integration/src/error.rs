@@ -73,6 +73,10 @@ pub enum SystemIntegrationError {
     #[error("system dns error: {0}")]
     Dns(String),
 
+    /// Native DNS values no longer match the state Polaris can safely manage.
+    #[error("live DNS values are outside the owned settings")]
+    DnsOwnershipChanged,
+
     /// 路由出口探测失败（`route -n get` / `ip route get` / `Find-NetRoute` 命令失败或输出无法解析）。
     #[error("system route error: {0}")]
     Route(String),

@@ -363,6 +363,11 @@ fn linux_reconcile_replays_only_a_missing_owned_configuration() {
 
     let mut foreign = empty.clone();
     foreign.settings.servers.push("192.0.2.53".into());
+    *c.ops.state.lock().unwrap() = foreign.clone();
+    assert!(matches!(
+        c.prepare_effect(false),
+        Err(SystemIntegrationError::DnsOwnershipChanged)
+    ));
     let mut changed_baseline = empty.clone();
     changed_baseline.settings.default_route = true;
     let mut changed_link = empty.clone();
@@ -423,6 +428,12 @@ fn linux_live_birth_link_and_settings_drift_reject_before_native_mutation() {
                 "link" => state.link.sysfs_inode += 1,
                 _ => state.settings.servers = vec!["9.9.9.9".into()],
             }
+        }
+        if field == "settings" {
+            assert!(matches!(
+                c.prepare_effect(true),
+                Err(SystemIntegrationError::DnsOwnershipChanged)
+            ));
         }
         assert_eq!(
             c.apply_effect(&prepared, "stale-plan").outcome,

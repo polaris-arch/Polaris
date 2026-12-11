@@ -670,9 +670,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                             || current == target
                             || Some(current) == marker.original.get(name));
                     if !owned && !partial {
-                        return Err(SystemIntegrationError::dns(
-                            "live DNS values are outside the exact restoration footprint",
-                        ));
+                        return Err(SystemIntegrationError::DnsOwnershipChanged);
                     }
                 }
             } else if marker.original.keys().any(|name| {

@@ -1234,8 +1234,12 @@ fn live_dns_unsettled_or_foreign_footprint_blocks_new_apply_and_stop_restore() {
         c.apply_effect(&plan, "foreign-owner").outcome,
         TakeoverOutcome::RecoveryPending
     );
-    assert!(c.prepare_effect(true).is_err());
-    assert!(c.prepare_effect(false).is_err());
+    for enabled in [true, false] {
+        assert!(matches!(
+            c.prepare_effect(enabled),
+            Err(SystemIntegrationError::DnsOwnershipChanged)
+        ));
+    }
     let raw = c.marker.fs.read_marker(c.marker.path()).unwrap();
     c.ops.apply_calls.borrow_mut().clear();
     c.restore_dns();

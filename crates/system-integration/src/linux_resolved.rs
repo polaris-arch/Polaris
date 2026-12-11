@@ -4,6 +4,7 @@
 //! 与网络变化后的幂等重放。它与 macOS `networksetup` 控制器分离，因为 Linux 保存/恢复的是临时
 //! per-link 状态，不应伪装成“备份物理网卡 DNS”。
 
+use crate::error::SystemIntegrationError;
 use crate::exec::{Command, CommandOutput};
 use crate::proxy::MarkerFs;
 use crate::proxy_ops::{TakeoverOutcome, TakeoverReceipt};
@@ -292,44 +293,54 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
         Ok(())
     }
 
-    pub fn prepare_effect(&self, enabled: bool) -> Result<PreparedLinuxDnsEffect, String> {
-        let raw = self.raw()?;
+    pub fn prepare_effect(
+        &self,
+        enabled: bool,
+    ) -> Result<PreparedLinuxDnsEffect, SystemIntegrationError> {
+        let raw = self.raw().map_err(SystemIntegrationError::dns)?;
         self.read_marker_checked()
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
         let live = raw
             .as_deref()
             .map(LiveDnsMarker::parse)
-            .transpose()?
+            .transpose()
+            .map_err(SystemIntegrationError::dns)?
             .flatten();
-        let snapshot = self.ops.snapshot()?;
+        let snapshot = self.ops.snapshot().map_err(SystemIntegrationError::dns)?;
         if !snapshot.valid() {
-            return Err("invalid helper DNS snapshot".into());
+            return Err(SystemIntegrationError::dns("invalid helper DNS snapshot"));
         }
         if let Some(marker) = &live {
             if !marker.scope_matches(&snapshot) {
-                return Err(
-                    "Linux DNS marker belongs to another native birth/link/baseline".into(),
-                );
+                return Err(SystemIntegrationError::dns(
+                    "Linux DNS marker belongs to another native birth/link/baseline",
+                ));
             }
         }
         if raw.is_some() && !snapshot.owned {
-            return Err("Linux DNS marker has no matching helper custody".into());
+            return Err(SystemIntegrationError::dns(
+                "Linux DNS marker has no matching helper custody",
+            ));
         }
         if raw.is_none() && snapshot.owned {
-            return Err("Linux DNS custody has no local restoration marker".into());
+            return Err(SystemIntegrationError::dns(
+                "Linux DNS custody has no local restoration marker",
+            ));
+        }
+        if enabled && !snapshot.owned && !snapshot.settings.unconfigured() {
+            return Err(SystemIntegrationError::DnsOwnershipChanged);
         }
         let original = snapshot
             .original
             .clone()
             .unwrap_or_else(|| snapshot.settings.clone());
         if !original.unconfigured() {
-            return Err("Linux DNS original is not a reversible empty per-link baseline".into());
+            return Err(SystemIntegrationError::dns(
+                "Linux DNS original is not a reversible empty per-link baseline",
+            ));
         }
         if snapshot.owned && !snapshot.settings.controlled() && !snapshot.cleanup_pending {
-            return Err("Linux DNS controlled values drifted outside accepted custody".into());
-        }
-        if enabled && !snapshot.owned && !snapshot.settings.unconfigured() {
-            return Err("Linux DNS link contains foreign resolver values".into());
+            return Err(SystemIntegrationError::DnsOwnershipChanged);
         }
         Ok(PreparedLinuxDnsEffect {
             marker_path: self.marker.path.clone(),
@@ -341,7 +352,9 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
     }
 
     pub fn checked_owned_receipt(&self) -> Result<Option<TakeoverReceipt>, String> {
-        let prepared = self.prepare_effect(true)?;
+        let prepared = self
+            .prepare_effect(true)
+            .map_err(|error| error.to_string())?;
         let Some(operation) = prepared.prior_marker_operation_id() else {
             return Ok(None);
         };
@@ -372,7 +385,9 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
         &self,
         prior: &PreparedLinuxDnsEffect,
     ) -> Result<PreparedLinuxDnsEffect, String> {
-        let next = self.prepare_effect(prior.enabled)?;
+        let next = self
+            .prepare_effect(prior.enabled)
+            .map_err(|error| error.to_string())?;
         if next.marker_path != prior.marker_path
             || next.marker_raw.is_some()
             || next.before.target() != prior.before.target()

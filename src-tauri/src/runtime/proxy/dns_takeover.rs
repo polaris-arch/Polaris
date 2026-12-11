@@ -72,6 +72,18 @@ fn host_rejection(code: &'static str, path: &str) -> RuntimeApplyResult {
     result
 }
 
+fn host_prepare_error(
+    error: SystemIntegrationError,
+    code: &'static str,
+    path: &str,
+) -> RuntimeApplyResult {
+    match error {
+        SystemIntegrationError::DnsOwnershipChanged
+        | SystemIntegrationError::ProxyOwnershipChanged => RuntimeApplyResult::status("conflict"),
+        _ => host_rejection(code, path),
+    }
+}
+
 fn host_physical_facts(
     deps: &polaris_config_engine::builder::GenerateConfigDeps,
     generation: u64,
@@ -288,8 +300,9 @@ impl ProxyRuntime {
                     .lock()
                     .map_err(|_| RuntimeApplyResult::status("unconfirmed"))?
                     .prepare_effect(target_active)
-                    .map_err(|_| {
-                        host_rejection(
+                    .map_err(|error| {
+                        host_prepare_error(
+                            error,
                             "LINUX_DNS_EXACT_CAPTURE_UNAVAILABLE",
                             "dnsConfig.takeoverSystemDns",
                         )
@@ -312,8 +325,9 @@ impl ProxyRuntime {
                     .lock()
                     .map_err(|_| RuntimeApplyResult::status("unconfirmed"))?
                     .prepare_effect(target_active)
-                    .map_err(|_| {
-                        host_rejection(
+                    .map_err(|error| {
+                        host_prepare_error(
+                            error,
                             "HOST_DNS_EXACT_CAPTURE_UNAVAILABLE",
                             "dnsConfig.takeoverSystemDns",
                         )
@@ -338,10 +352,7 @@ impl ProxyRuntime {
                 .system_proxy
                 .prepare_host_effect(new_request.as_ref())
                 .map_err(|error| {
-                    if matches!(error, SystemIntegrationError::ProxyOwnershipChanged) {
-                        return RuntimeApplyResult::status("conflict");
-                    }
-                    host_rejection("HOST_PROXY_EXACT_CAPTURE_UNAVAILABLE", "systemProxy")
+                    host_prepare_error(error, "HOST_PROXY_EXACT_CAPTURE_UNAVAILABLE", "systemProxy")
                 })?;
             if let Some(request) = &new_request {
                 recipe.proxy_port = Some(request.http_port);
@@ -722,7 +733,11 @@ impl ProxyRuntime {
                     .linux_resolved_controller
                     .lock()
                     .map_err(|_| "Linux DNS controller poisoned".to_string())
-                    .and_then(|controller| controller.prepare_effect(true));
+                    .and_then(|controller| {
+                        controller
+                            .prepare_effect(true)
+                            .map_err(|error| error.to_string())
+                    });
                 match prepared {
                     Ok(prepared)
                         if self.bind_runtime_cold_dns_marker(
