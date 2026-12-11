@@ -8826,15 +8826,34 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let dns_servers = initial["dnsServers"].as_array_mut().unwrap();
     // Dial-side lookups skip FakeIP. Use different local answers for the
     // exception's domestic resolver and the normal remote fallback.
-    for (id, address) in [
-        ("builtin-domestic", "192.0.2.41"),
-        ("builtin-remote", "192.0.2.42"),
-    ] {
+    for (id, last_octet) in [("builtin-domestic", 41), ("builtin-remote", 42)] {
+        let dns = tokio::net::UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = dns.local_addr().unwrap().port();
+        servers.spawn(async move {
+            let mut query = [0; 512];
+            loop {
+                let (len, peer) = dns.recv_from(&mut query).await.unwrap();
+                // These controlled queries contain one uncompressed question. Copy
+                // its name and type, omitting any EDNS records from the request.
+                let question_end =
+                    12 + query[12..len].iter().position(|byte| *byte == 0).unwrap() + 5;
+                let mut response = query[..question_end].to_vec();
+                let is_a = response[question_end - 4..question_end - 2] == [0, 1];
+                response[2..4].copy_from_slice(&[0x81, 0x80]);
+                response[6..12].copy_from_slice(&[0, u8::from(is_a), 0, 0, 0, 0]);
+                if is_a {
+                    response.extend_from_slice(&[
+                        0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 192, 0, 2, last_octet,
+                    ]);
+                }
+                dns.send_to(&response, peer).await.unwrap();
+            }
+        });
         let resource = dns_servers.iter_mut().find(|row| row["id"] == id).unwrap();
-        *resource = hosts(id, address);
-        resource["predefined"] = json!({
-            (deleted_exception): [address],
-            (added_exception): [address],
+        *resource = json!({
+            "id": id, "name": id, "enabled": true, "type": "udp",
+            "endpoint": { "host": "127.0.0.1", "port": port },
+            "outbound": { "type": "direct" },
         });
     }
     dns_servers.extend([
