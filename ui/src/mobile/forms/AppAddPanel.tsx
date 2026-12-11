@@ -240,9 +240,9 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: tr('appAdd.discardTitle'),
-        message: tr('appAdd.discardMsg'),
-        confirmLabel: tr('node.discard'),
+        title: (tr) => tr('appAdd.discardTitle'),
+        message: (tr) => tr('appAdd.discardMsg'),
+        confirmLabel: (tr) => tr('node.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

@@ -147,9 +147,9 @@ function SubForm({ instanceId, base, focus, onAdded }: SubFormProps) {
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('sub.discardTitle'),
-        message: t('sub.discardMsg'),
-        confirmLabel: t('sub.discard'),
+        title: (t) => t('sub.discardTitle'),
+        message: (t) => t('sub.discardMsg'),
+        confirmLabel: (t) => t('sub.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

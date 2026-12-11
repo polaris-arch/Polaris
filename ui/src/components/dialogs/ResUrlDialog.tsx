@@ -77,9 +77,9 @@ export function ResUrlDialog({ instanceId }: { instanceId: string }) {
       const confirmId = open({
         kind: 'confirm',
         payload: {
-          title: t('resources.urlDlgDiscardTitle'),
-          message: t('resources.urlDlgDiscardMsg'),
-          confirmLabel: t('resources.urlDlgDiscard'),
+          title: (t) => t('resources.urlDlgDiscardTitle'),
+          message: (t) => t('resources.urlDlgDiscardMsg'),
+          confirmLabel: (t) => t('resources.urlDlgDiscard'),
           danger: true,
           onConfirm: () => {
             closeInstance(confirmId);

@@ -191,9 +191,9 @@ export function DnsServerFormPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: tr('rules.discardTitle'),
-        message: tr('rules.discardMsg'),
-        confirmLabel: tr('rules.discard'),
+        title: (tr) => tr('rules.discardTitle'),
+        message: (tr) => tr('rules.discardMsg'),
+        confirmLabel: (tr) => tr('rules.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);
@@ -562,9 +562,9 @@ export function DnsGroupFormPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: tr('rules.discardTitle'),
-        message: tr('rules.discardMsg'),
-        confirmLabel: tr('rules.discard'),
+        title: (tr) => tr('rules.discardTitle'),
+        message: (tr) => tr('rules.discardMsg'),
+        confirmLabel: (tr) => tr('rules.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

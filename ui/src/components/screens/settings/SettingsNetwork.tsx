@@ -321,9 +321,9 @@ export default function SettingsNetwork({ config, update }: SettingsNetworkProps
     openDialog({
       kind: 'confirm',
       payload: {
-        title: t('proxy.clearSystemProxyConfirmTitle'),
-        message: t('proxy.clearSystemProxyConfirmDesc'),
-        confirmLabel: t('proxy.clear'),
+        title: (t) => t('proxy.clearSystemProxyConfirmTitle'),
+        message: (t) => t('proxy.clearSystemProxyConfirmDesc'),
+        confirmLabel: (t) => t('proxy.clear'),
         danger: true,
         onConfirm: () => {
           closeDialog();

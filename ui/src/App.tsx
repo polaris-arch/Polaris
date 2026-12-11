@@ -339,10 +339,9 @@ export default function App() {
   // 自己会 toast，两处都报 = 同一次失败弹两遍。
   //
   useEffect(() => {
-    // `t` 的真实类型（i18next TFunction）重载形状与本函数需要的窄接口不完全结构兼容（可测性收窄），
-    // 两处实际调用形（0/1 个字符串兜底参数）均是 TFunction 支持的合法调用，此处仅收窄类型标注。
-    const simpleT = t as (key: string, fallback?: string) => string;
-    const detachRepair = attachBuiltinRuleRepair(simpleT, (prompt) => {
+    const translate = (key: string, fallback?: string) =>
+      fallback === undefined ? i18n.t(key) : i18n.t(key, fallback);
+    const detachRepair = attachBuiltinRuleRepair(translate, (prompt) => {
       const dialogs = useDialogStore.getState();
       const instanceId = dialogs.open({ kind: 'confirm', payload: {
         ...prompt,
@@ -354,10 +353,10 @@ export default function App() {
       return () => dialogs.hasInstance(instanceId);
     }, refreshProxyStatus);
     const off = api.proxy.onError((data) =>
-      handleProxyErrorEvent(data, { t: simpleT, refreshProxyStatus })
+      handleProxyErrorEvent(data, { t: translate, refreshProxyStatus })
     );
     return () => { off(); detachRepair(); };
-  }, [t, refreshProxyStatus]);
+  }, [i18n, refreshProxyStatus]);
 
   // 无效节点：起核时 detour 级联剔除的死引用节点（config-engine 判、runtime emit）→ store 标灰。
   // **空数组不短路**：空 = 清陈旧标灰（上次无效的这次有效了）。后端每次起核都发（含空），是全量快照。

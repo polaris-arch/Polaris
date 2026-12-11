@@ -236,9 +236,9 @@ export function TsSettingsPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('ts.discardTitle'),
-        message: t('ts.discardMsg'),
-        confirmLabel: t('ts.discard'),
+        title: (t) => t('ts.discardTitle'),
+        message: (t) => t('ts.discardMsg'),
+        confirmLabel: (t) => t('ts.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);
@@ -366,9 +366,9 @@ export function TsSettingsPanel({
         const stopConfirmId = open({
           kind: 'confirm',
           payload: {
-            title: t('ts.logoutStopTitle'),
-            message: t('ts.logoutStopMessage'),
-            confirmLabel: t('ts.logoutStopConfirm'),
+            title: (t) => t('ts.logoutStopTitle'),
+            message: (t) => t('ts.logoutStopMessage'),
+            confirmLabel: (t) => t('ts.logoutStopConfirm'),
             danger: true,
             onConfirm: async () => {
               closeInstance(stopConfirmId);
@@ -402,14 +402,15 @@ export function TsSettingsPanel({
         if (hasInstance(instanceId)) setBusy(false);
       }
     };
+    // A stopped iOS proxy is connected first and disconnected again by this action.
+    const logoutMessage = isIOS && !useAppStore.getState().proxyStatus?.running
+      ? 'ts.logoutStartsConnectionNote' : 'meshJoin.logout';
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('ts.logout'),
-        // A stopped iOS proxy is connected first and disconnected again by this action.
-        message: t(isIOS && !useAppStore.getState().proxyStatus?.running
-          ? 'ts.logoutStartsConnectionNote' : 'meshJoin.logout'),
-        confirmLabel: t('ts.logout'),
+        title: (t) => t('ts.logout'),
+        message: (t) => t(logoutMessage),
+        confirmLabel: (t) => t('ts.logout'),
         danger: true,
         onConfirm: async () => {
           closeInstance(confirmId);
@@ -438,9 +439,9 @@ export function TsSettingsPanel({
             const stopNoticeId = open({
               kind: 'confirm',
               payload: {
-                title: t('ts.logoutStopTitle'),
-                message: t(hold === 'held' ? 'ts.logoutStopMessage' : 'ts.logoutStopUnsureMessage'),
-                confirmLabel: t('ts.logoutStopConfirm'),
+                title: (t) => t('ts.logoutStopTitle'),
+                message: (t) => t(hold === 'held' ? 'ts.logoutStopMessage' : 'ts.logoutStopUnsureMessage'),
+                confirmLabel: (t) => t('ts.logoutStopConfirm'),
                 danger: true,
                 onConfirm: async () => {
                   closeInstance(stopNoticeId);

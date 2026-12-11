@@ -210,11 +210,11 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
     const confirmId = openMobileForm({
       kind: 'confirm',
       payload: {
-        title: t('backupImport.confirmTitle'),
-        message: `${t('backupImport.replaceWarn')} ${t('backupImport.confirmScope', {
+        title: (t) => t('backupImport.confirmTitle'),
+        message: (t) => `${t('backupImport.replaceWarn')} ${t('backupImport.confirmScope', {
           categories: categories.map((cat) => t(CATEGORY_LABEL_KEYS[cat])).join(' · '),
         })}`,
-        confirmLabel: t('backupImport.restoreSelected'),
+        confirmLabel: (t) => t('backupImport.restoreSelected'),
         danger: true,
         onCancel: () => {
           confirmIdRef.current = null;

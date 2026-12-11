@@ -27,6 +27,7 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { configSaveErrorText } from '@/domain/action-error-text';
+import { resolveConfirmText, type ConfirmText } from '@/domain/confirm-text';
 
 /** 行 id → 该行当前的写失败提示。 */
 export type WriteErrors = Readonly<Record<string, string>>;
@@ -95,7 +96,7 @@ export const DEFERRED_NOTICE_ROW = 'deferred-dialog-notice';
 export interface DialogLike {
   readonly kind: string;
   readonly instanceId: string;
-  readonly payload?: { readonly title?: string; readonly message?: string };
+  readonly payload?: { readonly title?: ConfirmText; readonly message?: ConfirmText };
 }
 
 /** 一条被截下来、要就地显示的弹窗内容。 */
@@ -127,11 +128,11 @@ export interface DeferredNotice {
  * 折成一行文本只会得到一句没头没尾的话 —— 那些属于别的批次的射程，本函数**不假装**能显示它们。
  * 取栈底而不是栈顶：先来的先答，后来的下一轮再取（调用点截一条关一条）。
  */
-export function deferredNoticeOf(stack: readonly DialogLike[]): DeferredNotice | null {
+export function deferredNoticeOf(stack: readonly DialogLike[], t: TFunction): DeferredNotice | null {
   const entry = stack.find((e) => e.kind === 'confirm');
   if (entry === undefined) return null;
-  const label = entry.payload?.title ?? '';
-  const text = (entry.payload?.message ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join(' ');
+  const label = resolveConfirmText(entry.payload?.title ?? '', t);
+  const text = resolveConfirmText(entry.payload?.message ?? '', t).split('\n').map((x) => x.trim()).filter(Boolean).join(' ');
   return { instanceId: entry.instanceId, label, text };
 }
 

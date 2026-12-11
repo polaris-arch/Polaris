@@ -251,9 +251,9 @@ export function useAppUpdate(includePrerelease: boolean) {
         openDialog({
           kind: 'confirm',
           payload: {
-            title: t(`settings.update.advisory.${advisory}.title`),
-            message: t(`settings.update.advisory.${advisory}.message`),
-            confirmLabel: t('settings.update.advisory.continue'),
+            title: (t) => t(`settings.update.advisory.${advisory}.title`),
+            message: (t) => t(`settings.update.advisory.${advisory}.message`),
+            confirmLabel: (t) => t('settings.update.advisory.continue'),
             onConfirm: async () => {
               closeDialog();
               await installUpdate(true, subj);

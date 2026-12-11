@@ -225,9 +225,9 @@ export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false }:
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('ts.loginDiscardTitle'),
-        message: t('ts.loginDiscardMsg'),
-        confirmLabel: t('ts.loginDiscard'),
+        title: (t) => t('ts.loginDiscardTitle'),
+        message: (t) => t('ts.loginDiscardMsg'),
+        confirmLabel: (t) => t('ts.loginDiscard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);
@@ -251,9 +251,9 @@ export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false }:
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('ts.switchStopTitle'),
-        message: t('ts.switchStopMessage'),
-        confirmLabel: t('ts.switchStopConfirm'),
+        title: (t) => t('ts.switchStopTitle'),
+        message: (t) => t('ts.switchStopMessage'),
+        confirmLabel: (t) => t('ts.switchStopConfirm'),
         danger: true,
         onConfirm: async () => {
           closeInstance(confirmId);

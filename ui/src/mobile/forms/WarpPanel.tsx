@@ -159,8 +159,8 @@ export function WarpPanel({
   const reregister = (): void => {
     if (editNode === undefined) return;
     deletion.removeWarpNode(editNode, {
-      title: t('nodes.meshWarpReRegisterTitle'),
-      message: t('nodes.meshWarpReRegisterMsg'),
+      title: (t) => t('nodes.meshWarpReRegisterTitle'),
+      message: (t) => t('nodes.meshWarpReRegisterMsg'),
       okText: t('nodes.meshWarpReRegisterOk'),
       afterDelete: () => {
         /* 本面板的编辑目标刚被删掉 ⇒ 关掉自己，再开一张注册表。
@@ -177,8 +177,8 @@ export function WarpPanel({
   const deregister = (): void => {
     if (editNode === undefined) return;
     deletion.removeWarpNode(editNode, {
-      title: t('nodes.meshWarpDeregisterTitle'),
-      message: t('nodes.meshWarpDeregisterMsg'),
+      title: (t) => t('nodes.meshWarpDeregisterTitle'),
+      message: (t) => t('nodes.meshWarpDeregisterMsg'),
       okText: t('nodes.meshWarpDeregisterOk'),
       afterDelete: () => closeInstance(instanceId),
     });
@@ -217,9 +217,9 @@ export function WarpPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('warp.discardTitle'),
-        message: t(registration ? 'warp.discardRegisteredMsg' : 'warp.discardMsg'),
-        confirmLabel: t('warp.discard'),
+        title: (t) => t('warp.discardTitle'),
+        message: (t) => t(registration ? 'warp.discardRegisteredMsg' : 'warp.discardMsg'),
+        confirmLabel: (t) => t('warp.discard'),
         danger: true,
         onConfirm: async () => {
           closeInstance(confirmId);

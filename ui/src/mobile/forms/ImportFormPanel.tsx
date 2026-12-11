@@ -99,9 +99,9 @@ export function ImportFormPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('import.discardTitle'),
-        message: t('import.discardMsg'),
-        confirmLabel: t('node.discard'),
+        title: (t) => t('import.discardTitle'),
+        message: (t) => t('import.discardMsg'),
+        confirmLabel: (t) => t('node.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

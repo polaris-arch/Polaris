@@ -120,12 +120,13 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
       close();
       return;
     }
+    const discardMessage = registration.current.draft ? 'warp.discardRegisteredMsg' : 'warp.discardMsg';
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('warp.discardTitle'),
-        message: t(registration.current.draft ? 'warp.discardRegisteredMsg' : 'warp.discardMsg'),
-        confirmLabel: t('warp.discard'),
+        title: (t) => t('warp.discardTitle'),
+        message: (t) => t(discardMessage),
+        confirmLabel: (t) => t('warp.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

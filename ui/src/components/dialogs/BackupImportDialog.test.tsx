@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { BackupCategory } from '@/domain/backup-categories';
+import { resolveConfirmText } from '@/domain/confirm-text';
 import type { ConfirmPayload } from './dialog-store';
 
 // Vitest runs in node without a DOM. Call the component's real footer handler with
@@ -147,11 +149,13 @@ describe('BackupImportDialog restore feedback', () => {
     expect(h.confirms).toHaveLength(1);
     expect(api.backup.importApply).not.toHaveBeenCalled();
     const first = confirmation();
-    expect(first.title).toBe('backupImport.confirmTitle');
-    expect(first.message).toContain('settings.advanced.backup.manualNodes');
-    expect(first.message).toContain('settings.backup.catSubscriptions');
-    expect(first.message).not.toContain('settings.advanced.backup.generalSettings');
-    expect(first.message).toContain('backupImport.confirmMsg');
+    const { t } = useTranslation();
+    const message = resolveConfirmText(first.message, t);
+    expect(resolveConfirmText(first.title, t)).toBe('backupImport.confirmTitle');
+    expect(message).toContain('settings.advanced.backup.manualNodes');
+    expect(message).toContain('settings.backup.catSubscriptions');
+    expect(message).not.toContain('settings.advanced.backup.generalSettings');
+    expect(message).toContain('backupImport.confirmMsg');
     first.onCancel?.();
     expect(api.backup.importApply).not.toHaveBeenCalled();
     expect(h.state[0]).toBe(picked);
@@ -162,7 +166,7 @@ describe('BackupImportDialog restore feedback', () => {
 
   it('retains the separate discard-preview confirmation', () => {
     renderDialog().props.onClose();
-    expect(confirmation().title).toBe('backupImport.discardTitle');
+    expect(resolveConfirmText(confirmation().title, useTranslation().t)).toBe('backupImport.discardTitle');
     expect(api.backup.importApply).not.toHaveBeenCalled();
   });
 

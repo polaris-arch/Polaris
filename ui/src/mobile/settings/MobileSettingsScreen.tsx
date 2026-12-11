@@ -380,18 +380,19 @@ function useAppUpdateEntry(config: UserConfig | null): string | null {
  * `onCancel` ⇒ 对它是 no-op；将来别的 confirm 若把自己包成 `Promise<boolean>`，也不会永不落定。
  */
 function useDeferredDialogNotice(report: (rowId: string, text: string) => void): DeferredNotice | null {
+  const { t } = useTranslation();
   const stack = useDialogStore((s) => s.stack);
   const closeInstance = useDialogStore((s) => s.closeInstance);
   const [notice, setNotice] = useState<DeferredNotice | null>(null);
   useEffect(() => {
-    const next = deferredNoticeOf(stack);
+    const next = deferredNoticeOf(stack, t);
     if (next === null) return;
     const entry = stack.find((e) => e.instanceId === next.instanceId);
     setNotice(next);
     report(DEFERRED_NOTICE_ROW, next.text);
     closeInstance(next.instanceId);
     if (entry?.kind === 'confirm') entry.payload.onCancel?.();
-  }, [stack, report, closeInstance]);
+  }, [stack, t, report, closeInstance]);
   return notice;
 }
 

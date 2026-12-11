@@ -520,7 +520,8 @@ import '/src/mobile/connections/connections.css';
 import { systemApi, autoStartApi, privacyApi } from '/src/ipc/api-client';
 import { useMobileFormStore } from '/src/mobile/forms/form-store';
 import { api } from '/src/ipc';
-import i18n, { i18nReady } from '/src/i18n';
+import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
+import { resolveConfirmText } from '/src/domain/confirm-text';
 import '/src/styles/index.css';
 import '/src/mobile/mobile.css';
 import '/src/mobile/forms/forms.css';
@@ -819,7 +820,8 @@ if (mode === 'desktop-warp' || mode === 'mobile-warp' || mode === 'mobile-ts') {
     test.mobileConfirmation = () => {
       const confirmation = useMobileFormStore.getState().stack.at(-1);
       if (confirmation?.kind !== 'confirm') throw new Error('Expected real mobile confirmation');
-      return { instanceId: confirmation.instanceId, title: confirmation.payload.title, message: confirmation.payload.message };
+      return { instanceId: confirmation.instanceId, title: resolveConfirmText(confirmation.payload.title, i18n.t),
+        message: resolveConfirmText(confirmation.payload.message, i18n.t) };
     };
     // Invoke the real consumer-created confirmation payload, not a helper substitute.
     test.confirmMobile = async () => {
@@ -833,9 +835,13 @@ if (mode === 'desktop-warp' || mode === 'mobile-warp' || mode === 'mobile-ts') {
 if (mode === 'mobile-nodes') {
   const subs = ['one', 'two'].map(id => ({ id, name: 'Subscription ' + id, url: 'https://example.invalid/' + id, autoUpdate: false, createdAt: '2026-01-01' }));
   const nodes = subs.map(sub => ({ id: 'node-' + sub.id, subscriptionId: sub.id, name: sub.name + ' node', protocol: 'shadowsocks', address: 'example.invalid', port: 443 }));
+  const manualName = new URLSearchParams(location.search).get('node-name');
+  if (manualName) nodes.push({ id: 'manual', name: manualName, protocol: 'shadowsocks', address: 'example.invalid', port: 443 });
   config.servers = nodes; config.subscriptions = subs;
   useAppStore.setState({ config: { ...config }, servers: nodes });
   useStagedConfigStore.setState({ baseline: { ...config } });
+  test.changeLanguage = syncLanguageChoice;
+  test.confirmId = () => useMobileFormStore.getState().stack.find(({ kind }) => kind === 'confirm')?.instanceId;
   test.removeSub = id => useStagedConfigStore.getState().stage({ id: 'sub:' + id, kind: 'subscription', label: id, entityPath: ['subscriptions', id], nextValue: null });
   test.undoSub = id => useStagedConfigStore.getState().revert('sub:' + id);
 }
@@ -1041,7 +1047,7 @@ createRoot(document.getElementById('root')).render(<><DialogHost /><FixtureReady
   {mode === 'mobile-apply' && <main className="mobile-root"><MobilePendingBar /></main>}
   {mode === 'selection' && <Selection />}
   {mode === 'mobile-subscription-edit' && <MobileSubscriptionEdit />}
-  {mode === 'mobile-nodes' && <main className="mobile-root"><MobileNodesScreen /></main>}
+  {mode === 'mobile-nodes' && <main className="mobile-root"><MobileNodesScreen /><MobileFormHost /></main>}
   {mode === 'connections' && <main className="mobile-root"><MobileConnectionsScreen /></main>}
   {mode === 'desktop-connections' && (withDock ? <DesktopDockFixture><ConnectionsScreen /></DesktopDockFixture> : <ConnectionsScreen />)}
   {mode === 'update-banner' && <AppUpdateBanner />}
@@ -1981,6 +1987,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.evaluate('window.__transactions.undoSub("two")');
     await page.locator('.mn-seg').filter({ hasText: 'Subscription two' }).waitFor();
     expect(await page.locator('.mn-seg[aria-current=true]').textContent()).toBe(fallback);
+    await page.close();
+  }));
+  it('retranslates a mobile node confirmation without changing the node name or reopening it', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US' });
+    const nodeName = '节点 <A & B>.';
+    await openFixture(page, origin + '/__transactions?mode=mobile-nodes&node-name=' + encodeURIComponent(nodeName));
+    await page.locator('.mn-seg').getByText(enUS.nodes.tab.manual, { exact: true }).click({ timeout: 1000 });
+    await page.getByRole('button', { name: `${nodeName} · ${enUS.nodes.mobileRowMore}`, exact: true }).click({ timeout: 1000 });
+    await page.getByRole('dialog', { name: nodeName }).getByRole('button', { name: enUS.common.delete, exact: true }).click({ timeout: 1000 });
+    const dialog = page.getByRole('dialog', { name: enUS.common.delete, exact: true });
+    await dialog.getByText(enUS.nodes.deleteConfirmMobile.replace('{{name}}', nodeName), { exact: true }).waitFor({ timeout: 1000 });
+    const instanceId = await page.evaluate('window.__transactions.confirmId()');
+    await page.evaluate('window.__transactions.changeLanguage("zh-CN")');
+    const translated = page.getByRole('dialog', { name: zhCN.common.delete, exact: true });
+    await translated.getByText(zhCN.nodes.deleteConfirmMobile.replace('{{name}}', nodeName), { exact: true }).waitFor({ timeout: 1000 });
+    expect(await page.evaluate('window.__transactions.confirmId()')).toBe(instanceId);
+    await translated.getByRole('button', { name: zhCN.common.cancel, exact: true }).click();
+    expect(await page.evaluate('window.__transactions.writes')).toBe(0);
     await page.close();
   }));
   it('a persisted catalog entry with no file stays downloadable', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
@@ -2987,6 +3011,7 @@ const mobile = q.get('mode') === 'mobile';
 if (mobile && q.get('mobile-os') === 'android') document.documentElement.dataset.mobileOs = 'android';
 const helperBridge = q.has('helper-bridge');
 const recovery = q.get('recovery');
+const ruleRepair = q.get('rule-repair');
 if (recovery === 'seed') window.__POLARIS_TRAY_SCREEN__ = 'helper-recovery';
 if (mobile) {
   await import('/src/styles/tokens.resolved.css');
@@ -3009,6 +3034,48 @@ const state = window.__feedback = { installs: 0, checks: 0, navigation: [], rele
   configReads: 0, privacyReads: 0, privacyApplied: false, cleanExitReads: 0, pendingAcks: 0, trayReads: 0, unexpected: [] };
 const config = structuredClone(DEMO_CONFIG);
 const status = { supported: true, installed: false, ready: false, needsRepair: false, upgradeable: false, backgroundDisabled: false, loaded: null, pathMismatch: false, installedSingboxPath: null };
+if (ruleRepair) {
+  config.language = 'en-US';
+  let builtinRuleTags = ['background', 'connect'].includes(ruleRepair) ? [] : ['geosite-cn'];
+  let configHydrated = ruleRepair !== 'hydrate';
+  const { emit } = await import('@tauri-apps/api/event');
+  state.changeLanguage = language => {
+    config.language = language;
+    return emit(IPC_CHANNELS.EVENT_CONFIG_CHANGED);
+  };
+  state.ruleStatusChanged = () => {
+    builtinRuleTags = ['geosite-cn'];
+    return emit(IPC_CHANNELS.EVENT_PROXY_LIFECYCLE, { phase: 'ready', kind: 'reload', terminal: true, mainGeneration: 1 });
+  };
+  mockIPC(async (command, payload) => {
+    switch (command) {
+      case 'config_get':
+        if (!configHydrated) return new Promise(resolve => {
+          state.releaseConfig = () => {
+            configHydrated = true;
+            resolve({ success: true, data: structuredClone(config) });
+          };
+        });
+        return { success: true, data: structuredClone(config) };
+      case 'proxy_get_status': return { success: true, data: { running: false, builtinRuleTags } };
+      case 'proxy_start':
+        builtinRuleTags = ['geosite-cn'];
+        return { success: false, code: 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED', error: '合成的后端诊断' };
+      case 'rule_resources_reset_builtin':
+        state.repairPayload = payload;
+        return new Promise(resolve => {
+          state.rejectRepair = () => resolve({ success: false, code: 'RESOURCE_LIFECYCLE_BUSY', error: '合成的后端诊断' });
+        });
+      case 'config_get_privacy_mode':
+      case 'app_take_clean_exit_flag':
+      case 'plugin:notification|is_permission_granted': return { success: true, data: false };
+      case 'helper_get_status': return { success: true, data: status };
+      case 'subscription_create_list':
+      case 'taildrop_tasks': return { success: true, data: [] };
+      default: return { success: true, data: null };
+    }
+  }, { shouldMockEvents: true });
+}
 if (helperBridge) {
   // Only the native transport is synthetic: real React hooks, SettingsPage/useConfig,
   // helperApi, ipc-client's single unwrap and the actual confirmation dialog stay mounted.
@@ -3145,7 +3212,10 @@ function FeedbackReady() {
   }, []);
   return null;
 }
-createRoot(document.getElementById('root')).render(<><FeedbackReady />{helperBridge ? <HelperBridgeRoute /> : mobile ?
+const RepairApp = ruleRepair
+  ? mobile ? (await import('/src/mobile/MobileApp')).MobileApp : (await import('/src/App')).default
+  : null;
+createRoot(document.getElementById('root')).render(<><FeedbackReady />{RepairApp ? <RepairApp /> : helperBridge ? <HelperBridgeRoute /> : mobile ?
   <MobileShell active="settings" onSelect={() => {}} toastHost={<MobileToaster />}><FormSheet title="订阅编辑" closeLabel="关闭表单" cancelLabel="取消" submitLabel="保存" onRequestClose={() => state.closed++} onSubmit={() => state.submitted++}
     notice={{ tone: 'err', title: i18n.t('feedback.subscriptionSaved'), text: long }}>
     <WriteErrorsContext.Provider value={{fixture:"保存失败"}}><SettingsGroup><SettingsRow id="fixture" label="设置校验" problem="参数无效" /></SettingsGroup></WriteErrorsContext.Provider>
@@ -3216,6 +3286,54 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
       presentation: await page.evaluate(() => ({ locale: document.documentElement.lang, direction: document.documentElement.dir, theme: document.documentElement.dataset.theme, rootFontSize: getComputedStyle(document.documentElement).fontSize })),
       fixtureOnly: true, stability, facts, visualVerdict: 'pending-human-review' }, null, 2));
   }
+
+  it.for(['desktop', 'mobile'])('keeps the %s startup rule repair in the app language as configuration hydrates', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'zh-CN' });
+    await openFixture(page, origin + '/__feedback?rule-repair=hydrate&mode=' + mode);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText(zhCN.resources.repairBuiltinTitle, { exact: true }).waitFor();
+    await page.waitForFunction('window.__feedback.releaseConfig !== undefined');
+    await page.evaluate('window.__feedback.releaseConfig()');
+    await page.locator('html[lang="en-US"]').waitFor({ state: 'attached' });
+    expect(await dialog.getByRole('button', { name: enUS.common.cancel, exact: true }).isVisible()).toBe(true);
+    expect(await dialog.getByText(enUS.resources.repairBuiltinTitle, { exact: true }).isVisible()).toBe(true);
+    expect(await dialog.textContent()).toContain(enUS.resources.repairBuiltinMessage);
+    expect(await dialog.getByRole('button', { name: enUS.resources.resetBuiltin, exact: true }).isVisible()).toBe(true);
+
+    await dialog.getByRole('button', { name: enUS.resources.resetBuiltin, exact: true }).click();
+    await page.waitForFunction('window.__feedback.rejectRepair !== undefined');
+    expect(await page.evaluate('window.__feedback.repairPayload')).toEqual({ tag: 'all', tags: ['geosite-cn'] });
+    for (const choice of ['auto', 'zh-CN']) {
+      await page.evaluate(language => (window as any).__feedback.changeLanguage(language), choice);
+      await page.waitForFunction(language => localStorage.getItem('polaris.language') === language, choice);
+      await dialog.getByText(zhCN.resources.repairBuiltinTitle, { exact: true }).waitFor();
+      expect(await dialog.textContent()).toContain(zhCN.resources.repairBuiltinMessage);
+      expect(await dialog.getByRole('button', { name: zhCN.resources.resetBuiltin, exact: true }).isVisible()).toBe(true);
+    }
+    await page.evaluate('window.__feedback.rejectRepair()');
+    await page.getByText(zhCN.resources.repairBuiltinBusy, { exact: true }).waitFor();
+    expect(await dialog.getByText(zhCN.resources.repairBuiltinTitle, { exact: true }).isVisible()).toBe(true);
+    await page.close();
+  }));
+
+  it.for(['startup', 'background', 'connect'])('shows %s rule repair in explicit English on a Chinese system', async (source, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'zh-CN' });
+    await page.addInitScript(() => {
+      (window as any).__POLARIS_SYSTEM_LANGUAGES__ = ['zh-Hans-CN'];
+      localStorage.setItem('polaris.language', 'en-US');
+    });
+    await openFixture(page, origin + '/__feedback?rule-repair=' + source + '&lang=en-US');
+    if (source === 'background') await page.evaluate('window.__feedback.ruleStatusChanged()');
+    if (source === 'connect') await page.getByRole('button', { name: enUS.home.disconnectedClickToConnect }).click();
+    const dialog = page.getByRole('dialog', { name: enUS.resources.repairBuiltinTitle });
+    await dialog.waitFor();
+    expect(await dialog.textContent()).toContain(enUS.resources.repairBuiltinMessage);
+    expect(await dialog.getByRole('button', { name: enUS.resources.resetBuiltin, exact: true }).isVisible()).toBe(true);
+    await dialog.getByRole('button', { name: enUS.common.cancel, exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.__feedback.repairPayload')).toBeUndefined();
+    await page.close();
+  }));
 
   // Incident regression: a typed deferral must replace the original repair action,
   // not leave the user repeating ordinary installs while recovery is elsewhere above it.

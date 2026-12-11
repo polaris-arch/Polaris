@@ -549,15 +549,15 @@ export function NodesScreen() {
       onTsLogout: (node) => void tsLogout(node),
           onWarpReregister: (node) =>
         nodeDeletion.removeWarpNode(node, {
-          title: t('nodes.meshWarpReRegisterTitle'),
-          message: t('nodes.meshWarpReRegisterMsg'),
+          title: (t) => t('nodes.meshWarpReRegisterTitle'),
+          message: (t) => t('nodes.meshWarpReRegisterMsg'),
           okToast: t('nodes.meshWarpReRegisterOk'),
           afterDelete: () => openDialog({ kind: 'warp', edit: false }),
         }),
       onWarpDeregister: (node) =>
         nodeDeletion.removeWarpNode(node, {
-          title: t('nodes.meshWarpDeregisterTitle'),
-          message: t('nodes.meshWarpDeregisterMsg'),
+          title: (t) => t('nodes.meshWarpDeregisterTitle'),
+          message: (t) => t('nodes.meshWarpDeregisterMsg'),
           okToast: t('nodes.meshWarpDeregisterOk'),
         }),
     });

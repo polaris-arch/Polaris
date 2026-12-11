@@ -4,11 +4,12 @@ import { api } from '@/ipc';
 import { IpcError } from '@/ipc/ipc-client';
 import { toast } from '@/lib/error-handler';
 import { builtinRuleRepairErrorText } from './action-error-text';
+import type { ConfirmText } from './confirm-text';
 
 interface RepairPrompt {
-  title: string;
-  message: string;
-  confirmLabel: string;
+  title: ConfirmText;
+  message: ConfirmText;
+  confirmLabel: ConfirmText;
   onConfirm: (close: () => void) => Promise<void>;
 }
 
@@ -63,9 +64,9 @@ export function attachBuiltinRuleRepair(
 ): () => void {
   const show = () => {
     isPromptOpen = open({
-      title: t('resources.repairBuiltinTitle'),
-      message: t('resources.repairBuiltinMessage'),
-      confirmLabel: t('resources.resetBuiltin'),
+      title: (translate) => translate('resources.repairBuiltinTitle'),
+      message: (translate) => translate('resources.repairBuiltinMessage'),
+      confirmLabel: (translate) => translate('resources.resetBuiltin'),
       onConfirm: async (close) => {
         if (repairing) return;
         const submitted = currentTags;

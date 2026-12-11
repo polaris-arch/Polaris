@@ -174,9 +174,9 @@ export function SubFormPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('sub.discardTitle'),
-        message: t('sub.discardMsg'),
-        confirmLabel: t('sub.discard'),
+        title: (t) => t('sub.discardTitle'),
+        message: (t) => t('sub.discardMsg'),
+        confirmLabel: (t) => t('sub.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);
@@ -677,9 +677,9 @@ export function SubCreateTaskPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('sub.cancelCreateTitle'),
-        message: t('sub.cancelCreateMsg'),
-        confirmLabel: t('sub.cancelCreate'),
+        title: (t) => t('sub.cancelCreateTitle'),
+        message: (t) => t('sub.cancelCreateMsg'),
+        confirmLabel: (t) => t('sub.cancelCreate'),
         danger: true,
         onConfirm: async () => {
           if (cancelInFlight.current) return;

@@ -74,8 +74,8 @@ export interface MobileDeletionDeps {
  * 「重新注册」= 删掉现有那台 + 立刻开注册表（`afterDelete`），「注销」= 只删。
  */
 export interface MobileWarpRemovalOptions {
-  readonly title: string;
-  readonly message: string;
+  readonly title: MobileConfirmPayload['title'];
+  readonly message: MobileConfirmPayload['message'];
   /** 成功那一句。**不复用 `nodes.deleteSuccess`**：用户按的是「注销 WARP」，不是「删除节点」。 */
   readonly okText: string;
   /** 删成之后再做的一件事（「重新注册」用它开注册表）。失败时不执行。 */
@@ -225,9 +225,9 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
   const deleteNode = useCallback(
     (server: ServerConfig): void => {
       const confirmId = confirm({
-        title: t('common.delete'),
-        message: t('nodes.deleteConfirmMobile', { name: server.name }),
-        confirmLabel: t('common.delete'),
+        title: (t) => t('common.delete'),
+        message: (t) => t('nodes.deleteConfirmMobile', { name: server.name }),
+        confirmLabel: (t) => t('common.delete'),
         danger: true,
         onConfirm: () => {
           dismiss(confirmId);
@@ -251,7 +251,7 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
       const confirmId = confirm({
         title: opts.title,
         message: opts.message,
-        confirmLabel: t('common.confirm'),
+        confirmLabel: (t) => t('common.confirm'),
         danger: true,
         onConfirm: () => {
           dismiss(confirmId);
@@ -271,9 +271,9 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
       const requested = new Set(selectedDeletableIds(visibleServers, selectedIds, diskServers));
       if (requested.size === 0) return;
       const confirmId = confirm({
-        title: t('common.delete'),
-        message: t('nodes.batchDeleteConfirmMobile', { count: requested.size }),
-        confirmLabel: t('common.delete'),
+        title: (t) => t('common.delete'),
+        message: (t) => t('nodes.batchDeleteConfirmMobile', { count: requested.size }),
+        confirmLabel: (t) => t('common.delete'),
         danger: true,
         onConfirm: () => {
           dismiss(confirmId);
@@ -339,9 +339,9 @@ export function useMobileNodeDeletion(deps: MobileDeletionDeps): MobileDeletion 
     (sub: SubscriptionConfig): void => {
       const count = subDeleteNodeCount(diskServers, sub);
       const confirmId = confirm({
-        title: t('nodes.subDeleteTitle'),
-        message: t('nodes.subDeleteConfirm', { name: sub.name, count }),
-        confirmLabel: t('common.delete'),
+        title: (t) => t('nodes.subDeleteTitle'),
+        message: (t) => t('nodes.subDeleteConfirm', { name: sub.name, count }),
+        confirmLabel: (t) => t('common.delete'),
         danger: true,
         onConfirm: () => {
           dismiss(confirmId);

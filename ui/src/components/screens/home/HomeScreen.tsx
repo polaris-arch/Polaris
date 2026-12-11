@@ -535,9 +535,9 @@ export function HomeScreen() {
         useDialogStore.getState().open({
           kind: 'confirm',
           payload: {
-            title: t('errors.helperNotInstalledTitle'),
-            message: t('errors.helperNotInstalledDesc'),
-            confirmLabel: t('errors.helperNotInstalledAction'),
+            title: (t) => t('errors.helperNotInstalledTitle'),
+            message: (t) => t('errors.helperNotInstalledDesc'),
+            confirmLabel: (t) => t('errors.helperNotInstalledAction'),
             onConfirm: () => {
               useNavStore.getState().enterSettings('helper');
               useDialogStore.getState().close();
@@ -885,11 +885,11 @@ export function HomeScreen() {
         openDialog({
           kind: 'confirm',
           payload: {
-            title: t('settings.proxyMode.confirmTitle'),
-            message: pendingApply
+            title: (t) => t('settings.proxyMode.confirmTitle'),
+            message: (t) => pendingApply
               ? `${t('settings.proxyMode.confirmDesc')}\n${t('settings.proxyMode.confirmPendingNote')}`
               : t('settings.proxyMode.confirmDesc'),
-            confirmLabel: t('settings.proxyMode.confirmBtn'),
+            confirmLabel: (t) => t('settings.proxyMode.confirmBtn'),
             onConfirm: () => {
               closeDialog();
               void applyIntercept(v, request, owner);

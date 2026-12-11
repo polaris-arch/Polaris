@@ -154,9 +154,9 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('wg.discardTitle'),
-        message: t('wg.discardMsg'),
-        confirmLabel: t('wg.discard'),
+        title: (t) => t('wg.discardTitle'),
+        message: (t) => t('wg.discardMsg'),
+        confirmLabel: (t) => t('wg.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

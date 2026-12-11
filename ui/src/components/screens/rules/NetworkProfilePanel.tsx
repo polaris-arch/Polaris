@@ -367,9 +367,9 @@ function ProfileForm({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('rules.discardTitle'),
-        message: t('rules.discardMsg'),
-        confirmLabel: t('rules.discard'),
+        title: (t) => t('rules.discardTitle'),
+        message: (t) => t('rules.discardMsg'),
+        confirmLabel: (t) => t('rules.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

@@ -305,9 +305,9 @@ export function TsLoginPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('ts.loginDiscardTitle'),
-        message: t('ts.loginDiscardMsg'),
-        confirmLabel: t('ts.loginDiscard'),
+        title: (t) => t('ts.loginDiscardTitle'),
+        message: (t) => t('ts.loginDiscardMsg'),
+        confirmLabel: (t) => t('ts.loginDiscard'),
         danger: true,
         onConfirm: async () => {
           closeInstance(confirmId);
@@ -362,9 +362,9 @@ export function TsLoginPanel({
         const noticeId = open({
           kind: 'confirm',
           payload: {
-            title: t(copy.title),
-            message: t(hold === 'held' ? copy.held : copy.unsure),
-            confirmLabel: t(copy.confirm),
+            title: (t) => t(copy.title),
+            message: (t) => t(hold === 'held' ? copy.held : copy.unsure),
+            confirmLabel: (t) => t(copy.confirm),
             danger: true,
             onConfirm: async () => {
               closeInstance(noticeId);

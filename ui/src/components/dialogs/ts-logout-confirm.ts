@@ -26,9 +26,9 @@ export async function confirmStopThenTsLogout(
   open({
     kind: 'confirm',
     payload: {
-      title: t('ts.logoutStopTitle'),
-      message: t('ts.logoutStopMessage'),
-      confirmLabel: t('ts.logoutStopConfirm'),
+      title: (t) => t('ts.logoutStopTitle'),
+      message: (t) => t('ts.logoutStopMessage'),
+      confirmLabel: (t) => t('ts.logoutStopConfirm'),
       danger: true,
       onConfirm: async () => {
         close();

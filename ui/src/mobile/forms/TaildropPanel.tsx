@@ -253,9 +253,9 @@ export function TaildropPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('common.delete'),
+        title: (t) => t('common.delete'),
         message: name,
-        confirmLabel: t('common.delete'),
+        confirmLabel: (t) => t('common.delete'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

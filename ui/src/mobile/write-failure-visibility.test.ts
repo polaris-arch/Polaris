@@ -863,10 +863,12 @@ describe('③ 机制自身有牙：失败真的送进了用户看得见的通道
 });
 
 describe('④ 弹窗宿主缺席那一条腿也有锚点（写成功了、但「没生效」这句话没人说）', () => {
+  const t = ((key: string) => key === 'settings.restartApp.title' ? '需要重启' : key) as TFunction;
+
   it('行为：`deferredNoticeOf` 把 confirm 折成一条可显示的文本（正面断言，不是「没出现 X」）', () => {
     const got = deferredNoticeOf([
-      { kind: 'confirm', instanceId: 'd1', payload: { title: '需要重启', message: '甲已保存\n\n乙仍按旧值跑' } },
-    ]);
+      { kind: 'confirm', instanceId: 'd1', payload: { title: (t) => t('settings.restartApp.title'), message: '甲已保存\n\n乙仍按旧值跑' } },
+    ], t);
     expect(got, '栈上有一条 confirm，却什么都没折出来 —— 用户还是一个字都看不到').not.toBeNull();
     expect(got?.instanceId).toBe('d1');
     expect(got?.label).toBe('需要重启');
@@ -875,9 +877,9 @@ describe('④ 弹窗宿主缺席那一条腿也有锚点（写成功了、但「
   });
 
   it('反向对照：空栈与不认识的 kind 都返 `null`（不是恒报，也不瞎显示一个渲染不了的弹窗）', () => {
-    expect(deferredNoticeOf([])).toBeNull();
+    expect(deferredNoticeOf([], t)).toBeNull();
     expect(
-      deferredNoticeOf([{ kind: 'node', instanceId: 'd2' }]),
+      deferredNoticeOf([{ kind: 'node', instanceId: 'd2' }], t),
       '把一个要渲染整张表单的弹窗折成一行文本 = 一句没头没尾的话',
     ).toBeNull();
   });

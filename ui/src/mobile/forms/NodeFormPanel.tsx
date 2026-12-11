@@ -316,9 +316,9 @@ export function NodeFormPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('node.discardTitle'),
-        message: t('node.discardMsg'),
-        confirmLabel: t('node.discard'),
+        title: (t) => t('node.discardTitle'),
+        message: (t) => t('node.discardMsg'),
+        confirmLabel: (t) => t('node.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

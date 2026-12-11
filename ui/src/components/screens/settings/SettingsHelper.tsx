@@ -219,9 +219,9 @@ export default function SettingsHelper() {
     const instanceId = dialogs.open({
       kind: 'confirm',
       payload: {
-        title: t(confirmedPlatform === 'lin' ? 'helper.linuxStopAndUpgradeTitle' : 'helper.stopAndUpgradeTitle'),
-        message: t(confirmedPlatform === 'lin' ? 'helper.linuxStopAndUpgradeWarning' : 'helper.stopAndUpgradeWarning'),
-        confirmLabel: t('helper.stopAndUpgradeConfirm'),
+        title: (t) => t(confirmedPlatform === 'lin' ? 'helper.linuxStopAndUpgradeTitle' : 'helper.stopAndUpgradeTitle'),
+        message: (t) => t(confirmedPlatform === 'lin' ? 'helper.linuxStopAndUpgradeWarning' : 'helper.stopAndUpgradeWarning'),
+        confirmLabel: (t) => t('helper.stopAndUpgradeConfirm'),
         danger: true,
         onCancel: () => {
           if (migrationConfirmation.current === instanceId) migrationConfirmation.current = null;

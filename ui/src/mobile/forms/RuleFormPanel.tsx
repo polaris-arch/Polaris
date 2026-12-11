@@ -433,9 +433,9 @@ export function RuleFormPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: tr('rules.discardTitle'),
-        message: tr('rules.discardMsg'),
-        confirmLabel: tr('rules.discard'),
+        title: (tr) => tr('rules.discardTitle'),
+        message: (tr) => tr('rules.discardMsg'),
+        confirmLabel: (tr) => tr('rules.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);
@@ -505,11 +505,11 @@ export function RuleFormPanel({
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: tr('rules.deleteRule'),
+        title: (tr) => tr('rules.deleteRule'),
         /* 二次确认那句话用桌面同一个键（`rules.deleteConfirmAgain`），不新起一条：
            说的是同一件事，新键还要五语各补一遍、且两端措辞会各自漂。 */
-        message: tr('rules.deleteConfirmAgain'),
-        confirmLabel: tr('common.delete'),
+        message: (tr) => tr('rules.deleteConfirmAgain'),
+        confirmLabel: (tr) => tr('common.delete'),
         danger: true,
         onConfirm: () => {
           void (async () => {

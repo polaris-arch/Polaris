@@ -16,17 +16,18 @@
 
 import { create } from 'zustand';
 import type { RulePreset, RuleSubject } from '@/domain/rules';
+import type { ConfirmText } from '@/domain/confirm-text';
 import type { RuleAppendResult } from './RulePickDialog';
 import type { RuleAppendTarget } from './rule-append';
 
 /** 通用确认弹窗载荷（可复用基建：删除确认 / 放弃更改 / 危险操作二次确认）。 */
 export interface ConfirmPayload {
-  title: string;
-  message: string;
+  title: ConfirmText;
+  message: ConfirmText;
   /** 确认按钮文案（默认走 i18n common.confirm） */
-  confirmLabel?: string;
+  confirmLabel?: ConfirmText;
   /** 取消按钮文案（默认走 i18n common.cancel） */
-  cancelLabel?: string;
+  cancelLabel?: ConfirmText;
   /** 危险语气（确认按钮红色，用于删除/清空等破坏性操作） */
   danger?: boolean;
   /**

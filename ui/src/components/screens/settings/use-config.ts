@@ -43,30 +43,22 @@ const RESTART_KEY_LABEL: Record<AppRestartRequiredKey, string> = {
  * 只在配置 patch **成功之后**调用：保存失败时用户看到的是 toast + 回滚，此时说「已落盘」是撒谎。
  */
 function promptAppRestart(keys: AppRestartRequiredKey[], t: TFunction): void {
-  const items = keys.map((k) => t(RESTART_KEY_LABEL[k])).join(t('common.listSeparator'));
   // 读 app-store 而非本 hook 的 config：代理运行态不在 UserConfig 里。用 getState() 取瞬时值即可
   //（弹窗是一次性快照，不需要订阅）。
   const proxyRunning = useAppStore.getState().proxyStatus?.running === true;
-  const paragraphs = [
-    t(
-      'settings.restartApp.message',
-      { items },
-    ),
-    t('settings.restartApp.persistNote'),
-  ];
-  if (proxyRunning) {
-    paragraphs.push(
-      t('settings.restartApp.proxyNote'),
-    );
-  }
   useDialogStore.getState().open({
     kind: 'confirm',
     payload: {
-      title: t('settings.restartApp.title'),
+      title: (t) => t('settings.restartApp.title'),
       // 段间空行由 ConfirmDialog 的 `white-space: pre-line` 渲染。
-      message: paragraphs.join('\n\n'),
-      confirmLabel: t('settings.restartApp.confirm'),
-      cancelLabel: t('settings.restartApp.later'),
+      message: (t) => {
+        const items = keys.map((k) => t(RESTART_KEY_LABEL[k])).join(t('common.listSeparator'));
+        const paragraphs = [t('settings.restartApp.message', { items }), t('settings.restartApp.persistNote')];
+        if (proxyRunning) paragraphs.push(t('settings.restartApp.proxyNote'));
+        return paragraphs.join('\n\n');
+      },
+      confirmLabel: (t) => t('settings.restartApp.confirm'),
+      cancelLabel: (t) => t('settings.restartApp.later'),
       onConfirm: () => {
         // ConfirmPayload 契约：onConfirm 自负关闭。先关再发重启——重启腿若失败（IPC 不通），
         // 留一个关不掉的模态比失败本身更糟。

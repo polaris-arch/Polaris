@@ -637,9 +637,9 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     const instanceId = openMobileForm({
       kind: 'confirm',
       payload: {
-        title: t('mobileHome.iosVpnProfileRemove'),
-        message: t('mobileHome.iosVpnProfileRemoveConfirm'),
-        confirmLabel: t('common.delete'),
+        title: (t) => t('mobileHome.iosVpnProfileRemove'),
+        message: (t) => t('mobileHome.iosVpnProfileRemoveConfirm'),
+        confirmLabel: (t) => t('common.delete'),
         danger: true,
         onConfirm: async () => {
           if (!useMobileFormStore.getState().hasInstance(instanceId)) return;

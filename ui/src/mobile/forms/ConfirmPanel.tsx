@@ -12,6 +12,7 @@
 import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MobileConfirmPayload } from './form-store';
+import { resolveConfirmText } from '@/domain/confirm-text';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
 
@@ -28,18 +29,18 @@ export function ConfirmPanel({
     <FormSheet
       compact
       placementTrigger={payload.placementTrigger}
-      title={payload.title}
+      title={resolveConfirmText(payload.title, t)}
       onRequestClose={() => {
         closeInstance(instanceId);
         payload.onCancel?.();
       }}
       closeLabel={t('common.close')}
       cancelLabel={t('common.cancel')}
-      submitLabel={payload.confirmLabel ?? t('common.confirm')}
+      submitLabel={resolveConfirmText(payload.confirmLabel ?? t('common.confirm'), t)}
       submitDanger={payload.danger}
       onSubmit={() => void payload.onConfirm()}
     >
-      <p className="m-form-msg">{payload.message}</p>
+      <p className="m-form-msg">{resolveConfirmText(payload.message, t)}</p>
     </FormSheet>
   );
 }

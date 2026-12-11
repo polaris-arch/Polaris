@@ -34,6 +34,7 @@
 import { create } from 'zustand';
 import type { ServerConfig } from '@/contracts/types';
 import type { RulePreset } from '@/domain/rules';
+import type { ConfirmText } from '@/domain/confirm-text';
 import type { NodeProto } from '@/components/dialogs/node-spec';
 import { nodeEditForm } from '@/components/screens/nodes/node-edit-routing';
 
@@ -44,10 +45,10 @@ import { nodeEditForm } from '@/components/screens/nodes/node-edit-routing';
  * 不自动 pop，避免「确认框里又开了一层」时 pop 顶层 ≠ pop 目标的歧义。
  */
 export interface MobileConfirmPayload {
-  readonly title: string;
-  readonly message: string;
+  readonly title: ConfirmText;
+  readonly message: ConfirmText;
   /** 确认按钮文案。缺省走 `common.confirm`。 */
-  readonly confirmLabel?: string;
+  readonly confirmLabel?: ConfirmText;
   /** 危险语气（确认键红）。删除类恒为真。 */
   readonly danger?: boolean;
   readonly onConfirm: () => void | Promise<void>;

@@ -51,9 +51,9 @@ export function useNodeSubscriptionActions({
       openDialog({
         kind: 'confirm',
         payload: {
-          title: t('nodes.subDeleteTitle'),
-          message: t('nodes.subDeleteConfirm', { name: sub.name, count }),
-          confirmLabel: t('common.delete'),
+          title: (t) => t('nodes.subDeleteTitle'),
+          message: (t) => t('nodes.subDeleteConfirm', { name: sub.name, count }),
+          confirmLabel: (t) => t('common.delete'),
           danger: true,
           onConfirm: () => {
             closeDialog();

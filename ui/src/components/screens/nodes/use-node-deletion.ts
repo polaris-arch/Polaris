@@ -1,7 +1,7 @@
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useRef } from 'react';
 import type { TFunction } from 'i18next';
-import { useDialogStore, type DialogDesc } from '@/components/dialogs/dialog-store';
+import { useDialogStore, type ConfirmPayload, type DialogDesc } from '@/components/dialogs/dialog-store';
 import type { ServerConfig } from '@/contracts/types';
 import { api } from '@/ipc';
 import type { ConfirmTwiceCore } from '@/lib/confirm-twice';
@@ -48,9 +48,7 @@ interface Args {
   openDialog: (dialog: DialogDesc) => string;
 }
 
-interface WarpRemovalOptions {
-  title: string;
-  message: string;
+interface WarpRemovalOptions extends Pick<ConfirmPayload, 'title' | 'message'> {
   okToast: string;
   afterDelete?: () => void;
 }
@@ -140,7 +138,7 @@ export function useNodeDeletion({
         payload: {
           title: opts.title,
           message: opts.message,
-          confirmLabel: t('common.confirm'),
+          confirmLabel: (t) => t('common.confirm'),
           danger: true,
           onConfirm: async () => {
             const { hasInstance, closeInstance } = useDialogStore.getState();

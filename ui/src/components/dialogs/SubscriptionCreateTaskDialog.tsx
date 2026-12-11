@@ -135,9 +135,9 @@ export function SubscriptionCreateTaskDialog({ instanceId, operationId }: { inst
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('sub.cancelCreateTitle'),
-        message: t('sub.cancelCreateMsg'),
-        confirmLabel: t('sub.cancelCreate'),
+        title: (t) => t('sub.cancelCreateTitle'),
+        message: (t) => t('sub.cancelCreateMsg'),
+        confirmLabel: (t) => t('sub.cancelCreate'),
         danger: true,
         onConfirm: async () => {
           if (cancelInFlight.current) return;

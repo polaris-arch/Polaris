@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { Browser } from '@playwright/test';
 import { describe, expect, it } from 'vitest';
 import { setupViteBrowser } from '@/test/vite-browser.test-support';
+import enUS from '@/i18n/locales/en-US.json';
 import zhCN from '@/i18n/locales/zh-CN.json';
 
 const root = path.resolve(import.meta.dirname, '../../..');
@@ -18,7 +19,7 @@ import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
 import { MobileToaster } from '/src/mobile/MobileToaster';
 import { api } from '/src/ipc/api-client';
 import zhCN from '/src/i18n/locales/zh-CN.json';
-import i18n, { i18nReady } from '/src/i18n';
+import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
@@ -31,6 +32,7 @@ await i18n.changeLanguage('zh-CN');
 const control = window.__backupRestoreTest = {
   calls: [], result: { success: true }, exportCalls: [], exportResult: { success: true },
   pickedFile: { filePath: ${JSON.stringify(backupPath)} },
+  changeLanguage: syncLanguageChoice,
 };
 api.systemBackup.getStatus = async () => false;
 api.backup.export = async (categories) => {
@@ -155,6 +157,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       expect(await dialog.innerText()).toContain('恢复后无法撤销');
       expect(await dialog.innerText()).toContain('所选类别：手动节点 · 订阅（含展开节点）。');
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toEqual([]);
+      await page.evaluate(() => (window as any).__backupRestoreTest.changeLanguage('en-US'));
+      const englishDialog = page.getByRole('dialog', { name: enUS.backupImport.confirmTitle });
+      await englishDialog.getByRole('button', { name: enUS.backupImport.restoreSelected }).waitFor();
+      expect(await englishDialog.getByRole('button', { name: enUS.common.cancel }).isVisible()).toBe(true);
+      expect(await englishDialog.innerText()).toContain(enUS.backupImport.replaceWarn);
+      expect(await englishDialog.innerText()).toContain('Manual Nodes');
+      expect(await englishDialog.innerText()).not.toContain('手动节点');
+      await page.evaluate(() => (window as any).__backupRestoreTest.changeLanguage('zh-CN'));
       await dialog.getByRole('button', { name: '取消' }).click();
       await dialog.waitFor({ state: 'detached' });
       expect(await restore.isVisible()).toBe(true);

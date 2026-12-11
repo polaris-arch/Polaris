@@ -1553,9 +1553,9 @@ export function MobileRulesScreen(): ReactElement {
       const confirmId = openMobileForm({
         kind: 'confirm',
         payload: {
-          title: `${tr('common.delete')} ${profile.name}`,
-          message: inUse > 0 ? tr('rules.networkProfile.deleteRefsWarn', { count: inUse }) : tr('resources.unreferenced'),
-          confirmLabel: tr('common.delete'),
+          title: (tr) => `${tr('common.delete')} ${profile.name}`,
+          message: (tr) => inUse > 0 ? tr('rules.networkProfile.deleteRefsWarn', { count: inUse }) : tr('resources.unreferenced'),
+          confirmLabel: (tr) => tr('common.delete'),
           danger: true,
           onConfirm: () => {
             closeMobileForm(confirmId);

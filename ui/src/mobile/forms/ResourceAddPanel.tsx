@@ -341,9 +341,9 @@ export function ResUrlPanel({ instanceId }: { instanceId: string }): ReactElemen
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: tr('resources.urlDlgDiscardTitle'),
-        message: tr('resources.urlDlgDiscardMsg'),
-        confirmLabel: tr('resources.urlDlgDiscard'),
+        title: (tr) => tr('resources.urlDlgDiscardTitle'),
+        message: (tr) => tr('resources.urlDlgDiscardMsg'),
+        confirmLabel: (tr) => tr('resources.urlDlgDiscard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

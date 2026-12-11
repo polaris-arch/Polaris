@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearHelperInstallFeedback, HELPER_UPGRADE_TOAST_KEY } from './helper-install-session';
 import { isValidElement, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import { resolveConfirmText } from '@/domain/confirm-text';
 
 const h = vi.hoisted(() => ({
   state: [] as unknown[], refs: [] as Array<{ current: unknown }>,
@@ -78,7 +80,13 @@ function confirmation() {
   const dialog = stack[stack.length - 1];
   expect(dialog?.kind).toBe('confirm');
   if (dialog?.kind !== 'confirm') throw new Error('missing confirmation');
-  return dialog.payload;
+  const { t } = useTranslation();
+  return {
+    ...dialog.payload,
+    title: resolveConfirmText(dialog.payload.title, t),
+    message: resolveConfirmText(dialog.payload.message, t),
+    confirmLabel: resolveConfirmText(dialog.payload.confirmLabel ?? '', t),
+  };
 }
 beforeEach(() => {
   h.state = []; h.refs = []; h.effect = h.refresh = null; h.platform = 'mac';

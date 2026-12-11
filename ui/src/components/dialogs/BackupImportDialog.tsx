@@ -110,9 +110,9 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
       const confirmId = open({
         kind: 'confirm',
         payload: {
-          title: t('backupImport.discardTitle'),
-          message: t('backupImport.discardMsg'),
-          confirmLabel: t('node.discard'),
+          title: (t) => t('backupImport.discardTitle'),
+          message: (t) => t('backupImport.discardMsg'),
+          confirmLabel: (t) => t('node.discard'),
           danger: true,
           onCancel: () => {
             if (pendingConfirmId.current === confirmId) pendingConfirmId.current = null;
@@ -168,11 +168,11 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('backupImport.confirmTitle'),
-        message: t('backupImport.confirmMsg', {
+        title: (t) => t('backupImport.confirmTitle'),
+        message: (t) => t('backupImport.confirmMsg', {
           categories: categories.map((cat) => t(CATEGORY_LABEL_KEYS[cat])).join('\n• '),
         }),
-        confirmLabel: t('backupImport.restoreSelected'),
+        confirmLabel: (t) => t('backupImport.restoreSelected'),
         danger: true,
         onCancel: () => {
           if (pendingConfirmId.current === confirmId) pendingConfirmId.current = null;

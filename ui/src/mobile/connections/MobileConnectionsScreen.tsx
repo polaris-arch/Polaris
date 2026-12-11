@@ -995,9 +995,9 @@ export function MobileConnectionsScreen(): ReactElement {
     const instanceId = openMobileForm({
       kind: 'confirm',
       payload: {
-        title: trRef.current('logs.deleteLegacy'),
-        message: trRef.current('logs.legacyDeleteConfirm', { size }),
-        confirmLabel: trRef.current('common.delete'),
+        title: (tr) => tr('logs.deleteLegacy'),
+        message: (tr) => tr('logs.legacyDeleteConfirm', { size }),
+        confirmLabel: (tr) => tr('common.delete'),
         danger: true,
         onConfirm: () => {
           finishSheetCommand(() => {

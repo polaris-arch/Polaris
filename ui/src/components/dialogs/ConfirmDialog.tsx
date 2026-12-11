@@ -15,6 +15,7 @@
  */
 
 import { useTranslation } from 'react-i18next';
+import { resolveConfirmText } from '@/domain/confirm-text';
 import { Modal } from './Modal';
 import { useDialogStore, type ConfirmPayload } from './dialog-store';
 
@@ -37,7 +38,7 @@ export function ConfirmDialog({ payload, instanceId }: { payload: ConfirmPayload
     <Modal
       className="form-dialog-material"
       titleId="confirm-dlg-title"
-      title={payload.title}
+      title={resolveConfirmText(payload.title, t)}
       onClose={dismiss}
       icon={
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
@@ -47,7 +48,7 @@ export function ConfirmDialog({ payload, instanceId }: { payload: ConfirmPayload
       footer={
         <>
           <button type="button" className="btn ghost" onClick={dismiss}>
-            {payload.cancelLabel ?? t('common.cancel')}
+            {resolveConfirmText(payload.cancelLabel ?? t('common.cancel'), t)}
           </button>
           <button
             type="button"
@@ -56,7 +57,7 @@ export function ConfirmDialog({ payload, instanceId }: { payload: ConfirmPayload
               void payload.onConfirm();
             }}
           >
-            {payload.confirmLabel ?? t('common.confirm')}
+            {resolveConfirmText(payload.confirmLabel ?? t('common.confirm'), t)}
           </button>
         </>
       }
@@ -69,7 +70,7 @@ export function ConfirmDialog({ payload, instanceId }: { payload: ConfirmPayload
           多半是变好（文案本就按分段写的），但那是 mac / Win / deb 三条平台特定更新路径上的
           **未真机验证的视觉变更**，别把它当已验过。其余调用点确为单句。 */}
       <div className="card-sub" style={{ marginTop: -2, lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-        {payload.message}
+        {resolveConfirmText(payload.message, t)}
       </div>
     </Modal>
   );

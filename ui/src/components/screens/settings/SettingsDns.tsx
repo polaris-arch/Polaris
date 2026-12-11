@@ -234,9 +234,9 @@ export default function SettingsDns({
       openDialog({
         kind: 'confirm',
         payload: {
-          title: t('settings.advanced.fakeIpTunOffConfirmTitle'),
-          message: t('settings.advanced.fakeIpTunOffConfirmDesc'),
-          confirmLabel: t('settings.advanced.fakeIpTunOffConfirmOk'),
+          title: (t) => t('settings.advanced.fakeIpTunOffConfirmTitle'),
+          message: (t) => t('settings.advanced.fakeIpTunOffConfirmDesc'),
+          confirmLabel: (t) => t('settings.advanced.fakeIpTunOffConfirmOk'),
           danger: true,
           onConfirm: () => {
             closeDialog(); // 回调自行 pop（dialog-store 不自动关）

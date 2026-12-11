@@ -46,6 +46,8 @@ import type { UnlockSnapshot } from '@/contracts/unlock-detection';
 import type { SubscriptionUpdateProgress } from '@/contracts/subscription-progress';
 import type { SubscriptionCreateSnapshot } from '@/contracts/subscription-create-operation';
 import type { TaildropTaskSnapshot } from '@/contracts/taildrop';
+import type { TFunction } from 'i18next';
+import { resolveConfirmText } from '@/domain/confirm-text';
 import { measurementFixture, measurementServer } from '@/store/measurement-fixture.test-support';
 import { configContentDigest } from '@/lib/staged-config';
 import { IPC_CHANNELS } from '@/domain/ipc-channels';
@@ -356,7 +358,7 @@ describe('① 首帧水合：冷启动时核可能已经在跑，初值必须自
       const prompt = forms.stack[0];
       expect(prompt?.kind).toBe('confirm');
       if (prompt?.kind !== 'confirm') throw new Error('Expected a repair confirmation');
-      expect(prompt.payload.title).toBe('resources.repairBuiltinTitle');
+      expect(resolveConfirmText(prompt.payload.title, t as TFunction)).toBe('resources.repairBuiltinTitle');
       emit('error', { errorCode: ProxyErrorCode.BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED, builtinRuleTags: tags });
       expect(useMobileFormStore.getState().stack).toHaveLength(1);
       const another = forms.open({ kind: 'res-url' });

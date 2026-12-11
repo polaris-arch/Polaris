@@ -253,9 +253,9 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('appAdd.discardTitle'),
-        message: t('appAdd.discardMsg'),
-        confirmLabel: t('node.discard'),
+        title: (t) => t('appAdd.discardTitle'),
+        message: (t) => t('appAdd.discardMsg'),
+        confirmLabel: (t) => t('node.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);

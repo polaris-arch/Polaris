@@ -224,9 +224,9 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
     const confirmId = open({
       kind: 'confirm',
       payload: {
-        title: t('ts.discardTitle'),
-        message: t('ts.discardMsg'),
-        confirmLabel: t('ts.discard'),
+        title: (t) => t('ts.discardTitle'),
+        message: (t) => t('ts.discardMsg'),
+        confirmLabel: (t) => t('ts.discard'),
         danger: true,
         onConfirm: () => {
           closeInstance(confirmId);
