@@ -2107,7 +2107,7 @@
     "interfaceFallbackWarn": "所選類別中有 {{n}} 處網卡綁定在本機不存在。還原時將改為自動或繼承，原備份檔案不會變更。",
     "pickHint": "點擊選擇備份檔案",
     "replaceWarn": "有內容的所選類別將取代本機相應資料，空類別會略過。規則的關聯資源可能一併更新；還原後無法復原。",
-    "meshRoutingBlocked": "組網路由策略缺少可信舊範圍證明，目前無法還原。若選取它，整次匯入都會拒絕；取消該類後可還原其他類別。",
+    "meshRoutingBlocked": "無法確認組網路由策略原有的歸屬範圍，此項無法還原。若備份含有其他類別，可選擇還原。",
     "meshRoutingOwners": "策略引用的節點：{{ids}}",
     "restoreSelected": "復原所選",
     "restoreSuccess": "備份復原完成",

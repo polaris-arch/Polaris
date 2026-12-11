@@ -2107,7 +2107,7 @@
     "interfaceFallbackWarn": "所选类别中有 {{n}} 处网卡绑定在本机不存在。恢复时将改为自动或继承，并保留原备份文件不变。",
     "pickHint": "点击选择备份文件",
     "replaceWarn": "有内容的所选类别将替换本机相应数据，空类别会跳过。规则的关联资源可能一并更新；恢复后无法撤销。",
-    "meshRoutingBlocked": "组网路由策略缺少可信旧范围证明，当前不能恢复。若选中它，整次导入都会拒绝；取消该类后可恢复其他类别。",
+    "meshRoutingBlocked": "无法确认组网路由策略原有的归属范围，此项无法恢复。若备份含其他类别，可选择恢复。",
     "meshRoutingOwners": "策略引用的节点：{{ids}}",
     "restoreSelected": "恢复所选",
     "restoreSuccess": "备份恢复完成",
