@@ -215,6 +215,10 @@ fn build_overlay(app: &AppHandle, generation: u64) -> Option<tauri::WebviewWindo
         .inner_size(TRAY_WIDTH, 420.0)
         .resizable(false)
         .visible(false);
+    #[cfg(target_os = "macos")]
+    if let Some(script) = crate::i18n::webview_system_languages_script() {
+        builder = builder.initialization_script(script);
+    }
     // WebView2 启动参数（图形逃生门 `--disable-gpu`）：四个建窗点同值，唯一真值在 graphics_compat。
     if let Some(args) = crate::graphics_compat::webview_additional_browser_args() {
         builder = builder.additional_browser_args(args);

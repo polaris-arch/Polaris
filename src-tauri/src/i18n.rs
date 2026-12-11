@@ -7,7 +7,7 @@
 //! 5 份 locale JSON，**Rust 侧一个字都没有**：文件对话框标题 / 过滤器名、提权引导消息框
 //! （标题 / 正文 / 按钮）、应用菜单的「退出 Polaris」一律硬编码中文；托盘原生菜单与 tooltip
 //! 稍好一档，但只有 zh/en **二态**（旧 `TrayLang`）。于是俄语用户看到的是俄语按钮 + 中文标题
-//! （macOS `AppleLanguages` 对账让 `NSOpenPanel` 的按钮/边栏跟随了语言，标题却是我们自己传的）。
+//! （macOS 自行本地化 `NSOpenPanel` 的按钮和边栏，标题由 Polaris 提供）。
 //! Linux 上更要紧：AppIndicator 不递送可靠点击事件时，**原生菜单是主交互面**。
 //!
 //! ══ 为什么必须有 Rust 侧体系（而不是「前端把译好的文案当参数传下来」）══
@@ -74,8 +74,7 @@
 //! ══ 语言从哪来 ══
 //!
 //! [`app_lang`] 读 `config.language`（`ConfigManager` 缓存投影），`auto` / 空 / 不认识的码
-//! 回落系统 locale（`tauri_plugin_os::locale()`）。这与前端 `i18n/index.ts`（「语言选择真值源
-//! = config.language」）和 `app_language.rs`（macOS `AppleLanguages` 对账）**同一个真值源**。
+//! 回落系统语言。与前端 `i18n/index.ts` 共用 `config.language` 和 macOS 的全局语言偏好。
 //! 解析规则是 `ui/src/domain/language.ts` 的 `resolveEffectiveLanguage` + `migrateLanguageCode`
 //! 的逐条移植（见 [`resolve_effective`]），三处口径不得分叉。
 //!
@@ -230,6 +229,45 @@ pub fn resolve_effective(choice: &str, system: &[String]) -> Lang {
         .unwrap_or_else(|| resolve_auto(system))
 }
 
+/// The Mac's preferred languages, independent of the app's launch-time AppleLanguages override.
+#[cfg(target_os = "macos")]
+fn mac_system_languages() -> &'static [String] {
+    use objc2_foundation::{NSArray, NSGlobalDomain, NSString, NSUserDefaults};
+
+    static LANGUAGES: LazyLock<Vec<String>> = LazyLock::new(|| {
+        // SAFETY: NSGlobalDomain is Foundation's immutable preference domain name.
+        let domain = NSUserDefaults::standardUserDefaults()
+            .persistentDomainForName(unsafe { NSGlobalDomain });
+        domain
+            .and_then(|domain| domain.objectForKey(&NSString::from_str("AppleLanguages")))
+            .and_then(|value| value.downcast::<NSArray>().ok())
+            .into_iter()
+            .flat_map(|list| list.to_vec())
+            .filter_map(|value| value.downcast::<NSString>().ok())
+            .map(|value| value.to_string())
+            .collect()
+    });
+    &LANGUAGES
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn mac_system_lang() -> Lang {
+    resolve_auto(mac_system_languages())
+}
+
+/// Seed Polaris-owned documents before their first frame without consulting the process locale.
+#[cfg(target_os = "macos")]
+pub(crate) fn webview_system_languages_script() -> Option<String> {
+    let languages = mac_system_languages();
+    if languages.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "window.__POLARIS_SYSTEM_LANGUAGES__ = {};",
+        serde_json::json!(languages)
+    ))
+}
+
 /// 本进程当前应显示的语言：`config.language` → `auto`/空/未知码回落系统 locale。
 ///
 /// 走 [`ConfigManager::with_current`](crate::runtime::config::ConfigManager::with_current) **投影**而非
@@ -255,6 +293,13 @@ pub fn app_lang(app: &AppHandle) -> Lang {
                 .flatten()
         })
         .unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    {
+        let system = mac_system_languages();
+        if !system.is_empty() {
+            return resolve_effective(&choice, system);
+        }
+    }
     let sys = tauri_plugin_os::locale()
         .map(|l| vec![l])
         .unwrap_or_default();
@@ -350,6 +395,12 @@ pub mod key {
     pub const NATIVE_CLOSE_WINDOW: &str = "native.closeWindow";
     /// macOS 应用菜单栏的「编辑」标题。
     pub const NATIVE_EDIT_MENU_TITLE: &str = "native.editMenuTitle";
+    pub const NATIVE_EDIT_UNDO: &str = "native.editUndo";
+    pub const NATIVE_EDIT_REDO: &str = "native.editRedo";
+    pub const NATIVE_EDIT_CUT: &str = "native.editCut";
+    pub const NATIVE_EDIT_COPY: &str = "native.editCopy";
+    pub const NATIVE_EDIT_PASTE: &str = "native.editPaste";
+    pub const NATIVE_EDIT_SELECT_ALL: &str = "native.editSelectAll";
 
     // ── 托盘原生菜单（与浮层共用）──
     /// 「连接代理」。

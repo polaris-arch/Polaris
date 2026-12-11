@@ -25,6 +25,7 @@
 
 #[cfg(target_os = "android")]
 mod android_tls;
+#[cfg(any(target_os = "macos", test))]
 mod app_language;
 mod app_tray;
 mod clean_exit;
@@ -443,6 +444,10 @@ fn create_main_window(
     if let Some(args) = graphics_compat::webview_additional_browser_args() {
         builder = builder.additional_browser_args(args);
     }
+    #[cfg(target_os = "macos")]
+    if let Some(script) = i18n::webview_system_languages_script() {
+        builder = builder.initialization_script(script);
+    }
 
     // ── B：主题接线（此前后端零读 `uiTheme`，三处原生面全硬编码深色）──
     //
@@ -775,18 +780,11 @@ pub fn run() {
         StartupAction::Run { hidden } => hidden,
     };
 
-    // ── 原生对话框语言对账（macOS-only；**必须早于 `tauri::Builder`**）──
-    //
-    // 把 `config.language` 写进本应用 UserDefaults 域的 `AppleLanguages`，让 NSOpenPanel /
-    // NSAlert 等 AppKit 自绘的原生 UI 跟随**应用内**语言而非系统语言。为什么这个位置不可挪、
-    // 挪到 `setup` 会让用户要重启两次 —— 见 `app_language` 模块文档。
-    //
-    // `generate_context!()` 提到这里（原先内联在 `.build()` 的实参位）**只为拿 identifier**：
-    // 配置路径要用它，而在 `AppHandle` 存在之前只有 context 认得这个值。写死一份
-    // "com.polaris.app" 也能跑，但 identifier 一改就静默读空 —— 那正是本模块最难发现的失效形态。
-    // 放在 CLI 早退**之后**：`--version` / `--help` / headless 不该为此多做任何事。
     let ctx = tauri::generate_context!();
-    app_language::apply_process_language(&ctx.config().identifier);
+    // Clear a legacy language override before AppKit resolves native controls.
+    #[cfg(target_os = "macos")]
+    let cleared_native_language_override =
+        app_language::clear_legacy_override(&ctx.config().identifier);
 
     // tauri-plugin-single-instance 2.4.3 的 Windows mutex→监听窗之间有 TOCTOU：并发第二实例可在
     // `FindWindowW == null` 时直接穿过插件并完整启动。仅 Windows 在 build 前取一把短生命周期闸门，
@@ -937,9 +935,10 @@ pub fn run() {
             if quic_cleanup_prewarmed {
                 log::info!("Windows QUIC 旧规则清理已移入启动预热");
             }
-            // 原生对话框语言对账的结果补报（它跑在 `logging::init` 之前，那时 `log::*` 还是
-            // 静默 no-op）。它的失败形态全是「悄悄什么都没做」，没有这一句真机上就没有任何证据。
-            app_language::log_startup_outcome();
+            #[cfg(target_os = "macos")]
+            if cleared_native_language_override {
+                log::info!("Cleared the legacy Polaris native language override");
+            }
 
             // ── 图形兼容逃生门（D 类合成层白屏自救）──
             // 必须在**首个 webview 创建之前**：各平台 runtime 只在创建 webview 那一刻读 GPU 开关
@@ -1157,11 +1156,9 @@ pub fn run() {
                 == MainWindowMenuOwner::NativeApplicationMenu
             {
                 use crate::i18n::{app_lang, key, t};
-                use tauri::menu::{Menu, MenuItem, Submenu};
+                use tauri::Listener;
+                use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
                 let h = app.handle();
-                // 应用菜单在 `setup` 里**只建一次**、不随语言重建（托盘菜单有 30s 汇流点，它没有）。
-                // 改语言后这一项要下次启动才跟上 —— 与 `app_language.rs` 承诺的「改语言重启一次」
-                // 同一档语义，不另立一条更强的承诺。
                 let language = app_lang(h);
                 let quit = MenuItem::with_id(
                     h,
@@ -1171,38 +1168,79 @@ pub fn run() {
                     Some("CmdOrCtrl+Q"),
                 )?;
                 let app_menu = Submenu::with_items(h, "Polaris", true, &[&quit])?;
-                let menu = {
-                    use tauri::menu::PredefinedMenuItem;
-                    let file = Submenu::with_items(
-                        h,
-                        t(language, key::NATIVE_FILE_MENU_TITLE),
-                        true,
-                        &[&PredefinedMenuItem::close_window(
+                let close = PredefinedMenuItem::close_window(
+                    h,
+                    Some(&t(language, key::NATIVE_CLOSE_WINDOW)),
+                )?;
+                let file = Submenu::with_items(
+                    h,
+                    t(language, key::NATIVE_FILE_MENU_TITLE),
+                    true,
+                    &[&close],
+                )?;
+                // Muda supplies English labels by default even for its native edit commands.
+                // Supply macOS-language titles once and keep their selectors and shortcuts.
+                #[cfg(target_os = "macos")]
+                let edit_language = i18n::mac_system_lang();
+                #[cfg(not(target_os = "macos"))]
+                let edit_language = language;
+                let edit = Submenu::with_items(
+                    h,
+                    t(language, key::NATIVE_EDIT_MENU_TITLE),
+                    true,
+                    &[
+                        &PredefinedMenuItem::undo(h, Some(&t(edit_language, key::NATIVE_EDIT_UNDO)))?,
+                        &PredefinedMenuItem::redo(h, Some(&t(edit_language, key::NATIVE_EDIT_REDO)))?,
+                        &PredefinedMenuItem::separator(h)?,
+                        &PredefinedMenuItem::cut(h, Some(&t(edit_language, key::NATIVE_EDIT_CUT)))?,
+                        &PredefinedMenuItem::copy(h, Some(&t(edit_language, key::NATIVE_EDIT_COPY)))?,
+                        &PredefinedMenuItem::paste(
                             h,
-                            Some(&t(language, key::NATIVE_CLOSE_WINDOW)),
-                        )?],
-                    )?;
-                    let edit = Submenu::with_items(
-                        h,
-                        t(language, key::NATIVE_EDIT_MENU_TITLE),
-                        true,
-                        &[
-                            &PredefinedMenuItem::undo(h, None)?,
-                            &PredefinedMenuItem::redo(h, None)?,
-                            &PredefinedMenuItem::separator(h)?,
-                            &PredefinedMenuItem::cut(h, None)?,
-                            &PredefinedMenuItem::copy(h, None)?,
-                            &PredefinedMenuItem::paste(h, None)?,
-                            &PredefinedMenuItem::select_all(h, None)?,
-                        ],
-                    )?;
-                    Menu::with_items(h, &[&app_menu, &file, &edit])?
-                };
-                h.set_menu(menu)?;
+                            Some(&t(edit_language, key::NATIVE_EDIT_PASTE)),
+                        )?,
+                        &PredefinedMenuItem::select_all(
+                            h,
+                            Some(&t(edit_language, key::NATIVE_EDIT_SELECT_ALL)),
+                        )?,
+                    ],
+                )?;
+                h.set_menu(Menu::with_items(h, &[&app_menu, &file, &edit])?)?;
                 h.on_menu_event(|app, event| {
                     if event.id.as_ref() == "app_quit" {
                         exit_lifecycle::queue_quit(app);
                     }
+                });
+                // Update only Polaris-owned labels on the existing menu and keep its native
+                // commands. Dispatch outside config publication, which invokes listeners inline.
+                let menu_app = h.clone();
+                let menu_language = std::sync::Mutex::new(language);
+                let refresh_labels = std::sync::Arc::new(move || -> tauri::Result<()> {
+                    let mut previous = menu_language
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let language = app_lang(&menu_app);
+                    if *previous != language {
+                        quit.set_text(t(language, key::TRAY_QUIT))?;
+                        file.set_text(t(language, key::NATIVE_FILE_MENU_TITLE))?;
+                        edit.set_text(t(language, key::NATIVE_EDIT_MENU_TITLE))?;
+                        close.set_text(t(language, key::NATIVE_CLOSE_WINDOW))?;
+                        *previous = language;
+                    }
+                    Ok(())
+                });
+                let menu_app = h.clone();
+                h.listen_any(crate::events::channel::EVENT_CONFIG_CHANGED, move |_| {
+                    let app = menu_app.clone();
+                    let refresh_labels = refresh_labels.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) = app.run_on_main_thread(move || {
+                            if let Err(error) = refresh_labels() {
+                                log::warn!("Failed to refresh application menu labels: {error}");
+                            }
+                        }) {
+                            log::warn!("Failed to dispatch application menu refresh: {error}");
+                        }
+                    });
                 });
             }
 

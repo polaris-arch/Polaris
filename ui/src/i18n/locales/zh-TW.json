@@ -1140,7 +1140,7 @@
     "display": {
       "pageSub": "語言、主題、視窗與通知",
       "languageDesc": "立即生效",
-      "languageDescMac": "立即生效；系統原生對話框在 Polaris 重新啟動後跟隨",
+      "languageDescMac": "Polaris 介面語言立即生效，系統對話框的標準控制項跟隨 macOS",
       "groupWindowNotify": "視窗與通知",
       "closeBehavior": "關閉主視窗時",
       "closeBehaviorDesc": "代理在系統匣繼續執行，或直接結束應用程式",

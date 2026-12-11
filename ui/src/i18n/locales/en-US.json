@@ -1140,7 +1140,7 @@
     "display": {
       "pageSub": "Language, theme, window and notifications",
       "languageDesc": "Applies immediately",
-      "languageDescMac": "Applies immediately; native system dialogs follow after Polaris restarts",
+      "languageDescMac": "Polaris changes language immediately. Standard controls in system dialogs follow macOS",
       "groupWindowNotify": "Window & Notifications",
       "closeBehavior": "When the Main Window Closes",
       "closeBehaviorDesc": "Keep the proxy running in the tray, or quit the app outright",

@@ -11,7 +11,7 @@
  *
  * # 语言真值源（未变）
  *
- * `localStorage['polaris.language']` + `navigator.languages`，与主窗首屏解析同源；浮层与主窗同为
+ * `localStorage['polaris.language']` + 系统偏好语言，与主窗首屏解析同源；浮层与主窗同为
  * `WebviewUrl::App` ⇒ 同源、localStorage 天然共享。主窗改语言 → 写该键 → 后端 config 也变 →
  * 广播 `configChanged` → 浮层这里重解析（`refreshTrayLang`，见 `TrayMenu.tsx` 的两个调用时刻）。
  */

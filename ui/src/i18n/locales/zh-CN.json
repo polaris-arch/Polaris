@@ -1140,7 +1140,7 @@
     "display": {
       "pageSub": "语言、主题、窗口与通知",
       "languageDesc": "即时生效",
-      "languageDescMac": "即时生效；系统原生对话框在 Polaris 重启后跟随",
+      "languageDescMac": "Polaris 界面语言即时生效，系统对话框的标准控件跟随 macOS",
       "groupWindowNotify": "窗口与通知",
       "closeBehavior": "关闭主窗口时",
       "closeBehaviorDesc": "代理在托盘继续运行，或直接退出应用",

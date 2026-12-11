@@ -20,7 +20,7 @@
 //! | 2 | [卸 helper](UninstallStep::Helper) | 必须**早于**删用户配置：[`HelperRuntime::uninstall`](crate::runtime::helper::HelperRuntime::uninstall) 在 mac/Linux 把固定提权脚本写进**配置目录**，Windows 则直接运行 bundled native cleaner；完整成功后清 app 侧 token。先删配置会破坏重试所需状态 |
 //! | 3 | [删用户配置](UninstallStep::UserConfig) | 含日志 `logs/`、图标缓存 `icons/`、`update-state.json`（受保护目录里那份 root 核由第 2 步的提权脚本删）。放在 helper 之后见上一行 |
 //! | 4 | [删更新缓存](UninstallStep::CacheDir) | `app_cache_dir()/updates`（下载的安装包）**在配置目录之外**，删配置带不走 —— 漏掉就是卸载完还剩几百 MB |
-//! | 5 | [清 Preferences 域](UninstallStep::Preferences) | macOS `~/Library/Preferences/<identifier>.plist`（[`crate::app_language`] 写的 `AppleLanguages`）**在配置目录之外**。排在这里而不是更早：本进程仍在跑，AppKit 退出前还可能往同一个域写窗口状态等键，越晚清窗口越小（**不能保证零回写**，如实记）。仍在删应用本体之前 —— 那一步之后就没有代码可执行了 |
+//! | 5 | [清 Preferences 域](UninstallStep::Preferences) | macOS `~/Library/Preferences/<identifier>.plist` **在配置目录之外**。排在这里而不是更早：本进程仍在跑，AppKit 退出前还可能往同一个域写窗口状态等键，越晚清窗口越小（**不能保证零回写**，如实记）。仍在删应用本体之前 —— 那一步之后就没有代码可执行了 |
 //! | 6 | [删应用本体](UninstallStep::AppBundle) | 必须**最后**：它是当前正在跑的这个进程的载体。先删它，后面几步就没有代码可执行了 |
 //!
 //! 「属于 Polaris 的落盘位置」是逐处对过的：`logs/`、`icons/`、`rule-resource/`、`rules/`、
@@ -784,14 +784,14 @@ fn clear_preferences_domain(identifier: &str) -> StepOutcome {
     })
 }
 
-/// 非 macOS 无此域：`AppleLanguages` 只在 macOS 写（[`crate::app_language`] 的两个入口在别的平台是空函数）。
+/// 非 macOS 无此域。
 ///
 /// 用 `Skipped` 而**不是** `Unsupported`：这里不是「本平台做不到」，是「本平台压根没有这东西」。
 /// 判成 `Unsupported` 会让 Linux/Windows 上每一次干净卸载都被 [`verdict_of`] 降级成 `Incomplete`。
 #[cfg(not(target_os = "macos"))]
 fn clear_preferences_domain(identifier: &str) -> StepOutcome {
     StepOutcome::skipped(format!(
-        "本平台没有 UserDefaults 域（{identifier}）：应用内语言只在 macOS 写进 AppleLanguages"
+        "本平台没有 macOS UserDefaults 域（{identifier}）"
     ))
 }
 

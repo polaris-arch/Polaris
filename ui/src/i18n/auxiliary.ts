@@ -20,7 +20,7 @@
  *
  * # 语言从哪来（**不依赖主窗**）
  *
- * 读 `localStorage['polaris.language']` + `navigator.languages`，走 `domain/language` 的同一套解析
+ * 读 `localStorage['polaris.language']` + 系统偏好语言，走 `domain/language` 的同一套解析
  * （`migrateLanguageCode` → `resolveEffectiveLanguage`）。这与主窗 `i18n/index.ts` 的**首屏**解析
  * 完全同源，且同源 webview（两个窗都是 `WebviewUrl::App`）天然共享 localStorage。
  *
@@ -42,6 +42,7 @@ import {
   resolveEffectiveLanguage,
   type SupportedLanguage,
 } from '../domain/language';
+import { getSystemLanguages } from './system-languages';
 
 /** 一个命名空间的扁平文案表（`locales/*.json` 里 `tray` / `updatePopup` 那棵子树）。 */
 export type AuxBundle = Readonly<Record<string, string>>;
@@ -60,9 +61,7 @@ export function resolveAuxLanguage(): SupportedLanguage {
   } catch {
     /* 受限上下文禁 localStorage（沙箱/隐私）：回落系统偏好，不抛 */
   }
-  const langs =
-    typeof navigator !== 'undefined' && Array.isArray(navigator.languages) ? navigator.languages : [];
-  return resolveEffectiveLanguage(migrateLanguageCode(choice) || AUTO_LANGUAGE, langs);
+  return resolveEffectiveLanguage(migrateLanguageCode(choice) || AUTO_LANGUAGE, getSystemLanguages());
 }
 
 /** 插值：`{{name}}` → `vars.name`（与 i18next 同语法，翻译者只需记一套）。缺变量原样保留，便于暴露。 */

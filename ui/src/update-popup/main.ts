@@ -22,6 +22,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { IPC_CHANNELS } from '@/domain/ipc-channels';
+import { LANGUAGE_STORAGE_KEY } from '@/domain/language';
 import type { PopupAction, PopupPhase, UpdatePopupState } from '@/contracts/types/update';
 import { disableNativeContextMenu } from '@/lib/native-context-menu';
 import { createAuxI18n } from '@/i18n/auxiliary';
@@ -42,12 +43,10 @@ type PopupKey = `updatePopup.${Extract<keyof typeof enUS, string>}`;
 /**
  * 弹窗 i18n。**语言解析必须自带来源**：本窗可能在主窗尚未初始化（甚至根本没建）时弹出，
  * 故不能等任何主窗状态 —— `createAuxI18n` 同步读 `localStorage['polaris.language']` +
- * `navigator.languages`（与主窗首屏同源、同为 `WebviewUrl::App` 故 localStorage 共享），
+ * 系统偏好语言（与主窗首屏同源、同为 `WebviewUrl::App` 故 localStorage 共享），
  * 零 IPC、零 await，与本文件「首帧不依赖 IPC」的既有不变式同一口径。
- *
- * 本窗是一次性 toast（用完即关），不需要 `refresh()`：语言在建窗那一刻定死即可。
  */
-const { t } = createAuxI18n<PopupKey>('updatePopup', {
+const { t, lang, refresh } = createAuxI18n<PopupKey>('updatePopup', {
   'zh-CN': zhCN,
   'zh-TW': zhTW,
   'en-US': enUS,
@@ -61,24 +60,23 @@ document.title = t('updatePopup.windowTitle');
  * `update-error-code-coverage.test.ts` 对拍）。`bootstrapMissing` 是本地渲染兜底用的
  * 伪码（#300 逃生路径），正文复用既有键。
  */
-const ERR_TEXT: Record<string, string> = {
-  missingDownloadUrl: t('updatePopup.errMissingDownloadUrl'),
-  digestFieldInvalid: t('updatePopup.errDigestFieldInvalid'),
-  cacheDirFailed: t('updatePopup.errCacheDirFailed'),
-  downloadFailed: t('updatePopup.errDownloadFailed'),
-  downloadTaskFailed: t('updatePopup.errDownloadTaskFailed'),
-  sizeMismatch: t('updatePopup.errSizeMismatch'),
-  digestHexInvalid: t('updatePopup.errDigestHexInvalid'),
-  digestMismatch: t('updatePopup.errDigestMismatch'),
-  landingFailed: t('updatePopup.errLandingFailed'),
-  recheckFailed: t('updatePopup.errRecheckFailed'),
-  bootstrapMissing: t('updatePopup.bootstrapMissing'),
-};
+const ERR_TEXT = new Map<string, () => string>([
+  ['missingDownloadUrl', () => t('updatePopup.errMissingDownloadUrl')],
+  ['digestFieldInvalid', () => t('updatePopup.errDigestFieldInvalid')],
+  ['cacheDirFailed', () => t('updatePopup.errCacheDirFailed')],
+  ['downloadFailed', () => t('updatePopup.errDownloadFailed')],
+  ['downloadTaskFailed', () => t('updatePopup.errDownloadTaskFailed')],
+  ['sizeMismatch', () => t('updatePopup.errSizeMismatch')],
+  ['digestHexInvalid', () => t('updatePopup.errDigestHexInvalid')],
+  ['digestMismatch', () => t('updatePopup.errDigestMismatch')],
+  ['landingFailed', () => t('updatePopup.errLandingFailed')],
+  ['recheckFailed', () => t('updatePopup.errRecheckFailed')],
+  ['bootstrapMissing', () => t('updatePopup.bootstrapMissing')],
+]);
 
 /** 码 → 本地化正文；诊断串只留在 IPC/log，未知码/缺码回落 unknownError。 */
 function errText(code: string | undefined, _detail: string | undefined): string {
-  const body = (code && ERR_TEXT[code]) || t('updatePopup.unknownError');
-  return body;
+  return (code && ERR_TEXT.get(code)?.()) || t('updatePopup.unknownError');
 }
 
 const root = document.getElementById('update-root');
@@ -108,14 +106,17 @@ function esc(s: string): string {
   return d.innerHTML;
 }
 
-/** 当前 phase —— Esc 按 phase 映射退出动作用（见 `exitActionFor`）。渲染即更新，永不落后一拍。 */
-let currentPhase: PopupPhase | undefined;
+/** Reuse the current updater snapshot when the main window changes language. */
+let current: UpdatePopupState | undefined;
 
 /** 切换阶段时重绘。同一下载阶段保留按钮，让进度事件不打断键盘操作。 */
-function render(state: UpdatePopupState): void {
+function render(state: UpdatePopupState, languageChanged = false): void {
   if (!root) return;
-  const wasProgress = currentPhase === 'progress';
-  currentPhase = state.phase;
+  const focusedButton = languageChanged
+    ? Array.from(root.querySelectorAll('button')).findIndex((button) => button === document.activeElement)
+    : -1;
+  const wasProgress = current?.phase === 'progress';
+  current = state;
 
   switch (state.phase) {
     case 'remind':
@@ -134,7 +135,7 @@ function render(state: UpdatePopupState): void {
       break;
 
     case 'progress': {
-      if (!wasProgress) {
+      if (!wasProgress || languageChanged) {
         root.innerHTML = `
           <div class="card">
             ${closeButton(state.phase)}
@@ -214,6 +215,7 @@ function render(state: UpdatePopupState): void {
           <div class="row"><button class="btn primary" data-act="close">${esc(t('updatePopup.close'))}</button></div>
         </div>`;
   }
+  if (focusedButton >= 0) root.querySelectorAll('button')[focusedButton]?.focus();
 }
 
 // ── 事件接线 ──
@@ -232,7 +234,7 @@ root?.addEventListener('click', (e) => {
 // Esc 逃生：**无条件生效**（上游 `!current` 短路 = #300 的「Esc 失效」成因），但发什么动作按 phase 映射
 // —— 恒发 `close` 会在 progress 态被后端白名单静默拒收，等于死键（见 `exitActionFor`）。
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') sendAction(exitActionFor(currentPhase));
+  if (e.key === 'Escape') sendAction(exitActionFor(current?.phase));
 });
 
 // 首帧：同步读注入的初始态。**这是 #300 整类 bug 的解**——无需等任何 IPC。
@@ -247,3 +249,11 @@ if (initial) {
 
 // 后续状态：订阅主进程推送（progress 百分比流转 / did-finish-load 重放）。
 void listen<UpdatePopupState>(IPC_CHANNELS.EVENT_UPDATE_POPUP_STATE, (ev) => render(ev.payload));
+
+window.addEventListener('storage', (event) => {
+  if (event.key !== LANGUAGE_STORAGE_KEY) return;
+  const previous = lang();
+  if (refresh() === previous) return;
+  document.title = t('updatePopup.windowTitle');
+  if (current) render(current, true);
+});

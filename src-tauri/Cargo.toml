@@ -136,7 +136,7 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSResponder", "NSStatusItem", "NSWindow", "block2"] }
 objc2-core-location = { version = "0.3", default-features = false, features = ["std", "CLLocationManager", "CLLocationManagerDelegate"] }
-# Foundation supports the app language override and native system Wi-Fi choices.
+# Foundation supports language preferences and native system Wi-Fi choices.
 #
 # **Cargo.lock 零新增包**——objc2-app-kit 早已把 objc2-foundation 0.3.2 拉进依赖图，此处只是把这条边
 # 显式化（同 tokio-rustls / futures 的处理），lock 里只多一行「polaris 依赖它」，无任何 [[package]] 新增。
@@ -147,7 +147,7 @@ objc2-core-location = { version = "0.3", default-features = false, features = ["
 # removeObjectForKey: 三个方法名各拼错一次，裸 msg_send 版**全部编译通过**（exit 0），
 # 类型化绑定版**全部编译失败**（exit 101）。收益就是这个差值。
 #
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSArray", "NSData", "NSObject", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSUserDefaults", "NSString", "NSArray", "NSDictionary", "NSData", "NSObject", "NSError"] }
 # 隐私锁判定账户有没有登录密码（`canEvaluatePolicy`）。与 tauri-plugin-biometric 的间接依赖同版本，lock 不新增包。
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["LAContext", "LAError"] }
 

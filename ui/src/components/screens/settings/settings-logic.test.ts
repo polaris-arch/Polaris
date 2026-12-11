@@ -379,15 +379,8 @@ describe('windowEffectsDescKey —— 窗口特效说明按平台选键', () => 
   });
 });
 
-/**
- * 语言说明按平台选键 —— mac 版要多说一句「原生对话框重启后跟随」。
- *
- * 为什么值一条测试：错向的代价不对称。mac 上误用通用版 ⇒ 承诺「即时生效」，
- * 而用户改完语言去点导出备份，看到的仍是旧语言的系统对话框 —— 文案在撒谎；
- * 反向（Linux/Win 误用 mac 版）⇒ 给两个根本没有这层机制的平台挂一条永远用不上的重启提示。
- */
 describe('languageDescKey —— 语言说明按平台选键', () => {
-  it('mac → mac 版键（多一句原生对话框需重启）', () => {
+  it('mac → mac 版键（系统对话框标准控件跟随 macOS）', () => {
     expect(languageDescKey('mac')).toBe('settings.display.languageDescMac');
   });
 
@@ -396,11 +389,11 @@ describe('languageDescKey —— 语言说明按平台选键', () => {
     expect(languageDescKey('lin')).toBe('settings.display.languageDesc');
   });
 
-  it('undefined（非 Tauri 预览）→ 通用版键，不承诺不存在的重启行为', () => {
+  it('undefined（非 Tauri 预览）→ 通用版键', () => {
     expect(languageDescKey(undefined)).toBe('settings.display.languageDesc');
   });
 
-  it('两版键在全部 5 个 locale 都存在，且 mac 版确实比通用版多说了重启', async () => {
+  it('两版键在全部 5 个 locale 都存在，mac 版提到由 macOS 决定', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const url = await import('node:url');
@@ -414,6 +407,7 @@ describe('languageDescKey —— 语言说明按平台选键', () => {
       const mac = json.settings.display.languageDescMac ?? '';
       expect(base, `${loc} 缺 languageDesc`).toBeTruthy();
       expect(mac, `${loc} 缺 languageDescMac —— 该语种 mac 用户会看到一个空说明`).toBeTruthy();
+      expect(mac).toContain('macOS');
     }
   });
 });

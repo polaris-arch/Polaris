@@ -279,18 +279,7 @@ export function windowEffectsDescKey(platform: ShellPlatform | undefined): strin
 }
 
 /**
- * 语言说明的 i18n 键 —— **只有 macOS 需要额外一句**。
- *
- * 界面语言本身三平台都是即时生效（i18next 直接切）。但 macOS 上还有一层「进程有效本地化」：
- * NSOpenPanel 等 AppKit 自绘的原生 UI 取的是它，而它在进程启动时就定死了。Polaris 会把
- * 应用内的选择写进本应用的 `AppleLanguages`（`src-tauri/src/app_language.rs`），
- * 那条写入**下次启动**才被 AppKit 读到 —— 故 mac 版文案必须把「原生对话框重启后跟随」说出来。
- *
- * Linux（WebKitGTK 读环境 locale）与 Windows（WebView2 / Win32 通用对话框读系统区域设置）
- * 不经这层协商，用原来那句「即时生效」就是准确的，不该给它们看一条永远用不上的重启提示。
- *
- * platform 取不到（非 Tauri 预览）→ 走通用版：宁可少说一句 mac 专属限制，
- * 也不要在网页预览里承诺一个不存在的重启行为。
+ * macOS 单独说明：Polaris 界面即时切换，系统对话框的标准控件按 macOS 设置显示。
  */
 export function languageDescKey(platform: ShellPlatform | undefined): string {
   return platform === 'mac'

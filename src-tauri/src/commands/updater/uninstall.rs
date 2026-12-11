@@ -114,7 +114,7 @@ pub async fn app_uninstall_all(
                 config_dir,
                 cache_updates_dir,
                 // UserDefaults 域名 = 应用 identifier（`tauri.conf.json`，编译期常量）。
-                // 与 `app_language::apply_process_language` 写入时用的是同一个来源，
+                // 与 macOS 语言偏好迁移使用的是同一个来源，
                 // 两处取不同的值就会「写进 A 域、清掉 B 域」。
                 bundle_identifier: app.config().identifier.clone(),
                 // 路径**全部由本进程自己算**，没有一段来自前端入参（本命令零参数）。

@@ -93,6 +93,7 @@ import {
 } from './tray-node-select';
 import { applyTrayTheme } from './tray-theme';
 import { t, trayLang, refreshTrayLang, measurementT, type TrayKey } from './labels';
+import { LANGUAGE_STORAGE_KEY } from '@/domain/language';
 import { trayStatusTone, TRAY_TONE_DOT_CLASS } from './tray-status-tone';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 
@@ -372,10 +373,14 @@ export default function TrayMenu() {
       void hydrate();
     });
     const onFocus = () => refreshOnShow.current();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === LANGUAGE_STORAGE_KEY) setLang(refreshTrayLang());
+    };
     // The host's existing injected blur handler invokes tray_hide. Observe that
     // same event; do not issue another hide or add a config/native protocol.
     window.addEventListener('blur', retireInteraction);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('storage', onStorage);
     return () => {
       mounted.current = false;
       trayLifecycle.current++;
@@ -383,6 +388,7 @@ export default function TrayMenu() {
       offStarted(); offStopped(); offConfig(); releaseConfig();
       window.removeEventListener('blur', retireInteraction);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', onStorage);
     };
   }, [hydrate, retireInteraction]);
 

@@ -6,7 +6,7 @@
  *  - 语言选择真值源仍是后端 config.language（经 api-client 读写），但 i18n 初始化不能 await invoke
  *    （同步执行，否则首屏闪现回退语言）。故首屏用 localStorage + navigator 兜底解析，App 挂载后从
  *      config.language 校正（languageChanged 自动同步 <html lang/dir>）。
- *  - OS 偏好语言：navigator.languages（webview 原生，同 Chromium app.getPreferredSystemLanguages 语义）。
+ *  - OS 偏好语言：macOS 由文档启动脚本注入全局偏好，其余平台沿用 navigator.languages。
  *
  * RTL 处理、语言码迁移、isRtlLanguage 与 Polaris 完全一致（见 ../../domain/language）。
  */
@@ -21,6 +21,7 @@ import {
   migrateLanguageCode,
   resolveEffectiveLanguage,
 } from '../domain/language';
+import { getSystemLanguages } from './system-languages';
 
 // i18next 27 把这两项类型默认改为 true / false：前者让 TFunction 不再能赋给全仓的窄 `t` 签名，
 // 后者须与下面 init 的 `returnEmptyString` 一致。按官方迁移说明保留 v26 的类型行为。
@@ -90,13 +91,6 @@ function applyDocumentDirection(lng: string): void {
  */
 export const initialLanguageChoice: string =
   migrateLanguageCode(readLanguageChoice()) || AUTO_LANGUAGE;
-
-/** webview 原生 OS 偏好语言列表（替代 Polaris 的 additionalArguments 注入）。 */
-function getSystemLanguages(): string[] {
-  const langs =
-    typeof navigator !== 'undefined' ? navigator.languages : undefined;
-  return Array.isArray(langs) ? langs : [];
-}
 
 // 有效界面语言：'auto'/未设 → 按系统偏好解析；否则用具体码。
 const effectiveLanguage = resolveEffectiveLanguage(

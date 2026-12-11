@@ -22,7 +22,7 @@
  * 读 `document`（写 `<html dir/lang>`）与 `localStorage`/`navigator`，故先立桩再动态 import ——
  * 与 `settings/terminal-env-and-fold.test.tsx` 同一先例。
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -51,6 +51,7 @@ Object.defineProperty(globalThis, 'navigator', {
 });
 
 const { syncLanguageChoice, i18nReady, default: i18n } = await import('./index');
+const { resolveAuxLanguage } = await import('./auxiliary');
 await i18nReady;
 
 const LANGUAGE_STORAGE_KEY = 'polaris.language';
@@ -65,6 +66,10 @@ async function waitForLanguage(expected: string): Promise<void> {
 beforeEach(() => {
   store.clear();
   sysLangs.value = ['ru-RU'];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('syncLanguageChoice —— 具体码', () => {
@@ -105,6 +110,20 @@ describe("syncLanguageChoice —— 'auto' 与空值", () => {
     expect(syncLanguageChoice('auto')).toBe('zh-TW');
     sysLangs.value = ['de-DE'];
     expect(syncLanguageChoice('auto')).toBe('en-US'); // 全不匹配 → DEFAULT_LANGUAGE
+  });
+
+  it('uses the Mac system preference when the running webview still reports the launch language', async () => {
+    sysLangs.value = ['en-US'];
+    vi.stubGlobal('window', { __POLARIS_SYSTEM_LANGUAGES__: ['de-DE', 'zh-Hans-CN'] });
+
+    expect(syncLanguageChoice('en-US')).toBe('en-US');
+    await waitForLanguage('en-US');
+    expect(resolveAuxLanguage()).toBe('en-US');
+
+    expect(syncLanguageChoice('auto')).toBe('zh-CN');
+    await waitForLanguage('zh-CN');
+    expect(i18n.language).toBe('zh-CN');
+    expect(resolveAuxLanguage()).toBe('zh-CN');
   });
 
   /**

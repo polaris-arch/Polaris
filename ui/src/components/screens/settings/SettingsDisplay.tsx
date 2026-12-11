@@ -45,7 +45,7 @@ export default function SettingsDisplay({ config, update }: SettingsDisplayProps
       <Phead title={t('settings.nav.display')} sub={t('settings.display.pageSub')} />
 
       <SetBlock header={t('settings.nav.appearance')}>
-        {/* 语言说明按平台选键：mac 上多一句「原生对话框重启后跟随」（见 languageDescKey）。 */}
+        {/* macOS 版补充说明系统对话框的标准控件随系统语言显示。 */}
         <SetRow label={t('settings.appearance.language')} tip={t(languageDescKey(os))}>
           <Select
             value={lang}

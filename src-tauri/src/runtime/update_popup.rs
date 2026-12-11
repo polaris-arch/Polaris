@@ -157,6 +157,15 @@ fn build_popup_window(app: &AppHandle, boot: &PopupBootstrap) -> Result<(), Stri
             .background_color(bg)
             // 先隐藏：定位完再 show，避免「先出现在错位置再跳」。
             .visible(false);
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(script) = crate::i18n::webview_system_languages_script() {
+            builder = builder.initialization_script(script);
+        }
+        builder = builder.on_document_title_changed(|window, title| {
+            let _ = window.set_title(&title);
+        });
+    }
     // ── 桌面独有的窗口装饰/层级属性，整组收进一个 `cfg(desktop)` ──
     //
     // 这五个方法**全部**来自 Tauri 的 `#[cfg(desktop)] impl WebviewWindowBuilder`
