@@ -36,12 +36,14 @@
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { setToastImpl, type ToastOptions } from '@/lib/error-handler';
+import { useTranslation } from 'react-i18next';
+import { setToastImpl, type ToastOptions, type ToastText } from '@/lib/error-handler';
 import { ToastStatusIcon } from '@/components/Icons';
 import { MOBILE_TOAST_HOST_ID, returnFocusFromToast } from './use-sheet-focus';
 import {
   autoDismissMs,
   LEAVE_MS,
+  resolveToastEntry,
   toastListKey,
   upsertToast,
   type ToastEntry,
@@ -57,9 +59,9 @@ const toastKindClasses: Record<ToastKind, string> = {
 
 /** 一次入栈请求。抽成类型是为了让 [`installMobileToastHost`] 的注入面能被单测直接驱动。 */
 export type ToastPush = (
-  msg: string,
+  msg: ToastText,
   kind: ToastKind,
-  desc?: string,
+  desc?: ToastText,
   opts?: ToastOptions,
 ) => void;
 
@@ -85,6 +87,7 @@ export function installMobileToastHost(push: ToastPush): () => void {
 }
 
 export function MobileToaster(): ReactElement {
+  useTranslation(); // Render live toast copy again when the active language changes.
   const [items, setItems] = useState<ToastEntry[]>([]);
   const seq = useRef(0);
   /** 卸载时清掉全部在飞定时器（StrictMode 双挂载 / 热重载下防泄漏）。 */
@@ -116,7 +119,7 @@ export function MobileToaster(): ReactElement {
         id,
         dedupeKey: opts?.key,
         msg,
-        desc: (desc ?? opts?.description)?.trim() || undefined,
+        desc: desc ?? opts?.description,
         kind,
         sticky: opts?.sticky === true,
         actions: opts?.actions,
@@ -147,7 +150,7 @@ export function MobileToaster(): ReactElement {
 
   return (
     <div id={MOBILE_TOAST_HOST_ID} className="m-toast-host" role="status" aria-live="polite">
-      {items.map((it) => (
+      {items.map(resolveToastEntry).map((it) => (
         <div
           /* 不是 `it.id`：同 key 更新会换新 id，用 id 作 React key 等于每次刷新都卸载重挂
              ⇒ 进场动画重播。见 `toast-queue.ts` 的 `toastListKey`。 */
@@ -165,9 +168,9 @@ export function MobileToaster(): ReactElement {
           </div>
           {it.actions !== undefined && it.actions.length > 0 && (
             <div className="m-toast-actions">
-              {it.actions.map((action) => (
+              {it.actions.map((action, index) => (
                 <button
-                  key={action.label}
+                  key={index}
                   type="button"
                   className="m-toast-action"
                   disabled={action.dismissOnClick && it.leaving}

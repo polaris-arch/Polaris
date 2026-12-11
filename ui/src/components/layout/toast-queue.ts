@@ -36,7 +36,7 @@
  * 谁要拿 IPv6 那条注释来「统一」掉本模块，请先回答「这条反馈陈述的事实有效期是多长」。
  */
 
-import type { ToastOptions } from '@/lib/error-handler';
+import { resolveToastText, type ToastOptions, type ToastText } from '@/lib/error-handler';
 
 /** `''` 使用宿主的基础信息样式。 */
 export type ToastKind = 'ok' | 'err' | 'warn' | '';
@@ -49,20 +49,31 @@ export interface ToastEntry {
    * `speed-test-toast.ts` 的 `TOAST_ID`）。缺席 = 普通一次性 toast，各自独立成条。
    */
   dedupeKey?: string;
-  msg: string;
+  msg: ToastText;
   /** 第二段（错误详情/原因），渲染成 `.toast-desc`。 */
-  desc?: string;
+  desc?: ToastText;
   kind: ToastKind;
   /** 持续状态：不自动消失。见文件头第三节。**有动作时本位被压过**，见 `autoDismissMs`。 */
   sticky: boolean;
-  /** 行内动作组（文案已翻译）。 */
+  /** 行内动作组。 */
   actions?: ToastOptions['actions'];
-  /** 显式关闭入口（文案已翻译，供 aria-label 使用）。 */
-  dismiss?: { label: string };
+  /** 显式关闭入口（供 aria-label 使用）。 */
+  dismiss?: ToastOptions['dismiss'];
   /** 进场后置 true → 加 `.show`（原型的 requestAnimationFrame 两帧语义）。 */
   shown: boolean;
   /** 离场中 → 去 `.show`，`LEAVE_MS` 后移除。 */
   leaving: boolean;
+}
+
+/** Resolve presentation only. Queue identity, timers and callbacks stay as enqueued. */
+export function resolveToastEntry(entry: ToastEntry) {
+  return {
+    ...entry,
+    msg: resolveToastText(entry.msg),
+    desc: entry.desc === undefined ? undefined : resolveToastText(entry.desc).trim() || undefined,
+    actions: entry.actions?.map(action => ({ ...action, label: resolveToastText(action.label) })),
+    dismiss: entry.dismiss && { label: resolveToastText(entry.dismiss.label) },
+  };
 }
 
 /** 原型：栈里最多 2 条，新条挤掉最旧的。 */

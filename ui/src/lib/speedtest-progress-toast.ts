@@ -369,23 +369,24 @@ export function subscribeSpeedTestProgressToast(deps: SpeedTestToastDeps): () =>
 
   const dispatch = (intent: SpeedTestToastIntent | null) => {
     if (!intent) return;
-    const msg = deps.t(intent.msgKey, intent.msgVars);
+    const { descKey, dismissLabelKey } = intent;
+    const msg = () => deps.t(intent.msgKey, intent.msgVars);
     // key 恒为同一个 ⇒ Toaster 侧走 upsert（更新那一条，不新增）。sticky 由 intent 决定，本层不覆写。
     const opts = {
       key: SPEEDTEST_TOAST_KEY,
       sticky: intent.sticky,
-      ...(intent.descKey ? { description: deps.t(intent.descKey, intent.descVars) } : {}),
+      ...(descKey ? { description: () => deps.t(descKey, intent.descVars) } : {}),
       ...(intent.actions
         ? {
             actions: intent.actions.map((action) => ({
-              label: deps.t(action.labelKey),
+              label: () => deps.t(action.labelKey),
               // 闭包捕获中断终态给出的范围；节点是否仍存在则推迟到点击那一刻现取。
               onClick: () => onActionClicked(action.serverIds),
             })),
           }
         : {}),
-      ...(intent.dismissLabelKey
-        ? { dismiss: { label: deps.t(intent.dismissLabelKey) } }
+      ...(dismissLabelKey
+        ? { dismiss: { label: () => deps.t(dismissLabelKey) } }
         : {}),
     };
     if (intent.level === 'success') deps.toast.success(msg, opts);

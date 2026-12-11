@@ -36,7 +36,7 @@
  * 当场判它有罪 —— 一道加进来却永远不会红的门比没有更坏。
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { setToastImpl, type ToastOptions } from '@/lib/error-handler';
+import { resolveToastText, setToastImpl } from '@/lib/error-handler';
 import { SUBSCRIPTION_ERROR_I18N_KEY } from '@/contracts/subscription-preview';
 
 /** 后端 `updateServers` 的下一次返回（或抛出）。逐条用例自己摆。 */
@@ -65,11 +65,11 @@ interface ToastCall {
 }
 let calls: ToastCall[] = [];
 setToastImpl({
-  success: (msg: string) => void calls.push({ channel: 'success', msg }),
-  info: (msg: string) => void calls.push({ channel: 'info', msg }),
-  warning: (msg: string) => void calls.push({ channel: 'warning', msg }),
-  error: (msg: string, desc?: string, _o?: ToastOptions) =>
-    void calls.push({ channel: 'error', msg, desc }),
+  success: (msg) => void calls.push({ channel: 'success', msg: resolveToastText(msg) }),
+  info: (msg) => void calls.push({ channel: 'info', msg: resolveToastText(msg) }),
+  warning: (msg) => void calls.push({ channel: 'warning', msg: resolveToastText(msg) }),
+  error: (msg, desc) =>
+    void calls.push({ channel: 'error', msg: resolveToastText(msg), desc: desc === undefined ? undefined : resolveToastText(desc) }),
 });
 
 /**

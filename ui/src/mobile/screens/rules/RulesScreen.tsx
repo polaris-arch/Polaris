@@ -1139,10 +1139,10 @@ export function MobileRulesScreen(): ReactElement {
     if (resUpdatingAll || resUpdatingIds.size > 0) return;
     setResUpdatingAll(true);
     clearWriteError('res:all');
-    toast.info(tr('resources.updateAllStarted'), { key: 'resource-update-all', sticky: true });
+    toast.info(() => i18n.t('resources.updateAllStarted'), { key: 'resource-update-all', sticky: true });
     try {
       const feedback = resourceUpdateFeedback(
-        resourceUpdateOutcome(await api.ruleResources.updateAll(), new Set(resItems.map((item) => item.id)).size), tr,
+        resourceUpdateOutcome(await api.ruleResources.updateAll(), new Set(resItems.map((item) => item.id)).size), i18n.t,
       );
       if (feedback.tone === 'error') {
         toast.error(feedback.text, undefined, { key: 'resource-update-all' });
@@ -1150,13 +1150,13 @@ export function MobileRulesScreen(): ReactElement {
       } else toast[feedback.tone](feedback.text, { key: 'resource-update-all' });
     } catch (err) {
       console.error('[MobileRulesScreen] updateAll failed:', err);
-      toast.error(tr('resources.updateAllFailed'), undefined, { key: 'resource-update-all' });
-      reportWriteError('res:all', tr('resources.updateAllFailed'));
+      toast.error(i18n.t('resources.updateAllFailed'), undefined, { key: 'resource-update-all' });
+      reportWriteError('res:all', i18n.t('resources.updateAllFailed'));
     } finally {
       setResUpdatingAll(false);
       void reloadResources();
     }
-  }, [reloadResources, tr, clearWriteError, reportWriteError, resItems, resUpdatingAll, resUpdatingIds]);
+  }, [reloadResources, i18n, clearWriteError, reportWriteError, resItems, resUpdatingAll, resUpdatingIds]);
 
   const handleUpdateOne = useCallback(
     async (id: string) => {
@@ -1170,19 +1170,19 @@ export function MobileRulesScreen(): ReactElement {
         const result = item.builtin === true
           ? await api.ruleResources.updateBuiltin(item.name)
           : await api.ruleResources.redownload(item.id);
-        const feedback = resourceUpdateFeedback(resourceUpdateOutcome([result], 1), tr);
+        const feedback = resourceUpdateFeedback(resourceUpdateOutcome([result], 1), i18n.t);
         toast[feedback.tone](feedback.text);
         if (feedback.tone === 'error') reportWriteError(`res:${id}`, feedback.text);
       } catch (err) {
         console.error('[MobileRulesScreen] update failed:', err);
-        toast.error(tr('resources.updateFailed'));
-        reportWriteError(`res:${id}`, tr('resources.updateFailed'));
+        toast.error(i18n.t('resources.updateFailed'));
+        reportWriteError(`res:${id}`, i18n.t('resources.updateFailed'));
       } finally {
         setResUpdatingIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
         void reloadResources();
       }
     },
-    [resItems, reloadResources, tr, clearWriteError, reportWriteError, resUpdatingAll, resUpdatingIds],
+    [resItems, reloadResources, i18n, clearWriteError, reportWriteError, resUpdatingAll, resUpdatingIds],
   );
 
   const handleCancelRes = useCallback(

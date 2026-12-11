@@ -139,12 +139,12 @@ function ensureVpnAuthPanel(protocol: 'openconnect' | 'openvpn', serverId: strin
  *
  * `console.error` 与 toast 两条都要：前者留诊断（含原始错误），后者是用户可见回执。
  */
-async function reportIfFails(op: () => Promise<unknown>, message: string): Promise<void> {
+async function reportIfFails(op: () => Promise<unknown>, message: () => string): Promise<void> {
   try {
     await op();
   } catch (err) {
     console.error('[mobile] 事件驱动的副作用失败:', err);
-    toast.warning(message);
+    toast.warning(message());
   }
 }
 
@@ -380,7 +380,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
         store().setTailscaleLoginInitiated(data.serverId, false);
         void reportIfFails(
           () => api.server.tailscaleLoginCancel(data.serverId, data.attemptId),
-          t('ts.loginCancelFailed'),
+          () => t('ts.loginCancelFailed'),
         );
       }
       return;
@@ -579,7 +579,7 @@ export function useMobileAppWiring(): void {
       check: () => {
         void reportIfFails(async () => {
           if (await api.config.getPrivacyMode()) useAppStore.getState().setPrivacyMode(true);
-        }, i18nRef.current.t('mobileSettings.general.privacyLockFailed'));
+        }, () => i18nRef.current.t('mobileSettings.general.privacyLockFailed'));
       },
       hidden: () => document.visibilityState === 'hidden',
     });

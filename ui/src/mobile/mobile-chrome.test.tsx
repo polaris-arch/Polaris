@@ -103,7 +103,7 @@ vi.mock('./MobileToaster', async (importOriginal) => {
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ToastStatusIcon } from '@/components/Icons';
-import { setToastImpl, toast, type ToastOptions } from '@/lib/error-handler';
+import { setToastImpl, toast, type ToastOptions, type ToastText } from '@/lib/error-handler';
 import { useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { installMobileToastHost, type ToastPush } from './MobileToaster';
@@ -137,7 +137,7 @@ beforeEach(() => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('① toast 宿主：门面 → 宿主这一跳真的通了', () => {
-  const calls: Array<{ msg: string; kind: string; desc?: string; opts?: ToastOptions }> = [];
+  const calls: Array<{ msg: ToastText; kind: string; desc?: ToastText; opts?: ToastOptions }> = [];
   const push: ToastPush = (msg, kind, desc, opts) => void calls.push({ msg, kind, desc, opts });
 
   beforeEach(() => {

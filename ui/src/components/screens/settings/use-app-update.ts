@@ -6,6 +6,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import i18n from '@/i18n';
 import {
   updateApi,
   versionApi,
@@ -54,7 +56,7 @@ export function useAppUpdate(includePrerelease: boolean) {
   const [updateInfo, setUpdateInfo] = useState<UpdateProgressManifest | null>(null);
   const [progress, setProgress] = useState(0);
   const [receivedBytes, setReceivedBytes] = useState<number | null>(null);
-  const [errMsg, setErrMsg] = useState('');
+  const [message, setMessage] = useState<(translate: TFunction) => string>();
   const [downloadedPath, setDownloadedPath] = useState<string | null>(null);
   const [downloadIntegrity, setDownloadIntegrity] = useState<AppDownloadIntegrity>('unknown');
   // 安装调用在飞：状态给按钮置灰用，ref 给入口去重用（同一次渲染里的两次点击读到的是同一个
@@ -77,6 +79,11 @@ export function useAppUpdate(includePrerelease: boolean) {
       .catch(() => undefined);
   }, []);
 
+  // Progress and install results outlive both the initiating render and its language.
+  function showUpdateError(code?: string | null, detail?: string | null) {
+    setMessage(() => (translate: TFunction) => updateErrText(code, detail, translate));
+  }
+
   // 订阅 + 挂载期快照回读。顺序、竞态否决与「两条路共用同一个 reducer」都在 `wireUpdateProgress`
   // 里（那里跑得进单测，这里跑不进）；本处只剩把一份 patch 摊到各 useState 上。
   useEffect(() => {
@@ -90,8 +97,8 @@ export function useAppUpdate(includePrerelease: boolean) {
         setDownloadedPath(patch.path);
         setReceivedBytes(patch.received);
         setProgress(patch.percentage);
-        if (patch.errorCode !== null) {
-          setErrMsg(updateErrText(patch.errorCode, patch.errorDetail, t));
+        if (patch.us === 'error') {
+          showUpdateError(patch.errorCode, patch.errorDetail);
         }
         if (patch.integrity !== null) setDownloadIntegrity(patch.integrity);
       },
@@ -113,7 +120,7 @@ export function useAppUpdate(includePrerelease: boolean) {
     } catch (error) {
       setUs('error');
       console.error('[update] check failed:', error);
-      setErrMsg(updateErrText((error as { code?: string }).code, undefined, t));
+      showUpdateError((error as { code?: string }).code);
     }
   }
 
@@ -130,7 +137,7 @@ export function useAppUpdate(includePrerelease: boolean) {
       await checkUpdate();
     } catch (error) {
       // Keep the manual card/positions available for retry after a write failure.
-      toast.error(updateErrText((error as { code?: string }).code, undefined, t));
+      toast.error(updateErrText((error as { code?: string }).code, undefined, i18n.t));
     } finally {
       clearInFlight.current = false;
       setClearingPortable(false);
@@ -152,12 +159,12 @@ export function useAppUpdate(includePrerelease: boolean) {
       } else {
         setUpdateInfo(null);
         setUs('error');
-        setErrMsg(t('settings.update.reinstallUnavailable'));
+        setMessage(() => (translate: TFunction) => translate('settings.update.reinstallUnavailable'));
       }
     } catch (error) {
       setUs('error');
       console.error('[update] reinstall resolution failed:', error);
-      setErrMsg(updateErrText((error as { code?: string }).code, undefined, t));
+      showUpdateError((error as { code?: string }).code);
     }
   }
 
@@ -170,7 +177,7 @@ export function useAppUpdate(includePrerelease: boolean) {
       setUs('idle');
     } catch (error) {
       console.error('[update] skip failed:', error);
-      toast.error(t('mobileSettings.update.skipFailedPlain'));
+      toast.error(i18n.t('mobileSettings.update.skipFailedPlain'));
     }
   }
 
@@ -184,12 +191,12 @@ export function useAppUpdate(includePrerelease: boolean) {
       setDownloadIntegrity(appDownloadIntegrity(r));
       if (!r.success) {
         setUs('error');
-        setErrMsg(updateErrText(r.errorCode, r.errorDetail, t));
+        showUpdateError(r.errorCode, r.errorDetail);
       }
     } catch (error) {
       setUs('error');
       console.error('[update] download failed:', error);
-      setErrMsg(updateErrText((error as { code?: string }).code, undefined, t));
+      showUpdateError((error as { code?: string }).code);
     }
   }
 
@@ -211,14 +218,14 @@ export function useAppUpdate(includePrerelease: boolean) {
     }
   }
 
-  function settleInstall(next: 'manual' | 'error', message: string, subject: InstallSubject, manualInstallerOpened = false) {
+  function settleInstall(next: 'manual' | 'error', message: (translate: TFunction) => string, subject: InstallSubject, manualInstallerOpened = false) {
     setUs(next);
     setManualInstallerOpened(manualInstallerOpened);
     setManualCompletionUnverified(Boolean(subject.completionUnverified));
     setUpdateInfo(subject.info);
     setDownloadedPath(subject.path);
     setDownloadIntegrity(subject.integrity);
-    setErrMsg(message);
+    setMessage(() => message);
     // 落到这两屏 = 安装调用已有结论，屏上的按钮不该还停在「在飞」。
     setInstalling(false);
   }
@@ -239,10 +246,11 @@ export function useAppUpdate(includePrerelease: boolean) {
         if (result.advisory === 'portableManualReplace') {
           settleInstall(
             'manual',
-            (result.requiresRedownload ? t('settings.update.updateTrustRequired') + '\n' : '') + (subj.completionUnverified ? t('settings.update.portableCompletionUnverified') + '\n' : '') + t('settings.update.portableManualReplace', {
-              path: subj.path,
-              dir: result.programDir ?? '',
-            }),
+            (translate) => [
+              ...(result.requiresRedownload ? [translate('settings.update.updateTrustRequired')] : []),
+              ...(subj.completionUnverified ? [translate('settings.update.portableCompletionUnverified')] : []),
+              translate('settings.update.portableManualReplace', { path: subj.path, dir: result.programDir ?? '' }),
+            ].join('\n'),
             subj,
           );
           return;
@@ -263,15 +271,15 @@ export function useAppUpdate(includePrerelease: boolean) {
         return;
       }
       if (result.awaitingManualInstall) {
-        settleInstall('manual', t('settings.update.manualInstallerOpened'), subj, true);
+        settleInstall('manual', (translate) => translate('settings.update.manualInstallerOpened'), subj, true);
         return;
       }
       if (result.handedToSystem || result.reason === 'form-mismatch') {
-        settleInstall('error', t(formMismatchKey(result.handedToSystem)), subj);
+        settleInstall('error', (translate) => translate(formMismatchKey(result.handedToSystem)), subj);
       }
     } catch (error) {
       console.error('[update] install failed:', error);
-      settleInstall('error', t(installFailureKey((error as { code?: string }).code)), subj);
+      settleInstall('error', (translate) => translate(installFailureKey((error as { code?: string }).code)), subj);
     }
   }
 
@@ -290,7 +298,7 @@ export function useAppUpdate(includePrerelease: boolean) {
     updateInfo,
     progress,
     receivedBytes,
-    errMsg,
+    errMsg: message?.(t) ?? '',
     downloadIntegrity,
     installing,
     manualCompletionUnverified,

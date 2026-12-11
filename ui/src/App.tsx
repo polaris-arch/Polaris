@@ -42,7 +42,7 @@ import { toast } from './lib/error-handler';
 import { useIdlePrivacyLock } from './lib/use-idle-privacy-lock';
 import { initTooltips } from './lib/tooltip-engine';
 import { notifyDesktop, setDesktopNotificationsEnabled } from './lib/desktop-notify';
-import { syncLanguageChoice } from './i18n';
+import i18n, { syncLanguageChoice } from './i18n';
 import { handleProxyErrorEvent } from './domain/proxy-error-routing';
 import { attachBuiltinRuleRepair } from './domain/builtin-rule-repair';
 import { subscriptionErrorDetail } from './domain/subscription-error-text';
@@ -73,7 +73,7 @@ function ensureVpnAuthDialog(protocol: 'openconnect' | 'openvpn', serverId: stri
 }
 
 export default function App() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
 
   const refreshProxyStatus = useAppStore((s) => s.refreshProxyStatus);
   const servers = useAppStore((s) => s.servers);
@@ -240,13 +240,13 @@ export default function App() {
       if (!owner) return;
       if (data.serverId) setTailscaleAuthUrl(data.serverId, data.url);
       if (!claimLoginUrl(tsAuthSeen.current, data.serverId || UNOWNED_TAILSCALE_AUTH_KEY, owner, data.url)) return;
-      void openLoginUrl(data.url, api.system.openExternal, () => toast.error(t('ts.browserOpenFailed')));
+      void openLoginUrl(data.url, api.system.openExternal, () => toast.error(i18n.t('ts.browserOpenFailed')));
       void notifyDesktop(
-        t('notify.tsLogin.title'),
-        t('notify.tsLogin.body')
+        i18n.t('notify.tsLogin.title'),
+        i18n.t('notify.tsLogin.body')
       );
     });
-  }, [t]);
+  }, []);
 
   useEffect(() => api.proxy.onTailscaleLoginProgress((data) => {
     if ((data.phase === 'awaitingAuth' || (data.phase === 'mainCore' && data.url)) && !validatedTailscaleAuthUrl(data.url)) {
@@ -262,10 +262,10 @@ export default function App() {
     if (data.phase === 'authorized') store.setTailscaleLoginState(data.serverId, true);
     if ((data.phase === 'awaitingAuth' || (data.phase === 'mainCore' && !data.reason)) && data.url) {
       if (!claimLoginUrl(tsAuthSeen.current, data.serverId, data.attemptId, data.url)) return;
-      void openLoginUrl(data.url, api.system.openExternal, () => toast.error(t('ts.browserOpenFailed')));
-      void notifyDesktop(t('notify.tsLogin.title'), t('notify.tsLogin.body'));
+      void openLoginUrl(data.url, api.system.openExternal, () => toast.error(i18n.t('ts.browserOpenFailed')));
+      void notifyDesktop(i18n.t('notify.tsLogin.title'), i18n.t('notify.tsLogin.body'));
     }
-  }), [t]);
+  }), []);
 
   // 登录期出口让位（A4）：**后端 `reconcile_login_fallback` 真 emit**（选中账号制 TS 全隧道出口未就绪时，
   // 默认路由零重启热切 direct → engaged=true；就绪/关开关后切回 → engaged=false）。故此订阅是真接线（非死通道，
@@ -274,13 +274,13 @@ export default function App() {
   useEffect(() => {
     const off = api.proxy.onMeshLoginFallback((data) => {
       if (data.engaged) {
-        toast.info(t('nodes.meshLoginFallbackTitle'));
+        toast.info(i18n.t('nodes.meshLoginFallbackTitle'));
       } else if (data.serverName) {
-        toast.success(t('nodes.meshLoginFallbackRestored', { name: data.serverName }));
+        toast.success(i18n.t('nodes.meshLoginFallbackRestored', { name: data.serverName }));
       }
     });
     return off;
-  }, [t]);
+  }, []);
 
   // 30s 低频兜底轮询（系统设计 §B.3.7）：**事件推送为主、轮询兜底**，不是二选一。
   // 上游 是 2s 轮询；Polaris 降到 30s 并以事件为主，但**不能降到零**——事件面盖不住的边缘态仍存在：
@@ -339,9 +339,7 @@ export default function App() {
   // 自己会 toast，两处都报 = 同一次失败弹两遍。
   //
   useEffect(() => {
-    const translate = (key: string, fallback?: string) =>
-      fallback === undefined ? i18n.t(key) : i18n.t(key, fallback);
-    const detachRepair = attachBuiltinRuleRepair(translate, (prompt) => {
+    return attachBuiltinRuleRepair((key) => i18n.t(key), (prompt) => {
       const dialogs = useDialogStore.getState();
       const instanceId = dialogs.open({ kind: 'confirm', payload: {
         ...prompt,
@@ -352,11 +350,14 @@ export default function App() {
       } });
       return () => dialogs.hasInstance(instanceId);
     }, refreshProxyStatus);
-    const off = api.proxy.onError((data) =>
-      handleProxyErrorEvent(data, { t: translate, refreshProxyStatus })
-    );
-    return () => { off(); detachRepair(); };
-  }, [i18n, refreshProxyStatus]);
+  }, [refreshProxyStatus]);
+
+  useEffect(() => api.proxy.onError((data) =>
+    handleProxyErrorEvent(data, {
+      t: (key, fallback) => i18n.t(key, { defaultValue: fallback }),
+      refreshProxyStatus,
+    })
+  ), [refreshProxyStatus]);
 
   // 无效节点：起核时 detour 级联剔除的死引用节点（config-engine 判、runtime emit）→ store 标灰。
   // **空数组不短路**：空 = 清陈旧标灰（上次无效的这次有效了）。后端每次起核都发（含空），是全量快照。
@@ -498,10 +499,10 @@ export default function App() {
   useEffect(() => {
     const off = api.proxy.onAutoNodeSwitched((data) => {
       void refreshProxyStatus();
-      toast.success(autoNodeSwitchFeedback(data, t));
+      toast.success(autoNodeSwitchFeedback(data, i18n.t));
     });
     return off;
-  }, [t, refreshProxyStatus]);
+  }, [refreshProxyStatus]);
 
   // 系统代理残留：仅 TUN 模式、每会话一次——检测到**别人设的**系统代理仍开着（无 Polaris marker）
   // → 一次性提示（非阻塞）。文案用现成 i18n（`proxy.*` 命名空间，{{proxy}}=host:port；此前误取 `settings.*`
@@ -509,10 +510,10 @@ export default function App() {
   // （B2；Polaris toast 无动作按钮，故动作落设置页而非 toast，对齐 上游 语义）。
   useEffect(() => {
     const off = api.proxy.onSystemProxyResidual(({ proxy }) =>
-      toast.warning(t('proxy.systemProxyResidualDesc', { proxy }))
+      toast.warning(i18n.t('proxy.systemProxyResidualDesc', { proxy }))
     );
     return off;
-  }, [t]);
+  }, []);
 
   // 订阅后台自动更新失败：scheduler 拉取失败此前**完全静默**（无日志/无事件/无 toast），用户不知订阅已
   // 停更。补一条**仅失败态** toast——对齐 上游 后台更新的静默度（上游 后台失败只入日志、不弹成功、不发系统
@@ -523,11 +524,11 @@ export default function App() {
       // 自动更新结果和差集事件并行，复用共用 feed 读回。
       pendingSync.current?.refresh();
       if (!data.success) {
-        toast.error(t('nodes.subAutoUpdateFail'), subscriptionErrorDetail(data, t));
+        toast.error(i18n.t('nodes.subAutoUpdateFail'), subscriptionErrorDetail(data, i18n.t));
       }
     });
     return off;
-  }, [t]);
+  }, []);
 
   return <AppShell />;
 }

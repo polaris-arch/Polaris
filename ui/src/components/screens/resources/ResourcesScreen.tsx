@@ -61,7 +61,7 @@ const GEO_RESET_KEY = 'geo-reset';
 const RES_DEL_PREFIX = 'res-del:';
 
 export function ResourcesScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const openDialog = useDialogStore((s) => s.open);
   const { armed, confirmTwice, reset } = useConfirmTwice();
   const [source, setSource] = useState<SourceFilter>('all');
@@ -182,21 +182,21 @@ export function ResourcesScreen() {
   const handleUpdateAll = useCallback(async () => {
     if (updatingAll || updatingIds.size > 0) return;
     setUpdatingAll(true);
-    toast.info(t('resources.updateAllStarted'), { key: 'resource-update-all', sticky: true });
+    toast.info(() => i18n.t('resources.updateAllStarted'), { key: 'resource-update-all', sticky: true });
     try {
       const feedback = resourceUpdateFeedback(
-        resourceUpdateOutcome(await api.ruleResources.updateAll(), new Set(items.map((item) => item.id)).size), t,
+        resourceUpdateOutcome(await api.ruleResources.updateAll(), new Set(items.map((item) => item.id)).size), i18n.t,
       );
       if (feedback.tone === 'error') toast.error(feedback.text, undefined, { key: 'resource-update-all' });
       else toast[feedback.tone](feedback.text, { key: 'resource-update-all' });
     } catch (err) {
       console.error('[ResourcesScreen] updateAll failed:', err);
-      toast.error(t('resources.updateAllFailed'), undefined, { key: 'resource-update-all' });
+      toast.error(i18n.t('resources.updateAllFailed'), undefined, { key: 'resource-update-all' });
     } finally {
       setUpdatingAll(false);
       void reload();
     }
-  }, [items, reload, t, updatingAll, updatingIds]);
+  }, [i18n, items, reload, updatingAll, updatingIds]);
 
   const handleUpdateOne = useCallback(
     async (item: RuleResourceListItem) => {
@@ -209,17 +209,17 @@ export function ResourcesScreen() {
         const result = item.builtin
           ? await api.ruleResources.updateBuiltin(item.name)
           : await api.ruleResources.redownload(item.id);
-        const feedback = resourceUpdateFeedback(resourceUpdateOutcome([result], 1), t);
+        const feedback = resourceUpdateFeedback(resourceUpdateOutcome([result], 1), i18n.t);
         toast[feedback.tone](feedback.text);
       } catch (err) {
         console.error('[ResourcesScreen] update failed:', err);
-        toast.error(t('resources.updateFailed'));
+        toast.error(i18n.t('resources.updateFailed'));
       } finally {
         setUpdatingIds((prev) => { const next = new Set(prev); next.delete(item.id); return next; });
         void reload();
       }
     },
-    [reload, t, updatingAll, updatingIds],
+    [i18n, reload, updatingAll, updatingIds],
   );
 
   /**

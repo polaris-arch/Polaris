@@ -240,7 +240,7 @@ vi.mock('./app-wiring', async (importOriginal) => {
 });
 
 import { renderToStaticMarkup } from 'react-dom/server';
-import { setToastImpl, toast, type ToastOptions } from '@/lib/error-handler';
+import { resolveToastText, setToastImpl, toast } from '@/lib/error-handler';
 import { iosObservedTailscaleByServer, useAppStore } from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { subscribeMobileSpeedTestProgress } from './use-mobile-speed-test';
@@ -269,11 +269,11 @@ interface ToastCall {
 let toasts: ToastCall[] = [];
 const installTestToasts = (): void =>
   setToastImpl({
-    success: (msg: string) => void toasts.push({ channel: 'success', msg }),
-    info: (msg: string) => void toasts.push({ channel: 'info', msg }),
-    warning: (msg: string) => void toasts.push({ channel: 'warning', msg }),
-    error: (msg: string, _d?: string, _o?: ToastOptions) =>
-      void toasts.push({ channel: 'error', msg }),
+    success: (msg) => void toasts.push({ channel: 'success', msg: resolveToastText(msg) }),
+    info: (msg) => void toasts.push({ channel: 'info', msg: resolveToastText(msg) }),
+    warning: (msg) => void toasts.push({ channel: 'warning', msg: resolveToastText(msg) }),
+    error: (msg) =>
+      void toasts.push({ channel: 'error', msg: resolveToastText(msg) }),
   });
 installTestToasts();
 
@@ -783,6 +783,25 @@ describe('③ Tailscale：原始帧整帧落 store，折叠登录态过判决门
     expect(useAppStore.getState().tailscaleAuthUrls['ts-1']).toBeUndefined();
     expect(openExternalMock).toHaveBeenCalledTimes(1);
     off();
+  });
+
+  it('translates a delayed login cleanup failure in the language active when it fails', async () => {
+    let rejectCancel!: (error: Error) => void;
+    cancelLoginMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectCancel = reject; }));
+    let language = 'zh-CN';
+    const off = startMobileAppWiring(key => `${language}:${key}`);
+    try {
+      await settle();
+      useTailscaleLoginProgressStore.getState().begin('ts-1', 'bad-url');
+      emit('tsLoginProgress', { serverId: 'ts-1', attemptId: 'bad-url', phase: 'awaitingAuth', url: 'file:///private' });
+      expect(toasts).toEqual([]);
+      language = 'en-US';
+      rejectCancel(new Error('cancel failed'));
+      await settle();
+      expect(toasts).toContainEqual({ channel: 'warning', msg: 'en-US:ts.loginCancelFailed' });
+    } finally {
+      off();
+    }
   });
 
   it('无效 URL 拒绝打开；全局 Running 和 AUTH 均不能升级请求，只接受绑定 producer 结果', async () => {

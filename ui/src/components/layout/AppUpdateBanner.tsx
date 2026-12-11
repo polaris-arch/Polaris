@@ -25,6 +25,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n';
 
 import { updateApi } from '@/ipc/api-client';
 import { appUpdateIncludePrerelease } from '@/domain/app-update-channel';
@@ -121,7 +122,7 @@ export default function AppUpdateBanner() {
             .then(() => markAppVersionSkipped(version))
             .catch((e: unknown) => {
               console.error('[update] skip failed:', e);
-              toast.error(t('mobileSettings.update.skipFailedPlain'));
+              toast.error(i18n.t('mobileSettings.update.skipFailedPlain'));
             });
         }}
       >

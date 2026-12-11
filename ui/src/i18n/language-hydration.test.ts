@@ -181,7 +181,7 @@ describe('接线守卫：App.tsx 真的挂了语言水合腿', () => {
     // 退回读裸 `s.config` 会被 `lib/config-read-wiring.test.ts` 的读侧守卫另行抓住（未登记即红）。
     expect(APP).toContain('useEffectiveConfig((c) => c?.language)');
     expect(APP).toContain('syncLanguageChoice(languageChoice)');
-    expect(APP).toMatch(/import\s*\{\s*syncLanguageChoice\s*\}\s*from\s*'\.\/i18n'/);
+    expect(APP).toMatch(/import\s*(?:i18n\s*,\s*)?\{\s*syncLanguageChoice\s*\}\s*from\s*'\.\/i18n'/);
   });
 
   /**

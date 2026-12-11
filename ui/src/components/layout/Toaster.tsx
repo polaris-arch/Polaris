@@ -54,11 +54,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { setToastImpl, type ToastOptions } from '@/lib/error-handler';
+import { useTranslation } from 'react-i18next';
+import { setToastImpl, type ToastOptions, type ToastText } from '@/lib/error-handler';
 import { ToastStatusIcon } from '../Icons';
 import { useTopDialogEl } from '../dialogs/dialog-top-layer';
 import {
   autoDismissMs,
+  resolveToastEntry,
   toastListKey,
   upsertToast,
   type ToastEntry,
@@ -68,6 +70,7 @@ import {
 const LEAVE_MS = 200;
 
 export function Toaster() {
+  useTranslation(); // Render live toast copy again when the active language changes.
   const [items, setItems] = useState<ToastEntry[]>([]);
   // 最顶层打开中的 <dialog>（无弹窗 = null）。订阅式：弹窗中途关闭时挂载点要迁回 `.win`，
   // 否则 portal 容器被移除、正在播的 toast 当场消失（提交成功即关窗那条路径必踩）。
@@ -97,13 +100,13 @@ export function Toaster() {
       return id;
     };
 
-    const push = (msg: string, kind: ToastKind, desc?: string, opts?: ToastOptions) => {
+    const push = (msg: ToastText, kind: ToastKind, desc?: ToastText, opts?: ToastOptions) => {
       const id = ++seq.current;
       const entry: ToastEntry = {
         id,
         dedupeKey: opts?.key,
         msg,
-        desc: (desc ?? opts?.description)?.trim() || undefined,
+        desc: desc ?? opts?.description,
         kind,
         sticky: !!opts?.sticky,
         actions: opts?.actions,
@@ -170,7 +173,7 @@ export function Toaster() {
         pointerEvents: 'none',
       }}
     >
-      {items.map((it) => (
+      {items.map(resolveToastEntry).map((it) => (
         <div
           // 不是 `it.id`：同 key 更新会换新 id，用 id 作 React key 等于每次刷新都卸载重挂
           // ⇒ 进场动画重播，进度 toast 每收一个事件闪一次。见 toast-queue.ts `toastListKey`。
@@ -200,9 +203,9 @@ export function Toaster() {
           {it.desc && <div className="toast-desc" tabIndex={it.dismiss ? 0 : undefined}>{it.desc}</div>}
           {it.actions && it.actions.length > 0 && (
             <div className="toast-actions">
-              {it.actions.map((action) => (
+              {it.actions.map((action, index) => (
                 <button
-                  key={action.label}
+                  key={index}
                   type="button"
                   className="toast-action"
                   onClick={() => {

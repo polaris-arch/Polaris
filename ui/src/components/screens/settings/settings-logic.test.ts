@@ -1382,7 +1382,7 @@ describe('预发布档次明示：接线面 + 五语文案', () => {
           '「拉回了三个、留着别人那第四个」，manual 卡会一边写 A 的路径一边举 B 的结论',
       ).toBe(true);
     }
-    for (const w of ['setUs(next)', 'setErrMsg(message)'] as const) {
+    for (const w of ['setUs(next)', 'setMessage(() => message)'] as const) {
       expect(settle.includes(w), `settleInstall 缺 ${w} —— 态与随行事实必须同批落地`).toBe(true);
     }
   });

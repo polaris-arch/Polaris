@@ -12,6 +12,7 @@ import { DisplayPage } from '/src/mobile/settings/DisplayPage';
 import { BackupPage } from '/src/mobile/settings/BackupPage';
 import { AboutPage } from '/src/mobile/settings/AboutPage';
 import { UpdatePage } from '/src/mobile/settings/UpdatePage';
+import AppUpdateCard from '/src/components/screens/settings/AppUpdateCard';
 import { MobileSettingsScreen } from '/src/mobile/settings/MobileSettingsScreen';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { MobileToaster } from '/src/mobile/MobileToaster';
@@ -106,7 +107,15 @@ if (query.has('backupSwitches')) {
 
 privacyApi.hasPassword = () => new Promise((resolve, reject) => control.passwordReads.push({ resolve, reject }));
 privacyApi.setPassword = async () => ({ success: true });
-updateApi.onProgress = () => () => {};
+const updateListeners = new Set();
+updateApi.onProgress = listener => {
+  updateListeners.add(listener);
+  return () => updateListeners.delete(listener);
+};
+control.updateListenerCount = () => updateListeners.size;
+control.emitUpdateProgress = frame => {
+  for (const listener of updateListeners) listener(frame);
+};
 updateApi.getProgress = async () => { control.updateProgressReads++; return null; };
 updateApi.check = async () => { control.updateChecks++; return { hasUpdate: false }; };
 updateApi.iosSource = async () => {
@@ -272,6 +281,7 @@ function App() {
         {destination === 'rules' ? <MobileRulesScreen /> : <MobileSettingsScreen />}
       </MobileShell><FormHost /></>
     : mode === 'desktop-wifi' ? <><NetworkProfilesScreen /><DialogHost /></>
+    : mode === 'desktop-update' ? <AppUpdateCard config={config} update={update} />
     : mode === 'root' ? <MobileSettingsScreen />
     : mode === 'app-add' ? <AppAddPanel instanceId="fixture-app" />
     : mode === 'backup'
@@ -1837,6 +1847,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await readError.count()).toBe(0);
     } finally { await page.close(); }
   });
+
+  it('relocalizes the desktop download failure and the next background frame without resubscribing', async () => {
+    const zh = (await import('@/i18n/locales/zh-CN.json')).default;
+    const en = (await import('@/i18n/locales/en-US.json')).default;
+    const page = await browser.newPage();
+    try {
+      await page.goto(origin + '/__platform-settings?page=desktop-update');
+      await page.waitForFunction(() => (window as any).__platformSettings.updateProgressReads === 1);
+      await page.evaluate(() => (window as any).__platformSettings.emitUpdateProgress({
+        status: 'error', errorCode: 'downloadFailed', errorDetail: 'private fixture path',
+      }));
+
+      const error = page.locator('[data-us="error"]');
+      await error.getByText(en.settings.update.err.downloadFailed, { exact: true }).waitFor();
+      await page.evaluate(() => (window as any).__platformSettings.changeLanguage('zh-CN'));
+      await error.getByText(zh.settings.update.err.downloadFailed, { exact: true }).waitFor();
+
+      await page.evaluate(() => (window as any).__platformSettings.emitUpdateProgress({ status: 'error' }));
+      await error.getByText(zh.settings.update.downloadInterrupted, { exact: true }).waitFor();
+      expect(await error.innerText()).not.toContain('private fixture path');
+      expect(await page.evaluate(() => {
+        const control = (window as any).__platformSettings;
+        return [control.updateProgressReads, control.updateListenerCount()];
+      })).toEqual([1, 1]);
+    } finally { await page.close(); }
+  }, 15_000);
 
   it('skip only updates the session after successful void completion; rejected skip stays retryable', async () => {
     const page = await fixture('os=android&page=update');

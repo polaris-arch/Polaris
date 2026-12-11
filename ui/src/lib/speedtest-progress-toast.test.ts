@@ -28,6 +28,7 @@ import {
   type SpeedTestProgress,
   type SpeedTestToastDeps,
 } from './speedtest-progress-toast';
+import { resolveToastText, type ToastOptions, type ToastText } from './error-handler';
 import type { SpeedTestInterruptReason } from '../contracts/speed-test';
 import {
   maskRustCommentsAndStrings,
@@ -53,8 +54,26 @@ interface Call {
  * `servers` / `runs` 让恢复动作可测：前者是「点击那一刻的当前节点集」（测试可随时改），
  * 后者记录**实际发出去的测速请求**（一次都没发 = 空数组，正是「不自动执行」那条门的判据）。
  */
-function harness(servers: string[] = []) {
+function harness(
+  servers: string[] = [],
+  t: SpeedTestToastDeps['t'] = (key, vars) => (vars ? `${key}(${JSON.stringify(vars)})` : key),
+) {
   const calls: Call[] = [];
+  const pending: Array<{ msg: ToastText; opts?: ToastOptions }> = [];
+  const record = (level: Call['level'], msg: ToastText, opts?: ToastOptions) => {
+    pending.push({ msg, opts });
+    calls.push({
+      level,
+      msg: resolveToastText(msg),
+      opts: opts && {
+        key: opts.key,
+        sticky: opts.sticky,
+        ...(opts.description !== undefined && { description: resolveToastText(opts.description) }),
+        ...(opts.actions && { actions: opts.actions.map(action => ({ ...action, label: resolveToastText(action.label) })) }),
+        ...(opts.dismiss && { dismiss: { label: resolveToastText(opts.dismiss.label) } }),
+      },
+    });
+  };
   const runs: string[][] = [];
   let alive = [...servers];
   let listener: ((p: SpeedTestProgress) => void) | null = null;
@@ -74,18 +93,18 @@ function harness(servers: string[] = []) {
       };
     },
     toast: {
-      info: (msg, opts) => calls.push({ level: 'info', msg, opts }),
-      success: (msg, opts) => calls.push({ level: 'success', msg, opts }),
-      warning: (msg, opts) => calls.push({ level: 'warning', msg, opts }),
+      info: (msg, opts) => record('info', msg, opts),
+      success: (msg, opts) => record('success', msg, opts),
+      warning: (msg, opts) => record('warning', msg, opts),
     },
-    // 假 t：把键与插值原样拼出来，断言里既看得到用了哪个键，也看得到数字有没有接对。
-    t: (key, vars) => (vars ? `${key}(${JSON.stringify(vars)})` : key),
+    t,
     currentServerIds: () => alive,
     run: (ids) => runs.push(ids),
   };
   const stop = subscribeSpeedTestProgressToast(deps);
   return {
     calls,
+    pending,
     runs,
     stop,
     emit: (tested: number, ok: number, total: number) => listener?.({ tested, ok, total }),
@@ -196,6 +215,26 @@ describe('订阅接线：一整轮测速的真实调用序列', () => {
     // 50 次调用是对的（每个节点一次更新），关键是它们必须都带同一个 key ⇒ Toaster 侧 upsert 成一条。
     expect(h.calls).toHaveLength(50);
     expect(new Set(h.calls.map((c) => c.opts?.key))).toEqual(new Set([SPEEDTEST_TOAST_KEY]));
+    h.stop();
+  });
+
+  it('keeps the same progress and interruption controls readable after a language switch', () => {
+    let language = 'zh-CN';
+    const h = harness([], key => `${language}:${key}`);
+    h.emit(1, 1, 3);
+    const progress = h.pending[0];
+    expect(resolveToastText(progress.msg)).toBe('zh-CN:nodes.speedTestingNodes');
+    language = 'en-US';
+    expect(resolveToastText(progress.msg)).toBe('en-US:nodes.speedTestingNodes');
+
+    vi.advanceTimersByTime(SPEEDTEST_IDLE_TIMEOUT_MS);
+    const interrupted = h.pending[1];
+    expect(resolveToastText(interrupted.msg)).toBe('en-US:nodes.speedTestInterrupted');
+    language = 'fa';
+    expect(resolveToastText(interrupted.msg)).toBe('fa:nodes.speedTestInterrupted');
+    expect(resolveToastText(interrupted.opts!.description!)).toBe('fa:nodes.speedTestInterruptedSummary');
+    expect(resolveToastText(interrupted.opts!.dismiss!.label)).toBe('fa:nodes.speedTestDismiss');
+    expect(h.pending).toHaveLength(2);
     h.stop();
   });
 

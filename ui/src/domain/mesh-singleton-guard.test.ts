@@ -19,7 +19,7 @@ import type { TFunction } from 'i18next';
 vi.mock('../i18n', () => ({ default: { t: (k: string) => k } }));
 
 import type { ServerConfig } from '../contracts/types';
-import { setToastImpl } from '../lib/error-handler';
+import { resolveToastText, setToastImpl } from '../lib/error-handler';
 import { blockedByMeshSingleton, registerWarpIfSlotFree } from './mesh-singleton-guard';
 
 /** 假 t：有 defaultValue 就用它，否则回显 key（本层只关心「有没有报」，不关心文案本身）。 */
@@ -56,7 +56,7 @@ const plainWg = (id: string): ServerConfig =>
 const errors: string[] = [];
 beforeEach(() => {
   errors.length = 0;
-  setToastImpl({ error: (m) => void errors.push(m) });
+  setToastImpl({ error: (m) => void errors.push(resolveToastText(m)) });
 });
 
 describe('registerWarpIfSlotFree —— 槽位被占则零远端调用', () => {

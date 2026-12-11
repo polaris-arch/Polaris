@@ -18,6 +18,13 @@ export enum ErrorCategory {
   Unknown = 'Unknown',
 }
 
+/** Already-rendered text or app copy resolved when the toast renders. */
+export type ToastText = string | (() => string);
+
+export function resolveToastText(text: ToastText): string {
+  return typeof text === 'function' ? text() : text;
+}
+
 /**
  * 每条 toast 的可选行为（缺省 = 原型的一次性通知：独立成条、2.2s 后自散）。
  *
@@ -38,14 +45,14 @@ export interface ToastOptions {
    */
   sticky?: boolean;
   /** 第二段小字（`.toast-desc`）。`error` 的第二位参数是它的同义简写，两者择一即可。 */
-  description?: string;
+  description?: ToastText;
   /**
-   * 行内动作组。`label` 必须是已翻译的字面；有动作时 toast 会获得较长但有限的停留时间。
+   * 行内动作组。有动作时 toast 会获得较长但有限的停留时间。
    * 桌面点击动作即关闭。移动端的一次性动作通过 `dismissOnClick` 启用同样的行为。
    */
-  actions?: Array<{ label: string; onClick: () => void; dismissOnClick?: boolean }>;
-  /** 可关闭入口；存在即渲染关闭按钮，`label` 作为已翻译的无障碍名称。 */
-  dismiss?: { label: string };
+  actions?: Array<{ label: ToastText; onClick: () => void; dismissOnClick?: boolean }>;
+  /** 可关闭入口；存在即渲染关闭按钮，`label` 作为无障碍名称。 */
+  dismiss?: { label: ToastText };
 }
 
 /**
@@ -53,17 +60,17 @@ export interface ToastOptions {
  * 底座阶段默认 console 输出，保证 error-handler 可独立工作、不阻塞 tsc/打包。
  */
 export type ToastImpl = {
-  success: (msg: string, opts?: ToastOptions) => void;
-  info: (msg: string, opts?: ToastOptions) => void;
-  warning: (msg: string, opts?: ToastOptions) => void;
-  error: (msg: string, description?: string, opts?: ToastOptions) => void;
+  success: (msg: ToastText, opts?: ToastOptions) => void;
+  info: (msg: ToastText, opts?: ToastOptions) => void;
+  warning: (msg: ToastText, opts?: ToastOptions) => void;
+  error: (msg: ToastText, description?: ToastText, opts?: ToastOptions) => void;
 };
 
 const consoleToast: ToastImpl = {
-  success: (m) => console.info(`[toast.success] ${m}`),
-  info: (m) => console.info(`[toast.info] ${m}`),
-  warning: (m) => console.warn(`[toast.warning] ${m}`),
-  error: (m, d) => console.error(`[toast.error] ${m}`, d ?? ''),
+  success: (m) => console.info(`[toast.success] ${resolveToastText(m)}`),
+  info: (m) => console.info(`[toast.info] ${resolveToastText(m)}`),
+  warning: (m) => console.warn(`[toast.warning] ${resolveToastText(m)}`),
+  error: (m, d) => console.error(`[toast.error] ${resolveToastText(m)}`, d === undefined ? '' : resolveToastText(d)),
 };
 
 let toastImpl: ToastImpl = consoleToast;

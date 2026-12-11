@@ -42,7 +42,7 @@ vi.mock('@/ipc', () => ({
 }));
 
 import { STAGED_CONFIG_ENABLED, STAGED_STORAGE_KEY, configBaseVersion, type StagedEntry } from '@/lib/staged-config';
-import { setToastImpl } from '@/lib/error-handler';
+import { resolveToastText, setToastImpl } from '@/lib/error-handler';
 import i18n, { i18nReady } from '@/i18n';
 import type { SaveOutcome, UserConfig } from '@/contracts/types';
 import {
@@ -655,9 +655,14 @@ describe('edit admission before creating a manual draft', () => {
       expect(await store.getState().submit(change)).toBe('ignored');
       expect(store.getState()).toMatchObject({ entries: [], saveStatus: 'idle' });
       expect(fake.getItem(STAGED_STORAGE_KEY)).toBeNull();
-      expect(report).toHaveBeenCalledExactlyOnceWith(change.label, i18n.t('errors.operationFailed'),
-        expect.objectContaining({ actions: [expect.objectContaining({ label: i18n.t('common.retry') })] }));
-      report.mock.calls[0][2]?.actions?.[0]?.onClick();
+      expect(report).toHaveBeenCalledOnce();
+      const [label, description, options] = report.mock.calls[0];
+      const action = options!.actions![0];
+      expect(label).toBe(change.label);
+      expect(resolveToastText(description!)).toBe(i18n.t('errors.operationFailed'));
+      expect(resolveToastText(action.label)).toBe(i18n.t('common.retry'));
+      expect(resolveToastText(options!.dismiss!.label)).toBe(i18n.t('common.close'));
+      action.onClick();
       await vi.waitFor(() => expect(store.getState().completedSaveRevision).toBe(1));
       expect(saveMock).toHaveBeenCalledTimes(2);
       expect(store.getState().entries).toEqual([]);

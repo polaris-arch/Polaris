@@ -12,7 +12,7 @@ import { ResourcesSegment } from '/src/mobile/screens/rules/ResourcesSegment';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { installAndroidFoldLayout } from '/src/mobile/ios-layout';
 import { useConfirmTwice } from '/src/lib/confirm-twice';
-import i18n,{i18nReady} from '/src/i18n';
+import i18n,{i18nReady,syncLanguageChoice} from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
@@ -52,11 +52,20 @@ const app = createRoot(document.getElementById('root'));
 if (dockTest) {
  const { IPC_CHANNELS } = await import('/src/domain/ipc-channels');
  const { DEMO_CONFIG } = await import('/harness-fixture');
+ const updateTest = new URLSearchParams(location.search).has('update');
+ const testResource = { id:'test-geo', name:'test-geo', category:'geosite', builtin:true };
+ window.addEventListener('fixture-language-en', () => syncLanguageChoice('en-US'));
  document.body.dataset.resetCalls = '0';
  mockIPC(command => {
   if (command === IPC_CHANNELS.RULE_RESOURCES_RESET_BUILTIN) {
    document.body.dataset.resetCalls = String(Number(document.body.dataset.resetCalls) + 1);
    return { success: true, data: { ok: true, repairedTags: ['geosite-cn'] } };
+  }
+  if (updateTest && command === IPC_CHANNELS.RULE_RESOURCES_LIST) return { success:true, data:[testResource] };
+  if (command === IPC_CHANNELS.RULE_RESOURCES_UPDATE_ALL) {
+   return new Promise(resolve => window.addEventListener('fixture-complete-update', () => {
+    resolve({ success:true, data:[{ id:'test-geo', ok:true }] });
+   }, { once:true }));
   }
   if (command === IPC_CHANNELS.PROXY_GET_STATUS) return { success: true, data: { running: false } };
   if (command === IPC_CHANNELS.CONFIG_GET) return { success: true, data: DEMO_CONFIG };
@@ -64,23 +73,25 @@ if (dockTest) {
  }, { shouldMockEvents: true });
  if (dockTest === 'desktop') {
   const { ResourcesScreen } = await import('/src/components/screens/resources/ResourcesScreen');
+  const { Toaster } = await import('/src/components/layout/Toaster');
   const { FloatingActionDock } = await import('/src/shared/FloatingActions');
   await import('/src/styles/index.css');
   function DesktopFixture() {
    const [dock, setDock] = useState(null);
    return <main className="main"><FloatingActionDock.Provider value={dock}>
-    <ResourcesScreen/><div className="floating-action-dock" ref={setDock}/>
+    <ResourcesScreen/><div className="floating-action-dock" ref={setDock}/><Toaster/>
    </FloatingActionDock.Provider></main>;
   }
   app.render(<DesktopFixture/>);
  } else {
   document.documentElement.dataset.mobileOs = 'android';
   const { MobileRulesScreen } = await import('/src/mobile/screens/rules/RulesScreen');
+  const { MobileToaster } = await import('/src/mobile/MobileToaster');
   const { handleBackPress } = await import('/src/mobile/MobileApp');
   window.addEventListener('fixture-back', () => {
    document.body.dataset.backOutcome = handleBackPress({ active: 'rules', goTo: noop, exit: noop, locked: false });
   });
-  app.render(<MobileShell active="rules" onSelect={noop}><MobileRulesScreen/></MobileShell>);
+  app.render(<MobileShell active="rules" onSelect={noop} toastHost={<MobileToaster/>}><MobileRulesScreen/></MobileShell>);
  }
 } else {
  app.render(<Fixture/>);
@@ -217,6 +228,35 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
    }finally{await page.close();}
   }
  },30_000);
+
+ it.each(['desktop', 'mobile'])('relocalizes the %s resource update in place and localizes its completion', async (dock) => {
+  const page = await browser.newPage({ locale:'zh-CN', viewport:{width:dock === 'desktop' ? 1100 : 390,height:844} });
+  page.setDefaultTimeout(5_000);
+  try {
+   const zh = (await import('@/i18n/locales/zh-CN.json')).default;
+   const en = (await import('@/i18n/locales/en-US.json')).default;
+   await page.goto(origin + '/__resource-progress?update&dock=' + dock);
+   if (dock === 'mobile') await page.getByRole('tab', {name:zh.mobileRules.seg.resources}).click();
+   await page.locator('.floating-actions-trigger').click();
+   const update = dock === 'desktop' ? page.locator('.resource-dock-update')
+     : page.getByRole('button', {name:zh.resources.updateAll,exact:true});
+   await update.click();
+
+   const toast = page.locator(dock === 'desktop' ? '#toast-stack .toast' : '.m-toast-host .m-toast');
+   await expect.poll(() => toast.allTextContents()).toEqual([zh.resources.updateAllStarted]);
+   await toast.evaluate(node => node.setAttribute('data-test-same-toast','true'));
+   await page.evaluate(() => window.dispatchEvent(new Event('fixture-language-en')));
+   await expect.poll(() => toast.allTextContents()).toEqual([en.resources.updateAllStarted]);
+   expect(await toast.count()).toBe(1);
+   expect(await toast.getAttribute('data-test-same-toast')).toBe('true');
+
+   await page.evaluate(() => window.dispatchEvent(new Event('fixture-complete-update')));
+   const result = en.resources.updateResult.success.replace('{{succeeded}}','1');
+   await expect.poll(() => toast.allTextContents()).toEqual([result]);
+   expect(await toast.count()).toBe(1);
+   expect(await toast.getAttribute('data-test-same-toast')).toBe('true');
+  } finally { await page.close(); }
+ }, 15_000);
 
  it.each(['desktop', 'mobile'])('requires fresh reset confirmation after closing the %s resource dock', async (dock) => {
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: dock === 'desktop' ? 1100 : 390, height: 844 } });

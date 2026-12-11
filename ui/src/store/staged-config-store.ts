@@ -517,15 +517,16 @@ function submitEdit(
     }
     return 'ignored' as const;
   };
-  const failed = (description: string, retryable: boolean, inlineDetail = description) => {
+  const failed = (describe: () => string, retryable: boolean, showReasonInline = false) => {
     if (!isCurrent()) return 'ignored' as const;
-    list?.onError?.(inlineDetail);
-    const label = entry.label.trim() || i18n.t('common.saveFailed');
-    toast.error(label, description, retryable ? {
+    const description = describe();
+    list?.onError?.(showReasonInline ? description.split('\n')[1] ?? description : description);
+    const label = entry.label.trim() || (() => i18n.t('common.saveFailed'));
+    toast.error(label, retryable ? describe : description, retryable ? {
       key: `config-edit:${entry.id}`,
       sticky: true,
-      dismiss: { label: i18n.t('common.close') },
-      actions: [{ label: i18n.t('common.retry'), dismissOnClick: true, onClick: () => {
+      dismiss: { label: () => i18n.t('common.close') },
+      actions: [{ label: () => i18n.t('common.retry'), dismissOnClick: true, onClick: () => {
         if (list) list.intent.retry();
         else void submitEdit(set, get, entries, authoredAgainst);
       } }],
@@ -590,11 +591,11 @@ function submitEdit(
         }
         if (outcome.status === 'blockedByPending') return warn(i18n.t('home.pendingEditBlocked'));
         if (outcome.status === 'rejected') {
-          const description = configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t);
+          const describe = () => configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t);
           // The settings row adds its own failure summary and displays only the first line.
-          return failed(description, list !== undefined, list ? description.split('\n')[1] : undefined);
+          return failed(describe, list !== undefined, list !== undefined);
         }
-        if (outcome.status !== 'saved') return failed(i18n.t('errors.operationFailed'), true);
+        if (outcome.status !== 'saved') return failed(() => i18n.t('errors.operationFailed'), true);
         if (queued) queued.committedVersion = outcome.version;
         completeSave(set, get, disk, merged, entries, observedAtDispatch, outcome, false);
         if (list) {
@@ -605,7 +606,7 @@ function submitEdit(
       }
     } catch (error) {
       console.error('[staged-config] automatic edit failed:', error);
-      return failed(configSaveErrorText(error, i18n.t), true);
+      return failed(() => configSaveErrorText(error, i18n.t), true);
     }
   }).finally(() => {
     if (latestQueuedEdit === queued) latestQueuedEdit = undefined;
