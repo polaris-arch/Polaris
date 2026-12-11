@@ -3960,20 +3960,20 @@ impl ProxyRuntime {
         let before_fields = before.as_object()?;
         let after_fields = after.as_object()?;
         let dns_config = "dnsConfig";
-        let timeout = "dnsTimeoutMs";
-        let timeout_edit = before.get(dns_config) != after.get(dns_config);
-        if timeout_edit {
+        let hot_dns_options = ["dnsTimeoutMs", "optimisticCache"];
+        let dns_option_edit = if before.get(dns_config) != after.get(dns_config) {
             let old_dns = before.get(dns_config)?.as_object()?;
             let new_dns = after.get(dns_config)?.as_object()?;
-            if old_dns
-                .keys()
-                .chain(new_dns.keys())
-                .any(|key| key != timeout && old_dns.get(key) != new_dns.get(key))
-            {
+            if old_dns.keys().chain(new_dns.keys()).any(|key| {
+                !hot_dns_options.contains(&key.as_str()) && old_dns.get(key) != new_dns.get(key)
+            }) {
                 return None;
             }
-        }
-        if !(timeout_edit
+            Some((old_dns, new_dns))
+        } else {
+            None
+        };
+        if !(dns_option_edit.is_some()
             || dns_fields
                 .iter()
                 .any(|key| before.get(key) != after.get(key)))
@@ -3995,12 +3995,13 @@ impl ProxyRuntime {
                 restore_value(candidate.as_object_mut()?, key, after.get(key));
             }
         }
-        if timeout_edit {
-            restore_value(
-                candidate.get_mut(dns_config)?.as_object_mut()?,
-                timeout,
-                after.get(dns_config)?.get(timeout),
-            );
+        if let Some((old_dns, new_dns)) = dns_option_edit {
+            let live_dns = candidate.get_mut(dns_config)?.as_object_mut()?;
+            for key in hot_dns_options {
+                if old_dns.get(key) != new_dns.get(key) {
+                    restore_value(live_dns, key, new_dns.get(key));
+                }
+            }
         }
         Some((running, candidate))
     }
@@ -4610,8 +4611,8 @@ impl ProxyRuntime {
         }
     }
 
-    /// DNS resource, rule, query timeout, and FakeIP exception edits can publish over
-    /// saved listener changes. The projection retains R for the saved CAS.
+    /// DNS resource, rule, query timeout, optimistic cache, and FakeIP exception
+    /// edits can publish over saved listener changes. The projection retains R for the saved CAS.
     fn hot_config_edit_projection(
         &self,
         before: &Value,

@@ -8824,11 +8824,13 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         })
     };
     let dns_servers = initial["dnsServers"].as_array_mut().unwrap();
+    let cache_answer_changed = Arc::new(AtomicBool::new(false));
     // Dial-side lookups skip FakeIP. Use different local answers for the
     // exception's domestic resolver and the normal remote fallback.
     for (id, last_octet) in [("builtin-domestic", 41), ("builtin-remote", 42)] {
         let dns = tokio::net::UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
         let port = dns.local_addr().unwrap().port();
+        let cache_answer_changed = Arc::clone(&cache_answer_changed);
         servers.spawn(async move {
             let mut query = [0; 512];
             loop {
@@ -8845,9 +8847,15 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
                 response[2..4].copy_from_slice(&[0x81, 0x80]);
                 response[6..12].copy_from_slice(&[0, u8::from(is_a), 0, 0, 0, 0]);
                 if is_a {
-                    response.extend_from_slice(&[
-                        0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 192, 0, 2, last_octet,
-                    ]);
+                    let cache_query = query[13..question_end].starts_with(b"cache-");
+                    let answer = if cache_query {
+                        42 + u8::from(cache_answer_changed.load(Ordering::SeqCst))
+                    } else {
+                        last_octet
+                    };
+                    response.extend_from_slice(&[0xc0, 0x0c, 0, 1, 0, 1]);
+                    response.extend_from_slice(&u32::from(cache_query).to_be_bytes());
+                    response.extend_from_slice(&[0, 4, 192, 0, 2, answer]);
                 }
                 dns.send_to(&response, peer).await.unwrap();
             }
@@ -8867,10 +8875,13 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         "id":"hosts-group", "name":"Hosts group", "enabled":true,
         "mode":"fallback", "members":["hosts-a"]
     }]);
+    // A legacy document can omit the entire DNS options object.
+    initial.as_object_mut().unwrap().remove("dnsConfig");
     rt.config.save_full(&initial).unwrap();
     // This raw fixture only seeds trafficRules; load its compatibility mirrors
     // before starting so the first DNS edit cannot change the external route files.
     let running = rt.config.load_full().unwrap();
+    assert!(running["dnsConfig"].is_object());
     let started = rt.start(running.clone()).await.unwrap();
     let generation = rt.core_generation();
     let runtime = &rt;
@@ -8993,6 +9004,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let mut dns_timeout = running["dnsConfig"].clone();
     dns_timeout["dnsTimeoutMs"] = json!(80);
     let mut mixed_dns = dns_timeout.clone();
+    mixed_dns["optimisticCache"] = json!(true);
     mixed_dns["takeoverSystemDns"] = json!(false);
     let mixed_edit = prepare("dnsConfig", mixed_dns, None);
     assert!(matches!(
@@ -9090,30 +9102,46 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
         ));
     }
-    let edit = prepare("dnsConfig", dns_timeout.clone(), None);
-    let HotConfigEditOutcome::Saved {
-        runtime_apply: Some(receipt),
-        ..
-    } = rt.apply_hot_config_edit(&edit).await.unwrap()
-    else {
-        panic!("DNS timeout must hot apply over a pending port change");
-    };
-    assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
-    assert_eq!(receipt.core_state, Some("committed"));
-    assert_eq!(rt.config.current().unwrap(), edit.candidate);
-    let mut live = edit.candidate;
-    live["mixedPort"] = json!(mixed);
-    assert_eq!(rt.current_config_snapshot().unwrap(), live);
-    assert_eq!(rt.status().pid, started.pid);
-    assert_eq!(rt.core_generation(), generation);
-    assert_eq!(
-        controlled_stream_echo(&mut held, "dns-timeout").await,
-        flow_owner
-    );
-    assert!(matches!(
-        rt.pending_changes().config_changes.as_slice(),
-        [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
-    ));
+    let mut dns_options = dns_timeout;
+    for (enabled, name, expected) in [
+        (true, "cache-on.example.invalid", "192.0.2.42"),
+        (false, "cache-off.example.invalid", "192.0.2.43"),
+    ] {
+        dns_options["optimisticCache"] = json!(enabled);
+        let edit = prepare("dnsConfig", dns_options.clone(), None);
+        let receipt = match rt.apply_hot_config_edit(&edit).await.unwrap() {
+            HotConfigEditOutcome::Saved {
+                runtime_apply: Some(receipt),
+                ..
+            } => receipt,
+            HotConfigEditOutcome::BlockedByPending => {
+                panic!("optimistic cache={enabled} was blocked by the pending port change")
+            }
+            _ => panic!("optimistic cache={enabled} must hot apply"),
+        };
+        assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+        assert_eq!(receipt.core_state, Some("committed"));
+        assert_eq!(receipt.runtime_generation, Some(generation));
+        assert_eq!(rt.config.current().unwrap(), edit.candidate);
+        let mut live = edit.candidate;
+        live["mixedPort"] = json!(mixed);
+        assert_eq!(rt.current_config_snapshot(), Some(live));
+        assert_eq!(rt.status().pid, started.pid);
+        assert_eq!(rt.core_generation(), generation);
+
+        // The resolver changes its A answer as the one-second cache entry
+        // expires. Only the enabled policy may serve the old answer first.
+        cache_answer_changed.store(false, Ordering::SeqCst);
+        assert_eq!(lookup(name).await, ["192.0.2.42"]);
+        cache_answer_changed.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert_eq!(lookup(name).await, [expected]);
+        assert_eq!(controlled_stream_echo(&mut held, name).await, flow_owner);
+        assert!(matches!(
+            rt.pending_changes().config_changes.as_slice(),
+            [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
+        ));
+    }
     assert!(!rt.revert_saved_proxy_settings(&old_revert, |_| {}).await);
     assert_eq!(
         rt.confirm_runtime_impact_choice(choice.impact_confirmation.unwrap())
@@ -9133,7 +9161,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let port_revert = rt.pending_changes().saved_settings_revert_token.unwrap();
     assert!(rt.revert_saved_proxy_settings(&port_revert, |_| {}).await);
     let reverted = rt.config.current().unwrap();
-    assert_eq!(reverted["dnsConfig"], dns_timeout);
+    assert_eq!(reverted["dnsConfig"], dns_options);
     assert_eq!(reverted["dnsRuleOrder"], changed_order);
     assert_eq!(reverted["dnsRules"], edited_rules);
     assert_eq!(reverted["fakeIpFilterList"], remaining_exceptions);
@@ -9157,7 +9185,9 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let mut pending = before_revert;
     pending["mixedPort"] = json!(next_mixed);
     rt.config.save_full(&pending).unwrap();
-    let reset = prepare("dnsConfig", running["dnsConfig"].clone(), None);
+    let mut reset_dns = running["dnsConfig"].clone();
+    reset_dns["optimisticCache"] = json!(false);
+    let reset = prepare("dnsConfig", reset_dns.clone(), None);
     let HotConfigEditOutcome::Saved {
         runtime_apply: Some(receipt),
         ..
@@ -9169,7 +9199,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     assert_eq!(rt.config.current().unwrap(), reset.candidate);
     assert_eq!(
         rt.current_config_snapshot().unwrap()["dnsConfig"],
-        running["dnsConfig"]
+        reset_dns
     );
     assert_eq!(rt.current_config_snapshot().unwrap()["mixedPort"], mixed);
     assert_eq!(rt.status().pid, started.pid);
