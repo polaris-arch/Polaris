@@ -1619,6 +1619,50 @@ fn unsupported_host_dns_domain_never_admits_cold_write_or_policy_debt() {
 }
 
 #[test]
+fn cold_dns_failure_defers_reporting_only_when_it_rejects_start() {
+    for (platform, marker, rejects_start) in [
+        (
+            Platform::Linux,
+            polaris_system_integration::LINUX_RESOLVED_MARKER_FILENAME,
+            true,
+        ),
+        (
+            Platform::Mac,
+            polaris_system_integration::DNS_MARKER_FILENAME,
+            false,
+        ),
+    ] {
+        let (runtime, dir) = crate::runtime::proxy::tests::test_runtime_on(platform);
+        runtime
+            .claim_generation(None, polaris_core_supervisor::LifecycleKind::Start)
+            .unwrap();
+        runtime.gate.begin();
+        let mut execution = execution(&runtime, "cold-dns-failure-reporting");
+        execution.desired["proxyModeType"] = json!("tun");
+        *runtime.current_config.write().unwrap() = Some(execution.desired);
+        // Malformed marker forces controller failure before any OS DNS writes.
+        let marker = dir.join(marker);
+        std::fs::write(&marker, b"{").unwrap();
+
+        assert!(!runtime.set_system_dns_locked(rejects_start));
+        let unconfirmed = runtime
+            .runtime_config_apply
+            .lock()
+            .unwrap()
+            .host
+            .dns_policy_unconfirmed;
+        assert_eq!(unconfirmed, Some(execution.generation));
+        let status = runtime.status();
+        assert!(status.running);
+        assert_eq!(
+            status.error_code.as_deref(),
+            (!rejects_start).then_some(crate::runtime::proxy::code::SYSTEM_DNS_TAKEOVER_FAILED)
+        );
+        assert_eq!(std::fs::read(&marker).unwrap(), b"{");
+    }
+}
+
+#[test]
 fn cold_prior_restore_keeps_replacement_reserved_until_its_actual_receipt() {
     let (runtime, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Mac);
     runtime

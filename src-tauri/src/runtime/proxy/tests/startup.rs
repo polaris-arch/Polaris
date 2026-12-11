@@ -5633,47 +5633,6 @@ fn resolved_external_is_fixed_by_linux_helper_execution_route() {
 }
 
 #[test]
-fn cold_dns_failure_defers_reporting_only_when_it_rejects_start() {
-    for (platform, marker, rejects_start) in [
-        (
-            Platform::Linux,
-            polaris_system_integration::LINUX_RESOLVED_MARKER_FILENAME,
-            true,
-        ),
-        (
-            Platform::Mac,
-            polaris_system_integration::DNS_MARKER_FILENAME,
-            false,
-        ),
-    ] {
-        let (runtime, dir) = test_runtime_on(platform);
-        let events: ErrorEvents = Arc::new(Mutex::new(Vec::new()));
-        runtime.set_error_emitter(Box::new(RecordingErrorEmitter {
-            events: Arc::clone(&events),
-            ..Default::default()
-        }));
-        // Malformed marker forces the real controller's read error before any OS request.
-        let marker = dir.join(marker);
-        std::fs::write(&marker, b"{").unwrap();
-        runtime
-            .claim_generation(None, LifecycleKind::Start)
-            .unwrap();
-        runtime.gate.begin();
-        mark_running(&runtime);
-        *runtime.current_config.write().unwrap() = Some(tun_config());
-
-        assert!(!runtime.set_system_dns_locked(rejects_start));
-        assert!(runtime.status().running);
-        assert_eq!(
-            runtime.status().error_code.as_deref(),
-            (!rejects_start).then_some(code::SYSTEM_DNS_TAKEOVER_FAILED)
-        );
-        assert_eq!(events.lock().unwrap().len(), usize::from(!rejects_start));
-        assert_eq!(std::fs::read(&marker).unwrap(), b"{");
-    }
-}
-
-#[test]
 fn linux_dns_failure_publication_preserves_new_generation_and_unretired_identity() {
     let (runtime, _directory) = test_runtime();
     let generation = runtime.gate.generation();
