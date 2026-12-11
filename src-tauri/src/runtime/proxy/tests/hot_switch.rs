@@ -8791,6 +8791,8 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     };
     let mixed = free_port();
     let next_mixed = free_port();
+    let deleted_exception = "old-exception.example.invalid";
+    let added_exception = "new-exception.example.invalid";
     let (outbound_port, _, serve) = controlled_socks_http_listener("original-route".into()).await;
     let mut servers = tokio::task::JoinSet::new();
     servers.spawn(serve);
@@ -8813,13 +8815,29 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     initial["routeRuleOrder"] = json!(["route-a", "route-b"]);
     initial["dnsRules"] = dns_policy(21)["dnsRules"].clone();
     initial["dnsRuleOrder"] = dns_policy(21)["dnsRuleOrder"].clone();
+    initial["fakeIpFilter"] = json!(true);
+    initial["fakeIpFilterList"] = json!([deleted_exception]);
     let hosts = |id, address| {
         json!({
             "id":id, "name":id, "enabled":true, "type":"hosts",
             "predefined":{"resource-dns.example.invalid":[address]}
         })
     };
-    initial["dnsServers"].as_array_mut().unwrap().extend([
+    let dns_servers = initial["dnsServers"].as_array_mut().unwrap();
+    // Dial-side lookups skip FakeIP. Use different local answers for the
+    // exception's domestic resolver and the normal remote fallback.
+    for (id, address) in [
+        ("builtin-domestic", "192.0.2.41"),
+        ("builtin-remote", "192.0.2.42"),
+    ] {
+        let resource = dns_servers.iter_mut().find(|row| row["id"] == id).unwrap();
+        *resource = hosts(id, address);
+        resource["predefined"] = json!({
+            (deleted_exception): [address],
+            (added_exception): [address],
+        });
+    }
+    dns_servers.extend([
         hosts("hosts-a", "192.0.2.31"),
         hosts("hosts-b", "192.0.2.33"),
     ]);
@@ -8848,6 +8866,8 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let resource_answer = || lookup("resource-dns.example.invalid");
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
     assert_eq!(resource_answer().await, ["192.0.2.31"]);
+    assert_eq!(lookup(deleted_exception).await, ["192.0.2.41"]);
+    assert_eq!(lookup(added_exception).await, ["192.0.2.42"]);
     let mut held = controlled_connect(mixed, "192.0.2.1").await;
     let flow_owner = controlled_stream_echo(&mut held, "before-dns-edits").await;
 
@@ -8916,8 +8936,52 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     assert_eq!(rt.config.saved_revision(), mixed_edit.revision);
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
 
+    let added_exceptions = json!([deleted_exception, added_exception]);
+    for (key, value) in [
+        ("mixedPort", json!(mixed)),
+        ("dnsConfig", json!({ "takeoverSystemDns": true })),
+        (
+            "dnsDefaults",
+            json!({
+                "unmatchedAction": { "type": "server", "serverId": "builtin-remote" },
+                "realQueryFallbackAction": { "type": "server", "serverId": "builtin-remote" }
+            }),
+        ),
+    ] {
+        let mixed_edit = prepare(
+            "fakeIpFilterList",
+            added_exceptions.clone(),
+            Some((key, value)),
+        );
+        assert!(
+            matches!(
+                rt.apply_hot_config_edit(&mixed_edit).await.unwrap(),
+                HotConfigEditOutcome::BlockedByPending
+            ),
+            "mixed FakeIP exception edit also changed {key}"
+        );
+        assert_eq!(rt.config.saved_revision(), mixed_edit.revision);
+        assert_eq!(rt.current_config_snapshot().as_ref(), Some(&running));
+        assert_eq!(lookup(added_exception).await, ["192.0.2.42"]);
+    }
+
     let changed_order = json!(["restore-dns", "resource-dns", "condition-dns"]);
+    let remaining_exceptions = json!([added_exception]);
     for (key, value, phase, name, expected) in [
+        (
+            "fakeIpFilterList",
+            added_exceptions,
+            "add-fakeip-exception",
+            added_exception,
+            "192.0.2.41",
+        ),
+        (
+            "fakeIpFilterList",
+            remaining_exceptions.clone(),
+            "delete-fakeip-exception",
+            deleted_exception,
+            "192.0.2.42",
+        ),
         (
             "dnsServers",
             changed_servers,
@@ -8968,7 +9032,12 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         assert_eq!(rt.status().pid, started.pid);
         assert_eq!(rt.core_generation(), generation);
         assert_eq!(controlled_stream_echo(&mut held, phase).await, flow_owner);
-        assert!(rt.pending_changes().pending_apply);
+        let pending = rt.pending_changes();
+        assert!(pending.pending_apply);
+        assert!(matches!(
+            pending.config_changes.as_slice(),
+            [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
+        ));
     }
     assert!(!rt.revert_saved_proxy_settings(&old_revert, |_| {}).await);
     assert_eq!(
@@ -8991,10 +9060,13 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let reverted = rt.config.current().unwrap();
     assert_eq!(reverted["dnsRuleOrder"], changed_order);
     assert_eq!(reverted["dnsRules"], edited_rules);
+    assert_eq!(reverted["fakeIpFilterList"], remaining_exceptions);
     assert_eq!(reverted, before_revert);
     assert_eq!(rt.current_config_snapshot(), Some(before_revert.clone()));
     assert!(!rt.pending_changes().pending_apply);
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
+    assert_eq!(lookup(added_exception).await, ["192.0.2.41"]);
+    assert_eq!(lookup(deleted_exception).await, ["192.0.2.42"]);
     assert_eq!(
         controlled_stream_echo(&mut held, "revert-port").await,
         flow_owner

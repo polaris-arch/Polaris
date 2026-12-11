@@ -3949,7 +3949,13 @@ impl ProxyRuntime {
         ) {
             return None;
         }
-        let dns_fields = ["dnsServers", "dnsServerGroups", "dnsRules", "dnsRuleOrder"];
+        let dns_fields = [
+            "dnsServers",
+            "dnsServerGroups",
+            "dnsRules",
+            "dnsRuleOrder",
+            "fakeIpFilterList",
+        ];
         let before_fields = before.as_object()?;
         let after_fields = after.as_object()?;
         if !dns_fields
@@ -4580,8 +4586,8 @@ impl ProxyRuntime {
         }
     }
 
-    /// Ordinary DNS resource and rule edits can publish over saved listener changes. The
-    /// returned projection retains R for the saved CAS and changes only DNS in R.
+    /// DNS resource, rule, and FakeIP exception edits can publish over saved listener
+    /// changes. The projection retains R for the saved CAS and changes only DNS in R.
     fn hot_config_edit_projection(
         &self,
         before: &Value,
