@@ -8754,7 +8754,7 @@ async fn scoped_save_keeps_earlier_external_matcher_pending_after_unrelated_edit
 }
 
 #[tokio::test]
-#[ignore = "requires the paired desktop Core via POLARIS_SINGBOX_PATH"]
+#[ignore = "requires the paired desktop Core"]
 async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent() {
     use crate::commands::config::backup_import_save_core;
     use crate::runtime::proxy::runtime_config::{SavedEditScope, StagedSaveOwner};
@@ -8781,6 +8781,9 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     initial["proxyModeType"] = json!("manual");
     initial["proxyMode"] = json!("smart");
     initial["mixedPort"] = json!(mixed);
+    initial["controlPort"] = json!(free_port());
+    initial["clashApiSecret"] = json!(FIXTURE_MANAGEMENT_SECRET);
+    initial["singboxDashboard"] = json!(false);
     initial["dnsRules"] = dns_policy(21)["dnsRules"].clone();
     initial["dnsRuleOrder"] = dns_policy(21)["dnsRuleOrder"].clone();
     rt.config.save_full(&initial).unwrap();
