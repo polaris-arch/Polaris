@@ -67,9 +67,8 @@ import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSe
  */
 export function downloadOutcome(
   results: unknown,
-  t: (key: string) => string,
   expectedCount = Array.isArray(results) ? results.length : 0,
-): { ok: true } | { ok: false; text: string } {
+): { ok: true } | { ok: false; key: 'errors.operationFailed' | 'resCatalog.downloadAllFailed' } {
   const outcome = resourceUpdateOutcome(results, expectedCount);
   if (outcome.status === 'empty') {
     /*
@@ -79,16 +78,16 @@ export function downloadOutcome(
      * 而收窄的条件是「移动端源码里没有消费点」：在这里消费它，就把它拽进了移动端的账。
      * 这一档的事实是「后端没受理这次请求」，用中性的失败文案说它。
      */
-    return { ok: false, text: t('errors.operationFailed') };
+    return { ok: false, key: 'errors.operationFailed' };
   }
   if (outcome.status !== 'success') {
-    return { ok: false, text: t('resCatalog.downloadAllFailed') };
+    return { ok: false, key: 'resCatalog.downloadAllFailed' };
   }
   return { ok: true };
 }
 
 export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactElement {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tr = (key: string, vars?: Record<string, unknown>): string => t(key, vars ?? {}) as string;
   const closeInstance = useMobileFormStore((s) => s.closeInstance);
   const hasInstance = useMobileFormStore((s) => s.hasInstance);
@@ -104,7 +103,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
   const [loadErr, setLoadErr] = useState(false);
   const [extBusy, setExtBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
+  const [noticeKey, setNotice] = useState<string>();
 
   useEffect(() => {
     let live = true;
@@ -128,7 +127,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
         /* 两条可见通道都给：列表位置换成失败文案（`emptyKind === 'error'`），脚上方再落一条
            notice —— 前者答「这个列表为什么是空的」，后者答「刚才那次操作怎么了」。 */
         setLoadErr(true);
-        setNotice({ tone: 'err', text: tr('resCatalog.loadFailed') });
+        setNotice('resCatalog.loadFailed');
       } finally {
         if (live) setLoading(false);
       }
@@ -148,7 +147,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
       } catch (err) {
         console.error('[mobile-res-catalog] refresh failed:', err);
         if (hasInstance(instanceId)) {
-          setNotice({ tone: 'err', text: tr('resCatalog.loadFailed') });
+          setNotice('resCatalog.loadFailed');
         }
       } finally {
         if (hasInstance(instanceId)) setExtBusy(false);
@@ -194,17 +193,17 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
           name: item.name,
           category: item.category,
         }));
-        const outcome = downloadOutcome(await api.ruleResources.download(items), tr, items.length);
+        const outcome = downloadOutcome(await api.ruleResources.download(items), items.length);
         if (outcome.ok) {
           closeInstance(instanceId);
-          toast.success(tr('resCatalog.downloaded'));
+          toast.success(() => i18n.t('resCatalog.downloaded'));
           return;
         }
-        if (hasInstance(instanceId)) setNotice({ tone: 'err', text: outcome.text });
+        if (hasInstance(instanceId)) setNotice(outcome.key);
       } catch (err) {
         console.error('[mobile-res-catalog] download failed:', err);
         if (hasInstance(instanceId)) {
-          setNotice({ tone: 'err', text: tr('resCatalog.downloadAllFailed') });
+          setNotice('resCatalog.downloadAllFailed');
         }
       } finally {
         if (hasInstance(instanceId)) setSubmitting(false);
@@ -225,7 +224,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
       submitLabel={`${tr('resCatalog.download')} (${targets.length})`}
       submitDisabled={submitting || targets.length === 0}
       onSubmit={submit}
-      notice={notice}
+      notice={noticeKey === undefined ? undefined : { tone: 'err', text: tr(noticeKey) }}
     >
       <div className="m-toolbar-search-row">
         <button
@@ -308,7 +307,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
 }
 
 export function ResUrlPanel({ instanceId }: { instanceId: string }): ReactElement {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tr = (key: string, vars?: Record<string, unknown>): string => t(key, vars ?? {}) as string;
   const open = useMobileFormStore((s) => s.open);
   const closeInstance = useMobileFormStore((s) => s.closeInstance);
@@ -321,7 +320,7 @@ export function ResUrlPanel({ instanceId }: { instanceId: string }): ReactElemen
   const [category, setCategory] = useState<RuleResourceCategory>('custom');
   const [catDirty, setCatDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
+  const [noticeKey, setNotice] = useState<string>();
 
   const dirty = url.trim() !== '' || name.trim() !== '';
 
@@ -357,18 +356,11 @@ export function ResUrlPanel({ instanceId }: { instanceId: string }): ReactElemen
     if (submitting) return;
     const urlError = validateResUrl(url);
     if (urlError !== null) {
-      setNotice({
-        tone: 'err',
-        text: tr(
-          urlError === 'urlEmpty'
-            ? 'resources.urlDlgErrUrlEmpty'
-            : 'resources.urlDlgErrUrlInvalid',
-        ),
-      });
+      setNotice(urlError === 'urlEmpty' ? 'resources.urlDlgErrUrlEmpty' : 'resources.urlDlgErrUrlInvalid');
       return;
     }
     if (validateResName(name) !== null) {
-      setNotice({ tone: 'err', text: tr('resources.urlDlgErrNameEmpty') });
+      setNotice('resources.urlDlgErrNameEmpty');
       return;
     }
     setSubmitting(true);
@@ -378,19 +370,19 @@ export function ResUrlPanel({ instanceId }: { instanceId: string }): ReactElemen
         const items: RuleResourceDownloadItem[] = [
           { url: url.trim(), name: name.trim(), category },
         ];
-        const outcome = downloadOutcome(await api.ruleResources.download(items), tr, items.length);
+        const outcome = downloadOutcome(await api.ruleResources.download(items), items.length);
         if (outcome.ok) {
           closeInstance(instanceId);
-          toast.success(tr('resCatalog.downloaded'));
+          toast.success(() => i18n.t('resCatalog.downloaded'));
           return;
         }
         if (hasInstance(instanceId)) {
-          setNotice({ tone: 'err', text: outcome.text });
+          setNotice(outcome.key);
         }
       } catch (err) {
         console.error('[mobile-res-url] download failed:', err);
         if (hasInstance(instanceId)) {
-          setNotice({ tone: 'err', text: tr('resources.urlDlgErrFailed') });
+          setNotice('resources.urlDlgErrFailed');
         }
       } finally {
         if (hasInstance(instanceId)) setSubmitting(false);
@@ -408,7 +400,7 @@ export function ResUrlPanel({ instanceId }: { instanceId: string }): ReactElemen
       submitLabel={tr('resources.urlDownload')}
       submitDisabled={submitting}
       onSubmit={submit}
-      notice={notice}
+      notice={noticeKey === undefined ? undefined : { tone: 'err', text: tr(noticeKey) }}
     >
       <div className="m-form-row">
         <label className="m-form-label" htmlFor="mru-url">

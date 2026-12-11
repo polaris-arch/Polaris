@@ -54,7 +54,7 @@ if (dockTest) {
  const { DEMO_CONFIG } = await import('/harness-fixture');
  const updateTest = new URLSearchParams(location.search).has('update');
  const testResource = { id:'test-geo', name:'test-geo', category:'geosite', builtin:true };
- window.addEventListener('fixture-language-en', () => syncLanguageChoice('en-US'));
+ window.addEventListener('fixture-language', event => syncLanguageChoice(event.detail));
  document.body.dataset.resetCalls = '0';
  mockIPC(command => {
   if (command === IPC_CHANNELS.RULE_RESOURCES_RESET_BUILTIN) {
@@ -62,6 +62,10 @@ if (dockTest) {
    return { success: true, data: { ok: true, repairedTags: ['geosite-cn'] } };
   }
   if (updateTest && command === IPC_CHANNELS.RULE_RESOURCES_LIST) return { success:true, data:[testResource] };
+  if (command === IPC_CHANNELS.RULE_RESOURCES_UPDATE_BUILTIN || command === IPC_CHANNELS.RULE_RESOURCES_DOWNLOAD) {
+   const failed = { id:'test-geo', ok:false };
+   return { success:true, data:command === IPC_CHANNELS.RULE_RESOURCES_DOWNLOAD ? [failed] : failed };
+  }
   if (command === IPC_CHANNELS.RULE_RESOURCES_UPDATE_ALL) {
    return new Promise(resolve => window.addEventListener('fixture-complete-update', () => {
     resolve({ success:true, data:[{ id:'test-geo', ok:true }] });
@@ -86,12 +90,13 @@ if (dockTest) {
  } else {
   document.documentElement.dataset.mobileOs = 'android';
   const { MobileRulesScreen } = await import('/src/mobile/screens/rules/RulesScreen');
+  const { MobileFormHost } = await import('/src/mobile/forms/MobileFormHost');
   const { MobileToaster } = await import('/src/mobile/MobileToaster');
   const { handleBackPress } = await import('/src/mobile/MobileApp');
   window.addEventListener('fixture-back', () => {
    document.body.dataset.backOutcome = handleBackPress({ active: 'rules', goTo: noop, exit: noop, locked: false });
   });
-  app.render(<MobileShell active="rules" onSelect={noop} toastHost={<MobileToaster/>}><MobileRulesScreen/></MobileShell>);
+  app.render(<MobileShell active="rules" onSelect={noop} toastHost={<MobileToaster/>}><MobileRulesScreen/><MobileFormHost/></MobileShell>);
  }
 } else {
  app.render(<Fixture/>);
@@ -245,7 +250,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
    const toast = page.locator(dock === 'desktop' ? '#toast-stack .toast' : '.m-toast-host .m-toast');
    await expect.poll(() => toast.allTextContents()).toEqual([zh.resources.updateAllStarted]);
    await toast.evaluate(node => node.setAttribute('data-test-same-toast','true'));
-   await page.evaluate(() => window.dispatchEvent(new Event('fixture-language-en')));
+   await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-language', {detail:'en-US'})));
    await expect.poll(() => toast.allTextContents()).toEqual([en.resources.updateAllStarted]);
    expect(await toast.count()).toBe(1);
    expect(await toast.getAttribute('data-test-same-toast')).toBe('true');
@@ -255,6 +260,39 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
    await expect.poll(() => toast.allTextContents()).toEqual([result]);
    expect(await toast.count()).toBe(1);
    expect(await toast.getAttribute('data-test-same-toast')).toBe('true');
+   await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-language', {detail:'zh-CN'})));
+   await expect.poll(() => toast.allTextContents()).toEqual([zh.resources.updateResult.success.replace('{{succeeded}}','1')]);
+  } finally { await page.close(); }
+ }, 15_000);
+
+ it('keeps mobile resource errors visible in the current language', async () => {
+  const page = await browser.newPage({ locale:'zh-CN', viewport:{width:390,height:844} });
+  page.setDefaultTimeout(5_000);
+  try {
+   const zh = (await import('@/i18n/locales/zh-CN.json')).default;
+   const failedMessage = (message:string) => message.replace('{{failed}}','1').replace('{{cancelled}}','0');
+   await page.goto(origin + '/__resource-progress?update&dock=mobile');
+   await page.getByRole('tab', {name:zh.mobileRules.seg.resources}).click();
+   const row = page.locator('.rc-row').filter({hasText:'test-geo'});
+   const rowError = row.locator('.mr-error');
+   await row.locator('[data-res-inline="update"]').click();
+   await expect.poll(() => rowError.textContent()).toBe(failedMessage(zh.resources.updateResult.failed));
+   await page.locator('.floating-actions-trigger').click();
+   await page.getByRole('button', {name:zh.resources.urlDownload,exact:true}).click();
+   const form = page.getByRole('dialog', {name:zh.resources.urlDownload});
+   const url = form.getByLabel(zh.resources.urlDlgUrlLabel);
+   await url.fill('https://example.test/test-geo.srs');
+   await form.getByRole('button', {name:zh.resources.urlDownload,exact:true}).click();
+   const notice = page.locator('.m-form-notice');
+   await expect.poll(() => notice.textContent()).toBe(zh.resCatalog.downloadAllFailed);
+
+   for (const locale of ['en-US', 'zh-TW', 'ru', 'fa', 'zh-CN']) {
+    const copy = (await import(`@/i18n/locales/${locale}.json`)).default;
+    await page.evaluate(language => window.dispatchEvent(new CustomEvent('fixture-language', {detail:language})), locale);
+    await expect.poll(() => notice.textContent()).toBe(copy.resCatalog.downloadAllFailed);
+    await expect.poll(() => rowError.textContent()).toBe(failedMessage(copy.resources.updateResult.failed));
+    expect(await page.locator('#mru-url').inputValue()).toBe('https://example.test/test-geo.srs');
+   }
   } finally { await page.close(); }
  }, 15_000);
 

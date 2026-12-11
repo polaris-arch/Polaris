@@ -92,7 +92,7 @@ import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute, stagedOnlyIds, type StagedEntry } from '@/lib/staged-config';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { useRuleDelete, useRuleDeleteConfirmation } from '@/lib/use-rule-delete';
-import { toast } from '@/lib/error-handler';
+import { resolveToastText, toast, type ToastText } from '@/lib/error-handler';
 import { appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
 import { APP_CATEGORY_ALL, compareLabel, sortAppCategories } from '@/components/screens/app-policy/app-policy-logic';
 import { DnsDefaultsRows } from '../../settings/DnsPage';
@@ -236,7 +236,7 @@ export function MobileRulesScreen(): ReactElement {
   const { armed, confirmTwice } = confirmation;
 
   /**
-   * 写失败的**行内**回显（键 → 已翻译的文案）。
+   * 写失败的**行内**回显（键 → 提示文案）。资源操作延迟取词，已显示的提示随界面语言更新。
    *
    * 立项时移动端没有 toast 宿主：`lib/error-handler.ts:62-71` 的默认实现只 `console.*`，真实实现
    * 由桌面 `Toaster.tsx` 注入而它只挂在 `AppShell` 上 ⇒ 这一屏每一次写失败都是「开关弹回去、
@@ -249,8 +249,8 @@ export function MobileRulesScreen(): ReactElement {
    * 落到那个控件旁边，不是屏顶。
    * **每次重试先清**，否则上一次的红字会挂在一个已经成功的控件旁边。
    */
-  const [writeErrors, setWriteErrors] = useState<Record<string, string>>({});
-  const reportWriteError = useCallback((key: string, text: string) => {
+  const [writeErrorMessages, setWriteErrors] = useState<Record<string, ToastText>>({});
+  const reportWriteError = useCallback((key: string, text: ToastText) => {
     setWriteErrors((prev) => ({ ...prev, [key]: text }));
   }, []);
   const clearWriteError = useCallback((key: string) => {
@@ -261,6 +261,10 @@ export function MobileRulesScreen(): ReactElement {
       return next;
     });
   }, []);
+  const writeErrors = useMemo(
+    () => Object.fromEntries(Object.entries(writeErrorMessages).map(([key, text]) => [key, resolveToastText(text)])),
+    [writeErrorMessages, i18n.language],
+  );
   const errorOf = useCallback((key: string): string | undefined => writeErrors[key], [writeErrors]);
 
   const proxyMode = config?.proxyMode ?? 'smart';
@@ -1150,8 +1154,9 @@ export function MobileRulesScreen(): ReactElement {
       } else toast[feedback.tone](feedback.text, { key: 'resource-update-all' });
     } catch (err) {
       console.error('[MobileRulesScreen] updateAll failed:', err);
-      toast.error(i18n.t('resources.updateAllFailed'), undefined, { key: 'resource-update-all' });
-      reportWriteError('res:all', i18n.t('resources.updateAllFailed'));
+      const message = () => i18n.t('resources.updateAllFailed');
+      toast.error(message, undefined, { key: 'resource-update-all' });
+      reportWriteError('res:all', message);
     } finally {
       setResUpdatingAll(false);
       void reloadResources();
@@ -1175,8 +1180,9 @@ export function MobileRulesScreen(): ReactElement {
         if (feedback.tone === 'error') reportWriteError(`res:${id}`, feedback.text);
       } catch (err) {
         console.error('[MobileRulesScreen] update failed:', err);
-        toast.error(i18n.t('resources.updateFailed'));
-        reportWriteError(`res:${id}`, i18n.t('resources.updateFailed'));
+        const message = () => i18n.t('resources.updateFailed');
+        toast.error(message);
+        reportWriteError(`res:${id}`, message);
       } finally {
         setResUpdatingIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
         void reloadResources();
@@ -1193,16 +1199,17 @@ export function MobileRulesScreen(): ReactElement {
         // **必须容忍 null 信封**（同桌面 `ResourcesScreen.tsx:259`）：不守的话正常回包解构就抛，
         // 一路走到 catch 报「取消失败」——报了个假失败。
         const result = await api.ruleResources.cancel(id);
-        if (result?.cancelled === 0) toast.info(tr('resources.cancelAlreadyDone'));
+        if (result?.cancelled === 0) toast.info(() => i18n.t('resources.cancelAlreadyDone'));
       } catch (err) {
         console.error('[MobileRulesScreen] cancel failed:', err);
-        toast.error(tr('resources.cancelFailed'));
-        reportWriteError(`res:${id}`, tr('resources.cancelFailed'));
+        const message = () => i18n.t('resources.cancelFailed');
+        toast.error(message);
+        reportWriteError(`res:${id}`, message);
       } finally {
         void reloadResources();
       }
     },
-    [reloadResources, tr, clearWriteError, reportWriteError],
+    [reloadResources, i18n, clearWriteError, reportWriteError],
   );
 
   const handleDeleteRes = useCallback(
@@ -1231,11 +1238,12 @@ export function MobileRulesScreen(): ReactElement {
           try {
             const canAnnounce = configWriteFeedback();
             await api.ruleResources.delete(id, true);
-            if (canAnnounce()) toast.info(tr('resources.deleteDone'));
+            if (canAnnounce()) toast.info(() => i18n.t('resources.deleteDone'));
           } catch (err) {
             console.error('[MobileRulesScreen] delete resource failed:', err);
-            toast.error(tr('resources.deleteFail'));
-            reportWriteError(`res:${id}`, tr('resources.deleteFail'));
+            const message = () => i18n.t('resources.deleteFail');
+            toast.error(message);
+            reportWriteError(`res:${id}`, message);
           } finally {
             void reloadResources();
           }
@@ -1245,6 +1253,7 @@ export function MobileRulesScreen(): ReactElement {
     [
       confirmTwice,
       reloadResources,
+      i18n,
       tr,
       clearWriteError,
       reportWriteError,
@@ -1265,11 +1274,11 @@ export function MobileRulesScreen(): ReactElement {
         try {
           const canAnnounce = configWriteFeedback();
           const outcome = await resetBuiltinRuleResources(useAppStore.getState().refreshProxyStatus);
-          if (outcome === 'unconfirmed') toast.warning(tr('resources.repairBuiltinUnconfirmed'));
-          else if (outcome === 'online' && canAnnounce()) toast.success(tr('resources.resetBuiltinDone'));
+          if (outcome === 'unconfirmed') toast.warning(() => i18n.t('resources.repairBuiltinUnconfirmed'));
+          else if (outcome === 'online' && canAnnounce()) toast.success(() => i18n.t('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[MobileRulesScreen] resetBuiltin failed:', err);
-          const message = builtinRuleRepairErrorText(err, tr);
+          const message = () => builtinRuleRepairErrorText(err, i18n.t);
           toast.error(message);
           reportWriteError('res:reset', message);
         } finally {
@@ -1277,7 +1286,7 @@ export function MobileRulesScreen(): ReactElement {
         }
       })();
     });
-  }, [confirmTwice, reloadResources, tr, clearWriteError, reportWriteError]);
+  }, [confirmTwice, reloadResources, i18n, clearWriteError, reportWriteError]);
 
   /* ═══════════ 二级页：DNS 服务器 / 分组 ═══════════ */
 
@@ -1960,7 +1969,7 @@ export function MobileRulesScreen(): ReactElement {
           onAutoUpdateSettings={() => {
             clearWriteError('res:settings');
             if (!navigateMobile('settings', 'update')) {
-              reportWriteError('res:settings', tr('resources.autoUpdateUnavailable'));
+              reportWriteError('res:settings', () => i18n.t('resources.autoUpdateUnavailable'));
             }
           }}
         />

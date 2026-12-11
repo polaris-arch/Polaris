@@ -41,11 +41,11 @@ export function resourceUpdateOutcome(
 export function resourceUpdateFeedback(
   outcome: ResourceUpdateOutcome,
   t: (key: string, vars?: Record<string, number>) => string,
-): { tone: 'success' | 'info' | 'error'; text: string } {
+): { tone: 'success' | 'info' | 'error'; text: () => string } {
   const vars = { succeeded: outcome.succeeded, failed: outcome.failed, cancelled: outcome.cancelled };
   const key = `resources.updateResult.${outcome.status}`;
   return {
     tone: outcome.status === 'success' ? 'success' : outcome.status === 'cancelled' ? 'info' : 'error',
-    text: t(key, vars),
+    text: () => t(key, vars),
   };
 }

@@ -26,7 +26,7 @@ import {
 } from './res-url-logic';
 
 export function ResUrlDialog({ instanceId }: { instanceId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((s) => s.closeInstance);
   const close = () => closeInstance(instanceId);
@@ -56,15 +56,15 @@ export function ResUrlDialog({ instanceId }: { instanceId: string }) {
   const errText = (code: ResUrlError | string): string => {
     switch (code) {
       case 'urlEmpty':
-        return t('resources.urlDlgErrUrlEmpty');
+        return i18n.t('resources.urlDlgErrUrlEmpty');
       case 'urlInvalid':
-        return t('resources.urlDlgErrUrlInvalid');
+        return i18n.t('resources.urlDlgErrUrlInvalid');
       case 'nameEmpty':
-        return t('resources.urlDlgErrNameEmpty');
+        return i18n.t('resources.urlDlgErrNameEmpty');
       case 'downloadUnavailable':
-        return t('resources.urlDlgErrUnavailable');
+        return i18n.t('resources.urlDlgErrUnavailable');
       case 'downloadFailed':
-        return t('resources.urlDlgErrFailed');
+        return i18n.t('resources.urlDlgErrFailed');
       default:
         return code;
     }
@@ -96,12 +96,12 @@ export function ResUrlDialog({ instanceId }: { instanceId: string }) {
     if (submitting) return;
     const ue = validateResUrl(url);
     if (ue) {
-      toast.error(errText(ue));
+      toast.error(() => errText(ue));
       return;
     }
     const ne = validateResName(name);
     if (ne) {
-      toast.error(errText(ne));
+      toast.error(() => errText(ne));
       return;
     }
     setSubmitting(true);
@@ -112,17 +112,17 @@ export function ResUrlDialog({ instanceId }: { instanceId: string }) {
       const outcome = resourceUpdateOutcome(results, 1);
       if (outcome.status === 'empty') {
         // 防御：下载结果与入参逐项同序，单项提交理应恒有结果；空数组仅可能于后端异常，兜为不可用态。
-        toast.error(errText('downloadUnavailable'));
+        toast.error(() => errText('downloadUnavailable'));
         return;
       }
       if (outcome.status !== 'success') {
-        toast.error(errText('downloadFailed'));
+        toast.error(() => errText('downloadFailed'));
         return;
       }
       close();
     } catch (e) {
       console.error('[ResUrlDialog] download failed:', e);
-      toast.error(errText('downloadFailed'));
+      toast.error(() => errText('downloadFailed'));
     } finally {
       setSubmitting(false);
     }

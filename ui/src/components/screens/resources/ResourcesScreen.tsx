@@ -191,7 +191,7 @@ export function ResourcesScreen() {
       else toast[feedback.tone](feedback.text, { key: 'resource-update-all' });
     } catch (err) {
       console.error('[ResourcesScreen] updateAll failed:', err);
-      toast.error(i18n.t('resources.updateAllFailed'), undefined, { key: 'resource-update-all' });
+      toast.error(() => i18n.t('resources.updateAllFailed'), undefined, { key: 'resource-update-all' });
     } finally {
       setUpdatingAll(false);
       void reload();
@@ -213,7 +213,7 @@ export function ResourcesScreen() {
         toast[feedback.tone](feedback.text);
       } catch (err) {
         console.error('[ResourcesScreen] update failed:', err);
-        toast.error(i18n.t('resources.updateFailed'));
+        toast.error(() => i18n.t('resources.updateFailed'));
       } finally {
         setUpdatingIds((prev) => { const next = new Set(prev); next.delete(item.id); return next; });
         void reload();
@@ -254,17 +254,17 @@ export function ResourcesScreen() {
             const canAnnounce = configWriteFeedback();
             await api.ruleResources.delete(item.id, true);
             // 原型 :4217 res-del → notify('资源已删除')（中性 kind，非 'ok'）。
-            if (canAnnounce()) toast.info(t('resources.deleteDone'));
+            if (canAnnounce()) toast.info(() => i18n.t('resources.deleteDone'));
           } catch (err) {
             console.error('[ResourcesScreen] delete failed:', err);
-            toast.error(t('resources.deleteFail'));
+            toast.error(() => i18n.t('resources.deleteFail'));
           } finally {
             void reload();
           }
         })();
       });
     },
-    [confirmTwice, reload, submitEdit, stagingEnabled, t],
+    [confirmTwice, i18n, reload, submitEdit, stagingEnabled, t],
   );
 
   /**
@@ -279,15 +279,15 @@ export function ResourcesScreen() {
       try {
         const r = await api.ruleResources.cancel(item.id);
         if (!r || r.cancelled === 0) {
-          toast.info(t('resources.cancelAlreadyDone'));
+          toast.info(() => i18n.t('resources.cancelAlreadyDone'));
           void reload();
         }
       } catch (err) {
         console.error('[ResourcesScreen] cancel failed:', err);
-        toast.error(t('resources.cancelFailed'));
+        toast.error(() => i18n.t('resources.cancelFailed'));
       }
     },
-    [reload, t],
+    [i18n, reload],
   );
 
   /** 重置内置资源 —— 原地二次点击（原型 :4198 `geo-reset`）。此前**零闸门**：一键覆盖 geosite + geoip
@@ -302,17 +302,17 @@ export function ResourcesScreen() {
           const canAnnounce = configWriteFeedback();
           const outcome = await resetBuiltinRuleResources(useAppStore.getState().refreshProxyStatus);
           // 原型 :4198 geo-reset → notify('内置资源已重置','ok')。
-          if (outcome === 'unconfirmed') toast.warning(t('resources.repairBuiltinUnconfirmed'));
-          else if (outcome === 'online' && canAnnounce()) toast.success(t('resources.resetBuiltinDone'));
+          if (outcome === 'unconfirmed') toast.warning(() => i18n.t('resources.repairBuiltinUnconfirmed'));
+          else if (outcome === 'online' && canAnnounce()) toast.success(() => i18n.t('resources.resetBuiltinDone'));
         } catch (err) {
           console.error('[ResourcesScreen] resetBuiltin failed:', err);
-          toast.error(builtinRuleRepairErrorText(err, t));
+          toast.error(() => builtinRuleRepairErrorText(err, i18n.t));
         } finally {
           void reload();
         }
       })();
     });
-  }, [confirmTwice, reload, t]);
+  }, [confirmTwice, i18n, reload]);
 
   return (
     <section id="s-resources" className="screen">

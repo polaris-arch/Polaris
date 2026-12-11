@@ -59,7 +59,7 @@ function CatalogIcon() {
 }
 
 export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const closeInstance = useDialogStore((s) => s.closeInstance);
   const close = () => closeInstance(instanceId);
 
@@ -217,19 +217,17 @@ export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
       );
       const outcome = resourceUpdateOutcome(results, downloadTargets.length);
       if (outcome.status === 'empty') {
-        toast.error(t('resCatalog.errUnavailable'));
+        toast.error(() => i18n.t('resCatalog.errUnavailable'));
         return;
       }
       if (outcome.status !== 'success') {
-        toast.error(
-          t('resCatalog.downloadAllFailed'),
-        );
+        toast.error(() => i18n.t('resCatalog.downloadAllFailed'));
         return;
       }
       close();
     } catch (e) {
       console.error('[ResCatalogDialog] download all failed:', e);
-      toast.error(t('resCatalog.downloadAllFailed'));
+      toast.error(() => i18n.t('resCatalog.downloadAllFailed'));
     } finally {
       setDownloading(false);
     }

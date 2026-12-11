@@ -16,25 +16,22 @@
 import { describe, expect, it } from 'vitest';
 import { downloadOutcome } from './ResourceAddPanel';
 
-/** 取词器替身：返回键本身 ⇒ 断言能直接对拍「用的是哪一条文案」，不受译文改动影响。 */
-const t = (key: string): string => key;
-
 describe('downloadOutcome：一次下载的三档结果', () => {
   it('全成功 ⇒ ok（没有文案，调用方据此关表）', () => {
-    expect(downloadOutcome([{ ok: true }, { ok: true }], t)).toEqual({ ok: true });
+    expect(downloadOutcome([{ ok: true }, { ok: true }])).toEqual({ ok: true });
   });
 
   it('任一条失败 ⇒ 用「下载失败」那句，**不关表**（用户可以少选几项重试）', () => {
-    expect(downloadOutcome([{ ok: true }, { ok: false }], t)).toEqual({
+    expect(downloadOutcome([{ ok: true }, { ok: false }])).toEqual({
       ok: false,
-      text: 'resCatalog.downloadAllFailed',
+      key: 'resCatalog.downloadAllFailed',
     });
   });
 
   it('目录选中两项但只收到一项成功，仍不得关表报成功', () => {
-    expect(downloadOutcome([{ ok: true }], t, 2)).toEqual({
+    expect(downloadOutcome([{ ok: true }], 2)).toEqual({
       ok: false,
-      text: 'resCatalog.downloadAllFailed',
+      key: 'resCatalog.downloadAllFailed',
     });
   });
 
@@ -45,18 +42,18 @@ describe('downloadOutcome：一次下载的三档结果', () => {
    */
   it('空数组 / 非数组 ⇒ 后端没受理，用中性失败文案（不是桌面那条缺席声明）', () => {
     for (const bad of [[], null, undefined, 'nope', { ok: true }]) {
-      expect(downloadOutcome(bad, t), `${JSON.stringify(bad)} 这一档判错了`).toEqual({
+      expect(downloadOutcome(bad), `${JSON.stringify(bad)} 这一档判错了`).toEqual({
         ok: false,
-        text: 'errors.operationFailed',
+        key: 'errors.operationFailed',
       });
     }
   });
 
   it('反向对照：三档给出的是**三种**结果（否则上面几条可以同时被一个常量满足）', () => {
     const results = [
-      JSON.stringify(downloadOutcome([{ ok: true }], t)),
-      JSON.stringify(downloadOutcome([{ ok: false }], t)),
-      JSON.stringify(downloadOutcome([], t)),
+      JSON.stringify(downloadOutcome([{ ok: true }])),
+      JSON.stringify(downloadOutcome([{ ok: false }])),
+      JSON.stringify(downloadOutcome([])),
     ];
     expect(new Set(results).size).toBe(3);
   });
@@ -66,9 +63,9 @@ describe('downloadOutcome：一次下载的三档结果', () => {
    * 反过来会把一次没落盘的下载当成功关掉表单，而用户以为资源已经在了。
    */
   it('信封里没有 `ok` 字段 ⇒ 按失败读（fail-closed）', () => {
-    expect(downloadOutcome([{ resource: 'x' }], t)).toEqual({
+    expect(downloadOutcome([{ resource: 'x' }])).toEqual({
       ok: false,
-      text: 'resCatalog.downloadAllFailed',
+      key: 'resCatalog.downloadAllFailed',
     });
   });
 });
