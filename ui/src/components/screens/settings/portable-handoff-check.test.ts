@@ -6,12 +6,14 @@ vi.mock('react', async (original) => ({
   useState: (initial: unknown) => {
     const i = h.si++;
     if (!(i in h.state)) h.state[i] = initial;
-    return [h.state[i], (value: unknown) => { h.state[i] = value; }];
+    return [h.state[i], (value: unknown) => { h.state[i] = typeof value === 'function' ? value(h.state[i]) : value; }];
   },
   useRef: (initial: unknown) => { const i = h.ri++; return h.refs[i] ?? (h.refs[i] = { current: initial }); },
   useEffect: () => {},
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => `translated:${key}` }) }));
+const translate = vi.hoisted(() => (key: string) => `translated:${key}`);
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }));
+vi.mock('@/i18n', () => ({ default: { t: translate } }));
 vi.mock('@/ipc/api-client', () => ({ updateApi: { check: vi.fn(), clearPortableHandoff: vi.fn(), skip: vi.fn() }, versionApi: {} }));
 vi.mock('../../dialogs/dialog-store', () => ({ useDialogStore: (selector: (s: unknown) => unknown) => selector({ open: vi.fn(), close: vi.fn() }) }));
 vi.mock('../../layout/app-update-banner', () => ({ markAppVersionSkipped: vi.fn() }));
