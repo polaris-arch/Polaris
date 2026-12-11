@@ -837,26 +837,29 @@ fn lan_dns_without_private_upstream_fails_closed() {
 
 #[test]
 fn linux_reads_real_link_dns_and_falls_back_without_resolved() {
-    let runner = MockRunner::default().with_arg_stdout(
-        "dns",
-        "Global: 127.0.0.53\nLink 2 (eth0): 192.168.1.1 fd00::53\nLink 3 (polaris-tun0): 8.8.8.8\n",
-    );
+    let runner = MockRunner::default()
+        .with_arg_stdout("NameHasOwner", "b true\n")
+        .with_arg_stdout(
+            "dns",
+            "Global: 127.0.0.53\nLink 2 (eth0): 192.168.1.1 fd00::53\nLink 3 (polaris-tun0): 8.8.8.8\n",
+        );
     let ops = dns_ops_for(Platform::Linux, runner);
     assert_eq!(
         pick_lan_resolver_ip(&ops.read_effective_resolvers().unwrap(), "8.8.8.8").as_deref(),
         Some("192.168.1.1")
     );
-    assert_eq!(ops.runner.snapshot().len(), 1);
-    let runner = MockRunner {
-        fail_programs: vec!["resolvectl".into()],
-        ..Default::default()
-    }
-    .with_arg_stdout(
-        "/etc/resolv.conf",
-        "# nameserver 10.0.0.99\nsearch lan\nnameserver fd00::53\n",
-    );
+    assert_eq!(ops.runner.snapshot().len(), 2);
+    let runner = MockRunner::default()
+        .with_arg_stdout("NameHasOwner", "b false\n")
+        .with_arg_stdout(
+            "/etc/resolv.conf",
+            "# nameserver 10.0.0.99\nsearch lan\nnameserver fd00::53\n",
+        );
     let ops = dns_ops_for(Platform::Linux, runner);
     assert_eq!(ops.read_effective_resolvers().unwrap(), vec!["fd00::53"]);
+    let calls = ops.runner.snapshot();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1].program, "cat");
 }
 
 #[test]

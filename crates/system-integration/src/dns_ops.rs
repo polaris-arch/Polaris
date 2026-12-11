@@ -383,17 +383,20 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
             }
             Platform::Linux => {
                 // resolved stub (127.0.0.53) 不是上游；先读各链路真实 DNS，失败再读 resolv.conf。
-                let resolved = self.run(&Command::new("resolvectl", ["dns"]));
-                let mut ips: Vec<String> = resolved
-                    .ok()
-                    .map(|out| {
-                        out.stdout
-                            .split_whitespace()
-                            .filter(|v| v.parse::<std::net::IpAddr>().is_ok())
-                            .map(str::to_string)
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let mut ips: Vec<String> = crate::linux_resolved::resolved_has_owner(|command| {
+                    self.runner.run(command, DNS_CMD_TIMEOUT)
+                })
+                .ok()
+                .filter(|has_owner| *has_owner)
+                .and_then(|_| self.run(&Command::new("resolvectl", ["dns"])).ok())
+                .map(|out| {
+                    out.stdout
+                        .split_whitespace()
+                        .filter(|v| v.parse::<std::net::IpAddr>().is_ok())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
                 if pick_lan_resolver_ip(&ips, controlled_tun_dns_ip()).is_none() {
                     if let Ok(out) = self.run(&Command::new("cat", ["/etc/resolv.conf"])) {
                         ips.extend(out.stdout.lines().filter_map(|line| {

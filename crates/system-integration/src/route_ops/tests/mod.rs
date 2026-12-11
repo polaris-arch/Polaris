@@ -413,6 +413,8 @@ fn physical_dns_rows() -> [&'static str; 3] {
 fn physical_addresses() -> String {
     r#"[{"ifname":"eth0","ifindex":2,"flags":["UP","LOWER_UP"],"operstate":"UP","addr_info":[{"family":"inet","scope":"global","local":"192.0.2.4"}]}]"#.into()
 }
+const RESOLVED_OWNER_QUERY: &str = "busctl --system --auto-start=no call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s org.freedesktop.resolve1";
+
 fn physical_fixture() -> LinuxPhysicalRouteFacts {
     let (dns, resolver) = resolved_evidence(physical_dns_rows(), "eth0", None).unwrap();
     LinuxPhysicalRouteFacts {
@@ -428,7 +430,7 @@ fn physical_fixture() -> LinuxPhysicalRouteFacts {
 #[test]
 fn protected_capture_reads_actual_default_and_resolver_without_public_probe_or_system_lookup() {
     let dns = physical_dns_rows();
-    let rows = vec![
+    let mut rows = vec![
         (
             "ip -j -4 rule show",
             serde_json::to_string(&physical_rules()).unwrap(),
@@ -438,6 +440,7 @@ fn protected_capture_reads_actual_default_and_resolver_without_public_probe_or_s
             serde_json::to_string(&physical_routes()).unwrap(),
         ),
         ("ip -j -4 address show dev eth0", physical_addresses()),
+        (RESOLVED_OWNER_QUERY, "b true\n".into()),
         ("resolvectl dns", dns[0].into()),
         ("resolvectl domain", dns[1].into()),
         ("resolvectl default-route", dns[2].into()),
@@ -450,11 +453,24 @@ fn protected_capture_reads_actual_default_and_resolver_without_public_probe_or_s
             serde_json::to_string(&physical_routes()).unwrap(),
         ),
     ];
-    let (ops, runner) = protected_runner(rows);
+    let (ops, runner) = protected_runner(rows.clone());
     assert_eq!(
         ops.capture_linux_physical_route().unwrap(),
         physical_fixture()
     );
+    assert!(runner.0.lock().unwrap().is_empty());
+
+    rows.splice(
+        3..7,
+        [
+            (RESOLVED_OWNER_QUERY, "b false\n".into()),
+            ("cat /etc/resolv.conf", "nameserver 192.0.2.53\n".into()),
+        ],
+    );
+    let (ops, runner) = protected_runner(rows);
+    let mut expected = physical_fixture();
+    expected.dns = PhysicalDnsFacts::ResolvConf("nameserver 192.0.2.53\n".into());
+    assert_eq!(ops.capture_linux_physical_route().unwrap(), expected);
     assert!(runner.0.lock().unwrap().is_empty());
 }
 #[test]
@@ -541,6 +557,7 @@ fn protected_live_view_derives_actual_new_table_and_rejects_external_route_drift
             serde_json::to_string(&all).unwrap(),
         ),
         ("ip -j -4 rule show", serde_json::to_string(&rules).unwrap()),
+        (RESOLVED_OWNER_QUERY, "b true\n".into()),
         ("resolvectl dns", dns[0].into()),
         ("resolvectl domain", dns[1].into()),
         ("resolvectl default-route", dns[2].into()),

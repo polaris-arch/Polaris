@@ -4,11 +4,40 @@
 //! 与网络变化后的幂等重放。它与 macOS `networksetup` 控制器分离，因为 Linux 保存/恢复的是临时
 //! per-link 状态，不应伪装成“备份物理网卡 DNS”。
 
+use crate::exec::{Command, CommandOutput};
 use crate::proxy::MarkerFs;
 use crate::proxy_ops::{TakeoverOutcome, TakeoverReceipt};
 use polaris_helper_proto::linux_dns::{Change, Settings, Snapshot};
 use polaris_helper_proto::linux_dns::{CONTROLLED_DNS_IP, TUN_INTERFACE_NAME};
 use serde::{Deserialize, Serialize};
+
+pub(crate) const RESOLVED_BUS_NAME: &str = "org.freedesktop.resolve1";
+
+/// Ask the bus daemon about the current owner without activating the resolver.
+/// Unreachable bus or invalid replies do not establish service absence.
+pub(crate) fn resolved_has_owner(
+    run: impl FnOnce(&Command) -> Result<CommandOutput, String>,
+) -> Result<bool, String> {
+    let reply = run(&Command::new(
+        "busctl",
+        [
+            "--system",
+            "--auto-start=no",
+            "call",
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "NameHasOwner",
+            "s",
+            RESOLVED_BUS_NAME,
+        ],
+    ))?;
+    match reply.stdout.trim() {
+        "b true" => Ok(true),
+        "b false" => Ok(false),
+        _ => Err("invalid systemd-resolved owner reply".into()),
+    }
+}
 
 /// root helper 能力的 app 侧抽象。
 pub trait LinuxResolvedOps: Send + Sync {

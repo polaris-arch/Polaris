@@ -572,8 +572,17 @@ impl<R: CommandRunner> SystemRouteOpsImpl<R> {
         previous: Option<&PhysicalDnsFacts>,
     ) -> Result<(PhysicalDnsFacts, std::net::Ipv4Addr), SystemIntegrationError> {
         if !matches!(previous, Some(PhysicalDnsFacts::ResolvConf(_))) {
-            match self.run(&Command::new("resolvectl", ["dns"])) {
-                Ok(dns) => {
+            let resolved = crate::linux_resolved::resolved_has_owner(|command| {
+                self.runner.run(command, ROUTE_CMD_TIMEOUT)
+            })
+            .map_err(SystemIntegrationError::route)
+            .and_then(|has_owner| {
+                has_owner
+                    .then(|| self.run(&Command::new("resolvectl", ["dns"])))
+                    .transpose()
+            });
+            match resolved {
+                Ok(Some(dns)) => {
                     let domains = self.run(&Command::new("resolvectl", ["domain"]))?;
                     let defaults = self.run(&Command::new("resolvectl", ["default-route"]))?;
                     let (evidence, resolver) = resolved_evidence(
@@ -584,7 +593,10 @@ impl<R: CommandRunner> SystemRouteOpsImpl<R> {
                     return Ok((PhysicalDnsFacts::Resolved(evidence), resolver));
                 }
                 Err(error) if previous.is_some() => return Err(error),
-                Err(_) => {}
+                Ok(None) if previous.is_some() => {
+                    return Err(protected_error("physical resolver is no longer running"));
+                }
+                Ok(None) | Err(_) => {}
             }
         }
         let raw = self.run(&Command::new("cat", ["/etc/resolv.conf"]))?.stdout;

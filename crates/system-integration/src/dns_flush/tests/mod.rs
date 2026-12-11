@@ -16,7 +16,7 @@ impl FlushExec for SessionExec {
         self.exec.windows_flush(timeout)
     }
 
-    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<(), String> {
+    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<CommandOutput, String> {
         self.exec.exec(cmd, timeout)
     }
 }
@@ -99,6 +99,8 @@ fn cancelled_session_end_allows_the_next_ordinary_flush() {
 struct MockExec {
     calls: RefCell<Vec<FlushCommand>>,
     fail: bool,
+    fail_linux_flush: bool,
+    resolved_running: bool,
     native_calls: Cell<usize>,
 }
 impl FlushExec for MockExec {
@@ -112,12 +114,19 @@ impl FlushExec for MockExec {
         }
     }
 
-    fn exec(&self, cmd: &FlushCommand, _timeout: Duration) -> Result<(), String> {
+    fn exec(&self, cmd: &FlushCommand, _timeout: Duration) -> Result<CommandOutput, String> {
         self.calls.borrow_mut().push(cmd.clone());
-        if self.fail {
+        if self.fail || self.fail_linux_flush && cmd == &linux_flush_command() {
             Err("exec failed".into())
         } else {
-            Ok(())
+            Ok(CommandOutput {
+                stdout: if cmd.args.iter().any(|arg| arg == "NameHasOwner") {
+                    format!("b {}\n", self.resolved_running)
+                } else {
+                    String::new()
+                },
+                stderr: String::new(),
+            })
         }
     }
 }
@@ -132,8 +141,20 @@ fn mac_user_flush_command_shape() {
 #[test]
 fn linux_flush_command_shape() {
     let c = linux_flush_command();
-    assert_eq!(c.program, "resolvectl");
-    assert_eq!(c.args, vec!["flush-caches".to_string()]);
+    assert_eq!(c.program, "busctl");
+    assert_eq!(
+        c.args,
+        [
+            "--system",
+            "--auto-start=no",
+            "--allow-interactive-authorization=no",
+            "call",
+            "org.freedesktop.resolve1",
+            "/org/freedesktop/resolve1",
+            "org.freedesktop.resolve1.Manager",
+            "FlushCaches",
+        ]
+    );
 }
 
 #[test]
@@ -357,26 +378,46 @@ fn windows_still_consults_a_ready_helper_and_reports_its_failure() {
 }
 
 #[test]
-fn linux_runs_resolvectl() {
-    let exec = MockExec::default();
-    flush_os_dns_cache(Platform::Linux, &exec, None, false, &mut |_| {});
-    let calls = exec.calls.borrow();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].program, "resolvectl");
+fn linux_flushes_only_a_running_resolver() {
+    for resolved_running in [false, true] {
+        let exec = MockExec {
+            resolved_running,
+            ..Default::default()
+        };
+        let ok = flush_os_dns_cache(Platform::Linux, &exec, None, false, &mut |warning| {
+            panic!("unexpected DNS cache warning: {warning}");
+        });
+        assert!(ok);
+        let calls = exec.calls.borrow();
+        assert_eq!(calls.len(), if resolved_running { 2 } else { 1 });
+        assert!(calls[0].args.iter().any(|arg| arg == "NameHasOwner"));
+        if resolved_running {
+            assert_eq!(calls[1], linux_flush_command());
+        }
+    }
 }
 
 #[test]
 fn linux_flush_failure_is_observable_without_throwing() {
-    let exec = MockExec {
-        fail: true,
-        ..Default::default()
-    };
-    let mut warned = String::new();
-    let ok = flush_os_dns_cache(Platform::Linux, &exec, None, false, &mut |message| {
-        warned = message.to_owned();
-    });
-    assert!(!ok);
-    assert!(warned.contains("失败（忽略）"));
+    for fail_owner_check in [false, true] {
+        let exec = MockExec {
+            fail: fail_owner_check,
+            fail_linux_flush: !fail_owner_check,
+            resolved_running: true,
+            ..Default::default()
+        };
+        let mut warned = String::new();
+        let ok = flush_os_dns_cache(Platform::Linux, &exec, None, false, &mut |message| {
+            warned = message.to_owned();
+        });
+        assert!(!ok);
+        assert!(warned.contains("失败（忽略）"));
+        assert!(warned.contains("exec failed"));
+        assert_eq!(
+            exec.calls.borrow().len(),
+            if fail_owner_check { 1 } else { 2 }
+        );
+    }
 }
 
 /// 未知平台：一条命令都不跑，且**返 `false`**（= 「本次没有刷」，2026-09-05 由 true 改）。

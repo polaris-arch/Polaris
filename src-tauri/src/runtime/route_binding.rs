@@ -1374,6 +1374,7 @@ pub(crate) fn blocked_physical_binding_proof_for_test(
                 "ip" => {
                     r#"[{"dst":"default","gateway":"192.0.2.1","dev":"memory0","table":"main"}]"#
                 }
+                "busctl" if command.args.iter().any(|arg| arg == "NameHasOwner") => "b true\n",
                 "resolvectl" => match command.args.first().map(String::as_str) {
                     Some("dns") => "Global:\nLink 2 (memory0): 192.0.2.53\n",
                     Some("domain") => "Global:\nLink 2 (memory0):\n",

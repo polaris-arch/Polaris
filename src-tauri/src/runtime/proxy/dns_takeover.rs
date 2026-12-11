@@ -1253,11 +1253,11 @@ impl ProxyRuntime {
     /// C7：核 start/stop 尾刷 OS DNS 缓存（fire-and-forget、best-effort、永不阻塞代理生命周期）。
     ///
     /// 语义对齐 上游 `flushOsDnsCacheBestEffort`：mac 优先 root helper（`flush-dns`：dscacheutil + HUP
-    /// mDNSResponder 两层全清）→ 不可用降级用户级 `dscacheutil`；win `ipconfig /flushdns`；linux `resolvectl
-    /// flush-caches`。动机：核 start/stop 跨越「系统解析器受控/还原」边界时清缓存里残留另一侧记录（TUN+FakeIP
+    /// mDNSResponder 两层全清）→ 不可用降级用户级 `dscacheutil`；win 原生 DNS API；Linux 仅刷运行中的
+    /// systemd-resolved。动机：核 start/stop 跨越「系统解析器受控/还原」边界时清缓存里残留另一侧记录（TUN+FakeIP
     /// 会话期假 IP 停核后仍命中 → 直连撞墙，反向同理）。
     ///
-    /// **真机门**：真刷宿主 DNS 缓存**触碰宿主**（本机 Linux 会真跑 `resolvectl`）——故仅在**真跑 app** 时发生，
+    /// **真机门**：真刷宿主 DNS 缓存**触碰宿主**——故仅在**真跑 app** 时发生，
     /// 单测也会走 start/stop；测试执行器只记录语义结果，绝不执行宿主命令。
     pub(super) fn flush_os_dns_cache_best_effort(
         self: &Arc<Self>,

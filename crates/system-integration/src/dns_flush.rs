@@ -6,9 +6,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::exec::{Command, CommandRunner};
+use crate::exec::{Command, CommandOutput, CommandRunner};
+use crate::linux_resolved::{resolved_has_owner, RESOLVED_BUS_NAME};
 use polaris_helper_proto::Platform;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// 单个外部命令硬超时（上游 `EXEC_TIMEOUT_MS`）。
 pub const EXEC_TIMEOUT: Duration = Duration::from_secs(3);
@@ -34,7 +35,7 @@ pub trait FlushExec {
         Err("native Windows DNS cache executor unavailable".into())
     }
 
-    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<(), String>;
+    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<CommandOutput, String>;
 }
 
 pub(crate) struct ProductionFlushExec;
@@ -61,13 +62,13 @@ impl FlushExec for ProductionFlushExec {
         }
     }
 
-    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<(), String> {
+    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<CommandOutput, String> {
         // A worker can have been queued before the OS started ending the session.
         // Recheck on the local execution leg, not only when the task was queued.
         if self.windows_session_ending() {
             return Err("Windows session ending; DNS flush not launched".into());
         }
-        crate::exec::StdCommandRunner.run(cmd, timeout).map(|_| ())
+        crate::exec::StdCommandRunner.run(cmd, timeout)
     }
 }
 
@@ -77,8 +78,8 @@ impl FlushExec for ProductionFlushExec {
 /// `CommandRunner` 是**执行**缝。此 impl 让任意 runner（含生产 `StdCommandRunner`）直接当 flush 执行器用，
 /// 同时保留 `FlushExec` 的独立 mock 面。
 impl<R: CommandRunner> FlushExec for R {
-    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<(), String> {
-        self.run(cmd, timeout).map(|_| ())
+    fn exec(&self, cmd: &FlushCommand, timeout: Duration) -> Result<CommandOutput, String> {
+        self.run(cmd, timeout)
     }
 }
 
@@ -88,13 +89,32 @@ pub fn mac_user_flush_command() -> FlushCommand {
     Command::new("/usr/bin/dscacheutil", ["-flushcache"])
 }
 
-/// Linux 命令：`resolvectl flush-caches`。
-///
-/// **无回退，与上游一致**（`os-dns-flush.ts:82`）。曾有一份 `helper/platform/linux/ops.rs::TokioDns`
-/// 带 `resolvconf -u` 回退与本函数分叉；2026-07-16 调和时判定其**无上游、不可达、语义非刷缓存**并删除
-/// （判据见该文件「系统 DNS 刷新」段）。**已知缺口**：非 systemd 且跑 nscd/dnsmasq 的机器不刷 —— 上游同样如此。
+/// Clear an existing resolved cache without activating the service if it exits.
 pub fn linux_flush_command() -> FlushCommand {
-    Command::new("resolvectl", ["flush-caches"])
+    Command::new(
+        "busctl",
+        [
+            "--system",
+            "--auto-start=no",
+            "--allow-interactive-authorization=no",
+            "call",
+            RESOLVED_BUS_NAME,
+            "/org/freedesktop/resolve1",
+            "org.freedesktop.resolve1.Manager",
+            "FlushCaches",
+        ],
+    )
+}
+
+fn flush_linux_cache(exec: &impl FlushExec) -> Result<(), String> {
+    let start = Instant::now();
+    if resolved_has_owner(|command| exec.exec(command, EXEC_TIMEOUT))? {
+        let remaining = EXEC_TIMEOUT
+            .checked_sub(start.elapsed())
+            .ok_or("systemd-resolved cache flush timed out")?;
+        exec.exec(&linux_flush_command(), remaining)?;
+    }
+    Ok(())
 }
 
 /// helper flush 结果（macOS root helper 通道）。上游 `helperFlushDns` 返回。
@@ -142,7 +162,7 @@ fn helper_flush_succeeded(
 /// - mac：helper 可用且 ok → 用 helper；否则降级 `dscacheutil -flushcache`。
 /// - win：helper ready 且 ok → 用 SYSTEM 原生 DNS API；否则只试本地原生 API。
 ///   不可用/无权限仅告警，绝不回退创建命令行进程。
-/// - linux：`resolvectl flush-caches`。
+/// - linux：刷新正在运行的 systemd-resolved，不启动服务。
 /// - android：no-op（见下方臂上注释）。
 /// - 其它：no-op。
 ///
@@ -171,7 +191,7 @@ pub fn flush_os_dns_cache<E: FlushExec>(
             }
             // 用户级降级。
             exec.exec(&mac_user_flush_command(), EXEC_TIMEOUT)
-                .map(|()| true)
+                .map(|_| true)
                 .unwrap_or_else(|e| {
                     on_warn(&format!("刷新系统 DNS 缓存失败（忽略）: {e}"));
                     false
@@ -200,13 +220,10 @@ pub fn flush_os_dns_cache<E: FlushExec>(
                     false
                 })
         }
-        Platform::Linux => exec
-            .exec(&linux_flush_command(), EXEC_TIMEOUT)
-            .map(|()| true)
-            .unwrap_or_else(|e| {
-                on_warn(&format!("刷新系统 DNS 缓存失败（忽略）: {e}"));
-                false
-            }),
+        Platform::Linux => flush_linux_cache(exec).map(|()| true).unwrap_or_else(|e| {
+            on_warn(&format!("刷新系统 DNS 缓存失败（忽略）: {e}"));
+            false
+        }),
         // Android：**没有应用可刷的系统 DNS 缓存**。解析全部发生在核自己的 tun fd 内
         // （FakeIP / hijack-dns 由 sing-box 持有，系统 resolver 不在链路上），起停核跨越的那条
         // 「受控/还原」边界在这个平台上根本不存在 ⇒ 无缓存残留可清。返 `true` 表示「本平台上

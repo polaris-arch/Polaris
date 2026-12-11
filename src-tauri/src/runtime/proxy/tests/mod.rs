@@ -178,12 +178,19 @@ impl polaris_system_integration::dns_flush::FlushExec for TestDnsFlushExec {
     }
     fn exec(
         &self,
-        _cmd: &polaris_system_integration::dns_flush::FlushCommand,
+        cmd: &polaris_system_integration::dns_flush::FlushCommand,
         _timeout: std::time::Duration,
-    ) -> Result<(), String> {
+    ) -> Result<polaris_system_integration::exec::CommandOutput, String> {
         // Runtime behavior tests simulate a successful flush; command construction,
         // rejection and failures are covered with injected execs in system-integration.
-        Ok(())
+        Ok(polaris_system_integration::exec::CommandOutput {
+            stdout: if cmd.args.iter().any(|arg| arg == "NameHasOwner") {
+                "b true\n".into()
+            } else {
+                String::new()
+            },
+            stderr: String::new(),
+        })
     }
 }
 

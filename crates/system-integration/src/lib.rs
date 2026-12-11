@@ -28,7 +28,7 @@
 //! |---|---|---|
 //! | 代理 | `reg.exe`+`netsh` / `networksetup` / `gsettings` 三套工具与 argv；三套输出格式的解析 | `Command`/`CommandRunner` 执行缝、`SystemProxyStatus` 类型、marker 生命周期、`strip_self` 防自指、控制器状态机、`ensure_cleared` 终态收口 |
 //! | DNS | mac `networksetup`+`scutil`；Linux 经 root helper 写 `systemd-resolved` per-link；Windows 写路径 no-op | marker 生命周期、reconcile 幂等判定 |
-//! | flush | `dscacheutil`(+mac helper root 通道) / `ipconfig` / `resolvectl` | best-effort「永不抛」编排、3s 硬超时 |
+//! | flush | `dscacheutil`(+mac helper root 通道) / Windows DNS API / 运行中的 systemd-resolved | best-effort「永不抛」编排、3s 硬超时 |
 //!
 //! 见 `~/docs/polaris/design/polaris-system-design.md` §B.2（crate 边界）+ §H B4（验收门）。
 
