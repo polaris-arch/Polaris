@@ -221,7 +221,7 @@ if (Object.keys(EXIT_ACTIONS).length === 0 || !EXIT_ACTIONS['*']) {
       'Esc 与角标关闭钮的动作源没了，可达集会算少、孤儿会算多',
   );
 }
-if (!/sendAction\(exitActionFor\(currentPhase\)\)/.test(TS)) {
+if (!/sendAction\(exitActionFor\(current\?\.phase\)\)/.test(TS)) {
   throw new Error(
     `[update-popup-action-parity] Esc 不再走 exitActionFor —— 逃生腿换了形态，请一并改本守卫的判据（${MAIN_TS}）`,
   );

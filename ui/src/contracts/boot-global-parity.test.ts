@@ -28,6 +28,7 @@ interface BootGlobalContract {
 }
 
 const BOOT_GLOBALS = [
+  { name: '__POLARIS_SYSTEM_LANGUAGES__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_INITIAL_THEME__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_SCREEN__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_GENERATION__', kind: 'rust-seed-to-ts-read' },
@@ -164,7 +165,7 @@ describe('boot-global production inventory 与 typed registry 一致', () => {
     expect([...usage.keys()].sort()).toEqual(BOOT_GLOBALS.map((row) => row.name).sort());
   });
 
-  it('四条 Rust 首帧注入均有 TS 类型声明和真实读取，且 TS 不反向覆写', () => {
+  it('Rust 首帧注入均有 TS 类型声明和真实读取，且 TS 不反向覆写', () => {
     const seeds = BOOT_GLOBALS.filter((row) => row.kind === 'rust-seed-to-ts-read');
     for (const { name } of seeds) {
       const row = usage.get(name)!;
