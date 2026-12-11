@@ -598,22 +598,59 @@ impl<Ops: LinuxResolvedOps, Fs: MarkerFs> LinuxResolvedController<Ops, Fs> {
         };
         let operation_id = marker.host_effect.operation_id.clone();
         let snapshot = self.ops.snapshot();
-        let accepted = snapshot.as_ref().is_ok_and(|current| {
+        let same_owner = |current: &Snapshot| {
             marker.host_effect.phase == "owned"
                 && marker.scope_matches(current)
                 && current.owned
                 && !current.cleanup_pending
-                && current.settings.controlled()
-        });
+        };
+        let (outcome, reason) = match &snapshot {
+            Ok(current) if same_owner(current) && current.settings.controlled() => {
+                (TakeoverOutcome::Unchanged, None)
+            }
+            Ok(current)
+                if same_owner(current)
+                    && current.original.as_ref() == Some(&marker.host_effect.original)
+                    && current.settings == marker.host_effect.original =>
+            {
+                // Replay only to the exact retained empty baseline. The helper
+                // checks both the live Core holding the TUN and the native values.
+                let _marker_lock = self
+                    .marker
+                    .fs
+                    .acquire_marker_mutation_lock(&self.marker.path)
+                    .map_err(|error| error.to_string())?;
+                if !self.raw_matches(&Some(raw)) {
+                    return Err("Linux DNS reconcile marker owner changed".into());
+                }
+                match self.ops.compare(current, true) {
+                    Ok(Change::Changed(after))
+                        if same_owner(&after)
+                            && after.original == current.original
+                            && after.settings.controlled() =>
+                    {
+                        (TakeoverOutcome::Applied, None)
+                    }
+                    result => (
+                        TakeoverOutcome::RecoveryPending,
+                        Some(format!(
+                            "Linux DNS exact reconcile write unconfirmed: {result:?}"
+                        )),
+                    ),
+                }
+            }
+            _ => (
+                TakeoverOutcome::RecoveryPending,
+                Some(format!(
+                    "Linux DNS exact reconcile unresolved: {snapshot:?}"
+                )),
+            ),
+        };
         Ok(Some(TakeoverReceipt::new(
             &operation_id,
-            if accepted {
-                TakeoverOutcome::Unchanged
-            } else {
-                TakeoverOutcome::RecoveryPending
-            },
+            outcome,
             Some(operation_id.clone()),
-            (!accepted).then(|| format!("Linux DNS exact reconcile unresolved: {snapshot:?}")),
+            reason,
         )))
     }
 

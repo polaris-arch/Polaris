@@ -350,6 +350,68 @@ fn linux_live_prepare_is_read_only_and_checked_set_restore_preserve_original_sco
 }
 
 #[test]
+fn linux_reconcile_replays_only_a_missing_owned_configuration() {
+    let mut c = checked_controller();
+    let before = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&before, "linux-owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    let marker = c.raw().unwrap();
+    let mut empty = c.ops.snapshot().unwrap();
+    empty.settings = empty.original.clone().unwrap();
+
+    let mut foreign = empty.clone();
+    foreign.settings.servers.push("192.0.2.53".into());
+    let mut changed_baseline = empty.clone();
+    changed_baseline.settings.default_route = true;
+    let mut changed_link = empty.clone();
+    changed_link.link.sysfs_inode += 1;
+    let mut changed_birth = empty.clone();
+    changed_birth.birth = "02".repeat(16);
+    let mut unowned = empty.clone();
+    unowned.owned = false;
+    let mut pending = empty.clone();
+    pending.cleanup_pending = true;
+    for state in [
+        foreign,
+        changed_baseline,
+        changed_link,
+        changed_birth,
+        unowned,
+        pending,
+    ] {
+        *c.ops.state.lock().unwrap() = state.clone();
+        assert_eq!(
+            c.reconcile_checked().unwrap().unwrap().outcome,
+            TakeoverOutcome::RecoveryPending
+        );
+        assert_eq!(c.ops.snapshot().unwrap(), state);
+    }
+    assert_eq!(*c.ops.calls.lock().unwrap(), [true]);
+
+    *c.ops.state.lock().unwrap() = empty;
+    c.ops.no_change = true;
+    assert_eq!(
+        c.reconcile_checked().unwrap().unwrap().outcome,
+        TakeoverOutcome::RecoveryPending
+    );
+    c.ops.no_change = false;
+    let receipt = c.reconcile_checked().unwrap().unwrap();
+    assert_eq!(receipt.outcome, TakeoverOutcome::Applied);
+    assert_eq!(receipt.marker_id.as_deref(), Some("linux-owner"));
+    assert!(c.ops.snapshot().unwrap().settings.controlled());
+    assert_eq!(
+        c.reconcile_checked().unwrap().unwrap().outcome,
+        TakeoverOutcome::Unchanged
+    );
+    assert_eq!(*c.ops.calls.lock().unwrap(), [true, true]);
+    assert_eq!(c.raw().unwrap(), marker);
+    assert!(c.restore_with_change().unwrap());
+    assert_eq!(c.ops.snapshot().unwrap(), exact_snapshot());
+}
+
+#[test]
 fn linux_live_birth_link_and_settings_drift_reject_before_native_mutation() {
     for field in ["birth", "link", "settings"] {
         let mut c = checked_controller();
