@@ -322,6 +322,26 @@ fn test_runtime() -> (Arc<ProxyRuntime>, TestDir) {
     (test_runtime_in(dir.clone()), dir)
 }
 
+async fn hold_stop_exit_route_lock(
+    runtime: Arc<ProxyRuntime>,
+    acquired: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+) {
+    // Linux confirms the retired Core's routes under scoped_exit. Other
+    // platforms still drain the mesh route writer on Stop.
+    #[cfg(target_os = "linux")]
+    {
+        let _guard = runtime.scoped_exit.lock().await;
+        acquired.notify_one();
+        release.notified().await;
+    }
+    #[cfg(not(target_os = "linux"))]
+    runtime
+        .mesh
+        .occupy_exit_route_lock_for_test(acquired, release)
+        .await;
+}
+
 /// 同 [`test_runtime`]，但收口器换成 [`RecordingClearer`] mock，额外返回其调用计数句柄——
 /// 用于断言「失败腿是否真调到了 ensure_cleared」。
 pub(crate) fn test_runtime_recording() -> (

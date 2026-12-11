@@ -1385,8 +1385,8 @@ impl MeshRuntime {
         self.exit_route_stats.iface_lookups.load(Ordering::SeqCst)
     }
 
-    /// **仅测试**：占住 `exit_route` 锁直到被通知放手，给 `runtime::proxy::lifecycle` 的 `ProxyRuntime::stop_inner` 换代守卫
-    /// 造一个**确定性** await 窗口。
+    /// 非 Linux 停核测试：占住 `exit_route` 锁直到被通知放手，给 `ProxyRuntime::stop_inner`
+    /// 的换代守卫造一个确定的 await 窗口。
     ///
     /// `stop_inner` 的拆除段里 [`exit_route_clear`](Self::exit_route_clear) 是第一个必然让出执行权的
     /// 点（`lock().await` 拿不到就一定挂起）⇒ 本方法持着锁时停核腿**不可能**越过它，于是测试可以在
@@ -1396,7 +1396,7 @@ impl MeshRuntime {
     /// 用「占位任务 + 两个 [`Notify`](tokio::sync::Notify)」而不是把 `MutexGuard` 返回给调用方：
     /// 后者要在签名里写出 `MeshExitRouteManager<HelperExitRouteOp, LogExitRouteLog>`，等于为了一条测试
     /// 把两个私有装配类型提成 `pub(crate)`。
-    #[cfg(test)]
+    #[cfg(all(test, not(target_os = "linux")))]
     pub(crate) async fn occupy_exit_route_lock_for_test(
         &self,
         acquired: Arc<tokio::sync::Notify>,

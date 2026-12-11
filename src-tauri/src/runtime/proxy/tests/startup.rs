@@ -5716,41 +5716,48 @@ async fn linux_dns_disable_requires_confirmed_restore() {
 
 #[tokio::test]
 async fn linux_dns_failure_runs_mesh_teardown_before_publishing_failure() {
+    use crate::runtime::proxy::route_replan::ExitInterfaceId;
+
     for supersede in [false, true] {
-        let (runtime, _directory) = test_runtime();
+        let (runtime, _directory, errors) = test_runtime_recording_errors();
+        mark_running(&runtime);
+        runtime
+            .runtime_binding_state
+            .lock()
+            .unwrap()
+            .managed_tun_interface = ExitInterfaceId::from_alias("fixture-tun");
         let acquired = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
-        let holder = {
-            let mesh = Arc::clone(&runtime.mesh);
-            let acquired = Arc::clone(&acquired);
-            let release = Arc::clone(&release);
-            tokio::spawn(async move {
-                mesh.occupy_exit_route_lock_for_test(acquired, release)
-                    .await;
-            })
-        };
+        let holder = tokio::spawn(hold_stop_exit_route_lock(
+            Arc::clone(&runtime),
+            Arc::clone(&acquired),
+            Arc::clone(&release),
+        ));
         acquired.notified().await;
         let generation = runtime.gate.generation();
         // Model the outer Start transaction. Nested Stop must leave it balanced.
         runtime.gate.begin();
-        let rollback = {
-            let runtime = Arc::clone(&runtime);
-            tokio::spawn(async move {
-                let held = runtime.mesh.tailscale_state_gate().await;
-                runtime.reject_linux_dns_start(generation, &held).await
-            })
-        };
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while runtime.gate.depth() < 2 && !rollback.is_finished() {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+        let held = runtime.mesh.tailscale_state_gate().await;
+        let mut rollback = std::pin::pin!(runtime.reject_linux_dns_start(generation, &held));
         assert!(
-            !rollback.is_finished(),
+            futures::poll!(rollback.as_mut()).is_pending(),
             "failure must wait for mesh route cleanup"
         );
+        assert_eq!(runtime.gate.depth(), 2);
+        // Binding state is cleared after mesh routes and before the DNS
+        // restore worker can suspend. Pending alone could mean a later await.
+        assert!(
+            runtime
+                .runtime_binding_state
+                .lock()
+                .unwrap()
+                .managed_tun_interface
+                .is_some(),
+            "teardown must still be waiting on mesh routes"
+        );
+        assert!(runtime.status().running);
+        assert!(runtime.status().error_code.is_none());
+        assert!(errors.lock().unwrap().is_empty());
         if supersede {
             runtime.gate.bump_generation();
             *runtime.status.write().unwrap() = ProxyStatus {
@@ -5762,7 +5769,7 @@ async fn linux_dns_failure_runs_mesh_teardown_before_publishing_failure() {
         }
         release.notify_one();
         holder.await.unwrap();
-        let outcome = rollback.await.unwrap();
+        let outcome = rollback.await;
         assert_eq!(
             runtime.gate.depth(),
             1,
@@ -5773,13 +5780,26 @@ async fn linux_dns_failure_runs_mesh_teardown_before_publishing_failure() {
             assert!(runtime.status().running);
             assert_eq!(runtime.status().pid, 5678);
             assert!(runtime.status().error.is_none());
+            assert!(errors.lock().unwrap().is_empty());
         } else {
-            assert!(outcome.is_err());
+            assert_eq!(
+                outcome.unwrap_err().code,
+                Some(code::SYSTEM_DNS_TAKEOVER_FAILED)
+            );
             assert!(!runtime.status().running);
             assert_eq!(
                 runtime.status().error_code.as_deref(),
                 Some(code::SYSTEM_DNS_TAKEOVER_FAILED)
             );
+            assert!(runtime
+                .runtime_binding_state
+                .lock()
+                .unwrap()
+                .managed_tun_interface
+                .is_none());
+            let errors = errors.lock().unwrap();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].1, code::SYSTEM_DNS_TAKEOVER_FAILED);
         }
         runtime.finish_lifecycle(LifecycleKind::Start);
     }

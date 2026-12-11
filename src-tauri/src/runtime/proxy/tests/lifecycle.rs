@@ -878,29 +878,15 @@ async fn superseded_stop_teardown_stands_down_instead_of_clobbering_the_new_sess
     }
 
     let gen0 = rt.gate.generation();
-    // 占位任务先拿住 exit_route 锁（拿到才发 `acquired`），停核腿于是必然堵在那个 await 上。
     let (acquired, release) = (
         Arc::new(tokio::sync::Notify::new()),
         Arc::new(tokio::sync::Notify::new()),
     );
-    // Linux confirms the Core-owned exit routes under `scoped_exit` instead.
-    let holder = {
-        let (a, r) = (Arc::clone(&acquired), Arc::clone(&release));
-        #[cfg(target_os = "linux")]
-        {
-            let rt = Arc::clone(&rt);
-            tokio::spawn(async move {
-                let _guard = rt.scoped_exit.lock().await;
-                a.notify_one();
-                r.notified().await;
-            })
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let mesh = Arc::clone(&rt.mesh);
-            tokio::spawn(async move { mesh.occupy_exit_route_lock_for_test(a, r).await })
-        }
-    };
+    let holder = tokio::spawn(hold_stop_exit_route_lock(
+        Arc::clone(&rt),
+        Arc::clone(&acquired),
+        Arc::clone(&release),
+    ));
     acquired.notified().await;
     let stopper = {
         let rt = Arc::clone(&rt);
@@ -1040,17 +1026,11 @@ async fn restart_stop_leg_taken_over_by_user_stop_never_starts() {
         Arc::new(tokio::sync::Notify::new()),
         Arc::new(tokio::sync::Notify::new()),
     );
-    let holder = {
-        let (mesh, acquired, release) = (
-            Arc::clone(&rt.mesh),
-            Arc::clone(&acquired),
-            Arc::clone(&release),
-        );
-        tokio::spawn(async move {
-            mesh.occupy_exit_route_lock_for_test(acquired, release)
-                .await;
-        })
-    };
+    let holder = tokio::spawn(hold_stop_exit_route_lock(
+        Arc::clone(&rt),
+        Arc::clone(&acquired),
+        Arc::clone(&release),
+    ));
     acquired.notified().await;
     let initial = rt.gate.generation();
     let restart = {
@@ -2217,17 +2197,11 @@ async fn preclaimed_stop_under_tailscale_gate_does_not_reacquire_or_admit_waiter
     let (rt, _dir) = test_runtime();
     let acquired = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    let route_holder = {
-        let (mesh, acquired, release) = (
-            Arc::clone(&rt.mesh),
-            Arc::clone(&acquired),
-            Arc::clone(&release),
-        );
-        tokio::spawn(async move {
-            mesh.occupy_exit_route_lock_for_test(acquired, release)
-                .await;
-        })
-    };
+    let route_holder = tokio::spawn(hold_stop_exit_route_lock(
+        Arc::clone(&rt),
+        Arc::clone(&acquired),
+        Arc::clone(&release),
+    ));
     acquired.notified().await;
     let generation = rt.gate.claim_generation(None, LifecycleKind::Stop).unwrap();
     let (gate_owned_tx, gate_owned_rx) = tokio::sync::oneshot::channel();
