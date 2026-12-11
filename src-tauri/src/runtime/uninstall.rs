@@ -790,9 +790,7 @@ fn clear_preferences_domain(identifier: &str) -> StepOutcome {
 /// 判成 `Unsupported` 会让 Linux/Windows 上每一次干净卸载都被 [`verdict_of`] 降级成 `Incomplete`。
 #[cfg(not(target_os = "macos"))]
 fn clear_preferences_domain(identifier: &str) -> StepOutcome {
-    StepOutcome::skipped(format!(
-        "本平台没有 macOS UserDefaults 域（{identifier}）"
-    ))
+    StepOutcome::skipped(format!("本平台没有 macOS UserDefaults 域（{identifier}）"))
 }
 
 /// 分离式拉起 Windows 卸载程序：**不等它退出**（它要等本进程先退出才能删文件，等它就是死锁）。
