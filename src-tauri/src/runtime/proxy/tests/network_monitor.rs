@@ -188,7 +188,9 @@ fn start_leg_dns_takeover_gate_reads_the_switch() {
             .is_tun()
             && dns_takeover != Some(false)
         {
-            let dns_applied = self.set_system_dns_best_effort().await;";
+            let dns_applied = self
+                .set_system_dns_for_start(deps.linux_resolved_external)
+                .await;";
     const ELSE_LEG: &str = "\
         } else {
             self.restore_system_dns_best_effort().await;
