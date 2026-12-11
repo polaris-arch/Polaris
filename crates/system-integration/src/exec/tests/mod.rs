@@ -372,8 +372,17 @@ fn reader_panic_does_not_skip_second_join_or_mint_cleanup() {
         disposition: CommandReaderDisposition::Pending,
     };
     pending.stderr = CommandReader::start(Some(io::Cursor::new(b"second".to_vec())));
+    // Leave both finished handles for the same poll to collect.
+    let deadline = Instant::now() + COMMAND_SMOKE_TIMEOUT;
+    for reader in [&pending.stdout, &pending.stderr] {
+        let handle = reader.handle.as_ref().unwrap();
+        while !handle.is_finished() {
+            assert!(Instant::now() < deadline, "fixture reader did not finish");
+            std::thread::sleep(INITIAL_POLL_INTERVAL);
+        }
+    }
     assert_eq!(
-        pending.poll_cleanup(Duration::from_millis(100)),
+        pending.poll_cleanup(Duration::ZERO),
         CommandCleanup::Unknown
     );
     assert_eq!(
