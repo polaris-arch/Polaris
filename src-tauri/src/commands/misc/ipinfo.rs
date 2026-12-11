@@ -1034,6 +1034,7 @@ fn proxy_reachability(
 /// - `peek=true`：零探测，原样回最近权威帧（收敛窗口为已发布的 pending 帧）。
 /// - 非 force：TTL 内回缓存，不打网。
 /// - 探测成功 → 缓存 + 广播 `event:ipInfoUpdated`。
+/// - `visible=true`：显式网络检测只刷新出口，不伴测。桌面已单独请求当前节点测速，移动端的检测与测速分开。
 #[tauri::command]
 pub async fn ipinfo_get(
     app: AppHandle,
@@ -1042,7 +1043,7 @@ pub async fn ipinfo_get(
     visible: Option<bool>,
     peek: Option<bool>,
 ) -> Result<ApiResponse<Value>, ()> {
-    let with_latency = !(cfg!(target_os = "android") && visible.unwrap_or(false));
+    let with_latency = !visible.unwrap_or(false);
     if peek.unwrap_or(false) {
         return Ok(ApiResponse::ok(peek_ipinfo_snapshot()));
     }
@@ -1141,7 +1142,7 @@ struct PreparedHttpProbe {
     config: Option<Value>,
 }
 
-/// **探测 → 缓存 → 广播 → 出口伴测**：`ipinfo_get` 的 force 腿与事件驱动腿（[`schedule_ipinfo_refresh`]）
+/// **探测 → 缓存 → 广播 → 可选出口伴测**：`ipinfo_get` 的 force 腿与事件驱动腿（[`schedule_ipinfo_refresh`]）
 /// 共用的唯一实现。抽出来是为了让「用户点网络检测」与「起核 / 热切 / 停核 / 启动自动触发」跑**同一条
 /// 编排**——两套逻辑必然漂移（本仓解锁检测已栽过一次：只移植了广播半边）。
 ///
