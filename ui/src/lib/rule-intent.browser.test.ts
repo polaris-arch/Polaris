@@ -13,7 +13,7 @@ import { RulesScreen } from '/src/components/screens/rules/RulesScreen';
 import { MobileHomeScreen } from '/src/mobile/home/MobileHomeScreen';
 import { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';
 import { ruleAppendTargets } from '/src/components/dialogs/rule-append';
-import { useAppStore } from '/src/store/app-store';
+import { refreshConfig, useAppStore } from '/src/store/app-store';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { setToastImpl } from '/src/lib/error-handler';
 import { api, IpcError } from '/src/ipc';
@@ -56,6 +56,33 @@ test.replaceRule=(snapshot)=>flushSync(()=>{
 test.change=()=>test.replaceRule({...rule,remarks:'Changed rule'});
 test.staged=()=>{useAppStore.setState({proxyStatus:{running:true}});useStagedConfigStore.setState({enabled:true});useStagedConfigStore.getState().hydrate(disk);};
 test.editStaged=()=>useStagedConfigStore.getState().stage({id:'rule:r',kind:'rule',label:'edit',entityPath:[collection,'r'],nextValue:{...rule,remarks:'staged change'}});
+if (mode === 'home' && params.has('append-removal')) {
+  const first = { type: 'domain', values: [...rule.values, subject.value] };
+  const compound = params.get('append-removal') === 'compound';
+  const conditions = compound ? [first, {type:'port',values:['443']}] : undefined;
+  const saved = {...rule, ...first, enabled: !compound, conditions, combineMode: compound ? 'and' : undefined};
+  const draft = {...saved, values: rule.values, conditions: conditions && [{...first, values: rule.values}, conditions[1]]};
+  test.replaceRule(saved);
+  test.staged();
+  test.withDiskRules = present => useAppStore.setState({config: present ? disk : {...disk, trafficRules: undefined}});
+  test.stageRemoval = () => useStagedConfigStore.getState().stage({id:'rule:r',kind:'rule',label:'remove',entityPath:[collection,'r'],nextValue:draft});
+  test.undoRemoval = () => useStagedConfigStore.getState().revert('rule:r');
+  test.publishRemoval = async () => {
+    disk = {...disk, trafficRules: [draft]};
+    await refreshConfig({fresh: true});
+    test.undoRemoval();
+  };
+  test.submitCount = 0;
+  const submit = useStagedConfigStore.getState().submit;
+  useStagedConfigStore.setState({submit: (...args) => { test.submitCount += 1; return submit(...args); }});
+  test.attemptAppend = () => test.append(ruleAppendTargets([draft], subject)[0]);
+  api.stats.onConnectionsDetail = listener => {
+    test.emitHost = () => listener({reset:true,generation:1,sequence:1,connections:[{
+      id:'connection',chains:['node'],rule:'MATCH',metadata:{host:subject.value},upload:100,download:200,
+    }]});
+    return () => {};
+  };
+}
 const root=createRoot(document.getElementById('root'));
 const dialog=(id)=><RuleDialog key={id} instanceId={id} ruleId="r" initialPlane={plane}/>;
 test.reopenDialog=()=>flushSync(()=>root.render(dialog('n1-dialog-reopened')));
@@ -208,6 +235,53 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
         expect(await page.evaluate(()=>(window as any).__n1.calls.length)).toBe(1);
         expect(await page.evaluate(()=>(window as any).__n1.entries()[0].nextValue.remarks)).toBe('staged change');
       }finally{await page.close();}
+    });
+  }
+
+  for (const kind of ['single', 'compound']) {
+    it(`home TOP/${kind}: a saved occurrence pending removal cannot be appended again before readback`, async () => {
+      const page = await browser.newPage();
+      try {
+        await page.goto(`${origin}/__n1?mode=home&append-removal=${kind}`);
+        await page.waitForFunction('typeof window.__n1.emitHost === "function"');
+        await page.evaluate('window.__n1.emitHost()');
+        const host = page.locator('[data-home-card="host-traffic-top"]').getByRole('button', {name: /b\.example/});
+        const dialog = page.getByRole('dialog', {name: 'b.example', exact: true});
+        const target = dialog.locator('.h-append-row').filter({hasText: 'Original rule'});
+        const add = target.getByRole('button', {name: /Add.*Original rule/});
+        const openPicker = async () => {
+          await host.click();
+          await dialog.getByRole('button', {name: /Add to Existing Rule/}).click();
+        };
+
+        await openPicker();
+        await target.and(dialog.locator('[data-rule-result="added"]')).waitFor();
+        if (kind === 'compound') expect(await target.textContent()).toContain('Disabled');
+        await page.evaluate('window.__n1.withDiskRules(false)');
+        await target.and(dialog.locator('[data-rule-result]')).waitFor({state: 'hidden'});
+        expect(await add.count()).toBe(0);
+        await page.evaluate('window.__n1.withDiskRules(true)');
+
+        const pending = target.and(dialog.locator('[data-rule-result="staged"]'));
+        await page.evaluate('window.__n1.stageRemoval()');
+        await pending.waitFor();
+        expect(await add.count()).toBe(0);
+        await page.evaluate('window.__n1.attemptAppend()');
+        expect(await page.evaluate('window.__n1.submitCount')).toBe(0);
+
+        await page.evaluate('window.__n1.undoRemoval()');
+        await target.and(dialog.locator('[data-rule-result="added"]')).waitFor();
+        await page.evaluate('window.__n1.stageRemoval()');
+        await pending.waitFor();
+        await dialog.getByRole('button', {name: 'Back', exact: true}).click();
+        await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+        await openPicker();
+        await pending.waitFor();
+        await page.evaluate('window.__n1.publishRemoval()');
+        await add.waitFor();
+        expect(await page.evaluate('window.__n1.calls')).toEqual([]);
+        expect(await page.evaluate('window.__n1.saves')).toEqual([]);
+      } finally { await page.close(); }
     });
   }
 });

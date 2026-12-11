@@ -59,6 +59,7 @@ import {
   type ProxyMode,
   type ProxyModeType,
   type ProxyStatus,
+  type Rule,
   type ServerConfig,
   type TrafficStatsUpdate,
 } from '@/contracts/types';
@@ -136,6 +137,16 @@ import type {
 
 /** 协议显示名：与节点卡同一份（`nodes-logic#protocolLabel`），不在本屏另抄一张会漂的表。 */
 const protocolLabelOf = (p: string | undefined): string => (p === undefined ? '' : protocolLabel(p));
+
+const appendConditionKey = ({ ruleId, condIndex, type }: Pick<RuleAppendTarget, 'ruleId' | 'condIndex' | 'type'>) =>
+  `${ruleId}#${condIndex}#${type}`;
+
+function knownAppendContents(rules: readonly Rule[], subject: RuleSubject) {
+  return new Set([
+    ...ruleAppendTargets(rules, subject).filter((target) => target.block === 'contains').map(appendConditionKey),
+    ...ruleRemovalTargets(rules, subject).map(appendConditionKey),
+  ]);
+}
 
 /**
  * 移动端的接管方式：**恒为 TUN，不是一个可选项，也不读 `config.proxyModeType`**。
@@ -551,22 +562,24 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   // Preserve real priority order so a confirmed receipt replaces Add in the same row.
   const appendTargets: readonly AppendTargetVM[] = useMemo(() => {
     if (ruleSubject === null || coverage === null || privacyMode) return [];
-    const key = (target: { ruleId: string; condIndex: number }) => `${target.ruleId}#${target.condIndex}`;
-    const knownContents = (candidates: typeof rules) => new Set([
-      ...ruleAppendTargets(candidates, ruleSubject).filter((target) => target.block === 'contains').map(key),
-      ...ruleRemovalTargets(candidates, ruleSubject).map(key),
-    ]);
-    const saved = savedConfig ? knownContents(savedConfig.trafficRules ?? []) : null;
-    const effective = knownContents(rules);
+    const savedRules = savedConfig?.trafficRules;
+    const saved = savedRules ? knownAppendContents(savedRules, ruleSubject) : null;
+    const exact = new Set(ruleRemovalTargets(rules, ruleSubject).map(appendConditionKey));
     return matchAppendTargets(ruleAppendTargets(rules, ruleSubject), appendQuery)
       .map((target) => {
-        const contains = effective.has(key(target));
+        const key = appendConditionKey(target);
+        const contains = target.block === 'contains' || exact.has(key);
+        const stillSaved = saved?.has(key);
+        // The draft has removed the value, but adding it again would overlap the unconfirmed write.
+        const pendingRemoval = target.block === null && !contains && stillSaved;
+        const containsStatus = contains && stillSaved ? 'added'
+          : pendingRemoval || (contains && saved !== null) ? 'staged' : undefined;
         return {
           stableId: `${target.ruleId}#${target.condIndex < 0 && target.block === null
             ? ruleConditions(target.snapshot).filter(Boolean).length : target.condIndex}`,
           target: contains ? { ...target, block: 'contains' as const } : target,
           shadowed: !contains && isShadowedTarget(coverage, target),
-          containsStatus: contains && saved ? saved.has(key(target)) ? 'added' as const : 'staged' as const : undefined,
+          containsStatus,
         };
       });
   }, [rules, ruleSubject, coverage, appendQuery, savedConfig, privacyMode]);
@@ -941,6 +954,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       const subject = ruleSubject;
       const state = useAppStore.getState();
       if (subject === null || state.privacyMode || isObservedIosVpn(state.proxyStatus)) return;
+      const savedRules = state.config?.trafficRules?.filter((rule) => rule.id === target.ruleId);
+      if (savedRules && knownAppendContents(savedRules, subject).has(appendConditionKey(target))) return;
       const session = ruleSession.current;
       if (pendingRuleSession.current !== null) return;
       pendingRuleSession.current = session;
