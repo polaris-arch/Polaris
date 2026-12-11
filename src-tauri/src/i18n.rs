@@ -545,6 +545,10 @@ pub mod key {
     pub const NATIVE_UNSAVED_CONFIG_CHANGES: &str = "native.unsavedConfigChanges";
     /// Linux 原生托盘测速完成后的系统通知正文。
     pub const NATIVE_SPEED_TEST_COMPLETE: &str = "native.speedTestComplete";
+    pub const NATIVE_SPEED_TEST_FAILURE_COUNTS: &str = "native.speedTestFailureCounts";
+    pub const NATIVE_SPEED_TEST_INTERRUPTED: &str = "native.speedTestInterrupted";
+    pub const NATIVE_SPEED_TEST_NO_MEASUREMENTS: &str = "native.speedTestNoMeasurements";
+    pub const NATIVE_SPEED_TEST_CORE_STARTING: &str = "native.speedTestCoreStarting";
     /// Linux 原生托盘切换出口被拒绝后的系统通知正文。
     pub const NATIVE_SWITCH_REJECTED: &str = "native.switchRejected";
     /// 主窗口 renderer 连续初始化失败后的终局页标题。

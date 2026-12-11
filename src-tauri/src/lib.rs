@@ -1317,8 +1317,8 @@ pub fn run() {
                 // STARTED/STOPPED 并传字面量，崩溃腿（只发 ERROR）与零 emit 腿（restart 失败 / updater 停核 /
                 // 休眠唤醒）会把图标永久卡在实心，必须等用户下一次手动启停才回正。
                 //
-                // 三个入口：① setup 初始化一次（autostart 已起核则纠正为实心）；② 四条同步事件
-                // （三条代理终态 + CONFIG_CHANGED，后者喂菜单的勾选与语言）；③ 30s 自愈轮询（兜未知缺口，
+                // 三个入口：① setup 初始化一次；② 起核在飞边沿、代理终态及 CONFIG_CHANGED
+                // （后者喂菜单的勾选与语言）；③ 30s 自愈轮询（兜未知缺口，
                 // 对齐主窗 App.tsx:210-213 的同款网）。
                 {
                     use tauri::Listener;
@@ -1343,7 +1343,7 @@ pub fn run() {
 
                     // macOS 菜单栏位置持久化（#313b）：给 NSStatusItem 钉 autosaveName。
                     // 必须在托盘已存在之后、且**只做一次** —— 放这里而不是 `reconcile_tray` 里面，
-                    // 因为那两个汇流点挂着 30s 自愈轮询与四条事件，每次都重设是纯浪费；
+                    // 因为那两个汇流点挂着 30s 自愈轮询与状态事件，每次都重设是纯浪费；
                     // 而这个属性一旦设上就跟着 NSStatusItem 活到进程退出，没有被谁改回去的路径。
                     crate::tray::pin_tray_autosave_name(handle);
                     reconcile_tray(handle);

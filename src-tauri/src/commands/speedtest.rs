@@ -1502,7 +1502,7 @@ const CODE_IN_FLIGHT: &str = "SPEEDTEST_IN_FLIGHT";
 ///
 /// 与 [`CODE_IN_FLIGHT`] 分开：那是「别人在测速」（等几秒重试即可），这是「核在起」（等连接完成后
 /// 走主核测速池，路径都不同）。渲染端对未知 code 走 `default` 直显本层文案，故新码零 UI 改动即可用。
-const CODE_CORE_STARTING: &str = "SPEEDTEST_CORE_STARTING";
+pub(crate) const CODE_CORE_STARTING: &str = "SPEEDTEST_CORE_STARTING";
 
 /// 测速进程级单飞闸（审查 MED「前后端均无 busy/single-flight」的后端半）。
 ///

@@ -27,17 +27,18 @@ fn run(cache: &mut Option<TrayVisual>, next: TrayVisual, applied_ok: bool) -> bo
 }
 
 #[test]
-fn tray_icon_subscribes_every_terminal_event() {
+fn tray_tracks_starting_and_terminal_events() {
     let (events, _) = wired_sources();
     // ERROR 是本 bug 的原形：`set_error()` 把 running=false 落盘却只发它，图标此前收不到。
     for want in [
+        crate::events::channel::EVENT_PROXY_START_STATUS_CHANGED,
         crate::events::channel::EVENT_PROXY_STARTED,
         crate::events::channel::EVENT_PROXY_STOPPED,
         crate::events::channel::EVENT_PROXY_ERROR,
     ] {
         assert!(
             events.contains(&want),
-            "终态事件 {want} 未接入托盘图标汇流点 → 该腿触发时图标会卡住"
+            "代理状态事件 {want} 未接入托盘汇流点"
         );
     }
     // 无重复订阅（同一事件订两次 = 每次终态刷两遍图标）。
@@ -45,6 +46,39 @@ fn tray_icon_subscribes_every_terminal_event() {
     uniq.sort_unstable();
     uniq.dedup();
     assert_eq!(uniq.len(), events.len(), "存在重复订阅：{events:?}");
+}
+
+#[test]
+fn native_speed_test_notice_reports_measured_results() {
+    use serde_json::json;
+
+    let notice = |data| native_speed_test_notice(i18n::Lang::EnUS, &data);
+    assert_eq!(
+        notice(json!({"outcome": "completed", "results": {"a": -1, "b": -1}})).as_deref(),
+        Some("Speed test complete: 0 succeeded, 2 failed"),
+    );
+    assert_eq!(
+        notice(json!({
+            "outcome": "completed",
+            "results": {"a": -1, "b": 0, "c": null},
+            "notInPool": ["d"],
+        }))
+        .as_deref(),
+        Some("Speed test complete: 1 succeeded, 1 failed"),
+    );
+    assert_eq!(
+        notice(json!({"outcome": "completed", "results": {"a": 1}})).as_deref(),
+        Some("Speed test complete. Open Polaris to view results."),
+    );
+    assert_eq!(
+        notice(json!({"outcome": "completed", "results": {}, "notInPool": ["a"]})).as_deref(),
+        Some("No nodes were measured"),
+    );
+    assert_eq!(
+        notice(json!({"outcome": "interrupted", "results": {"a": -1}})).as_deref(),
+        Some("Speed test interrupted. Open Polaris to view available results"),
+    );
+    assert_eq!(notice(json!({"results": {}})), None);
 }
 
 #[test]

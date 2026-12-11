@@ -239,7 +239,8 @@ pub(crate) fn reconcile_tray_icon(app: &tauri::AppHandle) {
 /// `CONFIG_CHANGED` 是随 A7 原生菜单补上的：菜单要显示当前的**接管方式 / 分流策略勾选**与**语言**，
 /// 而这三样只随配置变，不随代理生命周期变。少了它，用户在主窗切完分流策略，右键托盘看到的还是旧勾选
 /// —— 且最长要等 30s 轮询才回正（Linux 上原生菜单是主交互面，那 30s 是实打实的错误信息）。
-pub(crate) const TRAY_SYNC_EVENTS: [&str; 4] = [
+pub(crate) const TRAY_SYNC_EVENTS: [&str; 5] = [
+    crate::events::channel::EVENT_PROXY_START_STATUS_CHANGED,
     crate::events::channel::EVENT_PROXY_STARTED,
     crate::events::channel::EVENT_PROXY_STOPPED,
     crate::events::channel::EVENT_PROXY_ERROR,
@@ -1048,6 +1049,35 @@ pub(crate) fn notify_menu_response_failure<T>(
     true
 }
 
+fn native_speed_test_notice(lang: i18n::Lang, data: &serde_json::Value) -> Option<String> {
+    use i18n::{key, t};
+
+    match data.get("outcome")?.as_str()? {
+        "interrupted" => Some(t(lang, key::NATIVE_SPEED_TEST_INTERRUPTED)),
+        "completed" => {
+            let mut ok = 0;
+            let mut failed = 0;
+            for result in data.get("results")?.as_object()?.values() {
+                match result.as_i64() {
+                    Some(-1) => failed += 1,
+                    Some(latency) if latency >= 0 => ok += 1,
+                    _ => {}
+                }
+            }
+            Some(if failed > 0 {
+                t(lang, key::NATIVE_SPEED_TEST_FAILURE_COUNTS)
+                    .replace("{{ok}}", &ok.to_string())
+                    .replace("{{failed}}", &failed.to_string())
+            } else if ok > 0 {
+                t(lang, key::NATIVE_SPEED_TEST_COMPLETE)
+            } else {
+                t(lang, key::NATIVE_SPEED_TEST_NO_MEASUREMENTS)
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Native tray has no persistent notice area; only receipts that still need user attention
 /// produce a localized system notification. A superseded request is owned by its successor.
 pub(crate) fn native_exit_selection_notice(
@@ -1309,19 +1339,40 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                 match commands::speedtest::server_speed_test(app.clone(), state, None, None, None)
                     .await
                 {
+                    Ok(response) if response.success => {
+                        let notice = response
+                            .data
+                            .as_ref()
+                            .and_then(|data| native_speed_test_notice(lang, data));
+                        match notice {
+                            Some(body) => {
+                                notify_user(&app, &i18n::t(lang, i18n::key::TRAY_SPEEDTEST), &body)
+                            }
+                            None => notify_menu_action_error(
+                                &app,
+                                lang,
+                                i18n::key::TRAY_SPEEDTEST,
+                                &i18n::t(lang, i18n::key::NATIVE_UNKNOWN_ERROR),
+                            ),
+                        }
+                    }
+                    Ok(response)
+                        if response.code.as_deref()
+                            == Some(commands::speedtest::CODE_CORE_STARTING) =>
+                    {
+                        notify_user(
+                            &app,
+                            &i18n::t(lang, i18n::key::TRAY_SPEEDTEST),
+                            &i18n::t(lang, i18n::key::NATIVE_SPEED_TEST_CORE_STARTING),
+                        );
+                    }
                     Ok(response) => {
-                        if !notify_menu_response_failure(
+                        notify_menu_response_failure(
                             &app,
                             lang,
                             i18n::key::TRAY_SPEEDTEST,
                             &response,
-                        ) {
-                            notify_user(
-                                &app,
-                                &i18n::t(lang, i18n::key::TRAY_SPEEDTEST),
-                                &i18n::t(lang, i18n::key::NATIVE_SPEED_TEST_COMPLETE),
-                            );
-                        }
+                        );
                     }
                     Err(()) => notify_menu_action_error(
                         &app,

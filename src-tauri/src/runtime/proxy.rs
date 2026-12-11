@@ -752,6 +752,8 @@ pub trait ProxyErrorEmitter: Send + Sync {
     /// 发射一条代理错误事件（payload 对齐前端 `ProxyErrorEvent`）。
     fn emit_proxy_error(&self, message: &str, error_code: &str);
 
+    fn emit_proxy_start_status_changed(&self) {}
+
     fn emit_proxy_start_failure(&self, message: &str, error_code: &str) {
         self.emit_proxy_error(message, error_code);
     }
@@ -978,6 +980,16 @@ pub struct AppHandleProxyErrorEmitter {
 }
 
 impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
+    fn emit_proxy_start_status_changed(&self) {
+        if cfg!(target_os = "linux") {
+            crate::events::broadcast(
+                &self.app,
+                crate::events::channel::EVENT_PROXY_START_STATUS_CHANGED,
+                (),
+            );
+        }
+    }
+
     fn emit_proxy_error(&self, message: &str, error_code: &str) {
         // payload 逐字段对齐前端 `ProxyErrorEvent`：message 必给（兼容旧渲染端），errorCode 结构化分类。
         // errorParams/code/signal/error 不发 —— 本层没有可诚实填充它们的依据，宁缺勿造。
