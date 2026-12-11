@@ -1254,6 +1254,30 @@ fn live_dns_unsettled_or_foreign_footprint_blocks_new_apply_and_stop_restore() {
 }
 
 #[test]
+fn live_dns_legacy_marker_distinguishes_external_values_from_failed_reads() {
+    let mut c = live_dns_controller();
+    let original = c.ops.dns_state.borrow().clone();
+    c.set_dns();
+    assert!(c.prepare_effect(false).is_ok());
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert("A".into(), vec!["9.9.9.9".into()]);
+    let writes = c.ops.apply_calls.borrow().len();
+    assert!(matches!(
+        c.prepare_effect(false),
+        Err(SystemIntegrationError::DnsOwnershipChanged)
+    ));
+    c.ops.read_fail_targets.push("A".into());
+    assert!(matches!(
+        c.prepare_effect(false),
+        Err(SystemIntegrationError::Dns(message)) if message == "read unavailable"
+    ));
+    assert_eq!(c.marker.read().unwrap().original, original);
+    assert_eq!(c.ops.apply_calls.borrow().len(), writes);
+}
+
+#[test]
 fn live_dns_original_dhcp_and_physical_lan_resolver_have_separate_custody() {
     let mut c = live_dns_controller();
     let plan = c

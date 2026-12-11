@@ -673,14 +673,17 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                         return Err(SystemIntegrationError::DnsOwnershipChanged);
                     }
                 }
-            } else if marker.original.keys().any(|name| {
-                !before
-                    .get(name)
-                    .is_some_and(|ips| is_controlled(ips, &marker.controlled_ip))
-            }) {
-                return Err(SystemIntegrationError::dns(
-                    "legacy DNS intent has no complete owned read-back",
-                ));
+            } else {
+                for name in marker.original.keys() {
+                    let current = before.get(name).ok_or_else(|| {
+                        SystemIntegrationError::dns(
+                            "legacy DNS intent has no complete owned read-back",
+                        )
+                    })?;
+                    if !is_controlled(current, &marker.controlled_ip) {
+                        return Err(SystemIntegrationError::DnsOwnershipChanged);
+                    }
+                }
             }
         }
         if before.iter().any(|(name, values)| {
