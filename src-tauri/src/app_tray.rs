@@ -1178,7 +1178,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                             ) => show_main_window(&app),
                             Some(
                                 SaveOutcome::Conflict { .. }
-                                | SaveOutcome::Retryable
+                                | SaveOutcome::Retryable { .. }
                                 | SaveOutcome::Rejected { .. },
                             ) => notify_menu_action_error(
                                 &app,

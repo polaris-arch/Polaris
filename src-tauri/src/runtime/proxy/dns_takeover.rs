@@ -24,6 +24,8 @@ use serde_json::Value;
 
 use super::{code, ProxyRuntime};
 
+pub(super) const HOST_OWNERSHIP_CHANGED: &str = "HOST_OWNERSHIP_CHANGED";
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuntimeHostRecipe {
@@ -79,7 +81,14 @@ fn host_prepare_error(
 ) -> RuntimeApplyResult {
     match error {
         SystemIntegrationError::DnsOwnershipChanged
-        | SystemIntegrationError::ProxyOwnershipChanged => RuntimeApplyResult::status("conflict"),
+        | SystemIntegrationError::ProxyOwnershipChanged => {
+            let mut result = RuntimeApplyResult::status("conflict");
+            result.reasons.push(RuntimeApplyReason {
+                code: HOST_OWNERSHIP_CHANGED,
+                path: path.to_owned(),
+            });
+            result
+        }
         _ => host_rejection(code, path),
     }
 }

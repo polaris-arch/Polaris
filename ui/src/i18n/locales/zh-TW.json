@@ -1962,6 +1962,8 @@
     "iosStopCleanupFailed": "系統 VPN 已中斷連線，但上一次停止時延伸功能清理失敗，暫時無法復原連線。可在「連線」的「日誌」中查看詳細資訊。",
     "operationFailed": "操作失敗，請稍後重試",
     "configEditRejected": "本次變更未通過檢查，未儲存。",
+    "configEditSystemDnsChanged": "系統 DNS 設定已變更，本次變更未儲存。請檢查系統 DNS 設定後重試",
+    "configEditSystemProxyChanged": "系統代理伺服器設定已變更，本次變更未儲存。請檢查系統代理伺服器設定後重試",
     "systemDnsTakeoverFailed": "未能確認系統 DNS 已按設定更新，網域解析可能失敗或繞過 DNS 規則。請檢查系統 DNS 和 Helper 後重試連線",
     "systemDnsCacheFlushFailed": "無法清除 Linux 系統 DNS 快取，系統可能繼續使用舊的解析結果",
     "outboundInterfaceUnavailable": "指定的出口網卡不存在或尚未啟用。為避免改走其他網卡，本次連線未套用；請重新選擇出口網卡",

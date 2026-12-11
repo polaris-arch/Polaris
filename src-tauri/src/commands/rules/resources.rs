@@ -2818,7 +2818,7 @@ async fn commit_resource_edit(
             HotConfigEditOutcome::BlockedByPending => {
                 return Err("有待应用的配置变更，请先处理后重试".into());
             }
-            HotConfigEditOutcome::Retryable => {
+            HotConfigEditOutcome::Retryable | HotConfigEditOutcome::HostOwnershipChanged(_) => {
                 return Err("内核暂时无法更新规则资源，请重试".into())
             }
             HotConfigEditOutcome::Rejected(_) => return Err("内核拒绝了规则资源更新".into()),

@@ -3901,6 +3901,98 @@ async fn background_broadcast_reports_only_the_exhausted_apply_rejection() {
     server.abort();
 }
 
+#[tokio::test]
+async fn hot_config_edit_reports_foreign_system_proxy_without_replanning() {
+    use crate::runtime::proxy::{
+        system_takeover::SystemProxyClearer, tests::test_runtime_with_clearer_on,
+    };
+    use polaris_system_integration::{
+        error::SystemIntegrationError,
+        proxy_ops::{PreparedProxyEffect, ProxyEnableRequest},
+    };
+    use std::sync::atomic::AtomicUsize;
+
+    #[derive(Default)]
+    struct ChangedProxy(Arc<AtomicUsize>);
+    impl SystemProxyClearer for ChangedProxy {
+        fn ensure_cleared(&mut self) -> bool {
+            panic!("a rejected edit must not clear the system proxy")
+        }
+        fn detect_foreign_proxy(&self) -> Option<String> {
+            None
+        }
+        fn enable_system_proxy(&mut self, _: &ProxyEnableRequest) -> Result<(), String> {
+            panic!("a rejected edit must not overwrite the system proxy")
+        }
+        fn recover_from_marker(&mut self) -> Result<bool, String> {
+            panic!("a rejected edit must not restore system proxy settings")
+        }
+        fn prepare_host_effect(
+            &self,
+            _: Option<&ProxyEnableRequest>,
+        ) -> Result<PreparedProxyEffect, SystemIntegrationError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(SystemIntegrationError::ProxyOwnershipChanged)
+        }
+    }
+
+    let proxy = ChangedProxy::default();
+    let prepares = proxy.0.clone();
+    let (rt, _dir) = test_runtime_with_clearer_on(Platform::Linux, Box::new(proxy));
+    let mut config = runnable_config_fixture();
+    config["proxyMode"] = json!("global");
+    config["proxyModeType"] = json!("systemProxy");
+    config["bypassLAN"] = json!(false);
+    config["clashApiSecret"] = json!("native-retirement-test");
+    rt.config.save_full(&config).unwrap();
+    let running = rt.config.current().unwrap();
+    *rt.current_config.write().unwrap() = Some(running.clone());
+    *rt.startup_snapshot.write().unwrap() = Some(running.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(Default::default());
+    let pending = ts_pending_raw_fixture(&rt, running.clone());
+    let (rpc, server) = native_retirement_rpc_peer(
+        &rt,
+        &pending,
+        daemon::RuntimeConfigOperation {
+            active: pending.plan.expected.clone(),
+            control_revision: pending.plan.expected_control_revision,
+            ..Default::default()
+        },
+    )
+    .await;
+    *rpc.selected_group_member.lock().unwrap() = Some("direct".into());
+    *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+    let (_, edit) = rt
+        .config
+        .prepare_config_edit(|candidate| {
+            candidate["bypassLAN"] = json!(true);
+            crate::runtime::config::Decision::Write(())
+        })
+        .unwrap();
+    let edit = edit.unwrap();
+    let HotConfigEditOutcome::HostOwnershipChanged(reasons) =
+        rt.apply_hot_config_edit(&edit).await.unwrap()
+    else {
+        panic!("host ownership change must be reported before saving")
+    };
+    assert_eq!(
+        serde_json::to_value(reasons).unwrap(),
+        json!([{"code":"HOST_OWNERSHIP_CHANGED","path":"systemProxy"}])
+    );
+    assert_eq!(prepares.load(Ordering::SeqCst), 1);
+    assert_eq!(rt.config.saved_revision(), edit.revision);
+    assert_eq!(rt.config.current().unwrap(), running);
+    assert_eq!(rt.current_config_snapshot(), Some(running));
+    assert!(rpc
+        .rejected_apply_transactions
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .is_empty());
+    server.abort();
+}
+
 // Core's source refresh can publish between the capability read and Plan.
 // Prospective prepare replans against the advanced identity without writing D.
 #[tokio::test]

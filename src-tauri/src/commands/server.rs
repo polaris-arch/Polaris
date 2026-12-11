@@ -243,7 +243,9 @@ async fn save_tailscale_login_profile(
                 "configurationPending",
             );
         }
-        Ok(HotConfigEditOutcome::Retryable | HotConfigEditOutcome::Conflict) => {
+        Ok(HotConfigEditOutcome::Retryable
+        | HotConfigEditOutcome::HostOwnershipChanged(_)
+        | HotConfigEditOutcome::Conflict) => {
             return ApiResponse::err_with_code(
                 "Tailscale profile save can be retried",
                 "readyUnknown",
@@ -384,7 +386,9 @@ pub(crate) async fn commit_server_edit<R>(
             HotConfigEditOutcome::BlockedByPending => {
                 return Err("有待应用的配置变更，请先处理后重试".into());
             }
-            HotConfigEditOutcome::Retryable => return Err("内核暂时无法更新节点，请重试".into()),
+            HotConfigEditOutcome::Retryable | HotConfigEditOutcome::HostOwnershipChanged(_) => {
+                return Err("内核暂时无法更新节点，请重试".into())
+            }
             HotConfigEditOutcome::Rejected(_) => return Err("内核拒绝了节点修改".into()),
             HotConfigEditOutcome::Conflict if retries < SERVER_EDIT_CONFLICT_RETRIES => {
                 retries += 1;

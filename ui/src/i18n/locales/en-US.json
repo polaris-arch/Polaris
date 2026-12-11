@@ -1962,6 +1962,8 @@
     "iosStopCleanupFailed": "The system VPN is disconnected. The extension failed to clean up when it last stopped, so the connection cannot be restored yet. See Logs under Connections for details.",
     "operationFailed": "Operation failed, please try again later",
     "configEditRejected": "This change did not pass validation and was not saved.",
+    "configEditSystemDnsChanged": "System DNS settings changed. This edit wasn’t saved. Check your system DNS settings and retry",
+    "configEditSystemProxyChanged": "System proxy settings changed. This edit wasn’t saved. Check your system proxy settings and retry",
     "systemDnsTakeoverFailed": "Could not confirm that system DNS was updated as configured. DNS lookups may fail or bypass DNS rules. Check your system DNS settings and the Polaris Helper, then try connecting again",
     "systemDnsCacheFlushFailed": "Could not clear the Linux DNS cache. The system may still use cached DNS results",
     "outboundInterfaceUnavailable": "The selected outbound interface is missing or inactive. This connection was not applied to prevent traffic from switching to another interface; choose an available interface",

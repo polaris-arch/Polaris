@@ -6208,7 +6208,9 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
             panic!("resource unexpectedly needs manual apply: {reasons:?}")
         }
         HotConfigEditOutcome::BlockedByPending => panic!("resource was blocked by pending D"),
-        HotConfigEditOutcome::Retryable => panic!("resource received a retryable native result"),
+        HotConfigEditOutcome::Retryable | HotConfigEditOutcome::HostOwnershipChanged(_) => {
+            panic!("resource received a retryable native result")
+        }
         HotConfigEditOutcome::Rejected(_) => panic!("Core rejected prospective resource Plan"),
         HotConfigEditOutcome::Conflict => panic!("prospective resource D changed concurrently"),
     };

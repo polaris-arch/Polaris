@@ -288,7 +288,7 @@ pub(crate) fn test_runtime_on(platform: Platform) -> (Arc<ProxyRuntime>, TestDir
 }
 
 /// 同 [`test_runtime_on`]，但同时注入 [`SystemProxyClearer`] 替身（决不触碰宿主系统代理）。
-fn test_runtime_with_clearer_on(
+pub(super) fn test_runtime_with_clearer_on(
     platform: Platform,
     clearer: Box<dyn SystemProxyClearer>,
 ) -> (Arc<ProxyRuntime>, TestDir) {

@@ -517,11 +517,15 @@ function submitEdit(
     }
     return 'ignored' as const;
   };
-  const failed = (describe: () => string, retryable: boolean, showReasonInline = false) => {
+  const failed = (
+    describe: () => string,
+    retryable: boolean,
+    options?: { showReasonInline?: boolean; title?: () => string },
+  ) => {
     if (!isCurrent()) return 'ignored' as const;
     const description = describe();
-    list?.onError?.(showReasonInline ? description.split('\n')[1] ?? description : description);
-    const label = entry.label.trim() || (() => i18n.t('common.saveFailed'));
+    list?.onError?.(options?.showReasonInline ? description.split('\n')[1] ?? description : description);
+    const label = options?.title ?? (entry.label.trim() || (() => i18n.t('common.saveFailed')));
     toast.error(label, retryable ? describe : description, retryable ? {
       key: `config-edit:${entry.id}`,
       sticky: true,
@@ -593,9 +597,17 @@ function submitEdit(
         if (outcome.status === 'rejected') {
           const describe = () => configRejectionText('errors.configEditRejected', outcome.reasons, i18n.t);
           // The settings row adds its own failure summary and displays only the first line.
-          return failed(describe, list !== undefined, list !== undefined);
+          return failed(describe, list !== undefined, { showReasonInline: list !== undefined });
         }
-        if (outcome.status !== 'saved') return failed(() => i18n.t('errors.operationFailed'), true);
+        if (outcome.status !== 'saved') {
+          const change = outcome.reasons?.find(reason => reason.code === 'HOST_OWNERSHIP_CHANGED');
+          const message = change?.path === 'dnsConfig.takeoverSystemDns' ? 'errors.configEditSystemDnsChanged'
+            : change?.path === 'systemProxy' ? 'errors.configEditSystemProxyChanged'
+              : undefined;
+          return message
+            ? failed(() => i18n.t(message), true, { title: () => i18n.t('common.saveFailed') })
+            : failed(() => i18n.t('errors.operationFailed'), true);
+        }
         if (queued) queued.committedVersion = outcome.version;
         completeSave(set, get, disk, merged, entries, observedAtDispatch, outcome, false);
         if (list) {

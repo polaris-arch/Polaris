@@ -445,8 +445,11 @@ pub enum SaveOutcome {
     NeedsManual { reasons: Vec<RuntimeApplyReason> },
     /// Earlier work is awaiting confirmation. This edit has not been classified.
     BlockedByPending,
-    /// Authority was temporarily unavailable before any write.
-    Retryable,
+    /// No write occurred. Retry after authority or native settings are available.
+    Retryable {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        reasons: Vec<RuntimeApplyReason>,
+    },
     /// The authenticated planner or a native validation rejected the edit before saving.
     Rejected {
         #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -627,7 +630,12 @@ async fn config_save_hot_only(
         Ok(HotConfigEditOutcome::BlockedByPending) => {
             ApiResponse::ok(SaveOutcome::BlockedByPending)
         }
-        Ok(HotConfigEditOutcome::Retryable) => ApiResponse::ok(SaveOutcome::Retryable),
+        Ok(HotConfigEditOutcome::Retryable) => {
+            ApiResponse::ok(SaveOutcome::Retryable { reasons: vec![] })
+        }
+        Ok(HotConfigEditOutcome::HostOwnershipChanged(reasons)) => {
+            ApiResponse::ok(SaveOutcome::Retryable { reasons })
+        }
         Ok(HotConfigEditOutcome::Rejected(reasons)) => {
             ApiResponse::ok(SaveOutcome::Rejected { reasons })
         }
@@ -1071,7 +1079,7 @@ pub(crate) async fn apply_takeover_edit(
             );
         }
         Ok(HotConfigEditOutcome::Conflict) => return takeover_conflict(),
-        Ok(HotConfigEditOutcome::Retryable) => {
+        Ok(HotConfigEditOutcome::Retryable | HotConfigEditOutcome::HostOwnershipChanged(_)) => {
             return ApiResponse::err("暂时无法切换接管方式，请重试");
         }
         Ok(HotConfigEditOutcome::Rejected(_)) => {

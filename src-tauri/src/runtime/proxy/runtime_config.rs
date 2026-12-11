@@ -2175,6 +2175,7 @@ pub(crate) enum HotConfigEditOutcome {
     NeedsManual(Vec<RuntimeApplyReason>),
     BlockedByPending,
     Retryable,
+    HostOwnershipChanged(Vec<RuntimeApplyReason>),
     Rejected(Vec<RuntimeApplyReason>),
     Conflict,
 }
@@ -4287,15 +4288,20 @@ impl ProxyRuntime {
             .await
             {
                 Ok(prepared) => break prepared,
-                Err(result)
+                Err(result) => {
+                    let host_changed = result
+                        .reasons
+                        .iter()
+                        .any(|reason| reason.code == super::dns_takeover::HOST_OWNERSHIP_CHANGED);
                     if result.status == "conflict"
+                        && !host_changed
                         && replans < RUNTIME_APPLY_REPLANS
                         && idle()
-                        && self.saved_revision_matches(Some(edit.revision)) =>
-                {
-                    replans += 1;
-                }
-                Err(result) => {
+                        && self.saved_revision_matches(Some(edit.revision))
+                    {
+                        replans += 1;
+                        continue;
+                    }
                     log::debug!(
                         "automatic config prepare: status={} replans={replans} elapsed_ms={}",
                         result.status,
@@ -4366,6 +4372,9 @@ impl ProxyRuntime {
                     let outcome = match result.status {
                         "restartRequired" | "impactConfirmationRequired" => {
                             HotConfigEditOutcome::NeedsManual(result.reasons)
+                        }
+                        "conflict" if host_changed => {
+                            HotConfigEditOutcome::HostOwnershipChanged(result.reasons)
                         }
                         "rejected" => HotConfigEditOutcome::Rejected(result.reasons),
                         _ => HotConfigEditOutcome::Retryable,

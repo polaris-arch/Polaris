@@ -643,28 +643,37 @@ describe('edit admission before creating a manual draft', () => {
     expect(store.getState().entries).toEqual([]);
   });
 
-  it('uses the existing retry toast without adding a manual draft when native admission is temporarily unavailable', async () => {
+  it.each([
+    { reasons: undefined, text: 'errors.operationFailed' },
+    { reasons: [{ code: 'HOST_OWNERSHIP_CHANGED', path: 'dnsConfig.takeoverSystemDns' }], text: 'errors.configEditSystemDnsChanged' },
+    { reasons: [{ code: 'HOST_OWNERSHIP_CHANGED', path: 'systemProxy' }], text: 'errors.configEditSystemProxyChanged' },
+    { reasons: [{ code: 'HOST_OWNERSHIP_CHANGED', path: 'private.diagnostic' }], text: 'errors.operationFailed' },
+  ])('offers a manual retry without saving or drafting the edit ($text)', async ({ reasons, text }) => {
     await i18nReady;
     const store = useStagedConfigStore;
     await hydrateStagedConfig(CONFIG);
-    const change = entry('n1', 8443);
+    const change = { id: 'setting:dnsConfig', kind: 'setting', label: 'Setting changed · DNS Settings',
+      entityPath: ['dnsConfig'], nextValue: { takeoverSystemDns: false },
+    } satisfies StagedEntry;
     const report = vi.fn<typeof import('@/lib/error-handler').toast.error>();
     setToastImpl({ error: report });
     try {
-      saveMock.mockResolvedValueOnce({ status: 'retryable' });
+      saveMock.mockResolvedValueOnce({ status: 'retryable', reasons });
       expect(await store.getState().submit(change)).toBe('ignored');
-      expect(store.getState()).toMatchObject({ entries: [], saveStatus: 'idle' });
+      expect(saveMock).toHaveBeenCalledOnce();
+      expect(store.getState()).toMatchObject({ entries: [], saveStatus: 'idle', latestSavedConfig: CONFIG });
       expect(fake.getItem(STAGED_STORAGE_KEY)).toBeNull();
       expect(report).toHaveBeenCalledOnce();
       const [label, description, options] = report.mock.calls[0];
       const action = options!.actions![0];
-      expect(label).toBe(change.label);
-      expect(resolveToastText(description!)).toBe(i18n.t('errors.operationFailed'));
+      expect(resolveToastText(label)).toBe(text === 'errors.operationFailed' ? change.label : i18n.t('common.saveFailed'));
+      expect(resolveToastText(description!)).toBe(i18n.t(text));
       expect(resolveToastText(action.label)).toBe(i18n.t('common.retry'));
       expect(resolveToastText(options!.dismiss!.label)).toBe(i18n.t('common.close'));
       action.onClick();
       await vi.waitFor(() => expect(store.getState().completedSaveRevision).toBe(1));
       expect(saveMock).toHaveBeenCalledTimes(2);
+      expect(saveMock.mock.calls[1]).toEqual(saveMock.mock.calls[0]);
       expect(store.getState().entries).toEqual([]);
       expect(applyMock).not.toHaveBeenCalled();
     } finally {

@@ -631,7 +631,8 @@ export interface StagedClassification {
 export type SaveOutcome =
   | { status: 'saved'; version: string; config: UserConfig; runtimeApply?: PendingApplyResult; savedOffline?: boolean }
   | { status: 'needsManual'; restartRequired?: boolean; reasons?: PendingApplyResult['reasons'] }
-  | { status: 'blockedByPending' | 'retryable' }
+  | { status: 'blockedByPending' }
+  | { status: 'retryable'; reasons?: PendingApplyResult['reasons'] }
   | { status: 'rejected'; reasons?: PendingApplyResult['reasons'] }
   | { status: 'conflict'; diskVersion: string };
 
