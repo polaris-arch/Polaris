@@ -124,7 +124,7 @@ describe('候选分类、排序与检索', () => {
     });
   });
 
-  it('非法对象值置灰，已包含大小写不敏感', () => {
+  it('非法对象值置灰，域名重复判断忽略大小写', () => {
     expect(
       ruleAppendTargets(
         [rule({ id: 'ip', type: 'ipCidr', values: ['10.0.0.0/8'] })],
@@ -133,8 +133,8 @@ describe('候选分类、排序与检索', () => {
     ).toBe('valueUnfit');
     expect(
       ruleAppendTargets(
-        [rule({ id: 'proc', type: 'processName', values: [' CURL '] })],
-        process('curl'),
+        [rule({ id: 'domain', type: 'domain', values: [' EXAMPLE.COM '] })],
+        domain('example.com'),
       )[0].block,
     ).toBe('contains');
   });
@@ -217,6 +217,27 @@ describe('写入侧不变式与漂移防御', () => {
       { type: 'ipCidr', values: ['1.1.1.1'] },
     ]);
     expect(next.combineMode).toBe('or');
+    mirrorHolds(next);
+  });
+
+  it('进程名保留大小写，仅阻止去除首尾空白后的精确重复', () => {
+    const base = multi('proc', [
+      { type: 'processName', values: ['curl'] },
+      { type: 'domain', values: ['example.com'] },
+    ], { combineMode: 'or' });
+    const duplicate = process(' curl ');
+    const existing = ruleAppendTargets([base], duplicate)[0];
+    expect(existing.block).toBe('contains');
+    expect(appendSubjectToRule(base, { ...existing, block: null }, duplicate)).toBeNull();
+
+    const subject = process(' Curl ');
+    const target = ruleAppendTargets([base], subject)[0];
+    expect(target.block).toBeNull();
+    const next = appendSubjectToRule(base, target, subject)!;
+    expect(next.conditions).toEqual([
+      { type: 'processName', values: ['curl', 'Curl'] },
+      { type: 'domain', values: ['example.com'] },
+    ]);
     mirrorHolds(next);
   });
 
