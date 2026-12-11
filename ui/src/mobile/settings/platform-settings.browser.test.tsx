@@ -1807,7 +1807,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await row('backup-import-meshRouting').innerText()).not.toContain('cannot be restored');
       await blocked.click();
       const reason = page.getByRole('dialog', { name: 'Mesh Routing Policy' });
-      expect(await reason.innerText()).toContain('Mesh routing policy cannot be restored');
+      const en = (await import('@/i18n/locales/en-US.json')).default;
+      expect(await reason.innerText()).toContain(en.backupImport.meshRoutingBlocked);
       await reason.getByRole('button', { name: 'Close', exact: true }).click();
       expect(await blocked.getAttribute('aria-checked')).toBe('false');
       await sw('backup-import-manualNodes', 'Manual Nodes', true).click();
