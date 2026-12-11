@@ -102,14 +102,25 @@ fn registered_fixture() -> (TestDir, ConfigManager, RuleResource) {
 
 #[tokio::test]
 async fn registered_refresh_only_accepts_304_for_a_usable_local_copy() {
-    struct ConditionalSource;
+    // A valid empty rule set with an uncompressed zlib block is long enough to
+    // lose its final byte while keeping the entire envelope intact.
+    const SRS: &[u8] = b"SRS\x02\x78\x01\x01\x01\x00\xfe\xff\x00\x00\x01\x00\x01";
+    const ETAG: &str = "\"fixture\"";
+    const MODIFIED: &str = "Mon, 01 Dec 2025 00:00:00 GMT";
+
+    struct ConditionalSource(bool);
     impl HttpClient for ConditionalSource {
         async fn fetch(&self, _: &str, init: &FetchInit) -> Result<MinimalResponse, String> {
-            let conditional = init
-                .headers
-                .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case("if-none-match"));
-            Ok(if conditional {
+            let header = |name: &str| {
+                init.headers
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .map(|(_, value)| value.as_str())
+            };
+            let etag = header("if-none-match");
+            assert_eq!(etag, self.0.then_some(ETAG));
+            assert_eq!(header("if-modified-since"), self.0.then_some(MODIFIED));
+            Ok(if etag.is_some() {
                 MinimalResponse {
                     status: 304,
                     ..Default::default()
@@ -117,7 +128,8 @@ async fn registered_refresh_only_accepts_304_for_a_usable_local_copy() {
             } else {
                 MinimalResponse {
                     status: 200,
-                    body: EMPTY_SRS_V1.to_vec(),
+                    headers: vec![("etag".into(), ETAG.into())],
+                    body: SRS.to_vec(),
                     ..Default::default()
                 }
             })
@@ -129,48 +141,74 @@ async fn registered_refresh_only_accepts_304_for_a_usable_local_copy() {
         }
     }
 
-    for disk in [Some(EMPTY_SRS_V2), None, Some(&b"SRSbroken"[..])] {
-        let (dir, _, mut resource) = registered_fixture();
+    let truncated = &SRS[..SRS.len() - 1];
+    let mut corrupt = SRS.to_vec();
+    *corrupt.last_mut().unwrap() ^= 1;
+    for (case, disk) in [
+        ("unchanged", Some(SRS)),
+        ("missing", None),
+        ("invalid header", Some(b"SRSbroken".as_slice())),
+        ("truncated payload", Some(truncated)),
+        ("corrupt checksum", Some(corrupt.as_slice())),
+    ] {
+        let (dir, manager, mut resource) = registered_fixture();
         let res_dir = dir.path().join("rule-resource");
         let registered = res_dir.join(&resource.file_name);
-        resource.etag = Some("\"fixture\"".into());
+        resource.etag = Some(ETAG.into());
+        resource.last_modified = Some(MODIFIED.into());
+        resource.size = SRS.len() as u64;
+        let expected = json!(resource);
+        manager
+            .update(|config| {
+                config["ruleResources"] = json!([expected]);
+                Decision::Write(())
+            })
+            .unwrap();
         match disk {
             Some(bytes) => std::fs::write(&registered, bytes).unwrap(),
             None => std::fs::remove_file(&registered).unwrap(),
         }
+        let unchanged = disk == Some(SRS);
         let mut batch = RegisteredResourceBatch::default();
         batch
             .fetch(
                 &ResourceSink::default(),
-                &ConditionalSource,
+                &ConditionalSource(unchanged),
                 plan_from_resource(&resource),
                 &res_dir,
-                Some(json!(resource)),
+                Some(expected.clone()),
             )
             .await;
         let [RegisteredBatchItem::Download { outcome, .. }] = batch.items.as_slice() else {
             panic!("expected one completed download");
         };
-        match (disk, &**outcome) {
-            (Some(bytes), DownloadOutcome::NotModified(same)) if bytes == EMPTY_SRS_V2 => {
+        let saved = match (unchanged, &**outcome) {
+            (true, DownloadOutcome::NotModified(same)) => {
                 assert_eq!(same.file_name, resource.file_name);
-                assert_eq!(std::fs::read(&registered).unwrap(), EMPTY_SRS_V2);
+                assert_eq!(same.last_modified.as_deref(), Some(MODIFIED));
+                same
             }
             (
-                disk,
+                false,
                 DownloadOutcome::Stored {
                     resource: repaired, ..
                 },
-            ) => {
-                assert_ne!(disk, Some(EMPTY_SRS_V2));
-                assert_eq!(repaired.id, resource.id);
-                assert_eq!(
-                    std::fs::read(res_dir.join(&repaired.file_name)).unwrap(),
-                    EMPTY_SRS_V1,
-                );
-            }
-            _ => panic!("unexpected response for the local file state"),
-        }
+            ) => repaired,
+            _ => panic!("unexpected response for {case}"),
+        };
+        assert_eq!(saved.id, resource.id);
+        assert_eq!(saved.etag.as_deref(), Some(ETAG));
+        assert_eq!(std::fs::read(res_dir.join(&saved.file_name)).unwrap(), SRS);
+        let (_, edit) = manager
+            .prepare_config_edit(|config| {
+                Decision::Write(register_staged_download(config, Some(&expected), saved).unwrap())
+            })
+            .unwrap();
+        assert!(manager
+            .commit_prepared_config_edit(&edit.unwrap(), || true, |_| {})
+            .unwrap()
+            .is_some());
+        assert_eq!(manager.current().unwrap()["ruleResources"], json!([saved]));
     }
 }
 

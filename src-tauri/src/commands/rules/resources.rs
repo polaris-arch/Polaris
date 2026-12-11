@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::{self, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -2597,6 +2597,31 @@ struct ResourceSave {
     apply: bool,
 }
 
+fn resource_cache_allows_304(path: &Path, resource: &RuleResource) -> bool {
+    if !path.metadata().is_ok_and(|meta| {
+        meta.is_file()
+            && meta.len() == resource.size
+            && meta.len() <= RULE_RESOURCE_MAX_BYTES as u64
+    }) {
+        return false;
+    }
+    if resource.format == RuleResourceFormat::Source {
+        return resource_file_usable(path, resource.format);
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut input = BufReader::new(file);
+    if !input
+        .fill_buf()
+        .is_ok_and(|prefix| validate_resource_bytes(resource.format, prefix).is_ok())
+    {
+        return false;
+    }
+    input.consume(4); // SRS magic and version precede the zlib stream.
+    damaged_srs_payload(input).is_ok_and(|damaged| !damaged)
+}
+
 enum RegisteredBatchItem {
     Report(Value),
     Download {
@@ -2628,11 +2653,12 @@ impl RegisteredResourceBatch {
         let old = expected
             .as_ref()
             .and_then(|record| serde_json::from_value::<RuleResource>(record.clone()).ok());
-        // 条件 GET 只用同址、同落盘名且本地副本仍在的旧登记；缺文件须全量补回（调度器的强制补更）。
+        // 304 has no body to repair missing or damaged cached bytes.
         plan.previous = old.clone().filter(|old| {
             old.source_url == plan.url
                 && old.file_name == plan.file_name
-                && resource_file_usable(&res_dir.join(&old.file_name), old.format)
+                && (old.etag.is_some() || old.last_modified.is_some())
+                && resource_cache_allows_304(&res_dir.join(&old.file_name), old)
         });
         let outcome = download_registered_resource(
             &PendingResourceCommit(sink),
