@@ -841,7 +841,7 @@ fn build_linux_appimage_script(plan: &InstallPlan) -> String {
         &format!("DEST={dst}"),
         r#"
 candidate_matches() {
-  [ -f "$2" ] && [ ! -L "$2" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(hash_file "$1")" = "$(cat "$2")" ]
+  [ -f "$2" ] && [ ! -L "$2" ] && [ -s "$2" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(hash_file "$1")" = "$(cat "$2")" ]
 }
 "#,
         &unix_update_admission(false),
@@ -860,30 +860,37 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 if ! cp "$NEW" "$STAGE" || ! cmp -s "$NEW" "$STAGE" || ! chmod 0755 "$STAGE"; then
   nohup "$DEST" 9>&- >/dev/null 2>&1 &
-  xdg-open "$(dirname "$NEW")" >/dev/null 2>&1 &
+  xdg-open "$(dirname "$NEW")" 9>&- >/dev/null 2>&1 &
   exit 1
 fi
 hash_file "$DEST" > "$WORK/original-identity" || exit 1
 hash_file "$STAGE" > "$WORK/candidate-identity" || exit 1
+[ -s "$WORK/original-identity" ] && [ -s "$WORK/candidate-identity" ] || exit 1
 set_phase backup || exit 1
 if ! mv "$DEST" "$BAK"; then nohup "$DEST" 9>&- >/dev/null 2>&1 & exit 1; fi
-if mv "$STAGE" "$DEST" && candidate_matches "$DEST" "$WORK/candidate-identity" && set_phase committed; then
-  rm -f "$BAK"
-  rm -f "$NEW"
-  nohup "$DEST" 9>&- >/dev/null 2>&1 &
-else
+if mv "$STAGE" "$DEST" && candidate_matches "$DEST" "$WORK/candidate-identity" &&
+    "$LOCK_HELPER" --appimage-relaunch "$DEST" 9>&-; then
+  # Once exec succeeds the candidate may be running. A journal failure now
+  # retains the backup for recovery without replacing or relaunching either app.
+  set_phase committed || exit 1
+  rm -f "$BAK" "$NEW" || exit 1
+  exit 0
+fi
+rollback() {
+  candidate_matches "$BAK" "$WORK/original-identity" || return 1
   if [ -e "$DEST" ] || [ -L "$DEST" ]; then
-    mv "$DEST" "$WORK/rejected.AppImage" || { touch "$WORK/recovery-required"; exit 1; }
+    mv "$DEST" "$WORK/rejected.AppImage" || return 1
   fi
-  if ! mv "$BAK" "$DEST"; then
-    touch "$WORK/recovery-required"
-    xdg-open "$WORK" >/dev/null 2>&1 &
-    exit 1
-  fi
-  nohup "$DEST" 9>&- >/dev/null 2>&1 &
-  xdg-open "$(dirname "$NEW")" >/dev/null 2>&1 &
+  mv "$BAK" "$DEST"
+}
+if ! rollback; then
+  touch "$WORK/recovery-required"
+  xdg-open "$WORK" 9>&- >/dev/null 2>&1 &
   exit 1
 fi
+nohup "$DEST" 9>&- >/dev/null 2>&1 &
+xdg-open "$(dirname "$NEW")" 9>&- >/dev/null 2>&1 &
+exit 1
 "#,
     ]
     .join("\n")

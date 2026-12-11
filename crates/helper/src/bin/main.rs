@@ -15,6 +15,20 @@
 
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if args.first().is_some_and(|arg| arg == "--appimage-relaunch") {
+        let [_, image] = args.as_slice() else {
+            eprintln!("polaris-helper: expected one AppImage path");
+            return std::process::ExitCode::FAILURE;
+        };
+        return match relaunch_appimage(std::path::Path::new(image)) {
+            Ok(_child) => std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("polaris-helper: AppImage relaunch failed: {error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(exit) = polaris_helper::process_lease::run(&args) {
         return exit;
     }
@@ -38,5 +52,73 @@ fn main() -> std::process::ExitCode {
     {
         eprintln!("polaris-helper: unsupported target OS");
         std::process::ExitCode::FAILURE
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn relaunch_appimage(image: &std::path::Path) -> std::io::Result<std::process::Child> {
+    use nix::unistd::{getegid, geteuid, getgid, getuid};
+    use std::ffi::CString;
+    use std::io;
+    use std::os::unix::{ffi::OsStrExt, process::CommandExt};
+    use std::process::{Command, Stdio};
+
+    if !image.is_absolute() || getuid() != geteuid() || getgid() != getegid() {
+        return Err(io::Error::other(
+            "expected an absolute AppImage path and unchanged credentials",
+        ));
+    }
+    let executable = CString::new(image.as_os_str().as_bytes())?;
+    let mut command = Command::new(image);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: the path and argv[0] are the same prebuilt NUL-terminated string.
+    // The child uses only the async-signal-safe execv and reads errno on failure.
+    unsafe {
+        command.pre_exec(move || {
+            let argv = [executable.as_ptr(), std::ptr::null()];
+            nix::libc::execv(executable.as_ptr(), argv.as_ptr());
+            Err(io::Error::last_os_error())
+        });
+    }
+    // Command's spawn handshake reports exec errors. execv also avoids execvp's
+    // shell fallback on ENOEXEC. The detached installer never waits for App exit.
+    command.spawn()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::relaunch_appimage;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn appimage_relaunch_distinguishes_exec_errors_from_the_started_programs_exit() {
+        let directory = tempfile::tempdir().unwrap();
+        for (name, bytes, expected_errno) in [
+            (
+                "missing interpreter",
+                "#!/polaris-test-missing-interpreter\nexit 0\n",
+                Some(nix::libc::ENOENT),
+            ),
+            ("invalid format", "exit 0\n", Some(nix::libc::ENOEXEC)),
+            ("exits immediately", "#!/bin/sh\nexit 127\n", None),
+        ] {
+            let image = directory.path().join(name);
+            fs::write(&image, bytes).unwrap();
+            fs::set_permissions(&image, fs::Permissions::from_mode(0o700)).unwrap();
+
+            match expected_errno {
+                Some(errno) => assert_eq!(
+                    relaunch_appimage(&image).unwrap_err().raw_os_error(),
+                    Some(errno)
+                ),
+                None => assert_eq!(
+                    relaunch_appimage(&image).unwrap().wait().unwrap().code(),
+                    Some(127)
+                ),
+            }
+        }
     }
 }
