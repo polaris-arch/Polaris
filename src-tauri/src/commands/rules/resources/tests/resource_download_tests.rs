@@ -327,7 +327,6 @@ mod loopback {
             "http://res.example.com/geosite-cn.srs",
             RuleResourceFormat::Binary,
             None,
-            true,
         )
         .await
         .expect("回环 SRS 下载应成功");
@@ -345,7 +344,6 @@ mod loopback {
             "http://res.example.com/x.srs",
             RuleResourceFormat::Binary,
             None,
-            false,
         )
         .await
         .expect_err("非 SRS 内容必须被魔数校验拒");
@@ -366,7 +364,6 @@ mod loopback {
             "http://res.example.com/x.srs",
             RuleResourceFormat::Binary,
             None,
-            false,
         )
         .await
         .expect_err("404 必须失败");
@@ -385,7 +382,6 @@ mod loopback {
             "http://res.example.com/x.srs",
             RuleResourceFormat::Binary,
             None,
-            false,
         )
         .await
         .expect_err("内网 IP 必须被 SSRF guard 拒");

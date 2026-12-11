@@ -34,14 +34,14 @@ use polaris_net_stack::safe_redirect::{FetchInit, MinimalResponse};
 struct PausedResourceHttp {
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
-    body: &'static [u8],
+    body: Vec<u8>,
 }
 impl PausedResourceHttp {
     fn new() -> Self {
         Self {
             entered: tokio::sync::Notify::new(),
             release: tokio::sync::Notify::new(),
-            body: EMPTY_SRS_V1,
+            body: EMPTY_SRS_V1.to_vec(),
         }
     }
 }
@@ -51,7 +51,7 @@ impl HttpClient for PausedResourceHttp {
         self.release.notified().await;
         Ok(MinimalResponse {
             status: 200,
-            body: self.body.to_vec(),
+            body: self.body.clone(),
             ..Default::default()
         })
     }
@@ -310,10 +310,9 @@ async fn changed_registered_refresh_publishes_new_path_before_done_and_rejects_o
     let (dir, manager, resource) = registered_fixture();
     let res_dir = dir.path().join("rule-resource");
     let plan = plan_from_resource(&resource);
-    let invalid = PausedResourceHttp {
-        body: b"SRS",
-        ..PausedResourceHttp::new()
-    };
+    let mut invalid = PausedResourceHttp::new();
+    // A damaged download can keep the same header and length as a healthy SRS.
+    *invalid.body.last_mut().unwrap() ^= 1;
     invalid.release.notify_one();
     let reject_sink = ResourceSink::default();
     let before = manager.load_full().unwrap();

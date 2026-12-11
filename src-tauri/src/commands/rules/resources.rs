@@ -19,8 +19,8 @@ use crate::runtime::proxy::ProxyRuntime;
 use crate::runtime::subscription_scheduler::now_ms;
 use crate::runtime::AppRuntime;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
-    builtin_geo_rulesets, builtin_id_for, find_builtin, is_builtin_id, is_bundled_geo_tag,
-    is_valid_srs_file, BuiltinGeoRuleSet, GeoCategory,
+    builtin_geo_rulesets, builtin_id_for, find_builtin, is_bundled_geo_tag, is_valid_srs_file,
+    BuiltinGeoRuleSet, GeoCategory,
 };
 use polaris_config_engine::user_config::rule::{
     resource_file_usable, validate_resource_bytes, RuleResource, RuleResourceFormat,
@@ -2423,6 +2423,9 @@ fn resolve_registered_resource(resources: &[Value], id: &str) -> Result<RuleReso
     parse_resource_entry(entry)
 }
 
+// Match the default decoded-byte budget of the bundled Core for registered rule sets.
+const RULE_RESOURCE_MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024;
+
 /// 拉取资源字节（**复用订阅同款** [`safe_redirect_fetch`]：逐跳 SSRF guard + 体积闸 + 超时 + 手动重定向）
 /// + 状态/内容 sanity。泛型注入 client/lookup 便于回环门测（真 socket，不碰宿主网络）。
 ///
@@ -2433,7 +2436,6 @@ async fn fetch_resource_bytes<H: HttpClient, L: DnsLookup>(
     url: &str,
     format: RuleResourceFormat,
     conditional: Option<&Conditional>,
-    check_builtin_stream: bool,
 ) -> Result<MinimalResponse, String> {
     let mut headers = Vec::new();
     let sent_conditional = conditional.is_some_and(|c| c.append_headers(&mut headers));
@@ -2458,9 +2460,9 @@ async fn fetch_resource_bytes<H: HttpClient, L: DnsLookup>(
         return Err(format!("下载失败：HTTP {}", resp.status));
     }
     validate_resource_bytes(format, &resp.body)?;
-    if check_builtin_stream
-        && format == RuleResourceFormat::Binary
-        && damaged_srs_payload(&resp.body[4..]).map_err(|error| error.to_string())?
+    if format == RuleResourceFormat::Binary
+        && damaged_srs_payload(&resp.body[4..], RULE_RESOURCE_MAX_DECODED_BYTES)
+            .map_err(|error| error.to_string())?
     {
         return Err("下载内容的 .srs 压缩数据不完整或已损坏".to_owned());
     }
@@ -2488,14 +2490,12 @@ async fn download_and_store<H: HttpClient, L: DnsLookup>(
         last_modified: old.last_modified.clone(),
     });
     let mut source_leg = plan.fetch_url == plan.url;
-    let check_builtin_stream = is_builtin_id(&plan.id);
     let mut attempt = fetch_resource_bytes(
         client,
         lookup,
         &plan.fetch_url,
         plan.format,
         conditional.as_ref().filter(|_| source_leg),
-        check_builtin_stream,
     )
     .await;
     if let (Err(e), false) = (&attempt, source_leg) {
@@ -2507,15 +2507,9 @@ async fn download_and_store<H: HttpClient, L: DnsLookup>(
             plan.fetch_url
         );
         source_leg = true;
-        attempt = fetch_resource_bytes(
-            client,
-            lookup,
-            &plan.url,
-            plan.format,
-            conditional.as_ref(),
-            check_builtin_stream,
-        )
-        .await;
+        attempt =
+            fetch_resource_bytes(client, lookup, &plan.url, plan.format, conditional.as_ref())
+                .await;
     }
     let resp = match attempt {
         Ok(r) => r,
@@ -2538,12 +2532,7 @@ async fn download_and_store<H: HttpClient, L: DnsLookup>(
     }
     let dest = res_dir.join(&plan.file_name);
     let existed_before = dest.is_file();
-    // **原子替换**：先写同目录临时文件再 rename（同目录 ⇒ 同文件系统 ⇒ rename 原子）。
-    //
-    // 此前是 `std::fs::write(&dest, ..)` 直写目标。网络失败伤不到已有副本（字节先全收完才动盘），
-    // 但**写到一半失败**（磁盘满 / 断电 / 进程被杀）会把用户已有的那份规则资源截断成半截文件 ——
-    // 而 SRS 魔数只校验前 3 字节，截断的尾部照样过校验，坏文件会一直被当好的用下去
-    // （陈先生 2026-07-30：「规则更新的时候要确保更新失败不破坏已有资源」）。
+    // 同目录暂存后原子替换，写入中断时保留已有文件。
     // pid 不区分本进程的并发请求；独立 UUID 防止手动/后台下载互相覆盖临时文件。
     let tmp = res_dir.join(format!(
         ".{}.{}.{}.tmp",
@@ -2619,7 +2608,7 @@ fn resource_cache_allows_304(path: &Path, resource: &RuleResource) -> bool {
         return false;
     }
     input.consume(4); // SRS magic and version precede the zlib stream.
-    damaged_srs_payload(input).is_ok_and(|damaged| !damaged)
+    damaged_srs_payload(input, RULE_RESOURCE_MAX_DECODED_BYTES).is_ok_and(|damaged| !damaged)
 }
 
 enum RegisteredBatchItem {

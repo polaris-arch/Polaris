@@ -387,7 +387,7 @@ fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
         return Ok(false);
     }
     input.consume(4); // SRS magic and version precede the zlib stream.
-    if !damaged_srs_payload(input)? {
+    if !damaged_srs_payload(input, RULE_RESOURCE_MAX_BYTES as u64)? {
         return Ok(false);
     }
     let current = std::fs::metadata(path)?;
@@ -398,33 +398,32 @@ fn damaged_srs_stream(path: &Path) -> std::io::Result<bool> {
     Ok(current.len() == original.len() && current.modified()? == original.modified()?)
 }
 
-/// Check the zlib payload after the SRS header within the existing decoded-size budget.
-/// Core still performs the full rule-set decode.
-pub(crate) fn damaged_srs_payload(mut input: impl BufRead) -> io::Result<bool> {
+/// False requires a complete zlib stream. Exceeding the caller's budget is inconclusive.
+/// Core still decodes the rules themselves.
+pub(crate) fn damaged_srs_payload(mut input: impl BufRead, max_decoded: u64) -> io::Result<bool> {
     use flate2::{Decompress, FlushDecompress, Status};
-    use polaris_config_engine::user_config::rule::RULE_RESOURCE_MAX_BYTES;
 
     let mut decoder = Decompress::new(true);
     let mut output = [0; 8192];
-    while decoder.total_out() < RULE_RESOURCE_MAX_BYTES as u64 {
+    loop {
         let bytes = input.fill_buf()?;
-        let eof = bytes.is_empty();
         let (read, written) = (decoder.total_in(), decoder.total_out());
         let result = decoder.decompress(bytes, &mut output, FlushDecompress::None);
         let consumed = decoder.total_in() - read;
+        if decoder.total_out() > max_decoded {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                ".srs 规则集解压后超过读取上限",
+            ));
+        }
         if matches!(result, Ok(Status::StreamEnd)) {
             return Ok(false);
         }
-        if result.is_err() || (eof && decoder.total_out() == written) {
+        if result.is_err() || (consumed == 0 && decoder.total_out() == written) {
             return Ok(true);
-        }
-        if consumed == 0 && decoder.total_out() == written {
-            return Ok(false);
         }
         input.consume(consumed as usize);
     }
-    // Larger decoded bodies can wait for the Core's full parser at connection time.
-    Ok(false)
 }
 
 pub(crate) fn clear_builtin_geo_metadata(config: &mut serde_json::Value, tags: &[String]) -> bool {
