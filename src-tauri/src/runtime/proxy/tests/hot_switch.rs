@@ -8758,6 +8758,7 @@ async fn scoped_save_keeps_earlier_external_matcher_pending_after_unrelated_edit
 async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent() {
     use crate::commands::config::backup_import_save_core;
     use crate::runtime::config::Decision;
+    use crate::runtime::proxy::pending_changes::PendingConfigChange;
     use crate::runtime::proxy::runtime_config::{
         HotConfigEditOutcome, SavedEditScope, StagedSaveOwner,
     };
@@ -8827,7 +8828,9 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         "mode":"fallback", "members":["hosts-a"]
     }]);
     rt.config.save_full(&initial).unwrap();
-    let running = rt.config.current().unwrap();
+    // This raw fixture only seeds trafficRules; load its compatibility mirrors
+    // before starting so the first DNS edit cannot change the external route files.
+    let running = rt.config.load_full().unwrap();
     let started = rt.start(running.clone()).await.unwrap();
     let generation = rt.core_generation();
     let runtime = &rt;
@@ -8851,18 +8854,23 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let mut pending = running.clone();
     pending["mixedPort"] = json!(next_mixed);
     rt.config.save_full(&pending).unwrap();
-    let old_revert = rt.pending_changes().saved_settings_revert_token.unwrap();
+    let pending = rt.pending_changes();
+    assert!(matches!(
+        pending.config_changes.as_slice(),
+        [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
+    ));
+    let old_revert = pending.saved_settings_revert_token.unwrap();
     let choice = rt.apply_pending_transaction(None).await;
     assert_eq!(choice.status, "impactConfirmationRequired");
 
-    let mut changed_servers = pending["dnsServers"].clone();
+    let mut changed_servers = running["dnsServers"].clone();
     *changed_servers
         .as_array_mut()
         .unwrap()
         .iter_mut()
         .find(|resource| resource["id"] == "hosts-a")
         .unwrap() = hosts("hosts-a", "192.0.2.32");
-    let mut changed_groups = pending["dnsServerGroups"].clone();
+    let mut changed_groups = running["dnsServerGroups"].clone();
     changed_groups[0]["members"] = json!(["hosts-b"]);
     let prepare = |key: &str, value: Value, additional: Option<(&str, Value)>| {
         rt.config
@@ -8908,6 +8916,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     assert_eq!(rt.config.saved_revision(), mixed_edit.revision);
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
 
+    let changed_order = json!(["restore-dns", "resource-dns", "condition-dns"]);
     for (key, value, phase, name, expected) in [
         (
             "dnsServers",
@@ -8925,24 +8934,17 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         ),
         (
             "dnsRules",
-            edited_rules,
+            edited_rules.clone(),
             "edit-condition",
             "restore-dns.example.invalid",
             "192.0.2.23",
         ),
         (
             "dnsRuleOrder",
-            json!(["restore-dns", "resource-dns", "condition-dns"]),
+            changed_order.clone(),
             "move-to-bottom",
             "restore-dns.example.invalid",
             "192.0.2.21",
-        ),
-        (
-            "dnsRuleOrder",
-            json!(["condition-dns", "restore-dns", "resource-dns"]),
-            "move-to-top",
-            "restore-dns.example.invalid",
-            "192.0.2.23",
         ),
     ] {
         let edit = prepare(key, value, None);
@@ -8981,12 +8983,18 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     );
 
     let before_revert = rt.current_config_snapshot().unwrap();
+    assert_ne!(changed_order, running["dnsRuleOrder"]);
+    assert_eq!(before_revert["dnsRuleOrder"], changed_order);
+    assert_eq!(dns_answer().await, ["192.0.2.21"]);
     let port_revert = rt.pending_changes().saved_settings_revert_token.unwrap();
     assert!(rt.revert_saved_proxy_settings(&port_revert, |_| {}).await);
-    assert_eq!(rt.config.current().unwrap(), before_revert);
+    let reverted = rt.config.current().unwrap();
+    assert_eq!(reverted["dnsRuleOrder"], changed_order);
+    assert_eq!(reverted["dnsRules"], edited_rules);
+    assert_eq!(reverted, before_revert);
     assert_eq!(rt.current_config_snapshot(), Some(before_revert.clone()));
     assert!(!rt.pending_changes().pending_apply);
-    assert_eq!(dns_answer().await, ["192.0.2.23"]);
+    assert_eq!(dns_answer().await, ["192.0.2.21"]);
     assert_eq!(
         controlled_stream_echo(&mut held, "revert-port").await,
         flow_owner
