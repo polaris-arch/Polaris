@@ -22,7 +22,9 @@ use serde_json::Value;
 use crate::runtime::config::DeferredConfigDeletion;
 use crate::runtime::node_fingerprints;
 
-use super::runtime_config::user_config_for_runtime_comparison;
+use super::runtime_config::{
+    user_config_for_runtime_comparison, with_listener_ports, AutomaticConfigEditScope,
+};
 use super::startup::server_ids;
 use super::ProxyRuntime;
 
@@ -503,7 +505,7 @@ impl ProxyRuntime {
             saved,
             snap_fps,
             applied,
-            executing_exact_edit,
+            executing_scope,
             selection_owned,
             recovery_pending,
             baseline_pending,
@@ -547,6 +549,7 @@ impl ProxyRuntime {
         let current = desired
             .or_else(|| saved.as_ref().map(|(value, _)| value))
             .unwrap_or(&snap);
+        let executing_exact_edit = executing_scope.is_some();
         // Only unresolved differences require the user's action. The
         // admitted edit owns this exact revision until its native result.
         let (added, modified, removed) = if executing_exact_edit {
@@ -606,39 +609,52 @@ impl ProxyRuntime {
                 }
             });
         }
-        let non_node_pending = !executing_exact_edit
-            && if desired.is_none() && saved.is_none() {
-                deferred
-            } else {
-                applied
-                    .as_ref()
-                    .and_then(|runtime| {
-                        if selection_owned
-                            && current.get(polaris_store::SELECTION_INTENT_KEY).is_none()
-                            && runtime.get(polaris_store::SELECTION_INTENT_KEY).is_some()
-                        {
-                            // The same explicit selection owns closing its Auto intent.
-                            let mut projected = runtime.clone();
-                            projected
-                                .as_object_mut()?
-                                .remove(polaris_store::SELECTION_INTENT_KEY);
-                            non_node_runtime_debt(
-                                &projected,
-                                current,
-                                self.helper.platform(),
-                                desired.is_none().then_some(&mut config_changes),
-                            )
-                        } else {
-                            non_node_runtime_debt(
-                                runtime,
-                                current,
-                                self.helper.platform(),
-                                desired.is_none().then_some(&mut config_changes),
-                            )
-                        }
-                    })
-                    .unwrap_or(deferred)
-            };
+        let non_node_pending = match executing_scope {
+            Some(AutomaticConfigEditScope::DnsResources) => applied
+                .as_ref()
+                .and_then(|running| {
+                    // The automatic edit owns DNS only. Keep the older listener
+                    // changes visible while DNS is still applying.
+                    let listener_desired = with_listener_ports(running, current)?;
+                    non_node_runtime_debt(
+                        running,
+                        &listener_desired,
+                        self.helper.platform(),
+                        Some(&mut config_changes),
+                    )
+                })
+                .unwrap_or(deferred),
+            Some(AutomaticConfigEditScope::Full) => false,
+            None if desired.is_none() && saved.is_none() => deferred,
+            None => applied
+                .as_ref()
+                .and_then(|runtime| {
+                    if selection_owned
+                        && current.get(polaris_store::SELECTION_INTENT_KEY).is_none()
+                        && runtime.get(polaris_store::SELECTION_INTENT_KEY).is_some()
+                    {
+                        // The same explicit selection owns closing its Auto intent.
+                        let mut projected = runtime.clone();
+                        projected
+                            .as_object_mut()?
+                            .remove(polaris_store::SELECTION_INTENT_KEY);
+                        non_node_runtime_debt(
+                            &projected,
+                            current,
+                            self.helper.platform(),
+                            desired.is_none().then_some(&mut config_changes),
+                        )
+                    } else {
+                        non_node_runtime_debt(
+                            runtime,
+                            current,
+                            self.helper.platform(),
+                            desired.is_none().then_some(&mut config_changes),
+                        )
+                    }
+                })
+                .unwrap_or(deferred),
+        };
         let host_pending = self.host_effect_pending();
         if host_pending && self.scoped_exit_pending(self.core_generation()) {
             config_changes.push(PendingConfigChange::ScopedExitRoute);

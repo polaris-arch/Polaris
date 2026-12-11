@@ -2188,10 +2188,16 @@ struct AutomaticConfigEdit<'a> {
     owner: Option<StagedSaveOwner>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AutomaticConfigEditScope {
+    Full,
+    DnsResources,
+}
+
 impl AutomaticConfigEdit<'_> {
-    fn publish(&mut self, owner: StagedSaveOwner) {
+    fn publish(&mut self, owner: StagedSaveOwner, scope: AutomaticConfigEditScope) {
         if let Ok(mut state) = self.runtime.runtime_config_apply.lock() {
-            state.automatic_edit = Some(owner);
+            state.automatic_edit = Some((owner, scope));
             self.owner = Some(owner);
         }
     }
@@ -2201,7 +2207,10 @@ impl Drop for AutomaticConfigEdit<'_> {
     fn drop(&mut self) {
         let Some(owner) = self.owner else { return };
         if let Ok(mut state) = self.runtime.runtime_config_apply.lock() {
-            if state.automatic_edit == Some(owner) {
+            if state
+                .automatic_edit
+                .is_some_and(|(current, _)| current == owner)
+            {
                 state.automatic_edit = None;
             }
         }
@@ -2346,7 +2355,7 @@ pub(super) struct RuntimeConfigApplyState {
     impact: Option<PreparedImpactChoice>,
     restart: Option<RestartChoice>,
     pending: Option<PendingOperation>,
-    automatic_edit: Option<StagedSaveOwner>,
+    automatic_edit: Option<(StagedSaveOwner, AutomaticConfigEditScope)>,
     last: Option<RuntimeApplyResult>,
     /// Bounded background reconciles still polling an unsettled receipt.
     unsettled_polls: usize,
@@ -3897,20 +3906,7 @@ impl ProxyRuntime {
     /// The graph is planned from R plus this restore's DNS changes and their
     /// dependencies. Every other kind of older runtime debt still blocks Save.
     fn dns_restore_runtime_candidate(&self, previous: &Value, saved: &Value) -> Option<Value> {
-        let mut running = self.current_config_snapshot()?;
-        let mut prior_without_ports = previous.clone();
-        for key in PROXY_LISTENER_PORT_FIELDS
-            .into_iter()
-            .chain(["controlPort"])
-        {
-            restore_value(prior_without_ports.as_object_mut()?, key, running.get(key));
-        }
-        if self
-            .pending_changes_against(Some(&prior_without_ports))
-            .pending_apply
-        {
-            return None;
-        }
+        let (mut running, _) = self.running_without_other_config_debt(previous)?;
 
         // The backup selector includes DNS resources and shared rule dependencies.
         // Read values from D itself to retain local resource metadata.
@@ -3930,6 +3926,53 @@ impl ProxyRuntime {
             }
         }
         Some(running)
+    }
+
+    fn running_without_other_config_debt(&self, previous: &Value) -> Option<(Value, bool)> {
+        let running = self.current_config_snapshot()?;
+        let prior_without_ports = with_listener_ports(previous, &running)?;
+        let listener_ports_pending = prior_without_ports != *previous;
+        (!self
+            .pending_changes_against(Some(&prior_without_ports))
+            .pending_apply)
+            .then_some((running, listener_ports_pending))
+    }
+
+    fn dns_editor_runtime_candidate(
+        &self,
+        before: &Value,
+        after: &Value,
+    ) -> Option<(Value, Value)> {
+        if !matches!(
+            self.helper.platform(),
+            Platform::Mac | Platform::Win | Platform::Linux
+        ) {
+            return None;
+        }
+        let dns_fields = ["dnsServers", "dnsServerGroups"];
+        let before_fields = before.as_object()?;
+        let after_fields = after.as_object()?;
+        if !dns_fields
+            .iter()
+            .any(|key| before.get(key) != after.get(key))
+            || before_fields
+                .keys()
+                .chain(after_fields.keys())
+                .any(|key| !dns_fields.contains(&key.as_str()) && before.get(key) != after.get(key))
+        {
+            return None;
+        }
+        let (running, listener_ports_pending) = self.running_without_other_config_debt(before)?;
+        if !listener_ports_pending {
+            return None;
+        }
+        let mut candidate = running.clone();
+        for key in dns_fields {
+            if before.get(key) != after.get(key) {
+                restore_value(candidate.as_object_mut()?, key, after.get(key));
+            }
+        }
+        Some((running, candidate))
     }
 
     fn save_blocked_by_lifecycle(&self) -> bool {
@@ -4130,8 +4173,11 @@ impl ProxyRuntime {
         if !self.core_running() {
             return Ok(not_committed(HotConfigEditOutcome::Retryable));
         }
-        if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
-            if matches!(blocker, HotConfigEditOutcome::BlockedByPending) {
+        let check_projection =
+            || self.hot_config_edit_projection(&edit.previous, Some(&edit.candidate), owner);
+        let scoped_dns = match check_projection() {
+            Ok(projection) => projection,
+            Err(HotConfigEditOutcome::BlockedByPending) => {
                 // Bind the proof to the saved writer and hold the accepted
                 // runtime publication fence through persistence. Do not wait
                 // on the lifecycle while holding the saved writer.
@@ -4170,9 +4216,14 @@ impl ProxyRuntime {
                         saved_offline: false,
                     });
                 }
+                return Ok(not_committed(HotConfigEditOutcome::BlockedByPending));
             }
-            return Ok(not_committed(blocker));
-        }
+            Err(blocker) => return Ok(not_committed(blocker)),
+        };
+        let auto_rebuild = auto_rebuild && scoped_dns.is_none();
+        let runtime_candidate = scoped_dns
+            .as_ref()
+            .map_or(&edit.candidate, |(_, candidate)| candidate);
         let observed = observe_resources
             .then(|| self.watched_rule_resource_paths(owner.generation))
             .flatten()
@@ -4186,7 +4237,7 @@ impl ProxyRuntime {
         let mut replans = 0;
         let (client, mut pending) = loop {
             match Box::pin(self.prepare_runtime_candidate(
-                edit.candidate.clone(),
+                runtime_candidate.clone(),
                 Some(&edit.previous),
                 Some(owner),
                 false,
@@ -4215,9 +4266,16 @@ impl ProxyRuntime {
                         result.status,
                         started_at.elapsed().as_millis()
                     );
-                    if result.status == "deferred" || (auto_rebuild && result.restart_required) {
-                        if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
-                            return Ok(not_committed(blocker));
+                    if scoped_dns.is_none()
+                        && (result.status == "deferred"
+                            || (auto_rebuild && result.restart_required))
+                    {
+                        match check_projection() {
+                            Ok(None) => {}
+                            Ok(Some(_)) => {
+                                return Ok(not_committed(HotConfigEditOutcome::Retryable))
+                            }
+                            Err(blocker) => return Ok(not_committed(blocker)),
                         }
                         let Some(revision) = self.config.commit_prepared_config_edit(
                             edit,
@@ -4289,8 +4347,10 @@ impl ProxyRuntime {
         // Recheck the full runtime admission outside the disk writer. The
         // writer itself fences the exact D revision and only reads live facts
         // without waiting for lifecycle, selector, or publication locks.
-        if let Some(blocker) = self.hot_config_edit_blocker(&edit.previous, owner) {
-            return Ok(not_committed(blocker));
+        match check_projection() {
+            Ok(projection) if projection == scoped_dns => {}
+            Ok(_) => return Ok(not_committed(HotConfigEditOutcome::Retryable)),
+            Err(blocker) => return Ok(not_committed(blocker)),
         }
         if !pending.rejected_rule_sources_are_current() {
             return Ok(not_committed(HotConfigEditOutcome::Retryable));
@@ -4299,18 +4359,37 @@ impl ProxyRuntime {
             runtime: self,
             owner: None,
         };
+        let edit_scope = if scoped_dns.is_some() {
+            AutomaticConfigEditScope::DnsResources
+        } else {
+            AutomaticConfigEditScope::Full
+        };
         let committing_at = Instant::now();
-        let Some(revision) = self.config.commit_prepared_config_edit(
-            edit,
-            || {
-                same_idle_owner()
-                    && self.status.try_read().is_ok_and(|status| status.running)
-                    && !self.selector_reconcile.is_required()
-                    && runtime_plan_ticket_is_live(pending.plan.expires_at_unix_milli)
-            },
-            |revision| publication.publish(StagedSaveOwner { revision, ..owner }),
-        )?
-        else {
+        let committed = {
+            let mut generation_publication = None;
+            self.config.commit_prepared_config_edit(
+                edit,
+                || {
+                    if let Some((running, _)) = &scoped_dns {
+                        generation_publication = self.gate.try_lock_generation_publication();
+                        if generation_publication.is_none()
+                            || !self
+                                .current_config
+                                .try_read()
+                                .is_ok_and(|current| current.as_ref() == Some(running))
+                        {
+                            return false;
+                        }
+                    }
+                    same_idle_owner()
+                        && self.status.try_read().is_ok_and(|status| status.running)
+                        && !self.selector_reconcile.is_required()
+                        && runtime_plan_ticket_is_live(pending.plan.expires_at_unix_milli)
+                },
+                |revision| publication.publish(StagedSaveOwner { revision, ..owner }, edit_scope),
+            )?
+        };
+        let Some(revision) = committed else {
             return Ok(not_committed(HotConfigEditOutcome::Retryable));
         };
         let applying_at = Instant::now();
@@ -4320,7 +4399,7 @@ impl ProxyRuntime {
         let scope = self.config.runtime_deletion_scope(
             &edit.candidate,
             &self.current_config_snapshot().unwrap_or(Value::Null),
-            &edit.candidate,
+            &pending.candidate,
         );
         let mut result = match scope {
             Ok(scope) => {
@@ -4386,8 +4465,8 @@ impl ProxyRuntime {
     ) -> Result<Option<u64>, polaris_store::StoreError> {
         let _serial = self.switch_serial.lock().await;
         if self
-            .hot_config_edit_blocker(&edit.previous, owner)
-            .is_some()
+            .hot_config_edit_projection(&edit.previous, None, owner)
+            .is_err()
         {
             return Ok(None);
         }
@@ -4501,11 +4580,14 @@ impl ProxyRuntime {
         }
     }
 
-    fn hot_config_edit_blocker(
+    /// Ordinary DNS resources can publish over saved listener changes. The
+    /// returned projection retains R for the saved CAS and changes only DNS in R.
+    fn hot_config_edit_projection(
         &self,
         before: &Value,
+        after: Option<&Value>,
         owner: StagedSaveOwner,
-    ) -> Option<HotConfigEditOutcome> {
+    ) -> Result<Option<(Value, Value)>, HotConfigEditOutcome> {
         if !self
             .pending_force_restart
             .read()
@@ -4515,31 +4597,53 @@ impl ProxyRuntime {
             || !self.startup_snapshot.read().is_ok_and(|s| s.is_some())
             || !self.current_config.read().is_ok_and(|s| s.is_some())
         {
-            return Some(HotConfigEditOutcome::Retryable);
+            return Err(HotConfigEditOutcome::Retryable);
         }
         let Ok(state) = self.runtime_config_apply.lock() else {
-            return Some(HotConfigEditOutcome::Retryable);
+            return Err(HotConfigEditOutcome::Retryable);
         };
         let same_owner = |generation, intent, revision| {
             (generation, intent, revision) == (owner.generation, owner.intent, owner.revision)
         };
-        let awaiting_user = state.pending.is_some()
-            || state.restart.as_ref().is_some_and(|choice| {
-                same_owner(choice.generation, choice.intent, choice.saved_revision)
-            })
-            || state.impact.as_ref().is_some_and(|choice| {
-                same_owner(
-                    choice.pending.generation,
-                    choice.pending.intent,
-                    choice.saved_revision,
-                )
+        if state.pending.is_some() {
+            return Err(HotConfigEditOutcome::BlockedByPending);
+        }
+        let confirmation_candidate = state
+            .restart
+            .as_ref()
+            .filter(|choice| same_owner(choice.generation, choice.intent, choice.saved_revision))
+            .map(|choice| &choice.candidate)
+            .or_else(|| {
+                state
+                    .impact
+                    .as_ref()
+                    .filter(|choice| {
+                        same_owner(
+                            choice.pending.generation,
+                            choice.pending.intent,
+                            choice.saved_revision,
+                        )
+                    })
+                    .map(|choice| &choice.pending.candidate)
             });
+        let awaiting_user = confirmation_candidate.is_some();
+        let same_confirmation = confirmation_candidate.is_none_or(|candidate| candidate == before);
         let active = state.automatic_edit.is_some();
         drop(state);
         if awaiting_user || self.pending_changes_against(Some(before)).pending_apply {
-            return Some(HotConfigEditOutcome::BlockedByPending);
+            if !active && same_confirmation {
+                if let Some(projected) =
+                    after.and_then(|after| self.dns_editor_runtime_candidate(before, after))
+                {
+                    return Ok(Some(projected));
+                }
+            }
+            return Err(HotConfigEditOutcome::BlockedByPending);
         }
-        active.then_some(HotConfigEditOutcome::Retryable)
+        if active {
+            return Err(HotConfigEditOutcome::Retryable);
+        }
+        Ok(None)
     }
 
     /// The caller holds switch_serial and the TS state gate through the saved edit.
@@ -4566,7 +4670,7 @@ impl ProxyRuntime {
     pub(super) fn config_edit_pending_observation(
         &self,
         published: Option<&(Value, u64)>,
-    ) -> (bool, bool, bool) {
+    ) -> (Option<AutomaticConfigEditScope>, bool, bool) {
         let generation = self.gate.generation();
         let intent = self.selector_reconcile.intent_generation();
         let running_idle = self.core_running() && !self.gate.is_busy();
@@ -4584,11 +4688,13 @@ impl ProxyRuntime {
         };
         self.runtime_config_apply
             .lock()
-            .map_or((false, selection.is_some(), true), |state| {
-                let executing = state.automatic_edit.filter(owns_current);
+            .map_or((None, selection.is_some(), true), |state| {
+                let executing = state
+                    .automatic_edit
+                    .filter(|(owner, _)| owns_current(owner));
                 let recovery = state.pending.as_ref().is_some_and(|pending| {
                     pending.staged_save_owner().is_some_and(|owner| {
-                        executing != Some(owner)
+                        executing.is_none_or(|(current, _)| current != owner)
                             && !(owns_current(&owner)
                                 && selection.is_some_and(|id| {
                                     pending
@@ -4599,7 +4705,11 @@ impl ProxyRuntime {
                                 }))
                     })
                 });
-                (executing.is_some(), selection.is_some(), recovery)
+                (
+                    executing.map(|(_, scope)| scope),
+                    selection.is_some(),
+                    recovery,
+                )
             })
     }
 
@@ -6410,9 +6520,11 @@ impl ProxyRuntime {
     }
 
     fn is_automatic_edit_owner(&self, owner: StagedSaveOwner) -> bool {
-        self.runtime_config_apply
-            .lock()
-            .is_ok_and(|state| state.automatic_edit == Some(owner))
+        self.runtime_config_apply.lock().is_ok_and(|state| {
+            state
+                .automatic_edit
+                .is_some_and(|(current, _)| current == owner)
+        })
     }
 
     fn automatic_admission_owner(
@@ -9575,6 +9687,17 @@ pub(super) fn user_config_for_runtime_comparison(
 }
 
 const PROXY_LISTENER_PORT_FIELDS: [&str; 2] = ["mixedPort", "httpPort"];
+
+pub(super) fn with_listener_ports(config: &Value, ports: &Value) -> Option<Value> {
+    let mut candidate = config.clone();
+    for key in PROXY_LISTENER_PORT_FIELDS
+        .into_iter()
+        .chain(["controlPort"])
+    {
+        restore_value(candidate.as_object_mut()?, key, ports.get(key));
+    }
+    Some(candidate)
+}
 
 /// Preview of changed host/service controls, not mere TUN/cache presence.
 /// Core changes still use Kernel Plan; host DNS needs application-managed restart.

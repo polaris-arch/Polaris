@@ -1477,10 +1477,13 @@ async fn hot_config_edit_without_pairing_never_writes_or_publishes_the_candidate
     let edit = prepare_log_edit(&rt);
     let owner = StagedSaveOwner::capture(&rt, edit.revision);
     assert!(rt.runtime_config_apply.lock().unwrap().restart.is_some());
-    assert!(rt.hot_config_edit_blocker(&edit.previous, owner).is_none());
     assert!(matches!(
-        rt.hot_config_edit_blocker(&edit.previous, prior_owner),
-        Some(HotConfigEditOutcome::BlockedByPending),
+        rt.hot_config_edit_projection(&edit.previous, None, owner),
+        Ok(None)
+    ));
+    assert!(matches!(
+        rt.hot_config_edit_projection(&edit.previous, None, prior_owner),
+        Err(HotConfigEditOutcome::BlockedByPending),
     ));
     assert_ne!(edit.candidate, edit.previous);
     assert!(matches!(
@@ -1829,7 +1832,12 @@ fn hot_config_edit_pending_projection_does_not_consume_independent_or_failed_wor
         .commit_prepared_config_edit(
             &edit,
             || true,
-            |revision| executing.publish(StagedSaveOwner { revision, ..owner }),
+            |revision| {
+                executing.publish(
+                    StagedSaveOwner { revision, ..owner },
+                    AutomaticConfigEditScope::Full,
+                );
+            },
         )
         .unwrap()
         .unwrap();
@@ -1850,11 +1858,68 @@ fn hot_config_edit_pending_projection_does_not_consume_independent_or_failed_wor
         runtime: &rt,
         owner: None,
     };
-    executing.publish(StagedSaveOwner { revision, ..owner });
+    executing.publish(
+        StagedSaveOwner { revision, ..owner },
+        AutomaticConfigEditScope::Full,
+    );
     rt.config.save_full(&running).unwrap();
     rt.config.save_full(&edit.candidate).unwrap();
     assert!(rt.pending_changes().pending_apply);
     assert!(rt.staged_save_recovery_pending());
+    drop(executing);
+    rt.runtime_config_apply.lock().unwrap().pending = None;
+
+    let mut saved_ports = running.clone();
+    saved_ports["mixedPort"] = json!(40981);
+    rt.config.save_full(&saved_ports).unwrap();
+    let (_, edit) = rt
+        .config
+        .prepare_config_edit(|config| {
+            config["dnsServers"][0]["endpoint"]["host"] = json!("resolver.example.invalid");
+            crate::runtime::config::Decision::Write(())
+        })
+        .unwrap();
+    let edit = edit.unwrap();
+    let owner = StagedSaveOwner::capture(&rt, edit.revision);
+    let mut executing = AutomaticConfigEdit {
+        runtime: &rt,
+        owner: None,
+    };
+    let revision = rt
+        .config
+        .commit_prepared_config_edit(
+            &edit,
+            || true,
+            |revision| {
+                executing.publish(
+                    StagedSaveOwner { revision, ..owner },
+                    AutomaticConfigEditScope::DnsResources,
+                );
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let mut pending =
+        ts_pending_raw_fixture(&rt, with_listener_ports(&edit.candidate, &running).unwrap());
+    pending.desired = edit.candidate;
+    pending.saved_revision = Some(revision);
+    rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
+    let details = || serde_json::to_value(rt.pending_changes().config_changes).unwrap();
+    let active = rt.pending_changes();
+    assert!(active.pending_apply);
+    assert!(active.saved_settings_revert_token.is_none());
+    assert_eq!(details().as_array().unwrap().len(), 1);
+    assert_eq!(details()[0]["field"], "mixedPort");
+    assert!(!rt.staged_save_recovery_pending());
+
+    // An uncertain publication retains its transaction and protects both
+    // saved edits. A verified unapplied result releases the revert path.
+    drop(executing);
+    assert!(rt.staged_save_recovery_pending());
+    assert!(rt.pending_changes().saved_settings_revert_token.is_none());
+    rt.runtime_config_apply.lock().unwrap().pending = None;
+    assert!(rt.pending_changes().saved_settings_revert_token.is_some());
+    assert_eq!(details().as_array().unwrap().len(), 2);
 }
 
 #[test]
