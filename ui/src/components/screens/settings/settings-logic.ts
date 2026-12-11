@@ -554,7 +554,7 @@ export function progressResetsIntegrity(status: UpdateProgress['status']): boole
  * 前端按码取键。桌面更新卡与移动端更新页是同一批码的两个消费点 —— 各写一份的下场是措辞与
  * 兜底规则各自漂，而漂了**不会红**（两侧都只是「显示了一句话」）。
  *
- * 取不到对应文案时回落 `settings.update.downloadInterrupted`：i18next 在缺键时把**键本身**
+ * 取不到对应文案时使用该操作的兜底文案：i18next 在缺键时把**键本身**
  * 原样返回，直接显示出来就是一串开发者信息（元规则 #5）。判据是 `t(key) !== key`。
  *
  * `detail` 刻意**不进正文**：它是给日志/支持收据用的诊断数据（路径、期望/实际摘要），
@@ -564,18 +564,19 @@ export function appUpdateErrText(
   rawCode: string | null | undefined,
   _detail: string | null | undefined,
   t: (k: string) => string,
+  fallbackKey = 'settings.update.downloadInterrupted',
 ): string {
   // Clearing a local reminder is not a download/progress wire error.
   if (rawCode === 'portableReminderClearFailed') {
     const body = t('settings.update.portableReminderClearFailed');
     return body && body !== 'settings.update.portableReminderClearFailed'
       ? body
-      : t('settings.update.downloadInterrupted');
+      : t(fallbackKey);
   }
   const body = rawCode ? t(`settings.update.err.${rawCode}`) : '';
   return body && body !== `settings.update.err.${rawCode}`
     ? body
-    : t('settings.update.downloadInterrupted');
+    : t(fallbackKey);
 }
 
 /** 更新卡里由 `update:progress` 推动的三个态（`SettingsUpdate` 那个 7 态机的子集）。 */

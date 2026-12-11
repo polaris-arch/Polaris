@@ -472,7 +472,7 @@ pub mod key {
 
     // ── 检查更新结果（浮层 notice 行与原生通知共用）──
     /// 已是最新版本。
-    pub const TRAY_UP_TO_DATE: &str = "tray.upToDate";
+    pub const TRAY_NO_UPDATE_AVAILABLE: &str = "tray.noUpdateAvailable";
     /// 检查更新失败。
     pub const TRAY_UPDATE_CHECK_FAILED: &str = "tray.updateCheckFailed";
 

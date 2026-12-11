@@ -10,25 +10,40 @@ vi.mock('react', async (original) => ({
   },
   useRef: (initial: unknown) => { const i = h.ri++; return h.refs[i] ?? (h.refs[i] = { current: initial }); },
   useEffect: () => {},
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
 }));
 const translate = vi.hoisted(() => (key: string) => `translated:${key}`);
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }));
 vi.mock('@/i18n', () => ({ default: { t: translate } }));
 vi.mock('@/ipc/api-client', () => ({ updateApi: { check: vi.fn(), clearPortableHandoff: vi.fn(), skip: vi.fn() }, versionApi: {} }));
 vi.mock('../../dialogs/dialog-store', () => ({ useDialogStore: (selector: (s: unknown) => unknown) => selector({ open: vi.fn(), close: vi.fn() }) }));
-vi.mock('../../layout/app-update-banner', () => ({ markAppVersionSkipped: vi.fn() }));
+vi.mock('../../layout/app-update-banner', async (original) => {
+  const banner = await original<typeof import('../../layout/app-update-banner')>();
+  return { ...banner, markAppVersionSkipped: vi.fn(banner.markAppVersionSkipped) };
+});
 vi.mock('@/lib/error-handler', () => ({ toast: { error: vi.fn() } }));
 const { updateApi } = await import('@/ipc/api-client');
 const { toast } = await import('@/lib/error-handler');
 const { markAppVersionSkipped } = await import('../../layout/app-update-banner');
 const { useAppUpdate } = await import('./use-app-update');
-function render() { h.si = h.ri = 0; return useAppUpdate(false); }
+function render(includePrerelease = false) { h.si = h.ri = 0; return useAppUpdate(includePrerelease); }
 function manual() { render(); h.state[0] = 'manual'; h.state[9] = true; return render(); }
 beforeEach(() => { h.state = []; h.refs = []; vi.clearAllMocks(); });
 it('failed durable skip keeps the offered version actionable and only hides it after a successful retry', async () => {
-  render();
-  h.state[0] = 'available';
-  h.state[2] = { version: 'v1.2.3' };
+  vi.mocked(updateApi.check).mockResolvedValueOnce({
+    hasUpdate: true,
+    updateInfo: {
+      version: 'v1.2.3',
+      title: 'v1.2.3',
+      releaseNotes: '',
+      downloadUrl: 'https://example.test/update',
+      fileName: 'update.zip',
+      fileSize: 1,
+      publishedAt: '',
+      isPrerelease: false,
+    },
+  });
+  await render().checkUpdate();
   const api = render();
   vi.mocked(updateApi.skip).mockRejectedValueOnce(new Error('write failed'));
   await api.skipVersion();
@@ -49,6 +64,29 @@ it('failed durable skip keeps the offered version actionable and only hides it a
   expect(updateApi.skip).toHaveBeenNthCalledWith(2, 'v1.2.3');
   expect(markAppVersionSkipped).toHaveBeenCalledExactlyOnceWith('v1.2.3');
   expect(render().us).toBe('idle');
+  expect(render().noUpdate).toBe(true);
+  expect(render(true).noUpdate).toBe(false);
+});
+it('only shows a completed no-update check in the channel that was checked', async () => {
+  const stable = render();
+  expect(stable.us).toBe('idle');
+  expect(stable.noUpdate).toBe(false);
+  let finishCheck!: () => void;
+  vi.mocked(updateApi.check).mockImplementationOnce(() => new Promise((resolve) => {
+    finishCheck = () => resolve({ hasUpdate: false });
+  }));
+  const deferred = stable.checkUpdate();
+  expect(render(true).us).toBe('checking');
+  finishCheck();
+  await deferred;
+  expect(render(true).noUpdate).toBe(false);
+  expect(render().noUpdate).toBe(true);
+});
+it.each(['checkUpdate', 'reinstallCurrent'] as const)('%s uses a check failure message before downloading', async (action) => {
+  const api = render();
+  vi.mocked(updateApi.check).mockRejectedValueOnce(new Error('network down'));
+  await api[action]();
+  expect(render()).toMatchObject({ us: 'error', errMsg: 'translated:mobileSettings.update.checkFailedPlain' });
 });
 it.each([false, true])('ordinary check with network failure=%s does not dismiss unconfirmed handoff', async (failed) => {
   const api = manual();

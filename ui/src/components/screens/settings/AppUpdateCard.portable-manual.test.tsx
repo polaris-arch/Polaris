@@ -19,6 +19,7 @@ const PROGRAM_DIR = 'D:\\Tools\\Polaris';
 const view = vi.hoisted(() => ({
   i18n: null as unknown as { t: (key: string, options?: Record<string, unknown>) => string },
   us: 'manual' as string,
+  noUpdate: false,
   errMsg: '',
   installing: false,
   manualCompletionUnverified: false,
@@ -41,6 +42,7 @@ vi.mock('./use-app-update', () => ({
   useAppUpdate: () => ({
     appVersionInfo: null,
     us: view.us as AppUpdateState,
+    noUpdate: view.noUpdate,
     updateInfo: { version: 'v1.2.3', isPrerelease: view.isPrerelease, sha256: view.sha256 },
     progress: 0,
     receivedBytes: null,
@@ -93,6 +95,19 @@ describe('AppUpdateCard · 便携版手动覆盖卡', () => {
       renderToStaticMarkup(<AppUpdateCard config={{} as never} update={async () => undefined} />),
     );
   }
+
+  it.each(LOCALES)('%s: the version row shows a result only after a no-update check', (lng) => {
+    const t = instances.get(lng)!.t;
+    const result = t('settings.update.noUpdateAvailable');
+    expect(result).not.toBe('settings.update.noUpdateAvailable');
+    expect(render(lng, 'idle', '')).not.toContain(result);
+    view.noUpdate = true;
+    try {
+      expect(render(lng, 'idle', '')).toContain(result);
+    } finally {
+      view.noUpdate = false;
+    }
+  });
 
   it.each(LOCALES)('%s: digest-less release offers manual release page, never automatic download', (lng) => {
     const t = instances.get(lng)!.t;

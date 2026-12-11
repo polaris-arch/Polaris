@@ -1072,7 +1072,7 @@
       "appChannelDesc": "Stable considers only GitHub stable releases; Testing also includes alpha / beta / rc. Startup, tray and manual checks all follow this setting.",
       "appChannelStable": "Stable",
       "appChannelPrerelease": "Testing",
-      "upToDate": "Up to date",
+      "noUpdateAvailable": "No updates available on this channel",
       "foundNew": "New version available",
       "prereleaseTag": "Pre-Release",
       "prereleaseNote": "An alpha / beta / rc build that may contain unfixed issues. It is considered only when the Testing channel is selected.",

@@ -4,7 +4,7 @@
  * 进度事件会被广播到每个窗口，因而这里同时持有状态机、订阅清理与安装期的包快照；呈现层只消费
  * 返回的状态和动作，不再复制任何状态迁移或跨 await 的一致性约束。
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import i18n from '@/i18n';
@@ -17,7 +17,11 @@ import {
 } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
 import { useDialogStore } from '../../dialogs/dialog-store';
-import { markAppVersionSkipped } from '../../layout/app-update-banner';
+import {
+  markAppVersionSkipped,
+  skippedAppVersions,
+  subscribeAppVersionSkipped,
+} from '../../layout/app-update-banner';
 import {
   appDownloadIntegrity,
   appUpdateErrText,
@@ -68,6 +72,12 @@ export function useAppUpdate(includePrerelease: boolean) {
   const [clearingPortable, setClearingPortable] = useState(false);
   const [pendingPortable, setPendingPortable] = useState<VersionInfo['pendingPortableUpdate']>();
   const [manualInstallerOpened, setManualInstallerOpened] = useState(false);
+  const [checkedChannel, setCheckedChannel] = useState<boolean | null>(null);
+  const versionSkipped = useSyncExternalStore(
+    subscribeAppVersionSkipped,
+    () => updateInfo !== null && skippedAppVersions().has(updateInfo.version),
+    () => false,
+  );
 
   useEffect(() => {
     void versionApi
@@ -80,8 +90,8 @@ export function useAppUpdate(includePrerelease: boolean) {
   }, []);
 
   // Progress and install results outlive both the initiating render and its language.
-  function showUpdateError(code?: string | null, detail?: string | null) {
-    setMessage(() => (translate: TFunction) => updateErrText(code, detail, translate));
+  function showUpdateError(code?: string | null, detail?: string | null, fallbackKey?: string) {
+    setMessage(() => (translate: TFunction) => updateErrText(code, detail, translate, fallbackKey));
   }
 
   // 订阅 + 挂载期快照回读。顺序、竞态否决与「两条路共用同一个 reducer」都在 `wireUpdateProgress`
@@ -111,16 +121,20 @@ export function useAppUpdate(includePrerelease: boolean) {
     setDownloadIntegrity('unknown');
     try {
       const r = await updateApi.check({ includePrerelease });
+      if (r.error) throw new Error(r.error);
+      setCheckedChannel(includePrerelease);
       if (r.hasUpdate && r.updateInfo) {
         setUpdateInfo(r.updateInfo);
         setUs('available');
       } else {
+        setUpdateInfo(null);
         setUs('idle');
       }
     } catch (error) {
+      setUpdateInfo(null);
       setUs('error');
       console.error('[update] check failed:', error);
-      showUpdateError((error as { code?: string }).code);
+      showUpdateError((error as { code?: string }).code, undefined, 'mobileSettings.update.checkFailedPlain');
     }
   }
 
@@ -150,7 +164,9 @@ export function useAppUpdate(includePrerelease: boolean) {
     setDownloadIntegrity('unknown');
     try {
       const r = await updateApi.check({ includePrerelease, includeCurrent: true });
+      if (r.error) throw new Error(r.error);
       if (r.hasUpdate && r.updateInfo) {
+        setCheckedChannel(includePrerelease);
         setUpdateInfo(r.updateInfo);
         setUs('available');
       } else if (r.isCurrentVersion && r.updateInfo) {
@@ -162,9 +178,10 @@ export function useAppUpdate(includePrerelease: boolean) {
         setMessage(() => (translate: TFunction) => translate('settings.update.reinstallUnavailable'));
       }
     } catch (error) {
+      setUpdateInfo(null);
       setUs('error');
       console.error('[update] reinstall resolution failed:', error);
-      showUpdateError((error as { code?: string }).code);
+      showUpdateError((error as { code?: string }).code, undefined, 'mobileSettings.update.checkFailedPlain');
     }
   }
 
@@ -174,7 +191,6 @@ export function useAppUpdate(includePrerelease: boolean) {
     try {
       await updateApi.skip(version);
       markAppVersionSkipped(version);
-      setUs('idle');
     } catch (error) {
       console.error('[update] skip failed:', error);
       toast.error(i18n.t('mobileSettings.update.skipFailedPlain'));
@@ -283,18 +299,22 @@ export function useAppUpdate(includePrerelease: boolean) {
     }
   }
 
+  const currentChannelChecked = checkedChannel === includePrerelease;
+  const visibleState = us === 'available' && (!currentChannelChecked || versionSkipped) ? 'idle' : us;
+
   // 恢复上次手动交接的位置；同版本修复是否已覆盖无法自动证明，必须保留未确认语义。走的就是
   // 未确认的那次安装调用（后端此时只回告知、不碰代理），于是两个位置由同一条便携告知腿写到屏上，
   // 程序目录取的是此刻的真值。只在卡片空闲时接手（在途的下载 / 已下完的包优先），接手一次即止。
   useEffect(() => {
-    if (!pendingPortable || us !== 'idle') return;
+    if (!pendingPortable || visibleState !== 'idle') return;
     setPendingPortable(undefined);
     void installUpdate(false, { path: pendingPortable.archive, info: null, integrity: 'unknown', completionUnverified: pendingPortable.completionUnverified });
-  }, [pendingPortable, us]);
+  }, [pendingPortable, visibleState]);
 
   return {
     appVersionInfo,
-    us,
+    us: visibleState,
+    noUpdate: visibleState === 'idle' && currentChannelChecked,
     updateInfo,
     progress,
     receivedBytes,

@@ -1072,7 +1072,7 @@
       "appChannelDesc": "正式版只检查 GitHub 正式发布；测试版也纳入 alpha / beta / rc。启动、托盘与手动检查均遵循此设置",
       "appChannelStable": "正式版",
       "appChannelPrerelease": "测试版",
-      "upToDate": "已是最新",
+      "noUpdateAvailable": "当前渠道暂无可用更新",
       "foundNew": "发现新版本",
       "prereleaseTag": "预发布版",
       "prereleaseNote": "alpha / beta / rc 版本，可能存在未修复的问题。只有选择测试版通道时才会进入候选。",

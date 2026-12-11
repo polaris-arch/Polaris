@@ -87,6 +87,7 @@ import {
   SettingsRow,
 } from './SettingsChrome';
 import {
+  appUpdateCheckForChannel,
   appUpdateHint,
   checkAppUpdateViaIpc,
   readAppUpdateCheck,
@@ -190,16 +191,17 @@ function backendAlreadyReported(err: unknown): boolean {
 }
 
 /** 会话级检查快照。根页那行入口读的是同一份（`app-update-check.ts`）。 */
-export function useAppUpdateCheck(): AppUpdateCheckState {
-  return useSyncExternalStore(subscribeAppUpdateCheck, readAppUpdateCheck, readAppUpdateCheck);
+export function useAppUpdateCheck(config: MobileSettingsPageProps['config']): AppUpdateCheckState {
+  const check = useSyncExternalStore(subscribeAppUpdateCheck, readAppUpdateCheck, readAppUpdateCheck);
+  return appUpdateCheckForChannel(check, config);
 }
 
 /**
  * 提示行取文。折算住在 `app-update-check.ts`（纯函数、有单测），这里只把它翻成人话 ——
  * `undefined` 而不是空串：`SettingsRow` 按 `!== undefined` 决定那一行画不画，空串会多出一个空行。
  */
-function hintText(t: TFunction, state: AppUpdateCheckState): string | undefined {
-  const hint = appUpdateHint(state);
+function hintText(t: TFunction, state: AppUpdateCheckState, skipped: ReadonlySet<string>): string | undefined {
+  const hint = appUpdateHint(state, skipped);
   if (hint === null) return undefined;
   return hint.version === undefined ? t(hint.key) : t(hint.key, { version: hint.version });
 }
@@ -260,7 +262,7 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
   const isIOS = usesAppleAppUpdates();
   const [info, setInfo] = useState<VersionInfo | null>(null);
   const [ghCustom, setGhCustom] = useState(false);
-  const check = useAppUpdateCheck();
+  const check = useAppUpdateCheck(config);
 
   useEffect(() => {
     void versionApi
@@ -441,13 +443,13 @@ export function UpdatePage({ config, update, commit }: MobileSettingsPageProps):
           descDetails={t('mobileSettings.update.appDesc')}
           /* 下载腿在跑的时候由它说话（进度 / 已就绪 / 已交给系统安装器），否则让检查腿说。
              两件事不并排显示：它们描述的是同一条链路的不同阶段，同时说会互相打架
-             （「已是最新」＋「正在下载 40%」）。 */
+             （「当前渠道暂无可用更新」＋「正在下载 40%」）。 */
           hint={
             handedOff
               ? t('mobileSettings.update.handedOffNote')
               : progressView.hidden
                 ? t('settings.update.backgroundProgress')
-                : (downloadLine(t, dl) ?? hintText(t, check))
+                : (downloadLine(t, dl) ?? hintText(t, check, skipped))
           }
           problem={downloadProblem}
           control={

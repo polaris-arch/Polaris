@@ -9,7 +9,7 @@
     "fakeIpAutoEnabled": "FakeIP включён автоматически для режима TUN (рекомендуется). Отключить можно в «Настройки → DNS».",
     "noTestableNodes": "Нет узлов для теста",
     "checkingUpdate": "Проверка обновлений…",
-    "upToDate": "Актуально",
+    "noUpdateAvailable": "Пока нет",
     "updateCheckFailed": "Ошибка",
     "statusConnected": "Подключено",
     "statusProxyInactive": "Прокси не активен",

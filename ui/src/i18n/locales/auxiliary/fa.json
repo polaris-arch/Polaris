@@ -9,7 +9,7 @@
     "fakeIpAutoEnabled": "FakeIP برای حالت TUN به‌طور خودکار فعال شد (توصیه‌شده). می‌توانید آن را در «تنظیمات ← DNS» خاموش کنید.",
     "noTestableNodes": "گرهی برای تست نیست",
     "checkingUpdate": "در حال بررسی به‌روزرسانی…",
-    "upToDate": "به‌روز",
+    "noUpdateAvailable": "یافت نشد",
     "updateCheckFailed": "ناموفق",
     "statusConnected": "متصل",
     "statusProxyInactive": "پراکسی سیستم فعال نیست",

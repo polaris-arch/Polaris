@@ -44,6 +44,8 @@ export type AppUpdatePhase = 'idle' | 'checking' | 'done' | 'error';
 
 export interface AppUpdateCheckState {
   readonly phase: AppUpdatePhase;
+  /** Scope of the check. A channel switch must not inherit a result from another channel. */
+  readonly includePrerelease: boolean | null;
   /** `phase === 'done'` 时的结果；其余为 `null`。 */
   readonly snapshot: AppUpdateSnapshot | null;
   /**
@@ -57,7 +59,13 @@ export interface AppUpdateCheckState {
   readonly reason: string;
 }
 
-const IDLE: AppUpdateCheckState = { phase: 'idle', snapshot: null, target: null, reason: '' };
+const IDLE: AppUpdateCheckState = {
+  phase: 'idle',
+  includePrerelease: null,
+  snapshot: null,
+  target: null,
+  reason: '',
+};
 
 let state: AppUpdateCheckState = IDLE;
 const listeners = new Set<() => void>();
@@ -98,6 +106,16 @@ export function readAppUpdateCheck(): AppUpdateCheckState {
   return state;
 }
 
+export function appUpdateCheckForChannel(
+  check: AppUpdateCheckState,
+  config: Pick<UserConfig, 'appUpdateChannel'> | null,
+): AppUpdateCheckState {
+  // Keep the single in-flight check visible until it settles, even after a channel switch.
+  return check.phase === 'checking' || check.includePrerelease === appUpdateIncludePrerelease(config)
+    ? check
+    : IDLE;
+}
+
 /** 判据用：把会话态复位（模块态跨用例存活，不复位会让上一条用例的结果污染下一条）。 */
 export function resetAppUpdateCheck(): void {
   autoChecked = false;
@@ -119,7 +137,7 @@ export async function runAutoAppUpdateCheck(
 ): Promise<boolean> {
   if (autoChecked) return false;
   autoChecked = true;
-  await runAppUpdateCheck(check, config);
+  await runAppUpdateCheck(check, config, 'background');
   return true;
 }
 
@@ -222,36 +240,33 @@ export function reinstallTarget(
 export async function runAppUpdateCheck(
   check: AppUpdateChecker,
   config: Pick<UserConfig, 'appUpdateChannel'> | null,
+  source: 'manual' | 'background' = 'manual',
 ): Promise<void> {
   if (state.phase === 'checking') return;
-  publish({ phase: 'checking', snapshot: null, target: null, reason: '' });
+  const includePrerelease = appUpdateIncludePrerelease(config);
+  publish({ phase: 'checking', includePrerelease, snapshot: null, target: null, reason: '' });
   try {
-    const result = await check({
-      includePrerelease: appUpdateIncludePrerelease(config),
-    });
-    /* 后端把「查了但没查成」放在 `error` 字段里而不是抛 —— 折成 `done` 会把一次失败显示成
-       「已是最新」，那是本模块最不能犯的错（用户据此认为自己在最新版上）。 */
-    if (result.error) {
-      publish({ phase: 'error', snapshot: null, target: null, reason: result.error });
-      throw new Error(result.error);
+    const result = await check({ includePrerelease });
+    if (result.error) throw new Error(result.error);
+    if (!result.hasUpdate && source === 'background') {
+      publish(IDLE);
+      return;
     }
     publish({
       phase: 'done',
+      includePrerelease,
       snapshot: { hasUpdate: result.hasUpdate, version: result.updateInfo?.version ?? null },
-      /* `hasUpdate` 为假时**不留目标**：`includeCurrent` 那条支路（桌面「重新下载当前版本」）
-         也会带回一份清单，而这一屏没有那颗按钮 —— 留着它就等于给「已是最新」配一颗下载按钮。 */
       target: result.hasUpdate ? appUpdateDownloadTarget(result.updateInfo) : null,
       reason: '',
     });
   } catch (err) {
-    if (state.phase !== 'error') {
-      publish({
-        phase: 'error',
-        snapshot: null,
-        target: null,
-        reason: err instanceof Error ? err.message : '',
-      });
-    }
+    publish({
+      phase: 'error',
+      includePrerelease,
+      snapshot: null,
+      target: null,
+      reason: err instanceof Error ? err.message : '',
+    });
     throw err;
   }
 }
@@ -270,14 +285,15 @@ export interface AppUpdateHint {
  *  · `idle` / `checking` —— 不说。按钮自己已经在说「正在检查…」，再来一句是同一事实的第二份副本；
  *  · `done` 且有新版本 —— 说版本号（拿不到版本号就只说「发现新版本」：`hasUpdate:true` 却缺
  *    version 是后端契约破损，宁可少说也不显示一个空的 `v`，同桌面 `appUpdateBannerState` 的口径）；
- *  · `done` 且没有 —— 说「已是最新」；
- *  · `error` —— **不说**。失败那句由 `commit` 落成同一行下面的红字，两处各说一遍会得到
- *    「检查更新失败」＋「已是最新」这种自相矛盾的组合。
+ *  · `done` 且没有可用结果 —— 说「当前渠道暂无可用更新」；
+ *  · `error` —— **不说**。手动检查的错误由 `commit` 显示。
  */
-export function appUpdateHint(state: AppUpdateCheckState): AppUpdateHint | null {
+export function appUpdateHint(state: AppUpdateCheckState, skipped?: ReadonlySet<string>): AppUpdateHint | null {
   if (state.phase !== 'done' || state.snapshot === null) return null;
-  if (!state.snapshot.hasUpdate) return { key: 'settings.update.upToDate' };
   const version = state.snapshot.version;
+  if (!state.snapshot.hasUpdate || (version !== null && skipped?.has(version))) {
+    return { key: 'settings.update.noUpdateAvailable' };
+  }
   return version === null
     ? { key: 'settings.update.foundNew' }
     : { key: 'settings.update.bannerTitle', version };

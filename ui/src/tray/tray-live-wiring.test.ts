@@ -56,8 +56,7 @@ describe('A1：托盘缺的两项入口真实存在且真实接线', () => {
     expect(MENU).toContain('disabled={checking}');
   });
 
-  it('检查失败不得显示成「已是最新」（B5 反伪造）', () => {
-    // 结构判据：catch 分支必须写失败态，不能写 latest；渲染层再把两个稳定状态分别映射到 i18n 键。
+  it('检查失败与没有可用更新显示不同结果', () => {
     const start = MENU.indexOf('const checkUpdate');
     expect(start).toBeGreaterThan(-1);
     const body = MENU.slice(start, MENU.indexOf('\n  };', start));
@@ -65,8 +64,8 @@ describe('A1：托盘缺的两项入口真实存在且真实接线', () => {
     expect(catchIdx).toBeGreaterThan(-1);
     const catchBody = body.slice(catchIdx);
     expect(catchBody).toContain("setUpdateResult('failed')");
-    expect(catchBody, 'catch 腿里不得写成 latest').not.toContain("setUpdateResult('latest')");
-    expect(MENU).toMatch(/updateResult === 'latest'[\s\S]{0,120}t\('tray\.upToDate'\)/);
+    expect(catchBody).not.toContain("setUpdateResult('noUpdate')");
+    expect(MENU).toMatch(/updateResult === 'noUpdate'[\s\S]{0,120}t\('tray\.noUpdateAvailable'\)/);
     expect(MENU).toMatch(/:\s*t\('tray\.updateCheckFailed'\)/);
   });
 
@@ -74,7 +73,7 @@ describe('A1：托盘缺的两项入口真实存在且真实接线', () => {
     const start = MENU.indexOf('const checkUpdate');
     const body = MENU.slice(start, MENU.indexOf('\n  };', start));
     expect(body).not.toContain("setNotice(t('tray.checkingUpdate'))");
-    expect(body).not.toContain("setNotice(t('tray.upToDate'))");
+    expect(body).not.toContain("setNotice(t('tray.noUpdateAvailable'))");
     expect(body).not.toContain("setNotice(t('tray.updateCheckFailed'))");
     expect(MENU).toContain('className={`tray-update-result');
     expect(MENU).toContain("aria-label={checking ? t('tray.checkingUpdate') : undefined}");

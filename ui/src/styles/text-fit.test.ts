@@ -1539,7 +1539,7 @@ const TRAY_SLOT: Record<
   'tray.switchRequiresApply': 'NOTE',
   'tray.switchUnconfirmed': 'NOTE',
   // 检查结果不再占 tray-note 新行，而是检查更新按钮右侧的固定宽短徽标。
-  'tray.upToDate': 'BADGE',
+  'tray.noUpdateAvailable': 'BADGE',
   'tray.updateCheckFailed': 'BADGE',
   // W14 动作失败回执（`t(key, vars)` 插值形态）：量的是模板串；真实 detail 可变长，
   // NOTE 槽 6 行预算 + `tray_resize` 的 [80,720] 夹取共同兜住极端长错误串。

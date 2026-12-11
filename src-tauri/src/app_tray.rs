@@ -1434,7 +1434,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                     if r.data == Some(true) {
                         return; // 有更新 → 提醒窗自己就是反馈
                     }
-                    i18n::t(lang, i18n::key::TRAY_UP_TO_DATE)
+                    i18n::t(lang, i18n::key::TRAY_NO_UPDATE_AVAILABLE)
                 } else {
                     let why = r
                         .error

@@ -9,7 +9,7 @@
     "fakeIpAutoEnabled": "FakeIP was enabled automatically for TUN mode (recommended). You can turn it off in Settings → DNS.",
     "noTestableNodes": "No testable nodes",
     "checkingUpdate": "Checking for updates…",
-    "upToDate": "Up to date",
+    "noUpdateAvailable": "No updates",
     "updateCheckFailed": "Failed",
     "statusConnected": "Connected",
     "statusProxyInactive": "System proxy not in effect",

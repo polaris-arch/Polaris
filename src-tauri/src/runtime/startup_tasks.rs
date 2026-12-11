@@ -216,7 +216,7 @@ fn spawn_auto_check_update(app: AppHandle) {
         }
         let data = resp.data.unwrap_or(Value::Null);
         if data.get("hasUpdate").and_then(Value::as_bool) != Some(true) {
-            log::info!("当前已经是最新版本");
+            log::info!("自动检查应用更新：当前渠道暂无可用更新");
             return;
         }
         let Some(version) = data

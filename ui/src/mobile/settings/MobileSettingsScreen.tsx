@@ -105,6 +105,7 @@ import {
   type DeferredNotice,
 } from './write-feedback';
 import {
+  appUpdateCheckForChannel,
   appUpdateEntryVersion,
   checkAppUpdateViaIpc,
   readAppUpdateCheck,
@@ -368,7 +369,7 @@ function useAppUpdateEntry(config: UserConfig | null): string | null {
 
   return usesAppleAppUpdates()
     ? null
-    : appUpdateEntryVersion(check, skippedAppVersions(), dismissedAppVersions());
+    : appUpdateEntryVersion(appUpdateCheckForChannel(check, config), skippedAppVersions(), dismissedAppVersions());
 }
 
 /**

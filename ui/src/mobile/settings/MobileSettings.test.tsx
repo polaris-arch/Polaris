@@ -80,6 +80,7 @@ import {
   VPN_SETTINGS_OPEN,
 } from './system-settings-bridge';
 import {
+  appUpdateCheckForChannel,
   appUpdateEntryVersion,
   appUpdateHint,
   checkAppUpdateViaIpc,
@@ -2463,7 +2464,7 @@ describe('⑯ 行高 / 版本载荷（K5-05 / K5-RV07 的补门）', () => {
  * # 两条腿
  *
  *  ① 折算：`appUpdateHint` / `appUpdateEntryVersion` 四态逐支（纯函数，直接驱动）；
- *  ② 会话态：`runAppUpdateCheck` 真的把结果落进那份共享快照，失败不折成「已是最新」。
+ *  ② 会话态：`runAppUpdateCheck` 区分成功、无可用更新和检查失败。
  */
 describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）', () => {
   /** 记一次调用；`spy.calls` 就是「本组发出去的全部请求」。 */
@@ -2516,6 +2517,7 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
   it('自检：会话态复位得掉（模块态跨用例存活，不复位会让下面互相污染）', () => {
     expect(readAppUpdateCheck()).toEqual({
       phase: 'idle',
+      includePrerelease: null,
       snapshot: null,
       target: null,
       reason: '',
@@ -2533,27 +2535,33 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     });
   });
 
-  it('没有新版本 ⇒ 说「已是最新」，且根页那一行**不**画', async () => {
+  it('只有手动检查的当前渠道会显示暂无更新，根页保持静默', async () => {
+    const stable = { appUpdateChannel: 'stable' } as const;
+    const prerelease = { appUpdateChannel: 'prerelease' } as const;
     const spy = fakeChecker({ hasUpdate: false });
-    await runAppUpdateCheck(spy.fn, CONFIG);
-    expect(appUpdateHint(readAppUpdateCheck())).toEqual({ key: 'settings.update.upToDate' });
+    await runAutoAppUpdateCheck(spy.fn, stable);
+    expect(appUpdateHint(readAppUpdateCheck())).toBeNull();
+    await runAppUpdateCheck(spy.fn, stable);
+    const checked = readAppUpdateCheck();
+    expect(appUpdateHint(appUpdateCheckForChannel(checked, stable))).toEqual({
+      key: 'settings.update.noUpdateAvailable',
+    });
+    expect(appUpdateHint(appUpdateCheckForChannel(checked, prerelease))).toBeNull();
     expect(appUpdateEntryVersion(readAppUpdateCheck(), new Set(), new Set())).toBeNull();
   });
 
-  it('🔴 查失败 ⇒ 绝不折成「已是最新」（用户会据此认为自己在最新版上）', async () => {
+  it('检查失败保留失败态，不显示无更新或发现新版本', async () => {
     const spy = fakeChecker(new Error('network down'));
     await expect(runAppUpdateCheck(spy.fn, CONFIG)).rejects.toThrow('network down');
     expect(readAppUpdateCheck().phase).toBe('error');
-    expect(appUpdateHint(readAppUpdateCheck()), '失败被说成了「已是最新」或「发现新版本」').toBeNull();
+    expect(appUpdateHint(readAppUpdateCheck())).toBeNull();
     expect(appUpdateEntryVersion(readAppUpdateCheck(), new Set(), new Set())).toBeNull();
   });
 
   it('🔴 后端把失败放在 `error` 字段里（不抛）时同样算失败', async () => {
     const spy = fakeChecker({ hasUpdate: false, error: 'rate limited' });
     await expect(runAppUpdateCheck(spy.fn, CONFIG)).rejects.toThrow('rate limited');
-    expect(readAppUpdateCheck().phase, '`error` 字段被无视了 ⇒ 一次失败显示成「已是最新」').toBe(
-      'error',
-    );
+    expect(readAppUpdateCheck().phase).toBe('error');
   });
 
   it('`hasUpdate:true` 却缺版本号（后端契约破损）⇒ 只说「发现新版本」，根页那一行不画', async () => {
@@ -2637,10 +2645,10 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     expect(releaseButtons(markup), '查到了新版本却没有「打开发布页」的出口').toBe(1);
     expect(markup).toContain('9.9.9');
 
-    // 反向对照：查到「已是最新」时那颗按钮又收回去（证明上面那个 1 不是恒 1）。
+    // 没有可用更新时发布页按钮收回。
     resetAppUpdateCheck();
     await runAppUpdateCheck(fakeChecker({ hasUpdate: false }).fn, CONFIG);
-    expect(releaseButtons(render(pageOf('update'))), '已是最新却还画着发布页按钮').toBe(0);
+    expect(releaseButtons(render(pageOf('update')))).toBe(0);
   });
 
   it('🔴 发布页地址与关于页那条逐字相同（两处各写一份，迁仓时一处改了另一处不改 = 404）', () => {
@@ -2678,6 +2686,8 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     const after = render(pageOf('update'));
     expect(buttonsLabelled(after, skip), '跳过之后那颗按钮还在').toBe(0);
     expect(buttonsLabelled(after, release), '跳过之后还在推「打开发布页」').toBe(0);
+    expect(after).toContain(copy('settings.update.noUpdateAvailable'));
+    expect(after).not.toContain(version);
   });
 
   it('🔴 更新通道那一行画出来了（此前它配置里在、界面上看不见）', () => {
@@ -2711,6 +2721,7 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     // 根页那一行的折算**不看**它：那一行回答的是「有没有新版本」，不是「下不下得了」。
     const state = {
       phase: 'done' as const,
+      includePrerelease: false,
       snapshot: { hasUpdate: true, version },
       target: null,
       reason: '',

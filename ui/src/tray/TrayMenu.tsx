@@ -195,7 +195,7 @@ export default function TrayMenu() {
   // 「前后端均无 busy/single-flight」）。后端另有进程级单飞闸（commands/speedtest.rs）兜跨窗口并发。
   const [testing, setTesting] = useState(false);
   // 浮层内的一次性提示行（浮层无 toast 层、无 dialog 层 —— 这是它唯一的可回显表面）。
-  // 用于：测速集为空、检查更新的"已是最新/失败"、切 TUN 自动开 FakeIP 的告知。
+  // 用于：测速集为空、切 TUN 自动开 FakeIP 等动作的告知。
   const [notice, setNotice] = useState('');
   const modeIntent = useRef(0);
   const takeoverIntent = useRef(0);
@@ -203,7 +203,7 @@ export default function TrayMenu() {
   const [checking, setChecking] = useState(false);
   // 检查结果属于「检查更新」这一行自身，不进上方 tray-note：提示条会改变自然高，受平台高度上限
   // 夹取后把底部的轻量模式/退出挤进滚动区。结果徽标保留在同一按钮里，长标签在按钮内换行。
-  const [updateResult, setUpdateResult] = useState<'latest' | 'failed' | null>(null);
+  const [updateResult, setUpdateResult] = useState<'noUpdate' | 'failed' | null>(null);
   // 浮层语言（A3）：`labels.ts` 的模块状态**可变**，但改了不会自己触发 React 重渲染 →
   // 用一个 state 作渲染依赖，`refreshTrayLang()` 之后 setState 一次，`t()` 在那次渲染里就取到新语言。
   const [lang, setLang] = useState(trayLang);
@@ -736,8 +736,7 @@ export default function TrayMenu() {
    * 查到的不一样」；且弹窗要的 `currentVersion` 真值在主进程手里（`app.package_info()`），放前端拼
    * 只会多一条可能与启动期自动检查读出不同值的路径。返回 true = 已弹提醒窗。
    *
-   * 无更新 / 失败 → notice 行如实说（上游 在这里弹 dialog；浮层没有 dialog 层，notice 是等价表面）。
-   * **绝不把失败显示成"已是最新"**（后端也不会：`update_check` 的失败语义是 `success:false`）。 */
+   * 暂无可用更新或检查失败时，在检查按钮内显示对应的结果徽标。 */
   const checkUpdate = async () => {
     const life = trayLifecycle.current, operation = interactionEpoch.current;
     const current = () => mounted.current && interactionActive.current && life === trayLifecycle.current && operation === interactionEpoch.current;
@@ -751,7 +750,7 @@ export default function TrayMenu() {
         hide(); // 提醒窗已弹出，浮层让位
         return;
       }
-      setUpdateResult('latest');
+      setUpdateResult('noUpdate');
     } catch {
       if (current()) setUpdateResult('failed');
     } finally {
@@ -1118,11 +1117,11 @@ export default function TrayMenu() {
               </span>
               {!checking && updateResult && (
                 <span
-                  className={`tray-update-result ${updateResult === 'latest' ? 'ok' : 'err'}`}
+                  className={`tray-update-result ${updateResult === 'noUpdate' ? 'ok' : 'err'}`}
                   aria-live="polite"
                 >
-                  {updateResult === 'latest'
-                    ? t('tray.upToDate')
+                  {updateResult === 'noUpdate'
+                    ? t('tray.noUpdateAvailable')
                     : t('tray.updateCheckFailed')}
                 </span>
               )}

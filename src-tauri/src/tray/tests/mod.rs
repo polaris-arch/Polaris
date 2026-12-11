@@ -451,7 +451,7 @@ fn update_result_labels_are_localized_and_distinguishable() {
     for lang in crate::i18n::SUPPORTED {
         for key in [
             k::NATIVE_UPDATE_NOTIFY_TITLE,
-            k::TRAY_UP_TO_DATE,
+            k::TRAY_NO_UPDATE_AVAILABLE,
             k::TRAY_UPDATE_CHECK_FAILED,
             k::NATIVE_UNKNOWN_ERROR,
             k::NATIVE_UPDATE_INFO_INCOMPLETE,
@@ -461,9 +461,8 @@ fn update_result_labels_are_localized_and_distinguishable() {
             assert!(!s.trim().is_empty(), "{lang:?} 的 {key} 是空串");
             assert_ne!(s, key, "{lang:?} 的 {key} 回落成了键名 = 那一格漏译");
         }
-        // B5 反伪造：失败绝不能显示成「已是最新」。
         assert_ne!(
-            t(lang, k::TRAY_UP_TO_DATE),
+            t(lang, k::TRAY_NO_UPDATE_AVAILABLE),
             t(lang, k::TRAY_UPDATE_CHECK_FAILED)
         );
     }

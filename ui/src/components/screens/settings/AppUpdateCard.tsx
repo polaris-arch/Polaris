@@ -38,6 +38,7 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
   const {
     appVersionInfo,
     us,
+    noUpdate,
     updateInfo,
     progress,
     receivedBytes,
@@ -79,13 +80,13 @@ export default function AppUpdateCard({ config, update }: AppUpdateCardProps) {
       {us === 'idle' && (
         <div className="us-state" data-us="idle">
           <div className="core-ver">
-            <Dot variant="ok" />
+            <Dot />
             <div style={{ flex: 1 }}>
               <b>Polaris</b>{' '}
               <span className="cv-tag">
                 {appVersionInfo?.appVersion ? `v${appVersionInfo.appVersion}` : '—'}
               </span>
-              <CardSub>{t('settings.update.upToDate')}</CardSub>
+              {noUpdate && <CardSub>{t('settings.update.noUpdateAvailable')}</CardSub>}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <Button
