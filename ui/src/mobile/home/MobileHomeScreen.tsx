@@ -954,7 +954,9 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       const subject = ruleSubject;
       const state = useAppStore.getState();
       if (subject === null || state.privacyMode || isObservedIosVpn(state.proxyStatus)) return;
-      const savedRules = state.config?.trafficRules?.filter((rule) => rule.id === target.ruleId);
+      // Saved rules may have changed since the picker rendered its staged targets.
+      const latestSavedConfig = useAppStore.getState().config;
+      const savedRules = latestSavedConfig?.trafficRules?.filter((rule) => rule.id === target.ruleId);
       if (savedRules && knownAppendContents(savedRules, subject).has(appendConditionKey(target))) return;
       const session = ruleSession.current;
       if (pendingRuleSession.current !== null) return;

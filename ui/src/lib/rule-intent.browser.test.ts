@@ -75,7 +75,11 @@ if (mode === 'home' && params.has('append-removal')) {
   test.submitCount = 0;
   const submit = useStagedConfigStore.getState().submit;
   useStagedConfigStore.setState({submit: (...args) => { test.submitCount += 1; return submit(...args); }});
-  test.attemptAppend = () => test.append(ruleAppendTargets([draft], subject)[0]);
+  test.attemptAppendWithReadback = () => {
+    const append = test.append;
+    test.withDiskRules(true);
+    append(ruleAppendTargets([draft], subject)[0]);
+  };
   api.stats.onConnectionsDetail = listener => {
     test.emitHost = () => listener({reset:true,generation:1,sequence:1,connections:[{
       id:'connection',chains:['node'],rule:'MATCH',metadata:{host:subject.value},upload:100,download:200,
@@ -266,8 +270,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
         await page.evaluate('window.__n1.stageRemoval()');
         await pending.waitFor();
         expect(await add.count()).toBe(0);
-        await page.evaluate('window.__n1.attemptAppend()');
+        await page.evaluate('window.__n1.withDiskRules(false)');
+        await add.waitFor();
+        await page.evaluate('window.__n1.attemptAppendWithReadback()');
         expect(await page.evaluate('window.__n1.submitCount')).toBe(0);
+        await pending.waitFor();
 
         await page.evaluate('window.__n1.undoRemoval()');
         await target.and(dialog.locator('[data-rule-result="added"]')).waitFor();
