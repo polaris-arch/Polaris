@@ -1,6 +1,6 @@
 //! Private host recipes and typed results. Physical snapshots and owner markers
 //! stay inside the retained App owner; IPC receives digest-only previews.
-use super::super::ProxyRuntime;
+use super::super::{code, ProxyRuntime};
 use super::{identity_equal, RuntimeApplyResult};
 use polaris_config_engine::builder::helpers::MIXED_INBOUND_TAG;
 use polaris_config_engine::builder::GenerateConfigDeps;
@@ -354,6 +354,18 @@ impl RuntimeHostState {
             || !self.dns_retiring.is_empty()
             || self.dns_owner.as_ref().is_some_and(|owner| {
                 owner.cleanup_pending || owner.restored && owner.policy_required
+            })
+    }
+
+    fn dns_reconcile_pending(&self, generation: u64) -> bool {
+        self.dns_pending()
+            || self.current.as_ref().is_some_and(|current| {
+                current.execution.generation == generation
+                    && current.receipt.as_ref().is_some_and(|receipt| {
+                        receipt.effects.iter().any(|effect| {
+                            effect.preview.kind == HostEffectKind::Dns && !effect_accepted(effect)
+                        })
+                    })
             })
     }
 
@@ -732,18 +744,7 @@ impl ProxyRuntime {
         }
         self.runtime_config_apply
             .lock()
-            .map(|state| {
-                state.host.dns_pending()
-                    || state.host.current.as_ref().is_some_and(|current| {
-                        current.execution.generation == generation
-                            && current.receipt.as_ref().is_some_and(|receipt| {
-                                receipt.effects.iter().any(|effect| {
-                                    effect.preview.kind == HostEffectKind::Dns
-                                        && !effect_accepted(effect)
-                                })
-                            })
-                    })
-            })
+            .map(|state| state.host.dns_reconcile_pending(generation))
             .unwrap_or(true)
     }
 
@@ -849,6 +850,9 @@ impl ProxyRuntime {
                 state.host.accepted_dns_takeover = Some(true);
                 if let Some(config) = state.host.accepted_config.as_mut() {
                     merge_accepted_host_kind(config, &running, HostEffectKind::Dns);
+                }
+                if !state.host.dns_reconcile_pending(generation) {
+                    self.clear_nonfatal_error_if(code::SYSTEM_DNS_TAKEOVER_FAILED);
                 }
             }
         });

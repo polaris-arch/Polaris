@@ -824,6 +824,7 @@ fn actual_dns_reconcile_resolves_only_its_own_unreadable_write() {
     assert_eq!(reconciled.outcome, TakeoverOutcome::Applied);
     let own_readback = controller.checked_owned_receipt().unwrap().unwrap();
     assert_eq!(own_readback.operation_id, execution.execution_id);
+    runtime.set_nonfatal_error("DNS read-back failed", code::SYSTEM_DNS_TAKEOVER_FAILED);
     let mut foreign = own_readback.clone();
     foreign.operation_id = "foreign-readback".into();
     foreign.marker_id = Some(foreign.operation_id.clone());
@@ -835,6 +836,10 @@ fn actual_dns_reconcile_resolves_only_its_own_unreadable_write() {
         .host
         .dns_unknown_owner
         .is_some());
+    assert_eq!(
+        runtime.status().error_code.as_deref(),
+        Some(code::SYSTEM_DNS_TAKEOVER_FAILED)
+    );
     runtime.record_runtime_dns_reconcile_result(
         execution.generation,
         execution.intent,
@@ -901,6 +906,19 @@ fn unreadable_dns_owner_eviction_and_foreign_marker_are_never_washed_by_restore(
             .fail_marker_reads
             .store(false, std::sync::atomic::Ordering::SeqCst);
         let owner = controller.exact_marker_operation_id().unwrap();
+        let reconciled = controller.reconcile_dns_checked().unwrap();
+        runtime.set_nonfatal_error("DNS cleanup pending", code::SYSTEM_DNS_TAKEOVER_FAILED);
+        runtime.record_runtime_dns_reconcile_result(
+            execution.generation,
+            execution.intent,
+            reconciled,
+        );
+        assert_eq!(runtime.accepted_host_dns_takeover(), Some(true));
+        assert!(runtime.host_effect_pending());
+        assert_eq!(
+            runtime.status().error_code.as_deref(),
+            Some(code::SYSTEM_DNS_TAKEOVER_FAILED)
+        );
         controller.restore_dns();
         assert!(!controller.has_marker());
         assert_eq!(values.lock().unwrap()["A"], vec!["192.168.1.1"]);
@@ -1193,6 +1211,7 @@ fn proxy_only_success_does_not_clear_dns_reconcile_debt_or_borrow_its_scope() {
         .insert("A".into(), vec!["9.9.9.9".into()]);
     let failed = controller.reconcile_dns_checked().unwrap();
     assert_eq!(failed.outcome, TakeoverOutcome::RecoveryPending);
+    runtime.set_nonfatal_error("DNS reconcile pending", code::SYSTEM_DNS_TAKEOVER_FAILED);
     runtime.record_runtime_dns_reconcile_result(execution.generation, execution.intent, failed);
     assert!(runtime.host_effect_pending());
     assert!(runtime.runtime_dns_effect_retry_required(execution.generation, execution.intent));
@@ -1236,6 +1255,10 @@ fn proxy_only_success_does_not_clear_dns_reconcile_debt_or_borrow_its_scope() {
         controller.reconcile_dns_checked().unwrap(),
     );
     assert!(!runtime.host_effect_pending());
+    let status = runtime.status();
+    assert!(status.running);
+    assert_eq!(status.error_code, None);
+    assert_eq!(status.error, None);
     assert_eq!(
         runtime.current_config_snapshot().unwrap(),
         execution.desired
@@ -1254,12 +1277,17 @@ fn stale_reconcile_and_foreign_restore_cannot_clear_or_rebind_current_dns_owner(
         .lock()
         .unwrap()
         .insert("A".into(), vec!["9.9.9.9".into()]);
+    runtime.set_nonfatal_error("DNS reconcile pending", code::SYSTEM_DNS_TAKEOVER_FAILED);
     runtime.record_runtime_dns_reconcile_result(
         execution.generation,
         execution.intent,
         controller.reconcile_dns_checked().unwrap(),
     );
     assert!(runtime.host_effect_pending());
+    assert_eq!(
+        runtime.status().error_code.as_deref(),
+        Some(code::SYSTEM_DNS_TAKEOVER_FAILED)
+    );
     runtime.record_runtime_dns_restore_result("foreign", true);
     assert!(runtime.host_effect_pending());
     runtime.register_selector_intent();
@@ -1273,13 +1301,21 @@ fn stale_reconcile_and_foreign_restore_cannot_clear_or_rebind_current_dns_owner(
         controller.reconcile_dns_checked().unwrap(),
     );
     assert!(runtime.host_effect_pending());
+    assert_eq!(
+        runtime.status().error_code.as_deref(),
+        Some(code::SYSTEM_DNS_TAKEOVER_FAILED)
+    );
     let intent = runtime.selector_reconcile.intent_generation();
+    runtime.set_nonfatal_error("Exit mismatch", code::EXIT_MISMATCH);
     runtime.record_runtime_dns_reconcile_result(
         execution.generation,
         intent,
         controller.reconcile_dns_checked().unwrap(),
     );
     assert!(!runtime.host_effect_pending());
+    let status = runtime.status();
+    assert_eq!(status.error_code.as_deref(), Some(code::EXIT_MISMATCH));
+    assert_eq!(status.error.as_deref(), Some("Exit mismatch"));
     assert_eq!(
         runtime
             .runtime_config_apply
