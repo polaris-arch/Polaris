@@ -9002,6 +9002,20 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             "192.0.2.42",
         ),
         (
+            "fakeIpFilter",
+            json!(false),
+            "disable-fakeip-exceptions",
+            added_exception,
+            "192.0.2.42",
+        ),
+        (
+            "fakeIpFilter",
+            json!(true),
+            "enable-fakeip-exceptions",
+            added_exception,
+            "192.0.2.41",
+        ),
+        (
             "dnsServers",
             changed_servers,
             "edit-server",

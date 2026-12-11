@@ -3954,6 +3954,7 @@ impl ProxyRuntime {
             "dnsServerGroups",
             "dnsRules",
             "dnsRuleOrder",
+            "fakeIpFilter",
             "fakeIpFilterList",
         ];
         let before_fields = before.as_object()?;
