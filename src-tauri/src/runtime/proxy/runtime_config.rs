@@ -2191,7 +2191,7 @@ struct AutomaticConfigEdit<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum AutomaticConfigEditScope {
     Full,
-    DnsResources,
+    Dns,
 }
 
 impl AutomaticConfigEdit<'_> {
@@ -3949,7 +3949,7 @@ impl ProxyRuntime {
         ) {
             return None;
         }
-        let dns_fields = ["dnsServers", "dnsServerGroups"];
+        let dns_fields = ["dnsServers", "dnsServerGroups", "dnsRules", "dnsRuleOrder"];
         let before_fields = before.as_object()?;
         let after_fields = after.as_object()?;
         if !dns_fields
@@ -4360,7 +4360,7 @@ impl ProxyRuntime {
             owner: None,
         };
         let edit_scope = if scoped_dns.is_some() {
-            AutomaticConfigEditScope::DnsResources
+            AutomaticConfigEditScope::Dns
         } else {
             AutomaticConfigEditScope::Full
         };
@@ -4580,7 +4580,7 @@ impl ProxyRuntime {
         }
     }
 
-    /// Ordinary DNS resources can publish over saved listener changes. The
+    /// Ordinary DNS resource and rule edits can publish over saved listener changes. The
     /// returned projection retains R for the saved CAS and changes only DNS in R.
     fn hot_config_edit_projection(
         &self,

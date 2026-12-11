@@ -610,7 +610,7 @@ impl ProxyRuntime {
             });
         }
         let non_node_pending = match executing_scope {
-            Some(AutomaticConfigEditScope::DnsResources) => applied
+            Some(AutomaticConfigEditScope::Dns) => applied
                 .as_ref()
                 .and_then(|running| {
                     // The automatic edit owns DNS only. Keep the older listener

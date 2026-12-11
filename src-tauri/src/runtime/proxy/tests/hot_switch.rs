@@ -8778,12 +8778,21 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
                 "id":"resource-dns", "type":"domain", "values":["resource-dns.example.invalid"],
                 "action":"direct", "enabled":true,
                 "effects":{"dns":{"action":{"type":"group", "groupId":"hosts-group"}}}
+            }, {
+                "id":"condition-dns", "type":"domain", "values":["unused.example.invalid"],
+                "action":"direct", "enabled":true,
+                "effects":{"dns":{"action":{"type":"predefined", "answer":[
+                    "restore-dns.example.invalid. 0 IN A 192.0.2.23"
+                ]}}}
             }],
-            "dnsRuleOrder": ["restore-dns", "resource-dns"],
+            "dnsRuleOrder": ["condition-dns", "restore-dns", "resource-dns"],
         })
     };
     let mixed = free_port();
     let next_mixed = free_port();
+    let (outbound_port, _, serve) = controlled_socks_http_listener("original-route".into()).await;
+    let mut servers = tokio::task::JoinSet::new();
+    servers.spawn(serve);
     let mut initial = polaris_store::default_config();
     initial["proxyModeType"] = json!("manual");
     initial["proxyMode"] = json!("smart");
@@ -8791,6 +8800,16 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     initial["controlPort"] = json!(free_port());
     initial["clashApiSecret"] = json!(FIXTURE_MANAGEMENT_SECRET);
     initial["singboxDashboard"] = json!(false);
+    initial["servers"] = json!([{
+        "id":"loopback", "name":"Loopback", "protocol":"socks",
+        "address":"127.0.0.1", "port":outbound_port
+    }]);
+    initial["selectedServerId"] = json!("loopback");
+    initial["trafficRules"] = json!([
+        {"id":"route-a", "type":"ipCidr", "values":["192.0.2.1/32"], "action":"proxy", "enabled":true},
+        {"id":"route-b", "type":"ipCidr", "values":["192.0.2.1/32"], "action":"block", "enabled":true}
+    ]);
+    initial["routeRuleOrder"] = json!(["route-a", "route-b"]);
     initial["dnsRules"] = dns_policy(21)["dnsRules"].clone();
     initial["dnsRuleOrder"] = dns_policy(21)["dnsRuleOrder"].clone();
     let hosts = |id, address| {
@@ -8826,6 +8845,8 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let resource_answer = || lookup("resource-dns.example.invalid");
     assert_eq!(dns_answer().await, ["192.0.2.21"]);
     assert_eq!(resource_answer().await, ["192.0.2.31"]);
+    let mut held = controlled_connect(mixed, "192.0.2.1").await;
+    let flow_owner = controlled_stream_echo(&mut held, "before-dns-edits").await;
 
     let mut pending = running.clone();
     pending["mixedPort"] = json!(next_mixed);
@@ -8843,12 +8864,12 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         .unwrap() = hosts("hosts-a", "192.0.2.32");
     let mut changed_groups = pending["dnsServerGroups"].clone();
     changed_groups[0]["members"] = json!(["hosts-b"]);
-    let prepare = |key: &str, value: Value, also_log| {
+    let prepare = |key: &str, value: Value, additional: Option<(&str, Value)>| {
         rt.config
             .prepare_config_edit(|candidate| {
                 candidate[key] = value;
-                if also_log {
-                    candidate["logLevel"] = json!("debug");
+                if let Some((key, value)) = additional {
+                    candidate[key] = value;
                 }
                 Decision::Write(())
             })
@@ -8856,33 +8877,95 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             .1
             .unwrap()
     };
-    let mixed_edit = prepare("dnsServers", changed_servers.clone(), true);
+    let mixed_edit = prepare(
+        "dnsServers",
+        changed_servers.clone(),
+        Some(("logLevel", json!("debug"))),
+    );
     assert!(matches!(
         rt.apply_hot_config_edit(&mixed_edit).await.unwrap(),
         HotConfigEditOutcome::BlockedByPending
     ));
     assert_eq!(rt.config.saved_revision(), mixed_edit.revision);
 
-    for (key, value, expected) in [
-        ("dnsServers", changed_servers, "192.0.2.32"),
-        ("dnsServerGroups", changed_groups, "192.0.2.33"),
+    let mut edited_rules = running["dnsRules"].clone();
+    let condition = edited_rules
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|rule| rule["id"] == "condition-dns")
+        .unwrap();
+    condition["values"] = json!(["restore-dns.example.invalid"]);
+    let mixed_edit = prepare(
+        "dnsRules",
+        edited_rules.clone(),
+        Some(("routeRuleOrder", json!(["route-b", "route-a"]))),
+    );
+    assert!(matches!(
+        rt.apply_hot_config_edit(&mixed_edit).await.unwrap(),
+        HotConfigEditOutcome::BlockedByPending
+    ));
+    assert_eq!(rt.config.saved_revision(), mixed_edit.revision);
+    assert_eq!(dns_answer().await, ["192.0.2.21"]);
+
+    for (key, value, phase, name, expected) in [
+        (
+            "dnsServers",
+            changed_servers,
+            "edit-server",
+            "resource-dns.example.invalid",
+            "192.0.2.32",
+        ),
+        (
+            "dnsServerGroups",
+            changed_groups,
+            "edit-group",
+            "resource-dns.example.invalid",
+            "192.0.2.33",
+        ),
+        (
+            "dnsRules",
+            edited_rules,
+            "edit-condition",
+            "restore-dns.example.invalid",
+            "192.0.2.23",
+        ),
+        (
+            "dnsRuleOrder",
+            json!(["restore-dns", "resource-dns", "condition-dns"]),
+            "move-to-bottom",
+            "restore-dns.example.invalid",
+            "192.0.2.21",
+        ),
+        (
+            "dnsRuleOrder",
+            json!(["condition-dns", "restore-dns", "resource-dns"]),
+            "move-to-top",
+            "restore-dns.example.invalid",
+            "192.0.2.23",
+        ),
     ] {
-        let edit = prepare(key, value, false);
-        let HotConfigEditOutcome::Saved {
-            runtime_apply: Some(receipt),
-            ..
-        } = rt.apply_hot_config_edit(&edit).await.unwrap()
-        else {
-            panic!("ordinary {key} edit must save and hot apply over a saved port change");
+        let edit = prepare(key, value, None);
+        let receipt = match rt.apply_hot_config_edit(&edit).await.unwrap() {
+            HotConfigEditOutcome::Saved {
+                runtime_apply: Some(receipt),
+                ..
+            } => receipt,
+            HotConfigEditOutcome::BlockedByPending => {
+                panic!("{phase} was blocked by the pending port change")
+            }
+            _ => panic!("{phase} must hot apply over a pending port change"),
         };
         assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+        assert_eq!(receipt.runtime_generation, Some(generation));
         assert_eq!(rt.config.current().unwrap(), edit.candidate);
-        let mut expected_runtime = edit.candidate;
-        expected_runtime["mixedPort"] = json!(mixed);
-        assert_eq!(rt.current_config_snapshot(), Some(expected_runtime));
-        assert_eq!(resource_answer().await, [expected]);
+        let mut live = edit.candidate;
+        live["mixedPort"] = json!(mixed);
+        assert_eq!(rt.current_config_snapshot(), Some(live));
+        assert_eq!(lookup(name).await, [expected]);
         assert_eq!(rt.status().pid, started.pid);
         assert_eq!(rt.core_generation(), generation);
+        assert_eq!(controlled_stream_echo(&mut held, phase).await, flow_owner);
         assert!(rt.pending_changes().pending_apply);
     }
     assert!(!rt.revert_saved_proxy_settings(&old_revert, |_| {}).await);
@@ -8896,6 +8979,22 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         rt.apply_pending_transaction(None).await.status,
         "impactConfirmationRequired"
     );
+
+    let before_revert = rt.current_config_snapshot().unwrap();
+    let port_revert = rt.pending_changes().saved_settings_revert_token.unwrap();
+    assert!(rt.revert_saved_proxy_settings(&port_revert, |_| {}).await);
+    assert_eq!(rt.config.current().unwrap(), before_revert);
+    assert_eq!(rt.current_config_snapshot(), Some(before_revert.clone()));
+    assert!(!rt.pending_changes().pending_apply);
+    assert_eq!(dns_answer().await, ["192.0.2.23"]);
+    assert_eq!(
+        controlled_stream_echo(&mut held, "revert-port").await,
+        flow_owner
+    );
+
+    let mut pending = before_revert;
+    pending["mixedPort"] = json!(next_mixed);
+    rt.config.save_full(&pending).unwrap();
 
     let categories = [BackupCategory::DnsRules, BackupCategory::DnsResources];
     let save = |backup| {
@@ -8956,7 +9055,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     reverted["logLevel"] = json!("debug");
     reverted["mixedPort"] = json!(next_mixed);
     rt.config.save_full(&reverted).unwrap();
-    let edit = prepare("dnsServers", running["dnsServers"].clone(), false);
+    let edit = prepare("dnsServers", running["dnsServers"].clone(), None);
     assert!(matches!(
         rt.apply_hot_config_edit(&edit).await.unwrap(),
         HotConfigEditOutcome::BlockedByPending
