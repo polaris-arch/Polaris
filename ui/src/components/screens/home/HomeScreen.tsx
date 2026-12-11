@@ -569,6 +569,7 @@ export function HomeScreen() {
         return;
       }
       if (code === ProxyErrorCode.NODE_RESOLVER_UNSUPPORTED || code === ProxyErrorCode.SPEED_TEST_URL_INVALID ||
+          code === ProxyErrorCode.SYSTEM_DNS_TAKEOVER_FAILED ||
           code === ProxyErrorCode.VISION_TRANSPORT_UNSUPPORTED ||
           code === ProxyErrorCode.HELPER_CORE_REGISTRATION_UNAVAILABLE ||
           code === ProxyErrorCode.HELPER_UPGRADE_REQUIRED ||

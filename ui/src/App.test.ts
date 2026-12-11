@@ -382,18 +382,44 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     );
   });
 
-  it('SYSTEM_DNS_TAKEOVER_FAILED → 保留运行态并显示本地化 DNS 降级指引', () => {
-    handleProxyErrorEvent(
-      { errorCode: 'SYSTEM_DNS_TAKEOVER_FAILED', message: 'Linux 系统 DNS 接管失败' },
-      { t, refreshProxyStatus }
-    );
+  it('reports a runtime DNS warning even during a claimed Start', async () => {
+    await withProxyStartClaim(async () => {
+      handleProxyErrorEvent(
+        { errorCode: 'SYSTEM_DNS_TAKEOVER_FAILED', message: '系统 DNS 接管未确认' },
+        { t, refreshProxyStatus }
+      );
+    });
     expect(refreshProxyStatus).not.toHaveBeenCalled();
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastWarningMock).toHaveBeenCalledWith('errors.systemDnsTakeoverFailed');
     expect(notifyDesktopMock).toHaveBeenCalledWith(
       'notify.systemDnsTakeoverFailed.title',
-      'notify.systemDnsTakeoverFailed.body'
+      'errors.systemDnsTakeoverFailed'
     );
+  });
+
+  it('reports an unattended DNS startup failure once without a separate status read', () => {
+    handleProxyErrorEvent(
+      { errorCode: 'SYSTEM_DNS_TAKEOVER_FAILED', startFailed: true, message: 'startup cleanup unconfirmed' },
+      { t, refreshProxyStatus }
+    );
+    expect(refreshProxyStatus).not.toHaveBeenCalled();
+    expect(toastWarningMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith('errors.systemDnsTakeoverFailed');
+    expect(notifyDesktopMock).toHaveBeenCalledExactlyOnceWith(
+      'notify.systemDnsTakeoverFailed.title',
+      'errors.systemDnsTakeoverFailed'
+    );
+  });
+
+  it('lets the initiating Start show its DNS error even if the event arrives after rejection', async () => {
+    const error = new Error('DNS startup failed');
+    await expect(withProxyStartClaim(async () => { throw error; })).rejects.toBe(error);
+    handleProxyErrorEvent({ errorCode: 'SYSTEM_DNS_TAKEOVER_FAILED', startFailed: true }, { t, refreshProxyStatus });
+    expect(refreshProxyStatus).not.toHaveBeenCalled();
+    expect(toastWarningMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(notifyDesktopMock).not.toHaveBeenCalled();
   });
 
   it('SYSTEM_DNS_CACHE_FLUSH_FAILED → 保留运行态，仅显示缓存刷新警告', () => {

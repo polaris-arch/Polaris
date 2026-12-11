@@ -1607,7 +1607,7 @@ fn unsupported_host_dns_domain_never_admits_cold_write_or_policy_debt() {
         let mut execution = execution(&runtime, "unsupported-cold-domain");
         execution.desired["proxyModeType"] = json!("tun");
         *runtime.current_config.write().unwrap() = Some(execution.desired);
-        assert!(!runtime.set_system_dns_locked());
+        assert!(!runtime.set_system_dns_locked(false));
         assert_eq!(runtime.accepted_host_dns_takeover(), None);
         assert!(!runtime.host_effect_pending());
         assert!(!runtime.runtime_host_execution_in_flight());

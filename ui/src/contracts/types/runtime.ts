@@ -99,7 +99,7 @@ export enum ProxyErrorCode {
   // 权限/环境类 → ErrorCategory.System
   PERMISSION_DENIED = 'PERMISSION_DENIED', // 'permission denied'|'access denied'
   SYSTEM_PROXY_FAILED = 'SYSTEM_PROXY_FAILED', // 核心已起但系统代理 networksetup/reg 设置失败（非终态提示）
-  SYSTEM_DNS_TAKEOVER_FAILED = 'SYSTEM_DNS_TAKEOVER_FAILED', // Linux 核已起但 systemd-resolved 未接到 Polaris TUN（非终态、显式 DNS 降级提示）
+  SYSTEM_DNS_TAKEOVER_FAILED = 'SYSTEM_DNS_TAKEOVER_FAILED', // 系统 DNS 接管或还原未确认，可能发生在起核或运行期间
   SYSTEM_DNS_CACHE_FLUSH_FAILED = 'SYSTEM_DNS_CACHE_FLUSH_FAILED',
   EXIT_MISMATCH = 'EXIT_MISMATCH', // 核在跑但实际生效出口 ≠ 用户选中节点（静默直连风险，非终态；见 runtime/proxy::attest_effective_exit）
   RULE_RESOURCES_MISSING = 'RULE_RESOURCES_MISSING', // 核在跑但本地 .srs 缺失/损坏 → 引用它的分流规则被 fail-closed 剪枝（分流降级、未命中规则兜底走代理而非静默直连，非终态；见 runtime/proxy::warn_pruned_rule_resources 与 App.tsx 能力降级腿注释的两个例外）
@@ -154,6 +154,7 @@ export function isProxyErrorCode(v: unknown): v is ProxyErrorCode {
 /** EVENT_PROXY_ERROR 统一 payload。新增字段全 optional → 旧渲染端零破坏。 */
 export interface ProxyErrorEvent {
   message: string; // 【兼容·诊断】不得直接渲染；新渲染端只按 errorCode 取 i18n 文案
+  startFailed?: boolean; // 起核请求确已失败，核是否已停止仍由运行状态确认
   suppressHelperRecovery?: boolean; // 后台自愈保留通知，但不唤起助手恢复界面
   errorCode?: ProxyErrorCode; // 【新增】结构化分类，渲染端优先消费
   builtinRuleTags?: string[];

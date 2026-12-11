@@ -83,7 +83,7 @@ import { receiveSwitchRejection } from '@/components/screens/shared/switch-recei
  *   自己会 toast，此处重报 = 同一次失败弹两遍。
  */
 export function handleProxyErrorEvent(
-  data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery' | 'errorParams' | 'builtinRuleTags'>> & { errorCode?: string },
+  data: Partial<Pick<ProxyErrorEvent, 'message' | 'suppressHelperRecovery' | 'errorParams' | 'builtinRuleTags' | 'startFailed'>> & { errorCode?: string },
   deps: { t: (key: string, fallback?: string) => string; refreshProxyStatus: () => void }
 ): void {
   const { t, refreshProxyStatus } = deps;
@@ -138,11 +138,12 @@ export function handleProxyErrorEvent(
     return;
   }
   if (data.errorCode === 'SYSTEM_DNS_TAKEOVER_FAILED') {
-    toast.warning(proxyErrorText(data, t));
-    void notifyDesktop(
-      t('notify.systemDnsTakeoverFailed.title'),
-      t('notify.systemDnsTakeoverFailed.body')
-    );
+    // 起核失败的连接状态已由 lifecycle 回读。主动连接的失败由其 await 回执提示。
+    if (data.startFailed && isProxyStartClaimed()) return;
+    const message = proxyErrorText(data, t);
+    if (data.startFailed) toast.error(message);
+    else toast.warning(message);
+    void notifyDesktop(t('notify.systemDnsTakeoverFailed.title'), message);
     return;
   }
   // 自动换节点落空（有候选节点要整核重启才能切过去）：后端走 `set_nonfatal_error`，核仍在跑

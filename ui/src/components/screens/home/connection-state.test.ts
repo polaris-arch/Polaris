@@ -311,4 +311,8 @@ describe('hasTerminalProxyError', () => {
       expect(hasTerminalProxyError({ running: false, errorCode })).toBe(false);
     }
   });
+
+  it.each([true, false])('uses the real running state (%s) after DNS takeover failure', (running) => {
+    expect(hasTerminalProxyError({ running, errorCode: ProxyErrorCode.SYSTEM_DNS_TAKEOVER_FAILED })).toBe(!running);
+  });
 });

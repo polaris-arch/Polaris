@@ -3451,7 +3451,9 @@ impl ProxyRuntime {
             .is_tun()
             && dns_takeover != Some(false)
         {
-            let dns_applied = self.set_system_dns_best_effort().await;
+            let dns_applied = self
+                .set_system_dns_for_start(deps.linux_resolved_external)
+                .await;
             if deps.linux_resolved_external && !dns_applied {
                 // The checked controller already persisted its typed receipt and any
                 // cleanup debt. Never transfer ownership back to Core on failure.
@@ -3658,7 +3660,7 @@ impl ProxyRuntime {
         // The controller's receipt/marker/cleanup debt remains authoritative.
         log::error!("{message}");
         if let Some(emitter) = self.error_emitter.get() {
-            emitter.emit_proxy_error(&message, code::SYSTEM_DNS_TAKEOVER_FAILED);
+            emitter.emit_proxy_start_failure(&message, code::SYSTEM_DNS_TAKEOVER_FAILED);
         }
         Some(message)
     }

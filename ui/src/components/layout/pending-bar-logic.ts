@@ -224,32 +224,6 @@ export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: P
   }
 }
 
-/**
- * `event:proxyError` 里**哪些码代表核仍在跑** —— 这几个在 `runtime/proxy.rs` 的 `code` 模块里逐条
- * 注明「非终态」，走 `set_nonfatal_error`（保留 running/pid/端口），不是本次重启没起来。
- *
- * 判据取补集（不在表里的一律算失败）而非正列失败码：漏判一个失败码 ⇒ 条永远停在「应用中…」、
- * 用户没有任何出口；漏判一个非终态码 ⇒ 多一次可点掉的红。两害相权取后者。
- *
- * `AUTO_SWITCH_NEEDS_RESTART` 与「这一次 apply」毫无关系：它由后台自动换节点心跳
- * 在**核已稳定运行**期间发出（可用节点都要整核重启才能切过去）。算成重启失败会让一次早已成功的
- * apply 事后被判红。
- */
-const CORE_STILL_RUNNING_CODES: ReadonlySet<string> = new Set([
-  'SYSTEM_PROXY_FAILED',
-  'SYSTEM_DNS_TAKEOVER_FAILED',
-  'SYSTEM_DNS_CACHE_FLUSH_FAILED',
-  'EXIT_MISMATCH',
-  'RULE_RESOURCES_MISSING',
-  'NETWORK_PROFILE_RULES_PRUNED',
-  'AUTO_SWITCH_NEEDS_RESTART',
-]);
-
-/** 这条 `event:proxyError` 是否意味着「这次立即应用的重启没落地」。 */
-export function isRestartFailureCode(code: string | undefined): boolean {
-  return code === undefined || !CORE_STILL_RUNNING_CODES.has(code);
-}
-
 /** 条里由「这一次 apply」驱动的那部分状态（`phase` + 失败原因）。 */
 export interface RuntimeCoreRecovery {
   transactionId: string;

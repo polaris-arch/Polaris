@@ -472,8 +472,7 @@ pub mod code {
     /// （保留 `running/pid/端口`），**绝不**走 `set_error`（那会把活核标成 not-running = 虚报）。
     /// 与前端 `ProxyErrorCode.SYSTEM_PROXY_FAILED` 逐字对齐（已在 `error-handler.ts` 归入 `System` 类）。
     pub const SYSTEM_PROXY_FAILED: &str = "SYSTEM_PROXY_FAILED";
-    /// Linux 核已就绪，但 `systemd-resolved` 未能接到 Polaris TUN 链路。非终态：保留活核，明确提示
-    /// DNS 接管降级；判据来自 helper 命令/读回自证的直接失败，不解析自由文本猜测。
+    /// 无法确认系统 DNS 接管或还原。Linux 启动拒绝与运行期降级共用此码，连接状态由生命周期与状态回执确认。
     pub const SYSTEM_DNS_TAKEOVER_FAILED: &str = "SYSTEM_DNS_TAKEOVER_FAILED";
     /// Linux 启动阶段刷新系统 DNS 缓存失败。非终态：保留活核，旧的解析结果可能仍被使用。
     pub const SYSTEM_DNS_CACHE_FLUSH_FAILED: &str = "SYSTEM_DNS_CACHE_FLUSH_FAILED";
@@ -752,6 +751,11 @@ impl From<StartError> for String {
 pub trait ProxyErrorEmitter: Send + Sync {
     /// 发射一条代理错误事件（payload 对齐前端 `ProxyErrorEvent`）。
     fn emit_proxy_error(&self, message: &str, error_code: &str);
+
+    fn emit_proxy_start_failure(&self, message: &str, error_code: &str) {
+        self.emit_proxy_error(message, error_code);
+    }
+
     fn emit_builtin_rule_repair_required(&self, message: &str, tags: &[String], _running: bool) {
         if !tags.is_empty() {
             self.emit_proxy_error(message, code::BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED);
@@ -985,6 +989,16 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             &self.app,
             crate::events::channel::EVENT_PROXY_ERROR,
             payload,
+        );
+    }
+
+    fn emit_proxy_start_failure(&self, message: &str, error_code: &str) {
+        crate::events::broadcast(
+            &self.app,
+            crate::events::channel::EVENT_PROXY_ERROR,
+            serde_json::json!({
+                "message": message, "errorCode": error_code, "startFailed": true,
+            }),
         );
     }
 

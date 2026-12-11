@@ -281,8 +281,7 @@
       "body": "代理仍在运行，但流量可能未经过代理（存在明文直连风险），请打开应用查看详情"
     },
     "systemDnsTakeoverFailed": {
-      "title": "Polaris DNS 接管已降级",
-      "body": "Linux 系统 DNS 未能接入 Polaris。代理仍在运行，但域名解析可能失败或绕过 DNS 规则；请检查 Helper 与 systemd-resolved 后重连。"
+      "title": "Polaris 系统 DNS 更新未确认"
     },
     "ruleResourcesMissing": {
       "title": "Polaris 智能分流已降级",
@@ -1963,7 +1962,7 @@
     "iosStopCleanupFailed": "系统 VPN 已断开，但上一次停止时扩展清理失败，暂时无法恢复连接。可在「连接」的「日志」中查看详情。",
     "operationFailed": "操作失败，请稍后重试",
     "configEditRejected": "本次更改未通过检查，未保存。",
-    "systemDnsTakeoverFailed": "Linux 系统 DNS 未能接入 Polaris。代理仍在运行，但域名解析可能失败或绕过 DNS 规则；请检查 Helper 与 systemd-resolved 后重连",
+    "systemDnsTakeoverFailed": "未能确认系统 DNS 已按配置更新，域名解析可能失败或绕过 DNS 规则。请检查系统 DNS 和 Helper 后重试连接",
     "systemDnsCacheFlushFailed": "Linux 系统 DNS 缓存刷新失败，系统可能继续使用缓存中的旧解析结果",
     "outboundInterfaceUnavailable": "指定的出口网卡不存在或尚未启用。为避免改走其他网卡，本次连接未应用；请重新选择出口网卡",
     "systemInterfaceRequiresHelper": "节点请求系统接口。请使用桌面 TUN 和受管 Helper，或关闭该节点的系统接口",

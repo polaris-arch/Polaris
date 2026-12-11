@@ -699,11 +699,8 @@ impl ProxyRuntime {
     // 底层操作（mac `networksetup`/`scutil`、Linux helper→`resolvectl`、Windows no-op）由
     // system-integration/helper 承担。本层是**接线**：控制器装配 + 命令/生命周期收口。
 
-    /// C7：系统 DNS 接管的同步核（持锁 → `set_dns` → 报告是否留下接管 marker）。
-    ///
-    /// best-effort：`set_dns` 内部失败仅告警 + 回滚，**绝不抛**（DNS 治理降级不阻断 TUN 启动）。锁中毒 → 跳过。
-    /// 命令层直调；async 生命周期经 [`set_system_dns_best_effort`](Self::set_system_dns_best_effort) 的 spawn_blocking 包。
-    pub(crate) fn set_system_dns_locked(&self) -> bool {
+    /// 尝试接管系统 DNS 并提交回执。若调用方会在清理后报告启动失败，此处只记录诊断。
+    pub(crate) fn set_system_dns_locked(&self, failure_rejects_start: bool) -> bool {
         let generation = self.gate.generation();
         let intent = self.selector_reconcile.intent_generation();
         let operation_id = format!("dns-startup:{}", uuid::Uuid::new_v4());
@@ -982,16 +979,18 @@ impl ProxyRuntime {
                 TakeoverOutcome::Applied | TakeoverOutcome::Unchanged
             );
         if !accepted {
-            self.set_nonfatal_error(
-                &format!(
-                    "系统 DNS 接管未确认：{}",
-                    receipt
-                        .reason
-                        .as_deref()
-                        .unwrap_or("checked DNS result unavailable")
-                ),
-                code::SYSTEM_DNS_TAKEOVER_FAILED,
+            let message = format!(
+                "系统 DNS 接管未确认：{}",
+                receipt
+                    .reason
+                    .as_deref()
+                    .unwrap_or("checked DNS result unavailable")
             );
+            if failure_rejects_start {
+                log::error!("{message}");
+            } else {
+                self.set_nonfatal_error(&message, code::SYSTEM_DNS_TAKEOVER_FAILED);
+            }
         }
         // Preparation binding and H/cleanup callbacks run outside controller locks.
         self.record_runtime_cold_dns_result(generation, intent, receipt);
@@ -1110,15 +1109,16 @@ impl ProxyRuntime {
             .unwrap_or(false)
     }
 
-    /// C7：TUN 起核尾接管系统 DNS（best-effort，失败不阻断起核）。
-    /// 同步控制器（mac exec / Linux helper IPC）挪进 `spawn_blocking`，锁绝不跨 await；调用方等待结果，
-    /// 只在接管成功时启动链路 watcher。
-    pub(super) async fn set_system_dns_best_effort(self: &Arc<Self>) -> bool {
+    /// 起核时等待同步控制器的回执（mac exec / Linux helper IPC），控制器锁留在阻塞线程。
+    pub(super) async fn set_system_dns_for_start(
+        self: &Arc<Self>,
+        failure_rejects_start: bool,
+    ) -> bool {
         let this = Arc::clone(self);
         let blocking_lease = self.config.retain_active_legacy_start_lease();
         match tokio::task::spawn_blocking(move || {
             let _blocking_lease = blocking_lease;
-            this.set_system_dns_locked()
+            this.set_system_dns_locked(failure_rejects_start)
         })
         .await
         {

@@ -17,7 +17,6 @@ import {
   runtimePersistenceRecoveryEnded,
   runtimeApplyRejectedKey,
   applyStateOnLifecycle,
-  isRestartFailureCode,
   composeBarView,
   stagedPhaseOf,
   pendingPhaseOf,
@@ -165,32 +164,6 @@ describe('applyOutcome（spec §2.5 Q8：applied 不再报成功）', () => {
       );
       expect(view.err, `状态 ${String(s)} 上「判失败」与「条转红」分叉`).toBe(phase === 'failed');
     }
-  });
-});
-
-describe('isRestartFailureCode（哪些 proxyError 算「这次立即应用没落地」）', () => {
-  // 这三个在 runtime/proxy.rs 的 code 模块逐条注明「非终态」，走 set_nonfatal_error（核仍在跑）。
-  // 变异对照：把其中任一从 CORE_STILL_RUNNING_CODES 里删掉 → 本条转红（用户会看到一条
-  // 「应用失败」而核其实好好地跑着新配置）。
-  it('三个非终态码（核仍在跑）不算本次 apply 失败', () => {
-    expect(isRestartFailureCode('SYSTEM_PROXY_FAILED')).toBe(false);
-    expect(isRestartFailureCode('SYSTEM_DNS_TAKEOVER_FAILED')).toBe(false);
-    expect(isRestartFailureCode('EXIT_MISMATCH')).toBe(false);
-    expect(isRestartFailureCode('RULE_RESOURCES_MISSING')).toBe(false);
-  });
-
-  // 变异对照：把判据反过来写成「正列失败码」并漏掉 TUN_ROUTE_NOT_CAPTURED → 本条转红。
-  // 漏判失败码的代价是条永远停在「应用中…」，用户没有任何出口，比多一次可点掉的红严重得多。
-  it('终态码与未知码一律算失败（取补集，不正列）', () => {
-    expect(isRestartFailureCode('PROCESS_EXITED')).toBe(true);
-    expect(isRestartFailureCode('STARTUP_FAILED')).toBe(true);
-    expect(isRestartFailureCode('TUN_ROUTE_NOT_CAPTURED')).toBe(true);
-    // 随包内核文件缺少可执行权限：起核前即被拒绝，核没有起来。
-    expect(isRestartFailureCode('CORE_NOT_EXECUTABLE')).toBe(true);
-    // 提权助手里的内核不配套：起核前被拒绝，或起核后被停掉 —— 核都不在跑。
-    expect(isRestartFailureCode('HELPER_CORE_MISMATCH')).toBe(true);
-    expect(isRestartFailureCode('SOME_CODE_ADDED_NEXT_YEAR')).toBe(true);
-    expect(isRestartFailureCode(undefined)).toBe(true);
   });
 });
 
@@ -536,7 +509,12 @@ describe('applyStateOnLifecycle ownership', () => {
     expect(stopped).toEqual({ phase: 'idle', reason: null, mainGeneration: 11 });
     expect(applyStateOnLifecycle(stopped, { ...event, phase: 'ready', mainGeneration: 12 }, t)).toBeNull();
   });
-  it.each([['HELPER_NOT_INSTALLED', 'errors.helperNotInstalledDesc'], ['STARTUP_FAILED', 'errors.startupFailed'], [undefined, null]])('localizes owned failure %s without diagnostics', (errorCode, reason) => {
+  it.each([
+    ['HELPER_NOT_INSTALLED', 'errors.helperNotInstalledDesc'],
+    ['STARTUP_FAILED', 'errors.startupFailed'],
+    ['SYSTEM_DNS_TAKEOVER_FAILED', 'errors.systemDnsTakeoverFailed'],
+    [undefined, null],
+  ])('localizes owned failure %s without diagnostics', (errorCode, reason) => {
     expect(applyStateOnLifecycle(current, { ...event, phase: 'failed', errorCode: errorCode ?? undefined, message: 'private diagnostic' }, t))
       .toEqual({ phase: 'failed', reason, mainGeneration: 11 });
   });
