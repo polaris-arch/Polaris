@@ -1162,11 +1162,14 @@ impl ProxyRuntime {
 
     /// row33：DNS 接口热插拔重灌的同步核（持锁 → 门控 → `reconcile_dns`）。best-effort，绝不抛。
     /// 门控（[`Self::dns_reconcile_should_run`]）：当前配置 TUN + 接管 marker 在。锁中毒 / 门未过 → 跳过。
-    pub(crate) fn reconcile_system_dns_locked(&self) -> bool {
-        if self.runtime_host_execution_in_flight() || self.gate.is_busy() || !self.core_running() {
+    pub(crate) fn reconcile_system_dns_locked(&self, generation: u64) -> bool {
+        if self.gate.generation() != generation
+            || self.runtime_host_execution_in_flight()
+            || self.gate.is_busy()
+            || !self.core_running()
+        {
             return false;
         }
-        let generation = self.gate.generation();
         let intent = self.selector_reconcile.intent_generation();
         let raw = self.current_config_snapshot();
         let is_tun = raw
@@ -1238,10 +1241,10 @@ impl ProxyRuntime {
     }
 
     /// row33：DNS 热插拔重灌（async 包装，spawn_blocking 持锁；锁绝不跨 await）。watcher 去抖后调。
-    pub(super) async fn reconcile_system_dns_best_effort(self: &Arc<Self>) {
+    pub(super) async fn reconcile_system_dns_best_effort(self: &Arc<Self>, generation: u64) {
         let this = Arc::clone(self);
         if let Err(e) =
-            tokio::task::spawn_blocking(move || this.reconcile_system_dns_locked()).await
+            tokio::task::spawn_blocking(move || this.reconcile_system_dns_locked(generation)).await
         {
             log::error!("DNS 热插拔重灌 spawn_blocking join 失败: {e}");
         }

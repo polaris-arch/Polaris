@@ -1355,7 +1355,7 @@ fn current_published_dns_disable_blocks_watcher_even_when_startup_and_h_still_en
     current["dnsConfig"]["takeoverSystemDns"] = json!(false);
     *runtime.current_config.write().unwrap() = Some(current);
     assert_eq!(runtime.accepted_host_dns_takeover(), Some(true));
-    assert!(!runtime.reconcile_system_dns_locked());
+    assert!(!runtime.reconcile_system_dns_locked(runtime.gate.generation()));
     values
         .lock()
         .unwrap()

@@ -123,7 +123,7 @@ impl ProxyRuntime {
         {
             state.interface_fingerprint = Some(fingerprint);
         }
-        self.reconcile_system_dns_best_effort().await;
+        self.reconcile_system_dns_best_effort(generation).await;
         if self.gate.generation() != generation {
             return;
         }
@@ -326,6 +326,18 @@ impl ProxyRuntime {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        if let Some(ifindex) = managed_tun_interface
+            .filter(|name| *name == polaris_helper_proto::linux_dns::TUN_INTERFACE_NAME)
+            .and_then(|name| nix::net::if_::if_nametoindex(name).ok())
+            .and_then(|index| i32::try_from(index).ok())
+        {
+            return tokio::select! {
+                result = self.route_network_watcher_once(generation, token, managed_tun_interface) => result,
+                () = self.watch_linux_resolved_dns(generation, ifindex) => Ok(()),
+            };
+        }
+
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         return self
             .route_network_watcher_once(generation, token, managed_tun_interface)
@@ -335,6 +347,108 @@ impl ProxyRuntime {
         {
             let _ = (generation, token);
             Ok(())
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn watch_linux_resolved_dns(self: &Arc<Self>, generation: u64, ifindex: i32) {
+        let mut failures = 0u32;
+        loop {
+            let started = tokio::time::Instant::now();
+            let result = self
+                .watch_linux_resolved_dns_once(generation, ifindex)
+                .await;
+            failures = if started.elapsed() >= Duration::from_secs(60) {
+                1
+            } else {
+                failures.saturating_add(1)
+            };
+            log::debug!("systemd-resolved DNS watcher ended: {result:?}");
+            tokio::time::sleep(network_watcher_restart_delay(failures)).await;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn watch_linux_resolved_dns_once(
+        self: &Arc<Self>,
+        generation: u64,
+        ifindex: i32,
+    ) -> zbus::Result<()> {
+        use futures::StreamExt;
+        use zbus::fdo::{Error, PropertiesProxy};
+        use zbus::proxy::{CacheProperties, MethodFlags};
+
+        const SERVICE: &str = "org.freedesktop.resolve1";
+        const MANAGER: &str = "org.freedesktop.resolve1.Manager";
+        type Servers = Vec<(i32, i32, Vec<u8>)>;
+
+        let bus = zbus::Connection::system().await?;
+        let properties = PropertiesProxy::builder(&bus)
+            .destination(SERVICE)
+            .path("/org/freedesktop/resolve1")
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await?;
+        // Link.DNS itself emits no change signal. Manager.DNS includes the link index
+        // and changes both on SetLinkDNS and RevertLink. Subscribe before the first read.
+        let mut owners = properties.inner().receive_owner_changed().await?;
+        let mut changes = properties
+            .receive_properties_changed_with_args(&[(0, MANAGER)])
+            .await?;
+        let read_servers = || async {
+            // TUN can run with system DNS takeover disabled and resolved stopped.
+            let result = properties
+                .inner()
+                .call_with_flags::<_, _, zbus::OwnedVariant>(
+                    "Get",
+                    MethodFlags::NO_AUTO_START,
+                    &(MANAGER, "DNS"),
+                )
+                .await;
+            match result {
+                Ok(value) => Ok(value.map(Servers::try_from).transpose()?),
+                Err(zbus::Error::FDO(error))
+                    if matches!(*error, Error::ServiceUnknown(_) | Error::NameHasNoOwner(_)) =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error),
+            }
+        };
+        let mut has_dns = true;
+        let mut deadline = None;
+        let mut servers = read_servers().await?;
+        loop {
+            if let Some(servers) = servers {
+                update_linux_dns_deadline(&mut has_dns, &mut deadline, ifindex, &servers);
+            }
+            servers = tokio::select! {
+                event = changes.next() => {
+                    let Some(event) = event else { return Ok(()); };
+                    let args = event.args()?;
+                    match args.changed_properties().get("DNS") {
+                        Some(value) => Some(value.try_clone()?.downcast::<Servers>()?),
+                        None if args.invalidated_properties().contains(&"DNS") => read_servers().await?,
+                        None => None,
+                    }
+                }
+                owner = owners.next() => {
+                    let Some(owner) = owner else { return Ok(()); };
+                    deadline = None;
+                    has_dns = true;
+                    if owner.is_some() { read_servers().await? } else { None }
+                }
+                () = async {
+                    match deadline {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    deadline = None;
+                    self.reconcile_system_dns_best_effort(generation).await;
+                    None
+                }
+            };
         }
     }
 
@@ -425,5 +539,20 @@ impl ProxyRuntime {
                 }
             }
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn update_linux_dns_deadline(
+    has_dns: &mut bool,
+    deadline: &mut Option<tokio::time::Instant>,
+    ifindex: i32,
+    servers: &[(i32, i32, Vec<u8>)],
+) {
+    let present = servers.iter().any(|(index, _, _)| *index == ifindex);
+    if std::mem::replace(has_dns, present) != present {
+        *deadline = (!present).then(|| {
+            tokio::time::Instant::now() + Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS)
+        });
     }
 }

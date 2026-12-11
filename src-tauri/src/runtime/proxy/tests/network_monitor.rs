@@ -234,7 +234,7 @@ fn network_change_reconciles_dns_then_replans_tun_or_schedules_recovery() {
         "    pub(super) async fn handle_network_change(",
     );
     let dns = body
-        .find("self.reconcile_system_dns_best_effort().await")
+        .find("self.reconcile_system_dns_best_effort(generation).await")
         .expect("网络变化必须保留既有 DNS 热插拔重灌入口");
     let recovery = body
         .find("self.schedule_network_recovery_refresh()")
@@ -301,4 +301,56 @@ fn accepted_host_projection_cannot_replace_current_core_dns_or_profile_basis() {
         running["dnsConfig"]["nameservers"]
     );
     assert_eq!(merge_runtime_host_projection(&running, None), running);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(start_paused = true)]
+async fn resolved_arms_only_for_loss_of_the_managed_link_dns() {
+    use std::time::Duration;
+
+    let managed = (18, 2, vec![8, 8, 8, 8]);
+    let other = (19, 2, vec![192, 0, 2, 1]);
+    let mut has_dns = true;
+    let mut deadline = None;
+    update_linux_dns_deadline(
+        &mut has_dns,
+        &mut deadline,
+        18,
+        &[managed.clone(), other.clone()],
+    );
+    assert_eq!(deadline, None);
+
+    update_linux_dns_deadline(
+        &mut has_dns,
+        &mut deadline,
+        18,
+        std::slice::from_ref(&other),
+    );
+    let first = deadline.expect("managed DNS was cleared");
+    tokio::time::advance(Duration::from_millis(100)).await;
+    update_linux_dns_deadline(&mut has_dns, &mut deadline, 18, &[]);
+    assert_eq!(
+        deadline,
+        Some(first),
+        "unrelated changes cannot delay repair"
+    );
+
+    deadline = None; // The repair deadline fired.
+    update_linux_dns_deadline(&mut has_dns, &mut deadline, 18, &[other]);
+    assert_eq!(deadline, None, "one attempt per loss");
+    update_linux_dns_deadline(
+        &mut has_dns,
+        &mut deadline,
+        18,
+        std::slice::from_ref(&managed),
+    );
+    assert_eq!(
+        deadline, None,
+        "a write-back cannot trigger another attempt"
+    );
+
+    update_linux_dns_deadline(&mut has_dns, &mut deadline, 18, &[]);
+    assert!(deadline.is_some(), "a subsequent loss rearms repair");
+    update_linux_dns_deadline(&mut has_dns, &mut deadline, 18, &[managed]);
+    assert_eq!(deadline, None, "restored DNS cancels pending repair");
 }
