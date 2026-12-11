@@ -5492,6 +5492,18 @@ fn live_production_linux_bypass_replacement_readback_and_original_restore_use_al
     );
     let mut next = req();
     next.bypass_list = vec!["accepted.example".into(), "10.0.0.0/8".into()];
+    let external = exact_linux_snapshot("external.example:3129")
+        .linux_gsettings
+        .unwrap();
+    let managed = runner.current.replace(external.clone());
+    let writes = runner.set_calls.get();
+    assert!(matches!(
+        c.prepare_effect(Some(&next)),
+        Err(SystemIntegrationError::ProxyOwnershipChanged)
+    ));
+    assert_eq!(*runner.current.borrow(), external);
+    assert_eq!(runner.set_calls.get(), writes);
+    runner.current.replace(managed);
     let replacement = c.prepare_effect(Some(&next)).unwrap();
     assert_ne!(
         replacement.before().linux_gsettings,

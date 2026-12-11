@@ -251,7 +251,7 @@ impl SystemProxyClearer for TypedProxyCounter {
     fn prepare_host_effect(
         &self,
         _: Option<&ProxyEnableRequest>,
-    ) -> Result<PreparedProxyEffect, String> {
+    ) -> Result<PreparedProxyEffect, SystemIntegrationError> {
         Ok(self.prepared.clone())
     }
     fn host_effect_facts_match(&self, prepared: &PreparedProxyEffect) -> Result<bool, String> {

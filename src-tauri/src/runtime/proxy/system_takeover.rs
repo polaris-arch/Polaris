@@ -11,6 +11,7 @@ use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::system_proxy_bypass::{effective_bypass_lan, BypassConfig};
 use polaris_config_engine::user_config::ProxyModeType;
 use polaris_helper_proto::Platform;
+use polaris_system_integration::error::SystemIntegrationError;
 use polaris_system_integration::proxy::MarkerFs;
 use polaris_system_integration::proxy_ops::{
     PreparedProxyEffect, ProxyEnableRequest, SystemProxyController, SystemProxyOps,
@@ -42,8 +43,10 @@ pub(crate) trait SystemProxyClearer: Send {
     fn prepare_host_effect(
         &self,
         _request: Option<&ProxyEnableRequest>,
-    ) -> Result<PreparedProxyEffect, String> {
-        Err("exact live proxy effect unavailable".into())
+    ) -> Result<PreparedProxyEffect, SystemIntegrationError> {
+        Err(SystemIntegrationError::UnsupportedPlatform(
+            "exact live proxy effect unavailable".into(),
+        ))
     }
     fn host_effect_facts_match(&self, _prepared: &PreparedProxyEffect) -> Result<bool, String> {
         Ok(false)
@@ -88,8 +91,8 @@ where
     fn prepare_host_effect(
         &self,
         request: Option<&ProxyEnableRequest>,
-    ) -> Result<PreparedProxyEffect, String> {
-        self.prepare_effect(request).map_err(|e| e.to_string())
+    ) -> Result<PreparedProxyEffect, SystemIntegrationError> {
+        self.prepare_effect(request)
     }
     fn host_effect_facts_match(&self, prepared: &PreparedProxyEffect) -> Result<bool, String> {
         self.effect_facts_match(prepared).map_err(|e| e.to_string())
@@ -126,18 +129,22 @@ impl SystemProxyTakeover {
     pub(super) fn prepare_host_effect(
         &self,
         request: Option<&ProxyEnableRequest>,
-    ) -> Result<PreparedProxyEffect, String> {
+    ) -> Result<PreparedProxyEffect, SystemIntegrationError> {
         let epoch = self.host_epoch();
         if epoch & 1 != 0 {
-            return Err("session query prevents live proxy preparation".into());
+            return Err(SystemIntegrationError::proxy(
+                "session query prevents live proxy preparation",
+            ));
         }
         let controller = self
             .controller
             .lock()
-            .map_err(|_| "proxy controller poisoned")?;
+            .map_err(|_| SystemIntegrationError::proxy("proxy controller poisoned"))?;
         let prepared = controller.prepare_host_effect(request)?;
         if self.host_epoch() != epoch {
-            return Err("session epoch changed during proxy preparation".into());
+            return Err(SystemIntegrationError::proxy(
+                "session epoch changed during proxy preparation",
+            ));
         }
         Ok(prepared)
     }

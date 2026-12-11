@@ -61,6 +61,10 @@ pub enum SystemIntegrationError {
     #[error("system proxy error: {0}")]
     Proxy(String),
 
+    /// The live OS proxy settings no longer match Polaris's ownership record.
+    #[error("live proxy owner no longer matches OS state")]
+    ProxyOwnershipChanged,
+
     /// Windows 原生 writer 错误；保留 Win32 code 供重试策略做结构化分类。
     #[error(transparent)]
     WindowsProxyWriter(#[from] WindowsProxyWriterError),

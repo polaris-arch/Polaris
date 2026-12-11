@@ -14,6 +14,7 @@ use super::runtime_config::{RuntimeApplyReason, RuntimeApplyResult};
 use polaris_config_engine::user_config::{app_config::UserConfig, ProxyModeType};
 use polaris_helper_proto::Platform;
 use polaris_system_integration::dns_ops::PreparedDnsEffect;
+use polaris_system_integration::error::SystemIntegrationError;
 use polaris_system_integration::linux_resolved::PreparedLinuxDnsEffect;
 use polaris_system_integration::proxy_ops::{
     PreparedProxyEffect, TakeoverOutcome, TakeoverReceipt,
@@ -336,7 +337,10 @@ impl ProxyRuntime {
             let prepared = self
                 .system_proxy
                 .prepare_host_effect(new_request.as_ref())
-                .map_err(|_| {
+                .map_err(|error| {
+                    if matches!(error, SystemIntegrationError::ProxyOwnershipChanged) {
+                        return RuntimeApplyResult::status("conflict");
+                    }
                     host_rejection("HOST_PROXY_EXACT_CAPTURE_UNAVAILABLE", "systemProxy")
                 })?;
             if let Some(request) = &new_request {

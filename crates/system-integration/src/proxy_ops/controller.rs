@@ -74,9 +74,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 if self.ops.snapshot_relation(base, applied, &before)
                     != ProxySnapshotRelation::Exact
                 {
-                    return Err(SystemIntegrationError::proxy(
-                        "live proxy owner no longer matches OS state",
-                    ));
+                    return Err(SystemIntegrationError::ProxyOwnershipChanged);
                 }
                 validate_restore_scope(original, applied, &before)?;
                 Some(marker)
