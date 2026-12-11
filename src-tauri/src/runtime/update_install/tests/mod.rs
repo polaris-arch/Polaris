@@ -580,17 +580,16 @@ fn mac_script_checks_adhoc_signature_without_rewriting_frozen_payloads() {
 }
 
 #[test]
-fn mac_script_success_requires_explicit_candidate_commit_after_verification() {
+fn mac_script_commits_only_after_launch_services_accepts_candidate() {
     let s = String::from_utf8(script_of(&plan_of(InstallPlatform::Macos)).bytes).unwrap();
-    assert!(s.contains(
-        "if [ -f \"$WORK/committed\" ] && [ -d \"$DEST\" ] && [ ! -d \"$STAGE\" ]; then"
-    ));
+    let committed = "if [ -f \"$WORK/committed\" ] && [ \"$(cat \"$WORK/transaction-phase\")\" = committed ]; then";
     let verify = s
         .find("codesign --verify --deep --strict \"$DEST\"")
         .unwrap();
+    let launch = s.find("if launch_candidate 9>&-; then").unwrap();
     let commit = s.find("touch \"$WORK/committed\"").unwrap();
     let retire = s.find("rm -rf \"$BAK\"").unwrap();
-    assert!(verify < commit && commit < retire);
+    assert!(verify < launch && launch < commit && commit < retire);
     assert!(s.contains("mv \"$BAK\" \"$DEST\""));
     assert!(s.contains("recovery-required"));
     assert!(s.contains("lease-acquire --lock \"$LOCK\" --fd 9"));
@@ -598,10 +597,11 @@ fn mac_script_success_requires_explicit_candidate_commit_after_verification() {
     assert!(s.contains("transaction-phase"));
     assert!(!s.contains("rmdir \"$LOCK\""));
     assert!(!s.contains(".polaris-update-*.app"));
-    let success = s.rfind("if [ -f \"$WORK/committed\"").unwrap();
+    let success = s.rfind(committed).unwrap();
     let tail = &s[success..];
     let failure = tail.find("\nelse\n").unwrap();
     assert!(tail[..failure].contains("rm -f \"$DMG\""));
+    assert!(!tail[..failure].contains("open "));
     assert!(tail[failure..].contains("open \"$DMG\""));
 }
 #[test]

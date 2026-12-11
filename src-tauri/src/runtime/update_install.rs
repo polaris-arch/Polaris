@@ -740,7 +740,7 @@ candidate_identity() {
 candidate_matches() {
   [ -f "$2" ] && [ ! -L "$2" ] && [ -d "$1" ] && [ ! -L "$1" ] && codesign --verify --deep --strict "$1" >/dev/null 2>&1 && [ -s "$2" ] && candidate_identity "$1" | cmp -s - "$2"
 }
-"#, &unix_update_admission(true), r#"
+"#, &unix_update_admission(true), r##"
 MNT=''
 MOUNTED=0
 cleanup() {
@@ -779,14 +779,29 @@ MOUNTED=0
 candidate_identity "$DEST" > "$WORK/original-identity"
 candidate_identity "$STAGE" > "$WORK/candidate-identity"
 [ -s "$WORK/candidate-identity" ] || exit 1
+LAUNCH_UID=''
+launch_candidate() {
+  if [ -n "$LAUNCH_UID" ]; then
+    # The elevated replacement still opens the app as the original GUI user.
+    /bin/launchctl asuser "$LAUNCH_UID" /usr/bin/sudo -n -u "#$LAUNCH_UID" /usr/bin/open "$DEST"
+  else
+    open "$DEST"
+  fi
+}
 replace() {
   [ ! -e "$BAK" ] || return 2
   set_phase backup || return 2
   # Durable backup phase precedes the first destination mutation.
   mv "$DEST" "$BAK" 2>/dev/null || return 1
-  if mv "$STAGE" "$DEST" 2>/dev/null && codesign --verify --deep --strict "$DEST" >/dev/null 2>&1 && touch "$WORK/committed" && set_phase committed; then
-    rm -rf "$BAK"
-    return 0
+  if mv "$STAGE" "$DEST" 2>/dev/null && codesign --verify --deep --strict "$DEST" >/dev/null 2>&1; then
+    # Commit when Launch Services accepts the request. Waiting for process exit
+    # would conflate a rejected launch with an app that opens and then quits.
+    if launch_candidate 9>&-; then
+      touch "$WORK/committed" && set_phase committed || return 2
+      rm -rf "$BAK"
+      return 0
+    fi
+    echo 'Polaris candidate launch rejected; restoring original app' >&2
   fi
   if [ -e "$DEST" ] && ! mv "$DEST" "$WORK/rejected.app"; then
     touch "$WORK/recovery-required"; return 2
@@ -801,8 +816,8 @@ if ! replace; then
     ELEV="$WORK/replace.sh"
     {
       printf '%s\n' '#!/bin/bash' 'set -u'
-      printf 'DEST=%q\nSTAGE=%q\nBAK=%q\nWORK=%q\n' "$DEST" "$STAGE" "$BAK" "$WORK"
-      declare -f set_phase replace
+      printf 'DEST=%q\nSTAGE=%q\nBAK=%q\nWORK=%q\nLAUNCH_UID=%q\n' "$DEST" "$STAGE" "$BAK" "$WORK" "$(id -u)"
+      declare -f set_phase launch_candidate replace
       printf '%s\n' 'replace'
     } > "$ELEV"
     chmod 0700 "$ELEV"
@@ -813,15 +828,18 @@ end run
 POLARIS_ELEVATE
   fi
 fi
-if [ -f "$WORK/committed" ] && [ -d "$DEST" ] && [ ! -d "$STAGE" ]; then
+if [ -f "$WORK/committed" ] && [ "$(cat "$WORK/transaction-phase")" = committed ]; then
   rm -f "$DMG"
-  open "$DEST" || open -R "$DEST"
 else
   open "$DMG"
-  if [ -d "$DEST" ]; then open "$DEST"; fi
-  if [ -e "$BAK" ]; then open -R "$BAK"; fi
+  if [ -e "$BAK" ]; then
+    open -R "$BAK"
+  elif [ -d "$DEST" ]; then
+    open "$DEST" || open -R "$DEST"
+  fi
+  exit 1
 fi
-"#].join("\n")
+"##].join("\n")
 }
 
 /// Linux AppImage 原位覆盖脚本（移植 `buildLinuxAppImageScript`）。
