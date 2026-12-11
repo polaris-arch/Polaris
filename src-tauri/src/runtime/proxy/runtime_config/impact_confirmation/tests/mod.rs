@@ -64,7 +64,7 @@ async fn cancel_and_wrong_token_never_admit_or_replace_the_retained_plan() {
 }
 
 #[test]
-fn rule_source_reconcile_can_pass_only_a_listener_port_preview_without_host_effects() {
+fn rule_source_reconcile_can_pass_only_a_listener_port_preview() {
     use super::super::{
         daemon,
         host_effects::{HostEffectKind, HostEffectPlan, HostEffectPreview, HostEffectStrategy},
@@ -144,6 +144,17 @@ fn rule_source_reconcile_can_pass_only_a_listener_port_preview_without_host_effe
             before_digest: "old".into(),
             target_digest: "new".into(),
         });
+    assert!(!choice.only_changes_proxy_listener_ports());
+    let plan = choice.pending.host_plan.as_mut().unwrap();
+    plan.effects[0].kind = HostEffectKind::SystemProxy;
+    assert!(choice.only_changes_proxy_listener_ports());
+
+    choice.pending.host_plan.as_mut().unwrap().strategy = HostEffectStrategy::HostOnly;
+    assert!(!choice.only_changes_proxy_listener_ports());
+    choice.pending.host_plan.as_mut().unwrap().strategy = HostEffectStrategy::AfterCoreCommit;
+
+    choice.pending.candidate["bypassLAN"] = json!(true);
+    choice.pending.desired = choice.pending.candidate.clone();
     assert!(!choice.only_changes_proxy_listener_ports());
 }
 

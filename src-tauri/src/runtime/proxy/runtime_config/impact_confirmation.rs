@@ -1,5 +1,7 @@
 use super::{
-    daemon, identity_equal, paired_runtime_capabilities, rule_source_impact, with_listener_ports,
+    daemon,
+    host_effects::{HostEffectKind, HostEffectStrategy},
+    identity_equal, paired_runtime_capabilities, rule_source_impact, with_listener_ports,
     PendingOperation, ProxyRuntime, RuntimeApplyResult,
 };
 use std::sync::Arc;
@@ -48,7 +50,16 @@ impl PreparedImpactChoice {
                 .pending
                 .host_plan
                 .as_ref()
-                .is_some_and(|plan| plan.effects.is_empty())
+                .is_some_and(|plan| match plan.effects.as_slice() {
+                    [] => true,
+                    // The saved port also moves the system proxy pointer after
+                    // confirmation. The independent rule candidate cannot move it.
+                    [effect] => {
+                        effect.kind == HostEffectKind::SystemProxy
+                            && plan.strategy == HostEffectStrategy::AfterCoreCommit
+                    }
+                    _ => false,
+                })
             && matches!(
                 other_impacts.next(),
                 Some(impact) if impact.effective_path == "inbounds"

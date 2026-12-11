@@ -3386,9 +3386,7 @@ impl ProxyRuntime {
                     && state.automatic_edit.is_none()
                     && !state.host.has_pending()
                     && state.impact.as_ref().is_none_or(|choice| {
-                        observed.is_some()
-                            && repaired_tags.is_empty()
-                            && choice.only_changes_proxy_listener_ports()
+                        observed.is_some() && choice.only_changes_proxy_listener_ports()
                     })
             })
         {
@@ -7288,6 +7286,7 @@ impl ProxyRuntime {
         active: Option<daemon::RuntimeIdentity>,
         control_revision: u64,
         confirmation: Option<&str>,
+        verified_proxy_preview: Option<&str>,
     ) -> Result<(bool, Option<u64>, Option<host_effects::HostEffectExecution>), RuntimeClaimError>
     {
         let mut committed_tailnet_token = None;
@@ -7366,8 +7365,12 @@ impl ProxyRuntime {
                                 .is_some_and(|(now, preview)| {
                                     now.effects.is_empty()
                                         && now.host_epoch == preview.host_epoch
-                                        && now.physical_facts_digest
-                                            == preview.physical_facts_digest
+                                        && if preview.effects.is_empty() {
+                                            now.physical_facts_digest
+                                                == preview.physical_facts_digest
+                                        } else {
+                                            verified_proxy_preview == Some(choice.token.as_str())
+                                        }
                                 })
                     });
                 if !keep_listener_choice {
@@ -8098,6 +8101,7 @@ impl ProxyRuntime {
                 operation.active.clone(),
                 operation.control_revision,
                 None,
+                None,
             )
         };
         let Some(owner) = pending.staged_save_owner() else {
@@ -8193,6 +8197,24 @@ impl ProxyRuntime {
         {
             return self.remember_runtime_result(RuntimeApplyResult::status("unconfirmed"));
         }
+        // A rule NoOp captures no host effect. Recheck a retained proxy
+        // preview's separate physical snapshot before taking publication locks.
+        let verified_proxy_preview = if confirmation.is_none() {
+            self.runtime_config_apply
+                .lock()
+                .ok()
+                .and_then(|state| {
+                    let choice = state.impact.as_ref()?;
+                    let plan = choice.pending.host_plan.as_ref()?;
+                    (!plan.effects.is_empty()
+                        && pending.candidate == choice.running
+                        && choice.only_changes_proxy_listener_ports())
+                    .then(|| (choice.token.clone(), plan.clone()))
+                })
+                .and_then(|(token, plan)| self.runtime_host_facts_match(&plan).then_some(token))
+        } else {
+            None
+        };
         let publication = self
             .try_runtime_saved_commit(
                 pending
@@ -8211,6 +8233,7 @@ impl ProxyRuntime {
                         capabilities.active.clone(),
                         capabilities.control_revision,
                         confirmation,
+                        verified_proxy_preview.as_deref(),
                     )
                 },
             )

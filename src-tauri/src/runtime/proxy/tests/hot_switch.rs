@@ -6237,6 +6237,176 @@ async fn real_core_registered_resource_replacement_requires_its_hot_receipt() {
     rt.stop().await.expect("stop paired Core");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires the paired real Core, uses only loopback traffic"]
+async fn real_core_builtin_reset_keeps_listener_confirmation_separate() {
+    use crate::commands::rules::reset_builtin_rule_resources;
+    use serde_json::json;
+
+    let _real_core_guard = lock_real_core_tests().await;
+    let (rt, _dir, _core, _cleanup) = real_core_runtime();
+    let builtin = rt.config.dir().join("rules/geosite-cn.srs");
+    let factory = crate::runtime::geo_seed::bundled_rule_set_bytes("geosite-cn.srs").unwrap();
+    let damaged = &factory[..2];
+    std::fs::create_dir_all(builtin.parent().unwrap()).unwrap();
+    std::fs::write(&builtin, damaged).unwrap();
+
+    let mixed = free_port();
+    let next_mixed = free_port();
+    let (port_a, _, serve_a) = controlled_socks_http_listener("matched".into()).await;
+    let (port_b, _, serve_b) = controlled_socks_http_listener("fallback".into()).await;
+    let mut servers = tokio::task::JoinSet::new();
+    servers.spawn(serve_a);
+    servers.spawn(serve_b);
+    let mut running = two_node_config_ports(mixed, "node-b", port_a, port_b);
+    running["servers"] = json!([
+        {"id":"node-a", "name":"Node A", "protocol":"socks", "address":"127.0.0.1", "port":port_a},
+        {"id":"node-b", "name":"Node B", "protocol":"socks", "address":"127.0.0.1", "port":port_b}
+    ]);
+    running["proxyMode"] = json!("smart");
+    running["singboxDashboard"] = json!(false);
+    running["trafficRules"] = json!([
+        {"id":"builtin-route", "type":"ruleSet", "values":["res:builtin:geosite-cn"],
+         "action":"proxy", "enabled":true, "targetServerId":"node-a"},
+        {"id":"fallback-route", "type":"domain", "values":["baidu.com"],
+         "action":"proxy", "enabled":true, "targetServerId":"node-b"}
+    ]);
+    running["customRules"] = running["trafficRules"].clone();
+    running["policyRules"] = running["trafficRules"].clone();
+    running["dnsRules"] = json!([
+        {"id":"builtin-dns", "type":"ruleSet", "values":["res:builtin:geosite-cn"],
+         "action":"direct", "enabled":true, "effects":{"dns":{"action":{"type":"predefined",
+         "answer":["baidu.com. 0 IN A 192.0.2.21"]}}}},
+        {"id":"fallback-dns", "type":"domain", "values":["baidu.com"],
+         "action":"direct", "enabled":true, "effects":{"dns":{"action":{"type":"predefined",
+         "answer":["baidu.com. 0 IN A 192.0.2.22"]}}}}
+    ]);
+    running["dnsRuleOrder"] = json!(["builtin-dns", "fallback-dns"]);
+    running["builtinGeoMeta"] = json!({
+        "geosite-cn": {"updatedAt":"previous"},
+        "geoip-cn": {"updatedAt":"unrelated"}
+    });
+    rt.config.save_full(&running).unwrap();
+    let running = rt.config.current().unwrap();
+    let started = rt.start(running.clone()).await.unwrap();
+    let generation = rt.core_generation();
+    let lookup = || async {
+        rt.runtime_management_client(generation)
+            .await
+            .unwrap()
+            .lookup_public_dns("baidu.com", Duration::from_secs(2))
+            .await
+            .unwrap()
+            .addresses
+    };
+    assert_eq!(rt.status().builtin_rule_tags, ["geosite-cn"]);
+    assert_eq!(lookup().await, ["192.0.2.22"]);
+    assert!(
+        controlled_http_request_to(mixed, "baidu.com", "before-reset")
+            .await
+            .ends_with("fallback")
+    );
+    let mut held = controlled_connect(mixed, "baidu.com").await;
+    let owner = controlled_stream_echo(&mut held, "established").await;
+    assert!(owner.starts_with("fallback/"));
+
+    let mut desired = running.clone();
+    desired["mixedPort"] = json!(next_mixed);
+    let selected = ["geosite-cn".to_owned()];
+    let reset = || reset_builtin_rule_resources(&rt.config, &rt, "all", Some(&selected));
+    let mut mixed_edit = desired.clone();
+    mixed_edit["dnsRules"][1]["effects"]["dns"]["action"]["answer"] =
+        json!(["baidu.com. 0 IN A 192.0.2.23"]);
+    rt.config.save_full(&mixed_edit).unwrap();
+    let mixed_choice = rt.apply_pending_transaction(None).await;
+    assert_eq!(
+        mixed_choice.status,
+        "impactConfirmationRequired",
+        "{}",
+        serde_json::to_string(&mixed_choice).unwrap()
+    );
+    assert!(reset().await.is_err());
+    assert_eq!(std::fs::read(&builtin).unwrap(), damaged);
+    assert_eq!(
+        rt.config.current().unwrap()["builtinGeoMeta"],
+        running["builtinGeoMeta"]
+    );
+    assert_eq!(lookup().await, ["192.0.2.22"]);
+    assert_eq!(
+        rt.cancel_runtime_impact_choice(&mixed_choice.impact_confirmation.unwrap())
+            .status,
+        "cancelled"
+    );
+
+    rt.config.save_full(&desired).unwrap();
+    let choice = rt.apply_pending_transaction(None).await;
+    assert_eq!(
+        choice.status,
+        "impactConfirmationRequired",
+        "{}",
+        serde_json::to_string(&choice).unwrap()
+    );
+    let old_token = choice.impact_confirmation.unwrap();
+    let repaired = reset().await.expect("repair with an open port preview");
+    assert_eq!(repaired["runtimeApply"]["status"], "hotApplied");
+    assert_eq!(repaired["runtimeApply"]["coreState"], "committed");
+    assert_eq!(repaired["runtimeApply"]["configurationDurable"], true);
+    assert_eq!(repaired["runtimeApply"]["runtimeGeneration"], generation);
+    assert_eq!(repaired["repairedTags"], json!(selected));
+    assert_eq!(std::fs::read(&builtin).unwrap(), factory);
+    assert!(rt.status().builtin_rule_tags.is_empty());
+    assert_eq!(lookup().await, ["192.0.2.21"]);
+    assert!(controlled_http_request_to(mixed, "baidu.com", "repaired")
+        .await
+        .ends_with("matched"));
+    assert_eq!(controlled_stream_echo(&mut held, "repaired").await, owner);
+    let saved = rt.config.current().unwrap();
+    assert_eq!(saved["mixedPort"], next_mixed);
+    assert_eq!(rt.current_config_snapshot().unwrap()["mixedPort"], mixed);
+    assert_eq!(
+        saved["builtinGeoMeta"],
+        json!({"geoip-cn":{"updatedAt":"unrelated"}})
+    );
+    assert!(rt.pending_changes().pending_apply);
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", next_mixed))
+        .await
+        .is_err());
+    assert_eq!(
+        rt.confirm_runtime_impact_choice(old_token).await.status,
+        "conflict"
+    );
+
+    let choice = rt.apply_pending_transaction(None).await;
+    assert_eq!(choice.status, "impactConfirmationRequired");
+    let token = choice.impact_confirmation.unwrap();
+    let unchanged = reset()
+        .await
+        .expect("identical factory copy is still repaired");
+    assert_eq!(unchanged["runtimeApply"]["status"], "hotApplied");
+    assert_eq!(unchanged["runtimeApply"]["coreState"], "unchanged");
+    let confirmed = rt.confirm_runtime_impact_choice(token).await;
+    assert_eq!(confirmed.status, "hotApplied");
+    assert_eq!(confirmed.configuration_durable, Some(true));
+    assert_eq!(controlled_stream_echo(&mut held, "confirmed").await, owner);
+    assert!(
+        controlled_http_request_to(next_mixed, "baidu.com", "confirmed")
+            .await
+            .ends_with("matched")
+    );
+    assert_eq!(lookup().await, ["192.0.2.21"]);
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", mixed))
+        .await
+        .is_err());
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(rt.core_generation(), generation);
+    assert!(!rt.pending_changes().pending_apply);
+    rt.stop().await.unwrap();
+    assert!(!ps_alive(started.pid));
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", next_mixed))
+        .await
+        .is_err());
+}
+
 /// A built-in that is missing or damaged when the App starts does not block
 /// the start: its rule pauses with the repair notice, and the same Core
 /// applies it once the file is usable again.

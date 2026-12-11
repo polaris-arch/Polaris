@@ -3187,7 +3187,7 @@ fn host_only_publication_preserves_the_original_kernel_persistence_owner() {
     // Exercise the real publication reservation with a mocked already-verified
     // NoOp receipt. No RPC, persistence callback, or native worker is invoked.
     let (_, _, execution) = runtime
-        .publish_prepared_runtime_candidate(&retry, None, Some(active), 9, None)
+        .publish_prepared_runtime_candidate(&retry, None, Some(active), 9, None, None)
         .expect("same-candidate host admission");
     let execution = execution.expect("real independent host execution reservation");
     assert!(execution.transaction_id.is_none());
@@ -4589,7 +4589,14 @@ fn tailnet_activation_can_read_the_published_baseline() {
     let binding = rt.runtime_binding_state.lock().unwrap();
     let publisher = Arc::clone(&rt);
     let publish = std::thread::spawn(move || {
-        publisher.publish_prepared_runtime_candidate(&pending, Some("new-binding"), None, 8, None)
+        publisher.publish_prepared_runtime_candidate(
+            &pending,
+            Some("new-binding"),
+            None,
+            8,
+            None,
+            None,
+        )
     });
     let wait = |ready: &mut dyn FnMut() -> bool, message: &str| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -5416,7 +5423,14 @@ fn blocked_noop_publication_preserves_original_kernel_persistence_owner() {
         // Invoke the actual publication reservation, not a parallel test state
         // machine. Its memory proof gate must reject before host reservation.
         assert!(runtime
-            .publish_prepared_runtime_candidate(&retry, None, Some(active), control_revision, None,)
+            .publish_prepared_runtime_candidate(
+                &retry,
+                None,
+                Some(active),
+                control_revision,
+                None,
+                None
+            )
             .is_err());
         assert_eq!(
             *runtime.current_config.read().unwrap(),
