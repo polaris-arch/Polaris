@@ -17,6 +17,7 @@ describe('proxyErrorCategory（错误码 → 分类）', () => {
   it.each([
     ProxyErrorCode.SYSTEM_PROXY_FAILED,
     ProxyErrorCode.SYSTEM_DNS_TAKEOVER_FAILED,
+    ProxyErrorCode.SYSTEM_DNS_CACHE_FLUSH_FAILED,
     ProxyErrorCode.EXIT_MISMATCH,
     ProxyErrorCode.RULE_RESOURCES_MISSING,
   ])('核在跑的降级码 %s → System（不得落 null）', (code) => {

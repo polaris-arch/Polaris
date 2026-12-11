@@ -1312,8 +1312,8 @@ impl ProxyRuntime {
         let _publication = self.gate.lock_generation_publication();
         if self.gate.generation() == generation && self.core_running() {
             self.set_nonfatal_error(
-                "Linux 系统 DNS 缓存刷新失败；旧的失败缓存可能继续影响域名解析",
-                code::SYSTEM_DNS_TAKEOVER_FAILED,
+                "Linux 系统 DNS 缓存刷新失败，系统可能继续使用缓存中的旧解析结果",
+                code::SYSTEM_DNS_CACHE_FLUSH_FAILED,
             );
         }
     }

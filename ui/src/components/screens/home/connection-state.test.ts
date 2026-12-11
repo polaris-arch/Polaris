@@ -54,13 +54,14 @@ describe('deriveTakeoverConnState', () => {
         errorCode: undefined,
       })
     ).toBe('connected');
-    expect(
-      deriveTakeoverConnState({
-        running: true,
-        proxyModeType: 'systemProxy',
-        errorCode: ProxyErrorCode.RULE_RESOURCES_MISSING,
-      })
-    ).toBe('connected');
+    for (const errorCode of [
+      ProxyErrorCode.RULE_RESOURCES_MISSING,
+      ProxyErrorCode.SYSTEM_DNS_CACHE_FLUSH_FAILED,
+    ]) {
+      expect(
+        deriveTakeoverConnState({ running: true, proxyModeType: 'systemProxy', errorCode })
+      ).toBe('connected');
+    }
   });
 
   it('config 未水合（proxyModeType undefined）→ 按 systemProxy 兜底，但不凭空造降级态', () => {

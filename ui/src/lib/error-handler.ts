@@ -111,6 +111,7 @@ export function proxyErrorCategory(code: unknown): ErrorCategory | null {
     case ProxyErrorCode.PERMISSION_DENIED:
     case ProxyErrorCode.SYSTEM_PROXY_FAILED:
     case ProxyErrorCode.SYSTEM_DNS_TAKEOVER_FAILED:
+    case ProxyErrorCode.SYSTEM_DNS_CACHE_FLUSH_FAILED:
     case ProxyErrorCode.EXIT_MISMATCH:
     case ProxyErrorCode.RULE_RESOURCES_MISSING:
     case ProxyErrorCode.NETWORK_PROFILE_RULES_PRUNED:

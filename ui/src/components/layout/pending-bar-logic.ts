@@ -238,6 +238,7 @@ export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: P
 const CORE_STILL_RUNNING_CODES: ReadonlySet<string> = new Set([
   'SYSTEM_PROXY_FAILED',
   'SYSTEM_DNS_TAKEOVER_FAILED',
+  'SYSTEM_DNS_CACHE_FLUSH_FAILED',
   'EXIT_MISMATCH',
   'RULE_RESOURCES_MISSING',
   'NETWORK_PROFILE_RULES_PRUNED',

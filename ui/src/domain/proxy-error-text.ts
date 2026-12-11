@@ -45,6 +45,7 @@ export const PROXY_ERROR_TEXT_KEY: Readonly<Record<string, string>> = {
   ROOT_ORPHAN_BLOCKED: 'errors.rootOrphanBlocked',
   SYSTEM_PROXY_FAILED: 'home.proxyMisdirected',
   SYSTEM_DNS_TAKEOVER_FAILED: 'errors.systemDnsTakeoverFailed',
+  SYSTEM_DNS_CACHE_FLUSH_FAILED: 'errors.systemDnsCacheFlushFailed',
   EXIT_MISMATCH: 'home.proxyMisdirected',
   CORE_NOT_EXECUTABLE: 'errors.coreNotExecutable',
   LAN_GATEWAY_FORWARDING_UNCONFIRMED: 'errors.lanGatewayForwardingUnconfirmed',

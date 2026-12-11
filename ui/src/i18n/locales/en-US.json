@@ -1964,6 +1964,7 @@
     "operationFailed": "Operation failed, please try again later",
     "configEditRejected": "This change did not pass validation and was not saved.",
     "systemDnsTakeoverFailed": "Linux system DNS could not be connected to Polaris. The proxy is still running, but DNS may fail or bypass DNS rules. Check Helper and systemd-resolved, then reconnect",
+    "systemDnsCacheFlushFailed": "Could not clear the Linux DNS cache. The system may still use cached DNS results",
     "outboundInterfaceUnavailable": "The selected outbound interface is missing or inactive. This connection was not applied to prevent traffic from switching to another interface; choose an available interface",
     "systemInterfaceRequiresHelper": "A node requests a system interface. Use desktop TUN with the managed helper, or disable the node’s system interface",
     "meshInboundSystemInterface": "The inbound connection policy only works with a userspace tunnel. Disable this node’s System interface, or remove the policy and use the system firewall",

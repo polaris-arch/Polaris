@@ -396,6 +396,18 @@ describe('handleProxyErrorEvent（代理错误分腿）', () => {
     );
   });
 
+  it('SYSTEM_DNS_CACHE_FLUSH_FAILED → 保留运行态，仅显示缓存刷新警告', () => {
+    handleProxyErrorEvent(
+      { errorCode: 'SYSTEM_DNS_CACHE_FLUSH_FAILED', message: 'resolvectl flush-caches failed' },
+      { t, refreshProxyStatus }
+    );
+    expect(refreshProxyStatus).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(toastWarningMock).toHaveBeenCalledTimes(1);
+    expect(toastWarningMock).toHaveBeenCalledWith('errors.systemDnsCacheFlushFailed');
+    expect(notifyDesktopMock).not.toHaveBeenCalled();
+  });
+
   it('STARTUP_FAILED → 不重复报（发起方自己 toast，此处零弹）', () => {
     handleProxyErrorEvent({ errorCode: 'STARTUP_FAILED' }, { t, refreshProxyStatus });
     expect(refreshProxyStatus).not.toHaveBeenCalled();

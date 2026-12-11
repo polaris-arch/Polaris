@@ -5698,11 +5698,11 @@ fn linux_dns_cache_flush_failure_only_publishes_for_current_running_start() {
     assert_eq!(status.pid, 424242);
     assert_eq!(
         status.error_code.as_deref(),
-        Some(code::SYSTEM_DNS_TAKEOVER_FAILED)
+        Some(code::SYSTEM_DNS_CACHE_FLUSH_FAILED)
     );
     let events = events.lock().unwrap();
     assert_eq!(events.len(), 1);
-    assert_eq!(events[0].1, code::SYSTEM_DNS_TAKEOVER_FAILED);
+    assert_eq!(events[0].1, code::SYSTEM_DNS_CACHE_FLUSH_FAILED);
 }
 
 #[tokio::test]

@@ -475,6 +475,8 @@ pub mod code {
     /// Linux 核已就绪，但 `systemd-resolved` 未能接到 Polaris TUN 链路。非终态：保留活核，明确提示
     /// DNS 接管降级；判据来自 helper 命令/读回自证的直接失败，不解析自由文本猜测。
     pub const SYSTEM_DNS_TAKEOVER_FAILED: &str = "SYSTEM_DNS_TAKEOVER_FAILED";
+    /// Linux 启动阶段刷新系统 DNS 缓存失败。非终态：保留活核，旧的解析结果可能仍被使用。
+    pub const SYSTEM_DNS_CACHE_FLUSH_FAILED: &str = "SYSTEM_DNS_CACHE_FLUSH_FAILED";
     /// **出口自证**：核已就绪，但「实际生效出口」≠「用户选中节点」——「静默直连 / 走错节点」轴。
     ///
     /// 判据是**纯静态**的：拿核实际启动的那份 sing-box config（`route.final` + selector `default`）解出

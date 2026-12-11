@@ -100,6 +100,7 @@ export enum ProxyErrorCode {
   PERMISSION_DENIED = 'PERMISSION_DENIED', // 'permission denied'|'access denied'
   SYSTEM_PROXY_FAILED = 'SYSTEM_PROXY_FAILED', // 核心已起但系统代理 networksetup/reg 设置失败（非终态提示）
   SYSTEM_DNS_TAKEOVER_FAILED = 'SYSTEM_DNS_TAKEOVER_FAILED', // Linux 核已起但 systemd-resolved 未接到 Polaris TUN（非终态、显式 DNS 降级提示）
+  SYSTEM_DNS_CACHE_FLUSH_FAILED = 'SYSTEM_DNS_CACHE_FLUSH_FAILED',
   EXIT_MISMATCH = 'EXIT_MISMATCH', // 核在跑但实际生效出口 ≠ 用户选中节点（静默直连风险，非终态；见 runtime/proxy::attest_effective_exit）
   RULE_RESOURCES_MISSING = 'RULE_RESOURCES_MISSING', // 核在跑但本地 .srs 缺失/损坏 → 引用它的分流规则被 fail-closed 剪枝（分流降级、未命中规则兜底走代理而非静默直连，非终态；见 runtime/proxy::warn_pruned_rule_resources 与 App.tsx 能力降级腿注释的两个例外）
   BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED = 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED',
