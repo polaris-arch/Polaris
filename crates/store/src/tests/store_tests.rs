@@ -82,11 +82,17 @@ fn v4_legacy_route_mirrors_need_no_rewrite_when_load_returns_the_saved_document(
     }
     // A staged deletion removes only the rule; its stale order id must not survive the save.
     config["routeRuleOrder"] = serde_json::json!(["deleted-rule", "legacy-source"]);
+    config["dnsRules"] = serde_json::json!([{
+        "id": "kept", "type": "domain", "values": ["test.invalid"],
+        "action": "direct", "enabled": false,
+    }]);
+    config["dnsRuleOrder"] = serde_json::json!(["deleted-dns", "kept"]);
     let fs = MockFs::default();
     ConfigStore::save(&fs, Path::new(CFG), &config, "abcdef012345").unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&fs.snapshot(Path::new(CFG)).unwrap()).unwrap();
     let loaded = ConfigStore::load(&fs, Path::new(CFG));
+    assert_eq!(saved["dnsRuleOrder"], serde_json::json!(["kept"]));
     assert_eq!(loaded.config, saved);
     assert!(!loaded.migration_delta.changed);
 }

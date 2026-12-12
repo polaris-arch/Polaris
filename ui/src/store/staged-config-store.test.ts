@@ -643,6 +643,31 @@ describe('edit admission before creating a manual draft', () => {
     expect(store.getState().entries).toEqual([]);
   });
 
+  it('drops a retry whose editor changed during the disk read', async () => {
+    const store = useStagedConfigStore;
+    await hydrateStagedConfig(CONFIG);
+    const report = vi.fn<typeof import('@/lib/error-handler').toast.error>();
+    setToastImpl({ error: report });
+    try {
+      saveMock.mockResolvedValueOnce({ status: 'retryable', reasons: [] });
+      let current = true;
+      let result: Promise<unknown> | undefined;
+      await store.getState().submit({
+        id: 'setting:dnsConfig', kind: 'setting', label: 'DNS', entityPath: ['dnsConfig'],
+        nextValue: { takeoverSystemDns: false },
+        retry: { isCurrent: () => current, run: async (write) => { result = write(); } },
+      });
+      getMock.mockImplementationOnce(async () => { current = false; return CONFIG; });
+      report.mock.calls[0][2]!.actions![0].onClick();
+      await result;
+      expect(current).toBe(false);
+      expect(saveMock).toHaveBeenCalledOnce();
+      expect(store.getState().entries).toEqual([]);
+    } finally {
+      setToastImpl({});
+    }
+  });
+
   it.each([
     { reasons: undefined, text: 'errors.operationFailed' },
     { reasons: [{ code: 'HOST_OWNERSHIP_CHANGED', path: 'dnsConfig.takeoverSystemDns' }], text: 'errors.configEditSystemDnsChanged' },

@@ -76,7 +76,9 @@ function isEnvelope(v: unknown): v is ApiResponse<unknown> {
 function unwrap<T>(cmd: string, raw: unknown): T {
   if (!isEnvelope(raw)) return raw as T;
   if (raw.success) return raw.data as T;
-  const message = raw.error ?? i18n.t('errors.ipcMissingMessage', { command: cmd });
+  const message = raw.code === 'CONFIG_WRITE_BLOCKED_BY_PENDING'
+    ? i18n.t('home.pendingEditBlocked')
+    : raw.error ?? i18n.t('errors.ipcMissingMessage', { command: cmd });
   // 与 transport 失败同等可见：调用方大量 `.catch(() => {})`，不记日志就会静默吞掉后端业务失败。
   console.error(`[ipc] invoke("${cmd}") returned failure envelope:`, message, raw.code ?? '');
   throw new IpcError(cmd, message, raw.code);

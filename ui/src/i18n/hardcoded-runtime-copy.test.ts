@@ -85,7 +85,7 @@ describe('i18n 文案只有 locale 一个真值源', () => {
     const technicalExamples = new Set([
       'https://example.com/sub?token=…', 'YOUR_TAILSCALE_AUTH_KEY',
       'https://example/geosite-cn.srs', 'geosite-cn', 'xxxxxxxx-xxxxxxxx-xxxxxxxx',
-      'example.com', 'https://…/icon.png', 'chrome.exe, slack', '.lan',
+      'example.com', 'https://…/icon.png', '.lan',
       'localhost · 10.0.0.0/8 · *.example.cn', 'https://223.5.5.5/dns-query',
       'dns.example.com', 'https://cdn.example/ · cdn.example',
       '[Interface]\nPrivateKey = wOE...=\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = HIg...=\nEndpoint = 203.0.113.7:51820\nAllowedIPs = 0.0.0.0/0, ::/0',

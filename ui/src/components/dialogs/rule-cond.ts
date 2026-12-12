@@ -15,10 +15,11 @@ import { rulesApi } from '@/ipc/api/rules';
 import { geoTagOf } from '@/domain/rule-resource-refs';
 import { ruleSetRef } from './rule-set-pick';
 
-/** 编辑草稿的单条件（`v` = 原始多值串，提交时 `parseConditionValues`）。 */
+/** 手填文本与已有值分开，保留进程名、路径和规则集地址中的逗号。 */
 export interface Cond {
   t: RuleType;
   v: string;
+  originalValues?: string[];
 }
 
 /** 逗号 / 换行分隔多值（原型 splitVals :3904）：拆分 → trim → 去空。 */
@@ -28,14 +29,30 @@ export const splitVals = (v: string): string[] =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-/** Regex commas are syntax, so regex values use one expression per line. */
-export const parseConditionValues = (type: RuleType, value: string): string[] =>
-  type === 'domainRegex'
-    ? String(value ?? '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
-    : splitVals(value);
+// 进程名、完整路径和正则可含逗号，按表单提示逐行编辑。
+const onePerLine = (type: RuleType) => type === 'domainRegex' || RULE_TYPES[type].category === 'process';
+
+export function parseConditionValues(type: RuleType, value: string): string[] {
+  if (type === 'ruleSet') {
+    // A comma may be part of an existing URL. Only local references accept CSV.
+    return value.split(/\r?\n/).flatMap(line => /^https?:\/\//i.test(line.trim()) ? [line.trim()] : splitVals(line));
+  }
+  return onePerLine(type) ? value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : splitVals(value);
+}
 
 export const formatConditionValues = (type: RuleType, values: readonly string[]): string =>
-  values.join(type === 'domainRegex' ? '\n' : ', ');
+  values.join(onePerLine(type) || type === 'ruleSet' ? '\n' : ', ');
+
+export function conditionDraft(type: RuleType, values: string[]): Cond {
+  const v = formatConditionValues(type, values);
+  return RULE_TYPES[type].category === 'process' || type === 'ruleSet'
+    ? { t: type, v, originalValues: values }
+    : { t: type, v };
+}
+
+export function conditionValues({ t, v, originalValues }: Cond): string[] {
+  return originalValues ?? parseConditionValues(t, v);
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 草稿编辑（类型切换 / 勾选）
@@ -59,13 +76,13 @@ export function setCondTypeAt(conds: readonly Cond[], i: number, tp: RuleType): 
   return conds.map((c, idx) => (idx === i && c.t !== tp ? { t: tp, v: '' } : c));
 }
 
-/** 进程名按 Core 的精确匹配保留大小写，其余候选沿用小写身份。 */
+/** 进程名和路径按 Core 的精确匹配保留大小写，其余候选沿用小写身份。 */
 export function ruleValueKey(type: RuleType, value: string): string {
-  return type === 'processName' ? value.trim() : value.toLowerCase();
+  return RULE_TYPES[type].category === 'process' ? value : value.toLowerCase();
 }
 
-export function selectedValueSet({ t, v }: Cond): Set<string> {
-  return new Set(splitVals(v).map((value) => ruleValueKey(t, value)));
+export function selectedValueSet(cond: Cond): Set<string> {
+  return new Set(conditionValues(cond).map((value) => ruleValueKey(cond.t, value)));
 }
 
 /** 勾选和取消使用相同的候选身份，追加保留原样大小写。 */
@@ -73,11 +90,11 @@ export function toggleCondValueAt(conds: readonly Cond[], i: number, value: stri
   return conds.map((c, idx) => {
     if (idx !== i) return c;
     const key = ruleValueKey(c.t, value);
-    const cur = splitVals(c.v);
+    const cur = conditionValues(c);
     const next = cur.some((x) => ruleValueKey(c.t, x) === key)
       ? cur.filter((x) => ruleValueKey(c.t, x) !== key)
       : [...cur, value];
-    return { ...c, v: next.join(', ') };
+    return conditionDraft(c.t, next);
   });
 }
 
@@ -101,6 +118,8 @@ export interface RuleValueOption {
   offPool?: boolean;
   /** 检索语料（已小写），字段由描述符的 `searchFields` 声明。 */
   search: readonly string[];
+  /** 规则集原始下载地址，仅完整匹配，保留原始大小写。 */
+  sourceUrl?: string;
 }
 
 /** 按描述符声明的字段名从原始记录取检索语料。 */
@@ -158,6 +177,7 @@ export function geoPoolOptions(
       hint: it.id,
       group: it.builtin === true ? 'builtin' : 'external',
       search: corpus(raw, src.searchFields),
+      ...(src.addressing === 'res-id' ? { sourceUrl: it.sourceUrl } : {}),
     });
   }
   return out;
@@ -179,14 +199,16 @@ export function processPoolOptions(
   const out: RuleValueOption[] = [];
   const seen = new Set<string>();
   for (const p of procs) {
-    const value = wantPath ? p.path : p.name;
-    // fail-closed 同上。真实命中：Linux 内核线程名含 `/`（`kworker/0:1`），过不了
-    // `validateRuleValue('processName', …)` 的「不含路径分隔符」判据。
-    if (!value || !validateRuleValue(type, value)) continue;
-    const key = ruleValueKey(type, value);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ value, label: p.name, hint: p.path, search: corpus({ name: p.name, path: p.path }, src.searchFields) });
+    for (const value of wantPath ? [p.path, ...(p.additionalPaths ?? [])] : [p.name]) {
+      // fail-closed 同上。真实命中：Linux 内核线程名含 `/`（`kworker/0:1`），过不了
+      // `validateRuleValue('processName', …)` 的「不含路径分隔符」判据。
+      if (!value || !validateRuleValue(type, value)) continue;
+      const key = ruleValueKey(type, value);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const path = wantPath ? value : p.path;
+      out.push({ value, label: p.name, hint: path, search: corpus({ name: p.name, path }, src.searchFields) });
+    }
   }
   return out;
 }
@@ -236,14 +258,15 @@ export function sortRuleValueOptions(
  * 比对与 `selectedValueSet` / `toggleCondValueAt` 共用候选身份，输出保留原样大小写。
  */
 export function offPoolSelectedOptions(
-  { t, v }: Cond,
+  cond: Cond,
   pool: readonly RuleValueOption[],
   hint: string
 ): RuleValueOption[] {
+  const { t } = cond;
   const inPool = new Set(pool.map((o) => ruleValueKey(t, o.value)));
   const out: RuleValueOption[] = [];
   const seen = new Set<string>();
-  for (const value of splitVals(v)) {
+  for (const value of conditionValues(cond)) {
     const key = ruleValueKey(t, value);
     if (inPool.has(key) || seen.has(key)) continue;
     seen.add(key);
@@ -266,7 +289,7 @@ export function offPoolSelectedOptions(
 export function invalidCondValues(conds: readonly Cond[]): Array<{ type: RuleType; value: string }> {
   const out: Array<{ type: RuleType; value: string }> = [];
   for (const c of conds) {
-    for (const v of parseConditionValues(c.t, c.v)) {
+    for (const v of conditionValues(c)) {
       if (!validateRuleValue(c.t, v)) out.push({ type: c.t, value: v });
     }
   }
@@ -278,9 +301,10 @@ export function matchRuleValueOptions(
   options: readonly RuleValueOption[],
   query: string
 ): RuleValueOption[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return options.slice();
-  return options.filter((o) => o.search.some((s) => s.includes(q)));
+  const exact = query.trim();
+  if (!exact) return options.slice();
+  const q = exact.toLowerCase();
+  return options.filter((o) => o.sourceUrl === exact || o.search.some((s) => s.includes(q)));
 }
 
 /** 测试匹配（客户端启发式，对齐原型 ruleTest :5090；权威匹配在内核，仅即时反馈）。 */
@@ -332,7 +356,7 @@ export async function computeTestMatchAsync(
   const raw = input.trim();
   if (!raw) return 'empty';
   if (conds.length > MAX_CONDITIONS || input.length > 4096 || conds.some(c => c.v.length > 32768)) return 'untestable';
-  const values = conds.map(c => ({ type: c.t, values: parseConditionValues(c.t, c.v) }));
+  const values = conds.map(c => ({ type: c.t, values: conditionValues(c) }));
   if (!boundedConditions(values, input)) return 'untestable';
   const regexConditions = values.filter(c => c.type === 'domainRegex');
   const patterns = regexConditions.flatMap(c => c.values);
@@ -354,7 +378,7 @@ export async function computeTestMatchAsync(
 export function computeTestMatch(conds: readonly Cond[], logic: 'and' | 'or', input: string): TestResult {
   if (conds.length > MAX_CONDITIONS || input.length > 4096 || conds.some(c => c.v.length > 32768)) return 'untestable';
   return matchConditionValues(
-    conds.map((c) => ({ type: c.t, values: parseConditionValues(c.t, c.v) })),
+    conds.map((c) => ({ type: c.t, values: conditionValues(c) })),
     logic,
     input
   );

@@ -9,12 +9,12 @@ import type {
   RuleDnsResolver,
 } from '@/contracts/types';
 import { api, IpcError } from '@/ipc';
-import { configCanonicalText, editRoute, type StagedEntry, type SubmitStagedEdit } from '@/lib/staged-config';
+import { configCanonicalText, editRoute, type EditRetry, type StagedEntry, type SubmitStagedEdit } from '@/lib/staged-config';
 import { effectiveCollection, getEffectiveConfig, useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { toast } from '@/lib/error-handler';
-import { isRuleTypeDnsEffectSupported, ruleTypeNameKey, validateRule } from '@/domain/rules';
-import { invalidCondValues, parseConditionValues, type Cond } from './rule-cond';
+import { isRuleTypeDnsEffectSupported, ruleConditions, ruleTypeNameKey, validateRule } from '@/domain/rules';
+import { conditionValues, invalidCondValues, type Cond } from './rule-cond';
 /* 🔴 两个符号都从纯 `.ts` 取。`splitDnsRecordLines` 此前 import 自 `./RuleDnsEffect`（`.tsx`），
    而本模块是移动端规则表单复用的提交腿 —— 那条边会把整份桌面 DNS 字段组件拖进移动端闭包。 */
 import { dnsActionFromChoice, splitDnsRecordLines } from './dns-action-options';
@@ -61,6 +61,8 @@ export interface RuleSubmitArgs {
   setSubmitting: (v: boolean) => void;
   /** Exact mounted input revision owns asynchronous pre-submit admission. */
   isCurrent?: () => boolean;
+  /** A sheet opened after dispatch does not invalidate the saving form's receipt. */
+  ownsReceipt?: () => boolean;
 }
 
 /**
@@ -98,6 +100,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
     loadConfig,
     setSubmitting,
     isCurrent = () => true,
+    ownsReceipt = isCurrent,
   } = args;
 
   /** 面的三个派生量（唯一来源 `initialPlane`）：两条 effects 腿的开关 + 落点集合键。 */
@@ -115,7 +118,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   // 完全无法区分，而排序又直接决定命中优先级。
   const nameEmpty = !name.trim();
   setErrName(nameEmpty);
-  const filled = conds.filter((c) => parseConditionValues(c.t, c.v).length);
+  const filled = conds.filter((c) => conditionValues(c).length);
   if (!filled.length) {
     toast.error(t('rules.invalidHead'), t('rules.errNoCond'));
     // 名称也空时两条错误一起显示（不让用户改完一个再发现另一个）。
@@ -131,7 +134,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   const editableDrafts: Cond[] = [];
   for (const c of filled) {
     const saved = routeEnabled && isEdit && c.t === 'processPath' ? readOnlyConditions?.get(c) : undefined;
-    const condition = saved ?? { type: c.t, values: parseConditionValues(c.t, c.v) };
+    const condition = saved ?? { type: c.t, values: conditionValues(c) };
     rconds.push(condition);
     if (!saved) {
       editable.push(condition);
@@ -141,6 +144,18 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   const multi = rconds.length > 1;
   if (dnsEnabled && rconds.some((condition) => !isRuleTypeDnsEffectSupported(condition.type))) {
     toast.error(t('rules.invalidHead'), t('rules.errDnsCondition'));
+    onValidationError?.('cond');
+    return;
+  }
+
+  const previous = isEdit && base ? ruleConditions(base) : [];
+  const newValues = (type: 'ruleSet' | 'domainRegex') => {
+    const saved = previous.filter(c => c.type === type).flatMap(c => c.values);
+    return rconds.filter(c => c.type === type).flatMap(c => c.values).filter(v => !saved.includes(v));
+  };
+  // 下载地址只用于查找资源。旧地址仍可原样保留，避免拦住只改备注等操作。
+  if (newValues('ruleSet').some(v => /^https?:\/\//i.test(v.trim()))) {
+    toast.error(t('rules.invalidHead'), t('rules.typeHints.ruleSet'));
     onValidationError?.('cond');
     return;
   }
@@ -205,7 +220,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
       : undefined,
     dns: dnsEnabled
       ? {
-          enabled: true,
+          enabled: base?.effects?.dns?.enabled ?? true,
           action: dnsPolicyAction,
           resolver: dnsResolver,
           answerMode: dnsAnswerMode,
@@ -220,9 +235,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
      「幂等整体替换」。新增与编辑两条腿此前各写一遍逐字相同的三元，现按 `collectionKey` 单点判定。 */
   let dispatched = false;
   try {
-    const previousConditions = base?.conditions?.length ? base.conditions : base ? [{ type: base.type, values: base.values }] : [];
-    const previousPatterns = previousConditions.filter(c => c.type === 'domainRegex').flatMap(c => c.values);
-    const patterns = rconds.filter(c => c.type === 'domainRegex').flatMap(c => c.values).filter(p => !isEdit || !previousPatterns.includes(p));
+    const patterns = newValues('domainRegex');
     if (patterns.length > 32 || patterns.some(p => new TextEncoder().encode(p).length > 1024)) {
       toast.error(t('rules.invalidHead'), t('rules.errInvalidRule'));
       onValidationError?.('cond');
@@ -254,6 +267,19 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
         return;
       }
     }
+    // Retry the same rule ID and placement, only from the form that submitted them.
+    const retry: EditRetry = {
+      isCurrent,
+      async run(write) {
+        if (!isCurrent()) return;
+        setSubmitting(true);
+        try {
+          if (await write() !== 'ignored' && ownsReceipt()) close('submitted');
+        } finally {
+          setSubmitting(false);
+        }
+      },
+    };
     if (isEdit && base) {
       // base 起底保全非模型字段（tlsSpoof 等，R5）；单条件时显式清 conditions/combineMode。
       const full: Rule = {
@@ -274,13 +300,14 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
       };
       if (stageRule) {
         const result = await submitEdit({
+          retry,
           id: `rule:${full.id}`,
           kind: 'rule',
           label: `${t('rules.editTitle')} ${remarks}`,
           entityPath: [collectionKey, full.id],
           nextValue: full,
         });
-        if (result !== 'ignored' && isCurrent()) close('submitted');
+        if (result !== 'ignored' && ownsReceipt()) close('submitted');
         return;
       }
       dispatched = true;
@@ -326,7 +353,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
           return;
         }
         const result = order && editRoute(orderKey, stagingNow) === 'staged'
-          ? await submitEdit({ ...first, groupId: first.id }, {
+          ? await submitEdit({ ...first, groupId: first.id, retry }, {
               id: `order:${orderKey}`,
               kind: 'rule',
               label: t('home.stagedRuleOrder'),
@@ -334,15 +361,15 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
               nextValue: order,
               groupId: first.id,
             })
-          : await submitEdit(first);
-        if (result !== 'ignored' && isCurrent()) close('submitted');
+          : await submitEdit({ ...first, retry });
+        if (result !== 'ignored' && ownsReceipt()) close('submitted');
         return;
       }
       dispatched = true;
       await api.rules.add(rest, initialPlane, insertion);
     }
     void loadConfig(true); // 同上：不刷则列表看不到新增/编辑结果
-    if (isCurrent()) close('saved');
+    if (ownsReceipt()) close('saved');
   } catch (e) {
     if (!dispatched && !isCurrent()) return;
     console.error('[RuleDialog] save failed:', e);

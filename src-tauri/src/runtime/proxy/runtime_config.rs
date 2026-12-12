@@ -2156,6 +2156,7 @@ impl StagedSaveOwner {
 
 pub(crate) enum SavedEditScope {
     Exact,
+    RuleEdit,
     RuleRestore(Vec<BackupCategory>),
 }
 
@@ -3860,11 +3861,26 @@ impl ProxyRuntime {
             self.push_pending_changes();
             return None;
         }
-        let runtime_candidate = match policy {
+        let rule_edit = matches!(
+            policy,
+            StagedSavePolicy::ExactRevision(SavedEditScope::RuleEdit)
+        );
+        let mut scope = AutomaticConfigEditScope::Full;
+        let runtime_candidate = match &policy {
             StagedSavePolicy::ExactRevision(SavedEditScope::RuleRestore(categories)) => {
-                self.rule_restore_runtime_candidate(&previous, &candidate, &categories)
+                self.rule_restore_runtime_candidate(&previous, &candidate, categories)
             }
-            _ if self.pending_changes_against(Some(&previous)).pending_apply => None,
+            _ if self.pending_changes_against(Some(&previous)).pending_apply => {
+                // Rule commands save first. Project only their edit over the live
+                // configuration, leaving pending listener changes for confirmation.
+                if rule_edit {
+                    scope = AutomaticConfigEditScope::KeepListenerPorts;
+                    self.editor_runtime_candidate(&previous, &candidate, HotEditSource::Editor)
+                        .map(|(_, projected)| projected)
+                } else {
+                    None
+                }
+            }
             _ => Some(candidate.clone()),
         };
         let Some(runtime_candidate) = runtime_candidate else {
@@ -3878,6 +3894,13 @@ impl ProxyRuntime {
         {
             self.push_pending_changes();
             return None;
+        }
+        let mut publication = AutomaticConfigEdit {
+            runtime: self,
+            owner: None,
+        };
+        if rule_edit {
+            publication.publish(owner, scope);
         }
         let mut result = Box::pin(self.apply_runtime_candidate_with_policy(
             runtime_candidate,
@@ -8621,15 +8644,15 @@ impl ProxyRuntime {
         &self,
         desired: &Value,
         running: &Value,
-    ) -> Option<String> {
+    ) -> Result<Option<String>, SavedCommitError> {
         if self.has_uncommitted_rule_content() {
-            return None;
+            return Ok(None);
         }
         let generation = self.gate.generation();
         self.gate
             .with_current_generation(generation, |live| {
                 if live.is_busy() || !self.saved_settings_revert_ready() {
-                    return None;
+                    return Ok(None);
                 }
                 let endpoints = self.saved_revert_endpoint_ids();
                 self.config
@@ -8649,10 +8672,8 @@ impl ProxyRuntime {
                             &restored,
                         ))
                     })
-                    .ok()
-                    .flatten()
             })
-            .flatten()
+            .unwrap_or(Ok(None))
     }
 
     pub(crate) async fn revert_saved_proxy_settings(
@@ -9226,6 +9247,40 @@ impl ProxyRuntime {
         abort_recovery: Option<(StagedSaveOwner, Instant)>,
     ) -> RuntimeApplyResult {
         let _serial = self.switch_serial.lock().await;
+        self.runtime_apply_status_locked(transaction_id, abort_recovery)
+            .await
+    }
+
+    /// Serialize the revision check and write with the original Core transaction.
+    pub(crate) async fn lock_config_write(
+        self: &Arc<Self>,
+    ) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let guard = self.lock_config_patch().await;
+        let transaction = {
+            let state = self.runtime_config_apply.lock().ok()?;
+            let Some(pending) = &state.pending else {
+                return Some(guard);
+            };
+            if pending.published {
+                return None;
+            }
+            pending.plan.transaction_id.clone()
+        };
+        // Recover a lost response once. Retrying persistence stays explicit.
+        Box::pin(self.runtime_apply_status_locked(transaction, None)).await;
+        self.runtime_config_apply
+            .lock()
+            .ok()?
+            .pending
+            .is_none()
+            .then_some(guard)
+    }
+
+    async fn runtime_apply_status_locked(
+        self: &Arc<Self>,
+        transaction_id: String,
+        abort_recovery: Option<(StagedSaveOwner, Instant)>,
+    ) -> RuntimeApplyResult {
         if !self.core_running() {
             return RuntimeApplyResult::status("skipped");
         }

@@ -34,7 +34,7 @@ use crate::runtime::AppRuntime;
 /// 进程枚举命令的硬超时（本机 `ps`/`tasklist` 均在毫秒级返回；5s 仅作挂起兜底）。
 const PROCESS_LIST_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// 进程信息（上游 `SystemProcessInfo`，`ui/src/contracts/types/rules.ts:81`）。
+/// 进程信息（上游 `SystemProcessInfo`，`ui/src/contracts/types/rules.ts`）。
 ///
 /// 按进程名聚合：`count` = 同名进程数，`path` = 首个带可执行路径的实例（`tasklist` 不给路径 → `None`）。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -43,6 +43,9 @@ pub struct SystemProcessInfo {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// 同名进程的其他可执行路径，仅供路径条件选择。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub additional_paths: Vec<String>,
     pub count: u32,
 }
 
@@ -278,30 +281,32 @@ fn parse_tasklist_output(stdout: &str) -> Vec<SystemProcessInfo> {
     }))
 }
 
-/// 按 name 聚合行 → `count` + 首个可用 `path`。输出按 count 降序、同数按 name 升序（确定性，利 UI/测试）。
+/// 名称选择按实例计数，路径选择保留同名进程的所有不同路径。
 fn aggregate(rows: impl IntoIterator<Item = (String, Option<String>)>) -> Vec<SystemProcessInfo> {
-    let mut order: Vec<String> = Vec::new();
-    let mut map: HashMap<String, (u32, Option<String>)> = HashMap::new();
+    let mut map = HashMap::new();
     for (name, path) in rows {
         if name.is_empty() {
             continue;
         }
-        let entry = map.entry(name.clone()).or_insert_with(|| {
-            order.push(name.clone());
-            (0, None)
-        });
-        entry.0 = entry.0.saturating_add(1);
-        if entry.1.is_none() {
-            entry.1 = path;
+        let entry = map
+            .entry(name.clone())
+            .or_insert_with(|| SystemProcessInfo {
+                name,
+                path: None,
+                additional_paths: Vec::new(),
+                count: 0,
+            });
+        entry.count = entry.count.saturating_add(1);
+        if let Some(path) = path {
+            if entry.path.is_none() {
+                entry.path = Some(path);
+            } else if entry.path.as_ref() != Some(&path) && !entry.additional_paths.contains(&path)
+            {
+                entry.additional_paths.push(path);
+            }
         }
     }
-    let mut out: Vec<SystemProcessInfo> = order
-        .into_iter()
-        .map(|name| {
-            let (count, path) = map.remove(&name).unwrap_or((0, None));
-            SystemProcessInfo { name, path, count }
-        })
-        .collect();
+    let mut out: Vec<_> = map.into_values().collect();
     out.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     out
 }

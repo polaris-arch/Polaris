@@ -191,6 +191,7 @@ export interface ResolvedProbe {
 export interface SystemProcessInfo {
   name: string;
   path?: string;
+  additionalPaths?: string[];
   count: number;
 }
 

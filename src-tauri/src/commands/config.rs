@@ -45,8 +45,15 @@ use polaris_config_engine::builder::orchestration::stable_stringify;
 use polaris_config_engine::user_config::effective_view::DEFAULT_FAKEIP_FILTER_LIST_VIEW_KEY;
 use serde::Serialize;
 
+pub(crate) fn config_write_pending<T>() -> ApiResponse<T> {
+    ApiResponse::err_with_code(
+        "Previous configuration change still pending",
+        "CONFIG_WRITE_BLOCKED_BY_PENDING",
+    )
+}
+
 /// DNS dependency diagnostics may contain user-controlled identifiers. IPC gets a stable code only.
-fn config_store_error<T>(error: polaris_store::StoreError) -> ApiResponse<T> {
+pub(crate) fn config_store_error<T>(error: polaris_store::StoreError) -> ApiResponse<T> {
     if let Some(code) = error.code() {
         return ApiResponse::err_with_code("DNS dependency is invalid or still in use", code);
     }
@@ -506,6 +513,11 @@ pub async fn config_save(
         || auto_apply
         || defer_restart.unwrap_or(false)
         || state.proxy().status().running;
+    // Both Save and Apply advance the saved revision. Keep the old receipt
+    // bound to its revision and intent until the running baseline is settled.
+    let Some(serial) = state.proxy.lock_config_write().await else {
+        return Ok(ApiResponse::ok(SaveOutcome::BlockedByPending));
+    };
     let (mut outcome, previous) = match config_save_core(
         state.config(),
         &mut config,
@@ -536,6 +548,7 @@ pub async fn config_save(
         broadcast_config_changed_with(&app, &config, defer_restart.unwrap_or(false));
         None
     };
+    drop(serial);
     invalidate_unlock_on_exit_change(
         state.unlock(),
         &BroadcastSink::new(&app),
@@ -903,12 +916,8 @@ pub async fn config_patch(
         && patch
             .get("meshLoginFallbackDirect")
             .is_some_and(Value::is_boolean);
-    let serial = if login_fallback_only
-        || (capture_previous && patch.keys().all(|key| is_app_patch_key(key)))
-    {
-        Some(state.proxy().lock_config_patch().await)
-    } else {
-        None
+    let Some(serial) = state.proxy.lock_config_write().await else {
+        return Ok(config_write_pending());
     };
     let fallback_generation = login_fallback_only.then(|| state.proxy().core_generation());
     let result = match privacy_enable_check(state.config(), enabling, || {
@@ -922,11 +931,11 @@ pub async fn config_patch(
         Err((message, code)) => return Ok(ApiResponse::err_with_code(message, code)),
     };
     if let Some(generation) = fallback_generation {
-        let confirmed = match (&serial, &result) {
-            (Some(guard), Ok((_, saved, _))) => {
+        let confirmed = match &result {
+            Ok((_, saved, _)) => {
                 state
                     .proxy()
-                    .apply_saved_login_fallback_patch(saved, generation, guard)
+                    .apply_saved_login_fallback_patch(saved, generation, &serial)
                     .await
             }
             _ => true,

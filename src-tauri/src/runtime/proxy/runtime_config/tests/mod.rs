@@ -8202,6 +8202,7 @@ async fn native_unknown_status_with_independent_d_pending_never_acknowledges_per
         .save_full(&runnable_config_fixture())
         .unwrap();
     let mut pending = ts_pending_raw_fixture(&runtime, runtime.config.current().unwrap());
+    pending.saved_revision = Some(runtime.config.saved_revision());
     pending.published = true;
     let mut operation = listener_retirement_receipt(&pending, "UNKNOWN");
     operation.durable = false;
@@ -8216,6 +8217,11 @@ async fn native_unknown_status_with_independent_d_pending_never_acknowledges_per
         .unwrap()
         .pending
         .is_some());
+    assert!(runtime.lock_config_write().await.is_none());
+    assert_eq!(
+        pending.saved_revision,
+        Some(runtime.config.saved_revision())
+    );
     let result = runtime
         .runtime_native_retirement_status(pending.plan.transaction_id.clone())
         .await;

@@ -816,10 +816,15 @@ export function isBypassedConfigKey(key: string): boolean {
 
 export type EditRoute = 'direct' | 'staged';
 
+export type EditSubmission = 'automatic' | 'manual' | 'ignored';
+export type EditRetry = {
+  isCurrent: () => boolean;
+  run: (write: () => Promise<EditSubmission>) => Promise<void>;
+};
 export type SubmitStagedEdit = (
-  first: StagedEntry,
+  first: StagedEntry & { retry?: EditRetry },
   ...related: StagedEntry[]
-) => Promise<'automatic' | 'manual' | 'ignored'>;
+) => Promise<EditSubmission>;
 
 /**
  * 编辑入口的落地路径判定 —— **所有编辑入口只经这一个函数**。

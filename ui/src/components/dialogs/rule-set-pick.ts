@@ -1,15 +1,5 @@
 /**
- * 规则集选择器的纯判据（RuleDialog 的 `ruleSet` 条件用）—— 检索命中 / 三态判定 / 缺失引用。
- *
- * ⚠️ **`ruleSetPickGroups` 已删**：它产出的是 `CselGroup`（下拉的 optgroup），而规则集的选择
- * 已从「下拉里选一条即追加」改成勾选区（`rule-cond.ts` 的 `geoPoolOptions` + `.rv-pick`）。
- * 留着一份没有消费方的分组器，只会在两份「命中/分区」判据之间漂移。分区判据搬去了
- * `geoPoolOptions`（同一条 `item.builtin === true`），检索仍共用本文件的 `ruleSetPickMatches`。
- *
- * 为什么抽成纯函数而不留在 `RuleDialog.tsx`：本仓 vitest 是 **node 环境无 jsdom**
- * （`vite.config.ts` 的 `test.environment`），判据留在组件里等于没有门（同 `app-policy-logic.ts`
- * 的先例，见 commit 29586cd）。本文件与 `csel-logic.ts` / `res-url-logic.ts` 同层同目录，
- * 不是新抽象层，只是把已有的行内表达式挪到可断言的位置。
+ * 桌面和移动规则集选择器共用的引用、提示状态和缺失判定。
  *
  * # 分区判据是**唯一真值的前端投影**，不是新判据
  *
@@ -49,35 +39,14 @@ export function ruleSetRef(id: string): string {
  */
 export type RuleSetPickState = 'loading' | 'failed' | 'noMatch' | 'ok';
 
-/**
- * 命中检索词的条目（`ruleSetPickGroups` 与 `ruleSetPickState` **共用**这一个过滤器）。
- *
- * 抽出来的理由就是「同一个『命中』只能有一份定义」：分组渲染与状态判定若各写一遍过滤条件，
- * 会漂移成「菜单里明明有行、提示行却说无匹配」（或反之）。
- *
- * 匹配 `name` 与 `id` 两者：随包行的 name 是裸 tag（`geosite-cn`），下载行的 name 是 catalog 名
- * （`youtube`）而只有 id 含 `geosite-` 前缀 —— 只匹配一个会让「搜 geosite」在两组里表现不一致。
- */
-export function ruleSetPickMatches(
-  items: readonly RuleResourceListItem[],
-  query: string,
-): RuleResourceListItem[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return items.slice();
-  return items.filter((r) => r.name.toLowerCase().includes(q) || r.id.toLowerCase().includes(q));
-}
-
-/**
- * 判定当前处于哪一态（纯函数）。`items === null` = 还没拉到；`[]` = 拉了但失败（见类型注释里的
- * 「成功恒非空」不变式）；其余按共用过滤器的命中数分 `noMatch` / `ok`。
- */
+/** 命中数取候选池的检索结果，在分组、仅看已选及合并池外条目前计数。 */
 export function ruleSetPickState(
   items: readonly RuleResourceListItem[] | null,
-  query: string,
+  matchedCount: number,
 ): RuleSetPickState {
   if (items === null) return 'loading';
   if (items.length === 0) return 'failed';
-  return ruleSetPickMatches(items, query).length === 0 ? 'noMatch' : 'ok';
+  return matchedCount === 0 ? 'noMatch' : 'ok';
 }
 
 /**

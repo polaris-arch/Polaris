@@ -19,7 +19,7 @@ use polaris_config_engine::user_config::ProxyMode;
 use polaris_helper_proto::Platform;
 use serde_json::Value;
 
-use crate::runtime::config::DeferredConfigDeletion;
+use crate::runtime::config::{DeferredConfigDeletion, SavedCommitError};
 use crate::runtime::node_fingerprints;
 
 use super::runtime_config::{
@@ -64,6 +64,9 @@ pub struct PendingChangesSummary {
     pub pending_apply: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_settings_revert_token: Option<String>,
+    /// Only a contended preview needs a later read. Other missing tokens are intentional.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub saved_settings_revert_busy: bool,
     /// Display-only summaries of saved changes against the same accepted runtime baseline.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub config_changes: Vec<PendingConfigChange>,
@@ -494,6 +497,7 @@ impl ProxyRuntime {
             restart_deferred: false,
             pending_apply: native_pending,
             saved_settings_revert_token: None,
+            saved_settings_revert_busy: false,
             config_changes: Vec::new(),
             native_retirements: native_retirements.clone(),
         };
@@ -678,6 +682,14 @@ impl ProxyRuntime {
         if restart_deferred {
             log::debug!("pending restart deferred: non_node={non_node_pending} selected={selected_pending} host={host_pending} rule_content={rule_content_pending} recovery={recovery_pending} baseline={baseline_pending}");
         }
+        let revert = applied
+            .as_ref()
+            // The ready event already owns publication. A subsequent normal
+            // observation can preview the disk journal without that fence.
+            .filter(|_| desired.is_none() && publication.is_none() && !executing_exact_edit)
+            .map_or(Ok(None), |running| {
+                self.saved_settings_revert_token(current, running)
+            });
         PendingChangesSummary {
             pending_apply,
             native_retirements,
@@ -685,12 +697,12 @@ impl ProxyRuntime {
             modified,
             removed,
             config_changes,
-            saved_settings_revert_token: applied
-                .as_ref()
-                // The ready event already owns publication. A subsequent normal
-                // observation can preview the disk journal without that fence.
-                .filter(|_| desired.is_none() && publication.is_none() && !executing_exact_edit)
-                .and_then(|running| self.saved_settings_revert_token(current, running)),
+            saved_settings_revert_busy: restart_deferred
+                && matches!(
+                    revert,
+                    Err(SavedCommitError::WriterBusy | SavedCommitError::CacheBusy)
+                ),
+            saved_settings_revert_token: revert.ok().flatten(),
             restart_deferred,
         }
     }

@@ -22,6 +22,7 @@ import {
   offPoolSelectedOptions,
   ruleValueKey,
   selectedValueSet,
+  type Cond,
   type RuleValueOption,
 } from './rule-cond';
 
@@ -91,7 +92,7 @@ function RuleValuePick({
 }
 
 export interface CondRowProps {
-  c: { t: RuleType; v: string };
+  c: Cond;
   i: number;
   condsLength: number;
   t: TFunction;
@@ -104,7 +105,7 @@ export interface CondRowProps {
   poolOptions: Map<RuleType, RuleValueOption[]>;
   poolPhase: (pool: 'geoTag' | 'process') => { loading: boolean; failed: boolean };
   resItems: RuleResourceListItem[] | null;
-  ruleSetMissing: (currentVal: string) => string[];
+  ruleSetMissing: (cond: Cond) => string[];
   poolEmptyText: (loading: boolean, failed: boolean, matched: number) => string;
   typeGroups: (currentType: RuleType) => CselGroup[];
   setCondType: (i: number, tp: RuleType) => void;
@@ -235,8 +236,8 @@ export function CondRow({
      那几个池外值仍非空时，`poolEmptyText` 返回空串，警告行就渲染成「只有三角图标和按钮、
      没有一个字」。同一份 `poolEmptyText` 仍是唯一文案源（三态说法两处一致），只是各自喂
      各自的命中数：勾选区那行说的是「勾选区空不空」，提示行说的是「规则集挑不挑得出来」。 */
-  const rsMissing = isResRef ? ruleSetMissing(c.v) : [];
-  const rsPick = isResRef ? ruleSetPickState(resItems, query) : 'ok';
+  const rsMissing = isResRef ? ruleSetMissing(c) : [];
+  const rsPick = isResRef ? ruleSetPickState(resItems, matched?.length ?? 0) : 'ok';
   const rsEmpty = rsPick !== 'ok';
   /** 提示行腿②的那一句。只在 `rsEmpty` 时渲染 ⇒ 命中数恒 0，三态由 loading/failed 两位分派。 */
   const rsEmptyText = poolEmptyText(rsPick === 'loading', rsPick === 'failed', 0);

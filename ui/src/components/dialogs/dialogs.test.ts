@@ -22,7 +22,7 @@ import {
   validateResName,
   validateResUrl,
 } from './res-url-logic';
-import { missingRuleSetRefs, ruleSetPickMatches, ruleSetPickState } from './rule-set-pick';
+import { missingRuleSetRefs, ruleSetPickState } from './rule-set-pick';
 import { geoPoolOptions, matchRuleValueOptions } from './rule-cond';
 import type { RuleResourceListItem } from '@/contracts/types';
 
@@ -339,7 +339,7 @@ function resItem(over: Partial<RuleResourceListItem> & { id: string }): RuleReso
     id: over.id,
     name: over.name ?? over.id,
     category: 'geosite',
-    sourceUrl: '',
+    sourceUrl: over.sourceUrl ?? '',
     fileName: `${over.id}.srs`,
     format: 'binary',
     size: 1,
@@ -427,76 +427,51 @@ describe('missingRuleSetRefs —— 引用了本地不可用的规则集', () =>
   });
 });
 
-describe('ruleSetPickState —— 「挑不出来」的三种原因必须可辨', () => {
-  it('null = 还在加载（不是「没有」）', () => {
-    // 变异靶：把 `items === null` 那条删掉 → 落进 failed → 本条转红。
-    // 谎报后果：惰性拉取的空窗期里弹窗会说「清单加载失败」，而它根本还没拉完。
-    expect(ruleSetPickState(null, '')).toBe('loading');
-    expect(ruleSetPickState(null, 'anything')).toBe('loading');
+describe('ruleSetPickState —— 清单状态优先，命中数来自可选项', () => {
+  it('区分未读、读取失败和无匹配', () => {
+    expect(ruleSetPickState(null, 0)).toBe('loading');
+    expect(ruleSetPickState([], 0)).toBe('failed');
+    expect(ruleSetPickState(RS_ITEMS, 0)).toBe('noMatch');
   });
 
-  it('[] = 拉过且失败（成功的 rule_resources_list 恒非空 —— 无条件投影随包表）', () => {
-    // 变异靶：把 `items.length === 0` 那条删掉 → 落进 noMatch → 本条转红。
-    // 谎报后果：把**加载失败**说成**结果为空**，用户会去改搜索词，而清单压根没拉到。
-    expect(ruleSetPickState([], '')).toBe('failed');
-    expect(ruleSetPickState([], 'youtube')).toBe('failed');
-  });
-
-  it('拿到清单但检索滤空 = noMatch（只有这一态该说「无匹配」）', () => {
-    expect(ruleSetPickState(RS_ITEMS, 'zzz-no-such')).toBe('noMatch');
-  });
-
-  it('挑得出至少一条 = ok', () => {
-    expect(ruleSetPickState(RS_ITEMS, '')).toBe('ok');
-    expect(ruleSetPickState(RS_ITEMS, 'youtube')).toBe('ok');
-    // 只剩一个真实分组（外置被检索滤掉）仍是 ok —— 挑得出来。
-    expect(ruleSetPickState(RS_ITEMS, 'geoip-cn')).toBe('ok');
-  });
-
-  it('全部选项都已被勾上时仍是 ok（挑得出来，只是都挑过了）', () => {
-    // 已勾 ≠ 没有：此时用户不需要「去下载」，需要的是知道自己已经全加了。
-    // 故 state 只看命中数、不看已选值（勾选态是 `selectedValueSet` 的事）。
-    expect(ruleSetPickState(RS_ITEMS, '')).toBe('ok');
-  });
-
-  it('三态与**勾选区**同步：state≠ok ⟺ 勾选区一条候选都排不出来', () => {
-    // 钉的是「勾选区里那句说明」与「勾选区外那条『前往规则资源』提示」不会各说一套 ——
-    // 二者一个由 ruleSetPickState 派生、一个由 geoPoolOptions+matchRuleValueOptions 派生，
-    // 两条过滤口径必须重合（都是 name+id）。
-    // 变异靶：把 ruleSet 描述符的 searchFields 改成只剩 ['name'] → 最后一条 case 转红。
-    const cases: { items: RuleResourceListItem[] | null; q: string }[] = [
-      { items: null, q: '' },
-      { items: [], q: '' },
-      { items: RS_ITEMS, q: 'zzz-no-such' },
-      { items: RS_ITEMS, q: '' },
-      { items: RS_ITEMS, q: 'youtube' },
-      // **只经 id 命中**的查询：`geoip-jp` 的 name 是裸 'jp'，只有 id 含它，且没有任何条目的 name
-      // 含这个串 ⇒ 若两边过滤条件分叉（如勾选区只匹配 name），勾选区会空而 state 仍报 ok。
-      // 这条是本不变量真正的牙：少了它，改成只匹配 name 也不会让本条转红。
-      { items: RS_ITEMS, q: 'geoip-jp' },
-    ];
-    for (const { items, q } of cases) {
-      const picked = matchRuleValueOptions(geoPoolOptions('ruleSet', items ?? []), q);
-      expect(
-        picked.length === 0,
-        `state/勾选区不同步：items=${JSON.stringify(items)?.slice(0, 20)} q=${q}`
-      ).toBe(ruleSetPickState(items, q) !== 'ok');
+  it('名称和 ID 搜索的可选项决定是否命中', () => {
+    const options = geoPoolOptions('ruleSet', RS_ITEMS);
+    const unfiltered = matchRuleValueOptions(options, '   ');
+    expect(unfiltered).toEqual(options);
+    expect(unfiltered).not.toBe(options);
+    for (const [query, expected] of [
+      ['  YouTube ', ['res:geosite-youtube']],
+      ['GEOIP-JP', ['res:geoip-jp']],
+      ['geosite', ['res:builtin:geosite-cn', 'res:geosite-youtube']],
+      ['zzz-no-such', []],
+    ] as const) {
+      const matched = matchRuleValueOptions(options, query);
+      expect(matched.map(option => option.value)).toEqual(expected);
+      expect(ruleSetPickState(RS_ITEMS, matched.length)).toBe(expected.length ? 'ok' : 'noMatch');
     }
   });
-});
 
-describe('ruleSetPickMatches —— 分组渲染与状态判定共用的唯一过滤器', () => {
-  it('空查询 → 原样返回（副本，不是同一引用）', () => {
-    const out = ruleSetPickMatches(RS_ITEMS, '   ');
-    expect(out).toEqual([...RS_ITEMS]);
-    expect(out).not.toBe(RS_ITEMS);
-  });
-
-  it('匹配 name 与 id 两者、大小写与首尾空白无关', () => {
-    expect(ruleSetPickMatches(RS_ITEMS, '  YouTube ').map((r) => r.id)).toEqual(['geosite-youtube']);
-    expect(ruleSetPickMatches(RS_ITEMS, 'geosite').map((r) => r.id)).toEqual([
-      'builtin:geosite-cn',
-      'geosite-youtube',
-    ]);
+  it('规则集原址仅完整匹配，两条同址候选各保留自己的引用', () => {
+    const original = 'https://rules.example.test/Case,Name.srs?rev=A&opt=1';
+    const rows = [
+      resItem({ id: 'geosite-first', sourceUrl: original }),
+      resItem({ id: 'geosite-second', sourceUrl: original }),
+      resItem({ id: 'geosite-variant', sourceUrl: original + '&extra=1' }),
+    ];
+    const picks = geoPoolOptions('ruleSet', rows);
+    const exact = matchRuleValueOptions(picks, ' ' + original + ' ');
+    expect(exact.map(o => o.value)).toEqual(['res:geosite-first', 'res:geosite-second']);
+    expect(ruleSetPickState(rows, exact.length)).toBe('ok');
+    for (const query of [
+      original.replace('Case', 'case'),
+      original.replace(',', ''),
+      original.replace('rev=A&opt=1', 'opt=1&rev=A'),
+      'Case,Name.srs',
+    ]) {
+      const unmatched = matchRuleValueOptions(picks, query);
+      expect(unmatched).toEqual([]);
+      expect(ruleSetPickState(rows, unmatched.length)).toBe('noMatch');
+    }
+    expect(matchRuleValueOptions(geoPoolOptions('geosite', rows), original)).toEqual([]);
   });
 });

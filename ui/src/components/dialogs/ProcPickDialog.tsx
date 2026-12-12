@@ -27,7 +27,6 @@ import { api } from '@/ipc';
 import type { SystemProcessInfo } from '@/contracts/types';
 import { Modal } from './Modal';
 import { useDialogStore } from './dialog-store';
-import { normalizeProcessNames, processNameKey } from './process-selection';
 
 // 上游 system-path heuristic（原型 PROC_SYS_RE :4674，逐字对齐——纯前端启发式，非后端字段）。
 const PROC_SYS_RE = /^(\/usr\/|\/System\/|\/sbin\/|\/bin\/|[A-Za-z]:\\Windows\\)/i;
@@ -66,9 +65,7 @@ export function ProcPickDialog({ initialSelected, onPick }: ProcPickDialogProps)
   const [state, setState] = useState<LoadState>({ phase: 'loading' });
   const [query, setQuery] = useState('');
   const [hideSys, setHideSys] = useState(true); // 原型 procPick.hideSys 默认 true（:4694）
-  const [sel, setSel] = useState<Map<string, string>>(
-    () => new Map(normalizeProcessNames(initialSelected).map((name) => [processNameKey(name), name])),
-  );
+  const [sel, setSel] = useState(() => new Set(initialSelected));
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
@@ -92,24 +89,23 @@ export function ProcPickDialog({ initialSelected, onPick }: ProcPickDialogProps)
     if (state.phase !== 'ready') return [];
     const q = query.trim().toLowerCase();
     return state.procs.filter((p) => {
-      if (hideSys && PROC_SYS_RE.test(p.path ?? '')) return false;
-      if (!q) return true;
-      return p.name.toLowerCase().includes(q) || (p.path ?? '').toLowerCase().includes(q);
+      const paths = [p.path ?? '', ...(p.additionalPaths ?? [])];
+      if (hideSys && paths.every(path => PROC_SYS_RE.test(path))) return false;
+      return !q || p.name.toLowerCase().includes(q) || paths.some(path => path.toLowerCase().includes(q));
     });
   }, [state, query, hideSys]);
 
   const toggle = (name: string) => {
     setSel((prev) => {
-      const next = new Map(prev);
-      const key = processNameKey(name);
-      if (next.has(key)) next.delete(key);
-      else next.set(key, name);
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
       return next;
     });
   };
 
   const handleConfirm = () => {
-    onPick(normalizeProcessNames(sel.values()));
+    onPick([...sel]);
     close(); // pop 本弹窗（回到规则/应用弹窗）
   };
 
@@ -197,7 +193,7 @@ export function ProcPickDialog({ initialSelected, onPick }: ProcPickDialogProps)
         )}
         {state.phase === 'ready' &&
           filtered.map((p) => {
-            const checked = sel.has(processNameKey(p.name));
+            const checked = sel.has(p.name);
             return (
               <label
                 key={p.name}

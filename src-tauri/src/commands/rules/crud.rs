@@ -2,7 +2,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
 
-use crate::commands::config::{broadcast_config_changed, broadcast_saved_edit};
+use crate::commands::config::{
+    broadcast_config_changed, broadcast_saved_edit, config_store_error, config_write_pending,
+};
 use crate::commands::rules::new_uuid;
 use crate::response::ok_void;
 use crate::response::ApiResponse;
@@ -21,22 +23,27 @@ const ERR_RULE_CONFLICT: &str = "RULE_CONFLICT";
 
 /// Keep an admitted rule write tied to the previous saved document and its
 /// own revision. Legacy Core sessions still use the existing watcher path.
-fn persist_rule_edit<R>(
+async fn persist_rule_edit<R, T>(
     app: &AppHandle,
     state: &AppRuntime,
     edit: impl FnOnce(&mut Value) -> Decision<R>,
-) -> Result<(R, Option<Value>), polaris_store::StoreError> {
+) -> Result<(R, Option<Value>), ApiResponse<T>> {
+    let _serial = state
+        .proxy
+        .lock_config_write()
+        .await
+        .ok_or_else(config_write_pending)?;
     let paired = state.proxy().has_paired_runtime_graph();
     let mut previous = None;
-    let (result, saved, revision) =
-        state
-            .config()
-            .update_with_cleanup_revision(false, |config| {
-                if paired {
-                    previous = Some(config.clone());
-                }
-                edit(config)
-            })?;
+    let (result, saved, revision) = state
+        .config()
+        .update_with_cleanup_revision(false, |config| {
+            if paired {
+                previous = Some(config.clone());
+            }
+            edit(config)
+        })
+        .map_err(config_store_error)?;
     if let Some(candidate) = &saved {
         if let Some(previous) = previous {
             broadcast_saved_edit(
@@ -45,7 +52,7 @@ fn persist_rule_edit<R>(
                 previous,
                 candidate,
                 revision,
-                SavedEditScope::Exact,
+                SavedEditScope::RuleEdit,
             );
         } else {
             broadcast_config_changed(app, candidate);
@@ -367,7 +374,7 @@ pub async fn rules_add(
             );
         }
         let created = new_rule.clone();
-        match persist_rule_edit(&app, &state, |cfg| {
+        let result = persist_rule_edit(&app, &state, |cfg| {
             apply_rule_insertion(
                 cfg,
                 collection_key,
@@ -376,11 +383,12 @@ pub async fn rules_add(
                 new_rule,
                 placement.as_ref(),
             )
-        }) {
+        });
+        match result.await {
             Ok((Ok(()), _)) => ApiResponse::ok(created),
             Ok((Err((msg, code)), None)) => ApiResponse::err_with_code(msg, code),
             Ok(_) => unreachable!("rules_add decision and persistence must agree"),
-            Err(e) => ApiResponse::err(format!("{e}")),
+            Err(response) => response,
         }
     }
     .await)
@@ -445,7 +453,7 @@ pub async fn rules_update(
                 code,
             );
         }
-        match persist_rule_edit(&app, &state, |cfg| {
+        let result = persist_rule_edit(&app, &state, |cfg| {
             if let Some(msg) = network_profile_ref_error(cfg, &rule) {
                 return Decision::Skip(Err((msg, Some(ERR_RULE_INVALID))));
             }
@@ -476,12 +484,13 @@ pub async fn rules_update(
             sync_plane_order(cfg, order_key, &rules);
             write_plane_rules(cfg, collection_key, rules);
             Decision::Write(Ok(()))
-        }) {
+        });
+        match result.await {
             Ok((Ok(()), Some(_))) => ok_void(),
             Ok((Err((error, Some(code))), None)) => ApiResponse::err_with_code(error, code),
             Ok((Err((error, None)), None)) => ApiResponse::err(error),
             Ok(_) => unreachable!("rules_update decision and persistence must agree"),
-            Err(e) => ApiResponse::err(format!("{e}")),
+            Err(response) => response,
         }
     }
     .await)
@@ -493,19 +502,19 @@ pub async fn rules_update(
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-pub fn rules_delete(
+pub async fn rules_delete(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     rule_id: String,
     plane: String,
     expected_rule: Option<Value>,
     require_expected: Option<bool>,
-) -> ApiResponse<()> {
+) -> Result<ApiResponse<()>, ()> {
     let (collection_key, order_key) = match plane_keys(&plane) {
         Ok(keys) => keys,
-        Err(message) => return ApiResponse::err(message),
+        Err(message) => return Ok(ApiResponse::err(message)),
     };
-    match persist_rule_edit(&app, &state, |cfg| {
+    let result = persist_rule_edit(&app, &state, |cfg| {
         let mut rules = plane_rules(cfg, collection_key);
         let Some(idx) = rules
             .iter()
@@ -524,12 +533,13 @@ pub fn rules_delete(
         sync_plane_order(cfg, order_key, &rules);
         write_plane_rules(cfg, collection_key, rules);
         Decision::Write(Ok(()))
-    }) {
+    });
+    Ok(match result.await {
         Ok((Ok(()), Some(_))) => ok_void(),
         Ok((Err(error), None)) => ApiResponse::err_with_code(error, ERR_RULE_CONFLICT),
         Ok(_) => unreachable!("rules_delete decision and persistence must agree"),
-        Err(e) => ApiResponse::err(format!("{e}")),
-    }
+        Err(response) => response,
+    })
 }
 
 /// 重排纯决策：校验 `ordered_ids` 是现有 id 的严格排列，并算出新序列。
@@ -591,17 +601,17 @@ fn plan_reorder(rules: &[Value], ordered_ids: &[String]) -> Result<Option<Vec<Va
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
-pub fn rules_reorder(
+pub async fn rules_reorder(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     ordered_ids: Vec<String>,
     plane: String,
-) -> ApiResponse<()> {
+) -> Result<ApiResponse<()>, ()> {
     let (collection_key, order_key) = match plane_keys(&plane) {
         Ok(keys) => keys,
-        Err(message) => return ApiResponse::err(message),
+        Err(message) => return Ok(ApiResponse::err(message)),
     };
-    match persist_rule_edit(&app, &state, |cfg| {
+    let result = persist_rule_edit(&app, &state, |cfg| {
         let rules = plane_rules(cfg, collection_key);
         // Check original members before HashMap/order projection can hide duplicates.
         if let Err(error) = polaris_store::validate::validate_rule_ids(&rules) {
@@ -650,12 +660,13 @@ pub fn rules_reorder(
             );
         }
         Decision::Write(Ok(()))
-    }) {
+    });
+    Ok(match result.await {
         Ok((Ok(()), _)) => ok_void(),
         Ok((Err(error), None)) => ApiResponse::err(error),
         Ok(_) => unreachable!("rules_reorder decision and persistence must agree"),
-        Err(e) => ApiResponse::err(format!("{e}")),
-    }
+        Err(response) => response,
+    })
 }
 
 /// 上游 `APP_PRESETS_LIST`：内置应用分流预设表（16 条，含 UI 列）。

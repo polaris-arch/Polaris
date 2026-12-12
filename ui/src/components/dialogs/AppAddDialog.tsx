@@ -15,9 +15,6 @@
  * （既有正向判定，D5 直接复用，非重新实现）。选中标签缺失本地资源时仅作提醒（不阻断提交——提交
  * 只是写 config，不触发下载）。
  *
- * 「从进程选择」嵌套 proc-pick（D4 并发批，当前 stub 渲染 null）：union kind + onPick 回调已冻结在
- * dialog-store，这里 open({kind:'proc-pick', onPick}) 现在即可类型检查通过，D4 落地后自动可用。
- *
  * 提交：无编辑态（自定义应用仅新增）。写实体级配置事务；后端在最新 `customAppPresets` 上按 id
  * 追加，避免两个窗口各拿旧数组后整字段覆盖。
  */
@@ -30,6 +27,7 @@ import { useAppStore } from '@/store/app-store';
 import { useNavStore } from '@/store/nav-store';
 import { api } from '@/ipc';
 import type { CustomAppPreset } from '@/contracts/types';
+import { validateRuleValue } from '@/domain/rules';
 import { iconProxySrc } from '@/domain/icon-proxy';
 import { availableResourceTagSet } from '@/domain/rule-resource-refs';
 import { cn } from '@/lib/utils';
@@ -41,6 +39,7 @@ import { Modal } from './Modal';
 import { Csel, type CselOption } from './Csel';
 import { useDialogStore } from './dialog-store';
 import { parseProcessNames } from './process-selection';
+import { formatConditionValues } from './rule-cond';
 
 type IconMethod = 'letter' | 'online' | 'url' | 'emoji';
 type TagKind = 'geosite' | 'geoip';
@@ -71,6 +70,7 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
   const [category, setCategory] = useState('video');
   const [customCategory, setCustomCategory] = useState('');
   const [proc, setProc] = useState('');
+  const procNames = parseProcessNames(proc);
   const [errName, setErrName] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -237,13 +237,8 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
 
   const dirty = Boolean(
     name.trim() || category !== 'video' || customCategory.trim()
-    || geositeSel.size || geoipSel.size || proc.trim() || iconUrlInput.trim() || emoji || onlineSel,
+    || geositeSel.size || geoipSel.size || procNames.length || iconUrlInput.trim() || emoji || onlineSel,
   );
-
-  // picker 回传完整选择集；停止运行或被过滤的既有值由选择器保留，取消勾选也能真正生效。
-  const handleProcPick = (processNames: string[]) => {
-    setProc(processNames.join(', '));
-  };
 
   const requestClose = () => {
     if (!dirty) {
@@ -272,6 +267,10 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
     setErrName(nameEmpty);
     setErrGeosite(geositeEmpty);
     if (nameEmpty || geositeEmpty) return;
+    if (procNames.some((value) => !validateRuleValue('processName', value))) {
+      toast.error(t('rules.invalidHead'), t('rules.types.processName.desc'));
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -302,7 +301,6 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
         }
       }
 
-      const procNames = parseProcessNames(proc);
       if (procNames.length > 0) preset.processNames = procNames;
 
       // 配置暂存闸门：`customAppPresets` 是 UserConfig 字段（Class B），提交的就是**整个**
@@ -715,12 +713,13 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
         <label className="fld-l" htmlFor="aad-proc">
           {t('appAdd.procNames')}
         </label>
-        <input
+        <textarea
           id="aad-proc"
           className="input mono"
+          rows={3}
           value={proc}
           onChange={(e) => setProc(e.target.value)}
-          placeholder="chrome.exe, slack"
+          placeholder={t('rules.typeHints.processName')}
         />
         <button
           type="button"
@@ -729,8 +728,8 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
           onClick={() =>
             open({
               kind: 'proc-pick',
-              initialSelected: parseProcessNames(proc),
-              onPick: handleProcPick,
+              initialSelected: procNames,
+              onPick: (names) => setProc(formatConditionValues('processName', names)),
             })
           }
         >

@@ -518,7 +518,7 @@ const act = (id: BarActionId, disabled = false): BarAction => ({ id, disabled })
  * §2.4 的「合成呈现规则」表逐行落地。
  *
  * **不能塞成一个状态机**（spec 原话）：A×B 是 16 格，硬塞会得到 8 个不可达态。这里按表分派：
- * A 的两个「动作生命周期」态（saving / saveFailed）盖住整行 B（表末两行的 `*`），其余按 (A,B) 取格。
+ * saving 优先显示。saveFailed 仅让位给原事务的持久化重试，恢复后再显示草稿重试。
  *
  * 表里没有 `staged × applyFailed` 那一格 —— 它可达（保存成功清空 staged → apply 失败 → 用户又改了别的），
  * 落法按两个维度**各自贡献**推出：A=staged 给 [重置][保存][立即应用]，B=applyFailed 额外给 [忽略]
@@ -544,7 +544,9 @@ export function composeBarView(input: BarInput): BarView {
       actions: [act('reset', true), act('save', true)],
     };
   }
-  if (stagedPhase === 'saveFailed') {
+  const recoverFirst = coreRunning && input.persistenceRetryAvailable && !input.persistenceRecoveryEnded
+    && (pendingPhase === 'durabilityPending' || (pendingPhase === 'applyFailed' && input.persistenceOnly));
+  if (stagedPhase === 'saveFailed' && !recoverFirst) {
     return {
       visible: true,
       err: true,
@@ -557,7 +559,7 @@ export function composeBarView(input: BarInput): BarView {
     };
   }
 
-
+  const newCandidate = stagedPhase !== 'saveFailed' && (stagedCount > 0 || pendingCount > 0);
   if (nativeRetirementDebts(input.nativeRetirements).length > 0) {
     const busy = pendingPhase === 'applying';
     const host = input.host;
@@ -567,7 +569,7 @@ export function composeBarView(input: BarInput): BarView {
       : input.persistenceRetryAvailable ? [act('retryPersistence', busy || input.persistenceRetrying === true || input.persistenceOwnerPending === true)] : [];
     const hostActions = stagedCount === 0 && pendingCount === 0 && hostUnsettled && host.phase !== 'pending'
       ? [act(hostRetryAvailable(host) ? 'retryHost' : 'checkHost', busy || host.superseded === true && !hostRetryAvailable(host))] : [];
-    const candidate = stagedCount > 0 || pendingCount > 0
+    const candidate = newCandidate
       || input.configurationPending === true && !hostUnsettled && !input.persistenceRetryAvailable ? [act('apply', busy)] : [];
     return { visible: true, err: true, titleKey: 'home.pendingNativeCleanupUnknown', titleVars: {},
       detailKey: 'home.pendingNativeCleanupDetail',
@@ -588,8 +590,7 @@ export function composeBarView(input: BarInput): BarView {
     const persistence = input.persistenceRetryAvailable && input.persistenceRecoveryEnded ? [act('dismissApply', pendingPhase === 'applying')]
       : input.persistenceRetryAvailable ? [act('retryPersistence', input.persistenceRetrying === true || input.persistenceOwnerPending === true || pendingPhase === 'applying')] : [];
     // A scalar pending flag may itself be host debt; only drafts/node diffs identify another candidate here.
-    const newCandidate = stagedCount > 0 || pendingCount > 0;
-    const hostActions = waiting ? [] : newCandidate
+    const hostActions = waiting || stagedPhase === 'saveFailed' ? [] : newCandidate
       ? [act('apply', pendingPhase === 'applying')]
       : hostRetryAvailable(host) ? [act('retryHost', pendingPhase === 'applying')]
         : [act('checkHost', host.superseded === true || pendingPhase === 'applying')];

@@ -59,7 +59,10 @@ import {
   revertEntry,
   stageEntry,
   type SavedEditChange,
+  type EditSubmission,
+  type EditRetry,
   type StagedEntry,
+  type SubmitStagedEdit,
 } from '@/lib/staged-config';
 
 /** 直接从 IPC 契约取，避免与 `pending-bar-logic.ts` 的同名联合各写一份（store 不该反向依赖组件层）。 */
@@ -81,7 +84,6 @@ export async function dispatchSavedApply<T>(invoke: () => Promise<T>, onDispatch
   return admitted?.reply;
 }
 type ApplyStatus = ApplyReceipt['status'];
-type EditSubmission = 'automatic' | 'manual' | 'ignored';
 
 type QueuedEdit = {
   baseline: UserConfig;
@@ -253,7 +255,7 @@ export interface StagedConfigState {
   /** 暂存一条编辑意图。同 id 覆盖。 */
   stage: (entry: StagedEntry) => void;
   /** Submit one edit, with any related entries, for native hot admission. */
-  submit: (first: StagedEntry, ...related: StagedEntry[]) => Promise<EditSubmission>;
+  submit: SubmitStagedEdit;
   submitList: (entry: StagedEntry, intent: ListEditIntent, refresh?: RefreshList, onError?: (detail: string) => void) => Promise<EditSubmission>;
   /** 撤销单条（明细 popover 的红叉）。 */
   revert: (id: string) => void;
@@ -317,11 +319,11 @@ export const useStagedConfigStore = create<StagedConfigState>((set, get) => ({
     persist(baseline, next);
   },
 
-  submit: (first, ...related) => {
+  submit: ({ retry, ...first }, ...related) => {
     const entries = [first, ...related];
     const { enabled, latestSavedConfig: authoredAgainst } = get();
     if (!enabled || !entries.every(isValidStagedEntry)) return Promise.resolve('ignored');
-    return submitEdit(set, get, entries, authoredAgainst);
+    return submitEdit(set, get, entries, authoredAgainst, undefined, retry);
   },
 
   submitList: (entry, intent, refresh, onError) => {
@@ -478,6 +480,7 @@ type GetState = () => StagedConfigState;
 function submitEdit(
   set: SetState, get: GetState, entries: StagedEntry[], authoredAgainst: UserConfig | null,
   list?: { intent: ListEditIntent; progress: ListEditProgress; refresh?: RefreshList; onError?: (detail: string) => void },
+  retry?: EditRetry,
 ): Promise<EditSubmission> {
   const preceding = latestQueuedEdit;
   const queued: QueuedEdit | undefined = authoredAgainst ? {
@@ -492,7 +495,7 @@ function submitEdit(
   // Capture the entry before waiting, so a newer draft cannot inherit that intent.
   const visibleDraft = list && get().entries.find(draft => matchesList(draft)
     && Array.isArray(draft.nextValue) && sameEntries(draft.nextValue, list.intent.baseline));
-  const isCurrent = () => list?.intent.isCurrent() ?? true;
+  const isCurrent = () => list?.intent.isCurrent() ?? retry?.isCurrent() ?? true;
   const rememberListReceipt = (config: UserConfig) => {
     if (list) list.progress.saved = { snapshot: entitySnapshot(config, entry.entityPath), hasReadback: list.intent.hasReadback };
   };
@@ -531,8 +534,10 @@ function submitEdit(
       sticky: true,
       dismiss: { label: () => i18n.t('common.close') },
       actions: [{ label: () => i18n.t('common.retry'), dismissOnClick: true, onClick: () => {
-        if (list) list.intent.retry();
-        else void submitEdit(set, get, entries, authoredAgainst);
+        if (list) return list.intent.retry();
+        const write = () => submitEdit(set, get, entries, authoredAgainst, undefined, retry);
+        if (retry) void retry.run(write);
+        else void write();
       } }],
     } : undefined);
     return 'ignored' as const;

@@ -1,18 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeProcessNames, parseProcessNames } from './process-selection';
+import { parseProcessNames } from './process-selection';
+import { formatConditionValues } from './rule-cond';
 
 describe('process selection normalization', () => {
-  it('parses comma/newline input, trims it and removes case-only duplicates', () => {
-    expect(parseProcessNames(' chrome.exe, Slack\nCHROME.EXE,  ')).toEqual([
-      'chrome.exe',
-      'Slack',
-    ]);
-  });
-
-  it('preserves the order and spelling of hidden or stopped saved processes', () => {
-    expect(normalizeProcessNames(['StoppedAgent', 'Visible.exe', 'stoppedagent'])).toEqual([
-      'StoppedAgent',
-      'Visible.exe',
+  it('preserves commas when appending lines to a selection and removes exact duplicates', () => {
+    const picked = formatConditionValues('processName', ['Desk,Notes', 'Desk Notes']);
+    expect(parseProcessNames(picked + '\r\n desk,notes \r\nDesk,Notes\n\n')).toEqual([
+      'Desk,Notes',
+      'Desk Notes',
+      'desk,notes',
     ]);
   });
 });

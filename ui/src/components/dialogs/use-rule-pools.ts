@@ -9,7 +9,7 @@ import {
   processPoolOptions,
   selectedValueSet,
   sortRuleValueOptions,
-  splitVals,
+  conditionValues,
   type Cond,
   type RuleValueGroup,
   type RuleValueOption,
@@ -158,8 +158,8 @@ export function useRulePools(conds: readonly Cond[], t: TFunction) {
    *    （`builtin_geo_rulesets()`）逐条投影进结果，故空数组只可能来自上面那条 catch 腿。
    * 两种情形下 available 集合都是空的，不挡就会把每一条已有引用都报成「缺失」= 假告警。
    */
-  const ruleSetMissing = (currentVal: string): string[] =>
-    resItems && resItems.length > 0 ? missingRuleSetRefs(splitVals(currentVal), resItems) : [];
+  const ruleSetMissing = (cond: Cond): string[] =>
+    resItems && resItems.length > 0 ? missingRuleSetRefs(conditionValues(cond), resItems) : [];
 
   /**
    * 「一条都挑不出来」时那一句话 —— **三态各说各的，绝不混用**。

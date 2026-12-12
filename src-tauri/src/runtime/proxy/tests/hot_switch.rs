@@ -3056,6 +3056,7 @@ fn pending_changes_baseline_states_are_all_empty() {
         restart_deferred: false,
         pending_apply: false,
         saved_settings_revert_token: None,
+        saved_settings_revert_busy: false,
         config_changes: vec![],
         native_retirements: vec![],
     };
@@ -5205,6 +5206,7 @@ async fn diff_is_empty_after_the_restart_that_apply_pending_scheduled_lands() {
             restart_deferred: false,
             pending_apply: false,
             saved_settings_revert_token: None,
+            saved_settings_revert_busy: false,
             config_changes: vec![],
             native_retirements: vec![],
         },

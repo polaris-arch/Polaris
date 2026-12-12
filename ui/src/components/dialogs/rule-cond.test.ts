@@ -378,6 +378,9 @@ describe('typed regex draft round trip', () => {
     const draft = formatConditionValues('domainRegex', expressions);
     expect(parseConditionValues('domainRegex', draft)).toEqual(expressions);
     expect(invalidCondValues([{ t: 'domainRegex', v: draft }])).toEqual([]);
+    const refs = ['https://fixture.example/a,res:missing', 'res:available'];
+    expect(parseConditionValues('ruleSet', formatConditionValues('ruleSet', refs))).toEqual(refs);
+    expect(parseConditionValues('ruleSet', 'res:a, res:b')).toEqual(['res:a', 'res:b']);
     expect(parseConditionValues('domain', 'a.example, B.example\nc.example')).toEqual(['a.example', 'B.example', 'c.example']);
     expect(computeTestMatch([{ t: 'domain', v: 'EXAMPLE.COM' }], 'and', 'example.com')).toBe('hit');
   });

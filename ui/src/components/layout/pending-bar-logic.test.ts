@@ -916,6 +916,10 @@ describe('original native listener retirement account', () => {
     expect(view.actions.map(action => action.id)).not.toContain('dismissApply');
     expect(ids({ nativeRetirements: [native], configurationPending: true })).toEqual(['apply', 'checkNative']);
     expect(ids({ nativeRetirements: [native], stagedPhase: 'staged', stagedCount: 1 })).toEqual(['reset', 'save', 'apply', 'checkNative']);
+    const failed = { stagedPhase: 'saveFailed', stagedCount: 1, pendingPhase: 'durabilityPending',
+      persistenceRetryAvailable: true } as const;
+    expect(ids({ ...failed, nativeRetirements: [native] })).toEqual(['retryPersistence', 'checkNative']);
+    expect(ids({ ...failed, persistenceRetryAvailable: false })).toEqual(['reset', 'retrySave']);
   });
 
   it('a native-unknown classification without its complete original proof fails closed', () => {

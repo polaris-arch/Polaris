@@ -311,7 +311,7 @@ export const RULE_TYPES: Record<RuleType, RuleTypeDescriptor> = {
       addressing: 'res-id',
       groupBy: 'origin',
       // 随包行 name 是裸 tag（`geosite-cn`），下载行 name 是 catalog 名（`youtube`）而只有 id 含
-      // `geosite-` 前缀 —— 只匹配一个会让「搜 geosite」在两组里表现不一致（同 ruleSetPickMatches）。
+      // `geosite-` 前缀 —— 只匹配一个会让「搜 geosite」在两组里表现不一致。
       searchFields: ['name', 'id'],
       scale: 'large', // 内置 28 + 外置 2000+
       allowFreeInput: true,

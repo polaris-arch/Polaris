@@ -1,7 +1,6 @@
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useInputRequest } from '@/hooks/use-input-request';
 import { configCanonicalText } from '@/lib/staged-config';
-import { formatConditionValues } from './rule-cond';
 /**
  * RuleDialog —— 自定义规则增删改弹窗（第二复杂表单，原型 #rule-dialog :2722）。
  *
@@ -50,7 +49,7 @@ import {
   ruleRouteEffect,
   type RulePreset,
 } from '@/domain/rules';
-import { setCondTypeAt, toggleCondValueAt, type Cond } from './rule-cond';
+import { conditionDraft, setCondTypeAt, toggleCondValueAt, type Cond } from './rule-cond';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { useNavStore } from '@/store/nav-store';
@@ -148,10 +147,10 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
   // 同步初始化（R1）：编辑态从 base 预填，入口 preset 显式携带类型和值，新建默认单条件。
   const [conds, setConds] = useState<Cond[]>(() => {
     if (base) {
-      const cs = ruleConditions(base).map((c) => ({ t: c.type, v: formatConditionValues(c.type, c.values) }));
+      const cs = ruleConditions(base).map((c) => conditionDraft(c.type, c.values));
       return cs.length ? cs : [{ t: DEFAULT_RULE_TYPE, v: '' }];
     }
-    return [{ t: preset?.type ?? DEFAULT_RULE_TYPE, v: preset?.value ?? '' }];
+    return preset ? [conditionDraft(preset.type, [preset.value])] : [{ t: DEFAULT_RULE_TYPE, v: '' }];
   });
   // 默认 **or**：`combineMode` 缺省的权威语义就是 or —— 契约 `contracts/types/rules.ts:59`
   // 「'or'(默认，命中任一)」、Rust 生成端 `config-engine/builder/custom_rule_files.rs:273`
@@ -269,13 +268,13 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
     setPoolSnap((prev) => ({ ...prev, [tp]: EMPTY_SNAP }));
     touch();
   };
-  /** 勾选 / 取消一个候选值（与手填文本区共用同一份 `c.v` —— 结构上不可能与勾选态失同步）。 */
+  /** 勾选 / 取消一个候选值。 */
   const toggleCondValue = (i: number, value: string) => {
     setConds((prev) => toggleCondValueAt(prev, i, value));
     touch();
   };
   const setCondVal = (i: number, v: string) => {
-    setConds((prev) => prev.map((c, idx) => (idx === i ? { ...c, v } : c)));
+    setConds((prev) => prev.map((c, idx) => (idx === i ? { t: c.t, v } : c)));
     touch();
   };
   const addCond = () => {
@@ -356,8 +355,13 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
     if (submitting) return;
     if (!isEdit && placementMissing) { setShowPlacementError(true); return; }
     const canAnnounce = configWriteFeedback();
+    const currentInput = beginSubmit();
     return submitRule({
-      isCurrent: beginSubmit(),
+      ownsReceipt: currentInput,
+      isCurrent: () => {
+        const { stack } = useDialogStore.getState();
+        return stack[stack.length - 1]?.instanceId === instanceId && currentInput();
+      },
       t,
       conds,
       name,
@@ -397,6 +401,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
       title={isEdit ? t('rules.editTitle') : t('rules.newTitle')}
       className="form-dialog-material"
       onClose={requestClose}
+      closeDisabled={submitting}
       icon={<RuleIcon />}
       footer={
         <>
@@ -405,6 +410,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
               type="button"
               className={cn('btn ghost', deleteConfirming && 'confirming')}
               style={{ marginRight: 'auto', color: 'hsl(var(--err))', borderColor: 'hsl(var(--err)/0.3)' }}
+              disabled={submitting}
               onClick={requestDelete}
             >
               {deleteConfirming
@@ -412,7 +418,7 @@ function RuleForm({ instanceId, base: currentRule, isEdit, preset, initialPlane 
                 : t('rules.delete')}
             </button>
           )}
-          <button type="button" className="btn ghost" onClick={requestClose}>
+          <button type="button" className="btn ghost" disabled={submitting} onClick={requestClose}>
             {t('common.cancel')}
           </button>
           <button

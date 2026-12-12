@@ -566,6 +566,7 @@ export interface PendingNodeChanges {
   restartDeferred: boolean;
   configChanges?: PendingConfigChange[];
   savedSettingsRevertToken?: string;
+  savedSettingsRevertBusy?: boolean;
   nativeRetirements?: NativeRetirementDebt[];
 }
 

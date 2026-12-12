@@ -1726,20 +1726,17 @@ impl ConfigManager {
         expected: &Value,
         running: &Value,
         preview: impl FnOnce(&[(&str, Option<Value>)]) -> Option<T>,
-    ) -> Result<Option<T>, StoreError> {
-        self.try_with_saved_commit(|saved| {
+    ) -> Result<Option<T>, SavedCommitError> {
+        self.try_with_saved_commit_classified(|saved| {
             if saved != expected {
-                return Err(StoreError::validation("revert desired owner changed"));
+                return None;
             }
-            let removed = self.removed_rule_resources_under_write_lock(saved, running)?;
-            let candidate = preview(&removed);
-            if candidate.is_some() && self.read_saved_document()?.0 != *saved {
-                return Err(StoreError::validation(
-                    "revert durable desired owner changed",
-                ));
-            }
-            Ok(candidate)
-        })?
+            let removed = self
+                .removed_rule_resources_under_write_lock(saved, running)
+                .ok()?;
+            let candidate = preview(&removed)?;
+            (self.read_saved_document().ok()?.0 == *saved).then_some(candidate)
+        })
     }
 
     fn removed_rule_resources_under_write_lock<'a>(

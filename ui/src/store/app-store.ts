@@ -74,6 +74,7 @@ export interface PendingChangesState {
   restartDeferred: boolean;
   configChanges?: PendingNodeChanges['configChanges'];
   savedSettingsRevertToken?: string;
+  savedSettingsRevertBusy?: boolean;
   nativeRetirements?: PendingNodeChanges['nativeRetirements'];
 }
 
@@ -93,6 +94,7 @@ export function normalizePendingChanges(
     removed: raw?.removed ?? [],
     restartDeferred: raw?.restartDeferred ?? false,
     ...(raw?.configChanges?.length ? { configChanges: raw.configChanges } : {}),
+    ...(raw?.savedSettingsRevertBusy ? { savedSettingsRevertBusy: true } : {}),
     ...(raw?.savedSettingsRevertToken ? { savedSettingsRevertToken: raw.savedSettingsRevertToken } : {}),
     ...(raw?.nativeRetirements === undefined ? {} : { nativeRetirements: raw.nativeRetirements }),
   };
@@ -1095,7 +1097,11 @@ export function startPendingChangesSync(register: typeof api.proxy.onPendingChan
     initialRead();
   }, initialRead);
 
-  return { refresh, retry: pump, dispose: () => { live = false; off?.(); } };
+  const retry = () => {
+    if (!reading && useAppStore.getState().pendingChanges.savedSettingsRevertBusy) requested = true;
+    pump();
+  };
+  return { refresh, retry, dispose: () => { live = false; off?.(); } };
 }
 
 // Includes mutation results, staged-store publications and external setState

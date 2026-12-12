@@ -76,7 +76,7 @@ import {
   ruleValueKey,
   selectedValueSet,
   setCondTypeAt,
-  formatConditionValues,
+  conditionDraft,
   toggleCondValueAt,
   type Cond,
 } from '@/components/dialogs/rule-cond';
@@ -113,6 +113,7 @@ import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSe
 import { FormGroup } from './FormGroup';
 import { FormSheet } from './FormSheet';
 import { MobileInfo } from '../MobileInfo';
+import { topDismissableKey } from '../back-stack';
 import { useMobileFormStore } from './form-store';
 
 /** 名称、匹配条件和执行效果共同定义一条规则；测试匹配是可选辅助操作。 */
@@ -162,13 +163,13 @@ export function RuleFormPanel({
 
   const [baseConditions] = useState(() => base ? ruleConditions(base).map((condition) => ({
     condition,
-    draft: { t: condition.type, v: formatConditionValues(condition.type, condition.values) },
+    draft: conditionDraft(condition.type, condition.values),
   })) : []);
   // UI 行 id 与规则类型、顺序和提交对象分离，换类型仍能回焦到原触发器。
   const [conditionRows, setConditionRows] = useState(() => {
     const drafts = baseConditions.length
       ? baseConditions.map(({ draft }) => draft)
-      : [{ t: preset?.type ?? DEFAULT_RULE_TYPE, v: preset?.value ?? '' }];
+      : preset ? [conditionDraft(preset.type, [preset.value])] : [{ t: DEFAULT_RULE_TYPE, v: '' }];
     return drafts.map((draft, id) => ({ id, draft }));
   });
   const nextConditionId = useRef(conditionRows.length);
@@ -265,7 +266,7 @@ export function RuleFormPanel({
   };
 
   const setCondValue = (index: number, value: string): void => {
-    updateConditionDrafts((prev) => prev.map((c, i) => (i === index ? { ...c, v: value } : c)));
+    updateConditionDrafts((prev) => prev.map((c, i) => (i === index ? { t: c.t, v: value } : c)));
     touch();
   };
 
@@ -459,8 +460,14 @@ export function RuleFormPanel({
     submitTrigger.current = trigger && trigger.ownerDocument.activeElement === trigger ? trigger : null;
     setNotice(undefined);
     const canAnnounce = configWriteFeedback();
+    const currentInput = beginSubmit();
+    const layer = topDismissableKey();
     void submitRule({
-      isCurrent: beginSubmit(),
+      ownsReceipt: currentInput,
+      isCurrent: () => {
+        const { stack } = useMobileFormStore.getState();
+        return stack[stack.length - 1]?.instanceId === instanceId && topDismissableKey() === layer && currentInput();
+      },
       t,
       conds,
       readOnlyConditions: nodePlatform === 'android' && routeEnabled
@@ -985,8 +992,8 @@ function CondEditor({
     ? [...(group === 'all' && offPool ? matchRuleValueOptions(offPool, query) : []), ...poolShown]
     : null;
   const emptyText = pools.poolEmptyText(poolLoading, poolFailed, shownOpts?.length ?? 0);
-  const rsMissing = isResRef ? pools.ruleSetMissing(cond.v) : [];
-  const rsPick = isResRef ? ruleSetPickState(pools.resItems, query) : 'ok';
+  const rsMissing = isResRef ? pools.ruleSetMissing(cond) : [];
+  const rsPick = isResRef ? ruleSetPickState(pools.resItems, matched?.length ?? 0) : 'ok';
 
   const typeLabel = t(ruleTypeNameKey(cond.t));
 

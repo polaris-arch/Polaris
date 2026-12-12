@@ -17,7 +17,7 @@ import { IpcError } from '@/ipc';
 import type { Rule, UserConfig } from '@/contracts/types';
 import { revertEntry, type StagedEntry } from '@/lib/staged-config';
 import { submitRule, type RuleSubmitArgs } from './rule-submit';
-import { formatConditionValues } from './rule-cond';
+import { conditionDraft, formatConditionValues, toggleCondValueAt } from './rule-cond';
 
 /**
  * RuleDialog「生效网络」的写侧（spec §8.3「RuleDialog 生效网络读写」）：走暂存腿（零 IPC），
@@ -82,6 +82,24 @@ describe('submitRule · networkProfileId', () => {
     const any = args({});
     await submitRule(any.a);
     expect('networkProfileId' in (any.staged[0].nextValue as Rule)).toBe(false);
+  });
+
+  it('finishes a retry in the same rule editor only while its input is current', async () => {
+    const close = vi.fn();
+    let current = true;
+    const x = args({ close, isCurrent: () => current, ownsReceipt: () => true });
+    x.submitEdit.mockResolvedValueOnce('ignored');
+    await submitRule(x.a);
+    expect(close).not.toHaveBeenCalled();
+    const retry = x.submitEdit.mock.calls[0][0].retry!;
+    const write = vi.fn(async () => {
+      current = false; // A picker covers the same editor after dispatch.
+      return 'automatic' as const;
+    });
+    await retry.run(write);
+    await retry.run(write);
+    expect(write).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledExactlyOnceWith('submitted');
   });
 
   it('编辑：保持原场景原样写回；改成任何网络 ⇒ 清掉（序列化后键消失）', async () => {
@@ -243,6 +261,25 @@ describe('new rule position', () => {
     expect(ipc.add).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'route', {kind:'before',ruleId:'a'});
     expect(x.a.close).not.toHaveBeenCalled();
     expect(x.a.loadConfig).toHaveBeenCalledExactlyOnceWith(true);
+  });
+});
+
+describe('submitRule process values', () => {
+  it.each([
+    ['processName', ['Desk Notes', 'Desk,Notes']],
+    ['processPath', ['/fixture/Desk Notes', '/fixture/Desk,Notes']],
+  ] as const)('preserves literal values on rename and candidate removal for %s', async (type, input) => {
+    const values = [...input];
+    const saved = { ...base, type, values, enabled: false };
+    useAppStore.setState({ rules: [saved] });
+    const conds = [conditionDraft(type, values)];
+    const rename = args({ isEdit: true, base: saved, conds, name: 'Renamed' });
+    await submitRule(rename.a);
+    expect(rename.staged[0].nextValue).toMatchObject({ values, enabled: false, remarks: 'Renamed' });
+
+    const remove = args({ isEdit: true, base: saved, conds: toggleCondValueAt(conds, 0, values[1]) });
+    await submitRule(remove.a);
+    expect(remove.staged[0].nextValue).toMatchObject({ values: [values[0]] });
   });
 });
 
