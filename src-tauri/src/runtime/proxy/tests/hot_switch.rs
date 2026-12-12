@@ -8937,6 +8937,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
 
     let _serial = lock_real_core_tests().await;
     let (rt, _dir, _core, _cleanup) = real_core_runtime();
+    let platform = platform_tag();
     let dns_policy = |suffix| {
         json!({
             "dnsRules": [{
@@ -9021,7 +9022,14 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         servers.spawn(async move {
             let mut query = [0; 512];
             loop {
-                let (len, peer) = dns.recv_from(&mut query).await.unwrap();
+                let (len, peer) = match dns.recv_from(&mut query).await {
+                    // Windows can report the deliberately late reply to a closed
+                    // client port on the next receive. Keep serving later queries.
+                    Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::ConnectionReset => {
+                        continue
+                    }
+                    result => result.unwrap(),
+                };
                 // These controlled queries contain one uncompressed question. Copy
                 // its name and type, omitting any EDNS records from the request.
                 let question_end =
@@ -9397,11 +9405,11 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
 
     let dns_categories = &[BackupCategory::DnsRules, BackupCategory::DnsResources];
     let save = |backup: &Value, categories: &[BackupCategory]| {
-        backup_import_save_core(&rt.config, backup, categories, None, "linux", None).unwrap()
+        backup_import_save_core(&rt.config, backup, categories, None, platform, None).unwrap()
     };
     let saved = save(&dns_policy(22), dns_categories);
     let scope = saved
-        .desktop_rule_restore_scope(dns_categories, "linux")
+        .desktop_rule_restore_scope(dns_categories, platform)
         .unwrap();
     let (desired, revision) = rt
         .config
@@ -9482,7 +9490,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         rt.config.save_full(&pending).unwrap();
         let saved = save(&backup, categories);
         let scope = saved
-            .desktop_rule_restore_scope(categories, "linux")
+            .desktop_rule_restore_scope(categories, platform)
             .unwrap();
         assert!(saved
             .desktop_rule_restore_scope(categories, "android")
@@ -9490,7 +9498,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         assert!(saved
             .desktop_rule_restore_scope(
                 &[BackupCategory::AppRules, BackupCategory::GeneralSettings],
-                "linux"
+                platform
             )
             .is_none());
         let (desired, revision) = rt
@@ -9556,6 +9564,12 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         assert!(controlled_http_request(mixed, "traffic-reverted")
             .await
             .ends_with(traffic_route));
+        assert_eq!(rt.status().pid, started.pid);
+        assert_eq!(rt.core_generation(), generation);
+        assert_eq!(
+            controlled_stream_echo(&mut held, "after-port-revert").await,
+            flow_owner
+        );
     }
 
     // A previously saved hot-capable edit must not publish with the DNS restore.
@@ -9571,7 +9585,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     assert_eq!(resource_answer().await, ["192.0.2.33"]);
     let saved = save(&dns_policy(21), dns_categories);
     let scope = saved
-        .desktop_rule_restore_scope(dns_categories, "linux")
+        .desktop_rule_restore_scope(dns_categories, platform)
         .unwrap();
     let (desired, revision) = rt
         .config
