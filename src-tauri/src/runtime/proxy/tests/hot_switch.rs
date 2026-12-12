@@ -9609,6 +9609,13 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             "app-route",
             "original-route",
         ),
+        (
+            "networkProfiles",
+            json!([{"id":"office","name":"Office","enabled":true,"match":{"ssids":["Office"]}}]),
+            "app-route",
+            "original-route",
+        ),
+        ("networkProfiles", json!([]), "app-route", "original-route"),
         ("dnsDefaults", defaults, "app-route", "original-route"),
     ] {
         let edit = prepare(key, value, None);

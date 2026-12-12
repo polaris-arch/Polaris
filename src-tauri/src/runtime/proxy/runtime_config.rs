@@ -3967,6 +3967,7 @@ impl ProxyRuntime {
             &["appRules", "customAppPresets"],
             &["appRoutingEnabled"],
             &["regionRouting"],
+            &["networkProfiles"],
             if default_action {
                 &["dnsDefaults", dns_config]
             } else {
