@@ -610,11 +610,10 @@ impl ProxyRuntime {
             });
         }
         let non_node_pending = match executing_scope {
-            Some(AutomaticConfigEditScope::Dns) => applied
+            Some(AutomaticConfigEditScope::KeepListenerPorts) => applied
                 .as_ref()
                 .and_then(|running| {
-                    // The automatic edit owns DNS only. Keep the older listener
-                    // changes visible while DNS is still applying.
+                    // Keep the earlier listener changes visible during the editor save.
                     let listener_desired = with_listener_ports(running, current)?;
                     non_node_runtime_debt(
                         running,

@@ -1893,7 +1893,7 @@ fn hot_config_edit_pending_projection_does_not_consume_independent_or_failed_wor
             |revision| {
                 executing.publish(
                     StagedSaveOwner { revision, ..owner },
-                    AutomaticConfigEditScope::Dns,
+                    AutomaticConfigEditScope::KeepListenerPorts,
                 );
             },
         )

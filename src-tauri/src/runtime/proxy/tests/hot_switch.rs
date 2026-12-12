@@ -9130,6 +9130,12 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
                 if let Some((key, value)) = additional {
                     candidate[key] = value;
                 }
+                // Full editor saves keep compatibility mirrors in sync.
+                if key == "trafficRules" {
+                    for mirror in ["policyRules", "customRules"] {
+                        candidate[mirror] = candidate[key].clone();
+                    }
+                }
                 Decision::Write(())
             })
             .unwrap()
@@ -9571,6 +9577,107 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             flow_owner
         );
     }
+
+    // Direct editor saves must also keep the pending listener independent.
+    let mut pending = reverted.clone();
+    pending["mixedPort"] = json!(next_mixed);
+    rt.config.save_full(&pending).unwrap();
+    let mut defaults = reverted["dnsDefaults"].clone();
+    defaults["realQueryFallbackAction"] = json!({"type":"server", "serverId":"builtin-domestic"});
+    let mut rules = reverted["trafficRules"].clone();
+    rules[0]["enabled"] = json!(false);
+    let mut apps = reverted["appRules"].clone();
+    apps[0]["targetServerId"] = json!("app-route");
+    for (key, value, target, app_target) in [
+        (
+            "routeRuleOrder",
+            json!(["route-a", "route-b"]),
+            "original-route",
+            "original-route",
+        ),
+        ("trafficRules", rules, "app-route", "original-route"),
+        ("appRules", apps, "app-route", "app-route"),
+        (
+            "appRoutingEnabled",
+            json!(false),
+            "app-route",
+            "original-route",
+        ),
+        (
+            "regionRouting",
+            json!({"enabled":false, "region":"cn", "reverse":false}),
+            "app-route",
+            "original-route",
+        ),
+        ("dnsDefaults", defaults, "app-route", "original-route"),
+    ] {
+        let edit = prepare(key, value, None);
+        let HotConfigEditOutcome::Saved {
+            runtime_apply: Some(receipt),
+            ..
+        } = rt.apply_hot_config_edit(&edit).await.unwrap()
+        else {
+            panic!("{key} must hot apply over a pending port change");
+        };
+        assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+        assert_eq!(rt.config.current().unwrap(), edit.candidate);
+        reverted = edit.candidate;
+        reverted["mixedPort"] = json!(mixed);
+        assert_eq!(rt.current_config_snapshot().as_ref(), Some(&reverted));
+        assert!(controlled_http_request(mixed, key).await.ends_with(target));
+        if cfg!(target_os = "linux") {
+            assert!(controlled_http_request_to(mixed, "192.0.2.2", key)
+                .await
+                .ends_with(app_target));
+        }
+        assert_eq!(controlled_stream_echo(&mut held, key).await, flow_owner);
+    }
+    // The fallback handles non-address questions. Dial-side A lookups
+    // continue to use the real-address rule ahead of it.
+    assert_eq!(
+        lookup("fallback-edited.example.invalid").await,
+        ["192.0.2.42"]
+    );
+    let mut defaults = reverted["dnsDefaults"].clone();
+    defaults["unmatchedAction"] = json!({"type":"server", "serverId":"builtin-domestic"});
+    let mut dns = reverted["dnsConfig"].clone();
+    dns["enableFakeIp"] = json!(false);
+    dns["fakeIpTunAutoEnable"] = json!(false);
+    let edit = prepare("dnsDefaults", defaults, Some(("dnsConfig", dns)));
+    let HotConfigEditOutcome::Saved {
+        runtime_apply: Some(receipt),
+        ..
+    } = rt.apply_hot_config_edit(&edit).await.unwrap()
+    else {
+        panic!("the default DNS action and its FakeIP flags must apply together");
+    };
+    assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+    reverted = edit.candidate;
+    reverted["mixedPort"] = json!(mixed);
+    assert_eq!(rt.current_config_snapshot().as_ref(), Some(&reverted));
+    assert_eq!(
+        lookup("default-edited.example.invalid").await,
+        ["192.0.2.41"]
+    );
+    assert_eq!(
+        controlled_stream_echo(&mut held, "dns-default").await,
+        flow_owner
+    );
+    let pending = rt.pending_changes();
+    assert!(matches!(
+        pending.config_changes.as_slice(),
+        [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
+    ));
+    assert!(
+        rt.revert_saved_proxy_settings(&pending.saved_settings_revert_token.unwrap(), |_| {})
+            .await
+    );
+    assert_eq!(rt.config.current().unwrap(), reverted);
+    assert!(controlled_http_request(mixed, "after-reorder")
+        .await
+        .ends_with("app-route"));
+    assert_eq!(rt.status().pid, started.pid);
+    assert_eq!(rt.core_generation(), generation);
 
     // A previously saved hot-capable edit must not publish with the DNS restore.
     reverted["logLevel"] = json!("debug");

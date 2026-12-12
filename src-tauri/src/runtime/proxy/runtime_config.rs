@@ -2193,7 +2193,7 @@ struct AutomaticConfigEdit<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum AutomaticConfigEditScope {
     Full,
-    Dns,
+    KeepListenerPorts,
 }
 
 impl AutomaticConfigEdit<'_> {
@@ -3943,30 +3943,64 @@ impl ProxyRuntime {
             .then_some((running, listener_ports_pending))
     }
 
-    fn dns_editor_runtime_candidate(
-        &self,
-        before: &Value,
-        after: &Value,
-    ) -> Option<(Value, Value)> {
+    fn editor_runtime_candidate(&self, before: &Value, after: &Value) -> Option<(Value, Value)> {
         if !matches!(
             self.helper.platform(),
             Platform::Mac | Platform::Win | Platform::Linux
         ) {
             return None;
         }
-        let dns_fields = [
-            "dnsServers",
-            "dnsServerGroups",
-            "dnsRules",
-            "dnsRuleOrder",
-            "fakeIpFilter",
-            "fakeIpFilterList",
+        // Project one editor's change onto the live config. Keep related writes
+        // together (rule mirrors, or a deleted app and its rule).
+        let changed = |key: &str| before.get(key) != after.get(key);
+        let dns_config = "dnsConfig";
+        // The default DNS action and its legacy FakeIP flags are one edit.
+        let default_action = before.pointer("/dnsDefaults/unmatchedAction")
+            != after.pointer("/dnsDefaults/unmatchedAction");
+        let editors: &[&[&str]] = &[
+            &[
+                "trafficRules",
+                "routeRuleOrder",
+                "policyRules",
+                "customRules",
+            ],
+            &["appRules", "customAppPresets"],
+            &["appRoutingEnabled"],
+            &["regionRouting"],
+            if default_action {
+                &["dnsDefaults", dns_config]
+            } else {
+                &["dnsDefaults"]
+            },
+            &[
+                "dnsServers",
+                "dnsServerGroups",
+                "dnsRules",
+                "dnsRuleOrder",
+                "fakeIpFilter",
+                "fakeIpFilterList",
+                dns_config,
+            ],
         ];
+        let fields = editors
+            .iter()
+            .copied()
+            .find(|fields| fields.iter().any(|key| changed(key)))?;
         let before_fields = before.as_object()?;
         let after_fields = after.as_object()?;
-        let dns_config = "dnsConfig";
-        let hot_dns_options = ["dnsTimeoutMs", "optimisticCache"];
-        let dns_option_edit = if before.get(dns_config) != after.get(dns_config) {
+        if before_fields
+            .keys()
+            .chain(after_fields.keys())
+            .any(|key| !fields.contains(&key.as_str()) && changed(key))
+        {
+            return None;
+        }
+        let hot_dns_options = if default_action {
+            ["enableFakeIp", "fakeIpTunAutoEnable"]
+        } else {
+            ["dnsTimeoutMs", "optimisticCache"]
+        };
+        let dns_option_edit = if changed(dns_config) {
             let old_dns = before.get(dns_config)?.as_object()?;
             let new_dns = after.get(dns_config)?.as_object()?;
             if old_dns.keys().chain(new_dns.keys()).any(|key| {
@@ -3978,25 +4012,13 @@ impl ProxyRuntime {
         } else {
             None
         };
-        if !(dns_option_edit.is_some()
-            || dns_fields
-                .iter()
-                .any(|key| before.get(key) != after.get(key)))
-            || before_fields.keys().chain(after_fields.keys()).any(|key| {
-                key != dns_config
-                    && !dns_fields.contains(&key.as_str())
-                    && before.get(key) != after.get(key)
-            })
-        {
-            return None;
-        }
         let (running, listener_ports_pending) = self.running_without_other_config_debt(before)?;
         if !listener_ports_pending {
             return None;
         }
         let mut candidate = running.clone();
-        for key in dns_fields {
-            if before.get(key) != after.get(key) {
+        for &key in fields {
+            if key != dns_config && changed(key) {
                 restore_value(candidate.as_object_mut()?, key, after.get(key));
             }
         }
@@ -4211,7 +4233,7 @@ impl ProxyRuntime {
         }
         let check_projection =
             || self.hot_config_edit_projection(&edit.previous, Some(&edit.candidate), owner);
-        let scoped_dns = match check_projection() {
+        let scoped_edit = match check_projection() {
             Ok(projection) => projection,
             Err(HotConfigEditOutcome::BlockedByPending) => {
                 // Bind the proof to the saved writer and hold the accepted
@@ -4256,8 +4278,8 @@ impl ProxyRuntime {
             }
             Err(blocker) => return Ok(not_committed(blocker)),
         };
-        let auto_rebuild = auto_rebuild && scoped_dns.is_none();
-        let runtime_candidate = scoped_dns
+        let auto_rebuild = auto_rebuild && scoped_edit.is_none();
+        let runtime_candidate = scoped_edit
             .as_ref()
             .map_or(&edit.candidate, |(_, candidate)| candidate);
         let observed = observe_resources
@@ -4307,7 +4329,7 @@ impl ProxyRuntime {
                         result.status,
                         started_at.elapsed().as_millis()
                     );
-                    if scoped_dns.is_none()
+                    if scoped_edit.is_none()
                         && (result.status == "deferred"
                             || (auto_rebuild && result.restart_required))
                     {
@@ -4392,7 +4414,7 @@ impl ProxyRuntime {
         // writer itself fences the exact D revision and only reads live facts
         // without waiting for lifecycle, selector, or publication locks.
         match check_projection() {
-            Ok(projection) if projection == scoped_dns => {}
+            Ok(projection) if projection == scoped_edit => {}
             Ok(_) => return Ok(not_committed(HotConfigEditOutcome::Retryable)),
             Err(blocker) => return Ok(not_committed(blocker)),
         }
@@ -4403,8 +4425,8 @@ impl ProxyRuntime {
             runtime: self,
             owner: None,
         };
-        let edit_scope = if scoped_dns.is_some() {
-            AutomaticConfigEditScope::Dns
+        let edit_scope = if scoped_edit.is_some() {
+            AutomaticConfigEditScope::KeepListenerPorts
         } else {
             AutomaticConfigEditScope::Full
         };
@@ -4414,7 +4436,7 @@ impl ProxyRuntime {
             self.config.commit_prepared_config_edit(
                 edit,
                 || {
-                    if let Some((running, _)) = &scoped_dns {
+                    if let Some((running, _)) = &scoped_edit {
                         generation_publication = self.gate.try_lock_generation_publication();
                         if generation_publication.is_none()
                             || !self
@@ -4624,8 +4646,7 @@ impl ProxyRuntime {
         }
     }
 
-    /// DNS resource, rule, query timeout, optimistic cache, and FakeIP exception
-    /// edits can publish over saved listener changes. The projection retains R for the saved CAS.
+    /// A single editor can publish over pending listener changes. Retain R for the saved CAS.
     fn hot_config_edit_projection(
         &self,
         before: &Value,
@@ -4677,7 +4698,7 @@ impl ProxyRuntime {
         if awaiting_user || self.pending_changes_against(Some(before)).pending_apply {
             if !active && same_confirmation {
                 if let Some(projected) =
-                    after.and_then(|after| self.dns_editor_runtime_candidate(before, after))
+                    after.and_then(|after| self.editor_runtime_candidate(before, after))
                 {
                     return Ok(Some(projected));
                 }
