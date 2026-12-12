@@ -82,6 +82,35 @@ fn native_speed_test_notice_reports_measured_results() {
 }
 
 #[test]
+fn native_update_notice_uses_delivery_language_and_actual_receipt() {
+    use crate::response::ApiResponse;
+    use i18n::{key, t, Lang};
+
+    for key in [
+        key::TRAY_UPDATE_CHECK_FAILED,
+        key::NATIVE_UPDATE_INFO_INCOMPLETE,
+        key::NATIVE_UPDATE_POPUP_FAILED,
+    ] {
+        let receipt = ApiResponse::err_with_code(t(Lang::ZhCN, key), key);
+        for lang in [Lang::EnUS, Lang::ZhTW, Lang::Ru, Lang::Fa] {
+            assert_eq!(native_update_notice(lang, &receipt), Some(t(lang, key)));
+        }
+    }
+    assert_eq!(
+        native_update_notice(Lang::EnUS, &ApiResponse::err("upstream diagnostic")),
+        Some(t(Lang::EnUS, key::TRAY_UPDATE_CHECK_FAILED)),
+    );
+    assert_eq!(
+        native_update_notice(Lang::EnUS, &ApiResponse::ok(false)),
+        Some(t(Lang::EnUS, key::TRAY_NO_UPDATE_AVAILABLE)),
+    );
+    assert_eq!(
+        native_update_notice(Lang::EnUS, &ApiResponse::ok(true)),
+        None
+    );
+}
+
+#[test]
 fn tray_icon_has_polling_self_heal_net() {
     let (_, polls) = wired_sources();
     assert_eq!(

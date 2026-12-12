@@ -2,20 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { traySwitchFeedback } from './switch-receipt';
 import { beginSwitchReceiptFeedback, receiveSwitchRejection } from '@/components/screens/shared/switch-receipt-feedback';
 
-const t = (key: string, vars: { node: string }) => `${key}:${vars.node}`;
-
 describe('tray switch receipt', () => {
   it.each([
     ['applied', true, null],
-    ['pending', false, 'tray.switchPending:HK'],
-    ['restarting', false, 'tray.switchRestarting:HK'],
+    ['pending', false, 'tray.switchPending'],
+    ['restarting', false, 'tray.switchRestarting'],
     ['notRunning', false, null],
-    ['unconfirmed', false, 'tray.switchUnconfirmed:HK'],
-    ['deferred', false, 'tray.switchRequiresApply:HK'],
-    ['rejected', false, 'tray.actionFailedDetail:HK'],
+    ['unconfirmed', false, 'tray.switchUnconfirmed'],
+    ['deferred', false, 'tray.switchRequiresApply'],
+    ['rejected', false, 'tray.actionFailedDetail'],
     ['superseded', false, null],
-  ] as const)('%s controls closing and notice', (status, close, notice) => {
-    expect(traySwitchFeedback({ status }, 'HK', t)).toEqual({ close, notice });
+  ] as const)('%s controls closing and notice', (status, close, noticeKey) => {
+    expect(traySwitchFeedback({ status })).toEqual({ close, noticeKey });
   });
 
   it('only the tray selection with the matching intent can replace its notice', () => {

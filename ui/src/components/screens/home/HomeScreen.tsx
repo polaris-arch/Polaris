@@ -206,7 +206,7 @@ const ROUTING_OPTS: { v: RoutingKind; labelKey: string }[] = [
 ];
 
 export function HomeScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavStore((s) => s.navigate);
   const enterSettings = useNavStore((s) => s.enterSettings);
 
@@ -846,17 +846,17 @@ export function HomeScreen() {
         // 主窗 toast 此时看不到，故并发一条系统通知兜底（对齐 上游 notify-user；正文不含节点身份）。
         // 审计 diag-update：此前仅 toast.info，托盘触发的 FakeIP 自动启用会被完全漏掉。
         if (corrected) {
-          toast.info(t('settings.proxyMode.fakeIpAutoEnabled'));
+          toast.info(i18n.t('settings.proxyMode.fakeIpAutoEnabled'));
           void notifyDesktop(
-            t('notify.fakeIpTun.title'),
-            t('notify.fakeIpTun.body')
+            () => i18n.t('notify.fakeIpTun.title'),
+            () => i18n.t('notify.fakeIpTun.body')
           );
         }
         if (request !== takeoverPreviewRequest.current) return;
         if (owner) useAppStore.getState().setApplyRequested(owner);
         if (!expectedOwner && status === 'saved' && changed && !pendingApply && !corrected && canAnnounce()) {
           const label = INTERCEPT_OPTS.find((option) => option.v === v)?.labelKey;
-          if (label) toast.success(t('common.savedValue', { value: t(label) }));
+          if (label) toast.success(i18n.t('common.savedValue', { value: i18n.t(label) }));
         }
         return status;
       } catch (err) {
@@ -864,13 +864,13 @@ export function HomeScreen() {
         console.error('[home] set intercept failed:', err);
         const code = err instanceof IpcError ? err.code : undefined;
         if (code === 'CONFIG_TAKEOVER_BLOCKED_BY_PENDING') {
-          toast.warning(t('home.pendingSavedStillNeedsApply'));
+          toast.warning(i18n.t('home.pendingSavedStillNeedsApply'));
         } else {
-          toast.error(t(code === 'CONFIG_TAKEOVER_CONFLICT' ? 'home.pendingHotConflict' : 'settings.proxyMode.failUpdate'));
+          toast.error(i18n.t(code === 'CONFIG_TAKEOVER_CONFLICT' ? 'home.pendingHotConflict' : 'settings.proxyMode.failUpdate'));
         }
       }
     },
-    [diskConfig, t]
+    [diskConfig, i18n]
   );
 
   /* 运行中先尝试热应用。需要手动应用时才获取确认令牌。 */

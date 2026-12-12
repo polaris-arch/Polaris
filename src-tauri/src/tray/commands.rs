@@ -212,10 +212,10 @@ pub fn tray_screen_boot_script(screen: &str) -> String {
 /// 预发布口径从 `config.appUpdateChannel` 读取，并随本次提醒写进弹窗会话；用户点“更新”时按
 /// 会话里记录的口径复查，不受期间配置变化影响。
 ///
-/// 失败回执包含原生通知用的本地化文案，原始诊断留在日志。浮层按成功与否显示简短徽标。
+/// 失败回执携带文案键，原生通知按显示时的语言翻译，浮层按成功与否显示简短徽标。原始诊断留在日志。
 #[tauri::command]
 pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
-    let lang = app_lang(&app);
+    let failure = |text_key| ApiResponse::err_with_code(t(app_lang(&app), text_key), text_key);
     let state = app.state::<crate::runtime::AppRuntime>();
     let include_prerelease = state
         .config()
@@ -229,7 +229,7 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
             Ok(r) => r,
             Err(()) => {
                 log::warn!("托盘检查更新失败：更新命令未返回结果");
-                return ApiResponse::err(t(lang, key::TRAY_UPDATE_CHECK_FAILED));
+                return failure(key::TRAY_UPDATE_CHECK_FAILED);
             }
         };
     if !resp.success {
@@ -237,7 +237,7 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
             "托盘检查更新失败: {}",
             resp.error.as_deref().unwrap_or("no error detail")
         );
-        return ApiResponse::err(t(lang, key::TRAY_UPDATE_CHECK_FAILED));
+        return failure(key::TRAY_UPDATE_CHECK_FAILED);
     }
     let data = resp.data.unwrap_or(Value::Null);
     if data.get("hasUpdate").and_then(Value::as_bool) != Some(true) {
@@ -249,7 +249,7 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
         .map(str::to_string)
     else {
         log::warn!("托盘检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
-        return ApiResponse::err(t(lang, key::NATIVE_UPDATE_INFO_INCOMPLETE));
+        return failure(key::NATIVE_UPDATE_INFO_INCOMPLETE);
     };
     let current = app.package_info().version.to_string();
     let r =
@@ -262,7 +262,7 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
             "托盘打开更新提醒失败: {}",
             r.error.as_deref().unwrap_or("no error detail")
         );
-        ApiResponse::err(t(lang, key::NATIVE_UPDATE_POPUP_FAILED))
+        failure(key::NATIVE_UPDATE_POPUP_FAILED)
     }
 }
 

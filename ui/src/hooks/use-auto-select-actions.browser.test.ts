@@ -429,6 +429,63 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
   }finally{await page.close();}
  });
 
+ it('relocalizes warm tray selection receipts in flight and while visible', async () => {
+  const page = await open('tray');
+  const switchLanguage = (language: string) => page.evaluate(async (next) => {
+    localStorage.setItem('polaris.language', next);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'polaris.language', newValue: next }));
+    await (window as any).__actions.checkpoint();
+  }, language);
+  const notice = page.locator('.tray-note');
+  try {
+    await page.evaluate(() => { (window as any).__actions.hold = true; });
+    await page.getByRole('button', { name: '直连', exact: true }).click();
+    await expect.poll(async () => (await state(page)).calls.length).toBe(1);
+    await switchLanguage('en-US');
+    await page.evaluate(async () => {
+      const fixture = (window as any).__actions;
+      fixture.finish(0, { status: 'pending' });
+      await fixture.checkpoint();
+    });
+    await expect.poll(() => notice.textContent()).toBe('Direct saved; applying connection change');
+    const currentNotice = await notice.elementHandle();
+    await switchLanguage('zh-CN');
+    expect(await notice.textContent()).toBe('直连 已保存，正在应用连接更改');
+    expect(await currentNotice?.evaluate((element) => element === document.querySelector('.tray-note'))).toBe(true);
+
+    const group = page.locator('.tray-group-h').filter({ hasText: 'Subscription B' });
+    if (await group.getAttribute('aria-expanded') === 'false') await group.click();
+    const node = page.locator('.tray-i').filter({ hasText: 'Fixture b' });
+    await node.click();
+    await expect.poll(async () => (await state(page)).calls.length).toBe(2);
+    await page.evaluate(async () => {
+      const fixture = (window as any).__actions;
+      fixture.finish(1, { status: 'pending' });
+      await fixture.checkpoint();
+    });
+    await expect.poll(() => notice.textContent()).toBe('Fixture b 已保存，正在应用连接更改');
+    await switchLanguage('en-US');
+    expect(await notice.textContent()).toBe('Fixture b saved; applying connection change');
+
+    await node.click();
+    await expect.poll(async () => (await state(page)).calls.length).toBe(3);
+    await switchLanguage('zh-CN');
+    await page.evaluate(async () => {
+      const fixture = (window as any).__actions;
+      fixture.finish(2, { reject: 'SERVER_SWITCH_READBACK_FAILED' });
+      await fixture.checkpoint();
+    });
+    expect(await notice.textContent()).toBe('操作后未能同步节点状态，请刷新确认，勿重复切换。');
+    await switchLanguage('en-US');
+    expect(await notice.textContent()).toBe('Could not refresh node state after the action. Refresh to confirm before switching again.');
+    expect((await state(page)).calls.map((call: { args: { serverId: string } }) => call.args.serverId)).toEqual([
+      '__direct__', 'node-b', 'node-b',
+    ]);
+  } finally {
+    await page.close();
+  }
+ });
+
  it('real focus remains an independent fresh interaction after blur',async()=>{
   const page=await open('tray');try{
    await page.evaluate(async()=>{const f=(window as any).__actions;await f.checkpoint();window.dispatchEvent(new Event('blur'));await f.checkpoint();});

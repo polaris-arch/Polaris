@@ -196,7 +196,10 @@ export default function TrayMenu() {
   const [testing, setTesting] = useState(false);
   // 浮层内的一次性提示行（浮层无 toast 层、无 dialog 层 —— 这是它唯一的可回显表面）。
   // 用于：测速集为空、切 TUN 自动开 FakeIP 等动作的告知。
-  const [notice, setNotice] = useState('');
+  // Keep the receipt's meaning while the tray stays open across a language change.
+  const [renderNotice, setRenderNotice] = useState<(() => string) | null>(null);
+  const notice = renderNotice?.();
+  const setNotice = (render: (() => string) | null) => setRenderNotice(() => render);
   const modeIntent = useRef(0);
   const takeoverIntent = useRef(0);
   // 「检查更新」在飞（互斥闸：连点会并发发多次 GitHub 请求）。
@@ -333,7 +336,7 @@ export default function TrayMenu() {
     interactionActive.current = true;
     applyTrayTheme(uiThemeRef.current);
     setLang(refreshTrayLang());
-    setNotice('');
+    setNotice(null);
     setUpdateResult(null);
     setView('main');
     focusMenu();
@@ -513,15 +516,15 @@ export default function TrayMenu() {
    * （`tray-note`）是它唯一的回显表面；失败路径一律**不关浮层**，让 notice 有机会被看到。
    * IPC 原始诊断只留在 console；notice 必须保持辅助窗口可用的五语通用提示。
    */
-  const noticeActionFailure = (actionLabel: string, err: unknown) => {
-    console.error('[TrayMenu] action failed:', actionLabel, err);
+  const noticeActionFailure = (actionKey: TrayKey, err: unknown) => {
+    console.error('[TrayMenu] action failed:', actionKey, err);
     if (!mounted.current || !interactionActive.current) return;
     // The main renderer may be destroyed in lightweight mode. Do not rely on its
     // proxy:error subscriber or an OS notification to expose the repair action.
     if (needsHelperRecovery((err as { code?: unknown } | null)?.code)) {
       void revealHelperRecovery();
     }
-    setNotice(t('tray.actionFailed', { action: actionLabel, detail: t('tray.actionFailedDetail') }));
+    setNotice(() => t('tray.actionFailed', { action: t(actionKey), detail: t('tray.actionFailedDetail') }));
   };
 
   /* ── 连接钮派生态（与主窗 HomeScreen 共用 `deriveConnectButtonState`）──
@@ -562,7 +565,7 @@ export default function TrayMenu() {
       // 或接着切个节点。原型只有「选节点」那一条关（`:4237`）。
     } catch (err) {
       /* 失败：保持浮层打开；主窗开着时错误仍经 proxy:error 呈现，托盘态（主窗关闭）由 notice 行兜底（W14） */
-      if (current()) noticeActionFailure(action === 'start' ? t('tray.connect') : t('tray.disconnect'), err);
+      if (current()) noticeActionFailure(action === 'start' ? 'tray.connect' : 'tray.disconnect', err);
     } finally {
       setPending(null);
     }
@@ -581,17 +584,17 @@ export default function TrayMenu() {
         const result = await api.config.updateMode(mode);
         if (!current()) return;
         if (result.status === 'needsManual' || result.status === 'blockedByPending') {
-          setNotice(t('tray.manageInMain'));
+          setNotice(() => t('tray.manageInMain'));
         } else if (result.status !== 'saved') {
-          noticeActionFailure(t('tray.groupMode'), result.status);
+          noticeActionFailure('tray.groupMode', result.status);
         } else if (result.runtimeApply?.pendingApply) {
-          setNotice(t('tray.manageInMain'));
+          setNotice(() => t('tray.manageInMain'));
         } else if (result.runtimeApply?.status === 'hotApplied' && result.runtimeApply.configurationDurable === true) {
           const label = MODES.find((option) => option.v === mode);
-          if (label) setNotice(t(label.k));
+          if (label) setNotice(() => t(label.k));
         }
       } catch (error) {
-        if (current()) noticeActionFailure(t('tray.groupMode'), error);
+        if (current()) noticeActionFailure('tray.groupMode', error);
       }
     });
   };
@@ -612,23 +615,25 @@ export default function TrayMenu() {
       try {
         // 迁移中的 FakeIP 修正同时走桌面通知和当前浮层提示。
         const { corrected, pendingApply, autoRebuilt, status } = await api.config.setTakeover(modeType);
-        const correction = corrected && sameInteraction() ? t('tray.fakeIpAutoEnabled') : undefined;
-        if (correction) void notifyDesktop(t('tray.takeoverTun'), correction);
+        const correction = corrected && sameInteraction();
+        if (correction) void notifyDesktop(() => t('tray.takeoverTun'), () => t('tray.fakeIpAutoEnabled'));
         if (!current()) return;
         const guidance = pendingApply || status === 'needsManual'
-          ? t('tray.manageInMain')
-          : autoRebuilt === true ? t('tray.reconnectScheduled') : undefined;
-        const feedback = [correction, guidance].filter(Boolean).join(' ');
-        if (feedback) {
-          setNotice(feedback);
+          ? 'tray.manageInMain'
+          : autoRebuilt === true ? 'tray.reconnectScheduled' : undefined;
+        if (correction || guidance) {
+          setNotice(() => [
+            correction ? t('tray.fakeIpAutoEnabled') : undefined,
+            guidance ? t(guidance) : undefined,
+          ].filter(Boolean).join(' '));
           return;
         }
       } catch (err) {
         if (current()) {
           if (err instanceof IpcError && err.code === 'CONFIG_TAKEOVER_BLOCKED_BY_PENDING') {
-            setNotice(t('tray.manageInMain'));
+            setNotice(() => t('tray.manageInMain'));
           } else {
-            noticeActionFailure(t('tray.groupTakeover'), err);
+            noticeActionFailure('tray.groupTakeover', err);
           }
         }
         return;
@@ -637,18 +642,18 @@ export default function TrayMenu() {
     });
   };
 
-  const switchExit = async (id: string, node: string) => {
+  const switchExit = async (id: string, node: () => string) => {
     const life = trayLifecycle.current, operation = interactionEpoch.current;
     const current = () => mounted.current && interactionActive.current && life === trayLifecycle.current && operation === interactionEpoch.current;
     const reconcile = beginSwitchReceiptFeedback(() => {
-      if (current()) setNotice(t('tray.actionFailedDetail'));
+      if (current()) setNotice(() => t('tray.actionFailedDetail'));
     });
     try {
       const receipt = await useAppStore.getState().switchServer(id);
       if (reconcile(current() ? receipt : null) || !current() || !receipt) return;
-      const feedback = traySwitchFeedback(receipt, node, t);
-      setNotice(feedback.notice ?? '');
-      if (feedback.close) {
+      const { noticeKey, close } = traySwitchFeedback(receipt);
+      setNotice(noticeKey ? () => t(noticeKey, { node: node() }) : null);
+      if (close) {
         setView('main');
         hide();
       }
@@ -656,17 +661,21 @@ export default function TrayMenu() {
       reconcile(null);
       if (current()) {
         console.error('[tray] switch failed:', err);
-        setNotice(serverSwitchErrorText(serverSwitchErrorCode(err), key => key.startsWith('autoSelect.') ? autoSelectT(key) : t('tray.actionFailedDetail')));
+        const code = serverSwitchErrorCode(err);
+        setNotice(() => serverSwitchErrorText(code, key => key.startsWith('autoSelect.') ? autoSelectT(key) : t('tray.actionFailedDetail')));
       }
     }
   };
 
-  const switchNode = (id: string) => switchExit(id, servers.find((s) => s.id === id)?.name ?? t('tray.nodes'));
+  const switchNode = (id: string) => {
+    const name = servers.find((server) => server.id === id)?.name;
+    return switchExit(id, () => name ?? t('tray.nodes'));
+  };
 
   // 直连与节点选择共用原子后端事务和活核收据；浮层快照只用于是否已加载的门。
   const pickDirect = async () => {
     if (!config) return;
-    await switchExit(DIRECT_SERVER_ID, t('tray.modeDirect'));
+    await switchExit(DIRECT_SERVER_ID, () => t('tray.modeDirect'));
   };
 
   // 阻断哨兵也交给同一受限选择事务；真正的 route 变化由后端给出重启/待应用收据。
@@ -674,7 +683,7 @@ export default function TrayMenu() {
   // （如浮层关着的期间主窗改了 proxyMode），保留后端同款二次守门。
   const pickBlock = async () => {
     if (!config || blockDisabledReason) return;
-    await switchExit(BLOCK_SERVER_ID, t('tray.blocked'));
+    await switchExit(BLOCK_SERVER_ID, () => t('tray.blocked'));
   };
 
   /* ── 测速：**全量**（A5）──
@@ -700,17 +709,17 @@ export default function TrayMenu() {
     const life = trayLifecycle.current, operation = interactionEpoch.current;
     const current = () => mounted.current && interactionActive.current && life === trayLifecycle.current && operation === interactionEpoch.current;
     if (ids.length === 0) {
-      setNotice(t('tray.noTestableNodes'));
+      setNotice(() => t('tray.noTestableNodes'));
       return;
     }
-    setNotice('');
+    setNotice(null);
     setTesting(true);
     try {
       await api.server.speedTest(ids);
     } catch (err) {
       // 后端单飞闸拒绝（在测时连点）是预期噪音，与真实失败同走 notice——两者对用户都是
       // 「点了没反应」，区分成本大于收益；文案里 detail 自会带出原因（W14）。
-      if (current()) noticeActionFailure(t('tray.speedtest'), err);
+      if (current()) noticeActionFailure('tray.speedtest', err);
     } finally {
       setTesting(false);
     }
@@ -723,7 +732,7 @@ export default function TrayMenu() {
    * 通用路由（选型理由见 `src-tauri/src/tray/model.rs::normalize_tray_screen` 上方注释）。 */
   const openSettings = () =>
     void invoke(IPC_CHANNELS.TRAY_SHOW_MAIN, { screen: 'settings' }).catch((err) =>
-      noticeActionFailure(t('tray.openSettings'), err),
+      noticeActionFailure('tray.openSettings', err),
     );
 
   /* ── 检查更新（A1，对齐 上游 `TrayManager.ts:425` + `tray-actions.ts:195-220`）──
@@ -769,7 +778,7 @@ export default function TrayMenu() {
     try {
       await api.config.setPrivacyMode(true);
     } catch (err) {
-      if (current()) noticeActionFailure(t('tray.lockNow'), err);
+      if (current()) noticeActionFailure('tray.lockNow', err);
       return;
     }
     if (current()) hide();
@@ -1080,7 +1089,7 @@ export default function TrayMenu() {
               className="tray-i"
               onClick={() =>
                 void invoke(IPC_CHANNELS.TRAY_SHOW_MAIN).catch((err) =>
-                  noticeActionFailure(t('tray.openMain'), err),
+                  noticeActionFailure('tray.openMain', err),
                 )
               }
             >
@@ -1142,7 +1151,7 @@ export default function TrayMenu() {
               className="tray-i"
               onClick={() =>
                 void invoke(IPC_CHANNELS.TRAY_ENTER_LIGHTWEIGHT).catch((err) =>
-                  noticeActionFailure(t('tray.lightweight'), err),
+                  noticeActionFailure('tray.lightweight', err),
                 )
               }
             >
@@ -1156,7 +1165,7 @@ export default function TrayMenu() {
               className="tray-i danger"
               onClick={() =>
                 void invoke(IPC_CHANNELS.TRAY_QUIT).catch((err) =>
-                  noticeActionFailure(t('tray.quit'), err),
+                  noticeActionFailure('tray.quit', err),
                 )
               }
             >
@@ -1297,7 +1306,7 @@ export default function TrayMenu() {
               className="tray-i"
               onClick={() =>
                 void invoke(IPC_CHANNELS.TRAY_SHOW_MAIN).catch((err) =>
-                  noticeActionFailure(t('tray.manageInMain'), err),
+                  noticeActionFailure('tray.manageInMain', err),
                 )
               }
             >

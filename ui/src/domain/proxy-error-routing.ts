@@ -109,12 +109,12 @@ export function handleProxyErrorEvent(
   if (data.errorCode === 'PROCESS_EXITED' || data.errorCode === 'AUTO_RESTART_FAILED') {
     void refreshProxyStatus();
     toast.error(proxyErrorText(data, t));
-    void notifyDesktop(t('notify.proxyError.title'), t('notify.proxyError.body'));
+    void notifyDesktop(() => t('notify.proxyError.title'), () => t('notify.proxyError.body'));
     return;
   }
   if (data.errorCode === 'SYSTEM_PROXY_FAILED' || data.errorCode === 'EXIT_MISMATCH') {
     toast.warning(proxyErrorText(data, t));
-    void notifyDesktop(t('notify.proxyMisdirected.title'), t('notify.proxyMisdirected.body'));
+    void notifyDesktop(() => t('notify.proxyMisdirected.title'), () => t('notify.proxyMisdirected.body'));
     return;
   }
   if (data.errorCode === 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED') {
@@ -124,8 +124,8 @@ export function handleProxyErrorEvent(
   if (data.errorCode === 'RULE_RESOURCES_MISSING') {
     toast.warning(proxyErrorText(data, t));
     void notifyDesktop(
-      t('notify.ruleResourcesMissing.title'),
-      t('notify.ruleResourcesMissing.body')
+      () => t('notify.ruleResourcesMissing.title'),
+      () => t('notify.ruleResourcesMissing.body')
     );
     return;
   }
@@ -143,7 +143,7 @@ export function handleProxyErrorEvent(
     const message = proxyErrorText(data, t);
     if (data.startFailed) toast.error(message);
     else toast.warning(message);
-    void notifyDesktop(t('notify.systemDnsTakeoverFailed.title'), message);
+    void notifyDesktop(() => t('notify.systemDnsTakeoverFailed.title'), () => proxyErrorText(data, t));
     return;
   }
   // 自动换节点落空（有候选节点要整核重启才能切过去）：后端走 `set_nonfatal_error`，核仍在跑
@@ -156,8 +156,8 @@ export function handleProxyErrorEvent(
   if (data.errorCode === 'AUTO_SWITCH_NEEDS_RESTART') {
     toast.warning(proxyErrorText(data, t));
     void notifyDesktop(
-      t('notify.autoSwitchNeedsRestart.title'),
-      t('notify.autoSwitchNeedsRestart.body')
+      () => t('notify.autoSwitchNeedsRestart.title'),
+      () => t('notify.autoSwitchNeedsRestart.body')
     );
     return;
   }
@@ -167,8 +167,8 @@ export function handleProxyErrorEvent(
     if (isProxyStartClaimed()) return;
     toast.error(proxyErrorText(data, t));
     void notifyDesktop(
-      t('notify.outboundInterfaceUnavailable.title'),
-      t('notify.outboundInterfaceUnavailable.body')
+      () => t('notify.outboundInterfaceUnavailable.title'),
+      () => t('notify.outboundInterfaceUnavailable.body')
     );
     return;
   }
@@ -180,8 +180,8 @@ export function handleProxyErrorEvent(
     if (isProxyStartClaimed()) return;
     toast.error(proxyErrorText(data, t));
     void notifyDesktop(
-      t('notify.tunRouteNotCaptured.title'),
-      t('notify.tunRouteNotCaptured.body')
+      () => t('notify.tunRouteNotCaptured.title'),
+      () => t('notify.tunRouteNotCaptured.body')
     );
     return;
   }
@@ -192,7 +192,7 @@ export function handleProxyErrorEvent(
     void refreshProxyStatus();
     if (isProxyStartClaimed()) return;
     toast.error(proxyErrorText(data, t));
-    void notifyDesktop(t('notify.tunAdapterMissing.title'), t('notify.tunAdapterMissing.body'));
+    void notifyDesktop(() => t('notify.tunAdapterMissing.title'), () => t('notify.tunAdapterMissing.body'));
     return;
   }
   // TUN 提权门两码：核**未起**（终态），故必须 `refreshProxyStatus` —— 与崩溃腿同理，
@@ -219,7 +219,7 @@ export function handleProxyErrorEvent(
       return;
     }
     toast.error(proxyErrorText(data, t));
-    void notifyDesktop(t('notify.helperNotInstalled.title'), t('notify.helperNotInstalled.body'));
+    void notifyDesktop(() => t('notify.helperNotInstalled.title'), () => t('notify.helperNotInstalled.body'));
     return;
   }
 
@@ -233,7 +233,7 @@ export function handleProxyErrorEvent(
     if (isProxyStartClaimed()) return;
     // 具体 pid 留日志；可见面只给本地化的处置指引。
     toast.error(proxyErrorText(data, t));
-    void notifyDesktop(t('notify.rootOrphanBlocked.title'), t('notify.rootOrphanBlocked.body'));
+    void notifyDesktop(() => t('notify.rootOrphanBlocked.title'), () => t('notify.rootOrphanBlocked.body'));
     return;
   }
 
@@ -247,8 +247,8 @@ export function handleProxyErrorEvent(
     if (isProxyStartClaimed()) return;
     toast.error(proxyErrorText(data, t));
     void notifyDesktop(
-      t('notify.coreNotExecutable.title'),
-      t('notify.coreNotExecutable.body')
+      () => t('notify.coreNotExecutable.title'),
+      () => t('notify.coreNotExecutable.body')
     );
     return;
   }
@@ -272,7 +272,7 @@ export function handleProxyErrorEvent(
     if (isProxyStartClaimed()) return;
     const message = proxyErrorText(data, t);
     toast.error(message);
-    void notifyDesktop(t('notify.proxyError.title'), message);
+    void notifyDesktop(() => t('notify.proxyError.title'), () => proxyErrorText(data, t));
     return;
   }
 
@@ -294,8 +294,8 @@ export function handleProxyErrorEvent(
     toast.error(proxyErrorText(data, t));
     if (!data.suppressHelperRecovery && needsHelperRecovery(data.errorCode)) void revealHelperRecovery();
     void notifyDesktop(
-      t(`notify.${contentErrorKey}.title`),
-      t(`notify.${contentErrorKey}.body`)
+      () => t(`notify.${contentErrorKey}.title`),
+      () => t(`notify.${contentErrorKey}.body`)
     );
   }
 }

@@ -18,7 +18,7 @@ vi.mock('./lib/error-handler', () => ({
   },
 }));
 vi.mock('./lib/desktop-notify', () => ({
-  notifyDesktop: notifyDesktopMock,
+  notifyDesktop: (title: () => string, body: () => string) => notifyDesktopMock(title(), body()),
   setDesktopNotificationsEnabled: vi.fn(),
 }));
 

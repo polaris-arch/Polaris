@@ -21,7 +21,8 @@ describe('takeover tray transaction', () => {
     const hide = vi.fn(), notice = vi.fn(), notify = vi.fn(), fail = vi.fn();
     const change = make(
       { config: { setTakeover } }, config, { current: 1 }, { current: 1 }, { current: true }, { current: true },
-      { current: 0 }, withConfigWriteLock, hide, notice, notify, fail, (key: string) => key, IpcError,
+      { current: 0 }, withConfigWriteLock, hide, (render: () => string) => notice(render()),
+      (title: () => string, body: () => string) => notify(title(), body()), fail, (key: string) => key, IpcError,
     );
     return { change, hide, notice, notify, fail };
   };
@@ -110,7 +111,7 @@ describe('tray proxy mode feedback', () => {
     const interaction = { current: 1 };
     const change = make(
       { config: { updateMode } }, { current: 1 }, interaction, { current: true }, { current: true },
-      { current: 0 }, withConfigWriteLock, setNotice,
+      { current: 0 }, withConfigWriteLock, (render: () => string) => setNotice(render()),
       [{ v: 'global', k: 'tray.modeGlobal' }, { v: 'smart', k: 'tray.modeSmart' }],
       vi.fn(), (key: string) => key,
     );

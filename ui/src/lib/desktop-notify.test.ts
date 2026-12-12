@@ -29,7 +29,7 @@ describe('desktopNotify (C8)', () => {
     invokeMock.mockImplementation((cmd: string) =>
       cmd === IS_GRANTED ? Promise.resolve(true) : Promise.resolve()
     );
-    await dn.notifyDesktop('代理出错', '已停止');
+    await dn.notifyDesktop(() => '代理出错', () => '已停止');
     expect(invokeMock).toHaveBeenCalledWith(NOTIFY, {
       options: { title: '代理出错', body: '已停止' },
     });
@@ -38,7 +38,7 @@ describe('desktopNotify (C8)', () => {
   it('desktopNotifications 关 → 不发（连权限都不查）', async () => {
     dn.setDesktopNotificationsEnabled(false);
     expect(dn.isDesktopNotificationsEnabled()).toBe(false);
-    await dn.notifyDesktop('T', 'B');
+    await dn.notifyDesktop(() => 'T', () => 'B');
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
@@ -47,22 +47,35 @@ describe('desktopNotify (C8)', () => {
     expect(dn.isDesktopNotificationsEnabled()).toBe(true);
   });
 
-  it('权限未决（null）→ 请求一次；granted 才发', async () => {
+  it.each([IS_GRANTED, REQUEST])('renders notification copy after %s completes', async pendingCommand => {
+    let answer!: (state: true | 'granted') => void;
+    let started!: () => void;
+    const permission = new Promise<true | 'granted'>(resolve => { answer = resolve; });
+    const waiting = new Promise<void>(resolve => { started = resolve; });
     invokeMock.mockImplementation((cmd: string) => {
-      if (cmd === IS_GRANTED) return Promise.resolve(null);
-      if (cmd === REQUEST) return Promise.resolve('granted');
-      return Promise.resolve();
+      if (cmd === pendingCommand) {
+        started();
+        return permission;
+      }
+      return Promise.resolve(cmd === IS_GRANTED ? null : undefined);
     });
-    await dn.notifyDesktop('T', 'B');
-    expect(invokeMock).toHaveBeenCalledWith(REQUEST);
-    expect(invokeMock).toHaveBeenCalledWith(NOTIFY, { options: { title: 'T', body: 'B' } });
+    let copy = { title: '连接失败', body: '请重试' };
+    const notify = dn.notifyDesktop(() => copy.title, () => copy.body);
+    await waiting;
+    expect(invokeMock).not.toHaveBeenCalledWith(NOTIFY, expect.anything());
+    copy = { title: 'Connection failed', body: 'Try again' };
+    answer(pendingCommand === REQUEST ? 'granted' : true);
+    await notify;
+    expect(invokeMock.mock.calls.filter(([command]) => command === NOTIFY)).toEqual([
+      [NOTIFY, { options: copy }],
+    ]);
   });
 
   it('权限被拒 → 不 notify', async () => {
     invokeMock.mockImplementation((cmd: string) =>
       cmd === IS_GRANTED ? Promise.resolve(false) : Promise.resolve()
     );
-    await dn.notifyDesktop('T', 'B');
+    await dn.notifyDesktop(() => 'T', () => 'B');
     expect(invokeMock).not.toHaveBeenCalledWith(NOTIFY, expect.anything());
   });
 
@@ -70,7 +83,7 @@ describe('desktopNotify (C8)', () => {
     invokeMock.mockImplementation((cmd: string) =>
       cmd === IS_GRANTED ? Promise.reject(new Error('no tauri')) : Promise.resolve()
     );
-    await expect(dn.notifyDesktop('T', 'B')).resolves.toBeUndefined();
+    await expect(dn.notifyDesktop(() => 'T', () => 'B')).resolves.toBeUndefined();
     expect(invokeMock).not.toHaveBeenCalledWith(NOTIFY, expect.anything());
   });
 
@@ -78,8 +91,8 @@ describe('desktopNotify (C8)', () => {
     invokeMock.mockImplementation((cmd: string) =>
       cmd === IS_GRANTED ? Promise.resolve(true) : Promise.resolve()
     );
-    await dn.notifyDesktop('a', 'b');
-    await dn.notifyDesktop('c', 'd');
+    await dn.notifyDesktop(() => 'a', () => 'b');
+    await dn.notifyDesktop(() => 'c', () => 'd');
     const permChecks = invokeMock.mock.calls.filter((c) => c[0] === IS_GRANTED).length;
     expect(permChecks).toBe(1);
     const notifies = invokeMock.mock.calls.filter((c) => c[0] === NOTIFY).length;

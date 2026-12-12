@@ -5,17 +5,15 @@ type NoticeKey = 'tray.switchPending' | 'tray.switchRestarting' | 'tray.switchUn
 /** The tray stays visible while a saved choice is not confirmed in the running core. */
 export function traySwitchFeedback(
   receipt: ServerSwitchReceipt,
-  node: string,
-  t: (key: NoticeKey, vars: { node: string }) => string,
-): { close: boolean; notice: string | null } {
+): { close: boolean; noticeKey: NoticeKey | null } {
   switch (receipt.status) {
-    case 'applied': return { close: true, notice: null };
-    case 'pending': return { close: false, notice: t('tray.switchPending', { node }) };
-    case 'restarting': return { close: false, notice: t('tray.switchRestarting', { node }) };
-    case 'notRunning': return { close: false, notice: null };
-    case 'unconfirmed': return { close: false, notice: t('tray.switchUnconfirmed', { node }) };
-    case 'deferred': return { close: false, notice: t('tray.switchRequiresApply', { node }) };
-    case 'rejected': return { close: false, notice: t('tray.actionFailedDetail', { node }) };
-    case 'superseded': return { close: false, notice: null };
+    case 'applied': return { close: true, noticeKey: null };
+    case 'pending': return { close: false, noticeKey: 'tray.switchPending' };
+    case 'restarting': return { close: false, noticeKey: 'tray.switchRestarting' };
+    case 'notRunning': return { close: false, noticeKey: null };
+    case 'unconfirmed': return { close: false, noticeKey: 'tray.switchUnconfirmed' };
+    case 'deferred': return { close: false, noticeKey: 'tray.switchRequiresApply' };
+    case 'rejected': return { close: false, noticeKey: 'tray.actionFailedDetail' };
+    case 'superseded': return { close: false, noticeKey: null };
   }
 }

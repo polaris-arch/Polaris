@@ -345,7 +345,7 @@ export function startMobileAppWiring(t: WiringT): () => void {
   const openAuthUrl = (serverId: string, owner: string, url: string): void => {
     if (!claimLoginUrl(authSeen, serverId, owner, url)) return;
     void openLoginUrl(url, api.system.openExternal, () => toast.warning(t('mobileSettings.about.openLinkFailed')));
-    void notifyDesktop(t('notify.tsLogin.title'), t('notify.tsLogin.body'));
+    void notifyDesktop(() => t('notify.tsLogin.title'), () => t('notify.tsLogin.body'));
   };
 
   /* Tailscale STATUS 实时校正。登录成功只接受属于当前 attempt 的新鲜 Running 帧。

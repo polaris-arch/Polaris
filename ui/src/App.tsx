@@ -242,8 +242,8 @@ export default function App() {
       if (!claimLoginUrl(tsAuthSeen.current, data.serverId || UNOWNED_TAILSCALE_AUTH_KEY, owner, data.url)) return;
       void openLoginUrl(data.url, api.system.openExternal, () => toast.error(i18n.t('ts.browserOpenFailed')));
       void notifyDesktop(
-        i18n.t('notify.tsLogin.title'),
-        i18n.t('notify.tsLogin.body')
+        () => i18n.t('notify.tsLogin.title'),
+        () => i18n.t('notify.tsLogin.body')
       );
     });
   }, []);
@@ -263,7 +263,7 @@ export default function App() {
     if ((data.phase === 'awaitingAuth' || (data.phase === 'mainCore' && !data.reason)) && data.url) {
       if (!claimLoginUrl(tsAuthSeen.current, data.serverId, data.attemptId, data.url)) return;
       void openLoginUrl(data.url, api.system.openExternal, () => toast.error(i18n.t('ts.browserOpenFailed')));
-      void notifyDesktop(i18n.t('notify.tsLogin.title'), i18n.t('notify.tsLogin.body'));
+      void notifyDesktop(() => i18n.t('notify.tsLogin.title'), () => i18n.t('notify.tsLogin.body'));
     }
   }), []);
 

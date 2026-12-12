@@ -1095,6 +1095,28 @@ pub(crate) fn native_exit_selection_notice(
     }
 }
 
+/// Update failures carry a text key so the waiting menu action can use its current
+/// language. A successful check that already opened the reminder needs no notification.
+fn native_update_notice(
+    lang: i18n::Lang,
+    response: &crate::response::ApiResponse<bool>,
+) -> Option<String> {
+    use i18n::{key, t};
+
+    let body_key = if response.success {
+        if response.data == Some(true) {
+            return None;
+        }
+        key::TRAY_NO_UPDATE_AVAILABLE
+    } else {
+        response
+            .code
+            .as_deref()
+            .unwrap_or(key::TRAY_UPDATE_CHECK_FAILED)
+    };
+    Some(t(lang, body_key))
+}
+
 /// Linux 原生菜单动作执行（副作用腿）。
 ///
 /// 业务动作**复用 `commands::*` 里那几个 `#[tauri::command]` 函数本体**，不另写一份：它们同时也是浮层
@@ -1119,7 +1141,6 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
         MenuAction::ToggleProxy => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
                 let status = state.proxy().status();
                 let action = tray_proxy_action(status.running, status.starting);
@@ -1139,6 +1160,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                         i18n::key::TRAY_CANCEL_STARTUP,
                     ),
                 };
+                let lang = i18n::app_lang(&app);
                 match response {
                     Ok(response) => {
                         notify_menu_response_failure(&app, lang, action_key, &response);
@@ -1160,9 +1182,10 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             };
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
-                match commands::config::config_update_mode(app.clone(), state, mode).await {
+                let response = commands::config::config_update_mode(app.clone(), state, mode).await;
+                let lang = i18n::app_lang(&app);
+                match response {
                     Ok(response) => {
                         if notify_menu_response_failure(
                             &app,
@@ -1205,7 +1228,6 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             let intent = TAKEOVER_MENU_INTENT.fetch_add(1, Ordering::SeqCst) + 1;
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
                 let is_current = || TAKEOVER_MENU_INTENT.load(Ordering::SeqCst) == intent;
                 let response = {
@@ -1233,7 +1255,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                 } else {
                     notify_menu_response_failure(
                         &app,
-                        lang,
+                        i18n::app_lang(&app),
                         i18n::key::TRAY_GROUP_TAKEOVER,
                         &response,
                     );
@@ -1247,7 +1269,6 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
 
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
                 let action_key = if server_id == DIRECT_SERVER_ID {
                     i18n::key::TRAY_MODE_DIRECT
@@ -1261,6 +1282,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                         })
                         .unwrap_or(false);
                     if direct {
+                        let lang = i18n::app_lang(&app);
                         notify_menu_action_error(
                             &app,
                             lang,
@@ -1273,8 +1295,8 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                 } else {
                     i18n::key::TRAY_NODES
                 };
-                let node_label = if server_id == DIRECT_SERVER_ID || server_id == BLOCK_SERVER_ID {
-                    i18n::t(lang, action_key)
+                let node_name = if server_id == DIRECT_SERVER_ID || server_id == BLOCK_SERVER_ID {
+                    None
                 } else {
                     state
                         .config()
@@ -1294,12 +1316,13 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                         })
                         .ok()
                         .flatten()
-                        .unwrap_or_else(|| i18n::t(lang, action_key))
                 };
                 let source = crate::runtime::proxy::ExitSelectionSource::NativeMenu { action_key };
-                match commands::server::server_switch_with_source(&app, &state, &server_id, source)
-                    .await
-                {
+                let response =
+                    commands::server::server_switch_with_source(&app, &state, &server_id, source)
+                        .await;
+                let lang = i18n::app_lang(&app);
+                match response {
                     Ok(response) => {
                         if notify_menu_response_failure(&app, lang, action_key, &response) {
                             return;
@@ -1310,7 +1333,8 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                                 receipt.tracks_rejection(),
                             ) {
                                 let title = i18n::t(lang, action_key);
-                                let body = i18n::t(lang, key).replace("{{node}}", &node_label);
+                                let body = i18n::t(lang, key)
+                                    .replace("{{node}}", node_name.as_deref().unwrap_or(&title));
                                 notify_user(&app, &title, &body);
                             }
                         } else {
@@ -1334,11 +1358,12 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
         MenuAction::SpeedTest => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
-                match commands::speedtest::server_speed_test(app.clone(), state, None, None, None)
-                    .await
-                {
+                let response =
+                    commands::speedtest::server_speed_test(app.clone(), state, None, None, None)
+                        .await;
+                let lang = i18n::app_lang(&app);
+                match response {
                     Ok(response) if response.success => {
                         let notice = response
                             .data
@@ -1386,9 +1411,11 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
         MenuAction::Lock => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = i18n::app_lang(&app);
                 let state = app.state::<AppRuntime>();
-                match commands::config::config_set_privacy_mode(app.clone(), state, true).await {
+                let response =
+                    commands::config::config_set_privacy_mode(app.clone(), state, true).await;
+                let lang = i18n::app_lang(&app);
+                match response {
                     Ok(response) => {
                         notify_menu_response_failure(
                             &app,
@@ -1409,9 +1436,13 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
         MenuAction::EnterLightweight => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = i18n::app_lang(&app);
                 let response = tray::tray_enter_lightweight(app.clone()).await;
-                notify_menu_response_failure(&app, lang, i18n::key::TRAY_LIGHTWEIGHT, &response);
+                notify_menu_response_failure(
+                    &app,
+                    i18n::app_lang(&app),
+                    i18n::key::TRAY_LIGHTWEIGHT,
+                    &response,
+                );
             });
         }
         MenuAction::CheckUpdate => {
@@ -1428,22 +1459,15 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             // `hasUpdate == true` 那一支**刻意不发通知**：提醒窗已经弹在屏幕上了，再叠一条系统通知
             // 就是同一件事说两遍。
             tauri::async_runtime::spawn(async move {
+                let response = tray::tray_check_update(app.clone()).await;
                 let lang = i18n::app_lang(&app);
-                let r = tray::tray_check_update(app.clone()).await;
-                let body = if r.success {
-                    if r.data == Some(true) {
-                        return; // 有更新 → 提醒窗自己就是反馈
-                    }
-                    i18n::t(lang, i18n::key::TRAY_NO_UPDATE_AVAILABLE)
-                } else {
-                    r.error
-                        .unwrap_or_else(|| i18n::t(lang, i18n::key::TRAY_UPDATE_CHECK_FAILED))
-                };
-                notify_user(
-                    &app,
-                    &i18n::t(lang, i18n::key::NATIVE_UPDATE_NOTIFY_TITLE),
-                    &body,
-                );
+                if let Some(body) = native_update_notice(lang, &response) {
+                    notify_user(
+                        &app,
+                        &i18n::t(lang, i18n::key::NATIVE_UPDATE_NOTIFY_TITLE),
+                        &body,
+                    );
+                }
             });
         }
     }

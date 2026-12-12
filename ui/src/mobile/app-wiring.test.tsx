@@ -206,7 +206,7 @@ vi.mock('@/ipc', async () => ({
 const notifyDesktopMock = vi.fn(async (_t: string, _b: string) => undefined);
 const setEnabledMock = vi.fn((_v: boolean | undefined) => undefined);
 vi.mock('@/lib/desktop-notify', () => ({
-  notifyDesktop: (t: string, b: string) => notifyDesktopMock(t, b),
+  notifyDesktop: (title: () => string, body: () => string) => notifyDesktopMock(title(), body()),
   setDesktopNotificationsEnabled: (v: boolean | undefined) => setEnabledMock(v),
 }));
 

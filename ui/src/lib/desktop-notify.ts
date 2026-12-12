@@ -54,15 +54,15 @@ async function ensurePermission(): Promise<boolean> {
 
 /**
  * 发一条桌面通知。应用级关 / 无权限 / 系统不支持 / 异常 → 静默不发，绝不抛。
- * @param title 标题（品牌/分类，语言由调用方从 i18n 取）
- * @param body  正文（应用自生成文案/错误信息，**不得含节点名等身份**）
+ * @param title 发送时按当前语言生成的标题（品牌/分类）
+ * @param body  发送时按当前语言生成的正文（**不得含节点名等身份**）
  */
-export async function notifyDesktop(title: string, body: string): Promise<void> {
+export async function notifyDesktop(title: () => string, body: () => string): Promise<void> {
   if (!enabled) return;
   if (!(await ensurePermission())) return;
   try {
     // notify 命令签名：options: NotificationData（含 title/body 等）。
-    await invoke('plugin:notification|notify', { options: { title, body } });
+    await invoke('plugin:notification|notify', { options: { title: title(), body: body() } });
   } catch {
     /* 通知失败不影响主流程 */
   }
