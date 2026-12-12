@@ -233,6 +233,21 @@ const WRITES: &[(&str, &[Site])] = &[
         ],
     ),
     (
+        "src-tauri/src/runtime/proxy/runtime_config.rs",
+        &[
+            (
+                Class::Projection,
+                "editor_runtime_candidate",
+                "端口待确认时，将订阅刷新已决定的兜底出口投到运行副本，不改变选择意图",
+            ),
+            (
+                Class::Projection,
+                "editor_runtime_candidate",
+                "删除订阅经完整比对后，将出口及选择意图的变更投到运行副本，不另行选点",
+            ),
+        ],
+    ),
+    (
         "src-tauri/src/runtime/proxy/hot_switch.rs",
         &[
             (
@@ -370,6 +385,15 @@ fn shape_of_key(before: &str, after: &str) -> Shape {
     // Exact finite key loop used by copy_selection_projection. Classify it as a
     // write owner (never OTHER/read); renamed or new loop shapes remain unknown.
     if before.ends_with("for key in [") && after.starts_with(',') {
+        return Shape::Write;
+    }
+    // Both subscription field lists feed the same restore_value loop.
+    if before
+        .strip_suffix("\"subscriptions\",")
+        .and_then(|head| head.trim_end().strip_suffix("\"servers\","))
+        .is_some_and(|head| head.trim_end().ends_with("&["))
+        && after.starts_with([',', ']'])
+    {
         return Shape::Write;
     }
     if ends_with_call(before, "insert")
