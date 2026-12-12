@@ -9114,7 +9114,10 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
     ));
     let old_revert = pending.saved_settings_revert_token.unwrap();
-    let choice = rt.apply_pending_transaction(None).await;
+    // General settings restores broadcast the saved config without privacy keys.
+    let mut broadcast = rt.config.load_full().unwrap();
+    crate::commands::config::strip_privacy_secrets(&mut broadcast);
+    let choice = rt.apply_runtime_candidate(broadcast, true).await;
     assert_eq!(choice.status, "impactConfirmationRequired");
 
     let mut changed_servers = running["dnsServers"].clone();

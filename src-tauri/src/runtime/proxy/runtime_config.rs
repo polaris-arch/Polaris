@@ -4743,7 +4743,16 @@ impl ProxyRuntime {
                     .map(|choice| &choice.pending.candidate)
             });
         let awaiting_user = confirmation_candidate.is_some();
-        let same_confirmation = confirmation_candidate.is_none_or(|candidate| candidate == before);
+        let same_confirmation = confirmation_candidate.is_none_or(|candidate| {
+            if candidate == before {
+                return true;
+            }
+            // A saved-config broadcast omits privacy keys. Match exactly that
+            // projection too, without accepting any other candidate changes.
+            let mut broadcast = before.clone();
+            crate::commands::config::strip_privacy_secrets(&mut broadcast);
+            candidate == &broadcast
+        });
         let active = state.automatic_edit.is_some();
         drop(state);
         if awaiting_user || self.pending_changes_against(Some(before)).pending_apply {
