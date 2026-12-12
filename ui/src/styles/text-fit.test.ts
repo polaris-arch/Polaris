@@ -816,7 +816,7 @@ function connTableFixedCols(): { key: string; cls: string }[] {
   return hits.map((m) => ({ key: m[1], cls: m[2] }));
 }
 /**
- * 托盘浮层用到的全部文案键（`t('tray.x')` + `MODES`/`TAKEOVERS` 表里的 `k: 'tray.x'`）。
+ * 托盘浮层用到的文案键：直接翻译、选项表，以及渲染时才翻译的回执键。
  *
  * 2026-07-31 前这里扫的是 `t('中文','English')` 双语字面量。那个形态有个**结构性的漏**：正则是单行的，
  * 而 `t(\n '长中文',\n '长英文'\n)` 这种跨行写法扫不到 —— FakeIP 自动启用那条 30 字提示就一直在门外。
@@ -827,11 +827,13 @@ function trayKeys(): string[] {
   const receipt = src('../tray/switch-receipt.ts');
   // 键后跟 `)`（单参）或 `,`（带 vars 的插值形态，如 W14 的 `t('tray.actionFailed', {…})`）。
   // 消费点检测不需要解析参数——只认 `t('key')` 的话，插值键会从扫描器缝里漏成「死键」假红。
-  const inline = grepAll(s + receipt, /\bt\('(tray\.[\w]+)'[),]/g, "TrayMenu t('tray.x') 键").map((m) => m[1]);
+  const inline = grepAll(s, /\bt\(\s*'(tray\.[\w]+)'\s*[),]/g, "TrayMenu t('tray.x') 键").map((m) => m[1]);
   const tables = grepAll(s, /\bk:\s*'(tray\.[\w]+)'/g, 'TrayMenu MODES/TAKEOVERS 表键').map((m) => m[1]);
-  // 收据状态分支把 key 交给 notice helper；它们仍是实际消费，不是死译文。
-  const receiptBranches = grepAll(receipt, /'(tray\.switch(?:Pending|SavedForNextStart|RequiresApply))'/g, '托盘收据提示键').map((m) => m[1]);
-  return [...new Set([...inline, ...tables, ...receiptBranches])];
+  // `t(guidance)` 来自接管回执的条件表达式，`t(noticeKey)` 来自节点切换回执。
+  const guidance = grepAll(s, /\bconst guidance\s*=([^;]+);/g, '接管回执提示')[0][1];
+  const guidanceKeys = grepAll(guidance, /[?:]\s*'(tray\.[\w]+)'/g, '接管回执提示键').map((m) => m[1]);
+  const receiptKeys = grepAll(receipt, /\bnoticeKey:\s*'(tray\.[\w]+)'/g, '节点切换回执提示键').map((m) => m[1]);
+  return [...new Set([...inline, ...tables, ...guidanceKeys, ...receiptKeys])];
 }
 /** 更新弹窗按钮行：按 `.row` 收集按钮的 i18n 键（`updatePopup.*`）。 */
 function updatePopupButtonRows(): { phase: string; keys: string[] }[] {
@@ -1536,6 +1538,7 @@ const TRAY_SLOT: Record<
   'tray.noTestableNodes': 'NOTE',
   'tray.checkingUpdate': 'NOTE',
   'tray.switchPending': 'NOTE',
+  'tray.switchRestarting': 'NOTE',
   'tray.switchRequiresApply': 'NOTE',
   'tray.switchUnconfirmed': 'NOTE',
   // 检查结果不再占 tray-note 新行，而是检查更新按钮右侧的固定宽短徽标。
