@@ -231,6 +231,8 @@ mockIPC((cmd, payload) => {
       return Promise.resolve(null);
     }
     case 'server_get_all': return Promise.resolve(demoConfig.servers);
+    case 'subscription_create_list':
+    case 'taildrop_tasks': return Promise.resolve({ success: true, data: [] });
     case 'tailscale_state_exists': {
       const { serverIds } = payload as { serverIds: string[] };
       // Synthetic nodes have no native state directory or persisted account.
