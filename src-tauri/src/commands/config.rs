@@ -1394,24 +1394,21 @@ impl BackupImportSaved {
         selected: &[BackupCategory],
         current_platform: &str,
     ) -> Option<SavedEditScope> {
-        use BackupCategory::{AppRules, DnsResources, DnsRules};
-        if !matches!(current_platform, "linux" | "darwin" | "win32")
-            || selected.iter().any(|category| {
-                !matches!(category, DnsRules | DnsResources | AppRules)
-                    && !self.skipped.contains(category)
-            })
-        {
+        use BackupCategory::{AppRules, CustomRules, DnsResources, DnsRules};
+        if !matches!(current_platform, "linux" | "darwin" | "win32") {
             return None;
         }
-        let dns = selected.contains(&DnsRules) || selected.contains(&DnsResources);
-        let apps = selected.contains(&AppRules) && !self.skipped.contains(&AppRules);
-        let categories: &'static [BackupCategory] = match (dns, apps) {
-            (true, true) => &[DnsRules, AppRules],
-            (true, false) => &[DnsRules],
-            (false, true) => &[AppRules],
-            (false, false) => return None,
-        };
-        Some(SavedEditScope::RuleRestore(categories))
+        let mut categories = Vec::new();
+        for &category in selected {
+            if self.skipped.contains(&category) {
+                continue;
+            }
+            match category {
+                AppRules | CustomRules | DnsRules | DnsResources => categories.push(category),
+                _ => return None,
+            }
+        }
+        (!categories.is_empty()).then_some(SavedEditScope::RuleRestore(categories))
     }
 }
 

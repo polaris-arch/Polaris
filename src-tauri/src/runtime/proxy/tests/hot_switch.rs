@@ -9449,18 +9449,32 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let combined_app = app_policy("loopback", "Combined policy");
     combined["appRules"] = combined_app["appRules"].clone();
     combined["customAppPresets"] = combined_app["customAppPresets"].clone();
-    for (backup, categories, dns, route) in [
+    let mut traffic =
+        polaris_store::backup::pick_categories(&reverted, &[BackupCategory::CustomRules]);
+    traffic["trafficRules"][1]["action"] = json!("proxy");
+    traffic["trafficRules"][1]["targetServerId"] = json!("app-route");
+    traffic["routeRuleOrder"] = json!(["route-b", "route-a"]);
+    for (backup, categories, dns, route, traffic_route) in [
         (
             app_only,
             &[BackupCategory::AppRules][..],
             "192.0.2.22",
             "app-route",
+            "original-route",
         ),
         (
             combined,
             &[BackupCategory::DnsRules, BackupCategory::AppRules][..],
             "192.0.2.24",
             "original-route",
+            "original-route",
+        ),
+        (
+            traffic,
+            &[BackupCategory::CustomRules][..],
+            "192.0.2.24",
+            "original-route",
+            "app-route",
         ),
     ] {
         let mut pending = reverted;
@@ -9502,8 +9516,16 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         reverted = desired;
         reverted["mixedPort"] = json!(mixed);
         assert_eq!(rt.current_config_snapshot().as_ref(), Some(&reverted));
-        assert_eq!(reverted["appRules"], backup["appRules"]);
-        assert_eq!(reverted["customAppPresets"], backup["customAppPresets"]);
+        if categories.contains(&BackupCategory::AppRules) {
+            assert_eq!(reverted["appRules"], backup["appRules"]);
+            assert_eq!(reverted["customAppPresets"], backup["customAppPresets"]);
+        }
+        if categories.contains(&BackupCategory::CustomRules) {
+            assert_eq!(reverted["routeRuleOrder"], backup["routeRuleOrder"]);
+        }
+        assert!(controlled_http_request(mixed, "traffic-restored")
+            .await
+            .ends_with(traffic_route));
         assert_eq!(dns_answer().await, [dns]);
         if cfg!(target_os = "linux") {
             assert!(
@@ -9531,6 +9553,9 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         assert_eq!(rt.config.current().unwrap(), reverted);
         assert!(!rt.pending_changes().pending_apply);
         assert_eq!(dns_answer().await, [dns]);
+        assert!(controlled_http_request(mixed, "traffic-reverted")
+            .await
+            .ends_with(traffic_route));
     }
 
     // A previously saved hot-capable edit must not publish with the DNS restore.

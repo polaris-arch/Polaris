@@ -2154,13 +2154,11 @@ impl StagedSaveOwner {
     }
 }
 
-#[derive(Clone, Copy)]
 pub(crate) enum SavedEditScope {
     Exact,
-    RuleRestore(&'static [BackupCategory]),
+    RuleRestore(Vec<BackupCategory>),
 }
 
-#[derive(Clone, Copy)]
 enum StagedSavePolicy {
     Rebuild,
     HotOnly,
@@ -3857,7 +3855,7 @@ impl ProxyRuntime {
         }
         let runtime_candidate = match policy {
             StagedSavePolicy::ExactRevision(SavedEditScope::RuleRestore(categories)) => {
-                self.rule_restore_runtime_candidate(&previous, &candidate, categories)
+                self.rule_restore_runtime_candidate(&previous, &candidate, &categories)
             }
             _ if self.pending_changes_against(Some(&previous)).pending_apply => None,
             _ => Some(candidate.clone()),
