@@ -365,6 +365,33 @@ fn prepare_subscription_publication(
         .map_err(|error| error.to_string())
 }
 
+/// 暂存删除走全量保存。只认专用删除命令及保存时最近节点清理能产生的同一变更。
+pub(crate) fn is_subscription_delete(before: &Value, after: &Value) -> bool {
+    let (Some(old), Some(new)) = (
+        before["subscriptions"].as_array(),
+        after["subscriptions"].as_array(),
+    ) else {
+        return false;
+    };
+    if old.len() != new.len() + 1 {
+        return false;
+    }
+    let index = old
+        .iter()
+        .zip(new)
+        .position(|(a, b)| a != b)
+        .unwrap_or(new.len());
+    let Some(id) = old[index]["id"].as_str() else {
+        return false;
+    };
+    let mut expected = before.clone();
+    if apply_subscription_delete(&mut expected, id, after["selectedServerId"].as_str()).is_err() {
+        return false;
+    }
+    super::server::prune_recent_server_ids_to_existing(&mut expected);
+    expected == *after
+}
+
 /// 删订阅及其节点，保留仍有效的选中出口。
 ///
 /// 返回 `Err(())` = 订阅不存在（`subscriptions` 数组在但无此 id；命令层报 err）。`subscriptions` 字段整体缺失

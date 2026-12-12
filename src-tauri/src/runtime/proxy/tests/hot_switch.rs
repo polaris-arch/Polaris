@@ -9616,6 +9616,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             "original-route",
         ),
         ("networkProfiles", json!([]), "app-route", "original-route"),
+        ("logLevel", json!("warn"), "app-route", "original-route"),
         ("dnsDefaults", defaults, "app-route", "original-route"),
     ] {
         let edit = prepare(key, value, None);
@@ -9670,6 +9671,33 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         controlled_stream_echo(&mut held, "dns-default").await,
         flow_owner
     );
+    // A background subscription refresh can replace the route's SOCKS endpoint.
+    let mut refreshed = reverted["servers"].clone();
+    refreshed[1]["port"] = json!(outbound_port);
+    refreshed[1]["subscriptionId"] = json!("office");
+    let edit = prepare(
+        "servers",
+        refreshed,
+        Some(("subscriptions", json!([{"id":"office", "name":"Office"}]))),
+    );
+    let HotConfigEditOutcome::Saved {
+        runtime_apply: Some(receipt),
+        ..
+    } = rt.apply_hot_subscription_edit(&edit, false).await.unwrap()
+    else {
+        panic!("subscription refresh must hot apply independently of the listener");
+    };
+    assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+    reverted = edit.candidate;
+    reverted["mixedPort"] = json!(mixed);
+    assert_eq!(rt.current_config_snapshot().as_ref(), Some(&reverted));
+    assert!(controlled_http_request(mixed, "refreshed")
+        .await
+        .ends_with("original-route"));
+    assert_eq!(
+        controlled_stream_echo(&mut held, "refreshed").await,
+        flow_owner
+    );
     let pending = rt.pending_changes();
     assert!(matches!(
         pending.config_changes.as_slice(),
@@ -9682,7 +9710,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     assert_eq!(rt.config.current().unwrap(), reverted);
     assert!(controlled_http_request(mixed, "after-reorder")
         .await
-        .ends_with("app-route"));
+        .ends_with("original-route"));
     assert_eq!(rt.status().pid, started.pid);
     assert_eq!(rt.core_generation(), generation);
 

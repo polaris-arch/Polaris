@@ -1330,6 +1330,34 @@ async fn background_refresh_restart_saves_as_pending() {
 }
 
 #[tokio::test]
+async fn refresh_requiring_restart_cannot_replace_a_pending_listener() {
+    let (rt, _dir, rpc, server) = hot_edit_runtime().await;
+    let mut saved = rt.config.current().unwrap();
+    let baseline = ts_pending_raw_fixture(&rt, saved.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(ProxyRuntime::build_switch_snapshot(
+        &baseline.typed,
+        &baseline.generated,
+        &baseline.deps,
+    ));
+    saved["mixedPort"] = json!(40981);
+    rt.config.save_full(&saved).unwrap();
+    let (_, edit) = rt.config.prepare_config_edit(|config| {
+        config["servers"] = json!([{"id":"a", "name":"A", "protocol":"socks", "address":"127.0.0.1", "port":18651}]);
+        crate::runtime::config::Decision::Write(())
+    }).unwrap();
+    *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());
+    let edit = edit.unwrap();
+    assert!(matches!(
+        rt.apply_hot_subscription_edit(&edit, false).await.unwrap(),
+        HotConfigEditOutcome::BlockedByPending
+    ));
+    assert!(rpc.failed_plan_reply.lock().unwrap().is_none());
+    assert_eq!(rt.config.current().unwrap(), saved);
+    assert_eq!(queued_rebuild(&rt), None);
+    server.abort();
+}
+
+#[tokio::test]
 async fn manual_refresh_restart_rebuilds_automatically() {
     let (rt, _dir, rpc, server) = hot_edit_runtime().await;
     *rpc.failed_plan_reply.lock().unwrap() = Some(restart_plan());

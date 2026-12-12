@@ -2165,6 +2165,13 @@ enum StagedSavePolicy {
     ExactRevision(SavedEditScope),
 }
 
+#[derive(Clone, Copy)]
+enum HotEditSource {
+    Editor,
+    Subscription,
+    RuleResource,
+}
+
 pub(crate) enum HotConfigEditOutcome {
     Saved {
         runtime_apply: Option<Box<RuntimeApplyResult>>,
@@ -3943,7 +3950,12 @@ impl ProxyRuntime {
             .then_some((running, listener_ports_pending))
     }
 
-    fn editor_runtime_candidate(&self, before: &Value, after: &Value) -> Option<(Value, Value)> {
+    fn editor_runtime_candidate(
+        &self,
+        before: &Value,
+        after: &Value,
+        source: HotEditSource,
+    ) -> Option<(Value, Value)> {
         if !matches!(
             self.helper.platform(),
             Platform::Mac | Platform::Win | Platform::Linux
@@ -3968,6 +3980,7 @@ impl ProxyRuntime {
             &["appRoutingEnabled"],
             &["regionRouting"],
             &["networkProfiles"],
+            &["logLevel"],
             if default_action {
                 &["dnsDefaults", dns_config]
             } else {
@@ -3983,10 +3996,26 @@ impl ProxyRuntime {
                 dns_config,
             ],
         ];
-        let fields = editors
-            .iter()
-            .copied()
-            .find(|fields| fields.iter().any(|key| changed(key)))?;
+        let fields: &[&str] = match source {
+            // Only the subscription reconciler owns membership, validators and
+            // the fallback selection when a refresh removes the selected node.
+            HotEditSource::Subscription => &["servers", "subscriptions", "selectedServerId"],
+            HotEditSource::Editor
+                if crate::commands::subscription::is_subscription_delete(before, after) =>
+            {
+                &[
+                    "servers",
+                    "subscriptions",
+                    "selectedServerId",
+                    "recentServerIds",
+                    polaris_store::SELECTION_INTENT_KEY,
+                ]
+            }
+            _ => editors
+                .iter()
+                .copied()
+                .find(|fields| fields.iter().any(|key| changed(key)))?,
+        };
         let before_fields = before.as_object()?;
         let after_fields = after.as_object()?;
         if before_fields
@@ -4143,7 +4172,8 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         edit: &PreparedConfigEdit,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
-        self.apply_hot_config_edit_inner(edit, false, true).await
+        self.apply_hot_config_edit_inner(edit, HotEditSource::Editor, true)
+            .await
     }
 
     pub(crate) async fn apply_hot_subscription_edit(
@@ -4151,7 +4181,7 @@ impl ProxyRuntime {
         edit: &PreparedConfigEdit,
         auto_rebuild: bool,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
-        self.apply_hot_config_edit_inner(edit, false, auto_rebuild)
+        self.apply_hot_config_edit_inner(edit, HotEditSource::Subscription, auto_rebuild)
             .await
     }
 
@@ -4160,7 +4190,7 @@ impl ProxyRuntime {
         edit: &PreparedConfigEdit,
         auto_rebuild: bool,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
-        self.apply_hot_config_edit_inner(edit, true, auto_rebuild)
+        self.apply_hot_config_edit_inner(edit, HotEditSource::RuleResource, auto_rebuild)
             .await
     }
 
@@ -4169,7 +4199,7 @@ impl ProxyRuntime {
     async fn apply_hot_config_edit_inner(
         self: &Arc<Self>,
         edit: &PreparedConfigEdit,
-        observe_resources: bool,
+        source: HotEditSource,
         auto_rebuild: bool,
     ) -> Result<HotConfigEditOutcome, polaris_store::StoreError> {
         let queued_at = Instant::now();
@@ -4232,8 +4262,9 @@ impl ProxyRuntime {
         if !self.core_running() {
             return Ok(not_committed(HotConfigEditOutcome::Retryable));
         }
-        let check_projection =
-            || self.hot_config_edit_projection(&edit.previous, Some(&edit.candidate), owner);
+        let check_projection = || {
+            self.hot_config_edit_projection(&edit.previous, Some((&edit.candidate, source)), owner)
+        };
         let scoped_edit = match check_projection() {
             Ok(projection) => projection,
             Err(HotConfigEditOutcome::BlockedByPending) => {
@@ -4283,7 +4314,7 @@ impl ProxyRuntime {
         let runtime_candidate = scoped_edit
             .as_ref()
             .map_or(&edit.candidate, |(_, candidate)| candidate);
-        let observed = observe_resources
+        let observed = matches!(source, HotEditSource::RuleResource)
             .then(|| self.watched_rule_resource_paths(owner.generation))
             .flatten()
             .map(|paths| observe_rule_resources(&paths));
@@ -4393,6 +4424,14 @@ impl ProxyRuntime {
                         });
                     }
                     let outcome = match result.status {
+                        // A refresh cannot stage another confirmation over the
+                        // listener. Report the blocker, not supersession.
+                        "restartRequired" | "impactConfirmationRequired"
+                            if scoped_edit.is_some()
+                                && matches!(source, HotEditSource::Subscription) =>
+                        {
+                            HotConfigEditOutcome::BlockedByPending
+                        }
                         "restartRequired" | "impactConfirmationRequired" => {
                             HotConfigEditOutcome::NeedsManual(result.reasons)
                         }
@@ -4651,7 +4690,7 @@ impl ProxyRuntime {
     fn hot_config_edit_projection(
         &self,
         before: &Value,
-        after: Option<&Value>,
+        after: Option<(&Value, HotEditSource)>,
         owner: StagedSaveOwner,
     ) -> Result<Option<(Value, Value)>, HotConfigEditOutcome> {
         if !self
@@ -4698,9 +4737,9 @@ impl ProxyRuntime {
         drop(state);
         if awaiting_user || self.pending_changes_against(Some(before)).pending_apply {
             if !active && same_confirmation {
-                if let Some(projected) =
-                    after.and_then(|after| self.editor_runtime_candidate(before, after))
-                {
+                if let Some(projected) = after.and_then(|(after, source)| {
+                    self.editor_runtime_candidate(before, after, source)
+                }) {
                     return Ok(Some(projected));
                 }
             }
