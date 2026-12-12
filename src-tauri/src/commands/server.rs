@@ -687,6 +687,64 @@ fn remove_server_row(cfg: &mut Value, server_id: &str) -> Option<Value> {
     Some(servers.remove(index))
 }
 
+/// Only a deletion may carry the resulting fallback selection and history cleanup.
+/// Endpoints and subscription-managed nodes have their own lifecycle.
+pub(crate) fn is_manual_server_edit(before: &Value, after: &Value) -> bool {
+    use polaris_config_engine::user_config::server_config::{lands_in_endpoints, Protocol};
+
+    let ordinary = |row: &Value| {
+        row["id"].as_str().is_some_and(|id| !id.is_empty())
+            && row["subscriptionId"].as_str().is_none_or(str::is_empty)
+            && serde_json::from_value::<Protocol>(row["protocol"].clone())
+                .is_ok_and(|p| p != Protocol::Custom && !lands_in_endpoints(p))
+    };
+    let (Some(old), Some(new)) = (before["servers"].as_array(), after["servers"].as_array()) else {
+        return false;
+    };
+    let mut expected = before.clone();
+    if old.len() > new.len() {
+        let kept: std::collections::HashSet<_> =
+            new.iter().filter_map(|row| row["id"].as_str()).collect();
+        let removed = old
+            .iter()
+            .filter_map(|row| {
+                let id = row["id"].as_str()?;
+                (!kept.contains(id) && ordinary(row)).then_some(id)
+            })
+            .collect();
+        remove_batch_manual_nodes(&mut expected, &removed);
+        apply_selection_fallback(
+            &mut expected,
+            before["selectedServerId"]
+                .as_str()
+                .is_some_and(|id| removed.contains(id)),
+            after["selectedServerId"].as_str(),
+        );
+        prune_recent_server_ids_to_existing(&mut expected);
+    } else {
+        // Add, clone and bulk import append. An edit preserves the row's identity.
+        if new.len() > old.len() {
+            if !new.starts_with(old) || !new[old.len()..].iter().all(ordinary) {
+                return false;
+            }
+        } else {
+            let mut edits = old.iter().zip(new).filter(|(a, b)| a != b);
+            let Some((a, b)) = edits.next() else {
+                return false;
+            };
+            if a["id"] != b["id"] || !ordinary(a) || !ordinary(b) || edits.next().is_some() {
+                return false;
+            }
+        }
+        expected["servers"] = after["servers"].clone();
+    }
+    // ConfigManager retires invalid pins while preparing the edit.
+    if before.get("autoSelectPins") != after.get("autoSelectPins") {
+        crate::runtime::proxy::native_auto::invalidate_changed_pins(before, &mut expected);
+    }
+    expected == *after
+}
+
 /// Individual-node batch actions never remove subscription-managed rows. Source
 /// ownership is rechecked inside the config transaction, including stale UI calls.
 fn remove_batch_manual_nodes(

@@ -4001,6 +4001,17 @@ impl ProxyRuntime {
             // the fallback selection when a refresh removes the selected node.
             HotEditSource::Subscription => &["servers", "subscriptions", "selectedServerId"],
             HotEditSource::Editor
+                if changed("servers")
+                    && crate::commands::server::is_manual_server_edit(before, after) =>
+            {
+                &[
+                    "servers",
+                    "selectedServerId",
+                    "recentServerIds",
+                    "autoSelectPins",
+                ]
+            }
+            HotEditSource::Editor
                 if crate::commands::subscription::is_subscription_delete(before, after) =>
             {
                 &[

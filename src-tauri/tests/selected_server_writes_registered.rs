@@ -243,6 +243,11 @@ const WRITES: &[(&str, &[Site])] = &[
             (
                 Class::Projection,
                 "editor_runtime_candidate",
+                "手动节点变更经完整比对后，将删除时已决定的兜底出口投到运行副本，不另行选点",
+            ),
+            (
+                Class::Projection,
+                "editor_runtime_candidate",
                 "删除订阅经完整比对后，将出口及选择意图的变更投到运行副本，不另行选点",
             ),
         ],
@@ -387,10 +392,12 @@ fn shape_of_key(before: &str, after: &str) -> Shape {
     if before.ends_with("for key in [") && after.starts_with(',') {
         return Shape::Write;
     }
-    // Both subscription field lists feed the same restore_value loop.
+    // Manual nodes and subscriptions share the same restore_value loop.
     if before
         .strip_suffix("\"subscriptions\",")
-        .and_then(|head| head.trim_end().strip_suffix("\"servers\","))
+        .unwrap_or(before)
+        .trim_end()
+        .strip_suffix("\"servers\",")
         .is_some_and(|head| head.trim_end().ends_with("&["))
         && after.starts_with([',', ']'])
     {

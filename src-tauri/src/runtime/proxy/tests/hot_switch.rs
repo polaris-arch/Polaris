@@ -9073,6 +9073,9 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     // A legacy document can omit the entire DNS options object.
     initial.as_object_mut().unwrap().remove("dnsConfig");
     rt.config.save_full(&initial).unwrap();
+    // A verified pin can only refer to an already saved node.
+    initial["autoSelectPins"] = json!([{"target":{"scope":"global"},"serverId":"app-route"}]);
+    rt.config.save_full(&initial).unwrap();
     // This raw fixture only seeds trafficRules; load its compatibility mirrors
     // before starting so the first DNS edit cannot change the external route files.
     let running = rt.config.load_full().unwrap();
@@ -9588,6 +9591,31 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     rules[0]["enabled"] = json!(false);
     let mut apps = reverted["appRules"].clone();
     apps[0]["targetServerId"] = json!("app-route");
+    assert_eq!(reverted["autoSelectPins"][0]["serverId"], "app-route");
+    let mut added = reverted["servers"].clone();
+    let mut copy = added[1].clone();
+    copy["id"] = json!("copy");
+    copy["name"] = json!("Copy");
+    added.as_array_mut().unwrap().push(copy);
+    let mut batch = added.clone();
+    for id in ["batch-1", "batch-2"] {
+        let mut node = added[1].clone();
+        node["id"] = json!(id);
+        node["name"] = json!(id);
+        batch.as_array_mut().unwrap().push(node);
+    }
+    let mut edited = added.clone();
+    edited[1]["port"] = json!(outbound_port);
+    let mixed_edit = prepare(
+        "servers",
+        added.clone(),
+        Some(("selectedServerId", json!("copy"))),
+    );
+    assert!(matches!(
+        rt.apply_hot_config_edit(&mixed_edit).await.unwrap(),
+        HotConfigEditOutcome::BlockedByPending
+    ));
+    assert_eq!(rt.config.saved_revision(), mixed_edit.revision);
     for (key, value, target, app_target) in [
         (
             "routeRuleOrder",
@@ -9616,6 +9644,17 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             "original-route",
         ),
         ("networkProfiles", json!([]), "app-route", "original-route"),
+        ("servers", added.clone(), "app-route", "original-route"),
+        ("servers", edited, "original-route", "original-route"),
+        ("servers", added.clone(), "app-route", "original-route"),
+        ("servers", batch, "app-route", "original-route"),
+        ("servers", added, "app-route", "original-route"),
+        (
+            "servers",
+            reverted["servers"].clone(),
+            "app-route",
+            "original-route",
+        ),
         ("logLevel", json!("warn"), "app-route", "original-route"),
         ("dnsDefaults", defaults, "app-route", "original-route"),
     ] {
@@ -9640,6 +9679,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         }
         assert_eq!(controlled_stream_echo(&mut held, key).await, flow_owner);
     }
+    assert_eq!(reverted["autoSelectPins"], json!([]));
     // The fallback handles non-address questions. Dial-side A lookups
     // continue to use the real-address rule ahead of it.
     assert_eq!(
