@@ -34,7 +34,7 @@ use crate::events::channel::{
 use crate::response::{ok_void, ApiResponse};
 use crate::runtime::config::{ConfigManager, Decision, PreparedConfigEdit};
 use crate::runtime::proxy::runtime_config::{
-    HotConfigEditOutcome, RuntimeApplyReason, StagedSaveOwner, TakeoverApplyOwner,
+    HotConfigEditOutcome, RuntimeApplyReason, SavedEditScope, StagedSaveOwner, TakeoverApplyOwner,
 };
 use crate::runtime::proxy::{ProxyRuntime, StagedClassification, SwitchOutcome};
 use crate::runtime::unlock::{
@@ -1389,22 +1389,29 @@ pub(crate) struct BackupImportSaved {
 }
 
 impl BackupImportSaved {
-    pub(crate) fn is_desktop_dns_restore(
+    pub(crate) fn desktop_rule_restore_scope(
         &self,
         selected: &[BackupCategory],
         current_platform: &str,
-    ) -> bool {
-        let is_dns = |category: &BackupCategory| {
-            matches!(
-                category,
-                BackupCategory::DnsRules | BackupCategory::DnsResources
-            )
+    ) -> Option<SavedEditScope> {
+        use BackupCategory::{AppRules, DnsResources, DnsRules};
+        if !matches!(current_platform, "linux" | "darwin" | "win32")
+            || selected.iter().any(|category| {
+                !matches!(category, DnsRules | DnsResources | AppRules)
+                    && !self.skipped.contains(category)
+            })
+        {
+            return None;
+        }
+        let dns = selected.contains(&DnsRules) || selected.contains(&DnsResources);
+        let apps = selected.contains(&AppRules) && !self.skipped.contains(&AppRules);
+        let categories: &'static [BackupCategory] = match (dns, apps) {
+            (true, true) => &[DnsRules, AppRules],
+            (true, false) => &[DnsRules],
+            (false, true) => &[AppRules],
+            (false, false) => return None,
         };
-        matches!(current_platform, "linux" | "darwin" | "win32")
-            && selected.iter().any(is_dns)
-            && selected
-                .iter()
-                .all(|category| is_dns(category) || self.skipped.contains(category))
+        Some(SavedEditScope::RuleRestore(categories))
     }
 }
 
@@ -2779,7 +2786,7 @@ pub(crate) fn broadcast_saved_edit(
     previous: Value,
     candidate: &Value,
     revision: u64,
-    scope: crate::runtime::proxy::runtime_config::SavedEditScope,
+    scope: SavedEditScope,
 ) {
     let proxy = state.proxy.clone();
     let owner = StagedSaveOwner::capture(&proxy, revision);

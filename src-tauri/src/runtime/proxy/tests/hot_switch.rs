@@ -8931,9 +8931,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     use crate::commands::config::backup_import_save_core;
     use crate::runtime::config::Decision;
     use crate::runtime::proxy::pending_changes::PendingConfigChange;
-    use crate::runtime::proxy::runtime_config::{
-        HotConfigEditOutcome, SavedEditScope, StagedSaveOwner,
-    };
+    use crate::runtime::proxy::runtime_config::{HotConfigEditOutcome, StagedSaveOwner};
     use polaris_store::backup::BackupCategory;
     use serde_json::json;
 
@@ -8966,8 +8964,22 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     let deleted_exception = "old-exception.example.invalid";
     let added_exception = "new-exception.example.invalid";
     let (outbound_port, _, serve) = controlled_socks_http_listener("original-route".into()).await;
+    let (app_port, _, serve_app) = controlled_socks_http_listener("app-route".into()).await;
     let mut servers = tokio::task::JoinSet::new();
     servers.spawn(serve);
+    servers.spawn(serve_app);
+    let exe = std::env::current_exe().unwrap();
+    let app_policy = |target, name| {
+        json!({
+            "appRules": [{
+                "appId":"restore-app", "action":"proxy", "enabled":true, "targetServerId":target
+            }],
+            "customAppPresets": [{
+                "id":"restore-app", "name":name, "emoji":"A",
+                "processNames":[exe.file_name().unwrap().to_string_lossy()]
+            }]
+        })
+    };
     let mut initial = polaris_store::default_config();
     initial["proxyModeType"] = json!("manual");
     initial["proxyMode"] = json!("smart");
@@ -8975,11 +8987,14 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     initial["controlPort"] = json!(free_port());
     initial["clashApiSecret"] = json!(FIXTURE_MANAGEMENT_SECRET);
     initial["singboxDashboard"] = json!(false);
-    initial["servers"] = json!([{
-        "id":"loopback", "name":"Loopback", "protocol":"socks",
-        "address":"127.0.0.1", "port":outbound_port
-    }]);
+    initial["servers"] = json!([
+        {"id":"loopback", "name":"Loopback", "protocol":"socks", "address":"127.0.0.1", "port":outbound_port},
+        {"id":"app-route", "name":"App route", "protocol":"socks", "address":"127.0.0.1", "port":app_port}
+    ]);
     initial["selectedServerId"] = json!("loopback");
+    initial["appRoutingEnabled"] = json!(true);
+    initial["appRules"] = app_policy("loopback", "App")["appRules"].clone();
+    initial["customAppPresets"] = app_policy("loopback", "App")["customAppPresets"].clone();
     initial["trafficRules"] = json!([
         {"id":"route-a", "type":"ipCidr", "values":["192.0.2.1/32"], "action":"proxy", "enabled":true},
         {"id":"route-b", "type":"ipCidr", "values":["192.0.2.1/32"], "action":"block", "enabled":true}
@@ -9380,20 +9395,14 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
         ["192.0.2.42"]
     );
 
-    let categories = [BackupCategory::DnsRules, BackupCategory::DnsResources];
-    let save = |backup| {
-        backup_import_save_core(
-            &rt.config,
-            &dns_policy(backup),
-            &categories,
-            None,
-            "linux",
-            None,
-        )
-        .unwrap()
+    let dns_categories = &[BackupCategory::DnsRules, BackupCategory::DnsResources];
+    let save = |backup: &Value, categories: &[BackupCategory]| {
+        backup_import_save_core(&rt.config, backup, categories, None, "linux", None).unwrap()
     };
-    let saved = save(22);
-    assert!(saved.is_desktop_dns_restore(&categories, "linux"));
+    let saved = save(&dns_policy(22), dns_categories);
+    let scope = saved
+        .desktop_rule_restore_scope(dns_categories, "linux")
+        .unwrap();
     let (desired, revision) = rt
         .config
         .load_full_if_saved_revision(saved.revision)
@@ -9404,7 +9413,7 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             saved.previous,
             desired.clone(),
             StagedSaveOwner::capture(&rt, revision),
-            SavedEditScope::DnsRestore,
+            scope,
             |_| {},
         )
         .await
@@ -9435,6 +9444,95 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     assert_eq!(resource_answer().await, ["192.0.2.33"]);
     assert!(!rt.pending_changes().pending_apply);
 
+    let mut combined = dns_policy(24);
+    let app_only = app_policy("app-route", "App only");
+    let combined_app = app_policy("loopback", "Combined policy");
+    combined["appRules"] = combined_app["appRules"].clone();
+    combined["customAppPresets"] = combined_app["customAppPresets"].clone();
+    for (backup, categories, dns, route) in [
+        (
+            app_only,
+            &[BackupCategory::AppRules][..],
+            "192.0.2.22",
+            "app-route",
+        ),
+        (
+            combined,
+            &[BackupCategory::DnsRules, BackupCategory::AppRules][..],
+            "192.0.2.24",
+            "original-route",
+        ),
+    ] {
+        let mut pending = reverted;
+        pending["mixedPort"] = json!(next_mixed);
+        rt.config.save_full(&pending).unwrap();
+        let saved = save(&backup, categories);
+        let scope = saved
+            .desktop_rule_restore_scope(categories, "linux")
+            .unwrap();
+        assert!(saved
+            .desktop_rule_restore_scope(categories, "android")
+            .is_none());
+        assert!(saved
+            .desktop_rule_restore_scope(
+                &[BackupCategory::AppRules, BackupCategory::GeneralSettings],
+                "linux"
+            )
+            .is_none());
+        let (desired, revision) = rt
+            .config
+            .load_full_if_saved_revision(saved.revision)
+            .unwrap()
+            .unwrap();
+        let receipt = rt
+            .apply_saved_edit_if_current(
+                saved.previous,
+                desired.clone(),
+                StagedSaveOwner::capture(&rt, revision),
+                scope,
+                |_| {},
+            )
+            .await
+            .expect("restored rules must publish independently of pending listener settings");
+        assert_eq!(receipt.status, "hotApplied", "{:?}", receipt.reasons);
+        assert_eq!(receipt.core_state, Some("committed"));
+        assert_eq!(rt.status().pid, started.pid);
+        assert_eq!(rt.core_generation(), generation);
+        assert_eq!(rt.config.current().unwrap(), desired);
+        reverted = desired;
+        reverted["mixedPort"] = json!(mixed);
+        assert_eq!(rt.current_config_snapshot().as_ref(), Some(&reverted));
+        assert_eq!(reverted["appRules"], backup["appRules"]);
+        assert_eq!(reverted["customAppPresets"], backup["customAppPresets"]);
+        assert_eq!(dns_answer().await, [dns]);
+        if cfg!(target_os = "linux") {
+            assert!(
+                controlled_http_request_to(mixed, "192.0.2.2", "app-restore")
+                    .await
+                    .ends_with(route)
+            );
+        }
+        assert_eq!(
+            controlled_stream_echo(&mut held, "app-restore").await,
+            flow_owner
+        );
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", next_mixed))
+            .await
+            .is_err());
+        let pending = rt.pending_changes();
+        assert!(matches!(
+            pending.config_changes.as_slice(),
+            [PendingConfigChange::Setting { field, .. }] if field == "mixedPort"
+        ));
+        assert!(
+            rt.revert_saved_proxy_settings(&pending.saved_settings_revert_token.unwrap(), |_| {})
+                .await
+        );
+        assert_eq!(rt.config.current().unwrap(), reverted);
+        assert!(!rt.pending_changes().pending_apply);
+        assert_eq!(dns_answer().await, [dns]);
+    }
+
     // A previously saved hot-capable edit must not publish with the DNS restore.
     reverted["logLevel"] = json!("debug");
     reverted["mixedPort"] = json!(next_mixed);
@@ -9446,7 +9544,10 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
     ));
     assert_eq!(rt.config.saved_revision(), edit.revision);
     assert_eq!(resource_answer().await, ["192.0.2.33"]);
-    let saved = save(21);
+    let saved = save(&dns_policy(21), dns_categories);
+    let scope = saved
+        .desktop_rule_restore_scope(dns_categories, "linux")
+        .unwrap();
     let (desired, revision) = rt
         .config
         .load_full_if_saved_revision(saved.revision)
@@ -9458,13 +9559,13 @@ async fn dns_backup_restore_keeps_listener_confirmation_and_revert_independent()
             saved.previous,
             desired,
             StagedSaveOwner::capture(&rt, revision),
-            SavedEditScope::DnsRestore,
+            scope,
             |_| {},
         )
         .await
         .is_none());
     assert_ne!(rt.current_config_snapshot().unwrap()["logLevel"], "debug");
-    assert_eq!(dns_answer().await, ["192.0.2.22"]);
+    assert_eq!(dns_answer().await, ["192.0.2.24"]);
     assert!(rt.pending_changes().pending_apply);
     rt.stop().await.unwrap();
 }

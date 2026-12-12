@@ -671,17 +671,13 @@ pub async fn backup_import_apply(
     let proxy = state.proxy();
     let broadcast_cfg = match state.config().load_full_if_saved_revision(saved.revision) {
         Ok(Some((config, revision))) => {
-            let dns_restore = saved.is_desktop_dns_restore(&selected, platform);
+            let rule_restore = saved.desktop_rule_restore_scope(&selected, platform);
             if proxy.has_paired_runtime_graph()
-                && (dns_restore
+                && (rule_restore.is_some()
                     || saved.restored_traffic_rules
                     || proxy.has_saved_external_rule_debt(&saved.previous))
             {
-                let scope = if dns_restore {
-                    SavedEditScope::DnsRestore
-                } else {
-                    SavedEditScope::Exact
-                };
+                let scope = rule_restore.unwrap_or(SavedEditScope::Exact);
                 broadcast_saved_edit(&app, &state, saved.previous, &config, revision, scope);
             } else {
                 broadcast_config_changed(&app, &config);

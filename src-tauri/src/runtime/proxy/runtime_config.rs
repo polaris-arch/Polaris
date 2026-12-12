@@ -49,6 +49,7 @@ use polaris_helper_proto::Platform;
 use polaris_singbox_grpc::{
     daemon, Endpoint, ExitIpProbeError, RuntimeConfigError, SingBoxApiClient,
 };
+use polaris_store::backup::{pick_categories, BackupCategory};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::MutexGuard as AsyncMutexGuard;
@@ -2156,7 +2157,7 @@ impl StagedSaveOwner {
 #[derive(Clone, Copy)]
 pub(crate) enum SavedEditScope {
     Exact,
-    DnsRestore,
+    RuleRestore(&'static [BackupCategory]),
 }
 
 #[derive(Clone, Copy)]
@@ -3855,8 +3856,8 @@ impl ProxyRuntime {
             return None;
         }
         let runtime_candidate = match policy {
-            StagedSavePolicy::ExactRevision(SavedEditScope::DnsRestore) => {
-                self.dns_restore_runtime_candidate(&previous, &candidate)
+            StagedSavePolicy::ExactRevision(SavedEditScope::RuleRestore(categories)) => {
+                self.rule_restore_runtime_candidate(&previous, &candidate, categories)
             }
             _ if self.pending_changes_against(Some(&previous)).pending_apply => None,
             _ => Some(candidate.clone()),
@@ -3907,18 +3908,19 @@ impl ProxyRuntime {
             .then_some(result)
     }
 
-    /// A DNS-only restore may leave previously saved listener ports in D.
-    /// The graph is planned from R plus this restore's DNS changes and their
-    /// dependencies. Every other kind of older runtime debt still blocks Save.
-    fn dns_restore_runtime_candidate(&self, previous: &Value, saved: &Value) -> Option<Value> {
+    /// A scoped rule restore may leave previously saved listener ports in D.
+    /// Apply its changes and dependencies over R. Other runtime debt still blocks Save.
+    fn rule_restore_runtime_candidate(
+        &self,
+        previous: &Value,
+        saved: &Value,
+        categories: &[BackupCategory],
+    ) -> Option<Value> {
         let (mut running, _) = self.running_without_other_config_debt(previous)?;
 
-        // The backup selector includes DNS resources and shared rule dependencies.
         // Read values from D itself to retain local resource metadata.
-        use polaris_store::backup::{pick_categories, BackupCategory};
-        let categories = [BackupCategory::DnsRules];
-        let before = pick_categories(previous, &categories);
-        let after = pick_categories(saved, &categories);
+        let before = pick_categories(previous, categories);
+        let after = pick_categories(saved, categories);
         let before = before.as_object()?;
         let after = after.as_object()?;
         let candidate = running.as_object_mut()?;
