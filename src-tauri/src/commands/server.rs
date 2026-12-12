@@ -243,9 +243,11 @@ async fn save_tailscale_login_profile(
                 "configurationPending",
             );
         }
-        Ok(HotConfigEditOutcome::Retryable
-        | HotConfigEditOutcome::HostOwnershipChanged(_)
-        | HotConfigEditOutcome::Conflict) => {
+        Ok(
+            HotConfigEditOutcome::Retryable
+            | HotConfigEditOutcome::HostOwnershipChanged(_)
+            | HotConfigEditOutcome::Conflict,
+        ) => {
             return ApiResponse::err_with_code(
                 "Tailscale profile save can be retried",
                 "readyUnknown",
