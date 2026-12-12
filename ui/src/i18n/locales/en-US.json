@@ -2752,8 +2752,8 @@
     "urlDlgDiscardMsg": "The details you entered will not be saved.",
     "urlDlgDiscard": "Discard",
     "updateResult": {
-      "success": "Updated {{succeeded}} local resource files",
-      "partial": "Updated {{succeeded}} local files, failed {{failed}}, cancelled {{cancelled}}",
+      "success": "Local resource files updated ({{succeeded}})",
+      "partial": "Local files · {{succeeded}} updated, {{failed}} failed, {{cancelled}} cancelled",
       "failed": "Resource update failed ({{failed}})",
       "cancelled": "Resource update cancelled",
       "empty": "No resource update result was returned"
