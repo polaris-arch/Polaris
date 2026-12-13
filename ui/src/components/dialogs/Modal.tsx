@@ -118,6 +118,7 @@ export function Modal({
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || privacyMode) return;
+    const ownerDocument = dialog.ownerDocument;
     // 记录打开前焦点（StrictMode 双跑：cleanup 已把焦点还原到 trigger，故重跑时再次捕获仍是 trigger）。
     const prevFocus = document.activeElement as HTMLElement | null;
     if (!dialog.open) dialog.showModal();
@@ -128,7 +129,30 @@ export function Modal({
     // 「这个元素现在在 top-layer 里」，提前登记会让 toast 挂到一个还没提层的节点上。
     const { register, unregister } = useDialogTopLayerStore.getState();
     register(dialog);
+
+    // The toast portal is inside the dialog in the DOM, outside it in React. Listen after React's Csel handlers.
+    const wrapTab = (e: KeyboardEvent) => {
+      // WebKitGTK can report Shift+Tab as key=Unidentified with code=Tab.
+      if ((e.key !== 'Tab' && !(e.key === 'Unidentified' && e.code === 'Tab')) ||
+          e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const layers = useDialogTopLayerStore.getState().els;
+      if (layers[layers.length - 1] !== dialog || !(e.target instanceof Node) || !dialog.contains(e.target)) return;
+
+      const targets = Array.from(dialog.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex]'))
+        .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') &&
+          !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0 &&
+          getComputedStyle(element).visibility === 'visible');
+      const active = ownerDocument.activeElement;
+      const first = targets[0];
+      const last = targets[targets.length - 1];
+      if (active !== dialog && first && active !== (e.shiftKey ? first : last)) return;
+
+      e.preventDefault();
+      (e.shiftKey ? last ?? dialog : first ?? dialog).focus();
+    };
+    ownerDocument.addEventListener('keydown', wrapTab);
     return () => {
+      ownerDocument.removeEventListener('keydown', wrapTab);
       if (dialog.contains(document.activeElement)) resumeFocus.current = document.activeElement as HTMLElement;
       unregister(dialog);
       if (dialog.open) dialog.close();
@@ -179,26 +203,6 @@ export function Modal({
         style={privacyMode ? { ...style, display: 'none' } : style}
         aria-hidden={privacyMode || undefined}
         aria-labelledby={titleId}
-        onKeyDown={(e) => {
-          // WebKitGTK can report Shift+Tab as key=Unidentified with code=Tab.
-          if ((e.key !== 'Tab' && !(e.key === 'Unidentified' && e.code === 'Tab')) ||
-              e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-          const dialog = e.currentTarget;
-          const layers = useDialogTopLayerStore.getState().els;
-          if (layers[layers.length - 1] !== dialog) return;
-
-          const targets = Array.from(dialog.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex]'))
-            .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') &&
-              !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0 &&
-              getComputedStyle(element).visibility === 'visible');
-          const active = dialog.ownerDocument.activeElement;
-          const first = targets[0];
-          const last = targets[targets.length - 1];
-          if (active !== dialog && first && active !== (e.shiftKey ? first : last)) return;
-
-          e.preventDefault();
-          (e.shiftKey ? last ?? dialog : first ?? dialog).focus();
-        }}
         // ESC：原生派 cancel 到最顶层 dialog。csel 开 → 只关菜单；否则请求关弹窗。
         onCancel={(e) => {
           e.preventDefault();

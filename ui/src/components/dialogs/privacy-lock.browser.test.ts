@@ -11,10 +11,12 @@ import { createRoot } from 'react-dom/client';
 import { Modal } from '/src/components/dialogs/Modal';
 import { Csel } from '/src/components/dialogs/Csel';
 import LockOverlay from '/src/components/layout/LockOverlay';
+import Toaster from '/src/components/layout/Toaster';
 import SettingsGeneral from '/src/components/screens/settings/SettingsGeneral';
 import { useAppStore } from '/src/store/app-store';
 import { useDialogTopLayerStore } from '/src/components/dialogs/dialog-top-layer';
 import { api } from '/src/ipc';
+import { toast } from '/src/lib/error-handler';
 import i18n, { i18nReady } from '/src/i18n';
 import '/src/styles/index.css';
 await i18nReady;
@@ -32,6 +34,12 @@ if (mode === 'system') api.privacy.authMethod = async () => ({ method: 'system',
 test.authCalls = 0;
 api.privacy.authenticate = async () => { test.authCalls++; throw { code: test.authCode ?? 'PRIVACY_AUTH_CANCELED' }; };
 api.config.getPrivacyMode = async () => useAppStore.getState().privacyMode;
+test.retries = 0;
+test.showToast = (retry) => toast.error('Fixture toast', undefined, {
+  sticky: true,
+  dismiss: { label: 'Dismiss fixture toast' },
+  actions: retry ? [{ label: 'Retry fixture action', onClick: () => { test.retries++; } }] : undefined,
+});
 const initialGroups = new Set(['first']);
 function Select() {
   const options = [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }];
@@ -52,7 +60,7 @@ function Fixture() {
   return <><button id="background">Background</button>{standalone && <Select />}
     {ids.map((id) => <Modal key={id} icon={null} title={id} titleId={id + '-title'} onClose={() => test.remove(id)} footer={null}>
       <input id={id + '-draft'} defaultValue="private draft" /><Select />
-    </Modal>)}<LockOverlay /></>;
+    </Modal>)}<Toaster /><LockOverlay /></>;
 }
 const root = createRoot(document.getElementById('root'));
 if (mode === 'settings-password') {
@@ -136,6 +144,37 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     await page.locator('#late-draft').waitFor({ state: 'visible' });
     expect(await page.locator('#original-draft').count()).toBe(0);
     await page.close();
+  });
+
+  it.each([true, false])('wraps Tab from the top dialog’s portalled toast (retry: %s)', async (retry) => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(origin + '/__privacy');
+      const dialog = page.locator('dialog[aria-labelledby="original-title"]');
+      const close = dialog.locator('.dlg-x');
+      const trigger = dialog.locator('.csel-trigger');
+      const toastClose = dialog.getByRole('button', { name: 'Dismiss fixture toast' });
+      const toastLast = retry ? dialog.getByRole('button', { name: 'Retry fixture action' }) : toastClose;
+      await trigger.press('Enter');
+      await page.evaluate(`window.__lockTest.showToast(${retry})`);
+      await toastLast.waitFor();
+      await page.keyboard.press('Tab');
+      expect(await dialog.locator('.csel-menu').count()).toBe(0);
+      expect(await toastClose.evaluate((el) => el === document.activeElement)).toBe(true);
+      if (retry) await page.keyboard.press('Tab');
+      expect(await toastLast.evaluate((el) => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await close.evaluate((el) => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Shift+Tab');
+      expect(await toastLast.evaluate((el) => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Enter');
+      await toastClose.waitFor({ state: 'detached' });
+      expect(await page.evaluate('window.__lockTest.retries')).toBe(retry ? 1 : 0);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+    } finally {
+      await page.close();
+    }
   });
 
   it.each(['Escape', 'Cancel'] as const)('returns focus and drops the settings password challenge after %s', async (exit) => {
