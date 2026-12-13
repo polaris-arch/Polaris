@@ -1082,10 +1082,7 @@ pub(crate) fn build_applied_snapshots(
 ) -> Result<Vec<MacProxyServiceSnapshot>, String> {
     validate_proxy_request(request)?;
     validate_mac_proxy_snapshots(bases, None)?;
-    let bypass = format_bypass_for_mac(&request.bypass_list)
-        .into_iter()
-        .filter(|value| value != "Empty")
-        .collect::<Vec<_>>();
+    let status = request.mac_applied_status();
     let desired = bases
         .iter()
         .map(|base| {
@@ -1108,13 +1105,7 @@ pub(crate) fn build_applied_snapshots(
                 had_proxy_protocol: true,
                 protocol_enabled: true,
                 configuration_plist: Some(configuration_plist),
-                status: SystemProxyStatus {
-                    enabled: true,
-                    http_proxy: Some(request.our_host_port()),
-                    https_proxy: Some(request.our_host_port()),
-                    socks_proxy: Some(format!("{}:{}", request.address, request.socks_port)),
-                    bypass_domains: Some(bypass.clone()),
-                },
+                status: status.clone(),
                 touched: Some(touched),
                 clear_on_restore: false,
             })
@@ -1560,6 +1551,7 @@ pub(crate) fn enable_transaction_payload(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn restore_transaction_payload(
     snapshots: &[MacProxyServiceSnapshot],
 ) -> Result<String, String> {

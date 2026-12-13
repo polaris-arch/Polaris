@@ -23,9 +23,9 @@ use super::linux::{
     parse_gsettings_string, validate_linux_gsettings_snapshot, LINUX_GSETTINGS_KEYS,
 };
 use super::macos_cli::{
-    mac_list_manageable_services, mac_read_proxy_command, mac_service_disable_commands,
-    mac_service_enable_commands, mac_service_restore_commands, parse_mac_bypass_domains,
-    parse_mac_service_proxy, MAC_BYPASS_READ_SUB, MAC_PROXY_READ_SUBS,
+    mac_list_manageable_services, mac_read_proxy_command, mac_restore_owned_commands,
+    mac_service_disable_commands, mac_service_enable_commands, mac_service_restore_commands,
+    parse_mac_bypass_domains, parse_mac_service_proxy, MAC_BYPASS_READ_SUB, MAC_PROXY_READ_SUBS,
 };
 use super::model::{MacProxyTransactionWriter, ProxyEnableRequest, WindowsProxyRegistryWriter};
 // 仅 macOS 原生事务腿（`execute_macos_transaction`）消费；非 macOS 上该腿被 cfg 掉。
@@ -42,7 +42,7 @@ use super::PROXY_EXEC_TIMEOUT;
 use crate::error::SystemIntegrationError;
 use crate::exec::{Command, CommandRunner};
 use crate::proxy::{
-    validate_mac_proxy_snapshots, MacProxyPropertyValue, MacProxyServiceSnapshot,
+    validate_mac_proxy_snapshots, MacProxyPropertyValue, MacProxyServiceSnapshot, ProxyMarkerData,
     ProxyOriginalSettings, ProxyTransactionSnapshot, SystemProxyStatus,
     WindowsProxyRegistrySnapshot, WindowsRegistryDwordValue, WindowsRegistryStringValue,
 };
@@ -170,6 +170,14 @@ pub trait SystemProxyOps {
             Some(status) => self.restore_proxy(status),
             None => self.clear_proxy(),
         }
+    }
+
+    /// Some means this platform handled a scoped legacy marker. None keeps the unscoped path.
+    fn restore_scoped_legacy_marker(
+        &self,
+        _marker: &ProxyMarkerData,
+    ) -> Result<Option<bool>, SystemIntegrationError> {
+        Ok(None)
     }
 
     /// V2 事务读取面。默认投影实现只服务纯内存替身；三平台生产实现覆盖为 exact 快照。
@@ -375,6 +383,27 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
         cmd: &Command,
     ) -> Result<crate::exec::CommandOutput, SystemIntegrationError> {
         self.run_with_timeout(cmd, PROXY_EXEC_TIMEOUT)
+    }
+
+    fn set_mac_proxy(
+        &self,
+        req: &ProxyEnableRequest,
+        captured: Option<&[MacProxyServiceSnapshot]>,
+    ) -> Result<(), SystemIntegrationError> {
+        retry_op(
+            &MAC_ENABLE_RETRY,
+            || {
+                let services = match captured {
+                    Some(scope) => scope.iter().map(|svc| svc.service_name.clone()).collect(),
+                    None => self.list_network_services()?,
+                };
+                for service in &services {
+                    self.run_all(&mac_service_enable_commands(service, req))?;
+                }
+                Ok(())
+            },
+            self.sleeper,
+        )
     }
 
     /// 复用唯一命令执行缝，只为明确属于 best-effort 的动作收紧墙钟；必要事务仍走 [`Self::run`]。
@@ -808,9 +837,11 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
 
     fn capture_original_settings(&self) -> Result<ProxyOriginalSettings, SystemIntegrationError> {
         #[cfg(target_os = "macos")]
-        if self.uses_native_macos() && self.macos_writer.is_some() {
-            let mac_services =
+        if self.uses_native_macos() {
+            let mut mac_services =
                 crate::macos_proxy::capture_all().map_err(SystemIntegrationError::proxy)?;
+            let cli_services = self.list_network_services()?;
+            mac_services.retain(|service| cli_services.contains(&service.service_name));
             crate::proxy::validate_mac_proxy_snapshots(&mac_services, None)
                 .map_err(SystemIntegrationError::proxy)?;
             let fallback = mac_services.first().map(|service| service.status.clone());
@@ -828,7 +859,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
     fn requires_original_snapshot(&self) -> bool {
         #[cfg(target_os = "macos")]
         if self.uses_native_macos() {
-            return self.macos_writer.is_some();
+            return true;
         }
         false
     }
@@ -860,26 +891,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 || self.apply_windows_attempt(req),
                 self.sleeper,
             ),
-            Platform::Mac => retry_op(
-                &MAC_ENABLE_RETRY,
-                || {
-                    // 逐服务设（与 getProxyStatus/disable 遍历同口径）。getNetworkServices 在 retry 内
-                    // 重取——对齐上游 mac retry 闭包（`SystemProxyManager.ts:485`）。
-                    let services = self.list_network_services()?;
-                    let commands_per_service = services
-                        .first()
-                        .map_or(0, |svc| mac_service_enable_commands(svc, req).len());
-                    log::info!(
-                        "macOS 系统代理接管：服务数={}，每服务命令数={commands_per_service}",
-                        services.len()
-                    );
-                    for svc in &services {
-                        self.run_all(&mac_service_enable_commands(svc, req))?;
-                    }
-                    Ok(())
-                },
-                self.sleeper,
-            ),
+            Platform::Mac => self.set_mac_proxy(req, None),
             Platform::Linux => retry_op(
                 &LINUX_ENABLE_RETRY,
                 || {
@@ -918,6 +930,11 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 .map_err(SystemIntegrationError::proxy)?;
             if self.execute_macos_transaction(&payload)? {
                 return Ok(());
+            }
+        }
+        if self.platform == Platform::Mac {
+            if let Some(captured) = _original.filter(|snapshot| !snapshot.mac_services.is_empty()) {
+                return self.set_mac_proxy(req, Some(&captured.mac_services));
             }
         }
         self.set_proxy(req)
@@ -1037,52 +1054,82 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
         }
     }
 
-    fn restore_original_settings(
+    fn restore_scoped_legacy_marker(
         &self,
-        original: &ProxyOriginalSettings,
-    ) -> Result<(), SystemIntegrationError> {
-        if self.platform == Platform::Mac && !original.mac_services.is_empty() {
-            crate::proxy::validate_mac_proxy_snapshots(&original.mac_services, None)
-                .map_err(SystemIntegrationError::proxy)?;
+        marker: &ProxyMarkerData,
+    ) -> Result<Option<bool>, SystemIntegrationError> {
+        let scope = &marker.mac_service_settings;
+        if self.platform != Platform::Mac || scope.is_empty() {
+            return Ok(None);
         }
+        validate_mac_proxy_snapshots(scope, None).map_err(SystemIntegrationError::proxy)?;
+        let web_only = SystemProxyStatus {
+            http_proxy: Some(marker.our_host_port.clone()),
+            https_proxy: Some(marker.our_host_port.clone()),
+            ..Default::default()
+        };
+        let applied = marker.mac_legacy_applied.as_ref().unwrap_or(&web_only);
+        let cli_services = self.list_network_services()?;
         #[cfg(target_os = "macos")]
-        if self.uses_native_macos()
-            && self.macos_writer_available()
-            && !original.mac_services.is_empty()
-        {
-            let payload = crate::macos_proxy::restore_transaction_payload(&original.mac_services)
-                .map_err(SystemIntegrationError::proxy)?;
-            if self.execute_macos_transaction(&payload)? {
-                return Ok(());
-            }
-        }
+        let live = if self.uses_native_macos() {
+            crate::macos_proxy::capture_all().map_err(SystemIntegrationError::proxy)?
+        } else {
+            scope.clone()
+        };
+        #[cfg(not(target_os = "macos"))]
+        let live = scope;
 
-        // helper 缺失/卸载/过旧时，完整原生快照仍可按 `networksetup` 当前可管理的服务名恢复其
-        // 静态三协议与 bypass。只处理本轮 fallback enable 真正触碰过的集合；原生快照里那些已
-        // 脱离 service order 的历史网卡不会再被错误传给 `networksetup`。匹配不到的当前服务只关
-        // 静态代理，确保不会留下 Polaris 死端口。
-        if self.platform == Platform::Mac && !original.mac_services.is_empty() {
-            let services = self.list_network_services()?;
-            for service_name in &services {
-                let snapshot = original
-                    .mac_services
-                    .iter()
-                    .find(|snapshot| snapshot.service_name == *service_name);
-                match snapshot {
-                    Some(snapshot) if !snapshot.clear_on_restore => self.run_all(
-                        &mac_service_restore_commands(service_name, &snapshot.status),
-                    )?,
-                    Some(_) | None => {
-                        self.run_all(&mac_service_disable_commands(service_name))?;
-                    }
-                }
+        // A legacy record cannot authorize an unconditional native Restore payload, even if
+        // a Helper became available. Match captured service IDs, and only write owned fields.
+        let mut restored = false;
+        let mut unresolved = false;
+        for snapshot in scope {
+            let Some(service) = live
+                .iter()
+                .find(|service| service.service_id == snapshot.service_id)
+            else {
+                unresolved = true;
+                continue;
+            };
+            let name = &service.service_name;
+            if !cli_services.contains(name) {
+                unresolved = true;
+                continue;
             }
-            return Ok(());
+            let current = self.mac_read_service_strict(name)?;
+            let mut original = snapshot.status.clone();
+            if !snapshot.protocol_enabled {
+                original.http_proxy = None;
+                original.https_proxy = None;
+                original.socks_proxy = None;
+            }
+            if original.bypass_domains.is_none() && !snapshot.clear_on_restore {
+                original.bypass_domains = Some(Vec::new());
+            }
+            if applied.socks_proxy.is_none() && current.socks_proxy != original.socks_proxy {
+                let host =
+                    |value: &str| crate::proxy::split_host_port(Some(value)).map(|hp| hp.host);
+                unresolved |=
+                    current
+                        .socks_proxy
+                        .as_deref()
+                        .and_then(host)
+                        .is_some_and(|host_now| {
+                            host(&marker.our_host_port).as_deref() == Some(&host_now)
+                        });
+            }
+            unresolved |= (applied.bypass_domains.is_none() || original.bypass_domains.is_none())
+                && current.bypass_domains != original.bypass_domains;
+            let commands = mac_restore_owned_commands(name, &original, applied, &current);
+            self.run_all(&commands)?;
+            restored |= !commands.is_empty();
         }
-        match original.fallback.as_ref() {
-            Some(status) => self.restore_proxy(status),
-            None => self.clear_proxy(),
+        if unresolved {
+            return Err(SystemIntegrationError::proxy(
+                "macOS 旧系统代理记录含无法验证的服务或设置，保留记录供恢复",
+            ));
         }
+        Ok(Some(restored))
     }
 
     fn capture_transaction_snapshot(

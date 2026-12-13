@@ -17,27 +17,55 @@ use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_m
 /// `host:port` 拆分复用 [`crate::proxy::split_host_port`]（与 Linux restorePlan 同一真值），
 /// 拆不出（畸形原始值）→ 该协议按「未设」关掉，不把畸形值喂给 networksetup。
 pub fn mac_service_restore_commands(service: &str, original: &SystemProxyStatus) -> Vec<Command> {
+    mac_restore_commands(service, original, None)
+}
+
+pub(super) fn mac_restore_owned_commands(
+    service: &str,
+    original: &SystemProxyStatus,
+    applied: &SystemProxyStatus,
+    current: &SystemProxyStatus,
+) -> Vec<Command> {
+    mac_restore_commands(service, original, Some((applied, current)))
+}
+
+fn mac_restore_commands(
+    service: &str,
+    original: &SystemProxyStatus,
+    ownership: Option<(&SystemProxyStatus, &SystemProxyStatus)>,
+) -> Vec<Command> {
     // (读取子命令前缀, set 子命令, state 子命令)
     const SPEC: [(&str, &str); 3] = [
         ("-setwebproxy", "-setwebproxystate"),
         ("-setsecurewebproxy", "-setsecurewebproxystate"),
         ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
     ];
-    let values = [
-        original.http_proxy.as_deref(),
-        original.https_proxy.as_deref(),
-        original.socks_proxy.as_deref(),
-    ];
+    fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
+        [
+            status.http_proxy.as_deref(),
+            status.https_proxy.as_deref(),
+            status.socks_proxy.as_deref(),
+        ]
+    }
 
     let mut cmds = Vec::new();
-    for ((set_sub, state_sub), value) in SPEC.iter().zip(values) {
+    for (index, ((set_sub, state_sub), value)) in SPEC.iter().zip(endpoints(original)).enumerate() {
+        if ownership.is_some_and(|(applied, current)| {
+            let expected = endpoints(applied)[index];
+            let live = endpoints(current)[index];
+            expected.is_none() || live != expected || value == live
+        }) {
+            continue;
+        }
         match crate::proxy::split_host_port(value) {
             Some(hp) => {
                 cmds.push(Command::new(
                     "networksetup",
                     [set_sub, service, &hp.host, &hp.port.to_string()],
                 ));
-                cmds.push(Command::new("networksetup", [state_sub, service, "on"]));
+                if ownership.is_none() {
+                    cmds.push(Command::new("networksetup", [state_sub, service, "on"]));
+                }
             }
             None => {
                 cmds.push(Command::new("networksetup", [state_sub, service, "off"]));
@@ -49,7 +77,13 @@ pub fn mac_service_restore_commands(service: &str, original: &SystemProxyStatus)
     // `None` = 捕获阶段没读到（旧 marker / 读失败）⇒ **什么都不做**。把它折成「写 Empty」会在
     // 读失败时反过来清掉用户的清单 —— 那比不还原更糟。
     // `Some(vec![])` = 用户本来就没有条目 ⇒ 写 `Empty` 哨兵清空（不能什么都不传，参数不足会被拒）。
-    if let Some(domains) = original.bypass_domains.as_ref() {
+    if let Some(domains) = original.bypass_domains.as_ref().filter(|_| {
+        ownership.is_none_or(|(applied, current)| {
+            current.bypass_domains.is_some()
+                && current.bypass_domains == applied.bypass_domains
+                && current.bypass_domains != original.bypass_domains
+        })
+    }) {
         cmds.push(mac_service_bypass_command(service, domains));
     }
     cmds

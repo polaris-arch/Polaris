@@ -8,7 +8,7 @@ fn write_legacy<Fs: MarkerFs>(
 ) {
     let original = original.cloned().map(ProxyOriginalSettings::from_status);
     assert!(matches!(
-        marker.begin_legacy_if_absent(host, original.as_ref()),
+        marker.begin_legacy_if_absent(host, original.as_ref(), None),
         ProxyMarkerBeginOutcome::Begun(_)
     ));
 }
@@ -246,7 +246,7 @@ fn marker_roundtrips_complete_macos_service_snapshot() {
     };
 
     assert!(matches!(
-        marker.begin_legacy_if_absent("127.0.0.1:8080", Some(&snapshot)),
+        marker.begin_legacy_if_absent("127.0.0.1:8080", Some(&snapshot), None),
         ProxyMarkerBeginOutcome::Begun(_)
     ));
     let recovered = read_present(&marker)

@@ -363,6 +363,9 @@ pub struct ProxyMarkerData {
     /// macOS 原生事务的逐服务完整快照。旧 marker 没有该字段，默认空并走既有回退。
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub mac_service_settings: Vec<MacProxyServiceSnapshot>,
+    /// Planned values for the scoped macOS legacy write. Older records only know the web endpoint.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub mac_legacy_applied: Option<SystemProxyStatus>,
 }
 
 /// 当前版本唯一支持的精确系统代理 mutation plan。
@@ -866,6 +869,7 @@ fn current_marker(
         original_settings: original.projection.clone(),
         // V2 mac exact snapshot 绝不双写进 legacy full-plist 字段。
         mac_service_settings: Vec::new(),
+        mac_legacy_applied: None,
         original: Some(downgrade_projection(&original)),
         apply_base: Some(downgrade_projection(&apply_base)),
         applied: Some(downgrade_projection(&applied)),
@@ -899,6 +903,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
     fn legacy_data(
         our_host_port: &str,
         original: Option<&ProxyOriginalSettings>,
+        mac_legacy_applied: Option<SystemProxyStatus>,
     ) -> ProxyMarkerData {
         ProxyMarkerData {
             our_host_port: our_host_port.to_owned(),
@@ -918,6 +923,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
             mac_service_settings: original
                 .map(|snapshot| snapshot.mac_services.clone())
                 .unwrap_or_default(),
+            mac_legacy_applied,
         }
     }
 
@@ -926,6 +932,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         &self,
         our_host_port: &str,
         original: Option<&ProxyOriginalSettings>,
+        mac_legacy_applied: Option<SystemProxyStatus>,
     ) -> ProxyMarkerBeginOutcome {
         let _process_guard = lock_marker_mutation();
         let Ok(_storage_guard) = self.fs.acquire_marker_mutation_lock(&self.path) else {
@@ -935,7 +942,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         if read != ProxyMarkerRead::Missing {
             return ProxyMarkerBeginOutcome::Occupied(read);
         }
-        let data = Self::legacy_data(our_host_port, original);
+        let data = Self::legacy_data(our_host_port, original, mac_legacy_applied);
         if our_host_port.is_empty() {
             return ProxyMarkerBeginOutcome::PersistFailed;
         }
@@ -1368,6 +1375,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         });
         if !projection_matches
             || !data.mac_service_settings.is_empty()
+            || data.mac_legacy_applied.is_some()
             || data.original_settings
                 != data
                     .exact_original

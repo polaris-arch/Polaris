@@ -563,10 +563,16 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         // 2. marker 必须早于系统修改。锁竞争、IO 或持久化失败都必须在任何 OS 写前终止；
         // 无 marker 的接管无法在崩溃后安全恢复，不能再沿用历史 best-effort 写入。
         let marker_write_started = Instant::now();
-        match self
-            .marker
-            .begin_legacy_if_absent(&req.our_host_port(), self.original.as_ref())
-        {
+        let mac_applied = self
+            .original
+            .as_ref()
+            .filter(|snapshot| !snapshot.mac_services.is_empty())
+            .map(|_| req.mac_applied_status());
+        match self.marker.begin_legacy_if_absent(
+            &req.our_host_port(),
+            self.original.as_ref(),
+            mac_applied,
+        ) {
             ProxyMarkerBeginOutcome::Begun(_) => {}
             ProxyMarkerBeginOutcome::Occupied(_) => {
                 self.original = None;
@@ -740,6 +746,12 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         marker: ProxyMarkerData,
         restored_os: &mut bool,
     ) -> Result<Option<ProxyMarkerData>, SystemIntegrationError> {
+        if let Some(restored) = self.ops.restore_scoped_legacy_marker(&marker)? {
+            *restored_os = restored;
+            self.clear_legacy_marker(&marker)?;
+            self.original = None;
+            return Ok(Some(marker));
+        }
         let status = self.ops.get_proxy_status()?;
         if points_to_us(Some(&status), &marker.our_host_port) {
             self.original = marker.original_snapshot();
