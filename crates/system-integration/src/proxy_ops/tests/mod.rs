@@ -3602,7 +3602,7 @@ fn mac_scoped_legacy_restore_only_writes_captured_owned_fields() {
 }
 
 #[test]
-fn mac_scoped_legacy_restore_retains_historical_unknowns() {
+fn mac_scoped_legacy_restore_releases_historical_mixed_endpoint() {
     let runner = MockRunner::default()
         .with_arg_stdout("-listnetworkserviceorder", MAC_SERVICE_ORDER)
         .with_arg_stdout(
@@ -3615,7 +3615,7 @@ fn mac_scoped_legacy_restore_retains_historical_unknowns() {
         )
         .with_arg_stdout(
             "-getsocksfirewallproxy",
-            "Enabled: Yes\nServer: 127.0.0.1\nPort: 1080",
+            "Enabled: Yes\nServer: 127.0.0.1\nPort: 8080",
         )
         .with_arg_stdout("-getproxybypassdomains", "external.example");
     let mut wifi = exact_mac_service("wifi-id", true);
@@ -3631,15 +3631,131 @@ fn mac_scoped_legacy_restore_retains_historical_unknowns() {
         ProxyMarkerBeginOutcome::Begun(_)
     ));
     let mut controller = SystemProxyController::new(ops_for(Platform::Mac, runner), marker);
-    assert!(controller.recover_from_marker().is_err());
-    assert!(controller.has_marker());
+    assert!(controller.recover_from_marker().unwrap().is_some());
+    assert!(!controller.has_marker());
     let commands = controller.ops.runner.snapshot();
     let writes: Vec<_> = commands
         .iter()
         .filter(|c| c.args[0].starts_with("-set"))
         .collect();
+    assert_eq!(writes.len(), 2);
+    assert_eq!(writes[0].args, ["-setwebproxystate", "Wi-Fi", "off"]);
+    assert_eq!(
+        writes[1].args,
+        ["-setsocksfirewallproxystate", "Wi-Fi", "off"]
+    );
+}
+
+#[test]
+fn mac_scoped_legacy_restore_clears_self_without_unknown_bypass() {
+    let request = req();
+    let runner = MockRunner::default()
+        .with_arg_stdout("-listnetworkserviceorder", MAC_SERVICE_ORDER)
+        .with_arg_stdout(
+            "-getwebproxy",
+            "Enabled: Yes\nServer: 127.0.0.1\nPort: 8080",
+        )
+        .with_arg_stdout(
+            "-getsocksfirewallproxy",
+            "Enabled: Yes\nServer: 127.0.0.1\nPort: 9191",
+        )
+        .with_arg_stdout("-getproxybypassdomains", "10.0.0.0/8\nlocalhost");
+    let mut wifi = exact_mac_service("wifi-id", true);
+    wifi.service_name = "Wi-Fi".into();
+    wifi.configuration_plist = None;
+    wifi.clear_on_restore = true;
+    let original = ProxyOriginalSettings {
+        mac_services: vec![wifi],
+        ..Default::default()
+    };
+    let marker = mem_marker();
+    assert!(matches!(
+        marker.begin_legacy_if_absent(
+            &request.our_host_port(),
+            Some(&original),
+            Some(request.mac_applied_status()),
+        ),
+        ProxyMarkerBeginOutcome::Begun(_)
+    ));
+    let mut controller = SystemProxyController::new(ops_for(Platform::Mac, runner), marker);
+
+    assert!(controller.recover_from_marker().unwrap().is_some());
+    assert!(!controller.has_marker());
+    let writes: Vec<_> = controller
+        .ops
+        .runner
+        .snapshot()
+        .into_iter()
+        .filter(|command| command.args[0].starts_with("-set"))
+        .collect();
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].args, ["-setwebproxystate", "Wi-Fi", "off"]);
+}
+
+#[test]
+fn mac_scoped_legacy_restore_continues_after_another_service_fails() {
+    const ETHERNET_ONLY: &str = "(1) Ethernet\n(Hardware Port: Ethernet, Device: en4)\n";
+    let mut wifi = exact_mac_service("wifi-id", true);
+    wifi.service_name = "Wi-Fi".into();
+    let mut ethernet = exact_mac_service("ethernet-id", true);
+    ethernet.service_name = "Ethernet".into();
+    let original = ProxyOriginalSettings {
+        mac_services: vec![wifi, ethernet],
+        ..Default::default()
+    };
+    for (failing_arg, cli_scope) in [
+        (Some("Wi-Fi"), MAC_SERVICE_ORDER),
+        (Some("-setwebproxystate"), MAC_SERVICE_ORDER),
+        (None, ETHERNET_ONLY),
+    ] {
+        let runner = MockRunner {
+            fail_args: failing_arg.into_iter().map(str::to_owned).collect(),
+            ..Default::default()
+        }
+        .with_arg_stdout("-listnetworkserviceorder", cli_scope)
+        .with_arg_stdout(
+            "-getwebproxy",
+            "Enabled: Yes\nServer: 127.0.0.1\nPort: 8080",
+        )
+        .with_arg_stdout(
+            "-getsecurewebproxy",
+            "Enabled: Yes\nServer: 127.0.0.1\nPort: 8080",
+        );
+        let marker = mem_marker();
+        assert!(matches!(
+            marker.begin_legacy_if_absent("127.0.0.1:8080", Some(&original), None),
+            ProxyMarkerBeginOutcome::Begun(_)
+        ));
+        let mut controller = SystemProxyController::new(ops_for(Platform::Mac, runner), marker);
+
+        assert!(controller.recover_from_marker().is_err());
+        assert!(controller.has_marker());
+        assert!(controller
+            .ops
+            .runner
+            .snapshot()
+            .iter()
+            .any(|command| { command.args == ["-setsecurewebproxystate", "Ethernet", "off"] }));
+
+        controller.ops.runner.fail_args.clear();
+        controller.ops.runner.calls.borrow_mut().clear();
+        // Both services' previously owned endpoints are now gone. Retrying
+        // must not reset the settings again, including the unknown bypass.
+        controller
+            .ops
+            .runner
+            .by_arg
+            .borrow_mut()
+            .retain(|key, _| key == "-listnetworkserviceorder");
+        assert!(controller.recover_from_marker().unwrap().is_some());
+        assert!(!controller.has_marker());
+        assert!(!controller
+            .ops
+            .runner
+            .snapshot()
+            .iter()
+            .any(|command| { command.args[0].starts_with("-set") }));
+    }
 }
 
 #[test]

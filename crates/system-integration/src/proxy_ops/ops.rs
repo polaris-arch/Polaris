@@ -1,8 +1,8 @@
 //! `proxy_ops` 生产实现：平台操作 trait + 运行时 `Platform` 分派的 `SystemProxyOpsImpl`。
 //!
 //! **本模块持有执行与重试**（三平台 enable 的 `retry_op` 边界包整段命令序列，设计文档 T2），
-//! 以及 macOS legacy 路径「原生事务优先 / `Unavailable` 回落 networksetup CLI」的
-//! 唯一二择点（T3）。exact 路径一旦被 controller 选中就 fail closed，不再回落 CLI。
+//! macOS legacy 接管使用有范围的 networksetup。exact 路径一旦被 controller 选中就
+//! fail closed，不再回落 CLI。
 //! 命令构造与输出解析在 `windows.rs` / `macos_cli.rs` / `linux.rs`，本模块不重复实现。
 //!
 //! # `Platform::Android` 与 `Platform::Other` 全程同臂（2026-09-04 K10 逐处判过，不是继承）
@@ -144,7 +144,7 @@ pub trait SystemProxyOps {
     fn set_proxy(&self, req: &ProxyEnableRequest) -> Result<(), SystemIntegrationError>;
 
     /// 用本次捕获的快照限定接管射程。默认平台无逐服务概念，直接复用
-    /// [`set_proxy`](Self::set_proxy)；macOS 原生路径只写快照中的稳定 service ID。
+    /// [`set_proxy`](Self::set_proxy)；macOS legacy 只写快照中的服务。
     fn set_proxy_from_snapshot(
         &self,
         req: &ProxyEnableRequest,
@@ -915,23 +915,9 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
         req: &ProxyEnableRequest,
         _original: Option<&ProxyOriginalSettings>,
     ) -> Result<(), SystemIntegrationError> {
-        #[cfg(target_os = "macos")]
-        if self.uses_native_macos() && self.macos_writer_available() {
-            let captured = _original
-                .ok_or_else(|| SystemIntegrationError::proxy("macOS helper enable 缺少捕获范围"))?;
-            crate::proxy::validate_mac_proxy_snapshots(&captured.mac_services, None)
-                .map_err(SystemIntegrationError::proxy)?;
-            let service_ids = captured
-                .mac_services
-                .iter()
-                .map(|service| service.service_id.clone())
-                .collect::<Vec<_>>();
-            let payload = crate::macos_proxy::enable_transaction_payload(req, service_ids)
-                .map_err(SystemIntegrationError::proxy)?;
-            if self.execute_macos_transaction(&payload)? {
-                return Ok(());
-            }
-        }
+        // The legacy release can reverse networksetup's static writes. A native
+        // Helper Enable can also create or enable Proxies; only V2 has a
+        // compare-and-restore path for that operation.
         if self.platform == Platform::Mac {
             if let Some(captured) = _original.filter(|snapshot| !snapshot.mac_services.is_empty()) {
                 return self.set_mac_proxy(req, Some(&captured.mac_services));
@@ -1063,73 +1049,104 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
             return Ok(None);
         }
         validate_mac_proxy_snapshots(scope, None).map_err(SystemIntegrationError::proxy)?;
-        let web_only = SystemProxyStatus {
+        // The App's historic request used one mixed listener for all three
+        // protocols. Its marker has the exact endpoint, but no applied bypass.
+        let mixed = SystemProxyStatus {
             http_proxy: Some(marker.our_host_port.clone()),
             https_proxy: Some(marker.our_host_port.clone()),
+            socks_proxy: Some(marker.our_host_port.clone()),
             ..Default::default()
         };
-        let applied = marker.mac_legacy_applied.as_ref().unwrap_or(&web_only);
-        let cli_services = self.list_network_services()?;
+        let applied = marker.mac_legacy_applied.as_ref().unwrap_or(&mixed);
         #[cfg(target_os = "macos")]
-        let live = if self.uses_native_macos() {
-            crate::macos_proxy::capture_all().map_err(SystemIntegrationError::proxy)?
-        } else {
-            scope.clone()
-        };
-        #[cfg(not(target_os = "macos"))]
-        let live = scope;
+        let native = self
+            .uses_native_macos()
+            .then(|| crate::macos_proxy::read_legacy_services(scope))
+            .transpose()
+            .map_err(SystemIntegrationError::proxy)?;
+        #[cfg(target_os = "macos")]
+        if native.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(Some(false));
+        }
+        let cli_services = self.list_network_services()?;
 
-        // A legacy record cannot authorize an unconditional native Restore payload, even if
-        // a Helper became available. Match captured service IDs, and only write owned fields.
         let mut restored = false;
-        let mut unresolved = false;
-        for snapshot in scope {
-            let Some(service) = live
-                .iter()
-                .find(|service| service.service_id == snapshot.service_id)
-            else {
-                unresolved = true;
-                continue;
+        let mut failure = None;
+        let mut restore_service =
+            |snapshot: &MacProxyServiceSnapshot,
+             name: &str,
+             manageable: bool,
+             current: Result<SystemProxyStatus, SystemIntegrationError>| {
+                let current = match current {
+                    Ok(mut status) => {
+                        // A disabled Proxies protocol can still carry dormant endpoints.
+                        if !status.enabled {
+                            status.http_proxy = None;
+                            status.https_proxy = None;
+                            status.socks_proxy = None;
+                        }
+                        status
+                    }
+                    Err(error) => {
+                        failure.get_or_insert(error);
+                        return;
+                    }
+                };
+                let mut original = snapshot.status.clone();
+                if !snapshot.protocol_enabled {
+                    original.http_proxy = None;
+                    original.https_proxy = None;
+                    original.socks_proxy = None;
+                }
+                if !snapshot.had_proxy_protocol {
+                    original.bypass_domains = Some(Vec::new());
+                }
+                let commands = mac_restore_owned_commands(name, &original, applied, &current);
+                if !commands.is_empty()
+                    && (!manageable || !cli_services.iter().any(|svc| svc == name))
+                {
+                    failure.get_or_insert_with(|| {
+                        SystemIntegrationError::proxy(format!(
+                            "macOS 网络服务 {name} 仍有 Polaris 代理配置，当前无法管理"
+                        ))
+                    });
+                    return;
+                }
+                for command in commands {
+                    match self.run(&command) {
+                        Ok(_) => restored = true,
+                        Err(error) => {
+                            failure.get_or_insert(error);
+                        }
+                    }
+                }
             };
-            let name = &service.service_name;
-            if !cli_services.contains(name) {
-                unresolved = true;
+        for snapshot in scope {
+            #[cfg(target_os = "macos")]
+            if let Some(native) = &native {
+                if let Some(service) = native
+                    .iter()
+                    .find(|service| service.id == snapshot.service_id)
+                {
+                    restore_service(
+                        snapshot,
+                        &service.name,
+                        service.manageable,
+                        service
+                            .status
+                            .clone()
+                            .map_err(SystemIntegrationError::proxy),
+                    );
+                }
                 continue;
             }
-            let current = self.mac_read_service_strict(name)?;
-            let mut original = snapshot.status.clone();
-            if !snapshot.protocol_enabled {
-                original.http_proxy = None;
-                original.https_proxy = None;
-                original.socks_proxy = None;
-            }
-            if original.bypass_domains.is_none() && !snapshot.clear_on_restore {
-                original.bypass_domains = Some(Vec::new());
-            }
-            if applied.socks_proxy.is_none() && current.socks_proxy != original.socks_proxy {
-                let host =
-                    |value: &str| crate::proxy::split_host_port(Some(value)).map(|hp| hp.host);
-                unresolved |=
-                    current
-                        .socks_proxy
-                        .as_deref()
-                        .and_then(host)
-                        .is_some_and(|host_now| {
-                            host(&marker.our_host_port).as_deref() == Some(&host_now)
-                        });
-            }
-            unresolved |= (applied.bypass_domains.is_none() || original.bypass_domains.is_none())
-                && current.bypass_domains != original.bypass_domains;
-            let commands = mac_restore_owned_commands(name, &original, applied, &current);
-            self.run_all(&commands)?;
-            restored |= !commands.is_empty();
+            let name = &snapshot.service_name;
+            restore_service(snapshot, name, true, self.mac_read_service_strict(name));
         }
-        if unresolved {
-            return Err(SystemIntegrationError::proxy(
-                "macOS 旧系统代理记录含无法验证的服务或设置，保留记录供恢复",
-            ));
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(Some(restored)),
         }
-        Ok(Some(restored))
     }
 
     fn capture_transaction_snapshot(

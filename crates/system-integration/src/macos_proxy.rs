@@ -180,6 +180,7 @@ unsafe extern "C" {
 
     fn SCNetworkSetCopyCurrent(preferences: SCPreferencesRef) -> SCNetworkSetRef;
     fn SCNetworkSetCopyServices(set: SCNetworkSetRef) -> CFArrayRef;
+    fn SCNetworkServiceCopyAll(preferences: SCPreferencesRef) -> CFArrayRef;
     fn SCNetworkServiceGetEnabled(service: SCNetworkServiceRef) -> Boolean;
     fn SCNetworkServiceGetServiceID(service: SCNetworkServiceRef) -> CFStringRef;
     fn SCNetworkServiceGetName(service: SCNetworkServiceRef) -> CFStringRef;
@@ -481,21 +482,26 @@ impl Services {
             unsafe { SCNetworkSetCopyServices(set.raw()) },
             "SCNetworkSetCopyServices",
         )?;
-        // SAFETY: array 类型由 API 保证。
-        let count = unsafe { CFArrayGetCount(array.raw()) };
-        let mut values = Vec::with_capacity(count.max(0) as usize);
-        for index in 0..count {
-            // SAFETY: index 位于 0..count，array 由本结构持有。
-            let raw = unsafe { CFArrayGetValueAtIndex(array.raw(), index) };
-            if !raw.is_null() {
-                values.push(Service { raw });
-            }
-        }
+        let values = Self::array_values(&array);
         Ok(Self {
             _set: set,
             _array: array,
             values,
         })
+    }
+
+    fn array_values(array: &OwnedCf) -> Vec<Service> {
+        // SAFETY: callers pass a service array returned by SystemConfiguration.
+        let count = unsafe { CFArrayGetCount(array.raw()) };
+        let mut values = Vec::with_capacity(count.max(0) as usize);
+        for index in 0..count {
+            // SAFETY: index is in range and callers retain the array while using the entries.
+            let raw = unsafe { CFArrayGetValueAtIndex(array.raw(), index) };
+            if !raw.is_null() {
+                values.push(Service { raw });
+            }
+        }
+        values
     }
 
     fn enabled(&self) -> impl Iterator<Item = Service> + '_ {
@@ -1072,6 +1078,49 @@ pub(crate) fn capture_all() -> Result<Vec<MacProxyServiceSnapshot>, String> {
     capture_manageable_services(&services)
 }
 
+pub(crate) struct LegacyProxyService {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) manageable: bool,
+    pub(crate) status: Result<SystemProxyStatus, String>,
+}
+
+#[allow(
+    unsafe_code,
+    reason = "reads retained services from the preferences service inventory"
+)]
+pub(crate) fn read_legacy_services(
+    scope: &[MacProxyServiceSnapshot],
+) -> Result<Vec<LegacyProxyService>, String> {
+    let _guard = operation_lock()
+        .lock()
+        .map_err(|_| "macOS 系统代理事务锁已损坏".to_string())?;
+    let preferences = Preferences::open(false).map_err(|error| error.to_string())?;
+    let current = Services::load(&preferences)?;
+    // A service missing from the current set may still exist in another network location.
+    let all = OwnedCf::new(
+        unsafe { SCNetworkServiceCopyAll(preferences.raw.raw()) },
+        "SCNetworkServiceCopyAll",
+    )?;
+    let mut live = Vec::new();
+    for service in Services::array_values(&all) {
+        let id = service.id()?;
+        if !scope.iter().any(|snapshot| snapshot.service_id == id) {
+            continue;
+        }
+        let manageable = current
+            .by_id(&id)
+            .is_some_and(|service| service.enabled() && service.manageable());
+        live.push(LegacyProxyService {
+            id,
+            name: service.name(),
+            manageable,
+            status: service_proxy_status(service),
+        });
+    }
+    Ok(live)
+}
+
 #[allow(
     unsafe_code,
     reason = "creates a mutable copy of an owned property-list dictionary"
@@ -1536,6 +1585,7 @@ fn validate_proxy_request(request: &ProxyEnableRequest) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn enable_transaction_payload(
     request: &ProxyEnableRequest,
     service_ids: Vec<String>,
@@ -1643,8 +1693,21 @@ pub(crate) fn execute_transaction(payload_hex: &str) -> Result<(), String> {
 
 #[allow(
     unsafe_code,
-    reason = "reads type-checked protocol dictionaries under the operation lock"
+    reason = "reads a retained protocol's proxy configuration"
 )]
+fn service_proxy_status(service: Service) -> Result<SystemProxyStatus, String> {
+    let Some(protocol) = protocol(service, false)? else {
+        return Ok(SystemProxyStatus::default());
+    };
+    let configuration = unsafe { SCNetworkProtocolGetConfiguration(protocol.raw()) };
+    if configuration.is_null() {
+        return Ok(SystemProxyStatus::default());
+    }
+    Ok(status_from_configuration(configuration, unsafe {
+        SCNetworkProtocolGetEnabled(protocol.raw()) != 0
+    }))
+}
+
 fn read_statuses() -> Result<Vec<(String, SystemProxyStatus)>, String> {
     let _guard = operation_lock()
         .lock()
@@ -1653,24 +1716,7 @@ fn read_statuses() -> Result<Vec<(String, SystemProxyStatus)>, String> {
     let services = Services::load(&preferences)?;
     services
         .enabled()
-        .map(|service| {
-            let id = service.id()?;
-            let status = match protocol(service, false)? {
-                None => SystemProxyStatus::default(),
-                Some(protocol) => {
-                    let configuration =
-                        unsafe { SCNetworkProtocolGetConfiguration(protocol.raw()) };
-                    if configuration.is_null() {
-                        SystemProxyStatus::default()
-                    } else {
-                        status_from_configuration(configuration, unsafe {
-                            SCNetworkProtocolGetEnabled(protocol.raw()) != 0
-                        })
-                    }
-                }
-            };
-            Ok((id, status))
-        })
+        .map(|service| Ok((service.id()?, service_proxy_status(service)?)))
         .collect()
 }
 
