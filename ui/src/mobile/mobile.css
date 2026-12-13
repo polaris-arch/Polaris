@@ -143,7 +143,7 @@ body {
   width: var(--m-vv-width, 100%);
   display: flex;
   flex-direction: column;
-  height: var(--m-vv-height, 100%);
+  height: var(--m-vv-shell-height, var(--m-vv-height, 100%));
   padding-top: var(--safe-t);
   box-sizing: border-box;
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { revealFocusedFormField } from './ios-layout';
 
-const PROPERTIES = ['--m-vv-height', '--m-vv-width', '--m-vv-top', '--m-vv-left', '--m-vv-occluded-bottom'] as const;
+const PROPERTIES = ['--m-vv-height', '--m-vv-width', '--m-vv-top', '--m-vv-left', '--m-vv-occluded-bottom', '--m-vv-shell-height'] as const;
 
 /** IME can resize only the visual viewport. Publish geometry once, without changing focus or draft state. */
 export function installMobileVisibleViewport(win: Window, root: HTMLElement): () => void {
@@ -44,12 +44,16 @@ export function installMobileVisibleViewport(win: Window, root: HTMLElement): ()
     const layoutBottom = Number.isFinite(win.innerHeight) && win.innerHeight > 0
       ? win.innerHeight : visibleTop + height;
     const occludedBottom = Math.max(0, layoutBottom - (visibleTop + height));
-    const values = [height, width, visibleTop, Math.max(0, offsetLeft), occludedBottom];
+    const values = [height, width, visibleTop, Math.max(0, offsetLeft), occludedBottom].map((value) => `${value}px`);
+    // Keep the scrolling shell on the layout viewport when both heights
+    // agree. Sheets and fold offsets still consume the exact pixel geometry.
+    values.push(visibleTop === 0 && height === win.innerHeight ? '100%' : '');
     let changed = false;
     PROPERTIES.forEach((name, index) => {
-      const value = `${values[index]}px`;
+      const value = values[index];
       if (root.style.getPropertyValue(name) === value) return;
-      root.style.setProperty(name, value);
+      if (value) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
       changed = true;
     });
     const shrinking = height < previousHeight - 1;
