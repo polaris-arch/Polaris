@@ -32,11 +32,10 @@
   gap: var(--section-gap);
 }
 
-/* ═══════════ ①② 页头 + 分组段（一块 sticky）═══════════ */
+/* ═══════════ ①② 页头 + 分组段 ═══════════ */
 
 .mn-top {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 2;
   background: var(--material-card);
   border: 1px solid var(--tab-surface-edge);
@@ -46,9 +45,12 @@
   padding: 1px var(--sp-2);
 }
 
-/* 横屏手机这类矮视口：头部随列表滚走，不把近一半高度钉在顶上；底部标签栏仍常驻。 */
-@media (max-height: 30em) {
-  .mn-top { position: relative; }
+/* 搜索结果需要滚动到快捷面板上方时保留分组段，矮窗继续留出阅读空间。 */
+@media (min-height: 30.01em) {
+  .m-scroll[data-node-search-reveal] > .m-page .mn > .mn-top {
+    position: sticky;
+    top: 0;
+  }
 }
 
 /*
@@ -1007,7 +1009,22 @@
   min-width: 0;
   margin: 0;
 }
+/* Keep the compact navigation edge above the open panel shadow. */
+.m-dock[data-action-compact-bottom]:has(.mn-page-actions) > .m-nav {
+  position: relative;
+  z-index: 33;
+}
+.m-dock .floating-actions-panel:has(> .mn-page-actions) {
+  overflow: hidden auto;
+}
+.mn-page-actions > :is(.m-toolbar-search-toggle,.mn-action-select,.mn-act[aria-pressed]) {
+  position: relative;
+}
+.mn-page-actions > .m-toolbar-search-toggle {
+  z-index: 2;
+}
 .floating-actions-panel .mn-page-actions > .m-toolbar-search-field {
+  z-index: 0;
   box-sizing: border-box;
   padding-block: 3px;
   padding-inline: 6px;

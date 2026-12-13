@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { FloatingActionDismiss } from '@/shared/FloatingActions';
 import { NODE_LIST_SORT_OPTIONS } from './nodes-list-projection';
-import { NavRulesIcon, SortOrderIcon } from '@/components/Icons';
+import { FilterIcon, SortOrderIcon } from '@/components/Icons';
 import { NodeLocateIcon } from '@/icons/NodeLocateIcon';
 import type { TFunction } from 'i18next';
 import { Csel } from '@/components/dialogs/Csel';
@@ -67,7 +67,7 @@ export function NodesToolbar({
       <Csel
         className="nt-proto"
         id="node-proto-filter"
-        leadingIcon={<NavRulesIcon strokeWidth={1.7} strokeLinecap="round" />}
+        leadingIcon={<FilterIcon />}
         panelAside
         stickyFirstOption
         ariaLabel={t('nodes.filter.protocol')}

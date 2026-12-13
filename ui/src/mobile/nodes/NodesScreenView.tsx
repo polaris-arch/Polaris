@@ -11,7 +11,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 全部输入经 `view-model.ts` 的 props 进来 —— 这样门才能在 node 环境下真渲染它并对着 DOM 断言。
  *
  * ── DOM 序 = 重要性序（IA §2 前言）────────────────────────────────────────────
- *   .mn-top（sticky）  ① 页头（标题 + 次级计数 + 全部测速 + 添加）
+ *   .mn-top  ① 页头（标题 + 次级计数 + 全部测速 + 添加）
  *                      ② 分组段（自建 / 组网 / 每个订阅，带计数角标）
  *                      ③ 工具栏（搜索 + 筛选/排序）
  *   ④ 订阅摘要（仅订阅分组）
@@ -484,9 +484,10 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     const top = topRef.current;
     const scroller = list?.closest<HTMLElement>('.m-scroll');
     if (!list || !top || !scroller?.scrollTop) return null;
-    const topEdge = top.getBoundingClientRect().bottom;
+    const viewport = scroller.getBoundingClientRect();
+    const topEdge = Math.max(viewport.top, top.getBoundingClientRect().bottom);
     if (list.getBoundingClientRect().top >= topEdge) return null;
-    const bottomEdge = scroller.getBoundingClientRect().bottom;
+    const bottomEdge = viewport.bottom;
     const rows = list.children;
     const start = rows[0]?.classList.contains('mn-list-status') ? 1 : 0;
     // Grid and list both keep source order. Find the first full row without
@@ -584,8 +585,9 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     scrollAnchor.current = null;
     const top = topRef.current;
     if (anchor?.row.isConnected && top) {
-      // Keep the existing row below the sticky header as the grid changes height.
-      const delta = anchor.row.getBoundingClientRect().top - top.getBoundingClientRect().bottom - anchor.offset;
+      // Keep the existing row relative to the visible content edge as the grid changes height.
+      const topEdge = Math.max(anchor.scroller.getBoundingClientRect().top, top.getBoundingClientRect().bottom);
+      const delta = anchor.row.getBoundingClientRect().top - topEdge - anchor.offset;
       anchor.scroller.scrollBy({ top: delta, behavior: 'instant' });
     }
     stableScrollAnchor.current = readScrollAnchor();
@@ -724,7 +726,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
 
   return (
     <section ref={sectionRef} className="mn" aria-label={t('mobileNav.nodes')} data-exit-scope="mobile-nodes">
-      {/* ── ①② 页头 + 分组段：一块 sticky ─────────────────────────────────── */}
+      {/* ── ①② 页头 + 分组段 ────────────────────────────────────────────── */}
       <div ref={topRef} className="mn-top">
         <h1 className="mn-title m-sr-only">{t('mobileNav.nodes')}</h1>
         {!actionDock && <header className="mn-head mn-inline-actions">{headerActions}</header>}

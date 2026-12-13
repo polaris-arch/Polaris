@@ -324,7 +324,7 @@ describe('① IA §2.1 内容序：各块按重要性序出现', () => {
     expect([...at].sort((x, y) => x - y)).toEqual(at);
   });
 
-  it('页头、分组段与工具栏同处一块 sticky（`.mn-top`），页头在段之前', () => {
+  it('页头、分组段与工具栏同处 `.mn-top`，页头在段之前', () => {
     expect(html.indexOf('mn-top')).toBeGreaterThanOrEqual(0);
     expect(html.indexOf('mn-head')).toBeLessThan(html.indexOf('mn-segs'));
     expect(html.indexOf('mn-toolbar')).toBeLessThan(html.indexOf('mn-sub'));

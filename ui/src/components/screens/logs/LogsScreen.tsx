@@ -1,5 +1,5 @@
 import { LogActionIcon } from '@/icons/LogActionIcon';
-import { FloatingActions, FloatingActionDismiss, type FloatingActionDismissHandler } from '@/shared/FloatingActions';
+import { FloatingActions, FloatingActionDismiss, FloatingActionDock, type FloatingActionDismissHandler } from '@/shared/FloatingActions';
 /**
  * Logs 屏 —— 逐字对齐原型 polaris-prototype.html #s-logs（L2041-2076）。
  *
@@ -40,7 +40,7 @@ import { FloatingActions, FloatingActionDismiss, type FloatingActionDismissHandl
  */
 
 import { configWriteFeedback } from '@/store/config-write-feedback';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
@@ -824,6 +824,26 @@ export function LogsScreen() {
     { value: 'app', label: t('logs.sourceApp') },
   ];
 
+  // Paint the search after the filters while keeping it first in the grid's
+  // reading order. Older webviews keep the search first in the DOM.
+  const actionDock = useContext(FloatingActionDock);
+  const searchAfterFilters = actionDock !== null && globalThis.CSS?.supports('reading-flow', 'grid-rows');
+  const searchField = (
+    <label className="input search-box log-tb-search">
+      <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="11" cy="11" r="7" />
+        <path d="M20 20l-3-3" />
+      </svg>
+      <input
+        id="log-search"
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        aria-label={t('logs.dock.search')}
+      />
+    </label>
+  );
+
   return (
     <section className="screen" id="s-logs" hidden={false}>
       <h1 className="sr-only">{t('logs.pageTitle')}</h1>
@@ -886,19 +906,7 @@ export function LogsScreen() {
         if (confirmClear) resetConfirmation();
       }}>
       <FloatingActionDismiss.Consumer>{dismiss => <div className="card log-toolbar">
-        <label className="input search-box log-tb-search">
-          <svg viewBox="0 0 24 24" width="15" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3-3" />
-          </svg>
-          <input
-            id="log-search"
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label={t('logs.dock.search')}
-          />
-        </label>
+        {!searchAfterFilters && searchField}
         {/* 第一行：查看范围在左，诊断/导出/目录在右。筛选与操作同排但不混作同一字段。 */}
         <div className="log-tb-primary">
           <div className="log-filter-field log-level-filter">
@@ -1016,6 +1024,8 @@ export function LogsScreen() {
             </button>
           </div>
         </div>
+
+        {searchAfterFilters && searchField}
 
         {/* 当前结果操作。复制/清空紧邻脱敏，所见、所复制和所清理的范围保持连贯。 */}
         <div className="log-tb-main">

@@ -1,5 +1,5 @@
 import { FloatingActions } from '@/shared/FloatingActions';
-import { ChevronLeftIcon, CompactGridIcon, CompactListIcon, NavRulesIcon, PlusIcon } from '@/components/Icons';
+import { ChevronLeftIcon, CompactGridIcon, CompactListIcon, FilterIcon, PlusIcon } from '@/components/Icons';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import type { AutoSelectTarget } from '@/contracts/auto-select';
 import { autoSelectChoice, autoSelectTargetLabel } from '@/domain/auto-select-choice';
@@ -401,7 +401,7 @@ export function AppPolicyScreen() {
               className="ap-cat"
               id="ap-cat-filter"
               panelAside
-              leadingIcon={<NavRulesIcon strokeWidth={1.7} strokeLinecap="round" />}
+              leadingIcon={<FilterIcon />}
               ariaLabel={t('appPolicy.categoryFilter')}
               value={category}
               onChange={(v) => setCategory(v as AppCategory)}

@@ -13,6 +13,7 @@ import { useAppStore } from '/src/store/app-store';
 import { MobileNodesScreen } from '/src/mobile/nodes/MobileNodesScreen';
 import { useMobileNodeDeletion } from '/src/mobile/nodes/node-deletion';
 import { MobileToaster } from '/src/mobile/MobileToaster';
+import { FloatingActionDock } from '/src/shared/FloatingActions';
 import { useStagedConfigStore } from '/src/store/staged-config-store';
 import { useMobileFormStore } from '/src/mobile/forms/form-store';
 import meshFixture from '/src/contracts/mesh-route-report.fixture.json';
@@ -26,7 +27,8 @@ import '/src/mobile/nodes/nodes.css';
 import '/src/mobile/forms/forms.css';
 import '/src/mobile/redesign.css';
 await i18nReady;
-const mode = new URLSearchParams(location.search).get('mode');
+const params = new URLSearchParams(location.search);
+const mode = params.get('mode');
 const node = { id: 'node-a', name: '测试节点', protocol: 'vless', address: '198.51.100.7', port: 443 };
 const warp = { id: 'warp-1', name: 'WARP', protocol: 'wireguard', address: 'engage.cloudflareclient.com', port: 2408 };
 const tailscale = { id: 'ts-1', name: 'Tailscale', protocol: 'tailscale', address: '', port: 0, tailscaleSettings: {} };
@@ -123,12 +125,17 @@ function WarpDeleteHarness() {
     afterDelete: () => { test.opened++; },
   })}>重新注册 WARP</button>;
 }
+function ResponsiveNodesHarness() {
+  const [dock, setDock] = React.useState(null);
+  return <div className="m-shell" data-navigation="visible">
+    <div className="m-screen-viewport"><div className="m-scroll">
+      <div className="m-page"><FloatingActionDock.Provider value={dock}><MobileNodesScreen /></FloatingActionDock.Provider></div>
+    </div></div>
+    {params.has('dock') && <div className="m-dock"><div ref={setDock} className="floating-action-dock" /></div>}
+  </div>;
+}
 createRoot(document.getElementById('root')).render(<main className="mobile-root">
-  {responsive
-    ? <div className="m-shell"><div className="m-screen-viewport"><div className="m-scroll">
-        <div className="m-page"><MobileNodesScreen /></div>
-      </div></div></div>
-    : mode?.startsWith('warp') ? <WarpDeleteHarness /> : <MobileNodesScreen />}
+  {responsive ? <ResponsiveNodesHarness /> : mode?.startsWith('warp') ? <WarpDeleteHarness /> : <MobileNodesScreen />}
   <div className="m-dock" style={{ position: 'fixed', inset: 'auto 0 0' }}><MobileToaster /></div>
 </main>);
 `;
@@ -309,7 +316,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     const page = await browser.newPage({ viewport: { width: 1120, height: 720 }, locale: 'en-US' });
     page.setDefaultTimeout(4_000);
     try {
-      await page.goto(`${origin}/__nodes-toast?mode=responsive-view`);
+      await page.goto(`${origin}/__nodes-toast?mode=responsive-view&dock`);
       const rows = page.locator('.mn-row');
       await rows.first().waitFor();
       const cards = page.locator('.m-view-switch button').first();
@@ -328,17 +335,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await setWidth(760);
       await expect.poll(() => page.locator('.mn-card-grid').getAttribute('data-node-card-columns')).toBe('3');
       const anchored = rows.nth(24);
-      const offset = (node = anchored) => node.evaluate((row) =>
-        row.getBoundingClientRect().top - document.querySelector('.mn-top')!.getBoundingClientRect().bottom);
-      const scrollBelowHeading = (node: typeof anchored) => node.evaluate(async (row) => {
+      const offset = (node = anchored) => node.evaluate((row) => {
+        const viewport = row.closest('.m-scroll')!.getBoundingClientRect();
+        const header = document.querySelector('.mn-top')!.getBoundingClientRect();
+        return row.getBoundingClientRect().top - Math.max(viewport.top, header.bottom);
+      });
+      const scrollRowToTop = (node: typeof anchored) => node.evaluate(async (row) => {
         const scroller = row.closest('.m-scroll')!;
-        const top = scroller.getBoundingClientRect().top + document.querySelector('.mn-top')!.getBoundingClientRect().height;
+        const top = scroller.getBoundingClientRect().top;
         const delta = row.getBoundingClientRect().top - top - 4;
         const scrolled = new Promise(resolve => scroller.addEventListener('scroll', resolve, { once: true }));
         scroller.scrollBy({ top: delta, behavior: 'instant' });
         await scrolled;
       });
-      await scrollBelowHeading(anchored);
+      await scrollRowToTop(anchored);
       const before = await offset();
       expect(before).toBeGreaterThan(0);
       expect(before).toBeLessThan(8);
@@ -357,12 +367,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await page.mouse.wheel(0, 200);
       await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(oldScroll + 100);
       const firstFullyVisible = await rows.evaluateAll(nodes => {
-        const bottom = document.querySelector('.mn-top')!.getBoundingClientRect().bottom;
-        return nodes.findIndex(node => node.getBoundingClientRect().top >= bottom);
+        const viewport = nodes[0]!.closest('.m-scroll')!.getBoundingClientRect();
+        const header = document.querySelector('.mn-top')!.getBoundingClientRect();
+        const edge = Math.max(viewport.top, header.bottom);
+        return nodes.findIndex(node => node.getBoundingClientRect().top >= edge);
       });
       expect(firstFullyVisible).toBeGreaterThan(24);
       const manuallyAnchored = rows.nth(firstFullyVisible);
       const afterUserScroll = await offset(manuallyAnchored);
+      const launcher = page.locator('.m-dock .floating-actions-trigger');
+      await launcher.click();
+      expect(await launcher.getAttribute('aria-expanded')).toBe('true');
       await list.click();
       await expect.poll(layout).toBe('block');
       await expect.poll(() => offset(manuallyAnchored)).toBeCloseTo(afterUserScroll, 0);
@@ -372,7 +387,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await setWidth(760);
       await expect.poll(() => list.getAttribute('aria-pressed')).toBe('true');
       expect(await storedView()).toBe('list');
-      await page.reload();
+      // The saved view survives a fresh entry with the inline toolbar fallback.
+      await page.goto(`${origin}/__nodes-toast?mode=responsive-view`);
       await rows.first().waitFor();
       await expect.poll(() => list.getAttribute('aria-pressed')).toBe('true');
       await cards.click();
@@ -387,17 +403,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await expect.poll(() => search.evaluate(input => input === document.activeElement)).toBe(true);
       expect((await closeSearch.boundingBox())!.width).toBeGreaterThanOrEqual(44);
       expect((await search.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      // Search opens inside the action strip instead of spawning a new row.
-      expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
-      expect(Math.abs((await search.boundingBox())!.y - (await closeSearch.boundingBox())!.y)).toBeLessThan(5);
+      // Search stays in the action strip with the differently sized controls on the same row.
+      const searchSharesToolbarRow = async () => {
+        expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
+        const field = (await search.boundingBox())!;
+        const close = (await closeSearch.boundingBox())!;
+        expect(Math.abs((field.y + field.height / 2) - (close.y + close.height / 2))).toBeLessThan(5);
+      };
+      await searchSharesToolbarRow();
       const filteredOut = rows.filter({ hasText: 'Fixture 10' }).first();
-      await scrollBelowHeading(filteredOut);
+      await scrollRowToTop(filteredOut);
       await search.fill('Fixture 2');
       await filteredOut.waitFor({ state: 'detached' });
       await setWidth(320);
       await expect.poll(layout).toBe('block');
-      expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
-      expect(Math.abs((await search.boundingBox())!.y - (await closeSearch.boundingBox())!.y)).toBeLessThan(5);
+      await searchSharesToolbarRow();
       expect(await search.evaluate((input) => input === document.activeElement)).toBe(true);
       expect(await search.inputValue()).toBe('Fixture 2');
       expect(await rows.count()).toBe(11);

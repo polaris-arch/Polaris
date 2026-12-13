@@ -624,6 +624,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
   pointer-events:auto; white-space:normal; }
 .hover-card .tip-t{ font-weight:600; }
 /* app-rule 卡（原型 :5213-5225）：匹配条件 pill 墙 + 分隔线 + 出口行 */
+.hover-card:has(.tc-conds){ overflow:auto; overscroll-behavior:contain; }
 .hover-card .tc-conds{ display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; }
 .hover-card .tc-cond{ font-size:10.5px; font-family:var(--mono); padding:2px 6px; border-radius:5px; background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); }
 .hover-card .tc-cond b{ color:hsl(var(--flow-hi)); font-weight:640; }

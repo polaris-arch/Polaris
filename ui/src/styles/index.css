@@ -2226,8 +2226,11 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 /* Do not leave the desktop action launcher visible through the dialog backdrop. */
 :root:has(dialog.dlg[open]:not([aria-hidden="true"])) .main > .floating-action-dock { opacity:0; }
 .main > .floating-action-dock > .floating-actions { position:absolute; inset-inline-end:12px; inset-block-end:10px; }
-/* Keep the keyboard focus ring above the expanded desktop panel shadow. */
-.main > .floating-action-dock > .floating-actions > .floating-actions-trigger[aria-expanded="true"]:focus-visible { position:relative; z-index:1; }
+/* Keep the app policy launcher above its shadow for both pointer and keyboard. */
+.main > .floating-action-dock > .floating-actions:has(> .floating-actions-panel > .ap-toolbar) > .floating-actions-trigger[aria-expanded="true"],
+.main > .floating-action-dock > .floating-actions:not(:has(> .floating-actions-panel > .log-toolbar)) > .floating-actions-trigger[aria-expanded="true"]:focus-visible {
+  position:relative; z-index:1;
+}
 /* Desktop standalone actions and node/app/resource panels share the compact round launcher. */
 .main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) {
   --action-dock-size: 36px;
@@ -2407,10 +2410,11 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 .main .floating-actions-panel[data-expanded="true"]:has(> .log-toolbar) { transform:none; }
 .main .floating-actions-panel > .log-toolbar {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px;
+  reading-flow:grid-rows;
   min-width:0; padding:0; margin:0; border:0; background:none; box-shadow:none;
 }
 .main .floating-actions-panel .log-toolbar :is(.log-tb-primary,.log-tb-main) { display:contents; }
-.main .floating-actions-panel .log-toolbar .log-tb-search { grid-column:1/-1; min-width:0; }
+.main .floating-actions-panel .log-toolbar .log-tb-search { grid-column:1/-1; grid-row:1; min-width:0; }
 .main .floating-actions-panel .log-toolbar .log-filter-label:has(> .info-i) { column-gap:var(--info-leading-inset); }
 .main .floating-actions-panel .log-toolbar :is(.log-level-select,.log-source-select) { width:100%; }
 /* The desktop Logs selectors keep the same direction cue when expanded. */
@@ -2445,6 +2449,8 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn > svg { flex:none; }
 .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn > span:not(.cnt) {
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  /* Keep glyph edges inside the clip without changing the label's layout width. */
+  padding-inline:1px; margin-inline:-1px;
 }
 .main .floating-actions-panel .connection-page-actions > .btn.confirming,
 .main .floating-actions-panel .log-toolbar .log-tb-actions .btn.confirming,

@@ -118,9 +118,18 @@ export const NavNodesIcon = (p: IconProps) => (
   </svg>
 );
 
+const rulesPath = 'M4 6h16M7 12h10M10 18h4';
+const filterMask = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" d="${rulesPath}"/></svg>`,
+)}") center / contain no-repeat`;
+
+export const FilterIcon = () => (
+  <span aria-hidden="true" style={{ width: 16, height: 16, background: 'currentColor', mask: filterMask, forcedColorAdjust: 'preserve-parent-color' }} />
+);
+
 export const NavRulesIcon = (p: IconProps) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} {...p}>
-    <path d="M4 6h16M7 12h10M10 18h4" />
+    <path d={rulesPath} />
   </svg>
 );
 
