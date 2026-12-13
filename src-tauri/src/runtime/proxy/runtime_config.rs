@@ -5718,16 +5718,16 @@ impl ProxyRuntime {
             } else if projection.is_some() {
                 outcome.config.outbounds = build(&typed, bindings)?.config.outbounds;
             }
+            super::lan_gateway::check(&mut outcome.config, &deps.platform).map_err(|code| {
+                Box::new(RuntimeApplyResult::rejected(
+                    code,
+                    "inbounds.tun.gateway.forwarding",
+                ))
+            })?;
             Ok::<_, Box<RuntimeApplyResult>>(outcome)
         };
         let mut outcome = generate(&bindings)?;
         let candidate_ms = t_candidate.elapsed().as_millis();
-        if let Err(code) = super::lan_gateway::check(&mut outcome.config, &deps.platform) {
-            return decline(RuntimeApplyResult::rejected(
-                code,
-                "inbounds.tun.gateway.forwarding",
-            ));
-        }
         // Compare with the current R projection, not startup defaults, which may
         // have diverged after explicit live selection. Snapshot paths are CAS-bound
         // by the kernel, including automatic URLTest winners.
