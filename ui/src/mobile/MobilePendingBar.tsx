@@ -100,6 +100,20 @@ const PRIMARY_ACTIONS: readonly BarActionId[] = ['retryApply', 'apply', 'retryPe
 const RESET_KEY = 'mobile-reset-pending';
 const REVERT_SAVED_KEY = 'mobile-revert-saved-proxy-settings:';
 
+function focusPageAfterBarCloses(bar: HTMLDivElement | null): () => void {
+  const page = bar?.closest('.m-shell')?.querySelector<HTMLElement>('.m-page');
+  return () => {
+    if (!bar || !page) return;
+    // A detail sheet normally returns to its opener. The last edit removes both.
+    requestAnimationFrame(() => {
+      if (!bar.isConnected && document.activeElement === document.body && !document.hidden &&
+          !document.querySelector('[aria-modal="true"], [data-overlay="privacy-lock"]')) {
+        page.focus({ preventScroll: true });
+      }
+    });
+  };
+}
+
 export function MobilePendingBar(): ReactElement | null {
   const { t } = useTranslation();
   const pending = useAppStore((s) => s.pendingChanges);
@@ -142,6 +156,7 @@ export function MobilePendingBar(): ReactElement | null {
   const translateRef = useRef(simpleT);
   translateRef.current = simpleT;
   const { armed, confirmTwice } = useConfirmTwice();
+  const barRef = useRef<HTMLDivElement>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const configDetails = detailOpen && pending.restartDeferred ? pendingConfigDetails(pending, t) : null;
 
@@ -475,9 +490,11 @@ export function MobilePendingBar(): ReactElement | null {
         return;
       }
       case 'save':
-      case 'retrySave':
-        void useStagedConfigStore.getState().save();
+      case 'retrySave': {
+        const restoreFocus = focusPageAfterBarCloses(barRef.current);
+        void useStagedConfigStore.getState().save().then(saved => { if (saved) restoreFocus(); });
         return;
+      }
       case 'apply':
       case 'retryApply':
         void onApply();
@@ -526,6 +543,7 @@ export function MobilePendingBar(): ReactElement | null {
 
   return (
     <div
+      ref={barRef}
       className={`m-pending${view.err ? ' m-pending-err' : ''}`}
       role="status"
       aria-live="polite"
@@ -574,8 +592,10 @@ export function MobilePendingBar(): ReactElement | null {
                     type="button"
                     className="m-pending-btn"
                     onClick={() => {
+                      const restoreFocus = focusPageAfterBarCloses(barRef.current);
                       useStagedConfigStore.getState().revert(e.id);
                       toast.success(t('home.pendingRevertedOne'));
+                      restoreFocus();
                     }}
                   >
                     {t('home.pendingRevertOne')}

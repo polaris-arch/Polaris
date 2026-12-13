@@ -817,7 +817,7 @@ export function MobileShell({
         <div className="m-screen-viewport" ref={viewportRef}>
           <div className="m-scroll" ref={scrollRef}>
             <FloatingActionDock.Provider value={navigationVisible && canDockActions && !locked ? actionDock : null}>
-              <div className="m-page" ref={pageRef}>{children}</div>
+              <div className="m-page" ref={pageRef} tabIndex={-1}>{children}</div>
             </FloatingActionDock.Provider>
           </div>
         </div>

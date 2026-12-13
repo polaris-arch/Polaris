@@ -53,7 +53,13 @@ const networkProfiles=location.search.includes('scene-rows') ? Array.from({lengt
 const PendingBar=location.search.includes('pending-actions') && (await import('/src/mobile/MobilePendingBar')).MobilePendingBar;
 if (PendingBar) {
  const {useStagedConfigStore}=await import('/src/store/staged-config-store');
- useStagedConfigStore.setState({entries:Array.from({length:location.search.includes('long-pending') ? 20 : 1},(_,i)=>({id:i===0?'fixture-draft':'fixture-draft-'+i,label:i===0?'Staged fixture change':'Change '+i}))});
+ if (location.search.includes('two-pending')) {
+  useStagedConfigStore.setState({baseline:{servers:[],subscriptions:[],rules:[],networkProfiles,proxyMode:'smart',appRoutingEnabled:false},enabled:true});
+  useStagedConfigStore.getState().stage({id:'logLevel',kind:'setting',label:'Staged fixture change',entityPath:['logLevel'],nextValue:'debug'});
+  useStagedConfigStore.getState().stage({id:'appRoutingEnabled',kind:'setting',label:'Second fixture change',entityPath:['appRoutingEnabled'],nextValue:true});
+ } else {
+  useStagedConfigStore.setState({entries:Array.from({length:location.search.includes('long-pending') ? 20 : 1},(_,i)=>({id:i===0?'fixture-draft':'fixture-draft-'+i,label:i===0?'Staged fixture change':'Change '+i}))});
+ }
 }
 const connectionActions=new URLSearchParams(location.search).has('connection-actions');
 const DnsDefaults=location.search.includes('dns-picker-book') && (await import('/src/mobile/settings/DnsPage')).DnsDefaultsRows;
@@ -213,6 +219,9 @@ if(location.search.includes('native-tabs')){
   if(command==='plugin:event|listen')return Promise.resolve(++callback);
   if(placementFixture&&/^(rules_(add|update|delete|remove)|config_(save|apply|replace))/.test(command))window.__placementWrites.push(command);
   if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:rowNodes,subscriptions:[],rules:[],networkProfiles,proxyMode:'smart',appRoutingEnabled:false}});
+  if(command===C.CONFIG_SAVE&&PendingBar)return new Promise(resolve=>{
+   window.__finishPendingSave=()=>resolve({success:true,data:{status:'saved',config:args.config,version:'fixture-saved',savedOffline:true}});
+  });
   if(command===C.APP_PRESETS_LIST)return Promise.resolve({success:true,data:[]});
   if(command!=='mobile_set_tab_navigation')return Promise.resolve({success:true});
   calls.push({...args,webButtons:document.querySelectorAll('.m-nav button').length});
@@ -626,6 +635,48 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await expect.poll(() => page.locator('.m-pending-text').evaluate(button => button === document.activeElement)).toBe(true);
     } finally { await page.close(); }
   });
+  it.each(['revert', 'save', 'save with another sheet'] as const)('restores usable focus after pending %s', async (action) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pending-actions&two-pending');
+      const pending = page.locator('.m-pending');
+      const detail = pending.locator('button.m-pending-text');
+      const sheet = pending.getByRole('dialog');
+      const revert = sheet.getByRole('button', { name: 'Revert This Change' });
+      await detail.press('Enter');
+      await revert.first().click();
+      expect(await revert.count()).toBe(1);
+      if (action === 'revert') {
+        await revert.press('Enter');
+      } else {
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'detached' });
+        expect(await detail.evaluate(el => el === document.activeElement)).toBe(true);
+        await pending.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+        await page.waitForFunction(() => typeof (window as any).__finishPendingSave === 'function');
+        if (action === 'save with another sheet') {
+          await page.getByRole('button', { name: 'Open tab-blocking form' }).click();
+          await page.getByRole('dialog', { name: 'Native tabs form' }).waitFor();
+        }
+        await page.evaluate(() => (window as any).__finishPendingSave());
+      }
+      await pending.waitFor({ state: 'detached' });
+      if (action === 'save with another sheet') {
+        const overlay = page.getByRole('dialog', { name: 'Native tabs form' });
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        await expect.poll(() => overlay.evaluate(el => el.contains(document.activeElement))).toBe(true);
+        await page.keyboard.press('Escape');
+        await overlay.waitFor({ state: 'detached' });
+      } else {
+        await expect.poll(() => page.evaluate(() => document.activeElement?.matches('.m-page')
+          ? '.m-page' : document.activeElement?.tagName)).toBe('.m-page');
+        await page.keyboard.press('Tab');
+        expect(await page.getByRole('button', { name: 'Open tab-blocking form' }).evaluate(el => el === document.activeElement)).toBe(true);
+      }
+    } finally { await page.close(); }
+  });
+
   it('keeps one in-card Close for pending read-only detail with a Duo guide', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
