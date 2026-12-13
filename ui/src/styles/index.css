@@ -974,7 +974,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   border-color:var(--desktop-card-edge); box-shadow:var(--desktop-card-shadow);
 }
 .conn-card .cc-col{ border-radius:var(--r-lg); }
-.conn-card .cc-col.right{ justify-content:start; }
+.conn-card .cc-col.right{ justify-content:start; position:relative; }
 #s-home .cc-cols{ gap:calc((var(--sp-2) + var(--sp-3)) / 2); }
 #s-home .cc-hair{ background:var(--desktop-card-divider); }
 
