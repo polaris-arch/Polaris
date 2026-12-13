@@ -3393,9 +3393,10 @@ impl ProxyRuntime {
                     && state.restart.is_none()
                     && state.automatic_edit.is_none()
                     && !state.host.has_pending()
-                    && state.impact.as_ref().is_none_or(|choice| {
-                        observed.is_some() && choice.only_changes_proxy_listener_ports()
-                    })
+                    && state
+                        .impact
+                        .as_ref()
+                        .is_none_or(PreparedImpactChoice::only_changes_proxy_listener_ports)
             })
         {
             return None;
@@ -3413,8 +3414,8 @@ impl ProxyRuntime {
                 RuleSourceRecovery::BuiltinRepair(observed)
             }
         };
-        // Rebuild only the accepted policy. An unrelated saved edit and its
-        // confirmation never gain authority from a file appearing on disk.
+        // A file or forwarding change can rebuild the accepted policy, never
+        // the saved listener ports still waiting for confirmation.
         let (client, pending) = match Box::pin(self.prepare_runtime_candidate(
             running,
             Some(&desired),

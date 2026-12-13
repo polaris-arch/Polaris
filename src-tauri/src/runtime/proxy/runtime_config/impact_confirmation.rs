@@ -53,7 +53,7 @@ impl PreparedImpactChoice {
                 .is_some_and(|plan| match plan.effects.as_slice() {
                     [] => true,
                     // The saved port also moves the system proxy pointer after
-                    // confirmation. The independent rule candidate cannot move it.
+                    // confirmation. An independent policy rebuild cannot move it.
                     [effect] => {
                         effect.kind == HostEffectKind::SystemProxy
                             && plan.strategy == HostEffectStrategy::AfterCoreCommit
@@ -224,6 +224,12 @@ impl ProxyRuntime {
         };
         if !identity_equal(capabilities.active.as_ref(), pending.plan.expected.as_ref())
             || capabilities.control_revision != pending.plan.expected_control_revision
+            // A forwarding event can still be queued behind this confirmation.
+            || super::super::lan_gateway::forwarding_changed(
+                &pending.typed,
+                &pending.generated,
+                &pending.deps.platform,
+            )
             || pending
                 .host_plan
                 .as_ref()
