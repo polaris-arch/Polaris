@@ -1,6 +1,6 @@
 //! `proxy_ops` 生产实现：平台操作 trait + 运行时 `Platform` 分派的 `SystemProxyOpsImpl`。
 //!
-//! **本模块持有执行与重试**（三平台 enable 的 `retry_op` 边界包整段命令序列，设计文档 T2），
+//! **本模块持有执行与重试**。macOS legacy 接管在同一重试预算内从未完成的命令续跑。
 //! macOS legacy 接管使用有范围的 networksetup。exact 路径一旦被 controller 选中就
 //! fail closed，不再回落 CLI。
 //! 命令构造与输出解析在 `windows.rs` / `macos_cli.rs` / `linux.rs`，本模块不重复实现。
@@ -23,9 +23,10 @@ use super::linux::{
     parse_gsettings_string, validate_linux_gsettings_snapshot, LINUX_GSETTINGS_KEYS,
 };
 use super::macos_cli::{
-    mac_list_manageable_services, mac_read_proxy_command, mac_restore_owned_commands,
-    mac_service_disable_commands, mac_service_enable_commands, mac_service_restore_commands,
-    parse_mac_bypass_domains, parse_mac_service_proxy, MAC_BYPASS_READ_SUB, MAC_PROXY_READ_SUBS,
+    mac_list_manageable_services, mac_proxy_write_field_matches, mac_read_proxy_command,
+    mac_restore_owned_commands, mac_service_disable_commands, mac_service_enable_commands,
+    mac_service_restore_commands, parse_mac_bypass_domains, parse_mac_service_proxy,
+    MAC_BYPASS_READ_SUB, MAC_PROXY_READ_SUBS,
 };
 use super::model::{MacProxyTransactionWriter, ProxyEnableRequest, WindowsProxyRegistryWriter};
 // 仅 macOS 原生事务腿（`execute_macos_transaction`）消费；非 macOS 上该腿被 cfg 掉。
@@ -423,12 +424,24 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
         req: &ProxyEnableRequest,
         captured: Option<&[MacProxyServiceSnapshot]>,
     ) -> Result<(), SystemIntegrationError> {
-        retry_op(
-            &MAC_ENABLE_RETRY,
-            || {
-                if let Some((scope, read)) = captured.zip(self.legacy_proxy_reader()) {
+        if let Some((scope, read)) = captured.zip(self.legacy_proxy_reader()) {
+            let mut pending = scope
+                .iter()
+                .flat_map(|snapshot| {
+                    mac_service_enable_commands(&snapshot.service_name, req)
+                        .into_iter()
+                        .map(move |command| (snapshot, command))
+                })
+                .peekable();
+            let applied = req.mac_applied_status();
+            let mut baseline_id = None;
+            let mut baseline = SystemProxyStatus::default();
+            return retry_op(
+                &MAC_ENABLE_RETRY,
+                || {
                     let cli_services = self.list_network_services()?;
-                    for snapshot in scope {
+                    while let Some((snapshot, command)) = pending.peek_mut() {
+                        // Each name-based CLI write needs its own identity and field read.
                         let service = read(&snapshot.service_id)
                             .map_err(SystemIntegrationError::proxy)?
                             .filter(|service| {
@@ -440,12 +453,38 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
                                     snapshot.service_name
                                 ))
                             })?;
-                        // networksetup only accepts a name. Recheck its stable
-                        // ID for each service and retry before starting the writes.
-                        self.run_all(&mac_service_enable_commands(&service.name, req))?;
+                        let mut live = service.status.map_err(SystemIntegrationError::proxy)?;
+                        if baseline_id != Some(&snapshot.service_id) {
+                            // strip_self removes stale values from the recovery snapshot.
+                            baseline = if snapshot.clear_on_restore {
+                                live.clone()
+                            } else {
+                                snapshot.status.clone()
+                            };
+                            baseline.bypass_domains.get_or_insert_with(Vec::new);
+                            baseline_id = Some(&snapshot.service_id);
+                        }
+                        // A preceding proxy write may create the previously absent Proxies dictionary.
+                        live.bypass_domains.get_or_insert_with(Vec::new);
+                        if mac_proxy_write_field_matches(command, &baseline, &live) {
+                            command.args[1] = service.name;
+                            self.run(command)?;
+                        } else if !mac_proxy_write_field_matches(command, &applied, &live) {
+                            return Err(SystemIntegrationError::proxy(format!(
+                                "macOS 网络服务 {} 的代理设置在接管期间已变更",
+                                service.name
+                            )));
+                        }
+                        pending.next();
                     }
-                    return Ok(());
-                }
+                    Ok(())
+                },
+                self.sleeper,
+            );
+        }
+        retry_op(
+            &MAC_ENABLE_RETRY,
+            || {
                 let services = match captured {
                     Some(scope) => scope.iter().map(|svc| svc.service_name.clone()).collect(),
                     None => self.list_network_services()?,
@@ -936,8 +975,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
     }
 
     fn set_proxy(&self, req: &ProxyEnableRequest) -> Result<(), SystemIntegrationError> {
-        // retry 边界对齐上游：包**整个平台 enable 命令序列**（不含 marker/getProxyStatus——那在
-        // `SystemProxyController::enable` 里、上游同样在 retry 外）。瞬时抖动整序重试，不误判失败回滚。
+        // retry 边界不含由 controller 持有的 marker 与快照。
         match self.platform {
             Platform::Win => retry_op(
                 &WIN_ENABLE_RETRY,
@@ -1113,41 +1151,44 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
         let applied = marker.mac_legacy_applied.as_ref().unwrap_or(&mixed);
         let cli_services = self.list_network_services();
 
-        let mut restored = false;
-        let mut failure = None;
-        for snapshot in scope {
-            let (name, manageable, status) = if let Some(read) = self.legacy_proxy_reader() {
-                // Read ownership by ID after the CLI listing and any preceding
-                // writes. The name alone can have been reused by another service.
-                match read(&snapshot.service_id) {
-                    Ok(Some(service)) => (
-                        service.name,
-                        service.manageable,
-                        service.status.map_err(SystemIntegrationError::proxy),
-                    ),
-                    Ok(None) => continue,
-                    Err(error) => {
-                        failure.get_or_insert_with(|| SystemIntegrationError::proxy(error));
-                        continue;
-                    }
-                }
+        let read = self.legacy_proxy_reader();
+        let read_service = |snapshot: &MacProxyServiceSnapshot| {
+            let (name, manageable, status) = if let Some(read) = read {
+                let Some(service) =
+                    read(&snapshot.service_id).map_err(SystemIntegrationError::proxy)?
+                else {
+                    return Ok(None);
+                };
+                (
+                    service.name,
+                    service.manageable,
+                    service.status.map_err(SystemIntegrationError::proxy),
+                )
             } else {
                 let name = &snapshot.service_name;
                 (name.clone(), true, self.mac_read_service_strict(name))
             };
-            let mut current = match status {
-                Ok(status) => status,
-                Err(error) => {
-                    failure.get_or_insert(error);
-                    continue;
-                }
-            };
+            let mut current = status?;
             // A disabled Proxies protocol can still carry dormant endpoints.
             if !current.enabled {
                 current.http_proxy = None;
                 current.https_proxy = None;
                 current.socks_proxy = None;
             }
+            Ok::<_, SystemIntegrationError>(Some((name, manageable, current)))
+        };
+
+        let mut restored = false;
+        let mut failure = None;
+        for snapshot in scope {
+            let mut service = match read_service(snapshot) {
+                Ok(Some(service)) => service,
+                Ok(None) => continue,
+                Err(error) => {
+                    failure.get_or_insert(error);
+                    continue;
+                }
+            };
             let mut original = snapshot.status.clone();
             if !snapshot.protocol_enabled {
                 original.http_proxy = None;
@@ -1157,26 +1198,40 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
             if !snapshot.had_proxy_protocol {
                 original.bypass_domains = Some(Vec::new());
             }
-            let commands = mac_restore_owned_commands(&name, &original, applied, &current);
-            if commands.is_empty() {
-                continue;
-            }
-            match &cli_services {
-                Ok(services) if manageable && services.contains(&name) => {}
-                Ok(_) => {
-                    failure.get_or_insert_with(|| {
-                        SystemIntegrationError::proxy(format!(
-                            "macOS 网络服务 {name} 仍有 Polaris 代理配置，当前无法管理"
-                        ))
-                    });
+            let (name, _, current) = &service;
+            let commands = mac_restore_owned_commands(name, &original, applied, current);
+            for (index, mut command) in commands.into_iter().enumerate() {
+                // Start the next CLI write from the current ID and the field it owns.
+                if index != 0 && read.is_some() {
+                    service = match read_service(snapshot) {
+                        Ok(Some(service)) => service,
+                        Ok(None) => break,
+                        Err(error) => {
+                            failure.get_or_insert(error);
+                            break;
+                        }
+                    };
+                }
+                let (name, manageable, current) = &service;
+                if !mac_proxy_write_field_matches(&command, applied, current) {
                     continue;
                 }
-                Err(error) => {
-                    failure.get_or_insert_with(|| error.clone());
-                    continue;
+                match &cli_services {
+                    Ok(services) if *manageable && services.contains(name) => {}
+                    Ok(_) => {
+                        failure.get_or_insert_with(|| {
+                            SystemIntegrationError::proxy(format!(
+                                "macOS 网络服务 {name} 仍有 Polaris 代理配置，当前无法管理"
+                            ))
+                        });
+                        break;
+                    }
+                    Err(error) => {
+                        failure.get_or_insert_with(|| error.clone());
+                        break;
+                    }
                 }
-            }
-            for command in commands {
+                command.args[1].clone_from(name);
                 match self.run(&command) {
                     Ok(_) => restored = true,
                     Err(error) => {

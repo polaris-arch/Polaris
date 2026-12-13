@@ -3692,51 +3692,60 @@ fn mac_scoped_legacy_restore_clears_self_without_unknown_bypass() {
     assert_eq!(writes[0].args, ["-setwebproxystate", "Wi-Fi", "off"]);
 }
 
-/// networksetup keeps listing Wi-Fi after SystemConfiguration gives the name to a new ID.
-struct ReplacedMacService {
+/// networksetup keeps listing both names after a service changes or disappears.
+struct ChangedMacService {
     commands: MockRunner,
-    replace_on: &'static str,
-    replaced: Arc<std::sync::atomic::AtomicBool>,
+    trigger: &'static [&'static str],
+    fail_first: bool,
+    changed: Arc<std::sync::atomic::AtomicBool>,
 }
 
-impl ReplacedMacService {
-    fn ops(replace_on: &'static str) -> SystemProxyOpsImpl<Self> {
-        let replaced = Arc::new(std::sync::atomic::AtomicBool::new(false));
+impl ChangedMacService {
+    fn ops(
+        trigger: &'static [&'static str],
+        fail_first: bool,
+        live_status: impl Fn(&str, bool) -> Option<SystemProxyStatus> + Send + Sync + 'static,
+    ) -> SystemProxyOpsImpl<Self> {
+        let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let runner = Self {
             commands: MockRunner::default()
                 .with_arg_stdout("-listnetworkserviceorder", MAC_SERVICE_ORDER),
-            replace_on,
-            replaced: replaced.clone(),
+            trigger,
+            fail_first,
+            changed: changed.clone(),
         };
         SystemProxyOpsImpl::with_platform(runner, Platform::Mac)
             .with_noop_sleeper()
             .with_legacy_proxy_reader(move |id| {
                 let name = match id {
-                    "wifi-id" if !replaced.load(std::sync::atomic::Ordering::Relaxed) => "Wi-Fi",
+                    "wifi-id" => "Wi-Fi",
                     "ethernet-id" => "Ethernet",
                     _ => return Ok(None),
                 };
-                Ok(Some(super::ops::LegacyProxyService {
-                    name: name.into(),
-                    manageable: true,
-                    status: Ok(SystemProxyStatus {
-                        enabled: true,
-                        http_proxy: Some("127.0.0.1:8080".into()),
-                        ..Default::default()
-                    }),
-                }))
+                Ok(
+                    live_status(id, changed.load(std::sync::atomic::Ordering::Relaxed)).map(
+                        |status| super::ops::LegacyProxyService {
+                            name: name.into(),
+                            manageable: true,
+                            status: Ok(status),
+                        },
+                    ),
+                )
             })
     }
 }
 
-impl CommandRunner for ReplacedMacService {
+impl CommandRunner for ChangedMacService {
     fn run(&self, command: &Command, timeout: Duration) -> Result<CommandOutput, String> {
         let result = self.commands.run(command, timeout);
-        if command.args[0] == self.replace_on
+        if command
+            .args
+            .get(..self.trigger.len())
+            .is_some_and(|args| args == self.trigger)
             && !self
-                .replaced
+                .changed
                 .swap(true, std::sync::atomic::Ordering::Relaxed)
-            && self.replace_on == "-setwebproxy"
+            && self.fail_first
         {
             return Err("networksetup temporarily busy".into());
         }
@@ -3754,15 +3763,26 @@ fn mac_scoped_legacy_restore_skips_same_name_replacement() {
         mac_services: vec![ethernet, wifi],
         ..Default::default()
     };
-    // Replacement while enumerating or while restoring a preceding service.
-    for replace_on in ["-listnetworkserviceorder", "-setwebproxystate"] {
+    // Replace during enumeration, during Ethernet restoration, or after Wi-Fi HTTP restored.
+    for (trigger, wifi_http_restored) in [
+        (&["-listnetworkserviceorder"][..], false),
+        (&["-setwebproxystate", "Ethernet"][..], false),
+        (&["-setwebproxystate", "Wi-Fi"][..], true),
+    ] {
         let marker = mem_marker();
         assert!(matches!(
             marker.begin_legacy_if_absent("127.0.0.1:8080", Some(&original), None),
             ProxyMarkerBeginOutcome::Begun(_)
         ));
-        let mut controller =
-            SystemProxyController::new(ReplacedMacService::ops(replace_on), marker);
+        let ops = ChangedMacService::ops(trigger, false, |id, changed| {
+            (id != "wifi-id" || !changed).then(|| SystemProxyStatus {
+                enabled: true,
+                http_proxy: Some("127.0.0.1:8080".into()),
+                https_proxy: (id == "wifi-id").then(|| "127.0.0.1:8080".into()),
+                ..Default::default()
+            })
+        });
+        let mut controller = SystemProxyController::new(ops, marker);
 
         assert!(controller.recover_from_marker().unwrap().is_some());
         assert!(!controller.has_marker());
@@ -3774,8 +3794,15 @@ fn mac_scoped_legacy_restore_skips_same_name_replacement() {
             .into_iter()
             .filter(|command| command.args[0].starts_with("-set"))
             .collect();
-        assert_eq!(writes.len(), 1, "unexpected writes {writes:?}");
+        assert_eq!(
+            writes.len(),
+            if wifi_http_restored { 2 } else { 1 },
+            "{trigger:?}: {writes:?}"
+        );
         assert_eq!(writes[0].args, ["-setwebproxystate", "Ethernet", "off"]);
+        if wifi_http_restored {
+            assert_eq!(writes[1].args, ["-setwebproxystate", "Wi-Fi", "off"]);
+        }
     }
 }
 
@@ -3787,13 +3814,112 @@ fn mac_scoped_legacy_enable_retry_skips_same_name_replacement() {
         mac_services: vec![wifi],
         ..Default::default()
     };
-    let ops = ReplacedMacService::ops("-setwebproxy");
+    for fail_first in [true, false] {
+        let ops = ChangedMacService::ops(&["-setwebproxy"], fail_first, |_, changed| {
+            (!changed).then(SystemProxyStatus::default)
+        });
 
-    assert!(ops
-        .set_proxy_from_snapshot(&req(), Some(&original))
-        .is_err());
-    assert_eq!(ops.runner.commands.count_arg_exact("-setwebproxy"), 1);
-    assert!(!ops.runner.commands.ran_arg("-setsecurewebproxy"));
+        assert!(ops
+            .set_proxy_from_snapshot(&req(), Some(&original))
+            .is_err());
+        assert_eq!(ops.runner.commands.count_arg_exact("-setwebproxy"), 1);
+        assert!(!ops.runner.commands.ran_arg("-setsecurewebproxy"));
+    }
+}
+
+#[test]
+fn mac_scoped_legacy_restore_preserves_external_edits_after_first_write() {
+    let request = req();
+    let mut wifi = exact_mac_service("wifi-id", true);
+    wifi.service_name = "Wi-Fi".into();
+    wifi.status.bypass_domains = Some(vec!["intranet.example".into()]);
+    let original = ProxyOriginalSettings {
+        mac_services: vec![wifi],
+        ..Default::default()
+    };
+    let applied = request.mac_applied_status();
+    let marker = mem_marker();
+    assert!(matches!(
+        marker.begin_legacy_if_absent(
+            &request.our_host_port(),
+            Some(&original),
+            Some(applied.clone())
+        ),
+        ProxyMarkerBeginOutcome::Begun(_)
+    ));
+    let ops = ChangedMacService::ops(&["-setwebproxystate"], false, move |_, changed| {
+        let mut status = applied.clone();
+        if changed {
+            status.http_proxy = None;
+            status.https_proxy = Some("external.example:8888".into());
+            status.bypass_domains = Some(vec!["external.example".into()]);
+        }
+        Some(status)
+    });
+    let mut controller = SystemProxyController::new(ops, marker);
+
+    assert!(controller.recover_from_marker().unwrap().is_some());
+    assert!(!controller.has_marker());
+    let writes: Vec<_> = controller
+        .ops
+        .runner
+        .commands
+        .snapshot()
+        .into_iter()
+        .filter(|command| command.args[0].starts_with("-set"))
+        .map(|command| command.args[0].clone())
+        .collect();
+    assert_eq!(writes, ["-setwebproxystate", "-setsocksfirewallproxystate"]);
+}
+
+#[test]
+fn mac_scoped_legacy_enable_does_not_replay_completed_writes() {
+    let request = req();
+    let mut wifi = exact_mac_service("wifi-id", true);
+    wifi.service_name = "Wi-Fi".into();
+    let mut ethernet = exact_mac_service("ethernet-id", true);
+    ethernet.service_name = "Ethernet".into();
+    let original = ProxyOriginalSettings {
+        mac_services: vec![wifi, ethernet],
+        ..Default::default()
+    };
+    for external_edit in [false, true] {
+        let applied = request.mac_applied_status();
+        let ops = ChangedMacService::ops(
+            &["-setsecurewebproxy", "Ethernet"],
+            true,
+            move |id, changed| {
+                let mut status = SystemProxyStatus::default();
+                if changed && id == "wifi-id" {
+                    status = applied.clone();
+                    status.bypass_domains = Some(vec!["external.example".into()]);
+                }
+                if changed && id == "ethernet-id" {
+                    status.enabled = true;
+                    status.http_proxy = applied.http_proxy.clone();
+                    if external_edit {
+                        status.https_proxy = Some("external.example:8888".into());
+                    }
+                }
+                Some(status)
+            },
+        );
+
+        let result = ops.set_proxy_from_snapshot(&request, Some(&original));
+        assert_eq!(result.is_err(), external_edit);
+        assert_eq!(ops.runner.commands.count_arg_exact("Wi-Fi"), 4);
+        assert_eq!(ops.runner.commands.count_arg_exact("-setwebproxy"), 2);
+        assert_eq!(
+            ops.runner.commands.count_arg_exact("-setsecurewebproxy"),
+            if external_edit { 2 } else { 3 }
+        );
+        assert_eq!(
+            ops.runner
+                .commands
+                .count_arg_exact("-setproxybypassdomains"),
+            if external_edit { 1 } else { 2 }
+        );
+    }
 }
 
 #[test]

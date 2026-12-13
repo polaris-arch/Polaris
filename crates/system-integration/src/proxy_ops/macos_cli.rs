@@ -29,27 +29,47 @@ pub(super) fn mac_restore_owned_commands(
     mac_restore_commands(service, original, Some((applied, current)))
 }
 
+const MAC_PROXY_WRITE_SUBS: [(&str, &str); 3] = [
+    ("-setwebproxy", "-setwebproxystate"),
+    ("-setsecurewebproxy", "-setsecurewebproxystate"),
+    ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
+];
+const MAC_BYPASS_WRITE_SUB: &str = "-setproxybypassdomains";
+
+fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
+    [
+        status.http_proxy.as_deref(),
+        status.https_proxy.as_deref(),
+        status.socks_proxy.as_deref(),
+    ]
+}
+
+pub(super) fn mac_proxy_write_field_matches(
+    command: &Command,
+    expected: &SystemProxyStatus,
+    live: &SystemProxyStatus,
+) -> bool {
+    let sub = command.args[0].as_str();
+    if sub == MAC_BYPASS_WRITE_SUB {
+        return expected.bypass_domains == live.bypass_domains;
+    }
+    MAC_PROXY_WRITE_SUBS
+        .iter()
+        .position(|&(set, state)| sub == set || sub == state)
+        .is_some_and(|index| endpoints(expected)[index] == endpoints(live)[index])
+}
+
 fn mac_restore_commands(
     service: &str,
     original: &SystemProxyStatus,
     ownership: Option<(&SystemProxyStatus, &SystemProxyStatus)>,
 ) -> Vec<Command> {
-    // (读取子命令前缀, set 子命令, state 子命令)
-    const SPEC: [(&str, &str); 3] = [
-        ("-setwebproxy", "-setwebproxystate"),
-        ("-setsecurewebproxy", "-setsecurewebproxystate"),
-        ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
-    ];
-    fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
-        [
-            status.http_proxy.as_deref(),
-            status.https_proxy.as_deref(),
-            status.socks_proxy.as_deref(),
-        ]
-    }
-
     let mut cmds = Vec::new();
-    for (index, ((set_sub, state_sub), value)) in SPEC.iter().zip(endpoints(original)).enumerate() {
+    for (index, ((set_sub, state_sub), value)) in MAC_PROXY_WRITE_SUBS
+        .iter()
+        .zip(endpoints(original))
+        .enumerate()
+    {
         if ownership.is_some_and(|(applied, current)| {
             let expected = endpoints(applied)[index];
             let live = endpoints(current)[index];
@@ -238,7 +258,7 @@ pub const MAC_BYPASS_READ_SUB: &str = "-getproxybypassdomains";
 pub const MAC_BYPASS_EMPTY_SENTINEL: &str = "Empty";
 
 fn mac_service_bypass_command(service: &str, domains: &[String]) -> Command {
-    let mut args = vec!["-setproxybypassdomains".to_owned(), service.to_owned()];
+    let mut args = vec![MAC_BYPASS_WRITE_SUB.to_owned(), service.to_owned()];
     if domains.is_empty() {
         args.push(MAC_BYPASS_EMPTY_SENTINEL.to_owned());
     } else {
@@ -298,40 +318,14 @@ pub fn parse_mac_service_proxy(stdout: &str) -> Option<String> {
 /// disable/restore 路径，断开时的 fail-safe 语义不变。
 /// 上游 `MacOSSystemProxy.enableProxy` per-service 块（execFile argv 参数化）。
 pub fn mac_service_enable_commands(service: &str, req: &ProxyEnableRequest) -> Vec<Command> {
-    let mut cmds = Vec::new();
-    let http_port = req.http_port.to_string();
-    let socks_port = req.socks_port.to_string();
-
-    // HTTP 代理
-    cmds.push(Command {
-        program: "networksetup".into(),
-        args: vec![
-            "-setwebproxy".into(),
-            service.into(),
-            req.address.clone(),
-            http_port.clone(),
-        ],
-    });
-    // HTTPS 代理
-    cmds.push(Command {
-        program: "networksetup".into(),
-        args: vec![
-            "-setsecurewebproxy".into(),
-            service.into(),
-            req.address.clone(),
-            http_port.clone(),
-        ],
-    });
-    // SOCKS 代理
-    cmds.push(Command {
-        program: "networksetup".into(),
-        args: vec![
-            "-setsocksfirewallproxy".into(),
-            service.into(),
-            req.address.clone(),
-            socks_port,
-        ],
-    });
+    let mut cmds = Vec::with_capacity(4);
+    let ports = [req.http_port, req.http_port, req.socks_port];
+    for ((set, _), port) in MAC_PROXY_WRITE_SUBS.into_iter().zip(ports) {
+        cmds.push(Command::new(
+            "networksetup",
+            [set, service, &req.address, &port.to_string()],
+        ));
+    }
     // bypass（argv，原样接受 CIDR + 域名 + 通配）；空清单必须显式传 Empty，
     // 否则 networksetup 会收到参数不足的命令并拒绝执行。
     let bypass = format_bypass_for_mac(&req.bypass_list);
