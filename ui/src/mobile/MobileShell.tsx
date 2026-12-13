@@ -710,7 +710,8 @@ export function MobileShell({
               const y = capsule.top - height - gap;
               const x = capsule.left + (capsule.width - backSize) / 2;
               placeAction(x, y, height);
-              const panel = actionDock.querySelector<HTMLElement>('.floating-actions-panel[data-expanded="true"]');
+              // The mounted panel keeps fading after it stops accepting input.
+              const panel = actionDock.querySelector<HTMLElement>('.floating-actions-panel');
               const upper = panel ? placeUpperRailPopup(y + height / 2, top, bottom,
                 panel.scrollHeight + panel.offsetHeight - panel.clientHeight) : null;
               const panelBottom = Math.min(bottom, y + height * 0.5 + 46);
@@ -751,7 +752,7 @@ export function MobileShell({
         // Put the surface on the content side of the opener, not over it.
         const panelBottom = Math.min(bottom, y + size * 0.5 + 46);
         actionDock.style.setProperty('--m-rail-panel-width', `${Math.min(300, width - 2 * gap)}px`);
-        const panel = actionDock.querySelector<HTMLElement>('.floating-actions-panel[data-expanded="true"]');
+        const panel = actionDock.querySelector<HTMLElement>('.floating-actions-panel');
         const upper = panel
           ? placeUpperRailPopup(y + size / 2, top, bottom, panel.scrollHeight + panel.offsetHeight - panel.clientHeight)
           : null;
