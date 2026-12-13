@@ -59,25 +59,25 @@ describe('endpointDetourOptions —— 候选集', () => {
 });
 
 describe('applyDetour / detourDraftValue —— 提交与回显成对', () => {
-  it('哨兵 ⇒ 删键（不写 `direct` 字面量：盘上不留假的 id 引用）', () => {
+  it('不串联 ⇒ 删除已有引用', () => {
     const s = srv('a', { detour: 'old' });
     applyDetour(s, DETOUR_NONE);
     expect('detour' in s).toBe(false);
   });
 
-  it('空值 / 非字符串 ⇒ 同样删键', () => {
-    for (const v of ['', '   ', undefined, 42]) {
+  it('非字符串 ⇒ 同样删键', () => {
+    for (const v of [undefined, 42]) {
       const s = srv('a', { detour: 'old' });
       applyDetour(s, v);
       expect('detour' in s, `值 ${String(v)} 应删键`).toBe(false);
     }
   });
 
-  it('选了节点 ⇒ 写进 detour；回显取得回同一个值', () => {
+  it.each(['front', 'direct', ' direct ', '   '])('前置节点 ID %j 原样保存并回显', (id) => {
     const s = srv('a');
-    applyDetour(s, 'front');
-    expect(s.detour).toBe('front');
-    expect(detourDraftValue(s)).toBe('front');
+    applyDetour(s, id);
+    expect(s.detour).toBe(id);
+    expect(detourDraftValue(s)).toBe(id);
   });
 
   it('缺席回显 = 哨兵（缺省即默认）', () => {
@@ -194,8 +194,6 @@ describe('门 C：写 detour 的表单，提交侧全部走 applyDetour（含手
     // 生产的那一手：空值（= 移动端/桌面的「不串联」状态值）⇒ 删键。
     const fixed = applyDetour({ ...base, ...meta } as ServerConfig, '');
     expect('detour' in fixed, '选了「不串联」而磁盘上的串联关系没被清掉').toBe(false);
-    // 哨兵字面量同样删键（两端的下拉值是 `direct`，state 里落成 `''`，两种都要成立）。
-    expect('detour' in applyDetour({ ...base, ...meta } as ServerConfig, DETOUR_NONE)).toBe(false);
     // 正面对照：选了一个真节点时值要留住（否则「删得掉」可能只是「什么都不写」）。
     expect(applyDetour({ ...base, ...meta } as ServerConfig, 'other').detour).toBe('other');
   });

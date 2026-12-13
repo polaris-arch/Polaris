@@ -20,7 +20,7 @@
 import type { FieldSpec, FormValues, SelectOption } from './field-spec';
 import type { ServerConfig } from '@/contracts/types';
 import { WARP_MTU } from '@/domain/warp';
-import { DETOUR_NONE } from './detour-options';
+import { detourDraftValue, DETOUR_NONE } from './detour-options';
 import { ON_DEMAND_FIELD, onDemandDraftValue } from './on-demand-field';
 
 /**
@@ -87,7 +87,7 @@ export function warpAdvancedSpec(
  *
  * 「缺省即默认」同 `wg-logic.ts` / `ts-settings-logic.ts` 的那条纪律：`mtu` / `keepalive` 缺席
  * 回显成 `undefined`（R2：number 空绝不塞 0），`detour` 缺席回显成哨兵 `DETOUR_NONE`
- * （提交侧 `applyDetour` 再把哨兵翻译成删键，不在盘上写字面量 `'direct'`）。
+ * （提交时由 `applyDetour` 删除空引用）。
  */
 export function warpDraftFromNode(editNode?: ServerConfig): FormValues {
   const ws = editNode?.wireguardSettings;
@@ -107,7 +107,7 @@ export function warpDraftFromNode(editNode?: ServerConfig): FormValues {
     mtu: ws?.mtu,
     workers: ws?.workers,
     keepalive: ws?.persistentKeepalive,
-    detour: editNode.detour || DETOUR_NONE,
+    detour: detourDraftValue(editNode),
     bindInterface: editNode.bindInterface ?? '',
     onDemand: onDemandDraftValue(editNode),
   };

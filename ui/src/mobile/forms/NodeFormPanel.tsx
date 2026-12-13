@@ -52,6 +52,7 @@ import { api, IpcError } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import {
+  normalizeSelectOptions,
   parseNumberField,
   draftFromSpecs,
   type FormValue,
@@ -74,7 +75,7 @@ import {
 import { protoCodec, ProtoCodecError } from '@/components/dialogs/proto-codec';
 import { meshTunnelDraftError } from '@/components/dialogs/mesh-form-layout';
 import { applyMeshInboundPolicy, meshInboundPolicyError, normalizeMeshInboundPolicy } from '@/components/dialogs/mesh-inbound-policy';
-import { applyDetour } from '@/components/dialogs/detour-options';
+import { applyDetour, detourDraftValue, endpointDetourOptions } from '@/components/dialogs/detour-options';
 import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
 import { isAddresslessProtocol, tailcatSettingsError } from '@/domain/server-completeness';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
@@ -128,7 +129,7 @@ export function NodeFormPanel({
   const [name, setName] = useState(base?.name ?? '');
   const [address, setAddress] = useState(base?.address ?? '');
   const [portStr, setPortStr] = useState(base?.port != null ? String(base.port) : '443');
-  const [detour, setDetour] = useState(base?.detour ?? '');
+  const [detour, setDetour] = useState(detourDraftValue(base));
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const [draft, setDraft] = useState<FormValues>(() =>
     base !== undefined && isNodeProto(base.protocol)
@@ -283,12 +284,10 @@ export function NodeFormPanel({
         protos: protosInGroup(g),
       })).filter((g) => g.protos.length > 0);
 
-  /* 前置代理候选：`direct`（哨兵，提交时翻译成删键）+ 其余节点（排除自身）。
-     与桌面 `NodeDialog` 的 `detourOpts` 同一构造，不改射程。 */
-  const detourOptions = [
-    { value: 'direct', label: t('node.detourDirect') },
-    ...servers.filter((s) => s.id !== base?.id).map((s) => ({ value: s.id, label: s.name })),
-  ];
+  const detourOptions = normalizeSelectOptions(
+    endpointDetourOptions(servers, base?.id, t('node.detourDirect')),
+    detour,
+  );
 
   const subscriptionInterface =
     base?.subscriptionId !== undefined
@@ -402,12 +401,6 @@ export function NodeFormPanel({
       if (isMeshTunnelNodeProtocol(proto)) applyMeshInboundPolicy(full, policy);
       if (base?.subscriptionId !== undefined || bindInterface === '') delete full.bindInterface;
       else full.bindInterface = bindInterface;
-      /* 🔴 前置代理与 `bindInterface` **同形**（2026-09-06 复审，两端同批改）：上面那句
-         `if (detour !== '') meta.detour = detour` 在选了「不串联」时不写键，而 `codecBase` 是
-         `{ ...base, ...meta }` ⇒ 存量 `base.detour` 从 spread 里活下来，`protoCodec.toConfig`
-         全程不碰 detour ⇒ 界面显示「不串联」而盘上的串联关系没清掉、流量照走前置代理。
-         走共用的 `applyDetour`（空值/哨兵 ⇒ **删键**，不写字面量 'direct'）——
-         Wg / Ts / Warp 三个表单本来就在用它，只有节点表单这条腿此前手写。 */
       applyDetour(full, detour);
 
       /* Tailcat 的 key / DERP 形态门，与生成侧、store 落盘门同一判据（`tailcatSettingsError` 镜像 Rust
@@ -651,9 +644,9 @@ export function NodeFormPanel({
                 <MobileSelect
                   id="mnf-detour"
                   className="m-form-select"
-                  value={detour === '' ? 'direct' : detour}
+                  value={detour}
                   onChange={(e) => {
-                    setDetour(e.target.value === 'direct' ? '' : e.target.value);
+                    setDetour(e.target.value);
                     setDirty(true);
                   }}
                 >

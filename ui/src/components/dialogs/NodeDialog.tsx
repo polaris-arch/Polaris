@@ -41,6 +41,7 @@ import {
   FormFields,
   FormSection,
   FormTabs,
+  toCselOptions,
   parseNumberField,
   draftFromSpecs,
   type FormValue,
@@ -68,7 +69,7 @@ import { isAddresslessProtocol, tailcatSettingsError } from '@/domain/server-com
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
 import { desktopMeshFields, desktopSystemInterfaceRequested, meshTunnelDraftError } from './mesh-form-layout';
 import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
-import { applyDetour } from './detour-options';
+import { applyDetour, detourDraftValue, endpointDetourOptions } from './detour-options';
 import { InfoIcon } from '@/components/InfoIcon';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { MeshInboundPolicyEditor, applyMeshInboundPolicy, meshInboundPolicyError, normalizeMeshInboundPolicy } from './MeshInboundPolicyEditor';
@@ -141,7 +142,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
   const [name, setName] = useState(base?.name ?? '');
   const [address, setAddress] = useState(base?.address ?? '');
   const [portStr, setPortStr] = useState(base?.port != null ? String(base.port) : '443');
-  const [detour, setDetour] = useState(base?.detour ?? '');
+  const [detour, setDetour] = useState(detourDraftValue(base));
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const config = useEffectiveConfig((value) => value);
   const proxyModeType = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
@@ -277,13 +278,10 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
         options: protosInGroup(g).map((v) => ({ value: v, label: protoLabel.get(v) ?? v })),
       })).filter((g) => g.options.length > 0);
 
-  // 前置代理 detour：direct + 其它节点（排除自身）。
-  const detourOpts: CselOption[] = [
-    { value: 'direct', label: t('node.detourDirect') },
-    ...servers
-      .filter((s) => s.id !== base?.id)
-      .map((s) => ({ value: s.id, label: s.name })),
-  ];
+  const detourOpts = toCselOptions(
+    endpointDetourOptions(servers, base?.id, t('node.detourDirect')),
+    detour,
+  );
 
   const requestClose = () => {
     if (!dirty) {
@@ -383,11 +381,6 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
       if (isMeshTunnelNodeProtocol(proto)) applyMeshInboundPolicy(full, policy);
       if (base?.subscriptionId || !bindInterface) delete full.bindInterface;
       else full.bindInterface = bindInterface;
-      /* 🔴 前置代理与 `bindInterface` **同形**，此前漏了这一手（2026-09-06 复审）：
-         `if (detour) meta.detour = detour` 在选了「不串联」时不写键，而 `codecBase` 是
-         `{ ...base, ...meta }` ⇒ 存量 `base.detour` 从 spread 里活下来，`protoCodec.toConfig`
-         全程不碰 detour ⇒ 写回的 `full.detour` 仍是旧值：界面显示「不串联」而流量照走前置代理。
-         走共用的 `applyDetour`（哨兵/空值 ⇒ **删键**，不写字面量 'direct'），与 Wg/Ts/Warp 三处同源。 */
       applyDetour(full, detour);
 
       // Tailcat 的 key/DERP 形态门与生成侧、store 落盘门同一判据（`tailcatSettingsError` 镜像 Rust
@@ -483,9 +476,9 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
       <Csel
         id="nd-detour"
         ariaLabel={t('node.chainVia')}
-        value={detour || 'direct'}
+        value={detour}
         onChange={(v) => {
-          setDetour(v === 'direct' ? '' : v);
+          setDetour(v);
           setDirty(true);
         }}
         options={detourOpts}
