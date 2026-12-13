@@ -28,7 +28,8 @@ import { ChevronLeftIcon } from '@/components/Icons';
  * 每个 `svg` 的路径数据逐字取自桌面客户端，出处在各函数注释里。
  */
 
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { turnPage } from '@/components/ListPager';
 import { useDismissableLayer } from '../back-stack';
 import { ConnectionRowActions, type ConnectionRowActionsVM } from './ConnectionRowActions';
 import { SheetHeading } from '../SheetHeading';
@@ -414,7 +415,7 @@ function Pager({
           aria-label={t('common.previousPage')}
           data-ios-page-action="previous"
           disabled={win.page === 0}
-          onClick={() => onPage(win.page - 1)}
+          onClick={event => turnPage(event, onPage, win.page, -1)}
         >
           {t('common.previousPage')}
         </button>
@@ -424,7 +425,7 @@ function Pager({
           aria-label={t('common.nextPage')}
           data-ios-page-action="next"
           disabled={win.page >= win.pageCount - 1}
-          onClick={() => onPage(win.page + 1)}
+          onClick={event => turnPage(event, onPage, win.page, 1)}
         >
           {t('common.nextPage')}
         </button>
@@ -804,24 +805,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   const searchLabel = segment === 'logs' ? t('logs.searchPlaceholder') : t('connections.search');
   const sortAction = props.overflow.find((item): item is SheetItem => item !== 'separator' && item.id === 'sort');
   const pageWindow = isList ? props.listWindow : props.logWindow;
-  const turnPage = isList ? props.onListPage : props.onLogPage;
-
-  function turnDockPage(event: MouseEvent<HTMLButtonElement>, nextPage: number) {
-    const origin = event.currentTarget;
-    const doc = origin.ownerDocument;
-    const keepDockFocus = isList && event.nativeEvent.isTrusted && event.detail === 0 && doc.activeElement === origin;
-    turnPage(nextPage);
-    if (!keepDockFocus) return;
-    // A pager command can disable itself at an endpoint. Keep keyboard focus
-    // in this dock without changing pointer focus or a still-enabled command.
-    doc.defaultView?.requestAnimationFrame(() => {
-      if (!origin.isConnected || !origin.disabled ||
-          (doc.activeElement !== doc.body && doc.activeElement !== origin) ||
-          origin.closest('[inert], [hidden]')) return;
-      origin.parentElement?.querySelector<HTMLButtonElement>('.mc-dock-page:not(:disabled)')?.focus({ preventScroll: true });
-    });
-  }
-
+  const onPage = isList ? props.onListPage : props.onLogPage;
 
   const segments: ReadonlyArray<{ id: ConnSegment; label: string }> = [
     { id: 'overview', label: t('mobileConnections.seg.overview') },
@@ -876,9 +860,9 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               )}
               {pageWindow.pageCount > 1 && <>
                 <button type="button" className="mc-btn mc-dock-page" aria-label={t('common.previousPage')} disabled={pageWindow.page === 0}
-                  onClick={event => turnDockPage(event, pageWindow.page - 1)}><ChevronLeftIcon aria-hidden="true" /></button>
+                  onClick={event => turnPage(event, onPage, pageWindow.page, -1)}><ChevronLeftIcon aria-hidden="true" /></button>
                 <button type="button" className="mc-btn mc-dock-page" aria-label={t('common.nextPage')} disabled={pageWindow.page >= pageWindow.pageCount - 1}
-                  onClick={event => turnDockPage(event, pageWindow.page + 1)}><ChevronLeftIcon className="mc-dock-next" aria-hidden="true" /></button>
+                  onClick={event => turnPage(event, onPage, pageWindow.page, 1)}><ChevronLeftIcon className="mc-dock-next" aria-hidden="true" /></button>
               </>}
             </div>}</FloatingActionDismiss.Consumer>
           </FloatingActions>}

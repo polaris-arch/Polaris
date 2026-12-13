@@ -856,7 +856,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.evaluate(kind => {
         const at = Date.now();
         const entries = Array.from({ length: 101 }, (_, i) => ({
-          id: 'pager-' + i, chains: ['direct'], rule: 'direct', metadata: { host: 'pager-' + i + '.test' },
+          id: 'pager-' + i, chains: ['direct'], rule: 'direct', metadata: { host: 'pager-' + i + (i < 30 ? '.subset.test' : '.test') },
         }));
         (window as any).__mobileLogRecovery[kind]({ reset: true, generation: 1, sequence: 1, at,
           connections: kind === 'detail' ? entries : entries.map(entry => ({ entry, closedAt: at * 1e6 })) });
@@ -878,6 +878,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(second.items[2].disabled).toBe(false);
       expect(await page.getByRole('button', { name: en.common.previousPage, exact: true }).count()).toBe(0);
       expect(await page.locator('.mc-pager-status').isVisible()).toBe(true);
+      await page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'next'), second.id);
+      await request('Page 3 of ');
+      await openSearch(page);
+      await page.getByRole('searchbox').fill('subset');
+      const filtered = await request('Page 1 of 2');
+      expect(filtered.items[2].disabled).toBe(true);
+      expect(await page.locator('.mc-pager-status').textContent()).toBe('1–20 of 30');
       await page.evaluate(() => {
         window.__polarisIosViewport!.value.verticalBarLayout = { frame: { x: 0, y: 344, width: 80, height: 100 } };
         window.dispatchEvent(new Event('polaris-ios-viewport-change'));
@@ -888,7 +895,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       }).then(handle => handle.jsonValue());
       expect(await present(second.id)).toBe(false);
       expect(await present(compact.id)).toBe(true);
-      expect(await page.getByRole('button', { name: en.common.previousPage, exact: true }).isVisible()).toBe(true);
+      const previous = page.getByRole('button', { name: en.common.previousPage, exact: true });
+      expect(await previous.isVisible()).toBe(true);
+      await page.getByRole('button', { name: en.common.nextPage, exact: true }).press('Enter');
+      await previous.and(page.locator(':focus')).waitFor();
 
     } finally { await page.close(); }
   }, 15_000);

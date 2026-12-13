@@ -85,6 +85,7 @@ import {
   type RuntimeLogLevel,
 } from '@/contracts/types';
 import { cycleSortState, type SortState } from '@/components/screens/connections/sort-cycle';
+import { useConnectionPage } from '@/components/screens/connections/use-connection-page';
 import { connectionRuleSubjects } from '@/components/screens/connections/connection-rule-subjects';
 import {
   maxLogId, mergeHydration, mergeSearchSnapshot, retainAfterClear, type LogRow, type LogSearchSnapshot,
@@ -105,7 +106,6 @@ import {
 import {
   ACTIVE_SORT_KEYS,
   CLOSED_SORT_KEYS,
-  CONNECTION_PAGE_SIZE,
   LOG_PAGE_SIZE,
   applyActiveFrame,
   applyClosedFrame,
@@ -291,7 +291,6 @@ export function MobileConnectionsScreen(): ReactElement {
   const [search, setSearch] = useState('');
   const [paused, setPaused] = useState(false);
   const [sort, setSort] = useState<SortState<ConnSortKey> | null>(null);
-  const [page, setPage] = useState(0);
 
   const [activeRows, setActiveRows] = useState<ConnRowVM[]>([]);
   const [closedRows, setClosedRows] = useState<ConnRowVM[]>([]);
@@ -794,7 +793,7 @@ export function MobileConnectionsScreen(): ReactElement {
     () => sortConnRows(filterByExactRule(listRows, segment === 'active' ? exactRule : null).filter((row) => matchConnRow(row, query)), sort, clock),
     [listRows, segment, exactRule, query, sort, clock],
   );
-  const listWindow = pageWindow(filteredRows.length, page, CONNECTION_PAGE_SIZE);
+  const [listWindow, setPage] = useConnectionPage(filteredRows.length, segment, query, sort, exactRule?.key);
   const visibleRows = filteredRows.slice(listWindow.start, listWindow.end);
 
   /* 🔴 登记条件挂在**交给视图渲染的那批行**上，不是「`expandedId` 非空」。
@@ -815,13 +814,8 @@ export function MobileConnectionsScreen(): ReactElement {
   }, [privacyMode, collapseRow]);
 
   useEffect(() => {
-    setPage(0);
     setExpandedId(null);
   }, [segment, exactRule, query, sort]);
-
-  useEffect(() => {
-    if (page !== listWindow.page) setPage(listWindow.page);
-  }, [page, listWindow.page]);
 
   useEffect(() => {
     setSort(null);

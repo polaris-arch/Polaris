@@ -134,8 +134,6 @@ export interface PageSlice {
   end: number;
 }
 
-/** 每页挂载上限。与桌面同值（`ConnectionsScreen.tsx` 的 `CONNECTION_PAGE_SIZE`）。 */
-export const CONNECTION_PAGE_SIZE = 20;
 /** 日志每页挂载上限，同桌面 `LOG_PAGE_SIZE`。 */
 export const LOG_PAGE_SIZE = 20;
 /** TOP 卡的条数选项，同桌面 `TOP_N_OPTIONS`。 */

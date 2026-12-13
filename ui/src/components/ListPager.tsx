@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeftIcon } from './Icons';
 
@@ -56,40 +56,38 @@ export function ListPager({
   );
 }
 
+/** 键盘翻到边界时，原按钮变为禁用，焦点留在同组仍可用的翻页按钮。 */
+export function turnPage(
+  event: MouseEvent<HTMLButtonElement>,
+  onPage: (page: number) => void,
+  page: number,
+  step: -1 | 1,
+) {
+  const source = event.currentTarget;
+  const doc = source.ownerDocument;
+  const keyboard = event.nativeEvent.isTrusted && event.detail === 0 && doc.activeElement === source;
+  onPage(page + step);
+  if (!keyboard) return;
+  const peer = step === 1 ? source.previousElementSibling : source.nextElementSibling;
+  doc.defaultView?.requestAnimationFrame(() => {
+    if (source.isConnected && source.disabled && doc.hasFocus() &&
+        (doc.activeElement === doc.body || doc.activeElement === source) &&
+        peer instanceof HTMLButtonElement && !peer.disabled && !peer.closest('[inert], [hidden]') &&
+        peer.getClientRects().length) {
+      peer.focus({ preventScroll: true });
+    }
+  });
+}
+
 export function ListPageButtons({
   page,
   pageCount,
   onPageChange,
   icons = false,
-  retainFocusAtBoundary = false,
 }: Pick<ListPagerProps, 'page' | 'pageCount' | 'onPageChange'> & {
   icons?: boolean;
-  retainFocusAtBoundary?: boolean;
 }) {
   const { t } = useTranslation();
-  const pending = useRef<{ source: HTMLButtonElement; peer: HTMLButtonElement; page: number } | null>(null);
-  const move = (event: MouseEvent<HTMLButtonElement>, nextPage: number) => {
-    const source = event.currentTarget;
-    const atBoundary = nextPage === 0 || nextPage === pageCount - 1;
-    const other = source.previousElementSibling ?? source.nextElementSibling;
-    pending.current = retainFocusAtBoundary && event.detail === 0 && atBoundary && document.activeElement === source
-      && other instanceof HTMLButtonElement ? { source, peer: other, page: nextPage } : null;
-    onPageChange(nextPage);
-  };
-  useLayoutEffect(() => {
-    const intent = pending.current;
-    pending.current = null;
-    if (!retainFocusAtBoundary || intent?.page !== page) return;
-    const { source, peer } = intent;
-    const frame = requestAnimationFrame(() => {
-      if (document.hasFocus() && document.activeElement === document.body &&
-          source.isConnected && source.disabled && peer.isConnected && !peer.disabled &&
-          !peer.closest('[hidden], [inert]') && peer.getClientRects().length) {
-        peer.focus({ preventScroll: true });
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [page, pageCount, retainFocusAtBoundary]);
   if (pageCount <= 1) return null;
 
   return (
@@ -99,7 +97,7 @@ export function ListPageButtons({
         className="btn ghost list-page-btn"
         aria-label={icons ? t('common.previousPage') : undefined}
         disabled={page === 0}
-        onClick={(event) => move(event, page - 1)}
+        onClick={(event) => turnPage(event, onPageChange, page, -1)}
       >
         {icons ? <ChevronLeftIcon aria-hidden="true" /> : t('common.previousPage')}
       </button>
@@ -108,7 +106,7 @@ export function ListPageButtons({
         className="btn ghost list-page-btn"
         aria-label={icons ? t('common.nextPage') : undefined}
         disabled={page >= pageCount - 1}
-        onClick={(event) => move(event, page + 1)}
+        onClick={(event) => turnPage(event, onPageChange, page, 1)}
       >
         {icons ? <ChevronLeftIcon className="list-page-next" aria-hidden="true" /> : t('common.nextPage')}
       </button>

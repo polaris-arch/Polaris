@@ -35,7 +35,7 @@ import { RuleSubjectMenuItems } from '@/components/RuleSubjectMenuItems';
 import { RuleRemoveMenuItem } from '@/components/dialogs/RuleRemovalDialog';
 import { Modal } from '@/components/dialogs/Modal';
 import { NavConnectionsIcon } from '@/components/Icons';
-import { ListPageButtons, ListPager, pageWindow } from '@/components/ListPager';
+import { ListPageButtons, ListPager } from '@/components/ListPager';
 import { HorizontalScrollArrow, useHorizontalScroll } from '@/components/HorizontalScroll';
 import { clampToWrap } from '@/lib/overlay-position';
 import { createTopicSubscription } from '@/lib/topic-subscription';
@@ -58,6 +58,7 @@ import {
 import { applyClosedHistoryUpdate } from './closed-history';
 import { connectionRuleSubjects } from './connection-rule-subjects';
 import { cycleSortState, type SortState } from './sort-cycle';
+import { useConnectionPage } from './use-connection-page';
 
 type ConnView = 'top' | 'active' | 'closed';
 
@@ -84,13 +85,6 @@ type SortKey =
   | 'ended'
   | 'proc';
 
-/**
- * 每页上限。不用「超长占位行 + 虚拟滚动」：WebKit 会按整个 table 滚动面维持
- * graphics surface，即使 DOM 只有十几行，1000 条历史的占位高度仍可把图形驻留推到数百 MiB。
- * `.152` 同包压力下活动页实际达到 42 行，50 行滚动面会把 graphics 高水位明显抬高。
- * 20 行约为两个默认视口、实际高度约 1060px；搜索/排序仍先作用于全部 1000 条数据。
- */
-const CONNECTION_PAGE_SIZE = 20;
 /**
  * TOP 视图展示条数（原型 seg2 :2026，默认 10）。
  *
@@ -263,7 +257,6 @@ export function ConnectionsScreen() {
   const [search, setSearch] = useState('');
   const [paused, setPaused] = useState(false);
   const [sort, setSort] = useState<SortState<SortKey> | null>(null);
-  const [page, setPage] = useState(0);
 
   const [rows, setRows] = useState<ConnRow[]>([]);
   const [activeClock, setActiveClock] = useState({
@@ -611,7 +604,7 @@ export function ConnectionsScreen() {
     }
     return list;
   }, [listRows, matchRow, sort, sortAt, sortSequence]);
-  const pagination = pageWindow(filteredRows.length, page, CONNECTION_PAGE_SIZE);
+  const [pagination, setPage] = useConnectionPage(filteredRows.length, view, q, sort);
   const visibleRows = filteredRows.slice(pagination.start, pagination.end);
   const tableEmpty = !privacyMode && listLoaded && visibleRows.length === 0;
   const emptyKind = tableEmpty ? (listRows.length === 0 ? 'plain' : 'search') : undefined;
@@ -619,15 +612,7 @@ export function ConnectionsScreen() {
   const tableLoading = !privacyMode && !listLoaded && (view === 'closed' || activeStatus === 'loading');
   const showTableColumns = !tableEmpty && !tableLoading;
 
-  useEffect(() => {
-    setPage(0);
-  }, [view, q, sort]);
-
-  useEffect(() => {
-    if (page !== pagination.page) setPage(pagination.page);
-  }, [page, pagination.page]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
   }, [pagination.page, view, q, sort]);
 
@@ -1027,7 +1012,7 @@ export function ConnectionsScreen() {
                 </span>
               </button>
             )}
-            <ListPageButtons {...pagination} onPageChange={setPage} icons retainFocusAtBoundary={view === 'closed'} />
+            <ListPageButtons {...pagination} onPageChange={setPage} icons />
             </div>}</FloatingActionDismiss.Consumer>
           </FloatingActions>
         )}
