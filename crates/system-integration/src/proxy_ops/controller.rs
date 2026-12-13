@@ -657,6 +657,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
     /// 1. **marker 在**才动手 —— 杜绝误清**用户自配**的代理（marker = 「这代理是我们设的」的唯一凭证）。
     /// 2. **实查仍指向我们**（`points_to_us`：精确 `host:port` 或 `host` 匹配 —— 后者兜 mac
     ///    socks 端口与 http 端口不同的情形）才 disable；否则只清失真 marker。
+    ///    无服务 ID 的 macOS 旧 marker 只能只读核对，确有残留时保留记录供处理。
     /// 3. **marker 删除竞态防护**：清失真 marker 前重读，若期间已被新一轮 enable 写了**新** marker
     ///    （`our_host_port` 变了）则保留 —— 否则会删掉新会话的 marker 致其兜底全瞎（上游 C1）。
     ///
@@ -746,7 +747,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         marker: ProxyMarkerData,
         restored_os: &mut bool,
     ) -> Result<Option<ProxyMarkerData>, SystemIntegrationError> {
-        if let Some(restored) = self.ops.restore_scoped_legacy_marker(&marker)? {
+        if let Some(restored) = self.ops.reconcile_legacy_proxy_marker(&marker)? {
             *restored_os = restored;
             self.clear_legacy_marker(&marker)?;
             self.original = None;

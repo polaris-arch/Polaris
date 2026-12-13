@@ -8,7 +8,7 @@
 use super::model::ProxyEnableRequest;
 use crate::error::SystemIntegrationError;
 use crate::exec::Command;
-use crate::proxy::SystemProxyStatus;
+use crate::proxy::{MacProxyPropertyValue, MacProxyTouchedSnapshot, SystemProxyStatus};
 use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_mac;
 
 /// macOS 恢复单服务原始代理 argv 序列：设了的 → set+state on；没设的 → state off（对称撤销）。
@@ -44,10 +44,22 @@ fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
     ]
 }
 
+pub(super) fn mac_has_applied_endpoint(
+    status: &SystemProxyStatus,
+    applied: &SystemProxyStatus,
+) -> bool {
+    status.enabled
+        && endpoints(status)
+            .into_iter()
+            .zip(endpoints(applied))
+            .any(|(live, expected)| live.is_some() && live == expected)
+}
+
 pub(super) fn mac_proxy_write_field_matches(
     command: &Command,
     expected: &SystemProxyStatus,
     live: &SystemProxyStatus,
+    touched: Option<(&MacProxyTouchedSnapshot, &MacProxyTouchedSnapshot)>,
 ) -> bool {
     let sub = command.args[0].as_str();
     if sub == MAC_BYPASS_WRITE_SUB {
@@ -56,7 +68,32 @@ pub(super) fn mac_proxy_write_field_matches(
     MAC_PROXY_WRITE_SUBS
         .iter()
         .position(|&(set, state)| sub == set || sub == state)
-        .is_some_and(|index| endpoints(expected)[index] == endpoints(live)[index])
+        .is_some_and(|index| match touched {
+            Some((expected, live)) => {
+                touched_protocols(expected)[index] == touched_protocols(live)[index]
+            }
+            None => endpoints(expected)[index] == endpoints(live)[index],
+        })
+}
+
+fn touched_protocols(snapshot: &MacProxyTouchedSnapshot) -> [[&MacProxyPropertyValue; 3]; 3] {
+    [
+        [
+            &snapshot.http_enabled,
+            &snapshot.http_host,
+            &snapshot.http_port,
+        ],
+        [
+            &snapshot.https_enabled,
+            &snapshot.https_host,
+            &snapshot.https_port,
+        ],
+        [
+            &snapshot.socks_enabled,
+            &snapshot.socks_host,
+            &snapshot.socks_port,
+        ],
+    ]
 }
 
 fn mac_restore_commands(

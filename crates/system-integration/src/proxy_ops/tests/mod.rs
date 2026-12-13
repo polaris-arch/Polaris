@@ -9,10 +9,11 @@ use super::*;
 use crate::error::SystemIntegrationError;
 use crate::exec::{CommandOutput, CommandRunner};
 use crate::proxy::{
-    LinuxGSettingsSnapshot, MacProxyServiceSnapshot, MacProxyTouchedSnapshot, MarkerFs,
-    ProxyMarker, ProxyMarkerBeginOutcome, ProxyMarkerData, ProxyMarkerPhase, ProxyMarkerRead,
-    ProxyOriginalSettings, ProxyTransactionSnapshot, SystemProxyStatus,
-    WindowsProxyRegistrySnapshot, WindowsRegistryDwordValue, WindowsRegistryStringValue,
+    LinuxGSettingsSnapshot, MacProxyPropertyValue, MacProxyServiceSnapshot,
+    MacProxyTouchedSnapshot, MarkerFs, ProxyMarker, ProxyMarkerBeginOutcome, ProxyMarkerData,
+    ProxyMarkerPhase, ProxyMarkerRead, ProxyOriginalSettings, ProxyTransactionSnapshot,
+    SystemProxyStatus, WindowsProxyRegistrySnapshot, WindowsRegistryDwordValue,
+    WindowsRegistryStringValue,
 };
 use polaris_helper_proto::Platform;
 use std::cell::{Cell, RefCell};
@@ -3706,6 +3707,19 @@ impl ChangedMacService {
         fail_first: bool,
         live_status: impl Fn(&str, bool) -> Option<SystemProxyStatus> + Send + Sync + 'static,
     ) -> SystemProxyOpsImpl<Self> {
+        Self::ops_with_touched(trigger, fail_first, move |id, changed| {
+            live_status(id, changed).map(|status| (status, None))
+        })
+    }
+
+    fn ops_with_touched(
+        trigger: &'static [&'static str],
+        fail_first: bool,
+        live_state: impl Fn(&str, bool) -> Option<(SystemProxyStatus, Option<MacProxyTouchedSnapshot>)>
+            + Send
+            + Sync
+            + 'static,
+    ) -> SystemProxyOpsImpl<Self> {
         let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let runner = Self {
             commands: MockRunner::default()
@@ -3716,18 +3730,19 @@ impl ChangedMacService {
         };
         SystemProxyOpsImpl::with_platform(runner, Platform::Mac)
             .with_noop_sleeper()
-            .with_legacy_proxy_reader(move |id| {
+            .with_legacy_proxy_reader(move |id, _| {
                 let name = match id {
                     "wifi-id" => "Wi-Fi",
                     "ethernet-id" => "Ethernet",
                     _ => return Ok(None),
                 };
                 Ok(
-                    live_status(id, changed.load(std::sync::atomic::Ordering::Relaxed)).map(
-                        |status| super::ops::LegacyProxyService {
+                    live_state(id, changed.load(std::sync::atomic::Ordering::Relaxed)).map(
+                        |(status, touched)| super::ops::LegacyProxyService {
                             name: name.into(),
                             manageable: true,
-                            status: Ok(status),
+                            status,
+                            touched,
                         },
                     ),
                 )
@@ -3824,6 +3839,55 @@ fn mac_scoped_legacy_enable_retry_skips_same_name_replacement() {
             .is_err());
         assert_eq!(ops.runner.commands.count_arg_exact("-setwebproxy"), 1);
         assert!(!ops.runner.commands.ran_arg("-setsecurewebproxy"));
+    }
+}
+
+#[test]
+fn mac_scoped_legacy_enable_preserves_edits_to_disabled_proxy_hosts() {
+    for (index, command) in [
+        "-setwebproxy",
+        "-setsecurewebproxy",
+        "-setsocksfirewallproxy",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let host = |value| {
+            MacProxyPropertyValue::PropertyListXml(format!(
+                r#"<plist version="1.0"><string>{value}</string></plist>"#,
+            ))
+        };
+        let mut wifi = exact_mac_service("wifi-id", true);
+        wifi.service_name = "Wi-Fi".into();
+        let original = wifi.touched.as_mut().unwrap();
+        [
+            &mut original.http_host,
+            &mut original.https_host,
+            &mut original.socks_host,
+        ][index]
+            .clone_from(&host("old.lan"));
+        let mut changed = original.clone();
+        [
+            &mut changed.http_host,
+            &mut changed.https_host,
+            &mut changed.socks_host,
+        ][index]
+            .clone_from(&host("new.lan"));
+        let settings = ProxyOriginalSettings {
+            mac_services: vec![wifi],
+            ..Default::default()
+        };
+        let ops = ChangedMacService::ops_with_touched(
+            &["-listnetworkserviceorder"],
+            false,
+            move |_, _| Some((SystemProxyStatus::default(), Some(changed.clone()))),
+        );
+        assert!(
+            ops.set_proxy_from_snapshot(&req(), Some(&settings))
+                .is_err(),
+            "{command}"
+        );
+        assert!(!ops.runner.commands.ran_arg(command), "{command}");
     }
 }
 

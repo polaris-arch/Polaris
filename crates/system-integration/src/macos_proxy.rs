@@ -506,6 +506,14 @@ impl Services {
         values
     }
 
+    fn copy_all(preferences: &Preferences) -> Result<OwnedCf, String> {
+        // The preferences object is live and the returned array is retained.
+        OwnedCf::new(
+            unsafe { SCNetworkServiceCopyAll(preferences.raw.raw()) },
+            "SCNetworkServiceCopyAll",
+        )
+    }
+
     fn enabled(&self) -> impl Iterator<Item = Service> + '_ {
         self.values
             .iter()
@@ -1080,38 +1088,40 @@ pub(crate) fn capture_all() -> Result<Vec<MacProxyServiceSnapshot>, String> {
     capture_manageable_services(&services)
 }
 
-#[allow(
-    unsafe_code,
-    reason = "reads retained services from the preferences service inventory"
-)]
-pub(crate) fn read_legacy_service(id: &str) -> Result<Option<LegacyProxyService>, String> {
+pub(crate) fn read_legacy_service(
+    id: &str,
+    capture_touched: bool,
+) -> Result<Option<LegacyProxyService>, String> {
     let _guard = operation_lock()
         .lock()
         .map_err(|_| "macOS 系统代理事务锁已损坏".to_string())?;
     let preferences = Preferences::open(false).map_err(|error| error.to_string())?;
     let current = Services::load(&preferences)?;
-    if let Some(service) = current.by_id(id) {
-        return Ok(Some(LegacyProxyService {
-            name: service.name(),
-            manageable: service.enabled() && service.manageable(),
-            status: service_proxy_status(service),
-        }));
-    }
-    // A service missing from the current set may still exist in another network location.
-    let all = OwnedCf::new(
-        unsafe { SCNetworkServiceCopyAll(preferences.raw.raw()) },
-        "SCNetworkServiceCopyAll",
-    )?;
-    for service in Services::array_values(&all) {
-        if service.id()? == id {
-            return Ok(Some(LegacyProxyService {
-                name: service.name(),
-                manageable: false,
-                status: service_proxy_status(service),
-            }));
+    let all;
+    let (service, manageable) = if let Some(service) = current.by_id(id) {
+        (service, service.enabled() && service.manageable())
+    } else {
+        // A service missing from the current set may still exist in another network location.
+        all = Services::copy_all(&preferences)?;
+        let mut found = None;
+        for service in Services::array_values(&all) {
+            if service.id()? == id {
+                found = Some(service);
+                break;
+            }
         }
-    }
-    Ok(None)
+        let Some(service) = found else {
+            return Ok(None);
+        };
+        (service, false)
+    };
+    let (status, touched) = service_proxy_values(service, capture_touched)?;
+    Ok(Some(LegacyProxyService {
+        name: service.name(),
+        manageable,
+        status,
+        touched,
+    }))
 }
 
 #[allow(
@@ -1688,33 +1698,47 @@ pub(crate) fn execute_transaction(payload_hex: &str) -> Result<(), String> {
     unsafe_code,
     reason = "reads a retained protocol's proxy configuration"
 )]
-fn service_proxy_status(service: Service) -> Result<SystemProxyStatus, String> {
+fn service_proxy_values(
+    service: Service,
+    capture_touched: bool,
+) -> Result<(SystemProxyStatus, Option<MacProxyTouchedSnapshot>), String> {
     let Some(protocol) = protocol(service, false)? else {
-        return Ok(SystemProxyStatus::default());
+        return Ok((
+            SystemProxyStatus::default(),
+            capture_touched.then(MacProxyTouchedSnapshot::default),
+        ));
     };
     let configuration = unsafe { SCNetworkProtocolGetConfiguration(protocol.raw()) };
-    if configuration.is_null() {
-        return Ok(SystemProxyStatus::default());
-    }
-    Ok(status_from_configuration(configuration, unsafe {
-        SCNetworkProtocolGetEnabled(protocol.raw()) != 0
-    }))
+    let protocol_enabled = unsafe { SCNetworkProtocolGetEnabled(protocol.raw()) != 0 };
+    let status = if configuration.is_null() {
+        SystemProxyStatus::default()
+    } else {
+        status_from_configuration(configuration, protocol_enabled)
+    };
+    let touched = capture_touched
+        .then(|| touched_from_configuration(configuration, true, protocol_enabled))
+        .transpose()?;
+    Ok((status, touched))
 }
 
-fn read_statuses() -> Result<Vec<(String, SystemProxyStatus)>, String> {
+pub(crate) fn read_statuses(
+    include_inactive: bool,
+) -> Result<Vec<(String, SystemProxyStatus)>, String> {
     let _guard = operation_lock()
         .lock()
         .map_err(|_| "macOS 系统代理事务锁已损坏".to_string())?;
     let preferences = Preferences::open(false).map_err(|error| error.to_string())?;
-    let services = Services::load(&preferences)?;
-    services
-        .enabled()
-        .map(|service| Ok((service.id()?, service_proxy_status(service)?)))
-        .collect()
+    let read = |service: Service| Ok((service.id()?, service_proxy_values(service, false)?.0));
+    if include_inactive {
+        let all = Services::copy_all(&preferences)?;
+        Services::array_values(&all).into_iter().map(read).collect()
+    } else {
+        Services::load(&preferences)?.enabled().map(read).collect()
+    }
 }
 
 pub(crate) fn read_any_status() -> Result<SystemProxyStatus, String> {
-    Ok(read_statuses()?
+    Ok(read_statuses(false)?
         .into_iter()
         .map(|(_, status)| status)
         .find(|status| status.enabled)
@@ -1742,7 +1766,7 @@ fn primary_service_id() -> Option<String> {
 }
 
 pub(crate) fn read_primary_status() -> Result<SystemProxyStatus, String> {
-    let statuses = read_statuses()?;
+    let statuses = read_statuses(false)?;
     if let Some(primary) = primary_service_id() {
         if let Some((_, status)) = statuses.iter().find(|(id, _)| *id == primary) {
             return Ok(status.clone());
