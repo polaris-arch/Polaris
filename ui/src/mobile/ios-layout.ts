@@ -173,38 +173,38 @@ export function applyNativeFoldLayout(value: IosViewportValue | null): void {
   const isHorizontal = (region: ReservedRegion) => region.orientation === 'horizontal' ||
     (region.orientation !== 'vertical' && region.width > region.height);
   const factor = value ? root.clientWidth / value.width / viewport.scale : 0;
-  const hasHorizontal = divisions.some(isHorizontal);
-  const hasVertical = divisions.some(region => !isHorizontal(region));
-  const mixed = android && hasHorizontal && hasVertical;
-  // Mixed Android regions reuse tabletop: select a horizontal split only
-  // when it separates two panes, independently of the native report order.
+  const multiple = android && divisions.length > 1;
+  // Prefer the topmost interior split, independent of Android report order.
   const tabletopLimit = viewport.y + (value?.height ?? 0) * factor;
-  const tabletopPrimary = mixed
+  const tabletop = multiple
     ? divisions.filter(region => isHorizontal(region) && region.y > viewport.y && bottom(region) < tabletopLimit)
-        .sort((a, b) => a.y - b.y || b.height - a.height)[0]
-    : undefined;
+        .sort((a, b) => a.y - b.y || b.height - a.height || Number(!!b.isFlatHinge) - Number(!!a.isFlatHinge))
+    : [];
   // Android book navigation sits on the left. Select its nearest division
   // from geometry, not from the order of the reported features.
   const bookLimit = viewport.x + (value?.width ?? 0) * factor;
-  const bookPrimary = android && divisions.length > 1 && hasVertical
+  const bookPrimary = multiple && !tabletop.length
     ? divisions.filter(region => !isHorizontal(region) && region.x > viewport.x && right(region) < bookLimit)
         .sort((a, b) => a.x - b.x || b.width - a.width)[0]
     : undefined;
-  const division = tabletopPrimary ?? bookPrimary ?? (mixed ? undefined : divisions[0]);
-  const horizontal = division && isHorizontal(division);
-  const flatHinge = horizontal && division?.isFlatHinge === true;
+  const primary = multiple ? tabletop[0] ?? bookPrimary : divisions[0];
+  const horizontal = primary && isHorizontal(primary);
+  const flatHinge = horizontal && primary.isFlatHinge === true;
+  // The legacy shell can occupy either outside pane. Measure the lower one
+  // from the last hinge and publish that actual hinge if the lower pane wins.
+  const lower = tabletop.length > 1
+    ? tabletop.reduce((last, item) => bottom(item) > bottom(last) ? item : last)
+    : primary;
+  const visibleBottom = Math.min(tabletopLimit, bottom(viewport));
+  const lowerPane = flatHinge && lower.isFlatHinge &&
+    visibleBottom - Math.max(viewport.y, bottom(lower)) > Math.max(0, primary.y - viewport.y);
+  const division = lowerPane ? lower : primary;
   const origin = horizontal ? viewport.y : viewport.x;
   const start = division ? horizontal ? division.y : division.x : 0;
   const gap = division ? horizontal ? division.height : division.width : 0;
   const limit = value ? origin + (horizontal ? value.height : value.width) * factor : 0;
   const end = start + gap;
-  // Keep the existing horizontal posture and use the larger remaining pane
-  // when the IME resizes or pans the WebView.
-  const visibleBottom = Math.min(limit, bottom(viewport));
-  const upperHeight = Math.min(visibleBottom, start) - viewport.y;
-  const lowerHeight = visibleBottom - Math.max(viewport.y, end);
-  const lowerPane = flatHinge && lowerHeight > Math.max(0, upperHeight);
-  const fits = flatHinge ? lowerPane || upperHeight > 0 : start > origin && end < limit;
+  const fits = flatHinge ? lowerPane || Math.min(visibleBottom, start) > viewport.y : start > origin && end < limit;
   const posture = division && finite(factor) && factor > 0 && finite(start) && finite(gap) && finite(limit) && fits
     ? horizontal ? 'tabletop' : 'book' : '';
   const layoutKey = () => [

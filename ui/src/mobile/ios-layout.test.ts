@@ -279,18 +279,48 @@ describe('Android WindowLayoutInfo geometry', () => {
         expect(dispatchEvent).toHaveBeenCalledTimes(6);
       }
 
+      const line = androidDivision({ orientation: 'horizontal', x: 0, y: 80, width: 800, height: 0 });
+      for (const packet of [[hinge, line], [line, hinge], [clipped, line], [line, clipped]]) {
+        apply(600, packet);
+        expect(root.dataset.foldPosture).toBe('tabletop');
+        expect(properties.get('--fold-start')).toBe('250px');
+        expect(properties.get('--fold-end')).toBe('250px');
+        expect(getAndroidFoldLayout().regions).toHaveLength(2);
+      }
+      expect(dispatchEvent).toHaveBeenCalledTimes(8);
+
+      // The lower pane must start below the last hinge, never across it.
+      visual.offsetTop = 0;
+      visual.height = 600;
+      const upper = { ...hinge, y: 220 };
+      const lower = { ...hinge, y: 400 };
+      for (const packet of [[lower, upper], [upper, lower]]) {
+        apply(600, packet);
+        expect(root.dataset.foldLowerPane).toBeUndefined();
+        expect(properties.get('--fold-start')).toBe('220px');
+      }
+      const nearTop = { ...hinge, y: 95 };
+      const alsoReported = { ...upper, isFlatHinge: false };
+      for (const packet of [[nearTop, upper, alsoReported], [alsoReported, upper, nearTop]]) {
+        apply(600, packet);
+        expect(root.dataset.foldLowerPane).toBe('');
+        expect(properties.get('--fold-start')).toBe('220px');
+        expect(properties.get('--fold-end')).toBe('240px');
+      }
+      expect(dispatchEvent).toHaveBeenCalledTimes(10);
+
       const full = { ...hinge, kind: 'occlusion' as const, isSeparating: false };
       apply(600, [full]);
       expect(root.dataset.foldPosture).toBeUndefined();
       expect(getAndroidFoldLayout().regions[0]).not.toHaveProperty('isFlatHinge');
       apply(600, [full]);
-      expect(dispatchEvent).toHaveBeenCalledTimes(7);
+      expect(dispatchEvent).toHaveBeenCalledTimes(11);
       apply(600, []);
       applyNativeFoldLayout(null);
       expect(getAndroidFoldLayout()).toEqual({ viewport: null, regions: [] });
       expect(root.dataset.foldPosture).toBeUndefined();
       expect(properties.size).toBe(0);
-      expect(dispatchEvent).toHaveBeenCalledTimes(8);
+      expect(dispatchEvent).toHaveBeenCalledTimes(12);
     } finally {
       applyNativeFoldLayout(null);
       vi.unstubAllGlobals();
