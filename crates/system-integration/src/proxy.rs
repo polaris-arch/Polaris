@@ -153,16 +153,18 @@ impl ProxyOriginalSettings {
     ) -> Self {
         let http = format!("{address}:{http_port}");
         let socks = format!("{address}:{socks_port}");
+        let is_self =
+            |proxy: &str| proxy == http || proxy == socks || marker_our_host_port == Some(proxy);
         let points_to_us = |status: &SystemProxyStatus| {
             status.enabled
-                && [&status.http_proxy, &status.https_proxy, &status.socks_proxy]
-                    .into_iter()
-                    .flatten()
-                    .any(|proxy| {
-                        proxy == &http
-                            || proxy == &socks
-                            || marker_our_host_port.is_some_and(|marker| proxy == marker)
-                    })
+                && [
+                    status.http_proxy.as_deref(),
+                    status.https_proxy.as_deref(),
+                    status.socks_proxy.as_deref(),
+                ]
+                .into_iter()
+                .flatten()
+                .any(is_self)
         };
 
         self.fallback = self.fallback.take().and_then(|status| {
@@ -188,12 +190,23 @@ impl ProxyOriginalSettings {
                     *service = previous.clone();
                     continue;
                 }
-                service.clear_on_restore = true;
-                service.configuration_plist = None;
-                service.status = SystemProxyStatus {
-                    bypass_domains: service.status.bypass_domains.take(),
-                    ..Default::default()
-                };
+                // Legacy restoration uses the projected protocol values. Keep
+                // external endpoints on the same service and the captured write baseline.
+                let status = &mut service.status;
+                for endpoint in [
+                    &mut status.http_proxy,
+                    &mut status.https_proxy,
+                    &mut status.socks_proxy,
+                ] {
+                    if endpoint.as_deref().is_some_and(is_self) {
+                        *endpoint = None;
+                    }
+                }
+                status.enabled = status.has_any_proxy();
+                if !status.enabled {
+                    service.clear_on_restore = true;
+                    service.configuration_plist = None;
+                }
             }
         }
         self

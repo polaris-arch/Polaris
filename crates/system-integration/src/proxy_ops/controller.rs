@@ -3,7 +3,7 @@
 //! `enable`/`disable`/`recover_from_marker`/`ensure_cleared` 与 `points_to_us` 是同一个
 //! marker 事务的 owner（设计文档 T1），整体留在本模块，不拆。
 
-use super::macos_cli::{endpoints, mac_legacy_endpoint_scope};
+use super::macos_cli::{endpoints, mac_legacy_dormant_endpoints, mac_legacy_endpoint_scope};
 use super::model::{PreparedProxyEffect, ProxyEnableRequest, TakeoverOutcome, TakeoverReceipt};
 use super::ops::{MacLegacyWrite, ProxySnapshotRelation, SystemProxyOps};
 use crate::error::SystemIntegrationError;
@@ -815,9 +815,34 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             .mac_legacy_writes
             .as_ref()
             .filter(|writes| writes.marker == marker);
-        let mut dormant = writes
-            .map(|writes| writes.endpoints.clone())
-            .unwrap_or_default();
+        let mut dormant = MacLegacyDormantEndpoints::new();
+        if let Some(writes) = writes {
+            dormant = self.marker.mac_legacy_dormant_endpoints();
+            // Carry forward only receipts still matching the captured endpoint.
+            // A successful write can replace that receipt for its own protocol.
+            for snapshot in &marker.mac_service_settings {
+                if let Some(previous) = dormant.get_mut(&snapshot.service_id) {
+                    let original = snapshot
+                        .touched
+                        .as_ref()
+                        .map(mac_legacy_dormant_endpoints)
+                        .unwrap_or_default();
+                    for (endpoint, observed) in previous.iter_mut().zip(original) {
+                        if *endpoint != observed {
+                            *endpoint = None;
+                        }
+                    }
+                }
+            }
+            for (id, written) in &writes.endpoints {
+                let receipts = dormant.entry(id.clone()).or_default();
+                for (endpoint, written) in receipts.iter_mut().zip(written) {
+                    if written.is_some() {
+                        endpoint.clone_from(written);
+                    }
+                }
+            }
+        }
         let unrecorded_bypass = writes.and_then(|writes| writes.unrecorded_bypass.as_deref());
         let may_restore_unrecorded_bypass = |service_id: &str| {
             unrecorded_bypass == Some(service_id)

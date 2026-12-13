@@ -4100,12 +4100,18 @@ impl DormantMacState {
 struct DormantMacRunner {
     runner: MockRunner,
     state: Arc<std::sync::Mutex<DormantMacState>>,
+    fail_https: std::sync::atomic::AtomicBool,
     fail_restore: std::sync::atomic::AtomicBool,
 }
 
 impl CommandRunner for DormantMacRunner {
     fn run(&self, command: &Command, timeout: Duration) -> Result<CommandOutput, String> {
         let result = self.runner.run(command, timeout)?;
+        if command.args[0] == "-setsecurewebproxy"
+            && self.fail_https.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err("injected HTTPS apply failure".into());
+        }
         let mut live = self.state.lock().unwrap();
         let mutates = [
             ("-setwebproxy", "-setwebproxystate"),
@@ -4218,6 +4224,7 @@ impl DormantMacOps {
                 runner: MockRunner::default()
                     .with_arg_stdout("-listnetworkserviceorder", MAC_SERVICE_ORDER),
                 state: state.clone(),
+                fail_https: false.into(),
                 fail_restore: fail_restore.into(),
             },
             Platform::Mac,
@@ -4236,6 +4243,80 @@ impl DormantMacOps {
         });
         Self { state, inner }
     }
+}
+
+#[test]
+fn mac_scoped_legacy_retries_port_change_after_partial_apply() {
+    let mut request = req();
+    let ops = DormantMacOps::new(None, false, false);
+    let mut controller = SystemProxyController::new(ops, mem_marker());
+    controller.enable(&request).unwrap();
+    controller.disable().unwrap();
+
+    request.http_port = 9090;
+    request.socks_port = 9090;
+    controller
+        .ops
+        .inner
+        .runner
+        .fail_https
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let error = controller.enable(&request).unwrap_err();
+    assert!(error.to_string().contains("injected HTTPS apply failure"));
+    assert!(!controller.has_marker());
+    {
+        let live = controller.ops.state.lock().unwrap();
+        assert_eq!(live.enabled, [false; 3]);
+        assert_eq!(
+            live.endpoints.each_ref().map(Option::as_deref),
+            [
+                Some("127.0.0.1:9090"),
+                Some("127.0.0.1:8080"),
+                Some("127.0.0.1:1080")
+            ]
+        );
+    }
+
+    controller
+        .ops
+        .inner
+        .runner
+        .fail_https
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let mut restarted = SystemProxyController::new(controller.ops, controller.marker);
+    restarted.enable(&request).unwrap();
+    restarted.disable().unwrap();
+    let live = restarted.ops.state.lock().unwrap();
+    assert_eq!(live.enabled, [false; 3]);
+    assert_eq!(
+        live.endpoints.each_ref().map(Option::as_deref),
+        [Some("127.0.0.1:9090"); 3]
+    );
+}
+
+#[test]
+fn mac_scoped_legacy_preserves_dormant_receipts_for_uncaptured_services() {
+    let mut request = req();
+    let ops = DormantMacOps::new(None, false, false);
+    let mut controller = SystemProxyController::new(ops, mem_marker());
+    controller.enable(&request).unwrap();
+    controller.disable().unwrap();
+
+    let first_service = {
+        let mut live = controller.ops.state.lock().unwrap();
+        let first_service = live.clone();
+        live.service_id = "other-id";
+        live.endpoints = [None, None, None];
+        first_service
+    };
+    request.http_port = 9090;
+    request.socks_port = 9090;
+    controller.enable(&request).unwrap();
+    controller.disable().unwrap();
+
+    *controller.ops.state.lock().unwrap() = first_service;
+    controller.enable(&request).unwrap();
+    controller.disable().unwrap();
 }
 
 #[test]
@@ -4313,19 +4394,29 @@ fn mac_scoped_legacy_rolls_back_known_bypass_without_persisted_receipt() {
 }
 
 #[test]
-fn mac_scoped_legacy_retains_original_bypass_when_stripping_active_self() {
-    let ops = DormantMacOps::new(Some("127.0.0.1:8080"), true, false);
-    let mut controller = SystemProxyController::new(ops, mem_marker());
+fn mac_scoped_legacy_retains_external_fields_when_stripping_active_self() {
     let request = req();
-    controller.enable(&request).unwrap();
-    assert_eq!(
-        controller.ops.state.lock().unwrap().bypass,
-        request.bypass_list
-    );
-    controller.disable().unwrap();
-    let state = controller.ops.state.lock().unwrap();
-    assert_eq!(state.bypass, ["external.example"]);
-    assert_eq!(state.enabled, [false; 3]);
+    for external_https in [None, Some("external.example:3128")] {
+        let ops = DormantMacOps::new(Some("127.0.0.1:8080"), true, false);
+        {
+            let mut live = ops.state.lock().unwrap();
+            live.endpoints[1] = external_https.map(str::to_owned);
+            live.enabled[1] = external_https.is_some();
+        }
+        let mut controller = SystemProxyController::new(ops, mem_marker());
+        controller.enable(&request).unwrap();
+        assert_eq!(
+            controller.ops.state.lock().unwrap().bypass,
+            request.bypass_list
+        );
+        controller.disable().unwrap();
+        let state = controller.ops.state.lock().unwrap();
+        assert_eq!(state.bypass, ["external.example"]);
+        assert_eq!(state.enabled, [false, external_https.is_some(), false]);
+        if let Some(endpoint) = external_https {
+            assert_eq!(state.endpoints[1].as_deref(), Some(endpoint));
+        }
+    }
 }
 
 #[test]

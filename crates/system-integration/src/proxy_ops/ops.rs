@@ -1325,19 +1325,26 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
             return Err(error);
         }
         if let Some(read) = read {
-            dormant.retain(|id, written| {
-                let off = read(id, true)
+            dormant.retain(|id, candidates| {
+                if !candidates.iter().any(Option::is_some) {
+                    return false;
+                }
+                let touched = read(id, true)
                     .ok()
                     .flatten()
-                    .and_then(|service| service.touched)
-                    .map(|touched| mac_legacy_dormant_endpoints(&touched))
-                    .unwrap_or_default();
-                for (candidate, observed) in written.iter_mut().zip(off) {
+                    .and_then(|service| service.touched);
+                let Some(touched) = touched else {
+                    // A service outside this session's scope received no writes.
+                    // If unavailable now, its receipt will be checked when captured again.
+                    return !scope.iter().any(|snapshot| snapshot.service_id == *id);
+                };
+                let off = mac_legacy_dormant_endpoints(&touched);
+                for (candidate, observed) in candidates.iter_mut().zip(off) {
                     if *candidate != observed {
                         *candidate = None;
                     }
                 }
-                written.iter().any(Option::is_some)
+                candidates.iter().any(Option::is_some)
             });
         } else {
             dormant.clear();
