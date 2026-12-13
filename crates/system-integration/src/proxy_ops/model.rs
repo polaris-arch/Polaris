@@ -86,6 +86,24 @@ impl ProxyEnableRequest {
     pub fn our_host_port(&self) -> String {
         format!("{}:{}", self.address, self.http_port)
     }
+
+    pub(crate) fn mac_applied_status(&self) -> SystemProxyStatus {
+        let bypass = polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_mac(
+            &self.bypass_list,
+        );
+        SystemProxyStatus {
+            enabled: true,
+            http_proxy: Some(self.our_host_port()),
+            https_proxy: Some(self.our_host_port()),
+            socks_proxy: Some(format!("{}:{}", self.address, self.socks_port)),
+            bypass_domains: Some(
+                bypass
+                    .into_iter()
+                    .filter(|value| value != "Empty")
+                    .collect(),
+            ),
+        }
+    }
 }
 
 /// 活态系统代理判定结果。

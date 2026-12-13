@@ -1,8 +1,7 @@
 //! G-互斥：macOS 两条系统代理实现腿的**实现面互斥门**。
 //!
-//! 今天两条腿都是活路径：legacy `set_proxy_from_snapshot` 先试原生事务
-//! （`macos_proxy.rs`，SystemConfiguration FFI），`MacProxyWriterError::Unavailable` 时回落
-//! `proxy_ops` 的 networksetup CLI 腿；exact 路径一旦选中则 fail closed。**两条都活着是设计，
+//! 今天两条腿都是活路径：exact 用 `macos_proxy.rs` 的 SystemConfiguration 事务，
+//! legacy 用 `proxy_ops` 的 networksetup CLI。exact 路径一旦选中则 fail closed。**两条都活着是设计，
 //! 两条各长出对方那套实现才是缺陷** —— 那时
 //! 「改哪边」失去唯一答案，同一个行为有两处可改、修一处另一处仍旧，且没有任何编译期信号。
 //!

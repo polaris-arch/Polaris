@@ -189,7 +189,7 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
     ///
     /// `mac_read_service` 把单协议读失败当「未设」，那对残留检测是可接受的降级；活态查询里
     /// 三条腿全读失败会得到 `enabled=false` → 谎报「系统代理未生效」→ 稳定误亮降级黄灯。
-    fn mac_read_service_strict(
+    pub(super) fn mac_read_service_strict(
         &self,
         service: &str,
     ) -> Result<SystemProxyStatus, SystemIntegrationError> {

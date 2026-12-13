@@ -67,6 +67,63 @@ impl CommandRunner for ArgvMockRunner {
 const OUR_ADDR: &str = "127.0.0.1";
 const OUR_PORT: u16 = 7890;
 
+#[test]
+fn mac_unscoped_legacy_marker_requires_absence_of_the_mixed_endpoint() {
+    for (service, protocol, port, residual) in [
+        ("Wi-Fi", "-getwebproxy", 7890, true),
+        ("Ethernet", "-getsecurewebproxy", 7890, true),
+        ("Ethernet", "-getsocksfirewallproxy", 7890, true),
+        ("Ethernet", "-getsocksfirewallproxy", 9999, false),
+    ] {
+        let other_service = if service == "Wi-Fi" {
+            "Ethernet"
+        } else {
+            "Wi-Fi"
+        };
+        let runner = ArgvMockRunner::default()
+            .on(&["-listnetworkserviceorder"], super::MAC_SERVICE_ORDER)
+            .on(
+                &[service, protocol],
+                format!("Enabled: Yes\nServer: 127.0.0.1\nPort: {port}"),
+            )
+            .on(
+                &[other_service, "-getwebproxy"],
+                "Enabled: Yes\nServer: foreign.example\nPort: 3128",
+            )
+            .on(
+                &["Ethernet", "-getwebproxy"],
+                "Enabled: No\nServer: 127.0.0.1\nPort: 7890",
+            );
+        let ops = SystemProxyOpsImpl::with_platform(runner, Platform::Mac);
+        let marker = super::mem_marker();
+        let original = SystemProxyStatus {
+            enabled: true,
+            http_proxy: Some("old.example:3128".into()),
+            ..Default::default()
+        };
+        super::write_legacy_marker(&marker, "127.0.0.1:7890", Some(&original));
+        let mut controller = SystemProxyController::new(ops, marker);
+        let before = controller.marker.read_checked();
+        let result = controller.recover_from_marker();
+        assert_eq!(
+            result.is_err(),
+            residual,
+            "{service} {protocol} {port}: {result:?}"
+        );
+        assert_eq!(controller.has_marker(), residual);
+        if residual {
+            assert_eq!(controller.marker.read_checked(), before);
+        }
+        assert!(controller
+            .ops
+            .runner
+            .calls
+            .borrow()
+            .iter()
+            .all(|cmd| !cmd.args[0].starts_with("-set")));
+    }
+}
+
 fn live(
     runner: ArgvMockRunner,
     platform: Platform,

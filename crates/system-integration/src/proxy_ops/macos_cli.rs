@@ -8,7 +8,10 @@
 use super::model::ProxyEnableRequest;
 use crate::error::SystemIntegrationError;
 use crate::exec::Command;
-use crate::proxy::SystemProxyStatus;
+use crate::proxy::{
+    parse_plist_xml, MacProxyPropertyValue, MacProxyServiceSnapshot, MacProxyTouchedSnapshot,
+    SystemProxyStatus,
+};
 use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_mac;
 
 /// macOS 恢复单服务原始代理 argv 序列：设了的 → set+state on；没设的 → state off（对称撤销）。
@@ -17,27 +20,176 @@ use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_m
 /// `host:port` 拆分复用 [`crate::proxy::split_host_port`]（与 Linux restorePlan 同一真值），
 /// 拆不出（畸形原始值）→ 该协议按「未设」关掉，不把畸形值喂给 networksetup。
 pub fn mac_service_restore_commands(service: &str, original: &SystemProxyStatus) -> Vec<Command> {
-    // (读取子命令前缀, set 子命令, state 子命令)
-    const SPEC: [(&str, &str); 3] = [
-        ("-setwebproxy", "-setwebproxystate"),
-        ("-setsecurewebproxy", "-setsecurewebproxystate"),
-        ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
-    ];
-    let values = [
-        original.http_proxy.as_deref(),
-        original.https_proxy.as_deref(),
-        original.socks_proxy.as_deref(),
-    ];
+    mac_restore_commands(service, original, None)
+}
 
+pub(super) fn mac_restore_owned_commands(
+    service: &str,
+    original: &SystemProxyStatus,
+    applied: &SystemProxyStatus,
+    current: &SystemProxyStatus,
+) -> Vec<Command> {
+    mac_restore_commands(service, original, Some((applied, current)))
+}
+
+const MAC_PROXY_WRITE_SUBS: [(&str, &str); 3] = [
+    ("-setwebproxy", "-setwebproxystate"),
+    ("-setsecurewebproxy", "-setsecurewebproxystate"),
+    ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
+];
+pub(super) const MAC_BYPASS_WRITE_SUB: &str = "-setproxybypassdomains";
+
+pub(super) fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
+    [
+        status.http_proxy.as_deref(),
+        status.https_proxy.as_deref(),
+        status.socks_proxy.as_deref(),
+    ]
+}
+
+pub(super) fn mac_has_applied_endpoint(
+    status: &SystemProxyStatus,
+    applied: &SystemProxyStatus,
+) -> bool {
+    status.enabled
+        && endpoints(status)
+            .into_iter()
+            .zip(endpoints(applied))
+            .any(|(live, expected)| live.is_some() && live == expected)
+}
+
+pub(super) fn mac_proxy_write_field_matches(
+    command: &Command,
+    expected: &SystemProxyStatus,
+    live: &SystemProxyStatus,
+    touched: Option<(&MacProxyTouchedSnapshot, &MacProxyTouchedSnapshot)>,
+) -> bool {
+    let sub = command.args[0].as_str();
+    if sub == MAC_BYPASS_WRITE_SUB {
+        return expected.bypass_domains == live.bypass_domains;
+    }
+    MAC_PROXY_WRITE_SUBS
+        .iter()
+        .position(|&(set, state)| sub == set || sub == state)
+        .is_some_and(|index| match touched {
+            Some((expected, live)) => {
+                touched_protocols(expected)[index] == touched_protocols(live)[index]
+            }
+            None => endpoints(expected)[index] == endpoints(live)[index],
+        })
+}
+
+fn touched_protocols(snapshot: &MacProxyTouchedSnapshot) -> [[&MacProxyPropertyValue; 3]; 3] {
+    [
+        [
+            &snapshot.http_enabled,
+            &snapshot.http_host,
+            &snapshot.http_port,
+        ],
+        [
+            &snapshot.https_enabled,
+            &snapshot.https_host,
+            &snapshot.https_port,
+        ],
+        [
+            &snapshot.socks_enabled,
+            &snapshot.socks_host,
+            &snapshot.socks_port,
+        ],
+    ]
+}
+
+pub(super) fn mac_legacy_proxy_write_index(command: &Command) -> Option<usize> {
+    MAC_PROXY_WRITE_SUBS
+        .iter()
+        .position(|&(set, _)| command.args[0] == set)
+}
+
+fn legacy_property(value: &MacProxyPropertyValue) -> Option<plist::Value> {
+    match value {
+        MacProxyPropertyValue::Absent => None,
+        MacProxyPropertyValue::PropertyListXml(xml) => parse_plist_xml(xml).ok(),
+    }
+}
+
+fn legacy_stored_endpoint([_, host, port]: [&MacProxyPropertyValue; 3]) -> Option<String> {
+    let host = legacy_property(host)?;
+    let host = host.as_string()?;
+    let port = u16::try_from(legacy_property(port)?.as_unsigned_integer()?).ok()?;
+    (!host.trim().is_empty() && port != 0).then(|| format!("{host}:{port}"))
+}
+
+pub(super) fn mac_legacy_dormant_endpoints(
+    touched: &MacProxyTouchedSnapshot,
+) -> [Option<String>; 3] {
+    touched_protocols(touched).map(|fields| {
+        let [enabled, ..] = fields;
+        let off = matches!(enabled, MacProxyPropertyValue::Absent)
+            || legacy_property(enabled).is_some_and(|v| {
+                v.as_unsigned_integer() == Some(0) || v.as_boolean() == Some(false)
+            });
+        off.then(|| legacy_stored_endpoint(fields)).flatten()
+    })
+}
+
+/// Validate the legacy write before touching any service, and identify endpoints whose
+/// provenance can be carried forward if networksetup writes and the stop read-back confirms.
+pub(super) fn mac_legacy_endpoint_scope(
+    snapshot: &MacProxyServiceSnapshot,
+    applied: &SystemProxyStatus,
+    previous: Option<&[Option<String>; 3]>,
+) -> Result<[bool; 3], &'static str> {
+    let Some(touched) = snapshot.touched.as_ref() else {
+        return Ok([false; 3]);
+    };
+    let dormant = mac_legacy_dormant_endpoints(touched);
+    let mut ours = [false; 3];
+    for (index, (protocol, fields)) in ["HTTP", "HTTPS", "SOCKS"]
+        .into_iter()
+        .zip(touched_protocols(touched))
+        .enumerate()
+    {
+        let stored = legacy_stored_endpoint(fields);
+        let eligible = stored.is_none()
+            || (dormant[index].is_some() && previous.is_some_and(|p| p[index] == dormant[index]));
+        if (!snapshot.protocol_enabled || endpoints(&snapshot.status)[index].is_none())
+            && !eligible
+            && stored.as_deref() != endpoints(applied)[index]
+        {
+            return Err(protocol);
+        }
+        ours[index] = eligible;
+    }
+    Ok(ours)
+}
+
+fn mac_restore_commands(
+    service: &str,
+    original: &SystemProxyStatus,
+    ownership: Option<(&SystemProxyStatus, &SystemProxyStatus)>,
+) -> Vec<Command> {
     let mut cmds = Vec::new();
-    for ((set_sub, state_sub), value) in SPEC.iter().zip(values) {
+    for (index, ((set_sub, state_sub), value)) in MAC_PROXY_WRITE_SUBS
+        .iter()
+        .zip(endpoints(original))
+        .enumerate()
+    {
+        if ownership.is_some_and(|(applied, current)| {
+            let expected = endpoints(applied)[index];
+            let live = endpoints(current)[index];
+            expected.is_none() || live != expected || value == live
+        }) {
+            continue;
+        }
         match crate::proxy::split_host_port(value) {
             Some(hp) => {
                 cmds.push(Command::new(
                     "networksetup",
                     [set_sub, service, &hp.host, &hp.port.to_string()],
                 ));
-                cmds.push(Command::new("networksetup", [state_sub, service, "on"]));
+                if ownership.is_none() {
+                    cmds.push(Command::new("networksetup", [state_sub, service, "on"]));
+                }
             }
             None => {
                 cmds.push(Command::new("networksetup", [state_sub, service, "off"]));
@@ -49,7 +201,13 @@ pub fn mac_service_restore_commands(service: &str, original: &SystemProxyStatus)
     // `None` = 捕获阶段没读到（旧 marker / 读失败）⇒ **什么都不做**。把它折成「写 Empty」会在
     // 读失败时反过来清掉用户的清单 —— 那比不还原更糟。
     // `Some(vec![])` = 用户本来就没有条目 ⇒ 写 `Empty` 哨兵清空（不能什么都不传，参数不足会被拒）。
-    if let Some(domains) = original.bypass_domains.as_ref() {
+    if let Some(domains) = original.bypass_domains.as_ref().filter(|_| {
+        ownership.is_none_or(|(applied, current)| {
+            current.bypass_domains.is_some()
+                && current.bypass_domains == applied.bypass_domains
+                && current.bypass_domains != original.bypass_domains
+        })
+    }) {
         cmds.push(mac_service_bypass_command(service, domains));
     }
     cmds
@@ -204,7 +362,7 @@ pub const MAC_BYPASS_READ_SUB: &str = "-getproxybypassdomains";
 pub const MAC_BYPASS_EMPTY_SENTINEL: &str = "Empty";
 
 fn mac_service_bypass_command(service: &str, domains: &[String]) -> Command {
-    let mut args = vec!["-setproxybypassdomains".to_owned(), service.to_owned()];
+    let mut args = vec![MAC_BYPASS_WRITE_SUB.to_owned(), service.to_owned()];
     if domains.is_empty() {
         args.push(MAC_BYPASS_EMPTY_SENTINEL.to_owned());
     } else {
@@ -264,40 +422,14 @@ pub fn parse_mac_service_proxy(stdout: &str) -> Option<String> {
 /// disable/restore 路径，断开时的 fail-safe 语义不变。
 /// 上游 `MacOSSystemProxy.enableProxy` per-service 块（execFile argv 参数化）。
 pub fn mac_service_enable_commands(service: &str, req: &ProxyEnableRequest) -> Vec<Command> {
-    let mut cmds = Vec::new();
-    let http_port = req.http_port.to_string();
-    let socks_port = req.socks_port.to_string();
-
-    // HTTP 代理
-    cmds.push(Command {
-        program: "networksetup".into(),
-        args: vec![
-            "-setwebproxy".into(),
-            service.into(),
-            req.address.clone(),
-            http_port.clone(),
-        ],
-    });
-    // HTTPS 代理
-    cmds.push(Command {
-        program: "networksetup".into(),
-        args: vec![
-            "-setsecurewebproxy".into(),
-            service.into(),
-            req.address.clone(),
-            http_port.clone(),
-        ],
-    });
-    // SOCKS 代理
-    cmds.push(Command {
-        program: "networksetup".into(),
-        args: vec![
-            "-setsocksfirewallproxy".into(),
-            service.into(),
-            req.address.clone(),
-            socks_port,
-        ],
-    });
+    let mut cmds = Vec::with_capacity(4);
+    let ports = [req.http_port, req.http_port, req.socks_port];
+    for ((set, _), port) in MAC_PROXY_WRITE_SUBS.into_iter().zip(ports) {
+        cmds.push(Command::new(
+            "networksetup",
+            [set, service, &req.address, &port.to_string()],
+        ));
+    }
     // bypass（argv，原样接受 CIDR + 域名 + 通配）；空清单必须显式传 Empty，
     // 否则 networksetup 会收到参数不足的命令并拒绝执行。
     let bypass = format_bypass_for_mac(&req.bypass_list);

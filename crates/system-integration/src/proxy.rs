@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// 系统代理状态。上游 `SystemProxyStatus`。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,16 +153,18 @@ impl ProxyOriginalSettings {
     ) -> Self {
         let http = format!("{address}:{http_port}");
         let socks = format!("{address}:{socks_port}");
+        let is_self =
+            |proxy: &str| proxy == http || proxy == socks || marker_our_host_port == Some(proxy);
         let points_to_us = |status: &SystemProxyStatus| {
             status.enabled
-                && [&status.http_proxy, &status.https_proxy, &status.socks_proxy]
-                    .into_iter()
-                    .flatten()
-                    .any(|proxy| {
-                        proxy == &http
-                            || proxy == &socks
-                            || marker_our_host_port.is_some_and(|marker| proxy == marker)
-                    })
+                && [
+                    status.http_proxy.as_deref(),
+                    status.https_proxy.as_deref(),
+                    status.socks_proxy.as_deref(),
+                ]
+                .into_iter()
+                .flatten()
+                .any(is_self)
         };
 
         self.fallback = self.fallback.take().and_then(|status| {
@@ -187,9 +190,23 @@ impl ProxyOriginalSettings {
                     *service = previous.clone();
                     continue;
                 }
-                service.clear_on_restore = true;
-                service.configuration_plist = None;
-                service.status = SystemProxyStatus::default();
+                // Legacy restoration uses the projected protocol values. Keep
+                // external endpoints on the same service and the captured write baseline.
+                let status = &mut service.status;
+                for endpoint in [
+                    &mut status.http_proxy,
+                    &mut status.https_proxy,
+                    &mut status.socks_proxy,
+                ] {
+                    if endpoint.as_deref().is_some_and(is_self) {
+                        *endpoint = None;
+                    }
+                }
+                status.enabled = status.has_any_proxy();
+                if !status.enabled {
+                    service.clear_on_restore = true;
+                    service.configuration_plist = None;
+                }
             }
         }
         self
@@ -363,6 +380,12 @@ pub struct ProxyMarkerData {
     /// macOS 原生事务的逐服务完整快照。旧 marker 没有该字段，默认空并走既有回退。
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub mac_service_settings: Vec<MacProxyServiceSnapshot>,
+    /// Planned values for the scoped macOS legacy write. Older records only know the web endpoint.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub mac_legacy_applied: Option<SystemProxyStatus>,
+    /// Services whose legacy bypass command succeeded. Historical markers carry no such proof.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub mac_legacy_bypass_written: Vec<String>,
 }
 
 /// 当前版本唯一支持的精确系统代理 mutation plan。
@@ -423,6 +446,9 @@ impl ProxyMarkerData {
         (!snapshot.is_empty()).then_some(snapshot)
     }
 }
+
+/// Inactive endpoint provenance, keyed by macOS service ID, in HTTP/HTTPS/SOCKS order.
+pub type MacLegacyDormantEndpoints = BTreeMap<String, [Option<String>; 3]>;
 
 /// FS 抽象：marker 文件读写。生产用真实文件系统，测试用内存 mock。
 /// read 在文件不存在 / 内容损坏时返回 None（不抛）；write/rm 返回 IO 结果，由上层按平台可逆性决策。
@@ -637,7 +663,7 @@ fn snapshot_kind(snapshot: &ProxyTransactionSnapshot) -> Option<SnapshotKind> {
     }
 }
 
-fn parse_plist_xml(xml: &str) -> Result<plist::Value, plist::Error> {
+pub(crate) fn parse_plist_xml(xml: &str) -> Result<plist::Value, plist::Error> {
     plist::Value::from_reader_xml(xml.as_bytes())
 }
 
@@ -766,9 +792,10 @@ pub(crate) fn validate_mac_proxy_snapshots(
             }
         }
         if service.clear_on_restore {
-            // 防自指快照的唯一合法 NULL 形态：protocol 确实存在，但恢复动作只能关闭静态三协议。
+            // A self-reference cannot be restored. The bypass list is independent.
             if service.configuration_plist.is_some()
-                || service.status != SystemProxyStatus::default()
+                || service.status.enabled
+                || service.status.has_any_proxy()
             {
                 return Err(format!(
                     "macOS 服务 {} 的 clear_on_restore 组合非法",
@@ -866,6 +893,8 @@ fn current_marker(
         original_settings: original.projection.clone(),
         // V2 mac exact snapshot 绝不双写进 legacy full-plist 字段。
         mac_service_settings: Vec::new(),
+        mac_legacy_applied: None,
+        mac_legacy_bypass_written: Vec::new(),
         original: Some(downgrade_projection(&original)),
         apply_base: Some(downgrade_projection(&apply_base)),
         applied: Some(downgrade_projection(&applied)),
@@ -899,6 +928,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
     fn legacy_data(
         our_host_port: &str,
         original: Option<&ProxyOriginalSettings>,
+        mac_legacy_applied: Option<SystemProxyStatus>,
     ) -> ProxyMarkerData {
         ProxyMarkerData {
             our_host_port: our_host_port.to_owned(),
@@ -918,6 +948,8 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
             mac_service_settings: original
                 .map(|snapshot| snapshot.mac_services.clone())
                 .unwrap_or_default(),
+            mac_legacy_applied,
+            mac_legacy_bypass_written: Vec::new(),
         }
     }
 
@@ -926,6 +958,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         &self,
         our_host_port: &str,
         original: Option<&ProxyOriginalSettings>,
+        mac_legacy_applied: Option<SystemProxyStatus>,
     ) -> ProxyMarkerBeginOutcome {
         let _process_guard = lock_marker_mutation();
         let Ok(_storage_guard) = self.fs.acquire_marker_mutation_lock(&self.path) else {
@@ -935,7 +968,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         if read != ProxyMarkerRead::Missing {
             return ProxyMarkerBeginOutcome::Occupied(read);
         }
-        let data = Self::legacy_data(our_host_port, original);
+        let data = Self::legacy_data(our_host_port, original, mac_legacy_applied);
         if our_host_port.is_empty() {
             return ProxyMarkerBeginOutcome::PersistFailed;
         }
@@ -1188,10 +1221,52 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         }
     }
 
+    pub(crate) fn record_mac_legacy_bypass_write(
+        &self,
+        expected: &mut ProxyMarkerData,
+        service_id: &str,
+    ) -> ProxyMarkerMutationOutcome {
+        let _process_guard = lock_marker_mutation();
+        let Ok(_storage_guard) = self.fs.acquire_marker_mutation_lock(&self.path) else {
+            return ProxyMarkerMutationOutcome::PersistFailed;
+        };
+        let ProxyMarkerRead::Legacy(mut current) = self.read_checked_unlocked() else {
+            return ProxyMarkerMutationOutcome::Mismatch;
+        };
+        if &current != expected {
+            return ProxyMarkerMutationOutcome::Mismatch;
+        }
+        current.mac_legacy_bypass_written.push(service_id.into());
+        if !self.write_json_unlocked(&current) {
+            return ProxyMarkerMutationOutcome::PersistFailed;
+        }
+        *expected = current;
+        ProxyMarkerMutationOutcome::Updated
+    }
+
+    fn mac_legacy_dormant_path(&self) -> String {
+        format!("{}.mac-legacy-dormant", self.path)
+    }
+
+    pub(crate) fn mac_legacy_dormant_endpoints(&self) -> MacLegacyDormantEndpoints {
+        self.fs
+            .read_marker(&self.mac_legacy_dormant_path())
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    }
+
     /// legacy 没有 txn_id；只能把读到的整份 marker 当 CAS token，绝不按 host:port 模糊删除。
     pub fn clear_legacy_if_current(
         &self,
         expected: &ProxyMarkerData,
+    ) -> ProxyMarkerMutationOutcome {
+        self.finish_legacy_if_current(expected, None)
+    }
+
+    pub(crate) fn finish_legacy_if_current(
+        &self,
+        expected: &ProxyMarkerData,
+        dormant: Option<&MacLegacyDormantEndpoints>,
     ) -> ProxyMarkerMutationOutcome {
         let _process_guard = lock_marker_mutation();
         let Ok(_storage_guard) = self.fs.acquire_marker_mutation_lock(&self.path) else {
@@ -1202,6 +1277,19 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         };
         if &current != expected {
             return ProxyMarkerMutationOutcome::Mismatch;
+        }
+        if let Some(dormant) = dormant {
+            let path = self.mac_legacy_dormant_path();
+            let result = if dormant.is_empty() {
+                self.fs.remove_marker(&path)
+            } else {
+                serde_json::to_string(dormant)
+                    .map_err(std::io::Error::other)
+                    .and_then(|json| self.fs.write_marker(&path, &json))
+            };
+            if result.is_err() {
+                return ProxyMarkerMutationOutcome::PersistFailed;
+            }
         }
         if self.fs.remove_marker(&self.path).is_ok() {
             ProxyMarkerMutationOutcome::Updated
@@ -1368,6 +1456,8 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         });
         if !projection_matches
             || !data.mac_service_settings.is_empty()
+            || data.mac_legacy_applied.is_some()
+            || !data.mac_legacy_bypass_written.is_empty()
             || data.original_settings
                 != data
                     .exact_original
@@ -1513,20 +1603,20 @@ pub mod proxy_tests_helpers {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// 内存 FS mock（单文件，模拟 marker 文件读写）。内部状态共享，可 Clone 跨「进程」会话。
+    /// 内存 FS mock（模拟 marker 文件读写）。内部状态共享，可 Clone 跨「进程」会话。
     #[derive(Clone)]
     pub struct MemFs {
         inner: Rc<MemFsInner>,
     }
     struct MemFsInner {
-        file: RefCell<Option<String>>,
+        files: RefCell<std::collections::BTreeMap<String, String>>,
         read_calls: RefCell<u32>,
     }
     impl MemFs {
         pub fn new() -> Self {
             Self {
                 inner: Rc::new(MemFsInner {
-                    file: RefCell::new(None),
+                    files: RefCell::default(),
                     read_calls: RefCell::new(0),
                 }),
             }
@@ -1541,16 +1631,19 @@ pub mod proxy_tests_helpers {
         }
     }
     impl MarkerFs for MemFs {
-        fn write_marker(&self, _path: &str, data: &str) -> std::io::Result<()> {
-            *self.inner.file.borrow_mut() = Some(data.to_string());
+        fn write_marker(&self, path: &str, data: &str) -> std::io::Result<()> {
+            self.inner
+                .files
+                .borrow_mut()
+                .insert(path.into(), data.into());
             Ok(())
         }
-        fn read_marker(&self, _path: &str) -> Option<String> {
+        fn read_marker(&self, path: &str) -> Option<String> {
             *self.inner.read_calls.borrow_mut() += 1;
-            self.inner.file.borrow().clone()
+            self.inner.files.borrow().get(path).cloned()
         }
-        fn remove_marker(&self, _path: &str) -> std::io::Result<()> {
-            *self.inner.file.borrow_mut() = None;
+        fn remove_marker(&self, path: &str) -> std::io::Result<()> {
+            self.inner.files.borrow_mut().remove(path);
             Ok(())
         }
     }
