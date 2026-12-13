@@ -48,6 +48,8 @@ pub use model::{
 };
 #[cfg(target_os = "macos")]
 pub(crate) use ops::mac_snapshot_relation;
+#[cfg(target_os = "macos")]
+pub(crate) use ops::LegacyProxyService;
 pub use ops::{ProxySnapshotRelation, SystemProxyOps, SystemProxyOpsImpl};
 #[allow(unused_imports)]
 pub(crate) use retry::PERMISSION_DENIED_NEEDLES;

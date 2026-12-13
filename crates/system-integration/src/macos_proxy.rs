@@ -7,7 +7,9 @@ use crate::proxy::{
     validate_mac_proxy_snapshots, validate_mac_service_ids, MacProxyPropertyValue,
     MacProxyServiceSnapshot, MacProxyTouchedSnapshot, SystemProxyStatus,
 };
-use crate::proxy_ops::{mac_snapshot_relation, ProxyEnableRequest, ProxySnapshotRelation};
+use crate::proxy_ops::{
+    mac_snapshot_relation, LegacyProxyService, ProxyEnableRequest, ProxySnapshotRelation,
+};
 use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_mac;
 use serde::{Deserialize, Serialize};
 use std::ffi::{c_char, c_void, CStr};
@@ -1078,47 +1080,38 @@ pub(crate) fn capture_all() -> Result<Vec<MacProxyServiceSnapshot>, String> {
     capture_manageable_services(&services)
 }
 
-pub(crate) struct LegacyProxyService {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) manageable: bool,
-    pub(crate) status: Result<SystemProxyStatus, String>,
-}
-
 #[allow(
     unsafe_code,
     reason = "reads retained services from the preferences service inventory"
 )]
-pub(crate) fn read_legacy_services(
-    scope: &[MacProxyServiceSnapshot],
-) -> Result<Vec<LegacyProxyService>, String> {
+pub(crate) fn read_legacy_service(id: &str) -> Result<Option<LegacyProxyService>, String> {
     let _guard = operation_lock()
         .lock()
         .map_err(|_| "macOS 系统代理事务锁已损坏".to_string())?;
     let preferences = Preferences::open(false).map_err(|error| error.to_string())?;
     let current = Services::load(&preferences)?;
+    if let Some(service) = current.by_id(id) {
+        return Ok(Some(LegacyProxyService {
+            name: service.name(),
+            manageable: service.enabled() && service.manageable(),
+            status: service_proxy_status(service),
+        }));
+    }
     // A service missing from the current set may still exist in another network location.
     let all = OwnedCf::new(
         unsafe { SCNetworkServiceCopyAll(preferences.raw.raw()) },
         "SCNetworkServiceCopyAll",
     )?;
-    let mut live = Vec::new();
     for service in Services::array_values(&all) {
-        let id = service.id()?;
-        if !scope.iter().any(|snapshot| snapshot.service_id == id) {
-            continue;
+        if service.id()? == id {
+            return Ok(Some(LegacyProxyService {
+                name: service.name(),
+                manageable: false,
+                status: service_proxy_status(service),
+            }));
         }
-        let manageable = current
-            .by_id(&id)
-            .is_some_and(|service| service.enabled() && service.manageable());
-        live.push(LegacyProxyService {
-            id,
-            name: service.name(),
-            manageable,
-            status: service_proxy_status(service),
-        });
     }
-    Ok(live)
+    Ok(None)
 }
 
 #[allow(
