@@ -82,7 +82,18 @@
 }
 .mr-screen .mr-seg-item:not(:disabled):active { color: var(--rule-accent); opacity: 0.72; }
 .mr-screen .mr-cnt { min-width: 0; padding-inline: 0; background: transparent; color: var(--rule-muted); font-weight: 500; }
-.mr-screen [data-segment='apps'] .mr-cnt { min-inline-size: 2em; }
+/* Let longer counts use the existing gap without shifting adjacent tabs. */
+.mr-screen .mr-seg-item[data-segment='apps'] { gap: 0; padding-inline-end: 2px; }
+.mr-screen .mr-seg-item[data-segment='apps'][aria-selected='true']::after { inset-inline-end: 2px; }
+.mr-screen [data-segment='apps'] .mr-cnt {
+  display: flex;
+  inline-size: max(2em, 1ch + var(--sp-4));
+  min-inline-size: min-content;
+}
+.mr-screen [data-segment='apps'] .mr-cnt::before {
+  content: '';
+  flex: 0 1 var(--sp-2);
+}
 .mr-screen .mr-seg-item[aria-selected='true'] .mr-cnt { color: inherit; }
 
 /* Priority is the reading order. Keep route and DNS rules a single vertical chain. */
