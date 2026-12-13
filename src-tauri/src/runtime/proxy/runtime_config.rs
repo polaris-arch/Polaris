@@ -5726,7 +5726,7 @@ impl ProxyRuntime {
             })?;
             Ok::<_, Box<RuntimeApplyResult>>(outcome)
         };
-        let mut outcome = generate(&bindings)?;
+        let outcome = generate(&bindings)?;
         let candidate_ms = t_candidate.elapsed().as_millis();
         // Compare with the current R projection, not startup defaults, which may
         // have diverged after explicit live selection. Snapshot paths are CAS-bound

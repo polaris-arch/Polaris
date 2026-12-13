@@ -126,9 +126,9 @@ fn degrade(tun: &mut Inbound) {
     tun.include_interface = Some(vec!["lo".into()]);
 }
 
-/// Forwarding off: drop auto_redirect (it would set ip_forward=1) and the MAC
-/// filter, and capture only `lo` ingress. LAN and container traffic never
-/// enters the proxy, whatever forwarding later becomes, until a regenerate.
+/// Forwarding off: drop auto_redirect and the MAC filter, and capture only
+/// `lo` ingress. LAN and container traffic stay outside the proxy until
+/// regeneration, even if forwarding changes.
 fn gate_inbounds(
     inbounds: &mut [Inbound],
     platform: &str,
