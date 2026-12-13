@@ -8,14 +8,17 @@ fn controlled_ip_excluded_from_bootstrap() {
 
 #[test]
 fn parse_mac_dns_explicit_ips() {
-    let out = parse_mac_get_dns_servers("192.168.1.1\n8.8.8.8\n");
-    assert_eq!(out, vec!["192.168.1.1".to_string(), "8.8.8.8".to_string()]);
+    let out = parse_mac_get_dns_servers("192.168.1.1\n2001:db8::53\n").unwrap();
+    assert_eq!(out, ["192.168.1.1", "2001:db8::53"]);
 }
 
 #[test]
 fn parse_mac_dns_unset_returns_empty() {
-    let out = parse_mac_get_dns_servers("There aren't any DNS Servers set on Wi-Fi.");
+    let out = parse_mac_get_dns_servers("There aren't any DNS Servers set on Wi-Fi.").unwrap();
     assert!(out.is_empty());
+    for invalid in ["", "unknown service", "127.0.0.1\nunreadable"] {
+        assert!(parse_mac_get_dns_servers(invalid).is_err());
+    }
 }
 
 #[test]

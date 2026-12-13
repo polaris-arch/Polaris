@@ -33,33 +33,30 @@ pub fn is_controlled_dns_ip_valid(ip: &str) -> bool {
 /// 解析 macOS `networksetup -getdnsservers "<svc>"` 输出 → IP 列表。
 /// 未设置时输出 "There aren't any DNS Servers set on `<svc>`." → 返回 `[]`（= DHCP/自动）。
 /// 上游 `parseMacGetDnsServers`。
-pub fn parse_mac_get_dns_servers(stdout: &str) -> Vec<String> {
-    let lines: Vec<&str> = stdout
+pub fn parse_mac_get_dns_servers(stdout: &str) -> Result<Vec<String>, String> {
+    let output = stdout.trim();
+    if output.starts_with("There aren't any DNS Servers set on ")
+        && output.ends_with('.')
+        && !output.contains('\n')
+    {
+        return Ok(Vec::new());
+    }
+    let mut ips = Vec::new();
+    for line in output
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    if lines.is_empty() {
-        return vec![];
-    }
-    if lines
-        .iter()
-        .any(|l| l.contains("aren't any DNS Servers") || l.contains("There aren't any"))
+        .filter(|line| !line.is_empty())
     {
-        return vec![];
+        // An unrecognized line cannot disappear from an ownership comparison.
+        if line.parse::<std::net::IpAddr>().is_err() {
+            return Err("unrecognized networksetup DNS response".into());
+        }
+        ips.push(line.to_owned());
     }
-    // 每行一个 IP（v4 或 v6）；过滤非 IP 行。
-    lines
-        .iter()
-        .filter(|l| {
-            let s = l.as_bytes();
-            !s.is_empty()
-                && s.iter()
-                    .all(|&b| b.is_ascii_hexdigit() || b == b'.' || b == b':')
-                && (l.contains('.') || l.contains(':'))
-        })
-        .map(|l| l.to_string())
-        .collect()
+    if ips.is_empty() {
+        return Err("empty networksetup DNS response".into());
+    }
+    Ok(ips)
 }
 
 /// macOS 设 DNS 的 networksetup argv。`ips` 空 → `['Empty']` 还原为 DHCP。

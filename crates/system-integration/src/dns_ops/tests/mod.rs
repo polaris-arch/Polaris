@@ -798,13 +798,16 @@ fn unreadable_dns_is_not_saved_as_dhcp_and_cannot_authorize_any_apply() {
 
 struct FailingMarkerFs {
     inner: MemFs,
-    write_fails: std::cell::Cell<bool>,
+    writes_before_failure: std::cell::Cell<Option<usize>>,
     remove_fails: std::cell::Cell<bool>,
 }
 impl MarkerFs for FailingMarkerFs {
     fn write_marker(&self, path: &str, data: &str) -> std::io::Result<()> {
-        if self.write_fails.get() {
-            return Err(std::io::Error::other("injected write failure"));
+        if let Some(remaining) = self.writes_before_failure.get() {
+            let remaining = remaining
+                .checked_sub(1)
+                .ok_or_else(|| std::io::Error::other("injected write failure"))?;
+            self.writes_before_failure.set(Some(remaining));
         }
         self.inner.write_marker(path, data)
     }
@@ -823,7 +826,7 @@ impl MarkerFs for FailingMarkerFs {
 fn marker_persistence_failure_prevents_initial_and_reconcile_mutations() {
     let fs = FailingMarkerFs {
         inner: MemFs::new(),
-        write_fails: true.into(),
+        writes_before_failure: Some(0).into(),
         remove_fails: false.into(),
     };
     let mut c = SystemDnsController::new(
@@ -837,12 +840,12 @@ fn marker_persistence_failure_prevents_initial_and_reconcile_mutations() {
     c.set_dns();
     assert!(c.ops.apply_calls.borrow().is_empty());
     assert!(c.original.is_none());
-    c.marker.fs.write_fails.set(false);
+    c.marker.fs.writes_before_failure.set(None);
     c.set_dns();
     let old = c.marker.fs.read_marker(c.marker.path()).unwrap();
     c.ops.targets.push("B".into());
     c.ops.apply_calls.borrow_mut().clear();
-    c.marker.fs.write_fails.set(true);
+    c.marker.fs.writes_before_failure.set(Some(0));
     c.reconcile_dns();
     assert!(c.ops.apply_calls.borrow().is_empty());
     assert_eq!(c.marker.fs.read_marker(c.marker.path()).unwrap(), old);
@@ -891,7 +894,7 @@ fn partial_takeover_and_failed_rollback_retain_snapshot_until_successful_recover
 fn failed_marker_removal_keeps_original_and_recovery_authority() {
     let fs = FailingMarkerFs {
         inner: MemFs::new(),
-        write_fails: false.into(),
+        writes_before_failure: None.into(),
         remove_fails: true.into(),
     };
     let mut c = SystemDnsController::new(
@@ -1104,7 +1107,7 @@ fn live_dns_silent_success_cannot_produce_an_applied_receipt() {
 fn live_dns_marker_failure_prevents_writes_and_unreadable_snapshot_is_not_dhcp() {
     let fs = FailingMarkerFs {
         inner: MemFs::new(),
-        write_fails: true.into(),
+        writes_before_failure: Some(0).into(),
         remove_fails: false.into(),
     };
     let mut c =
@@ -1266,31 +1269,227 @@ fn live_dns_restore_skips_already_restored_values_and_clears_marker() {
 }
 
 #[test]
-fn live_dns_restore_with_one_foreign_value_preserves_every_value_and_marker() {
-    let mut c = live_dns_controller();
-    let plan = c.prepare_effect(true).unwrap();
-    assert_eq!(
-        c.apply_effect(&plan, "foreign-owner").outcome,
-        TakeoverOutcome::Applied
-    );
-    c.ops
-        .dns_state
-        .borrow_mut()
-        .insert("A".into(), plan.before["A"].clone());
-    c.ops
-        .dns_state
-        .borrow_mut()
-        .insert("B".into(), vec!["9.9.9.9".into()]);
-    let raw = c.marker.fs.read_marker(c.marker.path()).unwrap();
-    c.ops.apply_calls.borrow_mut().clear();
-    assert!(!c.restore_dns_with_change());
-    assert!(c.ops.apply_calls.borrow().is_empty());
-    assert_eq!(c.ops.dns_state.borrow()["A"], plan.before["A"]);
-    assert_eq!(c.ops.dns_state.borrow()["B"], vec!["9.9.9.9"]);
-    assert_eq!(
-        c.marker.fs.read_marker(c.marker.path()).as_deref(),
-        Some(raw.as_str())
-    );
+fn live_dns_restore_preserves_an_external_service_and_restores_its_neighbor() {
+    for cold in [false, true] {
+        for external in [
+            Vec::new(),
+            vec!["9.9.9.9".into()],
+            vec![controlled_tun_dns_ip().into(), "9.9.9.9".into()],
+        ] {
+            let mut c = live_dns_controller();
+            let plan = c.prepare_effect(true).unwrap();
+            assert_eq!(
+                c.apply_effect(&plan, "foreign-owner").outcome,
+                TakeoverOutcome::Applied
+            );
+            if cold {
+                c = SystemDnsController::new(c.ops, c.marker);
+            }
+            c.ops
+                .dns_state
+                .borrow_mut()
+                .insert("A".into(), external.clone());
+            c.ops.apply_calls.borrow_mut().clear();
+            assert!(
+                c.restore_dns_with_change(),
+                "cold={cold}, external={external:?}"
+            );
+            assert_eq!(c.ops.dns_state.borrow()["A"], external);
+            assert_eq!(c.ops.dns_state.borrow()["B"], plan.before["B"]);
+            assert!(!c.has_marker());
+            c.restore_dns();
+            assert_eq!(
+                *c.ops.apply_calls.borrow(),
+                [("B".into(), plan.before["B"].clone())]
+            );
+        }
+    }
+}
+
+#[test]
+fn live_dns_release_retry_never_recovers_retired_services() {
+    for read_unavailable in [false, true] {
+        let fs = FailingMarkerFs {
+            inner: MemFs::new(),
+            writes_before_failure: None.into(),
+            remove_fails: true.into(),
+        };
+        let mut c = SystemDnsController::new(
+            live_dns_controller().ops,
+            DnsMarker::new(fs, "/release.json"),
+        );
+        let plan = c.prepare_effect(true).unwrap();
+        assert_eq!(
+            c.apply_effect(&plan, "owner").outcome,
+            TakeoverOutcome::Applied
+        );
+        c.ops
+            .dns_state
+            .borrow_mut()
+            .insert("A".into(), vec!["9.9.9.9".into()]);
+        c.ops.apply_calls.borrow_mut().clear();
+
+        c.marker.fs.writes_before_failure.set(Some(0));
+        assert!(!c.restore_dns_with_change());
+        assert!(c.ops.apply_calls.borrow().is_empty());
+        c.marker.fs.writes_before_failure.set(None);
+        if read_unavailable {
+            c.ops.read_fail_targets.push("B".into());
+        } else {
+            c.ops.restore_fail_targets.push("B".into());
+        }
+        assert!(!c.restore_dns_with_change());
+        assert_eq!(
+            c.marker.read().unwrap().original,
+            BTreeMap::from([("B".into(), plan.before["B"].clone())])
+        );
+        assert_eq!(c.exact_marker_operation_id().as_deref(), Some("owner"));
+
+        let mut c = SystemDnsController::new(c.ops, c.marker);
+        c.ops
+            .dns_state
+            .borrow_mut()
+            .insert("A".into(), plan.target["A"].clone());
+        c.ops.read_fail_targets.clear();
+        c.ops.restore_fail_targets.clear();
+        c.ops.apply_calls.borrow_mut().clear();
+        assert!(
+            !c.restore_dns_with_change(),
+            "marker removal is still blocked"
+        );
+        assert_eq!(
+            *c.ops.apply_calls.borrow(),
+            [("B".into(), plan.before["B"].clone())]
+        );
+        assert!(c.marker.read().unwrap().original.is_empty());
+
+        let mut c = SystemDnsController::new(c.ops, c.marker);
+        c.ops
+            .dns_state
+            .borrow_mut()
+            .insert("B".into(), plan.target["B"].clone());
+        c.ops.apply_calls.borrow_mut().clear();
+        assert_eq!(
+            c.reconcile_dns_checked().unwrap().outcome,
+            TakeoverOutcome::RecoveryPending
+        );
+        c.marker.fs.remove_fails.set(false);
+        c.restore_dns();
+        assert!(c.ops.apply_calls.borrow().is_empty());
+        assert_eq!(*c.ops.dns_state.borrow(), plan.target);
+        assert!(!c.has_marker());
+    }
+}
+
+#[test]
+fn live_dns_release_keeps_observed_values_after_marker_write_failure() {
+    for (cold, same_value, new_receipt) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, true, true),
+    ] {
+        let fs = FailingMarkerFs {
+            inner: MemFs::new(),
+            writes_before_failure: None.into(),
+            remove_fails: false.into(),
+        };
+        let mut c = SystemDnsController::new(
+            live_dns_controller().ops,
+            DnsMarker::new(fs, "/release.json"),
+        );
+        let plan = c.prepare_effect(true).unwrap();
+        assert_eq!(
+            c.apply_effect(&plan, "owner").outcome,
+            TakeoverOutcome::Applied
+        );
+        c.ops
+            .dns_state
+            .borrow_mut()
+            .insert("A".into(), vec!["9.9.9.9".into()]);
+        c.marker.fs.writes_before_failure.set(Some(1));
+        c.ops.apply_calls.borrow_mut().clear();
+        assert!(!c.restore_dns_with_change());
+        assert_eq!(c.ops.dns_state.borrow()["B"], plan.before["B"]);
+        assert_eq!(
+            c.marker.read().unwrap().original,
+            BTreeMap::from([("B".into(), plan.before["B"].clone())])
+        );
+        assert!(c.original.as_ref().unwrap().is_empty());
+        assert_eq!(
+            *c.ops.apply_calls.borrow(),
+            [("B".into(), plan.before["B"].clone())]
+        );
+        if cold {
+            c = SystemDnsController::new(c.ops, c.marker);
+        }
+        let later_dns = if same_value {
+            plan.target["B"].clone()
+        } else {
+            vec!["8.8.4.4".into()]
+        };
+        c.ops
+            .dns_state
+            .borrow_mut()
+            .insert("B".into(), later_dns.clone());
+        c.ops.apply_calls.borrow_mut().clear();
+        if same_value && !new_receipt {
+            assert!(!c.restore_dns_with_change());
+            assert!(c.ops.apply_calls.borrow().is_empty());
+        }
+        c.marker.fs.writes_before_failure.set(None);
+        if new_receipt {
+            let mut raw: serde_json::Value =
+                serde_json::from_str(&c.marker.fs.read_marker(c.marker.path()).unwrap()).unwrap();
+            raw["hostEffect"]["operationId"] = "new-owner".into();
+            c.marker
+                .fs
+                .write_marker(c.marker.path(), &raw.to_string())
+                .unwrap();
+        }
+        c.restore_dns();
+        if new_receipt {
+            assert_eq!(
+                *c.ops.apply_calls.borrow(),
+                [("B".into(), plan.before["B"].clone())]
+            );
+            assert_eq!(c.ops.dns_state.borrow()["B"], plan.before["B"]);
+        } else {
+            assert!(c.ops.apply_calls.borrow().is_empty(), "cold={cold}");
+            assert_eq!(c.ops.dns_state.borrow()["B"], later_dns);
+        }
+        assert!(!c.has_marker());
+        assert!(c.release_retry.is_none());
+    }
+}
+
+#[test]
+fn old_unsettled_dns_marker_cannot_claim_confirmed_release_from_equal_values() {
+    for phase in ["applying", "restoring"] {
+        let mut c = live_dns_controller();
+        let plan = c.prepare_effect(true).unwrap();
+        assert_eq!(
+            c.apply_effect(&plan, "owner").outcome,
+            TakeoverOutcome::Applied
+        );
+        let mut raw: serde_json::Value =
+            serde_json::from_str(&c.marker.fs.read_marker(c.marker.path()).unwrap()).unwrap();
+        raw["hostEffect"]["phase"] = phase.into();
+        raw["hostEffect"]["before"] = raw["hostEffect"]["target"].clone();
+        let raw = raw.to_string();
+        c.marker.fs.write_marker(c.marker.path(), &raw).unwrap();
+        c.ops
+            .dns_state
+            .borrow_mut()
+            .insert("A".into(), vec!["9.9.9.9".into()]);
+        c.ops.apply_calls.borrow_mut().clear();
+        c.restore_dns();
+        assert!(c.ops.apply_calls.borrow().is_empty());
+        assert_eq!(
+            c.marker.fs.read_marker(c.marker.path()).as_deref(),
+            Some(raw.as_str())
+        );
+    }
 }
 
 #[test]
@@ -1405,7 +1604,7 @@ fn live_dns_restore_silent_success_retains_restoring_marker_until_actual_readbac
     let raw: serde_json::Value =
         serde_json::from_str(&c.marker.fs.read_marker(c.marker.path()).unwrap()).unwrap();
     assert_eq!(raw["hostEffect"]["operationId"], "restore-owner");
-    assert_eq!(raw["hostEffect"]["phase"], "restoring");
+    assert_eq!(raw["hostEffect"]["phase"], "releasing");
     let marker_before = c.marker.fs.read_marker(c.marker.path()).unwrap();
     let values_before = c.ops.dns_state.borrow().clone();
     c.ops.apply_calls.borrow_mut().clear();
@@ -1537,7 +1736,7 @@ fn live_reconcile_missing_old_service_admits_new_service_but_retains_partial_res
     assert_eq!(c.ops.dns_state.borrow()["C"], vec!["10.1.0.53"]);
     let restoring: serde_json::Value =
         serde_json::from_str(&c.marker.fs.read_marker(c.marker.path()).unwrap()).unwrap();
-    assert_eq!(restoring["hostEffect"]["phase"], "restoring");
+    assert_eq!(restoring["hostEffect"]["phase"], "releasing");
     c.ops.apply_calls.borrow_mut().clear();
     assert_eq!(
         c.reconcile_dns_checked().unwrap().outcome,

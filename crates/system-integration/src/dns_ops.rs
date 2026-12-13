@@ -270,7 +270,7 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
         match self.platform {
             Platform::Mac => {
                 let out = self.run(&Command::new("networksetup", ["-getdnsservers", target]))?;
-                Ok(parse_mac_get_dns_servers(&out.stdout))
+                parse_mac_get_dns_servers(&out.stdout).map_err(SystemIntegrationError::dns)
             }
             Platform::Win => Ok(parse_win_show_dns_servers(
                 &self.win_show_dnsservers(target)?,
@@ -313,7 +313,7 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
                         &Command::new("networksetup", ["-getdnsservers", t.as_str()]),
                         DNS_CMD_TIMEOUT,
                     )
-                    .map(|out| parse_mac_get_dns_servers(&out.stdout))
+                    .and_then(|out| parse_mac_get_dns_servers(&out.stdout))
                     .map_err(SystemIntegrationError::dns)
             }),
             (
@@ -470,8 +470,11 @@ fn dns_effect_marker(
     let effect: DnsEffectMarker = serde_json::from_value(effect.clone())
         .map_err(|e| SystemIntegrationError::dns(e.to_string()))?;
     if effect.operation_id.trim().is_empty()
-        || !matches!(effect.phase.as_str(), "applying" | "owned" | "restoring")
-        || effect.before.is_empty()
+        || !matches!(
+            effect.phase.as_str(),
+            "applying" | "owned" | "restoring" | "releasing"
+        )
+        || effect.before.is_empty() && effect.phase != "releasing"
         || !effect.before.keys().eq(effect.target.keys())
         || !effect.before.keys().eq(baseline.original.keys())
         || effect
@@ -480,7 +483,7 @@ fn dns_effect_marker(
             .chain(effect.target.values())
             .flatten()
             .any(|ip| ip.parse::<std::net::IpAddr>().is_err())
-        || effect.phase == "owned"
+        || matches!(effect.phase.as_str(), "owned" | "releasing")
             && effect
                 .target
                 .values()
@@ -545,6 +548,8 @@ pub struct SystemDnsController<Ops: SystemDnsOps, Fs: MarkerFs> {
     marker: DnsMarker<Fs>,
     /// 内存中的原始 DNS 快照（restoreDns 用；restoreDnsSync 走 marker 跨会话）。
     original: Option<BTreeMap<String, Vec<String>>>,
+    /// A failed scope write can be retried using these observations only against the same receipt.
+    release_retry: Option<(String, BTreeMap<String, Vec<String>>)>,
     /// `set_dns` 重试退避 sleep（注入便于测试：生产 [`std::thread::sleep`]，测试传 no-op 杜绝真睡；
     /// 对齐 `proxy_ops::SystemProxyOpsImpl` 既有的可注入执行缝风格）。
     sleeper: fn(Duration),
@@ -563,6 +568,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             ops,
             marker,
             original: None,
+            release_retry: None,
             sleeper: std::thread::sleep,
             displaced_resolvers: Vec::new(),
             original_lan_resolver: None,
@@ -1127,7 +1133,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let _ = self.restore_dns_with_change();
     }
 
-    /// True only when the exact live scope was changed and fully restored.
+    /// True when an exact live restore changed DNS and cleared its recovery marker.
     pub fn restore_dns_with_change(&mut self) -> bool {
         let Ok(_marker_lock) = self
             .marker
@@ -1142,6 +1148,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         // 对齐上游 `WindowsSystemDns.restoreDns` = `this.clearMarker()`。
         if !self.ops.takeover_supported() {
             self.original = None;
+            self.release_retry = None;
             self.marker.clear();
             return false;
         }
@@ -1152,17 +1159,47 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let Ok((mut raw, marker)) = self.marker.read_raw_checked() else {
             return None;
         };
-        let effect = match (&raw, &marker) {
+        let mut effect = match (&raw, &marker) {
             (Some(raw), Some(marker)) => match dns_effect_marker(raw, marker) {
                 Ok(effect) => effect,
                 Err(_) => return None,
             },
             _ => None,
         };
-        // 文件可能在接管后被移除。同一进程仍有原始快照时，也只恢复可核对的受控值。
-        let Some(original) = marker
+        // A completed takeover can release services independently. Old restoring
+        // records may have come from an interrupted apply, so keep their old checks.
+        let release_scope = if let Some((marker, effect)) = marker
             .as_ref()
-            .map(|m| &m.original)
+            .zip(effect.as_mut())
+            .filter(|(_, effect)| matches!(effect.phase.as_str(), "owned" | "releasing"))
+        {
+            let mut remaining = marker.original.clone();
+            if let Some((_, pending)) = self
+                .release_retry
+                .as_ref()
+                .filter(|(expected, _)| Some(expected) == raw.as_ref())
+            {
+                remaining.retain(|name, _| pending.contains_key(name));
+            }
+            remaining.retain(|name, ips| {
+                self.ops.read_dns(name).map_or(true, |current| {
+                    &current != ips && current == effect.target[name]
+                })
+            });
+            if effect.phase == "owned" || remaining.len() < marker.original.len() {
+                effect.phase = "releasing".into();
+                self.persist_dns_release_scope(&mut raw, &remaining, effect)?;
+            }
+            self.release_retry = None;
+            self.original = Some(remaining.clone());
+            Some(remaining)
+        } else {
+            None
+        };
+        // 文件可能在接管后被移除。同一进程仍有原始快照时，也只恢复可核对的受控值。
+        let Some(original) = release_scope
+            .as_ref()
+            .or_else(|| marker.as_ref().map(|marker| &marker.original))
             .or(self.original.as_ref())
         else {
             return Some(false);
@@ -1170,12 +1207,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let controlled_ip = marker
             .as_ref()
             .map_or(self.controlled_ip(), |m| m.controlled_ip.as_str());
-
-        // A live receipt retains only its exact before/target footprint. An
-        // outside administrator's values do not become restore authority.
-        if let Some(effect) = &effect {
-            // A visible foreign value blocks all writes. A temporarily missing
-            // service keeps debt but does not block restoring the visible subset.
+        if let Some(effect) = effect.as_ref().filter(|_| release_scope.is_none()) {
+            // A foreign value in an unsettled transaction still blocks restoration.
             for (name, ips) in original {
                 if let Ok(current) = self.ops.read_dns(name) {
                     if Some(&current) != effect.before.get(name)
@@ -1205,6 +1238,10 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             }
             raw = Some(restoring);
         }
+        let release_target = effect
+            .as_ref()
+            .filter(|_| release_scope.is_some())
+            .map(|effect| &effect.target);
         // Recorded custody, not today's enabled-service enumeration, owns restoration.
         // Unavailable services retain their recovery evidence for a later retry.
         let mut pending = BTreeMap::new();
@@ -1220,32 +1257,53 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             if &current == ips {
                 continue;
             }
-            if let Some(effect) = &effect {
+            if let Some(release_target) = release_target {
+                if current != release_target[target] {
+                    continue;
+                }
+            } else if let Some(effect) = &effect {
                 if Some(&current) != effect.before.get(target)
                     && Some(&current) != effect.target.get(target)
                 {
                     return None;
                 }
-                changed = true;
             } else if !is_controlled(&current, controlled_ip) {
                 // 旧记录只拥有单一受控地址。静态改写、追加地址或恢复 DHCP 都交还用户。
                 continue;
             }
-            if self.ops.apply_dns(target, ips).is_err()
-                || self
-                    .ops
-                    .read_dns(target)
-                    .map_or(true, |current| &current != ips)
-            {
+            let applied = self.ops.apply_dns(target, ips);
+            if applied.is_err() && release_target.is_none() {
                 pending.insert(target.clone(), ips.clone());
+                continue;
+            }
+            match self.ops.read_dns(target) {
+                Ok(current) if &current == ips => changed |= effect.is_some(),
+                Ok(current) if release_target.is_some_and(|values| current != values[target]) => {
+                    // The service no longer has the value this receipt owns.
+                }
+                _ => {
+                    pending.insert(target.clone(), ips.clone());
+                }
             }
         }
         if !self.raw_matches(&raw) {
             return None;
         }
+        let scope_reduced = pending.len() < original.len();
+        if let Some(effect) = effect.as_mut().filter(|_| release_scope.is_some()) {
+            self.original = Some(pending.clone());
+            if scope_reduced {
+                // Persist even an empty scope so a failed marker delete cannot regain authority.
+                let expected = raw.as_ref()?.clone();
+                if self.persist_dns_release_scope(&mut raw, &pending, effect).is_none() {
+                    self.release_retry = Some((expected, pending));
+                    return None;
+                }
+            }
+        }
         if !pending.is_empty() {
             // 旧记录只重试未结清的服务，不能凭再次出现的相同地址取回已交还的权限。
-            if effect.is_none() && pending.len() < original.len() {
+            if effect.is_none() && scope_reduced {
                 if let Some(mut marker) = marker {
                     marker.original = pending;
                     let data = serde_json::to_string(&marker).ok()?;
@@ -1261,9 +1319,33 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             return None;
         }
         self.original = None;
+        self.release_retry = None;
         self.displaced_resolvers.clear();
         self.original_lan_resolver = None;
         Some(changed)
+    }
+
+    fn persist_dns_release_scope(
+        &self,
+        raw: &mut Option<String>,
+        remaining: &BTreeMap<String, Vec<String>>,
+        effect: &mut DnsEffectMarker,
+    ) -> Option<()> {
+        if !self.raw_matches(raw) {
+            return None;
+        }
+        let mut value: serde_json::Value = serde_json::from_str(raw.as_ref()?).ok()?;
+        effect.before.retain(|name, _| remaining.contains_key(name));
+        effect.target.retain(|name, _| remaining.contains_key(name));
+        value["original"] = serde_json::to_value(remaining).ok()?;
+        value["hostEffect"] = serde_json::to_value(effect).ok()?;
+        let release = value.to_string();
+        self.marker
+            .fs
+            .write_marker(&self.marker.path, &release)
+            .ok()?;
+        *raw = Some(release);
+        self.raw_matches(raw).then_some(())
     }
 
     /// 热插重灌：接管激活中（marker 在）时，把「新出现 / 仍未受控」的服务也接管为受控 IP。
@@ -1398,7 +1480,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let receipt = |outcome, reason| {
             TakeoverReceipt::new(&operation_id, outcome, Some(operation_id.clone()), reason)
         };
-        if effect.phase == "restoring" {
+        if matches!(effect.phase.as_str(), "restoring" | "releasing") {
             return receipt(
                 TakeoverOutcome::RecoveryPending,
                 Some("DNS restoration cannot be reversed by reconcile".into()),
