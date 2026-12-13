@@ -27,6 +27,7 @@ mod mac_service_enum_tests;
 /// 记录所有调用的 mock ops（不触碰宿主网络）。
 #[derive(Default)]
 struct MockOps {
+    exact_probes: Cell<usize>,
     calls: RefCell<Vec<&'static str>>,
     status: RefCell<SystemProxyStatus>,
     full_settings: Option<ProxyOriginalSettings>,
@@ -45,6 +46,7 @@ struct MockOps {
 }
 impl SystemProxyOps for MockOps {
     fn exact_transaction_available(&self) -> Result<bool, SystemIntegrationError> {
+        self.exact_probes.set(self.exact_probes.get() + 1);
         Ok(self.exact_available)
     }
     fn get_proxy_status(&self) -> Result<SystemProxyStatus, SystemIntegrationError> {
@@ -1023,16 +1025,11 @@ fn exact_restored_pending_clear_never_reads_or_writes_os() {
         &applied,
         ProxyMarkerPhase::RestoredPendingClear,
     );
-    let mut controller = SystemProxyController::new(
-        MockOps {
-            exact_available: true,
-            ..Default::default()
-        },
-        marker,
-    );
+    let mut controller = SystemProxyController::new(MockOps::default(), marker);
 
     assert!(!controller.ensure_cleared());
     assert_eq!(controller.marker.read_checked(), ProxyMarkerRead::Missing);
+    assert_eq!(controller.ops.exact_probes.get(), 0);
     assert!(controller.ops.calls.borrow().is_empty());
 }
 
@@ -2811,6 +2808,7 @@ fn production_windows_exact_apply_and_restore_write_only_on_exact_preflight() {
         writer.restores.load(std::sync::atomic::Ordering::Relaxed),
         1
     );
+    assert!(apply_ops.runner.calls.borrow().is_empty());
 }
 
 #[test]
@@ -3279,12 +3277,7 @@ fn impl_win_native_writer_notifies_after_clear_and_restore() {
         writer.restores.load(std::sync::atomic::Ordering::Relaxed),
         2
     );
-    assert!(ops
-        .runner
-        .calls
-        .borrow()
-        .iter()
-        .all(|cmd| cmd.program.ends_with("netsh.exe")));
+    assert!(ops.runner.calls.borrow().is_empty());
     assert_eq!(
         writer
             .notifications

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 /// 规则不存在或普通用户无权删除时都应 best-effort 让位。若与必要的注册表事务共用 10s 预算，
 /// `netsh advfirewall` 在防火墙服务繁忙时会把已经成功的连接动作额外钉住十余秒
 /// （Windows 真机 2026-08-20：15_254ms），用户看到的是“代理启动卡死”。750ms 足够健康本机命令
-/// 完成，同时把可选清理的最坏墙钟锁在首次点击可接受的范围内；停止/恢复腿也复用同一预算。
+/// 完成，同时把可选清理的最坏墙钟锁在首次点击可接受的范围内；命令行回退也复用同一预算。
 pub(super) const WINDOWS_QUIC_CLEANUP_TIMEOUT: Duration = Duration::from_millis(750);
 
 /// App 启动期是否已经把 Windows 旧 QUIC 规则清理移入后台预热。
@@ -30,7 +30,7 @@ static WINDOWS_QUIC_PREWARM_STARTED: AtomicBool = AtomicBool::new(false);
 ///
 /// 该规则是历史迁移残件，不是系统代理成立条件。真机分段显示每次连接重复执行 `netsh` 的 p50 约
 /// 129ms、长尾 837ms，且规则 10/10 不存在。预热仍完整执行同一条命令与 750ms 硬预算，只把它从
-/// 用户点击连接的热路径移出；正常 stop/restore 腿继续保留清理兜底。
+/// 代理事务移出，避免打断原生注册表的归属检查、写回和通知。
 #[must_use]
 pub fn start_windows_quic_cleanup_prewarm() -> bool {
     if Platform::current() != Platform::Win {

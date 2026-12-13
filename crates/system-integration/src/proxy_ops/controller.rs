@@ -761,7 +761,9 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         marker: ProxyMarkerData,
         restored_os: &mut bool,
     ) -> Result<Option<ProxyMarkerData>, SystemIntegrationError> {
-        if !self.ops.exact_transaction_available()? {
+        if marker.phase != ProxyMarkerPhase::RestoredPendingClear
+            && !self.ops.exact_transaction_available()?
+        {
             return Err(SystemIntegrationError::proxy(
                 "当前系统代理 marker 需要 exact 恢复能力，但该能力现不可用",
             ));

@@ -1159,20 +1159,24 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             },
             _ => None,
         };
-        let original = self
-            .original
-            .clone()
-            .or_else(|| marker.as_ref().map(|m| m.original.clone()));
-        let Some(original) = original else {
-            return self.marker.clear().then_some(false);
+        // 文件可能在接管后被移除。同一进程仍有原始快照时，也只恢复可核对的受控值。
+        let Some(original) = marker
+            .as_ref()
+            .map(|m| &m.original)
+            .or(self.original.as_ref())
+        else {
+            return Some(false);
         };
+        let controlled_ip = marker
+            .as_ref()
+            .map_or(self.controlled_ip(), |m| m.controlled_ip.as_str());
 
         // A live receipt retains only its exact before/target footprint. An
         // outside administrator's values do not become restore authority.
         if let Some(effect) = &effect {
             // A visible foreign value blocks all writes. A temporarily missing
             // service keeps debt but does not block restoring the visible subset.
-            for (name, ips) in &original {
+            for (name, ips) in original {
                 if let Ok(current) = self.ops.read_dns(name) {
                     if Some(&current) != effect.before.get(name)
                         && Some(&current) != effect.target.get(name)
@@ -1203,49 +1207,63 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         }
         // Recorded custody, not today's enabled-service enumeration, owns restoration.
         // Unavailable services retain their recovery evidence for a later retry.
-        let mut all_ok = true;
+        let mut pending = BTreeMap::new();
         let mut changed = false;
-        for (target, ips) in &original {
-            if effect.is_some() && !self.raw_matches(&raw) {
+        for (target, ips) in original {
+            if !self.raw_matches(&raw) {
                 return None;
             }
+            let Ok(current) = self.ops.read_dns(target) else {
+                pending.insert(target.clone(), ips.clone());
+                continue;
+            };
+            if &current == ips {
+                continue;
+            }
             if let Some(effect) = &effect {
-                let Ok(current) = self.ops.read_dns(target) else {
-                    all_ok = false;
-                    continue;
-                };
                 if Some(&current) != effect.before.get(target)
                     && Some(&current) != effect.target.get(target)
-                    && &current != ips
                 {
-                    all_ok = false;
-                    continue;
-                }
-                // Already restored: no write, and the debt is settled for this service.
-                if &current == ips {
-                    continue;
+                    return None;
                 }
                 changed = true;
+            } else if !is_controlled(&current, controlled_ip) {
+                // 旧记录只拥有单一受控地址。静态改写、追加地址或恢复 DHCP 都交还用户。
+                continue;
             }
             if self.ops.apply_dns(target, ips).is_err()
-                || effect.is_some()
-                    && self
-                        .ops
-                        .read_dns(target)
-                        .map_or(true, |current| &current != ips)
+                || self
+                    .ops
+                    .read_dns(target)
+                    .map_or(true, |current| &current != ips)
             {
-                all_ok = false;
+                pending.insert(target.clone(), ips.clone());
             }
         }
-        if all_ok && (effect.is_none() || self.raw_matches(&raw)) && self.marker.clear() {
-            self.original = None;
-            self.displaced_resolvers.clear();
-            self.original_lan_resolver = None;
-            Some(changed)
-        } else {
-            // 部分失败 → 保留 marker 交下次启动重试。
-            None
+        if !self.raw_matches(&raw) {
+            return None;
         }
+        if !pending.is_empty() {
+            // 旧记录只重试未结清的服务，不能凭再次出现的相同地址取回已交还的权限。
+            if effect.is_none() && pending.len() < original.len() {
+                if let Some(mut marker) = marker {
+                    marker.original = pending;
+                    let data = serde_json::to_string(&marker).ok()?;
+                    self.marker.fs.write_marker(&self.marker.path, &data).ok()?;
+                    self.original = Some(marker.original);
+                } else {
+                    self.original = Some(pending);
+                }
+            }
+            return None;
+        }
+        if !self.marker.clear() {
+            return None;
+        }
+        self.original = None;
+        self.displaced_resolvers.clear();
+        self.original_lan_resolver = None;
+        Some(changed)
     }
 
     /// 热插重灌：接管激活中（marker 在）时，把「新出现 / 仍未受控」的服务也接管为受控 IP。
@@ -1543,9 +1561,9 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         )
     }
 
-    /// 是否存在接管 marker（终态清理门控用）。
+    /// 终态清理同时检查持久记录和本次接管尚未结清的内存快照。
     pub fn has_marker(&self) -> bool {
-        self.marker.exists()
+        self.original.is_some() || self.marker.exists()
     }
 }
 

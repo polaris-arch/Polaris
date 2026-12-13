@@ -177,34 +177,6 @@ fn set_dns_noop_when_controlled_ip_invalid() {
     assert!(c.has_marker(), "8.8.8.8 合法，应正常接管");
 }
 
-#[test]
-fn set_dns_rolls_back_on_apply_failure() {
-    // "apply failed"（`apply_fail_targets` 永久失败腿）非权限类 → 可重试，耗尽 maxRetries=2
-    // （共 3 次 attempt）后仍失败 → 兜底还原（还原本身也因同一目标永久失败而失败）→ 补清 marker。
-    let ops = MockDnsOps {
-        targets: vec!["Wi-Fi".into()],
-        dns_state: RefCell::new({
-            let mut m = BTreeMap::new();
-            m.insert("Wi-Fi".into(), vec!["192.168.1.1".to_string()]);
-            m
-        }),
-        apply_fail_targets: vec!["Wi-Fi".into()],
-        ..Default::default()
-    };
-    let mut c = controller(ops).with_noop_sleeper();
-    c.set_dns();
-    // Both takeover and rollback failed: the durable snapshot remains recoverable.
-    assert!(
-        c.has_marker(),
-        "failed rollback must retain recovery intent"
-    );
-    assert_eq!(
-        c.ops.apply_calls.borrow().len(),
-        4,
-        "重试 3 次（maxRetries=2）+ 回滚还原 1 次（不重试）"
-    );
-}
-
 // ══════════ set_dns 重试（补齐与系统代理侧 `retry_op` 的不对称；仅 set_dns 一处）══════════
 
 #[test]
@@ -238,32 +210,26 @@ fn dns_set_should_retry_aborts_on_permission_or_not_authorized() {
 /// 变异锁：这条与上面的纯谓词断言分工不同 —— 谓词断言证明「判据认得这句话」，本用例证明
 /// 「判据真的接在 `DNS_SET_RETRY.should_retry` 上」（换回 `|_| true` 时纯谓词断言仍绿）。
 #[test]
-fn set_dns_admin_privileges_error_aborts_without_retry() {
-    let ops = MockDnsOps {
-        targets: vec!["Wi-Fi".into()],
-        dns_state: RefCell::new({
-            let mut m = BTreeMap::new();
-            m.insert("Wi-Fi".into(), vec!["192.168.1.1".to_string()]);
-            m
-        }),
-        transient_fail_target: Some("Wi-Fi".into()),
-        transient_fail_count: RefCell::new(99),
-        transient_fail_msg: "networksetup: requires admin privileges".into(),
-        ..Default::default()
-    };
-    let mut c = controller(ops).with_noop_sleeper();
-    c.set_dns();
-    assert_eq!(
-        c.ops.apply_calls.borrow().len(),
-        2,
-        "权限失败 → 1 次 apply + 1 次兜底还原（**不含**任何重试；\
-             判据漏词时这里会变成 3+1=4，正是那 1.5s 白占锁的来源）"
-    );
+fn set_dns_permission_error_aborts_without_retry() {
+    for message in [
+        "networksetup: requires admin privileges",
+        "networksetup: permission denied",
+    ] {
+        let mut c = live_dns_controller();
+        let original = c.ops.dns_state.borrow().clone();
+        c.ops.transient_fail_target = Some("A".into());
+        *c.ops.transient_fail_count.borrow_mut() = 99;
+        c.ops.transient_fail_msg = message.into();
+        c.set_dns();
+        assert_eq!(c.ops.apply_calls.borrow().len(), 1, "{message}");
+        assert_eq!(*c.ops.dns_state.borrow(), original);
+        assert!(!c.has_marker(), "权限拒绝后读回仍是原值，无需再写入");
+    }
 }
 
 #[test]
 fn set_dns_retries_transient_failure_then_succeeds() {
-    // ① 瞬态失败一次后成功 → 整体成功且不回滚。
+    // 瞬态失败一次后成功 → 整体成功且不回滚。
     let ops = MockDnsOps {
         targets: vec!["Wi-Fi".into()],
         dns_state: RefCell::new({
@@ -292,50 +258,8 @@ fn set_dns_retries_transient_failure_then_succeeds() {
 }
 
 #[test]
-fn set_dns_permission_error_aborts_without_retry() {
-    // ② 权限类错误 → 立即失败不重试（断言尝试次数）。
-    let ops = MockDnsOps {
-        targets: vec!["Wi-Fi".into()],
-        dns_state: RefCell::new({
-            let mut m = BTreeMap::new();
-            m.insert("Wi-Fi".into(), vec!["192.168.1.1".to_string()]);
-            m
-        }),
-        // 权限错误不会自愈 → 计数给足（99），验证「不重试」而非「凑巧次数够用」。
-        transient_fail_target: Some("Wi-Fi".into()),
-        transient_fail_count: RefCell::new(99),
-        transient_fail_msg: "networksetup: permission denied".into(),
-        ..Default::default()
-    };
-    let mut c = controller(ops).with_noop_sleeper();
-    c.set_dns();
-    assert!(
-        c.has_marker(),
-        "接管及回滚都遭权限拒绝，必须保留恢复 intent"
-    );
-    assert_eq!(
-        c.ops.dns_state.borrow()["Wi-Fi"],
-        vec!["192.168.1.1".to_string()]
-    );
-    assert_eq!(
-        c.ops.apply_calls.borrow().len(),
-        2,
-        "重试阶段仅 1 次尝试（不重试）+ 回滚还原 1 次（本身也不重试）= 2 次；\
-             若误重试则耗尽 3 次 attempt + 回滚 ≥ 4 次"
-    );
-    *c.ops.transient_fail_count.borrow_mut() = 0;
-    c.restore_dns();
-    assert!(!c.has_marker(), "权限恢复后的真实还原成功才清恢复 intent");
-    assert_eq!(c.ops.apply_calls.borrow().len(), 3);
-    assert_eq!(
-        c.ops.dns_state.borrow()["Wi-Fi"],
-        vec!["192.168.1.1".to_string()]
-    );
-}
-
-#[test]
 fn set_dns_retry_exhausted_still_rolls_back_partial_takeover() {
-    // ③ 重试耗尽 → 回滚半接管路径仍正确：Wi-Fi 每次 attempt 都成功切到受控 IP（半接管），
+    // 重试耗尽 → 回滚半接管路径仍正确：Wi-Fi 每次 attempt 都成功切到受控 IP（半接管），
     // Ethernet 持续瞬时失败拖垮整轮 → 3 次 attempt（maxRetries=2）耗尽后放弃 → 兜底还原，
     // 须把「已半接管」的 Wi-Fi 也一并撤回原始值（不是只管失败的那个 target）。
     let ops = MockDnsOps {
@@ -346,7 +270,7 @@ fn set_dns_retry_exhausted_still_rolls_back_partial_takeover() {
             m.insert("Ethernet".into(), vec!["10.0.0.1".to_string()]);
             m
         }),
-        // 恰好覆盖 3 次 attempt（耗尽后回滚阶段的 Ethernet apply 自然转为成功）。
+        // Ethernet 三次写入均未生效，回滚只需恢复 Wi-Fi。
         transient_fail_target: Some("Ethernet".into()),
         transient_fail_count: RefCell::new(3),
         transient_fail_msg: "networksetup: temporarily unavailable".into(),
@@ -365,11 +289,8 @@ fn set_dns_retry_exhausted_still_rolls_back_partial_takeover() {
         &vec!["10.0.0.1".to_string()],
         "Ethernet 还原为原始值"
     );
-    assert_eq!(
-        c.ops.apply_calls.borrow().len(),
-        8,
-        "3 次 attempt × 2 target + 回滚 2 target = 8 次 apply"
-    );
+    assert_eq!(c.ops.apply_calls.borrow().len(), 7);
+    assert_eq!(c.ops.apply_calls.borrow().last().unwrap().0, "Wi-Fi");
 }
 
 #[test]
@@ -941,6 +862,8 @@ fn partial_takeover_and_failed_rollback_retain_snapshot_until_successful_recover
     })
     .with_noop_sleeper();
     c.set_dns();
+    assert_eq!(c.ops.apply_calls.borrow().len(), 7);
+    assert_eq!(c.marker.read().unwrap().original.len(), 1);
     assert!(c.has_marker());
     assert_eq!(
         c.marker.read().unwrap().original["A"],
@@ -987,6 +910,16 @@ fn failed_marker_removal_keeps_original_and_recovery_authority() {
     c.restore_dns();
     assert!(!c.has_marker());
     assert!(c.original.is_none());
+
+    c.set_dns();
+    assert!(c.marker.clear());
+    c.ops.read_fail_targets.push("A".into());
+    c.restore_dns();
+    assert!(c.has_marker());
+    c.ops.read_fail_targets.clear();
+    c.restore_dns();
+    assert!(!c.has_marker());
+    assert!(c.ops.dns_state.borrow()["A"].is_empty());
 }
 
 #[test]
@@ -1275,6 +1208,20 @@ fn live_dns_legacy_marker_distinguishes_external_values_from_failed_reads() {
     ));
     assert_eq!(c.marker.read().unwrap().original, original);
     assert_eq!(c.ops.apply_calls.borrow().len(), writes);
+    c.restore_dns();
+    assert_eq!(c.marker.read().unwrap().original.len(), 1);
+    assert_eq!(c.ops.dns_state.borrow()["B"], original["B"]);
+    c.ops.read_fail_targets.clear();
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert("B".into(), vec![controlled_tun_dns_ip().into()]);
+    let mut c = SystemDnsController::new(c.ops, c.marker);
+    c.restore_dns();
+    assert!(!c.has_marker());
+    assert_eq!(c.ops.dns_state.borrow()["A"], ["9.9.9.9"]);
+    assert_eq!(c.ops.dns_state.borrow()["B"], [controlled_tun_dns_ip()]);
+    assert_eq!(c.ops.apply_calls.borrow().len(), writes + 1);
 }
 
 #[test]

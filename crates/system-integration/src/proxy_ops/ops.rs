@@ -926,9 +926,6 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
     fn clear_proxy(&self) -> Result<(), SystemIntegrationError> {
         match self.platform {
             Platform::Win => {
-                // 禁用时务必先清 QUIC 规则（上游 disableProxy 首行）。best-effort：清不掉不阻断禁用
-                // —— 关代理是断网防线，不能被一条防火墙规则清理失败拖住。
-                self.cleanup_windows_quic_best_effort();
                 if let Some(writer) = &self.windows_registry_writer {
                     let mut snapshot = writer.capture().map_err(SystemIntegrationError::from)?;
                     snapshot.proxy_enable =
@@ -946,6 +943,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                         .map_err(SystemIntegrationError::from);
                 }
                 self.run(&windows_disable_commands(&self.reg_exe))?;
+                self.cleanup_windows_quic_best_effort();
                 self.notify_windows_proxy_changed()
             }
             Platform::Mac => {
@@ -979,7 +977,6 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
         }
         match self.platform {
             Platform::Win => {
-                self.cleanup_windows_quic_best_effort();
                 if let Some(writer) = &self.windows_registry_writer {
                     let mut snapshot = writer.capture().map_err(SystemIntegrationError::from)?;
                     snapshot.proxy_server = crate::proxy::WindowsRegistryStringValue::PresentValue(
@@ -1001,6 +998,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 }
                 // 回写原始 ProxyServer 串 + ProxyEnable=1。
                 self.run_all(&windows_restore_commands(&self.reg_exe, original))?;
+                self.cleanup_windows_quic_best_effort();
                 self.notify_windows_proxy_changed()
             }
             Platform::Mac => {
@@ -1320,7 +1318,6 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 if &actual != expected {
                     return Err(ownership_lost("Windows", "restore", "expected current"));
                 }
-                self.cleanup_windows_quic_best_effort();
                 writer
                     .restore(snapshot)
                     .map_err(SystemIntegrationError::from)?;
