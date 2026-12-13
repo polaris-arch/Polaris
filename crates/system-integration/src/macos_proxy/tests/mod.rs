@@ -130,8 +130,7 @@ fn relation_ignores_unowned_pac_auto_and_full_plist_for_existing_protocol() {
 }
 
 #[test]
-fn absent_protocol_removal_rejects_concurrent_user_pac() {
-    let original = service("a", false);
+fn protocol_shutdown_rejects_concurrent_user_pac() {
     let expected = enabled_service("a");
     let mut current = expected.clone();
     current.configuration_plist = Some(
@@ -143,7 +142,17 @@ fn absent_protocol_removal_rejects_concurrent_user_pac() {
         std::slice::from_ref(&expected),
         std::slice::from_ref(&current)
     ));
-    assert!(validate_absent_protocol_removal(&[original], &[expected], &[current]).is_err());
+    let mut disabled = enabled_service("a");
+    disabled.protocol_enabled = false;
+    disabled.touched.as_mut().unwrap().protocol_enabled = false;
+    for original in [service("a", false), disabled] {
+        assert!(validate_protocol_shutdown(
+            &[original],
+            std::slice::from_ref(&expected),
+            std::slice::from_ref(&current)
+        )
+        .is_err());
+    }
 }
 
 #[test]

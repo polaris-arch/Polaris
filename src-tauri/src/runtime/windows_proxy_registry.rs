@@ -282,11 +282,14 @@ impl WindowsProxyRegistryWriter for WindowsNativeProxyRegistryWriter {
     fn restore(
         &self,
         snapshot: &WindowsProxyRegistrySnapshot,
+        restore_override: bool,
     ) -> Result<(), WindowsProxyWriterError> {
         let key = open_internet_settings_write()?;
         // Values first, activation DWORD last. Every prefix is therefore classifiable and resumable.
         restore_string(key.0, "ProxyServer", &snapshot.proxy_server)?;
-        restore_string(key.0, "ProxyOverride", &snapshot.proxy_override)?;
+        if restore_override {
+            restore_string(key.0, "ProxyOverride", &snapshot.proxy_override)?;
+        }
         restore_dword(key.0, "ProxyEnable", snapshot.proxy_enable)
     }
 

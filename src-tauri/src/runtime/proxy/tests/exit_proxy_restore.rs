@@ -50,13 +50,19 @@ impl WindowsProxyRegistryWriter for RegistryFixture {
     fn restore(
         &self,
         original: &WindowsProxyRegistrySnapshot,
+        restore_override: bool,
     ) -> Result<(), WindowsProxyWriterError> {
         self.restores.fetch_add(1, Ordering::SeqCst);
         if self.fail_restore.load(Ordering::SeqCst) {
             return Err(WindowsProxyWriterError::other("registry restore denied"));
         }
         if !self.ignore_restore.load(Ordering::SeqCst) {
-            *self.current.lock().unwrap() = original.clone();
+            let mut current = self.current.lock().unwrap();
+            current.proxy_server.clone_from(&original.proxy_server);
+            current.proxy_enable = original.proxy_enable;
+            if restore_override {
+                current.proxy_override.clone_from(&original.proxy_override);
+            }
         }
         Ok(())
     }

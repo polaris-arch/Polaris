@@ -931,7 +931,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                     snapshot.proxy_enable =
                         crate::proxy::WindowsRegistryDwordValue::PresentValue(0);
                     writer
-                        .restore(&snapshot)
+                        .restore(&snapshot, false)
                         .map_err(SystemIntegrationError::from)?;
                     if writer.capture().map_err(SystemIntegrationError::from)? != snapshot {
                         return Err(SystemIntegrationError::proxy(
@@ -985,7 +985,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                     snapshot.proxy_enable =
                         crate::proxy::WindowsRegistryDwordValue::PresentValue(1);
                     writer
-                        .restore(&snapshot)
+                        .restore(&snapshot, false)
                         .map_err(SystemIntegrationError::from)?;
                     if writer.capture().map_err(SystemIntegrationError::from)? != snapshot {
                         return Err(SystemIntegrationError::proxy(
@@ -1314,14 +1314,24 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 let expected = current.windows_registry.as_ref().ok_or_else(|| {
                     SystemIntegrationError::proxy("Windows exact current snapshot missing")
                 })?;
+                let restore_override = expected.proxy_override != snapshot.proxy_override;
+                let matches = |state: &WindowsProxyRegistrySnapshot,
+                               want: &WindowsProxyRegistrySnapshot| {
+                    state.proxy_server == want.proxy_server
+                        && state.proxy_enable == want.proxy_enable
+                        && (!restore_override || state.proxy_override == want.proxy_override)
+                };
                 let actual = writer.capture().map_err(SystemIntegrationError::from)?;
-                if &actual != expected {
+                if !matches(&actual, expected) {
                     return Err(ownership_lost("Windows", "restore", "expected current"));
                 }
                 writer
-                    .restore(snapshot)
+                    .restore(snapshot, restore_override)
                     .map_err(SystemIntegrationError::from)?;
-                if writer.capture().map_err(SystemIntegrationError::from)? != *snapshot {
+                if !matches(
+                    &writer.capture().map_err(SystemIntegrationError::from)?,
+                    snapshot,
+                ) {
                     return Err(SystemIntegrationError::proxy(
                         "Windows exact proxy restore read-back mismatch",
                     ));

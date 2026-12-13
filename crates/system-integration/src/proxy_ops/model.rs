@@ -32,10 +32,11 @@ pub trait WindowsProxyRegistryWriter: Send + Sync {
 
     fn write(&self, values: &WindowsProxyRegistryValues) -> Result<(), WindowsProxyWriterError>;
 
-    /// 精确恢复三值。默认拒绝，避免旧 writer 把 absent/empty 折成有损写入。
+    /// 只在收回自有例外时写 ProxyOverride。默认拒绝，避免旧 writer 把 absent/empty 折成有损写入。
     fn restore(
         &self,
         _snapshot: &WindowsProxyRegistrySnapshot,
+        _restore_override: bool,
     ) -> Result<(), WindowsProxyWriterError> {
         Err(WindowsProxyWriterError::other(
             "Windows proxy writer does not support exact restore",

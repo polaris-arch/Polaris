@@ -2529,6 +2529,7 @@ impl WindowsProxyRegistryWriter for ExactWindowsWriter {
     fn restore(
         &self,
         snapshot: &WindowsProxyRegistrySnapshot,
+        restore_override: bool,
     ) -> Result<(), WindowsProxyWriterError> {
         self.restores
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2540,10 +2541,15 @@ impl WindowsProxyRegistryWriter for ExactWindowsWriter {
                 "injected restore failure before mutation",
             ));
         }
-        *self
+        let mut current = self
             .current
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.clone();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        current.proxy_server.clone_from(&snapshot.proxy_server);
+        current.proxy_enable = snapshot.proxy_enable;
+        if restore_override {
+            current.proxy_override.clone_from(&snapshot.proxy_override);
+        }
         Ok(())
     }
 
@@ -2809,6 +2815,33 @@ fn production_windows_exact_apply_and_restore_write_only_on_exact_preflight() {
         1
     );
     assert!(apply_ops.runner.calls.borrow().is_empty());
+}
+
+#[test]
+fn windows_restore_retries_only_the_owned_endpoint_after_bypass_edits() {
+    let original = windows_original_snapshot().windows_registry.unwrap();
+    let writer = Arc::new(ExactWindowsWriter::new(original.clone()));
+    let ops = ops_for(Platform::Win, MockRunner::default())
+        .with_windows_registry_writer(writer.clone(), true);
+    let mut c = SystemProxyController::new(ops, mem_marker());
+    c.enable(&req()).unwrap();
+    writer.current.lock().unwrap().proxy_override = WindowsRegistryStringValue::PresentEmpty;
+    writer
+        .fail_next_restore_before_mutation
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(c.disable().is_err());
+    let edited = WindowsRegistryStringValue::PresentValue("corp.example".into());
+    writer.current.lock().unwrap().proxy_override = edited.clone();
+    let mut restarted = SystemProxyController::new(c.ops, c.marker);
+    restarted.recover_from_marker().unwrap();
+    assert_eq!(
+        writer.capture().unwrap(),
+        WindowsProxyRegistrySnapshot {
+            proxy_override: edited,
+            ..original
+        }
+    );
+    assert!(!restarted.has_marker());
 }
 
 #[test]
@@ -5139,6 +5172,51 @@ fn seed_failed_mac_replacement(
     }
     // Native no-write failure leaves A. Successful immediate rollback B->A also leaves A.
     (marker, original, prior)
+}
+
+#[test]
+fn mac_restore_keeps_an_edited_endpoint_across_retry() {
+    let original = exact_mac_snapshot(vec![
+        exact_mac_service("a", true),
+        exact_mac_service("b", true),
+    ]);
+    let mut applied = replacement_mac_snapshot(8080);
+    let first = applied.mac_services[0].touched.as_mut().unwrap();
+    first.https_port = first.http_port.clone();
+    first.socks_port = first.http_port.clone();
+    let mut peer = applied.mac_services[0].clone();
+    peer.service_id = "b".into();
+    applied.mac_services.push(peer);
+    let mut live = applied.clone();
+    let edit = replacement_mac_snapshot(3128)
+        .mac_services
+        .remove(0)
+        .touched
+        .unwrap()
+        .http_port;
+    live.mac_services[0].touched.as_mut().unwrap().http_port = edit.clone();
+    live.mac_services.reverse();
+    let marker = mem_marker();
+    seed_current_marker(
+        &marker,
+        &original,
+        &original,
+        &applied,
+        ProxyMarkerPhase::Owned,
+    );
+    let mut c = SystemProxyController::new(exact_ops(live), marker);
+    c.ops.restore_fails = true;
+    assert!(c.disable().is_err());
+    c.ops.restore_fails = false;
+    let mut restarted = SystemProxyController::new(c.ops, c.marker);
+    restarted.recover_from_marker().unwrap();
+    let mut expected = original;
+    expected.mac_services[0].touched.as_mut().unwrap().http_port = edit;
+    assert_eq!(
+        restarted.ops.capture_transaction_snapshot().unwrap(),
+        expected
+    );
+    assert!(!restarted.has_marker());
 }
 
 #[test]

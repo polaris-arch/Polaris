@@ -207,10 +207,12 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 .expect("strict V2 marker has txn_id");
             (|| {
                 validate_restore_scope(&prepared.target, &prepared.before, &prepared.before)?;
-                match self
-                    .marker
-                    .begin_restore(txn_id, ProxyMarkerPhase::Owned, &prepared.before)
-                {
+                match self.marker.begin_restore(
+                    txn_id,
+                    ProxyMarkerPhase::Owned,
+                    &prepared.before,
+                    None,
+                ) {
                     ProxyMarkerMutationOutcome::Updated => {}
                     _ => {
                         return Err(SystemIntegrationError::proxy(
@@ -793,8 +795,28 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 let current = self.ops.capture_transaction_snapshot()?;
                 validate_current_scope(applied, &current)?;
                 let restore_base = marker.exact_restore_base.as_ref().unwrap_or(applied);
-                match self.ops.snapshot_relation(restore_base, original, &current) {
-                    ProxySnapshotRelation::Exact => {
+                // 已经交还的 Windows 例外可能再次变化。仅以当时保留的值作比较，
+                // 不把它带入注册表写集；端点、开关仍按原写入顺序逐项核对。
+                let mut comparison = current;
+                if let (Some(base), Some(target), Some(ours), Some(live)) = (
+                    &restore_base.windows_registry,
+                    &original.windows_registry,
+                    &applied.windows_registry,
+                    &mut comparison.windows_registry,
+                ) {
+                    if base.proxy_override == target.proxy_override
+                        && base.proxy_server == ours.proxy_server
+                        && base.proxy_enable == ours.proxy_enable
+                    {
+                        live.proxy_override.clone_from(&base.proxy_override);
+                    }
+                }
+                match self
+                    .ops
+                    .snapshot_relation(restore_base, original, &comparison)
+                {
+                    // Commit 可能已成功而 Apply 失败。只读回持久值不能证明系统生效。
+                    ProxySnapshotRelation::Exact if original.mac_services.is_empty() => {
                         self.ops.confirm_proxy_settings_changed()?;
                         self.advance_current_phase(
                             txn_id,
@@ -803,13 +825,15 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                         )?;
                         self.clear_current_marker(txn_id, ProxyMarkerPhase::RestoredPendingClear)?;
                     }
-                    ProxySnapshotRelation::Unchanged | ProxySnapshotRelation::Prefix => {
+                    ProxySnapshotRelation::Exact
+                    | ProxySnapshotRelation::Unchanged
+                    | ProxySnapshotRelation::Prefix => {
                         self.restore_current_transaction(
                             txn_id,
                             original,
                             applied,
                             marker.exact_prior_applied.as_ref(),
-                            &current,
+                            &comparison,
                             restored_os,
                         )?;
                     }
@@ -824,6 +848,12 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 let current = self.ops.capture_transaction_snapshot()?;
                 validate_current_scope(applied, &current)?;
                 let relation = self.ops.snapshot_relation(apply_base, applied, &current);
+                let target = if marker.phase == ProxyMarkerPhase::Owned {
+                    owned_restore_target(original, applied, &current)?
+                } else {
+                    None
+                };
+                let original = target.as_ref().unwrap_or(original);
                 let may_restore = match marker.phase {
                     ProxyMarkerPhase::Applying => {
                         if let Some(rollback_base) = marker.exact_restore_base.as_ref() {
@@ -859,7 +889,13 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                             }
                         }
                     }
-                    ProxyMarkerPhase::Owned => relation == ProxySnapshotRelation::Exact,
+                    ProxyMarkerPhase::Owned => match &target {
+                        Some(target) => {
+                            self.ops.snapshot_relation(&current, target, &current)
+                                != ProxySnapshotRelation::Exact
+                        }
+                        None => relation == ProxySnapshotRelation::Exact,
+                    },
                     ProxyMarkerPhase::Restoring | ProxyMarkerPhase::RestoredPendingClear => {
                         unreachable!()
                     }
@@ -873,7 +909,10 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                         marker.exact_prior_applied.as_ref(),
                         &current,
                     )?;
-                    match self.marker.begin_restore(txn_id, marker.phase, &current) {
+                    match self
+                        .marker
+                        .begin_restore(txn_id, marker.phase, &current, target.as_ref())
+                    {
                         ProxyMarkerMutationOutcome::Updated => {}
                         ProxyMarkerMutationOutcome::Mismatch => {
                             return Err(SystemIntegrationError::proxy(
@@ -967,6 +1006,102 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
     }
 }
 
+// 已核对相同的 service ID 集。每个端点的开关、主机和端口必须一起保留，
+// 否则会把用户的主机和 Polaris 的端口拼成一个从未配置过的代理。
+fn owned_restore_target(
+    original: &ProxyTransactionSnapshot,
+    applied: &ProxyTransactionSnapshot,
+    current: &ProxyTransactionSnapshot,
+) -> Result<Option<ProxyTransactionSnapshot>, SystemIntegrationError> {
+    if let (Some(ours), Some(now)) = (&applied.windows_registry, &current.windows_registry) {
+        if ours.proxy_server == now.proxy_server
+            && ours.proxy_enable == now.proxy_enable
+            && ours.proxy_override != now.proxy_override
+        {
+            let mut target = original.clone();
+            target
+                .windows_registry
+                .as_mut()
+                .expect("validated registry")
+                .proxy_override
+                .clone_from(&now.proxy_override);
+            return Ok(Some(target));
+        }
+    }
+    if current.mac_services.is_empty() {
+        return Ok(None);
+    }
+    let mut target = original.clone();
+    let mut changed = false;
+    for service in &mut target.mac_services {
+        let by_id = |s: &&crate::proxy::MacProxyServiceSnapshot| s.service_id == service.service_id;
+        let owned = applied
+            .mac_services
+            .iter()
+            .find(by_id)
+            .expect("validated applied service");
+        let now = current
+            .mac_services
+            .iter()
+            .find(by_id)
+            .expect("validated current service");
+        if now.touched == owned.touched {
+            continue;
+        }
+        changed = true;
+        if !now.had_proxy_protocol {
+            service.clone_from(now);
+            continue;
+        }
+        if service.clear_on_restore {
+            return Err(SystemIntegrationError::ProxyOwnershipChanged);
+        }
+        let live = now.touched.as_ref().expect("validated live members");
+        let ours = owned.touched.as_ref().expect("validated applied members");
+        let dest = service
+            .touched
+            .as_mut()
+            .expect("validated original members");
+        let before_present = service.had_proxy_protocol;
+        if !before_present {
+            service.had_proxy_protocol = true;
+            service
+                .configuration_plist
+                .clone_from(&now.configuration_plist);
+            dest.protocol_present = true;
+        }
+        if live.protocol_enabled != ours.protocol_enabled || !before_present {
+            service.protocol_enabled = now.protocol_enabled;
+            dest.protocol_enabled = live.protocol_enabled;
+        }
+        if (&live.http_enabled, &live.http_host, &live.http_port)
+            != (&ours.http_enabled, &ours.http_host, &ours.http_port)
+        {
+            dest.http_enabled.clone_from(&live.http_enabled);
+            dest.http_host.clone_from(&live.http_host);
+            dest.http_port.clone_from(&live.http_port);
+        }
+        if (&live.https_enabled, &live.https_host, &live.https_port)
+            != (&ours.https_enabled, &ours.https_host, &ours.https_port)
+        {
+            dest.https_enabled.clone_from(&live.https_enabled);
+            dest.https_host.clone_from(&live.https_host);
+            dest.https_port.clone_from(&live.https_port);
+        }
+        if (&live.socks_enabled, &live.socks_host, &live.socks_port)
+            != (&ours.socks_enabled, &ours.socks_host, &ours.socks_port)
+        {
+            dest.socks_enabled.clone_from(&live.socks_enabled);
+            dest.socks_host.clone_from(&live.socks_host);
+            dest.socks_port.clone_from(&live.socks_port);
+        }
+        if live.exceptions != ours.exceptions {
+            dest.exceptions.clone_from(&live.exceptions);
+        }
+    }
+    Ok(changed.then_some(target))
+}
+
 /// A changed service set is not proof that all previously owned fields are foreign.
 /// Reuse the exact snapshot validator before the ownership relation can clear a marker.
 fn validate_current_scope(
@@ -987,7 +1122,7 @@ fn validate_current_scope(
     Ok(())
 }
 
-/// Removing a newly created macOS Proxies protocol also removes unowned keys.
+/// Removing or disabling a macOS Proxies protocol also affects unowned keys.
 /// Compare with persisted applied authority, never with a fresh live capture.
 /// Recovery may also use the prior Owned applied snapshot persisted during replacement.
 /// Existing protocols restore only touched members and keep concurrent PAC changes.
@@ -1008,7 +1143,7 @@ fn validate_restore_scope_with_prior(
     for original in original
         .mac_services
         .iter()
-        .filter(|service| !service.had_proxy_protocol)
+        .filter(|service| !service.protocol_enabled && !service.clear_on_restore)
     {
         let live = current
             .mac_services
@@ -1017,7 +1152,7 @@ fn validate_restore_scope_with_prior(
             .ok_or_else(|| {
                 SystemIntegrationError::proxy("macOS restore live service scope missing")
             })?;
-        if !live.had_proxy_protocol {
+        if !live.had_proxy_protocol || (original.had_proxy_protocol && !live.protocol_enabled) {
             continue;
         }
         let owned = applied
@@ -1028,8 +1163,9 @@ fn validate_restore_scope_with_prior(
                 SystemIntegrationError::proxy("macOS restore applied service scope missing")
             })?;
         let matches_owned = |owned: &crate::proxy::MacProxyServiceSnapshot| {
-            live.configuration_plist == owned.configuration_plist
-                && live.protocol_enabled == owned.protocol_enabled
+            live.protocol_enabled == owned.protocol_enabled
+                && (live.configuration_plist == owned.configuration_plist
+                    || (original.had_proxy_protocol && live.matches_except_bypass(owned)))
         };
         let matches_prior = prior_applied
             .and_then(|prior| {
@@ -1041,7 +1177,7 @@ fn validate_restore_scope_with_prior(
             .is_some_and(matches_owned);
         if !matches_owned(owned) && !matches_prior {
             return Err(SystemIntegrationError::proxy(
-                "macOS 新建 Proxies protocol 含未归属字段，保留 marker 并拒绝删除",
+                "macOS Proxies protocol 含未归属字段，保留 marker 并拒绝移除或停用",
             ));
         }
     }

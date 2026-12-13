@@ -641,6 +641,18 @@ fn parse_plist_xml(xml: &str) -> Result<plist::Value, plist::Error> {
     plist::Value::from_reader_xml(xml.as_bytes())
 }
 
+impl MacProxyServiceSnapshot {
+    // 恢复原先停用的协议时，保留用户改过的例外清单。其他变化可能包含新的 PAC。
+    pub(crate) fn matches_except_bypass(&self, other: &Self) -> bool {
+        let without_bypass = |service: &Self| {
+            let mut value = parse_plist_xml(service.configuration_plist.as_deref()?).ok()?;
+            value.as_dictionary_mut()?.remove("ExceptionsList");
+            Some(value)
+        };
+        matches!((without_bypass(self), without_bypass(other)), (Some(a),Some(b)) if a == b)
+    }
+}
+
 fn touched_properties(touched: &MacProxyTouchedSnapshot) -> [&MacProxyPropertyValue; 10] {
     [
         &touched.http_enabled,
@@ -1037,8 +1049,15 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         txn_id: &str,
         expected: ProxyMarkerPhase,
         restore_base: &ProxyTransactionSnapshot,
+        restore_target: Option<&ProxyTransactionSnapshot>,
     ) -> ProxyMarkerMutationOutcome {
-        self.record_restore_start(txn_id, expected, ProxyMarkerPhase::Restoring, restore_base)
+        self.record_restore_start(
+            txn_id,
+            expected,
+            ProxyMarkerPhase::Restoring,
+            restore_base,
+            restore_target,
+        )
     }
 
     /// Keep Applying while journaling immediate rollback to the existing apply_base.
@@ -1052,6 +1071,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
             ProxyMarkerPhase::Applying,
             ProxyMarkerPhase::Applying,
             restore_base,
+            None,
         )
     }
 
@@ -1061,6 +1081,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         expected: ProxyMarkerPhase,
         next: ProxyMarkerPhase,
         restore_base: &ProxyTransactionSnapshot,
+        restore_target: Option<&ProxyTransactionSnapshot>,
     ) -> ProxyMarkerMutationOutcome {
         let _process_guard = lock_marker_mutation();
         let Ok(_storage_guard) = self.fs.acquire_marker_mutation_lock(&self.path) else {
@@ -1082,6 +1103,15 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
                 .is_some_and(|original| valid_transaction_snapshot_pair(original, restore_base))
         {
             return ProxyMarkerMutationOutcome::Mismatch;
+        }
+        if let Some(target) = restore_target {
+            // 固定本次撤销的目标。重开后不可再次把已经交还的协议收回。
+            if expected != ProxyMarkerPhase::Owned
+                || !valid_transaction_snapshot_pair(target, restore_base)
+            {
+                return ProxyMarkerMutationOutcome::Mismatch;
+            }
+            current.exact_original = Some(target.clone());
         }
         current.exact_restore_base = Some(restore_base.clone());
         current.plan_version = PROXY_TRANSACTION_PLAN_VERSION;

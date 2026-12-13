@@ -1154,9 +1154,17 @@ fn snapshots_equal_by_id(
 fn restore_exact_members(
     services: &Services,
     originals: &[MacProxyServiceSnapshot],
+    current: &[MacProxyServiceSnapshot],
 ) -> Result<usize, String> {
     let mut changed = 0;
     for original in originals {
+        if !original.clear_on_restore
+            && current
+                .iter()
+                .any(|now| now.service_id == original.service_id && now.touched == original.touched)
+        {
+            continue;
+        }
         let Some(service) = services.by_id(&original.service_id) else {
             return Err(format!(
                 "恢复 macOS 系统代理时网络服务已不存在：{} ({})",
@@ -1267,8 +1275,8 @@ fn compare_and_restore(
     if !ownership_matches(expected_current, &current) {
         return Err("macOS 系统代理 restore 前所有权已变化".into());
     }
-    validate_absent_protocol_removal(originals, expected_current, &current)?;
-    let changed = restore_exact_members(&services, originals)?;
+    validate_protocol_shutdown(originals, expected_current, &current)?;
+    let changed = restore_exact_members(&services, originals, &current)?;
     preferences
         .commit_apply()
         .map_err(|error| error.to_string())?;
@@ -1276,18 +1284,18 @@ fn compare_and_restore(
     Ok(())
 }
 
-fn validate_absent_protocol_removal(
+fn validate_protocol_shutdown(
     originals: &[MacProxyServiceSnapshot],
     expected_current: &[MacProxyServiceSnapshot],
     current: &[MacProxyServiceSnapshot],
 ) -> Result<(), String> {
     validate_mac_proxy_snapshots(originals, Some(expected_current))?;
     validate_mac_proxy_snapshots(expected_current, Some(current))?;
-    // Removing a protocol that was absent originally would also remove concurrent unowned keys.
-    // For this special case require the full live configuration to still equal the expected one.
+    // A whole-protocol shutdown also disables PAC. Recheck the full captured
+    // configuration under the preferences lock, not just the static endpoints.
     for original in originals
         .iter()
-        .filter(|snapshot| !snapshot.had_proxy_protocol)
+        .filter(|snapshot| !snapshot.protocol_enabled && !snapshot.clear_on_restore)
     {
         let expected = expected_current
             .iter()
@@ -1297,11 +1305,14 @@ fn validate_absent_protocol_removal(
             .iter()
             .find(|snapshot| snapshot.service_id == original.service_id)
             .ok_or_else(|| "macOS restore live service scope mismatch".to_string())?;
+        if original.had_proxy_protocol && !live.protocol_enabled {
+            continue;
+        }
         if live.configuration_plist != expected.configuration_plist
             || live.protocol_enabled != expected.protocol_enabled
         {
             return Err(format!(
-                "网络服务 {} 新建 protocol 含并发未触字段，拒绝删除",
+                "网络服务 {} protocol 含并发未触字段，拒绝移除或停用",
                 original.service_name
             ));
         }
