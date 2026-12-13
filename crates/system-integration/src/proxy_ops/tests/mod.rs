@@ -3536,7 +3536,7 @@ fn mac_scoped_legacy_restore_only_writes_captured_owned_fields() {
         mac_services: vec![wifi],
         ..Default::default()
     };
-    for cold in [false, true] {
+    for (cold, recorded) in [(false, true), (true, true), (true, false)] {
         let live_bypass = if cold {
             "10.0.0.0/8\nlocalhost"
         } else {
@@ -3558,20 +3558,25 @@ fn mac_scoped_legacy_restore_only_writes_captured_owned_fields() {
             )
             .with_arg_stdout("-getproxybypassdomains", live_bypass);
         let ops = ops_for(Platform::Mac, runner);
-        ops.set_proxy_from_snapshot(&request, Some(&original))
+        ops.set_proxy_from_snapshot(&request, Some(&original), &mut |_| Ok(()))
             .unwrap();
         assert_eq!(ops.runner.count_arg_exact("Wi-Fi"), 4);
         assert_eq!(ops.runner.count_arg_exact("Ethernet"), 0);
         ops.runner.calls.borrow_mut().clear();
         let marker = mem_marker();
-        assert!(matches!(
-            marker.begin_legacy_if_absent(
-                &request.our_host_port(),
-                Some(&original),
-                Some(request.mac_applied_status()),
-            ),
-            ProxyMarkerBeginOutcome::Begun(_)
-        ));
+        let ProxyMarkerBeginOutcome::Begun(mut data) = marker.begin_legacy_if_absent(
+            &request.our_host_port(),
+            Some(&original),
+            Some(request.mac_applied_status()),
+        ) else {
+            panic!("expected legacy marker");
+        };
+        if recorded {
+            assert_eq!(
+                marker.record_mac_legacy_bypass_write(&mut data, "wifi-id"),
+                crate::proxy::ProxyMarkerMutationOutcome::Updated
+            );
+        }
         let mut controller = SystemProxyController::new(ops, marker);
         if cold {
             assert!(controller.recover_from_marker().unwrap().is_some());
@@ -3584,13 +3589,13 @@ fn mac_scoped_legacy_restore_only_writes_captured_owned_fields() {
             .iter()
             .filter(|c| c.args[0].starts_with("-set"))
             .collect();
-        assert_eq!(writes.len(), if cold { 3 } else { 2 });
+        assert_eq!(writes.len(), if cold && recorded { 3 } else { 2 });
         assert_eq!(writes[0].args, ["-setsecurewebproxystate", "Wi-Fi", "off"]);
         assert_eq!(
             writes[1].args,
             ["-setsocksfirewallproxy", "Wi-Fi", "corp.example", "1085"]
         );
-        if cold {
+        if cold && recorded {
             assert_eq!(
                 writes[2].args,
                 ["-setproxybypassdomains", "Wi-Fi", "intranet.example"]
@@ -3835,7 +3840,7 @@ fn mac_scoped_legacy_enable_retry_skips_same_name_replacement() {
         });
 
         assert!(ops
-            .set_proxy_from_snapshot(&req(), Some(&original))
+            .set_proxy_from_snapshot(&req(), Some(&original), &mut |_| Ok(()))
             .is_err());
         assert_eq!(ops.runner.commands.count_arg_exact("-setwebproxy"), 1);
         assert!(!ops.runner.commands.ran_arg("-setsecurewebproxy"));
@@ -3883,7 +3888,7 @@ fn mac_scoped_legacy_enable_preserves_edits_to_disabled_proxy_hosts() {
             move |_, _| Some((SystemProxyStatus::default(), Some(changed.clone()))),
         );
         assert!(
-            ops.set_proxy_from_snapshot(&req(), Some(&settings))
+            ops.set_proxy_from_snapshot(&req(), Some(&settings), &mut |_| Ok(()))
                 .is_err(),
             "{command}"
         );
@@ -3903,14 +3908,17 @@ fn mac_scoped_legacy_restore_preserves_external_edits_after_first_write() {
     };
     let applied = request.mac_applied_status();
     let marker = mem_marker();
-    assert!(matches!(
-        marker.begin_legacy_if_absent(
-            &request.our_host_port(),
-            Some(&original),
-            Some(applied.clone())
-        ),
-        ProxyMarkerBeginOutcome::Begun(_)
-    ));
+    let ProxyMarkerBeginOutcome::Begun(mut data) = marker.begin_legacy_if_absent(
+        &request.our_host_port(),
+        Some(&original),
+        Some(applied.clone()),
+    ) else {
+        panic!("expected legacy marker");
+    };
+    assert_eq!(
+        marker.record_mac_legacy_bypass_write(&mut data, "wifi-id"),
+        crate::proxy::ProxyMarkerMutationOutcome::Updated
+    );
     let ops = ChangedMacService::ops(&["-setwebproxystate"], false, move |_, changed| {
         let mut status = applied.clone();
         if changed {
@@ -3947,7 +3955,7 @@ fn mac_scoped_legacy_enable_does_not_replay_completed_writes() {
         mac_services: vec![wifi, ethernet],
         ..Default::default()
     };
-    for external_edit in [false, true] {
+    for (external_edit, journal_failure) in [(false, false), (true, false), (false, true)] {
         let applied = request.mac_applied_status();
         let ops = ChangedMacService::ops(
             &["-setsecurewebproxy", "Ethernet"],
@@ -3969,7 +3977,23 @@ fn mac_scoped_legacy_enable_does_not_replay_completed_writes() {
             },
         );
 
-        let result = ops.set_proxy_from_snapshot(&request, Some(&original));
+        let marker = ProxyMarker::new(
+            FailNthWriteFs::new(if journal_failure { 2 } else { 0 }),
+            "/marker.json",
+        );
+        let ProxyMarkerBeginOutcome::Begun(mut data) = marker.begin_legacy_if_absent(
+            &request.our_host_port(),
+            Some(&original),
+            Some(request.mac_applied_status()),
+        ) else {
+            panic!("expected legacy marker");
+        };
+        let result = ops.set_proxy_from_snapshot(&request, Some(&original), &mut |id| match marker
+            .record_mac_legacy_bypass_write(&mut data, id)
+        {
+            crate::proxy::ProxyMarkerMutationOutcome::Updated => Ok(()),
+            outcome => Err(SystemIntegrationError::proxy(format!("{outcome:?}"))),
+        });
         assert_eq!(result.is_err(), external_edit);
         assert_eq!(ops.runner.commands.count_arg_exact("Wi-Fi"), 4);
         assert_eq!(ops.runner.commands.count_arg_exact("-setwebproxy"), 2);
@@ -3983,6 +4007,99 @@ fn mac_scoped_legacy_enable_does_not_replay_completed_writes() {
                 .count_arg_exact("-setproxybypassdomains"),
             if external_edit { 1 } else { 2 }
         );
+        assert_eq!(marker.read_checked(), ProxyMarkerRead::Legacy(data.clone()));
+        assert_eq!(
+            data.mac_legacy_bypass_written,
+            if external_edit {
+                &["wifi-id"][..]
+            } else {
+                &["wifi-id", "ethernet-id"][..]
+            }
+        );
+    }
+}
+
+#[test]
+fn mac_scoped_legacy_external_bypass_matching_target_is_not_restored() {
+    let request = req();
+    let mut wifi = exact_mac_service("wifi-id", true);
+    wifi.service_name = "Wi-Fi".into();
+    wifi.status.bypass_domains = Some(vec!["intranet.example".into()]);
+    let applied = request.mac_applied_status();
+    let baseline = wifi.status.clone();
+    let original = ProxyOriginalSettings {
+        mac_services: vec![wifi],
+        ..Default::default()
+    };
+    let ops = ChangedMacService::ops(&["-setsocksfirewallproxy"], false, move |_, changed| {
+        Some(if changed {
+            applied.clone()
+        } else {
+            baseline.clone()
+        })
+    });
+    let marker = mem_marker();
+    let ProxyMarkerBeginOutcome::Begun(mut data) = marker.begin_legacy_if_absent(
+        &request.our_host_port(),
+        Some(&original),
+        Some(request.mac_applied_status()),
+    ) else {
+        panic!("expected legacy marker");
+    };
+    ops.set_proxy_from_snapshot(&request, Some(&original), &mut |id| {
+        assert_eq!(
+            marker.record_mac_legacy_bypass_write(&mut data, id),
+            crate::proxy::ProxyMarkerMutationOutcome::Updated
+        );
+        Ok(())
+    })
+    .unwrap();
+    assert!(data.mac_legacy_bypass_written.is_empty());
+    let mut restarted = SystemProxyController::new(ops, marker);
+    assert!(restarted.recover_from_marker().unwrap().is_some());
+    assert!(!restarted.has_marker());
+    let commands = &restarted.ops.runner.commands;
+    assert!(commands.ran_arg("-setwebproxystate"));
+    assert!(!commands.ran_arg("-setproxybypassdomains"));
+}
+
+#[test]
+fn mac_scoped_legacy_dormant_endpoint_conflict_precedes_any_mutation() {
+    let request = req();
+    let property = |value| {
+        MacProxyPropertyValue::PropertyListXml(format!(r#"<plist version="1.0">{value}</plist>"#))
+    };
+    for (host, port, enabled, conflict) in [
+        ("old.lan", 3128, false, true),
+        ("127.0.0.1", 3128, false, true),
+        ("127.0.0.1", 8080, false, false),
+        ("", 3128, false, false),
+        ("old.lan", 0, false, false),
+        ("old.lan", 3128, true, false),
+    ] {
+        let mut wifi = exact_mac_service("wifi-id", true);
+        wifi.status.enabled = enabled;
+        wifi.status.https_proxy = enabled.then(|| format!("{host}:{port}"));
+        let touched = wifi.touched.as_mut().unwrap();
+        touched.https_host = property(format!("<string>{host}</string>"));
+        touched.https_port = property(format!("<integer>{port}</integer>"));
+        let mut controller = SystemProxyController::new(
+            MockOps {
+                full_settings: Some(ProxyOriginalSettings {
+                    mac_services: vec![exact_mac_service("first-id", false), wifi],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            mem_marker(),
+        );
+        let result = controller.enable(&request);
+        assert_eq!(result.is_err(), conflict, "{host}:{port}");
+        assert_eq!(controller.has_marker(), !conflict);
+        assert_eq!(controller.ops.calls.borrow().contains(&"set"), !conflict);
+        if let Err(error) = result {
+            assert!(error.to_string().contains("停用 HTTPS"));
+        }
     }
 }
 

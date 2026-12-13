@@ -3,6 +3,7 @@
 //! `enable`/`disable`/`recover_from_marker`/`ensure_cleared` 与 `points_to_us` 是同一个
 //! marker 事务的 owner（设计文档 T1），整体留在本模块，不拆。
 
+use super::macos_cli::mac_legacy_dormant_proxy_conflict;
 use super::model::{PreparedProxyEffect, ProxyEnableRequest, TakeoverOutcome, TakeoverReceipt};
 use super::ops::{ProxySnapshotRelation, SystemProxyOps};
 use crate::error::SystemIntegrationError;
@@ -538,6 +539,16 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         let capture_started = Instant::now();
         match self.ops.capture_original_settings() {
             Ok(snapshot) => {
+                // networksetup can only write an endpoint by enabling it. Protect all
+                // captured dormant endpoints before any service is modified.
+                for service in &snapshot.mac_services {
+                    if let Some(protocol) = mac_legacy_dormant_proxy_conflict(service, req) {
+                        return Err(SystemIntegrationError::proxy(format!(
+                            "macOS 网络服务 {} 保留了不同的停用 {protocol} 代理地址，当前系统代理路径无法安全还原",
+                            service.service_name
+                        )));
+                    }
+                }
                 let snapshot =
                     snapshot.strip_self(&req.address, req.http_port, req.socks_port, None, None);
                 self.original = (!snapshot.is_empty()).then_some(snapshot);
@@ -568,12 +579,12 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             .as_ref()
             .filter(|snapshot| !snapshot.mac_services.is_empty())
             .map(|_| req.mac_applied_status());
-        match self.marker.begin_legacy_if_absent(
+        let mut marker = match self.marker.begin_legacy_if_absent(
             &req.our_host_port(),
             self.original.as_ref(),
             mac_applied,
         ) {
-            ProxyMarkerBeginOutcome::Begun(_) => {}
+            ProxyMarkerBeginOutcome::Begun(marker) => marker,
             ProxyMarkerBeginOutcome::Occupied(_) => {
                 self.original = None;
                 return Err(SystemIntegrationError::proxy(
@@ -592,20 +603,36 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                     "持久化系统代理恢复 marker 失败，已在修改系统前终止",
                 ));
             }
-        }
+        };
         let marker_write_ms = marker_write_started.elapsed().as_millis();
 
         // 3. 设代理。
         let set_started = Instant::now();
-        let set_result = self
-            .ops
-            .set_proxy_from_snapshot(req, self.original.as_ref());
+        let mut record_mac_bypass = |service_id: &str| match self
+            .marker
+            .record_mac_legacy_bypass_write(&mut marker, service_id)
+        {
+            ProxyMarkerMutationOutcome::Updated => Ok(()),
+            ProxyMarkerMutationOutcome::Mismatch => {
+                Err(SystemIntegrationError::ProxyOwnershipChanged)
+            }
+            ProxyMarkerMutationOutcome::PersistFailed => Err(SystemIntegrationError::proxy(
+                "记录 macOS 系统代理绕过清单的写入回执失败",
+            )),
+        };
+        let set_result =
+            self.ops
+                .set_proxy_from_snapshot(req, self.original.as_ref(), &mut record_mac_bypass);
         let set_ms = set_started.elapsed().as_millis();
         if let Err(e) = set_result {
-            // 4. 失败兜底（fail-closed）：经 disable 统一收口。
-            if let Err(rollback_error) = self.disable() {
-                // rollback 也失败时保留 marker + 完整快照；删掉它会让下一次启动失去唯一恢复依据。
-                log::warn!("系统代理接管失败后的回滚也失败，保留 marker 供重试：{rollback_error}");
+            // 4. 失败兜底复用停机恢复，只处理本轮仍持有的 marker。
+            if self.marker.read_checked() == ProxyMarkerRead::Legacy(marker.clone()) {
+                if let Err(rollback_error) = self.reconcile_legacy_marker(marker, &mut false) {
+                    // rollback 也失败时保留 marker + 完整快照；删掉它会让下一次启动失去唯一恢复依据。
+                    log::warn!(
+                        "系统代理接管失败后的回滚也失败，保留 marker 供重试：{rollback_error}"
+                    );
+                }
             }
             log::info!(
                 "系统代理接管分段耗时：marker读取={marker_read_ms}ms，原值捕获={capture_ms}ms，\

@@ -8,7 +8,10 @@
 use super::model::ProxyEnableRequest;
 use crate::error::SystemIntegrationError;
 use crate::exec::Command;
-use crate::proxy::{MacProxyPropertyValue, MacProxyTouchedSnapshot, SystemProxyStatus};
+use crate::proxy::{
+    parse_plist_xml, MacProxyPropertyValue, MacProxyServiceSnapshot, MacProxyTouchedSnapshot,
+    SystemProxyStatus,
+};
 use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_mac;
 
 /// macOS 恢复单服务原始代理 argv 序列：设了的 → set+state on；没设的 → state off（对称撤销）。
@@ -34,7 +37,7 @@ const MAC_PROXY_WRITE_SUBS: [(&str, &str); 3] = [
     ("-setsecurewebproxy", "-setsecurewebproxystate"),
     ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
 ];
-const MAC_BYPASS_WRITE_SUB: &str = "-setproxybypassdomains";
+pub(super) const MAC_BYPASS_WRITE_SUB: &str = "-setproxybypassdomains";
 
 fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
     [
@@ -94,6 +97,36 @@ fn touched_protocols(snapshot: &MacProxyTouchedSnapshot) -> [[&MacProxyPropertyV
             &snapshot.socks_port,
         ],
     ]
+}
+
+pub(super) fn mac_legacy_dormant_proxy_conflict(
+    snapshot: &MacProxyServiceSnapshot,
+    request: &ProxyEnableRequest,
+) -> Option<&'static str> {
+    let property = |value: &MacProxyPropertyValue| match value {
+        MacProxyPropertyValue::Absent => None,
+        MacProxyPropertyValue::PropertyListXml(xml) => parse_plist_xml(xml).ok(),
+    };
+    let touched = snapshot.touched.as_ref()?;
+    let ports = [request.http_port, request.http_port, request.socks_port];
+    ["HTTP", "HTTPS", "SOCKS"]
+        .into_iter()
+        .zip(touched_protocols(touched))
+        .zip(ports)
+        .zip(endpoints(&snapshot.status))
+        .find_map(|(((protocol, [_, host, port]), desired_port), active)| {
+            if snapshot.protocol_enabled && active.is_some() {
+                return None;
+            }
+            let host = property(host)?;
+            let host = host.as_string()?;
+            let port = property(port)?.as_unsigned_integer()?;
+            let port = u16::try_from(port).ok()?;
+            (!host.trim().is_empty()
+                && port != 0
+                && (host != request.address || port != desired_port))
+                .then_some(protocol)
+        })
 }
 
 fn mac_restore_commands(

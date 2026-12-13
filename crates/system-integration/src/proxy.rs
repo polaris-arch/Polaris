@@ -366,6 +366,9 @@ pub struct ProxyMarkerData {
     /// Planned values for the scoped macOS legacy write. Older records only know the web endpoint.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub mac_legacy_applied: Option<SystemProxyStatus>,
+    /// Services whose legacy bypass command succeeded. Historical markers carry no such proof.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub mac_legacy_bypass_written: Vec<String>,
 }
 
 /// 当前版本唯一支持的精确系统代理 mutation plan。
@@ -640,7 +643,7 @@ fn snapshot_kind(snapshot: &ProxyTransactionSnapshot) -> Option<SnapshotKind> {
     }
 }
 
-fn parse_plist_xml(xml: &str) -> Result<plist::Value, plist::Error> {
+pub(crate) fn parse_plist_xml(xml: &str) -> Result<plist::Value, plist::Error> {
     plist::Value::from_reader_xml(xml.as_bytes())
 }
 
@@ -870,6 +873,7 @@ fn current_marker(
         // V2 mac exact snapshot 绝不双写进 legacy full-plist 字段。
         mac_service_settings: Vec::new(),
         mac_legacy_applied: None,
+        mac_legacy_bypass_written: Vec::new(),
         original: Some(downgrade_projection(&original)),
         apply_base: Some(downgrade_projection(&apply_base)),
         applied: Some(downgrade_projection(&applied)),
@@ -924,6 +928,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
                 .map(|snapshot| snapshot.mac_services.clone())
                 .unwrap_or_default(),
             mac_legacy_applied,
+            mac_legacy_bypass_written: Vec::new(),
         }
     }
 
@@ -1195,6 +1200,29 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         }
     }
 
+    pub(crate) fn record_mac_legacy_bypass_write(
+        &self,
+        expected: &mut ProxyMarkerData,
+        service_id: &str,
+    ) -> ProxyMarkerMutationOutcome {
+        let _process_guard = lock_marker_mutation();
+        let Ok(_storage_guard) = self.fs.acquire_marker_mutation_lock(&self.path) else {
+            return ProxyMarkerMutationOutcome::PersistFailed;
+        };
+        let ProxyMarkerRead::Legacy(mut current) = self.read_checked_unlocked() else {
+            return ProxyMarkerMutationOutcome::Mismatch;
+        };
+        if &current != expected {
+            return ProxyMarkerMutationOutcome::Mismatch;
+        }
+        current.mac_legacy_bypass_written.push(service_id.into());
+        if !self.write_json_unlocked(&current) {
+            return ProxyMarkerMutationOutcome::PersistFailed;
+        }
+        *expected = current;
+        ProxyMarkerMutationOutcome::Updated
+    }
+
     /// legacy 没有 txn_id；只能把读到的整份 marker 当 CAS token，绝不按 host:port 模糊删除。
     pub fn clear_legacy_if_current(
         &self,
@@ -1376,6 +1404,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         if !projection_matches
             || !data.mac_service_settings.is_empty()
             || data.mac_legacy_applied.is_some()
+            || !data.mac_legacy_bypass_written.is_empty()
             || data.original_settings
                 != data
                     .exact_original
