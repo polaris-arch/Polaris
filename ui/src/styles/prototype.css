@@ -86,11 +86,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 /* ───────── toolbar (viewer controls: OS / theme / lang) ───────── */
 .toolbar{ width:min(1080px,96vw); display:flex; align-items:center; gap:10px; flex-wrap:wrap;
   justify-content:flex-end; }
-.tb-brand{ margin-right:auto; display:flex; align-items:center; gap:9px; }
-.tb-brand .wm{ font-family:var(--disp); font-weight:600; font-size:15px; letter-spacing:.02em;
-  color:hsl(var(--fg)); }
-.tb-brand .tag{ font-size:11px; color:hsl(var(--fg-faint)); padding:2px 8px; border-radius:999px;
-  border:1px solid hsl(var(--line)); background:hsl(var(--surface)/0.5); }
 .tgl{ display:inline-flex; gap:2px; padding:3px; border-radius:999px; border:1px solid hsl(var(--line));
   background:hsl(var(--surface)/0.7); backdrop-filter:blur(8px); }
 .tgl button{ font-size:11.5px; font-weight:560; color:hsl(var(--fg-dim)); padding:4px 11px;
@@ -276,8 +271,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .phead .acts{ margin-left:auto; display:flex; gap:9px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
 /* §N: title + inline count summary (上游 page-h parity) */
 .ph-title{ display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; min-width:0; }
-.nd-count{ font-size:12px; color:hsl(var(--fg-faint)); font-variant-numeric:tabular-nums; letter-spacing:.01em; }
-.acts .btn .nd-chev{ margin-left:-2px; opacity:.9; }
 
 /* cards + primitives */
 .card{ border:1px solid hsl(var(--line)); border-radius:var(--r); background:hsl(var(--surface)); }
@@ -828,13 +821,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
   border:1px solid hsl(var(--flow)/0.22); }
 .geo-flow .field-lbl{ margin:0; }
 .geo-flow .rl-chain-flow{ margin-top:8px; }
-/* §RU2 back-home as a toggle button beside the region selector (reuses the --up return colour) */
-.geo-rev-btn{ display:inline-flex; align-items:center; gap:7px; padding:7px 14px; border-radius:var(--r-sm);
-  border:1px solid hsl(var(--line)); background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); font-size:12px; font-weight:560; cursor:pointer; }
-.geo-rev-btn:hover{ border-color:hsl(var(--flow)/0.4); }
-.geo-rev-btn .geo-rev-dot{ width:7px; height:7px; border-radius:999px; background:hsl(var(--fg-faint)); flex:none; }
-.geo-rev-btn.on{ background:hsl(var(--up)/0.15); border-color:hsl(var(--up)/0.45); color:hsl(var(--up)); font-weight:640; }
-.geo-rev-btn.on .geo-rev-dot{ background:hsl(var(--up)); }
 
 /* ═══════════ APP POLICY ═══════════ */
 .app-summary{ display:flex; align-items:center; gap:16px; margin-bottom:14px; font-size:12px; flex-wrap:wrap; }
@@ -855,13 +841,8 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .app-pol .dot{ flex:none; }
 .app-off{ opacity:.5; }
 .app-disabled-note{ font-size:11.5px; color:hsl(var(--warn)); margin-top:4px; }
-/* §9 rebuild: toolbar (chips + search + view seg) — chips wrap to their own row when narrow */
+/* §9 rebuild: toolbar */
 .ap-toolbar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
-.ap-chips{ display:flex; gap:6px; flex-wrap:wrap; }
-.ap-chip{ padding:5px 12px; border-radius:999px; border:1px solid hsl(var(--line)); background:hsl(var(--surface));
-  font-size:12px; font-weight:560; color:hsl(var(--fg-dim)); cursor:pointer; }
-.ap-chip:hover{ background:hsl(var(--surface-2)); }
-.ap-chip.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); border-color:hsl(var(--flow)/0.4); }
 .ap-toolbar .input{ flex:1; min-width:150px; }
 /* §9 list view — compact rows (reuses .res-row / .rule-item row language) */
 .ap-list{ display:flex; flex-direction:column; border:1px solid hsl(var(--line)); border-radius:var(--r); overflow:hidden; }

@@ -23,8 +23,6 @@
 .spinner{ width:15px; height:15px; border-radius:50%; border:2px solid hsl(var(--fg-faint)/0.4);
   border-top-color:hsl(var(--flow)); animation:spin .7s linear infinite; display:inline-block; }
 @keyframes spin{ to{ transform:rotate(360deg); } }
-.nd-count{ font-size:12px; color:hsl(var(--fg-faint)); font-variant-numeric:tabular-nums; letter-spacing:.01em; }
-.acts .btn .nd-chev{ margin-left:-2px; opacity:.9; }
 
 /* ═══════════ 动作色（L853-859，app-policy 首定义，rules/resources 复用）═══════════ */
 .act-proxy{ background:hsl(var(--flow)/0.15); color:hsl(var(--flow-hi)); }
@@ -307,13 +305,6 @@
 .geo-region button{ font-size:12px; font-weight:540; padding:6px 14px; border-radius:7px; color:hsl(var(--fg-dim)); }
 .geo-region button.on{ background:hsl(var(--fg)); color:hsl(var(--surface)); font-weight:640; }
 .dns-priority-flow{ margin:0 0 20px; }
-.geo-rev-btn{ display:inline-flex; align-items:center; gap:7px; padding:7px 14px; border-radius:var(--r-sm);
-  border:1px solid hsl(var(--line)); background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); font-size:12px;
-  font-weight:560; cursor:pointer; }
-.geo-rev-btn:hover{ border-color:hsl(var(--flow)/0.4); }
-.geo-rev-btn .geo-rev-dot{ width:7px; height:7px; border-radius:999px; background:hsl(var(--fg-faint)); flex:none; }
-.geo-rev-btn.on{ background:hsl(var(--up)/0.15); border-color:hsl(var(--up)/0.45); color:hsl(var(--up)); font-weight:640; }
-.geo-rev-btn.on .geo-rev-dot{ background:hsl(var(--up)); }
 
 /* ═══════════ APP POLICY（L808-864）═══════════ */
 .app-summary{ display:flex; align-items:center; gap:16px; margin-bottom:14px; font-size:12px; flex-wrap:wrap; }
@@ -333,11 +324,6 @@
    AppPolicyScreen 已按计划回退到原型的 .app-pol 内联 pill + .mini-menu（见该文件抬头注释），
    全仓零渲染点 ⇒ 这套样式是死代码，随 DOM 迁移完成一并清掉。 */
 .ap-toolbar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
-.ap-chips{ display:flex; gap:6px; flex-wrap:wrap; }
-.ap-chip{ padding:5px 12px; border-radius:999px; border:1px solid hsl(var(--line)); background:hsl(var(--surface));
-  font-size:12px; font-weight:560; color:hsl(var(--fg-dim)); cursor:pointer; }
-.ap-chip:hover{ background:hsl(var(--surface-2)); }
-.ap-chip.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); border-color:hsl(var(--flow)/0.4); }
 .ap-toolbar .input{ flex:1; min-width:150px; }
 .ap-list{ display:flex; flex-direction:column; border:1px solid hsl(var(--line)); border-radius:var(--r); overflow:hidden; }
 .ap-row{ display:flex; align-items:center; gap:11px; padding:8px 13px; border-bottom:1px solid var(--divider-table); position:relative; }

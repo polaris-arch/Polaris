@@ -43,8 +43,3 @@ export function brandIcon(id: string): ReactNode | null {
   const src = `data:image/svg+xml,${encodeURIComponent(BRAND_SVGS[key])}`;
   return <img className="brand-svg" data-brand-dark-ink={DARK_INK_BRANDS.has(key) ? '' : undefined} src={src} alt="" aria-hidden draggable={false} />;
 }
-
-/** 是否存在内置品牌图标（供调用方在不需要节点时判定分流）。 */
-export function hasBrandIcon(id: string): boolean {
-  return canonical(id) !== null;
-}

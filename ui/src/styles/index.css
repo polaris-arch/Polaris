@@ -2410,8 +2410,10 @@ dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ bor
 .main .floating-actions-panel[data-expanded="true"]:has(> .log-toolbar) { transform:none; }
 .main .floating-actions-panel > .log-toolbar {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px;
-  reading-flow:grid-rows;
   min-width:0; padding:0; margin:0; border:0; background:none; box-shadow:none;
+}
+@supports (reading-flow:grid-rows) {
+  .main .floating-actions-panel > .log-toolbar { reading-flow:grid-rows; }
 }
 .main .floating-actions-panel .log-toolbar :is(.log-tb-primary,.log-tb-main) { display:contents; }
 .main .floating-actions-panel .log-toolbar .log-tb-search { grid-column:1/-1; grid-row:1; min-width:0; }

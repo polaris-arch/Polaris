@@ -96,8 +96,6 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
 .search-box:focus-within{ outline:2px solid hsl(var(--ring)); outline-offset:1px; border-color:hsl(var(--flow)); }
 .search-box > svg{ color:hsl(var(--fg-faint)); flex:none; }
 .search-box input{ border:0; background:none; outline:none; flex:1; min-width:0; padding:8px 0; font:inherit; color:inherit; }
-.search-clear{ flex:none; display:inline-flex; color:hsl(var(--fg-faint)); border-radius:999px; padding:2px; cursor:pointer; }
-.search-clear:hover{ color:hsl(var(--fg)); background:hsl(var(--surface-3)); }
 
 .bar{ height:6px; border-radius:999px; background:hsl(var(--surface-3)); overflow:hidden; }
 .bar>i{ display:block; height:100%; border-radius:999px; background:hsl(var(--flow)); transition:width .4s ease; }

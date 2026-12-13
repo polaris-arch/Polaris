@@ -58,14 +58,6 @@
   line-height: 1.25;
 }
 
-/* 屏头的计数/摘要行（桌面 `.nd-count` / `.app-summary` 折进屏头的那一半，IA §3.1 #10）。 */
-.mr-sum {
-  margin-top: 2px;
-  color: hsl(var(--fg-dim));
-  font-size: 0.8125rem; /* type.caption 13 */
-  line-height: 1.4;
-}
-
 /* 屏头动作簇：桌面 `.acts` 最多三颗，移动端封顶两颗 + 一颗溢出（IA §3.1 #10）。 */
 .mr-acts {
   display: flex;
