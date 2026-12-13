@@ -100,6 +100,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     const page = await browser.newPage();
     await page.goto(origin + '/__privacy');
     await page.locator('#original-draft').fill('keep this private');
+    await page.evaluate('window.__lockTest.add()');
+    const top = page.locator('dialog[aria-labelledby="late-title"]');
+    await expect.poll(() => page.evaluate('document.activeElement.id')).toBe('late-draft');
+    await page.keyboard.press('Tab');
+    expect(await top.locator('.csel-trigger').evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('Tab');
+    expect(await top.locator('.dlg-x').evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate('document.activeElement.id')).toBe('original-draft');
     await page.evaluate('window.__lockTest.lock()');
     await page.locator('#lock-pw').waitFor();
     expect(await page.locator('#original-draft').isVisible()).toBe(false);
@@ -207,6 +216,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     expect(await trigger.evaluate((button) => button === document.activeElement)).toBe(true);
     if (mode === 'modal') {
       expect(await page.locator('#original-draft').isVisible()).toBe(true);
+      await trigger.press('Enter');
+      await page.keyboard.press('Tab');
+      expect(await page.locator('.csel-menu').count()).toBe(0);
+      expect(await page.locator('dialog .dlg-x').evaluate((button) => button === document.activeElement)).toBe(true);
       await page.keyboard.press('Escape');
       expect(await page.locator('#original-draft').count()).toBe(0);
     } else {

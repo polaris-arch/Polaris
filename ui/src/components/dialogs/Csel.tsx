@@ -340,8 +340,11 @@ export function Csel({
       return;
     }
     // LOW-8：↑/↓ 跳过 disabled 选项，禁用行永不落为 active（否则 Enter 在其上是无声 no-op，体感卡死）。
-    const { active: next, action } = cselKeyReduce(active, flat.length, e.key, (i) => flat[i]?.disabled === true);
+    const key = e.key === 'Unidentified' && e.code === 'Tab' ? 'Tab' : e.key;
+    const { active: next, action } = cselKeyReduce(active, flat.length, key, (i) => flat[i]?.disabled === true);
     if (action === 'close-blur') {
+      // The event reaches Modal before React unmounts the options. Exclude them from this Tab's focus order.
+      if (ctx && menuRef.current) menuRef.current.inert = true;
       closeMenu(); // Tab：不 preventDefault，放行默认焦点移出
       return;
     }

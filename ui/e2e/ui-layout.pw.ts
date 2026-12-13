@@ -28,6 +28,37 @@ async function open(page: Page, unsupported = true) {
   await expect(page.locator('.statusbar')).toBeVisible();
 }
 
+test('system proxy cleanup confirmation wraps Tab and cancels on the first Escape', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.__uiLayoutHarness.settings('network'));
+  const opener = page.locator('section[data-sec="network"] button.danger-text');
+  const dialog = page.getByRole('dialog', { name: '确认清理系统代理？' });
+  const close = dialog.getByRole('button', { name: '关闭', exact: true });
+  const cancel = dialog.getByRole('button', { name: '取消', exact: true });
+  const clear = dialog.getByRole('button', { name: '清理', exact: true });
+
+  for (const [key, destination] of [['Shift+Tab', clear], ['Tab', close]] as const) {
+    await opener.click();
+    await expect(dialog).toBeFocused();
+    await expect(dialog).toHaveCSS('outline-style', 'none');
+    await page.keyboard.press(key);
+    await expect(destination).toBeFocused();
+    if (key === 'Tab') {
+      await page.keyboard.press('Tab');
+      await expect(cancel).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(clear).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(close).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(clear).toBeFocused();
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  }
+});
+
 for (const mobile of [false, true]) {
   test(`settings lists submit only the confirmed values (${mobile ? 'mobile' : 'desktop'})`, async ({ page }) => {
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'

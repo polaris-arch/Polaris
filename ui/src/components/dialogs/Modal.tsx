@@ -11,6 +11,7 @@
  *  - **scrim 点击关闭**：pointerdown+pointerup **均落 dialog 元素本身**（=backdrop 区，e.target===dialog）
  *    才关 —— 防文本拖选出界误关（§1.2）。
  *  - **显式初始聚焦**：showModal 后聚焦 dlg-body 首个可聚焦控件（不赌 autofocus 的 WebKit quirk）。
+ *  - **Tab 首尾循环**：原生 inert 限制页面背景，但焦点仍可能离开文档。由顶层弹窗补上边界跳转。
  *  - **关闭焦点还原**：保底记录 showModal 前 activeElement，卸载时还原（原型 :3823 语义）。
  *  - **ESC 优先级链**：csel 菜单打开时 ESC 只关菜单（cancel 里 preventDefault + 关 csel）；
  *    再 ESC → 关弹窗。csel 开关态经 ModalContext.cselCloseRef 传给本组件（见 Csel.tsx）。
@@ -178,6 +179,26 @@ export function Modal({
         style={privacyMode ? { ...style, display: 'none' } : style}
         aria-hidden={privacyMode || undefined}
         aria-labelledby={titleId}
+        onKeyDown={(e) => {
+          // WebKitGTK can report Shift+Tab as key=Unidentified with code=Tab.
+          if ((e.key !== 'Tab' && !(e.key === 'Unidentified' && e.code === 'Tab')) ||
+              e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+          const dialog = e.currentTarget;
+          const layers = useDialogTopLayerStore.getState().els;
+          if (layers[layers.length - 1] !== dialog) return;
+
+          const targets = Array.from(dialog.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex]'))
+            .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') &&
+              !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0 &&
+              getComputedStyle(element).visibility === 'visible');
+          const active = dialog.ownerDocument.activeElement;
+          const first = targets[0];
+          const last = targets[targets.length - 1];
+          if (active !== dialog && first && active !== (e.shiftKey ? first : last)) return;
+
+          e.preventDefault();
+          (e.shiftKey ? last ?? dialog : first ?? dialog).focus();
+        }}
         // ESC：原生派 cancel 到最顶层 dialog。csel 开 → 只关菜单；否则请求关弹窗。
         onCancel={(e) => {
           e.preventDefault();
