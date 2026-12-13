@@ -122,7 +122,7 @@ export function WgPanel({
 
   /* 前置代理候选：排除自身与 endpoint 类节点（判据对齐生成侧，见 `detour-options.ts`）。
      与桌面 `WgDialog` **同一个函数**，不在这里另算一份射程。 */
-  const detourOpts = endpointDetourOptions(servers, base?.id, t('node.detourDirect'));
+  const detourOpts = endpointDetourOptions(servers, base?.id, t('node.detourDirect'), base?.detour);
   const interfaceOpts: SelectOption[] = buildNetworkInterfaceChoices(
     interfaces.items,
     draft.bindInterface,

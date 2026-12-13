@@ -192,7 +192,8 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const detourOpts = endpointDetourOptions(
     effectiveServers,
     node?.id,
-    t('node.detourDirect')
+    t('node.detourDirect'),
+    node?.detour
   );
   const interfaceOpts: SelectOption[] = buildNetworkInterfaceChoices(
     interfaces.items,

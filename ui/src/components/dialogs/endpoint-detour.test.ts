@@ -47,14 +47,29 @@ describe('endpointDetourOptions —— 候选集', () => {
     expect(opts.map(([v]) => v)).toEqual([DETOUR_NONE, 'b']);
   });
 
-  it('排除 endpoint 类协议 —— 判据与 Rust `is_mesh_protocol` 同一口径（wireguard / tailscale）', () => {
+  it('排除原生和自定义端点，并保留自定义出站作为候选', () => {
     const servers = [
       srv('proxy'),
       srv('wg', { protocol: 'wireguard' }),
       srv('ts', { protocol: 'tailscale' }),
+      srv('custom-endpoint', { protocol: 'custom', customSettings: { outbound: { type: 'openconnect' }, isEndpoint: true } }),
+      srv('custom-outbound', { protocol: 'custom', customSettings: { outbound: { type: 'socks' } } }),
     ];
     const opts = endpointDetourOptions(servers, undefined, '直连');
-    expect(opts.map(([v]) => v)).toEqual([DETOUR_NONE, 'proxy']);
+    expect(opts.map(([v]) => v)).toEqual([DETOUR_NONE, 'proxy', 'custom-outbound']);
+  });
+
+  it('存量端点引用只用于回显，仍可明确取消串联', () => {
+    const endpoint = srv('custom-endpoint', {
+      protocol: 'custom',
+      customSettings: { outbound: { type: 'openconnect' }, isEndpoint: true },
+    });
+    const node = srv('node', { detour: endpoint.id });
+    expect(endpointDetourOptions([endpoint], node.id, '直连', node.detour)).toContainEqual([
+      endpoint.id, endpoint.name, true,
+    ]);
+    expect(detourDraftValue(node)).toBe(endpoint.id);
+    expect(applyDetour(node, DETOUR_NONE).detour).toBeUndefined();
   });
 });
 

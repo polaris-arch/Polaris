@@ -285,7 +285,7 @@ export function NodeFormPanel({
       })).filter((g) => g.protos.length > 0);
 
   const detourOptions = normalizeSelectOptions(
-    endpointDetourOptions(servers, base?.id, t('node.detourDirect')),
+    endpointDetourOptions(servers, base?.id, t('node.detourDirect'), base?.detour),
     detour,
   );
 
@@ -651,7 +651,7 @@ export function NodeFormPanel({
                   }}
                 >
                   {detourOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
+                    <option key={o.value} value={o.value} disabled={o.disabled === true}>
                       {o.label}
                     </option>
                   ))}

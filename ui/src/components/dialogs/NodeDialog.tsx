@@ -279,7 +279,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
       })).filter((g) => g.options.length > 0);
 
   const detourOpts = toCselOptions(
-    endpointDetourOptions(servers, base?.id, t('node.detourDirect')),
+    endpointDetourOptions(servers, base?.id, t('node.detourDirect'), base?.detour),
     detour,
   );
 

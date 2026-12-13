@@ -82,10 +82,7 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
   const pendingRemoval = !findWarpNode(servers) && !!findWarpNode(diskServers);
   const interfaces = useNetworkInterfaces();
 
-  // 前置代理候选。此前是「除自身外的全部节点」—— 其中的 WG/TS 节点在生成侧会被
-  // `is_mesh_protocol` 那一支直接丢弃（选了等于没选）。收口到与 `WgDialog` /
-  // `TsSettingsDialog` 同一个函数，排除判据一处定义、三处生效。
-  const detourOpts = endpointDetourOptions(servers, editNode?.id, t('node.detourDirect'));
+  const detourOpts = endpointDetourOptions(servers, editNode?.id, t('node.detourDirect'), editNode?.detour);
 
   // R1 同步初始化。默认名与草稿缺省都取自 `warp-spec`（两端共用，不在这里再写一份）。
   const [name, setName] = useState(editNode?.name ?? WARP_DEFAULT_NAME);

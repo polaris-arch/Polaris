@@ -216,7 +216,7 @@ export function TsSettingsPanel({
     offline: t('ts.exitOffline'),
     notAdvertised: t('ts.exitNotAdvertised'),
   });
-  const detourOpts = endpointDetourOptions(servers, node?.id, t('node.detourDirect'));
+  const detourOpts = endpointDetourOptions(servers, node?.id, t('node.detourDirect'), node?.detour);
   const interfaceOpts: SelectOption[] = buildNetworkInterfaceChoices(
     interfaces.items,
     typeof draft.bindInterface === 'string' ? draft.bindInterface : '',

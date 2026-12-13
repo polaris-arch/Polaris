@@ -184,7 +184,7 @@ export function WarpPanel({
     });
   };
 
-  const detourOpts = endpointDetourOptions(servers, editNode?.id, t('node.detourDirect'));
+  const detourOpts = endpointDetourOptions(servers, editNode?.id, t('node.detourDirect'), editNode?.detour);
   const interfaceOpts: SelectOption[] = buildNetworkInterfaceChoices(
     interfaces.items,
     typeof draft.bindInterface === 'string' ? draft.bindInterface : '',
