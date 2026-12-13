@@ -11,33 +11,6 @@
   min-width: 0;
 }
 
-/*
- * 诊断行的内核状态：**圆点与文字同色**（原型 :303 两者都写死 `--aurora`）。
- * 只给圆点上色 = 状态信息只走颜色这一条通道，而那颗点只有 8px。
- * 这里的绿是 `status.connected`（`--aurora`），不是连接卡状态那支 `status.success`（`--ok`）：
- * 前者说的是「链路通了」，后者说的是「进程起来了」，原型两处也确实取了不同的绿。
- */
-.h-diagrow.s-running .h-diagdot {
-  background: hsl(var(--aurora));
-}
-
-.h-diagrow.s-running .h-diagval {
-  color: hsl(var(--aurora));
-}
-
-.h-diagrow.s-error .h-diagdot {
-  background: hsl(var(--err));
-}
-
-.h-diagrow.s-error .h-diagval {
-  color: hsl(var(--err));
-}
-
-.h-diagrow.s-starting .h-diagdot,
-.h-diagrow.s-stopping .h-diagdot {
-  background: hsl(var(--warn));
-}
-
 /* At narrow widths the two lanes read as one continuous column. */
 .h-flow { display: grid; align-items: start; gap: 10px 12px; min-width: 0; }
 .h-home-lane { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -808,29 +781,6 @@
   margin-bottom: var(--sp-3);
 }
 
-
-/* 「新建规则」的提交键。`--flow` 实心 —— 它是这一层里唯一的主动作。 */
-.h-sheetsubmit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: var(--tap-min);
-  margin-top: var(--sp-3);
-  padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: var(--r-sm);
-  background: hsl(var(--flow));
-  color: hsl(var(--on-flow));
-  appearance: none;
-  -webkit-appearance: none;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  touch-action: manipulation;
-}
-
 /* ═══════════ ② 模式芯片 ═══════════ */
 
 .h-exit-flag {
@@ -1355,108 +1305,12 @@
   touch-action: manipulation;
 }
 
-.h-hostrow:focus-visible,
-.h-sheetsubmit:focus-visible {
+.h-hostrow:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
 
-/* ═══════════ ⑧ 诊断列表 ═══════════ */
-
-.h-diag {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/*
- * 行首多了一个 23 的视觉列（图标或状态点）。它与标签合成**一个** `.h-diaglead` 子项，
- * 而不是让行直接有三个子项 —— 两个理由，都不是审美：
- *  · `justify-content: space-between` 在三个子项下会把空白**均分**，前导列与标签之间被撑开；
- *  · 改用 `.h-diagval{margin-inline-start:auto}` 能解决横排，但那是一条**跨轴**的自动外边距，
- *    到了下面 18em 的竖排回退里它会压过 `align-items: flex-start`，把取值推到行尾 ——
- *    而那个回退块的选择器/属性面被 `../dynamic-type.test.ts` ④ 逐条登记着，不该为此扩表。
- * 包一层之后横排与竖排都照旧，回退块一个字都不用改。
- */
-.h-diagrow {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  min-height: var(--tap-min);
-}
-
-/* 前导视觉 + 标签。间距 12（原型 `.srow{gap:12px}` 里字形到文字的那一段）。 */
-.h-diaglead {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-/*
- * 分隔线**前导内缩 35**（`layout.dividerLeadingInset`）：它从标签起，不横穿前导图标那一列。
- * 画成伪元素而不是 `border-top` + `margin-left` —— 后者会把整行内容一起右移。
- * 用逻辑属性：规范说的是 leading，fa 的 RTL 下要自动翻边（写 `left` 会翻错方向）。
- */
-.h-diagrow + .h-diagrow::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  inset-inline-start: 35px;
-  inset-inline-end: 0;
-  height: 1px;
-  background: hsl(var(--hair));
-}
-
-/* 行首视觉列。`layout.iconVisualSize` = 23（`diagnostic-list.md:24`）。 */
-.h-diagicon {
-  width: 23px;
-  height: 23px;
-  flex: none;
-  color: hsl(var(--fg-faint));
-}
-
-/*
- * 内核状态行的前导位是一颗状态点，不是图标 —— 但它必须**占满同一条前导列**。
- *
- * 点本体只有 8（`.h-dot`），前导列是 23（`layout.iconVisualSize`）⇒ 差 15，靠两侧各 7.5 的
- * 外边距补齐（8 + 7.5×2 = 23）。`.h-diaglead` 的 gap 是三行共用的**一个常数**，补不出这 15：
- * 不补的话前两行标签从 23+12 = 35 起、第三行从 8+12 = 20 起，三行标签左缘差 15px，且第三行
- * 比压在它上面那条 `inset-inline-start: 35px` 的分隔线还靠左。
- *
- * 原型 :303 给这颗点写的是 `margin:0 7px`（22，比图标列窄 1）。这里取 7.5 而不是 7：
- * 原型自己在同一段里把分隔线内缩写成 35（`.hair{margin-left:35px}`）、把图标列写成 23
- * （`.srow>svg{width:23px}`），两者要求的前导列就是 23 —— 7px 那一档是原型**内部**不自洽的
- * 那 1px，不是原型与 kit 的分歧。`margin-inline` 是逻辑属性，fa 的 RTL 下自动翻边。
- */
-.h-diagdot {
-  flex: none;
-  margin-inline: 7.5px;
-}
-
-/* `type.row` / `type.rowValue`：都是 16，取值 600 且用主色（原型 `.srow .k` / `.srow .v`）。 */
-.h-diaglabel {
-  font-size: 1rem;
-  color: hsl(var(--fg));
-}
-
-.h-diagval {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-family: var(--mono);
-  font-size: 1rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: hsl(var(--fg));
-}
-
 /* ═══════════ Dynamic Type 竖排回退 ═══════════
- *
- * `mobile-screen-shell.md` 的「Horizontal clipping fallbacks」：三处**横排行**在容器有效宽低于
- * 一条 em 阈值时改竖排 —— 节点状态卡的三按钮动作行、模式芯片行、诊断行。
  *
  * ══ 这条阈值量的是 Dynamic Type，不是窄屏 ═══════════════════════════════════
  *
@@ -1504,17 +1358,6 @@
     bottom: auto;
     width: auto;
     height: 1px;
-  }
-
-  /* ② 模式芯片行。竖排后每颗拿到整个卡内宽（compact 参考视口下标签可用宽 138px → 324px）。 */
-
-
-  /* ③ 诊断行：标签与取值改上下排，沿行首对齐（`flex-start` 在 fa 的 RTL 下自动翻到右侧，
-     故这里不需要、也不许出现 `direction`）。 */
-  .h-diagrow {
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
   }
 }
 

@@ -461,7 +461,7 @@ export function ProgressBar({ ratio, label }: { ratio: number; label: string }):
 
 /* ═══════════ 分段条 / 二选一 / 开关 / 搜索 ═══════════ */
 
-export type SegmentItem<T extends string> = { id: T; label: string; count?: number };
+export type SegmentItem<T extends string> = { id: T; label: string; count?: number | string };
 
 /** `segmented-tabs`（桌面 `.sub-tabs`）：横向可滚，每项 ≥48 高，计数徽标与下划线不变。 */
 export function SegmentedTabs<T extends string>({
@@ -488,6 +488,7 @@ export function SegmentedTabs<T extends string>({
           key={item.id}
           type="button"
           role="tab"
+          data-segment={item.id}
           className={classes?.tab ?? "mr-seg-item"}
           id={panelId && panelId + '-' + item.id}
           aria-controls={panelId}

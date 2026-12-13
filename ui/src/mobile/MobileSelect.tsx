@@ -44,6 +44,13 @@ export function MobileSelect({ placeholder, leadingIcon, trailingIcon, triggerTe
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const options = optionsOf(props.children);
+  // 异步插入其它选项时保留正在聚焦的行，同值项按出现次序区分。
+  const occurrences = new Map<string, number>();
+  const optionKey = (key: string) => {
+    const index = occurrences.get(key) ?? 0;
+    occurrences.set(key, index + 1);
+    return `${index}:${key}`;
+  };
   const value = String(props.value ?? props.defaultValue ?? options[0]?.value ?? '');
   const selected = options.find((option) => option.value === value);
   // Named launcher captions don't echo the chosen option. Retain its accessible description.
@@ -56,7 +63,7 @@ export function MobileSelect({ placeholder, leadingIcon, trailingIcon, triggerTe
   const pageLayer = useDismissableLayer(open, close);
   const initialFocus = selected && !selected.disabled ? `${ENABLED_OPTION}[aria-selected="true"]`
     : options.some(option => !option.disabled) ? ENABLED_OPTION : '[role="listbox"]';
-  useSheetFocus(panel, open, close, { restoreFocusTo: trigger, initialFocus });
+  useSheetFocus(panel, open, close, { restoreFocusTo: trigger, initialFocus, layerKey: pageLayer });
   return <>
     <select {...props} id={undefined} ref={native} hidden style={{ ...props.style, display: 'none' }} aria-hidden="true" tabIndex={-1} />
     <button
@@ -90,7 +97,7 @@ export function MobileSelect({ placeholder, leadingIcon, trailingIcon, triggerTe
           <SheetHeading title={title} onClose={close} closeLabel={t('common.close')} className="m-select-head"
             closeClassName="m-select-x" pageLayer={pageLayer} />
           <div id={uid} role="listbox" aria-label={title} tabIndex={-1} data-pinned-first-option={pinFirstOption || undefined}>
-            {options.map((option, index) => <div key={`${option.value}-${index}`}>
+            {options.map((option, index) => <div key={optionKey(option.value)}>
               {option.group && options[index - 1]?.group !== option.group && <p className="m-select-group">{option.group}</p>}
               <button type="button" role="option" aria-selected={option.value === value} disabled={option.disabled}
                 onClick={(event) => {

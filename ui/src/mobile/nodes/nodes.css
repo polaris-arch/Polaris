@@ -946,17 +946,6 @@
   color: hsl(var(--err));
 }
 
-.mn-sheet-field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-2) 0;
-  border-bottom: 1px solid hsl(var(--hair));
-  color: hsl(var(--fg-dim));
-  font-size: 0.875rem;
-}
-
 /*
  * 订阅摘要的用量条（W-06，2026-09-06）。
  *

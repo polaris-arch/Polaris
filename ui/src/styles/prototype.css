@@ -171,16 +171,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
   background:hsl(var(--surface-3)); padding:1px 7px; border-radius:999px; }
 .nav-item.on .cnt{ background:hsl(var(--flow)/0.2); color:hsl(var(--flow-hi)); }
 .side .spacer{ flex:1; }
-/* §sidebar: hairline only in the collapsed rail (expanded no longer has a separate collapse row to divide off) */
-.side-div{ display:none; }
-.side.collapsed .side-div{ display:none; }   /* logo-as-toggle: drop the leftover collapsed divider (read as a stray line-break) */
-/* §sidebar: collapse control is now an icon-only button inside the brand row, right-aligned when expanded
-   (was a full-width "折叠" label row + a divider — merged into the logo row to cut one row + the divider). */
-.side-collapse{ display:flex; align-items:center; justify-content:center; margin-left:auto; flex:none;
-  width:28px; height:28px; border-radius:var(--r-sm); color:hsl(var(--fg-faint)); transition:background .12s,color .12s; }
-.side-collapse:hover{ color:hsl(var(--fg)); background:hsl(var(--surface-3)); }
-.side-collapse:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-1px; }
-.side-collapse svg{ width:16px; height:16px; flex:none; transition:transform .2s; }
 /* ── collapsed (icon-only) rail — ONE `collapsed` bool drives both main & settings sidebars ── */
 .side.collapsed{ width:56px; }                       /* Win/Linux: compact */
 :root[data-os="mac"] .side.collapsed{ width:80px; }  /* macOS: clear the traffic lights (~72px) + 8px margin */
@@ -193,9 +183,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .side.collapsed .nav-group{ height:1px; padding:0; margin:10px 8px; background:hsl(var(--line)); color:transparent; overflow:hidden; }
 .side.collapsed .nav-item .cnt{ position:absolute; top:1px; right:1px; margin:0; min-width:15px; height:15px;
   padding:0 3px; font-size:8.5px; line-height:15px; text-align:center; }
-/* collapsed: chevron sits centered under the logo (brand becomes a column), points right = expand */
-.side.collapsed .side-collapse{ margin-left:0; width:auto; padding:6px; }
-.side.collapsed .side-collapse svg{ width:18px; height:18px; transform:rotate(180deg); }
 /* ───────── unified tooltip engine (§4) ─────────
    single #tip element drives BOTH data-tip (plain) and data-tipcard (rich); replaces the old
    collapsed-sidebar ::after tips AND all native title= (§4 migration). Conduit popover look
@@ -1351,7 +1338,6 @@ button{ font:inherit; cursor:pointer; color:inherit; border:0; background:none; 
 .tray-i.danger:hover{ background:hsl(var(--err-weak)); color:hsl(var(--err)); }
 .tray-i.accent{ color:hsl(var(--flow-hi)); font-weight:600; }
 .tray-sep{ height:1px; background:hsl(var(--line)); margin:5px 6px; }
-.tray-sub-label{ font-size:10px; font-weight:640; letter-spacing:.06em; text-transform:uppercase; color:hsl(var(--fg-faint)); padding:7px 11px 3px; }
 .tray-view[hidden]{ display:none; }
 .tray-back{ display:flex; align-items:center; gap:8px; width:100%; padding:8px 9px; border-radius:var(--r-sm); font-size:12px; font-weight:600; color:hsl(var(--fg)); margin-bottom:2px; }
 .tray-back:hover{ background:hsl(var(--surface-2)); } .tray-back svg{ width:15px; flex:none; }

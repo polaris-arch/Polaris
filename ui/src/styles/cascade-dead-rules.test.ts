@@ -322,7 +322,7 @@ describe('③ 全仓：断点块里不许有被同名顶层规则盖回去的死
     expect(
       findings.map((f) => `${f.file}:${f.deadLine} '${f.selector}' 的 ${f.prop} 被 :${f.winnerLine} 的同名顶层规则盖回`),
       '断点块写在同名顶层规则**之前** ⇒ 块内的值永远拿不到层叠胜出，是死代码。' +
-        '把断点块整体移到该顶层规则之后（`home/home.css` 的 `.h-diagrow` 是同仓先例）。',
+        '把断点块整体移到该顶层规则之后。',
     ).toEqual([]);
   });
 });

@@ -117,8 +117,6 @@
 .m-form-layer .m-form-seg > button.on:active::before { background: hsl(var(--surface-2)); }
 .m-shell button.m-pending-btn:not(:disabled):active { opacity: 1; }
 .m-shell .m-pending-primary:active::before { background: hsl(var(--flow-pressed)); }
-.m-shell button.h-sheetsubmit:not(:disabled):active { opacity: 1; }
-.m-shell button.h-sheetsubmit:not(:disabled):active::before { background: hsl(var(--flow-pressed)); }
 
 .h-connect-action {
   display: inline-grid; place-items: center; flex: none;
@@ -586,7 +584,7 @@
 .m-measurement-consent .m-form-body { padding-block: var(--sp-2) var(--sp-3); }
 /* Text actions share one 44px hit area and a 36px painted surface. Multiline labels
    grow with their text; the 10px padding keeps every line inside that surface. */
-.m-settings-btn, .m-form-btn, .h-sheetsubmit {
+.m-settings-btn, .m-form-btn {
   position: relative; isolation: isolate; box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center;
   min-height: var(--mobile-action-hit); padding: 10px 12px;
@@ -595,15 +593,15 @@
   text-align: center; white-space: normal; overflow-wrap: anywhere;
   cursor: pointer; touch-action: manipulation;
 }
-.m-settings-btn::before, .m-form-btn::before, .h-sheetsubmit::before {
+.m-settings-btn::before, .m-form-btn::before {
   content: ''; position: absolute; z-index: -1; inset: var(--mobile-action-inset) 0;
   box-sizing: border-box; border: 1px solid hsl(var(--line)); border-radius: 8px;
   background: hsl(var(--mobile-action-neutral));
 }
 .m-settings-btn { max-width: 100%; color: hsl(var(--fg)); }
-.m-settings-btn.primary, .m-form-btn.primary, .h-sheetsubmit { font-weight: 600; }
+.m-settings-btn.primary, .m-form-btn.primary { font-weight: 600; }
 .m-settings-btn.primary { color: hsl(var(--on-flow)); }
-.m-settings-btn.primary::before, .h-sheetsubmit::before { border-color: transparent; background: hsl(var(--mobile-action-fill)); }
+.m-settings-btn.primary::before { border-color: transparent; background: hsl(var(--mobile-action-fill)); }
 .m-settings-btn:focus-visible, .m-settings-list-remove:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 /* The same neutral action material is used by settings and sheet controls. */
 :is(.m-shell :is(.m-settings-btn, .h-picker-sort, .ms-force-refresh), .m-form-layer :is(.m-settings-btn, .m-settings-list-remove, .m-form-btn)):not(.primary,.danger,:disabled,[aria-disabled='true'],[data-disabled-reason])::before {
@@ -1499,7 +1497,7 @@
 .m-shell[data-companion-capsule-paint] .m-dock .floating-actions-trigger:active { color:hsl(var(--flow-hi)); }
 
 /* Quiet separators for node list and detail rows. */
-.mn-list:not(.mn-card-grid) .mn-row, .mn-sheet-field {
+.mn-list:not(.mn-card-grid) .mn-row {
   border-bottom-color: var(--divider-quiet);
 }
 .mn .mn-list[data-node-compact-list] > .mn-row:not(:last-child),

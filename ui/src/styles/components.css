@@ -1052,7 +1052,6 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
 .tray-i.danger:hover{ background:hsl(var(--err-weak)); color:hsl(var(--err)); }
 .tray-i.accent{ color:hsl(var(--flow-hi)); font-weight:600; }
 .tray-sep{ height:1px; background:hsl(var(--line)); margin:5px 6px; }
-.tray-sub-label{ font-size:10px; font-weight:640; letter-spacing:.06em; text-transform:uppercase; color:hsl(var(--fg-faint)); padding:7px 11px 3px; }
 .tray-view[hidden]{ display:none; }
 .tray-back{ display:flex; align-items:center; gap:8px; width:100%; padding:8px 9px; border-radius:var(--r-sm); font-size:12px; font-weight:600; color:hsl(var(--fg)); margin-bottom:2px; }
 .tray-back:hover{ background:hsl(var(--surface-2)); } .tray-back svg{ width:15px; flex:none; }

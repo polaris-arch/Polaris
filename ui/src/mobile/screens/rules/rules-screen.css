@@ -695,8 +695,7 @@
  * （IA §3.1 #8 `settings-row`：「Row height to `layout.responsive.rowMinHeight`」）。
  * **不是** `--tap-min`(48)：那是命中面的下限（`touchTargetMin`），不是这一行的高度；
  * 拿它当行高，三个断点会塌成同一个值，纵向节奏不跟着断点走。
- * expanded 的 64 写在**紧跟其后**的 52.5em 块里，与 `home/home.css` 的 `.h-diagrow`
- * （基线在前、断点覆写在后）同款写法。
+ * expanded 的 64 写在**紧跟其后**的 52.5em 块里，基线在前，断点覆写在后。
  */
 .mr-switch-row {
   display: flex;

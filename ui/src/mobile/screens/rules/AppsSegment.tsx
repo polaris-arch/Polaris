@@ -277,7 +277,7 @@ export function AppsSegment({
   return (
     <>
       <div className="rc-app-overview">
-        <div className="rc-app-overview-list">
+        <div className="rc-app-overview-list" style={{ visibility: presetsPending ? 'hidden' : undefined }}>
           {counts.map(([key, count]) => (
             <span key={key} className={key === 'appPolicy.summary.block' ? 'mr-block-n' : undefined}
               data-zero={count === 0 ? '' : undefined}>{t(key)}<b>{count}</b></span>

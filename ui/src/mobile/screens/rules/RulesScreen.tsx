@@ -718,6 +718,7 @@ export function MobileRulesScreen(): ReactElement {
   const presetsFailed = useAppPresetsStore((s) => s.failed);
   const presetsLoading = useAppPresetsStore((s) => s.loading);
   const presetsLoaded = useAppPresetsStore((s) => s.loaded);
+  const presetsPending = !config || presetsLoading || (!presetsLoaded && !presetsFailed);
   const loadPresets = useAppPresetsStore((s) => s.loadPresets);
   useEffect(() => {
     void loadPresets();
@@ -1707,7 +1708,7 @@ export function MobileRulesScreen(): ReactElement {
     { id: 'traffic' as const, label: tr('mobileRules.seg.traffic'), count: trafficRows.length },
     { id: 'dns' as const, label: tr('mobileRules.seg.dns'), count: dnsRows.length },
     { id: 'network-profiles' as const, label: tr('mobileRules.seg.networkProfiles'), count: networkProfiles.length },
-    { id: 'apps' as const, label: tr('mobileRules.seg.apps'), count: appSummary.total },
+    { id: 'apps' as const, label: tr('mobileRules.seg.apps'), count: presetsFailed ? '—' : presetsPending ? '…' : appSummary.total },
     { id: 'resources' as const, label: tr('mobileRules.seg.resources'), count: resItems.length },
   ];
 
@@ -1903,7 +1904,7 @@ export function MobileRulesScreen(): ReactElement {
         <AppsSegment
           t={tr}
           summary={appSummary}
-          presetsPending={presetsLoading || (!presetsLoaded && !presetsFailed)}
+          presetsPending={presetsPending}
           presetsFailed={presetsFailed}
           activeSearch={appSearch.trim().length > 0 && allPresets.some(
             (preset) => appCategory === APP_CATEGORY_ALL || preset.category === appCategory,

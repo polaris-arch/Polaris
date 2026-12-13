@@ -97,8 +97,7 @@ body {
 .tray-menu .tray-status {
   padding: 8px 11px;
 }
-.tray-menu .tray-group-h,
-.tray-menu .tray-sub-label {
+.tray-menu .tray-group-h {
   padding: 6px 11px 3px;
   color: hsl(var(--fg-dim));
 }

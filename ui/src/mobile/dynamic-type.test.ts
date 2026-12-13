@@ -12,15 +12,13 @@
  *  2. **消费端**（`html{font-size:calc(16px * var(--font-scale))}` + 断点容器不写死字号）——
  *     本文件 ①。生产端写得再对，只要这条 `calc()` 被谁改成常数，或有人给 `.m-scroll`
  *     补一条 `font-size`，整条链**当场断且没有任何运行期报错**（CSS 不会为此抛异常）。
- *  3. **竖排回退**（三处横排行在字放大后改竖排）—— 本文件 ②③④。spec
- *     `mobile-screen-shell.md`「Horizontal clipping fallbacks」要求的三处，2026-09-05 之前
- *     **一条都没实现**。
+ *  3. **竖排回退**（节点动作行在字放大后改竖排）—— 本文件 ②③④。
  *
  * # 判据形态：按**层叠后的胜出值**判，不是按「文件里出现过这个字符串」判
  *
  * 与 `safe-area-consumption.test.ts` 同一口径，同一套解析器（进包次序按 ESM 求值序做后序遍历、
  * 声明带选择器/顺位/条件块）。理由那边已写透，这里只补一条本文件特有的：
- * **竖排回退的判据必须能分辨"哪个条件块"**。`.h-diagrow{flex-direction:column}` 写在
+ * **竖排回退的判据必须能分辨"哪个条件块"**。`.h-acts{flex-direction:column}` 写在
  * `@container mscreen (min-width: 52.5em)` 里是**反向的**错误（宽屏才竖排），而"文件里出现过
  * `flex-direction: column`"对这两种写法给出同一个答案。故本文件把条件块的 prelude 原文一起带出来，
  * 逐条比对阈值。
@@ -35,7 +33,7 @@
  *    本文件与 ⑧ 都碰不到它。
  *  · **阈值以下的排版好不好看**：本门只判"回退有没有接上、阈值在不在合理带里"，
  *    竖排后的间距/对齐是真机验收的事（`~/docs/polaris/design/visual-pass-2026-09-05/dt-*.png`）。
- *  · **除这三处以外的横排行**：spec 只点了这三处，别的行（`.h-cardhead`、`.h-rates`、
+ *  · **其他横排行**：（`.h-cardhead`、`.h-rates`、
  *    `.h-hostline` …）今天既不在登记表、也不在僵尸自检的取材面内 —— 不是判过不进门，是还没看。
  */
 
@@ -62,7 +60,7 @@ import {
  * 两份逐字副本一起删掉，统一到 `styles/css-cascade.test-support.ts`。
  *
  * 本文件特有的那点信息一条没丢：`conds` 仍是**由内到外的 at-rule prelude 原文**（判「竖排写在哪个
- * 条件块里」全靠它 —— `.h-diagrow{flex-direction:column}` 写在 `min-width` 块里是反向的错误，
+ * 条件块里」全靠它 —— `.h-acts{flex-direction:column}` 写在 `min-width` 块里是反向的错误，
  * 而一个 boolean 对两种写法给出同一个答案）。`where` 谓词形态照旧本地写。
  */
 const MOBILE = context('mobile');
@@ -134,24 +132,21 @@ const emWidth = (px: number, scale: number) => px / (ROOT_PX * scale);
 // ════════════════════════════════════════════════════════════════════════════
 
 /**
- * spec 点名的三处横排行（`mobile-screen-shell.md`「Horizontal clipping fallbacks」）。
+ * 节点动作行（`mobile-screen-shell.md`「Horizontal clipping fallbacks」）。
  * 每条的判据是三段：无条件下**不是**竖排（证明它确实是一行）、回退块里胜出值**是**竖排、
  * 而且那个回退块用的是登记在案的那一条阈值。
  */
 const STACKED_ROWS: ReadonlyArray<readonly [string, string]> = [
-  ['.h-acts', '节点状态卡的三按钮动作行'],
-  ['.h-diagrow', '诊断行（标签 / 取值）'],
+  ['.h-acts', '节点状态卡的动作行'],
 ];
 
 /**
- * 回退块里允许出现的**配套**声明 —— 不是 spec 点的行，但是让那三行竖排后仍然成立的必要条件。
+ * 回退块里允许出现的**配套**声明 —— 让动作行在竖排时仍能按内容高度展示。
  * 登记它们的意义在反向自检：回退块里冒出一条没登记的选择器时能指名道姓。
  */
 const STACKED_SUPPORT: ReadonlyArray<readonly [string, string, string]> = [
-  ['.h-act', 'flex', '竖排后按钮不再瓜分一行宽，`flex:1 1 0` 会在纵轴上把三颗高度绑成一份'],
+  ['.h-act', 'flex', '竖排后按钮不再瓜分一行宽'],
   ['.h-act + .h-act::before', 'height', '分隔发丝线从内缩竖线翻成整幅横线'],
-  ['.h-diagrow', 'align-items', '竖排后沿行首对齐（RTL 下 flex-start 自动翻边）'],
-  ['.h-diagrow', 'justify-content', '同上'],
 ];
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -230,7 +225,7 @@ describe('① 消费端接缝：`--font-scale` 真的被消费，且断点容器
   });
 });
 
-describe('② 竖排回退：spec 点名的三处横排行，在阈值以下的胜出值是竖排', () => {
+describe('② 竖排回退：节点动作行，在阈值以下的胜出值是竖排', () => {
   it.each(STACKED_ROWS.map((e) => [`${e[0]}（${e[1]}）`, e] as const))('%s', (_name, [sel, what]) => {
     // 正面之一：无条件下它是**横排**（默认值 row 或显式 row）——证明这确实是一处"横排行"，
     // 而不是本来就竖着、回退无从谈起。

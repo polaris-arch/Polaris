@@ -364,7 +364,7 @@ export function AppPolicyScreen() {
           )}
           {/* 统计摘要沿用节点页 `.ph-title` 的同行小字结构，不另占一行；窄窗口时由既有 flex-wrap
               自然换行。5 路恒和为 total，仅首个用 .as-n，其余用 <b>（原型 :4598-4602）。 */}
-          <div className="app-summary">
+          <div className="app-summary" style={{ visibility: !config || presetsPending ? 'hidden' : undefined }}>
             <span>
               <span className="as-n">{summary.total}</span> {t('rules.appCountUnit')}
             </span>
