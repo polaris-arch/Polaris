@@ -23,10 +23,11 @@ use super::linux::{
     parse_gsettings_string, validate_linux_gsettings_snapshot, LINUX_GSETTINGS_KEYS,
 };
 use super::macos_cli::{
-    mac_has_applied_endpoint, mac_list_manageable_services, mac_proxy_write_field_matches,
-    mac_read_proxy_command, mac_restore_owned_commands, mac_service_disable_commands,
-    mac_service_enable_commands, mac_service_restore_commands, parse_mac_bypass_domains,
-    parse_mac_service_proxy, MAC_BYPASS_READ_SUB, MAC_BYPASS_WRITE_SUB, MAC_PROXY_READ_SUBS,
+    mac_has_applied_endpoint, mac_legacy_dormant_endpoints, mac_legacy_proxy_write_index,
+    mac_list_manageable_services, mac_proxy_write_field_matches, mac_read_proxy_command,
+    mac_restore_owned_commands, mac_service_disable_commands, mac_service_enable_commands,
+    mac_service_restore_commands, parse_mac_bypass_domains, parse_mac_service_proxy,
+    MAC_BYPASS_READ_SUB, MAC_BYPASS_WRITE_SUB, MAC_PROXY_READ_SUBS,
 };
 use super::model::{MacProxyTransactionWriter, ProxyEnableRequest, WindowsProxyRegistryWriter};
 // 仅 macOS 原生事务腿（`execute_macos_transaction`）消费；非 macOS 上该腿被 cfg 掉。
@@ -43,10 +44,10 @@ use super::PROXY_EXEC_TIMEOUT;
 use crate::error::SystemIntegrationError;
 use crate::exec::{Command, CommandRunner};
 use crate::proxy::{
-    validate_mac_proxy_snapshots, MacProxyPropertyValue, MacProxyServiceSnapshot,
-    MacProxyTouchedSnapshot, ProxyMarkerData, ProxyOriginalSettings, ProxyTransactionSnapshot,
-    SystemProxyStatus, WindowsProxyRegistrySnapshot, WindowsRegistryDwordValue,
-    WindowsRegistryStringValue,
+    validate_mac_proxy_snapshots, MacLegacyDormantEndpoints, MacProxyPropertyValue,
+    MacProxyServiceSnapshot, MacProxyTouchedSnapshot, ProxyMarkerData, ProxyOriginalSettings,
+    ProxyTransactionSnapshot, SystemProxyStatus, WindowsProxyRegistrySnapshot,
+    WindowsRegistryDwordValue, WindowsRegistryStringValue,
 };
 use polaris_helper_proto::Platform;
 use std::sync::Arc;
@@ -67,6 +68,12 @@ fn ownership_lost(platform: &str, action: &str, expected: &str) -> SystemIntegra
     SystemIntegrationError::proxy(format!(
         "{platform} exact {action} ownership lost: actual snapshot no longer matches {expected}"
     ))
+}
+
+/// Field changed by a successful scoped macOS networksetup command.
+pub enum MacLegacyWrite {
+    Bypass,
+    Proxy(usize),
 }
 
 pub(crate) struct LegacyProxyService {
@@ -155,12 +162,15 @@ pub trait SystemProxyOps {
     fn set_proxy(&self, req: &ProxyEnableRequest) -> Result<(), SystemIntegrationError>;
 
     /// 用本次捕获的快照限定接管射程。默认平台无逐服务概念，直接复用
-    /// [`set_proxy`](Self::set_proxy)；macOS legacy 只写快照中的服务，并记录实际写入的绕过清单。
+    /// [`set_proxy`](Self::set_proxy)；macOS legacy 只写快照中的服务，并记录实际写入的字段。
     fn set_proxy_from_snapshot(
         &self,
         req: &ProxyEnableRequest,
         _original: Option<&ProxyOriginalSettings>,
-        _record_mac_bypass: &mut dyn FnMut(&str) -> Result<(), SystemIntegrationError>,
+        _record_mac_write: &mut dyn FnMut(
+            &str,
+            MacLegacyWrite,
+        ) -> Result<(), SystemIntegrationError>,
     ) -> Result<(), SystemIntegrationError> {
         self.set_proxy(req)
     }
@@ -188,6 +198,8 @@ pub trait SystemProxyOps {
     fn reconcile_legacy_proxy_marker(
         &self,
         _marker: &ProxyMarkerData,
+        _may_restore_unrecorded_bypass: &dyn Fn(&str) -> bool,
+        _dormant: &mut MacLegacyDormantEndpoints,
     ) -> Result<Option<bool>, SystemIntegrationError> {
         Ok(None)
     }
@@ -225,7 +237,7 @@ pub trait SystemProxyOps {
         apply_base: &ProxyTransactionSnapshot,
     ) -> Result<(), SystemIntegrationError> {
         let settings = apply_base.original_settings();
-        self.set_proxy_from_snapshot(req, settings.as_ref(), &mut |_| Ok(()))
+        self.set_proxy_from_snapshot(req, settings.as_ref(), &mut |_, _| Ok(()))
     }
 
     /// `current` 是控制器读到的 expected ownership；macOS helper 会在持锁后再次核对它。
@@ -429,7 +441,10 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
         &self,
         req: &ProxyEnableRequest,
         captured: Option<&[MacProxyServiceSnapshot]>,
-        record_mac_bypass: &mut dyn FnMut(&str) -> Result<(), SystemIntegrationError>,
+        record_mac_write: &mut dyn FnMut(
+            &str,
+            MacLegacyWrite,
+        ) -> Result<(), SystemIntegrationError>,
     ) -> Result<(), SystemIntegrationError> {
         if let Some((scope, read)) = captured.zip(self.legacy_proxy_reader()) {
             let mut pending = scope
@@ -451,7 +466,7 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
                     loop {
                         // A marker retry must never repeat a completed CLI write.
                         if let Some(id) = unrecorded_bypass {
-                            record_mac_bypass(id)?;
+                            record_mac_write(id, MacLegacyWrite::Bypass)?;
                             unrecorded_bypass = None;
                         }
                         let Some((snapshot, command)) = pending.peek_mut() else {
@@ -463,12 +478,7 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
                             .filter(|service| {
                                 service.manageable && cli_services.contains(&service.name)
                             })
-                            .ok_or_else(|| {
-                                SystemIntegrationError::proxy(format!(
-                                    "macOS 网络服务 {} 已移除或当前无法管理",
-                                    snapshot.service_name
-                                ))
-                            })?;
+                            .ok_or(SystemIntegrationError::ProxyOwnershipChanged)?;
                         let mut live = service.status;
                         if baseline_id != Some(&snapshot.service_id) {
                             // strip_self removes stale values from the recovery snapshot.
@@ -477,6 +487,7 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
                             } else {
                                 snapshot.status.clone()
                             };
+                            baseline.bypass_domains = snapshot.status.bypass_domains.clone();
                             baseline.bypass_domains.get_or_insert_with(Vec::new);
                             baseline_id = Some(&snapshot.service_id);
                         }
@@ -493,12 +504,14 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
                             self.run(command)?;
                             if bypass {
                                 unrecorded_bypass = Some(snapshot.service_id.as_str());
+                            } else if let Some(index) = mac_legacy_proxy_write_index(command) {
+                                record_mac_write(
+                                    &snapshot.service_id,
+                                    MacLegacyWrite::Proxy(index),
+                                )?;
                             }
                         } else if !mac_proxy_write_field_matches(command, &applied, &live, None) {
-                            return Err(SystemIntegrationError::proxy(format!(
-                                "macOS 网络服务 {} 的代理设置在接管期间已变更",
-                                service.name
-                            )));
+                            return Err(SystemIntegrationError::ProxyOwnershipChanged);
                         }
                         pending.next();
                     }
@@ -1006,7 +1019,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 || self.apply_windows_attempt(req),
                 self.sleeper,
             ),
-            Platform::Mac => self.set_mac_proxy(req, None, &mut |_| Ok(())),
+            Platform::Mac => self.set_mac_proxy(req, None, &mut |_, _| Ok(())),
             Platform::Linux => retry_op(
                 &LINUX_ENABLE_RETRY,
                 || {
@@ -1029,14 +1042,17 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
         &self,
         req: &ProxyEnableRequest,
         _original: Option<&ProxyOriginalSettings>,
-        record_mac_bypass: &mut dyn FnMut(&str) -> Result<(), SystemIntegrationError>,
+        record_mac_write: &mut dyn FnMut(
+            &str,
+            MacLegacyWrite,
+        ) -> Result<(), SystemIntegrationError>,
     ) -> Result<(), SystemIntegrationError> {
         // The legacy release can reverse networksetup's static writes. A native
         // Helper Enable can also create or enable Proxies; only V2 has a
         // compare-and-restore path for that operation.
         if self.platform == Platform::Mac {
             if let Some(captured) = _original.filter(|snapshot| !snapshot.mac_services.is_empty()) {
-                return self.set_mac_proxy(req, Some(&captured.mac_services), record_mac_bypass);
+                return self.set_mac_proxy(req, Some(&captured.mac_services), record_mac_write);
             }
         }
         self.set_proxy(req)
@@ -1159,6 +1175,8 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
     fn reconcile_legacy_proxy_marker(
         &self,
         marker: &ProxyMarkerData,
+        may_restore_unrecorded_bypass: &dyn Fn(&str) -> bool,
+        dormant: &mut MacLegacyDormantEndpoints,
     ) -> Result<Option<bool>, SystemIntegrationError> {
         if self.platform != Platform::Mac {
             return Ok(None);
@@ -1249,10 +1267,10 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
             if !snapshot.had_proxy_protocol {
                 original.bypass_domains = Some(Vec::new());
             }
-            if !marker
+            let bypass_recorded = marker
                 .mac_legacy_bypass_written
-                .contains(&snapshot.service_id)
-            {
+                .contains(&snapshot.service_id);
+            if !bypass_recorded && !may_restore_unrecorded_bypass(&snapshot.service_id) {
                 original.bypass_domains = None;
             }
             let (name, _, current) = &service;
@@ -1288,6 +1306,12 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                         break;
                     }
                 }
+                if command.args[0] == MAC_BYPASS_WRITE_SUB
+                    && !bypass_recorded
+                    && !may_restore_unrecorded_bypass(&snapshot.service_id)
+                {
+                    return Err(SystemIntegrationError::ProxyOwnershipChanged);
+                }
                 command.args[1].clone_from(name);
                 match self.run(&command) {
                     Ok(_) => restored = true,
@@ -1297,10 +1321,28 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 }
             }
         }
-        match failure {
-            Some(error) => Err(error),
-            None => Ok(Some(restored)),
+        if let Some(error) = failure {
+            return Err(error);
         }
+        if let Some(read) = read {
+            dormant.retain(|id, written| {
+                let off = read(id, true)
+                    .ok()
+                    .flatten()
+                    .and_then(|service| service.touched)
+                    .map(|touched| mac_legacy_dormant_endpoints(&touched))
+                    .unwrap_or_default();
+                for (candidate, observed) in written.iter_mut().zip(off) {
+                    if *candidate != observed {
+                        *candidate = None;
+                    }
+                }
+                written.iter().any(Option::is_some)
+            });
+        } else {
+            dormant.clear();
+        }
+        Ok(Some(restored))
     }
 
     fn capture_transaction_snapshot(

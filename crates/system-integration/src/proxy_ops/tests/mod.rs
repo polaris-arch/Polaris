@@ -366,16 +366,20 @@ struct FailNthWriteFs {
 }
 
 struct FailNthWriteInner {
-    file: RefCell<Option<String>>,
+    files: RefCell<std::collections::BTreeMap<String, String>>,
     writes: Cell<usize>,
-    fail_on: usize,
+    fail_on: std::ops::RangeInclusive<usize>,
 }
 
 impl FailNthWriteFs {
     fn new(fail_on: usize) -> Self {
+        Self::failing(fail_on..=fail_on)
+    }
+
+    fn failing(fail_on: std::ops::RangeInclusive<usize>) -> Self {
         Self {
             inner: Rc::new(FailNthWriteInner {
-                file: RefCell::new(None),
+                files: RefCell::default(),
                 writes: Cell::new(0),
                 fail_on,
             }),
@@ -384,22 +388,25 @@ impl FailNthWriteFs {
 }
 
 impl MarkerFs for FailNthWriteFs {
-    fn write_marker(&self, _path: &str, data: &str) -> std::io::Result<()> {
+    fn write_marker(&self, path: &str, data: &str) -> std::io::Result<()> {
         let write = self.inner.writes.get() + 1;
         self.inner.writes.set(write);
-        if write == self.inner.fail_on {
+        if self.inner.fail_on.contains(&write) {
             return Err(std::io::Error::other("injected marker write failure"));
         }
-        *self.inner.file.borrow_mut() = Some(data.into());
+        self.inner
+            .files
+            .borrow_mut()
+            .insert(path.into(), data.into());
         Ok(())
     }
 
-    fn read_marker(&self, _path: &str) -> Option<String> {
-        self.inner.file.borrow().clone()
+    fn read_marker(&self, path: &str) -> Option<String> {
+        self.inner.files.borrow().get(path).cloned()
     }
 
-    fn remove_marker(&self, _path: &str) -> std::io::Result<()> {
-        *self.inner.file.borrow_mut() = None;
+    fn remove_marker(&self, path: &str) -> std::io::Result<()> {
+        self.inner.files.borrow_mut().remove(path);
         Ok(())
     }
 }
@@ -3558,7 +3565,7 @@ fn mac_scoped_legacy_restore_only_writes_captured_owned_fields() {
             )
             .with_arg_stdout("-getproxybypassdomains", live_bypass);
         let ops = ops_for(Platform::Mac, runner);
-        ops.set_proxy_from_snapshot(&request, Some(&original), &mut |_| Ok(()))
+        ops.set_proxy_from_snapshot(&request, Some(&original), &mut |_, _| Ok(()))
             .unwrap();
         assert_eq!(ops.runner.count_arg_exact("Wi-Fi"), 4);
         assert_eq!(ops.runner.count_arg_exact("Ethernet"), 0);
@@ -3840,7 +3847,7 @@ fn mac_scoped_legacy_enable_retry_skips_same_name_replacement() {
         });
 
         assert!(ops
-            .set_proxy_from_snapshot(&req(), Some(&original), &mut |_| Ok(()))
+            .set_proxy_from_snapshot(&req(), Some(&original), &mut |_, _| Ok(()))
             .is_err());
         assert_eq!(ops.runner.commands.count_arg_exact("-setwebproxy"), 1);
         assert!(!ops.runner.commands.ran_arg("-setsecurewebproxy"));
@@ -3888,7 +3895,7 @@ fn mac_scoped_legacy_enable_preserves_edits_to_disabled_proxy_hosts() {
             move |_, _| Some((SystemProxyStatus::default(), Some(changed.clone()))),
         );
         assert!(
-            ops.set_proxy_from_snapshot(&req(), Some(&settings), &mut |_| Ok(()))
+            ops.set_proxy_from_snapshot(&req(), Some(&settings), &mut |_, _| Ok(()))
                 .is_err(),
             "{command}"
         );
@@ -3988,11 +3995,15 @@ fn mac_scoped_legacy_enable_does_not_replay_completed_writes() {
         ) else {
             panic!("expected legacy marker");
         };
-        let result = ops.set_proxy_from_snapshot(&request, Some(&original), &mut |id| match marker
-            .record_mac_legacy_bypass_write(&mut data, id)
-        {
-            crate::proxy::ProxyMarkerMutationOutcome::Updated => Ok(()),
-            outcome => Err(SystemIntegrationError::proxy(format!("{outcome:?}"))),
+        let result = ops.set_proxy_from_snapshot(&request, Some(&original), &mut |id, field| {
+            if matches!(field, MacLegacyWrite::Bypass) {
+                match marker.record_mac_legacy_bypass_write(&mut data, id) {
+                    crate::proxy::ProxyMarkerMutationOutcome::Updated => Ok(()),
+                    outcome => Err(SystemIntegrationError::proxy(format!("{outcome:?}"))),
+                }
+            } else {
+                Ok(())
+            }
         });
         assert_eq!(result.is_err(), external_edit);
         assert_eq!(ops.runner.commands.count_arg_exact("Wi-Fi"), 4);
@@ -4017,6 +4028,304 @@ fn mac_scoped_legacy_enable_does_not_replay_completed_writes() {
             }
         );
     }
+}
+
+#[derive(Clone, Debug)]
+struct DormantMacState {
+    service_id: &'static str,
+    protocol_present: bool,
+    endpoints: [Option<String>; 3],
+    enabled: [bool; 3],
+    bypass: Vec<String>,
+}
+
+impl DormantMacState {
+    fn status(&self) -> SystemProxyStatus {
+        if !self.protocol_present {
+            return SystemProxyStatus::default();
+        }
+        let [http_proxy, https_proxy, socks_proxy] =
+            std::array::from_fn(|i| self.enabled[i].then(|| self.endpoints[i].clone()).flatten());
+        SystemProxyStatus {
+            enabled: self.enabled.iter().any(|enabled| *enabled),
+            http_proxy,
+            https_proxy,
+            socks_proxy,
+            bypass_domains: Some(self.bypass.clone()),
+        }
+    }
+
+    fn touched(&self) -> MacProxyTouchedSnapshot {
+        let property = |body| {
+            MacProxyPropertyValue::PropertyListXml(format!(
+                r#"<plist version="1.0">{body}</plist>"#
+            ))
+        };
+        let mut touched = exact_mac_service("wifi-id", self.protocol_present)
+            .touched
+            .unwrap();
+        let mut protocols = [
+            (
+                &mut touched.http_enabled,
+                &mut touched.http_host,
+                &mut touched.http_port,
+            ),
+            (
+                &mut touched.https_enabled,
+                &mut touched.https_host,
+                &mut touched.https_port,
+            ),
+            (
+                &mut touched.socks_enabled,
+                &mut touched.socks_host,
+                &mut touched.socks_port,
+            ),
+        ];
+        for (index, (enable, host, port)) in protocols.iter_mut().enumerate() {
+            if let Some(hp) = crate::proxy::split_host_port(self.endpoints[index].as_deref()) {
+                **enable = property(format!(
+                    "<integer>{}</integer>",
+                    u8::from(self.enabled[index])
+                ));
+                **host = property(format!("<string>{}</string>", hp.host));
+                **port = property(format!("<integer>{}</integer>", hp.port));
+            }
+        }
+        touched
+    }
+}
+
+// A networksetup endpoint write also enables the protocol. A state-off write
+// leaves the persisted endpoint alone. The runner never invokes networksetup.
+struct DormantMacRunner {
+    runner: MockRunner,
+    state: Arc<std::sync::Mutex<DormantMacState>>,
+    fail_restore: std::sync::atomic::AtomicBool,
+}
+
+impl CommandRunner for DormantMacRunner {
+    fn run(&self, command: &Command, timeout: Duration) -> Result<CommandOutput, String> {
+        let result = self.runner.run(command, timeout)?;
+        let mut live = self.state.lock().unwrap();
+        let mutates = [
+            ("-setwebproxy", "-setwebproxystate"),
+            ("-setsecurewebproxy", "-setsecurewebproxystate"),
+            ("-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
+        ];
+        for (index, (endpoint, enabled)) in mutates.into_iter().enumerate() {
+            if command.args[0] == endpoint {
+                live.protocol_present = true;
+                live.endpoints[index] = Some(format!("{}:{}", command.args[2], command.args[3]));
+                live.enabled[index] = true;
+            } else if command.args[0] == enabled {
+                live.enabled[index] = command.args[2] == "on";
+            }
+        }
+        if command.args[0] == "-setproxybypassdomains" {
+            if command.args[2] == "external.example"
+                && self
+                    .fail_restore
+                    .swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                return Err("injected bypass restore failure".into());
+            }
+            live.bypass = if command.args[2] == MAC_BYPASS_EMPTY_SENTINEL {
+                Vec::new()
+            } else {
+                command.args[2..].to_vec()
+            };
+        }
+        Ok(result)
+    }
+}
+
+// Linux cannot invoke the macOS native capture. Supply its scoped result and
+// delegate all CLI sequencing and recovery decisions to the production ops.
+struct DormantMacOps {
+    state: Arc<std::sync::Mutex<DormantMacState>>,
+    inner: SystemProxyOpsImpl<DormantMacRunner>,
+}
+
+impl SystemProxyOps for DormantMacOps {
+    fn capture_original_settings(&self) -> Result<ProxyOriginalSettings, SystemIntegrationError> {
+        let state = self.state.lock().unwrap();
+        let mut wifi = exact_mac_service(state.service_id, state.protocol_present);
+        wifi.service_name = "Wi-Fi".into();
+        wifi.status = state.status();
+        wifi.touched = Some(state.touched());
+        Ok(ProxyOriginalSettings {
+            mac_services: vec![wifi],
+            ..Default::default()
+        })
+    }
+
+    fn get_proxy_status(&self) -> Result<SystemProxyStatus, SystemIntegrationError> {
+        unreachable!("scoped legacy controller uses the service reader")
+    }
+
+    fn list_network_services(&self) -> Result<Vec<String>, SystemIntegrationError> {
+        self.inner.list_network_services()
+    }
+
+    fn set_proxy(&self, _: &ProxyEnableRequest) -> Result<(), SystemIntegrationError> {
+        unreachable!("expected a scoped legacy apply")
+    }
+
+    fn set_proxy_from_snapshot(
+        &self,
+        request: &ProxyEnableRequest,
+        captured: Option<&ProxyOriginalSettings>,
+        record_mac_write: &mut dyn FnMut(
+            &str,
+            MacLegacyWrite,
+        ) -> Result<(), SystemIntegrationError>,
+    ) -> Result<(), SystemIntegrationError> {
+        self.inner
+            .set_proxy_from_snapshot(request, captured, record_mac_write)
+    }
+
+    fn clear_proxy(&self) -> Result<(), SystemIntegrationError> {
+        unreachable!("expected scoped legacy recovery")
+    }
+
+    fn restore_proxy(&self, _: &SystemProxyStatus) -> Result<(), SystemIntegrationError> {
+        unreachable!("expected scoped legacy recovery")
+    }
+
+    fn reconcile_legacy_proxy_marker(
+        &self,
+        marker: &ProxyMarkerData,
+        may_restore_unrecorded_bypass: &dyn Fn(&str) -> bool,
+        dormant: &mut crate::proxy::MacLegacyDormantEndpoints,
+    ) -> Result<Option<bool>, SystemIntegrationError> {
+        self.inner
+            .reconcile_legacy_proxy_marker(marker, may_restore_unrecorded_bypass, dormant)
+    }
+}
+
+impl DormantMacOps {
+    fn new(before_http: Option<&str>, enabled: bool, fail_restore: bool) -> Self {
+        let state = Arc::new(std::sync::Mutex::new(DormantMacState {
+            service_id: "wifi-id",
+            protocol_present: true,
+            endpoints: [before_http.map(str::to_owned), None, None],
+            enabled: [enabled, false, false],
+            bypass: vec!["external.example".into()],
+        }));
+        let reader_state = state.clone();
+        let inner = SystemProxyOpsImpl::with_platform(
+            DormantMacRunner {
+                runner: MockRunner::default()
+                    .with_arg_stdout("-listnetworkserviceorder", MAC_SERVICE_ORDER),
+                state: state.clone(),
+                fail_restore: fail_restore.into(),
+            },
+            Platform::Mac,
+        )
+        .with_noop_sleeper()
+        .with_legacy_proxy_reader(move |id, touched| {
+            let state = reader_state.lock().unwrap();
+            Ok(
+                (id == state.service_id).then(|| super::ops::LegacyProxyService {
+                    name: "Wi-Fi".into(),
+                    manageable: true,
+                    status: state.status(),
+                    touched: touched.then(|| state.touched()),
+                }),
+            )
+        });
+        Self { state, inner }
+    }
+}
+
+#[test]
+fn mac_scoped_legacy_port_change_preserves_external_dormant_endpoint() {
+    let request = req();
+    for external in [false, true] {
+        let ops = DormantMacOps::new(external.then_some("127.0.0.1:8080"), false, false);
+        let mut controller = SystemProxyController::new(ops, mem_marker());
+        controller.enable(&request).unwrap();
+        controller.disable().unwrap();
+        assert!(!controller.has_marker());
+        assert_eq!(
+            controller.ops.state.lock().unwrap().endpoints[0].as_deref(),
+            Some("127.0.0.1:8080")
+        );
+        let mut changed = request.clone();
+        changed.http_port = 9090;
+        changed.socks_port = 9090;
+        let mut restarted = SystemProxyController::new(controller.ops, controller.marker);
+        assert!(restarted.recover_from_marker().unwrap().is_none());
+        assert_eq!(restarted.enable(&changed).is_ok(), !external);
+        if !external {
+            restarted.disable().unwrap();
+            changed.http_port = 9191;
+            changed.socks_port = 9191;
+            restarted.enable(&changed).unwrap();
+            restarted.disable().unwrap();
+            changed.http_port = 9292;
+            {
+                let mut live = restarted.ops.state.lock().unwrap();
+                live.endpoints[0] = Some("127.0.0.1:6464".into());
+            }
+            assert!(restarted.enable(&changed).is_err());
+            assert!(!restarted.has_marker());
+            {
+                let mut live = restarted.ops.state.lock().unwrap();
+                live.endpoints[0] = Some("127.0.0.1:9191".into());
+                live.service_id = "replacement-wifi-id";
+            }
+            assert!(restarted.enable(&changed).is_err());
+            assert!(!restarted.has_marker());
+        }
+    }
+}
+
+#[test]
+fn mac_scoped_legacy_rolls_back_known_bypass_without_persisted_receipt() {
+    for (fail_restore, restart) in [(false, false), (true, false), (true, true)] {
+        let ops = DormantMacOps::new(None, false, fail_restore);
+        let marker = ProxyMarker::new(FailNthWriteFs::failing(2..=4), "/marker.json");
+        let mut controller = SystemProxyController::new(ops, marker);
+        assert!(controller.enable(&req()).is_err());
+        assert_eq!(controller.has_marker(), fail_restore);
+        assert_eq!(controller.ops.state.lock().unwrap().enabled, [false; 3]);
+        if fail_restore {
+            assert_eq!(
+                controller.ops.state.lock().unwrap().bypass,
+                req().bypass_list
+            );
+            if restart {
+                controller = SystemProxyController::new(controller.ops, controller.marker);
+                controller.recover_from_marker().unwrap();
+            } else {
+                controller.disable().unwrap();
+            }
+        }
+        assert!(!controller.has_marker());
+        let expected = if restart {
+            req().bypass_list
+        } else {
+            vec!["external.example".into()]
+        };
+        assert_eq!(controller.ops.state.lock().unwrap().bypass, expected);
+    }
+}
+
+#[test]
+fn mac_scoped_legacy_retains_original_bypass_when_stripping_active_self() {
+    let ops = DormantMacOps::new(Some("127.0.0.1:8080"), true, false);
+    let mut controller = SystemProxyController::new(ops, mem_marker());
+    let request = req();
+    controller.enable(&request).unwrap();
+    assert_eq!(
+        controller.ops.state.lock().unwrap().bypass,
+        request.bypass_list
+    );
+    controller.disable().unwrap();
+    let state = controller.ops.state.lock().unwrap();
+    assert_eq!(state.bypass, ["external.example"]);
+    assert_eq!(state.enabled, [false; 3]);
 }
 
 #[test]
@@ -4046,11 +4355,13 @@ fn mac_scoped_legacy_external_bypass_matching_target_is_not_restored() {
     ) else {
         panic!("expected legacy marker");
     };
-    ops.set_proxy_from_snapshot(&request, Some(&original), &mut |id| {
-        assert_eq!(
-            marker.record_mac_legacy_bypass_write(&mut data, id),
-            crate::proxy::ProxyMarkerMutationOutcome::Updated
-        );
+    ops.set_proxy_from_snapshot(&request, Some(&original), &mut |id, field| {
+        if matches!(field, MacLegacyWrite::Bypass) {
+            assert_eq!(
+                marker.record_mac_legacy_bypass_write(&mut data, id),
+                crate::proxy::ProxyMarkerMutationOutcome::Updated
+            );
+        }
         Ok(())
     })
     .unwrap();
@@ -5619,9 +5930,12 @@ fn plan_one_marker_is_readable_and_anchor_commit_upgrades_before_any_write() {
         ProxyMarkerPhase::Applying,
     );
     let mut root: serde_json::Value =
-        serde_json::from_str(fs.inner.file.borrow().as_deref().unwrap()).unwrap();
+        serde_json::from_str(&fs.read_marker(marker.path()).unwrap()).unwrap();
     root["systemProxyTxnV2"]["plan_version"] = serde_json::json!(1);
-    *fs.inner.file.borrow_mut() = Some(serde_json::to_string(&root).unwrap());
+    fs.inner
+        .files
+        .borrow_mut()
+        .insert(marker.path().into(), serde_json::to_string(&root).unwrap());
     assert!(
         matches!(marker.read_checked(), ProxyMarkerRead::CurrentValidated(ref old) if old.plan_version == 1)
     );
@@ -5875,9 +6189,12 @@ fn old_plan_one_replacement_does_not_invent_prior_applied_provenance() {
         ProxyMarkerPhase::Owned,
     );
     let mut root: serde_json::Value =
-        serde_json::from_str(fs.inner.file.borrow().as_deref().unwrap()).unwrap();
+        serde_json::from_str(&fs.read_marker(marker.path()).unwrap()).unwrap();
     root["systemProxyTxnV2"]["plan_version"] = serde_json::json!(1);
-    *fs.inner.file.borrow_mut() = Some(serde_json::to_string(&root).unwrap());
+    fs.inner
+        .files
+        .borrow_mut()
+        .insert(marker.path().into(), serde_json::to_string(&root).unwrap());
     let crate::proxy::ProxyMarkerReplaceOutcome::Replaced(replacement) = marker.replace_if_current(
         owned.txn_id.as_deref().unwrap(),
         "127.0.0.1:8081",

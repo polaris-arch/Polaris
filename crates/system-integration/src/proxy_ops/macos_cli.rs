@@ -39,7 +39,7 @@ const MAC_PROXY_WRITE_SUBS: [(&str, &str); 3] = [
 ];
 pub(super) const MAC_BYPASS_WRITE_SUB: &str = "-setproxybypassdomains";
 
-fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
+pub(super) fn endpoints(status: &SystemProxyStatus) -> [Option<&str>; 3] {
     [
         status.http_proxy.as_deref(),
         status.https_proxy.as_deref(),
@@ -99,34 +99,68 @@ fn touched_protocols(snapshot: &MacProxyTouchedSnapshot) -> [[&MacProxyPropertyV
     ]
 }
 
-pub(super) fn mac_legacy_dormant_proxy_conflict(
-    snapshot: &MacProxyServiceSnapshot,
-    request: &ProxyEnableRequest,
-) -> Option<&'static str> {
-    let property = |value: &MacProxyPropertyValue| match value {
+pub(super) fn mac_legacy_proxy_write_index(command: &Command) -> Option<usize> {
+    MAC_PROXY_WRITE_SUBS
+        .iter()
+        .position(|&(set, _)| command.args[0] == set)
+}
+
+fn legacy_property(value: &MacProxyPropertyValue) -> Option<plist::Value> {
+    match value {
         MacProxyPropertyValue::Absent => None,
         MacProxyPropertyValue::PropertyListXml(xml) => parse_plist_xml(xml).ok(),
+    }
+}
+
+fn legacy_stored_endpoint([_, host, port]: [&MacProxyPropertyValue; 3]) -> Option<String> {
+    let host = legacy_property(host)?;
+    let host = host.as_string()?;
+    let port = u16::try_from(legacy_property(port)?.as_unsigned_integer()?).ok()?;
+    (!host.trim().is_empty() && port != 0).then(|| format!("{host}:{port}"))
+}
+
+pub(super) fn mac_legacy_dormant_endpoints(
+    touched: &MacProxyTouchedSnapshot,
+) -> [Option<String>; 3] {
+    touched_protocols(touched).map(|fields| {
+        let [enabled, ..] = fields;
+        let off = matches!(enabled, MacProxyPropertyValue::Absent)
+            || legacy_property(enabled).is_some_and(|v| {
+                v.as_unsigned_integer() == Some(0) || v.as_boolean() == Some(false)
+            });
+        off.then(|| legacy_stored_endpoint(fields)).flatten()
+    })
+}
+
+/// Validate the legacy write before touching any service, and identify endpoints whose
+/// provenance can be carried forward if networksetup writes and the stop read-back confirms.
+pub(super) fn mac_legacy_endpoint_scope(
+    snapshot: &MacProxyServiceSnapshot,
+    applied: &SystemProxyStatus,
+    previous: Option<&[Option<String>; 3]>,
+) -> Result<[bool; 3], &'static str> {
+    let Some(touched) = snapshot.touched.as_ref() else {
+        return Ok([false; 3]);
     };
-    let touched = snapshot.touched.as_ref()?;
-    let ports = [request.http_port, request.http_port, request.socks_port];
-    ["HTTP", "HTTPS", "SOCKS"]
+    let dormant = mac_legacy_dormant_endpoints(touched);
+    let mut ours = [false; 3];
+    for (index, (protocol, fields)) in ["HTTP", "HTTPS", "SOCKS"]
         .into_iter()
         .zip(touched_protocols(touched))
-        .zip(ports)
-        .zip(endpoints(&snapshot.status))
-        .find_map(|(((protocol, [_, host, port]), desired_port), active)| {
-            if snapshot.protocol_enabled && active.is_some() {
-                return None;
-            }
-            let host = property(host)?;
-            let host = host.as_string()?;
-            let port = property(port)?.as_unsigned_integer()?;
-            let port = u16::try_from(port).ok()?;
-            (!host.trim().is_empty()
-                && port != 0
-                && (host != request.address || port != desired_port))
-                .then_some(protocol)
-        })
+        .enumerate()
+    {
+        let stored = legacy_stored_endpoint(fields);
+        let eligible = stored.is_none()
+            || (dormant[index].is_some() && previous.is_some_and(|p| p[index] == dormant[index]));
+        if (!snapshot.protocol_enabled || endpoints(&snapshot.status)[index].is_none())
+            && !eligible
+            && stored.as_deref() != endpoints(applied)[index]
+        {
+            return Err(protocol);
+        }
+        ours[index] = eligible;
+    }
+    Ok(ours)
 }
 
 fn mac_restore_commands(

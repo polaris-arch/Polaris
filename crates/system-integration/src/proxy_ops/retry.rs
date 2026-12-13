@@ -179,7 +179,8 @@ pub(crate) fn is_permission_denied(msg_lower: &str) -> bool {
 /// macOS enable 的 `shouldRetry`（上游 `SystemProxyManager.ts:521-526`）：权限 / 未授权 → 不重试。
 /// 判据词表见 [`PERMISSION_DENIED_NEEDLES`]（与 DNS set 共用，两处口径不可分叉）。
 pub(super) fn mac_enable_should_retry(e: &SystemIntegrationError) -> bool {
-    !is_permission_denied(&err_message_lower(e))
+    !matches!(e, SystemIntegrationError::ProxyOwnershipChanged)
+        && !is_permission_denied(&err_message_lower(e))
 }
 
 /// 命令未找到判定（移植上游 `win-system32.ts:isCommandNotFoundError` 的消息子串）。上游还判
