@@ -16,7 +16,7 @@ use crate::builder::helpers::{
     get_node_dial_domain_resolver, get_node_resolver_tag, NodeResolverCtx, ServerLike,
     PROBE_POOL_SELECTOR_TAG_PREFIX,
 };
-use crate::builder::outbound::{build_proxy_outbound, custom_passthrough_parts};
+use crate::builder::outbound::{build_proxy_outbound, custom_passthrough_parts, protocol_str};
 use crate::builder::system_interfaces::managed_system_interfaces;
 use crate::singbox::{DomainResolver, Endpoint, Outbound};
 use crate::user_config::app_config::UserConfig;
@@ -24,7 +24,9 @@ use crate::user_config::dns_constants::{
     is_block_selection, is_direct_selection, DIRECT_TAG, PROXY_SELECTOR_TAG,
 };
 use crate::user_config::log_level::LogLevel;
-use crate::user_config::server_config::{is_mesh_node, lands_in_endpoints, Protocol, ServerConfig};
+use crate::user_config::server_config::{
+    is_mesh_node, lands_in_endpoints, Protocol, ServerConfig, ALL_PROTOCOLS,
+};
 use polaris_helper_proto::Platform;
 
 /// 「detour 级联剔除」的 reason 判别符（`InvalidNodeInfo.reason` 的稳定机器 token）。
@@ -60,6 +62,8 @@ pub const INVALID_REASON_REALITY_UTLS_DISABLED: &str = "reality-utls-disabled";
 pub const INVALID_REASON_VISION_TRANSPORT: &str = "vision-transport-unsupported";
 
 pub const INVALID_REASON_CUSTOM_MALFORMED: &str = "custom-outbound-malformed";
+
+const INVALID_REASON_CUSTOM_DETOUR_UNSUPPORTED: &str = "custom-endpoint-detour-unsupported";
 
 /// Tailscale `control_url` 非法（IP 字面量 / 缺 scheme / host 畸形）的 reason token 前缀族。
 ///
@@ -328,6 +332,21 @@ pub fn vision_route_targets_valid(config: &UserConfig) -> bool {
 }
 
 fn vision_targets_intersect(config: &UserConfig, incompatible: &BTreeSet<&str>) -> bool {
+    explicit_route_targets_intersect(config, incompatible)
+        || (!incompatible.is_empty()
+            && config
+                .servers
+                .iter()
+                .filter(|server| !incompatible.contains(server.id.as_str()))
+                .any(|server| {
+                    server
+                        .detour
+                        .as_deref()
+                        .is_some_and(|id| incompatible.contains(id))
+                }))
+}
+
+fn explicit_route_targets_intersect(config: &UserConfig, incompatible: &BTreeSet<&str>) -> bool {
     if incompatible.is_empty() {
         return false;
     }
@@ -340,16 +359,6 @@ fn vision_targets_intersect(config: &UserConfig, incompatible: &BTreeSet<&str>) 
             && !matches!(resource.kind, crate::user_config::dns_policy::DnsServerKind::Local | crate::user_config::dns_policy::DnsServerKind::Hosts)).any(|resource| {
             matches!(&resource.outbound, crate::user_config::dns_policy::DnsServerOutbound::Node { node_id } if incompatible.contains(node_id.as_str()))
         })
-        || config
-            .servers
-            .iter()
-            .filter(|server| !incompatible.contains(server.id.as_str()))
-            .any(|server| {
-                server
-                    .detour
-                    .as_deref()
-                    .is_some_and(|id| incompatible.contains(id))
-            })
         || crate::user_config::auto_select::referenced_targets(config)
             .iter()
             .any(|target| {
@@ -576,7 +585,7 @@ pub fn build_outbounds_with_runtime_bindings(
                         LogLevel::Warn,
                         &format!(
                             "启动前配置校验：节点「{tag}」缺少 {} 设置，已按空壳下发（内核会在 initialize 阶段拒绝并给出缺失项）",
-                            crate::builder::outbound::protocol_str(server.protocol)
+                            protocol_str(server.protocol)
                         ),
                     );
             }
@@ -663,9 +672,41 @@ pub fn build_outbounds_with_runtime_bindings(
                 // 这条腿是 `openvpn-client` / `openconnect` 一族的**唯一**通路——实测把它们塞进
                 // `outbounds[]` 是 `unknown outbound type`，它们只在 `$defs/Endpoint/oneOf` 里。
                 Some((type_field, extra)) if is_custom_endpoint => {
+                    let detour = resolve_detour_tag(server, config, &id_to_tag);
+                    if detour.is_some() {
+                        // The bundled Core's modeled endpoint clients use dialer options.
+                        let protocol = ALL_PROTOCOLS
+                            .iter()
+                            .copied()
+                            .filter(|p| lands_in_endpoints(*p))
+                            .find(|p| protocol_str(*p) == type_field);
+                        let wireguard_listens = protocol == Some(Protocol::Wireguard)
+                            && extra
+                                .get("listen_port")
+                                .and_then(serde_json::Value::as_u64)
+                                .is_some_and(|port| port != 0);
+                        if protocol.is_none() || wireguard_listens {
+                            let reason = INVALID_REASON_CUSTOM_DETOUR_UNSUPPORTED;
+                            if explicit_route_targets_intersect(
+                                config,
+                                &BTreeSet::from([server.id.as_str()]),
+                            ) {
+                                return Err(format!("INVALID_ROUTE_TARGET: {reason}"));
+                            }
+                            deps.gate_invalid_nodes.insert(server.id.clone(), reason);
+                            (deps.log)(
+                                LogLevel::Warn,
+                                &format!(
+                                    "启动前配置校验：自定义端点「{tag}」不支持前置代理，已剔除"
+                                ),
+                            );
+                            continue;
+                        }
+                    }
                     let mut endpoint = Endpoint {
                         type_field,
                         tag: tag.clone(),
+                        detour,
                         extra,
                         ..Default::default()
                     };
@@ -991,15 +1032,12 @@ pub fn build_outbounds_with_runtime_bindings(
     // 任何 outbound.detour / endpoint.detour 指向「生成集合内不存在的 tag」→ 剔除引用方 +
     // selector 成员清理 + gateInvalidNodes 记录。
     // 选中节点死引用 → 抛错（调用方转用户可见错误）。迭代收敛到无死引用。
-    let selected_server = config
-        .effective_selected_server_id()
-        .and_then(|sid| config.servers.iter().find(|s| s.id == sid));
     prune_detour_dead_references(
         deps,
         &mut id_to_tag,
         &mut outbounds,
         &mut pending_endpoints,
-        selected_server,
+        config,
     )?;
     reject_duplicate_generated_tags(&outbounds, &pending_endpoints)?;
     reject_duplicate_system_mesh_interfaces(&pending_endpoints)?;
@@ -1258,7 +1296,7 @@ fn prune_detour_dead_references(
     id_to_tag: &mut BTreeMap<String, String>,
     outbounds: &mut Vec<Outbound>,
     pending_endpoints: &mut Vec<Endpoint>,
-    selected_server: Option<&ServerConfig>,
+    config: &UserConfig,
 ) -> Result<(), String> {
     // tag → server_id 反查（stls-out-<id> 前缀直接提取，其余查 idToTagMap）。
     let tag_to_server_id = |tag: &str, map: &BTreeMap<String, String>| -> Option<String> {
@@ -1269,7 +1307,9 @@ fn prune_detour_dead_references(
             .find(|(_, t)| *t == tag)
             .map(|(id, _)| id.clone())
     };
-    let selected_tag = selected_server.and_then(|s| id_to_tag.get(&s.id).cloned());
+    let selected_tag = config
+        .effective_selected_server_id()
+        .and_then(|id| id_to_tag.get(id).cloned());
     let mut mutated = false;
 
     loop {
@@ -1340,6 +1380,18 @@ fn prune_detour_dead_references(
                 ));
             }
             let sid = tag_to_server_id(&removed_tag, id_to_tag);
+            // A custom caller's explicit route must not fall back to the default exit.
+            if sid.as_deref().is_some_and(|id| {
+                config
+                    .servers
+                    .iter()
+                    .any(|server| server.id == id && server.protocol == Protocol::Custom)
+                    && explicit_route_targets_intersect(config, &BTreeSet::from([id]))
+            }) {
+                return Err(format!(
+                    "INVALID_ROUTE_TARGET: {INVALID_REASON_DETOUR_CASCADE}"
+                ));
+            }
             pending_endpoints.retain(|ep| ep.tag != removed_tag);
             drop_tag_from_selectors(outbounds, &removed_tag);
             if let Some(sid) = &sid {

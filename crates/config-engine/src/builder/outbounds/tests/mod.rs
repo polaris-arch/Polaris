@@ -726,6 +726,88 @@ fn custom_endpoint_passes_through_unmodeled_fields() {
     );
 }
 
+#[test]
+fn custom_endpoint_detour_uses_the_resolved_outbound_tag() {
+    let raw = serde_json::json!({"type":"openconnect","server":"vpn.example.com",
+        "tag":"raw-endpoint", "detour":"raw-detour"});
+    let mut node = custom_node("vpn", raw, true);
+    node.detour = Some("upstream-id".into());
+    let mut config = UserConfig {
+        servers: vec![node, ss_server("upstream-id", "Upstream")],
+        selected_server_id: Some("vpn".into()),
+        ..Default::default()
+    };
+    let result = build_outbounds(&config, &mut deps_default()).unwrap();
+    let wire = serde_json::to_string(&result.pending_endpoints[0]).unwrap();
+    assert_eq!(wire.matches("\"detour\"").count(), 1);
+    let endpoint: serde_json::Value = serde_json::from_str(&wire).unwrap();
+    assert_eq!(endpoint["tag"], "vpn");
+    assert_eq!(endpoint["detour"], "Upstream");
+    assert_eq!(endpoint["server"], "vpn.example.com");
+
+    config.servers[0].detour = None;
+    let result = build_outbounds(&config, &mut deps_default()).unwrap();
+    let endpoint = serde_json::to_value(&result.pending_endpoints[0]).unwrap();
+    assert!(endpoint.get("detour").is_none());
+}
+
+#[test]
+fn custom_endpoint_detour_failure_preserves_explicit_routes_and_idle_nodes() {
+    for (raw, prune_upstream, reason) in [
+        (
+            serde_json::json!({"type":"openvpn-server"}),
+            false,
+            "custom-endpoint-detour-unsupported",
+        ),
+        (
+            serde_json::json!({"type":"wireguard","listen_port":51820}),
+            false,
+            "custom-endpoint-detour-unsupported",
+        ),
+        (
+            serde_json::json!({"type":"openconnect","server":"vpn.example.com"}),
+            true,
+            INVALID_REASON_DETOUR_CASCADE,
+        ),
+    ] {
+        let mut node = custom_node("vpn", raw, true);
+        node.detour = Some("upstream-id".into());
+        let mut config = UserConfig {
+            servers: vec![node, ss_server("upstream-id", "Upstream")],
+            selected_server_id: Some("__direct__".into()),
+            app_rules: vec![crate::user_config::AppRule {
+                app_id: "browser".into(),
+                action: RuleAction::Proxy,
+                enabled: false,
+                target_server_id: Some("vpn".into()),
+                target_auto_select: None,
+            }],
+            ..Default::default()
+        };
+        let make_deps = || {
+            let mut deps = deps_default();
+            if prune_upstream {
+                deps.gate_invalid_nodes
+                    .insert("upstream-id".into(), INVALID_REASON_DETOUR_CASCADE);
+            }
+            deps
+        };
+        let mut deps = make_deps();
+        let result = build_outbounds(&config, &mut deps).unwrap();
+        assert!(result.pending_endpoints.is_empty());
+        assert_eq!(deps.gate_invalid_nodes.get("vpn"), Some(&reason));
+        assert_eq!(config.servers[0].detour.as_deref(), Some("upstream-id"));
+
+        config.app_rules[0].enabled = true;
+        let error = build_outbounds(&config, &mut make_deps()).unwrap_err();
+        assert!(error.contains("INVALID_ROUTE_TARGET"), "{error}");
+
+        config.app_rules[0].enabled = false;
+        config.selected_server_id = Some("vpn".into());
+        assert!(build_outbounds(&config, &mut make_deps()).is_err());
+    }
+}
+
 /// 🔴 **变异锁：与已建模字段类型冲突不得再让节点静默消失**。
 ///
 /// `address` 在 `Endpoint` 里是 `Option<Vec<String>>`，这里给字符串 —— 修复前
