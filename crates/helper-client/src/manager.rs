@@ -30,7 +30,7 @@ use crate::client::HelperClient;
 use crate::client::{ClientError, Connector};
 use crate::token;
 use polaris_helper_proto::response::{Pong, ResponseKind};
-use polaris_helper_proto::{Platform, Request, Response};
+use polaris_helper_proto::{Error, ErrorCode, Platform, Request, Response};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -380,12 +380,16 @@ impl HelperManager {
         // Build id remains diagnostic; App overlays its own core-status id proof.
         let upgradeable = proto_version < expected_proto;
         let unauthorized = if self.platform == Platform::Linux {
-            // Linux Ping runs before the UID check. Status proves authorization
-            // on the actual endpoint, including when a private socket fell back to shared.
-            !matches!(
-                client.send(&Request::Status),
-                Ok(Response::Ok(ResponseKind::Status(_)))
-            )
+            // Ping precedes the UID check. A managed birth rejects legacy status,
+            // so only fall back when the helper doesn't know status-birth-safe.
+            match client.send(&Request::LinuxStatusBirth) {
+                Ok(Response::Ok(ResponseKind::LinuxBirthStatus(_))) => false,
+                Ok(Response::Err(error)) if error == Error::new(ErrorCode::Unknown) => !matches!(
+                    client.send(&Request::Status),
+                    Ok(Response::Ok(ResponseKind::Status(_)))
+                ),
+                _ => true,
+            }
         } else {
             // Older token-based helpers can still serve commands on the shared endpoint.
             client.on_shared_endpoint()

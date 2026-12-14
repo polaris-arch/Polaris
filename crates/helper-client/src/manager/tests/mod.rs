@@ -389,8 +389,15 @@ fn linux_readiness_uses_authorized_status_without_a_local_token() {
     let dir = tempfile::tempdir().unwrap();
     let manager = HelperManager::new(Platform::Linux, dir.path().join("token"), Box::new(sysops));
     for (shared, reply, ready) in [
-        (false, "OK running 4000\n", true),
-        (true, "OK stopped\n", true),
+        (
+            false,
+            "OK birth-status running 4000 00112233445566778899aabbccddeeff\n",
+            true,
+        ),
+        (true, "OK birth-status empty\n", true),
+        (false, "ERR unknown\n", true),
+        (false, "ERR unknown birth-custody-unidentified\n", false),
+        (true, "ERR slot-owned-by-other-user\n", false),
         (true, "ERR auth shared-endpoint\n", false),
         (true, "ERR unauthorized\n", false),
         (false, "ERR unauthorized\n", false),
@@ -401,6 +408,8 @@ fn linux_readiness_uses_authorized_status_without_a_local_token() {
                 streams: Arc::new(Mutex::new(vec![
                     MockStream::with_response(current_pong_wire()),
                     MockStream::with_response(reply.as_bytes().to_vec()),
+                    // Only a helper that does not know status-birth-safe may use legacy status.
+                    MockStream::with_response(b"OK stopped\n".to_vec()),
                 ])),
             },
             shared,
@@ -2237,7 +2246,9 @@ fn unix_status_reports_protocol_order_without_rejecting_compatible_helpers() {
             format!("OK pong uid=0 v{version} build=retained-helper\n").into_bytes(),
         )];
         if platform == Platform::Linux {
-            streams.push(MockStream::with_response(b"OK stopped\n".to_vec()));
+            streams.push(MockStream::with_response(
+                b"OK birth-status empty\n".to_vec(),
+            ));
         }
         let connector = MockConnector {
             streams: Arc::new(Mutex::new(streams)),
