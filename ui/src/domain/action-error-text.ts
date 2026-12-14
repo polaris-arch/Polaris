@@ -81,12 +81,20 @@ export function builtinRuleRepairErrorText(error: unknown, t: Translate): string
   return t('resources.resetBuiltinFailed');
 }
 
+export function tunRollbackKey(reasons?: PendingApplyResult['reasons']): string | undefined {
+  const reset = reasons?.some(r => r.path === 'inbounds' && r.code === 'TUN_SESSIONS_RESET');
+  if (reasons?.some(r => r.path === 'inbounds' && r.code === 'TUN_RESTORATION_INCOMPLETE')) {
+    return reset ? 'home.pendingTunRestoreAndReset' : 'home.pendingTunRestore';
+  }
+  return reset ? 'home.pendingTunReset' : undefined;
+}
+
 export function runtimeApplyRejectionReasonKey(reasons?: PendingApplyResult['reasons']): string | undefined {
   if (reasons?.some(reason => reason.code === 'androidTailscaleAdmissionQuarantined' && reason.path === 'endpoints.tailscale')) return 'home.pendingAndroidTailscaleReconnect';
   if (reasons?.some(reason => reason.code === 'VISION_TRANSPORT_UNSUPPORTED' && reason.path === 'outbounds.vision.transport')) return 'nodes.invalidVisionTransport';
   if (reasons?.some(reason => reason.code === 'LAN_GATEWAY_FORWARDING_UNCONFIRMED'
     && reason.path === 'inbounds.tun.gateway.forwarding')) return 'errors.lanGatewayForwardingUnconfirmed';
-  return undefined;
+  return tunRollbackKey(reasons);
 }
 
 const CONFIG_REJECTED_FIELD = new Map([

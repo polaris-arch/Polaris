@@ -1,4 +1,5 @@
 import type { PendingApplyResult } from '@/contracts/types';
+import { tunRollbackKey } from '@/domain/action-error-text';
 
 /** Shared decision data; platform-specific shells own presentation and dismissal. */
 export interface RestartPrompt {
@@ -9,7 +10,10 @@ export interface RestartPrompt {
 /** Render only trusted translations; never show arbitrary kernel messages or path values. */
 export function restartReasonKeys(reasons: PendingApplyResult['reasons']): string[] {
   const keys = new Set<string>();
-  for (const reason of (reasons ?? []).slice(0, 32)) {
+  const visible = (reasons ?? []).slice(0, 32);
+  const rollback = tunRollbackKey(visible);
+  if (rollback) keys.add(rollback);
+  for (const reason of visible) {
     if (reason.code === 'regenerationOwnerRequiresRestart') {
       keys.add('home.restartApplyPersistenceOwner');
       continue;

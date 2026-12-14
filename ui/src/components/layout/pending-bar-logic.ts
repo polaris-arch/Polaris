@@ -1,5 +1,5 @@
 import type { NativeRetirementDebt, PendingApplyResult, PendingNodeChanges, ProxyLifecycleEvent, ServerConfig } from '@/contracts/types';
-import { runtimeApplyRejectionReasonKey } from '@/domain/action-error-text';
+import { runtimeApplyRejectionReasonKey, tunRollbackKey } from '@/domain/action-error-text';
 import { nativeRetirementDebts, mergeNativeRetirementDebts, nativeRetirementEndGeneration } from '@/domain/native-retirement';
 import { STAGED_SETTING_LABELS } from '@/components/screens/settings/settings-logic';
 import type { TFunction } from 'i18next';
@@ -216,7 +216,7 @@ export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: P
       }
       return { phase: 'failed', toast: { kind: 'error', key:
         reasons?.some(reason => reason.code === 'CORE_BUNDLE_MISMATCH' && reason.path === 'runtime.protocol')
-          ? 'errors.coreBundleMismatch' : 'home.pendingHotUnconfirmed' } };
+          ? 'errors.coreBundleMismatch' : tunRollbackKey(reasons) ?? 'home.pendingHotUnconfirmed' } };
     case 'skipped':
       return { phase: 'idle', toast: null };
     default:

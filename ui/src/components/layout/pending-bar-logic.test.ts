@@ -624,6 +624,15 @@ it('localizes an unconfirmed LAN gateway prerequisite only at the exact gateway 
 });
 
 
+it('distinguishes interrupted TUN sessions from unconfirmed restoration', () => {
+  const reset = { code: 'TUN_SESSIONS_RESET', path: 'inbounds' };
+  const restore = { code: 'TUN_RESTORATION_INCOMPLETE', path: 'inbounds' };
+  expect(applyOutcome('rejected', [reset]).toast?.key).toBe('home.pendingTunReset');
+  expect(applyOutcome('unconfirmed', [restore]).toast?.key).toBe('home.pendingTunRestore');
+  expect(applyOutcome('unconfirmed', [reset, restore]).toast?.key).toBe('home.pendingTunRestoreAndReset');
+  expect(applyOutcome('rejected', [{ ...reset, path: 'other' }]).toast?.key).toBe('home.pendingHotRejected');
+});
+
 it('Vision rejection explains the exact trusted compatibility reason', () => {
   expect(runtimeApplyRejectedKey([{code: 'VISION_TRANSPORT_UNSUPPORTED', path: 'outbounds.vision.transport'}])).toBe('nodes.invalidVisionTransport');
   expect(runtimeApplyRejectedKey([{code: 'VISION_TRANSPORT_UNSUPPORTED', path: 'private.raw'}])).toBe('home.pendingHotRejected');

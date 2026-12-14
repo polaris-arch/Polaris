@@ -3552,6 +3552,11 @@ async fn assert_aborting_apply_settles(source: ExitSelectionSource, expected_rou
         code: "PREPARATION_FAILED".into(),
         ..Default::default()
     });
+    operation.errors.push(daemon::RuntimePlanError {
+        code: "TUN_SESSIONS_RESET".into(),
+        effective_path: "inbounds".into(),
+        ..Default::default()
+    });
     *rpc.status.lock().unwrap() = native_retirement_status(operation.clone());
     let writer = rt.config.hold_write_lock_for_test();
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -3571,12 +3576,14 @@ async fn assert_aborting_apply_settles(source: ExitSelectionSource, expected_rou
     drop(writer);
     assert_eq!(rpc.mutations.load(Ordering::SeqCst), 0);
     assert!(rt.runtime_config_apply.lock().unwrap().pending.is_none());
-    assert_eq!(
-        rt.runtime_apply_status(pending.plan.transaction_id.clone())
-            .await
-            .status,
-        "rejected"
-    );
+    let settled = rt
+        .runtime_apply_status(pending.plan.transaction_id.clone())
+        .await;
+    assert_eq!(settled.status, "rejected");
+    assert!(settled
+        .reasons
+        .iter()
+        .any(|reason| { reason.code == "TUN_SESSIONS_RESET" && reason.path == "inbounds" }));
     assert_eq!(errors.lock().unwrap().len(), 1);
     assert_eq!(
         errors.lock().unwrap()[0],
@@ -3606,12 +3613,11 @@ async fn assert_aborting_apply_settles(source: ExitSelectionSource, expected_rou
     newer_graph.active.as_mut().unwrap().applied_revision += 1;
     *rpc.status.lock().unwrap() = newer_graph;
     rt.runtime_config_apply.lock().unwrap().pending = Some(pending.clone());
-    assert_eq!(
-        rt.runtime_apply_status(pending.plan.transaction_id.clone())
-            .await
-            .status,
-        "rejected"
-    );
+    let stale = rt
+        .runtime_apply_status(pending.plan.transaction_id.clone())
+        .await;
+    assert_eq!(stale.status, "rejected");
+    assert!(!stale.reasons.iter().any(|r| r.code == "TUN_SESSIONS_RESET"));
     assert_eq!(errors.lock().unwrap().len(), 1);
     *rpc.status.lock().unwrap() = native_retirement_status(operation);
 
@@ -4248,6 +4254,11 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
     abort.active = abort.before.clone();
     abort.control_revision = pending.plan.expected_control_revision;
     abort.state = daemon::RuntimeOperationState::AbortingUnapplied as i32;
+    abort.errors.push(daemon::RuntimePlanError {
+        code: "TUN_SESSIONS_RESET".into(),
+        effective_path: "inbounds".into(),
+        ..Default::default()
+    });
     *rpc.status.lock().unwrap() = native_retirement_status(abort.clone());
     let before_deadline = Instant::now() + Duration::from_secs(60);
     assert_eq!(
@@ -4261,13 +4272,26 @@ async fn unknown_receipt_needs_expiry_or_exact_unapplied_rejection() {
         .runtime_apply_status_inner(id.clone(), Some((owner, expired)))
         .await;
     assert_eq!(restart.reasons[0].code, "ABORTING_UNAPPLIED");
+    assert_eq!(restart.reasons[1].code, "TUN_SESSIONS_RESET");
     rt.cancel_runtime_restart_choice(&restart.restart_confirmation.unwrap());
     abort.state = daemon::RuntimeOperationState::AbortedDegraded as i32;
+    abort.errors.push(daemon::RuntimePlanError {
+        code: "TUN_RESTORATION_INCOMPLETE".into(),
+        effective_path: "inbounds".into(),
+        ..Default::default()
+    });
     *rpc.status.lock().unwrap() = native_retirement_status(abort);
     let restart = rt
         .runtime_apply_status_inner(id.clone(), Some((owner, before_deadline)))
         .await;
-    assert_eq!(restart.reasons[0].code, "ABORTED_DEGRADED");
+    assert_eq!(
+        restart.reasons.iter().map(|r| r.code).collect::<Vec<_>>(),
+        [
+            "ABORTED_DEGRADED",
+            "TUN_RESTORATION_INCOMPLETE",
+            "TUN_SESSIONS_RESET"
+        ]
+    );
     rt.cancel_runtime_restart_choice(&restart.restart_confirmation.unwrap());
     rt.config.save_full(&pending.desired).unwrap();
     assert_eq!(

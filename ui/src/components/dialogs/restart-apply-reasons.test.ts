@@ -56,7 +56,7 @@ describe('safe restart reasons and locale parity', () => {
       'restartApplyUnsupportedCore', 'restartApplyTun', 'restartApplyListener', 'restartApplyNamespace', 'restartApplyServices',
       'restartApplyCache', 'restartApplyDnsAutoSource', 'restartApplyHostEffects', 'restartApplyStructural', 'pendingHotDurabilityPending',
       'pendingHotConflict', 'pendingHotRejected', 'pendingSavedApplyRejected', 'pendingApplyPreparationFailed',
-      'pendingTailnetRouteLimit', 'pendingHotUnconfirmed'];
+      'pendingTailnetRouteLimit', 'pendingHotUnconfirmed', 'pendingTunReset', 'pendingTunRestore', 'pendingTunRestoreAndReset'];
     for (const locale of locales) {
       const home = JSON.parse(readFileSync(new URL(`../../i18n/locales/${locale}.json`, import.meta.url), 'utf8')).home;
       for (const key of keys) expect(typeof home[key], `${locale}:${key}`).toBe('string');

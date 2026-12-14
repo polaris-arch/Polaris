@@ -7,7 +7,7 @@ import { dispatchSavedApply, useStagedConfigStore, type SavedRuntimeApply } from
 import { toast } from '@/lib/error-handler';
 import { savedEditNotice } from '@/lib/staged-config';
 import type { PendingApplyResult } from '@/contracts/types';
-import { configRejectionText } from '@/domain/action-error-text';
+import { configRejectionText, tunRollbackKey } from '@/domain/action-error-text';
 import type { ProxyErrorTranslate } from '@/domain/proxy-error-text';
 import {
   applyOutcome, applyReceiptState, hasPendingWork, hostEffectsAccepted, mergeNativeRetirements, nativeRetirementDebts, preserveNativeRetirements, runtimeApplyRejectedKey, runtimeApplyConflictKey, runtimePersistenceRecoveryEnded,
@@ -255,6 +255,8 @@ export function useRuntimeApplyReconciliation(
       const bound = owner.selectionIntentGeneration === undefined && originalOwner && state.coreRecovery
         ? { ...state, coreRecovery: { ...state.coreRecovery, selectionIntentGeneration: result.selectionIntentGeneration } } : state;
       const next = applyReceiptState(bound, observed);
+      const rollback = observed.status === 'unconfirmed' && tunRollbackKey(observed.reasons);
+      if (rollback) return { ...next, phase: 'failed', reason: t.current(rollback) };
       if (observed.status === 'nativeCleanupUnknown' && !next.nativeRetirements?.length) {
         return { ...next, phase: 'failed', reason: t.current('home.pendingHotUnconfirmed'), reconciling: false };
       }

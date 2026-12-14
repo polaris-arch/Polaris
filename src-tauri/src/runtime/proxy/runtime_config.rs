@@ -1554,6 +1554,20 @@ impl RuntimeApplyResult {
         result
     }
 
+    fn record_tun_rollback(&mut self, errors: &[daemon::RuntimePlanError]) {
+        for code in ["TUN_RESTORATION_INCOMPLETE", "TUN_SESSIONS_RESET"] {
+            if errors
+                .iter()
+                .any(|error| error.code == code && error.effective_path == "inbounds")
+            {
+                self.reasons.push(RuntimeApplyReason {
+                    code,
+                    path: "inbounds".into(),
+                });
+            }
+        }
+    }
+
     fn restart_required(code: &'static str, mut paths: Vec<String>) -> Self {
         log::info!("runtime restart required: code={code} paths={paths:?}");
         if paths.is_empty() {
@@ -7264,7 +7278,10 @@ impl ProxyRuntime {
                                     result.reasons.retain(|reason| {
                                         !matches!(
                                             reason.code,
-                                            "ABORTING_UNAPPLIED" | "ABORTED_DEGRADED"
+                                            "ABORTING_UNAPPLIED"
+                                                | "ABORTED_DEGRADED"
+                                                | "TUN_RESTORATION_INCOMPLETE"
+                                                | "TUN_SESSIONS_RESET"
                                         )
                                     });
                                 }
@@ -7900,6 +7917,9 @@ impl ProxyRuntime {
                         path: "runtime.prepare".into(),
                     }),
                 );
+                if operation.state == daemon::RuntimeOperationState::AbortedUnapplied as i32 {
+                    result.record_tun_rollback(&operation.errors);
+                }
                 if matches!(
                     pending.rejection_feedback,
                     RuntimeApplyRejectionFeedback::SelectedExit(_)
@@ -7921,6 +7941,7 @@ impl ProxyRuntime {
                         code: state.as_str_name(),
                         path: "runtime.apply".into(),
                     });
+                    result.record_tun_rollback(&operation.errors);
                 }
             }
             return result;
@@ -9352,6 +9373,9 @@ impl ProxyRuntime {
                     admitted.intent,
                     Some(admitted.revision),
                 );
+                if restart.status == "restartRequired" {
+                    restart.reasons = result.reasons;
+                }
                 restart.tailscale_replay = pending.tailscale_replay;
                 return restart;
             }
