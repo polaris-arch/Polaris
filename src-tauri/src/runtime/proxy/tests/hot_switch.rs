@@ -1609,7 +1609,14 @@ async fn explicit_selection_requires_runtime_readback_and_keeps_staged_d_out_of_
 
 #[tokio::test]
 async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
-    for case in ["off", "readback-fail", "response-lost", "confirmed"] {
+    for case in [
+        "off",
+        "readback-fail",
+        "response-lost",
+        "confirmed",
+        "legacy",
+        "snapshot-fail",
+    ] {
         let (rt, _dir) = test_runtime();
         let mut running = two_node_config(7891, "node-a");
         running["interruptConnectionsOnSwitch"] = serde_json::json!(case != "off");
@@ -1622,6 +1629,8 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
         let sink = Arc::new(TestPutSink::default());
         sink.selection_response_lost
             .store(case == "response-lost", Ordering::SeqCst);
+        sink.legacy_selector_snapshot
+            .store(case == "legacy", Ordering::SeqCst);
         *rt.management_api_stub.lock().unwrap() = Some(Arc::clone(&sink));
         let connection = |id: &str, chains: &[&str]| polaris_switch_engine::ConnectionSnapshot {
             id: id.into(),
@@ -1629,17 +1638,21 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
             closed_at: 0,
         };
         *sink.connections.lock().unwrap() = vec![
+            connection("retired", &["Node A", PROXY_SELECTOR_TAG]),
             connection("old", &["Node A", PROXY_SELECTOR_TAG]),
             connection("other", &["Node C", PROXY_SELECTOR_TAG]),
         ];
         let at_put = Arc::clone(&sink);
         *sink.on_put.lock().unwrap() = Some(Box::new(move || {
-            // Opened on the old member after the pre-PUT capture: the close re-read takes it.
-            at_put
-                .connections
-                .lock()
-                .unwrap()
-                .push(connection("after-put", &["Node A", PROXY_SELECTOR_TAG]));
+            if case == "snapshot-fail" {
+                *at_put.connection_snapshot_error.lock().unwrap() =
+                    Some(polaris_switch_engine::ManagementError::SnapshotTimeout);
+            }
+            *at_put.connections.lock().unwrap() = vec![
+                connection("old", &["Node B", PROXY_SELECTOR_TAG]),
+                connection("after-put", &["Node A", PROXY_SELECTOR_TAG]),
+                connection("new", &["Node B", PROXY_SELECTOR_TAG]),
+            ];
         }));
         let readback = if case == "readback-fail" {
             "Node A"
@@ -1660,10 +1673,11 @@ async fn manual_hot_switch_closes_captured_connections_only_after_readback() {
             .await
             .unwrap();
 
-        let expected: Vec<String> = if case == "confirmed" {
-            vec!["old".into(), "after-put".into()]
-        } else {
-            Vec::new()
+        let expected = match case {
+            "confirmed" => vec!["old", "after-put"],
+            "legacy" => vec!["retired", "old", "after-put"],
+            "snapshot-fail" => vec!["retired", "old"],
+            _ => Vec::new(),
         };
         assert_eq!(*sink.closed_ids.lock().unwrap(), expected, "{case}");
         let expected = match case {

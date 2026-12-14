@@ -70,11 +70,11 @@ pub trait ManagementApi: Send + Sync {
     /// 宁可漏关不泄漏订阅）。返回当前全量连接快照（含已关闭的死连接历史环，由本层过滤）。
     async fn first_connection_snapshot(&self) -> Result<Vec<ConnectionSnapshot>, ManagementError>;
 
-    /// Read the IDs and outbound chains used by the selector disconnect policy.
+    /// Returns the selector snapshot and whether absent IDs are known to be retired.
     async fn selector_connection_snapshot(
         &self,
-    ) -> Result<Vec<ConnectionSnapshot>, ManagementError> {
-        self.first_connection_snapshot().await
+    ) -> Result<(Vec<ConnectionSnapshot>, bool), ManagementError> {
+        Ok((self.first_connection_snapshot().await?, false))
     }
 }
 
@@ -204,7 +204,7 @@ impl SwitchExecutor {
         }
         // 连接首帧（3s 兜底超时由 trait 实现负责）。超时 / 失败 → 显式错误结果（跳过断连，不阻断热切）。
         let snapshot = match api.selector_connection_snapshot().await {
-            Ok(s) => s,
+            Ok((entries, _)) => entries,
             Err(error) => {
                 return PrecisionDisconnectOutcome {
                     snapshot_error: Some(error.to_string()),

@@ -569,9 +569,11 @@ impl SingBoxApiClient {
     }
 
     /// Read the active connection IDs and chains used by selector disconnects.
+    /// Only the dedicated RPC confirms completeness. A legacy reset can supply
+    /// candidates, but cannot prove that a previously observed ID has gone away.
     pub async fn live_connection_snapshot(
         &self,
-    ) -> Result<Vec<daemon::ConnectionSnapshotEntry>, ClientError> {
+    ) -> Result<(Vec<daemon::ConnectionSnapshotEntry>, bool), ClientError> {
         self.within_snapshot_deadline(async {
             let mut client = self
                 .client()
@@ -591,7 +593,7 @@ impl SingBoxApiClient {
             let (mut stream, mut next) = match open.await {
                 Ok(opened) => opened,
                 Err(status) if status.code() == tonic::Code::Unimplemented => {
-                    return Ok(self
+                    let entries = self
                         .first_connection_reset()
                         .await?
                         .into_iter()
@@ -602,7 +604,8 @@ impl SingBoxApiClient {
                             id: conn.id,
                             chain_list: conn.chain_list,
                         })
-                        .collect());
+                        .collect();
+                    return Ok((entries, false));
                 }
                 Err(status) => return Err(status.into()),
             };
@@ -612,7 +615,7 @@ impl SingBoxApiClient {
             while let Some(chunk) = next {
                 if chunk.complete {
                     if chunk.entries.is_empty() && stream.message().await?.is_none() {
-                        return Ok(entries);
+                        return Ok((entries, true));
                     }
                     return Err(tonic::Status::data_loss("invalid snapshot completion").into());
                 }

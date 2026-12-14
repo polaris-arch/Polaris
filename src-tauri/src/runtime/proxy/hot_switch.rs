@@ -308,6 +308,7 @@ pub(crate) struct TestPutSink {
     pub(super) closed_ids: Mutex<Vec<String>>,
     pub(super) on_close: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub(super) connection_snapshot_calls: AtomicU32,
+    pub(super) legacy_selector_snapshot: AtomicBool,
     pub(super) connection_snapshot_error: Mutex<Option<ManagementError>>,
     pub(super) fail_at: Mutex<BTreeSet<usize>>,
     /// 在 PUT 边界制造新用户意图或 stop 世代跃迁，验证旧回执不会提交/起核。
@@ -359,7 +360,7 @@ impl ManagementApi for GenerationManagementApi<'_> {
 
     async fn selector_connection_snapshot(
         &self,
-    ) -> Result<Vec<ConnectionSnapshot>, ManagementError> {
+    ) -> Result<(Vec<ConnectionSnapshot>, bool), ManagementError> {
         self.current_api()?.selector_connection_snapshot().await
     }
 }
@@ -385,7 +386,7 @@ impl PendingLogicalExitDisconnect {
                 PrecisionDisconnectOutcome::default()
             } else {
                 match api.selector_connection_snapshot().await {
-                    Ok(snapshot) => {
+                    Ok((snapshot, _)) => {
                         late_puts = plan.puts.clone();
                         select_connections_to_close(&snapshot, &pairs)
                     }
@@ -408,22 +409,33 @@ impl PendingLogicalExitDisconnect {
         // that lacks the new member was opened on the old member after the capture.
         if !self.late_puts.is_empty() {
             match api.selector_connection_snapshot().await {
-                Ok(snapshot) => {
-                    let late: Vec<String> = snapshot
-                        .into_iter()
-                        .filter(|c| {
-                            c.closed_at == 0
-                                && !outcome.selected_ids.contains(&c.id)
-                                && self.late_puts.iter().any(|p| {
-                                    p.old_member_tag.as_ref().is_some_and(|old| {
-                                        c.chains.contains(&p.selector_tag)
-                                            && c.chains.contains(old)
-                                            && !c.chains.contains(&p.member_tag)
-                                    })
-                                })
-                        })
-                        .map(|c| c.id)
-                        .collect();
+                Ok((snapshot, complete)) => {
+                    // A native interrupt may already have removed captured IDs.
+                    // Keep survivors by ID even if their displayed chain changed.
+                    let captured: BTreeSet<_> = outcome.selected_ids.iter().collect();
+                    let mut live = BTreeSet::new();
+                    let mut late = Vec::new();
+                    for c in snapshot {
+                        if c.closed_at != 0 {
+                            continue;
+                        }
+                        if captured.contains(&c.id) {
+                            if complete {
+                                live.insert(c.id);
+                            }
+                        } else if self.late_puts.iter().any(|p| {
+                            p.old_member_tag.as_ref().is_some_and(|old| {
+                                c.chains.contains(&p.selector_tag)
+                                    && c.chains.contains(old)
+                                    && !c.chains.contains(&p.member_tag)
+                            })
+                        }) {
+                            late.push(c.id);
+                        }
+                    }
+                    if complete {
+                        outcome.selected_ids.retain(|id| live.contains(id));
+                    }
                     outcome.selected_ids.extend(late);
                 }
                 Err(error) => outcome.snapshot_error = Some(error.to_string()),
@@ -553,6 +565,15 @@ impl ManagementApi for TestPutSink {
             return Err(error);
         }
         Ok(self.connections.lock().unwrap().clone())
+    }
+
+    async fn selector_connection_snapshot(
+        &self,
+    ) -> Result<(Vec<ConnectionSnapshot>, bool), ManagementError> {
+        Ok((
+            self.first_connection_snapshot().await?,
+            !self.legacy_selector_snapshot.load(Ordering::SeqCst),
+        ))
     }
 }
 

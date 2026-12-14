@@ -336,7 +336,7 @@ impl ManagementApi for GrpcManagementApi {
         &'a self,
     ) -> Pin<
         Box<
-            dyn Future<Output = Result<Vec<ConnectionSnapshot>, ManagementError>>
+            dyn Future<Output = Result<(Vec<ConnectionSnapshot>, bool), ManagementError>>
                 + Send
                 + 'async_trait,
         >,
@@ -346,19 +346,20 @@ impl ManagementApi for GrpcManagementApi {
         Self: 'async_trait,
     {
         Box::pin(async move {
-            let conns = self
+            let (conns, complete) = self
                 .client()?
                 .live_connection_snapshot()
                 .await
                 .map_err(map_err)?;
-            Ok(conns
+            let entries = conns
                 .into_iter()
                 .map(|c| ConnectionSnapshot {
                     id: c.id,
                     chains: c.chain_list,
                     closed_at: 0,
                 })
-                .collect())
+                .collect();
+            Ok((entries, complete))
         })
     }
 }

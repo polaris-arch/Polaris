@@ -2238,10 +2238,11 @@ async fn connection_events_at_decodes_a_first_frame_beyond_the_default_limit() {
         .await
         .expect("bounded large snapshot");
     assert_eq!(snapshot.len(), 6000);
-    let live = client
+    let (live, complete) = client
         .live_connection_snapshot()
         .await
         .expect("legacy fallback must handle the same bounded frame");
+    assert!(!complete);
     assert_eq!(live.len(), 6000);
 
     let mut framed = client.open_connection_event_frames(1).await.unwrap();
@@ -2322,7 +2323,8 @@ async fn live_connection_snapshot_only_returns_complete_authenticated_data() {
     };
     *state.connection_snapshot.lock().unwrap() =
         Some(vec![Ok(frame("1")), Ok(frame("2")), Ok(complete.clone())]);
-    let entries = client.live_connection_snapshot().await.unwrap();
+    let (entries, verified) = client.live_connection_snapshot().await.unwrap();
+    assert!(verified);
     assert_eq!(
         entries,
         [frame("1").entries[0].clone(), frame("2").entries[0].clone()]
@@ -2351,7 +2353,8 @@ async fn live_connection_snapshot_only_returns_complete_authenticated_data() {
 
     *state.connection_snapshot.lock().unwrap() =
         Some(vec![Err(Status::unimplemented("unknown RPC in trailers"))]);
-    let legacy = client.live_connection_snapshot().await.unwrap();
+    let (legacy, verified) = client.live_connection_snapshot().await.unwrap();
+    assert!(!verified);
     assert_eq!(legacy.len(), 1);
     assert_eq!(legacy[0].id, "conn-1");
     assert_eq!(state.connection_calls.load(Ordering::Relaxed), 1);
