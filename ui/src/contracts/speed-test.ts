@@ -176,7 +176,7 @@ export function isSpeedTestCountProgress(event: SpeedTestProgressPayload): event
   return 'tested' in event;
 }
 
-/** SERVER_SPEED_TEST invoke 返回（renderer 消费 §16.2/§16.3.3）：Record 化结果（null→-1）+ outcome + 波前缺席两列表。
+/** SERVER_SPEED_TEST invoke 返回（renderer 消费 §16.2/§16.3.3）：Record 化结果（null→-1）+ outcome + 按原因分组的跳过列表。
  *
  *  `notInPool` = 请求了但不在**运行核**测速池里的节点（订阅新增/改址后未重启核 ⇒ 出站 tag 尚不是
  *  `probe-selector-k` 成员）→ 本轮如实缺席，绝不伪造 -1。NodesScreen/HomeScreen 据此 toast「N 个节点
@@ -195,6 +195,12 @@ export interface SpeedTestInvokeResult {
   tsNotReady: string[];
   /** System endpoints cannot run in an unmanaged temporary core. */
   systemInterfaceBlocked?: string[];
+}
+
+export function speedTestSkippedCount(result: SpeedTestInvokeResult): number {
+  return new Set([
+    ...result.notInPool, ...result.tsNotReady, ...(result.dirty ?? []), ...(result.systemInterfaceBlocked ?? []),
+  ]).size;
 }
 
 /**

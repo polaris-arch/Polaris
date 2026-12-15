@@ -1,7 +1,7 @@
 import { measurementStartPermission, requiresMeasurementConsent } from './MeasurementStartNotice';
 import { create } from 'zustand';
 import { api } from '@/ipc';
-import { isSpeedTestCountProgress, type SpeedTestDonePayload, type SpeedTestInvokeResult, type SpeedTestMeasurementContext, type SpeedTestProgressPayload, type SpeedTestResultPayload } from '@/contracts/speed-test';
+import { isSpeedTestCountProgress, speedTestSkippedCount, type SpeedTestDonePayload, type SpeedTestInvokeResult, type SpeedTestMeasurementContext, type SpeedTestProgressPayload, type SpeedTestResultPayload } from '@/contracts/speed-test';
 import { useLatencyStore, subscribeLatencyEvents, refreshMeasurementLedger } from '@/store/use-latency-store';
 import { getEffectiveConfig, useAppStore } from '@/store/app-store';
 import { configuredExitId, iosMeasurementSession } from '@/domain/actual-exit';
@@ -126,7 +126,7 @@ export const useMobileSpeedTestStore = create<State>((set, get) => ({
     if (!task) return false;
     const results = receipt.results;
     const tested = Object.keys(results).length;
-    const skipped = new Set([...receipt.notInPool, ...receipt.tsNotReady, ...(receipt.dirty ?? [])]).size;
+    const skipped = speedTestSkippedCount(receipt);
     const requested = current.request.kind === 'current' ? 1 : current.request.ids.length;
     const eligible = Math.max(0, requested - skipped);
     set({ task: { ...task, phase: receipt.outcome, tested, total: task.total ?? eligible,

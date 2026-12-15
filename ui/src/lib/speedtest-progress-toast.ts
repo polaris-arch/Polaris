@@ -238,7 +238,7 @@ export function reduceSpeedTestIdle(state: SpeedTestToastState): {
 /**
  * 收到后端终态事件（**主路径**）：把在跑的 sticky 收成结论。
  *
- * - `!state.live` ⇒ 什么都不做。两种到达形态都在这一条里收敛：①正常跑完那一帧已由
+ * - 批量测速可能在首个进度事件前中断，仍需提供未测节点的重试入口。其余没有在跑的进度时跳过，①正常跑完那一帧已由
  *   [`reduceSpeedTestProgress`] 收口过（否则连弹两条「测速完成」）；②单节点 ⚡ 整轮静音
  *   （`total<=1` 从没起过 toast，此时弹任何东西都是凭空多一条）。
  * - `interrupted` ⇒ 中断文案 + 已完成数**取后端载荷**（`ev.tested/ev.total` 才是权威的
@@ -253,11 +253,12 @@ export function reduceSpeedTestDone(
   state: SpeedTestToastState,
   ev: SpeedTestDonePayload
 ): { next: SpeedTestToastState; intent: SpeedTestToastIntent | null } {
-  if (!state.live) return { next: state, intent: null };
+  const pending = ev.pending ?? [];
+  const resumable = ev.outcome === 'interrupted' && ev.total > 1 && pending.length > 0;
+  if (!state.live && !resumable) return { next: state, intent: null };
   const next = { live: false, tested: ev.tested, total: ev.total };
 
   if (ev.outcome === 'interrupted') {
-    const pending = ev.pending ?? [];
     const serverIds = ev.serverIds ?? [];
     const actions: Array<{ labelKey: string; serverIds: string[] }> = [];
     // 部分完成时「继续剩余」才与重测原范围不同；全未测时只留「重新测速」，避免重复动作。

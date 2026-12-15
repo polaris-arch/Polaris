@@ -51,7 +51,7 @@ export function speedTestErrorMessage(err: unknown, t: TFunction): string {
     case 'SPEEDTEST_TEMP_CORE_OVERSIZED':
       return t('nodes.speedTestTooManyNaive');
     case 'SPEEDTEST_ALL_DIRTY':
-      return t('nodes.speedTestBlockedStagedOnly');
+      return t('nodes.speedTestSkippedDirty');
     case 'SPEEDTEST_TS_NOT_READY':
       return t('nodes.speedTestBlockedTsCoreNotReady');
     case 'SPEEDTEST_IN_FLIGHT':
@@ -67,10 +67,10 @@ export function speedTestErrorMessage(err: unknown, t: TFunction): string {
 /**
  * 本波「请求了但没测」的节点 → 提示文案；全测到则返 null（不打扰）。
  *
- * 分别报告运行核测速池缺席、Tailscale 登录未就绪与系统接口限制，沿用后端分类。
+ * 分别报告运行核测速池缺席、配置未生效、Tailscale 登录未就绪与系统接口限制，沿用后端分类。
  */
 export function notInPoolMessage(
-  r: Pick<SpeedTestInvokeResult, 'notInPool' | 'tsNotReady' | 'systemInterfaceBlocked'>,
+  r: Pick<SpeedTestInvokeResult, 'notInPool' | 'dirty' | 'tsNotReady' | 'systemInterfaceBlocked'>,
   t: TFunction
 ): string | null {
   const parts: string[] = [];
@@ -83,6 +83,7 @@ export function notInPoolMessage(
       })
     );
   }
+  if (r?.dirty?.length) parts.push(t('nodes.speedTestSkippedDirty'));
   if (tsNotReady > 0) {
     parts.push(
       t('nodes.speedTestSkippedTsNotReady', {

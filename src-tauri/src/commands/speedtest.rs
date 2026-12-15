@@ -28,13 +28,11 @@
 //!
 //! # 「测不了」必须有出口信号（反伪造 + 反卡死）
 //!
-//! 前端 `NodesScreen` 设 `testing=true` 后靠 `event:speedTestProgress`（`tested>=total && total>0`）复位；成功信封 +
-//! 零事件 ⇒ 测速按钮**永久 disabled 到组件重挂载**。故「零可测」一律走**失败信封**（`success:false` + 结构化 code）让
-//! 前端 `ipc-client` throw、`NodesScreen` catch 复位 `testing`：
+//! 纯手动请求没有可测节点时返回带 code 的失败信封，调用端据此说明跳过原因：
 //! - 池路径请求节点全未入运行核池（新增未重启）→ [`CODE_NONE_IN_POOL`]；
 //! - 回退路径无活跃出口 / 活跃出口不在请求集 → [`CODE_NO_ACTIVE_EXIT`] / [`CODE_PROBE_POOL_UNWIRED`]。
 //!
-//! 可测节点经真实进度事件复位；code 让 UI 把「本层测不了」与「测了但失败」分开呈现。
+//! 混合请求则保留原生结果与待续测节点，并发终态。code 让 UI 把「本层测不了」与「测了但失败」分开呈现。
 //!
 //! # 诚实缺席（波前预筛：notInPool / tsNotReady）
 //!
@@ -1635,6 +1633,17 @@ impl Drop for SpeedTestGuard<'_> {
     }
 }
 
+/// The native leg runs first. Include it in each count frame as well as DONE,
+/// so completing the manual leg cannot announce a still-pending batch as done.
+fn add_native_counts(payload: &mut Value, (measured, total): (usize, usize)) {
+    if total == 0 {
+        return;
+    }
+    for (key, count) in [("tested", measured), ("ok", measured), ("total", total)] {
+        payload[key] = json!(payload[key].as_u64().unwrap_or(0) + count as u64);
+    }
+}
+
 /// 手动运行的事件出口：终态先扣在 `held` 里不发，其余事件照发。
 ///
 /// 终态要等单飞闸释放之后才发（见 [`release_then_emit`]），而闸的守卫在命令函数手里、不在腿里，
@@ -1642,11 +1651,15 @@ impl Drop for SpeedTestGuard<'_> {
 fn hold_terminal<'a>(
     app: &'a AppHandle,
     held: &'a mut Option<Value>,
+    native_counts: (usize, usize),
 ) -> impl FnMut(&str, Value) + Send + 'a {
-    move |event, payload| {
+    move |event, mut payload| {
         if event == EVENT_SPEED_TEST_DONE {
             *held = Some(payload);
         } else {
+            if event == EVENT_SPEED_TEST_PROGRESS {
+                add_native_counts(&mut payload, native_counts);
+            }
             let _ = app.emit(event, payload);
         }
     }
@@ -1659,6 +1672,92 @@ fn release_then_emit(guard: SpeedTestGuard<'_>, done: Option<Value>, emit: impl 
     if let Some(done) = done {
         emit(done);
     }
+}
+
+/// Join the native measurements with the manual leg's response and terminal event.
+/// A skipped manual leg has no terminal event of its own. Only native targets
+/// belong in the retry scope in that case.
+fn merge_native_round(
+    response: &mut ApiResponse<Value>,
+    done: &mut Option<Value>,
+    requested: &[String],
+    native_requested: &[String],
+    native_results: &BTreeMap<String, u32>,
+    native_pending: &[String],
+    cancelled: Option<InterruptReason>,
+) {
+    let Some(data) = response.data.as_mut() else {
+        return;
+    };
+    let manual_finished = done.is_some();
+    let payload = done.get_or_insert_with(|| {
+        let mut payload = json!({"runId": data["runId"], "outcome": "completed", "total": 0,
+                                 "tested": 0, "ok": 0, "pending": [], "serverIds": []});
+        if let Some(context) = data
+            .get("measurementContext")
+            .filter(|value| !value.is_null())
+        {
+            payload["measurementContext"] = context.clone();
+        }
+        payload
+    });
+    if !native_requested.is_empty() {
+        add_native_counts(payload, (native_results.len(), native_requested.len()));
+        let intended: BTreeSet<&str> = payload["serverIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .chain(native_requested.iter().map(String::as_str))
+            .collect();
+        let server_ids: Vec<_> = requested
+            .iter()
+            .filter(|id| intended.contains(id.as_str()))
+            .collect();
+        payload["serverIds"] = json!(server_ids);
+    }
+    if let Some(pending) = payload["pending"].as_array_mut() {
+        pending.extend(native_pending.iter().map(|id| json!(id)));
+    }
+    if let Some(results) = data["results"].as_object_mut() {
+        results.extend(
+            native_results
+                .iter()
+                .map(|(id, latency)| (id.clone(), json!(latency))),
+        );
+    }
+    data["nativePending"] = json!(native_pending);
+    if !native_pending.is_empty() || (!manual_finished && cancelled.is_some()) {
+        payload["outcome"] = json!("interrupted");
+        data["outcome"] = json!("interrupted");
+        if payload.get("reason").is_none() {
+            payload["reason"] = json!(cancelled.map_or("native_pending", |reason| reason.as_str()));
+        }
+    }
+}
+
+/// A prefilter omission is a whole-round error only when the request has no native leg.
+fn skipped_manual_response(
+    error: ApiResponse<Value>,
+    has_native_targets: bool,
+    run_id: &str,
+    context: Option<&Value>,
+    not_in_pool: &[String],
+    dirty: &[String],
+    ts_not_ready: &[String],
+) -> ApiResponse<Value> {
+    if !has_native_targets {
+        return error;
+    }
+    ApiResponse::ok(json!({
+        "runId": run_id,
+        "measurementContext": context,
+        "outcome": "completed",
+        "results": {},
+        "notInPool": not_in_pool,
+        "dirty": dirty,
+        "tsNotReady": ts_not_ready,
+    }))
 }
 
 /// Process-local monotonic identity, encoded as a decimal string to avoid JS integer precision loss.
@@ -2053,8 +2152,7 @@ fn partition_ts_not_ready(
 
 /// 波前预筛后**零可测**时的失败信封裁定（纯逻辑：`(文案, code)`）。
 ///
-/// 零可测必须走**失败信封**而非 `ok(空)`：前端 `NodesScreen` 靠进度事件复位 `testing` 灰态，零事件 +
-/// 成功信封 ⇒ 测速按钮永久 disabled（见模块文档「反伪造 + 反卡死」）。
+/// 纯手动请求用失败信封说明为什么无法测速（见模块文档「反伪造 + 反卡死」）。
 ///
 /// code 按**用户的下一步动作**分流，不按内部实现分：未入池 → [`CODE_NONE_IN_POOL`]（去重启内核）；
 /// 已编辑未生效 → [`CODE_ALL_DIRTY`]（去点「立即应用」）；TS 未就绪 → [`CODE_TS_NOT_READY`]（去登录那些
@@ -2102,7 +2200,7 @@ fn zero_testable_envelope(
             CODE_TS_NOT_READY,
         );
     }
-    // 退化态（请求集为空）：仍走失败信封（零进度事件 + 成功信封会把前端测速按钮永久卡灰）。
+    // 退化态（请求集为空）：仍走失败信封。
     (
         "请求的 0 个节点均未纳入运行核测速池（刷新订阅或重启核后纳入）".to_string(),
         CODE_NONE_IN_POOL,
@@ -2532,7 +2630,7 @@ async fn run_temp_core_speed_test(
                 }
             }
         },
-        &mut events.sink(hold_terminal(app, done)),
+        &mut events.sink(hold_terminal(app, done, (0, 0))),
     )
     .await;
 
@@ -2807,6 +2905,7 @@ pub async fn server_speed_test(
     } else {
         Box::pin(proxy.native_measure_requested(&native_requested, guard.cancel())).await
     };
+    let native_counts = (native_results.len(), native_requested.len());
     let native_pending: Vec<String> = native_requested
         .iter()
         .filter(|id| !native_results.contains_key(*id))
@@ -2817,26 +2916,27 @@ pub async fn server_speed_test(
         .filter(|id| !native_owned.contains(*id))
         .cloned()
         .collect::<Vec<_>>();
+    let finish_main = |guard: SpeedTestGuard<'_>, mut done, mut response| {
+        merge_native_round(
+            &mut response,
+            &mut done,
+            &requested_all,
+            &native_requested,
+            &native_results,
+            &native_pending,
+            guard.cancel().reason(),
+        );
+        release_then_emit(guard, done, emit_done);
+        Ok(response)
+    };
     if manual_requested.is_empty() {
-        let cancelled = guard.cancel().reason().is_some();
-        let outcome = if native_pending.is_empty() && !cancelled {
-            "completed"
-        } else {
-            "interrupted"
-        };
-        let mut payload = json!({"runId":run_id,"outcome":outcome,"pending":native_pending,"serverIds":requested_all,
-            "tested":native_results.len(),"ok":native_results.len(),"total":requested_all.len()});
-        if !native_pending.is_empty() || cancelled {
-            payload["reason"] = json!(guard
-                .cancel()
-                .reason()
-                .map_or("native_pending", |reason| reason.as_str()));
+        let mut data = json!({
+            "runId": run_id, "outcome": "completed", "results": {}, "notInPool": [], "tsNotReady": [],
+        });
+        if let Some(context) = context {
+            data["measurementContext"] = context;
         }
-        release_then_emit(guard, Some(payload), emit_done);
-        return Ok(ApiResponse::ok(
-            json!({"runId":run_id,"outcome":outcome,"results":native_results,
-            "nativePending":native_pending,"notInPool":[],"tsNotReady":[]}),
-        ));
+        return finish_main(guard, None, ApiResponse::ok(data));
     }
     let active = observed_exit
         .or_else(|| ticket.as_ref().and(status.actual_server_id.as_deref()))
@@ -2897,7 +2997,7 @@ pub async fn server_speed_test(
                 WatchedInbounds::ProbePool,
             )
         };
-        let mut response = run_pool_speed_test(
+        let response = run_pool_speed_test(
             &app,
             &proxy,
             &targets,
@@ -2907,52 +3007,19 @@ pub async fn server_speed_test(
             &prefilter,
             &run_id,
             ticket.as_ref(),
+            native_counts,
             context.as_ref(),
             guard.cancel(),
             &mut done,
             &open_readback,
         )
         .await;
-        if let Some(payload) = done.as_mut() {
-            payload["tested"] = json!(
-                payload.get("tested").and_then(Value::as_u64).unwrap_or(0)
-                    + native_results.len() as u64
-            );
-            payload["ok"] = json!(
-                payload.get("ok").and_then(Value::as_u64).unwrap_or(0)
-                    + native_results.len() as u64
-            );
-            payload["total"] = json!(requested_all.len());
-            payload["serverIds"] = json!(requested_all);
-            if let Some(pending) = payload.get_mut("pending").and_then(Value::as_array_mut) {
-                pending.extend(native_pending.iter().map(|id| json!(id)));
-            }
-            if !native_pending.is_empty() {
-                payload["outcome"] = json!("interrupted");
-                if payload.get("reason").is_none() {
-                    payload["reason"] = json!(guard
-                        .cancel()
-                        .reason()
-                        .map_or("native_pending", |reason| reason.as_str()));
-                }
-            }
-        }
-        if let Some(data) = response.data.as_mut() {
-            if let Some(results) = data.get_mut("results").and_then(Value::as_object_mut) {
-                for (id, latency) in &native_results {
-                    results.insert(id.clone(), json!(latency));
-                }
-            }
-            data["nativePending"] = json!(native_pending);
-            if !native_pending.is_empty() {
-                data["outcome"] = json!("interrupted");
-            }
-        }
-        release_then_emit(guard, done, emit_done);
-        return Ok(response);
+        return finish_main(guard, done, response);
     }
 
-    let fallback_requested = manual_requested.clone();
+    let active_ts_not_ready = tailscale_ids.contains(&active)
+        && !ts_node_ready(state.mesh().ts_status_event(&active).as_ref());
+    let fallback_requested = &manual_requested;
     let fallback_skip_request = SpeedTestRequest {
         origin: SpeedTestOrigin::Manual,
         targets: fallback_requested.clone(),
@@ -2963,11 +3030,9 @@ pub async fn server_speed_test(
     let fallback_omissions = fallback_requested
         .iter()
         .filter_map(|id| {
-            if *id != active {
+            if *id != active || has_no_real_exit(&active) {
                 Some((id.clone(), "notInPool"))
-            } else if tailscale_ids.contains(id)
-                && !ts_node_ready(state.mesh().ts_status_event(id).as_ref())
-            {
+            } else if active_ts_not_ready {
                 Some((id.clone(), "tsNotReady"))
             } else {
                 None
@@ -2991,45 +3056,55 @@ pub async fn server_speed_test(
         context.clone(),
     )
     .with_display_skipped(
-        &fallback_requested,
+        fallback_requested,
         &fallback_omissions,
         &crate::runtime::node_fingerprints::measurement_table_json(&config),
         proxy.network_epoch(),
     );
 
     // ── 回退：探测池未注入（端口分配失败/回滚）→ 仅当前活跃出口经 mixed 口可测 ──
-    // 零可测的两条腿一律走**失败信封**（非 ok(empty)）：前端据此 throw → catch 复位 testing，
-    // 且 code 让 UI 分得清「本层测不了」与「测了但失败」。详见模块文档「反伪造 + 反卡死」。
-    let (active, skipped) = match plan_speed_test(&active, Some(&manual_requested), &all) {
-        SpeedTestPlan::NoActiveExit => {
-            return Ok(ApiResponse::err_with_code(
-                "当前出口为直连 / 未选节点，主混合代理无真实出站可测",
-                CODE_NO_ACTIVE_EXIT,
-            ));
-        }
-        SpeedTestPlan::ActiveNotRequested { requested } => {
-            return Ok(ApiResponse::err_with_code(
-                format!(
-                    "测速探测池未就绪（端口分配失败已回退）；本层仅能测当前活跃出口，而它不在本次请求的 {requested} 个节点内"
-                ),
-                CODE_PROBE_POOL_UNWIRED,
-            ));
-        }
-        SpeedTestPlan::Measure { active, skipped } => (active, skipped),
-    };
-
-    // 波前预筛（回退腿版）：本腿唯一真测的就是活跃出口，故只需筛它一个。它若是**未登录就绪的 TS 节点**，
-    // 运行核已把默认路由让位到直连（`login_fallback`）⇒ 经混合口量到的是**直连** RTT，记进该节点名下就是
-    // 失真数值（比记 -1 更有害：用户会照着一个假的低延迟去选这个连不通的节点）。诚实缺席 → 失败信封。
-    // 其余请求节点的缺席原因是「本层无池」而非「TS 未就绪」，故仍如实归 notInPool，不在此处改判。
-    if tailscale_ids.contains(&active)
-        && !ts_node_ready(state.mesh().ts_status_event(&active).as_ref())
-    {
-        return Ok(ApiResponse::err_with_code(
+    let fallback = match plan_speed_test(&active, Some(&manual_requested), &all) {
+        SpeedTestPlan::NoActiveExit => Err(ApiResponse::err_with_code(
+            "当前出口为直连 / 未选节点，主混合代理无真实出站可测",
+            CODE_NO_ACTIVE_EXIT,
+        )),
+        SpeedTestPlan::ActiveNotRequested { requested } => Err(ApiResponse::err_with_code(
+            format!(
+                "测速探测池未就绪（端口分配失败已回退）；本层仅能测当前活跃出口，而它不在本次请求的 {requested} 个节点内"
+            ),
+            CODE_PROBE_POOL_UNWIRED,
+        )),
+        // 未就绪的 TS 出口已让位到直连，不能把直连延迟记给该节点。
+        SpeedTestPlan::Measure { .. } if active_ts_not_ready => Err(ApiResponse::err_with_code(
             "当前出口是尚未登录就绪的 Tailscale 节点（核已让位直连），测它量到的是直连而非该出口",
             CODE_TS_NOT_READY,
-        ));
-    }
+        )),
+        SpeedTestPlan::Measure { active, skipped } => Ok((active, skipped)),
+    };
+    let (active, skipped) = match fallback {
+        Ok(plan) => plan,
+        Err(error) => {
+            let (not_in_pool, ts_not_ready): (Vec<_>, Vec<_>) = fallback_omissions
+                .into_iter()
+                .partition(|(_, reason)| *reason == "notInPool");
+            let response = skipped_manual_response(
+                error,
+                !native_requested.is_empty(),
+                &run_id,
+                context.as_ref(),
+                &not_in_pool
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect::<Vec<_>>(),
+                &[],
+                &ts_not_ready
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect::<Vec<_>>(),
+            );
+            return finish_main(guard, done, response);
+        }
+    };
 
     // §15.11 让位（超代）基准：**回退腿同样须守**（此前本腿零 `superseded()` 覆盖，见
     // [`drive_fallback_measure`] 文档）。`gen0` 必须在 await **之前**捕获，判据与池路径共用 [`is_superseded`]。
@@ -3151,7 +3226,7 @@ pub async fn server_speed_test(
             .await
             .unwrap_or(BINDING_LOST.into())
         },
-        &mut events.sink(hold_terminal(&app, &mut done)),
+        &mut events.sink(hold_terminal(&app, &mut done, native_counts)),
         &SystemProbe {
             inbound: local_proxy.inbound,
             selected_tag: selected_tag.as_deref(),
@@ -3160,51 +3235,20 @@ pub async fn server_speed_test(
         },
     ))
     .await;
-    let mut combined_results = round_results_json(&results);
-    if let Some(results) = combined_results.as_object_mut() {
-        for (id, latency) in &native_results {
-            results.insert(id.clone(), json!(latency));
-        }
-    }
-    if let Some(payload) = done.as_mut() {
-        payload["tested"] = json!(
-            payload.get("tested").and_then(Value::as_u64).unwrap_or(0)
-                + native_results.len() as u64
-        );
-        payload["ok"] = json!(
-            payload.get("ok").and_then(Value::as_u64).unwrap_or(0) + native_results.len() as u64
-        );
-        payload["total"] = json!(requested_all.len());
-        payload["serverIds"] = json!(requested_all);
-        if let Some(pending) = payload.get_mut("pending").and_then(Value::as_array_mut) {
-            pending.extend(native_pending.iter().map(|id| json!(id)));
-        }
-        if !native_pending.is_empty() {
-            payload["outcome"] = json!("interrupted");
-            if payload.get("reason").is_none() {
-                payload["reason"] = json!(guard
-                    .cancel()
-                    .reason()
-                    .map_or("native_pending", |reason| reason.as_str()));
-            }
-        }
-    }
-    release_then_emit(guard, done, emit_done);
-
-    Ok(ApiResponse::ok(json!({
+    let response = ApiResponse::ok(json!({
         "runId": run_id,
         "measurementContext": context,
-        "results": combined_results,
-        "nativePending": native_pending,
+        "results": round_results_json(&results),
         // completed：本次入参已全部裁定（测的测了、缺席的进 notInPool）；interrupted：被核跃迁/崩溃打断，
         // 该节点**缺席**（前端据此保留旧值，见 contracts/speed-test.ts SpeedTestOutcome）。
-        "outcome": if native_pending.is_empty() { outcome } else { "interrupted" },
+        "outcome": outcome,
         // 请求了但本层测不了的节点（需探针池）→ 如实回报，UI 据此显「N 未纳入」而非假装测过。
         "notInPool": skipped,
         // 本腿走到这里 ⇒ 活跃出口已通过 TS 就绪预筛（未就绪已在上面早退），其余节点的缺席原因一律是
         // 「本层无池」（已进 notInPool）⇒ 本腿的 tsNotReady 恒空是**如实**，不是未接线。
         "tsNotReady": [],
-    })))
+    }));
+    finish_main(guard, done, response)
 }
 
 /// **回退腿的测量 + 让位收口**（测量 / 事件发射两个 I/O 面**全部注入** ⇒ 无 `AppHandle`、不碰宿主网络、可单测）。
@@ -3383,7 +3427,7 @@ impl SystemProbe<'_> {
 ///
 /// **诚实性**：两条波前缺席列表如实回报（不 select / 不 measure / 不 report、绝不伪造）；热切失败/超时的槽记
 /// -1（真实不可测，非缺席）；`total` = 波前预筛**后**的可测数（把缺席节点算进 total 等于谎报测过）。零可测 →
-/// 失败信封（[`zero_testable_envelope`] 分流 code，前端 catch 复位、防卡死）。
+/// 纯手动请求走失败信封（[`zero_testable_envelope`] 分流 code）；混合请求保留原生结果和手动缺席列表。
 ///
 /// **禁本机碰宿主网络**：真延迟走真核真出站 = 真机门；本函数的分波/分区/热切编排纯逻辑已由
 /// [`plan_waves`]/[`partition_pool`] 单测，真数值只在真机验。
@@ -3398,6 +3442,7 @@ async fn run_pool_speed_test(
     prefilter: &PoolPrefilter<'_>,
     run_id: &str,
     ticket: Option<&ReadyMainTicket>,
+    native_counts: (usize, usize),
     context: Option<&Value>,
     cancel: &SpeedTestCancel,
     done: &mut Option<Value>,
@@ -3447,8 +3492,7 @@ async fn run_pool_speed_test(
         proxy.network_epoch(),
     );
 
-    // 波前预筛后零可测（全未入池 / 全已编辑未生效 / 全 TS 未就绪 / 混合）→ 失败信封防前端卡死 +
-    // 缺席原因如实分流。
+    // 本腿零可测。纯手动请求仍按实际缺席原因返回原错误。
     if pool_testable.is_empty() {
         // 成因按 `ts_not_ready` 的**实际缺席集**取（不是整张 `ts_reasons`）——分区腿的优先级
         // 可能已经把某个 TS 节点归到 notInPool/dirty 去了，那种情况下再报它的 TS 成因是误导。
@@ -3457,7 +3501,15 @@ async fn run_pool_speed_test(
             .filter_map(|id| prefilter.ts_reasons.get(id).cloned())
             .collect();
         let (msg, code) = zero_testable_envelope(not_in_pool.len(), dirty.len(), &ts_reasons);
-        return ApiResponse::err_with_code(msg, code);
+        return skipped_manual_response(
+            ApiResponse::err_with_code(msg, code),
+            native_counts.1 != 0,
+            run_id,
+            context,
+            &not_in_pool,
+            &dirty,
+            &ts_not_ready,
+        );
     }
 
     // 零可测已在上面早退：到这里才建读回流。
@@ -3567,7 +3619,7 @@ async fn run_pool_speed_test(
                 .unwrap_or(BINDING_LOST.into())
             }
         },
-        &mut events.sink(hold_terminal(app, done)),
+        &mut events.sink(hold_terminal(app, done, native_counts)),
         targets.pool_ports.as_slice(),
         &mut trace,
         readback,
@@ -3590,9 +3642,7 @@ async fn run_pool_speed_test(
         //
         // **独立键、不并进 `notInPool`**（1:1 上游 `:688` 的 `continue` 不入 `runCtx.skipped`）：两者
         // 是不同的物理事实与不同的修法（未入池=重启纳入 / 已编辑未生效=应用更改），并进去等于后端谎报
-        // 「这些节点不在池里」。**已知残留**：渲染端 `notInPoolMessage` 目前只累加 `notInPool + tsNotReady`
-        // ⇒ 混合形态下 toast 少报 dirty 那几个（本批禁碰 `ui/`）。同一事实另有 Home「N 项待应用」操作条
-        // 承载，故非静默；接线渲染端计数是后续一行改动。
+        // 「这些节点不在池里」。
         "dirty": dirty,
     }))
 }

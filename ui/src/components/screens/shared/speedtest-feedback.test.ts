@@ -31,6 +31,7 @@ describe('speedTestErrorMessage', () => {
     ['readyUnknown', 'prerequisite.readyUnknown'],
     ['cancelled', 'prerequisite.cancelled'],
     ['configurationPending', 'prerequisite.saveConfiguration'],
+    ['SPEEDTEST_ALL_DIRTY', 'nodes.speedTestSkippedDirty'],
   ])('preparation %s gives an actionable localized reason', (code, key) => {
     expect(speedTestErrorMessage(new IpcError('server_speed_test', 'private diagnostics', code), t)).toBe(key);
   });

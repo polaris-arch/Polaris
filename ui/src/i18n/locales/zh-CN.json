@@ -2516,6 +2516,7 @@
     "speedTestOnlyActive": "无法启动其他节点的测速，本次仅可测试当前出口",
     "speedTestSentinelExit": "直连或阻断时不经过代理节点，无法测量节点延迟",
     "speedTestSkipped": "{{count}} 个节点不在运行内核的测速池中，本次已跳过",
+    "speedTestSkippedDirty": "已跳过配置更改尚未生效的节点",
     "speedTestSkippedTsNotReady": "{{count}} 个 Tailscale 节点未纳入本次测速（尚未登录就绪，登录后可测）",
     "speedTestSystemInterfaceRequiresHelper": "这些节点需通过已启动的受管桌面 TUN 主核测速，或先关闭系统接口再进行临时测速。",
     "speedTestSkippedSystemInterface": "{{count}} 个节点未测速：请通过已启动的受管桌面 TUN 主核测速，或先关闭其系统接口。",

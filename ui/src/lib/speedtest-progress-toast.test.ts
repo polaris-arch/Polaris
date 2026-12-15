@@ -494,6 +494,21 @@ describe('中断后的恢复动作：继续剩余 / 重测原范围 / 关闭', (
     h.stop();
   });
 
+  it.each([
+    ['native_pending', 'nodes.speedTestNativePending'],
+    ['preempted', 'nodes.speedTestPreempted'],
+  ] as const)('首帧前中断（%s）也能续测，单节点不弹窗', (reason, message) => {
+    const h = harness(['a', 'b', 'skipped']);
+    h.emitDone(done({ reason, tested: 0, total: 1, serverIds: ['b'], pending: ['b'] }));
+    expect(h.calls).toHaveLength(0);
+    h.emitDone(done({ reason, tested: 1, total: 2, serverIds: ['a', 'b'], pending: ['b'] }));
+    expect(h.calls[0].msg).toBe(message);
+    expect(h.runs).toHaveLength(0);
+    h.clickAction('nodes.speedTestResume');
+    expect(h.runs).toEqual([['b']]);
+    h.stop();
+  });
+
   it('🔴 重新测速严格复用原请求范围，不扩成当前全部节点', () => {
     const h = harness(['n1', 'n2', 'n3', 'outside']);
     h.emit(1, 1, 3);

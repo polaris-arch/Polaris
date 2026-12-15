@@ -2902,6 +2902,139 @@ fn fallback_leg_gates_unready_tailscale_exit_before_measuring() {
 }
 
 #[test]
+fn skipped_manual_targets_preserve_native_results_and_retry_scope() {
+    let classified = [
+        (
+            CODE_NONE_IN_POOL,
+            ids(&["new"]),
+            ids(&["edited"]),
+            ids(&["ts"]),
+        ),
+        (CODE_PROBE_POOL_UNWIRED, ids(&["other"]), vec![], vec![]),
+        (CODE_NO_ACTIVE_EXIT, ids(&["other"]), vec![], vec![]),
+        (CODE_TS_NOT_READY, ids(&["other"]), vec![], ids(&["ts"])),
+    ];
+    let context = json!({"runId": "9", "requestId": "9", "mainGeneration": 21, "startTime": 300});
+    for (code, not_in_pool, dirty, ts_not_ready) in classified {
+        let native = ids(&["native-ready", "native-next"]);
+        let requested = not_in_pool
+            .iter()
+            .chain(&native)
+            .chain(&dirty)
+            .chain(&ts_not_ready)
+            .cloned()
+            .collect::<Vec<_>>();
+        let skipped = |has_native_targets| {
+            skipped_manual_response(
+                ApiResponse::err_with_code("original prefilter error", code),
+                has_native_targets,
+                "9",
+                Some(&context),
+                &not_in_pool,
+                &dirty,
+                &ts_not_ready,
+            )
+        };
+        let mut response = skipped(false);
+        let mut done = None;
+        merge_native_round(
+            &mut response,
+            &mut done,
+            &not_in_pool,
+            &[],
+            &BTreeMap::new(),
+            &[],
+            None,
+        );
+        assert_eq!(
+            json!(response),
+            json!({"success": false, "code": code, "error": "original prefilter error"})
+        );
+        assert!(done.is_none());
+
+        for received in 0..=native.len() {
+            let results = native[..received]
+                .iter()
+                .map(|id| (id.clone(), 27))
+                .collect();
+            let pending = &native[received..];
+            let mut response = skipped(true);
+            merge_native_round(
+                &mut response,
+                &mut done,
+                &requested,
+                &native,
+                &results,
+                pending,
+                None,
+            );
+            let outcome = if pending.is_empty() {
+                "completed"
+            } else {
+                "interrupted"
+            };
+            assert_eq!(
+                json!(response),
+                json!({"success": true, "data": {
+                    "runId": "9", "measurementContext": context, "results": results, "outcome": outcome,
+                    "nativePending": pending, "notInPool": not_in_pool, "dirty": dirty, "tsNotReady": ts_not_ready,
+                }})
+            );
+            let mut terminal = json!({"runId": "9", "measurementContext": context, "tested": received,
+                "ok": received, "total": native.len(), "serverIds": native, "pending": pending, "outcome": outcome});
+            if !pending.is_empty() {
+                terminal["reason"] = json!("native_pending");
+            }
+            assert_eq!(done.take(), Some(terminal));
+        }
+    }
+}
+
+#[test]
+fn mixed_speed_test_preserves_manual_failure_and_interrupt_reason() {
+    let native = ids(&["native-ready", "native-next"]);
+    let mut progress = json!({"tested": 2, "ok": 1, "total": 2});
+    add_native_counts(&mut progress, (1, native.len()));
+    assert_eq!(progress, json!({"tested": 3, "ok": 2, "total": 4}));
+    let requested = ids(&[
+        "native-ready",
+        "manual-failed",
+        "manual-skipped",
+        "manual-next",
+        "native-next",
+    ]);
+    let mut response = ApiResponse::ok(json!({
+        "runId": "10", "outcome": "interrupted", "results": {"manual-failed": -1},
+        "notInPool": ["manual-skipped"],
+    }));
+    let mut done = Some(
+        json!({"runId": "10", "outcome": "interrupted", "reason": "superseded",
+        "tested": 1, "ok": 0, "serverIds": ["manual-failed", "manual-next"], "pending": ["manual-next"], "total": 2}),
+    );
+    merge_native_round(
+        &mut response,
+        &mut done,
+        &requested,
+        &native,
+        &BTreeMap::from([("native-ready".into(), 27)]),
+        &native[1..],
+        None,
+    );
+    assert_eq!(
+        response.data.unwrap(),
+        json!({"runId": "10", "outcome": "interrupted",
+        "results": {"manual-failed": -1, "native-ready": 27}, "nativePending": ["native-next"],
+        "notInPool": ["manual-skipped"]})
+    );
+    assert_eq!(
+        done.unwrap(),
+        json!({"runId": "10", "outcome": "interrupted", "reason": "superseded",
+        "tested": 2, "ok": 1, "total": 4, "pending": ["manual-next", "native-next"],
+        "serverIds": ["native-ready", "manual-failed", "manual-next", "native-next"]})
+    );
+}
+
+#[test]
 fn run_identity_is_monotonic_string_and_tag_preserves_existing_event_fields() {
     let sequence = AtomicU64::new(9_007_199_254_740_991);
     let first = next_speed_test_run_id(&sequence).unwrap();
@@ -4062,7 +4195,7 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     assert!(temp.contains("RunEvents::new(run_id,&request,CoreInstance::Temp,None,"));
     assert_eq!(occurrences(&temp, "CoreInstance::Main"), 0);
     assert!(temp.contains("deps.with_cancel(cancel.clone())"));
-    assert!(temp.contains("&mutevents.sink(hold_terminal(app,done)),"));
+    assert!(temp.contains("&mutevents.sink(hold_terminal(app,done,(0,0))),"));
 
     // 池路径：手动来源、候选路径、主核实例取本轮的世代基准与该世代的配置摘要。
     assert!(pool.contains("origin:SpeedTestOrigin::Manual,"));
@@ -4074,7 +4207,7 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     ));
     assert_eq!(occurrences(&pool, "CoreInstance::Temp"), 0);
     assert!(pool.contains("&superseded,cancel,&||proxy.network_epoch(),"));
-    assert!(pool.contains("&mutevents.sink(hold_terminal(app,done)),"));
+    assert!(pool.contains("&mutevents.sink(hold_terminal(app,done,native_counts)),"));
 
     // 命令入口：以手动来源准入；回退腿走 system 路径、主核实例；三条腿的终态都在放闸之后发。
     assert_eq!(occurrences(&manual, "SpeedTestGuard::acquire("), 1);
@@ -4090,11 +4223,11 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     assert_eq!(occurrences(&manual, "CoreInstance::Temp"), 0);
     assert!(manual.contains("&superseded,guard.cancel(),&||proxy.network_epoch(),"));
     assert!(manual.contains("context.as_ref(),guard.cancel(),&mutdone,&open_readback,)"));
-    assert!(manual.contains("&mutevents.sink(hold_terminal(&app,&mutdone)),"));
+    assert!(manual.contains("&mutevents.sink(hold_terminal(&app,&mutdone,native_counts)),"));
     assert_eq!(
         occurrences(&manual, "release_then_emit(guard,done,emit_done);"),
-        3,
-        "三条腿各一处：先放闸再发终态"
+        2,
+        "临时核和共用的主核出口各一处：先放闸再发终态"
     );
     assert_eq!(
         occurrences(&manual, "app.emit(EVENT_SPEED_TEST_DONE,"),

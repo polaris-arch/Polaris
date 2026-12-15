@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { ServerConfig } from '@/contracts/types';
-import type { SpeedTestInvokeResult } from '@/contracts/speed-test';
+import { speedTestSkippedCount, type SpeedTestInvokeResult } from '@/contracts/speed-test';
 import { manualSpeedTestCaps, speedTestableIds } from '@/domain/endpoint-routes';
 import { stagedOnlyIds } from '@/lib/staged-config';
 import { notInPoolMessage } from '@/components/screens/shared/speedtest-feedback';
@@ -28,7 +28,7 @@ export function batchSpeedTestFeedback(
 ): HomeSpeedTestFeedback | null {
   const tested = Object.keys(result.results).length;
   const skipped = notInPoolMessage(result, t);
-  const eligible = Math.max(0, requestedCount - result.notInPool.length - result.tsNotReady.length);
+  const eligible = Math.max(0, requestedCount - speedTestSkippedCount(result));
   if (result.outcome === 'completed' && tested > 0 && skipped === null) return null;
   const status = result.outcome === 'interrupted'
     ? t('nodes.speedTestInterruptedSummary', { tested, total: eligible })

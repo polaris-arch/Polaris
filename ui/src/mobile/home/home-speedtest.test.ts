@@ -33,9 +33,11 @@ describe('Home all-node speed test', () => {
     );
     expect(empty).toEqual({ tone: 'info', text: 'nodes.speedTestNotApplicable' });
     const interrupted = batchSpeedTestFeedback(
-      { results: { a: 26 }, outcome: 'interrupted', notInPool: ['b'], tsNotReady: [] }, 3, t,
+      { results: { a: 26 }, outcome: 'interrupted', notInPool: ['b'], dirty: ['c'], tsNotReady: [] }, 4,
+      ((key: string, opts?: {total: number}) => opts?.total ? `${key}:${opts.total}` : key) as TFunction,
     );
     expect(interrupted?.tone).toBe('info');
-    expect(interrupted?.text).toContain('nodes.speedTestInterruptedSummary');
+    expect(interrupted?.text).toContain('nodes.speedTestInterruptedSummary:2');
+    expect(interrupted?.text).toContain('nodes.speedTestSkippedDirty');
   });
 });

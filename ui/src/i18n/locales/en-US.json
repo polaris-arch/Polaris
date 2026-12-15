@@ -2516,6 +2516,7 @@
     "speedTestOnlyActive": "Testing other nodes could not start; only the current exit can be tested this time",
     "speedTestSentinelExit": "Direct and Block don’t use a proxy node, so there’s no node latency to measure",
     "speedTestSkipped": "Nodes skipped because they are outside the running core's test pool: {{count}}",
+    "speedTestSkippedDirty": "Skipped nodes with changes that haven’t taken effect yet",
     "speedTestSkippedTsNotReady": "{{count}} Tailscale node(s) not covered by this test (not logged in yet — sign in, then test)",
     "speedTestSystemInterfaceRequiresHelper": "These nodes need a managed desktop TUN core that is already running, or their system interfaces must be disabled before a temporary speed test.",
     "speedTestSkippedSystemInterface": "{{count}} node(s) skipped: use an already running managed desktop TUN core, or disable their system interfaces before testing.",
