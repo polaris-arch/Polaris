@@ -255,6 +255,8 @@ function startMeasurementFeed(pollEnabled: boolean): () => void {
     try { offs.push(listen()); } catch { useLatencyStore.getState().invalidate(); }
   };
   register(() => api.server.onSpeedTestResult(schedule));
+  // Native group measurements can change without a per-node speed test event.
+  register(() => api.server.onAutoSelectStatus(schedule));
   register(() => api.server.onSpeedTestSchedule(schedule));
   const invalidate = () => { epoch += 1; useLatencyStore.getState().invalidate(); schedule(); };
   register(() => api.proxy.onLifecycle(invalidate));

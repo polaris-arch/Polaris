@@ -6,7 +6,7 @@ import { measurementFixture, measurementServer } from './measurement-fixture.tes
 import { api } from '@/ipc';
 import { configMeasurementIdentity } from '@/lib/staged-config';
 
-const handlers = vi.hoisted(() => ({ result: undefined as (() => void) | undefined, lifecycle: undefined as (() => void) | undefined }));
+const handlers = vi.hoisted((): { result?: () => void; lifecycle?: () => void; auto?: () => void } => ({}));
 vi.mock('@/lib/staged-config', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/staged-config')>();
   return {
@@ -19,6 +19,7 @@ vi.mock('@/lib/staged-config', async importOriginal => {
 });
 vi.mock('@/ipc', () => ({ api: {
   server: { speedTestResultSnapshot: vi.fn(), onSpeedTestResult: (fn: () => void) => { handlers.result = fn; return () => { handlers.result = undefined; }; },
+    onAutoSelectStatus: (fn: () => void) => { handlers.auto = fn; return () => { handlers.auto = undefined; }; },
     onSpeedTestSchedule: () => () => {} },
   proxy: { onLifecycle: (fn: () => void) => { handlers.lifecycle = fn; return () => { handlers.lifecycle = undefined; }; } },
 } }));
@@ -140,6 +141,18 @@ describe('one authoritative ledger feed', () => {
     useLatencyStore.getState().invalidate();
     expect(useLatencyStore.getState().projections.a).toEqual({ state: 'unmeasured' });
     expect(useLatencyStore.getState().currentProjections.b).toEqual({ state: 'unmeasured' });
+  });
+  it('refreshes a native-only retest from the ledger without polling or a per-node event', async () => {
+    const pending = measurementFixture(config, {});
+    pending.rows.a = { nativeHttp: null };
+    const measured = measurementFixture(config, { a: 242 }, '2');
+    const sample = measured.rows.a.candidate!;
+    measured.rows.a = { nativeHttp: { ...sample, identity: { ...sample.identity, path: 'nativeHttp', origin: 'nativeAuto', metric: 'native_http_v1' } } };
+    vi.mocked(api.server.speedTestResultSnapshot).mockResolvedValueOnce(pending).mockResolvedValue(measured);
+    cleanup = subscribeLatencyEvents({ poll: false }); await tick();
+    expect(useLatencyStore.getState().projections.a.state).toBe('unmeasured');
+    handlers.auto?.(); await tick();
+    expect(useLatencyStore.getState().latencyMap).toEqual({ a: 242 });
   });
   it('reference-counts listeners and rejects responses after complete window teardown', async () => {
     let resolve!: (snapshot: ReturnType<typeof measurementFixture>) => void;
