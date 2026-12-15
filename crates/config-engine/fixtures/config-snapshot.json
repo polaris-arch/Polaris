@@ -26896,12 +26896,20 @@
                 "outbound": "proxy-selector"
               },
               {
-                "rule_set": "geosite-geolocation-!cn",
-                "network": [
-                  "udp"
-                ],
-                "port": [
-                  443
+                "type": "logical",
+                "mode": "and",
+                "rules": [
+                  {
+                    "network": [
+                      "udp"
+                    ],
+                    "port": [
+                      443
+                    ]
+                  },
+                  {
+                    "rule_set": "geosite-geolocation-!cn"
+                  }
                 ],
                 "action": "reject"
               },

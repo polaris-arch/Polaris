@@ -195,6 +195,11 @@
 //!   副本做同样的键替换。
 //! - **验收**：变换前 37/37 红、首差异均为 rule1（或其 evaluate 副本）缺 `domain`；变换后 37/37 diff=0。
 //!
+//! **第十四次例外（2026-12-15，QUIC 阻断与规则集取交集）**：同层的端口会与规则集端口
+//! 取并集，误拒 UDP/8443。仅将 `blockQuic=true（smart）` 的 `route.rules[18]` 由同层
+//! 的 UDP/443 和 geosite-geolocation-!cn 拆成两个 AND 子条件，保留外层 reject。
+//! 按冻结输入定向变换。变换前仅该条不同，未从生成结果重录。
+//!
 //! # 重生方式（不要在本仓手搓）
 //!
 //! 导出器在 **上游仓**：`scripts/export-config-snapshot-fixtures.test.ts`。重生要求 上游 主工作树

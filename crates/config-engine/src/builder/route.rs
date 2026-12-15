@@ -178,31 +178,40 @@ pub(crate) fn traffic_rule_is_built(
             || (proxy_mode_str(config) == "smart" && rule.route_action().is_some()))
 }
 
-/// QUIC(UDP/443) reject 规则工厂：可选叠加域名/进程等匹配器。route 与各处 blockQuic 共用，
-/// 保证 network/port/action 字面量始终一致（避免某处漏写 network 导致行为漂移）。
-/// 上游 `udp443RejectRule`。
-///
-/// # ⚠️ 本仓 5 处「裸 reject」仍受 50 次/30s 泛洪降级影响（已知，待另一批处理）
-///
-/// 这 5 处（本工厂 + 本文件 `:455` DNS 防泄露 domain_keyword 段、`:548` STUN 阻断、
-/// `:596` logical udp443、`:887`）都**不带 `no_drop`** ⇒ 落到 sing-box 默认
-/// `no_drop=false`：30s 内超 50 次拒绝就把 `method` 临时降级成 `drop`（静默丢包）。
-///
-/// **本工厂这一条尤其可疑**：它的既定目的是「阻 QUIC 逼浏览器回退 TCP」，而回退依赖拒绝是
-/// **立刻**的；一旦降级成 drop，浏览器就等在那里，功能被打掉。
-///
-/// 阻断类新腿（自定义规则 / 应用分流的 `RuleAction::Block`）已显式置 `no_drop:true`。
-/// 这 5 处**没跟着改的唯一原因**是：其中 3 条逐字节写在金样 37 例的期望值里
-/// （`fixtures/config-snapshot.json`），改它们会改动金样、与 上游 参考实现分家 ⇒ 属另一批。
-/// **此处只留判据，不改行为。**
+/// Core 将同层 rule_set 内外的目的端口按 OR 合并。规则集、复合条件和已有的
+/// 网络/端口约束需要独立与 UDP/443 求交，否则会误拒其他端口或覆盖原条件。
+/// 沿用 Core 默认的 reject 限流行为，区别于显式阻断规则的 no_drop。
 fn udp443_reject_rule(matcher: RouteRule) -> RouteRule {
-    let mut rule = matcher;
-    rule.network = Some(vec!["udp".to_string()]);
-    rule.port = Some(OneOrMany::Many(vec![443]));
-    rule.action = Some("reject".to_string());
-    // 清掉与 udp443 reject 冲突的匹配字段（Polaris 仅复制 matcher 字段，本工厂直接覆盖）。
-    rule.port_range = None;
-    rule
+    let network = Some(vec!["udp".to_string()]);
+    let port = Some(OneOrMany::Many(vec![443]));
+    let action = Some("reject".to_string());
+    if matcher.rule_set.is_some()
+        || matcher.rules.is_some()
+        || matcher.network.is_some()
+        || matcher.port.is_some()
+        || matcher.port_range.is_some()
+    {
+        return RouteRule {
+            action,
+            type_field: Some("logical".to_string()),
+            mode: Some("and".to_string()),
+            rules: Some(vec![
+                RouteRule {
+                    network,
+                    port,
+                    ..empty_matcher()
+                },
+                matcher,
+            ]),
+            ..empty_matcher()
+        };
+    }
+    RouteRule {
+        network,
+        port,
+        action,
+        ..matcher
+    }
 }
 
 /// [`build_route_config_with_report`] 的产物：路由配置 + 本次 fail-closed 剪枝报告。
@@ -777,38 +786,13 @@ pub fn build_route_config_with_report(
                     .map(|o| o != "direct")
                     .unwrap_or(false);
             if is_proxy_out && block_proxy_quic {
-                // Core 会把同层 rule_set 内外的目的端口按 OR 合并。完整保留自定义
-                // 条件，独立与 UDP/443 求交，避免把规则集里的其他端口也拒绝。
-                let matcher = RouteRule {
+                rules.push(udp443_reject_rule(RouteRule {
                     action: None,
                     outbound: None,
                     tls_spoof: None,
                     tls_spoof_method: None,
                     ..cr.clone()
-                };
-                if matcher.rule_set.is_some()
-                    || matcher.rules.is_some()
-                    || matcher.network.is_some()
-                    || matcher.port.is_some()
-                    || matcher.port_range.is_some()
-                {
-                    rules.push(RouteRule {
-                        action: Some("reject".to_string()),
-                        type_field: Some("logical".to_string()),
-                        mode: Some("and".to_string()),
-                        rules: Some(vec![
-                            RouteRule {
-                                network: Some(vec!["udp".to_string()]),
-                                port: Some(OneOrMany::Many(vec![443])),
-                                ..empty_matcher()
-                            },
-                            matcher,
-                        ]),
-                        ..empty_matcher()
-                    });
-                } else {
-                    rules.push(udp443_reject_rule(matcher));
-                }
+                }));
             }
             rules.push(cr.clone());
         }
