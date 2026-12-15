@@ -218,6 +218,8 @@ export interface SpeedTestDonePayload {
   outcome: SpeedTestOutcome;
   /** 已出值的节点数（含真实 -1）。 */
   tested: number;
+  /** 获得有效延迟的节点数。旧后端可能缺省。 */
+  ok?: number;
   /** 本轮已裁定要测的节点数（与进度事件的 `total` 同一口径）。 */
   total: number;
   /** 本轮原始可测范围；重测必须复用它，不能扩大成当前全部节点。 */

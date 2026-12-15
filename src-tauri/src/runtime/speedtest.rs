@@ -2367,6 +2367,7 @@ impl SpeedTestSummary {
 ///  - `total` = `intended.len()`（与该腿进度事件里的 `total` 同一口径，两者失配会让前端的
 ///    `tested/total` 与终态对不上）；
 ///  - `tested` = `results.len()`（已出值的，含真实 `-1`）；
+///  - `ok` = 本轮获得有效延迟的节点数；
 ///  - `serverIds` = `intended`（本轮原始可测范围，= 中断后「重新测速」的输入）；
 ///  - `pending` = `intended − results`（**没拿到值**的，= 中断后「继续剩余」的输入）。
 ///
@@ -2385,10 +2386,11 @@ pub fn emit_speed_test_done(
         .filter(|id| !results.contains_key(id.as_str()))
         .collect();
     // 口径自检（成功 + 失败 + 未测 = 请求数）留在这里；每轮汇总行由该轮的事件发布口出。
-    let _ = summarize_speed_test(results, intended, pending.len(), reason);
+    let summary = summarize_speed_test(results, intended, pending.len(), reason);
     let mut payload = json!({
         "outcome": outcome,
         "tested": results.len(),
+        "ok": summary.ok,
         "total": intended.len(),
         "serverIds": intended,
         "pending": pending,

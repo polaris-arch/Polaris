@@ -3392,6 +3392,9 @@ async fn existing_event_fields_are_unchanged_under_the_new_keys() {
         .into_iter()
         .map(|(event, mut payload)| {
             let object = payload.as_object_mut().unwrap();
+            if event == EVENT_SPEED_TEST_DONE {
+                assert_eq!(object.remove("ok"), Some(json!(1)));
+            }
             for added in ["identity", "status", "failure", "seq", "binding"] {
                 object.remove(added);
             }
