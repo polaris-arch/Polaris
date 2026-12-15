@@ -697,6 +697,35 @@ fn block_quic_emits_fallback_reject() {
             }) == Some(true)
     });
     assert!(bare_udp443);
+
+    // 同层 port 与单条规则集的 port 会取并集，阻断必须是独立的交集。
+    config.proxy_mode = ProxyMode::Smart;
+    config.custom_rules.push(Rule {
+        id: "port".into(),
+        type_field: RuleType::Port,
+        values: vec!["19072".into()],
+        action: RuleAction::Proxy,
+        enabled: true,
+        ..Default::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut deps = deps;
+    deps.custom_rules_dir = dir.path().display().to_string();
+    for (name, content) in crate::builder::custom_rule_files::build_custom_rule_files(&config) {
+        std::fs::write(dir.path().join(name), content).unwrap();
+    }
+    let rules = build_route_config(&config, &id_map, &deps).rules;
+    let pair = rules
+        .windows(2)
+        .find(|pair| pair[1].outbound.as_deref() == Some("rule-sel-port"))
+        .expect("custom proxy route");
+    assert_eq!(
+        serde_json::to_value(&pair[0]).unwrap(),
+        serde_json::json!({
+            "action": "reject", "type": "logical", "mode": "and",
+            "rules": [{"network": ["udp"], "port": [443]}, {"rule_set": ["custom-rule-port"]}]
+        })
+    );
 }
 
 #[test]

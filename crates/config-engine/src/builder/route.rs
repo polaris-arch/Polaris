@@ -205,36 +205,6 @@ fn udp443_reject_rule(matcher: RouteRule) -> RouteRule {
     rule
 }
 
-/// 提取 RouteRule 的匹配字段（除 action/outbound/network/port/port_range/type/mode/rules 外），
-/// 供 udp443 reject 配对用（上游 `UDP443_MATCHER_EXCLUDE`）。返回 None = 无匹配字段。
-fn extract_udp443_matcher(cr: &RouteRule) -> Option<RouteRule> {
-    // 用 serde_json::Value 中转：序列化 cr → 移除 excluded 键 → 反序列化为 RouteRule。
-    let mut val = serde_json::to_value(cr).ok()?;
-    let obj = val.as_object_mut()?;
-    for k in [
-        "action",
-        "outbound",
-        "network",
-        "port",
-        "port_range",
-        "type",
-        "mode",
-        "rules",
-    ] {
-        obj.remove(k);
-    }
-    // 仅当仍有非空匹配字段才返回（Polaris: Object.keys(matcher).length > 0）。
-    if obj.is_empty() {
-        return None;
-    }
-    // 移除值为 null 的字段（上游 `v != null`）。
-    obj.retain(|_, v| !v.is_null());
-    if obj.is_empty() {
-        return None;
-    }
-    serde_json::from_value(val).ok()
-}
-
 /// [`build_route_config_with_report`] 的产物：路由配置 + 本次 fail-closed 剪枝报告。
 #[derive(Debug, Clone)]
 pub struct RouteConfigOutcome {
@@ -807,28 +777,36 @@ pub fn build_route_config_with_report(
                     .map(|o| o != "direct")
                     .unwrap_or(false);
             if is_proxy_out && block_proxy_quic {
-                if cr.type_field.as_deref() == Some("logical") {
-                    // logical 规则顶层不接受 network/port → 再套一层 AND logical。
+                // Core 会把同层 rule_set 内外的目的端口按 OR 合并。完整保留自定义
+                // 条件，独立与 UDP/443 求交，避免把规则集里的其他端口也拒绝。
+                let matcher = RouteRule {
+                    action: None,
+                    outbound: None,
+                    tls_spoof: None,
+                    tls_spoof_method: None,
+                    ..cr.clone()
+                };
+                if matcher.rule_set.is_some()
+                    || matcher.rules.is_some()
+                    || matcher.network.is_some()
+                    || matcher.port.is_some()
+                    || matcher.port_range.is_some()
+                {
                     rules.push(RouteRule {
                         action: Some("reject".to_string()),
                         type_field: Some("logical".to_string()),
                         mode: Some("and".to_string()),
                         rules: Some(vec![
                             RouteRule {
-                                type_field: Some("logical".to_string()),
-                                mode: cr.mode.clone(),
-                                rules: cr.rules.clone(),
-                                ..empty_matcher()
-                            },
-                            RouteRule {
                                 network: Some(vec!["udp".to_string()]),
                                 port: Some(OneOrMany::Many(vec![443])),
                                 ..empty_matcher()
                             },
+                            matcher,
                         ]),
                         ..empty_matcher()
                     });
-                } else if let Some(matcher) = extract_udp443_matcher(cr) {
+                } else {
                     rules.push(udp443_reject_rule(matcher));
                 }
             }
