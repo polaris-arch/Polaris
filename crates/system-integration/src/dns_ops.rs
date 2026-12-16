@@ -1295,7 +1295,10 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             if scope_reduced {
                 // Persist even an empty scope so a failed marker delete cannot regain authority.
                 let expected = raw.as_ref()?.clone();
-                if self.persist_dns_release_scope(&mut raw, &pending, effect).is_none() {
+                if self
+                    .persist_dns_release_scope(&mut raw, &pending, effect)
+                    .is_none()
+                {
                     self.release_retry = Some((expected, pending));
                     return None;
                 }
