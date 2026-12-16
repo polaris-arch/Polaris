@@ -5707,6 +5707,13 @@ fn mac_restore_follows_added_and_removed_services() {
     assert!(error.to_string().contains("service-b"));
     let mut live = controller.ops.transaction_status.take().unwrap();
     assert_eq!(live.mac_services, original.mac_services[..1]);
+    // 一个可管理的服务都没有时不写，也不挡住退出。
+    let none = exact_mac_snapshot(Vec::new());
+    controller.ops.transaction_status.replace(Some(none));
+    controller.ops.restore_fails = true;
+    controller.recover_from_marker().unwrap();
+    assert!(controller.has_marker());
+    controller.ops.restore_fails = false;
     live.mac_services.push(ours_b);
     controller.ops.transaction_status.replace(Some(live));
     controller.disable().unwrap();

@@ -1333,8 +1333,11 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 if self.uses_native_macos() {
                     let mac_services =
                         crate::macos_proxy::capture_all().map_err(SystemIntegrationError::proxy)?;
-                    crate::proxy::validate_mac_proxy_snapshots(&mac_services, None)
-                        .map_err(SystemIntegrationError::proxy)?;
+                    // 没有可管理的服务也是有效现状，恢复时据此保留记录；新接管在计算目标时拒绝。
+                    if !mac_services.is_empty() {
+                        crate::proxy::validate_mac_proxy_snapshots(&mac_services, None)
+                            .map_err(SystemIntegrationError::proxy)?;
+                    }
                     return Ok(ProxyTransactionSnapshot {
                         projection: Some(
                             mac_services

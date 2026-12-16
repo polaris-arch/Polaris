@@ -985,9 +985,12 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             current,
         )?;
         // Helper 要求目标与现状的服务集合一致：新增服务的目标就是它的当前值，不会被写。
-        self.ops
-            .restore_transaction(&in_service_scope(original, live), live)?;
-        *restored_os = true;
+        // 现状里一个服务都没有时无从写起，直接核对下面的不可管理服务。
+        if original.mac_services.is_empty() || !live.mac_services.is_empty() {
+            self.ops
+                .restore_transaction(&in_service_scope(original, live), live)?;
+            *restored_os = true;
+        }
         for service in &applied.mac_services {
             let listed =
                 |now: &crate::proxy::MacProxyServiceSnapshot| now.service_id == service.service_id;
