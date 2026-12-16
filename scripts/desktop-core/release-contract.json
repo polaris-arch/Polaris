@@ -3,12 +3,12 @@
   "providerContract": "polaris-upstream-native-release-v1",
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
-  "releaseId": 485026918,
-  "version": "1.15.0-polaris-beta.1.dev.1",
-  "tag": "v1.15.0-polaris-beta.1.dev.1",
-  "tagObject": "29630e9167bd41dda6627d134f3d067308dc7426",
-  "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-  "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
+  "releaseId": 485616019,
+  "version": "1.15.0-polaris-beta.1.dev.2",
+  "tag": "v1.15.0-polaris-beta.1.dev.2",
+  "tagObject": "dd08ace0b47f3612bb14d91abb73e3acfcfbfc8e",
+  "sourceCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
+  "sourceTree": "a3c8b2349ac9332da921b5f4bce804e6e4bfeb42",
   "sourcePolicy": {
     "goVersion": "1.27.5",
     "runtimeCapabilities": [
@@ -16,39 +16,39 @@
     ]
   },
   "sourceArchive": {
-    "name": "sing-box-polaris-d0e47133f6f83f1627686324e87b8bf8b96d2b0d.tar.gz",
-    "url": "https://github.com/polaris-arch/sing-box-polaris/archive/d0e47133f6f83f1627686324e87b8bf8b96d2b0d.tar.gz",
-    "bytes": 10266231,
-    "sha256": "d93167f990ffd261a64d6fe5b28b9975602cb84c69cb039ba7aa346a504ecd3d"
+    "name": "sing-box-polaris-0d2b16d7d7488d7fa98449c97bcc42a578e21c5e.tar.gz",
+    "url": "https://github.com/polaris-arch/sing-box-polaris/archive/0d2b16d7d7488d7fa98449c97bcc42a578e21c5e.tar.gz",
+    "bytes": 10191312,
+    "sha256": "75492ed38fc1178c9cae47d382056d3c1ccd23d1dd153c2578ee0a89d5619a84"
   },
   "assetIndex": {
-    "sha256": "1a020d97040de9ca70627a81f4a76a90f1c96287cf2fd0e371328b0059e5f816"
+    "sha256": "891e9b0e0ffd4bf2239241d2a6e4ee0025718e9a76b212067fa0a0bfac8e98e7"
   },
   "producer": {
     "nativeJobs": {
       "linux": {
-        "id": 153536459835,
+        "id": 153903580710,
         "name": "Native final-package Cronet and gVisor smoke (linux-amd64-purego)"
       },
       "mac-arm64": {
-        "id": 153536456468,
+        "id": 153903580838,
         "name": "Native final-package Cronet and gVisor smoke (darwin-arm64)"
       },
       "mac-x64": {
-        "id": 153536459130,
+        "id": 153903580674,
         "name": "Native final-package Cronet and gVisor smoke (darwin-amd64)"
       },
       "win": {
-        "id": 153536459784,
+        "id": 153903580772,
         "name": "Native final-package Cronet and gVisor smoke (windows-amd64)"
       }
     },
     "repository": "polaris-arch/sing-box-polaris",
     "repositoryId": 1421657509,
-    "runAttempt": 3,
-    "runId": 49820102828,
+    "runAttempt": 2,
+    "runId": 49923793772,
     "workflow": ".github/workflows/build.yml",
-    "workflowCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d"
+    "workflowCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e"
   },
   "legalFiles": [
     {
@@ -901,17 +901,17 @@
   "platforms": {
     "linux": {
       "archive": {
-        "bytes": 33735231,
+        "bytes": 33764943,
         "members": {
-          "sing-box-1.15.0-polaris-beta.1.dev.1-linux-amd64/LICENSE": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-linux-amd64/TLS-DEPENDENCY-NOTICES.txt": "5f4124e11c96908b0f13ca0d6747ffb276ffe1846d934818118f6efa362dd730",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-linux-amd64/libcronet.so": "fcc7c263c15e4276a315dc094f584f8737874387d06830fd9c29e3acf7a44aa9",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-linux-amd64/sing-box": "e7a6c2704f516bca43962b0a525203604fb6bd91eabe5c41ce62bd41c343aae9"
+          "sing-box-1.15.0-polaris-beta.1.dev.2-linux-amd64/LICENSE": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-linux-amd64/TLS-DEPENDENCY-NOTICES.txt": "5f4124e11c96908b0f13ca0d6747ffb276ffe1846d934818118f6efa362dd730",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-linux-amd64/libcronet.so": "fcc7c263c15e4276a315dc094f584f8737874387d06830fd9c29e3acf7a44aa9",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-linux-amd64/sing-box": "e4800d0ceaad89cc4868e486ac3533de8b48b66de1e25f8ea677cefc4e5e7c33"
         },
-        "name": "sing-box-1.15.0-polaris-beta.1.dev.1-linux-amd64.tar.gz",
-        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.1-linux-amd64.tar.gz",
-        "root": "sing-box-1.15.0-polaris-beta.1.dev.1-linux-amd64",
-        "sha256": "3f5e69271fcb351b6b0941d1220a821383ec48c111a9d1f608d8de49e3a9a114"
+        "name": "sing-box-1.15.0-polaris-beta.1.dev.2-linux-amd64.tar.gz",
+        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.2-linux-amd64.tar.gz",
+        "root": "sing-box-1.15.0-polaris-beta.1.dev.2-linux-amd64",
+        "sha256": "da2e2297519d392a2739d217173e76a8e3a0bb150029b702c0dfa8ea0071912a"
       },
       "buildGraph": {
         "localReplacements": [
@@ -1671,471 +1671,23 @@
           "GOOS": "linux",
           "vcs": "git",
           "vcs.modified": "false",
-          "vcs.revision": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-          "vcs.time": "2026-12-16T14:28:47Z"
+          "vcs.revision": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
+          "vcs.time": "2026-12-16T22:43:10Z"
         }
       },
       "buildID": "",
       "core": {
-        "bytes": 80543971,
+        "bytes": 80613603,
         "member": "sing-box",
-        "sha256": "e7a6c2704f516bca43962b0a525203604fb6bd91eabe5c41ce62bd41c343aae9"
+        "sha256": "e4800d0ceaad89cc4868e486ac3533de8b48b66de1e25f8ea677cefc4e5e7c33"
       },
       "finalPackageCronetSmoke": {
-        "arch": "amd64",
-        "coreSha256": "e7a6c2704f516bca43962b0a525203604fb6bd91eabe5c41ce62bd41c343aae9",
-        "go": "go1.27.5",
-        "gvisorCompiled": true,
-        "librarySha256": "fcc7c263c15e4276a315dc094f584f8737874387d06830fd9c29e3acf7a44aa9",
-        "linkage": "shared-purego",
-        "naiveOutbound": true,
-        "os": "linux",
-        "sealedExecution": {
-          "archiveSha256": "3f5e69271fcb351b6b0941d1220a821383ec48c111a9d1f608d8de49e3a9a114",
-          "core": {
-            "bytes": 80543971,
-            "member": "sing-box",
-            "sha256": "e7a6c2704f516bca43962b0a525203604fb6bd91eabe5c41ce62bd41c343aae9"
-          },
-          "coreSeals": 15,
-          "cronet": {
-            "arch": "amd64",
-            "go": "go1.27.5",
-            "gvisorCompiled": true,
-            "library": "/proc/self/fd/6",
-            "libraryBytes": 12386536,
-            "librarySelection": "captured-sealed-fd",
-            "linkage": "shared-purego",
-            "os": "linux",
-            "sha256": "fcc7c263c15e4276a315dc094f584f8737874387d06830fd9c29e3acf7a44aa9",
-            "version": "154.0.8037.49"
-          },
-          "runAttempt": 1,
-          "runId": 49820102828,
-          "sidecar": {
-            "bytes": 12386536,
-            "member": "libcronet.so",
-            "sha256": "fcc7c263c15e4276a315dc094f584f8737874387d06830fd9c29e3acf7a44aa9"
-          },
-          "sidecarSeals": 15,
-          "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-          "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-          "target": "linux/amd64",
-          "tlsProbe": {
-            "capabilities": {
-              "arch": "amd64",
-              "buildTags": "with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0,with_purego",
-              "coreVersion": "1.15.0-polaris-beta.1.dev.1",
-              "curvePreferencesSupported": false,
-              "defaultFingerprint": "chrome",
-              "enabled": true,
-              "goVersion": "go1.27.5",
-              "legacyChromeAliases": [
-                "chrome_psk",
-                "chrome_psk_shuffle",
-                "chrome_padding_psk_shuffle",
-                "chrome_pq",
-                "chrome_pq_psk"
-              ],
-              "modules": [
-                {
-                  "path": "github.com/metacubex/utls",
-                  "replace": {
-                    "path": "./third_party/metacubex-utls",
-                    "sum": "",
-                    "version": "(devel)"
-                  },
-                  "sum": "",
-                  "version": "v1.9.0-alpha.1"
-                },
-                {
-                  "path": "github.com/refraction-networking/utls",
-                  "sum": "h1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=",
-                  "version": "v1.8.3-0.20261006222701-ff1b50fbbe9a"
-                }
-              ],
-              "negotiationEvidence": "template offer only; negotiated group requires an actual completed TLS handshake",
-              "os": "linux",
-              "profiles": [
-                {
-                  "client": "Firefox",
-                  "displayName": "Random browser",
-                  "id": "random",
-                  "selection": "process-browser",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "148"
-                },
-                {
-                  "client": "Randomized",
-                  "displayName": "Randomized ClientHello",
-                  "id": "randomized",
-                  "selection": "process-seeded-generator",
-                  "templateOffersX25519MLKEM768": null,
-                  "templateVersion": "0"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome (Auto)",
-                  "id": "chrome",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "155"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome 155",
-                  "id": "chrome_155",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "155"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome 133",
-                  "id": "chrome_133",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "133"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox (Auto)",
-                  "id": "firefox",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "148"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox 148",
-                  "id": "firefox_148",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "148"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox 120",
-                  "id": "firefox_120",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "120"
-                },
-                {
-                  "client": "Edge",
-                  "displayName": "Edge (Auto)",
-                  "id": "edge",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "85"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari (Auto)",
-                  "id": "safari",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "26.3"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari 26.3",
-                  "id": "safari_26_3",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "26.3"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari 16.0",
-                  "id": "safari_16_0",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "16.0"
-                },
-                {
-                  "client": "360Browser",
-                  "displayName": "360 (Auto)",
-                  "id": "360",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "7.5"
-                },
-                {
-                  "client": "QQBrowser",
-                  "displayName": "QQ (Auto)",
-                  "id": "qq",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "11.1"
-                },
-                {
-                  "client": "iOS",
-                  "displayName": "iOS (Auto)",
-                  "id": "ios",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "14"
-                },
-                {
-                  "client": "Android",
-                  "displayName": "Android 11 OkHttp",
-                  "id": "android",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "11"
-                }
-              ],
-              "randomSemantics": "one browser Auto template selected per process; libbox instance restart does not reselect",
-              "randomizedSemantics": "weighted randomized generator with process-scoped seed; not a browser draw and not guaranteed different per connection",
-              "realityX25519MLKEM768": "removed from supported groups and key shares before REALITY authentication",
-              "requiredGoVersion": "go1.27.5",
-              "schema": "polaris-tls-fingerprint-capabilities-v1",
-              "shadowTLSSessionIDWithECHSupported": false,
-              "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-              "sourceModified": false
-            },
-            "configurationChecks": [
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "random",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "randomized",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_155",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_133",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox_148",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox_120",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "edge",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari_26_3",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari_16_0",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "360",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "qq",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "ios",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "android",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_psk",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_psk_shuffle",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_padding_psk_shuffle",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_pq",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_pq_psk",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": null,
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "",
-                "output": ""
-              },
-              {
-                "enabled": false,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": null,
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "polaris_unknown_profile",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: polaris_unknown_profile\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "default",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: default\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "disabled",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: disabled\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "follow",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: follow\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "safari_15_3",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: safari_15_3\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "safari_15_5",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: safari_15_5\n"
-              },
-              {
-                "exitCode": 0,
-                "expectedPass": true,
-                "outbound": "shadowtls",
-                "output": "",
-                "realECH": false,
-                "version": 3
-              },
-              {
-                "exitCode": 1,
-                "expectedPass": false,
-                "outbound": "shadowtls",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: ECH is only supported in ShadowTLS v2\n",
-                "realECH": true,
-                "version": 3
-              }
-            ],
-            "coreBytes": 80543971,
-            "coreSHA256": "e7a6c2704f516bca43962b0a525203604fb6bd91eabe5c41ce62bd41c343aae9",
-            "networkHandshakeValidated": false,
-            "schema": "polaris-tls-fingerprint-runtime-probe-v1"
-          },
-          "version": "1.15.0-polaris-beta.1.dev.1"
-        },
-        "status": "passed",
-        "version": "154.0.8037.49"
+        "coreSha256": "e4800d0ceaad89cc4868e486ac3533de8b48b66de1e25f8ea677cefc4e5e7c33",
+        "status": "passed"
       },
       "goVersion": "go1.27.5",
-      "id": "sing-box-1.15.0-polaris-beta.1.dev.1-linux-amd64",
-      "rawBuildInfo": "/tmp/polaris-native-inspect-3335503405/sing-box: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.1\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/coreos/go-iptables\tv0.8.0\th1:MPc2P89IhuVpLI7ETL/2tx3XZ61VeICZjYqDEgNsPRc=\n\tdep\tgithub.com/creack/pty\tv1.1.24\th1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/ebitengine/purego\tv0.11.3\th1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=\n\tdep\tgithub.com/florianl/go-nfqueue/v2\tv2.1.0\th1:Fywt30TY/evxyDySpXjxQ1jsRW7nQbLpOhELqpr4068=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/godbus/dbus/v5\tv5.2.2\th1:TUR3TgtSVDmjiXOgAAyaZbYmIeP3DPkld3jgKGV8mXQ=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/google/nftables\tv0.3.1-0.20261116164147-4ffa86fab994\n\t=>\t./third_party/google-nftables\t(devel)\t\n\t\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/jsimonetti/rtnetlink\tv1.4.2\th1:Df9w9TZ3npHTyDn0Ev9e1uzmN2odmXd0QX+J5GTEn90=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/mdlayher/netlink\tv1.11.2\th1:HKh2jqe+omdSWcQ88nrT7INE61B0NXfiSPFdgL4YbNI=\n\tdep\tgithub.com/mdlayher/socket\tv0.7.0\th1:qVREPVwtUMg17pwvveQxpurq0PVisMxi3FGgpsorMYQ=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/safchain/ethtool\tv0.7.0\th1:rlJzfDetsVvT61uz8x1YIcFn12akMfuPulHtZjtb7Is=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/linux_amd64\tv0.0.0-20261126082848-2767273ce7ab\th1:WIoCrpDkH9/O5qmP4KYfbZT7xLFb0TYXUwbHXJCsBJs=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/netlink\tv0.0.0-20261125120807-b006b90aa077\n\t=>\t./third_party/netlink\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/nftables\tv0.3.0-mod.4.0.20261114074246-0b310c3e010b\th1:dgnXJAbP71bzUrl31YvQNO3DGqQq20tz7h8MaroD4fY=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/netlink\tv1.1.1-0.20240822203006-4d49adab4de7\th1:uFsXVBE9Qr4ZoF094vE6iYTLDl0qCiKzYXlL6UeWObU=\n\tdep\tgithub.com/tailscale/peercred\tv0.0.0-20250107143737-35a0c7bd7edc\th1:24heQPtnFR+yfntqhI3oAu9i27nEojcQ4NuBQOo5ZFA=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0,with_purego\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=d0e47133f6f83f1627686324e87b8bf8b96d2b0d\n\tbuild\tvcs.time=2026-12-16T14:28:47Z\n\tbuild\tvcs.modified=false\n",
+      "id": "sing-box-1.15.0-polaris-beta.1.dev.2-linux-amd64",
+      "rawBuildInfo": "/tmp/polaris-native-inspect-4190633490/sing-box: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.2\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/coreos/go-iptables\tv0.8.0\th1:MPc2P89IhuVpLI7ETL/2tx3XZ61VeICZjYqDEgNsPRc=\n\tdep\tgithub.com/creack/pty\tv1.1.24\th1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/ebitengine/purego\tv0.11.3\th1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=\n\tdep\tgithub.com/florianl/go-nfqueue/v2\tv2.1.0\th1:Fywt30TY/evxyDySpXjxQ1jsRW7nQbLpOhELqpr4068=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/godbus/dbus/v5\tv5.2.2\th1:TUR3TgtSVDmjiXOgAAyaZbYmIeP3DPkld3jgKGV8mXQ=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/google/nftables\tv0.3.1-0.20261116164147-4ffa86fab994\n\t=>\t./third_party/google-nftables\t(devel)\t\n\t\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/jsimonetti/rtnetlink\tv1.4.2\th1:Df9w9TZ3npHTyDn0Ev9e1uzmN2odmXd0QX+J5GTEn90=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/mdlayher/netlink\tv1.11.2\th1:HKh2jqe+omdSWcQ88nrT7INE61B0NXfiSPFdgL4YbNI=\n\tdep\tgithub.com/mdlayher/socket\tv0.7.0\th1:qVREPVwtUMg17pwvveQxpurq0PVisMxi3FGgpsorMYQ=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/safchain/ethtool\tv0.7.0\th1:rlJzfDetsVvT61uz8x1YIcFn12akMfuPulHtZjtb7Is=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/linux_amd64\tv0.0.0-20261126082848-2767273ce7ab\th1:WIoCrpDkH9/O5qmP4KYfbZT7xLFb0TYXUwbHXJCsBJs=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/netlink\tv0.0.0-20261125120807-b006b90aa077\n\t=>\t./third_party/netlink\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/nftables\tv0.3.0-mod.4.0.20261114074246-0b310c3e010b\th1:dgnXJAbP71bzUrl31YvQNO3DGqQq20tz7h8MaroD4fY=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/netlink\tv1.1.1-0.20240822203006-4d49adab4de7\th1:uFsXVBE9Qr4ZoF094vE6iYTLDl0qCiKzYXlL6UeWObU=\n\tdep\tgithub.com/tailscale/peercred\tv0.0.0-20250107143737-35a0c7bd7edc\th1:24heQPtnFR+yfntqhI3oAu9i27nEojcQ4NuBQOo5ZFA=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0,with_purego\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=0d2b16d7d7488d7fa98449c97bcc42a578e21c5e\n\tbuild\tvcs.time=2026-12-16T22:43:10Z\n\tbuild\tvcs.modified=false\n",
       "schema": "polaris-upstream-native-receipt-v1",
       "sidecar": {
         "bytes": 12386536,
@@ -2143,7 +1695,7 @@
         "sha256": "fcc7c263c15e4276a315dc094f584f8737874387d06830fd9c29e3acf7a44aa9"
       },
       "signatureObservation": null,
-      "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
+      "sourceCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
       "sourceIdentity": {
         "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
         "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
@@ -2216,23 +1768,10 @@
         ],
         "sourceOverlay": 0
       },
-      "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-      "tag": "v1.15.0-polaris-beta.1.dev.1",
+      "sourceTree": "a3c8b2349ac9332da921b5f4bce804e6e4bfeb42",
+      "tag": "v1.15.0-polaris-beta.1.dev.2",
       "tags": "with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0,with_purego",
       "target": "linux/amd64",
-      "trustedExecution": {
-        "loader": "linux-sealed-fd-v1",
-        "purposes": [
-          "check-config-v1",
-          "tls-inventory-v1",
-          "run-main-v1",
-          "run-login-v1",
-          "run-speedtest-v1"
-        ],
-        "schema": "polaris-trusted-execution-v1",
-        "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-        "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d"
-      },
       "variant": {
         "go386": "",
         "goarm": "",
@@ -2241,29 +1780,29 @@
         "libc": "",
         "linkage": "shared-purego"
       },
-      "version": "1.15.0-polaris-beta.1.dev.1",
+      "version": "1.15.0-polaris-beta.1.dev.2",
       "releaseAsset": {
-        "name": "sing-box-polaris-1.15.0-beta.1.dev.1-linux-amd64.tar.gz",
-        "bytes": 33735231,
-        "sha256": "3f5e69271fcb351b6b0941d1220a821383ec48c111a9d1f608d8de49e3a9a114",
-        "assetId": 891112517,
-        "releaseId": 485026918,
-        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.1/sing-box-polaris-1.15.0-beta.1.dev.1-linux-amd64.tar.gz"
+        "name": "sing-box-polaris-1.15.0-beta.1.dev.2-linux-amd64.tar.gz",
+        "bytes": 33764943,
+        "sha256": "da2e2297519d392a2739d217173e76a8e3a0bb150029b702c0dfa8ea0071912a",
+        "assetId": 893031232,
+        "releaseId": 485616019,
+        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.2/sing-box-polaris-1.15.0-beta.1.dev.2-linux-amd64.tar.gz"
       }
     },
     "win": {
       "archive": {
-        "bytes": 34226339,
+        "bytes": 34259184,
         "members": {
-          "sing-box-1.15.0-polaris-beta.1.dev.1-windows-amd64/LICENSE": "bb3805862b583aee73ad6f7805ec634747a37257a637a3069857843f05ea589c",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-windows-amd64/TLS-DEPENDENCY-NOTICES.txt": "b688c16235a325eb74fc5da12d842eab9ddb88b55f989f29c68179596281009f",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-windows-amd64/libcronet.dll": "605af9efeb8daeab3926f6c3f34e0f075edf31645e2952be2e2a5dca13a97fc2",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-windows-amd64/sing-box.exe": "74030f983aa9c3aa4a7c7f5fb1bf5a136ba3a3beab8f672b1173eb69d5f3c422"
+          "sing-box-1.15.0-polaris-beta.1.dev.2-windows-amd64/LICENSE": "bb3805862b583aee73ad6f7805ec634747a37257a637a3069857843f05ea589c",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-windows-amd64/TLS-DEPENDENCY-NOTICES.txt": "b688c16235a325eb74fc5da12d842eab9ddb88b55f989f29c68179596281009f",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-windows-amd64/libcronet.dll": "605af9efeb8daeab3926f6c3f34e0f075edf31645e2952be2e2a5dca13a97fc2",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-windows-amd64/sing-box.exe": "339b6202588071e1dfdc00a8d9f289eeded54e303e5663d45f60e3b3094afc26"
         },
-        "name": "sing-box-1.15.0-polaris-beta.1.dev.1-windows-amd64.zip",
-        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.1-windows-amd64.zip",
-        "root": "sing-box-1.15.0-polaris-beta.1.dev.1-windows-amd64",
-        "sha256": "ac070d915a96ee1da49d5aeb446a0d7177877d6d4cb6aff896cc6ff3b3bcb314"
+        "name": "sing-box-1.15.0-polaris-beta.1.dev.2-windows-amd64.zip",
+        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.2-windows-amd64.zip",
+        "root": "sing-box-1.15.0-polaris-beta.1.dev.2-windows-amd64",
+        "sha256": "ddf64b74059653da618cf4c3e4d588965cb6b6ff813df8b6581dad0c2f9bc472"
       },
       "buildGraph": {
         "localReplacements": [
@@ -2988,31 +2527,23 @@
           "GOOS": "windows",
           "vcs": "git",
           "vcs.modified": "false",
-          "vcs.revision": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-          "vcs.time": "2026-12-16T14:28:47Z"
+          "vcs.revision": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
+          "vcs.time": "2026-12-16T22:43:10Z"
         }
       },
       "buildID": "",
       "core": {
-        "bytes": 79462912,
+        "bytes": 79534592,
         "member": "sing-box.exe",
-        "sha256": "74030f983aa9c3aa4a7c7f5fb1bf5a136ba3a3beab8f672b1173eb69d5f3c422"
+        "sha256": "339b6202588071e1dfdc00a8d9f289eeded54e303e5663d45f60e3b3094afc26"
       },
       "finalPackageCronetSmoke": {
-        "arch": "amd64",
-        "coreSha256": "74030f983aa9c3aa4a7c7f5fb1bf5a136ba3a3beab8f672b1173eb69d5f3c422",
-        "go": "go1.27.5",
-        "gvisorCompiled": true,
-        "librarySha256": "605af9efeb8daeab3926f6c3f34e0f075edf31645e2952be2e2a5dca13a97fc2",
-        "linkage": "shared-purego",
-        "naiveOutbound": true,
-        "os": "windows",
-        "status": "passed",
-        "version": "154.0.8037.49"
+        "coreSha256": "339b6202588071e1dfdc00a8d9f289eeded54e303e5663d45f60e3b3094afc26",
+        "status": "passed"
       },
       "goVersion": "go1.27.5",
-      "id": "sing-box-1.15.0-polaris-beta.1.dev.1-windows-amd64",
-      "rawBuildInfo": "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\polaris-native-inspect-3291715830\\sing-box.exe: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.1\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/alexbrainman/sspi\tv0.0.0-20250919150558-7d374ff0d59e\th1:4dAU9FXIyQktpoUAgOJK3OTFc/xug0PCXYCqU0FgDKI=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dblohm7/wingoes\tv0.0.0-20260526185140-fb298caac7ca\th1:h1Awca4lQOspNR/2eeo04Ricn5NixDX9mb17WSAgLhQ=\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/ebitengine/purego\tv0.11.3\th1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go-ole/go-ole\tv1.3.0\th1:Dt6ye7+vXGIKZ7Xtk4s6/xVdGDQynvom7xCFEdWr6uE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/inconshreveable/mousetrap\tv1.1.0\th1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/windows_amd64\tv0.0.0-20261126082848-2767273ce7ab\th1:FTyApOncJlVBQZGTK31zcjq8z7SngapwmdZJnCTdDDU=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/certstore\tv0.1.1-0.20260409135935-3638fb84b77d\th1:JcGKBZAL7ePLwOhUdN8qGQZlP5GueEiIZwY7R62pejE=\n\tdep\tgithub.com/tailscale/go-winio\tv0.0.0-20231025203758-c4f33415bf55\th1:Gzfnfk2TWrk8Jj4P4c1a3CtQyMaTVCznlkLZI++hok4=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wintun\tv0.0.0-20230126152724-0fa3db229ce2\th1:B82qJJgjvYKsXS9jeunTOisW56dUokqW/FOteYJJ/yg=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgolang.zx2c4.com/wireguard/windows\tv1.0.1\th1:eOxiDVbywPC+ZQqvdCK7x+ZwWXKbYv50TtH8ysFIbw8=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_purego,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=windows\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=d0e47133f6f83f1627686324e87b8bf8b96d2b0d\n\tbuild\tvcs.time=2026-12-16T14:28:47Z\n\tbuild\tvcs.modified=false\n",
+      "id": "sing-box-1.15.0-polaris-beta.1.dev.2-windows-amd64",
+      "rawBuildInfo": "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\polaris-native-inspect-2535330103\\sing-box.exe: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.2\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/alexbrainman/sspi\tv0.0.0-20250919150558-7d374ff0d59e\th1:4dAU9FXIyQktpoUAgOJK3OTFc/xug0PCXYCqU0FgDKI=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dblohm7/wingoes\tv0.0.0-20260526185140-fb298caac7ca\th1:h1Awca4lQOspNR/2eeo04Ricn5NixDX9mb17WSAgLhQ=\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/ebitengine/purego\tv0.11.3\th1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go-ole/go-ole\tv1.3.0\th1:Dt6ye7+vXGIKZ7Xtk4s6/xVdGDQynvom7xCFEdWr6uE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/inconshreveable/mousetrap\tv1.1.0\th1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/windows_amd64\tv0.0.0-20261126082848-2767273ce7ab\th1:FTyApOncJlVBQZGTK31zcjq8z7SngapwmdZJnCTdDDU=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/certstore\tv0.1.1-0.20260409135935-3638fb84b77d\th1:JcGKBZAL7ePLwOhUdN8qGQZlP5GueEiIZwY7R62pejE=\n\tdep\tgithub.com/tailscale/go-winio\tv0.0.0-20231025203758-c4f33415bf55\th1:Gzfnfk2TWrk8Jj4P4c1a3CtQyMaTVCznlkLZI++hok4=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wintun\tv0.0.0-20230126152724-0fa3db229ce2\th1:B82qJJgjvYKsXS9jeunTOisW56dUokqW/FOteYJJ/yg=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgolang.zx2c4.com/wireguard/windows\tv1.0.1\th1:eOxiDVbywPC+ZQqvdCK7x+ZwWXKbYv50TtH8ysFIbw8=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_purego,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=windows\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=0d2b16d7d7488d7fa98449c97bcc42a578e21c5e\n\tbuild\tvcs.time=2026-12-16T22:43:10Z\n\tbuild\tvcs.modified=false\n",
       "schema": "polaris-upstream-native-receipt-v1",
       "sidecar": {
         "bytes": 9901056,
@@ -3020,7 +2551,7 @@
         "sha256": "605af9efeb8daeab3926f6c3f34e0f075edf31645e2952be2e2a5dca13a97fc2"
       },
       "signatureObservation": null,
-      "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
+      "sourceCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
       "sourceIdentity": {
         "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
         "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
@@ -3093,8 +2624,8 @@
         ],
         "sourceOverlay": 0
       },
-      "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-      "tag": "v1.15.0-polaris-beta.1.dev.1",
+      "sourceTree": "a3c8b2349ac9332da921b5f4bce804e6e4bfeb42",
+      "tag": "v1.15.0-polaris-beta.1.dev.2",
       "tags": "with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_purego,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0",
       "target": "windows/amd64",
       "variant": {
@@ -3105,28 +2636,28 @@
         "libc": "",
         "linkage": "shared-purego"
       },
-      "version": "1.15.0-polaris-beta.1.dev.1",
+      "version": "1.15.0-polaris-beta.1.dev.2",
       "releaseAsset": {
-        "name": "sing-box-polaris-1.15.0-beta.1.dev.1-windows-amd64.zip",
-        "bytes": 34226339,
-        "sha256": "ac070d915a96ee1da49d5aeb446a0d7177877d6d4cb6aff896cc6ff3b3bcb314",
-        "assetId": 891113244,
-        "releaseId": 485026918,
-        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.1/sing-box-polaris-1.15.0-beta.1.dev.1-windows-amd64.zip"
+        "name": "sing-box-polaris-1.15.0-beta.1.dev.2-windows-amd64.zip",
+        "bytes": 34259184,
+        "sha256": "ddf64b74059653da618cf4c3e4d588965cb6b6ff813df8b6581dad0c2f9bc472",
+        "assetId": 893031847,
+        "releaseId": 485616019,
+        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.2/sing-box-polaris-1.15.0-beta.1.dev.2-windows-amd64.zip"
       }
     },
     "mac-x64": {
       "archive": {
-        "bytes": 33883902,
+        "bytes": 33906579,
         "members": {
-          "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-amd64/LICENSE": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-amd64/TLS-DEPENDENCY-NOTICES.txt": "5f4124e11c96908b0f13ca0d6747ffb276ffe1846d934818118f6efa362dd730",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-amd64/sing-box": "83f080c669a10c17a62981b46ab3659d06aaf8abeac51c5fe0ab39854672b394"
+          "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-amd64/LICENSE": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-amd64/TLS-DEPENDENCY-NOTICES.txt": "5f4124e11c96908b0f13ca0d6747ffb276ffe1846d934818118f6efa362dd730",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-amd64/sing-box": "bba1a3e25e3227c21cadb01bf72360fba674c796453174a4ebffa0e0018f013a"
         },
-        "name": "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-amd64.tar.gz",
-        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.1-darwin-amd64.tar.gz",
-        "root": "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-amd64",
-        "sha256": "bb346a0ec337cc67c6e74155f8e68d725bc85a5e05f24489c1c496e4997daaaf"
+        "name": "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-amd64.tar.gz",
+        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.2-darwin-amd64.tar.gz",
+        "root": "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-amd64",
+        "sha256": "ef42b7249c6e2b3bbd5c155ee610eef092572f3e74c65cc48cc20d91c77aef50"
       },
       "buildGraph": {
         "localReplacements": [
@@ -3821,508 +3352,31 @@
           "GOOS": "darwin",
           "vcs": "git",
           "vcs.modified": "false",
-          "vcs.revision": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-          "vcs.time": "2026-12-16T14:28:47Z"
+          "vcs.revision": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
+          "vcs.time": "2026-12-16T22:43:10Z"
         }
       },
       "buildID": "",
       "core": {
-        "bytes": 88604272,
+        "bytes": 88670416,
         "member": "sing-box",
-        "sha256": "83f080c669a10c17a62981b46ab3659d06aaf8abeac51c5fe0ab39854672b394"
+        "sha256": "bba1a3e25e3227c21cadb01bf72360fba674c796453174a4ebffa0e0018f013a"
       },
       "finalPackageCronetSmoke": {
-        "arch": "amd64",
-        "coreSha256": "83f080c669a10c17a62981b46ab3659d06aaf8abeac51c5fe0ab39854672b394",
-        "go": "go1.27.5",
-        "gvisorCompiled": true,
-        "librarySha256": null,
-        "linkage": "static-cgo",
-        "macosExecution": {
-          "archiveSha256": "bb346a0ec337cc67c6e74155f8e68d725bc85a5e05f24489c1c496e4997daaaf",
-          "core": {
-            "bytes": 88604272,
-            "member": "sing-box",
-            "sha256": "83f080c669a10c17a62981b46ab3659d06aaf8abeac51c5fe0ab39854672b394"
-          },
-          "cronet": {
-            "arch": "amd64",
-            "go": "go1.27.5",
-            "gvisorCompiled": true,
-            "linkage": "static-cgo",
-            "os": "darwin",
-            "version": "154.0.8037.49"
-          },
-          "postSign": {
-            "cdHash": "b36ca6eed39b179cf12b130df4894a659ebfcd96",
-            "coreBytes": 88604272,
-            "coreSHA256": "83f080c669a10c17a62981b46ab3659d06aaf8abeac51c5fe0ab39854672b394",
-            "nativeLoader": {
-              "arch": "amd64",
-              "commandsSHA256": "2a8c1b6ed72ec84e1aff3f5719bf30d0dfe8a940331b77809609e3ef765482ae",
-              "dyld": "/usr/lib/dyld",
-              "libraries": [
-                "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
-                "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices",
-                "/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork",
-                "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
-                "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
-                "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices",
-                "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText",
-                "/System/Library/Frameworks/CoreWLAN.framework/Versions/A/CoreWLAN",
-                "/System/Library/Frameworks/CryptoTokenKit.framework/Versions/A/CryptoTokenKit",
-                "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
-                "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
-                "/System/Library/Frameworks/LocalAuthentication.framework/Versions/A/LocalAuthentication",
-                "/System/Library/Frameworks/Network.framework/Versions/A/Network",
-                "/System/Library/Frameworks/OpenDirectory.framework/Versions/A/OpenDirectory",
-                "/System/Library/Frameworks/Security.framework/Versions/A/Security",
-                "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration",
-                "/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers",
-                "/usr/lib/libSystem.B.dylib",
-                "/usr/lib/libbsm.0.dylib",
-                "/usr/lib/libobjc.A.dylib",
-                "/usr/lib/libpmenergy.dylib",
-                "/usr/lib/libpmsample.dylib",
-                "/usr/lib/libresolv.9.dylib"
-              ],
-              "signatureBytes": 704992,
-              "signatureOffset": 87899280,
-              "signatureSHA256": "25770fe3e4d5e3b19e27cf615ccdce7e0fa1f964a610067e01bb70fd93283a96"
-            },
-            "signatureVerified": true
-          },
-          "runAttempt": 1,
-          "runId": 49820102828,
-          "schema": "polaris-macos-native-execution-proof-v1",
-          "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-          "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-          "target": "darwin/amd64",
-          "tlsProbe": {
-            "capabilities": {
-              "arch": "amd64",
-              "buildTags": "with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0",
-              "coreVersion": "1.15.0-polaris-beta.1.dev.1",
-              "curvePreferencesSupported": false,
-              "defaultFingerprint": "chrome",
-              "enabled": true,
-              "goVersion": "go1.27.5",
-              "legacyChromeAliases": [
-                "chrome_psk",
-                "chrome_psk_shuffle",
-                "chrome_padding_psk_shuffle",
-                "chrome_pq",
-                "chrome_pq_psk"
-              ],
-              "modules": [
-                {
-                  "path": "github.com/metacubex/utls",
-                  "replace": {
-                    "path": "./third_party/metacubex-utls",
-                    "sum": "",
-                    "version": "(devel)"
-                  },
-                  "sum": "",
-                  "version": "v1.9.0-alpha.1"
-                },
-                {
-                  "path": "github.com/refraction-networking/utls",
-                  "sum": "h1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=",
-                  "version": "v1.8.3-0.20261006222701-ff1b50fbbe9a"
-                }
-              ],
-              "negotiationEvidence": "template offer only; negotiated group requires an actual completed TLS handshake",
-              "os": "darwin",
-              "profiles": [
-                {
-                  "client": "Chrome",
-                  "displayName": "Random browser",
-                  "id": "random",
-                  "selection": "process-browser",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "155"
-                },
-                {
-                  "client": "Randomized",
-                  "displayName": "Randomized ClientHello",
-                  "id": "randomized",
-                  "selection": "process-seeded-generator",
-                  "templateOffersX25519MLKEM768": null,
-                  "templateVersion": "0"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome (Auto)",
-                  "id": "chrome",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "155"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome 155",
-                  "id": "chrome_155",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "155"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome 133",
-                  "id": "chrome_133",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "133"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox (Auto)",
-                  "id": "firefox",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "148"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox 148",
-                  "id": "firefox_148",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "148"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox 120",
-                  "id": "firefox_120",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "120"
-                },
-                {
-                  "client": "Edge",
-                  "displayName": "Edge (Auto)",
-                  "id": "edge",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "85"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari (Auto)",
-                  "id": "safari",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "26.3"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari 26.3",
-                  "id": "safari_26_3",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "26.3"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari 16.0",
-                  "id": "safari_16_0",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "16.0"
-                },
-                {
-                  "client": "360Browser",
-                  "displayName": "360 (Auto)",
-                  "id": "360",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "7.5"
-                },
-                {
-                  "client": "QQBrowser",
-                  "displayName": "QQ (Auto)",
-                  "id": "qq",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "11.1"
-                },
-                {
-                  "client": "iOS",
-                  "displayName": "iOS (Auto)",
-                  "id": "ios",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "14"
-                },
-                {
-                  "client": "Android",
-                  "displayName": "Android 11 OkHttp",
-                  "id": "android",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "11"
-                }
-              ],
-              "randomSemantics": "one browser Auto template selected per process; libbox instance restart does not reselect",
-              "randomizedSemantics": "weighted randomized generator with process-scoped seed; not a browser draw and not guaranteed different per connection",
-              "realityX25519MLKEM768": "removed from supported groups and key shares before REALITY authentication",
-              "requiredGoVersion": "go1.27.5",
-              "schema": "polaris-tls-fingerprint-capabilities-v1",
-              "shadowTLSSessionIDWithECHSupported": false,
-              "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-              "sourceModified": false
-            },
-            "configurationChecks": [
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "random",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "randomized",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_155",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_133",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox_148",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox_120",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "edge",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari_26_3",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari_16_0",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "360",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "qq",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "ios",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "android",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_psk",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_psk_shuffle",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_padding_psk_shuffle",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_pq",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_pq_psk",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": null,
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "",
-                "output": ""
-              },
-              {
-                "enabled": false,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": null,
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "polaris_unknown_profile",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: polaris_unknown_profile\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "default",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: default\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "disabled",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: disabled\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "follow",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: follow\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "safari_15_3",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: safari_15_3\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "safari_15_5",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: safari_15_5\n"
-              },
-              {
-                "exitCode": 0,
-                "expectedPass": true,
-                "outbound": "shadowtls",
-                "output": "",
-                "realECH": false,
-                "version": 3
-              },
-              {
-                "exitCode": 1,
-                "expectedPass": false,
-                "outbound": "shadowtls",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: ECH is only supported in ShadowTLS v2\n",
-                "realECH": true,
-                "version": 3
-              }
-            ],
-            "coreBytes": 88604272,
-            "coreSHA256": "83f080c669a10c17a62981b46ab3659d06aaf8abeac51c5fe0ab39854672b394",
-            "networkHandshakeValidated": false,
-            "schema": "polaris-tls-fingerprint-runtime-probe-v1"
-          },
-          "version": "1.15.0-polaris-beta.1.dev.1"
-        },
-        "naiveOutbound": true,
-        "os": "darwin",
-        "status": "passed",
-        "version": "154.0.8037.49"
+        "coreSha256": "bba1a3e25e3227c21cadb01bf72360fba674c796453174a4ebffa0e0018f013a",
+        "status": "passed"
       },
       "goVersion": "go1.27.5",
-      "id": "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-amd64",
-      "rawBuildInfo": "/var/folders/n5/wh8p6gt11cd6xn_jl5gx9jbh0000gn/T/polaris-native-inspect-3546195507/sing-box: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.1\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/creack/pty\tv1.1.24\th1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/darwin_amd64\tv0.0.0-20261126082848-2767273ce7ab\th1:02j2tO8CXU9gi39kN1LFgJpq0ZcCJxaJgTPObR2Js2g=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/certstore\tv0.1.1-0.20260409135935-3638fb84b77d\th1:JcGKBZAL7ePLwOhUdN8qGQZlP5GueEiIZwY7R62pejE=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/peercred\tv0.0.0-20250107143737-35a0c7bd7edc\th1:24heQPtnFR+yfntqhI3oAu9i27nEojcQ4NuBQOo5ZFA=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=1\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=darwin\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=d0e47133f6f83f1627686324e87b8bf8b96d2b0d\n\tbuild\tvcs.time=2026-12-16T14:28:47Z\n\tbuild\tvcs.modified=false\n",
+      "id": "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-amd64",
+      "rawBuildInfo": "/var/folders/n5/wh8p6gt11cd6xn_jl5gx9jbh0000gn/T/polaris-native-inspect-2170693960/sing-box: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.2\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/creack/pty\tv1.1.24\th1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/darwin_amd64\tv0.0.0-20261126082848-2767273ce7ab\th1:02j2tO8CXU9gi39kN1LFgJpq0ZcCJxaJgTPObR2Js2g=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/certstore\tv0.1.1-0.20260409135935-3638fb84b77d\th1:JcGKBZAL7ePLwOhUdN8qGQZlP5GueEiIZwY7R62pejE=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/peercred\tv0.0.0-20250107143737-35a0c7bd7edc\th1:24heQPtnFR+yfntqhI3oAu9i27nEojcQ4NuBQOo5ZFA=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=1\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=darwin\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=0d2b16d7d7488d7fa98449c97bcc42a578e21c5e\n\tbuild\tvcs.time=2026-12-16T22:43:10Z\n\tbuild\tvcs.modified=false\n",
       "schema": "polaris-upstream-native-receipt-v1",
       "sidecar": null,
       "signatureObservation": {
-        "cdHash": "b36ca6eed39b179cf12b130df4894a659ebfcd96",
+        "cdHash": "5be6a584092cf2fcf7de08d5606d308b4c30720a",
         "state": "signed",
         "trustValidated": false
       },
-      "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
+      "sourceCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
       "sourceIdentity": {
         "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
         "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
@@ -4395,20 +3449,10 @@
         ],
         "sourceOverlay": 0
       },
-      "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-      "tag": "v1.15.0-polaris-beta.1.dev.1",
+      "sourceTree": "a3c8b2349ac9332da921b5f4bce804e6e4bfeb42",
+      "tag": "v1.15.0-polaris-beta.1.dev.2",
       "tags": "with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0",
       "target": "darwin/amd64",
-      "trustedExecution": {
-        "loader": "macos-root-private-v1",
-        "purposes": [
-          "check-config-v1",
-          "run-main-v1"
-        ],
-        "schema": "polaris-trusted-execution-v1",
-        "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-        "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d"
-      },
       "variant": {
         "go386": "",
         "goarm": "",
@@ -4417,28 +3461,28 @@
         "libc": "",
         "linkage": "static-cgo"
       },
-      "version": "1.15.0-polaris-beta.1.dev.1",
+      "version": "1.15.0-polaris-beta.1.dev.2",
       "releaseAsset": {
-        "name": "sing-box-polaris-1.15.0-beta.1.dev.1-darwin-amd64.tar.gz",
-        "bytes": 33883902,
-        "sha256": "bb346a0ec337cc67c6e74155f8e68d725bc85a5e05f24489c1c496e4997daaaf",
-        "assetId": 891112026,
-        "releaseId": 485026918,
-        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.1/sing-box-polaris-1.15.0-beta.1.dev.1-darwin-amd64.tar.gz"
+        "name": "sing-box-polaris-1.15.0-beta.1.dev.2-darwin-amd64.tar.gz",
+        "bytes": 33906579,
+        "sha256": "ef42b7249c6e2b3bbd5c155ee610eef092572f3e74c65cc48cc20d91c77aef50",
+        "assetId": 893030806,
+        "releaseId": 485616019,
+        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.2/sing-box-polaris-1.15.0-beta.1.dev.2-darwin-amd64.tar.gz"
       }
     },
     "mac-arm64": {
       "archive": {
-        "bytes": 30537730,
+        "bytes": 30852220,
         "members": {
-          "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-arm64/LICENSE": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-arm64/TLS-DEPENDENCY-NOTICES.txt": "5f4124e11c96908b0f13ca0d6747ffb276ffe1846d934818118f6efa362dd730",
-          "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-arm64/sing-box": "ae00e4b943af44ad54a3b01a59d8657ae6c818f893de9bb566b39bd279124243"
+          "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-arm64/LICENSE": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-arm64/TLS-DEPENDENCY-NOTICES.txt": "5f4124e11c96908b0f13ca0d6747ffb276ffe1846d934818118f6efa362dd730",
+          "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-arm64/sing-box": "12111db3fa20315042eb8b557580ad055c8f8b39cb209431f6574039c9035f16"
         },
-        "name": "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-arm64.tar.gz",
-        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.1-darwin-arm64.tar.gz",
-        "root": "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-arm64",
-        "sha256": "370d5a0d08288e17692701b9b2d5a34f0877e39e57e156e2422005c3595a6fc7"
+        "name": "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-arm64.tar.gz",
+        "releaseName": "sing-box-polaris-1.15.0-beta.1.dev.2-darwin-arm64.tar.gz",
+        "root": "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-arm64",
+        "sha256": "c5f0bcb0a0eba8f3bb40b6e9d7a351187f0a665b0a96ed367511a32989e5b4fa"
       },
       "buildGraph": {
         "localReplacements": [
@@ -5133,508 +4177,31 @@
           "GOOS": "darwin",
           "vcs": "git",
           "vcs.modified": "false",
-          "vcs.revision": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-          "vcs.time": "2026-12-16T14:28:47Z"
+          "vcs.revision": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
+          "vcs.time": "2026-12-16T22:43:10Z"
         }
       },
       "buildID": "",
       "core": {
-        "bytes": 82055074,
+        "bytes": 82649602,
         "member": "sing-box",
-        "sha256": "ae00e4b943af44ad54a3b01a59d8657ae6c818f893de9bb566b39bd279124243"
+        "sha256": "12111db3fa20315042eb8b557580ad055c8f8b39cb209431f6574039c9035f16"
       },
       "finalPackageCronetSmoke": {
-        "arch": "arm64",
-        "coreSha256": "ae00e4b943af44ad54a3b01a59d8657ae6c818f893de9bb566b39bd279124243",
-        "go": "go1.27.5",
-        "gvisorCompiled": true,
-        "librarySha256": null,
-        "linkage": "static-cgo",
-        "macosExecution": {
-          "archiveSha256": "370d5a0d08288e17692701b9b2d5a34f0877e39e57e156e2422005c3595a6fc7",
-          "core": {
-            "bytes": 82055074,
-            "member": "sing-box",
-            "sha256": "ae00e4b943af44ad54a3b01a59d8657ae6c818f893de9bb566b39bd279124243"
-          },
-          "cronet": {
-            "arch": "arm64",
-            "go": "go1.27.5",
-            "gvisorCompiled": true,
-            "linkage": "static-cgo",
-            "os": "darwin",
-            "version": "154.0.8037.49"
-          },
-          "postSign": {
-            "cdHash": "3ccbfa9d5e58f8beb65b3ff19115c150b05242bd",
-            "coreBytes": 82055074,
-            "coreSHA256": "ae00e4b943af44ad54a3b01a59d8657ae6c818f893de9bb566b39bd279124243",
-            "nativeLoader": {
-              "arch": "arm64",
-              "commandsSHA256": "3a966bb6ca30393c4c0d3856ab3e7e48055997b4bd285006d8614fab853eb197",
-              "dyld": "/usr/lib/dyld",
-              "libraries": [
-                "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
-                "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices",
-                "/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork",
-                "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
-                "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
-                "/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices",
-                "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText",
-                "/System/Library/Frameworks/CoreWLAN.framework/Versions/A/CoreWLAN",
-                "/System/Library/Frameworks/CryptoTokenKit.framework/Versions/A/CryptoTokenKit",
-                "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
-                "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
-                "/System/Library/Frameworks/LocalAuthentication.framework/Versions/A/LocalAuthentication",
-                "/System/Library/Frameworks/Network.framework/Versions/A/Network",
-                "/System/Library/Frameworks/OpenDirectory.framework/Versions/A/OpenDirectory",
-                "/System/Library/Frameworks/Security.framework/Versions/A/Security",
-                "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration",
-                "/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers",
-                "/usr/lib/libSystem.B.dylib",
-                "/usr/lib/libbsm.0.dylib",
-                "/usr/lib/libobjc.A.dylib",
-                "/usr/lib/libpmenergy.dylib",
-                "/usr/lib/libpmsample.dylib",
-                "/usr/lib/libresolv.9.dylib"
-              ],
-              "signatureBytes": 636210,
-              "signatureOffset": 81418864,
-              "signatureSHA256": "8263c58ccfcb9b36990ba4db6bf312d4877eb1d641405c0659661e8f607b4725"
-            },
-            "signatureVerified": true
-          },
-          "runAttempt": 3,
-          "runId": 49820102828,
-          "schema": "polaris-macos-native-execution-proof-v1",
-          "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-          "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-          "target": "darwin/arm64",
-          "tlsProbe": {
-            "capabilities": {
-              "arch": "arm64",
-              "buildTags": "with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0",
-              "coreVersion": "1.15.0-polaris-beta.1.dev.1",
-              "curvePreferencesSupported": false,
-              "defaultFingerprint": "chrome",
-              "enabled": true,
-              "goVersion": "go1.27.5",
-              "legacyChromeAliases": [
-                "chrome_psk",
-                "chrome_psk_shuffle",
-                "chrome_padding_psk_shuffle",
-                "chrome_pq",
-                "chrome_pq_psk"
-              ],
-              "modules": [
-                {
-                  "path": "github.com/metacubex/utls",
-                  "replace": {
-                    "path": "./third_party/metacubex-utls",
-                    "sum": "",
-                    "version": "(devel)"
-                  },
-                  "sum": "",
-                  "version": "v1.9.0-alpha.1"
-                },
-                {
-                  "path": "github.com/refraction-networking/utls",
-                  "sum": "h1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=",
-                  "version": "v1.8.3-0.20261006222701-ff1b50fbbe9a"
-                }
-              ],
-              "negotiationEvidence": "template offer only; negotiated group requires an actual completed TLS handshake",
-              "os": "darwin",
-              "profiles": [
-                {
-                  "client": "Safari",
-                  "displayName": "Random browser",
-                  "id": "random",
-                  "selection": "process-browser",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "26.3"
-                },
-                {
-                  "client": "Randomized",
-                  "displayName": "Randomized ClientHello",
-                  "id": "randomized",
-                  "selection": "process-seeded-generator",
-                  "templateOffersX25519MLKEM768": null,
-                  "templateVersion": "0"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome (Auto)",
-                  "id": "chrome",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "155"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome 155",
-                  "id": "chrome_155",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "155"
-                },
-                {
-                  "client": "Chrome",
-                  "displayName": "Chrome 133",
-                  "id": "chrome_133",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "133"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox (Auto)",
-                  "id": "firefox",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "148"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox 148",
-                  "id": "firefox_148",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "148"
-                },
-                {
-                  "client": "Firefox",
-                  "displayName": "Firefox 120",
-                  "id": "firefox_120",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "120"
-                },
-                {
-                  "client": "Edge",
-                  "displayName": "Edge (Auto)",
-                  "id": "edge",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "85"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari (Auto)",
-                  "id": "safari",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "26.3"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari 26.3",
-                  "id": "safari_26_3",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": true,
-                  "templateVersion": "26.3"
-                },
-                {
-                  "client": "Safari",
-                  "displayName": "Safari 16.0",
-                  "id": "safari_16_0",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "16.0"
-                },
-                {
-                  "client": "360Browser",
-                  "displayName": "360 (Auto)",
-                  "id": "360",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "7.5"
-                },
-                {
-                  "client": "QQBrowser",
-                  "displayName": "QQ (Auto)",
-                  "id": "qq",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "11.1"
-                },
-                {
-                  "client": "iOS",
-                  "displayName": "iOS (Auto)",
-                  "id": "ios",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "14"
-                },
-                {
-                  "client": "Android",
-                  "displayName": "Android 11 OkHttp",
-                  "id": "android",
-                  "selection": "profile",
-                  "templateOffersX25519MLKEM768": false,
-                  "templateVersion": "11"
-                }
-              ],
-              "randomSemantics": "one browser Auto template selected per process; libbox instance restart does not reselect",
-              "randomizedSemantics": "weighted randomized generator with process-scoped seed; not a browser draw and not guaranteed different per connection",
-              "realityX25519MLKEM768": "removed from supported groups and key shares before REALITY authentication",
-              "requiredGoVersion": "go1.27.5",
-              "schema": "polaris-tls-fingerprint-capabilities-v1",
-              "shadowTLSSessionIDWithECHSupported": false,
-              "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-              "sourceModified": false
-            },
-            "configurationChecks": [
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "random",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "randomized",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_155",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_133",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox_148",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "firefox_120",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "edge",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari_26_3",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "safari_16_0",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "360",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "qq",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "ios",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "android",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_psk",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_psk_shuffle",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_padding_psk_shuffle",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_pq",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "chrome_pq_psk",
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": null,
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": "",
-                "output": ""
-              },
-              {
-                "enabled": false,
-                "exitCode": 0,
-                "expectedPass": true,
-                "fingerprint": null,
-                "output": ""
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "polaris_unknown_profile",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: polaris_unknown_profile\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "default",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: default\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "disabled",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: disabled\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "follow",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: follow\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "safari_15_3",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: safari_15_3\n"
-              },
-              {
-                "enabled": true,
-                "exitCode": 1,
-                "expectedPass": false,
-                "fingerprint": "safari_15_5",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: unknown uTLS fingerprint: safari_15_5\n"
-              },
-              {
-                "exitCode": 0,
-                "expectedPass": true,
-                "outbound": "shadowtls",
-                "output": "",
-                "realECH": false,
-                "version": 3
-              },
-              {
-                "exitCode": 1,
-                "expectedPass": false,
-                "outbound": "shadowtls",
-                "output": "\u001b[31mFATAL\u001b[0m[0000] initialize outbound[0]: ECH is only supported in ShadowTLS v2\n",
-                "realECH": true,
-                "version": 3
-              }
-            ],
-            "coreBytes": 82055074,
-            "coreSHA256": "ae00e4b943af44ad54a3b01a59d8657ae6c818f893de9bb566b39bd279124243",
-            "networkHandshakeValidated": false,
-            "schema": "polaris-tls-fingerprint-runtime-probe-v1"
-          },
-          "version": "1.15.0-polaris-beta.1.dev.1"
-        },
-        "naiveOutbound": true,
-        "os": "darwin",
-        "status": "passed",
-        "version": "154.0.8037.49"
+        "coreSha256": "12111db3fa20315042eb8b557580ad055c8f8b39cb209431f6574039c9035f16",
+        "status": "passed"
       },
       "goVersion": "go1.27.5",
-      "id": "sing-box-1.15.0-polaris-beta.1.dev.1-darwin-arm64",
-      "rawBuildInfo": "/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/polaris-native-inspect-347989546/sing-box: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.1\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/creack/pty\tv1.1.24\th1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/darwin_arm64\tv0.0.0-20261126082848-2767273ce7ab\th1:NuLOdg08UsZaq49TJw9KDeELhoaFGV094YZ5x6R+hBA=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/certstore\tv0.1.1-0.20260409135935-3638fb84b77d\th1:JcGKBZAL7ePLwOhUdN8qGQZlP5GueEiIZwY7R62pejE=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/peercred\tv0.0.0-20250107143737-35a0c7bd7edc\th1:24heQPtnFR+yfntqhI3oAu9i27nEojcQ4NuBQOo5ZFA=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=1\n\tbuild\tGOARCH=arm64\n\tbuild\tGOOS=darwin\n\tbuild\tGOARM64=v8.0\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=d0e47133f6f83f1627686324e87b8bf8b96d2b0d\n\tbuild\tvcs.time=2026-12-16T14:28:47Z\n\tbuild\tvcs.modified=false\n",
+      "id": "sing-box-1.15.0-polaris-beta.1.dev.2-darwin-arm64",
+      "rawBuildInfo": "/var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/polaris-native-inspect-3006118066/sing-box: go1.27.5\n\tpath\tgithub.com/sagernet/sing-box/cmd/sing-box\n\tmod\tgithub.com/sagernet/sing-box\tv1.15.0-polaris-beta.1.dev.2\t\n\tdep\tfilippo.io/bigmod\tv0.1.0\th1:UNzDk7y9ADKST+axd9skUpBQeW7fG2KrTZyOE4uGQy8=\n\tdep\tfilippo.io/edwards25519\tv1.2.0\th1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\tdep\tgithub.com/RyuaNerin/go-krypto\tv1.3.0\th1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=\n\tdep\tgithub.com/ajg/form\tv1.5.1\th1:t9c7v8JUKu/XxOGBU0yjNpaMloxGEJhUkqFRq0ibGeU=\n\tdep\tgithub.com/anchore/go-lzo\tv0.1.0\th1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=\n\tdep\tgithub.com/andybalholm/brotli\tv1.1.0\th1:eLKJA0d02Lf0mVpIDgYnqXcUn0GqVmEFny3VuID1U3M=\n\tdep\tgithub.com/anmitsu/go-shlex\tv0.0.0-20200514113438-38f4b401e2be\th1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=\n\tdep\tgithub.com/axiomhq/hyperloglog\tv0.2.6\th1:sRhvvF3RIXWQgAXaTphLp4yJiX4S0IN3MWTaAgZoRJw=\n\tdep\tgithub.com/caddyserver/certmagic\tv0.25.3-0.20260421143802-60d9d8b415d6\th1:LYSB6VgWzKtNrcxElw3c97BP40Oc7bizKxA9K1Vi/5k=\n\tdep\tgithub.com/caddyserver/zerossl\tv0.1.5\th1:dkvOjBAEEtY6LIGAHei7sw2UgqSD6TrWweXpV7lvEvE=\n\tdep\tgithub.com/clipperhouse/uax29/v2\tv2.2.0\th1:ChwIKnQN3kcZteTXMgb1wztSgaU+ZemkgWdohwgs8tY=\n\tdep\tgithub.com/coder/websocket\tv1.8.15\th1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=\n\tdep\tgithub.com/creack/pty\tv1.1.24\th1:bJrF4RRfyJnbTJqzRLHzcGaZK1NeM5kTC9jGgovnR1s=\n\tdep\tgithub.com/cretz/bine\tv0.2.0\th1:8GiDRGlTgz+o8H9DSnsl+5MeBK4HsExxgl6WgzOCuZo=\n\tdep\tgithub.com/database64128/netx-go\tv0.1.1\th1:dT5LG7Gs7zFZBthFBbzWE6K8wAHjSNAaK7wCYZT7NzM=\n\tdep\tgithub.com/database64128/tfo-go/v2\tv2.4.2\n\t=>\t./third_party/tfo-go\t(devel)\t\n\t\n\tdep\tgithub.com/dgryski/go-camellia\tv0.0.0-20191119043421-69a8a13fb23d\th1:CPqTNIigGweVPT4CYb+OO2E6XyRKFOmvTHwWRLgCAlE=\n\tdep\tgithub.com/dgryski/go-metro\tv0.0.0-20250106013310-edb8663e5e33\th1:ucRHb6/lvW/+mTEIGbvhcYU3S8+uSNkuMjx/qZFfhtM=\n\tdep\tgithub.com/fsnotify/fsnotify\tv1.10.1\th1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=\n\tdep\tgithub.com/fxamacker/cbor/v2\tv2.9.3\th1:oQBnFATpNdY8gJHTndDDv5Xl4QqNaz51G5LLEPhng3Q=\n\tdep\tgithub.com/gaissmai/bart\tv0.29.0\th1:wO6HGE8g9YE0Wm0bCpYxwRzfQ4+fbJKOhL64e5ACGCI=\n\tdep\tgithub.com/go-chi/chi/v5\tv5.2.5\th1:Eg4myHZBjyvJmAFjFvWgrqDTXFyOzjj7YIm3L3mu6Ug=\n\tdep\tgithub.com/go-chi/render\tv1.0.3\th1:AsXqd2a1/INaIfUSKq3G5uA8weYx20FOsM7uSoCyyt4=\n\tdep\tgithub.com/go-json-experiment/json\tv0.0.0-20260820222146-c27c302e5fc3\th1:UADEEmDKgfXbtnGJZ97beY5XLo9ZechG1nlU4KnRrkE=\n\tdep\tgithub.com/go4org/hashtriemap\tv0.0.0-20260925222741-44e5305f85d9\th1:J8S+Ms89nvHX1F9Ma2m3KhdTl41ZhbFKMyAJqvDA+iE=\n\tdep\tgithub.com/gobwas/httphead\tv0.1.0\th1:exrUm0f4YX0L7EBwZHuCF4GDp8aJfVeBrlLQrs6NqWU=\n\tdep\tgithub.com/gobwas/pool\tv0.2.1\th1:xfeeEhW7pwmX8nuLVlqbzVc7udMDrwetjEv+TZIz1og=\n\tdep\tgithub.com/gofrs/uuid/v5\tv5.5.1\th1:z1Ce19/JwNidXpy3tOQc3241lnJLKdKyq/xlNvlD4Ng=\n\tdep\tgithub.com/golang/groupcache\tv0.0.0-20241129210726-2c02b8208cf8\th1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=\n\tdep\tgithub.com/google/btree\tv1.1.3\th1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=\n\tdep\tgithub.com/google/certificate-transparency-go\tv1.3.2\th1:9ahSNZF2o7SYMaKaXhAumVEzXB2QaayzII9C8rv7v+A=\n\tdep\tgithub.com/google/gopacket\tv1.1.19\th1:ves8RnFZPGiFnTS0uPQStjwru6uO6h+nlr9j6fL7kF8=\n\tdep\tgithub.com/hashicorp/yamux\tv0.1.2\th1:XtB8kyFOyHXYVFnwT5C3+Bdo8gArse7j2AQ0DA0Uey8=\n\tdep\tgithub.com/hdevalence/ed25519consensus\tv0.2.0\th1:37ICyZqdyj0lAZ8P4D1d1id3HqbbG1N3iBb1Tb4rdcU=\n\tdep\tgithub.com/huin/goupnp\tv1.3.0\th1:UvLUlWDNpoUdYzb2TCn+MuTWtcjXKSza2n6CBdQ0xXc=\n\tdep\tgithub.com/insomniacslk/dhcp\tv0.0.0-20260901064844-234b97448fae\th1:nXGg65fXsylSUTNNWwvHuQsXev7mhIzQTnZREPTbWzs=\n\tdep\tgithub.com/jackpal/go-nat-pmp\tv1.0.2\th1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=\n\tdep\tgithub.com/kamstrup/intmap\tv0.5.2\th1:qnwBm1mh4XAnW9W9Ue9tZtTff8pS6+s6iKF6JRIV2Dk=\n\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//I7Qo=\n\tdep\tgithub.com/klauspost/cpuid/v2\tv2.3.0\th1:S4CRMLnYUhGeDFDqkGriYKdfoFlDnMtqTiI/sFzhA9Y=\n\tdep\tgithub.com/koron/go-ssdp\tv0.0.4\th1:1IDwrghSKYM7yLf7XCzbByg2sJ/JcNOZRXS2jczTwz0=\n\tdep\tgithub.com/kr/fs\tv0.1.0\th1:Jskdu9ieNAYnjxsi0LbQp1ulIKZV1LAFgK1tWhpZgl8=\n\tdep\tgithub.com/libdns/acmedns\tv0.5.0\th1:5pRtmUj4Lb/QkNJSl1xgOGBUJTWW7RjpNaIhjpDXjPE=\n\tdep\tgithub.com/libdns/alidns\tv1.0.6\th1:/Ii428ty6WHFJmE24rZxq2taq++gh7rf9jhgLfp8PmM=\n\tdep\tgithub.com/libdns/cloudflare\tv0.2.2\th1:XWHv+C1dDcApqazlh08Q6pjytYLgR2a+Y3xrXFu0vsI=\n\tdep\tgithub.com/libdns/libdns\tv1.1.1\th1:wPrHrXILoSHKWJKGd0EiAVmiJbFShguILTg9leS/P/U=\n\tdep\tgithub.com/libp2p/go-nat\tv1.0.1-0.20250821073202-01afc089f138\n\t=>\t./third_party/go-nat\t(devel)\t\n\t\n\tdep\tgithub.com/libp2p/go-netroute\tv0.2.1\th1:V8kVrpD8GK0Riv15/7VN6RbUQ3URNZVosw7H2v9tksU=\n\tdep\tgithub.com/logrusorgru/aurora\tv2.0.3+incompatible\th1:tOpm7WcpBTn4fjmVfgpQq0EfczGlG91VSDkswnjF5A8=\n\tdep\tgithub.com/mattn/go-runewidth\tv0.0.27\th1:Feg/Oou5zI/wnpgDF6omIU0OokC9GxLC/WRknhVlIR0=\n\tdep\tgithub.com/metacubex/utls\tv1.9.0-alpha.1\n\t=>\t./third_party/metacubex-utls\t(devel)\t\n\t\n\tdep\tgithub.com/mholt/acmez/v3\tv3.1.6\th1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=\n\tdep\tgithub.com/miekg/dns\tv1.1.72\th1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=\n\tdep\tgithub.com/mitchellh/go-ps\tv1.0.0\th1:i6ampVEEF4wQFF+bkYfwYgY+F/uYJDktmvLPf7qIgjc=\n\tdep\tgithub.com/molecule-man/go-brrr\tv1.2.0\th1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=\n\tdep\tgithub.com/oschwald/maxminddb-golang\tv1.13.1\th1:G3wwjdN9JmIK2o/ermkHM+98oX5fS+k5MbwsmL4MRQE=\n\tdep\tgithub.com/pierrec/lz4/v4\tv4.1.26\th1:GrpZw1gZttORinvzBdXPUXATeqlJjqUG/D87TKMnhjY=\n\tdep\tgithub.com/pion/dtls/v3\tv3.1.5\th1:9xJtVsHwMYeSjPp5Hh1FTis4DchnQWtnOa5o+6ygqfc=\n\tdep\tgithub.com/pion/logging\tv0.2.4\th1:tTew+7cmQ+Mc1pTBLKH2puKsOvhm32dROumOZ655zB8=\n\tdep\tgithub.com/pion/transport/v4\tv4.0.2\th1:ifYlPqNwsy6aKQ9y8yzxXlHae5431ZrH2avkD/Rn6Tk=\n\tdep\tgithub.com/pires/go-proxyproto\tv0.15.0\th1:dTshmNbFm/D+0+sbrxUuddPOZ5Y0B7c5NhtsBkm6LqI=\n\tdep\tgithub.com/pkg/sftp\tv1.13.10\th1:+5FbKNTe5Z9aspU88DPIKJ9z2KZoaGCu6Sr6kKR/5mU=\n\tdep\tgithub.com/quic-go/qpack\tv0.6.0\th1:g7W+BMYynC1LbYLSqRt8PBg5Tgwxn214ZZR34VIOjz8=\n\tdep\tgithub.com/refraction-networking/utls\tv1.8.3-0.20261006222701-ff1b50fbbe9a\th1:YwnpbX4nj1GfLEsvGDDqzpbxTVVbHcEqCfUcfMYe1gc=\n\tdep\tgithub.com/sagernet/bbolt\tv0.0.0-20261124060517-2ab7bd6d2bff\th1:A3yzdwayzHZ9VW0HxDGar0T0XRzNZT6GZFxVFmcOXPs=\n\tdep\tgithub.com/sagernet/cors\tv1.2.1\th1:Cv5Z8y9YSD6Gm+qSpNrL3LO4lD3eQVvbFYJSG7JCMHQ=\n\tdep\tgithub.com/sagernet/cronet-go\tv0.0.0-20261126083600-ccefd17767e7\n\t=>\t./third_party/cronet-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/cronet-go/all\tv0.0.0-20261126083600-ccefd17767e7\th1:iemU7kKFU+LBCA0YfIWqXQ32FUqLFAbRlkWPkmsmxOU=\n\tdep\tgithub.com/sagernet/cronet-go/lib/darwin_arm64\tv0.0.0-20261126082848-2767273ce7ab\th1:NuLOdg08UsZaq49TJw9KDeELhoaFGV094YZ5x6R+hBA=\n\tdep\tgithub.com/sagernet/fswatch\tv0.1.3-0.20261206004412-0f3da2cc8c36\n\t=>\t./third_party/fswatch\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/gliderssh\tv0.3.4-0.20261023092853-e0cad6d28647\th1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=\n\tdep\tgithub.com/sagernet/gvisor\tv0.0.0-20260727.0-sing-box-mod.1\th1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=\n\tdep\tgithub.com/sagernet/quic-go\tv0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1\th1:juZyMBvUThCPPNAU8Ta+S7eQHUIhFZOpJmSnbSdhl+I=\n\tdep\tgithub.com/sagernet/sing\tv0.9.7-0.20261206004715-de294b3b5cc2\n\t=>\t./third_party/sing\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-anytls\tv0.0.0-20261130041010-3d7db6ab4eb1\th1:ZzcpfoMH6J7ZSqEdC98mV34gHgj3yTbDJOTyzrlm7bo=\n\tdep\tgithub.com/sagernet/sing-ikev2\tv0.0.0-20261212033313-16fa337ebd5d\th1:Rothm3oqpwzrrcZyN/FLvxNxAkb6MFi1IL6WxF6Bluw=\n\tdep\tgithub.com/sagernet/sing-mux\tv0.3.10-0.20261130041448-9cdc0254e52b\th1:vRpvCumeLvtiKIWRFHjq3PG+cHuCAtzgHwFwo3nf9jY=\n\tdep\tgithub.com/sagernet/sing-openconnect\tv0.1.1-0.20261212042432-a68be7bbf3dd\n\t=>\tgithub.com/polaris-arch/sing-openconnect\tv0.1.1-0.20261212192538-146d0e55c427\th1:JrvRkpettRBzwa4jvO06l+PY2Uc4vxTA0nWMcxTiZ8M=\n\t\n\tdep\tgithub.com/sagernet/sing-openvpn\tv0.1.1-0.20261212042432-d665e5f26dc0\th1:cG7FW9qYAlZkbAq/6ySUKy50SftDtZ5FyZluGH5UNyw=\n\tdep\tgithub.com/sagernet/sing-quic\tv0.7.2-0.20261207120018-5d931954bd65\n\t=>\t./third_party/sing-quic\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-shadowsocks\tv0.2.9-0.20260929204512-65740e0f0e3e\th1:LKgE/uuqp/D2kgxYViOz8vf4slaCUfpFywXjtuwD5gU=\n\tdep\tgithub.com/sagernet/sing-shadowsocks2\tv0.2.2-0.20261130040933-46f0d2cda3d6\th1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=\n\tdep\tgithub.com/sagernet/sing-shadowtls\tv0.2.2-0.20261130041900-48a23e99c5db\th1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=\n\tdep\tgithub.com/sagernet/sing-snell\tv0.0.0-20261130040758-408285b2f496\th1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=\n\tdep\tgithub.com/sagernet/sing-tun\tv0.9.7-0.20261210153315-5f062b671157\n\t=>\t./third_party/sing-tun\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/sing-vmess\tv0.2.9-0.20261130040717-f97239c0f17e\n\t=>\t./third_party/sing-vmess\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/smux\tv1.5.50-sing-box-mod.1\th1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=\n\tdep\tgithub.com/sagernet/tailscale\tv1.106.3-sing-box-1.15-mod.1\n\t=>\t./third_party/tailscale\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/wireguard-go\tv0.0.8-0.20261126003404-5825d8004736\n\t=>\t./third_party/wireguard-go\t(devel)\t\n\t\n\tdep\tgithub.com/sagernet/ws\tv0.0.0-20231204124109-acfe8907c854\th1:6uUiZcDRnZSAegryaUGwPC/Fj13JSHwiTftrXhMmYOc=\n\tdep\tgithub.com/smallstep/pkcs7\tv0.1.1\th1:x+rPdt2W088V9Vkjho4KtoggyktZJlMduZAtRHm68LU=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.10\th1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=\n\tdep\tgithub.com/tailscale/certstore\tv0.1.1-0.20260409135935-3638fb84b77d\th1:JcGKBZAL7ePLwOhUdN8qGQZlP5GueEiIZwY7R62pejE=\n\tdep\tgithub.com/tailscale/hujson\tv0.0.0-20260727124030-b80ff77dac4f\th1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=\n\tdep\tgithub.com/tailscale/peercred\tv0.0.0-20250107143737-35a0c7bd7edc\th1:24heQPtnFR+yfntqhI3oAu9i27nEojcQ4NuBQOo5ZFA=\n\tdep\tgithub.com/tailscale/web-client-prebuilt\tv0.0.0-20260917222731-e0ed2d0d0fea\th1:ah5jt6ZnxMvNclt6kBBoLcMpLLjMA44PTsnov2y7gpU=\n\tdep\tgithub.com/tjfoc/gmsm\tv1.4.1\th1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=\n\tdep\tgithub.com/u-root/uio\tv0.0.0-20240224005618-d2acac8f3701\th1:pyC9PaHYZFgEKFdlp3G8RaCKgVpHZnecvArXvPXcFkM=\n\tdep\tgithub.com/vishvananda/netns\tv0.0.5\th1:DfiHV+j8bA32MFM7bfEunvT8IAqQ/NzSJHtcmW5zdEY=\n\tdep\tgithub.com/x448/float16\tv0.8.4\th1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=\n\tdep\tgithub.com/youmark/pkcs8\tv0.0.0-20240726163527-a2c0da244d78\th1:ilQV1hzziu+LLM3zUTJ0trRztfwgjqKnBWNtSRkbmwM=\n\tdep\tgithub.com/zeebo/blake3\tv0.2.4\th1:KYQPkhpRtcqh0ssGYcKLG1JYvddkEA8QwCM/yBqhaZI=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.1\th1:08RqriUEv8+ArZRYSTXy1LeBScaMpVSTBhCeaZYfMYc=\n\tdep\tgo.uber.org/zap/exp\tv0.3.0\th1:6JYzdifzYkGmTdRR59oYH+Ng7k49H9qVpWwNSsGJj3U=\n\tdep\tgo4.org/mem\tv0.0.0-20240501181205-ae6ca9944745\th1:Tl++JLUCe4sxGu8cTpDzRLd3tN7US4hOxG5YpKCzkek=\n\tdep\tgo4.org/netipx\tv0.0.0-20260823151212-3075585bcbeb\th1:XBM4hvfwGAttkkiTIFfeigdfcL1xIfdKXqFdgiHGtDs=\n\tdep\tgolang.org/x/crypto\tv0.59.0\th1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=\n\tdep\tgolang.org/x/exp\tv0.0.0-20261124000051-d6646c509b6d\th1:GxW3ezPxBJFxB7GVPlqeQ6mi67zWQC5dFSzidYXJrV8=\n\tdep\tgolang.org/x/mod\tv0.43.0\th1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=\n\tdep\tgolang.org/x/net\tv0.63.0\th1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=\n\tdep\tgolang.org/x/oauth2\tv0.38.0\th1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=\n\tdep\tgolang.org/x/sync\tv0.25.0\th1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\n\tdep\tgolang.org/x/sys\tv0.50.0\th1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=\n\tdep\tgolang.org/x/term\tv0.48.0\th1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=\n\tdep\tgolang.org/x/text\tv0.44.0\th1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=\n\tdep\tgolang.org/x/time\tv0.16.0\th1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=\n\tdep\tgolang.zx2c4.com/wireguard/wgctrl\tv0.0.0-20241231184526-a9ab2273dd10\th1:3GDAcqdIg1ozBNLgPy4SLT84nfcBjr6rhGtXYtrkWLU=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260817212433-ac3dfec99bb1\th1:utmqiUzZAEINbLmRyAt1QjVkMyLQ+lvIwCpLaB1rZfw=\n\tdep\tgoogle.golang.org/grpc\tv1.85.0\th1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tdep\tlukechampine.com/blake3\tv1.3.0\th1:sJ3XhFINmHSrYCgl958hscfIa3bw8x4DqMP3u1YvoYE=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-tags=with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0\n\tbuild\t-trimpath=true\n\tbuild\tCGO_ENABLED=1\n\tbuild\tGOARCH=arm64\n\tbuild\tGOOS=darwin\n\tbuild\tGOARM64=v8.0\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=0d2b16d7d7488d7fa98449c97bcc42a578e21c5e\n\tbuild\tvcs.time=2026-12-16T22:43:10Z\n\tbuild\tvcs.modified=false\n",
       "schema": "polaris-upstream-native-receipt-v1",
       "sidecar": null,
       "signatureObservation": {
-        "cdHash": "3ccbfa9d5e58f8beb65b3ff19115c150b05242bd",
+        "cdHash": "c933f9a3e8c6a10d8ad2451464d779729f86a1b6",
         "state": "signed",
         "trustValidated": false
       },
-      "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
+      "sourceCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
       "sourceIdentity": {
         "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
         "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
@@ -5707,20 +4274,10 @@
         ],
         "sourceOverlay": 0
       },
-      "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-      "tag": "v1.15.0-polaris-beta.1.dev.1",
+      "sourceTree": "a3c8b2349ac9332da921b5f4bce804e6e4bfeb42",
+      "tag": "v1.15.0-polaris-beta.1.dev.2",
       "tags": "with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_naive_outbound,with_openvpn,with_openconnect,with_ikev2,badlinkname,tfogo_checklinkname0",
       "target": "darwin/arm64",
-      "trustedExecution": {
-        "loader": "macos-root-private-v1",
-        "purposes": [
-          "check-config-v1",
-          "run-main-v1"
-        ],
-        "schema": "polaris-trusted-execution-v1",
-        "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
-        "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d"
-      },
       "variant": {
         "go386": "",
         "goarm": "",
@@ -5729,14 +4286,14 @@
         "libc": "",
         "linkage": "static-cgo"
       },
-      "version": "1.15.0-polaris-beta.1.dev.1",
+      "version": "1.15.0-polaris-beta.1.dev.2",
       "releaseAsset": {
-        "name": "sing-box-polaris-1.15.0-beta.1.dev.1-darwin-arm64.tar.gz",
-        "bytes": 30537730,
-        "sha256": "370d5a0d08288e17692701b9b2d5a34f0877e39e57e156e2422005c3595a6fc7",
-        "assetId": 891112299,
-        "releaseId": 485026918,
-        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.1/sing-box-polaris-1.15.0-beta.1.dev.1-darwin-arm64.tar.gz"
+        "name": "sing-box-polaris-1.15.0-beta.1.dev.2-darwin-arm64.tar.gz",
+        "bytes": 30852220,
+        "sha256": "c5f0bcb0a0eba8f3bb40b6e9d7a351187f0a665b0a96ed367511a32989e5b4fa",
+        "assetId": 893030995,
+        "releaseId": 485616019,
+        "url": "https://github.com/polaris-arch/sing-box-polaris/releases/download/v1.15.0-polaris-beta.1.dev.2/sing-box-polaris-1.15.0-beta.1.dev.2-darwin-arm64.tar.gz"
       }
     }
   }
