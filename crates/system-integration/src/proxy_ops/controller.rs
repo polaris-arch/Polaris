@@ -3,16 +3,14 @@
 //! `enable`/`disable`/`recover_from_marker`/`ensure_cleared` 与 `points_to_us` 是同一个
 //! marker 事务的 owner（设计文档 T1），整体留在本模块，不拆。
 
-use super::macos_cli::{endpoints, mac_legacy_dormant_endpoints, mac_legacy_endpoint_scope};
 use super::model::{PreparedProxyEffect, ProxyEnableRequest, TakeoverOutcome, TakeoverReceipt};
-use super::ops::{MacLegacyWrite, ProxySnapshotRelation, SystemProxyOps};
+use super::ops::{ProxySnapshotRelation, SystemProxyOps};
 use crate::error::SystemIntegrationError;
 use crate::proxy::{
-    MacLegacyDormantEndpoints, MarkerFs, ProxyMarker, ProxyMarkerBeginOutcome, ProxyMarkerData,
-    ProxyMarkerMutationOutcome, ProxyMarkerPhase, ProxyMarkerRead, ProxyMarkerReplaceOutcome,
-    ProxyOriginalSettings, ProxyTransactionSnapshot, SystemProxyStatus,
+    MarkerFs, ProxyMarker, ProxyMarkerBeginOutcome, ProxyMarkerData, ProxyMarkerMutationOutcome,
+    ProxyMarkerPhase, ProxyMarkerRead, ProxyMarkerReplaceOutcome, ProxyOriginalSettings,
+    ProxyTransactionSnapshot, SystemProxyStatus,
 };
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 // ── 接管/释放状态机（marker + 防自指 + 失败兜底 + 崩溃恢复）──
@@ -24,13 +22,6 @@ pub struct SystemProxyController<Ops: SystemProxyOps, Fs: MarkerFs> {
     pub(super) marker: ProxyMarker<Fs>,
     /// enable 前保存的原始代理快照（disable 恢复用）。
     original: Option<ProxyOriginalSettings>,
-    mac_legacy_writes: Option<MacLegacyWrites>,
-}
-
-struct MacLegacyWrites {
-    marker: ProxyMarkerData,
-    unrecorded_bypass: Option<String>,
-    endpoints: MacLegacyDormantEndpoints,
 }
 
 impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
@@ -39,7 +30,6 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             ops,
             marker,
             original: None,
-            mac_legacy_writes: None,
         }
     }
 
@@ -546,23 +536,8 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         // 已启用网络服务的完整 Proxies property-list；Win/Linux 与跨平台模拟仍复用
         // `capture_original_status` 投影。二者的分工见 trait 方法文档。
         let capture_started = Instant::now();
-        let mut rewritable = BTreeMap::new();
-        let applied = req.mac_applied_status();
         match self.ops.capture_original_settings() {
             Ok(snapshot) => {
-                // networksetup can only write an endpoint by enabling it. Protect all
-                // captured dormant endpoints before any service is modified.
-                if !snapshot.mac_services.is_empty() {
-                    let dormant = self.marker.mac_legacy_dormant_endpoints();
-                    for service in &snapshot.mac_services {
-                        let scope = mac_legacy_endpoint_scope(service, &applied, dormant.get(&service.service_id))
-                            .map_err(|protocol| SystemIntegrationError::proxy(format!(
-                                "macOS 网络服务 {} 保留了不同的停用 {protocol} 代理地址，当前系统代理路径无法安全还原",
-                                service.service_name
-                            )))?;
-                        rewritable.insert(service.service_id.clone(), scope);
-                    }
-                }
                 let snapshot =
                     snapshot.strip_self(&req.address, req.http_port, req.socks_port, None, None);
                 self.original = (!snapshot.is_empty()).then_some(snapshot);
@@ -592,8 +567,8 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             .original
             .as_ref()
             .filter(|snapshot| !snapshot.mac_services.is_empty())
-            .map(|_| applied.clone());
-        let mut marker = match self.marker.begin_legacy_if_absent(
+            .map(|_| req.mac_applied_status());
+        let marker = match self.marker.begin_legacy_if_absent(
             &req.our_host_port(),
             self.original.as_ref(),
             mac_applied,
@@ -622,44 +597,9 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
 
         // 3. 设代理。
         let set_started = Instant::now();
-        let mut unrecorded_bypass = None;
-        let mut written_endpoints = MacLegacyDormantEndpoints::new();
-        let mut record_mac_write = |service_id: &str, field| {
-            match field {
-                MacLegacyWrite::Proxy(index) => {
-                    if rewritable.get(service_id).is_some_and(|scope| scope[index]) {
-                        written_endpoints.entry(service_id.into()).or_default()[index] =
-                            endpoints(&applied)[index].map(str::to_owned);
-                    }
-                }
-                MacLegacyWrite::Bypass => {
-                    match self
-                        .marker
-                        .record_mac_legacy_bypass_write(&mut marker, service_id)
-                    {
-                        ProxyMarkerMutationOutcome::Updated => unrecorded_bypass = None,
-                        ProxyMarkerMutationOutcome::Mismatch => {
-                            return Err(SystemIntegrationError::ProxyOwnershipChanged);
-                        }
-                        ProxyMarkerMutationOutcome::PersistFailed => {
-                            unrecorded_bypass = Some(service_id.to_owned());
-                            return Err(SystemIntegrationError::proxy(
-                                "记录 macOS 系统代理绕过清单的写入回执失败",
-                            ));
-                        }
-                    }
-                }
-            }
-            Ok(())
-        };
-        let set_result =
-            self.ops
-                .set_proxy_from_snapshot(req, self.original.as_ref(), &mut record_mac_write);
-        self.mac_legacy_writes = (!rewritable.is_empty()).then(|| MacLegacyWrites {
-            marker: marker.clone(),
-            unrecorded_bypass,
-            endpoints: written_endpoints,
-        });
+        let set_result = self
+            .ops
+            .set_proxy_from_snapshot(req, self.original.as_ref());
         let set_ms = set_started.elapsed().as_millis();
         if let Err(e) = set_result {
             // 4. 失败兜底复用停机恢复，只处理本轮仍持有的 marker。
@@ -811,51 +751,9 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         marker: ProxyMarkerData,
         restored_os: &mut bool,
     ) -> Result<Option<ProxyMarkerData>, SystemIntegrationError> {
-        let writes = self
-            .mac_legacy_writes
-            .as_ref()
-            .filter(|writes| writes.marker == marker);
-        let mut dormant = MacLegacyDormantEndpoints::new();
-        if let Some(writes) = writes {
-            dormant = self.marker.mac_legacy_dormant_endpoints();
-            // Carry forward only receipts still matching the captured endpoint.
-            // A successful write can replace that receipt for its own protocol.
-            for snapshot in &marker.mac_service_settings {
-                if let Some(previous) = dormant.get_mut(&snapshot.service_id) {
-                    let original = snapshot
-                        .touched
-                        .as_ref()
-                        .map(mac_legacy_dormant_endpoints)
-                        .unwrap_or_default();
-                    for (endpoint, observed) in previous.iter_mut().zip(original) {
-                        if *endpoint != observed {
-                            *endpoint = None;
-                        }
-                    }
-                }
-            }
-            for (id, written) in &writes.endpoints {
-                let receipts = dormant.entry(id.clone()).or_default();
-                for (endpoint, written) in receipts.iter_mut().zip(written) {
-                    if written.is_some() {
-                        endpoint.clone_from(written);
-                    }
-                }
-            }
-        }
-        let unrecorded_bypass = writes.and_then(|writes| writes.unrecorded_bypass.as_deref());
-        let may_restore_unrecorded_bypass = |service_id: &str| {
-            unrecorded_bypass == Some(service_id)
-                && self.marker.read_checked() == ProxyMarkerRead::Legacy(marker.clone())
-        };
-        if let Some(restored) = self.ops.reconcile_legacy_proxy_marker(
-            &marker,
-            &may_restore_unrecorded_bypass,
-            &mut dormant,
-        )? {
+        if let Some(restored) = self.ops.reconcile_legacy_proxy_marker(&marker)? {
             *restored_os = restored;
-            self.finish_legacy_marker(&marker, writes.map(|_| &dormant))?;
-            self.mac_legacy_writes = None;
+            self.finish_legacy_marker(&marker)?;
             self.original = None;
             return Ok(Some(marker));
         }
@@ -872,7 +770,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             // notification failed. Preserve retry authority until notification settles.
             self.ops.confirm_proxy_settings_changed()?;
         }
-        self.finish_legacy_marker(&marker, None)?;
+        self.finish_legacy_marker(&marker)?;
         self.original = None;
         Ok(Some(marker))
     }
@@ -1112,12 +1010,8 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         }
     }
 
-    fn finish_legacy_marker(
-        &self,
-        marker: &ProxyMarkerData,
-        dormant: Option<&MacLegacyDormantEndpoints>,
-    ) -> Result<(), SystemIntegrationError> {
-        match self.marker.finish_legacy_if_current(marker, dormant) {
+    fn finish_legacy_marker(&self, marker: &ProxyMarkerData) -> Result<(), SystemIntegrationError> {
+        match self.marker.clear_legacy_if_current(marker) {
             ProxyMarkerMutationOutcome::Updated => Ok(()),
             ProxyMarkerMutationOutcome::Mismatch => Err(SystemIntegrationError::proxy(
                 "legacy 系统代理 marker 已变化，停止陈旧清理",

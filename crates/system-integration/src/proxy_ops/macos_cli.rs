@@ -9,8 +9,7 @@ use super::model::ProxyEnableRequest;
 use crate::error::SystemIntegrationError;
 use crate::exec::Command;
 use crate::proxy::{
-    parse_plist_xml, MacProxyPropertyValue, MacProxyServiceSnapshot, MacProxyTouchedSnapshot,
-    SystemProxyStatus,
+    parse_plist_xml, MacProxyPropertyValue, MacProxyTouchedSnapshot, SystemProxyStatus,
 };
 use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_mac;
 
@@ -99,12 +98,6 @@ fn touched_protocols(snapshot: &MacProxyTouchedSnapshot) -> [[&MacProxyPropertyV
     ]
 }
 
-pub(super) fn mac_legacy_proxy_write_index(command: &Command) -> Option<usize> {
-    MAC_PROXY_WRITE_SUBS
-        .iter()
-        .position(|&(set, _)| command.args[0] == set)
-}
-
 fn legacy_property(value: &MacProxyPropertyValue) -> Option<plist::Value> {
     match value {
         MacProxyPropertyValue::Absent => None,
@@ -112,55 +105,36 @@ fn legacy_property(value: &MacProxyPropertyValue) -> Option<plist::Value> {
     }
 }
 
-fn legacy_stored_endpoint([_, host, port]: [&MacProxyPropertyValue; 3]) -> Option<String> {
+fn stored_endpoint([_, host, port]: [&MacProxyPropertyValue; 3]) -> Option<String> {
     let host = legacy_property(host)?;
     let host = host.as_string()?;
     let port = u16::try_from(legacy_property(port)?.as_unsigned_integer()?).ok()?;
     (!host.trim().is_empty() && port != 0).then(|| format!("{host}:{port}"))
 }
 
-pub(super) fn mac_legacy_dormant_endpoints(
-    touched: &MacProxyTouchedSnapshot,
-) -> [Option<String>; 3] {
-    touched_protocols(touched).map(|fields| {
-        let [enabled, ..] = fields;
-        let off = matches!(enabled, MacProxyPropertyValue::Absent)
-            || legacy_property(enabled).is_some_and(|v| {
-                v.as_unsigned_integer() == Some(0) || v.as_boolean() == Some(false)
-            });
-        off.then(|| legacy_stored_endpoint(fields)).flatten()
-    })
-}
-
-/// Validate the legacy write before touching any service, and identify endpoints whose
-/// provenance can be carried forward if networksetup writes and the stop read-back confirms.
-pub(super) fn mac_legacy_endpoint_scope(
-    snapshot: &MacProxyServiceSnapshot,
+/// 写回原先停用的代理地址。`networksetup` 写地址会同时打开开关，所以必须紧接着执行 `off` 关掉。
+pub(super) fn mac_dormant_write_command(
+    off: &Command,
+    original: &MacProxyTouchedSnapshot,
     applied: &SystemProxyStatus,
-    previous: Option<&[Option<String>; 3]>,
-) -> Result<[bool; 3], &'static str> {
-    let Some(touched) = snapshot.touched.as_ref() else {
-        return Ok([false; 3]);
-    };
-    let dormant = mac_legacy_dormant_endpoints(touched);
-    let mut ours = [false; 3];
-    for (index, (protocol, fields)) in ["HTTP", "HTTPS", "SOCKS"]
-        .into_iter()
-        .zip(touched_protocols(touched))
-        .enumerate()
-    {
-        let stored = legacy_stored_endpoint(fields);
-        let eligible = stored.is_none()
-            || (dormant[index].is_some() && previous.is_some_and(|p| p[index] == dormant[index]));
-        if (!snapshot.protocol_enabled || endpoints(&snapshot.status)[index].is_none())
-            && !eligible
-            && stored.as_deref() != endpoints(applied)[index]
-        {
-            return Err(protocol);
-        }
-        ours[index] = eligible;
+) -> Option<Command> {
+    let index = MAC_PROXY_WRITE_SUBS
+        .iter()
+        .position(|&(_, state)| off.args[0] == state)?;
+    let endpoint = stored_endpoint(touched_protocols(original)[index])?;
+    if Some(endpoint.as_str()) == endpoints(applied)[index] {
+        return None;
     }
-    Ok(ours)
+    let hp = crate::proxy::split_host_port(Some(&endpoint))?;
+    Some(Command::new(
+        "networksetup",
+        [
+            MAC_PROXY_WRITE_SUBS[index].0,
+            &off.args[1],
+            &hp.host,
+            &hp.port.to_string(),
+        ],
+    ))
 }
 
 fn mac_restore_commands(
