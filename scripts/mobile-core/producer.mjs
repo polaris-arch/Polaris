@@ -70,38 +70,9 @@ export function writeJson(path, value) {
 export const PRODUCER_FILES = Object.freeze([...receiptPolicy.sourceFiles.producer]);
 export const ANDROID_BUILD_CODE_POLICY = 'polaris-android-build-code-v2';
 const appleCode = new Set([
-  'apple-cache.py', 'apple_rust.py', 'apple_tls_fingerprint.py', 'ci_apple.py', 'build_apple_app.py',
-  'apple-admission.mjs', 'apple_admission.py', 'apple_handoff.py', 'apple-cache.mjs',
-  'apple-rust.mjs', 'ci-apple.mjs', 'build-apple-app.mjs', 'apple-handoff.mjs',
-  'apple-evidence.mjs',
-].map(name => 'scripts/mobile-core/' + name));
-appleCode.add('scripts/apple-carrier.py');
-appleCode.add('scripts/apple-carrier.mjs');
-
-// Recorded names from older receipts establish that their original inventory
-// was complete. They never stand in for the current executable or its digest.
-const priorProducerFiles = new Map(Object.entries({
-  'source-admission.mjs': ['source_policy.py'],
-  'prepare-ndk-linux.mjs': ['prepare-ndk-linux.py'],
-  'apple-admission.mjs': ['apple_admission.py'],
-  'fork-input.mjs': ['fork_input.py'],
-  'producer.mjs': ['producer.py'],
-  'native-runner.mjs': ['budget.py', 'producer.py'],
-  'native-reservation.mjs': ['budget.py'],
-  'native-capacity.mjs': ['budget.py'],
-  'native-fd.rs': ['budget.py', 'producer.py'],
-  'transaction.mjs': ['transaction.py'],
-  'component-admission.mjs': ['artifacts.py', 'native_inputs.py'],
-  'mobile-consumption.mjs': ['consume.py', 'carriers.py'],
-  'android-ci.mjs': ['ci_android.py'],
-  'apple-cache.mjs': ['apple-cache.py'],
-  'apple-handoff.mjs': ['apple_handoff.py'],
-  'ci-apple.mjs': ['ci_apple.py'],
-  'apple-evidence.mjs': ['ci_apple.py'],
-  'apple-rust.mjs': ['apple_rust.py'],
-  'build-apple-app.mjs': ['build_apple_app.py'],
-}).map(([name, alternatives]) => ['scripts/mobile-core/' + name, alternatives.map(item => 'scripts/mobile-core/' + item)]));
-priorProducerFiles.set('scripts/apple-carrier.mjs', ['scripts/apple-carrier.py']);
+  'scripts/mobile-core/apple-admission.mjs', 'scripts/mobile-core/apple-rust.mjs',
+  'scripts/mobile-core/build-apple-app.mjs', 'scripts/mobile-core/apple-handoff.mjs', 'scripts/apple-carrier.mjs',
+]);
 
 export async function producerCode(run) {
   const options = { cwd: ROOT, env: gitEnvironment() };
@@ -116,14 +87,7 @@ export function androidBuildCode(identity, policy = ANDROID_BUILD_CODE_POLICY) {
   require(policy === ANDROID_BUILD_CODE_POLICY, 'unknown Android build code policy');
   const files = identity?.files;
   require(object(files), 'original producer code inventory is missing');
-  const missing = new Set(PRODUCER_FILES.filter(name => !Object.hasOwn(files, name)));
-  for (const name of missing) {
-    if (priorProducerFiles.get(name)?.every(previous => Object.hasOwn(files, previous))) missing.delete(name);
-  }
-  // The three jointly introduced Android ELF verifier files may all be absent in an old receipt.
-  const verifier = ['scripts/verify-apk.mjs', 'scripts/lib/zip-archive.mjs', 'scripts/release-assets.mjs'];
-  if (verifier.every(name => missing.has(name))) for (const name of verifier) missing.delete(name);
-  require(missing.size === 0, 'complete original producer code inventory required');
+  require(PRODUCER_FILES.every(name => Object.hasOwn(files, name)), 'complete original producer code inventory required');
   require(Object.values(files).every(pin => object(pin) && Object.keys(pin).length === 2 &&
     Object.hasOwn(pin, 'bytes') && Object.hasOwn(pin, 'sha256') &&
     Number.isSafeInteger(pin.bytes) && pin.bytes > 0 && hex(pin.sha256)), 'producer code file pin differs');

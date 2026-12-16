@@ -113,16 +113,6 @@ inventory, including rejection of an extra Intel simulator entry or member.
 Device arm64 and simulator arm64 are separate platform identities even though
 the CPU is the same.
 
-Rust download and compiled-dependency keys are independent. Download identity
-retains exact Cargo format/tool bytes and lock/manifests/source configuration.
-Compiled identity excludes the Android-only NDK installer and SDK view, including
-the historical implementation. It retains the shared producer and
-`source-admission.mjs`, unknown producer files, Apple tools, SDK,
-configuration and flags. The full provenance records all producer files. The
-cache excludes final App outputs.
-New key versions initially miss. These cache changes do not measure or promise
-a speedup for a genuinely cold build or the final App crate.
-
 Before that input is frozen, exact remote module versions already covered by
 the source `go.sum` are admitted into the same module cache if their directories
 are missing. The pinned Go toolchain's `go list -m -json` reports those directories according to
@@ -311,11 +301,7 @@ before scanning that selected archive's descriptor; a whole fat input is
 rejected at that boundary. Sharing the arm64 CPU never makes device and
 simulator archives interchangeable. Earlier two-input simulator merge logs and
 three-target receipts remain historical evidence only, without new acceptance.
-SDK origins, real Rust input, final carriers, link maps and original
-logs are retained in one indexed evidence ZIP; entire caches/checkout/target
-copies are excluded. Failed chains retain partial evidence without acceptance,
-including actual unaccepted staging frameworks when inspection failed before
-a final component/receipt was installed. Parser failures log the actual binary
+Parser failures log the actual binary
 path, first header bytes, fat count and declared architectures; those observations
 are distinct from inferred container properties based on bind commands.
 
