@@ -8,5 +8,5 @@
     "prerelease",
     "channel"
   ],
-  "scope": "Syntax only; source/tag/release/asset identity remains independently pinned. Desktop supports alpha/beta/rc; mobile and inactive staging retain alpha only. No sorting or pin promotion."
+  "scope": "Syntax only; source/tag/release/asset identity remains independently pinned. Desktop and mobile accept alpha, beta and rc. No sorting or pin promotion."
 }

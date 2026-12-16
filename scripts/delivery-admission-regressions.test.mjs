@@ -1250,8 +1250,16 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
     Object.assign(candidate.sourcePolicy.vendors[meta], pin);
     assert.equal(validateMobileSource(candidate), candidate);
   }
+  for (const channel of ['alpha', 'beta', 'rc']) {
+    const candidate = structuredClone(value), version = `1.15.0-polaris-${channel}.1.1`;
+    for (const platform of [candidate.android, candidate.apple]) {
+      platform.outputName = platform.outputName.replace(value.version, version);
+    }
+    Object.assign(candidate, { version, sourceTag: `v${version}` });
+    assert.equal(validateMobileSource(candidate), candidate);
+  }
   const mutations = [
-    [(row) => { row.sourceTag = 'v' + row.version.replace('-alpha.', '-beta.'); }, /source tag\/version differs/],
+    [(row) => { row.sourceTag += '.1'; }, /source tag\/version differs/],
     [(row) => { row.android.abis.pop(); }, /four-ABI/],
     [(row) => { row.apple.tags = [...row.android.tags]; }, /Apple target-only tags/],
     [(row) => { row.android.outputName += '/escaped.aar'; }, /basename cannot escape/],

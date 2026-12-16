@@ -94,7 +94,7 @@ export function validateMobileSource(value) {
     demand(hex(value[key], width), 'actual immutable source field required: ' + key);
   }
   const match = typeof value.version === 'string' && versionPattern.exec(value.version);
-  demand(match && match[0] === value.version && match[3] === 'alpha' && value.sourceTag === 'v' + value.version,
+  demand(match && match[0] === value.version && value.sourceTag === 'v' + value.version,
     'mobile source tag/version differs');
   validateSourcePolicy(value.sourcePolicy, value);
   demand(value.sourceOverlay === 0 && exactList(value.patches, []) && exactList(value.dependencyPatches, []),
