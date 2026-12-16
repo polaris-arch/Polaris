@@ -172,6 +172,24 @@ async fn prepared_factory_executes_sealed_original_after_namespace_race() {
     assert!(payload.prepare(ExecPurpose::RunMain).is_err());
 }
 
+#[tokio::test]
+async fn sealed_core_keeps_its_path_as_argv0() {
+    let payload = fixture(&std::fs::read("/bin/sh").unwrap());
+    let execution = payload.prepare(ExecPurpose::RunMain).unwrap();
+    let child = execution
+        .command()
+        .unwrap()
+        .stdin(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let cmdline = std::fs::read(format!("/proc/{}/cmdline", child.id().unwrap())).unwrap();
+    assert_eq!(
+        cmdline.split(|byte| *byte == 0).next().unwrap(),
+        payload.diagnostic_path().as_os_str().as_encoded_bytes()
+    );
+}
+
 #[test]
 fn purpose_cannot_upgrade_check_only_or_inventory_to_run() {
     let payload = fixture(b"#!/bin/sh\nexit 0\n");

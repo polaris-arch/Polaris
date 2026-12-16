@@ -464,7 +464,9 @@ impl ProtectedMembers {
         let bin_fd = binary.as_raw_fd();
         let lib_fd = sidecar.as_raw_fd();
         let mut cmd = std::process::Command::new(format!("/proc/self/fd/{bin_fd}"));
-        cmd.env_clear()
+        // 遗留内核的清扫按 argv[0] 的文件名认核，描述符路径认不出来。
+        cmd.arg0(&self.members[self.binary].source.path)
+            .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("POLARIS_CRONET_LIBRARY_FD", lib_fd.to_string());
         // SAFETY: only fcntl on preallocated child duplicates occurs after fork;
