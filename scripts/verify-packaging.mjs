@@ -616,8 +616,6 @@ function checkConfs() {
   checkWindowsInstallerHooks(base);
   checkMacOpenGuide();
   checkLicenseArtifacts(desktopResources);
-  if (workflow !== null) {
-  }
 
   // 失败时**不得**打这句：它字面断言「各含 1 份内核」，与紧随其后的 FAILED 并存就是
   // 一句字面为假的 ok 断言（正是本轮反复在查的「note 声称的比它验的多」）。

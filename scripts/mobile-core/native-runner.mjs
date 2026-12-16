@@ -18,7 +18,7 @@ const STREAMS = ['stdout', 'stderr'];
 const phases = new Set([
   'component-build-or-revalidate', 'component-link-input',
   'rust-target-build', 'host-swift-controls', 'app-extension-archive',
-  'final-carrier-inspection', 'carrier-command', 'build-settings-admission',
+  'final-carrier-inspection', 'carrier-command',
   'tool-prepare', 'frontend-dashboard', 'frontend-build',
 ]);
 const slots = new Set(['device-arm64', 'sim-arm64']);
