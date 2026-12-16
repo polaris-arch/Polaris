@@ -12,7 +12,6 @@ use std::{
     cell::{Cell, RefCell},
     future::{Future, Pending, pending, poll_fn},
     io::{self, Read, Write},
-    mem::MaybeUninit,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::{Pin, pin},
     rc::Rc,
@@ -28,14 +27,13 @@ use std::{
 
 use futures::{Stream, StreamExt, executor::block_on, future::poll_immediate};
 use ntest::timeout;
-use socket2::{SockRef, Socket};
 
 use super::{or, yield_now};
 #[cfg(feature = "event")]
 use crate::Event;
 use crate::{
-    Interest, Interval, Local, LocalRuntime, MissedTickBehavior, Mode, Registration, Runtime,
-    Shared, SharedRuntime, Sleep, Task, TimedOut, Timeout, runtime::BATCH,
+    AsSource, Interest, Interval, Local, LocalRuntime, MissedTickBehavior, Mode, Registration,
+    Runtime, Shared, SharedRuntime, Sleep, Task, TimedOut, Timeout, runtime::BATCH,
 };
 
 /// Writes the test that follows once per flavour: a module named after it, holding a `local`
@@ -1369,12 +1367,7 @@ in_both_modes! {
     /// readable just as a socket of the wake channel's own family is.
     #[cfg(windows)]
     fn an_af_unix_socket_is_watched_beside_the_tcp_wake_socket<M>() {
-        use std::{
-            env, fs,
-            os::windows::io::{AsSocket, OwnedSocket},
-            process,
-            time::SystemTime,
-        };
+        use std::{env, fs, process, time::SystemTime};
 
         use uds_windows::{UnixListener, UnixStream};
 
@@ -1396,10 +1389,7 @@ in_both_modes! {
         let (mut server, _) = listener.accept().unwrap();
         client.set_nonblocking(true).unwrap();
         server.set_nonblocking(true).unwrap();
-        // The stream keeps the handle it was made with, so what the source is given is a
-        // duplicate of it.
-        let owned: OwnedSocket = client.as_socket().try_clone_to_owned().unwrap();
-        let source: TestSource = Arc::new(owned);
+        let source = Arc::new(client);
         let registration = M::register(&runtime, source.clone()).unwrap();
         // Written from another thread once the read below is waiting, so that the byte is one the
         // wait reports rather than one the first attempt to read finds for itself.
@@ -2085,7 +2075,9 @@ trait TestMode: Mode {
         T: Send + 'static;
 
     /// Registers `source` on `runtime`.
-    fn register(runtime: &Runtime<Self>, source: TestSource) -> io::Result<Registration<Self>>;
+    fn register<S>(runtime: &Runtime<Self>, source: S) -> io::Result<Registration<Self>>
+    where
+        S: AsSource + Send + Sync + 'static;
 }
 
 impl TestMode for Local {
@@ -2100,7 +2092,10 @@ impl TestMode for Local {
         runtime.spawn(name, future)
     }
 
-    fn register(runtime: &LocalRuntime, source: TestSource) -> io::Result<Registration<Local>> {
+    fn register<S>(runtime: &LocalRuntime, source: S) -> io::Result<Registration<Local>>
+    where
+        S: AsSource + Send + Sync + 'static,
+    {
         runtime.register(source)
     }
 }
@@ -2117,22 +2112,24 @@ impl TestMode for Shared {
         runtime.spawn(name, future)
     }
 
-    fn register(runtime: &SharedRuntime, source: TestSource) -> io::Result<Registration<Shared>> {
+    fn register<S>(runtime: &SharedRuntime, source: S) -> io::Result<Registration<Shared>>
+    where
+        S: AsSource + Send + Sync + 'static,
+    {
         runtime.register(source)
     }
 }
 
 /// Reads one byte from `source` through `registration`, the way a caller reads its socket.
-async fn read_one<M>(registration: &Registration<M>, source: &TestSource) -> io::Result<usize>
+async fn read_one<M, S>(registration: &Registration<M>, source: &Arc<S>) -> io::Result<usize>
 where
     M: Mode,
+    for<'a> &'a S: Read,
 {
     poll_fn(|cx| {
-        let mut byte = [MaybeUninit::<u8>::uninit(); 1];
+        let mut byte = [0];
 
-        registration.poll_io(cx, Interest::Readable, || {
-            SockRef::from(source).recv(&mut byte)
-        })
+        registration.poll_io(cx, Interest::Readable, || (&**source).read(&mut byte))
     })
     .await
 }
@@ -2141,8 +2138,7 @@ where
 /// that has just been told the source is ready: a `WouldBlock` here fails the test.
 fn read_ready_byte(source: &TestSource) -> u8 {
     let mut byte = [0];
-    let socket = SockRef::from(source);
-    assert_eq!((&*socket).read(&mut byte).unwrap(), 1);
+    assert_eq!((&**source).read(&mut byte).unwrap(), 1);
 
     byte[0]
 }
@@ -2409,43 +2405,29 @@ impl Wake for Counter {
 }
 
 /// A source shareable between the registration a test makes and the reads or writes it makes
-/// directly: an owned descriptor of its own, behind an `Arc` of the test's own.
+/// directly: one end of a connected pair, behind an `Arc` of the test's own.
+pub(super) type TestSource = Arc<StreamSocket>;
+
+/// The stream socket of a connected pair: a unix one, and a TCP one on Windows, which has no pair
+/// of unix sockets.
 #[cfg(unix)]
-pub(super) type TestSource = Arc<std::os::fd::OwnedFd>;
+pub(super) type StreamSocket = std::os::unix::net::UnixStream;
 #[cfg(windows)]
-pub(super) type TestSource = Arc<std::os::windows::io::OwnedSocket>;
+pub(super) type StreamSocket = std::net::TcpStream;
 
 /// A connected pair: the source to register, and the far end to drive it from.
-pub(super) fn pair() -> (TestSource, Socket) {
+pub(super) fn pair() -> (TestSource, StreamSocket) {
     let (near, far) = connected();
     near.set_nonblocking(true).unwrap();
     far.set_nonblocking(true).unwrap();
 
-    (owned_source(near), far)
-}
-
-/// Wraps `socket` as a [`TestSource`]: one clone goes to the registration, the other is kept
-/// for the reads and writes the tests make directly.
-#[cfg(unix)]
-fn owned_source(socket: Socket) -> TestSource {
-    let owned: std::os::fd::OwnedFd = socket.into();
-
-    Arc::new(owned)
-}
-
-/// Wraps `socket` as a [`TestSource`]: one clone goes to the registration, the other is kept
-/// for the reads and writes the tests make directly.
-#[cfg(windows)]
-fn owned_source(socket: Socket) -> TestSource {
-    let owned: std::os::windows::io::OwnedSocket = socket.into();
-
-    Arc::new(owned)
+    (Arc::new(near), far)
 }
 
 /// Two sockets connected to one another.
 #[cfg(unix)]
-fn connected() -> (Socket, Socket) {
-    Socket::pair(socket2::Domain::UNIX, socket2::Type::STREAM, None).unwrap()
+fn connected() -> (StreamSocket, StreamSocket) {
+    StreamSocket::pair().unwrap()
 }
 
 /// Two sockets connected to one another.
@@ -2453,7 +2435,7 @@ fn connected() -> (Socket, Socket) {
 /// Winsock has no socket pair, so this is a loopback connection which a listener of its own
 /// accepts and then has no further use for.
 #[cfg(windows)]
-fn connected() -> (Socket, Socket) {
+fn connected() -> (StreamSocket, StreamSocket) {
     use std::net::{TcpListener, TcpStream};
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2472,7 +2454,7 @@ fn connected() -> (Socket, Socket) {
     near.set_nodelay(true).unwrap();
     far.set_nodelay(true).unwrap();
 
-    (near.into(), far.into())
+    (near, far)
 }
 
 /// The address of what `runtime` is a handle on, which tells two handles on one runtime from

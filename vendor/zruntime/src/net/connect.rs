@@ -2,17 +2,27 @@
 
 use std::io;
 #[cfg(any(unix, target_os = "wasi"))]
-use std::os::fd::{AsFd as AsSource, OwnedFd as Owned};
+use std::os::fd::AsFd as AsSource;
 #[cfg(windows)]
-use std::os::windows::io::{AsSocket as AsSource, OwnedSocket as Owned};
+use std::os::windows::io::AsSocket as AsSource;
 #[cfg(all(feature = "unix", unix))]
-use std::time::Duration;
-
-use socket2::{Domain, SockAddr, SockRef, Socket, Type};
+use std::{
+    os::unix::net::{SocketAddr, UnixStream},
+    time::Duration,
+};
 
 use crate::{AsyncIo, Mode, Runtime};
 
-/// [`connect`] for a unix socket, tried again for as long as a full listen backlog turns it away.
+/// A unix stream, connected to `address` and registered on `runtime`.
+///
+/// zocket makes the socket non-blocking before it connects it, so a connection the kernel cannot
+/// complete straight away, which zocket reports as under way, is waited for on `runtime` instead of
+/// on the calling thread: the wait is for writable readiness, which the kernel reports once it is
+/// done with the connection either way, and [`outcome`] then says which way it went. Linux,
+/// Android, FreeBSD and Apple's platforms make a connection to a unix socket at once, or fail it,
+/// so there is nothing to wait for there. A connection that is made is not asked after: one whose
+/// peer accepted it and closed it at once has no peer any more, as one under way has none yet, and
+/// `outcome` would take the one for the other.
 ///
 /// On Linux and Android, a blocking `connect(2)` on a unix socket waits in the kernel for room to
 /// open up in the listener's backlog; a non-blocking one is turned away at once with `EAGAIN`
@@ -23,80 +33,58 @@ use crate::{AsyncIo, Mode, Runtime};
 /// `ECONNREFUSED` at once, blocking or not, so there is nothing to wait for, and the first
 /// attempt's error is the result.
 #[cfg(all(feature = "unix", unix))]
-pub(super) async fn connect_unix<S, M>(
+pub(super) async fn connect_unix<M>(
     runtime: &Runtime<M>,
-    address: &SockAddr,
-) -> io::Result<AsyncIo<S, M>>
+    address: &SocketAddr,
+) -> io::Result<AsyncIo<UnixStream, M>>
 where
-    S: From<Owned> + AsSource + Send + Sync + 'static,
     M: Mode,
 {
-    loop {
-        match connect(runtime, Domain::UNIX, address).await {
+    let connection = loop {
+        match zocket::connect_nonblocking(address) {
+            Ok(connection) => break connection,
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 runtime.sleep(BACKLOG_INTERVAL).await;
             }
-            result => return result,
+            Err(e) => return Err(e),
         }
+    };
+
+    let io = AsyncIo::from_nonblocking(runtime, connection.stream)?;
+    if connection.under_way {
+        io.write_with(outcome).await?;
     }
+
+    Ok(io)
 }
 
 /// How long a connection a full listen backlog turned away waits before it is tried again.
 #[cfg(all(feature = "unix", unix))]
 const BACKLOG_INTERVAL: Duration = Duration::from_millis(20);
 
-/// A stream socket of `domain`, connected to `address` and registered on `runtime`, as the std
-/// type `S`.
+/// A TCP stream, connected to `address` and registered on `runtime`.
 ///
-/// The socket reaches `S` through what the platform owns a socket as, which every std socket
-/// converts from: socket2 converts into the std types of unix sockets only with its `all` feature,
-/// which this crate leaves off.
-///
-/// The socket is switched to non-blocking mode before the connect is issued, so a connection the
-/// kernel cannot complete straight away is waited for on `runtime` instead of on the calling
-/// thread: the wait is for writable readiness, which the kernel reports once it is done with the
-/// connection either way, and [`outcome`] then says which way it went. The socket is registered
-/// before that wait and stays registered for the traffic that follows.
-///
-/// On Linux and Android, a unix socket whose listener's backlog is full is turned away at once
-/// rather than taken over, which fails with [`io::ErrorKind::WouldBlock`]: `connect_unix` waits
-/// that out. FreeBSD and macOS refuse such a connection with `ECONNREFUSED` at once instead,
-/// which fails the connect as it is.
-pub(super) async fn connect<S, M>(
+/// zocket makes the socket non-blocking before it connects it, so a connection the kernel cannot
+/// complete straight away, which zocket reports as under way, is waited for on `runtime` instead of
+/// on the calling thread: the wait is for writable readiness, which the kernel reports once it is
+/// done with the connection either way, and [`outcome`] then says which way it went. The socket is
+/// registered before that wait and stays registered for the traffic that follows.
+#[cfg(feature = "tcp")]
+pub(super) async fn connect<M>(
     runtime: &Runtime<M>,
-    domain: Domain,
-    address: &SockAddr,
-) -> io::Result<AsyncIo<S, M>>
+    address: &std::net::SocketAddr,
+) -> io::Result<AsyncIo<std::net::TcpStream, M>>
 where
-    S: From<Owned> + AsSource + Send + Sync + 'static,
     M: Mode,
 {
-    let socket = Socket::new(domain, Type::STREAM, None)?;
-    socket.set_nonblocking(true)?;
-    let under_way = match socket.connect(address) {
-        Ok(()) => false,
-        Err(e) if is_in_progress(&e) => true,
-        Err(e) => return Err(e),
-    };
+    let connection = zocket::connect_tcp_nonblocking(address)?;
 
-    let io = AsyncIo::from_nonblocking(runtime, S::from(Owned::from(socket)))?;
-    if under_way {
-        io.write_with(|socket| outcome(socket)).await?;
+    let io = AsyncIo::from_nonblocking(runtime, connection.stream)?;
+    if connection.under_way {
+        io.write_with(outcome).await?;
     }
 
     Ok(io)
-}
-
-/// Whether `error` says the kernel is still working on the connection.
-fn is_in_progress(error: &io::Error) -> bool {
-    #[cfg(any(unix, target_os = "wasi"))]
-    {
-        rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::INPROGRESS)
-    }
-    #[cfg(windows)]
-    {
-        error.kind() == io::ErrorKind::WouldBlock
-    }
 }
 
 /// What has become of a connection the kernel took over.
@@ -127,18 +115,18 @@ fn is_in_progress(error: &io::Error) -> bool {
 /// done with the connection, whichever way that went — it finds the settled answer.
 fn outcome<S>(socket: &S) -> io::Result<()>
 where
-    S: AsSource,
+    S: Connecting,
 {
     #[cfg(any(unix, target_os = "wasi"))]
     {
-        let socket = SockRef::from(socket);
-
         match socket.take_error()? {
             #[cfg(target_os = "wasi")]
-            Some(e) if is_in_progress(&e) => Err(io::ErrorKind::WouldBlock.into()),
+            Some(e) if e.raw_os_error() == Some(libc::EINPROGRESS) => {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
             Some(e) => Err(e),
-            None => match socket.peer_addr() {
-                Ok(_) => Ok(()),
+            None => match socket.peer() {
+                Ok(()) => Ok(()),
                 Err(e) if e.kind() == io::ErrorKind::NotConnected => {
                     Err(io::ErrorKind::WouldBlock.into())
                 }
@@ -154,11 +142,46 @@ where
             Progress::Connected => Ok(()),
             // Winsock is expected to keep the reason there, and a failure with none left is
             // still a failure: the connection is not to be reported as made.
-            Progress::Failed => Err(SockRef::from(socket)
+            Progress::Failed => Err(socket
                 .take_error()?
                 .unwrap_or_else(|| io::Error::other("the connection failed"))),
             Progress::UnderWay => Err(io::ErrorKind::WouldBlock.into()),
         }
+    }
+}
+
+/// A stream socket that [`outcome`] asks after: std's streams, which answer its questions alike.
+trait Connecting: AsSource {
+    /// The error that `SO_ERROR` holds, which asking takes out of it.
+    fn take_error(&self) -> io::Result<Option<io::Error>>;
+
+    /// Asks `getpeername` for the peer, which fails where the socket has none.
+    ///
+    /// Winsock names a peer from the moment a connect is issued, so Windows has no use for it.
+    #[cfg(any(unix, target_os = "wasi"))]
+    fn peer(&self) -> io::Result<()>;
+}
+
+#[cfg(feature = "tcp")]
+impl Connecting for std::net::TcpStream {
+    fn take_error(&self) -> io::Result<Option<io::Error>> {
+        std::net::TcpStream::take_error(self)
+    }
+
+    #[cfg(any(unix, target_os = "wasi"))]
+    fn peer(&self) -> io::Result<()> {
+        self.peer_addr().map(|_| ())
+    }
+}
+
+#[cfg(all(feature = "unix", unix))]
+impl Connecting for UnixStream {
+    fn take_error(&self) -> io::Result<Option<io::Error>> {
+        UnixStream::take_error(self)
+    }
+
+    fn peer(&self) -> io::Result<()> {
+        self.peer_addr().map(|_| ())
     }
 }
 

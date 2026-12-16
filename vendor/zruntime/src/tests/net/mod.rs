@@ -11,14 +11,18 @@
 
 #[cfg(any(feature = "tcp", feature = "udp"))]
 use std::net::{Ipv4Addr, SocketAddr};
+#[cfg(feature = "tcp")]
+use std::net::{TcpListener, TcpStream};
+#[cfg(all(
+    any(feature = "tcp", feature = "unix"),
+    any(target_os = "linux", target_os = "android")
+))]
+use std::os::fd::{AsFd, AsRawFd};
 use std::{
     cell::Cell,
     future::{Future, poll_fn},
     time::Duration,
 };
-
-#[cfg(feature = "tcp")]
-use socket2::{Domain, SockAddr, Socket, Type};
 
 use crate::{Mode, Runtime};
 
@@ -120,38 +124,33 @@ fn pattern(len: usize) -> Vec<u8> {
 /// connects without an answer, so a connect there times out instead of being refused.
 #[cfg(feature = "tcp")]
 struct RefusedPort {
-    socket: Socket,
-    // What `socket` is connected to, kept open for as long as `socket` is: closing a listener
+    stream: TcpStream,
+    // What `stream` is connected to, kept open for as long as `stream` is: closing a listener
     // resets the connections waiting in it.
-    _listener: Socket,
+    _listener: TcpListener,
 }
 
 #[cfg(feature = "tcp")]
 impl RefusedPort {
     fn new() -> Self {
-        let listener = bound(loopback());
-        listener.listen(1).expect("a bound socket can listen");
+        let listener = TcpListener::bind(loopback()).expect("a loopback port can be bound");
         let address = listener
             .local_addr()
             .expect("a bound socket has an address");
-        let socket = bound(loopback());
-        socket
-            .connect(&address)
-            .expect("a loopback listener with room takes a connection");
+        let stream =
+            TcpStream::connect(address).expect("a loopback listener with room takes a connection");
 
         Self {
-            socket,
+            stream,
             _listener: listener,
         }
     }
 
     /// The address a connection is refused at.
     fn address(&self) -> SocketAddr {
-        self.socket
+        self.stream
             .local_addr()
-            .expect("a bound socket has an address")
-            .as_socket()
-            .expect("a TCP socket has an IP address")
+            .expect("a connected socket has an address")
     }
 }
 
@@ -165,32 +164,32 @@ impl RefusedPort {
 /// so a connection there would not be left pending, and the tests that need it are written for
 /// these two alone.
 #[cfg(all(feature = "tcp", any(target_os = "linux", target_os = "android")))]
-fn listener_with_room_for_one() -> (Socket, SocketAddr) {
-    let socket = bound(loopback());
-    socket.listen(0).expect("a bound socket can listen");
-    let address = socket
+fn listener_with_room_for_one() -> (TcpListener, SocketAddr) {
+    let listener = TcpListener::bind(loopback()).expect("a loopback port can be bound");
+    leave_room_for_one(&listener);
+    let address = listener
         .local_addr()
-        .expect("a bound socket has an address")
-        .as_socket()
-        .expect("a TCP socket has an IP address");
+        .expect("a bound socket has an address");
 
-    (socket, address)
+    (listener, address)
+}
+
+/// Has `listener` listen with a backlog of zero: room for one waiting connection and no more, on
+/// Linux and Android. std's listeners listen with a backlog of std's choosing, and a second
+/// `listen` on a socket that listens sets its backlog afresh.
+#[cfg(all(
+    any(feature = "tcp", feature = "unix"),
+    any(target_os = "linux", target_os = "android")
+))]
+fn leave_room_for_one(listener: &impl AsFd) {
+    // SAFETY: `listen` takes nothing but the descriptor and the backlog, and `listener` keeps the
+    // descriptor open across the call.
+    let listened = crate::sys::cvt(unsafe { libc::listen(listener.as_fd().as_raw_fd(), 0) });
+    listened.expect("a socket that listens can listen again");
 }
 
 /// The loopback address a socket binds to, with port `0` for the system to pick a free port.
 #[cfg(any(feature = "tcp", feature = "udp"))]
 fn loopback() -> SocketAddr {
     SocketAddr::from((Ipv4Addr::LOCALHOST, 0))
-}
-
-/// A TCP socket bound to `address`, and not yet listening.
-#[cfg(feature = "tcp")]
-fn bound(address: SocketAddr) -> Socket {
-    let socket = Socket::new(Domain::for_address(address), Type::STREAM, None)
-        .expect("a TCP socket can be made");
-    socket
-        .bind(&SockAddr::from(address))
-        .expect("a loopback port can be bound");
-
-    socket
 }

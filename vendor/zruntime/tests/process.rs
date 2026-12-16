@@ -11,20 +11,15 @@
 
 #![cfg(all(feature = "process", not(target_os = "wasi")))]
 
+#[cfg(unix)]
+use std::{io, thread, time::Instant};
 use std::{
     pin::pin,
     sync::{Arc, Barrier, mpsc},
     time::Duration,
 };
-#[cfg(unix)]
-use std::{thread, time::Instant};
 
 use futures::future::poll_immediate;
-#[cfg(unix)]
-use rustix::{
-    io::Errno,
-    process::{Pid, test_kill_process},
-};
 use zruntime::{
     LocalRuntime,
     process::{Command, Stdio},
@@ -137,9 +132,11 @@ fn disappears(id: u32) -> bool {
 /// Whether a process with the ID `id` is there, a zombie included.
 #[cfg(unix)]
 fn exists(id: u32) -> bool {
-    let pid = Pid::from_raw(id as i32).expect("a child's process ID is not zero");
+    assert_ne!(id, 0, "a child's process ID is not zero");
+    // SAFETY: the call takes no pointer, and signal 0 is no signal: it only looks for the process.
+    let looked = unsafe { libc::kill(id as libc::pid_t, 0) };
 
-    test_kill_process(pid) != Err(Errno::SRCH)
+    looked == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
 /// The most threads that the pool of `zruntime::unblock` has at once, as the documentation of that

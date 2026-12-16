@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.92"
 name = "tauri-runtime"
-version = "2.13.0"
+version = "2.13.1"
 authors = ["Tauri Programme within The Commons Conservancy"]
 build = "build.rs"
 exclude = [
@@ -75,7 +75,7 @@ features = ["derive"]
 version = "1"
 
 [dependencies.tauri-utils]
-version = "~2.11.0"
+version = "~2.11.1"
 
 [dependencies.thiserror]
 version = "2"

@@ -11,9 +11,9 @@
 //! listeners.
 
 use std::{
-    io,
+    io::{self, PipeReader, PipeWriter, Read},
     mem::{self, MaybeUninit},
-    os::fd::OwnedFd,
+    os::fd::AsRawFd,
     panic, ptr,
     sync::{
         OnceLock,
@@ -23,7 +23,6 @@ use std::{
 };
 
 use libc::c_int;
-use rustix::io::{read, write};
 
 use super::{Set, Signal, lock, wake};
 use crate::{AsyncIo, Mode, Runtime, log::error, poll::pipe::pipe};
@@ -39,7 +38,7 @@ pub(super) struct Watch<M>
 where
     M: Mode,
 {
-    pipe: AsyncIo<OwnedFd, M>,
+    pipe: AsyncIo<PipeReader, M>,
 }
 
 impl<M> Watch<M>
@@ -103,12 +102,14 @@ pub(super) fn arrived() -> Set {
 /// [`ARRIVED`] says.
 #[cfg(test)]
 pub(crate) fn fill_pipe() -> io::Result<()> {
+    use std::io::Write;
+
     let pipe = Pipe::get()?;
     // In whole pages first, and then byte by byte, as a write of up to a page goes in whole or
     // not at all.
     let page = [0; 4096];
-    while write(&pipe.write, &page).is_ok() {}
-    while write(&pipe.write, &page[..1]).is_ok() {}
+    while (&pipe.write).write(&page).is_ok() {}
+    while (&pipe.write).write(&page[..1]).is_ok() {}
 
     Ok(())
 }
@@ -205,8 +206,7 @@ fn handler() -> libc::sighandler_t {
 /// Its write fails only where the pipe is full, which [`ARRIVED`] keeps it from being, and loses
 /// nothing where it does: the bytes in the pipe wake a listener as its own would. It leaves `errno`
 /// as it found it all the same, as the code it interrupts may have had a call fail, and be about to
-/// read why, and a write that goes through the C library, as it does on most platforms, sets
-/// `errno` where it fails.
+/// read why, and the write, a call to the C library, sets `errno` where it fails.
 pub(crate) extern "C" fn handle(raw: c_int) {
     let Some(signal) = from_raw(raw) else {
         return;
@@ -219,18 +219,21 @@ pub(crate) extern "C" fn handle(raw: c_int) {
         return;
     };
     let errno = errno::errno();
-    let _ = write(&pipe.write, &[0]);
+    // SAFETY: the write end is open for good, as `PIPE` says, and the call reads no more than the
+    // one byte it is handed. It goes to `write(2)` itself, which is safe to call in a signal
+    // handler, rather than through std, which makes no such promise of its own.
+    let _ = unsafe { libc::write(pipe.write.as_raw_fd(), [0u8].as_ptr().cast(), 1) };
     errno::set_errno(errno);
 }
 
 /// Reads the pipe until it is empty, or fails with `WouldBlock` where it was empty already.
-fn empty(pipe: &OwnedFd) -> io::Result<()> {
+fn empty(mut pipe: &PipeReader) -> io::Result<()> {
     let mut bytes = [0; 64];
-    let mut filled = read(pipe, &mut bytes)?;
+    let mut filled = pipe.read(&mut bytes)?;
     // A read that filled the buffer may have left more behind it; one that did not, or that the
     // pipe turned away as empty, has emptied it.
     while filled == bytes.len() {
-        match read(pipe, &mut bytes) {
+        match pipe.read(&mut bytes) {
             Ok(more) => filled = more,
             Err(_) => break,
         }
@@ -285,8 +288,8 @@ static PIPE: OnceLock<Pipe> = OnceLock::new();
 /// What [`PIPE`] holds: the end the handler writes to, and the one each [`Watch`] watches a
 /// duplicate of.
 struct Pipe {
-    read: OwnedFd,
-    write: OwnedFd,
+    read: PipeReader,
+    write: PipeWriter,
 }
 
 impl Pipe {

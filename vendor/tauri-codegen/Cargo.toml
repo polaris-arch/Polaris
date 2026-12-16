@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.92"
 name = "tauri-codegen"
-version = "2.8.0"
+version = "2.8.1"
 authors = ["Tauri Programme within The Commons Conservancy"]
 build = false
 exclude = [
@@ -86,7 +86,7 @@ version = "0.11"
 version = "3"
 
 [dependencies.tauri-utils]
-version = "~2.11.0"
+version = "~2.11.1"
 features = ["build-2"]
 
 [dependencies.thiserror]

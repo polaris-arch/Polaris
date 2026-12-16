@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.92"
 name = "tauri-runtime-wry"
-version = "2.13.0"
+version = "2.14.0"
 authors = ["Tauri Programme within The Commons Conservancy"]
 build = "build.rs"
 exclude = [
@@ -81,10 +81,10 @@ features = ["rwh_06"]
 default-features = false
 
 [dependencies.tauri-runtime]
-version = "~2.13.0"
+version = "~2.13.1"
 
 [dependencies.tauri-utils]
-version = "~2.11.0"
+version = "~2.11.1"
 
 [dependencies.tracing]
 version = "0.1"
@@ -130,10 +130,6 @@ default-features = false
 
 [target.'cfg(target_vendor = "apple")'.dependencies.objc2]
 version = "0.6"
-
-[target."cfg(windows)".dependencies.softbuffer]
-version = "0.4"
-default-features = false
 
 [target."cfg(windows)".dependencies.webview2-com]
 version = "0.39"

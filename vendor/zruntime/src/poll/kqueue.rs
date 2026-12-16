@@ -17,18 +17,16 @@
 
 use std::{
     io,
-    mem::MaybeUninit,
+    mem::{self, MaybeUninit},
     os::fd::{AsRawFd, OwnedFd},
-    ptr,
+    ptr, slice,
     time::Duration,
 };
 
-use rustix::{
-    event::kqueue::{Event, EventFilter, EventFlags, kevent, kqueue},
-    io::{Errno, FdFlags, fcntl_setfd},
-};
+use libc::c_int;
 
 use super::{Directions, RawSource, Ready, pipe::Pipe};
+use crate::sys::{self, cvt};
 
 pub(crate) struct Poller {
     /// The queue, declared ahead of the pipe so that it closes first: the pipe's read end, which
@@ -48,21 +46,15 @@ impl Poller {
     pub(crate) const EDGE: bool = true;
 
     pub(crate) fn new() -> io::Result<Self> {
-        let queue = kqueue()?;
-        // rustix makes the queue with a plain `kqueue()`, which leaves close-on-exec unset.
-        fcntl_setfd(&queue, FdFlags::CLOEXEC)?;
         let poller = Self {
-            queue,
+            queue: sys::kqueue()?,
             wake: Pipe::new()?,
         };
         let read_end = poller.wake.read_end().as_raw_fd();
         // Level-triggered, unlike the sources: a wake-up is reported by each wait until one
         // drains it.
-        let wake = Event::new(
-            EventFilter::Read(read_end),
-            EventFlags::ADD | EventFlags::RECEIPT,
-            ptr::without_provenance_mut(WAKE),
-        );
+        let mut wake = event(read_end, Filter::Read, WAKE);
+        wake.flags = libc::EV_ADD | libc::EV_RECEIPT;
         poller.apply([wake])?;
 
         Ok(poller)
@@ -101,9 +93,9 @@ impl Poller {
         to: Directions,
     ) -> io::Result<()> {
         let read = (from.readable != to.readable)
-            .then(|| change(EventFilter::Read(descriptor), to.readable, key));
+            .then(|| change(descriptor, Filter::Read, to.readable, key));
         let write = (from.writable != to.writable)
-            .then(|| change(EventFilter::Write(descriptor), to.writable, key));
+            .then(|| change(descriptor, Filter::Write, to.writable, key));
         match (read, write) {
             (Some(read), Some(write)) => self.apply([read, write]),
             (Some(only), None) | (None, Some(only)) => self.apply([only]),
@@ -123,10 +115,10 @@ impl Poller {
     ) -> io::Result<()> {
         let read = armed
             .readable
-            .then(|| change(EventFilter::Read(descriptor), true, key));
+            .then(|| change(descriptor, Filter::Read, true, key));
         let write = armed
             .writable
-            .then(|| change(EventFilter::Write(descriptor), true, key));
+            .then(|| change(descriptor, Filter::Write, true, key));
         match (read, write) {
             (Some(read), Some(write)) => self.apply([read, write]),
             (Some(only), None) | (None, Some(only)) => self.apply([only]),
@@ -164,47 +156,61 @@ impl Poller {
     /// which the next wait in that direction ends with, rather than wait on a filter that is no
     /// longer there.
     pub(crate) fn wait(&self, timeout: Option<Duration>) -> io::Result<Vec<Ready>> {
-        let mut events = [MaybeUninit::uninit(); EVENTS];
-        // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `Timespec` holds, so rustix
-        // never has to turn one it cannot convert into a wait without limit.
-        //
-        // SAFETY: rustix asks that every descriptor a change names stay valid for as long as the
-        // queue lives. This call makes no change, and so names no descriptor; what the queue
-        // watches already, it was told of by `apply`, which argues the same of each descriptor
-        // it names. The events come back as plain values, and the udata of each is read for its
-        // address alone, as a key.
-        let events = match unsafe { kevent(&self.queue, &[], &mut events, timeout) } {
-            Ok((events, _)) => events,
-            Err(Errno::INTR) => return Ok(Vec::new()),
-            Err(e) => return Err(e.into()),
+        let mut events = [MaybeUninit::<libc::kevent>::uninit(); EVENTS];
+        // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `timespec` holds.
+        let timeout = timeout.map(timespec).transpose()?;
+        // SAFETY: the call makes no change, and writes no more events than the count it is
+        // handed, which is the length of the array that it writes them to; the timeout, if any,
+        // lives across the call. What the queue watches, it was told of by `apply`, which argues
+        // that each descriptor a change names is open for as long as the queue watches it. The
+        // events come back as plain values, and the udata of each is read for its address alone,
+        // as a key.
+        let filled = unsafe {
+            libc::kevent(
+                self.queue.as_raw_fd(),
+                ptr::null(),
+                0,
+                events.as_mut_ptr().cast(),
+                EVENTS as _,
+                timeout.as_ref().map_or(ptr::null(), ptr::from_ref),
+            )
         };
+        let filled = match cvt(filled) {
+            // Never negative where the call succeeded.
+            Ok(filled) => filled as usize,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        // SAFETY: the call succeeded, and so wrote the first `filled` events of the array.
+        let events: &[libc::kevent] =
+            unsafe { slice::from_raw_parts(events.as_ptr().cast(), filled) };
 
-        let wake = self.wake.read_end().as_raw_fd();
+        let wake = self.wake.read_end().as_raw_fd() as libc::uintptr_t;
         let mut ready = Vec::with_capacity(events.len());
-        for event in events.iter() {
-            let directions = match event.filter() {
+        for event in events {
+            let directions = match event.filter {
                 // Told apart by its descriptor, which no source can lend while the poller owns it,
                 // rather than by its key, which a source's key may come to equal on a target
                 // whose `usize` is narrow.
-                EventFilter::Read(descriptor) if descriptor == wake => {
+                libc::EVFILT_READ if event.ident == wake => {
                     self.wake.drain();
                     continue;
                 }
-                EventFilter::Read(_) => Directions {
+                libc::EVFILT_READ => Directions {
                     readable: true,
                     writable: false,
                 },
-                EventFilter::Write(_) => Directions {
+                libc::EVFILT_WRITE => Directions {
                     readable: false,
                     writable: true,
                 },
                 // No other filter is ever added under a source's key.
                 _ => continue,
             };
-            let key = event.udata().addr();
+            let key = event.udata.addr();
             // `change` never asks for `EV_ONESHOT`, so a filter reported with it is one the
             // kernel made one-shot, and has dropped as it reported it.
-            let dropped = if event.flags().contains(EventFlags::ONESHOT) {
+            let dropped = if event.flags & libc::EV_ONESHOT != 0 {
                 directions
             } else {
                 Directions::NONE
@@ -226,41 +232,65 @@ impl Poller {
     /// in its data, zero where it was made. A call that hands back receipts reports no readiness
     /// beside them, and this one has room for one receipt a change and a timeout of zero, so it
     /// never waits.
-    fn apply<const N: usize>(&self, changes: [Event; N]) -> io::Result<()> {
-        let mut receipts = [MaybeUninit::uninit(); N];
-        // SAFETY: rustix asks that every descriptor a change names stay valid for as long as the
-        // queue lives. A change names either the read end of the wake pipe, which the poller
-        // owns and closes after the queue, or the descriptor a source lent when it was
-        // registered. The reactor tells the poller of a change to a source only while it holds
-        // that source, which keeps its descriptor open across the call; and it has every filter
-        // of the source deleted, through `delete`, before it lets go of the source, so before the
-        // descriptor can close. The queue drops a deleted filter there and then, and a filter it
-        // still has when its descriptor closes, as one whose delete failed would be, goes with
-        // that close, which deletes every filter of the descriptor: the queue never refers to a
-        // closed descriptor. The udata of each change is a key carried in a pointer's place,
-        // which neither the kernel nor this module dereferences.
-        let (receipts, _) =
-            unsafe { kevent(&self.queue, &changes, &mut receipts, Some(Duration::ZERO)) }?;
-        debug_assert_eq!(receipts.len(), N, "every change comes back as a receipt");
-        for (change, receipt) in changes.iter().zip(receipts.iter()) {
+    fn apply<const N: usize>(&self, changes: [libc::kevent; N]) -> io::Result<()> {
+        let mut receipts = [MaybeUninit::<libc::kevent>::uninit(); N];
+        let timeout = timespec(Duration::ZERO)?;
+        // SAFETY: the call reads the `N` changes, and writes no more than `N` receipts, which the
+        // array it writes them to has room for. Every descriptor a change names is open across the
+        // call, and for as long as the queue watches it after: a change names either the read end
+        // of the wake pipe, which the poller owns and closes after the queue, or the descriptor a
+        // source lent when it was registered. The reactor tells the poller of a change to a source
+        // only while it holds that source, which keeps its descriptor open across the call; and
+        // it has every filter of the source deleted, through `delete`, before it lets go of the
+        // source, so before the descriptor can close. The queue drops a deleted filter there and
+        // then, and a filter it still has when its descriptor closes, as one whose delete failed
+        // would be, goes with that close, which deletes every filter of the descriptor: the queue
+        // never refers to a closed descriptor. The udata of each change is a key carried in a
+        // pointer's place, which neither the kernel nor this module dereferences.
+        let filled = unsafe {
+            libc::kevent(
+                self.queue.as_raw_fd(),
+                changes.as_ptr(),
+                N as _,
+                receipts.as_mut_ptr().cast(),
+                N as _,
+                &timeout,
+            )
+        };
+        // Never negative where the call succeeded.
+        let filled = cvt(filled)? as usize;
+        debug_assert_eq!(filled, N, "every change comes back as a receipt");
+        // SAFETY: the call succeeded, and so wrote the first `filled` receipts of the array.
+        let receipts: &[libc::kevent] =
+            unsafe { slice::from_raw_parts(receipts.as_ptr().cast(), filled) };
+        for (change, receipt) in changes.iter().zip(receipts) {
             // The data of an event is an error number only where `EV_ERROR` is set, as it is on
             // every receipt.
-            if !receipt.flags().contains(EventFlags::ERROR) {
+            if receipt.flags & libc::EV_ERROR == 0 {
                 continue;
             }
-            let errno = match receipt.data() {
+            let errno = match receipt.data {
                 0 => continue,
-                // The kernel writes an `int` there, which an `i32` holds whole.
-                errno => Errno::from_raw_os_error(errno as i32),
+                // The kernel writes an `int` there, which a `c_int` holds whole.
+                errno => errno as c_int,
             };
-            let gone = errno == Errno::NOENT && change.flags().contains(EventFlags::DELETE);
+            let gone = errno == libc::ENOENT && change.flags & libc::EV_DELETE != 0;
             if !gone {
-                return Err(errno.into());
+                return Err(io::Error::from_raw_os_error(errno));
             }
         }
 
         Ok(())
     }
+}
+
+/// The filter that watches a direction of a descriptor.
+#[derive(Clone, Copy)]
+enum Filter {
+    /// `EVFILT_READ`, of the readable direction.
+    Read,
+    /// `EVFILT_WRITE`, of the writable direction.
+    Write,
 }
 
 /// The change that has the queue watch `filter`, reported under `key`, where `watched`, and that
@@ -269,16 +299,49 @@ impl Poller {
 /// A filter is added with `EV_CLEAR`, which makes it edge-triggered: the queue clears the state
 /// of the filter as a wait reports it, so that no later wait reports it until its direction turns
 /// ready again, or more comes in there. `EV_ONESHOT` is not set, so that the filter stays.
-fn change(filter: EventFilter, watched: bool, key: usize) -> Event {
+fn change(descriptor: RawSource, filter: Filter, watched: bool, key: usize) -> libc::kevent {
+    let mut change = event(descriptor, filter, key);
     let action = if watched {
-        EventFlags::ADD | EventFlags::CLEAR
+        libc::EV_ADD | libc::EV_CLEAR
     } else {
-        EventFlags::DELETE
+        libc::EV_DELETE
+    };
+    change.flags = action | libc::EV_RECEIPT;
+
+    change
+}
+
+/// The event of `filter` of `descriptor`, reported under `key`, with no flags set yet.
+///
+/// The fields are set one by one, as their types are not the same on every BSD.
+fn event(descriptor: RawSource, filter: Filter, key: usize) -> libc::kevent {
+    // SAFETY: all zeroes are a valid `kevent`: its fields are integers and a pointer, for which
+    // they are null, and on some platforms an array of integers.
+    let mut event: libc::kevent = unsafe { mem::zeroed() };
+    event.ident = descriptor as libc::uintptr_t;
+    event.filter = match filter {
+        Filter::Read => libc::EVFILT_READ,
+        Filter::Write => libc::EVFILT_WRITE,
     };
     // The key is a bare address, with no provenance, as nothing is ever reached through it.
-    let udata = ptr::without_provenance_mut(key);
+    event.udata = ptr::without_provenance_mut(key);
 
-    Event::new(filter, action | EventFlags::RECEIPT, udata)
+    event
+}
+
+/// `duration` as a `timespec`, which the queue takes its timeout as.
+fn timespec(duration: Duration) -> io::Result<libc::timespec> {
+    // SAFETY: all zeroes are a valid `timespec`: its fields are integers, and padding on some
+    // platforms.
+    let mut timespec: libc::timespec = unsafe { mem::zeroed() };
+    timespec.tv_sec = duration
+        .as_secs()
+        .try_into()
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    // Below a billion, which every platform's `long` holds.
+    timespec.tv_nsec = duration.subsec_nanos() as _;
+
+    Ok(timespec)
 }
 
 /// The key the wake pipe's read end is added under, which nothing reads: a wait tells the pipe

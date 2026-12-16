@@ -837,19 +837,12 @@ async fn connect_io<M>(
 where
     M: Mode,
 {
-    use socket2::{Domain, SockAddr};
-
-    super::connect::connect(
-        runtime,
-        Domain::for_address(address),
-        &SockAddr::from(address),
-    )
-    .await
+    super::connect::connect(runtime, &address).await
 }
 
 /// What `connect_io` is on `wasm32-wasip1`, which cannot create a socket: an error, always.
 ///
-/// socket2 does not build for that target, and std fails to make a socket there as well.
+/// zocket builds nothing for that target, and std fails to make a socket there as well.
 #[cfg(all(target_os = "wasi", target_env = "p1"))]
 async fn connect_io<M>(
     _runtime: &Runtime<M>,

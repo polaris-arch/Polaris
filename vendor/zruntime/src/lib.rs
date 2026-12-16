@@ -50,6 +50,8 @@ mod runtime;
 mod scheduler;
 #[cfg(all(feature = "signal", any(unix, windows)))]
 pub mod signal;
+#[cfg(all(feature = "runtime", any(unix, target_os = "wasi")))]
+mod sys;
 #[cfg(feature = "runtime")]
 mod time;
 #[cfg(all(feature = "unblock", not(target_os = "wasi")))]

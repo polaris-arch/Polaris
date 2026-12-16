@@ -1467,3 +1467,23 @@ where
         "the handle is on another runtime"
     );
 }
+
+/// A socket of `T` made of a duplicate of the descriptor of `source`: it asks the system about the
+/// socket that the descriptor is of, which shows that `source` reaches that socket.
+#[cfg(all(test, feature = "runtime", unix))]
+pub(crate) fn duplicate<T>(source: &impl std::os::fd::AsFd) -> T
+where
+    T: From<std::os::fd::OwnedFd>,
+{
+    T::from(source.as_fd().try_clone_to_owned().unwrap())
+}
+
+/// A socket of `T` made of a duplicate of the socket of `source`: it asks the system about that
+/// socket, which shows that `source` reaches it.
+#[cfg(all(test, feature = "runtime", windows))]
+pub(crate) fn duplicate<T>(source: &impl std::os::windows::io::AsSocket) -> T
+where
+    T: From<std::os::windows::io::OwnedSocket>,
+{
+    T::from(source.as_socket().try_clone_to_owned().unwrap())
+}

@@ -6,15 +6,19 @@
 //! the reactor waits on there watches such a descriptor as it does a pipe: kqueue, which can watch
 //! another queue, `select(2)` on Apple's platforms, and `poll(2)`.
 
-use std::{io, mem::MaybeUninit, os::fd::OwnedFd, ptr, time::Duration};
-
-use rustix::{
-    event::kqueue::{Event, EventFilter, EventFlags, ProcessEvents, kevent, kqueue},
-    io::{Errno, FdFlags, fcntl_setfd},
-    process::Pid,
+use std::{
+    io,
+    mem::{self, MaybeUninit},
+    os::fd::{AsRawFd, OwnedFd},
+    time::Duration,
 };
 
-use crate::{AsyncIo, Mode, Runtime};
+use libc::c_int;
+
+use crate::{
+    AsyncIo, Mode, Runtime,
+    sys::{self, cvt},
+};
 
 /// What tells a [`Child`](crate::process::Child) that its process has exited: see the
 /// [module documentation](super) of what every platform's does.
@@ -56,11 +60,8 @@ where
     /// to fall back on, so each of them fails the spawn, as a pipe that the system cannot make
     /// does. Nothing waits yet; the first call of [`wait`](Exit::wait) does.
     pub(crate) fn new(runtime: &Runtime<M>, child: &std::process::Child) -> io::Result<Self> {
-        let queue = kqueue()?;
-        // Close-on-exec, as the descriptors of the runtime's own poller are: rustix makes the queue
-        // with a plain `kqueue()`, which leaves it unset.
-        fcntl_setfd(&queue, FdFlags::CLOEXEC)?;
-        if !watch(&queue, Pid::from_child(child))? {
+        let queue = sys::kqueue()?;
+        if !watch(&queue, child)? {
             return Ok(Self::Exited(runtime.clone()));
         }
 
@@ -100,47 +101,59 @@ where
     }
 }
 
-/// Has `queue` watch for the exit of the process `pid`, and tells whether the process was there
-/// to be watched.
+/// Has `queue` watch for the exit of `child`, and tells whether its process was there to be
+/// watched.
 ///
 /// The filter is added with a receipt asked for, which the queue answers in place of an event: the
 /// error number of the change, or zero where it was made. The queue then reports the exit as an
 /// event of its own, once it happens, and keeps it, as nothing ever retrieves it: the queue's
-/// descriptor stays readable from then on. `pid` is the ID of a child that nobody has collected,
-/// so it is still the child's own: no other process can have been given it.
-fn watch(queue: &OwnedFd, pid: Pid) -> io::Result<bool> {
-    let change = Event::new(
-        EventFilter::Proc {
-            pid,
-            flags: ProcessEvents::EXIT,
-        },
-        EventFlags::ADD | EventFlags::RECEIPT,
-        ptr::null_mut(),
-    );
-    let mut receipt = [MaybeUninit::uninit(); 1];
-    // SAFETY: rustix asks that every descriptor a change names stay valid for as long as the
-    // queue lives. This change names none: a process filter is keyed by a process ID, not by a
-    // descriptor, and the udata is null, which neither the kernel nor this function dereferences.
-    // `queue` is open for the call, and the call has room for the one receipt that comes back and
-    // a timeout of zero, so that it never waits.
-    let (receipts, _) = unsafe { kevent(queue, &[change], &mut receipt, Some(Duration::ZERO)) }?;
-    debug_assert_eq!(receipts.len(), 1, "the change comes back as a receipt");
+/// descriptor stays readable from then on. `child` is one that nobody has collected, so its process
+/// ID is still its own: no other process can have been given it.
+fn watch(queue: &OwnedFd, child: &std::process::Child) -> io::Result<bool> {
+    // SAFETY: all zeroes are a valid `kevent`: its fields are integers, and a pointer that may be
+    // null.
+    let mut change: libc::kevent = unsafe { mem::zeroed() };
+    change.ident = child.id() as libc::uintptr_t;
+    change.filter = libc::EVFILT_PROC;
+    change.flags = libc::EV_ADD | libc::EV_RECEIPT;
+    change.fflags = libc::NOTE_EXIT;
+    let mut receipt = MaybeUninit::<libc::kevent>::uninit();
+    // SAFETY: all zeroes are a valid `timespec`, of no length.
+    let timeout: libc::timespec = unsafe { mem::zeroed() };
+    // SAFETY: the call reads the one change, and writes no more than the one receipt that
+    // `receipt` has room for. The change names no descriptor: a process filter is keyed by a
+    // process ID, and its udata is null, which neither the kernel nor this function dereferences.
+    // `queue` is open across the call, whose timeout of zero has it never wait.
+    let filled = unsafe {
+        libc::kevent(
+            queue.as_raw_fd(),
+            &raw const change,
+            1,
+            receipt.as_mut_ptr(),
+            1,
+            &raw const timeout,
+        )
+    };
+    let filled = cvt(filled)?;
+    debug_assert_eq!(filled, 1, "the change comes back as a receipt");
+    if filled == 0 {
+        return Ok(true);
+    }
+    // SAFETY: the call succeeded, and wrote a receipt.
+    let receipt = unsafe { receipt.assume_init() };
     // The data of an event is an error number only where `EV_ERROR` is set, as it is on every
     // receipt.
-    let Some(receipt) = receipts
-        .first()
-        .filter(|receipt| receipt.flags().contains(EventFlags::ERROR))
-    else {
+    if receipt.flags & libc::EV_ERROR == 0 {
         return Ok(true);
-    };
+    }
 
-    match receipt.data() {
+    match receipt.data {
         0 => Ok(true),
-        // The kernel writes an `int` there, which an `i32` holds whole.
-        errno => match Errno::from_raw_os_error(errno as i32) {
+        // The kernel writes an `int` there, which a `c_int` holds whole.
+        errno => match errno as c_int {
             // The process has exited and waits to be collected, or never was.
-            Errno::SRCH => Ok(false),
-            errno => Err(errno.into()),
+            libc::ESRCH => Ok(false),
+            errno => Err(io::Error::from_raw_os_error(errno)),
         },
     }
 }

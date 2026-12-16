@@ -8,19 +8,14 @@
 //! [`unblock()`](crate::unblock()), which a program that waits for many long-running children at
 //! once would otherwise fill, for all its other blocking work to wait behind.
 
+#[cfg(unix)]
+use std::mem::MaybeUninit;
 #[cfg(target_os = "linux")]
-use std::os::fd::OwnedFd;
+use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 #[cfg(windows)]
 use std::os::windows::io::{AsHandle, AsRawHandle};
 use std::{io, marker::PhantomData};
 
-#[cfg(target_os = "linux")]
-use rustix::process::{PidfdFlags, pidfd_open};
-#[cfg(unix)]
-use rustix::{
-    io::Errno,
-    process::{Pid, WaitId, WaitIdOptions, waitid},
-};
 #[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::WAIT_FAILED,
@@ -29,6 +24,8 @@ use windows_sys::Win32::{
 
 #[cfg(target_os = "linux")]
 use crate::AsyncIo;
+#[cfg(unix)]
+use crate::sys::cvt;
 use crate::{BlockingWork, Mode, Runtime, process::WAITS, unblock::unblock_on};
 
 /// What tells a [`Child`](crate::process::Child) that its process has exited: see the
@@ -82,7 +79,7 @@ where
     /// What can fail is the runtime taking the pidfd under its watch.
     #[cfg(target_os = "linux")]
     pub(crate) fn new(runtime: &Runtime<M>, child: &std::process::Child) -> io::Result<Self> {
-        let Ok(pidfd) = pidfd_open(Pid::from_child(child), PidfdFlags::empty()) else {
+        let Ok(pidfd) = pidfd_open(child) else {
             return Ok(Self::pool());
         };
 
@@ -143,6 +140,20 @@ where
     }
 }
 
+/// A pidfd of `child`, close-on-exec, as every pidfd is.
+///
+/// It is asked for through `syscall`, as the C libraries of the systems from before the call have
+/// no `pidfd_open` of their own.
+#[cfg(target_os = "linux")]
+fn pidfd_open(child: &std::process::Child) -> io::Result<OwnedFd> {
+    let pid = libc::pid_t::try_from(child.id()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: the call takes a process ID and flags, and no pointer.
+    let pidfd = cvt(unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) })?;
+    // SAFETY: the call succeeded, so the descriptor is a new one that nothing else owns. The kernel
+    // hands it back as an `int`, in the `long` that `syscall` returns, which so holds it whole.
+    Ok(unsafe { OwnedFd::from_raw_fd(pidfd as RawFd) })
+}
+
 /// Blocking work that returns once `child` has exited, with the child left as it is.
 ///
 /// `waitid` with `WNOWAIT` leaves the child waitable for the `try_wait` of std's `Child`, which
@@ -150,18 +161,25 @@ where
 /// the child's owner holds the `Child`.
 #[cfg(unix)]
 fn start(child: &std::process::Child) -> io::Result<BlockingWork<io::Result<()>>> {
-    let pid = Pid::from_child(child);
+    let pid = libc::id_t::try_from(child.id()).map_err(|_| io::ErrorKind::InvalidInput)?;
 
     Ok(unblock_on(&WAITS, move || {
+        let mut info = MaybeUninit::<libc::siginfo_t>::uninit();
         loop {
-            match waitid(
-                WaitId::Pid(pid),
-                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
-            ) {
-                // A call a signal interrupted is made again: the child has not exited yet.
-                Err(Errno::INTR) => {}
+            // SAFETY: the call writes no more than the one `siginfo_t` that `info` has room for.
+            let waited = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    pid,
+                    info.as_mut_ptr(),
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            };
+            match cvt(waited) {
                 Ok(_) => return Ok(()),
-                Err(error) => return Err(error.into()),
+                // A call a signal interrupted is made again: the child has not exited yet.
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
             }
         }
     }))

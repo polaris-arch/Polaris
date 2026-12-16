@@ -42,7 +42,7 @@ use std::{
   borrow::Cow,
   collections::HashMap,
   fmt,
-  sync::{Arc, Mutex, MutexGuard, atomic, mpsc::Sender},
+  sync::{Arc, Mutex, MutexGuard, mpsc::Sender},
   thread::ThreadId,
   time::Duration,
 };
@@ -590,6 +590,27 @@ impl<R: Runtime> AppHandle<R> {
       .map_err(Into::into)
   }
 
+  // TODO: remove in v3 when merging
+  /// Runs the given closure on the main thread and waits for its result.
+  ///
+  /// When calling from another thread, the main thread must be able to process the task.
+  /// Do not call this while the main thread is waiting for the calling thread.
+  #[cfg(desktop)]
+  pub(crate) fn run_on_main_thread_blocking<T, F>(&self, f: F) -> crate::Result<T>
+  where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+  {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    self.run_on_main_thread(move || {
+      if let Err(_error) = tx.send(f()) {
+        #[cfg(feature = "tracing")]
+        tracing::error!("failed to send result back: {:?}", _error);
+      }
+    })?;
+    rx.recv().map_err(|_| crate::Error::FailedToReceiveMessage)
+  }
+
   /// Adds a Tauri application plugin.
   /// This function can be used to register a plugin that is loaded dynamically e.g. after login.
   /// For plugins that are created when the app is started, prefer [`Builder::plugin`].
@@ -704,7 +725,7 @@ impl<R: Runtime> AppHandle<R> {
       self
         .manager
         .restart_on_exit
-        .store(true, atomic::Ordering::Relaxed);
+        .get_or_init(|| crate::process::restart);
       // We'll be restarting when we receive the next `RuntimeRunEvent::Exit` event in `App::run` if this call succeed
       match self.runtime_handle.request_exit(RESTART_EXIT_CODE) {
         Ok(()) => loop {
@@ -724,7 +745,7 @@ impl<R: Runtime> AppHandle<R> {
     self
       .manager
       .restart_on_exit
-      .store(true, atomic::Ordering::Relaxed);
+      .get_or_init(|| crate::process::restart);
     // We'll be restarting when we receive the next `RuntimeRunEvent::Exit` event in `App::run` if this call succeed
     if self.runtime_handle.request_exit(RESTART_EXIT_CODE).is_err() {
       self.cleanup_before_exit();
@@ -1218,14 +1239,32 @@ macro_rules! shared_app_impl {
       pub fn cleanup_before_exit(&self) {
         #[cfg(all(desktop, feature = "tray-icon"))]
         self.manager.tray.icons.lock().unwrap().clear();
-        self.manager.resources_table().clear();
+        // take the resources out and drop them after releasing the table locks:
+        // dropping a resource may need the main thread (e.g. tray icons),
+        // which could be waiting for one of these locks
+        let mut resources = vec![self.manager.resources_table().take_all()];
         for (_, window) in self.manager.windows() {
-          window.resources_table().clear();
+          resources.push(window.resources_table().take_all());
           #[cfg(windows)]
           let _ = window.hide();
         }
         for (_, webview) in self.manager.webviews() {
-          webview.resources_table().clear();
+          resources.push(webview.resources_table().take_all());
+        }
+        drop(resources);
+
+        // resources that must be dropped on the main thread (e.g. tray icons) queue
+        // a task there, wait for it to run so the process does not exit before that
+        // (on Windows a tray icon would be left over).
+        // The event loop runs tasks in order, so once this one runs the previous ones did too.
+        let (tx, rx) = std::sync::mpsc::channel();
+        if self
+          .run_on_main_thread(move || {
+            let _ = tx.send(());
+          })
+          .is_ok()
+        {
+          let _ = rx.recv();
         }
       }
 
@@ -1540,8 +1579,8 @@ impl<R: Runtime> App<R> {
         let event = on_event_loop_event(self.handle(), RuntimeRunEvent::Exit, self.manager());
         callback(self.handle(), event);
         self.cleanup_before_exit();
-        if self.manager.restart_on_exit.load(atomic::Ordering::Relaxed) {
-          crate::process::restart(&self.env());
+        if let Some(restart) = self.manager.restart_on_exit.get() {
+          restart(&self.env());
         }
       }
       // On Android, exiting the process while the activity is still on screen skips the close transition
@@ -2632,8 +2671,8 @@ tauri::Builder::default()
           })
         } else if cfg!(dev) {
           // Development binaries load the plugin straight from the directory
-          // the CLI downloads it to, so a plain `cargo run` works too once
-          // `tauri dev` or `tauri build` fetched it. Must match the bundler's
+          // the CLI extracts it to, so a plain `cargo run` works too once
+          // `tauri dev` or `tauri build` wrote it. Must match the bundler's
           // `gst_plugin::cache_dir`.
           dirs::cache_dir()
             .map(|cache_dir| {
@@ -2653,7 +2692,7 @@ tauri::Builder::default()
             .iter()
             .flat_map(std::env::split_paths)
             .collect::<Vec<_>>();
-          // `tauri dev` already lists the directory it downloaded the plugin to.
+          // `tauri dev` already lists the directory it extracted the plugin to.
           if !plugin_path.contains(&plugin_dir) {
             plugin_path.insert(0, plugin_dir);
           }
@@ -2668,7 +2707,7 @@ tauri::Builder::default()
           // With a local tools directory the CLI passes the plugin through
           // `GST_PLUGIN_PATH` instead, so only complain when that is missing too.
           eprintln!(
-            "the GStreamer plugin for `asset://` media is not downloaded yet, audio and video over `asset://` will not play. Run `tauri dev` or `tauri build` once to fetch it."
+            "the GStreamer plugin for `asset://` media is not installed yet, audio and video over `asset://` will not play. Run `tauri dev` or `tauri build` once to install it."
           );
         }
 
@@ -2984,12 +3023,8 @@ fn on_event_loop_event<R: Runtime>(
             listener(app_handle, e.clone());
           }
 
-          for (id, listener) in &*app_handle.manager.tray.event_listeners.lock().unwrap() {
-            if e.id() == id {
-              if let Some(tray) = app_handle.tray_by_id(id) {
-                listener(&tray, e.clone());
-              }
-            }
+          if let Some(tray) = app_handle.tray_by_id(e.id()) {
+            tray.dispatch_event(e.clone());
           }
         }
       }

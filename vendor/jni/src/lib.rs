@@ -249,7 +249,6 @@
 //! ### Open-Source Users
 //! - The Servo browser engine Android [port][users-servo]
 //! - The Exonum framework [Java Binding][users-ejb]
-//! - MaidSafe [Java Binding][users-maidsafe]
 //!
 //! ### Other Projects Simplifying Java and Rust Communication
 //! - Consider [JNR][projects-jnr] if you just need to use a native library with
@@ -268,21 +267,19 @@
 //!     https://docs.oracle.com/en/java/javase/21/docs/specs/jni/index.html
 //! [jni-tips]: https://developer.android.com/training/articles/perf-jni
 //! [jni-rs-examples]:
-//!     https://github.com/jni-rs/jni-rs/tree/master/examples
+//!     https://github.com/jni-rs/jni-rs/tree/master/crates/jni/examples
 //! [jni-rs-mylib-example]:
-//!     https://github.com/jni-rs/jni-rs/tree/master/mylib-example
-//! [jni-rs-its]: https://github.com/jni-rs/jni-rs/tree/master/tests
-//! [jni-rs-benches]: https://github.com/jni-rs/jni-rs/tree/master/benches
+//!     https://github.com/jni-rs/jni-rs/tree/master/crates/jni/mylib-example
+//! [jni-rs-its]: https://github.com/jni-rs/jni-rs/tree/master/crates/jni/tests
+//! [jni-rs-benches]: https://github.com/jni-rs/jni-rs/tree/master/crates/jni/benches
 //! [users-servo]:
 //!     https://github.com/servo/servo/tree/main/ports/servoshell/egl/android
 //! [users-ejb]:
 //!     https://github.com/exonum/exonum-java-binding/tree/master/exonum-java-binding/core/rust
-//! [users-maidsafe]:
-//!     https://github.com/maidsafe/safe_client_libs/tree/master/safe_app_jni
 //! [projects-jnr]: https://github.com/jnr/jnr-ffi/
 //! [projects-graalvm]: http://www.graalvm.org/docs/why-graal/#for-java-programs
 //! [graalvm-rust]:
-//!     http://www.graalvm.org/docs/reference-manual/languages/llvm/#running-rust
+//!     https://www.graalvm.org/latest/reference-manual/llvm/Compiling/#running-rust
 //! [projects-panama]: https://jdk.java.net/panama/
 
 #[doc = include_str!("../docs/0.22-MIGRATION.md")]
@@ -296,6 +293,12 @@ mod version;
 pub use self::version::*;
 
 #[cfg(windows)]
+#[allow(
+    dead_code,
+    nonstandard_style,
+    non_upper_case_globals,
+    clippy::upper_case_acronyms
+)]
 mod windows_sys;
 
 #[macro_use]

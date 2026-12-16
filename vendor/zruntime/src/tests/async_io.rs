@@ -26,7 +26,7 @@
 //! descriptors and auto traits.
 
 #[cfg(windows)]
-use std::os::windows::io::{AsRawSocket, AsSocket, BorrowedSocket, OwnedSocket};
+use std::os::windows::io::{AsRawSocket, AsSocket, BorrowedSocket};
 use std::{
     cell::Cell,
     future::{Future, poll_fn},
@@ -56,9 +56,8 @@ use futures::{
     future::{join, select_all},
 };
 use ntest::timeout;
-use socket2::SockRef;
 
-use super::{assert_handle_on, or, yield_now};
+use super::{assert_handle_on, duplicate, or, yield_now};
 use crate::{
     AsyncIo, Local, LocalRuntime, Mode, Readiness, Runtime, Shared, SharedRuntime, coop,
     unconstrained,
@@ -134,12 +133,12 @@ in_both_modes! {
         let runtime = Runtime::<M>::new().unwrap();
         let (near, _far) = tcp_pair();
         #[cfg(unix)]
-        assert!(!SockRef::from(&near).nonblocking().unwrap());
+        assert!(!is_nonblocking(&near));
 
         let near = AsyncIo::new(&runtime, near).unwrap();
 
         #[cfg(unix)]
-        assert!(SockRef::from(&near).nonblocking().unwrap());
+        assert!(is_nonblocking(&near));
         let mut stream = near.get_ref();
         let error = stream.read(&mut [0]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
@@ -161,8 +160,8 @@ in_both_modes! {
         let blocking = AsyncIo::new_nonblocking(&runtime, blocking).unwrap();
         let non_blocking = AsyncIo::new_nonblocking(&runtime, non_blocking).unwrap();
 
-        assert!(!SockRef::from(&blocking).nonblocking().unwrap());
-        assert!(SockRef::from(&non_blocking).nonblocking().unwrap());
+        assert!(!is_nonblocking(&blocking));
+        assert!(is_nonblocking(&non_blocking));
     }
 }
 
@@ -1465,10 +1464,11 @@ in_both_modes! {
             assert_eq!(near.as_raw_socket(), raw);
             assert_eq!(near.as_socket().as_raw_socket(), raw);
         }
-        // `SockRef` asks the system about the descriptor it is given, which is how the borrow is
-        // seen to be of the socket itself: it finds the address that socket has.
-        let found = SockRef::from(&near).local_addr().unwrap();
-        assert_eq!(found.as_socket(), Some(address));
+        // A stream made of a duplicate of the descriptor that the borrow reaches asks the system
+        // about the socket that the descriptor is of, which is how the borrow is seen to be of the
+        // socket itself: it finds the address that socket has.
+        let found = duplicate::<TcpStream>(&near).local_addr().unwrap();
+        assert_eq!(found, address);
     }
 }
 
@@ -1628,34 +1628,29 @@ pub(super) fn tcp_pair_holding(len: usize) -> (TcpStream, TcpStream) {
 /// whether the call that waits has to wait at all, which is what they are there to see.
 const DELAY: Duration = Duration::from_millis(50);
 
-/// A source that is neither `Send` nor `Sync`: an owned descriptor of a socket beside an `Rc`,
-/// which no other thread may touch.
+/// A source that is neither `Send` nor `Sync`: a socket beside an `Rc`, which no other thread may
+/// touch.
 struct Unshareable {
-    socket: OwnedSource,
+    socket: TcpStream,
     _local: Rc<()>,
 }
 
-#[cfg(unix)]
-type OwnedSource = OwnedFd;
-#[cfg(windows)]
-type OwnedSource = OwnedSocket;
-
 impl Unshareable {
-    fn new(stream: TcpStream) -> Self {
+    fn new(socket: TcpStream) -> Self {
         Self {
-            socket: stream.into(),
+            socket,
             _local: Rc::new(()),
         }
     }
 
     /// Reads from the socket, which the source has no `Read` of its own for.
     fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        (&*SockRef::from(&self.socket)).read(buf)
+        (&self.socket).read(buf)
     }
 
     /// Writes to the socket, likewise.
     fn write(&self, buf: &[u8]) -> io::Result<usize> {
-        (&*SockRef::from(&self.socket)).write(buf)
+        (&self.socket).write(buf)
     }
 }
 
@@ -1809,4 +1804,15 @@ fn raw_id(socket: &TcpStream) -> RawId {
 #[cfg(windows)]
 fn raw_id(socket: &TcpStream) -> RawId {
     socket.as_raw_socket()
+}
+
+/// Whether the descriptor of `source` is in non-blocking mode, which can only be read off a
+/// descriptor, as unix has.
+#[cfg(unix)]
+fn is_nonblocking(source: &impl AsFd) -> bool {
+    // SAFETY: `F_GETFL` takes no argument and only reads the flags of the descriptor, which
+    // `source` keeps open across the call.
+    let flags = crate::sys::cvt(unsafe { libc::fcntl(source.as_fd().as_raw_fd(), libc::F_GETFL) });
+
+    flags.unwrap() & libc::O_NONBLOCK != 0
 }

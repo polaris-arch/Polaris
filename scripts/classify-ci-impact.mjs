@@ -303,6 +303,8 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: ALL,
     why: '系统文件对话框库（改用 windows-sys 0.101），三个桌面平台都链接它。',
   },
+  // softbuffer、getrandom、jni-macros、openssl-macros、tracing-attributes、schannel 的副本已删；
+  // 删除合入 polaris-main 之前，发布风险检查的 diff 里仍有这些路径，登记要留到那之后再删。
   'vendor/softbuffer/': {
     kernel: false,
     platforms: ['windows'],
@@ -471,6 +473,12 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     platforms: Object.freeze(['linux']),
     android: false,
     why: 'zbus 的异步运行时本地副本（只改 Windows 段的 windows-sys 版本，只影响锁文件），只有 Linux 包链接它。',
+  },
+  'vendor/zocket/': {
+    kernel: false,
+    platforms: Object.freeze(['linux']),
+    android: false,
+    why: 'zruntime 的 socket 库本地副本（只改 Windows 段的 windows-sys 版本，只影响锁文件），只有 Linux 包链接它。',
   },
   'vendor/jni-macros/': {
     kernel: false,

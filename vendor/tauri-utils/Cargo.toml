@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.92"
 name = "tauri-utils"
-version = "2.11.0"
+version = "2.11.1"
 authors = ["Tauri Programme within The Commons Conservancy"]
 build = "build.rs"
 exclude = [
@@ -180,6 +180,8 @@ version = "1"
 
 [dependencies.serde_with]
 version = "3"
+features = ["macros"]
+default-features = false
 
 [dependencies.serialize-to-javascript]
 version = "0.1.2"

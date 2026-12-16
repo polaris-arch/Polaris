@@ -11,20 +11,20 @@
 //! wakes the runtime's tasks from a thread of its own has each such wake looked at once the wait
 //! under way ends, which may be as late as that wait's timeout.
 
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 #[cfg(target_os = "wasi")]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{io, os::fd::BorrowedFd, time::Duration};
+use std::{io, time::Duration};
 
-use rustix::{
-    event::{PollFd, PollFlags, Timespec, poll},
-    io::Errno,
-};
+use libc::c_int;
 
 #[cfg(target_os = "wasi")]
 use super::MAX_TIMEOUT;
 #[cfg(unix)]
 use super::pipe::Pipe;
 use super::{Directions, RawSource, Ready, list::List};
+use crate::sys::cvt;
 
 pub(crate) struct Poller {
     #[cfg(unix)]
@@ -119,28 +119,26 @@ impl Poller {
         let watched = self.list.snapshot();
         let mut fds = Vec::with_capacity(watched.len() + 1);
         for &(_key, descriptor, directions) in &watched {
-            let mut flags = PollFlags::empty();
+            let mut events = 0;
             if directions.readable {
-                flags |= PollFlags::IN;
+                events |= libc::POLLIN;
             }
             if directions.writable {
-                flags |= PollFlags::OUT;
+                events |= libc::POLLOUT;
             }
-            // SAFETY: the descriptor is the one a source lent when it was registered, which the
-            // source keeps open for as long as it lives, as `Source` says and as nothing done
-            // through a shared reference to it can undo in safe code. The reactor holds the
-            // source while it is in the list, and keeps it past its registration, until this
-            // wait returns, where the registration goes while this wait runs: the borrow, which
-            // lives no longer than this call, is of an open descriptor throughout.
-            let fd = unsafe { BorrowedFd::borrow_raw(descriptor) };
-            fds.push(PollFd::from_borrowed_fd(fd, flags));
+            fds.push(libc::pollfd {
+                fd: descriptor,
+                events,
+                revents: 0,
+            });
         }
         // After the sources, so that each of them has the same index here as in `watched`.
         #[cfg(unix)]
-        fds.push(PollFd::from_borrowed_fd(
-            self.wake.read_end(),
-            PollFlags::IN,
-        ));
+        fds.push(libc::pollfd {
+            fd: self.wake.read_end().as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        });
         #[cfg(target_os = "wasi")]
         let timeout = Some(if self.woken.swap(false, Ordering::AcqRel) {
             Duration::ZERO
@@ -150,15 +148,19 @@ impl Poller {
             // after `MAX_TIMEOUT`, and the reactor's next wait goes on from there.
             timeout.unwrap_or(MAX_TIMEOUT)
         });
-        // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `Timespec` holds.
-        let timeout = timeout.and_then(|t| Timespec::try_from(t).ok());
-        match poll(&mut fds, timeout.as_ref()) {
+        // SAFETY: every descriptor in `fds` is open across the call. On unix, the pipe's read end
+        // belongs to `self`, which outlives the call. Each of the others is the one a source lent
+        // when it was registered, which the source keeps open for as long as it lives, as `Source`
+        // says and as nothing done through a shared reference to it can undo in safe code. The
+        // reactor holds the source while it is in the list, and keeps it past its registration,
+        // until this wait returns, where the registration goes while this wait runs.
+        match unsafe { poll(&mut fds, timeout) } {
             Ok(_) => {}
-            Err(Errno::INTR) => return Ok(Vec::new()),
-            Err(e) => return Err(e.into()),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(Vec::new()),
+            Err(e) => return Err(e),
         }
         #[cfg(unix)]
-        if fds[watched.len()].revents().contains(PollFlags::IN) {
+        if fds[watched.len()].revents & libc::POLLIN != 0 {
             self.wake.drain();
         }
 
@@ -166,11 +168,11 @@ impl Poller {
             .iter()
             .zip(&fds)
             .filter_map(|(&(key, _, _), fd)| {
-                let revents = fd.revents();
-                let hung_up = revents.intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL);
+                let revents = fd.revents;
+                let hung_up = revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0;
                 let directions = Directions {
-                    readable: revents.contains(PollFlags::IN) || hung_up,
-                    writable: revents.contains(PollFlags::OUT) || hung_up,
+                    readable: revents & libc::POLLIN != 0 || hung_up,
+                    writable: revents & libc::POLLOUT != 0 || hung_up,
                 };
 
                 (!directions.is_empty()).then_some(Ready {
@@ -181,4 +183,94 @@ impl Poller {
             })
             .collect())
     }
+}
+
+/// Waits until a descriptor of `fds` is ready in a direction it is watched in, or `timeout` passes,
+/// or without limit where it is `None`, and writes what it found to each: through `ppoll`, which
+/// takes the timeout in nanoseconds, on the platforms that have it.
+///
+/// # Safety
+///
+/// Every descriptor in `fds` has to be open across the call.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "fuchsia",
+    target_os = "haiku",
+    target_os = "hurd",
+))]
+unsafe fn poll(fds: &mut [libc::pollfd], timeout: Option<Duration>) -> io::Result<c_int> {
+    use std::{mem, ptr};
+
+    let timeout = match timeout {
+        Some(timeout) => {
+            // SAFETY: all zeroes are a valid `timespec`: its fields are integers, and padding on
+            // some platforms.
+            let mut timespec: libc::timespec = unsafe { mem::zeroed() };
+            // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `timespec` holds.
+            timespec.tv_sec = timeout
+                .as_secs()
+                .try_into()
+                .map_err(|_| io::ErrorKind::InvalidInput)?;
+            // Below a billion, which every platform's `long` holds.
+            timespec.tv_nsec = timeout.subsec_nanos() as _;
+
+            Some(timespec)
+        }
+        None => None,
+    };
+    let nfds = fds
+        .len()
+        .try_into()
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: the call reads and writes no more entries than `nfds`, the length of `fds`, and
+    // reads the timeout, if any, which lives across the call; the caller vouches for the
+    // descriptors.
+    let found = unsafe {
+        libc::ppoll(
+            fds.as_mut_ptr(),
+            nfds,
+            timeout.as_ref().map_or(ptr::null(), ptr::from_ref),
+            ptr::null(),
+        )
+    };
+
+    cvt(found)
+}
+
+/// Waits until a descriptor of `fds` is ready in a direction it is watched in, or `timeout` passes,
+/// or without limit where it is `None`, and writes what it found to each: through `poll`, which
+/// takes the timeout in milliseconds, on the platforms that have no `ppoll`.
+///
+/// The timeout is rounded up to whole milliseconds, so that a deadline less than a millisecond
+/// ahead is waited for rather than turned into a wait of no length at all.
+///
+/// # Safety
+///
+/// Every descriptor in `fds` has to be open across the call.
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "fuchsia",
+    target_os = "haiku",
+    target_os = "hurd",
+)))]
+unsafe fn poll(fds: &mut [libc::pollfd], timeout: Option<Duration>) -> io::Result<c_int> {
+    let timeout = match timeout {
+        // The reactor bounds every timeout to `MAX_TIMEOUT`, which this holds.
+        Some(timeout) => c_int::try_from(timeout.as_nanos().div_ceil(1_000_000))
+            .map_err(|_| io::ErrorKind::InvalidInput)?,
+        None => -1,
+    };
+    let nfds = fds
+        .len()
+        .try_into()
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: the call reads and writes no more entries than `nfds`, the length of `fds`; the
+    // caller vouches for the descriptors.
+    cvt(unsafe { libc::poll(fds.as_mut_ptr(), nfds, timeout) })
 }

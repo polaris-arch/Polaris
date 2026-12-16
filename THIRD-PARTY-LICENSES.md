@@ -7,8 +7,8 @@
 
 vendor 进仓、随产物分发、但不由包管理器管理的第三方资产（如随包字体）生态列标 `vendored`。
 
-本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 470 个包，
-219 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
+本文件由 `scripts/gen-third-party-licenses.mjs` 生成，请勿手改。共 467 个包，
+216 份互不相同的许可文本（多数包共用逐字相同的文本，故按文本分组，每份只出现一次）。
 
 ## 清单
 
@@ -46,7 +46,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | block2 | 0.6.2 | Rust | MIT |
 | brotli | 9.1.5 | Rust | BSD-3-Clause AND MIT |
 | brotli-decompressor | 6.4.2 | Rust | BSD-3-Clause/MIT |
-| bs58 | 0.5.1 | Rust | MIT/Apache-2.0 |
 | btls | 0.5.6 | Rust | Apache-2.0 |
 | btls-sys | 0.5.6 | Rust | MIT |
 | bumpalo | 3.20.4 | Rust | MIT OR Apache-2.0 |
@@ -65,7 +64,6 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | chacha20 | 0.10.2 | Rust | MIT OR Apache-2.0 |
 | cipher | 0.5.2 | Rust | MIT OR Apache-2.0 |
 | cmov | 0.5.4 | Rust | Apache-2.0 OR MIT |
-| combine | 4.6.9 | Rust | MIT |
 | compression-codecs | 0.4.49 | Rust | MIT OR Apache-2.0 |
 | compression-core | 0.4.34 | Rust | MIT OR Apache-2.0 |
 | concurrent-queue | 2.5.0 | Rust | Apache-2.0 OR MIT |
@@ -140,7 +138,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | gdkx11 | 0.19.0 | Rust | MIT |
 | gdkx11-sys | 0.19.0 | Rust | MIT |
 | gethostname | 1.1.0 | Rust | Apache-2.0 |
-| getrandom | 0.4.3 | Rust | MIT OR Apache-2.0 |
+| getrandom | 0.4.4 | Rust | MIT OR Apache-2.0 |
 | gio | 0.22.11 | Rust | MIT |
 | gio-sys | 0.22.11 | Rust | MIT |
 | glib | 0.22.11 | Rust | MIT |
@@ -164,7 +162,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | httparse | 1.10.1 | Rust | MIT OR Apache-2.0 |
 | httpdate | 1.0.3 | Rust | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.15 | Rust | MIT OR Apache-2.0 |
-| hyper | 1.13.0 | Rust | MIT |
+| hyper | 1.13.1 | Rust | MIT |
 | hyper-rustls | 0.27.10 | Rust | Apache-2.0 OR ISC OR MIT |
 | hyper-timeout | 0.5.2 | Rust | MIT OR Apache-2.0 |
 | hyper-util | 0.1.21 | Rust | MIT |
@@ -190,8 +188,8 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | itoa | 1.0.19 | Rust | MIT OR Apache-2.0 |
 | javascriptcore-rs | 2.1.0 | Rust | MIT |
 | javascriptcore-rs-sys | 2.1.0 | Rust | MIT |
-| jni | 0.22.4 | Rust | MIT OR Apache-2.0 |
-| jni-macros | 0.22.4 | Rust | MIT OR Apache-2.0 |
+| jni | 0.22.5 | Rust | MIT OR Apache-2.0 |
+| jni-macros | 0.22.5 | Rust | MIT OR Apache-2.0 |
 | jni-sys | 0.4.1 | Rust | MIT OR Apache-2.0 |
 | jni-sys-macros | 0.4.1 | Rust | MIT OR Apache-2.0 |
 | js-sys | 0.3.107 | Rust | MIT OR Apache-2.0 |
@@ -216,7 +214,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | memoffset | 0.9.1 | Rust | MIT |
 | mime | 0.3.18 | Rust | MIT OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | Rust | MIT OR Zlib OR Apache-2.0 |
-| mio | 1.2.5 | Rust | MIT |
+| mio | 1.2.6 | Rust | MIT |
 | moxcms | 0.8.1 | Rust | BSD-3-Clause OR Apache-2.0 |
 | muda | 0.22.2 | Rust | Apache-2.0 OR MIT |
 | ndk | 0.9.0 | Rust | MIT OR Apache-2.0 |
@@ -253,7 +251,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | objc2-web-kit | 0.3.2 | Rust | Zlib OR Apache-2.0 OR MIT |
 | once_cell | 1.21.4 | Rust | MIT OR Apache-2.0 |
 | open | 5.4.5 | Rust | MIT |
-| openssl-macros | 0.1.1 | Rust | MIT/Apache-2.0 |
+| openssl-macros | 0.1.2 | Rust | MIT OR Apache-2.0 |
 | openssl-probe | 0.2.2 | Rust | MIT OR Apache-2.0 |
 | option-ext | 0.2.0 | Rust | MPL-2.0 |
 | ordered-stream | 0.2.0 | Rust | MIT OR Apache-2.0 |
@@ -310,7 +308,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | ryu | 1.0.23 | Rust | Apache-2.0 OR BSL-1.0 |
 | salsa20 | 0.11.0 | Rust | MIT OR Apache-2.0 |
 | same-file | 1.0.6 | Rust | Unlicense/MIT |
-| schannel | 0.1.30 | Rust | MIT |
+| schannel | 0.1.31 | Rust | MIT |
 | schemars | 1.2.3 | Rust | MIT |
 | schemars_derive | 1.2.3 | Rust | MIT |
 | scopeguard | 1.2.0 | Rust | MIT OR Apache-2.0 |
@@ -319,11 +317,11 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | security-framework-sys | 2.17.0 | Rust | MIT OR Apache-2.0 |
 | selectors | 0.41.0 | Rust | MPL-2.0 |
 | semver | 1.0.28 | Rust | MIT OR Apache-2.0 |
-| serde | 1.0.229 | Rust | MIT OR Apache-2.0 |
-| serde_core | 1.0.229 | Rust | MIT OR Apache-2.0 |
-| serde_derive | 1.0.229 | Rust | MIT OR Apache-2.0 |
+| serde | 1.0.230 | Rust | MIT OR Apache-2.0 |
+| serde_core | 1.0.230 | Rust | MIT OR Apache-2.0 |
+| serde_derive | 1.0.230 | Rust | MIT OR Apache-2.0 |
 | serde_derive_internals | 0.30.0 | Rust | MIT OR Apache-2.0 |
-| serde_json | 1.0.154 | Rust | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | Rust | MIT OR Apache-2.0 |
 | serde_repr | 0.1.21 | Rust | MIT OR Apache-2.0 |
 | serde_spanned | 1.1.3 | Rust | MIT OR Apache-2.0 |
 | serde_with | 3.25.0 | Rust | MIT OR Apache-2.0 |
@@ -343,8 +341,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | slab | 0.4.12 | Rust | MIT |
 | smallvec | 1.16.6 | Rust | MIT OR Apache-2.0 |
 | smappservice-rs | 0.1.3 | Rust | MIT |
-| socket2 | 0.6.5 | Rust | MIT OR Apache-2.0 |
-| softbuffer | 0.4.8 | Rust | MIT OR Apache-2.0 |
+| socket2 | 0.6.7 | Rust | MIT OR Apache-2.0 |
 | soup3 | 0.9.0 | Rust | MIT |
 | soup3-sys | 0.9.0 | Rust | MIT |
 | stable_deref_trait | 1.2.1 | Rust | MIT OR Apache-2.0 |
@@ -358,9 +355,9 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | sys-locale | 0.3.2 | Rust | MIT OR Apache-2.0 |
 | tao | 0.38.0 | Rust | Apache-2.0 |
 | tao-macros | 0.1.4 | Rust | MIT OR Apache-2.0 |
-| tauri | 2.13.0 | Rust | Apache-2.0 OR MIT |
-| tauri-codegen | 2.8.0 | Rust | Apache-2.0 OR MIT |
-| tauri-macros | 2.8.0 | Rust | Apache-2.0 OR MIT |
+| tauri | 2.13.1 | Rust | Apache-2.0 OR MIT |
+| tauri-codegen | 2.8.1 | Rust | Apache-2.0 OR MIT |
+| tauri-macros | 2.8.1 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-autostart | 2.7.0 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-biometric | 2.5.0 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-dialog | 2.9.0 | Rust | Apache-2.0 OR MIT |
@@ -371,9 +368,9 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | tauri-plugin-process | 2.4.0 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-single-instance | 2.5.5 | Rust | Apache-2.0 OR MIT |
 | tauri-plugin-window-state | 2.5.1 | Rust | Apache-2.0 OR MIT |
-| tauri-runtime | 2.13.0 | Rust | Apache-2.0 OR MIT |
-| tauri-runtime-wry | 2.13.0 | Rust | Apache-2.0 OR MIT |
-| tauri-utils | 2.11.0 | Rust | Apache-2.0 OR MIT |
+| tauri-runtime | 2.13.1 | Rust | Apache-2.0 OR MIT |
+| tauri-runtime-wry | 2.14.0 | Rust | Apache-2.0 OR MIT |
+| tauri-utils | 2.11.1 | Rust | Apache-2.0 OR MIT |
 | tauri-winrt-notification | 0.8.1 | Rust | MIT OR Apache-2.0 |
 | tempfile | 3.27.0 | Rust | MIT OR Apache-2.0 |
 | tendril | 0.5.1 | Rust | MIT OR Apache-2.0 |
@@ -383,8 +380,7 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | time-core | 0.1.9 | Rust | MIT OR Apache-2.0 |
 | time-macros | 0.2.32 | Rust | MIT OR Apache-2.0 |
 | tinystr | 0.8.5 | Rust | Unicode-3.0 |
-| tinyvec | 1.13.3 | Rust | Zlib OR Apache-2.0 OR MIT |
-| tokio | 1.54.1 | Rust | MIT |
+| tokio | 1.54.2 | Rust | MIT |
 | tokio-btls | 0.5.6 | Rust | MIT OR Apache-2.0 |
 | tokio-macros | 2.7.2 | Rust | MIT |
 | tokio-rustls | 0.26.6 | Rust | MIT OR Apache-2.0 |
@@ -395,14 +391,14 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | toml_edit | 0.25.21+spec-1.1.0 | Rust | MIT OR Apache-2.0 |
 | toml_parser | 1.1.7+spec-1.1.0 | Rust | MIT OR Apache-2.0 |
 | toml_writer | 1.2.0+spec-1.1.0 | Rust | MIT OR Apache-2.0 |
-| tonic | 0.14.9 | Rust | MIT |
+| tonic | 0.14.11 | Rust | MIT |
 | tonic-prost | 0.14.9 | Rust | MIT |
 | tower | 0.5.3 | Rust | MIT |
 | tower-http | 0.6.11 | Rust | MIT |
 | tower-layer | 0.3.3 | Rust | MIT |
 | tower-service | 0.3.3 | Rust | MIT |
 | tracing | 0.1.44 | Rust | MIT |
-| tracing-attributes | 0.1.31 | Rust | MIT |
+| tracing-attributes | 0.1.32 | Rust | MIT |
 | tracing-core | 0.1.36 | Rust | MIT |
 | tray-icon | 0.27.0 | Rust | MIT OR Apache-2.0 |
 | try-lock | 0.2.5 | Rust | MIT |
@@ -479,7 +475,8 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 | zerovec-derive | 0.11.7 | Rust | Unicode-3.0 |
 | zlib-rs | 0.6.9 | Rust | Zlib |
 | zmij | 1.0.23 | Rust | MIT |
-| zruntime | 0.2.4 | Rust | MIT |
+| zocket | 0.2.1 | Rust | MIT |
+| zruntime | 0.2.5 | Rust | MIT |
 | zstd | 0.14.5 | Rust | BSD-3-Clause |
 | zstd-safe | 8.4.0 | Rust | BSD-3-Clause |
 | zstd-sys | 2.2.0+zstd.1.6.0 | Rust | BSD-3-Clause AND BSD-2-Clause |
@@ -494,8 +491,8 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 - dispatch2 0.3.1 — Zlib OR Apache-2.0 OR MIT
 - dlopen2 0.9.0 — MIT
 - dlopen2_derive 0.5.0 — MIT
-- jni 0.22.4 — MIT OR Apache-2.0
-- jni-macros 0.22.4 — MIT OR Apache-2.0
+- jni 0.22.5 — MIT OR Apache-2.0
+- jni-macros 0.22.5 — MIT OR Apache-2.0
 - jni-sys-macros 0.4.1 — MIT OR Apache-2.0
 - libappindicator-sys 0.10.0 — Apache-2.0 OR MIT
 - mac-notification-sys 0.6.15 — MIT/Apache-2.0
@@ -539,12 +536,12 @@ vendor 进仓、随产物分发、但不由包管理器管理的第三方资产�
 <details><summary>包清单</summary>
 
 - @tauri-apps/api 2.13.0 — git+https://github.com/tauri-apps/tauri.git
-- tauri 2.13.0 — https://github.com/tauri-apps/tauri
-- tauri-codegen 2.8.0 — https://github.com/tauri-apps/tauri
-- tauri-macros 2.8.0 — https://github.com/tauri-apps/tauri
-- tauri-runtime 2.13.0 — https://github.com/tauri-apps/tauri
-- tauri-runtime-wry 2.13.0 — https://github.com/tauri-apps/tauri
-- tauri-utils 2.11.0 — https://github.com/tauri-apps/tauri
+- tauri 2.13.1 — https://github.com/tauri-apps/tauri
+- tauri-codegen 2.8.1 — https://github.com/tauri-apps/tauri
+- tauri-macros 2.8.1 — https://github.com/tauri-apps/tauri
+- tauri-runtime 2.13.1 — https://github.com/tauri-apps/tauri
+- tauri-runtime-wry 2.14.0 — https://github.com/tauri-apps/tauri
+- tauri-utils 2.11.1 — https://github.com/tauri-apps/tauri
 
 </details>
 
@@ -1406,11 +1403,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - rustc-hash 2.1.4 — https://github.com/rust-lang/rustc-hash
 - rustversion 1.0.23 — https://github.com/dtolnay/rustversion
 - semver 1.0.28 — https://github.com/dtolnay/semver
-- serde 1.0.229 — https://github.com/serde-rs/serde
-- serde_core 1.0.229 — https://github.com/serde-rs/serde
-- serde_derive 1.0.229 — https://github.com/serde-rs/serde
+- serde 1.0.230 — https://github.com/serde-rs/serde
+- serde_core 1.0.230 — https://github.com/serde-rs/serde
+- serde_derive 1.0.230 — https://github.com/serde-rs/serde
 - serde_derive_internals 0.30.0 — https://github.com/serde-rs/serde
-- serde_json 1.0.154 — https://github.com/serde-rs/json
+- serde_json 1.0.157 — https://github.com/serde-rs/json
 - serde_repr 0.1.21 — https://github.com/dtolnay/serde-repr
 - serde_yaml 0.9.34+deprecated — https://github.com/dtolnay/serde-yaml
 - serde-untagged 0.1.9 — https://github.com/dtolnay/serde-untagged
@@ -3495,241 +3492,6 @@ THE SOFTWARE.
 
 <details><summary>包清单</summary>
 
-- bs58 0.5.1 — https://github.com/Nullus157/bs58-rs
-
-</details>
-
-```text
-Apache License
-                        Version 2.0, January 2004
-                     http://www.apache.org/licenses/
-
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1. Definitions.
-
-   "License" shall mean the terms and conditions for use, reproduction,
-   and distribution as defined by Sections 1 through 9 of this document.
-
-   "Licensor" shall mean the copyright owner or entity authorized by
-   the copyright owner that is granting the License.
-
-   "Legal Entity" shall mean the union of the acting entity and all
-   other entities that control, are controlled by, or are under common
-   control with that entity. For the purposes of this definition,
-   "control" means (i) the power, direct or indirect, to cause the
-   direction or management of such entity, whether by contract or
-   otherwise, or (ii) ownership of fifty percent (50%) or more of the
-   outstanding shares, or (iii) beneficial ownership of such entity.
-
-   "You" (or "Your") shall mean an individual or Legal Entity
-   exercising permissions granted by this License.
-
-   "Source" form shall mean the preferred form for making modifications,
-   including but not limited to software source code, documentation
-   source, and configuration files.
-
-   "Object" form shall mean any form resulting from mechanical
-   transformation or translation of a Source form, including but
-   not limited to compiled object code, generated documentation,
-   and conversions to other media types.
-
-   "Work" shall mean the work of authorship, whether in Source or
-   Object form, made available under the License, as indicated by a
-   copyright notice that is included in or attached to the work
-   (an example is provided in the Appendix below).
-
-   "Derivative Works" shall mean any work, whether in Source or Object
-   form, that is based on (or derived from) the Work and for which the
-   editorial revisions, annotations, elaborations, or other modifications
-   represent, as a whole, an original work of authorship. For the purposes
-   of this License, Derivative Works shall not include works that remain
-   separable from, or merely link (or bind by name) to the interfaces of,
-   the Work and Derivative Works thereof.
-
-   "Contribution" shall mean any work of authorship, including
-   the original version of the Work and any modifications or additions
-   to that Work or Derivative Works thereof, that is intentionally
-   submitted to Licensor for inclusion in the Work by the copyright owner
-   or by an individual or Legal Entity authorized to submit on behalf of
-   the copyright owner. For the purposes of this definition, "submitted"
-   means any form of electronic, verbal, or written communication sent
-   to the Licensor or its representatives, including but not limited to
-   communication on electronic mailing lists, source code control systems,
-   and issue tracking systems that are managed by, or on behalf of, the
-   Licensor for the purpose of discussing and improving the Work, but
-   excluding communication that is conspicuously marked or otherwise
-   designated in writing by the copyright owner as "Not a Contribution."
-
-   "Contributor" shall mean Licensor and any individual or Legal Entity
-   on behalf of whom a Contribution has been received by Licensor and
-   subsequently incorporated within the Work.
-
-2. Grant of Copyright License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   copyright license to reproduce, prepare Derivative Works of,
-   publicly display, publicly perform, sublicense, and distribute the
-   Work and such Derivative Works in Source or Object form.
-
-3. Grant of Patent License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   (except as stated in this section) patent license to make, have made,
-   use, offer to sell, sell, import, and otherwise transfer the Work,
-   where such license applies only to those patent claims licensable
-   by such Contributor that are necessarily infringed by their
-   Contribution(s) alone or by combination of their Contribution(s)
-   with the Work to which such Contribution(s) was submitted. If You
-   institute patent litigation against any entity (including a
-   cross-claim or counterclaim in a lawsuit) alleging that the Work
-   or a Contribution incorporated within the Work constitutes direct
-   or contributory patent infringement, then any patent licenses
-   granted to You under this License for that Work shall terminate
-   as of the date such litigation is filed.
-
-4. Redistribution. You may reproduce and distribute copies of the
-   Work or Derivative Works thereof in any medium, with or without
-   modifications, and in Source or Object form, provided that You
-   meet the following conditions:
-
-   (a) You must give any other recipients of the Work or
-       Derivative Works a copy of this License; and
-
-   (b) You must cause any modified files to carry prominent notices
-       stating that You changed the files; and
-
-   (c) You must retain, in the Source form of any Derivative Works
-       that You distribute, all copyright, patent, trademark, and
-       attribution notices from the Source form of the Work,
-       excluding those notices that do not pertain to any part of
-       the Derivative Works; and
-
-   (d) If the Work includes a "NOTICE" text file as part of its
-       distribution, then any Derivative Works that You distribute must
-       include a readable copy of the attribution notices contained
-       within such NOTICE file, excluding those notices that do not
-       pertain to any part of the Derivative Works, in at least one
-       of the following places: within a NOTICE text file distributed
-       as part of the Derivative Works; within the Source form or
-       documentation, if provided along with the Derivative Works; or,
-       within a display generated by the Derivative Works, if and
-       wherever such third-party notices normally appear. The contents
-       of the NOTICE file are for informational purposes only and
-       do not modify the License. You may add Your own attribution
-       notices within Derivative Works that You distribute, alongside
-       or as an addendum to the NOTICE text from the Work, provided
-       that such additional attribution notices cannot be construed
-       as modifying the License.
-
-   You may add Your own copyright statement to Your modifications and
-   may provide additional or different license terms and conditions
-   for use, reproduction, or distribution of Your modifications, or
-   for any such Derivative Works as a whole, provided Your use,
-   reproduction, and distribution of the Work otherwise complies with
-   the conditions stated in this License.
-
-5. Submission of Contributions. Unless You explicitly state otherwise,
-   any Contribution intentionally submitted for inclusion in the Work
-   by You to the Licensor shall be under the terms and conditions of
-   this License, without any additional terms or conditions.
-   Notwithstanding the above, nothing herein shall supersede or modify
-   the terms of any separate license agreement you may have executed
-   with Licensor regarding such Contributions.
-
-6. Trademarks. This License does not grant permission to use the trade
-   names, trademarks, service marks, or product names of the Licensor,
-   except as required for reasonable and customary use in describing the
-   origin of the Work and reproducing the content of the NOTICE file.
-
-7. Disclaimer of Warranty. Unless required by applicable law or
-   agreed to in writing, Licensor provides the Work (and each
-   Contributor provides its Contributions) on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-   implied, including, without limitation, any warranties or conditions
-   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-   PARTICULAR PURPOSE. You are solely responsible for determining the
-   appropriateness of using or redistributing the Work and assume any
-   risks associated with Your exercise of permissions under this License.
-
-8. Limitation of Liability. In no event and under no legal theory,
-   whether in tort (including negligence), contract, or otherwise,
-   unless required by applicable law (such as deliberate and grossly
-   negligent acts) or agreed to in writing, shall any Contributor be
-   liable to You for damages, including any direct, indirect, special,
-   incidental, or consequential damages of any character arising as a
-   result of this License or out of the use or inability to use the
-   Work (including but not limited to damages for loss of goodwill,
-   work stoppage, computer failure or malfunction, or any and all
-   other commercial damages or losses), even if such Contributor
-   has been advised of the possibility of such damages.
-
-9. Accepting Warranty or Additional Liability. While redistributing
-   the Work or Derivative Works thereof, You may choose to offer,
-   and charge a fee for, acceptance of support, warranty, indemnity,
-   or other liability obligations and/or rights consistent with this
-   License. However, in accepting such obligations, You may act only
-   on Your own behalf and on Your sole responsibility, not on behalf
-   of any other Contributor, and only if You agree to indemnify,
-   defend, and hold each Contributor harmless for any liability
-   incurred by, or claims asserted against, such Contributor by reason
-   of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
-
-APPENDIX: How to apply the Apache License to your work.
-
-   To apply the Apache License to your work, attach the following
-   boilerplate notice, with the fields enclosed by brackets "[]"
-   replaced with your own identifying information. (Don't include
-   the brackets!)  The text should be enclosed in the appropriate
-   comment syntax for the file format. We also recommend that a
-   file or class name and description of purpose be included on the
-   same "printed page" as the copyright notice for easier
-   identification within third-party archives.
-
-Copyright [yyyy] [name of copyright owner]
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-	http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-```
-
-```text
-MIT License
-Copyright (c) 2016 The roaring-rs developers.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### 26. 适用于 1 个包
-
-<details><summary>包清单</summary>
-
 - btls 0.5.6 — https://github.com/0x676e67/btls
 
 </details>
@@ -3754,7 +3516,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 27. 适用于 1 个包
+### 26. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -3792,7 +3554,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 28. 适用于 1 个包
+### 27. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4032,7 +3794,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 29. 适用于 1 个包
+### 28. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4130,7 +3892,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 30. 适用于 1 个包
+### 29. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4189,7 +3951,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### 31. 适用于 1 个包
+### 30. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4225,7 +3987,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 32. 适用于 1 个包
+### 31. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4458,7 +4220,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 33. 适用于 6 个包
+### 32. 适用于 6 个包
 
 <details><summary>包清单</summary>
 
@@ -4497,7 +4259,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 34. 适用于 2 个包
+### 33. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -4736,7 +4498,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 35. 适用于 1 个包
+### 34. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -4768,14 +4530,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 36. 适用于 10 个包
+### 35. 适用于 10 个包
 
 <details><summary>包清单</summary>
 
 - cfg-if 1.0.5 — https://github.com/rust-lang/cfg-if
 - js-sys 0.3.107 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
 - openssl-probe 0.2.2 — https://github.com/rustls/openssl-probe
-- socket2 0.6.5 — https://github.com/rust-lang/socket2
+- socket2 0.6.7 — https://github.com/rust-lang/socket2
 - wasm-bindgen 0.2.130 — https://github.com/wasm-bindgen/wasm-bindgen
 - wasm-bindgen-futures 0.4.80 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
 - wasm-bindgen-macro 0.2.130 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
@@ -5017,7 +4779,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 37. 适用于 1 个包
+### 36. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5257,7 +5019,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 38. 适用于 1 个包
+### 37. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5497,7 +5259,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 39. 适用于 1 个包
+### 38. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -5737,39 +5499,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 40. 适用于 1 个包
-
-<details><summary>包清单</summary>
-
-- combine 4.6.9 — https://github.com/Marwes/combine
-
-</details>
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Markus Westerlind
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-### 41. 适用于 2 个包
+### 39. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -6010,7 +5740,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 42. 适用于 1 个包
+### 40. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -6252,7 +5982,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 43. 适用于 5 个包
+### 41. 适用于 5 个包
 
 <details><summary>包清单</summary>
 
@@ -6496,7 +6226,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 44. 适用于 1 个包
+### 42. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -6732,7 +6462,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 45. 适用于 1 个包
+### 43. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -7570,7 +7300,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 46. 适用于 1 个包
+### 44. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -7812,7 +7542,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 47. 适用于 1 个包
+### 45. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -8052,7 +7782,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 48. 适用于 3 个包
+### 46. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -8438,7 +8168,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### 49. 适用于 2 个包
+### 47. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -8659,7 +8389,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 50. 适用于 1 个包
+### 48. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -8899,7 +8629,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 51. 适用于 3 个包
+### 49. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -8933,7 +8663,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 52. 适用于 2 个包
+### 50. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -9168,7 +8898,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 53. 适用于 1 个包
+### 51. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -9402,7 +9132,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 54. 适用于 2 个包
+### 52. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -9435,7 +9165,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 55. 适用于 1 个包
+### 53. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -9676,7 +9406,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 56. 适用于 2 个包
+### 54. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -9884,7 +9614,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 57. 适用于 1 个包
+### 55. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -9922,7 +9652,7 @@ derived from the "nipper" project (https://github.com/importcjj/nipper),
 developed by Chen Jiaju, licensed under the MIT License and the Apache License 2.0 (dual licensed).
 ```
 
-### 58. 适用于 1 个包
+### 56. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -10188,7 +9918,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-### 59. 适用于 1 个包
+### 57. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -10320,7 +10050,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ```
 
-### 60. 适用于 4 个包
+### 58. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -10563,7 +10293,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 61. 适用于 1 个包
+### 59. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -10799,7 +10529,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 62. 适用于 1 个包
+### 60. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -11039,7 +10769,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 63. 适用于 1 个包
+### 61. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -11279,7 +11009,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 64. 适用于 2 个包
+### 62. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -11495,7 +11225,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 65. 适用于 1 个包
+### 63. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -11706,7 +11436,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 66. 适用于 1 个包
+### 64. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -11946,7 +11676,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 67. 适用于 1 个包
+### 65. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -12186,7 +11916,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 68. 适用于 1 个包
+### 66. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -12216,7 +11946,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 69. 适用于 3 个包
+### 67. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -12452,7 +12182,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 70. 适用于 1 个包
+### 68. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -12692,7 +12422,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 71. 适用于 9 个包
+### 69. 适用于 9 个包
 
 <details><summary>包清单</summary>
 
@@ -12942,7 +12672,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 72. 适用于 3 个包
+### 70. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -13156,11 +12886,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### 73. 适用于 1 个包
+### 71. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- getrandom 0.4.3 — https://github.com/rust-random/getrandom
+- getrandom 0.4.4 — https://github.com/rust-random/getrandom
 
 </details>
 
@@ -13397,7 +13127,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 74. 适用于 2 个包
+### 72. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -13434,7 +13164,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 75. 适用于 1 个包
+### 73. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -13674,7 +13404,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 76. 适用于 2 个包
+### 74. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -13915,7 +13645,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 77. 适用于 1 个包
+### 75. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -14150,7 +13880,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 78. 适用于 1 个包
+### 76. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -14390,7 +14120,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 79. 适用于 3 个包
+### 77. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -14632,7 +14362,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 80. 适用于 1 个包
+### 78. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -14872,7 +14602,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 81. 适用于 2 个包
+### 79. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -14909,7 +14639,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 82. 适用于 1 个包
+### 80. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -15143,7 +14873,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 83. 适用于 1 个包
+### 81. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -15377,7 +15107,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 84. 适用于 1 个包
+### 82. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -15617,11 +15347,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 85. 适用于 1 个包
+### 83. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- hyper 1.13.0 — https://github.com/hyperium/hyper
+- hyper 1.13.1 — https://github.com/hyperium/hyper
 
 </details>
 
@@ -15647,7 +15377,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 86. 适用于 2 个包
+### 84. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -15906,7 +15636,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 87. 适用于 1 个包
+### 85. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -16142,7 +15872,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 88. 适用于 1 个包
+### 86. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -16172,7 +15902,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 89. 适用于 1 个包
+### 87. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -16204,7 +15934,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 90. 适用于 18 个包
+### 88. 适用于 18 个包
 
 <details><summary>包清单</summary>
 
@@ -16278,7 +16008,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### 91. 适用于 1 个包
+### 89. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -16308,7 +16038,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 92. 适用于 3 个包
+### 90. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -16550,7 +16280,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 93. 适用于 1 个包
+### 91. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -16790,7 +16520,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 94. 适用于 1 个包
+### 92. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17030,7 +16760,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 95. 适用于 1 个包
+### 93. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17062,7 +16792,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 96. 适用于 1 个包
+### 94. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17303,7 +17033,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 97. 适用于 1 个包
+### 95. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17525,7 +17255,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 98. 适用于 2 个包
+### 96. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -17558,7 +17288,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 99. 适用于 1 个包
+### 97. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17591,7 +17321,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 100. 适用于 3 个包
+### 98. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -17625,7 +17355,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 101. 适用于 1 个包
+### 99. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -17859,7 +17589,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 102. 适用于 1 个包
+### 100. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18095,7 +17825,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 103. 适用于 1 个包
+### 101. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18331,7 +18061,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 104. 适用于 1 个包
+### 102. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18565,7 +18295,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 105. 适用于 1 个包
+### 103. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -18802,7 +18532,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 106. 适用于 1 个包
+### 104. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19017,7 +18747,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 107. 适用于 1 个包
+### 105. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19040,7 +18770,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ```
 
-### 108. 适用于 1 个包
+### 106. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19072,7 +18802,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 109. 适用于 3 个包
+### 107. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -19533,7 +19263,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 110. 适用于 3 个包
+### 108. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -19775,7 +19505,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 111. 适用于 1 个包
+### 109. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19807,7 +19537,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 112. 适用于 1 个包
+### 110. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -19837,7 +19567,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 113. 适用于 1 个包
+### 111. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20071,7 +19801,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 114. 适用于 1 个包
+### 112. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20330,11 +20060,11 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 115. 适用于 1 个包
+### 113. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- mio 1.2.5 — https://github.com/tokio-rs/mio
+- mio 1.2.6 — https://github.com/tokio-rs/mio
 
 </details>
 
@@ -20360,7 +20090,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 116. 适用于 2 个包
+### 114. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -20602,7 +20332,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 117. 适用于 1 个包
+### 115. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20860,7 +20590,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 118. 适用于 1 个包
+### 116. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20896,7 +20626,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 119. 适用于 1 个包
+### 117. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -20928,7 +20658,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 120. 适用于 1 个包
+### 118. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -21164,7 +20894,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 121. 适用于 2 个包
+### 119. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -21408,7 +21138,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 122. 适用于 1 个包
+### 120. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -21617,7 +21347,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 123. 适用于 1 个包
+### 121. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -21653,11 +21383,11 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 124. 适用于 1 个包
+### 122. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- openssl-macros 0.1.1
+- openssl-macros 0.1.2 — https://github.com/rust-openssl/rust-openssl
 
 </details>
 
@@ -21887,7 +21617,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 125. 适用于 1 个包
+### 123. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22271,7 +22001,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### 126. 适用于 1 个包
+### 124. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22303,7 +22033,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 127. 适用于 1 个包
+### 125. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22553,7 +22283,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ```
 
-### 128. 适用于 1 个包
+### 126. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -22794,7 +22524,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 129. 适用于 4 个包
+### 127. 适用于 4 个包
 
 <details><summary>包清单</summary>
 
@@ -22828,7 +22558,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 130. 适用于 3 个包
+### 128. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -23043,7 +22773,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 131. 适用于 1 个包
+### 129. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23073,7 +22803,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 132. 适用于 1 个包
+### 130. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23313,7 +23043,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 133. 适用于 1 个包
+### 131. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23547,7 +23277,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 134. 适用于 1 个包
+### 132. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23579,7 +23309,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 135. 适用于 1 个包
+### 133. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23613,7 +23343,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 136. 适用于 1 个包
+### 134. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -23829,7 +23559,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 137. 适用于 1 个包
+### 135. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24055,7 +23785,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 138. 适用于 1 个包
+### 136. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24280,7 +24010,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 139. 适用于 1 个包
+### 137. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24313,7 +24043,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 140. 适用于 1 个包
+### 138. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24345,7 +24075,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 141. 适用于 1 个包
+### 139. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24579,7 +24309,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 142. 适用于 1 个包
+### 140. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24611,7 +24341,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 143. 适用于 1 个包
+### 141. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -24921,7 +24651,7 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 144. 适用于 1 个包
+### 142. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25191,7 +24921,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 145. 适用于 1 个包
+### 143. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25431,7 +25161,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 146. 适用于 1 个包
+### 144. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25667,7 +25397,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 147. 适用于 1 个包
+### 145. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25697,7 +25427,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ```
 
-### 148. 适用于 1 个包
+### 146. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -25910,7 +25640,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 149. 适用于 1 个包
+### 147. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26151,7 +25881,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 150. 适用于 2 个包
+### 148. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -26217,16 +25947,17 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### 151. 适用于 1 个包
+### 149. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- schannel 0.1.30 — https://github.com/steffengy/schannel-rs
+- schannel 0.1.31 — https://github.com/steffengy/schannel-rs
 
 </details>
 
 ```text
 Copyright (c) 2015 steffengy
+Portions of `src/link.rs` copyright (c) Microsoft Corporation.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -26235,7 +25966,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 152. 适用于 2 个包
+### 150. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -26268,7 +25999,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 153. 适用于 1 个包
+### 151. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26508,7 +26239,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 154. 适用于 1 个包
+### 152. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -26748,7 +26479,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 155. 适用于 2 个包
+### 153. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -26984,7 +26715,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 156. 适用于 6 个包
+### 154. 适用于 6 个包
 
 <details><summary>包清单</summary>
 
@@ -27223,7 +26954,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 157. 适用于 2 个包
+### 155. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -27460,7 +27191,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 158. 适用于 2 个包
+### 156. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -27704,7 +27435,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 159. 适用于 1 个包
+### 157. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27944,7 +27675,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 160. 适用于 1 个包
+### 158. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -27976,7 +27707,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 161. 适用于 1 个包
+### 159. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28185,7 +27916,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 162. 适用于 1 个包
+### 160. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28427,7 +28158,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 163. 适用于 1 个包
+### 161. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28463,7 +28194,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 164. 适用于 1 个包
+### 162. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28703,7 +28434,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 165. 适用于 1 个包
+### 163. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -28735,241 +28466,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 166. 适用于 1 个包
-
-<details><summary>包清单</summary>
-
-- softbuffer 0.4.8 — https://github.com/rust-windowing/softbuffer
-
-</details>
-
-```text
-Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "{}"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright 2022 Kirill Chibisov
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-```
-
-```text
-Copyright 2022 Kirill Chibisov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
-THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### 167. 适用于 1 个包
+### 164. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29209,7 +28706,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 168. 适用于 1 个包
+### 165. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29243,7 +28740,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 169. 适用于 1 个包
+### 166. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29283,7 +28780,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 170. 适用于 1 个包
+### 167. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29517,7 +29014,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 171. 适用于 1 个包
+### 168. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29704,7 +29201,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
-### 172. 适用于 1 个包
+### 169. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29722,7 +29219,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 173. 适用于 1 个包
+### 170. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -29958,7 +29455,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 174. 适用于 1 个包
+### 171. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -30191,7 +29688,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 175. 适用于 1 个包
+### 172. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -30449,7 +29946,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 176. 适用于 9 个包
+### 173. 适用于 9 个包
 
 <details><summary>包清单</summary>
 
@@ -30691,7 +30188,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 177. 适用于 1 个包
+### 174. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -30925,7 +30422,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 178. 适用于 1 个包
+### 175. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31158,7 +30655,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 179. 适用于 1 个包
+### 176. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31398,7 +30895,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 180. 适用于 1 个包
+### 177. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -31638,7 +31135,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 181. 适用于 3 个包
+### 178. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -31849,245 +31346,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 182. 适用于 1 个包
+### 179. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
-- tinyvec 1.13.3 — https://github.com/Lokathor/tinyvec
-
-</details>
-
-```text
-Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
-
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
-
-       http://www.apache.org/licenses/LICENSE-2.0
-
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-```
-
-```text
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-```text
-Copyright (c) 2019 Daniel "Lokathor" Gee.
-
-This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
-
-Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
-
-2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
-
-3. This notice may not be removed or altered from any source distribution.
-```
-
-### 183. 适用于 3 个包
-
-<details><summary>包清单</summary>
-
-- tokio 1.54.1 — https://github.com/tokio-rs/tokio
+- tokio 1.54.2 — https://github.com/tokio-rs/tokio
 - tokio-stream 0.1.19 — https://github.com/tokio-rs/tokio
 - tokio-util 0.7.20 — https://github.com/tokio-rs/tokio
 
@@ -32117,7 +31380,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 184. 适用于 1 个包
+### 180. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32360,7 +31623,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 185. 适用于 1 个包
+### 181. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32393,7 +31656,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 186. 适用于 1 个包
+### 182. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32633,11 +31896,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 187. 适用于 1 个包
+### 183. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- tonic 0.14.9 — https://github.com/grpc/grpc-rust
+- tonic 0.14.11 — https://github.com/grpc/grpc-rust
 
 </details>
 
@@ -32663,7 +31926,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 188. 适用于 3 个包
+### 184. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -32701,7 +31964,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 189. 适用于 1 个包
+### 185. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -32737,12 +32000,12 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 190. 适用于 3 个包
+### 186. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
 - tracing 0.1.44 — https://github.com/tokio-rs/tracing
-- tracing-attributes 0.1.31 — https://github.com/tokio-rs/tracing
+- tracing-attributes 0.1.32 — https://github.com/tokio-rs/tracing
 - tracing-core 0.1.36 — https://github.com/tokio-rs/tracing
 
 </details>
@@ -32775,7 +32038,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 191. 适用于 1 个包
+### 187. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33033,7 +32296,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 192. 适用于 1 个包
+### 188. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33064,7 +32327,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 193. 适用于 1 个包
+### 189. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33304,7 +32567,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 194. 适用于 1 个包
+### 190. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33336,7 +32599,7 @@ MIT License
     SOFTWARE
 ```
 
-### 195. 适用于 1 个包
+### 191. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33591,7 +32854,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### 196. 适用于 1 个包
+### 192. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33615,7 +32878,7 @@ authorization of the copyright holder.
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 197. 适用于 1 个包
+### 193. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -33647,7 +32910,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 198. 适用于 2 个包
+### 194. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -33888,7 +33151,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 199. 适用于 1 个包
+### 195. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34129,7 +33392,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 200. 适用于 1 个包
+### 196. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34159,7 +33422,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### 201. 适用于 1 个包
+### 197. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34395,7 +33658,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 202. 适用于 1 个包
+### 198. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34426,7 +33689,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 203. 适用于 1 个包
+### 199. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34455,7 +33718,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 204. 适用于 1 个包
+### 200. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34527,7 +33790,7 @@ of Data, including for example machine learning models and models'
 insights.
 ```
 
-### 205. 适用于 1 个包
+### 201. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -34785,7 +34048,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 206. 适用于 16 个包
+### 202. 适用于 16 个包
 
 <details><summary>包清单</summary>
 
@@ -35036,7 +34299,7 @@ MIT License
     SOFTWARE
 ```
 
-### 207. 适用于 1 个包
+### 203. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -35065,7 +34328,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 208. 适用于 1 个包
+### 204. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -35278,7 +34541,7 @@ Apache License
    limitations under the License.
 ```
 
-### 209. 适用于 1 个包
+### 205. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -35491,7 +34754,7 @@ Apache License
    limitations under the License.
 ```
 
-### 210. 适用于 2 个包
+### 206. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -35704,7 +34967,7 @@ Apache License
    limitations under the License.
 ```
 
-### 211. 适用于 1 个包
+### 207. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -35963,7 +35226,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-### 212. 适用于 3 个包
+### 208. 适用于 3 个包
 
 <details><summary>包清单</summary>
 
@@ -36001,7 +35264,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 213. 适用于 1 个包
+### 209. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36037,7 +35300,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 214. 适用于 1 个包
+### 210. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36277,7 +35540,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### 215. 适用于 1 个包
+### 211. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36307,11 +35570,47 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 216. 适用于 1 个包
+### 212. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
-- zruntime 0.2.4 — https://github.com/z-galaxy/zruntime
+- zocket 0.2.1 — https://github.com/z-galaxy/zocket
+
+</details>
+
+```text
+Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### 213. 适用于 1 个包
+
+<details><summary>包清单</summary>
+
+- zruntime 0.2.5 — https://github.com/z-galaxy/zruntime
 
 </details>
 
@@ -36349,7 +35648,7 @@ benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ```
 
-### 217. 适用于 2 个包
+### 214. 适用于 2 个包
 
 <details><summary>包清单</summary>
 
@@ -36389,7 +35688,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 218. 适用于 1 个包
+### 215. 适用于 1 个包
 
 <details><summary>包清单</summary>
 
@@ -36495,7 +35794,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 219. 适用于 1 个包
+### 216. 适用于 1 个包
 
 <details><summary>包清单</summary>
 

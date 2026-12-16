@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.2.5 - 2026-12-11
+
+### ♻️ Changed
+- Connect TCP streams through zocket.
+- Connect unix streams through zocket.
+- Wait for child processes to exit through libc.
+- Make the sockets' calls to the OS through zocket and libc.
+- Wait with poll(2) through libc.
+- Wait with select on Apple's platforms through libc.
+- Wait on kqueue through libc.
+- Wait on epoll and set its timer through libc.
+- Make, read and write the runtime's pipes through libc and std.
+- Switch descriptors to non-blocking mode through libc.
+
+### 📦 Dependencies
+- Drop socket2 as a direct dependency.
+- Depend on zocket for the TCP sockets too.
+- Drop rustix as a direct dependency. #82
+- Depend on zocket for the unix sockets.
+- Depend on libc for the runtime, on unix and on WASI.
+
+### 📝 Documentation
+- Make the examples' system calls through zocket and libc.
+
+### ✅ Testing
+- Make the tests' socket calls through std and libc.
+- Make the system calls of the benchmarks through libc.
+- Make the tests' other system calls through libc.
+- Pass file descriptors in the tests through zocket.
+
 ## 0.2.4 - 2026-11-20
 
 ### ✨ Added

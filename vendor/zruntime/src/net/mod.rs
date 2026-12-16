@@ -118,9 +118,9 @@ pub use udp::UdpSocket;
 /// Apple's platforms, and does nothing elsewhere.
 ///
 /// Those platforms have no `MSG_NOSIGNAL` for a write to ask for that with, so the socket sees to
-/// it itself, through its `SO_NOSIGPIPE` option. std and socket2 set the option on the sockets
-/// they make, but std's `pair` sets it on neither socket, and a socket handed to a `from_std` may
-/// come from elsewhere.
+/// it itself, through its `SO_NOSIGPIPE` option. std and zocket set the option on the sockets they
+/// make, but std's `pair` sets it on neither socket, and a socket handed to a `from_std` may come
+/// from elsewhere.
 #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
 pub(crate) fn set_nosigpipe<S>(socket: &S) -> io::Result<()>
 where
@@ -134,7 +134,24 @@ where
         target_os = "watchos"
     ))]
     {
-        Ok(rustix::net::sockopt::set_socket_nosigpipe(socket, true)?)
+        use std::os::fd::AsRawFd;
+
+        let on: libc::c_int = 1;
+        // SAFETY: `SO_NOSIGPIPE` reads an `int` from the value that the call points to, which `on`
+        // is, and which lives across the call, and the descriptor that `socket` lends is open for
+        // as long as the borrow lasts.
+        let set = unsafe {
+            libc::setsockopt(
+                socket.as_fd().as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_NOSIGPIPE,
+                (&raw const on).cast(),
+                size_of_val(&on) as libc::socklen_t,
+            )
+        };
+        crate::sys::cvt(set)?;
+
+        Ok(())
     }
     #[cfg(not(any(
         target_os = "macos",

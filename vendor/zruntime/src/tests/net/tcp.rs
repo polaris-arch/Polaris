@@ -39,7 +39,6 @@ use futures::{
     io::{AsyncWrite, copy},
 };
 use ntest::timeout;
-use socket2::SockRef;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use super::listener_with_room_for_one;
@@ -47,7 +46,7 @@ use super::{DELAY, RefusedPort, after, counting_polls, in_both_modes, loopback, 
 use crate::{
     Local, Mode, Runtime, Shared, SharedRuntime,
     net::{Incoming, TcpListener, TcpStream},
-    tests::assert_handle_on,
+    tests::{assert_handle_on, duplicate},
 };
 
 in_both_modes! {
@@ -970,12 +969,17 @@ in_both_modes! {
             assert_eq!(listener.as_raw_socket(), raw_listener);
             assert_eq!(stream.as_raw_socket(), raw_stream);
         }
-        // `SockRef` asks the system about the descriptor it is given, which is how the borrow is
-        // seen to be of the socket itself: it finds the addresses that socket has.
-        let listener_address = SockRef::from(&listener).local_addr().unwrap();
-        assert_eq!(listener_address.as_socket(), Some(address));
-        let stream_peer = SockRef::from(&stream).peer_addr().unwrap();
-        assert_eq!(stream_peer.as_socket(), Some(address));
+        // A socket made of a duplicate of the descriptor that a borrow reaches asks the system
+        // about the socket that the descriptor is of, which is how the borrow is seen to be of the
+        // socket itself: it finds the addresses that socket has.
+        let listener_address = duplicate::<std::net::TcpListener>(&listener)
+            .local_addr()
+            .unwrap();
+        assert_eq!(listener_address, address);
+        let stream_peer = duplicate::<std::net::TcpStream>(&stream)
+            .peer_addr()
+            .unwrap();
+        assert_eq!(stream_peer, address);
     }
 }
 

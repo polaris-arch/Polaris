@@ -1432,20 +1432,14 @@ impl BusyPoll {
 #[cfg(test)]
 mod tests {
     use std::{
-        io::Write,
+        io::{Read, Write},
         pin::pin,
         sync::{Mutex, atomic::AtomicUsize},
         task::Wake,
         thread,
     };
 
-    #[cfg(unix)]
-    use std::os::fd::OwnedFd;
-    #[cfg(windows)]
-    use std::os::windows::io::OwnedSocket;
-
     use ntest::timeout;
-    use socket2::{SockRef, Socket};
 
     use super::*;
     use crate::{Shared, SharedRuntime, runtime::set_driving};
@@ -2676,10 +2670,10 @@ mod tests {
             Poll::Ready(Ok(1))
         ));
 
-        let mut byte = [std::mem::MaybeUninit::<u8>::uninit(); 1];
+        let mut byte = [0];
         let mut news = false;
         let read = registration.poll_io(&mut cx, Interest::Readable, || {
-            let read = SockRef::from(&source).recv(&mut byte);
+            let read = (&*source).read(&mut byte);
             let empty = read
                 .as_ref()
                 .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock);
@@ -2718,18 +2712,18 @@ mod tests {
         let mut cx = Context::from_waker(&waker);
         // A waiter, so that the poller watches the source, as an earlier wait has it do.
         assert!(read_one(&registration, &source, &mut cx).is_pending());
-        let mut byte = [std::mem::MaybeUninit::<u8>::uninit(); 1];
+        let mut byte = [0];
         let first = registration.reports(Interest::Readable);
-        assert!(empty(SockRef::from(&source).recv(&mut byte)));
+        assert!(empty((&*source).read(&mut byte)));
         let second = registration.reports(Interest::Readable);
-        assert!(empty(SockRef::from(&source).recv(&mut byte)));
+        assert!(empty((&*source).read(&mut byte)));
         peer.write_all(&[7, 8]).unwrap();
         reactor.wait(Some(Duration::ZERO)).unwrap();
 
         for since in [first, second] {
             let mut ready = registration.ready_again(Interest::Readable, since);
             completes(&mut ready, &waker, reactor);
-            assert_eq!(SockRef::from(&source).recv(&mut byte).unwrap(), 1);
+            assert_eq!((&*source).read(&mut byte).unwrap(), 1);
         }
     }
 
@@ -2749,10 +2743,10 @@ mod tests {
         let mut cx = Context::from_waker(&waker);
         assert!(read_one(&registration, &source, &mut cx).is_pending());
 
-        let mut byte = [std::mem::MaybeUninit::<u8>::uninit(); 1];
+        let mut byte = [0];
         let mut news = false;
         let read = registration.poll_io(&mut cx, Interest::Readable, || {
-            let read = SockRef::from(&source).recv(&mut byte);
+            let read = (&*source).read(&mut byte);
             if !news
                 && read
                     .as_ref()
@@ -2827,8 +2821,8 @@ mod tests {
         peer.write_all(&[7]).unwrap();
         reactor.wait(Some(Duration::from_secs(1))).unwrap();
         assert!(poll_with(&mut first, &first_waker).is_ready());
-        let mut byte = [std::mem::MaybeUninit::<u8>::uninit(); 1];
-        assert_eq!(SockRef::from(&source).recv(&mut byte).unwrap(), 1);
+        let mut byte = [0];
+        assert_eq!((&*source).read(&mut byte).unwrap(), 1);
 
         let (second, second_waker) = counting_waker();
         let mut again = registration.ready(Interest::Readable);
@@ -2859,14 +2853,14 @@ mod tests {
         peer.write_all(&[7]).unwrap();
         reactor.wait(Some(Duration::from_secs(1))).unwrap();
         assert!(poll_with(&mut first, &waker).is_ready());
-        let mut byte = [std::mem::MaybeUninit::<u8>::uninit(); 1];
-        assert_eq!(SockRef::from(&source).recv(&mut byte).unwrap(), 1);
+        let mut byte = [0];
+        assert_eq!((&*source).read(&mut byte).unwrap(), 1);
 
         // On the thread that drives the runtime, which notes nothing.
         let mut on = {
             let _driving = driving(&runtime);
             let since = registration.reports(Interest::Readable);
-            assert!(empty(SockRef::from(&source).recv(&mut byte)));
+            assert!(empty((&*source).read(&mut byte)));
             let mut on = registration.ready_again(Interest::Readable, since);
             assert!(poll_with(&mut on, &waker).is_pending());
 
@@ -2876,22 +2870,22 @@ mod tests {
         reactor.wait(Some(Duration::from_secs(1))).unwrap();
         assert_eq!(counter.count(), 2);
         assert!(poll_with(&mut on, &waker).is_ready());
-        assert_eq!(SockRef::from(&source).recv(&mut byte).unwrap(), 1);
+        assert_eq!((&*source).read(&mut byte).unwrap(), 1);
 
         // Off it, having noted the reports after the latest of them.
         let since = registration.reports(Interest::Readable);
-        assert!(empty(SockRef::from(&source).recv(&mut byte)));
+        assert!(empty((&*source).read(&mut byte)));
         let mut late = registration.ready_again(Interest::Readable, since);
         assert!(poll_with(&mut late, &waker).is_pending());
         peer.write_all(&[9]).unwrap();
         reactor.wait(Some(Duration::from_secs(1))).unwrap();
         assert_eq!(counter.count(), 3);
         assert!(poll_with(&mut late, &waker).is_ready());
-        assert_eq!(SockRef::from(&source).recv(&mut byte).unwrap(), 1);
+        assert_eq!((&*source).read(&mut byte).unwrap(), 1);
 
         // Off it, having noted the reports before a wait reported the source again.
         let since = registration.reports(Interest::Readable);
-        assert!(empty(SockRef::from(&source).recv(&mut byte)));
+        assert!(empty((&*source).read(&mut byte)));
         peer.write_all(&[10]).unwrap();
         reactor.wait(Some(Duration::ZERO)).unwrap();
         let mut early = registration.ready_again(Interest::Readable, since);
@@ -3363,43 +3357,29 @@ mod tests {
     }
 
     /// A source shareable between the registration a test makes and the reads or writes it
-    /// makes directly: an owned descriptor of its own, behind an `Arc` of the test's own.
+    /// makes directly: one end of a connected pair, behind an `Arc` of the test's own.
+    type TestSource = Arc<StreamSocket>;
+
+    /// The stream socket of a connected pair: a unix one, and a TCP one on Windows, which has no
+    /// pair of unix sockets.
     #[cfg(unix)]
-    type TestSource = Arc<OwnedFd>;
+    type StreamSocket = std::os::unix::net::UnixStream;
     #[cfg(windows)]
-    type TestSource = Arc<OwnedSocket>;
+    type StreamSocket = std::net::TcpStream;
 
     /// A connected pair: the source to register, and the far end to drive it from.
-    fn pair() -> (TestSource, Socket) {
+    fn pair() -> (TestSource, StreamSocket) {
         let (near, far) = connected();
         near.set_nonblocking(true).unwrap();
         far.set_nonblocking(true).unwrap();
 
-        (owned_source(near), far)
-    }
-
-    /// Wraps `socket` as a [`TestSource`]: one clone goes to [`register`], the other is
-    /// kept for the reads and writes the tests make directly.
-    #[cfg(unix)]
-    fn owned_source(socket: Socket) -> TestSource {
-        let owned: OwnedFd = socket.into();
-
-        Arc::new(owned)
-    }
-
-    /// Wraps `socket` as a [`TestSource`]: one clone goes to [`register`], the other is
-    /// kept for the reads and writes the tests make directly.
-    #[cfg(windows)]
-    fn owned_source(socket: Socket) -> TestSource {
-        let owned: OwnedSocket = socket.into();
-
-        Arc::new(owned)
+        (Arc::new(near), far)
     }
 
     /// Two sockets connected to one another.
     #[cfg(unix)]
-    fn connected() -> (Socket, Socket) {
-        socket2::Socket::pair(socket2::Domain::UNIX, socket2::Type::STREAM, None).unwrap()
+    fn connected() -> (StreamSocket, StreamSocket) {
+        StreamSocket::pair().unwrap()
     }
 
     /// Two sockets connected to one another.
@@ -3407,7 +3387,7 @@ mod tests {
     /// Winsock has no socket pair, so this is a loopback connection which a listener of its own
     /// accepts and then has no further use for.
     #[cfg(windows)]
-    fn connected() -> (Socket, Socket) {
+    fn connected() -> (StreamSocket, StreamSocket) {
         use std::net::{TcpListener, TcpStream};
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3426,7 +3406,7 @@ mod tests {
         near.set_nodelay(true).unwrap();
         far.set_nodelay(true).unwrap();
 
-        (near.into(), far.into())
+        (near, far)
     }
 
     /// Reads one byte from `source`, the way a caller reads its socket.
@@ -3447,12 +3427,12 @@ mod tests {
         cx: &mut Context<'_>,
         operations: &mut usize,
     ) -> Poll<io::Result<usize>> {
-        let mut byte = [std::mem::MaybeUninit::<u8>::uninit(); 1];
+        let mut byte = [0];
 
         registration.poll_io(cx, Interest::Readable, || {
             *operations += 1;
 
-            SockRef::from(source).recv(&mut byte)
+            (&**source).read(&mut byte)
         })
     }
 

@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.92"
 name = "tauri-plugin"
-version = "2.8.0"
+version = "2.8.1"
 authors = ["Tauri Programme within The Commons Conservancy"]
 build = false
 autolib = false
@@ -76,7 +76,7 @@ version = "1"
 optional = true
 
 [dependencies.tauri-utils]
-version = "~2.11.0"
+version = "~2.11.1"
 features = ["build-2"]
 optional = true
 

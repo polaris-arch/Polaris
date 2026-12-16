@@ -34,10 +34,13 @@ use futures::{
     future::{join, poll_immediate},
 };
 use ntest::timeout;
-use socket2::SockRef;
 
 use super::{DELAY, after, counting_polls, in_both_modes, loopback};
-use crate::{Local, Mode, Runtime, Shared, SharedRuntime, net::UdpSocket, tests::assert_handle_on};
+use crate::{
+    Local, Mode, Runtime, Shared, SharedRuntime,
+    net::UdpSocket,
+    tests::{assert_handle_on, duplicate},
+};
 
 in_both_modes! {
     /// A datagram goes from one socket to another, which names the sender's address as the one it
@@ -599,10 +602,13 @@ in_both_modes! {
         assert_eq!(socket.as_raw_fd(), raw);
         #[cfg(windows)]
         assert_eq!(socket.as_raw_socket(), raw);
-        // `SockRef` asks the system about the descriptor it is given, which is how the borrow is
-        // seen to be of the socket itself: it finds the address that socket has.
-        let found = SockRef::from(&socket).local_addr().unwrap();
-        assert_eq!(found.as_socket(), Some(address));
+        // A socket made of a duplicate of the descriptor that the borrow reaches asks the system
+        // about the socket that the descriptor is of, which is how the borrow is seen to be of the
+        // socket itself: it finds the address that socket has.
+        let found = duplicate::<std::net::UdpSocket>(&socket)
+            .local_addr()
+            .unwrap();
+        assert_eq!(found, address);
     }
 }
 

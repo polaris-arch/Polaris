@@ -626,7 +626,7 @@ fn set_nonblocking<T>(io: &T) -> io::Result<()>
 where
     T: AsFd,
 {
-    Ok(rustix::io::ioctl_fionbio(io, true)?)
+    crate::sys::set_nonblocking(io.as_fd(), true)
 }
 
 /// Switches `io` to non-blocking mode.

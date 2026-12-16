@@ -56,7 +56,6 @@
 //! use std::{future, pin::pin};
 //!
 //! use futures::future::{Either, select};
-//! use rustix::process::{self, getpid, kill_process};
 //! use zruntime::{
 //!     LocalRuntime,
 //!     signal::{Signal, Signals},
@@ -67,7 +66,10 @@
 //! let stopped_by = runtime.block_on(async {
 //!     let mut signals = Signals::new(&runtime, [Signal::Interrupt, Signal::Terminate])?;
 //!     // As a service manager stopping the program would.
-//!     kill_process(getpid(), process::Signal::TERM)?;
+//!     // SAFETY: the calls take no pointer.
+//!     if unsafe { libc::kill(libc::getpid(), libc::SIGTERM) } == -1 {
+//!         return Err(std::io::Error::last_os_error());
+//!     }
 //!
 //!     // The program's work, which would serve requests until it is stopped.
 //!     let work = pin!(future::pending::<()>());
@@ -141,18 +143,27 @@ use crate::{Local, Mode, Runtime, scheduler::dispose};
 /// ```
 /// # #[cfg(unix)]
 /// # fn main() -> std::io::Result<()> {
-/// use rustix::process::{self, getpid, kill_process};
 /// use zruntime::{
 ///     LocalRuntime,
 ///     signal::{Signal, Signals},
 /// };
+///
+/// /// Sends the process `signal`, as another process would.
+/// fn send(signal: libc::c_int) -> std::io::Result<()> {
+///     // SAFETY: the calls take no pointer.
+///     if unsafe { libc::kill(libc::getpid(), signal) } == -1 {
+///         return Err(std::io::Error::last_os_error());
+///     }
+///
+///     Ok(())
+/// }
 ///
 /// let runtime = LocalRuntime::new()?;
 ///
 /// let reloads = runtime.block_on(async {
 ///     let mut signals = Signals::new(&runtime, [Signal::Hangup, Signal::Terminate])?;
 ///     // As an administrator would, to have the configuration reloaded.
-///     kill_process(getpid(), process::Signal::HUP)?;
+///     send(libc::SIGHUP)?;
 ///
 ///     let mut reloads = 0;
 ///     loop {
@@ -160,7 +171,7 @@ use crate::{Local, Mode, Runtime, scheduler::dispose};
 ///             Signal::Hangup => {
 ///                 reloads += 1;
 ///                 // And then to have the program stopped.
-///                 kill_process(getpid(), process::Signal::TERM)?;
+///                 send(libc::SIGTERM)?;
 ///             }
 ///             Signal::Terminate => break,
 ///             _ => unreachable!("only the signals of the set are handed out"),

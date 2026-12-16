@@ -28,13 +28,6 @@ use std::{thread, time::Instant};
 
 use futures::{AsyncRead, AsyncReadExt, AsyncWriteExt, future::join};
 use ntest::timeout;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use rustix::process::{WaitOptions, waitpid};
-#[cfg(unix)]
-use rustix::{
-    io::Errno,
-    process::{Pid, test_kill_process},
-};
 
 use crate::{
     Local, LocalRuntime, Runtime, SharedRuntime,
@@ -681,16 +674,23 @@ fn reap_on_drop_off_leaves_the_process_for_someone_else() {
     let runtime = LocalRuntime::new().unwrap();
     let child = shell("exit 0").reap_on_drop(false).spawn(&runtime).unwrap();
     let id = child.id();
-    let pid = Pid::from_raw(id as i32).expect("a child's process ID is not zero");
 
     drop(child);
     // Long enough for something that was going to collect the child to have done so.
     thread::sleep(Duration::from_millis(300));
-    assert!(test_kill_process(pid).is_ok(), "the child was collected");
+    assert!(exists(id), "the child was collected");
 
     // Collected here, so that the test leaves no zombie behind.
-    waitpid(Some(pid), WaitOptions::empty()).unwrap();
-    assert_eq!(test_kill_process(pid), Err(Errno::SRCH));
+    let mut status = 0;
+    // SAFETY: the call writes the status of the child to `status`, which lives across it.
+    let collected = unsafe { libc::waitpid(id as libc::pid_t, &raw mut status, 0) };
+    assert_eq!(
+        collected,
+        id as libc::pid_t,
+        "{}",
+        io::Error::last_os_error()
+    );
+    assert!(!exists(id));
 }
 
 /// The status of a child, and its output, are waited for on a task of a shared runtime: the
@@ -852,9 +852,11 @@ fn pattern(len: usize) -> Vec<u8> {
 /// Whether a process with the ID `id` is there, a zombie included.
 #[cfg(unix)]
 fn exists(id: u32) -> bool {
-    let pid = Pid::from_raw(id as i32).expect("a child's process ID is not zero");
+    assert_ne!(id, 0, "a child's process ID is not zero");
+    // SAFETY: the call takes no pointer, and signal 0 is no signal: it only looks for the process.
+    let looked = unsafe { libc::kill(id as libc::pid_t, 0) };
 
-    test_kill_process(pid) != Err(Errno::SRCH)
+    looked == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
 /// Waits, for a few seconds at most, for the process with the ID `id` to be gone from the process

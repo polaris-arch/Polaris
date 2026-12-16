@@ -21,18 +21,14 @@
 //! explains which threads drive a socket's operations, how a socket's type carries its runtime's
 //! flavour, and how many tasks can wait on one socket at once.
 
-#[cfg(target_os = "android")]
-use std::os::android::net::SocketAddrExt;
-#[cfg(target_os = "linux")]
-use std::os::linux::net::SocketAddrExt;
 use std::{
     fmt,
     future::poll_fn,
-    io::{self, Read},
+    io::{self, IoSlice, Read},
     net::Shutdown,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, RawFd},
-        unix::{ffi::OsStrExt, net::SocketAddr},
+        unix::net::SocketAddr,
     },
     path::Path,
     pin::Pin,
@@ -42,7 +38,6 @@ use std::{
 
 use futures_core::Stream;
 use futures_io::{AsyncRead, AsyncWrite};
-use socket2::SockAddr;
 
 use super::{connect, set_nosigpipe};
 use crate::{AsyncIo, Local, Mode, Runtime, coop};
@@ -344,7 +339,7 @@ where
     where
         P: AsRef<Path>,
     {
-        Self::connect_sockaddr(runtime, &pathname_sockaddr(path.as_ref())?).await
+        Self::connect_addr(runtime, &SocketAddr::from_pathname(path)?).await
     }
 
     /// Creates a stream connected to the socket at `address`, on `runtime`.
@@ -373,7 +368,9 @@ where
     ///
     /// [`SocketAddrExt`]: https://doc.rust-lang.org/std/os/linux/net/trait.SocketAddrExt.html
     pub async fn connect_addr(runtime: &Runtime<M>, address: &SocketAddr) -> io::Result<Self> {
-        Self::connect_sockaddr(runtime, &named_sockaddr(address)?).await
+        let io = connect::connect_unix(runtime, address).await?;
+
+        Ok(Self { io })
     }
 
     /// Creates a connected pair of streams, on `runtime`.
@@ -536,30 +533,30 @@ where
     ///
     /// # Example
     ///
-    /// A peek, which leaves the bytes it reads in the socket for the next read, made with rustix's
-    /// `recv` and its `PEEK` flag.
+    /// A file descriptor received along with the bytes, through the `recvmsg` of the zocket crate,
+    /// from a peer that sends it through the crate's `sendmsg`.
     ///
     /// ```
-    /// use futures::{AsyncReadExt, AsyncWriteExt};
-    /// use rustix::net::{RecvFlags, recv};
+    /// use std::{io::IoSlice, os::fd::AsFd};
+    ///
     /// use zruntime::{LocalRuntime, net::unix::UnixStream};
     ///
     /// let runtime = LocalRuntime::new()?;
-    /// let (mut client, mut server) = UnixStream::pair(&runtime)?;
+    /// let (client, server) = UnixStream::pair(&runtime)?;
+    /// let (pipe, _) = std::io::pipe()?;
     ///
     /// runtime.block_on(async {
-    ///     client.write_all(b"ping").await?;
-    ///
-    ///     let mut peeked = [0; 4];
-    ///     let (len, _) = server
-    ///         .read_with(|stream| Ok(recv(stream, &mut peeked, RecvFlags::PEEK)?))
+    ///     let fds = [pipe.as_fd()];
+    ///     client
+    ///         .write_with(|stream| zocket::sendmsg(stream, &[IoSlice::new(b"ping")], &fds))
     ///         .await?;
-    ///     assert_eq!(&peeked[..len], b"ping");
     ///
-    ///     // The bytes are still there to read.
-    ///     let mut read = [0; 4];
-    ///     server.read_exact(&mut read).await?;
-    ///     assert_eq!(&read, b"ping");
+    ///     let mut bytes = [0; 4];
+    ///     let received = server
+    ///         .read_with(|stream| zocket::recvmsg(stream, &mut bytes))
+    ///         .await?;
+    ///     assert_eq!(&bytes[..received.len], b"ping");
+    ///     assert_eq!(received.fds.len(), 1);
     ///     # Ok::<_, std::io::Error>(())
     /// })?;
     /// # Ok::<_, std::io::Error>(())
@@ -682,11 +679,11 @@ where
     }
 }
 
-// A write is a `send`, not std's `Write for &UnixStream`, which sends with `MSG_NOSIGNAL` only
-// from a release later than this crate's MSRV: a write to a peer that has gone must be an error
-// and never a `SIGPIPE`. The vectored methods are left to the traits' defaults, which write the
-// first buffer that is not empty, so that they send as this does: std's vectored write sends
-// without the flag.
+// A write is zocket's `sendmsg`, which sends with `MSG_NOSIGNAL` where the platform has it, and
+// not std's `Write for &UnixStream`, which does so only from a release later than this crate's
+// MSRV: a write to a peer that has gone must be an error and never a `SIGPIPE`. The vectored
+// methods are left to the traits' defaults, which write the first buffer that is not empty, so
+// that they send as this does: std's vectored write sends without the flag.
 impl<M> AsyncWrite for &UnixStream<M>
 where
     M: Mode,
@@ -696,8 +693,9 @@ where
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        self.io
-            .poll_write_with(cx, |stream| Ok(rustix::net::send(stream, buf, SEND_FLAGS)?))
+        self.io.poll_write_with(cx, |stream| {
+            zocket::sendmsg(stream, &[IoSlice::new(buf)], &[])
+        })
     }
 
     fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -1285,11 +1283,11 @@ where
     /// [`connect`](UnixDatagram::connect), or create it with [`pair`](UnixDatagram::pair).
     pub async fn send(&self, buf: &[u8]) -> io::Result<usize> {
         // Not std's `send`: that is a plain `write(2)`, which raises `SIGPIPE` on the BSDs and on
-        // Apple's platforms after a `shutdown` of the write half. `send(2)` takes `MSG_NOSIGNAL`
-        // where there is one, as a stream's writes do (see `SEND_FLAGS`). `send_to` stays std's,
-        // which sends with that flag where there is one.
+        // Apple's platforms after a `shutdown` of the write half. zocket's `sendmsg` sends with
+        // `MSG_NOSIGNAL` where there is one, as a stream's writes do. `send_to` stays std's, which
+        // sends with that flag where there is one.
         self.io
-            .write_with(|socket| Ok(rustix::net::send(socket, buf, SEND_FLAGS)?))
+            .write_with(|socket| zocket::sendmsg(socket, &[IoSlice::new(buf)], &[]))
             .await
     }
 
@@ -1550,83 +1548,3 @@ where
         UnixStream::from_std(&self.io.runtime(), stream).map(|stream| (stream, address))
     }
 }
-
-impl<M> UnixStream<M>
-where
-    M: Mode,
-{
-    /// A stream connected to the socket at `address`, on `runtime`.
-    ///
-    /// What `connect` and `connect_addr` both end in, so that the wait for room in a full backlog
-    /// is the same for either.
-    async fn connect_sockaddr(runtime: &Runtime<M>, address: &SockAddr) -> io::Result<Self> {
-        let io = connect::connect_unix(runtime, address).await?;
-
-        Ok(Self { io })
-    }
-}
-
-/// The address of the socket that `address` names, as the system takes it to connect to.
-///
-/// A path is taken as `connect` takes one. A name in the abstract namespace, which only Linux and
-/// Android have, is taken without the checks of a path, and `SockAddr::unix` takes it for what it
-/// is by the zero byte it leads with. An unnamed address names nothing to connect to.
-fn named_sockaddr(address: &SocketAddr) -> io::Result<SockAddr> {
-    if let Some(path) = address.as_pathname() {
-        return pathname_sockaddr(path);
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    if let Some(name) = address.as_abstract_name() {
-        // The zero byte in front is what makes the name abstract, and the name follows it as it
-        // is, a zero byte inside included: socket2 counts the whole of it into the address's
-        // length, with no terminator after it, as an abstract name has none.
-        let path = [&[0u8][..], name].concat();
-
-        return SockAddr::unix(std::ffi::OsStr::from_bytes(&path));
-    }
-
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "an unnamed address names no socket to connect to",
-    ))
-}
-
-/// The address of the socket file at `path`, as the system takes it to connect to.
-///
-/// `SockAddr::unix` takes a zero byte as it comes: one that leads the path names a socket in
-/// Linux's abstract namespace instead, and one inside it cuts the path short. Neither is what a
-/// path means anywhere else, so a path with a zero byte in it is refused, as std refuses it.
-fn pathname_sockaddr(path: &Path) -> io::Result<SockAddr> {
-    if path.as_os_str().as_bytes().contains(&0) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "paths must not contain interior null bytes",
-        ));
-    }
-
-    SockAddr::unix(path)
-}
-
-/// The flags every write to a stream carries.
-///
-/// `MSG_NOSIGNAL` makes a write to a peer that has gone away an error rather than a signal.
-/// Apple's platforms and Redox have no such flag, so a write there goes without it.
-#[cfg(not(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "tvos",
-    target_os = "visionos",
-    target_os = "watchos",
-    target_os = "redox"
-)))]
-const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::NOSIGNAL;
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "tvos",
-    target_os = "visionos",
-    target_os = "watchos",
-    target_os = "redox"
-))]
-const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::empty();

@@ -22,34 +22,28 @@
 //! the instance watches as well, and has epoll wait without one.
 
 use std::{
-    io,
-    mem::MaybeUninit,
-    os::fd::{BorrowedFd, OwnedFd},
+    fs::File,
+    io::{self, Read},
+    mem::{self, MaybeUninit},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    ptr, slice,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
-use rustix::{
-    event::{
-        Timespec,
-        epoll::{self, CreateFlags, Event, EventData, EventFlags},
-    },
-    io::{Errno, read},
-    time::{
-        Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, timerfd_create,
-        timerfd_settime,
-    },
-};
+use libc::c_int;
 
 use super::{Directions, RawSource, Ready, pipe::Pipe};
+use crate::sys::cvt;
 
 pub(crate) struct Poller {
     /// The epoll instance, which holds what each source is watched for.
     epoll: OwnedFd,
     /// The channel a `notify` writes to, whose read end the instance watches under [`WAKE`].
     wake: Pipe,
-    /// The timer a wait with a timeout sets, which the instance watches under [`TIMER`].
-    timer: OwnedFd,
+    /// The timer a wait with a timeout sets, which the instance watches under [`TIMER`]: a file of
+    /// the timer, which a read takes its expirations out of.
+    timer: File,
     /// Whether the timer is set and has not been seen to go off: a wait that ended sooner for
     /// something else leaves it so, and the next wait without a timeout disarms it.
     armed: AtomicBool,
@@ -65,23 +59,34 @@ impl Poller {
     pub(crate) const EDGE: bool = true;
 
     pub(crate) fn new() -> io::Result<Self> {
-        let epoll = epoll::create(CreateFlags::CLOEXEC)?;
+        // SAFETY: the call takes no pointer.
+        let epoll = cvt(unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) })?;
+        // SAFETY: the call succeeded, so the descriptor is a new one that nothing else owns.
+        let epoll = unsafe { OwnedFd::from_raw_fd(epoll) };
         let wake = Pipe::new()?;
         // Level-triggered, unlike the sources: a wake-up is reported by each wait until one
         // drains it.
-        epoll::add(
+        ctl(
             &epoll,
+            libc::EPOLL_CTL_ADD,
             wake.read_end(),
-            EventData::new_u64(WAKE),
-            EventFlags::IN,
+            WAKE,
+            libc::EPOLLIN,
         )?;
         // On the clock `Instant` reads, as the reactor's deadlines do. Level-triggered as well: a
         // timer that went off is reported until a wait reads it, or a timed wait sets it again.
-        let timer = timerfd_create(
-            TimerfdClockId::Monotonic,
-            TimerfdFlags::CLOEXEC | TimerfdFlags::NONBLOCK,
+        let flags = libc::TFD_CLOEXEC | libc::TFD_NONBLOCK;
+        // SAFETY: the call takes no pointer.
+        let timer = cvt(unsafe { libc::timerfd_create(libc::CLOCK_MONOTONIC, flags) })?;
+        // SAFETY: the call succeeded, so the descriptor is a new one that nothing else owns.
+        let timer = File::from(unsafe { OwnedFd::from_raw_fd(timer) });
+        ctl(
+            &epoll,
+            libc::EPOLL_CTL_ADD,
+            timer.as_fd(),
+            TIMER,
+            libc::EPOLLIN,
         )?;
-        epoll::add(&epoll, &timer, EventData::new_u64(TIMER), EventFlags::IN)?;
 
         Ok(Self {
             epoll,
@@ -130,15 +135,16 @@ impl Poller {
         // descriptor throughout.
         let fd = unsafe { BorrowedFd::borrow_raw(descriptor) };
         if to.is_empty() {
-            return Ok(epoll::delete(&self.epoll, fd)?);
+            return ctl(&self.epoll, libc::EPOLL_CTL_DEL, fd, 0, 0);
         }
 
-        let data = EventData::new_u64(key as u64);
-        if from.is_empty() {
-            Ok(epoll::add(&self.epoll, fd, data, flags(to))?)
+        let op = if from.is_empty() {
+            libc::EPOLL_CTL_ADD
         } else {
-            Ok(epoll::modify(&self.epoll, fd, data, flags(to))?)
-        }
+            libc::EPOLL_CTL_MOD
+        };
+
+        ctl(&self.epoll, op, fd, key as u64, events(to))
     }
 
     /// Has the kernel look afresh at the source `key`, watched for `armed`, which it does as the
@@ -162,9 +168,14 @@ impl Poller {
         // across the call: the borrow, which lives no longer than this call, is of an open
         // descriptor throughout.
         let fd = unsafe { BorrowedFd::borrow_raw(descriptor) };
-        let data = EventData::new_u64(key as u64);
 
-        Ok(epoll::modify(&self.epoll, fd, data, flags(armed))?)
+        ctl(
+            &self.epoll,
+            libc::EPOLL_CTL_MOD,
+            fd,
+            key as u64,
+            events(armed),
+        )
     }
 
     /// Lets go of the source `key`, watched for `from`, at once, for a wait under way as well: its
@@ -188,7 +199,7 @@ impl Poller {
         // throughout.
         let fd = unsafe { BorrowedFd::borrow_raw(descriptor) };
 
-        Ok(epoll::delete(&self.epoll, fd)?)
+        ctl(&self.epoll, libc::EPOLL_CTL_DEL, fd, 0, 0)
     }
 
     /// Waits until a watched source is ready, `notify` is called or `timeout` passes; `None`
@@ -196,20 +207,21 @@ impl Poller {
     pub(crate) fn wait(&self, timeout: Option<Duration>) -> io::Result<Vec<Ready>> {
         // On the stack, so that a wait allocates nothing for it. A wait that finds more sources
         // ready than it holds leaves the rest to the next, as `EVENTS` says.
-        let mut events = [MaybeUninit::<Event>::uninit(); EVENTS];
+        let mut events = [MaybeUninit::<libc::epoll_event>::uninit(); EVENTS];
         // A timeout other than zero is the timer's to keep, which ends the wait on time: epoll's
         // own would round it up to whole milliseconds. A zero one needs no timer, and leaves it as
         // it is. The timer is left set where the wait ends sooner for something else: a later wait
         // with a timeout sets it afresh, and one without disarms it, or it would return once, with
         // nothing due, at a deadline that may have gone with the timer that set it. Only such a
         // wait pays the call, which costs less than the wake-up it saves.
+        // In milliseconds, as epoll takes it: zero, or -1 for a wait without limit.
         let timeout = match timeout {
-            Some(Duration::ZERO) => Some(Timespec::default()),
+            Some(Duration::ZERO) => 0,
             Some(timeout) => {
                 self.set_timer(timeout)?;
                 self.armed.store(true, Ordering::Relaxed);
 
-                None
+                -1
             }
             None => {
                 // A load, then a store only where the timer is armed, rather than a swap: only
@@ -220,28 +232,42 @@ impl Poller {
                     self.set_timer(Duration::ZERO)?;
                 }
 
-                None
+                -1
             }
         };
-        let (events, _) = match epoll::wait(&self.epoll, &mut events, timeout.as_ref()) {
-            Ok(filled) => filled,
-            Err(Errno::INTR) => return Ok(Vec::new()),
-            Err(e) => return Err(e.into()),
+        // SAFETY: the call writes no more events than the count it is handed, which is the length
+        // of the array that it writes them to.
+        let filled = unsafe {
+            libc::epoll_wait(
+                self.epoll.as_raw_fd(),
+                events.as_mut_ptr().cast(),
+                EVENTS as c_int,
+                timeout,
+            )
         };
+        let filled = match cvt(filled) {
+            // Never negative where the call succeeded.
+            Ok(filled) => filled as usize,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        // SAFETY: the call succeeded, and so wrote the first `filled` events of the array.
+        let events: &[libc::epoll_event] =
+            unsafe { slice::from_raw_parts(events.as_ptr().cast(), filled) };
 
         let mut ready = Vec::new();
-        for event in &*events {
-            // Read out rather than borrowed: `Event` is packed on some platforms, and a field of a
-            // packed struct cannot be borrowed.
-            let (flags, data) = (event.flags, event.data);
-            if data.u64() == WAKE {
+        for event in events {
+            // Read out rather than borrowed: `epoll_event` is packed on some platforms, and a field
+            // of a packed struct cannot be borrowed.
+            let (flags, data) = (event.events, event.u64);
+            if data == WAKE {
                 self.wake.drain();
 
                 continue;
             }
-            if data.u64() == TIMER {
+            if data == TIMER {
                 // Read, so that the timer stops being reported; it can only have gone off.
-                let _ = read(&self.timer, &mut [0u8; 8]);
+                let _ = (&self.timer).read(&mut [0u8; 8]);
                 self.armed.store(false, Ordering::Relaxed);
 
                 continue;
@@ -249,14 +275,14 @@ impl Poller {
             // epoll reports an error or a hang-up whatever a source is watched for, and either is
             // reported in both directions, as the `poll(2)` poller reports them: whichever a
             // waiter waits in, it retries its operation and reads the outcome off that.
-            let hung_up = flags.intersects(EventFlags::ERR | EventFlags::HUP);
+            let hung_up = flags & (libc::EPOLLERR | libc::EPOLLHUP) as u32 != 0;
             let directions = Directions {
-                readable: flags.contains(EventFlags::IN) || hung_up,
-                writable: flags.contains(EventFlags::OUT) || hung_up,
+                readable: flags & libc::EPOLLIN as u32 != 0 || hung_up,
+                writable: flags & libc::EPOLLOUT as u32 != 0 || hung_up,
             };
             if !directions.is_empty() {
                 // The key `modify` added the source under, which came from a `usize`.
-                let key = data.u64() as usize;
+                let key = data as usize;
                 ready.push(Ready {
                     key,
                     directions,
@@ -271,16 +297,39 @@ impl Poller {
     /// Sets the timer to go off once, `timeout` from now, or disarms it, with whatever it has
     /// counted gone off since, where `timeout` is zero.
     fn set_timer(&self, timeout: Duration) -> io::Result<()> {
-        // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `Timespec` holds.
-        let it_value = Timespec::try_from(timeout).map_err(|_| io::ErrorKind::InvalidInput)?;
-        let value = Itimerspec {
-            it_interval: Timespec::default(),
-            it_value,
-        };
-        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &value)?;
+        // SAFETY: all zeroes are a valid `itimerspec`: its fields are integers, and padding on
+        // some platforms. Zero for its interval has the timer go off once.
+        let mut value: libc::itimerspec = unsafe { mem::zeroed() };
+        // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `timespec` holds.
+        value.it_value.tv_sec = timeout
+            .as_secs()
+            .try_into()
+            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        // Below a billion, which every platform's `long` holds.
+        value.it_value.tv_nsec = timeout.subsec_nanos() as _;
+        // SAFETY: the call reads the setting it is handed, and writes no old one, for which it is
+        // handed no room.
+        let set =
+            unsafe { libc::timerfd_settime(self.timer.as_raw_fd(), 0, &value, ptr::null_mut()) };
+        cvt(set)?;
 
         Ok(())
     }
+}
+
+/// Adds `fd` to the instance `epoll`, changes what the instance watches it for, or deletes it from
+/// the instance, as `op` says, to be reported under `data` for `events`.
+fn ctl(epoll: &OwnedFd, op: c_int, fd: BorrowedFd<'_>, data: u64, events: c_int) -> io::Result<()> {
+    let mut event = libc::epoll_event {
+        events: events as u32,
+        u64: data,
+    };
+    // SAFETY: the call reads the event that it is handed, which is a valid one, and ignores it
+    // for a delete.
+    let done = unsafe { libc::epoll_ctl(epoll.as_raw_fd(), op, fd.as_raw_fd(), &raw mut event) };
+    cvt(done)?;
+
+    Ok(())
 }
 
 /// The token the wake pipe's read end is watched under.
@@ -300,14 +349,14 @@ const TIMER: u64 = u64::MAX - 1;
 const EVENTS: usize = 256;
 
 /// What epoll is told to watch a source for, to watch it in `directions`, edge-triggered.
-fn flags(directions: Directions) -> EventFlags {
-    let mut flags = EventFlags::ET;
+fn events(directions: Directions) -> c_int {
+    let mut events = libc::EPOLLET;
     if directions.readable {
-        flags |= EventFlags::IN;
+        events |= libc::EPOLLIN;
     }
     if directions.writable {
-        flags |= EventFlags::OUT;
+        events |= libc::EPOLLOUT;
     }
 
-    flags
+    events
 }

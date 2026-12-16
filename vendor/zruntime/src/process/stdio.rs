@@ -509,7 +509,7 @@ where
         S: Into<OwnedFd>,
     {
         let pipe = T::from(pipe.into());
-        rustix::io::ioctl_fionbio(&pipe, true)?;
+        crate::sys::set_nonblocking(pipe.as_fd(), true)?;
 
         Ok(Self(AsyncIo::from_nonblocking(runtime, pipe)?))
     }
@@ -540,7 +540,7 @@ where
         let pipe = self.0.into_inner();
         // The mode belongs to the open pipe, which the other child is given a descriptor of, so it
         // is put back as the child expects it to be.
-        rustix::io::ioctl_fionbio(&pipe, false)?;
+        crate::sys::set_nonblocking(pipe.as_fd(), false)?;
 
         Ok(pipe.into())
     }

@@ -3,21 +3,19 @@
 //!
 //! Neither `poll(2)` nor kqueue can watch a terminal device there: `poll(2)` reports a descriptor
 //! of `/dev/tty` or `/dev/null` as invalid, which a wait would take for ready every time, and
-//! kqueue turns one away, while `select(2)` watches it as it does any other. rustix calls the
+//! kqueue turns one away, while `select(2)` watches it as it does any other. This poller calls the
 //! variant of `select(2)` that Darwin has for sets of any length, so `FD_SETSIZE` bounds neither
 //! how many descriptors a wait watches nor how high they go.
 //!
 //! `select(2)` takes the whole set of descriptors on every call, as `poll(2)` does, so this poller
 //! keeps the list it is told about and hands it over afresh on each wait.
 
-use std::{io, os::fd::AsRawFd, time::Duration};
+use std::{io, os::fd::AsRawFd, ptr, time::Duration};
 
-use rustix::{
-    event::{FdSetElement, FdSetIter, Timespec, fd_set_insert, fd_set_num_elements, select},
-    io::Errno,
-};
+use libc::c_int;
 
 use super::{Directions, RawSource, Ready, list::List, pipe::Pipe};
+use crate::sys::cvt;
 
 pub(crate) struct Poller {
     wake: Pipe,
@@ -106,50 +104,45 @@ impl Poller {
             .map(|&(_key, descriptor, _directions)| descriptor)
             .fold(wake, RawSource::max)
             + 1;
-        // Each set is a bit for every descriptor below `nfds`, with room for the pipe's read end
-        // and every watched source, the most that go in either of them.
-        let len = fd_set_num_elements(watched.len() + 1, nfds);
-        let mut readable = vec![FdSetElement::default(); len];
-        let mut writable = vec![FdSetElement::default(); len];
-        fd_set_insert(&mut readable, wake);
+        let mut readable = Set::new(nfds);
+        let mut writable = Set::new(nfds);
+        readable.insert(wake);
         for &(_key, descriptor, directions) in &watched {
             if directions.readable {
-                fd_set_insert(&mut readable, descriptor);
+                readable.insert(descriptor);
             }
             if directions.writable {
-                fd_set_insert(&mut writable, descriptor);
+                writable.insert(descriptor);
             }
         }
-        // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `Timespec` holds and `select`
-        // takes. rustix hands it over rounded up to whole microseconds, so a deadline less than a
-        // microsecond ahead is waited for rather than turned into a wait of no length at all.
-        let timeout = timeout.and_then(|t| Timespec::try_from(t).ok());
+        // The reactor bounds every timeout to `MAX_TIMEOUT`, which a `timeval` holds and `select`
+        // takes.
+        let timeout = timeout.map(timeval).transpose()?;
         // SAFETY: every descriptor in the two sets is open across the call, which is what `select`
         // asks. The pipe's read end belongs to `self`, which outlives the call. Each of the others
         // is the one a source lent when it was registered, which the source keeps open for as long
         // as it lives, as `Source` says and as nothing done through a shared reference to it can
         // undo in safe code. The reactor holds the source while it is in the list, and keeps it
         // past its registration, until this wait returns, where the registration goes while this
-        // wait runs. Each set holds a bit for every descriptor below `nfds`, which rustix checks
-        // before the call, and the kernel reads and writes no more of either than that.
+        // wait runs. Each set holds a bit for every descriptor below `nfds`, as `Set::new` makes
+        // it, and the kernel reads and writes no more of either than that. The timeout, if any,
+        // lives across the call.
         let found = unsafe {
             select(
                 nfds,
-                Some(&mut readable),
-                Some(&mut writable),
-                None,
-                timeout.as_ref(),
+                readable.as_mut_ptr(),
+                writable.as_mut_ptr(),
+                ptr::null_mut(),
+                timeout.as_ref().map_or(ptr::null(), ptr::from_ref),
             )
         };
-        match found {
+        match cvt(found) {
             Ok(_) => {}
             // What the sets hold after an interrupted call is left open, so none of it is read.
-            Err(Errno::INTR) => return Ok(Vec::new()),
-            Err(e) => return Err(e.into()),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(Vec::new()),
+            Err(e) => return Err(e),
         }
-        let readable = members(&readable);
-        let writable = members(&writable);
-        if readable.binary_search(&wake).is_ok() {
+        if readable.contains(wake) {
             self.wake.drain();
         }
 
@@ -157,8 +150,8 @@ impl Poller {
             .iter()
             .filter_map(|&(key, descriptor, _directions)| {
                 let directions = Directions {
-                    readable: readable.binary_search(&descriptor).is_ok(),
-                    writable: writable.binary_search(&descriptor).is_ok(),
+                    readable: readable.contains(descriptor),
+                    writable: writable.contains(descriptor),
                 };
 
                 (!directions.is_empty()).then_some(Ready {
@@ -171,15 +164,66 @@ impl Poller {
     }
 }
 
-/// The descriptors `set` holds once `select` has left behind what it found, in ascending order.
+/// A set of descriptors, as Darwin's `select` takes it: a bit for each descriptor below the `nfds`
+/// it is made for, in 32-bit words, as an `fd_set` holds them.
 ///
 /// `select` rewrites each set it is given as the descriptors of that set its answer applies to.
-/// rustix offers no look at a single bit, only a walk over the set, which goes from the lowest
-/// bit up but does not promise to: the sort makes sure, at next to no cost where the walk has
-/// done it already.
-fn members(set: &[FdSetElement]) -> Vec<RawSource> {
-    let mut members: Vec<_> = FdSetIter::new(set).collect();
-    members.sort_unstable();
+struct Set(Vec<u32>);
 
-    members
+impl Set {
+    /// An empty set, with room for every descriptor below `nfds`.
+    fn new(nfds: RawSource) -> Self {
+        // A descriptor is never negative, and nor is one past the highest of them.
+        Self(vec![0; (nfds as usize).div_ceil(WORD)])
+    }
+
+    /// Adds `descriptor`, which is below the `nfds` the set was made for.
+    fn insert(&mut self, descriptor: RawSource) {
+        let descriptor = descriptor as usize;
+        self.0[descriptor / WORD] |= 1 << (descriptor % WORD);
+    }
+
+    /// Whether the set holds `descriptor`, which is below the `nfds` the set was made for.
+    fn contains(&self, descriptor: RawSource) -> bool {
+        let descriptor = descriptor as usize;
+
+        self.0[descriptor / WORD] & (1 << (descriptor % WORD)) != 0
+    }
+
+    /// The set as `select` takes it.
+    fn as_mut_ptr(&mut self) -> *mut u32 {
+        self.0.as_mut_ptr()
+    }
+}
+
+/// The bits of a word of a [`Set`].
+const WORD: usize = u32::BITS as usize;
+
+/// `timeout` as a `timeval`, which `select` takes it as: in whole microseconds, rounded up, so that
+/// a deadline less than a microsecond ahead is waited for rather than turned into a wait of no
+/// length at all.
+fn timeval(timeout: Duration) -> io::Result<libc::timeval> {
+    let micros = timeout.as_nanos().div_ceil(1_000);
+
+    Ok(libc::timeval {
+        tv_sec: (micros / 1_000_000)
+            .try_into()
+            .map_err(|_| io::ErrorKind::InvalidInput)?,
+        // Below a million, which every platform's `suseconds_t` holds.
+        tv_usec: (micros % 1_000_000) as _,
+    })
+}
+
+unsafe extern "C" {
+    /// Darwin's `select(2)` for sets of any length, which C code asks for with
+    /// `_DARWIN_UNLIMITED_SELECT`: the plain one turns away a set that goes past `FD_SETSIZE`. It
+    /// is the variant that is no cancellation point of a thread, which nothing here asks for.
+    #[link_name = "select$DARWIN_EXTSN$NOCANCEL"]
+    fn select(
+        nfds: c_int,
+        readfds: *mut u32,
+        writefds: *mut u32,
+        errorfds: *mut u32,
+        timeout: *const libc::timeval,
+    ) -> c_int;
 }

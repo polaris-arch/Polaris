@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.88"
 name = "zruntime"
-version = "0.2.4"
+version = "0.2.5"
 authors = ["Zeeshan Ali Khan <zeeshanak@gnome.org>"]
 build = false
 autolib = false
@@ -66,12 +66,11 @@ mpmc = [
 process = [
     "runtime",
     "unblock",
-    "rustix?/process",
     "windows-sys?/Win32_Foundation",
     "windows-sys?/Win32_System_Threading",
 ]
 runtime = [
-    "dep:rustix",
+    "dep:libc",
     "dep:windows-sys",
     "dep:futures-core",
     "dep:futures-io",
@@ -79,14 +78,12 @@ runtime = [
 signal = [
     "runtime",
     "dep:errno",
-    "dep:libc",
     "windows-sys?/Win32_Foundation",
     "windows-sys?/Win32_System_Console",
 ]
 tcp = [
     "runtime",
-    "dep:socket2",
-    "rustix?/net",
+    "dep:zocket",
 ]
 tracing = ["dep:tracing"]
 udp = ["runtime"]
@@ -96,8 +93,7 @@ unblock = [
 ]
 unix = [
     "runtime",
-    "dep:socket2",
-    "rustix?/net",
+    "dep:zocket",
 ]
 
 [lib]
@@ -199,41 +195,18 @@ default-features = false
 [dev-dependencies.ntest]
 version = "0.9.5"
 
-[dev-dependencies.socket2]
-version = "0.6.5"
-features = ["all"]
-
-[target.'cfg(any(unix, target_os = "wasi"))'.dependencies.rustix]
-version = "1.1.5"
-features = [
-    "event",
-    "pipe",
-    "std",
-    "time",
-]
-optional = true
-default-features = false
-
-[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies.socket2]
-version = "0.6.5"
+[target.'cfg(any(unix, target_os = "wasi"))'.dependencies.libc]
+version = "0.2.191"
 optional = true
 
-[target.'cfg(target_os = "linux")'.dev-dependencies.rustix]
-version = "1.1.5"
-features = ["thread"]
+[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies.zocket]
+version = "0.2.1"
+optional = true
 
 [target."cfg(unix)".dependencies.errno]
 version = "0.3.14"
 optional = true
 default-features = false
-
-[target."cfg(unix)".dependencies.libc]
-version = "0.2.191"
-optional = true
-
-[target."cfg(unix)".dev-dependencies.rustix]
-version = "1.1.5"
-features = ["process"]
 
 [target."cfg(windows)".dependencies.windows-sys]
 version = "0.101"

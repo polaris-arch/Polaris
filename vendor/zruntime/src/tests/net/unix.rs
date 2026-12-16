@@ -48,10 +48,9 @@ use futures::{
     io::{AsyncWrite, copy},
 };
 use ntest::timeout;
-use socket2::SockRef;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use socket2::{Domain, SockAddr, Socket, Type};
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use super::leave_room_for_one;
 use super::{DELAY, after, counting_polls, in_both_modes, pattern};
 use crate::{
     Local, Mode, Runtime, Shared, SharedRuntime,
@@ -59,7 +58,7 @@ use crate::{
     net::unix::{
         Incoming, ReadHalf, ReuniteError, UnixDatagram, UnixListener, UnixStream, WriteHalf,
     },
-    tests::{assert_handle_on, core::counting_waker},
+    tests::{assert_handle_on, core::counting_waker, duplicate},
 };
 
 in_both_modes! {
@@ -345,9 +344,8 @@ in_both_modes! {
         let runtime = Runtime::<M>::new().unwrap();
         let directory = Directory::new("backlog");
         let path = directory.socket("listener");
-        let listener = Socket::new(Domain::UNIX, Type::STREAM, None).unwrap();
-        listener.bind(&SockAddr::unix(&path).unwrap()).unwrap();
-        listener.listen(0).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        leave_room_for_one(&listener);
 
         runtime.block_on(async {
             // The queue holds this one, so the kernel has nowhere to put the next connection
@@ -1532,13 +1530,20 @@ in_both_modes! {
         assert_eq!(listener.as_raw_fd(), raw_listener);
         assert_eq!(stream.as_raw_fd(), raw_stream);
         assert_eq!(datagram.as_raw_fd(), raw_datagram);
-        // `SockRef` asks the system about the descriptor it is given, which is how the borrow is
-        // seen to be of the socket itself: it finds the addresses that socket has.
-        let listener_address = SockRef::from(&listener).local_addr().unwrap();
+        // A socket made of a duplicate of the descriptor that a borrow reaches asks the system
+        // about the socket that the descriptor is of, which is how the borrow is seen to be of the
+        // socket itself: it finds the addresses that socket has.
+        let listener_address = duplicate::<std::os::unix::net::UnixListener>(&listener)
+            .local_addr()
+            .unwrap();
         assert_eq!(listener_address.as_pathname(), Some(listener_path.as_path()));
-        let stream_peer = SockRef::from(&stream).peer_addr().unwrap();
+        let stream_peer = duplicate::<std::os::unix::net::UnixStream>(&stream)
+            .peer_addr()
+            .unwrap();
         assert_eq!(stream_peer.as_pathname(), Some(listener_path.as_path()));
-        let datagram_address = SockRef::from(&datagram).local_addr().unwrap();
+        let datagram_address = duplicate::<std::os::unix::net::UnixDatagram>(&datagram)
+            .local_addr()
+            .unwrap();
         assert_eq!(datagram_address.as_pathname(), Some(datagram_path.as_path()));
     }
 }
@@ -1549,14 +1554,8 @@ in_both_modes! {
     /// before anything is sent, so it waits for the stream to be readable first.
     fn operations_of_the_callers_pass_file_descriptors<M>() {
         use std::{
-            io::{IoSlice, IoSliceMut, PipeReader},
-            mem::MaybeUninit,
+            io::{IoSlice, PipeReader},
             os::fd::{AsFd, OwnedFd},
-        };
-
-        use rustix::net::{
-            RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
-            SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
         };
 
         let runtime = Runtime::<M>::new().unwrap();
@@ -1568,36 +1567,18 @@ in_both_modes! {
         let ((received, fds), sent) = runtime.block_on(async {
             let receiving = async {
                 let mut bytes = [0; 16];
-                let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-                let mut control = RecvAncillaryBuffer::new(&mut space);
-                let len = server
-                    .read_with(|stream| {
-                        let mut iov = [IoSliceMut::new(&mut bytes)];
-                        Ok(recvmsg(stream, &mut iov, &mut control, RecvFlags::empty())?.bytes)
-                    })
+                let received = server
+                    .read_with(|stream| zocket::recvmsg(stream, &mut bytes))
                     .await
                     .unwrap();
-                let fds: Vec<OwnedFd> = control
-                    .drain()
-                    .flat_map(|message| match message {
-                        RecvAncillaryMessage::ScmRights(fds) => fds.collect(),
-                        _ => Vec::new(),
-                    })
-                    .collect();
 
-                (bytes[..len].to_vec(), fds)
+                (bytes[..received.len].to_vec(), received.fds)
             };
             let sending = async {
                 let fds = [pipe_reader.as_fd()];
-                let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-                let mut control = SendAncillaryBuffer::new(&mut space);
-                assert!(control.push(SendAncillaryMessage::ScmRights(&fds)));
 
                 client
-                    .write_with(|stream| {
-                        let iov = [IoSlice::new(b"ping")];
-                        Ok(sendmsg(stream, &iov, &mut control, SendFlags::empty())?)
-                    })
+                    .write_with(|stream| zocket::sendmsg(stream, &[IoSlice::new(b"ping")], &fds))
                     .await
                     .unwrap()
             };

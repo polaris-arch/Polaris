@@ -7,7 +7,6 @@ use std::{
     cell::RefCell,
     future::{Future, Pending, pending, poll_fn},
     io::{self, Read, Write},
-    mem::MaybeUninit,
     pin::{Pin, pin},
     sync::{
         Arc, Mutex, Weak,
@@ -21,7 +20,6 @@ use std::{
 
 use futures::{executor::block_on, future::poll_immediate};
 use ntest::timeout;
-use socket2::SockRef;
 
 use super::{
     async_io::{BUDGET, READS, note_progress, tcp_pair_holding},
@@ -298,11 +296,9 @@ fn a_registration_reports_readiness() {
     });
 
     let read = block_on(poll_fn(|cx| {
-        let mut byte = [MaybeUninit::<u8>::uninit(); 1];
+        let mut byte = [0];
 
-        registration.poll_io(cx, Interest::Readable, || {
-            SockRef::from(&source).recv(&mut byte)
-        })
+        registration.poll_io(cx, Interest::Readable, || (&*source).read(&mut byte))
     }));
 
     assert_eq!(read.unwrap(), 1);
@@ -320,12 +316,7 @@ fn a_registration_reports_readiness() {
 #[test]
 #[timeout(15000)]
 fn an_af_unix_socket_is_watched_beside_the_tcp_wake_socket() {
-    use std::{
-        env, fs,
-        os::windows::io::{AsSocket, OwnedSocket},
-        process,
-        time::SystemTime,
-    };
+    use std::{env, fs, process, time::SystemTime};
 
     use uds_windows::{UnixListener, UnixStream};
 
@@ -345,10 +336,7 @@ fn an_af_unix_socket_is_watched_beside_the_tcp_wake_socket() {
     let (mut server, _) = listener.accept().unwrap();
     client.set_nonblocking(true).unwrap();
     server.set_nonblocking(true).unwrap();
-    // The stream keeps the handle it was made with, so what the source is given is a duplicate
-    // of it.
-    let owned: OwnedSocket = client.as_socket().try_clone_to_owned().unwrap();
-    let source: Arc<OwnedSocket> = Arc::new(owned);
+    let source = Arc::new(client);
     let registration = runtime.register(source.clone()).unwrap();
     // Written from another thread once the read below is waiting, so that the byte is one the
     // helper's wait reports rather than one the first attempt to read finds for itself.
@@ -358,11 +346,9 @@ fn an_af_unix_socket_is_watched_beside_the_tcp_wake_socket() {
     });
 
     let read = block_on(poll_fn(|cx| {
-        let mut byte = [MaybeUninit::<u8>::uninit(); 1];
+        let mut byte = [0];
 
-        registration.poll_io(cx, Interest::Readable, || {
-            SockRef::from(&source).recv(&mut byte)
-        })
+        registration.poll_io(cx, Interest::Readable, || (&*source).read(&mut byte))
     }));
 
     assert_eq!(read.unwrap(), 1);
@@ -807,11 +793,9 @@ fn block_on_waits_for_readiness_on_its_own_thread() {
         let registration = runtime.register(source.clone()).unwrap();
 
         poll_fn(|cx| {
-            let mut byte = [MaybeUninit::<u8>::uninit(); 1];
+            let mut byte = [0];
 
-            registration.poll_io(cx, Interest::Readable, || {
-                SockRef::from(&source).recv(&mut byte)
-            })
+            registration.poll_io(cx, Interest::Readable, || (&*source).read(&mut byte))
         })
         .await
     });
