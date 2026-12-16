@@ -213,7 +213,7 @@ private mode and held flock. Compiler children receive that descriptor before
 any Cargo invocation; the Xcode metadata-only verifier does not reuse it.
 
 The local builder materializes the actual iOS config's
-28 `.srs` files and three license/notice texts into the generated
+`.srs` files and three license/notice texts into the generated
 `gen/apple/assets/_up_` tree before the App link context is frozen. Unknown
 stages or differing retained bytes are preserved and refused. The context binds
 source bytes/modes; the final IPA predicate requires the same complete resource

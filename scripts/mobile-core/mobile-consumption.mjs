@@ -252,7 +252,7 @@ export function appleResourceInputs() {
   const data = join(ROOT, 'resources/data');
   demand(lstatSync(data).isDirectory(), 'real geo resource directory required');
   const geo = readdirSync(data).sort();
-  demand(geo.length === 28 && geo.every(name => name.endsWith('.srs')), 'complete 28 geo resource inventory required');
+  demand(geo.length > 0 && geo.every(name => name.endsWith('.srs')), 'geo resource inventory required');
   const sources = [...geo.map(name => 'resources/data/' + name), 'THIRD-PARTY-LICENSES.md', 'NOTICE', 'LICENSE'];
   return Object.fromEntries(sources.map(source => {
     const path = join(ROOT, source);

@@ -406,7 +406,8 @@ function fakeAppSo({ sections, cls, machine } = {}) {
   });
 }
 
-const SRS_COUNT = 28;
+const SRS_COUNT = Number(/const EXPECTED_SRS_COUNT: usize = (\d+);/.exec(
+  readFileSync(new URL('../src-tauri/build.rs', import.meta.url), 'utf8'))[1]);
 
 /** 「什么都对」的合成 APK。用 `patch` 做定点变异；`abi` 决定原生库铺在哪、造成什么架构。 */
 function goodApk(patch = {}, abi = DEFAULT_ABI) {
