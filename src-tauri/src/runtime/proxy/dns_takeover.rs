@@ -1075,6 +1075,7 @@ impl ProxyRuntime {
                 Err("Linux DNS restoration marker remains".into())
             };
         }
+        let only_unavailable;
         let (owner, retired) = {
             let mut controller = self
                 .dns_controller
@@ -1082,12 +1083,14 @@ impl ProxyRuntime {
                 .map_err(|error| format!("DNS controller poisoned: {error}"))?;
             let owner = controller.exact_marker_operation_id();
             controller.restore_dns();
+            only_unavailable = controller.only_unavailable_pending();
             (owner, !controller.has_marker())
         };
         if let Some(owner) = owner {
             self.record_runtime_dns_restore_result(&owner, retired);
         }
-        if !retired {
+        // 网络服务当前不可用时记录已保留，等它恢复可用再处理，不为此挡住停止或退出。
+        if !retired && !only_unavailable {
             return Err("DNS restoration or marker retirement unconfirmed".into());
         }
         Ok(())

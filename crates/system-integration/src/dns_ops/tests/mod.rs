@@ -17,6 +17,7 @@ struct MockDnsOps {
     foreign_after_apply: Option<String>,
     /// 接管后改名（`Some`）或被删除（`None`）的服务；稳定 ID 取接管时的服务名。
     changed_services: BTreeMap<String, Option<String>>,
+    unmanageable_services: Vec<String>,
     /// 仅对**该 target** 生效的「瞬时失败」计数器：每次对它的 `apply_dns` 调用消耗 1，耗尽后
     /// 转正常（成功）。与 `apply_fail_targets` 的**永久**失败区分——用于验证重试：先失败 N 次
     /// 再成功，且不误伤同一轮里的其它 target（同构 `proxy_ops.rs` `FlakyRunner` 设计）。
@@ -42,6 +43,7 @@ impl Default for MockDnsOps {
             suppress_apply: false,
             foreign_after_apply: None,
             changed_services: BTreeMap::new(),
+            unmanageable_services: Vec::new(),
             transient_fail_target: None,
             transient_fail_count: RefCell::new(0),
             transient_fail_msg: String::new(),
@@ -131,6 +133,9 @@ impl SystemDnsOps for MockDnsOps {
         &self,
         id: &str,
     ) -> Result<Option<String>, crate::error::SystemIntegrationError> {
+        if self.unmanageable_services.iter().any(|name| name == id) {
+            return Err(SystemIntegrationError::NetworkServiceUnavailable(id.into()));
+        }
         Ok(self
             .changed_services
             .get(id)
@@ -961,6 +966,13 @@ fn invisible_service_remains_owned_until_restore_succeeds() {
     c.ops.apply_fail_targets = vec!["A".into()];
     assert_eq!(c.restore_dns_inner(), None);
     assert!(c.marker.read().unwrap().original.contains_key("A"));
+    assert!(c.only_unavailable_pending());
+    c.ops.targets = vec!["A".into(), "B".into()];
+    assert_eq!(c.restore_dns_inner(), None);
+    assert!(
+        !c.only_unavailable_pending(),
+        "a listed service failed to write"
+    );
     c.ops.apply_fail_targets.clear();
     assert_eq!(c.restore_dns_inner(), Some(false));
     assert!(!c.has_marker());
@@ -1335,8 +1347,22 @@ fn live_dns_restore_follows_renamed_services_and_drops_removed_ones() {
     );
     c.ops.changed_services =
         BTreeMap::from([("A".into(), Some("A renamed".into())), ("B".into(), None)]);
+    // 切到另一个网络位置：同名的是别的服务，不能动它，也不能丢掉记录。
+    c.ops.unmanageable_services = vec!["A".into()];
+    let controlled = c
+        .ops
+        .dns_state
+        .borrow_mut()
+        .insert("A".into(), vec!["9.9.9.9".into()])
+        .unwrap();
+    c.restore_dns();
+    assert!(c.has_marker() && c.only_unavailable_pending());
+    let error = c.prepare_effect(true).unwrap_err().to_string();
+    assert!(error.contains("「A」"), "{error}");
+    assert_eq!(c.ops.dns_state.borrow()["A"], ["9.9.9.9"]);
+
+    c.ops.unmanageable_services.clear();
     c.ops.read_fail_targets = vec!["A".into(), "B".into()];
-    let controlled = c.ops.dns_state.borrow_mut().remove("A").unwrap();
     c.ops
         .dns_state
         .borrow_mut()

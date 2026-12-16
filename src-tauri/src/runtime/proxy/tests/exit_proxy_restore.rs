@@ -1,7 +1,8 @@
 use super::*;
 use polaris_system_integration::exec::{Command, CommandOutput, CommandRunner};
 use polaris_system_integration::proxy::{
-    ProxyMarker, ProxyMarkerPhase, ProxyMarkerRead, StdMarkerFs, WindowsProxyRegistrySnapshot,
+    MacProxyServiceSnapshot, MacProxyTouchedSnapshot, ProxyMarker, ProxyMarkerPhase,
+    ProxyMarkerRead, ProxyOriginalSettings, StdMarkerFs, WindowsProxyRegistrySnapshot,
     WindowsRegistryDwordValue, WindowsRegistryStringValue,
 };
 use polaris_system_integration::proxy_ops::{
@@ -155,6 +156,58 @@ async fn exit_proxy_restore_failure_retains_marker_and_retry_restores_before_suc
         2,
         "no marker is a confirmed no-op"
     );
+}
+
+/// Wi-Fi 已停用但仍指向 Polaris，`networksetup` 只列出以太网。
+struct DisabledWifi;
+
+impl CommandRunner for DisabledWifi {
+    fn run(&self, command: &Command, _timeout: Duration) -> Result<CommandOutput, String> {
+        let stdout = match command.args[0].as_str() {
+            "-listnetworkserviceorder" => "(1) Ethernet\n(Hardware Port: Ethernet, Device: en4)\n",
+            "-getwebproxy" => "Enabled: Yes\nServer: 127.0.0.1\nPort: 7890",
+            sub if sub.starts_with("-get") => "Enabled: No",
+            other => return Err(format!("unexpected write: {other}")),
+        };
+        Ok(CommandOutput {
+            stdout: stdout.into(),
+            stderr: String::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn exit_is_allowed_while_a_disabled_network_service_still_holds_the_proxy() {
+    let dir = fresh_test_dir();
+    let path = dir
+        .join(polaris_system_integration::PROXY_MARKER_FILENAME)
+        .to_string_lossy()
+        .into_owned();
+    let marker = ProxyMarker::new(StdMarkerFs, path.clone());
+    let original = ProxyOriginalSettings {
+        mac_services: vec![MacProxyServiceSnapshot {
+            service_id: "wifi-id".into(),
+            service_name: "Wi-Fi".into(),
+            service_enabled: true,
+            touched: Some(MacProxyTouchedSnapshot::default()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    marker.begin_legacy_if_absent("127.0.0.1:7890", Some(&original), None);
+    let before = marker.read_checked();
+    assert!(matches!(before, ProxyMarkerRead::Legacy(_)));
+    let rt = Arc::new(ProxyRuntime::new(
+        Arc::new(ConfigManager::new(dir.clone())),
+        Arc::new(HelperRuntime::never_installed_for_tests(dir.clone())),
+        Arc::new(MeshRuntime::new(dir.clone())),
+        Box::new(SystemProxyController::new(
+            SystemProxyOpsImpl::with_platform(DisabledWifi, Platform::Mac),
+            ProxyMarker::new(StdMarkerFs, path),
+        )),
+    ));
+    rt.shutdown_for_exit().await.unwrap();
+    assert_eq!(marker.read_checked(), before);
 }
 
 #[tokio::test]

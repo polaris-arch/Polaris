@@ -667,15 +667,19 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
     /// **维度7 #8：marker 崩溃恢复**。
     /// 启动时调用：读 marker，若存在（上次崩溃/强杀残留）→ 清除残留代理（防死端口断网）→ 清 marker。
     /// 返回 `Ok(Some(marker))` 表示恢复成功，`Ok(None)` 表示无残留；恢复失败显式返回错误并保留 marker。
+    /// 只剩当前不可用的 macOS 网络服务时也返回 `Ok(None)`：marker 仍保留，但不为此挡住退出。
     ///
     /// Polaris 启动恢复路径（marker 残留 → disableProxy 清理）。本方法是 #8 的可测入口。
     pub fn recover_from_marker(
         &mut self,
     ) -> Result<Option<ProxyMarkerData>, SystemIntegrationError> {
         let mut restored_os = false;
-        self.reconcile_marker(&mut restored_os).map_err(|error| {
-            log::warn!("启动恢复系统代理失败，保留 marker 供后续重试：{error}");
-            error
+        self.reconcile_marker(&mut restored_os).or_else(|error| {
+            log::warn!("恢复系统代理失败，保留 marker 供后续重试：{error}");
+            match error {
+                SystemIntegrationError::NetworkServiceUnavailable(_) => Ok(None),
+                error => Err(error),
+            }
         })
     }
 
@@ -988,10 +992,9 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             let listed =
                 |now: &crate::proxy::MacProxyServiceSnapshot| now.service_id == service.service_id;
             if !live.mac_services.iter().any(listed) && self.ops.mac_service_holds_proxy(service)? {
-                return Err(SystemIntegrationError::proxy(format!(
-                    "macOS 网络服务 {} 仍有 Polaris 代理配置，当前无法管理",
-                    service.service_name
-                )));
+                return Err(SystemIntegrationError::NetworkServiceUnavailable(
+                    service.service_name.clone(),
+                ));
             }
         }
         self.advance_current_phase(

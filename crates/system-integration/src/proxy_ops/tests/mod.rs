@@ -4391,7 +4391,11 @@ fn mac_scoped_legacy_restore_continues_after_another_service_fails() {
         ));
         let mut controller = SystemProxyController::new(ops_for(Platform::Mac, runner), marker);
 
-        assert!(controller.recover_from_marker().is_err());
+        // 写入失败要报错；服务只是不可管理时保留记录，不挡退出。
+        assert_eq!(
+            controller.recover_from_marker().is_err(),
+            failing_arg.is_some()
+        );
         assert!(controller.has_marker());
         assert!(controller
             .ops
@@ -5697,7 +5701,10 @@ fn mac_restore_follows_added_and_removed_services() {
     let mut ops = exact_ops(exact_mac_snapshot(vec![ours_a]));
     ops.unmanageable_service_holds_proxy = true;
     let mut controller = SystemProxyController::new(ops, marker);
-    assert!(controller.disable().is_err());
+    controller.recover_from_marker().unwrap();
+    assert!(controller.has_marker());
+    let error = controller.enable(&req()).unwrap_err();
+    assert!(error.to_string().contains("service-b"));
     let mut live = controller.ops.transaction_status.take().unwrap();
     assert_eq!(live.mac_services, original.mac_services[..1]);
     live.mac_services.push(ours_b);

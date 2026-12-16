@@ -1233,6 +1233,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
 
         let mut restored = false;
         let mut failure = None;
+        let mut unavailable = None;
         for snapshot in scope {
             let mut service = match read_service(snapshot) {
                 Ok(Some(service)) => service,
@@ -1272,10 +1273,8 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 match &cli_services {
                     Ok(services) if *manageable && services.contains(name) => {}
                     Ok(_) => {
-                        failure.get_or_insert_with(|| {
-                            SystemIntegrationError::proxy(format!(
-                                "macOS 网络服务 {name} 仍有 Polaris 代理配置，当前无法管理"
-                            ))
+                        unavailable.get_or_insert_with(|| {
+                            SystemIntegrationError::NetworkServiceUnavailable(name.clone())
                         });
                         break;
                     }
@@ -1293,10 +1292,10 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 }
             }
         }
-        if let Some(error) = failure {
-            return Err(error);
+        match failure.or(unavailable) {
+            Some(error) => Err(error),
+            None => Ok(Some(restored)),
         }
-        Ok(Some(restored))
     }
 
     fn mac_service_holds_proxy(

@@ -143,7 +143,8 @@ pub trait SystemDnsOps {
     fn service_ids(&self) -> BTreeMap<String, String> {
         BTreeMap::new()
     }
-    /// 按稳定 ID 查当前服务名；`None` = 服务已从系统删除。
+    /// 按稳定 ID 查当前服务名；`None` = 服务已从系统删除。已停用或属于其他网络位置 →
+    /// [`SystemIntegrationError::NetworkServiceUnavailable`]。
     fn service_name(
         &self,
         _id: &str,
@@ -344,9 +345,15 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
 
     #[cfg(target_os = "macos")]
     fn service_name(&self, id: &str) -> Result<Option<String>, SystemIntegrationError> {
-        crate::macos_proxy::read_legacy_service(id, false)
-            .map(|service| service.map(|service| service.name))
-            .map_err(SystemIntegrationError::dns)
+        match crate::macos_proxy::read_legacy_service(id, false)
+            .map_err(SystemIntegrationError::dns)?
+        {
+            // 其他网络位置常有同名服务，不能按名字去改。
+            Some(service) if !service.manageable => Err(
+                SystemIntegrationError::NetworkServiceUnavailable(service.name),
+            ),
+            service => Ok(service.map(|service| service.name)),
+        }
     }
 
     // mac 各网络服务是独立的 networksetup 进程、互不依赖：并行执行，免得每个服务逐个等。
@@ -605,6 +612,8 @@ pub struct SystemDnsController<Ops: SystemDnsOps, Fs: MarkerFs> {
     displaced_resolvers: Vec<String>,
     /// 接管前生效的 LAN DNS（包括 DHCP）；不能混入用于恢复静态设置的 marker.original。
     original_lan_resolver: Option<String>,
+    /// 最近一次恢复只剩当前不可用的网络服务（停用、切到其他网络位置、旧记录里已不存在）。
+    only_unavailable_pending: bool,
 }
 
 impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
@@ -617,6 +626,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             sleeper: std::thread::sleep,
             displaced_resolvers: Vec::new(),
             original_lan_resolver: None,
+            only_unavailable_pending: false,
         }
     }
 
@@ -659,6 +669,31 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     #[must_use]
     pub fn displaced_resolvers(&self) -> &[String] {
         &self.displaced_resolvers
+    }
+
+    /// 记录仍保留，但只因网络服务当前不可用：不必为此挡住停止或退出。
+    #[must_use]
+    pub fn only_unavailable_pending(&self) -> bool {
+        self.only_unavailable_pending
+    }
+
+    /// `names` 里当前不可管理的服务。没有稳定 ID 的旧记录按服务名核对。
+    fn unavailable_services<'a>(
+        &self,
+        names: impl Iterator<Item = &'a String>,
+        service_ids: &BTreeMap<String, String>,
+    ) -> Vec<String> {
+        let listed = self.ops.list_targets();
+        names
+            .filter(|name| match service_ids.get(*name) {
+                Some(id) => matches!(
+                    self.ops.service_name(id),
+                    Err(SystemIntegrationError::NetworkServiceUnavailable(_))
+                ),
+                None => listed.as_ref().is_ok_and(|listed| !listed.contains(name)),
+            })
+            .cloned()
+            .collect()
     }
 
     /// DHCP is an observed empty list; read failure cannot authorize takeover.
@@ -708,7 +743,22 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             targets.sort();
             targets.dedup();
         }
-        let before = self.snapshot_current(&targets)?;
+        let before = self.snapshot_current(&targets);
+        if let (Some(raw), Some(marker)) = (&marker_raw, &marker) {
+            // 上次没恢复完的记录：点名挡住接管的服务，用户才知道要重新启用哪一个。
+            let settled =
+                dns_effect_marker(raw, marker)?.is_none_or(|effect| effect.phase == "owned");
+            if before.is_err() || !settled {
+                let unavailable =
+                    self.unavailable_services(marker.original.keys(), &marker.service_ids);
+                if !unavailable.is_empty() {
+                    return Err(SystemIntegrationError::NetworkServiceUnavailable(
+                        unavailable.join("、"),
+                    ));
+                }
+            }
+        }
+        let before = before?;
         if let (Some(raw), Some(marker)) = (&marker_raw, &marker) {
             if let Some(effect) = dns_effect_marker(raw, marker)? {
                 for (name, target) in &effect.target {
@@ -1204,6 +1254,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     }
 
     fn restore_dns_inner(&mut self) -> Option<bool> {
+        self.only_unavailable_pending = false;
         let Ok((mut raw, marker)) = self.marker.read_raw_checked() else {
             return None;
         };
@@ -1214,13 +1265,13 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             },
             _ => None,
         };
-        // 先认稳定 ID：改名的按新名字恢复，已删除的不再需要恢复，查不到的仍按原名重试。
-        let live_names: BTreeMap<String, Option<String>> = marker
+        // 先认稳定 ID：改名的按新名字恢复，已删除的不再需要恢复，查不到的保留到下次重试。
+        let live_names: BTreeMap<String, Result<Option<String>, SystemIntegrationError>> = marker
             .iter()
             .flat_map(|marker| &marker.service_ids)
-            .filter_map(|(name, id)| Some((name.clone(), self.ops.service_name(id).ok()?)))
+            .map(|(name, id)| (name.clone(), self.ops.service_name(id)))
             .collect();
-        let removed = |name: &str| live_names.get(name).is_some_and(Option::is_none);
+        let removed = |name: &str| matches!(live_names.get(name), Some(Ok(None)));
         // A completed takeover can release services independently. Old restoring
         // records may have come from an interrupted apply, so keep their old checks.
         let release_scope = if let Some((marker, effect)) = marker
@@ -1239,9 +1290,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             remaining.retain(|name, ips| {
                 !removed(name)
                     && self
-                        .ops
-                        .read_dns(live_name(&live_names, name))
-                        .map_or(true, |current| {
+                        .read_live_dns(&live_names, name)
+                        .map_or(true, |(_, current)| {
                             &current != ips && current == effect.target[name]
                         })
             });
@@ -1269,7 +1319,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         if let Some(effect) = effect.as_ref().filter(|_| release_scope.is_none()) {
             // A foreign value in an unsettled transaction still blocks restoration.
             for (name, ips) in original.iter().filter(|(name, _)| !removed(name)) {
-                if let Ok(current) = self.ops.read_dns(live_name(&live_names, name)) {
+                if let Ok((_, current)) = self.read_live_dns(&live_names, name) {
                     if Some(&current) != effect.before.get(name)
                         && Some(&current) != effect.target.get(name)
                         && &current != ips
@@ -1312,8 +1362,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             if removed(target) {
                 continue;
             }
-            let live = live_name(&live_names, target);
-            let Ok(current) = self.ops.read_dns(live) else {
+            let Ok((live, current)) = self.read_live_dns(&live_names, target) else {
                 pending.insert(target.clone(), ips.clone());
                 continue;
             };
@@ -1368,6 +1417,15 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             }
         }
         if !pending.is_empty() {
+            if let Some(marker) = &marker {
+                let unavailable = self.unavailable_services(pending.keys(), &marker.service_ids);
+                self.only_unavailable_pending = unavailable.len() == pending.len();
+                if self.only_unavailable_pending {
+                    let error =
+                        SystemIntegrationError::NetworkServiceUnavailable(unavailable.join("、"));
+                    log::warn!("系统 DNS 未全部恢复，记录已保留：{error}");
+                }
+            }
             // 旧记录只重试未结清的服务，不能凭再次出现的相同地址取回已交还的权限。
             if effect.is_none() && scope_reduced {
                 if let Some(mut marker) = marker {
@@ -1389,6 +1447,20 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         self.displaced_resolvers.clear();
         self.original_lan_resolver = None;
         Some(changed)
+    }
+
+    /// 读记录里的服务当前的名字和 DNS；没有 ID 的按原名读。
+    fn read_live_dns<'a>(
+        &self,
+        names: &'a BTreeMap<String, Result<Option<String>, SystemIntegrationError>>,
+        recorded: &'a str,
+    ) -> Result<(&'a str, Vec<String>), SystemIntegrationError> {
+        let live = match names.get(recorded) {
+            Some(name) => name.as_ref().map_err(Clone::clone)?.as_deref(),
+            None => None,
+        }
+        .unwrap_or(recorded);
+        Ok((live, self.ops.read_dns(live)?))
     }
 
     fn persist_dns_release_scope(
@@ -1718,14 +1790,6 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     pub fn has_marker(&self) -> bool {
         self.original.is_some() || self.marker.exists()
     }
-}
-
-/// 记录里的服务名对应的当前服务名；没有可用 ID 时沿用原名。
-fn live_name<'a>(names: &'a BTreeMap<String, Option<String>>, recorded: &'a str) -> &'a str {
-    names
-        .get(recorded)
-        .and_then(Option::as_deref)
-        .unwrap_or(recorded)
 }
 
 fn now_ms() -> u64 {
