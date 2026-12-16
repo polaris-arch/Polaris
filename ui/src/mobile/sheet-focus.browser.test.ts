@@ -192,6 +192,7 @@ const root=createRoot(document.getElementById('root'));
 if(location.search.includes('native-tabs')){
  document.documentElement.dataset.mobileOs=location.search.includes('android-theme')?'android':'ios';
  document.documentElement.dataset.theme=location.search.includes('android-theme')?'light':'dark';
+ window.__polarisIosPresentsCards=location.search.includes('native-card');
  let sequence=0;
  let failures=0;
  let heldReply;
@@ -230,7 +231,7 @@ if(location.search.includes('native-tabs')){
    holdNextBackdrop=false;
    return new Promise(resolve=>{heldReply=()=>{heldReply=undefined;resolve({success:true,data:{managed:true}});};});
   }
-  return Promise.resolve({success:true,data:{managed:!location.search.includes('unsupported'),presentsCards:location.search.includes('native-card')}});
+  return Promise.resolve({success:true,data:{managed:!location.search.includes('unsupported')}});
  }};
  if(location.search.includes('ime-reveal-test')) window.__installVisibleViewport=()=>installMobileVisibleViewport(window,document.documentElement);
  if(location.search.includes('pane-layout')) window.__installPaneLayout=
@@ -2252,6 +2253,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(form.backdrop).toBeUndefined();
       // The page stays as it was until UIKit holds its picture.
       expect(await opacity()).toBe('0');
+      expect(await page.locator('.m-form-scrim').first().evaluate(scrim => getComputedStyle(scrim, '::before').display)).toBe('none');
       await page.evaluate(() => window.__polarisIosCard!.layout({ width: 500, height: 400, bottom: 0 }));
       expect(await opacity()).toBe('1');
       const panel = page.locator('.m-form-panel').first();

@@ -6,7 +6,7 @@ import { subscribeLayers, topDismissableKey } from './back-stack';
 import { DESTINATIONS, type DestinationId } from './destinations';
 import { avoidReserved, intersectsReserved } from './ios-layout';
 import { isIosInnerFlatPortrait } from './ios-inner-portrait';
-import { installIosNativeCard } from './ios-native-card';
+import { installIosNativeCard, subscribeIosCards } from './ios-native-card';
 
 const INTENT = 'polaris:ios-tab-navigation-intent';
 const UNAVAILABLE = 'polaris:ios-tab-navigation-unavailable';
@@ -474,7 +474,7 @@ export function useIosTabNavigation(
   const [owner, setOwner] = useState<'web' | 'native' | 'unavailable'>('web');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetBackdrop, setSheetBackdrop] = useState<IosSheetBackdrop>();
-  const [presentsCards, setPresentsCards] = useState(false);
+  const presentsCards = useSyncExternalStore(subscribeIosCards, () => window.__polarisIosPresentsCards === true, () => false);
   const [card, setCard] = useState<IosCard>();
   const pageAction = useIosPageAction(locked, owner === 'native', presentsCards, selected, setDialogOpen, setSheetBackdrop, setCard);
   const navigationVisible = visible;
@@ -559,7 +559,6 @@ export function useIosTabNavigation(
         if (!canPublish()) return;
         if (result.managed) {
           acceptsIntent.current = request.visible;
-          setPresentsCards(result.presentsCards === true);
           setOwner('native');
         } else {
           giveBackToWeb();

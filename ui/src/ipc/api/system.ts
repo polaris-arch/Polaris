@@ -321,7 +321,7 @@ export const appApi = {
     pageAction?: IosPageAction | null;
     sheetBackdrop?: IosSheetBackdrop | null;
     card?: IosCard;
-  }): Promise<{ managed: boolean; presentsCards?: boolean }> {
+  }): Promise<{ managed: boolean }> {
     return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop, card });
   },
 

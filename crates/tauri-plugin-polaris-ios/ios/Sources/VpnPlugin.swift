@@ -363,7 +363,7 @@ final class VpnPlugin: Plugin {
                 }
                 let managed = self.applyTabNavigation(snapshot, to: webview)
                 observer.refresh()
-                invoke.resolve(["managed": managed, "presentsCards": self.systemTabNavigation?.presentsCards == true])
+                invoke.resolve(["managed": managed])
             }
         }
     }

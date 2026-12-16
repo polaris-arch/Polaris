@@ -4,12 +4,19 @@ interface CardArea { width: number; height: number; bottom: number }
 
 declare global {
   interface Window {
+    /** Set by UIKit, with a polaris:ios-cards event, on a device with a hinge. */
+    __polarisIosPresentsCards?: boolean;
     __polarisIosCard?: {
       layout(area: CardArea): Promise<void>;
       settle(): Promise<void>;
       perform(action: { kind: 'close' | 'cancel' | 'submit' }): void;
     };
   }
+}
+
+export function subscribeIosCards(update: () => void): () => void {
+  window.addEventListener('polaris:ios-cards', update);
+  return () => window.removeEventListener('polaris:ios-cards', update);
 }
 
 const DIALOG = '[role="dialog"], dialog';

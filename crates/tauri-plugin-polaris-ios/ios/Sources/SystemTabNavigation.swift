@@ -268,8 +268,6 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private var pageActionID: String?
     private var pageBarItems: [UIBarButtonItem] = []
     private var bottomPageCommand: TabNavigationSnapshot.PageAction.Item?
-    /// Only a foldable reports a hinge. Other phones keep their Web sheets.
-    private(set) var presentsCards = false
     private var wantedCard: TabNavigationSnapshot.Card?
     private var card: SheetCardController?
     private var cardMoving = false
@@ -347,8 +345,13 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         }
         controller.delegate = self
         if #available(iOS 27.1, *) {
+            // Only a foldable reports a hinge. Other phones keep their Web sheets.
             tabView.addInteraction(UIHingeInteraction { [weak self] _, update in
-                self?.presentsCards = update.hinge != nil
+                guard let self else { return }
+                self.webview?.callAsyncJavaScript(
+                    "if (window.__polarisIosViewport?.documentId === documentId) { window.__polarisIosPresentsCards = presents; window.dispatchEvent(new Event('polaris:ios-cards')); }",
+                    arguments: ["documentId": self.documentId, "presents": update.hinge != nil], in: nil, in: .page, completionHandler: { _ in }
+                )
             })
         }
     }

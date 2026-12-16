@@ -1797,12 +1797,13 @@
 :root[data-ios-card] :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel) {
   position:fixed !important; inset:0 auto auto 0 !important; margin:0 !important;
   width:var(--ios-card-width, min(100%, 560px)) !important; max-width:none !important;
-  height:auto !important; min-height:0 !important; max-height:var(--ios-card-height, 100%) !important;
+  height:auto !important; min-height:0 !important; max-height:var(--ios-card-height, calc(100% - 96px)) !important;
   padding-block:4px 0 !important;
   border:0 !important; border-radius:0 !important; outline:0 !important; box-shadow:0 0 0 100vmax var(--m-sheet-surface) !important;
   transform:none !important; clip-path:none !important; animation:none !important;
 }
-:root[data-ios-card] [data-full-window-scrim]:is(::before, ::after),
+:root[data-ios-card] [data-full-window-scrim]::before,
+:root[data-ios-card] [data-full-window-scrim]::after,
 :root[data-ios-card] :is(.m-sheet-title, .m-sheet-close, .m-form-foot, .mn-sheet-grip, .mr-sheet-grip, .mc-sheet-grip, .m-form-grip),
 :root[data-ios-card] .m-sheet-heading:has(> .m-sheet-title:first-child) { display:none !important; }
 :root:is([data-ios-card='pending'], [data-ios-card='closing']) :is([role='dialog'], dialog):not([inert]) { opacity:0 !important; }

@@ -165,7 +165,8 @@ pub async fn mobile_set_tab_navigation(
                 "sheetBackdrop": sheet_backdrop,
                 "card": card,
             }))
-            .await,
+            .await
+            .map(|managed| json!({ "managed": managed })),
         );
     }
 

@@ -1479,12 +1479,18 @@ pub async fn set_privacy_shield(enabled: bool) -> Result<bool, String> {
     Ok(result.shielded)
 }
 
-pub async fn set_tab_navigation(payload: serde_json::Value) -> Result<serde_json::Value, String> {
+pub async fn set_tab_navigation(payload: serde_json::Value) -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    struct TabNavigationStatus {
+        managed: bool,
+    }
+
     let plugin = PLUGIN.get().ok_or("iOS plugin is not initialized")?;
-    plugin
+    let result: TabNavigationStatus = plugin
         .run_mobile_plugin_async("setTabNavigation", payload)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(result.managed)
 }
 
 pub async fn status() -> Result<TunnelStatus, String> {
