@@ -1,5 +1,4 @@
 // Formal mobile input declarations and exact native binding arguments.
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +9,7 @@ import { bindingPlans, canonical, decode as sourceDecode, gitEnvironment,
   pinned, readMobileSource, validateSourceBytes } from './source-admission.mjs';
 
 export const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
-export const SOURCE_ADMISSION = fileURLToPath(new URL('source-admission.mjs', import.meta.url));
+const SOURCE_ADMISSION = fileURLToPath(new URL('source-admission.mjs', import.meta.url));
 const CONTRACT_BYTES = 65536;
 export { canonical, gitEnvironment };
 
@@ -22,14 +21,6 @@ export const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 export const decode = (raw, maximum = CONTRACT_BYTES) => sourceDecode(raw, maximum);
 export const load = path => path === undefined ? readMobileSource() : validateSourceBytes(pinned(path, CONTRACT_BYTES).bytes);
 export const validate = value => { validateSourceBytes(canonical(value)); return value; };
-
-export function requireGitRoot(source) {
-  const actual = execFileSync('git', ['-C', source, 'rev-parse', '--show-toplevel'], {
-    env: gitEnvironment(), encoding: 'utf8', timeout: 10000, maxBuffer: CONTRACT_BYTES,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
-  require(realpathSync(actual) === realpathSync(source), 'Git worktree differs from actual source root');
-}
 
 async function checkSource(source, value, { run, prepare, generatorOutputs }) {
   // Keep all Git children inside the supervised runner's original owned group.

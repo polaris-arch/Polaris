@@ -139,8 +139,7 @@ async function buildReserved(env, runner, value, root) {
   const triple = targetFor(env.PLATFORM_NAME, env.ARCHS, env.CONFIGURATION), target = TARGETS.get(triple);
   const targetDir = privateDir(env.POLARIS_APP_RUST_TARGET);
   demand(statSync(targetDir).dev === statSync(root).dev, 'App Rust target must share the reserved filesystem');
-  const status = phase => appIdentity({ statusLog: join(root, 'source-status-' + phase + '-rust.json'), runner });
-  const identity = await status('before');
+  const identity = await appIdentity({ runner });
   const link = await links(env, privateDir(join(root, 'rust-link-check')), runner);
   demand(equal(link.App, identity), 'formal Rust source differs from frozen App input');
   const native = command => run(command, { env });
@@ -203,7 +202,7 @@ async function buildReserved(env, runner, value, root) {
   await stageFile(archive, stage);
   demand(equal(filePin(stage), pin), 'Rust static archive copy differs');
   renameSync(stage, dest);
-  demand(equal(filePin(dest), pin) && equal(await status('after'), identity), 'Rust link bytes/source changed');
+  demand(equal(filePin(dest), pin) && equal(await appIdentity({ runner }), identity), 'Rust link bytes/source changed');
   const tailnetDest = join(dirname(dest), TAILNET_POLICY + '.framework');
   noRedirect(tailnetDest);
   mkdirSync(tailnetDest, { recursive: true });
@@ -220,7 +219,7 @@ async function buildReserved(env, runner, value, root) {
   renameSync(tailnetBinary + '.formal-stage', tailnetBinary);
   renameSync(tailnetInfo + '.formal-stage', tailnetInfo);
   const framework = tailnetFrameworkPins(tailnetDest);
-  demand(equal(framework.binary, withPath(tailnetBinary, tailnetPin)) && equal(await status('tailnet-after'), identity),
+  demand(equal(framework.binary, withPath(tailnetBinary, tailnetPin)) && equal(await appIdentity({ runner }), identity),
     'Packet Tunnel Rust link bytes/source changed');
   const wirePin = { bytes: thin.length, sha256: sha(thin) };
   const receipt = { schema: 'polaris-formal-apple-rust-v1', App: identity, target: triple, xcode, sdk, sdkVersion, command,

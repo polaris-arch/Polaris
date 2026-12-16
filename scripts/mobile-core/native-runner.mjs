@@ -304,33 +304,19 @@ export function createNativeRunner({ env = process.env, signal, borrowedProgress
   const observeSignals = operation => signal ? operation(signal) : withNativeSignals(operation);
   async function runBounded(argv, {
     cwd, env: childEnv = env, stdoutLimit, stderrLimit, timeoutSeconds = TOOL_SECONDS,
-    cleanupSeconds = 2, downstreamCleanupSeconds, onStdout, onStderr, onStdoutOverflow, chunkBytes = 4096,
+    cleanupSeconds = 2, downstreamCleanupSeconds,
   } = {}) {
-    requireNative([stdoutLimit, stderrLimit].every(limit => Number.isSafeInteger(limit) && limit >= 0 &&
-      limit < Number.MAX_SAFE_INTEGER) && Number.isSafeInteger(chunkBytes) && chunkBytes > 0 && chunkBytes <= CHUNK_BYTES,
+    requireNative([stdoutLimit, stderrLimit].every(limit => Number.isSafeInteger(limit) && limit >= 0),
       'bounded native output limits required');
     const limits = { stdout: stdoutLimit, stderr: stderrLimit };
     const counts = { stdout: 0, stderr: 0 };
-    const handle = { stdout: onStdout, stderr: onStderr };
     const { failure, cleanupComplete } = await observeSignals(active => supervise(argv, {
       cwd, env: childEnv ?? env, timeoutSeconds, cleanupSeconds, downstreamCleanupSeconds,
     }, budget, {
       onChunk(stream, chunk, cleaning) {
         if (cleaning) return;
-        for (let at = 0; at < chunk.length;) {
-          const amount = Math.min(chunkBytes, limits[stream] - counts[stream] + 1, chunk.length - at);
-          const part = chunk.subarray(at, at + amount);
-          at += amount;
-          counts[stream] += amount;
-          if (counts[stream] > limits[stream]) {
-            if (stream === 'stdout') onStdoutOverflow?.(part);
-            return stream + '-budget';
-          }
-          const reason = handle[stream]?.(part);
-          requireNative(reason === undefined || (typeof reason === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(reason)),
-            'invalid bounded native refusal');
-          if (reason) return reason;
-        }
+        counts[stream] += chunk.length;
+        if (counts[stream] > limits[stream]) return stream + '-budget';
       },
     }, active));
     const reason = cleanupComplete ? failure?.reason ?? null : 'cleanup-incomplete';

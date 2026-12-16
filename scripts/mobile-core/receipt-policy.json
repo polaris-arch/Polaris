@@ -10,11 +10,6 @@
     "keyChars": 4096,
     "integerBits": 256
   },
-  "gitStatus": {
-    "stdoutBytes": 16384,
-    "stderrBytes": 1024,
-    "seconds": 10
-  },
   "appleScopes": {
     "device-only": [
       "device-arm64"

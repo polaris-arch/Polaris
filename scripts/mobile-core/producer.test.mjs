@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { bindCommand, canonical, declaredPlan, gitEnvironment, load, sha, toolEnvironment } from './fork-input.mjs';
-import { boundedModuleDownload, compilerFact, equivalentBinding, observeAppleToolchain, PRODUCER_FILES,
+import { compilerFact, equivalentBinding, moduleRows, observeAppleToolchain, PRODUCER_FILES,
   resolveAppleDeveloper } from './producer.mjs';
 import { install, recover } from './transaction.mjs';
 
@@ -152,31 +152,7 @@ test('compiler fact runs the bound symlink driver then refuses a changed physica
   }), /physical bytes changed/);
 });
 
-test('module collection admits exact split JSON and records curated bounded failure without raw data', async t => {
-  const root = temporary(t);
-  function runner(raw) {
-    const bytes = Buffer.from(raw);
-    return async (_argv, options) => {
-      let reason, stdoutBytesObserved = 0;
-      for (let offset = 0; offset < bytes.length && !reason; offset += 7) {
-        const chunk = bytes.subarray(offset, offset + 7);
-        stdoutBytesObserved += chunk.length;
-        reason = options.onStdout(chunk);
-      }
-      return { complete: !reason, reason, cleanupComplete: true, stdoutBytesObserved, stderrBytesObserved: 0 };
-    };
-  }
-  const valid = '{"Path":"module","Version":"v1.2.3","Sum":"h1:value","Dir":"/cache/path"}';
-  const observation = join(root, 'module.json');
-  const rows = await boundedModuleDownload(runner('\n' + valid + '\n'), [], { expectedCount: 1, observation });
-  assert.equal(rows[0].Dir, '/cache/path');
-  const refused = join(root, 'refused.json');
-  await assert.rejects(boundedModuleDownload(runner(valid + valid), [], { expectedCount: 1, observation: refused }),
-    /structure-or-item-budget/);
-  const raw = readFileSync(refused, 'utf8');
-  const report = JSON.parse(raw);
-  assert.equal(report.complete, false);
-  assert.equal(report.cleanupComplete, true);
-  assert.equal(report.rawOutputRetained, false);
-  assert.ok(!raw.includes('/cache/path'));
+test('module rows keep every object go prints one after another', () => {
+  const rows = [{ Path: 'example.org/a', Replace: { Dir: '/a } {' } }, { Path: 'example.org/b', Indirect: true }];
+  assert.deepEqual(moduleRows(rows.map(row => JSON.stringify(row, null, '\t') + '\n').join('')), rows);
 });

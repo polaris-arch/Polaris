@@ -1,31 +1,21 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { APPLE, ROOT, appleVersionRaw, canonical, demand, equal, filePin, inspectAar, inspectFramework, inspectionStage,
+import { APPLE, ROOT, appleVersionRaw, demand, equal, filePin, inspectAar, inspectFramework, inspectionStage,
   openComponentZip, parsePlist, readPinned, readReceipt, receiptDigest, receiptPolicy, verifyNativeInputs,
   within, AppleBuildInfoBatch } from './component-admission.mjs';
-import { decode, pinned, readMobileSource } from './source-admission.mjs';
+import { decode, readMobileSource } from './source-admission.mjs';
 
 const sha = raw => createHash('sha256').update(raw).digest('hex');
-const status = receiptPolicy.gitStatus;
-const MAX_STATUS_PATHS = 64, MAX_STATUS_PATH_BYTES = 512;
-const MAX_STATUS_HASH_BYTES = 1024 ** 2, MAX_STATUS_REPORT_BYTES = 65536;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 export const TAILNET_POLICY = 'PolarisTailnetPolicy';
 export const TAILNET_INSTALL_NAME = '@rpath/' + TAILNET_POLICY + '.framework/' + TAILNET_POLICY;
 export const TAILNET_BRIDGES = ['close', 'free_plan', 'open', 'plan', 'settle']
   .map(name => '_polaris_ios_tailnet_' + name);
-const displayPaths = new Set([
-  'Cargo.toml', 'Cargo.lock', '.gitignore', 'src-tauri/tauri.ios.conf.json',
-  'src-tauri/gen/apple/project.yml', 'src-tauri/gen/apple/polaris.xcodeproj/project.pbxproj',
-  'crates/tauri-plugin-polaris-ios/ios/Package.swift',
-  'crates/tauri-plugin-polaris-ios/ios/Package.resolved',
-]);
-
 function validFingerprint({ fingerprint, ...proof }) {
   return fingerprint === receiptDigest(proof);
 }
@@ -63,132 +53,18 @@ export async function verifyOriginal({
   return receipt;
 }
 
-export async function sourceStatusObservation({ root = ROOT, runBounded, env }) {
-  const started = performance.now();
-  const deadline = started + 1000 * status.seconds;
-  const chunks = [];
-  const append = chunk => { chunks.push(Buffer.from(chunk)); };
-  const result = await runBounded(['git', 'status', '--porcelain=v1', '-z', '--untracked-files=all'], {
-    cwd: root, env, timeoutSeconds: status.seconds, cleanupSeconds: 2,
-    stdoutLimit: status.stdoutBytes, stderrLimit: status.stderrBytes,
-    onStdout: append, onStdoutOverflow: append,
-  });
-  const raw = Buffer.concat(chunks).subarray(0, status.stdoutBytes + 1);
-  const statusReason = {
-    'exit-or-live-group': 'git-exit-or-live-group',
-    'collection-error': 'collector-error',
-    'cleanup-incomplete': 'cleanup-error',
-  }[result.reason] ?? result.reason ?? (result.complete ? null : 'collector-error');
-  let reason = statusReason, cursor = 0, hashBytes = 0;
-  const paths = [];
-  const reject = code => { reason ??= code; };
-  const ended = () => performance.now() >= deadline;
-  const next = () => {
-    const end = raw.indexOf(0, cursor);
-    if (end < 0) return null;
-    const entry = raw.subarray(cursor, end);
-    cursor = end + 1;
-    return entry;
-  };
-  while (cursor < raw.length && paths.length < MAX_STATUS_PATHS) {
-    if (ended()) { reject('deadline'); break; }
-    const entry = next();
-    if (!entry) { reject('partial-status'); break; }
-    const statusText = entry.subarray(0, 2).toString('latin1');
-    if (entry.length < 4 || entry[2] !== 32 || !/^[ MADRCU?!T]{2}$/.test(statusText)) {
-      reject('invalid-status');
-      break;
-    }
-    const names = [['current', entry.subarray(3)]];
-    if (/[RC]/.test(statusText)) {
-      const former = next();
-      if (!former) { reject('missing-rename-origin'); break; }
-      names.push(['rename-origin', former]);
-    }
-    for (const [role, encoded] of names) {
-      if (paths.length >= MAX_STATUS_PATHS || encoded.length > MAX_STATUS_PATH_BYTES) {
-        reject('path-budget');
-        break;
-      }
-      const row = { status: statusText, role, pathBytes: encoded.length,
-        pathSha256: sha(encoded), path: null, type: null, sha256: null };
-      paths.push(row);
-      try {
-        const name = utf8.decode(encoded);
-        if (!name || isAbsolute(name) || name.split(sep).includes('..')) { reject('invalid-path'); continue; }
-        row.path = displayPaths.has(name) ? name : null;
-        const path = join(root, name), info = lstatSync(path);
-        Object.assign(row, { bytes: info.size, mode: info.mode & 0o7777,
-          type: info.isSymbolicLink() ? 'symlink' : info.isFile() ? 'file' : info.isDirectory() ? 'directory' : 'other' });
-        if (row.type !== 'file') continue;
-        if (ended() || info.size > MAX_STATUS_HASH_BYTES - hashBytes) { reject('hash-budget-or-deadline'); continue; }
-        if (!within(root, realpathSync(path))) { reject('redirected-path'); continue; }
-        const { pin } = pinned(path, MAX_STATUS_HASH_BYTES - hashBytes, false, { allowEmpty: true });
-        hashBytes += pin.bytes;
-        if (ended()) { reject('deadline'); continue; }
-        if (info.size !== pin.bytes) { reject('incomplete-or-changed-file'); continue; }
-        row.sha256 = pin.sha256;
-      } catch (error) {
-        if (error.code === 'ENOENT') {
-          row.type = 'absent';
-          if (!statusText.includes('D')) reject('metadata-missing');
-        } else {
-          reject('metadata-error');
-        }
-      }
-    }
-  }
-  if (cursor < raw.length) reject('path-budget');
-  return {
-    schema: 'polaris-app-source-status-observation-v1', complete: reason === null, reason,
-    statusComplete: result.complete, clean: !raw.length && result.complete, paths,
-    observedStdoutBytes: raw.length, observedStderrBytes: result.stderrBytesObserved,
-    observedStatusPrefixSha256: sha(raw), hashBytesRead: hashBytes,
-    rawStatusRetained: false, fileContentsExported: false, processRSS: null,
-    scope: 'derived bounded metadata; exact reviewed names only; no raw stdout/stderr/diff/file bodies',
-    limits: { stdoutBytes: status.stdoutBytes, stderrBytes: status.stderrBytes,
-      paths: MAX_STATUS_PATHS, pathBytes: MAX_STATUS_PATH_BYTES,
-      hashBytes: MAX_STATUS_HASH_BYTES, reportBytes: MAX_STATUS_REPORT_BYTES, seconds: status.seconds,
-      pipeOverflowSentinelBytes: 1, hashOverflowSentinelBytes: 1, terminationGraceSeconds: 2 },
-  };
-}
-
 async function nativeRunner(runner) {
   if (runner) return runner;
   const { createNativeRunner } = await import('./native-runner.mjs');
   return createNativeRunner();
 }
 
-export async function appIdentity({ statusLog, runner, run, runBounded } = {}) {
-  const { gitEnvironment, requireGitRoot } = await import('./fork-input.mjs');
-  if (!runBounded) ({ runBounded } = await nativeRunner(runner));
+export async function appIdentity({ runner, run } = {}) {
+  const { gitEnvironment } = await import('./fork-input.mjs');
   if (!run) ({ run } = await nativeRunner(runner));
   const env = gitEnvironment();
-  let observation;
-  try {
-    requireGitRoot(ROOT);
-    observation = await sourceStatusObservation({ runBounded, env });
-  } catch {
-    observation = { schema: 'polaris-app-source-status-observation-v1', complete: false,
-      clean: false, statusComplete: false, paths: [], reason: 'collector-error', rawStatusRetained: false,
-      fileContentsExported: false, processRSS: null,
-      scope: 'incomplete derived metadata; no raw error text or original source export' };
-  }
-  if (statusLog !== undefined) {
-    let raw = canonical(observation, { ascii: true });
-    if (raw.length > MAX_STATUS_REPORT_BYTES) {
-      Object.assign(observation, { complete: false, reason: 'report-budget', omittedPathCount: observation.paths.length, paths: [] });
-      raw = canonical(observation, { ascii: true });
-    }
-    demand(raw.length <= MAX_STATUS_REPORT_BYTES, 'source status observation exceeds fixed report budget');
-    try { writeFileSync(statusLog, raw, { flag: 'wx', mode: 0o600 }); }
-    catch { throw new Error('incomplete source status observation could not be written'); }
-  }
-  // Paths outside displayPaths stay redacted; their sha256 still names the file for anyone holding the checkout.
-  demand(observation.complete && observation.clean, 'App consumer source is not frozen; observationComplete=' +
-    observation.complete + '; observedPaths=' + observation.paths.length + '; reason=' + observation.reason +
-    '; paths=' + JSON.stringify(observation.paths.slice(0, 8).map(row => row.status + ' ' +
-      (row.path ?? 'sha256:' + row.pathSha256))) + (observation.paths.length > 8 ? ' (first 8)' : ''));
+  const changes = await run(['git', 'status', '--porcelain=v1', '--untracked-files=all'], { cwd: ROOT, env });
+  demand(!changes, 'App consumer source is not frozen:\n' + changes);
   const { consumer, shared } = receiptPolicy.sourceFiles;
   return { candidate: (await run(['git', 'rev-parse', 'HEAD'], { cwd: ROOT, env })).trim(),
     consumerCode: Object.fromEntries([...consumer, ...shared].map(name => [name, filePin(join(ROOT, name))])) };

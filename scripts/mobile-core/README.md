@@ -118,33 +118,12 @@ Before that input is frozen, exact remote module versions already covered by
 the source `go.sum` are admitted into the same module cache if their directories
 are missing. The pinned Go toolchain's `go list -m -json` reports those directories according to
 cache availability; a cold graph must not be frozen and then change merely
-because the original bind populated the cache. Download admission uses one
-fixed `module-cache-admission/admission.mod` plus `.sum` copy (each at most 1MiB,
-at most 1024 exact arguments), never the frozen checkout's module files.
-Returned module/version/h1 inventories and unchanged source bytes are checked,
+because the original bind populated the cache. The download uses a copy of the
+module files in `module-cache-admission`, never the frozen checkout's, and Go
+checks each archive against `go.sum`. The unchanged source is verified again,
 then the full graph and `go mod verify` are read again. No graph identity or
-location is discarded. This uses the existing lease, 20GiB cache and reserve;
-retained admission inputs refuse instead of being overwritten or deleted.
-Only the added download invocation uses a separate bounded collector: 1MiB
-stdout, 4KiB discarded stderr (one overflow sentinel each), 8KiB lines,
-32768 lines, 4KiB JSON strings, depth8/65536 structural tokens and at most the
-requested 1024 objects. Duplicate keys, nonfinite constants, Error objects,
-unknown fields or wrong record types refuse with fixed safe reasons. Collection
-keeps the original 3600-second limit plus at most two seconds of owned-group
-cleanup; a remaining group retains ledger ownership and rejects. No
-`original-module-cache-admission.log` is created. The failure/success artifact
-gets only `module-cache-admission-observation.json` counters/limits/reason and
-cleanup status, never original JSON, stderr, URLs or error bodies. Its `complete`
-means pipe/JSON collection only; full checksum/input predicates still follow.
-Whole-process RSS is unmeasured. Other established producer/tool calls retain
-their original behavior and evidence scope.
+location is discarded. This uses the existing lease, 20GiB cache and reserve.
 An actual unequal cached binding still refuses original generator output reuse.
-Its derived `cache-binding-observation.json` records only fixed changed-field
-labels, row/directory/sum counts and already validated fingerprints, never input
-values or module URLs; the hosted failure evidence retains it. The old failed
-attempt did not record its current binding, so its exact differing fields remain
-unknown. Cache admission addresses the confirmed availability-dependent graph
-mechanism; the next exact-SHA run must establish the actual reuse outcome.
 
 `transaction.mjs` stages output/receipt/log together and journals exact fixed
 paths and byte/tree pins. Failure or interrupted commit restores the original
@@ -275,18 +254,8 @@ Swift dependency resolution. The new lock pins the verified public SwiftRs
 source input, not a reconstruction of the old 323-byte observed lock, whose
 dependency pins were not retained. Missing, malformed or changed resolver pins
 fail the build without exporting their body.
-After formal environment/slot admission, the Rust entry observes source status
-before link verification and after archive copying. Earlier admission failures
-need not have an observation. Capturing status is capped at 16KiB stdout, 1KiB
-stderr, 64 paths of at most 512 bytes, 1MiB total file hashing and a 10-second
-collection deadline, with up to two seconds to terminate the owned child.
-One sentinel byte beyond each pipe/hash cap detects overflow; capture buffers and
-metadata cardinality are bounded, while whole-process RSS remains unmeasured.
-The derived JSON is capped at 64KiB; unknown paths have opaque hashes, and only
-reviewed exact names are displayed. No stdout/stderr, diff or file bodies are
-exported. Overflow or collection failure records incomplete observation and
-rejects; every dirty checkout still rejects. These are metadata observations,
-not original source snapshots, root-cause confirmation or App acceptance.
+The Rust entry checks `git status` before link verification and after archive
+copying. Every dirty checkout rejects and lists the changed paths.
 It does not require a running Tauri CLI options server or regenerate tracked
 PBX/Cargo files. The original CLI development hook remains. The release wire
 check consumes a receipt-bound thin archive selected from the fully inspected

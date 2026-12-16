@@ -166,22 +166,19 @@ test('mobile producer retains held reservation identity and projects pressured o
     await assert.rejects(late, /native reservation scope already closed/);
   });
 
-test('mobile bounded collectors retain an exact capped prefix and wait for original group cleanup',
+test('mobile bounded runs stop at their output and time limits and wait for original group cleanup',
   { skip: !unixNative }, async t => {
     const { env } = nativeFixture(t), runner = createNativeRunner({ env });
-    const chunks = [];
-    const append = part => { chunks.push(part); };
     const capped = await runner.runBounded([process.execPath, '-e',
       "process.stdout.write(Buffer.from('abcdefghijkl')); setInterval(() => {}, 1000)"], {
-      stdoutLimit: 9, stderrLimit: 0, onStdout: append, onStdoutOverflow: append, chunkBytes: 4,
+      stdoutLimit: 9, stderrLimit: 0,
     });
     assert.deepEqual(capped, { complete: false, reason: 'stdout-budget', cleanupComplete: true,
-      stdoutBytesObserved: 10, stderrBytesObserved: 0 });
-    assert.equal(Buffer.concat(chunks).toString(), 'abcdefghij');
+      stdoutBytesObserved: 12, stderrBytesObserved: 0 });
     const stderr = await runner.runBounded([process.execPath, '-e', "process.stderr.write('a private error')"],
       { stdoutLimit: 32, stderrLimit: 4 });
     assert.deepEqual(stderr, { complete: false, reason: 'stderr-budget', cleanupComplete: true,
-      stdoutBytesObserved: 0, stderrBytesObserved: 5 });
+      stdoutBytesObserved: 0, stderrBytesObserved: 15 });
     const timed = await runner.runBounded([process.execPath, '-e', 'setInterval(() => {}, 1000)'],
       { stdoutLimit: 32, stderrLimit: 32, timeoutSeconds: 0.15, cleanupSeconds: 1 });
     assert.deepEqual(timed, { complete: false, reason: 'deadline', cleanupComplete: true,
@@ -550,29 +547,6 @@ test('mobile producer retains uncertain cleanup after forcing a managed wrapper 
       }
     });
   });
-
-test('mobile module list admits exact Go rows and rejects ambiguous or incomplete output', t => {
-  const folder = mkdtempSync(join(tmpdir(), 'mobile-module-list-'));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const report = join(folder, 'go list.json');
-  const verifier = fileURLToPath(new URL('./mobile-core/source-admission.mjs', import.meta.url));
-  const read = raw => {
-    writeFileSync(report, raw);
-    return spawnSync(process.execPath, [verifier, '--module-list', report], { encoding: 'utf8', timeout: 30_000 });
-  };
-  const firstRow = '{"Path":"example.org/a","Replace":{"Dir":"a } directory"},"futureNumber":9007199254740993}';
-  const secondRow = '{"Path":"example.org/b","Indirect":true}';
-  const good = read('\n' + firstRow + secondRow + '\r\n');
-  assert.equal(good.status, 0, good.stderr);
-  assert.equal(good.stdout, '[' + firstRow + ',' + secondRow + ']\n');
-  for (const bad of ['', firstRow + firstRow, '[]', '{"Version":"v1"}', firstRow + '{"Path":',
-    firstRow + 'incomplete', '{"Path":"a","\\u0050ath":"b"}',
-    '\uFEFF' + firstRow, Buffer.from(firstRow, 'utf16le')]) {
-    const rejected = read(bad);
-    assert.equal(rejected.status, 1, rejected.stderr);
-    assert.equal(rejected.stdout, '');
-  }
-});
 
 test('source checkout admits only the pinned annotated tag, clean tree and declared go.mod', { skip: process.platform === 'win32' }, async t => {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'reviewed-mobile-source-')));
