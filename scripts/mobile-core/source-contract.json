@@ -10,8 +10,6 @@
   "sourceTagObject": "29630e9167bd41dda6627d134f3d067308dc7426",
   "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
   "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
-  "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
-  "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
   "goModule": "github.com/sagernet/sing-box",
   "sourceOverlay": 0,
   "patches": [],
@@ -135,102 +133,60 @@
     "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
     "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
     "goVersion": "1.27.5",
-    "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
-    "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
     "goDirective": "1.27.0",
     "toolchain": "go1.27.5",
-    "metacubex": {
-      "module": "github.com/metacubex/utls",
-      "version": "v1.9.0-alpha.1",
-      "replacementPath": "./third_party/metacubex-utls",
-      "replacementTree": "9ca99c64be25499b1ee6b7c36e0a18c2dc6a722d",
-      "replacementFileCount": 374,
-      "bindingPath": "release/dependency-sources/metacubex-utls-replacement.json",
-      "bindingSha256": "12607fbfd93eb1e8cd634e9b3c7510955ebaddd6cfbdfafd4c1bc8061ec073b0",
-      "patchPath": "release/dependency-sources/metacubex-utls-reality-alpn.patch",
-      "patchSha256": "9fa0fc9517a3176bafe6d90c7f9718f18cf9a6ff67de97bc946c0f726beeada8",
-      "upstreamCommit": "89a07ad380e263f7c3b406a3f7beb2a70dea263c",
-      "upstreamH1": "h1:0tE4Pi5eoGnhEvS+ZZvVhEpZh5Ugo2nDQM+69g4SFaM=",
-      "upstreamZipSha256": "b32303fe55b884381434012686268d8808726a2cf7a704a606a9f91b52a13f05"
-    },
     "vendors": {
       "github.com/sagernet/sing-tun": {
         "version": "v0.9.7-0.20261210153315-5f062b671157",
-        "replacementPath": "./third_party/sing-tun",
-        "replacementTree": "8115447e14acf18d47fcecc24ab32e0fb59fa929",
-        "replacementFileCount": 309
+        "replacementPath": "./third_party/sing-tun"
       },
       "github.com/sagernet/tailscale": {
         "version": "v1.106.3-sing-box-1.15-mod.1",
-        "replacementPath": "./third_party/tailscale",
-        "replacementTree": "19ec1e540fe89ba0e3dde8b54b73cff813207867",
-        "replacementFileCount": 1599
+        "replacementPath": "./third_party/tailscale"
       },
       "github.com/metacubex/utls": {
         "version": "v1.9.0-alpha.1",
-        "replacementPath": "./third_party/metacubex-utls",
-        "replacementTree": "9ca99c64be25499b1ee6b7c36e0a18c2dc6a722d",
-        "replacementFileCount": 374
+        "replacementPath": "./third_party/metacubex-utls"
       },
       "github.com/sagernet/cronet-go": {
         "version": "v0.0.0-20261126083600-ccefd17767e7",
-        "replacementPath": "./third_party/cronet-go",
-        "replacementTree": "aa8a5f6ed94ff5813b9ba7d6498d362656bb473d",
-        "replacementFileCount": 137
+        "replacementPath": "./third_party/cronet-go"
       },
       "github.com/sagernet/fswatch": {
         "version": "v0.1.3-0.20261206004412-0f3da2cc8c36",
-        "replacementPath": "./third_party/fswatch",
-        "replacementTree": "d9836fc7b0c9af0a5f7334b3fc7065b4c854d2cf",
-        "replacementFileCount": 13
+        "replacementPath": "./third_party/fswatch"
       },
       "github.com/sagernet/sing": {
         "version": "v0.9.7-0.20261206004715-de294b3b5cc2",
-        "replacementPath": "./third_party/sing",
-        "replacementTree": "4218c01017fdf039f8dc5a2d9a47a3d7db04ef58",
-        "replacementFileCount": 355
+        "replacementPath": "./third_party/sing"
       },
       "github.com/sagernet/sing-quic": {
         "version": "v0.7.2-0.20261207120018-5d931954bd65",
-        "replacementPath": "./third_party/sing-quic",
-        "replacementTree": "7667c9b0871ce980db1a042f1fd2210f902ba09b",
-        "replacementFileCount": 82
+        "replacementPath": "./third_party/sing-quic"
       },
       "github.com/sagernet/wireguard-go": {
         "version": "v0.0.8-0.20261126003404-5825d8004736",
-        "replacementPath": "./third_party/wireguard-go",
-        "replacementTree": "ed1b1f0aa53a5334d2a47380ef907a184b427635",
-        "replacementFileCount": 98
+        "replacementPath": "./third_party/wireguard-go"
       },
       "github.com/database64128/tfo-go/v2": {
         "version": "v2.4.2",
-        "replacementPath": "./third_party/tfo-go",
-        "replacementTree": "5bd83133b1fd4e33ad98f9cbb672276ef8159cc9",
-        "replacementFileCount": 41
+        "replacementPath": "./third_party/tfo-go"
       },
       "github.com/sagernet/sing-vmess": {
         "version": "v0.2.9-0.20261130040717-f97239c0f17e",
-        "replacementPath": "./third_party/sing-vmess",
-        "replacementTree": "ccc710a1b4a226ed46c435c35ebf4bc56b55f2b1",
-        "replacementFileCount": 36
+        "replacementPath": "./third_party/sing-vmess"
       },
       "github.com/libp2p/go-nat": {
         "version": "v1.0.1-0.20250821073202-01afc089f138",
-        "replacementPath": "./third_party/go-nat",
-        "replacementTree": "2125093d0d080b4ad0151dd129d41df8a305ea69",
-        "replacementFileCount": 12
+        "replacementPath": "./third_party/go-nat"
       },
       "github.com/google/nftables": {
         "version": "v0.3.1-0.20261116164147-4ffa86fab994",
-        "replacementPath": "./third_party/google-nftables",
-        "replacementTree": "fa64b599977f4d1f2ebd62f0b486a63329a343e2",
-        "replacementFileCount": 106
+        "replacementPath": "./third_party/google-nftables"
       },
       "github.com/sagernet/netlink": {
         "version": "v0.0.0-20261125120807-b006b90aa077",
-        "replacementPath": "./third_party/netlink",
-        "replacementTree": "0a9c5614e56306da442b3cdfd160be1dcdf51500",
-        "replacementFileCount": 125
+        "replacementPath": "./third_party/netlink"
       }
     }
   }

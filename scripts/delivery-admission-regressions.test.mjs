@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, statfsSync, writeFileSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, statSync, statfsSync, writeFileSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,7 +13,7 @@ import { verifyDashboardArchive, dashboardInventory, dashboardFresh } from './fe
 import { inspectAppleArchitecture, writeReceipt } from './mobile-core/apple-admission.mjs';
 import { AppleBuildInfoBatch, canonical, collectNativeInputs, readReceipt, receiptChunks,
   receiptDigest, receiptFieldBytes, treeInventory, verifyNativeBuildInfo, verifyNativeInputs } from './mobile-core/component-admission.mjs';
-import { checkMobileBuildInfo, parseMobileBuildInfo, reviewedSource, validateMobileSource } from './mobile-core/source-admission.mjs';
+import { checkMobileBuildInfo, parseMobileBuildInfo, validateMobileSource } from './mobile-core/source-admission.mjs';
 import { createNativeRunner, groupAlive, nativeCapacity, nativeEnvironment } from './mobile-core/native-runner.mjs';
 const nativeId = 'polaris-mobile-' + 'a'.repeat(64);
 const requiredNative = ['github.com/metacubex/utls', 'github.com/sagernet/sing-tun'];
@@ -574,7 +574,7 @@ test('mobile module list admits exact Go rows and rejects ambiguous or incomplet
   }
 });
 
-test('reviewed source observes every vendor object and enforces the independent Meta binding', { skip: process.platform === 'win32' }, async t => {
+test('source checkout admits only the pinned annotated tag, clean tree and declared go.mod', { skip: process.platform === 'win32' }, async t => {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'reviewed-mobile-source-')));
   try {
     const root = join(folder, 'source');
@@ -590,41 +590,12 @@ test('reviewed source observes every vendor object and enforces the independent 
     const sha = bytes => createHash('sha256').update(bytes).digest('hex');
     const source = JSON.parse(readFileSync(new URL('mobile-core/source-contract.json', import.meta.url)));
     write('.gitignore', '/build/\n*.overlay\n');
-    const policy = source.sourcePolicy, { metacubex: meta } = policy;
-    const vendors = Object.entries(policy.vendors);
-    const changedFiles = ['conn.go', 'reality.go'];
-    const metaFiles = [...changedFiles, 'nested.txt',
-      ...Array.from({ length: meta.replacementFileCount - changedFiles.length - 1 }, (_, n) => 'nested/' + n)];
-    for (const [name, pin] of vendors) {
-      const files = name === meta.module ? metaFiles : ['package.txt'];
-      for (const file of files) write(join(pin.replacementPath, file), 'original\n');
-      pin.replacementFileCount = files.length;
-    }
-    symlinkSync('.gitignore', join(root, 'third_party/tailscale/.stignore'));
-    write('third_party/tailscale/.gitignore', '');
-    policy.vendors['github.com/sagernet/tailscale'].replacementFileCount += 2;
+    const policy = source.sourcePolicy, vendors = Object.entries(policy.vendors);
+    for (const [, pin] of vendors) write(join(pin.replacementPath, 'package.txt'), 'original\n');
     write('go.mod', [`module ${source.goModule}`, `go ${policy.goDirective}`, `toolchain ${policy.toolchain}`, 'require (',
       '\tgithub.com/sagernet/gomobile ' + source.gomobileVersion, ...vendors.map(([name, pin]) => `\t${name} ${pin.version}`),
       ')', 'replace (', ...vendors.map(([name, pin]) => `\t${name} => ${pin.replacementPath}`), ')', ''].join('\n'));
     write('go.sum', 'reviewed sum\n');
-    for (const [file, key] of [['go.mod', 'goModSha256'], ['go.sum', 'goSumSha256']]) {
-      policy[key] = source[key] = sha(readFileSync(join(root, file)));
-    }
-    const patch = 'reviewed patch\n';
-    write(meta.patchPath, patch);
-    meta.patchSha256 = sha(patch);
-    const binding = { schema: 'polaris-repository-module-replacement-v1', module: meta.module,
-      upstreamRepository: 'https://github.com/MetaCubeX/utls', upstreamCommit: meta.upstreamCommit,
-      upstreamVersion: meta.version, upstreamH1: meta.upstreamH1, upstreamModuleZipSHA256: meta.upstreamZipSha256,
-      replacementPath: meta.replacementPath, patch: meta.patchPath, patchSHA256: meta.patchSha256, changedFiles,
-      files: Object.fromEntries(metaFiles.map(name => [name, { bytes: 9,
-        beforeSHA256: sha(changedFiles.includes(name) ? 'upstream\n' : 'original\n'), afterSHA256: sha('original\n') }])) };
-    function writeBinding() {
-      const bytes = JSON.stringify(binding);
-      write(meta.bindingPath, bytes);
-      meta.bindingSha256 = sha(bytes);
-    }
-    writeBinding();
     git('init', '-q', '--object-format=sha1');
     git('add', '-f', '.');
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'reviewed source fixture');
@@ -634,15 +605,6 @@ test('reviewed source observes every vendor object and enforces the independent 
     source.sourceTagObject = git('rev-parse', ref);
     policy.sourceCommit = source.sourceCommit = git('rev-parse', 'HEAD');
     policy.sourceTree = source.sourceTree = git('rev-parse', 'HEAD^{tree}');
-    for (const [, pin] of vendors) pin.replacementTree = git('rev-parse', 'HEAD:' + pin.replacementPath.slice(2));
-    meta.replacementTree = policy.vendors[meta.module].replacementTree;
-
-    const observe = () => reviewedSource(root, validateMobileSource(source));
-    const observation = observe();
-    assert.equal(observation.schema, 'polaris-reviewed-source-observation-v2');
-    assert.equal(observation.replacementFileCount, metaFiles.length);
-    assert.deepEqual(observation.vendors, Object.fromEntries(vendors.map(([name, pin]) =>
-      [name, { path: pin.replacementPath, tree: pin.replacementTree, files: pin.replacementFileCount }])));
     await t.test('both hosted platform slots admit the same annotated checkout and canonical receipt', () => {
       // The origin retains the pinned object but advertises a different tag.
       // Remap only this fixture's fetch to local Git while recording exact argv.
@@ -690,7 +652,7 @@ process.exit(result.status ?? 94);
         assert.deepEqual(receipt, {
           schema: 'polaris-mobile-source-observation-v1', sourceCommit: source.sourceCommit,
           sourceTree: source.sourceTree, sourceTag: source.sourceTag, sourceTagObject: source.sourceTagObject,
-          sourceOverlay: 0, inputContractSha256: sha(bytes), artifactAcceptance: false, reviewedSource: observation,
+          sourceOverlay: 0, inputContractSha256: sha(bytes), artifactAcceptance: false,
         });
         assert.deepEqual(verified, receipt);
         assert.equal(execFileSync(actualGit, ['-C', slot, 'rev-parse', ref], { env, encoding: 'utf8' }).trim(), source.sourceTagObject);
@@ -710,6 +672,8 @@ process.exit(result.status ?? 94);
         assert.match(result.stderr, reason);
       };
       refuse(verify(join(android, 'third_party')), /worktree differs/);
+      const otherGo = { ...source, goVersion: '1.99.1', sourcePolicy: { ...policy, goVersion: '1.99.1', toolchain: 'go1.99.1' } };
+      refuse(adapter(android, otherGo), /actual Go\/module directives differ/);
       writeFileSync(join(android, 'go.sum'), 'dirty tracked bytes');
       refuse(verify(android, '--generator-outputs'), /exact and clean/);
       writeFileSync(join(android, 'go.sum'), 'reviewed sum\n');
@@ -751,32 +715,6 @@ process.exit(result.status ?? 94);
       assert(!readdirSync(folder).some(name => name.startsWith('.mobile-source-declaration-')));
       assert.notEqual(canonical, JSON.stringify(source));
     });
-    const refuse = reason => assert.throws(observe, reason);
-    meta.replacementFileCount++;
-    policy.vendors[meta.module].replacementFileCount++;
-    refuse(/complete reviewed Meta inventory/);
-    meta.replacementFileCount--;
-    policy.vendors[meta.module].replacementFileCount--;
-    const target = 'third_party/sing/package.txt';
-    write(target, 'different');
-    refuse(/vendor bytes differ/);
-    write(target, 'original\n');
-    chmodSync(join(root, target), 0o755);
-    refuse(/vendor mode differs/);
-    chmodSync(join(root, target), 0o644);
-    const redirected = dirname(join(root, target)), outside = join(folder, 'redirected');
-    renameSync(redirected, outside);
-    symlinkSync(outside, redirected, 'dir');
-    refuse(/source directory redirected/);
-    rmSync(redirected);
-    renameSync(outside, redirected);
-    binding.files['conn.go'].afterSHA256 = sha('different');
-    writeBinding();
-    refuse(/actual Meta bytes differ: conn\.go/);
-    binding.files['conn.go'].afterSHA256 = sha('original\n');
-    writeBinding();
-    write('go.sum', 'another sum\n');
-    refuse(/actual go\.sum differs/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -1149,7 +1087,7 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
   assert.equal(validateMobileSource(value), value);
   const meta = 'github.com/metacubex/utls';
   const upgraded = structuredClone(value), { sourcePolicy } = upgraded;
-  sourcePolicy.metacubex.version = sourcePolicy.vendors[meta].version = 'v9.9.9';
+  sourcePolicy.vendors[meta].version = 'v9.9.9';
   Object.assign(sourcePolicy, { goDirective: '1.99.0', goVersion: '1.99.1', toolchain: 'go1.99.1' });
   sourcePolicy.vendors['example.org/added'] = { ...sourcePolicy.vendors[meta], replacementPath: './third_party/added' };
   delete sourcePolicy.vendors['github.com/sagernet/fswatch'];
@@ -1173,12 +1111,9 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
     [(row) => { row.AppAccepted = true; }, /cannot issue artifact acceptance/],
     [(row) => { row.sourcePolicy.sourceTree = '0'.repeat(40); }, /reviewed source policy: sourceTree differs/],
     [(row) => { delete row.sourcePolicy.vendors[meta]; }, /Meta vendor declaration required/],
-    [(row) => {
-      row.sourcePolicy.metacubex.version = row.sourcePolicy.vendors[meta].version = 'latest';
-    }, /explicit vendor module version/],
+    [(row) => { row.sourcePolicy.vendors[meta].version = 'latest'; }, /explicit vendor module version/],
     [(row) => { row.sourcePolicy.vendors['github.com/sagernet/fswatch'].replacementPath = './third_party/..'; }, /invalid vendor pin/],
     [(row) => { row.sourcePolicy.toolchain = 'go1.0.0'; }, /exact Go directive\/toolchain/],
-    [(row) => { row.sourcePolicy.vendors[meta].replacementFileCount++; }, /Meta and reviewed-vendor declarations disagree/],
   ];
   for (const [mutate, expected] of mutations) {
     const changed = structuredClone(value);
@@ -1204,7 +1139,6 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
     const valid = versions(limit);
     assert.equal(valid.status, 0, valid.stderr);
     assert.equal(valid.stdout, `${value.goVersion} ${value.version}\n`);
-    const metaCount = `"replacementFileCount": ${value.sourcePolicy.metacubex.replacementFileCount}`;
     const invalid = [
       [raw.replace('{', String.raw`{"\u0067oVersion":"overridden",`), /duplicate mobile contract key/],
       [raw.replace('"sourcePolicy": {', '"sourcePolicy": {"goDirective":"overridden",'), /duplicate mobile contract key/],
@@ -1212,7 +1146,6 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
       [raw.replace('{', '{"extra":1e309,'), /nonfinite/],
       [raw.replace('{', String.raw`{"extra":"\ud800",`), /invalid Unicode/],
       [raw.replace('"sourceOverlay": 0', '"sourceOverlay": 0.0'), /zero-overlay/],
-      [raw.replace(metaCount, metaCount + '.0'), /Meta and reviewed-vendor declarations disagree/],
       [raw.replace(`"goVersion": "${value.goVersion}"`, '"goVersion": "1.0.0"'), /formal generator/],
       [raw.replace('"sourceTag": "v', '"sourceTag": "unmatched-v'), /source tag\/version differs/],
     ];

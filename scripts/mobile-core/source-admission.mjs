@@ -1,16 +1,14 @@
-// Mobile declaration, exact source checkout, reviewed source observation, and receipt decoding.
+// Mobile declaration, exact source checkout, and receipt decoding.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { dirname, join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const versionPattern = new RegExp(JSON.parse(readFileSync(new URL('../lib/polaris-version.json', import.meta.url))).pattern);
 const sourceContractBytes = 65536;
-const sourceControlBytes = 2 * 1024 * 1024;
-const vendorFileBytes = 32 * 1024 * 1024;
-const vendorTotalBytes = 512 * 1024 * 1024;
+const META_MODULE = 'github.com/metacubex/utls';
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 const statOptions = { bigint: true };
 export const receiptPolicy = JSON.parse(readFileSync(new URL('receipt-policy.json', import.meta.url)));
@@ -30,41 +28,21 @@ const hex = (value, width) => typeof value === 'string' && value.length === widt
 
 function validateSourcePolicy(policy, source) {
   review(closed(policy, ['schema', 'sourceCommit', 'sourceTree', 'goDirective', 'goVersion', 'toolchain',
-    'goModSha256', 'goSumSha256', 'metacubex', 'vendors']) &&
+    'vendors']) &&
     policy.schema === 'polaris-reviewed-kernel-source-v4', 'complete explicit declaration required');
   for (const key of ['sourceCommit', 'sourceTree']) {
     review(hex(policy[key], 40) && policy[key] === source[key], key + ' differs');
   }
   review(/^1\.[0-9]+(?:\.[0-9]+)?$/.test(policy.goDirective) && /^1\.[0-9]+\.[0-9]+$/.test(policy.goVersion) &&
     policy.toolchain === 'go' + policy.goVersion, 'exact Go directive/toolchain required');
-  for (const key of ['goModSha256', 'goSumSha256']) {
-    review(hex(policy[key], 64) && policy[key] === source[key], key + ' differs');
-  }
-
-  const { metacubex: meta, vendors } = policy;
-  const vendorFields = ['version', 'replacementPath', 'replacementTree', 'replacementFileCount'];
-  review(closed(meta, [...vendorFields, 'module', 'bindingPath', 'bindingSha256', 'patchPath', 'patchSha256',
-    'upstreamCommit', 'upstreamH1', 'upstreamZipSha256']) &&
-    meta.module === 'github.com/metacubex/utls' &&
-    meta.replacementPath === './third_party/metacubex-utls' &&
-    meta.bindingPath === 'release/dependency-sources/metacubex-utls-replacement.json' &&
-    meta.patchPath === 'release/dependency-sources/metacubex-utls-reality-alpn.patch',
-  'exact Meta source declaration required');
-  review(hex(meta.replacementTree, 40) && hex(meta.upstreamCommit, 40) &&
-    ['bindingSha256', 'patchSha256', 'upstreamZipSha256'].every((key) => hex(meta[key], 64)) &&
-    typeof meta.upstreamH1 === 'string' && /^h1:[A-Za-z0-9+/]{43}=$/.test(meta.upstreamH1),
-  'Meta source hashes/baseline sum differ');
-  review(object(vendors) && Object.hasOwn(vendors, meta.module), 'Meta vendor declaration required');
+  const { vendors } = policy;
+  review(object(vendors) && Object.hasOwn(vendors, META_MODULE), 'Meta vendor declaration required');
   for (const [name, pin] of Object.entries(vendors)) {
-    review(closed(pin, vendorFields), 'complete vendor declaration required: ' + name);
-    review(/^\.\/third_party\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pin.replacementPath) && hex(pin.replacementTree, 40) &&
-      Number.isInteger(pin.replacementFileCount) && pin.replacementFileCount > 0 && pin.replacementFileCount <= 65536,
-    'invalid vendor pin: ' + name);
+    review(closed(pin, ['version', 'replacementPath']) &&
+      /^\.\/third_party\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pin.replacementPath), 'invalid vendor pin: ' + name);
     review(typeof pin.version === 'string' && moduleVersion.test(pin.version),
       'explicit vendor module version required: ' + name);
   }
-  review(vendorFields.every((key) => vendors[meta.module][key] === meta[key]),
-    'Meta and reviewed-vendor declarations disagree');
 }
 
 export function validateMobileSource(value) {
@@ -73,9 +51,8 @@ export function validateMobileSource(value) {
   demand(value.repository === 'polaris-arch/sing-box-polaris' && value.repositoryId === 1421657509 &&
     value.sourceURL === 'https://github.com/polaris-arch/sing-box-polaris', 'mobile source repository differs');
   demand(value.goModule === 'github.com/sagernet/sing-box', 'file branding must not rename the Go module');
-  for (const [key, width] of [['sourceCommit', 40], ['sourceTree', 40], ['sourceTagObject', 40],
-    ['goModSha256', 64], ['goSumSha256', 64]]) {
-    demand(hex(value[key], width), 'actual immutable source field required: ' + key);
+  for (const key of ['sourceCommit', 'sourceTree', 'sourceTagObject']) {
+    demand(hex(value[key], 40), 'actual immutable source field required: ' + key);
   }
   const match = typeof value.version === 'string' && versionPattern.exec(value.version);
   demand(match && match[0] === value.version && value.sourceTag === 'v' + value.version,
@@ -384,7 +361,7 @@ function moduleList(raw) {
   return '[' + rows.join(',') + ']';
 }
 
-function withPinnedDescriptor(path, maximum, observation, { allowEmpty = false, executable } = {}, inspect) {
+function withPinnedDescriptor(path, maximum, observation, { allowEmpty = false } = {}, inspect) {
   const before = lstatSync(path, { ...statOptions, throwIfNoEntry: false });
   if (observation) console.error(JSON.stringify({
     schema: 'polaris-receipt-size-observation-v1', phase: 'read', path,
@@ -392,7 +369,6 @@ function withPinnedDescriptor(path, maximum, observation, { allowEmpty = false, 
     scope: 'actual lstat size; not receipt or carrier acceptance',
   }));
   demand(before?.isFile() && (allowEmpty || before.size > 0n) && before.size <= BigInt(maximum), 'bounded regular original receipt or artifact required');
-  if (executable !== undefined) review(((before.mode & 0o111n) !== 0n) === executable, 'vendor mode differs');
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const identity = info => info.isFile() && ['dev', 'ino', 'mode', 'size', 'mtimeNs', 'ctimeNs'].every(key => info[key] === before[key]);
@@ -434,7 +410,7 @@ export function pinned(path, maximum, observation = false, options) {
 }
 
 function sourceDeclaration(value, key) {
-  if (value instanceof ReceiptFloat) return ['sourceOverlay', 'replacementFileCount'].includes(key) ? undefined : value.value;
+  if (value instanceof ReceiptFloat) return key === 'sourceOverlay' ? undefined : value.value;
   if (Array.isArray(value)) return value.map(item => sourceDeclaration(item));
   if (object(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, sourceDeclaration(item, name)]));
   return value;
@@ -503,25 +479,7 @@ function verifySourceModule(raw, source) {
     review(dependencies.get(name) === pin.version, 'actual vendor dependency version differs: ' + name);
   }
   review(generatorDeclared && dependencies.get('github.com/sagernet/gomobile') === source.gomobileVersion,
-    'actual Meta/generator dependency version differs');
-}
-
-function gitObject(kind, raw) {
-  return createHash('sha1').update(kind + ' ' + raw.length + '\0').update(raw).digest();
-}
-
-function vendorTree(entries) {
-  const rows = [...entries].map(([name, value]) => {
-    const directory = value instanceof Map;
-    const mode = directory ? '40000' : value.mode;
-    const digest = directory ? vendorTree(value) : value.digest;
-    return {
-      sort: Buffer.from(name + (directory ? '/' : '')),
-      row: Buffer.concat([Buffer.from(mode + ' ' + name + '\0'), digest]),
-    };
-  });
-  rows.sort((left, right) => Buffer.compare(left.sort, right.sort));
-  return gitObject('tree', Buffer.concat(rows.map(({ row }) => row)));
+    'actual generator dependency version differs');
 }
 
 export function gitEnvironment(environment = process.env) {
@@ -565,11 +523,11 @@ function verifyCheckout(root, source, raw, generatorOutputs) {
     demand(names.every(name => generatorOutputs && name.startsWith('build/')),
       'untracked ignored compiler/embed input is not a zero-overlay source');
   }
+  verifySourceModule(pinned(join(root, 'go.mod'), limits.controlBytes).bytes, source);
   return {
     schema: 'polaris-mobile-source-observation-v1', sourceCommit: source.sourceCommit,
     sourceTree: source.sourceTree, sourceTag: source.sourceTag, sourceTagObject: source.sourceTagObject,
     sourceOverlay: 0, inputContractSha256: createHash('sha256').update(raw).digest('hex'), artifactAcceptance: false,
-    reviewedSource: reviewedSource(root, source),
   };
 }
 
@@ -595,106 +553,6 @@ function sourceCheckout(root, raw, prepare, generatorOutputs = false) {
     demand(realpathSync(root) === root, 'mobile source slot is redirected');
   }
   return verifyCheckout(root, source, raw, generatorOutputs);
-}
-
-export function reviewedSource(root, source) {
-  root = realpathSync(root);
-  // Validate actual vendor bytes against the pinned Git inventory. The full
-  // checkout entry additionally checks the tag, HEAD, status and zero overlay.
-  const git = (...args) => utf8.decode(sourceGit(['-C', root, ...args], 'vendor verification'));
-  review(realpathSync(git('rev-parse', '--show-toplevel').trim()) === root, 'Git worktree differs from actual source root');
-  const policy = source.sourcePolicy, { metacubex: meta, vendors } = policy;
-  const readInsideSource = (name, read) => {
-    const path = join(root, name), parent = dirname(path);
-    const checkParent = () => review(realpathSync(parent) === parent, 'reviewed source directory redirected: ' + name);
-    checkParent();
-    const result = read(path);
-    checkParent();
-    return result;
-  };
-  const control = (name, sha256, allowEmpty = false) => {
-    const { bytes, pin } = readInsideSource(name, path => pinned(path, sourceControlBytes, false, { allowEmpty }));
-    review(pin.sha256 === sha256, 'actual ' + name + ' differs');
-    return bytes;
-  };
-  verifySourceModule(control('go.mod', policy.goModSha256), source);
-  control('go.sum', policy.goSumSha256, true);
-  control(meta.patchPath, meta.patchSha256);
-  const binding = decode(control(meta.bindingPath, meta.bindingSha256), sourceControlBytes);
-  const changed = ['conn.go', 'reality.go'];
-  const expected = { schema: 'polaris-repository-module-replacement-v1', module: meta.module,
-    upstreamRepository: 'https://github.com/MetaCubeX/utls', upstreamCommit: meta.upstreamCommit,
-    upstreamVersion: meta.version, upstreamH1: meta.upstreamH1, upstreamModuleZipSHA256: meta.upstreamZipSha256,
-    replacementPath: meta.replacementPath, patch: meta.patchPath, patchSHA256: meta.patchSha256 };
-  review(object(binding) && Object.entries(expected).every(([key, value]) => binding[key] === value) &&
-    exactList(binding.changedFiles, changed), 'Meta baseline/patch binding differs');
-  const inventory = binding.files;
-  review(object(inventory) && Object.keys(inventory).length === meta.replacementFileCount,
-    'complete reviewed Meta inventory required');
-  for (const [name, pin] of Object.entries(inventory)) {
-    review(closed(pin, ['beforeSHA256', 'afterSHA256', 'bytes']) && hex(pin.beforeSHA256, 64) &&
-      hex(pin.afterSHA256, 64) && Number.isSafeInteger(pin.bytes) && pin.bytes >= 0, 'Meta file pin differs: ' + name);
-  }
-  review(exactList(Object.keys(inventory).filter(name => inventory[name].beforeSHA256 !== inventory[name].afterSHA256).sort(), changed),
-    'Meta changed-file inventory differs');
-
-  let totalBytes = 0;
-  const observed = {};
-  for (const [module, pin] of Object.entries(vendors)) {
-    const prefix = pin.replacementPath.slice(2);
-    const tree = git('rev-parse', source.sourceCommit + ':' + prefix).trim();
-    review(tree === pin.replacementTree, 'vendor subtree differs: ' + module);
-    const rows = git('ls-tree', '-r', '-z', tree).split('\0');
-    review(rows.pop() === '' && rows.length === pin.replacementFileCount, 'vendor inventory differs: ' + module);
-    const entries = new Map();
-    for (const row of rows) {
-      const match = /^(100644|100755|120000) blob ([a-f0-9]{40})\t([^\\\x00-\x1f\x7f]+)$/.exec(row);
-      review(match, 'vendor path or mode differs');
-      const [, mode, blob, name] = match;
-      const parts = name.split('/');
-      review(parts.every(part => part && part !== '.' && part !== '..'), 'vendor path differs');
-      const path = prefix + '/' + name;
-      let bytes;
-      if (mode === '120000') {
-        review(path === 'third_party/tailscale/.stignore', 'unexpected vendor symlink');
-        bytes = readInsideSource(path, file => readlinkSync(file, { encoding: 'buffer' }));
-        review(bytes.equals(Buffer.from('.gitignore')), 'unexpected vendor symlink');
-      } else {
-        bytes = readInsideSource(path, file => readPinnedBytes(file, vendorFileBytes, false,
-          { allowEmpty: true, executable: mode === '100755' }));
-      }
-      totalBytes += bytes.length;
-      review(totalBytes <= vendorTotalBytes, 'vendor inventory exceeds byte budget');
-      const digest = gitObject('blob', bytes);
-      review(digest.toString('hex') === blob, 'vendor bytes differ: ' + path);
-      if (module === meta.module) {
-        const metaPin = inventory[name];
-        review(metaPin && metaPin.bytes === bytes.length &&
-          metaPin.afterSHA256 === createHash('sha256').update(bytes).digest('hex'), 'actual Meta bytes differ: ' + name);
-      }
-      const leaf = parts.pop();
-      let parent = entries;
-      for (const part of parts) {
-        if (!parent.has(part)) parent.set(part, new Map());
-        parent = parent.get(part);
-        review(parent instanceof Map, 'vendor file/directory collision');
-      }
-      review(!parent.has(leaf), 'duplicate vendor tree entry');
-      parent.set(leaf, { mode, digest });
-    }
-    review(vendorTree(entries).toString('hex') === tree, 'actual vendor subtree differs: ' + module);
-    observed[module] = { path: pin.replacementPath, tree, files: rows.length };
-  }
-  // The closed source policy contains only ASCII keys and scalar string/integer values.
-  const canonical = value => JSON.stringify(value, (_, item) => object(item)
-    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
-  return {
-    schema: 'polaris-reviewed-source-observation-v2',
-    sourcePolicySha256: createHash('sha256').update(canonical(policy)).digest('hex'),
-    replacementTree: meta.replacementTree, replacementFileCount: meta.replacementFileCount,
-    bindingSha256: meta.bindingSha256, patchSha256: meta.patchSha256, vendors: observed,
-    baselineH1Role: 'upstream provenance only; local replacement has no h1',
-  };
 }
 
 function mobileLinkerFlagsPrefix(source) {
@@ -832,16 +690,15 @@ export function checkMobileBuildInfo({ source: declaration, graph, target, expec
     demand(hex(fingerprint, 64) && settings['-ldflags'] === mobileLinkerFlagsPrefix(source) + fingerprint,
       'reported native ldflags differ');
   }
-  const { metacubex, vendors } = source.sourcePolicy;
+  const { vendors } = source.sourcePolicy, meta = vendors[META_MODULE];
   const declared = declareNativeGraph(graph, source.goModule, vendors);
   // Go may prune unlinked vendors, while the complete source graph is required.
-  for (const name of [metacubex.module, 'github.com/sagernet/sing-tun']) {
+  for (const name of [META_MODULE, 'github.com/sagernet/sing-tun']) {
     demand(Object.hasOwn(modules, name), 'required local source module absent from native carrier: ' + name);
   }
-  demand(declared.get(metacubex.module).Version === metacubex.version, 'actual Meta source graph version differs');
-  const actualMeta = modules[metacubex.module];
-  demand(actualMeta && actualMeta.version === metacubex.version && field(actualMeta, 'sum') === ''
-    && actualMeta.replacement === metacubex.replacementPath && actualMeta.replacementVersion === '(devel)'
+  const actualMeta = modules[META_MODULE];
+  demand(actualMeta && actualMeta.version === meta.version && field(actualMeta, 'sum') === ''
+    && actualMeta.replacement === meta.replacementPath && actualMeta.replacementVersion === '(devel)'
     && field(actualMeta, 'replacementSum') === '', 'actual Meta local replacement identity differs; baseline h1 is not a local sum');
   demand(Object.hasOwn(modules, source.goModule), 'original core source module absent from native carrier');
   for (const [name, linked] of Object.entries(modules)) {

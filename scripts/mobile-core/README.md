@@ -12,7 +12,7 @@ Mobile source admission is independent of desktop public asset availability.
 `scripts/desktop-core/import-release.mjs --tag <Core tag>` writes every Core-owned
 field of `source-contract.json`: Go and gomobile/gobind versions from `go.mod`,
 platform tags from `cmd/internal/build_libbox/main.go`, linker flags from
-`release/LDFLAGS`, vendor pins and hashes. None is copied by hand. This remains the original
+`release/LDFLAGS` and vendor versions. None is copied by hand. This remains the original
 `polaris-mobile-fork-input-v1` input schema. Consumption requires its own
 `polaris-mobile-component-v1` receipt, exact sourceContract/nativeInputs,
 generated API and ABI checks, and the `polaris-mobile-<input digest>` BuildID.
@@ -21,7 +21,7 @@ old component/cache receipts cannot be reused under the new identity.
 
 The source input uses zero App overlay and no historical patch replay.
 Verification checks the actual annotated tag object, peel, commit, tree,
-go.mod/go.sum and clean compiler-input inventory.
+clean compiler-input inventory and the go.mod directives and replacements.
 The existing App producer binds DirectoryRetirementSourceIdentity to the exact
 selected sourceCommit; a CLI BuildID or source receipt cannot supply that identity.
 

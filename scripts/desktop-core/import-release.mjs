@@ -164,34 +164,27 @@ async function importRelease(tag) {
 
   const tree = api(`git/trees/${sourceTree}?recursive=1`);
   demand(tree.sha === sourceTree && !tree.truncated, 'Indexed source tree listing differs or is truncated');
-  const entry = (path, type) => {
-    const found = tree.tree.find((e) => e.path === path && e.type === type);
+  const blob = (path) => {
+    const found = tree.tree.find((entry) => entry.path === path && entry.type === 'blob');
     demand(found, `Source ${path} missing`);
-    return found;
+    return Buffer.from(api(`git/blobs/${found.sha}`).content, 'base64');
   };
-  const blob = (path) => Buffer.from(api(`git/blobs/${entry(path, 'blob').sha}`).content, 'base64');
   const runtimeSource = tree.tree.some((entry) => entry.path === RUNTIME_CAPABILITIES_SOURCE && entry.type === 'blob')
     ? blob(RUNTIME_CAPABILITIES_SOURCE).toString('utf8') : '';
   contract.sourcePolicy = desktopSourcePolicy(contract.sourcePolicy.goVersion, runtimeSource);
-  const goMod = blob('go.mod'), text = goMod.toString(), toolchain = /^toolchain (\S+)$/m.exec(text)?.[1];
+  const text = blob('go.mod').toString(), toolchain = /^toolchain (\S+)$/m.exec(text)?.[1];
   const required = (module) => new RegExp(`^\\t${module.replaceAll('.', '\\.')} (\\S+)`, 'm').exec(text)?.[1];
   const vendors = Object.fromEntries([...text.matchAll(/^replace (\S+) => (\.\/third_party\/\S+)$/gm)].map(([, module, path]) => [module, {
-    version: required(module), replacementPath: path,
-    replacementTree: entry(path.slice(2), 'tree').sha,
-    replacementFileCount: tree.tree.filter((e) => e.type === 'blob' && e.path.startsWith(path.slice(2) + '/')).length }]));
-  const bindingPath = 'release/dependency-sources/metacubex-utls-replacement.json', binding = blob(bindingPath), meta = JSON.parse(binding);
+    version: required(module), replacementPath: path }]));
   const sourcePolicy = { schema: 'polaris-reviewed-kernel-source-v4', sourceCommit, sourceTree, goVersion: toolchain?.slice(2),
-    goModSha256: digest(goMod), goSumSha256: digest(blob('go.sum')), goDirective: /^go (\S+)$/m.exec(text)?.[1], toolchain,
-    metacubex: { module: meta.module, ...vendors[meta.module], bindingPath, bindingSha256: digest(binding),
-      patchPath: meta.patch, patchSha256: meta.patchSHA256, upstreamCommit: meta.upstreamCommit,
-      upstreamH1: meta.upstreamH1, upstreamZipSha256: meta.upstreamModuleZipSHA256 }, vendors };
+    goDirective: /^go (\S+)$/m.exec(text)?.[1], toolchain, vendors };
   const mobile = JSON.parse(readFileSync(join(ROOT, MOBILE_PATH), 'utf8'));
   const libbox = blob(LIBBOX_BUILD_SOURCE).toString(), gomobile = required('github.com/sagernet/gomobile');
   mobile.android.tags = libboxTags(libbox, 'sharedTags');
   mobile.apple.tags = [...mobile.android.tags, ...libboxTags(libbox, 'darwinTags'), ...libboxTags(libbox, 'notMemcTags')];
   for (const platform of [mobile.android, mobile.apple]) platform.outputName = platform.outputName.replace(mobile.version, version);
   Object.assign(mobile, { version, sourceTag: tag, sourceTagObject: tagObject, sourceCommit, sourceTree,
-    goModSha256: sourcePolicy.goModSha256, goSumSha256: sourcePolicy.goSumSha256, goVersion: sourcePolicy.goVersion,
+    goVersion: sourcePolicy.goVersion,
     gomobileVersion: gomobile, gobindVersion: gomobile, linkerFlags: blob('release/LDFLAGS').toString().trim(), sourcePolicy });
   const { validateMobileSource } = await import('../mobile-core/source-admission.mjs');
   validateMobileSource(mobile);
