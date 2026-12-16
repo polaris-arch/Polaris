@@ -9,8 +9,10 @@ App-built component receipts.
 
 Mobile source admission is independent of desktop public asset availability.
 
-The formal tools use Go **1.27.4**, with source minimum Go **1.27.0**, and
-gomobile/gobind **v0.1.13** on both platforms. This remains the original
+`scripts/desktop-core/import-release.mjs --tag <Core tag>` writes every Core-owned
+field of `source-contract.json`: Go and gomobile/gobind versions from `go.mod`,
+platform tags from `cmd/internal/build_libbox/main.go`, linker flags from
+`release/LDFLAGS`, vendor pins and hashes. None is copied by hand. This remains the original
 `polaris-mobile-fork-input-v1` input schema. Consumption requires its own
 `polaris-mobile-component-v1` receipt, exact sourceContract/nativeInputs,
 generated API and ABI checks, and the `polaris-mobile-<input digest>` BuildID.
@@ -19,7 +21,7 @@ old component/cache receipts cannot be reused under the new identity.
 
 The source input uses zero App overlay and no historical patch replay.
 Verification checks the actual annotated tag object, peel, commit, tree,
-go.mod/go.sum, source-owned tag declaration and clean compiler-input inventory.
+go.mod/go.sum and clean compiler-input inventory.
 The existing App producer binds DirectoryRetirementSourceIdentity to the exact
 selected sourceCommit; a CLI BuildID or source receipt cannot supply that identity.
 
@@ -39,17 +41,16 @@ Formal binding plans are explicit:
   simulator, macOS and tvOS are outside the formal target set. The selected
   Xcode must be newer than **27.1**. Its build and the actual iOS/Simulator
   SDK and compiler identities are recorded and checked through compilation and link.
-- Tags are copied from the actual source-owned libbox declaration, including
+- Tags are generated from the source-owned libbox build tool at import, including
   gvisor, Naive, Tailscale and Apple-only DHCP/low-memory flags. The Go module
   remains `github.com/sagernet/sing-box`; the pinned source repository is
   `polaris-arch/sing-box-polaris`. Published core
   assets use `sing-box-polaris-*`; formal mobile output remains Libbox.
-- Version is passed through fixed ldflags. `ReadTag`/`git describe`, an upstream
+- Version is passed through ldflags, followed by the Core's own `release/LDFLAGS`. `ReadTag`/`git describe`, an upstream
   cache tag, or a reused CLI BuildID cannot provide formal mobile identity.
 
-The formal Android NDK is stable r30, with both `ndkRevision` and
-`ndkSourceRevision` exactly `30.0.16248370`. The explicit
-`ndk-r30-linux.json` profile binds the official Linux archive size, SHA1/SHA256,
+The formal Android NDK is stable r30. `ndk-r30-linux.json` is the only place that
+selects it: the profile binds the revision, the official Linux archive size, SHA1/SHA256,
 root and exact 107-byte source.properties hash. Admission also checks the full
 `Pkg.Revision`, `Pkg.BaseRevision` and `Pkg.ReleaseName`, rejecting duplicate
 keys and mixed preview/stable declarations. This profile and the installer enter

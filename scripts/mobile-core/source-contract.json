@@ -1,6 +1,6 @@
 {
   "schema": "polaris-mobile-fork-input-v1",
-  "state": "reviewed-alpha-patch-source-tag-bound; exact App mobile component receipts and acceptance pending",
+  "state": "reviewed-source-tag-bound; exact App mobile component receipts and acceptance pending",
   "role": "mobile",
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
@@ -19,10 +19,7 @@
   "goVersion": "1.27.4",
   "gomobileVersion": "v0.1.13",
   "gobindVersion": "v0.1.13",
-  "declaredTagsSource": {
-    "path": "cmd/internal/build_libbox/main.go",
-    "sha256": "e7dc27bb13a65b49b8a689b10e071e00a34797a0ecb3e513e2d3dceb0ea39ce6"
-  },
+  "linkerFlags": "-X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0",
   "android": {
     "targets": [
       "android/arm64",
@@ -39,9 +36,6 @@
     "minimumAPI": 24,
     "minimumLoadAlignment": 16384,
     "javaMajor": 17,
-    "ndkRevision": "30.0.16248370",
-    "ndkSourceRevision": "30.0.16248370",
-    "ndkPackage": "android-ndk-r30",
     "ndkArchivePath": "scripts/mobile-core/ndk-r30-linux.json",
     "bootclasspath": {
       "platform": "android-36",

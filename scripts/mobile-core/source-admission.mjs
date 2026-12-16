@@ -7,31 +7,15 @@ import { dirname, join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const versionPattern = new RegExp(JSON.parse(readFileSync(new URL('../lib/polaris-version.json', import.meta.url))).pattern);
-const goVersion = '1.27.4';
 const sourceContractBytes = 65536;
 const sourceControlBytes = 2 * 1024 * 1024;
-const sourceTagsPath = 'cmd/internal/build_libbox/main.go';
 const vendorFileBytes = 32 * 1024 * 1024;
 const vendorTotalBytes = 512 * 1024 * 1024;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 const statOptions = { bigint: true };
 export const receiptPolicy = JSON.parse(readFileSync(new URL('receipt-policy.json', import.meta.url)));
 const limits = receiptPolicy.receipt;
-const vendorDirectories = {
-  'github.com/sagernet/sing-tun': 'sing-tun',
-  'github.com/sagernet/tailscale': 'tailscale',
-  'github.com/metacubex/utls': 'metacubex-utls',
-  'github.com/sagernet/cronet-go': 'cronet-go',
-  'github.com/sagernet/fswatch': 'fswatch',
-  'github.com/sagernet/sing': 'sing',
-  'github.com/sagernet/sing-quic': 'sing-quic',
-  'github.com/sagernet/wireguard-go': 'wireguard-go',
-  'github.com/database64128/tfo-go/v2': 'tfo-go',
-  'github.com/sagernet/sing-vmess': 'sing-vmess',
-  'github.com/libp2p/go-nat': 'go-nat',
-  'github.com/google/nftables': 'google-nftables',
-  'github.com/sagernet/netlink': 'netlink',
-};
+const moduleVersion = /^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 function demand(condition, reason) {
   if (!condition) throw new Error(reason);
@@ -51,8 +35,8 @@ function validateSourcePolicy(policy, source) {
   for (const key of ['sourceCommit', 'sourceTree']) {
     review(hex(policy[key], 40) && policy[key] === source[key], key + ' differs');
   }
-  review(policy.goDirective === '1.27.0' && policy.goVersion === goVersion &&
-    policy.toolchain === 'go' + goVersion, 'exact Go directive/toolchain required');
+  review(/^1\.[0-9]+(?:\.[0-9]+)?$/.test(policy.goDirective) && /^1\.[0-9]+\.[0-9]+$/.test(policy.goVersion) &&
+    policy.toolchain === 'go' + policy.goVersion, 'exact Go directive/toolchain required');
   for (const key of ['goModSha256', 'goSumSha256']) {
     review(hex(policy[key], 64) && policy[key] === source[key], key + ' differs');
   }
@@ -61,7 +45,7 @@ function validateSourcePolicy(policy, source) {
   const vendorFields = ['version', 'replacementPath', 'replacementTree', 'replacementFileCount'];
   review(closed(meta, [...vendorFields, 'module', 'bindingPath', 'bindingSha256', 'patchPath', 'patchSha256',
     'upstreamCommit', 'upstreamH1', 'upstreamZipSha256']) &&
-    meta.module === 'github.com/metacubex/utls' && ['v1.8.8', 'v1.9.0-alpha.1'].includes(meta.version) &&
+    meta.module === 'github.com/metacubex/utls' &&
     meta.replacementPath === './third_party/metacubex-utls' &&
     meta.bindingPath === 'release/dependency-sources/metacubex-utls-replacement.json' &&
     meta.patchPath === 'release/dependency-sources/metacubex-utls-reality-alpn.patch',
@@ -70,13 +54,13 @@ function validateSourcePolicy(policy, source) {
     ['bindingSha256', 'patchSha256', 'upstreamZipSha256'].every((key) => hex(meta[key], 64)) &&
     typeof meta.upstreamH1 === 'string' && /^h1:[A-Za-z0-9+/]{43}=$/.test(meta.upstreamH1),
   'Meta source hashes/baseline sum differ');
-  review(closed(vendors, Object.keys(vendorDirectories)), 'exact reviewed vendor names required');
+  review(object(vendors) && Object.hasOwn(vendors, meta.module), 'Meta vendor declaration required');
   for (const [name, pin] of Object.entries(vendors)) {
     review(closed(pin, vendorFields), 'complete vendor declaration required: ' + name);
-    review(pin.replacementPath === './third_party/' + vendorDirectories[name] && hex(pin.replacementTree, 40) &&
+    review(/^\.\/third_party\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pin.replacementPath) && hex(pin.replacementTree, 40) &&
       Number.isInteger(pin.replacementFileCount) && pin.replacementFileCount > 0 && pin.replacementFileCount <= 65536,
     'invalid vendor pin: ' + name);
-    review(typeof pin.version === 'string' && /^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(pin.version),
+    review(typeof pin.version === 'string' && moduleVersion.test(pin.version),
       'explicit vendor module version required: ' + name);
   }
   review(vendorFields.every((key) => vendors[meta.module][key] === meta[key]),
@@ -99,8 +83,9 @@ export function validateMobileSource(value) {
   validateSourcePolicy(value.sourcePolicy, value);
   demand(value.sourceOverlay === 0 && exactList(value.patches, []) && exactList(value.dependencyPatches, []),
     'formal mobile source must be zero-overlay');
-  demand(value.goVersion === value.sourcePolicy.goVersion && value.gomobileVersion === 'v0.1.13' &&
+  demand(value.goVersion === value.sourcePolicy.goVersion && moduleVersion.test(value.gomobileVersion) &&
     value.gobindVersion === value.gomobileVersion, 'formal generator must match the actual source module and API');
+  demand(typeof value.linkerFlags === 'string' && /^\S+(?: \S+)*$/.test(value.linkerFlags), 'Core linker flags required');
   demand(value.artifactPins == null && value.producerReceipt == null && value.AppAccepted === false &&
     value.devicePassed === false && value.publicationEligible === false, 'input declarations cannot issue artifact acceptance');
 
@@ -109,9 +94,6 @@ export function validateMobileSource(value) {
     exactList(android.abis, ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']) && android.minimumAPI === 24 &&
     android.minimumLoadAlignment === 16384 && android.javaMajor === 17 && android.legacyAPI21Enabled === false,
   'formal Android requires one API24/four-ABI AAR and no legacy variant');
-  demand(android.ndkRevision === '30.0.16248370' && android.ndkSourceRevision === android.ndkRevision &&
-    android.ndkPackage === 'android-ndk-r30' && android.ndkArchivePath === 'scripts/mobile-core/ndk-r30-linux.json',
-  'formal Android NDK differs');
   demand(object(apple) && exactList(apple.targets, ['ios/arm64', 'iossimulator/arm64']) &&
     exactList(apple.slices, ['ios-arm64', 'ios-arm64-simulator']) && apple.minimumOS === apple.appMinimumOS &&
     apple.appMinimumOS === '17.0' && apple.macOSTvOSIncluded === false,
@@ -130,8 +112,6 @@ export function validateMobileSource(value) {
     demand(posix.basename(outputName) === outputName && win32.basename(outputName) === outputName,
       'asset basename cannot escape output slot');
   }
-  const appleTags = new Set([...android.tags, 'with_dhcp', 'grpcnotrace', 'with_low_memory']);
-  demand(appleTags.size === apple.tags.length && apple.tags.every((tag) => appleTags.has(tag)), 'Apple target-only tags differ');
   return value;
 }
 
@@ -573,10 +553,6 @@ function verifyCheckout(root, source, raw, generatorOutputs) {
   demand(text('rev-parse', 'HEAD') === source.sourceCommit &&
     git('status', '--porcelain=v1', '--untracked-files=no', '-z').length === 0,
     'source checkout must be exact and clean before mobile bind');
-  const declaration = join(root, sourceTagsPath);
-  demand(realpathSync(dirname(declaration)) === dirname(declaration) &&
-    pinned(declaration, sourceControlBytes).pin.sha256 === source.declaredTagsSource.sha256,
-    'source-owned tags declaration differs');
   // Zero overlay includes ignored compiler/embed inputs. Only the producer's
   // verified generator output has the existing fixed build/ exception. Use
   // Git's quoted listing, including its local core.quotePath setting, because
@@ -599,8 +575,6 @@ function verifyCheckout(root, source, raw, generatorOutputs) {
 
 function sourceCheckout(root, raw, prepare, generatorOutputs = false) {
   const source = validateSourceBytes(raw);
-  demand(source.declaredTagsSource?.path === sourceTagsPath && hex(source.declaredTagsSource.sha256, 64),
-    'source-owned tags declaration differs');
   if (prepare) {
     root = resolve(root);
     // The caller owns the private parent. Never follow an alternate checkout
@@ -726,7 +700,7 @@ export function reviewedSource(root, source) {
 function mobileLinkerFlagsPrefix(source) {
   return '-X github.com/sagernet/sing-box/constant.Version=' + source.version +
     ' -X github.com/sagernet/sing-box/constant.DirectoryRetirementSourceIdentity=' + source.sourceCommit +
-    ' -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid=polaris-mobile-';
+    ' ' + source.linkerFlags + ' -s -w -buildid=polaris-mobile-';
 }
 
 export function bindingPlans(source) {

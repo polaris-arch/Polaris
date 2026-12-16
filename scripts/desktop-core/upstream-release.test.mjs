@@ -11,10 +11,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nativeReleaseGoVersion } from '../native-payload-input.mjs';
 import { digest, desktopSourceGoVersion } from './source-graph.mjs';
-import { consumeRelease, verifyPackagedRelease, RELEASE_TARGETS, validateReleaseContract, releasePayloadMembers, publicBytes, verifyReleaseCore, releaseSingTunDependency, releaseInstallationContract, UPSTREAM_INSTALLATION_DOMAIN } from './release-consumer.mjs';
+import { consumeRelease, verifyPackagedRelease, RELEASE_TARGETS, validateReleaseContract, releasePayloadMembers, publicBytes, verifyReleaseCore, releaseInstallationContract, UPSTREAM_INSTALLATION_DOMAIN } from './release-consumer.mjs';
 import { selectedCoreManifest } from '../lib/core-identity.mjs';
 import { upstreamMetadata, upstreamPayloadPins, contractPublicAssets } from './upstream-release.mjs';
-import { desktopSourcePolicy, readReleaseIndex } from './import-release.mjs';
+import { desktopSourcePolicy, libboxTags, readReleaseIndex } from './import-release.mjs';
 
 test('desktop import records only the declared neighbor capability of its Core source', () => {
   const old = { goVersion: '1.27.4' };
@@ -26,6 +26,13 @@ test('desktop import records only the declared neighbor capability of its Core s
   assert.deepEqual(desktopSourcePolicy('1.27.4', field.replace('LOCAL_REPLACE', 'PENDING_ADAPTER')), old);
   assert.deepEqual(desktopSourcePolicy('1.27.4', `\t${field}\n`),
     { ...old, runtimeCapabilities: ['predefined-neighbor-server-v1'] });
+});
+test('mobile import reads every libbox tag group in source order and refuses non-literal tags', () => {
+  const source = '\tsharedTags = append(sharedTags, "with_a", "with_b")\n\t// sharedTags = append(sharedTags, "old")\n'
+    + '\tdarwinTags = append(darwinTags, "with_c")\n\tsharedTags = append(sharedTags, "with_d")\n';
+  assert.deepEqual(libboxTags(source, 'sharedTags'), ['with_a', 'with_b', 'with_d']);
+  assert.throws(() => libboxTags(source, 'notMemcTags'), /notMemcTags missing/);
+  assert.throws(() => libboxTags('\tsharedTags = append(sharedTags, extra...)\n', 'sharedTags'), SyntaxError);
 });
 // Frozen G4 source coordinates, with synthetic payloads only. These tests do
 // not assert that a release exists or that any native artifact has passed.

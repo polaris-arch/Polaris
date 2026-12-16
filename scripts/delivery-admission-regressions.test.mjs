@@ -590,8 +590,6 @@ test('reviewed source observes every vendor object and enforces the independent 
     const sha = bytes => createHash('sha256').update(bytes).digest('hex');
     const source = JSON.parse(readFileSync(new URL('mobile-core/source-contract.json', import.meta.url)));
     write('.gitignore', '/build/\n*.overlay\n');
-    write(source.declaredTagsSource.path, 'package main\n');
-    source.declaredTagsSource.sha256 = sha('package main\n');
     const policy = source.sourcePolicy, { metacubex: meta } = policy;
     const vendors = Object.entries(policy.vendors);
     const changedFiles = ['conn.go', 'reality.go'];
@@ -734,9 +732,9 @@ process.exit(result.status ?? 94);
       writeFileSync(join(android, 'ignored.overlay'), 'foreign build input');
       refuse(verify(android, '--generator-outputs'), /zero-overlay/);
 
-      const invalid = { ...source, declaredTagsSource: { ...source.declaredTagsSource, sha256: 'invalid' } };
+      const invalid = { ...source, linkerFlags: '' };
       const untouched = join(folder, 'invalid-source');
-      refuse(adapter(untouched, invalid), /tags declaration differs/);
+      refuse(adapter(untouched, invalid), /linker flags required/);
       assert.equal(existsSync(untouched), false);
       refuse(adapter(untouched, { ...source, extra: 'x'.repeat(65536) }), /mobile input contract is too large/);
       assert.equal(existsSync(untouched), false);
@@ -916,7 +914,7 @@ test('native mobile BuildInfo admits each exact platform and preserves original 
       [producerRaw.replace('/producer/', 'relative/'), /filename differs/],
       [producerRaw.replace('/producer/', '/\0producer/'), /filename differs/],
       [producerRaw.replace(basename, 'other.so'), /filename differs/],
-      [producerRaw.replace(android.facts.goVersion, '1.27.3'), /header\/body differs/],
+      [producerRaw.replace(android.facts.goVersion, '0.0.0'), /header\/body differs/],
       [producerRaw.replace('\n\t', '\r\n\t'), /header\/body differs/],
       [producerRaw + '\n', /body differs/],
       [producerRaw.replace('gobind', '樹'), /body differs/],
@@ -968,7 +966,7 @@ test('mobile BuildInfo rejects wrong settings, platform tags, BuildID, and exact
       assert.throws(() => verifyMobileBuildFixture(changed), /setting differs|feature tags differ/);
     }
     const wrongVersion = input();
-    wrongVersion.facts.goVersion = '1.27.5';
+    wrongVersion.facts.goVersion = '0.0.0';
     assert.throws(() => verifyMobileBuildFixture(wrongVersion), /Go version differs/);
     for (const changed of [input(), input('ios'), input('ios', 'arm64', true)]) {
       changed.facts.settings['-tags'] = changed.target.simulator
@@ -982,7 +980,7 @@ test('mobile BuildInfo rejects wrong settings, platform tags, BuildID, and exact
     const observed = input();
     const retirementFlag = ' -X github.com/sagernet/sing-box/constant.DirectoryRetirementSourceIdentity=' + observed.source.sourceCommit;
     const flags = '-X github.com/sagernet/sing-box/constant.Version=' + observed.source.version + retirementFlag
-      + ' -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid=' + nativeId;
+      + ' ' + observed.source.linkerFlags + ' -s -w -buildid=' + nativeId;
     verifyMobileBuildFixture(observed);
     observed.facts.settings['-ldflags'] = flags;
     verifyMobileBuildFixture(observed);
@@ -1150,13 +1148,14 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
   const value = JSON.parse(raw);
   assert.equal(validateMobileSource(value), value);
   const meta = 'github.com/metacubex/utls';
-  for (const [version, replacementFileCount] of [['v1.8.8', 355], ['v1.9.0-alpha.1', 374]]) {
-    const candidate = structuredClone(value);
-    const pin = { version, replacementFileCount };
-    Object.assign(candidate.sourcePolicy.metacubex, pin);
-    Object.assign(candidate.sourcePolicy.vendors[meta], pin);
-    assert.equal(validateMobileSource(candidate), candidate);
-  }
+  const upgraded = structuredClone(value), { sourcePolicy } = upgraded;
+  sourcePolicy.metacubex.version = sourcePolicy.vendors[meta].version = 'v9.9.9';
+  Object.assign(sourcePolicy, { goDirective: '1.99.0', goVersion: '1.99.1', toolchain: 'go1.99.1' });
+  sourcePolicy.vendors['example.org/added'] = { ...sourcePolicy.vendors[meta], replacementPath: './third_party/added' };
+  delete sourcePolicy.vendors['github.com/sagernet/fswatch'];
+  Object.assign(upgraded, { goVersion: '1.99.1', gomobileVersion: 'v0.9.9', gobindVersion: 'v0.9.9' });
+  for (const platform of [upgraded.android, upgraded.apple]) platform.tags.push('with_added');
+  assert.equal(validateMobileSource(upgraded), upgraded);
   for (const channel of ['alpha', 'beta', 'rc']) {
     const candidate = structuredClone(value), version = `1.15.0-polaris-${channel}.1.1`;
     for (const platform of [candidate.android, candidate.apple]) {
@@ -1168,16 +1167,17 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
   const mutations = [
     [(row) => { row.sourceTag += '.1'; }, /source tag\/version differs/],
     [(row) => { row.android.abis.pop(); }, /four-ABI/],
-    [(row) => { row.apple.tags = [...row.android.tags]; }, /Apple target-only tags/],
     [(row) => { row.android.outputName += '/escaped.aar'; }, /basename cannot escape/],
     [(row) => { row.android.outputName += '\\escaped.aar'; }, /basename cannot escape/],
     [(row) => { row.sourceOverlay = false; }, /zero-overlay/],
     [(row) => { row.AppAccepted = true; }, /cannot issue artifact acceptance/],
     [(row) => { row.sourcePolicy.sourceTree = '0'.repeat(40); }, /reviewed source policy: sourceTree differs/],
-    [(row) => { delete row.sourcePolicy.vendors[meta]; }, /exact reviewed vendor names/],
+    [(row) => { delete row.sourcePolicy.vendors[meta]; }, /Meta vendor declaration required/],
     [(row) => {
-      row.sourcePolicy.metacubex.version = row.sourcePolicy.vendors[meta].version = 'v9.9.9';
-    }, /exact Meta source declaration/],
+      row.sourcePolicy.metacubex.version = row.sourcePolicy.vendors[meta].version = 'latest';
+    }, /explicit vendor module version/],
+    [(row) => { row.sourcePolicy.vendors['github.com/sagernet/fswatch'].replacementPath = './third_party/..'; }, /invalid vendor pin/],
+    [(row) => { row.sourcePolicy.toolchain = 'go1.0.0'; }, /exact Go directive\/toolchain/],
     [(row) => { row.sourcePolicy.vendors[meta].replacementFileCount++; }, /Meta and reviewed-vendor declarations disagree/],
   ];
   for (const [mutate, expected] of mutations) {
@@ -1243,7 +1243,7 @@ test('the normal mobile declaration worker supplies exact Android and Apple bind
   const ldflags = linkerFlagsPrefix + '4'.repeat(64);
   assert.equal(ldflags, '-X github.com/sagernet/sing-box/constant.Version=' + source.version +
     ' -X github.com/sagernet/sing-box/constant.DirectoryRetirementSourceIdentity=' + source.sourceCommit +
-    ' -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid=polaris-mobile-' + '4'.repeat(64));
+    ' ' + source.linkerFlags + ' -s -w -buildid=polaris-mobile-' + '4'.repeat(64));
   assert.deepEqual(Object.keys(platforms), ['android', 'apple']);
   const paths = { gomobile: '/fixture/工具 bin/gomobile', output: '/fixture/output name',
     minimumAPI: '24', bootclasspath: '/fixture/android sdk/android.jar', ldflags };

@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const formalProfile = fileURLToPath(new URL('./ndk-r30-linux.json', import.meta.url));
-const formalProfileSha256 = 'db468c29e87569f09ca04dc3b3d2137554124cf755ebdf68371cfdff466f6a30';
 const archivePath = relative(fileURLToPath(new URL('../..', import.meta.url)), formalProfile);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -165,8 +164,6 @@ function main() {
   const profilePath = realPath(values.profile);
   assert.equal(profilePath, formalProfile, 'exact reviewed formal NDK profile required');
   const profileBytes = readFileSync(profilePath);
-  assert.equal(sha256(profileBytes), formalProfileSha256, 'formal NDK profile bytes differ');
-  // This byte pin includes the exact revision, package root and source.properties digest.
   const profile = JSON.parse(utf8.decode(profileBytes));
   const [root, localArchive] = positionals;
   const licenseOnly = values['check-license-only'];
