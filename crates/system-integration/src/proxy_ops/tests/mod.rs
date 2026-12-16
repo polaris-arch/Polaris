@@ -47,6 +47,7 @@ struct MockOps {
     clear_fails: bool,
     restore_fails: bool,
     forced_relation: Option<ProxySnapshotRelation>,
+    unmanageable_service_holds_proxy: bool,
 }
 impl SystemProxyOps for MockOps {
     fn exact_transaction_available(&self) -> Result<bool, SystemIntegrationError> {
@@ -81,6 +82,12 @@ impl SystemProxyOps for MockOps {
     }
     fn requires_original_snapshot(&self) -> bool {
         self.requires_snapshot
+    }
+    fn mac_service_holds_proxy(
+        &self,
+        _: &MacProxyServiceSnapshot,
+    ) -> Result<bool, SystemIntegrationError> {
+        Ok(self.unmanageable_service_holds_proxy)
     }
     fn capture_transaction_snapshot(
         &self,
@@ -5636,47 +5643,63 @@ fn persisted_partial_restore_anchor_restores_only_unedited_values() {
 }
 
 #[test]
-fn mac_service_scope_changes_retain_authority_for_still_owned_services() {
-    let original = exact_mac_snapshot(vec![
-        exact_mac_service("a", false),
-        exact_mac_service("b", false),
-    ]);
-    let applied = exact_mac_snapshot(vec![
-        exact_mac_service("a", true),
-        exact_mac_service("b", true),
-    ]);
-    let mut added = applied.clone();
-    added
-        .mac_services
-        .push(exact_mac_service("new-foreign-service", true));
-    let mut removed = applied.clone();
-    removed.mac_services.pop();
-    for live in [added, removed] {
+fn mac_restore_follows_added_and_removed_services() {
+    let before = [exact_mac_service("a", false), exact_mac_service("b", false)];
+    let ours = [exact_mac_service("a", true), exact_mac_service("b", true)];
+    let added = exact_mac_service("added", true);
+    let original = exact_mac_snapshot(before.to_vec());
+    let applied = exact_mac_snapshot(ours.to_vec());
+    let [before_a, before_b] = before;
+    let [ours_a, ours_b] = ours;
+    for (live, expected) in [
+        (
+            vec![ours_a, ours_b.clone(), added.clone()],
+            vec![before_a, before_b.clone(), added.clone()],
+        ),
+        (vec![ours_b, added.clone()], vec![before_b, added]),
+    ] {
         for phase in [
             ProxyMarkerPhase::Applying,
             ProxyMarkerPhase::Owned,
             ProxyMarkerPhase::Restoring,
         ] {
             let marker = mem_marker();
-            let saved = seed_current_marker(&marker, &original, &original, &applied, phase);
-            let mut controller = SystemProxyController::new(exact_ops(live.clone()), marker);
-            let error = controller.disable().unwrap_err();
-            assert!(error.to_string().contains("scope_changed"));
-            assert!(!controller
-                .ops
-                .calls
-                .borrow()
-                .contains(&"restore_transaction"));
+            seed_current_marker(&marker, &original, &original, &applied, phase);
+            let ops = exact_ops(exact_mac_snapshot(live.clone()));
+            let mut controller = SystemProxyController::new(ops, marker);
+            controller.disable().unwrap();
             assert_eq!(
                 controller.ops.transaction_status.borrow().as_ref(),
-                Some(&live)
+                Some(&exact_mac_snapshot(expected.clone()))
             );
-            assert_eq!(
-                controller.marker.read_checked(),
-                ProxyMarkerRead::CurrentValidated(saved)
-            );
+            assert!(!controller.has_marker());
         }
     }
+
+    // 服务只是暂时不可管理：先恢复其余服务，等它回来再补上。
+    let marker = mem_marker();
+    seed_current_marker(
+        &marker,
+        &original,
+        &original,
+        &applied,
+        ProxyMarkerPhase::Owned,
+    );
+    let [ours_a, ours_b] = [0, 1].map(|index| applied.mac_services[index].clone());
+    let mut ops = exact_ops(exact_mac_snapshot(vec![ours_a]));
+    ops.unmanageable_service_holds_proxy = true;
+    let mut controller = SystemProxyController::new(ops, marker);
+    assert!(controller.disable().is_err());
+    let mut live = controller.ops.transaction_status.take().unwrap();
+    assert_eq!(live.mac_services, original.mac_services[..1]);
+    live.mac_services.push(ours_b);
+    controller.ops.transaction_status.replace(Some(live));
+    controller.disable().unwrap();
+    assert_eq!(
+        controller.ops.transaction_status.borrow().as_ref(),
+        Some(&original)
+    );
+    assert!(!controller.has_marker());
 }
 
 #[test]

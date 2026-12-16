@@ -195,6 +195,14 @@ pub trait SystemProxyOps {
         Ok(None)
     }
 
+    /// 不在当前可管理范围内的网络服务是否仍指向 Polaris；已从系统删除 → `false`。
+    fn mac_service_holds_proxy(
+        &self,
+        _applied: &MacProxyServiceSnapshot,
+    ) -> Result<bool, SystemIntegrationError> {
+        Ok(false)
+    }
+
     /// V2 事务读取面。默认投影实现只服务纯内存替身；三平台生产实现覆盖为 exact 快照。
     fn capture_transaction_snapshot(
         &self,
@@ -1305,6 +1313,18 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
             return Err(error);
         }
         Ok(Some(restored))
+    }
+
+    fn mac_service_holds_proxy(
+        &self,
+        applied: &MacProxyServiceSnapshot,
+    ) -> Result<bool, SystemIntegrationError> {
+        let Some(read) = self.legacy_proxy_reader() else {
+            return Ok(false);
+        };
+        let service = read(&applied.service_id, false).map_err(SystemIntegrationError::proxy)?;
+        Ok(service
+            .is_some_and(|service| mac_has_applied_endpoint(&service.status, &applied.status)))
     }
 
     fn capture_transaction_snapshot(

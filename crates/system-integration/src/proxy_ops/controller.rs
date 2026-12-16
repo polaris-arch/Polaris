@@ -845,9 +845,9 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 self.clear_current_marker(txn_id, ProxyMarkerPhase::RestoredPendingClear)?;
             }
             ProxyMarkerPhase::Restoring => {
-                let current = self.ops.capture_transaction_snapshot()?;
-                validate_current_scope(applied, &current)?;
+                let live = self.ops.capture_transaction_snapshot()?;
                 let restore_base = marker.exact_restore_base.as_ref().unwrap_or(applied);
+                let current = in_service_scope(&live, restore_base);
                 // 上次恢复失败后这些值可能又变过：仍停在恢复起点的才写回，其余保留当前值。
                 let target = owned_restore_target(original, restore_base, &current)?;
                 let (from, original) = match &target {
@@ -869,11 +869,10 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                     | ProxySnapshotRelation::Unchanged
                     | ProxySnapshotRelation::Prefix => {
                         self.restore_current_transaction(
-                            txn_id,
+                            &marker,
                             original,
-                            applied,
-                            marker.exact_prior_applied.as_ref(),
                             &current,
+                            &live,
                             restored_os,
                         )?;
                     }
@@ -885,8 +884,8 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 }
             }
             ProxyMarkerPhase::Applying | ProxyMarkerPhase::Owned => {
-                let current = self.ops.capture_transaction_snapshot()?;
-                validate_current_scope(applied, &current)?;
+                let live = self.ops.capture_transaction_snapshot()?;
+                let current = in_service_scope(&live, applied);
                 let relation = self.ops.snapshot_relation(apply_base, applied, &current);
                 let target = if marker.phase == ProxyMarkerPhase::Owned {
                     owned_restore_target(original, applied, &current)?
@@ -966,11 +965,10 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                         }
                     }
                     self.restore_current_transaction(
-                        txn_id,
+                        &marker,
                         original,
-                        applied,
-                        marker.exact_prior_applied.as_ref(),
                         &current,
+                        &live,
                         restored_os,
                     )?;
                 }
@@ -982,16 +980,40 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
 
     fn restore_current_transaction(
         &self,
-        txn_id: &str,
+        marker: &ProxyMarkerData,
         original: &ProxyTransactionSnapshot,
-        applied: &ProxyTransactionSnapshot,
-        prior_applied: Option<&ProxyTransactionSnapshot>,
         current: &ProxyTransactionSnapshot,
+        live: &ProxyTransactionSnapshot,
         restored_os: &mut bool,
     ) -> Result<(), SystemIntegrationError> {
-        validate_restore_scope_with_prior(original, applied, prior_applied, current)?;
-        self.ops.restore_transaction(original, current)?;
+        let txn_id = marker
+            .txn_id
+            .as_deref()
+            .expect("strict current marker always has txn_id");
+        let applied = marker
+            .exact_applied
+            .as_ref()
+            .expect("strict current marker always has exact_applied");
+        validate_restore_scope_with_prior(
+            original,
+            applied,
+            marker.exact_prior_applied.as_ref(),
+            current,
+        )?;
+        // Helper 要求目标与现状的服务集合一致：新增服务的目标就是它的当前值，不会被写。
+        self.ops
+            .restore_transaction(&in_service_scope(original, live), live)?;
         *restored_os = true;
+        for service in &applied.mac_services {
+            let listed =
+                |now: &crate::proxy::MacProxyServiceSnapshot| now.service_id == service.service_id;
+            if !live.mac_services.iter().any(listed) && self.ops.mac_service_holds_proxy(service)? {
+                return Err(SystemIntegrationError::proxy(format!(
+                    "macOS 网络服务 {} 仍有 Polaris 代理配置，当前无法管理",
+                    service.service_name
+                )));
+            }
+        }
         self.advance_current_phase(
             txn_id,
             ProxyMarkerPhase::Restoring,
@@ -1151,24 +1173,26 @@ fn owned_restore_target(
     Ok(changed.then_some(target))
 }
 
-/// A changed service set is not proof that all previously owned fields are foreign.
-/// Reuse the exact snapshot validator before the ownership relation can clear a marker.
-fn validate_current_scope(
-    applied: &ProxyTransactionSnapshot,
-    current: &ProxyTransactionSnapshot,
-) -> Result<(), SystemIntegrationError> {
-    if !applied.mac_services.is_empty() {
-        crate::proxy::validate_mac_proxy_snapshots(
-            &applied.mac_services,
-            Some(&current.mac_services),
-        )
-        .map_err(|error| {
-            SystemIntegrationError::proxy(format!(
-                "macOS scope_changed: {error}; 保留 marker，拒绝扩大恢复范围",
-            ))
-        })?;
-    }
-    Ok(())
+/// 按 `scope` 的网络服务取 `values`；`values` 里没有的服务沿用 `scope` 的值。
+fn in_service_scope(
+    values: &ProxyTransactionSnapshot,
+    scope: &ProxyTransactionSnapshot,
+) -> ProxyTransactionSnapshot {
+    let missing_from = |services: &[crate::proxy::MacProxyServiceSnapshot], id: &str| {
+        !services.iter().any(|service| service.service_id == id)
+    };
+    let mut aligned = values.clone();
+    aligned
+        .mac_services
+        .retain(|value| !missing_from(&scope.mac_services, &value.service_id));
+    aligned.mac_services.extend(
+        scope
+            .mac_services
+            .iter()
+            .filter(|service| missing_from(&values.mac_services, &service.service_id))
+            .cloned(),
+    );
+    aligned
 }
 
 /// Removing or disabling a macOS Proxies protocol also affects unowned keys.
