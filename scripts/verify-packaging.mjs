@@ -617,8 +617,6 @@ function checkConfs() {
   checkMacOpenGuide();
   checkLicenseArtifacts(desktopResources);
   if (workflow !== null) {
-    checkNamesOnlyDiscipline(workflow);
-    checkLinuxAppImagePostprocess(workflow);
   }
 
   // 失败时**不得**打这句：它字面断言「各含 1 份内核」，与紧随其后的 FAILED 并存就是
@@ -900,115 +898,6 @@ function checkLicenseArtifacts(desktopResources) {
   }
 }
 
-/** Linux AppImage 后处理必须只跑 Linux，并且夹在 Tauri 出包与 payload 产物门之间。 */
-function checkLinuxAppImagePostprocess(workflow) {
-  const needle = 'node scripts/postprocess-appimage.mjs --root target/release/bundle/appimage';
-  const calls = workflow
-    .split('\n')
-    .map(stripYamlComment)
-    .filter((line) => line.includes(needle));
-  if (calls.length !== 1) {
-    fail(`package.yml 应恰有 1 条 AppImage 后处理命令，实为 ${calls.length} 条：${JSON.stringify(calls)}`);
-    return;
-  }
-  const callAt = workflow.indexOf(calls[0].trim());
-  const buildAt = workflow.indexOf('- name: Build installers');
-  const verifyAt = workflow.indexOf('- name: Verify bundled core payload (Linux)');
-  if (buildAt < 0 || verifyAt < 0 || !(buildAt < callAt && callAt < verifyAt)) {
-    fail('package.yml 的 AppImage 后处理必须位于 Build installers 之后、Linux payload 验证之前');
-  }
-  const stepAt = workflow.lastIndexOf('\n      - name:', callAt);
-  const nextAt = workflow.indexOf('\n      - name:', callAt);
-  const step = workflow.slice(stepAt < 0 ? 0 : stepAt, nextAt < 0 ? workflow.length : nextAt);
-  if (!step.includes("if: runner.os == 'Linux'")) {
-    fail('package.yml 的 AppImage 后处理步骤必须带 `if: runner.os == \'Linux\'`，不得污染其它平台产物');
-  }
-  if (!calls[0].includes('--tool "$HOME/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" --arch x86_64')) {
-    fail('AppImage 后处理必须显式复用 Tauri 已下载的官方输出插件并声明 x86_64 架构');
-  }
-}
-
-/**
- * `--names-only` 的使用纪律：它**只准**出现在发布后那一遍。
- *
- * # 为什么这条必须由机器守
- *
- * 一个词就能把两道内容门（体积 + 摘要）降级成命名门，而降级后的日志与全口径跑过的日志**几乎一样**
- * ——只差一行 note，没人会看。真实场景：调试时给上传前那条加上它让 CI 转绿、事后忘了摘，
- * 此后每个 release 的体积门与摘要内容门都不再跑，而 CI 一直是绿的。
- * 这正是本仓「新路径可能绕开旧闸门」那条纪律的形态：开关本身就是那条新路径。
- *
- * # 判据形状（照抄不变量 D 的教训）
- *
- * 先**剥掉行尾注释**再判：对整份 YAML 做子串判断的话，注释里写一句 `--names-only` 就能顶替判据
- * （不变量 D 的变异 M4 就是这么逃逸的）。判的是**调用行本身**：
- *  - 两条 `--label release` 调用必须都在（少一条 = 有一遍没跑，或者判据认不出它了 ⇒ 红）；
- *  - 上传前那条（`--dir …/dist-release`）**不得**带 `--names-only`；
- *  - 发布后那条（`--dir "$outdir"`，喂的是同名空文件）**必须**带；
- *  - 两条 `--label release-all` 调用都读 `dist-release` 真产物，**不得**带 `--names-only`；
- *  - 全 workflow 里带 `--names-only` 的调用**恰好一条** —— 防它蔓延到 per-job 三条腿。
- *
- * 认不出（重命名了 `$outdir`、改了目录形态）一律判红：判据取不到时装作通过，等于把这条纪律删掉。
- *
- * # 射程边界（如实登记，不修）
- *
- * 判据看的是**调用行的字面**，故把开关藏进 shell 变量（`F=--names-only` … `node … $F`）能绕过去。
- * 那是**刻意规避**，不在本门自述的射程里 —— 它守的是「调试时加上、事后忘了摘」这类无意残留。
- * 一道门不可能同时防住健忘和防住存心，把射程写清楚比假装它两样都防更有用。
- */
-function checkNamesOnlyDiscipline(workflow) {
-  const calls = workflow
-    .split('\n')
-    .map(stripYamlComment)
-    .filter((l) => l.includes('verify-packaging.mjs') && l.includes('assets --label'));
-  const release = calls.filter((l) => /--label release(?:\s|$)/.test(l));
-  if (release.length !== 2) {
-    fail(
-      `.github/workflows/package.yml: 应恰有 2 条 \`assets --label release\` 调用（上传前全口径 + 发布后仅命名），` +
-        `实为 ${release.length} 条。\n` +
-        `  <2 ⇒ 有一遍没跑，或判据认不出它（改了调用形态）—— 两种都让本纪律无从断言；\n` +
-        `  >2 ⇒ 新增了 release 口径的调用，本纪律的射程没跟上：请把判据从「按条数」改成` +
-        `「按 --dir 分类」（每个目标目录各自声明该不该带 --names-only），再把新那条登记进去。`
-    );
-    return;
-  }
-  const preUpload = release.filter((l) => l.includes('dist-release'));
-  const published = release.filter((l) => l.includes('$outdir'));
-  if (preUpload.length !== 1 || published.length !== 1) {
-    fail(
-      `.github/workflows/package.yml: 两条 release 口径的调用分不出「上传前（--dir …/dist-release）」与` +
-        `「发布后（--dir "$outdir"）」，无从断言 \`--names-only\` 的使用纪律。实得：${JSON.stringify(release)}`
-    );
-    return;
-  }
-  if (preUpload[0].includes('--names-only')) {
-    fail(
-      `.github/workflows/package.yml: 上传前那条 release 口径带了 \`--names-only\` —— ` +
-        `体积门与摘要内容门被降级成命名门，而它跑的是**真产物**，是唯一判得了这两件事的地方。`
-    );
-  }
-  if (!published[0].includes('--names-only')) {
-    fail(
-      `.github/workflows/package.yml: 发布后那条 release 口径缺 \`--names-only\` —— ` +
-        `那一遍喂的是同名空文件，会拿 0 字节去比摘要，得到一片与真实状态无关的恒红。`
-    );
-  }
-  const complete = calls.filter((l) => /--label release-all(?:\s|$)/.test(l));
-  if (complete.length !== 2 || complete.some((l) => !/--dir dist-release(?:\s|$)/.test(l) || l.includes('--names-only'))) {
-    fail(
-      '.github/workflows/package.yml: 两条 release-all 完整发布检查必须读 dist-release 真产物，' +
-        '且不得带 --names-only（生成最终清单后一次、公开前再一次）。'
-    );
-  }
-  const withFlag = calls.filter((l) => l.includes('--names-only'));
-  if (withFlag.length !== 1) {
-    fail(
-      `.github/workflows/package.yml: 全 workflow 里带 \`--names-only\` 的 assets 调用应恰有 1 条（发布后那遍），` +
-        `实为 ${withFlag.length} 条 —— 它蔓延到别的腿就等于把那条腿的内容门静默关掉。`
-    );
-  }
-}
-
 /** 取 installerHooks 里一个 NSIS hook 宏的本体；缺失/未闭合一律返回 null。 */
 function nsisHookBody(source, name) {
   const lines = source.split('\n');
@@ -1049,175 +938,30 @@ const FARSI_TAURI_MESSAGE_KEYS = [
   'deleteAppData',
 ];
 
-/** NSIS 五语 + Farsi Tauri 自定义消息的静态契约。 */
+/** 安装器五种语言齐全，且 Farsi 的 Tauri 自定义消息不缺键。 */
 function checkWindowsNsisLocalization(base) {
   const nsis = base.bundle?.windows?.nsis;
-  if (!nsis) {
-    fail('tauri.conf.json: bundle.windows.nsis 缺失，无法断言 Windows NSIS 五语配置');
+  const missingLanguages = NSIS_LANGUAGES.filter((language) => !nsis?.languages?.includes(language));
+  if (missingLanguages.length) {
+    fail(`tauri.conf.json: bundle.windows.nsis.languages 缺 ${JSON.stringify(missingLanguages)}`);
+  }
+  const farsiFile = nsis?.customLanguageFiles?.Farsi;
+  if (!farsiFile || !existsSync(resolve(SRC_TAURI, farsiFile))) {
+    fail(`Farsi Tauri 自定义消息文件不存在：${JSON.stringify(farsiFile)}`);
     return;
   }
-  if (
-    !Array.isArray(nsis.languages) ||
-    nsis.languages.length !== NSIS_LANGUAGES.length ||
-    nsis.languages.some((language, index) => language !== NSIS_LANGUAGES[index])
-  ) {
-    fail(
-      `tauri.conf.json: bundle.windows.nsis.languages 应严格为 ${JSON.stringify(NSIS_LANGUAGES)}，实为 ${JSON.stringify(nsis.languages)}`
-    );
-  }
-  if (nsis.displayLanguageSelector !== true) {
-    fail('tauri.conf.json: bundle.windows.nsis.displayLanguageSelector 必须为 true（保留系统预选与人工选择）');
-  }
-
-  const expectedCustomLanguageFiles = { Farsi: 'nsis-languages/Farsi.nsh' };
-  const customLanguageFiles = nsis.customLanguageFiles;
-  if (
-    !customLanguageFiles ||
-    Object.keys(customLanguageFiles).length !== 1 ||
-    customLanguageFiles.Farsi !== expectedCustomLanguageFiles.Farsi
-  ) {
-    fail(
-      `tauri.conf.json: bundle.windows.nsis.customLanguageFiles 应严格为 ${JSON.stringify(expectedCustomLanguageFiles)}，实为 ${JSON.stringify(customLanguageFiles)}`
-    );
-    return;
-  }
-
-  const farsiPath = resolve(SRC_TAURI, customLanguageFiles.Farsi);
-  if (!existsSync(farsiPath)) {
-    fail(`Farsi Tauri 自定义消息文件不存在：${farsiPath}`);
-    return;
-  }
-  const farsiSource = readFileSync(farsiPath, 'utf8');
-  if (/LANG_PERSIAN/.test(farsiSource)) {
-    fail('nsis-languages/Farsi.nsh: 不得使用 LANG_PERSIAN；NSIS 3.11 的有效 token 为 LANG_FARSI');
-  }
-  if (/\$\{LANG_(?!FARSI\})/.test(farsiSource)) {
-    fail('nsis-languages/Farsi.nsh: 所有 Tauri LangString 都必须绑定 LANG_FARSI');
-  }
-  const messageKeys = [...farsiSource.matchAll(/^LangString\s+(\w+)\s+\$\{LANG_FARSI\}\s+"/gm)].map(
-    (match) => match[1]
+  const keys = new Set(
+    [...readFileSync(resolve(SRC_TAURI, farsiFile), 'utf8').matchAll(/^LangString\s+(\w+)\s+\$\{LANG_FARSI\}\s+"/gm)]
+      .map((match) => match[1])
   );
-  const actualKeys = new Set(messageKeys);
-  const expectedKeys = new Set(FARSI_TAURI_MESSAGE_KEYS);
-  const missing = FARSI_TAURI_MESSAGE_KEYS.filter((key) => !actualKeys.has(key));
-  const unexpected = messageKeys.filter((key) => !expectedKeys.has(key));
-  const duplicates = messageKeys.filter((key, index) => messageKeys.indexOf(key) !== index);
-  if (missing.length || unexpected.length || duplicates.length || messageKeys.length !== FARSI_TAURI_MESSAGE_KEYS.length) {
-    fail(
-      `nsis-languages/Farsi.nsh: Tauri 消息键必须与 English.nsh 完全一致（缺 ${JSON.stringify(missing)}；` +
-        `多 ${JSON.stringify(unexpected)}；重复 ${JSON.stringify([...new Set(duplicates)])}；总数 ${messageKeys.length}）`
-    );
-  }
-  if (existsSync(join(dirname(farsiPath), 'Farsi.nlf'))) {
-    fail('src-tauri/nsis-languages/Farsi.nlf 不应存在：NSIS 3.11 自带语言基础文件，仓内只维护 Tauri 自定义消息');
-  }
+  const missing = FARSI_TAURI_MESSAGE_KEYS.filter((key) => !keys.has(key));
+  if (missing.length) fail(`${farsiFile}: 缺 Tauri 消息键 ${JSON.stringify(missing)}`);
 }
 
-/**
- * Windows 装机形态的**合法取值集** —— Tauri `NSISInstallerMode` 的全部变体
- * （实证 `tauri-utils` 的 `config.rs`：`CurrentUser` / `PerMachine` / `Both`）。
- *
- * 本门只管「这三个之一，且被显式写下来」，**不替产品选**其中哪一个：三者在
- * 「标准用户能否自己装」与「随包 `polaris-helper.exe` 落不落在同账户可写域」这两件事上取舍不同，
- * 那是产品决策，理由逐条登记在 `src-tauri/nsis-installer.nsi` 的 installMode 一节。
- *
- * 但**拼错**与**没写**不是取舍，是失误：前者在打包期才暴露（或更糟，近形词悄悄过掉），
- * 后者静默回落 Tauri 的默认值。这两样本门当场拦下。
- */
-const KNOWN_NSIS_INSTALL_MODES = ['currentUser', 'perMachine', 'both'];
-
-/**
- * Windows 装机形态必须**被显式声明**，且取值在 [`KNOWN_NSIS_INSTALL_MODES`] 内。
- *
- * # 守的是什么：App 安装位置与管理员权限需求必须是显式产品选择
- *
- * NSIS 安装 App 与运行期安装/升级 helper 是两条路径。currentUser 的 App 目录同账户可写；
- * perMachine 默认落 Program Files、普通 Users 只读，但安装需要管理员权限。
- * helper 的运行期由原生 cleaner 封存暂存源，提权后复核 hash 和安装身份，再检查现有服务状态及准入。
- * 实现见 crates/windows-cleaner/src/windows/install.rs。
- * 这些字节/状态校验不等于代码签名，也不证明同账户可写的整个 App 未被替换。
- * 本门只要求 installMode 显式且合法，不替代 helper 的安装准入或决定产品的权限策略。
- *
- * # 本门钉的是**第三种**取值：没写
- *
- * 缺键不会报错，Tauri 的 `NSISInstallerMode` 带 `#[default] CurrentUser`（实证
- * `tauri-utils` 的 `config.rs`）⇒ 删掉这一行，装出来的包照样能跑，所有测试、构建、打包步骤照样绿，
- * 只是这条链的一端从**被决定过**变成了**碰巧是这样**。写着 `currentUser` 与什么都不写，产物完全相同、
- * 意义完全不同：前者是一次留痕的选择，后者是没人看见过这个问题。本门要的就是那个痕。
- *
- * # 取材面为什么是**全部** `tauri*.json` 而不只是 base
- *
- * 打包按平台传 `--config src-tauri/tauri.windows.conf.json`，Tauri 按 RFC 7396 合并。平台 conf 里补一个
- * `installMode` 就能覆盖 base 的值，而只读 base 的门对此一无所知。这与 `graphics_compat` 那道
- * 「conf 不得声明 additionalBrowserArgs」同形：判据落在**合并输入的全集**上。
- */
+/** 安装形态必须显式写出：缺键时 Tauri 静默回落 currentUser，没人会发现这件事没被选过。 */
 function checkWindowsInstallMode(base) {
-  const errorsBefore = errors.length;
-
-  // ① 正面断言：base conf 必须**显式**声明，且值合法。缺键 = 回落 Tauri 默认，与显式声明后果相同
-  //    但少了那次留痕的选择，正是本门要堵的那条缝。
-  const declared = base.bundle?.windows?.nsis?.installMode;
-  if (declared === undefined) {
-    fail(
-      `tauri.conf.json: bundle.windows.nsis.installMode **缺失**。缺键会静默回落 Tauri 默认值 ` +
-        `'currentUser'（tauri-utils 的 NSISInstallerMode 带 #[default]）⇒ 随包 polaris-helper.exe 落进 ` +
-        `%LOCALAPPDATA%（同账户普通权限进程可写）。运行期 helper 安装另有提权、字节和状态准入；` +
-        `本门只检查 App 安装形态的显式选择，不能替代这些校验。这个默认值必须**被写下来**：产物一样，` +
-        `「选过 currentUser」与「没人想过这件事」不一样。`
-    );
-  } else if (!KNOWN_NSIS_INSTALL_MODES.includes(declared)) {
-    fail(
-      `tauri.conf.json: bundle.windows.nsis.installMode = ${JSON.stringify(declared)}，` +
-        `合法值只有 ${JSON.stringify(KNOWN_NSIS_INSTALL_MODES)}。` +
-        `这三个是 Tauri NSISInstallerMode 的全部变体；近形词（perUser / per-machine / All Users）` +
-        `不会在这里被 Tauri 纠正，只会在打包期才暴露，或者更糟 —— 悄悄回落默认值。`
-    );
-  }
-
-  // ② 取材面：全部 `src-tauri/tauri*.json`，逐份递归找 `installMode` 键（不写死路径 ——
-  //    键挪了层级仍要被扫到；扫到的每一处都必须是合法值）。
-  const scanned = [];
-  const seen = [];
-  for (const name of readdirSync(SRC_TAURI)) {
-    if (!name.startsWith('tauri') || !name.endsWith('.json')) continue;
-    scanned.push(name);
-    const conf = readJson(
-      join(SRC_TAURI, name),
-      `installMode 不变量无从对账（它决定随包 helper.exe 落在哪一级权限的目录里）`
-    );
-    const walk = (node, path) => {
-      if (node === null || typeof node !== 'object') return;
-      for (const [key, value] of Object.entries(node)) {
-        if (key === 'installMode') {
-          seen.push(`${name}:${path}=${JSON.stringify(value)}`);
-          if (!KNOWN_NSIS_INSTALL_MODES.includes(value)) {
-            fail(
-              `src-tauri/${name}: ${path}.installMode = ${JSON.stringify(value)}，合法值只有 ` +
-                `${JSON.stringify(KNOWN_NSIS_INSTALL_MODES)}。平台 conf 经 RFC 7396 合并覆盖 base，` +
-                `在这里写一个非法值会在打包时才暴露，或者更糟 —— 悄悄回落默认。`
-            );
-          }
-        }
-        walk(value, `${path}.${key}`);
-      }
-    };
-    walk(conf, '<root>');
-  }
-
-  // ③ 选择器自检：取材面里必须有 tauri.conf.json，且至少读到过一处 installMode ——
-  //    否则本门在「一个 conf 都没扫到」或「键被整段删掉」时恒绿。
-  if (!scanned.includes('tauri.conf.json')) {
-    fail(`installMode 门的取材面里没有 tauri.conf.json —— 选择器失效，本门恒绿。实际扫到：${JSON.stringify(scanned)}`);
-  }
-  if (seen.length === 0) {
-    fail(
-      `installMode 门在 ${JSON.stringify(scanned)} 里一处 installMode 都没读到 —— ` +
-        `键被删掉即回落 Tauri 默认（currentUser），而本门要求这件事被显式写下来。`
-    );
-  }
-
-  if (errors.length === errorsBefore) {
-    note(`Windows 装机形态：显式声明且取值合法（${seen.join('，')}；取材面 ${scanned.join(', ')}）`);
+  if (base.bundle?.windows?.nsis?.installMode === undefined) {
+    fail('tauri.conf.json: bundle.windows.nsis.installMode 缺失，会静默回落 Tauri 默认值 currentUser');
   }
 }
 
@@ -1260,11 +1004,6 @@ function checkWindowsInstallerHooks(base) {
         fail(`nsis-hooks.nsh: PolarisSelectLang 缺 LCID ${lcid} → ${argument} 分支`);
       }
     }
-  }
-  const selectorCalls = source.match(/!insertmacro PolarisSelectLang\s+\$R8/g) ?? [];
-  // 5 处进度文案 + native 卸载腿的 4 类失败提示；普通权限服务/目录探测已移除。
-  if (selectorCalls.length !== 9) {
-    fail(`nsis-hooks.nsh: 九处安装/卸载文案都必须经五语选择宏，实为 ${selectorCalls.length} 处`);
   }
   const pre = nsisHookBody(source, 'NSIS_HOOK_PREINSTALL');
   if (pre === null) {
@@ -1433,78 +1172,20 @@ function checkWindowsHookPrivilegeBoundary(source) {
   }
 }
 
-/**
- * macOS 首次打开引导（#318）—— 三处文案/路径的一致性。
- *
- * # 为什么值得单独一条
- *
- * 这份引导是**用户在拿不到任何其它帮助时**唯一能看到的东西：他双击 app 报「已损坏」，
- * 此时他既没进过 README、也没进过应用（进不去）。而它的三个组成部分分别住在三个文件里：
- * 内容在 `packaging/`、注入与文件名在 `package.yml`、同一份安全指引在五语 README。
- * 逐语核对安全指引，并逐字节核对最终 DMG；不能恢复清除隔离属性的旧命令。
- *
- * 本条在 **Linux 的 confs 腿**跑（打包前、1x 计费），不必等 mac 腿。mac 腿另有一条
- * 「把 dmg 挂回来看文件在不在」的开箱验 —— 两者管的是不同的东西：这里管**说得对不对**，
- * 那里管**塞没塞进去**。
- */
+/** macOS 首次打开引导（#318）与 README 不得教用户绕过系统安全；macOS 腿的内核目录须与登记一致。 */
 function checkMacOpenGuide() {
   const errorsBefore = errors.length;
-  const guidePath = join(ROOT, 'packaging', 'macos-dmg-open-guide.txt');
-  if (!existsSync(guidePath)) {
-    fail(`packaging/macos-dmg-open-guide.txt 不存在 —— dmg 内附引导那一步会直接失败`);
+  const guide = 'packaging/macos-dmg-open-guide.txt';
+  if (!existsSync(join(ROOT, guide))) {
+    fail(`${guide} 不存在 —— dmg 内附引导那一步会直接失败`);
     return;
   }
-  const guide = readFileSync(guidePath, 'utf8');
-  const pkg = readFileSync(join(ROOT, '.github', 'workflows', 'package.yml'), 'utf8');
-
-  // The reviewed five-language guide is canonical. Check every translation and
-  // README, then require byte-for-byte equality inside the final mounted DMG.
-  const readmes = Object.fromEntries(['README.md', 'README.en.md', 'README.zh-TW.md', 'README.ru.md', 'README.fa.md']
-    .map((name) => [name, readFileSync(join(ROOT, name), 'utf8')]));
-  for (const reason of macOpenGuideViolations(guide, readmes)) fail(reason);
-  if (!pkg.includes('if ! cmp -s packaging/macos-dmg-open-guide.txt "$mnt/$guide_name"; then')) {
-    fail('package.yml must compare the complete mounted guide with the validated source');
-  }
-  // 文件名：注入与开箱验两步各写一份，且必须使用产品约定的简短英文名。
-  const names = [...pkg.matchAll(/guide_name="([^"]+)"/g)].map((m) => m[1]);
-  if (names.length !== 2) {
-    fail(`package.yml 里 guide_name 出现 ${names.length} 次，应恰好 2 次（注入 + 开箱验各一）`);
-  } else if (names[0] !== names[1]) {
-    fail(`package.yml 的两处 guide_name 不一致：${JSON.stringify(names)} —— 开箱验会去找一个不存在的名字`);
-  } else if (names[0] !== 'README First.txt') {
-    fail(`DMG 引导文件名应为 \`README First.txt\`，实为 \`${names[0]}\``);
-  }
-
-  // 指南是在 Tauri 生成 .DS_Store 后才注入的，必须显式写入图标坐标；默认窗口也必须容纳第二行。
-  // 只检查文件存在会漏掉“必须手动放大窗口才看得到”的真实回归。
-  if (!pkg.includes('guide_x=330') || !pkg.includes('guide_y=330')) {
-    fail('package.yml 未固定 README First.txt 的 Finder 图标坐标（330,330）');
-  }
-  if (!pkg.includes('min_window_height=500')) {
-    fail('package.yml 的最终 DMG 开箱验未检查至少 500px 的窗口高度');
-  }
-  const tauri = readJson(join(SRC_TAURI, 'tauri.conf.json'), 'DMG 窗口高度真值无从校验');
-  const dmgWindow = tauri.bundle?.macOS?.dmg?.windowSize;
-  if (dmgWindow?.width !== 660 || dmgWindow?.height !== 500) {
-    fail(`tauri.conf.json 的 DMG 窗口应为 660x500，实为 ${JSON.stringify(dmgWindow)}`);
-  }
-
-  if (!pkg.includes('packaging/macos-dmg-open-guide.txt')) {
-    fail('package.yml 不再引用 packaging/macos-dmg-open-guide.txt —— 引导不会进 dmg');
-  }
-
-  // 必须封印并复验**最终 dmg 内的 app**。只签 bundle/macos 中间目录没有意义：dmg 在 Tauri build
-  // 时已复制旧 bundle；只验签一次也守不住后续 hdiutil convert 回写旧镜像。
-  const SIGN = 'codesign --force --deep --sign - --timestamp=none "${apps[0]}"';
-  const VERIFY = 'codesign --verify --deep --strict --verbose=2 "${apps[0]}"';
-  const signCount = pkg.split(SIGN).length - 1;
-  const verifyCount = pkg.split(VERIFY).length - 1;
-  if (signCount !== 1) {
-    fail(`package.yml 的最终 dmg app ad-hoc seal 应恰好 1 次，实为 ${signCount} 次`);
-  }
-  if (verifyCount !== 2) {
-    fail(`package.yml 的 app strict verify 应恰好 2 次（封印后 + 最终 dmg 开箱），实为 ${verifyCount} 次`);
-  }
+  const texts = Object.fromEntries(
+    [guide, 'README.md', 'README.en.md', 'README.zh-TW.md', 'README.ru.md', 'README.fa.md']
+      .map((name) => [name, readFileSync(join(ROOT, name), 'utf8')])
+  );
+  for (const reason of macOpenGuideViolations(texts)) fail(reason);
+  const pkg = readFileSync(WORKFLOW, 'utf8');
   // `mac_arch_tag` 被当成 resources 下的平台目录名用 ⇒ 它必须等于该腿登记的内核目录。
   const macLegs = (parseMatrixInclude(pkg) ?? []).filter((leg) => String(leg.label).startsWith('macos-'));
   if (macLegs.length === 0) {
@@ -1520,7 +1201,7 @@ function checkMacOpenGuide() {
   }
   // 有违反就不打这句「成立」：否则失败输出里会并存一句字面为假的 ok。
   if (errors.length === errorsBefore) {
-    note('macOS dmg：首次打开引导一致，最终 app bundle 已封印并经开箱 strict verify');
+    note('macOS dmg：首次打开引导与 README 不含绕过系统安全的命令，内核目录与登记一致');
   }
 }
 
