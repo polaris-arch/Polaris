@@ -550,7 +550,7 @@ fn cached_results_owner_ack_and_retirement_revalidate_current_pairing() {
     let source = crate::test_support::crate_code("runtime/proxy/runtime_config.rs");
     for head in [
         "    pub(crate) async fn retry_runtime_persistence(",
-        "    async fn runtime_apply_status_inner(",
+        "    async fn runtime_apply_status_locked(",
         "    fn spawn_runtime_retirement_reconcile(",
     ] {
         let body = crate::commands::guard_scan::impl_method_body(&source, head);
