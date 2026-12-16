@@ -17,6 +17,9 @@ pub struct SystemDnsMarker {
     pub original: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub at: u64,
+    /// 服务名 → 稳定 service ID，服务改名或被删除后据此恢复。旧记录没有，仍按名字恢复。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub service_ids: BTreeMap<String, String>,
 }
 
 /// 受控 DNS IP（封装常量，便于护栏断言其不在 bootstrap-direct 列表）。上游 `controlledTunDnsIp`。

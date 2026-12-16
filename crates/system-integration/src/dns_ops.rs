@@ -55,6 +55,7 @@ impl<Fs: MarkerFs> DnsMarker<Fs> {
             controlled_ip: self.controlled_ip.clone(),
             original: original.clone(),
             at: now_ms(),
+            service_ids: BTreeMap::new(),
         };
         let Ok(json) = serde_json::to_string(&marker) else {
             return false;
@@ -138,6 +139,17 @@ pub trait SystemDnsOps {
     /// 读生效解析器候选 IP（含 DHCP 下发的；方案B 用）。无法读 → `[]`。
     fn read_effective_resolvers(&self)
         -> Result<Vec<String>, crate::error::SystemIntegrationError>;
+    /// 当前服务名 → 稳定 ID。只有 macOS 原生接口能给出；给不出 → 空。
+    fn service_ids(&self) -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+    /// 按稳定 ID 查当前服务名；`None` = 服务已从系统删除。
+    fn service_name(
+        &self,
+        _id: &str,
+    ) -> Result<Option<String>, crate::error::SystemIntegrationError> {
+        Err(SystemIntegrationError::dns("service ID lookup unavailable"))
+    }
     /// 逐目标 [`Self::read_dns`]，结果与 `targets` 同序。
     fn read_dns_all(
         &self,
@@ -202,12 +214,21 @@ pub struct SystemDnsOpsImpl<R: CommandRunner> {
     platform: Platform,
     /// Windows `netsh.exe` 绝对路径（规避 PATH 缺 System32）。
     netsh_exe: String,
+    /// 只由生产构造开启；`with_platform` 的测试不读宿主网络服务。
+    #[cfg(target_os = "macos")]
+    native_macos: bool,
 }
 
 impl<R: CommandRunner> SystemDnsOpsImpl<R> {
     /// 生产构造：平台取本机。
     pub fn new(runner: R) -> Self {
-        Self::with_platform(runner, Platform::current())
+        #[allow(unused_mut)]
+        let mut ops = Self::with_platform(runner, Platform::current());
+        #[cfg(target_os = "macos")]
+        {
+            ops.native_macos = true;
+        }
+        ops
     }
 
     /// 指定平台构造（测试用：Linux 上断言 mac/win 的 argv 与解析）。
@@ -216,6 +237,8 @@ impl<R: CommandRunner> SystemDnsOpsImpl<R> {
             runner,
             platform,
             netsh_exe: crate::exec::system32_from_env("netsh.exe"),
+            #[cfg(target_os = "macos")]
+            native_macos: false,
         }
     }
 
@@ -302,6 +325,28 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
             | Platform::Android
             | Platform::Ios => Ok(()),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn service_ids(&self) -> BTreeMap<String, String> {
+        if !self.native_macos {
+            return BTreeMap::new();
+        }
+        crate::macos_proxy::capture_all()
+            .unwrap_or_else(|error| {
+                log::warn!("读取 macOS 网络服务 ID 失败，DNS 将只按服务名恢复：{error}");
+                Vec::new()
+            })
+            .into_iter()
+            .map(|service| (service.service_name, service.service_id))
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn service_name(&self, id: &str) -> Result<Option<String>, SystemIntegrationError> {
+        crate::macos_proxy::read_legacy_service(id, false)
+            .map(|service| service.map(|service| service.name))
+            .map_err(SystemIntegrationError::dns)
     }
 
     // mac 各网络服务是独立的 networksetup 进程、互不依赖：并行执行，免得每个服务逐个等。
@@ -802,10 +847,13 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         operation_id: &str,
         phase: &str,
     ) -> Result<String, String> {
+        let mut service_ids = self.ops.service_ids();
+        service_ids.retain(|name, _| prepared.original.contains_key(name));
         let baseline = SystemDnsMarker {
             controlled_ip: self.marker.controlled_ip.clone(),
             original: prepared.original.clone(),
             at: now_ms(),
+            service_ids,
         };
         let mut value = serde_json::to_value(baseline).map_err(|e| e.to_string())?;
         value["hostEffect"] = serde_json::json!({
@@ -1166,6 +1214,13 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             },
             _ => None,
         };
+        // 先认稳定 ID：改名的按新名字恢复，已删除的不再需要恢复，查不到的仍按原名重试。
+        let live_names: BTreeMap<String, Option<String>> = marker
+            .iter()
+            .flat_map(|marker| &marker.service_ids)
+            .filter_map(|(name, id)| Some((name.clone(), self.ops.service_name(id).ok()?)))
+            .collect();
+        let removed = |name: &str| live_names.get(name).is_some_and(Option::is_none);
         // A completed takeover can release services independently. Old restoring
         // records may have come from an interrupted apply, so keep their old checks.
         let release_scope = if let Some((marker, effect)) = marker
@@ -1182,9 +1237,13 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 remaining.retain(|name, _| pending.contains_key(name));
             }
             remaining.retain(|name, ips| {
-                self.ops.read_dns(name).map_or(true, |current| {
-                    &current != ips && current == effect.target[name]
-                })
+                !removed(name)
+                    && self
+                        .ops
+                        .read_dns(live_name(&live_names, name))
+                        .map_or(true, |current| {
+                            &current != ips && current == effect.target[name]
+                        })
             });
             if effect.phase == "owned" || remaining.len() < marker.original.len() {
                 effect.phase = "releasing".into();
@@ -1209,8 +1268,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .map_or(self.controlled_ip(), |m| m.controlled_ip.as_str());
         if let Some(effect) = effect.as_ref().filter(|_| release_scope.is_none()) {
             // A foreign value in an unsettled transaction still blocks restoration.
-            for (name, ips) in original {
-                if let Ok(current) = self.ops.read_dns(name) {
+            for (name, ips) in original.iter().filter(|(name, _)| !removed(name)) {
+                if let Ok(current) = self.ops.read_dns(live_name(&live_names, name)) {
                     if Some(&current) != effect.before.get(name)
                         && Some(&current) != effect.target.get(name)
                         && &current != ips
@@ -1250,7 +1309,11 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             if !self.raw_matches(&raw) {
                 return None;
             }
-            let Ok(current) = self.ops.read_dns(target) else {
+            if removed(target) {
+                continue;
+            }
+            let live = live_name(&live_names, target);
+            let Ok(current) = self.ops.read_dns(live) else {
                 pending.insert(target.clone(), ips.clone());
                 continue;
             };
@@ -1271,12 +1334,12 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 // 旧记录只拥有单一受控地址。静态改写、追加地址或恢复 DHCP 都交还用户。
                 continue;
             }
-            let applied = self.ops.apply_dns(target, ips);
+            let applied = self.ops.apply_dns(live, ips);
             if applied.is_err() && release_target.is_none() {
                 pending.insert(target.clone(), ips.clone());
                 continue;
             }
-            match self.ops.read_dns(target) {
+            match self.ops.read_dns(live) {
                 Ok(current) if &current == ips => changed |= effect.is_some(),
                 Ok(current) if release_target.is_some_and(|values| current != values[target]) => {
                     // The service no longer has the value this receipt owns.
@@ -1501,6 +1564,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 Some("owned DNS service has foreign values".into()),
             );
         }
+        let mut ids = self.ops.service_ids();
         let additions: Vec<_> = current
             .keys()
             .filter(|name| !effect.target.contains_key(*name))
@@ -1525,6 +1589,9 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 );
             }
             marker.original.insert(name.clone(), before.clone());
+            if let Some(id) = ids.remove(name) {
+                marker.service_ids.insert(name.clone(), id);
+            }
             effect.before.insert(name.clone(), before.clone());
             effect
                 .target
@@ -1542,6 +1609,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             value["original"] =
                 serde_json::to_value(&marker.original).map_err(|error| error.to_string())?;
             value["at"] = serde_json::json!(marker.at);
+            value["service_ids"] = serde_json::json!(marker.service_ids);
             value["hostEffect"] =
                 serde_json::to_value(effect).map_err(|error| error.to_string())?;
             serde_json::to_string(&value).map_err(|error| error.to_string())
@@ -1650,6 +1718,14 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     pub fn has_marker(&self) -> bool {
         self.original.is_some() || self.marker.exists()
     }
+}
+
+/// 记录里的服务名对应的当前服务名；没有可用 ID 时沿用原名。
+fn live_name<'a>(names: &'a BTreeMap<String, Option<String>>, recorded: &'a str) -> &'a str {
+    names
+        .get(recorded)
+        .and_then(Option::as_deref)
+        .unwrap_or(recorded)
 }
 
 fn now_ms() -> u64 {

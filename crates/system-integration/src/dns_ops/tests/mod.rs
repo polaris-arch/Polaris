@@ -15,6 +15,8 @@ struct MockDnsOps {
     takeover: bool,
     suppress_apply: bool,
     foreign_after_apply: Option<String>,
+    /// 接管后改名（`Some`）或被删除（`None`）的服务；稳定 ID 取接管时的服务名。
+    changed_services: BTreeMap<String, Option<String>>,
     /// 仅对**该 target** 生效的「瞬时失败」计数器：每次对它的 `apply_dns` 调用消耗 1，耗尽后
     /// 转正常（成功）。与 `apply_fail_targets` 的**永久**失败区分——用于验证重试：先失败 N 次
     /// 再成功，且不误伤同一轮里的其它 target（同构 `proxy_ops.rs` `FlakyRunner` 设计）。
@@ -39,6 +41,7 @@ impl Default for MockDnsOps {
             takeover: true,
             suppress_apply: false,
             foreign_after_apply: None,
+            changed_services: BTreeMap::new(),
             transient_fail_target: None,
             transient_fail_count: RefCell::new(0),
             transient_fail_msg: String::new(),
@@ -117,6 +120,22 @@ impl SystemDnsOps for MockDnsOps {
         &self,
     ) -> Result<Vec<String>, crate::error::SystemIntegrationError> {
         Ok(self.effective.borrow().clone())
+    }
+    fn service_ids(&self) -> BTreeMap<String, String> {
+        self.targets
+            .iter()
+            .map(|name| (name.clone(), name.clone()))
+            .collect()
+    }
+    fn service_name(
+        &self,
+        id: &str,
+    ) -> Result<Option<String>, crate::error::SystemIntegrationError> {
+        Ok(self
+            .changed_services
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| Some(id.into())))
     }
 }
 
@@ -1304,6 +1323,27 @@ fn live_dns_restore_preserves_an_external_service_and_restores_its_neighbor() {
             );
         }
     }
+}
+
+#[test]
+fn live_dns_restore_follows_renamed_services_and_drops_removed_ones() {
+    let mut c = live_dns_controller();
+    let prepared = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&prepared, "owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    c.ops.changed_services =
+        BTreeMap::from([("A".into(), Some("A renamed".into())), ("B".into(), None)]);
+    c.ops.read_fail_targets = vec!["A".into(), "B".into()];
+    let controlled = c.ops.dns_state.borrow_mut().remove("A").unwrap();
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert("A renamed".into(), controlled);
+    c.restore_dns();
+    assert!(!c.has_marker());
+    assert_eq!(c.ops.dns_state.borrow()["A renamed"], ["192.168.1.2"]);
 }
 
 #[test]
