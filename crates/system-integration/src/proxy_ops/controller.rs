@@ -812,26 +812,13 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 let current = self.ops.capture_transaction_snapshot()?;
                 validate_current_scope(applied, &current)?;
                 let restore_base = marker.exact_restore_base.as_ref().unwrap_or(applied);
-                // 已经交还的 Windows 例外可能再次变化。仅以当时保留的值作比较，
-                // 不把它带入注册表写集；端点、开关仍按原写入顺序逐项核对。
-                let mut comparison = current;
-                if let (Some(base), Some(target), Some(ours), Some(live)) = (
-                    &restore_base.windows_registry,
-                    &original.windows_registry,
-                    &applied.windows_registry,
-                    &mut comparison.windows_registry,
-                ) {
-                    if base.proxy_override == target.proxy_override
-                        && base.proxy_server == ours.proxy_server
-                        && base.proxy_enable == ours.proxy_enable
-                    {
-                        live.proxy_override.clone_from(&base.proxy_override);
-                    }
-                }
-                match self
-                    .ops
-                    .snapshot_relation(restore_base, original, &comparison)
-                {
+                // 上次恢复失败后这些值可能又变过：仍停在恢复起点的才写回，其余保留当前值。
+                let target = owned_restore_target(original, restore_base, &current)?;
+                let (from, original) = match &target {
+                    Some(target) => (&current, target),
+                    None => (restore_base, original),
+                };
+                match self.ops.snapshot_relation(from, original, &current) {
                     // Commit 可能已成功而 Apply 失败。只读回持久值不能证明系统生效。
                     ProxySnapshotRelation::Exact if original.mac_services.is_empty() => {
                         self.ops.confirm_proxy_settings_changed()?;
@@ -850,7 +837,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                             original,
                             applied,
                             marker.exact_prior_applied.as_ref(),
-                            &comparison,
+                            &current,
                             restored_os,
                         )?;
                     }
@@ -1023,27 +1010,36 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
     }
 }
 
+// `ours` 是仍归 Polaris 的值：与它相同的写回原值，其余保留当前值。
 // 已核对相同的 service ID 集。每个端点的开关、主机和端口必须一起保留，
 // 否则会把用户的主机和 Polaris 的端口拼成一个从未配置过的代理。
 fn owned_restore_target(
     original: &ProxyTransactionSnapshot,
-    applied: &ProxyTransactionSnapshot,
+    ours: &ProxyTransactionSnapshot,
     current: &ProxyTransactionSnapshot,
 ) -> Result<Option<ProxyTransactionSnapshot>, SystemIntegrationError> {
-    if let (Some(ours), Some(now)) = (&applied.windows_registry, &current.windows_registry) {
-        if ours.proxy_server == now.proxy_server
-            && ours.proxy_enable == now.proxy_enable
-            && ours.proxy_override != now.proxy_override
-        {
-            let mut target = original.clone();
-            target
-                .windows_registry
-                .as_mut()
-                .expect("validated registry")
-                .proxy_override
-                .clone_from(&now.proxy_override);
-            return Ok(Some(target));
+    if let (Some(ours), Some(now)) = (&ours.windows_registry, &current.windows_registry) {
+        if now == ours {
+            return Ok(None);
         }
+        let mut target = original.clone();
+        let dest = target
+            .windows_registry
+            .as_mut()
+            .expect("validated registry");
+        // 用户换成自己的地址时开关随之保留，不能按接管前的状态替他关掉。
+        if now.proxy_enable != ours.proxy_enable
+            || (now.proxy_server != ours.proxy_server && now.proxy_server != dest.proxy_server)
+        {
+            dest.proxy_enable = now.proxy_enable;
+        }
+        if now.proxy_server != ours.proxy_server {
+            dest.proxy_server.clone_from(&now.proxy_server);
+        }
+        if now.proxy_override != ours.proxy_override {
+            dest.proxy_override.clone_from(&now.proxy_override);
+        }
+        return Ok(Some(target));
     }
     if current.mac_services.is_empty() {
         return Ok(None);
@@ -1052,7 +1048,7 @@ fn owned_restore_target(
     let mut changed = false;
     for service in &mut target.mac_services {
         let by_id = |s: &&crate::proxy::MacProxyServiceSnapshot| s.service_id == service.service_id;
-        let owned = applied
+        let owned = ours
             .mac_services
             .iter()
             .find(by_id)

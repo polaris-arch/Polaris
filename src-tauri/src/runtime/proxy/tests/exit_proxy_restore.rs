@@ -165,7 +165,7 @@ async fn exit_proxy_restore_preserves_external_changes_instead_of_overwriting_th
             address: "proxy.other".into(),
             http_port: 3129,
             socks_port: 3129,
-            bypass_list: vec![],
+            bypass_list: vec!["intranet.other".into()],
         }))
         .unwrap();
     let external = writer.capture().unwrap();

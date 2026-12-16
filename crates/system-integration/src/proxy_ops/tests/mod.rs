@@ -2832,30 +2832,68 @@ fn production_windows_exact_apply_and_restore_write_only_on_exact_preflight() {
 }
 
 #[test]
-fn windows_restore_retries_only_the_owned_endpoint_after_bypass_edits() {
+fn windows_restore_judges_each_value_across_retry_and_port_change() {
     let original = windows_original_snapshot().windows_registry.unwrap();
-    let writer = Arc::new(ExactWindowsWriter::new(original.clone()));
-    let ops = ops_for(Platform::Win, MockRunner::default())
-        .with_windows_registry_writer(writer.clone(), true);
-    let mut c = SystemProxyController::new(ops, mem_marker());
-    c.enable(&req()).unwrap();
-    writer.current.lock().unwrap().proxy_override = WindowsRegistryStringValue::PresentEmpty;
-    writer
-        .fail_next_restore_before_mutation
-        .store(true, std::sync::atomic::Ordering::Relaxed);
-    assert!(c.disable().is_err());
+    let off = WindowsRegistryDwordValue::PresentValue(0);
+    let disabled = WindowsProxyRegistrySnapshot {
+        proxy_enable: off,
+        ..original.clone()
+    };
     let edited = WindowsRegistryStringValue::PresentValue("corp.example".into());
-    writer.current.lock().unwrap().proxy_override = edited.clone();
-    let mut restarted = SystemProxyController::new(c.ops, c.marker);
-    restarted.recover_from_marker().unwrap();
-    assert_eq!(
-        writer.capture().unwrap(),
-        WindowsProxyRegistrySnapshot {
-            proxy_override: edited,
-            ..original
+    let server = WindowsRegistryStringValue::PresentValue("user.proxy:8888".into());
+    let readdressed = WindowsProxyRegistrySnapshot {
+        proxy_server: server.clone(),
+        ..original.clone()
+    };
+    let bypassed = WindowsProxyRegistrySnapshot {
+        proxy_override: edited.clone(),
+        ..original.clone()
+    };
+    for (original, expected, edit) in [
+        (
+            &original,
+            disabled.clone(),
+            (&|live: &mut WindowsProxyRegistrySnapshot| live.proxy_enable = off)
+                as &dyn Fn(&mut WindowsProxyRegistrySnapshot),
+        ),
+        // 用户换了地址并在用，不能因为原先没开代理就替他关掉。
+        (&disabled, readdressed, &|live| {
+            live.proxy_server = server.clone()
+        }),
+        (&original, bypassed, &|live| {
+            live.proxy_override = edited.clone();
+        }),
+    ] {
+        for (retry, reenable) in [(false, false), (true, false)] {
+            let writer = Arc::new(ExactWindowsWriter::new(original.clone()));
+            let ops = ops_for(Platform::Win, MockRunner::default())
+                .with_windows_registry_writer(writer.clone(), true);
+            let mut c = SystemProxyController::new(ops, mem_marker());
+            c.enable(&req()).unwrap();
+            if retry {
+                writer
+                    .fail_next_restore_before_mutation
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                assert!(c.disable().is_err());
+            }
+            edit(&mut writer.current.lock().unwrap());
+            let mut c = SystemProxyController::new(c.ops, c.marker);
+            if reenable {
+                let mut changed = req();
+                changed.http_port = 9090;
+                c.enable(&changed).unwrap();
+                assert_eq!(
+                    writer.capture().unwrap().proxy_server,
+                    WindowsRegistryStringValue::PresentValue(
+                        "http=127.0.0.1:9090;https=127.0.0.1:9090".into()
+                    )
+                );
+            }
+            c.disable().unwrap();
+            assert_eq!(writer.capture().unwrap(), expected, "{retry} {reenable}");
+            assert!(!c.has_marker());
         }
-    );
-    assert!(!restarted.has_marker());
+    }
 }
 
 #[test]
@@ -5555,7 +5593,7 @@ fn windows_partial_apply_restore_retry_keeps_actual_start() {
 }
 
 #[test]
-fn persisted_partial_restore_anchor_does_not_authorize_foreign_changes() {
+fn persisted_partial_restore_anchor_restores_only_unedited_values() {
     let original = windows_exact_snapshot(
         WindowsRegistryStringValue::PresentValue("proxy.corp:3128".into()),
         WindowsRegistryStringValue::PresentEmpty,
@@ -5592,18 +5630,15 @@ fn persisted_partial_restore_anchor_does_not_authorize_foreign_changes() {
     assert!(controller.disable().is_err());
     writer.current.lock().unwrap().proxy_override =
         WindowsRegistryStringValue::PresentValue("foreign.example".into());
-    let foreign = writer.capture().unwrap();
-    let restores = writer.restores.load(std::sync::atomic::Ordering::Relaxed);
-    assert!(controller.disable().is_err());
-    assert_eq!(writer.capture().unwrap(), foreign);
+    controller.disable().unwrap();
     assert_eq!(
-        writer.restores.load(std::sync::atomic::Ordering::Relaxed),
-        restores
+        writer.capture().unwrap(),
+        WindowsProxyRegistrySnapshot {
+            proxy_override: WindowsRegistryStringValue::PresentValue("foreign.example".into()),
+            ..original.windows_registry.unwrap()
+        }
     );
-    assert!(matches!(
-        controller.marker.read_checked(),
-        ProxyMarkerRead::CurrentValidated(_)
-    ));
+    assert!(!controller.has_marker());
 }
 
 #[test]
