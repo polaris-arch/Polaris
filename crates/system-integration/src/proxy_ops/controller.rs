@@ -327,11 +327,6 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         };
         if exact {
             let current = self.ops.capture_transaction_snapshot()?;
-            // Linux 的恢复遇到部分改动会放弃整份记录，接着接管会把 Polaris 的旧地址存成原值，
-            // 仍由 enable_exact 拒绝。
-            if current.linux_gsettings.is_some() {
-                return Ok(marker);
-            }
             if let (ProxyMarkerPhase::Owned, Some(base), Some(applied)) = (
                 previous.phase,
                 &previous.exact_apply_base,
@@ -849,7 +844,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 let restore_base = marker.exact_restore_base.as_ref().unwrap_or(applied);
                 let current = in_service_scope(&live, restore_base);
                 // 上次恢复失败后这些值可能又变过：仍停在恢复起点的才写回，其余保留当前值。
-                let target = owned_restore_target(original, restore_base, &current)?;
+                let target = owned_restore_target(original, restore_base, &current, true)?;
                 let (from, original) = match &target {
                     Some(target) => (&current, target),
                     None => (restore_base, original),
@@ -887,57 +882,42 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 let live = self.ops.capture_transaction_snapshot()?;
                 let current = in_service_scope(&live, applied);
                 let relation = self.ops.snapshot_relation(apply_base, applied, &current);
+                let rollback = marker
+                    .exact_restore_base
+                    .as_ref()
+                    .map(|from| self.ops.snapshot_relation(from, apply_base, &current));
                 let target = if marker.phase == ProxyMarkerPhase::Owned {
-                    owned_restore_target(original, applied, &current)?
+                    owned_restore_target(original, applied, &current, false)?
+                } else if rollback.unwrap_or(relation) == ProxySnapshotRelation::Foreign {
+                    // 写到一半又被用户改过：先把已写入的值退回 apply_base，再按原值逐项判断。
+                    let base = owned_restore_target(apply_base, applied, &current, true)?
+                        .unwrap_or_else(|| apply_base.clone());
+                    owned_restore_target(original, apply_base, &base, false)?
+                        .or_else(|| Some(original.clone()))
                 } else {
                     None
                 };
                 let original = target.as_ref().unwrap_or(original);
-                let may_restore = match marker.phase {
-                    ProxyMarkerPhase::Applying => {
-                        if let Some(rollback_base) = marker.exact_restore_base.as_ref() {
-                            match self
-                                .ops
-                                .snapshot_relation(rollback_base, apply_base, &current)
-                            {
-                                ProxySnapshotRelation::Exact => {
-                                    if apply_base == original {
-                                        // Registry values may be restored while notification failed.
-                                        // Do not drop retry authority before that final side effect.
-                                        self.ops.confirm_proxy_settings_changed()?;
-                                        false
-                                    } else {
-                                        true
-                                    }
-                                }
-                                ProxySnapshotRelation::Unchanged
-                                | ProxySnapshotRelation::Prefix => true,
-                                ProxySnapshotRelation::Foreign => {
-                                    return Err(SystemIntegrationError::proxy(
-                                        "Applying 回滚状态已被外部修改，保留 marker 并拒绝覆盖",
-                                    ));
-                                }
-                            }
-                        } else {
-                            match relation {
-                                ProxySnapshotRelation::Exact | ProxySnapshotRelation::Prefix => {
-                                    true
-                                }
-                                ProxySnapshotRelation::Unchanged => apply_base != original,
-                                ProxySnapshotRelation::Foreign => false,
-                            }
-                        }
+                let may_restore = match (&target, rollback) {
+                    (Some(target), _) => {
+                        self.ops.snapshot_relation(&current, target, &current)
+                            != ProxySnapshotRelation::Exact
                     }
-                    ProxyMarkerPhase::Owned => match &target {
-                        Some(target) => {
-                            self.ops.snapshot_relation(&current, target, &current)
-                                != ProxySnapshotRelation::Exact
+                    (None, Some(ProxySnapshotRelation::Exact)) if apply_base == original => {
+                        // Registry values may be restored while notification failed.
+                        // Do not drop retry authority before that final side effect.
+                        self.ops.confirm_proxy_settings_changed()?;
+                        false
+                    }
+                    (None, Some(_)) => true,
+                    (None, None) => match relation {
+                        ProxySnapshotRelation::Exact => true,
+                        ProxySnapshotRelation::Prefix => marker.phase == ProxyMarkerPhase::Applying,
+                        ProxySnapshotRelation::Unchanged => {
+                            marker.phase == ProxyMarkerPhase::Applying && apply_base != original
                         }
-                        None => relation == ProxySnapshotRelation::Exact,
+                        ProxySnapshotRelation::Foreign => false,
                     },
-                    ProxyMarkerPhase::Restoring | ProxyMarkerPhase::RestoredPendingClear => {
-                        unreachable!()
-                    }
                 };
                 if !may_restore {
                     self.clear_current_marker(txn_id, marker.phase)?;
@@ -1069,12 +1049,14 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
 }
 
 // `ours` 是仍归 Polaris 的值：与它相同的写回原值，其余保留当前值。
+// `partial` 表示上次写入可能只完成一半，已经等于原值的也算 Polaris 写回的，不当成用户改动。
 // 已核对相同的 service ID 集。每个端点的开关、主机和端口必须一起保留，
 // 否则会把用户的主机和 Polaris 的端口拼成一个从未配置过的代理。
 fn owned_restore_target(
     original: &ProxyTransactionSnapshot,
     ours: &ProxyTransactionSnapshot,
     current: &ProxyTransactionSnapshot,
+    partial: bool,
 ) -> Result<Option<ProxyTransactionSnapshot>, SystemIntegrationError> {
     if let (Some(ours), Some(now)) = (&ours.windows_registry, &current.windows_registry) {
         if now == ours {
@@ -1085,17 +1067,51 @@ fn owned_restore_target(
             .windows_registry
             .as_mut()
             .expect("validated registry");
-        // 用户换成自己的地址时开关随之保留，不能按接管前的状态替他关掉。
-        if now.proxy_enable != ours.proxy_enable
-            || (now.proxy_server != ours.proxy_server && now.proxy_server != dest.proxy_server)
-        {
-            dest.proxy_enable = now.proxy_enable;
-        }
-        if now.proxy_server != ours.proxy_server {
+        let edited = now.proxy_server != ours.proxy_server
+            && !(partial && now.proxy_server == dest.proxy_server);
+        if edited {
             dest.proxy_server.clone_from(&now.proxy_server);
+        }
+        // 用户换成自己的地址时开关随之保留，不能按接管前的状态替他关掉。
+        if edited || now.proxy_enable != ours.proxy_enable {
+            dest.proxy_enable = now.proxy_enable;
         }
         if now.proxy_override != ours.proxy_override {
             dest.proxy_override.clone_from(&now.proxy_override);
+        }
+        return Ok(Some(target));
+    }
+    if let (Some(ours), Some(now)) = (&ours.linux_gsettings, &current.linux_gsettings) {
+        if now == ours {
+            return Ok(None);
+        }
+        let (ours, now) = (ours.raw_values(), now.raw_values());
+        let mut target = original.clone();
+        let mut dest = target
+            .linux_gsettings
+            .as_mut()
+            .expect("validated gsettings")
+            .raw_values_mut();
+        let mut edited = false;
+        // HTTP、HTTPS、SOCKS 各自的主机和端口一起保留。
+        for endpoint in [0..3, 3..5, 5..7] {
+            if !endpoint
+                .clone()
+                .all(|key| now[key] == ours[key] || (partial && now[key] == *dest[key]))
+            {
+                edited = true;
+                for key in endpoint {
+                    *dest[key] = now[key].to_owned();
+                }
+            }
+        }
+        let [.., ignore_hosts, mode] = &mut dest;
+        if now[7] != ours[7] {
+            **ignore_hosts = now[7].to_owned();
+        }
+        // 同 Windows：换成自己的地址并在用时，模式随之保留。
+        if edited || now[8] != ours[8] {
+            **mode = now[8].to_owned();
         }
         return Ok(Some(target));
     }

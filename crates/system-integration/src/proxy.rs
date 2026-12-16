@@ -244,6 +244,20 @@ impl LinuxGSettingsSnapshot {
             &self.mode,
         ]
     }
+
+    pub(crate) fn raw_values_mut(&mut self) -> [&mut String; 9] {
+        [
+            &mut self.http_host,
+            &mut self.http_port,
+            &mut self.http_enabled,
+            &mut self.https_host,
+            &mut self.https_port,
+            &mut self.socks_host,
+            &mut self.socks_port,
+            &mut self.ignore_hosts,
+            &mut self.mode,
+        ]
+    }
 }
 
 /// Windows `REG_SZ` 的 exact 存在性与原值。
@@ -1130,9 +1144,7 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         }
         if let Some(target) = restore_target {
             // 固定本次撤销的目标。重开后不可再次把已经交还的协议收回。
-            if expected != ProxyMarkerPhase::Owned
-                || !valid_transaction_snapshot_pair(target, restore_base)
-            {
+            if !valid_transaction_snapshot_pair(target, restore_base) {
                 return ProxyMarkerMutationOutcome::Mismatch;
             }
             current.exact_original = Some(target.clone());

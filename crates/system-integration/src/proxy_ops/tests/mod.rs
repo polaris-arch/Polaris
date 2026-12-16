@@ -159,7 +159,9 @@ impl SystemProxyOps for MockOps {
                 &to.mac_services,
                 &current.mac_services,
             )
-        } else if current == to {
+        } else if current == to
+            || current.linux_gsettings.is_some() && current.linux_gsettings == to.linux_gsettings
+        {
             ProxySnapshotRelation::Exact
         } else if current == from {
             ProxySnapshotRelation::Unchanged
@@ -531,7 +533,7 @@ fn exact_apply_failure_rolls_back_only_owned_prefix_and_keeps_marker() {
 }
 
 #[test]
-fn exact_owned_phase_persist_failure_returns_error_and_keeps_applying_marker() {
+fn exact_owned_phase_persist_failure_keeps_applying_marker_until_the_next_takeover() {
     let fs = FailNthWriteFs::new(2);
     let inspector = fs.clone();
     let ops = exact_ops(exact_linux_snapshot("proxy.corp:3128"));
@@ -547,25 +549,12 @@ fn exact_owned_phase_persist_failure_returns_error_and_keeps_applying_marker() {
         panic!("failed phase persist must keep the previous marker");
     };
     assert_eq!(marker.phase, ProxyMarkerPhase::Applying);
-    let writes = controller
-        .ops
-        .calls
-        .borrow()
-        .iter()
-        .filter(|call| **call == "apply_transaction")
-        .count();
-    assert!(controller.enable(&req()).is_err());
-    assert_eq!(
-        controller
-            .ops
-            .calls
-            .borrow()
-            .iter()
-            .filter(|call| **call == "apply_transaction")
-            .count(),
-        writes,
-        "Current Applying marker must reject a new OS write"
-    );
+    controller.enable(&req()).unwrap();
+    assert!(matches!(
+        controller.marker.read_checked(),
+        ProxyMarkerRead::CurrentValidated(marker) if marker.phase == ProxyMarkerPhase::Owned
+            && marker.exact_original == Some(exact_linux_snapshot("proxy.corp:3128"))
+    ));
 }
 
 #[test]
@@ -615,43 +604,58 @@ fn exact_owned_replacement_preserves_earliest_original_and_uses_fresh_base() {
 }
 
 #[test]
-fn exact_owned_replacement_rejects_prefix_and_foreign_state_without_writing() {
-    let original = exact_linux_snapshot("proxy.corp:3128");
-    let ops = exact_ops(original.clone());
-    let mut controller = SystemProxyController::new(ops, mem_marker());
-    controller.enable(&req()).unwrap();
-    let before = controller.marker.read_checked();
-    let writes_before = controller
-        .ops
-        .calls
-        .borrow()
-        .iter()
-        .filter(|call| **call == "apply_transaction")
-        .count();
-    let mut replacement = req();
-    replacement.http_port = 8081;
-
-    *controller.ops.transaction_status.borrow_mut() = Some(original);
-    assert!(controller.enable(&replacement).is_err(), "Prefix must stop");
-    assert_eq!(controller.marker.read_checked(), before);
-
-    *controller.ops.transaction_status.borrow_mut() =
-        Some(exact_linux_snapshot("foreign.proxy:9000"));
-    assert!(
-        controller.enable(&replacement).is_err(),
-        "Foreign must stop"
-    );
-    assert_eq!(controller.marker.read_checked(), before);
-    assert_eq!(
-        controller
-            .ops
-            .calls
-            .borrow()
-            .iter()
-            .filter(|call| **call == "apply_transaction")
-            .count(),
-        writes_before
-    );
+fn linux_restore_judges_each_value_across_port_change() {
+    let original = exact_linux_snapshot("proxy.corp:3128")
+        .linux_gsettings
+        .unwrap();
+    let ignored = LinuxGSettingsSnapshot {
+        ignore_hosts: "['corp.example']".into(),
+        ..original.clone()
+    };
+    let switched_off = LinuxGSettingsSnapshot {
+        mode: "'none'".into(),
+        ..original.clone()
+    };
+    // 用户换上自己的代理并在用，不能因为原先没开代理就替他关掉。
+    let readdressed = LinuxGSettingsSnapshot {
+        https_host: "'user.proxy'".into(),
+        https_port: "8888".into(),
+        ..original.clone()
+    };
+    for (original, expected, edit) in [
+        (
+            &original,
+            ignored.clone(),
+            (&|live: &mut LinuxGSettingsSnapshot| {
+                live.ignore_hosts.clone_from(&ignored.ignore_hosts);
+            }) as &dyn Fn(&mut LinuxGSettingsSnapshot),
+        ),
+        (&original, switched_off.clone(), &|live| {
+            live.mode.clone_from(&switched_off.mode);
+        }),
+        (&switched_off, readdressed.clone(), &|live| {
+            live.https_host.clone_from(&readdressed.https_host);
+            live.https_port.clone_from(&readdressed.https_port);
+        }),
+    ] {
+        for reenable in [false, true] {
+            let runner = StatefulLinuxRunner::new(original.clone());
+            let ops = SystemProxyOpsImpl::with_platform(runner.clone(), Platform::Linux)
+                .with_noop_sleeper();
+            let mut controller = SystemProxyController::new(ops, mem_marker());
+            controller.enable(&req()).unwrap();
+            edit(&mut runner.current.borrow_mut());
+            if reenable {
+                let mut changed = req();
+                changed.http_port = 9090;
+                controller.enable(&changed).unwrap();
+                assert_eq!(runner.current.borrow().http_port, "9090");
+            }
+            controller.disable().unwrap();
+            assert_eq!(*runner.current.borrow(), expected, "{reenable}");
+            assert!(!controller.has_marker());
+        }
+    }
 }
 
 #[test]
@@ -717,24 +721,16 @@ fn no_exact_capability_restores_its_marker_before_taking_over_again() {
 }
 
 #[test]
-fn linux_exact_capability_rejects_legacy_marker_without_os_write() {
-    let fs = crate::proxy::proxy_tests_helpers::MemFs::new();
-    let fixture_writer = ProxyMarker::new(fs.clone(), "/marker.json");
-    write_legacy_marker(&fixture_writer, "mutation-lock-existing:7000", None);
-    let marker = ProxyMarker::new(fs, "/marker.json");
-    let before = marker.read_checked();
-    assert!(matches!(
-        before,
-        ProxyMarkerRead::Legacy(ref marker)
-            if marker.our_host_port == "mutation-lock-existing:7000"
-    ));
+fn exact_capability_settles_a_legacy_marker_before_takeover() {
+    let marker = mem_marker();
+    write_legacy_marker(&marker, "127.0.0.1:7000", None);
     let ops = exact_ops(exact_linux_snapshot("proxy.corp:3128"));
     let mut controller = SystemProxyController::new(ops, marker);
-
-    assert!(controller.enable(&req()).is_err());
-
-    assert_eq!(controller.marker.read_checked(), before);
-    assert!(!controller.ops.calls.borrow().contains(&"apply_transaction"));
+    controller.enable(&req()).unwrap();
+    assert!(matches!(
+        controller.marker.read_checked(),
+        ProxyMarkerRead::CurrentValidated(marker) if marker.phase == ProxyMarkerPhase::Owned
+    ));
 }
 
 #[test]
@@ -945,7 +941,7 @@ fn production_mac_relation_drives_same_target_owned_restore_on_disable_and_recov
 }
 
 #[test]
-fn exact_restoring_matrix_resumes_unchanged_but_preserves_foreign_or_query_error() {
+fn exact_restoring_matrix_resumes_unchanged_and_hands_over_foreign_values() {
     let original = exact_linux_snapshot("proxy.corp:3128");
     let applied = exact_linux_snapshot("127.0.0.1:8080");
 
@@ -994,12 +990,8 @@ fn exact_restoring_matrix_resumes_unchanged_but_preserves_foreign_or_query_error
         exact_ops(exact_linux_snapshot("foreign.proxy:9000")),
         foreign_marker,
     );
-    assert!(foreign.disable().is_err());
-    assert!(matches!(
-        foreign.marker.read_checked(),
-        ProxyMarkerRead::CurrentValidated(ref marker)
-            if marker.phase == ProxyMarkerPhase::Restoring
-    ));
+    foreign.disable().unwrap();
+    assert_eq!(foreign.marker.read_checked(), ProxyMarkerRead::Missing);
     assert!(!foreign.ops.calls.borrow().contains(&"restore_transaction"));
 
     let query_marker = mem_marker();
@@ -2835,6 +2827,7 @@ fn production_windows_exact_apply_and_restore_write_only_on_exact_preflight() {
 #[test]
 fn windows_restore_judges_each_value_across_retry_and_port_change() {
     let original = windows_original_snapshot().windows_registry.unwrap();
+    let original_enabled = &original.clone();
     let off = WindowsRegistryDwordValue::PresentValue(0);
     let disabled = WindowsProxyRegistrySnapshot {
         proxy_enable: off,
@@ -2861,11 +2854,18 @@ fn windows_restore_judges_each_value_across_retry_and_port_change() {
         (&disabled, readdressed, &|live| {
             live.proxy_server = server.clone()
         }),
+        // 用户把地址改回原来存着的那个并保持开启。
+        (&disabled, original.clone(), &|live| {
+            live.proxy_server.clone_from(&original.proxy_server);
+        }),
         (&original, bypassed, &|live| {
             live.proxy_override = edited.clone();
         }),
     ] {
         for (retry, reenable) in [(false, false), (true, false), (false, true), (true, true)] {
+            if retry && expected == *original_enabled {
+                continue; // 恢复中断后，原地址可能就是 Polaris 写回的，开关按原值。
+            }
             let writer = Arc::new(ExactWindowsWriter::new(original.clone()));
             let ops = ops_for(Platform::Win, MockRunner::default())
                 .with_windows_registry_writer(writer.clone(), true);
@@ -5741,7 +5741,7 @@ fn mac_service_scope_order_is_not_a_scope_change() {
 }
 
 #[test]
-fn immediate_partial_rollback_is_journaled_without_claiming_foreign_state() {
+fn immediate_partial_rollback_is_journaled_and_keeps_foreign_state() {
     for replacement in [false, true] {
         for foreign in [false, true] {
             let original = linux_transaction_snapshot(
@@ -5762,7 +5762,6 @@ fn immediate_partial_rollback_is_journaled_without_claiming_foreign_state() {
             // Apply stops after four writes; immediate rollback stops after its first write.
             *runner.fail_after_set_calls.borrow_mut() = vec![4, 5];
             let observed = runner.current.clone();
-            let writes = runner.set_calls.clone();
             let fail_before_write = runner.fail_next_set_before_mutation.clone();
             let marker = mem_marker();
             if replacement {
@@ -5789,15 +5788,15 @@ fn immediate_partial_rollback_is_journaled_without_claiming_foreign_state() {
             );
             if foreign {
                 observed.borrow_mut().ignore_hosts = "['foreign.example']".into();
-                let before = observed.borrow().clone();
-                let writes_before = writes.get();
-                assert!(controller.disable().is_err());
-                assert_eq!(*observed.borrow(), before);
-                assert_eq!(writes.get(), writes_before);
+                controller.disable().unwrap();
                 assert_eq!(
-                    controller.marker.read_checked(),
-                    ProxyMarkerRead::CurrentValidated(saved)
+                    *observed.borrow(),
+                    LinuxGSettingsSnapshot {
+                        ignore_hosts: "['foreign.example']".into(),
+                        ..original.linux_gsettings.unwrap()
+                    }
                 );
+                assert_eq!(controller.marker.read_checked(), ProxyMarkerRead::Missing);
             } else {
                 fail_before_write.set(true);
                 assert!(controller.disable().is_err());
