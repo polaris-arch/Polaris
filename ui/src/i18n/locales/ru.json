@@ -2307,6 +2307,7 @@
     "invalidMasquePath": "Путь URI должен быть пустым или начинаться с /",
     "invalidMasqueVersion": "Неверная версия HTTP. Выберите заново",
     "invalidCustomOutbound": "JSON исходящего должен быть объектом со строковым полем type",
+    "invalidCustomDetour": "Эта пользовательская конечная точка не поддерживает предварительный прокси. Удалите detour",
     "exitCapableBadge": "Выход",
     "meshLoginFallbackTitle": "Временное прямое подключение (вход в mesh)",
     "meshLoginFallbackRestored": "Подключено к «{{name}}», маршрутизация вернулась на этот выход",

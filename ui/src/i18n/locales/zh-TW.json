@@ -2624,6 +2624,7 @@
     "invalidMasquePath": "URI 路徑須留空或以 / 開頭",
     "invalidMasqueVersion": "HTTP 版本取值無效，請重新選擇",
     "invalidCustomOutbound": "自訂 Outbound JSON 須是帶字串 type 欄位的物件",
+    "invalidCustomDetour": "此自訂端點不支援前置代理，請移除 detour",
     "exitCapableBadge": "出口",
     "meshLoginFallbackTitle": "組網登入期已暫時直連",
     "meshLoginFallbackRestored": "已連接「{{name}}」，已切回該出口",

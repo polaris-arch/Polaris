@@ -41,6 +41,8 @@ export const INVALID_NODE_REASON_KEY: Readonly<Record<string, string>> = {
   'masque-version-invalid': 'nodes.invalidMasqueVersion',
   // 自定义节点的 outbound JSON 不是带 string `type` 的对象（`INVALID_REASON_CUSTOM_MALFORMED`）。
   'custom-outbound-malformed': 'nodes.invalidCustomOutbound',
+  // 自定义端点的类型不支持 detour，或 WireGuard 端点带监听端口（`INVALID_REASON_CUSTOM_DETOUR_UNSUPPORTED`）。
+  'custom-endpoint-detour-unsupported': 'nodes.invalidCustomDetour',
 };
 
 /**

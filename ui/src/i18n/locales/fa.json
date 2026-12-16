@@ -2307,6 +2307,7 @@
     "invalidMasquePath": "مسیر URI باید خالی باشد یا با / آغاز شود",
     "invalidMasqueVersion": "نسخهٔ HTTP نامعتبر است. دوباره انتخاب کنید",
     "invalidCustomOutbound": "JSON خروجی سفارشی باید یک شیء با فیلد رشته‌ای type باشد",
+    "invalidCustomDetour": "این نقطهٔ پایانی سفارشی از پروکسی مقدم پشتیبانی نمی‌کند. detour را حذف کنید",
     "exitCapableBadge": "خروجی",
     "meshLoginFallbackTitle": "اتصال مستقیم موقت (ورود به Mesh)",
     "meshLoginFallbackRestored": "به «{{name}}» متصل شد، مسیردهی به این خروجی بازگشت",

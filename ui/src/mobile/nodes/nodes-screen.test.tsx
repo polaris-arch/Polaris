@@ -433,6 +433,8 @@ describe('② TsExitWarning 不变量（IA 裁定 #3）', () => {
       // F5（连接屏）：`pageWindow` 是一个把「请求页」夹到合法区间的纯函数，`ListPager.tsx`
       // 里与它同住的 `ListPager` 组件**没有**登记 ⇒ 谁哪天顺手把组件也 import 进来，本条照旧红。
       ['@/components/ListPager', 'pageWindow'],
+      // 翻到边界时挪焦点的事件处理函数，同样不渲染。
+      ['@/components/ListPager', 'turnPage'],
     ];
     const offenders: string[] = [];
     for (const p of MOBILE_SRC) {

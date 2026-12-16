@@ -2624,6 +2624,7 @@
     "invalidMasquePath": "The URI path must be empty or start with /",
     "invalidMasqueVersion": "Invalid HTTP version. Choose it again",
     "invalidCustomOutbound": "The custom outbound JSON must be an object with a string type field",
+    "invalidCustomDetour": "This custom endpoint does not support a front proxy. Remove its detour",
     "exitCapableBadge": "Exit",
     "meshLoginFallbackTitle": "Temporarily connecting directly (mesh login)",
     "meshLoginFallbackRestored": "Connected to {{name}}, routing switched back to this exit",
