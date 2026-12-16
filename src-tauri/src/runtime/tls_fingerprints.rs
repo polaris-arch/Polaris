@@ -1,4 +1,5 @@
 //! Actual selected CLI / loaded libbox capabilities. No manifest-version inference.
+use polaris_config_engine::user_config::utls::{LEGACY_CHROME_ALIASES, SUPPORTED_PROFILES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -118,29 +119,12 @@ impl Capabilities {
                         .bytes()
                         .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())))
             || doc.profiles.iter().any(|p| {
-                !polaris_config_engine::user_config::utls::SUPPORTED_PROFILES
-                    .contains(&p.id.as_str())
-                    || [
-                        "chrome_psk",
-                        "chrome_psk_shuffle",
-                        "chrome_padding_psk_shuffle",
-                        "chrome_pq",
-                        "chrome_pq_psk",
-                    ]
-                    .contains(&p.id.as_str())
+                !SUPPORTED_PROFILES.contains(&p.id.as_str())
+                    || LEGACY_CHROME_ALIASES.contains(&p.id.as_str())
                     || !["profile", "process-browser", "process-seeded-generator"]
                         .contains(&p.selection.as_str())
             })
-            || aliases.iter().any(|id| {
-                ![
-                    "chrome_psk",
-                    "chrome_psk_shuffle",
-                    "chrome_padding_psk_shuffle",
-                    "chrome_pq",
-                    "chrome_pq_psk",
-                ]
-                .contains(id)
-            })
+            || aliases.iter().any(|id| !LEGACY_CHROME_ALIASES.contains(id))
         {
             return Err("Unsupported TLS capability schema or inventory".into());
         }

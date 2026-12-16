@@ -5,7 +5,6 @@
 use polaris_helper_proto::core_manifest::CoreManifest;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 const CATALOG: &str = include_str!("../../../../scripts/desktop-core/tls-support-catalog.json");
@@ -113,51 +112,6 @@ fn hex(value: &str, count: usize) -> bool {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-fn validate_stable(support: &StableSupport) -> Result<(), String> {
-    let ids: BTreeSet<&str> = support.profiles.iter().map(|p| p.id.as_str()).collect();
-    let aliases: BTreeSet<&str> = support
-        .legacy_chrome_aliases
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let expected_aliases: BTreeSet<&str> = [
-        "chrome_psk",
-        "chrome_psk_shuffle",
-        "chrome_padding_psk_shuffle",
-        "chrome_pq",
-        "chrome_pq_psk",
-    ]
-    .into_iter()
-    .collect();
-    let all: BTreeSet<&str> = ids.union(&aliases).copied().collect();
-    if support.default_fingerprint != "chrome"
-        || support.profiles.len() > 16
-        || ids.len() != support.profiles.len()
-        || aliases != expected_aliases
-        || aliases.len() != support.legacy_chrome_aliases.len()
-        || !ids.is_disjoint(&aliases)
-        || all
-            != polaris_config_engine::user_config::utls::SUPPORTED_PROFILES
-                .iter()
-                .copied()
-                .collect()
-        || support.random_semantics.is_empty()
-        || support.randomized_semantics.is_empty()
-    {
-        return Err(reject());
-    }
-    for profile in &support.profiles {
-        let selection = match profile.id.as_str() {
-            "random" => "process-browser",
-            "randomized" => "process-seeded-generator",
-            _ => "profile",
-        };
-        if profile.selection != selection || profile.display_name.is_empty() {
-            return Err(reject());
-        }
-    }
-    Ok(())
-}
 fn directory_for(
     raw: &str,
     contract_raw: &str,
@@ -199,7 +153,6 @@ fn directory_for(
     {
         return Err(reject());
     }
-    validate_stable(&catalog.stable_support)?;
     let support = &catalog.stable_support;
     let (os, arch) = target.split_once('/').ok_or_else(reject)?;
     Ok(SupportDirectory {

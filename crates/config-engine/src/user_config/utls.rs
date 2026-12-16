@@ -21,6 +21,15 @@ pub enum UtlsMode {
 pub const REALITY_UTLS_REQUIRED: &str =
     "REALITY requires uTLS; choose Default or a supported fingerprint.";
 
+pub const LEGACY_CHROME_ALIASES: &[&str] = &[
+    "chrome_psk",
+    "chrome_psk_shuffle",
+    "chrome_padding_psk_shuffle",
+    "chrome_pq",
+    "chrome_pq_psk",
+];
+
+/// Current profiles plus [`LEGACY_CHROME_ALIASES`].
 pub const SUPPORTED_PROFILES: &[&str] = &[
     "chrome",
     "chrome_155",

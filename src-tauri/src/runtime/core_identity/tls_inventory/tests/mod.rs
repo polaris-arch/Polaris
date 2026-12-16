@@ -135,23 +135,31 @@ fn contract_row_build_fields_are_bound_to_the_directory() {
 }
 
 #[test]
-fn stable_support_rejects_invented_duplicate_or_misclassified_choices() {
-    let mutations: &[fn(&mut Value)] = &[
-        |v| v["defaultFingerprint"] = json!("other"),
-        |v| v["extra"] = json!(true),
-        |v| v["profiles"][0]["id"] = json!("invented"),
-        |v| v["profiles"][0]["selection"] = json!("profile"),
-        |v| v["profiles"][0]["client"] = json!("invented runtime detail"),
-        |v| v["legacyChromeAliases"][0] = json!("chrome"),
-        |v| {
-            let duplicate = v["profiles"][0].clone();
-            v["profiles"].as_array_mut().unwrap().push(duplicate);
-        },
-    ];
-    for mutate in mutations {
-        let mut value = catalog();
-        mutate(&mut value["stableSupport"]);
-        assert!(load(&value, "linux").is_err());
+fn bundled_support_table_lists_exactly_the_recognized_profiles() {
+    use polaris_config_engine::user_config::utls::{LEGACY_CHROME_ALIASES, SUPPORTED_PROFILES};
+    let support = serde_json::from_str::<Catalog>(CATALOG)
+        .unwrap()
+        .stable_support;
+    let aliases: Vec<&str> = support
+        .legacy_chrome_aliases
+        .iter()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(aliases, LEGACY_CHROME_ALIASES);
+    let mut listed: Vec<&str> = support.profiles.iter().map(|p| p.id.as_str()).collect();
+    listed.extend(&aliases);
+    listed.sort_unstable();
+    let mut recognized = SUPPORTED_PROFILES.to_vec();
+    recognized.sort_unstable();
+    assert_eq!(listed, recognized);
+    assert_eq!(support.default_fingerprint, "chrome");
+    for profile in &support.profiles {
+        let selection = match profile.id.as_str() {
+            "random" => "process-browser",
+            "randomized" => "process-seeded-generator",
+            _ => "profile",
+        };
+        assert_eq!(profile.selection, selection, "{}", profile.id);
     }
 }
 
