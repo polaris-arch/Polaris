@@ -230,7 +230,7 @@ if(location.search.includes('native-tabs')){
    holdNextBackdrop=false;
    return new Promise(resolve=>{heldReply=()=>{heldReply=undefined;resolve({success:true,data:{managed:true}});};});
   }
-  return Promise.resolve({success:true,data:{managed:!location.search.includes('unsupported')}});
+  return Promise.resolve({success:true,data:{managed:!location.search.includes('unsupported'),presentsCards:location.search.includes('native-card')}});
  }};
  if(location.search.includes('ime-reveal-test')) window.__installVisibleViewport=()=>installMobileVisibleViewport(window,document.documentElement);
  if(location.search.includes('pane-layout')) window.__installPaneLayout=
@@ -382,7 +382,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await perform(id);
       expect(await panel.evaluate(element => {
         const paint = getComputedStyle(element);
-        return [element.getBoundingClientRect().width, paint.paddingInlineStart, paint.borderTopColor];
+        return [(element as HTMLElement).offsetWidth, paint.paddingInlineStart, paint.borderTopColor];
       })).toEqual([202, '6px', 'rgba(0, 0, 0, 0)']);
       await protocol.tap();
       await filter.getByRole('option', { name: 'trojan', exact: true }).waitFor();
@@ -2233,6 +2233,50 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   }, 20_000);
 
+  it('hands a sheet, its nested confirmation and its commands to the UIKit card on a foldable', async () => {
+    const page = await browser.newPage({ viewport: { width: 860, height: 640 } });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&native-card&page-action');
+      await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
+      await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
+        width: 860, height: 640, keyboardVisibleBottom: 640, verticalBarSide: 'right',
+      }));
+      const card = (title: string) => page.waitForFunction(title => {
+        const call = (window as any).__nativeTabs.calls.at(-1);
+        return call?.card?.title === title && { ...call.card, visible: call.visible, backdrop: call.sheetBackdrop };
+      }, title).then(handle => handle.jsonValue() as Promise<any>);
+      const perform = (kind: string) => page.evaluate(kind => window.__polarisIosCard!.perform({ kind: kind as 'close' }), kind);
+      const opacity = () => page.locator('.m-form-layer').first().evaluate(layer => getComputedStyle(layer).opacity);
+      const form = await card('Native tabs form');
+      expect(form).toMatchObject({ visible: true, close: { label: 'Close native tabs form' }, cancel: { label: 'Cancel' }, submit: { label: 'Save', disabled: false } });
+      expect(form.backdrop).toBeUndefined();
+      // The page stays as it was until UIKit holds its picture.
+      expect(await opacity()).toBe('0');
+      await page.evaluate(() => window.__polarisIosCard!.layout({ width: 500, height: 400, bottom: 0 }));
+      expect(await opacity()).toBe('1');
+      const panel = page.locator('.m-form-panel').first();
+      expect(await panel.boundingBox()).toMatchObject({ x: 0, y: 0, width: 500 });
+      expect(await page.getByRole('button', { name: 'Save', exact: true }).count()).toBe(0);
+      await page.getByRole('textbox', { name: 'Native tabs text' }).fill('draft');
+
+      await perform('cancel');
+      expect(await card('Discard draft?')).toMatchObject({ submit: { label: 'Discard' }, height: form.height });
+      await perform('cancel');
+      await card('Native tabs form');
+      expect(await page.getByRole('textbox', { name: 'Native tabs text' }).inputValue()).toBe('draft');
+
+      await perform('close');
+      await card('Discard draft?');
+      await perform('submit');
+      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1).card);
+      // The removed sheet stays painted, and only painted, until UIKit has let go of the web view.
+      expect(await page.locator('.m-form-panel').first().isVisible()).toBe(true);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      await page.evaluate(() => window.__polarisIosCard!.settle());
+      expect(await page.locator('.m-form-panel').count()).toBe(0);
+      expect(await page.locator('html').getAttribute('data-ios-card')).toBeNull();
+    } finally { await page.close(); }
+  });
   it('extends a landscape sheet only across its own width, above a separate full-window dimmed canvas', async () => {
     const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
     try {

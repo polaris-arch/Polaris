@@ -1,11 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ThemeInput } from '@/components/layout/theme-state';
-import { appApi, type IosPageAction, type IosTabIndicator, type IosSheetBackdrop } from '@/ipc/api/system';
+import { appApi, type IosCard, type IosPageAction, type IosTabIndicator, type IosSheetBackdrop } from '@/ipc/api/system';
 import { subscribeLayers, topDismissableKey } from './back-stack';
 import { DESTINATIONS, type DestinationId } from './destinations';
 import { avoidReserved, intersectsReserved } from './ios-layout';
 import { isIosInnerFlatPortrait } from './ios-inner-portrait';
+import { installIosNativeCard } from './ios-native-card';
 
 const INTENT = 'polaris:ios-tab-navigation-intent';
 const UNAVAILABLE = 'polaris:ios-tab-navigation-unavailable';
@@ -81,7 +82,8 @@ declare global {
     __polarisIosPageAction?: {
       present(id: string): boolean;
       clear(id: string): void;
-      perform(id: string, kind: PageActionKind): void;
+      /** y: the pressed UIKit button's center in the page. */
+      perform(id: string, kind: PageActionKind, y?: number): void;
     };
   }
 }
@@ -252,8 +254,9 @@ function readSheetBackdrop(panels: readonly HTMLElement[], context: CanvasRender
 }
 
 /** Keep the Web controls in place until UIKit has accepted the whole group. */
-function useIosPageAction(locked: boolean, enabled: boolean, selected: DestinationId,
+function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: boolean, selected: DestinationId,
   setDialogOpen: (open: boolean) => void, setSheetBackdrop: (backdrop: IosSheetBackdrop | undefined) => void,
+  setCard: (card: IosCard | undefined) => void,
 ): IosPageAction | undefined {
   const context = useRef({ locked, selected });
   context.current = { locked, selected };
@@ -273,8 +276,15 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     const swatch = document.createElement('canvas');
     swatch.width = swatch.height = 1;
     const colorContext = swatch.getContext('2d', { willReadFrequently: true });
-    const publishBackdrop = (show: boolean): void => {
-      const panels = show && enabled && !document.hidden
+    const nativeCard = enabled && presentsCards && colorContext ? installIosNativeCard(panel => {
+      colorContext.fillStyle = getComputedStyle(panel).backgroundColor;
+      colorContext.fillRect(0, 0, 1, 1);
+      const [r, g, b] = colorContext.getImageData(0, 0, 1, 1).data;
+      return (r << 16) | (g << 8) | b;
+    }, setCard) : undefined;
+    /** Returns whether UIKit's card owns every open sheet. */
+    const publishSheets = (show: boolean, records: readonly MutationRecord[] = []): boolean => {
+      const panels = show && enabled && (nativeCard || !document.hidden)
         ? [...document.querySelectorAll<HTMLElement>(SHEET_SURFACE)].filter(panel => panel.closest(DIALOG)) : [];
       const top = panels[panels.length - 1];
       if (observedSheet !== top) {
@@ -282,12 +292,17 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
         if (top) sheetObserver.observe(top);
         observedSheet = top;
       }
+      if (nativeCard) {
+        nativeCard.update(panels, records);
+        return panels.length > 0;
+      }
       const backdrop = colorContext ? readSheetBackdrop(panels, colorContext) : undefined;
       const key = backdrop ? JSON.stringify(backdrop) : '';
       if (key !== lastBackdropKey) {
         lastBackdropKey = key;
         setSheetBackdrop(backdrop);
       }
+      return false;
     };
     let suspendedCommands: HTMLElement | null = null;
     const releaseSuspendedCommands = (): void => {
@@ -317,12 +332,14 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       for (const slot of covered.slots) slot.removeAttribute('data-ios-page-action-native');
       covered = undefined;
     };
-    const update = (): void => {
+    const update = (records?: readonly MutationRecord[]): void => {
       cancelAnimationFrame(frame);
       frame = 0;
       const { layer, dialogOpen, foremost, obscured, selected, group, pager } = readStack();
-      setDialogOpen(dialogOpen);
-      publishBackdrop(dialogOpen && !context.current.locked);
+      const carded = publishSheets(dialogOpen && !context.current.locked, records);
+      setDialogOpen(dialogOpen && !carded);
+      // The page keeps its native buttons, dimmed beneath the card.
+      if (carded) return;
       // This is independent of UIKit ownership. A late native clear can only
       // restore the Web control when its own layer is foremost again.
       for (const slot of document.querySelectorAll(PAGE_ACTION_SLOTS)) {
@@ -368,7 +385,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       front = target ? { target, id: String(++serial.current) } : undefined;
       setAction(front && { ...front.target.action, id: front.id });
     };
-    const queue = (): void => { if (!frame) frame = requestAnimationFrame(update); };
+    const queue = (): void => { if (!frame) frame = requestAnimationFrame(() => update()); };
     const targetFor = (id: string): PageTarget | undefined => {
       if (front?.id !== id) return;
       const { foremost, pager, selected, layer } = readStack();
@@ -386,8 +403,9 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
         return true;
       },
       clear,
-      perform(id: string, kind: PageActionKind): void {
+      perform(id: string, kind: PageActionKind, y?: number): void {
         if (covered?.id !== id) return;
+        if (y !== undefined) root.style.setProperty('--ios-command-y', `${y}px`);
         const target = targetFor(id);
         const index = target?.action.items.findIndex(item => item.kind === kind && !item.disabled) ?? -1;
         if (index >= 0) target?.buttons[index].click();
@@ -395,24 +413,24 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
     };
     if (enabled) window.__polarisIosPageAction = bridge;
     else setAction(undefined);
-    sync.current = update;
+    sync.current = () => update();
     const sheetObserver = new ResizeObserver(queue);
     const buttonObserver = new MutationObserver(queue);
     const directionObserver = new MutationObserver(queue);
     directionObserver.observe(root, { attributes: true, attributeFilter: ['dir', 'data-theme'] });
     const stackObserver = new MutationObserver(records => {
-      if (records.some(changesPageStack)) update();
-      else if (records.some(record => record.target === observedSheet)) queue();
+      if (records.some(changesPageStack)) update(records);
+      else if (nativeCard ? observedSheet : records.some(record => record.target === observedSheet)) queue();
     });
     stackObserver.observe(document.body, {
       subtree: true, childList: true, attributeOldValue: true,
       attributeFilter: ['hidden', 'open', 'role', 'data-ios-page-layer', 'data-ios-page-actions', 'data-ios-page-action-part', 'data-ios-reserved-adjusted'],
     });
     // Layer notifications run after the commit and before the next paint.
-    const offLayers = subscribeLayers(update);
-    const offReadiness = subscribeReadiness(update);
+    const offLayers = subscribeLayers(() => update());
+    const offReadiness = subscribeReadiness(() => update());
     window.addEventListener(UNAVAILABLE, clearOnLoss);
-    function clearOnLoss() { clear(); releaseSuspendedCommands(); publishBackdrop(false); }
+    function clearOnLoss() { clear(); releaseSuspendedCommands(); publishSheets(false); }
     update();
     return () => {
       if (enabled) delete window.__polarisIosPageAction;
@@ -423,7 +441,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       buttonObserver.disconnect();
       directionObserver.disconnect();
       stackObserver.disconnect();
-      publishBackdrop(false);
+      publishSheets(false);
+      nativeCard?.dispose();
       sheetObserver.disconnect();
       for (const slot of document.querySelectorAll('[data-ios-page-action-covered]')) {
         slot.removeAttribute('data-ios-page-action-covered');
@@ -432,7 +451,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, selected: Destinati
       offReadiness();
       window.removeEventListener(UNAVAILABLE, clearOnLoss);
     };
-  }, [enabled, setDialogOpen, setSheetBackdrop]);
+  }, [enabled, presentsCards, setDialogOpen, setSheetBackdrop, setCard]);
   useLayoutEffect(() => sync.current?.(), [locked, selected]);
   return action;
 }
@@ -455,7 +474,9 @@ export function useIosTabNavigation(
   const [owner, setOwner] = useState<'web' | 'native' | 'unavailable'>('web');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetBackdrop, setSheetBackdrop] = useState<IosSheetBackdrop>();
-  const pageAction = useIosPageAction(locked, owner === 'native', selected, setDialogOpen, setSheetBackdrop);
+  const [presentsCards, setPresentsCards] = useState(false);
+  const [card, setCard] = useState<IosCard>();
+  const pageAction = useIosPageAction(locked, owner === 'native', presentsCards, selected, setDialogOpen, setSheetBackdrop, setCard);
   const navigationVisible = visible;
   const desired = useRef({ items, selected, navigationVisible, select, uiTheme });
   desired.current = { items, selected, navigationVisible, select, uiTheme };
@@ -473,7 +494,9 @@ export function useIosTabNavigation(
           readiness() !== 'ready' || document.querySelector(DIALOG)) return;
       const id = (event as CustomEvent<{ id?: unknown }>).detail?.id;
       const destination = DESTINATIONS.find(item => item.id === id);
-      if (destination) select(destination.id);
+      if (!destination) return;
+      event.preventDefault();
+      select(destination.id);
     };
     const onUnavailable = (): void => {
       acceptsIntent.current = false;
@@ -497,7 +520,7 @@ export function useIosTabNavigation(
   }, []);
 
   useLayoutEffect(() => {
-    const readyToShow = ready === 'ready' && !dialogOpen;
+    const readyToShow = card !== undefined || (ready === 'ready' && !dialogOpen);
     if (!documentId || owner === 'unavailable' || ready === 'waiting' ||
         (owner === 'web' && (ready !== 'ready' || uiTheme === undefined))) return;
     let superseded = false;
@@ -512,8 +535,9 @@ export function useIosTabNavigation(
       const request = {
         documentId, items, selected,
         uiTheme: uiTheme ?? 'system',
-        visible: show && readiness() === 'ready' && !document.querySelector(DIALOG),
+        visible: show && (card !== undefined || (readiness() === 'ready' && !document.querySelector(DIALOG))),
         pageAction: owner === 'native' && !document.hidden ? pageAction : undefined,
+        card: owner === 'native' ? card : undefined,
         sheetBackdrop: owner === 'native' && !locked && !document.hidden && document.querySelector(DIALOG) ? sheetBackdrop : undefined,
       };
       const giveBackToWeb = (): void => {
@@ -523,7 +547,7 @@ export function useIosTabNavigation(
         setOwner('unavailable');
       };
       const hideBeforeGiveBack = async (): Promise<void> => {
-        const result = await appApi.setTabNavigation({ ...request, visible: false, pageAction: null, sheetBackdrop: null }).catch(() => null);
+        const result = await appApi.setTabNavigation({ ...request, visible: false, pageAction: null, sheetBackdrop: null, card: undefined }).catch(() => null);
         if (typeof result?.managed === 'boolean') giveBackToWeb();
       };
       if (needsRelease.current) {
@@ -535,6 +559,7 @@ export function useIosTabNavigation(
         if (!canPublish()) return;
         if (result.managed) {
           acceptsIntent.current = request.visible;
+          setPresentsCards(result.presentsCards === true);
           setOwner('native');
         } else {
           giveBackToWeb();
@@ -552,7 +577,7 @@ export function useIosTabNavigation(
       if (canPublish()) await hideBeforeGiveBack();
     });
     return () => { superseded = true; };
-  }, [dialogOpen, documentId, items, locked, navigationVisible, owner, pageAction, ready, selected, sheetBackdrop, uiTheme]);
+  }, [card, dialogOpen, documentId, items, locked, navigationVisible, owner, pageAction, ready, selected, sheetBackdrop, uiTheme]);
 
   return owner === 'native';
 }

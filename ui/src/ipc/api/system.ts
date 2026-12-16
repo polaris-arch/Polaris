@@ -278,6 +278,22 @@ export interface IosSheetBackdrop {
   readonly footer?: { readonly color: number; readonly left: number; readonly right: number };
 }
 
+interface IosCardButton {
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly danger: boolean;
+}
+
+/** The topmost Web sheet, as UIKit presents it on a foldable. */
+export interface IosCard {
+  readonly title: string;
+  readonly close: IosCardButton;
+  readonly cancel?: IosCardButton;
+  readonly submit?: IosCardButton;
+  readonly height: number;
+  readonly color: number;
+}
+
 export interface IosPageAction {
   id: string;
   rtl: boolean;
@@ -296,7 +312,7 @@ export const appApi = {
     return invoke(IPC_CHANNELS.MOBILE_SCREEN_ORIENTATION, { followScreenOrientation });
   },
 
-  async setTabNavigation({ documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop }: {
+  async setTabNavigation({ documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop, card }: {
     documentId: string;
     items: readonly { id: string; title: string; indicator?: IosTabIndicator }[];
     selected: string;
@@ -304,8 +320,9 @@ export const appApi = {
     uiTheme: 'system' | 'light' | 'dark';
     pageAction?: IosPageAction | null;
     sheetBackdrop?: IosSheetBackdrop | null;
-  }): Promise<{ managed: boolean }> {
-    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop });
+    card?: IosCard;
+  }): Promise<{ managed: boolean; presentsCards?: boolean }> {
+    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop, card });
   },
 
   /** iOS: covers the app while the scene is inactive (App Switcher, snapshot). False elsewhere. */

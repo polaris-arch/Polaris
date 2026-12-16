@@ -150,6 +150,7 @@ pub async fn mobile_set_tab_navigation(
     ui_theme: String,
     page_action: Option<serde_json::Value>,
     sheet_backdrop: Option<serde_json::Value>,
+    card: Option<serde_json::Value>,
 ) -> ApiResponse<serde_json::Value> {
     #[cfg(target_os = "ios")]
     if window.label() == "main" {
@@ -162,9 +163,9 @@ pub async fn mobile_set_tab_navigation(
                 "uiTheme": ui_theme,
                 "pageAction": page_action,
                 "sheetBackdrop": sheet_backdrop,
+                "card": card,
             }))
-            .await
-            .map(|managed| json!({ "managed": managed })),
+            .await,
         );
     }
 
@@ -177,6 +178,7 @@ pub async fn mobile_set_tab_navigation(
         ui_theme,
         page_action,
         sheet_backdrop,
+        card,
     );
     ApiResponse::ok(json!({ "managed": false }))
 }

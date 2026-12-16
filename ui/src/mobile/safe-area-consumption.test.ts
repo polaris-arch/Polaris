@@ -249,6 +249,10 @@ for (const [edge, variable] of [['left', '--safe-l'], ['right', '--safe-r']] as 
 transfer(ios('.m-form-foot'), 'padding-bottom', 'var(--sp-2)', ios('.m-form-layer'), '--ios-form-safe-bottom', '--safe-b');
 transfer(ios('.m-form-foot'), 'padding-bottom', '0', ios('.m-form-layer'), '--ios-form-safe-bottom', '--safe-b');
 transfer(ios('.m-form-panel[data-ios-reserved-short] .m-form-foot'), 'padding-bottom', '0', ios('.m-form-layer'), '--ios-form-safe-bottom', '--safe-b');
+// In a UIKit card the last scrolling part clears the strip UIKit reports for the card itself.
+const cardSheet = ':root[data-ios-card] :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel)';
+transfer(selectorKey(cardSheet), 'padding-bottom', '0',
+  selectorKey(`${cardSheet} > :is(:last-child, :has(+ .m-form-foot:last-child)):not(.m-form-foot)`), 'padding-bottom', '--ios-card-bottom');
 
 // The inset Rules shelf is a card within .m-page, not an edge-to-edge strip.
 const insetRulesShelf = '.mr-screen .mr-top';

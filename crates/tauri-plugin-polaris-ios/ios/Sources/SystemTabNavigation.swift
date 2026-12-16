@@ -82,6 +82,23 @@ struct TabNavigationSnapshot: Decodable {
         let footer: Footer?
     }
 
+    /// The Web sheet that UIKit presents on a foldable. Its state, drafts and
+    /// nested layers stay in the document; only the chrome below is native.
+    struct Card: Decodable {
+        struct Button: Decodable {
+            let label: String
+            let disabled: Bool
+            let danger: Bool
+        }
+
+        let title: String
+        let close: Button
+        let cancel: Button?
+        let submit: Button?
+        let height: Double
+        let color: UInt32
+    }
+
     enum Theme: String, Decodable {
         case system, light, dark
 
@@ -101,6 +118,51 @@ struct TabNavigationSnapshot: Decodable {
     let uiTheme: Theme
     let pageAction: PageAction?
     let sheetBackdrop: SheetBackdrop?
+    let card: Card?
+}
+
+private extension UIColor {
+    convenience init(rgb: UInt32) {
+        self.init(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                  blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+}
+
+/// The part of the card below its navigation bar and above the keyboard. The
+/// web view keeps the page's size in here and is only clipped, so the page
+/// underneath never lays out again for a card.
+final class SheetCardSlot: UIView {
+    var didLayout: (() -> Void)?
+    override func layoutSubviews() { super.layoutSubviews(); didLayout?() }
+}
+
+@MainActor
+private final class SheetCardController: UIViewController {
+    let slot = SheetCardSlot()
+    var appearing: (() -> Void)?
+    private(set) lazy var pageWidth = slot.widthAnchor.constraint(lessThanOrEqualToConstant: 0)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        slot.clipsToBounds = true
+        slot.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(slot)
+        view.keyboardLayoutGuide.usesBottomSafeArea = false
+        let width = slot.widthAnchor.constraint(equalTo: view.widthAnchor)
+        width.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            slot.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            slot.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            slot.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            width, pageWidth,
+        ])
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        appearing?()
+        appearing = nil
+    }
 }
 
 // Two paint layers beneath the WebView: the dimmed window canvas and the
@@ -131,7 +193,7 @@ private final class SheetBackdropTabBarController: UITabBarController {
     func repaintBackdrop() {
         guard let view = viewIfLoaded, let webview else { return }
         if footerLayer.superlayer == nil { view.layer.insertSublayer(footerLayer, at: 0) }
-        let background = sheet.map { Self.color($0.dimmed) } ?? canvasColor(for: webview)
+        let background = sheet.map { UIColor(rgb: $0.dimmed) } ?? canvasColor(for: webview)
         if view.backgroundColor != background {
             UIView.performWithoutAnimation { view.backgroundColor = background }
         }
@@ -152,18 +214,13 @@ private final class SheetBackdropTabBarController: UITabBarController {
         footerLayer.isHidden = bottom.isEmpty
         if !bottom.isEmpty {
             footerLayer.frame = bottom
-            footerLayer.backgroundColor = Self.color(footer.color).cgColor
+            footerLayer.backgroundColor = UIColor(rgb: footer.color).cgColor
         }
-    }
-
-    private static func color(_ rgb: UInt32) -> UIColor {
-        UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
-                blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
 }
 
 @MainActor
-final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
+final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptivePresentationControllerDelegate {
     private static let symbols = [
         "home": "house",
         "nodes": "server.rack",
@@ -192,6 +249,13 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     private var pageActionID: String?
     private var pageBarItems: [UIBarButtonItem] = []
     private var bottomPageCommand: TabNavigationSnapshot.PageAction.Item?
+    /// Only a foldable reports a hinge. Other phones keep their Web sheets.
+    private(set) var presentsCards = false
+    private var wantedCard: TabNavigationSnapshot.Card?
+    private var card: SheetCardController?
+    private var cardMoving = false
+    private var pageSnapshot: UIView?
+    private weak var cardSource: UIBarButtonItem?
 
     static func canHost(_ webview: WKWebView) -> Bool {
         guard let window = webview.window, window.windowScene != nil,
@@ -262,6 +326,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             return nil
         }
         controller.delegate = self
+        if #available(iOS 27.1, *) {
+            tabView.addInteraction(UIHingeInteraction { [weak self] _, update in
+                self?.presentsCards = update.hinge != nil
+            })
+        }
     }
 
     @available(iOS 27.0, *)
@@ -303,7 +372,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             controller.setTabs(orderedTabs, animated: false)
         }
         if controller.isTabBarHidden == snapshot.visible {
-            controller.setTabBarHidden(!snapshot.visible, animated: false)
+            controller.setTabBarHidden(!snapshot.visible, animated: true)
         }
         controller.tabBar.isUserInteractionEnabled = snapshot.visible
         controller.tabBar.accessibilityElementsHidden = !snapshot.visible
@@ -320,20 +389,188 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
               let guideView = guide.owningView,
               let tabView = controller.viewIfLoaded,
               guideView === tabView || guideView.isDescendant(of: tabView) else { return false }
-        if webview.superview !== pageView {
-            NSLayoutConstraint.deactivate(contentConstraints)
-            webview.translatesAutoresizingMaskIntoConstraints = false
-            pageView.addSubview(webview)
-            mountedPageView = pageView
-            contentConstraints = Self.pin(webview, to: guide)
-            NSLayoutConstraint.activate(contentConstraints)
-        }
+        let inCard = webview.superview is SheetCardSlot
+        if !inCard { mount(webview, in: pageView) }
         rootView.layoutIfNeeded()
-        managed = webview.window === window && webview.superview === pageView &&
+        managed = webview.window === window && (inCard || webview.superview === pageView) &&
             controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
         controller.repaintBackdrop()
-        placePageAction(managed ? snapshot.pageAction : nil, for: page, in: navigation)
+        // The page's own buttons stay in place, dimmed by UIKit under the card.
+        if !inCard { placePageAction(managed ? snapshot.pageAction : nil, for: page, in: navigation) }
+        wantedCard = managed ? snapshot.card : nil
+        syncCard()
         return managed
+    }
+
+    @available(iOS 27.0, *)
+    private func mount(_ webview: WKWebView, in pageView: UIView) {
+        guard webview.superview !== pageView else { return }
+        NSLayoutConstraint.deactivate(contentConstraints)
+        webview.translatesAutoresizingMaskIntoConstraints = false
+        pageView.addSubview(webview)
+        mountedPageView = pageView
+        contentConstraints = Self.pin(webview, to: controller.contentLayoutGuide)
+        NSLayoutConstraint.activate(contentConstraints)
+    }
+
+    @available(iOS 27.0, *)
+    private var selectedPageView: UIView? {
+        (controller.selectedTab?.viewController as? UINavigationController)?.topViewController?.view
+    }
+
+    // MARK: Card
+
+    @available(iOS 27.0, *)
+    private func syncCard() {
+        guard !cardMoving else { return }
+        switch (card, wantedCard) {
+        case (nil, let wanted?): presentCard(wanted)
+        case (_?, nil): dismissCard()
+        case (let card?, let wanted?): update(card, with: wanted, animated: true)
+        case (nil, nil): break
+        }
+    }
+
+    @available(iOS 27.0, *)
+    private func presentCard(_ wanted: TabNavigationSnapshot.Card) {
+        let card = SheetCardController()
+        let navigation = UINavigationController(rootViewController: card)
+        navigation.modalPresentationStyle = .formSheet
+        // The document decides: it may first ask about an unsaved draft.
+        navigation.isModalInPresentation = true
+        navigation.presentationController?.delegate = self
+        if let sheet = navigation.sheetPresentationController {
+            sheet.preferredPlacement = .center
+            sheet.detents = [.custom { [weak self] context in
+                min(self?.cardHeight ?? .infinity, context.maximumDetentValue)
+            }]
+        }
+        if let cardSource {
+            navigation.preferredTransition = .zoom(options: nil) { _ in cardSource }
+        }
+        cardSource = nil
+        self.card = card
+        cardMoving = true
+        update(card, with: wanted, animated: false)
+        card.appearing = { [weak self, weak card] in
+            guard let self, let card else { return }
+            self.moveWebview(into: card)
+        }
+        controller.present(navigation, animated: true) { [weak self] in
+            self?.cardMoving = false
+            self?.syncCard()
+        }
+    }
+
+    private var cardHeight: CGFloat {
+        guard let card, let wantedCard else { return 0 }
+        return wantedCard.height + (card.navigationController?.navigationBar.frame.maxY ?? 0)
+    }
+
+    @available(iOS 27.0, *)
+    private func update(_ card: SheetCardController, with wanted: TabNavigationSnapshot.Card, animated: Bool) {
+        guard let navigation = card.navigationController else { return }
+        navigation.overrideUserInterfaceStyle = controller.overrideUserInterfaceStyle
+        navigation.view.backgroundColor = UIColor(rgb: wanted.color)
+        card.view.backgroundColor = UIColor(rgb: wanted.color)
+        let item = card.navigationItem
+        item.title = wanted.title
+        let dismiss = wanted.cancel ?? wanted.close
+        let cancel = cardButton(dismiss, kind: wanted.cancel == nil ? "close" : "cancel",
+                                symbol: wanted.cancel == nil ? "xmark" : nil)
+        item.setLeftBarButton(cancel, animated: animated)
+        item.setRightBarButton(wanted.submit.map { submit in
+            let button = cardButton(submit, kind: "submit", symbol: nil)
+            button.style = .prominent
+            if submit.danger { button.tintColor = .systemRed }
+            return button
+        }, animated: animated)
+        let size = CGSize(width: 560, height: cardHeight)
+        guard navigation.preferredContentSize != size else { return }
+        let resize = {
+            navigation.preferredContentSize = size
+            navigation.sheetPresentationController?.invalidateDetents()
+        }
+        if animated { navigation.sheetPresentationController?.animateChanges(resize) } else { resize() }
+    }
+
+    private func cardButton(_ button: TabNavigationSnapshot.Card.Button, kind: String, symbol: String?) -> UIBarButtonItem {
+        let item = UIBarButtonItem(title: button.label, image: symbol.flatMap { UIImage(systemName: $0) },
+                                   primaryAction: UIAction { [weak self] _ in self?.callCard("perform", ["kind": kind]) })
+        item.accessibilityLabel = button.label
+        item.isEnabled = !button.disabled
+        return item
+    }
+
+    @available(iOS 27.0, *)
+    private func moveWebview(into card: SheetCardController) {
+        guard let webview, let pageView = webview.superview else { return }
+        if let picture = webview.snapshotView(afterScreenUpdates: false) {
+            picture.frame = webview.frame
+            pageView.addSubview(picture)
+            pageSnapshot = picture
+        }
+        NSLayoutConstraint.deactivate(contentConstraints)
+        webview.translatesAutoresizingMaskIntoConstraints = true
+        webview.alpha = 0
+        card.slot.addSubview(webview)
+        card.slot.didLayout = { [weak self, weak card] in
+            guard let self, let card else { return }
+            self.layoutCard(card)
+        }
+        layoutCard(card)
+    }
+
+    @available(iOS 27.0, *)
+    private func layoutCard(_ card: SheetCardController) {
+        guard let webview, webview.superview === card.slot else { return }
+        let page = controller.contentLayoutGuide.layoutFrame.size
+        card.pageWidth.constant = page.width
+        if webview.frame.size != page {
+            webview.frame = CGRect(origin: .zero, size: page)
+            // The picture shows the page before this rotation or fold.
+            if pageSnapshot?.frame.size != page { pageSnapshot?.isHidden = true }
+        }
+        let area = card.slot.bounds.size
+        guard area.width > 0, area.height > 0 else { return }
+        let keyboard = card.slot.frame.maxY < card.view.bounds.maxY
+        callCard("layout", ["width": min(area.width, page.width), "height": area.height,
+                            "bottom": keyboard ? 0 : card.view.safeAreaInsets.bottom]) { [weak webview] in
+            webview?.alpha = 1
+        }
+    }
+
+    @available(iOS 27.0, *)
+    private func dismissCard() {
+        guard let card, let webview, let pageView = selectedPageView else { return }
+        cardMoving = true
+        card.slot.didLayout = nil
+        if let picture = card.slot.snapshotView(afterScreenUpdates: false) {
+            picture.frame = card.slot.frame
+            card.view.addSubview(picture)
+        }
+        mount(webview, in: pageView)
+        if let pageSnapshot { pageView.bringSubviewToFront(pageSnapshot) }
+        let picture = pageSnapshot
+        pageSnapshot = nil
+        callCard("settle", [:]) { picture?.removeFromSuperview() }
+        controller.dismiss(animated: true) { [weak self] in
+            self?.card = nil
+            self?.cardMoving = false
+            self?.syncCard()
+        }
+    }
+
+    func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+        callCard("perform", ["kind": "close"])
+    }
+
+    private func callCard(_ method: String, _ value: [String: Any], completion: (() -> Void)? = nil) {
+        webview?.callAsyncJavaScript(
+            "if (window.__polarisIosViewport?.documentId === documentId) await window.__polarisIosCard?.[method](value);",
+            arguments: ["documentId": documentId, "method": method, "value": value], in: nil, in: .page,
+            completionHandler: { _ in completion?() }
+        )
     }
 
     private func refreshTransitionCanvas() {
@@ -364,7 +601,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     }
 
     func hosts(_ view: WKWebView) -> Bool {
-        managed && webview === view && hasRoot && view.window === window && view.isDescendant(of: controller.view)
+        managed && webview === view && hasRoot && view.window === window &&
+            (view.isDescendant(of: controller.view) || card.map { view.isDescendant(of: $0.slot) } == true)
     }
 
     func uses(_ view: WKWebView) -> Bool { webview === view }
@@ -379,13 +617,18 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         contentConstraints.removeAll()
         // UIKit can remove the previously selected page before the new page
         // enters the window. Ownership survives that temporary disconnection.
-        if let webview, let mountedPageView, webview.superview === mountedPageView,
+        if let webview, let mountedPageView,
+           webview.superview === mountedPageView || webview.superview is SheetCardSlot,
            let rootView, let root, window?.rootViewController === root, root.viewIfLoaded === rootView {
             webview.translatesAutoresizingMaskIntoConstraints = originalUsesAutoresizingMask
             webview.frame = rootView.bounds
+            webview.alpha = 1
             rootView.insertSubview(webview, at: min(originalSubviewIndex, rootView.subviews.count))
         }
         mountedPageView = nil
+        wantedCard = nil
+        if card != nil { controller.dismiss(animated: false) }
+        card = nil
         controller.willMove(toParent: nil)
         NSLayoutConstraint.deactivate(rootConstraints)
         rootConstraints.removeAll()
@@ -412,13 +655,31 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         }
         if applyingSnapshot { return true }
         guard let webview, hosts(webview), !controller.isTabBarHidden else { return false }
-        // A tap is an intent even on the selected item. Only the next web
-        // snapshot may move the native selection and the associated content.
+        // UIKit moves the selection at once, with its own animation. The web
+        // view follows into the new page, and the document renders it there.
+        let previous = tabBarController.selectedTab
         webview.callAsyncJavaScript(
-            "if (window.__polarisIosViewport?.documentId === documentId) window.dispatchEvent(new CustomEvent('polaris:ios-tab-navigation-intent', { detail: { id } }));",
-            arguments: ["id": tab.identifier, "documentId": documentId], in: nil, in: .page, completionHandler: { _ in }
-        )
-        return false
+            "return window.__polarisIosViewport?.documentId === documentId && !window.dispatchEvent(new CustomEvent('polaris:ios-tab-navigation-intent', { cancelable: true, detail: { id } }));",
+            arguments: ["id": tab.identifier, "documentId": documentId], in: nil, in: .page
+        ) { [weak self] result in
+            guard (try? result.get() as? Bool) != true, let self, self.controller.selectedTab === tab else { return }
+            self.controller.selectedTab = previous
+            self.followSelectedTab()
+        }
+        return tab !== previous
+    }
+
+    @available(iOS 18.0, *)
+    func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
+        if !applyingSnapshot { followSelectedTab() }
+    }
+
+    private func followSelectedTab() {
+        guard #available(iOS 27.0, *), let webview else { return }
+        removePageAction()
+        // The new page joins the window, and the content guide's tree, here.
+        controller.view.layoutIfNeeded()
+        if let pageView = selectedPageView, pageView.window != nil { mount(webview, in: pageView) }
     }
 
     @available(iOS 27.0, *)
@@ -459,7 +720,9 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
         let items = action.items.map { command in
             let item = UIBarButtonItem(title: command.label, image: UIImage(systemName: command.kind.symbol), primaryAction: UIAction { [weak self] _ in
                 guard let self, self.pageActionID == action.id, let webview = self.webview, self.hosts(webview) else { return }
-                self.callPageAction("perform", id: action.id, kind: command.kind)
+                let button = self.pageBarItems.first { $0.title == command.label }
+                self.cardSource = button
+                self.callPageAction("perform", id: action.id, kind: command.kind, y: button?.frame(in: webview)?.midY)
             })
             item.accessibilityLabel = command.label
             item.accessibilityValue = command.value
@@ -488,7 +751,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
                   self.pageActionID == action.id else { return }
             // The device can change presentation while WebKit returns its ACK.
             if accepted, let webview = self.webview, self.hosts(webview), Self.hasPageActionPosition(for: webview, overlayDismiss: action.placement == .overlayDismiss, rtl: action.rtl) {
-                navigation.setNavigationBarHidden(false, animated: false)
+                navigation.setNavigationBarHidden(false, animated: true)
             } else {
                 self.removePageAction()
             }
@@ -596,7 +859,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
             bottomPageCommand = nil
             replaceBottomCompanion(with: nil)
         }
-        pageActionNavigation?.setNavigationBarHidden(true, animated: false)
+        pageActionNavigation?.setNavigationBarHidden(true, animated: true)
         if let item = pageActionNavigation?.topViewController?.navigationItem {
             item.leftBarButtonItem = nil
             item.trailingItemGroups = []
@@ -610,11 +873,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate {
     }
 
     private func callPageAction(_ method: String, id: String, kind: TabNavigationSnapshot.PageAction.Item.Kind? = nil,
-                                completion: ((Bool) -> Void)? = nil) {
+                                y: CGFloat? = nil, completion: ((Bool) -> Void)? = nil) {
         guard let webview else { return }
         webview.callAsyncJavaScript(
-            "return window.__polarisIosViewport?.documentId === documentId && window.__polarisIosPageAction?.[method](id, kind) === true;",
-            arguments: ["documentId": documentId, "id": id, "method": method, "kind": kind?.rawValue ?? ""], in: nil, in: .page,
+            "return window.__polarisIosViewport?.documentId === documentId && window.__polarisIosPageAction?.[method](id, kind, y ?? undefined) === true;",
+            arguments: ["documentId": documentId, "id": id, "method": method, "kind": kind?.rawValue ?? "", "y": y ?? NSNull()], in: nil, in: .page,
             completionHandler: { result in completion?((try? result.get()) as? Bool == true) }
         )
     }

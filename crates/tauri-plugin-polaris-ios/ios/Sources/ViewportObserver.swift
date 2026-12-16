@@ -236,7 +236,8 @@ final class ViewportObserver: UIView {
             self.queued = false
             let force = self.forceQueued
             self.forceQueued = false
-            guard !self.detached, let webview = self.webview, let window = webview.window,
+            // A card only borrows the web view. The page keeps its own metrics.
+            guard !self.detached, let webview = self.webview, !(webview.superview is SheetCardSlot), let window = webview.window,
                   webview.bounds.width > 0, webview.bounds.height > 0 else { return }
             var barEdge = "unspecified", barSide = "unspecified"
             if #available(iOS 27.1, *) {

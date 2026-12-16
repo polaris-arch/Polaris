@@ -1368,8 +1368,17 @@
   width:min(300px, calc(100% - 2 * var(--sp-3)));
   max-height:calc(100% - 2 * var(--sp-3));
   overflow:auto; overscroll-behavior:contain;
+  transform:scale(.2); transform-origin:100% 100%;
+  transition:opacity 160ms ease, transform 300ms cubic-bezier(.2, .9, .3, 1), visibility 300ms;
 }
-:root[data-ios-vertical-bar-side='left'] .m-native-commands-panel { left:var(--sp-3); right:auto; }
+.m-native-commands-panel[data-expanded='true'] { transform:none; }
+/* Beside a side bar the panel grows out of the capsule UIKit just reported. */
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-native-commands-panel {
+  top:max(var(--sp-3), calc(var(--ios-command-y, 0px) - 24px)); bottom:auto;
+  max-height:calc(100% - var(--ios-command-y, 0px)); transform-origin:100% 24px;
+}
+:root[data-ios-vertical-bar-side='left'] .m-native-commands-panel { left:var(--sp-3); right:auto; transform-origin:0 24px; }
+@media (prefers-reduced-motion:reduce) { .m-native-commands-panel { transform:none; transition:opacity 160ms ease, visibility 160ms; } }
 .mn-top:has(.m-native-commands-bridge:is([data-ios-page-action-native], [data-ios-page-action-suspended])) .mn-inline-actions { display:none; }
 .m-native-commands-panel .mn-toolbar-actions { flex-wrap:wrap; }
 .rc-inline-maintenance { display:contents; }
@@ -1779,4 +1788,29 @@
   border:var(--m-companion-edge);
   box-shadow:var(--m-companion-shadow);
   backdrop-filter:var(--m-companion-glass);
+}
+
+/* UIKit presents this sheet as a native card. Its web view is the page's, clipped
+   to the card, so pin every layer to the card's own area at the origin and let
+   the spread cover the page. The title, Close and the form's commands are UIKit
+   bar buttons. */
+:root[data-ios-card] :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel) {
+  position:fixed !important; inset:0 auto auto 0 !important; margin:0 !important;
+  width:var(--ios-card-width, min(100%, 560px)) !important; max-width:none !important;
+  height:auto !important; min-height:0 !important; max-height:var(--ios-card-height, 100%) !important;
+  padding-block:4px 0 !important;
+  border:0 !important; border-radius:0 !important; outline:0 !important; box-shadow:0 0 0 100vmax var(--m-sheet-surface) !important;
+  transform:none !important; clip-path:none !important; animation:none !important;
+}
+:root[data-ios-card] [data-full-window-scrim]:is(::before, ::after),
+:root[data-ios-card] :is(.m-sheet-title, .m-sheet-close, .m-form-foot, .mn-sheet-grip, .mr-sheet-grip, .mc-sheet-grip, .m-form-grip),
+:root[data-ios-card] .m-sheet-heading:has(> .m-sheet-title:first-child) { display:none !important; }
+:root:is([data-ios-card='pending'], [data-ios-card='closing']) :is([role='dialog'], dialog):not([inert]) { opacity:0 !important; }
+:root[data-ios-card] :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel)
+  > :is(:last-child, :has(+ .m-form-foot:last-child)):not(.m-form-foot) {
+  padding-bottom:calc(var(--sp-4) + var(--ios-card-bottom, 0px)) !important;
+}
+:root[data-ios-card] .m-toast-host {
+  position:fixed; inset:0 auto auto 0; justify-content:flex-end;
+  width:var(--ios-card-width); height:calc(var(--ios-card-height) - var(--ios-card-bottom));
 }
