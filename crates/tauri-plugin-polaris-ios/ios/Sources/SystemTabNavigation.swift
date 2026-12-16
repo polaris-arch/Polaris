@@ -137,6 +137,14 @@ final class SheetCardSlot: UIView {
 }
 
 @MainActor
+private final class TabPageController: UIViewController {
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        (tabBarController as? SheetBackdropTabBarController)?.placeWebview()
+    }
+}
+
+@MainActor
 private final class SheetCardController: UIViewController {
     let slot = SheetCardSlot()
     var appearing: (() -> Void)?
@@ -175,7 +183,17 @@ private final class SheetBackdropTabBarController: UITabBarController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        placeWebview()
         repaintBackdrop()
+    }
+
+    /// The web view fills the content area of its page. Constraints to that guide do
+    /// not survive UIKit taking the page out of the window to rearrange its tabs.
+    func placeWebview() {
+        guard #available(iOS 27.0, *), let webview, let page = webview.superview, page.next is TabPageController,
+              page.window != nil, let owner = contentLayoutGuide.owningView else { return }
+        let area = page.convert(contentLayoutGuide.layoutFrame, from: owner)
+        if !area.isEmpty, webview.frame != area { webview.frame = area }
     }
 
     func setBackdrop(_ sheet: TabNavigationSnapshot.SheetBackdrop?, for webview: WKWebView) {
@@ -240,11 +258,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private weak var mountedPageView: UIView?
     private let originalSubviewIndex: Int
     private let originalUsesAutoresizingMask: Bool
-    private var contentConstraints: [NSLayoutConstraint] = []
+    private let originalAutoresizingMask: UIView.AutoresizingMask
     private var rootConstraints: [NSLayoutConstraint] = []
     private var backgroundObservation: NSKeyValueObservation?
     private var managed = false
     private var applyingSnapshot = false
+    private var tappedTab: String?
     private weak var pageActionNavigation: UINavigationController?
     private var pageActionID: String?
     private var pageBarItems: [UIBarButtonItem] = []
@@ -284,6 +303,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         self.rootView = rootView
         originalSubviewIndex = index
         originalUsesAutoresizingMask = webview.translatesAutoresizingMaskIntoConstraints
+        originalAutoresizingMask = webview.autoresizingMask
         super.init()
 
         // Tao still owns the window's root view controller. UIKit owns the tab
@@ -291,7 +311,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         controller.tabs = snapshot.items.map { item in
             let image = Self.symbols[item.id].flatMap { UIImage(systemName: $0) }
             return UITab(title: item.title, image: image, identifier: item.id) { _ in
-                let navigation = UINavigationController(rootViewController: UIViewController())
+                let navigation = UINavigationController(rootViewController: TabPageController())
                 navigation.setNavigationBarHidden(true, animated: false)
                 return navigation
             }
@@ -392,6 +412,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         let inCard = webview.superview is SheetCardSlot
         if !inCard { mount(webview, in: pageView) }
         rootView.layoutIfNeeded()
+        controller.placeWebview()
         managed = webview.window === window && (inCard || webview.superview === pageView) &&
             controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
         controller.repaintBackdrop()
@@ -405,12 +426,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     @available(iOS 27.0, *)
     private func mount(_ webview: WKWebView, in pageView: UIView) {
         guard webview.superview !== pageView else { return }
-        NSLayoutConstraint.deactivate(contentConstraints)
-        webview.translatesAutoresizingMaskIntoConstraints = false
+        webview.translatesAutoresizingMaskIntoConstraints = true
+        webview.autoresizingMask = []
         pageView.addSubview(webview)
         mountedPageView = pageView
-        contentConstraints = Self.pin(webview, to: controller.contentLayoutGuide)
-        NSLayoutConstraint.activate(contentConstraints)
+        controller.placeWebview()
     }
 
     @available(iOS 27.0, *)
@@ -441,6 +461,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         navigation.presentationController?.delegate = self
         if let sheet = navigation.sheetPresentationController {
             sheet.preferredPlacement = .center
+            // The automatic radius turns square while the card slides out.
+            sheet.preferredCornerRadius = 40
             sheet.detents = [.custom { [weak self] context in
                 min(self?.cardHeight ?? .infinity, context.maximumDetentValue)
             }]
@@ -510,8 +532,6 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             pageView.addSubview(picture)
             pageSnapshot = picture
         }
-        NSLayoutConstraint.deactivate(contentConstraints)
-        webview.translatesAutoresizingMaskIntoConstraints = true
         webview.alpha = 0
         card.slot.addSubview(webview)
         card.slot.didLayout = { [weak self, weak card] in
@@ -526,11 +546,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         guard let webview, webview.superview === card.slot else { return }
         let page = controller.contentLayoutGuide.layoutFrame.size
         card.pageWidth.constant = page.width
-        if webview.frame.size != page {
-            webview.frame = CGRect(origin: .zero, size: page)
-            // The picture shows the page before this rotation or fold.
-            if pageSnapshot?.frame.size != page { pageSnapshot?.isHidden = true }
-        }
+        let frame = CGRect(origin: .zero, size: page)
+        if webview.frame != frame { webview.frame = frame }
+        // The picture shows the page before this rotation or fold.
+        if pageSnapshot?.frame.size != page { pageSnapshot?.isHidden = true }
         let area = card.slot.bounds.size
         guard area.width > 0, area.height > 0 else { return }
         let keyboard = card.slot.frame.maxY < card.view.bounds.maxY
@@ -613,14 +632,13 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         removePageAction()
         backgroundObservation = nil
         controller.delegate = nil
-        NSLayoutConstraint.deactivate(contentConstraints)
-        contentConstraints.removeAll()
         // UIKit can remove the previously selected page before the new page
         // enters the window. Ownership survives that temporary disconnection.
         if let webview, let mountedPageView,
            webview.superview === mountedPageView || webview.superview is SheetCardSlot,
            let rootView, let root, window?.rootViewController === root, root.viewIfLoaded === rootView {
             webview.translatesAutoresizingMaskIntoConstraints = originalUsesAutoresizingMask
+            webview.autoresizingMask = originalAutoresizingMask
             webview.frame = rootView.bounds
             webview.alpha = 1
             rootView.insertSubview(webview, at: min(originalSubviewIndex, rootView.subviews.count))
@@ -658,6 +676,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         // UIKit moves the selection at once, with its own animation. The web
         // view follows into the new page, and the document renders it there.
         let previous = tabBarController.selectedTab
+        if tab !== previous { tappedTab = tab.identifier }
         webview.callAsyncJavaScript(
             "return window.__polarisIosViewport?.documentId === documentId && !window.dispatchEvent(new CustomEvent('polaris:ios-tab-navigation-intent', { cancelable: true, detail: { id } }));",
             arguments: ["id": tab.identifier, "documentId": documentId], in: nil, in: .page
@@ -671,7 +690,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
 
     @available(iOS 18.0, *)
     func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
-        if !applyingSnapshot { followSelectedTab() }
+        // Rearranging the tabs also reports a selection. Only a tap moves the page.
+        guard tappedTab == selectedTab.identifier else { return }
+        tappedTab = nil
+        followSelectedTab()
     }
 
     private func followSelectedTab() {
@@ -765,7 +787,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         removePageAction()
         let tab = UITab(title: command.label, image: UIImage(systemName: command.kind.symbol),
                         identifier: Self.bottomActionIdentifier) { _ in UIViewController() }
-        tab.isEnabled = false
+        // The page ignores a press until it has accepted this action below.
+        tab.isEnabled = !command.disabled
         pageActionID = action.id
         bottomPageCommand = command
         replaceBottomCompanion(with: tab)
@@ -779,7 +802,6 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
                 self.removePageAction()
                 return
             }
-            tab.isEnabled = !command.disabled
         }
     }
 
@@ -887,12 +909,5 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
          view.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
          view.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
          view.trailingAnchor.constraint(equalTo: parent.trailingAnchor)]
-    }
-
-    private static func pin(_ view: UIView, to guide: UILayoutGuide) -> [NSLayoutConstraint] {
-        [view.topAnchor.constraint(equalTo: guide.topAnchor),
-         view.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
-         view.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-         view.trailingAnchor.constraint(equalTo: guide.trailingAnchor)]
     }
 }
