@@ -38,6 +38,8 @@ mod graphics_compat;
 mod i18n;
 mod icon_cache;
 mod idle_lightweight;
+#[cfg(target_os = "linux")]
+mod linux_session_end;
 mod logging;
 mod response;
 mod runtime;
@@ -1063,6 +1065,8 @@ pub fn run() {
             app.manage(exit_lifecycle::ExitCleanupState::default());
             #[cfg(windows)]
             windows_session_end::install(app.handle())?;
+            #[cfg(target_os = "linux")]
+            linux_session_end::install(app.handle());
             // 托盘运行期状态（自绘浮层去抖 + 轻量重建时的待导航目标；Linux 虽不建浮层仍要后者）。
             app.manage(tray::TrayOverlay::default());
             // 同步托盘 warm 偏好。必须在 TrayOverlay manage 后执行；缺省 true，待托盘创建成功后后台预建。

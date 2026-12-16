@@ -1,0 +1,79 @@
+//! 注销和关机时，SIGTERM 之后几百毫秒内显示服务就会断开并带走本进程，系统代理来不及还原。
+//! 注销在 GNOME 会话管理器登记，关机和重启持 logind 延迟锁，让系统等退出完成。
+
+use futures::StreamExt;
+use zbus::{OwnedFd, OwnedObjectPath};
+
+use crate::exit_lifecycle::{exit_is_committed, request_quit};
+
+pub(crate) fn install(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let (logout, shutdown) = tokio::join!(quit_on_logout(&app), quit_on_shutdown(&app));
+        // 非 GNOME 桌面没有会话管理器，没有 systemd 的系统没有 logind。
+        for error in [logout, shutdown].into_iter().filter_map(Result::err) {
+            log::info!("会话结束监听不可用: {error}");
+        }
+    });
+}
+
+async fn quit_on_logout(app: &tauri::AppHandle) -> zbus::Result<()> {
+    const SERVICE: &str = "org.gnome.SessionManager";
+    let bus = zbus::Connection::session().await?;
+    let manager = zbus::Proxy::new(&bus, SERVICE, "/org/gnome/SessionManager", SERVICE).await?;
+    let path: OwnedObjectPath = manager
+        .call("RegisterClient", &("com.polaris.app", ""))
+        .await?;
+    let client = zbus::Proxy::new(
+        &bus,
+        SERVICE,
+        path,
+        "org.gnome.SessionManager.ClientPrivate",
+    )
+    .await?;
+    let mut signals = client.receive_all_signals().await?;
+    while let Some(signal) = signals.next().await {
+        match signal.header().member().map(|member| member.as_str()) {
+            Some("QueryEndSession") => {}
+            Some("EndSession") => quit(app).await,
+            _ => continue,
+        }
+        // 还原失败也照常回应，不挡住注销。
+        client
+            .call::<_, _, ()>("EndSessionResponse", &(true, ""))
+            .await?;
+    }
+    Ok(())
+}
+
+async fn quit_on_shutdown(app: &tauri::AppHandle) -> zbus::Result<()> {
+    let bus = zbus::Connection::system().await?;
+    let login = zbus::Proxy::new(
+        &bus,
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager",
+    )
+    .await?;
+    let mut signals = login.receive_signal("PrepareForShutdown").await?;
+    // 返回时随 drop 释放，关机随即继续。
+    let _delay: OwnedFd = login
+        .call(
+            "Inhibit",
+            &("shutdown", "Polaris", "Restore system proxy", "delay"),
+        )
+        .await?;
+    if signals.next().await.is_some() {
+        quit(app).await;
+    }
+    Ok(())
+}
+
+/// 不走 `queue_quit`：它失败时弹窗，会话结束时没有人能处理。
+async fn quit(app: &tauri::AppHandle) {
+    if let Err(error) = request_quit(app).await {
+        if !exit_is_committed(app) {
+            log::error!("会话结束，退出准备未完成: {error}");
+        }
+    }
+}

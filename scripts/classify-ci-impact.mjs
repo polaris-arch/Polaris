@@ -924,6 +924,7 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'src-tauri/src/icon_cache.rs': APP_LOGIC('应用图标缓存（运行期用户目录）'),
   'src-tauri/src/idle_lightweight.rs': APP_LOGIC('空闲轻量态'),
   'src-tauri/src/lib.rs': APP_LOGIC('app crate 装配根'),
+  'src-tauri/src/linux_session_end.rs': APP_LOGIC('Linux 注销、关机前的退出与系统代理还原'),
   'src-tauri/src/logging.rs': APP_LOGIC('日志初始化'),
   'src-tauri/src/main.rs': APP_LOGIC('可执行入口'),
   'src-tauri/src/response.rs': APP_LOGIC('IPC 响应包装'),
