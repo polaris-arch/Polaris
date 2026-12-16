@@ -510,6 +510,10 @@ struct DnsEffectMarker {
     target: BTreeMap<String, Vec<String>>,
 }
 
+fn restore_unconfirmed() -> SystemIntegrationError {
+    SystemIntegrationError::dns("DNS restoration or marker retirement unconfirmed")
+}
+
 fn dns_effect_marker(
     raw: &str,
     baseline: &SystemDnsMarker,
@@ -612,8 +616,6 @@ pub struct SystemDnsController<Ops: SystemDnsOps, Fs: MarkerFs> {
     displaced_resolvers: Vec<String>,
     /// 接管前生效的 LAN DNS（包括 DHCP）；不能混入用于恢复静态设置的 marker.original。
     original_lan_resolver: Option<String>,
-    /// 最近一次恢复只剩当前不可用的网络服务（停用、切到其他网络位置、旧记录里已不存在）。
-    only_unavailable_pending: bool,
 }
 
 impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
@@ -626,7 +628,6 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             sleeper: std::thread::sleep,
             displaced_resolvers: Vec::new(),
             original_lan_resolver: None,
-            only_unavailable_pending: false,
         }
     }
 
@@ -669,12 +670,6 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     #[must_use]
     pub fn displaced_resolvers(&self) -> &[String] {
         &self.displaced_resolvers
-    }
-
-    /// 记录仍保留，但只因网络服务当前不可用：不必为此挡住停止或退出。
-    #[must_use]
-    pub fn only_unavailable_pending(&self) -> bool {
-        self.only_unavailable_pending
     }
 
     /// `names` 里当前不可管理的服务。没有稳定 ID 的旧记录按服务名核对。
@@ -1231,15 +1226,16 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let _ = self.restore_dns_with_change();
     }
 
-    /// True when an exact live restore changed DNS and cleared its recovery marker.
-    pub fn restore_dns_with_change(&mut self) -> bool {
+    /// `Ok(true)` when an exact live restore changed DNS and cleared its recovery marker.
+    /// `NetworkServiceUnavailable`：只剩当前不可用的网络服务没恢复，记录已保留。
+    pub fn restore_dns_with_change(&mut self) -> Result<bool, SystemIntegrationError> {
         let Ok(_marker_lock) = self
             .marker
             .fs
             .acquire_marker_mutation_lock(&self.marker.path)
         else {
             log::warn!("DNS marker lock unavailable; retaining recovery authority");
-            return false;
+            return Err(restore_unconfirmed());
         };
         // 不接管的平台（win/linux）：**仍要清 marker** —— 清掉历史版本（旧版 netsh 失败）残留的
         // stuck marker，否则 has_marker 恒 true 致每个终态点/启动 recovery 反复空跑还原。
@@ -1248,21 +1244,19 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             self.original = None;
             self.release_retry = None;
             self.marker.clear();
-            return false;
+            return Ok(false);
         }
-        self.restore_dns_inner().unwrap_or(false)
+        self.restore_dns_inner()
+            .inspect_err(|error| log::warn!("系统 DNS 未全部恢复，记录已保留：{error}"))
     }
 
-    fn restore_dns_inner(&mut self) -> Option<bool> {
-        self.only_unavailable_pending = false;
-        let Ok((mut raw, marker)) = self.marker.read_raw_checked() else {
-            return None;
-        };
+    fn restore_dns_inner(&mut self) -> Result<bool, SystemIntegrationError> {
+        let (mut raw, marker) = self
+            .marker
+            .read_raw_checked()
+            .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
         let mut effect = match (&raw, &marker) {
-            (Some(raw), Some(marker)) => match dns_effect_marker(raw, marker) {
-                Ok(effect) => effect,
-                Err(_) => return None,
-            },
+            (Some(raw), Some(marker)) => dns_effect_marker(raw, marker)?,
             _ => None,
         };
         // 先认稳定 ID：改名的按新名字恢复，已删除的不再需要恢复，查不到的保留到下次重试。
@@ -1297,7 +1291,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             });
             if effect.phase == "owned" || remaining.len() < marker.original.len() {
                 effect.phase = "releasing".into();
-                self.persist_dns_release_scope(&mut raw, &remaining, effect)?;
+                self.persist_dns_release_scope(&mut raw, &remaining, effect)
+                    .ok_or_else(restore_unconfirmed)?;
             }
             self.release_retry = None;
             self.original = Some(remaining.clone());
@@ -1311,7 +1306,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .or_else(|| marker.as_ref().map(|marker| &marker.original))
             .or(self.original.as_ref())
         else {
-            return Some(false);
+            return Ok(false);
         };
         let controlled_ip = marker
             .as_ref()
@@ -1324,27 +1319,22 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                         && Some(&current) != effect.target.get(name)
                         && &current != ips
                     {
-                        return None;
+                        return Err(restore_unconfirmed());
                     }
                 }
             }
-            let expected = raw.as_ref()?;
+            let expected = raw.as_ref().ok_or_else(restore_unconfirmed)?;
             if !self.raw_matches(&raw) {
-                return None;
+                return Err(restore_unconfirmed());
             }
-            let Ok(mut value) = serde_json::from_str::<serde_json::Value>(expected) else {
-                return None;
-            };
+            let mut value: serde_json::Value = serde_json::from_str(expected)
+                .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
             value["hostEffect"]["phase"] = "restoring".into();
             let restoring = value.to_string();
-            if self
-                .marker
+            self.marker
                 .fs
                 .write_marker(&self.marker.path, &restoring)
-                .is_err()
-            {
-                return None;
-            }
+                .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
             raw = Some(restoring);
         }
         let release_target = effect
@@ -1357,7 +1347,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let mut changed = false;
         for (target, ips) in original {
             if !self.raw_matches(&raw) {
-                return None;
+                return Err(restore_unconfirmed());
             }
             if removed(target) {
                 continue;
@@ -1377,7 +1367,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 if Some(&current) != effect.before.get(target)
                     && Some(&current) != effect.target.get(target)
                 {
-                    return None;
+                    return Err(restore_unconfirmed());
                 }
             } else if !is_controlled(&current, controlled_ip) {
                 // 旧记录只拥有单一受控地址。静态改写、追加地址或恢复 DHCP 都交还用户。
@@ -1399,54 +1389,55 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             }
         }
         if !self.raw_matches(&raw) {
-            return None;
+            return Err(restore_unconfirmed());
         }
         let scope_reduced = pending.len() < original.len();
         if let Some(effect) = effect.as_mut().filter(|_| release_scope.is_some()) {
             self.original = Some(pending.clone());
             if scope_reduced {
                 // Persist even an empty scope so a failed marker delete cannot regain authority.
-                let expected = raw.as_ref()?.clone();
-                if self
-                    .persist_dns_release_scope(&mut raw, &pending, effect)
-                    .is_none()
-                {
+                let expected = raw.clone().ok_or_else(restore_unconfirmed)?;
+                let saved = self.persist_dns_release_scope(&mut raw, &pending, effect);
+                if saved.is_none() {
                     self.release_retry = Some((expected, pending));
-                    return None;
+                    return Err(restore_unconfirmed());
                 }
             }
         }
         if !pending.is_empty() {
-            if let Some(marker) = &marker {
-                let unavailable = self.unavailable_services(pending.keys(), &marker.service_ids);
-                self.only_unavailable_pending = unavailable.len() == pending.len();
-                if self.only_unavailable_pending {
-                    let error =
-                        SystemIntegrationError::NetworkServiceUnavailable(unavailable.join("、"));
-                    log::warn!("系统 DNS 未全部恢复，记录已保留：{error}");
-                }
-            }
+            let unavailable = marker.as_ref().map_or_else(Vec::new, |marker| {
+                self.unavailable_services(pending.keys(), &marker.service_ids)
+            });
+            let error = if unavailable.len() == pending.len() {
+                SystemIntegrationError::NetworkServiceUnavailable(unavailable.join("、"))
+            } else {
+                restore_unconfirmed()
+            };
             // 旧记录只重试未结清的服务，不能凭再次出现的相同地址取回已交还的权限。
             if effect.is_none() && scope_reduced {
                 if let Some(mut marker) = marker {
                     marker.original = pending;
-                    let data = serde_json::to_string(&marker).ok()?;
-                    self.marker.fs.write_marker(&self.marker.path, &data).ok()?;
+                    let data = serde_json::to_string(&marker)
+                        .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
+                    self.marker
+                        .fs
+                        .write_marker(&self.marker.path, &data)
+                        .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
                     self.original = Some(marker.original);
                 } else {
                     self.original = Some(pending);
                 }
             }
-            return None;
+            return Err(error);
         }
         if !self.marker.clear() {
-            return None;
+            return Err(restore_unconfirmed());
         }
         self.original = None;
         self.release_retry = None;
         self.displaced_resolvers.clear();
         self.original_lan_resolver = None;
-        Some(changed)
+        Ok(changed)
     }
 
     /// 读记录里的服务当前的名字和 DNS；没有 ID 的按原名读。

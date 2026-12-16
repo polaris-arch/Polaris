@@ -951,30 +951,40 @@ fn failed_marker_removal_keeps_original_and_recovery_authority() {
 
 #[test]
 fn invisible_service_remains_owned_until_restore_succeeds() {
-    let mut c = controller(MockDnsOps {
+    let ops = MockDnsOps {
         targets: vec!["A".into(), "B".into()],
         dns_state: RefCell::new(BTreeMap::from([
             ("A".into(), vec!["10.0.0.1".into()]),
             ("B".into(), vec!["10.0.0.2".into()]),
         ])),
         ..Default::default()
-    });
+    };
+    let fs = FailingMarkerFs {
+        inner: MemFs::new(),
+        writes_before_failure: std::cell::Cell::new(None),
+        remove_fails: std::cell::Cell::new(false),
+    };
+    let mut c = SystemDnsController::new(ops, DnsMarker::new(fs, "/dns.json"));
     c.set_dns();
     c.ops.targets = vec!["B".into()];
     c.set_dns();
     assert_eq!(c.marker.read().unwrap().original["A"], vec!["10.0.0.1"]);
     c.ops.apply_fail_targets = vec!["A".into()];
-    assert_eq!(c.restore_dns_inner(), None);
+    c.marker.fs.writes_before_failure.set(Some(0));
+    let write_failed = c.restore_dns_with_change().unwrap_err();
+    assert!(write_failed.to_string().contains("injected write failure"));
+    c.marker.fs.writes_before_failure.set(None);
+    let unavailable = c.restore_dns_with_change();
+    assert!(matches!(
+        unavailable,
+        Err(SystemIntegrationError::NetworkServiceUnavailable(_))
+    ));
     assert!(c.marker.read().unwrap().original.contains_key("A"));
-    assert!(c.only_unavailable_pending());
     c.ops.targets = vec!["A".into(), "B".into()];
-    assert_eq!(c.restore_dns_inner(), None);
-    assert!(
-        !c.only_unavailable_pending(),
-        "a listed service failed to write"
-    );
+    let listed = c.restore_dns_with_change();
+    assert!(matches!(listed, Err(SystemIntegrationError::Dns(_))));
     c.ops.apply_fail_targets.clear();
-    assert_eq!(c.restore_dns_inner(), Some(false));
+    assert!(!c.restore_dns_with_change().unwrap());
     assert!(!c.has_marker());
     assert_eq!(c.ops.dns_state.borrow()["A"], vec!["10.0.0.1"]);
 }
@@ -1292,7 +1302,7 @@ fn live_dns_restore_skips_already_restored_values_and_clears_marker() {
     *c.ops.dns_state.borrow_mut() = plan.before.clone();
     c.ops.apply_fail_targets = vec!["A".into(), "B".into()];
     c.ops.apply_calls.borrow_mut().clear();
-    assert!(!c.restore_dns_with_change());
+    assert!(!c.restore_dns_with_change().unwrap());
     assert!(c.ops.apply_calls.borrow().is_empty());
     assert!(!c.has_marker());
     assert!(c.original.is_none());
@@ -1322,7 +1332,7 @@ fn live_dns_restore_preserves_an_external_service_and_restores_its_neighbor() {
                 .insert("A".into(), external.clone());
             c.ops.apply_calls.borrow_mut().clear();
             assert!(
-                c.restore_dns_with_change(),
+                c.restore_dns_with_change().unwrap(),
                 "cold={cold}, external={external:?}"
             );
             assert_eq!(c.ops.dns_state.borrow()["A"], external);
@@ -1355,8 +1365,12 @@ fn live_dns_restore_follows_renamed_services_and_drops_removed_ones() {
         .borrow_mut()
         .insert("A".into(), vec!["9.9.9.9".into()])
         .unwrap();
-    c.restore_dns();
-    assert!(c.has_marker() && c.only_unavailable_pending());
+    let unavailable = c.restore_dns_with_change();
+    assert!(matches!(
+        unavailable,
+        Err(SystemIntegrationError::NetworkServiceUnavailable(_))
+    ));
+    assert!(c.has_marker());
     let error = c.prepare_effect(true).unwrap_err().to_string();
     assert!(error.contains("「A」"), "{error}");
     assert_eq!(c.ops.dns_state.borrow()["A"], ["9.9.9.9"]);
@@ -1396,7 +1410,7 @@ fn live_dns_release_retry_never_recovers_retired_services() {
         c.ops.apply_calls.borrow_mut().clear();
 
         c.marker.fs.writes_before_failure.set(Some(0));
-        assert!(!c.restore_dns_with_change());
+        assert!(c.restore_dns_with_change().is_err());
         assert!(c.ops.apply_calls.borrow().is_empty());
         c.marker.fs.writes_before_failure.set(None);
         if read_unavailable {
@@ -1404,7 +1418,7 @@ fn live_dns_release_retry_never_recovers_retired_services() {
         } else {
             c.ops.restore_fail_targets.push("B".into());
         }
-        assert!(!c.restore_dns_with_change());
+        assert!(c.restore_dns_with_change().is_err());
         assert_eq!(
             c.marker.read().unwrap().original,
             BTreeMap::from([("B".into(), plan.before["B"].clone())])
@@ -1420,7 +1434,7 @@ fn live_dns_release_retry_never_recovers_retired_services() {
         c.ops.restore_fail_targets.clear();
         c.ops.apply_calls.borrow_mut().clear();
         assert!(
-            !c.restore_dns_with_change(),
+            c.restore_dns_with_change().is_err(),
             "marker removal is still blocked"
         );
         assert_eq!(
@@ -1475,7 +1489,7 @@ fn live_dns_release_keeps_observed_values_after_marker_write_failure() {
             .insert("A".into(), vec!["9.9.9.9".into()]);
         c.marker.fs.writes_before_failure.set(Some(1));
         c.ops.apply_calls.borrow_mut().clear();
-        assert!(!c.restore_dns_with_change());
+        assert!(c.restore_dns_with_change().is_err());
         assert_eq!(c.ops.dns_state.borrow()["B"], plan.before["B"]);
         assert_eq!(
             c.marker.read().unwrap().original,
@@ -1500,7 +1514,7 @@ fn live_dns_release_keeps_observed_values_after_marker_write_failure() {
             .insert("B".into(), later_dns.clone());
         c.ops.apply_calls.borrow_mut().clear();
         if same_value && !new_receipt {
-            assert!(!c.restore_dns_with_change());
+            assert!(c.restore_dns_with_change().is_err());
             assert!(c.ops.apply_calls.borrow().is_empty());
         }
         c.marker.fs.writes_before_failure.set(None);
@@ -1571,7 +1585,7 @@ fn live_dns_restore_writes_and_reads_back_only_unrestored_values() {
         .borrow_mut()
         .insert("A".into(), plan.before["A"].clone());
     c.ops.apply_calls.borrow_mut().clear();
-    assert!(c.restore_dns_with_change());
+    assert!(c.restore_dns_with_change().unwrap());
     assert_eq!(
         *c.ops.apply_calls.borrow(),
         vec![("B".to_string(), plan.before["B"].clone())]
@@ -1665,7 +1679,7 @@ fn live_dns_restore_silent_success_retains_restoring_marker_until_actual_readbac
         TakeoverOutcome::Applied
     );
     c.ops.suppress_apply = true;
-    assert!(!c.restore_dns_with_change());
+    assert!(c.restore_dns_with_change().is_err());
     assert!(c.has_marker());
     let raw: serde_json::Value =
         serde_json::from_str(&c.marker.fs.read_marker(c.marker.path()).unwrap()).unwrap();
@@ -1701,7 +1715,7 @@ fn live_dns_restore_silent_success_retains_restoring_marker_until_actual_readbac
     );
     assert_eq!(*c.ops.dns_state.borrow(), values_before);
     assert!(c.prepare_after_restore(&retry).is_err());
-    assert!(!c.restore_dns_with_change());
+    assert!(c.restore_dns_with_change().is_err());
     assert!(
         c.has_marker(),
         "silent restore cannot discharge old-owner debt"
@@ -1941,7 +1955,7 @@ fn exact_partial_dns_retry_restores_original_owner_before_replacement_and_rechec
         marker_before
     );
     *c.ops.dns_state.borrow_mut() = values_before;
-    assert!(c.restore_dns_with_change());
+    assert!(c.restore_dns_with_change().unwrap());
     assert!(!c.has_marker());
     let next = c.prepare_after_restore(&retry).unwrap();
     assert_eq!(next.before()["A"], vec!["192.168.1.2"]);
