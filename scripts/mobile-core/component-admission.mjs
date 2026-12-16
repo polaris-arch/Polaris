@@ -125,24 +125,6 @@ export function treeInventory(root, { pinned: observedPins, observations, metada
   return rows.sort((left, right) => left.path < right.path ? -1 : 1);
 }
 
-export function localReplacementAliases(replacement, sourceDir, observed, name) {
-  const { Path: literal, Dir: directory } = replacement;
-  const diagnostic = 'native replacement differs: ' + name + '; observed=' + JSON.stringify(observed) +
-    '; declaredPath=' + JSON.stringify(literal) + '; declaredDir=' + JSON.stringify(directory);
-  demand(typeof literal === 'string' && typeof directory === 'string' && typeof sourceDir === 'string' &&
-    literal.startsWith('./') && !/[\\\0]/.test(literal), diagnostic + '; exact source-owned relative replacement required');
-  const parts = literal.slice(2).split('/');
-  demand(parts.every(part => part && part !== '.' && part !== '..'),
-    diagnostic + '; relative replacement escapes or is not canonical');
-  demand(isAbsolute(sourceDir) && isAbsolute(directory) &&
-    !sourceDir.split(sep).includes('..') && !directory.split(sep).includes('..'),
-  diagnostic + '; absolute source graph roots required');
-  demand(resolve(directory) === join(sourceDir, ...parts), diagnostic + '; source graph Path/Dir disagree');
-  const root = realpathSync(sourceDir), child = realpathSync(directory);
-  demand(statSync(child).isDirectory() && within(root, child), diagnostic + '; replacement escaped verified source root');
-  return [new Set([literal, directory]), diagnostic];
-}
-
 export function verifyNativeBuildInfo({ raw, source, graph, target, expectedId, actualId, original }) {
   const evidence = { raw, source, graph, target, expectedId, actualId };
   if (original !== undefined) evidence.originalAarGoBuildInfo = original.goBuildInfo;

@@ -29,7 +29,6 @@
       "scripts/mobile-core/mobile-consumption.mjs",
       "scripts/mobile-core/apple-rust.mjs",
       "scripts/mobile-core/apple-admission.mjs",
-      "scripts/mobile-core/apple-handoff.mjs",
       "scripts/mobile-core/build-apple-app.mjs",
       "scripts/mobile-core/transaction.mjs",
       "scripts/mobile-core/prepare-ndk-linux.mjs",
@@ -61,7 +60,6 @@
       "scripts/release-assets.mjs",
       "scripts/mobile-core/apple-rust.mjs",
       "scripts/mobile-core/build-apple-app.mjs",
-      "scripts/mobile-core/apple-handoff.mjs",
       "scripts/mobile-core/apple-admission.mjs"
     ],
     "shared": [

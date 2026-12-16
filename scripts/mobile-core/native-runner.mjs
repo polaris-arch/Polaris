@@ -16,7 +16,7 @@ const ERROR_CHARS = 8192;
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 const STREAMS = ['stdout', 'stderr'];
 const phases = new Set([
-  'component-build-or-revalidate', 'component-import-verification', 'component-link-input',
+  'component-build-or-revalidate', 'component-link-input',
   'rust-target-build', 'host-swift-controls', 'app-extension-archive',
   'final-carrier-inspection', 'carrier-command', 'build-settings-admission',
   'tool-prepare', 'frontend-dashboard', 'frontend-build',

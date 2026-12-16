@@ -129,7 +129,7 @@ test('Android cache comparison ignores only reviewed Apple producer changes and 
   const original = { platform: 'android', producer: { files, candidate: 'previous' } };
   const current = structuredClone(original);
   current.producer.candidate = 'next';
-  for (const name of ['apple-admission.mjs', 'apple-handoff.mjs']) {
+  for (const name of ['apple-admission.mjs', 'build-apple-app.mjs']) {
     current.producer.files['scripts/mobile-core/' + name] = { ...pin, sha256: '2'.repeat(64) };
   }
   assert.ok(equivalentBinding(original, current));

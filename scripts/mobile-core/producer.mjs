@@ -34,7 +34,7 @@ export const PRODUCER_FILES = Object.freeze([...receiptPolicy.sourceFiles.produc
 export const ANDROID_BUILD_CODE_POLICY = 'polaris-android-build-code-v2';
 const appleCode = new Set([
   'scripts/mobile-core/apple-admission.mjs', 'scripts/mobile-core/apple-rust.mjs',
-  'scripts/mobile-core/build-apple-app.mjs', 'scripts/mobile-core/apple-handoff.mjs', 'scripts/apple-carrier.mjs',
+  'scripts/mobile-core/build-apple-app.mjs', 'scripts/apple-carrier.mjs',
 ]);
 
 export async function producerCode(run) {

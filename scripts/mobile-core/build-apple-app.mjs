@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Explicit App + PacketTunnel compile/link entry, with original source proof.
-import { fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
@@ -11,14 +11,13 @@ import { appleLink, inspectAppleCarrier, materializeAppleResources, TAILNET_POLI
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite } from './native-runner.mjs';
 import { resolveAppleDeveloper } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
-import { verifyImport, writeArchiveZip } from './apple-handoff.mjs';
 import { observeTLS, writeReceipt } from './apple-admission.mjs';
 
 const SCRIPT_ROOT = join(ROOT, 'scripts/mobile-core');
 const TOOLS = ['source', 'go', 'gomobile', 'gobind'];
 const REQUIRED = [...TOOLS, 'work', 'cache'];
 const SDK_BY_SLOT = new Map([['device-arm64', 'iphoneos'], ['sim-arm64', 'iphonesimulator']]);
-const APPLE_PHASES = new Set(['component-build-or-revalidate', 'component-import-verification', 'component-link-input',
+const APPLE_PHASES = new Set(['component-build-or-revalidate', 'component-link-input',
   'rust-target-build', 'host-swift-controls', 'app-extension-archive', 'final-carrier-inspection']);
 const same = (left, right) => Buffer.from(canonical(left)).equals(Buffer.from(canonical(right)));
 
@@ -41,6 +40,41 @@ async function hostSwiftControls(root, appEnv, run) {
     join(plugin, 'Tests/DeviceConditionsTests.swift'), '-o', unit],
   { env, log: join(root, 'original-swift-control-build.log'), capture: 'none' });
   await run([unit], { env, log: join(root, 'original-swift-control-run.log'), capture: 'none' });
+}
+
+const MAX_FILES = 65_536, MAX_BYTES = 4 * 1024 ** 3;
+
+function checkedRelative(name) {
+  demand(typeof name === 'string' && name.length && !/[\\\0]/.test(name) && Buffer.byteLength(name) <= 4096
+    && name.split('/').every(part => part.length && part !== '.' && part !== '..' && Buffer.byteLength(part) <= 255),
+  'unsafe App member');
+  return name;
+}
+
+// A NUL-delimited list and no recursion keep the native ZIP writer confined to
+// the selected names. Keep the temporary archive on the destination filesystem;
+// a final hardlink atomically claims the output without replacing earlier bytes.
+async function writeArchiveZip(root, output, entries, runner) {
+  demand(Array.isArray(entries) && entries.length > 0 && entries.length <= MAX_FILES
+    && new Set(entries).size === entries.length,
+  'bounded distinct ZIP inventory required');
+  for (const entry of entries) checkedRelative(entry);
+  const folder = mkdtempSync(join(dirname(output), '.selected-zip-'));
+  try {
+    const list = join(folder, 'members'), staged = join(folder, 'owned.zip');
+    writeFileSync(list, entries.join('\0') + '\0', { flag: 'wx', mode: 0o600 });
+    // Darwin tar pads ZIP written to a pipe. Direct output preserves its exact
+    // end record, while Darwin Bash's 1024-byte RLIMIT_FSIZE units cap the write.
+    const result = await runner.runBounded(['/bin/bash', '-c', 'ulimit -f "$1" || exit; shift; exec /usr/bin/tar "$@"',
+      'bounded-apple-zip', String(Math.floor(MAX_BYTES / 1024)), '-c', '--format', 'zip', '--no-recursion',
+      '-f', staged, '--null', '-T', list], {
+      cwd: root, env: { ...process.env, COPYFILE_DISABLE: '1' }, stdoutLimit: 16 * 1024, stderrLimit: 256 * 1024,
+    });
+    demand(result.complete, 'native bounded ZIP production did not complete');
+    const info = lstatSync(staged);
+    demand(info.isFile() && info.size > 0 && info.size <= MAX_BYTES, 'native bounded ZIP production did not complete');
+    linkSync(staged, output);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 }
 
 async function zipApp(app, root, output, runner) {
@@ -85,7 +119,7 @@ async function main() {
   const { values: args } = parseArgs({ options: {
     ...Object.fromEntries([...REQUIRED, 'developer', 'simulator-arch', 'signing-team', 'component-work', 'rust-target',
       'slot', 'progress-fd'].map(name => [name, { type: 'string' }])),
-    simulator: { type: 'boolean' }, 'imported-component': { type: 'boolean' },
+    simulator: { type: 'boolean' },
   } });
   demand(REQUIRED.every(name => args[name]), 'explicit source, tools, work and cache are required');
   demand(process.platform === 'darwin', 'Apple App producer requires the selected Mac host');
@@ -145,15 +179,10 @@ async function main() {
     'App/component/Rust/cache slots must share the reserved filesystem');
   const lease = (work, data, action, settings) => runner.withLease(work, data, value, action, settings);
   await lease(root, cache, async () => { await materializeAppleResources(); });
-  if (args['imported-component']) {
-    await lease(root, cache, () => timed('component-import-verification',
-      () => verifyImport(component, cache, ...TOOLS.map(name => args[name]), developer, runner)));
-  } else {
-    const argv = [process.execPath, join(SCRIPT_ROOT, 'producer.mjs'), 'apple',
-      ...TOOLS.flatMap(name => ['--' + name, args[name]]), '--developer', developer, '--work', component, '--cache', cache];
-    await timed('component-build-or-revalidate', () => run(argv,
-      { log: join(root, 'original-component-runner.log'), capture: 'none', downstreamCleanupSeconds: 25 }));
-  }
+  const argv = [process.execPath, join(SCRIPT_ROOT, 'producer.mjs'), 'apple',
+    ...TOOLS.flatMap(name => ['--' + name, args[name]]), '--developer', developer, '--work', component, '--cache', cache];
+  await timed('component-build-or-revalidate', () => run(argv,
+    { log: join(root, 'original-component-runner.log'), capture: 'none', downstreamCleanupSeconds: 25 }));
 
   const link = join(root, 'apple-link-input.json'), receiptPath = join(component, 'component-receipt.json');
   const componentCache = readReceipt(receiptPath).nativeInputs.cache;
