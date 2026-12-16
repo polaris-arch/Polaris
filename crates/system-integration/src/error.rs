@@ -66,7 +66,7 @@ pub enum SystemIntegrationError {
     ProxyOwnershipChanged,
 
     /// macOS 网络服务已停用或属于其他网络位置，Polaris 的设置还留在上面，现在改不了。记录保留到它恢复可用。
-    #[error("macOS 网络服务「{0}」当前不可用，Polaris 的设置还留在上面；请重新启用该服务，或切回原来的网络位置后重试")]
+    #[error("macOS 网络服务「{0}」当前不可用，Polaris 的设置还留在上面；请重新启用该服务，或切回原来的网络位置后重试；若已改名，请改回原名")]
     NetworkServiceUnavailable(String),
 
     /// Windows 原生 writer 错误；保留 Win32 code 供重试策略做结构化分类。
