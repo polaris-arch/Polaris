@@ -4117,6 +4117,7 @@ struct DormantMacRunner {
     runner: MockRunner,
     state: Arc<std::sync::Mutex<DormantMacState>>,
     fail_https: std::sync::atomic::AtomicBool,
+    fail_off: std::sync::atomic::AtomicBool,
 }
 
 impl CommandRunner for DormantMacRunner {
@@ -4126,6 +4127,11 @@ impl CommandRunner for DormantMacRunner {
             && self.fail_https.load(std::sync::atomic::Ordering::Relaxed)
         {
             return Err("injected HTTPS apply failure".into());
+        }
+        if command.args[0] == "-setwebproxystate"
+            && self.fail_off.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err("injected HTTP off failure".into());
         }
         let mut live = self.state.lock().unwrap();
         let mutates = [
@@ -4225,6 +4231,7 @@ impl DormantMacOps {
                     .with_arg_stdout("-listnetworkserviceorder", MAC_SERVICE_ORDER),
                 state: state.clone(),
                 fail_https: false.into(),
+                fail_off: false.into(),
             },
             Platform::Mac,
         )
@@ -4269,7 +4276,7 @@ fn mac_scoped_legacy_retries_port_change_after_partial_apply() {
         assert_eq!(
             live.endpoints.each_ref().map(Option::as_deref),
             [
-                Some("127.0.0.1:8080"),
+                Some("127.0.0.1:9090"),
                 Some("127.0.0.1:8080"),
                 Some("127.0.0.1:1080")
             ]
@@ -4289,35 +4296,36 @@ fn mac_scoped_legacy_retries_port_change_after_partial_apply() {
     assert_eq!(live.enabled, [false; 3]);
     assert_eq!(
         live.endpoints.each_ref().map(Option::as_deref),
-        [
-            Some("127.0.0.1:8080"),
-            Some("127.0.0.1:8080"),
-            Some("127.0.0.1:1080")
-        ]
+        [Some("127.0.0.1:9090"); 3]
     );
 }
 
 #[test]
-fn mac_scoped_legacy_takes_over_and_restores_a_dormant_endpoint() {
-    for cold in [false, true] {
+fn mac_scoped_legacy_never_leaves_a_dormant_proxy_enabled() {
+    use std::sync::atomic::Ordering::Relaxed;
+    for fail_off in [false, true] {
         let ops = DormantMacOps::new(Some("old.lan:3128"), false);
         let mut controller = SystemProxyController::new(ops, mem_marker());
-        controller.enable(&req()).unwrap();
-        assert_eq!(
-            controller.ops.state.lock().unwrap().status().http_proxy,
-            Some("127.0.0.1:8080".into())
-        );
-        if cold {
-            controller = SystemProxyController::new(controller.ops, controller.marker);
+        for port in [8080, 9090] {
+            let mut request = req();
+            request.http_port = port;
+            controller.enable(&request).unwrap();
+            assert_eq!(
+                controller.ops.state.lock().unwrap().status().http_proxy,
+                Some(request.our_host_port())
+            );
+            if fail_off {
+                controller.ops.inner.runner.fail_off.store(true, Relaxed);
+                assert!(controller.disable().is_err());
+                controller.ops.inner.runner.fail_off.store(false, Relaxed);
+                controller = SystemProxyController::new(controller.ops, controller.marker);
+            }
             controller.recover_from_marker().unwrap();
-        } else {
-            controller.disable().unwrap();
+            assert!(!controller.has_marker());
+            let live = controller.ops.state.lock().unwrap();
+            assert_eq!(live.enabled, [false; 3]);
+            assert_eq!(live.bypass, ["external.example"]);
         }
-        assert!(!controller.has_marker());
-        let live = controller.ops.state.lock().unwrap();
-        assert_eq!(live.enabled, [false; 3]);
-        assert_eq!(live.endpoints[0].as_deref(), Some("old.lan:3128"));
-        assert_eq!(live.bypass, ["external.example"]);
     }
 }
 

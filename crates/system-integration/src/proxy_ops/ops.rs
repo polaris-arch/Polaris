@@ -23,11 +23,10 @@ use super::linux::{
     parse_gsettings_string, validate_linux_gsettings_snapshot, LINUX_GSETTINGS_KEYS,
 };
 use super::macos_cli::{
-    mac_dormant_write_command, mac_has_applied_endpoint, mac_list_manageable_services,
-    mac_proxy_write_field_matches, mac_read_proxy_command, mac_restore_owned_commands,
-    mac_service_disable_commands, mac_service_enable_commands, mac_service_restore_commands,
-    parse_mac_bypass_domains, parse_mac_service_proxy, MAC_BYPASS_READ_SUB, MAC_BYPASS_WRITE_SUB,
-    MAC_PROXY_READ_SUBS,
+    mac_has_applied_endpoint, mac_list_manageable_services, mac_proxy_write_field_matches,
+    mac_read_proxy_command, mac_restore_owned_commands, mac_service_disable_commands,
+    mac_service_enable_commands, mac_service_restore_commands, parse_mac_bypass_domains,
+    parse_mac_service_proxy, MAC_BYPASS_READ_SUB, MAC_BYPASS_WRITE_SUB, MAC_PROXY_READ_SUBS,
 };
 use super::model::{MacProxyTransactionWriter, ProxyEnableRequest, WindowsProxyRegistryWriter};
 // 仅 macOS 原生事务腿（`execute_macos_transaction`）消费；非 macOS 上该腿被 cfg 掉。
@@ -1286,23 +1285,8 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                     }
                 }
                 command.args[1].clone_from(name);
-                let dormant = snapshot
-                    .touched
-                    .as_ref()
-                    .and_then(|touched| mac_dormant_write_command(&command, touched, applied));
-                let written = match dormant {
-                    Some(dormant) => self.run(&dormant).and_then(|_| {
-                        // 写地址已打开用户停用的代理；关掉前不能就此放手。
-                        retry_op(
-                            &MAC_ENABLE_RETRY,
-                            || self.run(&command).map(drop),
-                            self.sleeper,
-                        )
-                    }),
-                    None => self.run(&command).map(drop),
-                };
-                match written {
-                    Ok(()) => restored = true,
+                match self.run(&command) {
+                    Ok(_) => restored = true,
                     Err(error) => {
                         failure.get_or_insert(error);
                     }

@@ -8,9 +8,7 @@
 use super::model::ProxyEnableRequest;
 use crate::error::SystemIntegrationError;
 use crate::exec::Command;
-use crate::proxy::{
-    parse_plist_xml, MacProxyPropertyValue, MacProxyTouchedSnapshot, SystemProxyStatus,
-};
+use crate::proxy::{MacProxyPropertyValue, MacProxyTouchedSnapshot, SystemProxyStatus};
 use polaris_config_engine::user_config::system_proxy_bypass::format_bypass_for_mac;
 
 /// macOS 恢复单服务原始代理 argv 序列：设了的 → set+state on；没设的 → state off（对称撤销）。
@@ -96,45 +94,6 @@ fn touched_protocols(snapshot: &MacProxyTouchedSnapshot) -> [[&MacProxyPropertyV
             &snapshot.socks_port,
         ],
     ]
-}
-
-fn legacy_property(value: &MacProxyPropertyValue) -> Option<plist::Value> {
-    match value {
-        MacProxyPropertyValue::Absent => None,
-        MacProxyPropertyValue::PropertyListXml(xml) => parse_plist_xml(xml).ok(),
-    }
-}
-
-fn stored_endpoint([_, host, port]: [&MacProxyPropertyValue; 3]) -> Option<String> {
-    let host = legacy_property(host)?;
-    let host = host.as_string()?;
-    let port = u16::try_from(legacy_property(port)?.as_unsigned_integer()?).ok()?;
-    (!host.trim().is_empty() && port != 0).then(|| format!("{host}:{port}"))
-}
-
-/// 写回原先停用的代理地址。`networksetup` 写地址会同时打开开关，所以必须紧接着执行 `off` 关掉。
-pub(super) fn mac_dormant_write_command(
-    off: &Command,
-    original: &MacProxyTouchedSnapshot,
-    applied: &SystemProxyStatus,
-) -> Option<Command> {
-    let index = MAC_PROXY_WRITE_SUBS
-        .iter()
-        .position(|&(_, state)| off.args[0] == state)?;
-    let endpoint = stored_endpoint(touched_protocols(original)[index])?;
-    if Some(endpoint.as_str()) == endpoints(applied)[index] {
-        return None;
-    }
-    let hp = crate::proxy::split_host_port(Some(&endpoint))?;
-    Some(Command::new(
-        "networksetup",
-        [
-            MAC_PROXY_WRITE_SUBS[index].0,
-            &off.args[1],
-            &hp.host,
-            &hp.port.to_string(),
-        ],
-    ))
 }
 
 fn mac_restore_commands(
