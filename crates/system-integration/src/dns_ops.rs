@@ -23,6 +23,8 @@ use crate::dns::{
 use crate::error::SystemIntegrationError;
 use crate::exec::{Command, CommandRunner};
 use crate::proxy::MarkerFs;
+#[cfg(target_os = "macos")]
+use crate::proxy_ops::{mac_cli_service_name, mac_manageable_service_devices};
 use crate::proxy_ops::{retry_op, RetryConfig, TakeoverOutcome, TakeoverReceipt};
 use polaris_helper_proto::Platform;
 use std::collections::BTreeMap;
@@ -333,14 +335,23 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
         if !self.native_macos {
             return BTreeMap::new();
         }
-        crate::macos_proxy::capture_all()
-            .unwrap_or_else(|error| {
+        let listed = mac_manageable_service_devices(|c| self.run(c));
+        let services = crate::macos_proxy::service_devices().map_err(SystemIntegrationError::dns);
+        match listed.and_then(|listed| Ok((listed, services?))) {
+            Ok((listed, services)) => services
+                .into_iter()
+                .filter_map(|(id, name, device)| {
+                    Some((
+                        mac_cli_service_name(&listed, &device, &name)?.to_owned(),
+                        id,
+                    ))
+                })
+                .collect(),
+            Err(error) => {
                 log::warn!("读取 macOS 网络服务 ID 失败，DNS 将只按服务名恢复：{error}");
-                Vec::new()
-            })
-            .into_iter()
-            .map(|service| (service.service_name, service.service_id))
-            .collect()
+                BTreeMap::new()
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -352,7 +363,14 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
             Some(service) if !service.manageable => Err(
                 SystemIntegrationError::NetworkServiceUnavailable(service.name),
             ),
-            service => Ok(service.map(|service| service.name)),
+            Some(service) => {
+                let listed = mac_manageable_service_devices(|c| self.run(c))?;
+                Ok(Some(
+                    mac_cli_service_name(&listed, &service.device, &service.name)
+                        .map_or(service.name.clone(), str::to_owned),
+                ))
+            }
+            None => Ok(None),
         }
     }
 

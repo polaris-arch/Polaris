@@ -34,6 +34,8 @@ pub use linux::{
     linux_gsettings_mode_get_command, linux_restore_schema_commands, linux_set_mode_manual_command,
     parse_gsettings_host, parse_gsettings_mode, parse_gsettings_port,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use macos_cli::{mac_cli_service_name, mac_manageable_service_devices};
 pub use macos_cli::{
     mac_default_route_command, mac_list_manageable_services, mac_list_service_order_command,
     mac_list_services_command, mac_read_proxy_command, mac_service_disable_commands,

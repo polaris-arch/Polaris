@@ -23,10 +23,11 @@ use super::linux::{
     parse_gsettings_string, validate_linux_gsettings_snapshot, LINUX_GSETTINGS_KEYS,
 };
 use super::macos_cli::{
-    mac_has_applied_endpoint, mac_list_manageable_services, mac_proxy_write_field_matches,
-    mac_read_proxy_command, mac_restore_owned_commands, mac_service_disable_commands,
-    mac_service_enable_commands, mac_service_restore_commands, parse_mac_bypass_domains,
-    parse_mac_service_proxy, MAC_BYPASS_READ_SUB, MAC_BYPASS_WRITE_SUB, MAC_PROXY_READ_SUBS,
+    mac_cli_service_name, mac_has_applied_endpoint, mac_list_manageable_services,
+    mac_manageable_service_devices, mac_proxy_write_field_matches, mac_read_proxy_command,
+    mac_restore_owned_commands, mac_service_disable_commands, mac_service_enable_commands,
+    mac_service_restore_commands, parse_mac_bypass_domains, parse_mac_service_proxy,
+    MAC_BYPASS_READ_SUB, MAC_BYPASS_WRITE_SUB, MAC_PROXY_READ_SUBS,
 };
 use super::model::{MacProxyTransactionWriter, ProxyEnableRequest, WindowsProxyRegistryWriter};
 // 仅 macOS 原生事务腿（`execute_macos_transaction`）消费；非 macOS 上该腿被 cfg 掉。
@@ -74,6 +75,7 @@ fn ownership_lost(platform: &str, action: &str, expected: &str) -> SystemIntegra
 
 pub(crate) struct LegacyProxyService {
     pub(crate) name: String,
+    pub(crate) device: String,
     pub(crate) manageable: bool,
     pub(crate) status: SystemProxyStatus,
     pub(crate) touched: Option<MacProxyTouchedSnapshot>,
@@ -455,7 +457,7 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
             return retry_op(
                 &MAC_ENABLE_RETRY,
                 || {
-                    let cli_services = self.list_network_services()?;
+                    let cli_services = mac_manageable_service_devices(|c| self.run(c))?;
                     loop {
                         let Some((snapshot, command)) = pending.peek_mut() else {
                             return Ok(());
@@ -463,10 +465,11 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
                         // Each name-based CLI write needs its own identity and field read.
                         let service = read(&snapshot.service_id, true)
                             .map_err(SystemIntegrationError::proxy)?
-                            .filter(|service| {
-                                service.manageable && cli_services.contains(&service.name)
-                            })
+                            .filter(|service| service.manageable)
                             .ok_or(SystemIntegrationError::ProxyOwnershipChanged)?;
+                        let name =
+                            mac_cli_service_name(&cli_services, &service.device, &service.name)
+                                .ok_or(SystemIntegrationError::ProxyOwnershipChanged)?;
                         let mut live = service.status;
                         if baseline_id != Some(&snapshot.service_id) {
                             // strip_self removes stale values from the recovery snapshot.
@@ -488,7 +491,7 @@ impl<R: CommandRunner> SystemProxyOpsImpl<R> {
                         if mac_proxy_write_field_matches(command, &baseline, &live, touched)
                             && (!bypass || live.bypass_domains != applied.bypass_domains)
                         {
-                            command.args[1] = service.name;
+                            name.clone_into(&mut command.args[1]);
                             self.run(command)?;
                         } else if !mac_proxy_write_field_matches(command, &applied, &live, None) {
                             return Err(SystemIntegrationError::ProxyOwnershipChanged);
@@ -949,8 +952,18 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
         if self.uses_native_macos() {
             let mut mac_services =
                 crate::macos_proxy::capture_all().map_err(SystemIntegrationError::proxy)?;
-            let cli_services = self.list_network_services()?;
-            mac_services.retain(|service| cli_services.contains(&service.service_name));
+            let cli_services = mac_manageable_service_devices(|c| self.run(c))?;
+            let devices =
+                crate::macos_proxy::service_devices().map_err(SystemIntegrationError::proxy)?;
+            mac_services.retain_mut(|service| {
+                let device = devices
+                    .iter()
+                    .find(|(id, ..)| *id == service.service_id)
+                    .map_or("", |(_, _, device)| device);
+                let name = mac_cli_service_name(&cli_services, device, &service.service_name)
+                    .map(str::to_owned);
+                name.map(|name| service.service_name = name).is_some()
+            });
             crate::proxy::validate_mac_proxy_snapshots(&mac_services, None)
                 .map_err(SystemIntegrationError::proxy)?;
             let fallback = mac_services.first().map(|service| service.status.clone());
@@ -1206,7 +1219,7 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
             return Ok(Some(false));
         }
         validate_mac_proxy_snapshots(scope, None).map_err(SystemIntegrationError::proxy)?;
-        let cli_services = self.list_network_services();
+        let cli_services = mac_manageable_service_devices(|c| self.run(c));
 
         let read = self.legacy_proxy_reader();
         let read_service = |snapshot: &MacProxyServiceSnapshot| {
@@ -1216,7 +1229,12 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                 else {
                     return Ok(None);
                 };
-                (service.name, service.manageable, Ok(service.status))
+                let name = cli_services
+                    .as_ref()
+                    .ok()
+                    .and_then(|listed| mac_cli_service_name(listed, &service.device, &service.name))
+                    .map_or(service.name.clone(), str::to_owned);
+                (name, service.manageable, Ok(service.status))
             } else {
                 let name = &snapshot.service_name;
                 (name.clone(), true, self.mac_read_service_strict(name))
@@ -1271,7 +1289,8 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
                     continue;
                 }
                 match &cli_services {
-                    Ok(services) if *manageable && services.contains(name) => {}
+                    Ok(services)
+                        if *manageable && services.iter().any(|(listed, _)| listed == name) => {}
                     Ok(_) => {
                         unavailable.get_or_insert_with(|| {
                             SystemIntegrationError::NetworkServiceUnavailable(name.clone())

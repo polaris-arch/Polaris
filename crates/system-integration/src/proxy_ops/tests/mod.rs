@@ -3801,6 +3801,7 @@ impl ChangedMacService {
                     live_state(id, changed.load(std::sync::atomic::Ordering::Relaxed)).map(
                         |(status, touched)| super::ops::LegacyProxyService {
                             name: name.into(),
+                            device: String::new(),
                             manageable: true,
                             status,
                             touched,
@@ -4241,7 +4242,9 @@ impl DormantMacOps {
             let state = reader_state.lock().unwrap();
             Ok(
                 (id == state.service_id).then(|| super::ops::LegacyProxyService {
-                    name: "Wi-Fi".into(),
+                    // 系统接口给的是本地化名字，命令必须用 networksetup 列出的「Wi-Fi」。
+                    name: "无线局域网".into(),
+                    device: "en0".into(),
                     manageable: true,
                     status: state.status(),
                     touched: touched.then(|| state.touched()),

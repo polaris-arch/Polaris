@@ -450,15 +450,18 @@ impl Service {
         unsafe { SCNetworkServiceGetEnabled(self.raw) != 0 }
     }
 
+    fn device(self) -> String {
+        let interface = unsafe { SCNetworkServiceGetInterface(self.raw) };
+        if interface.is_null() {
+            return String::new();
+        }
+        cf_string_to_rust(unsafe { SCNetworkInterfaceGetBSDName(interface) }).unwrap_or_default()
+    }
+
     fn manageable(self) -> bool {
         // A service is in Polaris' scope only when it owns a concrete BSD device. NetworkExtension
         // VPN/virtual services expose no BSD name and must not be rewritten merely because enabled.
-        let interface = unsafe { SCNetworkServiceGetInterface(self.raw) };
-        if interface.is_null() {
-            return false;
-        }
-        cf_string_to_rust(unsafe { SCNetworkInterfaceGetBSDName(interface) })
-            .is_some_and(|name| !name.is_empty())
+        !self.device().is_empty()
     }
 }
 
@@ -1088,6 +1091,19 @@ pub(crate) fn capture_all() -> Result<Vec<MacProxyServiceSnapshot>, String> {
     capture_manageable_services(&services)
 }
 
+/// 当前可管理服务的 `(稳定 ID, 按 App 语言显示的名字, BSD 设备名)`。
+pub(crate) fn service_devices() -> Result<Vec<(String, String, String)>, String> {
+    let _guard = operation_lock()
+        .lock()
+        .map_err(|_| "macOS 系统代理事务锁已损坏".to_string())?;
+    let preferences = Preferences::open(false).map_err(|error| error.to_string())?;
+    let services = Services::load(&preferences)?;
+    services
+        .manageable()
+        .map(|service| Ok((service.id()?, service.name(), service.device())))
+        .collect()
+}
+
 pub(crate) fn read_legacy_service(
     id: &str,
     capture_touched: bool,
@@ -1118,6 +1134,7 @@ pub(crate) fn read_legacy_service(
     let (status, touched) = service_proxy_values(service, capture_touched)?;
     Ok(Some(LegacyProxyService {
         name: service.name(),
+        device: service.device(),
         manageable,
         status,
         touched,

@@ -84,6 +84,20 @@ fn never_falls_back_when_service_order_parses() {
 }
 
 #[test]
+fn localized_service_names_map_to_listed_names_by_device() {
+    let listed = [
+        ("Ethernet".to_string(), "en0".to_string()),
+        ("Work".to_string(), "en1".to_string()),
+        ("Home".to_string(), "en1".to_string()),
+    ];
+    let name = |device, name| macos_cli::mac_cli_service_name(&listed, device, name);
+    assert_eq!(name("en0", "以太网"), Some("Ethernet"));
+    assert_eq!(name("en1", "Home"), Some("Home"));
+    assert_eq!(name("en1", "其他"), None);
+    assert_eq!(name("en7", "雷雳网桥"), None);
+}
+
+#[test]
 fn disabled_and_bluetooth_services_excluded() {
     let order = "An asterisk (*) denotes that a network service is disabled.\n\
 (1) Wi-Fi\n\

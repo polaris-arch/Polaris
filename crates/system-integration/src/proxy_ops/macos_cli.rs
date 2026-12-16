@@ -251,16 +251,28 @@ pub fn parse_mac_service_order(stdout: &str) -> Vec<(String, String)> {
 /// 漏掉一个**物理**服务 = 该网卡的 DNS 没被接管 = 泄漏（重）；多接管一个虚拟服务 = 本次要修的问题（轻）。
 /// 物理服务恒有 Device，故新判据不会误跳过物理口。但为防「某机型/未来 macOS 输出形态变了导致全空」，
 /// **过滤后为空时回落到旧口径并告警** —— 「一个都不接管」比「多接管两个」错得更离谱。
-pub fn mac_list_manageable_services<F>(mut run: F) -> Result<Vec<String>, SystemIntegrationError>
+pub fn mac_list_manageable_services<F>(run: F) -> Result<Vec<String>, SystemIntegrationError>
+where
+    F: FnMut(&Command) -> Result<crate::exec::CommandOutput, SystemIntegrationError>,
+{
+    Ok(mac_manageable_service_devices(run)?
+        .into_iter()
+        .map(|(name, _dev)| name)
+        .collect())
+}
+
+/// [`mac_list_manageable_services`] 的 `(服务名, BSD 设备名)`；回落到旧口径时设备名为空。
+pub(crate) fn mac_manageable_service_devices<F>(
+    mut run: F,
+) -> Result<Vec<(String, String)>, SystemIntegrationError>
 where
     F: FnMut(&Command) -> Result<crate::exec::CommandOutput, SystemIntegrationError>,
 {
     let order = run(&mac_list_service_order_command())?;
-    let picked: Vec<String> = parse_mac_service_order(&order.stdout)
+    let picked: Vec<_> = parse_mac_service_order(&order.stdout)
         .into_iter()
         // 蓝牙沿用旧口径排除：写进蓝牙网络的设置在关闭后可能残留（该理由与设备名无关，故按名字排）。
         .filter(|(name, _dev)| !name.contains("Bluetooth"))
-        .map(|(name, _dev)| name)
         .collect();
     if !picked.is_empty() {
         return Ok(picked);
@@ -270,7 +282,27 @@ where
          回落到 -listallnetworkservices 旧口径（会把无底层设备的虚拟服务一并纳入）"
     );
     let all = run(&mac_list_services_command())?;
-    Ok(parse_mac_network_services(&all.stdout))
+    Ok(parse_mac_network_services(&all.stdout)
+        .into_iter()
+        .map(|name| (name, String::new()))
+        .collect())
+}
+
+/// SystemConfiguration 按 App 语言返回服务名（中文系统里 en0 叫「以太网」），`networksetup`
+/// 只认自己列出的「Ethernet」。两边按设备名对应；同一设备有多个服务时只认同名的。
+pub(crate) fn mac_cli_service_name<'a>(
+    listed: &'a [(String, String)],
+    device: &str,
+    name: &str,
+) -> Option<&'a str> {
+    let mut on_device = listed.iter().filter(|(_, listed)| listed == device);
+    match (on_device.next(), on_device.next()) {
+        (Some((only, _)), None) => Some(only),
+        _ => listed
+            .iter()
+            .find(|(listed, _)| listed == name)
+            .map(|(listed, _)| listed.as_str()),
+    }
 }
 
 /// macOS 读单服务某协议代理命令（`sub` ∈ `-getwebproxy` / `-getsecurewebproxy` / `-getsocksfirewallproxy`）。
