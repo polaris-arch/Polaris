@@ -5,21 +5,21 @@
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
   "sourceURL": "https://github.com/polaris-arch/sing-box-polaris",
-  "version": "1.15.0-polaris-alpha.16.18",
-  "sourceTag": "v1.15.0-polaris-alpha.16.18",
-  "sourceTagObject": "3567166e4ebac6dff11465edd6c0af359c008232",
-  "sourceCommit": "33f7514363bd99136770d1f2aaca6b91e17997ef",
-  "sourceTree": "8f8911e81493eb6c02123cbf6fc946cd51d4b8d6",
-  "goModSha256": "14f6cd84bcbb20c873ff9d79acec37eb34cd4ec008a538b4b6478af7f1c510ce",
-  "goSumSha256": "ef6d6a1894ca840e59bad891a97d60397598937af6fb25af8f0ef9e1d770420c",
+  "version": "1.15.0-polaris-beta.1.dev.1",
+  "sourceTag": "v1.15.0-polaris-beta.1.dev.1",
+  "sourceTagObject": "29630e9167bd41dda6627d134f3d067308dc7426",
+  "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
+  "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
+  "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
+  "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
   "goModule": "github.com/sagernet/sing-box",
   "sourceOverlay": 0,
   "patches": [],
   "dependencyPatches": [],
-  "goVersion": "1.27.4",
+  "goVersion": "1.27.5",
   "gomobileVersion": "v0.1.13",
   "gobindVersion": "v0.1.13",
-  "linkerFlags": "-X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0",
+  "linkerFlags": "-X runtime.godebugDefault=multipathtcp=0,tlssha1=1,tlsdemote256ecc=0 -checklinkname=0",
   "android": {
     "targets": [
       "android/arm64",
@@ -50,6 +50,7 @@
       "with_clash_api",
       "with_openvpn",
       "with_openconnect",
+      "with_ikev2",
       "badlinkname",
       "tfogo_checklinkname0",
       "with_tailscale",
@@ -65,7 +66,7 @@
       "ts_omit_synology",
       "ts_omit_bird"
     ],
-    "outputName": "polaris-box-1.15.0-polaris-alpha.16.18-android.aar",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.1-android.aar",
     "javaPackage": "io.nekohasekai",
     "libname": "box",
     "legacyAPI21Enabled": false
@@ -91,6 +92,7 @@
       "with_clash_api",
       "with_openvpn",
       "with_openconnect",
+      "with_ikev2",
       "badlinkname",
       "tfogo_checklinkname0",
       "with_tailscale",
@@ -111,7 +113,7 @@
     ],
     "libname": "box",
     "frameworkName": "Libbox.xcframework",
-    "outputName": "polaris-box-1.15.0-polaris-alpha.16.18-ios-xcframework.zip",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.1-ios-xcframework.zip",
     "linkage": "static; build-time verified App and PacketTunnel link",
     "macOSTvOSIncluded": false
   },
@@ -130,13 +132,13 @@
   },
   "sourcePolicy": {
     "schema": "polaris-reviewed-kernel-source-v4",
-    "sourceCommit": "33f7514363bd99136770d1f2aaca6b91e17997ef",
-    "sourceTree": "8f8911e81493eb6c02123cbf6fc946cd51d4b8d6",
-    "goVersion": "1.27.4",
-    "goModSha256": "14f6cd84bcbb20c873ff9d79acec37eb34cd4ec008a538b4b6478af7f1c510ce",
-    "goSumSha256": "ef6d6a1894ca840e59bad891a97d60397598937af6fb25af8f0ef9e1d770420c",
+    "sourceCommit": "d0e47133f6f83f1627686324e87b8bf8b96d2b0d",
+    "sourceTree": "61a97af3c90ee46b99b16ced1500b2c43879832d",
+    "goVersion": "1.27.5",
+    "goModSha256": "3c55235f932f093a4067eeb5c76d0e6350f1c13f34623f4eee1df0bffeaee82e",
+    "goSumSha256": "38cb3f50ece02204d6c4fe1c1164843f51a321717be12f1908c24e5da0e11964",
     "goDirective": "1.27.0",
-    "toolchain": "go1.27.4",
+    "toolchain": "go1.27.5",
     "metacubex": {
       "module": "github.com/metacubex/utls",
       "version": "v1.9.0-alpha.1",
@@ -153,16 +155,16 @@
     },
     "vendors": {
       "github.com/sagernet/sing-tun": {
-        "version": "v0.9.7-0.20261130054406-f1dd9d4d8bb9",
+        "version": "v0.9.7-0.20261210153315-5f062b671157",
         "replacementPath": "./third_party/sing-tun",
-        "replacementTree": "22177fb8fb922500b6381c59a4d3ef8aca7e1fe7",
-        "replacementFileCount": 306
+        "replacementTree": "8115447e14acf18d47fcecc24ab32e0fb59fa929",
+        "replacementFileCount": 309
       },
       "github.com/sagernet/tailscale": {
-        "version": "v1.106.1-sing-box-1.15-mod.1",
+        "version": "v1.106.3-sing-box-1.15-mod.1",
         "replacementPath": "./third_party/tailscale",
-        "replacementTree": "7b522b2f627278a1af30afe702e6cd9a9e18f948",
-        "replacementFileCount": 1597
+        "replacementTree": "19ec1e540fe89ba0e3dde8b54b73cff813207867",
+        "replacementFileCount": 1599
       },
       "github.com/metacubex/utls": {
         "version": "v1.9.0-alpha.1",
@@ -177,21 +179,21 @@
         "replacementFileCount": 137
       },
       "github.com/sagernet/fswatch": {
-        "version": "v0.1.2",
+        "version": "v0.1.3-0.20261206004412-0f3da2cc8c36",
         "replacementPath": "./third_party/fswatch",
-        "replacementTree": "be04d2d2229de0da0f2c6dbb145c0ee87e64acf4",
-        "replacementFileCount": 8
+        "replacementTree": "d9836fc7b0c9af0a5f7334b3fc7065b4c854d2cf",
+        "replacementFileCount": 13
       },
       "github.com/sagernet/sing": {
-        "version": "v0.9.7-0.20261130041551-abc96ebc087c",
+        "version": "v0.9.7-0.20261206004715-de294b3b5cc2",
         "replacementPath": "./third_party/sing",
-        "replacementTree": "49790a9f885212faf2c25f24c165a0b18e7f99a3",
-        "replacementFileCount": 353
+        "replacementTree": "4218c01017fdf039f8dc5a2d9a47a3d7db04ef58",
+        "replacementFileCount": 355
       },
       "github.com/sagernet/sing-quic": {
-        "version": "v0.7.2-0.20261130062013-fc401f541d5e",
+        "version": "v0.7.2-0.20261207120018-5d931954bd65",
         "replacementPath": "./third_party/sing-quic",
-        "replacementTree": "8e78a910b1f5eb4b7978fa236e08ba5fd415b06d",
+        "replacementTree": "7667c9b0871ce980db1a042f1fd2210f902ba09b",
         "replacementFileCount": 82
       },
       "github.com/sagernet/wireguard-go": {
@@ -227,7 +229,7 @@
       "github.com/sagernet/netlink": {
         "version": "v0.0.0-20261125120807-b006b90aa077",
         "replacementPath": "./third_party/netlink",
-        "replacementTree": "db966a6ccbee7eeec3c8ea31068f46426b68063b",
+        "replacementTree": "0a9c5614e56306da442b3cdfd160be1dcdf51500",
         "replacementFileCount": 125
       }
     }
