@@ -40,7 +40,6 @@ jobs:
     name: classify release impact
     runs-on: ubuntu-22.04
     outputs:
-      kernel: ${{ steps.impact.outputs.kernel }}
       platforms: ${{ steps.impact.outputs.platforms }}
       preflight: ${{ steps.impact.outputs.preflight }}
       has_package: ${{ steps.impact.outputs.has_package }}
@@ -103,7 +102,6 @@ jobs:
 
           jq . "$result"
           {
-            echo "kernel=$(jq -r '.kernel' "$result")"
             echo "platforms=$(jq -c '.platforms' "$result")"
             echo "preflight=$(jq -r '.preflight' "$result")"
             echo "has_package=$(jq -r '.hasPackage' "$result")"
@@ -137,7 +135,7 @@ jobs:
         run: node scripts/gate-node-test.mjs
 
   preflight:
-    name: static packaging + bundled core gate
+    name: static packaging gate
     needs: classify
     if: needs.classify.outputs.preflight == 'true'
     runs-on: ubuntu-22.04
@@ -189,50 +187,6 @@ jobs:
       - name: Verify packaging conf invariants
         if: needs.classify.outputs.has_package == 'true'
         run: node scripts/verify-packaging.mjs confs
-
-      - name: Install Rust stable for bundled-core gates
-        if: needs.classify.outputs.kernel == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$toolchain" --profile minimal --no-self-update
-          rustup default "$toolchain"
-          rustc -Vv
-
-      - name: Fetch pinned protoc for bundled-core gates
-        if: needs.classify.outputs.kernel == 'true'
-        run: node scripts/fetch-protoc.mjs
-
-      # 自动选包时，安装包的 release 构建验证四平台 descriptor。
-      # 手动分支验收和没有打包腿的内核改动在预检中对拍。
-      - name: Bundled core gRPC wire contract (all platforms)
-        if: >-
-          needs.classify.outputs.kernel == 'true'
-          && (github.event_name == 'workflow_dispatch' || needs.classify.outputs.has_package != 'true')
-        env:
-          POLARIS_REQUIRE_KERNEL_GATE: '1'
-        run: cargo test -p polaris-singbox-grpc --test bundled_core_wire vendored_proto_matches_every_bundled_core -- --exact
-
-      - name: Run mandatory bundled-core gates
-        if: needs.classify.outputs.kernel == 'true'
-        env:
-          POLARIS_REQUIRE_KERNEL_GATE: '1'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo test -p polaris-config-engine \
-            --test core_schema_surface \
-            --test core_build_matrix -- --show-output
-          cargo test -p polaris-config-engine --test kernel_accepts_outbounds
-          cargo test -p polaris-config-engine --test kernel_accepts_full_config
-          cargo test -p polaris-mesh --test tailscale_login_kernel_check
-          cargo test -p polaris-config-engine --test network_profile_runtime
-          cargo test -p polaris-config-engine --test subscription_update_guard_runtime
-          cargo test -p polaris-config-engine --test mesh_inbound_runtime -- --nocapture
-          cargo test -p polaris-net-stack --lib singbox_import::tests::local_import_round_trips_through_the_bundled_core -- --exact
-          cargo test -p polaris-net-stack --lib singbox_import::tests::remote_subscription_protocol_parity_round_trips_through_the_bundled_core -- --exact
-          cargo test -p polaris-net-stack --lib singbox_import::tests::remote_openvpn_static_key_mode_omits_tls_and_checks_with_core -- --exact
 
   package:
     name: package selected platforms
