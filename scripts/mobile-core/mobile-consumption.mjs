@@ -26,8 +26,8 @@ export async function verifyOriginal({
 }) {
   const source = readMobileSource(), receipt = readReceipt(receiptPath);
   demand(receipt.schema === 'polaris-mobile-component-v1' && ['android', 'apple'].includes(platform) &&
-    receipt.platform === platform && receipt.sourceOverlay === 0 && receipt.AppAccepted === false &&
-    receipt.devicePassed === false, 'old/CLI/diagnostic mobile component receipt rejected');
+    receipt.platform === platform && receipt.sourceOverlay === 0,
+  'old/CLI/diagnostic mobile component receipt rejected');
   demand(validFingerprint(receipt), 'component receipt changed');
   await verifyNativeInputs({ facts: receipt.nativeInputs, log: join(dirname(component), 'original-bind.log'),
     output: receipt.output });
@@ -101,15 +101,15 @@ export async function materializeAndroid({ component, receiptPath, tools, work, 
     if (existsSync(dest) && existsSync(androidReceipt)) {
       const existing = readReceipt(androidReceipt);
       if (existing.componentFingerprint === receipt.fingerprint && equal(existing.App, identity) &&
-        validFingerprint(existing) && equal(existing.output, receipt.output) && existing.AppAccepted === false &&
-        existing.devicePassed === false && existing.sourceOverlay === 0 && equal(filePin(dest), receipt.output.artifact)) return existing;
+        validFingerprint(existing) && equal(existing.output, receipt.output) &&
+        existing.sourceOverlay === 0 && equal(filePin(dest), receipt.output.artifact)) return existing;
     }
     demand(!existsSync(stage) && !lstatSync(stage, { throwIfNoEntry: false }), 'unaccepted materialization stage retained');
     copyFileSync(component, stage, constants.COPYFILE_EXCL);
     demand(equal(filePin(stage), receipt.output.artifact), 'materialization copy changed');
     const facts = { schema: 'polaris-mobile-app-input-v1', platform: 'android', App: identity,
       producerCandidate: receipt.input.producer.candidate, componentReceiptSha256: filePin(receiptPath).sha256,
-      componentFingerprint: receipt.fingerprint, output: receipt.output, AppAccepted: false, devicePassed: false, sourceOverlay: 0 };
+      componentFingerprint: receipt.fingerprint, output: receipt.output, sourceOverlay: 0 };
     facts.fingerprint = receiptDigest(facts);
     writeReceipt(stagedReceipt, facts);
     await install(items, ownedWork, async () => {
@@ -204,7 +204,7 @@ export async function appleLink({ component, receiptPath, output, work, cache, r
       framework: realpathSync(component), componentReceipt: realpathSync(receiptPath),
       componentReceiptSha256: filePin(receiptPath).sha256, componentFingerprint: receipt.fingerprint,
       producerInput: receipt.input, componentOutput: receipt.output, resources: appleResources(),
-      staticOnly: true, AppAccepted: false, devicePassed: false };
+      staticOnly: true };
     facts.fingerprint = receiptDigest(facts);
     demand(!lstatSync(output, { throwIfNoEntry: false }), 'fixed link input already exists; do not overwrite a frozen context');
     writeReceipt(output, facts);
@@ -241,8 +241,8 @@ export async function inspectAndroidCarrier({ apk, abi, r8, component, receiptPa
   const material = readReceipt(androidReceipt), componentReceiptSha256 = filePin(receiptPath).sha256;
   demand(material.schema === 'polaris-mobile-app-input-v1' && material.platform === 'android' &&
     material.componentFingerprint === receipt.fingerprint && material.componentReceiptSha256 === componentReceiptSha256 &&
-    equal(material.output, receipt.output) && material.sourceOverlay === 0 && material.AppAccepted === false &&
-    material.devicePassed === false && validFingerprint(material), 'actual materialized App input changed');
+    equal(material.output, receipt.output) && material.sourceOverlay === 0 &&
+    validFingerprint(material), 'actual materialized App input changed');
   const current = await appIdentity({ runner, run });
   demand(equal(current, material.App), 'App candidate changed after SDK materialization');
   const pins = Object.fromEntries(Object.entries(receipt.output.nativeLibraries).map(([name, row]) => [name, pinFields(row)]));
@@ -267,7 +267,7 @@ export async function inspectAndroidCarrier({ apk, abi, r8, component, receiptPa
   readR8(r8);
   return { schema: 'polaris-mobile-android-carrier-v1', App: current, producerCandidate: receipt.input.producer.candidate,
     componentFingerprint: receipt.fingerprint, componentReceiptSha256, apk: filePin(apk), ...payload, r8Files,
-    AppCarrierValidated: true, AppAccepted: false, devicePassed: false, signatureTrustValidated: false };
+    AppCarrierValidated: true, signatureTrustValidated: false };
 }
 
 export async function staticLinkmap(text, framework, selected, derived, inspectionProgress) {
@@ -464,7 +464,7 @@ export async function inspectAppleCarrier({
     producerCandidate: receipt.input.producer.candidate, componentFingerprint: receipt.fingerprint, linkInputSha256: linkSha,
     selectedTarget, xcode: toolchain.xcode, sdkVersion, minimumOS: source.apple.appMinimumOS,
     resources, tailnetPolicy, linkedOriginalStaticMembers: consumed, linkmap: original.pin, AppCarrierValidated: true,
-    AppAccepted: false, devicePassed: false, signatureTrustValidated: false,
+    signatureTrustValidated: false,
     scope: 'App/PacketTunnel compile/static source and original bytes; signing permissions/device lifecycle are separate' };
 }
 
@@ -521,10 +521,10 @@ async function main() {
     result.fingerprint = receiptDigest(result);
     demand(!lstatSync(output, { throwIfNoEntry: false }), 'final carrier receipt already frozen');
     writeReceipt(output, result);
-    console.log(JSON.stringify({ fingerprint: result.fingerprint, devicePassed: false, signatureTrustValidated: false }));
+    console.log(JSON.stringify({ fingerprint: result.fingerprint, signatureTrustValidated: false }));
     return;
   }
-  console.log(JSON.stringify({ fingerprint: result.fingerprint, AppAccepted: false, devicePassed: false }));
+  console.log(JSON.stringify({ fingerprint: result.fingerprint }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

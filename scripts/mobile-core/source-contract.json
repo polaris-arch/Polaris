@@ -115,11 +115,6 @@
     "linkage": "static; build-time verified App and PacketTunnel link",
     "macOSTvOSIncluded": false
   },
-  "artifactPins": null,
-  "producerReceipt": null,
-  "AppAccepted": false,
-  "devicePassed": false,
-  "publicationEligible": false,
   "scope": "Common immutable source candidate, separate formal mobile binding/tool/platform inputs; CLI/OpenWrt and diagnostic mobile receipts do not sign mobile artifacts",
   "toolchainDecision": "The declared Go, gomobile and gobind versions match the reviewed source; stable r30 and existing platform profiles are unchanged. Historical source/diagnostic receipts retain their original identity.",
   "budget": {

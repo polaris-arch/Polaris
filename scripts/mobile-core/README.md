@@ -1,8 +1,6 @@
 # Formal mobile source and binding input
 
-Input declarations never issue artifact acceptance: `artifactPins` and
-`producerReceipt` stay null, and `AppAccepted`, `devicePassed` and
-`publicationEligible` stay false even after a build. Real evidence belongs in
+Input declarations never issue artifact acceptance. Real evidence belongs in
 the separate original component, consumption and carrier receipts. No formal
 public mobile download URL is invented. Raw kernel All libraries do not replace
 App-built component receipts.
@@ -297,6 +295,5 @@ are outside the current contract.
 Formal output controls run in Release Risk through the shared
 `scripts/gate-node-test.mjs` entry. This source-only gate does not compile native
 output, sign/install Apps or publish mobile assets. Running it cannot establish
-component or App acceptance. Input-contract artifact pins/producer receipt stay
-null and AppAccepted/devicePassed/publicationEligible stay false; actual results
-belong in separate original receipts rather than these input declarations.
+component or App acceptance. Actual results belong in separate original receipts
+rather than the input declarations.

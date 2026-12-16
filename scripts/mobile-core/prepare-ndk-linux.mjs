@@ -63,8 +63,7 @@ export function observeNdkInput(root, ndk, profile, profileBytes) {
   const facts = { schema: 'polaris-mobile-ndk-input-observation-v1', path,
     sourceProperties: { bytes: raw.length, sha256: sha256(raw) }, revision, requiredRevision: profile.ndkSourceRevision,
     baseRevision, requiredBaseRevision: profile.ndkRevision, package: profile.ndkPackage, archivePath,
-    archiveContract: { bytes: profileBytes.length, sha256: sha256(profileBytes) },
-    devicePassed: false, publicationEligible: false };
+    archiveContract: { bytes: profileBytes.length, sha256: sha256(profileBytes) } };
   facts.fingerprint = sha256(canonical(facts));
   retain(join(root, 'sdk-input-observation.json'), Buffer.from(canonical(facts)));
   assert.ok(readFileSync(path).equals(raw), 'NDK source.properties changed during observation');

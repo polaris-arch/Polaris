@@ -227,7 +227,7 @@ async function buildReserved(env, runner, value, root) {
     swiftBridgeDefinitions: BRIDGES, swiftExportPolicy: exportPolicy(),
     tailnetPolicy: { command: tailnetCommand, framework, ...tailnetIdentity },
     linkInputSha256: env.POLARIS_MOBILE_LINK_INPUT_SHA256, originalWireArchive: withPath(library),
-    wireSelection: selection, wireArchive: withPath(wire), archive: pin, linkedArchive: dest, devicePassed: false };
+    wireSelection: selection, wireArchive: withPath(wire), archive: pin, linkedArchive: dest };
   receipt.fingerprint = sha(canonical(receipt));
   demand(equal(filePin(wire), wirePin) && equal(filePin(library), originalPin), 'wire input changed during Rust compile');
   demand(toolPinsCurrent(tools), 'actual Cargo/Rust compiler changed during build');
@@ -270,8 +270,7 @@ export async function verifyAppleRust(originalEnv = process.env) {
     && receipt.sdkVersion === link.producerInput.tools.sdk[target.platform].version
     && equal(receipt.tailnetPolicy?.framework, tailnetFrameworkPins(tailnetExpected))
     && receipt.tailnetPolicy?.installName === TAILNET_INSTALL_NAME
-    && equal(receipt.tailnetPolicy?.bridges, TAILNET_BRIDGES)
-    && receipt.devicePassed === false, 'actual compiled Rust/Xcode input differs');
+    && equal(receipt.tailnetPolicy?.bridges, TAILNET_BRIDGES), 'actual compiled Rust/Xcode input differs');
   const { library, pin, thin, selection } = await selectedLibrary(link, triple, target);
   const wire = join(root, 'wire-' + triple + '.a');
   const wirePin = { bytes: thin.length, sha256: sha(thin) };

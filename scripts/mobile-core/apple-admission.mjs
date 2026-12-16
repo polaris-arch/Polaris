@@ -86,7 +86,7 @@ function architectureObservation(rows, raw, slot, query) {
   }) : [];
   return { schema: 'polaris-apple-architecture-observation-v1', slot, query, rows: observed,
     rowCount: Array.isArray(rows) ? rows.length : null, normalizedResponseText: pin(raw),
-    componentAccepted: false, devicePassed: false,
+    componentAccepted: false,
     scope: 'selected architecture fields before admission; full settings/environment not retained' };
 }
 
@@ -689,7 +689,7 @@ function tlsCompilerResponse(action, env, files) {
       'final PacketTunnel TLS capability function is not dynamically discoverable');
     const executable = pinned(join(env.TARGET_BUILD_DIR, env.EXECUTABLE_PATH), RECEIPT_LIMITS.artifactBytes).pin;
     return { scope: 'actual-final-PacketTunnel-static-link', capabilityPresent, executable,
-      nativeTunHeaderABIAvailable, loadedQueryExecuted: false, devicePassed: false };
+      nativeTunHeaderABIAvailable, loadedQueryExecuted: false };
   }
   requireSetting(files.length === (action === 'prepare' ? 2 : 0), 'unexpected TLS observation files');
   if (action === 'select') return selectedTLSInputs(env);
@@ -709,7 +709,7 @@ function tlsCompilerResponse(action, env, files) {
     const nativeTun = nativeTunCompilerResponse('prepare', { headers: texts, prepared: derived });
     const flags = capabilityPresent ? TLS_FLAG_CONTENT : Buffer.alloc(0);
     const receipt = { capabilityPresent, binary: input.binary, headers: Object.fromEntries(headers.map(([name, row]) => [name, row.pin])),
-      flags: pin(flags), devicePassed: false, nativeTun };
+      flags: pin(flags), nativeTun };
     writeCompilerArgs(flagsPath, flags);
     writeCompilerArgs(receiptPath, `${JSON.stringify(receipt)}\n`);
     return;
@@ -720,9 +720,9 @@ function tlsCompilerResponse(action, env, files) {
   const receipt = pinned(join(prepared, TLS_RECEIPT), TLS_RECEIPT_BYTES);
   requireSetting(receipt.pin.sha256 === env.POLARIS_TLS_PREPARED_SHA256, 'parent TLS capability receipt changed');
   const value = decode(receipt.bytes, TLS_RECEIPT_BYTES);
-  requireSetting(isObject(value) && Object.keys(value).length === 6
+  requireSetting(isObject(value) && Object.keys(value).length === 5
     && ['binary', 'headers', 'flags', 'nativeTun'].every(key => Object.hasOwn(value, key))
-    && typeof value.capabilityPresent === 'boolean' && value.devicePassed === false,
+    && typeof value.capabilityPresent === 'boolean',
   'prepared TLS capability receipt structure differs');
   const flags = pinned(join(prepared, TLS_FLAGS), TLS_FLAGS_BYTES, { allowEmpty: true });
   requireSetting(matchesPin(value.flags, flags.pin), 'parent TLS capability flags changed');
@@ -754,7 +754,7 @@ function tlsCompilerResponse(action, env, files) {
     requireSetting(pinned(derivedFlags, TLS_FLAGS_BYTES, { allowEmpty: true }).bytes.equals(flags.bytes)
       && pinned(derivedReceipt, TLS_RECEIPT_BYTES).bytes.equals(receipt.bytes), 'installed TLS linker inputs changed');
     return { scope: 'installed TLS linker input bytes only; final native verification belongs to parent',
-      loadedQueryExecuted: false, devicePassed: false };
+      loadedQueryExecuted: false };
   }
 }
 

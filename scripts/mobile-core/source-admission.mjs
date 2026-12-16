@@ -63,9 +63,6 @@ export function validateMobileSource(value) {
   demand(value.goVersion === value.sourcePolicy.goVersion && moduleVersion.test(value.gomobileVersion) &&
     value.gobindVersion === value.gomobileVersion, 'formal generator must match the actual source module and API');
   demand(typeof value.linkerFlags === 'string' && /^\S+(?: \S+)*$/.test(value.linkerFlags), 'Core linker flags required');
-  demand(value.artifactPins == null && value.producerReceipt == null && value.AppAccepted === false &&
-    value.devicePassed === false && value.publicationEligible === false, 'input declarations cannot issue artifact acceptance');
-
   const { android, apple } = value;
   demand(object(android) && exactList(android.targets, ['android/arm64', 'android/arm', 'android/386', 'android/amd64']) &&
     exactList(android.abis, ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']) && android.minimumAPI === 24 &&
@@ -299,8 +296,7 @@ export function bindingPlans(source) {
       requiredOutputChecks: android ? ['four exact ABI native ELF', 'API24 Android ident', '16KiB PT_LOAD',
         'complete JNI/Java API', 'actual Go BuildInfo/module/replacement', 'actual BuildID and source/tool input binding',
         'final APK/R8/alignment'] : ['two exact arm64 iOS platform slices', 'static archives and generated Objective-C/Swift API',
-        'source/module/runtime inputs', 'actual SDK/compiler identities and BuildID', 'final App/PacketTunnel static-link provenance'],
-      producerReceipt: null, AppAccepted: false, devicePassed: false, publicationEligible: false };
+        'source/module/runtime inputs', 'actual SDK/compiler identities and BuildID', 'final App/PacketTunnel static-link provenance'] };
     return [platform, { schema: 'polaris-mobile-bind-plan-v1', argv, facts, summary }];
   }));
   return { linkerFlagsPrefix: mobileLinkerFlagsPrefix(source), platforms };

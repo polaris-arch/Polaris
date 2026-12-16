@@ -283,8 +283,7 @@ function inspectComponent(component, value, binding, tools, run, scratch, expect
 
 async function verifyReceipt(component, receipt, value, binding, tools, run, scratch, inspectionProgress) {
   require(receipt.schema === 'polaris-mobile-component-v1' && receipt.platform === binding.platform &&
-    same(receipt.input, binding) && receipt.sourceOverlay === 0 &&
-    receipt.devicePassed === false && receipt.AppAccepted === false,
+    same(receipt.input, binding) && receipt.sourceOverlay === 0,
   'old/CLI/diagnostic component receipt rejected');
   require(receiptDigest(without(receipt, 'fingerprint')) === receipt.fingerprint, 'component receipt fingerprint differs');
   await verifyNativeInputs({ facts: receipt.nativeInputs, log: join(dirname(component), 'original-bind.log'),
@@ -379,7 +378,6 @@ export async function execute(args, runner) {
       receipt = {
         schema: 'polaris-mobile-component-v1', platform: args.platform, input: binding, command: argv,
         declaredPlan: declared, sourceOverlay: 0, output: observed, nativeInputs: origins,
-        AppAccepted: false, devicePassed: false, publicationEligible: false,
         scope: 'actual component bytes/API/source/tool identity only; final App/carrier/device pending',
       };
       receipt.fingerprint = receiptDigest(receipt);
@@ -390,7 +388,7 @@ export async function execute(args, runner) {
     const space = statfsSync(work, { bigint: true });
     require(space.bavail * space.frsize >= 1024n ** 3n, 'post-build filesystem reserve exhausted');
     require(same(await producerCode(run), producer), 'verifier source changed during component validation');
-    output({ component, receipt: receiptPath, fingerprint: receipt.fingerprint, AppAccepted: false, devicePassed: false,
+    output({ component, receipt: receiptPath, fingerprint: receipt.fingerprint,
       revalidation: componentRevalidationObservation(receipt, binding, filePin(receiptPath), !rebuild) });
   });
 }

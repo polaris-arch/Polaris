@@ -183,8 +183,6 @@ test('formal NDK evidence retains original bytes and the SDK view admits only th
   assert.deepEqual(observed.archiveContract, { bytes: profileBytes.length, sha256: pin(profileBytes) });
   assert.equal(observed.revision, profile.ndkSourceRevision);
   assert.equal(observed.baseRevision, profile.ndkRevision);
-  assert.equal(observed.devicePassed, false);
-  assert.equal(observed.publicationEligible, false);
 
   const view = prepareSdkView(work, sdk, ndk, profile, bootclasspath);
   assert.equal(view[1], jar);
@@ -203,7 +201,6 @@ test('formal NDK evidence retains original bytes and the SDK view admits only th
   const refusedReceipt = JSON.parse(readFileSync(join(refused, 'sdk-input-observation.json')));
   assert.equal(refusedReceipt.revision, '30.0.16138531-beta3');
   assert.equal(refusedReceipt.requiredRevision, profile.ndkSourceRevision);
-  assert.equal(refusedReceipt.publicationEligible, false);
 
   for (const [raw, error] of [
     [preview, /revision\/base\/release differs/],

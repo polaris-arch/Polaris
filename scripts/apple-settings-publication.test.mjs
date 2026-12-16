@@ -932,7 +932,7 @@ console.log('T ' + process.env.FIXTURE_SYMBOL);
         assert.equal(finalVerification.status, 0, finalVerification.stderr);
         assert.deepEqual(JSON.parse(finalVerification.stdout), {
           scope: 'actual-final-PacketTunnel-static-link', capabilityPresent: tlsPresent, nativeTunHeaderABIAvailable: present,
-          executable: { bytes: executable.length, sha256: sha256(executable) }, loadedQueryExecuted: false, devicePassed: false,
+          executable: { bytes: executable.length, sha256: sha256(executable) }, loadedQueryExecuted: false,
         });
         assert.equal(readFileSync(nativeTrace, 'utf8'), tlsPresent
           ? `nm\n${reservationProbe ? 'reservation group seen\n' : ''}nm\ndyld_info\n`

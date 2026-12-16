@@ -252,7 +252,7 @@ async function main() {
     demand(rustReceipts.length === 1, 'one actual Rust target receipt required');
     const rust = readReceipt(rustReceipts[0]);
     const { fingerprint, ...body } = rust;
-    demand(same(rust.App, final.App) && rust.devicePassed === false && fingerprint === receiptDigest(body),
+    demand(same(rust.App, final.App) && fingerprint === receiptDigest(body),
       'actual Rust/App source receipt differs');
     const policyFramework = join(apps[0], 'Frameworks', TAILNET_POLICY + '.framework');
     const policyBinary = join(policyFramework, TAILNET_POLICY);

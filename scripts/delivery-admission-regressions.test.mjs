@@ -1047,7 +1047,7 @@ test('D02 bounded attempts, retry window and child; caller cannot expand hard ti
   assert.throws(() => boundedDownload('https://example.invalid',{},()=>{throw Error('timeout');}), /timeout/);
 });
 
-test('formal mobile declaration admits the fixed source and rejects platform, policy and acceptance drift', () => {
+test('formal mobile declaration admits the fixed source and rejects platform and policy drift', () => {
   const module = new URL('./mobile-core/', import.meta.url);
   const raw = readFileSync(new URL('source-contract.json', module), 'utf8');
   const value = JSON.parse(raw);
@@ -1075,7 +1075,6 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
     [(row) => { row.android.outputName += '/escaped.aar'; }, /basename cannot escape/],
     [(row) => { row.android.outputName += '\\escaped.aar'; }, /basename cannot escape/],
     [(row) => { row.sourceOverlay = false; }, /zero-overlay/],
-    [(row) => { row.AppAccepted = true; }, /cannot issue artifact acceptance/],
     [(row) => { row.sourcePolicy.sourceTree = '0'.repeat(40); }, /reviewed source policy: sourceTree differs/],
     [(row) => { delete row.sourcePolicy.vendors[meta]; }, /Meta vendor declaration required/],
     [(row) => { row.sourcePolicy.vendors[meta].version = 'latest'; }, /explicit vendor module version/],
@@ -1136,7 +1135,7 @@ test('the normal mobile declaration worker supplies exact Android and Apple bind
   assert.deepEqual(Object.keys(platforms), ['android', 'apple']);
   const paths = { gomobile: '/fixture/工具 bin/gomobile', output: '/fixture/output name',
     minimumAPI: '24', bootclasspath: '/fixture/android sdk/android.jar', ldflags };
-  for (const [platform, { argv, facts, summary }] of Object.entries(platforms)) {
+  for (const [platform, { argv, facts }] of Object.entries(platforms)) {
     const profile = source[platform];
     assert.deepEqual(argv.map(part => typeof part === 'string' ? part : paths[part.input]), [
       paths.gomobile, 'bind', '-o', paths.output, '-target', profile.targets.join(','), '-libname=box',
@@ -1146,10 +1145,6 @@ test('the normal mobile declaration worker supplies exact Android and Apple bind
     ]);
     assert.deepEqual(facts, { schema: 'polaris-mobile-bind-input-v1', platform, targets: profile.targets, tags: profile.tags,
       gomobileVersion: source.gomobileVersion, gobindVersion: source.gobindVersion, artifactAcceptance: false });
-    assert.equal(summary.producerReceipt, null);
-    assert.equal(summary.AppAccepted, false);
-    assert.equal(summary.devicePassed, false);
-    assert.equal(summary.publicationEligible, false);
   }
 });
 
@@ -1292,7 +1287,6 @@ else process.stdout.write(normalized.replace(/\n/g, '\r\n'));
           const observed = receipt(location, 'build-settings-' + slot + '-' + query + '.json');
           assert.deepEqual(observed.normalizedResponseText, pin(Buffer.from(call.normalized)));
           assert.equal(observed.componentAccepted, false);
-          assert.equal(observed.devicePassed, false);
           assert.doesNotMatch(JSON.stringify(observed), /never\/retain/);
         }
       }
@@ -1311,9 +1305,7 @@ else process.stdout.write(normalized.replace(/\n/g, '\r\n'));
       assert.match(result.stderr, error);
       assert.equal(recorded().length - previousCalls, queryCount);
       assert.equal(existsSync(join(location, 'build-settings-admission.json')), false);
-      if (mode !== 'oversize') {
-        assert.equal(receipt(location, 'build-settings-device-arm64-extension.json').devicePassed, false);
-      }
+      if (mode !== 'oversize') assert.ok(existsSync(join(location, 'build-settings-device-arm64-extension.json')));
       if (mode === 'wrong-arch') assert.doesNotMatch(result.stderr, /withheld\/path/);
     }
 
