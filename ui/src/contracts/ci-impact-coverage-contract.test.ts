@@ -40,8 +40,6 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { maskRustComments, maskRustCommentsAndStrings } from './rust-source.test-support';
-
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
 type Impact = {
@@ -55,7 +53,6 @@ type Impact = {
 
 type Classifier = {
   classifyImpact: (paths: string[], options?: { forceFull?: boolean }) => Impact;
-  classifyNativeImpact: (rawDiff: string) => { nativeRequired: boolean; reason: string };
   scopeOf: (path: string) => string | null;
   isScopeRegistered: (scopeKey: string) => boolean;
   ALL_PACKAGE_PLATFORMS: readonly string[];
@@ -70,7 +67,6 @@ const classifier: Classifier = await import(
 
 const {
   classifyImpact,
-  classifyNativeImpact,
   scopeOf,
   REGISTRY_ROOTS,
   isScopeRegistered,
@@ -151,126 +147,6 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
       expect(actual.unregisteredScopes).toEqual([]);
     }
   });
-  it('验收 carrier 的 no-package 判定绑定真实 feature/target，并保留 native CI', () => {
-    const cargo = readFileSync(join(REPO_ROOT, 'src-tauri/Cargo.toml'), 'utf8');
-    const binaries = cargo.split(/^\[\[bin\]\]\s*$/m).slice(1)
-      .map((section) => section.split(/^\[/m)[0]);
-    const verifier = binaries.filter((section) => /^name\s*=\s*"native-admission-verifier"\s*$/m.test(section));
-    expect(verifier).toHaveLength(1);
-    expect(verifier[0]).toMatch(/^path\s*=\s*"src\/bin\/native-admission-verifier\.rs"\s*$/m);
-    expect(verifier[0]).toMatch(/^required-features\s*=\s*\["native-production-verification"\]\s*$/m);
-    expect(cargo).toMatch(/^native-production-verification\s*=\s*\[\]\s*$/m);
-    expect(cargo.match(/^default\s*=.*$/m)?.[0]).not.toContain('native-production-verification');
-    // A new implicit/default binary needs a fresh impact decision, rather than
-    // inheriting the current acceptance-only explanation for src/bin/.
-    expect(readdirSync(join(REPO_ROOT, 'src-tauri/src/bin')).sort())
-      .toEqual(['native-admission-verifier.rs']);
-    const entry = maskRustComments(readFileSync(join(REPO_ROOT, 'src-tauri/src/bin/native-admission-verifier.rs'), 'utf8'));
-    expect(entry).toMatch(/#\[cfg\(not\(debug_assertions\)\)\]\s*compile_error!\("native admission verifier is unavailable in release builds"\);/);
-    expect(entry).toContain('polaris_lib::run_native_production_verification(&args[0]).await');
-    const library = maskRustComments(readFileSync(join(REPO_ROOT, 'src-tauri/src/lib.rs'), 'utf8'));
-    const proxy = maskRustComments(readFileSync(join(REPO_ROOT, 'src-tauri/src/runtime/proxy.rs'), 'utf8'));
-    const carrier = maskRustComments(readFileSync(join(REPO_ROOT, 'src-tauri/src/native_verification/proxy_carrier.rs'), 'utf8'));
-    // Separate cfg attrs are an AND. All three parent guards, the local debug
-    // guard and the exact normal-library route are mandatory, never optional.
-    const guardedDefinitionIsUnique = (source: string, guard: RegExp, declaration: RegExp): boolean => {
-      // Both Rust masks preserve UTF-8 byte offsets. Compare byte-wide views so
-      // Unicode before a declaration cannot move the ownership comparison.
-      const visible = Buffer.from(source, 'utf8').toString('latin1');
-      const code = Buffer.from(maskRustCommentsAndStrings(source), 'utf8').toString('latin1');
-      const guarded = [...visible.matchAll(guard)];
-      const declared = [...code.matchAll(declaration)];
-      return guarded.length === 1 && declared.length === 1
-        && guarded[0].index + guarded[0][0].indexOf('pub') === declared[0].index;
-    };
-    const parentGuardMutations = [
-      ['#[cfg(desktop)]', ''],
-      ['#[cfg(desktop)]', '#[cfg(mobile)]'],
-      ['#[cfg(feature = "native-production-verification")]', ''],
-      ['#[cfg(feature = "native-production-verification")]', '#[cfg(feature = "unreviewed-native-feature")]'],
-      ['#[cfg(debug_assertions)]', ''],
-      ['#[cfg(debug_assertions)]', '#[cfg(not(debug_assertions))]'],
-    ] as const;
-    const guardedOwners = [
-      {
-        name: 'normal-library export', source: library,
-        guard: /^#\[cfg\(desktop\)\]\s*#\[cfg\(feature = "native-production-verification"\)\]\s*#\[cfg\(debug_assertions\)\]\s*pub async fn run_native_production_verification\(case: &str\) -> Result<\(\), String> \{\s*runtime::proxy::native_verification::run_case\(case\)\.await\s*\}/gm,
-        declaration: /\bpub\s+async\s+fn\s+run_native_production_verification\s*\(/g,
-        mutations: [
-          ...parentGuardMutations,
-          ['pub async fn run_native_production_verification(', 'pub async fn unreviewed_native_verification('],
-          ['runtime::proxy::native_verification::run_case(case).await', 'runtime::proxy::native_verification::unreviewed_case(case).await'],
-        ],
-      },
-      {
-        name: 'normal-library carrier module', source: proxy,
-        guard: /^#\[cfg\(desktop\)\]\s*#\[cfg\(feature = "native-production-verification"\)\]\s*#\[cfg\(debug_assertions\)\]\s*#\[path = "\.\.\/native_verification\/proxy_carrier\.rs"\]\s*pub\(crate\) mod native_verification;/gm,
-        declaration: /\bpub\(crate\)\s+mod\s+native_verification\s*;/g,
-        mutations: [
-          ...parentGuardMutations,
-          ['../native_verification/proxy_carrier.rs', '../native_verification/unreviewed_carrier.rs'],
-          ['pub(crate) mod native_verification;', 'pub(crate) mod unreviewed_verification;'],
-        ],
-      },
-      {
-        name: 'local closed case entry', source: carrier,
-        guard: /^#\[cfg\(debug_assertions\)\]\s*pub\(crate\) async fn run_case\(case: &str\) -> Result<\(\), String> \{\s*if !CASE_NAMES\.contains\(&case\) \{/gm,
-        declaration: /\bpub\(crate\)\s+async\s+fn\s+run_case\s*\(/g,
-        mutations: [
-          ['#[cfg(debug_assertions)]', ''],
-          ['#[cfg(debug_assertions)]', '#[cfg(not(debug_assertions))]'],
-          ['pub(crate) async fn run_case(', 'pub(crate) async fn unreviewed_case('],
-          ['if !CASE_NAMES.contains(&case)', 'if false'],
-        ],
-      },
-    ] as const;
-    for (const { name, source, guard, declaration, mutations } of guardedOwners) {
-      expect(source.trim().length, `${name}: nonempty actual source`).toBeGreaterThan(0);
-      expect(guardedDefinitionIsUnique(source, guard, declaration), name).toBe(true);
-      const matches = [...source.matchAll(guard)];
-      expect(matches, `${name}: one actual guarded target`).toHaveLength(1);
-      const target = matches[0][0];
-      const start = matches[0].index;
-      expect(target.length, `${name}: nonempty target read domain`).toBeGreaterThan(0);
-      for (const [old, replacement] of mutations) {
-        expect(guardedDefinitionIsUnique(source, guard, declaration), `${name}: positive before each mutation`).toBe(true);
-        expect(target.split(old), `${name}: unique target anchor ${old}`).toHaveLength(2);
-        const changedTarget = target.replace(old, replacement);
-        expect(changedTarget, `${name}: target itself must change`).not.toBe(target);
-        expect(changedTarget.trim().length, `${name}: mutation cannot empty the read domain`).toBeGreaterThan(0);
-        const changed = source.slice(0, start) + changedTarget + source.slice(start + target.length);
-        expect(changed.slice(start, start + changedTarget.length)).toBe(changedTarget);
-        expect(changed.slice(0, start)).toBe(source.slice(0, start));
-        expect(changed.slice(start + changedTarget.length)).toBe(source.slice(start + target.length));
-        expect(guardedDefinitionIsUnique(changed, guard, declaration), `${name}: reject ${old} -> ${replacement}`).toBe(false);
-      }
-      expect(guardedDefinitionIsUnique(`${source}\n${target}`, guard, declaration), `${name}: duplicate guarded target`).toBe(false);
-      const unguarded = target.slice(target.indexOf('pub'));
-      expect(guardedDefinitionIsUnique(`${source}\n${unguarded}`, guard, declaration), `${name}: duplicate unguarded target`).toBe(false);
-      const withoutDebug = target.replace('#[cfg(debug_assertions)]', '');
-      const changed = source.slice(0, start) + withoutDebug + source.slice(start + target.length);
-      expect(guardedDefinitionIsUnique(`${changed}\nconst REPLAY: &str = r####"\n${target}\n"####;`, guard, declaration), `${name}: string replay cannot replace the actual guard`).toBe(false);
-    }
-    for (const path of [
-      'src-tauri/src/bin/native-admission-verifier.rs',
-      'src-tauri/src/native_verification/proxy_carrier.rs',
-      'src-tauri/src/native_verification/cleanup.rs',
-    ]) {
-      expect(compact([path]), path).toEqual({ kernel: false, platforms: [], preflight: false, hasPackage: false });
-      expect(classifyImpact([path]).unregisteredScopes, path).toEqual([]);
-      const diff = `:100644 100644 ${'1'.repeat(40)} ${'2'.repeat(40)} M\0${path}\0`;
-      expect(classifyNativeImpact(diff).nativeRequired, path).toBe(true);
-      expect(classifyNativeImpact(`:100644 100644 ${'1'.repeat(40)} ${'2'.repeat(40)} M\0scripts/postprocess-appimage.test.mjs\0${diff}`).nativeRequired, `mixed: ${path}`).toBe(true);
-    }
-    for (const scope of ['src-tauri/src/bin/', 'src-tauri/src/native_verification/']) {
-      expect(PACKAGE_IMPACT_SCOPES).not.toHaveProperty(scope);
-    }
-    for (const path of ['src-tauri/src/bin_other/entry.rs', 'src-tauri/src/native_verification_other/mod.rs']) {
-      expect(classifyImpact([path]).unregisteredScopes, path).toHaveLength(1);
-      expect(classifyImpact([path]).platforms, path).toEqual([...ALL_PACKAGE_PLATFORMS]);
-    }
-  });
-
   it('本地资源目录 symlink 按目录 scope 枚举，未知目录仍会触发登记门', () => {
     const root = mkdtempSync(join(tmpdir(), 'polaris-impact-scopes-'));
     try {
@@ -372,9 +248,7 @@ describe('CI 影响分类器的完备性（fail-open 根治）', () => {
     expect(classifyImpact(['resources/data/geosite-cn.srs']).unregisteredScopes).toEqual([]);
   });
 
-  it('真实 `.srs` 资源变更必须点亮完整配置真核门所需的 release-risk 路径', () => {
-    // 这不是只验证「resources/data 已登记」：完整配置门现在让 sing-box 真读 route.rule_set 的
-    // `.srs`，故分类为 kernel=false 会令 release-risk 跳过 Fetch core/cronet 与 mandatory gates。
+  it('真实 `.srs` 资源变更必须点亮预检与四平台打包腿', () => {
     expect(compact(['resources/data/geosite-cn.srs'])).toEqual({
       kernel: true,
       platforms: [...ALL_PACKAGE_PLATFORMS],

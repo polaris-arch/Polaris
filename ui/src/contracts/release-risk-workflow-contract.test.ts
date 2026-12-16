@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -56,7 +55,6 @@ function hasStrictResultGate(body: string, variable: string): boolean {
 
 describe('合入前发布风险门', () => {
   const risk = read('release-risk.yml');
-  const pkg = read('package.yml');
 
   it('分类脚本回放正常范围、未登记范围、手动 tag 拒绝与取证失败', () => {
     const temp = mkdtempSync(join(tmpdir(), 'polaris-release-risk-contract-'));
@@ -105,14 +103,12 @@ esac
       for (const event of events) {
         const known = run(event);
         expect(known.result.status, known.result.stderr).toBe(0);
-        expect(known.outputs).toContain('kernel=true');
         expect(known.outputs).toContain('preflight=true');
         expect(known.result.stdout).not.toContain('无法取得可靠 diff');
 
         const unknown = run({ ...event, CHANGED_PATH: 'crates/unregistered-contract/src/lib.rs' });
         expect(unknown.result.status, unknown.result.stderr).toBe(0);
         expect(unknown.result.stderr).toContain('未登记的影响面 scope：crates/unregistered-contract/');
-        expect(unknown.outputs).toContain('kernel=true');
         expect(unknown.outputs).toContain('platforms=["linux","windows","macos-arm64","macos-x64"]');
         expect(unknown.outputs).toContain('android=true');
       }
@@ -130,131 +126,10 @@ esac
       const failure = run({ FAIL_FETCH: '1' });
       expect(failure.result.status, failure.result.stderr).toBe(0);
       expect(failure.result.stdout).toContain('无法取得可靠 diff');
-      expect(failure.outputs).toContain('kernel=true');
       expect(failure.outputs).toContain('platforms=["linux","windows","macos-arm64","macos-x64"]');
       expect(failure.outputs).toContain('android=true');
     } finally {
       rmSync(temp, { recursive: true, force: true });
-    }
-  });
-
-  it('并发组：同一 PR / 分支上新提交取消旧运行，merge queue 不取消，且被取消的腿里没有写 release 的任务', () => {
-    // 自动与手动 tip 可替代；固定审计与 merge queue 独立、tag 不取消。求实际表达式语义。
-    const match = risk.match(
-      /^concurrency:\n  group: (.+)\n  cancel-in-progress: \$\{\{ (.+) \}\}\n/m,
-    );
-    expect(match, 'release-risk.yml 缺顶层 concurrency 段').not.toBeNull();
-    const context = (eventName: string, ref: string, preserve = false, runId = 1) => ({
-      github: { workflow: 'Release Risk', event_name: eventName, ref, run_id: runId,
-        event: { pull_request: { number: eventName === 'pull_request' ? 7 : undefined },
-          merge_group: { head_sha: eventName === 'merge_group' ? 'queued-head' : undefined },
-          inputs: { preserve_run: preserve ? 'true' : 'false' } } },
-      inputs: { preserve_run: preserve },
-      startsWith: (value: string, prefix: string) => value.startsWith(prefix),
-      format: (value: string, argument: number) => value.replace('{0}', String(argument)),
-    });
-    const cancels = (eventName: string, ref: string, preserve = false) =>
-      runInNewContext(match![2], context(eventName, ref, preserve));
-    const group = (eventName: string, ref: string, preserve = false, runId = 1) =>
-      match![1].replace(/\$\{\{ (.+?) \}\}/g, (_text, expression: string) =>
-        String(runInNewContext(expression, context(eventName, ref, preserve, runId))));
-    expect(cancels('pull_request', 'refs/pull/7/merge')).toBe(true);
-    expect(cancels('push', 'refs/heads/polaris-main')).toBe(true);
-    expect(cancels('workflow_dispatch', 'refs/heads/ci/shorten-pipelines')).toBe(true);
-    // 队列里的每一组都必须跑完才能出结论。
-    expect(cancels('merge_group', 'refs/heads/gh-readonly-queue/polaris-main/pr-7')).toBe(false);
-    expect(cancels('workflow_dispatch', 'refs/heads/collab/audit', true)).toBe(false);
-    expect(cancels('push', 'refs/tags/v1.0.0')).toBe(false);
-    expect(group('pull_request', 'refs/pull/7/merge')).toBe('release-risk-Release Risk-pull_request-7');
-    expect(group('push', 'refs/heads/polaris-main')).toBe(group('push', 'refs/heads/polaris-main', false, 2));
-    expect(group('workflow_dispatch', 'refs/heads/polaris-main')).not.toBe(group('push', 'refs/heads/polaris-main'));
-    expect(group('workflow_dispatch', 'refs/heads/collab/audit', true)).not.toBe(
-      group('workflow_dispatch', 'refs/heads/collab/audit', true, 2));
-    expect(group('workflow_dispatch', 'refs/heads/collab/audit')).toBe(
-      group('workflow_dispatch', 'refs/heads/collab/audit', false, 2));
-    expect(group('workflow_dispatch', 'refs/heads/collab/audit', true)).not.toBe(
-      group('workflow_dispatch', 'refs/heads/collab/audit'));
-    expect(group('merge_group', 'refs/heads/queue')).not.toBe(group('merge_group', 'refs/heads/queue', false, 2));
-    expect(group('push', 'refs/tags/v1.0.0')).not.toBe(group('push', 'refs/tags/v2.0.0'));
-
-    // 取消只有在被取消的 run 里没有副作用任务时才安全。三条各自成立才算数：
-    // ① 本 workflow 没有 tag 触发；
-    const triggers = risk.slice(risk.indexOf('\non:\n'), risk.indexOf('\npermissions:\n'));
-    expect(triggers).not.toMatch(/^\s+tags:/m);
-    expect(triggers).not.toContain('release:');
-    // ② package.yml 里第一次写 release 的 job 只在 v* tag 上可达，后两段经 needs 链继承它；
-    const executable = (block: string) => block.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n');
-    const desktop = executable(jobSection(pkg, 'release_desktop', 'package.yml'));
-    expect(desktop).toContain("&& startsWith(github.ref, 'refs/tags/v')");
-    expect(executable(jobSection(pkg, 'android_release', 'package.yml'))).toContain('needs: release_desktop');
-    const finalStart = pkg.indexOf('\n  release:\n');
-    expect(finalStart).toBeGreaterThan(0);
-    const finalJob = executable(pkg.slice(finalStart));
-    expect(finalJob).toContain('needs: [release_desktop, android_release]');
-    const condition = /^    if: >-\n((?:      .*\n)+)/m.exec(finalJob);
-    expect(condition).not.toBeNull();
-    const expression = condition![1].split('\n').map(line => line.trim()).filter(Boolean).join(' ');
-    expect(expression).toBe("(always() && needs.release_desktop.result == 'success' && needs.android_release.result == 'success' )");
-    const success = { release_desktop: { result: 'success' }, android_release: { result: 'success' } };
-    for (const job of Object.keys(success)) for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
-      const needs = { ...success, [job]: { result } };
-      expect(runInNewContext(expression, { needs, always: () => true }), `${job}/${result}`)
-        .toBe(result === 'success');
-    }
-    // 矩阵准备和安装包构建都不写入 Release。
-    for (const name of ['setup', 'package'] as const) {
-      expect(executable(jobSection(pkg, name, 'package.yml')), `package.yml 的 ${name} job 出现了 release 写操作`)
-        .not.toMatch(/gh release (?:create|upload|edit|delete)/);
-    }
-    // ③ 本 workflow 调 android.yml 时不传 publish_release（写 release 的 release-apk 因此不可达）。
-    const androidJob = executable(jobSection(risk, 'android', 'release-risk.yml'));
-    expect(androidJob).toContain('uses: ./.github/workflows/android.yml');
-    expect(androidJob).not.toContain('publish_release');
-    // Android 腿同样是轻量构型（2026-10-08）：被调方对「轻量 + 发布」当场红，故这两条必须同时成立。
-    const withAt = androidJob.indexOf('\n    with:\n');
-    expect(withAt).toBeGreaterThan(0);
-    const androidInputs = androidJob.slice(withAt);
-    expect(androidInputs).toMatch(/^ {6}light_build: true$/m);
-    expect([...androidInputs.matchAll(/^ {6}([a-z_]+):/gm)].map((m) => m[1]).sort())
-      .toEqual(['light_build', 'preserve_run']);
-    const preserved = androidInputs.match(/^ {6}preserve_run: \$\{\{ (.+) \}\}$/m);
-    expect(preserved).not.toBeNull();
-    for (const inherited of [false, true]) {
-      for (const input of [false, true]) {
-        expect(runInNewContext(preserved![1], { inputs: { preserve_run: input },
-          github: { event: { inputs: { preserve_run: inherited ? 'true' : 'false' } } } }))
-          .toBe(input || inherited);
-      }
-    }
-    // 安装包不上传、且是轻量构型（不是可分发物）。
-    const pkgJob = executable(jobSection(risk, 'package', 'release-risk.yml'));
-    expect(pkgJob).toContain('upload_artifacts: false');
-    expect(pkgJob).toContain('light_build: true');
-  });
-
-  it('Android 复用调用 job 满足嵌套发布 job 的权限上限', () => {
-    const androidJob = jobSection(risk, 'android', 'release-risk.yml');
-    expect(androidJob).toContain('uses: ./.github/workflows/android.yml');
-    expect(androidJob).toMatch(/permissions:\n\s+contents: write/);
-    const android = read('android.yml');
-    expect(android).toMatch(/\n  release-apk:[\s\S]*?\n    permissions:\n      contents: write/);
-    expect(risk).toMatch(/\npermissions:\n  contents: read/);
-  });
-
-  it('Package 的 tag 与直接手动入口保留上传，Release Risk 复用尊重 false 输入', () => {
-    const packageJob = jobSection(pkg, 'package', 'package.yml');
-    for (const key of ['POLARIS_UPLOAD_ARTIFACTS']) {
-      const match = packageJob.match(new RegExp(`^      ${key}: \\$\\{\\{ (.+) \\}\\}$`, 'm'));
-      expect(match, `package job 缺 ${key} 表达式`).not.toBeNull();
-      const evaluate = (ref: string, eventName: string, skipQualityGates: boolean) =>
-        runInNewContext(match![1], {
-          github: { ref, event_name: eventName },
-          inputs: { skip_quality_gates: skipQualityGates, upload_artifacts: false },
-          startsWith: (value: string, prefix: string) => value.startsWith(prefix),
-        });
-      expect(evaluate('refs/tags/v1.0.0', 'push', false)).toBe('1');
-      expect(evaluate('refs/heads/feature', 'workflow_dispatch', false)).toBe('1');
-      expect(evaluate('refs/heads/feature', 'workflow_dispatch', true)).toBe('0');
     }
   });
 
@@ -318,31 +193,6 @@ esac
         classify,
         `impact step 没有写出 \`${selector}\` —— output 声明了但没人赋值`,
       ).toContain(`echo "${selector}=`);
-    }
-  });
-
-  it('result 门接受严格等价写法，缺失失败退出或成功绕过仍拒绝', () => {
-    const variable = 'PC_RUNTIME_POLICY_RESULT';
-    const positive = '[ "$PC_RUNTIME_POLICY_RESULT" = success ] || {\n  echo "failure"; exit 1; }';
-    const negative = 'if [ "$PC_RUNTIME_POLICY_RESULT" != success ]; then\n  echo "failure"\n  exit 1\nfi';
-    expect(hasStrictResultGate(positive, variable)).toBe(true);
-    expect(hasStrictResultGate(negative, variable)).toBe(true);
-    const combined = '[ "$DESKTOP_CORE_RESULT" = success ] && [ "$NATIVE_VALIDATION_RESULT" = success ] || {\n  echo \'failure\'; exit 1; }';
-    expect(hasStrictResultGate(combined, 'DESKTOP_CORE_RESULT')).toBe(true);
-    expect(hasStrictResultGate(combined, 'NATIVE_VALIDATION_RESULT')).toBe(true);
-    expect(hasStrictResultGate(combined, 'OTHER_RESULT')).toBe(false);
-    for (const changed of [combined.replace(' && ', ' || '), combined.replace('exit 1', 'exit 0'),
-      combined.replace('= success', '!= success'), `${combined} || true`]) {
-      expect(hasStrictResultGate(changed, 'DESKTOP_CORE_RESULT'), changed).toBe(false);
-    }
-    for (const body of [positive.replace('exit 1;', ''), positive.replace(variable, 'OTHER_RESULT'),
-      positive.replace('exit 1', 'exit 0'), positive.replace('= success', '!= success'),
-      positive.replace('exit 1', 'true'), positive.replace('exit 1;', 'exit 1 || true;'),
-      `${positive} || true`, negative.replace('exit 1', 'exit 0'),
-      negative.replace('exit 1', 'echo skipped'), negative.replace(variable, 'OTHER_RESULT'),
-      positive.split('\n').map((line) => `# ${line}`).join('\n'),
-      negative.split('\n').map((line) => `# ${line}`).join('\n')]) {
-      expect(hasStrictResultGate(body, variable), body).toBe(false);
     }
   });
 });

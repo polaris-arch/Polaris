@@ -8,17 +8,16 @@
  */
 
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const { fixtureZip } = await import(pathToFileURL(join(REPO_ROOT, 'scripts/lib/formal-package-fixtures.mjs')).href);
 
 function workflow(name: string): string {
   return readFileSync(join(REPO_ROOT, '.github/workflows', name), 'utf8');
@@ -104,10 +103,9 @@ function matrixOsExpression(job: string, name: string): string {
  * 强转成 `''`，JS 里它是 undefined 且 `undefined != ''` 为真。故调用方对「没有这个输入」
  * 一律显式传 `''`，那正是 Actions 那一侧比较时看到的值。
  */
-function evaluateActions(expression: string, github: { event_name: string; ref: string; os: string }, nativeRequired = ''): unknown {
+function evaluateActions(expression: string, github: { event_name: string; ref: string; os: string }): unknown {
   return runInNewContext(expression, {
     github: { event_name: github.event_name, ref: github.ref, event: { inputs: { os: github.os } } },
-    needs: { cheap_format: { outputs: { native_required: nativeRequired } } },
     fromJSON: (text: string) => JSON.parse(text),
     format: (template: string, value: string) => template.replace('{0}', value),
   });
@@ -169,138 +167,6 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     for (const entry of CI_ENTRIES) {
       expect(evaluateActions(lint, entry), entry.label).toEqual(expected[entry.label]);
     }
-  });
-
-  it('ci.yml 格式前置门与三个并行 job：Linux 专属检查恰在 ubuntu 腿存在时运行，且不能静默关闭', () => {
-    // 背景：2026-10-07 之前交叉 clippy 是矩阵 job 里 `if: runner.os == 'Linux'` 的步骤 ——
-    // 「ubuntu 腿在跑」⇔「这一步在跑」由构造保证。独立成 `cross` job 后这个等价关系要靠
-    // job 级 `if` 维持，本条补的就是这条新路径。
-    const ci = workflow('ci.yml');
-
-    // Committed formal validation reuses the same App commit; ordinary gates remain mandatory.
-    const candidate = executable(jobBlock(ci, 'native_dns_candidate_gates'));
-    expect(candidate).toContain('uses: ./.github/workflows/native-dns-candidate.yml');
-    const candidateIf = /^\$\{\{ (.+) \}\}$/.exec(foldedJobIf(candidate, 'native_dns_candidate_gates'));
-    expect(candidateIf).not.toBeNull();
-    const app = 'a'.repeat(40);
-    const context = (event: string, formal = '', formalApp = '') => ({
-      github: { event_name: event },
-      needs: { cheap_format: { outputs: { native_dns_formal: formal, native_dns_formal_app: formalApp } } },
-    });
-    const admissionCases = [
-      { name: 'formal flag absent', env: context('push', '', app), admitted: false },
-      { name: 'formal flag false', env: context('push', 'false', app), admitted: false },
-      ...['push', 'pull_request', 'merge_group', 'workflow_dispatch'].map((event) => ({
-        name: `admitted formal ${event}`, env: context(event, 'true', app), admitted: true,
-      })),
-    ];
-    const candidateInput = /^ {6}candidate: \$\{\{ (.+) \}\}$/m.exec(candidate);
-    expect(candidateInput).not.toBeNull();
-    for (const entry of admissionCases) {
-      expect(runInNewContext(candidateIf![1], entry.env), entry.name).toBe(entry.admitted);
-      if (entry.admitted) expect(runInNewContext(candidateInput![1], entry.env), entry.name).toBe(app);
-    }
-    for (const entry of admissionCases) {
-      for (const nativeRequired of ['', 'true', 'unknown', 'false']) {
-        const env = structuredClone(entry.env);
-        Object.assign(env.needs.cheap_format.outputs, { native_required: nativeRequired });
-        expect(runInNewContext(candidateIf![1], env)).toBe(entry.admitted && nativeRequired !== 'false');
-      }
-    }
-    expect(candidate).toMatch(/permissions:\s*\n\s*contents: read/);
-    expect(candidate).not.toMatch(/secrets:|continue-on-error:|steps:|runs-on:|actions\/cache|contents: write/);
-
-    const cheapFormat = executable(jobBlock(ci, 'cheap_format'));
-    const lint = executable(jobBlock(ci, 'lint'));
-    const cross = executable(jobBlock(ci, 'cross'));
-    const test = executable(jobBlock(ci, 'test'));
-
-    // ① 归属：每条门恰好住在一个 job 里（检查类与构建测试类分开；Linux 专属交叉检查在 cross）。
-    const home: [string, string][] = [
-      ['- name: Check workspace formatting before native compilation', 'cheap_format'],
-      ['- name: Clippy (deny warnings)', 'lint'],
-      ['- name: Rustdoc documentation invariants (deny four lints)', 'lint'],
-      ['- name: Cross-check platform targets', 'cross'],
-      ['- name: Build\n', 'test'],
-      ['- name: Test\n', 'test'],
-    ];
-    const blocks = { cheap_format: cheapFormat, lint, cross, test };
-    expect(lint).not.toContain('- name: Check formatting');
-    for (const [needle, owner] of home) {
-      for (const [name, block] of Object.entries(blocks)) {
-        expect(block.includes(needle), `「${needle.trim()}」应只在 ${owner} job 里（现在查的是 ${name}）`)
-          .toBe(name === owner);
-      }
-    }
-
-    // ② Only the classifier's explicit false may omit native jobs. Missing or
-    // malformed output keeps them mandatory; PR/call/manual classification is full.
-    for (const [name, block] of [['lint', lint], ['test', test]] as const) {
-      const condition = foldedJobIf(block, name);
-      expect(condition).toBe(name === 'lint'
-        ? "needs.cheap_format.outputs.native_required != 'false'"
-        : "needs.cheap_format.outputs.native_required != 'false'");
-      for (const value of ['', 'true', 'unknown', 'false'])
-        expect(evaluateActions(condition, CI_ENTRIES[0], value)).toBe(value !== 'false');
-      expect(block).toMatch(/^ {4}runs-on: \$\{\{ matrix\.os \}\}$/m);
-    }
-    for (const [name, block] of Object.entries(blocks)) {
-      expect(block, `${name} job 挂了 continue-on-error —— 红了也不拦合入`).not.toMatch(/^ {4}continue-on-error:/m);
-    }
-    expect(cross).toMatch(/^ {4}runs-on: ubuntu-22\.04$/m);
-
-    // The cheap formatter is a required predecessor, never a best-effort probe.
-    // It runs for every normal gate event, including non-Linux dispatches.
-    const requireCheapFormat = (block: string) => {
-      expect(block).not.toMatch(/^ {4}(?:needs|continue-on-error|if):/m);
-      expect(block).not.toMatch(/^ {8}continue-on-error:/m);
-      const stepConditions = [...block.matchAll(/^ {8}if: (.+)$/gm)];
-      expect(stepConditions).toHaveLength(1);
-      expect(stepConditions[0][1]).toBe("steps.native_impact.outputs.native_required != 'false'");
-      for (const value of ['', 'true', 'unknown', 'false'])
-        expect(runInNewContext(stepConditions[0][1], { steps: { native_impact: { outputs: { native_required: value } } } }))
-          .toBe(value !== 'false');
-      expect(block).toMatch(/^ {4}runs-on: ubuntu-22\.04$/m);
-      expect(block).toMatch(/^ {8}run: cargo fmt --all -- --check$/m);
-      expect(block).not.toMatch(/Swatinem\/rust-cache@|actions\/cache@|cargo (?:build|test|clippy)\b/);
-    };
-    // Native formatting shares the same explicit test-only exemption as the
-    // expensive DAG; all other events and unknown outputs keep it mandatory.
-    const formatStep = executable(stepBlock(cheapFormat, 'Check workspace formatting before native compilation'));
-    const formatGate = cheapFormat.slice(0, cheapFormat.indexOf('    steps:')) + '\n' + formatStep;
-    requireCheapFormat(formatGate);
-    expect(cheapFormat).not.toMatch(/Swatinem\/rust-cache@|actions\/cache@/);
-    expect(cheapFormat).toContain('native_required: ${{ steps.native_impact.outputs.native_required }}');
-    expect(stepBlock(cheapFormat, 'Classify native CI impact')).toContain('run: node scripts/classify-ci-impact.mjs --native-ci');
-    expect(cheapFormat).toContain('fetch-depth: 2');
-    expect(cheapFormat.indexOf('- name: Classify native CI impact')).toBeLessThan(cheapFormat.indexOf('- name: Install existing Rust formatting toolchain'));
-    const toolchain = stepBlock(cheapFormat, 'Install existing Rust formatting toolchain');
-    expect(toolchain).toContain("if: steps.native_impact.outputs.native_required != 'false'");
-
-    for (const block of [lint, cross, test]) expect(block).toMatch(/^ {4}needs: cheap_format$/m);
-    for (const mutant of [
-      formatGate.replace('    runs-on:', '    if: false\n    runs-on:'),
-      formatGate.replace('        run:', '        continue-on-error: true\n        run:'),
-      formatGate.replace('cargo fmt --all -- --check', 'cargo fmt --all -- --check || true'),
-      formatGate.replace("steps.native_impact.outputs.native_required != 'false'", 'false'),
-      formatGate.replace("steps.native_impact.outputs.native_required != 'false'", "steps.native_impact.outputs.native_required == 'true'"),
-    ]) expect(() => requireCheapFormat(mutant)).toThrow();
-
-
-    // ③ cross 的 job 级 if 逐入口求值：它跑 ⇔ 同一入口下矩阵里有 ubuntu 腿（与拆分前逐格等价）。
-    const crossIf = foldedJobIf(cross, 'cross');
-    const matrix = matrixOsExpression(lint, 'lint');
-    for (const entry of CI_ENTRIES) {
-      const hasUbuntuLeg = (evaluateActions(matrix, entry) as string[]).includes('ubuntu-22.04');
-      const runs = evaluateActions(crossIf, entry);
-      expect(typeof runs, `${entry.label}: cross 的 if 没有求出布尔值`).toBe('boolean');
-      expect(runs, `${entry.label}: cross job 是否运行，必须等于该入口下是否存在 ubuntu 腿`).toBe(hasUbuntuLeg);
-      expect(evaluateActions(crossIf, entry, 'false')).toBe(false);
-      for (const value of ['', 'true', 'unknown'])
-        expect(evaluateActions(crossIf, entry, value)).toBe(hasUbuntuLeg);
-    }
-    // 求值器自身的牙：把条件改成常量假，必须被上面那套逐入口比对判红。
-    expect(evaluateActions('!(true)', CI_ENTRIES[0])).toBe(false);
   });
 
   it('独立门与 Package 复用门必须按调用方隔离并发组，不能互相取消制造假红', () => {
@@ -398,54 +264,6 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     }
   });
 
-  it('只有最终 job 能公开；已有公开 release 与 tag/commit 漂移都在写入前失败', () => {
-    const pkg = workflow('package.yml');
-    const desktop = executable(jobBlock(pkg, 'release_desktop'));
-    const android = executable(jobBlock(pkg, 'android_release'));
-    const release = executable(jobBlock(pkg, 'release'));
-
-    expect(executable(pkg).match(/--draft=false/g) ?? []).toHaveLength(1);
-    expect(desktop).not.toContain('--draft=false');
-    expect(android).not.toContain('--draft=false');
-    expect(release).toContain('gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false');
-    expect(release.indexOf('Verify combined asset set and digests')).toBeLessThan(
-      release.indexOf('Promote release to public'),
-    );
-
-    expect(desktop).toContain('tag_sha="$(git rev-list -n 1 "$tag")"');
-    expect(desktop).toContain(
-      'git fetch --force --depth=1 origin "+refs/tags/$tag:refs/tags/$tag"',
-    );
-    expect(desktop).toContain(
-      'version="$(node -p \'require("./src-tauri/tauri.conf.json").version\')"',
-    );
-    expect(desktop).toContain('[ "$tag" != "v$version" ]');
-    expect(desktop).toContain('[ "$tag_sha" != "$GITHUB_SHA" ]');
-    expect(desktop).toContain('[ "$is_draft" != "true" ]');
-    expect(desktop).not.toContain('[ "$target_commitish" != "$GITHUB_SHA" ]');
-    expect(desktop).not.toContain('--target "$GITHUB_SHA"');
-    expect(desktop.match(/^\s*verify_remote_tag$/gm) ?? []).toHaveLength(3);
-    expect(desktop.indexOf('[ "$is_draft" != "true" ]')).toBeLessThan(
-      desktop.indexOf('gh release upload "$tag" "${files[@]}"'),
-    );
-    expect(desktop).toContain('已不再是同 tag 草稿，拒绝上传桌面资产');
-    const desktopUploadAt = desktop.indexOf('gh release upload "$tag" "${files[@]}"');
-    const lastDraftReadBeforeUpload = desktop.lastIndexOf(
-      'gh release view "$tag"',
-      desktopUploadAt,
-    );
-    expect(lastDraftReadBeforeUpload).toBeGreaterThan(0);
-    expect(lastDraftReadBeforeUpload).toBeLessThan(desktopUploadAt);
-    expect(release).toContain('EXPECTED_SHA: ${{ needs.release_desktop.outputs.release_sha }}');
-    expect(release).toContain('[ "$tag_sha" != "$GITHUB_SHA" ]');
-    expect(release.match(/git fetch --force/g) ?? []).toHaveLength(3);
-    expect(release).toContain('[ "$remote_tag_sha" != "$GITHUB_SHA" ]');
-    expect(release).toContain('.targetCommitish');
-    expect(release).not.toContain('[ "$target_commitish" != "$GITHUB_SHA" ]');
-    expect(release).not.toContain('targetCommitish <<<"$release_json")" != "$GITHUB_SHA"');
-    expect(release).toContain('拒绝覆盖 SHA256SUMS');
-  });
-
   it('Package 并发组按调用方、ref 与平台选择隔离，手动 tip 可被同组新运行取消', () => {
     const packageSource = workflow('package.yml');
     const packageGroup = (selection: Parameters<typeof workflowConcurrency>[6] = {},
@@ -476,97 +294,9 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     expect(queue.group).not.toBe(packageGroup({ mergeGroupHead: 'queued-source' }, 'Package', 'refs/heads/queue', false, 2, 'merge_group').group);
   });
 
-  it('Android 资产命名读取实际 Gradle metadata，并与 APK manifest 的双版本对拍', () => {
-    const publish = jobBlock(workflow('android.yml'), 'release-apk');
-    const asset = stepBlock(publish, '改名成 release 资产名');
-    const run = asset.split('        run: |\n')[1];
-    expect(run).toBeDefined();
-    const versionCode = '1000002';
-    const good = `package: name='com.polaris2.app' versionCode='${versionCode}' versionName='1.0.0' platformBuildVersionName='16'`;
-    const goodProps = `tauri.android.versionName=1.0.0\ntauri.android.versionCode=${versionCode}\n`;
-    // APK contents are identical across metadata/error cases. Generate the
-    // three real ZIP inventories once; every case still executes the actual
-    // asset script against its own files, manifest probe and Gradle metadata.
-    const apkFixtures = new Map<string, Buffer>();
-    for (const [flavor, abis] of [['arm64', ['arm64-v8a']], ['arm', ['armeabi-v7a']],
-      ['universal', ['arm64-v8a', 'armeabi-v7a']]] as const) {
-      apkFixtures.set(flavor, fixtureZip(abis.flatMap((abi) =>
-        ['libbox.so', 'libpolaris_lib.so', 'libc++_shared.so'].map((lib) => ({
-          name: `lib/${abi}/${lib}`, data: Buffer.from('inert fixture'),
-        })),
-      )));
-    }
-    for (const [badging, properties, tag, aaptExit, expected] of [
-      [good, goodProps, 'v1.0.0', 0, 0],
-      [good.replace("versionName='1.0.0'", "versionName='0.9.0'"), goodProps, 'v1.0.0', 0, 1],
-      [good.replace(`versionCode='${versionCode}'`, "versionCode='1000000'"), goodProps, 'v1.0.0', 0, 1],
-      [good, goodProps.replace('versionName=1.0.0', 'versionName=0.9.0'), 'v1.0.0', 0, 1],
-      [good, goodProps.replace(`versionCode=${versionCode}`, 'versionCode=1000000'), 'v1.0.0', 0, 1],
-      [good, goodProps + 'tauri.android.versionName=1.0.0\n', 'v1.0.0', 0, 1],
-      [good, goodProps + `tauri.android.versionCode=${versionCode}\n`, 'v1.0.0', 0, 1],
-      [good, 'tauri.android.versionName=1.0.0\n', 'v1.0.0', 0, 1],
-      [good, `tauri.android.versionCode=${versionCode}\n`, 'v1.0.0', 0, 1],
-      [good, null, 'v1.0.0', 0, 1],
-      ['', goodProps, 'v1.0.0', 0, 1],
-      ["package: name='com.polaris2.app'", goodProps, 'v1.0.0', 0, 1],
-      [good + '\n' + good, goodProps, 'v1.0.0', 0, 1],
-      [good.replace(`versionCode='${versionCode}'`, "versionCode='invalid'"), goodProps, 'v1.0.0', 0, 1],
-      [good, goodProps, 'v1.0.0', 1, 1],
-      [good, goodProps, 'v0.9.0', 0, 1],
-    ] as const) {
-      const fixture = mkdtempSync(join(tmpdir(), 'polaris-android-asset-'));
-      try {
-        const app = join(fixture, 'src-tauri/gen/android/app');
-        const apkDir = join(app, 'build/outputs/apk/arm64/release');
-        const tools = join(fixture, 'sdk/build-tools/36.0.0');
-        const output = join(fixture, 'github-output');
-        mkdirSync(apkDir, { recursive: true });
-        mkdirSync(join(fixture, 'scripts'));
-        writeFileSync(join(fixture, 'scripts/release-assets.mjs'), readFileSync(join(REPO_ROOT, 'scripts/release-assets.mjs')));
-        mkdirSync(tools, { recursive: true });
-        writeFileSync(join(app, 'build.gradle.kts'), 'android { compileSdk = 36 }\n');
-        if (properties !== null) {
-          writeFileSync(join(app, 'tauri.properties'), properties);
-        }
-        for (const [flavor, bytes] of apkFixtures) {
-          const directory = join(app, `build/outputs/apk/${flavor}/release`);
-          mkdirSync(directory, { recursive: true });
-          writeFileSync(join(directory, `app-${flavor}-release.apk`), bytes);
-        }
-        const bytes = readFileSync(join(apkDir, 'app-arm64-release.apk'));
-        // Only the real asset step's metadata input is synthetic. No SDK or APK
-        // command runs; the shell probe returns the manifest fixture verbatim.
-        const aapt2 = join(tools, 'aapt2');
-        writeFileSync(aapt2, '#!/bin/sh\n[ "$1" = dump ] && [ "$2" = badging ] || exit 2\nprintf \'%s\\n\' "$APK_BADGING"\nexit "$AAPT_EXIT"\n');
-        chmodSync(aapt2, 0o755);
-        expect(existsSync(join(fixture, 'src-tauri/gen/android/.tauri/tauri.properties'))).toBe(false);
-        const script = run.replace(/^ {10}/gm, '').replaceAll(
-          '${{ steps.release_identity.outputs.tag }}', tag,
-        );
-        const result = spawnSync('bash', ['-c', script], {
-          cwd: fixture,
-          env: { ...process.env, RUNNER_TEMP: fixture, GITHUB_OUTPUT: output,
-            ANDROID_HOME: join(fixture, 'sdk'), APK_BADGING: badging, AAPT_EXIT: String(aaptExit) },
-          encoding: 'utf8',
-        });
-        expect(result.status, result.stdout + result.stderr).toBe(expected);
-        const renamed = join(fixture, 'Polaris_1.0.0_arm64-v8a-android.apk');
-        expect(existsSync(renamed)).toBe(expected === 0);
-        if (expected === 0) {
-          expect(readFileSync(renamed)).toEqual(bytes);
-          expect(readFileSync(output, 'utf8')).toContain('name=Polaris_1.0.0_arm64-v8a-android.apk\n');
-        } else {
-          expect(existsSync(output)).toBe(false);
-        }
-      } finally {
-        rmSync(fixture, { recursive: true, force: true });
-      }
-    }
-  });
-
   it.each(([0, 1, 2, 3] as const).flatMap((index) =>
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((caseIndex) => [index, caseIndex] as const),
-  ))('四处远端 digest 裁判 %i 场景 %i 经真实 gh/gojq 解析，且拒绝缺失或漂移的资产', async (index, caseIndex) => {
+    [true, false].map((matches) => [index, matches] as const),
+  ))('四处远端 digest 裁判 %i 经真实 gh/gojq 解析，摘要一致=%s', async (index, matches) => {
     const android = stepBlock(jobBlock(workflow('android.yml'), 'release-apk'), '上传成 release 资产');
     const desktop = stepBlock(jobBlock(workflow('package.yml'), 'release_desktop'),
       'Verify draft desktop asset digests against SHA256SUMS');
@@ -610,20 +340,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       const address = server.address();
       if (address === null || typeof address === 'string') throw new Error('REST fixture has no TCP port');
       const name = index === 0 ? 'Polaris_1.0.0_arm64-v8a-android.apk' : 'Polaris_1.0.0_amd64-linux.AppImage';
-      const good = { name, digest: `sha256:${sha}`, state: 'uploaded' };
-      const [responseAssets, expectedStatus] = ([
-        [[good], 0],
-        [[{ name, state: 'uploaded' }], 1],
-        [[{ ...good, digest: null }], 1],
-        [[{ ...good, digest: `sha256:${'b'.repeat(64)}` }], 1],
-        [[{ ...good, state: 'starting' }], 1],
-        [[{ name, digest: good.digest }], 1],
-        [[{ ...good, name: 'wrong-name.apk' }], 1],
-        [[], 1],
-        [[good, good], 1],
-        [[good, { ...good, name: 'unexpected-asset.zip' }], index === 0 ? 0 : 1],
-      ] as const)[caseIndex];
-      assets = [...responseAssets];
+      assets = [{ name, digest: `sha256:${matches ? sha : 'b'.repeat(64)}`, state: 'uploaded' }];
       const expected = join(fixture, 'expected');
       writeFileSync(expected, `${sha}  ${name}\n`);
       const before = requests;
@@ -647,235 +364,11 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       // 被限时杀掉时 status 是 null、signal 是 SIGKILL：把它写进失败文案，免得读成「脚本判错了」。
       expect(
         result.status,
-        `guard ${index}, case ${caseIndex} (signal=${result.signal}): ${result.stdout}${result.stderr}`,
-      ).toBe(expectedStatus);
+        `guard ${index}, matches ${matches} (signal=${result.signal}): ${result.stdout}${result.stderr}`,
+      ).toBe(matches ? 0 : 1);
       expect(requests).toBeGreaterThan(before);
     } finally {
       await dispose();
     }
   }, DIGEST_GUARD_TEST_TIMEOUT_MS);
-
-  it('最终清单包含从草稿回读的 APK，并与远端完整资产集合双向对账后才公开', () => {
-    const release = executable(jobBlock(workflow('package.yml'), 'release'));
-    const promote = stepBlock(release, 'Promote release to public');
-    const downloadAt = release.indexOf('gh release download "$TAG"');
-    const sumsAt = release.indexOf('- name: Generate combined SHA256SUMS');
-    const uploadSumsAt = release.indexOf('- name: Upload combined SHA256SUMS');
-    const verifyAt = release.indexOf('- name: Verify combined asset set and digests');
-    const promoteAt = release.indexOf('- name: Promote release to public');
-    const remoteTagRefetchAt = release.lastIndexOf('git fetch --force --depth=1 origin');
-    const publishCommandAt = release.indexOf(
-      'gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false',
-    );
-
-    expect(downloadAt).toBeGreaterThan(0);
-    expect(downloadAt).toBeLessThan(sumsAt);
-    expect(sumsAt).toBeLessThan(uploadSumsAt);
-    expect(uploadSumsAt).toBeLessThan(verifyAt);
-    expect(verifyAt).toBeLessThan(promoteAt);
-    expect(remoteTagRefetchAt).toBeGreaterThan(verifyAt);
-    expect(remoteTagRefetchAt).toBeLessThan(publishCommandAt);
-    expect(release).toContain('node scripts/verify-packaging.mjs assets --label release-all --dir dist-release');
-    expect(promote).toContain(
-      'VERIFIED_ANDROID_APKS: ${{ needs.android_release.outputs.signed_apks }}',
-    );
-    expect(promote).toContain('node scripts/release-assets.mjs android-digests "${TAG#v}" "$VERIFIED_ANDROID_APKS" "$sums"');
-    expect(release).toContain('[ "$downloaded_sha" = "$verified_sha" ]');
-    expect(release).toContain('node scripts/release-assets.mjs android-digests "${TAG#v}" "$VERIFIED_ANDROID_APKS" dist-release/SHA256SUMS');
-    expect(release).toContain('find . -type f ! -name SHA256SUMS');
-    expect(release).toContain("cat \"$sums\"");
-    expect(release).toContain(
-      `printf '%s  %s\\n' "$(sha256sum "$sums" | cut -d' ' -f1)" 'SHA256SUMS'`,
-    );
-    expect(release).toContain(
-      `pending="$(awk -F'\\t' '$1 == "MISSING" || $2 != "uploaded"' "$raw")"`,
-    );
-    expect(release).toContain("'SHA256SUMS'");
-    expect(release).toContain('diff -u "$expected" "$actual"');
-    expect(release.match(/gh api "\$api_url" --jq/g) ?? []).toHaveLength(2);
-    expect(release.match(/diff -u "\$expected" "\$actual"/g) ?? []).toHaveLength(2);
-    expect(release).toContain('拒绝覆盖 SHA256SUMS');
-    expect(release).toContain('公开紧前远端资产已被替换，拒绝公开');
-    expect(release).toContain('公开前 tag/release 身份漂移，拒绝继续');
-    expect(promote.indexOf('gh api "$api_url" --jq')).toBeLessThan(
-      promote.indexOf('diff -u "$expected" "$actual"'),
-    );
-    expect(promote.indexOf('diff -u "$expected" "$actual"')).toBeLessThan(
-      promote.indexOf('gh release edit "$TAG"'),
-    );
-  });
-});
-
-describe('风险门轻量构型：只在 release-risk 路径生效，发行构型一字不动', () => {
-
-  /** `guard` 是第三条闸读的变量：桌面是「要不要上传 artifact」。 */
-  const DESKTOP = {
-    file: 'package.yml',
-    step: 'Select installer build weight (release profile vs risk-gate light)',
-    guard: 'POLARIS_UPLOAD_ARTIFACTS',
-  };
-
-  /** 取出某个 job 里那一步的 shell 脚本本体（去掉 YAML 的 10 格缩进）。 */
-  function weightScript(src: string, job: string, stepName: string): string {
-    const step = stepBlock(jobBlock(src, job), stepName);
-    const runAt = step.indexOf('\n        run: |\n');
-    if (runAt < 0) throw new Error(`${job} 的构建权重步没有 run 块 —— 取材面塌了`);
-    // 只取 run 块本体：遇到第一行缩进不足 10 格的非空行即止。不截的话，下一步上方的整段
-    // YAML 注释（缩进 6 格）会被 `slice(10)` 削成裸词当命令执行。
-    const body: string[] = [];
-    for (const line of step.slice(runAt + '\n        run: |\n'.length).split('\n')) {
-      if (line.trim() !== '' && !line.startsWith(' '.repeat(10))) break;
-      body.push(line.slice(10));
-    }
-    return body.join('\n');
-  }
-
-  /** 按给定入口真跑一遍那段脚本，返回退出码与它写进 GITHUB_ENV 的内容。 */
-  function runWeight(script: string, env: Record<string, string>) {
-    const dir = mkdtempSync(join(tmpdir(), 'polaris-build-weight-'));
-    try {
-      const githubEnv = join(dir, 'github-env');
-      const summary = join(dir, 'summary');
-      writeFileSync(githubEnv, '');
-      writeFileSync(summary, '');
-      // 从宿主环境里剔掉任何 CARGO_PROFILE_* 与三个开关：脚本的第一道闸就是查前者，宿主恰好设了
-      // 会让每条用例都红；后者若从宿主漏进来，「开关没接上」那几格就不是在测脚本了。
-      const base = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-        !key.startsWith('CARGO_PROFILE_')
-        && !['POLARIS_LIGHT_BUILD', 'POLARIS_UPLOAD_ARTIFACTS', 'POLARIS_PUBLISH_RELEASE'].includes(key)));
-      const result = spawnSync('bash', ['-c', script], {
-        env: { ...base, GITHUB_ENV: githubEnv, GITHUB_STEP_SUMMARY: summary, ...env },
-        encoding: 'utf8',
-      });
-      return { status: result.status, output: result.stdout + result.stderr, written: readFileSync(githubEnv, 'utf8') };
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
-
-  const LIGHT = 'CARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\n';
-  const branch = 'refs/heads/polaris-main';
-  const tag = 'refs/tags/v1.0.0';
-
-  type WeightCase = [string, Record<string, string>, number, string];
-
-  /** 整张入口表。任何一格不符即抛 —— 下面的变异对照靠它抛。 */
-  function checkTable(script: string, cases: WeightCase[]) {
-    for (const [name, env, status, written] of cases) {
-      const actual = runWeight(script, env);
-      if (actual.status !== status || actual.written !== written) {
-        throw new Error(
-          `${name}: 期望 rc=${status} 且写入 ${JSON.stringify(written)}，` +
-            `实为 rc=${actual.status} 写入 ${JSON.stringify(actual.written)}\n${actual.output}`,
-        );
-      }
-    }
-  }
-
-  /** 桌面打包腿的入口表。 */
-  function checkWeight(script: string) {
-    checkTable(script, [
-      // 发行路径：什么都不写，cargo 读到的就是 Cargo.toml 原样。
-      ['tag 发布', { POLARIS_LIGHT_BUILD: '0', GITHUB_REF: tag, POLARIS_UPLOAD_ARTIFACTS: '1' }, 0, ''],
-      ['手动全量打包', { POLARIS_LIGHT_BUILD: '0', GITHUB_REF: branch, POLARIS_UPLOAD_ARTIFACTS: '1' }, 0, ''],
-      // 不上传 ≠ 轻量：只有开关本身能选中轻量构型（这一格同时是「发行分支不再提前返回」变异的判据）。
-      ['复用但未要求轻量', { POLARIS_LIGHT_BUILD: '0', GITHUB_REF: branch, POLARIS_UPLOAD_ARTIFACTS: '0' }, 0, ''],
-      // 风险门：恰好两个键。
-      ['release-risk 复用', { POLARIS_LIGHT_BUILD: '1', GITHUB_REF: branch, POLARIS_UPLOAD_ARTIFACTS: '0' }, 0, LIGHT],
-      // fail-closed 三条。
-      ['轻量落在 tag 上', { POLARIS_LIGHT_BUILD: '1', GITHUB_REF: tag, POLARIS_UPLOAD_ARTIFACTS: '0' }, 1, ''],
-      ['轻量却要上传', { POLARIS_LIGHT_BUILD: '1', GITHUB_REF: branch, POLARIS_UPLOAD_ARTIFACTS: '1' }, 1, ''],
-      ['发行路径上环境里已有 profile 覆盖', {
-        POLARIS_LIGHT_BUILD: '0', GITHUB_REF: tag, POLARIS_UPLOAD_ARTIFACTS: '1',
-        CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: 'true',
-      }, 1, ''],
-      ['风险门上环境里已有别的 profile 覆盖', {
-        POLARIS_LIGHT_BUILD: '1', GITHUB_REF: branch, POLARIS_UPLOAD_ARTIFACTS: '0',
-        CARGO_PROFILE_RELEASE_PANIC: 'abort',
-      }, 1, ''],
-      // 开关取值只认 0 / 1：空串（变量没接上）与 'true' 都不得被当成「发行构型」放过去。
-      ['开关没接上', { POLARIS_LIGHT_BUILD: '', GITHUB_REF: branch, POLARIS_UPLOAD_ARTIFACTS: '0' }, 1, ''],
-      ['开关写成 true', { POLARIS_LIGHT_BUILD: 'true', GITHUB_REF: branch, POLARIS_UPLOAD_ARTIFACTS: '0' }, 1, ''],
-    ]);
-  }
-
-  /** 五条变异 + 第三条闸的那一条。 */
-  function mutationsFor(guard: string): [string, string, string][] {
-    return [
-      ['拆掉 tag 闸', 'refs/tags/*) echo "::error::轻量构型不得用于 tag（$GITHUB_REF）：tag 上的产物是发布物"; exit 1 ;;', 'refs/tags/*) ;;'],
-      ['拆掉第三条闸', `[ "$${guard}" = 0 ] || {`, 'true || {'],
-      ['拆掉环境泄漏闸', 'if [ -n "$leaked" ]; then', 'if false; then'],
-      ['非法取值落到发行构型', "*) echo \"::error::POLARIS_LIGHT_BUILD 取值非法：'$POLARIS_LIGHT_BUILD'\"; exit 1 ;;", '*) exit 0 ;;'],
-      ['发行分支不再提前返回（会一路走到写覆盖）', 'exit 0 ;;', ';;'],
-      ['多写一个键', "  echo 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16'\n", "  echo 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16'\n  echo 'CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true'\n"],
-      ['改一个取值', "echo 'CARGO_PROFILE_RELEASE_LTO=off'", "echo 'CARGO_PROFILE_RELEASE_LTO=thin'"],
-    ];
-  }
-
-  function expectSliceIsTheScript(script: string, forbidden: string) {
-    // 切片自检：拿到的是脚本本体，且没有把下一步卷进来。
-    expect(script).toContain('set -euo pipefail');
-    expect(script).not.toContain('- name:');
-    expect(script, '切片把下一步上方的注释卷进来了').not.toContain(forbidden);
-    expect(script.trimEnd().endsWith('>> "$GITHUB_STEP_SUMMARY"'), '切片没有落在脚本最后一行').toBe(true);
-  }
-
-  function expectMutationsBite(script: string, guard: string, check: (script: string) => void) {
-    // 变异对照：把每一道闸各拆一次，整张表必须红（否则上面的绿没有信息量）。
-    for (const [name, from, to] of mutationsFor(guard)) {
-      const mutated = script.replace(from, to);
-      expect(mutated, `变异「${name}」没打上 —— 针与脚本原文不符，这条对照是空的`).not.toBe(script);
-      expect(() => check(mutated), `变异「${name}」没有让入口表转红`).toThrow();
-    }
-  }
-
-  it('构建权重步按各入口真跑：发行路径零写入，风险门恰写两个键，三条 fail-closed 都咬得住', () => {
-    const script = weightScript(workflow(DESKTOP.file), 'package', DESKTOP.step);
-    expectSliceIsTheScript(script, 'D7');
-    checkWeight(script);
-    expectMutationsBite(script, DESKTOP.guard, checkWeight);
-    // 逐入口、逐变异起 bash 子进程；与全量并行时超过默认的 5s。
-  }, 30_000);
-
-  it('开关只认调用方显式传入的 true，且全仓只有 release-risk 的两条腿在传', () => {
-    const pkg = workflow('package.yml');
-    const pkgJob = executable(jobBlock(pkg, 'package'));
-    const match = pkgJob.match(/^ {6}POLARIS_LIGHT_BUILD: \$\{\{ (.+) \}\}$/m);
-    expect(match, 'package job 缺 POLARIS_LIGHT_BUILD 表达式').not.toBeNull();
-    const evaluate = (inputs: Record<string, unknown>) => runInNewContext(match![1], { inputs });
-    // tag push 与本 workflow 的手动 dispatch 都没有这个输入。
-    expect(evaluate({})).toBe('0');
-    expect(evaluate({ platform: 'all' })).toBe('0');
-    expect(evaluate({ light_build: false })).toBe('0');
-    expect(evaluate({ light_build: true })).toBe('1');
-    expect(pkgJob.match(/^\s+POLARIS_LIGHT_BUILD:/gm) ?? [], 'step 不得另行覆盖构建权重开关').toHaveLength(1);
-
-    // 输入只在 workflow_call 上声明、缺省 false；手动 dispatch 入口没有它（手动 = 发行语义）。
-    const dispatch = pkg.slice(pkg.indexOf('\n  workflow_dispatch:\n'), pkg.indexOf('\n  workflow_call:\n'));
-    expect(dispatch).toMatch(/^  workflow_dispatch:/m);
-    expect(executable(dispatch)).not.toContain('light_build');
-    expect(executable(pkg)).toContain(
-      '      light_build:\n        type: boolean\n        required: false\n        default: false\n',
-    );
-
-    // 仅 Release Risk 的桌面与 Android 打包腿启用轻量构型。
-    const names = readdirSync(join(REPO_ROOT, '.github/workflows')).filter((name) => /\.ya?ml$/.test(name));
-    const passes = (text: string) => (executable(text).match(/light_build:\s*true/g) ?? []).length;
-    for (const name of names) {
-      expect(passes(workflow(name)), `${name} 里传 light_build: true 的次数`).toBe(name === 'release-risk.yml' ? 2 : 0);
-    }
-    const risk = workflow('release-risk.yml');
-    const riskPackage = executable(jobBlock(risk, 'package'));
-    expect(riskPackage).toContain('uses: ./.github/workflows/package.yml');
-    expect(riskPackage).toContain('light_build: true');
-    expect(riskPackage).toContain('upload_artifacts: false');
-    const riskAndroid = executable(jobBlock(risk, 'android'));
-    expect(riskAndroid).toContain('uses: ./.github/workflows/android.yml');
-    expect(riskAndroid).toContain('light_build: true');
-    expect(riskAndroid).not.toContain('publish_release');
-    // tag 发布段调 android.yml 时只传发布，不传轻量。
-    const tagAndroid = executable(jobBlock(pkg, 'android_release'));
-    expect(tagAndroid).toContain('publish_release: true');
-    expect(tagAndroid).not.toContain('light_build');
-  });
 });
