@@ -102,10 +102,6 @@ jobs:
           fi
 
           jq . "$result"
-          # 未登记的范围不能通过发布风险检查。先补登记，不启动打包验证。
-          unregistered="$(jq -c '.unregisteredScopes' "$result")"
-          [ "$unregistered" = '[]' ] || {
-            echo "::error::未登记的影响面 scope：$unregistered"; exit 1; }
           {
             echo "kernel=$(jq -r '.kernel' "$result")"
             echo "platforms=$(jq -c '.platforms' "$result")"

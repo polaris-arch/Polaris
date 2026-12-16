@@ -110,10 +110,11 @@ esac
         expect(known.result.stdout).not.toContain('无法取得可靠 diff');
 
         const unknown = run({ ...event, CHANGED_PATH: 'crates/unregistered-contract/src/lib.rs' });
-        expect(unknown.result.status).toBe(1);
-        expect(unknown.result.stdout).toContain('::error::未登记的影响面 scope：');
-        expect(unknown.result.stdout).toContain('crates/unregistered-contract/');
-        expect(unknown.outputs).toBe('');
+        expect(unknown.result.status, unknown.result.stderr).toBe(0);
+        expect(unknown.result.stderr).toContain('未登记的影响面 scope：crates/unregistered-contract/');
+        expect(unknown.outputs).toContain('kernel=true');
+        expect(unknown.outputs).toContain('platforms=["linux","windows","macos-arm64","macos-x64"]');
+        expect(unknown.outputs).toContain('android=true');
       }
 
       const movedHead = run({ DISPATCH_SHA: 'stale-head' });
