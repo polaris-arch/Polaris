@@ -1098,17 +1098,21 @@ fn owned_restore_target(
             .as_mut()
             .expect("validated gsettings")
             .raw_values_mut();
-        let mut edited = false;
         // HTTP、HTTPS、SOCKS 各自的主机和端口一起保留。
-        for endpoint in [0..3, 3..5, 5..7] {
-            if !endpoint
-                .clone()
-                .all(|key| now[key] == ours[key] || (partial && now[key] == *dest[key]))
-            {
-                edited = true;
+        let endpoints = [0..3, 3..5, 5..7];
+        let edited = endpoints.clone().map(|mut endpoint| {
+            endpoint.any(|key| now[key] != ours[key] && !(partial && now[key] == *dest[key]))
+        });
+        let any_edited = edited.contains(&true);
+        // 为用户的新地址保留 manual 时，原先没在用的旧地址不能随之生效。
+        let clear_idle = any_edited && now[8] == "'manual'" && *dest[8] != "'manual'";
+        for (endpoint, edited) in endpoints.into_iter().zip(edited) {
+            if edited {
                 for key in endpoint {
                     *dest[key] = now[key].to_owned();
                 }
+            } else if clear_idle {
+                *dest[endpoint.start] = "''".into();
             }
         }
         let [.., ignore_hosts, mode] = &mut dest;
@@ -1116,7 +1120,7 @@ fn owned_restore_target(
             **ignore_hosts = now[7].to_owned();
         }
         // 同 Windows：换成自己的地址并在用时，模式随之保留。
-        if edited || now[8] != ours[8] {
+        if any_edited || now[8] != ours[8] {
             **mode = now[8].to_owned();
         }
         return Ok(Some(target));

@@ -616,8 +616,9 @@ fn linux_restore_judges_each_value_across_port_change() {
         mode: "'none'".into(),
         ..original.clone()
     };
-    // 用户换上自己的代理并在用，不能因为原先没开代理就替他关掉。
+    // 用户换上自己的代理并在用，不能替他关掉，也不能让他早已停用的 HTTP 代理随之生效。
     let readdressed = LinuxGSettingsSnapshot {
+        http_host: "''".into(),
         https_host: "'user.proxy'".into(),
         https_port: "8888".into(),
         ..original.clone()
