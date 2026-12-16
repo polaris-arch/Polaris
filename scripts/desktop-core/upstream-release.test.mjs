@@ -14,7 +14,7 @@ import { digest, desktopSourceGoVersion } from './source-graph.mjs';
 import { consumeRelease, verifyPackagedRelease, RELEASE_TARGETS, validateReleaseContract, releasePayloadMembers, publicBytes, verifyReleaseCore, releaseInstallationContract, UPSTREAM_INSTALLATION_DOMAIN } from './release-consumer.mjs';
 import { selectedCoreManifest } from '../lib/core-identity.mjs';
 import { upstreamMetadata, upstreamPayloadPins, contractPublicAssets } from './upstream-release.mjs';
-import { desktopSourcePolicy, libboxTags, readReleaseIndex } from './import-release.mjs';
+import { desktopSourcePolicy, libboxTags, readReleaseIndex, renderNotice } from './import-release.mjs';
 
 test('desktop import records only the declared neighbor capability of its Core source', () => {
   const old = { goVersion: '1.27.4' };
@@ -33,6 +33,16 @@ test('mobile import reads every libbox tag group in source order and refuses non
   assert.deepEqual(libboxTags(source, 'sharedTags'), ['with_a', 'with_b', 'with_d']);
   assert.throws(() => libboxTags(source, 'notMemcTags'), /notMemcTags missing/);
   assert.throws(() => libboxTags('\tsharedTags = append(sharedTags, extra...)\n', 'sharedTags'), SyntaxError);
+});
+test('NOTICE links the upstream baseline of formal, revision and development Core versions', () => {
+  const notice = readFileSync(new URL('../../NOTICE', import.meta.url), 'utf8');
+  for (const [version, baseline] of [['1.15.0-polaris-beta.1', '1.15.0-beta.1'],
+    ['1.15.0-polaris-beta.1.dev.1', '1.15.0-beta.1'], ['1.15.0-polaris-alpha.16.18', '1.15.0-alpha.16']]) {
+    const links = renderNotice(notice, fixture(version).contract, { version }, hash).split('\n')
+      .filter((line) => line.includes('上游基线源码'));
+    assert.equal(links.length, 2);
+    assert(links.every((line) => line.endsWith(`/SagerNet/sing-box/tree/v${baseline}`)));
+  }
 });
 // Frozen G4 source coordinates, with synthetic payloads only. These tests do
 // not assert that a release exists or that any native artifact has passed.

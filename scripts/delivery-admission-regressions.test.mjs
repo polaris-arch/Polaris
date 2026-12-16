@@ -1156,8 +1156,8 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
   Object.assign(upgraded, { goVersion: '1.99.1', gomobileVersion: 'v0.9.9', gobindVersion: 'v0.9.9' });
   for (const platform of [upgraded.android, upgraded.apple]) platform.tags.push('with_added');
   assert.equal(validateMobileSource(upgraded), upgraded);
-  for (const channel of ['alpha', 'beta', 'rc']) {
-    const candidate = structuredClone(value), version = `1.15.0-polaris-${channel}.1.1`;
+  for (const suffix of ['alpha.1.1', 'beta.1', 'beta.1.dev.1', 'rc.1']) {
+    const candidate = structuredClone(value), version = `1.15.0-polaris-${suffix}`;
     for (const platform of [candidate.android, candidate.apple]) {
       platform.outputName = platform.outputName.replace(value.version, version);
     }

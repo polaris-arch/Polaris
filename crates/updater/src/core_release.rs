@@ -38,7 +38,8 @@ fn desktop_release_identity_from_contract(
 }
 
 // Match scripts/lib/polaris-version.json; shared fixture tests enforce parity.
-// One optional Polaris revision retains the full upstream prerelease baseline.
+// An optional Polaris revision (`.M`) or development build (`.dev.X`) follows the
+// upstream prerelease baseline.
 // Version syntax alone is never enough to admit an identity.
 fn upstream_release_version(version: &str) -> bool {
     fn digits(value: &str) -> bool {
@@ -53,12 +54,15 @@ fn upstream_release_version(version: &str) -> bool {
     let Some((channel, number)) = suffix.split_once('.') else {
         return false;
     };
-    let revisions: Vec<_> = number.split('.').collect();
+    let (baseline, revision) = match number.split_once('.') {
+        Some((baseline, rest)) => (baseline, Some(rest.strip_prefix("dev.").unwrap_or(rest))),
+        None => (number, None),
+    };
     numbers.len() == 3
         && numbers.iter().all(|number| digits(number))
         && matches!(channel, "alpha" | "beta" | "rc")
-        && (1..=2).contains(&revisions.len())
-        && revisions.iter().all(|revision| digits(revision))
+        && digits(baseline)
+        && revision.is_none_or(digits)
 }
 
 #[cfg(test)]

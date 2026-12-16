@@ -46,8 +46,9 @@ export function libboxTags(source, name) {
 export const releaseSelection = (contractSha256) => ({
   schema: 'polaris-app-release-selection-v1', contractPath: CONTRACT_PATH, contractSha256 });
 
-// 1.15.0-polaris-alpha.12.22 -> 1.15.0-alpha.12 (the SagerNet baseline tag).
-const upstream = (version) => version.replace(/-polaris-([a-z]+\.[0-9]+)(?:\.[0-9]+)?$/, '-$1');
+// 1.15.0-polaris-alpha.12.22 -> 1.15.0-alpha.12, 1.15.0-polaris-beta.1.dev.1 -> 1.15.0-beta.1
+// (the SagerNet baseline tag).
+const upstream = (version) => version.replace(/-polaris-([a-z]+\.[0-9]+)(?:\.(?:dev\.)?[0-9]+)?$/, '-$1');
 
 function components(desktop, mobile, contractSha256) {
   const repo = `https://github.com/${desktop.repository}`;
