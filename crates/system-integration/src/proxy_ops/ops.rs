@@ -987,10 +987,13 @@ impl<R: CommandRunner> SystemProxyOps for SystemProxyOpsImpl<R> {
 
     fn requires_original_snapshot(&self) -> bool {
         #[cfg(target_os = "macos")]
-        if self.uses_native_macos() {
-            return true;
+        {
+            self.uses_native_macos()
         }
-        false
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
     }
 
     fn list_network_services(&self) -> Result<Vec<String>, SystemIntegrationError> {
