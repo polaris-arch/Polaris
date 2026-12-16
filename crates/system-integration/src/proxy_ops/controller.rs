@@ -302,14 +302,50 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
     }
 
     /// 启用系统代理（接管）。exact-capable 平台使用 V2 marker + whole-marker CAS；没有
-    /// exact capability 的部署继续走 legacy 命令路径，但只允许从 Missing marker 开始。
+    /// exact capability 的部署走 legacy 命令路径。自己留下的可读记录先结清，读不懂的才拒绝。
     pub fn enable(&mut self, req: &ProxyEnableRequest) -> Result<(), SystemIntegrationError> {
-        let marker = self.marker.read_checked();
-        if self.ops.exact_transaction_available()? {
+        let exact = self.ops.exact_transaction_available()?;
+        let marker = self.settle_previous_takeover(exact)?;
+        if exact {
             self.enable_exact(req, marker, None)
         } else {
             self.enable_legacy(req, marker)
         }
+    }
+
+    /// 现状仍完全等于上次写入时由 [`Self::enable_exact`] 原地替换；其余先按停止时的规则恢复。
+    fn settle_previous_takeover(
+        &mut self,
+        exact: bool,
+    ) -> Result<ProxyMarkerRead, SystemIntegrationError> {
+        let marker = self.marker.read_checked();
+        let previous = match &marker {
+            ProxyMarkerRead::Legacy(previous) | ProxyMarkerRead::CurrentValidated(previous) => {
+                previous
+            }
+            _ => return Ok(marker),
+        };
+        if exact {
+            let current = self.ops.capture_transaction_snapshot()?;
+            // Linux 的恢复遇到部分改动会放弃整份记录，接着接管会把 Polaris 的旧地址存成原值，
+            // 仍由 enable_exact 拒绝。
+            if current.linux_gsettings.is_some() {
+                return Ok(marker);
+            }
+            if let (ProxyMarkerPhase::Owned, Some(base), Some(applied)) = (
+                previous.phase,
+                &previous.exact_apply_base,
+                &previous.exact_applied,
+            ) {
+                if self.ops.snapshot_relation(base, applied, &current)
+                    == ProxySnapshotRelation::Exact
+                {
+                    return Ok(marker);
+                }
+            }
+        }
+        self.reconcile_marker(&mut false)?;
+        Ok(self.marker.read_checked())
     }
 
     fn enable_exact(

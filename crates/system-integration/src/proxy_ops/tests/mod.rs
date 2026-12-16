@@ -684,7 +684,7 @@ fn exact_replacement_stale_cas_does_not_overwrite_concurrent_marker_or_apply() {
 }
 
 #[test]
-fn no_exact_capability_uses_legacy_path_and_never_overwrites_existing_marker() {
+fn no_exact_capability_restores_its_marker_before_taking_over_again() {
     let ops = MockOps::default();
     let mut controller = SystemProxyController::new(ops, mem_marker());
     controller.enable(&req()).unwrap();
@@ -695,23 +695,22 @@ fn no_exact_capability_uses_legacy_path_and_never_overwrites_existing_marker() {
     assert!(controller.ops.calls.borrow().contains(&"set"));
     assert!(!controller.ops.calls.borrow().contains(&"apply_transaction"));
 
-    let before = controller.marker.read_checked();
-    assert!(controller.enable(&req()).is_err());
-    assert_eq!(controller.marker.read_checked(), before);
+    let mut changed = req();
+    changed.http_port = 9090;
+    controller.enable(&changed).unwrap();
     assert_eq!(
-        controller
-            .ops
-            .calls
-            .borrow()
-            .iter()
-            .filter(|call| **call == "set")
-            .count(),
-        1
+        controller.ops.status.borrow().http_proxy.as_deref(),
+        Some("127.0.0.1:9090")
+    );
+    controller.disable().unwrap();
+    assert_eq!(
+        *controller.ops.status.borrow(),
+        SystemProxyStatus::default()
     );
 }
 
 #[test]
-fn exact_capability_rejects_legacy_marker_without_capture_or_os_write() {
+fn linux_exact_capability_rejects_legacy_marker_without_os_write() {
     let fs = crate::proxy::proxy_tests_helpers::MemFs::new();
     let fixture_writer = ProxyMarker::new(fs.clone(), "/marker.json");
     write_legacy_marker(&fixture_writer, "mutation-lock-existing:7000", None);
@@ -728,11 +727,6 @@ fn exact_capability_rejects_legacy_marker_without_capture_or_os_write() {
     assert!(controller.enable(&req()).is_err());
 
     assert_eq!(controller.marker.read_checked(), before);
-    assert!(!controller
-        .ops
-        .calls
-        .borrow()
-        .contains(&"capture_transaction"));
     assert!(!controller.ops.calls.borrow().contains(&"apply_transaction"));
 }
 
@@ -2864,7 +2858,7 @@ fn windows_restore_judges_each_value_across_retry_and_port_change() {
             live.proxy_override = edited.clone();
         }),
     ] {
-        for (retry, reenable) in [(false, false), (true, false)] {
+        for (retry, reenable) in [(false, false), (true, false), (false, true), (true, true)] {
             let writer = Arc::new(ExactWindowsWriter::new(original.clone()));
             let ops = ops_for(Platform::Win, MockRunner::default())
                 .with_windows_registry_writer(writer.clone(), true);
