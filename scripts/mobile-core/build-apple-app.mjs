@@ -9,10 +9,10 @@ import { canonical, decode, load, require as demand, ROOT } from './fork-input.m
 import { filePin, parsePlist, readReceipt, receiptDigest } from './component-admission.mjs';
 import { appleLink, inspectAppleCarrier, materializeAppleResources, TAILNET_POLICY } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite } from './native-runner.mjs';
-import { resolveAppleDeveloper, writeJson } from './producer.mjs';
+import { resolveAppleDeveloper } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
 import { verifyImport, writeArchiveZip } from './apple-handoff.mjs';
-import { observeTLS } from './apple-admission.mjs';
+import { observeTLS, writeReceipt } from './apple-admission.mjs';
 
 const SCRIPT_ROOT = join(ROOT, 'scripts/mobile-core');
 const TOOLS = ['source', 'go', 'gomobile', 'gobind'];
@@ -239,7 +239,7 @@ async function main() {
     final.fingerprint = receiptDigest(final);
     const output = join(root, 'app-carrier.json');
     demand(!lstatSync(output, { throwIfNoEntry: false }), 'final carrier receipt already frozen');
-    writeJson(output, final);
+    writeReceipt(output, final);
     console.log('Actual App/PacketTunnel carrier/source predicate completed; device/signature trust remains separate');
   };
   await lease(root, cache, componentCache === cache ? build

@@ -7,9 +7,10 @@ import {
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { equal as same, filePin, localReplacementAliases, readReceipt, receiptDigest, receiptPolicy, treeInventory } from './component-admission.mjs';
+import { writeReceipt } from './apple-admission.mjs';
 import { load, require, ROOT, toolEnvironment, verifySource } from './fork-input.mjs';
 import { appleResourceInputs, appleResources, verifyOriginal } from './mobile-consumption.mjs';
-import { appleNativeEnvironment, createNativeRunner, privateDir, producerCode, toolFacts, writeJson } from './producer.mjs';
+import { appleNativeEnvironment, createNativeRunner, privateDir, producerCode, toolFacts } from './producer.mjs';
 
 const MAX_FILES = 65_536, MAX_BYTES = 4 * 1024 ** 3;
 const SCOPES = receiptPolicy.appleScopes;
@@ -269,7 +270,7 @@ export async function freeze(root, runner = createNativeRunner()) {
     manifest.fingerprint = receiptDigest(manifest);
     await validateManifest(manifest, root, ROOT, runner);
     const manifestPath = join(root, 'component-handoff.json'), archive = join(root, 'component-handoff.zip');
-    writeJson(manifestPath, manifest);
+    writeReceipt(manifestPath, manifest);
     const view = mkdtempSync(join(work, 'view-'));
     try {
       symlinkSync(root, join(view, 'root'), 'dir');
@@ -282,7 +283,7 @@ export async function freeze(root, runner = createNativeRunner()) {
     const transport = { schema: 'polaris-apple-handoff-transport-v1', context: await context(runner),
       archive: transportPin(archive), manifest: filePin(manifestPath) };
     transport.fingerprint = receiptDigest(transport);
-    writeJson(join(root, 'component-transport.json'), transport);
+    writeReceipt(join(root, 'component-transport.json'), transport);
   });
 }
 
@@ -326,7 +327,7 @@ export async function carrierSummary(root, slot, runner = createNativeRunner()) 
     'original Rust receipt changed');
   const summary = join(privateDir(join(root, 'summaries')), slot);
   mkdirSync(summary, { mode: 0o700 });
-  writeJson(join(summary, 'carrier-' + slot + '.json'), row);
+  writeReceipt(join(summary, 'carrier-' + slot + '.json'), row);
   for (const [path, name] of [[receiptPath, 'summary-app-carrier.json'], [rustPath, 'summary-rust-receipt.json']]) {
     const expected = filePin(path), output = join(summary, name);
     copyFileSync(path, output, constants.COPYFILE_EXCL);

@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { exactJSONInteger } from './native-capacity.mjs';
-import { decode, receiptPolicy } from './source-admission.mjs';
+import { decode } from './source-admission.mjs';
 
 export const RESERVATION_FD = 'POLARIS_BUILD_RESERVATION_FD';
 const SCHEMA = 'polaris-mobile-filesystem-reservation-v1';
@@ -140,8 +140,7 @@ function readRow(fd) {
   const row = decode(raw, ROW_BYTES);
   requireNative(row?.schema === SCHEMA && typeof row.slot === 'string' &&
     /^[a-f0-9]{64}\.reservation$/.test(row.slot) && typeof row.work === 'string' && isAbsolute(row.work) &&
-    (Number.isSafeInteger(row.filesystem) || typeof row.filesystem === 'bigint') &&
-    (Number.isSafeInteger(row.reserveBytes) || typeof row.reserveBytes === 'bigint') && row.reserveBytes > 0 &&
+    Number.isSafeInteger(row.filesystem) && Number.isSafeInteger(row.reserveBytes) && row.reserveBytes > 0 &&
     Array.isArray(row.groups) && row.groups.length <= 32 &&
     row.groups.every(group => Number.isSafeInteger(group) && group > 0), 'reservation record identity differs');
   return row;

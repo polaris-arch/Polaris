@@ -92,253 +92,18 @@ export function validateMobileSource(value) {
   return value;
 }
 
-export class ReceiptFloat {
-  constructor(value) {
-    demand(Number.isFinite(value), 'nonfinite receipt JSON');
-    this.value = value;
-  }
+const sortKeys = (_, item) => object(item)
+  ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item;
+
+export const canonical = value => Buffer.from(JSON.stringify(value, sortKeys));
+
+export function decode(raw, maximum) {
+  demand(raw.length <= maximum, 'JSON input exceeds its byte budget');
+  return JSON.parse(utf8.decode(raw));
 }
 
-export function receiptLimit(value) {
-  demand(object(value) && !(value instanceof ReceiptFloat), 'receipt must be an object');
-  if (value.schema === 'polaris-mobile-component-v1' && value.platform === 'apple') return limits.appleComponentBytes;
-  if (value.schema === 'polaris-mobile-apple-link-input-v1') return limits.appleLinkBytes;
-  return limits.controlBytes;
-}
-
-function floatText(n) {
-  if (Object.is(n, -0)) return '-0.0';
-  if (n === 0) return '0.0';
-  const [coefficient, power = '0'] = Math.abs(n).toString().split('e');
-  const decimal = coefficient.indexOf('.');
-  const digits = coefficient.replace('.', '');
-  const leading = digits.search(/[1-9]/);
-  const exponent = Number(power) + (decimal < 0 ? coefficient.length : decimal) - leading - 1;
-  const significant = digits.slice(leading).replace(/0+$/, '');
-  const sign = n < 0 ? '-' : '';
-  if (exponent < -4 || exponent >= 16) {
-    return sign + significant[0] + (significant.length > 1 ? '.' + significant.slice(1) : '') +
-      'e' + (exponent < 0 ? '-' : '+') + String(Math.abs(exponent)).padStart(2, '0');
-  }
-  const point = exponent + 1;
-  if (point <= 0) return sign + '0.' + '0'.repeat(-point) + significant;
-  if (point >= significant.length) return sign + significant.padEnd(point, '0') + '.0';
-  return sign + significant.slice(0, point) + '.' + significant.slice(point);
-}
-
-export function codepointOrder(left, right) {
-  for (let at = 0; at < Math.min(left.length, right.length);) {
-    const a = left.codePointAt(at), b = right.codePointAt(at);
-    if (a !== b) return a - b;
-    at += a > 0xffff ? 2 : 1;
-  }
-  return left.length - right.length;
-}
-
-export function* canonicalChunks(value, { maximum, pretty = false, ascii = pretty } = {}) {
-  let nodes = 0, stringChars = 0, bytes = 0, buffer = '';
-  const active = new Set();
-  function* encode(entry, depth, isKey = false) {
-    if (maximum !== undefined) {
-      demand(++nodes <= limits.nodes && depth <= limits.depth, 'receipt JSON node/depth budget');
-    }
-    if (entry instanceof ReceiptFloat) {
-      yield floatText(entry.value);
-    } else if (typeof entry === 'string') {
-      if (maximum !== undefined) {
-        const length = characters(entry);
-        stringChars += length;
-        demand(length <= (isKey ? limits.keyChars : limits.stringChars) && stringChars <= maximum,
-          'receipt JSON string budget');
-      }
-      demand(ascii || entry.isWellFormed(), 'invalid Unicode in receipt JSON');
-      const quoted = JSON.stringify(entry);
-      yield ascii ? quoted.replace(/[\u007f-\uffff]/g,
-        char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')) : quoted;
-    } else if (Array.isArray(entry) || object(entry)) {
-      demand(!active.has(entry), 'cyclic receipt JSON');
-      active.add(entry);
-      const array = Array.isArray(entry);
-      const keys = array ? entry.keys() : Object.keys(entry).sort(codepointOrder);
-      yield array ? '[' : '{';
-      let first = true;
-      for (const key of keys) {
-        if (!first) yield ',';
-        if (pretty) yield '\n' + ' '.repeat(2 * (depth + 1));
-        if (!array) {
-          yield* encode(key, depth + 1, true);
-          yield pretty ? ': ' : ':';
-        }
-        yield* encode(entry[key], depth + 1);
-        first = false;
-      }
-      if (pretty && !first) yield '\n' + ' '.repeat(2 * depth);
-      yield array ? ']' : '}';
-      active.delete(entry);
-    } else if (typeof entry === 'bigint') {
-      const magnitude = entry < 0n ? -entry : entry;
-      demand(maximum === undefined || magnitude < (1n << BigInt(limits.integerBits)),
-        'receipt JSON integer budget');
-      yield entry.toString();
-    } else if (entry === null || typeof entry === 'boolean' || Number.isSafeInteger(entry)) {
-      yield JSON.stringify(entry);
-    } else {
-      demand(typeof entry === 'number' && Number.isFinite(entry), 'unsupported receipt JSON value');
-      yield floatText(entry);
-    }
-  }
-  function* document() {
-    yield* encode(value, 0);
-    if (pretty) yield '\n';
-  }
-  for (const token of document()) {
-    if (maximum !== undefined) {
-      bytes += Buffer.byteLength(token);
-      demand(bytes <= maximum, 'receipt JSON byte budget');
-    }
-    buffer += token;
-    if (buffer.length >= 64 * 1024) {
-      yield Buffer.from(buffer);
-      buffer = '';
-    }
-  }
-  if (buffer) yield Buffer.from(buffer);
-}
-
-export function canonical(value, options) {
-  return Buffer.concat([...canonicalChunks(value, options)]);
-}
-
-function lexicalBudget(raw) {
-  let quoted = false, escaped = false, depth = 0, tokens = 0, stringBytes = 0;
-  for (const byte of raw) {
-    if (quoted) {
-      demand(++stringBytes <= 6 * limits.stringChars + 2, 'receipt JSON encoded string budget');
-      if (escaped) escaped = false;
-      else if (byte === 92) escaped = true;
-      else if (byte === 34) quoted = false;
-    } else if (byte === 34) {
-      quoted = true;
-      stringBytes = 0;
-      tokens++;
-    } else if (byte === 123 || byte === 91) {
-      demand(++depth <= limits.depth, 'receipt JSON depth budget');
-      tokens++;
-    } else if (byte === 125 || byte === 93) depth--;
-    else if (byte === 44 || byte === 58) tokens++;
-    demand(tokens <= 3 * limits.nodes, 'receipt JSON lexical node budget');
-  }
-}
-
-function text(raw) {
-  // Python's byte decoder also admits UTF-16/32 receipts, with or without BOM.
-  const utf32be = raw[0] === 0 && raw[1] === 0 && (raw[2] === 0 || (raw[2] === 0xfe && raw[3] === 0xff));
-  const utf32le = raw[2] === 0 && raw[3] === 0 && (raw[1] === 0 || (raw[0] === 0xff && raw[1] === 0xfe));
-  if (utf32be || utf32le) {
-    demand(raw.length % 4 === 0, 'invalid UTF-32 receipt JSON');
-    const decode = utf32be ? raw.readUInt32BE.bind(raw) : raw.readUInt32LE.bind(raw);
-    const chunks = [];
-    for (let at = decode(0) === 0xfeff ? 4 : 0; at < raw.length;) {
-      const end = Math.min(at + 4096 * 4, raw.length), points = [];
-      for (; at < end; at += 4) points.push(decode(at));
-      chunks.push(String.fromCodePoint(...points));
-    }
-    return chunks.join('');
-  }
-  if ((raw[0] === 0xff && raw[1] === 0xfe) || (raw.length >= 2 && raw[0] !== 0 && raw[1] === 0)) {
-    return new TextDecoder('utf-16le', { fatal: true }).decode(raw);
-  }
-  if ((raw[0] === 0xfe && raw[1] === 0xff) || (raw.length >= 2 && raw[0] === 0 && raw[1] !== 0)) {
-    return new TextDecoder('utf-16be', { fatal: true }).decode(raw);
-  }
-  return utf8.decode(raw);
-}
-
-export const characters = value => value.length === 0 ? 0 : value.length - (value.match(/[\ud800-\udbff][\udc00-\udfff]/g)?.length ?? 0);
-
-// State is local to the original receipt. Object keys are compared after
-// unescaping, and numeric types survive parsing for CPython fingerprint parity.
-function decodeJSON(raw, maximum, receiptLimit) {
-  demand(raw.length <= maximum, receiptLimit ? 'original receipt exceeds its byte budget' : 'mobile input contract is too large');
-  if (receiptLimit) lexicalBudget(raw);
-  const source = text(raw), whitespace = /[ \t\r\n]*/y;
-  const scalar = /(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/y;
-  let at = 0, nodes = 0, stringChars = 0;
-  const skip = () => { whitespace.lastIndex = at; whitespace.exec(source); at = whitespace.lastIndex; };
-  const count = depth => demand(++nodes <= limits.nodes && depth <= limits.depth, 'receipt JSON node/depth budget');
-  const fails = () => { throw new Error('invalid receipt JSON'); };
-  function string(isKey = false) {
-    const start = at++;
-    for (; at < source.length; at++) {
-      if (source[at] === '\\') at++;
-      else if (source[at] === '"') {
-        const value = JSON.parse(source.slice(start, ++at));
-        // Source declarations also passed through Python's canonical UTF-8 encoder.
-        if (!receiptLimit) demand(value.isWellFormed(), 'invalid Unicode in mobile source declaration');
-        const length = characters(value);
-        stringChars += length;
-        demand(length <= (isKey ? limits.keyChars : limits.stringChars) && stringChars <= maximum, 'receipt JSON string budget');
-        return value;
-      }
-    }
-    return fails();
-  }
-  function value(depth) {
-    skip();
-    count(depth);
-    if (source[at] === '"') return string();
-    if (source[at] === '{' || source[at] === '[') {
-      const isObject = source[at++] === '{', end = isObject ? '}' : ']';
-      const properties = isObject ? Object.create(null) : [];
-      skip();
-      if (source[at] === end) { at++; return properties; }
-      while (at < source.length) {
-        if (isObject) {
-          if (source[at] !== '"') return fails();
-          count(depth + 1);
-          const key = string(true);
-          demand(!Object.hasOwn(properties, key), 'duplicate mobile contract key');
-          skip();
-          if (source[at++] !== ':') return fails();
-          properties[key] = value(depth + 1);
-        } else properties.push(value(depth + 1));
-        skip();
-        if (source[at] === end) { at++; return properties; }
-        if (source[at++] !== ',') return fails();
-        skip();
-      }
-      return fails();
-    }
-    scalar.lastIndex = at;
-    const token = scalar.exec(source)?.[0];
-    if (!token) return fails();
-    at = scalar.lastIndex;
-    if (token === 'null' || token === 'true' || token === 'false') return JSON.parse(token);
-    if (/[.eE]/.test(token)) return new ReceiptFloat(Number(token));
-    demand(token.length <= Math.ceil(limits.integerBits * Math.log10(2)) + 1, 'receipt JSON integer budget');
-    const integer = BigInt(token);
-    demand((integer < 0 ? -integer : integer).toString(2).length <= limits.integerBits, 'receipt JSON integer budget');
-    const small = Number(integer);
-    return Number.isSafeInteger(small) ? small : integer;
-  }
-  const result = value(0);
-  skip();
-  if (at !== source.length) return fails();
-  if (receiptLimit) demand(raw.length <= receiptLimit(result) && stringChars <= receiptLimit(result), 'original receipt exceeds its schema budget');
-  return result;
-}
-
-export function decode(raw, maximum, receiptLimit) {
-  return decodeJSON(raw, maximum, receiptLimit);
-}
-
-function withPinnedDescriptor(path, maximum, observation, { allowEmpty = false } = {}, inspect) {
+function withPinnedDescriptor(path, maximum, { allowEmpty = false } = {}, inspect) {
   const before = lstatSync(path, { ...statOptions, throwIfNoEntry: false });
-  if (observation) console.error(JSON.stringify({
-    schema: 'polaris-receipt-size-observation-v1', phase: 'read', path,
-    bytes: Number(before?.size ?? 0n), symlink: before?.isSymbolicLink() ?? false, maximumReadBytes: maximum,
-    scope: 'actual lstat size; not receipt or carrier acceptance',
-  }));
   demand(before?.isFile() && (allowEmpty || before.size > 0n) && before.size <= BigInt(maximum), 'bounded regular original receipt or artifact required');
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
@@ -350,20 +115,8 @@ function withPinnedDescriptor(path, maximum, observation, { allowEmpty = false }
   } finally { closeSync(fd); }
 }
 
-function readPinnedBytes(path, maximum, observation, options) {
-  return withPinnedDescriptor(path, maximum, observation, options, (fd, size) => {
-    const bytes = Buffer.allocUnsafe(size);
-    for (let at = 0; at < bytes.length;) {
-      const length = readSync(fd, bytes, at, bytes.length - at, at);
-      demand(length > 0, 'original file changed during bounded read');
-      at += length;
-    }
-    return bytes;
-  });
-}
-
 export function pinnedDigest(path, maximum, options) {
-  return withPinnedDescriptor(path, maximum, false, options, (fd, size) => {
+  return withPinnedDescriptor(path, maximum, options, (fd, size) => {
     const hash = createHash('sha256'), block = Buffer.allocUnsafe(Math.min(size, 1024 ** 2));
     for (let at = 0; at < size;) {
       const length = readSync(fd, block, 0, Math.min(size - at, block.length), at);
@@ -375,23 +128,20 @@ export function pinnedDigest(path, maximum, options) {
   });
 }
 
-export function pinned(path, maximum, observation = false, options) {
-  const bytes = readPinnedBytes(path, maximum, observation, options);
+export function pinned(path, maximum, options) {
+  const bytes = withPinnedDescriptor(path, maximum, options, (fd, size) => {
+    const raw = Buffer.allocUnsafe(size);
+    for (let at = 0; at < raw.length;) {
+      const length = readSync(fd, raw, at, raw.length - at, at);
+      demand(length > 0, 'original file changed during bounded read');
+      at += length;
+    }
+    return raw;
+  });
   return { bytes, pin: { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } };
 }
 
-function sourceDeclaration(value, key) {
-  if (value instanceof ReceiptFloat) return key === 'sourceOverlay' ? undefined : value.value;
-  if (Array.isArray(value)) return value.map(item => sourceDeclaration(item));
-  if (object(value)) return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, sourceDeclaration(item, name)]));
-  return value;
-}
-
-export function validateSourceBytes(raw) {
-  const source = decode(raw, sourceContractBytes);
-  validateMobileSource(sourceDeclaration(source));
-  return source;
-}
+export const validateSourceBytes = raw => validateMobileSource(decode(raw, sourceContractBytes));
 
 export function readMobileSource() {
   const path = fileURLToPath(new URL('source-contract.json', import.meta.url));
@@ -633,7 +383,7 @@ function declareNativeGraph(graph, module, vendors) {
 }
 
 export function checkMobileBuildInfo({ source: declaration, graph, target, expectedId, actualId, raw }) {
-  const source = validateMobileSource(sourceDeclaration(declaration));
+  const source = validateMobileSource(declaration);
   const { osName, arch, mode, simulator } = target;
   const android = osName === 'android';
   demand(android
@@ -777,7 +527,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       const [, path, size, digest] = args;
       const { bytes, pin } = pinned(path, limits.controlBytes);
       demand(pin.bytes === Number(size) && pin.sha256 === digest, 'native BuildInfo evidence pin differs');
-      const evidence = decode(bytes, limits.controlBytes, () => limits.controlBytes);
+      const evidence = decode(bytes, limits.controlBytes);
       console.log(JSON.stringify(nativeBuildInfoReport(evidence)));
     } else {
       // The producer sends its full declaration once and reuses these plans.

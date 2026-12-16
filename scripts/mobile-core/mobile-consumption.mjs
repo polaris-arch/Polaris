@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { APPLE, ROOT, appleVersionRaw, demand, equal, filePin, inspectAar, inspectFramework, inspectionStage,
   openComponentZip, parsePlist, readPinned, readReceipt, receiptDigest, receiptPolicy, verifyNativeInputs,
   within, AppleBuildInfoBatch } from './component-admission.mjs';
+import { writeReceipt } from './apple-admission.mjs';
 import { decode, readMobileSource } from './source-admission.mjs';
 
 const sha = raw => createHash('sha256').update(raw).digest('hex');
@@ -96,7 +97,6 @@ export async function materializeAndroid({ component, receiptPath, tools, work, 
     const stagedReceipt = join(ownedWork, 'stage-app-consumption.json');
     const items = [[stage, dest], [stagedReceipt, androidReceipt]];
     const { recover, install } = await import('./transaction.mjs');
-    const { writeJson } = await import('./producer.mjs');
     await recover(items, ownedWork);
     if (existsSync(dest) && existsSync(androidReceipt)) {
       const existing = readReceipt(androidReceipt);
@@ -111,7 +111,7 @@ export async function materializeAndroid({ component, receiptPath, tools, work, 
       producerCandidate: receipt.input.producer.candidate, componentReceiptSha256: filePin(receiptPath).sha256,
       componentFingerprint: receipt.fingerprint, output: receipt.output, AppAccepted: false, devicePassed: false, sourceOverlay: 0 };
     facts.fingerprint = receiptDigest(facts);
-    await writeJson(stagedReceipt, facts);
+    writeReceipt(stagedReceipt, facts);
     await install(items, ownedWork, async () => {
       demand(equal(filePin(dest), receipt.output.artifact) && equal(await appIdentity({ runner, run }), identity),
         'installed input or consumer source changed');
@@ -207,8 +207,7 @@ export async function appleLink({ component, receiptPath, output, work, cache, r
       staticOnly: true, AppAccepted: false, devicePassed: false };
     facts.fingerprint = receiptDigest(facts);
     demand(!lstatSync(output, { throwIfNoEntry: false }), 'fixed link input already exists; do not overwrite a frozen context');
-    const { writeJson } = await import('./producer.mjs');
-    await writeJson(output, facts);
+    writeReceipt(output, facts);
     return facts;
   });
 }
@@ -521,8 +520,7 @@ async function main() {
     });
     result.fingerprint = receiptDigest(result);
     demand(!lstatSync(output, { throwIfNoEntry: false }), 'final carrier receipt already frozen');
-    const { writeJson } = await import('./producer.mjs');
-    await writeJson(output, result);
+    writeReceipt(output, result);
     console.log(JSON.stringify({ fingerprint: result.fingerprint, devicePassed: false, signatureTrustValidated: false }));
     return;
   }

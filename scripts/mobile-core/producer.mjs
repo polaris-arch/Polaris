@@ -1,7 +1,6 @@
 // Build or revalidate exactly one formal mobile component in its owned slots.
 import {
-  closeSync, copyFileSync, fsyncSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync,
-  realpathSync, renameSync, statfsSync, unlinkSync, writeSync,
+  copyFileSync, fstatSync, lstatSync, readFileSync, readlinkSync, realpathSync, statfsSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -13,9 +12,10 @@ import {
 } from './fork-input.mjs';
 import {
   collectNativeInputs, filePin, inspectAar, inspectFramework, readReceipt,
-  receiptChunks, receiptDigest, receiptFieldBytes, receiptLimit, treeInventory, verifyNativeInputs,
+  receiptDigest, treeInventory, verifyNativeInputs,
 } from './component-admission.mjs';
 import { pinned, receiptPolicy } from './source-admission.mjs';
+import { writeReceipt } from './apple-admission.mjs';
 import { appleVersionRaw } from './mobile-consumption.mjs';
 import { createNativeRunner, nativeCapacity, nativeEnvironment, privateDir, progressWrite, withNativeSignals } from './native-runner.mjs';
 import { install, recover } from './transaction.mjs';
@@ -29,43 +29,6 @@ const same = (left, right) => canonical(left).equals(canonical(right));
 const output = value => console.log(JSON.stringify(value));
 const without = (value, field) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== field));
 const command = async (run, argv, options) => (await run(argv, options)).trim();
-
-export function writeJson(path, value) {
-  const maximumBytes = receiptLimit(value);
-  let size = 0;
-  try {
-    for (const chunk of receiptChunks(value, { pretty: true })) size += chunk.length;
-  } catch (error) {
-    console.error(JSON.stringify({ schema: 'polaris-receipt-size-observation-v1', phase: 'bounded-serialization-rejected',
-      path, maximumBytes, error: error.message, scope: 'no full serialized bytes produced or installed' }));
-    throw new Error('receipt rejected before installation: ' + error.message, { cause: error });
-  }
-  console.error(JSON.stringify({ schema: 'polaris-receipt-size-observation-v1', phase: 'serialize-before-install',
-    path, bytes: size, maximumBytes, receiptSchema: value.schema,
-    canonicalValueBytesByTopLevelField: receiptFieldBytes(value), scope: 'actual serialized size; not installation or carrier acceptance' }));
-  const temporary = path + '.tmp';
-  const fd = openSync(temporary, 'wx', 0o600);
-  try {
-    try {
-      let written = 0;
-      for (const chunk of receiptChunks(value, { pretty: true })) {
-        let at = 0;
-        while (at < chunk.length) {
-          const count = writeSync(fd, chunk, at, chunk.length - at);
-          require(count > 0, 'receipt write made no progress');
-          at += count;
-        }
-        written += at;
-      }
-      require(written === size, 'receipt changed during serialization');
-      fsyncSync(fd);
-    } finally { closeSync(fd); }
-    renameSync(temporary, path);
-  } catch (error) {
-    unlinkSync(temporary);
-    throw error;
-  }
-}
 
 export const PRODUCER_FILES = Object.freeze([...receiptPolicy.sourceFiles.producer]);
 export const ANDROID_BUILD_CODE_POLICY = 'polaris-android-build-code-v2';
@@ -420,7 +383,7 @@ export async function execute(args, runner) {
         scope: 'actual component bytes/API/source/tool identity only; final App/carrier/device pending',
       };
       receipt.fingerprint = receiptDigest(receipt);
-      writeJson(stagedReceipt, receipt);
+      writeReceipt(stagedReceipt, receipt);
       await install(pairs, work,
         () => verifyReceipt(component, receipt, value, binding, tools, buildRun, scratch, progress));
     }

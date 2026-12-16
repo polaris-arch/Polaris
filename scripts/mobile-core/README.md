@@ -282,12 +282,8 @@ Equal bytes from distinct source paths/archives/ordinals remain distinct rows.
 Producer and consumer reconstruct the table from original pinned files and
 check exact references and per-target multiplicities. The observed 57b3
 152757078-byte envelope was dominated by repeated origin lists; it is not a
-required capacity. Component/link envelopes return to 64MiB, controls/Android
-remain 16MiB. Fingerprints and pretty serialization stream bounded tokens;
-shape/lexical checks cap depth at 64, nodes at 500000 and strings at 1MiB.
-The producer logs exact new serialized bytes and canonical value bytes per
-top-level field. These are metadata bounds, not a claimed measured process RSS
-or native/carrier acceptance; native archive parsing remains separate.
+required capacity. Receipts are plain JSON capped at 64MiB. That is a metadata
+bound, not native/carrier acceptance; native archive parsing remains separate.
 
 The actual8795 ARM64 simulator App/PacketTunnel adds `LC_CODE_SIGNATURE`.
 The carrier parser bounds its single nonempty MH_EXECUTE payload inside one

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
+import { closeSync, constants, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -8,8 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { basename, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { canonicalChunks, characters, decode, pinned, readBoundedInput, readMobileSource,
-  ReceiptFloat, receiptLimit, receiptPolicy } from './source-admission.mjs';
+import { decode, pinned, readMobileSource, receiptPolicy } from './source-admission.mjs';
 
 const limits = receiptPolicy.receipt;
 const SDKS = new Map([['device-arm64', 'iphoneos'], ['sim-arm64', 'iphonesimulator']]);
@@ -28,46 +27,14 @@ function requireSetting(condition, message) {
   if (!condition) throw new AdmissionError(message);
 }
 
-function serialize(value, maximum, pretty, consume = () => {}) {
-  let bytes = 0;
-  for (const chunk of canonicalChunks(value, { maximum, pretty })) {
-    bytes += chunk.length;
-    consume(chunk);
-  }
-  return bytes;
-}
-
-export function fingerprint(value) {
-  const hash = createHash('sha256');
-  serialize(value, receiptLimit(value), false, chunk => hash.update(chunk));
-  return hash.digest('hex');
-}
-
 export function writeReceipt(path, facts) {
-  const maximum = receiptLimit(facts);
-  let size;
-  try { size = serialize(facts, maximum, true); }
-  catch (error) {
-    console.error(JSON.stringify({ schema: 'polaris-receipt-size-observation-v1', phase: 'bounded-serialization-rejected',
-      path, maximumBytes: maximum, error: error.message, scope: 'no full serialized bytes produced or installed' }));
-    throw error;
-  }
-  console.error(JSON.stringify({
-    schema: 'polaris-receipt-size-observation-v1', phase: 'serialize-before-install',
-    path, bytes: size, maximumBytes: maximum, receiptSchema: facts.schema,
-    canonicalValueBytesByTopLevelField: Object.fromEntries(Object.entries(facts).map(([key, value]) =>
-      [key, serialize(value, maximum, false)])),
-    scope: 'actual serialized size; not installation or carrier acceptance',
-  }));
+  const raw = Buffer.from(JSON.stringify(facts, null, 2) + '\n');
+  requireSetting(raw.length <= limits.receiptBytes, 'receipt exceeds its byte budget');
   const temporary = path + '.tmp';
-  const fd = openSync(temporary, 'wx');
+  const fd = openSync(temporary, 'wx', 0o600);
   try {
     try {
-      const written = serialize(facts, maximum, true, chunk => {
-        const bytes = Buffer.from(chunk);
-        for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at, bytes.length - at);
-      });
-      requireSetting(written === size, 'receipt changed during serialization');
+      writeFileSync(fd, raw);
       fsyncSync(fd);
     } finally { closeSync(fd); }
     renameSync(temporary, path);
@@ -458,7 +425,7 @@ function writeCompilerArgs(path, bytes) {
 }
 
 function readCompilerArgs(path) {
-  return pinned(path, ARG_BYTES, false, { allowEmpty: true });
+  return pinned(path, ARG_BYTES, { allowEmpty: true });
 }
 
 // Receive the exact selected header contents already pinned by the caller.
@@ -667,10 +634,10 @@ function frameworkInput(boundary, path) {
 
 function selectedTLSInputs(env) {
   const root = env.POLARIS_MOBILE_LINK_INPUT;
-  const context = pinned(root, RECEIPT_LIMITS.appleLinkBytes, true);
+  const context = pinned(root, RECEIPT_LIMITS.receiptBytes);
   requireSetting(context.pin.sha256 === env.POLARIS_MOBILE_LINK_INPUT_SHA256,
     'actual mobile link context changed before TLS capability preparation');
-  const link = decode(context.bytes, RECEIPT_LIMITS.appleLinkBytes, receiptLimit);
+  const link = decode(context.bytes, RECEIPT_LIMITS.receiptBytes);
   const device = env.PLATFORM_NAME === SDKS.get('device-arm64');
   requireSetting((device || env.PLATFORM_NAME === SDKS.get('sim-arm64')) && env.ARCHS === 'arm64',
     'unrequested PacketTunnel TLS capability target');
@@ -700,7 +667,7 @@ function selectedTLSInputs(env) {
 
 function observedTLSOutput(path, maximum = RECEIPT_LIMITS.controlBytes) {
   requireSetting(isAbsolute(path ?? ''), 'absolute original TLS observation required');
-  const { bytes } = pinned(path, maximum, false, { allowEmpty: true });
+  const { bytes } = pinned(path, maximum, { allowEmpty: true });
   return headerDecoder.decode(bytes).replace(/\r\n?/g, '\n');
 }
 
@@ -757,7 +724,7 @@ function tlsCompilerResponse(action, env, files) {
     && ['binary', 'headers', 'flags', 'nativeTun'].every(key => Object.hasOwn(value, key))
     && typeof value.capabilityPresent === 'boolean' && value.devicePassed === false,
   'prepared TLS capability receipt structure differs');
-  const flags = pinned(join(prepared, TLS_FLAGS), TLS_FLAGS_BYTES, false, { allowEmpty: true });
+  const flags = pinned(join(prepared, TLS_FLAGS), TLS_FLAGS_BYTES, { allowEmpty: true });
   requireSetting(matchesPin(value.flags, flags.pin), 'parent TLS capability flags changed');
   const { binary, headers } = selectedTLSInputs(env);
   const headerEntries = Object.entries(headers);
@@ -784,7 +751,7 @@ function tlsCompilerResponse(action, env, files) {
     requireSetting(realpathSync(derived) === realpathSync(prepared), 'final TLS verifier must use parent prepared inputs');
     return { capabilityPresent: value.capabilityPresent, nativeTunHeaderABIAvailable: nativeTun.present };
   } else {
-    requireSetting(pinned(derivedFlags, TLS_FLAGS_BYTES, false, { allowEmpty: true }).bytes.equals(flags.bytes)
+    requireSetting(pinned(derivedFlags, TLS_FLAGS_BYTES, { allowEmpty: true }).bytes.equals(flags.bytes)
       && pinned(derivedReceipt, TLS_RECEIPT_BYTES).bytes.equals(receipt.bytes), 'installed TLS linker inputs changed');
     return { scope: 'installed TLS linker input bytes only; final native verification belongs to parent',
       loadedQueryExecuted: false, devicePassed: false };
@@ -841,7 +808,7 @@ if (entry && basename(entry) === 'apple-admission.mjs' && realpathSync(entry) ==
       const { bytes, pin } = pinned(action, maximum);
       requireSetting(matchesPin({ bytes: Number(extra[0]), sha256: extra[1] }, pin), subject + ' pin differs');
       const result = header ? sdkHeaderContracts(headerDecoder.decode(bytes))
-        : sdkFrameworkLibraries(decode(bytes, maximum, () => maximum));
+        : sdkFrameworkLibraries(decode(bytes, maximum));
       console.log(JSON.stringify(result));
     } else {
       requireSetting(mode === '--build-settings' && isAbsolute(action ?? '') && extra.length === 0,

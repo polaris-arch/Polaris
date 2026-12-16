@@ -2,13 +2,7 @@
   "receipt": {
     "artifactBytes": 1073741824,
     "controlBytes": 16777216,
-    "appleComponentBytes": 67108864,
-    "appleLinkBytes": 67108864,
-    "nodes": 500000,
-    "depth": 64,
-    "stringChars": 1048576,
-    "keyChars": 4096,
-    "integerBits": 256
+    "receiptBytes": 67108864
   },
   "appleScopes": {
     "device-only": [

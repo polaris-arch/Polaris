@@ -11,8 +11,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { boundedDownload, DOWNLOAD_TIMEOUT_MS } from './lib/bounded-download.mjs';
 import { verifyDashboardArchive, dashboardInventory, dashboardFresh } from './fetch-dashboard.mjs';
 import { inspectAppleArchitecture, writeReceipt } from './mobile-core/apple-admission.mjs';
-import { AppleBuildInfoBatch, canonical, collectNativeInputs, readReceipt, receiptChunks,
-  receiptDigest, receiptFieldBytes, treeInventory, verifyNativeBuildInfo, verifyNativeInputs } from './mobile-core/component-admission.mjs';
+import { AppleBuildInfoBatch, canonical, collectNativeInputs, readReceipt,
+  receiptDigest, treeInventory, verifyNativeBuildInfo, verifyNativeInputs } from './mobile-core/component-admission.mjs';
 import { checkMobileBuildInfo, parseMobileBuildInfo, validateMobileSource } from './mobile-core/source-admission.mjs';
 import { createNativeRunner, groupAlive, nativeCapacity, nativeEnvironment } from './mobile-core/native-runner.mjs';
 const nativeId = 'polaris-mobile-' + 'a'.repeat(64);
@@ -368,29 +368,22 @@ test('mobile producer preserves the original cancellation and cleanup errors ind
     await second.withReservation(work, nativeContract, () => {});
   });
 
-test('mobile component receipts preserve legacy canonical bytes and refuse unbound layouts', t => {
+test('mobile component receipts fingerprint sorted keys and install atomically', t => {
   const root = mkdtempSync(join(tmpdir(), 'mobile-component-receipt-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const value = { schema: 'small-control', utf8: '中文', number: 1.25, nested: [null, true, { b: 2, a: 1 }] };
   const frozen = '{"nested":[null,true,{"a":1,"b":2}],"number":1.25,"schema":"small-control","utf8":"中文"}';
   assert.equal(canonical(value).toString(), frozen);
   assert.equal(receiptDigest(value), createHash('sha256').update(frozen).digest('hex'));
-  assert.deepEqual(receiptFieldBytes(value), { schema: 15, utf8: 8, number: 4, nested: 25 });
   const receipt = join(root, 'receipt.json');
   writeReceipt(receipt, value);
-  assert.equal(readFileSync(receipt, 'utf8').includes('\\u4e2d\\u6587'), true);
-  assert.deepEqual(readFileSync(receipt), Buffer.concat([...receiptChunks(value, { pretty: true })]));
-  assert.equal(canonical(readReceipt(receipt)).toString(), frozen);
+  assert.deepEqual(readReceipt(receipt), value);
   const original = readFileSync(receipt);
-  for (const bad of [{ raw: 'x'.repeat(1024 ** 2 + 1) }, { raw: Infinity }, { raw: 1n << 257n }]) {
-    assert.throws(() => writeReceipt(receipt, bad), /receipt JSON/);
-    assert.deepEqual(readFileSync(receipt), original);
-    assert.equal(existsSync(receipt + '.tmp'), false);
-  }
-  for (const raw of ['[]', '{"a":1,"a":2}', '{"a":NaN}', '['.repeat(65) + '0' + ']'.repeat(65), '']) {
-    writeFileSync(receipt, raw);
-    assert.throws(() => readReceipt(receipt));
-  }
+  assert.throws(() => writeReceipt(receipt, { raw: 'x'.repeat(64 * 1024 ** 2) }), /byte budget/);
+  assert.deepEqual(readFileSync(receipt), original);
+  assert.equal(existsSync(receipt + '.tmp'), false);
+  writeFileSync(receipt, '{"truncated":');
+  assert.throws(() => readReceipt(receipt), SyntaxError);
 });
 
 test('mobile native provenance still binds original files and bounded relative framework links', { skip: process.platform === 'win32' }, async t => {
@@ -748,7 +741,7 @@ test('native mobile BuildInfo admits each exact platform and preserves original 
     const script = fileURLToPath(new URL('mobile-core/source-admission.mjs', import.meta.url));
     const report = join(folder, 'report.json');
     const appleTextFingerprint = createHash('sha256').update(
-      '{"goVersion":"' + input('ios').facts.goVersion + '","modules":{},"path":null,"settings":{"text":"\\u6a39"}}',
+      '{"goVersion":"' + input('ios').facts.goVersion + '","modules":{},"path":null,"settings":{"text":"樹"}}',
     ).digest('hex');
     const verify = (target, tamper, edit) => {
       const { facts, graph, source, ...binding } = target;
@@ -1114,12 +1107,7 @@ test('formal mobile declaration admits the fixed source and rejects platform, po
     assert.equal(valid.status, 0, valid.stderr);
     assert.equal(valid.stdout, `${value.goVersion} ${value.version}\n`);
     const invalid = [
-      [raw.replace('{', String.raw`{"\u0067oVersion":"overridden",`), /duplicate mobile contract key/],
-      [raw.replace('"sourcePolicy": {', '"sourcePolicy": {"goDirective":"overridden",'), /duplicate mobile contract key/],
       [limit + ' ', /bounded regular original/],
-      [raw.replace('{', '{"extra":1e309,'), /nonfinite/],
-      [raw.replace('{', String.raw`{"extra":"\ud800",`), /invalid Unicode/],
-      [raw.replace('"sourceOverlay": 0', '"sourceOverlay": 0.0'), /zero-overlay/],
       [raw.replace(`"goVersion": "${value.goVersion}"`, '"goVersion": "1.0.0"'), /formal generator/],
       [raw.replace('"sourceTag": "v', '"sourceTag": "unmatched-v'), /source tag\/version differs/],
     ];
@@ -1141,12 +1129,6 @@ test('the normal mobile declaration worker supplies exact Android and Apple bind
   const run = admitted(raw);
   assert.equal(run.status, 0, run.stderr);
   const { linkerFlagsPrefix, platforms } = JSON.parse(run.stdout);
-  const contract = raw.toString('utf8');
-  const fractional = contract.replace(/("minimumAPI"\s*:\s*)24\b/, (_, prefix) => prefix + '24.0');
-  assert.notEqual(fractional, contract);
-  const fractionalAPI = admitted(fractional);
-  assert.equal(fractionalAPI.status, 0, fractionalAPI.stderr);
-  assert.deepEqual(JSON.parse(fractionalAPI.stdout), { linkerFlagsPrefix, platforms });
   const ldflags = linkerFlagsPrefix + '4'.repeat(64);
   assert.equal(ldflags, '-X github.com/sagernet/sing-box/constant.Version=' + source.version +
     ' -X github.com/sagernet/sing-box/constant.DirectoryRetirementSourceIdentity=' + source.sourceCommit +
@@ -1290,7 +1272,6 @@ else process.stdout.write(normalized.replace(/\n/g, '\r\n'));
       });
       assert.equal(progress.filter(row => row.event === 'end').length, calls.length);
       assert.ok(progress.every(row => row.phase === 'build-settings-admission' && row.peakRSSBytes === null));
-      assert.match(result.stderr, /"phase":"serialize-before-install"/);
 
       const checked = receipt(location, 'build-settings-admission.json');
       const slots = targets.map(([slot]) => slot);
@@ -1304,7 +1285,7 @@ else process.stdout.write(normalized.replace(/\n/g, '\r\n'));
         const [scheme, extension] = calls.slice(2 * index, 2 * index + 2);
         assert.deepEqual(scheme.args, ['-scheme', 'polaris_iOS', '-destination', 'generic/platform=' + destination, ...common]);
         assert.deepEqual(extension.args, ['-target', 'polaris_PacketTunnel', ...common]);
-        assert.deepEqual(Object.keys(checked.slots[slot]), ['polaris_PacketTunnel', 'polaris_iOS']);
+        assert.deepEqual(Object.keys(checked.slots[slot]), ['polaris_iOS', 'polaris_PacketTunnel']);
         for (const [query, call] of [['scheme', scheme], ['extension', extension]]) {
           assert.equal(call.cwd, repo);
           assert.equal(call.DEVELOPER_DIR, developer);

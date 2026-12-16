@@ -10,9 +10,9 @@ import { AppleBuildInfoBatch, filePin, readReceipt } from './component-admission
 import { appIdentity, TAILNET_BRIDGES, TAILNET_INSTALL_NAME, TAILNET_POLICY, tailnetNativeIdentity,
   verifyLink } from './mobile-consumption.mjs';
 import { createNativeRunner, privateDir } from './native-runner.mjs';
-import { observeAppleToolchain, writeJson } from './producer.mjs';
+import { observeAppleToolchain } from './producer.mjs';
 import { pinned } from './source-admission.mjs';
-import { appleNativeTextDefinition } from './apple-admission.mjs';
+import { appleNativeTextDefinition, writeReceipt } from './apple-admission.mjs';
 
 const BRIDGES = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_opener',
   '_init_plugin_polaris_ios', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
@@ -233,7 +233,7 @@ async function buildReserved(env, runner, value, root) {
   demand(toolPinsCurrent(tools), 'actual Cargo/Rust compiler changed during build');
   const output = join(root, 'rust-' + triple + '.json');
   demand(!lstatSync(output, { throwIfNoEntry: false }), 'actual Rust receipt already frozen');
-  writeJson(output, receipt);
+  writeReceipt(output, receipt);
 }
 
 export async function buildAppleRust(env = process.env) {

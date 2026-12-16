@@ -9,15 +9,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { openIndexedZip, readZipEntry, zipName } from '../lib/zip-archive.mjs';
 import { aarElfFacts, aarInterfaceClasses, verifyAarInterfaces } from '../verify-apk.mjs';
 import { sdkFrameworkLibraries, sdkHeaderContracts } from './apple-admission.mjs';
-import { aarGoInvocationIdentity, canonical, canonicalChunks, checkMobileBuildInfo,
-  codepointOrder, decode, parseMobileBuildInfo, pinned, pinnedDigest, receiptLimit, receiptPolicy,
+import { aarGoInvocationIdentity, canonical, checkMobileBuildInfo,
+  decode, parseMobileBuildInfo, pinned, pinnedDigest, receiptPolicy,
   validateMobileSource } from './source-admission.mjs';
 
-export { canonical, canonicalChunks, receiptLimit, receiptPolicy };
-export const RECEIPT_POLICY = receiptPolicy;
+export { canonical, receiptPolicy };
 export const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 export const MAX_ARTIFACT = receiptPolicy.receipt.artifactBytes;
-export const MAX_RECEIPT = receiptPolicy.receipt.controlBytes;
 const ABI = new Map([['arm64-v8a', 'arm64'], ['armeabi-v7a', 'arm'],
   ['x86', '386'], ['x86_64', 'amd64']]);
 export const APPLE = {
@@ -41,35 +39,15 @@ export function within(root, path) {
   return !isAbsolute(remainder) && remainder !== '..' && !remainder.startsWith('..' + sep);
 }
 
-export function receiptChunks(value, { pretty = false } = {}) {
-  return canonicalChunks(value, { maximum: receiptLimit(value), pretty });
-}
-
-function lengthOf(chunks) {
-  let bytes = 0;
-  for (const chunk of chunks) bytes += chunk.length;
-  return bytes;
-}
-
-export function receiptFieldBytes(value) {
-  const maximum = receiptLimit(value);
-  return Object.fromEntries(Object.entries(value).map(([key, field]) =>
-    [key, lengthOf(canonicalChunks(field, { maximum }))]));
-}
-
-export function receiptDigest(value) {
-  const hash = createHash('sha256');
-  for (const chunk of receiptChunks(value)) hash.update(chunk);
-  return hash.digest('hex');
-}
+export const receiptDigest = value => sha(canonical(value));
 
 export function readReceipt(path) {
-  const maximum = receiptPolicy.receipt.appleComponentBytes;
-  return decode(pinned(path, maximum, true).bytes, maximum, receiptLimit);
+  const maximum = receiptPolicy.receipt.receiptBytes;
+  return decode(pinned(path, maximum).bytes, maximum);
 }
 
 export function readPinned(path, { allowEmpty = false, observations } = {}) {
-  const result = pinned(path, MAX_ARTIFACT, false, { allowEmpty });
+  const result = pinned(path, MAX_ARTIFACT, { allowEmpty });
   if (observations) {
     observations.fileReads = (observations.fileReads ?? 0) + 1;
     observations.readBytes = (observations.readBytes ?? 0) + result.pin.bytes;
@@ -144,7 +122,7 @@ export function treeInventory(root, { pinned: observedPins, observations, metada
   }
   visit(root);
   demand(rows.length > 0, 'empty component tree');
-  return rows.sort((left, right) => codepointOrder(left.path, right.path));
+  return rows.sort((left, right) => left.path < right.path ? -1 : 1);
 }
 
 export function localReplacementAliases(replacement, sourceDir, observed, name) {
@@ -168,7 +146,6 @@ export function localReplacementAliases(replacement, sourceDir, observed, name) 
 export function verifyNativeBuildInfo({ raw, source, graph, target, expectedId, actualId, original }) {
   const evidence = { raw, source, graph, target, expectedId, actualId };
   if (original !== undefined) evidence.originalAarGoBuildInfo = original.goBuildInfo;
-  lengthOf(canonicalChunks(evidence, { maximum: MAX_RECEIPT }));
   const facts = checkMobileBuildInfo(evidence);
   if (original !== undefined) {
     const abi = source.android.abis[source.android.targets.indexOf('android/' + target.arch)];
@@ -182,13 +159,9 @@ export function verifyNativeBuildInfo({ raw, source, graph, target, expectedId, 
 
 export class AppleBuildInfoBatch {
   #observations = new Map();
-  #bytes = 0;
 
   observe = info => {
-    const raw = info.parserInput;
-    this.#bytes += Buffer.byteLength(raw);
-    demand(this.#bytes <= MAX_RECEIPT, 'Apple BuildInfo batch exceeds control byte budget');
-    this.#observations.set(info, { raw });
+    this.#observations.set(info, { raw: info.parserInput });
   };
 
   bind(info, { arch, simulator, expectedId, actualId }) {
@@ -198,14 +171,10 @@ export class AppleBuildInfoBatch {
   }
 
   async verify({ source, graph } = {}) {
-    if (this.#observations.size === 0) return;
-    const evidence = { appleObservations: [...this.#observations.values()] };
-    if (source !== undefined) Object.assign(evidence, { source, graph });
-    lengthOf(canonicalChunks(evidence, { maximum: MAX_RECEIPT }));
     for (const [info, row] of this.#observations) {
       const facts = row.target ? checkMobileBuildInfo({ ...row, source, graph }) : parseMobileBuildInfo(row.raw);
       info.parsedBuildInfo = facts;
-      info.buildInfoFingerprint = sha(canonical(facts, { ascii: true }));
+      info.buildInfoFingerprint = sha(canonical(facts));
     }
   }
 }
@@ -252,7 +221,7 @@ export async function inspectAar({ aar, source, graph, tools, run, scratch, expe
     const classes = join(work, 'classes.jar');
     const { names, libraries, manifestSha256 } = withComponentZip(aar, archive => {
       const names = [...archive.entries.keys()];
-      const libs = names.filter(name => /^jni\/[^/]+\/[^/]+\.so$/.test(name)).sort(codepointOrder);
+      const libs = names.filter(name => /^jni\/[^/]+\/[^/]+\.so$/.test(name)).sort();
       const abis = new Set(libs.map(name => name.split('/')[1]));
       demand(names.filter(name => name.endsWith('.so')).length === libs.length, 'unbound AAR native library location');
       demand(abis.size === ABI.size && [...ABI.keys()].every(abi => abis.has(abi) &&
@@ -272,15 +241,13 @@ export async function inspectAar({ aar, source, graph, tools, run, scratch, expe
     });
     const nativeLibraries = Object.create(null), jni = Object.create(null);
     const system = new Set(['liblog.so', 'libdl.so', 'libm.so', 'libandroid.so', 'libc.so']);
-    const decodedInteger = value => value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value;
     for (const { name, abi, libbox, path, elf: { ptLoad, androidAPI }, pin } of libraries) {
       const dynamic = await run([tools.readelf, '-d', path]);
       const needed = [...dynamic.matchAll(/Shared library: \[([^\]]+)\]/g)].map(match => match[1]);
       demand(needed.every(library => system.has(library) || names.has('jni/' + abi + '/' + library)),
         'unpackaged Android runtime dependency');
-      // Match the historical JSON parser's integer types without rounding a 64-bit ELF field.
       const row = { ...pin, ptLoad: ptLoad.map(({ virtualAddress, alignment, ...segment }) => ({
-        ...segment, virtualAddress: decodedInteger(virtualAddress), alignment: decodedInteger(alignment),
+        ...segment, virtualAddress: Number(virtualAddress), alignment: Number(alignment),
       })), needed };
       if (libbox) {
         const raw = await run([tools.go, 'version', '-m', path]);
@@ -302,7 +269,6 @@ export async function inspectAar({ aar, source, graph, tools, run, scratch, expe
         observations[field][name] = await run([tools.javap, option, '-classpath', classes, 'io.nekohasekai.libbox.' + name]);
       }
     }
-    lengthOf(canonicalChunks(observations, { maximum: MAX_RECEIPT }));
     const exports = verifyAarInterfaces(observations);
     for (const [abi, symbols] of Object.entries(exports)) {
       nativeLibraries['jni/' + abi + '/libbox.so'].jniExports = symbols;
@@ -443,7 +409,7 @@ export function bindOrigins(mapping, origins) {
 }
 
 export async function sourceTable(files, { reader = readPinned } = {}) {
-  const entries = Object.entries(files).sort(([left], [right]) => codepointOrder(left, right));
+  const entries = Object.entries(files).sort(([left], [right]) => left < right ? -1 : 1);
   demand(entries.length > 0 && entries.length <= maxEntries, 'native source file count budget');
   const buildInfo = new AppleBuildInfoBatch(), origins = Object.create(null);
   let rows = 0, characters = 0;
@@ -532,7 +498,7 @@ export async function collectNativeInputs({ scratch, log, platform, output, cach
   scratch = realpathSync(scratch);
   cache = realpathSync(cache);
   const originalLog = readPinned(log), text = utf8.decode(originalLog.bytes).replace(/\r\n?/g, '\n');
-  const workRoots = [...new Set([...text.matchAll(/^WORK=(.+)$/gm)].map(match => realpathSync(match[1])))].sort(codepointOrder);
+  const workRoots = [...new Set([...text.matchAll(/^WORK=(.+)$/gm)].map(match => realpathSync(match[1])))].sort();
   demand(workRoots.length > 0 && workRoots.length <= 32 &&
     workRoots.every(path => statSync(path).isDirectory() && within(scratch, path)), 'actual compiler WORK roots must remain in the fixed scratch');
   const files = Object.create(null);
