@@ -181,8 +181,6 @@ impl ClashParseResult {
     }
 }
 
-const DEFAULT_MAX_PROVIDERS: usize = 8;
-
 // ── 工具 ─────────────────────────────────────────────────────────────────────
 /// 标量规整：数字/字符串统一 String，缺省 None。机场常把 password/uuid 写成数字。
 /// 上游 `str`。
@@ -1760,25 +1758,11 @@ pub fn parse_clash_proxies_with_origin(
 }
 
 // ── proxy-providers filter / exclude-filter / override ──────────────────────
-/// ReDoS 护栏：pattern 长度硬上限。上游 `MAX_FILTER_PATTERN_LEN` / `MAX_FILTER_NAME_LEN`。
-pub const MAX_FILTER_PATTERN_LEN: usize = 200;
-pub const MAX_FILTER_NAME_LEN: usize = 256;
-
-/// provider 数量上限。上游 `DEFAULT_MAX_PROVIDERS`。
-pub fn default_max_providers() -> usize {
-    DEFAULT_MAX_PROVIDERS
-}
-
 /// 裸编译正则（不加 i/u，匹 mihomo 大小写敏感 + emoji）。
-/// ReDoS 护栏：pattern 超长或非法返回 None（调用方跳过 + warn）。
-/// 上游 `compileProviderFilter`。Rust 正则引擎（regex crate）天然防 ReDoS（线性时间），
-/// 但仍保留长度护栏以对齐 TS 行为。
+/// 非法 pattern 返回 None（调用方跳过 + warn）。
+/// 上游 `compileProviderFilter`。Rust 正则引擎（regex crate）是线性时间，不需要长度护栏。
 pub fn compile_provider_filter(pattern: Option<&str>) -> Option<regex::Regex> {
-    let p = pattern?;
-    if p.len() > MAX_FILTER_PATTERN_LEN {
-        return None;
-    }
-    regex::Regex::new(p).ok()
+    regex::Regex::new(pattern?).ok()
 }
 
 /// 顺序对齐 mihomo：filter(留) → exclude-filter(剔)。作用在原始 proxy.name 上。
@@ -1796,13 +1780,10 @@ pub fn apply_provider_filters(
     if let Some(filter) = filter {
         match compile_provider_filter(Some(filter)) {
             Some(re) => {
-                result.retain(|s| {
-                    let name = safe_name(&s.name);
-                    re.is_match(&name)
-                });
+                result.retain(|s| re.is_match(&s.name));
             }
             None => warn(format!(
-                "provider [{provider_name}] filter 非法或超长正则，已忽略该过滤: {}",
+                "provider [{provider_name}] filter 非法正则，已忽略该过滤: {}",
                 utf8_prefix(filter, 80)
             )),
         }
@@ -1811,24 +1792,16 @@ pub fn apply_provider_filters(
     if let Some(exclude_filter) = exclude_filter {
         match compile_provider_filter(Some(exclude_filter)) {
             Some(re) => {
-                result.retain(|s| {
-                    let name = safe_name(&s.name);
-                    !re.is_match(&name)
-                });
+                result.retain(|s| !re.is_match(&s.name));
             }
             None => warn(format!(
-                "provider [{provider_name}] exclude-filter 非法或超长正则，已忽略该过滤: {}",
+                "provider [{provider_name}] exclude-filter 非法正则，已忽略该过滤: {}",
                 utf8_prefix(exclude_filter, 80)
             )),
         }
     }
 
     result
-}
-
-/// 被匹配 name 截断到 MAX_FILTER_NAME_LEN（ReDoS 护栏：界定回溯输入规模）。
-fn safe_name(s: &str) -> String {
-    utf8_prefix(s, MAX_FILTER_NAME_LEN).to_string()
 }
 
 /// Retain the byte budget without ever slicing inside a UTF-8 character.

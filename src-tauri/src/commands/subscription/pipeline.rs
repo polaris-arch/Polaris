@@ -13,7 +13,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use polaris_config_engine::user_config::server_config::ServerConfig;
-use polaris_net_stack::clash_parser::{default_max_providers, ClashParseResult};
+use polaris_net_stack::clash_parser::ClashParseResult;
 use polaris_net_stack::singbox_import::ImportOrigin;
 use polaris_net_stack::ssrf::DnsLookup;
 use polaris_net_stack::subscription::{
@@ -271,16 +271,10 @@ pub(super) async fn fetch_parse_resolve<L: DnsLookup>(
     let default_control = ProviderResolveControl::default();
     let provider_control = provider_control.unwrap_or(&default_control);
     let has_providers = if let Some(providers) = bundle.proxy_providers {
-        let declared = providers.as_mapping().map_or(0, |map| map.len());
-        provider_count = declared.min(default_max_providers());
-        let counter = progress.map(|sink| {
-            Arc::new(ProviderProgress::new(
-                Arc::clone(sink),
-                declared.min(default_max_providers()),
-            ))
-        });
+        provider_count = providers.as_mapping().map_or(0, |map| map.len());
+        let counter =
+            progress.map(|sink| Arc::new(ProviderProgress::new(Arc::clone(sink), provider_count)));
         let mut provider_limits = ProviderResolveLimits {
-            max_providers: default_max_providers(),
             max_total_nodes: parse_limits.max_nodes.saturating_sub(parsed.servers.len()),
             max_warnings: parse_limits
                 .max_warnings

@@ -331,7 +331,6 @@ pub struct ProviderResolveResult {
 /// provider 拉取/解析的资源边界。
 #[derive(Debug, Clone, Copy)]
 pub struct ProviderResolveLimits {
-    pub max_providers: usize,
     /// 同时 poll 的 provider 网络请求数（必须大于 0；0 按 1 处理）。
     pub max_concurrent_fetches: usize,
     /// 单 provider 正文上限。运行时传输仍应更早流式截断；这里是纵深防御。
@@ -352,7 +351,6 @@ pub struct ProviderResolveLimits {
 impl Default for ProviderResolveLimits {
     fn default() -> Self {
         Self {
-            max_providers: 8,
             max_concurrent_fetches: 3,
             max_provider_body_bytes: MAX_BODY_BYTES,
             max_buffered_body_bytes: MAX_PROVIDER_BUFFERED_BODY_BYTES,
@@ -406,17 +404,16 @@ impl ProviderResolveControl {
 /// 多源 proxy-providers 编排（上游 `resolveProxyProviders` 1:1，运行时层）。
 ///
 /// 逐 provider 验证 `type:http` + `url` 后，合法正文按资源预算**有界并发拉取**；结果按声明序即时
-/// 解析、分配 ID、应用 filter/override。默认 3 并发，最多 8 项的最坏网络墙钟是三批而非 8 项串行；
+/// 解析、分配 ID、应用 filter/override。默认 3 并发；
 /// 声明顺序、节点顺序和 `&mut id_gen` 的既有语义不变。成功节点标 `provider_name`。
 ///
 /// # 「进不进 `failed_providers`」的唯一判据：**这一轮拿不到它的节点，是不是意味着它真下架了**
 ///
-/// 进名单 = 该 provider 名下的存量节点本轮**不删**（宁滞留不误删）。三类必须进：
+/// 进名单 = 该 provider 名下的存量节点本轮**不删**（宁滞留不误删）。两类必须进：
 ///
 /// | 形态 | 为什么不能当「真下架」 |
 /// |---|---|
 /// | transient 拉取/解析失败 | 超时/5xx/WAF 错误页，下轮可能就好 |
-/// | **被 `max_providers` 截断**（第 9+ 个） | 我们**压根没拉**它 —— 拿不到 ≠ 下架。此前不进名单 → 它名下节点**每轮都被真删**（且下轮又被截断，永远删不完/删了白删） |
 /// | **0 节点** | 机场返 200 空正文 / `filter` 因上游改名临时滤尽 —— 与主正文「0 节点 → merge-only」（命令层 `perform_subscription_update` 第 4 步）**同口径**，不能一边保守一边激进 |
 ///
 /// 不进名单的只有 permanent：配置面非法（`type` 不支持 / 缺 `url` / 配置非对象）与
@@ -431,7 +428,6 @@ pub async fn resolve_proxy_providers<F>(
     providers: &serde_yaml::Value,
     subscription_id: &str,
     now: &str,
-    max_providers: usize,
     fetch_text: &F,
     id_gen: &mut impl FnMut() -> String,
 ) -> ProviderResolveResult
@@ -447,10 +443,7 @@ where
         providers,
         subscription_id,
         now,
-        ProviderResolveLimits {
-            max_providers,
-            ..Default::default()
-        },
+        ProviderResolveLimits::default(),
         &ProviderResolveControl::default(),
         fetch_text,
         id_gen,
@@ -526,32 +519,6 @@ where
         return out;
     }
 
-    let total = map.len();
-    if total > limits.max_providers {
-        // 被截断的 provider **一个都没拉过** → 它们名下的存量节点本轮必须保住（见函数文档表格）。
-        let truncated: Vec<String> = map
-            .iter()
-            .skip(limits.max_providers)
-            .map(|(name_v, _)| provider_name_of(name_v))
-            .collect();
-        if let Err(error) = append_retained_warning(
-            &mut out,
-            &mut operation_output_metrics,
-            format!(
-                "proxy-providers 数量 {total} 超上限 {}，已截断（未拉取: {}；\
-             其名下存量节点本轮保留，不作下架处理）",
-                limits.max_providers,
-                truncated.join(", ")
-            ),
-            limits,
-        ) {
-            out.fatal_error = Some(error);
-            return out;
-        }
-        out.any_failed = true;
-        out.failed_providers.extend(truncated);
-    }
-
     enum PreparedProvider {
         Invalid {
             name: String,
@@ -566,8 +533,8 @@ where
         },
     }
 
-    let mut prepared = Vec::with_capacity(map.len().min(limits.max_providers));
-    for (name_v, prov) in map.iter().take(limits.max_providers) {
+    let mut prepared = Vec::with_capacity(map.len());
+    for (name_v, prov) in map {
         let name = provider_name_of(name_v);
         if prov.as_mapping().is_none() {
             prepared.push(PreparedProvider::Invalid {
@@ -874,8 +841,7 @@ where
             return out;
         }
     }
-    // 相邻去重：截断腿（`skip`）与失败腿（`take`）不相交，唯一的重复来源是**非字符串键**
-    // 全被 [`provider_name_of`] 归一成 `(unnamed)` —— 那些恰好是相邻 push 的，`dedup` 够用。
+    // 唯一的重复来源是**非字符串键**全被归一成 `(unnamed)`；相邻去重够用。
     // （`leftover_survives_partial` 只做 `any` 匹配，重复不影响判定，只是让告警文案出现两遍同名。）
     out.failed_providers.dedup();
     out
@@ -913,7 +879,7 @@ fn append_retained_warning(
     Ok(())
 }
 
-/// provider 名（非字符串键 → `(unnamed)`）。截断腿与失败腿共用同一取名口径，不容许两处漂移。
+/// provider 名（非字符串键 → `(unnamed)`）。
 fn provider_name_of(name_v: &serde_yaml::Value) -> String {
     name_v
         .as_str()

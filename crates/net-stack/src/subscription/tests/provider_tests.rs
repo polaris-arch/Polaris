@@ -38,7 +38,7 @@ async fn mihomo_tailscale_provider_uses_remote_origin_and_provider_namespace() {
         ("https://unsafe.example/sub".into(), Ok(unsafe_body.into())),
     ]));
     let providers = providers_yaml("safe:\n  type: http\n  url: https://safe.example/sub\nunsafe:\n  type: http\n  url: https://unsafe.example/sub\n");
-    let result = resolve_proxy_providers(&providers, "sub", "now", 8, &fetch, &mut id_gen()).await;
+    let result = resolve_proxy_providers(&providers, "sub", "now", &fetch, &mut id_gen()).await;
     assert_eq!(result.servers.len(), 1, "{:?}", result.warnings);
     assert_eq!(result.servers[0].provider_name.as_deref(), Some("safe"));
     assert_eq!(result.servers[0].protocol, Protocol::Tailscale);
@@ -168,7 +168,7 @@ async fn two_http_providers_merge_and_tag_provider_name() {
             "p1:\n  type: http\n  url: https://p1.com/sub\np2:\n  type: http\n  url: https://p2.com/sub\n",
         );
     let mut g = id_gen();
-    let r = resolve_proxy_providers(&providers, "sub1", "now", 8, &fetch, &mut g).await;
+    let r = resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g).await;
     assert_eq!(r.servers.len(), 2, "两 provider 各 1 节点");
     assert!(!r.any_failed);
     // 打断 provider_name 标记 → 此断言转红。
@@ -209,7 +209,7 @@ async fn provider_bodies_fetch_concurrently_but_parse_in_declaration_order() {
     let mut g = id_gen();
     let r = tokio::time::timeout(
         std::time::Duration::from_secs(1),
-        resolve_proxy_providers(&providers, "sub1", "now", 8, &fetch, &mut g),
+        resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g),
     )
     .await
     .expect("两个 provider 应并发越过 barrier，不能串行等待");
@@ -237,7 +237,7 @@ async fn transient_fetch_failure_sets_any_failed_and_names() {
             "ok:\n  type: http\n  url: https://ok.com/sub\nbad:\n  type: http\n  url: https://bad.com/sub\n",
         );
     let mut g = id_gen();
-    let r = resolve_proxy_providers(&providers, "sub1", "now", 8, &fetch, &mut g).await;
+    let r = resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g).await;
     assert!(
         r.any_failed,
         "拉取失败 → any_failed（触发 merge-only 防穿仓）"
@@ -268,7 +268,7 @@ async fn permanent_fetch_failure_does_not_protect_leftovers() {
             "ok:\n  type: http\n  url: https://ok.com/sub\ngone:\n  type: http\n  url: https://gone.com/sub\n",
         );
     let mut g = id_gen();
-    let r = resolve_proxy_providers(&providers, "sub1", "now", 8, &fetch, &mut g).await;
+    let r = resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g).await;
     assert!(
         !r.any_failed,
         "永久失败不得触发 merge-only（否则订阅永久钉在 partial）"
@@ -290,7 +290,7 @@ async fn permanent_config_issue_warns_but_not_any_failed() {
         );
     let mut g = id_gen();
     let fetch = mock_fetch(HashMap::new());
-    let r = resolve_proxy_providers(&providers, "sub1", "now", 8, &fetch, &mut g).await;
+    let r = resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g).await;
     assert!(
         !r.any_failed,
         "配置面问题是 permanent，不置 any_failed（否则永久 merge-only）"
@@ -326,7 +326,7 @@ async fn zero_node_provider_is_protected_like_the_main_body() {
             "ok:\n  type: http\n  url: https://ok.com/sub\nempty:\n  type: http\n  url: https://empty.com/sub\n",
         );
     let mut g = id_gen();
-    let r = resolve_proxy_providers(&providers, "sub1", "now", 8, &fetch, &mut g).await;
+    let r = resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g).await;
     assert!(r.any_failed, "0 节点须触发 merge-only 保护");
     assert_eq!(
         r.failed_providers,
@@ -344,53 +344,73 @@ async fn zero_node_provider_is_protected_like_the_main_body() {
         "flt:\n  type: http\n  url: https://f.com/sub\n  filter: \"NOTHING-MATCHES\"\n",
     );
     let mut g = id_gen();
-    let r = resolve_proxy_providers(&providers, "sub1", "now", 8, &fetch, &mut g).await;
+    let r = resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g).await;
     assert!(r.any_failed, "filter 滤尽 → 保护存量（不当真下架）");
     assert_eq!(r.failed_providers, vec!["flt".to_string()]);
 }
 
-/// **被 `max_providers` 截断的 provider 必须进 `failed_providers`。**
-///
-/// 变异锁：删掉截断分支里的 `out.any_failed = true` / `failed_providers.extend(truncated)`
-/// → 本用例转红。守的是最恶性的一条：第 9+ 个 provider **压根没被拉取**，此前既不进名单也不置
-/// `any_failed` → 它名下的存量节点在全量 reconcile 里被当成「远端已下架」**每轮真删**
-/// （而下一轮它仍被截断，于是删了也拿不回来）。
+/// provider 数量没有上限：全部拉取，顺序不变；取消与总量上限仍对全部 provider 生效。
 #[tokio::test]
-async fn truncates_at_max_providers_and_protects_the_untried_ones() {
-    let fetch = mock_fetch(HashMap::from([
-        (
-            "https://p1.com/sub".to_string(),
-            Ok(clash_body(&[("A", "a.com")])),
-        ),
-        (
-            "https://p2.com/sub".to_string(),
-            Ok(clash_body(&[("B", "b.com")])),
-        ),
-    ]));
+async fn every_declared_provider_is_resolved_beyond_eight() {
     let providers = providers_yaml(
-            "p1:\n  type: http\n  url: https://p1.com/sub\np2:\n  type: http\n  url: https://p2.com/sub\n",
-        );
+        &(0..12)
+            .map(|i| format!("p{i}:\n  type: http\n  url: https://p{i}.com/sub\n"))
+            .collect::<String>(),
+    );
+    let fetch = mock_fetch(
+        (0..12)
+            .map(|i| {
+                let (name, host) = (format!("N{i}"), format!("n{i}.com"));
+                (
+                    format!("https://p{i}.com/sub"),
+                    Ok(clash_body(&[(&name, &host)])),
+                )
+            })
+            .collect(),
+    );
     let mut g = id_gen();
-    let r = resolve_proxy_providers(&providers, "sub1", "now", 1, &fetch, &mut g).await;
-    assert_eq!(r.servers.len(), 1, "max=1 只拉第一个");
-    assert!(
-        r.warnings.iter().any(|w| w.contains("超上限")),
-        "应有截断 warning"
-    );
-    assert!(
-        r.any_failed,
-        "有 provider 没被拉过 → 必须触发 merge-only 保护"
-    );
-    assert_eq!(
-        r.failed_providers,
-        vec!["p2".to_string()],
-        "被截断的 provider 名必须进保护名单（拿不到 ≠ 下架）"
-    );
-    assert!(
-        r.warnings.iter().any(|w| w.contains("p2")),
-        "截断 warning 须点名是谁没拉: {:?}",
-        r.warnings
-    );
+    let r = resolve_proxy_providers(&providers, "sub1", "now", &fetch, &mut g).await;
+    let names: Vec<_> = r.servers.iter().map(|s| s.name.clone()).collect();
+    assert_eq!(names, (0..12).map(|i| format!("N{i}")).collect::<Vec<_>>());
+    assert!(!r.any_failed && r.failed_providers.is_empty() && r.warnings.is_empty());
+
+    let r = resolve_proxy_providers_controlled(
+        &providers,
+        "sub1",
+        "now",
+        ProviderResolveLimits {
+            max_total_nodes: 10,
+            ..Default::default()
+        },
+        &ProviderResolveControl::default(),
+        &fetch,
+        &mut g,
+    )
+    .await;
+    assert!(r.fatal_error.is_some(), "第 11 个节点越过总节点上限");
+
+    let control = ProviderResolveControl::default();
+    let cancel_at_tenth = |url: &str| {
+        let cancel = (url == "https://p9.com/sub").then(|| control.clone());
+        let body = clash_body(&[("N", "n.com")]);
+        Box::pin(async move {
+            if let Some(control) = cancel {
+                control.cancel();
+            }
+            Ok(body)
+        }) as Pin<Box<dyn Future<Output = Result<String, ProviderFetchError>> + Send>>
+    };
+    let r = resolve_proxy_providers_controlled(
+        &providers,
+        "sub1",
+        "now",
+        ProviderResolveLimits::default(),
+        &control,
+        &cancel_at_tenth,
+        &mut g,
+    )
+    .await;
+    assert!(r.cancelled, "第 10 个 provider 拉取时取消仍然生效");
 }
 
 #[tokio::test]
@@ -876,7 +896,6 @@ async fn snell_tls_http_provider_yaml_json_keep_origin_filters_namespace_and_lim
                 &providers,
                 "sub",
                 "now",
-                8,
                 &mock_fetch(responses.clone()),
                 &mut id_gen(),
             )

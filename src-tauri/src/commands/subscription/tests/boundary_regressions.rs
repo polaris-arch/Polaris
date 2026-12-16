@@ -73,7 +73,6 @@ async fn dns_failures_preserve_provider_ids_but_unsafe_provider_is_not_preserved
         bundle.proxy_providers.as_ref().unwrap(),
         "sub",
         "now",
-        8,
         &fetch,
         &mut ids,
     )

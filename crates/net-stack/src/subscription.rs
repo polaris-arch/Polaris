@@ -9,7 +9,7 @@
 //! - 错误分类见 [`crate::subscription_error`]（审计 §C4）。
 //!
 //! proxy-providers 在本层完成“有界并发拉取、按声明序即时解析”的编排；真实 HTTP 与超时仍由运行时
-//! 注入。这样避免串行等待，也不把最多 8 份正文同时留在内存；节点顺序与 ID 分配顺序稳定。
+//! 注入。这样避免串行等待，也不把全部正文同时留在内存；节点顺序与 ID 分配顺序稳定。
 //!
 //! **已移植**：条件 GET（`If-None-Match` / `If-Modified-Since` → 304 短路，见 [`Conditional`] 与
 //! [`fetch_subscription_with_meta`]）与 `subscription-userinfo`（流量/到期元数据，见

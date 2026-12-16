@@ -927,9 +927,10 @@ fn provider_invalid_filter_warns() {
 }
 
 #[test]
-fn compile_filter_too_long_returns_none() {
-    let long = "a".repeat(MAX_FILTER_PATTERN_LEN + 1);
-    assert!(compile_provider_filter(Some(&long)).is_none());
+fn compile_filter_accepts_long_patterns() {
+    let long = format!("{}HK$", "JP|".repeat(100));
+    let re = compile_provider_filter(Some(&long)).unwrap();
+    assert!(re.is_match("Node-HK") && !re.is_match("Node-US"));
     assert!(compile_provider_filter(Some("HK.*")).is_some());
     assert!(compile_provider_filter(None).is_none());
 }
@@ -1048,10 +1049,8 @@ nested:
 }
 
 #[test]
-fn provider_utf8_limits_never_split_names_or_warning_patterns() {
-    let name = "中".repeat(86); // 258 bytes crosses the 256-byte name limit.
-    assert_eq!(safe_name(&name), "中".repeat(85));
-    assert_eq!(safe_name(&"x".repeat(300)).len(), MAX_FILTER_NAME_LEN);
+fn provider_warnings_never_split_utf8_patterns() {
+    let name = "中".repeat(86);
     let servers = vec![ServerConfig {
         name: name.clone(),
         ..Default::default()
