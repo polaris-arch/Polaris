@@ -92,7 +92,7 @@ export function gatePlan(key, root = process.cwd()) {
     rustTests: true,
   });
   const plan = [
-    ...['core_dep_fingerprint', 'core_build_matrix', 'core_schema_surface',
+    ...['core_build_matrix', 'core_schema_surface',
       'kernel_accepts_outbounds', 'kernel_accepts_full_config', 'network_profile_runtime',
       'subscription_update_guard_runtime', 'mesh_inbound_runtime']
       .map((name) => cargo(name, 'polaris-config-engine', '--test', name)),

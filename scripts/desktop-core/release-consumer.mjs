@@ -92,19 +92,6 @@ export function validateReleaseContract(contract) {
   return validateUpstreamContract(contract, RELEASE_TARGETS);
 }
 
-// Shared with the existing Rust embedded dependency gate. V2 preserves all
-// Go replacement rows; the sing-tun gate must select exactly its own module.
-export function releaseSingTunDependency(row) {
-  demand(Array.isArray(row.buildGraph?.localReplacements), 'Upstream replacement inventory missing');
-  const selected = row.buildGraph.localReplacements.filter((item) => item.module === 'github.com/sagernet/sing-tun');
-  demand(selected.length === 1 && selected[0].replacement?.module === './third_party/sing-tun'
-    && selected[0].replacement.version === '(devel)' && selected[0].replacement.h1 === '', 'Unique upstream sing-tun replacement required');
-  const dependency = selected[0];
-  demand(dependency?.module === 'github.com/sagernet/sing-tun' && typeof dependency.version === 'string'
-    && dependency.version.length > 0 && typeof dependency.h1 === 'string', 'Release sing-tun identity differs');
-  return { module: dependency.module, version: dependency.version, h1: dependency.h1 };
-}
-
 // The committed selection is only the contract path and digest; every other
 // identity is read from the digest-bound contract itself.
 export function loadReleaseContract(root, manifest) {

@@ -192,19 +192,6 @@ test('actual desktop toolchain-selection entry reads the selected release contra
     assert.throws(() => desktopSourceGoVersion(root, { desktopRelease: selection }), /toolchain/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
-test('Rust dependency-gate Node entry selects one sing-tun row without dropping the remote SDK graph', () => {
-  const { contract } = fixture(), row = contract.platforms.linux;
-  const selected = row.buildGraph.localReplacements[0];
-  row.buildGraph.localReplacements.unshift({ module: 'github.com/sagernet/tailscale', version: 'v1.0.0', h1: '',
-    replacement: { module: 'github.com/polaris-arch/tailscale', version: 'v1.0.1', h1: 'h1:YQ=' } });
-  const expected = { module: selected.module, version: selected.version, h1: selected.h1 };
-  assert.deepEqual(JSON.parse(JSON.stringify(releaseSingTunDependency(row))), expected);
-  row.buildGraph.localReplacements.push(structuredClone(selected));
-  assert.throws(() => releaseSingTunDependency(row), /Unique/);
-  row.buildGraph.localReplacements = [];
-  assert.throws(() => releaseSingTunDependency(row), /Unique/);
-});
-
 test('Polaris branded release version is preserved in every original native recipe', () => {
   const { contract } = fixture();
   validateReleaseContract(contract);

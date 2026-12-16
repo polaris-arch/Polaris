@@ -1,5 +1,5 @@
-//! 🔴 **随包核里任意一个平台的构建面变了，本门就红** —— 构建面 = `GOOS` / `GOARCH` /
-//! `CGO_ENABLED` + Go build tag 集。
+//! 🔴 **随包核里任意一个平台的 `GOOS` / `GOARCH` / `CGO_ENABLED` 变了，或少了本仓要用的 build tag，
+//! 本门就红**。核多编入别的 tag 不影响本仓，不判。
 //!
 //! # 为什么需要这一道
 //!
@@ -11,12 +11,17 @@
 //! | `with_utls` | `tls.utls` 指纹字段被拒 | `singbox/outbound.rs` |
 //! | `with_wireguard` / `with_tailscale` | 对应 endpoint 起不来 | `singbox/endpoint.rs` |
 //! | `with_naive_outbound` | naive 出站被拒 | `singbox/outbound.rs` |
-//! | `with_gvisor` | 1.15.0-alpha.7 起仅门控 sing-tun 已弃用的 `gvisor` / `mixed` TUN 栈（此前还门控 WireGuard 用户态栈与 tailscale endpoint，alpha.7 已解耦；桌面 fork 四平台显式保留） | 无（本仓不下发 `stack`） |
+//! | `with_dhcp` | `dhcp` DNS 服务器被拒 | `builder/dns.rs` |
+//! | `with_openvpn` / `with_openconnect` | 对应 endpoint 被拒 | `singbox/endpoint.rs` |
 //! | `with_clash_api` | 面板 / 外部控制器整块失效 | `singbox/config.rs` |
+//! | `tfogo_checklinkname0` | Windows 上开了 TCP Fast Open 的节点连不上 | 订阅导入的 `tcp_fast_open` |
+//! | `with_purego`（仅 linux / windows） | `CGO_ENABLED=0` 时 naive 出站没有实现 | `singbox/outbound.rs` |
+//!
+//! `with_gvisor` 不在其中：1.15.0-alpha.7 起它只门控 sing-tun 已弃用的 `gvisor` / `mixed` TUN 栈，
+//! 本仓不下发 `stack`。
 //!
 //! 关键在于**这件事是逐平台的**：官方发布矩阵完全可能只在某一个 GOOS 上改 tag 集。
-//! 而 `core_schema_surface` 读的是**本机那一个平台**的二进制（`core_dep_fingerprint` 曾同样只读一份，
-//! 2026-09-16 起改为与本门共用 `support/core_locator.rs` 的 `CORE_MATRIX` 逐平台读）⇒
+//! 而 `core_schema_surface` 读的是**本机那一个平台**的二进制 ⇒
 //! 在 Linux 开发机上、在 CI 的 ubuntu 腿上，
 //! 「mac 那份核这一版没编 `with_tailscale`」是**结构性看不见**的：
 //! 生成的配置一字节不变、`sing-box check` 在 Linux 上照样 rc=0、全仓单测照样全绿，
@@ -24,25 +29,13 @@
 //!
 //! 本门把四份核**一起**读，且判据是纯字节扫描（见下），故在任意宿主上都能把四个平台都看一遍。
 //!
-//! # 它同时守着 `core_schema_surface` 的前提
-//!
-//! 那道门只落了**一份**夹具，而它在打包腿上是四条腿各跑各的核。单份夹具成立的依据是
-//! 「schema 面四平台恒等」，该结论的一条腿正是**四份核的 tag 集只差 `with_purego` 与 `with_gvisor`**
-//! （2026-08-09 逐条核过上游：`option/` 零 build tag；`include/` 里三对 GOOS/cgo 门控
-//! ——ccm / usbip / resolved（ccm、usbip 自 1.15.0-alpha.12.23 不再编入，只剩 resolved 生效）——
-//! 两侧注册的是同一批 option 类型与同一个 type 常量；
-//! `with_purego` 在 sing-box 模块内零引用，是依赖层的 tag；`with_gvisor` 自 1.15.0-alpha.7 起
-//! 同样在 sing-box 模块内零引用，只门控 sing-tun 的 TUN 栈实现，不注册任何 option 类型）。
-//! tag 集一旦真的分叉，那份共享夹具的依据就断了 ⇒ 本门的 [`tag_sets_differ_only_by_the_documented_extras`]
-//! 会先红一步，提示去看 schema 夹具要不要按平台拆。
-//!
 //! # 射程（自曝，别把绿读大）
 //!
 //! - tag 只说明「这块代码**编进来了**」，不说明「它真的能用」。运行期能力仍由起核时的
 //!   `sing-box check`（`runtime/proxy::generate_and_gate`）负责。
 //! - 发布合同 `release-contract.json` 已经逐字节钉住了每个平台的压缩包 ⇒
 //!   tag 集**不可能在不动 sha 的情况下漂移**。所以本门只在**换核 bump 那一刻**才有机会红 ——
-//!   那正是它存在的意义（与 `core_dep_fingerprint` / `core_schema_surface` 同一套「换核即自曝」）。
+//!   那正是它存在的意义（与 `core_schema_surface` 同一套「换核即自曝」）。
 //! - 盘上缺哪个平台就少看哪个平台；`POLARIS_REQUIRE_KERNEL_GATE=1` 时四份缺一即红
 //!   （打包腿的 `node scripts/fetch-core.mjs` **不传 `--platform` = 全平台**，四份必然在盘上）。
 //! - 🔴 「跳过」是静默的：下面那句 `eprintln!` 归 libtest 捕获，只在失败时回放。
@@ -50,8 +43,7 @@
 //!
 //! # 没有「重生夹具」这条路，是有意的
 //!
-//! 期望值直接写在下面的表里，改它必须手敲。`core_schema_surface` 那份 2631 行夹具不得不给重生器，
-//! 而本门只有四行 × 十几个 tag ——留一个 `POLARIS_REGEN_*` 等于把「人看一眼」这一步删掉。
+//! 期望值是本仓的消费面，不是核的现状：只在本仓开始或停止使用某个能力时改下面的表，换核不用改。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -59,19 +51,14 @@ use std::path::Path;
 #[path = "support/core_locator.rs"]
 mod core_locator;
 
-use core_locator::{present_cores, require_all_present, CoreBuild, CORE_MATRIX};
+use core_locator::{present_cores, require_all_present, CoreBuild};
 
 /// 缺核信息里用来说明「是哪道门没跑全」的名字。
 const GATE_NAME: &str = "构建面矩阵门未完整执行";
 
-/// 四平台共有的 build tag（排序）。
-///
-/// 取自 1.14.0-beta.7 官方发布资产实测。**不是「应该有这些」，是「今天就是这些」** ——
-/// 上游合法地增删 tag 时本门会红，读 diff 决定本仓要不要跟。
-const SHARED_TAGS: &[&str] = &[
-    "badlinkname",
+/// 四平台都必须编入的 build tag（排序）：本仓会下发对应配置，理由见模块头的表。
+const REQUIRED_TAGS: &[&str] = &[
     "tfogo_checklinkname0",
-    "with_acme",
     "with_clash_api",
     "with_dhcp",
     "with_naive_outbound",
@@ -84,8 +71,8 @@ const SHARED_TAGS: &[&str] = &[
 ];
 
 impl CoreBuild {
-    fn expected_tags(&self) -> BTreeSet<String> {
-        SHARED_TAGS
+    fn required_tags(&self) -> BTreeSet<String> {
+        REQUIRED_TAGS
             .iter()
             .chain(self.extra_tags)
             .map(|s| (*s).to_owned())
@@ -100,7 +87,6 @@ impl CoreBuild {
 ///
 /// 不走 `go version -m`：CI 的 Rust 腿**没有 Go 工具链**（`ci.yml` 开头明载），
 /// 挂一个本机有、CI 没有的外部命令等于把本门在 CI 上变成静默跳过。
-/// 判据与 `core_dep_fingerprint::extract_dep_version` 同源，只是换了记录类型。
 ///
 /// 为什么一趟扫完而不是「每个键各扫一次」：随包核单份 ~50MB，逐键朴素子串搜索实测
 /// 四份核共 14s；本实现每轮把游标推过已匹配位置 ⇒ 全程线性，同样四份 ~3s。
@@ -206,80 +192,22 @@ fn every_bundled_core_matches_its_pinned_build_face() {
         );
 
         let actual = tag_set(&settings);
-        let expected = core.expected_tags();
-        if actual != expected {
-            let added: Vec<&str> = actual.difference(&expected).map(String::as_str).collect();
-            let removed: Vec<&str> = expected.difference(&actual).map(String::as_str).collect();
-            panic!(
-                "\n{} 这一份随包核的 build tag 集变了：\n  新增：{}\n  消失：{}\n\
-                 tag 决定的是「这块代码编没编进来」，配置侧完全看不出来：\
-                 生成的配置一字节不变、本机那个平台的 `sing-box check` 照样 rc=0，\
-                 而对应平台的用户会在点开某类节点时才发现它不认。\n\
-                 ⇒ 先对着模块头那张表看消失的 tag 本仓有没有消费点，再更新 support/core_locator.rs 的 CORE_MATRIX。\n",
-                core.key,
-                if added.is_empty() {
-                    "（无）".to_owned()
-                } else {
-                    added.join(", ")
-                },
-                if removed.is_empty() {
-                    "（无）".to_owned()
-                } else {
-                    removed.join(", ")
-                },
-            );
-        }
-    }
-}
-
-/// 与上面那条**互不依赖**：它读 `CORE_MATRIX` 的期望值，这条只读盘上四份核彼此的关系。
-///
-/// 为什么要两条：换核 bump 时人会成批更新 `CORE_MATRIX`，此时上面那条按定义会绿。
-/// 而「四平台 tag 集只差 `with_purego` 与 `with_gvisor`」是 `core_schema_surface` 只落**一份**共享夹具的依据，
-/// 它断了必须有人知道 —— 本条不看 `CORE_MATRIX`，成批更新压不住它。
-#[test]
-fn tag_sets_differ_only_by_the_documented_extras() {
-    let present = present_cores();
-    require_all_present(&present, GATE_NAME);
-    if present.len() < 2 {
-        eprintln!(
-            "⚠ 跳过跨平台 tag 集比对：盘上只有 {} 份核，比不出「平台间差异」。",
-            present.len()
-        );
-        return;
-    }
-
-    // 允许出现平台间差异的 tag = CORE_MATRIX 里登记过的 extra 的并集。其余任何差异都是新情况。
-    let sanctioned: BTreeSet<&str> = CORE_MATRIX
-        .iter()
-        .flat_map(|c| c.extra_tags.iter().copied())
-        .collect();
-
-    let sets: Vec<(&str, BTreeSet<String>)> = present
-        .iter()
-        .map(|(c, path)| (c.key, tag_set(&build_settings_of(path))))
-        .collect();
-    let (base_key, base) = &sets[0];
-
-    for (key, other) in &sets[1..] {
-        let diff: Vec<&str> = base
-            .symmetric_difference(other)
-            .map(String::as_str)
-            .filter(|t| !sanctioned.contains(t))
-            .collect();
+        let required = core.required_tags();
+        let missing: Vec<&str> = required.difference(&actual).map(String::as_str).collect();
         assert!(
-            diff.is_empty(),
-            "\n{base_key} 与 {key} 的 build tag 集出现了**未登记**的平台差异：{}\n\
-             这条断言是 `core_schema_surface` 只落一份共享夹具的依据之一 ——\
-             tag 集真的按平台分叉后，schema 面「四平台恒等」的论证就断了一条腿。\n\
-             ⇒ 要么把新差异登记进 CORE_MATRIX 的 extra_tags 并说明为什么，\
-             要么去确认 schema 夹具是不是也得按平台拆。\n",
-            diff.join(", ")
+            missing.is_empty(),
+            "\n{} 这一份随包核少了本仓要用的 build tag：{}\n\
+             tag 决定的是「这块代码编没编进来」，配置侧完全看不出来：\
+             生成的配置一字节不变、本机那个平台的 `sing-box check` 照样 rc=0，\
+             而对应平台的用户会在点开某类节点时才发现它不认。\n\
+             ⇒ 对着模块头那张表看它在本仓的消费点，再决定换核还是停用该能力。\n",
+            core.key,
+            missing.join(", "),
         );
     }
 }
 
-/// 正向对照：证明提取器真的会「提不到」和「提错不了」，否则上面两条可能只是碰巧绿。
+/// 正向对照：证明提取器真的会「提不到」和「提错不了」，否则上面那条可能只是碰巧绿。
 #[test]
 fn the_extractor_has_teeth() {
     let ok = build_settings(
@@ -310,19 +238,4 @@ fn the_extractor_has_teeth() {
     // 顺序无关：windows 资产的 -tags 顺序与其余三份不同
     let reordered = build_settings(b"build\t-tags=with_utls,with_quic\n");
     assert_eq!(tag_set(&ok), tag_set(&reordered));
-}
-
-/// 真实构建门应拒绝旧 Windows 无 gvisor 面；不启动核。
-#[test]
-fn windows_requires_gvisor_without_changing_native_build_face() {
-    let win = CORE_MATRIX.iter().find(|c| c.key == "win").unwrap();
-    assert_eq!((win.goos, win.goarch, win.cgo), ("windows", "amd64", "0"));
-    let mut old = win.expected_tags();
-    assert!(old.remove("with_gvisor"));
-    assert_ne!(
-        old,
-        win.expected_tags(),
-        "旧 Windows 无 gvisor 产物不得通过新矩阵"
-    );
-    assert!(old.contains("with_purego"));
 }

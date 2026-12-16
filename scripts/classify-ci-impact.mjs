@@ -561,7 +561,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: true,
     platforms: NO_LEG,
     why:
-      'sing-box config 的生成与 schema 真值；四道强制内核门（core_dep_fingerprint / core_schema_surface / '
+      'sing-box config 的生成与 schema 真值；三道强制内核门（core_schema_surface / '
       + 'core_build_matrix / kernel_accepts_outbounds）都是本 crate 的 tests，必须拿真核回放。不改包内容 ⇒ 不加腿。',
   },
   'crates/singbox-grpc/': {

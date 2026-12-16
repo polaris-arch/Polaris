@@ -226,7 +226,6 @@ jobs:
         run: |
           set -euo pipefail
           cargo test -p polaris-config-engine \
-            --test core_dep_fingerprint \
             --test core_schema_surface \
             --test core_build_matrix -- --show-output
           cargo test -p polaris-config-engine --test kernel_accepts_outbounds

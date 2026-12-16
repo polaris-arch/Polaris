@@ -50,19 +50,15 @@ pub struct CoreBuild {
     pub goos: &'static str,
     pub goarch: &'static str,
     pub cgo: &'static str,
-    /// 逐平台额外的 build tag。今天有两条：
-    /// - `with_purego` 只出现在 linux / windows，mac 两份没有（mac 走 `CGO_ENABLED=1`，
-    ///   用不着 purego 那套无 cgo 兜底）；
-    /// - `with_gvisor` 四桌面显式保留 sing-tun 的 gvisor/mixed 能力；alpha.11 上游默认
-    ///   preset 移除该项后，由桌面 source graph 明确补入。Windows 与 purego 独立，仍 CGO=0。
-    ///   本仓不下发 `stack`；编入能力不代表实际启用或设备验收。
+    /// 逐平台额外必需的 build tag：`with_purego` 只有 linux / windows 需要，
+    /// mac 走 `CGO_ENABLED=1`，用不着 purego 那套无 cgo 兜底。
     pub extra_tags: &'static [&'static str],
 }
 
 /// 随包核的四个平台 —— 本 crate 唯一一份，且**由 [`assert_matrix_matches_manifest`] 钉在
 /// `scripts/desktop-core/release-contract.json` 上**。
 ///
-/// 消费点：`core_build_matrix`（构建面逐平台比对）、`core_dep_fingerprint`（依赖指纹逐平台比对）、
+/// 消费点：`core_build_matrix`（构建面逐平台比对）、
 /// [`bundled_core_candidates_for`]（当前打包目标那一份的路径）。
 ///
 /// 为什么留成结构体表而不是整个从 manifest 派生：`goos` / `goarch` / `cgo` / `extra_tags` /
@@ -77,7 +73,7 @@ pub const CORE_MATRIX: &[CoreBuild] = &[
         goos: "linux",
         goarch: "amd64",
         cgo: "0",
-        extra_tags: &["with_gvisor", "with_purego"],
+        extra_tags: &["with_purego"],
     },
     CoreBuild {
         key: "win",
@@ -86,7 +82,7 @@ pub const CORE_MATRIX: &[CoreBuild] = &[
         goos: "windows",
         goarch: "amd64",
         cgo: "0",
-        extra_tags: &["with_gvisor", "with_purego"],
+        extra_tags: &["with_purego"],
     },
     CoreBuild {
         key: "mac-arm64",
@@ -95,7 +91,7 @@ pub const CORE_MATRIX: &[CoreBuild] = &[
         goos: "darwin",
         goarch: "arm64",
         cgo: "1",
-        extra_tags: &["with_gvisor"],
+        extra_tags: &[],
     },
     CoreBuild {
         key: "mac-x64",
@@ -104,7 +100,7 @@ pub const CORE_MATRIX: &[CoreBuild] = &[
         goos: "darwin",
         goarch: "amd64",
         cgo: "1",
-        extra_tags: &["with_gvisor"],
+        extra_tags: &[],
     },
 ];
 
@@ -291,7 +287,7 @@ pub fn command_for_core_target(target: &str, core: &Path) -> Command {
 }
 
 /// 为当前 package/local 目标核构造命令。
-#[allow(dead_code)] // core_dep_fingerprint 单独编译此模块，只读二进制而不执行它。
+#[allow(dead_code)] // core_build_matrix 单独编译此模块，只读二进制而不执行它。
 pub fn command_for_core(core: &Path) -> Command {
     command_for_core_target(&kernel_gate_target(), core)
 }
