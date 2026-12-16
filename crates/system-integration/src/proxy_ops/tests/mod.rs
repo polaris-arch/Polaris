@@ -1156,6 +1156,7 @@ fn exact_system_to_system_disable_restores_earliest_original() {
     let crate::proxy::ProxyMarkerReplaceOutcome::Replaced(second) = marker.replace_if_current(
         first.txn_id.as_deref().unwrap(),
         "127.0.0.1:8080",
+        &original,
         &first_applied,
         &second_applied,
     ) else {
@@ -6018,6 +6019,7 @@ fn seed_failed_mac_replacement(
     let crate::proxy::ProxyMarkerReplaceOutcome::Replaced(replacement) = marker.replace_if_current(
         owned.txn_id.as_deref().unwrap(),
         "127.0.0.1:8081",
+        &original,
         &prior,
         &applied,
     ) else {
@@ -6169,6 +6171,7 @@ fn old_plan_one_replacement_does_not_invent_prior_applied_provenance() {
     let crate::proxy::ProxyMarkerReplaceOutcome::Replaced(replacement) = marker.replace_if_current(
         owned.txn_id.as_deref().unwrap(),
         "127.0.0.1:8081",
+        &original,
         &prior,
         &applied,
     ) else {
@@ -6470,6 +6473,104 @@ fn live_production_linux_bypass_replacement_readback_and_original_restore_use_al
     );
     assert_eq!(*runner.current.borrow(), initial);
     assert_eq!(c.marker.read_checked(), ProxyMarkerRead::Missing);
+}
+
+/// 用户在运行中只改例外清单：换端口和停止照常，最后还原他的清单。
+#[test]
+fn live_change_and_release_keep_a_bypass_edit() {
+    let mut next = req();
+    next.http_port = 8094;
+
+    let original = exact_linux_snapshot("proxy.corp:3128")
+        .linux_gsettings
+        .unwrap();
+    let runner = StatefulLinuxRunner::new(original.clone());
+    let ops =
+        SystemProxyOpsImpl::with_platform(runner.clone(), Platform::Linux).with_noop_sleeper();
+    let mut c = SystemProxyController::new(ops, mem_marker());
+    c.enable(&req()).unwrap();
+    runner.current.borrow_mut().ignore_hosts = "['user.test']".into();
+    let change = c.prepare_effect(Some(&next)).unwrap();
+    assert_eq!(
+        c.apply_effect(&change, "linux-port").outcome,
+        TakeoverOutcome::Applied
+    );
+    assert_eq!(
+        *runner.current.borrow(),
+        linux_applied_snapshot(&next).unwrap()
+    );
+    runner.current.borrow_mut().ignore_hosts = "['user.again']".into();
+    let release = c.prepare_effect(None).unwrap();
+    assert_eq!(
+        c.apply_effect(&release, "linux-release").outcome,
+        TakeoverOutcome::Applied
+    );
+    assert_eq!(
+        *runner.current.borrow(),
+        LinuxGSettingsSnapshot {
+            ignore_hosts: "['user.again']".into(),
+            ..original
+        }
+    );
+
+    let original = windows_original_snapshot().windows_registry.unwrap();
+    let writer = Arc::new(ExactWindowsWriter::new(original.clone()));
+    let ops = ops_for(Platform::Win, MockRunner::default())
+        .with_noop_sleeper()
+        .with_windows_registry_writer(writer.clone(), true);
+    let mut c = SystemProxyController::new(ops, mem_marker());
+    c.enable(&req()).unwrap();
+    let edited = WindowsRegistryStringValue::PresentValue("user.test".into());
+    writer.current.lock().unwrap().proxy_override = edited.clone();
+    let change = c.prepare_effect(Some(&next)).unwrap();
+    assert_eq!(
+        c.apply_effect(&change, "windows-port").outcome,
+        TakeoverOutcome::Applied
+    );
+    c.disable().unwrap();
+    assert_eq!(
+        *writer.current.lock().unwrap(),
+        WindowsProxyRegistrySnapshot {
+            proxy_override: edited,
+            ..original
+        }
+    );
+}
+
+#[test]
+fn live_change_accepts_only_bypass_edits_on_macos() {
+    let original = exact_mac_snapshot(vec![exact_mac_service("a", true)]);
+    let applied = replacement_mac_snapshot(8080);
+    let exceptions = crate::proxy::MacProxyPropertyValue::PropertyListXml(
+        r#"<plist version="1.0"><array><string>user.test</string></array></plist>"#.into(),
+    );
+    let mut edited = applied.clone();
+    edited.mac_services[0].configuration_plist = Some(
+        r#"<plist version="1.0"><dict><key>HTTPPort</key><integer>8080</integer><key>ExceptionsList</key><array><string>user.test</string></array></dict></plist>"#.into(),
+    );
+    edited.mac_services[0]
+        .touched
+        .as_mut()
+        .unwrap()
+        .exceptions
+        .clone_from(&exceptions);
+    let c = SystemProxyController::new(exact_ops(edited.clone()), mem_marker());
+    let restored = c
+        .original_after_edits(&original, &original, &applied, &edited)
+        .unwrap();
+    let mut expected = original.clone();
+    expected.mac_services[0]
+        .touched
+        .as_mut()
+        .unwrap()
+        .exceptions = exceptions;
+    assert_eq!(restored, expected);
+
+    let readdressed = replacement_mac_snapshot(9000);
+    assert!(matches!(
+        c.original_after_edits(&original, &original, &applied, &readdressed),
+        Err(SystemIntegrationError::ProxyOwnershipChanged)
+    ));
 }
 
 #[test]

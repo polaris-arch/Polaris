@@ -1026,11 +1026,12 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         }
     }
 
-    /// System→System 目标变化：只替换仍为同一 Owned 事务的 marker，并保留最早 original。
+    /// System→System 目标变化：只替换仍为同一 Owned 事务的 marker；`original` 是届时应还原的值。
     pub fn replace_if_current(
         &self,
         old_txn_id: &str,
         our_host_port: &str,
+        original: &ProxyTransactionSnapshot,
         apply_base: &ProxyTransactionSnapshot,
         applied: &ProxyTransactionSnapshot,
     ) -> ProxyMarkerReplaceOutcome {
@@ -1052,22 +1053,19 @@ impl<Fs: MarkerFs> ProxyMarker<Fs> {
         } else {
             None
         };
-        let Some(exact_original) = current.exact_original else {
-            return ProxyMarkerReplaceOutcome::Mismatch;
-        };
         if our_host_port.is_empty()
             || !valid_transaction_snapshot(apply_base)
             || !valid_transaction_snapshot(applied)
-            || snapshot_kind(&exact_original) != snapshot_kind(apply_base)
-            || snapshot_kind(&exact_original) != snapshot_kind(applied)
-            || !valid_transaction_snapshot_pair(&exact_original, apply_base)
+            || snapshot_kind(original) != snapshot_kind(apply_base)
+            || snapshot_kind(original) != snapshot_kind(applied)
+            || !valid_transaction_snapshot_pair(original, apply_base)
             || !valid_transaction_snapshot_pair(apply_base, applied)
         {
             return ProxyMarkerReplaceOutcome::Mismatch;
         }
         let mut replacement = current_marker(
             our_host_port,
-            exact_original,
+            original.clone(),
             apply_base.clone(),
             applied.clone(),
         );

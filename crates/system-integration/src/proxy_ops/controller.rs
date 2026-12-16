@@ -57,6 +57,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             ));
         }
         let before = self.ops.capture_transaction_snapshot()?;
+        let mut original_now = None;
         let marker = match self.marker.read_checked() {
             ProxyMarkerRead::Missing => None,
             ProxyMarkerRead::CurrentValidated(marker)
@@ -71,11 +72,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                         "live proxy marker lacks exact snapshots",
                     ));
                 };
-                if self.ops.snapshot_relation(base, applied, &before)
-                    != ProxySnapshotRelation::Exact
-                {
-                    return Err(SystemIntegrationError::ProxyOwnershipChanged);
-                }
+                original_now = Some(self.original_after_edits(original, base, applied, &before)?);
                 validate_restore_scope(original, applied, &before)?;
                 Some(marker)
             }
@@ -87,10 +84,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
         };
         let target = match request {
             Some(request) => self.ops.build_applied_snapshot(request, &before)?,
-            None => marker
-                .as_ref()
-                .and_then(|m| m.exact_original.clone())
-                .unwrap_or_else(|| before.clone()),
+            None => original_now.unwrap_or_else(|| before.clone()),
         };
         Ok(PreparedProxyEffect {
             marker_path: self.marker.path().to_owned(),
@@ -99,6 +93,25 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             target,
             request: request.cloned(),
         })
+    }
+
+    /// 停止时应还原的值。用户只改过例外清单时地址仍是我们的，热应用照常进行并保留他的清单。
+    pub(super) fn original_after_edits(
+        &self,
+        original: &ProxyTransactionSnapshot,
+        base: &ProxyTransactionSnapshot,
+        applied: &ProxyTransactionSnapshot,
+        current: &ProxyTransactionSnapshot,
+    ) -> Result<ProxyTransactionSnapshot, SystemIntegrationError> {
+        if self.ops.snapshot_relation(base, applied, current) == ProxySnapshotRelation::Exact {
+            return Ok(original.clone());
+        }
+        let edited = with_live_bypass(applied, current);
+        if self.ops.snapshot_relation(base, &edited, current) != ProxySnapshotRelation::Exact {
+            return Err(SystemIntegrationError::ProxyOwnershipChanged);
+        }
+        Ok(owned_restore_target(original, applied, current, false)?
+            .unwrap_or_else(|| original.clone()))
     }
 
     pub fn effect_facts_match(
@@ -211,7 +224,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                     txn_id,
                     ProxyMarkerPhase::Owned,
                     &prepared.before,
-                    None,
+                    Some(&prepared.target),
                 ) {
                     ProxyMarkerMutationOutcome::Updated => {}
                     _ => {
@@ -223,6 +236,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 let mut restoring = marker.clone();
                 restoring.phase = ProxyMarkerPhase::Restoring;
                 restoring.plan_version = crate::proxy::PROXY_TRANSACTION_PLAN_VERSION;
+                restoring.exact_original = Some(prepared.target.clone());
                 restoring.exact_restore_base = Some(prepared.before.clone());
                 if self.marker.read_checked()
                     != ProxyMarkerRead::CurrentValidated(restoring.clone())
@@ -388,15 +402,8 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                     ));
                 };
                 let current = self.ops.capture_transaction_snapshot()?;
-                if self
-                    .ops
-                    .snapshot_relation(old_apply_base, old_applied, &current)
-                    != ProxySnapshotRelation::Exact
-                {
-                    return Err(SystemIntegrationError::proxy(
-                        "系统代理当前状态不再精确匹配 Owned marker，拒绝覆盖",
-                    ));
-                }
+                let original_now =
+                    self.original_after_edits(original, old_apply_base, old_applied, &current)?;
                 // Do not launder newly added PAC/unowned fields into replacement authority.
                 validate_restore_scope(original, old_applied, &current)?;
                 let applied = self.ops.build_applied_snapshot(req, &current)?;
@@ -404,6 +411,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                 let replaced = self.marker.replace_if_current(
                     old_txn_id,
                     &req.our_host_port(),
+                    &original_now,
                     &current,
                     &applied,
                 );
@@ -418,7 +426,7 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
                         ProxyMarkerReplaceOutcome::Replaced(_) => unreachable!(),
                     }));
                 };
-                (original.clone(), current, applied, *transaction)
+                (original_now, current, applied, *transaction)
             }
             ProxyMarkerRead::CurrentValidated(_) => {
                 return Err(SystemIntegrationError::proxy(
@@ -1052,6 +1060,30 @@ impl<Ops: SystemProxyOps, Fs: MarkerFs> SystemProxyController<Ops, Fs> {
             )),
         }
     }
+}
+
+/// `ours` 换上现状里的例外清单，其余不变。
+fn with_live_bypass(
+    ours: &ProxyTransactionSnapshot,
+    current: &ProxyTransactionSnapshot,
+) -> ProxyTransactionSnapshot {
+    let mut ours = ours.clone();
+    if let (Some(ours), Some(now)) = (&mut ours.windows_registry, &current.windows_registry) {
+        ours.proxy_override.clone_from(&now.proxy_override);
+    }
+    if let (Some(ours), Some(now)) = (&mut ours.linux_gsettings, &current.linux_gsettings) {
+        ours.ignore_hosts.clone_from(&now.ignore_hosts);
+    }
+    for service in &mut ours.mac_services {
+        if let Some(now) = current.mac_services.iter().find(|now| {
+            now.service_id == service.service_id
+                && now.protocol_enabled == service.protocol_enabled
+                && now.matches_except_bypass(service)
+        }) {
+            service.clone_from(now);
+        }
+    }
+    ours
 }
 
 // `ours` 是仍归 Polaris 的值：与它相同的写回原值，其余保留当前值。

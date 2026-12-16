@@ -638,7 +638,7 @@ fn marker_v2_same_port_new_transaction_rejects_stale_update_and_clear() {
     );
     let next_applied = exact_linux_snapshot("127.0.0.1:7891");
     let ProxyMarkerReplaceOutcome::Replaced(new) =
-        marker.replace_if_current(old_id, "127.0.0.1:7890", &applied, &next_applied)
+        marker.replace_if_current(old_id, "127.0.0.1:7890", &original, &applied, &next_applied)
     else {
         panic!("replace must succeed");
     };
@@ -761,7 +761,7 @@ fn std_marker_fs_lock_contention_fails_all_mutations_closed() {
         .expect("first independent fd reacquires lock");
     let txn_id = begun.txn_id.as_deref().unwrap();
     assert_eq!(
-        blocked.replace_if_current(txn_id, "127.0.0.1:7891", &applied, &original),
+        blocked.replace_if_current(txn_id, "127.0.0.1:7891", &original, &applied, &original),
         ProxyMarkerReplaceOutcome::PersistFailed
     );
     assert_eq!(
