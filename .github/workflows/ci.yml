@@ -27,10 +27,6 @@ name: CI
 #   · 全矩阵事件下 windows / macos 各起两个 job（lint、test），两边都要冷编同一批 C 依赖。
 #
 # ── 反馈架构（2026-08-26 按公开仓实况更新）──
-# 2026-10-18: direct non-force polaris-main pushes containing only existing regular
-# first-level Node-test content changes may omit native work after the existing
-# release classifiers agree. Node/UI gates still run; PR/merge/call/manual stay full.
-# Missing history or ambiguous output never omits native checks.
 #    标准 GitHub-hosted runner 对公开仓不计分钟额度；仍需控制等待、并发与无信息量重跑。
 #    此前每次 push main = 3-OS CI + 4 平台 Package 并行，反馈噪声与 artifact 体积都过高。
 #   · push dev / polaris-main（快速反馈）：矩阵 job 只跑 ubuntu-22.04 一条腿 —— 最便宜、最快反馈；
@@ -120,16 +116,12 @@ jobs:
     permissions:
       contents: read
     outputs:
-      native_required: ${{ steps.native_impact.outputs.native_required }}
       native_dns_formal: ${{ steps.native_dns_admission.outputs.formal_default }}
       native_dns_formal_app: ${{ steps.native_dns_admission.outputs.formal_app }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          # The previous tip is normally a direct parent. Missing/multi-push
-          # history falls back to full native CI instead of fetching more history.
-          fetch-depth: 2
       - name: Reject tracked local acceptance material
         shell: bash
         run: |
@@ -143,9 +135,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '26'
-      - name: Classify native CI impact
-        id: native_impact
-        run: node scripts/classify-ci-impact.mjs --native-ci
       - name: Admit exact final candidate SYSTEM request
         shell: bash
         env:
@@ -180,7 +169,6 @@ jobs:
           }
           NODE
       - name: Install existing Rust formatting toolchain
-        if: steps.native_impact.outputs.native_required != 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -190,15 +178,12 @@ jobs:
           rustc -Vv
           cargo fmt --version
       - name: Check workspace formatting before native compilation
-        if: steps.native_impact.outputs.native_required != 'false'
         run: cargo fmt --all -- --check
 
   native_dns_candidate_gates:
     needs: cheap_format
     # Committed formal defaults use the same caller/App SHA and three-host gate plan.
-    if: >-
-      ${{ needs.cheap_format.outputs.native_required != 'false'
-          && needs.cheap_format.outputs.native_dns_formal == 'true' }}
+    if: needs.cheap_format.outputs.native_dns_formal == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/native-dns-candidate.yml
@@ -208,8 +193,6 @@ jobs:
   # ══ 检查类之一：fmt + clippy（矩阵）；Linux 腿另跑 rustdoc 与 Cronet 来源解析 ══
   lint:
     needs: cheap_format
-    if: >-
-      needs.cheap_format.outputs.native_required != 'false'
     name: fmt + clippy (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -439,13 +422,11 @@ jobs:
   # job 不起。其余一切入口（push / PR / merge queue / package.yml 的 workflow_call / dispatch 选
   # all 或 ubuntu-22.04）本条件恒真。`os != ''` 那一项与矩阵表达式同源：package.yml 的
   # workflow_dispatch 经 workflow_call 传进来的 payload 没有 `os`，空串必须落到「跑」这一侧。
-  # 判据由 `ui/src/contracts/package-ci-matrix-contract.test.ts` 逐入口求值钉住（含反向对照）。
   cross:
     needs: cheap_format
     name: cross-target clippy + android face
     if: >-
-      needs.cheap_format.outputs.native_required != 'false'
-      && !(github.event_name == 'workflow_dispatch'
+      !(github.event_name == 'workflow_dispatch'
         && github.event.inputs.os != ''
         && github.event.inputs.os != 'all'
         && github.event.inputs.os != 'ubuntu-22.04')
@@ -655,8 +636,6 @@ jobs:
   # Build 与 Test 留在同一个 job：`cargo test` 复用 `cargo build` 出的依赖 rlib，拆开就是编两遍。
   test:
     needs: cheap_format
-    if: >-
-      needs.cheap_format.outputs.native_required != 'false'
     name: build + test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -1214,55 +1193,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Record ordinary candidate outcomes without claiming skipped acceptance
-        if: ${{ always() && needs.cheap_format.outputs.native_dns_formal == 'true' }}
-        shell: bash
-        env:
-          HOST_OUTCOME: ${{ steps.native_dns_host.outcome }}
-          ACQUIRE_OUTCOME: ${{ steps.native_dns_acquire.outcome }}
-          IDENTITY_OUTCOME: ${{ steps.native_dns_identity.outcome }}
-          BEFORE_OUTCOME: ${{ steps.native_dns_before.outcome }}
-          BUILD_OUTCOME: ${{ steps.workspace_build.outcome }}
-          WORKSPACE_OUTCOME: ${{ steps.workspace_tests.outcome }}
-          RUNTIME_OUTCOME: ${{ steps.native_dns_app_runtime.outcome }}
-          AFTER_OUTCOME: ${{ steps.native_dns_after.outcome }}
-          DIRECTORY_OUTCOME: ${{ steps.windows_directory_acceptance.outcome }}
-          SYSTEM_FRESH_OUTCOME: ${{ steps.windows_system_fresh.outcome }}
-          SYSTEM_PREBUILT_OUTCOME: ${{ steps.windows_system_prebuilt.outcome }}
-        run: |
-          node --input-type=module - <<'NODE'
-          import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-          import { nativeRuntimeSummary } from './scripts/run-native-dns-controlled-tests.mjs';
-          const e = process.env, directory = 'native-dns-ci-evidence';
-          mkdirSync(directory, { recursive: true });
-          const outcomes = Object.fromEntries(Object.entries(e).filter(([key]) => key.endsWith('_OUTCOME')));
-          const receipt = `resources/.release-receipts/${e.CORE_PLATFORM}.json`;
-          if (existsSync(receipt)) copyFileSync(receipt, `${directory}/acquisition-receipt.json`);
-          if (e.POLARIS_CORE_IDENTITY_FILE && existsSync(e.POLARIS_CORE_IDENTITY_FILE))
-            copyFileSync(e.POLARIS_CORE_IDENTITY_FILE, `${directory}/compiled-core-manifest.json`);
-          const nativeProductionRuntime = nativeRuntimeSummary(directory, e);
-          const windowsProxyRuntimeTests = e.RUNNER_OS === 'Windows' ? nativeProductionRuntime : { state: 'see nativeProductionRuntime' };
-          const value = { schema: 'polaris-native-dns-ordinary-ci-v1', candidate: e.CORE_CANDIDATE,
-            selection: 'formal-default',
-            runId: e.GITHUB_RUN_ID, attempt: e.GITHUB_RUN_ATTEMPT, workflowRef: e.GITHUB_WORKFLOW_REF,
-            platform: e.CORE_PLATFORM ?? null, outcomes,
-            systemAcceptance: {
-              state: [e.SYSTEM_FRESH_OUTCOME, e.SYSTEM_PREBUILT_OUTCOME].every((v) => v === 'success') ? 'passed'
-                : [e.SYSTEM_FRESH_OUTCOME, e.SYSTEM_PREBUILT_OUTCOME].some((v) => ['success', 'failure', 'cancelled'].includes(v)) ? 'failed-or-incomplete' : 'unexecuted',
-              scope: 'system-producer-user-consumer-bootstrap-only',
-              fresh: e.SYSTEM_FRESH_OUTCOME || 'unexecuted', prebuiltUser: e.SYSTEM_PREBUILT_OUTCOME || 'unexecuted',
-              evidence: 'Separate Windows directory artifact: system-fresh and system-prebuilt-user current attempt bindings; excludes packaged and device acceptance',
-            },
-            nativeProductionRuntime, windowsProxyRuntimeTests,
-            AppAccepted: false, packagedAcceptance: false, publicationEligible: false };
-          writeFileSync(`${directory}/summary.json`, JSON.stringify(value, null, 2) + '\n');
-          NODE
-
       - name: Always preserve exact ordinary candidate evidence
         if: ${{ always() && needs.cheap_format.outputs.native_dns_formal == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: native-dns-ordinary-ci-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: native-dns-ci-evidence
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14

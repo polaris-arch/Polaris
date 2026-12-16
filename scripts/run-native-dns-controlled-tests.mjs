@@ -2,7 +2,7 @@
 // Current Cargo artifacts: source libtests and a separate normal-library native carrier. No cached verdicts.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -544,26 +544,6 @@ export async function withNativeSession(selected, env, directory, run, start = s
   }
   if (error) throw error;
 }
-function readSessionResults(directory, binding, executableSha256) {
-  const r = JSON.parse(textBytes(boundedBytes(join(directory, SESSION_RESULTS), 256 * 1024)));
-  demand(r.schema === 'polaris-native-session-runtime-v1' && JSON.stringify(r.binding) === JSON.stringify(binding)
-    && r.executableSha256 === executableSha256 && JSON.stringify(r.requiredCases) === JSON.stringify(TESTS)
-    && ['unmet', 'completed', 'cleanup-unconfirmed'].includes(r.state), 'Session receipt source/scope/state differs');
-  const output = {};
-  for (const name of ['stdout', 'stderr']) {
-    const s = r.streams?.[name], file = `native-session.${name}.log`;
-    const b = boundedBytes(join(directory, file), SESSION_OUTPUT_LIMIT);
-    demand(s?.file === file && s.bytes === b.length && s.sha256 === digestBytes(b), 'Session original streams differ');
-    output[name] = textBytes(b);
-  }
-  const observed = sessionFromOriginal(r, output, binding);
-  demand(r.teardownConfirmed === observed.teardownConfirmed && r.unopenedExitConfirmed === observed.unopenedExitConfirmed,
-    'Session completion summary differs from original process/streams');
-  demand(r.preparation ? observed.teardownConfirmed : observed.unopenedExitConfirmed,
-    r.preparation ? 'Session teardown unconfirmed; retain original data' : 'Unopened prerequisite executor differs');
-  return r;
-}
-
 const nativeFields = (record) => record && Object.fromEntries([
   'schema', 'case', 'processId', 'result', 'carrier', 'validationCustodyDrained', 'publicationEligible',
 ].map((key) => [key, record[key]]));
@@ -574,96 +554,6 @@ function preserveExecutor(row, result, name) {
     [key, { file: `${name.split('::').at(-1)}${key === 'log' ? '' : `.${key}`}.log`,
       bytes: result[`${prefix}Bytes`] ?? null, sha256: result[`${prefix}Sha256`] ?? null }]));
   row.state = 'cleanup-unknown';
-}
-
-function readCaseResult(row, name, directory, executableSha256) {
-  const e = row.executor;
-  demand(e && (e.processId === null || Number.isSafeInteger(e.processId) && e.processId > 0)
-    && (e.status === null || Number.isInteger(e.status)) && (e.error === null || typeof e.error === 'string')
-    && ['timedOut', 'cleanupUncertain', 'interrupted'].every((key) => typeof e[key] === 'boolean'), 'Incomplete executor authority');
-  demand(row.executableBeforeSha256 === executableSha256 && row.executableAfterSha256 === executableSha256,
-    'Per-case executable identity differs or was not confirmed');
-  const result = { ...e };
-  for (const key of ['log', 'stdout', 'stderr']) {
-    const expectedFile = `${name.split('::').at(-1)}${key === 'log' ? '' : `.${key}`}.log`, s = row.streams?.[key];
-    demand(s?.file === expectedFile && Number.isSafeInteger(s.bytes) && s.bytes >= 0 && /^[a-f0-9]{64}$/.test(s.sha256 ?? ''),
-      'Missing or foreign native stream identity');
-    const bytes = boundedBytes(join(directory, expectedFile));
-    demand(bytes.length === s.bytes && digestBytes(bytes) === s.sha256, 'Native stream bytes/hash differ');
-    if (key !== 'log') result[key] = textBytes(bytes);
-    result[`${key}Bytes`] = bytes.length; result[`${key}Sha256`] = s.sha256;
-  }
-  return result;
-}
-function confirmedGraph(result, name, directory, executableSha256) {
-  const r = productionGraphRecord(result, name);
-  if (!r) return name !== TESTS[2];
-  const bytes = boundedBytes(join(directory, 'default-production-graph.json'), 4 * 1024 * 1024);
-  const receipt = JSON.parse(textBytes(boundedBytes(join(directory, 'default-production-graph.receipt.json'), 1024 * 1024)));
-  demand(bytes.equals(Buffer.from(r.configJson, 'utf8')) && receipt.sha256 === r.sha256 && receipt.bytes === r.bytes
-    && receipt.processId === result.processId && receipt.testName === name && receipt.executableSha256 === executableSha256
-    && receipt.stdoutSha256 === result.stdoutSha256 && receipt.stdoutBytes === result.stdoutBytes
-    && receipt.stderrSha256 === result.stderrSha256 && receipt.stderrBytes === result.stderrBytes && receipt.appAccepted === false,
-  'Native graph receipt binding differs');
-  return true;
-}
-
-// Read-only consumer: reselect the current Cargo artifact and re-run the same
-// native/cleanup/graph decoders over hash-bound original streams. No libtest fallback.
-export function nativeRuntimeSummary(directory, env, root = process.cwd(), run = execFileSync) {
-  const tests = TESTS.map((name) => ({ name, state: 'unexecuted', cleanup: 'not-started', invoked: false,
-    log: join(directory, `${name.split('::').at(-1)}.stdout.log`) }));
-  const summary = { state: 'unexecuted', requirementState: 'open', scope: 'Six required normal-production-library lifecycle, hot-switch and stats cases; ordinary source preparation does not authorize required Mac root/Windows SYSTEM provider installation or execution; no packaged acceptance',
-    nativeProduction: false, nonTest: false, tests, AppAccepted: false, packagedAcceptance: false, publicationEligible: false };
-  try {
-    const artifact = nativeArtifact(resolve(root), directory);
-    const binding = { ...nativeBinding(root, directory, env, run), files: artifact.files };
-    const session = readSessionResults(directory, binding, artifact.selected.sha256);
-    Object.assign(summary, { session, binding });
-    if (!existsSync(join(directory, NATIVE_RESULTS))) return { ...summary, state: session.state === 'unmet' ? 'unmet-prerequisite' : 'failed-or-incomplete', evidenceState: 'bound', tests: tests.map(row => ({ ...row, state: session.state === 'unmet' ? 'unmet-prerequisite' : row.state, required: true, prerequisite: session.prerequisite ?? session.preparation })) };
-    const receipt = JSON.parse(textBytes(boundedBytes(join(directory, NATIVE_RESULTS), 2 * 1024 * 1024)));
-    demand(receipt.schema === 'polaris-native-production-runtime-v1' && JSON.stringify(receipt.binding) === JSON.stringify(binding)
-      && JSON.stringify(receipt.executable) === JSON.stringify({ ...selectionIdentity(artifact.selected), sha256: artifact.selected.sha256 })
-      && ['in-progress', 'completed', 'aborted'].includes(receipt.phase)
-      && Array.isArray(receipt.cases) && JSON.stringify(receipt.cases.map((row) => row.name)) === JSON.stringify(TESTS),
-    'Native runtime receipt belongs to another source/candidate/run/artifact or case scope');
-    Object.assign(summary, { nativeProduction: true, nonTest: true, binding, executable: receipt.executable,
-      evidenceState: 'bound', phase: receipt.phase, failure: receipt.failure });
-    for (const [index, row] of receipt.cases.entries()) {
-      const view = tests[index], name = TESTS[index];
-      try {
-        if (row.state === 'unexecuted') {
-          demand(row.executor === null && row.streams === null && row.executableBeforeSha256 === null
-            && row.executableAfterSha256 === null && row.failure === null, 'Unexecuted native row contains execution facts');
-          continue;
-        }
-        demand(['started', 'passed', 'failed', 'cleanup-unknown'].includes(row.state), 'Unknown native case state');
-        Object.assign(view, { invoked: true, state: 'cleanup-unknown', cleanup: 'unknown', failure: row.failure });
-        if (!row.executor) continue;
-        const result = readCaseResult(row, name, directory, artifact.selected.sha256);
-        view.processId = result.processId; view.status = result.status;
-        view.executor = { ...row.executor };
-        view.streams = row.streams;
-        const clean = confirmedCleanup(result, name), record = nativeCaseRecord(result, name);
-        view.cleanup = clean ? 'confirmed' : 'unknown'; view.nativeResult = record?.result ?? null;
-        view.nativeRecord = nativeFields(record);
-        if (!clean) continue;
-        const graph = confirmedGraph(result, name, directory, artifact.selected.sha256);
-        view.graphRequired = name === TESTS[2]; view.graphVerified = view.graphRequired ? graph : null;
-        view.state = row.state === 'passed' && !row.failure && graph && exactNativePass(result, name) ? 'passed' : 'failed';
-      } catch (error) { Object.assign(view, { state: 'invalid-evidence', failure: problem(error) }); }
-    }
-    const passed = session.state === 'completed' && session.failure === null && session.preparation?.state === 'ready'
-      && session.teardownConfirmed === true && session.teardown.startedCases === TESTS.length
-      && receipt.phase === 'completed' && receipt.failure === null && env.RUNTIME_OUTCOME === 'success'
-      && tests.every((row) => row.state === 'passed');
-    summary.state = passed ? 'passed' : tests.some((row) => row.invoked || row.state === 'invalid-evidence') ? 'failed-or-incomplete' : 'unexecuted';
-    summary.requirementState = passed ? 'satisfied' : 'open';
-    return summary;
-  } catch (error) {
-    return { ...summary, state: 'failed-or-incomplete', evidenceState: 'invalid', failure: problem(error),
-      tests: tests.map((row) => ({ ...row, state: 'invalid-evidence', cleanup: 'unknown' })) };
-  }
 }
 
 export async function runTests(selected, env, directory, execute = executeCommand) {

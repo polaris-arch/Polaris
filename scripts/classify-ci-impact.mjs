@@ -4,7 +4,7 @@
  * 把一次提交的路径差集分类为发布风险面。
  *
  * 输出是稳定 JSON：
- *   - kernel: 是否必须下载真实随包核并执行强制内核门；
+ *   - kernel: 是否影响随包内核（点亮预检与 Android 腿）；内核门本身由 CI 的 native_dns_candidate_gates 跑；
  *   - platforms: 必须实际构建安装包的平台腿；
  *   - preflight: 是否需要静态打包/内核预检；
  *   - hasPackage: 是否存在安装包构建腿；
@@ -37,8 +37,7 @@
  * `run:` 的每个仓库脚本、以及 verify-packaging 当判据读的每个源文件，都必须触发打包腿。
  */
 
-import { appendFileSync, readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1174,79 +1173,7 @@ function stdinPaths() {
   return input.toString('utf8').split(separator);
 }
 
-// Separate from kernel/package impact: pure Rust logic often has no package
-// impact but still requires native CI. Only existing Node-test content changes
-// on the ordinary polaris-main push may reuse the full Linux Node/UI gates instead.
-export function classifyNativeImpact(rawDiff) {
-  const full = (reason) => ({ nativeRequired: true, reason });
-  if (typeof rawDiff !== 'string' || !rawDiff || !rawDiff.endsWith('\0')) return full('missing-or-empty-diff');
-  const fields = rawDiff.slice(0, -1).split('\0');
-  if (fields.length % 2 !== 0) return full('malformed-raw-diff');
-  const paths = [];
-  for (let i = 0; i < fields.length; i += 2) {
-    const row = /^:100644 100644 ([0-9a-f]{40}) ([0-9a-f]{40}) M$/.exec(fields[i]);
-    const path = fields[i + 1];
-    if (!row || row[1] === row[2] || [row[1], row[2]].some((oid) => /^0+$/.test(oid)))
-      return full('not-existing-regular-file-content-only');
-    // Match the visible, first-level gate-node-test.mjs glob without normalizing
-    // a malformed raw Git path into a different, apparently safe path.
-    if (!/^scripts\/[a-z0-9][a-z0-9.-]*\.test\.mjs$/.test(path)) return full('not-node-test-only');
-    paths.push(path);
-  }
-  if (new Set(paths).size !== paths.length) return full('duplicate-raw-path');
-  const impact = classifyImpact(paths);
-  if (impact.kernel || impact.preflight || impact.hasPackage || impact.platforms.length
-      || impact.android || impact.unregisteredScopes.length)
-    return full('existing-release-impact-requires-native');
-  return { nativeRequired: false, reason: 'existing-node-test-content-only; full Release Risk Node and UI gates still required', paths };
-}
-
-// github context belongs to the caller in a reusable workflow. Checking the
-// exact direct CI workflow_ref keeps Package/release calls full even if they
-// inherit a push event. PR/merge queue retain their real three-host Node tests.
-export function classifyNativeCiEvent(env, event, run = execFileSync) {
-  const full = (reason) => ({ nativeRequired: true, reason });
-  if (env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/polaris-main'
-      || env.GITHUB_WORKFLOW !== 'CI'
-      || env.GITHUB_WORKFLOW_REF !== `${env.GITHUB_REPOSITORY}/.github/workflows/ci.yml@refs/heads/polaris-main`)
-    return full('not-ordinary-direct-polaris-main-push');
-  if (!event || event.forced !== false || event.created !== false || event.deleted !== false)
-    return full('forced-created-deleted-or-unknown-push');
-  const sha = /^[0-9a-f]{40}$/;
-  if (!sha.test(event.before) || !sha.test(event.after) || /^0+$/.test(event.before)
-      || event.after !== env.GITHUB_SHA || event.before === event.after)
-    return full('unreliable-push-endpoints');
-  try {
-    const options = { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 };
-    if (run('git', ['rev-parse', 'HEAD'], options).trim() !== event.after)
-      return full('checkout-head-differs');
-    run('git', ['cat-file', '-e', `${event.before}^{commit}`], options);
-    run('git', ['merge-base', '--is-ancestor', event.before, event.after], options);
-    const diff = run('git', ['diff', '--raw', '--abbrev=40', '--no-renames', '-z', event.before, event.after, '--'], options);
-    return classifyNativeImpact(diff);
-  } catch {
-    // A shallow/missing base, history rewrite, failed command, oversized diff,
-    // or unavailable objects never grants the exemption. No remote fetch/retry.
-    return full('unreliable-history-or-diff');
-  }
-}
-
 function main() {
-  if (process.argv.includes('--native-ci')) {
-    let result;
-    try {
-      result = classifyNativeCiEvent(process.env, JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')));
-    } catch {
-      result = { nativeRequired: true, reason: 'missing-or-invalid-event' };
-    }
-    process.stdout.write(`${JSON.stringify(result)}\n`);
-    if (process.env.GITHUB_OUTPUT)
-      appendFileSync(process.env.GITHUB_OUTPUT, `native_required=${result.nativeRequired}\n`);
-    if (process.env.GITHUB_STEP_SUMMARY)
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Native CI required: ${result.nativeRequired}. ${result.reason}\n`
-        + (result.paths ? `Changed Node tests: ${result.paths.join(', ')}\nNative checks are not executed for this test-only change; this is not a native test pass.\n` : ''));
-    return;
-  }
   const forceFull = process.argv.includes('--full');
   const paths = forceFull ? [] : stdinPaths().filter(Boolean);
   const result = classifyImpact(paths, { forceFull });
