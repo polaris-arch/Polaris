@@ -14,10 +14,10 @@ export function kernelRepositoryIdentity(repository) {
 }
 
 export const DESKTOP_TARGETS = Object.freeze({
-  linux: { goos: 'linux', goarch: 'amd64', cgo: '0', extras: ['with_gvisor', 'with_purego'] },
-  win: { goos: 'windows', goarch: 'amd64', cgo: '0', extras: ['with_gvisor', 'with_purego'] },
-  'mac-x64': { goos: 'darwin', goarch: 'amd64', cgo: '1', extras: ['with_gvisor'] },
-  'mac-arm64': { goos: 'darwin', goarch: 'arm64', cgo: '1', extras: ['with_gvisor'] },
+  linux: { goos: 'linux', goarch: 'amd64', cgo: '0' },
+  win: { goos: 'windows', goarch: 'amd64', cgo: '0' },
+  'mac-x64': { goos: 'darwin', goarch: 'amd64', cgo: '1' },
+  'mac-arm64': { goos: 'darwin', goarch: 'arm64', cgo: '1' },
 });
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export function canonical(value, indentation = 0) {

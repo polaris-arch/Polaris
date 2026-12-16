@@ -79,7 +79,7 @@ export function validateMobileSource(value) {
   for (const { tags, outputName } of [android, apple]) {
     demand(Array.isArray(tags) && tags.length > 0 && new Set(tags).size === tags.length &&
       tags.every((tag) => typeof tag === 'string' && /^[a-z0-9_]+$/.test(tag)) &&
-      ['with_gvisor', 'with_naive_outbound', 'with_tailscale', 'with_clash_api'].every((tag) => tags.includes(tag)),
+      ['with_naive_outbound', 'with_tailscale', 'with_clash_api'].every((tag) => tags.includes(tag)),
     'formal mobile feature tags differ');
     demand(typeof outputName === 'string' && outputName.startsWith('polaris-box-' + value.version + '-'),
       'mobile asset filename must use the polaris-box prefix');

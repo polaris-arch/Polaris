@@ -74,7 +74,7 @@ export function validateNativeArchiveRow(contract, key, row, targets) {
     && row.buildID.length <= 512 && typeof row.rawBuildInfo === 'string' && row.rawBuildInfo.length > 0 && row.rawBuildInfo.length <= 8 * 1024 * 1024 && !/[\r\n\0]/.test(row.buildID), 'Upstream toolchain/BuildID differs');
   const tags = typeof row.tags === 'string' ? row.tags.split(',') : [];
   demand(tags.length && tags.every((tag) => /^[a-z0-9_]+$/.test(tag)) && new Set(tags).size === tags.length
-    && tags.includes('with_gvisor') && tags.includes('with_naive_outbound')
+    && tags.includes('with_naive_outbound')
     && tags.includes('with_purego') === Boolean(target.sidecar), 'Upstream required capabilities differ');
   graph(row.buildGraph);
   const root = `sing-box-${contract.version}-${target.os}-${target.arch}`;
