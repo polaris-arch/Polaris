@@ -224,10 +224,9 @@ export function releasePublicReader(options = {}) {
   return (url, limit, asset = false) => publicBytes(url, limit, asset,
     { ...options, apiToken, quotaBudget, transportBudget, deadlineMs, metadataCache, observationBudget, conditionalObservationBudget });
 }
-function primaryQuotaDelay(response, endpoint, asset, now, authenticated, repository) {
+function primaryQuotaDelay(response, endpoint, asset, now, repository) {
   const reset = response.headers.get('x-ratelimit-reset'), retry = response.headers.get('retry-after');
   if (!canonicalPublicAPI(endpoint, asset, repository) || ![403, 429].includes(response.status)
-    || !(authenticated ? ['1000', '15000'] : ['60']).includes(response.headers.get('x-ratelimit-limit'))
     || response.headers.get('x-ratelimit-remaining') !== '0'
     || response.headers.get('x-ratelimit-resource') !== 'core' || !/^[0-9]+$/.test(reset ?? '')
     || (retry !== null && !/^[0-9]+$/.test(retry))) return null;
@@ -302,7 +301,7 @@ export async function publicBytes(url, limit, asset = false, options = {}) {
       await cancelBody();
       const quota = `apiAuth=${authenticated ? 'actions' : 'anonymous'}; ${quotaDetail(response, token)}`;
       const delay = options.quotaBudget?.available
-        ? primaryQuotaDelay(response, endpoint, asset, (options.now ?? Date.now)(), authenticated, repository) : null;
+        ? primaryQuotaDelay(response, endpoint, asset, (options.now ?? Date.now)(), repository) : null;
       if (delay !== null && delay <= PRIMARY_QUOTA_WAIT_MS
         && (options.now ?? Date.now)() + delay < options.deadlineMs) {
         options.quotaBudget.available = false;

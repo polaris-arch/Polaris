@@ -715,7 +715,7 @@ test('unknown, expired, excessive, asset and noncanonical denials never consume 
     { url: 'http://api.github.com/repos/polaris-arch/sing-box-polaris' },
     { url: base + '?signature=never-log-query' }, { url: base.replace('https://', 'https://fixture-user@') },
     { url: 'https://api.github.com/repos/other/repository' },
-    { headers: { 'x-ratelimit-limit': '5000' } }, { headers: { 'x-ratelimit-remaining': '1' } },
+    { headers: { 'x-ratelimit-remaining': '1' } },
     { headers: { 'x-ratelimit-resource': 'search' } }, { headers: { 'x-ratelimit-reset': '' } },
     { headers: { 'x-ratelimit-reset': 'NaN' } }, { headers: { 'x-ratelimit-reset': '1791755097' } },
     { headers: { 'x-ratelimit-reset': String(Math.floor(quotaNow / 1000) + 3661) } },
@@ -910,7 +910,7 @@ test('API redirects cannot forward the dedicated token and unknown authenticated
 });
 test('authorized core quota may recover once using the same Actions credential', async () => {
   const env = { GITHUB_ACTIONS: 'true', POLARIS_RELEASE_API_TOKEN: 'inert_fixture_token' };
-  for (const limit of ['1000', '15000']) {
+  for (const limit of ['1000', '5000', '15000']) {
     const calls = [], waits = [];
     const read = releasePublicReader({ env, now: () => quotaNow, deadlineMs: quotaNow + 60000,
       sleep: async (ms) => waits.push(ms), report: () => {}, fetch: async (url, options) => {
