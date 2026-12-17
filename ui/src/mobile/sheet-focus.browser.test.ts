@@ -388,6 +388,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       // The page's inset button face stays out of the panel, where a tile is its own face.
       expect(await panel.locator('button').evaluateAll(buttons =>
         buttons.filter(button => getComputedStyle(button, '::before').content !== 'none').map(button => button.textContent))).toEqual([]);
+      // A press on the empty part of UIKit's bar closes it too.
+      await page.evaluate(() => window.dispatchEvent(new Event('polaris:ios-outside-press')));
+      await expect.poll(() => panel.getAttribute('data-expanded')).toBe('false');
+      await perform(id);
+      await expect.poll(() => panel.getAttribute('data-expanded')).toBe('true');
       await protocol.tap();
       await filter.getByRole('option', { name: 'trojan', exact: true }).waitFor();
       await expect.poll(() => slot.getAttribute('data-ios-page-action-suspended')).toBe('');

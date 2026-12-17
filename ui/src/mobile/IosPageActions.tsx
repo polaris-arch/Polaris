@@ -85,9 +85,11 @@ export function IosPageActions({ page, action = 'commands', label, fallback, chi
     };
     document.addEventListener('click', outside, true);
     document.addEventListener('pointercancel', outside); // a scroll
+    window.addEventListener('polaris:ios-outside-press', collapse); // beside the web view
     return () => {
       document.removeEventListener('click', outside, true);
       document.removeEventListener('pointercancel', outside);
+      window.removeEventListener('polaris:ios-outside-press', collapse);
     };
   }, [expanded, collapse]);
 

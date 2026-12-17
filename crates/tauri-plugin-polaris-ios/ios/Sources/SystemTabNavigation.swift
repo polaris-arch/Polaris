@@ -267,7 +267,8 @@ private final class SheetBackdropTabBarController: UITabBarController {
 }
 
 @MainActor
-final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptivePresentationControllerDelegate {
+final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptivePresentationControllerDelegate,
+    UIGestureRecognizerDelegate {
     private static let symbols = [
         "home": "house",
         "nodes": "server.rack",
@@ -366,6 +367,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
                 DispatchQueue.main.async { [weak self] in self?.refreshTransitionCanvas() }
             }
         }
+        let outside = UITapGestureRecognizer(target: self, action: #selector(pressOutside))
+        outside.cancelsTouchesInView = false
+        outside.delegate = self
+        tabView.addGestureRecognizer(outside)
         tabView.translatesAutoresizingMaskIntoConstraints = false
         rootView.insertSubview(tabView, at: index)
         rootConstraints = Self.pin(tabView, to: rootView)
@@ -434,8 +439,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         controller.tabBar.accessibilityElementsHidden = !snapshot.visible
 
         if controller.selectedTab !== selected {
-            removePageAction()
             controller.selectedTab = selected
+            carryPageAction()
         }
         rootView.layoutIfNeeded()
         let guide = controller.contentLayoutGuide
@@ -637,6 +642,18 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         }
     }
 
+    /// The bar's empty space is outside the document, which still has to close its panel.
+    @objc private func pressOutside() {
+        webview?.callAsyncJavaScript(
+            "if (window.__polarisIosViewport?.documentId === documentId) window.dispatchEvent(new Event('polaris:ios-outside-press'));",
+            arguments: ["documentId": documentId], in: nil, in: .page, completionHandler: { _ in }
+        )
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        sequence(first: touch.view, next: { $0?.superview }).allSatisfy { !($0 is UIControl) && $0 !== webview }
+    }
+
     func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
         callCard("perform", ["kind": "close"])
     }
@@ -755,7 +772,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
 
     private func followSelectedTab() {
         guard #available(iOS 27.0, *), let webview else { return }
-        removePageAction()
+        carryPageAction()
         // The new page joins the window, and the content guide's tree, here.
         controller.view.layoutIfNeeded()
         if let pageView = selectedPageView, pageView.window != nil { mount(webview, in: pageView) }
@@ -800,7 +817,9 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             }
             return
         }
-        removePageAction()
+        // A bar that already shows buttons changes them in place.
+        let replaces = pageActionNavigation === navigation && !navigation.isNavigationBarHidden
+        if !replaces { removePageAction() }
 
         // UIKit lays out the actions in the pane's horizontal or vertical bar.
         let items = action.items.map { command in
@@ -823,11 +842,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         navigationItem.hidesBackButton = true
         navigationItem.leftItemsSupplementBackButton = false
         let hasLeading = action.items.first.map { [.back, .close, .collapse].contains($0.kind) } ?? false
-        if hasLeading { navigationItem.leftBarButtonItem = items.first }
-        let trailing = hasLeading ? items.dropFirst() : items[...]
-        if !trailing.isEmpty {
-            navigationItem.trailingItemGroups = [UIBarButtonItemGroup(barButtonItems: Array(trailing), representativeItem: nil)]
-        }
+        navigationItem.setLeftBarButton(hasLeading ? items.first : nil, animated: replaces)
+        navigationItem.setRightBarButtonItems((hasLeading ? items.dropFirst() : items[...]).reversed(), animated: replaces)
         navigation.navigationBar.semanticContentAttribute = action.rtl ? .forceRightToLeft : .forceLeftToRight
         pageBarItems = items
         pageActionNavigation = navigation
@@ -940,6 +956,28 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         return window.bounds.width > window.bounds.height
     }
 
+    /// The next page starts with this page's buttons. Its own then replace them in
+    /// place, so UIKit turns one into the other instead of leaving a gap.
+    @available(iOS 27.0, *)
+    private func carryPageAction() {
+        guard let previous = pageActionNavigation, !previous.isNavigationBarHidden,
+              let next = controller.selectedTab?.viewController as? UINavigationController, next !== previous,
+              let from = previous.topViewController?.navigationItem, let to = next.topViewController?.navigationItem else {
+            removePageAction()
+            return
+        }
+        let leading = from.leftBarButtonItem, trailing = from.rightBarButtonItems
+        from.leftBarButtonItem = nil
+        from.rightBarButtonItems = nil
+        previous.setNavigationBarHidden(true, animated: false)
+        to.hidesBackButton = true
+        to.leftBarButtonItem = leading
+        to.rightBarButtonItems = trailing
+        next.navigationBar.semanticContentAttribute = previous.navigationBar.semanticContentAttribute
+        next.setNavigationBarHidden(false, animated: false)
+        pageActionNavigation = next
+    }
+
     private func removePageAction() {
         if #available(iOS 27.1, *), bottomPageCommand != nil {
             bottomPageCommand = nil
@@ -947,8 +985,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         }
         pageActionNavigation?.setNavigationBarHidden(true, animated: true)
         if let item = pageActionNavigation?.topViewController?.navigationItem {
-            item.leftBarButtonItem = nil
-            item.trailingItemGroups = []
+            item.setLeftBarButton(nil, animated: true)
+            item.setRightBarButtonItems(nil, animated: true)
         }
         pageBarItems.removeAll()
         pageActionNavigation = nil
