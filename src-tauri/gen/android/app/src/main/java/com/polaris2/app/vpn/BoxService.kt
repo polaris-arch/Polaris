@@ -777,7 +777,7 @@ class BoxService(
                                 try {
                                     server?.closeService()
                                 } finally {
-                                    if (wasStarted) QuickControls.checkpointTraffic(server)
+                                    if (wasStarted) QuickControls.persistFinalTraffic(server)
                                 }
                                 // A failed native join keeps every original FD in the exact attempt's custody.
                                 server?.let { original -> attempt.tailscaleStore?.closed { AndroidTailscaleStoreCustody.export(original) } }

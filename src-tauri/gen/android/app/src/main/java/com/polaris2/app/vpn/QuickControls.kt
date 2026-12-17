@@ -78,17 +78,30 @@ internal data class WidgetTraffic(
  * 存盘存的是相加后的总数，写多少次都不会重复计。
  */
 internal class TrafficTotal(private var earlier: WidgetTraffic) {
+    private var generation = 0L
+    private var finished = false
     private var run = WidgetTraffic()
 
+    @get:Synchronized
     val value get() = earlier + run
 
-    fun onNewServer() {
-        earlier = value
-        run = WidgetTraffic()
-    }
-
-    fun onReading(reading: WidgetTraffic) {
-        run = reading
+    /** Keep the file write in the same order as the accepted samples. */
+    @Synchronized
+    fun record(
+        generation: Long,
+        reading: WidgetTraffic?,
+        terminal: Boolean = false,
+        persist: (WidgetTraffic) -> Unit,
+    ) {
+        if (generation < this.generation || (generation == this.generation && finished)) return
+        if (generation > this.generation) {
+            earlier = value
+            run = WidgetTraffic()
+            this.generation = generation
+        }
+        if (reading != null) run = reading
+        finished = terminal
+        persist(value)
     }
 }
 
@@ -146,8 +159,9 @@ internal object QuickControls {
 
     @Volatile private var service = ServiceState.Stopped
     @Volatile private var connectedAt = 0L
+    @Volatile private var trafficGeneration = 0L
 
-    /** 只在 [worker] 里读写。 */
+    /** 定时写与关闭线程的末次写由 [TrafficTotal] 串行。 */
     private val traffic by lazy { TrafficTotal(SystemStart.trafficTotal(PolarisApplication.application)) }
     private var trafficSavedAt = 0L
 
@@ -165,28 +179,29 @@ internal object QuickControls {
 
     fun onServiceState(next: ServiceState) {
         if (next == ServiceState.Started) {
+            trafficGeneration += 1
             connectedAt = SystemClock.elapsedRealtime()
             attempting = false
             startFailed = false
         }
         service = next
-        if (next == ServiceState.Started) worker.execute { traffic.onNewServer() }
         refresh()
     }
 
-    private fun saveTraffic() {
+    private fun saveTraffic(total: WidgetTraffic) {
         trafficSavedAt = SystemClock.elapsedRealtime()
-        runCatching { SystemStart.setTrafficTotal(PolarisApplication.application, traffic.value) }
+        runCatching { SystemStart.setTrafficTotal(PolarisApplication.application, total) }
             .onFailure { Log.w(TAG, "保存累计流量失败", it) }
     }
 
     /** 亮屏复用通知栏的状态回执，由它控制采样频率。 */
     fun onTraffic(reading: WidgetTraffic) {
         if (service != ServiceState.Started) return
-        val now = SystemClock.elapsedRealtime()
+        val generation = trafficGeneration
         worker.execute {
-            traffic.onReading(reading)
-            if (now - trafficSavedAt >= TRAFFIC_SAVE_INTERVAL_MS) saveTraffic()
+            traffic.record(generation, reading) { total ->
+                if (SystemClock.elapsedRealtime() - trafficSavedAt >= TRAFFIC_SAVE_INTERVAL_MS) saveTraffic(total)
+            }
         }
         refresh()
     }
@@ -197,13 +212,11 @@ internal object QuickControls {
         .onFailure { Log.w(TAG, "读取小组件流量快照失败 type=${it.javaClass.simpleName}") }
         .getOrNull()
 
-    /** 原服务完成退场后、释放 CommandServer 前取最终值，覆盖熄屏流量。 */
-    fun checkpointTraffic(server: CommandServer?) {
+    /** 原服务完成退场后，关闭线程在释放 CommandServer、回执 Stop 前落盘。 */
+    fun persistFinalTraffic(server: CommandServer?) {
+        val generation = trafficGeneration
         val reading = server?.let(::readTraffic)
-        worker.execute {
-            reading?.let(traffic::onReading)
-            saveTraffic()
-        }
+        traffic.record(generation, reading, terminal = true, persist = ::saveTraffic)
     }
 
     fun onStartFailed() {
