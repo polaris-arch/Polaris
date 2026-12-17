@@ -1123,7 +1123,7 @@
 :root[data-fold-book-multi] .m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid {
   align-items: start;
 }
-.m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid:has(> :nth-child(2)) > :nth-child(odd) { grid-column: 1; }
+.m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid:has(> :nth-child(2)) > .mr-scene-card:nth-child(odd) { grid-column: 1; } /* a bare subject here makes every :has() change restyle the whole page */
 .m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid > :nth-child(even) { grid-column: 3; }
 .m-page[data-book-tracks] .mr-screen[data-rules-view='network-profiles'] > .mr-scene-grid > :only-child {
   max-inline-size: var(--book-reading-start);

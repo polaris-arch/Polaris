@@ -466,8 +466,6 @@
 }
 
 .mn-row {
-  content-visibility: auto; /* rows off screen cost no layout or paint */
-  contain-intrinsic-size: auto 58px;
   display: flex;
   align-items: stretch;
   gap: var(--sp-1);
