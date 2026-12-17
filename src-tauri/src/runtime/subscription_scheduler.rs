@@ -19,6 +19,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use polaris_net_stack::subscription_error::SubscriptionErrorKind;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Listener, Manager};
 
@@ -348,6 +350,20 @@ fn refresh_completion_status(result: &Value) -> Option<bool> {
     Some(result.get("success").and_then(Value::as_bool) == Some(true))
 }
 
+fn refresh_transport_failed(result: &Value, completion: Option<bool>) -> bool {
+    completion == Some(false)
+        && matches!(
+            result
+                .get("errorKind")
+                .and_then(|kind| SubscriptionErrorKind::deserialize(kind).ok()),
+            Some(
+                SubscriptionErrorKind::Dns
+                    | SubscriptionErrorKind::Timeout
+                    | SubscriptionErrorKind::Refused
+            )
+        )
+}
+
 /// 订阅自动更新调度器（含退避 + 防重入 + 挂起补更）。
 pub struct SubscriptionScheduler {
     inner: Arc<Mutex<Inner>>,
@@ -370,8 +386,8 @@ impl Inner {
             pending_proxy_catchup: pending,
         } = selection;
         match round {
-            // Keep due work until it actually starts. A second loss of connectivity can
-            // defer the rest of a catch-up round after selection.
+            // Keep due work until completion. Loss of connectivity can defer an
+            // in-flight transport failure as well as the rest of a catch-up round.
             Round::ProxyReady => self
                 .pending_proxy_catchup
                 .retain(|id, _| pending.contains_key(id) || due_ids.contains(id)),
@@ -570,9 +586,17 @@ impl SubscriptionScheduler {
                 if guard.defer_if_offline(round, || state.proxy().network_offline()) {
                     return;
                 }
-                lock_inner(&self.inner).pending_proxy_catchup.remove(&id);
                 let result = perform_subscription_update(app, state.inner(), &id, false).await;
-                let Some(ok) = refresh_completion_status(&result) else {
+                let completion = refresh_completion_status(&result);
+                if refresh_transport_failed(&result, completion)
+                    && guard.defer_if_offline(round, || state.proxy().network_offline())
+                {
+                    // The refresh already settled its progress. Leave the catch-up debt
+                    // in place and skip the scheduler's failure event and backoff.
+                    return;
+                }
+                lock_inner(&self.inner).pending_proxy_catchup.remove(&id);
+                let Some(ok) = completion else {
                     continue; // no stale toast, no failure backoff for the replacement URL
                 };
                 // 失败落日志（对齐 上游 SubScheduler logManager.addLog('warn', ...)：后台失败的用户可见面 =

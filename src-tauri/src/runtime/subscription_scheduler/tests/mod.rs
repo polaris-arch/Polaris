@@ -603,11 +603,12 @@ fn offline_round_preserves_startup_and_releases_the_runner_until_the_next_trigge
 }
 
 #[test]
-fn interrupted_catchup_preserves_unattempted_subscriptions() {
+fn interrupted_catchup_preserves_transport_failure_and_unattempted_subscriptions() {
     let scheduler = SubscriptionScheduler::new();
     let config = base_cfg(json!([
         {"id":"first", "autoUpdate":true, "updateViaProxy":true},
-        {"id":"second", "autoUpdate":true, "updateViaProxy":true}
+        {"id":"second", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"third", "autoUpdate":true, "updateViaProxy":true}
     ]));
     let catchup = Round::ProxyReady;
     {
@@ -624,7 +625,7 @@ fn interrupted_catchup_preserves_unattempted_subscriptions() {
         );
         assert_eq!(
             inner.record_selection(selection, catchup),
-            ["first", "second"]
+            ["first", "second", "third"]
         );
         inner.pending_proxy_catchup.remove("first");
     }
@@ -632,6 +633,12 @@ fn interrupted_catchup_preserves_unattempted_subscriptions() {
         inner: Arc::clone(&scheduler.inner),
         armed: true,
     };
+    let second = json!({"success":false,"errorKind":"timeout"});
+    assert!(refresh_transport_failed(
+        &second,
+        refresh_completion_status(&second)
+    ));
+    assert!(!guard.defer_if_offline(catchup, || false));
     assert!(guard.defer_if_offline(catchup, || true));
     let mut inner = lock_inner(&scheduler.inner);
     assert_eq!(inner.begin_round(catchup), Some(catchup));
@@ -642,7 +649,33 @@ fn interrupted_catchup_preserves_unattempted_subscriptions() {
         true,
         ProxyReady(&inner.pending_proxy_catchup),
     );
-    assert_eq!(selection.due_ids, ["second"]);
+    assert_eq!(selection.due_ids, ["second", "third"]);
+}
+
+#[test]
+fn only_unsuccessful_classified_transport_failures_can_defer_offline() {
+    for kind in ["dns", "timeout", "refused"] {
+        let result = json!({"success":false,"errorKind":kind});
+        assert!(refresh_transport_failed(
+            &result,
+            refresh_completion_status(&result)
+        ));
+    }
+    for result in [
+        json!({"success":true,"errorKind":"timeout"}),
+        json!({"success":false,"superseded":true,"errorKind":"timeout"}),
+        json!({"success":false,"errorKind":"http","httpStatus":503}),
+        json!({"success":false,"errorKind":"parse"}),
+        json!({"success":false,"errorKind":"ssrf"}),
+        json!({"success":false,"errorKind":"operation_timeout"}),
+        json!({"success":false,"errorKind":"unknown","error":"connection timeout"}),
+        json!({"success":false,"error":"connection timeout"}),
+    ] {
+        assert!(
+            !refresh_transport_failed(&result, refresh_completion_status(&result)),
+            "{result}"
+        );
+    }
 }
 
 #[test]
