@@ -249,8 +249,9 @@ function acquire(root, work, reserveBytes) {
         const idle = descriptorOperation(other, 'exclusive');
         const row = !idle || fstatSync(other).size ? readRow(other) : null;
         if (row && (!idle || row.groups.some(groupAlive))) outstanding += BigInt(row.reserveBytes);
+        // A remount can renumber the device. Reclaim idle slots using the current parent and lock.
         if (needed && idle && row && row.groups.length === 0 && row.slot === name &&
-            slotName(row.work) === name && BigInt(row.filesystem) === filesystem && retiredWork(row.work, filesystem)) {
+            slotName(row.work) === name && retiredWork(row.work, filesystem)) {
           const held = fstatSync(other, BIG);
           if (held.dev === filesystem && visibleLock(otherPath, held)) {
             unlinkSync(otherPath);

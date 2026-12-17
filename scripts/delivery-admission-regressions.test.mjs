@@ -228,10 +228,10 @@ test('mobile producer enforces the filesystem peak and recovers a full reservati
       assert.equal(statSync(slotPath(longWork)).size, 0, 'error preserves an existing slot');
       unlinkSync(slotPath(longWork));
     }
-    const seed = (work, groups = []) => {
+    const seed = (work, groups = [], device = filesystem) => {
       writeFileSync(slotPath(work), JSON.stringify({
         schema: 'polaris-mobile-filesystem-reservation-v1', slot: slotName(work),
-        work, filesystem, groups, reserveBytes: 1024,
+        work, filesystem: device, groups, reserveBytes: 1024,
       }), { mode: 0o600 });
     };
     const missing = [join(folder, 'retired-1'), join(folder, 'retired-2')];
@@ -244,7 +244,8 @@ test('mobile producer enforces the filesystem peak and recovers a full reservati
       symlinkSync(right, redirect, 'dir');
       seed(ambiguous);
       seed(retained, [2_147_483_647]);
-      for (const work of missing) seed(work);
+      seed(missing[0]);
+      seed(missing[1], [], filesystem + 1); // The previous mount had a different device number.
       for (let index = 0; index < 122; index++) {
         const work = join(folder, 'present-' + index);
         mkdirSync(work, { mode: 0o700 });
