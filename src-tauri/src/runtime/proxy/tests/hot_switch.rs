@@ -4314,10 +4314,7 @@ fn stop_window_voids_the_round_instead_of_counting_candidates_as_needs_restart()
         !rt.retain_hot_switchable_candidates(generation, &cfg, &mut plan),
         "停核窗口必须整轮作废"
     );
-    assert_eq!(
-        plan.needs_restart, 0,
-        "作废的一轮不计入任何排除原因"
-    );
+    assert_eq!(plan.needs_restart, 0, "作废的一轮不计入任何排除原因");
 }
 
 /// 真值表③ + ④：当前出口**本身**是只走内网的组网节点时，翻转方向相反但同样不可热切 ⇒
