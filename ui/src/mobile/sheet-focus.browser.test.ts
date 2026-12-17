@@ -385,6 +385,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         const paint = getComputedStyle(element);
         return [(element as HTMLElement).offsetWidth, paint.paddingInlineStart, paint.borderTopColor];
       })).toEqual([202, '6px', 'rgba(0, 0, 0, 0)']);
+      // The page's inset button face stays out of the panel, where a tile is its own face.
+      expect(await panel.locator('button').evaluateAll(buttons =>
+        buttons.filter(button => getComputedStyle(button, '::before').content !== 'none').map(button => button.textContent))).toEqual([]);
       await protocol.tap();
       await filter.getByRole('option', { name: 'trojan', exact: true }).waitFor();
       await expect.poll(() => slot.getAttribute('data-ios-page-action-suspended')).toBe('');

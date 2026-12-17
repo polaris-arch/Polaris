@@ -1373,6 +1373,8 @@
   transition:opacity 160ms ease, transform 300ms cubic-bezier(.2, .9, .3, 1), visibility 300ms;
 }
 .m-native-commands-panel[data-expanded='true'] { transform:none; }
+/* This panel sits inside the page, whose buttons paint an inset face. A tile is its own face. */
+:root .m-native-commands-panel .floating-action-tiles.floating-action-tiles > button:not([role='switch'])::before { content:none; }
 /* Beside a side bar the panel grows out of the capsule UIKit just reported. */
 :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-native-commands-panel {
   top:max(var(--sp-3), calc(var(--ios-command-y, 0px) - 24px)); bottom:auto;
