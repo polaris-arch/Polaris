@@ -222,17 +222,35 @@ impl ProxyRuntime {
     async fn observe_default_route(
         &self,
         generation: u64,
-        interfaces: Option<&InterfaceFingerprint>,
+        interfaces: &mut Option<InterfaceFingerprint>,
         managed_tun: Option<&str>,
     ) -> Option<Vec<RouteEntry>> {
-        let interfaces = interfaces?;
-        let rows = tokio::task::spawn_blocking(desktop_routes).await.ok()??;
-        let routes = usable_routes(rows, interfaces, managed_tun);
-        self.update_network_availability(
-            generation,
-            routes.iter().any(|r| is_default_route(&r.prefix)),
-        );
-        Some(routes)
+        // 恢复通知可能只有一次。接口与路由尚未同时可读时再取一次，不把读取失败当断网。
+        let mut rows = tokio::task::spawn_blocking(desktop_routes)
+            .await
+            .ok()
+            .flatten();
+        if interfaces.is_none() || rows.is_none() {
+            tokio::time::sleep(Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS)).await;
+            if self.gate.generation() != generation {
+                return None;
+            }
+            *interfaces = self.observe_network_interfaces().await;
+            rows = tokio::task::spawn_blocking(desktop_routes).await.ok()?;
+        }
+        Some(usable_routes(rows?, interfaces.as_ref()?, managed_tun))
+    }
+
+    async fn prime_network_availability(&self, generation: u64, managed_tun: Option<&str>) {
+        let mut interfaces = self.observe_network_interfaces().await;
+        if let Some(routes) = self
+            .observe_default_route(generation, &mut interfaces, managed_tun)
+            .await
+        {
+            if !routes.iter().any(|r| is_default_route(&r.prefix)) {
+                self.update_network_availability(generation, false);
+            }
+        }
     }
 
     pub(crate) fn network_offline(&self) -> bool {
@@ -325,12 +343,12 @@ impl ProxyRuntime {
             .lock()
             .map(|state| state.clone())
             .unwrap_or_default();
-        let observed = self.observe_network_interfaces().await;
+        let mut observed = self.observe_network_interfaces().await;
         let was_offline = self.network_offline();
         let routes = self
             .observe_default_route(
                 generation,
-                observed.as_ref(),
+                &mut observed,
                 previous
                     .managed_tun_interface
                     .as_ref()
@@ -340,13 +358,20 @@ impl ProxyRuntime {
         if self.gate.generation() != generation {
             return;
         }
+        let offline = routes
+            .as_ref()
+            .map(|rows| !rows.iter().any(|r| is_default_route(&r.prefix)))
+            .unwrap_or(was_offline);
+        if offline {
+            self.update_network_availability(generation, false);
+        }
         // 网络代次只在接口事实变了（或读不到、无从比较）时进一格：此刻在飞的测速结果量的是哪张网已经
         // 说不清，由测速侧据此作废。Windows 的接口参数 / 路由寿命刷新这类通知不改变接口事实，
         // 无条件进位会把整轮在飞测速误判为「网络发生变化」。判定在 DNS 对账之前、基线随即写回，
         // 下面任何早退或长 await 都不会让代次滞后或基线过期。
         if observed.is_none()
             || observed != previous.interface_fingerprint
-            || was_offline != self.network_offline()
+            || offline != was_offline
         {
             let epoch = self
                 .network_epoch
@@ -355,7 +380,7 @@ impl ProxyRuntime {
             log::info!("网络接口事实变化 → 网络代次进至 {epoch}");
         }
         // 保留断网前的绑定依据。等待系统恢复出口，期间不重启、不换节点、不回灌 DNS。
-        if self.network_offline() {
+        if offline {
             return;
         }
         if let Some(routes) = &routes {
@@ -372,9 +397,13 @@ impl ProxyRuntime {
         {
             state.interface_fingerprint = Some(fingerprint);
         }
+        // 先在恢复后的接口重灌 DNS，再通知补更和自动测速，避免第一轮抢在 DNS 之前。
         self.reconcile_system_dns_best_effort(generation).await;
         if self.gate.generation() != generation {
             return;
+        }
+        if was_offline {
+            self.update_network_availability(generation, true);
         }
         let Some(config) = self
             .current_config
@@ -584,14 +613,14 @@ impl ProxyRuntime {
                         deadline = None;
                         let pending = subscription.take_pending();
                         if let Some(impact) = debounced_network_change(NetworkChangeImpact {
-                            interface: pending.interface,
+                            interface: pending.interface || (initial && self.network_offline()),
                             route: pending.route,
                             route_prefixes: pending.route_prefixes,
                             route_unknown: pending.route_unknown,
                         }) {
                             self.handle_network_change(impact, generation).await;
                         } else if initial {
-                            self.observe_default_route(generation, self.observe_network_interfaces().await.as_ref(), managed_tun_interface).await;
+                            self.prime_network_availability(generation, managed_tun_interface).await;
                         }
                         initial = false;
                     }
@@ -718,7 +747,9 @@ impl ProxyRuntime {
                     }
                 } => {
                     deadline = None;
-                    self.reconcile_system_dns_best_effort(generation).await;
+                    if !self.network_offline() {
+                        self.reconcile_system_dns_best_effort(generation).await;
+                    }
                     None
                 }
             };
@@ -792,11 +823,12 @@ impl ProxyRuntime {
                             pending_impact.merge(impact);
                         }
                     }
-                    let impact = std::mem::take(&mut pending_impact);
+                    let mut impact = std::mem::take(&mut pending_impact);
+                    impact.interface |= initial && self.network_offline();
                     if let Some(impact) = debounced_network_change(impact) {
                         self.handle_network_change(impact, generation).await;
                     } else if initial {
-                        self.observe_default_route(generation, self.observe_network_interfaces().await.as_ref(), managed_tun_interface).await;
+                        self.prime_network_availability(generation, managed_tun_interface).await;
                     }
                     initial = false;
                 }

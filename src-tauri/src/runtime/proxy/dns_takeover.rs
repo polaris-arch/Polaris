@@ -1224,7 +1224,6 @@ impl ProxyRuntime {
             || self.runtime_host_execution_in_flight()
             || self.gate.is_busy()
             || !self.core_running()
-            || self.network_offline()
         {
             return false;
         }
