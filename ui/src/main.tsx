@@ -26,6 +26,14 @@ import { i18nReady } from './i18n';
 installErrorForwarding();
 // webview 自带右键菜单 → 关掉（自绘的行/节点菜单不受影响，理由见该模块头注）。
 disableNativeContextMenu();
+// 文件落在拖放区之外时，webview 的缺省动作是打开它，整个界面会被替换掉。
+for (const type of ['dragover', 'drop'] as const) {
+  window.addEventListener(type, (event) => {
+    if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+  });
+}
 
 const rootEl = document.getElementById('root');
 if (rootEl) {

@@ -208,8 +208,8 @@ export const backupApi = {
     return invoke(IPC_CHANNELS.BACKUP_EXPORT, { categories });
   },
 
-  /** 导入①：弹文件框 + 解析 → 返回备份含哪些类 + 各类数量（不 apply）。canceled=用户取消。 */
-  async importPick(): Promise<{
+  /** 导入①：弹文件框 + 解析 → 返回备份含哪些类 + 各类数量（不 apply）。canceled=用户取消。拖入的文件直接传 content。 */
+  async importPick(content?: string): Promise<{
     canceled: boolean;
     filePath?: string;
     /** Provider metadata for display; use filePath to reopen the file. */
@@ -225,14 +225,15 @@ export const backupApi = {
     /** 后端诊断数据，禁止直接呈现给用户。 */
     diagnostic?: string;
   }> {
-    return invoke(IPC_CHANNELS.BACKUP_IMPORT_PICK);
+    return invoke(IPC_CHANNELS.BACKUP_IMPORT_PICK, { content });
   },
 
   /** 导入②：按所选类整类替换 + 空跳过 + 保存。skipped=选了但备份为空被跳过的类。 */
   async importApply(
     filePath: string,
     categories: BackupCategory[],
-    previewDigest: string
+    previewDigest: string,
+    content?: string
   ): Promise<{
     success: boolean;
     info?: BackupInfo;
@@ -242,7 +243,7 @@ export const backupApi = {
     /** 后端诊断数据，禁止直接呈现给用户。 */
     diagnostic?: string;
   }> {
-    return invoke(IPC_CHANNELS.BACKUP_IMPORT_APPLY, { filePath, previewDigest, categories });
+    return invoke(IPC_CHANNELS.BACKUP_IMPORT_APPLY, { filePath, previewDigest, categories, content });
   },
 
   async getInfo(): Promise<BackupInfo> {

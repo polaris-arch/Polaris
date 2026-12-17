@@ -309,6 +309,17 @@ fn read_import_source(gateway: &dyn FileGateway, picked: Option<FilePath>) -> Im
     }
 }
 
+fn read_dropped_source(content: &str) -> ImportSource {
+    match parse_backup(content.as_bytes()) {
+        Ok((parsed, preview_digest)) => ImportSource::Loaded {
+            parsed,
+            file_path: String::new(),
+            preview_digest,
+        },
+        Err(code) => ImportSource::Failed(code),
+    }
+}
+
 /// 导入腿的**二次打开段**：`backup_import_apply` 拿前端回传的那个字符串重新打开同一个文档。
 ///
 /// 抽成缝的理由与 [`finish_export`] / [`read_import_source`] 相同，但它多守一件本批别处守不到
@@ -460,11 +471,16 @@ fn read_backup(
     gateway: &dyn FileGateway,
     target: &FilePath,
 ) -> Result<(polaris_store::backup::ParsedBackup, String), &'static str> {
-    let file = open_picked_for_read(gateway, target).map_err(|_| "readFailed")?;
+    parse_backup(open_picked_for_read(gateway, target).map_err(|_| "readFailed")?)
+}
+
+fn parse_backup(
+    source: impl Read,
+) -> Result<(polaris_store::backup::ParsedBackup, String), &'static str> {
     // The additional byte detects oversized documents from both files and SAF,
     // even when the provider reports no size or the source grows during parsing.
     let mut input = BufReader::new(DigestReader {
-        inner: file.take(MAX_BACKUP_BYTES + 1),
+        inner: source.take(MAX_BACKUP_BYTES + 1),
         hasher: polaris_updater::verify::Sha256Stream::new(),
     });
     let value = serde_json::from_reader(&mut input);
@@ -484,21 +500,32 @@ fn read_backup(
 }
 
 /// 上游 `BACKUP_IMPORT_PICK`：弹文件框 + 解析 → 返回含哪些类 + 各类数量（**不 apply**）。
+/// 拖进窗口的文件只有内容、没有路径，由 `content` 传入，不弹文件框。
 #[tauri::command]
-pub async fn backup_import_pick(app: AppHandle) -> Result<ApiResponse<Value>, ()> {
+pub async fn backup_import_pick(
+    app: AppHandle,
+    content: Option<String>,
+) -> Result<ApiResponse<Value>, ()> {
     let Some(operation) = try_start_backup_operation() else {
         return Ok(ApiResponse::ok(
             json!({ "canceled": false, "errorCode": "busy" }),
         ));
     };
-    let (picked, display_name) = ask_open_path(&app, &operation)
-        .await
-        .map_or((None, None), |(file, name)| (Some(file), name));
+    let (picked, display_name) = if content.is_some() {
+        (None, None)
+    } else {
+        ask_open_path(&app, &operation)
+            .await
+            .map_or((None, None), |(file, name)| (Some(file), name))
+    };
     // 同 `backup_export`：路径和 URI 均派线程，`JoinError` 收成 readFailed。
     let read_operation = Arc::clone(&operation);
     let source = with_picked_gateway_blocking(&app, picked, move |gateway, picked| {
         let _operation = read_operation;
-        read_import_source(gateway, picked)
+        match content {
+            Some(content) => read_dropped_source(&content),
+            None => read_import_source(gateway, picked),
+        }
     })
     .await
     .unwrap_or_else(|e| {
@@ -581,12 +608,13 @@ pub async fn backup_import_apply(
     file_path: String,
     preview_digest: String,
     categories: Vec<String>,
+    content: Option<String>,
 ) -> Result<ApiResponse<Value>, ()> {
     let selected: Vec<BackupCategory> = categories
         .iter()
         .filter_map(|s| BackupCategory::from_wire(s))
         .collect();
-    if file_path.is_empty() || selected.is_empty() {
+    if (file_path.is_empty() && content.is_none()) || selected.is_empty() {
         return Ok(ApiResponse::ok(backup_failure("invalidArgs")));
     }
     let Some(operation) = try_start_backup_operation() else {
@@ -600,7 +628,10 @@ pub async fn backup_import_apply(
     let read_operation = Arc::clone(&operation);
     let parsed = match with_picked_gateway_blocking(&app, Some(target), move |gateway, _| {
         let _operation = read_operation;
-        let parsed = read_apply_source(gateway, &file_path, &preview_digest)?;
+        let parsed = match &content {
+            Some(content) => parse_backup(content.as_bytes())?.0,
+            None => read_apply_source(gateway, &file_path, &preview_digest)?,
+        };
         if restore_mesh
             && (parsed.config.get("meshRouting").is_some()
                 || parsed.config.get("meshRoutePolicy").is_some())

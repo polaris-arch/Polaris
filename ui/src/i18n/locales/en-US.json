@@ -2111,7 +2111,7 @@
     "selectedFile": "Backup file selected",
     "interfaceFallbackDone": "Backup restored. Unavailable interface bindings on this device now use Automatic or Inherit ({{n}} affected)",
     "interfaceFallbackWarn": "{{n}} interface binding(s) in the selected categories are unavailable on this device. They will be reset to Automatic or Inherit; the backup file will remain unchanged.",
-    "pickHint": "Click to choose a backup file",
+    "pickHint": "Drop a backup file here, or click to choose",
     "replaceWarn": "Selected categories with backup data will replace the corresponding local data. Empty categories are skipped. Related rule resources may also change. This cannot be undone.",
     "meshRoutingBlocked": "The mesh routing policy cannot be restored because its original scope cannot be verified. If the backup contains other categories, you can restore them.",
     "meshRoutingOwners": "Referenced nodes: {{ids}}",

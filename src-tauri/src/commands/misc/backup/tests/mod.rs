@@ -229,6 +229,36 @@ fn importing_from_a_local_path_still_goes_through_std_fs() {
 }
 
 #[test]
+fn a_dropped_backup_reads_like_the_same_file_picked_by_path() {
+    let dir = TestDir::new("polaris-backup-import-drop");
+    let src = dir.path().join("in.polaris-backup");
+    let content = "{\"version\":\"1.0\",\"config\":{}}";
+    std::fs::write(&src, content).unwrap();
+    let gateway = RecordingGateway::new(dir.path().join("must-stay-untouched"));
+
+    let ImportSource::Loaded {
+        parsed,
+        preview_digest,
+        ..
+    } = read_import_source(&gateway, Some(desktop_target(&src)))
+    else {
+        panic!("picked file must load");
+    };
+    assert_eq!(
+        read_dropped_source(content),
+        ImportSource::Loaded {
+            parsed,
+            file_path: String::new(),
+            preview_digest
+        }
+    );
+    assert_eq!(
+        read_dropped_source("nope"),
+        ImportSource::Failed("invalidFormat")
+    );
+}
+
+#[test]
 fn import_cancel_and_import_read_failure_stay_distinguishable() {
     let dir = TestDir::new("polaris-backup-import-negative");
     let gateway = RecordingGateway::new(dir.path().join("no-such-dir").join("doc"));

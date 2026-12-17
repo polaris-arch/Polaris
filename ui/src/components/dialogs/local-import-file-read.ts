@@ -19,8 +19,9 @@ export interface LocalImportReadableFile {
 export async function readLocalImportFile(
   file: LocalImportReadableFile,
   timeoutMs = LOCAL_IMPORT_FILE_READ_TIMEOUT_MS,
+  maxBytes = LOCAL_IMPORT_MAX_FILE_BYTES,
 ): Promise<LocalImportFileReadResult> {
-  if (file.size > LOCAL_IMPORT_MAX_FILE_BYTES) return { kind: 'too_large' };
+  if (file.size > maxBytes) return { kind: 'too_large' };
 
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {

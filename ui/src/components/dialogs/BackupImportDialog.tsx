@@ -23,6 +23,10 @@ import {
 import { cn } from '@/lib/utils';
 import { Modal } from './Modal';
 import { useDialogStore } from './dialog-store';
+import { LOCAL_IMPORT_FILE_READ_TIMEOUT_MS, readLocalImportFile } from './local-import-file-read';
+
+/** Same limit as the backend's `MAX_BACKUP_BYTES`. */
+const BACKUP_MAX_BYTES = 16 * 1024 * 1024;
 
 const CATEGORY_LABEL_KEYS: Record<BackupCategory, string> = {
   manualNodes: 'settings.advanced.backup.manualNodes',
@@ -38,6 +42,8 @@ const CATEGORY_LABEL_KEYS: Record<BackupCategory, string> = {
 
 interface Picked {
   filePath: string;
+  /** A dropped file has no path, so its text is imported as is. */
+  content?: string;
   previewDigest: string;
   available: BackupCategory[];
   blockedCategories: BackupCategory[];
@@ -63,23 +69,33 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [selected, setSelected] = useState<Set<BackupCategory>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const pendingConfirmId = useRef<string | null>(null);
   const inFlight = useRef(false);
 
-  const doPick = async () => {
+  const doPick = async (dropped?: File) => {
     if (inFlight.current || pendingConfirmId.current || !hasInstance(instanceId)) return;
     inFlight.current = true;
     setBusy(true);
     try {
-      const r = await api.backup.importPick();
+      const read = dropped && await readLocalImportFile(dropped, LOCAL_IMPORT_FILE_READ_TIMEOUT_MS, BACKUP_MAX_BYTES);
+      if (!hasInstance(instanceId)) return;
+      if (read && read.kind !== 'ok') {
+        toast.error(t('backupImport.errParse'), backupErrorText(read.kind === 'too_large' ? 'fileTooLarge' : 'readFailed', t));
+        return;
+      }
+      const content = read?.text;
+      const r = await api.backup.importPick(content);
       if (!hasInstance(instanceId)) return;
       if (r.canceled) return;
-      if (!r.filePath || !r.previewDigest || !r.available) {
+      const filePath = dropped?.name ?? r.filePath;
+      if (!filePath || !r.previewDigest || !r.available) {
         toast.error(t('backupImport.errParse'), backupErrorText(r.errorCode, t));
         return;
       }
       setPicked({
-        filePath: r.filePath,
+        filePath,
+        content,
         previewDigest: r.previewDigest,
         available: r.available,
         blockedCategories: r.blockedCategories ?? [],
@@ -131,12 +147,12 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
     }
   };
 
-  const applySelection = async (filePath: string, previewDigest: string, categories: BackupCategory[]) => {
+  const applySelection = async ({ filePath, previewDigest, content }: Picked, categories: BackupCategory[]) => {
     if (inFlight.current || !hasInstance(instanceId)) return;
     inFlight.current = true;
     setBusy(true);
     try {
-      const r = await api.backup.importApply(filePath, categories, previewDigest);
+      const r = await api.backup.importApply(filePath, categories, previewDigest, content);
       if (!hasInstance(instanceId)) return;
       if (!r.success) {
         toast.error(t('backupImport.errApply'), backupErrorText(r.errorCode, t));
@@ -163,8 +179,6 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
   const handleApply = () => {
     if (!picked || selected.size === 0 || inFlight.current || pendingConfirmId.current || !hasInstance(instanceId)) return;
     const categories = BACKUP_CATEGORIES.filter((cat) => selected.has(cat));
-    const filePath = picked.filePath;
-    const previewDigest = picked.previewDigest;
     const confirmId = open({
       kind: 'confirm',
       payload: {
@@ -181,7 +195,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
           if (pendingConfirmId.current !== confirmId || !hasInstance(confirmId)) return;
           pendingConfirmId.current = null;
           closeInstance(confirmId);
-          return applySelection(filePath, previewDigest, categories);
+          return applySelection(picked, categories);
         },
       },
     });
@@ -222,7 +236,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
     >
       {!picked ? (
         <div
-          className="dz"
+          className={cn('dz', dragOver && 'drag')}
           role="button"
           aria-disabled={busy}
           tabIndex={busy ? -1 : 0}
@@ -232,6 +246,17 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
               e.preventDefault();
               void doPick();
             }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            const file = e.dataTransfer.files[0];
+            if (file) void doPick(file);
           }}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>

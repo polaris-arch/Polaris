@@ -92,6 +92,7 @@ function renderDialog() {
       'aria-disabled': boolean;
       onClick: () => void;
       onKeyDown: (event: { key: string; preventDefault: () => void }) => void;
+      onDrop: (event: { preventDefault: () => void; dataTransfer: { files: File[] } }) => void;
     }>;
     footer: ReactElement<{ children: ReactElement<{ onClick: () => void }>[] }>;
     onClose: () => void;
@@ -141,6 +142,20 @@ describe('BackupImportDialog restore feedback', () => {
     expect(ready['aria-disabled']).toBe(false);
     ready.onKeyDown({ key: ' ', preventDefault: vi.fn() });
     expect(api.backup.importPick).toHaveBeenCalledTimes(2);
+  });
+
+  it('imports a dropped file by its text, since a drop carries no path', async () => {
+    h.state[0] = null;
+    vi.mocked(api.backup.importPick).mockResolvedValueOnce({ canceled: false, filePath: '', previewDigest: 'd', available: ['subscriptions'] });
+    vi.mocked(api.backup.importApply).mockResolvedValueOnce({ success: true });
+    const zone = renderDialog().props.children.props;
+    zone.onDrop({ preventDefault: vi.fn(), dataTransfer: { files: [new File(['{"config":{}}'], 'my.polaris-backup')] } });
+    await vi.waitFor(() => expect(h.state[2]).toBe(false));
+    expect(api.backup.importPick).toHaveBeenCalledWith('{"config":{}}');
+
+    restoreClick();
+    await confirmation().onConfirm();
+    expect(api.backup.importApply).toHaveBeenCalledWith('my.polaris-backup', ['subscriptions'], 'd', '{"config":{}}');
   });
 
   it('asks about the selected categories and overwrite before applying; cancel preserves the preview', () => {
@@ -201,7 +216,7 @@ describe('BackupImportDialog restore feedback', () => {
     expect(api.backup.importApply).toHaveBeenCalledTimes(1);
     expect(api.backup.importApply).toHaveBeenCalledWith('/tmp/backup.json', [
       'manualNodes', 'subscriptions',
-    ], 'preview-digest');
+    ], 'preview-digest', undefined);
     expect(toast.success).toHaveBeenCalledExactlyOnceWith('backupImport.restoreSuccess');
     expect(toast.warning).not.toHaveBeenCalled();
     expect(h.closed).toEqual(['confirm-1', 'backup-1']);

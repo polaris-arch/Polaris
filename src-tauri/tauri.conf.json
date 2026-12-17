@@ -23,6 +23,7 @@
         "backgroundColor": "#0A1017",
         "hiddenTitle": true,
         "titleBarStyle": "Overlay",
+        "dragDropEnabled": false,
         "create": false
       }
     ],
