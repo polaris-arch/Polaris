@@ -140,6 +140,35 @@ fn route_prefixes_keep_the_default_route_but_reject_out_of_range_lengths() {
     );
 }
 
+#[test]
+fn default_routes_use_combined_metrics_and_keep_fallbacks() {
+    let route = |prefix: &str, alias: &str, route_metric, interface_metric| {
+        (
+            IpForwardEntry {
+                prefix: prefix.into(),
+                interface_alias: alias.into(),
+            },
+            route_metric,
+            interface_metric,
+        )
+    };
+    let rows = order_ip_forward_entries(vec![
+        route("0.0.0.0/0", "Ethernet", 5, 55),
+        route("::/0", "Wi-Fi", 1, 100),
+        route("0.0.0.0/0", "Wi-Fi", 20, 15),
+        route("::/0", "Ethernet", 15, 10),
+        route("0.0.0.0/0", "USB", 10, 25),
+    ]);
+    let aliases = |prefix: &str| {
+        rows.iter()
+            .filter(|entry| entry.prefix == prefix)
+            .map(|entry| entry.interface_alias.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(aliases("0.0.0.0/0"), ["Wi-Fi", "USB", "Ethernet"]);
+    assert_eq!(aliases("::/0"), ["Ethernet", "Wi-Fi"]);
+}
+
 /// RAS 作用域位：只认 `RASCF_AllUsers`（bit0），别的位不得渗进来。
 ///
 /// 变异锁：把判据写成 `flags != 0` → 第三条（只带 `RASCF_GlobalCreds` bit1）转红；

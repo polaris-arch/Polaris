@@ -144,6 +144,14 @@ pub struct IpForwardEntry {
     pub interface_alias: String,
 }
 
+#[cfg(any(windows, test))]
+fn order_ip_forward_entries(mut rows: Vec<(IpForwardEntry, u32, u32)>) -> Vec<IpForwardEntry> {
+    rows.sort_by_key(|(_, route_metric, interface_metric)| {
+        u64::from(*route_metric) + u64::from(*interface_metric)
+    });
+    rows.into_iter().map(|(entry, _, _)| entry).collect()
+}
+
 /// 一张适配器的**类型**信息（`GetAdaptersAddresses` 的 `FriendlyName` + `IfType`）。
 ///
 /// 与 [`NetworkAdapterInfo`] 分开而不是加字段：那个类型是 UI 绑定网卡选择器的展示面（排过序、
@@ -308,26 +316,27 @@ pub fn wide_nul_terminated_to_string(buf: &[u16]) -> String {
 #[allow(unsafe_code)] // windows-sys FFI（GetAdaptersAddresses + 链表遍历）必须 unsafe；每处附 SAFETY。
 mod win_impl {
     use super::{
-        luid_alias_error_means_interface_gone, prefix_is_valid, ras_entries_for,
-        ras_flags_are_all_users, should_retry_after_overflow, u64_cells_for, v4_octets_to_string,
-        v4_route_prefix, v6_octets_to_string, v6_route_prefix, wide_nul_terminated_to_string,
-        AdapterKind, IpForwardEntry, LocalUnicastAddr, NetInfoError, NetworkAdapterInfo,
-        RasConnection, ERROR_INVALID_PARAMETER, ERROR_NOT_FOUND, IF_TYPE_SOFTWARE_LOOPBACK,
-        RASCF_ALL_USERS,
+        luid_alias_error_means_interface_gone, order_ip_forward_entries, prefix_is_valid,
+        ras_entries_for, ras_flags_are_all_users, should_retry_after_overflow, u64_cells_for,
+        v4_octets_to_string, v4_route_prefix, v6_octets_to_string, v6_route_prefix,
+        wide_nul_terminated_to_string, AdapterKind, IpForwardEntry, LocalUnicastAddr, NetInfoError,
+        NetworkAdapterInfo, RasConnection, ERROR_INVALID_PARAMETER, ERROR_NOT_FOUND,
+        IF_TYPE_SOFTWARE_LOOPBACK, RASCF_ALL_USERS,
     };
+    use std::collections::HashMap;
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         ConvertInterfaceLuidToAlias, FreeMibTable, GetAdaptersAddresses, GetIpForwardTable2,
-        GAA_FLAG_INCLUDE_ALL_INTERFACES, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
-        GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, IP_ADAPTER_ADDRESSES_LH,
-        MIB_IPFORWARD_TABLE2,
+        GetIpInterfaceTable, GAA_FLAG_INCLUDE_ALL_INTERFACES, GAA_FLAG_SKIP_ANYCAST,
+        GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST,
+        IP_ADAPTER_ADDRESSES_LH, MIB_IPFORWARD_TABLE2, MIB_IPINTERFACE_ROW, MIB_IPINTERFACE_TABLE,
     };
     use windows_sys::Win32::NetworkManagement::Ndis::{IF_MAX_STRING_SIZE, NET_LUID_LH};
     use windows_sys::Win32::NetworkManagement::Rras::{
         RASCF_AllUsers, RasEnumConnectionsW, ERROR_BUFFER_TOO_SMALL, RASCONNW,
     };
     use windows_sys::Win32::Networking::WinSock::{
-        AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
+        ADDRESS_FAMILY, AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
     };
 
     /// `RASCF_AllUsers` 的本地常量必须与 `windows-sys` 的一致。抄错在交叉编译期就红，
@@ -661,16 +670,45 @@ mod win_impl {
         Ok((!alias.trim().is_empty()).then_some(alias))
     }
 
+    /// 同一次取回 IPv4 与 IPv6 的接口 Metric，按地址族和 LUID 与路由行关联。
+    fn ip_interface_metrics() -> Result<HashMap<(ADDRESS_FAMILY, u64), u32>, NetInfoError> {
+        const API: &str = "GetIpInterfaceTable";
+        let mut table: *mut MIB_IPINTERFACE_TABLE = std::ptr::null_mut();
+        // SAFETY: API 成功时分配接口表并通过这个出参返回。
+        let rc = unsafe { GetIpInterfaceTable(AF_UNSPEC, &mut table) };
+        if rc != NO_ERROR || table.is_null() {
+            return Err(NetInfoError { api: API, code: rc });
+        }
+        // SAFETY: table 是 API 分配的接口表。Table 是 C 柔性数组，实际长度取 NumEntries。
+        let rows = unsafe {
+            std::slice::from_raw_parts(
+                std::ptr::addr_of!((*table).Table).cast::<MIB_IPINTERFACE_ROW>(),
+                (*table).NumEntries as usize,
+            )
+        };
+        let metrics = rows
+            .iter()
+            .map(|row| {
+                // SAFETY: Value 是 API 回填的 NET_LUID 的完整 64 位值。
+                ((row.Family, unsafe { row.InterfaceLuid.Value }), row.Metric)
+            })
+            .collect();
+        // SAFETY: table 由 GetIpInterfaceTable 分配；上面只返回复制出的值。
+        unsafe { FreeMibTable(table.cast()) };
+        Ok(metrics)
+    }
+
     /// 枚举内核路由表（IPv4 + IPv6 一次取全），接口名解成别名。
     ///
-    /// `AF_UNSPEC` 一次拿双栈 —— 文本腿要跑 `route print -4` 与 `route print -6` 两个进程。
+    /// 同前缀的候选按 Windows 生效 Metric（路由偏移 + 同地址族接口 Metric）从低到高排列，
+    /// 相同 Metric 沿用系统枚举顺序。不同前缀仍由调用方按最长匹配选择。
     ///
     /// 非 IP 族的行、前缀长度越界的行整条跳过（内核不产出这种行；判据在
     /// [`v4_route_prefix`] / [`v6_route_prefix`]，`/0` 是合法值必须留下）。
     ///
     /// # Errors
     ///
-    /// [`NetInfoError`]：`GetIpForwardTable2` 失败，或某一行的 LUID 解别名时返回
+    /// [`NetInfoError`]：路由表或接口表读取失败，或某一行的 LUID 解别名时返回
     /// **除「接口已消失」以外**的错误码（判据 [`luid_alias_error_means_interface_gone`]）。
     /// 那些不折成跳过 —— 与 `route_probe::parse_route_print_routes` 的 `UnresolvedInterface`
     /// 同一条纪律：少掉的那几条可能正是唯一那条隧道宣告。
@@ -706,6 +744,10 @@ mod win_impl {
         // SAFETY: `Table` 是 C 柔性数组（声明成 `[_; 1]`），实际长度由 NumEntries 给出，
         // 整块内存由 API 一次分配；只读不写。
         let rows = unsafe { std::slice::from_raw_parts(header.Table.as_ptr(), count) };
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let interface_metrics = ip_interface_metrics()?;
         let mut out = Vec::with_capacity(count);
         // 汇总而不是逐行 warn：接口热插时一次能带走同一接口的十几条路由，逐行出声只会把日志淹掉，
         // 而要判断「这次探测是不是缺了料」，需要的恰恰是**条数**。
@@ -731,6 +773,13 @@ mod win_impl {
             let Some(prefix) = prefix else {
                 continue;
             };
+            // SAFETY: Value 是 API 回填的 NET_LUID 的完整 64 位值。
+            let luid = unsafe { row.InterfaceLuid.Value };
+            // 路由快照之后同族接口已不在接口表，沿用已消失的处理。
+            let Some(&interface_metric) = interface_metrics.get(&(family, luid)) else {
+                vanished += 1;
+                continue;
+            };
             // 三分：解得出 ⇒ 收；解得出但为空（接口真的没有别名）⇒ 跳过；解不出 ⇒ 看错误码 ——
             // 「接口已消失」跳过并计数，其余整次枚举失败。
             let interface_alias = match luid_to_alias(&row.InterfaceLuid) {
@@ -742,19 +791,23 @@ mod win_impl {
                 }
                 Err(error) => return Err(error),
             };
-            out.push(IpForwardEntry {
-                prefix,
-                interface_alias,
-            });
+            out.push((
+                IpForwardEntry {
+                    prefix,
+                    interface_alias,
+                },
+                row.Metric,
+                interface_metric,
+            ));
         }
         if vanished > 0 {
             log::warn!(
-                "路由表有 {vanished} 行的出接口在 GetIpForwardTable2 与 ConvertInterfaceLuidToAlias \
-                 之间已消失（接口热插 / 起核峰值常见）→ 已跳过这些行，其余 {} 行照常参与隧道判定",
+                "路由表有 {vanished} 行的出接口在接口表中已消失或无法解析别名 \
+                 → 已跳过这些行，其余 {} 行照常参与判定",
                 out.len()
             );
         }
-        Ok(out)
+        Ok(order_ip_forward_entries(out))
     }
 
     /// 枚举**活动的** RAS / VPN 连接（两步取缓冲：先拿 `ERROR_BUFFER_TOO_SMALL`）。
