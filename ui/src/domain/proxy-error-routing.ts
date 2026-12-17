@@ -60,12 +60,6 @@ import { receiveSwitchRejection } from '@/components/screens/shared/switch-recei
  *   `final` 仍是 `direct`。与出口误导腿同形（**不**刷连接态、warning toast + 桌面通知——同样常发生在
  *   窗口已收进托盘时），但文案指向「规则资源」页下载而非直连风险：两者的用户下一步动作完全不同，
  *   共用一条文案等于把可操作指引冲掉。
- * - **自动换节点落空腿**（AUTO_SWITCH_NEEDS_RESTART）：核仍在运行 —— 当前节点已连不上、自动换节点
- *   真的触发了、候选也规划出来了，但可用节点都要整核重启才能切过去 ⇒ 这轮实际什么也没做。
- *   与出口误导腿同形（**不**刷连接态、warning toast + 桌面通知），但文案指向用户能做的两件事：
- *   手动换一个节点，或重启代理让新配置入核。**桌面通知在这条腿上尤其必要**：整件事全程后台发生，
- *   用户对此完全无感，只会感到「网怎么突然不通了」。后端按世代锁存（`AutoSwitchMachine`），
- *   同一个运行核最多发一次、核重启后自然复位，故此处不另做去重。
  * - **root 孤儿阻断腿**（ROOT_ORPHAN_BLOCKED）：残留的 root 孤儿核用户态杀不动、独占 `cache.db`，
  *   任何模式都起不来 → 核**未起**（终态），故必须 `refreshProxyStatus`。与 HELPER 两码同为后端
  *   **双出口**，同样纳入认领闸门去重（此前**完全不路由**，托盘/自动连接等无人 await 的入口静默丢弃，
@@ -144,21 +138,6 @@ export function handleProxyErrorEvent(
     if (data.startFailed) toast.error(message);
     else toast.warning(message);
     void notifyDesktop(() => t('notify.systemDnsTakeoverFailed.title'), () => proxyErrorText(data, t));
-    return;
-  }
-  // 自动换节点落空（有候选节点要整核重启才能切过去）：后端走 `set_nonfatal_error`，核仍在跑
-  // ⇒ **不**刷连接态、**不**用「已断开」文案（都会把活核错误地标成已停）。桌面通知不可省：
-  // 这条腿整件事都发生在后台，窗口常已收进托盘，应用内 toast 送不到，而用户此刻正卡在一条
-  // 连不上的代理里。后端按世代锁存，同一个运行核最多发一次，故这里不另做去重。
-  //
-  // 文案里**没有**「或重启代理」：走到上报点时后端已确证 D 与 R 的选中节点相同，同配置重启只会
-  // 世代 +1 → 锁存复位 → 同情形再报一次，用户照做就进循环。
-  if (data.errorCode === 'AUTO_SWITCH_NEEDS_RESTART') {
-    toast.warning(proxyErrorText(data, t));
-    void notifyDesktop(
-      () => t('notify.autoSwitchNeedsRestart.title'),
-      () => t('notify.autoSwitchNeedsRestart.body')
-    );
     return;
   }
   if (data.errorCode === 'OUTBOUND_INTERFACE_UNAVAILABLE') {

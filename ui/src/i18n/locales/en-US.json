@@ -312,10 +312,6 @@
       "title": "Polaris Core Startup Blocked",
       "body": "A leftover process is holding the cache file. Open Polaris for details."
     },
-    "autoSwitchNeedsRestart": {
-      "title": "Polaris Could Not Switch Nodes Automatically",
-      "body": "The current node is unreachable, and some candidate nodes need the core restarted before they can take over. Open Polaris to switch nodes manually."
-    },
     "tunAdapterMissing": {
       "title": "Polaris Could Not Create the TUN Adapter",
       "body": "sing-box started, but the TUN adapter never appeared, so traffic was not captured. Check whether security software is blocking the wintun driver, then restart and try again."
@@ -1991,7 +1987,6 @@
     "coreNotExecutable": "The core file inside the installed package is not executable, so it cannot start. Please reinstall the app",
     "helperCoreMismatch": "Polaris could not verify the selected core receipt. Check the protected core and helper status in Settings › Helper",
     "tunAdapterMissing": "The TUN adapter could not be created. Check whether security software is blocking the wintun driver, then restart and try again",
-    "autoSwitchNeedsRestart": "Automatic node switching was triggered, but nothing was switched this time: some candidate nodes need the core restarted before they can take over. Pick another node manually",
     "tunAddressUnavailable": "The TUN adapter address could not be assigned — it may be held by a leftover adapter or another VPN. Disconnect other VPNs, or restart and try again",
     "androidNativeCapacityClosed": "This session has reached its lifecycle record limit. Fully close and restart the app, then try again",
     "vpnPermissionDenied": "VPN permission is still needed. Complete or dismiss any open permission dialog, then tap Connect again and allow the system VPN connection request.",

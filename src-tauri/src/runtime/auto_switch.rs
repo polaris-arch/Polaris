@@ -86,9 +86,6 @@ pub struct AutoSwitchMachine {
     consecutive_switches: u32,
     /// 熔断触发的单调时钟刻度（ms）。
     breaker_tripped_at: Option<u64>,
-    /// 本世代是否已上报过「候选全被『切过去要整核重启』剔光」（见
-    /// [`claim_restart_blocked_report`](Self::claim_restart_blocked_report)）。
-    restart_blocked_reported: bool,
 }
 
 impl Default for AutoSwitchMachine {
@@ -107,32 +104,7 @@ impl AutoSwitchMachine {
             last_switch_time: None,
             consecutive_switches: 0,
             breaker_tripped_at: None,
-            restart_blocked_reported: false,
         }
-    }
-
-    /// 认领本世代**唯一一次**「候选全被『切过去要整核重启』剔光」的上报权：首次调返 `true`，
-    /// 其后恒 `false`。判据本身是纯函数 [`switch_blocked_by_restart`]，本方法只管「报几次」。
-    ///
-    /// # 锁存为什么必须在这里
-    ///
-    /// 上报走 `set_nonfatal_error`，而 `status.error` 是**单槽覆盖**、每次落值都 `log::error` +
-    /// emit `event:proxyError`。触发面每约 90 秒（3 次心跳失败）就原样复现一次 ⇒ 不锁存 = 用户每
-    /// 90 秒吃一次 toast + 桌面通知，而事实一条都没变。
-    ///
-    /// **「本世代」正好是这个事实的有效期**：候选切不过去，是因为运行核**这一份**配置装不下它们；
-    /// 换一份配置只能靠整核重启，而重启即换世代。本机每世代新建一个实例
-    /// （`proxy/auto_switch.rs` 的 `spawn_auto_switch_heartbeat` 里 `AutoSwitchMachine::new()`），
-    /// 故复位不需要任何显式代码，也不存在「忘了复位」的形态。
-    ///
-    /// **[`enable`](Self::enable) 刻意不复位它**：那是开关的运行期切换（用户在设置里关了又开），
-    /// 不是新世代；让它跟着复位等于给「关一下再开」留了一条重复报警的路。同理 `disable` 也不动它。
-    pub fn claim_restart_blocked_report(&mut self) -> bool {
-        if self.restart_blocked_reported {
-            return false;
-        }
-        self.restart_blocked_reported = true;
-        true
     }
 
     /// 启用（上游 `enable`，:63-71）：复位失败/熔断计数。幂等（已启用则 no-op）。
@@ -293,13 +265,8 @@ impl AutoSwitchMachine {
 /// # 曾经有第二条判据，是方向性错误（撤回登记）
 ///
 /// 2026-09 一度把 `config-engine` 的 `sel_only_forces_subnets`（组网资格 ×
-/// `alwaysRouteSubnets=false` × 段非空）也算作停摆原因。那三项里**没有** `allow_internet`：一个
-/// `allowInternet=true` 且填了 `meshRoutes` 的 WireGuard 节点会命中它 —— 而那是承载公网的全隧道
-/// 节点，隧道死了用户就断网，探针路径正是用户路径。把它整条心跳静音，等于亲手造出本批要消灭的
-/// 那类盲区：心跳不探 ⇒ 探不到故障 ⇒ 不上报 ⇒ 前端的组网隧道健康总门也判无异常，三面静默。
-/// `sel_only_forces_subnets` 表达的是**热切可行性**（切到/离开它要增删段规则 ⇒ 退回重启），
-/// 不是「探针无意义」，两者不可互推。这类节点的正确处置是：心跳照跑 → 探到故障 → 热切守卫把
-/// 候选全部剔掉 → [`switch_blocked_by_restart`] 上报「需手动换节点」。
+/// `alwaysRouteSubnets=false` × 段非空）也算作停摆原因。是否能热切与心跳有无意义
+/// 是两回事。承载公网的组网节点正常探测，需重启的候选仅计入诊断。
 ///
 /// # 为什么必须是世代常量，而不是每 tick 读配置
 ///
@@ -487,10 +454,7 @@ pub struct RuntimeCandidate {
     pub tag: String,
 }
 
-/// 候选规划结果。**每个被排除的节点只落进一个计数**（按 staged → 未入核 → 参数脏 → 运行态未就绪
-/// → 不可作出口 → 需重启的顺序裁定，先命中先归属）—— 互斥是按**节点**说的；一轮里多个计数同时为正
-/// 完全正常（见 [`switch_blocked_by_restart`]）。只用于诊断，不把节点详情写日志。
-///
+/// 每个候选只计入最先命中的排除原因。未测到可用候选时，无法据此区分整机断网和单个节点故障。
 /// 各计数之和与 `servers` 长度**不构成恒等式**：`plan_runtime_candidates` 对没有 `id` 的条目直接
 /// 跳过且不计数，而「减去当前出口」也只在当前出口确实在 `servers` 里时才成立。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -503,10 +467,6 @@ pub struct RuntimeCandidatePlan {
     /// **自动切换永远不该切过去**而被静默排除的候选数：候选自身是只走内网的组网节点
     /// （`is_mesh_node && !mesh_node_carries_full_tunnel`）。切过去公网流量就整体兜底直连 ——
     /// 那不是「换了个能用的节点」，是把用户静默推去明文直连。
-    ///
-    /// 与 [`not_ready`](Self::not_ready)（TS 未登录/过期）同类：不是「系统帮不上忙」，是「这个节点
-    /// 本来就不是出口候选」，故**不入** [`switch_blocked_by_restart`] 的判据。回填侧同
-    /// [`needs_restart`](Self::needs_restart)。
     pub not_exit: usize,
     /// 「切过去必须整核重启」而被剔除的候选数。**不由 [`plan_runtime_candidates`] 产生**：
     /// 该判据要拿运行核基准配置重跑一次热切判定（需 `UserConfig` + 运行核快照），而本模块的规划
@@ -514,10 +474,7 @@ pub struct RuntimeCandidatePlan {
     /// （`runtime::proxy::auto_switch` 的 `retain_hot_switchable_candidates`）在探测前回填，
     /// 与它同时把对应候选从 `candidates` 里摘掉。
     ///
-    /// **只装「真的需要重启才能切过去」的候选**。「本轮无从判定」（核已停 / 无运行核基准 /
-    /// 无热切基准快照 / 基准配置解析不了）不进这里 —— 那些是运行时的属性、不是候选的属性，整轮
-    /// 作废即可；把它们记进来就是把「用户刚点了停止」报成「自动切换帮不上忙」。本计数是
-    /// [`switch_blocked_by_restart`] 的唯一区分项，掺进别的成因即误报。
+    /// 仅记录已确认无法热切的候选。运行基准失效时，整轮作废。
     pub needs_restart: usize,
 }
 
@@ -594,30 +551,6 @@ pub fn plan_runtime_candidates(
         });
     }
     plan
-}
-
-/// 本轮自动故障切换是否**恰恰只因「切过去要整核重启」而落空** —— 也就是这件事该不该告诉用户。
-///
-/// # 两个合取项，缺一不可
-///
-/// - `candidates.is_empty()`：只要还剩候选，本轮就真去探、真去切了 —— 那条路上「探测全败但
-///   `needs_restart > 0`」另有一处同码同锁存的上报（`do_switch_io` 的 `select_best_candidate`
-///   早退），不归本判据管。
-/// - `needs_restart > 0`：候选为空的成因共六种，另外五种里草稿 / 未入核 / 参数脏 / 未就绪都是
-///   **用户自己刚编辑过配置**的可预期后果，不可作出口（[`RuntimeCandidatePlan::not_exit`]）则是
-///   「那个节点本来就不该被切过去」—— 都不是「系统帮不上忙」，报出去是噪音。只有本项为正才证明
-///   「确实有节点本来能救场，只是切过去得整核重启」，而那正好是用户能动手的地方（手动换一次节点）。
-///
-/// 去掉后半个合取项，症状是**每次编辑节点草稿都收到一条「自动切换帮不上忙」** —— 把可预期的状态
-/// 报成故障，比不报更糟。故 [`RuntimeCandidatePlan::needs_restart`] 与其余五个计数在此**不对称**，
-/// 不许被「候选为空就报」这种更短的写法合并掉。
-///
-/// 六个计数**按节点**互斥，但一轮里可以多项同时为正（草稿与需重启并存很常见），故本判据只问
-/// 「需重启这一项有没有份额」，不问它是不是**最大**的那一项：只要有一个节点是被重启挡住的，
-/// 那条可行动的路就真实存在。
-#[must_use]
-pub fn switch_blocked_by_restart(plan: &RuntimeCandidatePlan) -> bool {
-    plan.candidates.is_empty() && plan.needs_restart > 0
 }
 
 /// 选最优候选（上游 :208-218：过滤不可达 → 按延迟升序 → 取 `available[0]`）。

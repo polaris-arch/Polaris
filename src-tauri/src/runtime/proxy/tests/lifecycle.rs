@@ -1504,6 +1504,7 @@ fn proxy_status_serializes_camel_case_contract() {
     let s = ProxyStatus {
         running: true,
         main_generation: 7,
+        network_offline: true,
         actual_server_id: Some("measured-node".into()),
         owned_stop_context: None,
         applied_proxy_mode_type: Some(ProxyModeType::Tun),
@@ -1535,6 +1536,7 @@ fn proxy_status_serializes_camel_case_contract() {
     assert_eq!(v["running"], true);
     assert_eq!(v["builtinRuleTags"], serde_json::json!(["geosite-cn"]));
     assert_eq!(v["mainGeneration"], 7);
+    assert_eq!(v["networkOffline"], true);
     assert_eq!(v["meshRouteSourceRevision"], 4);
     assert_eq!(v["actualServerId"], "measured-node");
     assert_eq!(v["appliedProxyModeType"], "tun");

@@ -526,39 +526,6 @@ pub mod code {
     ///
     /// 非终态（核确在跑），同走 `set_nonfatal_error`。先例：[`RULE_RESOURCES_MISSING`]。
     pub const NETWORK_PROFILE_RULES_PRUNED: &str = "NETWORK_PROFILE_RULES_PRUNED";
-    /// **自动故障切换落空**：连通性连续失败已**真的触发**了自动换节点、候选也规划出来了，但有节点
-    /// 因为「切过去要整核重启」（`needs_restart`）被挡在切换门外，本轮没能换成 ——「无感自愈」在这里
-    /// 退化成「无感地什么都没发生」，用户就一直干等在一条不通的代理里。
-    ///
-    /// 控制流位置可诚实断言：判据是候选规划的**直接读数**（`needs_restart`），非猜 message。
-    /// 两个上报点，同码同锁存：
-    ///  - 候选被剃光 —— [`switch_blocked_by_restart`](crate::runtime::auto_switch::switch_blocked_by_restart)
-    ///    = `candidates` 空 **且** `needs_restart > 0`；
-    ///  - 候选还剩几个但**探测全败** —— 此时 `needs_restart > 0` 意味着另有 N 个节点根本没被探过，
-    ///    用户的可行动性与上一种完全相同。
-    ///
-    /// 候选为空的另外五因（草稿 / 未入核 / 参数脏 / 未就绪 / 不可作出口）刻意**不**报：前四种是用户
-    /// 自己刚编辑过配置的可预期后果，第五种是「那个节点本来就不该被切过去」（只走内网的组网节点），
-    /// 报了都是噪音；只有本因是「用户什么也没做、系统这条自愈腿却帮不上忙」，且**可行动**
-    /// （手动换一个节点）。
-    ///
-    /// **文案里不许出现「重启代理」**：走到上报点时 `do_switch_io` 已确证 D 与 R 的选中节点相同，
-    /// 同配置重启只会世代 +1 → 锁存复位 → 同情形再报一次，用户照做就进循环。
-    ///
-    /// **非终态**（核确在跑，只是自动换节点这轮没救成），故经
-    /// [`set_nonfatal_error`](super::ProxyRuntime::set_nonfatal_error) 落值，**绝不**走 `set_error`
-    /// （那会把活核标成 not-running = 虚报）。
-    ///
-    /// **每世代最多报一次**：`status.error` 是单槽覆盖，每次落值都 `log::error` + emit ⇒ 不锁存就会
-    /// 每约 90 秒（3 次心跳失败）原样重发一次 toast + 桌面通知，而事实一条都没变。锁存点在
-    /// [`AutoSwitchMachine`](crate::runtime::auto_switch::AutoSwitchMachine) ——
-    /// 它每世代新建一个实例，核重启即自然复位。
-    ///
-    /// **别复用 [`EXIT_MISMATCH`]**：那条的用户文案是「流量未按预期经代理」，与本码的现场正相反
-    /// （流量确实在走代理，只是那条代理不通）；且它会被 selector 对账腿
-    /// `clear_nonfatal_error_if(EXIT_MISMATCH)` 清掉，而本码与 selector 归属无关，被那条腿顺手清掉
-    /// 就是静默丢失。
-    pub const AUTO_SWITCH_NEEDS_RESTART: &str = "AUTO_SWITCH_NEEDS_RESTART";
     /// 配置要求绑定的物理网卡在本机不存在或当前未启用。该判据来自起核 / 热切换前的系统接口枚举，
     /// 不依赖解析 sing-box 错误文案。终态起核腿会 fail-closed；运行核热切腿保留旧配置并进入待应用态，
     /// 两者都禁止静默改走其它网卡。
@@ -1234,8 +1201,10 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
     }
 
     fn emit_network_availability_changed(&self, available: bool) {
-        crate::events::emit_to_main(
-            &self.app,
+        // 窗口可按需创建。没有窗口时 Rust 调度器仍需收到恢复事件。
+        use tauri::Emitter;
+        let _ = self.app.emit_to(
+            tauri::EventTarget::webview_window("main"),
             crate::events::channel::EVENT_NETWORK_AVAILABILITY_CHANGED,
             available,
         );

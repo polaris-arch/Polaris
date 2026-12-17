@@ -805,8 +805,7 @@ async fn failover_fallback_a_late_batch_cannot_beat_a_new_generation_retry() {
 
 #[test]
 fn failover_fallback_production_uses_layered_coordinator_after_candidate_qualification() {
-    let body = method_body(&module_code("runtime/proxy"),
-        "    async fn do_switch_io(self: &Arc<Self>, machine: &mut AutoSwitchMachine, reason: &str) -> bool {");
+    let body = method_body(&module_code("runtime/proxy"), "    async fn do_switch_io(");
     let qualify = body.find("self.retain_hot_switchable_candidates(").unwrap();
     let bars = body.find("self.auto_select_failover_barred_from(").unwrap();
     let layered = body.find(".probe_failover_candidates_from(").unwrap();
@@ -814,7 +813,10 @@ fn failover_fallback_production_uses_layered_coordinator_after_candidate_qualifi
     let commit = body
         .find(".auto_hot_switch_transaction_for_graph(")
         .unwrap();
-    assert!(qualify < bars && bars < layered && layered < probe && probe < commit);
+    let recheck = body.find("probe_proxy_connectivity(").unwrap();
+    assert!(
+        qualify < bars && bars < layered && layered < probe && probe < recheck && recheck < commit
+    );
     assert!(body.contains("&candidate_plan.candidates,"));
     assert!(
         !body.contains("judge_probes("),
@@ -962,7 +964,7 @@ async fn native_groups_own_production_and_legacy_writer_cannot_override_a_refere
     assert_eq!(rt.config.current().unwrap(), config);
     assert!(sink.calls().is_empty());
     let source = module_code("runtime/proxy");
-    let body=method_body(&source,"    async fn do_switch_io(self: &Arc<Self>, machine: &mut AutoSwitchMachine, reason: &str) -> bool {");
+    let body = method_body(&source, "    async fn do_switch_io(");
     assert!(
         body.find("polaris_store::auto_select::target").unwrap()
             < body.find("plan_runtime_candidates(").unwrap()

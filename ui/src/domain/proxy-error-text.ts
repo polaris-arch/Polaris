@@ -63,7 +63,6 @@ export const PROXY_ERROR_TEXT_KEY: Readonly<Record<string, string>> = {
   BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED: 'resources.repairBuiltinTitle',
   RULE_RESOURCES_MISSING: 'home.ruleResourcesMissing',
   NETWORK_PROFILE_RULES_PRUNED: 'home.networkProfileRulesPruned',
-  AUTO_SWITCH_NEEDS_RESTART: 'errors.autoSwitchNeedsRestart',
   OUTBOUND_INTERFACE_UNAVAILABLE: 'errors.outboundInterfaceUnavailable',
   SYSTEM_INTERFACE_REQUIRES_HELPER: 'errors.systemInterfaceRequiresHelper',
   SYSTEM_INTERFACE_UNSUPPORTED: 'errors.systemInterfaceUnsupported',

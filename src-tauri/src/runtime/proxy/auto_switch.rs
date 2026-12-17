@@ -33,10 +33,9 @@ use crate::runtime::auto_select::{
     Starved, StatusInputs, SwitchRecord, Switches,
 };
 use crate::runtime::auto_switch::{
-    decide_tick, judge_probes, plan_runtime_candidates, switch_blocked_by_restart, switch_payload,
-    AutoSwitchMachine, HeartbeatOutcome, ProbeVerdict, RuntimeCandidate, RuntimeCandidatePlan,
-    SwitchGate, TickAction, TickInput, CONNECTIVITY_TIMEOUT_MS, CONNECTIVITY_URLS,
-    HEARTBEAT_INTERVAL_MS,
+    decide_tick, judge_probes, plan_runtime_candidates, switch_payload, AutoSwitchMachine,
+    HeartbeatOutcome, ProbeVerdict, RuntimeCandidate, RuntimeCandidatePlan, SwitchGate, TickAction,
+    TickInput, CONNECTIVITY_TIMEOUT_MS, CONNECTIVITY_URLS, HEARTBEAT_INTERVAL_MS,
 };
 use crate::runtime::config::Decision;
 use crate::runtime::management_api::{GrpcManagementApi, SELECTOR_WRITE_FENCE};
@@ -56,17 +55,6 @@ use super::hot_switch::{
 };
 use super::lifecycle::monotonic_now_ms;
 use super::{code, ProxyRuntime};
-
-/// 「自动切换落空、只能请用户手动换节点」的诊断文案 —— [`ProxyRuntime::do_switch_io`] 的两个上报点
-/// 共用一份，防两处措辞漂移。**用户可见文案不由它决定**：渲染端按稳定码
-/// [`code::AUTO_SWITCH_NEEDS_RESTART`] 选 locale（`ui/src/domain/proxy-error-text.ts`），本串只进
-/// 日志与 wire 诊断字段。
-///
-/// 措辞刻意不说「可用的节点」：被剔掉的那些候选**一个都没被探测过**（剔除发生在探测之前），
-/// 「可用」是未核实的断言。也刻意不建议「重启代理」：走到上报点时 D 与 R 的选中节点已确证相同，
-/// 同配置重启只会世代 +1、锁存复位、同情形再报一次 —— 用户照做就进循环。
-const RESTART_BLOCKED_MESSAGE: &str =
-    "自动切换已触发，但本轮未能换成节点：有候选节点需要重启内核才能切换过去";
 
 fn log_auto_switch_disconnect(disconnect: Option<PrecisionDisconnectOutcome>) -> usize {
     disconnect.map_or(0, |result| {
@@ -123,7 +111,7 @@ pub(super) enum CandidateSwitchPlan {
         new_cfg: Box<UserConfig>,
     },
     /// 切过去必须整核重启：route 投影 guard（force-route engaged / 全隧道兜底翻转）、目标未入
-    /// selector、目标 dirty、TUN 未规划的自动物理出口。**这一桶是上报判据的唯一区分项**。
+    /// selector、目标 dirty、TUN 未规划的自动物理出口。
     NeedsRestart,
     /// 本轮无从判定（核已停、运行核基准已过期）。整轮作废，一个候选都不许记账。
     Void,
@@ -896,12 +884,13 @@ impl ProxyRuntime {
                     .map(str::to_owned)
             })
         });
-        let currently_blocked = heartbeat_mode_blocked(
-            generation_blocked,
-            dynamic_mesh_id,
-            running_id.as_deref(),
-            self.selector_reconcile.is_required(),
-        );
+        let currently_blocked = self.network_offline()
+            || heartbeat_mode_blocked(
+                generation_blocked,
+                dynamic_mesh_id,
+                running_id.as_deref(),
+                self.selector_reconcile.is_required(),
+            );
         let probe_proxy_port = match decide_tick(TickInput {
             enabled: machine.is_enabled(),
             switching: machine.is_switching(),
@@ -919,10 +908,15 @@ impl ProxyRuntime {
         };
         // 应用层连通性探测（真机门：真起核 + 碰网络）。
         // `loopback_auth` 与端口同为世代常量（本次起核生成、随本心跳任务一起退场）。
+        let epoch = self.network_epoch();
         let alive = probe_proxy_connectivity(probe_proxy_port, loopback_auth).await;
         // 探测耗时窗口内可能已被接管 → 复查世代。
         if self.gate.generation() != my_gen {
             return ControlFlow::Break(());
+        }
+        if self.network_offline() || self.network_epoch() != epoch {
+            machine.reset_failures_only();
+            return ControlFlow::Continue(());
         }
         match machine.on_heartbeat(alive) {
             HeartbeatOutcome::Trigger => {
@@ -930,7 +924,8 @@ impl ProxyRuntime {
                     "连通性连续 {} 次失败 → 触发自动换节点",
                     crate::runtime::auto_switch::MAX_CONSECUTIVE_FAILURES
                 );
-                self.run_auto_switch(machine, "connectivity").await;
+                self.run_auto_switch(machine, my_gen, probe_proxy_port, loopback_auth)
+                    .await;
             }
             HeartbeatOutcome::Recovered { prior } => {
                 log::info!("连通性恢复正常（此前连续失败 {prior} 次）");
@@ -984,7 +979,13 @@ impl ProxyRuntime {
     /// **C3 换节点执行体**。闸门（熔断/冷却/在飞）决策全在
     /// [`AutoSwitchMachine::evaluate_switch`]；放行后只测运行核 clean 候选 → 选最优 →
     /// [`Self::auto_hot_switch_transaction_for_graph`] 做零重启提交并回读自证 → emit。**真机门**（真起核 + 碰网络）。
-    async fn run_auto_switch(self: &Arc<Self>, machine: &mut AutoSwitchMachine, reason: &str) {
+    async fn run_auto_switch(
+        self: &Arc<Self>,
+        machine: &mut AutoSwitchMachine,
+        generation: u64,
+        probe_proxy_port: u16,
+        loopback_auth: Option<&InboundUser>,
+    ) {
         match machine.evaluate_switch(monotonic_now_ms()) {
             SwitchGate::Proceed => {}
             SwitchGate::InFlight => return,
@@ -1005,7 +1006,9 @@ impl ProxyRuntime {
         }
         // 放行 → 进入在飞态（提前置 lastSwitchTime → 失败/无候选也进冷却，防空转，上游 :180-181）。
         machine.begin_switch(monotonic_now_ms());
-        let switched = self.do_switch_io(machine, reason).await;
+        let switched = self
+            .do_switch_io(generation, probe_proxy_port, loopback_auth)
+            .await;
         // 真发生了切换 → 记账熔断窗口（上游 :233-236）；候选空/全不可达的早退不记（对齐 上游 两个 return）。
         if switched {
             machine.record_switch_success(monotonic_now_ms());
@@ -1016,17 +1019,12 @@ impl ProxyRuntime {
 
     /// 换节点的纯 I/O 段：取 D/R/S 快照 → 规划运行核 clean 候选 → 经主核 probe pool 做真实协议链探测
     /// → 只热切 selector → 运行态回读 → emit。返回 `true` 仅表示整条事务已自证成功。
-    ///
-    /// # 为什么要把 `machine` 借进来（而不是让调用方按返回值决定）
-    ///
-    /// 唯一的用途是「候选全被『需要重启』剔光」这条告警的**每世代一次**锁存（见
-    /// [`AutoSwitchMachine::claim_restart_blocked_report`]）。另一条路是把返回值从 `bool` 换成结局
-    /// 枚举、由已持有 machine 的 [`run_auto_switch`](Self::run_auto_switch) 决定报不报 —— 但本方法有
-    /// 十余处 `return false` 早退，它们彼此并无语义差别（调用方只关心「切没切成」），为一条腿把它们
-    /// 全部变成具名变体，是为一个锁存位付一次全函数改写。锁存位本身又恰恰是**世代作用域的决策态**，
-    /// 与 `is_switching` / `last_switch_time` 同类，`AutoSwitchMachine` 就是它的归宿。故取「多借一个
-    /// `&mut`」这条更小的改动面，判据与锁存两者仍都是决策层的纯逻辑（各自有真值表锁死）。
-    async fn do_switch_io(self: &Arc<Self>, machine: &mut AutoSwitchMachine, reason: &str) -> bool {
+    async fn do_switch_io(
+        self: &Arc<Self>,
+        generation: u64,
+        probe_proxy_port: u16,
+        loopback_auth: Option<&InboundUser>,
+    ) -> bool {
         if self
             .current_config_snapshot()
             .as_ref()
@@ -1035,7 +1033,7 @@ impl ProxyRuntime {
         {
             return false;
         }
-        let generation = self.core_generation();
+        let epoch = self.network_epoch();
         let Some(expected_graph) = self.published_pool_graph(generation) else {
             return false;
         };
@@ -1132,9 +1130,6 @@ impl ProxyRuntime {
         // 探测**之前**剔除切不过去的候选（判据同提交事务）。放在这里而不是让它们探完再被最后一道门
         // 拒：被拒的那轮 `do_switch_io` 返 false 不计熔断，整轮全量探测白跑、90 秒后原样重来。
         //
-        // 返 false = 本轮无从判定（核已停/被接管、运行核基准过期）⇒ **直接早退且不上报**：那时
-        // `status` 刚被 `ProxyStatus::default()` 清零，往里写一条非致命错误会被渲染端判成终态故障，
-        // 而用户刚点的是停止。
         if !self.retain_hot_switchable_candidates(generation, &runtime_config, &mut candidate_plan)
         {
             log::info!("自动故障切换：候选资格判定期间内核已停或被接管 → 本轮作废");
@@ -1150,21 +1145,10 @@ impl ProxyRuntime {
                 candidate_plan.not_exit,
                 candidate_plan.needs_restart
             );
-            // 自动切换**真的触发了**（连通性连续 3 次失败）、候选也规划出来了，却被上一行那道剔除
-            // 剃光 ⇒ 故障切换实际什么也没做，而用户完全无感。这是可行动的（手动换节点 / 重启代理让
-            // 新配置入核），故上屏；候选为空的另外四因不上屏（判据与理由见 `switch_blocked_by_restart`）。
-            //
-            // **两个合取项的顺序是判据的一部分**：先问「这轮该不该报」（纯函数、无副作用），
-            // 再认领上报权（有副作用）。反过来写会让任何一轮候选为空的早退都吃掉本世代唯一那次
-            // 上报权，真该报的那轮反而静默 —— 那是把锁存装反。
-            if switch_blocked_by_restart(&candidate_plan) && machine.claim_restart_blocked_report()
-            {
-                self.set_nonfatal_error(RESTART_BLOCKED_MESSAGE, code::AUTO_SWITCH_NEEDS_RESTART);
-            }
             return false;
         }
         log::info!(
-            "[{reason}] 经主核探测池验证 {} 个 clean 候选（排除：草稿={} 未入核={} 参数脏={} 未就绪={} 不可作出口={} 需重启={}）",
+            "[connectivity] 经主核探测池验证 {} 个 clean 候选（排除：草稿={} 未入核={} 参数脏={} 未就绪={} 不可作出口={} 需重启={}）",
             candidate_plan.candidates.len(),
             candidate_plan.staged,
             candidate_plan.not_loaded,
@@ -1224,7 +1208,7 @@ impl ProxyRuntime {
         let best = match verdict {
             ProbeVerdict::Best(best) => best,
             // 有候选因读回不符被跳过（只在读回的「强制」档下出现）：量到的不是它，不能据此说它
-            // 不可用，故不下「全部不可用」的结论，也不走那条结论的后续（重启受阻上报）。
+            // 不可用，故不下「全部不可用」的结论，避免误判。
             ProbeVerdict::Inconclusive { mismatch_skipped } => {
                 log::info!(
                     "自动故障切换：没有测出可用候选，另有 {mismatch_skipped} 个候选因读回不符被跳过 → 本轮不下结论"
@@ -1233,23 +1217,22 @@ impl ProxyRuntime {
             }
             ProbeVerdict::AllFailed => {
                 log::warn!("所有运行态 clean 候选均未通过真实代理链探测，无法自动切换");
-                // 与「候选被剃光」那条**同码同锁存**：对用户而言两种现场的可行动性完全相同 —— 有
-                // `needs_restart` 个节点本来能救场，只是被切换门挡在探测之外，而他无从得知。
-                // 区分项仍只有 `needs_restart > 0` 这一条，故不会因为「探测全败」本身多报一条
-                // （那件事用户下不了手，只该进日志）。
-                if candidate_plan.needs_restart > 0 && machine.claim_restart_blocked_report() {
-                    self.set_nonfatal_error(
-                        RESTART_BLOCKED_MESSAGE,
-                        code::AUTO_SWITCH_NEEDS_RESTART,
-                    );
-                }
                 return false;
             }
         };
+        // 旧出口在候选探测期间可能已恢复。仍走本代同一个 probe 入站复测，
+        // 不把转网期间的超时当成节点故障，也不把复测结果写入用户测速记录。
+        if self.network_offline()
+            || probe_proxy_connectivity(probe_proxy_port, loopback_auth).await
+            || self.network_epoch() != epoch
+            || !self.pool_graph_is_current(generation, graph)
+        {
+            return false;
+        }
         let best_latency = best.latency_ms.unwrap_or(0);
         log::info!("选中最优节点: {} ({best_latency}ms)", best.name);
 
-        let Some(mut payload) = switch_payload(&best, reason) else {
+        let Some(mut payload) = switch_payload(&best, "connectivity") else {
             log::warn!("自动换节点：候选缺少有效延迟 → 跳过");
             return false;
         };

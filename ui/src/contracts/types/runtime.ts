@@ -71,9 +71,7 @@ export interface ProxyStatus {
 // 成员从 ProxyManager 现有 includes()/退出码检测逐条反推，string enum 保证 wire 稳定可 grep。
 //
 // 与 Rust `src-tauri/src/runtime/proxy.rs` 里的 `mod code`（`pub const XXX: &str`）逐字对齐，
-// 但**没有门保证两边同步**——本枚举曾漏过 `mod code` 里已存在的 `CORE_BINARY_MISMATCH` 与
-// 新增的 `AUTO_SWITCH_NEEDS_RESTART` 两个成员，说明它不是自动生成的全集镜像。改动 Rust 侧
-// `mod code` 后，回来这里手动对一遍，别假设这张表已经是全集。
+// Rust 侧新增用户可见的错误码时，同步这里的映射。
 // ============================================================================
 
 export enum ProxyErrorCode {
@@ -108,7 +106,6 @@ export enum ProxyErrorCode {
   RULE_RESOURCES_MISSING = 'RULE_RESOURCES_MISSING', // 核在跑但本地 .srs 缺失/损坏 → 引用它的分流规则被 fail-closed 剪枝（分流降级、未命中规则兜底走代理而非静默直连，非终态；见 runtime/proxy::warn_pruned_rule_resources 与 App.tsx 能力降级腿注释的两个例外）
   BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED = 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED',
   NETWORK_PROFILE_RULES_PRUNED = 'NETWORK_PROFILE_RULES_PRUNED', // Core 仍在运行，部分规则因 Wi-Fi 场景无效或 DNS 解析器不可用而未生成
-  AUTO_SWITCH_NEEDS_RESTART = 'AUTO_SWITCH_NEEDS_RESTART', // 自动故障切换已触发、候选也规划出来了，但每个候选都要整核重启 → 这轮一个都没探（非终态；见 runtime/auto_switch::switch_blocked_by_restart）
   SYSTEM_INTERFACE_REQUIRES_HELPER = 'SYSTEM_INTERFACE_REQUIRES_HELPER', // System endpoints require the managed desktop TUN helper path
   MESH_INBOUND_SYSTEM_INTERFACE = 'MESH_INBOUND_SYSTEM_INTERFACE', // Explicit userspace ingress policy cannot cover an effective System interface
   OUTBOUND_INTERFACE_UNAVAILABLE = 'OUTBOUND_INTERFACE_UNAVAILABLE', // 配置绑定的物理出口不存在或 down：起核 fail-closed；热切换保留旧运行配置并进入待应用态，绝不静默回落到系统默认出口

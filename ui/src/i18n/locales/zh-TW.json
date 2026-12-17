@@ -312,10 +312,6 @@
       "title": "Polaris 核心啟動被阻斷",
       "body": "偵測到殘留行程佔用快取檔案，請開啟應用程式查看詳情"
     },
-    "autoSwitchNeedsRestart": {
-      "title": "Polaris 自動換節點未能生效",
-      "body": "目前節點已連不上，而有候選節點需要重新啟動核心才能切換過去。請開啟應用程式手動換節點"
-    },
     "tunAdapterMissing": {
       "title": "Polaris 未能建立 TUN 虛擬網卡",
       "body": "sing-box 已啟動，但 TUN 虛擬網卡始終未出現，流量未被接管。請檢查 wintun 驅動是否被安全軟體攔截，或重新啟動後重試"
@@ -1991,7 +1987,6 @@
     "coreNotExecutable": "安裝套件內的核心檔案沒有可執行權限，無法啟動。請重新安裝應用程式",
     "helperCoreMismatch": "無法驗證選定核心的回執，請前往「設定 › 助手」檢查受保護核心和助手狀態",
     "tunAdapterMissing": "TUN 虛擬網卡未能建立，請檢查 wintun 驅動是否被安全軟體攔截，或重新啟動後重試",
-    "autoSwitchNeedsRestart": "已嘗試自動換節點，但本次未能換成：有候選節點需要重新啟動核心才能切換過去。請手動選擇其他節點",
     "tunAddressUnavailable": "TUN 虛擬網卡位址無法配置，可能被殘留網卡或其他 VPN 佔用。請中斷其他 VPN，或重新啟動系統後再試",
     "androidNativeCapacityClosed": "本次執行的生命週期記錄已滿，請完全關閉並重新啟動應用程式後重試",
     "vpnPermissionDenied": "VPN 授權尚未完成。請完成或關閉目前的授權視窗，再點擊連線，並在系統 VPN 連線要求中選擇允許。",

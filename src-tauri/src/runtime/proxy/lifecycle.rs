@@ -2529,6 +2529,10 @@ impl ProxyRuntime {
             log::debug!("Network recovery held: no active Core");
             return None;
         }
+        if self.network_offline() {
+            log::debug!("Network recovery held: default route is unavailable");
+            return None;
+        }
         if self.has_uncommitted_rule_content() {
             log::info!("Network recovery held: rule content is uncommitted");
             return None;

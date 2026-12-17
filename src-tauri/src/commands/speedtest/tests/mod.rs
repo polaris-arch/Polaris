@@ -7177,8 +7177,7 @@ async fn failover_in_observe_mode_judges_exactly_as_before_the_readback() {
     ));
 }
 
-/// 🔵 **接线守卫**：故障切换的切换判定经三态裁定；「不下结论」那一支不走「全部不可用」的后续
-/// （重启受阻上报）。
+/// 读回不符与全失败分别留下诊断。两者都不能证明主机在线、只有当前节点故障。
 #[test]
 fn auto_switch_consumes_the_three_way_verdict() {
     let code: String = polaris_source_probe::mask_comments_and_strings(
@@ -7200,14 +7199,9 @@ fn auto_switch_consumes_the_three_way_verdict() {
     assert!(inconclusive < all_failed);
     let branch = &code[inconclusive..all_failed];
     assert!(branch.contains("returnfalse;"));
-    assert!(!branch.contains("claim_restart_blocked_report"));
-    // 「全部不可用」那一支与引入读回之前相同：warn 级日志、`needs_restart > 0` 时认领锁存并上报。
     let failed = &code[all_failed..];
     assert!(failed.starts_with("ProbeVerdict::AllFailed=>{log::warn!("));
-    assert!(failed.contains(
-        "ifcandidate_plan.needs_restart>0&&machine.claim_restart_blocked_report(){\
-         self.set_nonfatal_error(RESTART_BLOCKED_MESSAGE,code::AUTO_SWITCH_NEEDS_RESTART,);}"
-    ));
+    assert!(!failed[..failed.find("returnfalse;").unwrap()].contains("set_nonfatal_error"));
     assert!(branch.contains("log::info!("), "不下结论那一支只记 info");
 }
 

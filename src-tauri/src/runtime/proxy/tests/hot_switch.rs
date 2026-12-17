@@ -3917,18 +3917,11 @@ async fn auto_failover_rolls_back_when_candidate_changes_during_selector_put() {
 // ══════════════════════════════════════════════════════════════════════════════
 // 探测前剔除「需重启才能切过去」的候选（`do_switch_io` 在 `probe_runtime_candidates` 之前）
 //
-// 被剔除者不是「坏节点」。剔除腿分**两个桶**，分界是「该不该告诉用户」：
-//  · `not_exit`：候选自身只走内网（组网且不承载全隧道）—— 自动切换永远不该切过去（切了就是把公网
-//    流量整体兜底直连），静默排除，不入上报判据；
-//  · `needs_restart`：真的「切过去要整核重启」—— 典型是 force-route engaged 节点（承载公网、但只在
-//    被选中时才发布内网段，切到/离开它都要增删段规则）。它们进得了 `node_tags`、进得了 probe pool
-//    成员，`plan_runtime_candidates` 的四类排除一条都不命中，却必然在 route 投影 guard 被拒掉：
-//    `do_switch_io` 返 false ⇒ 不计熔断 ⇒ 约 90 秒后原样重来一轮全量探测，永不成功。
-// 第三态是**本轮无从判定**（停核窗口 / 基准过期）：整轮作废，一个都不许记账 —— 记了就是把
-// 「用户刚点了停止」报成「自动切换帮不上忙」。
+// 只走内网的节点不承载公网（not_exit）。会改变路由投影的公网节点不可热切（needs_restart）。
+// 两种情况都不参与候选测速，运行基准过期则整轮作废。
 // ══════════════════════════════════════════════════════════════════════════════
 
-use crate::runtime::auto_switch::{switch_blocked_by_restart, RuntimeCandidatePlan};
+use crate::runtime::auto_switch::RuntimeCandidatePlan;
 
 /// 只走内网的 WireGuard 组网节点：显式 `allowInternet=false` ⇒ 不承载全隧道。
 /// 地址用 127.0.0.1 顺带保证它不被判成 WARP（WARP 恒是云出口，会反过来承载全隧道）。
@@ -3952,7 +3945,7 @@ fn mesh_only_wg_node(id: &str, name: &str) -> Value {
 /// 的上网路径）+ `alwaysRouteSubnets=false` + 有段可发 ⇒ 切到/离开它都要增删段规则 ⇒ 不可热切。
 ///
 /// 它正是 H1 撤回的那条错误停摆判据（`sel_only_forces_subnets`，三项里没有 `allow_internet`）会
-/// 命中的形态。心跳**必须**照常探它；切不过去这件事由本剔除腿记进 `needs_restart` 并上报。
+/// 命中的形态。心跳**必须**照常探它；切不过去这件事由本剔除腿记进 `needs_restart` 。
 fn force_route_wg_node(id: &str, name: &str) -> Value {
     serde_json::json!({
         "id": id,
@@ -4137,11 +4130,7 @@ fn mesh_only_candidates_land_in_the_not_exit_bucket() {
     assert_eq!(plan.not_exit, 3);
     assert_eq!(
         plan.needs_restart, 0,
-        "它们不入上报判据 —— 记进 needs_restart 就是把「这节点本来就不该切过去」报成故障"
-    );
-    assert!(
-        !switch_blocked_by_restart(&plan),
-        "候选还剩且 needs_restart=0 ⇒ 不上报"
+        "只走内网的节点不属于需重启的公网候选"
     );
 }
 
@@ -4256,15 +4245,11 @@ fn stop_window_voids_the_round_instead_of_counting_candidates_as_needs_restart()
     let mut plan = plan_of(&cfg, &["node-b"]);
     assert!(
         !rt.retain_hot_switchable_candidates(generation, &cfg, &mut plan),
-        "停核窗口必须整轮作废，调用方据此早退且不上报"
+        "停核窗口必须整轮作废"
     );
     assert_eq!(
         plan.needs_restart, 0,
-        "作废的一轮不许给任何桶记账 —— 记了就是把「用户刚点了停止」报成故障"
-    );
-    assert!(
-        !switch_blocked_by_restart(&plan),
-        "上报判据必须为假：AUTO_SWITCH_NEEDS_RESTART 不得在停核窗口发出"
+        "作废的一轮不计入任何排除原因"
     );
 }
 
