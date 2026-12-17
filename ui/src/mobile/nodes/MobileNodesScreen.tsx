@@ -84,7 +84,7 @@ import {
   manualSpeedTestCaps,
   type SpeedTestCaps,
 } from '@/domain/endpoint-routes';
-import { isMeshNode, meshAllowsInternet } from '@/domain/endpoint-routes';
+import { isMeshNode, landsInEndpoints, meshAllowsInternet } from '@/domain/endpoint-routes';
 import { deriveTsExitWarning } from '@/domain/tailscale-exit-warning';
 import { tsExitAction } from '../ts-exit-action';
 import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-progress-store';
@@ -691,6 +691,9 @@ export function MobileNodesScreen(): ReactElement {
           ? 'mesh'
           : 'all';
 
+  /** 新节点所在的分组，规则同 `domain/server-grouping.ts`。 */
+  const showAdded = useCallback((protocol: string) => setTab(landsInEndpoints(protocol) ? 'mesh' : 'manual'), []);
+
   /**
    * 「添加」的四条路径（W-01，2026-09-06 全部接通）。
    *
@@ -703,35 +706,19 @@ export function MobileNodesScreen(): ReactElement {
    * 四条与登记表 `ADD_ACTIONS` 一一对应，门拿桌面 `NodesHeader` 的菜单项数与它对差
    * （桌面加第五项 ⇒ 红，逼一次显式处置决定）。
    *
-   * # 🔴 四条**都**要把 tab 切到自己的产物落点（2026-09-06 复审 major）
-   *
-   * 分组由 `domain/server-grouping.ts` 算：手动添加与导入的产物落 `'manual'`（:53）、
-   * 组网隧道落 `'mesh'`（:56）、新订阅落它自己的 id（:62）。当前 tab 停在别处时，新行不在
-   * `visibleServers` 里 ⇒ 表单一关屏上**零变化、零文字**，用户读作「点了没反应」——
-   * 那正是本屏立项要修的那件事。桌面四条逐条如此（`NodesHeader.tsx:81/:111/:125`、
-   * `NodesScreen.tsx:491`）。`cloneNode` 提示副本已保存，也是因为副本可能不在当前订阅 tab。
-   *
-   * 切的**时机**与桌面逐条对齐，不统一：手动添加 / 组网接入是**开表之前**就切（用户在填表时
-   * 背后那一屏已经是产物会出现的地方）；导入与订阅是**成功之后**才切（那两条都可能什么都没导进来，
-   * 提前切等于为一次没发生的新增改变了用户的浏览位置）。
+   * 添加成功才切到产物所在的分组，让新行立刻可见；取消时留在当前分组（与桌面一致）。
    */
   const addItems = useMemo<SheetItem[]>(
     () =>
       buildAddItems(t, {
-        onManualAdd: () => {
-          setTab('manual');
-          openMobileForm({ kind: 'node' });
-        },
-        onMeshJoin: () => {
-          setTab('mesh');
-          openMobileForm({ kind: 'mesh-join' });
-        },
+        onManualAdd: () => openMobileForm({ kind: 'node', onAdded: showAdded }),
+        onMeshJoin: () => openMobileForm({ kind: 'mesh-join', onAdded: showAdded }),
         onImport: () => openMobileForm({ kind: 'import', onAdded: () => setTab('manual') }),
         /* 新增成功后切到那条订阅的分组：新订阅落在一个当前 tab 看不见的地方时，
            用户点完只会觉得什么都没发生（同桌面 `onAdded: setActiveTab`）。 */
         onAddSubscription: () => openMobileForm({ kind: 'sub', onAdded: (id) => setTab(id) }),
       }),
-    [t],
+    [t, showAdded],
   );
 
   /**

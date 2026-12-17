@@ -49,6 +49,8 @@ export interface ConfirmPayload {
   onCancel?: () => void;
 }
 
+export type NodeAdded = (protocol: string) => void;
+
 /**
  * 弹窗描述符（discriminated union）。§1.3 目标 union 全量落位（D1 地基 + D2–D5 各批填组件）。
  * 契约在此冻结：DialogHost 的 case 与各 *Dialog 组件的 props 签名由本 union 单点决定；
@@ -61,7 +63,8 @@ export type DialogDesc =
   | { kind: 'helper-recovery' }
   | { kind: 'confirm'; payload: ConfirmPayload }
   // D2：节点表单 + 手动导入
-  | { kind: 'node'; serverId?: string; initialProto?: 'openconnect' | 'openvpn-client' | 'masque-client' } // initialProto 仅用于组网隧道入口预选
+  // 节点新增成功后的回传（取消不回传）：节点页据此切到新节点所在分组。
+  | { kind: 'node'; serverId?: string; initialProto?: 'openconnect' | 'openvpn-client' | 'masque-client'; onAdded?: NodeAdded } // initialProto 仅用于组网隧道入口预选
   | { kind: 'import'; onAdded?: () => void } // 手动导入（粘贴/文件），恒新增
   // D3：订阅 + 组网接入选择器
   // focus：订阅「更多」菜单的「重命名」/「编辑 URL」两项落到同一弹窗的不同字段（原型 subMenu 是两项，
@@ -69,17 +72,18 @@ export type DialogDesc =
   | { kind: 'sub'; subId?: string; focus?: 'name' | 'url'; onAdded?: (subId: string) => void }
   // 仅 localStorage 明确跟踪、且 renderer 重建后由后端 list/status 找回的新增订阅任务。
   | { kind: 'sub-create-task'; operationId: string }
-  | { kind: 'warp'; edit?: boolean } // WARP 单例槽，无 serverId（弹窗自查现有节点）
+  | { kind: 'warp'; edit?: boolean; onAdded?: NodeAdded } // WARP 单例槽，无 serverId（弹窗自查现有节点）
   // ts-login 身兼新建与编辑：带 serverId = 给该既有节点换 key / 换控制面；不带 = 新建（无节点可编）。
-  | { kind: 'ts-login'; serverId?: string; replaceIdentity?: boolean }
+  | { kind: 'ts-login'; serverId?: string; replaceIdentity?: boolean; onAdded?: NodeAdded }
   // Tailscale 不再是单例（meshSingletonConflict 已放宽），必须按 serverId 寻址，否则多节点时
   // 弹窗会自查到任意一个（通常是第一个）而非调用方想编辑的那个 —— 见 node-edit-routing.ts 的教训。
   | { kind: 'ts-settings'; serverId: string }
   | { kind: 'taildrop'; serverId: string } // 收件箱按节点开（一个 tailnet 账号 = 一个节点 = 一个收件箱）
   | { kind: 'vpn-auth'; protocol: 'openconnect' | 'openvpn'; serverId: string }
-  | { kind: 'wg'; serverId?: string } // WG 可多实例，携 id
+  | { kind: 'wg'; serverId?: string; onAdded?: NodeAdded } // WG 可多实例，携 id
   | {
       kind: 'mesh-join';
+      onAdded?: NodeAdded;
       onTsLogout: (node: import('@/contracts/types').ServerConfig) => void;
       onWarpReregister: (node: import('@/contracts/types').ServerConfig) => void;
       onWarpDeregister: (node: import('@/contracts/types').ServerConfig) => void;

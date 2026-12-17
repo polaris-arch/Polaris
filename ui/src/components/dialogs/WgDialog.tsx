@@ -42,7 +42,7 @@ import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
-import { useDialogStore } from './dialog-store';
+import { useDialogStore, type NodeAdded } from './dialog-store';
 import { desktopMeshFields, desktopSystemInterfaceRequested, groupWgFields } from './mesh-form-layout';
 import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
@@ -85,7 +85,7 @@ function previewFromDraft(d: WgDraft): WgPreview {
   };
 }
 
-function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig }) {
+function WgForm({ instanceId, base, onAdded }: { instanceId: string; base?: ServerConfig; onAdded?: NodeAdded }) {
   const { t } = useTranslation();
   const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((state) => state.closeInstance);
@@ -229,6 +229,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
         });
         if (result === 'ignored') return;
         close();
+        if (!isEdit) onAdded?.(server.protocol);
         return;
       }
       const canAnnounce = configWriteFeedback();
@@ -240,6 +241,7 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
       }
       void loadConfig(true);
       close();
+      if (!isEdit) onAdded?.(server.protocol);
       if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'wg.editTitle' : 'wg.addTitle'), name: server.name }));
     } catch (e) {
       console.error('[WgDialog] save failed:', e);
@@ -371,12 +373,12 @@ function WgForm({ instanceId, base }: { instanceId: string; base?: ServerConfig 
   );
 }
 
-export function WgDialog({ instanceId, serverId }: { instanceId: string; serverId?: string }) {
+export function WgDialog({ instanceId, serverId, onAdded }: { instanceId: string; serverId?: string; onAdded?: NodeAdded }) {
   // 展示面：编辑基准（读盘的话暂存过的节点再打开会显示改前的旧值）。
   const servers = useEffectiveServers();
   const base = serverId ? servers.find((s) => s.id === serverId) : undefined;
   // R1：key 绑 serverId —— 切换编辑目标 = 重挂 = 同步重新初始化。
-  return <WgForm key={serverId ?? 'new'} instanceId={instanceId} base={base} />;
+  return <WgForm key={serverId ?? 'new'} instanceId={instanceId} base={base} onAdded={onAdded} />;
 }
 
 export default WgDialog;

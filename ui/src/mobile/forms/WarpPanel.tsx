@@ -82,13 +82,16 @@ import { FormSheet } from './FormSheet';
 import { MobileInfo } from '../MobileInfo';
 import { FormGroup } from './FormGroup';
 import { useMobileFormStore } from './form-store';
+import type { NodeAdded } from '@/components/dialogs/dialog-store';
 
 export function WarpPanel({
   instanceId,
   edit,
+  onAdded,
 }: {
   instanceId: string;
   edit?: boolean;
+  onAdded?: NodeAdded;
 }): ReactElement {
   const { t } = useTranslation();
   const open = useMobileFormStore((s) => s.open);
@@ -363,6 +366,7 @@ export function WarpPanel({
       /* 成功不立刻关面板：注册产物是一台**远端**设备，用户需要一个明确的收据（见文件头 ③）。 */
       if (hasInstance(instanceId)) {
         setDone(true);
+        onAdded?.('wireguard');
         setNotice(undefined);
       }
     } catch (e) {

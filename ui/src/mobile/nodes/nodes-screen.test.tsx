@@ -968,10 +968,9 @@ const HANDLER_WIRING: ReadonlyArray<{
     group: '添加四条（W-01）',
     anchor: 'onManualAdd:',
     entries: [
-      /* 三条产物落点不同的路径都要**切 tab**，否则表单一关屏上零变化（桌面
-         `NodesHeader.tsx:81/:111`、`NodesScreen.tsx:491` 逐条如此）。 */
-      { key: 'onManualAdd', must: ["setTab('manual')", "openMobileForm({ kind: 'node' })"] },
-      { key: 'onMeshJoin', must: ["setTab('mesh')", "kind: 'mesh-join'"] },
+      /* 添加成功才切到产物所在的分组，取消不动当前分组（桌面 `NodesHeader.tsx` 同）。 */
+      { key: 'onManualAdd', must: ["openMobileForm({ kind: 'node', onAdded: showAdded })"] },
+      { key: 'onMeshJoin', must: ["kind: 'mesh-join', onAdded: showAdded"] },
       { key: 'onImport', must: ["kind: 'import'", "onAdded: () => setTab('manual')"] },
       { key: 'onAddSubscription', must: ["kind: 'sub'", 'onAdded: (id) => setTab(id)'] },
     ],

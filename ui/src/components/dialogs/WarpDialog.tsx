@@ -44,7 +44,7 @@ import {
 // 不能只靠「界面没展示」来假定旧配置里不存在。
 import { buildWarpSettings, workersInputInvalid } from './wg-logic';
 import { applyOnDemand } from './on-demand-field';
-import { useDialogStore } from './dialog-store';
+import { useDialogStore, type NodeAdded } from './dialog-store';
 import { InfoIcon } from '@/components/InfoIcon';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { abandonWarpRegistration, executeWarpRegistration, type WarpRegistrationSession } from './warp-registration';
@@ -64,9 +64,10 @@ interface WarpFormProps {
   instanceId: string;
   editNode?: ServerConfig;
   servers: ServerConfig[];
+  onAdded?: NodeAdded;
 }
 
-function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
+function WarpForm({ instanceId, editNode, servers, onAdded }: WarpFormProps) {
   const { t } = useTranslation();
   const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((state) => state.closeInstance);
@@ -273,6 +274,7 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
         const registered = await doRegister(ep);
         if (registered) {
           setDone(true);
+          onAdded?.('wireguard');
         }
       }
     } catch (e) {
@@ -415,12 +417,12 @@ function WarpForm({ instanceId, editNode, servers }: WarpFormProps) {
   );
 }
 
-export function WarpDialog({ instanceId, edit }: { instanceId: string; edit?: boolean }) {
+export function WarpDialog({ instanceId, edit, onAdded }: { instanceId: string; edit?: boolean; onAdded?: NodeAdded }) {
   // 展示面：编辑基准 + WARP 单例槽判据（含暂存节点更保守：暂存里已有 WARP 时不再发远端注册）。
   const servers = useEffectiveServers();
   const editNode = edit ? findWarpNode(servers) : undefined;
   // R1：key 绑「edit + 目标节点 id」—— 注册态↔编辑态切换重挂重init。
-  return <WarpForm instanceId={instanceId} key={editNode?.id ?? (edit ? 'edit' : 'new')} editNode={editNode} servers={servers} />;
+  return <WarpForm instanceId={instanceId} key={editNode?.id ?? (edit ? 'edit' : 'new')} editNode={editNode} servers={servers} onAdded={onAdded} />;
 }
 
 export default WarpDialog;

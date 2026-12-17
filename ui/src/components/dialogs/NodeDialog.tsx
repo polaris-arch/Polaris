@@ -36,7 +36,7 @@ import { api } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { Modal, ModalContext } from './Modal';
 import { Csel, type CselGroup, type CselOption } from './Csel';
-import { useDialogStore } from './dialog-store';
+import { useDialogStore, type NodeAdded } from './dialog-store';
 import {
   FormFields,
   FormSection,
@@ -123,9 +123,10 @@ interface NodeFormProps {
   serverId?: string;
   servers: ServerConfig[];
   initialProto?: NodeProto;
+  onAdded?: NodeAdded;
 }
 
-function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFormProps) {
+function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }: NodeFormProps) {
   const { t } = useTranslation();
   const open = useDialogStore((s) => s.open);
   const closeInstance = useDialogStore((s) => s.closeInstance);
@@ -416,6 +417,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
         });
         if (result === 'ignored') return;
         closeInstance(instanceId);
+        if (!isEdit) onAdded?.(full.protocol);
         return;
       }
 
@@ -430,6 +432,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
       // loadConfig/saveConfig 写，不刷则节点网格、规则弹窗「目标出站」下拉、detour 下拉都看不到本次改动。
       await loadConfig(true);
       closeInstance(instanceId);
+      if (!isEdit) onAdded?.(full.protocol);
       if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
     } catch (e) {
       console.error('[NodeDialog] save failed:', e);
@@ -764,7 +767,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto }: NodeFor
   );
 }
 
-export function NodeDialog({ instanceId, serverId, initialProto }: { instanceId: string; serverId?: string; initialProto?: NodeProto }) {
+export function NodeDialog({ instanceId, serverId, initialProto, onAdded }: { instanceId: string; serverId?: string; initialProto?: NodeProto; onAdded?: NodeAdded }) {
   // 展示面：编辑基准 + 单例槽判据。读盘的话「改完再打开」看到的是改前的旧值。
   const servers = useEffectiveServers();
   const base = serverId ? servers.find((s) => s.id === serverId) : undefined;
@@ -777,6 +780,7 @@ export function NodeDialog({ instanceId, serverId, initialProto }: { instanceId:
       serverId={serverId}
       servers={servers}
       initialProto={initialProto}
+      onAdded={onAdded}
     />
   );
 }

@@ -8,10 +8,11 @@ import { tsAccountLabel } from '@/domain/tailscale-conn-state';
 import { findWarpNode } from '@/domain/warp';
 import { isAccountBasedProtocol } from '@/domain/endpoint-routes';
 import { Modal } from './Modal';
-import { useDialogStore } from './dialog-store';
+import { useDialogStore, type NodeAdded } from './dialog-store';
 import { InfoIcon } from '@/components/InfoIcon';
 
 interface MeshJoinDialogProps {
+  onAdded?: NodeAdded;
   onTsLogout: (node: ServerConfig) => void;
   onWarpReregister: (node: ServerConfig) => void;
   onWarpDeregister: (node: ServerConfig) => void;
@@ -80,7 +81,7 @@ export function MeshJoinDialog(props: MeshJoinDialogProps) {
 }
 
 /** Pure action view: the native state read above decides which account actions are truthful. */
-export function MeshJoinDialogView({ onTsLogout, onWarpReregister, onWarpDeregister, servers, tsStates }:
+export function MeshJoinDialogView({ onAdded, onTsLogout, onWarpReregister, onWarpDeregister, servers, tsStates }:
   MeshJoinDialogProps & { servers: ServerConfig[]; tsStates: Record<string, boolean> }) {
   const { t } = useTranslation();
   const open = useDialogStore((state) => state.open);
@@ -166,7 +167,7 @@ export function MeshJoinDialogView({ onTsLogout, onWarpReregister, onWarpDeregis
             ? t('meshJoin.warpConfigured')
             : t('meshJoin.warpNew')}
           icon={<JoinIcon />}
-          onClick={() => go({ kind: 'warp', edit: !!warpNode })}
+          onClick={() => go({ kind: 'warp', edit: !!warpNode, onAdded })}
           actions={warpNode && (
             <>
               <button type="button" className="btn ghost sm" onClick={() => action(() => onWarpReregister(warpNode))}>
@@ -207,7 +208,7 @@ export function MeshJoinDialogView({ onTsLogout, onWarpReregister, onWarpDeregis
           title={tsNodes.length === 0 ? 'Tailscale' : t('meshJoin.tsAdd')}
           description={t('meshJoin.tsNew')}
           icon={<JoinIcon />}
-          onClick={() => go({ kind: 'ts-login' })}
+          onClick={() => go({ kind: 'ts-login', onAdded })}
         />
       </div>
 
@@ -216,10 +217,10 @@ export function MeshJoinDialogView({ onTsLogout, onWarpReregister, onWarpDeregis
         <InfoIcon tip={t('meshJoin.routesHint')} />
       </div>
       <div className="mesh-grid mesh-choice-grid">
-        <Choice title="OpenConnect" description={t('meshJoin.oc')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'openconnect' })} />
-        <Choice title="OpenVPN" description={t('meshJoin.ovpn')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'openvpn-client' })} />
-        <Choice title="WireGuard" description={t('meshJoin.wg')} icon={shield} onClick={() => go({ kind: 'wg' })} />
-        <Choice title="MASQUE" description={t('meshJoin.masque')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'masque-client' })} />
+        <Choice title="OpenConnect" description={t('meshJoin.oc')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'openconnect', onAdded })} />
+        <Choice title="OpenVPN" description={t('meshJoin.ovpn')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'openvpn-client', onAdded })} />
+        <Choice title="WireGuard" description={t('meshJoin.wg')} icon={shield} onClick={() => go({ kind: 'wg', onAdded })} />
+        <Choice title="MASQUE" description={t('meshJoin.masque')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'masque-client', onAdded })} />
       </div>
     </Modal>
   );

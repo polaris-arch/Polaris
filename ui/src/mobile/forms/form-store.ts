@@ -35,6 +35,7 @@ import { create } from 'zustand';
 import type { ServerConfig } from '@/contracts/types';
 import type { RulePreset } from '@/domain/rules';
 import type { ConfirmText } from '@/domain/confirm-text';
+import type { NodeAdded } from '@/components/dialogs/dialog-store';
 import type { NodeProto } from '@/components/dialogs/node-spec';
 import { nodeEditForm } from '@/components/screens/nodes/node-edit-routing';
 
@@ -71,7 +72,7 @@ export type MobileFormDesc =
    * 克隆**不走本表单**：它是一次直调 `server_add` 的无表单动作（桌面
    * `use-node-actions.ts:60 cloneServer` 同形），故这里没有 `cloneFrom`。
    */
-  | { kind: 'node'; serverId?: string; initialProto?: NodeProto }
+  | { kind: 'node'; serverId?: string; initialProto?: NodeProto; onAdded?: NodeAdded }
   /**
    * 订阅表单。`focus` 区分订阅「更多」里的「重命名」与「编辑 URL」——Polaris 只有一个订阅表单，
    * 两个菜单项落到同一张表的不同字段（口径逐字取自 `dialog-store.ts` 的同名字段）。
@@ -94,20 +95,20 @@ export type MobileFormDesc =
    */
   | { kind: 'import'; onAdded?: () => void }
   /** 组网接入选择器。 */
-  | { kind: 'mesh-join' }
+  | { kind: 'mesh-join'; onAdded?: NodeAdded }
   /**
    * WARP 接入表（批 3）。`edit` 真 = 编辑现有那一个（单例槽，面板自查 `findWarpNode`，
    * 故不带 id —— 与桌面 `{ kind:'warp', edit }` 逐字同形）；假/缺省 = 注册一个新的。
    */
-  | { kind: 'warp'; edit?: boolean }
+  | { kind: 'warp'; edit?: boolean; onAdded?: NodeAdded }
   /** Tailscale **登录**表：浏览器登录 / Auth Key 两条腿。带 `serverId` = 给该既有节点换 key /
       换控制面；不带 = 新建（Tailscale 已不是单例，没有 id 时**不猜**，直接走新建路径）。 */
-  | { kind: 'ts-login'; serverId?: string; replaceIdentity?: boolean }
+  | { kind: 'ts-login'; serverId?: string; replaceIdentity?: boolean; onAdded?: NodeAdded }
   /** Tailscale **设置**表：`ts-spec` 那张 20 余项的表。**必须带 id** —— Tailscale 已不是单例，
       面板自查「任意一个」会让编辑第二个节点打开/写坏第一个。 */
   | { kind: 'ts-settings'; serverId: string }
   /** WireGuard 字段表（批 3）。`serverId` 指向存量节点 = 编辑；缺省 = 新增（WG 允许多实例）。 */
-  | { kind: 'wg'; serverId?: string }
+  | { kind: 'wg'; serverId?: string; onAdded?: NodeAdded }
   /** Tailscale 出口设备选择器（W-05）。`serverId` = 那个 tailscale 节点。 */
   | { kind: 'ts-exit'; serverId: string }
   /**

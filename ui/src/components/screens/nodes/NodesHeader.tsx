@@ -1,7 +1,7 @@
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import { NodeSpeedStopIcon } from '@/icons/NodeSpeedStopIcon';
 import type { TFunction } from 'i18next';
-import type { DialogDesc } from '@/components/dialogs/dialog-store';
+import type { DialogDesc, NodeAdded } from '@/components/dialogs/dialog-store';
 import type { AnchoredMenu } from '@/lib/use-anchored-menu';
 
 interface Props {
@@ -21,6 +21,7 @@ interface Props {
   addAnchored: AnchoredMenu<HTMLButtonElement, HTMLDivElement>;
   openDialog: (dialog: DialogDesc) => void;
   setActiveTab: (id: string) => void;
+  showAdded: NodeAdded;
   openMeshJoin: () => void;
 }
 
@@ -41,6 +42,7 @@ export function NodesHeader({
   addAnchored,
   openDialog,
   setActiveTab,
+  showAdded,
   openMeshJoin,
 }: Props) {
   return (
@@ -81,8 +83,7 @@ export function NodesHeader({
                 data-collapse-floating-actions
                 onClick={() => {
                   setAddMenu(false);
-                  setActiveTab('manual');
-                  openDialog({ kind: 'node' });
+                  openDialog({ kind: 'node', onAdded: showAdded });
                 }}
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>

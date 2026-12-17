@@ -33,7 +33,7 @@ import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import type { MeshRouteReport } from '@/contracts/mesh-route-report';
 import { nodeViewGroups } from '@/domain/server-grouping';
 import { initialNodesTab } from './initial-tab';
-import { desktopSpeedTestCaps, isMeshNode, type SpeedTestCaps } from '@/domain/endpoint-routes';
+import { desktopSpeedTestCaps, isMeshNode, landsInEndpoints, type SpeedTestCaps } from '@/domain/endpoint-routes';
 import { meshNodeRouteBadge, reportForDisplayedMeshNode } from '@/domain/mesh-route-badges';
 import { createLatestReportLoader, type ReportLoadState } from '@/components/screens/settings/latest-report-loader';
 import { useSubscriptionProgressStore } from '@/store/use-subscription-progress-store';
@@ -539,14 +539,13 @@ export function NodesScreen() {
   });
   const deleteNode = nodeDeletion.deleteNode;
 
-  /**
-   * 全局「添加」菜单中的组网接入腿。所有 Tab 共用同一个入口；打开前先切到组网，提交后新增卡片
-   * 直接出现在用户当前所见的分组里。接入协议选择继续由 MeshJoinDialog 承担，避免把五种协议铺满菜单。
-   */
+  /** 添加成功才切到新节点所在的分组；取消时留在当前标签。 */
+  const showAdded = useCallback((protocol: string) => setActiveTab(landsInEndpoints(protocol) ? 'mesh' : 'manual'), []);
+  /** 「添加」菜单的组网接入。协议由 MeshJoinDialog 选，避免把五种协议铺满菜单。 */
   const openMeshJoin = useCallback(() => {
-    setActiveTab('mesh');
     openDialog({
       kind: 'mesh-join',
+      onAdded: showAdded,
       onTsLogout: (node) => void tsLogout(node),
           onWarpReregister: (node) =>
         nodeDeletion.removeWarpNode(node, {
@@ -562,7 +561,7 @@ export function NodesScreen() {
           okToast: t('nodes.meshWarpDeregisterOk'),
         }),
     });
-  }, [openDialog, nodeDeletion, tsLogout, t]);
+  }, [openDialog, nodeDeletion, showAdded, tsLogout, t]);
 
   return (
     <section
@@ -602,6 +601,7 @@ export function NodesScreen() {
           addAnchored={addAnchored}
           openDialog={openDialog}
           setActiveTab={setActiveTab}
+          showAdded={showAdded}
           openMeshJoin={openMeshJoin}
         >
           <NodesToolbar

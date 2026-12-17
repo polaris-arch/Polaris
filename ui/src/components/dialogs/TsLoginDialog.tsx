@@ -10,7 +10,7 @@ import { useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/ap
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import { Modal } from './Modal';
-import { useDialogStore } from './dialog-store';
+import { useDialogStore, type NodeAdded } from './dialog-store';
 import { cancelTsLoginWithPreparedFallback, executeTsLogin, nextTsNodeName, persistTsLoginServer, planTsLoginSubmit, tsAccountActionsUseNormalMain, tsLoginUsesBackendCredentials, tsLoginUsesBackendReplacement } from './ts-login-server';
 import { captureMainCoreOwner, stopOwnedCore } from './ts-logout-flow';
 import { groupServersBySubscription } from '@/domain/server-grouping';
@@ -29,7 +29,7 @@ function TsIcon() {
   );
 }
 
-export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false }: { instanceId: string; serverId?: string; replaceIdentity?: boolean }) {
+export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false, onAdded }: { instanceId: string; serverId?: string; replaceIdentity?: boolean; onAdded?: NodeAdded }) {
   const { t } = useTranslation();
   const backendReplacement = tsLoginUsesBackendReplacement(replaceIdentity);
   const isIOS = tsAccountActionsUseNormalMain();
@@ -338,6 +338,7 @@ export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false }:
       save: () => persistTsLoginServer(server, persist, formId && (persist === 'add' || mode === 'browser') ? request.attemptId : undefined),
       onSaved: () => {
         savedServer.current = server;
+        if (!serverId) onAdded?.(server.protocol);
         if (stillActive()) { setSaved(true); if (editRevision.current === submissionRevision) setDirty(false); }
       },
       refresh: async () => {

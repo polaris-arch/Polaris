@@ -55,6 +55,7 @@ function renderPanel(entry: MobileFormEntry): ReactElement {
           instanceId={entry.instanceId}
           serverId={entry.serverId}
           initialProto={entry.initialProto}
+          onAdded={entry.onAdded}
         />
       );
     case 'sub':
@@ -71,15 +72,15 @@ function renderPanel(entry: MobileFormEntry): ReactElement {
     case 'import':
       return <ImportFormPanel instanceId={entry.instanceId} onAdded={entry.onAdded} />;
     case 'mesh-join':
-      return <MeshJoinPanel instanceId={entry.instanceId} />;
+      return <MeshJoinPanel instanceId={entry.instanceId} onAdded={entry.onAdded} />;
     case 'warp':
-      return <WarpPanel instanceId={entry.instanceId} edit={entry.edit} />;
+      return <WarpPanel instanceId={entry.instanceId} edit={entry.edit} onAdded={entry.onAdded} />;
     case 'ts-login':
-      return <TsLoginPanel instanceId={entry.instanceId} serverId={entry.serverId} replaceIdentity={entry.replaceIdentity} />;
+      return <TsLoginPanel instanceId={entry.instanceId} serverId={entry.serverId} replaceIdentity={entry.replaceIdentity} onAdded={entry.onAdded} />;
     case 'ts-settings':
       return <TsSettingsPanel instanceId={entry.instanceId} serverId={entry.serverId} />;
     case 'wg':
-      return <WgPanel instanceId={entry.instanceId} serverId={entry.serverId} />;
+      return <WgPanel instanceId={entry.instanceId} serverId={entry.serverId} onAdded={entry.onAdded} />;
     case 'ts-exit':
       return <TsExitPanel instanceId={entry.instanceId} serverId={entry.serverId} />;
     case 'taildrop':

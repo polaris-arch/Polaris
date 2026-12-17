@@ -47,7 +47,7 @@ function renderDialog(desc: DialogEntry) {
     case 'confirm':
       return <ConfirmDialog payload={desc.payload} />;
     case 'node':
-      return <NodeDialog instanceId={desc.instanceId} serverId={desc.serverId} initialProto={desc.initialProto} />;
+      return <NodeDialog instanceId={desc.instanceId} serverId={desc.serverId} initialProto={desc.initialProto} onAdded={desc.onAdded} />;
     case 'import':
       return <ImportDialog instanceId={desc.instanceId} onAdded={desc.onAdded} />;
     case 'sub':
@@ -55,9 +55,9 @@ function renderDialog(desc: DialogEntry) {
     case 'sub-create-task':
       return <SubscriptionCreateTaskDialog instanceId={desc.instanceId} operationId={desc.operationId} />;
     case 'warp':
-      return <WarpDialog instanceId={desc.instanceId} edit={desc.edit} />;
+      return <WarpDialog instanceId={desc.instanceId} edit={desc.edit} onAdded={desc.onAdded} />;
     case 'ts-login':
-      return <TsLoginDialog instanceId={desc.instanceId} serverId={desc.serverId} replaceIdentity={desc.replaceIdentity} />;
+      return <TsLoginDialog instanceId={desc.instanceId} serverId={desc.serverId} replaceIdentity={desc.replaceIdentity} onAdded={desc.onAdded} />;
     case 'ts-settings':
       return <TsSettingsDialog instanceId={desc.instanceId} serverId={desc.serverId} />;
     case 'taildrop':
@@ -65,10 +65,11 @@ function renderDialog(desc: DialogEntry) {
     case 'vpn-auth':
       return <VpnAuthDialog instanceId={desc.instanceId} protocol={desc.protocol} serverId={desc.serverId} />;
     case 'wg':
-      return <WgDialog instanceId={desc.instanceId} serverId={desc.serverId} />;
+      return <WgDialog instanceId={desc.instanceId} serverId={desc.serverId} onAdded={desc.onAdded} />;
     case 'mesh-join':
       return (
         <MeshJoinDialog
+          onAdded={desc.onAdded}
           onTsLogout={desc.onTsLogout}
           onWarpReregister={desc.onWarpReregister}
           onWarpDeregister={desc.onWarpDeregister}

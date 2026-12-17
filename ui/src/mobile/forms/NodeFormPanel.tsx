@@ -89,6 +89,7 @@ import { MeshInboundPolicyFields } from './MeshInboundPolicyFields';
 import { FormGroup } from './FormGroup';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
+import type { NodeAdded } from '@/components/dialogs/dialog-store';
 import { expandedNodeFormGroups, initialNodeFormGroups, mobileNodeFormGroups } from './node-form-visibility';
 
 const NODE_PROTOS = new Set<string>(PROTO_OPTIONS.map(([p]) => p));
@@ -100,10 +101,12 @@ export function NodeFormPanel({
   instanceId,
   serverId,
   initialProto,
+  onAdded,
 }: {
   instanceId: string;
   serverId?: string;
   initialProto?: NodeProto;
+  onAdded?: NodeAdded;
 }): ReactElement {
   const { t } = useTranslation();
   const open = useMobileFormStore((s) => s.open);
@@ -439,6 +442,7 @@ export function NodeFormPanel({
         });
         if (result === 'ignored') return;
         closeInstance(instanceId);
+        if (!isEdit) onAdded?.(full.protocol);
         return;
       }
 
@@ -453,6 +457,7 @@ export function NodeFormPanel({
          不刷则本屏列表看不到这次改动 —— 后端广播是慢路径，表单已经关了。 */
       await loadConfig(true);
       closeInstance(instanceId);
+      if (!isEdit) onAdded?.(full.protocol);
       if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
     } catch (e) {
       console.error('[mobile-node-form] save failed:', e);

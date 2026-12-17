@@ -31,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 import { findWarpNode } from '@/domain/warp';
 import type { ServerConfig } from '@/contracts/types';
 import { useEffectiveServers } from '@/store/app-store';
+import type { NodeAdded } from '@/components/dialogs/dialog-store';
 import { MESH_JOIN_CHOICES } from '../nodes/absence-register';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore, type MobileFormDesc } from './form-store';
@@ -68,7 +69,7 @@ export function meshJoinFormFor(
   }
 }
 
-export function MeshJoinPanel({ instanceId }: { instanceId: string }): ReactElement {
+export function MeshJoinPanel({ instanceId, onAdded }: { instanceId: string; onAdded?: NodeAdded }): ReactElement {
   const { t } = useTranslation();
   const open = useMobileFormStore((s) => s.open);
   const closeInstance = useMobileFormStore((s) => s.closeInstance);
@@ -104,7 +105,7 @@ export function MeshJoinPanel({ instanceId }: { instanceId: string }): ReactElem
               onClick={() => {
                 if (target === null) return;
                 closeInstance(instanceId);
-                open(target);
+                open({ ...target, ...(onAdded && { onAdded }) } as MobileFormDesc);
               }}
             >
               <b>{choice.label}</b>

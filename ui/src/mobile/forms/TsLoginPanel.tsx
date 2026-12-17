@@ -35,15 +35,18 @@ import { useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/ap
 import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-progress-store';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
+import type { NodeAdded } from '@/components/dialogs/dialog-store';
 
 export function TsLoginPanel({
   instanceId,
   serverId,
   replaceIdentity = false,
+  onAdded,
 }: {
   instanceId: string;
   serverId?: string;
   replaceIdentity?: boolean;
+  onAdded?: NodeAdded;
 }): ReactElement {
   const { t } = useTranslation();
   const accountActionsSupported = supportsTsAccountActions();
@@ -409,6 +412,7 @@ export function TsLoginPanel({
         persisted = true;
         if (pendingRef.current?.attemptId !== request.attemptId || !hasInstance(instanceId)) return;
         setSavedServer(actual);
+        if (serverId === undefined) onAdded?.(actual.protocol);
         const savedRequest = { ...pendingRef.current, persisted: true };
         pendingRef.current = savedRequest;
         setPending(savedRequest);

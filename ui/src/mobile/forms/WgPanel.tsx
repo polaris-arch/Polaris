@@ -68,6 +68,7 @@ import { FormSheet } from './FormSheet';
 import { MobileInfo } from '../MobileInfo';
 import { FormGroup } from './FormGroup';
 import { useMobileFormStore } from './form-store';
+import type { NodeAdded } from '@/components/dialogs/dialog-store';
 
 /** 分组的呈现顺序与标题键（分区本身来自 `groupWgFields`，这里只决定顺序与标题）。 */
 const WG_GROUPS: ReadonlyArray<readonly [WgFormGroup, string]> = [
@@ -79,9 +80,11 @@ const WG_GROUPS: ReadonlyArray<readonly [WgFormGroup, string]> = [
 export function WgPanel({
   instanceId,
   serverId,
+  onAdded,
 }: {
   instanceId: string;
   serverId?: string;
+  onAdded?: NodeAdded;
 }): ReactElement {
   const { t } = useTranslation();
   const open = useMobileFormStore((s) => s.open);
@@ -242,6 +245,7 @@ export function WgPanel({
         });
         if (result === 'ignored') return;
         closeInstance(instanceId);
+        if (!isEdit) onAdded?.(server.protocol);
         return;
       }
       const canAnnounce = configWriteFeedback();
@@ -255,6 +259,7 @@ export function WgPanel({
          不刷则本屏列表看不到这次改动 —— 后端广播是慢路径，表单已经关了。 */
       await loadConfig(true);
       closeInstance(instanceId);
+      if (!isEdit) onAdded?.(server.protocol);
       if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'wg.editTitle' : 'wg.addTitle'), name: server.name }));
     } catch (e) {
       /* 🔴 只吐错误对象，**绝不吐 `draft` / `server`** —— 里面有私钥（见文件头纪律 ②③）。 */
