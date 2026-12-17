@@ -25,7 +25,10 @@ use polaris_platform_events::{
 };
 use polaris_system_integration::route_probe::{is_default_route, RouteEntry};
 
-use crate::runtime::route_binding::{needs_runtime_binding_plan, reprobe_unresolved_roots};
+use crate::runtime::route_binding::{
+    needs_runtime_binding_plan, reprobe_unresolved_roots, DEFAULT_ROUTE_PROBE_V4,
+    DEFAULT_ROUTE_PROBE_V6,
+};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::platform_contracts::linux_ip_monitor_binary;
@@ -42,6 +45,30 @@ const NETWORK_WATCHER_RESTART_MAX: Duration = Duration::from_secs(30);
 pub(super) fn network_watcher_restart_delay(consecutive_failures: u32) -> Duration {
     let shift = consecutive_failures.saturating_sub(1).min(5);
     Duration::from_secs(1u64 << shift).min(NETWORK_WATCHER_RESTART_MAX)
+}
+
+// ip -o 将同一条多路径路由的各跳用反斜杠分隔。失效标记只属于该跳。
+#[cfg(target_os = "linux")]
+pub(super) fn append_linux_routes(
+    routes: &mut Vec<RouteEntry>,
+    output: &str,
+    family: polaris_system_integration::route_probe::IpFamily,
+) {
+    use polaris_system_integration::route_probe::parse_ip_route_line;
+    let live = |s: &str| {
+        !s.split_whitespace()
+            .any(|w| matches!(w, "linkdown" | "dead"))
+    };
+    for line in output.lines() {
+        let mut parts = line.split('\\');
+        let Some(head) = parts.next().filter(|head| live(head)) else {
+            continue;
+        };
+        routes.extend(parse_ip_route_line(head, family));
+        for hop in parts.filter(|part| live(part) && part.trim_start().starts_with("nexthop ")) {
+            routes.extend(parse_ip_route_line(&format!("{head} {hop}"), family));
+        }
+    }
 }
 
 /// 与绑定规划共用同一份物理路由。默认出口只看系统公开的主路由，
@@ -89,18 +116,24 @@ fn desktop_routes() -> Option<Vec<RouteEntry>> {
                     .ok()?,
             );
             #[cfg(target_os = "linux")]
-            routes.extend(
-                output
-                    .lines()
-                    .filter(|line| {
-                        !line
-                            .split_whitespace()
-                            .any(|w| matches!(w, "linkdown" | "dead"))
-                    })
-                    .filter_map(|line| {
-                        polaris_system_integration::route_probe::parse_ip_route_line(line, family)
-                    }),
-            );
+            append_linux_routes(&mut routes, &output, family);
+        }
+        // 主表无缺省路由时，策略路由仍可能有真实出口。fibmatch 只读内核选中的
+        // 原始路由；不用所有表中的备用默认项或某个目标的 /32 判在线。
+        #[cfg(target_os = "linux")]
+        if !routes.iter().any(|r| is_default_route(&r.prefix)) {
+            for (family, ip) in [
+                (IpFamily::V4, DEFAULT_ROUTE_PROBE_V4),
+                (IpFamily::V6, DEFAULT_ROUTE_PROBE_V6),
+            ] {
+                let cmd = Command::new(
+                    linux_ip_monitor_binary(),
+                    ["-o", "route", "get", "fibmatch", &ip.to_string()],
+                );
+                if let Ok(reply) = StdCommandRunner.run(&cmd, Duration::from_secs(2)) {
+                    append_linux_routes(&mut routes, &reply.stdout, family);
+                }
+            }
         }
         Some(routes)
     }
@@ -137,26 +170,29 @@ pub(super) fn usable_routes(
 /// 不完整的路由通知没有目标前缀。只在探测地址的最优出口不再对应已应用的
 /// 特殊绑定（或新出现了非默认出口）时要求重算。普通默认路由切换由 Core 处理。
 pub(super) fn unknown_route_affects_plan(routes: &[RouteEntry], plan: &RuntimeBindingPlan) -> bool {
-    let specific = routes
+    if plan.probe_ips.is_empty() {
+        return false;
+    }
+    let prefixes = routes
         .iter()
         .filter_map(|row| {
             let prefix = RoutePrefix::parse(&row.prefix)?;
-            (prefix.prefix_len() != 0).then_some((prefix, row.interface.as_str()))
+            Some((prefix, row.interface.as_str()))
         })
         .collect::<Vec<_>>();
-    plan.probe_ips.iter().any(|(id, ip)| {
-        let selected = specific
+    // 各平台的同长前缀已按优先级排列。与起核时比较同一族的默认探测目的。
+    let best = |ip| {
+        prefixes
             .iter()
-            .filter(|(prefix, _)| prefix.contains(*ip))
-            .max_by_key(|(prefix, _)| prefix.prefix_len())
+            .filter(|(prefix, _)| prefix.contains(ip))
+            .min_by_key(|(prefix, _)| std::cmp::Reverse(prefix.prefix_len()))
             .map(|(_, name)| *name)
-            .filter(|name| {
-                !routes.iter().any(|row| {
-                    is_default_route(&row.prefix)
-                        && row.prefix.contains(':') == ip.is_ipv6()
-                        && row.interface == *name
-                })
-            });
+    };
+    let v4 = best(DEFAULT_ROUTE_PROBE_V4);
+    let v6 = best(DEFAULT_ROUTE_PROBE_V6);
+    plan.probe_ips.iter().any(|(id, ip)| {
+        let default = if ip.is_ipv4() { v4 } else { v6 };
+        let selected = best(*ip).filter(|name| Some(*name) != default);
         selected != plan.bindings.get(id).map(String::as_str)
     })
 }
@@ -323,7 +359,10 @@ impl ProxyRuntime {
             return;
         }
         if let Some(routes) = &routes {
-            if impact.route_unknown || was_offline {
+            if impact.route_unknown
+                || was_offline
+                || impact.route_prefixes.iter().any(|p| p.prefix_len() == 0)
+            {
                 impact.route = true;
                 impact.route_unknown = unknown_route_affects_plan(routes, &previous.plan);
             }

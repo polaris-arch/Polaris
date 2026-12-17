@@ -384,8 +384,8 @@ enum RouteProbeOutcome {
     },
 }
 
-const DEFAULT_ROUTE_PROBE_V4: IpAddr = polaris_system_integration::route_ops::PROBE_IP;
-const DEFAULT_ROUTE_PROBE_V6: IpAddr = IpAddr::V6(std::net::Ipv6Addr::new(
+pub(super) const DEFAULT_ROUTE_PROBE_V4: IpAddr = polaris_system_integration::route_ops::PROBE_IP;
+pub(super) const DEFAULT_ROUTE_PROBE_V6: IpAddr = IpAddr::V6(std::net::Ipv6Addr::new(
     0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111,
 ));
 

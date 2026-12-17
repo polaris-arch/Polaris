@@ -404,7 +404,25 @@ fn physical_routes_drive_only_real_availability_and_binding_changes() {
     ));
     let changed = [v6, row("2001:db8:3::/64", "other")];
     assert!(unknown_route_affects_plan(&changed, &plan));
+    let second_exit = row("::/0", "other");
+    let mut multi = [changed[0].clone(), second_exit, changed[1].clone()];
+    assert!(unknown_route_affects_plan(&multi, &plan));
+    multi.swap(0, 1);
+    assert!(!unknown_route_affects_plan(&multi, &plan));
+    multi[2] = row("2001:db8:3::/64", "en1");
+    assert!(unknown_route_affects_plan(&multi, &plan));
     plan.bindings.insert("node".into(), "other".into());
     assert!(!unknown_route_affects_plan(&changed, &plan));
     assert!(unknown_route_affects_plan(&[v4], &plan));
+
+    #[cfg(target_os = "linux")]
+    {
+        let mut routes = Vec::new();
+        super::super::network_monitor::append_linux_routes(
+            &mut routes,
+            "default metric 40 \\\tnexthop via 10.0.1.1 dev ec0 weight 1 \\\tnexthop via 10.0.2.1 dev ec1 weight 1 dead linkdown",
+            polaris_system_integration::route_probe::IpFamily::V4,
+        );
+        assert_eq!(routes, [row("0.0.0.0/0", "ec0")]);
+    }
 }
