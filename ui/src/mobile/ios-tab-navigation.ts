@@ -256,7 +256,7 @@ function readSheetBackdrop(panels: readonly HTMLElement[], context: CanvasRender
 /** Keep the Web controls in place until UIKit has accepted the whole group. */
 function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: boolean, selected: DestinationId,
   setDialogOpen: (open: boolean) => void, setSheetBackdrop: (backdrop: IosSheetBackdrop | undefined) => void,
-  setCard: (card: IosCard | undefined) => void,
+  setCard: (card: IosCard | undefined) => void, requests: { readonly current: Promise<void> },
 ): IosPageAction | undefined {
   const context = useRef({ locked, selected });
   context.current = { locked, selected };
@@ -284,9 +284,8 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
       colorContext.fillRect(0, 0, 1, 1);
       const [r, g, b] = colorContext.getImageData(0, 0, 1, 1).data;
       return (r << 16) | (g << 8) | b;
-    }, setCard) : undefined;
-    /** Returns whether UIKit's card owns every open sheet. */
-    const publishSheets = (show: boolean, records: readonly MutationRecord[] = []): boolean => {
+    }, setCard, requests) : undefined;
+    const publishSheets = (show: boolean, records: readonly MutationRecord[] = []): void => {
       const panels = show && enabled && (nativeCard || !document.hidden)
         ? [...document.querySelectorAll<HTMLElement>(SHEET_SURFACE)].filter(panel => panel.closest(DIALOG)) : [];
       const top = panels[panels.length - 1];
@@ -297,7 +296,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
       }
       if (nativeCard) {
         nativeCard.update(panels, records);
-        return panels.length > 0;
+        return;
       }
       const backdrop = colorContext ? readSheetBackdrop(panels, colorContext) : undefined;
       const key = backdrop ? JSON.stringify(backdrop) : '';
@@ -305,17 +304,20 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
         lastBackdropKey = key;
         setSheetBackdrop(backdrop);
       }
-      return false;
     };
     let suspendedCommands: HTMLElement | null = null;
     const releaseSuspendedCommands = (): void => {
       suspendedCommands?.removeAttribute('data-ios-page-action-suspended');
       suspendedCommands = null;
     };
+    let pageLayer: string | undefined;
     const readStack = () => {
       const { locked, selected } = context.current;
-      const layer = topDismissableKey();
-      const dialogOpen = document.querySelector(DIALOG) !== null;
+      // UIKit dims the page beneath its card. The page keeps its native buttons there.
+      const carded = nativeCard !== undefined && observedSheet !== undefined;
+      const layer = !carded ? topDismissableKey()
+        : [...document.querySelectorAll<HTMLElement>('[data-ios-page-layer]')].find(slot => !slot.closest(DIALOG))?.dataset.iosPageLayer ?? pageLayer;
+      const dialogOpen = !carded && document.querySelector(DIALOG) !== null;
       const group = pageActionSlot(selected, layer);
       // A dialog with no eligible action still displaces the underlying page.
       const foremost = locked || (dialogOpen && !group?.closest(DIALOG)) ? null : group;
@@ -343,11 +345,10 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
     const update = (records?: readonly MutationRecord[]): void => {
       cancelAnimationFrame(frame);
       frame = 0;
+      publishSheets(!context.current.locked && document.querySelector(DIALOG) !== null, records);
       const { layer, dialogOpen, foremost, obscured, selected, group, pager } = readStack();
-      const carded = publishSheets(dialogOpen && !context.current.locked, records);
-      setDialogOpen(dialogOpen && !carded);
-      // The page keeps its native buttons, dimmed beneath the card.
-      if (carded) return;
+      pageLayer = layer;
+      setDialogOpen(dialogOpen);
       // This is independent of UIKit ownership. A late native clear can only
       // restore the Web control when its own layer is foremost again.
       for (const slot of document.querySelectorAll(PAGE_ACTION_SLOTS)) {
@@ -463,7 +464,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
       offReadiness();
       window.removeEventListener(UNAVAILABLE, clearOnLoss);
     };
-  }, [enabled, presentsCards, setDialogOpen, setSheetBackdrop, setCard]);
+  }, [enabled, presentsCards, setDialogOpen, setSheetBackdrop, setCard, requests]);
   useLayoutEffect(() => sync.current?.(), [locked, selected]);
   return action;
 }
@@ -488,7 +489,8 @@ export function useIosTabNavigation(
   const [sheetBackdrop, setSheetBackdrop] = useState<IosSheetBackdrop>();
   const presentsCards = useSyncExternalStore(subscribeIosCards, () => window.__polarisIosPresentsCards === true, () => false);
   const [card, setCard] = useState<IosCard>();
-  const pageAction = useIosPageAction(locked, owner === 'native', presentsCards, selected, setDialogOpen, setSheetBackdrop, setCard);
+  const pending = useRef<Promise<void>>(Promise.resolve());
+  const pageAction = useIosPageAction(locked, owner === 'native', presentsCards, selected, setDialogOpen, setSheetBackdrop, setCard, pending);
   const navigationVisible = visible;
   const desired = useRef({ items, selected, navigationVisible, select, uiTheme });
   desired.current = { items, selected, navigationVisible, select, uiTheme };
@@ -496,7 +498,6 @@ export function useIosTabNavigation(
   const lost = useRef(false);
   const acceptsIntent = useRef(false);
   const needsRelease = useRef(false);
-  const pending = useRef<Promise<void>>(Promise.resolve());
 
   useLayoutEffect(() => {
     if (document.documentElement.dataset.mobileOs !== 'ios') return;

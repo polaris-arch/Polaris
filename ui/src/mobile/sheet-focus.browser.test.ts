@@ -2340,7 +2340,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   it('hands a sheet, its nested confirmation and its commands to the UIKit card on a foldable', async () => {
     const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 860, height: 640 } });
     try {
-      await page.goto(origin + '/__sheet-focus?native-tabs&native-card&page-action');
+      await page.goto(origin + '/__sheet-focus?native-tabs&native-card&page-action&localized-back');
       await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
       await page.evaluate(() => (window as any).__nativeTabs.viewport(false, true, {
         width: 860, height: 640, keyboardVisibleBottom: 640, verticalBarSide: 'right',
@@ -2363,6 +2363,26 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await panel.boundingBox()).toMatchObject({ x: 0, y: 0, width: 500 });
       expect(await page.getByRole('button', { name: 'Save', exact: true }).count()).toBe(0);
       await page.getByRole('textbox', { name: 'Native tabs text' }).fill('draft');
+
+      // After a fold or a turn the page shows itself in the new posture, native buttons
+      // included, while UIKit takes its picture. The sheet comes back as it was.
+      const placement = (value?: string) => page.waitForFunction(value => {
+        const action = (window as any).__nativeTabs.calls.at(-1).pageAction;
+        return action?.items[0].kind === 'back' && action.placement === value;
+      }, value);
+      await page.evaluate(() => (window as any).__nativeTabs.go('settings', 'general'));
+      await placement();
+      await page.evaluate(async () => {
+        (window as any).__nativeTabs.viewport(false, true, {
+          width: 669, height: 869, keyboardVisibleBottom: 869, windowAspectRatio: .7,
+        });
+        await window.__polarisIosCard!.settle();
+      });
+      expect(await opacity()).toBe('0');
+      await placement('bottom-companion');
+      await page.evaluate(() => window.__polarisIosCard!.layout({ width: 500, height: 400, bottom: 0 }));
+      expect(await opacity()).toBe('1');
+      expect(await page.getByRole('textbox', { name: 'Native tabs text' }).inputValue()).toBe('draft');
 
       await perform('cancel');
       expect(await card('Discard draft?')).toMatchObject({ submit: { label: 'Discard' }, height: form.height });

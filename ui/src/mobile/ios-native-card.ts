@@ -65,10 +65,11 @@ function readCard(panel: HTMLElement, height: number, color: number): IosCard | 
  * the web view for the body. The sheet keeps its React state, its Back layer
  * and its buttons; UIKit's bar buttons press those same buttons.
  *
- * data-ios-card: pending (waiting for UIKit), open, closing (UIKit is taking
- * the web view back while the removed sheet stays painted).
+ * data-ios-card: pending (UIKit takes the page's picture), open, closing (UIKit
+ * is taking the web view back while the removed sheet stays painted).
  */
-export function installIosNativeCard(readColor: (element: HTMLElement) => number, publish: (card: IosCard | undefined) => void) {
+export function installIosNativeCard(readColor: (element: HTMLElement) => number, publish: (card: IosCard | undefined) => void,
+  requests: { readonly current: Promise<void> }) {
   const root = document.documentElement;
   const scrolled = new Map<Element, number>();
   let panels: readonly HTMLElement[] = [];
@@ -109,12 +110,20 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
       await painted();
     },
     async settle() {
+      if (leaving) scrolled.clear();
       leaving?.remove();
       leaving = undefined;
-      scrolled.clear();
       if (panels.length) root.dataset.iosCard = 'pending';
       else delete root.dataset.iosCard;
       await painted();
+      if (!panels.length) return;
+      // UIKit takes the next picture of the page. Its buttons follow the posture too.
+      let request;
+      while (request !== requests.current) {
+        request = requests.current;
+        await request;
+        await painted();
+      }
     },
     perform({ kind }) {
       const panel = panels[panels.length - 1];

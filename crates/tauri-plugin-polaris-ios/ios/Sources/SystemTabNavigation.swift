@@ -152,6 +152,7 @@ private final class SheetCardController: UIViewController {
     var appearing: (() -> Void)?
     var dismissButton: UIBarButtonItem?
     var submitButton: UIBarButtonItem?
+    var hasKeyboard: Bool { slot.frame.maxY < view.bounds.maxY }
     private(set) lazy var pageWidth = slot.widthAnchor.constraint(lessThanOrEqualToConstant: 0)
 
     override func viewDidLoad() {
@@ -303,6 +304,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private var card: SheetCardController?
     private var cardMoving = false
     private var pageSnapshot: UIView?
+    /// The posture the page last laid out for.
+    private var pagePosture: [CGRect] = []
+    /// It also laid out around the keyboard of a field in the card.
+    private var pageHasKeyboard = false
+    /// Covers the card's body while the page has the web view back.
+    private var cardSnapshot: UIView?
     private weak var cardSource: UIBarButtonItem?
     private var cardX: CGFloat?
     /// Outlives the request: UIKit still asks for the height while the card leaves.
@@ -509,7 +516,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             // The automatic radius turns square while the card slides out.
             sheet.preferredCornerRadius = 40
             sheet.detents = [.custom { [weak self] context in
-                min(self?.cardHeight ?? .infinity, context.maximumDetentValue)
+                guard let self, let view = self.controller.view else { return nil }
+                let height = min(self.cardHeight, context.maximumDetentValue)
+                guard let fold = self.laptopFold else { return height }
+                // UIKit leaves the height of the status area free below a card too.
+                return min(height, view.bounds.maxY - view.safeAreaInsets.top - fold.maxY)
             }]
         }
         if wanted.x == nil, let cardSource {
@@ -521,6 +532,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         update(card, with: wanted, animated: false)
         card.appearing = { [weak self, weak card] in
             guard let self, let card else { return }
+            self.pagePosture = self.posture
+            self.pageHasKeyboard = false
             self.moveWebview(into: card)
         }
         controller.present(navigation, animated: true) { [weak self] in
@@ -532,15 +545,33 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         }
     }
 
+    /// The page's area, and the fold across it.
+    private var posture: [CGRect] {
+        guard #available(iOS 27.1, *), let view = controller.viewIfLoaded else { return [controller.contentArea] }
+        return [controller.contentArea] + view.reservedRegions(kind: .division).filter(\.isActive).map(\.frame)
+    }
+
+    /// The fold of a device that stands half open on its lower half.
+    private var laptopFold: CGRect? { posture.dropFirst().first { $0.width > $0.height } }
+
     /// Half folded like a book, a card opens on the side that was pressed.
     @available(iOS 27.0, *)
     private var cardPlacement: UISheetPresentationController.Placement {
-        guard #available(iOS 27.1, *), let cardX, let view = controller.view,
-              let fold = view.reservedRegions(kind: .division).first(where: {
-                  $0.isActive && $0.frame.height > $0.frame.width
-              }) else { return .center }
-        let leftToRight = view.effectiveUserInterfaceLayoutDirection == .leftToRight
-        return (cardX < fold.frame.midX) == leftToRight ? .leading : .trailing
+        if laptopFold != nil { return .automatic }
+        guard let cardX, let fold = posture.dropFirst().first(where: { $0.height > $0.width }) else { return .center }
+        let leftToRight = controller.view.effectiveUserInterfaceLayoutDirection == .leftToRight
+        return (cardX < fold.midX) == leftToRight ? .leading : .trailing
+    }
+
+    /// No placement avoids a fold across the device. UIKit centers the preferred
+    /// size and rests the card at its bottom, so ask for the whole height there
+    /// and let the detent end below the fold.
+    @available(iOS 27.0, *)
+    private func place(_ navigation: UINavigationController) {
+        navigation.sheetPresentationController?.preferredPlacement = cardPlacement
+        navigation.preferredContentSize = CGSize(
+            width: 560, height: laptopFold == nil ? cardHeight : UIView.layoutFittingExpandedSize.height)
+        navigation.sheetPresentationController?.invalidateDetents()
     }
 
     private var cardHeight: CGFloat {
@@ -564,13 +595,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             return button
         }
         card.placeButtons(animated: animated)
-        let size = CGSize(width: 560, height: cardHeight)
-        guard navigation.preferredContentSize != size else { return }
-        let resize = {
-            navigation.preferredContentSize = size
-            navigation.sheetPresentationController?.invalidateDetents()
+        guard laptopFold != nil || navigation.preferredContentSize.height != cardHeight else { return }
+        if animated {
+            navigation.sheetPresentationController?.animateChanges { place(navigation) }
+        } else {
+            place(navigation)
         }
-        if animated { navigation.sheetPresentationController?.animateChanges(resize) } else { resize() }
     }
 
     private func cardButton(_ button: TabNavigationSnapshot.Card.Button, kind: String, symbol: String) -> UIBarButtonItem {
@@ -584,9 +614,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     @available(iOS 27.0, *)
     private func moveWebview(into card: SheetCardController) {
         guard let webview, let pageView = webview.superview else { return }
-        if let picture = webview.snapshotView(afterScreenUpdates: false) {
+        if let picture = webview.snapshotView(afterScreenUpdates: pageSnapshot != nil) {
             picture.frame = webview.frame
             pageView.addSubview(picture)
+            pageSnapshot?.removeFromSuperview()
             pageSnapshot = picture
         }
         webview.alpha = 0
@@ -605,18 +636,62 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         card.pageWidth.constant = page.width
         let frame = CGRect(origin: .zero, size: page)
         if webview.frame != frame { webview.frame = frame }
-        // The picture shows the page before this rotation or fold.
-        if pageSnapshot?.frame.size != page { pageSnapshot?.isHidden = true }
-        let placement = cardPlacement
-        if let sheet = card.navigationController?.sheetPresentationController, sheet.preferredPlacement != placement {
-            sheet.animateChanges { sheet.preferredPlacement = placement }
+        let keyboard = card.hasKeyboard
+        if posture != pagePosture || (pageHasKeyboard && !keyboard) {
+            // The picture still shows the page from before. Stretched, it covers the page until the next one.
+            if let pageSnapshot {
+                pageSnapshot.frame = controller.view.convert(controller.contentArea, to: pageSnapshot.superview)
+            }
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(retakePage), object: nil)
+            perform(#selector(retakePage), with: nil, afterDelay: 0.3)
+        }
+        if let navigation = card.navigationController, let sheet = navigation.sheetPresentationController,
+           sheet.preferredPlacement != cardPlacement {
+            sheet.animateChanges { place(navigation) }
         }
         let area = card.slot.bounds.size
         guard area.width > 0, area.height > 0 else { return }
-        let keyboard = card.slot.frame.maxY < card.view.bounds.maxY
         callCard("layout", ["width": min(area.width, page.width), "height": area.height,
-                            "bottom": keyboard ? 0 : card.view.safeAreaInsets.bottom]) { [weak webview] in
+                            "bottom": keyboard ? 0 : card.view.safeAreaInsets.bottom]) { [weak self, weak webview] in
             webview?.alpha = 1
+            self?.cardSnapshot?.removeFromSuperview()
+            self?.cardSnapshot = nil
+        }
+    }
+
+    /// Lends the web view back for the moment the page needs to lay out for the
+    /// new posture behind its old picture, then takes the next one.
+    @available(iOS 27.0, *)
+    @objc private func retakePage() {
+        guard let card, let webview, let pageView = selectedPageView else { return }
+        guard !cardMoving else {
+            perform(#selector(retakePage), with: nil, afterDelay: 0.3)
+            return
+        }
+        cardMoving = true
+        pagePosture = posture
+        pageHasKeyboard = card.hasKeyboard
+        // Only now do the fold and the sheet's container agree.
+        if let navigation = card.navigationController {
+            navigation.sheetPresentationController?.animateChanges { place(navigation) }
+        }
+        if let picture = card.slot.snapshotView(afterScreenUpdates: false) {
+            picture.frame = card.slot.frame
+            card.view.addSubview(picture)
+            cardSnapshot = picture
+        }
+        mount(webview, in: pageView)
+        syncPageAction()
+        if let pageSnapshot { pageView.bringSubviewToFront(pageSnapshot) }
+        webview.subviews.lazy.compactMap { $0 as? ViewportObserver }.first?.refresh()
+        // The observer tells the page about the posture first.
+        DispatchQueue.main.async { [weak self] in
+            self?.callCard("settle", [:]) { [weak self, weak card] in
+                guard let self, let card, self.card === card else { return }
+                if self.wantedCard != nil { self.moveWebview(into: card) }
+                self.cardMoving = false
+                self.syncCard()
+            }
         }
     }
 
