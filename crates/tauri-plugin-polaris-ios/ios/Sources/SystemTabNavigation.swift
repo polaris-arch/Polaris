@@ -476,6 +476,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     @available(iOS 27.0, *)
     private func mount(_ webview: WKWebView, in pageView: UIView) {
         guard webview.superview !== pageView else { return }
+        webview.alpha = 1
         webview.translatesAutoresizingMaskIntoConstraints = true
         webview.autoresizingMask = []
         pageView.addSubview(webview)
@@ -618,10 +619,17 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private func moveWebview(into card: SheetCardController) {
         guard let webview, let pageView = webview.superview else { return }
         if let picture = webview.snapshotView(afterScreenUpdates: pageSnapshot != nil) {
-            picture.frame = webview.frame
-            pageView.addSubview(picture)
-            pageSnapshot?.removeFromSuperview()
-            pageSnapshot = picture
+            // The page's area can change below the picture, which keeps its own shape.
+            let cover = UIView(frame: webview.frame)
+            cover.backgroundColor = webview.underPageBackgroundColor
+            picture.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]
+            cover.addSubview(picture)
+            pageView.addSubview(cover)
+            if let pageSnapshot {
+                pageView.bringSubviewToFront(pageSnapshot)
+                Self.fadeOut(pageSnapshot)
+            }
+            pageSnapshot = cover
         }
         webview.alpha = 0
         card.slot.addSubview(webview)
@@ -641,12 +649,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         if webview.frame != frame { webview.frame = frame }
         let keyboard = card.hasKeyboard
         if posture != pagePosture || (pageHasKeyboard && !keyboard) {
-            // The picture still shows the page from before. Stretched, it covers the page until the next one.
+            // The picture still shows the page from before. It covers the page until the next one.
             if let pageSnapshot {
                 pageSnapshot.frame = controller.view.convert(controller.contentArea, to: pageSnapshot.superview)
             }
             NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(retakePage), object: nil)
-            perform(#selector(retakePage), with: nil, afterDelay: 0.3)
+            perform(#selector(retakePage), with: nil, afterDelay: posture != pagePosture ? 0.05 : 0.3)
         }
         if let navigation = card.navigationController, let sheet = navigation.sheetPresentationController,
            sheet.preferredPlacement != cardPlacement {
@@ -656,10 +664,16 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         guard area.width > 0, area.height > 0 else { return }
         callCard("layout", ["width": min(area.width, page.width), "height": area.height,
                             "bottom": keyboard ? 0 : card.view.safeAreaInsets.bottom]) { [weak self, weak webview] in
-            webview?.alpha = 1
-            self?.cardSnapshot?.removeFromSuperview()
-            self?.cardSnapshot = nil
+            // The page may have borrowed the web view since.
+            guard let self, let webview, webview.superview is SheetCardSlot else { return }
+            webview.alpha = 1
+            if let picture = self.cardSnapshot { Self.fadeOut(picture) }
+            self.cardSnapshot = nil
         }
+    }
+
+    private static func fadeOut(_ picture: UIView) {
+        UIView.animate(withDuration: 0.25) { picture.alpha = 0 } completion: { _ in picture.removeFromSuperview() }
     }
 
     /// Lends the web view back for the moment the page needs to lay out for the
@@ -669,6 +683,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         guard let card, let webview, let pageView = selectedPageView else { return }
         guard !cardMoving else {
             perform(#selector(retakePage), with: nil, afterDelay: 0.3)
+            return
+        }
+        // Unfolding can leave the content area empty until the next layout pass.
+        guard !controller.contentArea.isEmpty else {
+            controller.view.setNeedsLayout()
+            perform(#selector(retakePage), with: nil, afterDelay: 0.05)
             return
         }
         cardMoving = true
