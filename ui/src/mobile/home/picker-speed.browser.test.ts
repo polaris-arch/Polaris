@@ -413,7 +413,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await page.evaluate(scale=>{document.documentElement.dataset.theme='dark';document.documentElement.style.setProperty('--font-scale',String(scale));},variant.scale);
       const sheet=page.locator('.h-picker-sheet');await sheet.waitFor();
       await sheet.locator('[data-group-id="manual"]').click();
-      await sheet.locator('.h-picker-scroll').evaluate(node=>{node.scrollTop=node.scrollHeight;});
+      // The last row is drawn a frame after the scroll that brings it near.
+      await expect.poll(()=>sheet.locator('.h-picker-scroll').evaluate(node=>{node.scrollTop=node.scrollHeight;return node.querySelector('[data-picker-node="sub-a"]')!==null;})).toBe(true);
       const result=await sheet.evaluate(node=>{
         const head=node.querySelector('.h-sheethead')!,search=node.querySelector('.h-picker-search')!,body=node.querySelector('.h-picker-scroll')!;
         const h=head.getBoundingClientRect(),s=search.getBoundingClientRect(),b=body.getBoundingClientRect();
