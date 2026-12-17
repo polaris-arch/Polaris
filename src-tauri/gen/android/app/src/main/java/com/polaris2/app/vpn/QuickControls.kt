@@ -139,7 +139,8 @@ internal object QuickControls {
 
     /**
      * 通知栏的状态流每秒给一次本次运行的流量，熄屏时它自己会停。磁贴在展开的面板里每次都跟，小组件隔十秒；
-     * 存盘隔一分钟，进程被杀最多少计这一段。
+     * 存盘隔一分钟，亮屏时进程被杀最多少计这一段。熄屏期间的用量要等亮屏后才读得到：在那之前断开、
+     * 重建内核或进程被杀，从熄屏起的这一段就漏掉了。
      */
     fun onTraffic(download: Long, upload: Long) {
         if (service != ServiceState.Started || download + upload <= 0) return
