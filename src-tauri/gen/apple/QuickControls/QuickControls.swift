@@ -211,7 +211,7 @@ private struct QuickWidgetView: View {
     @ViewBuilder private var toggle: some View {
         switch snapshot.state {
         case .needsApp:
-            Button(intent: OpenPolarisIntent()) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
+            Button(intent: OpenPolarisIntent(connect: true)) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
         case .disconnected:
             Button(intent: QuickToggleIntent(connect: true)) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
         default:

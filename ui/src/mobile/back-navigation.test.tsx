@@ -287,6 +287,9 @@ const KT_RAW = readFileSync(join(REPO_ROOT, MAIN_ACTIVITY), 'utf8');
  * 字符串原样保留：桥名就住在字符串里。
  */
 const KT = maskRustComments(KT_RAW);
+const IOS_QUICK_CONNECT = readFileSync(
+  join(REPO_ROOT, 'crates/tauri-plugin-polaris-ios/ios/Sources/QuickConnectBridge.swift'), 'utf8',
+);
 
 /**
  * `MobileApp.tsx` 的返回键接线形态。三条腿各自独立，缺任意一条都是**某一档静默失灵**：
@@ -871,9 +874,10 @@ describe('③ 返回键的三档：关一层 / 回落点 / 交还系统', () => 
     ).toBe(BACK_NAV_BRIDGE);
   });
 
-  it('快捷连接：进页面先问一次，原生叫到再问，只有收到「去连」才请求；三个字面量与 Kotlin 相同', () => {
+  it('快捷连接：进页面先问一次，原生叫到再问，只有收到「去连」才请求；三个字面量与 Kotlin、Swift 相同', () => {
     for (const [name, value] of Object.entries({ QUICK_CONNECT_BRIDGE, QUICK_CONNECT_START, QUICK_CONNECT_EVENT })) {
       expect(new RegExp(`private const val ${name}\\s*=\\s*"([^"]+)"`).exec(KT)?.[1], name).toBe(value);
+      expect(IOS_QUICK_CONNECT, name).toMatch(new RegExp(`['"./]${value}\\b`));
     }
     const g = globalThis as unknown as Record<string, unknown>;
     const bridge = {

@@ -138,7 +138,7 @@ struct QuickToggleIntent: SetValueIntent {
     func perform() async throws -> some IntentResult {
         let done = try await QuickConnection.set(connected: value)
         // Earlier systems only redraw the control, which then asks for the App.
-        if !done, #available(iOS 18.2, *) { return .result(opensIntent: OpenPolarisIntent()) }
+        if !done, #available(iOS 18.2, *) { return .result(opensIntent: OpenPolarisIntent(connect: value)) }
         return .result()
     }
 }

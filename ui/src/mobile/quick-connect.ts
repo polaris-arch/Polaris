@@ -1,6 +1,6 @@
 /**
  * 磁贴或小组件不能自己连上时会打开 App，由这里接过来，首页替用户按一次连接按钮。
- * 原生侧是 `MainActivity.kt` 的 `installQuickConnectBridge`，三个字面量两侧逐字相同。
+ * 原生侧是 `MainActivity.kt` 的 `installQuickConnectBridge` 和 iOS 的 `QuickConnectBridge.swift`，三个字面量各处逐字相同。
  *
  * 由 web 侧来问而不是原生侧推：冷启动时原生先知道，页面还没有，推了会丢。
  */

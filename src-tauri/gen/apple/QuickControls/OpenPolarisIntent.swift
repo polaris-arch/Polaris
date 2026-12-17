@@ -6,5 +6,19 @@ struct OpenPolarisIntent: AppIntent {
     static let isDiscoverable = false
     static let openAppWhenRun = true
 
-    func perform() async throws -> some IntentResult { .result() }
+    @Parameter(title: "quick_connect", default: false) var connect: Bool
+
+    init() {}
+    init(connect: Bool) { self.connect = connect }
+
+    /// `QuickConnectBridge.swift` takes the request over. It lives in memory only, so a
+    /// later start of the App can never repeat it.
+    @MainActor func perform() async throws -> some IntentResult {
+        if connect {
+            UserDefaults.standard.removeVolatileDomain(forName: "PolarisQuickConnect")
+            UserDefaults.standard.setVolatileDomain(["connect": true], forName: "PolarisQuickConnect")
+            NotificationCenter.default.post(name: .init("PolarisQuickConnect"), object: nil)
+        }
+        return .result()
+    }
 }

@@ -104,9 +104,12 @@ final class VpnPlugin: Plugin {
     private var systemTabNavigation: SystemTabNavigation?
     private var retiredTabDocumentId: String?
     private var privacyShield: PrivacyShield?
+    private var quickConnect: QuickConnectBridge?
 
     override func load(webview: WKWebView) {
         super.load(webview: webview)
+        // Before the first document, which asks as soon as it runs.
+        if quickConnect == nil { quickConnect = MainActor.assumeIsolated { QuickConnectBridge(webview: webview) } }
         DispatchQueue.main.async { [weak self, weak webview] in
             guard let self, let webview else { return }
             if self.privacyShield == nil { self.privacyShield = PrivacyShield(webview: webview) }
