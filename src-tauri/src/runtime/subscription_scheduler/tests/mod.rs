@@ -681,6 +681,15 @@ fn only_unsuccessful_classified_transport_failures_can_defer_offline() {
 }
 
 #[test]
+fn two_known_different_network_epochs_cover_recovery_before_the_request_returns() {
+    assert!(crossed_network_epoch(Some(7), Some(9)));
+    assert!(!crossed_network_epoch(Some(9), Some(9)));
+    assert!(!crossed_network_epoch(Some(7), None));
+    assert!(!crossed_network_epoch(None, Some(9)));
+    assert!(!crossed_network_epoch(None, None));
+}
+
+#[test]
 fn overlapping_ready_event_without_blocked_subscriptions_does_not_start_catchup() {
     let scheduler = SubscriptionScheduler::new();
     {

@@ -364,6 +364,10 @@ fn refresh_transport_failed(result: &Value, completion: Option<bool>) -> bool {
         )
 }
 
+fn crossed_network_epoch(before: Option<u64>, after: Option<u64>) -> bool {
+    matches!((before, after), (Some(before), Some(after)) if before != after)
+}
+
 /// 订阅自动更新调度器（含退避 + 防重入 + 挂起补更）。
 pub struct SubscriptionScheduler {
     inner: Arc<Mutex<Inner>>,
@@ -522,7 +526,7 @@ impl SubscriptionScheduler {
             inner: self.inner.clone(),
             armed: true,
         };
-        loop {
+        'rounds: loop {
             let state = app.state::<AppRuntime>();
             if guard.defer_if_offline(round, || state.proxy().network_offline()) {
                 return;
@@ -586,14 +590,20 @@ impl SubscriptionScheduler {
                 if guard.defer_if_network_offline(round, &state).await {
                     return;
                 }
+                let request_epoch = state.proxy().network_epoch();
                 let result = perform_subscription_update(app, state.inner(), &id, false).await;
                 let completion = refresh_completion_status(&result);
-                if refresh_transport_failed(&result, completion)
-                    && guard.defer_if_network_offline(round, &state).await
-                {
-                    // The refresh already settled its progress. Leave the catch-up debt
-                    // in place and skip the scheduler's failure event and backoff.
-                    return;
+                if refresh_transport_failed(&result, completion) {
+                    // Progress already settled. Keep the catch-up debt and skip the
+                    // scheduler's failure event and backoff when the path changed.
+                    if guard.defer_if_network_offline(round, &state).await {
+                        return;
+                    }
+                    if crossed_network_epoch(request_epoch, state.proxy().network_epoch()) {
+                        // Recovery can arrive before the old transport fails. Keep
+                        // the runner and its queued wake while reselecting due work.
+                        continue 'rounds;
+                    }
                 }
                 lock_inner(&self.inner).pending_proxy_catchup.remove(&id);
                 let Some(ok) = completion else {
