@@ -41,7 +41,7 @@ enum QuickConnection {
         var snapshot = snapshot(state)
         if state == .connected {
             snapshot.connectedAt = manager.connection.connectedDate
-            snapshot.traffic = await traffic(manager.connection)
+            snapshot.traffic = await traffic(manager.connection) ?? [0, 0]
         }
         return snapshot
     }
@@ -121,7 +121,7 @@ enum QuickConnection {
             catch { continuation.resume(returning: nil) }
         }
         guard let totals = reply.flatMap({ try? JSONDecoder().decode([UInt64].self, from: $0) }),
-              totals.count == 2, totals != [0, 0] else { return nil }
+              totals.count == 2 else { return nil }
         return totals
     }
 }

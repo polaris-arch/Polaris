@@ -65,7 +65,7 @@ internal fun quickState(service: ServiceState, canStart: () -> Boolean): QuickSt
 internal object QuickControls {
     private const val TAG = "PolarisQuickControls"
     private const val EXTRA_CONNECT = "com.polaris2.app.vpn.QUICK_CONNECT"
-    private const val TRAFFIC_INTERVAL_MS = 60_000L
+    private const val TRAFFIC_INTERVAL_MS = 10_000L
 
     /** [MainActivity] 是导出的，没有这个只在本进程内有效的令牌，别的应用发个 Intent 就能替用户连上。 */
     private val connectToken = UUID.randomUUID().toString()
@@ -110,7 +110,7 @@ internal object QuickControls {
         refresh()
     }
 
-    /** 通知栏的状态流每秒给一次累计流量，熄屏时它自己会停。磁贴在展开的面板里每次都跟，小组件最多每分钟跟一次。 */
+    /** 通知栏的状态流每秒给一次累计流量，熄屏时它自己会停。磁贴在展开的面板里每次都跟，小组件隔十秒。 */
     fun onTraffic(download: Long, upload: Long) {
         if (service != ServiceState.Started || download + upload <= 0) return
         val now = SystemClock.elapsedRealtime()
@@ -158,7 +158,7 @@ internal object QuickControls {
             connectedAt,
             chosenRouting ?: choice.optString("proxyMode"),
             when {
-                connected -> traffic
+                connected -> traffic ?: (0L to 0L)
                 service == ServiceState.Stopped -> SystemStart.lastTraffic(context)
                 else -> null
             },

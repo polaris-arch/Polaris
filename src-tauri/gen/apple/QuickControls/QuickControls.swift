@@ -22,12 +22,14 @@ private struct QuickTimeline: TimelineProvider {
     }
 
     /// The provider and the App reload after every change. A connected widget also looks
-    /// again by itself: the system can end the provider without telling anyone.
+    /// again by itself: the system can end the provider without telling anyone. The totals of
+    /// a new connection change fast and the daily reload budget is small, so the wait doubles.
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuickEntry>) -> Void) {
         Task {
             let entry = QuickEntry(snapshot: await QuickConnection.snapshot())
             let policy: TimelineReloadPolicy = switch entry.snapshot.state {
-            case .connected: .after(entry.date.addingTimeInterval(30 * 60))
+            case .connected:
+                .after(entry.date.addingTimeInterval(min(max(entry.date.timeIntervalSince(entry.snapshot.connectedAt ?? .distantPast), 60), 30 * 60)))
             case .connecting, .disconnecting: .after(entry.date.addingTimeInterval(10))
             case .disconnected, .needsApp: .never
             }
