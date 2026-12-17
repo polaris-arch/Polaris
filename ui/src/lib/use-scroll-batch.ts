@@ -130,6 +130,7 @@ export function useScrollBatch(total: number, resetKey: ScrollBatchResetKey): Sc
   }
   return {
     count,
-    onScroll: (e) => setCount((c) => advanceBatch(c, total, e.currentTarget)),
+    // React 在事件结束后把 `currentTarget` 清空，而更新函数可能那之后才跑，所以先取出来。
+    onScroll: ({ currentTarget }) => setCount((c) => advanceBatch(c, total, currentTarget)),
   };
 }
