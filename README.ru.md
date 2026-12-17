@@ -32,15 +32,30 @@
 
 ### Компьютер
 
-![Главный экран на ПК](docs/screenshots/home.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/home.webp">
+  <img src="docs/screenshots/ru/light/home.webp" alt="Главный экран на ПК">
+</picture>
 
 <details>
 <summary>Другие экраны на ПК</summary>
 
-<img src="docs/screenshots/nodes.png" width="46%" alt="Управление узлами">
-<img src="docs/screenshots/rules.png" width="46%" alt="Маршрутизация">
-<img src="docs/screenshots/connections.png" width="46%" alt="Текущие соединения">
-<img src="docs/screenshots/settings.png" width="46%" alt="Настройки">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/nodes.webp">
+  <img src="docs/screenshots/ru/light/nodes.webp" width="46%" alt="Управление узлами">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/rules.webp">
+  <img src="docs/screenshots/ru/light/rules.webp" width="46%" alt="Маршрутизация">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/connections.webp">
+  <img src="docs/screenshots/ru/light/connections.webp" width="46%" alt="Текущие соединения">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/settings.webp">
+  <img src="docs/screenshots/ru/light/settings.webp" width="46%" alt="Настройки">
+</picture>
 
 </details>
 
@@ -49,19 +64,21 @@
 **Android в портретной ориентации**
 
 <p align="center">
-<img src="docs/screenshots/mobile-home.png" width="30%" alt="Главный экран">
-<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="Узлы и подписки">
-<img src="docs/screenshots/mobile-rules.png" width="30%" alt="Правила маршрутизации">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/mobile-home.webp">
+  <img src="docs/screenshots/ru/light/mobile-home.webp" width="30%" alt="Главный экран">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/mobile-nodes.webp">
+  <img src="docs/screenshots/ru/light/mobile-nodes.webp" width="30%" alt="Узлы и подписки">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/mobile-rules.webp">
+  <img src="docs/screenshots/ru/light/mobile-rules.webp" width="30%" alt="Правила маршрутизации">
+</picture>
 </p>
 
-<details>
-<summary>iPhone Duo в раскрытом виде (имитация)</summary>
-
-<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="Экран активности на раскрытом iPhone Duo с навигацией справа.">
-
-</details>
-
-Снимки сделаны в интерфейсе Polaris с демонстрационными данными. В превью Duo геометрия окна имитируется, системные элементы iOS не показаны.
+Снимки сделаны в интерфейсе версии Polaris для разработки с демонстрационными данными. Светлая и тёмная темы соответствуют оформлению GitHub.
 
 ## Возможности
 
