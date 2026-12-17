@@ -2323,7 +2323,7 @@ fn tailscale_ownership_wiring_covers_main_start_cleanup_spawn_and_snapshot() {
     let reservation = inner.find("reserve_tailscale_main_states").unwrap();
     let spawn = inner.find("let t_spawn =").unwrap();
     let final_reservation = inner.rfind("reserve_tailscale_main_states").unwrap();
-    let ready_snapshot = inner.find("self.startup_snapshot.write()").unwrap();
+    let ready_snapshot = inner.find("self.publish_ready_core(").unwrap();
     assert!(reservation < spawn && final_reservation < ready_snapshot);
 }
 

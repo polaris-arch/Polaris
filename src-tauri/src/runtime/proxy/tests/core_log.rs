@@ -408,7 +408,13 @@ fn core_log_relay_and_stderr_pipe_hand_off_to_each_other() {
         "stdout / stderr 两条管道都要拿到交接闸（漏一条 = 那条腿永不让位）"
     );
     assert!(
-        body.contains("self.spawn_core_log_relay(my_gen, api_port, log_pipe_handoff.clone());"),
+        compact.contains("self.spawn_ready_tasks(")
+            && compact.contains("direct_run_identity,log_pipe_handoff,);")
+            && method_body(
+                &module_code("runtime/proxy"),
+                "    pub(super) fn spawn_ready_tasks("
+            )
+            .contains("self.spawn_core_log_relay(my_gen, api_port, log_pipe_handoff);"),
         "relay 必须在核就绪处按世代挂上，且接的就是本腿的交接闸"
     );
     // helper 腿不建闸：那条腿根本没有管道，`None` 同时也是 relay「收下首帧历史」的判据。

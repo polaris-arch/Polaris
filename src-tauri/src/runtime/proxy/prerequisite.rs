@@ -1315,11 +1315,7 @@ impl ProxyRuntime {
             .map_err(|_| "nativeRetirementUnknown")?
             .clone();
         if let Some(owner) = existing {
-            if owner.allows_successor()
-                || matches!(&owner.origin, super::IosMainOrigin::LocalStart(_))
-                    && owner.ready.is_some()
-                    && self.core_running()
-            {
+            if owner.allows_successor() || owner.ready.is_some() && self.core_running() {
                 return Ok(generation);
             }
             return self.stop_for_tailscale_action(generation, attempt).await;

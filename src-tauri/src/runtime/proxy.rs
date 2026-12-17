@@ -1520,7 +1520,10 @@ impl IosMainCustody {
 
     fn live_observed_session(&self) -> Option<&tauri_plugin_polaris_ios::ObservedSessionReceipt> {
         match &self.origin {
-            IosMainOrigin::Observed(session) if self.stopped.is_none() => Some(session),
+            // 接管后（有 ready）按 App 自己的会话处理，不再旁观。
+            IosMainOrigin::Observed(session) if self.stopped.is_none() && self.ready.is_none() => {
+                Some(session)
+            }
             _ => None,
         }
     }

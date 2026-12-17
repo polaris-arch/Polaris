@@ -238,6 +238,8 @@ pub(crate) async fn proxy_stop_unconditional(
     // Stop the session that is running, not one it has already replaced.
     #[cfg(target_os = "ios")]
     proxy.retire_replaced_ios_session().await;
+    #[cfg(target_os = "android")]
+    proxy.retire_replaced_android_core().await;
     Ok(match proxy.stop().await {
         Ok(()) => {
             let _ = app.emit(EVENT_PROXY_STOPPED, json!({}));
@@ -349,7 +351,15 @@ pub async fn proxy_get_status(
         #[cfg(target_os = "ios")]
         state.proxy.retire_replaced_ios_session().await;
         #[cfg(target_os = "ios")]
-        let ios_system_vpn = state.proxy().ios_system_vpn_phase().await;
+        let mut ios_system_vpn = state.proxy().ios_system_vpn_phase().await;
+        #[cfg(target_os = "ios")]
+        if matches!(
+            ios_system_vpn,
+            Some((_, Ok(crate::runtime::proxy::IosSystemVpnPhase::Ready)))
+        ) && state.proxy.adopt_system_core().await
+        {
+            ios_system_vpn = None;
+        }
         // Preserve lazy configuration loading before the saved-context read.
         let _ = state.config().with_current(|_| ());
         // The snapshot shares the config writer mutex with commit fences and other
@@ -369,6 +379,11 @@ pub async fn proxy_get_status(
             .filter(|status| !status.running && !status.starting)
         {
             let phase = crate::runtime::proxy::android_bridge::system_start_phase().await;
+            if phase == Some(crate::runtime::proxy::AndroidSystemVpnPhase::Ready)
+                && state.proxy.adopt_system_core().await
+            {
+                return proxy_status_response(state.proxy());
+            }
             if state.proxy().core_generation() == status.main_generation {
                 status.android_system_vpn = phase;
             }

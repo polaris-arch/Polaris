@@ -878,7 +878,17 @@ mod handle {
                         let changed = match serde_json::from_str::<LifecycleEvent>(&json) {
                             Ok(LifecycleEvent::SystemStatus(
                                 SystemStatusEvent::SystemStartChanged,
-                            )) => true,
+                            )) => {
+                                if let Some(app) = PLUGIN.get().map(|plugin| plugin.app().clone()) {
+                                    tauri::async_runtime::spawn(async move {
+                                        use tauri::Manager;
+                                        if let Some(state) = app.try_state::<crate::AppRuntime>() {
+                                            state.proxy.adopt_system_core().await;
+                                        }
+                                    });
+                                }
+                                true
+                            }
                             Ok(LifecycleEvent::SystemStatus(SystemStatusEvent::SetRouting(
                                 mode,
                             ))) => {
@@ -1588,55 +1598,123 @@ pub(crate) async fn system_started_core_running() -> bool {
     system_start_phase().await == Some(super::AndroidSystemVpnPhase::Ready)
 }
 
+/// Kotlin 对系统起的核的回答：阶段，以及这一轮的确切身份。
+#[cfg(target_os = "android")]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SystemStartStatus {
+    phase: Option<super::AndroidSystemVpnPhase>,
+    run_id: Option<String>,
+    birth_nonce: Option<String>,
+}
+
 /// Read-only observation of Kotlin's exact system-start attempt. This carries no Rust ownership.
 pub(crate) async fn system_start_phase() -> Option<super::AndroidSystemVpnPhase> {
     #[cfg(target_os = "android")]
     {
-        #[derive(serde::Serialize)]
-        #[serde(rename_all = "camelCase")]
-        struct SystemStartStatusArgs {
-            lifecycle_events: tauri::ipc::Channel,
-        }
-        #[derive(serde::Deserialize)]
-        struct SystemStartStatus {
-            phase: Option<super::AndroidSystemVpnPhase>,
-        }
-        let Ok(plugin) = plugin_handle() else {
-            log::warn!("系统起核状态未知：桥未接线");
-            return None;
-        };
-        match call_with_budget::<SystemStartStatus, _>(
-            plugin,
-            "systemStartStatus",
-            SystemStartStatusArgs {
-                lifecycle_events: handle::events(),
-            },
-            LOCAL_STATE_TIMEOUT,
-            None,
-        )
-        .await
-        {
-            Ok(r) => r.phase,
-            Err(BridgeCallError::Invoke(e)) => {
-                log::warn!("系统起核对账读不到（Kotlin 侧拒绝）：{e}");
-                None
-            }
-            Err(BridgeCallError::TimedOut) => {
-                log::warn!(
-                    "系统起核对账读不到（{}s 无回应）",
-                    LOCAL_STATE_TIMEOUT.as_secs()
-                );
-                None
-            }
-            Err(BridgeCallError::TaskFailed(e)) => {
-                log::warn!("系统起核对账读不到（投递腿异常）：{e}");
-                None
-            }
-        }
+        system_start_status().await?.phase
     }
     #[cfg(not(target_os = "android"))]
     {
         None
+    }
+}
+
+#[cfg(target_os = "android")]
+async fn system_start_status() -> Option<SystemStartStatus> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SystemStartStatusArgs {
+        lifecycle_events: tauri::ipc::Channel,
+    }
+    let Ok(plugin) = plugin_handle() else {
+        log::warn!("系统起核状态未知：桥未接线");
+        return None;
+    };
+    match call_with_budget::<SystemStartStatus, _>(
+        plugin,
+        "systemStartStatus",
+        SystemStartStatusArgs {
+            lifecycle_events: handle::events(),
+        },
+        LOCAL_STATE_TIMEOUT,
+        None,
+    )
+    .await
+    {
+        Ok(status) => Some(status),
+        Err(BridgeCallError::Invoke(e)) => {
+            log::warn!("系统起核对账读不到（Kotlin 侧拒绝）：{e}");
+            None
+        }
+        Err(BridgeCallError::TimedOut) => {
+            log::warn!(
+                "系统起核对账读不到（{}s 无回应）",
+                LOCAL_STATE_TIMEOUT.as_secs()
+            );
+            None
+        }
+        Err(BridgeCallError::TaskFailed(e)) => {
+            log::warn!("系统起核对账读不到（投递腿异常）：{e}");
+            None
+        }
+    }
+}
+
+/// 正在跑的系统核的身份；没有或还没就绪时为 `None`。
+#[cfg(target_os = "android")]
+pub(super) async fn ready_system_core() -> Option<AndroidExactTarget> {
+    let status = system_start_status().await?;
+    if status.phase != Some(super::AndroidSystemVpnPhase::Ready) {
+        return None;
+    }
+    Some(AndroidExactTarget {
+        run_id: status.run_id?,
+        birth_nonce: status.birth_nonce?,
+    })
+    .filter(AndroidExactTarget::is_valid)
+}
+
+/// 告诉 Kotlin 这一轮系统核归 App 管。只有它此刻仍在跑才成立。
+#[cfg(target_os = "android")]
+pub(super) async fn adopt_system_start(target: &AndroidExactTarget) -> bool {
+    #[derive(serde::Deserialize)]
+    struct AdoptedSystemStart {
+        adopted: bool,
+    }
+    let Ok(plugin) = plugin_handle() else {
+        return false;
+    };
+    // 先登记再询问：随后到的关闭事件不会漏掉。
+    if let Ok(mut observation) = handle::observation().lock() {
+        observation.begin(&target.run_id);
+    }
+    call_with_budget::<AdoptedSystemStart, _>(
+        plugin,
+        "adoptSystemStart",
+        AndroidExactTarget {
+            run_id: target.run_id.clone(),
+            birth_nonce: target.birth_nonce.clone(),
+        },
+        LOCAL_STATE_TIMEOUT,
+        None,
+    )
+    .await
+    .is_ok_and(|answer| answer.adopted)
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn confirm_system_start(target: &AndroidExactTarget) {
+    if let Ok(mut observation) = handle::observation().lock() {
+        observation.confirm(target.clone());
+    }
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn abandon_system_start(target: &AndroidExactTarget) {
+    if let Ok(mut observation) = handle::observation().lock() {
+        observation.abort(&target.run_id);
+        observation.clear_exact(Some(target));
     }
 }
 

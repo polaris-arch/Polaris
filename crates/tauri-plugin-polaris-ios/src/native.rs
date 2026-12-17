@@ -982,6 +982,7 @@ pub struct ObservedSessionReceipt {
     config_digest: String,
     extension_generation: u64,
     original_instances: Vec<TailscaleStoreRetirementInstance>,
+    managed_directory: bool,
 }
 impl ObservedSessionReceipt {
     fn from_live(snapshot: &TunnelStatus) -> Result<Self, String> {
@@ -1010,6 +1011,27 @@ impl ObservedSessionReceipt {
                 .ok_or("ReadyUnknown: Missing current config")?,
             extension_generation: generation,
             original_instances: scope.instances().to_vec(),
+            managed_directory: snapshot.managed_cold_store_cohort.is_some(),
+        })
+    }
+    /// The App takes this system session over under its claimed host generation.
+    pub fn adopt(&self, shared_generation: u64) -> Result<ReadySessionReceipt, String> {
+        let state = state().lock().map_err(|_| "iOS VPN state lock poisoned")?;
+        let native_generation = state.generation();
+        if !state.accepts_receipt(native_generation, shared_generation) {
+            return Err("ReadyUnknown: Another iOS VPN operation owns this session".into());
+        }
+        Ok(ReadySessionReceipt {
+            native_generation,
+            shared_generation,
+            session_id: self.session_id.clone(),
+            request_id: self.request_id.clone(),
+            config_digest: self.config_digest.clone(),
+            extension_generation: self.extension_generation,
+            original_instances: self.original_instances.clone(),
+            managed_cold_store_scope: None,
+            managed_directory: self.managed_directory,
+            submitted_runtime_digests: Arc::default(),
         })
     }
     fn from_reload_observation(&self, snapshot: &TunnelStatus) -> Result<Self, String> {

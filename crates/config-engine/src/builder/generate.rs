@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use polaris_helper_proto::Platform;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::builder::custom_rules::{resolve_resource_rule_set, CustomRulesDeps};
 use crate::builder::dns::{
@@ -154,7 +154,9 @@ fn dashboard_http_client(singbox: &SingBoxConfig) -> HttpClient {
 /// generateSingBoxConfig 依赖注入：Polaris 所有 `this.*` 实例态。
 ///
 /// 对拍：FS 路径注入固定假路径（如 "/fake/cache.db"），回调为 no-op。生产由 ProxyManager 等价层填真值。
-#[derive(Debug, Clone)]
+///
+/// 可落盘：移动端接管系统起的核时要用起核当时的同一份输入。回调不落盘，读回的一方重新填。
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerateConfigDeps {
     /// The exact selected desktop Core accepts the local-only LAN safeguard.
     pub neighbor_dns_fallback: bool,
@@ -210,6 +212,7 @@ pub struct GenerateConfigDeps {
     pub tailnet_rules_dir: String,
     pub tailscale_state_dir_prefix: String,
     /// FS 存在性 + SRS 魔数检查（dns/route geo rule_set fail-closed）。对拍 fixture 注入固定 true/false。
+    #[serde(skip, default = "unset_srs_check")]
     pub is_valid_srs_fn: fn(&str) -> bool,
     /// 本机所有非回环接口 CIDR（buildInbounds own_lan_cidrs）。Polaris getOwnLanCidrs。
     pub own_lan_cidrs: Vec<String>,
@@ -227,9 +230,21 @@ pub struct GenerateConfigDeps {
     /// （字段无默认值，编译器会逼每个构造点表态），不许靠"省略即旧行为"。
     pub observed_tailnet_addresses: crate::builder::endpoint_routes::ObservedTailnetAddresses,
     /// 日志回调（子 builder log）。Polaris (level, message) => this.logToManager —— 此处降级为单参 message。
+    #[serde(skip, default = "unset_log")]
     pub log: fn(LogLevel, &str),
     /// customRuleFiles 降级回调（route onDegraded）。Polaris () => this.customRuleFilesDegraded = true。
+    #[serde(skip, default = "unset_on_degraded")]
     pub on_degraded: fn(),
+}
+
+fn unset_srs_check() -> fn(&str) -> bool {
+    |_| false
+}
+fn unset_log() -> fn(LogLevel, &str) {
+    |_, _| {}
+}
+fn unset_on_degraded() -> fn() {
+    || {}
 }
 
 /// sing-box 配置生成。上游 `ProxyManager.generateSingBoxConfig`（L3470-3637）1:1 移植。

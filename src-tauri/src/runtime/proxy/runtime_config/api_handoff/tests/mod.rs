@@ -913,3 +913,123 @@ async fn scoped_readback_joins_the_actual_pending_open_and_stream_tasks() {
         drop(late);
     }
 }
+
+/// 打开 App 时只接管跑着上次确认过的配置的那个核；用户这时的操作优先，接管后归属可用于停核。
+#[cfg(not(target_os = "ios"))]
+#[tokio::test]
+async fn adopts_only_the_running_core_that_matches_the_last_confirmed_config() {
+    use crate::runtime::proxy::android_bridge::AndroidExactTarget;
+    use polaris_core_supervisor::LifecycleKind;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (rt, _ticket, _directory) =
+        ProxyRuntime::ready_api_commit_fixture_for_test(port, "old".into());
+    let saved = rt.config.current().unwrap();
+    let typed: UserConfig = serde_json::from_value(saved.clone()).unwrap();
+    let deps = rt.generate_deps(port, 0, 0, None, &[], &saved);
+    let generated =
+        polaris_config_engine::builder::generate_sing_box_config(&typed, &BTreeMap::new(), &deps)
+            .unwrap();
+    let emitted = serde_json::to_value(&generated).unwrap();
+    let caps = super::super::tests::paired_capabilities();
+    let active = caps.active.clone().unwrap();
+    let pairing = observe_runtime_pairing(&caps).unwrap();
+    let caps = Arc::new(std::sync::RwLock::new(caps));
+    let (stop, server) = ready_api_peer(listener, caps.clone()).await;
+
+    rt.capture_runtime_config_baseline(rt.core_generation(), deps, generated, typed, pairing);
+    rt.runtime_config_baseline
+        .write()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .observed_active = Some(active.clone());
+    *rt.current_config.write().unwrap() = Some(saved.clone());
+    *rt.startup_snapshot.write().unwrap() = Some(saved);
+    rt.selector_reconcile.mark_calibrated(rt.core_generation());
+    let bytes = std::fs::read(rt.config.path()).unwrap();
+    rt.update_quick_connect(&bytes, &rt.pending_changes())
+        .unwrap();
+
+    let forget = || {
+        *rt.startup_snapshot.write().unwrap() = None;
+        *rt.switch_snapshot.write().unwrap() = None;
+        *rt.current_config.write().unwrap() = None;
+        *rt.ready_main.write().unwrap() = None;
+        *rt.runtime_config_baseline.write().unwrap() = None;
+        *rt.status.write().unwrap() = Default::default();
+        *rt.android_main_token.lock().unwrap() = None;
+    };
+    let target = AndroidExactTarget {
+        run_id: "11111111-1111-4111-8111-111111111111".into(),
+        birth_nonce: "22222222-2222-4222-8222-222222222222".into(),
+    };
+    let untouched = |generation| {
+        assert_eq!(rt.core_generation(), generation);
+        assert!(!rt.core_running());
+        assert!(rt.runtime_config_baseline.read().unwrap().is_none());
+        assert!(rt.android_main_token.lock().unwrap().is_none());
+    };
+    let claim = |generation| rt.claim_android_system_core(generation, &target);
+    forget();
+    let generation = rt.core_generation();
+
+    caps.write().unwrap().active = Some(daemon::RuntimeIdentity {
+        effective_digest: "0".repeat(64),
+        ..active.clone()
+    });
+    assert!(
+        !rt.adopt_running_core(generation, async { true }, || claim(generation))
+            .await,
+        "配置摘要不符"
+    );
+    untouched(generation);
+    caps.write().unwrap().active = Some(active);
+    assert!(
+        !rt.adopt_running_core(generation, async { false }, || claim(generation))
+            .await,
+        "已不是同一个核"
+    );
+    untouched(generation);
+    let pressed = async {
+        rt.claim_generation(None, LifecycleKind::Stop);
+        true
+    };
+    assert!(
+        !rt.adopt_running_core(generation, pressed, || claim(generation))
+            .await,
+        "用户刚点了断开"
+    );
+    untouched(generation + 1);
+
+    let generation = rt.core_generation();
+    assert!(
+        rt.adopt_running_core(generation, async { true }, || claim(generation))
+            .await
+    );
+    let adopted = rt.core_generation();
+    assert!(rt.core_running() && adopted > generation);
+    assert!(!rt.pending_changes().pending_apply);
+    assert!(rt.ready_main.read().unwrap().is_some());
+    let core = rt.applied_core().unwrap();
+    assert_eq!(serde_json::to_value(&core.generated).unwrap(), emitted);
+    assert!(
+        !rt.adopt_running_core(adopted, async { true }, || claim(adopted))
+            .await,
+        "同一个核不重复接管"
+    );
+    assert_eq!(rt.core_generation(), adopted);
+    assert!(rt.begin_android_stop_booking(true).is_ok());
+
+    forget();
+    let _ = stop.send(());
+    let _ = server.await;
+    let generation = rt.core_generation();
+    assert!(
+        !rt.adopt_running_core(generation, async { true }, || claim(generation))
+            .await,
+        "核已停"
+    );
+    untouched(generation);
+}

@@ -90,6 +90,7 @@ fn ordinary_disconnected_and_old_disk_report_never_issue_typed_terminal() {
         config_digest: digest(),
         extension_generation: 7,
         original_instances: vec![serde_json::from_value(live).unwrap()],
+        managed_directory: false,
     };
     assert!(!observed.confirms_ordinary_stop(result.snapshot()));
     value["tailscaleStoreScope"] = terminal;
@@ -206,6 +207,7 @@ fn witnessed_failed_stop_can_start_without_receiving_a_successful_stop() {
         config_digest: digest(),
         extension_generation: 7,
         original_instances: vec![serde_json::from_value(live_run).unwrap()],
+        managed_directory: false,
     };
     let mut target = StopSessionTarget {
         host_generation: Arc::new(7.into()),

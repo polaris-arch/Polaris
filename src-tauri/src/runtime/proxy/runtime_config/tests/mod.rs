@@ -471,7 +471,7 @@ fn startup_pairing_precedes_running_and_uses_original_remaining_deadline() {
     assert!(source.contains("t_ready + Duration::from_millis(ready_budget_ms)"));
     let body = crate::commands::guard_scan::impl_method_body(
         &source,
-        "    async fn confirm_startup_runtime_pairing(",
+        "    pub(super) async fn confirm_startup_runtime_pairing(",
     );
     let compact: String = body.split_whitespace().collect();
     assert!(compact.contains("client.get_runtime_capabilities().await"));
@@ -5059,6 +5059,71 @@ async fn filtered_tailnet_tun_exclusion_is_planned_by_core() {
     assert!(tun_route_exclusion(&prepared.generated)
         .unwrap()
         .contains(&"32.0.0.0/24".to_owned()));
+    server.abort();
+}
+
+/// 接管来的核改设置、切模式也交给内核的热应用计划，与 App 自己起的核同一条路。
+#[tokio::test]
+async fn adopted_core_takes_a_mode_switch_as_a_hot_plan() {
+    let (rt, _dir, _rpc, server, _) = tailnet_tun_exclusion_fixture().await;
+    let running = rt.current_config_snapshot().unwrap();
+    let control = rt
+        .runtime_config_baseline
+        .read()
+        .unwrap()
+        .as_ref()
+        .and_then(|baseline| baseline.control.clone())
+        .unwrap();
+    let active = control.get_runtime_capabilities().await.unwrap().active;
+    {
+        let mut baseline = rt.runtime_config_baseline.write().unwrap();
+        let baseline = baseline.as_mut().unwrap();
+        let management = baseline.management.clone().unwrap();
+        let services = baseline.generated.services.as_mut().unwrap();
+        let api = services
+            .iter_mut()
+            .find(|service| service.type_field == "api")
+            .unwrap();
+        api.listen_port = management.port;
+        api.secret = Some(management.secret);
+        baseline.observed_active = active;
+    }
+    rt.selector_reconcile.mark_calibrated(rt.core_generation());
+    rt.config.save_full(&running).unwrap();
+    let saved = std::fs::read(rt.config.path()).unwrap();
+    rt.update_quick_connect(&saved, &rt.pending_changes())
+        .unwrap();
+    *rt.startup_snapshot.write().unwrap() = None;
+    *rt.current_config.write().unwrap() = None;
+    *rt.runtime_config_baseline.write().unwrap() = None;
+    rt.status.write().unwrap().running = false;
+
+    let generation = rt.core_generation();
+    assert!(
+        rt.adopt_running_core(generation, async { true }, || rt.claim_generation(
+            Some(generation),
+            polaris_core_supervisor::LifecycleKind::Start
+        ))
+        .await
+    );
+    let mut global = running;
+    assert_ne!(global["proxyMode"], "global");
+    global["proxyMode"] = json!("global");
+    rt.config.save_full(&global).unwrap();
+    if let Err(result) = rt
+        .prepare_runtime_candidate(
+            rt.config.current().unwrap(),
+            None,
+            None,
+            true,
+            false,
+            true,
+            RuleSourceRecovery::Disabled,
+        )
+        .await
+    {
+        panic!("{} {:?}", result.status, result.reasons);
+    }
     server.abort();
 }
 

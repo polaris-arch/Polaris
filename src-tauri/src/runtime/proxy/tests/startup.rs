@@ -3289,7 +3289,7 @@ fn auto_switch_heartbeat_is_wired_with_the_generation_blocked_guard() {
     let after = src.split(CALL).nth(1).expect("起核处必须有心跳接线");
     let args = &after[..after.find(");").expect("接线调用应闭合")];
     assert!(
-        args.contains("auto_switch_blocked_for_generation(&user_config)"),
+        args.contains("auto_switch_blocked_for_generation(user_config)"),
         "心跳必须收到起核这份 config 求得的停摆判据（世代常量），实得实参：{args}"
     );
 }

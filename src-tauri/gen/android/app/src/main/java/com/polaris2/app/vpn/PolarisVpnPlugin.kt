@@ -847,7 +847,15 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         val args = invoke.parseArgs(SystemStartStatusArgs::class.java)
         val result = JSObject()
         VpnBridge.systemStartPhase(args.lifecycleEvents)?.let { result.put("phase", it) }
+        VpnBridge.systemStartTarget()?.let { result.put("runId", it.runId).put("birthNonce", it.birthNonce) }
         invoke.resolve(result)
+    }
+
+    /** Rust 接管正在跑的系统核，之后的设置改动和停核都走 App 自己起核的那条路。 */
+    @Command
+    fun adoptSystemStart(invoke: Invoke) {
+        val target = invoke.parseArgs(MainExactTargetArgs::class.java).target()
+        invoke.resolve(JSObject().put("adopted", VpnBridge.adoptSystemStart(target)))
     }
 
     /** Main-core ownership only. Caller must also prove temporary owners absent under its gate. */
@@ -1584,6 +1592,8 @@ internal object VpnBridge {
 
     /** System-owned attempt, retained until its exact close completes. */
     private var systemAttempt: MainKernelAttempt<*>? = null
+    /** Rust 已接管 [systemAttempt]。 */
+    private var systemAdopted = false
     private var systemStatusEvents: Channel? = null
 
     /** 小组件上点的分流策略，Rust 还没起来时先记在这里。 */
@@ -1638,6 +1648,7 @@ internal object VpnBridge {
             else {
                 starting = true
                 systemAttempt = attempt
+                systemAdopted = false
                 true
             }
         }
@@ -1675,14 +1686,26 @@ internal object VpnBridge {
         }
     }
 
+    @Synchronized
+    fun systemStartTarget(): MainKernelExactTarget? =
+        systemAttempt?.let { MainKernelExactTarget(it.runId, it.birthNonce) }
+
+    /** 只有这一轮此刻仍在跑才算数。 */
+    @Synchronized
+    fun adoptSystemStart(target: MainKernelExactTarget): Boolean {
+        if (systemStartTarget() != target || systemStartPhase() != "ready") return false
+        systemAdopted = true
+        return true
+    }
+
     /**
-     * 请 Rust 切换分流策略。`false` 表示要打开 App：Rust 还没在跑，或在跑的核不是 App 起的，
-     * Rust 改不了它，只能存给下次连接。
+     * 请 Rust 切换分流策略。`false` 表示要打开 App：Rust 还没在跑，或在跑的核由系统拉起、
+     * Rust 还没接管，只能存给下次连接。
      */
     @Synchronized
     fun requestRouting(mode: String): Boolean {
         waitingRouting = mode
-        return deliverRouting() && systemAttempt == null
+        return deliverRouting() && (systemAttempt == null || systemAdopted)
     }
 
     private fun deliverRouting(): Boolean {
@@ -1835,9 +1858,12 @@ internal object VpnBridge {
 
     private fun lifecycleDeliveryLocked(attempt: MainKernelAttempt<*>?, state: String): (() -> Unit)? {
         check(state == "unavailable" || state == "closed")
-        val current = request as? MainStartRequest ?: return null
-        if (attempt == null || current.runId != attempt.runId || current.nativeTicket != attempt.nativeTicket) return null
-        val channel = current.lifecycleEvents ?: return null
+        if (attempt == null) return null
+        val channel = if (systemAttempt === attempt) systemStatusEvents else {
+            val current = request as? MainStartRequest ?: return null
+            if (current.runId != attempt.runId || current.nativeTicket != attempt.nativeTicket) return null
+            current.lifecycleEvents
+        } ?: return null
         val event = JSObject().put("runId", attempt.runId)
             .put("birthNonce", attempt.birthNonce).put("state", state)
         return {
@@ -1879,8 +1905,10 @@ internal object VpnBridge {
                 current.runId == attempt.runId && current.nativeTicket == attempt.nativeTicket
         }
         if (!owns) return@synchronized {}
-        val terminal = if (systemAttempt != null) systemStatusDeliveryLocked(attempt)
-            else lifecycleDeliveryLocked(attempt, if (error == null) "closed" else "unavailable")
+        val terminal = listOfNotNull(
+            lifecycleDeliveryLocked(attempt, if (error == null) "closed" else "unavailable"),
+            systemStatusDeliveryLocked(attempt),
+        )
         val stopInvoke = pendingStop
         pendingStop = null
         stopping = false
@@ -1893,7 +1921,7 @@ internal object VpnBridge {
             running = false
             stopping = true
             return@synchronized {
-                terminal?.invoke()
+                terminal.forEach { it() }
                 runCatching { startInvoke?.reject(error, PolarisVpnPlugin.ERR_STARTUP_FAILED) }
                     .onFailure { Log.e(TAG, "起核失败回执投递失败", it) }
                 runCatching { stopInvoke?.reject(error, "ANDROID_CORE_STOP_FAILED") }
@@ -1905,7 +1933,7 @@ internal object VpnBridge {
         request = null
         // 服务在起核途中被停掉：起核那条 Invoke 也要有回执，否则 Rust 侧只能等超时。
         return@synchronized {
-            terminal?.invoke()
+            terminal.forEach { it() }
             runCatching { startInvoke?.reject("Android 隧道在起核途中被停止", PolarisVpnPlugin.ERR_STARTUP_FAILED) }
                 .onFailure { Log.e(TAG, "起核停机回执投递失败", it) }
             runCatching { stopInvoke?.resolve() }

@@ -669,6 +669,10 @@ impl ProxyRuntime {
                 // not bypass the registry's retirement and later Stop proof.
                 return Err(TailscaleAdmission::Restart(RESTART));
             }
+            // An adopted system session has no local writer birth to extend.
+            if matches!(local, Some(None)) {
+                return Err(TailscaleAdmission::Restart(RESTART));
+            }
             local.flatten().ok_or_else(|| {
                 TailscaleAdmission::Decline(Box::new(RuntimeApplyResult::status("rejected")))
             })?
@@ -3143,6 +3147,21 @@ impl ProxyRuntime {
             }
             _ => true,
         }
+    }
+
+    /// 正在跑的核所用的生成输入和产物，落盘后供下次打开 App 时接管同一个核。
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub(super) fn applied_core(&self) -> Option<super::quick_connect::AppliedCore> {
+        let baseline = self.runtime_config_baseline.read().ok()?;
+        let baseline = baseline
+            .as_ref()
+            .filter(|baseline| baseline.generation == self.core_generation())?;
+        Some(super::quick_connect::AppliedCore {
+            digest: baseline.observed_active.as_ref()?.effective_digest.clone(),
+            generated: baseline.generated.clone(),
+            deps: baseline.deps.clone(),
+            effective: baseline.physical_route_config.clone(),
+        })
     }
 
     pub(super) fn capture_runtime_config_baseline(

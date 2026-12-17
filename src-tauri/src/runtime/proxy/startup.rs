@@ -903,11 +903,20 @@ where
     HELPER_GATE_INTERACTIVE.scope(false, fut).await
 }
 
-struct StartupRuntimePairing {
+pub(super) struct StartupRuntimePairing {
     pairing: super::runtime_config::RuntimePairing,
-    control: Arc<SingBoxApiClient>,
-    active: Option<polaris_singbox_grpc::daemon::RuntimeIdentity>,
+    pub(super) control: Arc<SingBoxApiClient>,
+    pub(super) active: Option<polaris_singbox_grpc::daemon::RuntimeIdentity>,
     control_revision: u64,
+}
+
+/// 一次就绪里只有起核腿才知道的几项；接管来的核用默认值。
+#[derive(Default)]
+pub(super) struct ReadyCoreFacts {
+    pub(super) captured_core_sha256: Option<(u64, String)>,
+    pub(super) doh_blocked: bool,
+    pub(super) restore_applied: bool,
+    pub(super) mesh_route: Option<(super::mesh_route_report::MeshRouteRunEvidence, bool)>,
 }
 
 pub(super) const fn writes_startup_config_file(platform: Platform) -> bool {
@@ -938,7 +947,7 @@ impl ProxyRuntime {
         Ok(())
     }
 
-    async fn confirm_startup_runtime_pairing(
+    pub(super) async fn confirm_startup_runtime_pairing(
         &self,
         generated: &SingBoxConfig,
         generation: u64,
@@ -3171,81 +3180,27 @@ impl ProxyRuntime {
             return Ok(self.status());
         }
         let captured_core_sha256 = ready_tls.binary_sha256.map(|digest| (my_gen, digest));
-        // Build the selector baseline outside the publication fence, then
-        // publish it with the matching running config and startup node set.
-        let switch_snapshot = Self::build_switch_snapshot(&user_config, &singbox_config, &deps);
-        let management_ready = {
-            let tailnet_bindings = self.tailnet_bindings(&config, &singbox_config);
-            let _publication = self.gate.lock_generation_publication();
-            if self.gate.generation() != my_gen {
-                return Ok(self.status());
-            }
-            self.capture_runtime_config_baseline(
-                my_gen,
-                deps.clone(),
-                singbox_config.clone(),
-                user_config.clone(),
-                runtime_pairing,
-            );
-            if let Some(baseline) = self
-                .runtime_config_baseline
-                .write()
-                .ok()
-                .as_deref_mut()
-                .and_then(Option::as_mut)
-            {
-                baseline.doh_blocked = doh_blocked;
-                baseline.observed_active = runtime_active;
-                baseline.observed_control_revision = runtime_control_revision;
-            }
-            self.bind_runtime_api_control(my_gen, runtime_api_control);
-            let current_config = config.clone();
-            let startup_config = config.clone();
-            let mut current = None;
-            let ready = self.publish_startup_running(&new_status, || {
-                // Native exit-status readers acquire the selector before current config.
-                let switch = self.switch_snapshot.write().ok();
-                current = self.current_config.write().ok();
-                let startup = self.startup_snapshot.write().ok();
-                let identity = self.captured_core_sha256.lock().ok();
-                move || {
-                    if let Some(mut switch) = switch {
-                        *switch = Some(switch_snapshot);
-                    }
-                    if let Some(mut startup) = startup {
-                        *startup = Some(startup_config);
-                    }
-                    if let Some(mut identity) = identity {
-                        *identity = captured_core_sha256;
-                    }
-                    if !restore_applied {
-                        self.restart_deferred.store(false, Ordering::SeqCst);
-                    }
-                }
-            });
-            if ready.is_ok() {
-                // Current-config readers wait for the accepted value. Dispatch
-                // COEX with the short readiness locks released.
-                match current {
-                    Some(mut current) => self.coex.commit_config(&mut current, current_config),
-                    None => self.coex.config_unavailable(),
-                }
-                // Keep the pre-start endpoint claim continuously through readiness.
-                self.activate_tailnet_context(my_gen, tailnet_bindings);
-                if let Some(ready_at_ms) = new_status.start_time {
-                    self.publish_mesh_route_run(
-                        mesh_route_prepared,
-                        ready_at_ms,
-                        mesh_route_submitted_confirmed,
-                    );
-                }
-            } else {
-                drop(current);
-                // Reject new control calls even if native cleanup cannot settle.
-                // Full baseline retirement still requires the original Stop ACK.
-                self.invalidate_runtime_api_epoch(my_gen);
-            }
-            ready
+        let Some(management_ready) = self.publish_ready_core(
+            my_gen,
+            &config,
+            &user_config,
+            &singbox_config,
+            &deps,
+            StartupRuntimePairing {
+                pairing: runtime_pairing,
+                control: runtime_api_control,
+                active: runtime_active,
+                control_revision: runtime_control_revision,
+            },
+            ReadyCoreFacts {
+                captured_core_sha256,
+                doh_blocked,
+                restore_applied,
+                mesh_route: Some((mesh_route_prepared, mesh_route_submitted_confirmed)),
+            },
+            &new_status,
+        ) else {
+            return Ok(self.status());
         };
         if let Err(reason) = management_ready {
             if self.gate.generation() != my_gen {
@@ -3288,84 +3243,15 @@ impl ProxyRuntime {
         // 差集分母已换新，但此处**不提前 PUSH**：系统代理/DNS 等接管腿尚未落定，UI 收到同点配对的
         // ready 后会立刻探活。成功 PUSH 统一收在 `start` 包装的终态腿（先归还 `starting` 计数，再相邻发布
         // 差集 + ready）；失败/让位则各走自己的终态，不把“核端口已监听”冒充“接管事务已完成”。
-        // selector 缓存可能覆盖本次配置，故就绪后后台校正；解锁和出口 IP 探测等校正结束。
-        self.spawn_reassert_selector_selection(user_config.clone(), my_gen);
-        // 核就绪 → 挂后台崩溃监测（**唯一**接线点：只在真正 running 后起，让位/失败腿不挂）。
-        // 监测「核意外退出」并触发崩溃自愈；直起腿由 Child 绑定的 run 身份区分物理核，
-        // helper 腿仍走既有请求世代与进程身份观察（见 `spawn_crash_monitor`）。
-        self.spawn_crash_monitor(my_gen, direct_run_identity);
-        // 核就绪 → 挂核日志 relay（`SubscribeLog`，同世代范式）。**无条件挂**：这是 TUN/helper 腿上
-        // 日志页唯一的核日志来源，也是「改级别立刻生效、不必重启核」的承载（见方法文档）。
-        // `log_pipe_handoff` 区分直起（有 stderr 管道，需交接 + 丢首帧历史）与 helper 起（无管道，收历史）。
-        self.spawn_core_log_relay(my_gen, api_port, log_pipe_handoff.clone());
-        self.spawn_native_auto_relay(my_gen, api_port);
-        self.spawn_rule_resource_observer(my_gen);
-        // C3：核就绪 → 挂自动换节点心跳（同世代范式）。**无条件挂**，开关在循环内每 tick 读 `autoSwitchNode`
-        // 动态判（对齐 上游 运行期 enable/disable）。与崩溃监测解耦：崩溃原地重启同节点，本腿只对「核活着
-        // 但代理链不通」换节点。世代守卫退场同 relay。
-        //
-        // 单态核的停摆判据在此求值；Android 双态核另传无出口 TS id，让心跳从已提交 R
-        // 动态判断当前 mode 对应的出口。不能读磁盘 D（保存未 Apply 时与运行核不同）。
-        self.spawn_auto_switch_heartbeat(
+        self.spawn_ready_tasks(
             my_gen,
-            deps.probe_proxy_port,
-            deps.loopback_auth.clone(),
-            crate::runtime::auto_switch::auto_switch_blocked_for_generation(&user_config),
-            singbox_config
-                .experimental
-                .as_ref()
-                .and_then(|experimental| experimental.clash_api.as_ref())
-                .and_then(|_| {
-                    polaris_config_engine::builder::mesh_mode::mode_candidates(&user_config)
-                        .map(|(_, mesh_id)| mesh_id)
-                }),
+            api_port,
+            &user_config,
+            &singbox_config,
+            &deps,
+            direct_run_identity,
+            log_pipe_handoff,
         );
-        // A3：核就绪 → 挂 Tailscale STATUS relay（同世代范式）。tag→id 从**核实际启动的这份配置**构建
-        // （核发的 endpointTag 恒是它启动时的 tag）。仅当配置含 tailscale 节点时才起（无 TS 节点 = 无端点帧，
-        // 白建订阅纯浪费）。停核/接管由世代守卫退场 + `stop_inner`/崩溃腿清缓存。
-        let has_tailscale = user_config.servers.iter().any(|server| {
-            server.protocol
-                == polaris_config_engine::user_config::server_config::Protocol::Tailscale
-        });
-        let has_openconnect = user_config.servers.iter().any(|server| {
-            server.protocol
-                == polaris_config_engine::user_config::server_config::Protocol::Openconnect
-        });
-        let has_openvpn = user_config.servers.iter().any(|server| {
-            server.protocol
-                == polaris_config_engine::user_config::server_config::Protocol::OpenvpnClient
-        });
-        // 三种 endpoint STATUS 共用一次逆映射构建。命令提交时仍会经
-        // `management_target_for(serverId)` 重新解出本会话 endpoint tag。
-        let endpoint_tag_to_id = (has_tailscale || has_openconnect || has_openvpn)
-            .then(|| Arc::new(Self::endpoint_tag_to_id(&user_config)));
-        if has_tailscale {
-            self.spawn_tailscale_status_relay(
-                my_gen,
-                api_port,
-                Arc::new(
-                    self.tailnet_context()
-                        .map(|context| context.tag_to_id())
-                        .unwrap_or_default(),
-                ),
-            );
-        }
-        // rc.2 原生端点状态：只为实际存在的协议挂对应流。tag 逆映射与 Tailscale 共用同一份运行配置
-        // 真值；命令提交时仍会经 `management_target_for(serverId)` 重新解出本会话 endpoint tag。
-        if has_openconnect {
-            self.spawn_openconnect_status_relay(
-                my_gen,
-                api_port,
-                Arc::clone(endpoint_tag_to_id.as_ref().expect("endpoint map exists")),
-            );
-        }
-        if has_openvpn {
-            self.spawn_openvpn_status_relay(
-                my_gen,
-                api_port,
-                endpoint_tag_to_id.expect("endpoint map exists"),
-            );
-        }
         // A4 触发点③（起核预置）**已折入上面的 selector 校正 stage 1**（上游 同款：`wantDirect` 时 PUT
         // `direct` 而非节点 tag）。此处不再单独预置 —— 两个独立写者对同一个 `proxy-selector` 各写一次，
         // 谁最后落地取决于调度，正是「flag 说已让位、selector 却指着未登录的 TS 出口」这类脱节的来源。
@@ -3613,6 +3499,194 @@ impl ProxyRuntime {
             &new_status,
         )?;
         Ok(new_status)
+    }
+
+    /// 发布一个已确认就绪的核：热应用基线、快照和运行状态在同一个世代围栏里换新。
+    /// `None` 表示世代已变，什么都没发布。
+    #[allow(clippy::too_many_arguments, reason = "one readiness commit")]
+    pub(super) fn publish_ready_core(
+        self: &Arc<Self>,
+        my_gen: u64,
+        config: &Value,
+        user_config: &UserConfig,
+        singbox_config: &SingBoxConfig,
+        deps: &GenerateConfigDeps,
+        runtime: StartupRuntimePairing,
+        facts: ReadyCoreFacts,
+        new_status: &ProxyStatus,
+    ) -> Option<Result<(), &'static str>> {
+        // Build the selector baseline outside the publication fence, then
+        // publish it with the matching running config and startup node set.
+        let switch_snapshot = Self::build_switch_snapshot(user_config, singbox_config, deps);
+        let tailnet_bindings = self.tailnet_bindings(config, singbox_config);
+        let _publication = self.gate.lock_generation_publication();
+        if self.gate.generation() != my_gen {
+            return None;
+        }
+        self.capture_runtime_config_baseline(
+            my_gen,
+            deps.clone(),
+            singbox_config.clone(),
+            user_config.clone(),
+            runtime.pairing,
+        );
+        if let Some(baseline) = self
+            .runtime_config_baseline
+            .write()
+            .ok()
+            .as_deref_mut()
+            .and_then(Option::as_mut)
+        {
+            baseline.doh_blocked = facts.doh_blocked;
+            baseline.observed_active = runtime.active;
+            baseline.observed_control_revision = runtime.control_revision;
+        }
+        self.bind_runtime_api_control(my_gen, runtime.control);
+        let current_config = config.clone();
+        let startup_config = config.clone();
+        let mut current = None;
+        let ready = self.publish_startup_running(new_status, || {
+            // Native exit-status readers acquire the selector before current config.
+            let switch = self.switch_snapshot.write().ok();
+            current = self.current_config.write().ok();
+            let startup = self.startup_snapshot.write().ok();
+            let identity = self.captured_core_sha256.lock().ok();
+            move || {
+                if let Some(mut switch) = switch {
+                    *switch = Some(switch_snapshot);
+                }
+                if let Some(mut startup) = startup {
+                    *startup = Some(startup_config);
+                }
+                if let Some(mut identity) = identity {
+                    *identity = facts.captured_core_sha256;
+                }
+                if !facts.restore_applied {
+                    self.restart_deferred.store(false, Ordering::SeqCst);
+                }
+            }
+        });
+        if ready.is_ok() {
+            // Current-config readers wait for the accepted value. Dispatch
+            // COEX with the short readiness locks released.
+            match current {
+                Some(mut current) => self.coex.commit_config(&mut current, current_config),
+                None => self.coex.config_unavailable(),
+            }
+            // Keep the pre-start endpoint claim continuously through readiness.
+            self.activate_tailnet_context(my_gen, tailnet_bindings);
+            if let Some((ready_at_ms, (prepared, confirmed))) =
+                new_status.start_time.zip(facts.mesh_route)
+            {
+                self.publish_mesh_route_run(prepared, ready_at_ms, confirmed);
+            }
+        } else {
+            drop(current);
+            // Reject new control calls even if native cleanup cannot settle.
+            // Full baseline retirement still requires the original Stop ACK.
+            self.invalidate_runtime_api_epoch(my_gen);
+        }
+        Some(ready)
+    }
+
+    /// 核就绪后的常驻后台任务，全部按世代退场。
+    #[allow(clippy::too_many_arguments, reason = "one readiness handoff")]
+    pub(super) fn spawn_ready_tasks(
+        self: &Arc<Self>,
+        my_gen: u64,
+        api_port: u16,
+        user_config: &UserConfig,
+        singbox_config: &SingBoxConfig,
+        deps: &GenerateConfigDeps,
+        direct_run_identity: Option<super::process_supervision::RunIdentity>,
+        log_pipe_handoff: Option<CoreLogHandoff>,
+    ) {
+        // selector 缓存可能覆盖本次配置，故就绪后后台校正；解锁和出口 IP 探测等校正结束。
+        self.spawn_reassert_selector_selection(user_config.clone(), my_gen);
+        // 核就绪 → 挂后台崩溃监测（**唯一**接线点：只在真正 running 后起，让位/失败腿不挂）。
+        // 监测「核意外退出」并触发崩溃自愈；直起腿由 Child 绑定的 run 身份区分物理核，
+        // helper 腿仍走既有请求世代与进程身份观察（见 `spawn_crash_monitor`）。
+        self.spawn_crash_monitor(my_gen, direct_run_identity);
+        // 核就绪 → 挂核日志 relay（`SubscribeLog`，同世代范式）。**无条件挂**：这是 TUN/helper 腿上
+        // 日志页唯一的核日志来源，也是「改级别立刻生效、不必重启核」的承载（见方法文档）。
+        // `log_pipe_handoff` 区分直起（有 stderr 管道，需交接 + 丢首帧历史）与 helper 起（无管道，收历史）。
+        self.spawn_core_log_relay(my_gen, api_port, log_pipe_handoff);
+        self.spawn_native_auto_relay(my_gen, api_port);
+        self.spawn_rule_resource_observer(my_gen);
+        // C3：核就绪 → 挂自动换节点心跳（同世代范式）。**无条件挂**，开关在循环内每 tick 读 `autoSwitchNode`
+        // 动态判（对齐 上游 运行期 enable/disable）。与崩溃监测解耦：崩溃原地重启同节点，本腿只对「核活着
+        // 但代理链不通」换节点。世代守卫退场同 relay。
+        //
+        // 单态核的停摆判据在此求值；Android 双态核另传无出口 TS id，让心跳从已提交 R
+        // 动态判断当前 mode 对应的出口。不能读磁盘 D（保存未 Apply 时与运行核不同）。
+        self.spawn_auto_switch_heartbeat(
+            my_gen,
+            deps.probe_proxy_port,
+            deps.loopback_auth.clone(),
+            crate::runtime::auto_switch::auto_switch_blocked_for_generation(user_config),
+            singbox_config
+                .experimental
+                .as_ref()
+                .and_then(|experimental| experimental.clash_api.as_ref())
+                .and_then(|_| {
+                    polaris_config_engine::builder::mesh_mode::mode_candidates(user_config)
+                        .map(|(_, mesh_id)| mesh_id)
+                }),
+        );
+        // A3：核就绪 → 挂 Tailscale STATUS relay（同世代范式）。tag→id 从**核实际启动的这份配置**构建
+        // （核发的 endpointTag 恒是它启动时的 tag）。仅当配置含 tailscale 节点时才起（无 TS 节点 = 无端点帧，
+        // 白建订阅纯浪费）。停核/接管由世代守卫退场 + `stop_inner`/崩溃腿清缓存。
+        let has_tailscale = user_config.servers.iter().any(|server| {
+            server.protocol
+                == polaris_config_engine::user_config::server_config::Protocol::Tailscale
+        });
+        let has_openconnect = user_config.servers.iter().any(|server| {
+            server.protocol
+                == polaris_config_engine::user_config::server_config::Protocol::Openconnect
+        });
+        let has_openvpn = user_config.servers.iter().any(|server| {
+            server.protocol
+                == polaris_config_engine::user_config::server_config::Protocol::OpenvpnClient
+        });
+        // 三种 endpoint STATUS 共用一次逆映射构建。命令提交时仍会经
+        // `management_target_for(serverId)` 重新解出本会话 endpoint tag。
+        let endpoint_tag_to_id = (has_tailscale || has_openconnect || has_openvpn)
+            .then(|| Arc::new(Self::endpoint_tag_to_id(user_config)));
+        if has_tailscale {
+            self.spawn_tailscale_status_relay(
+                my_gen,
+                api_port,
+                Arc::new(
+                    self.tailnet_context()
+                        .map(|context| context.tag_to_id())
+                        .unwrap_or_default(),
+                ),
+            );
+        }
+        // rc.2 原生端点状态：只为实际存在的协议挂对应流。tag 逆映射与 Tailscale 共用同一份运行配置
+        // 真值；命令提交时仍会经 `management_target_for(serverId)` 重新解出本会话 endpoint tag。
+        if has_openconnect {
+            self.spawn_openconnect_status_relay(
+                my_gen,
+                api_port,
+                Arc::clone(endpoint_tag_to_id.as_ref().expect("endpoint map exists")),
+            );
+        }
+        if has_openvpn {
+            self.spawn_openvpn_status_relay(
+                my_gen,
+                api_port,
+                endpoint_tag_to_id.expect("endpoint map exists"),
+            );
+        }
+    }
+
+    /// 落盘的生成输入不含回调，读回后补上 [`Self::generate_deps`] 用的那几个。
+    #[cfg(any(target_os = "android", target_os = "ios", test))]
+    pub(super) fn restore_generate_callbacks(deps: &mut GenerateConfigDeps) {
+        deps.is_valid_srs_fn = is_valid_srs_file;
+        deps.log = config_log;
+        deps.on_degraded = config_on_degraded;
     }
 
     /// Fail the same startup generation without erasing retryable controller debt.

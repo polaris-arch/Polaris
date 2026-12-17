@@ -681,6 +681,88 @@ impl ProxyRuntime {
         Ok(())
     }
 
+    /// 认领世代并把系统起的核记到本运行时名下，之后的停核凭这份归属走同一条路。
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn claim_android_system_core(
+        &self,
+        generation: u64,
+        target: &super::android_bridge::AndroidExactTarget,
+    ) -> Option<u64> {
+        let mut crash = self.crash_lock();
+        let mut custody = self.android_main_token.lock().ok()?;
+        if custody.is_some() {
+            return None;
+        }
+        let my_gen = self.claim_generation(
+            Some(generation),
+            polaris_core_supervisor::LifecycleKind::Start,
+        )?;
+        crash.reset_user_aborted();
+        let birth = Self::book_android_global_start_locked(&mut custody, None).ok()?;
+        drop(custody);
+        self.confirm_android_global_start(&birth, target.clone())
+            .ok()?;
+        #[cfg(target_os = "android")]
+        super::android_bridge::confirm_system_start(target);
+        Some(my_gen)
+    }
+
+    /// 接管没有完成：核仍归系统，不留归属。
+    #[cfg(target_os = "android")]
+    pub(super) fn release_unadopted_android_core(
+        &self,
+        target: &super::android_bridge::AndroidExactTarget,
+    ) {
+        if self.core_running() {
+            return;
+        }
+        super::android_bridge::abandon_system_start(target);
+        if let Ok(mut custody) = self.android_main_token.lock() {
+            if custody.as_ref().is_some_and(|attempt| {
+                attempt.exact_target.as_ref() == Some(target) && attempt.stop_inflight.is_none()
+            }) {
+                *custody = None;
+            }
+        }
+    }
+
+    /// App 的核被磁贴或小组件停掉后，系统又起了新核：先收掉旧会话的本地状态，新核照常接管。
+    #[cfg(target_os = "android")]
+    pub(crate) async fn retire_replaced_android_core(self: &Arc<Self>) {
+        let generation = self.gate.generation();
+        if self.core_running()
+            || self.core_lifecycle_busy()
+            || !self.status.read().is_ok_and(|status| status.running)
+            || !self.android_core_replaced_by_system().await
+        {
+            return;
+        }
+        log::info!("Android 主核已由系统侧重新拉起，收掉旧会话（世代 {generation}）");
+        if let Err(error) = self
+            .stop_inner(super::lifecycle::StopClaim::Request(Some(generation)))
+            .await
+        {
+            log::warn!("Android 旧会话收尾失败：{error}");
+        }
+    }
+
+    /// 本运行时那一轮已确认退出，而系统起的另一个核正在跑。
+    #[cfg(target_os = "android")]
+    async fn android_core_replaced_by_system(&self) -> bool {
+        let target = self.android_main_token.lock().ok().and_then(|custody| {
+            custody
+                .as_ref()
+                .and_then(|attempt| attempt.exact_target.clone())
+        });
+        let Some(target) = target else {
+            return false;
+        };
+        super::android_bridge::main_core_exact_status(&target)
+            .await
+            .is_ok_and(|receipt| receipt.confirms_closed())
+            && super::android_bridge::system_started_core_running().await
+    }
+
     /// Only the typed Kotlin pre-dispatch rejection proves no native owner was
     /// created. Release this exact request's booking so its next allocation can
     /// retry; all unknown/late failures retain custody for safety.
@@ -798,7 +880,16 @@ impl ProxyRuntime {
             // Android-custody→registry critical section under the TS gate.
             super::android_bridge::main_start_dispatch_available().map_err(|(msg, _)| msg)?;
             let booking = self.begin_android_stop_booking(true)?;
-            let result = super::android_bridge::stop_core_with_birth(booking.birth()).await;
+            // A global Stop would take down the system core that replaced this run.
+            #[cfg(target_os = "android")]
+            let replaced = self.android_core_replaced_by_system().await;
+            #[cfg(not(target_os = "android"))]
+            let replaced = false;
+            let result = if replaced {
+                Ok(())
+            } else {
+                super::android_bridge::stop_core_with_birth(booking.birth()).await
+            };
             #[cfg(target_os = "android")]
             let result = match result {
                 Ok(()) => tokio::time::timeout(Duration::from_secs(5), async {
@@ -884,16 +975,14 @@ impl ProxyRuntime {
             let hot = !runtime_digests.is_empty();
             let target = match &owner.stop_target {
                 Some(target) => Some((**target).clone()),
-                None => match &owner.origin {
-                    super::IosMainOrigin::Observed(observed) => {
+                None => match (&owner.ready, &owner.origin) {
+                    (Some(ready), _) => {
+                        Some(tauri_plugin_polaris_ios::prepare_ready_stop(ready).await?)
+                    }
+                    (None, super::IosMainOrigin::Observed(observed)) => {
                         Some(tauri_plugin_polaris_ios::prepare_observed_stop(observed).await?)
                     }
-                    super::IosMainOrigin::LocalStart(_) => match &owner.ready {
-                        Some(ready) => {
-                            Some(tauri_plugin_polaris_ios::prepare_ready_stop(ready).await?)
-                        }
-                        None => None,
-                    },
+                    (None, super::IosMainOrigin::LocalStart(_)) => None,
                 },
             };
             owner.stop_target = target.map(|target| {
