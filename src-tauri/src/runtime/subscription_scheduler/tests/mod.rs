@@ -337,7 +337,10 @@ fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_
     let scheduler = SubscriptionScheduler::new();
     let now = rfc3339_to_epoch_ms("2024-01-01T12:00:00Z").unwrap();
     let periodic = Round::Scheduled(Periodic);
-    assert!(lock_inner(&scheduler.inner).begin_round(periodic));
+    assert_eq!(
+        lock_inner(&scheduler.inner).begin_round(periodic),
+        Some(periodic)
+    );
     let mut config = base_cfg(json!([
         {"id":"proxied", "autoUpdate":true, "updateViaProxy":true},
         {"id":"direct", "autoUpdate":true, "updateViaProxy":false, "lastUpdated":"2024-01-01T00:00:00Z"},
@@ -350,8 +353,8 @@ fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_
     {
         let mut inner = lock_inner(&scheduler.inner);
         // A ready event can precede selection setting pending_proxy_catchup.
-        assert!(!inner.request_proxy_ready());
-        assert!(!inner.request_proxy_ready());
+        assert_eq!(inner.begin_round(Round::ProxyReady), None);
+        assert_eq!(inner.begin_round(Round::ProxyReady), None);
         let blocked = select_due(&config, now - 1, &inner.backoff, false, Scheduled(Periodic));
         assert!(inner.record_selection(blocked, periodic).is_empty());
     }
@@ -367,8 +370,8 @@ fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_
     {
         let mut inner = lock_inner(&scheduler.inner);
         // A real tick can also arrive while the scoped ready pass already owns the runner.
-        assert!(!inner.begin_round(periodic));
-        assert!(!inner.begin_round(periodic));
+        assert_eq!(inner.begin_round(periodic), None);
+        assert_eq!(inner.begin_round(periodic), None);
         let catchup = select_due(
             &config,
             now,
@@ -380,6 +383,7 @@ fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_
             inner.record_selection(catchup, Round::ProxyReady),
             ["proxied"]
         );
+        inner.pending_proxy_catchup.remove("proxied");
         config["subscriptions"][0]["lastUpdated"] = json!("2024-01-01T12:00:00Z");
     }
     assert_eq!(guard.next_round(), Some(periodic));
@@ -400,12 +404,15 @@ fn ready_event_during_active_round_is_coalesced_and_drained_without_overlapping_
 fn ready_event_after_release_starts_catchup_only_when_pending() {
     let scheduler = SubscriptionScheduler::new();
     let mut inner = lock_inner(&scheduler.inner);
-    assert!(!inner.request_proxy_ready());
+    assert_eq!(inner.begin_round(Round::ProxyReady), None);
     inner
         .pending_proxy_catchup
         .insert("proxied".into(), Periodic);
-    assert!(inner.request_proxy_ready());
-    assert!(inner.proxy_ready_requested);
+    assert_eq!(
+        inner.begin_round(Round::ProxyReady),
+        Some(Round::ProxyReady)
+    );
+    assert!(!inner.proxy_ready_requested);
 }
 
 #[test]
@@ -483,7 +490,7 @@ fn periodic_selection_cannot_erase_a_queued_catchup_including_manual_only_interv
                 inner.record_selection(startup, Round::Scheduled(Startup));
                 inner.is_running = true;
                 if ready_before_selection {
-                    assert!(!inner.request_proxy_ready());
+                    assert_eq!(inner.begin_round(Round::ProxyReady), None);
                 }
                 // The timer takes the gate while the proxy becomes ready. A periodic
                 // selection has no due work under either 12h or manual-only interval.
@@ -492,7 +499,7 @@ fn periodic_selection_cannot_erase_a_queued_catchup_including_manual_only_interv
                 inner.record_selection(periodic, Round::Scheduled(Periodic));
                 assert_eq!(inner.pending_proxy_catchup.get("proxied"), Some(&Startup));
                 if !ready_before_selection {
-                    assert!(!inner.request_proxy_ready());
+                    assert_eq!(inner.begin_round(Round::ProxyReady), None);
                 }
             }
             let mut guard = RunningGuard {
@@ -519,6 +526,7 @@ fn periodic_selection_cannot_erase_a_queued_catchup_including_manual_only_interv
                 );
                 assert_eq!(catchup.due_ids, ["proxied"]);
                 inner.record_selection(catchup, Round::ProxyReady);
+                inner.pending_proxy_catchup.remove("proxied");
                 assert!(inner.pending_proxy_catchup.is_empty());
             }
             assert_eq!(guard.next_round(), None);
@@ -541,8 +549,9 @@ fn idle_ready_event_still_sees_pending_intent_after_an_empty_periodic_pass() {
     let periodic = select_due(&config, now, &inner.backoff, true, Scheduled(Periodic));
     assert_eq!(periodic, DueSelection::default());
     inner.record_selection(periodic, Round::Scheduled(Periodic));
+    inner.queue_round(Round::ProxyReady);
     assert!(
-        inner.request_proxy_ready(),
+        inner.proxy_ready_requested,
         "idle ready must schedule the still-owed catch-up"
     );
     let periodic = select_due(
@@ -556,10 +565,84 @@ fn idle_ready_event_still_sees_pending_intent_after_an_empty_periodic_pass() {
         inner.record_selection(periodic, Round::Scheduled(Periodic)),
         ["proxied"]
     );
+    inner.pending_proxy_catchup.remove("proxied");
     assert!(
-        !inner.take_proxy_ready(),
+        inner.take_next_round().is_none(),
         "a normal pass already selected the owed subscription"
     );
+}
+
+#[test]
+fn offline_round_preserves_startup_and_releases_the_runner_until_the_next_trigger() {
+    let scheduler = SubscriptionScheduler::new();
+    let startup = Round::Scheduled(Startup);
+    for request in [startup, Round::Scheduled(Periodic)] {
+        assert_eq!(
+            lock_inner(&scheduler.inner).begin_round(request),
+            Some(startup)
+        );
+        let mut guard = RunningGuard {
+            inner: Arc::clone(&scheduler.inner),
+            armed: true,
+        };
+        assert!(guard.defer_if_offline(startup, || true));
+        assert!(!lock_inner(&scheduler.inner).is_running);
+    }
+
+    let mut inner = lock_inner(&scheduler.inner);
+    assert_eq!(inner.begin_round(Round::ProxyReady), Some(startup));
+    let mut config = base_cfg(json!([
+        {"id":"proxied", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"direct", "autoUpdate":true, "updateViaProxy":false}
+    ]));
+    config["subscriptionUpdateIntervalHours"] = json!(0);
+    assert_eq!(
+        select_due(&config, NOW, &inner.backoff, true, Scheduled(Startup)).due_ids,
+        ["proxied", "direct"]
+    );
+}
+
+#[test]
+fn interrupted_catchup_preserves_unattempted_subscriptions() {
+    let scheduler = SubscriptionScheduler::new();
+    let config = base_cfg(json!([
+        {"id":"first", "autoUpdate":true, "updateViaProxy":true},
+        {"id":"second", "autoUpdate":true, "updateViaProxy":true}
+    ]));
+    let catchup = Round::ProxyReady;
+    {
+        let mut inner = lock_inner(&scheduler.inner);
+        let selection = select_due(&config, NOW, &inner.backoff, false, Scheduled(Startup));
+        inner.record_selection(selection, Round::Scheduled(Startup));
+        assert_eq!(inner.begin_round(catchup), Some(catchup));
+        let selection = select_due(
+            &config,
+            NOW,
+            &inner.backoff,
+            true,
+            ProxyReady(&inner.pending_proxy_catchup),
+        );
+        assert_eq!(
+            inner.record_selection(selection, catchup),
+            ["first", "second"]
+        );
+        inner.pending_proxy_catchup.remove("first");
+    }
+    let mut guard = RunningGuard {
+        inner: Arc::clone(&scheduler.inner),
+        armed: true,
+    };
+    assert!(guard.defer_if_offline(catchup, || true));
+    let mut inner = lock_inner(&scheduler.inner);
+    assert_eq!(inner.begin_round(catchup), Some(catchup));
+    let selection = select_due(
+        &config,
+        NOW,
+        &inner.backoff,
+        true,
+        ProxyReady(&inner.pending_proxy_catchup),
+    );
+    assert_eq!(selection.due_ids, ["second"]);
 }
 
 #[test]
@@ -568,7 +651,7 @@ fn overlapping_ready_event_without_blocked_subscriptions_does_not_start_catchup(
     {
         let mut inner = lock_inner(&scheduler.inner);
         inner.is_running = true;
-        assert!(!inner.request_proxy_ready());
+        assert_eq!(inner.begin_round(Round::ProxyReady), None);
         let config = base_cfg(json!([{
             "id":"recent-direct", "autoUpdate":true, "updateViaProxy":false,
             "lastUpdated":"2024-01-01T11:00:00Z"

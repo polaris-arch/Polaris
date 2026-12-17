@@ -33,7 +33,8 @@ use crate::commands::speedtest::{
     RoundReport, ScheduledRound, SpeedTestOrigin,
 };
 use crate::events::channel::{
-    EVENT_CONFIG_CHANGED, EVENT_PROXY_STARTED, EVENT_SPEED_TEST_SCHEDULE,
+    EVENT_CONFIG_CHANGED, EVENT_NETWORK_AVAILABILITY_CHANGED, EVENT_PROXY_STARTED,
+    EVENT_SPEED_TEST_SCHEDULE,
 };
 use crate::runtime::measurement_ledger::{
     self, EvictContext, LedgerEntry, MeasurementLedger, ReadContext,
@@ -483,7 +484,7 @@ enum AbortCause {
     Background,
     Frozen,
     Budget,
-    /// 核换代、核停止或计划被关：不记账，状态随后整体重置。
+    /// 丢弃本轮收尾：主核、调度计划或可用网络已失效。
     Reset,
 }
 
@@ -538,6 +539,7 @@ pub(crate) struct TickInput<'a> {
     pub(crate) generation: Option<u64>,
     pub(crate) plan: &'a BTreeMap<String, SubPlan>,
     pub(crate) network_epoch: Option<u64>,
+    pub(crate) network_offline: bool,
     /// 这一拍刚拉到的设备状况；没拉则沿用上一次的。
     pub(crate) conditions: Option<DeviceConditions>,
     pub(crate) policy: MeteredPolicy,
@@ -978,12 +980,14 @@ impl Planner {
             }
         }
         self.network_epoch = input.network_epoch;
-        if self.network_changed_at.is_some_and(|at| {
-            now.mono.saturating_sub(at) >= NET_SETTLE_MS
-                && self
-                    .last_network_retest
-                    .is_none_or(|last| now.mono.saturating_sub(last) >= NET_RETEST_MIN_GAP_MS)
-        }) {
+        if !input.network_offline
+            && self.network_changed_at.is_some_and(|at| {
+                now.mono.saturating_sub(at) >= NET_SETTLE_MS
+                    && self
+                        .last_network_retest
+                        .is_none_or(|last| now.mono.saturating_sub(last) >= NET_RETEST_MIN_GAP_MS)
+            })
+        {
             self.network_changed_at = None;
             self.last_network_retest = Some(now.mono);
             self.due_now(now);
@@ -1032,6 +1036,12 @@ impl Planner {
             input.ledger.forgive_failures();
         }
 
+        if input.network_offline {
+            // Keep the due time and retry budget. Results crossing the network epoch are
+            // already discarded by the probe runner.
+            out.abort |= self.abort(AbortCause::Reset);
+        }
+
         // 一轮超出时间预算即取消，没测到的节点轮转到下一轮最前。
         if self
             .round
@@ -1058,7 +1068,7 @@ impl Planner {
             power_save: self.conditions.power_save,
             metered: self.conditions.metered,
             policy: input.policy,
-            due: !due.is_empty(),
+            due: !input.network_offline && !due.is_empty(),
         });
         match self.verdict {
             Verdict::Start => {
@@ -1720,7 +1730,7 @@ impl MeasurementScheduler {
         }
     }
 
-    /// 启动拍循环，并订上会让计划立即变化的两个事件。幂等。
+    /// 启动拍循环，订阅配置、代理启动及网络可用性事件。幂等。
     pub fn start(self: &Arc<Self>, app: AppHandle) {
         if self.started.swap(true, Ordering::SeqCst) {
             return;
@@ -1732,6 +1742,10 @@ impl MeasurementScheduler {
                 this.wake.notify_one();
             });
         }
+        let this = Arc::clone(self);
+        app.listen_any(EVENT_NETWORK_AVAILABILITY_CHANGED, move |_| {
+            this.wake.notify_one();
+        });
         let this = Arc::clone(self);
         tauri::async_runtime::spawn(async move { this.run(app).await });
     }
@@ -1833,6 +1847,7 @@ impl MeasurementScheduler {
                     generation,
                     plan,
                     network_epoch,
+                    network_offline: app.state::<AppRuntime>().proxy().network_offline(),
                     conditions: conditions.as_ref().map(|readings| readings.conditions),
                     policy: MeteredPolicy::parse(
                         config.get("speedTestMeteredPolicy").and_then(Value::as_str),

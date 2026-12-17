@@ -36,10 +36,46 @@ fn input(now: Now, generation: Option<u64>, plan: &BTreeMap<String, SubPlan>) ->
         generation,
         plan,
         network_epoch: None,
+        network_offline: false,
         conditions: None,
         policy: MeteredPolicy::Reduced,
         ledger: &NO_LEDGER,
     }
+}
+
+#[test]
+fn offline_tick_cancels_active_round_and_preserves_due_work_until_recovery() {
+    let plan = plan(&[("s1", 30, &["a"])]);
+    let mut planner = Planner::new(Platform::Linux, at(0));
+    let tick = |mono, network_epoch, network_offline| TickInput {
+        network_epoch: Some(network_epoch),
+        network_offline,
+        ..input(at(mono), Some(1), &plan)
+    };
+    assert!(planner.tick(&tick(0, 1, false)).start.is_none());
+    assert!(planner
+        .tick(&tick(FIRST_ROUND_DELAY_MS, 1, false))
+        .start
+        .is_some());
+    let next_due = planner.subs["s1"].next_due;
+
+    let lost = FIRST_ROUND_DELAY_MS + TICK_ACTIVE_MS;
+    let offline = planner.tick(&tick(lost, 2, true));
+    assert!(offline.abort && offline.start.is_none());
+    planner.on_round_end(at(lost), &completed(&[("a", false)]));
+    assert!(planner.subs["s1"].last_round.is_none());
+    assert_eq!(planner.subs["s1"].next_due, next_due);
+
+    for elapsed in [TICK_ACTIVE_MS, NET_SETTLE_MS] {
+        let tick = planner.tick(&tick(lost + elapsed, 2, true));
+        assert!(tick.start.is_none());
+        assert_eq!(planner.subs["s1"].next_due, next_due);
+    }
+    assert_eq!(planner.last_network_retest, None);
+    assert!(planner
+        .tick(&tick(lost + NET_SETTLE_MS + 1, 3, false))
+        .start
+        .is_some());
 }
 
 /// 一轮以完成收尾的回执。
@@ -2363,6 +2399,7 @@ fn production_tick_synchronizes_reduced_factor_before_receipts_are_recorded() {
             generation: Some(1),
             plan: &plan,
             network_epoch: None,
+            network_offline: false,
             conditions: Some(DeviceConditions {
                 metered,
                 power_save: false,

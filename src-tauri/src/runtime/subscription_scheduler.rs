@@ -25,7 +25,9 @@ use tauri::{AppHandle, Listener, Manager};
 use crate::commands::subscription::{
     copy_subscription_error_metadata, perform_subscription_update, resolve_subscription_via_proxy,
 };
-use crate::events::channel::{EVENT_PROXY_STARTED, EVENT_SUBSCRIPTION_AUTOUPDATE};
+use crate::events::channel::{
+    EVENT_NETWORK_AVAILABILITY_CHANGED, EVENT_PROXY_STARTED, EVENT_SUBSCRIPTION_AUTOUPDATE,
+};
 use crate::runtime::AppRuntime;
 
 const TICK_MS: u64 = 30 * 60_000; // 30 分钟巡检
@@ -368,7 +370,11 @@ impl Inner {
             pending_proxy_catchup: pending,
         } = selection;
         match round {
-            Round::ProxyReady => self.pending_proxy_catchup = pending,
+            // Keep due work until it actually starts. A second loss of connectivity can
+            // defer the rest of a catch-up round after selection.
+            Round::ProxyReady => self
+                .pending_proxy_catchup
+                .retain(|id, _| pending.contains_key(id) || due_ids.contains(id)),
             Round::Scheduled(DuePolicy::Startup) => self.pending_proxy_catchup.extend(pending),
             Round::Scheduled(DuePolicy::Periodic) => {
                 // A periodic pass must preserve anything still owed from startup.
@@ -377,43 +383,41 @@ impl Inner {
                 }
             }
         }
-        for id in &due_ids {
-            self.pending_proxy_catchup.remove(id);
-        }
         due_ids
     }
 
-    fn begin_round(&mut self, round: Round) -> bool {
-        if self.is_running {
-            if let Round::Scheduled(policy) = round {
+    fn queue_round(&mut self, round: Round) {
+        match round {
+            Round::Scheduled(policy) => {
                 // A real startup pass already covers everything a simultaneous tick could select.
                 if policy == DuePolicy::Startup || self.scheduled_requested.is_none() {
                     self.scheduled_requested = Some(policy);
                 }
             }
-            return false;
+            Round::ProxyReady => self.proxy_ready_requested = true,
         }
-        if round == Round::ProxyReady && !self.take_proxy_ready() {
-            return false;
-        }
-        self.is_running = true;
-        true
     }
 
-    fn request_proxy_ready(&mut self) -> bool {
+    fn begin_round(&mut self, requested: Round) -> Option<Round> {
+        self.queue_round(requested);
         if self.is_running {
-            self.proxy_ready_requested = true;
-            return false;
+            return None;
         }
-        if self.pending_proxy_catchup.is_empty() {
-            return false;
-        }
-        self.proxy_ready_requested = true;
-        true
+        let round = self.take_next_round()?;
+        self.is_running = true;
+        Some(round)
     }
 
-    fn take_proxy_ready(&mut self) -> bool {
-        std::mem::take(&mut self.proxy_ready_requested) && !self.pending_proxy_catchup.is_empty()
+    fn take_next_round(&mut self) -> Option<Round> {
+        self.scheduled_requested
+            .take()
+            .map(Round::Scheduled)
+            .or_else(|| {
+                // A wake can precede the selection that establishes pending work.
+                (std::mem::take(&mut self.proxy_ready_requested)
+                    && !self.pending_proxy_catchup.is_empty())
+                .then_some(Round::ProxyReady)
+            })
     }
 }
 
@@ -442,7 +446,7 @@ impl SubscriptionScheduler {
         }
     }
 
-    /// 启动：装 8s 启动补更 + 30min 周期巡检 + `event:proxyStarted` 补更监听。幂等（重复调用 no-op）。
+    /// 启动补更、周期巡检、代理启动或网络恢复后的补更。幂等（重复调用 no-op）。
     pub fn start(self: &Arc<Self>, app: AppHandle) {
         {
             let mut inner = lock_inner(&self.inner);
@@ -474,32 +478,29 @@ impl SubscriptionScheduler {
             }
         });
 
-        // 代理就绪 → 补跑挂起（经代理但代理未起而跳过的订阅）。
-        let this = self.clone();
-        let app_evt = app.clone();
-        app.listen(EVENT_PROXY_STARTED, move |_| {
-            let this = this.clone();
-            let app = app_evt.clone();
-            tauri::async_runtime::spawn(async move {
-                this.on_proxy_started(&app).await;
+        // 代理就绪或网络恢复后，补跑此前延期的工作。
+        for event in [EVENT_PROXY_STARTED, EVENT_NETWORK_AVAILABILITY_CHANGED] {
+            let this = self.clone();
+            let app_evt = app.clone();
+            app.listen_any(event, move |signal| {
+                if event == EVENT_NETWORK_AVAILABILITY_CHANGED && signal.payload() != "true" {
+                    return;
+                }
+                let this = this.clone();
+                let app = app_evt.clone();
+                tauri::async_runtime::spawn(async move {
+                    this.run_due_updates(&app, Round::ProxyReady).await;
+                });
             });
-        });
-    }
-
-    /// Coalesce readiness under the same lock as completion. An active round drains it.
-    async fn on_proxy_started(self: &Arc<Self>, app: &AppHandle) {
-        if !lock_inner(&self.inner).request_proxy_ready() {
-            return;
         }
-        self.run_due_updates(app, Round::ProxyReady).await;
     }
 
     /// 一轮到期更新：防重入 → 选到期 → 逐个调共用核心 → 记退避。
-    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, mut round: Round) {
+    async fn run_due_updates(self: &Arc<Self>, app: &AppHandle, requested: Round) {
         // 防重入闸。
-        if !lock_inner(&self.inner).begin_round(round) {
+        let Some(mut round) = lock_inner(&self.inner).begin_round(requested) else {
             return;
-        }
+        };
         // 无论中途 return/panic 都要清 is_running（用 guard）。
         let mut guard = RunningGuard {
             inner: self.inner.clone(),
@@ -507,6 +508,9 @@ impl SubscriptionScheduler {
         };
         loop {
             let state = app.state::<AppRuntime>();
+            if guard.defer_if_offline(round, || state.proxy().network_offline()) {
+                return;
+            }
             // 起核及 selector 校正结束后，再用稳定的出口发起订阅补更。
             log::debug!(
                 "[订阅自动更新] 进入代理网络稳定门：pending={} round={round:?}",
@@ -563,6 +567,10 @@ impl SubscriptionScheduler {
 
             // 逐个更新（不持调度器锁跨 await）。
             for id in due_ids {
+                if guard.defer_if_offline(round, || state.proxy().network_offline()) {
+                    return;
+                }
+                lock_inner(&self.inner).pending_proxy_catchup.remove(&id);
                 let result = perform_subscription_update(app, state.inner(), &id, false).await;
                 let Some(ok) = refresh_completion_status(&result) else {
                     continue; // no stale toast, no failure backoff for the replacement URL
@@ -604,16 +612,22 @@ struct RunningGuard {
 }
 
 impl RunningGuard {
+    fn defer_if_offline(&mut self, round: Round, network_offline: impl FnOnce() -> bool) -> bool {
+        let mut inner = lock_inner(&self.inner);
+        if !network_offline() {
+            return false;
+        }
+        // Observe and release under the admission lock: a concurrent recovery will either
+        // be visible above or find the requeued round after we release the runner.
+        inner.queue_round(round);
+        inner.is_running = false;
+        self.armed = false;
+        true
+    }
+
     fn next_round(&mut self) -> Option<Round> {
         let mut inner = lock_inner(&self.inner);
-        let next = inner
-            .scheduled_requested
-            .take()
-            .map(Round::Scheduled)
-            .or_else(|| {
-                // Check for pending items after selection has had a chance to register them.
-                inner.take_proxy_ready().then_some(Round::ProxyReady)
-            });
+        let next = inner.take_next_round();
         if next.is_none() {
             // Releasing ownership and deciding there is no wake to drain are one atomic step.
             // Disarm Drop before another trigger can acquire the gate.
