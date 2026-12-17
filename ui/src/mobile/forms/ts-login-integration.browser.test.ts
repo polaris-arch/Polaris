@@ -22,7 +22,8 @@ import { MobileToaster } from '/src/mobile/MobileToaster';
 import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
 import { ConfirmPanel } from '/src/mobile/forms/ConfirmPanel';
 import { startMobileAppWiring } from '/src/mobile/app-wiring';
-import { i18nReady } from '/src/i18n';
+import i18n, { i18nReady } from '/src/i18n';
+import { resolveConfirmText } from '/src/domain/confirm-text';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
 import '/src/mobile/mobile.css';
@@ -242,7 +243,8 @@ test.stop = off;
 test.forms = () => useMobileFormStore.getState().stack.map(({instanceId,kind}) => ({instanceId,kind}));
 test.closeForms = () => useMobileFormStore.getState().closeAll();
 test.reopen = () => useMobileFormStore.getState().open({kind:'ts-login',serverId:'ts-1'});
-test.topConfirm = () => { const entry = (heldDesktop ? useDialogStore : useMobileFormStore).getState().stack.at(-1); return entry?.kind === 'confirm' ? entry.payload : null; };
+test.topConfirm = () => { const entry = (heldDesktop ? useDialogStore : useMobileFormStore).getState().stack.at(-1); return entry?.kind === 'confirm'
+  ? { ...entry.payload, title: resolveConfirmText(entry.payload.title, i18n.t), message: resolveConfirmText(entry.payload.message, i18n.t) } : null; };
 function Host() {
   const stack = useMobileFormStore(s => s.stack);
   if (mode?.includes('retained-prepare')) return <MobileFormHost />;
