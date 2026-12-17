@@ -45,6 +45,7 @@ targets:
       path: polaris_iOS/Info.plist
       properties:
         LSRequiresIPhoneOS: true
+        CADisableMinimumFrameDurationOnPhone: true # animations may use the display's full rate
         PolarisAppGroup: $(POLARIS_APP_GROUP)
         UILaunchStoryboardName: LaunchScreen
         UIApplicationSceneManifest:

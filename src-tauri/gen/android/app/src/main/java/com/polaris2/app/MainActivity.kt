@@ -530,6 +530,10 @@ class MainActivity : TauriActivity() {
     foldViewportScript = null
     webViewTarget = webView
     webView.addOnLayoutChangeListener(foldLayoutListener)
+    // Counts only while the page redraws, so a still page keeps the display's low rate.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+      webView.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+    }
     publishFoldViewport(webView)
     // The app has its own responsive layout and system-font-scale path. Disable only WebView page
     // gestures (pinch / double tap); do not intercept touch events, scrolling, or input focus.
