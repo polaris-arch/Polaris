@@ -183,7 +183,13 @@ async fn sealed_core_keeps_its_path_as_argv0() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let cmdline = std::fs::read(format!("/proc/{}/cmdline", child.id().unwrap())).unwrap();
+    // spawn() can return while the kernel is still setting up the new image, when cmdline is empty.
+    let path = format!("/proc/{}/cmdline", child.id().unwrap());
+    let mut cmdline = std::fs::read(&path).unwrap();
+    while cmdline.is_empty() {
+        tokio::task::yield_now().await;
+        cmdline = std::fs::read(&path).unwrap();
+    }
     assert_eq!(
         cmdline.split(|byte| *byte == 0).next().unwrap(),
         payload.diagnostic_path().as_os_str().as_encoded_bytes()
