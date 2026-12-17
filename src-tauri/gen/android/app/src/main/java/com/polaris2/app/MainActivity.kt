@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Color
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -14,6 +16,7 @@ import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebView
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -162,6 +165,10 @@ private const val QUICK_CONNECT_EVENT = "polaris-quick-connect"
 
 private const val TAG = "PolarisMainActivity"
 
+/** androidx `enableEdgeToEdge` 的缺省导航栏遮罩，只在 Android 9 及以下画出来。 */
+private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
 /**
  * 读 `<html data-theme>` 并上报的探针。**是常量**（不含任何运行期值），故文档起始脚本只注册一次
  * 就够 —— 与安全区/字号那两条"每次变化都要重注册"的形态不同，理由在类头注。
@@ -278,15 +285,13 @@ private const val THEME_PROBE_JS =
  *
  * 反面做法是在 Kotlin 里照 `resolveTheme` 再写一遍（读 config.uiTheme + 夜间位）。那会立刻多出
  * 一条要同步的规则，而两份判断分叉时**没有任何门看得见** —— 表现只是"某些组合下状态栏不对"。
- * 故本文件里 `uiMode` 这个词只出现在注释里，一行代码都不读它（门为此正面对拍）。
+ * 故系统夜间位只在页面还没上报过主题时用一次（`onCreate`）。
  *
  * ## 冷启动那一格由谁负责
  *
- * `onCreate` 里的无参 `enableEdgeToEdge()` **保留不动**，它管的是"WebView 还没画出任何东西"的
- * 那几十毫秒：此刻屏幕上是窗口背景，而窗口主题是 `Theme.MaterialComponents.DayNight.NoActionBar`
- * —— 它本来就跟随系统夜间模式 ⇒ 那一格按夜间位取明暗恰恰是**对的**。它同时还提供 scrim 与
- * `navigationBarContrastEnforced` 的缺省，改成显式 `SystemBarStyle` 就得把 androidx 的私有
- * scrim 常量抄进来，为一个不需要改的量引入一份会漂移的副本。
+ * `onCreate` 里的 `enableEdgeToEdge()` 管"WebView 还没画出任何东西"的那几十毫秒：此刻屏幕上是
+ * 窗口背景，而窗口主题是 `Theme.MaterialComponents.DayNight.NoActionBar` —— 它本来就跟随系统
+ * 夜间模式 ⇒ 那一格按夜间位取明暗恰恰是**对的**。
  *
  * 内容一上屏就换真值：文档起始脚本在**页面脚本执行之前**跑，那时 `data-theme` 要么已被种子写好
  * （立刻上报），要么随后一瞬被种子写上（`MutationObserver` 接住）—— 两种注入顺序都覆盖到，
@@ -386,7 +391,7 @@ class MainActivity : TauriActivity() {
 
   /**
    * 最近一次从 web 层收到的生效主题（`true` = 深）。`null` = **一次都还没收到过** ——
-   * 此时不去猜：`enableEdgeToEdge()` 按窗口背景那一档给的值仍然成立（见类头注「冷启动那一格」），
+   * 此时不去猜：`enableEdgeToEdge()` 按系统夜间位给的值仍然成立（见类头注「冷启动那一格」），
    * 拿一个编出来的值去覆盖它只会把对的一格改错。
    */
   private var polarisDark: Boolean? = null
@@ -396,10 +401,17 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     applyScreenOrientation(resources.configuration)
-    // 无参形态**是刻意的**：它管的是内容上屏之前那几十毫秒（那时屏幕上是 DayNight 的窗口背景，
-    // 按夜间位取明暗正确），并提供 scrim 与对比度的缺省。生效主题那一格由 `onThemeReport`
-    // 在文档起始脚本跑到时接管。理由见类头注「冷启动那一格由谁负责」。
-    enableEdgeToEdge()
+    // 页面上报主题之前按夜间位取明暗，理由见类头注「冷启动那一格由谁负责」。
+    // androidx 会在每次配置变化后重跑这里的明暗判断，且晚于 `onConfigurationChanged` ⇒
+    // 判断必须跟着页面主题走，否则转屏一次图标就按系统夜间位变回去。
+    val dark = { resources: Resources ->
+      polarisDark
+        ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+    }
+    enableEdgeToEdge(
+      SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, dark),
+      SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM, dark),
+    )
     super.onCreate(savedInstanceState)
     // 重建时系统会把同一个 Intent 再交一次，那不是用户又点了一下。
     quickConnectRequested = savedInstanceState == null && QuickControls.isConnectRequest(intent)

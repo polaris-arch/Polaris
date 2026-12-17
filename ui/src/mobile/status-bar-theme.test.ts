@@ -6,7 +6,7 @@
  * 实现：`src-tauri/gen/android/app/src/main/java/com/polaris2/app/MainActivity.kt`。
  *
  * ── 这道门要挡的是什么 ──────────────────────────────────────────────────────
- * 缺陷原形：`onCreate` 只有一句无参 `enableEdgeToEdge()`，其缺省按 `Configuration` 的夜间位
+ * 缺陷原形：`onCreate` 的 `enableEdgeToEdge()` 按 `Configuration` 的夜间位
  * 判明暗 ⇒ 系统浅色 + 应用深色时，深色状态栏图标压在深色页头上，整条状态栏读不出来。
  *
  * 修法是把真值改成根元素的 `data-theme`（前端 `resolveTheme` 与主进程 `theme_boot_script`
@@ -198,6 +198,14 @@ describe('② 生效动作：真的改系统栏外观', () => {
     expect(APPLY, '没设导航栏外观位 —— 底部导航铺的是 surface，手势条压在它上面').toContain(
       'isAppearanceLightNavigationBars',
     );
+  });
+});
+
+describe('② 之二：androidx 的重设也跟页面主题', () => {
+  it('`enableEdgeToEdge` 的明暗判断先取页面上报的主题（它在每次配置变化后都会重跑）', () => {
+    const body = bodyOf('onCreate');
+    expect(body, '明暗判断没先取 `polarisDark`').toMatch(/val dark = \{ resources: Resources ->\s*polarisDark\s*\?:/);
+    expect(body.match(/SystemBarStyle\.auto\([^)]*, dark\)/g), '状态栏与导航栏都要用这份判断').toHaveLength(2);
   });
 });
 
