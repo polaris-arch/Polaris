@@ -144,6 +144,7 @@
     "noResults": "No results",
     "refresh": "Refresh",
     "copy": "Copy",
+    "stop": "Stop",
     "all": "All",
     "confirm": "Confirm",
     "add": "Add",
@@ -2560,6 +2561,7 @@
       "mesh": "Mesh"
     },
     "testAll": "Test All",
+    "stopTest": "Stop Speed Test",
     "testGroup": "Test",
     "speedScope": {
       "label": "Speed test scope",
@@ -3092,7 +3094,6 @@
     "notApplicable": "Not applicable",
     "currentSpeedTest": "Test Current",
     "allSpeedTest": "Test All",
-    "allSpeedTestBusy": "Testing All",
     "hostTrafficTitle": "Top Hosts by Traffic",
     "hostTrafficCount": "Showing {{shown}} of {{total}}",
     "hostTrafficViewTop": "View Top {{count}}",

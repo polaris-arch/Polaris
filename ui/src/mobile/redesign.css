@@ -271,6 +271,9 @@
 .h-latency-value { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .h-latency-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 2px; margin-inline-start: auto; }
 .h-latency-action { min-height: 44px; padding: 0 5px; border: 0; background: transparent; color: hsl(var(--flow-hi)); font: inherit; cursor: pointer; }
+.m-stable-label { display: inline-grid; justify-items: center; }
+.m-stable-label > span { grid-area: 1 / 1; }
+.m-stable-label > span[aria-hidden] { visibility: hidden; }
 .h-latency-action:is(:disabled, [data-disabled-reason]) { color: hsl(var(--fg-dim)); cursor: default; }
 .h-latency-action[data-disabled-reason] { color: hsl(var(--fg-disabled)); filter:grayscale(1); }
 .h-latency-error { margin: 0 0 6px; color: hsl(var(--err)); font-size: .75rem; }

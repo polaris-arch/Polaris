@@ -90,7 +90,7 @@ function App(){
  const props={t,writeErrors:{},core:'running',connState:'connected',
   node:{kind:'node',name:'Selected fixture',protocolLabel:'VMess',flagSrc:null,latencyMs:24,latencyStale:false},
   onToggleConnect:noop,onNetworkCheck:noop,networkCheckBusy:false,networkCheckTip:'网络检测',
-  latencyCheck:{busyKind:null,error:null,feedback:null,blocked:null,blockedStatus:'mobileHome.notApplicable',allUnavailable:null,onRunCurrent:noop,onRunAll:noop},
+  latencyCheck:{busyKind:null,error:null,feedback:null,blocked:null,blockedStatus:'mobileHome.notApplicable',allUnavailable:null,onRunCurrent:noop,onRunAll:noop,stop:null},
   tsExitWarning:'none',onTsExitAction:noop,pickerOpen:open,onOpenPicker:()=>setOpen(true),onClosePicker:()=>setOpen(false),
   pickerQuery:query,onPickerQuery:setQuery,
   pickRows:servers.map(server=>({server,isCurrent:server.id==='sub-a',stagedOnly:false,latencyMs:server.id==='sub-a'?24:undefined,latencyStale:false,protocolLabel:server.protocol})),
@@ -109,16 +109,17 @@ createRoot(document.getElementById('root')).render(<App/>);
 `;
 const speedFeedbackEntry = `
 import { useHomeSpeedTest } from '/src/mobile/home/use-home-speed-test';
+import { receiveSpeedTestRun } from '/src/store/use-speed-test-run';
 import { api } from '/src/ipc';
 ${fullHomeEntry.replace(
   "const [query,setQuery]=useState('');const [open,setOpen]=useState(true);",
   "const [query,setQuery]=useState('');const [open,setOpen]=useState(false);const speed=useHomeSpeedTest({servers,diskServers:servers,selectedId:'sub-a',running:true,routing:'smart'});window.__speedFeedback.view=()=>speed;",
 ).replace(
-  "latencyCheck:{busyKind:null,error:null,feedback:null,blocked:null,blockedStatus:'mobileHome.notApplicable',allUnavailable:null,onRunCurrent:noop,onRunAll:noop}",
+  "latencyCheck:{busyKind:null,error:null,feedback:null,blocked:null,blockedStatus:'mobileHome.notApplicable',allUnavailable:null,onRunCurrent:noop,onRunAll:noop,stop:null}",
   'latencyCheck:speed',
 ).replace(
   'function App(){',
-  "const pending=[];const control=window.__speedFeedback={calls:0,resolve:receipt=>pending.shift()?.resolve(receipt),view:()=>null};api.server.speedTest=(ids)=>new Promise(resolve=>{control.calls++;pending.push({ids,resolve});});function App(){",
+  "const pending=[];const control=window.__speedFeedback={calls:0,stopped:[],run:receiveSpeedTestRun,resolve:receipt=>pending.shift()?.resolve(receipt),view:()=>null};api.server.speedTest=(ids)=>new Promise(resolve=>{control.calls++;pending.push({ids,resolve});});api.server.stopSpeedTest=async runId=>{control.stopped.push(runId);return true;};function App(){",
 )}
 `;
 const sentinelEntry = `
@@ -436,6 +437,28 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     expect(await page.evaluate(()=>(window as any).__pickerTest.store.getState().task.phase)).toBe('completed');
     await page.evaluate(()=>{(window as any).__pickerTest.store.getState().begin(['b'],'current');});
     await page.getByText('准备测速…',{exact:true}).waitFor();
+    await page.close();
+  },30_000);
+  it('a running Home batch turns the button into a stop action in place, and both ends restore it',async()=>{
+    const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(origin+'/__speed-feedback');
+    const all=page.getByRole('button',{name:'全部测速'}),stop=page.getByRole('button',{name:'停止测速'});await all.waitFor();
+    const before=await all.boundingBox();
+    const event=(payload:unknown)=>page.evaluate(value=>(window as any).__speedFeedback.run(value),payload);
+    await all.click();
+    await event({runId:'3',phase:'started'});
+    await stop.waitFor();
+    expect(await stop.innerText()).toContain('停止');
+    expect(await stop.boundingBox()).toEqual(before);
+    expect(before!.height).toBeGreaterThanOrEqual(44);
+    await stop.click();
+    await page.waitForFunction(()=>(window as any).__speedFeedback.stopped.length===1);
+    expect(await page.evaluate(()=>(window as any).__speedFeedback.stopped)).toEqual(['3']);
+    expect(await stop.isDisabled()).toBe(true);
+    await event({runId:'3',phase:'ended'});
+    await page.evaluate(()=>(window as any).__speedFeedback.resolve({runId:'3',results:{'sub-a':26},outcome:'interrupted',notInPool:[],tsNotReady:[]}));
+    await page.waitForFunction(()=>(document.querySelector('.h-latency-action[aria-label="全部测速"]') as HTMLButtonElement|null)?.disabled===false);
+    expect(await page.locator('.h-latency-error').count()).toBe(0);
+    expect(await all.boundingBox()).toEqual(before);
     await page.close();
   },30_000);
   it('a completed Home batch clears the previous note and renders no completion status',async()=>{

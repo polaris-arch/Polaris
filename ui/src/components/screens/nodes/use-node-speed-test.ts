@@ -10,6 +10,7 @@ import {
   speedTestBlockedMessage,
 } from '../shared/speedtest-feedback';
 import { speedTestableIds, type SpeedTestCaps } from '@/domain/endpoint-routes';
+import { useStopSpeedTest } from '@/store/use-speed-test-run';
 import { useLatencyStore, refreshMeasurementLedger } from '@/store/use-latency-store';
 import {
   speedTestIdsForSelection,
@@ -37,6 +38,7 @@ export function useNodeSpeedTest({
 }: UseNodeSpeedTestArgs) {
   const applyLatencyResults = useLatencyStore((s) => s.applyLatencyResults);
   const [testing, setTesting] = useState(false);
+  const stop = useStopSpeedTest();
 
   const speedTestError = useCallback(
     (err: unknown, ctx: string) => {
@@ -97,6 +99,6 @@ export function useNodeSpeedTest({
     [t],
   );
 
-  return { testing, testAll, testGroup, testSelected, testOne, blockedHint,
+  return { testing: testing || stop !== null, stop, testAll, testGroup, testSelected, testOne, blockedHint,
     canTestAll: allIds.length > 0, canTestGroup: groupIds.length > 0, canTestSelection: selectionIds.length > 0 };
 }

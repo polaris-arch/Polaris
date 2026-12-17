@@ -37,6 +37,7 @@ import { groupServersBySubscription, defaultOpenGroupIds, sortServersByName } fr
 import { isBlockSelection, isDirectSelection } from '@/domain/direct-selection';
 import { sortServersByLatency } from '@/domain/server-latency-sort';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
+import { useStopSpeedTest } from '@/store/use-speed-test-run';
 import { flagCodeForName } from '../nodes/NdFlag';
 import { FlagImg } from '@/components/FlagImg';
 import { latLevel, latDotClass } from '../shared/format';
@@ -100,6 +101,7 @@ function OpenNodeMenu({
   onManage,
 }: NodeMenuProps) {
   const { t } = useTranslation();
+  const stop = useStopSpeedTest();
   const [search, setSearch] = useState('');
   // 按延迟排序 = **持久化的展示偏好**，不是本地 UI 态：原型 :4475 明写 "single source of truth: every
   // latency-sort switch (toolbar + Home dropdown) reflects st.latencySort; persisted + tray-synced"。
@@ -340,11 +342,12 @@ function OpenNodeMenu({
         <button
           type="button"
           className="btn ghost sm"
-          disabled={testBusy}
+          disabled={stop ? stop.pending : testBusy}
           aria-busy={testBusy}
-          onClick={() => onTestAll(filteredGroups.flatMap((g) => g.servers.map((s) => s.id)))}
+          aria-label={stop ? t('nodes.stopTest') : undefined}
+          onClick={stop ? stop.run : () => onTestAll(filteredGroups.flatMap((g) => g.servers.map((s) => s.id)))}
         >
-          <span>{t('nodes.testAll')}</span>
+          <span>{t(stop ? 'common.stop' : 'nodes.testAll')}</span>
         </button>
         <button type="button" className="btn ghost sm" onClick={onManage}>
           <span>{t('home.manageNodesArrow')}</span>

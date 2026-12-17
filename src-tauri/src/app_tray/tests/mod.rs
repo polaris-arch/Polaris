@@ -751,6 +751,7 @@ fn menu_model_gate_repaints_on_every_field_and_only_then() {
     let base = TrayMenuModel {
         running: false,
         starting: false,
+        speed_testing: false,
         mode: "smart".into(),
         mode_type: "systemProxy".into(),
         selected_server_id: Some("manual".into()),
@@ -787,6 +788,13 @@ fn menu_model_gate_repaints_on_every_field_and_only_then() {
             "starting（连接项取消文案）",
             TrayMenuModel {
                 starting: true,
+                ..base.clone()
+            },
+        ),
+        (
+            "speed_testing（测速项停止文案）",
+            TrayMenuModel {
+                speed_testing: true,
                 ..base.clone()
             },
         ),
@@ -864,6 +872,7 @@ fn menu_model_gate_invalidates_cache_when_apply_fails() {
     let next = TrayMenuModel {
         running: true,
         starting: false,
+        speed_testing: false,
         mode: "smart".into(),
         mode_type: "tun".into(),
         selected_server_id: None,

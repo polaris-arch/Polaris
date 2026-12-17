@@ -209,6 +209,8 @@ export interface NodesScreenViewProps {
   /** 接管的连接不能批量测速时的理由（已本地化）。 */
   readonly observedSpeedTestBlock?: string;
   readonly testing: boolean;
+  /** 有批量测速在跑：「全部测速」按钮改为停止。 */
+  readonly stop: { readonly pending: boolean; readonly run: () => void } | null;
   readonly copyBusy: boolean;
   readonly refreshBusy: boolean;
   /**

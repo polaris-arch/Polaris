@@ -30,7 +30,7 @@
  * 谁也不会再发事件）。它不再决定体验，只决定「最坏情况下 sticky 不会挂死」，故取值可以放宽（见常量注释）。
  *
  * 第 1 条覆盖的真实中断源仍是那两条（它们此前只能靠猜）：
- *  · 核生命周期跃迁打断（`drive_waves` 的 `superseded()` → `abort_all` + 返回 `"interrupted"`）。
+ *  · 核生命周期跃迁打断（`drive_pool_slots` 的 `superseded()` → 收回在飞任务 + 返回 `"interrupted"`）。
  *    ⚠️ 判据是 `is_superseded(gen_now, gen0, running) = gen_now != gen0 || !running`，即**核
  *    start/stop/restart/regen 或崩溃**。**纯热切不在其内**：切节点走 `select_outbound`，不 bump
  *    世代、不改 running；且主核池测速用的是 `probe-selector-k`，与用户出口的 `proxy-selector`
@@ -274,7 +274,8 @@ export function reduceSpeedTestDone(
     return {
       next,
       intent: {
-        level: 'warning',
+        // 用户自己停的不是异常，不用警告色。
+        level: ev.reason === 'cancelled' ? 'info' : 'warning',
         // sticky:false 是**必须**的（不是随手写的默认）：带动作的 toast 一定要有出路，
         // 判据见 `components/layout/toast-queue.ts::autoDismissMs`。那边还有一道压过 sticky 的兜底。
         sticky: false,

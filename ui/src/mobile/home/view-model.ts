@@ -164,6 +164,8 @@ export interface LatencyCheckVM {
   readonly allUnavailable: string | null;
   readonly onRunCurrent: () => void;
   readonly onRunAll: () => void;
+  /** 有批量测速在跑：「全部测速」按钮改为停止。 */
+  readonly stop: { readonly pending: boolean; readonly run: () => void } | null;
 }
 
 export interface HomeScreenViewProps {

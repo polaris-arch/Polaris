@@ -2,8 +2,8 @@
  * 节点测速 —— 渲染端持有的最小面：`api.speedTest()` 的 invoke 返回契约（①类跨语言类型镜像）。
  *
  * **测速逻辑的单一真值全在 Rust**：
- *  - 目标 URL 解析 + 分波编排 + 让位中断：`src-tauri/src/commands/speedtest.rs`
- *    （`DEFAULT_SPEED_TEST_URL` / `resolve_speed_test_url` / `plan_waves` / `drive_pool_waves`）；
+ *  - 目标 URL 解析 + 探测池编排 + 让位中断：`src-tauri/src/commands/speedtest.rs`
+ *    （`DEFAULT_SPEED_TEST_URL` / `resolve_speed_test_url` / `drive_pool_slots`）；
  *  - 探测池槽数 K + 槽热切：`src-tauri/src/runtime/proxy.rs` 的 `PROBE_POOL_SIZE` / `probe_select_slot`；
  *  - 池 inbound 注入（probe-in-k）：`crates/config-engine/src/builder/inbounds.rs` 的 `probe_pool_ports`。
  *
@@ -34,7 +34,7 @@ export type SpeedTestOutcome = 'completed' | 'interrupted';
  * - `core_exited`：本机的测速临时核在测量途中自己退出了。下一步是**看日志页 `sing-box` 来源里
  *   那段 `speedtest-core` 的行**（后端已把临时核的 stdout/stderr 排空进日志）。
  * - `core_unresponsive`：核还活着但已不再接受连接（连败满一窗后复探失败）。同上。
- * - `cancelled`：本轮经取消句柄被取消。未测的节点缺席，可续测。
+ * - `cancelled`：用户停止了本轮。未测的节点缺席，可续测。
  * - `preempted`：本轮被更高优先级的测速抢占。同上。
  */
 export type SpeedTestInterruptReason =
@@ -157,6 +157,8 @@ export interface SpeedTestCountProgress {
 }
 
 export type SpeedTestProgressPayload = SpeedTestCountProgress
+  /** 多于一个节点的手动测速开始与结束时各一条；中间可以按 `runId` 停止。 */
+  | { runId: string; phase: 'started' | 'ended' }
   | { runId: string; phase: 'preparingConnection' | 'waitingForReady' }
   | { runId: string; phase: 'measuring'; measurementContext: SpeedTestMeasurementContext };
 
@@ -182,7 +184,7 @@ export function isSpeedTestCountProgress(event: SpeedTestProgressPayload): event
  *  `probe-selector-k` 成员）→ 本轮如实缺席，绝不伪造 -1。NodesScreen/HomeScreen 据此 toast「N 个节点
  *  未纳入本次测速（重启内核后纳入）」。
  *
- *  探针池已接线（`run_pool_speed_test` 分波批量是常规路径）；仅当起核时池端口分配失败回退，才降级到
+ *  探针池已接线（`run_pool_speed_test` 批量是常规路径）；仅当起核时池端口分配失败回退，才降级到
  *  「只测当前活跃出口」并返 `SPEEDTEST_PROBE_POOL_UNWIRED`（码名是历史遗留，语义是**本次不可用**）。 */
 export interface SpeedTestInvokeResult {
   /** Process-local monotonic decimal identity; optional for older backends. */

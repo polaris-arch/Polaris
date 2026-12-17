@@ -18,6 +18,8 @@ const measurements = vi.hoisted(() => ({
 }));
 vi.mock('@/store/app-store', () => ({ useAppStore: (pick: (state: unknown) => unknown) => pick({ config: { servers: measurements.servers } }) }));
 vi.mock('@/store/use-latency-store', () => ({ useLatencyStore: (pick: (state: unknown) => unknown) => pick(measurements) }));
+const speedTestStop = vi.hoisted(() => ({ current: null as null | { pending: boolean; run: () => void } }));
+vi.mock('@/store/use-speed-test-run', () => ({ useStopSpeedTest: () => speedTestStop.current }));
 vi.mock('../nodes/NdFlag', () => ({ flagCodeForName: () => null }));
 vi.mock('@/components/FlagImg', () => ({ FlagImg: () => null }));
 const { NodeMenu } = await import('./NodeMenu');
@@ -55,6 +57,15 @@ describe('NodeMenu initial render (not a browser lifecycle substitute)', () => {
     expect(positions.every(position => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(servers.map(server => server.name)).toEqual(['JP10', 'JP01', 'JP02', 'JP01-MASQUE']);
+  });
+  it('turns "test all" into a stop action only while a batch runs', () => {
+    const foot = () => renderToStaticMarkup(<NodeMenu {...props} testBusy />).split('class="nm-foot"')[1] ?? '';
+    expect(foot()).toMatch(/<button[^>]*disabled=""[^>]*><span>nodes\.testAll</);
+    speedTestStop.current = { pending: false, run: () => {} };
+    expect(foot()).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="nodes\.stopTest"[^>]*><span>common\.stop</);
+    speedTestStop.current = { pending: true, run: () => {} };
+    expect(foot()).toMatch(/<button[^>]*disabled=""[^>]*aria-label="nodes\.stopTest"/);
+    speedTestStop.current = null;
   });
   it('retains the closed target identity for the parent aria-controls', () => {
     const html = renderToStaticMarkup(<NodeMenu {...props} open={false} />);

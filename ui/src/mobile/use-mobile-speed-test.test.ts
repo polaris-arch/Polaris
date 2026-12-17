@@ -4,6 +4,7 @@ import { api } from '@/ipc';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
+import { receiveSpeedTestRun, stopSpeedTest, useSpeedTestRunStore } from '@/store/use-speed-test-run';
 import type { SpeedTestInvokeResult, SpeedTestMeasurementContext } from '@/contracts/speed-test';
 
 const applyResults = useLatencyStore.getState().applyLatencyResults;
@@ -470,5 +471,62 @@ describe('mobile measurement in-flight reuse and final intent fences', () => {
     expect(writes.filter(([id]) => id === 'a')).toEqual([['a', 12]]);
     expect(writes.filter(([id]) => id === 'b')).toEqual([['b', 24]]);
     dispose();
+  });
+});
+
+describe('stopping the running batch', () => {
+  const run = () => useSpeedTestRunStore.getState();
+  beforeEach(() => useSpeedTestRunStore.setState({ runId: null, stopping: false }));
+
+  it('follows batch announcements and ignores single-node runs and late endings', () => {
+    receiveSpeedTestRun({ runId: '1', tested: 1, ok: 1, total: 1 });
+    expect(run().runId).toBeNull();
+    receiveSpeedTestRun({ runId: '2', phase: 'started' });
+    expect(run().runId).toBe('2');
+    receiveSpeedTestRun({ runId: '3', phase: 'started' });
+    receiveSpeedTestRun({ runId: '2', phase: 'ended' });
+    expect(run().runId).toBe('3');
+    receiveSpeedTestRun({ runId: '3', phase: 'ended' });
+    expect(run().runId).toBeNull();
+    // 中途才打开的窗口从计数帧认领。
+    receiveSpeedTestRun({ runId: '4', tested: 3, ok: 3, total: 9 });
+    expect(run().runId).toBe('4');
+  });
+
+  it('asks for the observed run once and recovers when it is already over or the call fails', async () => {
+    const stop = vi.spyOn(api.server, 'stopSpeedTest').mockResolvedValue(true);
+    receiveSpeedTestRun({ runId: '7', phase: 'started' });
+    await Promise.all([stopSpeedTest(), stopSpeedTest()]);
+    expect(stop.mock.calls).toEqual([['7']]);
+    expect(run()).toEqual({ runId: '7', stopping: true });
+    receiveSpeedTestRun({ runId: '8', phase: 'started' });
+    expect(run()).toEqual({ runId: '8', stopping: false });
+    stop.mockResolvedValue(false);
+    await stopSpeedTest();
+    expect(run()).toEqual({ runId: null, stopping: false });
+    receiveSpeedTestRun({ runId: '9', phase: 'started' });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    stop.mockRejectedValue(new Error('ipc'));
+    await stopSpeedTest();
+    expect(run()).toEqual({ runId: '9', stopping: false });
+  });
+
+  it('a stopped batch keeps what it measured; nodes still in flight are pending, not failed', () => {
+    const token = store.getState().begin(['a', 'b', 'c'], 'all')!;
+    store.getState().progress({ runId: '6', phase: 'started' });
+    store.getState().result({ runId: '6', serverId: 'a', latency: 120 });
+    store.getState().progress({ runId: '6', tested: 1, ok: 1, total: 3 });
+    store.getState().done(done('6', { outcome: 'interrupted', reason: 'cancelled', tested: 1, total: 3, pending: ['b', 'c'] }));
+    store.getState().settle(token, receipt('6', { results: { a: 120 }, outcome: 'interrupted' }));
+    expect(store.getState().task).toMatchObject({ phase: 'interrupted', tested: 1, ok: 1, total: 3, pending: 2, results: { a: 120 } });
+  });
+
+  it('announcements never become measured progress', () => {
+    store.getState().progress({ runId: '5', phase: 'started' });
+    expect(store.getState().task).toBeNull();
+    store.getState().progress({ runId: '5', tested: 1, ok: 1, total: 2 });
+    const task = store.getState().task;
+    store.getState().progress({ runId: '5', phase: 'ended' });
+    expect(store.getState().task).toBe(task);
   });
 });

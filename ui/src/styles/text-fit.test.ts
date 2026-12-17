@@ -2342,7 +2342,7 @@ const MN_PILL_AVAIL = MN_ROW_MAIN - mnPillPadX - mnPillBorderX;
 /** 页头是图标按钮，其译文只提供可访问名称。 */
 const mnHeadActionLabels = () => grepAll(
   segment(nodesView(), 'const allSpeedAction', 'const groupSpeedAction', '节点主操作'),
-  /(?:aria-label|label)=\{t\('([\w.]+)'\)\}/g,
+  /(?:aria-label|label)=\{(?:props\.stop \? t\('nodes\.stopTest'\) : )?t\('([\w.]+)'\)\}/g,
   '页头图标的可访问名称',
 ).map((match) => match[1]);
 /** 批量条：`[计数前缀, 计数后缀, 四颗按钮]`。首项 `nodes.batch` 是容器 aria-label，不渲染成文字。 */
@@ -2403,7 +2403,7 @@ describe('S14 移动端「节点」屏（compact 390px 参考视口，五语种�
       'nodes.speedScope.selectionAction', 'nodes.speedScope.groupAction',
       'nodes.speedScope.selection', 'nodes.speedScope.group',
     ]);
-    for (const key of [...head, ...scopedSpeed])
+    for (const key of [...head, 'nodes.stopTest', ...scopedSpeed])
       for (const loc of LOCALES)
         expect(DICT[loc][key]?.trim(), `${loc} 缺少可访问名称 ${key}`).toBeTruthy();
     expect(batch, '批量条的文案变了 —— 轨道预算要重推').toEqual([

@@ -3,6 +3,7 @@ import { useMobileFormStore } from './forms/form-store';
 import { syncLanguageChoice } from '@/i18n';
 import { startPrivacyModeSync } from '@/lib/privacy-mode-sync';
 import { subscribeMobileSpeedTestProgress } from './use-mobile-speed-test';
+import { subscribeSpeedTestRun } from '@/store/use-speed-test-run';
 /**
  * 移动端的**全局接线层** —— 对应桌面 `App.tsx` 那批 app 级 effect。
  *
@@ -513,6 +514,7 @@ export function useMobileAppWiring(): void {
   // Backend IP probe schedules warm RTT once for the active exit. The result is
   // event-only, so this subscription belongs to the app lifetime, not Home.
   useEffect(() => subscribeMobileSpeedTestProgress(), []);
+  useEffect(() => subscribeSpeedTestRun(), []);
 
   useEffect(
     () =>

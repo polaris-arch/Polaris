@@ -67,9 +67,20 @@ fn normal_main_speed_holds_real_run_identity_before_permission_and_rereads_after
         &crate_code("commands/speedtest.rs"),
         "pub async fn server_speed_test(",
     );
-    let ready = body.find("proxy.await_normal_main(binding).await").unwrap();
-    assert!(body.find("SpeedTestGuard::acquire(").unwrap() < ready);
-    assert!(body.find("next_speed_test_run_id(").unwrap() < ready);
+    // 准入、运行号与「可以停止」的登记都在进入测量主体（含授权等待）之前。
+    let measure = body.find("run_manual_speed_test(").unwrap();
+    for step in [
+        "SpeedTestGuard::acquire(",
+        "next_speed_test_run_id(",
+        "guard.allow_stop(&run_id)",
+    ] {
+        assert!(body.find(step).unwrap() < measure, "{step}");
+    }
+    let body = crate::commands::guard_scan::top_level_fn_body(
+        &crate_code("commands/speedtest.rs"),
+        "async fn run_manual_speed_test(",
+    );
+    let ready = body.find("proxy.await_normal_main(binding)").unwrap();
     let measurement = &body[ready..];
     assert!(
         measurement.find("state.config().current()").unwrap()
@@ -2250,7 +2261,7 @@ async fn fallback_superseded_failure_is_absent_not_minus_one() {
 fn fallback_leg_captures_generation_before_awaiting_measurement() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
-        "pub async fn server_speed_test(",
+        "async fn run_manual_speed_test(",
     );
 
     let gen0 = body
@@ -2377,27 +2388,26 @@ fn requested_servers_tolerate_malformed_config() {
 fn temp_core_leg_is_gated_on_main_core_absent_and_after_the_single_flight_latch() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
-        "pub async fn server_speed_test(",
+        "async fn run_manual_speed_test(",
     );
-    let latch = body
-        .find("SpeedTestGuard::acquire(")
-        .expect("单飞闸锚点消失，守卫已失去判据");
     let gate = body
         .find("if !measuring_main {")
         .expect("临时核腿必须**只**在主核未运行时进（主核在跑时起第二个核 = 双会话事故）");
     let call = body
         .find("run_temp_core_speed_test(")
         .expect("临时核腿必须真被调用——不调等于这条能力不存在");
+    assert!(gate < call, "序必须是「判主核未跑 → 起临时核」");
+    // 测量主体只有命令入口一个调用方，且在抢到单飞闸之后：否则跨窗口连点能同时起两个临时核。
+    let command = compact_production_fn("pub async fn server_speed_test(");
     assert!(
-        latch < gate && gate < call,
-        "序必须是「抢单飞闸 → 判主核未跑 → 起临时核」：闸在后 ⇒ 跨窗口连点能同时起两个临时核"
+        command.find("SpeedTestGuard::acquire(").unwrap()
+            < command.find("run_manual_speed_test(").unwrap()
     );
     // 调用被格式化成多行后，入参改在去空白的函数体上钉：本轮的取消句柄必须真的传进去。
     let compact: String = body.chars().filter(|ch| !ch.is_whitespace()).collect();
     assert!(
-        compact.contains(
-            "run_temp_core_speed_test(&app,&state,&config,server_ids,&run_id,guard.cancel(),&mutdone,)"
-        ),
+        compact
+            .contains("run_temp_core_speed_test(app,state,&config,server_ids,run_id,cancel,done,)"),
         "临时核腿的入参须是本次请求的配置、节点集、运行号与取消句柄"
     );
 }
@@ -2473,7 +2483,7 @@ fn temp_core_leg_captures_generation_before_awaiting_and_yields_to_a_running_cor
 fn missing_mixed_port_error_does_not_claim_the_core_is_down() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
-        "pub async fn server_speed_test(",
+        "async fn run_manual_speed_test(",
     );
     let branch = body
         .find("if measuring_main && local_proxy.is_none() && observed_pool.is_none() {")
@@ -2512,7 +2522,7 @@ fn missing_mixed_port_error_does_not_claim_the_core_is_down() {
 fn starting_main_core_is_treated_as_occupied_before_the_temp_core_leg() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
-        "pub async fn server_speed_test(",
+        "async fn run_manual_speed_test(",
     );
     let gate = body.find("if status.starting").expect(
         "主核正在启动必须在入口当场挡住：那整段里 running=false 且世代可能已 bump 完，\
@@ -2758,7 +2768,7 @@ fn temp_core_leg_reuses_the_shared_warm_ttfb_measurement() {
 fn pool_leg_wires_ts_prefilter_before_running_the_pool() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
-        "pub async fn server_speed_test(",
+        "async fn run_manual_speed_test(",
     );
     let compact: String = body.chars().filter(|ch| !ch.is_whitespace()).collect();
 
@@ -2779,8 +2789,8 @@ fn pool_leg_wires_ts_prefilter_before_running_the_pool() {
     }
     let run = compact
         .find(
-            "run_pool_speed_test(&app,&proxy,&targets,&requested,&url,\
-             configured_concurrency(&config,Platform::current()),&prefilter,&run_id",
+            "run_pool_speed_test(app,&proxy,&targets,&requested,&url,\
+             configured_concurrency(&config,Platform::current()),&prefilter,run_id",
         )
         .expect("预筛结果必须作为入参传进池编排——不传等于算了不用");
     assert!(
@@ -2805,7 +2815,7 @@ fn pool_leg_wires_ts_prefilter_before_running_the_pool() {
 fn pool_leg_wires_dirty_prefilter_before_running_the_pool() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
-        "pub async fn server_speed_test(",
+        "async fn run_manual_speed_test(",
     );
     let compact: String = body.chars().filter(|ch| !ch.is_whitespace()).collect();
 
@@ -2829,8 +2839,8 @@ fn pool_leg_wires_dirty_prefilter_before_running_the_pool() {
         );
     let run = compact
         .find(
-            "run_pool_speed_test(&app,&proxy,&targets,&requested,&url,\
-             configured_concurrency(&config,Platform::current()),&prefilter,&run_id",
+            "run_pool_speed_test(app,&proxy,&targets,&requested,&url,\
+             configured_concurrency(&config,Platform::current()),&prefilter,run_id",
         )
         .expect("预筛结果必须作为入参传进池编排——不传等于算了不用");
     assert!(
@@ -2887,7 +2897,7 @@ fn pool_runner_consumes_prefilters_and_reports_them() {
 fn fallback_leg_gates_unready_tailscale_exit_before_measuring() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
-        "pub async fn server_speed_test(",
+        "async fn run_manual_speed_test(",
     );
 
     let gate = body
@@ -3632,7 +3642,15 @@ async fn cancel_ends_the_round_promptly_with_no_fake_failures() {
     let dropped_at_done = Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
     let occupied = Mutex::new(BTreeSet::new());
     let published = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let mut events = pool_events(SpeedTestOrigin::Manual);
+    // b、c 上一轮的旧值：停止之后界面读到的仍应是它们。
+    let ledger: &'static MeasurementLedger = leaked_ledger();
+    let mut earlier = pool_events(SpeedTestOrigin::Manual).with_ledger(ledger);
+    for (id, latency) in [("b", 240), ("c", 250)] {
+        earlier
+            .sink(|_: &str, _: Value| {})
+            .result(NodeResult::new(id, &Ok(latency), None, None));
+    }
+    let mut events = pool_events(SpeedTestOrigin::Manual).with_ledger(ledger);
     let mut collected: Vec<(String, Value)> = Vec::new();
     let t0 = Instant::now();
 
@@ -3719,7 +3737,33 @@ async fn cancel_ends_the_round_promptly_with_no_fake_failures() {
     assert_eq!(last_event, EVENT_SPEED_TEST_DONE, "终态之后没有事件");
     assert_eq!(done["reason"], json!("cancelled"));
     assert_eq!(done["pending"], json!(["b", "c"]));
-    assert_eq!(result_events(&collected).len(), 1);
+    let published = result_events(&collected);
+    assert_eq!(published.len(), 1);
+
+    let fingerprints = fp_map(&[("a", "fp-a"), ("b", "fp-b"), ("c", "fp-c")]);
+    let connections = crate::runtime::node_fingerprints::MeasurementConnections {
+        main: fingerprints.clone(),
+        temp: BTreeMap::new(),
+    };
+    let identity = &published[0]["identity"];
+    let context = crate::runtime::measurement_ledger::ReadContext {
+        pool_graph: None,
+        ios_measurement_epoch: None,
+        core_binary_sha256: None,
+        main_generation: Some(7),
+        fingerprints: &fingerprints,
+        main_connections: &connections.main,
+        network_epoch: None,
+        url_digest: identity["urlDigest"].as_str().unwrap(),
+        now_ms: identity["measuredAt"].as_u64().unwrap(),
+        foreground_epoch: None,
+        freshness_cap_ms: &|_, _| 60_000,
+    };
+    let rows = ledger.display_rows(&context, Some("cfg-digest"), &connections);
+    for (id, latency) in [("a", 120), ("b", 240), ("c", 250)] {
+        assert_eq!(rows[id]["candidate"]["state"], "success", "{id}");
+        assert_eq!(rows[id]["candidate"]["latency"], latency, "{id}");
+    }
 }
 
 /// 取消句柄：成因只认第一次；`cancelled()` 对已取消的句柄立即返回。
@@ -3835,6 +3879,54 @@ async fn a_manual_request_preempts_a_lower_priority_run_and_waits_for_it() {
         "手动对手动仍是「忙」"
     );
     assert_eq!(high_guard.cancel().reason(), None, "同级请求不得取消持有者");
+}
+
+/// 用户停止：只停运行号对得上的那一轮。没登记的（周期、自动切换）、已经结束的、以及随后开始的下一轮
+/// 都不受影响。
+#[tokio::test]
+async fn stop_reaches_only_the_manual_run_it_names() {
+    let gate = SpeedTestGate::new();
+    for origin in [SpeedTestOrigin::Schedule, SpeedTestOrigin::Failover] {
+        let guard = gate.acquire(origin).await.unwrap();
+        assert!(!gate.stop("1") && gate.stoppable_run().is_none());
+        assert_eq!(guard.cancel().reason(), None);
+    }
+    let first = gate.acquire(SpeedTestOrigin::Manual).await.unwrap();
+    first.allow_stop("1");
+    assert_eq!(gate.stoppable_run().as_deref(), Some("1"));
+    assert!(!gate.stop("2"));
+    assert_eq!(first.cancel().reason(), None);
+    assert!(gate.stop("1"));
+    assert_eq!(first.cancel().reason(), Some(InterruptReason::Cancelled));
+    drop(first);
+    assert!(!gate.stop("1"), "这一轮已经结束");
+
+    let next = gate.acquire(SpeedTestOrigin::Manual).await.unwrap();
+    assert!(!gate.stop("1"), "晚到的停止碰不到还没登记的下一轮");
+    next.allow_stop("2");
+    assert!(!gate.stop("1"), "也碰不到已经登记的下一轮");
+    assert_eq!(next.cancel().reason(), None);
+}
+
+/// 停止之后的回执：已测出的照常带回；没走到测量的失败信封折成「中断、零结果」；没停过的原样返回。
+#[test]
+fn a_stopped_round_is_never_reported_as_an_error() {
+    let failed = || ApiResponse::err_with_code("not ready", CODE_TEMP_CORE_FAILED);
+    let cancelled = Some(InterruptReason::Cancelled);
+    let stopped = stopped_response(failed(), cancelled, "7");
+    assert!(stopped.success && stopped.code.is_none());
+    assert_eq!(
+        stopped.data,
+        Some(json!({"runId":"7","outcome":"interrupted","results":{},
+            "notInPool":[],"tsNotReady":[],"reason":"cancelled"}))
+    );
+    let partial = ApiResponse::ok(json!({"runId":"7","outcome":"interrupted","results":{"a":120}}));
+    let data = stopped_response(partial, cancelled, "7").data.unwrap();
+    assert_eq!(data["results"], json!({"a":120}));
+    assert_eq!(data["reason"], "cancelled");
+    let untouched = stopped_response(failed(), None, "7");
+    assert!(!untouched.success);
+    assert_eq!(untouched.code.as_deref(), Some(CODE_TEMP_CORE_FAILED));
 }
 
 /// 优先级次序：手动 > 故障切换 > 周期计划。
@@ -4149,7 +4241,7 @@ fn occurrences(haystack: &str, needle: &str) -> usize {
 fn production_entries_wire_origin_instance_cancel_and_terminal() {
     let temp = compact_production_fn("async fn run_temp_core_speed_test(");
     let pool = compact_production_fn("async fn run_pool_speed_test(");
-    let manual = compact_production_fn("pub async fn server_speed_test(");
+    let manual = compact_production_fn("async fn run_manual_speed_test(");
     let failover = compact_production_fn("pub(crate) async fn probe_runtime_candidates(");
 
     // The manual paths freeze display-only omissions before constructing the
@@ -4190,7 +4282,7 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
          targets.fingerprints.clone(),"
     ));
     assert!(manual.contains(
-        "RunEvents::new(&run_id,&fallback_skip_request,CoreInstance::Main{\
+        "RunEvents::new(run_id,&fallback_skip_request,CoreInstance::Main{\
          generation,start_time:status.start_time,},emission_digest.clone(),BTreeMap::new(),"
     ));
 
@@ -4215,27 +4307,30 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     assert!(pool.contains("&mutevents.sink(hold_terminal(app,done,native_counts)),"));
 
     // 命令入口：以手动来源准入；回退腿走 system 路径、主核实例；三条腿的终态都在放闸之后发。
-    assert_eq!(occurrences(&manual, "SpeedTestGuard::acquire("), 1);
-    assert!(manual.contains("SpeedTestGuard::acquire(SpeedTestOrigin::Manual).await"));
+    let command = compact_production_fn("pub async fn server_speed_test(");
+    assert_eq!(occurrences(&command, "SpeedTestGuard::acquire("), 1);
+    assert!(command.contains("SpeedTestGuard::acquire(SpeedTestOrigin::Manual).await"));
+    assert_eq!(occurrences(&manual, "SpeedTestGuard::acquire("), 0);
+    assert!(command.contains("&run_id,&cancel,&mutdone,)).await;"));
     assert!(manual.contains("origin:SpeedTestOrigin::Manual,"));
     assert!(manual.contains("path:MeasurePath::of_local_inbound(local_proxy.inbound),"));
     assert!(manual.contains(
-        "RunEvents::new(&run_id,&request,CoreInstance::Main{generation:gen0,\
+        "RunEvents::new(run_id,&request,CoreInstance::Main{generation:gen0,\
          start_time:status.start_time,},emission_digest,fingerprints,"
     ));
     assert!(manual.contains("proxy.ready_main_emission_digest(generation)"));
     assert!(manual.contains("ReadyMainTicket::ios_measurement_emission_digest"));
     assert_eq!(occurrences(&manual, "CoreInstance::Temp"), 0);
-    assert!(manual.contains("&superseded,guard.cancel(),&||proxy.network_epoch(),"));
-    assert!(manual.contains("context.as_ref(),guard.cancel(),&mutdone,&open_readback,)"));
-    assert!(manual.contains("&mutevents.sink(hold_terminal(&app,&mutdone,native_counts)),"));
+    assert!(manual.contains("&superseded,cancel,&||proxy.network_epoch(),"));
+    assert!(manual.contains("context.as_ref(),cancel,done,&open_readback,)"));
+    assert!(manual.contains("&mutevents.sink(hold_terminal(app,done,native_counts)),"));
     assert_eq!(
-        occurrences(&manual, "release_then_emit(guard,done,emit_done);"),
-        2,
-        "临时核和共用的主核出口各一处：先放闸再发终态"
+        occurrences(&command, "release_then_emit(guard,done,"),
+        1,
+        "三条腿共用一个出口：先放闸再发终态"
     );
     assert_eq!(
-        occurrences(&manual, "app.emit(EVENT_SPEED_TEST_DONE,"),
+        occurrences(&command, "app.emit(EVENT_SPEED_TEST_DONE,"),
         1,
         "终态只经放闸之后的那一个出口发"
     );
@@ -6735,7 +6830,7 @@ fn attribution_when_nothing_was_read_or_the_selected_node_is_unknown() {
 /// 口径取自生产取材，不是字面量。
 #[test]
 fn production_entries_wire_the_readback() {
-    let manual = compact_production_fn("pub async fn server_speed_test(");
+    let manual = compact_production_fn("async fn run_manual_speed_test(");
     let pool = compact_production_fn("async fn run_pool_speed_test(");
     let failover = compact_production_fn("pub(crate) async fn probe_runtime_candidates(");
     let scheduled = compact_production_fn("pub(crate) async fn run_scheduled_round(");
@@ -6751,7 +6846,7 @@ fn production_entries_wire_the_readback() {
         "letreadback=Readback::open(BINDING_READBACK,proxy.readback_binding(ticket.as_ref()),\
          proxy.speed_binding_context(),WatchedInbounds::One(local_proxy.inbound.tag()),);"
     ));
-    assert!(manual.contains("&mutdone,&open_readback,)"));
+    assert!(manual.contains("done,&open_readback,)"));
     // 池腿：零可测的早退在前，开流在后。
     let zero = pool.find("zero_testable_envelope(").unwrap();
     let opened = pool

@@ -144,6 +144,7 @@
     "noResults": "Нет совпадений",
     "refresh": "Обновить",
     "copy": "Копировать",
+    "stop": "Стоп",
     "all": "Все",
     "confirm": "Подтвердить",
     "add": "Добавить",
@@ -2243,6 +2244,7 @@
       "mesh": "Mesh"
     },
     "testAll": "Тест всех",
+    "stopTest": "Остановить тест скорости",
     "testGroup": "Тест",
     "speedScope": {
       "label": "Область тестирования",
@@ -3092,7 +3094,6 @@
     "notApplicable": "Неприменимо",
     "currentSpeedTest": "Проверить текущий",
     "allSpeedTest": "Проверить все",
-    "allSpeedTestBusy": "Проверка всех",
     "hostTrafficTitle": "Топ хостов по трафику",
     "hostTrafficCount": "Показано {{shown}} из {{total}}",
     "hostTrafficViewTop": "Показать первые {{count}}",

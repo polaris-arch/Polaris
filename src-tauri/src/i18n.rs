@@ -433,6 +433,8 @@ pub mod key {
     pub const TRAY_CHECK_UPDATE: &str = "tray.checkUpdate";
     /// 「测速」。
     pub const TRAY_SPEEDTEST: &str = "tray.speedtest";
+    /// 「停止测速」：批量手动测速进行中替换上一项。
+    pub const TRAY_STOP_SPEEDTEST: &str = "tray.stopSpeedtest";
     /// 「立即锁定」。
     pub const TRAY_LOCK_NOW: &str = "tray.lockNow";
     /// 「进入轻量模式」。

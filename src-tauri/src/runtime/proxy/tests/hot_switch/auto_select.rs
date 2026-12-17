@@ -2510,6 +2510,37 @@ async fn native_cancel_before_admission_or_during_status_never_uses_cached_compl
     }
 }
 
+/// 用户停止时内核正在测：已经有的样本照常交回，没测的缺席；不等那次请求自己超时。
+#[tokio::test]
+async fn native_stop_while_the_core_is_measuring_keeps_the_samples_already_received() {
+    use crate::commands::speedtest::SpeedTestCancel;
+    use crate::runtime::speedtest::InterruptReason;
+    let (rt, _dir, sink, _) = native_fixture(Some(AutoSelectTarget::Global), true);
+    for group in sink.native_groups.lock().unwrap().as_mut().unwrap() {
+        for item in group.items.iter_mut().filter(|item| item.tag == "Node C") {
+            item.url_test_time = 0;
+        }
+    }
+    // 接受连接但从不应答的内核。
+    let core = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    rt.status.write().unwrap().clash_api_port = core.local_addr().unwrap().port();
+    let cancel = SpeedTestCancel::default();
+    let requested = ["node-a".to_string(), "node-c".to_string()];
+    let measure = rt.native_measure_requested(&requested, &cancel);
+    let stop = async {
+        let held = core.accept().await.unwrap();
+        cancel.cancel(InterruptReason::Cancelled);
+        std::future::pending::<()>().await;
+        drop(held);
+    };
+    let results = tokio::select! {
+        results = measure => results,
+        () = stop => unreachable!(),
+        () = tokio::time::sleep(std::time::Duration::from_secs(3)) => panic!("停止后没有及时返回"),
+    };
+    assert_eq!(results, BTreeMap::from([("node-a".to_string(), 20)]));
+}
+
 #[tokio::test]
 async fn native_manual_sentinels_are_runtime_attested_despite_pending_saved_selection() {
     for id in ["__direct__", "__block__"] {

@@ -17,7 +17,7 @@ import type { SpeedTestBlockReason } from '../nodes/nodes-logic';
  * 而真实原因是「本轮测不了这些节点」（见 `commands/speedtest.rs` 的 `SpeedTestPlan` 边界登记）。
  *
  * `SPEEDTEST_PROBE_POOL_UNWIRED` 的**语义已变**（码名是历史遗留）：探针池早已接线
- * （`run_pool_speed_test` 分波批量测速是常规路径），该码现在只在**本次起核时池端口分配失败已回退**
+ * （`run_pool_speed_test` 批量测速是常规路径），该码现在只在**本次起核时池端口分配失败已回退**
  * 的降级态下出现 ⇒ 文案必须说成「本次不可用」的暂态，不能说成「产品只支持测当前节点」的常态。
  */
 export function speedTestErrorMessage(err: unknown, t: TFunction): string {

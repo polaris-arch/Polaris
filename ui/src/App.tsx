@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import { startPendingChangesSync, useAppStore, useEffectiveConfig } from './store/app-store';
 import type { UnlockDisplayState } from './store/app-store';
 import { subscribeLatencyEvents, useLatencyStore } from './store/use-latency-store';
+import { subscribeSpeedTestRun } from './store/use-speed-test-run';
 import {
   subscribeSubscriptionProgressEvents,
   useSubscriptionProgressStore,
@@ -384,6 +385,7 @@ export default function App() {
   // 「原 per-node 监听写在 handler 作用域内…提到顶层持久 hook 后跨页不丢」）。
   // 三屏改为读 `useLatencyStore`（单一真值），本订阅是它在主窗的唯一写入口。
   useEffect(() => subscribeLatencyEvents(), []);
+  useEffect(() => subscribeSpeedTestRun(), []);
 
   // 订阅更新逐阶段进度 → `use-subscription-progress-store` → 节点页的订阅信息栏。
   // 同上一条的理由（切屏不丢），外加一条本条独有的：**后台 scheduler 也会更新订阅**，

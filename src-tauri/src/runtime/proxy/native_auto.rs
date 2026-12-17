@@ -1563,6 +1563,7 @@ impl ProxyRuntime {
     /// Reuse completed native HTTP history. Missing/expired samples ask the native
     /// owner for one round and await its events, never launch competing App probes.
     /// A timeout/failed test leaves a node absent; it is not a fabricated -1 result.
+    /// Once measuring has begun, cancellation keeps the samples already received.
     pub(crate) async fn native_measure_requested(
         &self,
         requested: &[String],
@@ -1636,18 +1637,12 @@ impl ProxyRuntime {
             return results;
         };
         let connected = self.current_management_client(port).await;
-        if cancel.reason().is_some() {
-            return BTreeMap::new();
-        }
         let Ok(client) = connected else {
             return results;
         };
         let mut stream = client.subscribe_groups(ReconnectConfig::default());
         let mut scheduled: BTreeSet<String> = results.keys().cloned().collect();
         for (target, members) in groups {
-            if cancel.reason().is_some() {
-                return BTreeMap::new();
-            }
             if members
                 .iter()
                 .any(|id| wanted.contains(id) && !scheduled.contains(id))
@@ -1665,13 +1660,11 @@ impl ProxyRuntime {
                 {
                     return BTreeMap::new();
                 }
-                if cancel.reason().is_some() {
-                    return BTreeMap::new();
-                }
-                let measured = client.url_test(model::urltest_tag(&target)).await;
-                if cancel.reason().is_some() {
-                    return BTreeMap::new();
-                }
+                let measured = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return results,
+                    measured = client.url_test(model::urltest_tag(&target)) => measured,
+                };
                 if measured.is_ok() {
                     scheduled.extend(members);
                 }
@@ -1693,7 +1686,7 @@ impl ProxyRuntime {
                 }
             }
         }
-        if cancel.reason().is_some() || self.core_generation() != generation {
+        if self.core_generation() != generation {
             return BTreeMap::new();
         }
         results

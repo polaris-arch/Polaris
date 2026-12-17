@@ -80,6 +80,7 @@ export const IPC_CHANNELS = {
   SERVER_DELETE: 'server_delete',
   SERVER_DELETE_BATCH: 'server_delete_batch',
   SERVER_SPEED_TEST: 'server_speed_test',
+  SERVER_SPEED_TEST_STOP: 'server_speed_test_stop', // 停止运行号对得上的那一轮手动测速
   SPEED_TEST_SCHEDULE_STATUS: 'speed_test_schedule_status', // 周期测速的计划状态（只读）
   SPEED_TEST_RESULT_SNAPSHOT: 'speed_test_result_snapshot', // Existing ledger, read-only UI projection.
   AUTO_SELECT_SET_ENABLED: 'auto_select_set_enabled',

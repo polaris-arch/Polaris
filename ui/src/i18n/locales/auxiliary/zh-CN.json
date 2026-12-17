@@ -31,6 +31,7 @@
     "groupTakeover": "接管方式",
     "testing": "测速中…",
     "speedtest": "测速",
+    "stopSpeedtest": "停止测速",
     "openMain": "打开主窗口",
     "openSettings": "打开设置",
     "checking": "检查中…",

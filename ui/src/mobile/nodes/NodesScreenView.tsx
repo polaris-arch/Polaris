@@ -41,6 +41,8 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  */
 import { useCallback, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
+import { NodeSpeedStopIcon } from '@/icons/NodeSpeedStopIcon';
+import { StableLabel } from '../StableLabel';
 import { ApprovedNodeDetailActionIcon, PowerOutlineIcon } from '@/components/Icons';
 import type { NodeViewMode } from '@/store/use-node-view-store';
 /* 延迟分档取桌面**已有**的那条腿，不在这里另写阈值：同一个 42ms 在两个客户端上必须读成同一档，
@@ -635,9 +637,11 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const scopedTestBlocked = props.batchMode ? selectedTestBlocked
     : coreBlocked ?? (props.testableGroup === 0 ? t('nodes.noTestableNodes') : undefined);
   const allSpeedAction = (
-    <MobileActionReasonButton className="mn-act mn-act-speed mn-test-all" label={t('nodes.testAll')}
-      data-collapse-floating-actions="" reason={speedTestBlocked} disabled={props.testing} onClick={props.onTestAll}>
-      <NodeSpeedIcon /><span>{t('common.all')}</span>
+    <MobileActionReasonButton className="mn-act mn-act-speed mn-test-all" label={props.stop ? t('nodes.stopTest') : t('nodes.testAll')}
+      data-collapse-floating-actions="" reason={props.stop ? undefined : speedTestBlocked}
+      disabled={props.stop ? props.stop.pending : props.testing} onClick={props.stop ? props.stop.run : props.onTestAll}>
+      {props.stop ? <NodeSpeedStopIcon /> : <NodeSpeedIcon />}
+      <StableLabel base={t('common.all')} alt={t('common.stop')} showAlt={!!props.stop} />
     </MobileActionReasonButton>
   );
   const addAction = (floating: boolean) => (

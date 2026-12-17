@@ -2,6 +2,7 @@
 //!
 //! 映射 channel：
 //! - `server:speedTest` → [`server_speed_test`]
+//! - 停止手动测速 → [`server_speed_test_stop`]
 //!
 //! # 两条测速路径（按运行核是否已注入主核探测池分流）
 //!
@@ -1461,7 +1462,7 @@ const SUMMARY_FAILED_SAMPLES: usize = 5;
 /// 一轮运行的取消句柄。准入时随单飞闸一起发出，克隆共享同一个状态。
 ///
 /// 取消与让位并入同一组检查点，处置也相同：整轮记为中断，未出值的节点缺席，绝不写 -1。
-/// 本层只提供句柄，没有用户可见的取消入口。
+/// 用户停止手动测速经 [`SpeedTestGate::stop`] 走到这里。
 #[derive(Clone, Default)]
 pub(crate) struct SpeedTestCancel(Arc<CancelState>);
 
@@ -1550,8 +1551,15 @@ pub(crate) const CODE_CORE_STARTING: &str = "SPEEDTEST_CORE_STARTING";
 /// 释放后再占用；同级或更低的请求立即被拒（不 emit 任何事件）。优先级见
 /// [`SpeedTestOrigin::priority`]。
 pub(crate) struct SpeedTestGate {
-    holder: Mutex<Option<(SpeedTestOrigin, SpeedTestCancel)>>,
+    holder: Mutex<Option<GateHolder>>,
     released: Notify,
+}
+
+struct GateHolder {
+    origin: SpeedTestOrigin,
+    cancel: SpeedTestCancel,
+    /// 用户可以停止的一轮才登记运行号。周期测速与自动切换不登记，所以停不到它们。
+    stoppable_run: Option<String>,
 }
 
 static SPEED_TEST_GATE: SpeedTestGate = SpeedTestGate::new();
@@ -1576,18 +1584,26 @@ impl SpeedTestGate {
                 match holder.as_ref() {
                     None => {
                         let cancel = SpeedTestCancel::default();
-                        *holder = Some((origin, cancel.clone()));
+                        *holder = Some(GateHolder {
+                            origin,
+                            cancel: cancel.clone(),
+                            stoppable_run: None,
+                        });
                         return Some(SpeedTestGuard { gate: self, cancel });
                     }
-                    Some((held, cancel)) if origin.priority() > held.priority() => {
-                        log::info!("测速被抢占：{} 让位给 {}", held.as_str(), origin.as_str());
-                        cancel.cancel(InterruptReason::Preempted);
+                    Some(held) if origin.priority() > held.origin.priority() => {
+                        log::info!(
+                            "测速被抢占：{} 让位给 {}",
+                            held.origin.as_str(),
+                            origin.as_str()
+                        );
+                        held.cancel.cancel(InterruptReason::Preempted);
                     }
-                    Some((held, _)) => {
+                    Some(held) => {
                         log::info!(
                             "测速准入被拒：来源 {}，已有 {} 测速进行中",
                             origin.as_str(),
-                            held.as_str()
+                            held.origin.as_str()
                         );
                         return None;
                     }
@@ -1603,7 +1619,29 @@ impl SpeedTestGate {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .map(|(origin, _)| *origin)
+            .map(|held| held.origin)
+    }
+
+    /// 停止运行号为 `run_id` 的那一轮。它已经结束（哪怕下一轮已经占了闸）时什么都不做，返回 `false`。
+    fn stop(&self, run_id: &str) -> bool {
+        let holder = self.holder.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(held) = holder
+            .as_ref()
+            .filter(|held| held.stoppable_run.as_deref() == Some(run_id))
+        else {
+            return false;
+        };
+        held.cancel.cancel(InterruptReason::Cancelled);
+        true
+    }
+
+    /// 此刻可以停止的那一轮的运行号。
+    fn stoppable_run(&self) -> Option<String> {
+        self.holder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .and_then(|held| held.stoppable_run.clone())
     }
 
     /// 等到闸空出来为止。不占闸，也不取消持有者。
@@ -1631,6 +1669,11 @@ pub(crate) fn speed_test_in_flight() -> Option<SpeedTestOrigin> {
     SPEED_TEST_GATE.holder()
 }
 
+/// 此刻可以停止的手动测速的运行号；原生托盘菜单据此把「测速」换成「停止测速」。
+pub(crate) fn stoppable_speed_test() -> Option<String> {
+    SPEED_TEST_GATE.stoppable_run()
+}
+
 /// Wait for new results and for the actual producer to release its single-flight gate.
 pub(crate) async fn speed_test_data_settled(seen: u64) {
     SPEED_TEST_GATE
@@ -1656,6 +1699,19 @@ impl SpeedTestGuard<'_> {
     /// 本轮运行的取消句柄。
     const fn cancel(&self) -> &SpeedTestCancel {
         &self.cancel
+    }
+
+    /// 登记运行号，从此刻起这一轮可以被用户停止。
+    fn allow_stop(&self, run_id: &str) {
+        if let Some(held) = self
+            .gate
+            .holder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            held.stoppable_run = Some(run_id.to_owned());
+        }
     }
 }
 
@@ -2693,8 +2749,8 @@ async fn run_temp_core_speed_test(
 
 /// 上游 `SERVER_SPEED_TEST`：测速（serverIds 缺省=全部；逐节点结果/进度经 event:speedTestResult 推送）。
 ///
-/// 主核在跑 → 池路径 / 回退活跃出口；主核未跑 → **临时核腿**（见 [`run_temp_core_speed_test`]）。
-/// 可测范围与三条波前预筛见模块文档。绝不回假延迟。
+/// 准入、运行号与收尾在这里，测量在 [`run_manual_speed_test`]。多于一个节点的一轮可以中途停止
+/// （[`server_speed_test_stop`]）：开始与结束各发一条带运行号的进度事件，各窗口据此切换按钮。
 #[tauri::command]
 pub async fn server_speed_test(
     app: AppHandle,
@@ -2724,21 +2780,105 @@ pub async fn server_speed_test(
     let Some(run_id) = next_speed_test_run_id(&SPEED_TEST_RUN_SEQUENCE) else {
         return Ok(ApiResponse::err("测速运行序列已耗尽，请重启应用"));
     };
-    // 三条腿把终态交到这里；本函数在释放单飞闸之后才发它。
-    let mut done = None;
-    let emit_done = |payload| {
-        let _ = app.emit(EVENT_SPEED_TEST_DONE, payload);
+    let requested = match server_ids.as_ref() {
+        Some(ids) => ids.len(),
+        None => state
+            .config()
+            .with_current(|config| all_server_ids(config).len())
+            .unwrap_or(0),
     };
+    let stoppable = !current_only && requested > 1;
+    let announce = |phase: &str| {
+        if stoppable {
+            let _ = app.emit(
+                EVENT_SPEED_TEST_PROGRESS,
+                json!({"runId":run_id,"phase":phase}),
+            );
+            #[cfg(desktop)]
+            crate::app_tray::reconcile_tray(&app);
+        }
+    };
+    if stoppable {
+        guard.allow_stop(&run_id);
+    }
+    announce("started");
+    let cancel = guard.cancel().clone();
+    // 三条腿把终态交到这里；释放单飞闸之后才发它。
+    let mut done = None;
+    // 各大腿 Box：命令 future 须保持 KB 级，Windows 主线程（1MB 栈）按值构造它。
+    let response = Box::pin(run_manual_speed_test(
+        &app,
+        &state,
+        server_ids,
+        allow_start.unwrap_or(false),
+        current_only,
+        &run_id,
+        &cancel,
+        &mut done,
+    ))
+    .await;
+    release_then_emit(guard, done, |payload| {
+        let _ = app.emit(EVENT_SPEED_TEST_DONE, payload);
+    });
+    announce("ended");
+    Ok(stopped_response(response, cancel.reason(), &run_id))
+}
+
+/// 用户停止了这一轮：已经测出的结果照常返回，原因写进回执；还没走到测量、以失败信封收尾的也折成
+/// 「中断、零结果」，不当成错误报给用户。
+fn stopped_response(
+    mut response: ApiResponse<Value>,
+    cancelled: Option<InterruptReason>,
+    run_id: &str,
+) -> ApiResponse<Value> {
+    let Some(reason) = cancelled else {
+        return response;
+    };
+    if !response.success {
+        log::info!(
+            "测速已停止，收尾时的状态：{}",
+            response.error.as_deref().unwrap_or("-")
+        );
+        response = ApiResponse::ok(json!({
+            "runId": run_id, "outcome": "interrupted", "results": {},
+            "notInPool": [], "tsNotReady": [],
+        }));
+    }
+    if let Some(data) = response.data.as_mut() {
+        data["reason"] = json!(reason.as_str());
+    }
+    response
+}
+
+/// 停止运行号为 `run_id` 的手动测速：停发新节点并收回在飞的，已测出的保留，其余缺席。
+/// 返回是否真的停到了那一轮；它已经结束时不做任何事，也不会碰到之后开始的一轮。
+#[tauri::command]
+pub fn server_speed_test_stop(run_id: String) -> ApiResponse<bool> {
+    ApiResponse::ok(SPEED_TEST_GATE.stop(&run_id))
+}
+
+/// 手动测速的测量主体。
+///
+/// 主核在跑 → 池路径 / 回退活跃出口；主核未跑 → **临时核腿**（见 [`run_temp_core_speed_test`]）。
+/// 可测范围与三条起测前预筛见模块文档。绝不回假延迟。
+#[allow(clippy::too_many_arguments)]
+async fn run_manual_speed_test(
+    app: &AppHandle,
+    state: &State<'_, AppRuntime>,
+    server_ids: Option<Vec<String>>,
+    allow_start: bool,
+    current_only: bool,
+    run_id: &str,
+    cancel: &SpeedTestCancel,
+    done: &mut Option<Value>,
+) -> ApiResponse<Value> {
     let proxy = state.proxy.clone();
     let saved = match state.config().current() {
         Ok(saved) => saved,
-        Err(error) => return Ok(ApiResponse::err(error.to_string())),
+        Err(error) => return ApiResponse::err(error.to_string()),
     };
     if let Err(code) = validate_speed_test_url(&saved) {
-        return Ok(ApiResponse::err_with_code(
-            "Correct the HTTP(S) speed-test URL in settings",
-            code,
-        ));
+        return ApiResponse::err_with_code("Correct the HTTP(S) speed-test URL in settings", code);
     }
     let ticket = if NormalMainAction::ManualSpeedTest
         .requirement(polaris_helper_proto::Platform::current())
@@ -2750,7 +2890,7 @@ pub async fn server_speed_test(
             server_ids.clone().unwrap_or_else(|| all_server_ids(&saved))
         };
         if requested.is_empty() && !current_only {
-            return Ok(ApiResponse::err("没有可测速的节点"));
+            return ApiResponse::err("没有可测速的节点");
         }
         let targets = requested
             .into_iter()
@@ -2759,17 +2899,17 @@ pub async fn server_speed_test(
             .collect();
         let binding = match ActionBinding::new(
             NormalMainAction::ManualSpeedTest,
-            run_id.clone(),
+            run_id.to_owned(),
             &saved,
             targets,
             None,
         ) {
             Ok(binding) => binding,
-            Err(error) => return Ok(ApiResponse::err_with_code(error.to_string(), error.code())),
+            Err(error) => return ApiResponse::err_with_code(error.to_string(), error.code()),
         };
         let binding = if current_only {
             binding.current_ios_exit()
-        } else if allow_start.unwrap_or(false) {
+        } else if allow_start {
             binding
         } else {
             binding.existing_only()
@@ -2782,9 +2922,15 @@ pub async fn server_speed_test(
             EVENT_SPEED_TEST_PROGRESS,
             json!({"runId":run_id,"phase":"waitingForReady"}),
         );
-        match proxy.await_normal_main(binding).await {
+        // 停止只放弃等待：已经发起的连接照常继续。
+        let ready = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return ApiResponse::err("测速已停止"),
+            ready = proxy.await_normal_main(binding) => ready,
+        };
+        match ready {
             Ok(ticket) => Some(ticket),
-            Err(error) => return Ok(ApiResponse::err_with_code(error.to_string(), error.code())),
+            Err(error) => return ApiResponse::err_with_code(error.to_string(), error.code()),
         }
     } else {
         None
@@ -2792,13 +2938,10 @@ pub async fn server_speed_test(
     // Read every runtime resource again after the exact committed ready receipt.
     let config = match state.config().current() {
         Ok(saved) => saved,
-        Err(error) => return Ok(ApiResponse::err(error.to_string())),
+        Err(error) => return ApiResponse::err(error.to_string()),
     };
     if let Err(code) = validate_speed_test_url(&config) {
-        return Ok(ApiResponse::err_with_code(
-            "Correct the HTTP(S) speed-test URL in settings",
-            code,
-        ));
+        return ApiResponse::err_with_code("Correct the HTTP(S) speed-test URL in settings", code);
     }
     if let Some(ticket) = ticket.as_ref() {
         let validation = if current_only {
@@ -2807,7 +2950,7 @@ pub async fn server_speed_test(
             proxy.validate_ready_main(ticket).await
         };
         if let Err(error) = validation {
-            return Ok(ApiResponse::err_with_code(error.to_string(), error.code()));
+            return ApiResponse::err_with_code(error.to_string(), error.code());
         }
     }
     let status = proxy.status();
@@ -2824,10 +2967,7 @@ pub async fn server_speed_test(
     let measuring_main = status.running || observed;
     let server_ids = if current_only {
         let Some(id) = observed_exit else {
-            return Ok(ApiResponse::err_with_code(
-                "没有可测速的当前出口",
-                CODE_NO_ACTIVE_EXIT,
-            ));
+            return ApiResponse::err_with_code("没有可测速的当前出口", CODE_NO_ACTIVE_EXIT);
         };
         Some(vec![id.to_owned()])
     } else {
@@ -2835,7 +2975,7 @@ pub async fn server_speed_test(
     };
     let context = ticket
         .as_ref()
-        .map(|ticket| measurement_context(ticket, &run_id));
+        .map(|ticket| measurement_context(ticket, run_id));
     if let Some(context) = context.as_ref() {
         let _ = app.emit(
             EVENT_SPEED_TEST_PROGRESS,
@@ -2855,9 +2995,9 @@ pub async fn server_speed_test(
     // 判据是 `local_http_proxy()` 而不是 `mixed_port == 0`：Android 不发射 mixed 入站、`mixed_port` 恒 0，
     // 旧判据会让 Android 上**每一次**测速都在这里报「端口分配失败」（α 批修）。
     if measuring_main && local_proxy.is_none() && observed_pool.is_none() {
-        return Ok(ApiResponse::err(
+        return ApiResponse::err(
             "代理核在运行但本地代理端口缺失（端口分配失败），本层无从测速：重启内核后重试",
-        ));
+        );
     }
     // 主核**正在启动**（`start` 已置在飞标记、核尚未就绪）→ 临时核腿视作「已被占用」，clean error。
     //
@@ -2868,10 +3008,10 @@ pub async fn server_speed_test(
     // 启动中的主核同 peer 双会话踢线，且临时核可能抢走主核刚解析、尚未 bind 的 api/probe 池口 ⇒
     // 主核 FATAL address-in-use。入口这道是快路径；真正扛竞态的是让位判据的第三条腿（`st.starting`）。
     if status.starting && !status.running {
-        return Ok(ApiResponse::err_with_code(
+        return ApiResponse::err_with_code(
             "代理内核正在启动，请等待连接完成后再测速",
             CODE_CORE_STARTING,
-        ));
+        );
     }
 
     // ── 临时核腿（主核**未运行**）：起一个瞬态 sing-box 逐节点量 warm-TTFB，测完即杀 ──
@@ -2880,21 +3020,12 @@ pub async fn server_speed_test(
     // 主核一起来立刻让路）。
     if !measuring_main {
         if ticket.is_some() || cfg!(target_os = "ios") {
-            return Ok(ApiResponse::err_with_code("superseded", "superseded"));
+            return ApiResponse::err_with_code("superseded", "superseded");
         }
-        // 各大腿 Box：命令 future 须保持 KB 级，Windows 主线程（1MB 栈）按值构造它。
-        let response = Box::pin(run_temp_core_speed_test(
-            &app,
-            &state,
-            &config,
-            server_ids,
-            &run_id,
-            guard.cancel(),
-            &mut done,
+        return Box::pin(run_temp_core_speed_test(
+            app, state, &config, server_ids, run_id, cancel, done,
         ))
         .await;
-        release_then_emit(guard, done, emit_done);
-        return Ok(response);
     }
     let requested_all = server_ids
         .clone()
@@ -2912,7 +3043,7 @@ pub async fn server_speed_test(
     let native_results = if native_requested.is_empty() {
         BTreeMap::new()
     } else {
-        Box::pin(proxy.native_measure_requested(&native_requested, guard.cancel())).await
+        Box::pin(proxy.native_measure_requested(&native_requested, cancel)).await
     };
     let native_counts = (native_results.len(), native_requested.len());
     let native_pending: Vec<String> = native_requested
@@ -2925,18 +3056,17 @@ pub async fn server_speed_test(
         .filter(|id| !native_owned.contains(*id))
         .cloned()
         .collect::<Vec<_>>();
-    let finish_main = |guard: SpeedTestGuard<'_>, mut done, mut response| {
+    let finish_main = |done: &mut Option<Value>, mut response| {
         merge_native_round(
             &mut response,
-            &mut done,
+            done,
             &requested_all,
             &native_requested,
             &native_results,
             &native_pending,
-            guard.cancel().reason(),
+            cancel.reason(),
         );
-        release_then_emit(guard, done, emit_done);
-        Ok(response)
+        response
     };
     if manual_requested.is_empty() {
         let mut data = json!({
@@ -2945,7 +3075,7 @@ pub async fn server_speed_test(
         if let Some(context) = context {
             data["measurementContext"] = context;
         }
-        return finish_main(guard, None, ApiResponse::ok(data));
+        return finish_main(done, ApiResponse::ok(data));
     }
     let active = observed_exit
         .or_else(|| ticket.as_ref().and(status.actual_server_id.as_deref()))
@@ -3027,23 +3157,23 @@ pub async fn server_speed_test(
             )
         };
         let response = run_pool_speed_test(
-            &app,
+            app,
             &proxy,
             &targets,
             &requested,
             &url,
             configured_concurrency(&config, Platform::current()),
             &prefilter,
-            &run_id,
+            run_id,
             ticket.as_ref(),
             native_counts,
             context.as_ref(),
-            guard.cancel(),
-            &mut done,
+            cancel,
+            done,
             &open_readback,
         )
         .await;
-        return finish_main(guard, done, response);
+        return finish_main(done, response);
     }
 
     let active_ts_not_ready = tailscale_ids.contains(&active)
@@ -3074,7 +3204,7 @@ pub async fn server_speed_test(
         .map(str::to_owned)
         .or_else(|| proxy.ready_main_emission_digest(generation));
     let _skip_events = RunEvents::new(
-        &run_id,
+        run_id,
         &fallback_skip_request,
         CoreInstance::Main {
             generation,
@@ -3119,7 +3249,7 @@ pub async fn server_speed_test(
             let response = skipped_manual_response(
                 error,
                 !native_requested.is_empty(),
-                &run_id,
+                run_id,
                 context.as_ref(),
                 &not_in_pool
                     .into_iter()
@@ -3131,7 +3261,7 @@ pub async fn server_speed_test(
                     .map(|(id, _)| id)
                     .collect::<Vec<_>>(),
             );
-            return finish_main(guard, done, response);
+            return finish_main(done, response);
         }
     };
 
@@ -3151,9 +3281,9 @@ pub async fn server_speed_test(
 
     // 使用本次主核或测量票据对应的本地入站。
     let Some(local_proxy) = local_proxy else {
-        return Ok(ApiResponse::err(
+        return ApiResponse::err(
             "代理核在运行但本地代理端口缺失（端口分配失败），本层无从测速：重启内核后重试",
-        ));
+        );
     };
     // 本腿经本机代理入站出网。路径由实际用的入站定：`mixed-in` 走用户的完整路由与 DNS，记
     // `system`；`probe-proxy-in` 钉到选中出口、不经用户规则，记 `selected`。
@@ -3191,7 +3321,7 @@ pub async fn server_speed_test(
         )
     };
     let mut events = RunEvents::new(
-        &run_id,
+        run_id,
         &request,
         CoreInstance::Main {
             generation: gen0,
@@ -3223,7 +3353,7 @@ pub async fn server_speed_test(
     let (results, outcome) = Box::pin(drive_fallback_measure(
         &active,
         &superseded,
-        guard.cancel(),
+        cancel,
         &|| proxy.network_epoch(),
         || async {
             bound_speed_io(
@@ -3255,7 +3385,7 @@ pub async fn server_speed_test(
             .await
             .unwrap_or(BINDING_LOST.into())
         },
-        &mut events.sink(hold_terminal(&app, &mut done, native_counts)),
+        &mut events.sink(hold_terminal(app, done, native_counts)),
         &SystemProbe {
             inbound: local_proxy.inbound,
             selected_tag: selected_tag.as_deref(),
@@ -3277,7 +3407,7 @@ pub async fn server_speed_test(
         // 「本层无池」（已进 notInPool）⇒ 本腿的 tsNotReady 恒空是**如实**，不是未接线。
         "tsNotReady": [],
     }));
-    finish_main(guard, done, response)
+    finish_main(done, response)
 }
 
 /// **回退腿的测量 + 让位收口**（测量 / 事件发射两个 I/O 面**全部注入** ⇒ 无 `AppHandle`、不碰宿主网络、可单测）。

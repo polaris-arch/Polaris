@@ -381,6 +381,7 @@ pub(crate) fn tray_click_toggles_overlay(
 pub(crate) struct TrayMenuModel {
     pub(crate) running: bool,
     pub(crate) starting: bool,
+    pub(crate) speed_testing: bool,
     pub(crate) mode: String,
     pub(crate) mode_type: String,
     pub(crate) selected_server_id: Option<String>,
@@ -867,8 +868,15 @@ pub(crate) fn build_tray_menu(
     let speed_test = MenuItem::with_id(
         app,
         "tray_speed_test",
-        crate::i18n::t(lang, crate::i18n::key::TRAY_SPEEDTEST),
-        has_real_nodes && !m.starting,
+        crate::i18n::t(
+            lang,
+            if m.speed_testing {
+                crate::i18n::key::TRAY_STOP_SPEEDTEST
+            } else {
+                crate::i18n::key::TRAY_SPEEDTEST
+            },
+        ),
+        m.speed_testing || (has_real_nodes && !m.starting),
         None::<&str>,
     )?;
 
@@ -962,6 +970,7 @@ pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {
     let next = TrayMenuModel {
         running: status.running,
         starting: status.starting,
+        speed_testing: commands::speedtest::stoppable_speed_test().is_some(),
         // 缺省与前端一致：`TrayMenu.tsx` 的 `config?.proxyMode ?? 'smart'` /
         // `config?.proxyModeType ?? 'systemProxy'`（两个入口显示同一档，不许分叉）。
         mode: projection.mode.unwrap_or_else(|| "smart".to_string()),
@@ -1356,6 +1365,10 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
             });
         }
         MenuAction::SpeedTest => {
+            if let Some(run_id) = commands::speedtest::stoppable_speed_test() {
+                commands::speedtest::server_speed_test_stop(run_id);
+                return;
+            }
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let state = app.state::<AppRuntime>();
@@ -1364,6 +1377,12 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                         .await;
                 let lang = i18n::app_lang(&app);
                 match response {
+                    // 用户自己停的，不发通知。
+                    Ok(response)
+                        if response
+                            .data
+                            .as_ref()
+                            .is_some_and(|data| data["reason"] == "cancelled") => {}
                     Ok(response) if response.success => {
                         let notice = response
                             .data

@@ -1,5 +1,6 @@
 import { cancelMeasurementConsent } from '../MeasurementStartNotice';
 import { runMobileSpeedTest, useMobileSpeedTestStore, mobileSpeedTestBusy } from '../use-mobile-speed-test';
+import { useStopSpeedTest } from '@/store/use-speed-test-run';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ServerConfig } from '@/contracts/types';
@@ -28,6 +29,7 @@ export function useHomeSpeedTest(args: {
 }): LatencyCheckVM {
   const { t } = useTranslation();
   const globalBusy = useMobileSpeedTestStore(mobileSpeedTestBusy);
+  const stop = useStopSpeedTest();
   const proxyStatus = useAppStore(s => s.proxyStatus);
   const observed = proxyStatus?.running ? undefined : proxyStatus?.iosSystemVpn;
   const [busyKind, setBusyKind] = useState<'current' | 'all' | null>(null);
@@ -121,7 +123,7 @@ export function useHomeSpeedTest(args: {
 
   return {
     busyKind,
-    busy: globalBusy,
+    busy: globalBusy || stop !== null,
     error,
     feedback,
     blocked,
@@ -129,5 +131,6 @@ export function useHomeSpeedTest(args: {
     allUnavailable,
     onRunCurrent: () => void runCurrent(),
     onRunAll: () => void runAll(),
+    stop,
   };
 }

@@ -201,7 +201,7 @@ const baseProps = (over: Partial<HomeScreenViewProps> = {}): HomeScreenViewProps
   latencyCheck: {
     busyKind: null, error: null, feedback: null, blocked: null,
     blockedStatus: 'mobileHome.notApplicable', allUnavailable: null,
-    onRunCurrent: () => {}, onRunAll: () => {},
+    onRunCurrent: () => {}, onRunAll: () => {}, stop: null,
   },
   tsExitWarning: 'none',
   onTsExitAction: () => {},
@@ -1150,14 +1150,28 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
     const html = render({ latencyCheck: {
       busyKind: 'all', error: 'request failed', feedback: null,
       blocked: 'connect first', blockedStatus: 'idle', allUnavailable: null,
-      onRunCurrent: () => {}, onRunAll: () => {},
+      onRunCurrent: () => {}, onRunAll: () => {}, stop: null,
     } });
     const panel = html.slice(html.indexOf('class="h-control-panel"'), html.indexOf('data-home-card="unlock-detection"'));
     expect(panel).toContain('mobileHome.currentSpeedTest');
-    expect(panel).toContain('mobileHome.allSpeedTestBusy');
+    expect(panel).toMatch(/<button[^>]*aria-busy="true"[^>]*disabled=""[^>]*aria-label="mobileHome\.allSpeedTest"/);
     expect(panel).toContain('aria-label="View Details About mobileHome.latencyLabel"');
     expect(panel.replace(/<[^>]*>/g, '')).not.toContain('connect first');
     expect(panel).toContain('role="alert"');
+  });
+
+  it('批量测速进行中，「全部测速」按钮改为可点的停止；已点停止后禁用', () => {
+    for (const pending of [false, true]) {
+      const html = render({ latencyCheck: {
+        ...baseProps().latencyCheck!, busy: true, busyKind: 'all', allUnavailable: 'blocked reason',
+        stop: { pending, run: () => {} },
+      } });
+      const tag = /<button[^>]*aria-label="nodes\.stopTest"[^>]*>/.exec(html)?.[0] ?? '';
+      expect(tag).toContain('h-latency-action');
+      expect(tag).not.toContain('data-disabled-reason');
+      expect(/\sdisabled=/.test(tag)).toBe(pending);
+      expect(html).not.toContain('aria-label="mobileHome.allSpeedTest"');
+    }
   });
 
   it('停止态仍显示已测节点延迟，只有未测节点显示阻断状态，当前测速保持禁用', () => {

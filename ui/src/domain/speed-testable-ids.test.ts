@@ -1,7 +1,7 @@
 /**
  * 「全量测速」目标集选取回归测（`speedTestableIds`）—— 钉死「主窗口只测速当前节点」那条真机指控。
  *
- * 根因是 UI 层：`HomeScreen` 曾硬编码 `speedTest([currentServer.id])`，而后端分波批量编排一直是好的。
+ * 根因是 UI 层：`HomeScreen` 曾硬编码 `speedTest([currentServer.id])`，而后端批量编排一直是好的。
  * 对齐 上游 `connection-control-card.tsx:156` 的 `useSpeedTest(servers)` → `use-speed-test.ts:48-50`。
  *
  * 本文件锁两件事：

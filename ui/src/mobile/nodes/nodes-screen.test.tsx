@@ -234,6 +234,7 @@ const baseProps = (over: Partial<NodesScreenViewProps> = {}): NodesScreenViewPro
   meshTunnelHealth: 'none',
   coreRunning: true,
   testing: false,
+  stop: null,
   copyBusy: false,
   refreshBusy: false,
   testableTotal: 2,
@@ -568,6 +569,16 @@ describe('④ IA §4.10：核停时测速**在场且置灰且有理由**，不�
     expect(button(html, 'nodes.testAll')).not.toContain('disabled');
     expect(button(html, 'nodes.testVisible')).toContain('data-disabled-reason');
     expect(button(html, 'nodes.batch')).toBeDefined();
+  });
+  it('turns the all-node speed test into a stop action while a batch runs', () => {
+    for (const pending of [false, true]) {
+      const html = render({ coreRunning: false, testing: true, stop: { pending, run: () => {} } });
+      const tag = button(html, 'nodes.stopTest') ?? '';
+      expect(tag).toContain('mn-test-all');
+      expect(tag).not.toContain('data-disabled-reason');
+      expect(/\sdisabled=/.test(tag)).toBe(pending);
+      expect(html).not.toContain('aria-label="nodes.testAll"');
+    }
   });
   it('keeps both muted controls without a persistent reason line when Core is stopped', () => {
     const html = render({ coreRunning: false });

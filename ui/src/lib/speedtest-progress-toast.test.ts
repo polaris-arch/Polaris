@@ -578,6 +578,7 @@ describe('中断后的恢复动作：继续剩余 / 重测原范围 / 关闭', (
     for (const [reason, key] of Object.entries(wanted)) {
       const intent = actionsOf(reason as SpeedTestInterruptReason);
       expect(intent?.msgKey, `${reason} 的标题键`).toBe(key);
+      expect(intent?.level, `${reason}：用户自己停的不用警告色`).toBe(reason === 'cancelled' ? 'info' : 'warning');
       expect(intent?.descKey).toBe('nodes.speedTestInterruptedSummary');
       expect(intent?.dismissLabelKey).toBe('nodes.speedTestDismiss');
       expect(intent?.actions, `${reason} 的动作集合必须与让位档完全一致`).toEqual(

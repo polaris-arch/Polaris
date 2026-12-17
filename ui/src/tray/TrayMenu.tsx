@@ -57,6 +57,7 @@ import { traySwitchFeedback } from './switch-receipt';
 import { beginSwitchReceiptFeedback, receiveSwitchRejection } from '@/components/screens/shared/switch-receipt-feedback';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { useLatencyStore, subscribeLatencyEvents } from '@/store/use-latency-store';
+import { subscribeSpeedTestRun, useStopSpeedTest } from '@/store/use-speed-test-run';
 import { latLevel } from '@/components/screens/shared/format';
 // 节点行国旗：与首页出口选单**同一个渲染器 + 同一个数据源**（名称派生 `flagCodeForName`）——
 // 那处的语义是「这个节点自称在哪」，托盘节点行是同一件事的另一个视图，故共用而不新写。
@@ -464,6 +465,8 @@ export default function TrayMenu() {
   useEffect(() => armFontsReadyRemeasure(document, requestRemeasure), [requestRemeasure]);
 
   useEffect(() => subscribeLatencyEvents({ poll: false }), []);
+  useEffect(() => subscribeSpeedTestRun(), []);
+  const stopSpeedTest = useStopSpeedTest();
   useEffect(() => api.proxy.onError((event) => {
     if (event.errorCode === 'RUNTIME_SELECTION_REJECTED') {
       receiveSwitchRejection(event.errorParams?.selectionIntentGeneration);
@@ -1078,12 +1081,13 @@ export default function TrayMenu() {
 
             <div className="tray-sep" />
             {/* 测速（原型 tray-speedtest L2925，闪电图标）：测选中节点，结果流式回填 nodes 视图延迟徽标。
-                在测则置灰 + 文案转「测速中」（互斥闸前端半）。 */}
-            <button className="tray-i" onClick={() => void onSpeedTest()} disabled={testing}>
+                批量在测时这一项改为停止；运行号到达之前置灰 + 文案转「测速中」（互斥闸前端半）。 */}
+            <button className="tray-i" onClick={stopSpeedTest ? stopSpeedTest.run : () => void onSpeedTest()}
+              disabled={stopSpeedTest ? stopSpeedTest.pending : testing}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                 <path d="M13 2L4 14h6l-1 8 9-12h-6z" />
               </svg>
-              <span>{testing ? t('tray.testing') : t('tray.speedtest')}</span>
+              <span>{stopSpeedTest ? t('tray.stopSpeedtest') : testing ? t('tray.testing') : t('tray.speedtest')}</span>
             </button>
             <button
               className="tray-i"

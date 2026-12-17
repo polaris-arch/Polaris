@@ -73,7 +73,8 @@ export const useMobileSpeedTestStore = create<State>((set, get) => ({
     let task = taskFor(get().task, event.runId, get().request);
     if (!task) return;
     if (!isSpeedTestCountProgress(event)) {
-      if (!active(task)) return;
+      // 开始与结束只用来切换停止按钮（`use-speed-test-run`），不是这份进度的一部分。
+      if (!active(task) || event.phase === 'started' || event.phase === 'ended') return;
       if (event.phase === 'measuring') {
         task = withMeasurementContext(task, event.measurementContext);
         if (task) set({ task: { ...task, phase: 'running' } });

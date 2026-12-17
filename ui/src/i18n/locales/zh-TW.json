@@ -144,6 +144,7 @@
     "noResults": "無相符項目",
     "refresh": "重新整理",
     "copy": "複製",
+    "stop": "停止",
     "all": "全部",
     "confirm": "確認",
     "add": "新增",
@@ -2560,6 +2561,7 @@
       "mesh": "組網"
     },
     "testAll": "全部測速",
+    "stopTest": "停止測速",
     "testGroup": "測速",
     "speedScope": {
       "label": "測速範圍",
@@ -3092,7 +3094,6 @@
     "notApplicable": "不適用",
     "currentSpeedTest": "目前測速",
     "allSpeedTest": "全部測速",
-    "allSpeedTestBusy": "全部測速中",
     "hostTrafficTitle": "流量 TOP",
     "hostTrafficCount": "顯示 {{shown}} / {{total}} 項",
     "hostTrafficViewTop": "查看前 {{count}} 項",

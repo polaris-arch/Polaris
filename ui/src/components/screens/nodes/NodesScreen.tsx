@@ -457,6 +457,7 @@ export function NodesScreen() {
 
   const {
     testing,
+    stop,
     testAll,
     testGroup,
     canTestAll,
@@ -589,6 +590,7 @@ export function NodesScreen() {
         <NodesHeader
           t={t}
           testAll={testAll}
+          stop={stop}
           canTestAll={canTestAll}
           testScoped={batchMode ? testSelected : testGroup}
           canTestScoped={batchMode ? canTestSelection : canTestGroup}

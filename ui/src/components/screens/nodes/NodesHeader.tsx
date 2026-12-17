@@ -1,4 +1,5 @@
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
+import { NodeSpeedStopIcon } from '@/icons/NodeSpeedStopIcon';
 import type { TFunction } from 'i18next';
 import type { DialogDesc } from '@/components/dialogs/dialog-store';
 import type { AnchoredMenu } from '@/lib/use-anchored-menu';
@@ -7,6 +8,8 @@ interface Props {
   children: React.ReactNode;
   t: TFunction;
   testAll: () => void;
+  /** 有批量测速在跑：原「全部测速」按钮改为停止。 */
+  stop: { pending: boolean; run: () => void } | null;
   testing: boolean;
   canTestAll: boolean;
   canTestScoped: boolean;
@@ -26,6 +29,7 @@ export function NodesHeader({
   children,
   t,
   testAll,
+  stop,
   testing,
   canTestAll,
   canTestScoped,
@@ -143,10 +147,10 @@ export function NodesHeader({
             <NodeSpeedIcon />
             <span>{t(batchMode ? 'nodes.speedScope.selection' : 'nodes.speedScope.group')}</span>
           </button>
-          <button type="button" className="btn ghost" data-collapse-floating-actions onClick={testAll}
-            aria-label={t('nodes.testAll')} data-tip={t('nodes.testAll')}
-            disabled={testing || !canTestAll}>
-            <NodeSpeedIcon /><span>{t('common.all')}</span>
+          <button type="button" className="btn ghost" data-collapse-floating-actions onClick={stop ? stop.run : testAll}
+            aria-label={t(stop ? 'nodes.stopTest' : 'nodes.testAll')} data-tip={t(stop ? 'nodes.stopTest' : 'nodes.testAll')}
+            disabled={stop ? stop.pending : testing || !canTestAll}>
+            {stop ? <NodeSpeedStopIcon /> : <NodeSpeedIcon />}<span>{t(stop ? 'common.stop' : 'common.all')}</span>
           </button>
         </div>
     </div>

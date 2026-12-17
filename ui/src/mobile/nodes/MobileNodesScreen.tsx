@@ -7,6 +7,7 @@ import { cancelMeasurementConsent } from '../MeasurementStartNotice';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
 import { autoSelectTarget } from '@/domain/auto-select-target';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
+import { useStopSpeedTest } from '@/store/use-speed-test-run';
 import { runMobileSpeedTest, useMobileSpeedTestStore, mobileSpeedTestBusy } from '../use-mobile-speed-test';
 /**
  * 移动端「节点」屏的**接线层**：读 store、发 IPC、把结果整形成 `view-model.ts` 的 props。
@@ -286,6 +287,7 @@ export function MobileNodesScreen(): ReactElement {
   // ── 写操作：唯一出口 `runWrite`（IA 裁定 #14）─────────────────────────────
   const switchServer = useAppStore((s) => s.switchServer);
   const globalTesting = useMobileSpeedTestStore(mobileSpeedTestBusy);
+  const stop = useStopSpeedTest();
   const [testing, setTesting] = useState(false);
   const [copyBusy, setCopyBusy] = useState(false);
   const copyInFlight = useRef(false);
@@ -852,7 +854,8 @@ export function MobileNodesScreen(): ReactElement {
       meshTunnelHealth={meshTunnelHealth}
       coreRunning={connected}
       observedSpeedTestBlock={observedBlock}
-      testing={testing || globalTesting}
+      testing={testing || globalTesting || stop !== null}
+      stop={stop}
       copyBusy={copyBusy}
       refreshBusy={refreshBusy}
       onTestAll={() => runSpeedTest(speedTestableIds(servers, speedTestCaps, stagedOnly))}

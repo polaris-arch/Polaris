@@ -144,6 +144,7 @@
     "noResults": "نتیجه‌ای یافت نشد",
     "refresh": "تازه‌سازی",
     "copy": "کپی",
+    "stop": "توقف",
     "all": "همه",
     "confirm": "تأیید",
     "add": "افزودن",
@@ -2243,6 +2244,7 @@
       "mesh": "مش"
     },
     "testAll": "تست همه",
+    "stopTest": "توقف تست سرعت",
     "testGroup": "تست",
     "speedScope": {
       "label": "محدودهٔ آزمون سرعت",
@@ -3092,7 +3094,6 @@
     "notApplicable": "نامربوط",
     "currentSpeedTest": "آزمایش فعلی",
     "allSpeedTest": "آزمایش همه",
-    "allSpeedTestBusy": "در حال آزمایش همه",
     "hostTrafficTitle": "برترین میزبان‌ها بر اساس ترافیک",
     "hostTrafficCount": "نمایش {{shown}} از {{total}}",
     "hostTrafficViewTop": "نمایش {{count}} مورد برتر",

@@ -219,6 +219,11 @@ export const serverApi = {
     return invoke(IPC_CHANNELS.SERVER_SPEED_TEST, { serverIds, allowStart, currentOnly });
   },
 
+  /** 停止正在跑的手动测速；返回是否真的停到了 `runId` 那一轮。 */
+  async stopSpeedTest(runId: string): Promise<boolean> {
+    return invoke(IPC_CHANNELS.SERVER_SPEED_TEST_STOP, { runId });
+  },
+
   /** 订阅测速单个节点完成事件（流式增量显示，不等队列）。 */
   onSpeedTestResult(
     listener: (data: SpeedTestResultPayload) => void

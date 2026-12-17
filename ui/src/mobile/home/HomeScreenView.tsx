@@ -14,6 +14,7 @@ import { useDismissableLayer } from '../back-stack';
 import { layoutHomeBook } from '../ios-layout';
 import { MobileInfo } from '../MobileInfo';
 import { MobileActionReasonButton } from '../MobileActionReasonButton';
+import { StableLabel } from '../StableLabel';
 import { MobileToolbarSearchField, MobileToolbarSearchToggle, useMobileToolbarSearch } from '../MobileToolbarSearch';
 import { SheetHeading } from '../SheetHeading';
 import { reserveSheetFocusReturn } from '../sheet-trigger';
@@ -616,10 +617,11 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : mobileLatencyLevel(props.node.latencyMs);
   const allSpeedTest = latencyCheck && (
-    <MobileActionReasonButton className="h-latency-action" label={t('mobileHome.allSpeedTest')}
-      reason={latencyCheck.allUnavailable} onClick={latencyCheck.onRunAll}
-      disabled={latencyCheck.busy || latencyCheck.busyKind !== null} aria-busy={latencyCheck.busyKind === 'all'}>
-      {t(latencyCheck.busyKind === 'all' ? 'mobileHome.allSpeedTestBusy' : 'mobileHome.allSpeedTest')}
+    <MobileActionReasonButton className="h-latency-action" label={t(latencyCheck.stop ? 'nodes.stopTest' : 'mobileHome.allSpeedTest')}
+      reason={latencyCheck.stop ? null : latencyCheck.allUnavailable} onClick={latencyCheck.stop ? latencyCheck.stop.run : latencyCheck.onRunAll}
+      disabled={latencyCheck.stop ? latencyCheck.stop.pending : latencyCheck.busy || latencyCheck.busyKind !== null}
+      aria-busy={latencyCheck.busyKind === 'all'}>
+      <StableLabel base={t('mobileHome.allSpeedTest')} alt={t('common.stop')} showAlt={!!latencyCheck.stop} />
     </MobileActionReasonButton>
   );
   /* 详情弹层看的是**当下**那条结果，不是打开那一刻的快照：检测在飞时结果整体被替换，
