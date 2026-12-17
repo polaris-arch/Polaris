@@ -41,6 +41,7 @@ targets:
         type: folder
       - path: LaunchScreen.storyboard
       - path: QuickControls/OpenPolarisIntent.swift
+      - path: QuickControls/QuickRoutingIntent.swift
     info:
       path: polaris_iOS/Info.plist
       properties:

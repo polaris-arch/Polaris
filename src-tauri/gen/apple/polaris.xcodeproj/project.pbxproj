@@ -43,6 +43,9 @@
 		A5C4919BCD6F3A7B4DBF0EF9 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C51AAEA62F65EEE2557A78B0 /* NetworkExtension.framework */; };
 		E9CA2F4BED49261CA0151E95 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3727C87FB5A81EE964BD0BF6 /* WidgetKit.framework */; };
 		F45B31D9D6723A05BB64ED7A /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = E2EB7CE5AB07A19FCC277B05 /* Localizable.strings */; };
+		7D1C5E0A9B3F4C2E8A6D1002 /* QuickRoutingIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1C5E0A9B3F4C2E8A6D1001 /* QuickRoutingIntent.swift */; };
+		7D1C5E0A9B3F4C2E8A6D1003 /* QuickRoutingIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1C5E0A9B3F4C2E8A6D1001 /* QuickRoutingIntent.swift */; };
+		7D1C5E0A9B3F4C2E8A6D1005 /* QuickRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1C5E0A9B3F4C2E8A6D1004 /* QuickRouting.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -395,6 +398,8 @@
 		F05137140983D77FF4B10ACF /* OpenPolarisIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenPolarisIntent.swift; sourceTree = "<group>"; };
 		FCBB3CF21A6FBD56894470CC /* polaris_QuickControls.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = polaris_QuickControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FEB3EC0A1D57AC4F258D6397 /* fa */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fa; path = fa.lproj/Localizable.strings; sourceTree = "<group>"; };
+		7D1C5E0A9B3F4C2E8A6D1001 /* QuickRoutingIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickRoutingIntent.swift; sourceTree = "<group>"; };
+		7D1C5E0A9B3F4C2E8A6D1004 /* QuickRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickRouting.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1952,6 +1957,7 @@
 		FAE6A7BBA4A3B70E85AC2DA1 /* polaris_iOS */ = {
 			isa = PBXGroup;
 			children = (
+				7D1C5E0A9B3F4C2E8A6D1004 /* QuickRouting.swift */,
 				E42C59B378F492A902F8D662 /* Info.plist */,
 				0470208751411CE4860AFB1B /* polaris_iOS.entitlements */,
 				5629A758C7874284DD7B7592 /* InfoPlist.strings */,
@@ -1973,6 +1979,7 @@
 				F05137140983D77FF4B10ACF /* OpenPolarisIntent.swift */,
 				A12C3659739254C6B16A6FFD /* QuickConnection.swift */,
 				1F645903413A39B6FC547DE3 /* QuickControls.swift */,
+				7D1C5E0A9B3F4C2E8A6D1001 /* QuickRoutingIntent.swift */,
 				E2EB7CE5AB07A19FCC277B05 /* Localizable.strings */,
 			);
 			path = QuickControls;
@@ -2166,6 +2173,8 @@
 			files = (
 				BEE6484431828409D7F573F8 /* main.mm in Sources */,
 				4E0A23B51C83E6F1DDF741C6 /* OpenPolarisIntent.swift in Sources */,
+				7D1C5E0A9B3F4C2E8A6D1005 /* QuickRouting.swift in Sources */,
+				7D1C5E0A9B3F4C2E8A6D1002 /* QuickRoutingIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2186,6 +2195,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8E418BEDB892670EBFC9DA53 /* OpenPolarisIntent.swift in Sources */,
+				7D1C5E0A9B3F4C2E8A6D1003 /* QuickRoutingIntent.swift in Sources */,
 				61FEFA70DA4F2D7CCA96E7C1 /* QuickConnection.swift in Sources */,
 				5FB42CE21A7C243E31D8042A /* QuickControls.swift in Sources */,
 				1CF78258D94088ADF7DAC52E /* VpnEvidence.swift in Sources */,

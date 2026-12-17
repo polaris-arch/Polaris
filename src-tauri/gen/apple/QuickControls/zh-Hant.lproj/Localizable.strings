@@ -6,7 +6,10 @@
 "quick_needs_app" = "開啟 Polaris 連線";
 "quick_connect" = "連線";
 "quick_auto_node" = "自動";
+"quick_exit_block" = "阻斷";
+"quick_routing_smart" = "智慧";
 "quick_routing_global" = "全域";
 "quick_routing_direct" = "直連";
 "quick_session %@ %@" = "本次 ↓%1$@ ↑%2$@";
+"quick_last_session %@ %@" = "上次 ↓%1$@ ↑%2$@";
 "quick_widget_small" = "連線開關";

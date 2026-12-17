@@ -6,7 +6,10 @@
 "quick_needs_app" = "Open Polaris to connect";
 "quick_connect" = "Connect";
 "quick_auto_node" = "Auto";
+"quick_exit_block" = "Blocked";
+"quick_routing_smart" = "Smart";
 "quick_routing_global" = "Global";
 "quick_routing_direct" = "Direct";
 "quick_session %@ %@" = "Session ↓%1$@ ↑%2$@";
+"quick_last_session %@ %@" = "Last ↓%1$@ ↑%2$@";
 "quick_widget_small" = "Connection";

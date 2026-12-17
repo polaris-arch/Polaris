@@ -7,24 +7,28 @@ struct QuickSnapshot {
     let state: QuickState
     var connectedAt: Date?
     var node: String?
-    var automatic = false
-    /// Nil for smart routing, which needs no reminder.
+    /// What is selected instead of a node: `auto`, `direct` or `block`.
+    var exit: String?
+    /// `smart`, `global` or `direct`. Nil before anything was saved.
     var routing: String?
-    /// Download and upload of this connection.
+    /// Download and upload of this connection, or of the last one once it has ended.
     var traffic: [UInt64]?
 }
 
 /// What a widget or control may show, and the one system VPN profile it may start or stop.
 enum QuickConnection {
     /// Written by `quick_connect.rs`.
-    private struct Exit: Decodable {
+    private struct Choice: Decodable {
         let node: String?
-        let auto: Bool
+        let exit: String?
         let proxyMode: String
     }
 
+    /// What the connection uses, when that differs from the saved choice around it.
+    private struct Running: Decodable { let running: Choice? }
+
     static func snapshot() async -> QuickSnapshot {
-        guard let manager = try? await manager() else { return QuickSnapshot(state: .needsApp) }
+        guard let manager = try? await manager() else { return snapshot(.needsApp) }
         // Timelines are reloaded while NE is still finishing the change that asked for it.
         let status = await settle(manager.connection, seconds: 4) { $0 != .connecting && $0 != .disconnecting }
         let state: QuickState
@@ -34,16 +38,25 @@ enum QuickConnection {
         case .disconnecting: state = .disconnecting
         default: state = mayStart(manager) ? .disconnected : .needsApp
         }
-        // The App may connect another node next, so nothing about the last one is shown.
-        guard state != .needsApp else { return QuickSnapshot(state: state) }
-        let exit = (try? directory()).flatMap { try? Data(contentsOf: $0.appendingPathComponent("quick-connect.json")) }
-            .flatMap { try? JSONDecoder().decode(Exit.self, from: $0) }
-        var snapshot = QuickSnapshot(state: state, node: exit?.node, automatic: exit?.auto == true)
-        snapshot.routing = ["global": "quick_routing_global", "direct": "quick_routing_direct"][exit?.proxyMode ?? ""]
+        var snapshot = snapshot(state)
         if state == .connected {
             snapshot.connectedAt = manager.connection.connectedDate
             snapshot.traffic = await traffic(manager.connection)
         }
+        return snapshot
+    }
+
+    /// Without a connection, the saved choice is what the next one will use.
+    private static func snapshot(_ state: QuickState) -> QuickSnapshot {
+        var snapshot = QuickSnapshot(state: state)
+        guard let directory = try? directory() else { return snapshot }
+        if let data = try? Data(contentsOf: directory.appendingPathComponent("quick-connect.json")) {
+            let running = state == .connected || state == .disconnecting
+                ? (try? JSONDecoder().decode(Running.self, from: data))?.running : nil
+            let choice = running ?? (try? JSONDecoder().decode(Choice.self, from: data))
+            (snapshot.node, snapshot.exit, snapshot.routing) = (choice?.node, choice?.exit, choice?.proxyMode)
+        }
+        if state == .disconnected || state == .needsApp { snapshot.traffic = vpnLastTraffic(in: directory) }
         return snapshot
     }
 
@@ -129,3 +142,6 @@ struct QuickToggleIntent: SetValueIntent {
         return .result()
     }
 }
+
+/// `QuickRoutingIntent` runs in the App, whose own version reaches the Rust runtime.
+func setRouting(_: String) async -> Bool { false }

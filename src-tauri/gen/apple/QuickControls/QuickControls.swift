@@ -66,11 +66,12 @@ private struct QuickControl: ControlWidget {
 
 /// Light and dark values of `ui/src/styles/tokens.css`, which widgets cannot read.
 private enum Token {
-    case surface, fg, fgDim, fgFaint, flow, flowWeak, aurora, warn, err, errWeak
+    case surface, hair, fg, fgDim, fgFaint, flow, flowWeak, aurora, warn, err, errWeak
 
     func color(_ scheme: ColorScheme) -> Color {
         let hex: (light: UInt32, dark: UInt32) = switch self {
         case .surface: (0xFCFDFF, 0x131A22)
+        case .hair: (0xB2BCC6, 0x454F5A)
         case .fg: (0x18212B, 0xEEF1F5)
         case .fgDim: (0x3D4854, 0xC4CBD4)
         case .fgFaint: (0x4C5865, 0xB0B7C0)
@@ -108,34 +109,70 @@ private struct QuickWidgetView: View {
             status
             Spacer(minLength: 4)
             title.font(.system(size: 21, weight: .bold))
+            Spacer(minLength: 2)
+            if let traffic = snapshot.traffic {
+                Text(verbatim: "↓\(quickBytes(traffic[0])) ↑\(quickBytes(traffic[1]))")
+                    .font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(color(.fgDim))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
             Spacer(minLength: 6)
             toggle
         }
     }
 
     private var medium: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    status
-                    if let start = snapshot.connectedAt {
-                        Text(start, style: .timer).font(.system(size: 14)).monospacedDigit()
-                            .foregroundStyle(color(.fgDim)).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 4)
-                title.font(.system(size: 26, weight: .bold))
-                Spacer(minLength: 4)
-                if let traffic = snapshot.traffic {
-                    Text("quick_session \(quickBytes(traffic[0])) \(quickBytes(traffic[1]))")
-                        .font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(color(.fgDim))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                }
+        VStack(spacing: 8) {
+            HStack(spacing: 14) {
+                details
+                toggle.frame(width: 104)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            toggle.frame(width: 104)
+            modes
         }
     }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                status
+                if let start = snapshot.connectedAt {
+                    Text(start, style: .timer).font(.system(size: 14)).monospacedDigit()
+                        .foregroundStyle(color(.fgDim)).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            title.font(.system(size: 26, weight: .bold))
+            Spacer(minLength: 4)
+            if let traffic = snapshot.traffic {
+                let (down, up) = (quickBytes(traffic[0]), quickBytes(traffic[1]))
+                (snapshot.connectedAt == nil ? Text("quick_last_session \(down) \(up)") : Text("quick_session \(down) \(up)"))
+                    .font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(color(.fgDim))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var modes: some View {
+        HStack(spacing: 0) {
+            ForEach(["smart", "global", "direct"], id: \.self) { mode in
+                let on = mode == snapshot.routing
+                Button(intent: QuickRoutingIntent(mode: mode)) {
+                    Text(routing(mode)).font(.system(size: 14, weight: on ? .semibold : .medium))
+                        .foregroundStyle(color(on ? .flow : .fgDim)).lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(on ? color(.flowWeak) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .frame(height: 38)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(color(.hair)))
+    }
+
+    private func routing(_ mode: String) -> LocalizedStringKey { LocalizedStringKey("quick_routing_" + mode) }
 
     private var status: some View {
         let (dot, label): (Token, LocalizedStringKey) = switch snapshot.state {
@@ -147,9 +184,9 @@ private struct QuickWidgetView: View {
         }
         return HStack(spacing: 8) {
             Circle().fill(color(dot)).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(color(.fgDim)).lineLimit(2)
-            if let routing = snapshot.routing {
-                Text(LocalizedStringKey(routing)).font(.system(size: 11)).foregroundStyle(color(.flow)).lineLimit(1)
+            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(color(.fgDim)).lineLimit(2).minimumScaleFactor(0.7)
+            if family == .systemSmall, let mode = snapshot.routing {
+                Text(routing(mode)).font(.system(size: 11)).foregroundStyle(color(.flow)).lineLimit(1)
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(color(.flowWeak), in: Capsule()).fixedSize()
             }
@@ -158,7 +195,12 @@ private struct QuickWidgetView: View {
 
     /// Without a node to name, the widget still says what it opens.
     private var title: some View {
-        let name = snapshot.automatic ? Text("quick_auto_node") : snapshot.node.map { Text(verbatim: $0) }
+        let name = switch snapshot.exit {
+        case "auto": Text("quick_auto_node")
+        case "direct": Text("quick_routing_direct")
+        case "block": Text("quick_exit_block")
+        default: snapshot.node.map { Text(verbatim: $0) }
+        }
         return (name ?? Text(verbatim: "Polaris")).foregroundStyle(color(.fg))
             .lineLimit(2).minimumScaleFactor(0.8).privacySensitive(name != nil)
     }

@@ -364,6 +364,19 @@ struct VpnQuickStart: Codable {
     }
 }
 
+/// Download and upload of the last run, for widgets to show once it has ended.
+func vpnLastTraffic(in directory: URL) -> [UInt64]? {
+    (try? Data(contentsOf: directory.appendingPathComponent("quick-traffic.json")))
+        .flatMap { try? JSONDecoder().decode([UInt64].self, from: $0) }.flatMap { $0.count == 2 ? $0 : nil }
+}
+
+func vpnSetLastTraffic(_ totals: [UInt64]?, in directory: URL) {
+    let url = directory.appendingPathComponent("quick-traffic.json")
+    guard let totals else { try? FileManager.default.removeItem(at: url); return }
+    try? JSONEncoder().encode(totals).write(to: url,
+        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+}
+
 func vpnAppVersion() -> String {
     ["CFBundleShortVersionString", "CFBundleVersion"]
         .map { Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "" }.joined(separator: "-")

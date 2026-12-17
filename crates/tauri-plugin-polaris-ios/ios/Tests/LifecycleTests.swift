@@ -1529,7 +1529,7 @@ struct LifecycleTests {
         refused("a connection the App never confirmed was repeated")
         let saved = Data("{\"proxyMode\":\"smart\"}".utf8), settings = root.appendingPathComponent("config.json")
         try saved.write(to: settings)
-        let confirmed: [String: Any] = ["auto": false, "proxyMode": "smart", "configDigest": VpnQuickStart.digest(saved)]
+        let confirmed: [String: Any] = ["proxyMode": "smart", "configDigest": VpnQuickStart.digest(saved)]
         try save(confirmed, "quick-connect.json")
         _ = try vpnQuickStart(in: root, profile: profileFields)
         try Data("{\"proxyMode\":\"global\"}".utf8).write(to: settings)

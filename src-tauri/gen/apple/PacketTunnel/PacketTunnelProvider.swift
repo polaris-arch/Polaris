@@ -566,12 +566,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startTrafficMonitor(identity: TunnelIdentity, generation: UInt64) {
         stopTrafficMonitor()
+        // A run that dies without a stop leaves nothing, not the totals of an older one.
+        if let directory = try? sharedDirectory() { vpnSetLastTraffic(nil, in: directory) }
         let monitor = TunnelTrafficMonitor(queue: trafficQueue, lifecycle: lifecycle, identity: identity, generation: generation)
         trafficMonitor = monitor
         monitor.start()
     }
 
     private func stopTrafficMonitor() {
+        if let totals = trafficMonitor?.totals(), let directory = try? sharedDirectory() {
+            vpnSetLastTraffic(totals, in: directory)
+        }
         trafficMonitor?.stop()
         trafficMonitor = nil
     }
