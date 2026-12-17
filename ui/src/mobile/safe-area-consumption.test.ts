@@ -248,7 +248,9 @@ transfer(ios('.m-shell[data-navigation="visible"]:has(> .m-dock > .m-pending-slo
   '.m-page', '--m-page-end-gap', '--m-scroll-safe-b');
 transfer(ios('.m-shell[data-navigation="visible"]', '[data-ios-bottom-nav-edge]:not([data-fold-posture])'), 'padding-top', '0',
   '.m-page', '--m-page-start-gap', '--m-scroll-safe-t');
-// Android's portrait page runs under its floating capsule the same way.
+// Android's page does the same beside its rail and under its floating capsule.
+transfer(selectorKey(':root[data-mobile-os="android"][data-mobile-navigation-rail]:not([data-fold-posture]) .m-shell[data-navigation="visible"]:has(> .m-dock > .m-pending-slot:empty)'),
+  'padding-top', '0', '.m-page', '--m-page-start-gap', '--m-scroll-safe-t');
 transfer(selectorKey(':root[data-mobile-os="android"]:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation="visible"]:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty)'),
   'padding-top', '0', '.m-page', '--m-page-start-gap', '--m-scroll-safe-t');
 // Blocking screen sheets paint through the former dock and now reserve the system strip themselves.

@@ -491,7 +491,8 @@ export function MobileShell({
       const shell = dock.parentElement;
       if (!shell) return;
       const isPainted = (css: CSSStyleDeclaration) => css.display !== 'contents' &&
-        (css.backgroundColor !== 'rgba(0, 0, 0, 0)' || css.backgroundImage !== 'none');
+        (css.backgroundColor !== 'rgba(0, 0, 0, 0)' || css.backgroundImage !== 'none' ||
+          (css.backdropFilter || 'none') !== 'none');
       const tabsPaint = getComputedStyle(tabs);
       const material = isPainted(tabsPaint) ? tabsPaint : getComputedStyle(nav);
       const painted = isPainted(material);

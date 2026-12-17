@@ -1,6 +1,6 @@
 /** Real Chromium/CSS fixtures exercise the native-data consumer; these are not iPhone Duo runtime claims. */
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
-import { chromium, type Browser, type Locator, type Page } from '@playwright/test';
+import { chromium, type Browser, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { stripTypeScriptTypes } from 'node:module';
@@ -116,18 +116,6 @@ async function observe(page: Page, name: string, selectors: string[], extra: Rec
         overflowY: getComputedStyle(el).overflowY, offsetParent: el.offsetParent?.className ?? null, dataset: { ...el.dataset } };
     }),
   }), selectors) });
-}
-
-async function selectedBackground(tab: Locator) {
-  return tab.evaluate(el => {
-    const item = el.getBoundingClientRect();
-    const nav = el.closest('.m-nav')!.getBoundingClientRect();
-    const marker = getComputedStyle(el, '::before');
-    return {
-      bottomGap: nav.bottom - item.bottom + parseFloat(marker.bottom),
-      outsideHit: document.elementFromPoint(item.x + item.width / 2, item.bottom + 1)?.closest('button') === el,
-    };
-  });
 }
 
 describe('local UIKit reserved-region consumption', () => {
@@ -267,10 +255,6 @@ describe('local UIKit reserved-region consumption', () => {
       const surface = await nav.boundingBox();
       expect(surface).toMatchObject({ x: 16, width: 408, height: platform === 'ios' ? 61 : 48 + 2 * capsuleInset });
       expect(surface!.y + surface!.height).toBe(platform === 'ios' ? 934 : 932 - capsuleGap);
-      // Android's underline paints across the capsule padding up to its border.
-      expect(await selectedBackground(nav.locator('[aria-current="page"]'))).toEqual({
-        bottomGap: platform === 'android' ? capsuleBorder : 2, outsideHit: false,
-      });
       expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight - 2)?.className))
         .toBe(platform === 'ios' ? 'm-shell' : 'm-dock');
 
@@ -347,10 +331,6 @@ describe('local UIKit reserved-region consumption', () => {
       }));
       measurements.push({ name: 'compact-wide-nav-items', geometry });
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width);
-      expect(await page.locator('.m-nav-item').first().evaluate(el => {
-        const indicator = getComputedStyle(el, '::before');
-        return { width: indicator.width, height: indicator.height, top: indicator.top };
-      })).toEqual({ width: '28px', height: '2px', top: '0px' });
       for (const item of geometry.items) {
         expect(item.left).toBeGreaterThanOrEqual(geometry.bounds.left);
         expect(item.right).toBeLessThanOrEqual(geometry.bounds.right);
@@ -405,7 +385,6 @@ describe('local UIKit reserved-region consumption', () => {
         document.querySelector('.m-nav-item:last-child')!.setAttribute('aria-current', 'page');
       });
       const bar = page.locator('.m-nav');
-      const selected = bar.locator('[aria-current="page"]');
       for (const [width, height, scale, left, right] of [
         [740, 900, 1, 0, 0], [740, 900, 1, 59, 0], [740, 900, 1, 0, 59],
         [669, 951, 1, 0, 0], [669, 951, 2, 0, 0],
@@ -418,7 +397,6 @@ describe('local UIKit reserved-region consumption', () => {
           const { x, width, bottom } = el.getBoundingClientRect();
           return { direction: getComputedStyle(el).flexDirection, x, width, bottom };
         })).toEqual({ direction: 'row', x: (width + left - right - 480) / 2, width: 480, bottom: height - 22 });
-        expect(await selectedBackground(selected)).toEqual({ bottomGap: 2, outsideHit: false });
         const tabs = await bar.locator('.m-nav-item').evaluateAll((items, { left, right }) => items.map(tab => {
           const box = tab.getBoundingClientRect();
           const icon = tab.querySelector('.m-nav-icon')!.getBoundingClientRect();
@@ -435,7 +413,6 @@ describe('local UIKit reserved-region consumption', () => {
         }
       }
       await regions(page, [{ kind: 'division', orientation: 'vertical', x: 334, y: 0, width: 1, height: 951 }]);
-      expect(await selected.evaluate(el => getComputedStyle(el, '::before').height)).toBe('2px');
       await regions(page, []);
       for (const [width, height] of [[669, 951], [740, 900]]) {
         await page.setViewportSize({ width, height });
@@ -445,12 +422,9 @@ describe('local UIKit reserved-region consumption', () => {
         expect(await bar.evaluate(el => {
           const { x, width, bottom } = el.getBoundingClientRect();
           const style = getComputedStyle(el);
-          const marker = getComputedStyle(el.querySelector('[aria-current="page"]')!, '::before');
           const surface = getComputedStyle(document.querySelector('.m-pending-slot')!).backgroundColor;
-          return { direction: style.flexDirection, x, width, bottom, sameSurface: style.backgroundColor === surface,
-            markerWidth: marker.width, markerHeight: marker.height, markerTop: marker.top };
-        })).toEqual({ direction: 'row', x: 0, width, bottom: height, sameSurface: true,
-          markerWidth: '28px', markerHeight: '2px', markerTop: '0px' });
+          return { direction: style.flexDirection, x, width, bottom, sameSurface: style.backgroundColor === surface };
+        })).toEqual({ direction: 'row', x: 0, width, bottom: height, sameSurface: true });
       }
       await page.setViewportSize({ width: 951, height: 669 });
       await updateUIKit(false, 'right', 951, 669);
@@ -515,7 +489,7 @@ describe('local UIKit reserved-region consumption', () => {
       expect(await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingRight))).toBeGreaterThanOrEqual(66);
       await observe(page, 'android-cutout-right', ['.m-nav', '.m-nav-item', '.m-screen-viewport', '.m-page']);
       await page.locator('.m-pending-slot').evaluate(el => el.replaceChildren());
-      expect(await content.evaluate(el => el.getBoundingClientRect().bottom)).toBe(387); // 411px less the 24px system inset.
+      expect(await content.evaluate(el => el.getBoundingClientRect().bottom)).toBe(411); // It runs under the 24px gesture bar.
       await page.evaluate(() => {
         document.querySelector<HTMLElement>('.m-shell')!.dataset.navigation = 'hidden';
         document.querySelector('.m-nav')!.remove();
@@ -560,16 +534,7 @@ describe('local UIKit reserved-region consumption', () => {
         expect(await page.locator('.m-scroll').evaluate((el) => getComputedStyle(el).direction)).toBe(dir);
         const padding = await page.locator('.m-nav').evaluate((el) => [getComputedStyle(el).paddingLeft, getComputedStyle(el).paddingRight]);
         expect(padding).toEqual(side === 'left' ? ['12px','0px'] : ['0px','28px']);
-        const indicator = await page.locator('.m-nav-item').first().evaluate((el, language) => {
-          document.documentElement.lang = language;
-          el.setAttribute('aria-current', 'page');
-          const css = getComputedStyle(el, '::before');
-          return { left: parseFloat(css.left), right: parseFloat(css.right), width: parseFloat(css.width),
-            height: parseFloat(css.height) };
-        }, dir === 'rtl' ? 'fa' : 'en');
-        expect(indicator[side === 'left' ? 'right' : 'left'], `${side} side, ${dir} text`).toBe(0);
-        expect(indicator.width).toBe(2);
-        expect(indicator.height).toBe(28);
+        await page.evaluate(language => { document.documentElement.lang = language; }, dir === 'rtl' ? 'fa' : 'en');
         const remainingInsets = await page.locator('.m-screen-viewport').evaluate(el =>
           ['--safe-l', '--safe-r'].map(prop => getComputedStyle(el).getPropertyValue(prop).trim()));
         expect(remainingInsets).toEqual(side === 'left' ? ['0px','28px'] : ['12px','0px']);
@@ -629,13 +594,12 @@ describe('local UIKit reserved-region consumption', () => {
           const css = getComputedStyle(el), button = getComputedStyle(active);
           const capsule = getComputedStyle(el.querySelector('.m-nav-tabs')!);
           return { background: css.backgroundColor, image: css.backgroundImage,
-            borders: [css.borderLeftWidth, css.borderRightWidth], active: button.backgroundColor,
-            capsule: capsule.backgroundColor, radius: capsule.borderRadius,
+            borders: [css.borderLeftWidth, css.borderRightWidth],
+            glass: capsule.backdropFilter, radius: capsule.borderRadius,
             focus: active.matches(':focus-visible') ? button.outlineStyle : null };
         }, theme);
         expect(paint).toMatchObject({ background: 'rgba(0, 0, 0, 0)', image: 'none', borders: ['0px', '0px'], radius: '24px' });
-        expect(paint.capsule).not.toBe(paint.background);
-        expect(paint.active).not.toBe(paint.capsule);
+        expect(paint.glass).toContain('blur');
         expect(paint.focus).toBe('solid');
         await observe(page, `duo-${side}-${theme}`, ['.m-nav', '.m-nav-tabs', '.m-nav-item', '.m-screen-viewport']);
       }

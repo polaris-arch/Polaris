@@ -50,7 +50,7 @@
 .ms-layout > [hidden] { display: none; }
 .ms-detail [data-back='settings'] { margin: 0 0 0 -10px; background: none; }
 .m-shell[data-settings-layout='split'] .m-scroll { overflow: hidden; }
-.m-shell[data-settings-layout='split'] .m-page { height: 100%; }
+.m-shell[data-settings-layout='split'] .m-page { height: 100%; padding-top: 0; }
 /* Set the content gutter without replacing the physical safe inset on the
    opposite side of the rail; the shared page owns both physical edges. */
 :root[data-fold-posture='book'] .m-page:has(> .ms-layout[data-split='true']) {
@@ -71,7 +71,8 @@
   height: 100%;
   min-height: 0;
 }
-.ms-layout[data-split='true'] > section { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* Each pane starts at the screen edge, so its cards pass under the frosted band. */
+.ms-layout[data-split='true'] > section { min-height: 0; padding-top: var(--m-page-start-gap); overflow-y: auto; overscroll-behavior: contain; }
 .m-page[data-settings-duo-flat]:has(> .ms-layout[data-split='true']) { padding-bottom: 0; }
 .m-page[data-settings-duo-flat] > .ms-layout[data-split='true'] { --ms-catalog-width: 12rem; }
 .m-page[data-settings-duo-flat] > .ms-layout[data-split='true'] > section { padding-bottom: var(--m-page-end-gap); }

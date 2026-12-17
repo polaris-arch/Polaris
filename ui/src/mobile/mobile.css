@@ -67,8 +67,6 @@ body *::-webkit-scrollbar { display: none; }
   --m-navigation-rail-width: 64px;
   --nav-item-min: 64px;
   --nav-item-max: 132px;
-  --nav-indicator-w: 28px;
-  --nav-indicator-h: 2px;
 
   /*
    * `color-scheme` 是**外壳的待办**，不是 token 入口的缺口（入口只含自定义属性）。
@@ -665,13 +663,14 @@ button.m-pending-text {
 }
 
 .m-nav {
+  position: relative;
   display: flex;
   /* 宽容器上五项**居中**而不是拉伸：1024 宽拉满会把两侧目的地推出拇指范围（spec 明文）。 */
   justify-content: center;
   min-height: var(--nav-h);
 }
 
-.m-nav-tabs { display: contents; }
+.m-nav-tabs { position: relative; display: contents; }
 
 .m-nav-item {
   position: relative;
@@ -704,26 +703,19 @@ button.m-pending-text {
   transition: color 120ms ease;
 }
 
-/* 活动指示条 2×28，画在项的顶边中点。用 ::before 而不是真实元素：它不进 flex 排布，
- * 故不挤压图标与文字的垂直居中（那正是"多一根条就整排下沉"的成因）。 */
-.m-nav-item::before {
-  content: '';
+/* One round plate slides between the tabs, like UIKit's. `BottomNavigation` places it on the selected one. */
+.m-nav-mark {
   position: absolute;
   top: 0;
-  left: 50%;
-  width: var(--nav-indicator-w);
-  height: var(--nav-indicator-h);
-  transform: translateX(-50%);
-  border-radius: 0 0 var(--nav-indicator-h) var(--nav-indicator-h);
-  background: none;
+  left: 0;
+  border-radius: 50%;
+  background: hsl(var(--fg) / .09);
+  pointer-events: none;
+  transition: transform 360ms cubic-bezier(.3, 1.15, .5, 1);
 }
-
+@media (prefers-reduced-motion: reduce) { .m-nav-mark { transition: none; } }
 .m-nav-item[aria-current='page'] {
   color: hsl(var(--flow-hi));
-}
-
-.m-nav-item[aria-current='page']::before {
-  background: hsl(var(--flow-hi));
 }
 
 .m-nav-item:active {
@@ -865,7 +857,6 @@ button.m-pending-text {
 .m-select-x svg { width: 20px; height: 20px; }
 .m-select-group { margin: 12px 12px 4px; color: hsl(var(--fg-dim)); font-size: 0.8125rem; }
 
-
 /* iOS uses one grid and the same scroll, feedback and navigation nodes at
  * every size. Only navigation changes its placement; pending actions remain
  * below content in normal flow, including on pushed pages without navigation.
@@ -974,17 +965,6 @@ button.m-pending-text {
   max-width: none;
   min-height: 64px;
 }
-:root[data-mobile-os='ios']:is([data-mobile-navigation-rail='left'], [data-mobile-navigation-rail='right']) .m-nav-item::before {
-  top: 50%;
-  /* The rail side is physical. Lowering a logical inset to a language
-   * selector would override these physical anchors in the production CSS. */
-  left: 0;
-  right: auto;
-  width: var(--nav-indicator-h);
-  height: var(--nav-indicator-w);
-  transform: translateY(-50%);
-  border-radius: var(--nav-indicator-h);
-}
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] {
   grid-template-columns: max-content minmax(0, 1fr);
 }
@@ -996,7 +976,6 @@ button.m-pending-text {
   border-left: 0;
   border-right: 1px solid hsl(var(--line));
 }
-:root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-nav-item::before { left: auto; right: 0; }
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='left'][dir='rtl'] .m-shell[data-navigation='visible'] {
   grid-template-columns: minmax(0, 1fr) max-content;
@@ -1017,11 +996,6 @@ button.m-pending-text {
 :root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'])[data-mobile-navigation-rail] .m-nav {
   background: transparent;
   border-color: transparent;
-}
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'])[data-mobile-navigation-rail] .m-nav-item[aria-current='page'] {
-  border-radius: var(--r);
-  background: hsl(var(--flow-weak));
-  color: hsl(var(--flow-hi));
 }
 
 /* The UIKit bar guide and its clear vertical segment already account for
@@ -1049,18 +1023,23 @@ button.m-pending-text {
   background-color: var(--material-card);
   box-shadow: inset 0 0 0 1px var(--navigation-capsule-edge), var(--navigation-capsule-shadow);
 }
-/* The capsule is glass on a phone. WebKit matches neither value of the transparency query, so glass is the default and only `reduce` removes it. */
-@supports (color: color-mix(in srgb, white, black)) and ((backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px))) {
+/* The capsule is clear glass on a phone: no face of its own, only blur, a light rim and a lift. Its companion copies this paint.
+ * WebKit matches neither value of the transparency query, so glass is the default and only `reduce` removes it. */
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
   :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs,
+  :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
   :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .m-nav,
   :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .m-pending-slot:empty) > .m-nav {
-    background-color: color-mix(in srgb, var(--material-card) 58%, transparent);
-    -webkit-backdrop-filter: blur(20px) saturate(1.8);
-    backdrop-filter: blur(20px) saturate(1.8);
+    border-color: var(--dock-action-rim);
+    background: none;
+    box-shadow: inset 0 1px 1px var(--dock-action-rim), 0 0 0 .5px hsl(var(--fg) / .14), var(--dock-action-lift);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs,
+  :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
   :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .m-nav,
   :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .m-pending-slot:empty) > .m-nav {
     background-color: var(--material-card);
@@ -1075,14 +1054,10 @@ button.m-pending-text {
   width: 100%;
   min-height: var(--tap-min);
   padding-block: var(--sp-1);
-  color: hsl(var(--fg-dim));
 }
-:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item[aria-current='page'] {
-  border-radius: inherit;
-  background: hsl(var(--fg) / .07);
-  color: hsl(var(--flow-hi));
-}
-:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item::before { content: none; }
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item:not([aria-current='page']) { color: hsl(var(--fg-dim)); }
+/* The five tabs always fit beside a phone's landscape page, so nothing needs to scroll and the lift keeps its whole outline. */
+:root[data-ios-native-bar][data-ios-vertical-bar-side='unspecified'][data-mobile-navigation-rail] .m-nav { overflow: visible; }
 
 /* Reserved geometry adjusts only the colliding chrome in its existing flow or
  * containing block. The scroll/page dimensions are never assigned a safe pane. */
@@ -1137,9 +1112,8 @@ button.m-pending-text {
 }
 :root[data-mobile-os='ios'] .h-acts[data-ios-reserved-adjusted='row'] .h-act { flex: none; }
 
-
 /* The 554 screen boundary keeps containment and the original scroll node. */
-:root[data-mobile-os='ios'] .m-shell { top: 0; left: 0; width: 100%; height: 100%; padding-left: 0; --nav-indicator-w: 28px; }
+:root[data-mobile-os='ios'] .m-shell { top: 0; left: 0; width: 100%; height: 100%; padding-left: 0; }
 :root[data-mobile-os='ios'] .m-screen-viewport { grid-area: 1 / 1; }
 :root[data-mobile-os='ios'] .m-nav {
   position: static;
@@ -1158,7 +1132,6 @@ button.m-pending-text {
   padding-bottom: 0;
 }
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {
-  --m-nav-capsule-pad: min(var(--sp-3), var(--safe-b));
   padding-bottom: var(--safe-b);
 }
 
@@ -1176,15 +1149,6 @@ button.m-pending-text {
   max-width: var(--nav-item-max);
   min-height: var(--tap-min);
   padding: 0;
-}
-:root[data-mobile-os='ios'] .m-nav-item::before {
-  top: 0;
-  left: 50%;
-  right: auto;
-  width: var(--nav-indicator-w);
-  height: var(--nav-indicator-h);
-  transform: translateX(-50%);
-  border-radius: 0 0 var(--nav-indicator-h) var(--nav-indicator-h);
 }
 
 @media (orientation: portrait) {
@@ -1221,23 +1185,6 @@ button.m-pending-text {
       box-sizing: border-box;
       padding-top: min(6px, var(--m-overlay-safe-b));
     }
-    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page'],
-    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page'] {
-      isolation: isolate;
-      color: hsl(var(--flow-hi));
-    }
-    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page']::before,
-    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
-      /* Paint into the capsule padding, outside the button's hit area. */
-      inset: 2px 2px calc(2px - var(--m-nav-capsule-pad, 0px));
-      width: auto;
-      height: auto;
-      pointer-events: none;
-      z-index: -1;
-      transform: none;
-      border-radius: calc(var(--nav-h) / 2);
-      background: hsl(var(--flow-weak));
-    }
   }
   @container mchrome (min-width: 600px) {
     /* Reuse the compact treatment with five centered 96px slots. */
@@ -1257,20 +1204,6 @@ button.m-pending-text {
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item {
       box-sizing: border-box;
       padding-top: min(6px, var(--m-overlay-safe-b));
-    }
-    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page'] {
-      isolation: isolate;
-      color: hsl(var(--flow-hi));
-    }
-    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-nav-item[aria-current='page']::before {
-      inset: 2px 2px calc(2px - var(--m-nav-capsule-pad));
-      width: auto;
-      height: auto;
-      pointer-events: none;
-      z-index: -1;
-      transform: none;
-      border-radius: calc(var(--nav-h) / 2);
-      background: hsl(var(--flow-weak));
     }
   }
 }

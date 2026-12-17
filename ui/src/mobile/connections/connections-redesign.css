@@ -69,10 +69,10 @@
   }
   /* Leave room for results above the keyboard, and let the screen scroll past the controls. */
   @container mscreen (max-height: 10em) {
-    .mc > .mc-top { position: relative; }
+    .mc > .mc-top { position: relative; top: 0; }
     :root:not([data-fold-posture]) .m-page:has(> .mc [data-conn-search]),
     :root:not([data-fold-posture]):has(.m-dock .floating-actions-panel input[type='search']:focus)
-      .m-page:has(> .mc > .mc-body:is([data-segment='active'], [data-segment='closed'])) { padding-top: 0; }
+      .m-page:has(> .mc > .mc-body:is([data-segment='active'], [data-segment='closed'])) { padding-top: var(--m-scroll-safe-t, 0px); }
     :root:not([data-fold-posture]) .mc:has([data-conn-search]) { gap: var(--sp-1); }
     :root:not([data-fold-posture]) .mc .mc-top:has([data-conn-search]) {
       display: grid;

@@ -779,7 +779,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
         const header = section.locator(':scope > header');
         expect(await header.count()).toBe(1);
         expect(await header.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
-        expect((await card.boundingBox())!.y).toBe((await section.boundingBox())!.y);
+        const start = await section.evaluate(el => el.getBoundingClientRect().y + parseFloat(getComputedStyle(el).paddingTop));
+        expect((await card.boundingBox())!.y).toBeCloseTo(start, 1);
       };
       await expectNoHeaderGap(categories);
       const catalogBorders = await categories.locator('.ms-card > .ms-category-heading, .ms-card > [data-push]').evaluateAll(rows =>
@@ -820,7 +821,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
               end: el.scrollHeight - el.clientHeight - el.scrollTop };
           });
           expect(pane.bottom).toBeCloseTo(bottom, 0);
-          expect(pane.tail).toBe('12px');
+          // Android's page runs under the gesture bar, so its last row clears that bar too.
+          expect(pane.tail).toBe(os === 'android' ? '36px' : '12px');
           expect(pane.end).toBeLessThanOrEqual(1);
         }
       }
@@ -1512,11 +1514,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const capsule = nav.locator('.m-nav-tabs');
       const tabs = capsule.getByRole('button');
       const current = capsule.locator('[aria-current="page"]');
-      expect(await current.evaluate(el => getComputedStyle(el).borderRadius)).toBe('24px');
-      // The selected tab is filled, like the bottom capsule. It has no separate line.
-      const marker = await current.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el, '::before').content]);
-      expect(marker[0]).not.toBe('rgba(0, 0, 0, 0)');
-      expect(marker[1]).toBe('none');
+      // One plate sits centred on the selected tab.
+      const centre = (el: Element) => { const r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; };
+      const selected = await current.evaluate(centre);
+      await expect.poll(() => capsule.locator('.m-nav-mark').evaluate(centre)).toEqual(selected);
 
       const general = page.locator('[data-push="general"]');
       const settings = capsule.getByRole('button', { name: 'Settings', exact: true });
@@ -1605,15 +1606,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const action = page.locator('.floating-action-dock').getByRole('button', { name: 'Add DNS Server', exact: true });
       await action.waitFor();
       expect(await nav.evaluate(el => getComputedStyle(el).borderTopLeftRadius)).toBe('26px');
-      const marker = await active.evaluate(el => {
-        const css = getComputedStyle(el, '::before');
-        const capsule = el.closest('.m-nav')!.getBoundingClientRect();
-        const outerGap = capsule.bottom - el.getBoundingClientRect().bottom + parseFloat(css.bottom);
-        return { size: [css.width, css.height], outerGap };
-      });
-      expect(marker.size).toEqual(['28px', '3px']);
-      expect(marker.outerGap).toBeGreaterThanOrEqual(0);
-      expect(marker.outerGap).toBeLessThanOrEqual(8);
+      const mark = (await nav.locator('.m-nav-mark').boundingBox())!, tab = (await active.boundingBox())!;
+      expect(mark.width).toBe(mark.height);
+      expect(Math.abs(mark.x + mark.width / 2 - tab.x - tab.width / 2)).toBeLessThan(1);
+      expect(mark.y).toBeGreaterThanOrEqual((await nav.boundingBox())!.y);
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 760 });
         for (const dir of ['ltr', 'rtl']) {

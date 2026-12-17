@@ -510,7 +510,9 @@
 }
 .h-sheet { max-width: 640px; margin-inline: auto; }
 .m-form-scrim, .mn-sheet-scrim, .h-scrim, .mr-sheet-scrim, .mc-scrim,
-:root[data-mobile-os='android'] .m-select-layer { background: hsl(var(--scrim) / var(--scrim-alpha)); }
+:root[data-mobile-os='android'] .m-select-layer {
+  background: hsl(var(--scrim) / calc(var(--scrim-alpha) * .5)); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
 .m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: var(--m-sheet-surface); }
 :is(.m-select-panel,.mr-sheet,.mc-sheet,.h-breakdown-sheet) > .m-sheet-heading { border-bottom:1px solid var(--divider-quiet); }
 .m-sheet-heading > h2.m-sheet-title {
@@ -787,7 +789,6 @@
 
 /* The fixed rail sits outside the screen scroll and leaves the lower dock
    available for pending actions and the gesture inset. */
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail]) { --nav-indicator-w: 2px; }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='left']) .m-shell[data-navigation='visible'] { padding-left: calc(var(--m-navigation-rail-width) + var(--safe-l)); }
 :root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-shell[data-navigation='visible'] { padding-right: calc(var(--m-navigation-rail-width) + var(--safe-r)); }
 :root[data-mobile-os='android'][data-mobile-navigation-rail]:not(:has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))
@@ -841,18 +842,6 @@
   padding: 5px 2px;
   box-sizing: border-box;
 }
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail]) .m-nav-item::before {
-  top: 50%;
-  left: 0;
-  height: 26px;
-  transform: translateY(-50%);
-  border-radius: 0 2px 2px 0;
-}
-:root:where([data-mobile-os='android'][data-mobile-navigation-rail='right']) .m-nav-item::before {
-  left: auto;
-  right: 0;
-  border-radius: 2px 0 0 2px;
-}
 
 @media (orientation: landscape) {
   /* The rail reserves the safe edge. Only the five destinations paint a capsule. */
@@ -880,13 +869,6 @@
   :root:where([data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture])) .m-nav-item {
     min-height: var(--tap-min);
     border-radius: inherit;
-  }
-  :root:where([data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture])) .m-nav-item[aria-current='page'] {
-    background: hsl(var(--flow-weak));
-    color: hsl(var(--flow-hi));
-  }
-  :root:where([data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture])) .m-nav-item::before {
-    content: none;
   }
 }
 
@@ -1049,24 +1031,6 @@
     min-width: var(--mobile-tap);
     max-width: none;
   }
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) .m-nav-item[aria-current='page']::before {
-    inset: auto auto calc(-1 * min(var(--sp-1), var(--m-overlay-safe-b))) 50%;
-    margin: 0;
-    width: 28px;
-    height: 3px;
-    transform: translateX(-50%);
-    border: 0;
-    border-radius: var(--r-pill, 999px);
-    z-index: 1;
-    background: hsl(var(--flow-hi));
-  }
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture])
-    .m-shell[data-navigation='visible']:not([data-settings-floating-back]) > .m-dock[data-action-compact-bottom]:has(> .m-pending-slot:empty):has(> .floating-action-dock:not(:empty))
-    .m-nav-item[aria-current='page']::before { bottom: var(--m-compact-nav-marker-bottom, var(--m-compact-nav-block-pad)); }
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture], [data-android-multi-window])
-    .m-shell[data-navigation='visible']:not([data-settings-floating-back]) > .m-dock[data-action-compact-bottom]:not([data-action-ime-occluded]):has(> .m-pending-slot:empty) {
-    --m-compact-nav-marker-bottom: 0px;
-  }
 }
 
 .m-dock .floating-actions-panel {
@@ -1179,31 +1143,6 @@
 /* Clear unused launcher headroom when the navigation rail cannot fit. */
 :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-short] > .m-nav {
   padding-block-start:var(--safe-t);
-}
-/* One selected-state marker for Android's measured rail. The iOS capsule fills the selected tab instead. */
-:root[data-mobile-navigation-rail][data-mobile-os='android']
-  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page'] {
-  background:none;
-}
-:root[data-mobile-navigation-rail][data-mobile-os='android']
-  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
-  content:"";
-  top:50%;
-  width:3px;
-  height:20px;
-  border-radius:3px;
-  transform:translateY(-50%);
-}
-/* Keep the marker two pixels inside the capsule on the display side. */
-:root[data-mobile-navigation-rail='left'][data-mobile-os='android']
-  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
-  left:2px;
-  right:auto;
-}
-:root[data-mobile-navigation-rail='right'][data-mobile-os='android']
-  .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
-  right:2px;
-  left:auto;
 }
 :root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-dock > .floating-action-dock:not(:empty) {
   position:fixed;
@@ -1324,29 +1263,26 @@
   max-width:none;
   padding-block:1px;
 }
-:root[data-mobile-os] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .m-nav-item[aria-current='page']::before {
-  inset:auto auto 0 50%;
-  width:28px;
-  height:3px;
-  transform:translateX(-50%);
-  border-radius:var(--r-pill, 999px);
-  background:hsl(var(--flow-hi));
-}
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] {
   --m-capsule-edge:max(var(--sp-2), calc(var(--safe-b) - var(--sp-3)));
 }
-/* Android's portrait page runs from the top edge to the bottom one too. The dock keeps its place and floats over it. */
-:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) {
+/* Android's page runs from the top edge to the bottom one too. The dock keeps its place and floats over it. */
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty),
+:root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock > .m-pending-slot:empty) {
   --m-scroll-safe-t:var(--safe-t);
   --m-scroll-safe-b:calc(var(--safe-b) + 52px + var(--sp-2));
   padding-top:0;
 }
-:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) > .m-dock {
+:root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock > .m-pending-slot:empty) { --m-scroll-safe-b:var(--safe-b); }
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) > .m-dock,
+:root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock > .m-pending-slot:empty) > .m-dock {
   position:absolute;
   inset:auto 0 0;
   background:none;
   border-top-color:transparent;
 }
+:root[data-mobile-os='android'][data-mobile-navigation-rail='left']:not([data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock > .m-pending-slot:empty) > .m-dock { left:calc(var(--m-navigation-rail-width) + var(--safe-l)); }
+:root[data-mobile-os='android'][data-mobile-navigation-rail='right']:not([data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock > .m-pending-slot:empty) > .m-dock { right:calc(var(--m-navigation-rail-width) + var(--safe-r)); }
 /* The portrait page runs under the capsule to the screen edge. Its last row clears the capsule. */
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) {
   --m-scroll-safe-b:calc(var(--m-capsule-edge) + 52px + var(--sp-2));
@@ -1365,14 +1301,6 @@
 }
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
   --m-bottom-action-size:var(--nav-h);
-}
-:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .m-nav-item[aria-current='page']::before {
-  inset:0;
-  width:auto;
-  height:auto;
-  transform:none;
-  z-index:-1;
-  background:hsl(var(--fg) / .07);
 }
 @media (max-width:375px) {
   .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
@@ -1435,19 +1363,30 @@
 .rc-toolbar:has(.m-native-commands-bridge:is([data-ios-page-action-native], [data-ios-page-action-suspended])) .rc-inline-maintenance { display:none; }
 .m-native-commands-panel .rc-floating-actions { width:100%; }
 
-/* Beside a side bar, or above a phone's capsule, nothing sits above the page. What scrolls out there blurs, like UIKit's scroll edge. */
-:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll::before,
-:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) .m-scroll::before {
-  content:''; position:sticky; z-index:1; top:0; display:block; opacity:0;
-  --edge:calc(36px + 1.5 * var(--m-scroll-safe-t, 0px)); height:var(--edge); margin-bottom:calc(-1 * var(--edge)); pointer-events:none;
-  background:linear-gradient(hsl(var(--bg) / .35), transparent);
+/* The page runs under the status bar and the navigation. Both edges frost what passes there, like UIKit's scroll edge.
+   At rest each band ends where the first or last card begins. A scrolled page takes a deeper top band.
+   Only a header that stays pinned below the status bar paints above it. */
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]),
+:root[data-ios-native-bar][data-ios-vertical-bar-side='unspecified'],
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty),
+:root[data-mobile-os='android'][data-mobile-navigation-rail]:not([data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock > .m-pending-slot:empty) { --m-edge:block; }
+.m-scroll::before,
+.m-scroll::after {
+  content:''; position:sticky; z-index:3; display:var(--m-edge, none); height:var(--edge); pointer-events:none;
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
-  -webkit-mask-image:linear-gradient(#000 45%, transparent); transition:opacity 160ms ease;
 }
-:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll[data-scrolled]::before,
-:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) .m-scroll[data-scrolled]::before { opacity:1; }
-:root[data-ios-bottom-nav-edge] .m-scroll::before,
-:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) .m-scroll::before { --edge:calc(24px + var(--m-scroll-safe-t, 0px)); }
+.m-scroll::before {
+  --edge:calc(var(--m-scroll-safe-t, 0px) + var(--sp-3)); top:0; margin-bottom:calc(-1 * var(--edge));
+  background:linear-gradient(hsl(var(--bg) / .35), transparent);
+  -webkit-mask-image:linear-gradient(#000 45%, transparent);
+}
+.m-scroll[data-scrolled]::before { --edge:calc(24px + max(var(--m-scroll-safe-t, 0px), 16px)); }
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll[data-scrolled]::before { --edge:calc(36px + 1.5 * var(--m-scroll-safe-t, 0px)); }
+.m-scroll::after {
+  --edge:max(28px, calc(var(--m-scroll-safe-b, 0px) + var(--sp-3))); bottom:0; margin-top:calc(-1 * var(--edge));
+  background:linear-gradient(to top, hsl(var(--bg) / .35), transparent);
+  -webkit-mask-image:linear-gradient(to top, #000 45%, transparent);
+}
 
 /* A Settings page slides over the list, which trails at a third of the distance, and back. */
 @supports (view-transition-name:none) and selector(::view-transition) and selector(::view-transition-group(root)) and selector(::view-transition-image-pair(root)) and
@@ -1470,8 +1409,10 @@
   :root[data-page-turn] .m-dock > .floating-action-dock:not(:empty) { view-transition-name:m-action; }
   :root[data-page-turn]::view-transition-group(m-nav),
   :root[data-page-turn]::view-transition-group(m-action) { border-radius:999px; } /* the glass keeps its shape */
-  :root[data-page-turn='tab']::view-transition-old(root) { display:none; }
-  :root[data-page-turn='tab']::view-transition-new(root) { animation:none; }
+  :root[data-page-turn='tab']::view-transition-old(root),
+  :root[data-page-turn='tab']::view-transition-old(m-nav) { display:none; }
+  :root[data-page-turn='tab']::view-transition-new(root),
+  :root[data-page-turn='tab']::view-transition-new(m-nav) { animation:none; } /* live, so the plate slides inside it */
   :root[data-page-turn='tab']::view-transition-old(m-page) { animation:m-tab-out 120ms ease-out both; }
   :root[data-page-turn='tab']::view-transition-new(m-page) { animation:m-tab-in 240ms cubic-bezier(.2, .8, .2, 1) both; }
 }
@@ -1619,6 +1560,8 @@
 /* The existing dismiss target paints the full window without moving its panel. */
 [data-full-window-scrim] {
  background:transparent!important;
+ -webkit-backdrop-filter:none!important;
+ backdrop-filter:none!important;
  isolation:isolate;
  overflow:visible!important;
 }
@@ -1630,10 +1573,9 @@
  top:var(--m-sheet-mask-y);
  inline-size:var(--m-sheet-mask-w);
  block-size:var(--m-sheet-mask-h);
- background:hsl(var(--scrim) / var(--scrim-alpha));
-}
-:root[data-mobile-os=ios] .m-select-layer[data-full-window-scrim]::before {
- background:#0006;
+ background:hsl(var(--scrim) / calc(var(--scrim-alpha) * .5));
+ -webkit-backdrop-filter:blur(12px);
+ backdrop-filter:blur(12px);
 }
 [data-full-window-scrim]::after {
  content:"";

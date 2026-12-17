@@ -334,7 +334,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     } finally { await page.close(); }
   });
 
-  it('blurs the top edge beside a side bar only once the page has scrolled', async () => {
+  it('frosts both edges beside a side bar without covering the first card', async () => {
     const page = await browser.newPage({ viewport: { width: 377, height: 678 } });
     try {
       await page.goto(origin + '/__rule-hits?ios-actions');
@@ -346,17 +346,17 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
         window.dispatchEvent(new Event('polaris-ios-viewport-change'));
       });
       const scroll = page.locator('.m-scroll');
-      const edge = () => scroll.evaluate(el => {
-        const { position, opacity } = getComputedStyle(el, '::before');
-        return `${position} ${opacity}`;
-      });
-      await expect.poll(edge).toBe('sticky 0');
+      const bands = () => scroll.evaluate(el => ['::before', '::after'].map(edge => {
+        const { position, display, height } = getComputedStyle(el, edge);
+        return { position, display, height: parseFloat(height) };
+      }));
+      const [top, bottom] = await bands();
+      expect([top, bottom]).toMatchObject([{ position: 'sticky', display: 'block' }, { position: 'sticky', display: 'block' }]);
+      const firstCard = await page.locator('.m-page').evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
+      expect(top!.height).toBeLessThanOrEqual(firstCard);
+      expect(bottom!.height).toBeGreaterThanOrEqual(28);
       await scroll.evaluate(el => el.scrollTo({ top: 200, behavior: 'instant' }));
-      await expect.poll(edge).toBe('sticky 1');
-      // Switching to a page too short to scroll clears it again.
-      await page.locator('.m-page').evaluate((el: HTMLElement) => { el.style.cssText = 'height:100px; overflow:hidden'; });
-      expect(await scroll.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
-      await expect.poll(edge).toBe('sticky 0');
+      await expect.poll(async () => (await bands())[0]!.height).toBeGreaterThan(top!.height);
     } finally { await page.close(); }
   });
 

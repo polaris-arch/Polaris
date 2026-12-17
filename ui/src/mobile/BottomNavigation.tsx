@@ -37,10 +37,27 @@ export function BottomNavigation({
 }): ReactElement {
   const { t } = useTranslation();
   const navRef = useRef<HTMLElement>(null);
+  const markRef = useRef<HTMLSpanElement>(null);
+  const placeMark = () => {
+    const mark = markRef.current;
+    const item = navRef.current?.querySelector<HTMLElement>(".m-nav-item[aria-current='page']");
+    if (!mark || !item?.offsetWidth) return;
+    const size = Math.min(item.offsetWidth, item.offsetHeight) - 4;
+    mark.style.width = mark.style.height = `${size}px`;
+    mark.style.transform = `translate(${item.offsetLeft + (item.offsetWidth - size) / 2}px, ${
+      item.offsetTop + (item.offsetHeight - size) / 2}px)`;
+  };
+  useLayoutEffect(placeMark, [active]);
   useLayoutEffect(() => {
     const items = navRef.current?.querySelectorAll<HTMLElement>('.m-nav-item');
     if (!items) return;
     const measure = () => {
+      // A new size moves the plate at once. Only a new tab slides it.
+      const mark = markRef.current!;
+      mark.style.transition = 'none';
+      placeMark();
+      void mark.offsetWidth;
+      mark.style.transition = '';
       for (const item of items) {
         if (!item.offsetWidth || !item.offsetHeight) continue;
         item.style.setProperty('--m-nav-glyph', `${mobileNavGlyphSize(item.offsetWidth, item.offsetHeight)}px`);
@@ -57,6 +74,7 @@ export function BottomNavigation({
     // 它描述的是同一件事，且五语种早已齐备；为它另开一条 key 只会多一份要翻译的同义文案。
     <nav ref={navRef} className="m-nav" aria-label={t('sidebar.primaryNav')}>
       <div className="m-nav-tabs">
+        <span ref={markRef} className="m-nav-mark" aria-hidden="true" />
         {DESTINATIONS.map((d) => {
           const Icon = ICONS[d.id];
           const isActive = d.id === active;
@@ -73,7 +91,6 @@ export function BottomNavigation({
               onClick={() => onSelect(d.id)}
               type="button"
             >
-              {/* 指示条是 ::before 画的（见 mobile.css）：它不参与 flex 排布，故不挤压图标与文字。 */}
               <span className="m-nav-icon-wrap">
                 <Icon className="m-nav-icon" aria-hidden="true" />
                 {indicator && <span className="m-nav-indicator" data-state={indicator} aria-hidden="true">

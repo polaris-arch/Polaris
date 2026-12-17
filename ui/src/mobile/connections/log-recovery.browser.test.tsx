@@ -1127,12 +1127,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         await page.setViewportSize({ width, height: 760 });
         await expect.poll(() => navigation.boundingBox()).toMatchObject({ x: leading, width: capsule, height: 52 });
         const marker = navigation.locator('[aria-current="page"]');
-        expect(await marker.evaluate(el => {
-          const css = getComputedStyle(el, '::before');
-          const anchor = el.getBoundingClientRect();
-          return { bottom: css.bottom, width: css.width, height: css.height, opacity: css.opacity,
-            centered: Math.abs(parseFloat(css.left) - anchor.width / 2) < 0.1 };
-        })).toEqual({ bottom: '0px', width: '28px', height: '3px', opacity: '1', centered: true });
+        await expect.poll(() => marker.evaluate(el => {
+          const tab = el.getBoundingClientRect(), mark = document.querySelector('.m-nav-mark')!.getBoundingClientRect();
+          return Math.abs(mark.x + mark.width / 2 - tab.x - tab.width / 2) < 1;
+        })).toBe(true);
         const trigger = (await launcher.boundingBox())!;
         expect(trigger).toMatchObject({ width: action, height: action });
         expect(trigger.x).toBe(leading + capsule + 8);
