@@ -64,13 +64,13 @@ installErrorForwarding();
 disableNativeContextMenu();
 const disposeSheetTriggers = installSheetTriggerCapture();
 import.meta.hot?.dispose(disposeSheetTriggers);
-const disposeTurnCover = installTurnCover();
-import.meta.hot?.dispose(disposeTurnCover);
 
 if (isTauri() && platform() === 'android') {
   document.documentElement.dataset.mobileOs = 'android';
   const disposeLayout = installAndroidFoldLayout();
   import.meta.hot?.dispose(disposeLayout);
+  const disposeTurnCover = installTurnCover();
+  import.meta.hot?.dispose(disposeTurnCover);
 }
 
 // Keep the iOS layout switch out of desktop and Android. Tauri's OS plugin

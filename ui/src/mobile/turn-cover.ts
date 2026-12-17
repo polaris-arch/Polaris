@@ -1,14 +1,15 @@
 const PARTS = '.m-page, .m-nav, .floating-action-dock, .m-pending-slot, .m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel';
-const GEOMETRY = ['resize', 'polaris-android-viewport-change', 'polaris-ios-viewport-change', 'polaris-fold-layout-change'];
+const GEOMETRY = ['resize', 'polaris-android-viewport-change', 'polaris-fold-layout-change'];
 const SETTLED_FRAMES = 4;
 const SETTLED_MS = 80;
 const LIMIT_MS = 600;
 
 /**
- * A turned phone reports its window, size, insets and rail side one by one, and
+ * A turned Android phone reports its window, size, insets and rail side one by one, and
  * the page rearranges after each. Hide it for those frames, then fade in the
  * final layout. The scrim stays, so an open sheet never flashes the page.
- * UIKit turns its own cards.
+ * iOS rotates the page itself and reports the new orientation only afterwards,
+ * so covering it there would blank a finished turn.
  */
 export function installTurnCover(): () => void {
   const root = document.documentElement;
@@ -37,7 +38,7 @@ export function installTurnCover(): () => void {
     landscape = read();
     moved = performance.now();
     frames = 0;
-    if (frame || window.__polarisIosPresentsCards === true ||
+    if (frame ||
         !landscape.some((value, index) => before[index] !== undefined && value !== before[index])) return;
     root.toggleAttribute('data-turning', true);
     deadline = moved + LIMIT_MS;
