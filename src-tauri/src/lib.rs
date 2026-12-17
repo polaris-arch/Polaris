@@ -1725,8 +1725,20 @@ pub fn run() {
                 api.prevent_exit();
                 exit_lifecycle::queue_quit(app_handle);
             }
+            // 从最近任务划掉只关界面：连接还在就留住进程，VPN 服务与内核都在本进程里。
             #[cfg(target_os = "android")]
-            exit_lifecycle::run_android_exit_once(app_handle);
+            if exit_lifecycle::connection_active(app_handle) {
+                api.prevent_exit();
+            } else {
+                exit_lifecycle::run_android_exit_once(app_handle);
+            }
+        }
+        // 进程还在、界面已关，用户再次打开 App。
+        #[cfg(target_os = "android")]
+        tauri::RunEvent::ActivityRequested { .. } => {
+            if let Err(error) = create_main_window(app_handle, false) {
+                log::error!("重新打开界面失败: {error}");
+            }
         }
         // 平台直接终止无法 veto；只 best effort，未确认关闭绝不写 clean marker。
         tauri::RunEvent::Exit => {

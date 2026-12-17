@@ -36,6 +36,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 import com.polaris2.app.MainActivity
 import com.polaris2.app.PolarisBackupAgent
 import com.polaris2.app.BuildConfig
@@ -232,7 +233,10 @@ class PollArgs {
  * 的 `map_rejected_code`）—— 这里写的串不构成新码，只是在已有码里选一个。
  */
 @TauriPlugin
-class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
+class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivity) {
+    /** The plugin outlives its first activity: a connected app keeps its process when the user swipes the card away. */
+    private val activity: Activity get() = PluginManager.activity ?: firstActivity
+
     @Command
     fun wifiChoices(invoke: Invoke) {
         Thread({
@@ -605,6 +609,7 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
         cancelVpnPermission()
         pendingVpnPermission = null
         apkInstallFlow.destroy()?.reject("安装授权已中断，请再次点击安装重试")
+        apkInstallFlow = ApkInstallPermissionFlow<Invoke>()
         clearApkPermissionTimeout()
         super.onDestroy(activity)
     }
@@ -1141,7 +1146,7 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private val apkInstallFlow = ApkInstallPermissionFlow<Invoke>()
+    private var apkInstallFlow = ApkInstallPermissionFlow<Invoke>()
     private val apkPermissionHandler = Handler(Looper.getMainLooper())
     private var apkPermissionTimeout: Runnable? = null
 

@@ -355,6 +355,14 @@ pub(crate) fn final_exit_best_effort(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(target_os = "android")]
+pub(crate) fn connection_active(app: &tauri::AppHandle) -> bool {
+    app.try_state::<AppRuntime>().is_some_and(|runtime| {
+        let status = runtime.proxy.status();
+        status.running || status.starting
+    })
+}
+
 /// Android 沿用原退出腿，本批桌面 admission gate 不改变移动端生命周期。
 #[cfg(target_os = "android")]
 pub(crate) fn run_android_exit_once(app: &tauri::AppHandle) {
