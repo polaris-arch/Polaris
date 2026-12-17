@@ -735,9 +735,11 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         if let Some(marker) = marker.filter(|marker| !marker.deferred.is_empty()) {
             // A replacement service may have the same display name. A deferred
             // original can only be used after resolving its stable ID.
+            // The inventory already covers aliases for known IDs.
             let renamed: Vec<_> = marker
                 .deferred
                 .keys()
+                .filter(|id| !service_ids.values().any(|observed| observed == *id))
                 .filter_map(|id| self.ops.service_name(id).ok().flatten())
                 .collect();
             targets.retain(|name| {
@@ -1971,24 +1973,25 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             if observed == recorded {
                 continue;
             }
-            // The same display name can denote a different service after a
-            // location switch. Only a known unavailable ID can be deferred.
-            if !matches!(
-                self.ops.service_name(recorded),
-                Err(SystemIntegrationError::NetworkServiceUnavailable(_))
-            ) {
-                return identity_changed();
-            }
+            // A deleted service no longer needs restoration. A known service
+            // in an unavailable location keeps its original under the old ID.
+            let unavailable = match self.ops.service_name(recorded) {
+                Err(SystemIntegrationError::NetworkServiceUnavailable(_)) => true,
+                Ok(None) => false,
+                _ => return identity_changed(),
+            };
             let Some(original) = marker.original.remove(name) else {
                 return identity_changed();
             };
-            marker.deferred.insert(
-                recorded.clone(),
-                DeferredDnsService {
-                    name: name.clone(),
-                    original: Some(original),
-                },
-            );
+            if unavailable {
+                marker.deferred.insert(
+                    recorded.clone(),
+                    DeferredDnsService {
+                        name: name.clone(),
+                        original: Some(original),
+                    },
+                );
+            }
             marker.service_ids.remove(name);
             effect.before.remove(name);
             effect.target.remove(name);

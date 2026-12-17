@@ -1726,6 +1726,30 @@ fn live_reconcile_transfers_unavailable_same_name_service_by_id() {
     assert!(c.restore_deferred_dns(false).unwrap());
     assert_eq!(c.ops.dns_state.borrow()[NAME], second_dns);
     assert!(!c.has_marker());
+
+    let second = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&second, "next-owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    c.ops.changed_services.insert(SECOND.into(), None);
+    c.ops.listed_service_ids = Some(ids(FIRST));
+    c.ops.unmanageable_services.clear();
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), first_dns.clone());
+    let receipt = c.reconcile_dns_checked().unwrap();
+    assert_eq!(receipt.outcome, TakeoverOutcome::Applied);
+    assert_eq!(receipt.marker_id.as_deref(), Some("next-owner"));
+    assert_eq!(c.ops.dns_state.borrow()[NAME], first.target[NAME]);
+    let marker = c.marker.read().unwrap();
+    assert_eq!(marker.service_ids[NAME], FIRST);
+    assert_eq!(marker.original[NAME], first_dns);
+    assert!(marker.deferred.is_empty());
+    assert!(c.restore_dns_with_change().unwrap());
+    assert_eq!(c.ops.dns_state.borrow()[NAME], first_dns);
+    assert!(!c.has_marker());
 }
 
 #[test]
