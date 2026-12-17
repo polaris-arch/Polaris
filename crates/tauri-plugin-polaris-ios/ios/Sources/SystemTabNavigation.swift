@@ -286,6 +286,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private var pageSnapshot: UIView?
     private weak var cardSource: UIBarButtonItem?
     private var cardX: CGFloat?
+    /// Outlives the request: UIKit still asks for the height while the card leaves.
+    private var cardBodyHeight: CGFloat = 0
 
     static func canHost(_ webview: WKWebView) -> Bool {
         guard let window = webview.window, window.windowScene != nil,
@@ -499,8 +501,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             self.moveWebview(into: card)
         }
         controller.present(navigation, animated: true) { [weak self] in
-            self?.cardMoving = false
-            self?.syncCard()
+            // A card dismissed inside this callback never finishes leaving.
+            DispatchQueue.main.async {
+                self?.cardMoving = false
+                self?.syncCard()
+            }
         }
     }
 
@@ -516,24 +521,24 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     }
 
     private var cardHeight: CGFloat {
-        guard let card, let wantedCard else { return 0 }
-        return wantedCard.height + (card.navigationController?.navigationBar.frame.maxY ?? 0)
+        cardBodyHeight + (card?.navigationController?.navigationBar.frame.maxY ?? 0)
     }
 
     @available(iOS 27.0, *)
     private func update(_ card: SheetCardController, with wanted: TabNavigationSnapshot.Card, animated: Bool) {
         guard let navigation = card.navigationController else { return }
+        cardBodyHeight = wanted.height
         navigation.overrideUserInterfaceStyle = controller.overrideUserInterfaceStyle
         navigation.view.backgroundColor = UIColor(rgb: wanted.color)
         card.view.backgroundColor = UIColor(rgb: wanted.color)
         let item = card.navigationItem
         item.title = wanted.title
         let dismiss = wanted.cancel ?? wanted.close
-        let cancel = cardButton(dismiss, kind: wanted.cancel == nil ? "close" : "cancel",
-                                symbol: wanted.cancel == nil ? "xmark" : nil)
+        // Folded upright, UIKit stands symbols in the column below the status area.
+        let cancel = cardButton(dismiss, kind: wanted.cancel == nil ? "close" : "cancel", symbol: "xmark")
         item.setLeftBarButton(cancel, animated: animated)
         item.setRightBarButton(wanted.submit.map { submit in
-            let button = cardButton(submit, kind: "submit", symbol: nil)
+            let button = cardButton(submit, kind: "submit", symbol: "checkmark")
             button.style = .prominent
             if submit.danger { button.tintColor = .systemRed }
             return button
@@ -547,8 +552,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         if animated { navigation.sheetPresentationController?.animateChanges(resize) } else { resize() }
     }
 
-    private func cardButton(_ button: TabNavigationSnapshot.Card.Button, kind: String, symbol: String?) -> UIBarButtonItem {
-        let item = UIBarButtonItem(title: button.label, image: symbol.flatMap { UIImage(systemName: $0) },
+    private func cardButton(_ button: TabNavigationSnapshot.Card.Button, kind: String, symbol: String) -> UIBarButtonItem {
+        let item = UIBarButtonItem(title: button.label, image: UIImage(systemName: symbol),
                                    primaryAction: UIAction { [weak self] _ in self?.callCard("perform", ["kind": kind]) })
         item.accessibilityLabel = button.label
         item.isEnabled = !button.disabled
