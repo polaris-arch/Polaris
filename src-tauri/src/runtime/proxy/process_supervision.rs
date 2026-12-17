@@ -825,11 +825,7 @@ impl ProxyRuntime {
                 return tauri_plugin_polaris_ios::stop().await.map(|_| ());
             };
             // Only a lost control channel can mean that another session took over.
-            let disconnected = self
-                .runtime_config_baseline
-                .read()
-                .is_ok_and(|b| b.as_ref().is_some_and(|b| b.api_channel_closed()));
-            if disconnected {
+            if self.runtime_api_closed() {
                 if let Ok(session) = tauri_plugin_polaris_ios::status().await {
                     if self.release_replaced_ios_owner(&session, ts_gate)? {
                         return Ok(());
@@ -1811,9 +1807,11 @@ impl ProxyRuntime {
     /// new session exactly like a cold host.
     #[cfg(target_os = "ios")]
     pub(crate) async fn retire_replaced_ios_session(self: &Arc<Self>) {
-        let Some(generation) = self.disconnected_runtime_api() else {
+        // A failed Stop advances the generation but keeps the old baseline.
+        let generation = self.gate.generation();
+        if !self.runtime_api_closed() || self.gate.is_busy() || !self.core_running() {
             return;
-        };
+        }
         let Ok(session) = tauri_plugin_polaris_ios::status().await else {
             return;
         };

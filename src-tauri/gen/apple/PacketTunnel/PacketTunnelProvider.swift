@@ -476,7 +476,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                               capability["participating"] as? Bool == true else {
                             throw tunnelError("The retained configuration belongs to another core")
                         }
-                        self.activateManaged(pending, server: server, quickStart, nonce: ownerNonce, quick: true, reply: nil)
+                        self.activateManaged(pending, server: server, quickStart, nonce: ownerNonce, reply: nil)
                         return
                     }
                     guard let supplied else { throw tunnelError("Tunnel configuration is absent") }
@@ -1202,17 +1202,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         activateManaged(pending, server: server,
                         VpnQuickStart(sourceIdentity: expectedSource, configContent: config,
                                       measurementCapture: object["measurementCapture"] as? String),
-                        nonce: nonce, quick: false, reply: reply)
+                        nonce: nonce, reply: reply)
     }
 
     private func activateManaged(_ pending: ManagedBootstrap, server: LibboxCommandServer, _ start: VpnQuickStart,
-                                 nonce: String, quick: Bool, reply: ((Data?) -> Void)?) {
+                                 nonce: String, reply: ((Data?) -> Void)?) {
         let identity = pending.identity
         do {
             try server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: start.sourceIdentity)
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation was superseded") }
             let cohort = try startRuntimeOwnedService(server, config: start.configContent, token: pending.token, captureStoreCohort: true,
-                measurementCapture: TunnelMeasurementCapture.decode(start.measurementCapture), measuresGraph: quick)
+                measurementCapture: TunnelMeasurementCapture.decode(start.measurementCapture))
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation returned after timeout/Stop") }
             if let cohort, !lifecycle.retainManagedColdStoreCohort(cohort, identity: identity, token: pending.token) {
                 throw tunnelError("Managed cold census lost its start generation")
@@ -1265,8 +1265,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     @discardableResult
     private func startRuntimeOwnedService(_ server: LibboxCommandServer, config: String, token: UInt64,
                                           captureStoreCohort: Bool = false,
-                                          measurementCapture: TunnelMeasurementCapture? = nil,
-                                          measuresGraph: Bool = false) throws -> String? {
+                                          measurementCapture: TunnelMeasurementCapture? = nil) throws -> String? {
         let quickStart = runtimeRestartOwner?.revoke()
         measurement = nil
         revokeTailnetWriter()
@@ -1318,8 +1317,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision,
                     networkCanary: measurementCapture.networkCanary)
                 if binding != nil { owner.captureBootMeasurement(config, effectiveDigest: active.effectiveDigest) }
-            } else if measuresGraph, let active = admission.identity, let hot = TunnelHotMeasurement.decode(config) {
-                // A graph retained after a hot apply has no capture from the App.
+            } else if let active = admission.identity, let hot = TunnelHotMeasurement.decode(config) {
+                // A graph retained after a hot apply, or too large for a capture, still names its ports.
                 measurement = TunnelMeasurement(generation: token, capture: nil, binding: nil, hot: true,
                     apiPort: hot.apiPort, probePort: hot.probePort, probePoolPorts: hot.probePoolPorts,
                     incarnation: active.incarnation, appliedRevision: active.appliedRevision,

@@ -235,6 +235,9 @@ pub(crate) async fn proxy_stop_unconditional(
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<()>, ()> {
     let proxy = state.proxy.clone();
+    // Stop the session that is running, not one it has already replaced.
+    #[cfg(target_os = "ios")]
+    proxy.retire_replaced_ios_session().await;
     Ok(match proxy.stop().await {
         Ok(()) => {
             let _ = app.emit(EVENT_PROXY_STOPPED, json!({}));
