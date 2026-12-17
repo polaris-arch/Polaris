@@ -3488,8 +3488,57 @@ async fn auto_failover_hot_switch_preserves_saved_but_unapplied_config() {
 }
 
 #[tokio::test]
+async fn auto_failover_rejects_network_changes_waiting_for_selector_serial() {
+    for lose_route in [true, false] {
+        let (rt, _dir) = test_runtime();
+        let config = two_node_config(7890, "node-a");
+        rt.config.save_full(&config).expect("seed D");
+        mark_running_with_snapshot(&rt, &config);
+        let epoch = rt.network_epoch();
+        if !lose_route && epoch.is_none() {
+            continue;
+        }
+        let candidate = RuntimeCandidate {
+            id: "node-b".into(),
+            name: "Node B".into(),
+            tag: "Node B".into(),
+        };
+        let fingerprint = node_fingerprints::measurement_table_json(&config)
+            .remove("node-b")
+            .unwrap();
+        let api = AttestingManagementApi::new("Node A");
+        let generation = rt.core_generation();
+        let serial = rt.switch_serial.lock().await;
+        let mut pending = std::pin::pin!(rt.auto_hot_switch_transaction_for_graph(
+            generation,
+            "node-a",
+            &candidate,
+            &fingerprint,
+            None,
+            &api,
+            None,
+            Some(epoch),
+        ));
+        assert!(futures::poll!(pending.as_mut()).is_pending());
+        if lose_route {
+            rt.update_network_availability(generation, false);
+        } else {
+            rt.network_epoch.fetch_add(1, Ordering::SeqCst);
+        }
+        drop(serial);
+        assert_eq!(pending.await, AutoHotSwitchOutcome::Superseded);
+        assert!(api.puts.lock().unwrap().is_empty());
+        assert_eq!(rt.config.current().unwrap()["selectedServerId"], "node-a");
+        assert_eq!(
+            rt.current_config_snapshot().unwrap()["selectedServerId"],
+            "node-a"
+        );
+    }
+}
+
+#[tokio::test]
 async fn auto_failover_compat_leg_closes_captured_connections_only_after_readback() {
-    for case in ["off", "readback-fail", "confirmed"] {
+    for case in ["off", "readback-fail", "network-changed", "confirmed"] {
         let (rt, _dir) = test_runtime();
         let mut config = two_node_config(7890, "node-a");
         config["interruptConnectionsOnSwitch"] = serde_json::json!(case != "off");
@@ -3516,15 +3565,25 @@ async fn auto_failover_compat_leg_closes_captured_connections_only_after_readbac
             readback_fails: case == "readback-fail",
             ..AttestingManagementApi::new("Node A")
         };
+        let generation = rt.core_generation();
+        let epoch = rt.network_epoch();
+        if case == "network-changed" {
+            let rt = Arc::clone(&rt);
+            *api.on_first_select.lock().unwrap() = Some(Box::new(move || {
+                rt.update_network_availability(generation, false);
+            }));
+        }
 
         let outcome = rt
-            .auto_hot_switch_transaction_with_api(
-                rt.core_generation(),
+            .auto_hot_switch_transaction_for_graph(
+                generation,
                 "node-a",
                 &candidate,
                 &fingerprint,
                 None,
                 &api,
+                None,
+                Some(epoch),
             )
             .await;
 
@@ -3536,9 +3595,18 @@ async fn auto_failover_compat_leg_closes_captured_connections_only_after_readbac
         assert_eq!(*api.closed.lock().unwrap(), expected, "{case}");
         assert_eq!(
             outcome == AutoHotSwitchOutcome::Applied,
-            case != "readback-fail",
+            matches!(case, "off" | "confirmed"),
             "{case}: {outcome:?}"
         );
+        if case == "network-changed" {
+            assert_eq!(outcome, AutoHotSwitchOutcome::Superseded);
+            assert_eq!(*api.selected.lock().unwrap(), "Node A");
+            assert_eq!(rt.config.current().unwrap()["selectedServerId"], "node-a");
+            assert_eq!(
+                rt.current_config_snapshot().unwrap()["selectedServerId"],
+                "node-a"
+            );
+        }
     }
 }
 

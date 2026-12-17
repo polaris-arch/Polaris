@@ -343,6 +343,7 @@ impl ProxyRuntime {
             required_auto,
             api,
             None,
+            None,
         )
         .await
     }
@@ -357,9 +358,13 @@ impl ProxyRuntime {
         required_auto: Option<&str>,
         api: &dyn RuntimeSelectionApi,
         pool_graph: Option<&str>,
+        // Only connectivity failover carries an epoch. The inner None is an unknown epoch.
+        expected_failover_epoch: Option<Option<u64>>,
     ) -> AutoHotSwitchOutcome {
+        let network_is_current =
+            || expected_failover_epoch.is_none_or(|epoch| self.failover_network_is_current(epoch));
         let switch_guard = self.switch_serial.lock().await;
-        if self.gate.generation() != generation || !self.core_running() {
+        if self.gate.generation() != generation || !self.core_running() || !network_is_current() {
             return AutoHotSwitchOutcome::Superseded;
         }
         let starting_intent_generation = self.selector_reconcile.intent_generation();
@@ -502,6 +507,7 @@ impl ProxyRuntime {
                     .get(target_id)
                     .map(String::as_str)
                     == Some(expected_fingerprint)
+                && network_is_current()
         };
         let persist_desired = || {
             let mut claim = None;
@@ -556,10 +562,13 @@ impl ProxyRuntime {
         let mut applied_disconnects = 0;
         let mut captured = None;
         let target_acknowledged = if let Some(scope) = &guarded {
-            if !self.selector_operation_is_current(generation, intent_generation) {
+            let _write = SELECTOR_WRITE_FENCE.begin().await;
+            // Forced-proxy fetch cancellation can yield before the selector write.
+            if !self.selector_operation_is_current(generation, intent_generation)
+                || !network_is_current()
+            {
                 return AutoHotSwitchOutcome::Superseded;
             }
-            let _write = SELECTOR_WRITE_FENCE.begin().await;
             match scope
                 .client
                 .select_outbound_on_probe_graph("proxy-selector", &candidate.tag, &scope.graph)
@@ -625,8 +634,9 @@ impl ProxyRuntime {
             .get(target_id)
             .map(String::as_str)
             == Some(expected_fingerprint);
-        let mut ready_to_commit = attested && target_still_clean && loaded_still_matches;
-        let mut desired_superseded = false;
+        let mut desired_superseded = !network_is_current();
+        let mut ready_to_commit =
+            attested && target_still_clean && loaded_still_matches && !desired_superseded;
         if ready_to_commit && guarded.is_some() {
             match persist_desired() {
                 (Some(claim), Ok(true)) => intent_generation = claim,
@@ -701,7 +711,7 @@ impl ProxyRuntime {
         if !self.selector_operation_is_current(generation, intent_generation) {
             return lose_ownership();
         }
-        log::warn!("自动故障切换：目标 selector 未通过运行态回读，尝试恢复原出口");
+        log::warn!("自动故障切换：目标 selector 未能提交，尝试恢复原出口");
         let restore_put_ok = if let Some(scope) = &guarded {
             let _write = SELECTOR_WRITE_FENCE.begin().await;
             scope
@@ -914,7 +924,7 @@ impl ProxyRuntime {
         if self.gate.generation() != my_gen {
             return ControlFlow::Break(());
         }
-        if self.network_offline() || self.network_epoch() != epoch {
+        if !self.failover_network_is_current(epoch) {
             machine.reset_failures_only();
             return ControlFlow::Continue(());
         }
@@ -924,7 +934,7 @@ impl ProxyRuntime {
                     "连通性连续 {} 次失败 → 触发自动换节点",
                     crate::runtime::auto_switch::MAX_CONSECUTIVE_FAILURES
                 );
-                self.run_auto_switch(machine, my_gen, probe_proxy_port, loopback_auth)
+                self.run_auto_switch(machine, my_gen, epoch, probe_proxy_port, loopback_auth)
                     .await;
             }
             HeartbeatOutcome::Recovered { prior } => {
@@ -976,6 +986,10 @@ impl ProxyRuntime {
             .unwrap_or(false)
     }
 
+    fn failover_network_is_current(&self, epoch: Option<u64>) -> bool {
+        !self.network_offline() && self.network_epoch() == epoch
+    }
+
     /// **C3 换节点执行体**。闸门（熔断/冷却/在飞）决策全在
     /// [`AutoSwitchMachine::evaluate_switch`]；放行后只测运行核 clean 候选 → 选最优 →
     /// [`Self::auto_hot_switch_transaction_for_graph`] 做零重启提交并回读自证 → emit。**真机门**（真起核 + 碰网络）。
@@ -983,6 +997,7 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         machine: &mut AutoSwitchMachine,
         generation: u64,
+        epoch: Option<u64>,
         probe_proxy_port: u16,
         loopback_auth: Option<&InboundUser>,
     ) {
@@ -1007,7 +1022,7 @@ impl ProxyRuntime {
         // 放行 → 进入在飞态（提前置 lastSwitchTime → 失败/无候选也进冷却，防空转，上游 :180-181）。
         machine.begin_switch(monotonic_now_ms());
         let switched = self
-            .do_switch_io(generation, probe_proxy_port, loopback_auth)
+            .do_switch_io(generation, epoch, probe_proxy_port, loopback_auth)
             .await;
         // 真发生了切换 → 记账熔断窗口（上游 :233-236）；候选空/全不可达的早退不记（对齐 上游 两个 return）。
         if switched {
@@ -1022,18 +1037,19 @@ impl ProxyRuntime {
     async fn do_switch_io(
         self: &Arc<Self>,
         generation: u64,
+        epoch: Option<u64>,
         probe_proxy_port: u16,
         loopback_auth: Option<&InboundUser>,
     ) -> bool {
-        if self
-            .current_config_snapshot()
-            .as_ref()
-            .and_then(polaris_store::auto_select::target)
-            .is_some()
+        if !self.failover_network_is_current(epoch)
+            || self
+                .current_config_snapshot()
+                .as_ref()
+                .and_then(polaris_store::auto_select::target)
+                .is_some()
         {
             return false;
         }
-        let epoch = self.network_epoch();
         let Some(expected_graph) = self.published_pool_graph(generation) else {
             return false;
         };
@@ -1222,9 +1238,9 @@ impl ProxyRuntime {
         };
         // 旧出口在候选探测期间可能已恢复。仍走本代同一个 probe 入站复测，
         // 不把转网期间的超时当成节点故障，也不把复测结果写入用户测速记录。
-        if self.network_offline()
+        if !self.failover_network_is_current(epoch)
             || probe_proxy_connectivity(probe_proxy_port, loopback_auth).await
-            || self.network_epoch() != epoch
+            || !self.failover_network_is_current(epoch)
             || !self.pool_graph_is_current(generation, graph)
         {
             return false;
@@ -1257,6 +1273,7 @@ impl ProxyRuntime {
                 auto_subscription,
                 &api,
                 Some(graph),
+                Some(epoch),
             )
             .await
         {
@@ -1266,7 +1283,7 @@ impl ProxyRuntime {
                 return false;
             }
             AutoHotSwitchOutcome::Superseded => {
-                log::info!("自动故障切换：配置、草稿或内核世代已变化 → 本轮作废");
+                log::info!("自动故障切换：网络、配置、草稿或内核世代已变化 → 本轮作废");
                 return false;
             }
             AutoHotSwitchOutcome::NotEligible => {
@@ -1306,8 +1323,11 @@ impl ProxyRuntime {
             monotonic_now_ms(),
         );
 
-        // emit（未接线 emitter：单测 / setup 前 → 静默跳过，对齐既有 emit 腿）。
-        if let Some(emitter) = self.error_emitter.get() {
+        if let Some(emitter) = self
+            .error_emitter
+            .get()
+            .filter(|_| self.failover_network_is_current(epoch))
+        {
             emitter.emit_auto_node_switched(&payload);
         }
         true
@@ -2392,6 +2412,7 @@ impl ProxyRuntime {
                 Some(&plan.subscription),
                 api,
                 plan.pool_graph.as_deref(),
+                None,
             )
             .await;
         machine.end_switch();
