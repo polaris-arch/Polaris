@@ -5726,7 +5726,10 @@ fn dns_reconcile_only_publishes_each_real_failure_until_recovered() {
     runtime.publish_dns_reconcile_failure(generation, Some("first DNS failure"));
     assert!(errors.lock().unwrap().is_empty());
 
-    runtime.status.write().unwrap().network_offline = false;
+    runtime.finish_network_observation(generation, true, Err("first DNS failure".into()));
+    assert!(!runtime.network_offline());
+    assert_eq!(errors.lock().unwrap().len(), 1);
+    runtime.finish_network_observation(generation, false, Ok(false));
     for reason in [
         "first DNS failure",
         "second DNS failure",

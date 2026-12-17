@@ -1217,15 +1217,15 @@ impl ProxyRuntime {
         )
     }
 
-    /// row33：DNS 接口热插拔重灌的同步核（持锁 → 门控 → `reconcile_dns`）。best-effort，绝不抛。
-    /// 门控（[`Self::dns_reconcile_should_run`]）：当前配置 TUN + 接管 marker 在。锁中毒 / 门未过 → 跳过。
-    pub(crate) fn reconcile_system_dns_locked(&self, generation: u64) -> bool {
+    /// 同步完成 DNS 写入和回执记账。Ok(false) 表示没有新回执，不能清掉上一次失败。
+    /// 恢复首拍时桌面仍显示离线，真实错误交给 watcher 在确认在线后发布。
+    pub(super) fn reconcile_system_dns_locked(&self, generation: u64) -> Result<bool, String> {
         if self.gate.generation() != generation
             || self.runtime_host_execution_in_flight()
             || self.gate.is_busy()
             || !self.core_running()
         {
-            return false;
+            return Ok(false);
         }
         let intent = self.selector_reconcile.intent_generation();
         let raw = self.current_config_snapshot();
@@ -1247,9 +1247,9 @@ impl ProxyRuntime {
             || !Self::dns_reconcile_should_run(is_tun, takeover, self.system_dns_has_marker())
         {
             if Platform::current() == Platform::Mac {
-                self.retry_deferred_system_dns(generation);
+                self.retry_deferred_system_dns(generation)?;
             }
-            return false;
+            return Ok(false);
         }
         let current = || {
             !self.runtime_host_execution_in_flight()
@@ -1260,12 +1260,12 @@ impl ProxyRuntime {
         let observed = if Platform::current() == Platform::Linux {
             match self.linux_resolved_controller.lock() {
                 Ok(mut controller) if current() => controller.reconcile_checked(),
-                _ => return false,
+                _ => return Ok(false),
             }
         } else {
             match self.dns_controller.lock() {
                 Ok(mut controller) if current() => Ok(controller.reconcile_dns_checked()),
-                _ => return false,
+                _ => return Ok(false),
             }
         };
         // Never take the H ledger while retaining the controller lock.
@@ -1280,22 +1280,15 @@ impl ProxyRuntime {
                     (!success).then(|| "DNS exact reconcile remains unconfirmed".into())
                 });
                 self.record_runtime_dns_reconcile_result(generation, intent, receipt);
-                self.publish_dns_reconcile_failure(generation, reason.as_deref());
-                success
+                reason.map_or(Ok(true), Err)
             }
-            Ok(None) => true, // legacy attempt carries no typed H acceptance
-            Err(error) => {
-                self.publish_dns_reconcile_failure(
-                    generation,
-                    Some(&format!("DNS reconcile failed: {error}")),
-                );
-                false
-            }
+            Ok(None) => Ok(false), // 旧接口没有本次确认
+            Err(error) => Err(format!("DNS reconcile failed: {error}")),
         }
     }
 
     pub(super) fn publish_dns_reconcile_failure(&self, generation: u64, reason: Option<&str>) {
-        if self.gate.generation() != generation || self.network_offline() {
+        if self.gate.generation() != generation || (reason.is_some() && self.network_offline()) {
             return;
         }
         let Ok(mut last) = self.dns_reconcile_failures.lock() else {
@@ -1314,23 +1307,22 @@ impl ProxyRuntime {
         self.set_nonfatal_error(reason, code::SYSTEM_DNS_TAKEOVER_FAILED);
     }
 
-    fn retry_deferred_system_dns(&self, generation: u64) -> bool {
+    fn retry_deferred_system_dns(&self, generation: u64) -> Result<bool, String> {
         let (result, waiting) = {
             let Ok(mut controller) = self.dns_controller.lock() else {
-                return false;
+                return Ok(false);
             };
             if self.gate.generation() != generation || !controller.has_deferred_dns_restore() {
-                return false;
+                return Ok(false);
             }
             let result = controller.restore_deferred_dns(false);
             (result, controller.has_deferred_dns_restore())
         };
-        match result {
-            Err(error) => self.publish_dns_reconcile_failure(generation, Some(&error.to_string())),
-            Ok(_) if !waiting => self.publish_dns_reconcile_failure(generation, None),
-            Ok(_) => {}
+        result.map_err(|error| error.to_string())?;
+        if !waiting {
+            self.publish_dns_reconcile_failure(generation, None);
         }
-        waiting
+        Ok(waiting)
     }
 
     /// A stopped Core has no route watcher. Keep the existing watcher slot
@@ -1382,7 +1374,16 @@ impl ProxyRuntime {
         loop {
             let runtime = Arc::clone(self);
             let waiting = tokio::task::spawn_blocking(move || {
-                !runtime.core_running() && runtime.retry_deferred_system_dns(generation)
+                if runtime.core_running() {
+                    return false;
+                }
+                match runtime.retry_deferred_system_dns(generation) {
+                    Ok(waiting) => waiting,
+                    Err(error) => {
+                        runtime.publish_dns_reconcile_failure(generation, Some(&error));
+                        true
+                    }
+                }
             })
             .await;
             if !matches!(waiting, Ok(true)) {
@@ -1409,13 +1410,17 @@ impl ProxyRuntime {
     }
 
     /// row33：DNS 热插拔重灌（async 包装，spawn_blocking 持锁；锁绝不跨 await）。watcher 去抖后调。
-    pub(super) async fn reconcile_system_dns_best_effort(self: &Arc<Self>, generation: u64) {
+    pub(super) async fn reconcile_system_dns_best_effort(
+        self: &Arc<Self>,
+        generation: u64,
+    ) -> Result<bool, String> {
         let this = Arc::clone(self);
-        if let Err(e) =
-            tokio::task::spawn_blocking(move || this.reconcile_system_dns_locked(generation)).await
-        {
-            log::error!("DNS 热插拔重灌 spawn_blocking join 失败: {e}");
-        }
+        tokio::task::spawn_blocking(move || this.reconcile_system_dns_locked(generation))
+            .await
+            .unwrap_or_else(|e| {
+                log::error!("DNS 热插拔重灌 spawn_blocking join 失败: {e}");
+                Ok(false)
+            })
     }
 
     /// C7：核 start/stop 尾刷 OS DNS 缓存（fire-and-forget、best-effort、永不阻塞代理生命周期）。

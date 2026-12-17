@@ -250,6 +250,15 @@ impl ProxyRuntime {
         Some(usable_routes(rows?, interfaces.as_ref()?, managed_tun))
     }
 
+    // 事件源重建时不能用新快照覆盖旧出口。监听间隙可能已换网。
+    fn has_network_baseline(&self) -> bool {
+        self.network_offline()
+            || self
+                .runtime_binding_state
+                .lock()
+                .is_ok_and(|state| state.default_interfaces.is_some())
+    }
+
     async fn prime_network_availability(&self, generation: u64, managed_tun: Option<&str>) {
         let mut interfaces = self.observe_network_interfaces().await;
         if let Some(routes) = self
@@ -288,6 +297,22 @@ impl ProxyRuntime {
         drop(status);
         if let Some(emitter) = self.error_emitter.get() {
             emitter.emit_network_availability_changed(available);
+        }
+    }
+
+    pub(super) fn finish_network_observation(
+        &self,
+        generation: u64,
+        recovered: bool,
+        dns: Result<bool, String>,
+    ) {
+        if recovered {
+            self.update_network_availability(generation, true);
+        }
+        match dns {
+            Ok(false) => {}
+            Ok(true) => self.publish_dns_reconcile_failure(generation, None),
+            Err(reason) => self.publish_dns_reconcile_failure(generation, Some(&reason)),
         }
     }
 
@@ -422,13 +447,11 @@ impl ProxyRuntime {
             }
         }
         // 先在恢复后的接口重灌 DNS，再通知补更和自动测速，避免第一轮抢在 DNS 之前。
-        self.reconcile_system_dns_best_effort(generation).await;
+        let dns = self.reconcile_system_dns_best_effort(generation).await;
         if self.gate.generation() != generation {
             return;
         }
-        if was_offline {
-            self.update_network_availability(generation, true);
-        }
+        self.finish_network_observation(generation, was_offline, dns);
         let Some(config) = self
             .current_config
             .read()
@@ -637,7 +660,7 @@ impl ProxyRuntime {
                         deadline = None;
                         let pending = subscription.take_pending();
                         if let Some(impact) = debounced_network_change(NetworkChangeImpact {
-                            interface: pending.interface || (initial && self.network_offline()),
+                            interface: pending.interface || (initial && self.has_network_baseline()),
                             route: pending.route,
                             route_prefixes: pending.route_prefixes,
                             route_unknown: pending.route_unknown,
@@ -772,7 +795,8 @@ impl ProxyRuntime {
                 } => {
                     deadline = None;
                     if !self.network_offline() {
-                        self.reconcile_system_dns_best_effort(generation).await;
+                        let dns = self.reconcile_system_dns_best_effort(generation).await;
+                        self.finish_network_observation(generation, false, dns);
                     }
                     None
                 }
@@ -848,7 +872,7 @@ impl ProxyRuntime {
                         }
                     }
                     let mut impact = std::mem::take(&mut pending_impact);
-                    impact.interface |= initial && self.network_offline();
+                    impact.interface |= initial && self.has_network_baseline();
                     if let Some(impact) = debounced_network_change(impact) {
                         self.handle_network_change(impact, generation).await;
                     } else if initial {
