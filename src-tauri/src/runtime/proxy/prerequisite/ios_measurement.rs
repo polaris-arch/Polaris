@@ -352,8 +352,10 @@ impl ProxyRuntime {
         )
         .await?;
         let actual_id = targets.saved_exit(live_exit.as_deref()).map(str::to_owned);
-        // The same session, graph, exit and configuration keep their epoch through a
-        // recapture, so results already measured for them stay current.
+        // The same session, graph and exit keep their epoch through a recapture, so
+        // results already measured for them stay current. Saved settings stay out: a
+        // subscription refresh rewrites them without touching the tunnel, and the ledger
+        // already compares each node's connection and the test URL on its own.
         let epoch = digest(&json!([
             generation,
             observation.session.session_id(),
@@ -366,7 +368,6 @@ impl ProxyRuntime {
             &live_exit,
             &actual_id,
             probe_port,
-            digest(saved)?,
         ]))?;
         let canary_plan = self
             .resolve_observed_canary(saved, &profiles, observation.network_canary, hot_status)

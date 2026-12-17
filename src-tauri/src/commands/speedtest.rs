@@ -3020,19 +3020,28 @@ pub async fn server_speed_test(
         };
         let dirty_pending =
             partition_dirty(&requested, &running_fingerprints, &connection_fingerprints);
-        // 波前预筛第二腿的入参：**取值在 await 之前**（`State` 不跨 await 持有）。TS 状态活态读 mesh 末帧
-        // 缓存（`ts_status_event`），判据见 [`ts_node_ready`]。
+        // 波前预筛第二腿的入参：TS 状态活态读 mesh 末帧缓存（`ts_status_event`），判据见 [`ts_node_ready`]。
+        // 那份缓存只由本进程起的核写入；接管的会话直接向运行中的核取一次。
+        let observed_ts = if observed && requested.iter().any(|id| tailscale_ids.contains(id)) {
+            Some(proxy.tailscale_status_snapshot().await.statuses)
+        } else {
+            None
+        };
+        let ts_event = |id: &str| match &observed_ts {
+            Some(statuses) => statuses
+                .iter()
+                .find(|status| status.server_id == id)
+                .cloned(),
+            None => state.mesh().ts_status_event(id),
+        };
         let ts_pending = partition_ts_not_ready(&requested, &tailscale_ids, &|id| {
-            ts_node_ready(state.mesh().ts_status_event(id).as_ref())
+            ts_node_ready(ts_event(id).as_ref())
         });
         // 成因与上面的就绪判定**同一次读**同一份缓存：分开读两次会在两次之间收到新帧，
         // 出现「判了不就绪、却取不到成因」或反过来的撕裂。
         let ts_reasons: BTreeMap<String, TsNotReady> = ts_pending
             .iter()
-            .filter_map(|id| {
-                ts_not_ready_reason(state.mesh().ts_status_event(id).as_ref())
-                    .map(|r| (id.clone(), r))
-            })
+            .filter_map(|id| ts_not_ready_reason(ts_event(id).as_ref()).map(|r| (id.clone(), r)))
             .collect();
         let prefilter = PoolPrefilter {
             dirty: &dirty_pending,

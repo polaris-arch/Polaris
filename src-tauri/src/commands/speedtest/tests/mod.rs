@@ -2788,8 +2788,17 @@ fn pool_leg_wires_ts_prefilter_before_running_waves() {
         .find("partition_ts_not_ready(&requested,&tailscale_ids,")
         .expect("池路径必须**现场**算 TS 未就绪集（取材面=本次请求集×config 里的 tailscale 节点）");
     let ready_probe = compact
-        .find("ts_node_ready(state.mesh().ts_status_event(")
-        .expect("就绪判据必须读 mesh 的 TS 状态**活态**末帧，而非任何静态/缓存假设");
+        .find("ts_node_ready(ts_event(id).as_ref())")
+        .expect("就绪判据必须读 TS 状态**活态**，而非任何静态/缓存假设");
+    for source in [
+        "None=>state.mesh().ts_status_event(id)",
+        "Some(proxy.tailscale_status_snapshot().await.statuses)",
+    ] {
+        assert!(
+            compact.find(source).is_some_and(|at| at < ready_probe),
+            "本进程起的核读 mesh 末帧，接管的会话读运行中的核：{source}"
+        );
+    }
     let run = compact
         .find(
             "run_pool_speed_test(&app,&proxy,&targets,&requested,&url,\

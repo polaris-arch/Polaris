@@ -1604,6 +1604,19 @@ async fn adopted_ios_results_are_reused_only_for_the_same_session_and_exit() {
         assert_eq!(epoch_of(&next).as_deref(), Some(epoch));
         assert_eq!(rounds(&sink), round);
     }
+
+    // Nothing reruns an adopted round, so one whose exit moved still settles.
+    rt.drop_other_ios_epoch("fourth");
+    let moved = all_ok_mock().egress_seq(vec![
+        ok(200, "ip=1.1.1.1\nloc=US\n"),
+        ok(200, "ip=9.9.9.9\nloc=US\n"),
+    ]);
+    let settled = rt
+        .run(&moved, &ObservedSink(&sink, "fourth"), false, || 4_000)
+        .await;
+    assert_eq!(settled.low_confidence, Some(true));
+    assert_eq!(settled.egress, None);
+    assert_eq!(sink.updated().last(), Some(&settled));
     assert!(
         sink.invalidated().is_empty(),
         "no start/stop event is invented"

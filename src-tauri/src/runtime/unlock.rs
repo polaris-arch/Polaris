@@ -1055,10 +1055,11 @@ impl UnlockRuntime {
                 }) {
                     return UnlockSnapshot::default();
                 }
-                if streak >= MAX_CONSECUTIVE_DRIFT {
+                // 接管的 iOS 会话没有后续自跑，这一轮就是终态，不能让界面停在「检测中」。
+                if streak >= MAX_CONSECUTIVE_DRIFT || sink.ios_measurement_epoch().is_some() {
                     // 真机 logLevel=warn ⇒ warn：这是「为什么徽章突然不转了、且标着低置信」的唯一线索。
                     log::warn!(
-                        "解锁检测：出口连续漂移 {streak} 轮（≥{MAX_CONSECUTIVE_DRIFT}）→ 熔断，落低置信终态并停止自跑排程（出口 IP 轮换快过一轮检测：负载均衡/urltest/WARP/多 IP 出口）"
+                        "解锁检测：出口连续漂移 {streak} 轮 → 熔断，落低置信终态并停止自跑排程（出口 IP 轮换快过一轮检测：负载均衡/urltest/WARP/多 IP 出口）"
                     );
                     // 归属不变式仍守住：`egress=None` —— 结果不标给**任何**出口，只如实说「测到了，但出口在抖」。
                     let snapshot = UnlockSnapshot {
