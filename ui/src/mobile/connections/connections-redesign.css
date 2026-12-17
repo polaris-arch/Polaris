@@ -413,6 +413,16 @@
 .m-page:has(> .mc > .mc-body[data-segment='logs']) {
   padding-bottom:max(8px,var(--m-page-end-gap));
 }
+/* Where pages scroll to the bottom edge, the log pane reaches it too. Its status
+   line moves above the pane, and its last line clears the safe area. */
+:root[data-mobile-os='ios'] .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) .m-page:has(> .mc > .mc-body[data-segment='logs']) { padding-bottom:0; }
+:root[data-mobile-os='ios'] .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) .mc > .mc-log-footer { order:1; }
+:root[data-mobile-os='ios'] .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) .mc > .mc-body[data-segment='logs'] {
+  order:2; border-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0;
+}
+:root[data-mobile-os='ios'] .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) .mc .mc-logview {
+  padding-bottom:calc(8px + var(--m-scroll-safe-b));
+}
 
 /* On very short keyboard-reduced landscapes, keep at least one readable log
    line; the outer scroller can reveal the footer without covering the reader. */

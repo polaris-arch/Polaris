@@ -928,6 +928,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       const one = await actions('more');
       expect(await present(one.id)).toBe(true);
       expect(await page.locator('.mc-pager').isVisible()).toBe(false);
+      // The log runs to the bottom edge. Only its last line keeps clear of the home indicator.
+      await page.evaluate(() => document.documentElement.style.setProperty('--safe-b', '34px'));
+      expect(await page.locator('.mc-logview').evaluate(el => {
+        const { bottom } = el.getBoundingClientRect();
+        return [innerHeight - bottom, getComputedStyle(el).paddingBottom,
+          el.closest('.mc')!.querySelector('.mc-log-footer')!.getBoundingClientRect().bottom <= el.getBoundingClientRect().top];
+      })).toEqual([0, '42px', true]);
       await hydrate(page, 0, Array.from({ length: LOG_PAGE_SIZE * 2 + 1 }, (_, i) => row(i + 1, `native paging ${i + 1}`)));
       await prev.waitFor();
       expect((await actions('more')).id).toBe(one.id);
