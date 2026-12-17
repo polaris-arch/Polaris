@@ -203,13 +203,13 @@ fn mac_route_prefix(pending: &MacPendingRoute, line: &str) -> Option<RoutePrefix
                     return None;
                 }
             }
-            let mut pairs = bytes.chunks_exact_mut(2);
+            let mut pairs = bytes.as_chunks_mut::<2>().0.iter_mut();
             let mut count = 0;
             for word in words {
                 let Ok(value) = u16::from_str_radix(word, 16) else {
                     break;
                 };
-                pairs.next()?.copy_from_slice(&value.to_le_bytes());
+                *pairs.next()? = value.to_le_bytes();
                 count += 1;
             }
             if count == 0 {
