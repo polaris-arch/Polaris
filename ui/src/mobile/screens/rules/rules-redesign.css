@@ -639,7 +639,8 @@
   box-shadow: inset 0 1px var(--tab-surface-rim), var(--tab-surface-contact);
 }
 /* A docked, native-owned, or obscured action must not leave an empty header row. */
-.mr-screen .mr-head:not(:has(.mr-acts:not([data-ios-page-action-native], [data-ios-page-action-covered]))) {
+.mr-screen .mr-head:not(:has(.mr-acts:not([data-ios-page-action-native], [data-ios-page-action-covered],
+    .m-native-commands-panel > *, [data-ios-page-action-native] + *))) {
   min-height: 0;
 }
 .mr-screen .mr-top .mr-seg-item { min-height: var(--mobile-tap); }

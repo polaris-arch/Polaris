@@ -936,7 +936,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await railHeight(414);
       const last = await actions('more,next,previous', 'Page 3 of 3');
       expect(last.id).not.toBe(one.id);
-      expect(await prev.isVisible()).toBe(true);
+      expect(await prev.isVisible()).toBe(false);
       expect(last.items.slice(1).map((item: { disabled: boolean; value?: string }) =>
         [item.disabled, item.value])).toEqual([[true, 'Page 3 of 3'], [false, 'Page 3 of 3']]);
       expect(await present(last.id)).toBe(true);

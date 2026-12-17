@@ -1,5 +1,6 @@
 import { PlusIcon } from '@/components/Icons';
 import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
+import { IosPageActions } from '../IosPageActions';
 import { MobilePowerGlyph } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
@@ -558,7 +559,6 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
 export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const { t, writeErrors: err, latencyCheck, onCheckIosVpn } = props;
   const actionDock = useContext(FloatingActionDock);
-  const [nativeRouting, setNativeRouting] = useState(false);
   const homeFlow = useRef<HTMLDivElement>(null);
   const [splitHome, setSplitHome] = useState(false);
   const [lanePlan, setLanePlan] = useState<HomeLanePlan>();
@@ -690,8 +690,8 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     </button>
   );
 
-  const routingChoices = (
-    <div className={actionDock ? "h-routing floating-action-tiles" : "h-routing"} role="group" aria-label={t('home.routingStrategy')}>
+  const routingChoices = (floating: boolean) => (
+    <div className={floating ? "h-routing floating-action-tiles" : "h-routing"} role="group" aria-label={t('home.routingStrategy')}>
       {(['smart', 'global', 'direct'] as const).map((v) => (
         <button
           type="button"
@@ -699,7 +699,8 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
           className="h-route-option"
           data-write-control="routing"
           aria-pressed={props.routing === v}
-          onClick={() => { props.onSetRouting(v); setNativeRouting(false); }}
+          data-collapse-floating-actions={floating && !actionDock ? '' : undefined}
+          onClick={() => props.onSetRouting(v)}
         >
           {t(ROUTING_KEY[v])}
         </button>
@@ -737,7 +738,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     .map(key => <Fragment key={key}>{detailCards[key]}</Fragment>);
 
   return (
-    <div className="h-screen" data-native-routing-sheet={nativeRouting || undefined}>
+    <div className="h-screen">
       {actionDock && (
         <FloatingActions triggerLabel={t('home.routingStrategy')} triggerIcon={
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
@@ -745,18 +746,12 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             <path d="M4 12h4c4 0 4-6 8-6h4m-3-3 3 3-3 3M8 12c4 0 4 6 8 6h4m-3-3 3 3-3 3" />
           </svg>
         }>
-          {routingChoices}
+          {routingChoices(true)}
         </FloatingActions>
       )}
-      {!actionDock && <div className="h-native-routing-bridge" data-ios-page-actions="" data-ios-page-id="home-routing">
-        <button type="button" data-ios-page-action="routing" aria-label={t('home.routingStrategy')}
-          onClick={() => setNativeRouting(true)} />
-      </div>}
-      {nativeRouting && (
-        <HomePickerSheet title={t('home.routingStrategy')} closeLabel={t('common.close')} onClose={() => setNativeRouting(false)}>
-          {routingChoices}
-        </HomePickerSheet>
-      )}
+      {!actionDock && <IosPageActions page="home-routing" action="routing" label={t('home.routingStrategy')}>
+        {routingChoices(true)}
+      </IosPageActions>}
       <div className="h-flow" ref={homeFlow} data-home-split={splitHome || undefined}>
         <div className="h-home-lane">
         {/* ① 节点状态卡（动作行已并入本卡）。整卡 = 出口 scope。 */}
@@ -991,7 +986,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
         </Card>
           {(!actionDock || props.reverseRouting || err?.routing) && (
           <Card id="mode-chips" title={actionDock ? undefined : t('home.routingStrategy')}>
-          {!actionDock && routingChoices}
+          {!actionDock && routingChoices(false)}
           {props.reverseRouting && (
             <div className="h-revrow">
               <span className="h-pill warn">{t('home.reverseRoutingBadge')}</span>

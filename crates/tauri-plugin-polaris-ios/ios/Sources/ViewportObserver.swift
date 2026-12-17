@@ -276,7 +276,11 @@ final class ViewportObserver: UIView {
             } else {
                 barLayout = nil
             }
-            let insets = webview.safeAreaInsets
+            var insets = webview.safeAreaInsets
+            // A navigation bar laid out along the side still insets the top, only on pages that show one.
+            if barSide != "unspecified" {
+                insets.top = min(insets.top, max(0, window.safeAreaInsets.top - webview.convert(bounds, to: window).minY))
+            }
             let keyboardFrame = self.convert(self.keyboardLayoutGuide.layoutFrame, to: webview)
             let keyboardIntersection = bounds.intersection(keyboardFrame)
             let keyboardVisibleBottom = keyboardIntersection.isNull || keyboardIntersection.isEmpty

@@ -921,7 +921,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await appsTab.evaluate(tab => tab.previousElementSibling?.querySelector('span')?.textContent)).toBe('Networks');
       await dnsTab.click();
       const dns = await request(afterForm.id, 'add', 1);
-      expect(await actions.isVisible()).toBe(true);
+      expect(await actions.isVisible()).toBe(false);
       expect(await present(afterForm.id)).toBe(false);
       expect(await present(dns.id)).toBe(true);
       expect(await page.locator('.mr-dns-tabs').getByRole('tab').count()).toBe(3);
@@ -993,8 +993,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       const appForm = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
       const apps = await request(afterTrafficForm.id, 'commands', 1);
       expect(apps.items[0]?.kind).toBe('commands');
-      expect(await appAdd.count()).toBe(1);
-      expect(await actions.getByRole('button', { name: 'Add app', exact: true }).isVisible()).toBe(true);
+      expect(await appAdd.count()).toBe(0);
       expect(await master.getAttribute('aria-checked')).toBe('false');
       await perform(afterTrafficForm.id, 'add');
       expect(await appForm.count()).toBe(0);
@@ -1086,7 +1085,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await networksTab.click();
       const scenesAdd = actions.getByRole('button', { name: 'New Profile', exact: true });
       const scenesForm = page.getByRole('dialog', { name: 'New Network Profile', exact: true });
-      await scenesAdd.waitFor();
+      await actions.locator('[data-ios-page-action="add"]').waitFor({ state: 'attached' });
       expect(await networksTab.getAttribute('aria-selected')).toBe('true');
       expect(await dnsTab.getAttribute('aria-selected')).toBe('false');
       expect(await page.locator('.m-shell').getAttribute('data-navigation')).toBe('native');
@@ -1094,9 +1093,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       expect(await actions.locator('button').count()).toBe(1);
       const scenes = await request(previous, 'add', 1);
       expect(scenes.items).toEqual([{ kind: 'add', label: 'New Profile', disabled: false }]);
-      expect(await scenesAdd.count()).toBe(1);
-      expect(await present(scenes.id)).toBe(true);
       expect(await scenesAdd.count()).toBe(0);
+      expect(await present(scenes.id)).toBe(true);
       await page.getByText('Test network 12', { exact: true }).waitFor();
       const scroll = page.locator('.m-scroll');
       const scrollTop = await scroll.evaluate(el => {
@@ -2277,6 +2275,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(() => window.__polarisIosCard!.settle());
       expect(await page.locator('.m-form-panel').count()).toBe(0);
       expect(await page.locator('html').getAttribute('data-ios-card')).toBeNull();
+
+      // UIKit opens the card on the half that was pressed. Its own buttons know where they are.
+      const opener = page.getByRole('button', { name: 'Open tab-blocking form' });
+      const { x, width } = (await opener.boundingBox())!;
+      await opener.click();
+      expect((await card('Native tabs form')).x).toBeCloseTo(x + width / 2, 0);
+      await page.evaluate(() => window.__polarisIosCard!.layout({ width: 500, height: 400, bottom: 0 }));
+      await perform('cancel');
+      await card('Discard draft?');
+      await perform('submit');
+      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1).card);
+      await page.evaluate(() => window.__polarisIosCard!.settle());
+      await opener.evaluate((button: HTMLButtonElement) => button.click());
+      expect((await card('Native tabs form')).x).toBeUndefined();
     } finally { await page.close(); }
   });
   it('extends a landscape sheet only across its own width, above a separate full-window dimmed canvas', async () => {

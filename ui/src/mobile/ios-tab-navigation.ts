@@ -57,7 +57,7 @@ function changesPageStack({ type, target, attributeName, oldValue, addedNodes, r
 }
 
 type PageActionKind = IosPageAction['items'][number]['kind'];
-type PageTarget = { slots: HTMLElement[]; buttons: HTMLButtonElement[]; key: string; pagerOwner?: string; action: Omit<IosPageAction, 'id'> };
+type PageTarget = { slots: HTMLElement[]; buttons: HTMLButtonElement[]; key: string; pagerOwner?: string; host: string; action: Omit<IosPageAction, 'id'> };
 
 function pageActionSlot(selected: DestinationId, layer?: string): HTMLElement | null {
   if (layer) return document.querySelector<HTMLElement>(`[data-ios-page-layer="${CSS.escape(layer)}"]`);
@@ -148,12 +148,12 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
   if (layer) {
     if (kinds !== 'back' && kinds !== 'close' && !(selected === 'rules' && kinds === 'back,add') &&
         !(selected === 'connections' && kinds === 'collapse')) return;
+  } else if (selected === 'home') {
+    if (kinds !== 'routing') return;
   } else if (commandSlot) {
     const valid = selected === 'nodes' ? group.dataset.iosPageId === 'nodes'
       : selected === 'rules' && ['apps', 'resources'].includes(group.dataset.iosPageId ?? '');
     if (!valid || kinds !== 'commands') return;
-  } else if (selected === 'home') {
-    if (kinds !== 'routing') return;
   } else if (selected === 'connections') {
     if (kinds !== (nativePager ? 'previous,next,more' : 'more')) return;
   } else {
@@ -205,7 +205,7 @@ function readPageTarget(group: HTMLElement | null, pager: HTMLElement | null, se
   // The same More button deliberately follows the current segment.
   const pageId = selected === 'connections' && !layer && kinds === 'more' ? undefined : slot.dataset.iosPageId;
   const pagerOwner = nativePager ? JSON.stringify([pageId, action.placement, rtl, items.map(item => item.kind)]) : undefined;
-  return { slots, buttons, action, pagerOwner, key: JSON.stringify([layer, pageId, slot.dataset.iosPageTarget, action]) };
+  return { slots, buttons, action, pagerOwner, host: `${frame.verticalBarSide} ${action.placement}`, key: JSON.stringify([layer, pageId, slot.dataset.iosPageTarget, action]) };
 }
 
 function samePageElements(previous: PageTarget, next: PageTarget): boolean {
@@ -266,7 +266,10 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (root.dataset.mobileOs !== 'ios') return;
-    let front: { target: PageTarget; id: string } | undefined;
+    let front: { target: PageTarget; id: string; accepted?: true } | undefined;
+    // Where UIKit took the last actions. The next page starts without its Web
+    // controls there. Removing them after the answer would shift that page.
+    let acceptedHost: string | undefined;
     let covered: { slots: HTMLElement[]; id: string } | undefined;
     let frame = 0;
     let observedGroup: HTMLElement | null = null;
@@ -322,15 +325,20 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
       };
     };
     const clear = (id?: string): void => {
-      if (id !== undefined && covered?.id !== id) {
+      if (id !== undefined) {
         if (front?.id === id && suspendedCommands && front.target.slots.includes(suspendedCommands)) {
           releaseSuspendedCommands();
         }
-        return;
+        if (covered?.id !== id) return;
       }
       if (!covered) return;
       for (const slot of covered.slots) slot.removeAttribute('data-ios-page-action-native');
       covered = undefined;
+    };
+    const cover = (slots: HTMLElement[], id: string): void => {
+      clear();
+      for (const slot of slots) slot.setAttribute('data-ios-page-action-native', '');
+      covered = { slots, id };
     };
     const update = (records?: readonly MutationRecord[]): void => {
       cancelAnimationFrame(frame);
@@ -370,7 +378,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
       // availability and page value change; a new segment remains a new owner.
       if (front && target?.pagerOwner && target.pagerOwner === front.target.pagerOwner &&
           samePageElements(front.target, target)) {
-        front = { id: front.id, target };
+        front = { ...front, target };
         setAction({ ...target.action, id: front.id });
         return;
       }
@@ -383,6 +391,7 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
       }
       clear();
       front = target ? { target, id: String(++serial.current) } : undefined;
+      if (front && front.target.host === acceptedHost) cover(front.target.slots, front.id);
       setAction(front && { ...front.target.action, id: front.id });
     };
     const queue = (): void => { if (!frame) frame = requestAnimationFrame(() => update()); };
@@ -395,14 +404,17 @@ function useIosPageAction(locked: boolean, enabled: boolean, presentsCards: bool
     const bridge = {
       present(id: string): boolean {
         const target = targetFor(id);
-        if (!target) return false;
-        clear();
-        for (const slot of target.slots) slot.setAttribute('data-ios-page-action-native', '');
+        if (!front || !target) return false;
+        front.accepted = true;
+        acceptedHost = target.host;
+        cover(target.slots, id);
         if (suspendedCommands && target.slots.includes(suspendedCommands)) releaseSuspendedCommands();
-        covered = { slots: target.slots, id };
         return true;
       },
-      clear,
+      clear(id: string): void {
+        if (front?.id === id && !front.accepted) acceptedHost = undefined;
+        clear(id);
+      },
       perform(id: string, kind: PageActionKind, y?: number): void {
         if (covered?.id !== id) return;
         if (y !== undefined) root.style.setProperty('--ios-command-y', `${y}px`);

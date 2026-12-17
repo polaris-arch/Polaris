@@ -97,6 +97,8 @@ struct TabNavigationSnapshot: Decodable {
         let submit: Button?
         let height: Double
         let color: UInt32
+        /// Where the page was pressed. Absent when a bar button opened the card.
+        let x: Double?
     }
 
     enum Theme: String, Decodable {
@@ -156,12 +158,13 @@ private final class SheetCardController: UIViewController {
         slot.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(slot)
         view.keyboardLayoutGuide.usesBottomSafeArea = false
-        let width = slot.widthAnchor.constraint(equalTo: view.widthAnchor)
+        // Folded, the status area and the buttons stand in a column beside the body.
+        let width = slot.widthAnchor.constraint(equalTo: view.safeAreaLayoutGuide.widthAnchor)
         width.priority = .defaultHigh
         NSLayoutConstraint.activate([
             slot.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             slot.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            slot.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            slot.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
             width, pageWidth,
         ])
     }
@@ -190,10 +193,18 @@ private final class SheetBackdropTabBarController: UITabBarController {
     /// The web view fills the content area of its page. Constraints to that guide do
     /// not survive UIKit taking the page out of the window to rearrange its tabs.
     func placeWebview() {
-        guard #available(iOS 27.0, *), let webview, let page = webview.superview, page.next is TabPageController,
-              page.window != nil, let owner = contentLayoutGuide.owningView else { return }
-        let area = page.convert(contentLayoutGuide.layoutFrame, from: owner)
+        guard let webview, let page = webview.superview, page.next is TabPageController, page.window != nil else { return }
+        let area = page.convert(contentArea, from: view)
         if !area.isEmpty, webview.frame != area { webview.frame = area }
+    }
+
+    /// Beside the bars, and down to the bottom edge. The safe area tells the document
+    /// what the home indicator and a bottom tab bar cover there.
+    var contentArea: CGRect {
+        guard #available(iOS 27.0, *), let owner = contentLayoutGuide.owningView else { return .zero }
+        var area = view.convert(contentLayoutGuide.layoutFrame, from: owner)
+        if !area.isEmpty { area.size.height = view.bounds.maxY - area.minY }
+        return area
     }
 
     func setBackdrop(_ sheet: TabNavigationSnapshot.SheetBackdrop?, for webview: WKWebView) {
@@ -268,11 +279,13 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private var pageActionID: String?
     private var pageBarItems: [UIBarButtonItem] = []
     private var bottomPageCommand: TabNavigationSnapshot.PageAction.Item?
+    private var wantedPageAction: TabNavigationSnapshot.PageAction?
     private var wantedCard: TabNavigationSnapshot.Card?
     private var card: SheetCardController?
     private var cardMoving = false
     private var pageSnapshot: UIView?
     private weak var cardSource: UIBarButtonItem?
+    private var cardX: CGFloat?
 
     static func canHost(_ webview: WKWebView) -> Bool {
         guard let window = webview.window, window.windowScene != nil,
@@ -408,7 +421,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         let guide = controller.contentLayoutGuide
         guard controller.selectedTab === selected, selected.tabBarController === controller,
               let navigation = selected.viewController as? UINavigationController,
-              let page = navigation.topViewController, let pageView = page.viewIfLoaded, pageView.window === window,
+              let pageView = navigation.topViewController?.viewIfLoaded, pageView.window === window,
               let guideView = guide.owningView,
               let tabView = controller.viewIfLoaded,
               guideView === tabView || guideView.isDescendant(of: tabView) else { return false }
@@ -420,7 +433,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
         controller.repaintBackdrop()
         // The page's own buttons stay in place, dimmed by UIKit under the card.
-        if !inCard { placePageAction(managed ? snapshot.pageAction : nil, for: page, in: navigation) }
+        wantedPageAction = managed ? snapshot.pageAction : nil
+        if !inCard { syncPageAction() }
         wantedCard = managed ? snapshot.card : nil
         syncCard()
         return managed
@@ -463,14 +477,17 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         navigation.isModalInPresentation = true
         navigation.presentationController?.delegate = self
         if let sheet = navigation.sheetPresentationController {
-            sheet.preferredPlacement = .center
+            cardX = webview.flatMap { webview in
+                wanted.x.map { webview.convert(CGPoint(x: $0, y: 0), to: controller.view).x }
+            } ?? cardSource?.frame(in: controller.view)?.midX
+            sheet.preferredPlacement = cardPlacement
             // The automatic radius turns square while the card slides out.
             sheet.preferredCornerRadius = 40
             sheet.detents = [.custom { [weak self] context in
                 min(self?.cardHeight ?? .infinity, context.maximumDetentValue)
             }]
         }
-        if let cardSource {
+        if wanted.x == nil, let cardSource {
             navigation.preferredTransition = .zoom(options: nil) { _ in cardSource }
         }
         cardSource = nil
@@ -485,6 +502,17 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             self?.cardMoving = false
             self?.syncCard()
         }
+    }
+
+    /// Half folded like a book, a card opens on the side that was pressed.
+    @available(iOS 27.0, *)
+    private var cardPlacement: UISheetPresentationController.Placement {
+        guard #available(iOS 27.1, *), let cardX, let view = controller.view,
+              let fold = view.reservedRegions(kind: .division).first(where: {
+                  $0.isActive && $0.frame.height > $0.frame.width
+              }) else { return .center }
+        let leftToRight = view.effectiveUserInterfaceLayoutDirection == .leftToRight
+        return (cardX < fold.frame.midX) == leftToRight ? .leading : .trailing
     }
 
     private var cardHeight: CGFloat {
@@ -547,12 +575,16 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     @available(iOS 27.0, *)
     private func layoutCard(_ card: SheetCardController) {
         guard let webview, webview.superview === card.slot else { return }
-        let page = controller.contentLayoutGuide.layoutFrame.size
+        let page = controller.contentArea.size
         card.pageWidth.constant = page.width
         let frame = CGRect(origin: .zero, size: page)
         if webview.frame != frame { webview.frame = frame }
         // The picture shows the page before this rotation or fold.
         if pageSnapshot?.frame.size != page { pageSnapshot?.isHidden = true }
+        let placement = cardPlacement
+        if let sheet = card.navigationController?.sheetPresentationController, sheet.preferredPlacement != placement {
+            sheet.animateChanges { sheet.preferredPlacement = placement }
+        }
         let area = card.slot.bounds.size
         guard area.width > 0, area.height > 0 else { return }
         let keyboard = card.slot.frame.maxY < card.view.bounds.maxY
@@ -572,6 +604,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             card.view.addSubview(picture)
         }
         mount(webview, in: pageView)
+        syncPageAction()
         if let pageSnapshot { pageView.bringSubviewToFront(pageSnapshot) }
         let picture = pageSnapshot
         pageSnapshot = nil
@@ -705,6 +738,13 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         // The new page joins the window, and the content guide's tree, here.
         controller.view.layoutIfNeeded()
         if let pageView = selectedPageView, pageView.window != nil { mount(webview, in: pageView) }
+    }
+
+    @available(iOS 27.0, *)
+    private func syncPageAction() {
+        guard let navigation = controller.selectedTab?.viewController as? UINavigationController,
+              let page = navigation.topViewController else { return }
+        placePageAction(wantedPageAction, for: page, in: navigation)
     }
 
     @available(iOS 27.0, *)

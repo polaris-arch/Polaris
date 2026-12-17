@@ -236,6 +236,9 @@ for (const edge of ['left', 'right']) {
   transfer(guidedRail, `padding-${edge}`, '0', guidedRail, `margin-${edge}`, `--ios-nav-${edge}`);
 }
 transfer(iosBottomNavShell, 'padding-bottom', '0', iosBottomNav, 'padding-bottom', '--safe-b');
+// Under UIKit's bars the page scrolls to the bottom edge and pads its last row instead.
+transfer(ios('.m-shell[data-navigation="native"]:has(> .m-dock > .m-pending-slot:empty)'), 'padding-bottom', '0',
+  '.m-page', '--m-page-end-gap', '--m-scroll-safe-b');
 // Blocking screen sheets paint through the former dock and now reserve the system strip themselves.
 transfer(iosScreenModalShell, 'padding-bottom', '0', iosScreenModal('.mn-sheet'), 'padding-bottom', '--safe-b');
 // For a flat form the card itself extends to the edge and clears the controls inside it.

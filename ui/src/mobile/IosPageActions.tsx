@@ -3,9 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { useDismissableLayer } from './back-stack';
 import { FloatingActionDismiss, shouldCollapseFloatingActions } from '@/shared/FloatingActions';
 
-export function IosPageActions({ page, fallback, children, onCollapse }: {
-  page: 'nodes' | 'dns' | 'apps' | 'resources';
-  fallback: ReactNode;
+export function IosPageActions({ page, action = 'commands', label, fallback, children, onCollapse }: {
+  page: 'home-routing' | 'nodes' | 'dns' | 'apps' | 'resources';
+  action?: 'commands' | 'routing';
+  label?: string;
+  fallback?: ReactNode;
   children: ReactNode;
   onCollapse?: () => void;
 }) {
@@ -69,21 +71,30 @@ export function IosPageActions({ page, fallback, children, onCollapse }: {
   useDismissableLayer(expanded, collapse, 'top', 'inline');
   useEffect(() => {
     if (!expanded) return;
-    const outside = (event: PointerEvent) => {
+    // Like a system menu, the press that dismisses the panel does not also press the page.
+    const outside = (event: MouseEvent) => {
       const target = event.target;
-      if (!(target instanceof Element) || panel.current?.contains(target) ||
+      if (!(target instanceof Element) || panel.current?.contains(target) || slot.current?.contains(target) ||
           target.closest('dialog,[role="dialog"],[role="listbox"],[role="menu"]') ||
           panel.current?.querySelector('[aria-expanded="true"]:not(.m-toolbar-search-toggle)')) return;
+      if (event.type === 'click') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       collapse();
     };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('click', outside, true);
+    document.addEventListener('pointercancel', outside); // a scroll
+    return () => {
+      document.removeEventListener('click', outside, true);
+      document.removeEventListener('pointercancel', outside);
+    };
   }, [expanded, collapse]);
 
   return <>
     <div ref={slot} className="m-native-commands-bridge" data-ios-page-actions="" data-ios-page-id={page}>
-      <button tabIndex={-1} type="button" data-ios-page-action="commands"
-        aria-label={t('common.expandActions')} aria-controls={id} aria-expanded={expanded}
+      <button tabIndex={-1} type="button" data-ios-page-action={action}
+        aria-label={label ?? t('common.expandActions')} aria-controls={owner === 'fallback' ? undefined : id} aria-expanded={expanded}
         onClick={() => expanded ? collapse() : setOpen(true)} />
     </div>
     {owner === 'fallback' && fallback}

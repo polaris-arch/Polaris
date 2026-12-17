@@ -292,6 +292,8 @@ export interface IosCard {
   readonly submit?: IosCardButton;
   readonly height: number;
   readonly color: number;
+  /** Where the page was pressed. Absent when a bar button opened the sheet. */
+  readonly x?: number;
 }
 
 export interface IosPageAction {

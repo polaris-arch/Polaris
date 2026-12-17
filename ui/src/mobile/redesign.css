@@ -746,14 +746,15 @@
   --m-compact-dock-trim:14px;
 }
 :root .m-dock .floating-actions-panel:has(> :is(.mc-dock-actions,.mr-ap-dock,.rc-floating-actions,.h-routing,.mn-page-actions)),
-:root .m-native-commands-panel:has(> .mn-page-actions),
+:root .m-native-commands-panel:has(> :is(.mr-ap-dock,.rc-floating-actions,.h-routing,.mn-page-actions)),
 :root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-dock .floating-actions-panel:has(> :is(.mc-dock-actions,.mr-ap-dock,.rc-floating-actions,.h-routing,.mn-page-actions)) {
   width:min(calc(var(--m-dock-preferred-width,208px) - var(--m-compact-dock-trim,0px)),
     var(--m-rail-panel-width,100vw),calc(100vw - 2 * var(--m-action-margin,var(--sp-3))));
   box-sizing:border-box; min-width:0; padding:6px;
   border-color:transparent; border-radius:var(--r-lg); box-shadow:var(--desktop-card-shadow);
 }
-.m-dock .floating-actions-panel:has(> .h-routing) {
+.m-dock .floating-actions-panel:has(> .h-routing),
+.m-native-commands-panel:has(> .h-routing) {
   --m-dock-preferred-width:152px;
 }
 .m-dock .floating-actions-panel:has(> .mn-page-actions),
@@ -1093,14 +1094,15 @@
   border:1px solid var(--material-edge); border-radius:var(--r-md);
   background:var(--material-float); box-shadow:var(--material-float-shadow); color:hsl(var(--fg));
 }
-.m-dock .floating-actions-panel > .h-routing {
+:is(.m-dock .floating-actions-panel, .m-native-commands-panel) > .h-routing {
   display:grid; grid-template-columns:minmax(0,1fr); row-gap:2px;
   justify-self:stretch; justify-content:stretch;
 }
-.m-dock .floating-actions-panel :is(.h-routing > .h-route-option, .rc-floating-actions > .rc-action) {
+.m-dock .floating-actions-panel :is(.h-routing > .h-route-option, .rc-floating-actions > .rc-action),
+.m-native-commands-panel > .h-routing > .h-route-option {
   padding:4px 7px; font-size:.75rem; font-weight:560; line-height:1.2;
 }
-.m-dock .floating-actions-panel > .h-routing > .h-route-option[aria-pressed='true'] {
+:is(.m-dock .floating-actions-panel, .m-native-commands-panel) > .h-routing > .h-route-option[aria-pressed='true'] {
   box-shadow:var(--floating-action-tile-shadow);
 }
 .rc-floating-actions > .rc-action {
@@ -1355,18 +1357,18 @@
   overscroll-behavior:contain;
 }
 
-/* The native routing command is only a bridge target. No replicated button or bar is painted. */
-.h-native-routing-bridge { display:none; }
-.h-screen:is([data-native-routing-sheet], :has(> .h-native-routing-bridge[data-ios-page-action-native])) [data-home-card='mode-chips'] :is(.h-routing, .h-cardhead) { display:none; }
-.h-screen:is([data-native-routing-sheet], :has(> .h-native-routing-bridge[data-ios-page-action-native])) [data-home-card='mode-chips']:not(:has(.h-revrow, [data-write-error])) { display:none; }
+/* While UIKit's button opens the choices, the page does not repeat them. */
+.h-screen:has(> .m-native-commands-bridge:is([data-ios-page-action-native], [data-ios-page-action-suspended])) [data-home-card='mode-chips'] :is(.h-routing, .h-cardhead) { display:none; }
+.h-screen:has(> .m-native-commands-bridge:is([data-ios-page-action-native], [data-ios-page-action-suspended])) [data-home-card='mode-chips']:not(:has(.h-revrow, [data-write-error])) { display:none; }
 
 /* A UIKit command controls this panel; there is no second visible Web launcher. */
-.m-native-commands-bridge { display:none; }
+.m-native-commands-bridge,
+.m-native-commands-bridge[data-ios-page-action-native] + :not(.m-native-commands-panel) { display:none; }
 .m-native-commands-panel {
   position:fixed; z-index:19;
-  inset:auto var(--sp-3) var(--sp-3) auto;
+  inset:auto var(--sp-3) calc(var(--sp-3) + var(--m-scroll-safe-b, 0px)) auto;
   width:min(300px, calc(100% - 2 * var(--sp-3)));
-  max-height:calc(100% - 2 * var(--sp-3));
+  max-height:calc(100% - 2 * var(--sp-3) - var(--m-scroll-safe-b, 0px));
   overflow:auto; overscroll-behavior:contain;
   transform:scale(.2); transform-origin:100% 100%;
   transition:opacity 160ms ease, transform 300ms cubic-bezier(.2, .9, .3, 1), visibility 300ms;
@@ -1375,7 +1377,7 @@
 /* Beside a side bar the panel grows out of the capsule UIKit just reported. */
 :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-native-commands-panel {
   top:max(var(--sp-3), calc(var(--ios-command-y, 0px) - 24px)); bottom:auto;
-  max-height:calc(100% - var(--ios-command-y, 0px)); transform-origin:100% 24px;
+  max-height:calc(100% - var(--ios-command-y, 0px) - var(--m-scroll-safe-b, 0px)); transform-origin:100% 24px;
 }
 :root[data-ios-vertical-bar-side='left'] .m-native-commands-panel { left:var(--sp-3); right:auto; transform-origin:0 24px; }
 @media (prefers-reduced-motion:reduce) { .m-native-commands-panel { transform:none; transition:opacity 160ms ease, visibility 160ms; } }
@@ -1384,6 +1386,18 @@
 .rc-inline-maintenance { display:contents; }
 .rc-toolbar:has(.m-native-commands-bridge:is([data-ios-page-action-native], [data-ios-page-action-suspended])) .rc-inline-maintenance { display:none; }
 .m-native-commands-panel .rc-floating-actions { width:100%; }
+
+/* Beside a side bar nothing sits above the page. What scrolls out there blurs, like UIKit's scroll edge. */
+@supports (scroll-timeline: --m-scroll) and (animation-timeline: --m-scroll) and (animation-range: 0 24px) {
+  .m-scroll { scroll-timeline:--m-scroll; }
+  :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll::before {
+    content:''; position:sticky; z-index:3; top:0; display:block; height:36px; margin-bottom:-36px; pointer-events:none;
+    background:linear-gradient(hsl(var(--bg) / .75), transparent);
+    backdrop-filter:blur(8px); -webkit-mask-image:linear-gradient(#000 45%, transparent);
+    animation:m-scroll-edge linear both; animation-timeline:--m-scroll; animation-range:0 24px;
+  }
+}
+@keyframes m-scroll-edge { from { opacity:0; } }
 
 /* The root header no longer keeps a blank slot when tools live in the dock. */
 .mr-top > .mr-head { min-height:0; }

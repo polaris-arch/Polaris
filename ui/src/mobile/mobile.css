@@ -192,7 +192,7 @@ body {
 .m-page {
   --m-page-edge-gap: var(--sp-3);
   --m-compact-pane-gap: calc(var(--sp-2) + 2px);
-  --m-page-end-gap: var(--m-page-edge-gap);
+  --m-page-end-gap: calc(var(--m-page-edge-gap) + var(--m-scroll-safe-b, 0px));
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -883,6 +883,12 @@ button.m-pending-text {
   --ios-rail-w: calc(var(--m-navigation-rail-width) - 1px);
 }
 
+/* Under UIKit's bars the page scrolls to the bottom edge. Its last row clears the safe area. */
+:root[data-mobile-os='ios'] .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) {
+  --m-scroll-safe-b: var(--safe-b);
+  padding-bottom: 0;
+}
+
 :root[data-mobile-os='ios'] .m-scroll {
   grid-area: 1 / 1;
   min-width: 0;
@@ -925,7 +931,7 @@ button.m-pending-text {
  */
 :root[data-mobile-os='ios'] .m-toast-host {
   grid-area: 1 / 1 / 2 / 2;
-  bottom: 0;
+  bottom: var(--m-scroll-safe-b, 0px);
 }
 
 /* The resolved side is physical and independent of reading direction. */

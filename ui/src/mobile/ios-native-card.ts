@@ -74,6 +74,8 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
   let panels: readonly HTMLElement[] = [];
   let leaving: HTMLElement | undefined;
   let published = '';
+  let pressed: number | undefined;
+  let x: number | undefined;
 
   const keepPainted = (records: readonly MutationRecord[]): void => {
     for (const { target, removedNodes, nextSibling } of records) {
@@ -92,7 +94,10 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
   const remember = (event: Event): void => {
     if (event.target instanceof Element && !leaving) scrolled.set(event.target, event.target.scrollTop);
   };
+  // UIKit's bar buttons press the Web buttons with an untrusted click.
+  const press = (event: MouseEvent): void => { pressed = event.isTrusted ? event.clientX : undefined; };
   document.addEventListener('scroll', remember, true);
+  document.addEventListener('click', press, true);
   window.__polarisIosCard = {
     async layout({ width, height, bottom }) {
       if (root.dataset.iosCard === 'closing') return;
@@ -123,6 +128,7 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
     update(next: readonly HTMLElement[], records: readonly MutationRecord[]): void {
       const top = next[next.length - 1];
       const nested = next.length > panels.length && panels.length > 0;
+      if (!panels.length) x = pressed;
       panels = next;
       if (top && !root.dataset.iosCard) root.dataset.iosCard = 'pending';
       else if (!top && root.dataset.iosCard === 'pending') delete root.dataset.iosCard;
@@ -139,10 +145,11 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
       const key = card ? JSON.stringify(card) : '';
       if (key === published) return;
       published = key;
-      publish(card);
+      publish(card && { ...card, x });
     },
     dispose(): void {
       document.removeEventListener('scroll', remember, true);
+      document.removeEventListener('click', press, true);
       delete window.__polarisIosCard;
       leaving?.remove();
       delete root.dataset.iosCard;

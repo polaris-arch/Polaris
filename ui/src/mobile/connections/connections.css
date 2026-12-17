@@ -586,7 +586,7 @@
 
 .m-page:has(> .mc > .mc-body[data-segment='logs']) {
   height: 100%;
-  --m-page-end-gap: var(--sp-1);
+  --m-page-end-gap: calc(var(--sp-1) + var(--m-scroll-safe-b, 0px));
 }
 
 .mc:has(> .mc-body[data-segment='logs']),

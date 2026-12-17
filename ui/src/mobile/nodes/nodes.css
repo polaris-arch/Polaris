@@ -823,7 +823,7 @@
  */
 .mn-batch {
   position: sticky;
-  bottom: 0;
+  bottom: var(--m-scroll-safe-b, 0px);
   z-index: 1;
   display: flex;
   align-items: center;

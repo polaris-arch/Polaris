@@ -309,6 +309,31 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     await page.close();
   },30_000);
 
+  it('opens the routing strategy as a floating panel from the UIKit button', async () => {
+    const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
+    try {
+      await page.goto(origin + '/__rule-hits?ios-actions');
+      const id = await page.waitForFunction(() => {
+        const action = (window as any).__ruleHits.pageAction;
+        return action?.items[0]?.kind === 'routing' && action.id;
+      }).then(handle => handle.jsonValue() as Promise<string>);
+      const inline = page.locator('[data-home-card="mode-chips"] .h-routing');
+      const panel = page.locator('.m-native-commands-panel');
+      expect(await inline.isVisible()).toBe(true);
+      await page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
+      await inline.waitFor({ state: 'hidden' });
+      expect(await panel.isVisible()).toBe(false);
+      await page.evaluate(id => window.__polarisIosPageAction?.perform(id, 'routing', 120), id);
+      const choice = panel.locator('.h-route-option').nth(1);
+      await choice.waitFor();
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThanOrEqual(152);
+      await choice.click();
+      await panel.waitFor({ state: 'hidden' });
+      expect(await choice.getAttribute('aria-pressed')).toBe('true');
+    } finally { await page.close(); }
+  });
+
   it('keeps Home sheet Close in the heading and hands nested Back to UIKit', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     try {
