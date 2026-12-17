@@ -49,7 +49,7 @@
 @media (min-height: 30.01em) {
   .m-scroll[data-node-search-reveal] > .m-page .mn > .mn-top {
     position: sticky;
-    top: 0;
+    top: var(--m-scroll-safe-t, 0px);
   }
 }
 

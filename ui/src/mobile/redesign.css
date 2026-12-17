@@ -1390,7 +1390,8 @@
 
 /* Beside a side bar nothing sits above the page. What scrolls out there blurs, like UIKit's scroll edge. */
 :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll::before {
-  content:''; position:sticky; z-index:1; top:0; display:block; height:36px; margin-bottom:-36px; opacity:0; pointer-events:none;
+  content:''; position:sticky; z-index:1; top:0; display:block; opacity:0;
+  --edge:calc(36px + 1.5 * var(--m-scroll-safe-t, 0px)); height:var(--edge); margin-bottom:calc(-1 * var(--edge)); pointer-events:none;
   background:linear-gradient(hsl(var(--bg) / .35), transparent);
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
   -webkit-mask-image:linear-gradient(#000 45%, transparent); transition:opacity 160ms ease;

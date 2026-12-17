@@ -39,7 +39,7 @@
  */
 .mc-top {
   position: sticky;
-  top: 0;
+  top: var(--m-scroll-safe-t, 0px);
   z-index: 2;
   display: flex;
   flex-direction: column;

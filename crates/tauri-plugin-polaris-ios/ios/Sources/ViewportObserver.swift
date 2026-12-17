@@ -278,8 +278,12 @@ final class ViewportObserver: UIView {
             }
             var insets = webview.safeAreaInsets
             // A navigation bar laid out along the side still insets the top, only on pages that show one.
-            if barSide != "unspecified" {
-                insets.top = min(insets.top, max(0, window.safeAreaInsets.top - webview.convert(bounds, to: window).minY))
+            // The page needs room there for the screen corner it reaches instead, the one away from the bar.
+            if #available(iOS 27.1, *), barSide != "unspecified" {
+                let beside = window.edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+                let corner = min(window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top,
+                                 barSide == "left" ? beside.right : beside.left)
+                insets.top = max(0, max(window.safeAreaInsets.top, corner) - webview.convert(bounds, to: window).minY)
             }
             let keyboardFrame = self.convert(self.keyboardLayoutGuide.layoutFrame, to: webview)
             let keyboardIntersection = bounds.intersection(keyboardFrame)
