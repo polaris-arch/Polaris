@@ -1041,10 +1041,12 @@ const trackNeededFor = (labels: string[]) =>
 
 /** 首页右列两组 seg2 的 i18n 键（`INTERCEPT_OPTS` / `ROUTING_OPTS` 的 labelKey，唯一真值源）。 */
 function homeSegGroups(): { group: string; keys: string[] }[] {
-  const s = src('../components/screens/home/HomeScreen.tsx');
-  return ['INTERCEPT_OPTS', 'ROUTING_OPTS'].map((group) => {
-    const m = s.match(new RegExp(`const ${group}[^=]*=\\s*\\[([\\s\\S]*?)\\];`));
-    if (!m) throw new Error(`HomeScreen.tsx 里读不到 ${group} —— 常量被改名/换写法？`);
+  return Object.entries({
+    INTERCEPT_OPTS: '../components/screens/shared/use-desktop-takeover-change.ts',
+    ROUTING_OPTS: '../components/screens/home/HomeScreen.tsx',
+  }).map(([group, file]) => {
+    const m = src(file).match(new RegExp(`const ${group}[^=]*=\\s*\\[([\\s\\S]*?)\\];`));
+    if (!m) throw new Error(`${file} 里读不到 ${group} —— 常量被改名/换写法？`);
     const keys = grepAll(m[1], /labelKey:\s*'([\w.]+)'/g, `${group} 的 labelKey`).map((x) => x[1]);
     if (keys.length < 3) throw new Error(`${group} 只解析到 ${keys.length} 档 —— 正则失效？`);
     return { group, keys };
