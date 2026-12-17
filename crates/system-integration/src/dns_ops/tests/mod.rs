@@ -18,6 +18,7 @@ struct MockDnsOps {
     /// 接管后改名（`Some`）或被删除（`None`）的服务；稳定 ID 取接管时的服务名。
     changed_services: BTreeMap<String, Option<String>>,
     unmanageable_services: Vec<String>,
+    unavailable_during_restore: RefCell<Option<(String, bool)>>,
     /// 仅对**该 target** 生效的「瞬时失败」计数器：每次对它的 `apply_dns` 调用消耗 1，耗尽后
     /// 转正常（成功）。与 `apply_fail_targets` 的**永久**失败区分——用于验证重试：先失败 N 次
     /// 再成功，且不误伤同一轮里的其它 target（同构 `proxy_ops.rs` `FlakyRunner` 设计）。
@@ -44,6 +45,7 @@ impl Default for MockDnsOps {
             foreign_after_apply: None,
             changed_services: BTreeMap::new(),
             unmanageable_services: Vec::new(),
+            unavailable_during_restore: RefCell::new(None),
             transient_fail_target: None,
             transient_fail_count: RefCell::new(0),
             transient_fail_msg: String::new(),
@@ -94,6 +96,14 @@ impl SystemDnsOps for MockDnsOps {
         if self.apply_fail_targets.iter().any(|t| t == target) {
             return Err(crate::error::SystemIntegrationError::dns("apply failed"));
         }
+        if let Some((name, lost)) = self.unavailable_during_restore.borrow_mut().as_mut() {
+            if name == target && ips != [controlled_tun_dns_ip()] {
+                *lost = true;
+                return Err(SystemIntegrationError::NetworkServiceUnavailable(
+                    target.into(),
+                ));
+            }
+        }
         if self.restore_fail_targets.iter().any(|name| name == target)
             && ips != [controlled_tun_dns_ip().to_string()]
         {
@@ -133,7 +143,13 @@ impl SystemDnsOps for MockDnsOps {
         &self,
         id: &str,
     ) -> Result<Option<String>, crate::error::SystemIntegrationError> {
-        if self.unmanageable_services.iter().any(|name| name == id) {
+        if self.unmanageable_services.iter().any(|name| name == id)
+            || self
+                .unavailable_during_restore
+                .borrow()
+                .as_ref()
+                .is_some_and(|(name, lost)| *lost && name == id)
+        {
             return Err(SystemIntegrationError::NetworkServiceUnavailable(id.into()));
         }
         Ok(self
@@ -1449,6 +1465,34 @@ fn live_dns_deferred_release_does_not_block_other_services_or_overwrite_external
         assert_eq!(c.ops.dns_state.borrow()["B"], old.before["B"]);
         assert!(!c.has_marker());
     }
+}
+
+#[test]
+fn live_dns_service_lost_during_release_does_not_block_the_next_takeover() {
+    let mut c = live_dns_controller();
+    let old = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&old, "old").outcome,
+        TakeoverOutcome::Applied
+    );
+    *c.ops.unavailable_during_restore.borrow_mut() = Some(("A".into(), false));
+
+    assert!(c.restore_dns_with_change().unwrap());
+    assert!(!c.has_active_marker());
+    assert!(c.has_deferred_dns_restore());
+    assert_eq!(c.ops.dns_state.borrow()["B"], old.before["B"]);
+    assert_eq!(
+        c.prepare_effect(true)
+            .unwrap()
+            .before
+            .keys()
+            .collect::<Vec<_>>(),
+        ["B"]
+    );
+
+    *c.ops.unavailable_during_restore.borrow_mut() = None;
+    assert!(c.restore_deferred_dns(false).unwrap());
+    assert_eq!(c.ops.dns_state.borrow()["A"], old.before["A"]);
 }
 
 #[test]

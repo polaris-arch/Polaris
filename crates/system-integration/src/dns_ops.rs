@@ -697,14 +697,17 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         names: impl Iterator<Item = &'a String>,
         service_ids: &BTreeMap<String, String>,
     ) -> Vec<String> {
-        let listed = self.ops.list_targets();
+        let mut listed = None;
         names
             .filter(|name| match service_ids.get(*name) {
                 Some(id) => matches!(
                     self.ops.service_name(id),
                     Err(SystemIntegrationError::NetworkServiceUnavailable(_))
                 ),
-                None => listed.as_ref().is_ok_and(|listed| !listed.contains(name)),
+                None => listed
+                    .get_or_insert_with(|| self.ops.list_targets())
+                    .as_ref()
+                    .is_ok_and(|listed| !listed.contains(name)),
             })
             .cloned()
             .collect()
@@ -1437,6 +1440,19 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 // 旧记录只拥有单一受控地址。静态改写、追加地址或恢复 DHCP 都交还用户。
                 continue;
             }
+            if marker
+                .as_ref()
+                .and_then(|marker| marker.service_ids.get(target))
+                .is_some_and(|id| {
+                    !self
+                        .ops
+                        .service_name(id)
+                        .is_ok_and(|name| name.as_deref() == Some(live))
+                })
+            {
+                pending.insert(target.clone(), ips.clone());
+                continue;
+            }
             let applied = self.ops.apply_dns(live, ips);
             if applied.is_err() && release_target.is_none() {
                 pending.insert(target.clone(), ips.clone());
@@ -1457,13 +1473,17 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         }
         let original_len = original.len();
         if let Some(effect) = effect.as_mut().filter(|_| release_scope.is_some()) {
+            let mut detached = Vec::new();
             if let Some(marker) = marker.as_mut() {
+                let unavailable = self.unavailable_services(pending.keys(), &marker.service_ids);
                 pending.retain(|name, ips| {
-                    if let (
-                        Some(id),
-                        Some(Err(SystemIntegrationError::NetworkServiceUnavailable(_))),
-                    ) = (marker.service_ids.get(name), live_names.get(name))
-                    {
+                    if let Some(id) = marker.service_ids.get(name).filter(|_| {
+                        unavailable.contains(name)
+                            || matches!(
+                                live_names.get(name),
+                                Some(Err(SystemIntegrationError::NetworkServiceUnavailable(_)))
+                            )
+                    }) {
                         marker.deferred.insert(
                             id.clone(),
                             DeferredDnsService {
@@ -1471,6 +1491,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                                 original: Some(ips.clone()),
                             },
                         );
+                        detached.push(name.clone());
                         false
                     } else {
                         true
@@ -1492,12 +1513,11 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                     // Keep them eligible for transfer on a write retry.
                     let mut retry = pending;
                     if let Some(original) = release_scope {
-                        retry.extend(original.into_iter().filter(|(name, _)| {
-                            matches!(
-                                live_names.get(name),
-                                Some(Err(SystemIntegrationError::NetworkServiceUnavailable(_)))
-                            )
-                        }));
+                        retry.extend(
+                            original
+                                .into_iter()
+                                .filter(|(name, _)| detached.contains(name)),
+                        );
                     }
                     self.release_retry = Some((expected, retry));
                     return Err(restore_unconfirmed());
@@ -1687,6 +1707,9 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 }
                 if !self.raw_matches(&raw) {
                     return Err(restore_unconfirmed());
+                }
+                if self.ops.service_name(&id)?.as_deref() != Some(name.as_str()) {
+                    return Ok(true);
                 }
                 let applied = self.ops.apply_dns(&name, original);
                 let live = self.ops.read_dns(&name)?;
