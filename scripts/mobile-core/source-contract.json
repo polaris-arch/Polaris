@@ -5,11 +5,11 @@
   "repository": "polaris-arch/sing-box-polaris",
   "repositoryId": 1421657509,
   "sourceURL": "https://github.com/polaris-arch/sing-box-polaris",
-  "version": "1.15.0-polaris-beta.1.dev.2",
-  "sourceTag": "v1.15.0-polaris-beta.1.dev.2",
-  "sourceTagObject": "dd08ace0b47f3612bb14d91abb73e3acfcfbfc8e",
-  "sourceCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
-  "sourceTree": "a3c8b2349ac9332da921b5f4bce804e6e4bfeb42",
+  "version": "1.15.0-polaris-beta.1.dev.3",
+  "sourceTag": "v1.15.0-polaris-beta.1.dev.3",
+  "sourceTagObject": "b5be2cb55f40e1373ccebd337d615950cb0f5fbd",
+  "sourceCommit": "35f89a1afeab589c9186bec220ea235e47969212",
+  "sourceTree": "3972a87fe35cac87293c78ba71bc5b683693f934",
   "goModule": "github.com/sagernet/sing-box",
   "sourceOverlay": 0,
   "patches": [],
@@ -64,7 +64,7 @@
       "ts_omit_synology",
       "ts_omit_bird"
     ],
-    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.2-android.aar",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.3-android.aar",
     "javaPackage": "io.nekohasekai",
     "libname": "box",
     "legacyAPI21Enabled": false
@@ -111,7 +111,7 @@
     ],
     "libname": "box",
     "frameworkName": "Libbox.xcframework",
-    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.2-ios-xcframework.zip",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1.dev.3-ios-xcframework.zip",
     "linkage": "static; build-time verified App and PacketTunnel link",
     "macOSTvOSIncluded": false
   },
@@ -125,8 +125,8 @@
   },
   "sourcePolicy": {
     "schema": "polaris-reviewed-kernel-source-v4",
-    "sourceCommit": "0d2b16d7d7488d7fa98449c97bcc42a578e21c5e",
-    "sourceTree": "a3c8b2349ac9332da921b5f4bce804e6e4bfeb42",
+    "sourceCommit": "35f89a1afeab589c9186bec220ea235e47969212",
+    "sourceTree": "3972a87fe35cac87293c78ba71bc5b683693f934",
     "goVersion": "1.27.5",
     "goDirective": "1.27.0",
     "toolchain": "go1.27.5",
@@ -174,6 +174,14 @@
       "github.com/libp2p/go-nat": {
         "version": "v1.0.1-0.20250821073202-01afc089f138",
         "replacementPath": "./third_party/go-nat"
+      },
+      "github.com/sagernet/sing-openconnect": {
+        "version": "v0.1.1-0.20261212042432-a68be7bbf3dd",
+        "replacementPath": "./third_party/sing-openconnect"
+      },
+      "github.com/sagernet/sing-openvpn": {
+        "version": "v0.1.1-0.20261212042432-d665e5f26dc0",
+        "replacementPath": "./third_party/sing-openvpn"
       },
       "github.com/google/nftables": {
         "version": "v0.3.1-0.20261116164147-4ffa86fab994",
