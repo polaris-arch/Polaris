@@ -590,7 +590,9 @@ fn offline_round_preserves_startup_and_releases_the_runner_until_the_next_trigge
     }
 
     let mut inner = lock_inner(&scheduler.inner);
-    assert_eq!(inner.begin_round(Round::ProxyReady), Some(startup));
+    // Mobile recovery may have no proxy or network wake. The existing tick must
+    // consume the startup debt even with periodic subscription updates disabled.
+    assert_eq!(inner.begin_round(Round::Scheduled(Periodic)), Some(startup));
     let mut config = base_cfg(json!([
         {"id":"proxied", "autoUpdate":true, "updateViaProxy":true},
         {"id":"direct", "autoUpdate":true, "updateViaProxy":false}

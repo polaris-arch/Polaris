@@ -2,7 +2,7 @@ import Foundation
 import Network
 import UIKit
 
-/// Passive App-side path cost observation. Never opens a connection or changes
+/// Passive App-side path observation. Never opens a connection or changes
 /// network/VPN preferences; the extension retains its own interface monitor.
 final class MeasurementDeviceObserver {
     private let state = MeasurementDeviceState()
@@ -11,7 +11,8 @@ final class MeasurementDeviceObserver {
 
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
-            self?.state.recordMetered(path.status == .satisfied ? path.isExpensive : nil)
+            self?.state.recordPath(metered: path.status == .satisfied ? path.isExpensive : nil,
+                                   unsatisfied: path.status == .unsatisfied)
         }
         monitor.start(queue: queue)
     }

@@ -2576,6 +2576,7 @@ fn s5_native_scheduler_reading(query: u64, source: &str, seq: u64, known: bool) 
             current_known: known,
             coverage_gap: !known,
         }),
+        network_offline: false,
     }
 }
 

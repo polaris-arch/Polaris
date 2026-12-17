@@ -21,6 +21,26 @@ class DefaultNetworkObservationTest {
         ledger.available(session, Net(handle))
         ledger.capabilities(session, Net(handle), true)
     }
+    @Test fun onlySettledLossOfConfirmedCurrentNetworkCanSignalOffline() {
+        val ledger = DefaultNetworkObservation<Net>(source)
+        val session = Any()
+        ledger.start(session)
+        assertFalse(ledger.snapshot(2_000_000_000L).settledLoss)
+        ledger.available(session, Net(7))
+        ledger.capabilities(session, Net(7), false)
+        ledger.lost(session, Net(7), 0)
+        assertFalse(ledger.snapshot(2_000_000_000L).settledLoss)
+        known(ledger, session, 7)
+        ledger.lost(session, Net(7), 0)
+        assertFalse(ledger.snapshot(1_499_999_999L).settledLoss)
+        assertTrue(ledger.snapshot(1_500_000_000L).settledLoss)
+        ledger.available(session, Net(8))
+        assertFalse(ledger.snapshot(2_000_000_000L).settledLoss)
+        known(ledger, session, 8)
+        ledger.lost(session, Net(8), 0)
+        ledger.stop(session)
+        assertFalse(ledger.snapshot(2_000_000_000L).settledLoss)
+    }
     @Test fun firstKnownAndRepeatedWrappersOnlyEstablishBaseline() {
         val ledger = DefaultNetworkObservation<Net>(source); val session = Any()
         ledger.start(session)

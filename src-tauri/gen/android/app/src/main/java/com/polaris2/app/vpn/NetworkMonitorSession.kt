@@ -26,7 +26,7 @@ internal data class NetworkMonitorSnapshot(val revoked: Boolean, val lookups: In
 
 /** Exact process-lived history, guarded by the coordinator metadata gate. Network identities stay private. */
 internal data class DefaultNetworkObservationSnapshot(val sourceEpoch: String, val seq: String,
-    val currentKnown: Boolean, val coverageGap: Boolean)
+    val currentKnown: Boolean, val coverageGap: Boolean, val settledLoss: Boolean)
 
 internal class DefaultNetworkObservation<N>(private val sourceEpoch: String = java.util.UUID.randomUUID().toString()) {
     private var session: Any? = null
@@ -35,12 +35,14 @@ internal class DefaultNetworkObservation<N>(private val sourceEpoch: String = ja
     private var seq = 0L
     private var currentKnown = false
     private var coverageGap = true
+    private var lostAtNanos: Long? = null
 
-    fun start(token: Any) { session = token; candidate = null; currentKnown = false }
+    fun start(token: Any) { session = token; candidate = null; currentKnown = false; lostAtNanos = null }
     fun available(token: Any, network: N) {
         if (session !== token) return
         candidate = network
         currentKnown = false
+        lostAtNanos = null
     }
     fun capabilities(token: Any, network: N, notVpn: Boolean) {
         if (session !== token || candidate != network) return
@@ -54,8 +56,9 @@ internal class DefaultNetworkObservation<N>(private val sourceEpoch: String = ja
         anchor = network
         currentKnown = true
     }
-    fun lost(token: Any, network: N) {
+    fun lost(token: Any, network: N, nowNanos: Long = System.nanoTime()) {
         if (session !== token || candidate != network) return
+        lostAtNanos = nowNanos.takeIf { currentKnown }
         candidate = null
         currentKnown = false
         coverageGap = true
@@ -66,9 +69,14 @@ internal class DefaultNetworkObservation<N>(private val sourceEpoch: String = ja
         candidate = null
         currentKnown = false
         coverageGap = true
+        lostAtNanos = null
         // Keep source, known anchor and every confirmed change across attempt restarts.
     }
-    fun snapshot() = DefaultNetworkObservationSnapshot(sourceEpoch, seq.toString(), currentKnown, coverageGap)
+    fun snapshot(nowNanos: Long = System.nanoTime()) = DefaultNetworkObservationSnapshot(
+        sourceEpoch, seq.toString(), currentKnown, coverageGap,
+        // Match the desktop network watcher's 1.5s settle window. No separate timer.
+        lostAtNanos?.let { nowNanos - it >= 1_500_000_000L } == true,
+    )
 }
 
 /** All publication/revocation/permits use this small metadata gate. SDK and JNI never hold it. */

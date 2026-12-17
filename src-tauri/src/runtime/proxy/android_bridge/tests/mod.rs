@@ -489,6 +489,7 @@ fn s5_android_bridge_exact_integers_and_optional_invalid_fields_preserve_policy(
             )
             .unwrap();
         assert!(result.metered && result.power_save);
+        assert!(!result.network_offline);
         assert_eq!(result.network.unwrap().seq, integer);
     }
     for invalid in [
@@ -557,6 +558,23 @@ fn s5_android_bridge_exact_integers_and_optional_invalid_fields_preserve_policy(
         wire.query_id = invalid_query;
         assert!(gate.finish(query, wire).unwrap().network.is_none());
     }
+}
+
+#[test]
+fn device_conditions_carries_confirmed_offline_on_the_current_reply() {
+    let mut gate = DeviceQueryGate::default();
+    let superseded = gate.issue().unwrap();
+    let current = gate.issue().unwrap();
+    let reply = || {
+        serde_json::from_value(serde_json::json!({
+            "metered": false,
+            "powerSave": false,
+            "networkOffline": true,
+        }))
+        .unwrap()
+    };
+    assert!(gate.finish(superseded, reply()).is_none());
+    assert!(gate.finish(current, reply()).unwrap().network_offline);
 }
 
 #[test]

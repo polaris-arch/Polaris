@@ -583,13 +583,13 @@ impl SubscriptionScheduler {
 
             // 逐个更新（不持调度器锁跨 await）。
             for id in due_ids {
-                if guard.defer_if_offline(round, || state.proxy().network_offline()) {
+                if guard.defer_if_network_offline(round, &state).await {
                     return;
                 }
                 let result = perform_subscription_update(app, state.inner(), &id, false).await;
                 let completion = refresh_completion_status(&result);
                 if refresh_transport_failed(&result, completion)
-                    && guard.defer_if_offline(round, || state.proxy().network_offline())
+                    && guard.defer_if_network_offline(round, &state).await
                 {
                     // The refresh already settled its progress. Leave the catch-up debt
                     // in place and skip the scheduler's failure event and backoff.
@@ -636,6 +636,19 @@ struct RunningGuard {
 }
 
 impl RunningGuard {
+    async fn defer_if_network_offline(&mut self, round: Round, state: &AppRuntime) -> bool {
+        #[cfg(target_os = "android")]
+        let device_offline = crate::runtime::proxy::android_bridge::device_network_offline().await;
+        #[cfg(target_os = "ios")]
+        let device_offline = tauri_plugin_polaris_ios::device_conditions()
+            .await
+            .is_ok_and(|conditions| conditions.network_offline);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let device_offline = false;
+
+        self.defer_if_offline(round, || device_offline || state.proxy().network_offline())
+    }
+
     fn defer_if_offline(&mut self, round: Round, network_offline: impl FnOnce() -> bool) -> bool {
         let mut inner = lock_inner(&self.inner);
         if !network_offline() {

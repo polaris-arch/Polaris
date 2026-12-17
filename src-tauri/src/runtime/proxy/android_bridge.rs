@@ -156,6 +156,8 @@ struct DeviceConditionsWire {
     metered: bool,
     power_save: bool,
     #[serde(default)]
+    network_offline: bool,
+    #[serde(default)]
     query_id: serde_json::Value,
     #[serde(default)]
     network_observation: serde_json::Value,
@@ -166,6 +168,7 @@ struct DeviceConditionsWire {
 pub(crate) struct QueriedDeviceConditions {
     pub metered: bool,
     pub power_save: bool,
+    pub network_offline: bool,
     pub network: Option<crate::runtime::auto_select::NativeNetworkObservation>,
 }
 
@@ -227,6 +230,7 @@ impl DeviceQueryGate {
         Some(QueriedDeviceConditions {
             metered: wire.metered,
             power_save: wire.power_save,
+            network_offline: wire.network_offline,
             network: decode_network(query, &wire),
         })
     }
@@ -279,27 +283,35 @@ where
 /// Read-only bounded query. Detached timeout callbacks cannot publish, and superseded results cannot switch source.
 #[cfg(target_os = "android")]
 pub(crate) async fn device_conditions() -> Result<QueriedDeviceConditions, String> {
-    let plugin = plugin_handle().map_err(|(msg, _)| msg)?;
-    read_device_conditions_from(&DEVICE_QUERIES, |query| async move {
-        call_with_budget::<DeviceConditionsWire, _>(
-            plugin,
-            "deviceConditions",
-            DeviceConditionsArgs {
-                query_id: query.to_string(),
-            },
-            LOCAL_STATE_TIMEOUT,
-            None,
-        )
+    read_device_conditions_from(&DEVICE_QUERIES, invoke_device_conditions).await
+}
+
+/// Subscription admission only consumes a fresh offline bit and owns no measurement history.
+#[cfg(target_os = "android")]
+pub(crate) async fn device_network_offline() -> bool {
+    invoke_device_conditions(0)
         .await
-        .map_err(|error| match error {
-            BridgeCallError::Invoke(_) => "Android device conditions query failed".to_owned(),
-            BridgeCallError::TimedOut => "Android device conditions query timed out".to_owned(),
-            BridgeCallError::TaskFailed(_) => {
-                "Android device conditions query unavailable".to_owned()
-            }
-        })
-    })
+        .is_ok_and(|wire| wire.network_offline)
+}
+
+#[cfg(target_os = "android")]
+async fn invoke_device_conditions(query: u64) -> Result<DeviceConditionsWire, String> {
+    let plugin = plugin_handle().map_err(|(msg, _)| msg)?;
+    call_with_budget::<DeviceConditionsWire, _>(
+        plugin,
+        "deviceConditions",
+        DeviceConditionsArgs {
+            query_id: query.to_string(),
+        },
+        LOCAL_STATE_TIMEOUT,
+        None,
+    )
     .await
+    .map_err(|error| match error {
+        BridgeCallError::Invoke(_) => "Android device conditions query failed".to_owned(),
+        BridgeCallError::TimedOut => "Android device conditions query timed out".to_owned(),
+        BridgeCallError::TaskFailed(_) => "Android device conditions query unavailable".to_owned(),
+    })
 }
 
 /// 编译期核对 Android 桥的相对超时预算。

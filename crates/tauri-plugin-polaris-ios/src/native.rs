@@ -1457,6 +1457,8 @@ pub struct DeviceConditions {
     pub app_active: bool,
     pub metered: Option<bool>,
     pub power_save: bool,
+    #[serde(default)]
+    pub network_offline: bool,
 }
 
 /// Read only App conditions; does not observe or mutate the NE custody cache.

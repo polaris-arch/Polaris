@@ -1552,6 +1552,7 @@ async fn native_metered() -> Metered {
 struct DeviceReadings {
     conditions: DeviceConditions,
     native_network: Option<auto_select::NativeNetworkObservation>,
+    network_offline: bool,
 }
 
 impl From<DeviceConditions> for DeviceReadings {
@@ -1559,6 +1560,7 @@ impl From<DeviceConditions> for DeviceReadings {
         Self {
             conditions,
             native_network: None,
+            network_offline: false,
         }
     }
 }
@@ -1577,6 +1579,7 @@ async fn android_conditions() -> DeviceReadings {
                 app_active: None,
             },
             native_network: conditions.network,
+            network_offline: conditions.network_offline,
         },
         Err(error) => {
             log::debug!("周期测速：设备状况不可得：{error}");
@@ -1594,12 +1597,15 @@ async fn android_conditions() -> DeviceReadings {
 #[cfg(target_os = "ios")]
 async fn ios_conditions() -> DeviceReadings {
     match tauri_plugin_polaris_ios::device_conditions().await {
-        Ok(conditions) => DeviceConditions {
-            metered: metered_of(conditions.metered),
-            power_save: conditions.power_save,
-            app_active: Some(conditions.app_active),
-        }
-        .into(),
+        Ok(conditions) => DeviceReadings {
+            conditions: DeviceConditions {
+                metered: metered_of(conditions.metered),
+                power_save: conditions.power_save,
+                app_active: Some(conditions.app_active),
+            },
+            native_network: None,
+            network_offline: conditions.network_offline,
+        },
         Err(error) => {
             log::debug!("周期测速：iOS 设备状况不可得：{error}");
             DeviceConditions::UNAVAILABLE.into()
@@ -1847,7 +1853,10 @@ impl MeasurementScheduler {
                     generation,
                     plan,
                     network_epoch,
-                    network_offline: app.state::<AppRuntime>().proxy().network_offline(),
+                    network_offline: conditions
+                        .as_ref()
+                        .is_some_and(|readings| readings.network_offline)
+                        || app.state::<AppRuntime>().proxy().network_offline(),
                     conditions: conditions.as_ref().map(|readings| readings.conditions),
                     policy: MeteredPolicy::parse(
                         config.get("speedTestMeteredPolicy").and_then(Value::as_str),

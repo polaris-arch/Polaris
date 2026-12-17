@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.hardware.biometrics.BiometricManager
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -435,11 +436,29 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
                     .put("powerSave", power.isPowerSaveMode)
                     .put("queryId", queryId)
                     .put("networkObservation", networkObservation(observation))
+                    .apply {
+                        if (observation.settledLoss && physicalNetworkAbsent(connectivity) &&
+                            DefaultNetworkMonitor.networkObservation() == observation) {
+                            put("networkOffline", true)
+                        }
+                    }
             }
                 .onSuccess { invoke.resolve(it) }
                 .onFailure { invoke.reject("Android device conditions query failed", "DEVICE_CONDITIONS_FAILED") }
         }.start()
     }
+
+    @Suppress("DEPRECATION") // Confirm an observed loss once, outside the SDK callback.
+    private fun physicalNetworkAbsent(connectivity: ConnectivityManager): Boolean =
+        runCatching {
+            connectivity.allNetworks.all { network ->
+                val caps = connectivity.getNetworkCapabilities(network) ?: return@all false
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            }
+        }.getOrDefault(false)
 
     private fun networkObservation(observation: DefaultNetworkObservationSnapshot): JSObject = JSObject()
         .put("version", 1)
