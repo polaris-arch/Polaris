@@ -706,6 +706,19 @@ impl ProxyRuntime {
                 if proof.logs_enabled() {
                     self.spawn_observed_ios_core_log(generation, Arc::clone(&proof));
                 }
+                if let Some(saved) = proof.saved.upgrade() {
+                    crate::runtime::measurement_ledger::relaunch::restore(
+                        self.config.dir(),
+                        &saved,
+                        &proof.session,
+                        (
+                            generation,
+                            &proof.epoch,
+                            &proof.active.effective_digest,
+                            &proof.binary_sha256,
+                        ),
+                    );
+                }
                 let unlock = Arc::clone(&proof);
                 self.spawn_observed_network_canary(generation, proof);
                 crate::commands::misc::schedule_ipinfo_refresh(app, 0);

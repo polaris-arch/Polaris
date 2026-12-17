@@ -1690,6 +1690,8 @@ pub fn run() {
             if let Some(stats) = app_handle.try_state::<runtime::stats::StatsRelay>() {
                 stats.set_ios_stats_foreground(false);
             }
+            #[cfg(target_os = "ios")]
+            runtime::measurement_ledger::relaunch::save(app_handle.clone());
             if let Some(scheduler) =
                 app_handle.try_state::<Arc<runtime::measurement_scheduler::MeasurementScheduler>>()
             {

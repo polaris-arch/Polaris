@@ -82,6 +82,65 @@ fn display_does_not_replace_candidates_with_a_newer_system_measurement() {
 }
 
 #[test]
+fn leaving_the_app_keeps_a_value_until_its_window_ends_or_the_network_changes() {
+    let ledger = MeasurementLedger::new();
+    let relaunched = MeasurementLedger::new();
+    record(
+        &ledger,
+        "a",
+        Ok(30),
+        identity(1, MeasurePath::Candidate),
+        100,
+    );
+    let fingerprints = BTreeMap::from([("a".to_owned(), "node".to_owned())]);
+    ledger.set_foreground_epoch(1);
+    let mut read = context(&fingerprints);
+    read.foreground_epoch = Some(1);
+    let row = |read: &ReadContext<'_>| {
+        ledger.display_rows(read, Some("config"), &connection_view(&connections()))["a"]
+            ["candidate"]
+            .clone()
+    };
+    assert_eq!(row(&read)["state"], "success");
+    assert!(ledger
+        .candidates(&["a".to_owned()], &read)
+        .selectable
+        .is_empty());
+    read.now_ms = 1101;
+    assert_eq!(row(&read)["reason"], "expired");
+    read.now_ms = 200;
+    ledger.set_metered(false);
+    let shown = ledger.display_rows(&read, Some("config"), &connection_view(&connections()));
+    ledger.set_metered(true);
+    assert_eq!(row(&read)["reason"], "networkChanged");
+    ledger.set_metered(false);
+    assert_eq!(row(&read)["state"], "success");
+
+    // iOS ends the app but not the VPN: the next launch shows what was on screen.
+    let save = || ledger.shown_values(&shown, "vpn-1".into(), "url".into(), &connections());
+    read.main_generation = Some(1);
+    read.ios_measurement_epoch = Some("adopted");
+    let rows = |read: &ReadContext<'_>| {
+        relaunched.display_rows(
+            read,
+            Some("adopted-config"),
+            &connection_view(&connections()),
+        )
+    };
+    relaunched.restore(save(), "vpn-2", "adopted-config", &read);
+    assert_eq!(rows(&read), json!({}));
+    relaunched.restore(save(), "vpn-1", "adopted-config", &read);
+    assert_eq!(rows(&read)["a"]["candidate"]["state"], "success");
+    assert_eq!(rows(&read)["a"]["candidate"]["latency"], 30);
+    assert_eq!(rows(&read)["a"]["candidate"]["identity"]["measuredAt"], 100);
+    read.now_ms = 1101;
+    assert_eq!(rows(&read)["a"]["candidate"]["reason"], "expired");
+    read.now_ms = 200;
+    relaunched.set_metered(true);
+    assert_eq!(rows(&read)["a"]["candidate"]["reason"], "networkChanged");
+}
+
+#[test]
 fn old_node_generation_network_url_and_age_are_not_current_success() {
     let ledger = MeasurementLedger::new();
     record(

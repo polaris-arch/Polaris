@@ -661,7 +661,9 @@ impl SpeedTestOrigin {
 }
 
 /// 测量路径：这次测量想回答什么问题。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub(crate) enum MeasurePath {
     /// 经探针槽或临时核的逐节点入站，只测指定节点。
     Candidate,

@@ -45,7 +45,6 @@ pub(super) struct Skipped {
     pub(super) identity: crate::commands::speedtest::ResultIdentity,
     connection_digest: String,
     ios_measurement_epoch: Option<String>,
-    foreground_epoch: u64,
 }
 
 /// Display IPC has its own digest-only identity. Existing event and subscription
@@ -67,7 +66,7 @@ fn display_identity(entry: &LedgerEntry) -> Value {
 }
 
 impl MeasurementLedger {
-    fn has_display_records(&self) -> bool {
+    pub(crate) fn has_display_records(&self) -> bool {
         let inner = self.lock();
         !inner.entries.is_empty() || !inner.display_skipped.is_empty()
     }
@@ -112,7 +111,6 @@ impl MeasurementLedger {
                     identity: identity.clone(),
                     connection_digest: digest.clone(),
                     ios_measurement_epoch: ios_measurement_epoch.map(str::to_owned),
-                    foreground_epoch: self.foreground_epoch(),
                 },
             );
         }
@@ -175,11 +173,25 @@ impl MeasurementLedger {
                     .get(id);
             let changed_config = matches!(entry.identity.instance, CoreInstance::Main { .. })
                 && entry.identity.config_digest.as_deref() != emission_digest;
-            let stale = ledger_stale(entry, id, context);
+            // Leaving the app does not age a value: only its time window, its identity and
+            // a change of network do. The stricter foreground rule is for automatic selection.
+            let changed_network = entry
+                .metered
+                .zip(inner.metered)
+                .is_some_and(|(then, now)| then != now);
+            let stale = ledger_stale(
+                entry,
+                id,
+                &ReadContext {
+                    foreground_epoch: None,
+                    ..*context
+                },
+            );
             let state = if wrong_url
                 || incomplete
                 || changed_config
                 || changed_connection
+                || changed_network
                 || stale.is_some()
             {
                 "expired"
@@ -196,6 +208,8 @@ impl MeasurementLedger {
                 Some("configurationChanged")
             } else if changed_connection {
                 Some("connectionChanged")
+            } else if changed_network {
+                Some("networkChanged")
             } else if stale.is_some() {
                 stale.map(stale_code)
             } else {
@@ -231,9 +245,6 @@ impl MeasurementLedger {
                 && valid_instance
                 && skip.identity.url_digest == context.url_digest
                 && skip.identity.network_epoch == context.network_epoch
-                && context
-                    .foreground_epoch
-                    .is_none_or(|epoch| epoch == skip.foreground_epoch)
                 && context.now_ms >= skip.identity.measured_at
                 && context.now_ms.saturating_sub(skip.identity.measured_at) <= 30 * 60 * 1000
             {
@@ -264,7 +275,6 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
         .or_else(|| cold.as_ref().map(|(generation, ..)| *generation));
     let network = proxy.network_epoch();
     let ledger = global();
-    let foreground = ledger.foreground_epoch();
     // For a stopped Core the empty ledger is observed under its lock. A later
     // result belongs to the next refresh, just like after a nonempty read.
     let display_inputs = (before.running || ledger.has_display_records()).then(|| {
@@ -350,7 +360,6 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
                 .or_else(|| cold_after.as_ref().map(|(generation, ..)| *generation))
         && cold == cold_after
         && network == proxy.network_epoch()
-        && foreground == ledger.foreground_epoch()
         && (cold.is_some()
             || emission_digest
                 == generation.and_then(|generation| proxy.ready_main_emission_digest(generation)));
@@ -360,7 +369,7 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
         "configVersion": config_version, "consistent": consistent,
         "frontendConfigDigest": frontend_config_digest,
         "generation": generation, "startTime": after.start_time,
-        "emissionDigest": emission_digest, "networkEpoch": network, "foregroundEpoch": foreground, "now": now,
+        "emissionDigest": emission_digest, "networkEpoch": network, "foregroundEpoch": ledger.foreground_epoch(), "now": now,
         "schedule": schedule, "rows": if consistent { rows } else { json!({}) },
     });
     if let Some((_, epoch, ..)) = cold {

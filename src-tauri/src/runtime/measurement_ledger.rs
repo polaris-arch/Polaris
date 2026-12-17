@@ -3,7 +3,8 @@
 //! - **入账点只有一个**：[`RunEvents`](crate::commands::speedtest::RunEvents) 给逐节点结果盖章的
 //!   那一处。手动、故障切换、周期计划、出口伴测、停止态临时核的结果都进账；入账时不筛资格，
 //!   能否进选点由读取时的判据决定。
-//! - **不落盘**：运行号是进程内序列，结果的当前性绑定核世代，进程重启后两者都从头开始。
+//! - **不落盘**：运行号是进程内序列，结果的当前性绑定核世代，进程重启后两者都从头开始。例外是
+//!   iOS：VPN 进程不随 App 退出，显示中的数值留给接管同一会话的下一个 App 进程（见 [`relaunch`]）。
 //! - **不随核世代清空**：旧世代的结果留着用于显示，读取时判为过期。
 //!
 //! 读取判据是测量层那一组纯函数（存放键、新旧比较、过期原因、可否选点）再叠加两条只属于账本的
@@ -16,6 +17,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::Notify;
 
 pub(crate) mod display;
+#[cfg(any(target_os = "ios", test))]
+pub(crate) mod relaunch;
 
 use crate::commands::speedtest::{
     is_selectable, result_key, stale_reason, supersedes_stored, BindingVerdict, CoreInstance,
@@ -43,6 +46,8 @@ pub(crate) struct LedgerEntry {
     ios_measurement_epoch: Option<String>,
     /// 入账那一刻的前台代次。
     pub(crate) foreground_epoch: u64,
+    /// 测量时的网络是否计费（手机上即蜂窝还是 Wi-Fi）；当时还不知道则为 `None`。
+    metered: Option<bool>,
     /// 到这一条为止的连续失败次数（成功即归零；手动测过即从头数；换核世代或切网时清零）。
     pub(crate) consecutive_failures: u32,
     /// 这个键最近一次成功的时刻（Unix 毫秒）。
@@ -165,6 +170,8 @@ struct Inner {
     /// 最近一轮起测前被预筛跳过的节点及原因；节点一旦有新结果入账即移除。
     skipped: BTreeMap<String, &'static str>,
     display_skipped: BTreeMap<String, display::Skipped>,
+    /// 手机上最近一次已知的计费状态。
+    metered: Option<bool>,
     /// 因运行号或序号不比已有记录新而被拒的入账次数。
     rejected_not_newer: u64,
 }
@@ -191,6 +198,7 @@ impl MeasurementLedger {
                 entries: BTreeMap::new(),
                 skipped: BTreeMap::new(),
                 display_skipped: BTreeMap::new(),
+                metered: None,
                 rejected_not_newer: 0,
             }),
             version: AtomicU64::new(0),
@@ -238,6 +246,19 @@ impl MeasurementLedger {
         // Serialize epoch changes with admission of captured-epoch results.
         let _inner = self.lock();
         self.foreground_epoch.store(epoch, Ordering::Release);
+    }
+
+    /// 手机上没有网络代次，展示侧靠它认出「换了网络」。首次得知之前入账的结果归到这一次。
+    pub(crate) fn set_metered(&self, metered: bool) {
+        let mut inner = self.lock();
+        if inner.metered.replace(metered) == Some(metered) {
+            return;
+        }
+        for entry in inner.entries.values_mut() {
+            entry.metered.get_or_insert(metered);
+        }
+        drop(inner);
+        self.bump();
     }
 
     /// 调度器把当前的降频倍数同步过来；此后入账的结果带上它。
@@ -344,6 +365,7 @@ impl MeasurementLedger {
                 previous.and_then(|entry| entry.last_ok_at)
             },
             foreground_epoch,
+            metered: inner.metered,
             recorded_mono,
             period_factor: self.period_factor.load(Ordering::Acquire),
             measured,

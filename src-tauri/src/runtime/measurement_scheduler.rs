@@ -771,6 +771,17 @@ impl Planner {
                 .is_none_or(|at| now.mono.saturating_sub(at) >= CONDITIONS_POLL_MS)
     }
 
+    /// 手机上没有网络代次，只能靠设备状况发现 Wi-Fi 与蜂窝互换：没有周期计划、但有测速值在
+    /// 展示时也要查，否则换网后旧值仍显示为有效。
+    fn watches_network(&self, now: Now) -> bool {
+        is_mobile(self.platform)
+            && self.round.is_none()
+            && (self.foreground || native_active_gate(self.platform))
+            && self
+                .conditions_at
+                .is_none_or(|at| now.mono.saturating_sub(at) >= CONDITIONS_POLL_MS)
+    }
+
     fn due_now(&mut self, now: Now) {
         for sub in self.subs.values_mut() {
             sub.next_due = sub.next_due.min(now.mono);
@@ -799,8 +810,9 @@ impl Planner {
         match self.platform {
             Platform::Android => self.foreground = false,
             Platform::Ios => {
-                if self.foreground {
-                    // Invalidate even short inactive intervals, including late receipts.
+                if self.foreground && self.round.is_some() {
+                    // Even a short inactive interval spoils the round in flight, including its
+                    // late receipts. Settled values keep their time window.
                     self.foreground_epoch = self.foreground_epoch.saturating_add(1);
                 }
                 self.foreground = false;
@@ -862,6 +874,9 @@ impl Planner {
     fn tick_and_sync_ledger(&mut self, input: &TickInput<'_>) -> TickOutput {
         let output = self.tick(input);
         input.ledger.set_foreground_epoch(self.foreground_epoch());
+        if let Some(metered) = self.last_known_metered.filter(|_| is_mobile(self.platform)) {
+            input.ledger.set_metered(metered);
+        }
         input.ledger.set_period_factor(self.period_factor());
         output
     }
@@ -1781,7 +1796,12 @@ impl MeasurementScheduler {
             };
             let queried_generation = generation;
             let lifecycle_revision = self.lock().lifecycle_revision;
-            let mut conditions = if self.lock().planner.wants_conditions(now) {
+            let query = {
+                let planner = &self.lock().planner;
+                planner.wants_conditions(now)
+                    || ledger.has_display_records() && planner.watches_network(now)
+            };
+            let mut conditions = if query {
                 Some(device_conditions(platform).await)
             } else {
                 None

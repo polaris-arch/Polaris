@@ -789,6 +789,18 @@ fn ios_inactive_stays_closed_and_only_fresh_active_recovers_control_center() {
         .start
         .expect("fresh active reading reopens due work");
     assert!(back.only_missing);
+
+    // With no round in flight, a glance at another app spoils nothing.
+    let returned = left + 20 * MINUTE;
+    planner.on_round_end(at(returned + 500), &completed(&[("b", true)]));
+    let settled = planner.foreground_epoch();
+    planner.on_suspended(at(returned + 1_000));
+    planner.tick(&TickInput {
+        conditions: Some(ios_active(true)),
+        ..input(at(returned + 31_000), Some(1), &plan)
+    });
+    assert!(planner.signals().foreground);
+    assert_eq!(planner.foreground_epoch(), settled);
 }
 
 #[test]
@@ -2407,6 +2419,32 @@ fn s5_epoch_metered_sequence_counts_known_flips_across_unknown_and_core_generati
                 if is_mobile(platform) { expected } else { 0 }
             );
         }
+    }
+}
+
+#[test]
+fn phones_notice_a_network_swap_without_a_periodic_plan() {
+    for platform in [Platform::Android, Platform::Ios, Platform::Linux] {
+        let ledger = MeasurementLedger::new();
+        let mut planner = Planner::new(platform, at(0));
+        planner.platform_enabled = true;
+        let none = BTreeMap::new();
+        for (time, metered) in [(0, Metered::No), (CONDITIONS_POLL_MS, Metered::Yes)] {
+            assert!(!planner.wants_conditions(at(time)));
+            assert_eq!(planner.watches_network(at(time)), is_mobile(platform));
+            planner.tick_and_sync_ledger(&TickInput {
+                conditions: Some(DeviceConditions {
+                    metered,
+                    power_save: false,
+                    app_active: Some(true),
+                }),
+                ledger: &ledger,
+                ..input(at(time), None, &none)
+            });
+            assert!(!planner.watches_network(at(time + 1)));
+        }
+        assert_eq!(planner.signals().metered_change_epoch, 1);
+        assert_eq!(ledger.version(), if is_mobile(platform) { 2 } else { 0 });
     }
 }
 
