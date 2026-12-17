@@ -57,9 +57,8 @@ abstract class QuickWidget : AppWidgetProvider() {
 
         private fun small(context: Context, views: RemoteViews, snapshot: QuickSnapshot) {
             views.text(R.id.quick_routing, modes.find { it.value == snapshot.routing }?.let { context.getString(it.label) })
-            views.text(R.id.quick_session, snapshot.traffic?.let { (download, upload) ->
-                "↓${quickBytes(download)} ↑${quickBytes(upload)}"
-            })
+            views.text(R.id.quick_download, snapshot.traffic?.let { "↓ ${quickBytes(it.first)}" })
+            views.text(R.id.quick_upload, snapshot.traffic?.let { "↑ ${quickBytes(it.second)}" })
         }
 
         private fun medium(context: Context, views: RemoteViews, snapshot: QuickSnapshot) {
@@ -103,9 +102,9 @@ abstract class QuickWidget : AppWidgetProvider() {
 
             val stop = state != QuickState.Disconnected && state != QuickState.NeedsApp
             views.setImageViewResource(R.id.quick_toggle_icon, if (stop) R.drawable.quick_stop else R.drawable.quick_power)
-            views.setViewVisibility(R.id.quick_toggle_connect, if (stop) View.GONE else View.VISIBLE)
-            views.setViewVisibility(R.id.quick_toggle_stop, if (stop) View.VISIBLE else View.GONE)
-            views.setInt(R.id.quick_toggle, "setBackgroundResource",
+            views.setContentDescription(R.id.quick_toggle, context.getString(
+                if (stop) R.string.notification_action_disconnect else R.string.quick_connect))
+            views.setInt(R.id.quick_toggle_icon, "setBackgroundResource",
                 if (stop) R.drawable.quick_button_stop else R.drawable.quick_button_power)
             // 按钮按画面上的意思行事，而不是按点击那一刻的状态取反：进程被杀后画面可能是旧的。
             views.setOnClickPendingIntent(R.id.quick_toggle,

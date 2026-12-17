@@ -108,48 +108,49 @@ private struct QuickWidgetView: View {
         VStack(alignment: .leading, spacing: 0) {
             status
             Spacer(minLength: 4)
-            title.font(.system(size: 21, weight: .bold))
-            Spacer(minLength: 2)
-            if let traffic = snapshot.traffic {
-                Text(verbatim: "↓\(quickBytes(traffic[0])) ↑\(quickBytes(traffic[1]))")
-                    .font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(color(.fgDim))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+            title.font(.system(size: 24, weight: .bold))
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                if let traffic = snapshot.traffic {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: "↓ " + quickBytes(traffic[0]))
+                        Text(verbatim: "↑ " + quickBytes(traffic[1]))
+                    }
+                    .font(.system(size: 16, weight: .medium)).monospacedDigit().foregroundStyle(color(.fg))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                Spacer(minLength: 0)
+                toggle
             }
-            Spacer(minLength: 6)
-            toggle
         }
     }
 
     private var medium: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 14) {
-                details
-                toggle.frame(width: 104)
-            }
-            modes
-        }
-    }
-
-    private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                status
-                if let start = snapshot.connectedAt {
-                    Text(start, style: .timer).font(.system(size: 14)).monospacedDigit()
-                        .foregroundStyle(color(.fgDim)).lineLimit(1)
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        status
+                        if let start = snapshot.connectedAt {
+                            Text(start, style: .timer).font(.system(size: 14)).monospacedDigit()
+                                .foregroundStyle(color(.fgDim)).lineLimit(1)
+                        }
+                    }
+                    title.font(.system(size: 26, weight: .bold))
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                toggle
             }
-            Spacer(minLength: 4)
-            title.font(.system(size: 26, weight: .bold))
             Spacer(minLength: 4)
             if let traffic = snapshot.traffic {
                 let (down, up) = (quickBytes(traffic[0]), quickBytes(traffic[1]))
                 (snapshot.connectedAt == nil ? Text("quick_last_session \(down) \(up)") : Text("quick_session \(down) \(up)"))
-                    .font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(color(.fgDim))
+                    .font(.system(size: 17, weight: .medium)).monospacedDigit().foregroundStyle(color(.fg))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
+            Spacer(minLength: 6)
+            modes
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var modes: some View {
@@ -218,19 +219,15 @@ private struct QuickWidgetView: View {
         }
     }
 
-    /// The small widget ends in a full-width button. The medium one gives it the whole trailing side.
     private func face(_ symbol: String, _ label: LocalizedStringKey, _ tint: Token, _ fill: Token) -> some View {
-        let tall = family == .systemMedium
-        let layout = tall ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 7))
-        return layout {
-            Image(systemName: symbol).font(.system(size: tall ? 30 : 17, weight: .semibold)).accessibilityHidden(true)
-            Text(label).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .foregroundStyle(color(tint))
-        .invalidatableContent()
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: tall ? .infinity : 48)
-        .background(color(fill), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).accessibilityLabel(Text(label))
+            .foregroundStyle(color(tint))
+            .invalidatableContent()
+            .frame(width: 36, height: 36)
+            .background(color(fill), in: Circle())
+            // A finger needs more room than the circle shows.
+            .frame(width: 44, height: 44, alignment: .trailing)
+            .contentShape(Rectangle())
     }
 }
 

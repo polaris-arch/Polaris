@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.polaris2.app.R
 
 /** 快捷设置磁贴。每次展开面板系统都会重新绑定，所以进程被杀之后它不会停在旧状态。 */
 class QuickTile : TileService() {
@@ -29,10 +30,14 @@ class QuickTile : TileService() {
             QuickState.Connected, QuickState.Connecting -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
+        // 锁屏上谁都能展开面板，那里只写状态。
+        val node = snapshot.node?.takeIf { !isLocked }
+        val traffic = snapshot.traffic?.takeIf { node != null && snapshot.state == QuickState.Connected }
+        tile.label = node?.takeIf { traffic != null } ?: getString(R.string.app_name)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val settled = snapshot.state == QuickState.Connected || snapshot.state == QuickState.Disconnected
-            // 锁屏上谁都能展开面板，那里只写状态。
-            tile.subtitle = snapshot.node?.takeIf { settled && !isLocked } ?: label
+            tile.subtitle = traffic?.let { (download, upload) -> "↓${quickBytes(download)} ↑${quickBytes(upload)}" }
+                ?: node?.takeIf { settled } ?: label
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) tile.stateDescription = label
         tile.updateTile()

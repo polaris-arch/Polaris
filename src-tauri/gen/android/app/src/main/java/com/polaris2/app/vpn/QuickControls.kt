@@ -110,15 +110,15 @@ internal object QuickControls {
         refresh()
     }
 
-    /** 通知栏的状态流每秒给一次累计流量，熄屏时它自己会停。小组件最多每分钟跟一次。 */
+    /** 通知栏的状态流每秒给一次累计流量，熄屏时它自己会停。磁贴在展开的面板里每次都跟，小组件最多每分钟跟一次。 */
     fun onTraffic(download: Long, upload: Long) {
         if (service != ServiceState.Started || download + upload <= 0) return
         val now = SystemClock.elapsedRealtime()
-        val due = traffic == null || now - trafficAt >= TRAFFIC_INTERVAL_MS
+        val due = tile != null || traffic == null || now - trafficAt >= TRAFFIC_INTERVAL_MS
         traffic = download to upload
         if (!due) return
         trafficAt = now
-        if (QuickWidget.exists(PolarisApplication.application)) refresh()
+        refresh()
     }
 
     fun onStartFailed() {
