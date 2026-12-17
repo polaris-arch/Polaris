@@ -371,25 +371,43 @@ private func vpnWriteForThisDevice(_ value: some Encodable, to url: URL) throws 
     try url.setResourceValues(values)
 }
 
-/// Download and upload since the App was installed, for widgets. One running total, no history.
+/// The widget's install-wide counters. A legacy file only knows the directions of traffic.
 struct VpnTrafficTotal: Codable, Equatable {
     private static let leafName = "quick-traffic.json"
     var download: UInt64 = 0
     var upload: UInt64 = 0
+    var cellular: UInt64 = 0
+    var nonCellular: UInt64 = 0
+    var connectionsSucceeded: UInt64 = 0
+    var connectionsFailed: UInt64 = 0
 
     static func read(in directory: URL) -> Self? {
         (try? Data(contentsOf: directory.appendingPathComponent(leafName))).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
     }
 
-    /// `run` holds one core's own counters, which begin at zero. Adding it to the total from before
-    /// that core gives the same answer however often it is written.
-    func adding(_ run: [UInt64]?) -> Self {
-        guard let run else { return self }
-        return Self(download: download + run[0], upload: upload + run[1])
+    /// `run` holds one command server's counters across its instances, beginning at zero.
+    /// Use the same pre-server total each time to write a checkpoint or final total.
+    func adding(_ run: Self) -> Self {
+        Self(download: download + run.download, upload: upload + run.upload, cellular: cellular + run.cellular,
+             nonCellular: nonCellular + run.nonCellular,
+             connectionsSucceeded: connectionsSucceeded + run.connectionsSucceeded,
+             connectionsFailed: connectionsFailed + run.connectionsFailed)
     }
 
     func write(in directory: URL) {
         try? vpnWriteForThisDevice(self, to: directory.appendingPathComponent(Self.leafName))
+    }
+}
+
+extension VpnTrafficTotal {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        download = try fields.decode(UInt64.self, forKey: .download)
+        upload = try fields.decode(UInt64.self, forKey: .upload)
+        cellular = try fields.decodeIfPresent(UInt64.self, forKey: .cellular) ?? 0
+        nonCellular = try fields.decodeIfPresent(UInt64.self, forKey: .nonCellular) ?? 0
+        connectionsSucceeded = try fields.decodeIfPresent(UInt64.self, forKey: .connectionsSucceeded) ?? 0
+        connectionsFailed = try fields.decodeIfPresent(UInt64.self, forKey: .connectionsFailed) ?? 0
     }
 }
 

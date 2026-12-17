@@ -220,12 +220,12 @@ internal object SystemStart {
     private fun quickTrafficFile(context: Context): File =
         File(File(context.dataDir, RUST_CONFIG_SUBDIR), QUICK_TRAFFIC_FILE)
 
-    fun trafficTotal(context: Context): Pair<Long, Long> = runCatching {
-        JSONObject(quickTrafficFile(context).readText()).let { it.getLong("download") to it.getLong("upload") }
-    }.getOrDefault(0L to 0L)
+    fun trafficTotal(context: Context): WidgetTraffic = runCatching {
+        WidgetTraffic.fromJson(JSONObject(quickTrafficFile(context).readText()))
+    }.getOrDefault(WidgetTraffic())
 
-    fun setTrafficTotal(context: Context, total: Pair<Long, Long>) =
-        writeAtomically(quickTrafficFile(context), """{"download":${total.first},"upload":${total.second}}""")
+    fun setTrafficTotal(context: Context, total: WidgetTraffic) =
+        writeAtomically(quickTrafficFile(context), total.toJson().toString())
 
     /** 用户点「连接」时能否沿用上次的配置。能就返回它的摘要，不能就抛出原因，由 App 去连。 */
     @Synchronized

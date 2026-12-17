@@ -1,20 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 中号小组件的分流策略分段。 -->
 <resources>
-    <style name="QuickMode">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">match_parent</item>
-        <item name="android:ellipsize">end</item>
-        <item name="android:gravity">center</item>
-        <item name="android:maxLines">1</item>
-        <item name="android:paddingStart">4dp</item>
-        <item name="android:paddingEnd">4dp</item>
-        <item name="android:textColor">@color/quick_fg_dim</item>
-        <item name="android:textSize">14sp</item>
+    <!-- API 24/25 的 RemoteViews 不支持自动字号。textSize 用最窄格可容纳的尺寸；
+         从 API 26 起，按可用空间和系统字号放大到各自的 sp 上限。 -->
+    <style name="QuickTextFit">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">9dp</item>
+        <item name="android:autoSizeStepGranularity">0.5dp</item>
+        <item name="android:autoSizeMaxTextSize">12sp</item>
     </style>
+
+    <style name="QuickMetric" parent="QuickTextFit">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+        <item name="android:text">—</item>
+        <item name="android:textAlignment">viewStart</item>
+        <item name="android:textColor">@color/quick_fg</item>
+        <item name="android:textDirection">ltr</item>
+        <item name="android:textSize">12dp</item>
+    </style>
+
+    <style name="QuickMetric.Small">
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+        <item name="android:drawablePadding">4dp</item>
+        <item name="android:textSize">11dp</item>
+    </style>
+
+    <style name="QuickDuration" parent="QuickTextFit">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/quick_fg_faint</item>
+        <item name="android:textDirection">ltr</item>
+        <item name="android:textSize">11dp</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="QuickMode" parent="QuickTextFit">
+        <item name="android:autoSizeMaxTextSize">12.5sp</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">start|center_vertical</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/quick_fg_dim</item>
+        <item name="android:textSize">11dp</item>
+    </style>
+
     <style name="QuickMode.On">
         <item name="android:background">@drawable/quick_mode_on</item>
-        <item name="android:textColor">@color/quick_flow</item>
+        <item name="android:textColor">@color/quick_flow_hi</item>
         <item name="android:textStyle">bold</item>
     </style>
 </resources>

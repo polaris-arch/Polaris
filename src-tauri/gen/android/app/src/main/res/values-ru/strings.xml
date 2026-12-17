@@ -12,14 +12,20 @@
     <string name="quick_connecting">Подключение</string>
     <string name="quick_disconnecting">Отключение</string>
     <string name="quick_disconnected">Отключено</string>
-    <string name="quick_needs_app">Откройте Polaris для подключения</string>
+    <string name="quick_needs_app">Откройте Polaris</string>
     <string name="quick_connect">Подключить</string>
     <string name="quick_auto_node">Авто</string>
     <string name="quick_exit_block">Заблокировано</string>
     <string name="quick_routing_smart">Умный</string>
     <string name="quick_routing_global">Глобальный</string>
     <string name="quick_routing_direct">Прямой</string>
-    <string name="quick_total">Всего ↓%1$s ↑%2$s</string>
+    <string name="quick_current_mode">Текущий режим: %1$s</string>
+    <string name="quick_stat_wifi">Трафик вне мобильной сети: %1$s</string>
+    <string name="quick_stat_cellular">Трафик мобильной сети: %1$s</string>
+    <string name="quick_stat_download">Загружено: %1$s</string>
+    <string name="quick_stat_upload">Отправлено: %1$s</string>
+    <string name="quick_stat_succeeded">Успешные подключения: %1$s</string>
+    <string name="quick_stat_failed">Неудачные подключения: %1$s</string>
     <string name="quick_widget_small">Подключение</string>
     <string name="quick_widget_medium">Сведения о подключении</string>
 </resources>

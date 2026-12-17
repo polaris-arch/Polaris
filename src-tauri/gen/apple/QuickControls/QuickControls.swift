@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -66,23 +67,33 @@ private struct QuickControl: ControlWidget {
     }
 }
 
-/// Light and dark values of `ui/src/styles/tokens.css`, which widgets cannot read.
+/// WidgetKit reloads this widget's timeline when its refresh button returns.
+struct QuickRefreshIntent: AppIntent {
+    static let title: LocalizedStringResource = "quick_refresh"
+    static let isDiscoverable = false
+
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+/// Light and dark values from the widget design.
 private enum Token {
-    case surface, hair, fg, fgDim, fgFaint, flow, flowWeak, aurora, warn, err, errWeak
+    case surface, control, line, fg, fgDim, fgFaint, flow, ok, okWeak, warn, err, download, upload
 
     func color(_ scheme: ColorScheme) -> Color {
         let hex: (light: UInt32, dark: UInt32) = switch self {
         case .surface: (0xFCFDFF, 0x131A22)
-        case .hair: (0xB2BCC6, 0x454F5A)
+        case .control: (0xE7ECF2, 0x1D252D)
+        case .line: (0xC7D0DA, 0x38414B)
         case .fg: (0x18212B, 0xEEF1F5)
         case .fgDim: (0x3D4854, 0xC4CBD4)
         case .fgFaint: (0x4C5865, 0xB0B7C0)
-        case .flow: (0x0062B2, 0x7EBBFF)
-        case .flowWeak: (0xE2EFFF, 0x172C42)
-        case .aurora: (0x006F5C, 0x64B9A3)
+        case .flow: (0x005297, 0x99C9FF)
+        case .ok: (0x006030, 0x90DCA6)
+        case .okWeak: (0xE2F6E7, 0x152F1E)
         case .warn: (0x6C4700, 0xF0BD76)
         case .err: (0x940F29, 0xFDB0B0)
-        case .errWeak: (0xFFEBEA, 0x3C1F1F)
+        case .download: (0x00646A, 0x65D2DA)
+        case .upload: (0x733F98, 0xD6B1F4)
         }
         let value = scheme == .dark ? hex.dark : hex.light
         func channel(_ shift: UInt32) -> Double { Double(value >> shift & 0xFF) / 255 }
@@ -93,107 +104,184 @@ private enum Token {
 private struct QuickWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.locale) private var locale
+    @ScaledMetric(relativeTo: .headline) private var titleSize = 18.0
+    @ScaledMetric(relativeTo: .caption) private var captionSize = 12.0
     let snapshot: QuickSnapshot
 
+    private var medium: Bool { family == .systemMedium }
+    private var caption: Double { min(captionSize, 14) }
+    private var columnGap: CGFloat { medium ? 10 : 7 }
     private func color(_ token: Token) -> Color { token.color(scheme) }
 
     var body: some View {
-        Group {
-            if family == .systemMedium { medium } else { small }
+        GeometryReader { bounds in
+            let compact = bounds.size.height < 155
+            let narrow = compact || (!medium && bounds.size.width <= 158)
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                Spacer(minLength: 2)
+                statistics
+                if medium {
+                    modes.padding(.top, compact ? 3 : 6)
+                } else {
+                    footer.padding(.top, compact ? 6 : 10)
+                }
+            }
+            .padding(.horizontal, narrow ? 11 : 16)
+            .padding(.top, compact ? 11 : 16)
+            .padding(.bottom, medium ? 6 : compact ? 11 : 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(color(.surface), for: .widget)
     }
 
-    private var small: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            status
-            Spacer(minLength: 4)
-            title.font(.system(size: 24, weight: .bold))
-            Spacer(minLength: 4)
-            HStack(spacing: 8) {
-                if let traffic = snapshot.traffic {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "↓ " + quickBytes(traffic.download))
-                        Text(verbatim: "↑ " + quickBytes(traffic.upload))
-                    }
-                    .font(.system(size: 16, weight: .medium)).monospacedDigit().foregroundStyle(color(.fg))
-                    .lineLimit(1).minimumScaleFactor(0.6)
+    private var header: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                HStack(spacing: 6) {
+                    status
+                    if medium, let start = snapshot.connectedAt { duration(from: start) }
                 }
-                Spacer(minLength: 0)
-                toggle
+                .invalidatableContent()
             }
-        }
-    }
-
-    private var medium: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        status
-                        if let start = snapshot.connectedAt {
-                            Text(start, style: .timer).font(.system(size: 14)).monospacedDigit()
-                                .foregroundStyle(color(.fgDim)).lineLimit(1)
-                        }
-                    }
-                    title.font(.system(size: 26, weight: .bold))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                toggle
-            }
-            Spacer(minLength: 4)
-            if let traffic = snapshot.traffic {
-                Text("quick_total \(quickBytes(traffic.download)) \(quickBytes(traffic.upload))")
-                    .font(.system(size: 17, weight: .medium)).monospacedDigit().foregroundStyle(color(.fg))
-                    .lineLimit(1).minimumScaleFactor(0.8)
-            }
-            Spacer(minLength: 6)
-            modes
-        }
-    }
-
-    private var modes: some View {
-        HStack(spacing: 0) {
-            ForEach(["smart", "global", "direct"], id: \.self) { mode in
-                let on = mode == snapshot.routing
-                Button(intent: QuickRoutingIntent(mode: mode)) {
-                    Text(routing(mode)).font(.system(size: 14, weight: on ? .semibold : .medium))
-                        .foregroundStyle(color(on ? .flow : .fgDim)).lineLimit(1).minimumScaleFactor(0.7)
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(on ? color(.flowWeak) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, 4)
+            if medium, snapshot.state == .connected {
+                Button(intent: QuickRefreshIntent()) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(color(.fgFaint))
+                        .frame(width: 44, height: 34)
+                        .frame(height: 44, alignment: .top)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityLabel(Text("quick_refresh"))
+            }
+            toggle
+        }
+    }
+
+    private var statistics: some View {
+        let totals = snapshot.traffic
+        return VStack(alignment: .leading, spacing: medium ? 7 : 6) {
+            HStack(spacing: columnGap) {
+                statistic("wifi", "quick_non_cellular", totals.map { quickBytes($0.nonCellular) })
+                statistic("cellularbars", "quick_cellular", totals.map { quickBytes($0.cellular) })
+                if medium {
+                    statistic("checkmark", "quick_succeeded", totals.map { count($0.connectionsSucceeded) })
+                }
+            }
+            HStack(spacing: columnGap) {
+                statistic("arrow.down", "quick_download", totals.map { quickBytes($0.download) }, tint: .download)
+                statistic("arrow.up", "quick_upload", totals.map { quickBytes($0.upload) }, tint: .upload)
+                if medium {
+                    statistic("xmark", "quick_failed", totals.map { count($0.connectionsFailed) })
+                }
             }
         }
-        .frame(height: 38)
         .invalidatableContent()
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(color(.hair)))
+    }
+
+    private func statistic(_ symbol: String, _ label: LocalizedStringKey, _ value: String?, tint: Token = .fgFaint) -> some View {
+        let size = caption + (medium ? 1 : 0)
+        let number = Text(verbatim: value.map { "\u{2066}" + $0 + "\u{2069}" } ?? "—")
+            .font(.system(size: size, weight: .medium)).monospacedDigit()
+        return HStack(spacing: medium ? 6 : 3) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .regular))
+                .frame(width: medium ? 14 : 13)
+                .foregroundStyle(color(tint))
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                number
+                number.fontWidth(.condensed).minimumScaleFactor(11 / size)
+            }
+            .foregroundStyle(color(.fg)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(value.map { Text(verbatim: $0) } ?? Text("quick_unavailable"))
+    }
+
+    private var modes: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(color(.line).opacity(0.7)).frame(height: 1).accessibilityHidden(true)
+            HStack(spacing: columnGap) {
+                ForEach(["smart", "global", "direct"], id: \.self) { mode in
+                    let active = mode == snapshot.routing
+                    Button(intent: QuickRoutingIntent(mode: mode)) {
+                        Text(routing(mode))
+                            .font(.system(size: caption + 0.5, weight: active ? .semibold : .medium))
+                            .foregroundStyle(color(active ? .flow : .fgDim))
+                            .lineLimit(1).minimumScaleFactor(11 / (caption + 0.5))
+                            .overlay(alignment: .bottom) {
+                                if active {
+                                    Capsule().fill(color(.flow)).frame(height: 2).offset(y: 5)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .widgetAccentable(active)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+        }
+        .invalidatableContent()
+    }
+
+    private var footer: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if let mode = snapshot.routing {
+                Text(routing(mode)).font(.system(size: caption, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(11 / caption)
+                    .foregroundStyle(color(.flow)).widgetAccentable()
+            }
+            Spacer(minLength: 0)
+            if let start = snapshot.connectedAt { duration(from: start) }
+        }
     }
 
     private func routing(_ mode: String) -> LocalizedStringKey { LocalizedStringKey("quick_routing_" + mode) }
 
+    private func count(_ value: UInt64) -> String {
+        if value < 10_000 { return value.formatted(.number.grouping(.never).locale(locale)) }
+        return value.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)).locale(locale))
+    }
+
+    private func duration(from start: Date) -> some View {
+        Text(start, style: .timer)
+            .font(.system(size: caption)).monospacedDigit().foregroundStyle(color(.fgFaint))
+            .lineLimit(1).minimumScaleFactor(11 / caption)
+            .environment(\.layoutDirection, .leftToRight)
+            .accessibilityLabel(Text("quick_duration"))
+            .accessibilityValue(Text(start, style: .timer))
+    }
+
     private var status: some View {
         let (dot, label): (Token, LocalizedStringKey) = switch snapshot.state {
-        case .connected: (.aurora, "quick_connected")
-        case .connecting: (.flow, "quick_connecting")
-        case .disconnecting: (.flow, "quick_disconnecting")
+        case .connected: (.ok, "quick_connected")
+        case .connecting: (.warn, "quick_connecting")
+        case .disconnecting: (.warn, "quick_disconnecting")
         case .disconnected: (.fgFaint, "quick_disconnected")
-        case .needsApp: (.warn, "quick_needs_app")
+        case .needsApp: (snapshot.lastStartFailed ? .err : .warn, "quick_needs_app")
         }
-        return HStack(spacing: 8) {
-            Circle().fill(color(dot)).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(color(.fgDim)).lineLimit(2).minimumScaleFactor(0.7)
-            if family == .systemSmall, let mode = snapshot.routing {
-                Text(routing(mode)).font(.system(size: 11)).foregroundStyle(color(.flow)).lineLimit(1)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(color(.flowWeak), in: Capsule()).fixedSize()
+        let text = Text(label).font(.system(size: caption, weight: .medium))
+        return HStack(spacing: medium ? 6 : 4) {
+            Circle().fill(color(dot)).frame(width: 7, height: 7).accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                text
+                text.fontWidth(.condensed).minimumScaleFactor(11 / caption)
             }
+            .foregroundStyle(color(.fgDim)).lineLimit(snapshot.state == .needsApp && !medium ? 2 : 1)
         }
+        .accessibilityHint(snapshot.lastStartFailed ? Text("quick_start_failed") : Text(verbatim: ""))
     }
 
     /// Without a node to name, the widget still says what it opens.
@@ -204,8 +292,9 @@ private struct QuickWidgetView: View {
         case "block": Text("quick_exit_block")
         default: snapshot.node.map { Text(verbatim: $0) }
         }
-        return (name ?? Text(verbatim: "Polaris")).foregroundStyle(color(.fg))
-            .lineLimit(2).minimumScaleFactor(0.8).privacySensitive(name != nil)
+        return (name ?? Text(verbatim: "Polaris"))
+            .font(.system(size: medium ? min(titleSize, 23) : min(titleSize - 2, 19), weight: .semibold))
+            .foregroundStyle(color(.fg)).lineLimit(medium ? 1 : 2).privacySensitive(name != nil)
     }
 
     /// The button does what the widget shows, even when that picture has become stale.
@@ -214,23 +303,34 @@ private struct QuickWidgetView: View {
         let handsOver = if #available(iOS 18.2, *) { true } else { false }
         switch snapshot.state {
         case .needsApp where !handsOver:
-            Button(intent: OpenPolarisIntent(connect: true, reason: "")) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
+            Button(intent: OpenPolarisIntent(connect: true, reason: "")) { face("power", "quick_needs_app", .fg) }
+                .buttonStyle(.plain)
         case .disconnected, .needsApp:
-            Button(intent: QuickToggleIntent(connect: true)) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
+            Button(intent: QuickToggleIntent(connect: true)) {
+                face("power", snapshot.state == .needsApp ? "quick_needs_app" : "quick_connect", .fg)
+            }
+            .buttonStyle(.plain)
         default:
-            Button(intent: QuickToggleIntent(connect: false)) { face("stop", "quick_disconnect", .err, .errWeak) }.buttonStyle(.plain)
+            Button(intent: QuickToggleIntent(connect: false)) {
+                face("stop", "quick_disconnect", snapshot.state == .connected ? .ok : .warn)
+            }
+            .buttonStyle(.plain)
         }
     }
 
-    private func face(_ symbol: String, _ label: LocalizedStringKey, _ tint: Token, _ fill: Token) -> some View {
-        Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).accessibilityLabel(Text(label))
+    private func face(_ symbol: String, _ label: LocalizedStringKey, _ tint: Token) -> some View {
+        let on = snapshot.state == .connected
+        let size: CGFloat = medium ? 34 : 30
+        let shape = RoundedRectangle(cornerRadius: medium ? 10 : 9)
+        return Image(systemName: symbol).font(.system(size: medium ? 18 : 16, weight: .regular))
             .foregroundStyle(color(tint))
             .invalidatableContent()
-            .frame(width: 36, height: 36)
-            .background(color(fill), in: Circle())
-            // A finger needs more room than the circle shows.
-            .frame(width: 44, height: 44, alignment: .trailing)
+            .frame(width: size, height: size)
+            .background(color(on ? .okWeak : .control), in: shape)
+            .overlay(shape.strokeBorder(on ? color(.ok).opacity(0.38) : color(.line)))
+            .frame(width: 44, height: 44, alignment: .topTrailing)
             .contentShape(Rectangle())
+            .accessibilityLabel(Text(label))
     }
 }
 

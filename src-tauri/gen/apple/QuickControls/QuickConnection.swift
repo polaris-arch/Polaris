@@ -12,6 +12,7 @@ struct QuickSnapshot {
     /// `smart`, `global` or `direct`. Nil before anything was saved.
     var routing: String?
     var traffic: VpnTrafficTotal?
+    var lastStartFailed = false
 }
 
 /// What a widget or control may show, and the one system VPN profile it may start or stop.
@@ -31,15 +32,18 @@ enum QuickConnection {
         // Timelines are reloaded while NE is still finishing the change that asked for it.
         let status = await settle(manager.connection, seconds: 4) { $0 != .connecting && $0 != .disconnecting }
         let state: QuickState
+        var lastStartFailed = false
         switch status {
         case .connected, .reasserting: state = .connected
         case .connecting: state = .connecting
         case .disconnecting: state = .disconnecting
         default:
-            let direct = (try? checkStart(manager)) != nil && (try? vpnLastStartFailed(in: directory())) == false
-            state = direct ? .disconnected : .needsApp
+            let failure = try? vpnLastStartFailed(in: directory())
+            lastStartFailed = failure == true
+            state = (try? checkStart(manager)) != nil && failure == false ? .disconnected : .needsApp
         }
         var snapshot = snapshot(state)
+        snapshot.lastStartFailed = lastStartFailed
         if state == .connected {
             snapshot.connectedAt = manager.connection.connectedDate
             // The file is up to a minute behind the provider.

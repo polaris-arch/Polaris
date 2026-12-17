@@ -13,7 +13,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.polaris2.app.R
 
-/** 桌面小组件。中号比小号多出连接时长，分流策略也能直接切换。 */
+/** 桌面小组件。中号多出连接结果，分流策略也能直接切换。 */
 abstract class QuickWidget : AppWidgetProvider() {
     /** 系统在放置、开机、应用更新、切换系统语言时和每半小时调它。 */
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = QuickControls.refresh()
@@ -57,8 +57,6 @@ abstract class QuickWidget : AppWidgetProvider() {
 
         private fun small(context: Context, views: RemoteViews, snapshot: QuickSnapshot) {
             views.text(R.id.quick_routing, modes.find { it.value == snapshot.routing }?.let { context.getString(it.label) })
-            views.text(R.id.quick_download, snapshot.traffic?.let { "↓ ${quickBytes(it.first)}" })
-            views.text(R.id.quick_upload, snapshot.traffic?.let { "↑ ${quickBytes(it.second)}" })
         }
 
         private fun medium(context: Context, views: RemoteViews, snapshot: QuickSnapshot) {
@@ -66,16 +64,22 @@ abstract class QuickWidget : AppWidgetProvider() {
                 val on = mode.value == snapshot.routing
                 views.setViewVisibility(mode.on, if (on) View.VISIBLE else View.GONE)
                 views.setViewVisibility(mode.off, if (on) View.GONE else View.VISIBLE)
+                // The launcher can have a different locale from Polaris.
+                val label = context.getString(mode.label)
+                views.setTextViewText(mode.on, label)
+                views.setTextViewText(mode.off, label)
+                views.setContentDescription(mode.button, if (on) context.getString(R.string.quick_current_mode, label) else label)
                 views.setOnClickPendingIntent(mode.button, PendingIntent.getActivity(
                     context, 0, Intent(context, QuickConnectActivity::class.java).setAction(mode.value), FLAGS,
                 ))
             }
-            val connected = snapshot.state == QuickState.Connected
-            views.setChronometer(R.id.quick_duration, snapshot.connectedAt, null, connected)
-            views.setViewVisibility(R.id.quick_duration, if (connected) View.VISIBLE else View.GONE)
-            views.text(R.id.quick_total, snapshot.traffic?.let { (download, upload) ->
-                context.getString(R.string.quick_total, quickBytes(download), quickBytes(upload))
-            })
+            views.metric(context, R.id.quick_succeeded, R.string.quick_stat_succeeded, quickCount(snapshot.traffic.connectionsSucceeded))
+            views.metric(context, R.id.quick_failed, R.string.quick_stat_failed, quickCount(snapshot.traffic.connectionsFailed))
+        }
+
+        private fun RemoteViews.metric(context: Context, id: Int, label: Int, value: String) {
+            setTextViewText(id, value)
+            setContentDescription(id, context.getString(label, value))
         }
 
         private fun RemoteViews.text(id: Int, text: String?) {
@@ -86,22 +90,41 @@ abstract class QuickWidget : AppWidgetProvider() {
         /** 颜色只经资源 id 引用：由桌面进程按当时的深浅色解析，切换主题时不用重画。 */
         private fun views(context: Context, layout: Int, snapshot: QuickSnapshot): RemoteViews {
             val views = RemoteViews(context.packageName, layout)
+            // RemoteViews is inflated in the launcher, whose locale can differ from the app.
+            views.setInt(android.R.id.background, "setLayoutDirection", context.resources.configuration.layoutDirection)
             val state = snapshot.state
             views.setTextViewText(R.id.quick_status, context.getString(state.label))
             views.setImageViewResource(R.id.quick_dot, when (state) {
                 QuickState.Connected -> R.drawable.quick_dot_connected
-                QuickState.Connecting, QuickState.Disconnecting -> R.drawable.quick_dot_busy
+                QuickState.Connecting, QuickState.Disconnecting, QuickState.NeedsApp -> R.drawable.quick_dot_busy
                 QuickState.Disconnected -> R.drawable.quick_dot_idle
-                QuickState.NeedsApp -> R.drawable.quick_dot_attention
             })
             views.setTextViewText(R.id.quick_node, snapshot.node ?: context.getString(R.string.app_name))
 
+            val connected = state == QuickState.Connected
+            views.setChronometer(R.id.quick_duration, snapshot.connectedAt, null, connected)
+            views.setViewVisibility(R.id.quick_duration, if (connected) View.VISIBLE else View.GONE)
+            with(snapshot.traffic) {
+                views.metric(context, R.id.quick_wifi, R.string.quick_stat_wifi, quickBytes(nonCellular))
+                views.metric(context, R.id.quick_cellular, R.string.quick_stat_cellular, quickBytes(cellular))
+                views.metric(context, R.id.quick_download, R.string.quick_stat_download, quickBytes(download))
+                views.metric(context, R.id.quick_upload, R.string.quick_stat_upload, quickBytes(upload))
+            }
+
             val stop = state != QuickState.Disconnected && state != QuickState.NeedsApp
-            views.setImageViewResource(R.id.quick_toggle_icon, if (stop) R.drawable.quick_stop else R.drawable.quick_power)
+            views.setImageViewResource(R.id.quick_toggle_icon, when {
+                connected -> R.drawable.quick_stop
+                stop -> R.drawable.quick_stop_busy
+                else -> R.drawable.quick_power
+            })
             views.setContentDescription(R.id.quick_toggle, context.getString(
-                if (stop) R.string.notification_action_disconnect else R.string.quick_connect))
+                when {
+                    stop -> R.string.notification_action_disconnect
+                    state == QuickState.NeedsApp -> R.string.quick_needs_app
+                    else -> R.string.quick_connect
+                }))
             views.setInt(R.id.quick_toggle_icon, "setBackgroundResource",
-                if (stop) R.drawable.quick_button_stop else R.drawable.quick_button_power)
+                if (connected) R.drawable.quick_button_stop else R.drawable.quick_button_power)
             // 按钮按画面上的意思行事，而不是按点击那一刻的状态取反：进程被杀后画面可能是旧的。
             views.setOnClickPendingIntent(R.id.quick_toggle,
                 if (stop) PendingIntent.getBroadcast(
