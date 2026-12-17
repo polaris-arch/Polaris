@@ -10,6 +10,5 @@
 "quick_routing_smart" = "Smart";
 "quick_routing_global" = "Global";
 "quick_routing_direct" = "Direct";
-"quick_session %@ %@" = "Session ↓%1$@ ↑%2$@";
-"quick_last_session %@ %@" = "Last ↓%1$@ ↑%2$@";
+"quick_total %@ %@" = "Total ↓%1$@ ↑%2$@";
 "quick_widget_small" = "Connection";

@@ -10,6 +10,5 @@
 "quick_routing_smart" = "智能";
 "quick_routing_global" = "全局";
 "quick_routing_direct" = "直连";
-"quick_session %@ %@" = "本次 ↓%1$@ ↑%2$@";
-"quick_last_session %@ %@" = "上次 ↓%1$@ ↑%2$@";
+"quick_total %@ %@" = "累计 ↓%1$@ ↑%2$@";
 "quick_widget_small" = "连接开关";

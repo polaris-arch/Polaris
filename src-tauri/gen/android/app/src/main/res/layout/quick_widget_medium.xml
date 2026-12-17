@@ -96,7 +96,7 @@
     </LinearLayout>
 
     <TextView
-        android:id="@+id/quick_session"
+        android:id="@+id/quick_total"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"

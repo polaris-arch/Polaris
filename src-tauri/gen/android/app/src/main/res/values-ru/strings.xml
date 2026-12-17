@@ -19,8 +19,7 @@
     <string name="quick_routing_smart">Умный</string>
     <string name="quick_routing_global">Глобальный</string>
     <string name="quick_routing_direct">Прямой</string>
-    <string name="quick_session">Сеанс ↓%1$s ↑%2$s</string>
-    <string name="quick_last_session">Прошлый ↓%1$s ↑%2$s</string>
+    <string name="quick_total">Всего ↓%1$s ↑%2$s</string>
     <string name="quick_widget_small">Подключение</string>
     <string name="quick_widget_medium">Сведения о подключении</string>
 </resources>

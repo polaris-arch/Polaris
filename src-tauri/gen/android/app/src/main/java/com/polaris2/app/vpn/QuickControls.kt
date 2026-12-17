@@ -32,9 +32,30 @@ internal class QuickSnapshot(
     val connectedAt: Long,
     /** 分流策略：`smart`、`global` 或 `direct`；从没保存过配置时为空。 */
     val routing: String,
-    /** 连着时是本次的累计下载和上传，断开后是上一次的。 */
+    /** 安装以来累计的下载和上传。 */
     val traffic: Pair<Long, Long>?,
 )
+
+/**
+ * 安装以来累计的下载和上传。内核只报本次运行的读数，每换一个内核都从零开始；[earlier] 是之前那些内核用掉的。
+ * 存盘存的是相加后的总数，写多少次都不会重复计。
+ */
+internal class TrafficTotal(private var earlier: Pair<Long, Long>) {
+    private var run = 0L to 0L
+
+    val value get() = (earlier.first + run.first) to (earlier.second + run.second)
+
+    fun onNewCore() {
+        earlier = value
+        run = 0L to 0L
+    }
+
+    fun onReading(download: Long, upload: Long) {
+        // 内核在同一次连接里重建时状态不变，只有读数会变小。
+        if (download < run.first || upload < run.second) onNewCore()
+        run = download to upload
+    }
+}
 
 /** 与 App 的 `fmtBytes` 同一写法：1024 进制，三位有效数字。 */
 internal fun quickBytes(bytes: Long): String {
@@ -66,6 +87,7 @@ internal object QuickControls {
     private const val TAG = "PolarisQuickControls"
     private const val EXTRA_CONNECT = "com.polaris2.app.vpn.QUICK_CONNECT"
     private const val TRAFFIC_INTERVAL_MS = 10_000L
+    private const val TRAFFIC_SAVE_INTERVAL_MS = 60_000L
 
     /** [MainActivity] 是导出的，没有这个只在本进程内有效的令牌，别的应用发个 Intent 就能替用户连上。 */
     private val connectToken = UUID.randomUUID().toString()
@@ -77,8 +99,11 @@ internal object QuickControls {
 
     @Volatile private var service = ServiceState.Stopped
     @Volatile private var connectedAt = 0L
-    @Volatile private var traffic: Pair<Long, Long>? = null
     private var trafficAt = 0L
+
+    /** 只在 [worker] 里读写。 */
+    private val traffic by lazy { TrafficTotal(SystemStart.trafficTotal(PolarisApplication.application)) }
+    private var trafficSavedAt = 0L
 
     /** 有一次从这里发起的连接还没有结果。系统发起的起核被拒不算，那不说明用户自己点会失败。 */
     @Volatile private var attempting = false
@@ -99,24 +124,31 @@ internal object QuickControls {
             startFailed = false
         }
         if (next == ServiceState.Started || service == ServiceState.Started) {
-            if (next == ServiceState.Started) traffic = null
-            val total = traffic
-            worker.execute {
-                runCatching { SystemStart.setLastTraffic(PolarisApplication.application, total) }
-                    .onFailure { Log.w(TAG, "保存上一次连接的流量失败", it) }
-            }
+            worker.execute { if (next == ServiceState.Started) traffic.onNewCore() else saveTraffic() }
+            trafficAt = 0L
         }
         service = next
         refresh()
     }
 
-    /** 通知栏的状态流每秒给一次累计流量，熄屏时它自己会停。磁贴在展开的面板里每次都跟，小组件隔十秒。 */
+    private fun saveTraffic() {
+        trafficSavedAt = SystemClock.elapsedRealtime()
+        runCatching { SystemStart.setTrafficTotal(PolarisApplication.application, traffic.value) }
+            .onFailure { Log.w(TAG, "保存累计流量失败", it) }
+    }
+
+    /**
+     * 通知栏的状态流每秒给一次本次运行的流量，熄屏时它自己会停。磁贴在展开的面板里每次都跟，小组件隔十秒；
+     * 存盘隔一分钟，进程被杀最多少计这一段。
+     */
     fun onTraffic(download: Long, upload: Long) {
         if (service != ServiceState.Started || download + upload <= 0) return
         val now = SystemClock.elapsedRealtime()
-        val due = tile != null || traffic == null || now - trafficAt >= TRAFFIC_INTERVAL_MS
-        traffic = download to upload
-        if (!due) return
+        worker.execute {
+            traffic.onReading(download, upload)
+            if (now - trafficSavedAt >= TRAFFIC_SAVE_INTERVAL_MS) saveTraffic()
+        }
+        if (tile == null && trafficAt != 0L && now - trafficAt < TRAFFIC_INTERVAL_MS) return
         trafficAt = now
         refresh()
     }
@@ -157,11 +189,7 @@ internal object QuickControls {
             },
             connectedAt,
             chosenRouting ?: choice.optString("proxyMode"),
-            when {
-                connected -> traffic ?: (0L to 0L)
-                service == ServiceState.Stopped -> SystemStart.lastTraffic(context)
-                else -> null
-            },
+            traffic.value.takeIf { connected || it != 0L to 0L },
         )
         if (hasWidget) QuickWidget.render(context, snapshot)
         mainHandler.post { tile?.show(snapshot) }

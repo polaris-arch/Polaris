@@ -115,8 +115,8 @@ private struct QuickWidgetView: View {
             HStack(spacing: 8) {
                 if let traffic = snapshot.traffic {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "↓ " + quickBytes(traffic[0]))
-                        Text(verbatim: "↑ " + quickBytes(traffic[1]))
+                        Text(verbatim: "↓ " + quickBytes(traffic.download))
+                        Text(verbatim: "↑ " + quickBytes(traffic.upload))
                     }
                     .font(.system(size: 16, weight: .medium)).monospacedDigit().foregroundStyle(color(.fg))
                     .lineLimit(1).minimumScaleFactor(0.6)
@@ -145,8 +145,7 @@ private struct QuickWidgetView: View {
             }
             Spacer(minLength: 4)
             if let traffic = snapshot.traffic {
-                let (down, up) = (quickBytes(traffic[0]), quickBytes(traffic[1]))
-                (snapshot.connectedAt == nil ? Text("quick_last_session \(down) \(up)") : Text("quick_session \(down) \(up)"))
+                Text("quick_total \(quickBytes(traffic.download)) \(quickBytes(traffic.upload))")
                     .font(.system(size: 17, weight: .medium)).monospacedDigit().foregroundStyle(color(.fg))
                     .lineLimit(1).minimumScaleFactor(0.8)
             }

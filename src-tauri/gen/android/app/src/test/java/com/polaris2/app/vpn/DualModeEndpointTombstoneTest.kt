@@ -94,6 +94,23 @@ class DualModeEndpointTombstoneTest {
         } finally { directory.deleteRecursively() }
     }
 
+    @Test fun trafficTotalCountsEachCoreOnce() {
+        val traffic = TrafficTotal(100L to 10L)
+        traffic.onReading(40, 4)
+        traffic.onReading(50, 5)
+        assertEquals(150L to 15L, traffic.value)
+        traffic.onReading(3, 1) // 同一次连接里内核重建，从零计起
+        assertEquals(153L to 16L, traffic.value)
+        // 进程被杀后接着存盘的总数算
+        val next = TrafficTotal(traffic.value)
+        assertEquals(153L to 16L, next.value)
+        next.onNewCore()
+        next.onReading(7, 2)
+        next.onNewCore()
+        next.onReading(9, 3) // 比上一个内核大，也是新的一次
+        assertEquals(169L to 21L, next.value)
+    }
+
     @Test fun widgetBytesMatchTheAppFormat() {
         assertEquals(listOf("812 B", "1.50 KB", "12.3 MB", "512 GB"),
             listOf(812L, 1536L, 12_900_000L, 549_755_813_888L).map(::quickBytes))

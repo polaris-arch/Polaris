@@ -36,10 +36,16 @@ private final class TunnelTrafficMonitor {
     private var history = TunnelTrafficWindow()
     private var client: LibboxCommandClient?
     private var handler: Handler?
+    private let directory: URL
+    /// The installation's total from before this core, whose counters begin at zero.
+    private let earlier: VpnTrafficTotal
+    private var savedAt = TunnelTrafficWindow.now()
 
-    init(queue: DispatchQueue, lifecycle: TunnelLifecycle, identity: TunnelIdentity, generation: UInt64) {
+    init(queue: DispatchQueue, lifecycle: TunnelLifecycle, identity: TunnelIdentity, generation: UInt64, directory: URL) {
         self.queue = queue; self.lifecycle = lifecycle
         self.identity = identity; self.generation = generation
+        self.directory = directory
+        earlier = VpnTrafficTotal.read(in: directory) ?? VpnTrafficTotal()
     }
 
     func start() {
@@ -104,6 +110,10 @@ private final class TunnelTrafficMonitor {
         let observedAt = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
         history.record(at: time, observedAt: observedAt, upload: UInt64(message.uplinkTotal),
                        download: UInt64(message.downlinkTotal), connections: UInt32(max(0, message.connectionsIn)))
+        // A provider that dies without a stop loses at most this last minute.
+        guard time - savedAt >= 60_000 else { return }
+        savedAt = time
+        queue.async { self.save() }
     }
 
     func read(nonce: String, after: TunnelTrafficWindow.Cursor?) -> TunnelTrafficReply? {
@@ -116,11 +126,12 @@ private final class TunnelTrafficMonitor {
                                   extensionGeneration: generation, history: snapshot)
     }
 
-    /// Download and upload of this connection.
-    func totals() -> [UInt64]? {
+    func total() -> VpnTrafficTotal {
         lock.lock(); defer { lock.unlock() }
-        return history.totals
+        return earlier.adding(history.totals)
     }
+
+    func save() { total().write(in: directory) }
 
     private final class Handler: NSObject, LibboxCommandClientHandlerProtocol {
         private weak var owner: TunnelTrafficMonitor?
@@ -576,17 +587,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startTrafficMonitor(identity: TunnelIdentity, generation: UInt64) {
         stopTrafficMonitor()
-        // A run that dies without a stop leaves nothing, not the totals of an older one.
-        if let directory = try? sharedDirectory() { vpnSetLastTraffic(nil, in: directory) }
-        let monitor = TunnelTrafficMonitor(queue: trafficQueue, lifecycle: lifecycle, identity: identity, generation: generation)
+        guard let directory = try? sharedDirectory() else { return }
+        let monitor = TunnelTrafficMonitor(queue: trafficQueue, lifecycle: lifecycle, identity: identity,
+                                           generation: generation, directory: directory)
         trafficMonitor = monitor
         monitor.start()
     }
 
     private func stopTrafficMonitor() {
-        if let totals = trafficMonitor?.totals(), let directory = try? sharedDirectory() {
-            vpnSetLastTraffic(totals, in: directory)
-        }
+        trafficMonitor?.save()
         trafficMonitor?.stop()
         trafficMonitor = nil
     }
@@ -696,7 +705,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
         if messageData == Data("traffic".utf8) {
-            worker.async { completionHandler?(self.trafficMonitor?.totals().flatMap { try? JSONEncoder().encode($0) }) }
+            worker.async { completionHandler?((self.trafficMonitor?.total()).flatMap { try? JSONEncoder().encode($0) }) }
             return
         }
         if messageData != Data("status".utf8) {

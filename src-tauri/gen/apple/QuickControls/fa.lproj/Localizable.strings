@@ -10,6 +10,5 @@
 "quick_routing_smart" = "هوشمند";
 "quick_routing_global" = "سراسری";
 "quick_routing_direct" = "مستقیم";
-"quick_session %@ %@" = "نشست \U2066↓%1$@ ↑%2$@\U2069";
-"quick_last_session %@ %@" = "قبلی \U2066↓%1$@ ↑%2$@\U2069";
+"quick_total %@ %@" = "مجموع \U2066↓%1$@ ↑%2$@\U2069";
 "quick_widget_small" = "اتصال";

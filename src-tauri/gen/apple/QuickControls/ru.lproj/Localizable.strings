@@ -10,6 +10,5 @@
 "quick_routing_smart" = "Умный";
 "quick_routing_global" = "Глобальный";
 "quick_routing_direct" = "Прямой";
-"quick_session %@ %@" = "Сеанс ↓%1$@ ↑%2$@";
-"quick_last_session %@ %@" = "Прошлый ↓%1$@ ↑%2$@";
+"quick_total %@ %@" = "Всего ↓%1$@ ↑%2$@";
 "quick_widget_small" = "Подключение";

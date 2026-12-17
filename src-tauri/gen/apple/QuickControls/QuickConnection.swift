@@ -11,8 +11,7 @@ struct QuickSnapshot {
     var exit: String?
     /// `smart`, `global` or `direct`. Nil before anything was saved.
     var routing: String?
-    /// Download and upload of this connection, or of the last one once it has ended.
-    var traffic: [UInt64]?
+    var traffic: VpnTrafficTotal?
 }
 
 /// What a widget or control may show, and the one system VPN profile it may start or stop.
@@ -41,7 +40,8 @@ enum QuickConnection {
         var snapshot = snapshot(state)
         if state == .connected {
             snapshot.connectedAt = manager.connection.connectedDate
-            snapshot.traffic = await traffic(manager.connection) ?? [0, 0]
+            // The file is up to a minute behind the provider.
+            snapshot.traffic = await traffic(manager.connection) ?? snapshot.traffic ?? VpnTrafficTotal()
         }
         return snapshot
     }
@@ -56,7 +56,7 @@ enum QuickConnection {
             let choice = running ?? (try? JSONDecoder().decode(Choice.self, from: data))
             (snapshot.node, snapshot.exit, snapshot.routing) = (choice?.node, choice?.exit, choice?.proxyMode)
         }
-        if state == .disconnected || state == .needsApp { snapshot.traffic = vpnLastTraffic(in: directory) }
+        snapshot.traffic = VpnTrafficTotal.read(in: directory)
         return snapshot
     }
 
@@ -114,15 +114,13 @@ enum QuickConnection {
         return connection.status
     }
 
-    private static func traffic(_ connection: NEVPNConnection) async -> [UInt64]? {
+    private static func traffic(_ connection: NEVPNConnection) async -> VpnTrafficTotal? {
         guard let session = connection as? NETunnelProviderSession else { return nil }
         let reply: Data? = await withCheckedContinuation { continuation in
             do { try session.sendProviderMessage(Data("traffic".utf8)) { continuation.resume(returning: $0) } }
             catch { continuation.resume(returning: nil) }
         }
-        guard let totals = reply.flatMap({ try? JSONDecoder().decode([UInt64].self, from: $0) }),
-              totals.count == 2 else { return nil }
-        return totals
+        return reply.flatMap { try? JSONDecoder().decode(VpnTrafficTotal.self, from: $0) }
     }
 }
 

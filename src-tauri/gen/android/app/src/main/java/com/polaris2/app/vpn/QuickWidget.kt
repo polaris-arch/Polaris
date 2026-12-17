@@ -73,12 +73,8 @@ abstract class QuickWidget : AppWidgetProvider() {
             val connected = snapshot.state == QuickState.Connected
             views.setChronometer(R.id.quick_duration, snapshot.connectedAt, null, connected)
             views.setViewVisibility(R.id.quick_duration, if (connected) View.VISIBLE else View.GONE)
-            views.text(R.id.quick_session, snapshot.traffic?.let { (download, upload) ->
-                context.getString(
-                    if (snapshot.state == QuickState.Connected || snapshot.state == QuickState.Disconnecting)
-                        R.string.quick_session else R.string.quick_last_session,
-                    quickBytes(download), quickBytes(upload),
-                )
+            views.text(R.id.quick_total, snapshot.traffic?.let { (download, upload) ->
+                context.getString(R.string.quick_total, quickBytes(download), quickBytes(upload))
             })
         }
 

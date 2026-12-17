@@ -19,8 +19,7 @@
     <string name="quick_routing_smart">智能</string>
     <string name="quick_routing_global">全局</string>
     <string name="quick_routing_direct">直连</string>
-    <string name="quick_session">本次 ↓%1$s ↑%2$s</string>
-    <string name="quick_last_session">上次 ↓%1$s ↑%2$s</string>
+    <string name="quick_total">累计 ↓%1$s ↑%2$s</string>
     <string name="quick_widget_small">连接开关</string>
     <string name="quick_widget_medium">连接详情</string>
 </resources>

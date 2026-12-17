@@ -3,8 +3,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="polaris/quick-connect-applied.json" />
+        <exclude domain="root" path="polaris/quick-traffic.json" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="polaris/quick-connect-applied.json" />
+        <exclude domain="root" path="polaris/quick-traffic.json" />
     </device-transfer>
 </data-extraction-rules>

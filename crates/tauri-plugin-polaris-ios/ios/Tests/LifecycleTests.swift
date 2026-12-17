@@ -1599,6 +1599,17 @@ struct LifecycleTests {
         refused("a configuration that differs from its digest was started")
         try tamper("appVersion", "other")
         refused("a configuration of another App version was started")
+        // Writing often, a rebuilt core and a provider that died all add each core's use exactly once.
+        assert(VpnTrafficTotal.read(in: root) == nil)
+        try Data("[7,7]".utf8).write(to: root.appendingPathComponent("quick-traffic.json"))
+        assert(VpnTrafficTotal.read(in: root) == nil, "the last session of an earlier version is not a total")
+        var earlier = VpnTrafficTotal()
+        for run in [[40, 4], [100, 10]] as [[UInt64]] { earlier.adding(run).write(in: root) }
+        earlier = VpnTrafficTotal.read(in: root)!
+        assert(earlier.adding(nil) == VpnTrafficTotal(download: 100, upload: 10))
+        for run in [[5, 1], [5, 1], [30, 3]] as [[UInt64]] { earlier.adding(run).write(in: root) }
+        assert(VpnTrafficTotal.read(in: root) == VpnTrafficTotal(download: 130, upload: 13))
+
         try FileManager.default.removeItem(at: root.appendingPathComponent(VpnQuickStart.leafName))
         refused("a start without a retained configuration was admitted")
     }

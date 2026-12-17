@@ -352,29 +352,40 @@ struct VpnQuickStart: Codable {
 
     /// A lost write must not leave an older configuration to be repeated.
     func write(in directory: URL) {
-        var url = directory.appendingPathComponent(Self.leafName)
-        do {
-            try JSONEncoder().encode(self).write(to: url,
-                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            // Node credentials that only this device can use stay out of system backups.
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try url.setResourceValues(values)
-        } catch { try? FileManager.default.removeItem(at: url) }
+        let url = directory.appendingPathComponent(Self.leafName)
+        do { try vpnWriteForThisDevice(self, to: url) } catch { try? FileManager.default.removeItem(at: url) }
     }
 }
 
-/// Download and upload of the last run, for widgets to show once it has ended.
-func vpnLastTraffic(in directory: URL) -> [UInt64]? {
-    (try? Data(contentsOf: directory.appendingPathComponent("quick-traffic.json")))
-        .flatMap { try? JSONDecoder().decode([UInt64].self, from: $0) }.flatMap { $0.count == 2 ? $0 : nil }
+/// Node credentials and counters that only mean something on this device stay out of system backups.
+private func vpnWriteForThisDevice(_ value: some Encodable, to url: URL) throws {
+    var url = url
+    try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try url.setResourceValues(values)
 }
 
-func vpnSetLastTraffic(_ totals: [UInt64]?, in directory: URL) {
-    let url = directory.appendingPathComponent("quick-traffic.json")
-    guard let totals else { try? FileManager.default.removeItem(at: url); return }
-    try? JSONEncoder().encode(totals).write(to: url,
-        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+/// Download and upload since the App was installed, for widgets. One running total, no history.
+struct VpnTrafficTotal: Codable, Equatable {
+    private static let leafName = "quick-traffic.json"
+    var download: UInt64 = 0
+    var upload: UInt64 = 0
+
+    static func read(in directory: URL) -> Self? {
+        (try? Data(contentsOf: directory.appendingPathComponent(leafName))).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+    }
+
+    /// `run` holds one core's own counters, which begin at zero. Adding it to the total from before
+    /// that core gives the same answer however often it is written.
+    func adding(_ run: [UInt64]?) -> Self {
+        guard let run else { return self }
+        return Self(download: download + run[0], upload: upload + run[1])
+    }
+
+    func write(in directory: URL) {
+        try? vpnWriteForThisDevice(self, to: directory.appendingPathComponent(Self.leafName))
+    }
 }
 
 func vpnAppVersion() -> String {
