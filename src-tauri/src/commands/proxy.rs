@@ -106,6 +106,9 @@ async fn proxy_start_with_admission(
     admission: Option<crate::runtime::proxy::StartupAdmission>,
     ios_legacy_recovery: bool,
 ) -> Result<ApiResponse<()>, ()> {
+    // 点完就切后台、锁屏也要走完；没有它，App 一挂起就停在半路。断开和重启同理。
+    #[cfg(target_os = "ios")]
+    let _background = tauri_plugin_polaris_ios::background_time().await;
     // 主窗连接会先复用 staged save；托盘与 2s 自动连接没有冲突裁决 UI，只能 fail-closed。
     // 不设这道门会让界面显示草稿新值、内核却按旧磁盘值启动，形成最危险的双真值。
     if should_block_unsaved_start(
@@ -191,6 +194,8 @@ pub async fn proxy_stop(
     state: State<'_, AppRuntime>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<ApiResponse<Value>, ()> {
+    #[cfg(target_os = "ios")]
+    let _background = tauri_plugin_polaris_ios::background_time().await;
     let expected = match request.body() {
         tauri::ipc::InvokeBody::Json(args) => stop_expectation(args),
         tauri::ipc::InvokeBody::Raw(_) => Err("proxy stop arguments must be an object"),

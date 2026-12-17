@@ -2090,6 +2090,8 @@ impl ProxyRuntime {
         claim: StopClaim<'_>,
         attribution: LifecycleAttribution,
     ) -> RestartLeg {
+        #[cfg(target_os = "ios")]
+        let _background = tauri_plugin_polaris_ios::background_time().await;
         if let Err(error) = gateway_start_preflight(&config) {
             let generation = match &claim {
                 StopClaim::AlreadyClaimed(generation)

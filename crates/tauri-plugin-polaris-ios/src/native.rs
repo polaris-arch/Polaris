@@ -36,6 +36,36 @@ pub fn exclude_from_backup(path: &std::path::Path) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Keeps the App running after it leaves the foreground, until dropped or the system's limit.
+pub struct BackgroundTime(Option<i64>);
+
+/// Connecting and disconnecting both take several steps that only the App can carry out.
+pub async fn background_time() -> BackgroundTime {
+    let Some(plugin) = PLUGIN.get() else {
+        return BackgroundTime(None);
+    };
+    let reply = plugin
+        .run_mobile_plugin_async::<serde_json::Value>("beginBackgroundTime", serde_json::json!({}))
+        .await;
+    BackgroundTime(reply.ok().and_then(|reply| reply["task"].as_i64()))
+}
+
+impl Drop for BackgroundTime {
+    fn drop(&mut self) {
+        let (Some(plugin), Some(task)) = (PLUGIN.get(), self.0) else {
+            return;
+        };
+        tauri::async_runtime::spawn(async move {
+            let _ = plugin
+                .run_mobile_plugin_async::<serde_json::Value>(
+                    "endBackgroundTime",
+                    serde_json::json!({ "task": task }),
+                )
+                .await;
+        });
+    }
+}
+
 /// Widgets and controls reread the shared state files.
 pub fn reload_quick_controls() {
     if let Some(plugin) = PLUGIN.get() {

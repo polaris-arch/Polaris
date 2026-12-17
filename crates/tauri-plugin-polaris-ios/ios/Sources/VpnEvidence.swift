@@ -1335,13 +1335,14 @@ func vpnMaySubmitOrdinaryStop(expected: [String: Any], actual: [String: Any]?) -
 }
 
 /// Serialized by the caller (the plugin uses the main queue). Stop dispatch
-/// and the original worker's terminal reply have independent completion gates:
-/// the two-second fallback must start Stop without consuming that reply.
+/// and the original worker's terminal reply have independent completion gates.
+/// That reply only exists once Stop has run, so Stop starts as soon as the provider
+/// has `recorded` the request; the two-second fallback covers one that never says so.
 func vpnPrepareOrdinaryStop<Manager>(
     expected: [String: Any], nonce: String, stopRequestID: String, expectedGeneration: UInt64?,
     isCurrent: @escaping () -> Bool,
     schedule: (TimeInterval, @escaping () -> Void) -> Void,
-    observe: (@escaping (Data?) -> Void) throws -> Void,
+    observe: (_ recorded: @escaping () -> Void, _ reply: @escaping (Data?) -> Void) throws -> Void,
     reload: @escaping (@escaping (Result<Manager, Error>) -> Void) -> Void,
     identity: @escaping (Manager) -> [String: Any]?,
     retainObservation: @escaping ([String: Any]?) -> Void,
@@ -1413,5 +1414,5 @@ func vpnPrepareOrdinaryStop<Manager>(
         requestStop()
     }
     schedule(2, requestStop)
-    do { try observe(receive) } catch { receive(nil) }
+    do { try observe(requestStop, receive) } catch { receive(nil) }
 }

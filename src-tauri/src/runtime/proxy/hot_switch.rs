@@ -3242,6 +3242,8 @@ impl ProxyRuntime {
         // `tauri::async_runtime::spawn` 而非裸 `tokio::spawn`：同 `spawn_ts_exit_recovery` 的理由
         // （两者在 tauri 运行时下等价，但前者在无 tokio 上下文时不当场 panic）。
         tauri::async_runtime::spawn(async move {
+            #[cfg(target_os = "ios")]
+            let _background = tauri_plugin_polaris_ios::background_time().await;
             // 在校正结束时归还守卫并排程解锁失效、出口 IP 重探；其后的只读自证不延长稳定门。
             let outcome = {
                 let _settled = ReassertSettledGuard {

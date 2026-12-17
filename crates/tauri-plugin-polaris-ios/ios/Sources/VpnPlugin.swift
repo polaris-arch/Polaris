@@ -86,7 +86,6 @@ private final class VpnOperation {
     var identity: [String: Any]?
     var startIntent: VpnStartIntent?
     var observer: NSObjectProtocol?
-    var foregroundObservers: [NSObjectProtocol] = []
     var deadline: DispatchWorkItem?
     var stopArgs: StopArgs?
     var submittedStop: VpnUnconfirmedStop?
@@ -187,6 +186,24 @@ final class VpnPlugin: Plugin {
             values.isExcludedFromBackup = true
             try url.setResourceValues(values)
             invoke.resolve()
+        } catch { invoke.reject(error.localizedDescription) }
+    }
+
+    /// Only the App can carry a connection through its steps, and it may leave the foreground at
+    /// any of them. Rust holds this time over the whole of a start, stop or restart.
+    @objc func beginBackgroundTime(_ invoke: Invoke) {
+        DispatchQueue.main.async {
+            var task = UIBackgroundTaskIdentifier.invalid
+            task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+            invoke.resolve(["task": task.rawValue])
+        }
+    }
+
+    @objc func endBackgroundTime(_ invoke: Invoke) {
+        struct Args: Decodable { let task: Int }
+        do {
+            let task = UIBackgroundTaskIdentifier(rawValue: try invoke.parseArgs(Args.self).task)
+            DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(task); invoke.resolve() }
         } catch { invoke.reject(error.localizedDescription) }
     }
 
@@ -472,10 +489,6 @@ final class VpnPlugin: Plugin {
     private func armDeadline(_ op: VpnOperation) {
         let deadline = DispatchWorkItem {
             guard self.current(op) else { return }
-            if !op.foregroundObservers.isEmpty {
-                self.finish(op, error: vpnError(vpnForegroundRequired))
-                return
-            }
             if op.started || op.kind == "stop" {
                 let reason = "A VPN operation timed out; extension completion is unknown. Stop the VPN and inspect its lifecycle report before retrying."
                 if op.kind == "stop" {
@@ -512,26 +525,6 @@ final class VpnPlugin: Plugin {
         }
     }
 
-    private func afterPermissionReturnsToForeground(_ op: VpnOperation, perform: @escaping () -> Void) {
-        if (try? requireForeground()) != nil {
-            perform()
-            return
-        }
-        // The permission completion can precede both UIKit activation callbacks.
-        // Keep the original operation under its existing deadline and revocation.
-        op.foregroundObservers = [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self, weak op] _ in
-                DispatchQueue.main.async {
-                    guard let self, let op, self.current(op), !op.foregroundObservers.isEmpty,
-                          (try? self.requireForeground()) != nil else { return }
-                    op.foregroundObservers.forEach { NotificationCenter.default.removeObserver($0) }
-                    op.foregroundObservers.removeAll()
-                    perform()
-                }
-            }
-        }
-    }
-
     @objc func start(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(StartArgs.self)
@@ -541,9 +534,6 @@ final class VpnPlugin: Plugin {
             }
             let configURL = try directory().appendingPathComponent("sing-box-config.json")
             DispatchQueue.main.async {
-                do { try self.requireForeground() } catch {
-                    self.rejectUndispatched(invoke, kind: "start", requestID: args.requestID, error.localizedDescription); return
-                }
                 guard let op = self.begin(invoke, kind: "start", requestID: args.requestID) else { return }
                 op.legacyRecoveryDigest = args.legacyRecoveryDigest
                 self.loadManagerForStart(op) { result in
@@ -579,7 +569,8 @@ final class VpnPlugin: Plugin {
                             throw vpnError("ReadyUnknown: The existing VPN profile has no stable identity")
                         }
                         op.identity = run
-                        try self.requireForeground()
+                        // Only the first permission sheet needs the App on screen.
+                        if !existing { try self.requireForeground() }
                         // Config bytes are written only after the previous manager is inactive.
                         if args.managedBootstrap == true {
                             guard let source = args.expectedDirectorySourceIdentity, source.utf8.count == 40,
@@ -626,7 +617,6 @@ final class VpnPlugin: Plugin {
                                   previousStillCurrent else {
                                 throw vpnError("ReadyUnknown: The saved VPN profile changed before start submission")
                             }
-                            try self.requireForeground()
                             // A throwing OS submission can still take effect. From this
                             // atomic write forward, only the exact run can settle it.
                             var intent = vpnRunIntent(profile: anchor, run: run)
@@ -682,7 +672,7 @@ final class VpnPlugin: Plugin {
                                     DispatchQueue.main.async {
                                         guard self.current(op) else { return }
                                         if let error { self.finish(op, error: vpnError(vpnStartFailure(error, stage: "reload"))); return }
-                                        self.afterPermissionReturnsToForeground(op, perform: submit)
+                                        submit()
                                     }
                                 }
                             }
@@ -1687,7 +1677,7 @@ final class VpnPlugin: Plugin {
             schedule: { seconds, action in
                 DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: action)
             },
-            observe: { reply in
+            observe: { recorded, reply in
                 guard let values = try self.readRuntimeIdentity(manager), vpnIdentityMatches(expected, values),
                       let session = manager.connection as? NETunnelProviderSession else { reply(nil); return }
                 var context = values
@@ -1700,6 +1690,18 @@ final class VpnPlugin: Plugin {
                 try session.sendProviderMessage(JSONSerialization.data(withJSONObject: context)) { data in
                     DispatchQueue.main.async { reply(data) }
                 }
+                func awaitRecord() throws {
+                    try session.sendProviderMessage(Data("status".utf8)) { data in
+                        DispatchQueue.main.async {
+                            let report = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                            if report?["operationRequestID"] as? String == op.requestID { recorded(); return }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                if self.current(op), op.awaitingStopObservation { try? awaitRecord() }
+                            }
+                        }
+                    }
+                }
+                try? awaitRecord()
             },
             reload: { reply in
                 self.loadManager(create: false) { result in
@@ -2089,8 +2091,6 @@ final class VpnPlugin: Plugin {
         operation = nil
         op.deadline?.cancel()
         if let observer = op.observer { NotificationCenter.default.removeObserver(observer) }
-        op.foregroundObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        op.foregroundObservers.removeAll()
         if let error, noStoreEligible, let terminal = op.startIntent?.noStoreTerminal() {
             op.invoke.resolve(["nativeNoStoreTerminal": terminal, "startError": error.localizedDescription])
         }

@@ -1766,6 +1766,7 @@ struct LifecycleTests {
         var current = true
         var automaticReload = true
         var observationThrows = false
+        var recorded: (() -> Void)?
         var awaitingObservation = true
         var observation: [String: Any]?
         var observationPublications = 0
@@ -1784,7 +1785,8 @@ struct LifecycleTests {
                 stopRequestID: "dispatch-stop", expectedGeneration: 1,
                 isCurrent: { self.current },
                 schedule: { self.clock.schedule($0, $1) },
-                observe: { reply in
+                observe: { recorded, reply in
+                    self.recorded = recorded
                     if self.observationThrows { throw NSError(domain: "inert-observation", code: 1) }
                     self.callback = reply
                     if let lifecycle = self.lifecycle {
@@ -1865,8 +1867,9 @@ struct LifecycleTests {
         assert(!timeout.awaitingObservation)
 
         // Real protocol ordering through the existing production lifecycle:
-        // prepareStop registers its callback without ACK; fallback submits NE
-        // Stop; the normal worker then publishes exports and completes Stop.
+        // prepareStop registers its callback without ACK; NE Stop goes out as soon as
+        // the provider shows the record, not after the fallback; the normal worker then
+        // publishes exports and completes Stop.
         let lifecycle = TunnelLifecycle()
         let boundIdentity = TunnelIdentity(sessionID: "a", requestID: "start-a", configDigest: digest)
         let generation = try lifecycle.start(boundIdentity)
@@ -1877,6 +1880,8 @@ struct LifecycleTests {
         assert(lifecycle.complete(generation, phase: "running", stopped: false))
         let worker = StopDispatchFixture(original); worker.lifecycle = lifecycle; worker.begin()
         assert(worker.callback != nil && worker.observation == nil && worker.workerStopToken == nil)
+        worker.recorded?(); worker.recorded?()
+        assert(worker.clock.now == 0)
         worker.clock.advance(to: 2)
         assert(worker.original.stops == 1 && worker.workerStopToken != nil && worker.awaitingObservation)
         assert(worker.observationPublications == 0)

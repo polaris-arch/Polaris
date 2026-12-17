@@ -470,7 +470,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         // No service/run/config exists yet. Keep Start pending until
                         // the host verifies this exact server's ABI/source and activates.
                         let pending = (run, token, ownerNonce, completion, failedStopRecovery)
-                        guard let quickStart else { self.managedBootstrap = pending; return }
+                        guard let quickStart else {
+                            self.managedBootstrap = pending
+                            // Only the App can activate this start. If it died, end the tunnel
+                            // as a failed start instead of leaving the system connecting.
+                            self.worker.asyncAfter(deadline: .now() + 20) {
+                                guard self.managedBootstrap?.token == token else { return }
+                                self.managedBootstrap = nil
+                                self.failManaged(pending, tunnelError("The App did not activate the tunnel start"), nonce: "", reply: nil)
+                            }
+                            return
+                        }
                         guard let capability = self.directoryCapability(server), capability["ownerNonce"] as? String == ownerNonce,
                               capability["sourceIdentity"] as? String == quickStart.sourceIdentity,
                               capability["participating"] as? Bool == true else {
@@ -1236,16 +1246,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             reply?(try? JSONEncoder().encode(observation))
             if let directory = try? sharedDirectory() { runtimeRestartOwner?.retainQuickStart(start, in: directory) }
             vpnReloadQuickControls()
-        } catch {
-            closeCore()
-            lifecycle.complete(pending.token, phase: "failed", stopped: true,
-                error: error.localizedDescription)
-            publishReport()
-            let failure = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: pending.token)
-            reply?(failure.flatMap { try? JSONEncoder().encode($0) })
-            vpnReloadQuickControls()
-            pending.completion.finish(error)
-        }
+        } catch { failManaged(pending, error, nonce: nonce, reply: reply) }
+    }
+
+    private func failManaged(_ pending: ManagedBootstrap, _ error: Error, nonce: String, reply: ((Data?) -> Void)?) {
+        closeCore()
+        lifecycle.complete(pending.token, phase: "failed", stopped: true, error: error.localizedDescription)
+        publishReport()
+        let failure = lifecycle.observeSession(identity: pending.identity, nonce: nonce, expectedGeneration: pending.token)
+        reply?(failure.flatMap { try? JSONEncoder().encode($0) })
+        vpnReloadQuickControls()
+        pending.completion.finish(error)
     }
 
     override func sleep(completionHandler: @escaping () -> Void) {
