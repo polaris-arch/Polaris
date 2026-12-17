@@ -407,7 +407,12 @@ fn physical_routes_drive_only_real_availability_and_binding_changes() {
     let second_exit = row("::/0", "other");
     let mut multi = [changed[0].clone(), second_exit, changed[1].clone()];
     assert!(unknown_route_affects_plan(&multi, &plan));
+    let before = super::super::network_monitor::default_interfaces(&multi);
     multi.swap(0, 1);
+    assert_ne!(
+        before,
+        super::super::network_monitor::default_interfaces(&multi)
+    );
     assert!(!unknown_route_affects_plan(&multi, &plan));
     multi[2] = row("2001:db8:3::/64", "en1");
     assert!(unknown_route_affects_plan(&multi, &plan));

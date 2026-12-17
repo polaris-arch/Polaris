@@ -167,7 +167,7 @@ pub(super) fn usable_routes(
     routes
 }
 
-fn default_interfaces(routes: &[RouteEntry]) -> [Option<String>; 2] {
+pub(super) fn default_interfaces(routes: &[RouteEntry]) -> [Option<String>; 2] {
     [false, true].map(|v6| {
         routes
             .iter()
