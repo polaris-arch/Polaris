@@ -380,6 +380,8 @@ impl InterfaceUnavailability {
 pub(super) struct RuntimeBindingState {
     pub(super) plan: RuntimeBindingPlan,
     pub(super) interface_fingerprint: Option<InterfaceFingerprint>,
+    /// 双栈各自的首选物理默认出口，接口地址不变时仍可能因路由优先级改变。
+    pub(super) default_interfaces: Option<[Option<String>; 2]>,
     pub(super) explicit_unavailable: InterfaceUnavailability,
     /// 本会话实际创建的主 TUN 接口身份。macOS 为动态 utunN；Windows/Linux 为稳定配置名，Windows
     /// 另带路由闸捕获到的 ifindex（退场等待按索引比较）。

@@ -7775,6 +7775,7 @@ async fn pool_graph_guarded_selection_never_restores_against_a_new_graph() {
                 None,
                 &legacy_api,
                 Some(&graph),
+                None,
             ),
         );
         assert_eq!(

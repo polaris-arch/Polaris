@@ -167,6 +167,15 @@ pub(super) fn usable_routes(
     routes
 }
 
+fn default_interfaces(routes: &[RouteEntry]) -> [Option<String>; 2] {
+    [false, true].map(|v6| {
+        routes
+            .iter()
+            .find(|r| is_default_route(&r.prefix) && r.prefix.contains(':') == v6)
+            .map(|r| r.interface.clone())
+    })
+}
+
 /// 不完整的路由通知没有目标前缀。只在探测地址的最优出口不再对应已应用的
 /// 特殊绑定（或新出现了非默认出口）时要求重算。普通默认路由切换由 Core 处理。
 pub(super) fn unknown_route_affects_plan(routes: &[RouteEntry], plan: &RuntimeBindingPlan) -> bool {
@@ -247,8 +256,13 @@ impl ProxyRuntime {
             .observe_default_route(generation, &mut interfaces, managed_tun)
             .await
         {
-            if !routes.iter().any(|r| is_default_route(&r.prefix)) {
+            let defaults = default_interfaces(&routes);
+            if defaults == [None, None] {
                 self.update_network_availability(generation, false);
+            } else if let Ok(mut state) = self.runtime_binding_state.lock() {
+                if self.gate.generation() == generation {
+                    state.default_interfaces = Some(defaults);
+                }
             }
         }
     }
@@ -358,10 +372,14 @@ impl ProxyRuntime {
         if self.gate.generation() != generation {
             return;
         }
-        let offline = routes
+        let defaults = routes.as_deref().map(default_interfaces);
+        let offline = defaults
             .as_ref()
-            .map(|rows| !rows.iter().any(|r| is_default_route(&r.prefix)))
-            .unwrap_or(was_offline);
+            .map_or(was_offline, |d| d == &[None, None]);
+        let changed_exit = defaults
+            .as_ref()
+            .zip(previous.default_interfaces.as_ref())
+            .is_some_and(|(new, old)| new != old);
         if offline {
             self.update_network_availability(generation, false);
         }
@@ -372,6 +390,7 @@ impl ProxyRuntime {
         if observed.is_none()
             || observed != previous.interface_fingerprint
             || offline != was_offline
+            || changed_exit
         {
             let epoch = self
                 .network_epoch
@@ -384,9 +403,11 @@ impl ProxyRuntime {
             return;
         }
         if let Some(routes) = &routes {
+            // Mac/Linux 的 default 通知可能没有前缀，Windows 更新接口开销时也未必有路由行。
             if impact.route_unknown
                 || was_offline
-                || impact.route_prefixes.iter().any(|p| p.prefix_len() == 0)
+                || changed_exit
+                || previous.default_interfaces.is_none()
             {
                 impact.route = true;
                 impact.route_unknown = unknown_route_affects_plan(routes, &previous.plan);
@@ -396,6 +417,9 @@ impl ProxyRuntime {
             (observed.clone(), self.runtime_binding_state.lock())
         {
             state.interface_fingerprint = Some(fingerprint);
+            if defaults.is_some() {
+                state.default_interfaces = defaults;
+            }
         }
         // 先在恢复后的接口重灌 DNS，再通知补更和自动测速，避免第一轮抢在 DNS 之前。
         self.reconcile_system_dns_best_effort(generation).await;

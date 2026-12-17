@@ -3434,6 +3434,7 @@ impl ProxyRuntime {
             *state = RuntimeBindingState {
                 plan: runtime_binding_plan.clone(),
                 interface_fingerprint: runtime_binding_fingerprint.clone(),
+                default_interfaces: None,
                 explicit_unavailable,
                 managed_tun_interface: managed_tun_interface.clone(),
                 watcher_tun_aliases: Arc::new(ManagedTunAliases::new(
