@@ -65,7 +65,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     await page.getByRole('option', { name: option, exact: true }).click();
   }
   it('appearance side effects wait for save and stale responses cannot replace the latest choice', async () => {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
     try {
       await page.goto(origin + '/__n1');
       await choose(page, 'theme', 'Light');
@@ -85,7 +85,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     } finally { await page.close(); }
   });
   it('mobile custom upstreams can be disabled and invalid input is visible without a write', async () => {
-    const page = await browser.newPage({ hasTouch: true, viewport: { width: 320, height: 740 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', hasTouch: true, viewport: { width: 320, height: 740 } });
     try {
       await page.goto(origin + '/__n1?mode=dns');
       expect(await page.locator('[data-setting="takeover-system-dns"]').count()).toBe(0);
@@ -114,7 +114,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
     } finally { await page.close(); }
   });
   it('a new download invalidates an in-flight installer handoff and its late success', async () => {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
     try {
       await page.goto(origin + '/__n1?mode=update');
       await page.waitForFunction(() => typeof (window as any).__n1.frame === 'function');
@@ -129,7 +129,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
 
   for (const kind of ['theme','language']) {
     it(`${kind}: committed A survives newer failed B and navigation before the receipt`,async()=>{
-      const page=await browser.newPage();
+      const page=await browser.newPage({ reducedMotion: 'reduce' });
       try{
         await page.goto(origin+'/__n1');
         await choose(page,kind,kind==='theme'?'Light':'简体中文');
@@ -155,7 +155,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
   }
   for(const outcome of ['permission-refusal','permission-rejection','install-refusal','install-rejection','success']) {
     it(`invalidated ${outcome} cannot change replacement package feedback`,async()=>{
-      const page=await browser.newPage();
+      const page=await browser.newPage({ reducedMotion: 'reduce' });
       try{
         await page.goto(origin+'/__n1?mode=update');
         await page.waitForFunction(()=>typeof (window as any).__n1.frame==='function');
@@ -178,7 +178,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
   }
 
   it('removing a newly added invalid DNS row clears feedback without a redundant persistence write',async()=>{
-    const page=await browser.newPage();
+    const page=await browser.newPage({ reducedMotion: 'reduce' });
     try{
       await page.goto(origin+'/__n1?mode=dns');
       const editor=page.locator('[data-list-editor="race-custom-entries"]');
@@ -194,7 +194,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
   });
 
   it('download and retry controls attach feedback without an installer-local predicate',async()=>{
-    const page=await browser.newPage();
+    const page=await browser.newPage({ reducedMotion: 'reduce' });
     try{
       await page.goto(origin+'/__n1?mode=update');
       await page.getByRole('button',{name:'Check for Updates',exact:true}).click();

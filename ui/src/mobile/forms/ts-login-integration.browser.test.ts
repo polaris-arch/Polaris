@@ -416,7 +416,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile TS attempt lif
   }, 30_000);
 
   it('cancel during retained prepare cannot issue a login, and a late prepare cannot revive it', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
     try {
       await page.goto(`${origin}/__ts-login?mode=retained-prepare`);
       await page.getByRole('button', { name: 'Auth Key', exact: true }).click();

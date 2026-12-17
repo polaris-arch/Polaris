@@ -182,7 +182,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('resource progress layou
  it('shares the source row when space allows and keeps localized resource actions reachable',async()=>{
   for(const locale of ['zh-CN','zh-TW','en-US','ru','fa']){
    const {resources}=await import(`@/i18n/locales/${locale}.json`).then(module=>module.default);
-   const page=await browser.newPage({locale,viewport:{width:740,height:844}});
+   const page=await browser.newPage({ reducedMotion: 'reduce', locale,viewport:{width:740,height:844}});
    try{
     await page.goto(origin+'/__resource-progress');
     const gear=page.getByRole('button',{name:resources.autoUpdateSettings,exact:true});

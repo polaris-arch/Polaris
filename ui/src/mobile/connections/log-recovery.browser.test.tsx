@@ -181,7 +181,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
   async function fixture(platform?: 'android' | 'ios'): Promise<Page> {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     await page.goto(origin + '/__mobile-log-recovery' + (platform ? '?' + platform : ''));
     await page.getByRole('tab', { name: 'Logs', exact: true }).click();
     await page.waitForFunction(() => (window as any).__mobileLogRecovery.listeners.length === 1);
@@ -1091,7 +1091,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await keyboardHeight(keyboard);
       await expect.poll(() => readableRows('.mc-row'), { message: 'a complete connection row fits in the visible viewport' }).toBeGreaterThan(0);
       await search.fill('host0.test');
-      await expect.poll(() => page.locator('.mc-row-main').count()).toBe(1);
+      await expect.poll(() => page.locator('.mc-row-main').count(), { timeout: 5000 }).toBe(1);
       if (dockSearch) await keyboardHeight(height);
       const switchTo = async (name: string, query: string) => {
         await page.getByRole('tab', { name, exact: true }).click();

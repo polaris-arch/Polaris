@@ -361,7 +361,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
   });
 
   it('keeps Home sheet Close in the heading and hands nested Back to UIKit', async () => {
-    const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 678, height: 466 } });
     try {
       await page.goto(origin + '/__rule-hits?ios-actions');
       const request = (after = '', label?: string, kind: 'back' = 'back') => page.waitForFunction(({ after, label, kind }) => {

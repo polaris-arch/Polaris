@@ -275,7 +275,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
   it('paints one shared Duo Web Close role across forms, choices, information and Toast, not Cancel or other platforms', async () => {
-    const page = await browser.newPage({ viewport: { width: 626, height: 890 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 626, height: 890 } });
     try {
       await page.goto(origin + '/__sheet-focus');
       const form = page.getByRole('dialog', { name: 'Editing fixture' });
@@ -353,7 +353,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   }, 15_000);
   it.each(['light', 'dark'] as const)('keeps the Duo UIKit Nodes command chooser alive through native suspension (%s)', async (colorScheme) => {
-    const page = await browser.newPage({ viewport: { width: 626, height: 890 }, colorScheme, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 626, height: 890 }, colorScheme, hasTouch: true });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&node-actions&native-node-pickers');
@@ -449,7 +449,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   }, 20_000);
   it.each(['flat portrait', 'compact flat portrait', 'horizontal tabletop'] as const)('offers one UIKit companion for a safe %s pane and waits for native acceptance', async (posture) => {
-    const page = await browser.newPage({ viewport: { width: 626, height: 890 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 626, height: 890 } });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&node-actions');
       await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
@@ -496,7 +496,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   });
 
   it('keeps Android system appearance live after hydration and releases it on unmount', async () => {
-    const page = await browser.newPage({ colorScheme: 'light' });
+    const page = await browser.newPage({ reducedMotion: 'reduce', colorScheme: 'light' });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&theme-hydration');
       await page.locator('.m-nav').waitFor();
@@ -529,7 +529,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('keeps the inline modal Close and draft across resized Duo and stacked confirmation', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&page-action');
@@ -583,7 +583,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it.each(['light', 'dark'] as const)('shows one compact primary action and a detail affordance in %s', async (colorScheme) => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, colorScheme });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&pending-actions');
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, colorScheme);
@@ -622,7 +622,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   });
 
   it('keeps the Android pending details below the backdrop with one local Close', async () => {
-    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 844, height: 390 }, hasTouch: true });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pending-actions&long-pending');
       await page.locator('.m-pending-text').click();
@@ -645,7 +645,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it.each(['revert', 'save', 'save with another sheet'] as const)('restores usable focus after pending %s', async (action) => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pending-actions&two-pending');
@@ -687,7 +687,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   });
 
   it('keeps one in-card Close for pending read-only detail with a Duo guide', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&pending-actions');
@@ -709,7 +709,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it.each([[844, 460], [740, 900], [390, 844]])('uses a separate native Back without replacing Settings at %i×%i', async (width, height) => {
-    const page = await browser.newPage({ viewport: { width, height } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&localized-back');
@@ -755,7 +755,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   });
   it.each([false, true])('uses the appropriate Duo sheet Close and restores independent Back (tabletop: %s)', async tabletop => {
     const width = 626, height = 890;
-    const page = await browser.newPage({ viewport: { width, height } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&localized-back');
@@ -793,7 +793,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   it.each(['flat portrait', 'tabletop', 'side rail'] as const)('assigns one Close to the actual node row card in %s', async mode => {
     const rail = mode === 'side rail';
     const width = rail ? 520 : 626, height = rail ? 626 : 890;
-    const page = await browser.newPage({ viewport: { width, height } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&node-actions&node-row-close');
@@ -822,7 +822,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('keeps localized node controls and modal Close in Web while UIKit owns tabs', async () => {
-    const page = await browser.newPage({ viewport: { width: 740, height: 900 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 740, height: 900 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&node-actions');
@@ -889,7 +889,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('hands over routing actions and opens network profiles from the dedicated tab', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&rule-actions&scene-rows', { waitUntil: 'domcontentloaded' });
@@ -1169,7 +1169,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   }, 20_000);
   it('uses one native resource launcher and restores the original Web buttons outside the native layout', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&rule-actions');
@@ -1264,7 +1264,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   }, 20_000);
   it('keeps log paging owned through page turns and hands it back when the native slot changes', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&connection-actions');
       page.setDefaultTimeout(5_000);
@@ -1355,7 +1355,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   }, 20_000);
   it('hands the existing routes and safe content to one native tab owner and restores Web on loss', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.emulateMedia({ colorScheme: 'light' });
@@ -1483,7 +1483,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   it.each([{ width: 920, height: 412, inset: 24 }, { width: 390, height: 780, inset: 48 }])(
     'keeps the Android dropdown scrollport above a $inset px system navigation strip',
     async ({ width, height, inset }) => {
-      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
       try {
         await page.goto(origin + '/__sheet-focus');
         await page.evaluate(({ inset, width }) => {
@@ -1516,7 +1516,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     },
   );
   it('protects the Android node action menu without adding room above the keyboard', async () => {
-    const page = await browser.newPage({ viewport: { width: 920, height: 320 }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 920, height: 320 }, hasTouch: true });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&node-actions');
       await page.evaluate(() => document.documentElement.style.setProperty('--safe-b', '24px'));
@@ -1539,7 +1539,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   });
   it('measures Android book rule tracks inside an opposite-edge safe inset', async () => {
     const width = 920, height = 680;
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
     page.setDefaultTimeout(4000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&rule-actions');
@@ -1574,7 +1574,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
   it.each([0, 16])('anchors an independent Android picker in the clicked book pane with a %ipx crease', async gap => {
     const width = 1080, height = 792;
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&delayed-backdrop&picker-trigger-pane');
       const trigger = page.getByRole('combobox', { name: 'Theme test choice' });
@@ -1612,7 +1612,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
 
   it('closes the book placement picker and restores the insertion field when its last target disappears', async () => {
     const width=1080,height=792;
-    const page=await browser.newPage({viewport:{width,height},hasTouch:true});
+    const page=await browser.newPage({ reducedMotion: 'reduce', viewport:{width,height},hasTouch:true});
     page.setDefaultTimeout(4200);
     try {
       await page.goto(origin+'/__sheet-focus?native-tabs&android-theme&pane-layout&rule-actions&picker-trigger-pane&rule-placement-target');
@@ -1655,7 +1655,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   },15000);
   it('keeps each DNS grouped picker in its real Android book pane, with no opener fallback', async () => {
     const width = 1080, height = 792, cuts = [454, 756];
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
     page.setDefaultTimeout(3500);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&picker-trigger-pane&dns-picker-book');
@@ -1732,7 +1732,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     const editor = posture === 'book-editor';
     const width = book ? 920 : 620;
     const height = book ? 680 : 360;
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
     try {
       page.setDefaultTimeout(3000);
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout' +
@@ -1797,7 +1797,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     'keeps Android pane content clear of the physical %s rail while a landscape sheet owns focus (%s)',
     async (side, dir) => {
       const width = 844, height = 390, left = 30, right = 46;
-      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
       try {
         await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout');
         const open = page.getByRole('button', { name: 'Open tab-blocking form' });
@@ -1843,7 +1843,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     }, 15_000,
   );
   it('draws one capsule for a phone UIKit leaves alone, at the bottom and on the side', async () => {
-    const page = await browser.newPage({ viewport: { width: 440, height: 956 }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 440, height: 956 }, hasTouch: true });
     page.setDefaultTimeout(4_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&unsupported&node-actions&pane-layout&no-pending');
@@ -1890,7 +1890,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   }, 20_000);
   it('keeps one in-card Close for the full-width Duo pane sheet while UIKit owns tabs', async () => {
     const height = 626;
-    const page = await browser.newPage({ viewport: { width: 520, height } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 520, height } });
     page.setDefaultTimeout(3_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&pane-layout');
@@ -1931,9 +1931,31 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await expect.poll(async () => await read()).toBeUndefined();
     } finally { await page.close(); }
   }, 15_000);
+  it('slides a closed sheet out without keeping its dialog, then removes it', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout');
+      await page.getByRole('button', { name: 'Open tab-blocking form' }).click();
+      const panel = page.locator('.m-form-panel');
+      const moving = () => panel.evaluate(el => el.getAnimations().some(a => a.playState === 'running'));
+      await expect.poll(moving).toBe(false);
+      const rest = (await panel.boundingBox())!;
+      expect(rest.y + rest.height).toBeCloseTo(844, 0);
+      const left = await page.evaluate(async () => {
+        document.querySelector<HTMLElement>('.m-form-x')!.click();
+        await new Promise(resolve => setTimeout(resolve));
+        const old = document.querySelector<HTMLElement>('.m-form-panel')!;
+        return { inert: old.closest('[inert]') !== null, moving: old.getAnimations().length > 0, dialogs: document.querySelectorAll('[role="dialog"]').length };
+      });
+      expect(left).toEqual({ inert: true, moving: true, dialogs: 0 });
+      await expect.poll(() => panel.count()).toBe(0);
+    } finally { await page.close(); }
+  }, 15_000);
+
   it.each(['android', 'ios'] as const)('keeps the %s tabletop editor above the hinge and its chooser, confirmation and details below', async platform => {
     const width = 780, height = 720, topEdge = 410, lowerEdge = 422, iosBottomInset = 12;
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
     page.setDefaultTimeout(5000);
     try {
       const android = platform === 'android';
@@ -2061,7 +2083,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     { width: 390, height: 580, split: true, gap: 81.2 },
     { width: 280, height: 300, split: true, gap: 12 },
   ])('rounds the tall portrait form without changing width or bottom ($width×$height, split: $split)', async ({ width, height, split, gap }) => {
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&tabletop-sheet-test');
       const open = page.getByRole('button', { name: 'Open tab-blocking form' });
@@ -2121,7 +2143,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   }, 15_000);
   it.each([[667, 390, false, 0], [844, 390, false, 0], [620, 360, true, 0], [620, 360, true, 12]] as const)(
     'reveals the Android editor itself on IME resize at %i×%i, split %s, inset %i', async (width, height, split, inset) => {
-      const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
       page.setDefaultTimeout(5000);
       try {
         await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&pane-layout&ime-reveal-test&tabletop-sheet-test');
@@ -2219,7 +2241,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   );
   it('uses the landscape editor cap without moving the UIKit-guided outer pane edges', async () => {
     const width = 678, height = 466;
-    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true });
     page.setDefaultTimeout(5000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&pane-layout');
@@ -2245,7 +2267,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('keeps the dark canvas while a dropdown backdrop is in flight and the viewport rotates', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&delayed-backdrop');
@@ -2294,7 +2316,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   }, 20_000);
 
   it('hands a sheet, its nested confirmation and its commands to the UIKit card on a foldable', async () => {
-    const page = await browser.newPage({ viewport: { width: 860, height: 640 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 860, height: 640 } });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&native-card&page-action');
       await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
@@ -2353,7 +2375,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('extends a landscape sheet only across its own width, above a separate full-window dimmed canvas', async () => {
-    const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 844, height: 390 } });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs');
       await page.getByRole('button', { name: 'Open tab-blocking form' }).waitFor();
@@ -2426,7 +2448,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   }, 20_000);
 
   it('leaves unsupported iOS on Web tabs and releases the native bar on unmount', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs&unsupported');
       const web = page.locator('.m-nav');
@@ -2453,7 +2475,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('keeps Web tabs hidden until UIKit acknowledges release after a transport failure', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(5_000);
     try {
       await page.goto(origin + '/__sheet-focus?native-tabs');
@@ -2489,7 +2511,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('simple selector reveals current row, traps Tab, and close paths restore its trigger', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); await page.goto(origin + '/__sheet-focus');
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } }); await page.goto(origin + '/__sheet-focus');
     const trigger = page.getByRole('combobox', { name: 'Simple choice' });
     for (const close of ['Escape', 'x', 'select', 'back']) {
       await trigger.click(); const panel = page.locator('.m-select-panel');
@@ -2507,7 +2529,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     await page.close();
   }, 30_000);
   it('keeps a pinned first choice visible without covering the next keyboard target', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 480 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 480 } });
     try {
       await page.goto(origin + '/__sheet-focus?pinned-choice');
       const trigger = page.getByRole('combobox', { name: 'Simple choice' });
@@ -2535,7 +2557,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('selected grouped row gets focus after reset, and nested info Escape only closes the top layer', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } }); await page.goto(origin + '/__sheet-focus');
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } }); await page.goto(origin + '/__sheet-focus');
     const trigger = page.getByRole('button', { name: 'Grouped choice', exact: true }); await trigger.click();
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-selected') === 'true');
     const panel = page.locator('.mr-sheet'), info = panel.locator('.m-info-trigger');
@@ -2563,7 +2585,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   }, 30_000);
   it('keeps the footer within the visible viewport, with only the remaining gesture inset above IME', async () => {
     for (const [width, height, fontScale] of [[390, 844, 1], [320, 400, 2], [768, 700, 1]] as const) {
-      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width, height }, deviceScaleFactor: 2 });
       await page.goto(origin + '/__sheet-focus');
       await page.locator('.m-form-foot').waitFor();
       await page.evaluate(({ height, fontScale }) => {
@@ -2604,7 +2626,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   }, 30_000);
 
   it('ActionSheet traps focus, yields Escape to nested details, and restores its trigger', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__sheet-focus');
       const trigger = page.getByRole('button', { name: 'Open actions', exact: true });
@@ -2624,7 +2646,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
     } finally { await page.close(); }
   });
   it('pointer drag uses layout rectangles with unequal heights, edge grabs, scroll and cancellation', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
     try {
       await page.goto(origin + '/__sheet-focus?drag');
       const rows = page.locator('#drag-list > .mr-row');

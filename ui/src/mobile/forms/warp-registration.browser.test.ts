@@ -186,7 +186,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
   for (const surface of ['desktop', 'mobile'] as const) {
     for (const outcome of ['automatic', 'manual', 'refused', 'direct', 'license', 'license-save-refused'] as const) {
       it(`${surface} WARP edit: ${outcome}`, async () => {
-        const page = await browser.newPage({ viewport: { width: surface === 'desktop' ? 1200 : 400, height: 869 }, locale: 'zh-CN' });
+        const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: surface === 'desktop' ? 1200 : 400, height: 869 }, locale: 'zh-CN' });
         try {
           page.setDefaultTimeout(5_000);
           await page.goto(`${origin}/__warp?mode=edit-${outcome}&surface=${surface}`);
@@ -230,7 +230,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
     }
     for (const outcome of ['automatic', 'manual', 'manual-revert', 'refused', 'cancel', 'late-close'] as const) {
       it(`${surface} WARP re-registration waits for deletion: ${outcome}`, async () => {
-        const page = await browser.newPage({ viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
+        const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
         try {
           await page.goto(`${origin}/__warp?mode=remove-${outcome}&surface=${surface}`);
           await page.getByRole('button', { name: '重新注册', exact: true }).click();
@@ -294,7 +294,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
       }, 30_000);
     }
     it(`${surface} WARP registration click is stopped by a saved-only occupied slot`, async () => {
-      const page = await browser.newPage({ viewport: { width: surface === 'desktop' ? 1200 : 400, height: 869 }, locale: 'zh-CN' });
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: surface === 'desktop' ? 1200 : 400, height: 869 }, locale: 'zh-CN' });
       try {
         page.setDefaultTimeout(5_000);
         await page.goto(`${origin}/__warp?mode=slot-occupied&surface=${surface}`);
@@ -309,7 +309,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
 
   for (const mode of ['save-reject', 'refresh-reject', 'readback-missing']) {
     it(`${mode}: one registration, stable id, acknowledged saves only refresh`, async () => {
-      const page = await browser.newPage({ viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
       try {
         await page.goto(`${origin}/__warp?mode=${mode}`);
         const submit = page.locator('.m-form-foot .primary');
@@ -342,7 +342,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
   }
 
   it('locks native and MobileSelect controls while retaining a pending registration', async () => {
-    const page = await browser.newPage({ viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
     try {
       await page.goto(`${origin}/__warp?mode=save-pending`);
       await page.locator('.m-form-group-h').click();
@@ -362,7 +362,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
 
   it('warns before discarding an unconfirmed save, but allows closing after a confirmed save', async () => {
     for (const mode of ['save-reject', 'refresh-reject']) {
-      const page = await browser.newPage({ viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
+      const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 400, height: 869 }, locale: 'zh-CN' });
       try {
         await page.goto(`${origin}/__warp?mode=${mode}`);
         await page.locator('.m-form-foot .primary').click();

@@ -1,6 +1,7 @@
 import { bookEditorLayout } from './book-editor-layout';
 import { createBookFormFlow } from './book-editor-form-flow';
 import { avoidReserved, FORM_TEXT_ENTRY, intersectsReserved, iosRegionsInCss, readIosViewport, type LayoutRect, type ReservedRegion } from './ios-layout';
+import { installSheetMotion } from './sheet-motion';
 import { BOOK_PICKER_EDITOR_OWNER, type SheetTrigger } from './sheet-trigger';
 
 /** Measured vertical hinges are physical. A zero-width crease still informs
@@ -438,18 +439,19 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
     panel.toggleAttribute('data-book-flat-short-sheet', flatShortPlaced);
     const a = scrim.getBoundingClientRect();
     const b = panel.getBoundingClientRect();
+    const restingBottom = b.bottom - (parseFloat(getComputedStyle(panel).translate?.split(' ')[1]) || 0); // while it rises
     const left = a.left + scrim.clientLeft;
     const top = a.top + scrim.clientTop;
     px('--m-sheet-mask-x', x - left);
     px('--m-sheet-mask-y', y - top);
     px('--m-sheet-mask-w', w);
     px('--m-sheet-mask-h', h);
-    const footGap = y + h - b.bottom;
+    const footGap = y + h - restingBottom;
     const safe = parseFloat(getComputedStyle(root).getPropertyValue('--m-overlay-safe-b')) || 0;
     // Do not fill below a centered sheet or bridge an unused fold region.
     const extend = !tabletop && !panePlaced && footGap > 0 && footGap <= Math.max(32, safe + 16);
     px('--m-sheet-foot-x', b.left - left);
-    px('--m-sheet-foot-y', b.bottom - top);
+    px('--m-sheet-foot-y', restingBottom - top);
     px('--m-sheet-foot-w', extend ? b.width : 0);
     px('--m-sheet-foot-h', extend ? footGap : 0);
     if (extend) write('--m-sheet-foot-face', getComputedStyle(panel).backgroundColor);
@@ -457,6 +459,7 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
   }
   const queue = (): void => { if (!frame) frame = requestAnimationFrame(update); };
   update();
+  const leave = installSheetMotion(panel, scrim);
   scrim.addEventListener('click', ignorePhysicalHinge, true);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(queue) : undefined;
   for (const el of [root, panel, scrim, view, webRail()]) if (el) observer?.observe(el);
@@ -491,6 +494,7 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
   const windowEvents = ['resize', 'polaris-fold-layout-change', 'polaris-ios-viewport-change', 'polaris-android-viewport-change'];
   for (const event of windowEvents) window.addEventListener(event, queue);
   return () => {
+    leave();
     disposed = true;
     cancelAnimationFrame(frame);
     observer?.disconnect();
