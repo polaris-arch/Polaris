@@ -418,10 +418,16 @@ fn every_egress_write_passes_the_selector_write_fence() {
         let begin = auto[..at]
             .rfind(BEGIN)
             .expect("变异锁：探测图上的 proxy-selector 写入未接栅栏");
-        assert!(
-            auto[begin..at].lines().count() <= 4,
-            "{call} 与栅栏之间夹了别的语句"
-        );
+        // 等到栅栏后还须复核代次。允许中途提前返回，正常写入必须仍在持锁块内。
+        let mut depth = 0;
+        for ch in auto[begin..at].chars() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => continue,
+            }
+            assert!(depth >= 0, "{call} 前已离开持锁块");
+        }
     }
     for (path, line) in [
         ("runtime/proxy.rs", "probe-selector-"),
