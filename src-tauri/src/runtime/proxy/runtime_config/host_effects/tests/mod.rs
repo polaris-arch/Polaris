@@ -1581,19 +1581,27 @@ fn cold_readonly_adoption_requires_owned_readback_and_failure_never_accepts_star
     let (failed_runtime, _failed_dir) =
         crate::runtime::proxy::tests::test_runtime_on(Platform::Mac);
     failed_runtime.gate.begin();
-    let (failed, _controller, _prepared, empty) =
-        dns_execution_fixture(&failed_runtime, "dns-startup:readonly-failure");
-    empty.lock().unwrap().clear();
+    let (failed, controller, _, values, faults) =
+        dns_execution_fixture_with_faults(&failed_runtime, "dns-startup:readonly-failure");
+    // 服务可以全部暂时离线。空清单本身不能证明已有接管，读取失败仍须拒绝。
+    values.lock().unwrap().clear();
+    assert!(controller.checked_owned_receipt().unwrap().is_none());
+    faults
+        .fail_marker_reads
+        .store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(failed_runtime.begin_runtime_cold_dns(
         failed.generation,
         failed.intent,
         &failed.execution_id
     ));
-    let reason = match _controller.prepare_effect(true) {
+    let reason = match controller.prepare_effect(true) {
         Err(error) => error.to_string(),
-        Ok(_) => panic!("missing service scope was admitted"),
+        Ok(_) => panic!("unreadable DNS marker was admitted"),
     };
-    assert!(!_controller.has_marker());
+    faults
+        .fail_marker_reads
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(!controller.has_marker());
     let failure = TakeoverReceipt {
         operation_id: failed.execution_id.clone(),
         outcome: TakeoverOutcome::FailedUnchanged,
