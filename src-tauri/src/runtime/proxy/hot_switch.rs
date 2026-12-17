@@ -165,7 +165,7 @@ pub(super) struct SwitchSnapshot {
     pub(super) measurement_fingerprints: BTreeMap<String, String>,
     /// **§15**：运行核的测速探测池端口（`probe-in-k`，起核分配）。空 = 池未注入（分配失败/回滚）。
     /// 与 `running` 同生共死（起核就绪时随本快照置、停核清）→「有池端口 ⟺ 运行核有池」；`server_speed_test`
-    /// 据此裁定走「主核 K 槽分波测速」还是回退「仅活跃出口」。`poolPorts[k] ↔ probe-selector-k`（1:1 槽绑定）。
+    /// 据此裁定走「主核 K 槽测速」还是回退「仅活跃出口」。`poolPorts[k] ↔ probe-selector-k`（1:1 槽绑定）。
     pub(super) probe_pool_ports: Vec<u16>,
     /// 运行核的专用出口探针端口（`probe-proxy-in`，固定走 `proxy-selector`）。`None` = 分配失败未注入。
     ///

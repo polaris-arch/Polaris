@@ -5,13 +5,13 @@
 //!
 //! # 两条测速路径（按运行核是否已注入主核探测池分流）
 //!
-//! **① 主核 K 槽探针池分波测速（池就绪 → 「批量比较多节点延迟选优」核心路径）**：起核时
+//! **① 主核 K 槽探针池测速（池就绪 → 「批量比较多节点延迟选优」核心路径）**：起核时
 //! [`ProxyRuntime`] 分配 K 个空闲口注入 `probe_pool_ports`，config-engine
 //! 据此在主核 config 建 K 个 `probe-in-k`（http 入站）+ `probe-selector-k`（成员=全量 nodeTags）+
-//! `probe-in-k→probe-selector-k` 路由 + `dns-probe-exit-k`。测速时把请求的 N 个节点按 K 分波（见纯逻辑
-//! [`plan_waves`]），每波经 gRPC `select_outbound`（[`ProxyRuntime::probe_select_slot`]）把各槽 `probe-selector-k`
-//! 热切到本波节点，再经 `probe-in-k` 端口量 warm-TTFB（同核单会话，结构性消除 WG/WARP 双会话超时）。
-//! 波间串行、波内并发。对齐 上游 `SpeedTestService.testServersViaMainCore`（§15）。
+//! `probe-in-k→probe-selector-k` 路由 + `dns-probe-exit-k`。测速时请求的 N 个节点排成一队，
+//! 每个空槽取下一个节点：经 gRPC `select_outbound`（[`ProxyRuntime::probe_select_slot`]）把它的 `probe-selector-k`
+//! 热切到该节点，再经 `probe-in-k` 端口量 warm-TTFB（同核单会话，结构性消除 WG/WARP 双会话超时）。
+//! 槽间并发、同槽串行，测完一个就补一个，编排见 [`drive_pool_slots_inner`]。
 //!
 //! **② 回退：仅当前活跃出口（池未注入时）**：探测池端口分配失败（极少见）→ `probe_pool_ports` 空 → 主核无池。
 //! 此时只能经本机混合端口（`mixed-in`，CONNECT 隧道见 [`measure_via_local_proxy`]）测【当前选中出站】
@@ -53,7 +53,7 @@
 //! 回退腿与出口伴测也从运行核快照取节点及连接身份，不依赖探针池端口。已编辑未应用的参数
 //! 不能替旧核的测量盖章；账本仍按实际测量身份判断结果是否适用于当前配置。
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -67,6 +67,7 @@ use std::time::Duration;
 /// 换成 tokio 的 Instant 后 `measured_value_is_the_second_get_alone` 才真的有牙。
 use tokio::time::Instant;
 
+use futures::stream::{FuturesUnordered, StreamExt};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Notify;
@@ -229,7 +230,7 @@ pub(crate) enum FailKind {
     /// 被拒：热切 RPC 没成功，或预热后的连接不可复用。
     Rejected,
     /// 本机侧：连不上本机的探针入站口（被拒 / 句柄或临时端口耗尽）。不是节点的负面证据。
-    /// 只在分波编排里被识别；对外仍报 `transport`，事件的取值集合不变。
+    /// 只在探测池编排里被识别；对外仍报 `transport`，事件的取值集合不变。
     Local,
     /// The Core could not start the dial within its native engine budget.
     BudgetBusy,
@@ -1921,19 +1922,8 @@ fn all_server_ids(config: &Value) -> Vec<String> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  §15 主核探测池分波编排（纯逻辑，可单测；真测量走真核=真机门，本层不碰宿主网络）。
+//  §15 主核探测池取材（纯逻辑，可单测；真测量走真核=真机门，本层不碰宿主网络）。
 // ══════════════════════════════════════════════════════════════════════════════
-
-/// 探测池单槽指派：第 `slot` 槽（`probe-selector-{slot}` / `probe-in-{slot}` / `pool_ports[slot]`，三者 1:1）测哪个节点。
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SlotAssignment {
-    /// 槽序 k（0..K）：既是 `probe-selector-k` 的序，也是 `pool_ports[slot]` 的下标（1:1 绑定）。
-    slot: usize,
-    /// 被测节点 id（结果回填键 + `event:speedTestResult` 的 serverId + 进度计数）。
-    node_id: String,
-    /// 被测节点在运行核的出站 tag（`select_outbound` 的 member_tag = `probe-selector-k` 成员）。
-    tag: String,
-}
 
 /// 波前预筛分区结果（[`partition_pool`] 产出）。四个列表**互斥且各自保序**（前端徽标/进度按请求序流式回填）。
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -2241,30 +2231,6 @@ fn zero_testable_envelope(
         "请求的 0 个节点均未纳入运行核测速池（刷新订阅或重启核后纳入）".to_string(),
         CODE_NONE_IN_POOL,
     )
-}
-
-/// 在池节点按 K 槽分波（纯逻辑，对齐 上游 `testServersViaMainCore` 的 `for base += K`）。
-///
-/// N 个在池节点 → ⌈N/K⌉ 波，每波至多 K 个 `(slot, node, tag)`；槽 `slot` = **波内位次**（跨波复用同一批槽，
-/// 波间串行 → 同槽先测完再重指，`probe-selector-k` 的 `interrupt_exist_connections` 断残留防跨节点串味）。
-/// `K==0`（探测池关闭的回滚锚点）→ 空 vec（调用方走回退活跃出口）。
-fn plan_waves(pool_testable: &[(String, String)], k: usize) -> Vec<Vec<SlotAssignment>> {
-    if k == 0 {
-        return Vec::new();
-    }
-    pool_testable
-        .chunks(k)
-        .map(|wave| {
-            wave.iter()
-                .enumerate()
-                .map(|(slot, (id, tag))| SlotAssignment {
-                    slot,
-                    node_id: id.clone(),
-                    tag: tag.clone(),
-                })
-                .collect()
-        })
-        .collect()
 }
 
 /// 结构化错误码（**临时核路径**）：请求节点没有一个能进临时核（全 tailscale / 全构造失败）→ 零可测。
@@ -2990,8 +2956,8 @@ pub async fn server_speed_test(
     let all = all_server_ids(&config);
     let tailscale_ids = tailscale_server_ids(&config);
 
-    // §15 主核探测池分波测速（池就绪 → 「批量比较多节点延迟选优」核心路径）：把请求的 N 个节点按 K 分波，
-    // 逐波经 gRPC select_outbound 热切各槽到本波节点、经 probe-in-k 端口量 warm-TTFB。详见模块文档路径①。
+    // §15 主核探测池测速（池就绪 → 「批量比较多节点延迟选优」核心路径）：K 个槽各自热切到一个节点、
+    // 经 probe-in-k 端口量 warm-TTFB，测完一个补一个。详见模块文档路径①。
     let generation = ticket
         .as_ref()
         .map_or_else(|| proxy.core_generation(), ReadyMainTicket::generation);
@@ -3318,7 +3284,7 @@ pub async fn server_speed_test(
 ///
 /// # 为什么这条腿也必须守让位
 ///
-/// 池路径的让位三检查点（[`drive_pool_waves_inner`]）此前**没有对应物在回退腿上**：`probe_pool_ports` 为空的
+/// 池路径的让位三检查点（[`drive_pool_slots_inner`]）此前**没有对应物在回退腿上**：`probe_pool_ports` 为空的
 /// 回退腿既无 gen0 捕获、`measure_via_local_proxy` 前后也无检查，`outcome` 硬编码 `"completed"`。后果是
 /// 测量中途核重启/崩溃会把一个 `-1`（或经**新**出口测得的值）记在**旧** `selectedServerId` 上 —— 正是
 /// 模块文档「绝不伪造数值」承诺要消灭的那类伪造，只是发生在更少见的路径上（端口分配失败才走回退）。
@@ -3326,7 +3292,7 @@ pub async fn server_speed_test(
 /// # 语义与池路径逐字一致
 ///
 /// 被取代 → 该节点**缺席**（不写 `results`、不推 `result`/`progress` 事件）+ `outcome="interrupted"`，
-/// 而不是记 `-1`。「超代未测」与「真实超时」不可混淆，这是诚实性根基（同 [`drive_pool_waves_inner`] 的让位③）。
+/// 而不是记 `-1`。「超代未测」与「真实超时」不可混淆，这是诚实性根基（同 [`drive_pool_slots_inner`] 的让位③）。
 /// 未被取代 → 照常记账：`total` 恒 1（本腿真可测数就是 1，把 `notInPool` 算进 total 等于谎报测过）。
 ///
 /// # 终态事件的唯一出口就在本函数
@@ -3480,20 +3446,19 @@ impl SystemProbe<'_> {
     }
 }
 
-/// **§15 主核探测池分波测速**（`server_speed_test` 池就绪腿；对齐 上游 `SpeedTestService.testServersViaMainCore`）。
+/// **§15 主核探测池测速**（`server_speed_test` 池就绪腿；对齐 上游 `SpeedTestService.testServersViaMainCore`）。
 ///
-/// 编排：请求集经 [`partition_pool`] 波前预筛分「可测 / notInPool / tsNotReady」→ 可测节点经 [`plan_waves`]
-/// 按 K 分波 → 逐波：①各槽 [`ProxyRuntime::probe_select_slot`] 热切 `probe-selector-k` → 本波节点；②波内
-/// **并发**经 `probe-in-k` 端口量 warm-TTFB（K 槽各测各出口不串味）；③逐节点推 `event:speedTestResult` /
-/// `event:speedTestProgress` + 收集；④归还本波的槽。波间串行（同槽跨波复用，selector
-/// `interrupt_exist_connections` 断残留防串味）。
+/// 编排：请求集经 [`partition_pool`] 起测前预筛分「可测 / notInPool / tsNotReady」→ 可测节点排成一队，K 个槽
+/// 各取一个：①[`ProxyRuntime::probe_select_slot`] 热切 `probe-selector-k`；②经 `probe-in-k` 端口量
+/// warm-TTFB（K 槽各测各出口不串味）；③推 `event:speedTestResult` / `event:speedTestProgress` + 收集；
+/// ④归还槽，随即取下一个节点（同槽复用，selector `interrupt_exist_connections` 断残留防串味）。
 ///
 /// **诚实性**：两条波前缺席列表如实回报（不 select / 不 measure / 不 report、绝不伪造）；热切失败/超时的槽记
 /// -1（真实不可测，非缺席）；`total` = 波前预筛**后**的可测数（把缺席节点算进 total 等于谎报测过）。零可测 →
 /// 纯手动请求走失败信封（[`zero_testable_envelope`] 分流 code）；混合请求保留原生结果和手动缺席列表。
 ///
-/// **禁本机碰宿主网络**：真延迟走真核真出站 = 真机门；本函数的分波/分区/热切编排纯逻辑已由
-/// [`plan_waves`]/[`partition_pool`] 单测，真数值只在真机验。
+/// **禁本机碰宿主网络**：真延迟走真核真出站 = 真机门；分区与槽编排已由
+/// [`partition_pool`]/[`drive_pool_slots`] 单测，真数值只在真机验。
 #[allow(clippy::too_many_arguments)]
 async fn run_pool_speed_test(
     app: &AppHandle,
@@ -3583,13 +3548,9 @@ async fn run_pool_speed_test(
 
     // 零可测已在上面早退：到这里才建读回流。
     let readback = &open_readback();
-    let total = pool_testable.len();
-    let waves = plan_waves(
-        &pool_testable,
-        wave_width(concurrency, targets.pool_ports.len(), total),
-    );
+    let width = pool_width(concurrency, targets.pool_ports.len(), pool_testable.len());
 
-    // §15.11 让位（超代）基准：本轮归属的核世代。三检查点均以它比对（见 [`drive_pool_waves`]）。
+    // §15.11 让位（超代）基准：本轮归属的核世代。三检查点均以它比对（见 [`drive_pool_slots`]）。
     let gen0 = ticket.map_or_else(|| proxy.core_generation(), ReadyMainTicket::generation);
     let scope = match (&observed, prefilter.pool_graph) {
         (Some(pool), _) => capture_observed_pool_graph(pool).await,
@@ -3644,13 +3605,13 @@ async fn run_pool_speed_test(
     ])
     .with_readback(readback);
 
-    let mut trace = WaveTrace {
+    let mut trace = PoolTrace {
         graph_required: true,
-        ..WaveTrace::default()
+        ..PoolTrace::default()
     };
-    let (results, reason) = drive_pool_waves_traced(
-        &waves,
-        total,
+    let (results, reason) = drive_pool_slots_traced(
+        &pool_testable,
+        width,
         &superseded,
         cancel,
         &|| proxy.network_epoch(),
@@ -3729,7 +3690,7 @@ pub(crate) enum RuntimeProbeBatch {
 
 /// 经当前运行核的 K 槽 probe pool 对一组 `(serverId, outboundTag)` 做真实协议链探测。
 ///
-/// 候选资格（已入核、未脏、TS 已就绪）由 `ProxyRuntime` 在调用前裁定；本函数只复用现有分波、
+/// 候选资格（已入核、未脏、TS 已就绪）由 `ProxyRuntime` 在调用前裁定；本函数只复用现有槽编排、
 /// `SelectOutbound`、CONNECT+warm-TTFB 与 generation guard。它不发用户测速事件，避免后台健康治理
 /// 污染节点页的进度条和延迟缓存。
 pub(crate) async fn probe_runtime_candidates(
@@ -3746,16 +3707,13 @@ pub(crate) async fn probe_runtime_candidates(
     let Some(guard) = SpeedTestGuard::acquire(SpeedTestOrigin::Failover).await else {
         return RuntimeProbeBatch::Busy;
     };
-    // 本腿的调用方不带配置，波宽取自动值；与手动、周期两腿一样不超过池端口数。
-    let waves = plan_waves(
-        candidates,
-        wave_width(
-            auto_concurrency(Platform::current()),
-            targets.pool_ports.len(),
-            candidates.len(),
-        ),
+    // 本腿的调用方不带配置，并发取自动值；与手动、周期两腿一样不超过池端口数。
+    let width = pool_width(
+        auto_concurrency(Platform::current()),
+        targets.pool_ports.len(),
+        candidates.len(),
     );
-    if waves.is_empty() {
+    if width == 0 {
         return RuntimeProbeBatch::Completed(BTreeMap::new());
     }
     let gen0 = proxy.core_generation();
@@ -3800,7 +3758,7 @@ pub(crate) async fn probe_runtime_candidates(
     let mut sink = events.sink(|_, _| {});
     drive_runtime_probe(
         candidates,
-        &waves,
+        width,
         &superseded,
         guard.cancel(),
         |slot, tag: String| async move {
@@ -3821,11 +3779,11 @@ pub(crate) async fn probe_runtime_candidates(
     .await
 }
 
-/// 故障切换腿的编排核（热切、测量、事件出口全部注入）：跑一轮分波，把结果折成逐候选的结局。
+/// 故障切换腿的编排核（热切、测量、事件出口全部注入）：跑一轮探测，把结果折成逐候选的结局。
 #[allow(clippy::too_many_arguments)]
 async fn drive_runtime_probe<Sel, SelFut, Meas, MeasFut>(
     candidates: &[(String, String)],
-    waves: &[Vec<SlotAssignment>],
+    width: usize,
     superseded: &(dyn Fn() -> bool + Sync),
     cancel: &SpeedTestCancel,
     select_slot: Sel,
@@ -3842,13 +3800,13 @@ where
     MeasFut: Future<Output = Probed> + Send + 'static,
 {
     let graph_required = source.is_some();
-    let mut trace = WaveTrace {
+    let mut trace = PoolTrace {
         graph_required,
-        ..WaveTrace::default()
+        ..PoolTrace::default()
     };
-    let (raw, reason) = drive_pool_waves_traced(
-        waves,
-        candidates.len(),
+    let (raw, reason) = drive_pool_slots_traced(
+        candidates,
+        width,
         superseded,
         cancel,
         // 本腿不按网络代次作废单个节点：代次恒报未知，行为与引入代次之前相同。
@@ -3875,7 +3833,7 @@ where
     RuntimeProbeBatch::Completed(probes)
 }
 
-/// 把一轮分波的结果折成逐候选的结局。确认错载的候选记为「没测」；本机探针口连接失败、
+/// 把一轮探测的结果折成逐候选的结局。确认错载的候选记为「没测」；本机探针口连接失败、
 /// 测量任务异常等缺席沿用原来的失败判定。预算延期由调用方另行裁定。
 pub(crate) fn candidate_probes(
     candidates: &[(String, String)],
@@ -3896,7 +3854,7 @@ pub(crate) fn candidate_probes(
         .collect()
 }
 
-/// 「测速并发」取自动时的值：桌面 32，手机 16。全部改回 16 即回到改动前的波宽。
+/// 「测速并发」取自动时的值：桌面 32，手机 16。全部改回 16 即回到改动前的并发。
 const fn auto_concurrency(platform: Platform) -> usize {
     match platform {
         Platform::Mac | Platform::Win | Platform::Linux => 32,
@@ -3917,9 +3875,9 @@ pub(crate) fn configured_concurrency(config: &Value, platform: Platform) -> usiz
         .unwrap_or(auto_concurrency(platform))
 }
 
-/// 本轮的波宽：实际并发不超过池端口数（槽位上限在起核时定），也不必超过本轮可测节点数。
-/// 分波只用前 `波宽` 个槽。
-pub(crate) const fn wave_width(concurrency: usize, pool_ports: usize, testable: usize) -> usize {
+/// 本轮的并发：不超过池端口数（槽位上限在起核时定），也不必超过本轮可测节点数。
+/// 只用前这么多个槽。
+pub(crate) const fn pool_width(concurrency: usize, pool_ports: usize, testable: usize) -> usize {
     let width = if concurrency < pool_ports {
         concurrency
     } else {
@@ -3990,14 +3948,14 @@ pub(crate) struct RoundReport {
     pub(crate) interrupted: Option<InterruptReason>,
     /// 是否检出了设备冻结（相邻两条结果的墙钟间隔超过阈值）。
     pub(crate) frozen: bool,
-    /// 本轮开始时的波宽，以及本轮内是否因本机侧报错减半过。
+    /// 本轮开始时的并发，以及本轮内是否因本机侧报错减半过。
     pub(crate) width: usize,
     pub(crate) halved: bool,
 }
 
 /// 周期一轮在准入时定下、整轮固定的取材。
 pub(crate) struct ScheduledRoundInput<'a> {
-    /// 有序目标（排序由调度器定；分波按这个顺序切块）。
+    /// 有序目标（排序由调度器定；各槽按这个顺序取节点）。
     pub(crate) targets: &'a [String],
     pub(crate) scope: String,
     pub(crate) url: &'a str,
@@ -4031,7 +3989,7 @@ pub(crate) struct ScheduledRoundDeps<'a> {
 
 /// **周期一轮的编排核**（热切 / 测量 / 事件出口全部注入，不碰宿主网络）。
 ///
-/// 与手动、故障切换共用同一套准入、分波、让位与发布口，不设旁路：
+/// 与手动、故障切换共用同一套准入、槽编排、让位与发布口，不设旁路：
 /// - 以周期来源抢闸，抢不到即返回「忙」，不测任何节点；
 /// - 波前预筛与手动测速同一个函数，跳过的节点登记进账本；
 /// - 事件只经 [`RunEvents`] 盖章后发出，所以外面只看得到逐节点结果，顶层没有 `runId`；
@@ -4074,7 +4032,7 @@ where
     .collect();
     deps.ledger.set_skipped(input.targets, &skipped);
 
-    let width = wave_width(
+    let width = pool_width(
         input.concurrency,
         input.pool_ports.len(),
         partition.testable.len(),
@@ -4086,7 +4044,6 @@ where
         width,
         ..RoundReport::default()
     };
-    let waves = plan_waves(&partition.testable, width);
     let Some(run_id) = next_speed_test_run_id(deps.sequence) else {
         return ScheduledRound::Ran(report);
     };
@@ -4122,7 +4079,7 @@ where
         network_epoch(),
     );
     // A valid admitted zero-testable round records omissions, never opens readback.
-    if waves.is_empty() {
+    if width == 0 {
         return ScheduledRound::Ran(report);
     }
     let graph_required = deps.pool_runtime.is_some();
@@ -4155,9 +4112,9 @@ where
         .with_readback(&readback)
         .with_pool_graph(graph.clone());
 
-    let mut trace = WaveTrace {
+    let mut trace = PoolTrace {
         graph_required,
-        ..WaveTrace::default()
+        ..PoolTrace::default()
     };
     let mut admitted: BTreeMap<String, bool> = BTreeMap::new();
     let mut frozen = false;
@@ -4199,9 +4156,9 @@ where
                 out(event, payload);
             }
         });
-        drive_pool_waves_traced(
-            &waves,
-            partition.testable.len(),
+        drive_pool_slots_traced(
+            &partition.testable,
+            width,
             &|| {
                 if graph_unavailable() {
                     lost_graph.store(true, Ordering::Relaxed);
@@ -4415,37 +4372,30 @@ const fn is_superseded(gen_now: u64, gen0: u64, running: bool) -> bool {
     gen_now != gen0 || !running
 }
 
-/// **§15.11 分波编排核**（热切 / 测量 / 事件发射三个 I/O 面**全部注入** ⇒ 无 `AppHandle`、不碰宿主网络、可单测）。
+/// **§15.11 探测池编排核**（热切 / 测量 / 事件发射三个 I/O 面**全部注入** ⇒ 无 `AppHandle`、不碰宿主网络、可单测）。
 ///
-/// 让位三检查点逐条对齐 上游 `SpeedTestService.ts:711/734/751`，各自守不同的窗口：
-///  1. **波首**（`:711`）：核已跃迁 → 停发新波，已测部分照常返回，未测节点缺席；
-///  2. **热切后**（`:734`）：热切期间跃迁 ⇒ 本波 `select_outbound` 的失败是**超代所致**而非节点真不可测 ——
+/// 各槽独立推进，测完（含读回与归还）就取队首的下一个节点，不等别的槽。一个不通的节点只占住它自己那个槽。
+///
+/// 让位三检查点（对应 上游 `SpeedTestService.ts:711/734/751`），各自守不同的窗口：
+///  1. **取新节点前**：核已跃迁 → 不再取新节点，已测部分照常返回，未测节点缺席；
+///  2. **热切后**：热切期间跃迁 ⇒ 这次 `select_outbound` 的失败是**超代所致**而非节点真不可测 ——
 ///     不加这道，超代的热切失败会被下面记成 `-1`（伪造「真实超时」）；
-///  3. **测量后**（`:751`）：测量在飞期间跃迁 ⇒ 在飞值量的是新核/已死核的出站，丢弃而非记账。
+///  3. **测量后**：测量在飞期间跃迁 ⇒ 在飞值量的是新核/已死核的出站，丢弃而非记账。
 ///
 /// **未测节点一律缺席，绝不写假 -1** —— 这是「超代未测」与「真实超时」不可混淆的诚实性根基。
-/// 返回 `(结果 map, outcome)`；任一检查点命中即 `interrupted`。
-///
-/// # 回填粒度：**逐节点**（对齐 上游，非按波）
-///
-/// 结果与进度在**每个节点自己测完那一刻**就落账 + 推事件（上游 `SpeedTestService.ts:773` 的 `report()`
-/// 就写在 `wave.map` 的每个 worker 体内）。按波统一回填的话，首个延迟数字最晚要等**整波最慢的那个**
-/// —— 一波里只要有一个死节点，屏幕就先空 8s，此后每波一跳。总耗时不变，主观耗时天差地别。
-///
-/// **代价（如实登记）**：让位③随之从「整波级」降为「逐节点级」—— 已经回填的节点不可能再撤回，故跃迁
-/// 时丢弃的只是**尚未回来**的那些在飞值，而不是整波。这**正是 上游的语义**（`:751` 的超代检查也在
-/// worker 体内、`report()` 之前），且诚实性根基不动：跃迁后回来的值一律丢弃、绝不写假 -1。
+/// 返回 `(结果 map, outcome)`；任一检查点命中即 `interrupted`。已经回填的节点是跃迁前量到的真值，
+/// 不撤回；丢弃的只是尚未回来的在飞值。
 ///
 /// # 终态事件的唯一出口
 ///
-/// 薄壳 [`drive_pool_waves_traced`] 在归还本波的槽后收成一个出口再发 [`EVENT_SPEED_TEST_DONE`] ⇒ 「中断了却没发
+/// 薄壳 [`drive_pool_slots_traced`] 在归还全部槽后收成一个出口再发 [`EVENT_SPEED_TEST_DONE`] ⇒ 「中断了却没发
 /// 终态」在结构上写不出来。载荷含未测集合（续测输入），判据见 [`emit_speed_test_done`]。
 /// 本函数是它面向手动与故障切换两条腿的入口：中断成因折成 `outcome` 字符串。
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
-async fn drive_pool_waves<Sel, SelFut, Meas, MeasFut>(
-    waves: &[Vec<SlotAssignment>],
-    total: usize,
+async fn drive_pool_slots<Sel, SelFut, Meas, MeasFut>(
+    nodes: &[(String, String)],
+    width: usize,
     superseded: &(dyn Fn() -> bool + Sync),
     cancel: &SpeedTestCancel,
     network_epoch: &(dyn Fn() -> Option<u64> + Sync),
@@ -4461,10 +4411,10 @@ where
     Meas: Fn(usize, u16, ConnectProbe) -> MeasFut,
     MeasFut: Future<Output = Probed> + Send + 'static,
 {
-    let mut trace = WaveTrace::default();
-    let (results, reason) = drive_pool_waves_traced(
-        waves,
-        total,
+    let mut trace = PoolTrace::default();
+    let (results, reason) = drive_pool_slots_traced(
+        nodes,
+        width,
         superseded,
         cancel,
         network_epoch,
@@ -4480,11 +4430,11 @@ where
     (results, trace.outcome(reason))
 }
 
-/// 一轮分波里发生过、但不进结果的事。
+/// 一轮探测里发生过、但不进结果的事。
 #[derive(Debug, Default)]
-pub(crate) struct WaveTrace {
+pub(crate) struct PoolTrace {
     graph_required: bool,
-    /// 本轮内波宽是否因本机侧报错减半过。
+    /// 本轮内并发是否因本机侧报错减半过。
     pub(crate) halved: bool,
     /// 因读回不符被「强制」档跳过的节点。它们缺席的原因是「量到的不是它」，与其余缺席
     /// （本机侧故障、测量任务异常、跨网络变化）不同。
@@ -4492,7 +4442,7 @@ pub(crate) struct WaveTrace {
     budget_deferred: BTreeSet<String>,
 }
 
-impl WaveTrace {
+impl PoolTrace {
     fn outcome(&self, reason: Option<InterruptReason>) -> &'static str {
         if self.budget_deferred.is_empty() {
             outcome_of(reason)
@@ -4502,12 +4452,12 @@ impl WaveTrace {
     }
 }
 
-/// `drive_pool_waves` 的本体：多带一个 [`WaveTrace`]，并把中断成因原样交回（而不是折成
+/// `drive_pool_slots` 的本体：多带一个 [`PoolTrace`]，并把中断成因原样交回（而不是折成
 /// `outcome` 字符串）。终态事件仍在这里单点发出。
 #[allow(clippy::too_many_arguments)]
-async fn drive_pool_waves_traced<Sel, SelFut, Meas, MeasFut>(
-    waves: &[Vec<SlotAssignment>],
-    total: usize,
+async fn drive_pool_slots_traced<Sel, SelFut, Meas, MeasFut>(
+    nodes: &[(String, String)],
+    width: usize,
     superseded: &(dyn Fn() -> bool + Sync),
     cancel: &SpeedTestCancel,
     network_epoch: &(dyn Fn() -> Option<u64> + Sync),
@@ -4515,7 +4465,7 @@ async fn drive_pool_waves_traced<Sel, SelFut, Meas, MeasFut>(
     measure: Meas,
     emit: &mut dyn MeasurementEvents,
     pool_ports: &[u16],
-    trace: &mut WaveTrace,
+    trace: &mut PoolTrace,
     readback: &Readback,
     source: Option<(&CapturedPoolGraph, &str, bool)>,
 ) -> (RoundResults, Option<InterruptReason>)
@@ -4525,20 +4475,19 @@ where
     Meas: Fn(usize, u16, ConnectProbe) -> MeasFut,
     MeasFut: Future<Output = Probed> + Send + 'static,
 {
-    // 本腿「已裁定要测」的集合 = 分波后的全部槽位节点（`plan_waves` 就是按可测集分的波，
-    // 故这里恒等于波前预筛后的 `pool_testable`，无第二真值源）。
-    let intended: Vec<String> = waves.iter().flatten().map(|a| a.node_id.clone()).collect();
+    // 本腿「已裁定要测」的集合就是传入的全部节点（起测前预筛后的可测集，无第二真值源）。
+    let intended: Vec<String> = nodes.iter().map(|(id, _)| id.clone()).collect();
     let access = match source {
         Some((scope, url, background)) => Some(PoolProbeAccess::new(scope, url, background).await),
         None => None,
     };
-    let (results, reason) = drive_pool_waves_inner(
-        waves,
-        total,
+    let (results, reason) = drive_pool_slots_inner(
+        nodes,
+        width,
         superseded,
         cancel,
         network_epoch,
-        &select_slot,
+        select_slot,
         measure,
         emit,
         pool_ports,
@@ -4556,18 +4505,27 @@ where
 }
 
 /// 连不上本机探针口时是否把它当作本机侧故障处理：该节点本轮不记失败、排回队尾重测一次，
-/// 其后各波的宽度减半（不低于 [`MIN_WAVE_WIDTH`]，本轮内只降不升）。
+/// 其后的并发减半（不低于 [`MIN_POOL_WIDTH`]，本轮内只降不升）。
 ///
-/// `false`：沿用旧行为，按传输错记账、波宽不变。回退 = 改这个常量后重新出包；两种取值各有单测。
+/// `false`：沿用旧行为，按传输错记账、并发不变。回退 = 改这个常量后重新出包；两种取值各有单测。
 const LOCAL_SIDE_HALVING: bool = true;
 
-/// 波宽减半的下限。
-const MIN_WAVE_WIDTH: usize = 4;
+/// 并发减半的下限。
+const MIN_POOL_WIDTH: usize = 4;
+
+/// 占着一个槽的节点。
+struct SlotRun {
+    slot: usize,
+    node_id: String,
+    tag: String,
+    /// 起测那一刻的网络代次。
+    epoch: Option<u64>,
+}
 
 #[allow(clippy::too_many_arguments)]
-async fn drive_pool_waves_inner<Sel, SelFut, Meas, MeasFut>(
-    waves: &[Vec<SlotAssignment>],
-    total: usize,
+async fn drive_pool_slots_inner<Sel, SelFut, Meas, MeasFut>(
+    nodes: &[(String, String)],
+    mut width: usize,
     superseded: &(dyn Fn() -> bool + Sync),
     cancel: &SpeedTestCancel,
     network_epoch: &(dyn Fn() -> Option<u64> + Sync),
@@ -4576,7 +4534,7 @@ async fn drive_pool_waves_inner<Sel, SelFut, Meas, MeasFut>(
     emit: &mut dyn MeasurementEvents,
     pool_ports: &[u16],
     local_side_halving: bool,
-    trace: &mut WaveTrace,
+    trace: &mut PoolTrace,
     readback: &Readback,
     access: Option<&PoolProbeAccess<'_>>,
 ) -> (RoundResults, Option<InterruptReason>)
@@ -4586,216 +4544,263 @@ where
     Meas: Fn(usize, u16, ConnectProbe) -> MeasFut,
     MeasFut: Future<Output = Probed> + Send + 'static,
 {
+    let total = nodes.len();
     let mut results = RoundResults::new();
     let mut tested = 0usize;
     let mut ok = 0usize;
-
-    // 传入的分波是起始计划：每波开头按**当前**波宽从剩余目标里取，槽 = 波内位次。波宽不变时
-    // 取出来的就是传入的那几波；本机侧报错后波宽减半，剩余目标按新宽度重切。
-    let mut width = waves.iter().map(Vec::len).max().unwrap_or(0);
-    let mut queue: VecDeque<(String, String)> = waves
-        .iter()
-        .flatten()
-        .map(|a| (a.node_id.clone(), a.tag.clone()))
-        .collect();
+    let mut queue: VecDeque<(String, String)> = nodes.iter().cloned().collect();
     // A probe can rejoin the queue once after a local refusal.
     let mut requeued: BTreeSet<String> = BTreeSet::new();
 
-    while !queue.is_empty() {
-        let wave: Vec<SlotAssignment> = queue
-            .drain(..width.min(queue.len()))
-            .enumerate()
-            .map(|(slot, (node_id, tag))| SlotAssignment { slot, node_id, tag })
-            .collect();
-        let mut local_side_error = false;
-        let mut budget_busy = false;
-        // ── 让位①（波首）：核跃迁/崩溃/已取消 → 停发新波 ──
-        if let Some(reason) = interrupted(cancel, superseded) {
-            return (results, Some(reason));
+    // 一个节点依次经过：热切（selecting）→ 测量与读回（measuring）→ 归还槽（releasing）。
+    // 走完才把槽放回 free，所以同一个槽在上一个节点彻底结束之前不会被切到下一个。
+    let mut free: BTreeSet<usize> = (0..width).collect();
+    let mut selecting = FuturesUnordered::new();
+    let mut set = tokio::task::JoinSet::new();
+    let mut measuring: HashMap<tokio::task::Id, SlotRun> = HashMap::new();
+    let mut releasing = FuturesUnordered::new();
+    // 尝试过旧式热切、还没开始归还的槽。
+    let mut held: BTreeSet<usize> = BTreeSet::new();
+    let graph_required = trace.graph_required;
+    let select_slot = &select_slot;
+    let release = |slot: usize| async move {
+        select_slot(slot, DIRECT_TAG.to_owned()).await;
+        slot
+    };
+    let mut reason = None;
+    // 本机侧报错后先不取新节点，等在飞的全部走完、并发减半了再继续。否则一个立刻报错的槽会立刻
+    // 空出来，把整队节点一个接一个吃掉。
+    let mut local_side_error = false;
+    let mut budget_busy = false;
+
+    'round: loop {
+        if selecting.is_empty() && measuring.is_empty() && releasing.is_empty() {
+            if budget_busy {
+                let narrowed = (width / 2).max(1);
+                trace.halved |= narrowed < width;
+                width = narrowed;
+            } else if local_side_error {
+                let narrowed = (width / 2).max(MIN_POOL_WIDTH).min(width);
+                log::warn!(
+                    "测速：连接本机探针口失败，并发由 {width} 减到 {narrowed}（本轮内不再回升，受影响节点不记失败）"
+                );
+                trace.halved |= narrowed < width;
+                width = narrowed;
+            }
+            budget_busy = false;
+            local_side_error = false;
+            if queue.is_empty() {
+                break;
+            }
+        }
+        while !budget_busy
+            && !local_side_error
+            && !queue.is_empty()
+            && selecting.len() + measuring.len() + releasing.len() < width
+        {
+            // ── 让位①（每次取新节点前）：核跃迁/崩溃/已取消 → 不再取新节点 ──
+            reason = interrupted(cancel, superseded);
+            if reason.is_some() {
+                break 'round;
+            }
+            // 占用数小于 width 时，序号最小的空槽必在前 width 个之内。
+            let (Some((node_id, tag)), Some(slot)) = (queue.pop_front(), free.pop_first()) else {
+                break;
+            };
+            let run = SlotRun {
+                slot,
+                node_id,
+                tag,
+                epoch: None,
+            };
+            // 热切 probe-selector-k → 本节点（gRPC select_outbound，live 生效）。
+            // Ticket-backed CONNECTs never mutate the selector. Only a legacy write can require release,
+            // including a legacy write whose reply was lost.
+            selecting.push(async move {
+                let preparation = match access {
+                    Some(access) => access.prepare(run.slot, &run.tag).await,
+                    None if !graph_required => {
+                        SlotPreparation::Legacy(ConnectProbe::pool(&run.tag, false))
+                    }
+                    None => SlotPreparation::Unavailable,
+                };
+                let (probe, legacy_attempted) = preparation
+                    .activate(
+                        || access.is_none() || interrupted(cancel, superseded).is_none(),
+                        async { select_slot(run.slot, run.tag.clone()).await },
+                    )
+                    .await;
+                (run, probe, legacy_attempted)
+            });
         }
 
-        // 1. 波内各槽热切 probe-selector-k → 本波节点（gRPC select_outbound，live 生效）。逐槽记成败：
-        // Ticket-backed CONNECTs never mutate the selector. Only a legacy write can require release,
-        // including a legacy write whose reply was lost.
-        let mut selected = futures::future::join_all(wave.iter().map(|a| async {
-            let preparation = match access {
-                Some(access) => access.prepare(a.slot, &a.tag).await,
-                None if !trace.graph_required => {
-                    SlotPreparation::Legacy(ConnectProbe::pool(&a.tag, false))
+        // 取消排在最前：即使所有测量都在等 socket，也会立即开始收回任务。
+        let joined = tokio::select! {
+            biased;
+            cancelled = cancel.cancelled() => {
+                reason = Some(cancelled);
+                break;
+            }
+            Some(slot) = releasing.next() => {
+                free.insert(slot);
+                continue;
+            }
+            Some((mut run, probe, legacy_attempted)) = selecting.next() => {
+                if legacy_attempted {
+                    held.insert(run.slot);
                 }
-                None => SlotPreparation::Unavailable,
-            };
-            preparation
-                .activate(
-                    || access.is_none() || interrupted(cancel, superseded).is_none(),
-                    async { select_slot(a.slot, a.tag.clone()).await },
-                )
-                .await
-        }))
-        .await;
-
-        // ── 让位②（热切后）：热切期间跃迁 ⇒ 本波 select 结果作废，不得把超代的热切失败记成真实 -1 ──
-        // 取消后先等在飞的热切结束，再归还槽；每次 RPC 自带 deadline。
-        let mut reason = interrupted(cancel, superseded);
-
-        // 2. 热切失败的槽本波不测 → 立刻记 -1 回填（**真实**不可测：让位②刚放行，说明核没跃迁，
-        //    这次 select 失败是 stale tag / 节点不可用，不是超代所致）。对齐 上游 `:739-744`。
-        let mut set = tokio::task::JoinSet::new();
-        if reason.is_none() {
-            for (a, (probe, _)) in wave.iter().zip(&mut selected) {
-                let Some(probe) = probe.take() else {
+                // ── 让位②（热切后）：热切期间跃迁 ⇒ 这次热切作废，不得把超代的失败记成真实 -1 ──
+                reason = interrupted(cancel, superseded);
+                if reason.is_some() {
+                    break;
+                }
+                if let Some(probe) = probe {
+                    let port = pool_ports[run.slot]; // slot < width <= pool_ports.len()（pool_width 保证）
+                    let fut = measure(run.slot, port, probe);
+                    // 起测那一刻的网络代次：测完再取一次，两刻不同即这个值跨了一次网络变化。
+                    run.epoch = network_epoch();
+                    let readback = readback.clone();
+                    let inbound = probe_pool_inbound_tag(run.slot);
+                    let task = set.spawn(async move {
+                        let Probed {
+                            measured,
+                            source_port,
+                        } = fut.await;
+                        // 等待读回不计入测量值，各节点在自己的任务里等。
+                        let record = readback.lookup(&inbound, source_port).await;
+                        (measured, record)
+                    });
+                    measuring.insert(task.id(), run);
+                    continue;
+                }
+                // 热切失败的节点不测。
+                if graph_required {
                     // A graph-bound result needs a receipt from the same CONNECT.
-                    if trace.graph_required {
-                        trace.mismatch_skipped.insert(a.node_id.clone());
-                        continue;
-                    }
+                    trace.mismatch_skipped.insert(run.node_id);
+                } else {
+                    // 立刻记 -1 回填（**真实**不可测：让位②刚放行，说明核没跃迁，这次 select 失败
+                    // 是 stale tag / 节点不可用，不是超代所致）。对齐 上游 `:739-744`。
                     record_measured(
                         &mut results,
                         &mut tested,
                         &mut ok,
                         emit,
-                        &a.node_id,
+                        &run.node_id,
                         &Err(MeasureFailure::new(FailPhase::Select, FailKind::Rejected)),
                         network_epoch(),
                         total,
                         // 换选没成功，没有测量连接可读回。
-                        Some(&readback.bind(RoutePolicy::SlotPin, Some(&a.tag), None)),
+                        Some(&readback.bind(RoutePolicy::SlotPin, Some(&run.tag), None)),
                     );
-                    continue;
-                };
-                // 3. 波内并发量 warm-TTFB，每个节点测完就回填。
-                let port = pool_ports[a.slot]; // slot < k = pool_ports.len()（plan_waves 保证）
-                let assignment = a.clone();
-                let fut = measure(a.slot, port, probe);
-                // 起测那一刻的网络代次：测完再取一次，两刻不同即这个值跨了一次网络变化。
-                let epoch0 = network_epoch();
-                let readback = readback.clone();
-                set.spawn(async move {
-                    let Probed {
-                        measured,
-                        source_port,
-                    } = fut.await;
-                    // 等待读回不计入测量值，各节点在自己的任务里等。
-                    let record = readback
-                        .lookup(&probe_pool_inbound_tag(assignment.slot), source_port)
-                        .await;
-                    (assignment, epoch0, measured, record)
-                });
-            }
-        }
-        while reason.is_none() {
-            // 即使所有测量都在等 socket，取消也会立即开始收回任务。
-            let joined = tokio::select! {
-                biased;
-                cancelled = cancel.cancelled() => {
-                    reason = Some(cancelled);
-                    break;
                 }
-                joined = set.join_next() => joined,
-            };
-            let Some(res) = joined else { break };
-            // JoinError（panic）→ 该节点无数值，缺席，绝不补 -1。
-            let Ok((assignment, epoch0, measured, record)) = res else {
-                continue;
-            };
-            let id = assignment.node_id;
-            // ── 让位③（**每节点**测完即查）：在飞期间跃迁 ⇒ 丢弃这一个及其后的在飞值
-            //    （量的是新核/已死核，非本轮出口）。已回填的节点是跃迁前量到的真值，保留。
-            reason = interrupted(cancel, superseded);
-            if reason.is_some() {
-                break;
-            }
-            // 测量跨了一次网络变化 ⇒ 只作废这一个节点（缺席，不是失败），整轮继续；
-            // 其后的节点在新代次下起测，身份块带新代次。
-            let epoch = network_epoch();
-            if network_epoch_changed(epoch0, epoch) {
-                log::info!("测速期间网络发生变化，节点 {id} 本轮记为未测");
+                // 失败的选择也可能已经在 Core 生效，同样要归还。
+                if held.remove(&run.slot) {
+                    releasing.push(release(run.slot));
+                } else {
+                    free.insert(run.slot);
+                }
                 continue;
             }
-            if measured.is_err_and(|failure| failure.kind == FailKind::BindingMismatch) {
-                log::info!("测速 CONNECT 承载不符，节点 {id} 本轮记为未测");
+            Some(joined) = set.join_next_with_id() => joined,
+        };
+
+        // JoinError（panic）→ 该节点无数值，缺席，绝不补 -1；它的槽照样收回。
+        let (task, outcome) = match joined {
+            Ok((task, outcome)) => (task, Some(outcome)),
+            Err(error) => (error.id(), None),
+        };
+        let Some(run) = measuring.remove(&task) else {
+            continue;
+        };
+        // 测量任务已结束、读回已完成：先开始归还槽，下面只剩记账。
+        if held.remove(&run.slot) {
+            releasing.push(release(run.slot));
+        } else {
+            free.insert(run.slot);
+        }
+        let Some((measured, record)) = outcome else {
+            continue;
+        };
+        // ── 让位③（**每节点**测完即查）：在飞期间跃迁 ⇒ 丢弃这一个及其后的在飞值
+        //    （量的是新核/已死核，非本轮出口）。已回填的节点是跃迁前量到的真值，保留。
+        reason = interrupted(cancel, superseded);
+        if reason.is_some() {
+            break;
+        }
+        let id = run.node_id;
+        // 测量跨了一次网络变化 ⇒ 只作废这一个节点（缺席，不是失败），整轮继续；
+        // 其后的节点在新代次下起测，身份块带新代次。
+        let epoch = network_epoch();
+        if network_epoch_changed(run.epoch, epoch) {
+            log::info!("测速期间网络发生变化，节点 {id} 本轮记为未测");
+            continue;
+        }
+        if measured.is_err_and(|failure| failure.kind == FailKind::BindingMismatch) {
+            log::info!("测速 CONNECT 承载不符，节点 {id} 本轮记为未测");
+            trace.mismatch_skipped.insert(id);
+            continue;
+        }
+        // 连不上本机探针口 ⇒ 故障在本机一侧，不是这个节点的负面证据：不落账，排回队尾。
+        let engine_busy = measured.is_err_and(|failure| failure.kind == FailKind::BudgetBusy);
+        let local_error =
+            local_side_halving && measured.is_err_and(|failure| failure.kind == FailKind::Local);
+        if engine_busy || local_error {
+            budget_busy |= engine_busy;
+            local_side_error |= local_error;
+            if (local_error || width > 1) && requeued.insert(id.clone()) {
+                queue.push_back((id, run.tag));
+            } else if engine_busy {
+                trace.budget_deferred.insert(id);
+            }
+            continue;
+        }
+        let binding = readback.bind(RoutePolicy::SlotPin, Some(&run.tag), record);
+        if binding.verdict == Some(BindingVerdict::Mismatch) {
+            log::warn!(
+                "测速读回不符：槽 {} 请求 {}，实际承载 {}，出站链 {:?}",
+                run.slot,
+                run.tag,
+                binding.carried_by().unwrap_or_default(),
+                binding.record.as_ref().map(|record| &record.chain),
+            );
+            // 量到的不是这个节点：数值不属于它，也不是它的负面证据 ⇒ 缺席（原因
+            // binding_mismatch），整轮继续。
+            if readback.mode == ReadbackMode::Enforce {
+                log::info!("节点 {id} 本轮记为未测：binding_mismatch");
                 trace.mismatch_skipped.insert(id);
                 continue;
             }
-            // 连不上本机探针口 ⇒ 故障在本机一侧，不是这个节点的负面证据：不落账，排回队尾。
-            let engine_busy = measured.is_err_and(|failure| failure.kind == FailKind::BudgetBusy);
-            let local_error = local_side_halving
-                && measured.is_err_and(|failure| failure.kind == FailKind::Local);
-            if engine_busy || local_error {
-                budget_busy |= engine_busy;
-                local_side_error |= local_error;
-                if (local_error || width > 1) && requeued.insert(id.clone()) {
-                    queue.push_back((id, assignment.tag));
-                } else if engine_busy {
-                    trace.budget_deferred.insert(id);
-                }
-                continue;
-            }
-            let binding = readback.bind(RoutePolicy::SlotPin, Some(&assignment.tag), record);
-            if binding.verdict == Some(BindingVerdict::Mismatch) {
-                log::warn!(
-                    "测速读回不符：槽 {} 请求 {}，实际承载 {}，出站链 {:?}",
-                    assignment.slot,
-                    assignment.tag,
-                    binding.carried_by().unwrap_or_default(),
-                    binding.record.as_ref().map(|record| &record.chain),
-                );
-                // 量到的不是这个节点：数值不属于它，也不是它的负面证据 ⇒ 缺席（原因
-                // binding_mismatch），整轮继续。
-                if readback.mode == ReadbackMode::Enforce {
-                    log::info!("节点 {id} 本轮记为未测：binding_mismatch");
-                    trace.mismatch_skipped.insert(id);
-                    continue;
-                }
-            }
-            record_measured(
-                &mut results,
-                &mut tested,
-                &mut ok,
-                emit,
-                &id,
-                &measured,
-                epoch,
-                total,
-                Some(&binding),
-            );
         }
-        if reason.is_some() {
-            set.shutdown().await;
-        }
-        // 失败的选择也可能已经在 Core 生效。等本波全部任务退出，再归还尝试过的槽；
-        // 单飞租约跨过此处，下一波或下一轮要等归还完成才能开始。
-        futures::future::join_all(
-            wave.iter()
-                .zip(&selected)
-                .filter(|(_, (_, legacy_attempted))| *legacy_attempted)
-                .map(|(a, _)| select_slot(a.slot, DIRECT_TAG.to_owned())),
-        )
-        .await;
-        if let Some(reason) = reason.or_else(|| cancel.reason()) {
-            return (results, Some(reason));
-        }
-        if budget_busy {
-            let narrowed = (width / 2).max(1);
-            trace.halved |= narrowed < width;
-            width = narrowed;
-        } else if local_side_error {
-            let narrowed = (width / 2).max(MIN_WAVE_WIDTH).min(width);
-            log::warn!(
-                "测速：连接本机探针口失败，波宽由 {width} 减到 {narrowed}（本轮内不再回升，受影响节点不记失败）"
-            );
-            trace.halved |= narrowed < width;
-            width = narrowed;
-        }
+        record_measured(
+            &mut results,
+            &mut tested,
+            &mut ok,
+            emit,
+            &id,
+            &measured,
+            epoch,
+            total,
+            Some(&binding),
+        );
     }
 
-    (results, None)
+    // 中断收尾（正常跑完时这几样都已经空了）：收回在飞测量，等在飞的热切落定（每次 RPC 自带
+    // deadline），再归还所有尝试过的槽。单飞租约跨过此处，下一轮要等归还完成才能开始。
+    set.shutdown().await;
+    while let Some((run, _, legacy_attempted)) = selecting.next().await {
+        if legacy_attempted {
+            held.insert(run.slot);
+        }
+    }
+    releasing.extend(held.into_iter().map(release));
+    while releasing.next().await.is_some() {}
+    (results, reason.or_else(|| cancel.reason()))
 }
 
 /// 单个节点的落账 + 推事件（`result` 与 `progress` 成对，计数在此处自增 ⇒ 恒单调）。
 ///
 /// 失败 ⇒ 记 -1（**真实**不可测，阶段与成因随事件带出）。「让位未测」的节点根本
-/// 不会走到这里 —— 它们缺席，见 [`drive_pool_waves_inner`] 的三检查点。
+/// 不会走到这里 —— 它们缺席，见 [`drive_pool_slots_inner`] 的三检查点。
 #[allow(clippy::too_many_arguments)]
 fn record_measured(
     results: &mut RoundResults,

@@ -157,7 +157,7 @@ impl ProxyRuntime {
     ///
     /// 代价如实记：剔除腿会对每个候选各跑一次完整判定（两次 `UserConfig` 解析 + 两次 norm +
     /// 一次 `plan_hot_switch`）。它比它替掉的东西便宜若干个数量级 —— 替掉的是同一批候选的**真实
-    /// 协议链探测**（K 槽分波、每槽 CONNECT + warm-TTFB，含超时），且整条腿每 30 秒才可能触发一次。
+    /// 协议链探测**（K 槽并发、每槽 CONNECT + warm-TTFB，含超时），且整条腿每 30 秒才可能触发一次。
     pub(super) fn candidate_switch_plan(
         &self,
         runtime_config: &Value,

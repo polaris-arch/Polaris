@@ -264,7 +264,7 @@ use crate::runtime::vpn_status::{OpenConnectStatusEvent, OpenVpnStatusEvent};
 ///
 /// 起核时分配 K 个空闲回环端口注入 `probe_pool_ports` → config-engine 据此建 K 个 `probe-in-k`（http 入站）
 /// `probe-selector-k`（成员=全量 nodeTags）、`probe-in-k→probe-selector-k` 路由、`dns-probe-exit-k`。
-/// 测速时按波经 gRPC `select_outbound` 把各槽热切到被测节点、经 `probe-in-k` 端口量 warm-TTFB（同核单会话，
+/// 测速时逐节点经 gRPC `select_outbound` 把各槽热切到被测节点、经 `probe-in-k` 端口量 warm-TTFB（同核单会话，
 /// 结构性消除 WG/WARP 双会话超时）。**分配失败 → 空池（回退当前活跃出口测速）**，`=0` 为回滚锚点。
 ///
 /// 这是槽位**上限**，起核时定、按平台取值（[`polaris_store::speed_test_slot_cap`]：桌面 64、
@@ -1423,7 +1423,7 @@ pub struct SpeedBindingContext {
 ///
 /// = 上游 `MainCoreProbe` 的 Polaris 最小投影。`pool_ports[k]`（`probe-in-k` 的 http 代理口）与
 /// `probe-selector-k`（第 k 槽）1:1；`id_to_tag` 是运行核 `probe-selector-k` 的成员命名空间——`id ∈ id_to_tag`
-/// 即「已入运行核池」（`hasTag`），据此分流「可测（分波热切）」vs「未入池（notInPool，如实缺席）」。
+/// 即「已入运行核池」（`hasTag`），据此分流「可测（逐节点热切）」vs「未入池（notInPool，如实缺席）」。
 #[derive(Debug, Clone)]
 pub struct SpeedProbeTargets {
     /// K 个 `probe-in-k` 的 http 代理端口（`pool_ports[k] ↔ probe-selector-k`）。

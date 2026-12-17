@@ -4733,7 +4733,7 @@ impl ProxyRuntime {
     /// - `probe_direct_port` 仍留空；`probe_proxy_port` 是本次起核独占的健康检查入口，路由固定到
     ///   `proxy-selector`，不经过用户规则。端口分配失败时保持空，自动故障切换按 fail-closed 跳过。
     /// - **§15**：`probe_pool_ports` 由 `resolve_start_ports` 分配的 K 个空闲口注入（非空 → config-engine 建
-    ///   probe-in-k 入站 + probe-selector-k + 路由 + dns-probe-exit-k；测速经此按波热切量延迟）。空 = 分配失败/回滚。
+    ///   probe-in-k 入站 + probe-selector-k + 路由 + dns-probe-exit-k；测速经此逐节点热切量延迟）。空 = 分配失败/回滚。
     /// - `has_cronet` 经 [`cronet_available`]：linux/win 按 libcronet 落盘探测；macOS（arm64+x64）cronet
     ///   已静态编入内核（无 dylib）→ 恒可用。缺库 + 选中 naive 节点 → 生成期报错（符合 上游 语义）。
     ///

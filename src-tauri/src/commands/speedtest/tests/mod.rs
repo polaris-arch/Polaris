@@ -374,8 +374,8 @@ async fn production_data_settled_waits_for_new_results_and_the_real_gate_release
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// §15 探测池分波编排纯逻辑：partition_pool（分区）+ plan_waves（分波）。
-// 真测量走真核=真机门；此处只钉分波/分区/槽绑定的确定性（变异转红面）。
+// §15 探测池取材纯逻辑：partition_pool（分区）。
+// 真测量走真核=真机门；此处只钉分区的确定性（变异转红面）。
 // ══════════════════════════════════════════════════════════════════════════
 
 fn tag_map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -541,10 +541,10 @@ fn partition_all_dirty_yields_empty_testable() {
     assert_eq!(p.dirty, ids(&["d1", "d2"]));
 }
 
-/// 贯通：dirty 节点不得进波（进了就会 select_outbound 热切 + 量出旧参数出口的值）。
+/// 贯通：dirty 节点不得排队（进了就会 select_outbound 热切 + 量出旧参数出口的值）。
 /// **变异锁**：把 dirty 腿的 `continue` 改成落 testable → `scheduled` 多出 `d1` → 转红。
 #[test]
-fn partition_then_plan_waves_excludes_dirty_nodes() {
+fn partition_keeps_dirty_nodes_out_of_the_queue() {
     let map = tag_map(&[("a", "A"), ("d1", "D1"), ("c", "C")]);
     let p = partition_pool(
         &ids(&["a", "d1", "c"]),
@@ -552,12 +552,11 @@ fn partition_then_plan_waves_excludes_dirty_nodes() {
         &id_set(&["d1"]),
         &BTreeSet::new(),
     );
-    let waves = plan_waves(&p.testable, 16);
-    let scheduled: Vec<String> = waves.iter().flatten().map(|a| a.node_id.clone()).collect();
+    let scheduled: Vec<String> = p.testable.iter().map(|(id, _)| id.clone()).collect();
     assert_eq!(
         scheduled,
         ids(&["a", "c"]),
-        "已编辑未生效的节点不得进波：热切它量到的是旧参数出口的 RTT"
+        "已编辑未生效的节点不得排队：热切它量到的是旧参数出口的 RTT"
     );
 }
 
@@ -928,109 +927,28 @@ fn zero_testable_empty_request_still_fails_closed() {
     assert_eq!(code, CODE_NONE_IN_POOL);
 }
 
-// ── plan_waves ──────────────────────────────────────────────────────────────
-
-/// N>K → ⌈N/K⌉ 波；每波 ≤K；槽序在每波内从 0 重数（跨波复用 K 槽）。
-/// 打断分波（不切波 / slot 不重置 / 波数错）→ 本测转红。
+/// 非池节点不排队（只有在池节点被排进槽）。
+/// 打断（把 notInPool 也排进去热切）→ 本测转红：那会对没入核的节点 select_outbound 抛错/串味。
 #[test]
-fn plan_waves_chunks_n_over_k_with_wave_local_slots() {
-    // N=5, K=2 → ⌈5/2⌉=3 波：[a,b] [c,d] [e]。
-    let testable = pairs(&[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("e", "E")]);
-    let waves = plan_waves(&testable, 2);
-    assert_eq!(waves.len(), 3, "⌈5/2⌉=3 波");
-    assert_eq!(waves[0].len(), 2);
-    assert_eq!(waves[2].len(), 1, "末波仅剩 1 个");
-    // 槽序波内从 0（跨波复用）：波0 [slot0=a, slot1=b]，波1 [slot0=c, slot1=d]，波2 [slot0=e]。
-    assert_eq!(
-        waves[0][0],
-        SlotAssignment {
-            slot: 0,
-            node_id: "a".into(),
-            tag: "A".into()
-        }
-    );
-    assert_eq!(
-        waves[0][1],
-        SlotAssignment {
-            slot: 1,
-            node_id: "b".into(),
-            tag: "B".into()
-        }
-    );
-    assert_eq!(
-        waves[1][0],
-        SlotAssignment {
-            slot: 0,
-            node_id: "c".into(),
-            tag: "C".into()
-        }
-    );
-    assert_eq!(
-        waves[2][0],
-        SlotAssignment {
-            slot: 0,
-            node_id: "e".into(),
-            tag: "E".into()
-        }
-    );
-}
-
-/// 边界 N==K → 恰 1 波、K 个槽（slot 0..K-1）。打断（多切一空波 / 少算）→ 本测转红。
-#[test]
-fn plan_waves_n_equals_k_is_single_wave() {
-    let testable = pairs(&[("a", "A"), ("b", "B"), ("c", "C")]);
-    let waves = plan_waves(&testable, 3);
-    assert_eq!(waves.len(), 1);
-    assert_eq!(waves[0].len(), 3);
-    assert_eq!(waves[0][2].slot, 2);
-}
-
-/// 边界 N==0 → 零波（无节点可测）。打断（返一个空波致 command 误发空进度）→ 本测转红。
-#[test]
-fn plan_waves_empty_input_is_no_waves() {
-    assert!(plan_waves(&[], 4).is_empty());
-}
-
-/// 边界 K==0（探测池回滚锚点）→ 零波（调用方走回退）。打断（K=0 时除零 panic / 造波）→ 本测转红。
-#[test]
-fn plan_waves_zero_k_is_no_waves() {
-    let testable = pairs(&[("a", "A")]);
-    assert!(plan_waves(&testable, 0).is_empty());
-}
-
-/// N<K → 单波、N 个槽（不补齐到 K）。打断（按 K 补空槽 → 对不存在的节点热切）→ 本测转红。
-#[test]
-fn plan_waves_n_less_than_k_single_partial_wave() {
-    let testable = pairs(&[("a", "A"), ("b", "B")]);
-    let waves = plan_waves(&testable, 16);
-    assert_eq!(waves.len(), 1);
-    assert_eq!(waves[0].len(), 2, "只排实到节点数，不补齐 K");
-}
-
-/// 分区→分波贯通：非池节点不进任何波（只有在池节点被排进槽）。
-/// 打断（把 notInPool 也排进波去热切）→ 本测转红：那会对没入核的节点 select_outbound 抛错/串味。
-#[test]
-fn partition_then_plan_waves_excludes_not_in_pool_nodes() {
+fn partition_keeps_not_in_pool_nodes_out_of_the_queue() {
     let map = tag_map(&[("a", "A"), ("c", "C")]);
     let p = partition_no_ts(&ids(&["a", "b", "c"]), &map);
     assert_eq!(p.not_in_pool, ids(&["b"]));
-    let waves = plan_waves(&p.testable, 16);
-    let scheduled: Vec<String> = waves.iter().flatten().map(|a| a.node_id.clone()).collect();
-    assert_eq!(scheduled, ids(&["a", "c"]), "只有在池节点进波，b 被排除");
+    let scheduled: Vec<String> = p.testable.iter().map(|(id, _)| id.clone()).collect();
+    assert_eq!(scheduled, ids(&["a", "c"]), "只有在池节点排队，b 被排除");
 }
 
-/// 贯通：波前预筛的**两条腿**都不得把缺席节点排进波（排进去就会 select_outbound 热切 → 量出数值）。
+/// 贯通：起测前预筛的**两条腿**都不得把缺席节点排进队（排进去就会 select_outbound 热切 → 量出数值）。
 /// **变异锁**：把 tsNotReady 腿的 `continue` 改成落 testable → `scheduled` 多出 `ts1` → 转红。
 #[test]
-fn partition_then_plan_waves_excludes_ts_not_ready_nodes() {
+fn partition_keeps_ts_not_ready_nodes_out_of_the_queue() {
     let map = tag_map(&[("a", "A"), ("ts1", "T1"), ("c", "C")]);
     let p = partition_ts_only(&ids(&["a", "ts1", "c"]), &map, &id_set(&["ts1"]));
-    let waves = plan_waves(&p.testable, 16);
-    let scheduled: Vec<String> = waves.iter().flatten().map(|a| a.node_id.clone()).collect();
+    let scheduled: Vec<String> = p.testable.iter().map(|(id, _)| id.clone()).collect();
     assert_eq!(
         scheduled,
         ids(&["a", "c"]),
-        "TS 未就绪节点不得进波：热切它会量到核让位后的直连 RTT"
+        "TS 未就绪节点不得排队：热切它会量到核让位后的直连 RTT"
     );
 }
 
@@ -1084,7 +1002,7 @@ fn warm_rtt_skips_when_active_empty() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// §15.11 让位（超代）中断：`is_superseded` 判据 + `drive_pool_waves` 三检查点。
+// §15.11 让位（超代）中断：`is_superseded` 判据 + `drive_pool_slots` 三检查点。
 //
 // 盯的是**诚实性根基**：核跃迁/崩溃期间「没测成」绝不能写成 `-1`（那是「真实超时」的意思）。
 // 未测节点必须**缺席**结果集，且本次 outcome 必须是 `interrupted`（前端据此保留旧值）。
@@ -1118,24 +1036,17 @@ fn superseded_at(trip: usize) -> impl Fn() -> bool {
     }
 }
 
-fn two_waves() -> Vec<Vec<SlotAssignment>> {
-    // K=2 → ["a","b"] 第一波、["c"] 第二波。
-    plan_waves(
-        &[
-            ("a".into(), "tag-a".into()),
-            ("b".into(), "tag-b".into()),
-            ("c".into(), "tag-c".into()),
-        ],
-        2,
-    )
+/// 三个节点，配两个槽用：a、b 先占槽 0、1，c 等先空出来的那个。
+fn three_nodes() -> Vec<(String, String)> {
+    pairs(&[("a", "tag-a"), ("b", "tag-b"), ("c", "tag-c")])
 }
 
 /// 全程未超代 → 全部节点有结果 + `completed`。这是「三道检查不得误伤正常路径」的基准。
 #[tokio::test]
-async fn drive_waves_completes_when_never_superseded() {
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+async fn drive_slots_completes_when_never_superseded() {
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1161,10 +1072,10 @@ async fn drive_waves_completes_when_never_superseded() {
 
 /// 未超代时的**真实**热切失败仍记 -1（不可测是真的）→ 检查点不得把它吞成缺席。
 #[tokio::test]
-async fn drive_waves_records_genuine_select_failure_as_minus_one() {
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+async fn drive_slots_records_genuine_select_failure_as_minus_one() {
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1187,13 +1098,13 @@ async fn drive_waves_records_genuine_select_failure_as_minus_one() {
     );
 }
 
-/// 让位①（波首）：第 1 次调用即超代 → 一个节点都不测，`interrupted`。
+/// 让位①（取新节点前）：第 1 次调用即超代 → 一个节点都不测，`interrupted`。
 #[tokio::test]
-async fn drive_waves_interrupts_at_wave_head() {
+async fn drive_slots_interrupts_before_taking_a_node() {
     let calls = std::sync::atomic::AtomicUsize::new(0);
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(1),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1210,7 +1121,7 @@ async fn drive_waves_interrupts_at_wave_head() {
 
     assert_eq!(outcome, "interrupted");
     assert!(results.is_empty(), "超代下未测节点必须缺席，绝不写假 -1");
-    assert_eq!(calls.into_inner(), 0, "未开始的波不会操作任何槽");
+    assert_eq!(calls.into_inner(), 0, "没取节点就不会操作任何槽");
 }
 
 #[tokio::test]
@@ -1242,15 +1153,15 @@ async fn only_attempted_legacy_selects_need_a_release() {
     }
 }
 
-/// 让位②（热切后）：第 2 次调用超代（= 第一波热切完那一刻）→ 本波作废。
+/// 让位②（热切后）：第 3 次调用超代（a、b 各查过一次让位①，这次是 a 热切完那一刻）→ 热切作废。
 /// **关键**：此时热切结果可能全是 false（stale tag），没有这道检查它们会被记成 `-1`。
 #[tokio::test]
-async fn drive_waves_interrupts_after_select_without_faking_minus_one() {
+async fn drive_slots_interrupts_after_select_without_faking_minus_one() {
     let released = Mutex::new(Vec::new());
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
-        &superseded_at(2),
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
+        &superseded_at(3),
         &SpeedTestCancel::default(),
         &|| None,
         |slot, tag| {
@@ -1274,14 +1185,14 @@ async fn drive_waves_interrupts_after_select_without_faking_minus_one() {
     assert_eq!(released.into_inner().unwrap(), vec![0, 1]);
 }
 
-/// 让位③（每节点测完）：第 3 次调用超代（= 第一波**第一个节点**量完那一刻）→ 丢弃在飞值。
+/// 让位③（每节点测完）：第 5 次调用超代（让位①②各查过 a、b，这次是**第一个节点**量完那一刻）→ 丢弃在飞值。
 /// 那些值量的是**新核/已死核**的出站，记账即污染。
 #[tokio::test]
-async fn drive_waves_discards_in_flight_measurements_after_transition() {
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
-        &superseded_at(3),
+async fn drive_slots_discards_in_flight_measurements_after_transition() {
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
+        &superseded_at(5),
         &SpeedTestCancel::default(),
         &|| None,
         |_, _| async { true },
@@ -1297,18 +1208,18 @@ async fn drive_waves_discards_in_flight_measurements_after_transition() {
 }
 
 #[tokio::test]
-async fn drive_waves_reports_superseded_when_core_changes_during_final_release() {
-    let generation = AtomicU64::new(1);
+async fn drive_slots_reports_superseded_when_core_changes_during_final_release() {
+    let released = AtomicU64::new(0);
     let mut collected = Vec::new();
-    let (results, outcome) = drive_pool_waves(
-        &two_waves()[..1],
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes()[..2],
         2,
-        &|| generation.load(Ordering::SeqCst) != 1,
+        &|| released.load(Ordering::SeqCst) == 2,
         &SpeedTestCancel::default(),
         &|| None,
         |_, tag| {
             if tag == DIRECT_TAG {
-                generation.store(2, Ordering::SeqCst);
+                released.fetch_add(1, Ordering::SeqCst);
             }
             async { true }
         },
@@ -1324,32 +1235,33 @@ async fn drive_waves_reports_superseded_when_core_changes_during_final_release()
     assert_eq!(sole_done_payload(&collected)["reason"], json!("superseded"));
 }
 
-/// 第一波正常、第二波波首超代 → 已测部分**保留**，未测部分缺席，outcome=interrupted。
+/// a、b 出值之后超代 → 已测部分**保留**，c（已补进空槽、在飞）缺席，outcome=interrupted。
 /// 这条锁「部分结果照常返回」——中断不等于丢弃已经拿到的真值。
-///
-/// **trip 从 4 改到 5 的原因（不是放宽门槛）**：回填改成逐节点后，让位③从「整波一次」变成「每节点
-/// 一次」。第一波 2 个节点 ⇒ 询问序列为 `波首 → 热切后 → 节点① → 节点② → 第二波波首`，命中点仍是
-/// **第二波开测之前**，语义逐字不变。
 #[tokio::test]
-async fn drive_waves_keeps_measured_prefix_on_later_interruption() {
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
-        &superseded_at(5), // 第一波（波首+热切后+两节点）四次检查过后，第二波波首命中
+async fn drive_slots_keeps_measured_prefix_on_later_interruption() {
+    let results_out = AtomicU64::new(0);
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
+        &|| results_out.load(Ordering::SeqCst) == 2,
         &SpeedTestCancel::default(),
         &|| None,
         |_, _| async { true },
         plain(|_| async { Ok(120_u32) }),
-        &mut |_: &str, _: Value| {},
+        &mut |ev: &str, _: Value| {
+            if ev == EVENT_SPEED_TEST_RESULT {
+                results_out.fetch_add(1, Ordering::SeqCst);
+            }
+        },
         &[10000, 10001],
         &Readback::off(),
     )
     .await;
 
     assert_eq!(outcome, "interrupted");
-    assert_eq!(results.len(), 2, "第一波两节点应保留");
+    assert_eq!(results.len(), 2, "超代前出值的两个节点应保留");
     assert!(results.contains_key("a") && results.contains_key("b"));
-    assert!(!results.contains_key("c"), "第二波未测 → 缺席");
+    assert!(!results.contains_key("c"), "c 在飞时超代 → 缺席");
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1376,8 +1288,8 @@ fn sole_done_payload(events: &[(String, Value)]) -> Value {
 
 /// 🔴 **`pending` = 已裁定要测的集合 − 已出结果的集合**（不是空表，也不是全集）。
 ///
-/// 场景与 `drive_waves_keeps_measured_prefix_on_later_interruption` 同构：第一波 a/b 测完，
-/// 第二波波首超代 ⇒ c 没测。这一条是**中断后「继续」能不能续对**的全部依据。
+/// 场景与 `drive_slots_keeps_measured_prefix_on_later_interruption` 同构：a/b 出值后
+/// 超代 ⇒ c 没测。这一条是**中断后「继续」能不能续对**的全部依据。
 ///
 /// **变异锁（覆盖 coordinator 点名的两个逃逸面）**：
 ///  - `pending` 恒返空表（`Vec::new()`）→ 第二条断言转红（前端会以为没什么可续的，续测功能整段哑火）；
@@ -1386,16 +1298,22 @@ fn sole_done_payload(events: &[(String, Value)]) -> Value {
 ///  - `tested` 改成别的口径（如 `total`）→ 第三条转红。
 #[tokio::test]
 async fn done_event_pending_is_intended_minus_measured() {
+    let results_out = AtomicU64::new(0);
     let mut events: Vec<(String, Value)> = Vec::new();
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
-        &superseded_at(5), // 同上：第二波波首命中
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
+        &|| results_out.load(Ordering::SeqCst) == 2,
         &SpeedTestCancel::default(),
         &|| None,
         |_, _| async { true },
         plain(|_| async { Ok(120_u32) }),
-        &mut |ev: &str, payload: Value| events.push((ev.to_string(), payload)),
+        &mut |ev: &str, payload: Value| {
+            if ev == EVENT_SPEED_TEST_RESULT {
+                results_out.fetch_add(1, Ordering::SeqCst);
+            }
+            events.push((ev.to_string(), payload));
+        },
         &[10000, 10001],
         &Readback::off(),
     )
@@ -1423,9 +1341,9 @@ async fn done_event_pending_is_intended_minus_measured() {
 #[tokio::test]
 async fn done_event_on_a_completed_round_has_no_pending() {
     let mut events: Vec<(String, Value)> = Vec::new();
-    let (_results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (_results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1453,9 +1371,9 @@ async fn done_event_on_a_completed_round_has_no_pending() {
 #[tokio::test]
 async fn a_genuine_minus_one_is_not_pending() {
     let mut events: Vec<(String, Value)> = Vec::new();
-    let (_results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (_results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1485,11 +1403,11 @@ async fn a_genuine_minus_one_is_not_pending() {
 
 /// 事件发射：每个落库节点恰好推一条 result + 一条 progress（前端流式回填/进度条的真值来源）。
 #[tokio::test]
-async fn drive_waves_emits_result_and_progress_per_node() {
+async fn drive_slots_emits_result_and_progress_per_node() {
     let mut events: Vec<String> = Vec::new();
-    let (_results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (_results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1518,20 +1436,19 @@ async fn drive_waves_emits_result_and_progress_per_node() {
     );
 }
 
-/// 🔴 **逐节点回填**：先测完的节点必须在**同波其它节点还在飞**的时候就上屏。
+/// 🔴 **逐节点回填**：先测完的节点必须在**其它节点还在飞**的时候就上屏。
 ///
-/// 按波统一回填时，首个延迟数字要等整波最慢的那个 —— 一波里有一个死节点，屏幕就先空一个完整的
-/// 测量超时，此后每波一跳。总耗时一点没变，主观耗时天差地别（差异分析 R3）。
+/// 等一批测完再统一回填的话，首个延迟数字要等最慢的那个节点。
 ///
 /// **变异锁**：改回「JoinSet 全量 drain → 收集循环统一 emit」→ `emit:a` 落到 `b-measured` 之后 → 转红。
 #[tokio::test]
-async fn drive_waves_reports_each_node_as_soon_as_it_finishes() {
+async fn drive_slots_reports_each_node_as_soon_as_it_finishes() {
     let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let mlog = std::sync::Arc::clone(&log);
     let elog = std::sync::Arc::clone(&log);
-    let (_results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (_results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1570,7 +1487,7 @@ async fn drive_waves_reports_each_node_as_soon_as_it_finishes() {
         .expect("节点 b 必须测完");
     assert!(
         emit_a < b_done,
-        "节点 a 的结果必须在同波的慢节点 b 回来之前就上屏（实际顺序：{log:?}）"
+        "节点 a 的结果必须在慢节点 b 回来之前就上屏（实际顺序：{log:?}）"
     );
 }
 
@@ -1579,14 +1496,14 @@ async fn drive_waves_reports_each_node_as_soon_as_it_finishes() {
 /// 前端 `NodesScreen` 靠 `tested >= total` 复位测速灰态 —— 计数一旦回退或跳号，要么按钮永久卡灰，
 /// 要么进度条倒着走。逐节点回填后计数在 [`record_measured`] 里自增，本测钉住它。
 ///
-/// **变异锁**：把 `tested` 改成按波/批内下标计算（或在 emit 之后才自增）→ 序列不再是 1,2,3 → 转红。
+/// **变异锁**：把 `tested` 改成按批内下标计算（或在 emit 之后才自增）→ 序列不再是 1,2,3 → 转红。
 #[tokio::test]
-async fn drive_waves_progress_counter_is_strictly_monotonic() {
+async fn drive_slots_progress_counter_is_strictly_monotonic() {
     let mut tested_seq: Vec<i64> = Vec::new();
     let mut ok_seq: Vec<i64> = Vec::new();
-    let (_results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (_results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -1617,29 +1534,41 @@ async fn drive_waves_progress_counter_is_strictly_monotonic() {
     );
 }
 
-/// 🔴 **主核池路径必须保持波屏障**（这条与临时核腿的滑动窗口**刻意不同**，别顺手统一）。
+/// 🔴 **同一个槽只在上一个节点彻底结束之后才重指，且不等别的槽**。
 ///
-/// 槽 ↔ 端口是 1:1 硬绑定：第 k 槽的 `probe-selector-k` 被重指到下一波的节点时，上一波占用该槽的
-/// 测量**必须已经结束**，否则在飞的那次测量量到的是**新指向的节点**的出口 —— 数值挂在别人名下，
-/// 比测不出来有害得多。故跨波之间是**正确性要求**的屏障，不是性能选择（上游 同样是波屏障，
-/// `SpeedTestService.ts:709-776`）。
+/// 槽 ↔ 端口是 1:1 硬绑定：第 k 槽的 `probe-selector-k` 被重指到下一个节点时，占用该槽的测量**必须
+/// 已经结束**（含读回与归还），否则在飞的那次测量量到的是**新指向的节点**的出口 —— 数值挂在别人
+/// 名下，比测不出来有害得多。别的槽与它无关，慢节点不拖住空出来的槽。
 ///
-/// **变异锁**：把本函数也改成「维持 K 在飞、回来一个补一个」的滑动窗口 → 第二波的 `sel:tag-c` 会在
-/// 第一波慢节点还在测的时候发出 → 转红。
-#[tokio::test]
-async fn drive_waves_never_repoints_a_slot_while_that_wave_is_still_measuring() {
+/// **变异锁**：测完不等归还就放回空槽 → `sel:0:tag-c` 跑到 `sel:0:direct` 前面 → 转红；
+/// 改回整批等齐再取下一批 → `sel:0:tag-c` 落到 `m-end:10001` 之后 → 转红。
+#[tokio::test(start_paused = true)]
+async fn drive_slots_repoints_a_slot_only_after_its_own_node_is_finished() {
     let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let slog = std::sync::Arc::clone(&log);
     let mlog = std::sync::Arc::clone(&log);
-    let (_results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let witness = FakeWitness::with(Vec::new());
+    let readback = Readback::new(
+        ReadbackMode::Observe,
+        witness.clone(),
+        SpeedBindingContext::default(),
+    );
+    let (_results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
         move |slot, tag: String| {
             let slog = std::sync::Arc::clone(&slog);
+            let witness = witness.clone();
             async move {
+                // 归还要走一次 RPC：期间这个槽不得被重指。
+                if tag == DIRECT_TAG {
+                    let read = witness.lookups.load(Ordering::SeqCst);
+                    slog.lock().unwrap().push(format!("read:{read}"));
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
                 slog.lock().unwrap().push(format!("sel:{slot}:{tag}"));
                 true
             }
@@ -1647,11 +1576,14 @@ async fn drive_waves_never_repoints_a_slot_while_that_wave_is_still_measuring() 
         plain(move |port| {
             let mlog = std::sync::Arc::clone(&mlog);
             async move {
-                // 槽 0 快、槽 1 慢：滑动窗口会在槽 0 空出来的那一刻就重指它。
+                // 槽 0 快、槽 1 慢。
                 tokio::time::sleep(Duration::from_millis(if port == 10000 { 20 } else { 200 }))
                     .await;
                 mlog.lock().unwrap().push(format!("m-end:{port}"));
-                Ok(120_u32)
+                Probed {
+                    measured: Ok(120_u32),
+                    source_port: Some(port),
+                }
             }
         }),
         &mut |event: &str, _: Value| {
@@ -1660,26 +1592,72 @@ async fn drive_waves_never_repoints_a_slot_while_that_wave_is_still_measuring() 
             }
         },
         &[10000, 10001],
-        &Readback::off(),
+        &readback,
     )
     .await;
 
     assert_eq!(outcome, "completed");
-    let log = log.lock().unwrap();
-    assert_eq!(&log[..2], ["sel:0:tag-a", "sel:1:tag-b"]);
-    assert!(log[2..4].iter().any(|event| event == "m-end:10000"));
-    assert!(log[2..4].iter().any(|event| event == "m-end:10001"));
     assert_eq!(
-        &log[4..],
+        *log.lock().unwrap(),
         [
+            "sel:0:tag-a",
+            "sel:1:tag-b",
+            "m-end:10000",
+            "read:1",
             "sel:0:direct",
-            "sel:1:direct",
             "sel:0:tag-c",
             "m-end:10000",
+            "read:2",
             "sel:0:direct",
+            "m-end:10001",
+            "read:3",
+            "sel:1:direct",
             "done"
         ],
     );
+}
+
+/// 不通的节点只占住自己那个槽。16 个槽、100 个节点，其中 10 个不通（各 6 秒）、分散排列，其余
+/// 0.5 秒：整批等齐再取下一批要 36.5 秒，测完一个补一个正好 10 秒（最后一个不通的第 4 秒才轮到）。
+#[tokio::test(start_paused = true)]
+async fn a_dead_node_does_not_hold_back_the_other_slots() {
+    let nodes: Vec<(String, String)> = (0..100)
+        .map(|n| (format!("n{n}"), format!("tag-{n}")))
+        .collect();
+    let ports: Vec<u16> = (10_000..10_016).collect();
+    let on_slot = Mutex::new(vec![String::new(); 16]);
+    let started = Instant::now();
+    let (results, outcome) = drive_pool_slots(
+        &nodes,
+        16,
+        &superseded_at(0),
+        &SpeedTestCancel::default(),
+        &|| None,
+        |slot, tag| {
+            on_slot.lock().unwrap()[slot] = tag;
+            async { true }
+        },
+        plain(|port| {
+            let dead = on_slot.lock().unwrap()[usize::from(port - 10_000)].ends_with('5');
+            async move {
+                if dead {
+                    tokio::time::sleep(Duration::from_secs(6)).await;
+                    Err(TIMED_OUT)
+                } else {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    Ok(100)
+                }
+            }
+        }),
+        &mut |_: &str, _: Value| {},
+        &ports,
+        &Readback::off(),
+    )
+    .await;
+    let took = started.elapsed();
+    assert_eq!((results.len(), outcome), (100, "completed"));
+    assert_eq!(results.values().filter(|value| value.is_err()).count(), 10);
+    assert_eq!(took, Duration::from_secs(10));
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -2777,7 +2755,7 @@ fn temp_core_leg_reuses_the_shared_warm_ttfb_measurement() {
 /// 牙：删掉 `partition_ts_not_ready(` 调用 / 把 `&ts_pending` 换成空集字面量 / 把预筛挪到
 /// `run_pool_speed_test` 之后 → 转红。
 #[test]
-fn pool_leg_wires_ts_prefilter_before_running_waves() {
+fn pool_leg_wires_ts_prefilter_before_running_the_pool() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
         "pub async fn server_speed_test(",
@@ -2804,10 +2782,10 @@ fn pool_leg_wires_ts_prefilter_before_running_waves() {
             "run_pool_speed_test(&app,&proxy,&targets,&requested,&url,\
              configured_concurrency(&config,Platform::current()),&prefilter,&run_id",
         )
-        .expect("预筛结果必须作为入参传进分波编排——不传等于算了不用");
+        .expect("预筛结果必须作为入参传进池编排——不传等于算了不用");
     assert!(
         prefilter < run && ready_probe < run,
-        "预筛必须在**发波之前**完成：波已经发出去再筛，节点早就被 select+measure 过了"
+        "预筛必须在**起测之前**完成：发出去再筛，节点早就被 select+measure 过了"
     );
 }
 
@@ -2824,7 +2802,7 @@ fn pool_leg_wires_ts_prefilter_before_running_waves() {
 /// 最新 config 的完整连接摘要）换成运行核镜像 ③ 把「旧」一侧的已加载完整连接摘要换成别的
 /// ④ 把预筛挪到 `run_pool_speed_test` 之后 —— 均转红。
 #[test]
-fn pool_leg_wires_dirty_prefilter_before_running_waves() {
+fn pool_leg_wires_dirty_prefilter_before_running_the_pool() {
     let body = crate::commands::guard_scan::top_level_fn_body(
         &crate_code("commands/speedtest.rs"),
         "pub async fn server_speed_test(",
@@ -2854,10 +2832,10 @@ fn pool_leg_wires_dirty_prefilter_before_running_waves() {
             "run_pool_speed_test(&app,&proxy,&targets,&requested,&url,\
              configured_concurrency(&config,Platform::current()),&prefilter,&run_id",
         )
-        .expect("预筛结果必须作为入参传进分波编排——不传等于算了不用");
+        .expect("预筛结果必须作为入参传进池编排——不传等于算了不用");
     assert!(
         prefilter < run,
-        "预筛必须在**发波之前**完成：波已经发出去再筛，节点早就被 select+measure 过了"
+        "预筛必须在**起测之前**完成：发出去再筛，节点早就被 select+measure 过了"
     );
     assert!(
         body.contains("dirty: &dirty_pending,"),
@@ -3338,9 +3316,9 @@ fn pool_events(origin: SpeedTestOrigin) -> RunEvents {
 /// 跑一轮三节点的池路径，事件经盖章出口收集。
 async fn collect_pool_round(events: &mut RunEvents) -> Vec<(String, Value)> {
     let mut collected: Vec<(String, Value)> = Vec::new();
-    drive_pool_waves(
-        &two_waves(),
-        3,
+    drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| Some(5),
@@ -3561,7 +3539,7 @@ async fn existing_event_fields_are_unchanged_under_the_new_keys() {
     assert_eq!(
         legacy,
         vec![
-            // 第一波：槽 0（a）立刻失败，槽 1（b）出值；逐节点一对 result + progress。
+            // 槽 0（a）立刻失败，槽 1（b）出值；逐节点一对 result + progress。
             event(
                 EVENT_SPEED_TEST_RESULT,
                 json!({"serverId":"a","latency":-1,"runId":"41"})
@@ -3652,47 +3630,49 @@ async fn cancel_ends_the_round_promptly_with_no_fake_failures() {
     let started = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let dropped_at_done = Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
-    let released = Mutex::new(Vec::new());
+    let occupied = Mutex::new(BTreeSet::new());
     let published = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut events = pool_events(SpeedTestOrigin::Manual);
     let mut collected: Vec<(String, Value)> = Vec::new();
     let t0 = Instant::now();
 
-    let waves = two_waves();
+    let nodes = three_nodes();
     let run = async {
-        drive_pool_waves(
-            &waves,
-            3,
+        drive_pool_slots(
+            &nodes,
+            2,
             &superseded_at(0),
             &cancel,
             &|| None,
             |slot, tag| {
-                let released = &released;
-                let dropped = &dropped;
+                let (occupied, dropped, cancel) = (&occupied, &dropped, &cancel);
                 async move {
                     if tag == DIRECT_TAG {
-                        assert_eq!(dropped.load(Ordering::SeqCst), 2);
-                        released.lock().unwrap().push(slot);
+                        if cancel.reason().is_some() {
+                            assert_eq!(dropped.load(Ordering::SeqCst), 3);
+                        }
+                        occupied.lock().unwrap().remove(&slot);
+                    } else {
+                        occupied.lock().unwrap().insert(slot);
                     }
                     true
                 }
             },
-            plain(|port| {
+            plain(|_| {
                 let guard = CountsDrop(Arc::clone(&dropped));
                 let started = Arc::clone(&started);
                 async move {
-                    started.fetch_add(1, Ordering::SeqCst);
-                    if port == 10000 {
+                    let _guard = guard;
+                    if started.fetch_add(1, Ordering::SeqCst) == 0 {
                         return Ok(120_u32); // a 在取消之前出值
                     }
-                    let _guard = guard;
-                    std::future::pending::<Measured>().await // b 永不返回
+                    std::future::pending::<Measured>().await // b 与补进来的 c 永不返回
                 }
             }),
             &mut events.sink(|ev: &str, payload: Value| {
                 if ev == EVENT_SPEED_TEST_DONE {
                     dropped_at_done.store(dropped.load(Ordering::SeqCst), Ordering::SeqCst);
-                    assert_eq!(*released.lock().unwrap(), vec![0, 1]);
+                    assert!(occupied.lock().unwrap().is_empty(), "动过的槽都已归还");
                 }
                 if ev == EVENT_SPEED_TEST_RESULT {
                     published.fetch_add(1, Ordering::SeqCst);
@@ -3705,8 +3685,8 @@ async fn cancel_ends_the_round_promptly_with_no_fake_failures() {
         .await
     };
     let trigger = async {
-        // 等 a 的结果已发布、b 已在飞，再取消。
-        while started.load(Ordering::SeqCst) < 2 || published.load(Ordering::SeqCst) < 1 {
+        // 等 a 的结果已发布、b 与 c 已在飞，再取消。
+        while started.load(Ordering::SeqCst) < 3 || published.load(Ordering::SeqCst) < 1 {
             tokio::task::yield_now().await;
         }
         cancel.cancel(InterruptReason::Cancelled);
@@ -3731,8 +3711,8 @@ async fn cancel_ends_the_round_promptly_with_no_fake_failures() {
     );
     assert_eq!(
         dropped_at_done.load(Ordering::SeqCst),
-        2,
-        "终态发出时，本波两个测量任务（含那个永不返回的）都已析构"
+        3,
+        "终态发出时，三个测量任务（含两个永不返回的）都已析构"
     );
     drop(events);
     let (last_event, done) = collected.last().unwrap();
@@ -3798,12 +3778,12 @@ async fn a_manual_request_preempts_a_lower_priority_run_and_waits_for_it() {
     assert_eq!(low.cancel().reason(), None, "被拒的请求不得取消持有者");
 
     let mut collected: Vec<(String, Value)> = Vec::new();
-    let waves = two_waves();
+    let nodes = three_nodes();
     let low_run = async {
         // 持闸的一轮：测量永不返回，只能靠被抢占收口。
-        let (_, outcome) = drive_pool_waves(
-            &waves,
-            3,
+        let (_, outcome) = drive_pool_slots(
+            &nodes,
+            2,
             &superseded_at(0),
             low.cancel(),
             &|| None,
@@ -3869,14 +3849,14 @@ fn origin_priority_is_manual_over_failover_over_schedule() {
 #[tokio::test]
 async fn a_network_change_voids_only_the_measurement_that_straddles_it() {
     let epoch = Arc::new(AtomicU64::new(3));
-    // K=1：逐个测，免得同波的另一个节点也跨过这次变化。
-    let waves = plan_waves(&pairs(&[("a", "tag-a"), ("b", "tag-b"), ("c", "tag-c")]), 1);
+    // 一个槽：逐个测，免得另一个节点也跨过这次变化。
+    let nodes = pairs(&[("a", "tag-a"), ("b", "tag-b"), ("c", "tag-c")]);
     let mut events = pool_events(SpeedTestOrigin::Manual);
     let mut collected: Vec<(String, Value)> = Vec::new();
     let first = AtomicBool::new(true);
-    let (results, outcome) = drive_pool_waves(
-        &waves,
-        3,
+    let (results, outcome) = drive_pool_slots(
+        &nodes,
+        1,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| Some(epoch.load(Ordering::SeqCst)),
@@ -4264,7 +4244,7 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     assert_eq!(occurrences(&failover, "SpeedTestGuard::acquire("), 1);
     assert!(failover.contains("SpeedTestGuard::acquire(SpeedTestOrigin::Failover).await"));
     assert!(failover.contains("origin:SpeedTestOrigin::Failover,"));
-    assert!(failover.contains("drive_runtime_probe(candidates,&waves,&superseded,guard.cancel(),"));
+    assert!(failover.contains("drive_runtime_probe(candidates,width,&superseded,guard.cancel(),"));
     assert!(failover.contains("letmutsink=events.sink(|_,_|{});"));
     assert!(failover
         .contains("&mutsink,targets.pool_ports.as_slice(),&readback,Some((scope,url,true)),)"));
@@ -4282,7 +4262,7 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-//  周期一轮：准入、事件形态、冻结判据、波宽与本机侧减半。
+//  周期一轮：准入、事件形态、冻结判据、并发与本机侧减半。
 // ══════════════════════════════════════════════════════════════════════════════
 
 use crate::events::channel::EVENT_SPEED_TEST_RESULT;
@@ -4467,7 +4447,7 @@ async fn a_scheduled_round_publishes_only_per_node_results() {
     assert_eq!(report.measured.values().filter(|ok| **ok).count(), 1);
     assert!(report.unmeasured.is_empty());
     assert_eq!(report.skipped, vec![("ghost".to_string(), "notInPool")]);
-    assert_eq!(report.width, 2, "波宽不超过池端口数");
+    assert_eq!(report.width, 2, "并发不超过池端口数");
     // 结果由发布口入账；被预筛跳过的节点登记了原因。
     assert_eq!(bench.ledger.len(), 3);
     assert!(bench
@@ -4723,9 +4703,9 @@ async fn an_abort_requested_before_admission_is_honoured() {
     assert_eq!(report.unmeasured, bench.targets(2));
 }
 
-/// 波宽：实际并发 8、池端口 64 时，任何一波不超过 8 个节点，且只用前 8 个槽。
+/// 实际并发 8、池端口 64 时，同时在飞不超过 8 个节点，且只用前 8 个槽。
 #[tokio::test]
-async fn the_wave_width_is_the_actual_concurrency_not_the_pool_size() {
+async fn the_pool_width_is_the_actual_concurrency_not_the_pool_size() {
     let bench = ScheduleBench::new(20, 64);
     let slots = Mutex::new(BTreeSet::new());
     let ports = Arc::new(Mutex::new(BTreeSet::new()));
@@ -4764,12 +4744,12 @@ async fn the_wave_width_is_the_actual_concurrency_not_the_pool_size() {
     assert_eq!(report.measured.len(), 20);
     assert_eq!(*slots.lock().unwrap(), (0..8).collect());
     assert_eq!(*ports.lock().unwrap(), (10_000..10_008).collect());
-    assert!(peak.load(Ordering::SeqCst) <= 8, "同时在飞的测量不超过波宽");
+    assert!(peak.load(Ordering::SeqCst) <= 8, "同时在飞的测量不超过并发");
 }
 
-/// 波宽取值表：实际并发、池端口数、可测节点数三者取小。
+/// 并发取值表：实际并发、池端口数、可测节点数三者取小。
 #[test]
-fn wave_width_is_the_smallest_of_concurrency_pool_and_targets() {
+fn pool_width_is_the_smallest_of_concurrency_pool_and_targets() {
     for (concurrency, pool, testable, expected) in [
         (8, 64, 300, 8),
         (32, 16, 300, 16),
@@ -4778,7 +4758,7 @@ fn wave_width_is_the_smallest_of_concurrency_pool_and_targets() {
         (32, 64, 0, 0),
     ] {
         assert_eq!(
-            wave_width(concurrency, pool, testable),
+            pool_width(concurrency, pool, testable),
             expected,
             "{concurrency}/{pool}/{testable}"
         );
@@ -4809,9 +4789,9 @@ fn configured_concurrency_falls_back_to_auto_outside_the_platform_range() {
     assert_eq!(of(json!(17), Platform::Ios), 16);
 }
 
-/// 跑一轮八槽十二节点的分波，第一个被测的节点第一次连本机探针口被拒。返回
-/// （结果，各波用到的最大槽序，是否减半过）。
-async fn waves_with_one_local_refusal(
+/// 跑一轮八槽十二节点，第一个被测的节点第一次连本机探针口被拒。返回
+/// （结果，每次从槽 0 取起的一段里用到的最大槽序，是否减半过）。
+async fn round_with_one_local_refusal(
     local_side_halving: bool,
 ) -> (RoundResults, Vec<usize>, bool) {
     let testable: Vec<(String, String)> = (0..12)
@@ -4819,12 +4799,11 @@ async fn waves_with_one_local_refusal(
         .collect();
     let ports: Vec<u16> = (10_000..10_008).collect();
     let refused = Arc::new(AtomicBool::new(false));
-    // 每波的热切先于测量：记下每波见到的最大槽序。
     let widest: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-    let mut trace = WaveTrace::default();
-    let (results, reason) = drive_pool_waves_inner(
-        &plan_waves(&testable, 8),
-        12,
+    let mut trace = PoolTrace::default();
+    let (results, reason) = drive_pool_slots_inner(
+        &testable,
+        8,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| None,
@@ -4862,15 +4841,15 @@ async fn waves_with_one_local_refusal(
     (results, widest, trace.halved)
 }
 
-/// 本机侧报错（连本机探针口被拒）：该节点不记失败、排回队尾重测，其后各波宽度减半，本轮内不回升。
+/// 本机侧报错（连本机探针口被拒）：该节点不记失败、排回队尾重测；在飞的走完后并发减半，本轮内不回升。
 #[tokio::test]
-async fn a_local_side_error_halves_the_wave_width_and_spares_the_node() {
-    let (results, widest, halved) = waves_with_one_local_refusal(true).await;
+async fn a_local_side_error_halves_the_pool_width_and_spares_the_node() {
+    let (results, widest, halved) = round_with_one_local_refusal(true).await;
     assert!(halved);
     assert_eq!(
         widest,
         vec![7, 3, 0],
-        "第一波 8 槽；减半后一波 4 槽；被拒的节点排在最后重测"
+        "先 8 槽；减半后 4 槽；被拒的节点排在最后重测"
     );
     assert_eq!(results.len(), 12);
     assert!(
@@ -4889,11 +4868,11 @@ async fn engine_pressure_retries_at_lower_width_and_preserves_unmeasured_results
     ];
     for exhausted_after_narrowing in [false, true] {
         let attempts = Arc::new(AtomicUsize::new(0));
-        let mut trace = WaveTrace::default();
+        let mut trace = PoolTrace::default();
         let mut done = Value::Null;
-        let (results, reason) = drive_pool_waves_traced(
-            &plan_waves(&candidates, 2),
-            candidates.len(),
+        let (results, reason) = drive_pool_slots_traced(
+            &candidates,
+            2,
             &|| false,
             &SpeedTestCancel::default(),
             &|| None,
@@ -4940,12 +4919,11 @@ async fn engine_pressure_retries_at_lower_width_and_preserves_unmeasured_results
     }
 }
 
-/// 回退开关关掉：本机侧错误按传输错记账，波宽不变。
+/// 回退开关关掉：本机侧错误按传输错记账，并发不变，空槽照常补位。
 #[tokio::test]
 async fn with_local_side_halving_off_the_error_is_a_transport_failure() {
-    let (results, widest, halved) = waves_with_one_local_refusal(false).await;
+    let (results, _, halved) = round_with_one_local_refusal(false).await;
     assert!(!halved);
-    assert_eq!(widest, vec![7, 3]);
     assert_eq!(
         crate::commands::speedtest::round_results_json(&results)["n0"],
         json!(-1)
@@ -4963,21 +4941,22 @@ async fn with_local_side_halving_off_the_error_is_a_transport_failure() {
     const { assert!(LOCAL_SIDE_HALVING, "出包取值") };
 }
 
-/// 减半不低于 4；已经在下限上的波宽不再变，也不算减半过。同一个节点只重排一次。
+/// 减半不低于 4；已经在下限上的并发不再变，也不算减半过。同一个节点只重排一次。
+/// 槽 0 一直连不上：它立刻报错、立刻空出来，但在飞的走完之前不取新节点，所以不会把整队都吃掉。
 #[tokio::test]
 async fn halving_stops_at_the_floor_and_a_node_is_requeued_once() {
-    // 起始 6：第一波 6 个，减到 4；被拒的两个节点排在最后一波，其中第一个已重排过、再撞即缺席。
-    // 起始 4：已在下限上，各波都是 4 个。
+    // 起始 6：先 6 个，减到 4；被拒的两个节点排在最后，其中第一个已重排过、再撞即缺席。
+    // 起始 4：已在下限上，每段都是 4 个。
     for (width, expected, halved) in [(6, vec![5, 3, 1], true), (4, vec![3, 3, 3, 0], false)] {
         let testable: Vec<(String, String)> = (0..10)
             .map(|n| (format!("n{n}"), format!("tag-n{n}")))
             .collect();
         let ports: Vec<u16> = (10_000..10_008).collect();
         let widest: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-        let mut trace = WaveTrace::default();
-        let (results, _) = drive_pool_waves_inner(
-            &plan_waves(&testable, width),
-            10,
+        let mut trace = PoolTrace::default();
+        let (results, _) = drive_pool_slots_inner(
+            &testable,
+            width,
             &superseded_at(0),
             &SpeedTestCancel::default(),
             &|| None,
@@ -4992,7 +4971,7 @@ async fn halving_stops_at_the_floor_and_a_node_is_requeued_once() {
                 }
                 async { true }
             },
-            // 槽 0 的口一直连不上：每波排在槽 0 的那个节点都受影响。
+            // 槽 0 的口一直连不上：每段排在槽 0 的那个节点都受影响。
             plain(|port| async move {
                 if port == 10_000 {
                     Err(MeasureFailure::new(FailPhase::Connect, FailKind::Local))
@@ -5009,14 +4988,18 @@ async fn halving_stops_at_the_floor_and_a_node_is_requeued_once() {
         )
         .await;
         let widest = widest.into_inner().unwrap();
-        assert_eq!(widest, expected, "起始波宽 {width}");
-        assert_eq!(trace.halved, halved, "起始波宽 {width}");
-        assert!(widest.iter().skip(1).all(|slot| *slot < MIN_WAVE_WIDTH));
+        assert_eq!(widest, expected, "起始并发 {width}");
+        assert_eq!(trace.halved, halved, "起始并发 {width}");
+        assert!(widest.iter().skip(1).all(|slot| *slot < MIN_POOL_WIDTH));
         assert!(
             results.values().all(|latency| latency == &Ok(100)),
             "连不上本机口的节点缺席，不记 -1"
         );
-        assert!(results.len() < 10, "反复撞上的节点最终缺席，队列会排空");
+        assert_eq!(
+            results.len(),
+            9,
+            "只有两次都排到槽 0 的那个节点缺席，队列会排空"
+        );
     }
 }
 
@@ -5195,7 +5178,7 @@ fn leaked_ledger() -> &'static MeasurementLedger {
     Box::leak(Box::new(MeasurementLedger::new()))
 }
 
-/// 跑一轮 `two_waves()`（a、b 在第一波的槽 0、1，c 在第二波的槽 0）。三条测量连接的本机源端口
+/// 用两个槽跑一轮 `three_nodes()`（a、b 先占槽 0、1，c 随后用槽 0）。三条测量连接的本机源端口
 /// 按起测顺序取 40001、40002、40003；每个节点都测出 120。事件经盖章出口收集。
 async fn readback_round(
     readback: &Readback,
@@ -5203,9 +5186,9 @@ async fn readback_round(
 ) -> (RoundResults, Vec<(String, Value)>) {
     let calls = std::sync::atomic::AtomicUsize::new(0);
     let mut collected: Vec<(String, Value)> = Vec::new();
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| Some(5),
@@ -5575,7 +5558,7 @@ async fn a_confirmed_readback_reaches_the_event_and_the_ledger() {
 }
 
 /// 对账键是「入站 tag + 源端口」两项，由**生产的见证**自己建键。假内核给每条测量连接先发它
-/// 自己的记录，再发两条诱饵：同一入站、上一波的源端口；同一源端口、另一个入站。只按其中一项建键
+/// 自己的记录，再发两条诱饵：同一入站、上一个节点的源端口；同一源端口、另一个入站。只按其中一项建键
 /// 的见证会让诱饵盖掉真记录。
 #[tokio::test]
 async fn readback_is_keyed_by_inbound_and_source_port() {
@@ -5590,9 +5573,9 @@ async fn readback_is_keyed_by_inbound_and_source_port() {
     let mut collected: Vec<(String, Value)> = Vec::new();
     // a、c 先后用槽 0（池端口 10000），b 用槽 1；源端口按起测顺序取 40001、40002、40003。
     let leaf = ["tag-a", "tag-b", "tag-c"];
-    let (results, outcome) = drive_pool_waves(
-        &two_waves(),
-        3,
+    let (results, outcome) = drive_pool_slots(
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         &|| Some(5),
@@ -5979,9 +5962,9 @@ async fn an_unverified_readback_publishes_the_same_value_and_stays_selectable() 
     ) -> (Vec<(String, Value)>, Duration) {
         let mut collected: Vec<(String, Value)> = Vec::new();
         let t0 = Instant::now();
-        drive_pool_waves(
-            &two_waves(),
-            3,
+        drive_pool_slots(
+            &three_nodes(),
+            2,
             &superseded_at(0),
             &SpeedTestCancel::default(),
             &|| Some(5),
@@ -6033,7 +6016,7 @@ async fn an_unverified_readback_publishes_the_same_value_and_stays_selectable() 
     );
     assert_eq!(latencies(&with).len(), 3);
     assert_eq!(latencies(&with)[0][1], json!(40));
-    // 正向对照：等待确实发生了（两波各等满一次上限），只是没算进数值。
+    // 正向对照：等待确实发生了（同一个槽先后两个节点各等满一次上限），只是没算进数值。
     assert_eq!(witness.max_wait_ms(), READBACK_WAIT_MS);
     assert_eq!(
         took - plain_took,
@@ -6140,11 +6123,11 @@ async fn the_witness_stream_is_gone_before_the_terminal_event() {
     );
     let cancel = SpeedTestCancel::default();
     let dropped_at_done = Arc::new(AtomicBool::new(false));
-    let waves = two_waves();
+    let nodes = three_nodes();
     let run = async {
-        drive_pool_waves(
-            &waves,
-            3,
+        drive_pool_slots(
+            &nodes,
+            2,
             &superseded_at(0),
             &cancel,
             &|| None,
@@ -6852,7 +6835,7 @@ fn production_entries_wire_the_readback() {
     assert_eq!(occurrences(&round, "(deps.open_readback)()"), 1);
     for early in [
         "returnScheduledRound::Busy(deps.gate.holder());",
-        "ifwaves.is_empty(){returnScheduledRound::Ran(report);}",
+        "ifwidth==0{returnScheduledRound::Ran(report);}",
         "next_speed_test_run_id(deps.sequence)else{returnScheduledRound::Ran(report);};",
     ] {
         let at = round
@@ -6918,8 +6901,8 @@ async fn runtime_probe(
     let mut events = pool_events(SpeedTestOrigin::Failover).with_ledger(leaked_ledger());
     let mut sink = events.sink(|_, _| {});
     let batch = drive_runtime_probe(
-        &pairs(&[("a", "tag-a"), ("b", "tag-b"), ("c", "tag-c")]),
-        &two_waves(),
+        &three_nodes(),
+        2,
         &superseded_at(0),
         &SpeedTestCancel::default(),
         |_, _| async { true },
@@ -7211,12 +7194,12 @@ async fn the_readback_wait_stays_outside_the_value_measured_by_the_production_pa
         SpeedBindingContext::default(),
     );
     let mut collected: Vec<(String, Value)> = Vec::new();
-    let waves = plan_waves(&pairs(&[("a", "tag-a")]), 1);
+    let nodes = pairs(&[("a", "tag-a")]);
     let pool_ports = [port];
     let started = std::time::Instant::now();
     let (results, _) =
-        drive_pool_waves(
-            &waves,
+        drive_pool_slots(
+            &nodes,
             1,
             &superseded_at(0),
             &SpeedTestCancel::default(),
@@ -7379,10 +7362,10 @@ async fn a_failed_tunnel_still_withdraws_its_registration() {
     );
     let registered_mid_flight = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut collected: Vec<(String, Value)> = Vec::new();
-    let waves = plan_waves(&pairs(&[("a", "tag-a")]), 1);
+    let nodes = pairs(&[("a", "tag-a")]);
     let pool_ports = [port];
-    let (results, _) = drive_pool_waves(
-        &waves,
+    let (results, _) = drive_pool_slots(
+        &nodes,
         1,
         &superseded_at(0),
         &SpeedTestCancel::default(),

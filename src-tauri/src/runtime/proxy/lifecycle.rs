@@ -2755,7 +2755,7 @@ impl ProxyRuntime {
         }
     }
 
-    /// **§15.11**：当前生命周期世代（测速分波编排的**让位判据**之一）。
+    /// **§15.11**：当前生命周期世代（测速编排的**让位判据**之一）。
     ///
     /// = 上游 `SpeedTestService.getCoreGeneration()`。`start`/`stop`/`restart`/`regen` 均先
     /// [`bump_generation`](Self::bump_generation) 再动核 ⇒ 「核被换掉/停掉」⟺「世代已变」。
