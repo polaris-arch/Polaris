@@ -1,5 +1,5 @@
 /** Shared Web primary navigation; native UIKit owns its own bar. */
-import { useLayoutEffect, useRef, type ReactElement, type SVGProps } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type SVGProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   NavConnectionsIcon,
@@ -38,6 +38,14 @@ export function BottomNavigation({
   const { t } = useTranslation();
   const navRef = useRef<HTMLElement>(null);
   const markRef = useRef<HTMLSpanElement>(null);
+  // The plate answers the tap in the next frame. The page behind it may take longer to build.
+  const [picked, setPicked] = useState<DestinationId>();
+  const current = picked ?? active;
+  const pick = (id: DestinationId) => {
+    if (id === active) { onSelect(id); return; }
+    setPicked(id);
+    requestAnimationFrame(() => setTimeout(() => onSelect(id)));
+  };
   const placeMark = () => {
     const mark = markRef.current;
     const item = navRef.current?.querySelector<HTMLElement>(".m-nav-item[aria-current='page']");
@@ -47,7 +55,8 @@ export function BottomNavigation({
     mark.style.transform = `translate(${item.offsetLeft + (item.offsetWidth - size) / 2}px, ${
       item.offsetTop + (item.offsetHeight - size) / 2}px)`;
   };
-  useLayoutEffect(placeMark, [active]);
+  useLayoutEffect(placeMark, [current]);
+  useEffect(() => setPicked(undefined), [active]);
   useLayoutEffect(() => {
     const items = navRef.current?.querySelectorAll<HTMLElement>('.m-nav-item');
     if (!items) return;
@@ -77,7 +86,7 @@ export function BottomNavigation({
         <span ref={markRef} className="m-nav-mark" aria-hidden="true" />
         {DESTINATIONS.map((d) => {
           const Icon = ICONS[d.id];
-          const isActive = d.id === active;
+          const isActive = d.id === current;
           const indicator = d.id === 'home' ? homeIndicator : undefined;
           const title = t(d.labelKey);
           return (
@@ -88,7 +97,7 @@ export function BottomNavigation({
               aria-current={isActive ? 'page' : undefined}
               className="m-nav-item"
               key={d.id}
-              onClick={() => onSelect(d.id)}
+              onClick={() => pick(d.id)}
               type="button"
             >
               <span className="m-nav-icon-wrap">

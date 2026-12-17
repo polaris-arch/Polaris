@@ -39,7 +39,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
  * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import { NodeSpeedStopIcon } from '@/icons/NodeSpeedStopIcon';
 import { StableLabel } from '../StableLabel';
@@ -323,7 +323,8 @@ export function nodeExplanationSections(row: NodeRowVM, t: NodesScreenViewProps[
   return sections;
 }
 
-function NodeRow({
+/** Opening a sheet or a test result must not render every other row again. */
+const NodeRow = memo(function NodeRow({
   row,
   t,
   batchMode,
@@ -429,7 +430,7 @@ function NodeRow({
       </span>}
     </div>
   );
-}
+});
 
 const EMPTY_KEY: Record<EmptyKind, string> = {
   filtered: 'nodes.emptyFiltered',
@@ -455,12 +456,17 @@ const TS_EXIT_KEY: Record<string, string> = {
   'exit-device-offline': 'home.tsExitDeviceOfflineWarn',
 };
 
+const FIRST_ROWS = 24;
 const NODE_CARD_MIN_EM = 15;
 // P140's tabletop grid uses the upper pane's content width, not the whole window.
 const TABLETOP_NODE_COLUMNS_REM = { two: 28, three: 43 } as const;
 
 export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const { t, preferredView } = props;
+  // A long list opens with its first screen and fills in right after.
+  const [filled, setFilled] = useState(false);
+  useEffect(() => startTransition(() => setFilled(true)), []);
+  const rows = filled ? props.rows : props.rows.slice(0, FIRST_ROWS);
   const search = useMobileToolbarSearch(props.search, props.onSearch);
   const sectionRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -612,6 +618,11 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
     | null
   >(null);
   const closeSheet = useCallback(() => setSheet(null), []);
+  const { onRowActionsOpen } = props;
+  const openRow = useCallback((row: NodeRowVM) => {
+    onRowActionsOpen(row);
+    setSheet({ kind: 'row', row });
+  }, [onRowActionsOpen]);
   const collapseToolbar = () => {
     search.close();
     setSheet(current => current?.kind === 'add' ? null : current);
@@ -848,7 +859,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
         <div key="rows" ref={listRef} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'}
           data-node-card-columns={view === 'cards' ? cardColumns : undefined} data-node-compact-list={!cardsFit || undefined} role="list">
           {props.autoSelectStatus && <div className="mn-list-status" role="listitem">{props.autoSelectStatus}</div>}
-          {props.rows.map((row) => (
+          {rows.map((row) => (
             <NodeRow
               key={row.server.id}
               row={row}
@@ -857,10 +868,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
               selected={props.selectedIds.has(row.server.id)}
               onUseAsExit={props.onUseAsExit}
               onToggleSelect={props.onToggleSelect}
-              onOpenActions={(r) => {
-                props.onRowActionsOpen(r);
-                setSheet({ kind: 'row', row: r });
-              }}
+              onOpenActions={openRow}
             />
           ))}
         </div>

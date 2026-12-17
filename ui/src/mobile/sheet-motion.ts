@@ -11,7 +11,7 @@ export function installSheetMotion(panel: HTMLElement, scrim: HTMLElement): () =
   const docked = window.innerHeight - panel.getBoundingClientRect().bottom <= 48;
   const play = (leaving: boolean): Animation => {
     const options: KeyframeAnimationOptions = leaving
-      ? { duration: 240, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' }
+      ? { duration: 240, easing: 'cubic-bezier(.32, .72, 0, 1)', fill: 'forwards' }
       : { duration: docked ? 380 : 240, easing: 'cubic-bezier(.32, .72, 0, 1)' };
     const away: Keyframe = !docked ? { opacity: 0, scale: .94 } : { translate: `0 ${Math.ceil(window.innerHeight - panel.getBoundingClientRect().top)}px` };
     const frames = (end: Keyframe): Keyframe[] => leaving ? [{}, end] : [end, {}];

@@ -859,7 +859,7 @@ export function MobileNodesScreen(): ReactElement {
         runSpeedTest(speedTestableIds(visibleServers, speedTestCaps, stagedOnly))
       }
       addItems={addItems}
-      onUseAsExit={(row) => void onUseAsExit(row)}
+      onUseAsExit={onUseAsExit}
       rowItems={rowItems}
       onRowActionsOpen={onRowActionsOpen}
       testableTotal={testableTotal}

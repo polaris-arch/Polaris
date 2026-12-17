@@ -3,12 +3,12 @@ import { flushSync } from 'react-dom';
 let current: ViewTransition | undefined;
 
 /**
- * A tab fades in. On iOS, push and pop slide like a navigation controller.
+ * On iOS, push and pop slide like a navigation controller.
  * Without view transitions, or with reduced motion, the page just changes.
  */
-export function turnPage(kind: 'push' | 'pop' | 'tab', show: () => void): void {
+export function turnPage(kind: 'push' | 'pop', show: () => void): void {
   const root = globalThis.document?.documentElement;
-  if (!root || (kind !== 'tab' && root.dataset.mobileOs !== 'ios') || !('startViewTransition' in document) ||
+  if (!root || root.dataset.mobileOs !== 'ios' || !('startViewTransition' in document) ||
       matchMedia('(prefers-reduced-motion: reduce)').matches) {
     show();
     return;

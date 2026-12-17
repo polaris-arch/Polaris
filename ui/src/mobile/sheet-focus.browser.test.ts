@@ -1477,7 +1477,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(() => (window as any).__nativeTabs.theme('system'));
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
       await web.getByRole('button', { name: '首页' }).click();
-      expect(await active.textContent()).toBe('home');
+      await expect.poll(() => active.textContent()).toBe('home');
     } finally { await page.close(); }
   }, 30_000);
   it.each([{ width: 920, height: 412, inset: 24 }, { width: 390, height: 780, inset: 48 }])(
@@ -2460,7 +2460,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(() => (window as any).__nativeTabs.intent('nodes'));
       expect(await page.locator('[data-active]').textContent()).toBe('home');
       await web.locator('button').nth(1).click();
-      expect(await page.locator('[data-active]').textContent()).toBe('nodes');
+      await expect.poll(() => page.locator('[data-active]').textContent()).toBe('nodes');
       expect(await page.evaluate(() => (window as any).__nativeTabs.calls.length)).toBe(1);
       await page.goto(origin + '/__sheet-focus?native-tabs');
       await page.locator('.m-nav').waitFor();

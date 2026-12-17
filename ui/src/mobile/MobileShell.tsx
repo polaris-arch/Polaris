@@ -234,8 +234,13 @@ export function MobileShell({
   const pageRef = useRef<HTMLDivElement>(null);
   // Top-level destinations share one scroll container. Reset only after a
   // different destination commits, not when its cards or detail state change.
+  const opened = useRef(active);
   useLayoutEffect(() => {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+    if (opened.current === active) return;
+    opened.current = active;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    pageRef.current?.animate?.([{ opacity: 0 }, {}], { duration: 180, easing: 'ease-out' });
   }, [active]);
   useLayoutEffect(() => {
     if (uiTheme === undefined) return; // Keep the native theme seed until config is known.

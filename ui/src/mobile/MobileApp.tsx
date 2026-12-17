@@ -78,7 +78,6 @@ import { MobilePendingBar } from './MobilePendingBar';
 import { MobileReconnectNotice } from './MobileReconnectNotice';
 import { MobileToaster } from './MobileToaster';
 import { DEFAULT_DESTINATION, type DestinationId } from './destinations';
-import { turnPage } from './page-turn';
 import { MobileShell } from './MobileShell';
 import { mobileCoreLifecycle } from './mobile-power';
 import { selectMobileUiTheme, useAppStore } from '@/store/app-store';
@@ -237,7 +236,7 @@ export function MobileApp(): ReactElement {
   const onSelect = (destination: DestinationId) => {
     // Ordinary navigation must not inherit a one-off Home rule drill-down.
     useExactRuleFilter.getState().setExactRule(null);
-    turnPage('tab', () => setActive(destination));
+    setActive(destination);
   };
 
   const Screen = SCREENS[active];

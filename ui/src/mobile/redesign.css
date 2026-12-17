@@ -1403,21 +1403,12 @@
   :root[data-page-turn='pop']::view-transition-old(root) { z-index:1; animation-name:m-page-over; }
   :root[data-page-turn='push']::view-transition-new(root),
   :root[data-page-turn='pop']::view-transition-new(root) { animation-direction:reverse; animation-timing-function:cubic-bezier(1, 0, .68, .28); }
-  /* A tab fades in over the page it replaces. The capsule and its button stay put above the page that runs beneath them. */
-  :root[data-page-turn='tab'] .m-scroll { view-transition-name:m-page; }
+  /* The capsule and its button stay put above the page that slides beneath them. */
   :root[data-page-turn] .m-dock > .m-nav { view-transition-name:m-nav; }
   :root[data-page-turn] .m-dock > .floating-action-dock:not(:empty) { view-transition-name:m-action; }
   :root[data-page-turn]::view-transition-group(m-nav),
   :root[data-page-turn]::view-transition-group(m-action) { border-radius:999px; } /* the glass keeps its shape */
-  :root[data-page-turn='tab']::view-transition-old(root),
-  :root[data-page-turn='tab']::view-transition-old(m-nav) { display:none; }
-  :root[data-page-turn='tab']::view-transition-new(root),
-  :root[data-page-turn='tab']::view-transition-new(m-nav) { animation:none; } /* live, so the plate slides inside it */
-  :root[data-page-turn='tab']::view-transition-old(m-page) { animation:m-tab-out 120ms ease-out both; }
-  :root[data-page-turn='tab']::view-transition-new(m-page) { animation:m-tab-in 240ms cubic-bezier(.2, .8, .2, 1) both; }
 }
-@keyframes m-tab-out { to { opacity:0; } }
-@keyframes m-tab-in { from { opacity:0; transform:scale(.985); } }
 @keyframes m-page-over { to { transform:translateX(calc(100% * var(--page-turn))); } }
 @keyframes m-page-beneath { to { transform:translateX(calc(-30% * var(--page-turn))); filter:brightness(.94); } }
 
