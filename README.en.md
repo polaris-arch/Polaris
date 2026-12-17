@@ -32,15 +32,30 @@ Download installers from [GitHub Releases](https://github.com/polaris-arch/Polar
 
 ### Desktop
 
-![Desktop home](docs/screenshots/home.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/home.webp">
+  <img src="docs/screenshots/en-US/light/home.webp" alt="Desktop home">
+</picture>
 
 <details>
 <summary>More desktop screens</summary>
 
-<img src="docs/screenshots/nodes.png" width="46%" alt="Node management">
-<img src="docs/screenshots/rules.png" width="46%" alt="Routing rules">
-<img src="docs/screenshots/connections.png" width="46%" alt="Live connections">
-<img src="docs/screenshots/settings.png" width="46%" alt="Settings">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/nodes.webp">
+  <img src="docs/screenshots/en-US/light/nodes.webp" width="46%" alt="Node management">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/rules.webp">
+  <img src="docs/screenshots/en-US/light/rules.webp" width="46%" alt="Routing rules">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/connections.webp">
+  <img src="docs/screenshots/en-US/light/connections.webp" width="46%" alt="Live connections">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/settings.webp">
+  <img src="docs/screenshots/en-US/light/settings.webp" width="46%" alt="Settings">
+</picture>
 
 </details>
 
@@ -49,19 +64,31 @@ Download installers from [GitHub Releases](https://github.com/polaris-arch/Polar
 **Android portrait**
 
 <p align="center">
-<img src="docs/screenshots/mobile-home.png" width="30%" alt="Mobile home">
-<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="Nodes and subscriptions">
-<img src="docs/screenshots/mobile-rules.png" width="30%" alt="Routing rules">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-home.webp">
+  <img src="docs/screenshots/en-US/light/mobile-home.webp" width="30%" alt="Mobile home">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-nodes.webp">
+  <img src="docs/screenshots/en-US/light/mobile-nodes.webp" width="30%" alt="Nodes and subscriptions">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-rules.webp">
+  <img src="docs/screenshots/en-US/light/mobile-rules.webp" width="30%" alt="Routing rules">
+</picture>
 </p>
 
 <details>
 <summary>iPhone Duo unfolded layout (simulated)</summary>
 
-<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="Activity screen in the unfolded iPhone Duo layout, with app navigation on the right.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-iphone-duo.webp">
+  <img src="docs/screenshots/en-US/light/mobile-iphone-duo.webp" width="640" alt="Activity screen in the unfolded iPhone Duo layout, with app navigation on the right.">
+</picture>
 
 </details>
 
-Screenshots use the Polaris frontend with sample data. The Duo preview uses simulated window geometry and omits iOS system controls.
+Screenshots use the Polaris development frontend and sample data. They follow GitHub’s light or dark appearance. The unfolded Duo preview simulates window geometry and omits native iOS controls.
 
 ## Features
 

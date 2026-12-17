@@ -32,15 +32,30 @@
 
 ### 桌面端
 
-![桌面首页](docs/screenshots/home.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/home.webp">
+  <img src="docs/screenshots/zh-CN/light/home.webp" alt="桌面首页">
+</picture>
 
 <details>
 <summary>更多桌面界面</summary>
 
-<img src="docs/screenshots/nodes.png" width="46%" alt="节点管理">
-<img src="docs/screenshots/rules.png" width="46%" alt="分流规则">
-<img src="docs/screenshots/connections.png" width="46%" alt="实时连接">
-<img src="docs/screenshots/settings.png" width="46%" alt="设置">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/nodes.webp">
+  <img src="docs/screenshots/zh-CN/light/nodes.webp" width="46%" alt="节点管理">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/rules.webp">
+  <img src="docs/screenshots/zh-CN/light/rules.webp" width="46%" alt="分流规则">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/connections.webp">
+  <img src="docs/screenshots/zh-CN/light/connections.webp" width="46%" alt="实时连接">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/settings.webp">
+  <img src="docs/screenshots/zh-CN/light/settings.webp" width="46%" alt="设置">
+</picture>
 
 </details>
 
@@ -49,19 +64,31 @@
 **Android 竖屏**
 
 <p align="center">
-<img src="docs/screenshots/mobile-home.png" width="30%" alt="移动首页">
-<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="节点与订阅">
-<img src="docs/screenshots/mobile-rules.png" width="30%" alt="分流规则">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-home.webp">
+  <img src="docs/screenshots/zh-CN/light/mobile-home.webp" width="30%" alt="移动首页">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-nodes.webp">
+  <img src="docs/screenshots/zh-CN/light/mobile-nodes.webp" width="30%" alt="节点与订阅">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-rules.webp">
+  <img src="docs/screenshots/zh-CN/light/mobile-rules.webp" width="30%" alt="分流规则">
+</picture>
 </p>
 
 <details>
 <summary>iPhone Duo 展开布局（模拟）</summary>
 
-<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="iPhone Duo 展开时的活动页，右侧为应用导航。">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-iphone-duo.webp">
+  <img src="docs/screenshots/zh-CN/light/mobile-iphone-duo.webp" width="640" alt="iPhone Duo 展开时的活动页，右侧为应用导航。">
+</picture>
 
 </details>
 
-截图使用 Polaris 前端和示例数据渲染。Duo 使用模拟窗口数据，不含 iOS 系统控件。
+截图由 Polaris 开发版前端使用示例数据渲染，随 GitHub 外观切换浅色或深色。Duo 为模拟展开布局，不含 iOS 系统控件。
 
 ## 功能
 

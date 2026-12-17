@@ -34,15 +34,30 @@
 
 ### رایانه
 
-![صفحهٔ اصلی رایانه](docs/screenshots/home.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/home.webp">
+  <img src="docs/screenshots/fa/light/home.webp" alt="صفحهٔ اصلی رایانه">
+</picture>
 
 <details>
 <summary>صفحه‌های بیشتر رایانه</summary>
 
-<img src="docs/screenshots/nodes.png" width="46%" alt="مدیریت گره‌ها">
-<img src="docs/screenshots/rules.png" width="46%" alt="مسیریابی">
-<img src="docs/screenshots/connections.png" width="46%" alt="اتصال‌های زنده">
-<img src="docs/screenshots/settings.png" width="46%" alt="تنظیمات">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/nodes.webp">
+  <img src="docs/screenshots/fa/light/nodes.webp" width="46%" alt="مدیریت گره‌ها">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/rules.webp">
+  <img src="docs/screenshots/fa/light/rules.webp" width="46%" alt="مسیریابی">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/connections.webp">
+  <img src="docs/screenshots/fa/light/connections.webp" width="46%" alt="اتصال‌های زنده">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/settings.webp">
+  <img src="docs/screenshots/fa/light/settings.webp" width="46%" alt="تنظیمات">
+</picture>
 
 </details>
 
@@ -51,19 +66,31 @@
 **اندروید در حالت عمودی**
 
 <p align="center">
-<img src="docs/screenshots/mobile-home.png" width="30%" alt="صفحهٔ اصلی موبایل">
-<img src="docs/screenshots/mobile-nodes.png" width="30%" alt="گره‌ها و اشتراک‌ها">
-<img src="docs/screenshots/mobile-rules.png" width="30%" alt="قواعد مسیریابی">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-home.webp">
+  <img src="docs/screenshots/fa/light/mobile-home.webp" width="30%" alt="صفحهٔ اصلی موبایل">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-nodes.webp">
+  <img src="docs/screenshots/fa/light/mobile-nodes.webp" width="30%" alt="گره‌ها و اشتراک‌ها">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-rules.webp">
+  <img src="docs/screenshots/fa/light/mobile-rules.webp" width="30%" alt="قواعد مسیریابی">
+</picture>
 </p>
 
 <details>
 <summary>چیدمان بازشدهٔ iPhone Duo (شبیه‌سازی)</summary>
 
-<img src="docs/screenshots/mobile-iphone-duo.png" width="640" alt="صفحهٔ فعالیت در حالت بازشدهٔ iPhone Duo، با نوار پیمایش در سمت راست.">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-iphone-duo.webp">
+  <img src="docs/screenshots/fa/light/mobile-iphone-duo.webp" width="640" alt="صفحهٔ فعالیت در حالت بازشدهٔ iPhone Duo، با نوار پیمایش در سمت راست.">
+</picture>
 
 </details>
 
-تصاویر با رابط Polaris و داده‌های نمونه تهیه شده‌اند. در پیش‌نمایش Duo ابعاد پنجره شبیه‌سازی شده‌اند و کنترل‌های سیستمی iOS نمایش داده نمی‌شوند.
+تصاویر با رابط نسخهٔ توسعهٔ Polaris و داده‌های نمونه تهیه شده‌اند و تم روشن یا تیرهٔ GitHub را دنبال می‌کنند. در پیش‌نمایش Duo ابعاد پنجرهٔ بازشده شبیه‌سازی شده‌اند و کنترل‌های سیستمی iOS نمایش داده نمی‌شوند.
 
 ## قابلیت‌ها
 
