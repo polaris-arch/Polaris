@@ -356,7 +356,7 @@ class BoxService(
                 synchronized(this) {
                     if (mainAttempt === attempt && MainKernelAttemptRegistry.isCurrent(attempt) &&
                         !attempt.revoked && state == ServiceState.Started) {
-                        notification.onStarted()
+                        commandServer?.let(notification::onStarted)
                     }
                 }
             }
@@ -732,6 +732,7 @@ class BoxService(
             return
         }
         val firstStop = state != ServiceState.Stopping
+        val wasStarted = state == ServiceState.Started
         closeFailed = false
         state = ServiceState.Stopping
         attempt.runtimeAdmission = null
@@ -773,7 +774,11 @@ class BoxService(
                                 // Strict close joins native Start/Reload, physical readers and callbacks.
                                 // Core retires exact V1 sessions only after its duplicate has closed.
                                 closeStage = "native-service"
-                                server?.closeService()
+                                try {
+                                    server?.closeService()
+                                } finally {
+                                    if (wasStarted) QuickControls.checkpointTraffic(server)
+                                }
                                 // A failed native join keeps every original FD in the exact attempt's custody.
                                 server?.let { original -> attempt.tailscaleStore?.closed { AndroidTailscaleStoreCustody.export(original) } }
                                 closeStage = "native-tun-originals"

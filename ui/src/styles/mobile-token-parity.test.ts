@@ -557,16 +557,16 @@ const entryLeg = (leg: string, css: string = srcOf(MOBILE_ENTRY).css) =>
 
 describe('§6.3.5 第 1 条左半边 + 第 2 条：移动端 token 入口（契约 A1 / C）', () => {
 
-  // 桌面小组件由桌面进程绘制，读不到 CSS，颜色和圆角在安卓资源里另存了一份。
+  // 启动器读不到 CSS。小组件复用 App 颜色和间距，外轮廓采用小组件定稿的 24dp 圆角。
   it.each([['values', ':root'], ['values-night', ":root[data-theme='dark']"]])(
-    '安卓小组件 %s 的颜色与圆角等于入口的 token',
+    '安卓小组件 %s 沿用入口颜色、间距和定稿圆角',
     (directory, leg) => {
       const res = (path: string) =>
         readFileSync(new URL(`../../../src-tauri/gen/android/app/src/main/res/${path}`, import.meta.url), 'utf8');
       const tokens = entryLeg(leg);
       const colors = Array.from(res(`${directory}/quick_colors.xml`)
         .matchAll(/<color name="quick_(\w+)">(#\w{6})<\/color>/g), match => [match[1], match[2]]);
-      expect(colors).toHaveLength(11);
+      expect(colors).toHaveLength(12);
       for (const [name, value] of colors) {
         const [h, s, l] = tokens[`--${name.replaceAll('_', '-')}`].split(' ').map(Number.parseFloat);
         const channel = (n: number): string => {
@@ -577,7 +577,7 @@ describe('§6.3.5 第 1 条左半边 + 第 2 条：移动端 token 入口（契�
         expect(value, name).toBe(`#${channel(0)}${channel(8)}${channel(4)}`.toUpperCase());
       }
       const dimens = res('values/quick_dimens.xml');
-      expect(dimens).toContain(`name="quick_radius">${tokens['--r-lg'].replace('px', 'dp')}<`);
+      expect(dimens).toContain('name="quick_radius">24dp<');
       expect(dimens).toContain(`name="quick_padding">${tokens['--sp-3'].replace('px', 'dp')}<`);
     },
   );

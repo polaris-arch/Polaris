@@ -32,7 +32,7 @@ class QuickTile : TileService() {
         }
         // 锁屏上谁都能展开面板，那里只写状态。
         val node = snapshot.node?.takeIf { !isLocked }
-        val traffic = snapshot.traffic?.takeIf { node != null && snapshot.state == QuickState.Connected }
+        val traffic = snapshot.traffic.takeIf { node != null && snapshot.state == QuickState.Connected }
         tile.label = node?.takeIf { traffic != null } ?: getString(R.string.app_name)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val settled = snapshot.state == QuickState.Connected || snapshot.state == QuickState.Disconnected

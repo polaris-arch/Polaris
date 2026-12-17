@@ -1600,16 +1600,39 @@ struct LifecycleTests {
             refused("another FIFO stood in for the \(phase) provider")
         }
 
-        // Writing often, a rebuilt core and a provider that died all add each core's use exactly once.
+        // Repeated checkpoints and the next command server count each server's use once.
         assert(VpnTrafficTotal.read(in: root) == nil)
         try Data("[7,7]".utf8).write(to: root.appendingPathComponent("quick-traffic.json"))
         assert(VpnTrafficTotal.read(in: root) == nil, "the last session of an earlier version is not a total")
-        var earlier = VpnTrafficTotal()
-        for run in [[40, 4], [100, 10]] as [[UInt64]] { earlier.adding(run).write(in: root) }
-        earlier = VpnTrafficTotal.read(in: root)!
-        assert(earlier.adding(nil) == VpnTrafficTotal(download: 100, upload: 10))
-        for run in [[5, 1], [5, 1], [30, 3]] as [[UInt64]] { earlier.adding(run).write(in: root) }
-        assert(VpnTrafficTotal.read(in: root) == VpnTrafficTotal(download: 130, upload: 13))
+        let install = VpnTrafficTotal()
+        let earlierRun = VpnTrafficTotal(download: 100, upload: 10, cellular: 30, nonCellular: 70,
+                                         connectionsSucceeded: 12, connectionsFailed: 2)
+        install.adding(VpnTrafficTotal(download: 40, upload: 4, cellular: 6, nonCellular: 30,
+                                       connectionsSucceeded: 3)).write(in: root)
+        install.adding(earlierRun).write(in: root)
+        let earlier = VpnTrafficTotal.read(in: root)!
+        assert(earlier == earlierRun)
+        assert(earlier.cellular + earlier.nonCellular < earlier.download + earlier.upload)
+        let firstSample = VpnTrafficTotal(download: 5, upload: 1, cellular: 4, nonCellular: 2,
+                                          connectionsSucceeded: 1, connectionsFailed: 1)
+        for _ in 0..<2 { earlier.adding(firstSample).write(in: root) }
+        assert(VpnTrafficTotal.read(in: root) == VpnTrafficTotal(download: 105, upload: 11, cellular: 34, nonCellular: 72,
+                                                                 connectionsSucceeded: 13, connectionsFailed: 3))
+        let secondRun = VpnTrafficTotal(download: 30, upload: 3, cellular: 7, nonCellular: 25,
+                                         connectionsSucceeded: 7, connectionsFailed: 2)
+        earlier.adding(secondRun).write(in: root)
+        let secondTotal = VpnTrafficTotal.read(in: root)
+        assert(secondTotal == VpnTrafficTotal(download: 130, upload: 13, cellular: 37, nonCellular: 95,
+                                               connectionsSucceeded: 19, connectionsFailed: 4))
+
+        try save(["download": 200, "upload": 40], "quick-traffic.json")
+        let legacy = VpnTrafficTotal.read(in: root)!
+        assert(legacy == VpnTrafficTotal(download: 200, upload: 40))
+        legacy.adding(secondRun).write(in: root)
+        let migrated = VpnTrafficTotal.read(in: root)!
+        assert(migrated == VpnTrafficTotal(download: 230, upload: 43, cellular: 7, nonCellular: 25,
+                                           connectionsSucceeded: 7, connectionsFailed: 2))
+        assert(migrated.adding(firstSample).nonCellular == 27)
 
         try save(["config": [String: Any]()], "quick-connect-applied.json")
         VpnQuickStart.forgetConfirmation(in: root)

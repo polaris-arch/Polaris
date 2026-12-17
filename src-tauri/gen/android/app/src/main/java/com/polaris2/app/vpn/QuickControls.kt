@@ -11,6 +11,9 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.polaris2.app.MainActivity
 import com.polaris2.app.R
+import io.nekohasekai.libbox.CommandServer
+import io.nekohasekai.libbox.WidgetStatus
+import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
@@ -32,28 +35,60 @@ internal class QuickSnapshot(
     val connectedAt: Long,
     /** 分流策略：`smart`、`global` 或 `direct`；从没保存过配置时为空。 */
     val routing: String,
-    /** 安装以来累计的下载和上传。 */
-    val traffic: Pair<Long, Long>?,
+    /** 安装以来累计的流量及连接结果。 */
+    val traffic: WidgetTraffic,
 )
 
+internal data class WidgetTraffic(
+    val download: Long = 0,
+    val upload: Long = 0,
+    val nonCellular: Long = 0,
+    val cellular: Long = 0,
+    val connectionsSucceeded: Long = 0,
+    val connectionsFailed: Long = 0,
+) {
+    operator fun plus(other: WidgetTraffic) = WidgetTraffic(
+        download + other.download, upload + other.upload, nonCellular + other.nonCellular,
+        cellular + other.cellular, connectionsSucceeded + other.connectionsSucceeded,
+        connectionsFailed + other.connectionsFailed,
+    )
+
+    fun toJson() = JSONObject()
+        .put("download", download).put("upload", upload)
+        .put("nonCellular", nonCellular).put("cellular", cellular)
+        .put("connectionsSucceeded", connectionsSucceeded).put("connectionsFailed", connectionsFailed)
+
+    companion object {
+        fun fromJson(value: JSONObject) = WidgetTraffic(
+            value.getLong("download"), value.getLong("upload"),
+            // Earlier releases recorded just direction. Their traffic must stay unclassified.
+            value.optLong("nonCellular"), value.optLong("cellular"),
+            value.optLong("connectionsSucceeded"), value.optLong("connectionsFailed"),
+        )
+
+        fun fromStatus(message: WidgetStatus) = WidgetTraffic(
+            message.downlinkTotal, message.uplinkTotal, message.nonCellularTotal, message.cellularTotal,
+            message.connectionsSucceeded, message.connectionsFailed,
+        )
+    }
+}
+
 /**
- * 安装以来累计的下载和上传。内核只报本次运行的读数，每换一个内核都从零开始；[earlier] 是之前那些内核用掉的。
+ * 安装以来累计。快照包含同一个 CommandServer 下所有代次；[earlier] 是之前服务会话的用量。
  * 存盘存的是相加后的总数，写多少次都不会重复计。
  */
-internal class TrafficTotal(private var earlier: Pair<Long, Long>) {
-    private var run = 0L to 0L
+internal class TrafficTotal(private var earlier: WidgetTraffic) {
+    private var run = WidgetTraffic()
 
-    val value get() = (earlier.first + run.first) to (earlier.second + run.second)
+    val value get() = earlier + run
 
-    fun onNewCore() {
+    fun onNewServer() {
         earlier = value
-        run = 0L to 0L
+        run = WidgetTraffic()
     }
 
-    fun onReading(download: Long, upload: Long) {
-        // 内核在同一次连接里重建时状态不变，只有读数会变小。
-        if (download < run.first || upload < run.second) onNewCore()
-        run = download to upload
+    fun onReading(reading: WidgetTraffic) {
+        run = reading
     }
 }
 
@@ -68,6 +103,19 @@ internal fun quickBytes(bytes: Long): String {
     }
     val digits = if (unit == 0 || value >= 100) 0 else if (value >= 10) 1 else 2
     return "%.${digits}f %s".format(Locale.US, value, units[unit])
+}
+
+internal fun quickCount(count: Long): String {
+    if (count < 10_000) return count.toString()
+    val suffixes = listOf("K", "M", "B", "T")
+    var value = count / 1_000.0
+    var unit = 0
+    while (value >= 999.5 && unit < suffixes.lastIndex) {
+        value /= 1_000
+        unit++
+    }
+    val digits = if (value >= 100) 0 else if (value >= 10) 1 else 2
+    return "%.${digits}f%s".format(Locale.US, value, suffixes[unit])
 }
 
 /** [canStart] 要读盘，只在没有内核时才问。 */
@@ -86,7 +134,6 @@ internal fun quickState(service: ServiceState, canStart: () -> Boolean): QuickSt
 internal object QuickControls {
     private const val TAG = "PolarisQuickControls"
     private const val EXTRA_CONNECT = "com.polaris2.app.vpn.QUICK_CONNECT"
-    private const val TRAFFIC_INTERVAL_MS = 10_000L
     private const val TRAFFIC_SAVE_INTERVAL_MS = 60_000L
 
     /** [MainActivity] 是导出的，没有这个只在本进程内有效的令牌，别的应用发个 Intent 就能替用户连上。 */
@@ -99,7 +146,6 @@ internal object QuickControls {
 
     @Volatile private var service = ServiceState.Stopped
     @Volatile private var connectedAt = 0L
-    private var trafficAt = 0L
 
     /** 只在 [worker] 里读写。 */
     private val traffic by lazy { TrafficTotal(SystemStart.trafficTotal(PolarisApplication.application)) }
@@ -123,11 +169,8 @@ internal object QuickControls {
             attempting = false
             startFailed = false
         }
-        if (next == ServiceState.Started || service == ServiceState.Started) {
-            worker.execute { if (next == ServiceState.Started) traffic.onNewCore() else saveTraffic() }
-            trafficAt = 0L
-        }
         service = next
+        if (next == ServiceState.Started) worker.execute { traffic.onNewServer() }
         refresh()
     }
 
@@ -137,21 +180,30 @@ internal object QuickControls {
             .onFailure { Log.w(TAG, "保存累计流量失败", it) }
     }
 
-    /**
-     * 通知栏的状态流每秒给一次本次运行的流量，熄屏时它自己会停。磁贴在展开的面板里每次都跟，小组件隔十秒；
-     * 存盘隔一分钟，亮屏时进程被杀最多少计这一段。熄屏期间的用量要等亮屏后才读得到：在那之前断开、
-     * 重建内核或进程被杀，从熄屏起的这一段就漏掉了。
-     */
-    fun onTraffic(download: Long, upload: Long) {
-        if (service != ServiceState.Started || download + upload <= 0) return
+    /** 亮屏复用通知栏的状态回执，由它控制采样频率。 */
+    fun onTraffic(reading: WidgetTraffic) {
+        if (service != ServiceState.Started) return
         val now = SystemClock.elapsedRealtime()
         worker.execute {
-            traffic.onReading(download, upload)
+            traffic.onReading(reading)
             if (now - trafficSavedAt >= TRAFFIC_SAVE_INTERVAL_MS) saveTraffic()
         }
-        if (tile == null && trafficAt != 0L && now - trafficAt < TRAFFIC_INTERVAL_MS) return
-        trafficAt = now
         refresh()
+    }
+
+    fun readTraffic(server: CommandServer): WidgetTraffic? = runCatching {
+        server.readWidgetStatus()?.takeIf { it.trafficAvailable }?.let(WidgetTraffic::fromStatus)
+    }
+        .onFailure { Log.w(TAG, "读取小组件流量快照失败 type=${it.javaClass.simpleName}") }
+        .getOrNull()
+
+    /** 原服务完成退场后、释放 CommandServer 前取最终值，覆盖熄屏流量。 */
+    fun checkpointTraffic(server: CommandServer?) {
+        val reading = server?.let(::readTraffic)
+        worker.execute {
+            reading?.let(traffic::onReading)
+            saveTraffic()
+        }
     }
 
     fun onStartFailed() {
@@ -190,7 +242,7 @@ internal object QuickControls {
             },
             connectedAt,
             chosenRouting ?: choice.optString("proxyMode"),
-            traffic.value.takeIf { connected || it != 0L to 0L },
+            traffic.value,
         )
         if (hasWidget) QuickWidget.render(context, snapshot)
         mainHandler.post { tile?.show(snapshot) }

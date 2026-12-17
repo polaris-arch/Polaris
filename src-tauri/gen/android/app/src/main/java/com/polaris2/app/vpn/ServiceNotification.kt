@@ -18,6 +18,8 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -27,6 +29,7 @@ import com.polaris2.app.R
 import io.nekohasekai.libbox.CommandClient
 import io.nekohasekai.libbox.CommandClientHandler
 import io.nekohasekai.libbox.CommandClientOptions
+import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LogIterator
@@ -96,6 +99,7 @@ class ServiceNotification(private val service: Service) {
     private var statusPumpRunning = false
     private var commandClient: CommandClient? = null // worker only
     private var screenReceiverRegistered = false
+    private var widgetServer: CommandServer? = null // epoch guarded
 
     @Volatile private var state: ServiceState = ServiceState.Starting
     private var profileName: String = ""
@@ -148,6 +152,7 @@ class ServiceNotification(private val service: Service) {
     fun show(state: ServiceState, profileName: String) = synchronized(epoch) {
         disconnectStatusClient()
         epoch.begin()
+        widgetServer = null
         trafficLine = null
         this.state = state
         this.profileName = profileName
@@ -165,9 +170,10 @@ class ServiceNotification(private val service: Service) {
         service.startForeground(NOTIFICATION_ID, build())
     }
 
-    fun onStarted() = synchronized(epoch) {
+    fun onStarted(server: CommandServer) = synchronized(epoch) {
         if (state != ServiceState.Starting) return@synchronized
         state = ServiceState.Started
+        widgetServer = server
         PolarisApplication.notification.notify(NOTIFICATION_ID, build())
         registerScreenReceiver()
         connectStatusClient()
@@ -176,6 +182,7 @@ class ServiceNotification(private val service: Service) {
     /** Stop invalidates immediately, before BoxService queues foreground removal. */
     fun invalidateForStop(): Long = synchronized(epoch) {
         state = ServiceState.Stopping
+        widgetServer = null
         trafficLine = null
         val token = epoch.invalidate()
         desiredStatusToken = null
@@ -225,7 +232,8 @@ class ServiceNotification(private val service: Service) {
     }
 
     private fun connectStatusClient(): Unit = synchronized(epoch) {
-        if (state != ServiceState.Started || desiredStatusToken != null) return@synchronized
+        if (state != ServiceState.Started || desiredStatusToken != null ||
+            !service.getSystemService(PowerManager::class.java).isInteractive) return@synchronized
         val token = epoch.begin()
         desiredStatusToken = token
         statusRevision = token
@@ -258,15 +266,15 @@ class ServiceNotification(private val service: Service) {
                 if (processedRevision == statusRevision) {
                     statusPumpRunning = false
                     null
-                } else statusRevision to desiredStatusToken
+                } else Triple(statusRevision, desiredStatusToken, widgetServer)
             } ?: return
-            val (revision, token) = request
+            val (revision, token, server) = request
             // Native cancellation may itself callback; neither epoch nor BoxService
             // is held. Callback guards, not disconnect return, fence publication.
             val previous = commandClient
             commandClient = null
             runCatching { previous?.disconnect() }
-            if (token != null) {
+            if (token != null && server != null) {
                 var admitted = false
                 epoch.runIfCurrent(token) {
                     admitted = state == ServiceState.Started && desiredStatusToken == token
@@ -278,7 +286,7 @@ class ServiceNotification(private val service: Service) {
                             addCommand(Libbox.CommandStatus)
                             statusInterval = STATUS_INTERVAL_NANOS
                         }
-                        val created = Libbox.newCommandClient(StatusHandler(token), options)
+                        val created = Libbox.newCommandClient(StatusHandler(token, server), options)
                         client = created
                         // Skip a request revoked while constructing its native handle.
                         check(epoch.runIfCurrent(token) {}) { "状态订阅已换代" }
@@ -306,7 +314,12 @@ class ServiceNotification(private val service: Service) {
         }
     }
 
-    private inner class StatusHandler(private val token: Long) : CommandClientHandler {
+    private inner class StatusHandler(
+        private val token: Long,
+        private val server: CommandServer,
+    ) : CommandClientHandler {
+        private var widgetReadingAt = -WIDGET_INTERVAL_MS // status callback only
+
         override fun connected() {}
 
         override fun disconnected(message: String?) {
@@ -316,14 +329,17 @@ class ServiceNotification(private val service: Service) {
         }
 
         override fun writeStatus(message: StatusMessage) {
-            val download = message.downlinkTotal
-            val upload = message.uplinkTotal
+            val now = SystemClock.elapsedRealtime()
+            val reading = if (now - widgetReadingAt >= WIDGET_INTERVAL_MS && epoch.runIfCurrent(token) {}) {
+                widgetReadingAt = now
+                QuickControls.readTraffic(server)
+            } else null
             val line = "↑ ${Libbox.formatBytes(message.uplink)}/s  ↓ ${Libbox.formatBytes(message.downlink)}/s"
             handler.post {
                 epoch.runIfCurrent(token) {
                     if (state == ServiceState.Started) {
                         trafficLine = line
-                        QuickControls.onTraffic(download, upload)
+                        reading?.let(QuickControls::onTraffic)
                         PolarisApplication.notification.notify(NOTIFICATION_ID, build())
                     }
                 }
@@ -354,6 +370,7 @@ class ServiceNotification(private val service: Service) {
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "polaris-service"
         private const val STATUS_INTERVAL_NANOS = 1_000_000_000L
+        private const val WIDGET_INTERVAL_MS = 10_000L
         private val PENDING_FLAGS =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
     }

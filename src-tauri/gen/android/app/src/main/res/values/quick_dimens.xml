@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- ui/src/styles/tokens.css 的 r-lg -->
-    <dimen name="quick_radius">14dp</dimen>
-    <!-- ui/src/styles/tokens.css 的 sp-3 -->
+    <dimen name="quick_radius">24dp</dimen>
     <dimen name="quick_padding">12dp</dimen>
-    <!-- 可点范围，画出来的圆比它小 -->
-    <dimen name="quick_button">48dp</dimen>
+    <!-- The touch target includes the space around the visible control. -->
+    <dimen name="quick_button">44dp</dimen>
 </resources>

@@ -12,14 +12,20 @@
     <string name="quick_connecting">正在连接</string>
     <string name="quick_disconnecting">断开中</string>
     <string name="quick_disconnected">已断开</string>
-    <string name="quick_needs_app">打开 Polaris 连接</string>
+    <string name="quick_needs_app">需打开 App</string>
     <string name="quick_connect">连接</string>
     <string name="quick_auto_node">自动</string>
     <string name="quick_exit_block">阻断</string>
     <string name="quick_routing_smart">智能</string>
     <string name="quick_routing_global">全局</string>
     <string name="quick_routing_direct">直连</string>
-    <string name="quick_total">累计 ↓%1$s ↑%2$s</string>
+    <string name="quick_current_mode">当前模式：%1$s</string>
+    <string name="quick_stat_wifi">非蜂窝流量：%1$s</string>
+    <string name="quick_stat_cellular">蜂窝流量：%1$s</string>
+    <string name="quick_stat_download">累计下载：%1$s</string>
+    <string name="quick_stat_upload">累计上传：%1$s</string>
+    <string name="quick_stat_succeeded">连接成功：%1$s</string>
+    <string name="quick_stat_failed">连接失败：%1$s</string>
     <string name="quick_widget_small">连接开关</string>
     <string name="quick_widget_medium">连接详情</string>
 </resources>

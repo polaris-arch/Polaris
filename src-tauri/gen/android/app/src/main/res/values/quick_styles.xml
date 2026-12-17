@@ -1,20 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 中号小组件的分流策略分段。 -->
 <resources>
-    <style name="QuickMode">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">match_parent</item>
+    <style name="QuickMetric">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:drawablePadding">6dp</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:gravity">center</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
-        <item name="android:paddingStart">4dp</item>
-        <item name="android:paddingEnd">4dp</item>
-        <item name="android:textColor">@color/quick_fg_dim</item>
-        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">19dp</item>
+        <item name="android:text">—</item>
+        <item name="android:textColor">@color/quick_fg</item>
+        <item name="android:textDirection">ltr</item>
+        <item name="android:textSize">13sp</item>
     </style>
+
+    <style name="QuickMetric.Small">
+        <item name="android:drawablePadding">4dp</item>
+        <item name="android:minHeight">19dp</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="QuickDuration">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/quick_fg_faint</item>
+        <item name="android:textDirection">ltr</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="QuickMode">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">start|center_vertical</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textColor">@color/quick_fg_dim</item>
+        <item name="android:textSize">12.5sp</item>
+    </style>
+
     <style name="QuickMode.On">
         <item name="android:background">@drawable/quick_mode_on</item>
-        <item name="android:textColor">@color/quick_flow</item>
+        <item name="android:textColor">@color/quick_flow_hi</item>
         <item name="android:textStyle">bold</item>
     </style>
 </resources>

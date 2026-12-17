@@ -25,7 +25,7 @@ private struct TunnelTrafficReply: Encodable {
     let history: TunnelTrafficWindow.Snapshot
 }
 
-/// One read-only Status stream per live command server. Dial/retry and disconnect
+/// One read-only Status stream per tunnel generation. Dial/retry and disconnect
 /// never occupy the provider worker that has to finish a real Stop.
 private final class TunnelTrafficMonitor {
     private let queue: DispatchQueue
@@ -36,16 +36,16 @@ private final class TunnelTrafficMonitor {
     private var history = TunnelTrafficWindow()
     private var client: LibboxCommandClient?
     private var handler: Handler?
-    private let directory: URL
-    /// The installation's total from before this core, whose counters begin at zero.
-    private let earlier: VpnTrafficTotal
-    private var savedAt = TunnelTrafficWindow.now()
+    private var lastWidgetCheckpoint: UInt64
+    private let checkpointWidgetTraffic: () -> Void
+    private var finished = false
 
-    init(queue: DispatchQueue, lifecycle: TunnelLifecycle, identity: TunnelIdentity, generation: UInt64, directory: URL) {
+    init(queue: DispatchQueue, lifecycle: TunnelLifecycle, identity: TunnelIdentity, generation: UInt64,
+         lastWidgetCheckpoint: UInt64, checkpointWidgetTraffic: @escaping () -> Void) {
         self.queue = queue; self.lifecycle = lifecycle
         self.identity = identity; self.generation = generation
-        self.directory = directory
-        earlier = VpnTrafficTotal.read(in: directory) ?? VpnTrafficTotal()
+        self.lastWidgetCheckpoint = lastWidgetCheckpoint
+        self.checkpointWidgetTraffic = checkpointWidgetTraffic
     }
 
     func start() {
@@ -53,8 +53,11 @@ private final class TunnelTrafficMonitor {
     }
 
     func stop() {
+        lock.lock()
+        finished = true
+        handler = nil
+        lock.unlock()
         queue.async {
-            self.clearHandler()
             let client = self.client
             self.client = nil
             try? client?.disconnect()
@@ -71,6 +74,7 @@ private final class TunnelTrafficMonitor {
         options.statusInterval = 1_000_000_000
         guard let client = LibboxNewCommandClient(handler, options) else { return }
         lock.lock()
+        guard !finished else { lock.unlock(); return }
         self.handler = handler
         lock.unlock()
         self.client = client
@@ -92,9 +96,9 @@ private final class TunnelTrafficMonitor {
     }
 
     @discardableResult
-    private func clearHandler(ifCurrent original: Handler? = nil) -> Bool {
+    private func clearHandler(ifCurrent original: Handler) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard original == nil || handler === original else { return false }
+        guard handler === original else { return false }
         handler = nil
         history.markGap()
         return true
@@ -110,10 +114,11 @@ private final class TunnelTrafficMonitor {
         let observedAt = UInt64(max(0, Date().timeIntervalSince1970 * 1_000))
         history.record(at: time, observedAt: observedAt, upload: UInt64(message.uplinkTotal),
                        download: UInt64(message.downlinkTotal), connections: UInt32(max(0, message.connectionsIn)))
-        // A provider that dies without a stop loses at most this last minute.
-        guard time - savedAt >= 60_000 else { return }
-        savedAt = time
-        queue.async { self.save() }
+        // Use the existing status callback to prompt a sparse checkpoint, without using
+        // its per-generation counters for the installation's totals.
+        guard time - lastWidgetCheckpoint >= 60_000 else { return }
+        lastWidgetCheckpoint = time
+        checkpointWidgetTraffic()
     }
 
     func read(nonce: String, after: TunnelTrafficWindow.Cursor?) -> TunnelTrafficReply? {
@@ -125,13 +130,6 @@ private final class TunnelTrafficMonitor {
         return TunnelTrafficReply(observationNonce: nonce, identity: identity,
                                   extensionGeneration: generation, history: snapshot)
     }
-
-    func total() -> VpnTrafficTotal {
-        lock.lock(); defer { lock.unlock() }
-        return earlier.adding(history.totals)
-    }
-
-    func save() { total().write(in: directory) }
 
     private final class Handler: NSObject, LibboxCommandClientHandlerProtocol {
         private weak var owner: TunnelTrafficMonitor?
@@ -406,6 +404,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var runtimeRestartOwner: TunnelRuntimeRestartOwner?
     private var measurement: TunnelMeasurement?
     private var trafficMonitor: TunnelTrafficMonitor?
+    // Set once per CommandServer, including its in-process reloads.
+    private var widgetTraffic: (directory: URL, baseline: VpnTrafficTotal, lastCheckpoint: UInt64)?
     private var tailnetWriter: TailnetRouteWriter?
     private var revokedTailnetWriterSequence: UInt64 = 0
     private typealias ManagedBootstrap = (identity: TunnelIdentity, token: UInt64, ownerNonce: String,
@@ -470,6 +470,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     // before checking the error or Start so failure can close that owner.
                     self.commandServer = server
                     self.commandIdentity = run
+                    self.widgetTraffic = (base, VpnTrafficTotal.read(in: base) ?? VpnTrafficTotal(), TunnelTrafficWindow.now())
                     if let error { throw error }
                     #if POLARIS_NATIVE_TUN_V1
                     // Registration is an actual binding call before first Initialize.
@@ -576,6 +577,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 lifecycle.retainCleanupFailure(coreClose: "Core close failed: " + error.localizedDescription)
                 logger.error("Core close failed: \(error.localizedDescription, privacy: .public)")
             }
+            saveWidgetTraffic(from: commandServer)
             // The Go export preserves all original runs, including failed/reloaded
             // runs. Collect its immutable terminal before losing this exact handle.
             if let commandIdentity {
@@ -585,6 +587,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             commandServer.close() // closes listener/OOM/power even if Start failed
         }
         commandServer = nil
+        widgetTraffic = nil
         commandIdentity = nil
         runtimeRestartOwner = nil
         return TunnelCleanupStages(coreClose: coreClose, nativeReset: platform.reset())
@@ -592,17 +595,39 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startTrafficMonitor(identity: TunnelIdentity, generation: UInt64) {
         stopTrafficMonitor()
-        guard let directory = try? sharedDirectory() else { return }
+        guard let server = commandServer, let widgetTraffic else { return }
         let monitor = TunnelTrafficMonitor(queue: trafficQueue, lifecycle: lifecycle, identity: identity,
-                                           generation: generation, directory: directory)
+                                           generation: generation, lastWidgetCheckpoint: widgetTraffic.lastCheckpoint) { [weak self, weak server] in
+            self?.worker.async { [weak self, weak server] in
+                guard let self, let server, self.commandServer === server, let traffic = self.widgetTraffic,
+                      TunnelTrafficWindow.now() - traffic.lastCheckpoint >= 60_000 else { return }
+                self.saveWidgetTraffic(from: server)
+            }
+        }
         trafficMonitor = monitor
         monitor.start()
     }
 
     private func stopTrafficMonitor() {
-        trafficMonitor?.save()
         trafficMonitor?.stop()
         trafficMonitor = nil
+    }
+
+    private func widgetTrafficTotal(from server: LibboxCommandServer) -> VpnTrafficTotal? {
+        guard let widgetTraffic, let status = server.readWidgetStatus(), status.trafficAvailable,
+              status.uplinkTotal >= 0, status.downlinkTotal >= 0 else { return nil }
+        return widgetTraffic.baseline.adding(VpnTrafficTotal(
+            download: UInt64(status.downlinkTotal), upload: UInt64(status.uplinkTotal),
+            cellular: UInt64(max(0, status.cellularTotal)),
+            nonCellular: UInt64(max(0, status.nonCellularTotal)),
+            connectionsSucceeded: UInt64(max(0, status.connectionsSucceeded)),
+            connectionsFailed: UInt64(max(0, status.connectionsFailed))))
+    }
+
+    private func saveWidgetTraffic(from server: LibboxCommandServer) {
+        guard let directory = widgetTraffic?.directory, let total = widgetTrafficTotal(from: server) else { return }
+        total.write(in: directory)
+        widgetTraffic?.lastCheckpoint = TunnelTrafficWindow.now()
     }
 
     /// Called by Go's RPC handler. Waiting here would deadlock against Go's service
@@ -641,6 +666,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             } catch {
                 // Stop/timeout may already own the generation. Never cancel a successor.
                 if self.lifecycle.complete(token, phase: "failed", stopped: nil, error: error.localizedDescription) {
+                    if let server = self.commandServer { self.saveWidgetTraffic(from: server) }
                     self.publishReport()
                     self.cancelTunnelWithError(error)
                 }
@@ -710,7 +736,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
         if messageData == Data("traffic".utf8) {
-            worker.async { completionHandler?((self.trafficMonitor?.total()).flatMap { try? JSONEncoder().encode($0) }) }
+            worker.async {
+                guard let completionHandler else { return }
+                let total = self.commandServer.flatMap { self.widgetTrafficTotal(from: $0) }
+                completionHandler(total.flatMap { try? JSONEncoder().encode($0) })
+            }
             return
         }
         if messageData != Data("status".utf8) {
