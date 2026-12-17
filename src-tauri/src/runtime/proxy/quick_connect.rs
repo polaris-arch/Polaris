@@ -318,11 +318,12 @@ impl ProxyRuntime {
         true
     }
 
-    /// 小组件、磁贴、控制中心或系统起的核正在跑时接管它。`true` 表示这次接管成功。
+    /// 小组件、磁贴、控制中心或系统起的核正在跑时接管它，先收掉已被系统停掉的旧会话。`true` 表示
+    /// 这次接管成功。
     #[cfg(target_os = "android")]
     pub(crate) async fn adopt_system_core(self: &Arc<Self>) -> bool {
         use super::android_bridge::{adopt_system_start, ready_system_core};
-        self.retire_replaced_android_core().await;
+        self.retire_closed_android_core().await;
         let generation = self.gate.generation();
         if self.core_running() || self.core_lifecycle_busy() {
             return false;

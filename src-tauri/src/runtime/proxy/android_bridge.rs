@@ -870,6 +870,17 @@ mod handle {
     pub(super) fn observation() -> &'static Mutex<Observation> {
         OBSERVATION.get_or_init(|| Mutex::new(Observation::default()))
     }
+    /// 系统侧停掉或拉起了核：收掉停掉的，接管起来的。
+    fn follow_system_core() {
+        if let Some(app) = PLUGIN.get().map(|plugin| plugin.app().clone()) {
+            tauri::async_runtime::spawn(async move {
+                use tauri::Manager;
+                if let Some(state) = app.try_state::<crate::AppRuntime>() {
+                    state.proxy.adopt_system_core().await;
+                }
+            });
+        }
+    }
     pub(super) fn events() -> tauri::ipc::Channel {
         EVENTS
             .get_or_init(|| {
@@ -879,14 +890,7 @@ mod handle {
                             Ok(LifecycleEvent::SystemStatus(
                                 SystemStatusEvent::SystemStartChanged,
                             )) => {
-                                if let Some(app) = PLUGIN.get().map(|plugin| plugin.app().clone()) {
-                                    tauri::async_runtime::spawn(async move {
-                                        use tauri::Manager;
-                                        if let Some(state) = app.try_state::<crate::AppRuntime>() {
-                                            state.proxy.adopt_system_core().await;
-                                        }
-                                    });
-                                }
+                                follow_system_core();
                                 true
                             }
                             Ok(LifecycleEvent::SystemStatus(SystemStatusEvent::SetRouting(
@@ -901,9 +905,15 @@ mod handle {
                                 }
                                 false
                             }
-                            Ok(LifecycleEvent::Terminal(event)) => observation()
-                                .lock()
-                                .is_ok_and(|mut state| state.observe(event)),
+                            Ok(LifecycleEvent::Terminal(event)) => {
+                                let changed = observation()
+                                    .lock()
+                                    .is_ok_and(|mut state| state.observe(event));
+                                if changed {
+                                    follow_system_core();
+                                }
+                                changed
+                            }
                             Err(_) => false,
                         };
                         if changed {

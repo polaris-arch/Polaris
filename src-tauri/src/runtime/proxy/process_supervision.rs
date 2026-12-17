@@ -726,18 +726,19 @@ impl ProxyRuntime {
         }
     }
 
-    /// App 的核被磁贴或小组件停掉后，系统又起了新核：先收掉旧会话的本地状态，新核照常接管。
+    /// 核已被系统侧（小组件、磁贴、系统设置、别的 VPN）停掉：收掉旧会话的本地状态，之后改设置、
+    /// 再连接和接管系统起的新核都照常。
     #[cfg(target_os = "android")]
-    pub(crate) async fn retire_replaced_android_core(self: &Arc<Self>) {
+    pub(crate) async fn retire_closed_android_core(self: &Arc<Self>) {
         let generation = self.gate.generation();
         if self.core_running()
             || self.core_lifecycle_busy()
             || !self.status.read().is_ok_and(|status| status.running)
-            || !self.android_core_replaced_by_system().await
+            || !self.android_core_closed().await
         {
             return;
         }
-        log::info!("Android 主核已由系统侧重新拉起，收掉旧会话（世代 {generation}）");
+        log::info!("Android 主核已由系统侧停掉，收掉旧会话（世代 {generation}）");
         if let Err(error) = self
             .stop_inner(super::lifecycle::StopClaim::Request(Some(generation)))
             .await
@@ -746,9 +747,9 @@ impl ProxyRuntime {
         }
     }
 
-    /// 本运行时那一轮已确认退出，而系统起的另一个核正在跑。
+    /// Kotlin 已确认本运行时那一轮核退出。
     #[cfg(target_os = "android")]
-    async fn android_core_replaced_by_system(&self) -> bool {
+    async fn android_core_closed(&self) -> bool {
         let target = self.android_main_token.lock().ok().and_then(|custody| {
             custody
                 .as_ref()
@@ -760,7 +761,6 @@ impl ProxyRuntime {
         super::android_bridge::main_core_exact_status(&target)
             .await
             .is_ok_and(|receipt| receipt.confirms_closed())
-            && super::android_bridge::system_started_core_running().await
     }
 
     /// Only the typed Kotlin pre-dispatch rejection proves no native owner was
@@ -880,12 +880,12 @@ impl ProxyRuntime {
             // Android-custody→registry critical section under the TS gate.
             super::android_bridge::main_start_dispatch_available().map_err(|(msg, _)| msg)?;
             let booking = self.begin_android_stop_booking(true)?;
-            // A global Stop would take down the system core that replaced this run.
+            // Nothing is left to stop, and a global Stop would take down a system core started since.
             #[cfg(target_os = "android")]
-            let replaced = self.android_core_replaced_by_system().await;
+            let closed = self.android_core_closed().await;
             #[cfg(not(target_os = "android"))]
-            let replaced = false;
-            let result = if replaced {
+            let closed = false;
+            let result = if closed {
                 Ok(())
             } else {
                 super::android_bridge::stop_core_with_birth(booking.birth()).await
