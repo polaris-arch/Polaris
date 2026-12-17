@@ -98,6 +98,16 @@ it('explicit policy selection enables the new rule; disabled rules remain distin
   expect(appRuleDisabled(undefined)).toBe(false);
 });
 
+it('custom presets from backups can omit geosite tags without losing process matching', async () => {
+  const { mergeAppPresets } = await import('@/domain/app-rules-preset');
+  const processOnly = { id: 'sample', name: 'Sample', emoji: '🧩', processNames: ['sample'] };
+  const tagged = { ...processOnly, id: 'tagged', geositeTags: ['github'] };
+  expect(mergeAppPresets([], [processOnly, tagged])).toMatchObject([
+    { geositeTags: [], processNames: ['sample'] },
+    { geositeTags: ['github'], processNames: ['sample'] },
+  ]);
+});
+
 it('disabled app hover cards do not advertise their saved direct/block policy as active', async () => {
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');

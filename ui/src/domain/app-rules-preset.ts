@@ -45,7 +45,7 @@ export function customToPreset(c: CustomAppPreset): AppPreset {
     labelKey: c.name, // 自定义应用直接存储名称（非 i18n key）
     emoji: c.emoji,
     iconUrl: c.iconUrl,
-    geositeTags: c.geositeTags,
+    geositeTags: c.geositeTags ?? [],
     geoipTags: c.geoipTags,
     // 进程名透传给配置生成（与内置预设同一消费点）；自定义应用亦可按进程名精准分流。
     processNames: c.processNames,

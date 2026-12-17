@@ -349,7 +349,8 @@ export interface CustomAppPreset {
   emoji: string;
   /** Qure Color 等彩色图标集的应用图标 */
   iconUrl?: string;
-  geositeTags: string[];
+  /** 旧配置与备份可缺省，缺省等同于空数组。 */
+  geositeTags?: string[];
   geoipTags?: string[];
   /**
    * 进程名（真·应用分流，与内置预设 processNames 同源消费点 ProxyManager.effectiveAppRules）。
