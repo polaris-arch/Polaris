@@ -97,6 +97,37 @@ pub(super) enum AutoHotSwitchOutcome {
     Failed,
 }
 
+/// Connectivity failover claim, including the network epoch when the host exposes one.
+#[derive(Clone, Copy)]
+pub(super) struct FailoverNetwork {
+    epoch: Option<u64>,
+}
+
+impl FailoverNetwork {
+    pub(super) fn capture(runtime: &ProxyRuntime) -> Self {
+        Self {
+            epoch: runtime.network_epoch(),
+        }
+    }
+
+    fn is_current(self, runtime: &ProxyRuntime) -> bool {
+        !runtime.network_offline() && runtime.network_epoch() == self.epoch
+    }
+}
+
+/// Use the existing mobile-only observation. A missing reply is inconclusive.
+async fn failover_device_network_offline() -> bool {
+    #[cfg(target_os = "android")]
+    let offline = super::android_bridge::device_network_offline().await;
+    #[cfg(target_os = "ios")]
+    let offline = tauri_plugin_polaris_ios::device_conditions()
+        .await
+        .is_ok_and(|conditions| conditions.network_offline);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let offline = false;
+    offline
+}
+
 /// 一个候选「切过去」的三态裁定（[`ProxyRuntime::candidate_switch_plan`] 的产物）。
 ///
 /// **三态而不是 `Option`**：`Option::None` 会把「这个候选切过去要整核重启」和「本轮根本无从判定」
@@ -206,12 +237,12 @@ impl ProxyRuntime {
     /// 探测**之前**把切不过去的候选剔掉并**分两个桶**记账；返回 `false` = 本轮无从判定，
     /// 调用方必须直接早退且**不做任何上报**。
     ///
-    /// 两个桶的分界就是「这件事该不该告诉用户」：
+    /// 两个桶仅记录不同的资格判定，被剔除的候选未经探测：
     ///  - [`not_exit`](RuntimeCandidatePlan::not_exit)：候选**自身**是只走内网的组网节点
     ///    （`is_mesh_node && !mesh_node_carries_full_tunnel` —— TS 无 exit node / WG 关
     ///    `allowInternet` / OpenVPN 关 `redirect_gateway` 且 `meshRoutes` 非空）。自动切换永远不该
     ///    切到它：切过去公网流量就整体兜底直连，那是把用户静默推去明文直连，不是「换了个能用的
-    ///    节点」。静默排除，与 TS 未就绪的 `not_ready` 同类，**不入上报判据**。
+    ///    节点」。静默排除，与 TS 未就绪的 `not_ready` 同类。
     ///  - [`needs_restart`](RuntimeCandidatePlan::needs_restart)：判据即
     ///    [`Self::candidate_switch_plan`]，与提交事务同一份。装的是真的「切过去要整核重启」者。
     ///
@@ -246,8 +277,7 @@ impl ProxyRuntime {
         };
         // 热切基准快照缺失是**运行时**属性，对每个候选都一样。不在这里整轮判掉的话，
         // `classify_switch` 会对每个候选各返一次 `Fallback("无热切换基准快照")` ⇒ 全部计入
-        // `needs_restart` ⇒ 候选清零 + `needs_restart > 0` ⇒ 向用户误报一次「需手动切换」，
-        // 而真相是本轮压根无从判断。与上面那条解析失败同理，作废整轮。
+        // `needs_restart`，但实际上本轮无从判断。与上面那条解析失败同理，作废整轮。
         if self
             .switch_snapshot
             .read()
@@ -358,11 +388,9 @@ impl ProxyRuntime {
         required_auto: Option<&str>,
         api: &dyn RuntimeSelectionApi,
         pool_graph: Option<&str>,
-        // Only connectivity failover carries an epoch. The inner None is an unknown epoch.
-        expected_failover_epoch: Option<Option<u64>>,
+        failover_network: Option<FailoverNetwork>,
     ) -> AutoHotSwitchOutcome {
-        let network_is_current =
-            || expected_failover_epoch.is_none_or(|epoch| self.failover_network_is_current(epoch));
+        let network_is_current = || failover_network.is_none_or(|network| network.is_current(self));
         let switch_guard = self.switch_serial.lock().await;
         if self.gate.generation() != generation || !self.core_running() || !network_is_current() {
             return AutoHotSwitchOutcome::Superseded;
@@ -562,6 +590,10 @@ impl ProxyRuntime {
         let mut applied_disconnects = 0;
         let mut captured = None;
         let target_acknowledged = if let Some(scope) = &guarded {
+            // Query the device before fencing out forced-proxy fetches.
+            if failover_network.is_some() && failover_device_network_offline().await {
+                return AutoHotSwitchOutcome::Superseded;
+            }
             let _write = SELECTOR_WRITE_FENCE.begin().await;
             // Forced-proxy fetch cancellation can yield before the selector write.
             if !self.selector_operation_is_current(generation, intent_generation)
@@ -605,14 +637,16 @@ impl ProxyRuntime {
         } else {
             None
         };
-        if !self.selector_operation_is_current(generation, intent_generation) {
-            return lose_ownership();
-        }
         let attested = groups_after_target.is_some_and(|groups| {
             groups
                 .iter()
                 .any(|group| group.tag == "proxy-selector" && group.selected == candidate.tag)
         });
+        let device_offline =
+            attested && failover_network.is_some() && failover_device_network_offline().await;
+        if !self.selector_operation_is_current(generation, intent_generation) {
+            return lose_ownership();
+        }
         // PUT 在 await 期间配置 writer 仍可前进；因此自证不只读 selector，还要再次核对目标指纹与
         // staged 遮罩。候选若恰被订阅替换/用户编辑，哪怕 PUT 已成功也必须恢复旧出口，不能把运行核
         // 里的旧参数成员冒充成磁盘里的新节点。
@@ -634,7 +668,7 @@ impl ProxyRuntime {
             .get(target_id)
             .map(String::as_str)
             == Some(expected_fingerprint);
-        let mut desired_superseded = !network_is_current();
+        let mut desired_superseded = device_offline || !network_is_current();
         let mut ready_to_commit =
             attested && target_still_clean && loaded_still_matches && !desired_superseded;
         if ready_to_commit && guarded.is_some() {
@@ -918,13 +952,16 @@ impl ProxyRuntime {
         };
         // 应用层连通性探测（真机门：真起核 + 碰网络）。
         // `loopback_auth` 与端口同为世代常量（本次起核生成、随本心跳任务一起退场）。
-        let epoch = self.network_epoch();
+        let network = FailoverNetwork::capture(self);
         let alive = probe_proxy_connectivity(probe_proxy_port, loopback_auth).await;
+        // Skip native I/O on healthy beats. A failed probe alone does not prove device-wide loss.
+        let device_offline =
+            !alive && self.gate.generation() == my_gen && failover_device_network_offline().await;
         // 探测耗时窗口内可能已被接管 → 复查世代。
         if self.gate.generation() != my_gen {
             return ControlFlow::Break(());
         }
-        if !self.failover_network_is_current(epoch) {
+        if device_offline || !network.is_current(self) {
             machine.reset_failures_only();
             return ControlFlow::Continue(());
         }
@@ -934,7 +971,7 @@ impl ProxyRuntime {
                     "连通性连续 {} 次失败 → 触发自动换节点",
                     crate::runtime::auto_switch::MAX_CONSECUTIVE_FAILURES
                 );
-                self.run_auto_switch(machine, my_gen, epoch, probe_proxy_port, loopback_auth)
+                self.run_auto_switch(machine, my_gen, network, probe_proxy_port, loopback_auth)
                     .await;
             }
             HeartbeatOutcome::Recovered { prior } => {
@@ -986,10 +1023,6 @@ impl ProxyRuntime {
             .unwrap_or(false)
     }
 
-    fn failover_network_is_current(&self, epoch: Option<u64>) -> bool {
-        !self.network_offline() && self.network_epoch() == epoch
-    }
-
     /// **C3 换节点执行体**。闸门（熔断/冷却/在飞）决策全在
     /// [`AutoSwitchMachine::evaluate_switch`]；放行后只测运行核 clean 候选 → 选最优 →
     /// [`Self::auto_hot_switch_transaction_for_graph`] 做零重启提交并回读自证 → emit。**真机门**（真起核 + 碰网络）。
@@ -997,7 +1030,7 @@ impl ProxyRuntime {
         self: &Arc<Self>,
         machine: &mut AutoSwitchMachine,
         generation: u64,
-        epoch: Option<u64>,
+        network: FailoverNetwork,
         probe_proxy_port: u16,
         loopback_auth: Option<&InboundUser>,
     ) {
@@ -1022,7 +1055,7 @@ impl ProxyRuntime {
         // 放行 → 进入在飞态（提前置 lastSwitchTime → 失败/无候选也进冷却，防空转，上游 :180-181）。
         machine.begin_switch(monotonic_now_ms());
         let switched = self
-            .do_switch_io(generation, epoch, probe_proxy_port, loopback_auth)
+            .do_switch_io(generation, network, probe_proxy_port, loopback_auth)
             .await;
         // 真发生了切换 → 记账熔断窗口（上游 :233-236）；候选空/全不可达的早退不记（对齐 上游 两个 return）。
         if switched {
@@ -1037,11 +1070,11 @@ impl ProxyRuntime {
     async fn do_switch_io(
         self: &Arc<Self>,
         generation: u64,
-        epoch: Option<u64>,
+        network: FailoverNetwork,
         probe_proxy_port: u16,
         loopback_auth: Option<&InboundUser>,
     ) -> bool {
-        if !self.failover_network_is_current(epoch)
+        if !network.is_current(self)
             || self
                 .current_config_snapshot()
                 .as_ref()
@@ -1238,9 +1271,9 @@ impl ProxyRuntime {
         };
         // 旧出口在候选探测期间可能已恢复。仍走本代同一个 probe 入站复测，
         // 不把转网期间的超时当成节点故障，也不把复测结果写入用户测速记录。
-        if !self.failover_network_is_current(epoch)
+        if !network.is_current(self)
             || probe_proxy_connectivity(probe_proxy_port, loopback_auth).await
-            || !self.failover_network_is_current(epoch)
+            || !network.is_current(self)
             || !self.pool_graph_is_current(generation, graph)
         {
             return false;
@@ -1273,7 +1306,7 @@ impl ProxyRuntime {
                 auto_subscription,
                 &api,
                 Some(graph),
-                Some(epoch),
+                Some(network),
             )
             .await
         {
@@ -1326,7 +1359,7 @@ impl ProxyRuntime {
         if let Some(emitter) = self
             .error_emitter
             .get()
-            .filter(|_| self.failover_network_is_current(epoch))
+            .filter(|_| network.is_current(self))
         {
             emitter.emit_auto_node_switched(&payload);
         }

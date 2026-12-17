@@ -1,5 +1,6 @@
 #[path = "../../../native_verification/hot_switch.rs"]
 mod hot_switch_fixture;
+use super::super::auto_switch::FailoverNetwork;
 use super::*;
 use crate::runtime::config::Decision as ConfigDecision;
 use hot_switch_fixture::{counting_listener, drive_traffic_through_proxy};
@@ -3494,8 +3495,7 @@ async fn auto_failover_rejects_network_changes_waiting_for_selector_serial() {
         let config = two_node_config(7890, "node-a");
         rt.config.save_full(&config).expect("seed D");
         mark_running_with_snapshot(&rt, &config);
-        let epoch = rt.network_epoch();
-        if !lose_route && epoch.is_none() {
+        if !lose_route && rt.network_epoch().is_none() {
             continue;
         }
         let candidate = RuntimeCandidate {
@@ -3517,7 +3517,7 @@ async fn auto_failover_rejects_network_changes_waiting_for_selector_serial() {
             None,
             &api,
             None,
-            Some(epoch),
+            Some(FailoverNetwork::capture(&rt)),
         ));
         assert!(futures::poll!(pending.as_mut()).is_pending());
         if lose_route {
@@ -3566,7 +3566,6 @@ async fn auto_failover_compat_leg_closes_captured_connections_only_after_readbac
             ..AttestingManagementApi::new("Node A")
         };
         let generation = rt.core_generation();
-        let epoch = rt.network_epoch();
         if case == "network-changed" {
             let rt = Arc::clone(&rt);
             *api.on_first_select.lock().unwrap() = Some(Box::new(move || {
@@ -3583,7 +3582,7 @@ async fn auto_failover_compat_leg_closes_captured_connections_only_after_readbac
                 None,
                 &api,
                 None,
-                Some(epoch),
+                Some(FailoverNetwork::capture(&rt)),
             )
             .await;
 
