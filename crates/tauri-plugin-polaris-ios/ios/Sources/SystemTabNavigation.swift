@@ -150,6 +150,8 @@ private final class TabPageController: UIViewController {
 private final class SheetCardController: UIViewController {
     let slot = SheetCardSlot()
     var appearing: (() -> Void)?
+    var dismissButton: UIBarButtonItem?
+    var submitButton: UIBarButtonItem?
     private(set) lazy var pageWidth = slot.widthAnchor.constraint(lessThanOrEqualToConstant: 0)
 
     override func viewDidLoad() {
@@ -167,10 +169,26 @@ private final class SheetCardController: UIViewController {
             slot.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
             width, pageWidth,
         ])
+        if #available(iOS 27.1, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) { (card: Self, _) in
+                card.placeButtons(animated: false)
+            }
+        }
+    }
+
+    /// Submit ends a row of buttons. Folded upright, UIKit stands symbols in the
+    /// column below the status area, and Submit heads that column.
+    func placeButtons(animated: Bool) {
+        var column = false
+        if #available(iOS 27.1, *) { column = traitCollection.verticalBarEdge != .unspecified }
+        let submitFirst = column && submitButton != nil
+        navigationItem.setLeftBarButton(submitFirst ? submitButton : dismissButton, animated: animated)
+        navigationItem.setRightBarButton(submitFirst ? dismissButton : submitButton, animated: animated)
     }
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
+        placeButtons(animated: false)
         appearing?()
         appearing = nil
     }
@@ -531,18 +549,16 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         navigation.overrideUserInterfaceStyle = controller.overrideUserInterfaceStyle
         navigation.view.backgroundColor = UIColor(rgb: wanted.color)
         card.view.backgroundColor = UIColor(rgb: wanted.color)
-        let item = card.navigationItem
-        item.title = wanted.title
+        card.navigationItem.title = wanted.title
         let dismiss = wanted.cancel ?? wanted.close
-        // Folded upright, UIKit stands symbols in the column below the status area.
-        let cancel = cardButton(dismiss, kind: wanted.cancel == nil ? "close" : "cancel", symbol: "xmark")
-        item.setLeftBarButton(cancel, animated: animated)
-        item.setRightBarButton(wanted.submit.map { submit in
+        card.dismissButton = cardButton(dismiss, kind: wanted.cancel == nil ? "close" : "cancel", symbol: "xmark")
+        card.submitButton = wanted.submit.map { submit in
             let button = cardButton(submit, kind: "submit", symbol: "checkmark")
             button.style = .prominent
             if submit.danger { button.tintColor = .systemRed }
             return button
-        }, animated: animated)
+        }
+        card.placeButtons(animated: animated)
         let size = CGSize(width: 560, height: cardHeight)
         guard navigation.preferredContentSize != size else { return }
         let resize = {
