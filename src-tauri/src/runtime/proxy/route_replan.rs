@@ -508,7 +508,7 @@ fn relevant_interface_fingerprint(
         .collect()
 }
 
-fn interface_fingerprints_differ(
+pub(super) fn interface_fingerprints_differ(
     previous: &InterfaceFingerprint,
     current: &InterfaceFingerprint,
     ignored_interface: Option<&str>,
@@ -531,7 +531,8 @@ pub(super) fn inferred_binding_replan_needed(
     // 与默认出口一致的根没有写 `bind_interface`，由 sing-box 原生接口监控关闭旧连接并让新连接
     // 跟随默认路由；Polaris 不应为它们整核重启。只有特殊逐目的绑定或上次无法判定的根需要在
     // 物理路由事件后撤 TUN 重算。事件源能给出目标前缀时，先按本会话 probe IP 做相关性过滤；
-    // 只有事件源无法给出前缀时才保守沿用“存在特殊/未解析根即重算”。
+    // 只有事件源无法给出前缀时才保守沿用“存在已知探针 IP 即重算”。没有探针 IP 的未决根在两条腿上
+    // 都不算理由：重启得不到新信息，由 `reprobe_unresolved_roots` 在运行期补探。
     let bound_interface_unavailable = current.is_some_and(|fingerprint| {
         plan.bindings
             .values()
@@ -549,7 +550,11 @@ pub(super) fn inferred_binding_replan_needed(
     let (Some(previous), Some(current)) = (previous, current) else {
         return false;
     };
-    if !plan.unresolved_roots.is_empty() {
+    if plan
+        .unresolved_roots
+        .keys()
+        .any(|server_id| plan.probe_ips.contains_key(server_id))
+    {
         interface_fingerprints_differ(previous, current, ignored_interface)
     } else {
         relevant_interface_fingerprint(current, plan)

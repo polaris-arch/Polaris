@@ -283,10 +283,27 @@ fn runtime_binding_replan_matrix_filters_noise_and_keeps_failover_safe() {
         None,
     ));
 
-    let unresolved = RuntimeBindingPlan {
+    let without_ip = RuntimeBindingPlan {
         candidate_count: 1,
         unresolved_roots: BTreeMap::from([("node-a".into(), "node-a.example.com".into())]),
         ..Default::default()
+    };
+    assert!(
+        !inferred_binding_replan_needed(
+            &NetworkChangeImpact {
+                interface: true,
+                ..Default::default()
+            },
+            &without_ip,
+            Some(&baseline),
+            Some(&unrelated_change),
+            None,
+        ),
+        "没解析出 IP 的节点不能让无关网卡变化触发重启"
+    );
+    let unresolved = RuntimeBindingPlan {
+        probe_ips: BTreeMap::from([("node-a".into(), "198.51.100.77".parse().unwrap())]),
+        ..without_ip
     };
     assert!(inferred_binding_replan_needed(
         &NetworkChangeImpact {
@@ -387,6 +404,93 @@ fn runtime_binding_replan_matrix_filters_noise_and_keeps_failover_safe() {
         Some(&baseline),
         None,
     ));
+}
+
+/// 在跑的 TUN 会话，选中一个普通节点。
+#[cfg(target_os = "linux")]
+fn tun_session_runtime() -> (Arc<ProxyRuntime>, TestDir) {
+    let (rt, _dir) = test_runtime();
+    let mut config = polaris_store::default_config();
+    config["proxyModeType"] = serde_json::json!("tun");
+    config["servers"] = serde_json::json!([{
+        "id": "node-a", "name": "node-a", "protocol": "vless",
+        "address": "node-a.invalid", "port": 443, "uuid": "00000000-0000-4000-8000-000000000000",
+    }]);
+    config["selectedServerId"] = serde_json::json!("node-a");
+    let typed: UserConfig = serde_json::from_value(config.clone()).unwrap();
+    assert!(crate::runtime::route_binding::needs_runtime_binding_plan(
+        &typed
+    ));
+    *rt.current_config.write().unwrap() = Some(config);
+    rt.status.write().unwrap().running = true;
+    (rt, _dir)
+}
+
+/// 显式绑定的网卡恢复后必须重启，哪怕这次变化与任何节点都无关。
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn explicit_interface_recovery_still_restarts() {
+    let (rt, _dir) = tun_session_runtime();
+    let generation = rt.core_generation();
+    rt.handle_network_change(Default::default(), generation)
+        .await;
+    assert!(rt.debounced.is_current_ticket(0));
+    rt.runtime_binding_state
+        .lock()
+        .unwrap()
+        .explicit_unavailable
+        .missing
+        .insert("en9".into());
+    rt.handle_network_change(Default::default(), generation)
+        .await;
+    assert!(!rt.debounced.is_current_ticket(0));
+}
+
+/// 网络变化时先补探没解析出的根：仍解析不出不重启；解析出来且确实要走另一张网卡才重启。
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn network_change_reprobes_unresolved_roots_before_restarting() {
+    let (rt, _dir) = tun_session_runtime();
+    let generation = rt.core_generation();
+    let unrelated = NetworkChangeImpact {
+        route: true,
+        route_prefixes: BTreeSet::from([RoutePrefix::parse("192.0.2.0/24").unwrap()]),
+        ..Default::default()
+    };
+    let unresolved_at = |host: &str| RuntimeBindingPlan {
+        covered_roots: BTreeSet::from(["node-a".into()]),
+        unresolved_roots: BTreeMap::from([("node-a".into(), host.into())]),
+        candidate_count: 1,
+        ..Default::default()
+    };
+
+    let dead = unresolved_at("node-a.invalid");
+    rt.runtime_binding_state.lock().unwrap().plan = dead.clone();
+    rt.handle_network_change(unrelated.clone(), generation)
+        .await;
+    assert!(
+        rt.debounced.is_current_ticket(0),
+        "仍解析不出的节点不排重启"
+    );
+    assert_eq!(rt.runtime_binding_state.lock().unwrap().plan, dead);
+
+    // 环回地址必定走 lo、默认探针必定不走 lo：等价于一个要走另一张网卡的节点。它起核时没解析出，
+    // 本次事件的前缀也没覆盖它，绑定只能靠补探发现。
+    rt.runtime_binding_state.lock().unwrap().plan = unresolved_at("127.0.0.1");
+    rt.handle_network_change(unrelated, generation).await;
+    assert!(
+        !rt.debounced.is_current_ticket(0),
+        "补探发现节点要走另一张网卡，必须重启补上绑定"
+    );
+    assert_eq!(
+        rt.runtime_binding_state
+            .lock()
+            .unwrap()
+            .plan
+            .probe_ips
+            .get("node-a"),
+        Some(&"127.0.0.1".parse().unwrap())
+    );
 }
 
 #[test]

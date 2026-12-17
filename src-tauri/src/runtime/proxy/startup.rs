@@ -25,9 +25,9 @@ use super::probe_pool_size;
 use super::process_supervision::{pid_alive, DirectCoreSlot, HelperStartToken, HelperStopPermit};
 use super::route_replan::{
     classify_tun_adapter_leg, inferred_binding_replan_needed, interface_availability,
-    managed_tun_interface_for_session, required_interfaces_unavailable, tun_route_probe_mark,
-    ExitInterfaceId, InterfaceFingerprint, ManagedTunAliases, RuntimeBindingState,
-    TunAdapterObservation, TunAdapterVerdict,
+    interface_fingerprints_differ, managed_tun_interface_for_session,
+    required_interfaces_unavailable, tun_route_probe_mark, ExitInterfaceId, InterfaceFingerprint,
+    ManagedTunAliases, RuntimeBindingState, TunAdapterObservation, TunAdapterVerdict,
 };
 use super::tunnel_conflict::own_tunnel_interfaces;
 use super::{ProxyRuntime, ProxyStatus, StartError};
@@ -101,7 +101,7 @@ use crate::runtime::helper::{
     HelperInstallMode, HelperStartResult, HelperStatusSnapshot, HelperStopOps, HelperStopTarget,
     SelectedCoreState,
 };
-use crate::runtime::route_binding::plan_runtime_bindings;
+use crate::runtime::route_binding::{plan_runtime_bindings, reprobe_unresolved_roots};
 
 /// Lives inside spawn_blocking. If its async waiter is cancelled, the worker
 /// still publishes its exact result; panic leaves an unconfirmed attempt.
@@ -3506,7 +3506,10 @@ impl ProxyRuntime {
                 runtime_binding_fingerprint = Some(latest);
             }
         }
-        let inferred_binding_changed_while_starting = inferred_binding_replan_needed(
+        let managed_tun_alias = managed_tun_interface
+            .as_ref()
+            .and_then(ExitInterfaceId::alias);
+        let mut inferred_binding_changed_while_starting = inferred_binding_replan_needed(
             &NetworkChangeImpact {
                 interface: true,
                 ..Default::default()
@@ -3514,10 +3517,23 @@ impl ProxyRuntime {
             &runtime_binding_plan,
             pre_ready_fingerprint.as_ref(),
             runtime_binding_fingerprint.as_ref(),
-            managed_tun_interface
-                .as_ref()
-                .and_then(ExitInterfaceId::alias),
+            managed_tun_alias,
         );
+        // 网络在起核途中才通：watcher 还没订阅，收不到这次变化，没解析出的根在这里补探。
+        if !inferred_binding_changed_while_starting
+            && pre_ready_fingerprint
+                .as_ref()
+                .zip(runtime_binding_fingerprint.as_ref())
+                .is_some_and(|(before, after)| {
+                    interface_fingerprints_differ(before, after, managed_tun_alias)
+                })
+        {
+            inferred_binding_changed_while_starting = reprobe_unresolved_roots(
+                &mut runtime_binding_plan,
+                user_config.enable_ipv6 == Some(true),
+            )
+            .await;
+        }
         let explicit_unavailable = runtime_binding_fingerprint
             .as_ref()
             .map(|fingerprint| required_interfaces_unavailable(&explicit_interfaces, fingerprint))

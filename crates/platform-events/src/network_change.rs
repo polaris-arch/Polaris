@@ -352,9 +352,9 @@ fn monitor_line_mentions_interface(line: &str, interface: &str) -> bool {
     })
 }
 
-/// 计划里**连探针 IP 都没有**的未决根是否存在。
+/// 这次路由变化是否可能改变某个节点走哪张网卡：只看变化的前缀有没有覆盖已知的探针 IP。
 ///
-/// 未决根有四类，只有两类真的没有 IP —— 这条区分就是 F12 的全部内容：
+/// 未决根有四类：
 ///
 /// | 类 | 来源 | 有 `probe_ips` 吗 |
 /// |----|------|------------------|
@@ -363,19 +363,9 @@ fn monitor_line_mentions_interface(line: &str, interface: &str) -> bool {
 /// | ③ 整轮 `PLAN_BUDGET` 超时被 `abort_all` | 任务没回过包 | **没有** |
 /// | ④ `retain_available` 因接口消失剔除的绑定 | `RuntimeBindingPlan::retain_available` | **有** |
 ///
-/// ②④ 有 IP ⇒ 「这条前缀覆不覆盖它」是个可判定的事实，交给下面的 `probe_ips` 覆盖判定即可；
-/// 只有 ①③ 是「连问都问不出来」，才必须把「不知道」诚实地读成「可能有关」。
-///
-/// **旧判据 `!unresolved_roots.is_empty()` 为什么是缺陷而不只是保守**：它把 ②④ 也算进「不可证」。
-/// 订阅里只要有**一个**长期解析不了的域名，`unresolved_roots` 就永久非空（没有任何腿会对未决根
-/// 重新发起解析），于是**任何**比 `/0` 具体的路由事件都判要重算 → `inferred_binding_replan_needed`
-/// → `schedule_restart()`。那不是「多算一次」，是把客户端钉死在「路由表一动就整核重启」。
-fn unresolved_roots_without_probe_ip(plan: &RuntimeBindingPlan) -> bool {
-    plan.unresolved_roots
-        .keys()
-        .any(|server_id| !plan.probe_ips.contains_key(server_id))
-}
-
+/// ②④ 与已决的根一样按覆盖关系判。①③ 没有 IP，在这里**不构成重算理由**：域名仍解析不出时，重启
+/// 也得不到新信息，而订阅里只要有一个长期失效的域名，就会让路由表一动就整核重启。它们由
+/// `src-tauri` 的 `reprobe_unresolved_roots` 在网络变化时补探，拿到 IP 后再回到这里按覆盖关系判。
 pub fn route_replan_needed(impact: &NetworkChangeImpact, plan: &RuntimeBindingPlan) -> bool {
     if !impact.route {
         return false;
@@ -383,8 +373,8 @@ pub fn route_replan_needed(impact: &NetworkChangeImpact, plan: &RuntimeBindingPl
     if impact.route_unknown {
         // 事件源确认「路由变了」却给不出前缀 ⇒ 它可以是**任何**前缀。诚实的答案只有一个：
         // 「存在某个具体前缀会让下面的已知腿判要重算吗」—— 即已知腿的**存在性闭包**，而不是
-        // 另起一套更窄的判据。已知腿为真的充要条件是「有未决根拿不到 IP」或「某个具体前缀覆盖
-        // 到某个 probe IP」，后者可满足**当且仅当** `probe_ips` 非空（取该 IP 的 /32 即可）。
+        // 另起一套更窄的判据。已知腿为真的充要条件是「某个具体前缀覆盖到某个 probe IP」，它可满足
+        // **当且仅当** `probe_ips` 非空（取该 IP 的 /32 即可）。
         //
         // 旧判据 `!bindings.is_empty() || !unresolved_roots.is_empty()` 漏掉了全 native 的计划：
         // 同一份计划、同一条物理路由，事件源给出 `198.51.100.0/24` 就重算、给不出前缀就不重算 ——
@@ -393,31 +383,17 @@ pub fn route_replan_needed(impact: &NetworkChangeImpact, plan: &RuntimeBindingPl
         // `bindings` 不必再单列：`route_binding.rs` 的收集腿在 match decision **之前**就
         // `probe_ips.insert`，`retain_available` 只缩 `bindings`、不动 `probe_ips`
         // ⇒ `bindings.keys() ⊆ probe_ips.keys()` 恒成立，写出来只是一段没有输入能证伪的宽度。
-        return unresolved_roots_without_probe_ip(plan) || !plan.probe_ips.is_empty();
+        return !plan.probe_ips.is_empty();
     }
 
     // `/0` 是默认出口本身，由 auto_detect_interface 原生跟随；未决根同样没有写 `bind_interface`、
     // 也在 auto_detect 之下，所以这一条对三类根一视同仁。只有比 /0 更具体、可能覆盖某个节点目标
     // 的路由才会让「原生 / 特殊绑定 / 未决」三种状态互相转换。
-    let mut specific_prefixes = impact
+    impact
         .route_prefixes
         .iter()
         .filter(|prefix| prefix.prefix_len() > 0)
-        .peekable();
-    if specific_prefixes.peek().is_none() {
-        return false;
-    }
-
-    // ①③ 类未决根没有探针 IP ⇒ 没有任何事实能证明这条更具体的路由与它无关。把「不知道」读成
-    // 「无关」是错的，那正是本条要治的沉默收窄；诚实的答案是重规划，代价是一次多余的重算。
-    //
-    // 这里也是后续收敛的挂载点：对未决根重新发起解析、成功后它离开 `unresolved_roots`，本分支
-    // 自然不再触发；而不是靠调用方去猜「这个数字大概能忽略」。
-    if unresolved_roots_without_probe_ip(plan) {
-        return true;
-    }
-
-    specific_prefixes.any(|prefix| plan.probe_ips.values().any(|ip| prefix.contains(*ip)))
+        .any(|prefix| plan.probe_ips.values().any(|ip| prefix.contains(*ip)))
 }
 
 /// 去抖窗到期时，把本窗累计的事实交给 `ProxyRuntime::handle_network_change`（src-tauri 侧，跨 crate 不可达）的**唯一出口**。

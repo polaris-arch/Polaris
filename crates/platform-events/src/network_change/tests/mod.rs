@@ -197,13 +197,12 @@ fn platform_monitor_lines_follow_event_shapes() {
     );
     assert!(!host_route.route_unknown);
 }
-/// F6 回归：事件源给出了精确前缀，但计划里还有**没解析出探针 IP 的根**时，必须重规划。
+/// 没解析出探针 IP 的根不构成重算理由：一个长期失效的域名不能让路由表一动就整核重启，它由运行期
+/// 补探拿到 IP 后再按覆盖关系判。已知 IP 的节点被前缀覆盖时照旧重算。
 ///
-/// 未决根不在 `probe_ips` 里 ⇒ 没有任何事实能证明这条前缀与它无关。旧判据只查 `probe_ips`，
-/// 于是「精确前缀 + 存在未决根」被判成无关，而 `route_unknown` 那条腿对同一份计划却判要重算 ——
-/// 同一个事实按事件源是否给出前缀得到相反结论，是一次沉默的行为收窄。
+/// F6：精确前缀与 `route_unknown` 两条腿对同一份计划必须给出一致结论。
 #[test]
-fn route_replan_treats_unresolved_roots_as_unprovable_not_unrelated() {
+fn route_replan_ignores_roots_without_probe_ip_and_keeps_coverage() {
     let unrelated_prefix = NetworkChangeImpact {
         route: true,
         route_prefixes: BTreeSet::from([RoutePrefix::parse("192.0.2.0/24").unwrap()]),
@@ -260,13 +259,12 @@ fn route_replan_treats_unresolved_roots_as_unprovable_not_unrelated() {
     assert!(!route_replan_needed(&default_route, &special));
     assert!(!route_replan_needed(&default_route, &native));
     assert!(!route_replan_needed(&default_route, &unresolved));
-    // 本条即被治的格：旧判据在这里返回 false。
     assert!(
-        route_replan_needed(&unrelated_prefix, &unresolved),
-        "未决根没有 IP ⇒ 无法证明该前缀与它无关 ⇒ 必须重规划"
+        !route_replan_needed(&unrelated_prefix, &unresolved),
+        "没解析出 IP 的节点重启也得不到新信息，不重算"
     );
     // 与 route_unknown 腿对同一份计划给出一致结论。
-    assert!(route_replan_needed(&unknown_route, &unresolved));
+    assert!(!route_replan_needed(&unknown_route, &unresolved));
     // 非路由事件仍然与本判据无关。
     assert!(!route_replan_needed(
         &NetworkChangeImpact {
@@ -282,7 +280,7 @@ fn route_replan_treats_unresolved_roots_as_unprovable_not_unrelated() {
 /// 四类未决根里 ②（有 IP、路由查询无果）与 ④（`retain_available` 剔除的绑定）都保留着
 /// `probe_ips`，对它们「这条前缀有没有关系」是**可判定的事实**。旧判据
 /// `!unresolved_roots.is_empty()` 把这两类一并算作「不可证」⇒ 订阅里只要有一个长期解析不了的
-/// 域名（`unresolved_roots` 永久非空，没有任何腿会重新解析未决根），**任何**比 `/0` 具体的
+/// 域名（`unresolved_roots` 永久非空），**任何**比 `/0` 具体的
 /// 路由事件都会走到 `schedule_restart()`：路由表一动就整核重启。
 ///
 /// 两格缺一不可：只断言「覆盖 ⇒ true」时旧宽判据同样绿，配上「不覆盖 ⇒ false」才可区分。
@@ -335,17 +333,16 @@ fn unresolved_root_with_probe_ip_is_judged_by_coverage_not_by_being_unresolved()
     assert!(!route_replan_needed(&unrelated, &class_four));
     assert!(route_replan_needed(&covering, &class_four));
 
-    // 反向对照：①③ 类（连 IP 都没有）仍必须保守重算 —— 本条修的是分类，不是把保守面砍掉。
+    // ①③ 类（连 IP 都没有）不构成重算理由，交给运行期补探。
     let class_one_or_three = RuntimeBindingPlan {
         covered_roots: BTreeSet::from(["node-b".into()]),
         unresolved_roots: BTreeMap::from([("node-b".into(), "node-b.example.com".into())]),
         candidate_count: 1,
         ..Default::default()
     };
-    assert!(route_replan_needed(&unrelated, &class_one_or_three));
+    assert!(!route_replan_needed(&unrelated, &class_one_or_three));
 
-    // 混合：一个有 IP 的未决根 + 一个没 IP 的 ⇒ 后者仍然让无关前缀重算（判据按根逐个问，
-    // 不是「有未决根吗」这个整体谓词）。
+    // 混合：一个有 IP 的未决根 + 一个没 IP 的 ⇒ 只由前者的 IP 决定。
     let mixed = RuntimeBindingPlan {
         covered_roots: BTreeSet::from(["node-a".into(), "node-b".into()]),
         probe_ips: BTreeMap::from([("node-a".into(), "198.51.100.77".parse().unwrap())]),
@@ -356,7 +353,8 @@ fn unresolved_root_with_probe_ip_is_judged_by_coverage_not_by_being_unresolved()
         candidate_count: 2,
         ..Default::default()
     };
-    assert!(route_replan_needed(&unrelated, &mixed));
+    assert!(!route_replan_needed(&unrelated, &mixed));
+    assert!(route_replan_needed(&covering, &mixed));
 }
 
 /// F13：`route_unknown` 腿必须**恰好**是已知前缀腿的存在性闭包。

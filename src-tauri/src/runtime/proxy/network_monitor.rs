@@ -20,9 +20,9 @@ use polaris_platform_events::{
 // `NetworkMonitorUpdate` 只被 `route_network_watcher_once` 消费（macOS/Linux 专有）。
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use polaris_platform_events::NetworkMonitorUpdate;
-use polaris_platform_events::{debounced_network_change, NetworkChangeImpact};
+use polaris_platform_events::{debounced_network_change, NetworkChangeImpact, RuntimeBindingPlan};
 
-use crate::runtime::route_binding::needs_runtime_binding_plan;
+use crate::runtime::route_binding::{needs_runtime_binding_plan, reprobe_unresolved_roots};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::platform_contracts::linux_ip_monitor_binary;
@@ -166,23 +166,43 @@ impl ProxyRuntime {
             return;
         }
 
-        let inferred_binding_changed = inferred_binding_replan_needed(
-            &impact,
-            &previous.plan,
-            previous.interface_fingerprint.as_ref(),
-            observed.as_ref(),
-            None,
-        );
+        let replan_needed = |plan: &RuntimeBindingPlan| {
+            inferred_binding_replan_needed(
+                &impact,
+                plan,
+                previous.interface_fingerprint.as_ref(),
+                observed.as_ref(),
+                None,
+            )
+        };
+        let mut inferred_binding_changed = replan_needed(&previous.plan);
         // 接管方式取**本平台生效值**（[`ProxyModeType::effective_on`]）。路径全称用完整路径而非
         // `use`：本文件的 `Platform` 导入是 cfg(mac|linux) 门控的（见文件头那段），
         // 而本判据在三平台都要跑。Android 上零行为差，且整条 watcher 在那里根本不起
         // （见 `spawn_network_watcher` 的平台早退）。
-        let inferred_replan = config
+        let uses_binding_plan = config
             .proxy_mode_type
             .effective_on(polaris_helper_proto::Platform::current())
             .is_tun()
-            && needs_runtime_binding_plan(&config)
-            && inferred_binding_changed;
+            && needs_runtime_binding_plan(&config);
+        // 起核时没解析出的节点借这次网络变化补探：仍没解析出就不动；解析出来的按已知节点判断，
+        // 确实要走另一张网卡才重启。
+        if uses_binding_plan && !explicit_recovered && !inferred_binding_changed {
+            let mut plan = previous.plan.clone();
+            let needs_binding =
+                reprobe_unresolved_roots(&mut plan, config.enable_ipv6 == Some(true)).await;
+            if self.gate.generation() != generation {
+                return;
+            }
+            inferred_binding_changed = needs_binding || replan_needed(&plan);
+            if let Ok(mut state) = self.runtime_binding_state.lock() {
+                // 补探期间配置热应用可能换了计划，旧计划的结果不覆盖它。
+                if state.plan == previous.plan {
+                    state.plan = plan;
+                }
+            }
+        }
+        let inferred_replan = uses_binding_plan && inferred_binding_changed;
         // 已保存 MAC 过滤的 TUN 随宿主转发开关在降级与完整配置间切换。Core 原地替换 tun-in，
         // 所以走规则文件变化同一条「按已接受配置重建再热应用」，不重启。
         let forwarding_changed = self

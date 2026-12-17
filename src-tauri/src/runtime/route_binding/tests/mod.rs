@@ -332,6 +332,47 @@ async fn explicit_ipv6_literal_is_routable_even_when_dns_ipv6_is_disabled() {
     );
 }
 
+/// 补探结果并回计划：跟随默认出口的转为已决，要走另一张网卡的上报重启但不冒充已绑定，FakeIP 与仍
+/// 没解析出的保持未决、留给下一次网络变化。
+#[test]
+fn reprobed_roots_merge_without_claiming_bindings_the_core_lacks() {
+    let hosts = |ids: &[&str]| -> BTreeMap<String, String> {
+        ids.iter()
+            .map(|id| ((*id).to_string(), format!("{id}.example.com")))
+            .collect()
+    };
+    let mut plan = RuntimeBindingPlan {
+        unresolved_roots: hosts(&["dead", "fake", "native", "vpn"]),
+        candidate_count: 4,
+        ..Default::default()
+    };
+    let reprobed = RuntimeBindingPlan {
+        native_roots: BTreeSet::from(["fake".to_string(), "native".to_string()]),
+        probe_ips: BTreeMap::from([
+            ("fake".to_string(), "198.18.0.9".parse().unwrap()),
+            ("native".to_string(), "203.0.113.7".parse().unwrap()),
+        ]),
+        unresolved_roots: hosts(&["dead", "vpn"]),
+        ..Default::default()
+    };
+    assert!(!merge_reprobed_roots(&mut plan, reprobed));
+    assert_eq!(plan.unresolved_roots, hosts(&["dead", "fake", "vpn"]));
+    assert_eq!(plan.native_roots, BTreeSet::from(["native".to_string()]));
+    assert_eq!(
+        plan.probe_ips,
+        BTreeMap::from([("native".to_string(), "203.0.113.7".parse().unwrap())])
+    );
+
+    let reprobed = RuntimeBindingPlan {
+        bindings: BTreeMap::from([("vpn".to_string(), "utun9".to_string())]),
+        probe_ips: BTreeMap::from([("vpn".to_string(), "198.51.100.77".parse().unwrap())]),
+        ..Default::default()
+    };
+    assert!(merge_reprobed_roots(&mut plan, reprobed));
+    assert!(plan.bindings.is_empty());
+    assert!(plan.unresolved_roots.contains_key("vpn") && plan.probe_ips.contains_key("vpn"));
+}
+
 /// 只读真机门：走与生产相同的 DNS/IP → OS 路由 → 接口名链路，不改路由、不起 TUN。
 /// 默认测试集不能假定 runner 有公网路由；三平台发布验证须显式执行本条。
 #[tokio::test]

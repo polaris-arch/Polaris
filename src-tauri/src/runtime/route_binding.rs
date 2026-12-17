@@ -28,6 +28,7 @@ use polaris_config_engine::builder::outbounds::effective_proxy_bind_interface;
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
 use polaris_helper_proto::Platform;
+use polaris_net_stack::ssrf::is_polaris_fake_ip;
 #[cfg(not(windows))]
 use polaris_system_integration::route_ops::SystemRouteOps;
 use tokio::sync::Semaphore;
@@ -69,8 +70,8 @@ fn group_candidates_by_host(candidates: Vec<Candidate>) -> BTreeMap<String, Vec<
 ///
 /// # 为什么这不是「少跑一段没用的探测」，而是一条起停循环的根因
 ///
-/// `unresolved_roots` 非空正是 `proxy::route_replan::inferred_binding_replan_needed` 里**最激进**的
-/// 那条腿：它会退回「整份网卡指纹逐项对比」。而起核就绪后跑的那次对比，前后两份指纹之间必然多出**我们自己刚建出来
+/// 带着探针 IP 的未决根正是 `proxy::route_replan::inferred_binding_replan_needed` 里**最激进**的
+/// 那条腿（节点地址是字面 IP 时必然如此）：它会退回「整份网卡指纹逐项对比」。而起核就绪后跑的那次对比，前后两份指纹之间必然多出**我们自己刚建出来
 /// 的 TUN**（Android 由 `VpnService.establish()` 建 `tun0`，连 link-local 每次都换）。desktop 靠
 /// `managed_tun_interface_for_network_watcher` 把自家 TUN 从对比里剔掉，而那个函数在 `Other` 上
 /// 同样返回 `None` ⇒ 剔不掉 ⇒ 判据恒真 ⇒ 每次起核收尾都排一次去抖重启 ⇒ 起停循环
@@ -189,7 +190,63 @@ pub(crate) fn fail_open_runtime_binding_plan(
 /// 在 TUN 接管系统路由之前生成会话级绑定。任何单目标失败都 fail-open：该节点继续使用 sing-box
 /// `auto_detect_interface`；其余成功节点不受影响。整轮有硬预算，不能把坏 DNS/路由工具拖进冷启动关键路径。
 pub async fn plan_runtime_bindings(config: &UserConfig) -> RuntimeBindingPlan {
-    let candidates = hot_switch_runtime_binding_candidates(Platform::current(), config);
+    plan_candidates(
+        hot_switch_runtime_binding_candidates(Platform::current(), config),
+        config.enable_ipv6 == Some(true),
+    )
+    .await
+}
+
+/// 网络变化后，对计划里**没有探针 IP** 的未决根按起核规划的同一套解析与超时补探一次，结果并进
+/// `plan`。返回是否有根需要特殊绑定：既有热应用在网络变化后只沿用已接受的绑定，这种根只能靠重启补上。
+///
+/// 自家 TUN 在跑时这两步仍然可信：
+/// - 解析：节点域名在内核里命中 DNS rule1，由直连解析器给出真实地址；没被 rule1 覆盖的主机名会拿到
+///   FakeIP，并入时丢弃，等同没解析出。
+/// - 路由：比默认路由更具体的物理路由优先于 TUN 路由，查询结果就是那张网卡；没有这种路由时，节点与
+///   默认探针同样落在 TUN 上，分类为跟随默认出口。
+pub(crate) async fn reprobe_unresolved_roots(
+    plan: &mut RuntimeBindingPlan,
+    allow_ipv6: bool,
+) -> bool {
+    let candidates: Vec<Candidate> = plan
+        .unresolved_roots
+        .iter()
+        .filter(|(server_id, _)| !plan.probe_ips.contains_key(*server_id))
+        .map(|(server_id, host)| Candidate {
+            server_id: server_id.clone(),
+            host: host.clone(),
+        })
+        .collect();
+    if candidates.is_empty() {
+        return false;
+    }
+    log::info!(
+        "网络变化：对 {} 个没有探针 IP 的未决根补探一次",
+        candidates.len()
+    );
+    merge_reprobed_roots(plan, plan_candidates(candidates, allow_ipv6).await)
+}
+
+/// 把补探结果并进计划；仍没解析出的根保持原样。需要特殊绑定的根记下 IP 但留在未决集合：在跑的
+/// 内核里并没有这条绑定，不能写进 `bindings`。
+fn merge_reprobed_roots(plan: &mut RuntimeBindingPlan, reprobed: RuntimeBindingPlan) -> bool {
+    let mut needs_binding = false;
+    for (server_id, ip) in reprobed.probe_ips {
+        if is_polaris_fake_ip(&ip.to_string()) {
+            continue;
+        }
+        needs_binding |= reprobed.bindings.contains_key(&server_id);
+        if reprobed.native_roots.contains(&server_id) {
+            plan.unresolved_roots.remove(&server_id);
+            plan.native_roots.insert(server_id.clone());
+        }
+        plan.probe_ips.insert(server_id, ip);
+    }
+    needs_binding
+}
+
+async fn plan_candidates(candidates: Vec<Candidate>, allow_ipv6: bool) -> RuntimeBindingPlan {
     let covered_roots: BTreeSet<String> = candidates
         .iter()
         .map(|candidate| candidate.server_id.clone())
@@ -206,7 +263,6 @@ pub async fn plan_runtime_bindings(config: &UserConfig) -> RuntimeBindingPlan {
         .flat_map(|(host, server_ids)| server_ids.iter().map(|id| (id.clone(), host.clone())))
         .collect();
 
-    let allow_ipv6 = config.enable_ipv6 == Some(true);
     let limiter = Arc::new(Semaphore::new(MAX_CONCURRENT_TARGETS));
     let default_v4 = Arc::new(tokio::sync::OnceCell::<Option<String>>::new());
     let default_v6 = Arc::new(tokio::sync::OnceCell::<Option<String>>::new());
