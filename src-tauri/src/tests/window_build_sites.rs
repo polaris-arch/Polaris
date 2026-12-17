@@ -87,12 +87,12 @@ const REGISTRY: [BuildSite; 4] = [
         needle: "WebviewWindowBuilder::from_config(",
         enclosing: "fn create_main_window(",
         callers: &[
-            "fn queue_tray_reconcile(", // run 的事件回调：扫描取的是它前面最近的嵌套函数
+            "fn reopen_main_window(",
             "fn show_main_window_on_main_thread(",
             "pub fn run(",
         ],
         discipline: "首建在 setup；重建由 `show_main_window` 先 spawn 脱帧再 run_on_main_thread（W18，\
-                     守卫 `tests::main_window_rebuild_is_dispatched_to_main_thread`）；`run` 的第二处是 Android \
+                     守卫 `tests::main_window_rebuild_is_dispatched_to_main_thread`）；`reopen_main_window` 是 Android \
                      界面关掉后重开（`RunEvent::ActivityRequested`），该平台没有 WebView2",
     },
     BuildSite {

@@ -389,6 +389,13 @@ fn restore_linux_portal_theme(settings: gtk::Settings, revision: u64) {
     });
 }
 
+#[cfg(target_os = "android")]
+fn reopen_main_window(app: &tauri::AppHandle) {
+    if let Err(error) = create_main_window(app, false) {
+        log::error!("重新打开界面失败: {error}");
+    }
+}
+
 fn create_main_window(
     app: &tauri::AppHandle,
     start_hidden: bool,
@@ -1654,7 +1661,10 @@ pub fn run() {
     // RunEvent 循环：记录面板关闭意图、处理 macOS Dock 图标重开，并在进程退出时清理网络状态。
     #[cfg(target_os = "linux")]
     deb_removal::listen(app.handle());
-    app.run(|app_handle, event| match event {
+    // 系统可以先开新界面、再关旧界面（覆盖安装后马上打开）。旧主窗收完之前先记着。
+    #[cfg(target_os = "android")]
+    let mut reopen = false;
+    app.run(move |app_handle, event| match event {
         tauri::RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::CloseRequested { .. },
@@ -1727,7 +1737,10 @@ pub fn run() {
             }
             // 从最近任务划掉只关界面：连接还在就留住进程，VPN 服务与内核都在本进程里。
             #[cfg(target_os = "android")]
-            if exit_lifecycle::connection_active(app_handle) {
+            if std::mem::take(&mut reopen) {
+                api.prevent_exit();
+                reopen_main_window(app_handle);
+            } else if exit_lifecycle::connection_active(app_handle) {
                 api.prevent_exit();
             } else {
                 exit_lifecycle::run_android_exit_once(app_handle);
@@ -1736,8 +1749,9 @@ pub fn run() {
         // 进程还在、界面已关，用户再次打开 App。
         #[cfg(target_os = "android")]
         tauri::RunEvent::ActivityRequested { .. } => {
-            if let Err(error) = create_main_window(app_handle, false) {
-                log::error!("重新打开界面失败: {error}");
+            reopen = app_handle.get_webview_window("main").is_some();
+            if !reopen {
+                reopen_main_window(app_handle);
             }
         }
         // 平台直接终止无法 veto；只 best effort，未确认关闭绝不写 clean marker。
