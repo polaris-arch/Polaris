@@ -153,9 +153,7 @@ pub use startup::HelperGateDecision;
 use startup::{
     cronet_available, load_kernel_gate_cache, KernelGateCacheRecord, KERNEL_GATE_CACHE_FILE,
 };
-use std::collections::BTreeMap;
-#[cfg(test)]
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 use std::path::{Path, PathBuf};
 #[cfg(test)]
@@ -1894,6 +1892,7 @@ pub struct ProxyRuntime {
     /// **真机门**：真正的 mac `networksetup` 与 Linux helper→`resolvectl` 都触碰宿主 DNS，只能在明确
     /// 授权后真机验证；普通 gate 只跑 mock/只读检查。
     dns_controller: Mutex<polaris_system_integration::ProdDnsController>,
+    dns_reconcile_failures: Mutex<(u64, BTreeSet<String>)>,
     #[cfg(test)]
     test_dns_restore: Mutex<Option<dns_takeover::TestDnsRestore>>,
     #[cfg(test)]
@@ -2122,6 +2121,7 @@ impl ProxyRuntime {
             dns_controller: Mutex::new(polaris_system_integration::production_dns_controller(
                 dns_marker_path,
             )),
+            dns_reconcile_failures: Mutex::default(),
             linux_resolved_controller: Mutex::new(linux_resolved_controller),
             #[cfg(test)]
             test_dns_restore: Mutex::new(None),

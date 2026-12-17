@@ -91,6 +91,7 @@ fn partial_host_receipts_preserve_core_and_only_advance_the_accepted_kind() {
         ),
     );
     assert!(runtime.host_effect_pending());
+    assert!(runtime.network_recovery_dns_pending().is_err());
     assert!(runtime.current_config_snapshot().as_ref() == Some(&execution.desired));
     let accepted = runtime
         .runtime_accepted_host_config(execution.generation)
@@ -110,6 +111,29 @@ fn partial_host_receipts_preserve_core_and_only_advance_the_accepted_kind() {
             .unwrap()
             .in_flight
     );
+}
+
+#[test]
+fn network_recovery_unblocks_after_dns_only_receipt_without_discarding_debt() {
+    let (runtime, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Mac);
+    let execution = execution(&runtime, "dns-only-pending");
+    let running = json!({"mixedPort":1080,"dnsConfig":{"takeoverSystemDns":false}});
+    assert!(runtime.begin_runtime_host_execution(execution.clone(), &running));
+    assert!(runtime.network_recovery_dns_pending().is_err());
+    *runtime.current_config.write().unwrap() = Some(execution.desired.clone());
+    runtime.record_runtime_host_effect_result(
+        &execution,
+        receipt(
+            &execution,
+            [
+                HostEffectOutcome::RecoveryPending,
+                HostEffectOutcome::Applied,
+            ],
+        ),
+    );
+    assert_eq!(runtime.network_recovery_dns_pending(), Ok(true));
+    assert!(runtime.runtime_configuration_unsettled_for_recovery());
+    assert!(runtime.host_effect_pending());
 }
 
 #[test]

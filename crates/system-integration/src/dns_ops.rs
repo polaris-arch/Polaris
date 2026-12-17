@@ -18,7 +18,7 @@ use crate::dns::{
     compute_original_to_save, controlled_tun_dns_ip, extract_ipv4s, is_controlled,
     is_controlled_dns_ip_valid, mac_set_dns_args, parse_mac_get_dns_servers,
     parse_scutil_nameservers, parse_win_interfaces, parse_win_show_dns_servers,
-    pick_lan_resolver_ip, SystemDnsMarker,
+    pick_lan_resolver_ip, DeferredDnsService, SystemDnsMarker,
 };
 use crate::error::SystemIntegrationError;
 use crate::exec::{Command, CommandRunner};
@@ -58,6 +58,7 @@ impl<Fs: MarkerFs> DnsMarker<Fs> {
             original: original.clone(),
             at: now_ms(),
             service_ids: BTreeMap::new(),
+            deferred: BTreeMap::new(),
         };
         let Ok(json) = serde_json::to_string(&marker) else {
             return false;
@@ -365,10 +366,11 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
             ),
             Some(service) => {
                 let listed = mac_manageable_service_devices(|c| self.run(c))?;
-                Ok(Some(
-                    mac_cli_service_name(&listed, &service.device, &service.name)
-                        .map_or(service.name.clone(), str::to_owned),
-                ))
+                mac_cli_service_name(&listed, &service.device, &service.name)
+                    .map(|name| Some(name.to_owned()))
+                    .ok_or(SystemIntegrationError::NetworkServiceUnavailable(
+                        service.name,
+                    ))
             }
             None => Ok(None),
         }
@@ -548,7 +550,6 @@ fn dns_effect_marker(
             effect.phase.as_str(),
             "applying" | "owned" | "restoring" | "releasing"
         )
-        || effect.before.is_empty() && effect.phase != "releasing"
         || !effect.before.keys().eq(effect.target.keys())
         || !effect.before.keys().eq(baseline.original.keys())
         || effect
@@ -722,6 +723,31 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .collect()
     }
 
+    fn takeover_targets(
+        &self,
+        marker: Option<&SystemDnsMarker>,
+    ) -> Result<Vec<String>, SystemIntegrationError> {
+        let mut targets = self.ops.list_targets()?;
+        if let Some(marker) = marker.filter(|marker| !marker.deferred.is_empty()) {
+            // A replacement service may have the same display name. A deferred
+            // original can only be used after resolving its stable ID.
+            let renamed: Vec<_> = marker
+                .deferred
+                .keys()
+                .filter_map(|id| self.ops.service_name(id).ok().flatten())
+                .collect();
+            targets.retain(|name| {
+                !renamed.contains(name)
+                    && !marker
+                        .deferred
+                        .values()
+                        .any(|service| &service.name == name)
+            });
+        }
+        targets.sort();
+        Ok(targets)
+    }
+
     /// Read-only exact recipe. DHCP is an empty static list, never a failed read.
     /// Effective physical resolvers are supplied by the retained pre-TUN deps, not
     /// freshly probed through an active tunnel.
@@ -739,16 +765,10 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .marker
             .read_raw_checked()
             .map_err(|e| SystemIntegrationError::dns(e.to_string()))?;
-        let mut targets = self.ops.list_targets()?;
-        targets.sort();
+        let mut targets = self.takeover_targets(marker.as_ref())?;
         if targets.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(SystemIntegrationError::dns(
                 "duplicate DNS service identity",
-            ));
-        }
-        if enabled && targets.is_empty() {
-            return Err(SystemIntegrationError::dns(
-                "no DNS service available for takeover",
             ));
         }
         if let Some(marker) = &marker {
@@ -882,7 +902,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .prepare_effect(prior.enabled)?
             .with_physical_lan_resolver(prior.physical_lan_resolver.clone());
         if next.marker_path != prior.marker_path
-            || next.marker_raw.is_some()
+            || self.has_active_marker()
             || next.before != prior.original
             || next.original != prior.original
             || next.target != prior.target
@@ -912,11 +932,18 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     ) -> Result<String, String> {
         let mut service_ids = self.ops.service_ids();
         service_ids.retain(|name, _| prepared.original.contains_key(name));
+        let prior = prepared
+            .marker_raw
+            .as_deref()
+            .map(serde_json::from_str::<SystemDnsMarker>)
+            .transpose()
+            .map_err(|error| error.to_string())?;
         let baseline = SystemDnsMarker {
             controlled_ip: self.marker.controlled_ip.clone(),
             original: prepared.original.clone(),
             at: now_ms(),
             service_ids,
+            deferred: prior.map_or_else(BTreeMap::new, |marker| marker.deferred),
         };
         let mut value = serde_json::to_value(baseline).map_err(|e| e.to_string())?;
         value["hostEffect"] = serde_json::json!({
@@ -1053,8 +1080,10 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                     return Err("DNS target read-back mismatch".into());
                 }
             }
-            let mut visible = self.ops.list_targets().map_err(|error| error.to_string())?;
-            visible.sort();
+            let marker = self.marker.read();
+            let visible = self
+                .takeover_targets(marker.as_ref())
+                .map_err(|error| error.to_string())?;
             if visible != prepared.before.keys().cloned().collect::<Vec<_>>() {
                 return Err("DNS service inventory changed during mutation".into());
             }
@@ -1071,10 +1100,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                     self.original_lan_resolver = prepared.physical_lan_resolver.clone();
                 }
             } else {
-                self.marker
-                    .fs
-                    .remove_marker(&self.marker.path)
-                    .map_err(|e| e.to_string())?;
+                self.retire_active_dns_marker(marker.as_ref())
+                    .map_err(|error| error.to_string())?;
                 self.original = None;
                 self.displaced_resolvers.clear();
                 self.original_lan_resolver = None;
@@ -1178,6 +1205,9 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             return;
         };
         if let (Some(raw), Some(marker)) = (&raw, &existing) {
+            if !marker.deferred.is_empty() {
+                return;
+            }
             match dns_effect_marker(raw, marker) {
                 Ok(Some(effect)) if effect.phase != "owned" || effect.target != current => return,
                 Err(_) => return,
@@ -1244,8 +1274,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let _ = self.restore_dns_with_change();
     }
 
-    /// `Ok(true)` when an exact live restore changed DNS and cleared its recovery marker.
-    /// `NetworkServiceUnavailable`：只剩当前不可用的网络服务没恢复，记录已保留。
+    /// `Ok(true)` when an exact restore changed DNS. A retired exact owner can leave
+    /// deferred services in the marker; unsettled and legacy scopes retain their checks.
     pub fn restore_dns_with_change(&mut self) -> Result<bool, SystemIntegrationError> {
         let Ok(_marker_lock) = self
             .marker
@@ -1264,12 +1294,20 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             self.marker.clear();
             return Ok(false);
         }
-        self.restore_dns_inner()
-            .inspect_err(|error| log::warn!("系统 DNS 未全部恢复，记录已保留：{error}"))
+        let result = self.restore_dns_inner().and_then(|changed| {
+            self.settle_deferred_dns(false)
+                .map(|recovered| changed || recovered)
+        });
+        if let Err(error) = &result {
+            if !matches!(error, SystemIntegrationError::NetworkServiceUnavailable(_)) {
+                log::warn!("系统 DNS 未全部恢复，记录已保留：{error}");
+            }
+        }
+        result
     }
 
     fn restore_dns_inner(&mut self) -> Result<bool, SystemIntegrationError> {
-        let (mut raw, marker) = self
+        let (mut raw, mut marker) = self
             .marker
             .read_raw_checked()
             .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
@@ -1277,6 +1315,14 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             (Some(raw), Some(marker)) => dns_effect_marker(raw, marker)?,
             _ => None,
         };
+        if effect.is_none()
+            && marker
+                .as_ref()
+                .is_some_and(|marker| marker.original.is_empty() && !marker.deferred.is_empty())
+        {
+            self.original = None;
+            return Ok(false);
+        }
         // 先认稳定 ID：改名的按新名字恢复，已删除的不再需要恢复，查不到的保留到下次重试。
         let live_names: BTreeMap<String, Result<Option<String>, SystemIntegrationError>> = marker
             .iter()
@@ -1309,7 +1355,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             });
             if effect.phase == "owned" || remaining.len() < marker.original.len() {
                 effect.phase = "releasing".into();
-                self.persist_dns_release_scope(&mut raw, &remaining, effect)
+                self.persist_dns_release_scope(&mut raw, &remaining, effect, &marker.deferred)
                     .ok_or_else(restore_unconfirmed)?;
             }
             self.release_retry = None;
@@ -1409,15 +1455,51 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         if !self.raw_matches(&raw) {
             return Err(restore_unconfirmed());
         }
-        let scope_reduced = pending.len() < original.len();
+        let original_len = original.len();
         if let Some(effect) = effect.as_mut().filter(|_| release_scope.is_some()) {
+            if let Some(marker) = marker.as_mut() {
+                pending.retain(|name, ips| {
+                    if let (
+                        Some(id),
+                        Some(Err(SystemIntegrationError::NetworkServiceUnavailable(_))),
+                    ) = (marker.service_ids.get(name), live_names.get(name))
+                    {
+                        marker.deferred.insert(
+                            id.clone(),
+                            DeferredDnsService {
+                                name: name.clone(),
+                                original: Some(ips.clone()),
+                            },
+                        );
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
             self.original = Some(pending.clone());
-            if scope_reduced {
+            if pending.len() < original_len {
                 // Persist even an empty scope so a failed marker delete cannot regain authority.
                 let expected = raw.clone().ok_or_else(restore_unconfirmed)?;
-                let saved = self.persist_dns_release_scope(&mut raw, &pending, effect);
+                let saved = self.persist_dns_release_scope(
+                    &mut raw,
+                    &pending,
+                    effect,
+                    &marker.as_ref().ok_or_else(restore_unconfirmed)?.deferred,
+                );
                 if saved.is_none() {
-                    self.release_retry = Some((expected, pending));
+                    // Unavailable services still exist in the old durable scope.
+                    // Keep them eligible for transfer on a write retry.
+                    let mut retry = pending;
+                    if let Some(original) = release_scope {
+                        retry.extend(original.into_iter().filter(|(name, _)| {
+                            matches!(
+                                live_names.get(name),
+                                Some(Err(SystemIntegrationError::NetworkServiceUnavailable(_)))
+                            )
+                        }));
+                    }
+                    self.release_retry = Some((expected, retry));
                     return Err(restore_unconfirmed());
                 }
             }
@@ -1432,7 +1514,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 restore_unconfirmed()
             };
             // 旧记录只重试未结清的服务，不能凭再次出现的相同地址取回已交还的权限。
-            if effect.is_none() && scope_reduced {
+            if effect.is_none() && pending.len() < original_len {
                 if let Some(mut marker) = marker {
                     marker.original = pending;
                     let data = serde_json::to_string(&marker)
@@ -1448,9 +1530,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             }
             return Err(error);
         }
-        if !self.marker.clear() {
-            return Err(restore_unconfirmed());
-        }
+        self.retire_active_dns_marker(marker.as_ref())?;
         self.original = None;
         self.release_retry = None;
         self.displaced_resolvers.clear();
@@ -1477,6 +1557,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         raw: &mut Option<String>,
         remaining: &BTreeMap<String, Vec<String>>,
         effect: &mut DnsEffectMarker,
+        deferred: &BTreeMap<String, DeferredDnsService>,
     ) -> Option<()> {
         if !self.raw_matches(raw) {
             return None;
@@ -1486,6 +1567,9 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         effect.target.retain(|name, _| remaining.contains_key(name));
         value["original"] = serde_json::to_value(remaining).ok()?;
         value["hostEffect"] = serde_json::to_value(effect).ok()?;
+        if !deferred.is_empty() {
+            value["deferred"] = serde_json::to_value(deferred).ok()?;
+        }
         let release = value.to_string();
         self.marker
             .fs
@@ -1493,6 +1577,151 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .ok()?;
         *raw = Some(release);
         self.raw_matches(raw).then_some(())
+    }
+
+    fn retire_active_dns_marker(
+        &self,
+        marker: Option<&SystemDnsMarker>,
+    ) -> Result<(), SystemIntegrationError> {
+        if let Some(mut marker) = marker.cloned() {
+            marker
+                .deferred
+                .retain(|_, service| service.original.is_some());
+            if !marker.deferred.is_empty() {
+                marker.original.clear();
+                marker.service_ids.clear();
+                return self.write_dns_marker(&marker, None);
+            }
+        }
+        self.marker
+            .clear()
+            .then_some(())
+            .ok_or_else(restore_unconfirmed)
+    }
+
+    fn write_dns_marker(
+        &self,
+        marker: &SystemDnsMarker,
+        effect: Option<&DnsEffectMarker>,
+    ) -> Result<(), SystemIntegrationError> {
+        let mut value = serde_json::to_value(marker)
+            .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
+        if let Some(effect) = effect {
+            value["hostEffect"] = serde_json::to_value(effect)
+                .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
+        }
+        self.marker
+            .fs
+            .write_marker(&self.marker.path, &value.to_string())
+            .map_err(|error| SystemIntegrationError::dns(error.to_string()))
+    }
+
+    /// Retry stopped-scope releases without acquiring a new DNS owner.
+    pub fn restore_deferred_dns(&mut self, takeover: bool) -> Result<bool, SystemIntegrationError> {
+        let _marker_lock = self
+            .marker
+            .fs
+            .acquire_marker_mutation_lock(&self.marker.path)
+            .map_err(|error| SystemIntegrationError::dns(error.to_string()))?;
+        self.settle_deferred_dns(takeover)
+    }
+
+    fn settle_deferred_dns(&mut self, takeover: bool) -> Result<bool, SystemIntegrationError> {
+        let (Some(raw), Some(mut marker)) = self
+            .marker
+            .read_raw_checked()
+            .map_err(|error| SystemIntegrationError::dns(error.to_string()))?
+        else {
+            return Ok(false);
+        };
+        if marker.deferred.is_empty() {
+            return Ok(false);
+        }
+        let mut effect = dns_effect_marker(&raw, &marker)?;
+        if takeover {
+            if !effect
+                .as_ref()
+                .is_some_and(|effect| effect.phase == "owned")
+            {
+                return Ok(false);
+            }
+        } else if effect.is_some() || !marker.original.is_empty() {
+            return Ok(false);
+        }
+
+        let raw = Some(raw);
+        let mut changed = false;
+        let mut settled = false;
+        let mut failure = None;
+        let deferred = std::mem::take(&mut marker.deferred);
+        for (id, mut service) in deferred {
+            let result = (|| {
+                let Some(original) = &service.original else {
+                    return Ok(takeover);
+                };
+                let Some(name) = self.ops.service_name(&id)? else {
+                    return Ok(false);
+                };
+                let current = self.ops.read_dns(&name)?;
+                if current == *original {
+                    return Ok(false);
+                }
+                if !is_controlled(&current, &marker.controlled_ip) {
+                    // The user changed the service while it was unavailable.
+                    // Forget its old value before considering any new takeover.
+                    service.original = None;
+                    settled = true;
+                    return Ok(takeover);
+                }
+                if let Some(effect) = effect.as_mut() {
+                    // The current takeover still wants this controlled value.
+                    // Carry the genuine original forward without rewriting DNS.
+                    if marker.original.contains_key(&name) {
+                        return Err(SystemIntegrationError::DnsOwnershipChanged);
+                    }
+                    marker.original.insert(name.clone(), original.clone());
+                    marker.service_ids.insert(name.clone(), id.clone());
+                    effect.before.insert(name.clone(), original.clone());
+                    effect.target.insert(name, current);
+                    return Ok(false);
+                }
+                if !self.raw_matches(&raw) {
+                    return Err(restore_unconfirmed());
+                }
+                let applied = self.ops.apply_dns(&name, original);
+                let live = self.ops.read_dns(&name)?;
+                if live == *original {
+                    changed = true;
+                    return Ok(false);
+                }
+                if !is_controlled(&live, &marker.controlled_ip) {
+                    return Ok(false);
+                }
+                Err(applied.err().unwrap_or_else(restore_unconfirmed))
+            })();
+            match result {
+                Ok(false) => settled = true,
+                Ok(true) | Err(SystemIntegrationError::NetworkServiceUnavailable(_)) => {
+                    marker.deferred.insert(id, service);
+                }
+                Err(error) => {
+                    marker.deferred.insert(id, service);
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        if settled {
+            if !self.raw_matches(&raw) {
+                return Err(restore_unconfirmed());
+            }
+            if takeover {
+                self.write_dns_marker(&marker, effect.as_ref())?;
+                self.original = Some(marker.original.clone());
+            } else {
+                self.retire_active_dns_marker(Some(&marker))?;
+            }
+        }
+        failure.map_or(Ok(changed), Err)
     }
 
     /// 热插重灌：接管激活中（marker 在）时，把「新出现 / 仍未受控」的服务也接管为受控 IP。
@@ -1520,6 +1749,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         if !is_controlled_dns_ip_valid(&self.marker.controlled_ip) {
             return None;
         }
+        let deferred_failure = self.settle_deferred_dns(true).err();
         let Ok((Some(raw), Some(marker))) = self.marker.read_raw_checked() else {
             // marker 不在 = 接管未激活 → 绝不擅自接管。
             return None;
@@ -1539,29 +1769,36 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 )
             })
         };
-        let mut targets = match self.ops.list_targets() {
+        let targets = match self.takeover_targets(Some(&marker)) {
             Ok(targets) => targets,
             Err(_) => return debt("DNS service enumeration is unavailable"),
         };
-        targets.sort();
         if targets.windows(2).any(|pair| pair[0] == pair[1]) {
             return debt("duplicate DNS service identity");
         }
-        if targets.is_empty() && effect.is_none() {
+        if (targets.is_empty() || marker.original.is_empty() && !marker.deferred.is_empty())
+            && effect.is_none()
+        {
             return None;
         }
         let current = match self.snapshot_current(&targets) {
             Ok(current) => current,
             Err(_) => return debt("visible DNS service read-back is unavailable"),
         };
-        if self.ops.list_targets().map_or(true, |mut visible| {
-            visible.sort();
-            visible != targets
-        }) {
+        if self
+            .takeover_targets(Some(&marker))
+            .map_or(true, |visible| visible != targets)
+        {
             return debt("DNS service inventory changed during capture");
         }
         if let Some(effect) = effect {
-            return Some(self.reconcile_live_dns(raw, marker, effect, current));
+            let mut receipt = self.reconcile_live_dns(raw, marker, effect, current);
+            if let Some(error) = deferred_failure {
+                // This receipt accounts for the active scope only. Keep a
+                // deferred service error visible without making H unaccepted.
+                receipt.reason.get_or_insert_with(|| error.to_string());
+            }
+            return Some(receipt);
         }
 
         // 以既有 marker.original 为底，并入当前各服务的应保存原始（防自指）。
@@ -1740,10 +1977,12 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 );
             }
         }
-        if self.ops.list_targets().map_or(true, |mut visible| {
-            visible.sort();
-            visible != current.keys().cloned().collect::<Vec<_>>()
-        }) {
+        if self
+            .takeover_targets(Some(&marker))
+            .map_or(true, |visible| {
+                visible != current.keys().cloned().collect::<Vec<_>>()
+            })
+        {
             return receipt(
                 TakeoverOutcome::RecoveryPending,
                 Some("DNS service inventory changed during reconcile".into()),
@@ -1784,6 +2023,31 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     /// 终态清理同时检查持久记录和本次接管尚未结清的内存快照。
     pub fn has_marker(&self) -> bool {
         self.original.is_some() || self.marker.exists()
+    }
+
+    /// A detached service has no running configuration or takeover owner.
+    pub fn has_active_marker(&self) -> bool {
+        let Ok((raw, marker)) = self.marker.read_raw_checked() else {
+            return true;
+        };
+        self.original
+            .as_ref()
+            .is_some_and(|original| !original.is_empty())
+            || marker.as_ref().is_some_and(|marker| {
+                !marker.original.is_empty()
+                    || raw.as_ref().is_some_and(|raw| {
+                        dns_effect_marker(raw, marker).map_or(true, |effect| effect.is_some())
+                    })
+            })
+    }
+
+    pub fn has_deferred_dns_restore(&self) -> bool {
+        self.marker.read().is_some_and(|marker| {
+            marker
+                .deferred
+                .values()
+                .any(|service| service.original.is_some())
+        })
     }
 }
 

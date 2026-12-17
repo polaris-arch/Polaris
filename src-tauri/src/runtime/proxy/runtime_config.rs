@@ -3624,6 +3624,22 @@ impl ProxyRuntime {
         })
     }
 
+    /// An automatic restart replays the accepted Core snapshot. DNS cleanup
+    /// keeps its own durable authority, while other unsettled edits still hold it.
+    pub(super) fn network_recovery_dns_pending(&self) -> Result<bool, &'static str> {
+        let state = self
+            .runtime_config_apply
+            .lock()
+            .map_err(|_| "runtime state unavailable")?;
+        if state.pending.is_some() || state.automatic_edit.is_some() {
+            return Err("a runtime configuration edit is in progress");
+        }
+        if state.host.blocks_network_recovery() {
+            return Err("a host operation or a non-DNS effect is unsettled");
+        }
+        Ok(state.host.has_pending())
+    }
+
     pub(super) fn annotate_runtime_native_result(&self, result: &mut RuntimeApplyResult) {
         annotate_native_retirement_debts(result, self.native_retirement_debts());
     }

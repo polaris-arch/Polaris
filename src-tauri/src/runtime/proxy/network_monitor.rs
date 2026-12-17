@@ -36,7 +36,7 @@ use super::{code, ProxyRuntime};
 
 /// 通用网络变化 watcher 去抖窗口（合并 burst 链路变化）。沿用既有 `DnsInterfaceWatcher`
 /// 默认去抖（`crates/system-integration` `dns_watcher` 单测锚定同值）。
-const NETWORK_WATCHER_DEBOUNCE_MS: u64 = 1500;
+pub(super) const NETWORK_WATCHER_DEBOUNCE_MS: u64 = 1500;
 const NETWORK_WATCHER_RESTART_MAX: Duration = Duration::from_secs(30);
 
 pub(super) fn network_watcher_restart_delay(consecutive_failures: u32) -> Duration {
@@ -159,6 +159,27 @@ pub(super) fn unknown_route_affects_plan(routes: &[RouteEntry], plan: &RuntimeBi
             });
         selected != plan.bindings.get(id).map(String::as_str)
     })
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn spawn_route_monitor() -> Result<(tokio::process::Child, &'static str), String> {
+    use std::process::Stdio;
+
+    let (program, args): (&str, &[&str]) = if cfg!(target_os = "linux") {
+        (
+            linux_ip_monitor_binary(),
+            &["monitor", "link", "address", "route", "netconf", "label"],
+        )
+    } else {
+        ("route", &["-n", "monitor"])
+    };
+    let child = tokio::process::Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| format!("起 `{program} {}` 失败：{error}", args.join(" ")))?;
+    Ok((child, program))
 }
 
 impl ProxyRuntime {
@@ -672,23 +693,9 @@ impl ProxyRuntime {
         token: u64,
         managed_tun_interface: Option<&str>,
     ) -> Result<(), String> {
-        use std::process::Stdio;
         use tokio::io::{AsyncBufReadExt, BufReader};
 
-        let (program, args): (&str, &[&str]) = if cfg!(target_os = "linux") {
-            (
-                linux_ip_monitor_binary(),
-                &["monitor", "link", "address", "route", "netconf", "label"],
-            )
-        } else {
-            ("route", &["-n", "monitor"])
-        };
-        let mut child = tokio::process::Command::new(program)
-            .args(args)
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|error| format!("起 `{program} {}` 失败：{error}", args.join(" ")))?;
+        let (mut child, program) = spawn_route_monitor()?;
         let stdout = child
             .stdout
             .take()

@@ -498,7 +498,7 @@ impl ProxyRuntime {
                 {
                     let owner = controller.exact_marker_operation_id();
                     controller.restore_dns();
-                    (owner, !controller.has_marker())
+                    (owner, !controller.has_active_marker())
                 }
                 _ => {
                     return host_leaf_failure(
@@ -893,7 +893,7 @@ impl ProxyRuntime {
                                 {
                                     let owner = prepared.prior_marker_operation_id();
                                     controller.restore_dns();
-                                    let restored = !controller.has_marker();
+                                    let restored = !controller.has_active_marker();
                                     (owner, restored)
                                 }
                                 _ => {
@@ -947,6 +947,19 @@ impl ProxyRuntime {
                                     &prepared
                                 };
                                 let mut receipt = controller.apply_effect(prepared, &operation_id);
+                                if !receipt.cleanup_pending
+                                    && matches!(
+                                        receipt.outcome,
+                                        TakeoverOutcome::Applied | TakeoverOutcome::Unchanged
+                                    )
+                                    && controller.has_deferred_dns_restore()
+                                {
+                                    // Close a return that happened between the old
+                                    // watcher stopping and this run subscribing.
+                                    if let Err(error) = controller.restore_deferred_dns(true) {
+                                        receipt.reason.get_or_insert_with(|| error.to_string());
+                                    }
+                                }
                                 if after_restore
                                     && matches!(
                                         receipt.outcome,
@@ -1017,8 +1030,10 @@ impl ProxyRuntime {
             if failure_rejects_start {
                 log::error!("{message}");
             } else {
-                self.set_nonfatal_error(&message, code::SYSTEM_DNS_TAKEOVER_FAILED);
+                self.publish_dns_reconcile_failure(generation, Some(&message));
             }
+        } else if let Some(reason) = receipt.reason.as_deref() {
+            self.publish_dns_reconcile_failure(generation, Some(reason));
         }
         // Preparation binding and H/cleanup callbacks run outside controller locks.
         self.record_runtime_cold_dns_result(generation, intent, receipt);
@@ -1082,7 +1097,7 @@ impl ProxyRuntime {
                 .map_err(|error| format!("DNS controller poisoned: {error}"))?;
             let owner = controller.exact_marker_operation_id();
             let restored = controller.restore_dns_with_change();
-            (owner, restored, !controller.has_marker())
+            (owner, restored, !controller.has_active_marker())
         };
         if let Some(owner) = owner {
             self.record_runtime_dns_restore_result(&owner, retired);
@@ -1098,13 +1113,16 @@ impl ProxyRuntime {
     /// Strict exit/account retirement must retain any unresolved recovery authority.
     pub(super) async fn restore_system_dns_confirmed(self: &Arc<Self>) -> Result<(), String> {
         let this = Arc::clone(self);
+        let generation = self.gate.generation();
         let blocking_lease = self.config.retain_active_legacy_start_lease();
-        tokio::task::spawn_blocking(move || {
+        let result = tokio::task::spawn_blocking(move || {
             let _blocking_lease = blocking_lease;
             this.restore_system_dns_confirmed_locked()
         })
         .await
-        .map_err(|error| format!("DNS restore worker failed: {error}"))?
+        .map_err(|error| format!("DNS restore worker failed: {error}"))?;
+        self.spawn_deferred_dns_watcher(generation);
+        result
     }
 
     pub(super) async fn restore_system_takeover_confirmed(self: &Arc<Self>) -> Result<(), String> {
@@ -1123,7 +1141,7 @@ impl ProxyRuntime {
         *self.test_dns_restore.lock().unwrap() = Some(restore);
     }
 
-    /// C7：是否存在系统 DNS 接管 marker（命令层/诊断查询）。
+    /// Whether system DNS still has a current takeover owner.
     #[must_use]
     pub(crate) fn system_dns_has_marker(&self) -> bool {
         if Platform::current() == Platform::Linux {
@@ -1135,7 +1153,7 @@ impl ProxyRuntime {
         }
         self.dns_controller
             .lock()
-            .map(|c| c.has_marker())
+            .map(|c| c.has_active_marker())
             .unwrap_or(false)
     }
 
@@ -1197,6 +1215,7 @@ impl ProxyRuntime {
             || self.runtime_host_execution_in_flight()
             || self.gate.is_busy()
             || !self.core_running()
+            || self.network_offline()
         {
             return false;
         }
@@ -1213,13 +1232,15 @@ impl ProxyRuntime {
             });
         // Both published R and accepted H must permit a watcher write. A failed
         // disable must not admit new services under the old H policy.
-        if raw.as_ref().and_then(dns_takeover_enabled) == Some(false) {
-            return false;
-        }
         let takeover = self
             .accepted_host_dns_takeover()
             .or_else(|| raw.as_ref().and_then(dns_takeover_enabled));
-        if !Self::dns_reconcile_should_run(is_tun, takeover, self.system_dns_has_marker()) {
+        if raw.as_ref().and_then(dns_takeover_enabled) == Some(false)
+            || !Self::dns_reconcile_should_run(is_tun, takeover, self.system_dns_has_marker())
+        {
+            if Platform::current() == Platform::Mac {
+                self.retry_deferred_system_dns(generation);
+            }
             return false;
         }
         let current = || {
@@ -1247,25 +1268,134 @@ impl ProxyRuntime {
                         receipt.outcome,
                         TakeoverOutcome::Applied | TakeoverOutcome::Unchanged
                     );
-                if !success {
-                    self.set_nonfatal_error(
-                        receipt
-                            .reason
-                            .as_deref()
-                            .unwrap_or("DNS exact reconcile remains unconfirmed"),
-                        code::SYSTEM_DNS_TAKEOVER_FAILED,
-                    );
-                }
+                let reason = receipt.reason.clone().or_else(|| {
+                    (!success).then(|| "DNS exact reconcile remains unconfirmed".into())
+                });
                 self.record_runtime_dns_reconcile_result(generation, intent, receipt);
+                self.publish_dns_reconcile_failure(generation, reason.as_deref());
                 success
             }
             Ok(None) => true, // legacy attempt carries no typed H acceptance
             Err(error) => {
-                self.set_nonfatal_error(
-                    &format!("DNS reconcile failed: {error}"),
-                    code::SYSTEM_DNS_TAKEOVER_FAILED,
+                self.publish_dns_reconcile_failure(
+                    generation,
+                    Some(&format!("DNS reconcile failed: {error}")),
                 );
                 false
+            }
+        }
+    }
+
+    pub(super) fn publish_dns_reconcile_failure(&self, generation: u64, reason: Option<&str>) {
+        if self.gate.generation() != generation || self.network_offline() {
+            return;
+        }
+        let Ok(mut last) = self.dns_reconcile_failures.lock() else {
+            return;
+        };
+        if last.0 != generation || reason.is_none() {
+            *last = (generation, Default::default());
+        }
+        let Some(reason) = reason else {
+            return;
+        };
+        if !last.1.insert(reason.to_owned()) {
+            return;
+        }
+        drop(last);
+        self.set_nonfatal_error(reason, code::SYSTEM_DNS_TAKEOVER_FAILED);
+    }
+
+    fn retry_deferred_system_dns(&self, generation: u64) -> bool {
+        let (result, waiting) = {
+            let Ok(mut controller) = self.dns_controller.lock() else {
+                return false;
+            };
+            if self.gate.generation() != generation || !controller.has_deferred_dns_restore() {
+                return false;
+            }
+            let result = controller.restore_deferred_dns(false);
+            (result, controller.has_deferred_dns_restore())
+        };
+        match result {
+            Err(error) => self.publish_dns_reconcile_failure(generation, Some(&error.to_string())),
+            Ok(_) if !waiting => self.publish_dns_reconcile_failure(generation, None),
+            Ok(_) => {}
+        }
+        waiting
+    }
+
+    /// A stopped Core has no route watcher. Keep the existing watcher slot
+    /// only while a macOS service still has deferred restoration evidence.
+    pub(super) fn spawn_deferred_dns_watcher(self: &Arc<Self>, generation: u64) {
+        #[cfg(target_os = "macos")]
+        {
+            let Ok(closing) = self.desktop_shutdown.lock() else {
+                return;
+            };
+            if cfg!(test)
+                || *closing
+                || self.core_running()
+                || self.gate.generation() != generation
+                || !self
+                    .dns_controller
+                    .lock()
+                    .is_ok_and(|controller| controller.has_deferred_dns_restore())
+            {
+                return;
+            }
+            if let Ok(mut slot) = self.network_watcher.lock() {
+                if slot.as_ref().is_none_or(|owner| owner.is_finished()) {
+                    let runtime = Arc::clone(self);
+                    *slot = Some(tokio::spawn(async move {
+                        runtime.watch_deferred_dns(generation).await;
+                    }));
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = generation;
+    }
+
+    #[cfg(target_os = "macos")]
+    async fn watch_deferred_dns(self: &Arc<Self>, generation: u64) {
+        use super::network_monitor::{spawn_route_monitor, NETWORK_WATCHER_DEBOUNCE_MS};
+        use polaris_system_integration::dns_route_events::is_dns_reconcile_trigger_line;
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        let Ok((mut child, _)) = spawn_route_monitor().inspect_err(|error| log::warn!("{error}"))
+        else {
+            return;
+        };
+        let Some(stdout) = child.stdout.take() else {
+            return;
+        };
+        let mut lines = BufReader::new(stdout).lines();
+        loop {
+            let runtime = Arc::clone(self);
+            let waiting = tokio::task::spawn_blocking(move || {
+                !runtime.core_running() && runtime.retry_deferred_system_dns(generation)
+            })
+            .await;
+            if !matches!(waiting, Ok(true)) {
+                return;
+            }
+            loop {
+                match lines.next_line().await {
+                    Ok(Some(line)) if is_dns_reconcile_trigger_line(&line) => break,
+                    Ok(Some(_)) => {}
+                    _ => return,
+                }
+            }
+            let debounce = tokio::time::sleep(std::time::Duration::from_millis(
+                NETWORK_WATCHER_DEBOUNCE_MS,
+            ));
+            tokio::pin!(debounce);
+            loop {
+                tokio::select! {
+                    () = &mut debounce => break,
+                    line = lines.next_line() => if !matches!(line, Ok(Some(_))) { return; },
+                }
             }
         }
     }

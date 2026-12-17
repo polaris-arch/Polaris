@@ -20,6 +20,17 @@ pub struct SystemDnsMarker {
     /// 服务名 → 稳定 service ID，服务改名或被删除后据此恢复。旧记录没有，仍按名字恢复。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub service_ids: BTreeMap<String, String>,
+    /// Services from a completed release, keyed by stable ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) deferred: BTreeMap<String, DeferredDnsService>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct DeferredDnsService {
+    pub(crate) name: String,
+    /// A foreign value observed during takeover relinquishes restore authority
+    /// and keeps the service out of this takeover until it stops.
+    pub(crate) original: Option<Vec<String>>,
 }
 
 /// 受控 DNS IP（封装常量，便于护栏断言其不在 bootstrap-direct 列表）。上游 `controlledTunDnsIp`。

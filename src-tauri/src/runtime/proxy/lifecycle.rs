@@ -1832,6 +1832,7 @@ impl ProxyRuntime {
             self.finish_lifecycle(LifecycleKind::Stop);
             return Ok(None);
         }
+        self.spawn_deferred_dns_watcher(my_gen);
         // 核停（出口隧道下线）→ 失效解锁缓存：清缓存 + 广播 `{running:false}`，让渲染端复位 idle（不再 serve
         // 停核前的陈旧解锁快照）。`unlock_get` 的停核短路是自证腿，此处显式失效并广播使 UI 即时复位、不等下次挂载。
         self.invalidate_unlock_cache(false, false);
@@ -2524,19 +2525,34 @@ impl ProxyRuntime {
     }
 
     fn network_recovery_config(&self, desired: &Value) -> Option<Value> {
-        if !self.core_running()
-            || self.has_uncommitted_rule_content()
-            || self.runtime_configuration_unsettled_for_recovery()
-        {
+        if !self.core_running() {
+            log::debug!("Network recovery held: no active Core");
             return None;
         }
-        let applied = self.current_config_snapshot()?;
+        if self.has_uncommitted_rule_content() {
+            log::info!("Network recovery held: rule content is uncommitted");
+            return None;
+        }
+        let dns_pending = match self.network_recovery_dns_pending() {
+            Ok(pending) => pending,
+            Err(reason) => {
+                log::info!("Network recovery held: {reason}");
+                return None;
+            }
+        };
+        let Some(applied) = self.current_config_snapshot() else {
+            log::info!("Network recovery held: no accepted configuration snapshot");
+            return None;
+        };
         // Downloaded resources keep their versioned paths and the deletion
         // journal survives this restart. Built-in geo updates replace a shared
         // path under the saved writer fence and advance its metadata.
         if applied.get("builtinGeoMeta") != desired.get("builtinGeoMeta") {
             log::info!("Network recovery held: a saved built-in geo update is unapplied");
             return None;
+        }
+        if dns_pending {
+            log::info!("Network recovery proceeding with separate DNS reconciliation pending");
         }
         Some(applied)
     }

@@ -5714,6 +5714,40 @@ async fn linux_dns_disable_requires_confirmed_restore() {
     assert!(runtime.restore_system_dns_checked().await);
 }
 
+#[test]
+fn dns_reconcile_only_publishes_each_real_failure_until_recovered() {
+    let (runtime, _directory, errors) = test_runtime_recording_errors();
+    let generation = runtime.gate.generation();
+    {
+        let mut status = runtime.status.write().unwrap();
+        status.running = true;
+        status.network_offline = true;
+    }
+    runtime.publish_dns_reconcile_failure(generation, Some("first DNS failure"));
+    assert!(errors.lock().unwrap().is_empty());
+
+    runtime.status.write().unwrap().network_offline = false;
+    for reason in [
+        "first DNS failure",
+        "second DNS failure",
+        "first DNS failure",
+    ] {
+        runtime.publish_dns_reconcile_failure(generation, Some(reason));
+    }
+    runtime.status.write().unwrap().running = false;
+    runtime.publish_dns_reconcile_failure(generation, Some("first DNS failure"));
+    assert_eq!(errors.lock().unwrap().len(), 2);
+    assert!(errors
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(_, error_code)| error_code == code::SYSTEM_DNS_TAKEOVER_FAILED));
+
+    runtime.publish_dns_reconcile_failure(generation, None);
+    runtime.publish_dns_reconcile_failure(generation, Some("first DNS failure"));
+    assert_eq!(errors.lock().unwrap().len(), 3);
+}
+
 #[tokio::test]
 async fn linux_dns_failure_runs_mesh_teardown_before_publishing_failure() {
     use crate::runtime::proxy::route_replan::ExitInterfaceId;

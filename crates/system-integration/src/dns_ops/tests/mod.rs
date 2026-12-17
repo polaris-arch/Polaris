@@ -1365,25 +1365,109 @@ fn live_dns_restore_follows_renamed_services_and_drops_removed_ones() {
         .borrow_mut()
         .insert("A".into(), vec!["9.9.9.9".into()])
         .unwrap();
-    let unavailable = c.restore_dns_with_change();
-    assert!(matches!(
-        unavailable,
-        Err(SystemIntegrationError::NetworkServiceUnavailable(_))
-    ));
-    assert!(c.has_marker());
-    let error = c.prepare_effect(true).unwrap_err().to_string();
-    assert!(error.contains("「A」"), "{error}");
+    assert!(!c.restore_dns_with_change().unwrap());
+    assert!(!c.has_active_marker());
+    assert!(c.has_deferred_dns_restore());
+    let marker = c.marker.read().unwrap();
+    assert!(marker.original.is_empty());
+    assert_eq!(
+        marker.deferred["A"].original,
+        Some(prepared.before["A"].clone())
+    );
     assert_eq!(c.ops.dns_state.borrow()["A"], ["9.9.9.9"]);
 
+    let mut c = SystemDnsController::new(c.ops, c.marker);
     c.ops.unmanageable_services.clear();
-    c.ops.read_fail_targets = vec!["A".into(), "B".into()];
+    c.ops.restore_fail_targets.push("A renamed".into());
     c.ops
         .dns_state
         .borrow_mut()
         .insert("A renamed".into(), controlled);
-    c.restore_dns();
+    assert!(c.restore_deferred_dns(false).is_err());
+    assert!(c.has_deferred_dns_restore());
+    c.ops.restore_fail_targets.clear();
+    assert!(c.restore_deferred_dns(false).unwrap());
     assert!(!c.has_marker());
     assert_eq!(c.ops.dns_state.borrow()["A renamed"], ["192.168.1.2"]);
+    assert_eq!(c.ops.dns_state.borrow()["A"], ["9.9.9.9"]);
+}
+
+#[test]
+fn live_dns_deferred_release_does_not_block_other_services_or_overwrite_external_dns() {
+    for external_change in [false, true] {
+        let mut c = live_dns_controller();
+        let old = c.prepare_effect(true).unwrap();
+        assert_eq!(
+            c.apply_effect(&old, "old").outcome,
+            TakeoverOutcome::Applied
+        );
+        c.ops.unmanageable_services.push("A".into());
+        assert!(c.restore_dns_with_change().unwrap());
+        assert!(!c.has_active_marker());
+        assert_eq!(c.ops.dns_state.borrow()["B"], old.before["B"]);
+
+        let mut c = SystemDnsController::new(c.ops, c.marker);
+        let new = c.prepare_effect(true).unwrap();
+        assert!(new.prior_marker_operation_id().is_none());
+        assert_eq!(new.before.keys().collect::<Vec<_>>(), ["B"]);
+        assert_eq!(
+            c.apply_effect(&new, "next").outcome,
+            TakeoverOutcome::Applied
+        );
+        assert!(c.has_active_marker());
+        assert!(c.has_deferred_dns_restore());
+        assert_eq!(c.ops.dns_state.borrow()["B"], new.target["B"]);
+
+        c.ops.unmanageable_services.clear();
+        let returned = if external_change {
+            vec!["9.9.9.9".into()]
+        } else {
+            old.target["A"].clone()
+        };
+        c.ops
+            .dns_state
+            .borrow_mut()
+            .insert("A".into(), returned.clone());
+        c.ops.apply_calls.borrow_mut().clear();
+        for _ in 0..2 {
+            let receipt = c.reconcile_dns_checked().unwrap();
+            assert_eq!(receipt.outcome, TakeoverOutcome::Unchanged);
+            assert!(!receipt.cleanup_pending);
+        }
+        assert!(c.ops.apply_calls.borrow().is_empty());
+        assert_eq!(c.ops.dns_state.borrow()["A"], returned);
+        assert!(!c.has_deferred_dns_restore());
+        assert!(c.restore_dns_with_change().unwrap());
+        assert_eq!(
+            c.ops.dns_state.borrow()["A"],
+            if external_change {
+                returned
+            } else {
+                old.before["A"].clone()
+            }
+        );
+        assert_eq!(c.ops.dns_state.borrow()["B"], old.before["B"]);
+        assert!(!c.has_marker());
+    }
+}
+
+#[test]
+fn live_dns_empty_inventory_can_accept_new_services_after_they_return() {
+    let mut c = live_dns_controller();
+    c.ops.targets.clear();
+    let plan = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&plan, "owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    assert!(c.has_active_marker());
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    c.ops.targets.push("A".into());
+    assert_eq!(
+        c.reconcile_dns_checked().unwrap().outcome,
+        TakeoverOutcome::Applied
+    );
+    assert_eq!(c.ops.dns_state.borrow()["A"], [controlled_tun_dns_ip()]);
 }
 
 #[test]

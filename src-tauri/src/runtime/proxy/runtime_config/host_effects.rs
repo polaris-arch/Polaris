@@ -439,6 +439,23 @@ impl RuntimeHostState {
         self.pending()
     }
 
+    pub(super) fn blocks_network_recovery(&self) -> bool {
+        self.has_in_flight()
+            || self.current.as_ref().is_some_and(|current| {
+                !current.accepted
+                    && current.receipt.as_ref().is_none_or(|receipt| {
+                        let mut unsettled = receipt
+                            .effects
+                            .iter()
+                            .filter(|effect| !effect_accepted(effect));
+                        unsettled
+                            .next()
+                            .is_none_or(|effect| effect.preview.kind != HostEffectKind::Dns)
+                            || unsettled.any(|effect| effect.preview.kind != HostEffectKind::Dns)
+                    })
+            })
+    }
+
     pub(super) fn remember_result(&mut self, result: &RuntimeApplyResult) {
         if let Some(current) = self.current.as_mut().filter(|current| {
             result.host_execution_id.as_ref() == Some(&current.execution.execution_id)
