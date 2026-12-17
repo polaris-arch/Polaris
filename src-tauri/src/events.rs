@@ -64,6 +64,7 @@ pub mod channel {
     /// `network_profile_resolved_sources`（`matched` 字段）。发射点 `runtime/proxy/network_canary.rs` 的
     /// 各状态跃迁经 `ProxyErrorEmitter::emit_network_profile_match_changed`。
     pub const EVENT_NETWORK_PROFILE_MATCH_CHANGED: &str = "event:networkProfileMatchChanged";
+    pub const EVENT_NETWORK_AVAILABILITY_CHANGED: &str = "event:networkAvailabilityChanged";
 
     // 配置变更。**无载荷**：payload 恒为 `{}`，四个消费方（三个渲染端 + Rust 侧托盘汇流）全部丢弃，
     // 详见 `commands/config.rs::broadcast_config_changed_with` 与其调用点守卫。

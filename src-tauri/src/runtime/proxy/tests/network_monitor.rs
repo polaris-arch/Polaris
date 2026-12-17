@@ -354,3 +354,57 @@ async fn resolved_arms_only_for_loss_of_the_managed_link_dns() {
     update_linux_dns_deadline(&mut has_dns, &mut deadline, 18, &[managed]);
     assert_eq!(deadline, None, "restored DNS cancels pending repair");
 }
+
+#[test]
+fn physical_routes_drive_only_real_availability_and_binding_changes() {
+    use polaris_system_integration::route_probe::{is_default_route, RouteEntry};
+    let iface = |ip: &str| (true, vec![ip.to_owned()]);
+    let interfaces = InterfaceFingerprint::from([
+        ("tun0".into(), iface("172.19.0.1")),
+        ("en0".into(), iface("192.0.2.2")),
+        ("en1".into(), iface("2001:db8::2")),
+        ("en2".into(), (false, vec!["10.0.0.2".into()])),
+    ]);
+    let row = |prefix: &str, name: &str| RouteEntry {
+        prefix: prefix.into(),
+        interface: name.into(),
+    };
+    let (runtime, _dir) = test_runtime();
+    runtime.status.write().unwrap().running = true;
+    let emitter = RecordingErrorEmitter::default();
+    let notices = Arc::clone(&emitter.network_availability);
+    runtime.set_error_emitter(Box::new(emitter));
+    let generation = runtime.gate.generation();
+    let observe = |rows| {
+        let routes = usable_routes(rows, &interfaces, Some("tun0"));
+        runtime.update_network_availability(
+            generation,
+            routes.iter().any(|row| is_default_route(&row.prefix)),
+        );
+    };
+    let v4 = row("0.0.0.0/0", "en0");
+    let v6 = row("::/0", "en1");
+    observe(vec![v4.clone()]);
+    observe(vec![v6.clone()]);
+    observe(vec![row("0.0.0.0/0", "tun0"), row("0.0.0.0/0", "en2")]);
+    observe(vec![]);
+    runtime.update_network_availability(generation + 1, true);
+    assert!(runtime.network_offline());
+    observe(vec![v6.clone()]);
+    observe(vec![v4.clone(), v6.clone()]);
+    assert!(!runtime.network_offline());
+    assert_eq!(*notices.lock().unwrap(), [false, true]);
+
+    let mut plan = RuntimeBindingPlan::default();
+    plan.probe_ips
+        .insert("node".into(), "2001:db8:3::1".parse().unwrap());
+    assert!(!unknown_route_affects_plan(
+        &[v6.clone(), row("2001:db8:3::/64", "en1")],
+        &plan
+    ));
+    let changed = [v6, row("2001:db8:3::/64", "other")];
+    assert!(unknown_route_affects_plan(&changed, &plan));
+    plan.bindings.insert("node".into(), "other".into());
+    assert!(!unknown_route_affects_plan(&changed, &plan));
+    assert!(unknown_route_affects_plan(&[v4], &plan));
+}

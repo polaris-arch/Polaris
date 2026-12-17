@@ -296,6 +296,9 @@ fn probe_pool_size() -> usize {
 pub struct ProxyStatus {
     /// 是否运行中。
     pub running: bool,
+    /// 桌面端已确认物理默认出口消失。隧道仍在运行，保持可断开。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub network_offline: bool,
     /// Runtime-observed TCP default leaf, null when stopped or unverified.
     #[serde(default)]
     pub actual_server_id: Option<String>,
@@ -905,6 +908,7 @@ pub trait ProxyErrorEmitter: Send + Sync {
     /// 同一约定：事件是变更信号，payload 不复制易过期的快照。复用本 trait 的理由同上（已持 `AppHandle`，
     /// 扩方法无需动 main.rs）。
     fn emit_network_profile_match_changed(&self);
+    fn emit_network_availability_changed(&self, available: bool);
 
     /// **TUN 提权引导门**（移植 上游 `promptHelperGate`，`src/main/index.ts:370-500`）：TUN 起核前
     /// helper 不可用时，**同步**弹一次原生对话框问用户；用户确认 → 在本调用内**就地**执行授权安装
@@ -1229,6 +1233,14 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
         confirmed_handoff: Option<Arc<runtime_config::api_handoff::ApiRelayEpoch>>,
     ) {
         crate::commands::misc::refresh_open_singbox_dashboard(&self.app, confirmed_handoff);
+    }
+
+    fn emit_network_availability_changed(&self, available: bool) {
+        crate::events::emit_to_main(
+            &self.app,
+            crate::events::channel::EVENT_NETWORK_AVAILABILITY_CHANGED,
+            available,
+        );
     }
 
     fn emit_network_profile_match_changed(&self) {

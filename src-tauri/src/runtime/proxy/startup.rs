@@ -3132,6 +3132,7 @@ impl ProxyRuntime {
             owned_stop_context: None, // IPC read-time context; never a stored selector mirror.
             applied_proxy_mode_type: None,
             running: true,
+            network_offline: false,
             // 读时投影字段，存储态恒 false（真值 = `start_inflight` 计数，见字段文档）。
             starting: false,
             lifecycle_busy: false,

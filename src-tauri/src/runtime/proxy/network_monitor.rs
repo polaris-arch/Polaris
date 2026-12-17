@@ -20,13 +20,18 @@ use polaris_platform_events::{
 // `NetworkMonitorUpdate` 只被 `route_network_watcher_once` 消费（macOS/Linux 专有）。
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use polaris_platform_events::NetworkMonitorUpdate;
-use polaris_platform_events::{debounced_network_change, NetworkChangeImpact, RuntimeBindingPlan};
+use polaris_platform_events::{
+    debounced_network_change, NetworkChangeImpact, RoutePrefix, RuntimeBindingPlan,
+};
+use polaris_system_integration::route_probe::{is_default_route, RouteEntry};
 
 use crate::runtime::route_binding::{needs_runtime_binding_plan, reprobe_unresolved_roots};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::platform_contracts::linux_ip_monitor_binary;
-use super::route_replan::{inferred_binding_replan_needed, required_interfaces_unavailable};
+use super::route_replan::{
+    inferred_binding_replan_needed, required_interfaces_unavailable, InterfaceFingerprint,
+};
 use super::{code, ProxyRuntime};
 
 /// 通用网络变化 watcher 去抖窗口（合并 burst 链路变化）。沿用既有 `DnsInterfaceWatcher`
@@ -39,7 +44,164 @@ pub(super) fn network_watcher_restart_delay(consecutive_failures: u32) -> Durati
     Duration::from_secs(1u64 << shift).min(NETWORK_WATCHER_RESTART_MAX)
 }
 
+/// 与绑定规划共用同一份物理路由。默认出口只看系统公开的主路由，
+/// 不以 Polaris 自己的 TUN、Linux linkdown 或 Mac 作用域内的备用路由判在线。
+fn desktop_routes() -> Option<Vec<RouteEntry>> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        use polaris_system_integration::route_probe::IpFamily;
+        use polaris_system_integration::{Command, CommandRunner, StdCommandRunner};
+
+        let mut routes = Vec::new();
+        for family in [IpFamily::V4, IpFamily::V6] {
+            #[cfg(target_os = "macos")]
+            let cmd = Command::new(
+                "/usr/sbin/netstat",
+                [
+                    "-rn",
+                    "-f",
+                    match family {
+                        IpFamily::V4 => "inet",
+                        IpFamily::V6 => "inet6",
+                    },
+                ],
+            );
+            #[cfg(target_os = "linux")]
+            let cmd = Command::new(
+                linux_ip_monitor_binary(),
+                [
+                    "-o",
+                    match family {
+                        IpFamily::V4 => "-4",
+                        IpFamily::V6 => "-6",
+                    },
+                    "route",
+                    "show",
+                ],
+            );
+            let output = StdCommandRunner
+                .run(&cmd, Duration::from_secs(2))
+                .ok()?
+                .stdout;
+            #[cfg(target_os = "macos")]
+            routes.extend(
+                polaris_system_integration::route_probe::parse_netstat_routes(&output, family)
+                    .ok()?,
+            );
+            #[cfg(target_os = "linux")]
+            routes.extend(
+                output
+                    .lines()
+                    .filter(|line| {
+                        !line
+                            .split_whitespace()
+                            .any(|w| matches!(w, "linkdown" | "dead"))
+                    })
+                    .filter_map(|line| {
+                        polaris_system_integration::route_probe::parse_ip_route_line(line, family)
+                    }),
+            );
+        }
+        Some(routes)
+    }
+    #[cfg(windows)]
+    {
+        use polaris_system_integration::route_probe::netinfo::WindowsNetInfoSource;
+        super::platform_contracts::HelperWindowsNetInfo
+            .routes()
+            .ok()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    None
+}
+
+/// 仅当路由和网卡均已读到时更新状态。读取失败不表示断网。
+pub(super) fn usable_routes(
+    mut routes: Vec<RouteEntry>,
+    interfaces: &InterfaceFingerprint,
+    managed_tun: Option<&str>,
+) -> Vec<RouteEntry> {
+    routes.retain(|route| {
+        managed_tun != Some(route.interface.as_str())
+            && interfaces
+                .get(&route.interface)
+                .is_some_and(|(up, addresses)| {
+                    *up && addresses
+                        .iter()
+                        .any(|address| address.contains(':') == route.prefix.contains(':'))
+                })
+    });
+    routes
+}
+
+/// 不完整的路由通知没有目标前缀。只在探测地址的最优出口不再对应已应用的
+/// 特殊绑定（或新出现了非默认出口）时要求重算。普通默认路由切换由 Core 处理。
+pub(super) fn unknown_route_affects_plan(routes: &[RouteEntry], plan: &RuntimeBindingPlan) -> bool {
+    let specific = routes
+        .iter()
+        .filter_map(|row| {
+            let prefix = RoutePrefix::parse(&row.prefix)?;
+            (prefix.prefix_len() != 0).then_some((prefix, row.interface.as_str()))
+        })
+        .collect::<Vec<_>>();
+    plan.probe_ips.iter().any(|(id, ip)| {
+        let selected = specific
+            .iter()
+            .filter(|(prefix, _)| prefix.contains(*ip))
+            .max_by_key(|(prefix, _)| prefix.prefix_len())
+            .map(|(_, name)| *name)
+            .filter(|name| {
+                !routes.iter().any(|row| {
+                    is_default_route(&row.prefix)
+                        && row.prefix.contains(':') == ip.is_ipv6()
+                        && row.interface == *name
+                })
+            });
+        selected != plan.bindings.get(id).map(String::as_str)
+    })
+}
+
 impl ProxyRuntime {
+    async fn observe_default_route(
+        &self,
+        generation: u64,
+        interfaces: Option<&InterfaceFingerprint>,
+        managed_tun: Option<&str>,
+    ) -> Option<Vec<RouteEntry>> {
+        let interfaces = interfaces?;
+        let rows = tokio::task::spawn_blocking(desktop_routes).await.ok()??;
+        let routes = usable_routes(rows, interfaces, managed_tun);
+        self.update_network_availability(
+            generation,
+            routes.iter().any(|r| is_default_route(&r.prefix)),
+        );
+        Some(routes)
+    }
+
+    pub(crate) fn network_offline(&self) -> bool {
+        self.status
+            .read()
+            .is_ok_and(|s| s.running && s.network_offline)
+    }
+
+    pub(super) fn update_network_availability(&self, generation: u64, available: bool) {
+        let Ok(mut status) = self.status.write() else {
+            return;
+        };
+        let offline = !available;
+        if self.gate.generation() != generation
+            || !status.running
+            || status.network_offline == offline
+        {
+            return;
+        }
+        status.network_offline = offline;
+        drop(status);
+        if let Some(emitter) = self.error_emitter.get() {
+            emitter.emit_network_availability_changed(available);
+        }
+    }
+
     /// 起通用网络变化 watcher。三平台均在核就绪后启动；已在跑则先停旧再起新（幂等）。
     ///
     /// **Android / iOS 不起**：移动端的网络变化由原生侧（Android `DefaultNetworkMonitor`）直接喂给进程内
@@ -92,7 +254,7 @@ impl ProxyRuntime {
     /// TUN，在接口撤销后重新读取真实物理路由；宿主转发变化只热应用 TUN，不重启。
     pub(super) async fn handle_network_change(
         self: &Arc<Self>,
-        impact: NetworkChangeImpact,
+        mut impact: NetworkChangeImpact,
         generation: u64,
     ) {
         if self.gate.generation() != generation {
@@ -107,16 +269,43 @@ impl ProxyRuntime {
             .map(|state| state.clone())
             .unwrap_or_default();
         let observed = self.observe_network_interfaces().await;
+        let was_offline = self.network_offline();
+        let routes = self
+            .observe_default_route(
+                generation,
+                observed.as_ref(),
+                previous
+                    .managed_tun_interface
+                    .as_ref()
+                    .and_then(|id| id.alias()),
+            )
+            .await;
+        if self.gate.generation() != generation {
+            return;
+        }
         // 网络代次只在接口事实变了（或读不到、无从比较）时进一格：此刻在飞的测速结果量的是哪张网已经
         // 说不清，由测速侧据此作废。Windows 的接口参数 / 路由寿命刷新这类通知不改变接口事实，
         // 无条件进位会把整轮在飞测速误判为「网络发生变化」。判定在 DNS 对账之前、基线随即写回，
         // 下面任何早退或长 await 都不会让代次滞后或基线过期。
-        if observed.is_none() || observed != previous.interface_fingerprint {
+        if observed.is_none()
+            || observed != previous.interface_fingerprint
+            || was_offline != self.network_offline()
+        {
             let epoch = self
                 .network_epoch
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
                 + 1;
             log::info!("网络接口事实变化 → 网络代次进至 {epoch}");
+        }
+        // 保留断网前的绑定依据。等待系统恢复出口，期间不重启、不换节点、不回灌 DNS。
+        if self.network_offline() {
+            return;
+        }
+        if let Some(routes) = &routes {
+            if impact.route_unknown || was_offline {
+                impact.route = true;
+                impact.route_unknown = unknown_route_affects_plan(routes, &previous.plan);
+            }
         }
         if let (Some(fingerprint), Ok(mut state)) =
             (observed.clone(), self.runtime_binding_state.lock())
@@ -317,7 +506,8 @@ impl ProxyRuntime {
                     .map_err(|error| format!("订阅 Windows 接口/路由变化失败：{error}"))?;
             self.coex.watcher(generation, token, true);
             let debounce = std::time::Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS);
-            let mut deadline: Option<tokio::time::Instant> = None;
+            let mut deadline = Some(tokio::time::Instant::now() + debounce);
+            let mut initial = true;
             loop {
                 let debounce_elapsed = async {
                     match deadline {
@@ -327,7 +517,7 @@ impl ProxyRuntime {
                 };
                 tokio::select! {
                     event = events.recv() => match event {
-                        Some(()) => { self.coex_network_receipt(generation, token); deadline = Some(tokio::time::Instant::now() + debounce); },
+                        Some(()) => { self.coex_network_receipt(generation, token); deadline.get_or_insert_with(|| tokio::time::Instant::now() + debounce); },
                         None => return Err("Windows IP 接口事件流已关闭".to_owned()),
                     },
                     () = debounce_elapsed => {
@@ -340,7 +530,10 @@ impl ProxyRuntime {
                             route_unknown: pending.route_unknown,
                         }) {
                             self.handle_network_change(impact, generation).await;
+                        } else if initial {
+                            self.observe_default_route(generation, self.observe_network_interfaces().await.as_ref(), managed_tun_interface).await;
                         }
+                        initial = false;
                     }
                 }
             }
@@ -503,7 +696,8 @@ impl ProxyRuntime {
         let mut lines = BufReader::new(stdout).lines();
         self.coex.watcher(generation, token, true);
         let debounce = std::time::Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS);
-        let mut deadline: Option<tokio::time::Instant> = None;
+        let mut deadline = Some(tokio::time::Instant::now() + debounce);
+        let mut initial = true;
         let mut pending_impact = NetworkChangeImpact::default();
         let mut mac_parser = MacRouteMonitorParser::default();
         loop {
@@ -536,7 +730,7 @@ impl ProxyRuntime {
                         }
                         if update.observed_event {
                             self.coex_network_receipt(generation, token);
-                            deadline = Some(tokio::time::Instant::now() + debounce);
+                            deadline.get_or_insert_with(|| tokio::time::Instant::now() + debounce);
                         }
                     }
                     Ok(None) => {
@@ -555,7 +749,10 @@ impl ProxyRuntime {
                     let impact = std::mem::take(&mut pending_impact);
                     if let Some(impact) = debounced_network_change(impact) {
                         self.handle_network_change(impact, generation).await;
+                    } else if initial {
+                        self.observe_default_route(generation, self.observe_network_interfaces().await.as_ref(), managed_tun_interface).await;
                     }
+                    initial = false;
                 }
             }
         }
