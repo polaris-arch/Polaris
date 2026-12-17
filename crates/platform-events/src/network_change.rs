@@ -8,6 +8,7 @@
 //! 搬迁**不改任何语义** —— 逐行不变是「搬前搬后行为一致」这条证据的全部基础。
 
 use std::collections::BTreeSet;
+use std::net::IpAddr;
 
 use polaris_helper_proto::Platform;
 
@@ -108,12 +109,26 @@ impl MacRouteMonitorParser {
             .pending_route
             .take()
             .expect("pending route exists while parsing its address row");
-        let values: Vec<&str> = trimmed.split_whitespace().collect();
-        if mac_route_values_mention_interface(&pending.fields, &values, managed_tun_interface) {
-            return NetworkMonitorUpdate::default();
+        // AF_LINK、压缩掩码都是变长的，IFP 不在固定的词序号上。
+        if let Some(name) = managed_tun_interface.filter(|name| !name.is_empty()) {
+            if trimmed.split_whitespace().any(|word| {
+                word == name
+                    || word
+                        .strip_prefix(name)
+                        .is_some_and(|tail| tail.starts_with(':'))
+            }) {
+                return NetworkMonitorUpdate::default();
+            }
         }
+        let default_route = trimmed.split_whitespace().next() == Some("default");
+        let prefix = mac_route_prefix(&pending, trimmed);
         NetworkMonitorUpdate {
-            impact: Some(mac_route_impact(&pending, &values)),
+            impact: Some(NetworkChangeImpact {
+                route: true,
+                route_unknown: !default_route && prefix.is_none(),
+                route_prefixes: prefix.into_iter().filter(|p| p.prefix_len() != 0).collect(),
+                ..Default::default()
+            }),
             observed_event: true,
         }
     }
@@ -155,82 +170,60 @@ fn mac_route_sockaddr_fields(line: &str) -> Option<Vec<String>> {
     )
 }
 
-fn mac_route_values_mention_interface(
-    fields: &[String],
-    values: &[&str],
-    managed_tun_interface: Option<&str>,
-) -> bool {
-    let Some(interface) = managed_tun_interface.filter(|name| !name.trim().is_empty()) else {
-        return false;
-    };
-    fields
-        .iter()
-        .zip(values)
-        .filter(|(field, _)| field.as_str() == "IFP" || field.as_str() == "GATEWAY")
-        .any(|(_, value)| {
-            *value == interface
-                || value
-                    .strip_prefix(interface)
-                    .is_some_and(|suffix| suffix.starts_with(':') || suffix.starts_with('%'))
-        })
-}
-
-fn mac_route_impact(pending: &MacPendingRoute, values: &[&str]) -> NetworkChangeImpact {
-    let value = |field: &str| {
-        pending
-            .fields
-            .iter()
-            .position(|candidate| candidate == field)
-            .and_then(|index| values.get(index).copied())
-    };
-    let Some(destination) = value("DST") else {
-        return NetworkChangeImpact {
-            route: true,
-            route_unknown: true,
-            ..Default::default()
-        };
-    };
-    if destination == "default" {
-        return NetworkChangeImpact {
-            route: true,
-            ..Default::default()
-        };
+// route(8) 按 RTA 位序打印 DST、可选的 GATEWAY、NETMASK，再打印 IFP 等。
+// AF_LINK 是 "index: <序号> <可空的 link_ntoa>"，不能按空格把字段和值一一配对。
+fn mac_route_prefix(pending: &MacPendingRoute, line: &str) -> Option<RoutePrefix> {
+    let mut fields = pending.fields.iter().map(String::as_str).peekable();
+    let mut words = line.split_whitespace().peekable();
+    if fields.next()? != "DST" {
+        return None;
     }
-    let destination = destination
-        .split_once('%')
-        .map_or(destination, |(address, _)| address);
-    let Ok(destination) = destination.parse::<std::net::IpAddr>() else {
-        return NetworkChangeImpact {
-            route: true,
-            route_unknown: true,
-            ..Default::default()
-        };
-    };
-    let prefix = match value("NETMASK") {
-        Some("default") => RoutePrefix::new(destination, 0),
-        Some(mask) => mask
-            .split_once('%')
-            .map_or(mask, |(address, _)| address)
-            .parse::<std::net::IpAddr>()
-            .ok()
-            .and_then(|mask| RoutePrefix::from_netmask(destination, mask)),
-        None if pending.host_route => {
-            RoutePrefix::new(destination, if destination.is_ipv4() { 32 } else { 128 })
+    let dest = words.next()?.split('%').next()?;
+    if pending.host_route {
+        return RoutePrefix::parse(dest);
+    }
+    let address = dest.parse::<IpAddr>().ok()?;
+    if fields.next_if_eq(&"GATEWAY").is_some() && words.next()? == "index:" {
+        words.next()?.parse::<u32>().ok()?;
+        words
+            .next_if(|word| !matches!(*word, "(0)" | "default") && word.parse::<IpAddr>().is_err());
+    }
+    if fields.next()? != "NETMASK" {
+        return None;
+    }
+    let mask = match words.next()? {
+        "default" => return RoutePrefix::new(address, 0),
+        // AF_UNSPEC：sa_data 逐个按本机小端 16 位字输出，尾部的零省略。
+        // IPv4 地址前有端口，IPv6 还多 4 字节 flowinfo。
+        "(0)" => {
+            let mut bytes = [0u8; 16];
+            let skip = if address.is_ipv4() { 1 } else { 3 };
+            for _ in 0..skip {
+                if words.next()? != "0" {
+                    return None;
+                }
+            }
+            let mut pairs = bytes.chunks_exact_mut(2);
+            let mut count = 0;
+            for word in words {
+                let Ok(value) = u16::from_str_radix(word, 16) else {
+                    break;
+                };
+                pairs.next()?.copy_from_slice(&value.to_le_bytes());
+                count += 1;
+            }
+            if count == 0 {
+                return None;
+            }
+            if address.is_ipv4() {
+                IpAddr::from([bytes[0], bytes[1], bytes[2], bytes[3]])
+            } else {
+                IpAddr::from(bytes)
+            }
         }
-        None => None,
+        other => other.split('%').next()?.parse().ok()?,
     };
-    match prefix {
-        Some(prefix) => NetworkChangeImpact {
-            route: true,
-            route_prefixes: BTreeSet::from([prefix]),
-            ..Default::default()
-        },
-        None => NetworkChangeImpact {
-            route: true,
-            route_unknown: true,
-            ..Default::default()
-        },
-    }
+    RoutePrefix::from_netmask(address, mask)
 }
 
 fn linux_route_monitor_prefix(line: &str) -> (Option<RoutePrefix>, bool) {
@@ -242,7 +235,7 @@ fn linux_route_monitor_prefix(line: &str) -> (Option<RoutePrefix>, bool) {
         body = deleted.trim();
     }
     for token in body.split_whitespace() {
-        let token = token.trim_matches(|character: char| character == ',' || character == ':');
+        let token = token.trim_matches(',');
         if token == "default" {
             // 默认出口由 sing-box auto_detect_interface 原生跟随；特殊逐目的绑定不会被 /0 覆盖。
             return (None, false);

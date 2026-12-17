@@ -144,6 +144,47 @@ fn platform_monitor_lines_follow_event_shapes() {
     );
     assert!(!parsed.route_unknown);
 
+    for (addresses, expected) in [
+        (
+            "198.51.100.0 index: 6 en0 (0) 0 ffff ff index: 6 en0",
+            "198.51.100.0/24",
+        ),
+        (
+            "2001:db8:: index: 8  (0) 0 0 0 ffff ffff ffff ff index: 8 en1",
+            "2001:db8::/56",
+        ),
+        (
+            "198.51.100.128 192.0.2.1 (0) 0 ffff 80ff index: 6 en0",
+            "198.51.100.128/25",
+        ),
+    ] {
+        mac_parser.push_line("RTM_ADD: Add Route: flags:<UP,STATIC>", None);
+        mac_parser.push_line("sockaddrs: <DST,GATEWAY,NETMASK,IFP>", None);
+        let impact = mac_parser
+            .push_line(addresses, Some("utun8"))
+            .impact
+            .unwrap();
+        assert_eq!(
+            impact.route_prefixes,
+            BTreeSet::from([RoutePrefix::parse(expected).unwrap()])
+        );
+        assert!(!impact.route_unknown);
+    }
+    mac_parser.push_line("RTM_DELETE: Delete Route: flags:<UP,STATIC>", None);
+    mac_parser.push_line("sockaddrs: <DST,GATEWAY,NETMASK,IFP>", None);
+    assert!(mac_parser
+        .push_line(
+            "198.51.100.0 index: 9 (0) 0 ffff ff index: 9 utun8",
+            Some("utun8")
+        )
+        .impact
+        .is_none());
+    let v6 = monitor_line_impact(Platform::Linux, "[ROUTE]Deleted ::1 dev lo", None).unwrap();
+    assert_eq!(
+        v6.route_prefixes,
+        BTreeSet::from([RoutePrefix::parse("::1").unwrap()])
+    );
+
     let mut mac_parser = MacRouteMonitorParser::default();
     mac_parser.push_line(
         "RTM_DELETE: Delete Route: len 160, flags:<UP,GATEWAY,HOST>",
