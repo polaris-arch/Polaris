@@ -1293,7 +1293,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       subscriptions:[{id:'other',name:'Other group',url:'https://other.invalid'},{id:'fixture',name:'Selected group',url:'https://fixture.invalid'}],
       selectedServerId:'node-29'
     })`);
-    expect(await page.evaluate('window.__transactions.menuSnapshot()')).toEqual([{label: 'Other group', expanded: 'false'}, {label: 'Selected group', expanded: 'true'}]);
     const menu = page.locator('#node-menu');
     const selectionVisible = () => menu.evaluate(el => {
       const row = el.querySelector('[aria-selected="true"]')!.getBoundingClientRect();
@@ -1303,6 +1302,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     });
     expect(await selectionVisible()).toBe(true);
     await menu.evaluate(el => { el.scrollTop = 0; });
+    // Only the rows near the visible part are drawn, so the headers come back with the scroll.
+    await expect.poll(() => page.evaluate('window.__transactions.menuSnapshot()')).toEqual([{label: 'Other group', expanded: 'false'}, {label: 'Selected group', expanded: 'true'}]);
     await page.evaluate('window.__transactions.menuEqualConfig()');
     expect(await menu.evaluate(el => el.scrollTop)).toBe(0);
     await page.evaluate('window.__transactions.menuPatch({open:false})');
