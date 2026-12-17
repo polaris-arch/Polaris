@@ -3588,7 +3588,7 @@ impl SystemProbe<'_> {
 /// 纯手动请求走失败信封（[`zero_testable_envelope`] 分流 code）；混合请求保留原生结果和手动缺席列表。
 ///
 /// **禁本机碰宿主网络**：真延迟走真核真出站 = 真机门；分区与槽编排已由
-/// [`partition_pool`]/[`drive_pool_slots`] 单测，真数值只在真机验。
+/// [`partition_pool`]/[`drive_pool_slots_inner`] 单测，真数值只在真机验。
 #[allow(clippy::too_many_arguments)]
 async fn run_pool_speed_test(
     app: &AppHandle,
