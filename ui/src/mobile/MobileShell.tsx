@@ -552,10 +552,10 @@ export function MobileShell({
       const lowerDock = (webOs === 'android' || webOs === 'ios') && posture === 'tabletop' &&
         !root.hasAttribute('data-fold-lower-pane') && !blocked && box.width >= 320 && lowerHeight >= 3 * tap + gap;
       // Keep the portrait capsule the same size when the companion appears or disappears.
-      const compactAndroidPortrait = webOs === 'android' && !side && !posture &&
+      const compactPortrait = !root.hasAttribute('data-ios-pad') && !side && !posture &&
         window.matchMedia('(orientation: portrait)').matches && box.width >= 320;
-      const compactBottom = lowerDock || compactAndroidPortrait || (webOs === 'ios' && !root.hasAttribute('data-ios-pad') &&
-        !side && !posture && box.height > box.width && box.width >= 37.5 * parseFloat(style.fontSize));
+      const compactAndroidPortrait = webOs === 'android' && compactPortrait;
+      const compactBottom = lowerDock || compactPortrait;
       dock.toggleAttribute('data-action-compact-bottom', compactBottom);
       dock.toggleAttribute('data-action-lower-dock', lowerDock);
       // Inset and accessibility labels can grow or lift the real capsule

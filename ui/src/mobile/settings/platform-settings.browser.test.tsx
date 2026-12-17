@@ -1513,14 +1513,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const tabs = capsule.getByRole('button');
       const current = capsule.locator('[aria-current="page"]');
       expect(await current.evaluate(el => getComputedStyle(el).borderRadius)).toBe('24px');
-      const marker = await current.evaluate(el => {
-        const tab = getComputedStyle(el);
-        const line = getComputedStyle(el, '::before');
-        return { face: tab.backgroundColor, mark: line.backgroundColor, width: line.width, height: line.height };
-      });
-      expect(marker.face).toBe('rgba(0, 0, 0, 0)');
-      expect(marker.mark).not.toBe('rgba(0, 0, 0, 0)');
-      expect(parseFloat(marker.width)).toBeLessThan(parseFloat(marker.height));
+      // The selected tab is filled, like the bottom capsule. It has no separate line.
+      const marker = await current.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el, '::before').content]);
+      expect(marker[0]).not.toBe('rgba(0, 0, 0, 0)');
+      expect(marker[1]).toBe('none');
 
       const general = page.locator('[data-push="general"]');
       const settings = capsule.getByRole('button', { name: 'Settings', exact: true });

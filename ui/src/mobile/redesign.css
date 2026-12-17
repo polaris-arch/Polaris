@@ -781,6 +781,9 @@
 :root:not(:has([data-bottom-rail-sheet])):has(.m-screen-viewport [role='dialog'][aria-modal='true']:not([hidden], [hidden] *))[data-mobile-os='ios'] .mn-sheet {
   padding-bottom: calc(var(--card-padding) + var(--m-overlay-safe-b, var(--safe-b)));
 }
+:root[data-mobile-os='ios'] .mn-sheet[data-bottom-rail-sheet] {
+  padding-bottom: calc(var(--card-padding) + var(--m-overlay-safe-b, var(--safe-b)));
+}
 
 /* The fixed rail sits outside the screen scroll and leaves the lower dock
    available for pending actions and the gesture inset. */
@@ -1177,13 +1180,12 @@
 :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-short] > .m-nav {
   padding-block-start:var(--safe-t);
 }
-/* One selected-state marker for measured Web rails. Managed UIKit tabs
-   do not render this navigation tree. */
-:root[data-mobile-navigation-rail]:is([data-mobile-os='android'],[data-ios-native-bar])
+/* One selected-state marker for Android's measured rail. The iOS capsule fills the selected tab instead. */
+:root[data-mobile-navigation-rail][data-mobile-os='android']
   .m-dock[data-action-rail-low] .m-nav-item[aria-current='page'] {
   background:none;
 }
-:root[data-mobile-navigation-rail]:is([data-mobile-os='android'],[data-ios-native-bar])
+:root[data-mobile-navigation-rail][data-mobile-os='android']
   .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
   content:"";
   top:50%;
@@ -1193,12 +1195,12 @@
   transform:translateY(-50%);
 }
 /* Keep the marker two pixels inside the capsule on the display side. */
-:root[data-mobile-navigation-rail='left']:is([data-mobile-os='android'],[data-ios-native-bar])
+:root[data-mobile-navigation-rail='left'][data-mobile-os='android']
   .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
   left:2px;
   right:auto;
 }
-:root[data-mobile-navigation-rail='right']:is([data-mobile-os='android'],[data-ios-native-bar])
+:root[data-mobile-navigation-rail='right'][data-mobile-os='android']
   .m-dock[data-action-rail-low] .m-nav-item[aria-current='page']::before {
   right:2px;
   left:auto;
@@ -1330,6 +1332,36 @@
   border-radius:var(--r-pill, 999px);
   background:hsl(var(--flow-hi));
 }
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] {
+  --m-capsule-edge:max(var(--sp-2), calc(var(--safe-b) - var(--sp-3)));
+}
+/* The portrait page runs under the capsule to the screen edge. Its last row clears the capsule. */
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) {
+  --m-scroll-safe-b:calc(var(--m-capsule-edge) + 52px + var(--sp-2));
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) > .m-screen-viewport {
+  grid-row:1 / 4;
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) .m-toast-host {
+  bottom:0;
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .m-nav {
+  position:relative;
+  z-index:30;
+  margin-block:var(--sp-2) var(--m-capsule-edge);
+  padding-block:var(--m-compact-nav-block-pad);
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
+  --m-bottom-action-size:var(--nav-h);
+}
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .m-nav-item[aria-current='page']::before {
+  inset:0;
+  width:auto;
+  height:auto;
+  transform:none;
+  z-index:-1;
+  background:hsl(var(--fg) / .07);
+}
 @media (max-width:375px) {
   .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
     --m-compact-nav-width:236px;
@@ -1391,15 +1423,16 @@
 .rc-toolbar:has(.m-native-commands-bridge:is([data-ios-page-action-native], [data-ios-page-action-suspended])) .rc-inline-maintenance { display:none; }
 .m-native-commands-panel .rc-floating-actions { width:100%; }
 
-/* Beside a side bar nothing sits above the page. What scrolls out there blurs, like UIKit's scroll edge. */
-:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll::before {
+/* Beside a side bar, or above a phone's capsule, nothing sits above the page. What scrolls out there blurs, like UIKit's scroll edge. */
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll::before {
   content:''; position:sticky; z-index:1; top:0; display:block; opacity:0;
   --edge:calc(36px + 1.5 * var(--m-scroll-safe-t, 0px)); height:var(--edge); margin-bottom:calc(-1 * var(--edge)); pointer-events:none;
   background:linear-gradient(hsl(var(--bg) / .35), transparent);
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
   -webkit-mask-image:linear-gradient(#000 45%, transparent); transition:opacity 160ms ease;
 }
-:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll[data-scrolled]::before { opacity:1; }
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll[data-scrolled]::before { opacity:1; }
+:root[data-ios-bottom-nav-edge] .m-scroll::before { --edge:calc(24px + var(--m-scroll-safe-t, 0px)); }
 
 /* A Settings page slides over the list, which trails at a third of the distance, and back. */
 @supports (view-transition-name:none) and selector(::view-transition) and selector(::view-transition-group(root)) and selector(::view-transition-image-pair(root)) and
@@ -1419,6 +1452,9 @@
   /* A tab fades in over the page it replaces. The dock blends on its own, so only its icons change. */
   :root[data-page-turn='tab'] .m-scroll { view-transition-name:m-page; }
   :root[data-page-turn='tab'] .m-dock { view-transition-name:m-dock; }
+  /* The iOS dock has no box of its own. Its capsule and button stay put while a page slides beneath them. */
+  :root[data-page-turn][data-mobile-os='ios'] .m-dock > .m-nav { view-transition-name:m-nav; }
+  :root[data-page-turn][data-mobile-os='ios'] .m-dock > .floating-action-dock:not(:empty) { view-transition-name:m-action; }
   :root[data-page-turn='tab']::view-transition-old(root) { display:none; }
   :root[data-page-turn='tab']::view-transition-new(root) { animation:none; }
   :root[data-page-turn='tab']::view-transition-old(m-page) { animation:m-tab-out 120ms ease-out both; }

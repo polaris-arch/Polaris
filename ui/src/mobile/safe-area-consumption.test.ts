@@ -197,6 +197,7 @@ const REGISTRY: ReadonlyArray<readonly [string, Edge, Family, string]> = [
   [ios('.mn-sheet'), 'left', 'padding', '--safe-l'],
   [ios('.mn-sheet'), 'right', 'padding', '--safe-r'],
   [iosScreenModal('.mn-sheet'), 'bottom', 'padding', '--safe-b'],
+  [ios('.mn-sheet[data-bottom-rail-sheet]'), 'bottom', 'padding', '--safe-b'],
   [iosFlatForm('.m-form-layer > .m-form-panel'), 'bottom', 'padding', '--ios-form-safe-bottom'],
   [ios('.m-form-panel'), 'left', 'padding', '--safe-l'],
   [ios('.m-form-panel'), 'right', 'padding', '--safe-r'],
@@ -241,6 +242,11 @@ transfer(ios('.m-shell[data-navigation="native"]:has(> .m-dock > .m-pending-slot
   '.m-page', '--m-page-end-gap', '--m-scroll-safe-b');
 // Beside a side bar it scrolls to the top edge and pads its first row for the screen corner.
 transfer(ios('.m-shell[data-navigation="native"]', ':is([data-ios-vertical-bar-side="left"], [data-ios-vertical-bar-side="right"])'), 'padding-top', '0',
+  '.m-page', '--m-page-start-gap', '--m-scroll-safe-t');
+// A phone's own capsule does the same on the side and at the bottom.
+transfer(ios('.m-shell[data-navigation="visible"]:has(> .m-dock > .m-pending-slot:empty)', '[data-ios-native-bar]'), 'padding-bottom', '0',
+  '.m-page', '--m-page-end-gap', '--m-scroll-safe-b');
+transfer(ios('.m-shell[data-navigation="visible"]', '[data-ios-bottom-nav-edge]:not([data-fold-posture])'), 'padding-top', '0',
   '.m-page', '--m-page-start-gap', '--m-scroll-safe-t');
 // Blocking screen sheets paint through the former dock and now reserve the system strip themselves.
 transfer(iosScreenModalShell, 'padding-bottom', '0', iosScreenModal('.mn-sheet'), 'padding-bottom', '--safe-b');

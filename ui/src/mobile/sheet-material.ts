@@ -58,9 +58,10 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
     field.getClientRects().length > 0 && getComputedStyle(field).visibility === 'visible');
   const localOwner = panel.closest<HTMLElement>('.m-screen-viewport');
   const absoluteOwner = host?.matches('.m-form-layer,.m-select-layer,.mr-sheet-scrim[data-book-editor-picker-layer]') ? host : null;
-  // UIKit still owns its native tab carrier and reserved regions.
+  // UIKit still owns its native tab carrier and reserved regions. A phone without a system side bar owns its rail.
   const webRail = (): HTMLElement | null =>
-    root.hasAttribute('data-mobile-navigation-rail') && !root.hasAttribute('data-ios-native-bar')
+    root.hasAttribute('data-mobile-navigation-rail') &&
+      (!root.hasAttribute('data-ios-native-bar') || window.__polarisIosViewport?.value.verticalBarSide === 'unspecified')
       ? document.querySelector<HTMLElement>('.m-shell[data-navigation="visible"] .m-nav') : null;
   const panelProps = new Set<string>();
   const panelPx = (name: string, value: number): void => {

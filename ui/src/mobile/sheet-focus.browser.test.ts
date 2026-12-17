@@ -147,7 +147,7 @@ function NativeTabsFixture() {
  return <>
   <MobileShell active={active} onSelect={setActive} locked={locked} uiTheme={theme}
     pendingBar={PendingBar ? <PendingBar /> : location.search.includes('tabletop-dock') ? undefined
-      : <button type="button">Apply pending changes</button>}>
+      : !location.search.includes('no-pending') && <button type="button">Apply pending changes</button>}>
    {NodeScreen && active==='nodes' ? <NodeScreen /> : RulesScreen && active==='rules' ? <RulesScreen /> : connectionActions && active==='connections' ? <NativeConnectionActionsFixture /> : <section className={localizedHeader ? 'ms-detail' : undefined} style={{minHeight:2000}}>
     <p data-active>{active}{pushed ? '/'+pushed : ''}</p>
     {DnsDefaults && <div className="mr-dns-workspace"><div className="mr-card"><div className="mr-dns-default-options">
@@ -1842,6 +1842,52 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       } finally { await page.close(); }
     }, 15_000,
   );
+  it('draws one capsule for a phone UIKit leaves alone, at the bottom and on the side', async () => {
+    const page = await browser.newPage({ viewport: { width: 440, height: 956 }, hasTouch: true });
+    page.setDefaultTimeout(4_000);
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&unsupported&node-actions&pane-layout&no-pending');
+      await page.waitForFunction(() => Boolean((window as any).__nativeTabs));
+      await page.evaluate(() => (window as any).__installPaneLayout());
+      const publish = (value: { width: number; height: number; bottom: number; left?: number; right?: number; portraitBottomSide?: string }) =>
+        page.evaluate(value => {
+          const root = document.documentElement;
+          root.dataset.iosLayoutSource = 'uikit-viewport';
+          root.dataset.iosVerticalSizeClass = value.width > value.height ? 'compact' : 'regular';
+          for (const edge of ['left', 'right', 'bottom'] as const) root.style.setProperty(`--safe-${edge[0]}`, `${value[edge] ?? 0}px`);
+          (window as any).__nativeTabs.viewport(false, true, {
+            ...value, keyboardVisibleBottom: value.height, verticalBarSide: 'unspecified', reservedRegions: [] });
+        }, value);
+      const capsule = async (selector: string) => {
+        const bar = (await page.locator(selector).boundingBox())!;
+        return { bar, action: (await page.locator('.floating-actions-trigger').boundingBox())! };
+      };
+
+      await publish({ width: 440, height: 956, bottom: 34 });
+      await page.locator('.m-dock[data-action-compact-bottom] .floating-actions-trigger').waitFor();
+      const low = await capsule('.m-dock > .m-nav');
+      expect([low.action.height, low.action.y]).toEqual([low.bar.height, low.bar.y]);
+      const view = (await page.locator('.m-screen-viewport').boundingBox())!;
+      expect(view.y + view.height).toBe(956);
+      expect(low.bar.y + low.bar.height).toBe(956 - 22);
+
+      await page.setViewportSize({ width: 956, height: 440 });
+      await publish({ width: 956, height: 440, bottom: 21, left: 62, right: 62, portraitBottomSide: 'right' });
+      await page.locator('.m-dock[data-action-rail-layout] .floating-actions-trigger').waitFor();
+      const side = await capsule('.m-nav-tabs');
+      expect(side.bar).toMatchObject({ x: 956 - 16 - 48, width: 48 });
+      expect([side.action.width, side.action.x]).toEqual([side.bar.width, side.bar.x]);
+
+      await page.locator('.floating-actions-trigger').click();
+      await page.locator('.floating-actions-panel .mn-act-add').click();
+      const sheet = page.locator('.mn-sheet[data-bottom-rail-sheet]');
+      await sheet.waitFor();
+      const card = (await sheet.boundingBox())!;
+      expect(card.y + card.height).toBeCloseTo(440, 0);
+      expect(card.x + card.width).toBeLessThan(side.bar.x);
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.some((call: { visible: boolean }) => call.visible))).toBe(false);
+    } finally { await page.close(); }
+  }, 20_000);
   it('keeps one in-card Close for the full-width Duo pane sheet while UIKit owns tabs', async () => {
     const height = 626;
     const page = await browser.newPage({ viewport: { width: 520, height } });

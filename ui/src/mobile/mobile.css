@@ -885,13 +885,15 @@ button.m-pending-text {
 }
 
 /* Under UIKit's bars the page scrolls to the bottom edge. Its last row clears the safe area. */
-:root[data-mobile-os='ios'] .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) {
+:root[data-mobile-os='ios'] .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty),
+:root[data-mobile-os='ios'][data-ios-native-bar] .m-shell[data-navigation='visible']:has(> .m-dock > .m-pending-slot:empty) {
   --m-scroll-safe-b: var(--safe-b);
   padding-bottom: 0;
 }
 
-/* Beside a side bar it scrolls to the top edge too. Its first row clears the screen's rounded corner. */
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-shell[data-navigation='native'] {
+/* Beside a side bar, and on a phone, it scrolls to the top edge too. Its first row clears the screen's rounded corner. */
+:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-shell[data-navigation='native'],
+:root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-fold-posture]) .m-shell[data-navigation='visible'] {
   --m-scroll-safe-t: var(--safe-t);
   padding-top: 0;
 }
@@ -1028,6 +1030,7 @@ button.m-pending-text {
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav {
   align-self: start;
   width: var(--ios-nav-width);
+  background: transparent;
   height: calc(var(--ios-nav-height) - var(--ios-back-slot, 0px));
   margin: calc(var(--ios-nav-top) + var(--ios-back-slot, 0px)) var(--ios-nav-right) 0 var(--ios-nav-left);
   padding: 0;
@@ -1043,7 +1046,19 @@ button.m-pending-text {
   width: var(--tap-min);
   margin-top: auto;
   border-radius: calc(var(--tap-min) / 2);
-  background: hsl(var(--surface-2));
+  background-color: var(--material-card);
+  box-shadow: inset 0 0 0 1px var(--navigation-capsule-edge), var(--navigation-capsule-shadow);
+}
+/* The capsule is glass on a phone, on the side and at the bottom. */
+@supports (color: color-mix(in srgb, white, black)) and ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs,
+    :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .m-nav {
+      background-color: color-mix(in srgb, var(--material-card) 72%, transparent);
+      -webkit-backdrop-filter: blur(12px) saturate(1.4);
+      backdrop-filter: blur(12px) saturate(1.4);
+    }
+  }
 }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='left'] .m-nav-tabs { margin-right: auto; }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='right'] .m-nav-tabs { margin-left: auto; }
@@ -1056,8 +1071,10 @@ button.m-pending-text {
 }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item[aria-current='page'] {
   border-radius: inherit;
+  background: hsl(var(--fg) / .07);
   color: hsl(var(--flow-hi));
 }
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item::before { content: none; }
 
 /* Reserved geometry adjusts only the colliding chrome in its existing flow or
  * containing block. The scroll/page dimensions are never assigned a safe pane. */

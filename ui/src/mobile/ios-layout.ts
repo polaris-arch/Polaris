@@ -394,6 +394,16 @@ const BAR_CSS = ['--ios-nav-space', '--ios-nav-width', '--ios-nav-height',
   '--ios-nav-top', '--ios-nav-left', '--ios-nav-right'] as const;
 type BarCss = Record<(typeof BAR_CSS)[number], number>;
 
+/** UIKit stands its bar on the side only on foldables. Other phones get the same strip in landscape for the Web rail. */
+function withPhoneRail(root: HTMLElement, value: IosViewportValue | null, rail: 'left' | 'right' | null): IosViewportValue | null {
+  if (!value || !rail || value.verticalBarSide !== 'unspecified' || rail !== value.portraitBottomSide ||
+      root.hasAttribute('data-ios-pad')) return value;
+  const strip = 80, edge = 16; // The capsule stands at the outer end of the strip, clear of the screen edge.
+  return { ...value, verticalBarSide: rail, verticalBarLayout: {
+    frame: { x: rail === 'left' ? edge : value.width - strip, y: 0, width: strip - edge, height: value.height },
+  } };
+}
+
 function placeNativeBar(
   root: HTMLElement, native: IosViewportValue | null, rail: 'left' | 'right' | null,
   viewport: IosViewportFrame, regions: ReservedRegion[],
@@ -588,13 +598,13 @@ function installNativeLayout(ios: boolean, onApplied: () => void = () => {}): ()
     const bookHinge = root.dataset.foldPosture === 'book'
       ? regions.find(region => region.kind === 'division' && (ios || region.orientation === 'vertical'))
       : undefined;
-    const nativeBar = ios ? placeNativeBar(root, value, rail, viewport, regions) : null;
+    const nativeBar = ios ? placeNativeBar(root, withPhoneRail(root, value, rail), rail, viewport, regions) : null;
     if (ios) setNativeBarCss(root, nativeBar);
     let railSheetPane: LayoutRect | null = null;
     let railSheetMaxHeight = viewport.height;
     let railSheetMaxWidth = 640;
     let railConnectionSheetMaxWidth = 600;
-    if (nativeBar) {
+    if (nativeBar && value?.verticalBarSide === rail) {
       // The validated UIKit guide reserves space on its physical edge, independent of text direction.
       const space = nativeBar.css['--ios-nav-space'];
       const geometry = getComputedStyle(root);

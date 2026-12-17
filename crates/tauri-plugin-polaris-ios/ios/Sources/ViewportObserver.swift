@@ -68,6 +68,8 @@ final class ViewportObserver: UIView {
     var windowChanged: (() -> Void)?
     var documentLoadStarted: (() -> Void)?
     private(set) var documentGeneration: UInt64 = 0
+    /// Only a foldable ever reports a hinge, folded or not.
+    private(set) var hasHinge = false
     private weak var webview: WKWebView?
     private let keyboardProbe = KeyboardLayoutProbe()
     private var loadingObservation: NSKeyValueObservation?
@@ -116,6 +118,11 @@ final class ViewportObserver: UIView {
             keyboardProbe.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
         ])
         keyboardProbe.didLayout = { [weak self] in self?.refresh() }
+        if #available(iOS 27.1, *) {
+            addInteraction(UIHingeInteraction { [weak self] _, update in
+                if update.hinge != nil { self?.hasHinge = true }
+            })
+        }
     }
     required init?(coder: NSCoder) { nil }
 
