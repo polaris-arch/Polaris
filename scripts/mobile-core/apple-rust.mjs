@@ -211,7 +211,7 @@ async function buildReserved(env, runner, value, root) {
   demand(equal(filePin(tailnetBinary + '.formal-stage'), tailnetPin), 'PacketTunnel policy dylib copy differs');
   writeFileSync(tailnetInfo + '.formal-stage', JSON.stringify({
     CFBundleDevelopmentRegion: 'en', CFBundleExecutable: TAILNET_POLICY, CFBundleInfoDictionaryVersion: '6.0',
-    CFBundleIdentifier: 'com.polaris.app.tailnet-policy', CFBundleName: TAILNET_POLICY,
+    CFBundleIdentifier: 'com.polaris2.app.tailnet-policy', CFBundleName: TAILNET_POLICY,
     CFBundlePackageType: 'FMWK', CFBundleShortVersionString: '1.0', CFBundleVersion: '1',
     CFBundleSupportedPlatforms: [target.bundlePlatform], MinimumOSVersion: '17.0',
   }), { flag: 'wx', mode: 0o644 });

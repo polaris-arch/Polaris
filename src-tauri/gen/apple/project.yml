@@ -1,6 +1,6 @@
 name: polaris
 options:
-  bundleIdPrefix: com.polaris.app
+  bundleIdPrefix: com.polaris2.app
   deploymentTarget:
     iOS: 17.0
 fileGroups: [../../src]
@@ -9,7 +9,7 @@ configs:
   release: release
 settings:
   base:
-    POLARIS_BUNDLE_ID: com.polaris.app
+    POLARIS_BUNDLE_ID: com.polaris2.app
     POLARIS_APP_GROUP: group.$(POLARIS_BUNDLE_ID)
     SWIFT_VERSION: 5.0
 settingGroups:

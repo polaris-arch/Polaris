@@ -869,7 +869,7 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
     + '而登记未更新时转红）。在那之前，本文件的判据由本机全量门（gates-wt.sh 的 01-pkgconfs）承担。',
 
   'src-tauri/tauri.ios.conf.json':
-    'iOS 包的平台 conf（按平台重筛 bundle.resources；没有 identifier 覆盖，理由在 verify-packaging.mjs 的 '
+    'iOS 包的平台 conf（identifier 覆盖 + 按平台重筛 bundle.resources，理由在 verify-packaging.mjs 的 '
     + 'NON_CORE_CONFS 里）。**不影响任何现有腿的产物**，CI 不构建 iOS。Tauri 只按当前构建平台自动合并同名 conf，'
     + '四条桌面腿与 Android 腿都不会读到它 ⇒ kernel=false、platforms=[]。'
     + '🔴 这一点由 verify-packaging 的 `NON_CORE_CONFS[\'tauri.ios.conf.json\'].ciLeg = null` **主动断言**：'
