@@ -1223,6 +1223,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 managedBootstrap = nil
             } catch { reply?(nil); return }
         } else { managedBootstrap = nil }
+        if let directory = try? sharedDirectory() { VpnQuickStart.forgetConfirmation(in: directory) }
         activateManaged(pending, server: server,
                         VpnQuickStart(sourceIdentity: expectedSource, configContent: config,
                                       measurementCapture: object["measurementCapture"] as? String),

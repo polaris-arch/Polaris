@@ -4720,6 +4720,10 @@ fn ios_quick_start_reads_what_quick_connect_writes() {
         assert!(swift.contains(&format!("read(\"{name}\")")), "{name}");
     }
     assert!(swift.contains("applied?[\"configDigest\"]"));
+    assert!(swift.contains(&format!(
+        "appendingPathComponent(\"{}\")",
+        super::super::quick_connect::APPLIED_CONFIG_FILE
+    )));
 }
 
 /// 一份订阅刷新 `used` 次之后的样子：只有时间和用量在变。
@@ -4821,6 +4825,26 @@ fn quick_connect_survives_a_push_in_the_middle_of_a_stop() {
     assert!(quick_connect_reusable(&rt));
     quick_connect_stop(&rt);
     assert!(quick_connect_reusable(&rt));
+}
+
+/// 连过 A 又激活了 B，App 没等到确认就没了，再改回 A：扩展手里已是 B 的内核配置，不能说 A 可沿用。
+#[test]
+fn quick_connect_is_not_reusable_once_the_extension_dropped_the_record() {
+    for stopped in [false, true] {
+        let (rt, _dir) = test_runtime();
+        quick_connect_confirmed(&rt);
+        assert!(quick_connect_reusable(&rt));
+        rt.gate.bump_generation();
+        if stopped {
+            quick_connect_stop(&rt);
+        }
+        std::fs::remove_file(
+            rt.config
+                .join(super::super::quick_connect::APPLIED_CONFIG_FILE),
+        )
+        .unwrap();
+        assert!(!quick_connect_reusable(&rt));
+    }
 }
 
 #[test]

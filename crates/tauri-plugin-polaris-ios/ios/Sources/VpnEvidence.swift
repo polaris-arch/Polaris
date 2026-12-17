@@ -353,6 +353,13 @@ struct VpnQuickStart: Codable {
         let url = directory.appendingPathComponent(Self.leafName)
         do { try vpnWriteForThisDevice(self, to: url) } catch { try? FileManager.default.removeItem(at: url) }
     }
+
+    /// `quick_connect.rs` keeps the settings it last saw this file's configuration run with. Before the
+    /// App runs another one they must go: if the App dies before it confirms the new run, going back to
+    /// those settings would offer a configuration that connects somewhere else.
+    static func forgetConfirmation(in directory: URL) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("quick-connect-applied.json"))
+    }
 }
 
 /// Node credentials and counters that only mean something on this device stay out of system backups.

@@ -1610,6 +1610,10 @@ struct LifecycleTests {
         for run in [[5, 1], [5, 1], [30, 3]] as [[UInt64]] { earlier.adding(run).write(in: root) }
         assert(VpnTrafficTotal.read(in: root) == VpnTrafficTotal(download: 130, upload: 13))
 
+        try save(["config": [String: Any]()], "quick-connect-applied.json")
+        VpnQuickStart.forgetConfirmation(in: root)
+        assert(!FileManager.default.fileExists(atPath: root.appendingPathComponent("quick-connect-applied.json").path))
+        assert(FileManager.default.fileExists(atPath: root.appendingPathComponent(VpnQuickStart.leafName).path))
         try FileManager.default.removeItem(at: root.appendingPathComponent(VpnQuickStart.leafName))
         refused("a start without a retained configuration was admitted")
     }

@@ -5,6 +5,7 @@
 //!   等于 `configDigest` 才能直接连；不等、没有这个字段或文件读不出，都打开 App。
 //!   连着时显示 `running`，没有这个字段就和没连时一样显示已保存的选择。
 //! - `quick-connect-applied.json`：只给本模块读，是上次确认过的内核所用的用户配置和生成输入。
+//!   iOS 扩展在 App 激活另一次连接之前删掉它：App 若没等到确认就没了，留着会和扩展新存的内核配置对不上。
 //!   停核后内存里没有可比的配置，之后的保存靠它判断；系统起了同一份配置的核时，App 靠它接管
 //!   （[`ProxyRuntime::adopt_running_core`]）。内容与 `config.json` 同样敏感，不许进系统备份：
 //!   Android 由两份备份规则排除，iOS 在每次写入后标记。
@@ -136,20 +137,18 @@ impl ProxyRuntime {
         let Ok(config) = serde_json::from_slice::<Value>(saved) else {
             return Ok(());
         };
-        // 停核或重启已经开始、旧核的快照还没清：两份文件写的仍是旧核，结束时会再推一次。
-        // 这时照下面判，会因为新世代还没读回选择而把它们删掉，断开之后就再也沿用不了。
-        if self
+        // 停核或重启已经开始、旧核的快照还没清时，按已经停了来判：照运行中判，会因为新世代还没
+        // 读回选择而删掉记录，断开之后就再也沿用不了。
+        let stopping = self
             .status
             .read()
-            .is_ok_and(|status| status.running && status.main_generation != self.gate.generation())
-        {
-            return Ok(());
-        }
+            .is_ok_and(|status| status.running && status.main_generation != self.gate.generation());
         let applied_path = self.config.join(APPLIED_CONFIG_FILE);
-        let running = self
-            .startup_snapshot
-            .read()
-            .is_ok_and(|snapshot| snapshot.is_some());
+        let running = !stopping
+            && self
+                .startup_snapshot
+                .read()
+                .is_ok_and(|snapshot| snapshot.is_some());
         let (applied, reusable) = if running {
             let Some(applied) = self.current_config_snapshot() else {
                 return Ok(());
