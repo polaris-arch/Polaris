@@ -78,17 +78,7 @@
 </picture>
 </p>
 
-<details>
-<summary>iPhone Duo в раскрытом виде (имитация)</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ru/dark/mobile-iphone-duo.webp">
-  <img src="docs/screenshots/ru/light/mobile-iphone-duo.webp" width="640" alt="Экран активности на раскрытом iPhone Duo с навигацией справа.">
-</picture>
-
-</details>
-
-Снимки сделаны в интерфейсе версии Polaris для разработки с демонстрационными данными. Светлая и тёмная темы соответствуют оформлению GitHub. В превью Duo геометрия раскрытого окна имитируется, системные элементы iOS не показаны.
+Снимки сделаны в интерфейсе версии Polaris для разработки с демонстрационными данными. Светлая и тёмная темы соответствуют оформлению GitHub.
 
 ## Возможности
 

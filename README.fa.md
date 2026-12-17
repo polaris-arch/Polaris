@@ -80,17 +80,7 @@
 </picture>
 </p>
 
-<details>
-<summary>چیدمان بازشدهٔ iPhone Duo (شبیه‌سازی)</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fa/dark/mobile-iphone-duo.webp">
-  <img src="docs/screenshots/fa/light/mobile-iphone-duo.webp" width="640" alt="صفحهٔ فعالیت در حالت بازشدهٔ iPhone Duo، با نوار پیمایش در سمت راست.">
-</picture>
-
-</details>
-
-تصاویر با رابط نسخهٔ توسعهٔ Polaris و داده‌های نمونه تهیه شده‌اند و تم روشن یا تیرهٔ GitHub را دنبال می‌کنند. در پیش‌نمایش Duo ابعاد پنجرهٔ بازشده شبیه‌سازی شده‌اند و کنترل‌های سیستمی iOS نمایش داده نمی‌شوند.
+تصاویر با رابط نسخهٔ توسعهٔ Polaris و داده‌های نمونه تهیه شده‌اند و تم روشن یا تیرهٔ GitHub را دنبال می‌کنند.
 
 ## قابلیت‌ها
 

@@ -78,17 +78,7 @@
 </picture>
 </p>
 
-<details>
-<summary>iPhone Duo 展开布局（模拟）</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/dark/mobile-iphone-duo.webp">
-  <img src="docs/screenshots/zh-CN/light/mobile-iphone-duo.webp" width="640" alt="iPhone Duo 展开时的活动页，右侧为应用导航。">
-</picture>
-
-</details>
-
-截图由 Polaris 开发版前端使用示例数据渲染，随 GitHub 外观切换浅色或深色。Duo 为模拟展开布局，不含 iOS 系统控件。
+截图由 Polaris 开发版前端使用示例数据渲染，随 GitHub 外观切换浅色或深色。
 
 ## 功能
 

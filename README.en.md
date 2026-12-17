@@ -78,17 +78,7 @@ Download installers from [GitHub Releases](https://github.com/polaris-arch/Polar
 </picture>
 </p>
 
-<details>
-<summary>iPhone Duo unfolded layout (simulated)</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en-US/dark/mobile-iphone-duo.webp">
-  <img src="docs/screenshots/en-US/light/mobile-iphone-duo.webp" width="640" alt="Activity screen in the unfolded iPhone Duo layout, with app navigation on the right.">
-</picture>
-
-</details>
-
-Screenshots use the Polaris development frontend and sample data. They follow GitHub’s light or dark appearance. The unfolded Duo preview simulates window geometry and omits native iOS controls.
+Screenshots use the Polaris development frontend and sample data. They follow GitHub’s light or dark appearance.
 
 ## Features
 

@@ -78,17 +78,7 @@
 </picture>
 </p>
 
-<details>
-<summary>iPhone Duo 展開版面（模擬）</summary>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-TW/dark/mobile-iphone-duo.webp">
-  <img src="docs/screenshots/zh-TW/light/mobile-iphone-duo.webp" width="640" alt="iPhone Duo 展開時的活動頁面，右側為 App 導覽。">
-</picture>
-
-</details>
-
-截圖由 Polaris 開發版前端使用範例資料呈現，隨 GitHub 外觀切換淺色或深色。Duo 為模擬展開版面，不含 iOS 系統控制項。
+截圖由 Polaris 開發版前端使用範例資料呈現，隨 GitHub 外觀切換淺色或深色。
 
 ## 功能
 
