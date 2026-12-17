@@ -4279,6 +4279,7 @@ dependencies = [
 name = "tauri-plugin-polaris-ios"
 version = "1.0.0"
 dependencies = [
+ "log",
  "polaris-mesh",
  "serde",
  "serde_json",

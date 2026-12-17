@@ -3255,7 +3255,7 @@ impl ProxyRuntime {
                     .await
             };
             // Quick controls may reuse this run only after its selector is read back.
-            #[cfg(target_os = "android")]
+            #[cfg(mobile)]
             me.push_pending_changes();
             // reassert 内部 panic 时展开会跳过这一行 —— 那是对的：守卫已把续延跑掉（`.finally()` 语义），
             // 而自证是**观测**，观测不到就该沉默，不该在展开路径上再造一条半截结论。

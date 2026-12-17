@@ -35,7 +35,7 @@ enum QuickConnection {
         case .connected, .reasserting: state = .connected
         case .connecting: state = .connecting
         case .disconnecting: state = .disconnecting
-        default: state = mayStart(manager) ? .disconnected : .needsApp
+        default: state = (try? checkStart(manager)) != nil ? .disconnected : .needsApp
         }
         var snapshot = snapshot(state)
         if state == .connected {
@@ -60,17 +60,27 @@ enum QuickConnection {
         return snapshot
     }
 
-    /// False when only the App can do it.
-    static func set(connected: Bool) async throws -> Bool {
-        guard let manager = try await manager() else { return false }
+    /// Nil once it is done, otherwise why only the App can do it.
+    static func set(connected: Bool) async -> String? {
+        do {
+            guard let manager = try await manager() else { return "no VPN profile" }
+            return try await set(connected, manager)
+        } catch {
+            // Only our own texts are known to name no node or address.
+            let error = error as NSError
+            return error.domain == "PolarisVPN" ? error.localizedDescription : "\(error.domain) (\(error.code))"
+        }
+    }
+
+    private static func set(_ connected: Bool, _ manager: NETunnelProviderManager) async throws -> String? {
         let connection = manager.connection
         guard connected else {
             connection.stopVPNTunnel()
             _ = await settle(connection, seconds: 15) { $0 == .disconnected || $0 == .invalid }
-            return true
+            return nil
         }
-        guard connection.status == .disconnected || connection.status == .invalid else { return true }
-        guard mayStart(manager) else { return false }
+        guard connection.status == .disconnected || connection.status == .invalid else { return nil }
+        try checkStart(manager)
         if !manager.isEnabled {
             // Another VPN app was selected since the last connection.
             manager.isEnabled = true
@@ -84,7 +94,9 @@ enum QuickConnection {
             defer { left = left || !idle }
             return status == .connected || (left && idle)
         }
-        return status == .connected || status == .connecting
+        if status == .connected || status == .connecting { return nil }
+        try await connection.fetchLastDisconnectError()
+        return "the tunnel stopped before connecting"
     }
 
     private static func manager() async throws -> NETunnelProviderManager? {
@@ -95,9 +107,9 @@ enum QuickConnection {
         return matches.count == 1 ? matches[0] : nil
     }
 
-    private static func mayStart(_ manager: NETunnelProviderManager) -> Bool {
+    private static func checkStart(_ manager: NETunnelProviderManager) throws {
         let profile = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
-        return (try? vpnQuickStart(in: directory(), profile: profile)) != nil
+        _ = try vpnQuickStart(in: directory(), profile: profile)
     }
 
     private static func directory() throws -> URL {
@@ -134,9 +146,10 @@ struct QuickToggleIntent: SetValueIntent {
     init(connect: Bool) { value = connect }
 
     func perform() async throws -> some IntentResult {
-        let done = try await QuickConnection.set(connected: value)
         // Earlier systems only redraw the control, which then asks for the App.
-        if !done, #available(iOS 18.2, *) { return .result(opensIntent: OpenPolarisIntent(connect: value)) }
+        if let reason = await QuickConnection.set(connected: value), #available(iOS 18.2, *) {
+            return .result(opensIntent: OpenPolarisIntent(connect: value, reason: reason))
+        }
         return .result()
     }
 }

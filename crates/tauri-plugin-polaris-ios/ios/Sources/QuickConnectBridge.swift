@@ -13,9 +13,12 @@ final class QuickConnectBridge: NSObject, WKScriptMessageHandlerWithReply {
         } };
         """
     private weak var webview: WKWebView?
+    private let refused: (String) -> Void
 
-    init(webview: WKWebView) {
+    /// `refused` receives why the widget could not connect by itself.
+    init(webview: WKWebView, refused: @escaping (String) -> Void) {
         self.webview = webview
+        self.refused = refused
         super.init()
         let content = webview.configuration.userContentController
         content.addScriptMessageHandler(self, contentWorld: .page, name: "polarisQuickConnect")
@@ -30,6 +33,7 @@ final class QuickConnectBridge: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
         let waiting = UserDefaults.standard.volatileDomainNames.contains(Self.request)
+        if waiting, let reason = UserDefaults.standard.volatileDomain(forName: Self.request)["reason"] as? String { refused(reason) }
         UserDefaults.standard.removeVolatileDomain(forName: Self.request)
         replyHandler(waiting ? "connect" : nil, nil)
     }

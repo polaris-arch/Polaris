@@ -98,7 +98,15 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 let wake = Arc::new(tokio::sync::Notify::new());
                 let events: tauri::ipc::Channel = {
                     let wake = wake.clone();
-                    tauri::ipc::Channel::new(move |_| {
+                    tauri::ipc::Channel::new(move |body| {
+                        let refusal = body
+                            .deserialize::<serde_json::Value>()
+                            .ok()
+                            .and_then(|event| event["quickRefusal"].as_str().map(str::to_owned));
+                        if let Some(reason) = refusal {
+                            log::info!("小组件改由 App 连接：{reason}");
+                            return Ok(());
+                        }
                         wake.notify_one();
                         Ok(())
                     })

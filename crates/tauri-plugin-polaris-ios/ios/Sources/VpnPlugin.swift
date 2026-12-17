@@ -108,7 +108,10 @@ final class VpnPlugin: Plugin {
     override func load(webview: WKWebView) {
         super.load(webview: webview)
         // Before the first document, which asks as soon as it runs.
-        if quickConnect == nil { quickConnect = MainActor.assumeIsolated { QuickConnectBridge(webview: webview) } }
+        if quickConnect == nil { quickConnect = MainActor.assumeIsolated { QuickConnectBridge(webview: webview) { [weak self] reason in
+            let event: JsonObject = ["quickRefusal": reason]
+            self?.statusEvents?.send(event)
+        } } }
         DispatchQueue.main.async { [weak self, weak webview] in
             guard let self, let webview else { return }
             if self.privacyShield == nil { self.privacyShield = PrivacyShield(webview: webview) }

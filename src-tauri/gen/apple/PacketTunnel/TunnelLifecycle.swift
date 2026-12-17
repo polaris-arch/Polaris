@@ -47,6 +47,9 @@ struct TunnelProviderWitness: Codable, Equatable {
     let device: UInt64
     let inode: UInt64
 
+    /// The device number belongs to one mount and can change when the phone restarts.
+    static func == (left: Self, right: Self) -> Bool { left.inode == right.inode }
+
     static func from(_ info: stat) -> Self? {
         guard info.st_mode & S_IFMT == S_IFIFO, info.st_nlink == 1, info.st_ino != 0 else { return nil }
         return Self(device: UInt64(UInt32(bitPattern: info.st_dev)), inode: info.st_ino)

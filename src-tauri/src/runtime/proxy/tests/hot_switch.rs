@@ -4805,10 +4805,22 @@ fn quick_connect_reuses_only_a_config_the_core_confirmed() {
     assert!(quick_connect_reusable(&rt));
 
     // 新的一轮起核：selector 读回之前，核里可能是缓存的旧选择，上一轮的配置也不能再拿来比。
-    rt.gate.bump_generation();
+    rt.status.write().unwrap().main_generation = rt.gate.bump_generation();
     assert!(!quick_connect_reusable(&rt));
     quick_connect_stop(&rt);
     assert!(!quick_connect_reusable(&rt));
+}
+
+/// 停核先认领新世代、最后才清快照，中间任何一次推送都不能让这次连接变得不可沿用。
+#[test]
+fn quick_connect_survives_a_push_in_the_middle_of_a_stop() {
+    let (rt, _dir) = test_runtime();
+    quick_connect_confirmed(&rt);
+    assert!(quick_connect_reusable(&rt));
+    rt.gate.bump_generation();
+    assert!(quick_connect_reusable(&rt));
+    quick_connect_stop(&rt);
+    assert!(quick_connect_reusable(&rt));
 }
 
 #[test]

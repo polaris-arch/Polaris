@@ -332,14 +332,12 @@ func vpnRuntimeIdentity(profile: [String: Any]?, preference: [String: Any]?) -> 
 /// never logged.
 struct VpnQuickStart: Codable {
     static let leafName = "quick-start.json"
-    let appVersion: String
     let sourceIdentity: String
     let configContent: String
     let configDigest: String
     let measurementCapture: String?
 
     init(sourceIdentity: String, configContent: String, measurementCapture: String?) {
-        appVersion = vpnAppVersion()
         self.sourceIdentity = sourceIdentity
         self.configContent = configContent
         configDigest = Self.digest(Data(configContent.utf8))
@@ -388,45 +386,44 @@ struct VpnTrafficTotal: Codable, Equatable {
     }
 }
 
-func vpnAppVersion() -> String {
-    ["CFBundleShortVersionString", "CFBundleVersion"]
-        .map { Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "" }.joined(separator: "-")
-}
-
 /// The single rule for a start without the App. Widgets ask before offering it,
-/// and the provider asks again under the admission lock. The previous run must
-/// have ended cleanly with every Tailscale writer drained, and the App's saved
+/// and the provider asks again under the admission lock. However the previous run
+/// ended, it must no longer be able to write Tailscale state, and the App's saved
 /// settings must still mean the connection it confirmed (`quick_connect.rs`).
 /// Returns the retained configuration and the start intent of the new run.
 func vpnQuickStart(in directory: URL, profile: [String: Any]?) throws -> (start: VpnQuickStart, intent: [String: Any]) {
     func read(_ name: String) throws -> Data {
-        try Data(contentsOf: directory.appendingPathComponent(name), options: .mappedIfSafe)
+        do { return try Data(contentsOf: directory.appendingPathComponent(name), options: .mappedIfSafe) }
+        catch { throw refuse(name + " cannot be read") }
     }
     func refuse(_ reason: String) -> NSError {
         NSError(domain: "PolarisVPN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Open Polaris to connect: " + reason])
     }
     let preference = try JSONSerialization.jsonObject(with: read("vpn-preference-intent.json")) as? [String: Any]
-    guard let profile, let preference, preference["unsubmittedIdentity"] == nil,
-          let run = vpnRuntimeIdentity(profile: profile, preference: preference) else { throw refuse("no submitted run") }
-    let report = try JSONSerialization.jsonObject(with: read("tunnel-lifecycle.json")) as? [String: Any]
-    let stop = try vpnReadStopIntent(in: directory)
-    guard let report, let digest = run["configDigest"] as? String, stop?.isEmpty != true,
-          vpnTerminalReportConfirmsStop(identity: run, report: report, status: 1,
-              stopRequestID: vpnIdentityMatches(run, stop) ? stop?["stopRequestID"] as? String : nil)
-    else { throw refuse("the last run did not end cleanly") }
-    guard let stores = vpnTailscaleStoreExport(report: report, configDigest: digest, terminal: true)?["instances"] as? [[String: Any]],
-          stores.allSatisfy({ ($0["nodes"] as? [Any])?.isEmpty == true }) ||
-              vpnTailscaleDirectoryExport(raw: report["tailscaleDirectoryScope"] as? String, configDigest: digest, terminal: true) != nil
-    else { throw refuse("a Tailscale writer is not drained") }
+    guard let profile, vpnIdentityMatches(profile, profile) else { throw refuse("the VPN profile has no identity") }
+    // The App settles its own pending write only against the record it left.
+    guard vpnPreferencePending(preference) == false else { throw refuse("a VPN preference write is pending") }
+    guard let report = try JSONSerialization.jsonObject(with: read("tunnel-lifecycle.json")) as? [String: Any],
+          vpnProviderWitnessHasExited(report: report, directory: directory) || vpnStoppedProviderIsDrained(report)
+    else { throw refuse("the previous tunnel process is still running") }
     let start = try JSONDecoder().decode(VpnQuickStart.self, from: read(VpnQuickStart.leafName))
-    guard start.appVersion == vpnAppVersion(), start.configDigest == VpnQuickStart.digest(Data(start.configContent.utf8))
-    else { throw refuse("the retained configuration does not match") }
     let applied = try JSONSerialization.jsonObject(with: read("quick-connect.json")) as? [String: Any]
     guard applied?["configDigest"] as? String == VpnQuickStart.digest(try read("config.json"))
     else { throw refuse("the settings changed since the last connection") }
     let next: [String: Any] = ["sessionID": UUID().uuidString, "requestID": freshVpnRequestID("quick"),
                                "configDigest": start.configDigest]
     return (start, vpnRunIntent(profile: profile, run: next))
+}
+
+/// A provider process outlives its Stop for a moment. Its state can be reopened once
+/// the core has closed and every Tailscale writer drained.
+private func vpnStoppedProviderIsDrained(_ report: [String: Any]) -> Bool {
+    guard let run = report["identity"] as? [String: Any], let digest = run["configDigest"] as? String,
+          vpnTerminalReportConfirmsStop(identity: run, report: report, status: 1, stopRequestID: nil),
+          let stores = vpnTailscaleStoreExport(report: report, configDigest: digest, terminal: true)?["instances"] as? [[String: Any]]
+    else { return false }
+    return stores.allSatisfy { ($0["nodes"] as? [Any])?.isEmpty == true } ||
+        vpnTailscaleDirectoryExport(raw: report["tailscaleDirectoryScope"] as? String, configDigest: digest, terminal: true) != nil
 }
 
 let vpnLegacyFailedSaveProfileReusable = "LegacyFailedSaveProfileReusable"
@@ -895,14 +892,13 @@ func vpnWitnessedProviderExit(identity: [String: Any], report: [String: Any], di
 }
 
 private func vpnProviderWitnessHasExited(report: [String: Any], directory: URL) -> Bool {
+    // The device number belongs to one mount and can change when the phone restarts.
     guard let witness = report["providerWitness"] as? [String: Any],
-          let device = vpnEvidenceGeneration(witness["device"]),
           let inode = vpnEvidenceGeneration(witness["inode"]), inode != 0 else { return false }
     let path = directory.appendingPathComponent("provider-liveness.fifo").path
     func matches() -> Bool {
         var info = stat()
-        return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFIFO && info.st_nlink == 1 &&
-            UInt64(UInt32(bitPattern: info.st_dev)) == device && info.st_ino == inode
+        return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFIFO && info.st_nlink == 1 && info.st_ino == inode
     }
     guard matches() else { return false }
     let descriptor = open(path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)

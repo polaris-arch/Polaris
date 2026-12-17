@@ -1488,7 +1488,7 @@ struct LifecycleTests {
         assert(attempted.noStoreTerminal() == nil)
         print("iOS TS Store retirement seam cases passed: deferred original Stop, full two-run census, exact nonce/generation, canonical paths, active Unknown, old-file exclusion, actual non-submission intent")
     }
-    /// A widget, Control Center or Settings start may only repeat the cleanly ended run the App last activated.
+    /// A widget, Control Center or Settings start may only repeat the run the App last activated, once its provider is gone.
     static func quickStartCases() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -1546,24 +1546,13 @@ struct LifecycleTests {
         assert(record.runIdentity.configDigest == digest && record.runIdentity.sessionID != run.sessionID)
         let again = try vpnQuickStart(in: root, profile: profileFields)
         assert(again.intent["requestID"] as? String != admitted.intent["requestID"] as? String)
-        // Once a start is admitted its run has no report yet, so a second one cannot replace it.
+        // A start that died before its first report is no obstacle: the last report still names the last provider.
         try save(admitted.intent, "vpn-preference-intent.json")
-        refused("a second start replaced an admitted one")
-        // The App's own first save and an unfinished preference write are not a run to repeat.
-        try save(vpnRunIntent(profile: profileFields, run: run.fields, unsubmitted: true), "vpn-preference-intent.json")
-        refused("a profile that was only saved was started")
+        _ = try vpnQuickStart(in: root, profile: profileFields)
         try save(["requestID": "app-start", "pending": true], "vpn-preference-intent.json")
         refused("a pending preference write was ignored")
         try save(intent, "vpn-preference-intent.json")
-        assert((try? vpnQuickStart(in: root, profile: ["sessionID": "x", "requestID": "y", "configDigest": digest])) == nil)
-
-        // A Stop the App asked for must be the one that completed.
-        var stop = run.fields; stop["stopRequestID"] = "app-stop"
-        try save(stop, "vpn-stop-intent.json")
-        refused("an unconfirmed Stop was ignored")
-        stop["sessionID"] = "older-session"
-        try save(stop, "vpn-stop-intent.json")
-        _ = try vpnQuickStart(in: root, profile: profileFields)
+        assert((try? vpnQuickStart(in: root, profile: ["sessionID": "x"])) == nil)
 
         let report = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("tunnel-lifecycle.json"))) as! [String: Any]
         let tailscale: [String: Any] = ["tag": "ts-a", "stateDirectory": "/private/group/ts-a",
@@ -1588,17 +1577,28 @@ struct LifecycleTests {
         }
         try save(report, "tunnel-lifecycle.json")
 
-        func tamper(_ field: String, _ value: String) throws {
-            retained.write(in: root)
-            let url = root.appendingPathComponent(VpnQuickStart.leafName)
-            var document = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
-            document[field] = value
-            try save(document, VpnQuickStart.leafName)
+        // After a crash, a kill or a restart of the phone there is no clean report. Tailscale state may be
+        // reopened once no process holds the FIFO, and never while one does.
+        let fifo = root.appendingPathComponent(TunnelProviderWitness.leafName).path
+        guard mkfifo(fifo, 0o600) == 0, let witness = TunnelProviderWitness.at(fifo) else { throw POSIXError(.EIO) }
+        for phase in ["starting", "running", "failed", "uncertain"] {
+            var dead = withStore
+            dead["lifecycle"] = phase; dead["runtimeStopped"] = phase == "failed"; dead["lastError"] = "killed"
+            dead["providerWitness"] = ["device": witness.device, "inode": witness.inode]
+            try save(dead, "tunnel-lifecycle.json")
+            let reader = open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+            guard reader >= 0 else { throw POSIXError(.EIO) }
+            refused("a live \(phase) provider was joined by a second one")
+            Darwin.close(reader)
+            _ = try vpnQuickStart(in: root, profile: profileFields)
+            dead["providerWitness"] = ["device": witness.device + 1, "inode": witness.inode]
+            try save(dead, "tunnel-lifecycle.json")
+            _ = try vpnQuickStart(in: root, profile: profileFields)
+            dead["providerWitness"] = ["device": witness.device, "inode": witness.inode + 1]
+            try save(dead, "tunnel-lifecycle.json")
+            refused("another FIFO stood in for the \(phase) provider")
         }
-        try tamper("configContent", "{}")
-        refused("a configuration that differs from its digest was started")
-        try tamper("appVersion", "other")
-        refused("a configuration of another App version was started")
+
         // Writing often, a rebuilt core and a provider that died all add each core's use exactly once.
         assert(VpnTrafficTotal.read(in: root) == nil)
         try Data("[7,7]".utf8).write(to: root.appendingPathComponent("quick-traffic.json"))

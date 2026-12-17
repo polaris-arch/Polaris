@@ -210,10 +210,12 @@ private struct QuickWidgetView: View {
 
     /// The button does what the widget shows, even when that picture has become stale.
     @ViewBuilder private var toggle: some View {
+        // `QuickToggleIntent` judges again at the tap, but only opens the App from iOS 18.2 on.
+        let handsOver = if #available(iOS 18.2, *) { true } else { false }
         switch snapshot.state {
-        case .needsApp:
-            Button(intent: OpenPolarisIntent(connect: true)) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
-        case .disconnected:
+        case .needsApp where !handsOver:
+            Button(intent: OpenPolarisIntent(connect: true, reason: "")) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
+        case .disconnected, .needsApp:
             Button(intent: QuickToggleIntent(connect: true)) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
         default:
             Button(intent: QuickToggleIntent(connect: false)) { face("stop", "quick_disconnect", .err, .errWeak) }.buttonStyle(.plain)

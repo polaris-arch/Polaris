@@ -136,6 +136,15 @@ impl ProxyRuntime {
         let Ok(config) = serde_json::from_slice::<Value>(saved) else {
             return Ok(());
         };
+        // 停核或重启已经开始、旧核的快照还没清：两份文件写的仍是旧核，结束时会再推一次。
+        // 这时照下面判，会因为新世代还没读回选择而把它们删掉，断开之后就再也沿用不了。
+        if self
+            .status
+            .read()
+            .is_ok_and(|status| status.running && status.main_generation != self.gate.generation())
+        {
+            return Ok(());
+        }
         let applied_path = self.config.join(APPLIED_CONFIG_FILE);
         let running = self
             .startup_snapshot

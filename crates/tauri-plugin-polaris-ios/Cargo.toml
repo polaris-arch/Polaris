@@ -6,6 +6,7 @@ license.workspace = true
 links = "tauri-plugin-polaris-ios"
 
 [target.'cfg(target_os = "ios")'.dependencies]
+log = "0.4"
 polaris-mesh = { path = "../mesh" }
 tauri = { version = "2.13.0", default-features = false, features = ["wry"] }
 serde = { workspace = true }
