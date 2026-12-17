@@ -26,7 +26,7 @@ import type {
   WriteControlId,
 } from './view-model';
 import { HOME_CARD_ORDER } from './view-model';
-import { HOME_LANE_CARDS, balanceHomeLanes, type HomeLaneCard, type HomeLaneHeights, type HomeLanePlan } from './home-lanes';
+import { HOME_LANE_CARDS, homeLane } from './home-lanes';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
@@ -561,7 +561,6 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const actionDock = useContext(FloatingActionDock);
   const homeFlow = useRef<HTMLDivElement>(null);
   const [splitHome, setSplitHome] = useState(false);
-  const [lanePlan, setLanePlan] = useState<HomeLanePlan>();
   const connected = props.connState === 'connected';
   useLayoutEffect(() => {
     const flow = homeFlow.current;
@@ -598,43 +597,6 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     layout.observe(flow, { attributes: true, attributeFilter: ['data-home-book'] });
     return () => { resize.disconnect(); layout.disconnect(); };
   }, []);
-  // Measure existing cards at each available width before choosing a lane.
-  // Don't reparent a card while its dialog or a focused control is active.
-  useLayoutEffect(() => {
-    const flow = homeFlow.current;
-    if (!flow || !splitHome) return;
-    const lanes = [...flow.querySelectorAll<HTMLElement>(':scope > .h-home-lane')];
-    if (lanes.length !== 2) return;
-    const cards = HOME_LANE_CARDS.map(key => flow.querySelector<HTMLElement>(
-      key === 'current' ? '.h-control-panel' : `[data-home-card="${key}"]`,
-    ));
-    if (cards.some(card => !card)) return;
-    const concrete = cards as HTMLElement[];
-    const measure = () => {
-      if (flow.contains(document.activeElement) || flow.querySelector('[aria-modal="true"]:not([hidden])')) return;
-      const widths = lanes.map(lane => lane.getBoundingClientRect().width);
-      if (widths.some(width => width <= 0)) return;
-      const gap = parseFloat(getComputedStyle(lanes[0]).rowGap) || 0;
-      const heights = Object.fromEntries(concrete.map((card, index) => {
-        const previous = card.style.inlineSize;
-        const byLane = widths.map(width => {
-          card.style.inlineSize = `${width}px`;
-          return card.getBoundingClientRect().height;
-        });
-        card.style.inlineSize = previous;
-        return [HOME_LANE_CARDS[index], byLane];
-      })) as unknown as HomeLaneHeights;
-      const next = balanceHomeLanes(heights, connected, gap);
-      setLanePlan(existing => existing && HOME_LANE_CARDS.every(key => existing[key] === next[key]) ? existing : next);
-    };
-    let frame = 0;
-    const queue = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure(); }); };
-    const observer = new ResizeObserver(queue);
-    for (const target of [...lanes, ...concrete]) observer.observe(target);
-    flow.addEventListener('focusout', queue);
-    measure();
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); flow.removeEventListener('focusout', queue); };
-  }, [splitHome, connected, lanePlan]);
   const [checkingIosVpn, setCheckingIosVpn] = useState(false);
   const sortByLatency = useNodeSortStore(state => state.sortByLatency);
   const toggleSortByLatency = useNodeSortStore(state => state.toggleSortByLatency);
@@ -731,10 +693,8 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     'host-traffic-top': <HostTrafficCard {...props} />,
   };
   const detailKeys = HOME_LANE_CARDS.slice(2) as readonly (keyof typeof detailCards)[];
-  const defaultLane = (key: HomeLaneCard) =>
-    key === 'traffic-chart' || key === 'host-traffic-top' || !connected ? 1 : 0;
   const laneContents = (lane: 0 | 1) => detailKeys
-    .filter(key => !splitHome || (lanePlan?.[key] ?? defaultLane(key)) === lane)
+    .filter(key => !splitHome || homeLane(key, connected || props.iosSystemVpn === 'ready') === lane)
     .map(key => <Fragment key={key}>{detailCards[key]}</Fragment>);
 
   return (
