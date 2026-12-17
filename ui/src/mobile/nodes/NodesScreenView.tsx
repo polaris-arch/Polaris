@@ -39,7 +39,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * ── §4.12：hover 承载的解释全部换常驻通道 ──────────────────────────────────
  * 触屏没有 hover。说明随行内状态、动作行或同一控件旁的详情入口呈现。
  */
-import { memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { NodeSpeedIcon } from '@/icons/NodeSpeedIcon';
 import { NodeSpeedStopIcon } from '@/icons/NodeSpeedStopIcon';
 import { StableLabel } from '../StableLabel';
@@ -59,6 +59,7 @@ import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
 import { reserveSheetFocusReturn } from '../sheet-trigger';
 import { AddIcon, BackIcon, DeleteIcon, DuplicateIcon, EditIcon, RowMoreButton, ViewSwitch } from '../screens/rules/Primitives';
+import { useRowWindow } from '@/lib/use-row-window';
 import { speedTestBlockedReason } from './view-model';
 import { readIosViewport } from '../ios-layout';
 import { isIosInnerFlatPortrait } from '../ios-inner-portrait';
@@ -456,34 +457,35 @@ const TS_EXIT_KEY: Record<string, string> = {
   'exit-device-offline': 'home.tsExitDeviceOfflineWarn',
 };
 
-const FIRST_ROWS = 24;
 const NODE_CARD_MIN_EM = 15;
 // P140's tabletop grid uses the upper pane's content width, not the whole window.
 const TABLETOP_NODE_COLUMNS_REM = { two: 28, three: 43 } as const;
 
 export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const { t, preferredView } = props;
-  // A long list opens with its first screen and fills in right after.
-  const [filled, setFilled] = useState(false);
-  useEffect(() => startTransition(() => setFilled(true)), []);
-  const rows = filled ? props.rows : props.rows.slice(0, FIRST_ROWS);
   const search = useMobileToolbarSearch(props.search, props.onSearch);
   const sectionRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const [locating, setLocating] = useState(false);
-  useLayoutEffect(() => {
-    if (!locating) return;
-    const target = listRef.current?.querySelector<HTMLButtonElement>('.mn-row.cur .mn-row-main');
-    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
-    target?.focus({ preventScroll: true });
-    setLocating(false);
-  }, [locating, props.rows]);
   const [cardColumns, setCardColumns] = useState(1);
   const cardColumnsRef = useRef(1);
   const cardsFit = cardColumns > 1;
   // Narrow windows use one list card. Resize never overwrites the saved wide view.
   const view = cardsFit ? preferredView : 'list';
+  const { start, end, style, reveal } = useRowWindow(listRef, '.m-scroll', props.rows, view === 'cards' ? cardColumns : 1);
+  const [locating, setLocating] = useState(false);
+  useLayoutEffect(() => {
+    if (!locating) return;
+    const at = props.rows.findIndex(row => row.isCurrent);
+    if (at >= 0 && (at < start || at >= end)) {
+      reveal(at);
+      return;
+    }
+    const target = listRef.current?.querySelector<HTMLButtonElement>('.mn-row.cur .mn-row-main');
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    target?.focus({ preventScroll: true });
+    setLocating(false);
+  }, [locating, props.rows, start, end, reveal]);
   const scrollAnchor = useRef<{ row: Element; scroller: HTMLElement; offset: number } | null>(null);
 
   const stableScrollAnchor = useRef<typeof scrollAnchor.current>(null);
@@ -856,10 +858,10 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
           {props.emptyKind === 'filtered' && <small>{t('connections.emptySearchHint')}</small>}
         </div>
       ) : (
-        <div key="rows" ref={listRef} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'}
+        <div key="rows" ref={listRef} style={style} className={view === 'cards' ? 'mn-list mn-card-grid' : 'mn-list'}
           data-node-card-columns={view === 'cards' ? cardColumns : undefined} data-node-compact-list={!cardsFit || undefined} role="list">
           {props.autoSelectStatus && <div className="mn-list-status" role="listitem">{props.autoSelectStatus}</div>}
-          {rows.map((row) => (
+          {props.rows.slice(start, end).map((row) => (
             <NodeRow
               key={row.server.id}
               row={row}

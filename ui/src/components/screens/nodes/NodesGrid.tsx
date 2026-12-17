@@ -14,6 +14,7 @@ import type { NodeUseVia } from './nodes-logic';
 interface Props {
   t: TFunction;
   gridRef: React.RefObject<HTMLDivElement | null>;
+  gridStyle: React.CSSProperties | undefined;
   visibleServers: readonly ServerConfig[];
   renderedServers: readonly ServerConfig[];
   search: string;
@@ -44,6 +45,7 @@ interface Props {
 export function NodesGrid({
   t,
   gridRef,
+  gridStyle,
   visibleServers,
   renderedServers,
   search,
@@ -73,7 +75,7 @@ export function NodesGrid({
   const empty = visibleServers.length === 0;
   const filtered = Boolean(search || protoFilter);
   return (
-    <div className="node-grid" ref={gridRef} data-empty-results={empty || undefined}>
+    <div className="node-grid" ref={gridRef} style={gridStyle} data-empty-results={empty || undefined}>
       {!batchMode && !!activeGroup?.servers.length && <SavedAutoSelectControls t={t} target={autoSelectTarget(activeGroup)} variant="card" />}
       {empty ? (
         <div className="nodes-empty" data-empty-kind={filtered ? 'search' : 'plain'}>

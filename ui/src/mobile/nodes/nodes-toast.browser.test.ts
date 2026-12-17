@@ -64,10 +64,11 @@ const subscriptions = groupsFixture ? Array.from({ length: 9 }, (_, i) => ({
   url: 'https://example.test/sub-' + i, enabled: true,
 })) : [];
 if (groupsFixture) document.documentElement.dir = new URLSearchParams(location.search).get('dir') || 'ltr';
-const servers = responsive ? Array.from({ length: 44 }, (_, i) => ({
+const long = Number(new URLSearchParams(location.search).get('nodes'));
+const servers = responsive ? Array.from({ length: long || 44 }, (_, i) => ({
   ...node, id: 'node-' + i, name: 'Fixture ' + i + ' · ' + 'LongNodeNameWithoutSpaces'.repeat(4),
 })) : [server];
-const saved = { servers, subscriptions, selectedServerId: ${JSON.stringify(DIRECT_SERVER_ID)} };
+const saved = { servers, subscriptions, selectedServerId: long ? 'node-' + (long - 100) : ${JSON.stringify(DIRECT_SERVER_ID)} };
 const meshMode = mode === 'ts-mesh-report';
 useAppStore.setState({ servers: saved.servers, config: saved,
   invalidNodes: [], proxyStatus: { running: mode?.startsWith('warp') === true || mode?.startsWith('ts-') === true,
@@ -312,6 +313,55 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
     } finally { await page.close(); }
   });
 
+  it.each([390, 1120])('renders only the rows near the screen of a long list at %i px', async (width) => {
+    const page = await browser.newPage({ viewport: { width, height: 720 }, locale: 'en-US' });
+    page.setDefaultTimeout(4_000);
+    try {
+      await page.goto(`${origin}/__nodes-toast?mode=responsive-view&dock&nodes=1000`);
+      const rows = page.locator('.mn-row');
+      await rows.first().waitFor();
+      const scroller = page.locator('.m-scroll');
+      const read = () => scroller.evaluate(element => {
+        const view = element.getBoundingClientRect();
+        const list = element.querySelector('.mn-list[role=list]')!;
+        const boxes = [...list.querySelectorAll('.mn-row')].map(row => row.getBoundingClientRect());
+        const seen = list.getBoundingClientRect();
+        const status = list.querySelector('.mn-list-status')!.getBoundingClientRect();
+        return { count: boxes.length, height: element.scrollHeight,
+          covered: Math.min(...boxes.map(box => box.top)) <= Math.max(view.top, status.bottom + 12) + 1 &&
+            Math.max(...boxes.map(box => box.bottom)) >= Math.min(view.bottom, seen.bottom) - 1 };
+      });
+      const { height } = await read();
+      for (const part of [0.1, 0.5, 1, 0.9, 0.3, 0]) {
+        await scroller.evaluate((element, to) => { element.scrollTo({ top: element.scrollHeight * to, behavior: 'instant' }); }, part);
+        await expect.poll(async () => (await read()).covered).toBe(true);
+        const now = await read();
+        expect(now.count).toBeLessThan(150);
+        expect(Math.abs(now.height - height)).toBeLessThan(height * 0.02);
+      }
+      // Locate reaches a node whose row is not rendered.
+      expect(await page.locator('.mn-row.cur').count()).toBe(0);
+      await page.locator('.m-dock .floating-actions-trigger').click();
+      await page.locator('.mn-act-locate').click();
+      await expect.poll(() => page.locator('.mn-row.cur .mn-row-main').evaluate(row => {
+        const box = row.getBoundingClientRect();
+        return row === document.activeElement && box.top > 0 && box.bottom < innerHeight;
+      })).toBe(true);
+      // Going up from there brings rows in above without moving the ones on screen.
+      for (let step = 0; step < 12; step++) {
+        const moved = await scroller.evaluate(async element => {
+          const view = element.getBoundingClientRect();
+          const row = [...element.querySelectorAll('.mn-row')].find(each => each.getBoundingClientRect().top > view.top + 250)!;
+          const before = row.getBoundingClientRect().top;
+          element.scrollBy({ top: -200, behavior: 'instant' });
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          return row.getBoundingClientRect().top - before;
+        });
+        expect(moved).toBeCloseTo(200, 0);
+      }
+    } finally { await page.close(); }
+  }, 20_000);
+
   it('switches the same rows using available content width and remembers the explicit view', async () => {
     const page = await browser.newPage({ viewport: { width: 1120, height: 720 }, locale: 'en-US' });
     page.setDefaultTimeout(4_000);
@@ -334,7 +384,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await expect.poll(() => page.locator('.mn-card-grid').getAttribute('data-node-card-columns')).toBe('2');
       await setWidth(760);
       await expect.poll(() => page.locator('.mn-card-grid').getAttribute('data-node-card-columns')).toBe('3');
-      const anchored = rows.nth(24);
+      // Which rows are rendered depends on the scroll position, so they are found by name.
+      const named = (index: number) => rows.filter({ hasText: `Fixture ${index} ·` });
+      const anchored = named(21); // the first of its line at three columns
       const offset = (node = anchored) => node.evaluate((row) => {
         const viewport = row.closest('.m-scroll')!.getBoundingClientRect();
         const header = document.querySelector('.mn-top')!.getBoundingClientRect();
@@ -370,10 +422,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
         const viewport = nodes[0]!.closest('.m-scroll')!.getBoundingClientRect();
         const header = document.querySelector('.mn-top')!.getBoundingClientRect();
         const edge = Math.max(viewport.top, header.bottom);
-        return nodes.findIndex(node => node.getBoundingClientRect().top >= edge);
+        return Number(/Fixture (\d+)/.exec(nodes.find(node => node.getBoundingClientRect().top >= edge)!.textContent!)![1]);
       });
-      expect(firstFullyVisible).toBeGreaterThan(24);
-      const manuallyAnchored = rows.nth(firstFullyVisible);
+      expect(firstFullyVisible).toBeGreaterThan(21);
+      const manuallyAnchored = named(firstFullyVisible);
       const afterUserScroll = await offset(manuallyAnchored);
       const launcher = page.locator('.m-dock .floating-actions-trigger');
       await launcher.click();
@@ -432,7 +484,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       await search.press('Escape');
       await search.waitFor({ state: 'detached' });
       expect(await openSearch.evaluate(button => button === document.activeElement)).toBe(true);
-      expect(await rows.count()).toBe(44);
+      expect(await rows.count()).toBeGreaterThan(12);
       await scroller.evaluate(el => el.scrollTo({ top: 0, behavior: 'instant' }));
       await setWidth(470);
       await expect.poll(layout).toBe('block');

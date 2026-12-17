@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ServerConfig, UserConfig } from '@/contracts/types';
 import { DEMO_CONFIG } from '../../../../harness-fixture';
-import { SCROLL_BATCH_PAGE } from '@/lib/use-scroll-batch';
+import { FIRST_ROWS } from '@/lib/use-row-window';
 import { sortServersByLatency } from '@/domain/server-latency-sort';
 import { EMPTY_LATENCY_MAP, latencySortSelector, selectedVisibleIds, speedTestIdsForSelection } from './nodes-logic';
 import type { TFunction } from 'i18next';
@@ -77,7 +77,7 @@ const code = (src: string): string =>
   src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 const NODES_RAW = read('./NodesScreen.tsx');
-/** 渲染窗口那整块（可见集投影 + 分批 + 三个采样器）已外提成 hook —— 源码门的取材面必须跟着它走，
+/** 渲染窗口那整块（可见集投影 + 只画屏幕附近的行）已外提成 hook —— 源码门的取材面必须跟着它走，
  *  写死 `NodesScreen.tsx` 一个路径就只剩一半（见 `use-nodes-render-window.ts` 头注）。 */
 const WINDOW_RAW = read('./use-nodes-render-window.ts');
 const CARD_RAW = read('./NodeCard.tsx');
@@ -289,7 +289,7 @@ function renderBatchSelection(visibleServers: ServerConfig[], selectedIds: Set<s
 
 describe('selection behavior uses the full filtered set and preserves hidden selections', () => {
   it('selects beyond the render window without losing or mutating hidden selections', () => {
-    const visible = makeServers(SCROLL_BATCH_PAGE * 2 + 7);
+    const visible = makeServers(FIRST_ROWS * 2 + 7);
     const original = new Set(['hidden-selected']);
     const harness = nodeActionHarness(visible, original);
     harness.actions.selectAll();
@@ -302,7 +302,7 @@ describe('selection behavior uses the full filtered set and preserves hidden sel
   });
 
   it('deselects only visible IDs when every visible ID is already selected', () => {
-    const visible = makeServers(SCROLL_BATCH_PAGE + 3);
+    const visible = makeServers(FIRST_ROWS + 3);
     const initial = new Set(['hidden-selected', ...visible.map(server => server.id)]);
     const harness = nodeActionHarness(visible, initial);
     harness.actions.selectAll();
@@ -330,7 +330,7 @@ describe('selection behavior uses the full filtered set and preserves hidden sel
   });
 
   it('batch speed-test and actual copy handler target visible ∩ selected, including below the first page', async () => {
-    const visible = makeServers(SCROLL_BATCH_PAGE + 7);
+    const visible = makeServers(FIRST_ROWS + 7);
     const chosen = [visible[0], visible[visible.length - 1]];
     const selected = new Set(['hidden-selected', ...chosen.map(server => server.id)]);
     expect(speedTestIdsForSelection(visible, selected, { mainCorePool: true }))
@@ -356,87 +356,6 @@ describe('selection behavior uses the full filtered set and preserves hidden sel
 });
 
 /* ════════════════════════════════════════════════════════════════════════════
- * 门 3 · 分批本身：初批必须覆盖视口，且复用仓内唯一实现
- * ════════════════════════════════════════════════════════════════════════════ */
-
-describe('门 3 · 分批接线', () => {
-  /**
-   * **补批 effect 不得有依赖数组** —— 这一条是「放弃枚举、改观测结果」的落点。
-   *
-   * 曾经的做法是把「能改变网格高度」的向量枚举进依赖数组。两处实证否掉了它（详见 `NodesScreen`
-   * 文件顶部「为什么放弃枚举」留档）：① `.side` 带 300ms 宽度过渡，`sidebarCollapsed` 那一帧量到的
-   * 是折叠**前**的几何，枚举进去也收不住；② 一张列到 12 行的表仍漏了 `selectedServerId`
-   * （`.nd-cur` chip 换卡 → 最高卡行数变 → `grid-auto-rows:1fr` 让**每一行**跟着变，15 行 × ~23px
-   * = 345px，远超 240px 余量）。每加一颗角标就多一条要枚举的边，漏一条的后果是「用户永远点不到
-   * 剩下的节点且看不出少了」。故不再钉具体依赖项，改钉「没有依赖项」。
-   */
-  it('补批 effect **没有依赖数组**（放弃枚举触发面，改观测结果）', () => {
-    expect(WINDOW).toMatch(/useIsomorphicLayoutEffect\(topUpBatch\)\s*;/);
-    expect(WINDOW, '又把补批退回按依赖枚举了 —— 见 use-nodes-render-window 顶部「为什么放弃枚举」').not.toMatch(
-      /useIsomorphicLayoutEffect\(topUpBatch\s*,/
-    );
-  });
-
-  /**
-   * 采样器② / ③ 的接线。**断言必须落在装监听那条 effect 的函数体切片内**，不能是几条互不约束的
-   * 存在性 `toMatch`：那样把 `closest('.main-scroll')` 换成 `document.body`、或把
-   * `ro.disconnect()` 从 cleanup 里挪到 `observe()` 后一行，全部照绿，而 RO 装错元素 ⇒ 侧栏折叠
-   * 不再回报 ⇒ 第一轮那条 High 原样复发。
-   */
-  const scrollerEffect = (() => {
-    const at = WINDOW.indexOf("scroller.addEventListener('scroll'");
-    if (at < 0) return '';
-    const start = WINDOW.lastIndexOf('useEffect(', at);
-    const end = WINDOW.indexOf('\n  }, [', at);
-    return start < 0 || end < 0 ? '' : WINDOW.slice(start, end);
-  })();
-
-  it('采样器②：RO 观测的是 `closest(.main-scroll)` 拿到的那个元素，且在 cleanup 里 disconnect', () => {
-    // 同一条 effect 内：scroller 来自 closest，RO 观测的就是它。
-    expect(scrollerEffect).toMatch(
-      /const scroller = gridRef\.current\?\.closest<HTMLElement>\('\.main-scroll'\)/
-    );
-    expect(scrollerEffect).toMatch(/new ResizeObserver\(topUpBatch\)/);
-    expect(scrollerEffect, 'RO 装到别的元素上了 ⇒ 侧栏折叠不再回报').toMatch(
-      /ro\.observe\(scroller\)/
-    );
-    // disconnect 必须在 cleanup 里 —— 位置比存在性重要。
-    const ret = scrollerEffect.indexOf('return () => {');
-    expect(ret, 'cleanup 不见了 ⇒ 切屏泄漏一个观测').toBeGreaterThan(-1);
-    expect(
-      scrollerEffect.slice(ret),
-      'ro.disconnect() 不在 cleanup 里 ⇒ 装完就退订 / 或根本不退订'
-    ).toContain('ro.disconnect()');
-  });
-
-  /**
-   * 采样器③，纯防御性保留（2026-08-17 更新，详见 NodesScreen.tsx 头注）。当年非它不可的实例是
-   * 切视图档：`.nd-card{transition:.14s}` 曾是无 property 限定的简写 ⇒ `transition-property:all`，
-   * 列表档把 `min-height` 141→0 一并改掉 ⇒ 那一次采样器①（每次 commit）量到的是**过渡前**的
-   * 卡高，而采样器②只看容器盒子、内容变矮不改它。该处 transition 现已收窄到六个不参与盒模型的
-   * 绘制层属性（border-color/box-shadow/background/border-radius/outline/outline-offset，
-   * 完整清单见 screens.css:61），`view` 这一维今天不再触发这个洞，但③守的是机制本身（任何带
-   * CSS 过渡的内容高度变化），不是这一个实例，故本条继续钉「监听确实挂着、且 cleanup 里摘掉」。
-   */
-  it('采样器③：委派 `transitionend` 在同一条 effect 里挂上、且在 cleanup 里摘掉', () => {
-    expect(scrollerEffect, '带 CSS 过渡的内容高度变化没有采样器').toMatch(
-      /scroller\.addEventListener\('transitionend', topUpBatch\)/
-    );
-    const ret = scrollerEffect.indexOf('return () => {');
-    expect(scrollerEffect.slice(ret), 'transitionend 监听没摘 ⇒ 切屏泄漏').toMatch(
-      /scroller\.removeEventListener\('transitionend', topUpBatch\)/
-    );
-  });
-
-  it('每批数至少覆盖窗口最小尺寸下的一屏（980×740、200px 最小列宽、141px 卡高）', () => {
-    // 4 列 × 5 行 = 20；取整数余量后仍应远小于每批数。这条只挡「有人把每批数调到个位数」，
-    // 视口覆盖的真正保证是上一条的补批 effect。
-    const worstCaseFirstScreen = 4 * 5;
-    expect(SCROLL_BATCH_PAGE).toBeGreaterThanOrEqual(worstCaseFirstScreen);
-  });
-});
-
-/* ════════════════════════════════════════════════════════════════════════════
  * 门 4 · 真渲染首帧：分批确实生效，且空态/全集判断没被切片带偏
  * ════════════════════════════════════════════════════════════════════════════ */
 
@@ -454,9 +373,9 @@ function makeServers(n: number): ServerConfig[] {
 }
 
 describe('门 4 · 首帧真渲染（react-dom/server，node 环境，无 jsdom）', () => {
-  const TOTAL = SCROLL_BATCH_PAGE * 2 + 7;
+  const TOTAL = FIRST_ROWS * 2 + 7;
 
-  it(`${TOTAL} 个节点的首帧只画首批 ${SCROLL_BATCH_PAGE} 张卡`, async () => {
+  it(`${TOTAL} 个节点的首帧只画首批 ${FIRST_ROWS} 张卡`, async () => {
     const servers = makeServers(TOTAL);
     const config: UserConfig = { ...DEMO_CONFIG, servers, subscriptions: [], selectedServerId: 'n1' };
     const seed = { config, servers, selectedServerId: 'n1', rules: config.customRules };
@@ -470,13 +389,13 @@ describe('门 4 · 首帧真渲染（react-dom/server，node 环境，无 jsdom�
     // 自曝：真的渲出了节点网格（渲染失败/空态时下面的计数恒 0，会把断言骗成"分批很激进"）。
     expect(html).toContain('node-grid');
     expect(html).not.toContain('nodes.empty');
-    expect(occurrences(html, 'class="nd-card')).toBe(SCROLL_BATCH_PAGE);
+    expect(occurrences(html, 'class="nd-card')).toBe(FIRST_ROWS);
     // 正向对照：总数确实超过一批，否则上一条无信息量。
-    expect(TOTAL).toBeGreaterThan(SCROLL_BATCH_PAGE);
-    // 首批是**前** SCROLL_BATCH_PAGE 个（切的是尾，不是随机子集）。
+    expect(TOTAL).toBeGreaterThan(FIRST_ROWS);
+    // 首批是**前** FIRST_ROWS 个（切的是尾，不是随机子集）。
     expect(html).toContain('批量节点 001');
-    expect(html).toContain(`批量节点 ${String(SCROLL_BATCH_PAGE).padStart(3, '0')}`);
-    expect(html).not.toContain(`批量节点 ${String(SCROLL_BATCH_PAGE + 1).padStart(3, '0')}`);
+    expect(html).toContain(`批量节点 ${String(FIRST_ROWS).padStart(3, '0')}`);
+    expect(html).not.toContain(`批量节点 ${String(FIRST_ROWS + 1).padStart(3, '0')}`);
   });
 });
 
