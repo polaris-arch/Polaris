@@ -34,7 +34,7 @@
             android:maxLines="2"
             android:text="@string/quick_disconnected"
             android:textColor="@color/quick_fg_dim"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/quick_routing"
@@ -55,27 +55,61 @@
     <TextView
         android:id="@+id/quick_node"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="@color/quick_fg"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <FrameLayout
-        android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:layout_weight="1"
+        android:autoSizeMaxTextSize="21sp"
+        android:autoSizeMinTextSize="14sp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:maxLines="2"
+        android:text="@string/app_name"
+        android:textColor="@color/quick_fg"
+        android:textSize="18sp"
+        android:textStyle="bold" />
 
-    <ImageButton
+    <LinearLayout
         android:id="@+id/quick_toggle"
-        android:layout_width="48dp"
+        android:layout_width="match_parent"
         android:layout_height="48dp"
-        android:layout_gravity="end"
         android:background="@drawable/quick_button_power"
-        android:contentDescription="@string/quick_connect"
-        android:scaleType="center"
-        android:src="@drawable/quick_power" />
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
+
+        <ImageView
+            android:id="@+id/quick_toggle_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/quick_power" />
+
+        <TextView
+            android:id="@+id/quick_toggle_connect"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/quick_connect"
+            android:textColor="@color/quick_flow"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/quick_toggle_stop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/notification_action_disconnect"
+            android:textColor="@color/quick_err"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

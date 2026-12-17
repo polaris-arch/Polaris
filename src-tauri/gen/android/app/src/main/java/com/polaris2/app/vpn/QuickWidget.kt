@@ -74,15 +74,16 @@ abstract class QuickWidget : AppWidgetProvider() {
                 QuickState.NeedsApp -> R.drawable.quick_dot_attention
             })
             // 需要打开 App 时，接下来要连的不一定还是上次的节点和分流策略，都不显示。
-            views.text(R.id.quick_node, snapshot.node?.takeIf { state != QuickState.NeedsApp })
+            views.setTextViewText(R.id.quick_node,
+                snapshot.node?.takeIf { state != QuickState.NeedsApp } ?: context.getString(R.string.app_name))
             views.text(R.id.quick_routing, snapshot.routing?.takeIf { state != QuickState.NeedsApp })
 
             val stop = state != QuickState.Disconnected && state != QuickState.NeedsApp
-            views.setImageViewResource(R.id.quick_toggle, if (stop) R.drawable.quick_stop else R.drawable.quick_power)
+            views.setImageViewResource(R.id.quick_toggle_icon, if (stop) R.drawable.quick_stop else R.drawable.quick_power)
+            views.setViewVisibility(R.id.quick_toggle_connect, if (stop) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.quick_toggle_stop, if (stop) View.VISIBLE else View.GONE)
             views.setInt(R.id.quick_toggle, "setBackgroundResource",
                 if (stop) R.drawable.quick_button_stop else R.drawable.quick_button_power)
-            views.setContentDescription(R.id.quick_toggle,
-                context.getString(if (stop) R.string.notification_action_disconnect else R.string.quick_connect))
             // 按钮按画面上的意思行事，而不是按点击那一刻的状态取反：进程被杀后画面可能是旧的。
             views.setOnClickPendingIntent(R.id.quick_toggle,
                 if (stop) PendingIntent.getBroadcast(

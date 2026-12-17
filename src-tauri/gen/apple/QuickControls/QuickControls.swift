@@ -98,41 +98,42 @@ private struct QuickWidgetView: View {
         Group {
             if family == .systemMedium { medium } else { small }
         }
-        .padding(12) // --sp-3
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(color(.surface), for: .widget)
     }
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             status
-            node.font(.system(size: 16, weight: .bold))
-            Spacer(minLength: 0)
-            toggle.frame(maxWidth: .infinity, alignment: .trailing)
+            Spacer(minLength: 4)
+            title.font(.system(size: 21, weight: .bold))
+            Spacer(minLength: 6)
+            toggle
         }
     }
 
     private var medium: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        status
-                        if let start = snapshot.connectedAt {
-                            Text(start, style: .timer).font(.system(size: 13)).monospacedDigit()
-                                .foregroundStyle(color(.fgDim)).lineLimit(1)
-                        }
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    status
+                    if let start = snapshot.connectedAt {
+                        Text(start, style: .timer).font(.system(size: 14)).monospacedDigit()
+                            .foregroundStyle(color(.fgDim)).lineLimit(1)
                     }
-                    node.font(.system(size: 18, weight: .bold))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                toggle
+                Spacer(minLength: 4)
+                title.font(.system(size: 26, weight: .bold))
+                Spacer(minLength: 4)
+                if let traffic = snapshot.traffic {
+                    Text("quick_session \(quickBytes(traffic[0])) \(quickBytes(traffic[1]))")
+                        .font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(color(.fgDim))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
-            Spacer(minLength: 0)
-            if let traffic = snapshot.traffic {
-                Text("quick_session \(quickBytes(traffic[0])) \(quickBytes(traffic[1]))")
-                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(color(.fgDim)).lineLimit(1)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            toggle.frame(width: 104)
         }
     }
 
@@ -146,7 +147,7 @@ private struct QuickWidgetView: View {
         }
         return HStack(spacing: 8) {
             Circle().fill(color(dot)).frame(width: 8, height: 8).accessibilityHidden(true)
-            Text(label).font(.system(size: 13)).foregroundStyle(color(.fgDim)).lineLimit(2)
+            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(color(.fgDim)).lineLimit(2)
             if let routing = snapshot.routing {
                 Text(LocalizedStringKey(routing)).font(.system(size: 11)).foregroundStyle(color(.flow)).lineLimit(1)
                     .padding(.horizontal, 7).padding(.vertical, 2)
@@ -155,31 +156,37 @@ private struct QuickWidgetView: View {
         }
     }
 
-    @ViewBuilder private var node: some View {
-        if let name = snapshot.automatic ? Text("quick_auto_node") : snapshot.node.map({ Text(verbatim: $0) }) {
-            name.foregroundStyle(color(.fg)).lineLimit(1).privacySensitive()
-        }
+    /// Without a node to name, the widget still says what it opens.
+    private var title: some View {
+        let name = snapshot.automatic ? Text("quick_auto_node") : snapshot.node.map { Text(verbatim: $0) }
+        return (name ?? Text(verbatim: "Polaris")).foregroundStyle(color(.fg))
+            .lineLimit(2).minimumScaleFactor(0.8).privacySensitive(name != nil)
     }
 
     /// The button does what the widget shows, even when that picture has become stale.
     @ViewBuilder private var toggle: some View {
         switch snapshot.state {
-        case .needsApp: Button(intent: OpenPolarisIntent()) { power }.buttonStyle(.plain)
-        case .disconnected: Button(intent: QuickToggleIntent(connect: true)) { power }.buttonStyle(.plain)
-        default: Button(intent: QuickToggleIntent(connect: false)) { stop }.buttonStyle(.plain)
+        case .needsApp:
+            Button(intent: OpenPolarisIntent()) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
+        case .disconnected:
+            Button(intent: QuickToggleIntent(connect: true)) { face("power", "quick_connect", .flow, .flowWeak) }.buttonStyle(.plain)
+        default:
+            Button(intent: QuickToggleIntent(connect: false)) { face("stop", "quick_disconnect", .err, .errWeak) }.buttonStyle(.plain)
         }
     }
 
-    private var power: some View {
-        Image(systemName: "power").font(.system(size: 20, weight: .medium)).foregroundStyle(color(.flow))
-            .frame(width: 48, height: 48).background(color(.flowWeak), in: Circle())
-            .accessibilityLabel(Text("quick_connect"))
-    }
-
-    private var stop: some View {
-        Image(systemName: "stop").font(.system(size: 20, weight: .medium)).foregroundStyle(color(.err))
-            .frame(width: 48, height: 48).background(color(.errWeak), in: Circle())
-            .accessibilityLabel(Text("quick_disconnect"))
+    /// The small widget ends in a full-width button. The medium one gives it the whole trailing side.
+    private func face(_ symbol: String, _ label: LocalizedStringKey, _ tint: Token, _ fill: Token) -> some View {
+        let tall = family == .systemMedium
+        let layout = tall ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 7))
+        return layout {
+            Image(systemName: symbol).font(.system(size: tall ? 30 : 17, weight: .semibold)).accessibilityHidden(true)
+            Text(label).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(color(tint))
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: tall ? .infinity : 48)
+        .background(color(fill), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
