@@ -1398,10 +1398,11 @@
 :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll[data-scrolled]::before { opacity:1; }
 
 /* A Settings page slides over the list, which trails at a third of the distance, and back. */
-@supports (view-transition-name:none) and selector(::view-transition-group(root)) and selector(::view-transition-image-pair(root)) and
+@supports (view-transition-name:none) and selector(::view-transition) and selector(::view-transition-group(root)) and selector(::view-transition-image-pair(root)) and
   selector(::view-transition-old(root)) and selector(::view-transition-new(root)) {
   :root[data-page-turn] { --page-turn:1; }
   :root[data-page-turn][dir='rtl'] { --page-turn:-1; }
+  :root[data-page-turn]::view-transition { pointer-events:none; } /* a quick second tap reaches the page */
   :root[data-page-turn]::view-transition-image-pair(root) { isolation:auto; }
   :root[data-page-turn]::view-transition-old(root),
   :root[data-page-turn]::view-transition-new(root) {
