@@ -1604,7 +1604,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
 
     /// Extend an accepted exact footprint under its original operation identity.
     /// Missing old services keep custody; they never prevent admission of a new
-    /// visible service. Foreign values are not promoted to restore authority.
+    /// visible service, and nothing resolves through them, so the takeover still
+    /// holds. Foreign values are not promoted to restore authority.
     fn reconcile_live_dns(
         &mut self,
         raw: String,
@@ -1652,14 +1653,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .cloned()
             .collect();
         if additions.is_empty() && !applying {
-            return receipt(
-                if missing {
-                    TakeoverOutcome::RecoveryPending
-                } else {
-                    TakeoverOutcome::Unchanged
-                },
-                missing.then(|| "recorded DNS service is not visible".into()),
-            );
+            return receipt(TakeoverOutcome::Unchanged, None);
         }
         for name in &additions {
             let before = &current[name];
@@ -1784,15 +1778,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 Some("DNS reconcile settlement is unconfirmed".into()),
             );
         }
-        receipt(
-            if missing {
-                TakeoverOutcome::RecoveryPending
-            } else {
-                TakeoverOutcome::Applied
-            },
-            missing
-                .then(|| "old DNS service restoration evidence retained while unavailable".into()),
-        )
+        receipt(TakeoverOutcome::Applied, None)
     }
 
     /// 终态清理同时检查持久记录和本次接管尚未结清的内存快照。

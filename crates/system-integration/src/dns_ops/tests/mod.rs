@@ -1787,23 +1787,26 @@ fn live_reconcile_extends_exact_marker_and_preserves_original_document_and_owner
 }
 
 #[test]
-fn live_reconcile_missing_old_service_admits_new_service_but_retains_partial_restore_debt() {
+fn live_reconcile_missing_old_service_keeps_takeover_and_its_restore_record() {
     let mut c = live_dns_controller();
     let prepared = c.prepare_effect(true).unwrap();
     assert_eq!(
         c.apply_effect(&prepared, "scope-owner").outcome,
         TakeoverOutcome::Applied
     );
-    c.ops.targets = vec!["B".into(), "C".into()];
+    c.ops.targets = vec!["B".into()];
     c.ops.dns_state.borrow_mut().remove("A");
     c.ops.read_fail_targets.push("A".into());
+    let receipt = c.reconcile_dns_checked().unwrap();
+    assert_eq!(receipt.outcome, TakeoverOutcome::Unchanged);
+    c.ops.targets.push("C".into());
     c.ops
         .dns_state
         .borrow_mut()
         .insert("C".into(), vec!["10.1.0.53".into()]);
     let receipt = c.reconcile_dns_checked().unwrap();
-    assert_eq!(receipt.outcome, TakeoverOutcome::RecoveryPending);
-    assert!(receipt.cleanup_pending);
+    assert_eq!(receipt.outcome, TakeoverOutcome::Applied);
+    assert!(!receipt.cleanup_pending);
     assert_eq!(c.ops.dns_state.borrow()["C"], vec![controlled_tun_dns_ip()]);
     let raw: serde_json::Value =
         serde_json::from_str(&c.marker.fs.read_marker(c.marker.path()).unwrap()).unwrap();
