@@ -56,11 +56,9 @@
         android:id="@+id/quick_node"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
         android:layout_weight="1"
         android:autoSizeMaxTextSize="21sp"
-        android:autoSizeMinTextSize="14sp"
+        android:autoSizeMinTextSize="12sp"
         android:autoSizeTextType="uniform"
         android:ellipsize="end"
         android:gravity="center_vertical"
@@ -70,6 +68,20 @@
         android:textSize="18sp"
         android:textStyle="bold" />
 
+    <TextView
+        android:id="@+id/quick_session"
+        android:layout_width="match_parent"
+        android:layout_height="17dp"
+        android:layout_marginBottom="4dp"
+        android:autoSizeMaxTextSize="13sp"
+        android:autoSizeMinTextSize="9sp"
+        android:autoSizeTextType="uniform"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:textColor="@color/quick_fg_dim"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/quick_toggle"
         android:layout_width="match_parent"
@@ -77,8 +89,8 @@
         android:background="@drawable/quick_button_power"
         android:gravity="center"
         android:orientation="horizontal"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp">
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
 
         <ImageView
             android:id="@+id/quick_toggle_icon"

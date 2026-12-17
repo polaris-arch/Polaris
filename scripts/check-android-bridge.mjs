@@ -1351,9 +1351,10 @@ function a13SelfCheck(bridge) {
   ]) {
     if (!rust || ktConst(name) !== rust) fail(`A13g ${name}：Kotlin 读 "${ktConst(name)}"，Rust 写 "${rust}"`);
   }
-  const quickFields = /struct QuickConnect \{([\s\S]*?)\n\}/.exec(quickRust)?.[1] ?? '';
+  const quickFields = [...quickRust.replace(/#\[serde\(flatten\)\]\n.*/, '').matchAll(/struct Quick(?:Choice|Connect) \{([\s\S]*?)\n\}/g)]
+    .map((m) => m[1]).join('\n');
   const quickReads = [...(readKt('QuickControls.kt').noComments + sys.noComments)
-    .matchAll(/\.opt(?:String|Boolean)\("(\w+)"\)/g)].map((m) => m[1]).sort().join(',');
+    .matchAll(/\.opt(?:String|JSONObject)\("(\w+)"\)/g)].map((m) => m[1]).sort().join(',');
   const quickWrites = [...quickFields.matchAll(/^\s*(\w+):/gm)].map((m) => camel(m[1])).sort().join(',');
   if (quickReads !== quickWrites || quickWrites === '') {
     fail(`A13g 快捷连接状态的键：Kotlin 读 [${quickReads}]，Rust 写 [${quickWrites}]`);

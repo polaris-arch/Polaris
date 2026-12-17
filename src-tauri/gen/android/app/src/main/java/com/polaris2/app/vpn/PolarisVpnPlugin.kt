@@ -1586,6 +1586,9 @@ internal object VpnBridge {
     private var systemAttempt: MainKernelAttempt<*>? = null
     private var systemStatusEvents: Channel? = null
 
+    /** 小组件上点的分流策略，Rust 还没起来时先记在这里。 */
+    private var waitingRouting: String? = null
+
     fun reserveStart(runId: String, reserveNative: () -> AndroidNativeAdmission.Ticket): Boolean =
         LegacySystemStartFence.admit {
             if (!MainKernelAttemptRegistry.isVacant() || !idleForFence()) false
@@ -1659,7 +1662,10 @@ internal object VpnBridge {
 
     @Synchronized
     fun systemStartPhase(events: Channel? = null): String? {
-        if (events != null) systemStatusEvents = events
+        if (events != null) {
+            systemStatusEvents = events
+            deliverRouting()
+        }
         val attempt = systemAttempt ?: return null
         return when {
             attempt.closeFailure() != null -> "unavailable"
@@ -1667,6 +1673,27 @@ internal object VpnBridge {
             running -> "ready"
             else -> "starting"
         }
+    }
+
+    /**
+     * 请 Rust 切换分流策略。`false` 表示要打开 App：Rust 还没在跑，或在跑的核不是 App 起的，
+     * Rust 改不了它，只能存给下次连接。
+     */
+    @Synchronized
+    fun requestRouting(mode: String): Boolean {
+        waitingRouting = mode
+        return deliverRouting() && systemAttempt == null
+    }
+
+    private fun deliverRouting(): Boolean {
+        val channel = systemStatusEvents ?: return false
+        val mode = waitingRouting ?: return true
+        waitingRouting = null
+        Handler(Looper.getMainLooper()).post {
+            runCatching { channel.sendObject(mapOf("setRouting" to mode)) }
+                .onFailure { Log.e(TAG, "切换分流策略的请求投递失败", it) }
+        }
+        return true
     }
 
     /**

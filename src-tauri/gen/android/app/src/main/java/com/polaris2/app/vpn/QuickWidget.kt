@@ -13,7 +13,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.polaris2.app.R
 
-/** 桌面小组件。尺寸的差别只在布局，中号多出连接时长和本次用量。 */
+/** 桌面小组件。中号比小号多出连接时长，分流策略也能直接切换。 */
 abstract class QuickWidget : AppWidgetProvider() {
     /** 系统在放置、开机、应用更新、切换系统语言时和每半小时调它。 */
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = QuickControls.refresh()
@@ -31,6 +31,13 @@ abstract class QuickWidget : AppWidgetProvider() {
             QuickWidgetMedium::class.java to R.layout.quick_widget_medium,
         )
 
+        private class Mode(val value: String, val label: Int, val button: Int, val on: Int, val off: Int)
+        private val modes = listOf(
+            Mode("smart", R.string.quick_routing_smart, R.id.quick_smart, R.id.quick_smart_on, R.id.quick_smart_off),
+            Mode("global", R.string.quick_routing_global, R.id.quick_global, R.id.quick_global_on, R.id.quick_global_off),
+            Mode("direct", R.string.quick_routing_direct, R.id.quick_direct, R.id.quick_direct_on, R.id.quick_direct_off),
+        )
+
         private fun ids(context: Context, widget: Class<*>): IntArray =
             context.getSystemService(AppWidgetManager::class.java)
                 ?.getAppWidgetIds(ComponentName(context, widget)) ?: IntArray(0)
@@ -42,18 +49,37 @@ abstract class QuickWidget : AppWidgetProvider() {
                 val ids = ids(context, widget)
                 if (ids.isEmpty()) continue
                 val views = views(context, layout, snapshot)
-                if (layout == R.layout.quick_widget_medium) details(context, views, snapshot)
+                if (layout == R.layout.quick_widget_medium) medium(context, views, snapshot)
+                else small(context, views, snapshot)
                 context.getSystemService(AppWidgetManager::class.java).updateAppWidget(ids, views)
             }
         }
 
-        /** 中号比小号多出来的部分。 */
-        private fun details(context: Context, views: RemoteViews, snapshot: QuickSnapshot) {
+        private fun small(context: Context, views: RemoteViews, snapshot: QuickSnapshot) {
+            views.text(R.id.quick_routing, modes.find { it.value == snapshot.routing }?.let { context.getString(it.label) })
+            views.text(R.id.quick_session, snapshot.traffic?.let { (download, upload) ->
+                "↓${quickBytes(download)} ↑${quickBytes(upload)}"
+            })
+        }
+
+        private fun medium(context: Context, views: RemoteViews, snapshot: QuickSnapshot) {
+            for (mode in modes) {
+                val on = mode.value == snapshot.routing
+                views.setViewVisibility(mode.on, if (on) View.VISIBLE else View.GONE)
+                views.setViewVisibility(mode.off, if (on) View.GONE else View.VISIBLE)
+                views.setOnClickPendingIntent(mode.button, PendingIntent.getActivity(
+                    context, 0, Intent(context, QuickConnectActivity::class.java).setAction(mode.value), FLAGS,
+                ))
+            }
             val connected = snapshot.state == QuickState.Connected
             views.setChronometer(R.id.quick_duration, snapshot.connectedAt, null, connected)
             views.setViewVisibility(R.id.quick_duration, if (connected) View.VISIBLE else View.GONE)
             views.text(R.id.quick_session, snapshot.traffic?.let { (download, upload) ->
-                context.getString(R.string.quick_session, quickBytes(download), quickBytes(upload))
+                context.getString(
+                    if (snapshot.state == QuickState.Connected || snapshot.state == QuickState.Disconnecting)
+                        R.string.quick_session else R.string.quick_last_session,
+                    quickBytes(download), quickBytes(upload),
+                )
             })
         }
 
@@ -73,10 +99,7 @@ abstract class QuickWidget : AppWidgetProvider() {
                 QuickState.Disconnected -> R.drawable.quick_dot_idle
                 QuickState.NeedsApp -> R.drawable.quick_dot_attention
             })
-            // 需要打开 App 时，接下来要连的不一定还是上次的节点和分流策略，都不显示。
-            views.setTextViewText(R.id.quick_node,
-                snapshot.node?.takeIf { state != QuickState.NeedsApp } ?: context.getString(R.string.app_name))
-            views.text(R.id.quick_routing, snapshot.routing?.takeIf { state != QuickState.NeedsApp })
+            views.setTextViewText(R.id.quick_node, snapshot.node ?: context.getString(R.string.app_name))
 
             val stop = state != QuickState.Disconnected && state != QuickState.NeedsApp
             views.setImageViewResource(R.id.quick_toggle_icon, if (stop) R.drawable.quick_stop else R.drawable.quick_power)
@@ -103,13 +126,18 @@ class QuickWidgetSmall : QuickWidget()
 class QuickWidgetMedium : QuickWidget()
 
 /**
- * 小组件「连接」按钮的落点，没有界面。用 Activity 而不是广播：从桌面点开的 Activity 既能起前台服务，
+ * 小组件「连接」按钮和分流策略的落点，没有界面。用 Activity 而不是广播：从桌面点开的 Activity 既能起前台服务，
  * 也能再打开 App；广播里这两件事都受系统的后台限制。
  */
 class QuickConnectActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!QuickControls.connect(this)) startActivity(QuickControls.openApp(this, connect = true))
+        val routing = intent.action
+        if (routing == null) {
+            if (!QuickControls.connect(this)) startActivity(QuickControls.openApp(this, connect = true))
+        } else if (!VpnBridge.requestRouting(routing)) {
+            startActivity(QuickControls.openApp(this, connect = false))
+        }
         finish()
     }
 }

@@ -30,9 +30,9 @@ internal class QuickSnapshot(
     val state: QuickState,
     val node: String?,
     val connectedAt: Long,
-    /** 分流策略的名字；是「智能」时不用特别提示，为空。 */
-    val routing: String?,
-    /** 本次连接的累计下载和上传。 */
+    /** 分流策略：`smart`、`global` 或 `direct`；从没保存过配置时为空。 */
+    val routing: String,
+    /** 连着时是本次的累计下载和上传，断开后是上一次的。 */
     val traffic: Pair<Long, Long>?,
 )
 
@@ -95,18 +95,26 @@ internal object QuickControls {
             attempting = false
             startFailed = false
         }
-        if (next != service) traffic = null
+        if (next == ServiceState.Started || service == ServiceState.Started) {
+            if (next == ServiceState.Started) traffic = null
+            val total = traffic
+            worker.execute {
+                runCatching { SystemStart.setLastTraffic(PolarisApplication.application, total) }
+                    .onFailure { Log.w(TAG, "保存上一次连接的流量失败", it) }
+            }
+        }
         service = next
         refresh()
     }
 
     /** 通知栏的状态流每秒给一次累计流量，熄屏时它自己会停。小组件最多每分钟跟一次。 */
     fun onTraffic(download: Long, upload: Long) {
-        if (service != ServiceState.Started) return
+        if (service != ServiceState.Started || download + upload <= 0) return
         val now = SystemClock.elapsedRealtime()
-        if (download + upload <= 0 || traffic != null && now - trafficAt < TRAFFIC_INTERVAL_MS) return
-        trafficAt = now
+        val due = traffic == null || now - trafficAt >= TRAFFIC_INTERVAL_MS
         traffic = download to upload
+        if (!due) return
+        trafficAt = now
         if (QuickWidget.exists(PolarisApplication.application)) refresh()
     }
 
@@ -123,17 +131,23 @@ internal object QuickControls {
         val hasWidget = QuickWidget.exists(context)
         if (!hasWidget && tile == null) return@execute
         val quick = SystemStart.quickConnect(context)
+        val connected = service == ServiceState.Started || service == ServiceState.Stopping
+        val choice = quick.optJSONObject("running")?.takeIf { connected } ?: quick
         val snapshot = QuickSnapshot(
             quickState(service) { !startFailed && runCatching { SystemStart.requireUserStart(context) }.isSuccess },
-            if (quick.optBoolean("auto")) context.getString(R.string.quick_auto_node)
-            else quick.optString("node").ifEmpty { null },
+            when (choice.optString("exit")) {
+                "auto" -> context.getString(R.string.quick_auto_node)
+                "direct" -> context.getString(R.string.quick_routing_direct)
+                "block" -> context.getString(R.string.quick_exit_block)
+                else -> choice.optString("node").ifEmpty { null }
+            },
             connectedAt,
-            when (quick.optString("proxyMode")) {
-                "global" -> R.string.quick_routing_global
-                "direct" -> R.string.quick_routing_direct
+            choice.optString("proxyMode"),
+            when {
+                connected -> traffic
+                service == ServiceState.Stopped -> SystemStart.lastTraffic(context)
                 else -> null
-            }?.let(context::getString),
-            traffic,
+            },
         )
         if (hasWidget) QuickWidget.render(context, snapshot)
         mainHandler.post { tile?.show(snapshot) }

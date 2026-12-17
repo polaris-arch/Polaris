@@ -8,6 +8,7 @@ import android.system.OsConstants
 import android.util.Log
 import java.io.File
 import java.security.MessageDigest
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -65,6 +66,9 @@ internal object SystemStart {
 
     /** Rust `quick_connect.rs` 写给磁贴和小组件的状态。A13 逐字对拍。 */
     private const val QUICK_CONNECT_FILE = "quick-connect.json"
+
+    /** 上一次连接的累计下载和上传，断开后给小组件显示。与上面那份放在一起，备份规则也就一样。 */
+    private const val QUICK_TRAFFIC_FILE = "quick-traffic.json"
 
     /** 「开机自动连接」开关（存在 ⇔ 开）。 */
     private const val BOOT_AUTO_CONNECT_FILE = "boot-auto-connect"
@@ -210,9 +214,23 @@ internal object SystemStart {
         return String(bytes, Charsets.UTF_8)
     }
 
-    /** 磁贴和小组件要显示的节点，以及 App 最近一次确认已生效的配置摘要；还没有就是空对象。 */
+    /** 磁贴和小组件要显示的节点与分流策略，以及 App 最近一次确认已生效的配置摘要；还没有就是空对象。 */
     fun quickConnect(context: Context): JSONObject =
         runCatching { JSONObject(quickConnectFile(context).readText()) }.getOrDefault(JSONObject())
+
+    private fun quickTrafficFile(context: Context): File =
+        File(File(context.dataDir, RUST_CONFIG_SUBDIR), QUICK_TRAFFIC_FILE)
+
+    fun lastTraffic(context: Context): Pair<Long, Long>? = runCatching {
+        JSONArray(quickTrafficFile(context).readText()).let { it.getLong(0) to it.getLong(1) }
+    }.getOrNull()
+
+    /** 连上时传空：这次若没能正常结束，宁可不显示，也不拿更早那次的充数。 */
+    fun setLastTraffic(context: Context, traffic: Pair<Long, Long>?) {
+        val file = quickTrafficFile(context)
+        if (traffic == null) file.delete()
+        else writeAtomically(file, "[${traffic.first},${traffic.second}]")
+    }
 
     /** 用户点「连接」时能否沿用上次的配置。能就返回它的摘要，不能就抛出原因，由 App 去连。 */
     @Synchronized

@@ -21,9 +21,12 @@
     <string name="quick_needs_app">Open Polaris to connect</string>
     <string name="quick_connect">Connect</string>
     <string name="quick_auto_node">Auto</string>
+    <string name="quick_exit_block">Blocked</string>
+    <string name="quick_routing_smart">Smart</string>
     <string name="quick_routing_global">Global</string>
     <string name="quick_routing_direct">Direct</string>
     <string name="quick_session">Session ↓%1$s ↑%2$s</string>
+    <string name="quick_last_session">Last ↓%1$s ↑%2$s</string>
     <string name="quick_widget_small">Connection</string>
     <string name="quick_widget_medium">Connection details</string>
 </resources>

@@ -15,9 +15,12 @@
     <string name="quick_needs_app">برای اتصال Polaris را باز کنید</string>
     <string name="quick_connect">اتصال</string>
     <string name="quick_auto_node">خودکار</string>
+    <string name="quick_exit_block">مسدود</string>
+    <string name="quick_routing_smart">هوشمند</string>
     <string name="quick_routing_global">سراسری</string>
     <string name="quick_routing_direct">مستقیم</string>
-    <string name="quick_session">نشست ↓%1$s ↑%2$s</string>
+    <string name="quick_session">نشست \u2066↓%1$s ↑%2$s\u2069</string>
+    <string name="quick_last_session">قبلی \u2066↓%1$s ↑%2$s\u2069</string>
     <string name="quick_widget_small">اتصال</string>
     <string name="quick_widget_medium">جزئیات اتصال</string>
 </resources>
