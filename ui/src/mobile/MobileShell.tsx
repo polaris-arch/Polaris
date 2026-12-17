@@ -552,7 +552,7 @@ export function MobileShell({
       const lowerDock = (webOs === 'android' || webOs === 'ios') && posture === 'tabletop' &&
         !root.hasAttribute('data-fold-lower-pane') && !blocked && box.width >= 320 && lowerHeight >= 3 * tap + gap;
       // Keep the portrait capsule the same size when the companion appears or disappears.
-      const compactPortrait = !root.hasAttribute('data-ios-pad') && !side && !posture &&
+      const compactPortrait = !!webOs && !root.hasAttribute('data-ios-pad') && !side && !posture &&
         window.matchMedia('(orientation: portrait)').matches && box.width >= 320;
       const compactAndroidPortrait = webOs === 'android' && compactPortrait;
       const compactBottom = lowerDock || compactPortrait;
