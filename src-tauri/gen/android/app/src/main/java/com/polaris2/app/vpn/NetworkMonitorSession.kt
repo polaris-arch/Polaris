@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 internal interface NetworkMonitorEvents<N> {
     fun available(network: N)
     fun capabilitiesChanged(network: N, notVpn: Boolean = false)
+    fun linkPropertiesChanged(network: N, interfaceName: String?)
     fun lost(network: N)
 }
 
@@ -74,11 +75,14 @@ internal class DefaultNetworkObservation<N>(private val sourceEpoch: String = ja
 internal class NetworkMonitorCoordinator<N, L>(
     private val registration: (NetworkMonitorEvents<N>) -> NetworkMonitorRegistration,
     private val initialNetwork: () -> N?,
-    private val lookup: (N) -> NetworkMonitorUpdate?,
+    private val lookup: (N, String?) -> NetworkMonitorUpdate?,
     private val identity: (L) -> String,
     private val deliver: (L, NetworkMonitorUpdate) -> Unit,
 ) {
-    private val gate = Any()
+    private enum class Event { Available, Capabilities, LinkProperties, Lost }
+
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // Retry waits on the same monitor used to admit new events.
+    private val gate = Object()
     private var active: NetworkMonitorSession<N, L>? = null
     private val observation = DefaultNetworkObservation<N>()
     fun networkObservation() = synchronized(gate) { observation.snapshot() }
@@ -88,9 +92,12 @@ internal class NetworkMonitorCoordinator<N, L>(
 
     internal fun makeRegistration(session: NetworkMonitorSession<N, L>): NetworkMonitorRegistration =
         registration(object : NetworkMonitorEvents<N> {
-            override fun available(network: N) = event(session, network, 0)
-            override fun capabilitiesChanged(network: N, notVpn: Boolean) = event(session, network, 1, notVpn)
-            override fun lost(network: N) = event(session, network, 2)
+            override fun available(network: N) = event(session, network, Event.Available)
+            override fun capabilitiesChanged(network: N, notVpn: Boolean) =
+                event(session, network, Event.Capabilities, notVpn = notVpn)
+            override fun linkPropertiesChanged(network: N, interfaceName: String?) =
+                event(session, network, Event.LinkProperties, interfaceName = interfaceName)
+            override fun lost(network: N) = event(session, network, Event.Lost)
         })
 
     internal fun start(session: NetworkMonitorSession<N, L>) {
@@ -143,18 +150,27 @@ internal class NetworkMonitorCoordinator<N, L>(
         if (launch == true) dispatch(session)
     }
 
-    private fun event(session: NetworkMonitorSession<N, L>, network: N, kind: Int, notVpn: Boolean = false) {
+    private fun event(session: NetworkMonitorSession<N, L>, network: N, kind: Event,
+                      notVpn: Boolean = false, interfaceName: String? = null) {
         val launch = synchronized(gate) {
             if (active !== session || session.revoked || !session.started) return
             // The callback object is immutable and unique to this session's SDK
             // registration. Even equal Network values cannot cross this identity.
-            if (kind != 0 && session.network != network) return
+            if (kind != Event.Available && session.network != network) return
             when (kind) {
-                0 -> observation.available(session, network)
-                1 -> observation.capabilities(session, network, notVpn)
-                2 -> observation.lost(session, network)
+                Event.Available -> {
+                    observation.available(session, network)
+                    if (session.network != network) session.interfaceName = null
+                    session.network = network
+                }
+                Event.Capabilities -> observation.capabilities(session, network, notVpn)
+                Event.LinkProperties -> session.interfaceName = interfaceName
+                Event.Lost -> {
+                    observation.lost(session, network)
+                    session.network = null
+                    session.interfaceName = null
+                }
             }
-            session.network = if (kind == 2) null else network
             session.revision++
             enqueue(session)
         }
@@ -203,10 +219,13 @@ internal class NetworkMonitorCoordinator<N, L>(
     private fun enqueue(session: NetworkMonitorSession<N, L>): Boolean {
         val listener = session.current ?: return false
         if (listener.sealed) return false
-        listener.pending = NetworkMonitorSession.Work(session.network, session.revision)
+        listener.pending = NetworkMonitorSession.Work(session.network, session.interfaceName, session.revision)
         // Coalesce across listener replacements as well as network revisions.
         // There is only one admitted pump per original session, including queued work.
-        if (session.pumpRunning) return false
+        if (session.pumpRunning) {
+            gate.notifyAll()
+            return false
+        }
         session.pumpRunning = true
         session.lookups++
         return true
@@ -228,6 +247,28 @@ internal class NetworkMonitorCoordinator<N, L>(
         listener.sealed = true
         listener.pending = null
         listener.value = null // an already permitted JNI stack keeps its exact local value
+        gate.notifyAll()
+    }
+
+    private fun isCurrent(session: NetworkMonitorSession<N, L>, listener: NetworkMonitorSession.Listener<N, L>,
+                          work: NetworkMonitorSession.Work<N>): Boolean =
+        active === session && !session.revoked && session.current === listener && session.revision == work.revision
+
+    private fun resolve(session: NetworkMonitorSession<N, L>, listener: NetworkMonitorSession.Listener<N, L>,
+                        work: NetworkMonitorSession.Work<N>): NetworkMonitorUpdate? {
+        val network = work.network ?: return NetworkMonitorUpdate("", -1)
+        var failures = 0
+        while (true) {
+            lookup(network, work.interfaceName)?.let { return it }
+            // The selected interface can appear after the initial fast attempts,
+            // even if Android does not send another callback. A newer event or
+            // close wakes this same pump immediately and takes priority.
+            synchronized(gate) {
+                if (!isCurrent(session, listener, work)) return null
+                gate.wait(if (++failures < 10) 100L else 1_000L)
+                if (!isCurrent(session, listener, work)) return null
+            }
+        }
     }
 
     private fun pump(session: NetworkMonitorSession<N, L>) {
@@ -236,7 +277,7 @@ internal class NetworkMonitorCoordinator<N, L>(
                 val listener = session.current
                 val pending = listener?.pending
                 if (listener != null) listener.pending = null
-                if (pending == null || listener == null || listener.sealed || session.revoked) {
+                if (pending == null || listener.sealed || session.revoked) {
                     session.pumpRunning = false
                     session.lookups--
                     null
@@ -244,11 +285,9 @@ internal class NetworkMonitorCoordinator<N, L>(
             } ?: return
             val (listener, work) = next
             try {
-                val update = if (work.network == null) NetworkMonitorUpdate("", -1) else lookup(work.network)
-                if (update == null) continue
+                val update = resolve(session, listener, work) ?: continue
                 val target = synchronized(gate) {
-                    if (active !== session || session.revoked || listener.sealed ||
-                        session.current !== listener || session.revision != work.revision) null
+                    if (!isCurrent(session, listener, work)) null
                     else listener.value?.also { session.delivering++ }
                 } ?: continue
                 try { deliver(target, update) }
@@ -301,8 +340,9 @@ internal class NetworkMonitorSession<N, L> internal constructor(private val owne
         var sealed = false
         var pending: Work<N>? = null
     }
-    internal data class Work<N>(val network: N?, val revision: Long)
+    internal data class Work<N>(val network: N?, val interfaceName: String?, val revision: Long)
     internal var network: N? = null
+    internal var interfaceName: String? = null
     internal var revision = 0L
     internal var revoked = false
     internal var started = false

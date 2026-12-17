@@ -70,7 +70,9 @@ class NetworkMonitorSessionTest {
     private inner class Harness {
         val events = mutableListOf<NetworkMonitorEvents<String>>()
         var initial: () -> String? = { null }
-        var lookup: (String) -> NetworkMonitorUpdate? = { NetworkMonitorUpdate(it, it.length) }
+        var lookup: (String, String?) -> NetworkMonitorUpdate? = { network, name ->
+            NetworkMonitorUpdate(name ?: network, network.length)
+        }
         var delivery: (Proxy, NetworkMonitorUpdate) -> Unit = { _, _ -> }
         var registration: () -> Unit = {}
         var unregistration: () -> Unit = {}
@@ -85,7 +87,7 @@ class NetworkMonitorSessionTest {
                     override fun unregister() { unregistered++; unregistration() }
                 }
             },
-            initialNetwork = { initial() }, lookup = { lookup(it) }, identity = { it.id },
+            initialNetwork = { initial() }, lookup = { network, name -> lookup(network, name) }, identity = { it.id },
             deliver = { proxy, update -> calls += proxy.id to update.name; delivery(proxy, update) },
         )
         val sessions = mutableListOf<NetworkMonitorSession<String, Proxy>>()
@@ -113,7 +115,10 @@ class NetworkMonitorSessionTest {
     @Test fun capturedLookupAndQueuedOldSdkCallbackCannotReachSuccessor() {
         val h = Harness(); val a = h.session()
         val entered = CountDownLatch(1); val release = releaseLatch()
-        h.lookup = { if (it == "old") { entered.countDown(); await(release) }; NetworkMonitorUpdate(it, 1) }
+        h.lookup = { network, _ ->
+            if (network == "old") { entered.countDown(); await(release) }
+            NetworkMonitorUpdate(network, 1)
+        }
         val worker = thread { h.events[0].available("old") }; await(entered)
         a.beginClose(); a.stop()
         val b = h.session("2"); h.events[1].available("same")
@@ -129,12 +134,12 @@ class NetworkMonitorSessionTest {
     @Test fun revokeBeforePermitMakesZeroJniAndNativeIdentityReplacementIsExact() {
         val h = Harness(); val a = h.session()
         val entered = CountDownLatch(1); val release = releaseLatch()
-        h.lookup = { entered.countDown(); await(release); NetworkMonitorUpdate(it, 1) }
+        h.lookup = { network, _ -> entered.countDown(); await(release); NetworkMonitorUpdate(network, 1) }
         val worker = thread { h.events[0].available("old") }; await(entered)
         a.closeListener(Proxy("1", 99)) // a different Java wrapper of the same native identity
         release.countDown(); finish(worker); h.drain()
         assertTrue(h.calls.isEmpty())
-        h.lookup = { NetworkMonitorUpdate(it, 2) }
+        h.lookup = { network, _ -> NetworkMonitorUpdate(network, 2) }
         a.startListener(Proxy("2")); h.drain(); h.calls.clear()
         a.closeListener(Proxy("1", 100)); h.events[0].available("new"); h.drain()
         assertEquals(listOf("2" to "new"), h.calls.toList())
@@ -178,7 +183,10 @@ class NetworkMonitorSessionTest {
         a.startListener(Proxy("1")); awaitIdle(a); assertEquals("current", a.defaultNetwork)
         assertEquals(listOf("1" to "current"), h.calls.toList())
         val slow = CountDownLatch(1); val resume = releaseLatch()
-        h.lookup = { if (it == "slow") { slow.countDown(); await(resume) }; NetworkMonitorUpdate(it, 1) }
+        h.lookup = { network, _ ->
+            if (network == "slow") { slow.countDown(); await(resume) }
+            NetworkMonitorUpdate(network, 1)
+        }
         val lookupWorker = thread { h.events[0].available("slow") }; await(slow)
         h.events[0].available("latest"); resume.countDown(); finish(lookupWorker); h.drain()
         assertEquals("1" to "latest", h.calls.last())
@@ -193,6 +201,54 @@ class NetworkMonitorSessionTest {
         h.events[0].capabilitiesChanged("cellular"); h.events[0].lost("cellular"); h.drain()
         assertNull(h.owner.defaultNetwork)
         assertEquals("1" to "", h.calls.last())
+    }
+
+    @Test fun linkChangesNotifyCoreEvenWhenNetworkAndInterfaceAreUnchanged() {
+        val h = Harness(); h.session()
+        val events = h.events.single()
+        events.available("wifi"); events.capabilitiesChanged("wifi", true)
+        events.linkPropertiesChanged("wifi", "wlan0"); h.drain()
+        h.calls.clear()
+
+        events.linkPropertiesChanged("wifi", "wlan0"); h.drain()
+        assertEquals(listOf("1" to "wlan0"), h.calls.toList())
+        assertEquals("0", h.owner.networkObservation().seq)
+
+        events.available("cellular"); events.linkPropertiesChanged("cellular", "rmnet0"); h.drain()
+        h.calls.clear()
+        events.linkPropertiesChanged("wifi", "wlan0"); h.drain()
+        assertTrue(h.calls.isEmpty())
+    }
+
+    @Test fun resolvesCurrentInterfaceAfterFormerRetryLimitWithoutAnotherCallback() {
+        val h = Harness(); h.session()
+        val events = h.events.single()
+        events.available("wifi"); h.drain()
+        events.lost("wifi"); h.drain()
+        assertEquals("1" to "", h.calls.last())
+        h.calls.clear()
+
+        var attempts = 0
+        h.lookup = { _, name -> if (++attempts <= 10) null else NetworkMonitorUpdate(name ?: "wlan0", 3) }
+
+        events.available("wifi")
+        h.drain()
+
+        assertEquals(11, attempts)
+        assertEquals(listOf("1" to "wlan0"), h.calls.toList())
+    }
+
+    @Test fun lossSupersedesAnUnresolvedInterface() {
+        val h = Harness(); h.session()
+        val entered = CountDownLatch(1)
+        h.lookup = { _, _ -> entered.countDown(); null }
+        val events = h.events.single()
+
+        events.available("wifi"); await(entered)
+        events.lost("wifi"); h.drain()
+
+        assertNull(h.owner.defaultNetwork)
+        assertEquals(listOf("1" to ""), h.calls.toList())
     }
 
     @Test fun closeBeforeStartAndLateStartCannotReopenNativeIncarnation() {
@@ -309,7 +365,7 @@ class NetworkMonitorSessionTest {
                 override fun register() {}
                 override fun unregister() {}
             } },
-            initialNetwork = { null }, lookup = { error("unexpected SDK lookup") },
+            initialNetwork = { null }, lookup = { _, _ -> error("unexpected SDK lookup") },
             identity = { "100" }, deliver = { _, _ -> entered.countDown(); await(release) },
         )
         val session = own(coordinator.createSession()); session.start()
@@ -352,7 +408,7 @@ class NetworkMonitorSessionTest {
     @Test fun callbackReturnsWhileLookupBlockedAndReplacementCoalescesOnOnePump() {
         val h = Harness(); val session = h.session()
         val entered = CountDownLatch(1); val release = releaseLatch()
-        h.lookup = { network ->
+        h.lookup = { network, _ ->
             if (network == "blocked") { entered.countDown(); await(release) }
             NetworkMonitorUpdate(network, 1)
         }
@@ -376,7 +432,7 @@ class NetworkMonitorSessionTest {
     @Test fun lookupStallDoesNotDelayCallbackThreadStopAndCannotPublishAfterFence() {
         val h = Harness(); val session = h.session()
         val entered = CountDownLatch(1); val release = releaseLatch()
-        h.lookup = { entered.countDown(); await(release); NetworkMonitorUpdate(it, 1) }
+        h.lookup = { network, _ -> entered.countDown(); await(release); NetworkMonitorUpdate(network, 1) }
         try {
             h.events[0].available("blocked")
             await(entered)

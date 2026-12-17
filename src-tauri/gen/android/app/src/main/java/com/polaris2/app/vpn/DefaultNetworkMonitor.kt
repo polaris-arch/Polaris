@@ -11,6 +11,7 @@ package com.polaris2.app.vpn
 
 import android.annotation.SuppressLint
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -49,6 +50,8 @@ object DefaultNetworkMonitor {
                     events.capabilitiesChanged(network,
                         capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
                             !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+                override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+                    events.linkPropertiesChanged(network, properties.interfaceName)
                 override fun onLost(network: Network) = events.lost(network)
             }
             object : NetworkMonitorRegistration {
@@ -60,7 +63,7 @@ object DefaultNetworkMonitor {
             }
         },
         initialNetwork = { PolarisApplication.connectivity.activeNetwork },
-        lookup = { network -> lookup(network) },
+        lookup = ::lookup,
         identity = Libbox::interfaceUpdateListenerIdentity,
         deliver = { listener, update ->
             listener.updateDefaultInterface(update.name, update.index, update.expensive, update.constrained)
@@ -71,18 +74,10 @@ object DefaultNetworkMonitor {
     internal fun networkObservation() = coordinator.networkObservation()
     internal fun createSession(): NetworkMonitorSession<Network, InterfaceUpdateListener> = coordinator.createSession()
 
-    private fun lookup(network: Network): NetworkMonitorUpdate? {
-        // Link/index lookup and its original retry behavior stay outside the gate.
-        // A slow result still needs a revision/identity permit before JNI.
-        for (attempt in 0 until 10) {
-            val properties = PolarisApplication.connectivity.getLinkProperties(network)
-            val name = properties?.interfaceName
-            val index = name?.let { runCatching { NetworkInterface.getByName(it)?.index }.getOrNull() }
-            if (name != null && index != null) return NetworkMonitorUpdate(name, index)
-            Thread.sleep(100)
-        }
-        Log.w(TAG, "10 次重试后仍拿不到默认网卡 index")
-        return null
+    private fun lookup(network: Network, interfaceName: String?): NetworkMonitorUpdate? {
+        val name = interfaceName ?: PolarisApplication.connectivity.getLinkProperties(network)?.interfaceName ?: return null
+        val index = runCatching { NetworkInterface.getByName(name)?.index }.getOrNull()?.takeIf { it > 0 } ?: return null
+        return NetworkMonitorUpdate(name, index)
     }
 
     /**
