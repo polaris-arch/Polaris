@@ -1211,6 +1211,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
           expect(await entry.isVisible()).toBe(true);
           expect(await page.getByRole('button', { name, exact: true }).count()).toBe(1);
         }
+        // The labelled maintenance actions fill their columns; only the page's own icon buttons are narrow.
+        const widths = await panel.locator('.rc-action').evaluateAll(buttons => buttons.map(button => (button as HTMLElement).offsetWidth));
+        expect(widths).toHaveLength(4);
+        expect(new Set(widths).size).toBe(1);
         await panel.getByRole('button', { name: title, exact: true }).click();
         const form = page.getByRole('dialog', { name: title, exact: true });
         await form.waitFor();

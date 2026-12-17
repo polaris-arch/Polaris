@@ -171,13 +171,13 @@ export function ResourcesSegment({
   );
   const maintenanceActions = (floating: boolean) => (
     <>
-      <button type="button" className="rc-action rc-icon" aria-label={updateLabel}
+      <button type="button" className={floating ? 'rc-action' : 'rc-action rc-icon'} aria-label={updateLabel}
         data-collapse-floating-actions={floating ? '' : undefined}
         disabled={updatingAll || loading || error || rowCount === 0} onClick={onUpdateAll}>
         {floating ? <ResourceDockIcon kind="update" /> : <RefreshIcon />}
         {floating && <span>{t('resources.update')}</span>}
       </button>
-      <button type="button" className={`rc-action rc-icon rc-reset${resetConfirming ? ' confirming' : ''}`}
+      <button type="button" className={`rc-action${floating ? '' : ' rc-icon'} rc-reset${resetConfirming ? ' confirming' : ''}`}
         aria-label={resetLabel} onClick={onResetBuiltin}>
         {floating ? <ResourceDockIcon kind="reset" /> : <ResetIcon />}
         {resetConfirming ? <span>{resetLabel}</span> : floating && <span>{t('resources.resetShort')}</span>}
@@ -227,7 +227,7 @@ export function ResourcesSegment({
             </div>
           </FloatingActions>
         ) : <IosPageActions page="resources" fallback={<div className="rc-toolbar-actions" data-ios-page-actions="" data-ios-page-id="resources">{resourceEntries(false)}</div>}>
-          <div className="floating-action-grid rc-floating-actions">
+          <div className="floating-action-grid floating-action-tiles rc-floating-actions">
             {resourceEntries(true)}{maintenanceActions(true)}
           </div>
         </IosPageActions>}

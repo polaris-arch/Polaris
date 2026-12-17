@@ -334,6 +334,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('all rule hits in real
     } finally { await page.close(); }
   });
 
+  it('blurs the top edge beside a side bar only once the page has scrolled', async () => {
+    const page = await browser.newPage({ viewport: { width: 377, height: 678 } });
+    try {
+      await page.goto(origin + '/__rule-hits?ios-actions');
+      await page.evaluate(() => {
+        const frame = window.__polarisIosViewport!;
+        window.__polarisIosViewport = { ...frame, sequence: frame.sequence + 1,
+          value: { ...frame.value, width: 377, height: 678, verticalBarSide: 'right' } };
+        document.documentElement.dataset.iosVerticalBarSide = 'right';
+        window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+      });
+      const scroll = page.locator('.m-scroll');
+      const edge = () => scroll.evaluate(el => {
+        const { position, opacity } = getComputedStyle(el, '::before');
+        return `${position} ${opacity}`;
+      });
+      await expect.poll(edge).toBe('sticky 0');
+      await scroll.evaluate(el => el.scrollTo({ top: 200, behavior: 'instant' }));
+      await expect.poll(edge).toBe('sticky 1');
+      // Switching to a page too short to scroll clears it again.
+      await page.locator('.m-page').evaluate((el: HTMLElement) => { el.style.cssText = 'height:100px; overflow:hidden'; });
+      expect(await scroll.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+      await expect.poll(edge).toBe('sticky 0');
+    } finally { await page.close(); }
+  });
+
   it('keeps Home sheet Close in the heading and hands nested Back to UIKit', async () => {
     const page = await browser.newPage({ viewport: { width: 678, height: 466 } });
     try {

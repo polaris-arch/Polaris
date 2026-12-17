@@ -815,7 +815,8 @@ export function MobileShell({
         data-rail-detail={pushed && navigationVisible && !webSettingsBack ? '' : undefined} data-settings-layout={twoPaneSettings ? 'split' : 'compact'}>
         {/* 不滚动的边界承接断点和屏内 fixed 弹层；内层只滚动正文。字号继续继承根缩放。 */}
         <div className="m-screen-viewport" ref={viewportRef}>
-          <div className="m-scroll" ref={scrollRef}>
+          <div className="m-scroll" ref={scrollRef}
+            onScroll={({ currentTarget }) => { currentTarget.toggleAttribute('data-scrolled', currentTarget.scrollTop > 4); }}>
             <FloatingActionDock.Provider value={navigationVisible && canDockActions && !locked ? actionDock : null}>
               <div className="m-page" ref={pageRef} tabIndex={-1}>{children}</div>
             </FloatingActionDock.Provider>

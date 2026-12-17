@@ -1098,8 +1098,7 @@
   display:grid; grid-template-columns:minmax(0,1fr); row-gap:2px;
   justify-self:stretch; justify-content:stretch;
 }
-.m-dock .floating-actions-panel :is(.h-routing > .h-route-option, .rc-floating-actions > .rc-action),
-.m-native-commands-panel > .h-routing > .h-route-option {
+:is(.m-dock .floating-actions-panel, .m-native-commands-panel) :is(.h-routing > .h-route-option, .rc-floating-actions > .rc-action) {
   padding:4px 7px; font-size:.75rem; font-weight:560; line-height:1.2;
 }
 :is(.m-dock .floating-actions-panel, .m-native-commands-panel) > .h-routing > .h-route-option[aria-pressed='true'] {
@@ -1111,11 +1110,11 @@
   color:hsl(var(--fg)); background:var(--material-card); border:1px solid var(--material-edge);
   border-radius:var(--r-sm); font:inherit; cursor:pointer;
 }
-.m-dock .rc-floating-actions { gap:var(--sp-1); }
-.m-dock .rc-floating-actions > .rc-action {
+:is(.m-dock, .m-native-commands-panel) .rc-floating-actions { gap:var(--sp-1); }
+:is(.m-dock, .m-native-commands-panel) .rc-floating-actions > .rc-action {
   min-height:var(--mobile-tap); gap:var(--sp-2);
 }
-.m-dock .floating-actions-panel .rc-floating-actions > button.rc-reset {
+:is(.m-dock .floating-actions-panel, .m-native-commands-panel) .rc-floating-actions > button.rc-reset {
   color:hsl(var(--err));
 }
 .rc-floating-actions > .rc-update-settings { grid-column:1 / -1; }
@@ -1388,16 +1387,13 @@
 .m-native-commands-panel .rc-floating-actions { width:100%; }
 
 /* Beside a side bar nothing sits above the page. What scrolls out there blurs, like UIKit's scroll edge. */
-@supports (scroll-timeline: --m-scroll) and (animation-timeline: --m-scroll) and (animation-range: 0 24px) {
-  .m-scroll { scroll-timeline:--m-scroll; }
-  :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll::before {
-    content:''; position:sticky; z-index:3; top:0; display:block; height:36px; margin-bottom:-36px; pointer-events:none;
-    background:linear-gradient(hsl(var(--bg) / .75), transparent);
-    backdrop-filter:blur(8px); -webkit-mask-image:linear-gradient(#000 45%, transparent);
-    animation:m-scroll-edge linear both; animation-timeline:--m-scroll; animation-range:0 24px;
-  }
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll::before {
+  content:''; position:sticky; z-index:1; top:0; display:block; height:36px; margin-bottom:-36px; opacity:0; pointer-events:none;
+  background:linear-gradient(hsl(var(--bg) / .35), transparent);
+  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  -webkit-mask-image:linear-gradient(#000 45%, transparent); transition:opacity 160ms ease;
 }
-@keyframes m-scroll-edge { from { opacity:0; } }
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll[data-scrolled]::before { opacity:1; }
 
 /* A Settings page slides over the list, which trails at a third of the distance, and back. */
 @supports selector(::view-transition-image-pair(root)) and selector(::view-transition-old(root)) and selector(::view-transition-new(root)) {
