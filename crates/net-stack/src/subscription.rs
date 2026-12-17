@@ -26,7 +26,8 @@ use polaris_config_engine::user_config::server_config::ServerConfig;
 
 use crate::clash_parser::{self, ClashParseResult};
 use crate::safe_redirect::{
-    safe_redirect_fetch_until, HttpClient, SafeFetchRejectReason, SafeRedirectFetchOptions,
+    safe_redirect_fetch_until, HttpClient, MinimalResponse, SafeFetchRejectReason,
+    SafeRedirectFetchOptions,
 };
 use crate::singbox_import::ImportOrigin;
 use crate::ssrf::DnsLookup;
@@ -201,11 +202,78 @@ impl SubscriptionUserInfo {
     }
 }
 
+/// 响应头里的用量。放在对象存储上的订阅只能带自定义元数据头，名字多一段前缀（`x-amz-meta-`）。
+fn header_user_info(response: &MinimalResponse) -> Option<SubscriptionUserInfo> {
+    parse_user_info(response.header("subscription-userinfo").or_else(|| {
+        response.headers.iter().find_map(|(name, value)| {
+            name.to_ascii_lowercase()
+                .ends_with("-subscription-userinfo")
+                .then_some(value.as_str())
+        })
+    }))
+}
+
+/// 正文开头的用量，响应头没给时才读：
+/// - `#subscription-userinfo: upload=..`（`//` 同）：Hiddify 一类客户端认的注释行；
+/// - `STATUS=🚀↑:1.5GB,↓:20GB,TOT:100GB💡Expires:2026-12-31`：v2board / Xboard 给 Shadowrocket 的首行。
+fn body_user_info(text: &str) -> Option<SubscriptionUserInfo> {
+    let head = |text: &str| {
+        text.trim_start_matches('\u{feff}')
+            .lines()
+            .take(10)
+            .find_map(|line| {
+                let line = line.trim();
+                if let Some(status) = line.strip_prefix("STATUS=") {
+                    return parse_status_line(status);
+                }
+                let comment = line.strip_prefix('#').or_else(|| line.strip_prefix("//"))?;
+                let (key, value) = comment.split_once(':')?;
+                key.trim()
+                    .eq_ignore_ascii_case("subscription-userinfo")
+                    .then(|| parse_user_info(Some(value)))
+                    .flatten()
+            })
+    };
+    head(text).or_else(|| head(&base64_decode(text).ok()?))
+}
+
+fn parse_status_line(status: &str) -> Option<SubscriptionUserInfo> {
+    let after = |label: &str| status.split_once(label).map(|(_, rest)| rest.trim_start());
+    let info = SubscriptionUserInfo {
+        upload: after("↑:").and_then(parse_size),
+        download: after("↓:").and_then(parse_size),
+        total: after("TOT:").and_then(parse_size),
+        expire: after("Expires:").and_then(parse_utc_date),
+    };
+    info.is_present().then_some(info)
+}
+
+/// `1.5GB` → 字节；单位按 1024 进制，与面板换算一致。
+fn parse_size(s: &str) -> Option<u64> {
+    let digits = s.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let (number, unit) = s.split_at(digits);
+    let power = "BKMGTP".find(unit.trim_start().chars().next()?.to_ascii_uppercase())?;
+    Some((number.parse::<f64>().ok()? * 1024_f64.powi(power as i32)) as u64)
+}
+
+/// `YYYY-MM-DD` → 当日 UTC 零点的 Unix 秒（界面也按 UTC 显示日期，不会差一天）。
+fn parse_utc_date(s: &str) -> Option<u64> {
+    let mut parts = s.get(..10)?.split('-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Howard Hinnant, days_from_civil.
+    let year = if month <= 2 { year - 1 } else { year };
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = 365 * year + year / 4 - year / 100 + year / 400 + day_of_year - 719_468;
+    u64::try_from(days * 86_400).ok()
+}
+
 /// 解析 `Subscription-UserInfo` 头（`upload=..; download=..; total=..; expire=..`）。
 ///
-/// 上游 `SubscriptionService.parseUserInfo` 1:1：分号分段、`key=value`、`parseInt` 容错
-/// （非数字段跳过），全缺 → `None`。`parseInt` 语义 = 取前导十进制数字（`"123abc"` → 123），
-/// 用 `u64` 承载（负数/溢出 → 跳过该字段，不整体失败）。
+/// 分号分段、`key=value`，键不分大小写；取值与 mihomo 同口径（整数，或 `1.0E+12` 这类浮点写法），
+/// 另容忍数字后带单位（`"123 bytes"` → 123）。非数字段跳过，全缺 → `None`。
 #[must_use]
 pub fn parse_user_info(header: Option<&str>) -> Option<SubscriptionUserInfo> {
     let header = header?;
@@ -215,10 +283,10 @@ pub fn parse_user_info(header: Option<&str>) -> Option<SubscriptionUserInfo> {
         let Some((key, value)) = part.split_once('=') else {
             continue;
         };
-        let Some(num) = parse_int_prefix(value.trim()) else {
+        let Some(num) = parse_amount(value.trim()) else {
             continue;
         };
-        match key.trim() {
+        match key.trim().to_ascii_lowercase().as_str() {
             "upload" => result.upload = Some(num),
             "download" => result.download = Some(num),
             "total" => result.total = Some(num),
@@ -227,6 +295,14 @@ pub fn parse_user_info(header: Option<&str>) -> Option<SubscriptionUserInfo> {
         }
     }
     result.is_present().then_some(result)
+}
+
+/// 先按整个浮点数认：PHP 面板会把大数写成 `1.0E+12`，只取前导数字会得到 1。
+fn parse_amount(s: &str) -> Option<u64> {
+    match s.parse::<f64>() {
+        Ok(v) if s.contains(['e', 'E']) && v.is_finite() && v >= 0.0 => Some(v as u64),
+        _ => parse_int_prefix(s),
+    }
 }
 
 /// JS `parseInt(s, 10)` 的窄化：取前导十进制数字（首个非数字截断），无前导数字 → `None`。
@@ -587,9 +663,11 @@ async fn fetch_core<H: HttpClient, L: DnsLookup>(
 
     // 3.5) 条件 GET 命中（304）——**仅当本次确实发了条件头**才认（fail-safe，见函数 doc）。
     //      短路：不读 body、不 parse/reconcile（零节点扰动）；仍回传验证器供刷新。
+    //      用量在响应头里，正文没变它也会变。
     if response.status == 304 && sent_conditional {
         return Ok(FetchedSubscription {
             not_modified: true,
+            user_info: header_user_info(&response),
             etag: response.header("etag").map(str::to_string),
             last_modified: response.header("last-modified").map(str::to_string),
             ..Default::default()
@@ -627,7 +705,7 @@ async fn fetch_core<H: HttpClient, L: DnsLookup>(
     }
 
     // 6) 元数据：Subscription-UserInfo（流量/到期）+ 验证器（下次条件 GET）。
-    let user_info = parse_user_info(response.header("subscription-userinfo"));
+    let header_info = header_user_info(&response);
     let etag = response.header("etag").map(str::to_string);
     let last_modified = response.header("last-modified").map(str::to_string);
 
@@ -641,8 +719,8 @@ async fn fetch_core<H: HttpClient, L: DnsLookup>(
         )
     })?;
     Ok(FetchedSubscription {
+        user_info: header_info.or_else(|| body_user_info(&text)),
         text,
-        user_info,
         etag,
         last_modified,
         not_modified: false,

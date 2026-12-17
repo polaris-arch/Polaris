@@ -413,6 +413,7 @@ fn not_modified_metadata_persists_before_one_signal_without_node_or_selection_ch
         &identity,
         &owner.token(),
         false,
+        Some(&json!({"download": 7, "total": 9})),
         Some("new"),
         Some("date"),
         || {
@@ -429,6 +430,7 @@ fn not_modified_metadata_persists_before_one_signal_without_node_or_selection_ch
     assert_eq!(signals.get(), 1);
     assert_eq!(after["subscriptions"][0]["etag"], "new");
     assert_eq!(after["subscriptions"][0]["lastModified"], "date");
+    assert_eq!(after["subscriptions"][0]["userInfo"]["download"], 7);
     assert!(after["subscriptions"][0]["lastUpdated"].is_string());
     assert_eq!(after["servers"], before["servers"]);
     assert_eq!(after["selectedServerId"], before["selectedServerId"]);
@@ -489,6 +491,7 @@ fn not_modified_metadata_failure_missing_edit_and_supersession_publish_nothing()
                 &identity,
                 &token,
                 false,
+                None,
                 Some("new"),
                 None,
                 || signals.set(signals.get() + 1)

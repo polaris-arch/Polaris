@@ -1213,6 +1213,7 @@ async fn perform_subscription_update_inner(
             &fetch_identity,
             &owner.token(),
             egress_held,
+            outcome.user_info.as_ref(),
             outcome.etag.as_deref(),
             outcome.last_modified.as_deref(),
             || super::config::emit_config_changed_signal(app),
@@ -1484,6 +1485,7 @@ fn refresh_not_modified_metadata(
     fetch_identity: &SubscriptionFetchIdentity,
     token: &crate::runtime::subscription_refresh::SubscriptionRefreshToken,
     egress_held: bool,
+    user_info: Option<&Value>,
     etag: Option<&str>,
     last_modified: Option<&str>,
     signal: impl FnOnce(),
@@ -1502,6 +1504,9 @@ fn refresh_not_modified_metadata(
             return Decision::Skip(Err(format!("订阅不存在: {subscription_id}")));
         };
         s["lastUpdated"] = json!(current_iso());
+        if let Some(value) = user_info {
+            s["userInfo"] = value.clone();
+        }
         if let Some(value) = etag {
             s["etag"] = json!(value);
         }

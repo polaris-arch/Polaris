@@ -222,6 +222,7 @@ pub(super) async fn fetch_parse_resolve<L: DnsLookup>(
         );
         return Ok(FetchOutcome {
             not_modified: true,
+            user_info: fetched.user_info.map(|info| info.to_json()),
             etag: fetched.etag,
             last_modified: fetched.last_modified,
             ..Default::default()

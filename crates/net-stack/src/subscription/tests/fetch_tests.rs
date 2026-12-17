@@ -357,40 +357,42 @@ async fn fetch_meta(
 /// userInfo 解析 + 验证器回传（打断 parse_user_info / header 读取任一 → 断言转红）。
 #[tokio::test]
 async fn meta_parses_userinfo_and_validators() {
-    let c = MockFetch::new();
-    c.set(
-        "https://sub.example.com/x",
-        MinimalResponse {
-            status: 200,
-            headers: vec![
-                (
-                    "Subscription-UserInfo".to_string(),
-                    "upload=100; download=200; total=1000; expire=1700000000".to_string(),
-                ),
-                ("ETag".to_string(), "\"abc123\"".to_string()),
-                (
-                    "Last-Modified".to_string(),
-                    "Wed, 21 Oct 2025 07:28:00 GMT".to_string(),
-                ),
-            ],
-            body: b"vless://11111111-1111-1111-1111-111111111111@a.com:443?type=tcp#n".to_vec(),
-            ..Default::default()
-        },
-    );
-    let f = fetch_meta(&c, &MockLookup::public(), "https://sub.example.com/x", None)
-        .await
-        .expect("200 应成功");
-    let ui = f.user_info.expect("应解出 userInfo");
-    assert_eq!(ui.upload, Some(100));
-    assert_eq!(ui.download, Some(200));
-    assert_eq!(ui.total, Some(1000));
-    assert_eq!(ui.expire, Some(1_700_000_000));
-    assert_eq!(f.etag.as_deref(), Some("\"abc123\""));
-    assert_eq!(
-        f.last_modified.as_deref(),
-        Some("Wed, 21 Oct 2025 07:28:00 GMT")
-    );
-    assert!(!f.not_modified);
+    for name in ["Subscription-UserInfo", "x-amz-meta-subscription-userinfo"] {
+        let c = MockFetch::new();
+        c.set(
+            "https://sub.example.com/x",
+            MinimalResponse {
+                status: 200,
+                headers: vec![
+                    (
+                        name.to_string(),
+                        "upload=100; download=200; total=1000; expire=1700000000".to_string(),
+                    ),
+                    ("ETag".to_string(), "\"abc123\"".to_string()),
+                    (
+                        "Last-Modified".to_string(),
+                        "Wed, 21 Oct 2025 07:28:00 GMT".to_string(),
+                    ),
+                ],
+                body: b"vless://11111111-1111-1111-1111-111111111111@a.com:443?type=tcp#n".to_vec(),
+                ..Default::default()
+            },
+        );
+        let f = fetch_meta(&c, &MockLookup::public(), "https://sub.example.com/x", None)
+            .await
+            .expect("200 应成功");
+        let ui = f.user_info.expect("应解出 userInfo");
+        assert_eq!(ui.upload, Some(100));
+        assert_eq!(ui.download, Some(200));
+        assert_eq!(ui.total, Some(1000));
+        assert_eq!(ui.expire, Some(1_700_000_000));
+        assert_eq!(f.etag.as_deref(), Some("\"abc123\""));
+        assert_eq!(
+            f.last_modified.as_deref(),
+            Some("Wed, 21 Oct 2025 07:28:00 GMT")
+        );
+        assert!(!f.not_modified);
+    }
 }
 
 /// 304 + 确实发了条件头 → not_modified 短路（不读 body），回传验证器。
@@ -401,7 +403,13 @@ async fn meta_304_with_conditional_shortcircuits() {
         "https://sub.example.com/x",
         MinimalResponse {
             status: 304,
-            headers: vec![("ETag".to_string(), "\"same\"".to_string())],
+            headers: vec![
+                ("ETag".to_string(), "\"same\"".to_string()),
+                (
+                    "Subscription-Userinfo".to_string(),
+                    "upload=1; download=2; total=3".to_string(),
+                ),
+            ],
             ..Default::default()
         },
     );
@@ -419,6 +427,7 @@ async fn meta_304_with_conditional_shortcircuits() {
     .expect("304 条件命中不是错误");
     assert!(f.not_modified, "发了条件头且 304 → not_modified");
     assert!(f.text.is_empty(), "304 不读 body");
+    assert_eq!(f.user_info.and_then(|info| info.download), Some(2));
     assert_eq!(f.etag.as_deref(), Some("\"same\""));
     // 条件头必须真的发出（If-None-Match）。
     let init = c.last_init();
@@ -449,6 +458,64 @@ async fn meta_304_without_conditional_is_http_error() {
     assert_eq!(e.http_status, Some(304));
 }
 
+/// 响应头没给用量时读正文开头；给了就以响应头为准。
+#[tokio::test]
+async fn quota_in_the_body_is_read_when_the_header_is_absent() {
+    const NODE: &str = "vless://11111111-1111-1111-1111-111111111111@a.com:443?type=tcp#n";
+    let status = format!("STATUS=🚀↑:1.5GB,↓:20GB,TOT:1024GB💡Expires:2026-12-31\r\n{NODE}\r\n");
+    let endless = format!("STATUS=🚀↑:0GB,↓:512MB,TOT:1TB💡Expires:N/A\r\n{NODE}\r\n");
+    let comment = format!(
+        "//profile-title: x\n#subscription-userinfo: upload=1; download=2; total=3\n{NODE}"
+    );
+    let gib = 1_u64 << 30;
+    for (body, header, expected) in [
+        (
+            super::base64_encode(&status),
+            None,
+            (
+                Some(gib * 3 / 2),
+                Some(20 * gib),
+                Some(1024 * gib),
+                Some(1_798_675_200),
+            ),
+        ),
+        (
+            endless,
+            None,
+            (Some(0), Some(gib / 2), Some(1024 * gib), None),
+        ),
+        (comment, None, (Some(1), Some(2), Some(3), None)),
+        (status, Some("total=9"), (None, None, Some(9), None)),
+    ] {
+        let c = MockFetch::new();
+        c.set(
+            "https://sub.example.com/x",
+            MinimalResponse {
+                status: 200,
+                headers: header
+                    .map(|value| ("Subscription-Userinfo".to_string(), value.to_string()))
+                    .into_iter()
+                    .collect(),
+                body: body.into_bytes(),
+                ..Default::default()
+            },
+        );
+        let f = fetch_meta(&c, &MockLookup::public(), "https://sub.example.com/x", None)
+            .await
+            .unwrap();
+        let ui = f.user_info.expect("应解出用量");
+        assert_eq!((ui.upload, ui.download, ui.total, ui.expire), expected);
+        let parsed = parse_subscription(
+            &f.text,
+            "sub",
+            "now",
+            &mut || "id".to_string(),
+            ImportOrigin::RemoteSubscription,
+        );
+        assert_eq!(parsed.servers.len(), 1, "用量行不影响节点");
+    }
+}
+
 #[test]
 fn parse_user_info_variants() {
     // 全字段。
@@ -464,6 +531,20 @@ fn parse_user_info_variants() {
     // parseInt 前缀语义（带单位）。
     let ui = parse_user_info(Some("total=107374182400 bytes")).unwrap();
     assert_eq!(ui.total, Some(107_374_182_400));
+    // 面板把大数写成浮点或科学计数、键名大写。
+    let ui = parse_user_info(Some(
+        "Upload=1.5E+10; DOWNLOAD=5684389285.4; total=1.0e12; expire=1800801383",
+    ))
+    .unwrap();
+    assert_eq!(
+        (ui.upload, ui.download, ui.total, ui.expire),
+        (
+            Some(15_000_000_000),
+            Some(5_684_389_285),
+            Some(1_000_000_000_000),
+            Some(1_800_801_383)
+        )
+    );
     // 全空 / None → None。
     assert!(parse_user_info(Some("garbage")).is_none());
     assert!(parse_user_info(None).is_none());
