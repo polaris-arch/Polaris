@@ -98,7 +98,10 @@ class BoxService(
 
     @Volatile
     var state: ServiceState = ServiceState.Stopped
-        private set
+        private set(value) {
+            field = value
+            QuickControls.onServiceState(value)
+        }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val notification = ServiceNotification(service)
@@ -176,6 +179,7 @@ class BoxService(
                 // startForegroundService already committed the 5s FGS deadline.
                 // This instance owns no attempt, so stop it before that deadline.
                 Log.i(TAG, "起核意图已失效，停止无主前台服务")
+                QuickControls.onStartFailed()
                 // Android compares startId atomically. A newer intent/owner may
                 // have arrived since the short decision locks were released.
                 service.stopSelfResult(startId)
@@ -381,6 +385,7 @@ class BoxService(
                     true
                 }
             }
+            if (current && bridgeConfig == null) QuickControls.onStartFailed()
             if (current && bridgeConfig == null && e is DualModeEndpointTombstone.Retired) {
                 runCatching { showReconnectNotice(attempt) }
                     .onFailure { Log.e(TAG, "重连提醒失败，仍需关闭拒收的旧端点", it) }

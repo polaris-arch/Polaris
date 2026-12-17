@@ -8,6 +8,7 @@ import android.system.OsConstants
 import android.util.Log
 import java.io.File
 import java.security.MessageDigest
+import org.json.JSONObject
 
 /**
  * **不经桥的起核**（系统发起：always-on VPN / 开机接收器 / 进程被回收后系统重拉）的配置来源与准入。
@@ -53,6 +54,18 @@ internal object SystemStart {
     /** 最近一次经桥成功起核的配置摘要（存在 ⇔ 允许不经桥起核）。 */
     private const val STARTED_DIGEST_FILE = "system-start.sha256"
 
+    /**
+     * 同一份摘要，但 [forget] 不删它：用户断开之后自己点磁贴或小组件，仍能用上次的配置连上。
+     * 系统发起的起核只认 [STARTED_DIGEST_FILE]，不认它。
+     */
+    private const val LAST_START_DIGEST_FILE = "last-start.sha256"
+
+    /** Rust `ConfigManager` 保存用户配置的文件名。A13 逐字对拍。 */
+    private const val RUST_USER_CONFIG_FILE = "config.json"
+
+    /** Rust `pending_changes.rs` 写给磁贴和小组件的状态。A13 逐字对拍。 */
+    private const val QUICK_CONNECT_FILE = "quick-connect.json"
+
     /** 「开机自动连接」开关（存在 ⇔ 开）。 */
     private const val BOOT_AUTO_CONNECT_FILE = "boot-auto-connect"
     private var disconnectGeneration = 0L
@@ -62,6 +75,9 @@ internal object SystemStart {
 
     private fun runtimeConfig(context: Context): File =
         File(File(context.dataDir, RUST_CONFIG_SUBDIR), RUST_RUNTIME_CONFIG_FILE)
+
+    private fun quickConnectFile(context: Context): File =
+        File(File(context.dataDir, RUST_CONFIG_SUBDIR), QUICK_CONNECT_FILE)
 
     private fun managedMarker(context: Context): File =
         File(File(context.dataDir, RUST_CONFIG_SUBDIR), MANAGED_MARKER_FILE)
@@ -83,6 +99,8 @@ internal object SystemStart {
 
     private fun digestFile(context: Context): File = File(context.noBackupFilesDir, STARTED_DIGEST_FILE)
 
+    private fun lastStartDigestFile(context: Context): File = File(context.noBackupFilesDir, LAST_START_DIGEST_FILE)
+
     private fun bootFlagFile(context: Context): File = File(context.noBackupFilesDir, BOOT_AUTO_CONNECT_FILE)
 
     internal fun sha256(bytes: ByteArray): String =
@@ -98,10 +116,13 @@ internal object SystemStart {
             "runtime persistence digest mismatch"
         }
         val admission = digestFile(context)
+        val lastStart = lastStartDigestFile(context)
         // Two files cannot be renamed atomically together. Missing/mismatched digest
         // denies restart throughout the update, including a crash between renames.
         fun invalidate() {
-            check(!admission.exists() || admission.delete()) { "cannot revoke runtime restart admission" }
+            for (digest in listOf(admission, lastStart)) {
+                check(!digest.exists() || digest.delete()) { "cannot revoke runtime restart admission" }
+            }
             syncDirectory(context.noBackupFilesDir)
         }
         invalidate()
@@ -113,6 +134,7 @@ internal object SystemStart {
             writeDurably(runtime, config)
             check(disconnectGeneration == expectedGeneration && allowed()) { "runtime persistence owner expired" }
             requireLegacyAllowed(context)
+            writeDurably(lastStart, expectedDigest)
             writeDurably(admission, expectedDigest)
             requireLegacyAllowed(context)
             check(disconnectGeneration == expectedGeneration && allowed()) { "runtime persistence owner expired" }
@@ -187,6 +209,42 @@ internal object SystemStart {
         requireLegacyAllowed(context)
         return String(bytes, Charsets.UTF_8)
     }
+
+    /** 磁贴和小组件要显示的节点，以及 App 最近一次确认已生效的配置摘要；还没有就是空对象。 */
+    fun quickConnect(context: Context): JSONObject =
+        runCatching { JSONObject(quickConnectFile(context).readText()) }.getOrDefault(JSONObject())
+
+    /** 用户点「连接」时能否沿用上次的配置。能就返回它的摘要，不能就抛出原因，由 App 去连。 */
+    @Synchronized
+    fun requireUserStart(context: Context): String {
+        requireLegacyAllowed(context)
+        return requireUserStart(
+            lastStartDigestFile(context),
+            runtimeConfig(context),
+            File(File(context.dataDir, RUST_CONFIG_SUBDIR), RUST_USER_CONFIG_FILE),
+            quickConnect(context).optString("configDigest"),
+            MainDualModeEndpointTombstone,
+        )
+    }
+
+    internal fun requireUserStart(
+        lastStart: File, runtime: File, saved: File, appliedDigest: String, endpoints: DualModeEndpointTombstone,
+    ): String {
+        check(lastStart.isFile) { "android: 还没有成功连接过" }
+        val digest = lastStart.readText()
+        val config = runtime.readBytes()
+        check(sha256(config) == digest) { "android: 上次的内核配置不完整" }
+        check(sha256(saved.readBytes()) == appliedDigest) { "android: 上次连接之后配置变过" }
+        endpoints.requireFreshBridgeEndpoint(String(config, Charsets.UTF_8))
+        return digest
+    }
+
+    /**
+     * 用户主动连接：恢复 [forget] 撤掉的准入，随后起的服务照常走 [load]。
+     * 只能由用户的点击走到这里，系统发起的起核不许调用，否则断开之后会被自动连回去（A13 守着）。
+     */
+    @Synchronized
+    fun admitUserStart(context: Context) = writeDurably(digestFile(context), requireUserStart(context))
 
     fun setBootAutoConnect(context: Context, enabled: Boolean) {
         val flag = bootFlagFile(context)

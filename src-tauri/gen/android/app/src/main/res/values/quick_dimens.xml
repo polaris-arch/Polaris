@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ui/src/styles/tokens.css 的 r-lg -->
+    <dimen name="quick_radius">14dp</dimen>
+    <!-- ui/src/styles/tokens.css 的 sp-3 -->
+    <dimen name="quick_padding">12dp</dimen>
+</resources>

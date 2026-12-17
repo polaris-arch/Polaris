@@ -2819,6 +2819,13 @@ pub(crate) fn broadcast_saved_edit(
 /// 会再次调用普通 `switch_mode`，把 D 中其它已保存未 Apply 的字段夹带重启入核。
 pub(crate) fn emit_config_changed_signal(app: &AppHandle) {
     let _ = app.emit(EVENT_CONFIG_CHANGED, json!({}));
+    // 磁贴和小组件每次保存后都要重新判断能否沿用上次的配置，而停核时的保存不走差集推送。
+    // 放进任务里：调用方可能正持有发布锁。
+    #[cfg(target_os = "android")]
+    if let Some(state) = app.try_state::<AppRuntime>() {
+        let proxy = state.proxy.clone();
+        tauri::async_runtime::spawn(async move { proxy.push_pending_changes() });
+    }
 }
 
 /// 配置落盘后立即生效的 App/窗口投影，调用方在共享的运行时串行门内使用最新配置。

@@ -1628,6 +1628,28 @@ pub(crate) async fn system_start_phase() -> Option<super::AndroidSystemVpnPhase>
     }
 }
 
+/// 让磁贴和桌面小组件按最新的已保存配置重画。不等结果：它们下次重画时会自己再读一遍。
+#[cfg(target_os = "android")]
+pub(super) fn refresh_quick_controls() {
+    let Ok(plugin) = plugin_handle() else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        if call_with_budget::<(), _>(
+            plugin,
+            "refreshQuickControls",
+            (),
+            LOCAL_STATE_TIMEOUT,
+            None,
+        )
+        .await
+        .is_err()
+        {
+            log::warn!("通知快捷磁贴和小组件重画失败");
+        }
+    });
+}
+
 /// 写「开机自动连接」开关（`auto_start_set` 的 Android 腿）。真值住 Kotlin：开机那一刻只有
 /// `BootReceiver` 在跑，Rust 不在 —— 与桌面「写 OS launch agent」同构。
 #[cfg(target_os = "android")]

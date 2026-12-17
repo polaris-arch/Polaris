@@ -34,6 +34,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.tauri.plugin.Invoke
 import com.polaris2.app.vpn.AssociatedWifi
+import com.polaris2.app.vpn.QuickControls
 import com.polaris2.app.vpn.hasPreciseWifiPermission
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
@@ -146,6 +147,19 @@ private const val SECURE_SCREEN_ON = "on"
 private const val SECURE_SCREEN_OFF = "off"
 
 /** logcat 标签。跳转失败只落日志 —— 用户可见的那一半由 web 侧的回执渲染。 */
+/**
+ * web 层来问「这次打开是不是为了连接」的 JS 对象名（同样经 `addWebMessageListener` 注入）。
+ * 磁贴和小组件不能自己连上时会打开 App，由首页那颗连接按钮的同一条路去连。
+ * 三个字面量与 `ui/src/mobile/quick-connect.ts` 逐字相同。
+ */
+private const val QUICK_CONNECT_BRIDGE = "polarisQuickConnect"
+
+/** 回执：是，去连。只回一次。 */
+private const val QUICK_CONNECT_START = "connect"
+
+/** App 已经开着时用它叫 web 层再来问一次。 */
+private const val QUICK_CONNECT_EVENT = "polaris-quick-connect"
+
 private const val TAG = "PolarisMainActivity"
 
 /**
@@ -361,6 +375,8 @@ class MainActivity : TauriActivity() {
     webViewTarget?.takeIf { it === view }?.let { publishFoldViewport(it) }
   }
 
+  private var quickConnectRequested = false
+
   fun notifyLibboxReady() {
     runOnUiThread {
       webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('polaris-libbox-ready'))", null)
@@ -385,6 +401,8 @@ class MainActivity : TauriActivity() {
     // 在文档起始脚本跑到时接管。理由见类头注「冷启动那一格由谁负责」。
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // 重建时系统会把同一个 Intent 再交一次，那不是用户又点了一下。
+    quickConnectRequested = savedInstanceState == null && QuickControls.isConnectRequest(intent)
     addOnMultiWindowModeChangedListener {
       applyScreenOrientation(resources.configuration, it.isInMultiWindowMode)
       webViewTarget?.let { publishFoldViewport(it) }
@@ -424,6 +442,11 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onNewIntent(intent: Intent) {
+    if (QuickControls.isConnectRequest(intent)) {
+      quickConnectRequested = true
+      webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('$QUICK_CONNECT_EVENT'))", null)
+      return
+    }
     val category = intent.categories?.singleOrNull()
     // A launcher re-entry already brings this singleTask activity forward. Sending it
     // to Tauri can reach notification 2.8.1 before the plugin initializes its manager.
@@ -514,6 +537,7 @@ class MainActivity : TauriActivity() {
     installVpnSettingsBridge(webView)
     // 隐私锁开着时禁掉系统快照/截图（W-16）。同上，web → 原生方向。
     installSecureScreenBridge(webView)
+    installQuickConnectBridge(webView)
     ViewCompat.setOnApplyWindowInsetsListener(host) { view, insets ->
       // systemBars（状态栏 + 导航栏/手势条）∪ displayCutout：取并集而不是二选一 ——
       // 横屏时刘海在侧边而系统栏不在，竖屏时反过来，两者都得让开。
@@ -676,6 +700,16 @@ class MainActivity : TauriActivity() {
         SECURE_SCREEN_ON -> window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         SECURE_SCREEN_OFF -> window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else -> Log.w(TAG, "未知的 FLAG_SECURE 载荷，窗口标志不动：$payload")
+      }
+    }
+  }
+
+  private fun installQuickConnectBridge(webView: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(webView, QUICK_CONNECT_BRIDGE, setOf("*")) { _, _, _, _, replyProxy ->
+      if (quickConnectRequested) {
+        quickConnectRequested = false
+        replyProxy.postMessage(QUICK_CONNECT_START)
       }
     }
   }

@@ -25,7 +25,7 @@
  * | A5 | FLOOR：命令数 ≥ 10、Kotlin 语料非空 | 正则塌了 ⇒ 空集合恒绿 |
  * | A10 | **回包**字段面：Kotlin 就地 `put("k")` 的键集 ⇄ Rust 回包类型的 serde 字段（多发/少必填都红）+ FLOOR ≥ 2 | 无载荷命令此前只被「名字」这一条守着 —— Kotlin 把回包键改个名、Rust 照旧读旧名，两侧都编得过，真机上「状态永远读不到」 |
  * | A12 | **回包元素**字段面：Kotlin 的 JSObject 工厂（函数名 ⇄ 同名 Rust 结构体，不维护映射表）的 `put(` 键集 ⇄ 该结构体 serde 字段（多发/少必填都红）+ FLOOR ≥ 1 | A10 只看回包顶层。回包里装数组时，元素的键在别处造 —— 改名两侧都编得过、A1/A3/A10 全绿，真机上「那一列整列是空的」 |
- * | A13 | **不经桥的起核**有配置来源：`startKernel` 交给内核的是「桥配置 ?: SystemStart.load(…)」；读的路径两段与 Rust 落盘逐字对拍；准入摘要住 noBackupFilesDir；三个用户断开入口都撤准入；开机接收器先判准入再起服务 | 系统（always-on / 开机 / 重拉）起服务时配置为 null ⇒ 自停；A1–A12 全绿 |
+ * | A13 | **不经桥的起核**有配置来源：`startKernel` 交给内核的是「桥配置 ?: SystemStart.load(…)」；读的路径两段与 Rust 落盘逐字对拍；准入摘要住 noBackupFilesDir；三个用户断开入口都撤准入，只有磁贴和小组件的点击能恢复它；开机接收器先判准入再起服务 | 系统（always-on / 开机 / 重拉）起服务时配置为 null ⇒ 自停；A1–A12 全绿 |
  * | A14 | **系统自动备份**默认关、用户可开：manifest 挂 backupAgent + fullBackupOnly + allowBackup="true"；`onFullBackup` 在开关为关/缺失时不调 super（super 恰好一处且排在闸门后）；开关住 noBackupFilesDir；缺省 = 关；插件读写的是 agent 那一份 | 不写 allowBackup ⇒ 凭据默认随 Google 云备份上传、随换机迁移带走；A1–A13 全绿 |
  * | A11 | **插件身份**三向对拍：Rust 注册 ⇄ Kotlin `@TauriPlugin` 类的 package/类名 ⇄ 该文件路径；起停核与备份选择器的 `@Command` 各归自己的插件 | 改一侧不改另一侧 ⇒ 编译器与 CI 全绿（A1–A10 一条都不红、APK 打得出、verify-apk 六条判据全绿），**只在真机 setup 反射那一刻炸** |
  *
@@ -1094,6 +1094,8 @@ for (const c of FRAME_CONTRACTS) {
 //  A13d 用户意图：`SystemStart.forget(` 必须出现在三个「用户要断开」的入口（插件 `stop` 命令且排在
 //       幂等早退 `beginStop` 之前、BoxService 的停机广播接收器、`onRevoke`）；`SystemStart.persistRuntime(`
 //       必须出现在 `startKernel` 里。
+//  A13g 快捷磁贴与小组件：用户断开后仍能由用户自己的点击连上。它认的是另一份摘要，恢复准入的
+//       入口只在点击里；`load`（系统发起的起核）只认 `forget` 会删的那份。
 //  A13e 开机接收器：manifest 注册 `.vpn.BootReceiver` 收 BOOT_COMPLETED；`onReceive` 里
 //       开关 / VPN 授权 / 准入三道判定都排在 `startForegroundService(` 之前。
 //
@@ -1308,6 +1310,50 @@ function a13SelfCheck(bridge) {
   }
   if (!(startKernel ?? '').includes('SystemStart.persistRuntime(')) {
     fail('A13d BoxService.startKernel 里没有 SystemStart.persistRuntime( —— 经桥起核成功后从不记下，系统起核恒被拒');
+  }
+
+  // A13g：用户断开后还留着一份摘要，只给用户自己的点击用；系统发起的起核一步都不能沾上它。
+  if (!/File\(\s*context\.noBackupFilesDir\s*,\s*LAST_START_DIGEST_FILE\s*\)/.test(sys.code)) {
+    fail('A13g 上次成功起核的摘要不在 noBackupFilesDir');
+  }
+  if (!/[^\w.]digestFile\(context\)\.readText\(/.test(kotlinFnBody(sys.code, 'load') ?? '')) {
+    fail('A13g SystemStart.load 读的不是 forget 会删的那份摘要 —— 用户断开后系统仍会把隧道连回去');
+  }
+  if (!/[^\w.]digestFile\(context\)\.delete\(/.test(kotlinFnBody(sys.code, 'forget') ?? '')) {
+    fail('A13g SystemStart.forget 没有删系统自启的准入摘要');
+  }
+  const callers = (pattern) => collect(KOTLIN_SRC, '.kt')
+    .filter((file) => pattern.test(blankStrings(stripComments(readFileSync(file, 'utf8')))))
+    .map((file) => file.slice(VPN_DIR.length + 1)).sort().join(', ');
+  // 准入只在点击里恢复：磁贴的 onClick，和小组件按钮打开的 QuickConnectActivity。
+  for (const [what, pattern, want] of [
+    ['恢复准入', /SystemStart\s*\.\s*admitUserStart\b/, 'QuickControls.kt'],
+    ['发起快捷连接', /QuickControls\s*\.\s*(?:connect|toggle)\b/, 'QuickTile.kt, QuickWidget.kt'],
+  ]) {
+    const got = callers(pattern);
+    if (got !== want) fail(`A13g ${what}的调用方是 [${got}]，应恰好是 [${want}] —— 只有用户的点击可以这么做`);
+  }
+  const widget = readKt('QuickWidget.kt').code;
+  if (widget.search(/QuickControls\s*\.\s*connect\b/) < widget.indexOf('class QuickConnectActivity')) {
+    fail('A13g 小组件在 QuickConnectActivity 之外发起了连接 —— 系统的更新广播会替用户连上');
+  }
+  if (!(kotlinFnBody(readKt('QuickTile.kt').code, 'onClick') ?? '').includes('QuickControls.toggle(')) {
+    fail('A13g 磁贴的连接不在 onClick 里');
+  }
+  const quickRust = readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'proxy', 'pending_changes.rs'), 'utf8');
+  const configRust = readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'config.rs'), 'utf8');
+  for (const [name, rust] of [
+    ['QUICK_CONNECT_FILE', /const QUICK_CONNECT_FILE: &str = "([^"]+)"/.exec(quickRust)?.[1]],
+    ['RUST_USER_CONFIG_FILE', /let path = dir\.join\("([^"]+)"\)/.exec(configRust)?.[1]],
+  ]) {
+    if (!rust || ktConst(name) !== rust) fail(`A13g ${name}：Kotlin 读 "${ktConst(name)}"，Rust 写 "${rust}"`);
+  }
+  const quickFields = /struct QuickConnect \{([\s\S]*?)\n\}/.exec(quickRust)?.[1] ?? '';
+  const quickReads = [...(readKt('QuickControls.kt').noComments + sys.noComments)
+    .matchAll(/\.opt(?:String|Boolean)\("(\w+)"\)/g)].map((m) => m[1]).sort().join(',');
+  const quickWrites = [...quickFields.matchAll(/^\s*pub\(super\) (\w+):/gm)].map((m) => camel(m[1])).sort().join(',');
+  if (quickReads !== quickWrites || quickWrites === '') {
+    fail(`A13g 快捷连接状态的键：Kotlin 读 [${quickReads}]，Rust 写 [${quickWrites}]`);
   }
 
   // A13f: managed marker exists from Preparing; an old digest cannot bypass it.

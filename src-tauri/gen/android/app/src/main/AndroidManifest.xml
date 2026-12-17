@@ -100,6 +100,56 @@
             </intent-filter>
         </receiver>
 
+        <!-- 快捷设置磁贴。必须导出，系统界面才能绑定；BIND_QUICK_SETTINGS_TILE 只有系统持有。 -->
+        <service
+            android:name=".vpn.QuickTile"
+            android:exported="true"
+            android:icon="@drawable/quick_power"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- 桌面小组件。更新广播由 system uid 投递、按钮的广播由本应用自己的 PendingIntent 投递，都不需要导出。 -->
+        <receiver
+            android:name=".vpn.QuickWidgetSmall"
+            android:exported="false"
+            android:label="@string/quick_widget_small">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_widget_small" />
+        </receiver>
+        <receiver
+            android:name=".vpn.QuickWidgetMedium"
+            android:exported="false"
+            android:label="@string/quick_widget_medium">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_widget_medium" />
+        </receiver>
+        <!-- 小组件「连接」按钮的落点，没有界面；独立任务栈，不把已开着的 App 带到前台。 -->
+        <activity
+            android:name=".vpn.QuickConnectActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+        <service
+            android:name=".vpn.QuickReconcileJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

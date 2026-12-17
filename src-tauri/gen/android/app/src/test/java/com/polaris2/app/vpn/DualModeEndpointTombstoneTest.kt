@@ -65,4 +65,37 @@ class DualModeEndpointTombstoneTest {
             process.claimBirth(dual(18001, "unexpected"))
         }
     }
+
+    /** The tile and widgets may reuse the last core only while nothing it was built from has changed. */
+    @Test fun userStartRequiresTheLastCoreConfigAndTheSavedConfigItApplied() {
+        val directory = java.nio.file.Files.createTempDirectory("user-start").toFile()
+        try {
+            val lastStart = java.io.File(directory, "last-start.sha256")
+            val runtime = java.io.File(directory, "runtime.json").apply { writeText(dual(18001)) }
+            val saved = java.io.File(directory, "config.json").apply { writeText("node-a") }
+            val started = SystemStart.sha256(dual(18001).toByteArray())
+            val applied = SystemStart.sha256("node-a".toByteArray())
+            val process = DualModeEndpointTombstone()
+            fun start(appliedDigest: String = applied) =
+                SystemStart.requireUserStart(lastStart, runtime, saved, appliedDigest, process)
+
+            rejects<IllegalStateException> { start() }
+            lastStart.writeText(started)
+            assertEquals(started, start())
+            rejects<IllegalStateException> { start("") }
+            saved.writeText("node-b")
+            rejects<IllegalStateException> { start() }
+            saved.writeText("node-a")
+            runtime.writeText(ordinary)
+            rejects<IllegalStateException> { start() }
+            runtime.writeText(dual(18001))
+            process.claimBirth(dual(18001))
+            rejects<DualModeEndpointTombstone.Retired> { start() }
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun widgetBytesMatchTheAppFormat() {
+        assertEquals(listOf("812 B", "1.50 KB", "12.3 MB", "512 GB"),
+            listOf(812L, 1536L, 12_900_000L, 549_755_813_888L).map(::quickBytes))
+    }
 }

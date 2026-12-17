@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 不设定时更新：状态变化由 QuickControls 推，连接时长由系统控件自己走。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:initialLayout="@layout/quick_widget_small"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:previewLayout="@layout/quick_widget_small"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:widgetCategory="home_screen"
+    tools:targetApi="31" />

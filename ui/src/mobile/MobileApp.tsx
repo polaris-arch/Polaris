@@ -73,6 +73,7 @@ import { dismissTop } from './back-stack';
 import { MobileLockOverlay } from './MobileLockOverlay';
 import { useMobileConfigSync } from './config-sync';
 import { installMobileNavigator } from './navigate';
+import { listenForQuickConnect, useQuickConnect } from './quick-connect';
 import { MobilePendingBar } from './MobilePendingBar';
 import { MobileReconnectNotice } from './MobileReconnectNotice';
 import { MobileToaster } from './MobileToaster';
@@ -227,6 +228,11 @@ export function MobileApp(): ReactElement {
      Polaris 没有 per-sub 间隔字段，那一项要落到设置→更新那唯一一处真开关上。
      装在这里的理由与返回键那条腿相同：本组件是这棵树上唯一既是组件、又在五个屏之上的位置。 */
   useEffect(() => installMobileNavigator(setActive), []);
+
+  useEffect(() => listenForQuickConnect(() => {
+    setActive(DEFAULT_DESTINATION);
+    useQuickConnect.setState({ requested: true });
+  }), []);
 
   const onSelect = (destination: DestinationId) => {
     // Ordinary navigation must not inherit a one-off Home rule drill-down.

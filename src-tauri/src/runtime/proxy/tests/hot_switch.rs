@@ -4690,6 +4690,52 @@ fn pending_changes_push_is_wired_on_both_sides_of_the_diff() {
     );
 }
 
+/// 磁贴和小组件只有在「盘上的配置就是正在跑的那份」时才能不开 App 直接连。
+#[test]
+fn quick_connect_reuses_only_a_config_the_core_confirmed() {
+    let (rt, _dir) = test_runtime();
+    let reusable = |rt: &ProxyRuntime| {
+        let saved = std::fs::read(rt.config.path()).unwrap();
+        let quick = rt.quick_connect(&saved, &rt.pending_changes())?;
+        let digest = polaris_updater::sha256_hex(&saved);
+        assert!(quick.config_digest.as_ref().is_none_or(|it| *it == digest));
+        Some((quick.node, quick.config_digest.is_some()))
+    };
+    rt.config
+        .save_full(&two_node_config(7891, "node-a"))
+        .unwrap();
+    let applied = rt.config.load_full().unwrap();
+    assert_eq!(reusable(&rt), None, "没有起过核就没有可说的");
+
+    mark_running_with_snapshot(&rt, &applied);
+    *rt.startup_snapshot.write().unwrap() = Some(applied.clone());
+    let node = Some("Node A".to_string());
+    assert_eq!(
+        reusable(&rt),
+        Some((node.clone(), false)),
+        "selector 还没读回，核里可能是缓存的旧选择"
+    );
+    rt.selector_reconcile.mark_calibrated(rt.gate.generation());
+    assert_eq!(reusable(&rt), Some((node.clone(), true)));
+
+    for edit in [
+        two_node_config(7891, "node-b"),
+        two_node_config(7892, "node-a"),
+        two_node_config_ports(7891, "node-a", 18009, 18002),
+    ] {
+        rt.config.save_full(&edit).unwrap();
+        assert_eq!(
+            reusable(&rt),
+            Some((node.clone(), false)),
+            "没应用的改动不能被当成可直接连的配置，显示的仍是正在用的节点"
+        );
+    }
+    rt.config.save_full(&applied).unwrap();
+    assert_eq!(reusable(&rt), Some((node, true)));
+    let quick = rt.quick_connect(b"", &rt.pending_changes()).unwrap();
+    assert_eq!((quick.auto, quick.proxy_mode.as_str()), (false, "global"));
+}
+
 /// 预告（`classify_staged`）与实际（`switch_mode`）**同源**：同一份候选配置，两者结论必须一致。
 ///
 /// 变异对照：让 `classify_staged` 自己再判一次（哪怕只重写「逐字节全等」那一条）→ 本条转红。

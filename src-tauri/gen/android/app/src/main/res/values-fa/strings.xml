@@ -8,4 +8,16 @@
     <string name="notification_reconnect_channel">اعلان‌های اتصال Polaris</string>
     <string name="notification_reconnect_title">اتصال دوباره لازم است</string>
     <string name="notification_reconnect_body">به Polaris برگردید. اگر برنامه همچنان اتصال را فعال نشان می‌دهد، اتصال را قطع کنید و دوباره وصل شوید.</string>
+    <string name="quick_connected">متصل</string>
+    <string name="quick_connecting">در حال اتصال</string>
+    <string name="quick_disconnecting">در حال قطع اتصال</string>
+    <string name="quick_disconnected">قطع‌شده</string>
+    <string name="quick_needs_app">برای اتصال Polaris را باز کنید</string>
+    <string name="quick_connect">اتصال</string>
+    <string name="quick_auto_node">خودکار</string>
+    <string name="quick_routing_global">سراسری</string>
+    <string name="quick_routing_direct">مستقیم</string>
+    <string name="quick_session">نشست ↓%1$s ↑%2$s</string>
+    <string name="quick_widget_small">اتصال</string>
+    <string name="quick_widget_medium">جزئیات اتصال</string>
 </resources>

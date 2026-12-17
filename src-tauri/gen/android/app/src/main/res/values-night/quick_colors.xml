@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 磁贴和桌面小组件的颜色，取自 ui/src/styles/tokens.css 的深色值：quick_x_y 对应 `x-y` 变量。
+     桌面小组件由桌面进程绘制，读不到 CSS，只能在这里另存一份；
+     两份的一致由 ui/src/styles/mobile-token-parity.test.ts 核对。 -->
+<resources>
+    <color name="quick_surface">#131A22</color>
+    <color name="quick_hair">#454F5A</color>
+    <color name="quick_fg">#EEF1F5</color>
+    <color name="quick_fg_dim">#C4CBD4</color>
+    <color name="quick_fg_faint">#B0B7C0</color>
+    <color name="quick_flow">#7EBBFF</color>
+    <color name="quick_flow_weak">#172C42</color>
+    <color name="quick_aurora">#64B9A3</color>
+    <color name="quick_warn">#F0BD76</color>
+    <color name="quick_err">#FDB0B0</color>
+    <color name="quick_err_weak">#3C1F1F</color>
+</resources>

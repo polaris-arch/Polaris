@@ -50,13 +50,14 @@
  * 取材面显式排除 `.test.`。
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, relative, resolve } from 'node:path';
 import type { ReactElement } from 'react';
 import { maskRustComments } from '@/contracts/rust-source.test-support';
+import { listenForQuickConnect, QUICK_CONNECT_BRIDGE, QUICK_CONNECT_EVENT, QUICK_CONNECT_START } from './quick-connect';
 
 import {
   clearDismissables,
@@ -868,6 +869,39 @@ describe('③ 返回键的三档：关一层 / 回落点 / 交还系统', () => 
       name?.[1],
       '两侧桥名漂了 —— `postMessage` 会打在 undefined 上，根页按返回静默无反应、运行期零报错',
     ).toBe(BACK_NAV_BRIDGE);
+  });
+
+  it('快捷连接：进页面先问一次，原生叫到再问，只有收到「去连」才请求；三个字面量与 Kotlin 相同', () => {
+    for (const [name, value] of Object.entries({ QUICK_CONNECT_BRIDGE, QUICK_CONNECT_START, QUICK_CONNECT_EVENT })) {
+      expect(new RegExp(`private const val ${name}\\s*=\\s*"([^"]+)"`).exec(KT)?.[1], name).toBe(value);
+    }
+    const g = globalThis as unknown as Record<string, unknown>;
+    const bridge = {
+      asked: 0,
+      postMessage() { this.asked += 1; },
+      onmessage: null as ((event: { data?: unknown }) => void) | null,
+    };
+    let requests = 0;
+    const listeners = new Map<string, () => void>();
+    vi.stubGlobal('addEventListener', (type: string, listener: () => void) => listeners.set(type, listener));
+    vi.stubGlobal('removeEventListener', (type: string) => listeners.delete(type));
+    g[QUICK_CONNECT_BRIDGE] = bridge;
+    try {
+      const stop = listenForQuickConnect(() => { requests += 1; });
+      expect(bridge.asked).toBe(1);
+      listeners.get(QUICK_CONNECT_EVENT)?.();
+      expect(bridge.asked).toBe(2);
+      bridge.onmessage?.({ data: 'other' });
+      expect(requests).toBe(0);
+      bridge.onmessage?.({ data: QUICK_CONNECT_START });
+      expect(requests).toBe(1);
+      stop();
+      expect(listeners.size).toBe(0);
+    } finally {
+      delete g[QUICK_CONNECT_BRIDGE];
+      vi.unstubAllGlobals();
+    }
+    expect(() => listenForQuickConnect(() => undefined)()).not.toThrow();
   });
 
   it('🔴 生产接线：监听注册了，且喂给处理器的三样东西按**整次调用**对得上', () => {

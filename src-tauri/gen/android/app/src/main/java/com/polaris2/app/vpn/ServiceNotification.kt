@@ -316,11 +316,14 @@ class ServiceNotification(private val service: Service) {
         }
 
         override fun writeStatus(message: StatusMessage) {
+            val download = message.downlinkTotal
+            val upload = message.uplinkTotal
             val line = "↑ ${Libbox.formatBytes(message.uplink)}/s  ↓ ${Libbox.formatBytes(message.downlink)}/s"
             handler.post {
                 epoch.runIfCurrent(token) {
                     if (state == ServiceState.Started) {
                         trafficLine = line
+                        QuickControls.onTraffic(download, upload)
                         PolarisApplication.notification.notify(NOTIFICATION_ID, build())
                     }
                 }

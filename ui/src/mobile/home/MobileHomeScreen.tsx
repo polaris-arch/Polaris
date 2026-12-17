@@ -5,6 +5,7 @@ import { ruleRemovalTargets } from '@/domain/rule-removal';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
 import { measurementStartPermission } from '../MeasurementStartNotice';
+import { useQuickConnect } from '../quick-connect';
 import { configuredExitId, iosMeasurementSession, isObservedIosVpn, matchesIosMeasurementEpoch, matchesObservedSession } from '@/domain/actual-exit';
 import { unlockCooldownRemaining, useUnlockCooldown } from '@/hooks/use-unlock-cooldown';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
@@ -641,6 +642,13 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     }
     toggleConnection();
   };
+
+  const quickConnect = useQuickConnect((s) => s.requested);
+  useEffect(() => {
+    if (!quickConnect || privacyMode || !proxyStatus || !savedConfig) return;
+    useQuickConnect.setState({ requested: false });
+    if (!proxyRunning && !systemVpn) onToggleConnect();
+  });
 
   const onRemoveIosVpnProfile = () => {
     const instanceId = openMobileForm({

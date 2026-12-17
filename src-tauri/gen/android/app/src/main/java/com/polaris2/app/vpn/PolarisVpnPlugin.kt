@@ -970,6 +970,13 @@ class PolarisVpnPlugin(private val activity: Activity) : Plugin(activity) {
         }, "polaris-boot-flag").start()
     }
 
+    /** Rust 保存的配置或它确认已生效的状态变了：磁贴和小组件按新内容重画。 */
+    @Command
+    fun refreshQuickControls(invoke: Invoke) {
+        QuickControls.refresh()
+        invoke.resolve()
+    }
+
     @Command
     fun screenOrientation(invoke: Invoke) {
         val window = activity as? MainActivity

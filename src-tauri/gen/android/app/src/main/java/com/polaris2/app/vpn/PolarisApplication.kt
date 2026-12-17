@@ -50,6 +50,8 @@ class PolarisApplication : Application() {
         // 放后台线程：setup 会触发 System.loadLibrary("box")，把一个 80 MB 级的 .so 映射进来。
         // 放主线程会把冷启动拖长且没有收益 —— 真正等它的是 VpnService，那条路径自己会 ensureSetup()。
         Thread({ ensureSetup() }, "polaris-libbox-setup").start()
+        // 上一个进程若是被杀的，桌面小组件还停在它最后画的样子。
+        QuickControls.refresh()
     }
 
     companion object {

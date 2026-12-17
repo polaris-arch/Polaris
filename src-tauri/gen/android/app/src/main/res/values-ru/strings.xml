@@ -8,4 +8,16 @@
     <string name="notification_reconnect_channel">Уведомления о подключении Polaris</string>
     <string name="notification_reconnect_title">Требуется повторное подключение</string>
     <string name="notification_reconnect_body">Вернитесь в Polaris. Если приложение всё ещё показывает активное подключение, отключитесь и подключитесь снова.</string>
+    <string name="quick_connected">Подключено</string>
+    <string name="quick_connecting">Подключение</string>
+    <string name="quick_disconnecting">Отключение</string>
+    <string name="quick_disconnected">Отключено</string>
+    <string name="quick_needs_app">Откройте Polaris для подключения</string>
+    <string name="quick_connect">Подключить</string>
+    <string name="quick_auto_node">Авто</string>
+    <string name="quick_routing_global">Глобальный</string>
+    <string name="quick_routing_direct">Прямой</string>
+    <string name="quick_session">Сеанс ↓%1$s ↑%2$s</string>
+    <string name="quick_widget_small">Подключение</string>
+    <string name="quick_widget_medium">Сведения о подключении</string>
 </resources>
