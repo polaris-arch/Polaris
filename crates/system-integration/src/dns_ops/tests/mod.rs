@@ -1577,6 +1577,158 @@ fn live_dns_deferred_same_name_services_keep_separate_baselines() {
 }
 
 #[test]
+fn live_reconcile_transfers_unavailable_same_name_service_by_id() {
+    const NAME: &str = "Wi-Fi";
+    const FIRST: &str = "location-a";
+    const SECOND: &str = "location-b";
+    let first_dns = vec!["192.168.1.2".to_owned()];
+    let second_dns = vec!["192.168.2.2".to_owned()];
+    let ids = |id: &str| BTreeMap::from([(NAME.to_owned(), id.to_owned())]);
+    let mut c = SystemDnsController::new(
+        MockDnsOps {
+            targets: vec![NAME.into()],
+            dns_state: RefCell::new(BTreeMap::from([(NAME.into(), first_dns.clone())])),
+            listed_service_ids: Some(ids(FIRST)),
+            changed_services: [FIRST, SECOND]
+                .into_iter()
+                .map(|id| (id.into(), Some(NAME.into())))
+                .collect(),
+            unmanageable_services: vec![SECOND.into()],
+            ..Default::default()
+        },
+        DnsMarker::new(
+            FailingMarkerFs {
+                inner: MemFs::new(),
+                writes_before_failure: None.into(),
+                remove_fails: false.into(),
+            },
+            "/dns-marker.json",
+        ),
+    );
+    let first = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&first, "owner").outcome,
+        TakeoverOutcome::Applied
+    );
+    let old_marker = c.marker.fs.read_marker(c.marker.path()).unwrap();
+
+    c.ops.listed_service_ids = Some(ids(SECOND));
+    c.ops.unmanageable_services.clear();
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), second_dns.clone());
+    c.ops.apply_calls.borrow_mut().clear();
+    assert_eq!(
+        c.reconcile_dns_checked().unwrap().outcome,
+        TakeoverOutcome::RecoveryPending
+    );
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    assert_eq!(
+        c.marker.fs.read_marker(c.marker.path()).unwrap(),
+        old_marker
+    );
+
+    c.ops.unmanageable_services.push(FIRST.into());
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), first.target[NAME].clone());
+    assert_eq!(
+        c.reconcile_dns_checked().unwrap().outcome,
+        TakeoverOutcome::RecoveryPending
+    );
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    assert_eq!(
+        c.marker.fs.read_marker(c.marker.path()).unwrap(),
+        old_marker
+    );
+
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), second_dns.clone());
+    c.marker.fs.writes_before_failure.set(Some(0));
+    assert_eq!(
+        c.reconcile_dns_checked().unwrap().outcome,
+        TakeoverOutcome::RecoveryPending
+    );
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    assert_eq!(
+        c.marker.fs.read_marker(c.marker.path()).unwrap(),
+        old_marker
+    );
+    assert_eq!(c.ops.dns_state.borrow()[NAME], second_dns);
+
+    c.marker.fs.writes_before_failure.set(None);
+    c.ops.apply_fail_targets.push(NAME.into());
+    assert_eq!(
+        c.reconcile_dns_checked().unwrap().outcome,
+        TakeoverOutcome::RecoveryPending
+    );
+    let (raw, marker) = c.marker.read_raw_checked().unwrap();
+    let marker = marker.unwrap();
+    let effect = dns_effect_marker(&raw.unwrap(), &marker).unwrap().unwrap();
+    assert_eq!(effect.phase, "applying");
+    assert_eq!(effect.operation_id, "owner");
+    assert_eq!(marker.service_ids[NAME], SECOND);
+    assert_eq!(marker.original[NAME], second_dns);
+    assert_eq!(marker.deferred[FIRST].original.as_ref(), Some(&first_dns));
+    assert_eq!(c.ops.dns_state.borrow()[NAME], second_dns);
+
+    let mut c = SystemDnsController::new(c.ops, c.marker);
+    c.ops.apply_fail_targets.clear();
+    let receipt = c.reconcile_dns_checked().unwrap();
+    assert_eq!(receipt.outcome, TakeoverOutcome::Applied);
+    assert_eq!(receipt.marker_id.as_deref(), Some("owner"));
+    assert_eq!(c.ops.dns_state.borrow()[NAME], first.target[NAME]);
+
+    c.ops.listed_service_ids = Some(ids(FIRST));
+    c.ops.unmanageable_services = vec![SECOND.into()];
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), vec!["9.9.9.9".into()]);
+    c.ops.apply_calls.borrow_mut().clear();
+    let second_marker = c.marker.fs.read_marker(c.marker.path()).unwrap();
+    assert_eq!(
+        c.reconcile_dns_checked().unwrap().outcome,
+        TakeoverOutcome::RecoveryPending
+    );
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    assert_eq!(
+        c.marker.fs.read_marker(c.marker.path()).unwrap(),
+        second_marker
+    );
+
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), first.target[NAME].clone());
+    let receipt = c.reconcile_dns_checked().unwrap();
+    assert_eq!(receipt.outcome, TakeoverOutcome::Applied);
+    assert_eq!(receipt.marker_id.as_deref(), Some("owner"));
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    let marker = c.marker.read().unwrap();
+    assert_eq!(marker.service_ids[NAME], FIRST);
+    assert_eq!(marker.original[NAME], first_dns);
+    assert_eq!(marker.deferred[SECOND].original.as_ref(), Some(&second_dns));
+
+    assert!(c.restore_dns_with_change().unwrap());
+    assert_eq!(c.ops.dns_state.borrow()[NAME], first_dns);
+    assert!(c.has_deferred_dns_restore());
+    c.ops.listed_service_ids = Some(ids(SECOND));
+    c.ops.unmanageable_services = vec![FIRST.into()];
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), first.target[NAME].clone());
+    assert!(c.restore_deferred_dns(false).unwrap());
+    assert_eq!(c.ops.dns_state.borrow()[NAME], second_dns);
+    assert!(!c.has_marker());
+}
+
+#[test]
 fn live_dns_returned_deferred_failure_survives_current_owner_release() {
     let mut c = live_dns_controller();
     let first = c.prepare_effect(true).unwrap();

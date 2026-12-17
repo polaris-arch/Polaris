@@ -368,9 +368,7 @@ impl<R: CommandRunner> SystemDnsOps for SystemDnsOpsImpl<R> {
                 let listed = mac_manageable_service_devices(|c| self.run(c))?;
                 mac_cli_service_name(&listed, &service.device, &service.name)
                     .map(|name| Some(name.to_owned()))
-                    .ok_or(SystemIntegrationError::NetworkServiceUnavailable(
-                        service.name,
-                    ))
+                    .ok_or_else(|| SystemIntegrationError::dns("service name lookup unavailable"))
             }
             None => Ok(None),
         }
@@ -743,6 +741,22 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 .filter_map(|id| self.ops.service_name(id).ok().flatten())
                 .collect();
             targets.retain(|name| {
+                // Reconcile can exchange an active same-name footprint with
+                // a returning ID that still has a known restoration baseline.
+                if marker
+                    .service_ids
+                    .get(name)
+                    .zip(service_ids.get(name))
+                    .is_some_and(|(recorded, observed)| {
+                        recorded != observed
+                            && marker
+                                .deferred
+                                .get(observed)
+                                .is_some_and(|service| service.original.is_some())
+                    })
+                {
+                    return true;
+                }
                 !renamed.contains(name)
                     && match service_ids.get(name) {
                         Some(id) => !marker.deferred.contains_key(id),
@@ -1941,6 +1955,44 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             );
         }
         let applying = effect.phase == "applying";
+        let identity_changed = || {
+            receipt(
+                TakeoverOutcome::RecoveryPending,
+                Some("DNS service identity changed during reconcile".into()),
+            )
+        };
+        for name in current.keys() {
+            let Some(recorded) = marker.service_ids.get(name) else {
+                continue;
+            };
+            let Some(observed) = ids.get(name) else {
+                return identity_changed();
+            };
+            if observed == recorded {
+                continue;
+            }
+            // The same display name can denote a different service after a
+            // location switch. Only a known unavailable ID can be deferred.
+            if !matches!(
+                self.ops.service_name(recorded),
+                Err(SystemIntegrationError::NetworkServiceUnavailable(_))
+            ) {
+                return identity_changed();
+            }
+            let Some(original) = marker.original.remove(name) else {
+                return identity_changed();
+            };
+            marker.deferred.insert(
+                recorded.clone(),
+                DeferredDnsService {
+                    name: name.clone(),
+                    original: Some(original),
+                },
+            );
+            marker.service_ids.remove(name);
+            effect.before.remove(name);
+            effect.target.remove(name);
+        }
         let missing = effect.target.keys().any(|name| !current.contains_key(name));
         if effect.target.iter().any(|(name, target)| {
             current.get(name).is_some_and(|value| {
@@ -1950,17 +2002,6 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             return receipt(
                 TakeoverOutcome::RecoveryPending,
                 Some("owned DNS service has foreign values".into()),
-            );
-        }
-        if current.keys().any(|name| {
-            marker
-                .service_ids
-                .get(name)
-                .is_some_and(|recorded| ids.get(name) != Some(recorded))
-        }) {
-            return receipt(
-                TakeoverOutcome::RecoveryPending,
-                Some("DNS service identity changed during reconcile".into()),
             );
         }
         let additions: Vec<_> = current
@@ -1973,17 +2014,32 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         }
         for name in &additions {
             let before = &current[name];
-            if is_controlled(before, &marker.controlled_ip) {
+            let controlled = is_controlled(before, &marker.controlled_ip);
+            let deferred = ids.get(name).and_then(|id| marker.deferred.remove(id));
+            let original = if let Some(deferred) = deferred {
+                let Some(original) = deferred
+                    .original
+                    .filter(|original| controlled || original == before)
+                else {
+                    return receipt(
+                        TakeoverOutcome::RecoveryPending,
+                        Some("returning DNS service has foreign values".into()),
+                    );
+                };
+                original
+            } else if controlled {
                 return receipt(
                     TakeoverOutcome::RecoveryPending,
                     Some("new DNS service has no restoration baseline".into()),
                 );
-            }
-            marker.original.insert(name.clone(), before.clone());
+            } else {
+                before.clone()
+            };
+            marker.original.insert(name.clone(), original.clone());
             if let Some(id) = ids.remove(name) {
                 marker.service_ids.insert(name.clone(), id);
             }
-            effect.before.insert(name.clone(), before.clone());
+            effect.before.insert(name.clone(), original);
             effect
                 .target
                 .insert(name.clone(), vec![marker.controlled_ip.clone()]);
@@ -2001,6 +2057,9 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 serde_json::to_value(&marker.original).map_err(|error| error.to_string())?;
             value["at"] = serde_json::json!(marker.at);
             value["service_ids"] = serde_json::json!(marker.service_ids);
+            if !marker.deferred.is_empty() {
+                value["deferred"] = serde_json::json!(marker.deferred);
+            }
             value["hostEffect"] =
                 serde_json::to_value(effect).map_err(|error| error.to_string())?;
             serde_json::to_string(&value).map_err(|error| error.to_string())

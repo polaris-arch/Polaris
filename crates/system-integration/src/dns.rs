@@ -20,7 +20,7 @@ pub struct SystemDnsMarker {
     /// 服务名 → 稳定 service ID，服务改名或被删除后据此恢复。旧记录没有，仍按名字恢复。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub service_ids: BTreeMap<String, String>,
-    /// Services from a completed release, keyed by stable ID.
+    /// Detached DNS services and their recovery baselines, keyed by stable ID.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) deferred: BTreeMap<String, DeferredDnsService>,
 }
