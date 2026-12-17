@@ -227,6 +227,20 @@ fn host_leaf_failure(
     }
 }
 
+pub(super) fn confirm_mac_dns_restore(
+    restored: Result<bool, SystemIntegrationError>,
+    retired: bool,
+) -> Result<(), String> {
+    match restored {
+        Ok(_) if retired => Ok(()),
+        // Legacy records may lack the stable ID needed to separate the scope.
+        // The controller verifies and retains their unavailable recovery record.
+        Err(SystemIntegrationError::NetworkServiceUnavailable(_)) => Ok(()),
+        Err(error) => Err(format!("DNS restoration unconfirmed: {error}")),
+        Ok(_) => Err("DNS restoration marker retirement unconfirmed".into()),
+    }
+}
+
 #[cfg(test)]
 pub(crate) type TestDnsRestore = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 
@@ -1102,12 +1116,7 @@ impl ProxyRuntime {
         if let Some(owner) = owner {
             self.record_runtime_dns_restore_result(&owner, retired);
         }
-        // 网络服务当前不可用时记录已保留，等它恢复可用再处理，不为此挡住停止或退出。
-        match restored {
-            Err(SystemIntegrationError::NetworkServiceUnavailable(_)) => Ok(()),
-            _ if retired => Ok(()),
-            _ => Err("DNS restoration or marker retirement unconfirmed".into()),
-        }
+        confirm_mac_dns_restore(restored, retired)
     }
 
     /// Strict exit/account retirement must retain any unresolved recovery authority.

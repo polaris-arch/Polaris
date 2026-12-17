@@ -579,6 +579,8 @@ pub struct PreparedDnsEffect {
     before: BTreeMap<String, Vec<String>>,
     target: BTreeMap<String, Vec<String>>,
     original: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    service_ids: BTreeMap<String, String>,
     controlled_ip: String,
     enabled: bool,
     physical_lan_resolver: Option<String>,
@@ -729,6 +731,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
     fn takeover_targets(
         &self,
         marker: Option<&SystemDnsMarker>,
+        service_ids: &BTreeMap<String, String>,
     ) -> Result<Vec<String>, SystemIntegrationError> {
         let mut targets = self.ops.list_targets()?;
         if let Some(marker) = marker.filter(|marker| !marker.deferred.is_empty()) {
@@ -741,10 +744,13 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 .collect();
             targets.retain(|name| {
                 !renamed.contains(name)
-                    && !marker
-                        .deferred
-                        .values()
-                        .any(|service| &service.name == name)
+                    && match service_ids.get(name) {
+                        Some(id) => !marker.deferred.contains_key(id),
+                        None => !marker
+                            .deferred
+                            .values()
+                            .any(|service| &service.name == name),
+                    }
             });
         }
         targets.sort();
@@ -768,13 +774,28 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             .marker
             .read_raw_checked()
             .map_err(|e| SystemIntegrationError::dns(e.to_string()))?;
-        let mut targets = self.takeover_targets(marker.as_ref())?;
+        let mut service_ids = self.ops.service_ids();
+        let mut targets = self.takeover_targets(marker.as_ref(), &service_ids)?;
         if targets.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(SystemIntegrationError::dns(
                 "duplicate DNS service identity",
             ));
         }
         if let Some(marker) = &marker {
+            if marker.original.keys().any(|name| {
+                let Some(recorded) = marker.service_ids.get(name) else {
+                    return false;
+                };
+                match service_ids.get(name) {
+                    Some(observed) => observed != recorded,
+                    None => marker
+                        .deferred
+                        .values()
+                        .any(|service| &service.name == name),
+                }
+            }) {
+                return Err(SystemIntegrationError::DnsOwnershipChanged);
+            }
             targets.extend(marker.original.keys().cloned());
             targets.sort();
             targets.dedup();
@@ -795,6 +816,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             }
         }
         let before = before?;
+        service_ids.retain(|name, _| before.contains_key(name));
         if let (Some(raw), Some(marker)) = (&marker_raw, &marker) {
             if let Some(effect) = dns_effect_marker(raw, marker)? {
                 for (name, target) in &effect.target {
@@ -860,6 +882,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             before,
             target,
             original,
+            service_ids,
             controlled_ip: self.marker.controlled_ip.clone(),
             enabled,
             physical_lan_resolver: self.original_lan_resolver.clone(),
@@ -909,6 +932,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             || next.before != prior.original
             || next.original != prior.original
             || next.target != prior.target
+            || next.service_ids != prior.service_ids
         {
             return Err(SystemIntegrationError::dns(
                 "DNS scope/baseline changed after exact prior-owner restoration",
@@ -933,8 +957,6 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         operation_id: &str,
         phase: &str,
     ) -> Result<String, String> {
-        let mut service_ids = self.ops.service_ids();
-        service_ids.retain(|name, _| prepared.original.contains_key(name));
         let prior = prepared
             .marker_raw
             .as_deref()
@@ -945,7 +967,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             controlled_ip: self.marker.controlled_ip.clone(),
             original: prepared.original.clone(),
             at: now_ms(),
-            service_ids,
+            service_ids: prepared.service_ids.clone(),
             deferred: prior.map_or_else(BTreeMap::new, |marker| marker.deferred),
         };
         let mut value = serde_json::to_value(baseline).map_err(|e| e.to_string())?;
@@ -1074,6 +1096,11 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                     writes.push((name, target));
                 }
             }
+            if !prepared.service_ids.is_empty()
+                && !same_dns_service_ids(&prepared.service_ids, &self.ops.service_ids())
+            {
+                return Err("DNS service identity changed before mutation".into());
+            }
             attempted.extend(writes.iter().map(|(name, _)| (*name).clone()));
             for applied in self.ops.apply_dns_all(&writes) {
                 applied.map_err(|e| e.to_string())?;
@@ -1084,10 +1111,13 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 }
             }
             let marker = self.marker.read();
+            let service_ids = self.ops.service_ids();
             let visible = self
-                .takeover_targets(marker.as_ref())
+                .takeover_targets(marker.as_ref(), &service_ids)
                 .map_err(|error| error.to_string())?;
-            if visible != prepared.before.keys().cloned().collect::<Vec<_>>() {
+            if visible != prepared.before.keys().cloned().collect::<Vec<_>>()
+                || !same_dns_service_ids(&prepared.service_ids, &service_ids)
+            {
                 return Err("DNS service inventory changed during mutation".into());
             }
             if !self.raw_matches(&owned_raw) {
@@ -1119,9 +1149,17 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 if !self.raw_matches(&owned_raw) {
                     return receipt(TakeoverOutcome::RecoveryPending, Some(error));
                 }
-                let mut restored = true;
+                let service_ids = self.ops.service_ids();
+                let mut restored = same_dns_service_ids(&prepared.service_ids, &service_ids);
                 let mut compensated = false;
                 for name in attempted.iter().rev() {
+                    if prepared
+                        .service_ids
+                        .get(name)
+                        .is_some_and(|expected| service_ids.get(name) != Some(expected))
+                    {
+                        continue;
+                    }
                     let before = &prepared.before[name];
                     let target = &prepared.target[name];
                     match self.ops.read_dns(name) {
@@ -1682,6 +1720,11 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 let Some(name) = self.ops.service_name(&id)? else {
                     return Ok(false);
                 };
+                if takeover && marker.original.contains_key(&name) {
+                    // A different location can currently own the same name.
+                    // Resolve this debt after that owner's release.
+                    return Ok(true);
+                }
                 let current = self.ops.read_dns(&name)?;
                 if current == *original {
                     return Ok(false);
@@ -1696,9 +1739,6 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 if let Some(effect) = effect.as_mut() {
                     // The current takeover still wants this controlled value.
                     // Carry the genuine original forward without rewriting DNS.
-                    if marker.original.contains_key(&name) {
-                        return Err(SystemIntegrationError::DnsOwnershipChanged);
-                    }
                     marker.original.insert(name.clone(), original.clone());
                     marker.service_ids.insert(name.clone(), id.clone());
                     effect.before.insert(name.clone(), original.clone());
@@ -1792,7 +1832,8 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 )
             })
         };
-        let targets = match self.takeover_targets(Some(&marker)) {
+        let service_ids = self.ops.service_ids();
+        let targets = match self.takeover_targets(Some(&marker), &service_ids) {
             Ok(targets) => targets,
             Err(_) => return debt("DNS service enumeration is unavailable"),
         };
@@ -1808,14 +1849,18 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
             Ok(current) => current,
             Err(_) => return debt("visible DNS service read-back is unavailable"),
         };
-        if self
-            .takeover_targets(Some(&marker))
-            .map_or(true, |visible| visible != targets)
+        let current_ids = self.ops.service_ids();
+        if targets
+            .iter()
+            .any(|name| service_ids.get(name) != current_ids.get(name))
+            || self
+                .takeover_targets(Some(&marker), &current_ids)
+                .map_or(true, |visible| visible != targets)
         {
             return debt("DNS service inventory changed during capture");
         }
         if let Some(effect) = effect {
-            let mut receipt = self.reconcile_live_dns(raw, marker, effect, current);
+            let mut receipt = self.reconcile_live_dns(raw, marker, effect, current, service_ids);
             if let Some(error) = deferred_failure {
                 // This receipt accounts for the active scope only. Keep a
                 // deferred service error visible without making H unaccepted.
@@ -1872,6 +1917,7 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         mut marker: SystemDnsMarker,
         mut effect: DnsEffectMarker,
         current: BTreeMap<String, Vec<String>>,
+        mut ids: BTreeMap<String, String>,
     ) -> TakeoverReceipt {
         let document: serde_json::Value = match serde_json::from_str(&raw) {
             Ok(document) => document,
@@ -1906,7 +1952,17 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 Some("owned DNS service has foreign values".into()),
             );
         }
-        let mut ids = self.ops.service_ids();
+        if current.keys().any(|name| {
+            marker
+                .service_ids
+                .get(name)
+                .is_some_and(|recorded| ids.get(name) != Some(recorded))
+        }) {
+            return receipt(
+                TakeoverOutcome::RecoveryPending,
+                Some("DNS service identity changed during reconcile".into()),
+            );
+        }
         let additions: Vec<_> = current
             .keys()
             .filter(|name| !effect.target.contains_key(*name))
@@ -1966,6 +2022,12 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
         let owned = Some(intent);
         for name in &pending {
             if !self.raw_matches(&owned)
+                || marker.service_ids.get(name).is_some_and(|id| {
+                    !self
+                        .ops
+                        .service_name(id)
+                        .is_ok_and(|live| live.as_deref() == Some(name.as_str()))
+                })
                 || self
                     .ops
                     .read_dns(name)
@@ -2000,8 +2062,14 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 );
             }
         }
-        if self
-            .takeover_targets(Some(&marker))
+        let current_ids = self.ops.service_ids();
+        if current.keys().any(|name| {
+            marker
+                .service_ids
+                .get(name)
+                .is_some_and(|id| current_ids.get(name) != Some(id))
+        }) || self
+            .takeover_targets(Some(&marker), &current_ids)
             .map_or(true, |visible| {
                 visible != current.keys().cloned().collect::<Vec<_>>()
             })
@@ -2072,6 +2140,15 @@ impl<Ops: SystemDnsOps, Fs: MarkerFs> SystemDnsController<Ops, Fs> {
                 .any(|service| service.original.is_some())
         })
     }
+}
+
+fn same_dns_service_ids(
+    expected: &BTreeMap<String, String>,
+    observed: &BTreeMap<String, String>,
+) -> bool {
+    expected
+        .iter()
+        .all(|(name, id)| observed.get(name) == Some(id))
 }
 
 fn now_ms() -> u64 {

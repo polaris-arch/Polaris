@@ -17,6 +17,7 @@ struct MockDnsOps {
     foreign_after_apply: Option<String>,
     /// 接管后改名（`Some`）或被删除（`None`）的服务；稳定 ID 取接管时的服务名。
     changed_services: BTreeMap<String, Option<String>>,
+    listed_service_ids: Option<BTreeMap<String, String>>,
     unmanageable_services: Vec<String>,
     unavailable_during_restore: RefCell<Option<(String, bool)>>,
     /// 仅对**该 target** 生效的「瞬时失败」计数器：每次对它的 `apply_dns` 调用消耗 1，耗尽后
@@ -44,6 +45,7 @@ impl Default for MockDnsOps {
             suppress_apply: false,
             foreign_after_apply: None,
             changed_services: BTreeMap::new(),
+            listed_service_ids: None,
             unmanageable_services: Vec::new(),
             unavailable_during_restore: RefCell::new(None),
             transient_fail_target: None,
@@ -134,10 +136,12 @@ impl SystemDnsOps for MockDnsOps {
         Ok(self.effective.borrow().clone())
     }
     fn service_ids(&self) -> BTreeMap<String, String> {
-        self.targets
-            .iter()
-            .map(|name| (name.clone(), name.clone()))
-            .collect()
+        self.listed_service_ids.clone().unwrap_or_else(|| {
+            self.targets
+                .iter()
+                .map(|name| (name.clone(), name.clone()))
+                .collect()
+        })
     }
     fn service_name(
         &self,
@@ -1493,6 +1497,116 @@ fn live_dns_service_lost_during_release_does_not_block_the_next_takeover() {
     *c.ops.unavailable_during_restore.borrow_mut() = None;
     assert!(c.restore_deferred_dns(false).unwrap());
     assert_eq!(c.ops.dns_state.borrow()["A"], old.before["A"]);
+}
+
+#[test]
+fn live_dns_deferred_same_name_services_keep_separate_baselines() {
+    const NAME: &str = "Wi-Fi";
+    const FIRST: &str = "location-a";
+    const SECOND: &str = "location-b";
+    let first_dns = vec!["192.168.1.2".to_owned()];
+    let second_dns = vec!["192.168.2.2".to_owned()];
+    let ids = |id: &str| BTreeMap::from([(NAME.to_owned(), id.to_owned())]);
+    let mut c = controller(MockDnsOps {
+        targets: vec![NAME.into()],
+        dns_state: RefCell::new(BTreeMap::from([(NAME.into(), first_dns.clone())])),
+        listed_service_ids: Some(ids(FIRST)),
+        changed_services: [FIRST, SECOND]
+            .into_iter()
+            .map(|id| (id.into(), Some(NAME.into())))
+            .collect(),
+        unmanageable_services: vec![SECOND.into()],
+        ..Default::default()
+    });
+    let first = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&first, FIRST).outcome,
+        TakeoverOutcome::Applied
+    );
+    let controlled = c.ops.dns_state.borrow()[NAME].clone();
+
+    c.ops.unmanageable_services = vec![FIRST.into()];
+    c.ops.listed_service_ids = Some(ids(SECOND));
+    c.ops
+        .dns_state
+        .borrow_mut()
+        .insert(NAME.into(), second_dns.clone());
+    c.ops.apply_calls.borrow_mut().clear();
+    assert!(!c.restore_dns_with_change().unwrap());
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    assert!(c.has_deferred_dns_restore());
+
+    c.ops.listed_service_ids = Some(BTreeMap::new());
+    assert!(c.prepare_effect(true).unwrap().before.is_empty());
+    c.ops.listed_service_ids = Some(ids(SECOND));
+    let second = c.prepare_effect(true).unwrap();
+    assert_eq!(second.before.get(NAME), Some(&second_dns));
+    c.ops.listed_service_ids = Some(ids("replacement"));
+    assert_eq!(
+        c.apply_effect(&second, SECOND).outcome,
+        TakeoverOutcome::Superseded
+    );
+    assert!(c.ops.apply_calls.borrow().is_empty());
+    c.ops.listed_service_ids = Some(ids(SECOND));
+    assert_eq!(
+        c.apply_effect(&second, SECOND).outcome,
+        TakeoverOutcome::Applied
+    );
+    let marker = c.marker.read().unwrap();
+    assert_eq!(marker.service_ids[NAME], SECOND);
+    assert_eq!(marker.deferred[FIRST].original.as_ref(), Some(&first_dns));
+
+    c.ops.listed_service_ids = Some(ids(FIRST));
+    c.ops.unmanageable_services = vec![SECOND.into()];
+    assert!(
+        c.prepare_effect(false).is_err(),
+        "A cannot be treated as B's hot disable target"
+    );
+    c.ops.listed_service_ids = Some(ids(SECOND));
+    c.ops.unmanageable_services = vec![FIRST.into()];
+    assert!(c.restore_dns_with_change().unwrap());
+    assert_eq!(c.ops.dns_state.borrow()[NAME], second_dns);
+    assert!(c.has_deferred_dns_restore());
+
+    c.ops.listed_service_ids = Some(ids(FIRST));
+    c.ops.unmanageable_services = vec![SECOND.into()];
+    c.ops.dns_state.borrow_mut().insert(NAME.into(), controlled);
+    assert!(c.restore_deferred_dns(false).unwrap());
+    assert_eq!(c.ops.dns_state.borrow()[NAME], first_dns);
+    assert!(!c.has_marker());
+}
+
+#[test]
+fn live_dns_returned_deferred_failure_survives_current_owner_release() {
+    let mut c = live_dns_controller();
+    let first = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&first, "old").outcome,
+        TakeoverOutcome::Applied
+    );
+    c.ops.unmanageable_services.push("A".into());
+    assert!(c.restore_dns_with_change().unwrap());
+    let current = c.prepare_effect(true).unwrap();
+    assert_eq!(
+        c.apply_effect(&current, "current").outcome,
+        TakeoverOutcome::Applied
+    );
+
+    c.ops.unmanageable_services.clear();
+    c.ops.restore_fail_targets.push("A".into());
+    let result = c.restore_dns_with_change();
+    assert!(
+        matches!(result, Err(SystemIntegrationError::Dns(message)) if message == "restore unavailable")
+    );
+    assert!(!c.has_active_marker());
+    assert!(c.has_deferred_dns_restore());
+    assert_eq!(c.ops.dns_state.borrow()["B"], first.before["B"]);
+
+    let mut c = SystemDnsController::new(c.ops, c.marker);
+    c.ops.restore_fail_targets.clear();
+    assert!(c.restore_dns_with_change().unwrap());
+    assert_eq!(c.ops.dns_state.borrow()["A"], first.before["A"]);
+    assert!(!c.has_marker());
 }
 
 #[test]

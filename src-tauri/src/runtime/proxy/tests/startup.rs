@@ -5748,6 +5748,17 @@ fn dns_reconcile_only_publishes_each_real_failure_until_recovered() {
     assert_eq!(errors.lock().unwrap().len(), 3);
 }
 
+#[test]
+fn mac_dns_restore_does_not_confirm_a_failed_deferred_write_after_owner_retirement() {
+    use crate::runtime::proxy::dns_takeover::confirm_mac_dns_restore;
+    use polaris_system_integration::error::SystemIntegrationError;
+
+    let error = SystemIntegrationError::dns("returned service could not be restored");
+    let result = confirm_mac_dns_restore(Err(error), true);
+    assert!(result.is_err_and(|error| error.contains("returned service could not be restored")));
+    assert!(confirm_mac_dns_restore(Ok(false), true).is_ok());
+}
+
 #[tokio::test]
 async fn linux_dns_failure_runs_mesh_teardown_before_publishing_failure() {
     use crate::runtime::proxy::route_replan::ExitInterfaceId;
