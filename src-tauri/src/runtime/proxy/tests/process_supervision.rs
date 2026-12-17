@@ -3744,6 +3744,30 @@ fn pre_ready_retirement_uses_original_full_claim_without_a_ready_baseline() {
 }
 
 #[test]
+fn ios_replaced_owner_is_released_before_any_stop_is_addressed() {
+    let proxy = module_code("runtime/proxy");
+    let replaced = method_body(
+        &proxy,
+        "    fn is_replaced_by(&self, session: &tauri_plugin_polaris_ios::TunnelStatus) -> bool {",
+    );
+    assert!(replaced.contains("session.is_another_ready_run(self.request_id())"));
+    let stop = method_body(
+        &proxy,
+        "    pub(super) async fn kill_core_and_release_main(",
+    );
+    let release = stop
+        .find("self.release_replaced_ios_owner(&session, ts_gate)?")
+        .unwrap();
+    assert!(release < stop.find("prepare_ready_stop(ready)").unwrap());
+    let adopt = method_body(&proxy, "    async fn confirm_observed_ios_session(");
+    assert!(adopt.contains("owner.main_token.is_none() && owner.is_replaced_by(session)"));
+    assert_eq!(
+        adopt.matches(".filter(|owner| !replaced(owner))").count(),
+        2
+    );
+}
+
+#[test]
 fn ios_cold_and_pre_ready_consumers_keep_original_custody_and_strict_stop() {
     let proxy = module_code("runtime/proxy");
     let custody = method_body(&proxy, "    fn allows_successor(&self) -> bool {");

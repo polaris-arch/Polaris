@@ -344,6 +344,8 @@ pub async fn proxy_get_status(
     Ok(async {
         state.proxy().refresh_native_auto_observation().await;
         #[cfg(target_os = "ios")]
+        state.proxy.retire_replaced_ios_session().await;
+        #[cfg(target_os = "ios")]
         let ios_system_vpn = state.proxy().ios_system_vpn_phase().await;
         // Preserve lazy configuration loading before the saved-context read.
         let _ = state.config().with_current(|_| ());

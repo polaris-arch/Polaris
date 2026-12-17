@@ -1315,8 +1315,8 @@ final class VpnPlugin: Plugin {
                                       currentManager.connection.status == .connected,
                                       vpnIdentityMatches(expectedIdentity, try self.readRuntimeIdentity(currentManager)),
                                       self.operation == nil || self.operation?.requestID == (expectedIdentity["requestID"] as? String),
-                                      self.submittedStart == nil || (self.submittedStart?.requestID == (expectedIdentity["requestID"] as? String)
-                                        && self.submittedStart?.revoked == false),
+                                      self.submittedStart.map({ $0.requestID == (expectedIdentity["requestID"] as? String)
+                                        ? !$0.revoked : forColdAdoption }) ?? true,
                                       self.uncertainReason == nil || (self.uncertainSession != nil && self.uncertainSession != (expectedIdentity["sessionID"] as? String)),
                                       self.pendingPreferenceFailure(try self.readPreferenceIntent()) == nil else {
                                     throw vpnError("ReadyUnknown: The current VPN manager changed during observation")
@@ -1325,6 +1325,8 @@ final class VpnPlugin: Plugin {
                                    try !vpnRecoveryStopsClear(in: self.groupDirectory(), for: [expectedIdentity]) {
                                     throw vpnError("ReadyUnknown: A Stop started during the VPN observation")
                                 }
+                                // Adopting a live run started elsewhere ends this App's own Start.
+                                if self.submittedStart?.requestID != (expectedIdentity["requestID"] as? String) { self.submittedStart = nil }
                                 var snapshot: [String: Any] = ["status": currentManager.connection.status.rawValue,
                                     "running": true, "active": true, "profileExists": true]
                                 snapshot.merge(evidence) { _, fresh in fresh }

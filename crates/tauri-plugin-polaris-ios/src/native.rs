@@ -1156,6 +1156,11 @@ impl TunnelStatus {
         Ok(())
     }
 
+    /// The system now runs a live session that the given Start did not create.
+    pub fn is_another_ready_run(&self, request_id: &str) -> bool {
+        self.require_ready().is_ok() && self.request_id.as_deref() != Some(request_id)
+    }
+
     pub fn require_idle(&self) -> Result<(), String> {
         if self.active {
             return Err("已有 Polaris VPN 会话，未启动新连接。".into());

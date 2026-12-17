@@ -824,6 +824,18 @@ impl ProxyRuntime {
                 // An ordinary Stop without the original birth cannot release a TS claim.
                 return tauri_plugin_polaris_ios::stop().await.map(|_| ());
             };
+            // Only a lost control channel can mean that another session took over.
+            let disconnected = self
+                .runtime_config_baseline
+                .read()
+                .is_ok_and(|b| b.as_ref().is_some_and(|b| b.api_channel_closed()));
+            if disconnected {
+                if let Ok(session) = tauri_plugin_polaris_ios::status().await {
+                    if self.release_replaced_ios_owner(&session, ts_gate)? {
+                        return Ok(());
+                    }
+                }
+            }
             if owner.main_token.is_none()
                 && tauri_plugin_polaris_ios::observed_running() == Some(false)
             {
@@ -1768,6 +1780,58 @@ impl ProxyRuntime {
         Ok(())
     }
 
+    /// Drop a retired owner without addressing the session that replaced it.
+    #[cfg(target_os = "ios")]
+    fn release_replaced_ios_owner(
+        &self,
+        session: &tauri_plugin_polaris_ios::TunnelStatus,
+        ts_gate: &tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<bool, String> {
+        let mut slot = self
+            .ios_ready_session
+            .write()
+            .map_err(|_| "nativeRetirementUnknown")?;
+        let Some(owner) = slot.as_ref().filter(|owner| owner.is_replaced_by(session)) else {
+            return Ok(false);
+        };
+        if let Some(token) = &owner.main_token {
+            if !self
+                .mesh
+                .release_tailscale_main_states_if_token(token, ts_gate)?
+            {
+                return Err("nativeRetirementUnknown".into());
+            }
+        }
+        *slot = None;
+        Ok(true)
+    }
+
+    /// A start outside the App (Settings or a system control) can replace the
+    /// session this App owns. Retire the local view; the caller then adopts the
+    /// new session exactly like a cold host.
+    #[cfg(target_os = "ios")]
+    pub(crate) async fn retire_replaced_ios_session(self: &Arc<Self>) {
+        let Some(generation) = self.disconnected_runtime_api() else {
+            return;
+        };
+        let Ok(session) = tauri_plugin_polaris_ios::status().await else {
+            return;
+        };
+        let replaced = self.ios_ready_session.read().is_ok_and(|slot| {
+            slot.as_ref()
+                .is_some_and(|owner| owner.is_replaced_by(&session))
+        });
+        if replaced {
+            log::info!("iOS VPN 会话已由系统侧重新连接，改为旁观（世代 {generation}）");
+            if let Err(error) = self
+                .stop_inner(super::lifecycle::StopClaim::Request(Some(generation)))
+                .await
+            {
+                log::warn!("iOS 旧会话收尾失败：{error}");
+            }
+        }
+    }
+
     #[cfg(target_os = "ios")]
     fn clear_exited_ios_owner(
         &self,
@@ -1919,11 +1983,15 @@ impl ProxyRuntime {
                 && matches!(&owner.origin, super::IosMainOrigin::Observed(observed)
                     if observed.matches_running_status(session))
         };
+        let replaced = |owner: &super::IosMainCustody| {
+            owner.main_token.is_none() && owner.is_replaced_by(session)
+        };
         if let Some(owner) = self
             .ios_ready_session
             .read()
             .map_err(|_| unknown())?
             .as_ref()
+            .filter(|owner| !replaced(owner))
         {
             return if matches_owner(owner) {
                 Ok(())
@@ -1949,7 +2017,7 @@ impl ProxyRuntime {
             .map_err(|_| unknown())?;
         self.with_idle_core_generation(generation, || {
             let mut slot = self.ios_ready_session.write().map_err(|_| unknown())?;
-            if let Some(owner) = slot.as_ref() {
+            if let Some(owner) = slot.as_ref().filter(|owner| !replaced(owner)) {
                 return if matches_owner(owner) {
                     Ok(())
                 } else {

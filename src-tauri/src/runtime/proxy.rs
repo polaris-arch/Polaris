@@ -1550,6 +1550,14 @@ impl IosMainCustody {
                 || matches!(&self.origin, IosMainOrigin::LocalStart(start)
                 if start.no_store_terminal().is_some_and(|receipt| receipt.belongs_to(start))))
     }
+    /// NE runs one Polaris session, and its provider reports Ready only after
+    /// admission has proven that the previous run retired.
+    fn is_replaced_by(&self, session: &tauri_plugin_polaris_ios::TunnelStatus) -> bool {
+        session.is_another_ready_run(self.request_id())
+            && (self.ready.is_some()
+                || self.allows_successor()
+                || matches!(self.origin, IosMainOrigin::Observed(_)))
+    }
     fn can_yield_to_failed_stop_successor(
         &self,
         session: &tauri_plugin_polaris_ios::TunnelStatus,

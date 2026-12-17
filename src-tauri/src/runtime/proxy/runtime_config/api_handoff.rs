@@ -351,6 +351,10 @@ impl ApiSavedProjection {
 }
 
 impl RuntimeConfigBaseline {
+    #[cfg(target_os = "ios")]
+    pub(in crate::runtime::proxy) fn api_channel_closed(&self) -> bool {
+        self.api_epoch.is_closed()
+    }
     fn matches_ready_api_view(&self, view: &super::super::prerequisite::ReadyMainAPIView) -> bool {
         !self.api_epoch.is_closed()
             && Arc::ptr_eq(&view.epoch, &self.api_epoch)
@@ -1327,7 +1331,7 @@ impl ProxyRuntime {
 
     /// The running Core whose control channel is closed, outside any lifecycle change.
     #[cfg(any(target_os = "ios", test))]
-    fn disconnected_runtime_api(&self) -> Option<u64> {
+    pub(in crate::runtime::proxy) fn disconnected_runtime_api(&self) -> Option<u64> {
         let generation = self.gate.generation();
         let closed = self
             .runtime_config_baseline
