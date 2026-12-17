@@ -15,7 +15,7 @@ import com.polaris2.app.R
 
 /** 桌面小组件。尺寸的差别只在布局，中号多出连接时长和本次用量。 */
 abstract class QuickWidget : AppWidgetProvider() {
-    /** 系统在放置、开机、应用更新和切换系统语言时调它。 */
+    /** 系统在放置、开机、应用更新、切换系统语言时和每半小时调它。 */
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = QuickControls.refresh()
 
     override fun onReceive(context: Context, intent: Intent) {

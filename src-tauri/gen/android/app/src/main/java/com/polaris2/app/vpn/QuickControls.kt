@@ -1,11 +1,6 @@
 // 本仓自有文件（非移植）。
 package com.polaris2.app.vpn
 
-import android.app.job.JobInfo
-import android.app.job.JobParameters
-import android.app.job.JobScheduler
-import android.app.job.JobService
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
@@ -70,7 +65,6 @@ internal fun quickState(service: ServiceState, canStart: () -> Boolean): QuickSt
 internal object QuickControls {
     private const val TAG = "PolarisQuickControls"
     private const val EXTRA_CONNECT = "com.polaris2.app.vpn.QUICK_CONNECT"
-    private const val RECONCILE_JOB = 1
     private const val TRAFFIC_INTERVAL_MS = 60_000L
 
     /** [MainActivity] 是导出的，没有这个只在本进程内有效的令牌，别的应用发个 Intent 就能替用户连上。 */
@@ -127,7 +121,6 @@ internal object QuickControls {
     fun refresh() = worker.execute {
         val context = PolarisApplication.application
         val hasWidget = QuickWidget.exists(context)
-        reconcileLater(context, hasWidget && service != ServiceState.Stopped)
         if (!hasWidget && tile == null) return@execute
         val quick = SystemStart.quickConnect(context)
         val snapshot = QuickSnapshot(
@@ -154,8 +147,9 @@ internal object QuickControls {
     }
 
     fun disconnect(context: Context) {
+        // 画面可能是进程被杀前留下的，那时没有服务接收下面的广播：准入和画面都得在这里处理。
+        SystemStart.forget(context, "用户断开")
         BoxService.requestStop(context)
-        // 进程重启过的话没有服务会收到这条广播，画面上的「已连接」要在这里纠正。
         refresh()
     }
 
@@ -185,32 +179,4 @@ internal object QuickControls {
         .apply { if (connect) putExtra(EXTRA_CONNECT, connectToken) }
 
     fun isConnectRequest(intent: Intent): Boolean = intent.getStringExtra(EXTRA_CONNECT) == connectToken
-
-    /**
-     * 进程被杀时没有代码能去改桌面上的「已连接」。隧道在时挂一个系统定时任务：进程没了由系统拉起来，
-     * [PolarisApplication] 重画一次，任务随之撤掉。没有隧道或没有小组件时不挂。
-     */
-    private fun reconcileLater(context: Context, wanted: Boolean) {
-        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-        val pending = scheduler.getPendingJob(RECONCILE_JOB) != null
-        if (wanted && !pending) {
-            scheduler.schedule(
-                JobInfo.Builder(RECONCILE_JOB, ComponentName(context, QuickReconcileJob::class.java))
-                    .setPeriodic(JobInfo.getMinPeriodMillis())
-                    .build(),
-            )
-        } else if (!wanted && pending) {
-            scheduler.cancel(RECONCILE_JOB)
-        }
-    }
-}
-
-/** 见 [QuickControls.reconcileLater]。 */
-class QuickReconcileJob : JobService() {
-    override fun onStartJob(params: JobParameters): Boolean {
-        QuickControls.refresh()
-        return false
-    }
-
-    override fun onStopJob(params: JobParameters): Boolean = false
 }

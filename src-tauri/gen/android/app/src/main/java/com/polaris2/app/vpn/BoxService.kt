@@ -114,8 +114,8 @@ class BoxService(
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != ServiceAction.SERVICE_STOP) return
-            // 这条广播只有两个发送方：通知栏「断开」与 `PolarisVpnPlugin.stop`（经 requestStop）——
-            // 两者都是「用户要它断开」。撤销准入，否则系统下次拉起服务会违背用户意图把它连回去。
+            // 这条广播只来自通知栏、App、磁贴和小组件的「断开」，
+            // 都是「用户要它断开」。撤销准入，否则系统下次拉起服务会违背用户意图把它连回去。
             SystemStart.forget(context, "用户断开")
             stopService(userRequested = true)
         }

@@ -25,7 +25,7 @@
  * | A5 | FLOOR：命令数 ≥ 10、Kotlin 语料非空 | 正则塌了 ⇒ 空集合恒绿 |
  * | A10 | **回包**字段面：Kotlin 就地 `put("k")` 的键集 ⇄ Rust 回包类型的 serde 字段（多发/少必填都红）+ FLOOR ≥ 2 | 无载荷命令此前只被「名字」这一条守着 —— Kotlin 把回包键改个名、Rust 照旧读旧名，两侧都编得过，真机上「状态永远读不到」 |
  * | A12 | **回包元素**字段面：Kotlin 的 JSObject 工厂（函数名 ⇄ 同名 Rust 结构体，不维护映射表）的 `put(` 键集 ⇄ 该结构体 serde 字段（多发/少必填都红）+ FLOOR ≥ 1 | A10 只看回包顶层。回包里装数组时，元素的键在别处造 —— 改名两侧都编得过、A1/A3/A10 全绿，真机上「那一列整列是空的」 |
- * | A13 | **不经桥的起核**有配置来源：`startKernel` 交给内核的是「桥配置 ?: SystemStart.load(…)」；读的路径两段与 Rust 落盘逐字对拍；准入摘要住 noBackupFilesDir；三个用户断开入口都撤准入，只有磁贴和小组件的点击能恢复它；开机接收器先判准入再起服务 | 系统（always-on / 开机 / 重拉）起服务时配置为 null ⇒ 自停；A1–A12 全绿 |
+ * | A13 | **不经桥的起核**有配置来源：`startKernel` 交给内核的是「桥配置 ?: SystemStart.load(…)」；读的路径两段与 Rust 落盘逐字对拍；准入摘要住 noBackupFilesDir；四个用户断开入口都撤准入，只有磁贴和小组件的点击能恢复它；开机接收器先判准入再起服务 | 系统（always-on / 开机 / 重拉）起服务时配置为 null ⇒ 自停；A1–A12 全绿 |
  * | A14 | **系统自动备份**默认关、用户可开：manifest 挂 backupAgent + fullBackupOnly + allowBackup="true"；`onFullBackup` 在开关为关/缺失时不调 super（super 恰好一处且排在闸门后）；开关住 noBackupFilesDir；缺省 = 关；插件读写的是 agent 那一份 | 不写 allowBackup ⇒ 凭据默认随 Google 云备份上传、随换机迁移带走；A1–A13 全绿 |
  * | A11 | **插件身份**三向对拍：Rust 注册 ⇄ Kotlin `@TauriPlugin` 类的 package/类名 ⇄ 该文件路径；起停核与备份选择器的 `@Command` 各归自己的插件 | 改一侧不改另一侧 ⇒ 编译器与 CI 全绿（A1–A10 一条都不红、APK 打得出、verify-apk 六条判据全绿），**只在真机 setup 反射那一刻炸** |
  *
@@ -1091,8 +1091,8 @@ for (const c of FRAME_CONTRACTS) {
 //       Rust `lib.rs` 的 `app_config_dir()…join("<子目录>")`、`ProxyRuntime::runtime_config_path` 的
 //       `join("<文件名>")` 逐字相等（Tauri Android 的 app_config_dir 就是 dataDir）。
 //  A13c 存放面：准入摘要住 `noBackupFilesDir`；`SystemStart.kt` 里不许出现外部存储 / 可备份目录 API。
-//  A13d 用户意图：`SystemStart.forget(` 必须出现在三个「用户要断开」的入口（插件 `stop` 命令且排在
-//       幂等早退 `beginStop` 之前、BoxService 的停机广播接收器、`onRevoke`）；`SystemStart.persistRuntime(`
+//  A13d 用户意图：`SystemStart.forget(` 必须出现在四个「用户要断开」的入口（插件 `stop` 命令且排在
+//       幂等早退 `beginStop` 之前、BoxService 的停机广播接收器、`onRevoke`、磁贴和小组件的 `disconnect`）；`SystemStart.persistRuntime(`
 //       必须出现在 `startKernel` 里。
 //  A13g 快捷磁贴与小组件：用户断开后仍能由用户自己的点击连上。它认的是另一份摘要，恢复准入的
 //       入口只在点击里；`load`（系统发起的起核）只认 `forget` 会删的那份。
@@ -1307,6 +1307,9 @@ function a13SelfCheck(bridge) {
   }
   if (!(kotlinFnBody(box.code, 'onRevoke') ?? '').includes('SystemStart.forget(')) {
     fail('A13d BoxService.onRevoke 里没有 SystemStart.forget(');
+  }
+  if (!(kotlinFnBody(readKt('QuickControls.kt').code, 'disconnect') ?? '').includes('SystemStart.forget(')) {
+    fail('A13d QuickControls.disconnect 里没有 SystemStart.forget( —— 进程被杀后没有服务收停机广播，准入会留着');
   }
   if (!(startKernel ?? '').includes('SystemStart.persistRuntime(')) {
     fail('A13d BoxService.startKernel 里没有 SystemStart.persistRuntime( —— 经桥起核成功后从不记下，系统起核恒被拒');

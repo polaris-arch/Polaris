@@ -145,10 +145,6 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
-        <service
-            android:name=".vpn.QuickReconcileJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <provider
           android:name="androidx.core.content.FileProvider"
