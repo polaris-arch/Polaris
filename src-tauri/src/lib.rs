@@ -38,6 +38,8 @@ mod graphics_compat;
 mod i18n;
 mod icon_cache;
 mod idle_lightweight;
+#[cfg(target_os = "ios")]
+mod ios_quick_routing;
 #[cfg(target_os = "linux")]
 mod linux_session_end;
 mod logging;
@@ -1153,6 +1155,9 @@ pub fn run() {
             // ── 启动期延迟任务（#9 自动连接 2s / 自动检查更新 5s + #17 内核基线提醒 6s）──
             // 挂在建窗**之后**（对齐 上游 whenReady 内的两个 setTimeout：窗口/服务先就位再连）。
             // 三条腿全 fire-and-forget，任何失败只记日志，绝不阻断启动。
+            #[cfg(mobile)]
+            runtime::proxy::quick_controls_ready(app.handle());
+
             runtime::startup_tasks::spawn(app.handle().clone());
 
             // ── 主窗应用菜单：仅 macOS 交给系统顶栏 ──

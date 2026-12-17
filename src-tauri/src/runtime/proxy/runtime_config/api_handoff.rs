@@ -1347,7 +1347,7 @@ impl ProxyRuntime {
 
     /// Recover after a closed control channel or App foreground entry.
     #[cfg(target_os = "ios")]
-    pub(crate) fn spawn_ios_api_recovery(self: &Arc<Self>) {
+    pub(crate) fn spawn_ios_api_recovery(self: &Arc<Self>) -> tauri::async_runtime::JoinHandle<()> {
         let me = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             let _single = me.ios_api_recovery.lock().await;
@@ -1386,7 +1386,7 @@ impl ProxyRuntime {
                     return;
                 }
             }
-        });
+        })
     }
 }
 

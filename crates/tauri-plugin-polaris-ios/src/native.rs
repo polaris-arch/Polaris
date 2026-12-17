@@ -20,6 +20,10 @@ pub fn notify_vpn_status_changed() {
     }
 }
 
+pub fn app() -> Option<&'static tauri::AppHandle> {
+    PLUGIN.get().map(|plugin| plugin.app())
+}
+
 /// Keeps a file that only matters to this device out of system backups.
 pub fn exclude_from_backup(path: &std::path::Path) -> Result<(), String> {
     let plugin = PLUGIN.get().ok_or("iOS VPN plugin is not initialized")?;

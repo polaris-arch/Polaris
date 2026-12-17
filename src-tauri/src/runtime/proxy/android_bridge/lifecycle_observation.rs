@@ -20,6 +20,8 @@ pub(super) struct TerminalEvent {
 #[serde(rename_all = "camelCase")]
 pub(super) enum SystemStatusEvent {
     SystemStartChanged,
+    /// 小组件上点的分流策略（Kotlin `VpnBridge.requestRouting`）。
+    SetRouting(polaris_config_engine::user_config::ProxyMode),
 }
 
 #[derive(serde::Deserialize)]

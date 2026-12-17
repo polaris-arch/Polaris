@@ -4695,17 +4695,16 @@ fn quick_connect_reusable(rt: &ProxyRuntime) -> bool {
     let saved = std::fs::read(rt.config.path()).unwrap();
     rt.update_quick_connect(&saved, &rt.pending_changes())
         .unwrap();
-    let state = std::fs::read(
-        rt.config
-            .join(super::super::quick_connect::QUICK_CONNECT_FILE),
-    );
-    let Some(digest) = state.ok().and_then(|state| {
-        let state: Value = serde_json::from_slice(&state).unwrap();
-        Some(state.get("configDigest")?.as_str()?.to_owned())
-    }) else {
-        return false;
-    };
-    digest == polaris_updater::sha256_hex(&saved)
+    quick_connect_state(rt)
+        .get("configDigest")
+        .is_some_and(|digest| *digest == polaris_updater::sha256_hex(&saved))
+}
+
+fn quick_connect_state(rt: &ProxyRuntime) -> Value {
+    let path = rt
+        .config
+        .join(super::super::quick_connect::QUICK_CONNECT_FILE);
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
 /// 这些名字在 Swift 里对不上不会报错，只会让 iOS 的小组件永远要求打开 App。
@@ -4758,26 +4757,50 @@ fn quick_connect_reuses_only_a_config_the_core_confirmed() {
         .save_full(&two_node_config(7891, "node-a"))
         .unwrap();
     assert!(!quick_connect_reusable(&rt), "没有起过核就没有可沿用的");
+    assert_eq!(
+        quick_connect_state(&rt)["node"],
+        "Node A",
+        "没连过也要显示选中的节点"
+    );
 
     let applied = quick_connect_confirmed(&rt);
     assert!(quick_connect_reusable(&rt));
-    let state: Value = serde_json::from_slice(
-        &std::fs::read(
-            rt.config
-                .join(super::super::quick_connect::QUICK_CONNECT_FILE),
-        )
-        .unwrap(),
-    )
-    .unwrap();
+    let state = quick_connect_state(&rt);
     assert_eq!(
-        (&state["node"], &state["auto"], &state["proxyMode"]),
-        (&"Node A".into(), &false.into(), &"smart".into())
+        (&state["node"], &state["proxyMode"], state.get("running")),
+        (&"Node A".into(), &"smart".into(), None)
     );
 
     let mut edited = applied.clone();
     edited["selectedServerId"] = "node-b".into();
+    edited["proxyMode"] = "global".into();
     rt.config.save_full(&edited).unwrap();
     assert!(!quick_connect_reusable(&rt), "改动还没应用");
+    let state = quick_connect_state(&rt);
+    assert_eq!(
+        (&state["node"], &state["proxyMode"], &state["running"]),
+        (
+            &"Node B".into(),
+            &"global".into(),
+            &serde_json::json!({"node": "Node A", "proxyMode": "smart"})
+        )
+    );
+    edited["selectedServerId"] = "__direct__".into();
+    rt.config.save_full(&edited).unwrap();
+    assert!(!quick_connect_reusable(&rt));
+    let state = quick_connect_state(&rt);
+    assert_eq!(
+        (state.get("node"), &state["exit"]),
+        (None, &"direct".into())
+    );
+    edited["servers"] = serde_json::json!([]);
+    rt.config.save_full(&edited).unwrap();
+    assert!(!quick_connect_reusable(&rt));
+    assert_eq!(
+        quick_connect_state(&rt).get("exit"),
+        None,
+        "没有节点就什么都不显示"
+    );
     rt.config.save_full(&applied).unwrap();
     assert!(quick_connect_reusable(&rt));
 

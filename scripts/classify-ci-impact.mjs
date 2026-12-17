@@ -936,6 +936,7 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
     + '事实只剩一份、对拍门已删 ⇒ 本子树诚实地退出打包判据面。'
     + '将来若又出现「被打包脚本读取的源码常量」，必须重新单列 —— '
     + 'ui/src/contracts/ci-impact-coverage-contract.test.ts 会按 verify-packaging 的实际读取面反向校验。',
+  'src-tauri/src/ios_quick_routing.rs': APP_LOGIC('iOS 小组件切换分流策略的 FFI 入口'),
   'src-tauri/src/runtime.rs': APP_LOGIC('runtime 模块根'),
   'src-tauri/src/session_restore.rs': APP_LOGIC(
     '结束会话恢复回执的有界等待与迟到交接；同名子目录仅含 cfg(test) 回归，不改变包结构、资产或随包核契约',

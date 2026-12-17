@@ -128,6 +128,10 @@ use process_supervision::DirectCoreRun;
 pub(crate) use process_supervision::DirectCoreSlot;
 #[cfg(target_os = "ios")]
 pub use process_supervision::IosSystemVpnPhase;
+#[cfg(mobile)]
+pub(crate) use quick_connect::quick_controls_ready;
+#[cfg(target_os = "ios")]
+pub(crate) use quick_connect::set_quick_mode_once_launched;
 #[cfg(windows)]
 pub(crate) use route_replan::ManagedTunAliases;
 use route_replan::RuntimeBindingState;

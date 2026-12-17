@@ -879,6 +879,18 @@ mod handle {
                             Ok(LifecycleEvent::SystemStatus(
                                 SystemStatusEvent::SystemStartChanged,
                             )) => true,
+                            Ok(LifecycleEvent::SystemStatus(SystemStatusEvent::SetRouting(
+                                mode,
+                            ))) => {
+                                if let Some(plugin) = PLUGIN.get() {
+                                    let app = plugin.app().clone();
+                                    tauri::async_runtime::spawn(async move {
+                                        super::super::quick_connect::set_quick_mode(&app, mode)
+                                            .await;
+                                    });
+                                }
+                                false
+                            }
                             Ok(LifecycleEvent::Terminal(event)) => observation()
                                 .lock()
                                 .is_ok_and(|mut state| state.observe(event)),

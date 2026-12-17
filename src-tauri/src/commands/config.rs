@@ -2821,7 +2821,7 @@ pub(crate) fn emit_config_changed_signal(app: &AppHandle) {
     let _ = app.emit(EVENT_CONFIG_CHANGED, json!({}));
     // 磁贴和小组件每次保存后都要重新判断能否沿用上次的配置，而停核时的保存不走差集推送。
     // 放进任务里：调用方可能正持有发布锁。
-    #[cfg(target_os = "android")]
+    #[cfg(mobile)]
     if let Some(state) = app.try_state::<AppRuntime>() {
         let proxy = state.proxy.clone();
         tauri::async_runtime::spawn(async move { proxy.push_pending_changes() });

@@ -51,6 +51,12 @@ fn old_event_and_late_stop_ack_cannot_clear_successor() {
         hint,
         LifecycleEvent::SystemStatus(SystemStatusEvent::SystemStartChanged)
     ));
+    assert!(matches!(
+        serde_json::from_str(r#"{"setRouting":"global"}"#).unwrap(),
+        LifecycleEvent::SystemStatus(SystemStatusEvent::SetRouting(
+            polaris_config_engine::user_config::ProxyMode::Global
+        ))
+    ));
     assert!(serde_json::from_str::<LifecycleEvent>("{}").is_err());
     let terminal = serde_json::from_str::<LifecycleEvent>(
         r#"{"runId":"b","birthNonce":"birth-b","state":"closed"}"#,
