@@ -134,6 +134,7 @@ impl UnlockDetector {
             blocked_reason: None,
             not_ready: None,
             low_confidence: None,
+            ios_measurement_epoch: None,
         }
     }
 }

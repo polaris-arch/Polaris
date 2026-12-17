@@ -131,7 +131,12 @@ fn pool_selector_uses_ticket_transport_when_measuring_a_bound_node() {
     assert!(legacy.contains("Some(ticket)=>proxy.probe_select_slot_bound(ticket,slot,tag).await"));
     assert!(legacy.contains("None=>proxy.probe_select_slot(generation,slot,tag).await"));
     assert!(legacy.contains(".probe_select_slot_on_graph(scope,generation,slot,tag)"));
-    assert!(body.contains("proxy.validate_ready_main(ticket).await.is_ok()"));
+    assert!(body.contains("|_| pool_ticket_is_current(proxy, ticket, observed_scope),"));
+    let current = compact_production_fn("async fn pool_ticket_is_current(");
+    assert!(
+        current.contains("(Some(ticket),None)=>proxy.validate_ready_main(ticket).await.is_ok()")
+    );
+    assert!(current.contains("proxy.check_ready_main(ticket).is_ok()&&scope.is_current().await"));
     assert!(body.contains("bound_speed_io("));
     let bound = crate::commands::guard_scan::impl_method_body(
         &crate_code("runtime/proxy.rs"),
@@ -2493,7 +2498,7 @@ fn missing_mixed_port_error_does_not_claim_the_core_is_down() {
         "pub async fn server_speed_test(",
     );
     let branch = body
-        .find("if measuring_main && local_proxy.is_none() {")
+        .find("if measuring_main && local_proxy.is_none() && observed_pool.is_none() {")
         .expect("半态腿锚点消失，守卫已失去判据");
     // 该分支到下一条早退之间的文案。
     let tail = &body[branch..];
@@ -2823,9 +2828,18 @@ fn pool_leg_wires_dirty_prefilter_before_running_waves() {
         );
     assert!(compact.contains("letsaved=matchstate.config().current(){"));
     assert!(compact.contains("letconfig=matchstate.config().current(){"));
+    assert!(
+        compact.contains(
+            "letrunning_fingerprints=ifobserved{connection_fingerprints.clone()}\
+             else{proxy.speed_measurement_fingerprints()};"
+        ),
+        "只有接管的 iOS 会话没有起核摘要；其余一律与起核完整连接摘要比对"
+    );
     let prefilter = compact
-        .find("partition_dirty(&requested,&proxy.speed_measurement_fingerprints(),&connection_fingerprints,)")
-        .expect("池路径必须现场算 dirty 集：「旧」= 起核完整连接摘要，「新」= 当前配置完整连接摘要");
+        .find("partition_dirty(&requested,&running_fingerprints,&connection_fingerprints)")
+        .expect(
+            "池路径必须现场算 dirty 集：「旧」= 起核完整连接摘要，「新」= 当前配置完整连接摘要",
+        );
     let run = compact
         .find(
             "run_pool_speed_test(&app,&proxy,&targets,&requested,&url,\
@@ -4183,7 +4197,8 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     assert!(pool.contains(
         "RunEvents::new(run_id,&skip_request,CoreInstance::Main{\
          generation:proxy.core_generation(),start_time:proxy.status().start_time,},\
-         proxy.ready_main_emission_digest(proxy.core_generation()),targets.fingerprints.clone(),"
+         emission_digest.clone().or_else(||proxy.ready_main_emission_digest(proxy.core_generation())),\
+         targets.fingerprints.clone(),"
     ));
     assert!(manual.contains(
         "RunEvents::new(&run_id,&fallback_skip_request,CoreInstance::Main{\
@@ -4202,7 +4217,8 @@ fn production_entries_wire_origin_instance_cancel_and_terminal() {
     assert!(pool.contains("path:MeasurePath::Candidate,"));
     assert!(pool.contains(
         "RunEvents::new(run_id,&request,CoreInstance::Main{generation:gen0,\
-         start_time:proxy.status().start_time,},proxy.ready_main_emission_digest(gen0),\
+         start_time:proxy.status().start_time,},\
+         emission_digest.or_else(||proxy.ready_main_emission_digest(gen0)),\
          targets.fingerprints.clone(),"
     ));
     assert_eq!(occurrences(&pool, "CoreInstance::Temp"), 0);

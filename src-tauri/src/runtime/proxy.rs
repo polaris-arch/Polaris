@@ -57,8 +57,8 @@ mod pending_changes;
 mod prerequisite;
 pub(crate) mod runtime_config;
 pub(crate) use prerequisite::{
-    ActionBinding, ActionRequirement, MainPrerequisiteError, NormalMainAction, ReadyMainTicket,
-    StartupAdmission,
+    ActionBinding, ActionRequirement, MainPrerequisiteError, NormalMainAction, ObservedPool,
+    ReadyMainTicket, StartupAdmission,
 };
 // `pub(crate)`：`commands::config` 的排除面预览要用同一份 `platform_tag` /
 // `enumerate_own_lan_cidrs` —— 预览若自己另探一次平台或网卡，就成了第二真值源。

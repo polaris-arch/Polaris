@@ -94,8 +94,8 @@ use crate::response::ApiResponse;
 use crate::runtime::auto_switch::CandidateProbe;
 use crate::runtime::measurement_ledger::{self, MeasurementLedger};
 use crate::runtime::proxy::{
-    ActionBinding, ActionRequirement, LocalHttpProxy, LocalInbound, NormalMainAction, ProxyRuntime,
-    ReadyMainTicket, SpeedBindingContext, SpeedProbeTargets,
+    ActionBinding, ActionRequirement, LocalHttpProxy, LocalInbound, NormalMainAction, ObservedPool,
+    ProxyRuntime, ReadyMainTicket, SpeedBindingContext, SpeedProbeTargets,
 };
 use crate::runtime::speedtest::{
     emit_speed_test_done, is_temp_core_superseded, InterruptReason, TempCoreDeps, TempCoreOutcome,
@@ -336,6 +336,40 @@ pub(crate) struct CapturedPoolGraph {
     pub(crate) client: SingBoxApiClient,
     pub(crate) graph: Arc<str>,
     pub(crate) can_select: bool,
+}
+
+impl CapturedPoolGraph {
+    pub(crate) async fn is_current(&self) -> bool {
+        read_pool_graph(&self.client)
+            .await
+            .is_some_and(|(_, graph, _)| graph == self.graph)
+    }
+}
+
+/// An adopted session has no App publication. Its attested Core identity takes that place.
+pub(crate) async fn capture_observed_pool_graph(pool: &ObservedPool) -> Option<CapturedPoolGraph> {
+    let (active, graph, can_select) = read_pool_graph(&pool.client).await?;
+    (active == pool.active).then(|| CapturedPoolGraph {
+        client: pool.client.clone(),
+        graph,
+        can_select,
+    })
+}
+
+/// The ticket still authorizes this round. An adopted session compares the Core graph itself:
+/// its full recheck reads the exit too, which a pool round does not depend on.
+async fn pool_ticket_is_current(
+    proxy: &ProxyRuntime,
+    ticket: Option<&ReadyMainTicket>,
+    observed_scope: Option<&CapturedPoolGraph>,
+) -> bool {
+    match (ticket, observed_scope) {
+        (Some(ticket), Some(scope)) => {
+            proxy.check_ready_main(ticket).is_ok() && scope.is_current().await
+        }
+        (Some(ticket), None) => proxy.validate_ready_main(ticket).await.is_ok(),
+        (None, _) => true,
+    }
 }
 
 pub(crate) async fn capture_pool_graph(
@@ -2812,7 +2846,14 @@ pub async fn server_speed_test(
     let observed_exit = ticket
         .as_ref()
         .and_then(ReadyMainTicket::ios_measurement_server_id);
-    let measuring_main = status.running || observed_exit.is_some();
+    let observed = ticket
+        .as_ref()
+        .is_some_and(|ticket| ticket.ios_measurement_epoch().is_some());
+    let observed_pool = ticket
+        .as_ref()
+        .filter(|_| !current_only)
+        .and_then(ReadyMainTicket::observed_pool);
+    let measuring_main = status.running || observed;
     let server_ids = if current_only {
         let Some(id) = observed_exit else {
             return Ok(ApiResponse::err_with_code(
@@ -2845,7 +2886,7 @@ pub async fn server_speed_test(
     //
     // 判据是 `local_http_proxy()` 而不是 `mixed_port == 0`：Android 不发射 mixed 入站、`mixed_port` 恒 0，
     // 旧判据会让 Android 上**每一次**测速都在这里报「端口分配失败」（α 批修）。
-    if measuring_main && local_proxy.is_none() {
+    if measuring_main && local_proxy.is_none() && observed_pool.is_none() {
         return Ok(ApiResponse::err(
             "代理核在运行但本地代理端口缺失（端口分配失败），本层无从测速：重启内核后重试",
         ));
@@ -2890,7 +2931,7 @@ pub async fn server_speed_test(
     let requested_all = server_ids
         .clone()
         .unwrap_or_else(|| all_server_ids(&config));
-    let native_owned = if observed_exit.is_some() {
+    let native_owned = if observed {
         Default::default()
     } else {
         crate::runtime::proxy::native_auto::native_owned_members(&config)
@@ -2953,21 +2994,32 @@ pub async fn server_speed_test(
         .as_ref()
         .map_or_else(|| proxy.core_generation(), ReadyMainTicket::generation);
     let pool_graph = proxy.published_pool_graph(generation);
-    if let Some(targets) = proxy
-        .speed_probe_targets()
-        .filter(|_| observed_exit.is_none())
-    {
+    let pool_targets = match observed_pool {
+        Some(pool) => Some(SpeedProbeTargets {
+            pool_ports: ticket
+                .as_ref()
+                .map_or_else(Vec::new, |ticket| ticket.probe_ports().to_vec()),
+            auth: None,
+            id_to_tag: pool.id_to_tag,
+            fingerprints: current_server_fingerprints(&config),
+        }),
+        None => proxy.speed_probe_targets().filter(|_| !observed),
+    };
+    if let Some(targets) = pool_targets {
         let requested = manual_requested.clone();
         // 波前预筛第三腿（dirty）的入参：起核快照指纹 vs **ConfigManager 最新** config 的当前指纹。
         // 当前侧取自 `config`（本函数开头刚读的最新配置），不取运行核的 config 镜像 —— 后者在「订阅 OFF
         // 自动刷新」这类不经 switch_mode 的路径上会滞后 ⇒ 漏判 dirty（对齐 上游 F-B 修正）。
         let connection_fingerprints =
             crate::runtime::node_fingerprints::measurement_table_json(&config);
-        let dirty_pending = partition_dirty(
-            &requested,
-            &proxy.speed_measurement_fingerprints(),
-            &connection_fingerprints,
-        );
+        // 接管的会话没有起核快照：票据只保留已证实连接未变的节点，其余按未入池如实缺席。
+        let running_fingerprints = if observed {
+            connection_fingerprints.clone()
+        } else {
+            proxy.speed_measurement_fingerprints()
+        };
+        let dirty_pending =
+            partition_dirty(&requested, &running_fingerprints, &connection_fingerprints);
         // 波前预筛第二腿的入参：**取值在 await 之前**（`State` 不跨 await 持有）。TS 状态活态读 mesh 末帧
         // 缓存（`ts_status_event`），判据见 [`ts_node_ready`]。
         let ts_pending = partition_ts_not_ready(&requested, &tailscale_ids, &|id| {
@@ -3459,6 +3511,10 @@ async fn run_pool_speed_test(
         prefilter.dirty,
         prefilter.ts_pending,
     );
+    let observed = ticket.and_then(ReadyMainTicket::observed_pool);
+    let emission_digest = ticket
+        .and_then(ReadyMainTicket::ios_measurement_emission_digest)
+        .map(str::to_owned);
 
     let skip_request = SpeedTestRequest {
         origin: SpeedTestOrigin::Manual,
@@ -3474,7 +3530,9 @@ async fn run_pool_speed_test(
             generation: proxy.core_generation(),
             start_time: proxy.status().start_time,
         },
-        proxy.ready_main_emission_digest(proxy.core_generation()),
+        emission_digest
+            .clone()
+            .or_else(|| proxy.ready_main_emission_digest(proxy.core_generation())),
         targets.fingerprints.clone(),
         context.cloned(),
     )
@@ -3522,18 +3580,19 @@ async fn run_pool_speed_test(
 
     // §15.11 让位（超代）基准：本轮归属的核世代。三检查点均以它比对（见 [`drive_pool_waves`]）。
     let gen0 = ticket.map_or_else(|| proxy.core_generation(), ReadyMainTicket::generation);
-    let scope = match prefilter.pool_graph {
-        Some(expected) => capture_pool_graph(proxy, gen0, expected).await,
-        None => None,
+    let scope = match (&observed, prefilter.pool_graph) {
+        (Some(pool), _) => capture_observed_pool_graph(pool).await,
+        (None, Some(expected)) => capture_pool_graph(proxy, gen0, expected).await,
+        (None, None) => None,
     };
     let graph = scope.as_ref().map(|scope| Arc::clone(&scope.graph));
+    let observed_scope = scope.as_ref().filter(|_| observed.is_some());
     let invalid = Arc::new(AtomicBool::new(false));
     let superseded = || {
-        graph
-            .as_deref()
-            .is_none_or(|graph| !proxy.pool_graph_is_current(gen0, graph))
-            || invalid.load(Ordering::SeqCst)
-            || proxy.native_owns_any(requested)
+        graph.as_deref().is_none_or(|graph| {
+            observed.is_none()
+                && (!proxy.pool_graph_is_current(gen0, graph) || proxy.native_owns_any(requested))
+        }) || invalid.load(Ordering::SeqCst)
             || ticket.is_some_and(|ticket| proxy.check_ready_main(ticket).is_err())
     };
 
@@ -3551,13 +3610,22 @@ async fn run_pool_speed_test(
             generation: gen0,
             start_time: proxy.status().start_time,
         },
-        proxy.ready_main_emission_digest(gen0),
+        emission_digest.or_else(|| proxy.ready_main_emission_digest(gen0)),
         targets.fingerprints.clone(),
         context.cloned(),
     )
-    .with_core_binary_sha256(proxy.measurement_core_sha256())
+    .with_core_binary_sha256(
+        ticket
+            .and_then(ReadyMainTicket::ios_measurement_core_sha256)
+            .map(str::to_owned)
+            .or_else(|| proxy.measurement_core_sha256()),
+    )
     .with_pool_graph(graph.clone())
-    .with_connection_fingerprints(proxy.speed_measurement_fingerprints())
+    .with_connection_fingerprints(if observed.is_some() {
+        prefilter.connection_fingerprints.clone()
+    } else {
+        proxy.speed_measurement_fingerprints()
+    })
     .with_skipped(vec![
         ("notInPool", not_in_pool.len()),
         ("dirty", dirty.len()),
@@ -3583,12 +3651,7 @@ async fn run_pool_speed_test(
                     return select_legacy_pool_slot(scope, proxy, gen0, slot, &tag, None).await;
                 }
                 bound_speed_io(
-                    |_| async {
-                        match ticket {
-                            Some(ticket) => proxy.validate_ready_main(ticket).await.is_ok(),
-                            None => true,
-                        }
-                    },
+                    |_| pool_ticket_is_current(proxy, ticket, observed_scope),
                     &invalid,
                     || select_legacy_pool_slot(scope, proxy, gen0, slot, &tag, ticket),
                 )
@@ -3602,16 +3665,12 @@ async fn run_pool_speed_test(
             let auth = targets.auth.clone();
             let runtime = Arc::clone(proxy);
             let ticket = ticket.cloned();
+            let observed_scope = observed_scope.cloned();
             let invalid = Arc::clone(&invalid);
             let readback = readback.clone();
             async move {
                 bound_speed_io(
-                    |_| async {
-                        match ticket.as_ref() {
-                            Some(ticket) => runtime.validate_ready_main(ticket).await.is_ok(),
-                            None => true,
-                        }
-                    },
+                    |_| pool_ticket_is_current(&runtime, ticket.as_ref(), observed_scope.as_ref()),
                     &invalid,
                     || measure_slot(&readback, slot, port, auth.as_ref(), &url, probe),
                 )

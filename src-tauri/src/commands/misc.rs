@@ -24,6 +24,8 @@ pub(crate) use dashboard::{
 pub(crate) use ipinfo::defer_exit_ip_refresh;
 pub use ipinfo::ipinfo_get;
 pub(super) use ipinfo::run_bound_ipinfo;
+#[cfg(target_os = "ios")]
+pub(super) use ipinfo::ObservedIosRead;
 pub use ipinfo::IPINFO_SETTLE_DELAY_MS;
 pub(crate) use ipinfo::{
     ipinfo_probe_is_current, mark_ipinfo_proxy_blocked, schedule_ipinfo_refresh,

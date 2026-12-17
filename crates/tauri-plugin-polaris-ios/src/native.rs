@@ -1779,6 +1779,8 @@ pub struct ColdMeasurementStart {
     pub blocks_exit: bool,
     pub api_port: u16,
     pub probe_port: u16,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub probe_pool_ports: Vec<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_canary: Option<ObservedNetworkCanary>,
 }
@@ -2494,6 +2496,8 @@ pub struct ObservedMeasurement {
     pub targets: MeasurementTargets,
     pub api_port: u16,
     pub probe_port: u16,
+    /// Empty when the running provider predates this field or has no usable pool.
+    pub probe_pool_ports: Vec<u16>,
     pub incarnation: String,
     pub applied_revision: u64,
     pub effective_digest: String,
@@ -2528,6 +2532,7 @@ struct MeasurementObservation {
     hot: Option<bool>,
     api_port: Option<u16>,
     probe_port: Option<u16>,
+    probe_pool_ports: Option<Vec<u16>>,
     incarnation: String,
     applied_revision: String,
     effective_digest: String,
@@ -2763,11 +2768,17 @@ pub async fn observe_current_measurement(
     {
         return Err("ReadyUnknown: The original VPN measurement observation changed".into());
     }
+    let mut used = BTreeSet::from([0, api_port, probe_port]);
+    let probe_pool_ports = view
+        .probe_pool_ports
+        .filter(|ports| ports.iter().all(|port| used.insert(*port)))
+        .unwrap_or_default();
     Ok(ObservedMeasurement {
         session,
         targets,
         api_port,
         probe_port,
+        probe_pool_ports,
         incarnation: view.incarnation,
         applied_revision: revision(&view.applied_revision)
             .filter(|revision| *revision > 0)

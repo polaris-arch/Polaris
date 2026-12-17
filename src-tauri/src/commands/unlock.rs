@@ -36,6 +36,9 @@ struct UnlockBinding<'a, G> {
 
 #[async_trait::async_trait]
 impl<G: ManualBindingGuard> ManualBindingGuard for UnlockBinding<'_, G> {
+    fn measurement_epoch(&self) -> Option<&str> {
+        self.main.measurement_epoch()
+    }
     fn is_observed_session(&self) -> bool {
         self.main.is_observed_session()
     }
@@ -87,6 +90,9 @@ impl<G: ManualBindingGuard> polaris_unlock::UnlockHttp for BoundUnlockClient<'_,
 }
 
 impl<G: ManualBindingGuard, S: UnlockEventSink> UnlockEventSink for BoundUnlockSink<'_, G, S> {
+    fn ios_measurement_epoch(&self) -> Option<String> {
+        self.guard.measurement_epoch().map(str::to_owned)
+    }
     fn confirm_publication(&self) -> impl std::future::Future<Output = bool> + Send {
         let guard = self.guard;
         async move { !guard.is_observed_session() || guard.validate().await.is_ok() }
@@ -152,6 +158,9 @@ pub(super) async fn run_bound_unlock_cycle<G: ManualBindingGuard + Clone + 'stat
     force: bool,
     main: &G,
 ) -> Result<UnlockSnapshot, ManualCheckFailure> {
+    if let Some(measurement) = main.measurement_epoch() {
+        unlock.drop_other_ios_epoch(measurement);
+    }
     let epoch = unlock.epoch();
     let guard = UnlockBinding {
         main,
@@ -167,7 +176,8 @@ pub(super) async fn run_bound_unlock_cycle<G: ManualBindingGuard + Clone + 'stat
         if guard.is_observed_session() {
             guard.validate().await?;
         }
-        let snapshot = UnlockSnapshot::blocked(reason);
+        let mut snapshot = UnlockSnapshot::blocked(reason);
+        snapshot.ios_measurement_epoch = sink.ios_measurement_epoch();
         if !unlock.publish_terminal(&sink, epoch, &snapshot) {
             return Err(ManualCheckFailure::new("superseded"));
         }
@@ -241,6 +251,37 @@ pub(super) async fn run_bound_unlock_cycle<G: ManualBindingGuard + Clone + 'stat
         });
     }
     Ok(snapshot)
+}
+
+/// 接管一个仍在运行的 iOS 会话后的自动检测，与同一时刻的自动出口 IP 检测并行。只经已证实的探测
+/// 入站出网，不启动 VPN，所以不经「测量说明」；身份没变时命中 TTL 缓存，不重复请求。
+#[cfg(target_os = "ios")]
+pub(crate) fn spawn_observed_ios_unlock(
+    app: &AppHandle,
+    proxy: std::sync::Arc<crate::runtime::proxy::ProxyRuntime>,
+    proof: std::sync::Arc<crate::runtime::proxy::ColdIosMeasurement>,
+) {
+    use tauri::Manager;
+
+    let Some(route) = proof.http_probe() else {
+        return;
+    };
+    let Some(unlock) = app
+        .try_state::<AppRuntime>()
+        .map(|state| std::sync::Arc::clone(&state.unlock))
+    else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let exit_blocked = proof.exit_blocked();
+        let guard = super::misc::ObservedIosRead { proxy, proof };
+        if let Err(error) =
+            run_bound_unlock_cycle(&app, &unlock, &route, exit_blocked, false, &guard).await
+        {
+            log::debug!("接管会话的解锁检测未落定：{}", error.code);
+        }
+    });
 }
 
 /// item6：选中 TS 出口是否直判无效（`unlock_gate_reason` 的 `exit_blocked` 输入）。

@@ -752,6 +752,7 @@ struct TunnelMeasurementCapture: Codable {
     let blocksExit: Bool?
     let apiPort: UInt16
     let probePort: UInt16
+    let probePoolPorts: [UInt16]?
     let networkCanary: TunnelObservedCanary?
 
     var binding: TunnelMeasurementBinding? {
@@ -837,6 +838,8 @@ struct TunnelObservedCanary: Codable {
 struct TunnelHotMeasurement {
     let apiPort: UInt16
     let probePort: UInt16
+    /// `probe-in-k` ports in slot order. Nil leaves only the current exit measurable.
+    let probePoolPorts: [UInt16]?
     let bindingFingerprint: SHA256.Digest?
 
     private struct Graph: Decodable {
@@ -865,7 +868,24 @@ struct TunnelHotMeasurement {
               api != 0, probe != 0, api != probe
         else { return nil }
         let binding = bytes.count <= TunnelMeasurementCapture.maximumBytes ? fingerprint(bytes) : nil
-        return Self(apiPort: api, probePort: probe, bindingFingerprint: binding)
+        return Self(apiPort: api, probePort: probe,
+            probePoolPorts: poolPorts(graph.inbounds ?? [], besides: [api, probe]), bindingFingerprint: binding)
+    }
+
+    private static func poolPorts(_ inbounds: [Graph.Entry], besides reserved: [UInt16]) -> [UInt16]? {
+        let prefix = "probe-in-"
+        let slots = inbounds.compactMap { entry -> (slot: Int, port: UInt16)? in
+            guard entry.type == "http", entry.listen == "127.0.0.1",
+                  let port = entry.listen_port, port != 0,
+                  let tag = entry.tag, tag.hasPrefix(prefix), let slot = Int(tag.dropFirst(prefix.count))
+            else { return nil }
+            return (slot, port)
+        }.sorted { $0.slot < $1.slot }
+        let ports = slots.map { $0.port }
+        // Slot k is also the index of probe-selector-k, so a gap cannot be closed up.
+        guard !ports.isEmpty, slots.map({ $0.slot }) == Array(0..<slots.count),
+              Set(ports + reserved).count == ports.count + reserved.count else { return nil }
+        return ports
     }
 
     static func attestedBoot(_ formatted: String, effectiveDigest: String) -> Self? {

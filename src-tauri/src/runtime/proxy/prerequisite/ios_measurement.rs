@@ -20,7 +20,7 @@ use polaris_singbox_grpc::{
     },
     ClientError, ConnectionEventFrames, Endpoint, LogFrames, SingBoxApiClient,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri_plugin_polaris_ios::{
     ColdMeasurementStart, IosTrafficHistoryOwner, MeasurementTargets, ObservedNetworkCanary,
     ObservedSessionReceipt, ReadySessionReceipt,
@@ -32,9 +32,9 @@ use super::super::network_canary::{
 };
 use super::super::{ProxyRuntime, ProxyStatus};
 use super::{
-    digest, ios_measurement_http_proxy, ios_measurement_targets, read_ios_measurement_exit,
-    ActionBinding, MainPrerequisiteError, ObservedIosReadAttempt, ObservedIosTargets,
-    ReadyMainCore, ReadyMainTicket,
+    digest, ios_measurement_http_proxy, ios_measurement_pool_ports, ios_measurement_targets,
+    read_ios_measurement_exit, ActionBinding, MainPrerequisiteError, ObservedIosReadAttempt,
+    ObservedIosTargets, ReadyMainCore, ReadyMainTicket,
 };
 
 pub(in crate::runtime::proxy) enum IosReadyMain {
@@ -47,6 +47,8 @@ pub(in crate::runtime::proxy) enum IosReadyMain {
 pub struct IosMeasurementStatus {
     pub(crate) server_id: Option<String>,
     pub(crate) epoch: String,
+    /// Nodes other than the current exit can be measured through the probe pool.
+    pub(crate) pool: bool,
 }
 
 pub(crate) struct ColdIosMeasurement {
@@ -55,12 +57,13 @@ pub(crate) struct ColdIosMeasurement {
     saved: Weak<Value>,
     targets: Arc<ObservedIosTargets>,
     pub(super) client: Arc<SingBoxApiClient>,
-    active: RuntimeIdentity,
+    pub(super) active: RuntimeIdentity,
     control_revision: u64,
     pub(super) binary_sha256: String,
     api_secret: String,
     api_port: u16,
     probe_port: u16,
+    probe_pool_ports: Vec<u16>,
     live_exit: Option<String>,
     pub(super) actual_id: Option<String>,
     blocks_exit: Option<bool>,
@@ -136,6 +139,10 @@ impl ColdIosMeasurement {
             .is_some_and(|saved| !super::super::core_log::log_axes_from_config(&saved).1)
     }
 
+    pub(crate) fn exit_blocked(&self) -> bool {
+        self.blocks_exit == Some(true)
+    }
+
     pub(crate) fn http_probe(&self) -> Option<super::LocalHttpProxy> {
         ios_measurement_http_proxy(self.live_exit.as_deref(), self.probe_port).ok()
     }
@@ -174,6 +181,7 @@ pub(in crate::runtime::proxy) fn ios_measurement_start_capture(
         blocks_exit: blocked_runtime_exit(saved),
         api_port,
         probe_port,
+        probe_pool_ports: ios_measurement_pool_ports(emitted),
         network_canary: network_canary.and_then(|plan| {
             Some(ObservedNetworkCanary {
                 port: plan.port,
@@ -219,7 +227,11 @@ impl ProxyRuntime {
             return Err(MainPrerequisiteError::ConfigurationChanged);
         }
         let proof = self.capture_observed_ios_read(generation, &saved).await?;
-        binding.bind_ios_measurement_target(proof.actual_id.as_deref(), &proof.targets.saved)?;
+        binding.bind_ios_measurement_target(
+            proof.actual_id.as_deref(),
+            &proof.targets.saved,
+            !proof.probe_pool_ports.is_empty(),
+        )?;
         let ticket = ReadyMainTicket {
             core: Arc::new(ReadyMainCore {
                 generation,
@@ -232,7 +244,7 @@ impl ProxyRuntime {
                     ..ProxyStatus::default()
                 },
                 api_secret: proof.api_secret.clone(),
-                probe_ports: Vec::new(),
+                probe_ports: proof.probe_pool_ports.clone(),
                 local_http_proxy: proof.http_probe(),
                 committed: AtomicBool::new(true),
                 ios_receipt: IosReadyMain::Observed(proof),
@@ -316,9 +328,7 @@ impl ProxyRuntime {
                 observation.targets,
             )
             .await?;
-        let previous = previous_carrier.filter(|proof| {
-            proof.probe_port == probe_port && proof.control_revision == observation.control_revision
-        });
+        let previous = previous_carrier.filter(|proof| proof.probe_port == probe_port);
         let targets = previous
             .filter(|proof| {
                 std::ptr::eq(proof.saved.as_ptr(), saved.as_ref())
@@ -342,6 +352,22 @@ impl ProxyRuntime {
         )
         .await?;
         let actual_id = targets.saved_exit(live_exit.as_deref()).map(str::to_owned);
+        // The same session, graph, exit and configuration keep their epoch through a
+        // recapture, so results already measured for them stay current.
+        let epoch = digest(&json!([
+            generation,
+            observation.session.session_id(),
+            observation.session.request_id(),
+            observation.session.config_digest(),
+            observation.session.extension_generation(),
+            &active.incarnation,
+            active.applied_revision,
+            &active.effective_digest,
+            &live_exit,
+            &actual_id,
+            probe_port,
+            digest(saved)?,
+        ]))?;
         let canary_plan = self
             .resolve_observed_canary(saved, &profiles, observation.network_canary, hot_status)
             .await;
@@ -358,10 +384,11 @@ impl ProxyRuntime {
                 api_secret,
                 api_port,
                 probe_port,
+                probe_pool_ports: observation.probe_pool_ports,
                 live_exit,
                 actual_id,
                 blocks_exit,
-                epoch: uuid::Uuid::new_v4().to_string(),
+                epoch,
                 canary_plan,
                 canary: NetworkCanaryState::default(),
                 consumers_started: AtomicBool::new(false),
@@ -436,7 +463,7 @@ impl ProxyRuntime {
         if status.contract_version != 1
             || status.lookup_state != RuntimeLookupState::ActiveOnly as i32
             || status.active.as_ref() != Some(active)
-            || status.control_revision != control_revision
+            || status.control_revision < control_revision
             || status.persistence_mode != "app_authoritative_regeneration"
             || status.durable_applied_digest != active.effective_digest
             || !status.durable_owner_reload_acknowledged
@@ -503,11 +530,8 @@ impl ProxyRuntime {
                             }
                             if previous.belongs_to(generation, latest, observed)
                                 && Arc::ptr_eq(&previous.client, &candidate.client)
-                                && previous.active == candidate.active
-                                && previous.control_revision == candidate.control_revision
-                                && previous.live_exit == candidate.live_exit
-                                && previous.actual_id == candidate.actual_id
-                                && previous.probe_port == candidate.probe_port
+                                && previous.epoch == candidate.epoch
+                                && previous.probe_pool_ports == candidate.probe_pool_ports
                                 && previous.canary_plan == candidate.canary_plan
                             {
                                 return Ok((Arc::clone(previous), false));
@@ -602,6 +626,7 @@ impl ProxyRuntime {
             .map(|proof| IosMeasurementStatus {
                 server_id: proof.actual_id.clone(),
                 epoch: proof.epoch.clone(),
+                pool: !proof.probe_pool_ports.is_empty() && !proof.targets.saved.is_empty(),
             })
     }
 
@@ -680,8 +705,10 @@ impl ProxyRuntime {
                 if proof.logs_enabled() {
                     self.spawn_observed_ios_core_log(generation, Arc::clone(&proof));
                 }
+                let unlock = Arc::clone(&proof);
                 self.spawn_observed_network_canary(generation, proof);
                 crate::commands::misc::schedule_ipinfo_refresh(app, 0);
+                crate::commands::unlock::spawn_observed_ios_unlock(app, Arc::clone(self), unlock);
             }
             return true;
         }

@@ -20,6 +20,64 @@ fn observed_read_retries_on_the_same_owner_without_reopening_a_retired_generatio
     assert!(!attempt.begin(9, retry_at));
 }
 
+#[test]
+fn adopted_session_measures_every_node_only_with_an_attested_pool() {
+    let emitted = |inbounds: Value| -> polaris_config_engine::singbox::SingBoxConfig {
+        serde_json::from_value(serde_json::json!({
+            "log":{"level":"info","timestamp":true}, "inbounds":inbounds, "outbounds":[],
+        }))
+        .unwrap()
+    };
+    let slot = |tag: &str, kind: &str, listen: &str, port: u16| serde_json::json!({"type":kind,"tag":tag,"listen":listen,"listen_port":port});
+    let local = "127.0.0.1";
+    assert_eq!(
+        ios_measurement_pool_ports(&emitted(serde_json::json!([
+            slot("probe-proxy-in", "http", local, 9000),
+            slot("probe-in-1", "http", local, 9002),
+            slot("probe-in-0", "http", local, 9001),
+        ]))),
+        [9001, 9002],
+        "the port index is the probe-selector slot",
+    );
+    for first in [
+        slot("probe-in-0", "http", "0.0.0.0", 9001),
+        slot("probe-in-0", "mixed", local, 9001),
+        slot("probe-proxy-in", "http", local, 9001),
+    ] {
+        let config = emitted(serde_json::json!([
+            first,
+            slot("probe-in-1", "http", local, 9002)
+        ]));
+        assert!(ios_measurement_pool_ports(&config).is_empty());
+    }
+
+    let targets = BTreeMap::from([("first".to_owned(), "First".to_owned())]);
+    let bind = |ids: &[&str], current: bool, pool: bool| {
+        let binding = ActionBinding::new(
+            NormalMainAction::ManualSpeedTest,
+            "measure".into(),
+            &saved(),
+            ids.iter().map(|id| (*id).to_owned()).collect(),
+            None,
+        )
+        .unwrap();
+        let mut binding = if current {
+            binding.current_ios_exit()
+        } else {
+            binding.existing_only()
+        };
+        binding.bind_ios_measurement_target(Some("first"), &targets, pool)
+    };
+    let missing = Err(MainPrerequisiteError::TargetMissing);
+    assert_eq!(bind(&["first", "second"], false, true), Ok(()));
+    assert_eq!(bind(&["second"], false, true), Ok(()));
+    // A provider that reports no pool still measures its current exit only.
+    assert_eq!(bind(&["first", "second"], false, false), missing);
+    assert_eq!(bind(&["second"], false, false), missing);
+    assert_eq!(bind(&["first"], false, false), Ok(()));
+    assert_eq!(bind(&[], true, true), Ok(()));
+}
+
 fn saved() -> Value {
     let mut config = polaris_store::default_config();
     config["servers"] = serde_json::json!([

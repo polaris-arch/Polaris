@@ -114,12 +114,15 @@ impl ActionBinding {
         &mut self,
         actual_id: Option<&str>,
         targets: &BTreeMap<String, String>,
+        pool: bool,
     ) -> Result<(), MainPrerequisiteError> {
         if self.current_ios_exit {
             let id = actual_id.ok_or(MainPrerequisiteError::TargetMissing)?;
             self.target_ids = vec![id.to_owned()];
         }
+        // A pool round reports nodes outside the attested targets as not included.
         if self.action == NormalMainAction::ManualSpeedTest
+            && (self.current_ios_exit || !pool)
             && !matches!(self.target_ids.as_slice(), [id] if Some(id.as_str()) == actual_id && targets.contains_key(id))
         {
             return Err(MainPrerequisiteError::TargetMissing);
@@ -341,6 +344,19 @@ impl ReadyMainTicket {
         None
     }
 
+    /// The probe pool of an adopted iOS session, with the Core identity its rounds must keep.
+    pub(crate) fn observed_pool(&self) -> Option<ObservedPool> {
+        #[cfg(target_os = "ios")]
+        if let IosReadyMain::Observed(proof) = &self.core.ios_receipt {
+            return (!self.core.probe_ports.is_empty()).then(|| ObservedPool {
+                client: (*proof.client).clone(),
+                active: proof.active.clone(),
+                id_to_tag: self.core.targets.as_ref().clone(),
+            });
+        }
+        None
+    }
+
     #[cfg(target_os = "ios")]
     pub(super) fn ios_measurement_client(
         &self,
@@ -350,6 +366,13 @@ impl ReadyMainTicket {
             IosReadyMain::Started(_) => None,
         }
     }
+}
+
+/// Read and probe-slot access only. It carries no lifecycle, hot-update or Stop authority.
+pub(crate) struct ObservedPool {
+    pub(crate) client: polaris_singbox_grpc::SingBoxApiClient,
+    pub(crate) active: polaris_singbox_grpc::daemon::RuntimeIdentity,
+    pub(crate) id_to_tag: BTreeMap<String, String>,
 }
 
 #[derive(Clone)]
@@ -629,6 +652,25 @@ fn ios_measurement_targets(
     Some(targets_from_tags(effective, tags))
 }
 
+/// `probe-in-k` ports of this exact graph, in slot order.
+#[cfg(any(target_os = "ios", test))]
+fn ios_measurement_pool_ports(emitted: &polaris_config_engine::singbox::SingBoxConfig) -> Vec<u16> {
+    (0..)
+        .map_while(|slot| {
+            let tag = polaris_config_engine::builder::helpers::probe_pool_inbound_tag(slot);
+            emitted
+                .inbounds
+                .iter()
+                .find(|inbound| {
+                    inbound.tag == tag
+                        && inbound.type_field == "http"
+                        && inbound.listen.as_deref() == Some("127.0.0.1")
+                })
+                .and_then(|inbound| inbound.listen_port)
+        })
+        .collect()
+}
+
 #[cfg(any(target_os = "ios", test))]
 pub(super) async fn read_ios_measurement_exit(
     client: &polaris_singbox_grpc::SingBoxApiClient,
@@ -649,7 +691,9 @@ pub(super) async fn read_ios_measurement_exit(
         .map_err(|_| stale())?;
     if !client.captured_transport_live()
         || caps.active.as_ref() != Some(active)
-        || caps.control_revision != control_revision
+        // Probe-slot selection also advances this counter. The graph identity above and the
+        // exit read below stay exact; only a counter older than the observation is stale.
+        || caps.control_revision < control_revision
     {
         return Err(stale());
     }

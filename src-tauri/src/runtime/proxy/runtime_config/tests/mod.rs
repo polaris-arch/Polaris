@@ -6977,7 +6977,11 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
         )
         .unwrap()
         .current_ios_exit();
-        binding.bind_ios_measurement_target(targets.saved_exit(after.as_deref()), &targets.saved)
+        binding.bind_ios_measurement_target(
+            targets.saved_exit(after.as_deref()),
+            &targets.saved,
+            false,
+        )
     };
     assert_eq!(speed(&latest, &after_targets), Ok(()));
 
@@ -7006,6 +7010,55 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
     );
     assert_eq!(runtime.gate.generation(), pending.generation);
     assert_eq!(peer.mutations.load(Ordering::SeqCst), 0);
+
+    // Every pool round selects probe slots, and Core counts those selections in
+    // the control revision. They change neither the graph nor the exit.
+    peer.capabilities.lock().unwrap().control_revision = revision + 8;
+    assert_eq!(
+        read_ios_measurement_exit(&client, &active, revision, &after_targets.live, Some(false))
+            .await,
+        Ok(Some("active".into())),
+        "probe-slot writes cannot revoke the adopted session",
+    );
+    peer.capabilities.lock().unwrap().control_revision = revision;
+
+    // The adopted session has no App publication; its attested identity bounds a pool round.
+    let pool = crate::runtime::proxy::ObservedPool {
+        client: (*client).clone(),
+        active: daemon::RuntimeIdentity {
+            incarnation: "a".repeat(64),
+            ..active.clone()
+        },
+        id_to_tag: after_targets.live.clone(),
+    };
+    peer.probe_selection.store(true, Ordering::SeqCst);
+    {
+        let mut status = peer.status.lock().unwrap();
+        status.lookup_state = daemon::RuntimeLookupState::ActiveOnly as i32;
+        status.active = Some(pool.active.clone());
+    }
+    let scope = crate::commands::speedtest::capture_observed_pool_graph(&pool)
+        .await
+        .unwrap();
+    assert!(scope.can_select && scope.is_current().await);
+    peer.status.lock().unwrap().control_revision = revision + 8;
+    assert!(scope.is_current().await);
+    peer.status
+        .lock()
+        .unwrap()
+        .active
+        .as_mut()
+        .unwrap()
+        .applied_revision += 1;
+    assert!(
+        !scope.is_current().await,
+        "another graph ends the round instead of relabeling its samples",
+    );
+    assert!(
+        crate::commands::speedtest::capture_observed_pool_graph(&pool)
+            .await
+            .is_none()
+    );
 
     // A wrong group selection does not grant an HTTP path without attribution.
     *peer.selected_group_member.lock().unwrap() = Some("unattested".into());

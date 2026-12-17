@@ -1553,3 +1553,59 @@ async fn round_deadline_does_not_affect_fast_healthy_round() {
 }
 
 mod publication_regressions;
+
+struct ObservedSink<'a>(&'a RecordingSink, &'static str);
+
+impl UnlockEventSink for ObservedSink<'_> {
+    fn ios_measurement_epoch(&self) -> Option<String> {
+        Some(self.1.into())
+    }
+    fn progress(&self, service_id: &str, result: &UnlockResult) {
+        self.0.progress(service_id, result);
+    }
+    fn updated(&self, snapshot: &UnlockSnapshot) {
+        UnlockEventSink::updated(self.0, snapshot);
+    }
+    fn invalidated(&self, running: bool, exit_blocked: bool) {
+        UnlockEventSink::invalidated(self.0, running, exit_blocked);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn adopted_ios_results_are_reused_only_for_the_same_session_and_exit() {
+    let rt = runtime();
+    let sink = RecordingSink::default();
+    let rounds = |sink: &RecordingSink| sink.progress_count() / ServiceId::ALL.len();
+    let epoch_of = |snapshot: &UnlockSnapshot| snapshot.ios_measurement_epoch.clone();
+
+    let http = all_ok_mock();
+    rt.drop_other_ios_epoch("first");
+    let first = rt
+        .run(&http, &ObservedSink(&sink, "first"), false, || 1_000)
+        .await;
+    assert_eq!(epoch_of(&first).as_deref(), Some("first"));
+    assert_eq!(rounds(&sink), 1);
+
+    // Recapturing the same identity republishes the settled result without new requests.
+    rt.drop_other_ios_epoch("first");
+    let replayed = rt
+        .run(&http, &ObservedSink(&sink, "first"), false, || 2_000)
+        .await;
+    assert_eq!(replayed, first);
+    assert_eq!(rounds(&sink), 1);
+    assert_eq!(sink.updated().len(), 2);
+
+    // Another exit never inherits it, neither by TTL nor by the force floor.
+    for (epoch, force, round) in [("second", false, 2), ("third", true, 3)] {
+        rt.drop_other_ios_epoch(epoch);
+        let next = rt
+            .run(&http, &ObservedSink(&sink, epoch), force, || 3_000)
+            .await;
+        assert_eq!(epoch_of(&next).as_deref(), Some(epoch));
+        assert_eq!(rounds(&sink), round);
+    }
+    assert!(
+        sink.invalidated().is_empty(),
+        "no start/stop event is invented"
+    );
+}

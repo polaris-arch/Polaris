@@ -2021,9 +2021,10 @@ struct LifecycleTests {
         assert(lifecycle.report().managedColdStoreCohort == cohort)
         let boot = """
             {"savedDigest":"\(digest)","targetsDigest":"\(digest)","targets":{"opaque-node":"tag"},"blocksExit":false,
-             "apiPort":9001,"probePort":9002}
+             "apiPort":9001,"probePort":9002,"probePoolPorts":[9003,9004]}
             """
         let bootMeasurement = TunnelMeasurementCapture.decode(boot)
+        assert(bootMeasurement?.probePoolPorts == [9003, 9004])
         assert(bootMeasurement?.binding?.targets == ["opaque-node": "tag"])
         assert(bootMeasurement?.binding?.blocksExit == false)
         let legacyBoot = """
@@ -2031,7 +2032,7 @@ struct LifecycleTests {
             """
         let legacyMeasurement = TunnelMeasurementCapture.decode(legacyBoot)
         assert(legacyMeasurement?.targets == ["opaque-node": "tag"] && legacyMeasurement?.binding == nil &&
-            legacyMeasurement?.networkCanary == nil)
+            legacyMeasurement?.networkCanary == nil && legacyMeasurement?.probePoolPorts == nil)
         let reloadedGraph = """
             {"services":[{"type":"api","listen":"127.0.0.1","listen_port":9011,"secret":"hidden"}],
              "inbounds":[{"type":"tun","tag":"tun-in"},{"type":"http","tag":"probe-proxy-in",
@@ -2043,6 +2044,23 @@ struct LifecycleTests {
             """
         let hotMeasurement = TunnelHotMeasurement.decode(reloadedGraph)
         assert(hotMeasurement?.apiPort == 9011 && hotMeasurement?.probePort == 9012)
+        assert(hotMeasurement?.probePoolPorts == nil)
+        func pooled(_ entries: [(tag: String, type: String, listen: String, port: Int)]) -> [UInt16]? {
+            let inbounds = entries.map {
+                "{\"type\":\"\($0.type)\",\"tag\":\"\($0.tag)\",\"listen\":\"\($0.listen)\",\"listen_port\":\($0.port)},"
+            }.joined()
+            let graph = reloadedGraph.replacingOccurrences(of: "\"inbounds\":[", with: "\"inbounds\":[" + inbounds)
+            return TunnelHotMeasurement.decode(graph)?.probePoolPorts
+        }
+        let local = "127.0.0.1"
+        assert(pooled([("probe-in-1", "http", local, 9014), ("probe-in-0", "http", local, 9013)]) == [9013, 9014])
+        let tenSlots = (0..<11).map { (tag: "probe-in-\($0)", type: "http", listen: local, port: 9020 + $0) }
+        assert(pooled(tenSlots.reversed()) == (9020...9030).map { UInt16($0) })
+        assert(pooled([("probe-in-0", "http", "0.0.0.0", 9013), ("probe-in-1", "http", local, 9014)]) == nil)
+        assert(pooled([("probe-in-0", "mixed", local, 9013), ("probe-in-1", "http", local, 9014)]) == nil)
+        assert(pooled([("probe-in-0", "http", local, 9013), ("probe-in-1", "http", local, 9013)]) == nil)
+        assert(pooled([("probe-in-0", "http", local, 9012)]) == nil)
+        assert(pooled([("probe-in-0", "http", local, 0)]) == nil)
         assert(TunnelObservedCanary.fromActiveGraph(Data(reloadedGraph.utf8)) == nil)
         let activeCanaryGraph = """
             {"inbounds":[{"type":"direct","tag":"np-probe-in","listen":"127.0.0.1","listen_port":9123,"network":"udp"}],

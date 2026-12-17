@@ -518,21 +518,22 @@ async fn run_claimed_ipinfo<G: ManualBindingGuard>(
 }
 
 #[cfg(target_os = "ios")]
-struct ObservedIosIpinfo<'a> {
-    proxy: &'a crate::runtime::proxy::ProxyRuntime,
-    proof: std::sync::Arc<crate::runtime::proxy::ColdIosMeasurement>,
+#[derive(Clone)]
+pub(in crate::commands) struct ObservedIosRead {
+    pub(in crate::commands) proxy: std::sync::Arc<crate::runtime::proxy::ProxyRuntime>,
+    pub(in crate::commands) proof: std::sync::Arc<crate::runtime::proxy::ColdIosMeasurement>,
 }
 
 #[cfg(target_os = "ios")]
 #[async_trait::async_trait]
-impl ManualBindingGuard for ObservedIosIpinfo<'_> {
+impl ManualBindingGuard for ObservedIosRead {
     fn measurement_epoch(&self) -> Option<&str> {
         Some(self.proof.epoch())
     }
 
     fn check(&self) -> Result<(), ManualCheckFailure> {
         self.proof
-            .is_current(self.proxy)
+            .is_current(&self.proxy)
             .then_some(())
             .ok_or_else(|| ManualCheckFailure::new("superseded"))
     }
@@ -542,7 +543,7 @@ impl ManualBindingGuard for ObservedIosIpinfo<'_> {
         commit: impl FnOnce() -> Result<T, ManualCheckFailure>,
     ) -> Result<T, ManualCheckFailure> {
         self.proof
-            .with_current(self.proxy, commit)
+            .with_current(&self.proxy, commit)
             .ok_or_else(|| ManualCheckFailure::new("superseded"))?
     }
 
@@ -564,7 +565,10 @@ async fn run_observed_ios_ipinfo(app: &AppHandle, claim: (u64, u64)) -> bool {
         return false;
     };
     if let Some(route) = proof.http_probe() {
-        let guard = ObservedIosIpinfo { proxy, proof };
+        let guard = ObservedIosRead {
+            proxy: std::sync::Arc::clone(&state.proxy),
+            proof,
+        };
         let _ = run_claimed_ipinfo(app, state.http(), &route, &guard, claim).await;
     }
     true

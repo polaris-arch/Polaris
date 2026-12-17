@@ -201,6 +201,9 @@ pub struct UnlockSnapshot {
     /// true = 全部 checker 均 timeout（egress flap 期典型，低置信）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub low_confidence: Option<bool>,
+    /// 仅接管的 iOS 会话填写：这份结果所属的测量身份。前端据此判它是否仍对应当前出口。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ios_measurement_epoch: Option<String>,
 }
 
 impl UnlockSnapshot {
@@ -217,6 +220,7 @@ impl UnlockSnapshot {
             blocked_reason: None,
             not_ready: None,
             low_confidence: None,
+            ios_measurement_epoch: None,
         }
     }
 

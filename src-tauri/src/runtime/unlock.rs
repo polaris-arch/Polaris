@@ -216,6 +216,11 @@ pub trait UnlockEventSink {
         true
     }
 
+    /// The adopted iOS session this round belongs to; `None` for every App-started Core.
+    fn ios_measurement_epoch(&self) -> Option<String> {
+        None
+    }
+
     /// Runs only a short memory commit / synchronous event enqueue. Bound consumers hold their real main/config
     /// fence here; default ordinary consumers retain the existing epoch contract.
     fn with_current_commit(&self, commit: &mut dyn FnMut() -> bool) -> bool {
@@ -679,6 +684,23 @@ impl UnlockRuntime {
         sink.schedule_self_run(token);
     }
 
+    /// 接管的 iOS 会话换了身份（连接、运行图、出口或配置）时不经过起停那条失效腿：别的身份留下的
+    /// 快照既不能命中 TTL，也不能被 force 硬下限重放成这一次的结果。
+    pub(crate) fn drop_other_ios_epoch(&self, epoch: &str) {
+        let _commit = self
+            .commit_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // `last_snapshot()` 自己会取 commit_lock，这里已持有。
+        let other = self.last_snapshot.lock().is_ok_and(|last| {
+            last.as_ref()
+                .is_some_and(|snapshot| snapshot.ios_measurement_epoch.as_deref() != Some(epoch))
+        });
+        if other {
+            self.invalidate_locked(false);
+        }
+    }
+
     fn invalidate_locked(&self, keep_run_at: bool) -> u64 {
         self.bump_epoch();
         if let Ok(mut guard) = self.cache.lock() {
@@ -912,6 +934,7 @@ impl UnlockRuntime {
                 }
                 let snap = UnlockSnapshot {
                     not_ready: Some(true),
+                    ios_measurement_epoch: sink.ios_measurement_epoch(),
                     ..Default::default()
                 };
                 // 落定终态 → 漂移连击清零（本轮连 checker 都没跑，谈不上漂移；且已有终态收口，无自持循环）。
@@ -1045,6 +1068,7 @@ impl UnlockRuntime {
                         blocked_reason: None,
                         not_ready: None,
                         low_confidence: Some(true),
+                        ios_measurement_epoch: sink.ios_measurement_epoch(),
                     };
                     if self.epoch() != epoch0 || !sink.is_current() {
                         return UnlockSnapshot::default();
@@ -1089,6 +1113,7 @@ impl UnlockRuntime {
             blocked_reason: None,
             not_ready: None,
             low_confidence: low_confidence.then_some(true),
+            ios_measurement_epoch: sink.ios_measurement_epoch(),
         };
         if self.epoch() != epoch0 || !sink.is_current() {
             return UnlockSnapshot::default();

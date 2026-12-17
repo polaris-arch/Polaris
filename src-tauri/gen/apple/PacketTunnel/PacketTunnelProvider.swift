@@ -769,7 +769,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 return old.binding
             }
             projection = TunnelMeasurement(generation: generation, capture: nil, binding: binding, hot: true,
-                apiPort: hot.apiPort, probePort: hot.probePort,
+                apiPort: hot.apiPort, probePort: hot.probePort, probePoolPorts: hot.probePoolPorts,
                 incarnation: active.incarnation, appliedRevision: active.appliedRevision,
                 effectiveDigest: active.effectiveDigest, controlRevision: runtime.controlRevision,
                 networkCanary: canary)
@@ -1274,6 +1274,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     capture: binding == nil ? measurementCapture : nil, binding: binding, hot: nil,
                     apiPort: binding.map { _ in measurementCapture.apiPort },
                     probePort: binding.map { _ in measurementCapture.probePort },
+                    probePoolPorts: binding.flatMap { _ in measurementCapture.probePoolPorts },
                     incarnation: active.incarnation, appliedRevision: active.appliedRevision,
                     effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision,
                     networkCanary: measurementCapture.networkCanary)
@@ -1496,6 +1497,7 @@ private struct TunnelMeasurement: Encodable {
     let hot: Bool?
     let apiPort: UInt16?
     let probePort: UInt16?
+    let probePoolPorts: [UInt16]?
     let incarnation: String
     let appliedRevision: String
     let effectiveDigest: String
