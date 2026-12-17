@@ -35,7 +35,9 @@ enum QuickConnection {
         case .connected, .reasserting: state = .connected
         case .connecting: state = .connecting
         case .disconnecting: state = .disconnecting
-        default: state = (try? checkStart(manager)) != nil ? .disconnected : .needsApp
+        default:
+            let direct = (try? checkStart(manager)) != nil && (try? vpnLastStartFailed(in: directory())) == false
+            state = direct ? .disconnected : .needsApp
         }
         var snapshot = snapshot(state)
         if state == .connected {
@@ -146,7 +148,8 @@ struct QuickToggleIntent: SetValueIntent {
     init(connect: Bool) { value = connect }
 
     func perform() async throws -> some IntentResult {
-        // Earlier systems only redraw the control, which then asks for the App.
+        // Earlier systems cannot open the App from here. The redrawn widget shows
+        // `needsApp` after a refusal or a failed start, and its button then opens the App.
         if let reason = await QuickConnection.set(connected: value), #available(iOS 18.2, *) {
             return .result(opensIntent: OpenPolarisIntent(connect: value, reason: reason))
         }

@@ -1586,6 +1586,7 @@ struct LifecycleTests {
             dead["lifecycle"] = phase; dead["runtimeStopped"] = phase == "failed"; dead["lastError"] = "killed"
             dead["providerWitness"] = ["device": witness.device, "inode": witness.inode]
             try save(dead, "tunnel-lifecycle.json")
+            assert(vpnLastStartFailed(in: root) == (phase == "failed"))
             let reader = open(fifo, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
             guard reader >= 0 else { throw POSIXError(.EIO) }
             refused("a live \(phase) provider was joined by a second one")
@@ -1896,7 +1897,7 @@ struct LifecycleTests {
         let worker = StopDispatchFixture(original); worker.lifecycle = lifecycle; worker.begin()
         assert(worker.callback != nil && worker.observation == nil && worker.workerStopToken == nil)
         worker.recorded?(); worker.recorded?()
-        assert(worker.clock.now == 0)
+        assert(worker.original.stops == 1 && worker.clock.now == 0)
         worker.clock.advance(to: 2)
         assert(worker.original.stops == 1 && worker.workerStopToken != nil && worker.awaitingObservation)
         assert(worker.observationPublications == 0)

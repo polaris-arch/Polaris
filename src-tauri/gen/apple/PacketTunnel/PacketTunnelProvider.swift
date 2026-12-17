@@ -483,8 +483,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         let pending = (run, token, ownerNonce, completion, failedStopRecovery)
                         guard let quickStart else {
                             self.managedBootstrap = pending
-                            // Only the App can activate this start. If it died, end the tunnel
-                            // as a failed start instead of leaving the system connecting.
+                            // Only the App can activate this start. The 35 s deadline would end it
+                            // as well, but as uncertain. Nothing was constructed yet, so end it
+                            // earlier with a plain failed report, which the next start can follow.
                             self.worker.asyncAfter(deadline: .now() + 20) {
                                 guard self.managedBootstrap?.token == token else { return }
                                 self.managedBootstrap = nil
@@ -493,8 +494,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                             return
                         }
                         guard let capability = self.directoryCapability(server), capability["ownerNonce"] as? String == ownerNonce,
-                              capability["sourceIdentity"] as? String == quickStart.sourceIdentity,
                               capability["participating"] as? Bool == true else {
+                            throw tunnelError("The managed directory is unavailable")
+                        }
+                        guard capability["sourceIdentity"] as? String == quickStart.sourceIdentity else {
+                            // Repeating it can never work: the next tap goes straight to the App.
+                            try? FileManager.default.removeItem(at: base.appendingPathComponent(VpnQuickStart.leafName))
                             throw tunnelError("The retained configuration belongs to another core")
                         }
                         self.activateManaged(pending, server: server, quickStart, nonce: ownerNonce, reply: nil)

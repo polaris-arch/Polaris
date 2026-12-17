@@ -422,6 +422,14 @@ func vpnQuickStart(in directory: URL, profile: [String: Any]?) throws -> (start:
     return (start, vpnRunIntent(profile: profile, run: next))
 }
 
+/// Nothing in `vpnQuickStart` stands in the way of a second try, so a widget has to say itself
+/// that the last start failed and the App can tell why.
+func vpnLastStartFailed(in directory: URL) -> Bool {
+    let report = (try? Data(contentsOf: directory.appendingPathComponent("tunnel-lifecycle.json")))
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    return report?["lifecycle"] as? String == "failed"
+}
+
 /// A provider process outlives its Stop for a moment. Its state can be reopened once
 /// the core has closed and every Tailscale writer drained.
 private func vpnStoppedProviderIsDrained(_ report: [String: Any]) -> Bool {
