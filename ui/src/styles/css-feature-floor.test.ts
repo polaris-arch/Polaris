@@ -869,7 +869,7 @@ function conditionCovers(condition: string, hit: Hit): boolean {
 const guardCovers = (h: Hit) => h.guards.some((condition) => {
   if (/^@media\s+/i.test(condition)) {
     return h.cat === 'feature' && h.name === 'prefers-reduced-transparency' &&
-      /^@media\s+\(\s*prefers-reduced-transparency\s*:\s*no-preference\s*\)$/i.test(condition);
+      /^@media\s+\(\s*prefers-reduced-transparency\s*:\s*(?:no-preference|reduce)\s*\)$/i.test(condition);
   }
   return conditionCovers(condition.replace(/^@supports\s+/i, ''), h);
 });
@@ -1048,7 +1048,9 @@ describe('③ 反向对照：越界必红、合法必绿、守卫必须测它自
   });
   it('仅透明度正向特性查询条件化自己，不为任何其他语法作证明', () => {
     const cond = '(prefers-reduced-transparency: no-preference)';
-    expect(violationsIn('mq-own-feature', '@media ' + cond + '{.x{opacity:.8}}')).toEqual([]);
+    for (const own of [cond, '(prefers-reduced-transparency: reduce)']) {
+      expect(violationsIn('mq-own-feature', '@media ' + own + '{.x{opacity:.8}}')).toEqual([]);
+    }
     expect(violationsIn('mq-unrelated-value', '@media ' + cond + '{.x{height:10dvh}}')
       .map(v => v.key)).toEqual(['unit:dvh']);
     for (const bad of ['not (prefers-reduced-transparency: reduce)', cond + ', (hover:hover)',

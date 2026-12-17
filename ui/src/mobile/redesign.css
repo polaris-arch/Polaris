@@ -1335,6 +1335,18 @@
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] {
   --m-capsule-edge:max(var(--sp-2), calc(var(--safe-b) - var(--sp-3)));
 }
+/* Android's portrait page runs from the top edge to the bottom one too. The dock keeps its place and floats over it. */
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) {
+  --m-scroll-safe-t:var(--safe-t);
+  --m-scroll-safe-b:calc(var(--safe-b) + 52px + var(--sp-2));
+  padding-top:0;
+}
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) > .m-dock {
+  position:absolute;
+  inset:auto 0 0;
+  background:none;
+  border-top-color:transparent;
+}
 /* The portrait page runs under the capsule to the screen edge. Its last row clears the capsule. */
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) {
   --m-scroll-safe-b:calc(var(--m-capsule-edge) + 52px + var(--sp-2));
@@ -1424,15 +1436,18 @@
 .m-native-commands-panel .rc-floating-actions { width:100%; }
 
 /* Beside a side bar, or above a phone's capsule, nothing sits above the page. What scrolls out there blurs, like UIKit's scroll edge. */
-:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll::before {
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll::before,
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) .m-scroll::before {
   content:''; position:sticky; z-index:1; top:0; display:block; opacity:0;
   --edge:calc(36px + 1.5 * var(--m-scroll-safe-t, 0px)); height:var(--edge); margin-bottom:calc(-1 * var(--edge)); pointer-events:none;
   background:linear-gradient(hsl(var(--bg) / .35), transparent);
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
   -webkit-mask-image:linear-gradient(#000 45%, transparent); transition:opacity 160ms ease;
 }
-:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll[data-scrolled]::before { opacity:1; }
-:root[data-ios-bottom-nav-edge] .m-scroll::before { --edge:calc(24px + var(--m-scroll-safe-t, 0px)); }
+:root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'], [data-ios-bottom-nav-edge]) .m-scroll[data-scrolled]::before,
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) .m-scroll[data-scrolled]::before { opacity:1; }
+:root[data-ios-bottom-nav-edge] .m-scroll::before,
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible']:has(> .m-dock[data-action-compact-bottom] > .m-pending-slot:empty) .m-scroll::before { --edge:calc(24px + var(--m-scroll-safe-t, 0px)); }
 
 /* A Settings page slides over the list, which trails at a third of the distance, and back. */
 @supports (view-transition-name:none) and selector(::view-transition) and selector(::view-transition-group(root)) and selector(::view-transition-image-pair(root)) and
@@ -1449,12 +1464,12 @@
   :root[data-page-turn='pop']::view-transition-old(root) { z-index:1; animation-name:m-page-over; }
   :root[data-page-turn='push']::view-transition-new(root),
   :root[data-page-turn='pop']::view-transition-new(root) { animation-direction:reverse; animation-timing-function:cubic-bezier(1, 0, .68, .28); }
-  /* A tab fades in over the page it replaces. The dock blends on its own, so only its icons change. */
+  /* A tab fades in over the page it replaces. The capsule and its button stay put above the page that runs beneath them. */
   :root[data-page-turn='tab'] .m-scroll { view-transition-name:m-page; }
-  :root[data-page-turn='tab'] .m-dock { view-transition-name:m-dock; }
-  /* The iOS dock has no box of its own. Its capsule and button stay put while a page slides beneath them. */
-  :root[data-page-turn][data-mobile-os='ios'] .m-dock > .m-nav { view-transition-name:m-nav; }
-  :root[data-page-turn][data-mobile-os='ios'] .m-dock > .floating-action-dock:not(:empty) { view-transition-name:m-action; }
+  :root[data-page-turn] .m-dock > .m-nav { view-transition-name:m-nav; }
+  :root[data-page-turn] .m-dock > .floating-action-dock:not(:empty) { view-transition-name:m-action; }
+  :root[data-page-turn]::view-transition-group(m-nav),
+  :root[data-page-turn]::view-transition-group(m-action) { border-radius:999px; } /* the glass keeps its shape */
   :root[data-page-turn='tab']::view-transition-old(root) { display:none; }
   :root[data-page-turn='tab']::view-transition-new(root) { animation:none; }
   :root[data-page-turn='tab']::view-transition-old(m-page) { animation:m-tab-out 120ms ease-out both; }
@@ -1491,7 +1506,7 @@
 
 /* A UIKit-shaped sheet retains a usable Web dismiss button until the native
  * bridge confirms placement. This is the same neutral face as the card. */
-:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
   [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
   :where([role='dialog']) button:is([data-ios-page-action='close'], [data-ios-page-action='back']) {
   min-inline-size:var(--mobile-tap);
@@ -1502,7 +1517,7 @@
   box-shadow:var(--material-card-shadow);
 }
 @supports (color: color-mix(in srgb, white, black)) {
-  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
     [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
     :where([role='dialog']) button:is([data-ios-page-action='close'], [data-ios-page-action='back']) {
     border-color:color-mix(in srgb, var(--material-edge) 73%, var(--material-card));
@@ -1521,7 +1536,7 @@
 }
 /* Browser approximation for Duo's semantic Close role. The existing UIKit
  * ACK still owns eligible controls; no extra action or geometry is created. */
-:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
   [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
   button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
   /* The UIKit guide uses the live surface token. A sampled Web
@@ -1536,14 +1551,14 @@
 }
 /* Keep compact title dividers clear of the Web-owned Duo Glass control.
  * Node and form headings already provide their own spacing. */
-:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+:root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
   [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
   :is(.mr-sheet,.mc-sheet,.m-select-panel,.h-sheet) > :is(.m-sheet-heading,.h-sheethead):has(
     > button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered])) {
   padding-block-end:var(--sp-1);
 }
 @supports (color: color-mix(in srgb, white, black)) {
-  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
     [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
     button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
     --m-close-glass-face: color-mix(in srgb, var(--m-close-glass-base) 78%, transparent);
@@ -1551,14 +1566,21 @@
   }
 }
 @supports (color: color-mix(in srgb, white, black)) and ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
-  @media (prefers-reduced-transparency: no-preference) {
-    :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad]):is(
-      [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
-      button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
-      background: var(--m-close-glass-face);
-      -webkit-backdrop-filter: blur(12px) saturate(1.15);
-      backdrop-filter: blur(12px) saturate(1.15);
-    }
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
+    [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+    button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
+    background: var(--m-close-glass-face);
+    -webkit-backdrop-filter: blur(12px) saturate(1.15);
+    backdrop-filter: blur(12px) saturate(1.15);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
+    [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
+    button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
+    background: var(--m-close-glass-base);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
