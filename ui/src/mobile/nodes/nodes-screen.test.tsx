@@ -1887,6 +1887,9 @@ describe('⑯ 测速置灰理由：判据单一来源（IA §4.10）', () => {
     expect(speedTestBlockedReason(tt, true, testable)).toBeUndefined();
     expect(speedTestBlockedReason(tt, true, blocked)).toBe('why.blocked');
     expect(speedTestBlockedReason(tt, true)).toBeUndefined();
+    // 接管的连接：接线层给的真实原因优先，不落回「代理未运行」。
+    expect(speedTestBlockedReason(tt, true, testable, 'why.observed')).toBe('why.observed');
+    expect(speedTestBlockedReason(tt, false, undefined, 'why.observed')).toBe('why.observed');
     // 正面对照：三个结果确实互不相同（不是「怎么喂都返回同一个值」）。
     expect(
       new Set([

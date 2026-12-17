@@ -617,7 +617,7 @@ export function NodesScreenView(props: NodesScreenViewProps): ReactElement {
   const actionDock = useContext(FloatingActionDock);
 
   // §4.10: keep the existing action visible and show the block reason only on activation.
-  const coreBlocked = speedTestBlockedReason(t, props.coreRunning);
+  const coreBlocked = speedTestBlockedReason(t, props.coreRunning, undefined, props.observedSpeedTestBlock);
   /* 两个射程分开：「全部测速」问的是全量，「测可见 / 批量」问的是当前可见集。
      混用会在「当前分组恰好没有可测节点」时把「全部测速」也锁死。 */
   const speedTestBlocked =

@@ -5,7 +5,7 @@ import { ruleRemovalTargets } from '@/domain/rule-removal';
 import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
 import { measurementStartPermission } from '../MeasurementStartNotice';
-import { configuredExitId, iosMeasurementSession, isObservedIosVpn, matchesIosMeasurementEpoch } from '@/domain/actual-exit';
+import { configuredExitId, iosMeasurementSession, isObservedIosVpn, matchesIosMeasurementEpoch, matchesObservedSession } from '@/domain/actual-exit';
 import { unlockCooldownRemaining, useUnlockCooldown } from '@/hooks/use-unlock-cooldown';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
 /**
@@ -101,7 +101,7 @@ import { withProxyStartClaim } from '@/lib/proxy-start-claim';
 import { editRoute, stagedOnlyIds } from '@/lib/staged-config';
 import { deriveTakeoverConnState } from '@/components/screens/home/connection-state';
 import { configSaveErrorText } from '@/domain/action-error-text';
-import type { ServiceId, UnlockSnapshot } from '@/contracts/unlock-detection';
+import type { ServiceId } from '@/contracts/unlock-detection';
 import { UNLOCK_SERVICES, unlockBadgeSrc } from './unlock-services';
 import { createRunWrite, iosVpnProfileRemovalFailure, withoutWriteError, writeErrorsFromProxyStatus, writeFailureText } from './write-errors';
 import { EMPTY_TRAFFIC_BUFFER, pushIosTrafficHistory, pushTrafficStats, type TrafficBuffer } from './traffic-buffer';
@@ -200,7 +200,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const iosLegacyRecoveryRefused = useAppStore((s) => s.iosLegacyRecoveryRefused);
   const receivedIpInfo = useAppStore((s) => s.ipInfo);
   const mainUnlock = useAppStore((s) => s.unlock);
-  const [coldUnlock, setColdUnlock] = useState<{ epoch: string; snapshot: UnlockSnapshot } | null>(null);
+  const observedUnlock = useAppStore((s) =>
+    matchesObservedSession(s.proxyStatus, s.observedUnlock?.iosMeasurementEpoch) ? s.observedUnlock : null);
   const privacyMode = useAppStore((s) => s.privacyMode);
   const startProxy = useAppStore((s) => s.startProxy);
   const stopProxy = useAppStore((s) => s.stopProxy);
@@ -231,7 +232,6 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const readEpoch = iosMeasurementSession(proxyStatus)?.epoch;
   const measurementConnected = proxyRunning || readEpoch !== undefined;
   const ipInfo = matchesIosMeasurementEpoch(proxyStatus, receivedIpInfo?.iosMeasurementEpoch) ? receivedIpInfo : null;
-  const observedUnlock = coldUnlock?.epoch === readEpoch ? coldUnlock?.snapshot : undefined;
   const unlock = iosSystemVpn === undefined ? mainUnlock : {
     results: observedUnlock?.results ?? {},
     running: false,
@@ -290,10 +290,6 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       bufRef.current = EMPTY_TRAFFIC_BUFFER;
     }
   }, [bufRef, knownStopped, readEpoch, trafficStopped]);
-
-  useEffect(() => {
-    setColdUnlock((snapshot) => snapshot?.epoch === readEpoch ? snapshot : null);
-  }, [readEpoch]);
 
   useEffect(() => {
     // A newly mounted Home displays no history until it accepts a fresh, timed frame.
@@ -683,11 +679,11 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    * 只监听事件会在那些路径上永远停在「检测中」（这条逐字取自桌面 `HomeScreen.tsx:774`）。
    */
   const runNetworkCheck = useCallback(() => {
-    const { proxyStatus, unlock: liveUnlock } = useAppStore.getState();
+    const { proxyStatus, unlock: liveUnlock, observedUnlock: lastObserved } = useAppStore.getState();
     const startedEpoch = iosMeasurementSession(proxyStatus)?.epoch;
     const startedObservedVpn = isObservedIosVpn(proxyStatus);
     const lastRunAt = startedEpoch === undefined ? liveUnlock.lastRunAt
-      : coldUnlock?.epoch === startedEpoch ? coldUnlock.snapshot.checkedAt : null;
+      : lastObserved?.iosMeasurementEpoch === startedEpoch ? lastObserved.checkedAt : null;
     if (checkRun.current.busy || ((proxyStatus?.running || startedEpoch !== undefined) &&
       ((startedEpoch === undefined && liveUnlock.running) || unlockCooldownRemaining(lastRunAt) > 0))) return;
     checkRun.current.busy = true;
@@ -730,7 +726,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
           setIpInfo(result.ipInfo.data);
         }
         if (result.context.iosMeasurementEpoch !== undefined) {
-          if (result.unlock.data) setColdUnlock({ epoch: result.context.iosMeasurementEpoch, snapshot: result.unlock.data });
+          if (result.unlock.data) applyUnlockSnapshot({ ...result.unlock.data, iosMeasurementEpoch: result.context.iosMeasurementEpoch });
         } else if (ownsUnlockDisplay()) {
           if (result.unlock.data) applyUnlockSnapshot(result.unlock.data);
           else state.setUnlock({ running: false });
@@ -774,7 +770,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       }
       if (checkRun.current.alive) setManualCheckBusy(false);
     });
-  }, [runWrite, beginUnlockCheck, applyUnlockSnapshot, coldUnlock, setIpInfo, normalMainRequired, t]);
+  }, [runWrite, beginUnlockCheck, applyUnlockSnapshot, setIpInfo, normalMainRequired, t]);
 
   const onUseAsExit = useCallback(
     (server: ServerConfig) => {

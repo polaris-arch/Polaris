@@ -15,6 +15,17 @@ export function iosMeasurementSession(status: ProxyStatus | null | undefined) {
   return status && !status.running && status.iosSystemVpn === 'ready' ? status.iosMeasurement : undefined;
 }
 
+/** Any node, not only the current exit, can be measured by the running Core. */
+export function speedTestPoolReady(status: ProxyStatus | null | undefined): boolean {
+  return status?.running === true || iosMeasurementSession(status)?.pool === true;
+}
+
+/** An adopted result stays until another identity is confirmed or the session ends; re-reading it changes nothing. */
+export function matchesObservedSession(status: ProxyStatus | null | undefined, epoch: string | undefined): boolean {
+  if (!status || status.running || status.iosSystemVpn !== 'ready' || epoch === undefined) return false;
+  return status.iosMeasurement === undefined || status.iosMeasurement.epoch === epoch;
+}
+
 export function isObservedIosVpn(status: ProxyStatus | null | undefined): boolean {
   return !status?.running && status?.iosSystemVpn !== undefined;
 }

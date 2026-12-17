@@ -11,6 +11,7 @@ import { stagedOnlyIds } from '@/lib/staged-config';
 import { speedTestBlockReason } from '@/components/screens/nodes/nodes-logic';
 import {
   notInPoolMessage,
+  observedSpeedTestBlock,
   speedTestBlockedMessage,
   speedTestErrorMessage,
 } from '@/components/screens/shared/speedtest-feedback';
@@ -62,9 +63,8 @@ export function useHomeSpeedTest(args: {
             return reason ? speedTestBlockedMessage(reason, t) : null;
           })()
         : resolveOnClick ? null : t('nodes.speedTestNoActiveExit');
-  const allUnavailable = observed
-    ? t(observed === 'ready' ? 'nodes.speedTestOnlyActive' : 'nodes.speedTestNotApplicable')
-    : allIds.length === 0 ? t('nodes.noTestableNodes') : null;
+  const allUnavailable = observedSpeedTestBlock(proxyStatus, t)
+    ?? (allIds.length === 0 ? t('nodes.noTestableNodes') : null);
   const runCurrent = useCallback(async (): Promise<void> => {
     if (blocked || (!selected && !resolveOnClick)) {
       setError(blocked);

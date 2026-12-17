@@ -60,7 +60,8 @@ export interface ProxyStatus {
   androidSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';
   /** An iOS system VPN observation without this host's managed Core. */
   iosSystemVpn?: 'starting' | 'ready' | 'closing' | 'unavailable';
-  iosMeasurement?: { serverId: string | null; epoch: string };
+  /** `pool`: nodes other than the current exit can be measured through the running probe pool. */
+  iosMeasurement?: { serverId: string | null; epoch: string; pool?: boolean };
 }
 
 // ============================================================================

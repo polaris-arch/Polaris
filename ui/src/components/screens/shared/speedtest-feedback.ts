@@ -8,6 +8,8 @@
 import type { TFunction } from 'i18next';
 import { IpcError } from '@/ipc';
 import type { SpeedTestInvokeResult } from '@/contracts/speed-test';
+import type { ProxyStatus } from '@/contracts/types';
+import { iosMeasurementSession, isObservedIosVpn, speedTestPoolReady } from '@/domain/actual-exit';
 import type { SpeedTestBlockReason } from '../nodes/nodes-logic';
 
 /**
@@ -95,6 +97,24 @@ export function notInPoolMessage(
     parts.push(t('nodes.speedTestSkippedSystemInterface', { count: r.systemInterfaceBlocked.length }));
   }
   return parts.length > 0 ? parts.join('\n') : null;
+}
+
+/**
+ * 接管中的 iOS 连接此刻为什么不能批量测速；可以测、或不是接管的连接则返 undefined。
+ *
+ * 能不能测由后端的 `iosMeasurement.pool` 决定，这里只把它换成文案，首页与节点页同一份。
+ */
+export function observedSpeedTestBlock(
+  status: ProxyStatus | null | undefined,
+  t: (key: string) => string,
+): string | undefined {
+  if (!isObservedIosVpn(status) || speedTestPoolReady(status)) return undefined;
+  if (status?.iosSystemVpn === 'starting') return t('home.statusStarting');
+  if (status?.iosSystemVpn === 'closing') return t('home.statusStopping');
+  const session = iosMeasurementSession(status);
+  if (!session) return t('prerequisite.readyUnknown');
+  // 出口对不上已保存的节点：配置在连接之后改过，重连后运行的才是现在这份。
+  return t(session.serverId === null ? 'home.nativeReconnectRequired' : 'nodes.speedTestOnlyActive');
 }
 
 /**

@@ -87,6 +87,7 @@ import {
 import { toast } from '@/lib/error-handler';
 import { configCanonicalText, configContentDigest } from '@/lib/staged-config';
 import { notifyDesktop, setDesktopNotificationsEnabled } from '@/lib/desktop-notify';
+import { matchesObservedSession } from '@/domain/actual-exit';
 import { unlockApi } from '@/ipc';
 import { iosObservedTailscaleGeneration, startPendingChangesSync, useAppStore, useEffectiveConfig } from '@/store/app-store';
 import { useLatencyStore } from '@/store/use-latency-store';
@@ -241,6 +242,11 @@ export function startMobileAppWiring(t: WiringT): () => void {
         store().setIosObservedTailscaleSnapshot(null);
       }
       if (configChanged || current.proxyStatus !== previous.proxyStatus) hydrateObservedStatus();
+      // 一次取证失败（unavailable）不说明连接已换，结果留到下一次确认。
+      if (current.observedUnlock && current.proxyStatus && current.proxyStatus.iosSystemVpn !== 'unavailable'
+        && !matchesObservedSession(current.proxyStatus, current.observedUnlock.iosMeasurementEpoch)) {
+        useAppStore.setState({ observedUnlock: null });
+      }
     }));
     offs.push(() => store().setIosObservedTailscaleSnapshot(null));
     hydrateObservedStatus();

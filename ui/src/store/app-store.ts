@@ -402,6 +402,8 @@ export interface AppState {
 
   // ── 解锁检测 ──
   unlock: UnlockDisplayState;
+  /** 接管的 iOS 会话自己的结果，按 `iosMeasurementEpoch` 归属，不与本进程启动的核共用显示态。 */
+  observedUnlock: UnlockSnapshot | null;
 
   // ── §2 待应用差集 ──
   pendingChanges: PendingChangesState;
@@ -554,6 +556,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   ipInfoRevision: -1,
 
   unlock: freshUnlock(),
+  observedUnlock: null,
 
   pendingChanges: EMPTY_PENDING,
   invalidNodes: [],
@@ -779,6 +782,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ) {
         return { unlock: state.unlock };
       }
+      if (snap.iosMeasurementEpoch !== undefined) return { observedUnlock: snap };
       if (snap.blockedReason) {
         return {
           unlock: { results: {}, running: false, checkedAt: null, egress: null, lastRunAt: null },
@@ -1033,6 +1037,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ipInfo: null,
       // 不重置 ipInfoRevision：WebView 同一进程内清空显示态后，旧事件仍可能迟到。
       unlock: freshUnlock(),
+      observedUnlock: null,
       pendingChanges: EMPTY_PENDING,
       invalidNodes: [],
       helperStatus: null,

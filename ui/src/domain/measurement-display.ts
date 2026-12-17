@@ -28,9 +28,10 @@ export function projectMeasurement(
     && Object.prototype.hasOwnProperty.call(snapshot.schedule.subscriptions ?? {}, server.subscriptionId);
   if (paused) return { state: 'paused', reason: snapshot.schedule.reason, measuredAt: record?.identity.measuredAt };
   if (!record) return UNMEASURED;
-  // A different measurement context needs a new sample, not a TTL warning.
+  // A different measurement context needs a new sample, not a TTL warning. Leaving the
+  // foreground changes none of it: the value is merely no longer fresh enough to select by.
   if (!Number.isFinite(now) || now < record.identity.measuredAt
-    || record.state === 'expired' && record.reason && record.reason !== 'expired') return UNMEASURED;
+    || record.state === 'expired' && record.reason && record.reason !== 'expired' && record.reason !== 'foregroundChanged') return UNMEASURED;
   const expired = record.state === 'expired' || now > record.expiresAt;
   return {
     state: expired ? 'expired' : record.state,

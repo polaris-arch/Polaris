@@ -4,7 +4,7 @@ import { api } from '@/ipc';
 import { isSpeedTestCountProgress, speedTestSkippedCount, type SpeedTestDonePayload, type SpeedTestInvokeResult, type SpeedTestMeasurementContext, type SpeedTestProgressPayload, type SpeedTestResultPayload } from '@/contracts/speed-test';
 import { useLatencyStore, subscribeLatencyEvents, refreshMeasurementLedger } from '@/store/use-latency-store';
 import { getEffectiveConfig, useAppStore } from '@/store/app-store';
-import { configuredExitId, iosMeasurementSession } from '@/domain/actual-exit';
+import { configuredExitId, iosMeasurementSession, speedTestPoolReady } from '@/domain/actual-exit';
 
 export type MobileSpeedTestPhase = 'preparingConnection' | 'waitingForReady' | 'running' | 'waiting' | 'completed' | 'interrupted' | 'failed';
 type LatencyGuard = ((context?: SpeedTestMeasurementContext | null) => boolean | Promise<boolean>) & {
@@ -254,8 +254,10 @@ async function applyTaskLatency(runId: string, results: Record<string, number>):
   if (!allowed || !task || task.runId !== runId || task.measurementContext !== context
     || task.acceptLatency !== before.acceptLatency) return;
   if (context && (measurementIdentity(context) !== identity || !statusMatches(context))) return;
-  if (context?.iosMeasurementEpoch && !Object.keys(results).every(id =>
-    configuredIds().has(id) && id === iosMeasurementSession(useAppStore.getState().proxyStatus)?.serverId)) return;
+  if (context?.iosMeasurementEpoch) {
+    const session = iosMeasurementSession(useAppStore.getState().proxyStatus);
+    if (!Object.keys(results).every(id => configuredIds().has(id) && (session?.pool || id === session?.serverId))) return;
+  }
   if (before.acceptLatency?.isCurrent && !before.acceptLatency.isCurrent(context)) return;
   if (context && !before.acceptLatency && (configProjection() !== config
     || useAppStore.getState().selectedServerId !== selectedId
@@ -320,7 +322,7 @@ export async function runMobileSpeedTest(ids: readonly string[], kind: PendingRe
   const allowStart = requiresMeasurementConsent() ? await measurementStartPermission(fresh =>
     currentOnly ? !fresh.running && fresh.iosSystemVpn === 'ready'
       : kind === 'current' ? ids.length === 1 && configuredExitId(fresh, getEffectiveConfig()) === ids[0]
-      : fresh.running || !fresh.iosSystemVpn,
+      : speedTestPoolReady(fresh) || !fresh.iosSystemVpn,
   ) : false;
   if (allowStart === null || acceptLatency?.isCurrent?.() === false) return null;
   if (configProjection() !== requestedConfig || useAppStore.getState().selectedServerId !== requestedSelection) return null;

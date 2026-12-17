@@ -38,13 +38,16 @@ describe('five-state, purpose-aware measurement projection', () => {
   it('backend identity exclusions cannot be made green by a recently received numeric value', () => {
     const snapshot = measurementFixture(config, { a: 1 });
     snapshot.rows.a.candidate!.state = 'expired';
-    for (const reason of ['nodeChanged', 'instanceChanged', 'networkChanged', 'foregroundChanged', 'urlChanged', 'configurationChanged', 'connectionChanged', 'identityUnknown']) {
+    for (const reason of ['nodeChanged', 'instanceChanged', 'networkChanged', 'urlChanged', 'configurationChanged', 'connectionChanged', 'identityUnknown']) {
       snapshot.rows.a.candidate!.reason = reason;
       expect(projectMeasurement(snapshot, server, 1500)).toEqual({ state: 'unmeasured' });
       expect(projectMeasurement(snapshot, server, 1500, 'current')).toEqual({ state: 'unmeasured' });
     }
-    snapshot.rows.a.candidate!.reason = 'expired';
-    expect(projectMeasurement(snapshot, server, 1500)).toMatchObject({ state: 'expired', latency: 1 });
+    for (const reason of ['expired', 'foregroundChanged']) {
+      snapshot.rows.a.candidate!.reason = reason;
+      expect(projectMeasurement(snapshot, server, 1500)).toMatchObject({ state: 'expired', latency: 1 });
+      expect(measurementText(projectMeasurement(snapshot, server, 1500), key => key)).toBe('1 ms · measurement.expired');
+    }
     expect(projectMeasurement(measurementFixture(config, { a: 1 }), server, 999)).toEqual({ state: 'unmeasured' });
     expect(projectMeasurement(snapshot, server, Number.NaN)).toEqual({ state: 'unmeasured' });
   });

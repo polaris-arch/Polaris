@@ -159,7 +159,7 @@ useAppStore.setState({config,servers:config.servers,selectedServerId:'node-a',sw
 })});
 createRoot(document.getElementById('root')).render(<MobileHomeScreen/>);
 `;
-const networkEntry = sentinelEntry.replace("import { api } from '/src/ipc';", "import { api, unlockApi } from '/src/ipc';\nimport { HomeScreen } from '/src/components/screens/home/HomeScreen';\nimport { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';\nimport { MobileToaster } from '/src/mobile/MobileToaster';\nimport { MeasurementStartNotice } from '/src/mobile/MeasurementStartNotice';\nimport { EMPTY_TRAFFIC_BUFFER } from '/src/mobile/home/traffic-buffer';").replace(
+const networkEntry = sentinelEntry.replace("import { api } from '/src/ipc';", "import { api, unlockApi } from '/src/ipc';\nimport { HomeScreen } from '/src/components/screens/home/HomeScreen';\nimport { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';\nimport { MobileToaster } from '/src/mobile/MobileToaster';\nimport { MobileNodesScreen } from '/src/mobile/nodes/MobileNodesScreen';\nimport { MeasurementStartNotice } from '/src/mobile/MeasurementStartNotice';\nimport { EMPTY_TRAFFIC_BUFFER } from '/src/mobile/home/traffic-buffer';").replace(
   "createRoot(document.getElementById('root')).render(<MobileHomeScreen/>);",
   `
 const params=new URLSearchParams(location.search);
@@ -181,7 +181,7 @@ api.connections.close=async id=>{net.closes.push(id);return {ok:true};};
 const ip={revision:5,direct:null,proxy:null,updatedAt:123};
 const unlock={results:{},checkedAt:123,egress:null};
 useAppStore.setState({privacyMode:false,proxyStatus:net.status,ipInfo:{revision:0,direct:null,proxy:null,updatedAt:0}});
-api.proxy.getStatus=async()=>net.status;
+api.proxy.getStatus=async()=>net.status;api.config.meshRouteReport=async()=>null;
 api.proxy.start=async()=>{net.mainStarts++;};api.proxy.stop=async()=>{net.mainStops++;};
 api.ipInfo.get=async()=>{net.raw.push('ip');if(net.hold)await new Promise(resolve=>{net.pending.ip=resolve;});return ip;};
 unlockApi.run=async()=>{net.raw.push('unlock');if(net.hold)await new Promise(resolve=>{net.pending.unlock=resolve;});return {...unlock,checkedAt:Date.now()};};
@@ -205,7 +205,7 @@ function Host(){
  net.leave=()=>setHome(false);
  net.reopen=()=>setHome(true);
  const surface=params.get('surface');
- return <>{home?(surface==='desktop'?<HomeScreen/>:surface==='connections'?<MobileConnectionsScreen/>:<MobileHomeScreen trafficHistory={trafficHistory}/>)
+ return <>{home?(surface==='desktop'?<HomeScreen/>:surface==='connections'?<MobileConnectionsScreen/>:surface==='nodes'?<MobileNodesScreen/>:<MobileHomeScreen trafficHistory={trafficHistory}/>)
   :<p>Other screen</p>}<MobileToaster/><MeasurementStartNotice/></>;
 }
 createRoot(document.getElementById('root')).render(<Host/>);
@@ -556,6 +556,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await page.evaluate(()=>(window as any).__networkTest.finish(null,null));
       await page.locator('.h-check-time').waitFor();
       await page.getByText('198.51.100.5',{exact:true}).waitFor();
+      await page.evaluate(()=>(window as any).__networkTest.leave());
+      await button.waitFor({state:'detached'});
+      await page.evaluate(()=>(window as any).__networkTest.reopen());
+      await page.locator('.h-check-time').waitFor();
+      await page.evaluate(()=>{const n=(window as any).__networkTest;
+        n.setStatus({running:false,mainGeneration:7,iosSystemVpn:'ready'});
+      });
+      await page.getByText('198.51.100.5',{exact:true}).waitFor({state:'detached'});
+      expect(await page.locator('.h-check-time').count(),'an unresolved recapture keeps the last unlock result').toBe(1);
+      await page.evaluate(()=>{const n=(window as any).__networkTest;
+        n.setStatus({running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:{serverId:'node-a',epoch:'restored-session'}});
+      });
+      await page.getByText('198.51.100.5',{exact:true}).waitFor();
+      expect(await page.locator('.h-check-time').count()).toBe(1);
       await page.evaluate(()=>{const n=(window as any).__networkTest;
         n.setStatus({running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:{serverId:'node-a',epoch:'replacement'}});
       });
@@ -574,6 +588,30 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
         return [n.manual.map((x: { allowStart: boolean })=>x.allowStart),n.mainStarts,n.mainStops,n.state().proxyStatus.running];
       })).toEqual([[true,false,false],0,0,false]);
     } finally {await page.close();}
+  },30_000);
+  it('iOS speed tests every node of a reopened VPN from Home and Nodes, or states why it cannot',async()=>{
+    for(const surface of ['home','nodes']) {
+      const page=await browser.newPage({viewport:{width:390,height:844}});
+      try {
+        await page.goto(origin+'/__network?surface='+surface);
+        await page.waitForFunction(()=>!!(window as any).__networkTest);
+        const adopt=(measurement: object|undefined)=>page.evaluate(value=>(window as any).__networkTest.setStatus({
+          running:false,mainGeneration:7,iosSystemVpn:'ready',iosMeasurement:value,
+        }),measurement);
+        const all=page.getByRole('button',{name:'全部测速',exact:true});
+        await adopt({serverId:'node-a',epoch:'adopted',pool:false});
+        await all.click();
+        await page.getByRole('dialog').getByText('本次仅可测试当前出口').waitFor();
+        expect(await page.getByText('代理未运行').count()).toBe(0);
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog').waitFor({state:'detached'});
+        await adopt({serverId:'node-a',epoch:'adopted',pool:true});
+        await all.click();
+        await page.waitForFunction(()=>(window as any).__networkTest.speeds.length===1);
+        expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.speeds,n.mainStarts];})).toEqual([[['node-a']],0]);
+        expect(await page.getByRole('dialog').count()).toBe(0);
+      } finally {await page.close();}
+    }
   },30_000);
   it('iOS network results and cleanup stay with their own tunnel and unlock request',async()=>{
     for(const mutation of ['stop','observed-stop','generation','selection','newer-unlock']) {

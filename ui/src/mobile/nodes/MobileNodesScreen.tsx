@@ -1,6 +1,6 @@
 import { writeFailureText } from '../home/write-errors';
 import { configWriteFeedback } from '@/store/config-write-feedback';
-import { configuredExitId } from '@/domain/actual-exit';
+import { configuredExitId, speedTestPoolReady } from '@/domain/actual-exit';
 import { IdentityRecoveryEntry } from '@/domain/identity-repair/IdentityRecoveryEntry';
 import { useMobileFormStore } from '../forms/form-store';
 import { cancelMeasurementConsent } from '../MeasurementStartNotice';
@@ -106,6 +106,7 @@ import { meshRouteMatchesVisibleConfig, verifiedRunningMeshRouteIds } from '../m
 import { DEFAULT_NODES_LIST_SORT, projectVisibleServers } from '@/components/screens/nodes/nodes-list-projection';
 import {
   notInPoolMessage,
+  observedSpeedTestBlock,
   speedTestBlockedMessage,
   speedTestErrorMessage,
 } from '@/components/screens/shared/speedtest-feedback';
@@ -151,6 +152,9 @@ export function MobileNodesScreen(): ReactElement {
   const proxyStatus = useAppStore(s => s.proxyStatus);
   const actualId = configuredExitId(proxyStatus, savedConfig);
   const proxyRunning = useAppStore((s) => !!s.proxyStatus?.running);
+  const connected = proxyRunning || proxyStatus?.iosSystemVpn === 'ready';
+  const poolReady = speedTestPoolReady(proxyStatus);
+  const observedBlock = observedSpeedTestBlock(proxyStatus, t);
   const mainGeneration = proxyStatus?.mainGeneration;
   const meshRouteSourceRevision = useAppStore((s) => s.proxyStatus?.meshRouteSourceRevision);
   const pendingChanges = useAppStore((s) => s.pendingChanges);
@@ -236,7 +240,7 @@ export function MobileNodesScreen(): ReactElement {
   }, [activeGroup]);
 
   const stagedOnly = useMemo(() => stagedOnlyIds(servers, diskServers), [servers, diskServers]);
-  const speedTestCaps = useMemo<SpeedTestCaps>(() => manualSpeedTestCaps(proxyRunning), [proxyRunning]);
+  const speedTestCaps = useMemo<SpeedTestCaps>(() => manualSpeedTestCaps(poolReady), [poolReady]);
   const invalidIndex = useMemo(() => invalidNodeIndex(invalidNodes, servers), [invalidNodes, servers]);
   /* 新报告带运行代和加载证据；旧 absorbed 仅精确字串去重，不能充当本层归属。 */
   const [meshRoute, setMeshRoute] = useState<{
@@ -792,7 +796,8 @@ export function MobileNodesScreen(): ReactElement {
       buildRowItems({
         t,
         row,
-        coreRunning: proxyRunning,
+        coreRunning: connected,
+        observedSpeedTestBlock: observedBlock,
         connectBusy,
         tsLoginState: tsState.id === row.server.id ? tsState.exists : null,
         disposition: (id) => ROW_ACTIONS.find((a) => a.id === id)?.disposition,
@@ -808,7 +813,7 @@ export function MobileNodesScreen(): ReactElement {
           onDelete: () => deleteNode(row.server),
         },
       }),
-    [t, proxyRunning, connectBusy, tsState, runSpeedTest, copyLink, connectFromRow, cloneNode, deleteNode],
+    [t, connected, observedBlock, connectBusy, tsState, runSpeedTest, copyLink, connectFromRow, cloneNode, deleteNode],
   );
 
   return (
@@ -845,7 +850,8 @@ export function MobileNodesScreen(): ReactElement {
       tsExitWarning={tsExitWarning}
       onTsExitAction={onTsExitAction}
       meshTunnelHealth={meshTunnelHealth}
-      coreRunning={proxyRunning}
+      coreRunning={connected}
+      observedSpeedTestBlock={observedBlock}
       testing={testing || globalTesting}
       copyBusy={copyBusy}
       refreshBusy={refreshBusy}

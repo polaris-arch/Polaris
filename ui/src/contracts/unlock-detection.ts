@@ -113,6 +113,8 @@ export interface UnlockSnapshot {
    * marker 的高置信结果不置此标、照常入缓存。
    */
   lowConfidence?: boolean;
+  /** 仅接管的 iOS 会话：这份结果所属的测量身份（同 `IpInfoSnapshot.iosMeasurementEpoch`）。 */
+  iosMeasurementEpoch?: string;
 }
 
 /** 单个 checker settle 时的增量推送（EVENT_UNLOCK_PROGRESS 载荷）。 */

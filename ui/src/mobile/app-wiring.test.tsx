@@ -1582,6 +1582,42 @@ describe('连接后检测由 Rust 排程，应用级事件跨页接收', () => {
     expect(useAppStore.getState().ipInfo?.updatedAt).toBe(103);
   });
 
+  it('接管会话的解锁结果按身份归属：取证中保留，换身份或断开才清掉', async () => {
+    vi.stubGlobal('document', {
+      documentElement: { dataset: { mobileOs: 'ios' } },
+      addEventListener: () => {}, removeEventListener: () => {},
+    });
+    const session = (iosSystemVpn: ProxyStatus['iosSystemVpn'], epoch?: string): ProxyStatus => ({
+      running: false, mainGeneration: 7, iosSystemVpn,
+      ...(epoch ? { iosMeasurement: { serverId: 'a', epoch, pool: true } } : {}),
+    });
+    const show = (status: ProxyStatus) => useAppStore.getState().setProxyStatus(status);
+    const held = () => useAppStore.getState().observedUnlock?.checkedAt ?? null;
+    const settled = (epoch: string) => emit('unlockUpdated', {
+      results: { netflix: { status: 'ok' } }, checkedAt: 300, egress: null, iosMeasurementEpoch: epoch,
+    });
+    const off = startMobileAppWiring(t);
+    try {
+      await settle();
+      const main = useAppStore.getState().unlock;
+      for (const end of [session('ready', 'second'), session('closing'), { running: false } as ProxyStatus]) {
+        show(session('ready', 'first'));
+        settled('first');
+        expect(held()).toBe(300);
+        for (const kept of [session('ready'), session('unavailable'), session('ready', 'first')]) {
+          show(kept);
+          expect(held()).toBe(300);
+        }
+        show(end);
+        expect(held()).toBeNull();
+      }
+      expect(useAppStore.getState().unlock).toEqual(main);
+    } finally {
+      off();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(['progress', 'updated', 'invalidated', 'stopped'] as const)(
     '迟到的 unlock:get 冷水合不能覆盖 %s 实时事件', async (kind) => {
       let resolveGet!: (snapshot: UnlockSnapshot | null) => void;

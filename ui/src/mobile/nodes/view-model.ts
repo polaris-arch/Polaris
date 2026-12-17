@@ -93,12 +93,16 @@ export interface NodeRowVM {
  * 用户被指去首页，而按钮就在同一张面板上。故改指一个**已存在**的中性键：
  * 「代理未运行 / Proxy stopped」只陈述事实，不指路，与紧随其后的那颗连接按钮不冲突。
  * 不新造键是硬约束（凭空写 ru/fa 译文不接受），旧那条键随之删除（五语同批）。
+ *
+ * `observedBlock`：连接在跑但不是本进程启动的（iOS 杀掉重开），由接线层给出真实原因。
  */
 export function speedTestBlockedReason(
   t: (key: string) => string,
   coreRunning: boolean,
   row?: { readonly speedTestable: boolean; readonly speedTestBlockedHint?: string },
+  observedBlock?: string,
 ): string | undefined {
+  if (observedBlock !== undefined) return observedBlock;
   if (!coreRunning) return t('home.stubProxyStopped');
   if (row === undefined || row.speedTestable) return undefined;
   return row.speedTestBlockedHint;
@@ -200,8 +204,10 @@ export interface NodesScreenViewProps {
   readonly meshTunnelHealth: MeshTunnelHealth;
 
   // ── 页头动作 ──────────────────────────────────────────────────────────────
-  /** 主核是否在跑（§4.10 的能力位：`!!proxyStatus?.running`）。 */
+  /** 主核是否在跑（§4.10 的能力位），含 iOS 上接管的仍在运行的连接。 */
   readonly coreRunning: boolean;
+  /** 接管的连接不能批量测速时的理由（已本地化）。 */
+  readonly observedSpeedTestBlock?: string;
   readonly testing: boolean;
   readonly copyBusy: boolean;
   readonly refreshBusy: boolean;
@@ -337,6 +343,7 @@ export interface RowItemsArgs {
   readonly row: NodeRowVM;
   /** 主核在跑没有（§4.10 的能力位）。 */
   readonly coreRunning: boolean;
+  readonly observedSpeedTestBlock?: string;
   readonly connectBusy?: 'starting' | 'stopping';
   /** Native state directory evidence for this Tailscale node; null means unverified. */
   readonly tsLoginState: boolean | null;
@@ -355,13 +362,13 @@ export interface RowItemsArgs {
  * 「连接」紧挨着「测速为什么是灰的」那句话 —— 理由与补救相邻，用户不必去别的屏找（§4.10）。
  */
 export function buildRowItems(args: RowItemsArgs): SheetItem[] {
-  const { t, row, coreRunning, connectBusy, tsLoginState, disposition, handlers } = args;
+  const { t, row, coreRunning, observedSpeedTestBlock, connectBusy, tsLoginState, disposition, handlers } = args;
   const items: SheetItem[] = [
     {
       id: 'speed-test',
       label: t('nodes.speedTest'),
       /* §4.10：核这一档排在结构可测性之前，且与页头那三个入口**同一个函数**算出来。 */
-      disabledReason: speedTestBlockedReason(t, coreRunning, row),
+      disabledReason: speedTestBlockedReason(t, coreRunning, row, observedSpeedTestBlock),
       onSelect: handlers.onSpeedTest,
     },
     /* 核在跑时「连接」不出现 —— 一颗「连接」摆在已连接的屏上是噪音，而断开归首页那颗危险动作管。 */

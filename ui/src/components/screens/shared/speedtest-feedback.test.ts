@@ -11,6 +11,7 @@ import { IpcError } from '@/ipc';
 import {
   notInPoolMessage,
   speedTestErrorMessage,
+  observedSpeedTestBlock,
   speedTestBlockedMessage,
 } from './speedtest-feedback';
 import type { ServerConfig } from '@/contracts/types';
@@ -112,6 +113,23 @@ describe('notInPoolMessage', () => {
 
   it('字段缺省 → 按 0 计，不崩', () => {
     expect(notInPoolMessage({} as { notInPool: string[]; tsNotReady: string[] }, t)).toBeNull();
+  });
+});
+
+describe('observedSpeedTestBlock', () => {
+  it('杀掉重开后接管的连接给出真实原因，有探测池就不拦', () => {
+    const observed = (iosMeasurement?: { serverId: string | null; epoch: string; pool?: boolean }) =>
+      observedSpeedTestBlock({ running: false, iosSystemVpn: 'ready', iosMeasurement }, t);
+    expect(observed({ serverId: 'a', epoch: 'first', pool: true })).toBeUndefined();
+    expect(observed({ serverId: null, epoch: 'first', pool: true })).toBeUndefined();
+    expect(observed({ serverId: 'a', epoch: 'first', pool: false }), '旧扩展只能测当前出口').toBe('nodes.speedTestOnlyActive');
+    expect(observed({ serverId: null, epoch: 'first', pool: false })).toBe('home.nativeReconnectRequired');
+    expect(observed()).toBe('prerequisite.readyUnknown');
+    expect(observedSpeedTestBlock({ running: false, iosSystemVpn: 'starting' }, t)).toBe('home.statusStarting');
+    expect(observedSpeedTestBlock({ running: false, iosSystemVpn: 'closing' }, t)).toBe('home.statusStopping');
+    // 本进程启动的核、真没连接，都不归这里管。
+    expect(observedSpeedTestBlock({ running: true }, t)).toBeUndefined();
+    expect(observedSpeedTestBlock({ running: false }, t)).toBeUndefined();
   });
 });
 
