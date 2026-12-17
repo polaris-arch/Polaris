@@ -16,7 +16,7 @@ struct QuickSnapshot {
 
 /// What a widget or control may show, and the one system VPN profile it may start or stop.
 enum QuickConnection {
-    /// Written by `pending_changes.rs`.
+    /// Written by `quick_connect.rs`.
     private struct Exit: Decodable {
         let node: String?
         let auto: Bool

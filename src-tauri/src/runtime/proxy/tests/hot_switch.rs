@@ -4708,6 +4708,21 @@ fn quick_connect_reusable(rt: &ProxyRuntime) -> bool {
     digest == polaris_updater::sha256_hex(&saved)
 }
 
+/// 这些名字在 Swift 里对不上不会报错，只会让 iOS 的小组件永远要求打开 App。
+#[test]
+fn ios_quick_start_reads_what_quick_connect_writes() {
+    let swift = include_str!(
+        "../../../../../crates/tauri-plugin-polaris-ios/ios/Sources/VpnEvidence.swift"
+    );
+    for name in [
+        super::super::quick_connect::QUICK_CONNECT_FILE,
+        "config.json",
+    ] {
+        assert!(swift.contains(&format!("read(\"{name}\")")), "{name}");
+    }
+    assert!(swift.contains("applied?[\"configDigest\"]"));
+}
+
 /// 一份订阅刷新 `used` 次之后的样子：只有时间和用量在变。
 fn quick_connect_subscription(used: u64) -> Value {
     serde_json::json!([{

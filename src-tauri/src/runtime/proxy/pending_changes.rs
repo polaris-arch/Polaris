@@ -188,7 +188,7 @@ fn selected_server(config: &Value) -> Option<&Value> {
 
 /// Whether starting `saved` would give the connection `applied` gave. The same comparisons as
 /// [`ProxyRuntime::pending_changes`], for when no core is left to compare with.
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 pub(super) fn same_connection(applied: &Value, saved: &Value, platform: Platform) -> bool {
     server_ids(applied) == server_ids(saved)
         && node_fingerprints::modified_table_json(applied)
@@ -468,15 +468,18 @@ impl ProxyRuntime {
     ) -> PendingChangesSummary {
         // Read the saved bytes before judging them: an edit landing in between leaves a digest
         // that no longer matches the file, which only sends the user to the App.
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         let saved = std::fs::read(self.config.path()).unwrap_or_default();
         let summary = self.pending_changes_against_with_publication(None, publication);
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             if let Err(error) = self.update_quick_connect(&saved, &summary) {
                 log::warn!("写快捷连接状态失败：{error}");
             }
+            #[cfg(target_os = "android")]
             super::android_bridge::refresh_quick_controls();
+            #[cfg(target_os = "ios")]
+            tauri_plugin_polaris_ios::reload_quick_controls();
         }
         summary
     }

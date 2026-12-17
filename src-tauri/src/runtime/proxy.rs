@@ -64,8 +64,7 @@ pub(crate) use prerequisite::{
 // `enumerate_own_lan_cidrs` —— 预览若自己另探一次平台或网卡，就成了第二真值源。
 pub(crate) mod platform_contracts;
 mod process_supervision;
-// iOS 接入前，先让系统备份排除它写的配置副本（见模块文档），再把平台加进来。
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", target_os = "ios", test))]
 mod quick_connect;
 mod recovery;
 mod route_replan;

@@ -20,6 +20,32 @@ pub fn notify_vpn_status_changed() {
     }
 }
 
+/// Keeps a file that only matters to this device out of system backups.
+pub fn exclude_from_backup(path: &std::path::Path) -> Result<(), String> {
+    let plugin = PLUGIN.get().ok_or("iOS VPN plugin is not initialized")?;
+    plugin
+        .run_mobile_plugin::<serde_json::Value>(
+            "excludeFromBackup",
+            serde_json::json!({ "path": path }),
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Widgets and controls reread the shared state files.
+pub fn reload_quick_controls() {
+    if let Some(plugin) = PLUGIN.get() {
+        tauri::async_runtime::spawn(async move {
+            let _ = plugin
+                .run_mobile_plugin_async::<serde_json::Value>(
+                    "reloadQuickControls",
+                    serde_json::json!({}),
+                )
+                .await;
+        });
+    }
+}
+
 fn state() -> &'static Mutex<LifecycleState> {
     STATE.get_or_init(|| Mutex::new(LifecycleState::default()))
 }

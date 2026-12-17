@@ -1525,6 +1525,20 @@ struct LifecycleTests {
         lifecycle.complete(stopping, phase: "stopped", stopped: true)
         try publish()
 
+        // `quick_connect.rs` writes the digest only while the saved settings mean the confirmed connection.
+        refused("a connection the App never confirmed was repeated")
+        let saved = Data("{\"selectedServerId\":\"a\"}".utf8), settings = root.appendingPathComponent("config.json")
+        try saved.write(to: settings)
+        let confirmed: [String: Any] = ["auto": false, "proxyMode": "smart", "configDigest": VpnQuickStart.digest(saved)]
+        try save(confirmed, "quick-connect.json")
+        _ = try vpnQuickStart(in: root, profile: profileFields)
+        try Data("{\"selectedServerId\":\"b\"}".utf8).write(to: settings)
+        refused("settings changed after the connection were ignored")
+        try saved.write(to: settings)
+        try save(confirmed.filter { $0.key != "configDigest" }, "quick-connect.json")
+        refused("an edit that is not applied was ignored")
+        try save(confirmed, "quick-connect.json")
+
         let admitted = try vpnQuickStart(in: root, profile: profileFields)
         assert(admitted.start.configContent == config && admitted.start.measurementCapture == "capture")
         let record = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: JSONSerialization.data(withJSONObject: admitted.intent))

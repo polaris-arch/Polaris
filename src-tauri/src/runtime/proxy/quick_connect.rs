@@ -4,7 +4,11 @@
 //! - `quick-connect.json`：给平台侧读，字段见 [`QuickConnect`]。点击时 `config.json` 的 SHA-256
 //!   等于 `configDigest` 才能直接连；不等、没有这个字段或文件读不出，都打开 App。
 //! - `quick-connect-applied.json`：只给本模块读，是上次确认过的内核所用的用户配置。停核后
-//!   内存里没有可比的配置，之后的保存靠它判断。内容与 `config.json` 同样敏感，不许进系统备份。
+//!   内存里没有可比的配置，之后的保存靠它判断。内容与 `config.json` 同样敏感，不许进系统备份：
+//!   Android 由两份备份规则排除，iOS 在每次写入后标记。
+//!
+//! iOS 的配置目录就是 App 与扩展共用的 App Group 目录，小组件和 PacketTunnel 直接读这里的文件，
+//! 规则在 `VpnEvidence.swift` 的 `vpnQuickStart`。
 
 use polaris_store::fs::{ConfigFs, StdFs};
 use polaris_store::StoreError;
@@ -57,6 +61,12 @@ impl ProxyRuntime {
                     .is_calibrated(self.gate.generation());
             if confirmed {
                 write_if_changed(&applied_path, &serde_json::to_string(&applied)?)?;
+                // 原子替换会换掉文件本身，标记跟着旧文件走，所以写一次标一次。
+                #[cfg(target_os = "ios")]
+                if let Err(error) = tauri_plugin_polaris_ios::exclude_from_backup(&applied_path) {
+                    StdFs.remove(&applied_path)?;
+                    return Err(StoreError::Io(error));
+                }
             } else {
                 StdFs.remove(&applied_path)?;
             }

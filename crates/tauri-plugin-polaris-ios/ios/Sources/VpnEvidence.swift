@@ -342,12 +342,12 @@ struct VpnQuickStart: Codable {
         appVersion = vpnAppVersion()
         self.sourceIdentity = sourceIdentity
         self.configContent = configContent
-        configDigest = Self.digest(configContent)
+        configDigest = Self.digest(Data(configContent.utf8))
         self.measurementCapture = measurementCapture
     }
 
-    static func digest(_ content: String) -> String {
-        SHA256.hash(data: Data(content.utf8)).map { String(format: "%02x", $0) }.joined()
+    static func digest(_ content: Data) -> String {
+        SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined()
     }
 
     /// A lost write must not leave an older configuration to be repeated.
@@ -367,10 +367,13 @@ func vpnAppVersion() -> String {
 
 /// The single rule for a start without the App. Widgets ask before offering it,
 /// and the provider asks again under the admission lock. The previous run must
-/// have ended cleanly with every Tailscale writer drained. Returns the retained
-/// configuration and the start intent of the new run.
+/// have ended cleanly with every Tailscale writer drained, and the App's saved
+/// settings must still mean the connection it confirmed (`quick_connect.rs`).
+/// Returns the retained configuration and the start intent of the new run.
 func vpnQuickStart(in directory: URL, profile: [String: Any]?) throws -> (start: VpnQuickStart, intent: [String: Any]) {
-    func read(_ name: String) throws -> Data { try Data(contentsOf: directory.appendingPathComponent(name)) }
+    func read(_ name: String) throws -> Data {
+        try Data(contentsOf: directory.appendingPathComponent(name), options: .mappedIfSafe)
+    }
     func refuse(_ reason: String) -> NSError {
         NSError(domain: "PolarisVPN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Open Polaris to connect: " + reason])
     }
@@ -388,8 +391,11 @@ func vpnQuickStart(in directory: URL, profile: [String: Any]?) throws -> (start:
               vpnTailscaleDirectoryExport(raw: report["tailscaleDirectoryScope"] as? String, configDigest: digest, terminal: true) != nil
     else { throw refuse("a Tailscale writer is not drained") }
     let start = try JSONDecoder().decode(VpnQuickStart.self, from: read(VpnQuickStart.leafName))
-    guard start.appVersion == vpnAppVersion(), start.configDigest == VpnQuickStart.digest(start.configContent)
+    guard start.appVersion == vpnAppVersion(), start.configDigest == VpnQuickStart.digest(Data(start.configContent.utf8))
     else { throw refuse("the retained configuration does not match") }
+    let applied = try JSONSerialization.jsonObject(with: read("quick-connect.json")) as? [String: Any]
+    guard applied?["configDigest"] as? String == VpnQuickStart.digest(try read("config.json"))
+    else { throw refuse("the settings changed since the last connection") }
     let next: [String: Any] = ["sessionID": UUID().uuidString, "requestID": freshVpnRequestID("quick"),
                                "configDigest": start.configDigest]
     return (start, vpnRunIntent(profile: profile, run: next))

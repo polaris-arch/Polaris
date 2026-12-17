@@ -176,6 +176,22 @@ final class VpnPlugin: Plugin {
         do { invoke.resolve(["path": try directory().path]) } catch { invoke.reject(error.localizedDescription) }
     }
 
+    @objc func excludeFromBackup(_ invoke: Invoke) {
+        struct Args: Decodable { let path: String }
+        do {
+            var url = URL(fileURLWithPath: try invoke.parseArgs(Args.self).path)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try url.setResourceValues(values)
+            invoke.resolve()
+        } catch { invoke.reject(error.localizedDescription) }
+    }
+
+    @objc func reloadQuickControls(_ invoke: Invoke) {
+        vpnReloadQuickControls()
+        invoke.resolve()
+    }
+
     /// Read-only conditions for the App scheduler, independent of NE lifecycle
     /// and its start/stop mutation queue. Unknown path cost stays JSON null.
     @objc func deviceConditions(_ invoke: Invoke) {
