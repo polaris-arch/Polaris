@@ -477,7 +477,7 @@ impl ProxyRuntime {
                 log::warn!("写快捷连接状态失败：{error}");
             }
             #[cfg(target_os = "android")]
-            super::android_bridge::refresh_quick_controls();
+            super::android_bridge::refresh_quick_controls(None);
             #[cfg(target_os = "ios")]
             tauri_plugin_polaris_ios::reload_quick_controls();
         }

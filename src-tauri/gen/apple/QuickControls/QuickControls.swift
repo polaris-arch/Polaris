@@ -169,6 +169,7 @@ private struct QuickWidgetView: View {
             }
         }
         .frame(height: 38)
+        .invalidatableContent()
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(color(.hair)))
     }
 
@@ -226,6 +227,7 @@ private struct QuickWidgetView: View {
             Text(label).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .foregroundStyle(color(tint))
+        .invalidatableContent()
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, minHeight: 48, maxHeight: tall ? .infinity : 48)
         .background(color(fill), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

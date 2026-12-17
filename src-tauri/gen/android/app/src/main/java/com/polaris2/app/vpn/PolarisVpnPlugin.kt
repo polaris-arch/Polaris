@@ -71,6 +71,11 @@ class TailscaleStoreArgs {
 }
 
 @InvokeArg
+class RefreshQuickControlsArgs {
+    var settledRouting: String? = null
+}
+
+@InvokeArg
 class DebugDiagnosticsArgs {
     var languageTag: String? = null
 }
@@ -983,10 +988,10 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         }, "polaris-boot-flag").start()
     }
 
-    /** Rust 保存的配置或它确认已生效的状态变了：磁贴和小组件按新内容重画。 */
+    /** Rust 保存的配置或它确认已生效的状态变了，或小组件上点的分流策略处理完了：按新内容重画。 */
     @Command
     fun refreshQuickControls(invoke: Invoke) {
-        QuickControls.refresh()
+        QuickControls.onRoutingSettled(invoke.parseArgs(RefreshQuickControlsArgs::class.java).settledRouting)
         invoke.resolve()
     }
 

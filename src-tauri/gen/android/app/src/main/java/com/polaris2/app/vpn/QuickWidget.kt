@@ -135,7 +135,9 @@ class QuickConnectActivity : Activity() {
         val routing = intent.action
         if (routing == null) {
             if (!QuickControls.connect(this)) startActivity(QuickControls.openApp(this, connect = true))
-        } else if (!VpnBridge.requestRouting(routing)) {
+        } else if (VpnBridge.requestRouting(routing)) {
+            QuickControls.onRoutingChosen(routing)
+        } else {
             startActivity(QuickControls.openApp(this, connect = false))
         }
         finish()

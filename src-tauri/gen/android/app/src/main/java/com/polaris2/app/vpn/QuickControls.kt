@@ -86,6 +86,9 @@ internal object QuickControls {
     /** 上次从这里连没有成功，再点一次也多半失败；改由 App 去连，用户才看得到原因。 */
     @Volatile private var startFailed = false
 
+    /** 刚在小组件上点的分流策略。Rust 处理完之前先按它显示，没切成再变回来。 */
+    @Volatile private var chosenRouting: String? = null
+
     /** 正在显示的磁贴；只在主线程读写，[refresh] 另外只判它是否为空。 */
     @Volatile var tile: QuickTile? = null
 
@@ -125,6 +128,17 @@ internal object QuickControls {
         refresh()
     }
 
+    fun onRoutingChosen(mode: String) {
+        chosenRouting = mode
+        refresh()
+    }
+
+    /** [mode] 为空时只是重画。 */
+    fun onRoutingSettled(mode: String?) {
+        if (mode != null && mode == chosenRouting) chosenRouting = null
+        refresh()
+    }
+
     /** 按当前状态重画。读盘和算摘要放工作线程，调用方可能持有 [BoxService] 的锁。 */
     fun refresh() = worker.execute {
         val context = PolarisApplication.application
@@ -142,7 +156,7 @@ internal object QuickControls {
                 else -> choice.optString("node").ifEmpty { null }
             },
             connectedAt,
-            choice.optString("proxyMode"),
+            chosenRouting ?: choice.optString("proxyMode"),
             when {
                 connected -> traffic
                 service == ServiceState.Stopped -> SystemStart.lastTraffic(context)

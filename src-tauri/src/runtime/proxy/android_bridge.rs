@@ -901,6 +901,7 @@ mod handle {
                                     tauri::async_runtime::spawn(async move {
                                         super::super::quick_connect::set_quick_mode(&app, mode)
                                             .await;
+                                        super::refresh_quick_controls(Some(mode));
                                     });
                                 }
                                 false
@@ -1729,8 +1730,16 @@ pub(super) fn abandon_system_start(target: &AndroidExactTarget) {
 }
 
 /// 让磁贴和桌面小组件按最新的已保存配置重画。不等结果：它们下次重画时会自己再读一遍。
+/// `settled_routing` 是小组件上点的、刚处理完的分流策略，不论成败。
 #[cfg(target_os = "android")]
-pub(super) fn refresh_quick_controls() {
+pub(super) fn refresh_quick_controls(
+    settled_routing: Option<polaris_config_engine::user_config::ProxyMode>,
+) {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RefreshQuickControlsArgs {
+        settled_routing: Option<polaris_config_engine::user_config::ProxyMode>,
+    }
     let Ok(plugin) = plugin_handle() else {
         return;
     };
@@ -1738,7 +1747,7 @@ pub(super) fn refresh_quick_controls() {
         if call_with_budget::<(), _>(
             plugin,
             "refreshQuickControls",
-            (),
+            RefreshQuickControlsArgs { settled_routing },
             LOCAL_STATE_TIMEOUT,
             None,
         )
