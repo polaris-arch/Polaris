@@ -290,7 +290,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('UI01 remaining capabi
     finally {await page.close();}
   });
   it('iOS: cancelling the actual current-measurement prompt issues no server request; confirmation issues one', async () => {
-    const page = await browser.newPage({ viewport:{width:320,height:700} });
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport:{width:320,height:700} });
     try {
       await openFixture(page, 'ios', 'ios-current-consent');
       await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });

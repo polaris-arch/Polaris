@@ -406,9 +406,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile node copy comp
       // Search stays in the action strip with the differently sized controls on the same row.
       const searchSharesToolbarRow = async () => {
         expect(await search.evaluate(input => input.closest('.mn-toolbar-actions')?.contains(input))).toBe(true);
-        const field = (await search.boundingBox())!;
-        const close = (await closeSearch.boundingBox())!;
-        expect(Math.abs((field.y + field.height / 2) - (close.y + close.height / 2))).toBeLessThan(5);
+        // Read both in one frame: the list may still be scrolling.
+        expect(await closeSearch.evaluate((close, input) => {
+          const [a, b] = [close, input!].map(element => element.getBoundingClientRect());
+          return Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2);
+        }, await search.elementHandle())).toBeLessThan(5);
       };
       await searchSharesToolbarRow();
       const filteredOut = rows.filter({ hasText: 'Fixture 10' }).first();

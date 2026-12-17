@@ -2879,7 +2879,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
   }));
   it.for(['route', 'mobile-route'])('actual %s rule form selects and saves process name casing independently', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const mobile = mode === 'mobile-route';
-    const page = await browser.newPage({ locale: 'en-US', viewport: { width: mobile ? 390 : 980, height: 800 }, hasTouch: mobile });
+    const page = await browser.newPage({ reducedMotion: 'reduce', locale: 'en-US', viewport: { width: mobile ? 390 : 980, height: 800 }, hasTouch: mobile });
     await openFixture(page, origin + '/__transactions?mode=' + mode + '&direct=1&process-case=1', 'en-US');
     await page.getByRole('button', { name: mobile ? enUS.rules.addNew : enUS.rules.add, exact: true }).click();
     const form = page.locator(mobile ? '.m-form-panel:visible' : '.dlg:visible');

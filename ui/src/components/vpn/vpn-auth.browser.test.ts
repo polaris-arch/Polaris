@@ -55,7 +55,7 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close(); await server?.close(); });
 
 it('mobile credentials and OTP preserve identity, reset secrets and ignore replaced challenge receipts', async () => {
-  const page = await browser.newPage(); await page.goto(origin + '/__vpn');
+  const page = await browser.newPage({ reducedMotion: 'reduce' }); await page.goto(origin + '/__vpn');
   await page.waitForFunction('window.__vpn?.open');
   await page.evaluate(`window.__vpn.open('openvpn', 'a', { id: 'one', kind: 'credentials', echo: false, deadline: 0 })`);
   await page.locator('[id$=\"-vpn-username\"]').fill('synthetic'); await page.locator('[id$=\"-vpn-password\"]').fill('fixture-only');
