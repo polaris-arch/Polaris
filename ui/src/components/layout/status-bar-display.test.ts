@@ -138,6 +138,7 @@ describe('shouldShowStatusBarLatency', () => {
       'stopping',
       'proxy-unavailable',
       'disconnected',
+      'waiting-for-network',
       'takeover-degraded',
       'exit-blocked',
       'exit-unreachable',
@@ -152,6 +153,10 @@ describe('resolveStatusBarStatusPresentation', () => {
     expect(resolveStatusBarStatusPresentation('connected')).toEqual({
       tone: 'ok',
       labelKey: 'home.statusConnected',
+    });
+    expect(resolveStatusBarStatusPresentation('waiting-for-network')).toEqual({
+      tone: 'warn',
+      labelKey: 'home.statusWaitingForNetwork',
     });
     expect(resolveStatusBarStatusPresentation('exit-unreachable')).toEqual({
       tone: 'warn',

@@ -164,6 +164,7 @@ export default function StatusBar() {
   const globalStatus = deriveGlobalProxyStatus({
     proxyPhase,
     connState,
+    networkOffline: proxyStatus?.networkOffline,
     hasNode: !!currentServer?.id,
     proxyReachability: ipInfo?.proxyReachability,
     hasTerminalError: hasTerminalProxyError({

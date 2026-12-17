@@ -3068,6 +3068,7 @@ if (mobile && q.get('mobile-os') === 'android') document.documentElement.dataset
 const helperBridge = q.has('helper-bridge');
 const recovery = q.get('recovery');
 const ruleRepair = q.get('rule-repair');
+const networkMode = q.get('network-mode');
 if (recovery === 'seed') window.__POLARIS_TRAY_SCREEN__ = 'helper-recovery';
 if (mobile) {
   await import('/src/styles/tokens.resolved.css');
@@ -3090,11 +3091,19 @@ const state = window.__feedback = { installs: 0, checks: 0, navigation: [], rele
   configReads: 0, privacyReads: 0, privacyApplied: false, cleanExitReads: 0, pendingAcks: 0, trayReads: 0, unexpected: [] };
 const config = structuredClone(DEMO_CONFIG);
 const status = { supported: true, installed: false, ready: false, needsRepair: false, upgradeable: false, backgroundDisabled: false, loaded: null, pathMismatch: false, installedSingboxPath: null };
-if (ruleRepair) {
+if (ruleRepair || networkMode) {
   config.language = 'en-US';
-  let builtinRuleTags = ['background', 'connect'].includes(ruleRepair) ? [] : ['geosite-cn'];
+  if (networkMode) config.proxyModeType = networkMode;
+  let running = !!networkMode;
+  let networkOffline = running;
+  let builtinRuleTags = networkMode || ['background', 'connect'].includes(ruleRepair) ? [] : ['geosite-cn'];
   let configHydrated = ruleRepair !== 'hydrate';
   const { emit } = await import('@tauri-apps/api/event');
+  state.networkAvailability = (available) => {
+    networkOffline = !available;
+    return emit(IPC_CHANNELS.EVENT_NETWORK_AVAILABILITY_CHANGED, available);
+  };
+  state.switchNetwork = () => emit(IPC_CHANNELS.EVENT_PROXY_LIFECYCLE, { phase: 'ready', kind: 'reload', terminal: true, mainGeneration: 1 });
   state.changeLanguage = language => {
     config.language = language;
     return emit(IPC_CHANNELS.EVENT_CONFIG_CHANGED);
@@ -3113,7 +3122,17 @@ if (ruleRepair) {
           };
         });
         return { success: true, data: structuredClone(config) };
-      case 'proxy_get_status': return { success: true, data: { running: false, builtinRuleTags } };
+      case 'proxy_get_status': return { success: true, data: {
+        running, builtinRuleTags, actualServerId: running ? config.selectedServerId : null,
+        ...(running && networkOffline && { networkOffline: true }),
+      } };
+      case 'proxy_stop':
+        running = false;
+        return { success: true };
+      case 'system_proxy_get_status': return { success: true, data: { pointsToUs: true } };
+      case IPC_CHANNELS.IP_INFO_GET: return { success: true, data: networkMode ? {
+        revision: 1, direct: null, proxy: null, updatedAt: 0, proxyReachability: 'unreachable', dohBlocked: 'fallback',
+      } : null };
       case 'proxy_start':
         builtinRuleTags = ['geosite-cn'];
         return { success: false, code: 'BUILTIN_RULE_RESOURCES_REPAIR_REQUIRED', error: '合成的后端诊断' };
@@ -3268,10 +3287,10 @@ function FeedbackReady() {
   }, []);
   return null;
 }
-const RepairApp = ruleRepair
+const ProductionApp = ruleRepair || networkMode
   ? mobile ? (await import('/src/mobile/MobileApp')).MobileApp : (await import('/src/App')).default
   : null;
-createRoot(document.getElementById('root')).render(<><FeedbackReady />{RepairApp ? <RepairApp /> : helperBridge ? <HelperBridgeRoute /> : mobile ?
+createRoot(document.getElementById('root')).render(<><FeedbackReady />{ProductionApp ? <ProductionApp /> : helperBridge ? <HelperBridgeRoute /> : mobile ?
   <MobileShell active="settings" onSelect={() => {}} toastHost={<MobileToaster />}><FormSheet title="订阅编辑" closeLabel="关闭表单" cancelLabel="取消" submitLabel="保存" onRequestClose={() => state.closed++} onSubmit={() => state.submitted++}
     notice={{ tone: 'err', title: i18n.t('feedback.subscriptionSaved'), text: long }}>
     <WriteErrorsContext.Provider value={{fixture:"保存失败"}}><SettingsGroup><SettingsRow id="fixture" label="设置校验" problem="参数无效" /></SettingsGroup></WriteErrorsContext.Provider>
@@ -3388,6 +3407,41 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await dialog.getByRole('button', { name: enUS.common.cancel, exact: true }).click();
     await dialog.waitFor({ state: 'detached' });
     expect(await page.evaluate('window.__feedback.repairPayload')).toBeUndefined();
+    await page.close();
+  }));
+
+  it.for(['systemProxy', 'manual', 'tun'])('announces desktop network transitions once in %s mode', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ locale: 'en-US' });
+    await page.route(new RegExp('^https?://(?!127\\.0\\.0\\.1:' + new URL(origin).port + '/)'), route => route.abort());
+    await openFixture(page, origin + '/__feedback?lang=en-US&network-mode=' + mode);
+    const status = page.locator('.statusbar');
+    const home = page.locator('#s-home');
+    const waiting = enUS.home.statusWaitingForNetwork;
+    const lost = page.getByText(enUS.home.networkDisconnected, { exact: true });
+    const restored = page.getByText(enUS.home.networkRestored, { exact: true });
+    await home.getByText(waiting, { exact: true }).waitFor();
+    await status.getByText(waiting, { exact: true }).waitFor();
+    expect(await lost.count()).toBe(0);
+    expect(await restored.count()).toBe(0);
+    expect(await home.getByText(enUS.home.proxyExitUnavailable, { exact: true }).count()).toBe(0);
+    expect(await home.getByText(enUS.home.dohBlocked, { exact: true }).count()).toBe(0);
+
+    await page.evaluate('window.__feedback.networkAvailability(true)');
+    await restored.waitFor();
+    await home.getByText(enUS.home.proxyExitUnavailable, { exact: true }).waitFor();
+    await home.getByText(enUS.home.dohBlocked, { exact: true }).waitFor();
+    await page.evaluate('window.__feedback.switchNetwork()');
+    expect(await restored.count()).toBe(1);
+    expect(await lost.count()).toBe(0);
+
+    await page.evaluate('window.__feedback.networkAvailability(false)');
+    await lost.waitFor();
+    await status.getByText(waiting, { exact: true }).waitFor();
+    expect(await lost.count()).toBe(1);
+    expect(await home.getByText(enUS.home.proxyExitUnavailable, { exact: true }).count()).toBe(0);
+    expect(await home.getByText(enUS.home.dohBlocked, { exact: true }).count()).toBe(0);
+    await home.getByRole('button', { name: enUS.home.connectedClickToDisconnect }).click();
+    await status.getByText(enUS.home.statusDisconnected, { exact: true }).waitFor();
     await page.close();
   }));
 

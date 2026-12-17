@@ -289,6 +289,7 @@ export function HomeScreen() {
   /** **核在跑**——本页所有「能不能做这件事」的门都用它（解锁检测要核在跑才有出口可测、测速的
    *  `mainCorePool` 能力位、圆钮该显示断开动作、运行时长在走）。这些能力与系统代理设没设上无关。 */
   const connected = !!proxyStatus?.running;
+  const waitingForNetwork = connected && proxyStatus?.networkOffline === true;
   const speedTestCaps = useMemo(
     () => desktopSpeedTestCaps(proxyStatus, diskConfig?.proxyModeType),
     [proxyStatus, diskConfig?.proxyModeType]
@@ -321,12 +322,12 @@ export function HomeScreen() {
     return byId ?? null;
   }, [servers, displayServerId, sentinelSelected]);
   const exitReachabilityNotice = deriveExitReachabilityNotice({
-    connected: connState === 'connected',
+    connected: connState === 'connected' && !waitingForNetwork,
     hasNode: !!currentServer?.id,
     proxyReachability: ipInfo?.proxyReachability,
   });
   const dohBlockedNotice = deriveDohBlockedNotice({
-    connected: connState === 'connected',
+    connected: connState === 'connected' && !waitingForNetwork,
     dohBlocked: ipInfo?.dohBlocked,
   });
   /** 阻断在「直连模式」下无效：route.final 恒 = direct，没有流量经过 proxy-selector ⇒ 选了也是 no-op。
@@ -1014,8 +1015,8 @@ export function HomeScreen() {
       <h1 className="sr-only" tabIndex={-1}>{t('home.pageTitle')}</h1>
 
       {/* 首页说明实际流量与恢复方式，状态栏保留全局连接状态。 */}
-      {connState === 'proxy-degraded' && (
-        <div className="pending-bar" role="alert">
+      {(waitingForNetwork || connState === 'proxy-degraded') && (
+        <div className="pending-bar" role={waitingForNetwork ? undefined : 'alert'}>
           <span className="pb-ic" aria-hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M10.3 3.9 2.4 18a1.9 1.9 0 0 0 1.7 2.9h15.8A1.9 1.9 0 0 0 21.6 18L13.7 3.9a1.9 1.9 0 0 0-3.4 0Z" strokeLinejoin="round" />
@@ -1025,8 +1026,8 @@ export function HomeScreen() {
           </span>
           {/* `pb-static`：这条只是告知，没有可点的东西 —— 不继承 `.pb-tx` 的 `cursor:pointer`（假可点）。 */}
           <div className="pb-tx pb-static">
-            <b>{t('home.statusProxyDegraded')}</b>
-            <div>{t('home.statusProxyDegradedHint')}</div>
+            <b>{t(waitingForNetwork ? 'home.statusWaitingForNetwork' : 'home.statusProxyDegraded')}</b>
+            {!waitingForNetwork && <div>{t('home.statusProxyDegradedHint')}</div>}
           </div>
         </div>
       )}

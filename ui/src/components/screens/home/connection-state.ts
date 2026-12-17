@@ -125,6 +125,7 @@ export type GlobalProxyStatus =
   | 'stopping'
   | 'proxy-unavailable'
   | 'disconnected'
+  | 'waiting-for-network'
   | 'takeover-degraded'
   | 'exit-blocked'
   | 'exit-unreachable'
@@ -133,6 +134,7 @@ export type GlobalProxyStatus =
 export interface GlobalProxyStatusInput {
   proxyPhase: 'idle' | 'starting' | 'stopping';
   connState: TakeoverConnState;
+  networkOffline?: boolean;
   /** 选中项是否为配置中的真实节点；直连/阻断哨兵必须传 false。 */
   hasNode: boolean;
   proxyReachability: ProxyReachability | undefined;
@@ -162,7 +164,7 @@ export function hasTerminalProxyError({
 }
 
 /**
- * 常驻状态优先级：操作相位 > 核终态 > 接管地面真相 > 出口地面真相 > 已连接。
+ * 常驻状态优先级：操作相位 > 核终态 > 等待网络 > 接管地面真相 > 出口地面真相 > 已连接。
  *
  * `checking` / `unknown` 不代表失败；直连/阻断哨兵也没有“节点出口不可达”这一语义，因此只有
  * `hasNode=true` 时才消费出口探测终态。
@@ -170,6 +172,7 @@ export function hasTerminalProxyError({
 export function deriveGlobalProxyStatus({
   proxyPhase,
   connState,
+  networkOffline,
   hasNode,
   proxyReachability,
   hasTerminalError,
@@ -179,6 +182,7 @@ export function deriveGlobalProxyStatus({
   if (connState === 'disconnected') {
     return hasTerminalError ? 'proxy-unavailable' : 'disconnected';
   }
+  if (networkOffline) return 'waiting-for-network';
   if (connState === 'proxy-degraded') return 'takeover-degraded';
   if (hasNode && proxyReachability === 'blocked') return 'exit-blocked';
   if (hasNode && proxyReachability === 'unreachable') return 'exit-unreachable';

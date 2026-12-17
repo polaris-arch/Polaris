@@ -159,6 +159,10 @@ export const proxyApi = {
     return listen(IPC_CHANNELS.EVENT_PROXY_STOPPED, listener);
   },
 
+  onNetworkAvailabilityChangedReady(listener: (available: boolean) => void): Promise<() => void> {
+    return listenReady(IPC_CHANNELS.EVENT_NETWORK_AVAILABILITY_CHANGED, listener);
+  },
+
   onAndroidStatusChangedReady(listener: () => void): Promise<() => void> {
     return listenReady(IPC_CHANNELS.EVENT_ANDROID_PROXY_STATUS_CHANGED, listener);
   },

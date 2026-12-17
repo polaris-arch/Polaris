@@ -39,6 +39,7 @@ const STATUS_PRESENTATION: Readonly<Record<GlobalProxyStatus, StatusBarStatusPre
     hintKey: 'home.statusProxyUnavailableHint',
   },
   disconnected: { tone: 'idle', labelKey: 'home.statusDisconnected' },
+  'waiting-for-network': { tone: 'warn', labelKey: 'home.statusWaitingForNetwork' },
   'takeover-degraded': {
     tone: 'warn',
     labelKey: 'home.statusProxyDegraded',

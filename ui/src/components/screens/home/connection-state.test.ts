@@ -268,6 +268,15 @@ describe('deriveGlobalProxyStatus', () => {
     ).toBe('takeover-degraded');
   });
 
+  it('运行期断网压过出口和接管诊断，停核或正在停止仍照常显示', () => {
+    const offline = { ...connected, networkOffline: true, proxyReachability: 'unreachable' } as const;
+    expect(deriveGlobalProxyStatus(offline)).toBe('waiting-for-network');
+    expect(deriveGlobalProxyStatus({ ...offline, connState: 'proxy-degraded' })).toBe('waiting-for-network');
+    expect(deriveGlobalProxyStatus({ ...offline, proxyPhase: 'stopping' })).toBe('stopping');
+    expect(deriveGlobalProxyStatus({ ...offline, connState: 'disconnected' })).toBe('disconnected');
+    expect(deriveGlobalProxyStatus({ ...offline, networkOffline: false })).toBe('exit-unreachable');
+  });
+
   it('真实节点区分已知无效与暂不可达', () => {
     expect(deriveGlobalProxyStatus({ ...connected, proxyReachability: 'blocked' })).toBe(
       'exit-blocked'

@@ -1362,6 +1362,7 @@ describe('⑫ 桌面那批 app 级订阅：要么移植了，要么在表里登�
    */
   const NOT_PORTED: ReadonlyArray<readonly [string, string]> = [
     ['onSystemProxyResidual', '移动端接管方式恒为 TUN，系统代理这个对象在 Android 上不存在'],
+    ['onNetworkAvailabilityChangedReady', '此事件只发给桌面主窗口，移动端沿用系统网络指示'],
     ['subscribeSpeedTestProgressToast', '移动端通过runId会话store与行内进度消费同样事件；不重复显示桌面的sticky toast'],
     // ── 2026-09-06 第二次扩面抓出来的七条：它们不长成订阅的样子，此前整条掉在取材面外 ──
     ['useSystemProxyLivePolling', '移动端接管方式恒为 TUN（`MobileHomeScreen.MOBILE_TAKEOVER`），systemProxy 档在 Android 上连入站都不发；那条轮询每轮 exec `networksetup`/`gsettings`/`reg`，在这里既无对象也无消费者'],

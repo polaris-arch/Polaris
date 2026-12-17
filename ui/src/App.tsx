@@ -172,11 +172,30 @@ export default function App() {
     syncLanguageChoice(languageChoice);
   }, [languageChoice]);
 
-  // 首帧水合：config + 连接态各拉一次（事件只推增量，初值得自己取）。
+  // Register before reading the initial network status. Only transitions announce a toast.
   useEffect(() => {
     const releaseConfig = acquireConfigSync({ scope: 'main' });
-    void refreshProxyStatus();
-    return releaseConfig;
+    let disposed = false;
+    let off: (() => void) | undefined;
+    const readStatus = () => { if (!disposed) void refreshProxyStatus(); };
+    void api.proxy.onNetworkAvailabilityChangedReady((available) => {
+      if (disposed) return;
+      if (available) toast.success(i18n.t('home.networkRestored'));
+      else toast.warning(i18n.t('home.networkDisconnected'));
+      readStatus();
+    }).then((unlisten) => {
+      if (disposed) {
+        unlisten();
+        return;
+      }
+      off = unlisten;
+      readStatus();
+    }, readStatus);
+    return () => {
+      disposed = true;
+      off?.();
+      releaseConfig();
+    };
   }, [refreshProxyStatus]);
 
   // Shared ready-aware VPN stream and snapshot owner.

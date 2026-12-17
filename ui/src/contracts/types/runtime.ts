@@ -10,6 +10,8 @@ import type { CoreAdmissionKind } from './update';
  */
 export interface ProxyStatus {
   running: boolean;
+  /** Present when the desktop runtime is waiting for the default network to return. */
+  networkOffline?: boolean;
   /** Runtime-confirmed exit, distinct from the saved selection. Null while stopped/unresolved. */
   actualServerId?: string | null;
   /** Shared lifecycle generation from getStatus; used to reject results from a replaced main. */
