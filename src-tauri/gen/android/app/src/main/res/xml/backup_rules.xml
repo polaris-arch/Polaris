@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 及以下用这份，12 起用 data_extraction_rules.xml。为什么只排除这一个文件，见 PolarisBackupAgent。 -->
+<full-backup-content>
+    <exclude domain="root" path="polaris/quick-connect-applied.json" />
+</full-backup-content>

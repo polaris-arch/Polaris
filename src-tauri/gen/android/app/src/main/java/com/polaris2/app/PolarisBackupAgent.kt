@@ -36,8 +36,9 @@ import java.io.File
  * `FullBackup.getBackupScheme(this, mBackupDestination).isFullBackupEnabled(data.getTransportFlags())`，
  * 不过就 `return`）。即：云与 D2D 都经这一个方法；不调 super =
  * 一个文件都不交出去，与平台自己「此目的地禁用」的处置同形。
- * 因此**不另配** `dataExtractionRules` / `fullBackupContent` 兜底：那两份是静态规则，排除凭据
- * 就等于把用户「打开」之后的那条路也一起堵死，与决策矛盾。
+ * 因此 `dataExtractionRules` / `fullBackupContent` **不排除用户数据**：那两份是静态规则，排除凭据
+ * 就等于把用户「打开」之后的那条路也一起堵死，与决策矛盾。它们只排除 Rust `quick_connect.rs`
+ * 留的那份配置副本：它只对本机上次的连接有意义，多带一份凭据出去没有用处。
  *
  * # 恢复侧不设闸
  *

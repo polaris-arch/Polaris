@@ -76,24 +76,6 @@ pub struct PendingChangesSummary {
     pub native_retirements: Vec<super::runtime_config::NativeRetirementDebt>,
 }
 
-/// Read by `SystemStart.kt`: the tile and widgets start the last core while Rust is not running,
-/// so this file tells them whether `config.json` is still the configuration that core ran.
-#[cfg(target_os = "android")]
-const QUICK_CONNECT_FILE: &str = "quick-connect.json";
-
-#[cfg(any(target_os = "android", test))]
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct QuickConnect {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) node: Option<String>,
-    pub(super) auto: bool,
-    pub(super) proxy_mode: String,
-    /// SHA-256 of `config.json`; absent while any saved change is not running yet.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) config_digest: Option<String>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PendingConfigChange {
@@ -142,7 +124,7 @@ fn pending_display_name(name: &str) -> Option<String> {
     .then(|| name.to_owned())
 }
 
-fn pending_exit(config: &Value) -> PendingExit {
+pub(super) fn pending_exit(config: &Value) -> PendingExit {
     if polaris_store::auto_select::enabled(config)
         && polaris_store::auto_select::target(config).is_some()
     {
@@ -198,6 +180,21 @@ fn effective_rule_selector_targets(
         }
     }
     targets
+}
+
+fn selected_server(config: &Value) -> Option<&Value> {
+    config.get("selectedServerId").filter(|id| !id.is_null())
+}
+
+/// Whether starting `saved` would give the connection `applied` gave. The same comparisons as
+/// [`ProxyRuntime::pending_changes`], for when no core is left to compare with.
+#[cfg(any(target_os = "android", test))]
+pub(super) fn same_connection(applied: &Value, saved: &Value, platform: Platform) -> bool {
+    server_ids(applied) == server_ids(saved)
+        && node_fingerprints::modified_table_json(applied)
+            == node_fingerprints::modified_table_json(saved)
+        && selected_server(applied) == selected_server(saved)
+        && non_node_runtime_debt(applied, saved, platform, None) == Some(false)
 }
 
 /// `Some` means the host or typed non-node difference is known. The old atomic marker
@@ -476,65 +473,12 @@ impl ProxyRuntime {
         let summary = self.pending_changes_against_with_publication(None, publication);
         #[cfg(target_os = "android")]
         {
-            if let Some(quick) = self.quick_connect(&saved, &summary) {
-                if let Err(error) = self.save_quick_connect(&quick) {
-                    log::warn!("写快捷连接状态失败：{error}");
-                }
+            if let Err(error) = self.update_quick_connect(&saved, &summary) {
+                log::warn!("写快捷连接状态失败：{error}");
             }
             super::android_bridge::refresh_quick_controls();
         }
         summary
-    }
-
-    /// What the quick tile and widgets may show and reuse; `None` without a core of this process.
-    #[cfg(any(target_os = "android", test))]
-    pub(super) fn quick_connect(
-        &self,
-        saved: &[u8],
-        summary: &PendingChangesSummary,
-    ) -> Option<QuickConnect> {
-        self.startup_snapshot.read().ok()?.as_ref()?;
-        let applied = self.current_config_snapshot()?;
-        let exit = pending_exit(&applied);
-        let node = matches!(exit, PendingExit::Node { .. })
-            .then(|| {
-                let id = applied.get("selectedServerId")?;
-                let servers = applied.get("servers")?.as_array()?;
-                let server = servers.iter().find(|server| server.get("id") == Some(id))?;
-                server.get("name")?.as_str().map(str::to_owned)
-            })
-            .flatten();
-        // The summary hides an edit the App is still applying. Core replays its cached selector
-        // at start, so the choice also has to be read back once in this run.
-        let (executing, selecting, _) =
-            self.config_edit_pending_observation(self.config.published_config().as_ref());
-        let reusable = !summary.pending_apply
-            && executing.is_none()
-            && !selecting
-            && self
-                .selector_reconcile
-                .is_calibrated(self.gate.generation());
-        Some(QuickConnect {
-            node,
-            auto: exit == PendingExit::Auto,
-            proxy_mode: applied
-                .get("proxyMode")
-                .and_then(Value::as_str)
-                .unwrap_or("smart")
-                .to_owned(),
-            config_digest: reusable.then(|| polaris_updater::sha256_hex(saved)),
-        })
-    }
-
-    #[cfg(target_os = "android")]
-    fn save_quick_connect(&self, quick: &QuickConnect) -> Result<(), polaris_store::StoreError> {
-        use polaris_store::fs::{ConfigFs, StdFs};
-        let path = self.config.join(QUICK_CONNECT_FILE);
-        let content = serde_json::to_string(quick)?;
-        if StdFs.read_optional(&path)?.as_deref() == Some(content.as_str()) {
-            return Ok(());
-        }
-        StdFs.write_atomic(&path, &content)
     }
 
     /// 取待应用节点差集（`proxy:getPendingChanges`）：当前 config 相对**起核快照**的增 / 改 / 删。
@@ -676,14 +620,9 @@ impl ProxyRuntime {
         // 的独立 restart_deferred 标记。
         let selected_pending = !executing_exact_edit
             && !selection_owned
-            && applied.as_ref().is_some_and(|runtime| {
-                runtime
-                    .get("selectedServerId")
-                    .filter(|value| !value.is_null())
-                    != current
-                        .get("selectedServerId")
-                        .filter(|value| !value.is_null())
-            });
+            && applied
+                .as_ref()
+                .is_some_and(|runtime| selected_server(runtime) != selected_server(current));
         let mut config_changes = Vec::new();
         if let Some(runtime) = applied
             .as_ref()

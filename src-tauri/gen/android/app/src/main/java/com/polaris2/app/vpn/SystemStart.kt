@@ -63,7 +63,7 @@ internal object SystemStart {
     /** Rust `ConfigManager` 保存用户配置的文件名。A13 逐字对拍。 */
     private const val RUST_USER_CONFIG_FILE = "config.json"
 
-    /** Rust `pending_changes.rs` 写给磁贴和小组件的状态。A13 逐字对拍。 */
+    /** Rust `quick_connect.rs` 写给磁贴和小组件的状态。A13 逐字对拍。 */
     private const val QUICK_CONNECT_FILE = "quick-connect.json"
 
     /** 「开机自动连接」开关（存在 ⇔ 开）。 */

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 及以下见 backup_rules.xml，两份内容一致。 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="polaris/quick-connect-applied.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="polaris/quick-connect-applied.json" />
+    </device-transfer>
+</data-extraction-rules>

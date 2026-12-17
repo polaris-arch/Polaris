@@ -4690,50 +4690,141 @@ fn pending_changes_push_is_wired_on_both_sides_of_the_diff() {
     );
 }
 
-/// 磁贴和小组件只有在「盘上的配置就是正在跑的那份」时才能不开 App 直接连。
+/// 快捷入口能否不开 App 直接连：`quick-connect.json` 的摘要对不对得上 `config.json`。
+fn quick_connect_reusable(rt: &ProxyRuntime) -> bool {
+    let saved = std::fs::read(rt.config.path()).unwrap();
+    rt.update_quick_connect(&saved, &rt.pending_changes())
+        .unwrap();
+    let state = std::fs::read(
+        rt.config
+            .join(super::super::quick_connect::QUICK_CONNECT_FILE),
+    );
+    let Some(digest) = state.ok().and_then(|state| {
+        let state: Value = serde_json::from_slice(&state).unwrap();
+        Some(state.get("configDigest")?.as_str()?.to_owned())
+    }) else {
+        return false;
+    };
+    digest == polaris_updater::sha256_hex(&saved)
+}
+
+/// 一份订阅刷新 `used` 次之后的样子：只有时间和用量在变。
+fn quick_connect_subscription(used: u64) -> Value {
+    serde_json::json!([{
+        "id": "sub", "name": "Sub", "url": "https://example.com/sub",
+        "lastUpdated": format!("2026-12-17T00:00:{used:02}Z"),
+        "userInfo": {"download": used, "total": 100}
+    }])
+}
+
+fn quick_connect_confirmed(rt: &ProxyRuntime) -> Value {
+    let mut config = two_node_config(7891, "node-a");
+    config["proxyMode"] = "smart".into();
+    config["subscriptions"] = quick_connect_subscription(0);
+    config["servers"][0]["subscriptionId"] = "sub".into();
+    rt.config.save_full(&config).unwrap();
+    let applied = rt.config.load_full().unwrap();
+    mark_running_with_snapshot(rt, &applied);
+    *rt.startup_snapshot.write().unwrap() = Some(applied.clone());
+    rt.selector_reconcile.mark_calibrated(rt.gate.generation());
+    applied
+}
+
+fn quick_connect_stop(rt: &ProxyRuntime) {
+    *rt.startup_snapshot.write().unwrap() = None;
+    *rt.switch_snapshot.write().unwrap() = None;
+    rt.status.write().unwrap().running = false;
+}
+
 #[test]
 fn quick_connect_reuses_only_a_config_the_core_confirmed() {
     let (rt, _dir) = test_runtime();
-    let reusable = |rt: &ProxyRuntime| {
-        let saved = std::fs::read(rt.config.path()).unwrap();
-        let quick = rt.quick_connect(&saved, &rt.pending_changes())?;
-        let digest = polaris_updater::sha256_hex(&saved);
-        assert!(quick.config_digest.as_ref().is_none_or(|it| *it == digest));
-        Some((quick.node, quick.config_digest.is_some()))
-    };
     rt.config
         .save_full(&two_node_config(7891, "node-a"))
         .unwrap();
-    let applied = rt.config.load_full().unwrap();
-    assert_eq!(reusable(&rt), None, "没有起过核就没有可说的");
+    assert!(!quick_connect_reusable(&rt), "没有起过核就没有可沿用的");
 
-    mark_running_with_snapshot(&rt, &applied);
-    *rt.startup_snapshot.write().unwrap() = Some(applied.clone());
-    let node = Some("Node A".to_string());
+    let applied = quick_connect_confirmed(&rt);
+    assert!(quick_connect_reusable(&rt));
+    let state: Value = serde_json::from_slice(
+        &std::fs::read(
+            rt.config
+                .join(super::super::quick_connect::QUICK_CONNECT_FILE),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     assert_eq!(
-        reusable(&rt),
-        Some((node.clone(), false)),
-        "selector 还没读回，核里可能是缓存的旧选择"
+        (&state["node"], &state["auto"], &state["proxyMode"]),
+        (&"Node A".into(), &false.into(), &"smart".into())
     );
-    rt.selector_reconcile.mark_calibrated(rt.gate.generation());
-    assert_eq!(reusable(&rt), Some((node.clone(), true)));
 
-    for edit in [
-        two_node_config(7891, "node-b"),
-        two_node_config(7892, "node-a"),
-        two_node_config_ports(7891, "node-a", 18009, 18002),
-    ] {
-        rt.config.save_full(&edit).unwrap();
-        assert_eq!(
-            reusable(&rt),
-            Some((node.clone(), false)),
-            "没应用的改动不能被当成可直接连的配置，显示的仍是正在用的节点"
-        );
-    }
+    let mut edited = applied.clone();
+    edited["selectedServerId"] = "node-b".into();
+    rt.config.save_full(&edited).unwrap();
+    assert!(!quick_connect_reusable(&rt), "改动还没应用");
     rt.config.save_full(&applied).unwrap();
-    assert_eq!(reusable(&rt), Some((node, true)));
-    let quick = rt.quick_connect(b"", &rt.pending_changes()).unwrap();
-    assert_eq!((quick.auto, quick.proxy_mode.as_str()), (false, "global"));
+    assert!(quick_connect_reusable(&rt));
+
+    // 新的一轮起核：selector 读回之前，核里可能是缓存的旧选择，上一轮的配置也不能再拿来比。
+    rt.gate.bump_generation();
+    assert!(!quick_connect_reusable(&rt));
+    quick_connect_stop(&rt);
+    assert!(!quick_connect_reusable(&rt));
+}
+
+#[test]
+fn quick_connect_after_stop_ignores_edits_that_keep_the_connection() {
+    let (rt, _dir) = test_runtime();
+    let applied = quick_connect_confirmed(&rt);
+    assert!(quick_connect_reusable(&rt));
+    quick_connect_stop(&rt);
+    let save = |pointer: &str, value: Value| {
+        let mut config = applied.clone();
+        let (parent, key) = pointer.rsplit_once('/').unwrap();
+        config.pointer_mut(parent).unwrap()[key] = value;
+        rt.config.save_full(&config).unwrap();
+        quick_connect_reusable(&rt)
+    };
+    for (pointer, value) in [
+        ("/uiTheme", "dark".into()),
+        ("/language", "ru".into()),
+        ("/subscriptions", quick_connect_subscription(1)),
+        ("/servers/0/updatedAt", "2026-12-17T00:00:00Z".into()),
+    ] {
+        assert_ne!(
+            applied.pointer(pointer),
+            Some(&value),
+            "{pointer} 得真的改了"
+        );
+        assert!(save(pointer, value), "{pointer} 不影响连接，仍应直接连");
+    }
+    let rule = serde_json::json!([{
+        "id": "rule", "type": "domain", "values": ["a.example"], "action": "direct",
+        "enabled": true, "effects": {"route": {"enabled": true, "action": "direct"}}
+    }]);
+    for (pointer, value) in [
+        ("/selectedServerId", "node-b".into()),
+        ("/servers/0/port", 18009.into()),
+        ("/proxyMode", "global".into()),
+        ("/trafficRules", rule),
+        ("/dnsConfig/enableFakeIp", false.into()),
+    ] {
+        assert_ne!(
+            applied.pointer(pointer),
+            Some(&value),
+            "{pointer} 得真的改了"
+        );
+        assert!(!save(pointer, value), "{pointer} 影响连接，要打开 App");
+        assert!(save("/uiTheme", "light".into()), "改回来就又能直接连");
+    }
+    std::fs::write(
+        rt.config
+            .join(super::super::quick_connect::APPLIED_CONFIG_FILE),
+        "{",
+    )
+    .unwrap();
+    assert!(!save("/uiTheme", "dark".into()), "比不了就打开 App");
 }
 
 /// 预告（`classify_staged`）与实际（`switch_mode`）**同源**：同一份候选配置，两者结论必须一致。

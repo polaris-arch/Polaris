@@ -1343,7 +1343,7 @@ function a13SelfCheck(bridge) {
   if (!(kotlinFnBody(readKt('QuickTile.kt').code, 'onClick') ?? '').includes('QuickControls.toggle(')) {
     fail('A13g 磁贴的连接不在 onClick 里');
   }
-  const quickRust = readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'proxy', 'pending_changes.rs'), 'utf8');
+  const quickRust = readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'proxy', 'quick_connect.rs'), 'utf8');
   const configRust = readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'config.rs'), 'utf8');
   for (const [name, rust] of [
     ['QUICK_CONNECT_FILE', /const QUICK_CONNECT_FILE: &str = "([^"]+)"/.exec(quickRust)?.[1]],
@@ -1354,7 +1354,7 @@ function a13SelfCheck(bridge) {
   const quickFields = /struct QuickConnect \{([\s\S]*?)\n\}/.exec(quickRust)?.[1] ?? '';
   const quickReads = [...(readKt('QuickControls.kt').noComments + sys.noComments)
     .matchAll(/\.opt(?:String|Boolean)\("(\w+)"\)/g)].map((m) => m[1]).sort().join(',');
-  const quickWrites = [...quickFields.matchAll(/^\s*pub\(super\) (\w+):/gm)].map((m) => camel(m[1])).sort().join(',');
+  const quickWrites = [...quickFields.matchAll(/^\s*(\w+):/gm)].map((m) => camel(m[1])).sort().join(',');
   if (quickReads !== quickWrites || quickWrites === '') {
     fail(`A13g 快捷连接状态的键：Kotlin 读 [${quickReads}]，Rust 写 [${quickWrites}]`);
   }
@@ -1472,6 +1472,16 @@ a14SelfCheck();
   }
   if (attr('fullBackupOnly') !== 'true') {
     fail('A14a <application> 没有 android:fullBackupOnly="true" —— 挂了 backupAgent 后平台改走 key-value，Auto Backup 的闸门形同虚设');
+  }
+  // 开关打开后平台会带走整个数据目录。配置副本只对本机有用，两代系统的规则都要排除它。
+  const copyName = /const APPLIED_CONFIG_FILE: &str = "([^"]+)"/.exec(
+    readFileSync(join(ROOT, 'src-tauri', 'src', 'runtime', 'proxy', 'quick_connect.rs'), 'utf8'))?.[1];
+  for (const [name, places] of [['fullBackupContent', 1], ['dataExtractionRules', 2]]) {
+    const res = /^@xml\/(\w+)$/.exec(attr(name) ?? '')?.[1];
+    const rules = res ? readFileSync(join(ROOT, 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'res', 'xml', `${res}.xml`), 'utf8') : '';
+    if (!copyName || rules.split(`<exclude domain="root" path="polaris/${copyName}" />`).length - 1 !== places) {
+      fail(`A14a android:${name} 没有排除 ${copyName} —— 打开系统备份后，多出的这份凭据会随备份带走`);
+    }
   }
   let agent = null;
   if (!agentName) {
