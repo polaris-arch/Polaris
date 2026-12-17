@@ -1603,6 +1603,9 @@ pub struct ProxyRuntime {
     ready_main: RwLock<Option<Arc<prerequisite::ReadyMainCore>>>,
     #[cfg(target_os = "ios")]
     ios_ready_session: RwLock<Option<IosMainCustody>>,
+    /// Serializes control channel recovery across its wake sources.
+    #[cfg(target_os = "ios")]
+    ios_api_recovery: AsyncMutex<()>,
     /// 生命周期单飞守卫（core-supervisor 既有状态机；起停竞态/世代/pending 全在其中）。
     gate: Arc<LifecycleGate>,
     /// Nonrecoverable authority for this runtime's reserved direct stops.
@@ -2026,6 +2029,8 @@ impl ProxyRuntime {
             ready_main: RwLock::new(None),
             #[cfg(target_os = "ios")]
             ios_ready_session: RwLock::new(None),
+            #[cfg(target_os = "ios")]
+            ios_api_recovery: AsyncMutex::new(()),
             debounced: DebouncedRestart::new(gate.clone()),
             gate,
             stop_domain,

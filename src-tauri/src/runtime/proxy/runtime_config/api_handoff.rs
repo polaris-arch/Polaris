@@ -279,6 +279,14 @@ pub(crate) async fn relay_cancelled(borrow: &Option<ApiRelayBorrow>) {
     }
 }
 
+/// The running session and its API, attested through the system VPN.
+#[cfg(any(target_os = "ios", test))]
+struct ObservedRuntimeApi<S> {
+    session: S,
+    port: u16,
+    incarnation: String,
+}
+
 pub(super) struct ApiChannelHandoff {
     pub origin: Arc<SingBoxApiClient>,
     pub endpoint: ApiEndpoint,
@@ -709,7 +717,7 @@ impl ProxyRuntime {
             .map_err(|_| ())
     }
     pub(in crate::runtime::proxy) fn bind_runtime_api_control(
-        &self,
+        self: &Arc<Self>,
         generation: u64,
         client: Arc<SingBoxApiClient>,
     ) {
@@ -724,9 +732,15 @@ impl ProxyRuntime {
             b.api_epoch.clone()
         };
         let epoch = Arc::downgrade(&epoch);
+        #[cfg(target_os = "ios")]
+        let runtime = Arc::downgrade(self);
         client.on_captured_transport_closed(Arc::new(move || {
             if let Some(epoch) = epoch.upgrade() {
                 epoch.invalidate();
+            }
+            #[cfg(target_os = "ios")]
+            if let Some(runtime) = runtime.upgrade() {
+                runtime.spawn_ios_api_recovery();
             }
         }));
     }
@@ -1184,16 +1198,31 @@ impl ProxyRuntime {
             h.confirmed.store(true, Ordering::Release);
         }
         clear_verifier(&h.verifier);
+        self.resume_runtime_api_consumers(
+            pending.generation,
+            h.endpoint.port,
+            h.next_epoch.clone(),
+        );
+        Ok(())
+    }
+
+    /// Attach every App consumer to the API control and epoch just published.
+    fn resume_runtime_api_consumers(
+        self: &Arc<Self>,
+        generation: u64,
+        api_port: u16,
+        epoch: Arc<ApiRelayEpoch>,
+    ) {
         let control = self
             .runtime_config_baseline
             .read()
             .ok()
             .and_then(|b| b.as_ref().and_then(|b| b.control.clone()));
         if let Some(control) = control {
-            self.bind_runtime_api_control(pending.generation, control);
+            self.bind_runtime_api_control(generation, control);
         }
         if let Some(emitter) = self.error_emitter.get() {
-            emitter.refresh_dashboard_endpoint(Some(h.next_epoch.clone()));
+            emitter.refresh_dashboard_endpoint(Some(epoch));
         }
         self.gen_changed.notify_waiters();
         // Only the former borrower set was sealed; no unrelated App generation,
@@ -1203,8 +1232,8 @@ impl ProxyRuntime {
             .read()
             .ok()
             .and_then(|b| b.as_ref().and_then(|b| b.api_log_handoff.clone()));
-        self.spawn_core_log_relay(pending.generation, h.endpoint.port, pipe);
-        self.spawn_native_auto_relay(pending.generation, h.endpoint.port);
+        self.spawn_core_log_relay(generation, api_port, pipe);
+        self.spawn_native_auto_relay(generation, api_port);
         // An API-only recipe retains the actual emitted tag namespace. Do not
         // reconstruct it from unfiltered saved servers after startup peeling.
         let tags = Arc::new(
@@ -1220,16 +1249,137 @@ impl ProxyRuntime {
                 })
                 .unwrap_or_default(),
         );
-        self.spawn_openconnect_status_relay(pending.generation, h.endpoint.port, tags.clone());
-        self.spawn_openvpn_status_relay(pending.generation, h.endpoint.port, tags.clone());
+        self.spawn_openconnect_status_relay(generation, api_port, tags.clone());
+        self.spawn_openvpn_status_relay(generation, api_port, tags.clone());
         if let Some(context) = self.tailnet_context() {
-            self.spawn_tailscale_status_relay(
-                pending.generation,
-                h.endpoint.port,
-                Arc::new(context.tag_to_id()),
-            );
+            self.spawn_tailscale_status_relay(generation, api_port, Arc::new(context.tag_to_id()));
         }
-        Ok(())
+    }
+
+    /// iOS reclaims the App's loopback sockets while it is suspended, yet the
+    /// provider keeps running the same Core. Replace only the control channel:
+    /// the system VPN must attest the original `owner` session before its API
+    /// port is dialed or the secret leaves the App.
+    #[cfg(any(target_os = "ios", test))]
+    async fn reconnect_runtime_api<S: PartialEq>(
+        self: &Arc<Self>,
+        generation: u64,
+        owner: S,
+        observe: impl std::future::Future<Output = Option<ObservedRuntimeApi<S>>>,
+    ) -> Option<()> {
+        let (endpoint, pairing, closed, incarnation) = {
+            let baseline = self.runtime_config_baseline.read().ok()?;
+            let b = baseline.as_ref().filter(|b| b.generation == generation)?;
+            (
+                b.management.clone()?,
+                b.pairing.clone(),
+                b.api_epoch.clone(),
+                b.observed_active.as_ref()?.incarnation.clone(),
+            )
+        };
+        let observed = observe.await?;
+        if observed.session != owner
+            || observed.incarnation != incarnation
+            || observed.port != endpoint.port
+        {
+            return None;
+        }
+        let client = endpoint.connect().await.ok()?;
+        paired_runtime_capabilities(&client, &pairing).await.ok()?;
+        let _ = tokio::time::timeout(Duration::from_secs(5), closed.seal_and_join())
+            .await
+            .ok()?;
+        // An apply still holding the closed channel settles first.
+        let _serial = self.switch_serial.lock().await;
+        if self
+            .runtime_config_apply
+            .lock()
+            .ok()?
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.api_handoff.as_ref().is_some_and(|h| !h.confirmed()))
+        {
+            return None;
+        }
+        let epoch = Arc::<ApiRelayEpoch>::default();
+        {
+            let _publication = self.gate.lock_generation_publication();
+            if self.gate.generation() != generation || self.gate.is_busy() || !self.core_running() {
+                return None;
+            }
+            let mut baseline = self.runtime_config_baseline.write().ok()?;
+            let b = baseline.as_mut().filter(|b| {
+                b.generation == generation
+                    && Arc::ptr_eq(&b.api_epoch, &closed)
+                    && b.management.as_ref() == Some(&endpoint)
+            })?;
+            if let Some(projection) = b.api_saved_projection.as_mut() {
+                projection.epoch = epoch.clone();
+            }
+            b.api_epoch = epoch.clone();
+            b.control = Some(Arc::new(client));
+            // The log relay already delivered this Core's history.
+            b.api_handed_off = true;
+        }
+        self.resume_runtime_api_consumers(generation, endpoint.port, epoch);
+        Some(())
+    }
+
+    /// The running Core whose control channel is closed, outside any lifecycle change.
+    #[cfg(any(target_os = "ios", test))]
+    fn disconnected_runtime_api(&self) -> Option<u64> {
+        let generation = self.gate.generation();
+        let closed = self
+            .runtime_config_baseline
+            .read()
+            .ok()?
+            .as_ref()
+            .is_some_and(|b| b.generation == generation && b.api_epoch.is_closed());
+        (closed && !self.gate.is_busy() && self.core_running()).then_some(generation)
+    }
+
+    /// Recover after a closed control channel or App foreground entry.
+    #[cfg(target_os = "ios")]
+    pub(crate) fn spawn_ios_api_recovery(self: &Arc<Self>) {
+        let me = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            let _single = me.ios_api_recovery.lock().await;
+            for delay in [0, 1, 3] {
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                let Some(generation) = me.disconnected_runtime_api() else {
+                    return;
+                };
+                let Some(owner) =
+                    me.with_ios_traffic_history_owner(generation, None, |owner| owner)
+                else {
+                    return;
+                };
+                let observe = async {
+                    let live = tauri_plugin_polaris_ios::observe_current_measurement(false)
+                        .await
+                        .inspect_err(|error| log::warn!("iOS 控制连接恢复：会话未确认：{error}"))
+                        .ok()?;
+                    Some(ObservedRuntimeApi {
+                        session: tauri_plugin_polaris_ios::IosTrafficHistoryOwner {
+                            session_id: live.session.session_id().to_owned(),
+                            request_id: live.session.request_id().to_owned(),
+                            config_digest: live.session.config_digest().to_owned(),
+                            extension_generation: live.session.extension_generation(),
+                        },
+                        port: live.api_port,
+                        incarnation: live.incarnation,
+                    })
+                };
+                if me
+                    .reconnect_runtime_api(generation, owner, observe)
+                    .await
+                    .is_some()
+                {
+                    log::info!("iOS 控制连接已恢复（世代 {generation}）");
+                    return;
+                }
+            }
+        });
     }
 }
 

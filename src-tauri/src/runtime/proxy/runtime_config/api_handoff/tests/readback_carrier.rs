@@ -71,6 +71,29 @@ impl tonic::server::ServerStreamingService<daemon::SubscribeConnectionsRequest> 
     }
 }
 
+struct GroupService;
+impl tonic::server::ServerStreamingService<()> for GroupService {
+    type Response = daemon::Groups;
+    type ResponseStream =
+        std::pin::Pin<Box<dyn futures::Stream<Item = Result<Self::Response, Status>> + Send>>;
+    type Future = tonic::codegen::BoxFuture<Response<Self::ResponseStream>, Status>;
+    fn call(&mut self, _: Request<()>) -> Self::Future {
+        let frame = daemon::Groups {
+            group: vec![daemon::Group {
+                tag: "proxy-selector".into(),
+                selected: "emitted-node".into(),
+                items: vec![daemon::GroupItem {
+                    tag: "emitted-node".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        let stream = futures::stream::iter([Ok(frame)]).chain(futures::stream::pending());
+        Box::pin(async move { Ok(Response::new(Box::pin(stream) as Self::ResponseStream)) })
+    }
+}
+
 #[derive(Clone)]
 struct Peer {
     runtime: daemon::runtime_config_service_server::RuntimeConfigServiceServer<ReadyApiFixture>,
@@ -101,15 +124,20 @@ impl tonic::codegen::Service<http::Request<tonic::body::Body>> for Peer {
         {
             return self.runtime.call(request);
         }
-        assert_eq!(
-            request.uri().path(),
-            "/daemon.StartedService/SubscribeConnections"
-        );
-        let state = self.state.clone();
-        Box::pin(async move {
-            let mut grpc = tonic::server::Grpc::new(tonic_prost::ProstCodec::default());
-            Ok(grpc.server_streaming(EventService(state), request).await)
-        })
+        match request.uri().path() {
+            "/daemon.StartedService/SubscribeConnections" => {
+                let state = self.state.clone();
+                Box::pin(async move {
+                    let mut grpc = tonic::server::Grpc::new(tonic_prost::ProstCodec::default());
+                    Ok(grpc.server_streaming(EventService(state), request).await)
+                })
+            }
+            "/daemon.StartedService/SubscribeGroups" => Box::pin(async move {
+                let mut grpc = tonic::server::Grpc::new(tonic_prost::ProstCodec::default());
+                Ok(grpc.server_streaming(GroupService, request).await)
+            }),
+            _ => Box::pin(async { Ok(Status::unimplemented("unused").into_http()) }),
+        }
     }
 }
 
@@ -170,11 +198,14 @@ impl RunningPeer {
             task: Some(task),
         }
     }
-    fn shutdown(&mut self) {
-        self.state.opening_gate.close();
+    fn cut_connections(&self) {
         for socket in self.state.sockets.lock().unwrap().iter() {
             let _ = socket.shutdown(std::net::Shutdown::Both);
         }
+    }
+    fn shutdown(&mut self) {
+        self.state.opening_gate.close();
+        self.cut_connections();
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -486,4 +517,182 @@ async fn delayed_readback_cannot_send_old_bearer_to_a_reoccupied_port_even_befor
     );
     rt.clear_runtime_config_baseline();
     replacement.join().await;
+}
+
+/// A connected App whose control connection was reclaimed while it was suspended.
+async fn suspended_runtime() -> (
+    RunningPeer,
+    Arc<ProxyRuntime>,
+    ObservedRuntimeApi<&'static str>,
+    crate::test_support::TestDir,
+) {
+    let peer = RunningPeer::start(0).await;
+    let (rt, epoch, directory) = bound_runtime(&peer, true).await;
+    let active = super::super::super::tests::paired_capabilities()
+        .active
+        .unwrap();
+    let observed = ObservedRuntimeApi {
+        session: "original",
+        port: peer.port,
+        incarnation: active.incarnation.clone(),
+    };
+    rt.runtime_config_baseline
+        .write()
+        .unwrap()
+        .as_mut()
+        .unwrap()
+        .observed_active = Some(active);
+    assert_eq!(rt.disconnected_runtime_api(), None);
+    peer.cut_connections();
+    tokio::time::timeout(Duration::from_secs(5), epoch.cancelled())
+        .await
+        .unwrap();
+    assert!(rt.managed_api_call(peer.port).is_err());
+    assert_eq!(rt.disconnected_runtime_api(), Some(rt.core_generation()));
+    (peer, rt, observed, directory)
+}
+
+fn api_epoch(rt: &ProxyRuntime) -> Arc<ApiRelayEpoch> {
+    let baseline = rt.runtime_config_baseline.read().unwrap();
+    baseline.as_ref().unwrap().api_epoch.clone()
+}
+
+#[tokio::test]
+async fn closed_control_channel_recovers_for_the_same_session() {
+    let (peer, rt, observed, _directory) = suspended_runtime().await;
+    let generation = rt.core_generation();
+    let core = rt.ready_main.read().unwrap().clone().unwrap();
+    {
+        let mut baseline = rt.runtime_config_baseline.write().unwrap();
+        let b = baseline.as_mut().unwrap();
+        b.api_saved_projection = Some(ApiSavedProjection {
+            owner: Arc::downgrade(&core),
+            original: core.saved_digest.clone(),
+            current: core.saved_digest.clone(),
+            active: b.observed_active.clone().unwrap(),
+            epoch: b.api_epoch.clone(),
+            endpoint: b.management.clone().unwrap(),
+            targets: core.targets.clone(),
+        });
+    }
+    rt.reconnect_runtime_api(generation, "original", async { Some(observed) })
+        .await
+        .expect("the attested session reconnects");
+
+    assert_eq!(rt.core_generation(), generation);
+    assert!(Arc::ptr_eq(
+        &core,
+        rt.ready_main.read().unwrap().as_ref().unwrap()
+    ));
+    assert_eq!(rt.disconnected_runtime_api(), None);
+    assert!(rt
+        .api_view_for_ready_ticket(&core, &core.saved_digest)
+        .is_some());
+    rt.runtime_management_client(generation).await.unwrap();
+    let client = rt.current_management_client(peer.port).await.unwrap();
+    client.get_runtime_capabilities().await.unwrap();
+    // The node display reads this stream; it must return without a later call.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while rt.native_actual_server_id().as_deref() != Some("taildrop-node") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the group relay is attached again");
+    drop(client);
+    rt.clear_runtime_config_baseline();
+    peer.join().await;
+}
+
+#[tokio::test]
+async fn closed_control_channel_never_dials_an_unattested_session() {
+    let (peer, rt, original, _directory) = suspended_runtime().await;
+    let generation = rt.core_generation();
+    let epoch = api_epoch(&rt);
+    let dials = peer.state.sockets.lock().unwrap().len();
+    let bearers = peer.state.old_bearers.load(Ordering::SeqCst);
+    let (port, incarnation) = (original.port, original.incarnation);
+    for (session, port, incarnation) in [
+        ("successor", port, incarnation.clone()),
+        ("original", port, "other-core".into()),
+        ("original", port.wrapping_add(1), incarnation),
+    ] {
+        let observed = ObservedRuntimeApi {
+            session,
+            port,
+            incarnation,
+        };
+        assert!(rt
+            .reconnect_runtime_api(generation, "original", async { Some(observed) })
+            .await
+            .is_none());
+    }
+    assert!(rt
+        .reconnect_runtime_api(generation, "original", async { None })
+        .await
+        .is_none());
+    assert!(Arc::ptr_eq(&epoch, &api_epoch(&rt)) && epoch.is_closed());
+    assert_eq!(peer.state.sockets.lock().unwrap().len(), dials);
+    assert_eq!(peer.state.old_bearers.load(Ordering::SeqCst), bearers);
+    rt.clear_runtime_config_baseline();
+    peer.join().await;
+}
+
+#[tokio::test]
+async fn closed_control_channel_yields_to_stop_and_api_handoff() {
+    for winner in ["stop", "successor", "handoff", "unconfirmed handoff"] {
+        let (peer, rt, observed, _directory) = suspended_runtime().await;
+        let generation = rt.core_generation();
+        let closed = api_epoch(&rt);
+        let serial = rt.switch_serial.lock().await;
+        let bearers = peer.state.old_bearers.load(Ordering::SeqCst);
+        let reconnect = tokio::spawn({
+            let rt = rt.clone();
+            async move {
+                rt.reconnect_runtime_api(generation, "original", async { Some(observed) })
+                    .await
+            }
+        });
+        // The new channel is proven, but an apply still owns the publication.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while peer.state.old_bearers.load(Ordering::SeqCst) == bearers {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let mut expected = closed.clone();
+        match winner {
+            "stop" => rt.gate.begin(),
+            "successor" => {
+                rt.gate.bump_generation();
+            }
+            "handoff" => {
+                expected = Arc::default();
+                rt.runtime_config_baseline
+                    .write()
+                    .unwrap()
+                    .as_mut()
+                    .unwrap()
+                    .api_epoch = expected.clone();
+            }
+            _ => {
+                let saved = rt.config.current().unwrap();
+                let mut pending = super::super::super::tests::ts_pending_raw_fixture(&rt, saved);
+                let baseline = rt.runtime_config_baseline.read().unwrap().clone().unwrap();
+                pending.api_handoff = Some(Arc::new(ApiChannelHandoff::new(
+                    baseline.control.unwrap(),
+                    baseline.management.unwrap(),
+                    closed.clone(),
+                    None,
+                )));
+                rt.runtime_config_apply.lock().unwrap().pending = Some(pending);
+            }
+        }
+        drop(serial);
+        assert!(reconnect.await.unwrap().is_none(), "{winner}");
+        assert!(Arc::ptr_eq(&expected, &api_epoch(&rt)), "{winner}");
+        rt.clear_runtime_config_baseline();
+        peer.join().await;
+    }
 }

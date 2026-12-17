@@ -1668,6 +1668,10 @@ pub fn run() {
             event: tauri::WindowEvent::Resumed,
             ..
         } if label == "main" => {
+            #[cfg(target_os = "ios")]
+            if let Some(state) = app_handle.try_state::<AppRuntime>() {
+                state.proxy.spawn_ios_api_recovery();
+            }
             if let Some(scheduler) = app_handle
                 .try_state::<Arc<runtime::rule_resource_scheduler::RuleResourceScheduler>>()
             {
@@ -1725,7 +1729,7 @@ pub fn run() {
         }
         // 平台直接终止无法 veto；只 best effort，未确认关闭绝不写 clean marker。
         tauri::RunEvent::Exit => {
-            if let Some(runtime) = app_handle.try_state::<runtime::AppRuntime>() {
+            if let Some(runtime) = app_handle.try_state::<AppRuntime>() {
                 runtime.unlock.shutdown_events();
             }
             exit_lifecycle::final_exit_best_effort(app_handle);
