@@ -1885,9 +1885,31 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       const card = (await sheet.boundingBox())!;
       expect(card.y + card.height).toBeCloseTo(440, 0);
       expect(card.x + card.width).toBeLessThan(side.bar.x);
+      expect(card.x + card.width / 2).toBeCloseTo(956 / 2, 0);
       expect(await page.evaluate(() => (window as any).__nativeTabs.calls.some((call: { visible: boolean }) => call.visible))).toBe(false);
     } finally { await page.close(); }
   }, 20_000);
+  it('hides the page from the first sign of a turn until its layout rests', async () => {
+    const page = await browser.newPage({ isMobile: true, viewport: { width: 412, height: 915 } });
+    try {
+      await page.goto(origin + '/__sheet-focus');
+      const turning = () => page.evaluate(() => document.documentElement.hasAttribute('data-turning'));
+      const report = (aspect: number) => page.evaluate(aspect => {
+        (window as any).__polarisAndroidViewport = { value: { windowAspectRatio: aspect }, sequence: 1 };
+        window.dispatchEvent(new Event('polaris-android-viewport-change'));
+        return document.documentElement.hasAttribute('data-turning');
+      }, aspect);
+      await page.addScriptTag({ type: 'module', content: "import { installTurnCover } from '/src/mobile/turn-cover.ts'; installTurnCover(); window.__covered = true;" });
+      await page.waitForFunction('window.__covered');
+      expect(await report(412 / 915)).toBe(false);
+      expect(await report(915 / 412)).toBe(true);
+      await page.setViewportSize({ width: 915, height: 412 });
+      await expect.poll(turning).toBe(false);
+      // A keyboard or a split changes the size alone.
+      await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+      expect(await turning()).toBe(false);
+    } finally { await page.close(); }
+  });
   it('keeps one in-card Close for the full-width Duo pane sheet while UIKit owns tabs', async () => {
     const height = 626;
     const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 520, height } });

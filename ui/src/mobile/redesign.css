@@ -1412,6 +1412,10 @@
 @keyframes m-page-over { to { transform:translateX(calc(100% * var(--page-turn))); } }
 @keyframes m-page-beneath { to { transform:translateX(calc(-30% * var(--page-turn))); filter:brightness(.94); } }
 
+/* See turn-cover.ts. The scrim's foot strip belongs to its sheet. */
+:root[data-turning] :is(.m-page, .m-nav, .floating-action-dock, .m-pending-slot, .m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel),
+:root[data-turning] [data-full-window-scrim]::after { opacity:0!important; }
+
 /* The root header no longer keeps a blank slot when tools live in the dock. */
 .mr-top > .mr-head { min-height:0; }
 

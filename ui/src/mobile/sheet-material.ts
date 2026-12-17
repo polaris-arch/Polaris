@@ -428,7 +428,9 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
         const maxWidth = parseFloat(css.getPropertyValue(connection
           ? '--mobile-rail-log-sheet-max-width' : '--mobile-rail-sheet-max-width')) || (connection ? 600 : 640);
         const width = Math.min(maxWidth, usable);
-        panelPx('--m-sheet-rail-left', Math.round(l + (usable - width) / 2 - (origin?.left ?? 0)));
+        // Centered on the window, or on its half of an open book, and only then kept off the rail.
+        const middle = divided ? (l + r) / 2 : x + w / 2;
+        panelPx('--m-sheet-rail-left', Math.round(Math.max(l, Math.min(r - width, middle - width / 2)) - (origin?.left ?? 0)));
         const offset = (origin?.bottom ?? window.innerHeight) - bottom;
         panelPx('--m-sheet-rail-bottom', offset);
         panelPx('--m-sheet-rail-width', width);

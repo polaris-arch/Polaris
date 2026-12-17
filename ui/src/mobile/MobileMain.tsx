@@ -51,6 +51,7 @@ import { MobileApp } from './MobileApp';
 import { installAndroidFoldLayout, installIosLayout, refreshNativeViewportCss, revealFocusedFormField } from './ios-layout';
 import { DebugReportButton } from './DebugReportButton';
 import { installSheetTriggerCapture } from './sheet-trigger';
+import { installTurnCover } from './turn-cover';
 import '../styles/tokens.resolved.css';
 import './theme.css';
 import './mobile.css';
@@ -63,6 +64,8 @@ installErrorForwarding();
 disableNativeContextMenu();
 const disposeSheetTriggers = installSheetTriggerCapture();
 import.meta.hot?.dispose(disposeSheetTriggers);
+const disposeTurnCover = installTurnCover();
+import.meta.hot?.dispose(disposeTurnCover);
 
 if (isTauri() && platform() === 'android') {
   document.documentElement.dataset.mobileOs = 'android';
