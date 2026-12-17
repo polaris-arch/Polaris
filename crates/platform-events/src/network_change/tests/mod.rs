@@ -144,21 +144,36 @@ fn platform_monitor_lines_follow_event_shapes() {
     );
     assert!(!parsed.route_unknown);
 
-    for (addresses, expected) in [
+    let add = "RTM_ADD: Add Route: flags:<UP,STATIC>";
+    let delete = "RTM_DELETE: Delete Route: flags:<UP,STATIC>";
+    for (event, addresses, expected) in [
         (
+            add,
             "198.51.100.0 index: 6 en0 (0) 0 ffff ff index: 6 en0",
             "198.51.100.0/24",
         ),
         (
+            add,
             "2001:db8:: index: 8  (0) 0 0 0 ffff ffff ffff ff index: 8 en1",
             "2001:db8::/56",
         ),
         (
+            add,
             "198.51.100.128 192.0.2.1 (0) 0 ffff 80ff index: 6 en0",
             "198.51.100.128/25",
         ),
+        (
+            delete,
+            "198.51.100.0 index: 6 (255) ffff ffff ff index: 6 en0",
+            "198.51.100.0/24",
+        ),
+        (
+            delete,
+            "fe80::%lo0 ::1 (255) ffff ffff ffff ffff ffff ffff ffff index: 1 lo0",
+            "fe80::/64",
+        ),
     ] {
-        mac_parser.push_line("RTM_ADD: Add Route: flags:<UP,STATIC>", None);
+        mac_parser.push_line(event, None);
         mac_parser.push_line("sockaddrs: <DST,GATEWAY,NETMASK,IFP>", None);
         let impact = mac_parser
             .push_line(addresses, Some("utun8"))
@@ -170,7 +185,7 @@ fn platform_monitor_lines_follow_event_shapes() {
         );
         assert!(!impact.route_unknown);
     }
-    mac_parser.push_line("RTM_DELETE: Delete Route: flags:<UP,STATIC>", None);
+    mac_parser.push_line(delete, None);
     mac_parser.push_line("sockaddrs: <DST,GATEWAY,NETMASK,IFP>", None);
     assert!(mac_parser
         .push_line(

@@ -185,21 +185,23 @@ fn mac_route_prefix(pending: &MacPendingRoute, line: &str) -> Option<RoutePrefix
     let address = dest.parse::<IpAddr>().ok()?;
     if fields.next_if_eq(&"GATEWAY").is_some() && words.next()? == "index:" {
         words.next()?.parse::<u32>().ok()?;
-        words
-            .next_if(|word| !matches!(*word, "(0)" | "default") && word.parse::<IpAddr>().is_err());
+        words.next_if(|word| {
+            !matches!(*word, "(0)" | "(255)" | "default") && word.parse::<IpAddr>().is_err()
+        });
     }
     if fields.next()? != "NETMASK" {
         return None;
     }
     let mask = match words.next()? {
         "default" => return RoutePrefix::new(address, 0),
-        // AF_UNSPEC：sa_data 逐个按本机小端 16 位字输出，尾部的零省略。
-        // IPv4 地址前有端口，IPv6 还多 4 字节 flowinfo。
-        "(0)" => {
+        // route(8) 按小端 16 位字打印压缩掩码，尾零省略。地址前的端口和
+        // IPv6 flowinfo 在请求中为零，XNU rn_addmask 存入路由表时填为全一。
+        family @ ("(0)" | "(255)") => {
             let mut bytes = [0u8; 16];
             let skip = if address.is_ipv4() { 1 } else { 3 };
+            let padding = if family == "(255)" { "ffff" } else { "0" };
             for _ in 0..skip {
-                if words.next()? != "0" {
+                if words.next()? != padding {
                     return None;
                 }
             }
