@@ -923,6 +923,7 @@
       "confirmDesc": "Polaris will save the takeover mode and try to apply it. This may restart the proxy and briefly interrupt the current connection.",
       "confirmPendingNote": "Polaris will also try to apply any other saved changes that are still pending.",
       "confirmBtn": "Confirm Switch",
+      "switchToTun": "Switch to TUN",
       "failUpdate": "Failed to save settings",
       "fakeIpAutoEnabled": "FakeIP was enabled automatically for TUN mode (recommended). You can turn it off in Settings → DNS"
     },

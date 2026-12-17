@@ -923,6 +923,7 @@
       "confirmDesc": "确认后将保存接管方式并尝试应用。应用时可能重启代理，短暂中断当前连接。",
       "confirmPendingNote": "也会尝试应用其他已保存的待应用改动。",
       "confirmBtn": "确认切换",
+      "switchToTun": "切换到 TUN",
       "failUpdate": "保存设置失败",
       "fakeIpAutoEnabled": "已随 TUN 模式自动启用 FakeIP（推荐）。可在 设置 → DNS 中关闭"
     },

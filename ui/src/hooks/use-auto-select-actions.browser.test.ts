@@ -41,9 +41,11 @@ await i18nReady; i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); a
 localStorage.setItem('polaris.language','zh-CN');
 const params=new URLSearchParams(location.search),surface=params.get('surface');
 if(surface.startsWith('mobile'))document.documentElement.dataset.mobileOs='android';
+if(surface==='desktop-app-policy')document.documentElement.dataset.os='mac';
 const initial=${JSON.stringify(nativeAutoFixture())};
 const servers=['a','b'].map(id=>({id:'node-'+id,name:'Fixture '+id,protocol:'socks',address:'fixture.invalid',port:1,subscriptionId:'sub-'+id}));
 let disk={autoSelectEnabled:true,selectedServerId:'node-a',proxyMode:'smart',proxyModeType:'manual',servers,subscriptions:[{id:'sub-a',name:'Subscription A',url:'https://fixture.invalid'},{id:'sub-b',name:'Subscription B',url:'https://fixture.invalid'},{id:'empty',name:'Empty subscription',url:'https://fixture.invalid'}],desktopNotifications:false};
+if(surface==='desktop-app-policy')disk.appRules=[{appId:'github',action:'proxy',enabled:true}];
 if(params.get('auto')==='1')disk.selectionIntent={mode:'auto',scope:'subscription',subscriptionId:'sub-a'};
 let status={...initial,intent:disk.selectionIntent?initial.intent:{mode:'manual',scope:null,subscriptionId:null}};
 let id=0;const handlers=new Map(),listeners=[];
@@ -123,13 +125,14 @@ window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:surface==='tray'?'tra
   if(cmd==='plugin:notification|is_permission_granted')return Promise.resolve(true);
   if(cmd==='plugin:notification|notify'){f.notifications.push(args);return Promise.resolve();}
   if(cmd===C.CONFIG_PATCH)return new Promise(resolve=>{f.patchJobs.push({patch:args.patch,resolve});if(!f.holdPatch)f.finishPatch(f.patchJobs.length-1);});
+  if(cmd===C.APP_PRESETS_LIST)return Promise.resolve({success:true,data:[{id:'github',labelKey:'github',emoji:'',geositeTags:[],processNames:['git'],category:'tools'}]});
   if(cmd===C.CONFIG_SET_TAKEOVER){
    if(args.preview){
     f.takeoverPreviews.push(args.mode);
     return Promise.resolve({success:true,data:{owner:{savedRevision:1,generation:1,intent:1},pendingApply:false}});
    }
    return new Promise(resolve=>{
-    f.takeoverJobs.push({mode:args.mode,hotOnly:args.hotOnly,resolve});
+    f.takeoverJobs.push({mode:args.mode,hotOnly:args.hotOnly,expectedOwner:args.expectedOwner,resolve});
     if(!f.holdTakeover)f.finishTakeover(f.takeoverJobs.length-1);
    });
   }
@@ -163,6 +166,12 @@ useAppStore.setState({config:structuredClone(disk),servers:disk.servers,selected
 const components={'desktop-nodes':NodesScreen,'mobile-nodes':MobileNodesScreen,'desktop-home':HomeScreen,'mobile-home':MobileHomeScreen,'tray':TrayMenu};
 await import('/src/styles/index.css');if(surface.startsWith('mobile')){await import('/src/styles/tokens.resolved.css');await import('/src/mobile/mobile.css');await import('/src/mobile/redesign.css');await import('/src/mobile/home/home.css');}
 function MobileHomeRoot(){useMobileConfigSync();return <MobileHomeScreen/>;}
+if(surface==='desktop-app-policy'){
+ useAppStore.getState().setPrivacyMode(false);
+ const {AppPolicyScreen}=await import('/src/components/screens/app-policy/AppPolicyScreen');
+ const {DialogHost}=await import('/src/components/dialogs/DialogHost');
+ components[surface]=()=> <><AppPolicyScreen/><DialogHost/></>;
+}
 const Component=surface==='mobile-home'&&params.has('mainRoot')?MobileHomeRoot:components[surface];
 const render=()=>app.render(<Component/>);app=createRoot(document.getElementById('root'));render();
 `;
@@ -275,6 +284,74 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
    await page.close();
   }
  });
+ it('desktop app policy shows process scope and switches via the confirmed takeover flow', async () => {
+  const page = await browser.newPage({ viewport: { width: 640, height: 844 } });
+  page.setDefaultTimeout(7000);
+  try {
+   await page.goto(`${origin}/__actions?surface=desktop-app-policy`);
+   const notice = page.getByText(/进程条件只对经过代理的应用生效/);
+   const pending = page.getByText('已保存的改动仍待应用', { exact: true });
+   const switchToTun = page.getByRole('button', { name: '切换到 TUN', exact: true });
+   await switchToTun.waitFor();
+   for (const [os, mode] of [['mac', 'manual'], ['win', 'systemProxy'], ['lin', 'manual']]) {
+    await page.evaluate(async ([os, mode]) => {
+     document.documentElement.dataset.os = os;
+     const f = (window as any).__actions;
+     f.publish({ proxyModeType: mode });
+     await f.checkpoint();
+    }, [os, mode]);
+    expect(await notice.count()).toBe(1);
+    expect(await notice.isVisible()).toBe(true);
+    expect(await switchToTun.isVisible()).toBe(true);
+    expect(await page.locator('#ap-wfp-note').isVisible()).toBe(os === 'win');
+   }
+   await page.evaluate(async () => {
+    const f = (window as any).__actions;
+    f.runtime({ running: true, appliedProxyModeType: 'tun' });
+    await f.checkpoint();
+   });
+   await notice.waitFor({ state: 'detached' });
+   await page.evaluate(async () => {
+    const f = (window as any).__actions;
+    f.runtime({ running: true, appliedProxyModeType: 'systemProxy' });
+    f.takeoverNeedsManual = true;
+    await f.checkpoint();
+   });
+   await switchToTun.click();
+   await page.getByRole('dialog').getByRole('button', { name: '确认切换', exact: true }).click();
+   await expect.poll(() => page.evaluate(() => {
+    const f = (window as any).__actions;
+    return { saved: f.saved().proxyModeType, previews: f.takeoverPreviews,
+     requests: f.takeoverJobs.map(({ mode, hotOnly, expectedOwner }: any) => ({ mode, hotOnly, expectedOwner })) };
+   })).toEqual({ saved: 'tun', previews: ['tun'], requests: [
+    { mode: 'tun', hotOnly: true, expectedOwner: undefined },
+    { mode: 'tun', hotOnly: false, expectedOwner: { savedRevision: 1, generation: 1, intent: 1 } },
+   ] });
+   await page.evaluate(async () => {
+    const f = (window as any).__actions;
+    f.publish({ proxyModeType: f.saved().proxyModeType });
+    await f.checkpoint();
+   });
+   expect(await notice.isVisible()).toBe(true);
+   expect(await switchToTun.count()).toBe(0);
+   expect(await pending.isVisible()).toBe(true);
+   await page.evaluate(async () => {
+    const f = (window as any).__actions;
+    f.runtime({ running: true, appliedProxyModeType: 'tun' });
+    await f.checkpoint();
+   });
+   await notice.waitFor({ state: 'detached' });
+   expect(await switchToTun.count()).toBe(0);
+   expect(await pending.count()).toBe(0);
+   await page.evaluate(async () => {
+    const f = (window as any).__actions;
+    f.publish({ proxyModeType: 'manual', appRules: [] });
+    f.runtime({ running: false });
+    await f.checkpoint();
+   });
+   expect(await switchToTun.count()).toBe(0);
+  } finally { await page.close(); }
+ }, 15_000);
  for(const surface of surfaces){
   it(`${surface}: Auto choice preserves real nodes and has no separate mode switch`,async()=>{
     const page=await open(surface);try{

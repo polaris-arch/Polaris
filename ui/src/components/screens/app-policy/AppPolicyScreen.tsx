@@ -68,6 +68,7 @@ import {
 import { useAppPresetsStore } from '@/store/use-app-presets-store';
 import type { AppRule, RuleAction, ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import { mergeAppPresets, type AppPreset } from '@/domain/app-rules-preset';
+import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { shouldNoteProcessScope } from '@/domain/rules';
 import { groupServersBySubscription, defaultOpenGroupIds } from '@/domain/server-grouping';
 import { iconProxySrc, ICON_PROXY_SCHEME } from '@/domain/icon-proxy';
@@ -83,6 +84,7 @@ import { useDialogStore } from '@/components/dialogs/dialog-store';
 import { Csel } from '@/components/dialogs/Csel';
 import { useHoverCard, HoverCardPanel } from '@/components/hover-cards/HoverCard';
 import { AppRuleHoverCardContent, appPresetLabel } from '@/components/hover-cards/AppRuleHoverCard';
+import { useDesktopTakeoverChange } from '../shared/use-desktop-takeover-change';
 import { APP_CATEGORY_ALL, compareLabel, sortAppCategories } from './app-policy-logic';
 import { revealSiblingGroup, scrollMovesAnchor, useRevealAfterCommit } from '@/components/reveal';
 
@@ -114,6 +116,9 @@ export function AppPolicyScreen() {
   /** 展示面：应用分流规则 / 自定义应用都是本屏可编辑的实体，读盘的话用户看不见自己刚做的编辑。
    * 总开关开启时三类编辑走暂存；关闭时实体变化由后端在最新集合上提交，标量走顶层 patch。 */
   const config = useEffectiveConfig();
+  const takeoverMode = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
+  const tunSaved = useAppStore((s) => s.config?.proxyModeType === 'tun');
+  const changeTakeover = useDesktopTakeoverChange(config !== null);
   /** 展示面：策略 pill 上的目标节点名映射（不喂任何按 id 查盘的后端调用）。 */
   const servers = useEffectiveServers();
   const subscriptions = config?.subscriptions ?? [];
@@ -356,12 +361,6 @@ export function AppPolicyScreen() {
               triggerLabel={t('common.viewDetails', { title: t('sidebar.appPolicy') })}
             />
           </span>
-          {shouldNoteProcessScope('processName', config?.proxyModeType) && (
-            <InfoIcon
-              tip={t('rules.processScopeNote')}
-              triggerLabel={t('common.viewDetails', { title: t('sidebar.appPolicy') })}
-            />
-          )}
           {/* 统计摘要沿用节点页 `.ph-title` 的同行小字结构，不另占一行；窄窗口时由既有 flex-wrap
               自然换行。5 路恒和为 total，仅首个用 .as-n，其余用 <b>（原型 :4598-4602）。 */}
           <div className="app-summary" style={{ visibility: !config || presetsPending ? 'hidden' : undefined }}>
@@ -536,6 +535,19 @@ export function AppPolicyScreen() {
           <span>
             {t('appPolicy.offNote')}
           </span>
+        </div>
+      )}
+
+      {ruleByAppId.size > 0 && shouldNoteProcessScope('processName', takeoverMode) && (
+        <div className="rules-note">
+          <span>{t('rules.processScopeNote')}</span>
+          {tunSaved ? (
+            <span>{t('home.pendingSavedStillNeedsApply')}</span>
+          ) : (
+            <button type="button" className="btn ghost sm" onClick={() => void changeTakeover('tun')}>
+              {t('settings.proxyMode.switchToTun')}
+            </button>
+          )}
         </div>
       )}
 

@@ -206,6 +206,18 @@ const SITES: readonly Site[] = [
     why: '对账类：运行时用 Core 回读的接管方式决定系统接口是否可用，停核时以已保存的接管方式为基准；节点编辑仍读 effective。',
   })),
   {
+    file: 'components/screens/app-policy/AppPolicyScreen.tsx',
+    shape: shapeOf('useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType))'),
+    route: 'disk',
+    why: '对账类：运行时按 Core 回读显示接管范围，停核时以保存的接管方式为基准；可编辑规则仍读 effective。',
+  },
+  {
+    file: 'components/screens/app-policy/AppPolicyScreen.tsx',
+    shape: shapeOf("useAppStore((s) => s.config?.proxyModeType === 'tun')"),
+    route: 'disk',
+    why: '对账类：以已保存的 TUN 接管方式判定是否改为显示待应用状态。',
+  },
+  {
     file: 'components/screens/rules/network-profile-probes.ts',
     shape: 'useAppStore((s)=>s.config?.networkProfiles)',
     route: 'disk',
@@ -406,7 +418,7 @@ const SITES: readonly Site[] = [
     file: 'components/screens/home/HomeScreen.tsx',
     shape: 'useAppStore((s)=>s.config)',
     route: 'disk',
-    why: '入参类：onPickDirectExit / applyIntercept 两条 W-1·W-2 直落盘腿的基准（展示口径已改读 useEffectiveConfig）',
+    why: '对账类：出口操作检查已保存配置，停核时用已保存的接管方式判断测速能力；可编辑展示仍读 effective。',
   },
   {
     file: 'components/screens/settings/SettingsDisplay.tsx',

@@ -31,10 +31,8 @@ import { useTranslation } from 'react-i18next';
 import { getEffectiveConfig, useAppStore, useEffectiveConfig } from '@/store/app-store';
 import { useNavStore } from '@/store/nav-store';
 import { api } from '@/ipc';
-import { IpcError } from '@/ipc/ipc-client';
 import { unlockApi, ipInfoApi } from '@/ipc/api-client';
 import { toast } from '@/lib/error-handler';
-import { withConfigWriteLock } from '@/lib/config-write-lock';
 import { cn } from '@/lib/utils';
 import { detectionRelativeTime } from '@/lib/relative-time';
 import { useDialogStore } from '@/components/dialogs/dialog-store';
@@ -52,11 +50,11 @@ import {
   deriveTakeoverConnState,
 } from './connection-state';
 import { exitAddrText } from './exit-addr';
-import { notifyDesktop } from '@/lib/desktop-notify';
 import { withProxyStartClaim } from '@/lib/proxy-start-claim';
-import { ProxyErrorCode, type TakeoverApplyOwner } from '@/contracts/types';
+import { ProxyErrorCode } from '@/contracts/types';
 import { ConnectionTopology } from './ConnectionTopology';
 import { useSwitchNode } from '@/components/screens/shared/use-switch-node';
+import { INTERCEPT_OPTS, useDesktopTakeoverChange } from '../shared/use-desktop-takeover-change';
 import { beginSwitchToast } from '@/components/screens/shared/switch-receipt-feedback';
 import { NodeMenu } from './NodeMenu';
 import { HomeExitText } from './HomeExitText';
@@ -191,14 +189,8 @@ function UnlockBadge({
 }
 
 /* ── 接管方式 / 分流策略 seg2 选项 ── */
-type InterceptKind = 'systemProxy' | 'tun' | 'manual';
 type RoutingKind = 'smart' | 'global' | 'direct';
 
-const INTERCEPT_OPTS: { v: InterceptKind; labelKey: string }[] = [
-  { v: 'systemProxy', labelKey: 'home.takeoverSystemProxy' },
-  { v: 'tun', labelKey: 'home.takeoverTun' },
-  { v: 'manual', labelKey: 'home.takeoverManual' },
-];
 const ROUTING_OPTS: { v: RoutingKind; labelKey: string }[] = [
   { v: 'smart', labelKey: 'home.routingSmart' },
   { v: 'global', labelKey: 'home.routingGlobal' },
@@ -206,13 +198,13 @@ const ROUTING_OPTS: { v: RoutingKind; labelKey: string }[] = [
 ];
 
 export function HomeScreen() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavStore((s) => s.navigate);
   const enterSettings = useNavStore((s) => s.enterSettings);
 
   /** 展示口径（分流策略高亮 / 反向地区分流徽章 / 订阅列表）：暂存的编辑要立刻回显。 */
   const config = useEffectiveConfig();
-  /** 磁盘口径：下面两条 W-1/W-2 直落盘腿的**基准**。基准必须是盘，否则会把暂存的编辑一起写进去。 */
+  /** 出口写入与测速能力按已保存配置对账；运行中测速能力优先读接管方式回执。 */
   const diskConfig = useAppStore((s) => s.config);
   const proxyStatus = useAppStore((s) => s.proxyStatus);
   const proxyStarting = useAppStore((s) => s.proxyStarting);
@@ -232,8 +224,7 @@ export function HomeScreen() {
   const applyUnlockSnapshot = useAppStore((s) => s.applyUnlockSnapshot);
   const switchServer = useAppStore((s) => s.switchServer);
   const switchNode = useSwitchNode();
-  const openDialog = useDialogStore((s) => s.open);
-  const closeDialog = useDialogStore((s) => s.close);
+  const onInterceptChange = useDesktopTakeoverChange(config !== null);
 
 
   const [busy, setBusy] = useState(false);
@@ -277,10 +268,8 @@ export function HomeScreen() {
   /** 本次解锁快照是否由用户点「网络检测」触发（喂 onUpdated 里的完成 toast，见 onUnlockRefresh）。 */
   const unlockUserRequested = useRef(false);
   const unlockRequestLifetime = useRef(0);
-  const takeoverPreviewRequest = useRef(0);
   useEffect(() => () => {
     unlockRequestLifetime.current += 1;
-    takeoverPreviewRequest.current += 1;
   }, []);
   /** 当前出口显示名。走 ref 而非直接读闭包：解锁事件订阅 effect 不该因换节点重挂（重挂会丢事件），
    *  但完成 toast 又要报出「经哪个出口」——ref 让订阅保持长命的同时读到最新名字。 */
@@ -828,85 +817,6 @@ export function HomeScreen() {
       setNetworkChecking(false);
     }
   }, [onSpeedTest, onUnlockRefresh]);
-
-  /* 接管模式及 FakeIP-TUN 修正在后端最新配置事务内一次完成。 */
-  const applyIntercept = useCallback(
-    async (v: InterceptKind, request: number, expectedOwner?: TakeoverApplyOwner) => {
-      if (!diskConfig) return;
-      const canAnnounce = configWriteFeedback();
-      try {
-        const result = await withConfigWriteLock(async () => {
-          if (request === takeoverPreviewRequest.current) {
-            return api.config.setTakeover(v, expectedOwner, expectedOwner === undefined);
-          }
-        });
-        if (!result) return;
-        const { corrected, changed, owner, status, pendingApply } = result;
-        // 仅在真把 false 改回 true 时提示（罕见且有实际副作用需告知）；纯消费 flag 不打扰用户。
-        // toast 在主窗可见时够用，但接管方式亦可从**托盘浮层**（独立窗口，FX-tray 已加入口）切换 →
-        // 主窗 toast 此时看不到，故并发一条系统通知兜底（对齐 上游 notify-user；正文不含节点身份）。
-        // 审计 diag-update：此前仅 toast.info，托盘触发的 FakeIP 自动启用会被完全漏掉。
-        if (corrected) {
-          toast.info(i18n.t('settings.proxyMode.fakeIpAutoEnabled'));
-          void notifyDesktop(
-            () => i18n.t('notify.fakeIpTun.title'),
-            () => i18n.t('notify.fakeIpTun.body')
-          );
-        }
-        if (request !== takeoverPreviewRequest.current) return;
-        if (owner) useAppStore.getState().setApplyRequested(owner);
-        if (!expectedOwner && status === 'saved' && changed && !pendingApply && !corrected && canAnnounce()) {
-          const label = INTERCEPT_OPTS.find((option) => option.v === v)?.labelKey;
-          if (label) toast.success(i18n.t('common.savedValue', { value: i18n.t(label) }));
-        }
-        return status;
-      } catch (err) {
-        if (request !== takeoverPreviewRequest.current) return;
-        console.error('[home] set intercept failed:', err);
-        const code = err instanceof IpcError ? err.code : undefined;
-        if (code === 'CONFIG_TAKEOVER_BLOCKED_BY_PENDING') {
-          toast.warning(i18n.t('home.pendingSavedStillNeedsApply'));
-        } else {
-          toast.error(i18n.t(code === 'CONFIG_TAKEOVER_CONFLICT' ? 'home.pendingHotConflict' : 'settings.proxyMode.failUpdate'));
-        }
-      }
-    },
-    [diskConfig, i18n]
-  );
-
-  /* 运行中先尝试热应用。需要手动应用时才获取确认令牌。 */
-  const onInterceptChange = useCallback(
-    async (v: InterceptKind) => {
-      if (!config) return;
-      const request = ++takeoverPreviewRequest.current;
-      try {
-        const status = await applyIntercept(v, request);
-        if (status !== 'needsManual' || request !== takeoverPreviewRequest.current) return;
-        const { owner, pendingApply } = await api.config.previewTakeover(v);
-        if (request !== takeoverPreviewRequest.current) return;
-        openDialog({
-          kind: 'confirm',
-          payload: {
-            title: (t) => t('settings.proxyMode.confirmTitle'),
-            message: (t) => pendingApply
-              ? `${t('settings.proxyMode.confirmDesc')}\n${t('settings.proxyMode.confirmPendingNote')}`
-              : t('settings.proxyMode.confirmDesc'),
-            confirmLabel: (t) => t('settings.proxyMode.confirmBtn'),
-            onConfirm: () => {
-              closeDialog();
-              void applyIntercept(v, request, owner);
-            },
-          },
-        });
-      } catch (error) {
-        if (request !== takeoverPreviewRequest.current) return;
-        console.error('[home] preview intercept failed:', error);
-        toast.error(t(error instanceof IpcError && error.code === 'CONFIG_TAKEOVER_CONFLICT'
-          ? 'home.pendingHotConflict' : 'settings.proxyMode.failUpdate'));
-      }
-    },
-    [config, applyIntercept, openDialog, closeDialog, t]
-  );
 
   /* 分流策略的写入回包确认配置已保存。 */
   const onRoutingChange = useCallback(

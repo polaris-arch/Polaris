@@ -376,10 +376,10 @@ const SITES: readonly Site[] = [
     why: 'W-0/Class A：订阅表单里「开启全局周期测速」的就地操作，只写 periodicSpeedTestEnabled。它是原始配置的顶层键（∉ UserConfig），调度器下一拍即读到，不需要重启内核，也就没有可暂存的东西',
   },
   {
-    file: 'components/screens/home/HomeScreen.tsx',
+    file: 'components/screens/shared/use-desktop-takeover-change.ts',
     callee: 'api.config.setTakeover(',
     route: 'direct',
-    why: 'W-2：专用后端原子事务同时更新 proxyModeType 与 FakeIP-TUN 纠正，系统代理接管有 OS 活态回读；不能拆成暂存键。Home 已不调用 saveConfig，实际 setTakeover 写腿必须留在扫描与登记面内',
+    why: 'W-2：主页与应用分流共用专用后端原子事务，同时更新 proxyModeType 和 FakeIP-TUN 修正，系统代理接管有 OS 活态回读，不能拆成暂存键',
   },
   {
     file: 'components/screens/logs/LogsScreen.tsx',

@@ -95,8 +95,8 @@ describe('接线：主窗里的配置事务必须都在闸门内', () => {
   // 不可嵌套（临界区内再入队 = 自锁）。当前使用点互不调用；新增使用点必须先读头注那条。
   it('keeps renderer write owners explicit and delegates tray mode edits to native', () => {
     expect(filesWith('withConfigWriteLock(', ['config-write-lock.ts'])).toEqual([
-      'components/screens/home/HomeScreen.tsx',
       'components/screens/settings/use-config.ts',
+      'components/screens/shared/use-desktop-takeover-change.ts',
       'lib/auto-select-actions.ts',
       'store/app-store.ts',
       'store/staged-config-store.ts',
