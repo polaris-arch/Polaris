@@ -790,30 +790,34 @@ impl ProxyRuntime {
             let Some(_gate) = self.mesh.try_tailscale_state_gate() else {
                 return false;
             };
-            let Ok(mut slot) = self.ios_ready_session.write() else {
-                return false;
-            };
-            let Some(owner) = slot.as_mut() else {
-                return false;
-            };
-            let Some(ready) = owner.runtime_ready(pending.generation) else {
-                return false;
-            };
-            let Ok(mut guard) = claim.lock() else {
-                return false;
-            };
-            if self.gate.generation() != pending.generation
-                || ready
-                    .record_runtime_plan(&pending.plan.candidate_digest)
-                    .is_err()
-                || self.mesh.arm_tailscale_runtime(&mut guard).is_err()
-            {
-                return false;
-            }
-            if guard.adds_writers() && owner.main_token.is_none() {
-                owner.main_token = Some(guard.token().clone());
-            }
-            true
+            // Session readers take the generation first; the reverse order deadlocks.
+            self.gate
+                .with_current_generation(pending.generation, |_| {
+                    let Ok(mut slot) = self.ios_ready_session.write() else {
+                        return false;
+                    };
+                    let Some(owner) = slot.as_mut() else {
+                        return false;
+                    };
+                    let Some(ready) = owner.runtime_ready(pending.generation) else {
+                        return false;
+                    };
+                    let Ok(mut guard) = claim.lock() else {
+                        return false;
+                    };
+                    if ready
+                        .record_runtime_plan(&pending.plan.candidate_digest)
+                        .is_err()
+                        || self.mesh.arm_tailscale_runtime(&mut guard).is_err()
+                    {
+                        return false;
+                    }
+                    if guard.adds_writers() && owner.main_token.is_none() {
+                        owner.main_token = Some(guard.token().clone());
+                    }
+                    true
+                })
+                .unwrap_or(false)
         }
         #[cfg(target_os = "android")]
         {
