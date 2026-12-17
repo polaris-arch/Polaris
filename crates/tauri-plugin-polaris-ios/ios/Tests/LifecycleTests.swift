@@ -1527,12 +1527,12 @@ struct LifecycleTests {
 
         // `quick_connect.rs` writes the digest only while the saved settings mean the confirmed connection.
         refused("a connection the App never confirmed was repeated")
-        let saved = Data("{\"selectedServerId\":\"a\"}".utf8), settings = root.appendingPathComponent("config.json")
+        let saved = Data("{\"proxyMode\":\"smart\"}".utf8), settings = root.appendingPathComponent("config.json")
         try saved.write(to: settings)
         let confirmed: [String: Any] = ["auto": false, "proxyMode": "smart", "configDigest": VpnQuickStart.digest(saved)]
         try save(confirmed, "quick-connect.json")
         _ = try vpnQuickStart(in: root, profile: profileFields)
-        try Data("{\"selectedServerId\":\"b\"}".utf8).write(to: settings)
+        try Data("{\"proxyMode\":\"global\"}".utf8).write(to: settings)
         refused("settings changed after the connection were ignored")
         try saved.write(to: settings)
         try save(confirmed.filter { $0.key != "configDigest" }, "quick-connect.json")
