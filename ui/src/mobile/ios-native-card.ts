@@ -92,6 +92,11 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
       }
     }
   };
+  const dropLeaving = (): void => {
+    if (leaving) scrolled.clear();
+    leaving?.remove();
+    leaving = undefined;
+  };
   const remember = (event: Event): void => {
     if (event.target instanceof Element && !leaving) scrolled.set(event.target, event.target.scrollTop);
   };
@@ -110,9 +115,7 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
       await painted();
     },
     async settle() {
-      if (leaving) scrolled.clear();
-      leaving?.remove();
-      leaving = undefined;
+      dropLeaving();
       if (panels.length) root.dataset.iosCard = 'pending';
       else delete root.dataset.iosCard;
       await painted();
@@ -144,6 +147,10 @@ export function installIosNativeCard(readColor: (element: HTMLElement) => number
       else if (!top && root.dataset.iosCard === 'open') {
         root.dataset.iosCard = 'closing';
         keepPainted(records);
+      } else if (top && root.dataset.iosCard === 'closing') {
+        // UIKit may still be moving the card and then see only this sheet, never the gap before it.
+        dropLeaving();
+        root.dataset.iosCard = 'open';
       }
       if (nested && root.dataset.iosCard === 'open' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         top.closest(DIALOG)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });

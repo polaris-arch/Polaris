@@ -461,8 +461,9 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         if !inCard { mount(webview, in: pageView) }
         rootView.layoutIfNeeded()
         controller.placeWebview()
+        // While the device unfolds, UIKit reports an empty content area for a moment.
         managed = webview.window === window && (inCard || webview.superview === pageView) &&
-            controller.isTabBarHidden == !snapshot.visible && !guide.layoutFrame.isEmpty
+            controller.isTabBarHidden == !snapshot.visible && (managed || !guide.layoutFrame.isEmpty)
         controller.repaintBackdrop()
         // The page's own buttons stay in place, dimmed by UIKit under the card.
         wantedPageAction = managed ? snapshot.pageAction : nil
@@ -539,8 +540,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         controller.present(navigation, animated: true) { [weak self] in
             // A card dismissed inside this callback never finishes leaving.
             DispatchQueue.main.async {
-                self?.cardMoving = false
-                self?.syncCard()
+                // UIKit ignored detach() while the card was still arriving.
+                guard let self, self.card === card else { return card.dismiss(animated: false) }
+                self.cardMoving = false
+                self.syncCard()
             }
         }
     }
@@ -794,7 +797,10 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         }
         mountedPageView = nil
         wantedCard = nil
-        if card != nil { controller.dismiss(animated: false) }
+        if card != nil {
+            callCard("settle", [:])
+            controller.dismiss(animated: false)
+        }
         card = nil
         controller.willMove(toParent: nil)
         NSLayoutConstraint.deactivate(rootConstraints)

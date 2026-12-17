@@ -2414,6 +2414,20 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.evaluate(() => window.__polarisIosCard!.settle());
       await opener.evaluate((button: HTMLButtonElement) => button.click());
       expect((await card('Native tabs form')).x).toBeUndefined();
+
+      // A card still on its way in misses a sheet that closes and the one opened after it.
+      // Its buttons reach the sheet that is there now.
+      await page.evaluate(() => window.__polarisIosCard!.layout({ width: 500, height: 400, bottom: 0 }));
+      await perform('cancel');
+      await card('Discard draft?');
+      await perform('submit');
+      await page.waitForFunction(() => !(window as any).__nativeTabs.calls.at(-1).card);
+      await opener.evaluate((button: HTMLButtonElement) => button.click());
+      await card('Native tabs form');
+      expect(await page.locator('.m-form-panel').count()).toBe(1);
+      expect(await opacity()).toBe('1');
+      await perform('cancel');
+      await card('Discard draft?');
     } finally { await page.close(); }
   });
   it('extends a landscape sheet only across its own width, above a separate full-window dimmed canvas', async () => {
