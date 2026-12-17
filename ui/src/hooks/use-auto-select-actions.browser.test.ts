@@ -173,7 +173,7 @@ const pressed = async (page: Page) => await controls(page).count() ? controls(pa
 const busy = async (page: Page) => await controls(page).count() ? controls(page).getAttribute('aria-busy') : 'false';
 const state = (page: Page) => page.evaluate(() => { const f=(window as any).__actions;return {calls:f.calls,reads:f.reads,config:f.state(),saved:f.saved(),messages:f.messages}; });
 async function open(surface: typeof surfaces[number], auto = false) {
-  const page=await browser.newPage({viewport:{width:surface.startsWith('mobile')?390:1100,height:844}});page.setDefaultTimeout(7000);
+  const page=await browser.newPage({reducedMotion:'reduce',viewport:{width:surface.startsWith('mobile')?390:1100,height:844}});page.setDefaultTimeout(7000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(`${origin}/__actions?surface=${surface}&auto=${auto?1:0}`);
   if(surface==='desktop-home')await page.locator('#node-trigger').click();

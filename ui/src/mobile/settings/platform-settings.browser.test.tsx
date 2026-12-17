@@ -897,7 +897,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
   });
 
   it('returns from compact iOS details with a completed leading-edge swipe', async () => {
-    const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ reducedMotion: 'reduce', hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
     try {
       const input = await page.context().newCDPSession(page);
       const swipe = async (x: number, y: number, dx: number, dy = 0, cancelled = false) => {
