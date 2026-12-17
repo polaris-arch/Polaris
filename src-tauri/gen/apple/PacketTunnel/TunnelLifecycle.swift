@@ -173,6 +173,8 @@ struct TunnelTrafficWindow {
     // Darwin's continuous uptime remains comparable across process restart and sleep.
     static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1_000_000 }
 
+    var totals: [UInt64]? { samples.last.map { [$0.totalDownload, $0.totalUpload] } }
+
     mutating func markGap() { needsBaseline = true }
 
     mutating func record(at time: UInt64, observedAt: UInt64, upload: UInt64, download: UInt64,

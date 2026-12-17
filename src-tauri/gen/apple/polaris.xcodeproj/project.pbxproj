@@ -33,6 +33,16 @@
 		F0ECB8E4625516EA9DF09C0A /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 1214D7AA2F4B85899CFA6D88 /* LaunchScreen.storyboard */; };
 		FD56B01278B61332C220B885 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EFFDABFDD67D9B64A7270140 /* WebKit.framework */; };
 		808B83C6C121AC94962FEDB2 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5629A758C7874284DD7B7592 /* InfoPlist.strings */; };
+		1CF78258D94088ADF7DAC52E /* VpnEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF0A17467266328FA7E6CF2 /* VpnEvidence.swift */; };
+		321009C477D5DF4B75595DE3 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB462002E248B8563D089F8A /* SwiftUI.framework */; };
+		4E0A23B51C83E6F1DDF741C6 /* OpenPolarisIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F05137140983D77FF4B10ACF /* OpenPolarisIntent.swift */; };
+		5FB42CE21A7C243E31D8042A /* QuickControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F645903413A39B6FC547DE3 /* QuickControls.swift */; };
+		61FEFA70DA4F2D7CCA96E7C1 /* QuickConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A12C3659739254C6B16A6FFD /* QuickConnection.swift */; };
+		8E418BEDB892670EBFC9DA53 /* OpenPolarisIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F05137140983D77FF4B10ACF /* OpenPolarisIntent.swift */; };
+		A2175CCB545E9914A3DD82FB /* polaris_QuickControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FCBB3CF21A6FBD56894470CC /* polaris_QuickControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A5C4919BCD6F3A7B4DBF0EF9 /* NetworkExtension.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C51AAEA62F65EEE2557A78B0 /* NetworkExtension.framework */; };
+		E9CA2F4BED49261CA0151E95 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3727C87FB5A81EE964BD0BF6 /* WidgetKit.framework */; };
+		F45B31D9D6723A05BB64ED7A /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = E2EB7CE5AB07A19FCC277B05 /* Localizable.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -42,6 +52,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 78552A5C57D5DDA9797F1E67;
 			remoteInfo = polaris_PacketTunnel;
+		};
+		0BACB2008848E79CED5A467F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 681A584AA6EA73534DC3F149 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3EF7DB4B231BCF9442C5B23E;
+			remoteInfo = polaris_QuickControls;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -53,6 +70,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				C521635512D694F2EA0933E4 /* polaris_PacketTunnel.appex in Embed Foundation Extensions */,
+				A2175CCB545E9914A3DD82FB /* polaris_QuickControls.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -366,6 +384,17 @@
 		9EF414378B20C2EBA4912F0C /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = zh-Hant.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		F4FB1D2FB79A6802E0CB5E76 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		943BD819D69EEE4612977ACB /* fa */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fa; path = fa.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		1F645903413A39B6FC547DE3 /* QuickControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickControls.swift; sourceTree = "<group>"; };
+		26F42E1E370D41E8EF39DE64 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		3727C87FB5A81EE964BD0BF6 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		47D11BD741B0F50BBD581ED6 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		6A0C153D622DCFE34E3694E4 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		954C6630B2EC94C010E04BCA /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/Localizable.strings; sourceTree = "<group>"; };
+		A12C3659739254C6B16A6FFD /* QuickConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickConnection.swift; sourceTree = "<group>"; };
+		BB462002E248B8563D089F8A /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		F05137140983D77FF4B10ACF /* OpenPolarisIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenPolarisIntent.swift; sourceTree = "<group>"; };
+		FCBB3CF21A6FBD56894470CC /* polaris_QuickControls.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = polaris_QuickControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FEB3EC0A1D57AC4F258D6397 /* fa */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fa; path = fa.lproj/Localizable.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -394,6 +423,16 @@
 				7D471303EF15F03D683D5A7F /* Security.framework in Frameworks */,
 				512C07E83E63C43BFF02C67D /* UIKit.framework in Frameworks */,
 				FD56B01278B61332C220B885 /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FB6B029E26DC0E98BD2ABDEE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A5C4919BCD6F3A7B4DBF0EF9 /* NetworkExtension.framework in Frameworks */,
+				321009C477D5DF4B75595DE3 /* SwiftUI.framework in Frameworks */,
+				E9CA2F4BED49261CA0151E95 /* WidgetKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -666,6 +705,8 @@
 				1A7D902A19FD7C468D282D54 /* Security.framework */,
 				F1A9898F0BA7182C054F1965 /* UIKit.framework */,
 				EFFDABFDD67D9B64A7270140 /* WebKit.framework */,
+				BB462002E248B8563D089F8A /* SwiftUI.framework */,
+				3727C87FB5A81EE964BD0BF6 /* WidgetKit.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -721,6 +762,7 @@
 			children = (
 				6506ADBAC6ACB8493E1F1CC3 /* polaris_iOS.app */,
 				331D8873C7873ADDDF6BA71C /* polaris_PacketTunnel.appex */,
+				FCBB3CF21A6FBD56894470CC /* polaris_QuickControls.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -1532,6 +1574,7 @@
 				B5451FDCDCAE2456667F8F89 /* src */,
 				3A7EA15E528C5AC7F5D7403A /* Frameworks */,
 				47A59F0A9B0205657E451184 /* Products */,
+				12F1B93FE12FA21BD968A5B5 /* QuickControls */,
 			);
 			sourceTree = "<group>";
 		};
@@ -1924,6 +1967,17 @@
 			path = tests;
 			sourceTree = "<group>";
 		};
+		12F1B93FE12FA21BD968A5B5 /* QuickControls */ = {
+			isa = PBXGroup;
+			children = (
+				F05137140983D77FF4B10ACF /* OpenPolarisIntent.swift */,
+				A12C3659739254C6B16A6FFD /* QuickConnection.swift */,
+				1F645903413A39B6FC547DE3 /* QuickControls.swift */,
+				E2EB7CE5AB07A19FCC277B05 /* Localizable.strings */,
+			);
+			path = QuickControls;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -1942,6 +1996,7 @@
 			);
 			dependencies = (
 				46FB85E96B92D4B72B92EA32 /* PBXTargetDependency */,
+				95FE5706662698124D54920D /* PBXTargetDependency */,
 			);
 			name = polaris_iOS;
 			packageProductDependencies = (
@@ -1968,6 +2023,25 @@
 			);
 			productName = polaris_PacketTunnel;
 			productReference = 331D8873C7873ADDDF6BA71C /* polaris_PacketTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		3EF7DB4B231BCF9442C5B23E /* polaris_QuickControls */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 61243E2173AFE06668B5CE45 /* Build configuration list for PBXNativeTarget "polaris_QuickControls" */;
+			buildPhases = (
+				0D7E0B49CA09EFE54A23C7AC /* Sources */,
+				9FFF5927E13B0EE1DB672B12 /* Resources */,
+				FB6B029E26DC0E98BD2ABDEE /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = polaris_QuickControls;
+			packageProductDependencies = (
+			);
+			productName = polaris_QuickControls;
+			productReference = FCBB3CF21A6FBD56894470CC /* polaris_QuickControls.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -2001,6 +2075,7 @@
 			targets = (
 				01B860C0D7C113A95AA9787D /* polaris_iOS */,
 				78552A5C57D5DDA9797F1E67 /* polaris_PacketTunnel */,
+				3EF7DB4B231BCF9442C5B23E /* polaris_QuickControls */,
 			);
 		};
 /* End PBXProject section */
@@ -2014,6 +2089,14 @@
 				F0ECB8E4625516EA9DF09C0A /* LaunchScreen.storyboard in Resources */,
 				808B83C6C121AC94962FEDB2 /* InfoPlist.strings in Resources */,
 				67D7C13087D75201CCB86FE0 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9FFF5927E13B0EE1DB672B12 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F45B31D9D6723A05BB64ED7A /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2082,6 +2165,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BEE6484431828409D7F573F8 /* main.mm in Sources */,
+				4E0A23B51C83E6F1DDF741C6 /* OpenPolarisIntent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2097,6 +2181,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0D7E0B49CA09EFE54A23C7AC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8E418BEDB892670EBFC9DA53 /* OpenPolarisIntent.swift in Sources */,
+				61FEFA70DA4F2D7CCA96E7C1 /* QuickConnection.swift in Sources */,
+				5FB42CE21A7C243E31D8042A /* QuickControls.swift in Sources */,
+				1CF78258D94088ADF7DAC52E /* VpnEvidence.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -2104,6 +2199,11 @@
 			isa = PBXTargetDependency;
 			target = 78552A5C57D5DDA9797F1E67 /* polaris_PacketTunnel */;
 			targetProxy = 5CA3D842DF98274301FAA3DC /* PBXContainerItemProxy */;
+		};
+		95FE5706662698124D54920D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3EF7DB4B231BCF9442C5B23E /* polaris_QuickControls */;
+			targetProxy = 0BACB2008848E79CED5A467F /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -2118,6 +2218,18 @@
 				943BD819D69EEE4612977ACB /* fa */,
 			);
 			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		E2EB7CE5AB07A19FCC277B05 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				26F42E1E370D41E8EF39DE64 /* en */,
+				FEB3EC0A1D57AC4F258D6397 /* fa */,
+				954C6630B2EC94C010E04BCA /* ru */,
+				6A0C153D622DCFE34E3694E4 /* zh-Hans */,
+				47D11BD741B0F50BBD581ED6 /* zh-Hant */,
+			);
+			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */
@@ -2378,6 +2490,56 @@
 			};
 			name = release;
 		};
+		AF8948D24B9657A0441C77CC /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = QuickControls/QuickControls.entitlements;
+				ENABLE_BITCODE = NO;
+				INFOPLIST_FILE = QuickControls/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POLARIS_BUNDLE_ID).QuickControls";
+				PRODUCT_NAME = PolarisQuickControls;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+				"VALID_ARCHS[sdk=iphonesimulator*]" = arm64;
+			};
+			name = debug;
+		};
+		C421A8DBFD0A799BBC44F36B /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = QuickControls/QuickControls.entitlements;
+				ENABLE_BITCODE = NO;
+				INFOPLIST_FILE = QuickControls/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POLARIS_BUNDLE_ID).QuickControls";
+				PRODUCT_NAME = PolarisQuickControls;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+				"VALID_ARCHS[sdk=iphonesimulator*]" = arm64;
+			};
+			name = release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -2404,6 +2566,15 @@
 			buildConfigurations = (
 				5FD83BF6BB9503B0E9B2C79F /* debug */,
 				ED7E675C01BC31E19E6495FC /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		61243E2173AFE06668B5CE45 /* Build configuration list for PBXNativeTarget "polaris_QuickControls" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AF8948D24B9657A0441C77CC /* debug */,
+				C421A8DBFD0A799BBC44F36B /* release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = debug;

@@ -388,7 +388,10 @@ export async function inspectAppleCarrier({
       demand(apps.length === 1, 'one actual host App required');
       const appRoot = apps[0].slice(0, -'Info.plist'.length);
       const extensions = names.filter(name => name.startsWith(appRoot + 'PlugIns/') && name.endsWith('.appex/Info.plist'));
-      demand(extensions.length === 1, 'one actual PacketTunnel required');
+      const quickRoot = appRoot + 'PlugIns/PolarisQuickControls.appex/';
+      demand(extensions.length === 2 && extensions.includes(quickRoot + 'Info.plist'),
+        'one actual PacketTunnel and one QuickControls required');
+      extensions.splice(extensions.indexOf(quickRoot + 'Info.plist'), 1);
       demand(!names.some(name => name.startsWith(appRoot) && (name.endsWith('.a') || name.includes('Libbox.framework/'))),
         'build-only static SDK must not be copied into the installed App');
       const extensionRoot = extensions[0].slice(0, -'Info.plist'.length);
@@ -400,6 +403,12 @@ export async function inspectAppleCarrier({
         app.PolarisAppGroup === extension.PolarisAppGroup && typeof app.PolarisAppGroup === 'string' &&
         app.PolarisAppGroup.startsWith('group.') && !app.PolarisAppGroup.includes('$('),
       'actual App/extension identities/group differ');
+      const quick = await parsePlist(archive.member(quickRoot + 'Info.plist'), { run, scratch });
+      demand(quick.CFBundleIdentifier === app.CFBundleIdentifier + '.QuickControls' &&
+        quick.NSExtension?.NSExtensionPointIdentifier === 'com.apple.widgetkit-extension' &&
+        quick.PolarisAppGroup === app.PolarisAppGroup && quick.CFBundleVersion === extension.CFBundleVersion &&
+        quick.CFBundleShortVersionString === extension.CFBundleShortVersionString,
+      'actual App/QuickControls identities/group/version differ');
       const framework = appRoot + 'Frameworks/' + TAILNET_POLICY + '.framework/';
       const members = names.filter(name => name.includes('/' + TAILNET_POLICY + '.framework/') && !name.endsWith('/'));
       demand(members.every(name => [framework + 'Info.plist', framework + TAILNET_POLICY,

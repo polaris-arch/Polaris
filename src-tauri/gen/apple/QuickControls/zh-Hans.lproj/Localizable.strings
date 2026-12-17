@@ -1,0 +1,12 @@
+"quick_disconnect" = "断开";
+"quick_connected" = "已连接";
+"quick_connecting" = "正在连接";
+"quick_disconnecting" = "断开中";
+"quick_disconnected" = "已断开";
+"quick_needs_app" = "打开 Polaris 连接";
+"quick_connect" = "连接";
+"quick_auto_node" = "自动";
+"quick_routing_global" = "全局";
+"quick_routing_direct" = "直连";
+"quick_session %@ %@" = "本次 ↓%1$@ ↑%2$@";
+"quick_widget_small" = "连接开关";

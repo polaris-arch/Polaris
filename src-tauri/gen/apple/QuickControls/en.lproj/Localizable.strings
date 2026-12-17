@@ -1,0 +1,12 @@
+"quick_disconnect" = "Disconnect";
+"quick_connected" = "Connected";
+"quick_connecting" = "Connecting";
+"quick_disconnecting" = "Disconnecting";
+"quick_disconnected" = "Disconnected";
+"quick_needs_app" = "Open Polaris to connect";
+"quick_connect" = "Connect";
+"quick_auto_node" = "Auto";
+"quick_routing_global" = "Global";
+"quick_routing_direct" = "Direct";
+"quick_session %@ %@" = "Session ↓%1$@ ↑%2$@";
+"quick_widget_small" = "Connection";

@@ -1374,6 +1374,7 @@ struct LifecycleTests {
         let timeout = NSError(domain: "PolarisVPN", code: 1, userInfo: [NSLocalizedDescriptionKey: "timed out"])
         assert(vpnStartFailure(timeout, stage: "save").hasPrefix("StartupFailed:"))
         try storeRetirementCases()
+        try quickStartCases()
         print("iOS lifecycle counterexamples passed: exact live observation, permission attribution, foreground, four pending-start revoke boundaries, late Stop(A)/Start(B), durable preference uncertainty, receipt ordering, sticky close failure, CleanupUnknown")
     }
 
@@ -1487,6 +1488,107 @@ struct LifecycleTests {
         assert(attempted.noStoreTerminal() == nil)
         print("iOS TS Store retirement seam cases passed: deferred original Stop, full two-run census, exact nonce/generation, canonical paths, active Unknown, old-file exclusion, actual non-submission intent")
     }
+    /// A widget, Control Center or Settings start may only repeat the cleanly ended run the App last activated.
+    static func quickStartCases() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func save(_ value: [String: Any], _ name: String) throws {
+            try JSONSerialization.data(withJSONObject: value).write(to: root.appendingPathComponent(name))
+        }
+        func refused(_ message: String) { assert((try? vpnQuickStart(in: root, profile: profileFields)) == nil, message) }
+        let config = "{\"outbounds\":[]}"
+        let retained = VpnQuickStart(sourceIdentity: String(repeating: "a", count: 40), configContent: config, measurementCapture: "capture")
+        let digest = retained.configDigest
+        let profile = TunnelIdentity(sessionID: "first-session", requestID: "first-start", configDigest: String(repeating: "c", count: 64))
+        let profileFields = profile.fields
+        let run = TunnelIdentity(sessionID: "app-session", requestID: "app-start", configDigest: digest)
+        let intent = vpnRunIntent(profile: profileFields, run: run.fields)
+        func export(_ contract: String, terminal: String, nodes: [[String: Any]] = []) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: ["contractVersion": contract,
+                "globalCleanupEvidence": "CleanupUnknown", "instances": [["runNonce": String(repeating: "1", count: 64),
+                "configDigest": digest, "terminal": terminal, "censusComplete": true, "nodes": nodes]]]), as: UTF8.self)
+        }
+        let authContract = "polaris-ts-auth-writer-retirement-v1", directoryContract = "polaris-ts-directory-retirement-v1"
+
+        let lifecycle = TunnelLifecycle()
+        let start = try lifecycle.start(run)
+        try admitRuntimeFixture(lifecycle, generation: start)
+        assert(lifecycle.complete(start, phase: "running", stopped: false))
+        retained.write(in: root)
+        try save(intent, "vpn-preference-intent.json")
+        func publish() throws { try JSONEncoder().encode(lifecycle.report()).write(to: root.appendingPathComponent("tunnel-lifecycle.json")) }
+        try publish()
+        refused("a run that never stopped was repeated")
+        let stopping = lifecycle.stop()!
+        lifecycle.retainTailscaleStoreScope(try export(authContract, terminal: "NoStoreConstruction"), identity: run)
+        lifecycle.complete(stopping, phase: "stopped", stopped: true)
+        try publish()
+
+        let admitted = try vpnQuickStart(in: root, profile: profileFields)
+        assert(admitted.start.configContent == config && admitted.start.measurementCapture == "capture")
+        let record = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: JSONSerialization.data(withJSONObject: admitted.intent))
+        assert(record.authorizes(profile: profile, run: record.runIdentity))
+        assert(record.runIdentity.configDigest == digest && record.runIdentity.sessionID != run.sessionID)
+        let again = try vpnQuickStart(in: root, profile: profileFields)
+        assert(again.intent["requestID"] as? String != admitted.intent["requestID"] as? String)
+        // Once a start is admitted its run has no report yet, so a second one cannot replace it.
+        try save(admitted.intent, "vpn-preference-intent.json")
+        refused("a second start replaced an admitted one")
+        // The App's own first save and an unfinished preference write are not a run to repeat.
+        try save(vpnRunIntent(profile: profileFields, run: run.fields, unsubmitted: true), "vpn-preference-intent.json")
+        refused("a profile that was only saved was started")
+        try save(["requestID": "app-start", "pending": true], "vpn-preference-intent.json")
+        refused("a pending preference write was ignored")
+        try save(intent, "vpn-preference-intent.json")
+        assert((try? vpnQuickStart(in: root, profile: ["sessionID": "x", "requestID": "y", "configDigest": digest])) == nil)
+
+        // A Stop the App asked for must be the one that completed.
+        var stop = run.fields; stop["stopRequestID"] = "app-stop"
+        try save(stop, "vpn-stop-intent.json")
+        refused("an unconfirmed Stop was ignored")
+        stop["sessionID"] = "older-session"
+        try save(stop, "vpn-stop-intent.json")
+        _ = try vpnQuickStart(in: root, profile: profileFields)
+
+        let report = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("tunnel-lifecycle.json"))) as! [String: Any]
+        let tailscale: [String: Any] = ["tag": "ts-a", "stateDirectory": "/private/group/ts-a",
+            "stateFile": "/private/group/ts-a/tailscaled.state", "writerState": "SealedDrained", "stateFileState": "Regular",
+            "stateFileRevision": digest, "profileState": "Bound", "profileFingerprint": digest]
+        let drained: [String: Any] = ["tag": "ts-a", "stateDirectory": "/managed/ts-a", "directoryIdentity": "unix:1:2:1:3",
+            "incarnation": String(repeating: "c", count: 32), "directoryEpoch": String(repeating: "e", count: 32),
+            "writerState": "SealedDrained", "censusVersion": 1, "failure": ""]
+        var withStore = report
+        withStore["tailscaleStoreScope"] = try export(authContract, terminal: "SealedDrained", nodes: [tailscale])
+        withStore["tailscaleDirectoryScope"] = try export(directoryContract, terminal: "SealedDrained", nodes: [drained])
+        try save(withStore, "tunnel-lifecycle.json")
+        _ = try vpnQuickStart(in: root, profile: profileFields)
+        var writing = drained; writing["writerState"] = "Unknown"
+        withStore["tailscaleDirectoryScope"] = try export(directoryContract, terminal: "SealedDrained", nodes: [writing])
+        try save(withStore, "tunnel-lifecycle.json")
+        refused("a Tailscale directory still in use was reopened")
+        for (field, value) in [("lifecycle", "failed"), ("cleanupError", "core close failed"), ("tailscaleStoreScope", "")] {
+            var bad = report; bad[field] = value
+            try save(bad, "tunnel-lifecycle.json")
+            refused("\(field) was ignored")
+        }
+        try save(report, "tunnel-lifecycle.json")
+
+        func tamper(_ field: String, _ value: String) throws {
+            retained.write(in: root)
+            let url = root.appendingPathComponent(VpnQuickStart.leafName)
+            var document = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+            document[field] = value
+            try save(document, VpnQuickStart.leafName)
+        }
+        try tamper("configContent", "{}")
+        refused("a configuration that differs from its digest was started")
+        try tamper("appVersion", "other")
+        refused("a configuration of another App version was started")
+        try FileManager.default.removeItem(at: root.appendingPathComponent(VpnQuickStart.leafName))
+        refused("a start without a retained configuration was admitted")
+    }
+
     static func directoryRetirementCases() throws {
         let digest = String(repeating: "a", count: 64)
         let identity = TunnelIdentity(sessionID: "directory-session", requestID: "directory-start", configDigest: digest)

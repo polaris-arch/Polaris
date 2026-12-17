@@ -40,6 +40,7 @@ targets:
         buildPhase: resources
         type: folder
       - path: LaunchScreen.storyboard
+      - path: QuickControls/OpenPolarisIntent.swift
     info:
       path: polaris_iOS/Info.plist
       properties:
@@ -86,6 +87,8 @@ targets:
       groups: [app]
     dependencies:
       - target: polaris_PacketTunnel
+        embed: true
+      - target: polaris_QuickControls
         embed: true
       - framework: Externals/arm64/release/PolarisTailnetPolicy.framework
         link: false
@@ -185,3 +188,39 @@ targets:
           - $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)
           - $(DERIVED_FILE_DIR)/PolarisTLSFingerprintLinker.json
           - $(DERIVED_FILE_DIR)/PolarisNativeTunCompiler.args
+  polaris_QuickControls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: QuickControls
+        excludes: [Info.plist, QuickControls.entitlements]
+      - path: ../../../crates/tauri-plugin-polaris-ios/ios/Sources/VpnEvidence.swift
+    settings:
+      base:
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64
+        VALID_ARCHS[sdk=iphonesimulator*]: arm64
+        PRODUCT_BUNDLE_IDENTIFIER: $(POLARIS_BUNDLE_ID).QuickControls
+        PRODUCT_NAME: PolarisQuickControls
+        APPLICATION_EXTENSION_API_ONLY: true
+        SKIP_INSTALL: true
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: false
+    info:
+      path: QuickControls/Info.plist
+      properties:
+        CFBundleDisplayName: Polaris
+        CFBundleShortVersionString: 1.0.0
+        CFBundleVersion: "1.0.2"
+        PolarisAppGroup: $(POLARIS_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: QuickControls/QuickControls.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [$(POLARIS_APP_GROUP)]
+    dependencies:
+      - sdk: NetworkExtension.framework
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework

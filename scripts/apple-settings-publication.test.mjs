@@ -469,8 +469,8 @@ test('runtime receipt retains the exact owner without pretending memory is crash
 test('managed bootstrap preserves digest and directory admission before the new owner start', () => {
   const managed = section(provider, '    private func handleManagedBootstrap(', '    override func sleep(');
   const digest = managed.indexOf('digest(config) == identity.configDigest');
-  const activate = managed.indexOf('server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: expectedSource)');
-  const start = managed.search(/startRuntimeOwnedService\(server, config: config, token: pending\.token, captureStoreCohort: true\s*[,)]/);
+  const activate = managed.indexOf('server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: start.sourceIdentity)');
+  const start = managed.search(/startRuntimeOwnedService\(server, config: start\.configContent, token: pending\.token, captureStoreCohort: true\s*[,)]/);
   const retain = managed.indexOf('lifecycle.retainManagedColdStoreCohort(cohort, identity: identity, token: pending.token)');
   const ready = managed.indexOf('lifecycle.complete(pending.token, phase: "running"');
   assert.ok(digest >= 0 && digest < activate && activate < start);

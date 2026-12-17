@@ -1,0 +1,12 @@
+"quick_disconnect" = "Отключить";
+"quick_connected" = "Подключено";
+"quick_connecting" = "Подключение";
+"quick_disconnecting" = "Отключение";
+"quick_disconnected" = "Отключено";
+"quick_needs_app" = "Откройте Polaris для подключения";
+"quick_connect" = "Подключить";
+"quick_auto_node" = "Авто";
+"quick_routing_global" = "Глобальный";
+"quick_routing_direct" = "Прямой";
+"quick_session %@ %@" = "Сеанс ↓%1$@ ↑%2$@";
+"quick_widget_small" = "Подключение";

@@ -1,10 +1,12 @@
 import CoreFoundation
+import CryptoKit
 import Darwin
 import Foundation
 import Network
 #if os(iOS)
 import LocalAuthentication
 import Security
+import WidgetKit
 #endif
 
 struct TailnetRouteExclusions: Decodable {
@@ -145,6 +147,14 @@ func vpnPostStatusNotification() {
     guard let name = vpnStatusNotificationName() else { return }
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
 }
+
+#if os(iOS)
+/// Widgets and controls only reread the system VPN status when asked to.
+func vpnReloadQuickControls() {
+    WidgetCenter.shared.reloadAllTimelines()
+    if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
+}
+#endif
 
 func vpnAppGroupStorageDirectory(in container: URL, create: Bool) throws -> URL {
     // Use the system-assigned container's physical path. Foundation may return
@@ -315,6 +325,74 @@ func vpnRuntimeIdentity(profile: [String: Any]?, preference: [String: Any]?) -> 
           preference["requestID"] as? String == run["requestID"] as? String,
           preference["unsubmittedIdentity"] == nil || vpnIdentityMatches(run, profile) else { return nil }
     return run
+}
+
+/// The configuration the provider last ran for the App, kept so that a start
+/// without the App can repeat it. It holds node credentials: App Group only,
+/// never logged.
+struct VpnQuickStart: Codable {
+    static let leafName = "quick-start.json"
+    let appVersion: String
+    let sourceIdentity: String
+    let configContent: String
+    let configDigest: String
+    let measurementCapture: String?
+
+    init(sourceIdentity: String, configContent: String, measurementCapture: String?) {
+        appVersion = vpnAppVersion()
+        self.sourceIdentity = sourceIdentity
+        self.configContent = configContent
+        configDigest = Self.digest(configContent)
+        self.measurementCapture = measurementCapture
+    }
+
+    static func digest(_ content: String) -> String {
+        SHA256.hash(data: Data(content.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// A lost write must not leave an older configuration to be repeated.
+    func write(in directory: URL) {
+        let url = directory.appendingPathComponent(Self.leafName)
+        do {
+            try JSONEncoder().encode(self).write(to: url,
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch { try? FileManager.default.removeItem(at: url) }
+    }
+}
+
+func vpnAppVersion() -> String {
+    ["CFBundleShortVersionString", "CFBundleVersion"]
+        .map { Bundle.main.object(forInfoDictionaryKey: $0) as? String ?? "" }.joined(separator: "-")
+}
+
+/// The single rule for a start without the App. Widgets ask before offering it,
+/// and the provider asks again under the admission lock. The previous run must
+/// have ended cleanly with every Tailscale writer drained. Returns the retained
+/// configuration and the start intent of the new run.
+func vpnQuickStart(in directory: URL, profile: [String: Any]?) throws -> (start: VpnQuickStart, intent: [String: Any]) {
+    func read(_ name: String) throws -> Data { try Data(contentsOf: directory.appendingPathComponent(name)) }
+    func refuse(_ reason: String) -> NSError {
+        NSError(domain: "PolarisVPN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Open Polaris to connect: " + reason])
+    }
+    let preference = try JSONSerialization.jsonObject(with: read("vpn-preference-intent.json")) as? [String: Any]
+    guard let profile, let preference, preference["unsubmittedIdentity"] == nil,
+          let run = vpnRuntimeIdentity(profile: profile, preference: preference) else { throw refuse("no submitted run") }
+    let report = try JSONSerialization.jsonObject(with: read("tunnel-lifecycle.json")) as? [String: Any]
+    let stop = try vpnReadStopIntent(in: directory)
+    guard let report, let digest = run["configDigest"] as? String, stop?.isEmpty != true,
+          vpnTerminalReportConfirmsStop(identity: run, report: report, status: 1,
+              stopRequestID: vpnIdentityMatches(run, stop) ? stop?["stopRequestID"] as? String : nil)
+    else { throw refuse("the last run did not end cleanly") }
+    guard let stores = vpnTailscaleStoreExport(report: report, configDigest: digest, terminal: true)?["instances"] as? [[String: Any]],
+          stores.allSatisfy({ ($0["nodes"] as? [Any])?.isEmpty == true }) ||
+              vpnTailscaleDirectoryExport(raw: report["tailscaleDirectoryScope"] as? String, configDigest: digest, terminal: true) != nil
+    else { throw refuse("a Tailscale writer is not drained") }
+    let start = try JSONDecoder().decode(VpnQuickStart.self, from: read(VpnQuickStart.leafName))
+    guard start.appVersion == vpnAppVersion(), start.configDigest == VpnQuickStart.digest(start.configContent)
+    else { throw refuse("the retained configuration does not match") }
+    let next: [String: Any] = ["sessionID": UUID().uuidString, "requestID": freshVpnRequestID("quick"),
+                               "configDigest": start.configDigest]
+    return (start, vpnRunIntent(profile: profile, run: next))
 }
 
 let vpnLegacyFailedSaveProfileReusable = "LegacyFailedSaveProfileReusable"

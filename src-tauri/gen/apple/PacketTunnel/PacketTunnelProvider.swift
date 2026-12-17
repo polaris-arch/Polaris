@@ -116,6 +116,12 @@ private final class TunnelTrafficMonitor {
                                   extensionGeneration: generation, history: snapshot)
     }
 
+    /// Download and upload of this connection.
+    func totals() -> [UInt64]? {
+        lock.lock(); defer { lock.unlock() }
+        return history.totals
+    }
+
     private final class Handler: NSObject, LibboxCommandClientHandlerProtocol {
         private weak var owner: TunnelTrafficMonitor?
         init(_ owner: TunnelTrafficMonitor) { self.owner = owner }
@@ -391,8 +397,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var trafficMonitor: TunnelTrafficMonitor?
     private var tailnetWriter: TailnetRouteWriter?
     private var revokedTailnetWriterSequence: UInt64 = 0
-    private var managedBootstrap: (identity: TunnelIdentity, token: UInt64, ownerNonce: String,
-                                   completion: TunnelCompletion<Error?>, failedStopRecovery: VpnFailedStopRecovery?)?
+    private typealias ManagedBootstrap = (identity: TunnelIdentity, token: UInt64, ownerNonce: String,
+                                          completion: TunnelCompletion<Error?>, failedStopRecovery: VpnFailedStopRecovery?)
+    private var managedBootstrap: ManagedBootstrap?
     private var reportURL: URL?
     private static let witnessLock = NSLock()
     private static var processWitness: (descriptor: Int32, identity: TunnelProviderWitness)?
@@ -402,15 +409,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         let completion = TunnelCompletion<Error?>(completionHandler)
         do {
-            let bootstrap = options?["directoryBootstrapVersion"] as? String == "polaris-ios-g4-bootstrap-v1"
+            let requested = identity(from: options)
+            // Widgets, Control Center and Settings start without the App's options.
+            let quick = options?["requestID"] == nil
+            let bootstrap = quick || options?["directoryBootstrapVersion"] as? String == "polaris-ios-g4-bootstrap-v1"
             let supplied = options?["configContent"] as? String
             guard let configuration = protocolConfiguration as? NETunnelProviderProtocol,
                   let profile = identity(from: configuration.providerConfiguration),
-                  let identity = identity(from: options),
-                  bootstrap ? supplied == nil : (supplied.map { digest($0) == identity.configDigest } ?? false)
+                  quick || requested != nil,
+                  bootstrap ? supplied == nil : (supplied.map { digest($0) == requested?.configDigest } ?? false)
             else { throw tunnelError("The tunnel start options do not identify a profile and configuration") }
             let directory = try sharedDirectory()
-            let (token, failedStopRecovery) = try admitStart(identity, profile: profile, directory: directory, managed: bootstrap)
+            let (run, token, failedStopRecovery, quickStart) =
+                try admitStart(requested, profile: profile, directory: directory, managed: bootstrap)
             deadlines.asyncAfter(deadline: .now() + 35) {
                 if completion.finish(tunnelError("Tunnel start timed out; runtime and cleanup remain uncertain"), before: {
                     self.lifecycle.timeout(token, "Tunnel start timed out; runtime and cleanup remain uncertain")
@@ -447,7 +458,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     // Construction already owns OOM/power resources. Retain the handle
                     // before checking the error or Start so failure can close that owner.
                     self.commandServer = server
-                    self.commandIdentity = identity
+                    self.commandIdentity = run
                     if let error { throw error }
                     #if POLARIS_NATIVE_TUN_V1
                     // Registration is an actual binding call before first Initialize.
@@ -458,18 +469,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     if bootstrap {
                         // No service/run/config exists yet. Keep Start pending until
                         // the host verifies this exact server's ABI/source and activates.
-                        self.managedBootstrap = (identity, token, ownerNonce, completion, failedStopRecovery)
+                        let pending = (run, token, ownerNonce, completion, failedStopRecovery)
+                        guard let quickStart else { self.managedBootstrap = pending; return }
+                        guard let capability = self.directoryCapability(server), capability["ownerNonce"] as? String == ownerNonce,
+                              capability["sourceIdentity"] as? String == quickStart.sourceIdentity,
+                              capability["participating"] as? Bool == true else {
+                            throw tunnelError("The retained configuration belongs to another core")
+                        }
+                        self.activateManaged(pending, server: server, quickStart, nonce: ownerNonce, quick: true, reply: nil)
                         return
                     }
                     guard let supplied else { throw tunnelError("Tunnel configuration is absent") }
                     try self.startRuntimeOwnedService(server, config: supplied, token: token)
                     guard self.lifecycle.accepts(token) else { throw tunnelError("Tunnel start finished after cancellation/timeout") }
-                    self.lifecycle.retainTailscaleStoreScope(server.exportTailscaleStoreRetirement(), identity: identity)
-                    self.lifecycle.retainTailscaleDirectoryScope(server.exportTailscaleDirectoryRetirement(), identity: identity)
+                    self.lifecycle.retainTailscaleStoreScope(server.exportTailscaleStoreRetirement(), identity: run)
+                    self.lifecycle.retainTailscaleDirectoryScope(server.exportTailscaleDirectoryRetirement(), identity: run)
                     guard self.lifecycle.complete(token, phase: "running", stopped: false) else {
                         throw tunnelError("Tunnel ready publication was superseded")
                     }
-                    self.startTrafficMonitor(identity: identity, generation: token)
+                    self.startTrafficMonitor(identity: run, generation: token)
                     self.publishReport()
                     completion.finish(nil)
                 } catch {
@@ -502,6 +520,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let cleanup = self.closeCore()
             // Serialize the worker's terminal publication with the watchdog.
             self.deadlines.async {
+                // Completion can end this process. A widget waits out the last moment of the stop.
+                vpnReloadQuickControls()
                 self.lifecycle.finishStop(token, cleanup: cleanup, completion: completion) { self.publishReport(matching: $0) }
             }
         }
@@ -658,6 +678,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     completionHandler?(try JSONSerialization.data(withJSONObject: reply))
                 } catch { completionHandler?(nil) }
             }
+            return
+        }
+        if messageData == Data("traffic".utf8) {
+            worker.async { completionHandler?(self.trafficMonitor?.totals().flatMap { try? JSONEncoder().encode($0) }) }
             return
         }
         if messageData != Data("status".utf8) {
@@ -1091,9 +1115,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     /// The host already rewrote this run's intent under the admission lock.
     /// Only the exact pending, never-activated start takes the new digest.
-    private func rebindManaged(_ pending: (identity: TunnelIdentity, token: UInt64, ownerNonce: String,
-                                           completion: TunnelCompletion<Error?>, failedStopRecovery: VpnFailedStopRecovery?),
-                               digest: String?, nonce: String) -> Data? {
+    private func rebindManaged(_ pending: ManagedBootstrap, digest: String?, nonce: String) -> Data? {
         guard let digest, digest.utf8.count == 64,
               let configuration = protocolConfiguration as? NETunnelProviderProtocol,
               let profile = identity(from: configuration.providerConfiguration) else { return nil }
@@ -1126,13 +1148,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let routeOutcome: TunnelRouteProof
     }
 
+    private func directoryCapability(_ server: LibboxCommandServer) -> [String: Any]? {
+        try? JSONSerialization.jsonObject(with: Data(server.exportTailscaleDirectoryCapability().utf8)) as? [String: Any]
+    }
+
     /// Runs only on the original worker, which also owns Start/Stop/CommandServer.
     private func handleManagedBootstrap(_ command: String, object: [String: Any], identity: TunnelIdentity,
                                         reply: ((Data?) -> Void)?) {
         guard let pending = managedBootstrap, pending.identity == identity, commandIdentity == identity,
               lifecycle.accepts(pending.token), let server = commandServer,
               let nonce = object["observationNonce"] as? String, !nonce.isEmpty,
-              let capability = try? JSONSerialization.jsonObject(with: Data(server.exportTailscaleDirectoryCapability().utf8)) as? [String: Any],
+              let capability = directoryCapability(server),
               capability["ownerNonce"] as? String == pending.ownerNonce else { reply?(nil); return }
         if command == "bootstrapCapability" {
             let response: [String: Any] = ["contractVersion": "polaris-ios-g4-bootstrap-v1",
@@ -1173,11 +1199,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 managedBootstrap = nil
             } catch { reply?(nil); return }
         } else { managedBootstrap = nil }
+        activateManaged(pending, server: server,
+                        VpnQuickStart(sourceIdentity: expectedSource, configContent: config,
+                                      measurementCapture: object["measurementCapture"] as? String),
+                        nonce: nonce, quick: false, reply: reply)
+    }
+
+    private func activateManaged(_ pending: ManagedBootstrap, server: LibboxCommandServer, _ start: VpnQuickStart,
+                                 nonce: String, quick: Bool, reply: ((Data?) -> Void)?) {
+        let identity = pending.identity
         do {
-            try server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: expectedSource)
+            try server.activateTailscaleDirectoryDomain(pending.ownerNonce, expectedSourceIdentity: start.sourceIdentity)
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation was superseded") }
-            let cohort = try startRuntimeOwnedService(server, config: config, token: pending.token, captureStoreCohort: true,
-                measurementCapture: TunnelMeasurementCapture.decode(object["measurementCapture"] as? String))
+            let cohort = try startRuntimeOwnedService(server, config: start.configContent, token: pending.token, captureStoreCohort: true,
+                measurementCapture: TunnelMeasurementCapture.decode(start.measurementCapture), measuresGraph: quick)
             guard lifecycle.accepts(pending.token) else { throw tunnelError("Managed activation returned after timeout/Stop") }
             if let cohort, !lifecycle.retainManagedColdStoreCohort(cohort, identity: identity, token: pending.token) {
                 throw tunnelError("Managed cold census lost its start generation")
@@ -1194,6 +1229,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // may NE and the host observe successful original Start completion.
             pending.completion.finish(nil)
             reply?(try? JSONEncoder().encode(observation))
+            if let directory = try? sharedDirectory() { runtimeRestartOwner?.retainQuickStart(start, in: directory) }
+            vpnReloadQuickControls()
         } catch {
             closeCore()
             lifecycle.complete(pending.token, phase: "failed", stopped: true,
@@ -1201,6 +1238,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             publishReport()
             let failure = lifecycle.observeSession(identity: identity, nonce: nonce, expectedGeneration: pending.token)
             reply?(failure.flatMap { try? JSONEncoder().encode($0) })
+            vpnReloadQuickControls()
             pending.completion.finish(error)
         }
     }
@@ -1227,11 +1265,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     @discardableResult
     private func startRuntimeOwnedService(_ server: LibboxCommandServer, config: String, token: UInt64,
                                           captureStoreCohort: Bool = false,
-                                          measurementCapture: TunnelMeasurementCapture? = nil) throws -> String? {
-        runtimeRestartOwner?.revoke()
+                                          measurementCapture: TunnelMeasurementCapture? = nil,
+                                          measuresGraph: Bool = false) throws -> String? {
+        let quickStart = runtimeRestartOwner?.revoke()
         measurement = nil
         revokeTailnetWriter()
-        let owner = TunnelRuntimeRestartOwner(config: config, lifecycle: lifecycle, token: token)
+        let owner = TunnelRuntimeRestartOwner(config: config, lifecycle: lifecycle, token: token, quickStart: quickStart)
         runtimeRestartOwner = owner
         do {
             let cohort: String?
@@ -1279,6 +1318,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision,
                     networkCanary: measurementCapture.networkCanary)
                 if binding != nil { owner.captureBootMeasurement(config, effectiveDigest: active.effectiveDigest) }
+            } else if measuresGraph, let active = admission.identity, let hot = TunnelHotMeasurement.decode(config) {
+                // A graph retained after a hot apply has no capture from the App.
+                measurement = TunnelMeasurement(generation: token, capture: nil, binding: nil, hot: true,
+                    apiPort: hot.apiPort, probePort: hot.probePort, probePoolPorts: hot.probePoolPorts,
+                    incarnation: active.incarnation, appliedRevision: active.appliedRevision,
+                    effectiveDigest: active.effectiveDigest, controlRevision: admission.controlRevision, networkCanary: nil)
             }
             return cohort
         } catch {
@@ -1314,15 +1359,28 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
     /// Serialize the inbox read and first report across providers. This lock
     /// covers only local admission, never NE callbacks or Go work.
-    private func admitStart(_ run: TunnelIdentity, profile: TunnelIdentity, directory: URL,
-                            managed: Bool) throws -> (UInt64, VpnFailedStopRecovery?) {
+    private func admitStart(_ requested: TunnelIdentity?, profile: TunnelIdentity, directory: URL, managed: Bool) throws
+        -> (run: TunnelIdentity, token: UInt64, VpnFailedStopRecovery?, VpnQuickStart?) {
         let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         defer { if descriptor >= 0 { Darwin.close(descriptor) } }
         let locked = descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0
         guard locked || errno != EWOULDBLOCK else { throw tunnelError("Another provider is admitting a start") }
         let intentURL = directory.appendingPathComponent("vpn-preference-intent.json")
-        let intentBytes = try Data(contentsOf: intentURL)
+        var intentBytes = try Data(contentsOf: intentURL)
+        var quickStart: VpnQuickStart?
+        var unadmittedQuickIntent: Data?
+        // A quick start that fails before its first report never existed for the App.
+        defer { if let unadmittedQuickIntent { try? Self.writeIntent(unadmittedQuickIntent, to: intentURL) } }
+        if requested == nil {
+            guard locked else { throw tunnelError("The tunnel start could not be serialized") }
+            let quick = try vpnQuickStart(in: directory, profile: profile.fields)
+            unadmittedQuickIntent = intentBytes
+            intentBytes = try JSONSerialization.data(withJSONObject: quick.intent)
+            try Self.writeIntent(intentBytes, to: intentURL)
+            quickStart = quick.start
+        }
         let intent = try JSONDecoder().decode(TunnelStartIntentRecord.self, from: intentBytes)
+        let run = requested ?? intent.runIdentity
         guard intent.authorizes(profile: profile, run: run),
               locked || intent.predecessorReportDigest == nil else {
             throw tunnelError("The tunnel start request is no longer the submitted run for this profile")
@@ -1391,7 +1449,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile && intent.predecessorReportDigest == nil {}
 
-        let publish: ((TunnelReport) throws -> Void)? = predecessor == nil && legacy == nil ? nil : { report in
+        let publish: ((TunnelReport) throws -> Void)? = predecessor == nil && legacy == nil && quickStart == nil ? nil : { report in
             do {
                 if let legacy {
                     guard report.providerWitness != nil, let successor = VpnLegacyRecoveryBinding.Identity(run.fields) else {
@@ -1420,7 +1478,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             catch { logger.error("Tunnel lifecycle report could not be saved: \(error.localizedDescription, privacy: .public)") }
         }
         self.reportURL = url
-        return (token, failedStopRecovery)
+        unadmittedQuickIntent = nil
+        return (run, token, failedStopRecovery, quickStart)
+    }
+
+    private static func writeIntent(_ bytes: Data, to url: URL) throws {
+        try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private static func startWitness(at path: String, predecessor: TunnelProviderWitness?) throws -> TunnelProviderWitness? {
@@ -1533,11 +1596,28 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
     private var reloadMeasurement: TunnelHotMeasurement?
     private var reloadCanary: (digest: String, value: TunnelObservedCanary?)?
     private var bootFingerprint: SHA256.Digest?
+    typealias QuickStart = (start: VpnQuickStart, directory: URL)
+    private var quickStart: QuickStart?
 
-    init(config: String, lifecycle: TunnelLifecycle, token: UInt64) {
+    init(config: String, lifecycle: TunnelLifecycle, token: UInt64, quickStart: QuickStart?) {
         self.content = config
         self.lifecycle = lifecycle
         self.token = token
+        self.quickStart = quickStart
+    }
+
+    func retainQuickStart(_ start: VpnQuickStart, in directory: URL) {
+        lock.lock(); defer { lock.unlock() }
+        guard !revoked else { return }
+        quickStart = (start, directory)
+        // A hot apply can already have replaced the activated configuration.
+        if content == start.configContent { start.write(in: directory) } else { retainContentLocked() }
+    }
+
+    private func retainContentLocked() {
+        guard let quickStart else { return }
+        VpnQuickStart(sourceIdentity: quickStart.start.sourceIdentity, configContent: content, measurementCapture: nil)
+            .write(in: quickStart.directory)
     }
 
     func runtimePersistenceMode() -> String { "app_authoritative_regeneration" }
@@ -1591,7 +1671,9 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
         #endif
     }
 
-    func revoke() { lock.lock(); revoked = true; lock.unlock() }
+    /// A reload's next owner keeps retaining for the same activation.
+    @discardableResult
+    func revoke() -> QuickStart? { lock.lock(); defer { lock.unlock() }; revoked = true; return quickStart }
 
     func bindRuntimeAdmission(_ admission: TunnelRuntimeAdmission) throws {
         lock.lock(); defer { lock.unlock() }
@@ -1624,5 +1706,6 @@ private final class TunnelRuntimeRestartOwner: NSObject, LibboxRuntimePersistenc
             self.reloadMeasurement = measurement
             return true
         }) else { throw tunnelError("Runtime reload owner was superseded") }
+        retainContentLocked()
     }
 }

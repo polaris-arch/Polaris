@@ -32,4 +32,4 @@ App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 17。支持 
 
 低于原生导航门槛时使用 Web 导航。[Apple 确认 iPhone Duo 首发运行 iOS 27.1](https://developer.apple.com/news/?id=rfb1rooi)。Xcode 的 `iPhone Duo.simdevicetype/Contents/Resources/profile.plist` 也将该机型（`iPhone19,4`）的最低模拟器运行时标为 `27.1`。原生导航统一用系统版本检查，Duo 的垂直按钮布局 API 单独检查 iOS 27.1 可用性。
 
-真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、已注册设备和匹配的描述文件。主 App 和 PacketTunnel 使用同一 Team、同一 App Group，并配置 Packet Tunnel 权限。主 App 的 Bundle ID 须与 Tauri identifier 一致，扩展 ID 在末尾加 `.PacketTunnel`。修改 `src-tauri/gen/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对两个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。
+真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、已注册设备和匹配的描述文件。主 App、PacketTunnel 和小组件扩展 QuickControls 使用同一 Team、同一 App Group，并配置 Packet Tunnel 权限。主 App 的 Bundle ID 须与 Tauri identifier 一致，两个扩展的 ID 在末尾分别加 `.PacketTunnel` 和 `.QuickControls`。修改 `src-tauri/gen/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对三个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。

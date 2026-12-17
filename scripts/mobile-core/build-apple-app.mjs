@@ -228,7 +228,8 @@ async function main() {
       { env, log: join(root, 'original-app-extension-link.log'), capture: 'none' }));
     const apps = childrenWithSuffix(join(archive, 'Products/Applications'), '.app');
     demand(apps.length === 1 && lstatSync(apps[0]).isDirectory(), 'actual archived host App required');
-    const extensions = childrenWithSuffix(join(apps[0], 'PlugIns'), '.appex');
+    const extensions = childrenWithSuffix(join(apps[0], 'PlugIns'), '.appex')
+      .filter(path => basename(path) !== 'PolarisQuickControls.appex');
     demand(extensions.length === 1 && lstatSync(extensions[0]).isDirectory(), 'one actual PacketTunnel archive required');
     const info = await parsePlist(pinned(join(extensions[0], 'Info.plist'), 65536).bytes,
       { run, scratch: privateDir(join(root, 'carrier-plist')) });

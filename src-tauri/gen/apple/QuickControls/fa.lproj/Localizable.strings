@@ -1,0 +1,12 @@
+"quick_disconnect" = "قطع اتصال";
+"quick_connected" = "متصل";
+"quick_connecting" = "در حال اتصال";
+"quick_disconnecting" = "در حال قطع اتصال";
+"quick_disconnected" = "قطع‌شده";
+"quick_needs_app" = "برای اتصال Polaris را باز کنید";
+"quick_connect" = "اتصال";
+"quick_auto_node" = "خودکار";
+"quick_routing_global" = "سراسری";
+"quick_routing_direct" = "مستقیم";
+"quick_session %@ %@" = "نشست ↓%1$@ ↑%2$@";
+"quick_widget_small" = "اتصال";
