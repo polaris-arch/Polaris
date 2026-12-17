@@ -1398,7 +1398,8 @@
 :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll[data-scrolled]::before { opacity:1; }
 
 /* A Settings page slides over the list, which trails at a third of the distance, and back. */
-@supports selector(::view-transition-image-pair(root)) and selector(::view-transition-old(root)) and selector(::view-transition-new(root)) {
+@supports (view-transition-name:none) and selector(::view-transition-group(root)) and selector(::view-transition-image-pair(root)) and
+  selector(::view-transition-old(root)) and selector(::view-transition-new(root)) {
   :root[data-page-turn] { --page-turn:1; }
   :root[data-page-turn][dir='rtl'] { --page-turn:-1; }
   :root[data-page-turn]::view-transition-image-pair(root) { isolation:auto; }
@@ -1410,7 +1411,16 @@
   :root[data-page-turn='pop']::view-transition-old(root) { z-index:1; animation-name:m-page-over; }
   :root[data-page-turn='push']::view-transition-new(root),
   :root[data-page-turn='pop']::view-transition-new(root) { animation-direction:reverse; animation-timing-function:cubic-bezier(1, 0, .68, .28); }
+  /* A tab fades in over the page it replaces. The dock blends on its own, so only its icons change. */
+  :root[data-page-turn='tab'] .m-scroll { view-transition-name:m-page; }
+  :root[data-page-turn='tab'] .m-dock { view-transition-name:m-dock; }
+  :root[data-page-turn='tab']::view-transition-old(root) { display:none; }
+  :root[data-page-turn='tab']::view-transition-new(root) { animation:none; }
+  :root[data-page-turn='tab']::view-transition-old(m-page) { animation:m-tab-out 120ms ease-out both; }
+  :root[data-page-turn='tab']::view-transition-new(m-page) { animation:m-tab-in 240ms cubic-bezier(.2, .8, .2, 1) both; }
 }
+@keyframes m-tab-out { to { opacity:0; } }
+@keyframes m-tab-in { from { opacity:0; transform:scale(.985); } }
 @keyframes m-page-over { to { transform:translateX(calc(100% * var(--page-turn))); } }
 @keyframes m-page-beneath { to { transform:translateX(calc(-30% * var(--page-turn))); filter:brightness(.94); } }
 
