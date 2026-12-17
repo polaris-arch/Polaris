@@ -40,7 +40,7 @@ import { fileURLToPath } from 'node:url';
  * 不能闭包引用普通的模块级变量。
  * ──────────────────────────────────────────────────────────────────────────── */
 
-const host = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, dirty: false }));
+const host = vi.hoisted(() => ({ slots: [] as unknown[], cursor: 0, dirty: false, queue: [] as (() => void)[] }));
 
 vi.mock('react', () => ({
   /**
@@ -53,7 +53,7 @@ vi.mock('react', () => ({
   useState: (init: unknown) => {
     const i = host.cursor++;
     if (i >= host.slots.length) host.slots[i] = init;
-    const set = (v: unknown) => {
+    const apply = (v: unknown) => {
       const prev = host.slots[i];
       const next = typeof v === 'function' ? (v as (p: unknown) => unknown)(prev) : v;
       // 与 React 一致：同值不产生新渲染（本 hook「到顶不自激」正是靠这条）。
@@ -62,12 +62,13 @@ vi.mock('react', () => ({
         host.dirty = true;
       }
     };
+    // 更新函数留到下一次渲染才执行：React 不保证在 `setState` 那一刻就跑它。
+    const set = (v: unknown) => { if (typeof v === 'function') host.queue.push(() => apply(v)); else apply(v); };
     return [host.slots[i], set];
   },
 }));
 
 import {
-  batchGroups,
   useScrollBatch,
   shouldAdvance,
   advanceBatch,
@@ -78,10 +79,12 @@ import {
 /** 新挂载一个 hook 实例（清空 state 槽）。 */
 function mount(): void {
   host.slots = [];
+  host.queue = [];
 }
 
 /** 一次「渲染 + 提交」：重跑组件直到 state 不再变 —— React 对渲染期 `setState` 就是这个语义。 */
 function commit<T>(render: () => T, maxPasses = 20): T {
+  for (const update of host.queue.splice(0)) update();
   for (let pass = 0; pass < maxPasses; pass++) {
     host.cursor = 0;
     host.dirty = false;
@@ -166,6 +169,14 @@ describe('`useScrollBatch` 计数推进', () => {
     expect(total).toBeGreaterThan(SCROLL_BATCH_PAGE);
   });
 
+  it('事件结束后 `currentTarget` 被清空，仍按滚动当时的容器推进', () => {
+    mount();
+    const event: { currentTarget: typeof AT_BOTTOM.currentTarget | null } = { ...AT_BOTTOM };
+    commit(() => useScrollBatch(1000, 'k')).onScroll(event as typeof AT_BOTTOM);
+    event.currentTarget = null;
+    expect(commit(() => useScrollBatch(1000, 'k')).count).toBe(SCROLL_BATCH_PAGE * 2);
+  });
+
   it('没滚到底就不推进（少了这一向，「每次渲染都追加」照样能过上一条）', () => {
     mount();
     let batch = commit(() => useScrollBatch(1000, 'k'));
@@ -205,17 +216,6 @@ describe('`useScrollBatch` 计数推进', () => {
 
 });
 
-describe('展开的几组共用一个计数', () => {
-  it.each([
-    [[10, 0, 5], 60, [10, 0, 5]],
-    [[0, 200, 0, 30], 60, [0, 60, null, null]],
-    [[60, 0, 30], 60, [60, null, null]],
-    [[50, 0, 30], 60, [50, 0, 10]],
-  ])('%j 画 %i 行 ⇒ %j', (sizes, count, shown) => {
-    expect(batchGroups(sizes, count)).toEqual(shown);
-  });
-});
-
 /* ════════════════════════════════════════════════════════════════════════════
  * 源码门：唯一实现 + 禁 lazy/IntersectionObserver（射程见头注）
  * ════════════════════════════════════════════════════════════════════════════ */
@@ -226,11 +226,9 @@ const CONSUMERS = [
   // 候选勾选区（RuleValuePick，实际消费点）已随 5C 拆分外提到 RuleCondRow.tsx，登记表跟着走。
   '../components/dialogs/RuleCondRow.tsx',
   '../components/dialogs/ResCatalogDialog.tsx',
-  '../components/screens/home/NodeMenu.tsx',
   '../mobile/forms/AppAddPanel.tsx',
   '../mobile/forms/ResourceAddPanel.tsx',
   '../mobile/forms/RuleFormPanel.tsx',
-  '../mobile/home/HomeNodePickerList.tsx',
 ] as const;
 
 const code = (src: string): string =>

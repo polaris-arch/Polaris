@@ -85,23 +85,9 @@ export interface ScrollBatch {
    * 挂到滚动容器的 `onScroll`。
    *
    * 形参写成**结构型**（只要一个 `currentTarget`）而不是 `React.UIEvent`：本函数从头到尾只读
-   * `e.currentTarget`，而首页选节点的列表滚的是**祖先**元素，只能走原生 `addEventListener`。
+   * `e.currentTarget`，而移动端规则资源库滚的是表单的**祖先**元素。
    */
   onScroll: (e: { currentTarget: ScrollMetrics }) => void;
-}
-
-/**
- * 展开的几组共用一个计数时，每组该画几行。收起的组传 0；还没轮到的组返回 `null`，连组头也不画，
- * 否则追加会插在已经看得见的组头上面。
- */
-export function batchGroups(sizes: readonly number[], count: number): (number | null)[] {
-  let left = count;
-  return sizes.map((size) => {
-    if (left <= 0) return null;
-    const shown = Math.min(size, left);
-    left -= size;
-    return shown;
-  });
 }
 
 /**

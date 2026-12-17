@@ -25,7 +25,7 @@ export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelect
   const start = first * size;
   const end = Math.min(total, last * size);
 
-  const measured = useRef({ columns, width, heights: [] as number[], line: 0, first: 0, last: 0, above: 0, row: 0 }).current;
+  const measured = useRef({ columns, width, heights: [] as number[], line: 0, first: 0, last: 0, row: 0, top: 0 }).current;
   const linesOf = useCallback((block: number) => Math.ceil(Math.min(size, total - block * size) / columns), [size, total, columns]);
   const height = useCallback((block: number) => measured.heights[block] ?? measured.line * linesOf(block), [measured, linesOf]);
   const heightOf = useCallback((from: number, to: number) => {
@@ -54,6 +54,7 @@ export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelect
     const seen = at(top);
     // At a new width the rows have moved but their heights are still the old ones.
     if (element.clientWidth === measured.width) {
+      measured.top = Math.max(0, top);
       measured.row = top <= 0 ? 0 : (seen.block + (top - seen.offset) / height(seen.block)) * size;
     }
     const covers = (margin: number) => first <= at(top - margin).block && last > at(top + screen + margin).block;
@@ -94,15 +95,14 @@ export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelect
       lines += linesOf(block);
     });
     if (lines > 0) measured.line = sum / lines;
-    const above = heightOf(0, first);
-    element.style.paddingTop = `${above}px`;
+    element.style.paddingTop = `${heightOf(0, first)}px`;
     element.style.paddingBottom = `${heightOf(last, blocks)}px`;
-    // Neither a better estimate of the height above nor another width moves what is on screen.
+    // The row at the top of the screen stays there when the estimate of what is above it changes, or
+    // the width. The list may have scrolled on since its place was noted, except at a new width.
     const block = Math.min(Math.floor(measured.row / size), blocks - 1);
-    const shift = rewrapped
-      ? measured.row && heightOf(0, block) + height(block) * (measured.row / size - block) - find()!.top
-      : heightOf(0, measured.first) - measured.above;
-    if (shift) scroller.scrollBy({ top: shift, behavior: 'instant' });
+    const shift = measured.row && heightOf(0, block) + height(block) * (measured.row / size - block)
+      - (rewrapped ? find()!.top : measured.top);
+    if (Math.abs(shift) > 0.01) scroller.scrollBy({ top: shift, behavior: 'instant' });
     // Rows are there before they scroll into view, except after a jump or a very fast fling.
     if (measured.last && !rewrapped && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const view = scroller.getBoundingClientRect();
@@ -115,7 +115,7 @@ export function useRowWindow(list: RefObject<HTMLElement | null>, scrollerSelect
         }
       }
     }
-    Object.assign(measured, { first, last, above });
+    Object.assign(measured, { first, last });
     place();
   }, [find, measured, rows, total, blocks, size, columns, width, first, last, start, end, linesOf, height, heightOf, place]);
 

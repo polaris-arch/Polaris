@@ -9,6 +9,7 @@ const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HomeNodePickerList } from '/src/mobile/home/HomeNodePickerList';
+import { NodeMenu } from '/src/components/screens/home/NodeMenu';
 import { MobileSpeedTestProgress } from '/src/mobile/MobileSpeedTestProgress';
 import { SheetHeading } from '/src/mobile/SheetHeading';
 import { useMobileSpeedTestStore as store } from '/src/mobile/use-mobile-speed-test';
@@ -38,12 +39,15 @@ const extra=[
  {id:'unknown',name:'Unknown fixture',protocol:'socks',address:'unknown.invalid',port:10},
  ...Array.from({length:14},(_,i)=>({id:'filler-'+i,name:'Filler '+i,protocol:'socks',address:'filler.invalid',port:20+i})),
 ];
+const many=Array.from({length:Number(new URLSearchParams(location.search).get('nodes')??0)},(_,i)=>({id:'many-'+i,name:'Many '+i,protocol:'socks',address:'many.invalid',port:1000+i,subscriptionId:'first'}));
+servers.push(...many);
 const latencies={manual:80,orphan:20,slow:400,fast:3,zero:0,stale:1,fail:-1};
 const test=window.__pickerTest={picked:null,store,sortStore,showExtra:()=>{}};
 function App(){
- const [query,setQuery]=useState('');const [selected,setSelected]=useState('sub-a');const [open,setOpen]=useState(true);const [screen,setScreen]=useState('home');const [rich,setRich]=useState(false);
+ const [query,setQuery]=useState('');const [selected,setSelected]=useState(many.at(-100)?.id??'sub-a');const [open,setOpen]=useState(true);const [screen,setScreen]=useState('home');const [rich,setRich]=useState(false);
  const sortByLatency=sortStore(state=>state.sortByLatency);test.showExtra=()=>setRich(true);
  const rows=[...servers,...(rich?extra:[])].map(server=>({server,isCurrent:server.id===selected,protocolLabel:server.protocol,stagedOnly:false,latencyMs:latencies[server.id],latencyStale:server.id==='stale'}));
+ if(location.search.includes('desktop'))return <div style={{position:'relative',width:450}}><NodeMenu open servers={servers} subscriptions={subscriptions} selectedServerId={selected} latencies={{}} blockDisabledReason={null} onPick={id=>test.picked=id} onPickDirect={()=>{}} onPickBlock={()=>{}} onTestAll={ids=>test.tested=ids.length} onManage={()=>{}}/></div>;
  return <main className="mobile-root m-shell">
   <button onClick={()=>setOpen(value=>!value)}>开关列表</button>
   <button onClick={()=>setSelected(null)}>无当前节点</button>
@@ -276,8 +280,26 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     await page.waitForFunction(()=>document.querySelectorAll('[data-picker-node]').length===0);
     await page.close();
   },30_000);
+  it.each([
+    ['desktop','.node-menu','.nm-item','#nm-search-inp'],
+    ['mobile','.h-picker-scroll','[data-picker-node]','input[aria-label="搜索节点"]'],
+  ])('%s opens a long list on the current node and draws only the rows near it',async(surface,scroller,row,search)=>{
+    const page=await browser.newPage({viewport:{width:surface==='mobile'?390:1180,height:844}});await page.goto(origin+'/__picker-speed?nodes=1000&'+surface);
+    const named=(index:number)=>page.locator(row).filter({hasText:new RegExp('Many '+index+'(?!\\d)')});
+    await expect.poll(()=>named(900).isVisible()).toBe(true);
+    expect(await named(900).evaluate((element,box)=>{const at=element.getBoundingClientRect(),view=element.closest(box)!.getBoundingClientRect();return at.top>=view.top&&at.bottom<=view.bottom;},scroller)).toBe(true);
+    expect(await page.locator(row).count()).toBeLessThan(80);
+    await page.locator(scroller).evaluate(element=>element.scrollTo({top:element.scrollHeight,behavior:'instant'}));
+    await expect.poll(()=>page.locator(row).filter({hasText:'Other fixture'}).count()).toBe(0);
+    await page.locator(search).fill('Many 7');
+    await expect.poll(()=>named(7).count()).toBe(1);
+    await named(7).locator(surface==='mobile'?'button':':scope').click();
+    expect(await page.evaluate(()=>(window as unknown as {__pickerTest:{picked:string}}).__pickerTest.picked)).toBe('many-7');
+    await page.close();
+  });
+
   it('sorts only within each group, preserves folding, and restores natural name order when switched off',async()=>{
-    const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(origin+'/__picker-speed');
+    const page=await browser.newPage({viewport:{width:390,height:2400}});await page.goto(origin+'/__picker-speed');
     await page.locator('.h-pick-group').first().waitFor();
     await page.evaluate(()=>(window as any).__pickerTest.showExtra());
     await page.locator('[data-group-id="manual"]').click();
@@ -380,7 +402,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     expect(geometry.inputWidth).toBeGreaterThan(80);
     expect(geometry.closeVisible).toBe(true);
     await page.locator('.h-picker-scroll').evaluate(node=>{node.scrollTop=node.scrollHeight;});
-    expect(await page.locator('[data-picker-node="sub-a"]').isVisible()).toBe(true);
+    await expect.poll(()=>page.locator('[data-picker-node="sub-a"]').evaluateAll(([row])=>!!row&&row.getBoundingClientRect().bottom<=row.closest('.h-picker-scroll')!.getBoundingClientRect().bottom)).toBe(true);
     await page.screenshot({path:path.join(tmpdir(),'polaris-picker-scroll-320-2x-short.png')});
     await page.close();
   },60_000);

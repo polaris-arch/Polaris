@@ -30,7 +30,7 @@ import { HomeExitText } from './HomeExitText';
  * 识别不到 → 不画（不回退地球：原型的 globe 兜底会让「没识别出来」看起来像「在某个未知国家」）。
  */
 
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ServerConfig, SubscriptionConfig } from '@/contracts/types';
 import { groupServersBySubscription, defaultOpenGroupIds, sortServersByName } from '@/domain/server-grouping';
@@ -42,7 +42,7 @@ import { flagCodeForName } from '../nodes/NdFlag';
 import { FlagImg } from '@/components/FlagImg';
 import { latLevel, latDotClass } from '../shared/format';
 import { cn } from '@/lib/utils';
-import { batchGroups, useScrollBatch } from '@/lib/use-scroll-batch';
+import { useRowWindow } from '@/lib/use-row-window';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 
 /** 原型两枚 checkmark（同路径、不同 class，分属 .mi 与 .nm-item 两套选择器，见 CK/MK_CK L3016/4552）。 */
@@ -175,20 +175,34 @@ function OpenNodeMenu({
   const groupLabel = (g: { isManual: boolean; isMesh?: boolean; name: string }) =>
     g.isManual ? t('nodes.tab.manual') : g.isMesh ? t('nodes.tab.mesh') : g.name;
 
+  const items = useMemo(() => filteredGroups.flatMap((g) => {
+    const isOpen = searching || openGroups.get(g.id) === true;
+    // 委托 domain 的单一比较器（与 Nodes 工具栏同口径：无测速结果恒沉底，不随方向翻转）。
+    const sorted = () => latencySort
+      ? sortServersByLatency(g.servers, (id) => latencies[id])
+      : sortServersByName(g.servers);
+    return [{ g, isOpen }, ...(isOpen ? [{ g, controls: true as const }, ...sorted().map((s) => ({ s }))] : [])];
+  }), [filteredGroups, searching, openGroups, latencySort, latencies]);
   const menuRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const { start, end, style, reveal } = useRowWindow(listRef, '.node-menu', items, 1);
   const revealedSelection = useRef(false);
   useLayoutEffect(() => {
     if (revealedSelection.current) return;
     const menu = menuRef.current;
     const selected = menu?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!menu || !selected) return;
+    if (!menu || !selected) {
+      const index = directOn ? -1 : items.findIndex((item) => 's' in item && item.s.id === selectedServerId);
+      if (index >= 0) reveal(index);
+      return;
+    }
     const row = selected.getBoundingClientRect();
     const bounds = menu.getBoundingClientRect();
     // Center within this menu so its sticky search/footer cannot cover the row.
     // Reveal once per opening (including async hydration), not while browsing.
-    menu.scrollTop += Math.max(0, row.top - bounds.top - menu.clientTop - (menu.clientHeight - row.height) / 2);
+    menu.scrollTop += row.top - bounds.top - menu.clientTop - (menu.clientHeight - row.height) / 2;
     revealedSelection.current = true;
-  }, [groups, selectedServerId]);
+  }, [items, directOn, selectedServerId, start, end, reveal]);
 
   const scheduleReveal = useRevealAfterCommit();
   const toggleGroup = (id: string) => {
@@ -208,24 +222,8 @@ function OpenNodeMenu({
 
 
 
-  const sections = filteredGroups.map((g) => ({
-    g,
-    isOpen: searching || openGroups.get(g.id) === true,
-    // 委托 domain 的单一比较器（与 Nodes 工具栏同口径：无测速结果恒沉底，不随方向翻转）。
-    items: latencySort
-      ? sortServersByLatency(g.servers, (id) => latencies[id])
-      : sortServersByName(g.servers),
-  }));
-  const listed = sections.flatMap(({ isOpen, items }) => (isOpen ? items : []));
-  const { count, onScroll } = useScrollBatch(listed.length, `${q}\u0000${latencySort}`);
-  // 打开时要滚到当前节点，所以它那一行总要画出来。
-  const shownRows = batchGroups(
-    sections.map(({ isOpen, items }) => (isOpen ? items.length : 0)),
-    Math.max(count, listed.findIndex((s) => s.id === selectedServerId) + 1),
-  );
-
   return (
-    <div ref={menuRef} className="node-menu" id="node-menu" role="listbox" aria-label={t('home.nodesMenu')} onScroll={onScroll}>
+    <div ref={menuRef} className="node-menu" id="node-menu" role="listbox" aria-label={t('home.nodesMenu')}>
       <div className="nm-search" hidden={totalCount < 8}>
         <input
           className="input"
@@ -284,71 +282,70 @@ function OpenNodeMenu({
       <div className="mm-sep" />
       {autoSelectControls ?? <SavedAutoSelectControls t={t} />}
 
-      {sections.map(({ g, isOpen, items }, index) => {
-        const rowCount = shownRows[index];
-        if (rowCount === null) return null;
-        return (
-          <Fragment key={g.id}>
-            <button
-              type="button"
-              className="ns-grp"
-              aria-expanded={isOpen}
-              onClick={(e) => {
-                const header = e.currentTarget;
-                toggleGroup(g.id);
-                scheduleReveal(isOpen ? null : () => revealSiblingGroup(header));
-              }}
-            >
-              <svg
-                className={cn('ns-chev', isOpen && 'open')}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
+      {/* 折叠的分组整棵子树不挂载；展开的几组摊平成一个列表，只画菜单可见处附近的行。
+          检索真值不受影响：搜索态全组展开，「全部测速」读的是 `filteredGroups` 而不是 DOM（见 `.nm-foot`）。 */}
+      <div ref={listRef} style={style}>
+        {items.slice(start, end).map((item) => {
+          if ('controls' in item) {
+            return <div key={`${item.g.id}:auto`}><SavedAutoSelectControls t={t} target={autoSelectTarget(item.g)} /></div>;
+          }
+          if ('g' in item) {
+            const { g, isOpen } = item;
+            return (
+              <button
+                key={`${g.id}:group`}
+                type="button"
+                className="ns-grp"
+                aria-expanded={isOpen}
+                onClick={(e) => {
+                  const header = e.currentTarget;
+                  toggleGroup(g.id);
+                  scheduleReveal(isOpen ? null : () => revealSiblingGroup(header));
+                }}
               >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-              <span>{groupLabel(g)}</span>
-              <span className="ns-c">{items.length}</span>
-            </button>
-            {/* 折叠的分组**整棵子树不挂载**。此前是无条件 map + 每行 `hidden`：`hidden` 由
-                `.nm-item[hidden]{display:none}` 生效 ⇒ 确实无 layout/paint，但 DOM 节点与 React fiber
-                照建不误（实测约 0.3–0.5 MB/100 节点的峰值），而默认展开的只有含当前出口的那一组，
-                其余全是用户看不见也点不到的节点行。
-                检索真值不受影响：`isOpen` 上面那条 `searching ||` 强制搜索态全组展开，
-                「全部测速」读的是 `filteredGroups` 数据而不是 DOM（见 `.nm-foot`）。 */}
-            {isOpen && <SavedAutoSelectControls t={t} target={autoSelectTarget(g)} />}
-            {isOpen && items.slice(0, rowCount).map((s) => {
-              const lat = latencies[s.id];
-              const on = !directOn && s.id === selectedServerId;
-              const dead = lat === null;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={cn('nm-item', on && 'on', dead && 'dead')}
-                  role="option"
-                  aria-selected={on}
-                  onClick={() => onPick(s.id)}
+                <svg
+                  className={cn('ns-chev', isOpen && 'open')}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
                 >
-                  <span className={cn('nm-latdot', latDotClass(lat))} />
-                  {/* 名称派生（语义 =「这个节点自称在哪」，见文件头注）。渲染器与状态栏/出口框共用
-                      `FlagImg`——需要分开的是**数据源**，不是渲染体。默认 `.flag` 盒（18×12）即行内尺寸。 */}
-                  <FlagImg code={flagCodeForName(s.name)} />
-                  <HomeExitText className="nm-name" text={s.name} observeSize={false} />
-                  <span className="nm-badge">
-                    {s.protocol === 'masque-client' ? 'MASQUE' : s.protocol.toUpperCase()}
-                  </span>
-                  <span className={cn('nm-lat', latLevel(lat))}>
-                    <MeasurementLabel serverId={s.id} displayedServer={s} homeExitOption homeExitOptionTesting={testingTargets?.has(s.id)} />
-                  </span>
-                  {on && <NmCheck />}
-                </button>
-              );
-            })}
-          </Fragment>
-        );
-      })}
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+                <span>{groupLabel(g)}</span>
+                <span className="ns-c">{g.servers.length}</span>
+              </button>
+            );
+          }
+          const { s } = item;
+          const lat = latencies[s.id];
+          const on = !directOn && s.id === selectedServerId;
+          const dead = lat === null;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              className={cn('nm-item', on && 'on', dead && 'dead')}
+              role="option"
+              aria-selected={on}
+              onClick={() => onPick(s.id)}
+            >
+              <span className={cn('nm-latdot', latDotClass(lat))} />
+              {/* 名称派生（语义 =「这个节点自称在哪」，见文件头注）。渲染器与状态栏/出口框共用
+                  `FlagImg`——需要分开的是**数据源**，不是渲染体。默认 `.flag` 盒（18×12）即行内尺寸。 */}
+              <FlagImg code={flagCodeForName(s.name)} />
+              <HomeExitText className="nm-name" text={s.name} observeSize={false} />
+              <span className="nm-badge">
+                {s.protocol === 'masque-client' ? 'MASQUE' : s.protocol.toUpperCase()}
+              </span>
+              <span className={cn('nm-lat', latLevel(lat))}>
+                <MeasurementLabel serverId={s.id} displayedServer={s} homeExitOption homeExitOptionTesting={testingTargets?.has(s.id)} />
+              </span>
+              {on && <NmCheck />}
+            </button>
+          );
+        })}
+      </div>
 
       {listCount === 0 && <div className="nm-empty">{t('nodes.emptyFiltered')}</div>}
 
