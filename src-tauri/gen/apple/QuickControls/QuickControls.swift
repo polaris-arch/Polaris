@@ -64,8 +64,7 @@ private struct QuickControl: ControlWidget {
     }
 }
 
-/// Light and dark values of `ui/src/styles/tokens.css`. Widgets are drawn outside
-/// the web view and cannot read them; `mobile-token-parity.test.ts` compares both.
+/// Light and dark values of `ui/src/styles/tokens.css`, which widgets cannot read.
 private enum Token {
     case surface, fg, fgDim, fgFaint, flow, flowWeak, aurora, warn, err, errWeak
 

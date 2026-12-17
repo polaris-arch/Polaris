@@ -352,10 +352,14 @@ struct VpnQuickStart: Codable {
 
     /// A lost write must not leave an older configuration to be repeated.
     func write(in directory: URL) {
-        let url = directory.appendingPathComponent(Self.leafName)
+        var url = directory.appendingPathComponent(Self.leafName)
         do {
             try JSONEncoder().encode(self).write(to: url,
                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            // Node credentials that only this device can use stay out of system backups.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try url.setResourceValues(values)
         } catch { try? FileManager.default.removeItem(at: url) }
     }
 }
