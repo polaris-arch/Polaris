@@ -11,11 +11,15 @@ import androidx.appcompat.app.AppCompatActivity
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 
 @TauriPlugin
-class AppPlugin(private val activity: Activity): Plugin(activity) {
+class AppPlugin(private val firstActivity: Activity): Plugin(firstActivity) {
+  // The plugin outlives its first activity when the app keeps running without one.
+  private val activity: Activity get() = PluginManager.activity ?: firstActivity
+  private var backOwner: Activity = firstActivity
   private val BACK_BUTTON_EVENT = "back-button"
 
   private var webView: WebView? = null
@@ -42,7 +46,14 @@ class AppPlugin(private val activity: Activity): Plugin(activity) {
   }
 
   init {
-    (activity as AppCompatActivity).onBackPressedDispatcher.addCallback(activity, callback)
+    (firstActivity as AppCompatActivity).onBackPressedDispatcher.addCallback(firstActivity, callback)
+  }
+
+  override fun onResume(activity: AppCompatActivity) {
+    if (backOwner === activity) return
+    backOwner = activity
+    callback.remove()
+    activity.onBackPressedDispatcher.addCallback(activity, callback)
   }
 
   override fun load(webView: WebView) {
@@ -51,6 +62,7 @@ class AppPlugin(private val activity: Activity): Plugin(activity) {
   }
 
   override fun onWebViewHistoryChanged(webView: WebView) {
+    this.webView = webView
     updateCallback()
   }
 
