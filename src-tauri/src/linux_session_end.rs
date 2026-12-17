@@ -1,5 +1,5 @@
 //! 注销和关机时，SIGTERM 之后几百毫秒内显示服务就会断开并带走本进程，系统代理来不及还原。
-//! 注销在 GNOME 会话管理器登记，关机和重启持 logind 延迟锁，让系统等退出完成。
+//! 注销在 GNOME 或 Xfce 会话管理器登记，关机和重启持 logind 延迟锁，让系统等退出完成。
 
 use futures::StreamExt;
 use zbus::{OwnedFd, OwnedObjectPath};
@@ -10,7 +10,7 @@ pub(crate) fn install(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let (logout, shutdown) = tokio::join!(quit_on_logout(&app), quit_on_shutdown(&app));
-        // 非 GNOME 桌面没有会话管理器，没有 systemd 的系统没有 logind。
+        // 其他桌面可能没有兼容的会话接口，没有 systemd 的系统没有 logind。
         for error in [logout, shutdown].into_iter().filter_map(Result::err) {
             log::info!("会话结束监听不可用: {error}");
         }
@@ -18,32 +18,67 @@ pub(crate) fn install(app: &tauri::AppHandle) {
 }
 
 async fn quit_on_logout(app: &tauri::AppHandle) -> zbus::Result<()> {
-    const SERVICE: &str = "org.gnome.SessionManager";
+    // 两种桌面都用 RegisterClient 登记，并区分询问和真正结束会话。
+    let xfce = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|value| {
+        value
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("xfce"))
+    });
+    let (service, manager_path, manager_iface, client_iface) = if xfce {
+        (
+            "org.xfce.SessionManager",
+            "/org/xfce/SessionManager",
+            "org.xfce.Session.Manager",
+            "org.xfce.Session.Client",
+        )
+    } else {
+        (
+            "org.gnome.SessionManager",
+            "/org/gnome/SessionManager",
+            "org.gnome.SessionManager",
+            "org.gnome.SessionManager.ClientPrivate",
+        )
+    };
     let bus = zbus::Connection::session().await?;
-    let manager = zbus::Proxy::new(&bus, SERVICE, "/org/gnome/SessionManager", SERVICE).await?;
-    let path: OwnedObjectPath = manager
-        .call("RegisterClient", &("com.polaris.app", ""))
-        .await?;
-    let client = zbus::Proxy::new(
-        &bus,
-        SERVICE,
-        path,
-        "org.gnome.SessionManager.ClientPrivate",
-    )
-    .await?;
-    let mut signals = client.receive_all_signals().await?;
-    while let Some(signal) = signals.next().await {
-        match signal.header().member().map(|member| member.as_str()) {
-            Some("QueryEndSession") => {}
-            Some("EndSession") => quit(app).await,
-            _ => continue,
-        }
-        // 还原失败也照常回应，不挡住注销。
-        client
-            .call::<_, _, ()>("EndSessionResponse", &(true, ""))
+    let manager = zbus::Proxy::new(&bus, service, manager_path, manager_iface).await?;
+    'register: loop {
+        let path: OwnedObjectPath = manager
+            .call("RegisterClient", &("com.polaris.app", ""))
             .await?;
+        let client = zbus::Proxy::new(&bus, service, path, client_iface).await?;
+        let mut signals = client.receive_all_signals().await?;
+        while let Some(signal) = signals.next().await {
+            let header = signal.header();
+            let member = header.member().map(|member| member.as_str());
+            match member {
+                Some("QueryEndSession") => {}
+                Some("EndSession") => quit(app).await,
+                // Xfce 单独退出程序只发 Stop。普通注销已在 EndSession 清理过。
+                Some("Stop") if xfce && !exit_is_committed(app) => {
+                    quit(app).await;
+                    continue;
+                }
+                _ => continue,
+            }
+            let response = client
+                .call::<_, _, ()>("EndSessionResponse", &(true, ""))
+                .await;
+            // 其他应用取消注销后，Xfce 会拒绝迟到的答复，却仍在等这个客户结束保存。
+            // 撤掉本次登记以结束等待，再登记接收下一次注销。
+            if xfce
+                && member == Some("QueryEndSession")
+                && matches!(&response, Err(zbus::Error::MethodError(name, ..))
+                    if name.as_str() == "org.xfce.SessionManager.Error.Failed")
+            {
+                manager
+                    .call::<_, _, ()>("UnregisterClient", &(client.path(),))
+                    .await?;
+                continue 'register;
+            }
+            response?;
+        }
+        return Ok(());
     }
-    Ok(())
 }
 
 async fn quit_on_shutdown(app: &tauri::AppHandle) -> zbus::Result<()> {
