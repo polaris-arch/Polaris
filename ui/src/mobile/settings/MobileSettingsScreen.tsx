@@ -68,6 +68,7 @@
  */
 
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { flushSync } from 'react-dom';
 import { useDismissableLayer } from '../back-stack';
 import { useTranslation } from 'react-i18next';
 import type { UserConfig } from '@/contracts/types';
@@ -325,8 +326,19 @@ function useSettingsStack(twoPane: boolean): {
 } {
   const raw = usePushedPage('settings');
   const setPage = useCallback((next: MobileSettingsPageId | null) => {
-    setPushedPage('settings', next);
-  }, []);
+    const show = (): void => setPushedPage('settings', next);
+    const root = globalThis.document?.documentElement;
+    if (twoPane || root?.dataset.mobileOs !== 'ios' || !('startViewTransition' in document) ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      show();
+      return;
+    }
+    // Turn the page like a navigation controller's push and pop.
+    root.dataset.pageTurn = next === null ? 'pop' : 'push';
+    const turn = document.startViewTransition(() => flushSync(show));
+    turn.ready.catch(() => {}); // Skipped, e.g. by another turn. The page still changes.
+    void turn.finished.finally(() => { delete root.dataset.pageTurn; });
+  }, [twoPane]);
   const selected = raw !== null && isSettingsPageId(raw) ? raw : null;
   const page = selected ?? (twoPane ? 'general' : null);
   useEffect(() => {

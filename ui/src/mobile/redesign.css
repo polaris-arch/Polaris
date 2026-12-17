@@ -1399,6 +1399,23 @@
 }
 @keyframes m-scroll-edge { from { opacity:0; } }
 
+/* A Settings page slides over the list, which trails at a third of the distance, and back. */
+@supports selector(::view-transition-image-pair(root)) and selector(::view-transition-old(root)) and selector(::view-transition-new(root)) {
+  :root[data-page-turn] { --page-turn:1; }
+  :root[data-page-turn][dir='rtl'] { --page-turn:-1; }
+  :root[data-page-turn]::view-transition-image-pair(root) { isolation:auto; }
+  :root[data-page-turn]::view-transition-old(root),
+  :root[data-page-turn]::view-transition-new(root) {
+    mix-blend-mode:normal; animation:m-page-beneath 450ms cubic-bezier(.32, .72, 0, 1) both;
+  }
+  :root[data-page-turn='push']::view-transition-new(root),
+  :root[data-page-turn='pop']::view-transition-old(root) { z-index:1; animation-name:m-page-over; }
+  :root[data-page-turn='push']::view-transition-new(root),
+  :root[data-page-turn='pop']::view-transition-new(root) { animation-direction:reverse; animation-timing-function:cubic-bezier(1, 0, .68, .28); }
+}
+@keyframes m-page-over { to { transform:translateX(calc(100% * var(--page-turn))); } }
+@keyframes m-page-beneath { to { transform:translateX(calc(-30% * var(--page-turn))); filter:brightness(.94); } }
+
 /* The root header no longer keeps a blank slot when tools live in the dock. */
 .mr-top > .mr-head { min-height:0; }
 

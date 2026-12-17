@@ -1537,6 +1537,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       };
       await expectBackInRail(382, 486);
       expect(await settings.boundingBox()).toEqual(settingsSlot);
+      await page.waitForFunction(() => document.documentElement.dataset.pageTurn === undefined);
       expect(await back.evaluate(el => {
         const b = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
