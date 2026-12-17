@@ -147,7 +147,7 @@ const KNOWN_DRAIN_FORMS: &[&str] = &[
     "pipe_to_log_with_secrets(",
     "pipe_to_log_with_secrets_owned(",
     "drain(",
-    "lines()",
+    "lines.next_line()",
     // Linux exit inventory: bounded stdout read before waiting; stderr is null.
     "read_to_end(",
     // 直接读到 EOF。**这一条今天没有任何生产站点在用**，它在集合里是因为它是 `resolvectl` 那条腿在
@@ -226,7 +226,7 @@ const SPAWNER_CONSTRUCTION_FORM: &str = "TokioSpawner::";
 enum SiteKind {
     /// 自己开管道、自己排空。
     Sink,
-    /// 开了管道就把 child 交出去，排空由注册表 2 里的消费者负责。
+    /// 开管道后交给已登记的消费者排空。
     Producer,
 }
 
@@ -237,7 +237,7 @@ struct PipedSite {
     /// 唯一块锚。取的是**块**（`fn` 或 `impl`）的签名，块体按花括号配平切出，不猜行数。
     anchor: &'static str,
     kind: SiteKind,
-    /// `Sink` 必填：块体内**全部**必须出现的排空形态，每一个都必须取自 [`KNOWN_DRAIN_FORMS`]。
+    /// 排空站点必填：每条排空路径必须出现的全部形态，均取自 [`KNOWN_DRAIN_FORMS`]。
     ///
     /// 是合取不是析取——登记的是这条腿**实际用的**排空形态清单，不是「随便命中一个就算数」。
     /// 有退化腿的站点（预开日志文件失败 → 退成纯排空）两条都要在，因为退化腿同样是生产路径。
@@ -341,11 +341,22 @@ const PIPED_SITES: &[PipedSite] = &[
     },
     PipedSite {
         file: "src-tauri/src/runtime/proxy/network_monitor.rs",
-        anchor: "async fn route_network_watcher_once(",
-        kind: SiteKind::Sink,
-        // 长命腿：`route -n monitor` / `ip monitor` 的 stdout 由 `select!` 逐行读到进程结束。
-        drain_forms: &["lines()"],
+        anchor: ROUTE_MONITOR_FACTORY,
+        kind: SiteKind::Producer,
+        drain_forms: &["lines.next_line()"],
     },
+];
+
+const ROUTE_MONITOR_FACTORY: &str = "fn spawn_route_monitor(";
+const ROUTE_MONITOR_CONSUMERS: &[(&str, &str)] = &[
+    (
+        "src-tauri/src/runtime/proxy/network_monitor.rs",
+        "async fn route_network_watcher_once(",
+    ),
+    (
+        "src-tauri/src/runtime/proxy/dns_takeover.rs",
+        "async fn watch_deferred_dns(",
+    ),
 ];
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -844,6 +855,12 @@ fn covered_ranges(index: &BTreeMap<&str, &Scanned>, rel: &str) -> Vec<(usize, us
     let mut out = Vec::new();
     for site in PIPED_SITES.iter().filter(|s| s.file == rel) {
         out.push(block_range(file_of(index, rel), site.anchor));
+    }
+    for &(file, anchor) in ROUTE_MONITOR_CONSUMERS
+        .iter()
+        .filter(|(file, _)| *file == rel)
+    {
+        out.push(block_range(file_of(index, file), anchor));
     }
     for consumer in PRODUCER_CONSUMERS.iter().filter(|c| c.file == rel) {
         out.push(block_range(file_of(index, rel), consumer.anchor));
@@ -1368,9 +1385,24 @@ fn every_piped_site_is_registered_and_drains_before_it_waits() {
                     platform_factory_stdio_custody_is_complete(&index),
                     "Mac pipe planning must retain the actual factory and both owned consumers"
                 );
+            } else if site.anchor == ROUTE_MONITOR_FACTORY {
+                for &(file, anchor) in ROUTE_MONITOR_CONSUMERS {
+                    let reader = block_of(file_of(&index, file), anchor);
+                    let compact: String = reader.split_whitespace().collect();
+                    assert!(
+                        reader.matches("spawn_route_monitor()").count() == 1
+                            && compact.contains("child.stdout.take()")
+                            && compact.contains("BufReader::new(stdout).lines()"),
+                        "{file}：`{anchor}` 必须从登记的工厂取得实际 stdout 并交给逐行读取器"
+                    );
+                    if let Err(reason) =
+                        judge_sink_block(&format!("{body}\n{reader}"), site.drain_forms)
+                    {
+                        panic!("{file}：`{anchor}` {reason}");
+                    }
+                }
             }
-            // 生产者自己不读，排空责任在注册表 2。本门对它**不再做进一步检查**：它的管道有没有被
-            // 交到一个登记在册的消费者手里，由 G2 的文件集合对差与构造点覆盖两条腿负责。
+            // TokioSpawner 的消费者由 G2 核对。
             continue;
         }
 
