@@ -58,20 +58,10 @@ export interface ScrollMetrics {
 /**
  * 「该不该再追加一批」的**唯一判据**：距底不足 [`SCROLL_BATCH_AHEAD_PX`] 就追加。
  *
- * 注意这条同时兼两个身份：滚动时是「快到底了，预取下一批」；每次提交后由消费方主动调用时是
- * 「内容还没撑出滚动条（距底 ≤ 余量），再来一批」——后者正是「初批必须覆盖视口」那条保证的实现。
- *
  * # `clientHeight <= 0` 必须先短路（**量不到就不判**）
  *
  * 全零输入（`scrollHeight = scrollTop = clientHeight = 0`）下 `0 <= 240` 恒真 ⇒「不该推进」这条
- * 分支永不成立 ⇒ [`advanceBatch`] 的 bail-out 只剩 `c >= total`。而节点屏的补批循环跑在 layout 档、
- * 同步、无上限：`total = 3000` 要 50 轮，正好撞上 React 的 `NESTED_UPDATE_LIMIT = 50` ⇒
- * `Maximum update depth exceeded`（白屏 / 落进错误边界），而不是「就地 bail-out」。
- *
- * 容器量到 0 的真实入口是 `ResizeObserver`：被观测元素停止渲染时会投递一次 0×0
- * （窗口最小化 / 被完全遮挡时 WebView2 与 WKWebView 保不保留 layout 值，靠 code review 判不准）。
- * 这里**不**走 fail-open：为一个最小化的窗口渲染三千张卡是把一个不可见的问题换成一个可见的卡顿。
- * 量不到就不判，盒子恢复成真实尺寸时 RO 会再投递一次，这条路径自愈。
+ * 分支永不成立，看不见的容器每收到一次事件都会多画一批。
  */
 export function shouldAdvance(m: ScrollMetrics): boolean {
   if (m.clientHeight <= 0) return false;
@@ -82,9 +72,6 @@ export function shouldAdvance(m: ScrollMetrics): boolean {
  * 分批计数的状态机：不该推进、或已取完，都返回**原值**（React 就地 bail-out ⇒ 补批循环收敛）。
  * 越过 `total` 不裁剪：消费方一律 `slice(0, count)`，裁不裁结果一样，而不裁能让「已取完」这件事
  * 只由 `c >= total` 一条判据表达。
- *
- * 「不自激」有**两条**前提，缺一条循环就只靠 `c >= total` 兜底、轮数 = `total / PAGE`：
- * ① 容器有真实高度（否则 [`shouldAdvance`] 恒真，见其头注的全零输入）；② `total` 有限。
  */
 export function advanceBatch(count: number, total: number, m: ScrollMetrics): number {
   if (!shouldAdvance(m)) return count;
@@ -98,22 +85,23 @@ export interface ScrollBatch {
    * 挂到滚动容器的 `onScroll`。
    *
    * 形参写成**结构型**（只要一个 `currentTarget`）而不是 `React.UIEvent`：本函数从头到尾只读
-   * `e.currentTarget`，而第三个消费方（节点网格）的滚动容器是 `AppShell` 的 `.main-scroll`
-   * ——**祖先**元素，不在本组件的 JSX 里，只能走原生 `addEventListener` / 直接调用。若签名钉死
-   * React 合成事件，那边就得造一个 `as unknown as UIEvent` 的假事件来喂它，纯属为类型而说谎。
-   * 逆变使这个更宽的形参依然能直接写成 `onScroll={onScroll}`（前两个消费方一字未改）。
+   * `e.currentTarget`，而首页选节点的列表滚的是**祖先**元素，只能走原生 `addEventListener`。
    */
   onScroll: (e: { currentTarget: ScrollMetrics }) => void;
-  /**
-   * 一次取到底（`count = total`）。**只给失效路径兜底**，不是给「我不想分批」用的。
-   *
-   * 消费方拿不到自己的滚动容器时（第三个消费方要 `closest()` 找祖先，可能落空）就再也收不到任何
-   * 事件。那时唯一安全的方向是「不分批」而不是「只剩首批」：多渲染的代价是一次卡顿，画不出来的
-   * 代价是用户永远点不到剩下的节点，且**没有滚动条就没有「还有更多」的暗示**，他不会知道少了。
-   */
-  renderAll: () => void;
-  /** Reveal one explicit target without disabling batching for the remaining tail. */
-  revealThrough: (index: number) => void;
+}
+
+/**
+ * 展开的几组共用一个计数时，每组该画几行。收起的组传 0；还没轮到的组返回 `null`，连组头也不画，
+ * 否则追加会插在已经看得见的组头上面。
+ */
+export function batchGroups(sizes: readonly number[], count: number): (number | null)[] {
+  let left = count;
+  return sizes.map((size) => {
+    if (left <= 0) return null;
+    const shown = Math.min(size, left);
+    left -= size;
+    return shown;
+  });
 }
 
 /**
@@ -122,7 +110,7 @@ export interface ScrollBatch {
  * 复位改到渲染期之后，判等走 `Object.is`：传对象/数组字面量 ⇒ 每次渲染都是新引用 ⇒ 每次渲染都
  * 复位并 `setState` ⇒ 渲染期自激，React 直接抛 `Maximum update depth exceeded`（白屏，不是退化）。
  * `unknown` 不但拦不住，还等于在邀请人传 `{ tab, search }`。三个消费方今天全是字符串。
- * 想用多个维度就拼成字符串（`NodesScreen` 用 NUL 作分隔符，免得 `a|b` 与 `a` + `|b` 撞）。
+ * 想用多个维度就拼成字符串（用 NUL 作分隔符，免得 `a|b` 与 `a` + `|b` 撞）。
  */
 export type ScrollBatchResetKey = string | number | boolean | null | undefined;
 
@@ -143,10 +131,5 @@ export function useScrollBatch(total: number, resetKey: ScrollBatchResetKey): Sc
   return {
     count,
     onScroll: (e) => setCount((c) => advanceBatch(c, total, e.currentTarget)),
-    renderAll: () => setCount((c) => (c >= total ? c : total)),
-    revealThrough: (index) => {
-      if (!Number.isSafeInteger(index) || index < 0 || index >= total) return;
-      setCount((c) => Math.max(c, Math.min(total, index + 1)));
-    },
   };
 }

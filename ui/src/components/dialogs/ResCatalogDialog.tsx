@@ -36,6 +36,7 @@ import {
   catalogEmptyKind,
 } from '@/domain/rule-resource-catalog';
 import { cn } from '@/lib/utils';
+import { useScrollBatch } from '@/lib/use-scroll-batch';
 import { Modal } from './Modal';
 import { useDialogStore } from './dialog-store';
 
@@ -150,6 +151,7 @@ export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
     const q = search.trim().toLowerCase();
     return q ? items.filter((it) => it.name.toLowerCase().includes(q)) : items;
   }, [items, search]);
+  const { count, onScroll } = useScrollBatch(filtered.length, `${tab}\u0000${search}`);
 
   // 当前 tab 该为哪条失败负责：外置 tab 上刷新失败优先于初始加载失败（后者更旧）。
   const tabErr = tab === 'external' ? extErr ?? loadErr : loadErr;
@@ -314,7 +316,7 @@ export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
         </div>
       )}
 
-      <div className="cat-list">
+      <div className="cat-list" onScroll={onScroll}>
         {/* 加载失败态：**持久**留在列表位（形态复用 AppAddDialog 图标库那处「失败 + 原因 + 重试」，
             不另起样式）。此前这条走 toast —— 但 toast 是给「提交触发」用的（用户点了按钮，注意力
             在，2.2s 够用），而清单是开弹窗即拉的，闪一下就没了，用户对着空列表毫无解释。 */}
@@ -336,7 +338,7 @@ export function ResCatalogDialog({ instanceId }: { instanceId: string }) {
         ) : emptyKind === 'noMatch' ? (
           <div className="cat-empty">{t('resCatalog.noMatch')}</div>
         ) : (
-          filtered.map((it) => {
+          filtered.slice(0, count).map((it) => {
             const status = catalogItemStatus(it, localIds);
             // 已具备（随包/已下载）= 不可再操作，且**恒显勾选**：用户诉求「已内置/已下载的默认就该是
             // 勾上的」，勾选在这一行的语义是「你已经有了」，不是「已加入下载队列」。

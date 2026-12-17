@@ -284,6 +284,12 @@
   line-height: 1.5;
 }
 
+/* A long list scrolls by itself, so the fields after it stay within reach. */
+.m-form-options {
+  max-block-size: 14rem;
+  overflow-y: auto;
+}
+
 /* The source selectors, search controls and results share one candidate surface. */
 .m-rule-candidate-frame {
   container: mobile-rule-candidates / inline-size;

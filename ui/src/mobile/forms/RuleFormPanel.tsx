@@ -89,6 +89,7 @@ import {
 } from '@/components/dialogs/rule-effect-state';
 import { submitRule } from '@/components/dialogs/rule-submit';
 import { toast } from '@/lib/error-handler';
+import { useScrollBatch } from '@/lib/use-scroll-batch';
 import { chosenRulePlacement, isRulePlacementChoice, rulePlacementAnchorOptions, rulePlacementOptions, type RulePlacementChoice } from '@/components/dialogs/rule-placement-options';
 import { NEW_PROFILE_CHOICE, networkProfileOptions } from '@/components/dialogs/network-profile-options';
 import { BUILTIN_NETENV_DHCP_ID } from '@/domain/network-profile';
@@ -991,6 +992,7 @@ function CondEditor({
   const shownOpts = poolShown
     ? [...(group === 'all' && offPool ? matchRuleValueOptions(offPool, query) : []), ...poolShown]
     : null;
+  const { count, onScroll } = useScrollBatch(shownOpts?.length ?? 0, [cond.t, query, group, onlySel].join('\u0000'));
   const emptyText = pools.poolEmptyText(poolLoading, poolFailed, shownOpts?.length ?? 0);
   const rsMissing = isResRef ? pools.ruleSetMissing(cond) : [];
   const rsPick = isResRef ? ruleSetPickState(pools.resItems, matched?.length ?? 0) : 'ok';
@@ -1040,11 +1042,11 @@ function CondEditor({
                 <span className="mr-cnt">{t('rules.candidateSelected', { n: selected.size })}</span>
               </button>
             </div>
-            <div className="mr-sel-list m-rule-candidate-list" role="listbox" aria-label={typeLabel} aria-multiselectable>
+            <div className="mr-sel-list m-rule-candidate-list" onScroll={onScroll} role="listbox" aria-label={typeLabel} aria-multiselectable>
               {shownOpts.length === 0 ? (
                 <p className="m-form-hint">{emptyText}</p>
               ) : (
-                shownOpts.map((option) => (
+                shownOpts.slice(0, count).map((option) => (
                   <button
                     key={option.value}
                     type="button"

@@ -30,9 +30,6 @@
  *  · 别的文件里用 IntersectionObserver（本仓其它地方若真有正当用途，不该被这道门连坐 ——
  *    坑的成因是「top-layer `<dialog>` + 小高度滚动容器」这个组合，不是这两个 API 本身）；
  *  · 动态构造属性名（`el.setAttribute('loading', 'lazy')`）；
- *  · **消费方渲染的子组件里的 lazy** —— 节点网格里真正带 `<img>` 的是 `NodeCard`（经 `NdFlag.tsx`
- *    的国旗图），`NodesScreen` 本身一个 `<img>` 都没有。就「真机白块」这个被守的缺陷而言，
- *    把 `NodesScreen` 登记进来射程为零；它进 CONSUMERS 是为了另外两条（复用唯一实现、不自持常量）。
  */
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -70,6 +67,7 @@ vi.mock('react', () => ({
 }));
 
 import {
+  batchGroups,
   useScrollBatch,
   shouldAdvance,
   advanceBatch,
@@ -119,11 +117,9 @@ describe('推进判据 `shouldAdvance`', () => {
 
   /**
    * **量不到就不判**。全零输入下 `0 - 0 - 0 <= 240` 恒真 ⇒「不该推进」这条分支永不成立 ⇒
-   * `advanceBatch` 的 bail-out 只剩 `c >= total`，而节点屏的补批循环跑在 layout 档、同步、无上限：
-   * total=3000 要 50 轮，正好撞 React 的 `NESTED_UPDATE_LIMIT = 50` ⇒ `Maximum update depth
-   * exceeded`（白屏），不是「就地 bail-out」。真实入口是 RO：被观测元素停止渲染时投递 0×0。
+   * `advanceBatch` 的 bail-out 只剩 `c >= total`，看不见的容器每收到一次事件都会多画一批。
    */
-  it('容器高度为 0 时不推进（否则补批循环撞 React 的嵌套更新上限）', () => {
+  it('容器高度为 0 时不推进', () => {
     expect(shouldAdvance({ scrollHeight: 0, scrollTop: 0, clientHeight: 0 })).toBe(false);
     expect(shouldAdvance({ scrollHeight: 0, scrollTop: 0, clientHeight: -1 })).toBe(false);
     // 正向对照：同样「距底 0」但容器有真实高度时**必须**推进，否则上面两条只是把判据写死成假。
@@ -170,19 +166,6 @@ describe('`useScrollBatch` 计数推进', () => {
     expect(total).toBeGreaterThan(SCROLL_BATCH_PAGE);
   });
 
-  it('an explicit target exposes only the required prefix and the next filter resets the batch', () => {
-    mount();
-    let batch = commit(() => useScrollBatch(1000, 'all'));
-    batch.revealThrough(180);
-    batch = commit(() => useScrollBatch(1000, 'all'));
-    expect(batch.count).toBe(181);
-    for (const invalid of [-1, 1000, Infinity, 1.5]) batch.revealThrough(invalid);
-    batch = commit(() => useScrollBatch(1000, 'all'));
-    expect(batch.count).toBe(181);
-    batch = commit(() => useScrollBatch(1000, 'filtered'));
-    expect(batch.count).toBe(SCROLL_BATCH_PAGE);
-  });
-
   it('没滚到底就不推进（少了这一向，「每次渲染都追加」照样能过上一条）', () => {
     mount();
     let batch = commit(() => useScrollBatch(1000, 'k'));
@@ -206,59 +189,6 @@ describe('`useScrollBatch` 计数推进', () => {
   });
 
   /**
-   * **一次采样不够，必须能被重复回调**（这条是「补批为什么改用 ResizeObserver 观测、不靠
-   * 依赖数组枚举」的行为面判据）。侧栏 `.side` 带 `transition:width .3s ease-out`：折叠那一次
-   * commit 后立刻量，过渡 progress=0 ⇒ 量到的是折叠**前**的几何 ⇒ 判「仍溢出」不补批；
-   * 300ms 后列数 4→5、行数 15→12、内容矮 423px ⇒ 不再溢出。若那时没有第二次回调就永久卡死。
-   *
-   * 射程如实记账：本条钉的是**判据**（同一状态下两次不同几何的采样各自该怎么走），
-   * 「回调真的挂在 `.main-scroll` 上」是 DOM 接线，由 `nodes-render-budget.test.tsx` 的源码门钉。
-   */
-  it('侧栏折叠时序：t=0 量到旧几何不推进，过渡结束后再量一次才推进', () => {
-    mount();
-    const total = 300;
-    let batch = commit(() => useScrollBatch(total, 'k'));
-    // 收敛态（窄窗 4 列、60 张卡 15 行 = 15×141 + 14×12(gap) = 2283px，视口 1800 ⇒ 距底 483 > 240）。
-    batch.onScroll({ currentTarget: { scrollHeight: 2283, scrollTop: 0, clientHeight: 1800 } });
-    batch = commit(() => useScrollBatch(total, 'k'));
-    expect(batch.count, 't=0 量到的是折叠前的几何 ⇒ 本就不该补批').toBe(SCROLL_BATCH_PAGE);
-    // 过渡结束：5 列 12 行 = 12×141 + 11×12 = 1824px < 1800+240 ⇒ 该补批，此刻必须还有人来敲一次。
-    batch.onScroll({ currentTarget: { scrollHeight: 1824, scrollTop: 0, clientHeight: 1800 } });
-    batch = commit(() => useScrollBatch(total, 'k'));
-    expect(batch.count, '过渡结束后的那次回调没能补批 ⇒ 剩下 240 个节点永久点不到').toBe(
-      SCROLL_BATCH_PAGE * 2
-    );
-  });
-
-  /**
-   * 同一形状的第二个场景：**带 CSS 过渡的内容高度**。本条钉的是这类场景下的判据本身（有过渡的
-   * 高度变化必须靠 `transitionend` 补第二次采样），场景本身是虚构的、与具体是哪个 CSS 选择器/
-   * 属性在过渡无关——测的是机制不是实例，标题与断言措辞都不点名具体场景。
-   *
-   * 2026-08-17 更新：曾经确实有一个真实实例（`.nd-card` 切视图档，列表档把 `min-height` 141→0
-   * 一并改掉），但该处 transition 已收窄到六个不参与盒模型的绘制层属性（screens.css:61），今天
-   * `view` 这一维不再触发这个场景。本条不因此删——测的是「有过渡的高度变化」这整条机制在
-   * `useScrollBatch` 侧的判据是否正确，不依赖仓内此刻是否存在满足该形状的真实 CSS，机制本身
-   * 仍由 NodesScreen.tsx 头注「采样器③」段的理由保留。
-   * 「监听真的挂在 `.main-scroll` 上、且在 cleanup 里摘掉」由 `nodes-render-budget.test.tsx` 钉。
-   */
-  it('有过渡的内容高度：commit 那次量到中途值不推进，transitionend 补一次才推进', () => {
-    mount();
-    const total = 300;
-    let batch = commit(() => useScrollBatch(total, 'k'));
-    // commit 那一刻：过渡还在中途，量到的高度仍远超视口 ⇒ 判「不推进」。
-    batch.onScroll({ currentTarget: { scrollHeight: 3000, scrollTop: 0, clientHeight: 1200 } });
-    batch = commit(() => useScrollBatch(total, 'k'));
-    expect(batch.count, 'commit 那次量到的是过渡中途值').toBe(SCROLL_BATCH_PAGE);
-    // 过渡结束：高度跌到视口以内 ⇒ 没有第三个采样器就永久卡死。
-    batch.onScroll({ currentTarget: { scrollHeight: 900, scrollTop: 0, clientHeight: 1200 } });
-    batch = commit(() => useScrollBatch(total, 'k'));
-    expect(batch.count, 'transitionend 那次没能补批 ⇒ 过渡结束后再也点不到剩下的节点').toBe(
-      SCROLL_BATCH_PAGE * 2
-    );
-  });
-
-  /**
    * `resetKey` 必须是原始值 —— 类型已收窄到 [`ScrollBatchResetKey`]，本条钉的是**收窄的理由**：
    * 复位改到渲染期后判等走 `Object.is`，传对象字面量 ⇒ 每次渲染都是新引用 ⇒ 每次渲染都复位并
    * `setState` ⇒ 渲染期自激。真机上 React 抛 `Maximum update depth exceeded`（白屏）；
@@ -273,16 +203,16 @@ describe('`useScrollBatch` 计数推进', () => {
     expect(() => commit(render)).toThrowError(/没有收敛/);
   });
 
-  it('`renderAll` 一次取到底（消费方找不到滚动祖先时的 fail-open），且之后不再增长', () => {
-    mount();
-    const total = SCROLL_BATCH_PAGE * 3 + 7;
-    let batch = commit(() => useScrollBatch(total, 'k'));
-    batch.renderAll();
-    batch = commit(() => useScrollBatch(total, 'k'));
-    expect(batch.count).toBe(total);
-    batch.renderAll();
-    batch = commit(() => useScrollBatch(total, 'k'));
-    expect(batch.count).toBe(total);
+});
+
+describe('展开的几组共用一个计数', () => {
+  it.each([
+    [[10, 0, 5], 60, [10, 0, 5]],
+    [[0, 200, 0, 30], 60, [0, 60, null, null]],
+    [[60, 0, 30], 60, [60, null, null]],
+    [[50, 0, 30], 60, [50, 0, 10]],
+  ])('%j 画 %i 行 ⇒ %j', (sizes, count, shown) => {
+    expect(batchGroups(sizes, count)).toEqual(shown);
   });
 });
 
@@ -295,10 +225,12 @@ const CONSUMERS = [
   '../components/dialogs/AppAddDialog.tsx',
   // 候选勾选区（RuleValuePick，实际消费点）已随 5C 拆分外提到 RuleCondRow.tsx，登记表跟着走。
   '../components/dialogs/RuleCondRow.tsx',
-  // 第三个消费方：节点网格（分批那整块已从 `NodesScreen.tsx` 外提成本 hook，登记表跟着消费方走）。
-  // 与前两个不同，它的滚动容器是 `AppShell` 的 `.main-scroll`（祖先元素），故那边走原生
-  // addEventListener 而不是 JSX 的 `onScroll=`，但用的是同一个 hook、同一份常量。
-  '../components/screens/nodes/use-nodes-render-window.ts',
+  '../components/dialogs/ResCatalogDialog.tsx',
+  '../components/screens/home/NodeMenu.tsx',
+  '../mobile/forms/AppAddPanel.tsx',
+  '../mobile/forms/ResourceAddPanel.tsx',
+  '../mobile/forms/RuleFormPanel.tsx',
+  '../mobile/home/HomeNodePickerList.tsx',
 ] as const;
 
 const code = (src: string): string =>

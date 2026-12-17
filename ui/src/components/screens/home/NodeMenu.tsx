@@ -42,6 +42,7 @@ import { flagCodeForName } from '../nodes/NdFlag';
 import { FlagImg } from '@/components/FlagImg';
 import { latLevel, latDotClass } from '../shared/format';
 import { cn } from '@/lib/utils';
+import { batchGroups, useScrollBatch } from '@/lib/use-scroll-batch';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
 
 /** 原型两枚 checkmark（同路径、不同 class，分属 .mi 与 .nm-item 两套选择器，见 CK/MK_CK L3016/4552）。 */
@@ -207,8 +208,24 @@ function OpenNodeMenu({
 
 
 
+  const sections = filteredGroups.map((g) => ({
+    g,
+    isOpen: searching || openGroups.get(g.id) === true,
+    // 委托 domain 的单一比较器（与 Nodes 工具栏同口径：无测速结果恒沉底，不随方向翻转）。
+    items: latencySort
+      ? sortServersByLatency(g.servers, (id) => latencies[id])
+      : sortServersByName(g.servers),
+  }));
+  const listed = sections.flatMap(({ isOpen, items }) => (isOpen ? items : []));
+  const { count, onScroll } = useScrollBatch(listed.length, `${q}\u0000${latencySort}`);
+  // 打开时要滚到当前节点，所以它那一行总要画出来。
+  const shownRows = batchGroups(
+    sections.map(({ isOpen, items }) => (isOpen ? items.length : 0)),
+    Math.max(count, listed.findIndex((s) => s.id === selectedServerId) + 1),
+  );
+
   return (
-    <div ref={menuRef} className="node-menu" id="node-menu" role="listbox" aria-label={t('home.nodesMenu')}>
+    <div ref={menuRef} className="node-menu" id="node-menu" role="listbox" aria-label={t('home.nodesMenu')} onScroll={onScroll}>
       <div className="nm-search" hidden={totalCount < 8}>
         <input
           className="input"
@@ -267,12 +284,9 @@ function OpenNodeMenu({
       <div className="mm-sep" />
       {autoSelectControls ?? <SavedAutoSelectControls t={t} />}
 
-      {filteredGroups.map((g) => {
-        const isOpen = searching || openGroups.get(g.id) === true;
-        // 委托 domain 的单一比较器（与 Nodes 工具栏同口径：无测速结果恒沉底，不随方向翻转）。
-        const items = latencySort
-          ? sortServersByLatency(g.servers, (id) => latencies[id])
-          : sortServersByName(g.servers);
+      {sections.map(({ g, isOpen, items }, index) => {
+        const rowCount = shownRows[index];
+        if (rowCount === null) return null;
         return (
           <Fragment key={g.id}>
             <button
@@ -304,7 +318,7 @@ function OpenNodeMenu({
                 检索真值不受影响：`isOpen` 上面那条 `searching ||` 强制搜索态全组展开，
                 「全部测速」读的是 `filteredGroups` 数据而不是 DOM（见 `.nm-foot`）。 */}
             {isOpen && <SavedAutoSelectControls t={t} target={autoSelectTarget(g)} />}
-            {isOpen && items.map((s) => {
+            {isOpen && items.slice(0, rowCount).map((s) => {
               const lat = latencies[s.id];
               const on = !directOn && s.id === selectedServerId;
               const dead = lat === null;

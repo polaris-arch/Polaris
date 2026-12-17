@@ -32,6 +32,7 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
+import { useScrollBatch } from '@/lib/use-scroll-batch';
 import type {
   RuleResourceCatalogItem,
   RuleResourceCategory,
@@ -168,6 +169,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
         item.name.toLowerCase().includes(needle) || item.id.toLowerCase().includes(needle),
     );
   }, [tabItems, query]);
+  const { count, onScroll } = useScrollBatch(filtered.length, `${tab}\u0000${query}`);
 
   /** 已具备（随包 / 已下载）的条目恒显勾选，但**不计入下载目标** —— 再下一遍是白跑一趟。 */
   const targets = useMemo(
@@ -213,6 +215,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
 
   return (
     <FormSheet
+      onScroll={onScroll}
       title={tr('resCatalog.title')}
       onRequestClose={() => {
         if (!submitting) closeInstance(instanceId);
@@ -265,7 +268,7 @@ export function ResCatalogPanel({ instanceId }: { instanceId: string }): ReactEl
         </p>
       ) : (
         <div className="mr-sel-list m-resource-catalog-list" role="listbox" aria-label={tr('resCatalog.title')} aria-multiselectable>
-          {filtered.map((item) => {
+          {filtered.slice(0, count).map((item) => {
             const status = catalogItemStatus(item, downloadedIds);
             const checked = sel.has(item.id) || status !== null;
             return (

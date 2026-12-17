@@ -1,7 +1,8 @@
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
 import { autoSelectTarget } from '@/domain/auto-select-target';
 import { MeasurementLabel } from '../MeasurementLabel';
-import { Fragment, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { batchGroups, useScrollBatch } from '@/lib/use-scroll-batch';
 import type { SubscriptionConfig } from '@/contracts/types';
 import { defaultOpenGroupIds, groupServersBySubscription, sortServersByName } from '@/domain/server-grouping';
 import { revealSiblingGroup, useRevealAfterCommit } from '@/components/reveal';
@@ -45,11 +46,27 @@ export function HomeNodePickerList({ rows, subscriptions = [], query, sortByLate
       return row && !row.latencyStale ? row.latencyMs : null;
     }) : sortServersByName(filtered) };
   }).filter(group => group.servers.length > 0);
+  const isOpen = (group: { id: string }) => !!needle || !!openGroups.get(group.id);
+  const listed = shown.flatMap(group => isOpen(group) ? group.servers : []);
+  const { count, onScroll } = useScrollBatch(listed.length, `${needle}\u0000${sortByLatency}`);
+  // The sheet opens on the current node, so its row is always there.
+  const shownRows = batchGroups(shown.map(group => isOpen(group) ? group.servers.length : 0),
+    Math.max(count, listed.findIndex(server => server.id === selectedId) + 1));
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const scroller = list.current?.closest<HTMLElement>('.h-picker-scroll');
+    if (!scroller) return;
+    const advance = () => onScroll({ currentTarget: scroller });
+    scroller.addEventListener('scroll', advance, { passive: true });
+    return () => scroller.removeEventListener('scroll', advance);
+  });
   const scheduleReveal = useRevealAfterCommit();
   if (shown.length === 0) return <>{autoSelectControls}<p className="h-empty">{t('mobileHome.noMatchingNode')}</p></>;
-  return <>{autoSelectControls}<ul className="h-picklist">
-    {shown.map(group => {
-      const open = !!needle || !!openGroups.get(group.id);
+  return <>{autoSelectControls}<ul className="h-picklist" ref={list}>
+    {shown.map((group, index) => {
+      const rowCount = shownRows[index];
+      if (rowCount === null) return null;
+      const open = isOpen(group);
       const label = group.isManual ? t('nodes.tab.manual') : group.isMesh ? t('nodes.tab.mesh') : group.name;
       return <Fragment key={group.id}>
         <li className="h-pick-group-marker"><button type="button" className="h-pick-group" data-group-id={group.id} aria-expanded={open} disabled={!!needle}
@@ -62,7 +79,7 @@ export function HomeNodePickerList({ rows, subscriptions = [], query, sortByLate
           <span>{label}</span><span className="h-pick-group-count">{group.servers.length}</span>
         </button></li>
         {open && <li><SavedAutoSelectControls t={t} target={autoSelectTarget(group)} /></li>}
-        {open && group.servers.map(server => {
+        {open && group.servers.slice(0, rowCount).map(server => {
           const row = byId.get(server.id)!;
           return <li key={server.id} data-picker-node={server.id}>
             <button type="button" className={`h-pickrow${row.isCurrent ? ' cur' : ''}`} data-exit-write="home-node-pick" aria-current={row.isCurrent ? 'true' : undefined} onClick={() => onUseAsExit(server)}>

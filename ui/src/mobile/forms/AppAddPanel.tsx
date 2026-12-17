@@ -50,6 +50,7 @@ import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
+import { useScrollBatch } from '@/lib/use-scroll-batch';
 import type { CustomAppPreset, InstalledApp } from '@/contracts/types';
 import { availableResourceTagSet } from '@/domain/rule-resource-refs';
 import { editRoute } from '@/lib/staged-config';
@@ -202,6 +203,8 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     if (needle === '') return curPool;
     return curPool.filter((tag) => tag.toLowerCase().includes(needle));
   }, [curPool, tagQuery]);
+  const tagBatch = useScrollBatch(filteredTags.length, `${tagKind}\u0000${tagQuery}`);
+  const appBatch = useScrollBatch(filteredApps.length, appQuery);
 
   const dirty =
     name.trim() !== ''
@@ -438,7 +441,8 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
           onChange={(e) => setTagQuery(e.target.value)}
         />
         <div
-          className="mr-sel-list"
+          className="mr-sel-list m-form-options"
+          onScroll={tagBatch.onScroll}
           role="listbox"
           aria-label={tr('appAdd.resTags')}
           aria-multiselectable
@@ -449,7 +453,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
           {filteredTags.length === 0 ? (
             <p className="m-form-hint">{tr('appAdd.noMatchTag')}</p>
           ) : (
-            filteredTags.map((tag) => {
+            filteredTags.slice(0, tagBatch.count).map((tag) => {
               const full = `${tagKind}-${tag}`;
               const missing = !available.has(full);
               return (
@@ -496,7 +500,8 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
               onChange={(e) => setAppQuery(e.target.value)}
             />
             <div
-              className="mr-sel-list"
+              className="mr-sel-list m-form-options"
+              onScroll={appBatch.onScroll}
               role="listbox"
               aria-label={tr('mobileRules.customAppPackages')}
               aria-multiselectable
@@ -504,7 +509,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
               {filteredApps.length === 0 ? (
                 <p className="m-form-hint">{tr('common.noResults')}</p>
               ) : (
-                filteredApps.map((app) => (
+                filteredApps.slice(0, appBatch.count).map((app) => (
                   <button
                     key={app.packageName}
                     type="button"

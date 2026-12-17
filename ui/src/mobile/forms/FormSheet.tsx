@@ -24,7 +24,7 @@
  * 否则「按返回」与「点关闭」会在脏态确认这件事上给出两种行为。
  */
 
-import { useRef, type ReactElement, type ReactNode, type MouseEvent } from 'react';
+import { useRef, type ReactElement, type ReactNode, type MouseEvent, type UIEventHandler } from 'react';
 import { useDismissableLayer } from '../back-stack';
 import { SheetHeading } from '../SheetHeading';
 import { useSheetFocus } from '../use-sheet-focus';
@@ -55,6 +55,8 @@ export interface FormSheetProps {
   readonly notice?: { readonly tone: 'ok' | 'info' | 'err'; readonly title?: string; readonly text: string };
   /** Only the notice describing the active continuous form field may follow its span. */
   readonly bookNoticeFlow?: 'continuous';
+  /** Scrolling of the form body, for a list that loads in batches. */
+  readonly onScroll?: UIEventHandler<HTMLDivElement>;
   readonly children: ReactNode;
 }
 
@@ -103,7 +105,7 @@ export function FormSheet(props: FormSheetProps): ReactElement {
         <div className="m-form-grip" aria-hidden />
         <SheetHeading title={props.title} onClose={requestClose} closeLabel={props.closeLabel} closeDisabled={locked}
           className="m-form-head" titleClassName="m-form-title" closeClassName="m-form-x" leading={props.titleHelp} pageLayer={pageClose ? pageLayer : undefined} />
-        <div className="m-form-body">{props.children}</div>
+        <div className="m-form-body" onScroll={props.onScroll}>{props.children}</div>
         {props.notice !== undefined && (
           props.notice.title ? <section className={`m-form-notice m-form-notice-detailed ${props.notice.tone}`} role="status" aria-label={props.notice.title} tabIndex={0}>
             <strong>{props.notice.title}</strong>
