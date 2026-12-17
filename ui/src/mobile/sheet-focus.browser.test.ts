@@ -1807,6 +1807,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
           root.dir = dir;
           root.style.setProperty('--safe-l', left + 'px');
           root.style.setProperty('--safe-r', right + 'px');
+          root.style.setProperty('--safe-b', '24px');
           window.__polarisAndroidViewport = { sequence: 1, value: {
             width, height, left, right, portraitBottomSide: side,
             verticalBarSide: 'unspecified', reservedRegions: [],
@@ -1829,6 +1830,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         })).toMatchObject({ viewportLeft: before!.x, viewportWidth: before!.width, fullScrim: true });
         const p = (await panel.boundingBox())!;
         const rail = (await page.locator('.m-dock > .m-nav').boundingBox())!;
+        // The card itself covers the gesture area; no separate strip continues it.
+        expect(p.y + p.height).toBeCloseTo(height, 0);
         expect(p.x).toBeGreaterThanOrEqual(left);
         expect(p.x + p.width).toBeLessThanOrEqual(width - right);
         if (side === 'left') expect(p.x).toBeGreaterThanOrEqual(rail.x + rail.width);

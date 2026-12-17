@@ -417,11 +417,9 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
       const divided = root.dataset.foldPosture === 'book' && Number.isFinite(foldLeft) && foldRight > foldLeft;
       const l = Math.max(x, bounds.left, lead ? rail.right : divided ? foldRight : 0) + gap;
       const r = Math.min(x + w, bounds.right, lead ? divided ? foldLeft : root.clientWidth : rail.left) - gap;
-      // The unobstructed book uses the flat card's bottom face through the
-      // whole window edge; keep the existing safe gap inside the controls.
-      const dockBottom = flatBookShort ? bottom : Math.min(y + h, bounds.bottom);
+      // The card paints through the window edge. Its controls keep the safe gap inside.
       const usable = Math.floor(r - l);
-      if (usable > 0 && dockBottom > bounds.top) {
+      if (usable > 0 && bottom > bounds.top) {
         flatShortPlaced = flatBookShort;
         const origin = panel.closest('.m-screen-viewport')?.getBoundingClientRect();
         const connection = panel.matches('.mc-sheet');
@@ -429,11 +427,11 @@ export function installSheetMaterial(panel: HTMLElement, trigger?: HTMLElement |
           ? '--mobile-rail-log-sheet-max-width' : '--mobile-rail-sheet-max-width')) || (connection ? 600 : 640);
         const width = Math.min(maxWidth, usable);
         panelPx('--m-sheet-rail-left', Math.round(l + (usable - width) / 2 - (origin?.left ?? 0)));
-        const offset = (origin?.bottom ?? window.innerHeight) - dockBottom;
-        panelPx('--m-sheet-rail-bottom', flatBookShort ? offset : Math.max(0, offset));
+        const offset = (origin?.bottom ?? window.innerHeight) - bottom;
+        panelPx('--m-sheet-rail-bottom', offset);
         panelPx('--m-sheet-rail-width', width);
         panelPx('--m-sheet-rail-height', Math.max(0,
-          dockBottom - Math.max(landscapeTop, bounds.top) - (landscapeEditor ? 0 : gap)));
+          bottom - Math.max(landscapeTop, bounds.top) - (landscapeEditor ? 0 : gap)));
       } else panel.removeAttribute('data-bottom-rail-sheet');
     }
     panel.toggleAttribute('data-book-flat-short-sheet', flatShortPlaced);
