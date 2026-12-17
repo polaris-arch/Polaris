@@ -173,6 +173,7 @@ final class ViewportObserver: UIView {
         if window == nil { releaseObservations(); return }
         guard !detached, let webview else { return }
         ScreenOrientation.attach(to: window)
+        TurnCover.install(for: self, in: window?.rootViewController)
         if traitRegistration == nil {
             traitRegistration = registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self, UITraitPreferredContentSizeCategory.self, UITraitLayoutDirection.self]) {
                 (view: ViewportObserver, _: UITraitCollection) in view.setNeedsLayout(); view.refresh()
