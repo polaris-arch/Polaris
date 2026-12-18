@@ -725,8 +725,8 @@
 }
 
 :root[data-mobile-os='ios'] .m-form-panel {
-  padding-left: calc(var(--page-inset) + var(--safe-l) / var(--ios-form-visual-scale, 1));
-  padding-right: calc(var(--page-inset) + var(--safe-r) / var(--ios-form-visual-scale, 1));
+  padding-left: calc(var(--page-inset) + max(0px, var(--safe-l) / var(--ios-form-visual-scale, 1) - var(--m-sheet-outside, 0px)));
+  padding-right: calc(var(--page-inset) + max(0px, var(--safe-r) / var(--ios-form-visual-scale, 1) - var(--m-sheet-outside, 0px)));
   box-sizing: border-box;
 }
 

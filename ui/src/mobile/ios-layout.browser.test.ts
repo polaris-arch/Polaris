@@ -1268,3 +1268,26 @@ describe('local UIKit reserved-region consumption', () => {
     } finally { await page.close(); }
   });
 });
+
+describe('centered iOS form side insets', () => {
+  it('spends a landscape side inset only where it still overlaps the form', async () => {
+    const page = await fixture({ withForm: true });
+    try {
+      // A wide phone clears its 62px cutout outside the 760px form; a narrower one does not.
+      for (const [width, height, inset] of [[956, 440, 62], [812, 375, 50]]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate((inset) => {
+          for (const edge of ['l', 'r']) document.documentElement.style.setProperty(`--safe-${edge}`, `${inset}px`);
+        }, inset);
+        await settle(page);
+        const sides = await page.locator('.m-form-panel').evaluate((el) => {
+          const box = el.getBoundingClientRect(), style = getComputedStyle(el);
+          return { left: box.left + parseFloat(style.paddingLeft), right: innerWidth - box.right + parseFloat(style.paddingRight) };
+        });
+        const edge = Math.max((width - 760) / 2, inset) + 16;
+        expect(sides.left).toBeCloseTo(edge, 0);
+        expect(sides.right).toBeCloseTo(edge, 0);
+      }
+    } finally { await page.close(); }
+  });
+});

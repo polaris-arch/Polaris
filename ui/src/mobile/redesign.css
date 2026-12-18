@@ -478,7 +478,8 @@
   --m-sheet-outside: max(0px, calc((100% - 640px) / 2));
   box-shadow: var(--material-float-shadow);
 }
-:is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet):is([data-ios-reserved-adjusted], [data-ios-reserved-unresolved]) { --m-sheet-outside: 0px; }
+.m-form-panel { --m-sheet-outside: max(0px, calc((100% - 760px) / 2)); }
+:is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel):is([data-ios-reserved-adjusted], [data-ios-reserved-unresolved]) { --m-sheet-outside: 0px; }
 /* Reserve the Android system bar outside the scrollport. Border-box paint still
    reaches the physical edge; the viewport token excludes keyboard occlusion. */
 :root[data-mobile-os='android'] :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet) {
