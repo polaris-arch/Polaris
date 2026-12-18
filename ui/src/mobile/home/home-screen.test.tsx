@@ -1209,8 +1209,8 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
     expect(card()).toContain('85 ms · measurement.expired');
     // A new connection context withdraws the old ledger before its first read.
     useLatencyStore.getState().invalidate();
-    expect(card()).not.toContain('data-measurement-state');
-    expect(card()).toMatch(/h-latency-grade[^"]*">—</);
+    expect(card()).not.toContain('measurement.unmeasured');
+    expect(card()).toMatch(/data-measurement-state="unread"[^>]*>—</);
   });
 
   it('非空卡头提供全部入口，空态不提供失效入口；完整列表不截断聚合项', () => {

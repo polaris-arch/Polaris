@@ -1741,6 +1741,10 @@ describe('⑫ 行内颜色角色：延迟分档色 + 角标族', () => {
     const unmeasured = render({rows:[row('x',{latencyMs:undefined})]});
     expect(unmeasured).toContain('data-measurement-state="unmeasured"');
     expect(unmeasured).not.toContain('42 ms');
+    // A withdrawn ledger that has not been read again is unknown, not untested.
+    useLatencyStore.getState().invalidate();
+    const unread = renderToStaticMarkup(<NodesScreenView {...baseProps({rows:[row('x',{latencyMs:undefined})]})} />);
+    expect(unread).toMatch(/data-measurement-state="unread"[^>]*>—</);
   });
 
   it('可见测量结果区分慢速、超时和过期', () => {
