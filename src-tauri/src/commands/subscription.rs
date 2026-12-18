@@ -1632,7 +1632,8 @@ struct ReconcileOutcome {
     deleted: usize,
 }
 
-/// 节点稳定指纹（对账键）：`protocol|address|port|cred|network`（**排除 name**）。
+/// 节点稳定指纹（对账键）：通常为 `protocol|address|port|cred|network`（排除 name）。
+/// Tailscale、IKEv2 与 MASQUE 采用各自的身份字段。
 /// 上游 `SubscriptionService.serverFingerprint`。同一物理节点跨拉取指纹一致 → reconcile 命中。
 ///
 /// 排除 name：订阅方常改名/调顺序，用 name 做键会把同一物理节点误判「删旧增新」→ id 抖动、
@@ -1662,6 +1663,25 @@ fn node_fingerprint(v: &Value) -> String {
     }
     let address = v.get("address").and_then(Value::as_str).unwrap_or("");
     let port = v.get("port").and_then(Value::as_u64).unwrap_or(0);
+    if protocol == "ikev2-client" {
+        let settings = v
+            .get("ikev2ClientSettings")
+            .cloned()
+            .and_then(|settings| serde_json::from_value(settings).ok());
+        return polaris_net_stack::subscription::ikev2_fingerprint(
+            address,
+            u16::try_from(port).unwrap_or_default(),
+            settings.as_ref(),
+        );
+    }
+    if protocol == "masque-client" {
+        return polaris_net_stack::subscription::masque_fingerprint(
+            address,
+            u16::try_from(port).unwrap_or_default(),
+            v.get("username").and_then(Value::as_str),
+            v.get("password").and_then(Value::as_str),
+        );
+    }
     let network = v
         .get("network")
         .and_then(Value::as_str)

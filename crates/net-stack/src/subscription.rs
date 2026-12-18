@@ -19,10 +19,15 @@
 
 #![forbid(unsafe_code)]
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 use url::Url;
 
-use polaris_config_engine::user_config::server_config::ServerConfig;
+use polaris_config_engine::singbox::OneOrMany;
+use polaris_config_engine::user_config::protocol_settings::{
+    Ikev2CertificateSettings, Ikev2ClientSettings,
+};
+use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
 
 use crate::clash_parser::{self, ClashParseResult};
 use crate::safe_redirect::{
@@ -1334,7 +1339,8 @@ pub use provider_resolver::{
     ProviderResolveResult,
 };
 
-/// 节点稳定指纹（对账/去重键）：`protocol|address|port|cred|network`（**排除 name/detour**）。
+/// 节点稳定指纹（对账键）：普通协议用 `protocol|address|port|cred|network`（排除 name/detour）。
+/// Tailscale、IKEv2 与 MASQUE 采用各自的身份字段。结果含凭据，仅用于比较。
 /// 上游 `SubscriptionService.serverFingerprint`。
 ///
 /// 排除显示名：订阅方常改名/调顺序，用 name 做键会把同一物理节点误判「删旧增新」→ id 抖动、
@@ -1356,6 +1362,17 @@ pub fn server_fingerprint(s: &ServerConfig) -> String {
             .as_deref()
             .and_then(|ts| ts.control_url.as_deref());
         return tailscale_fingerprint(s.provider_name.as_deref(), source_tag, control_url);
+    }
+    if s.protocol == Protocol::Ikev2Client {
+        return ikev2_fingerprint(&s.address, s.port, s.ikev2_client_settings.as_deref());
+    }
+    if s.protocol == Protocol::MasqueClient {
+        return masque_fingerprint(
+            &s.address,
+            s.port,
+            s.username.as_deref(),
+            s.password.as_deref(),
+        );
     }
     let protocol = serde_json::to_value(s.protocol)
         .ok()
@@ -1411,6 +1428,113 @@ pub fn tailscale_fingerprint(
     format!(
         "tailscale:{}",
         serde_json::to_string(&(provider, source_tag, canonical)).expect("string tuple serializes")
+    )
+}
+
+/// Private reconciliation key. A provider may update tuning on the same
+/// client, but a different authentication or transport must earn its own ID.
+#[must_use]
+pub fn ikev2_fingerprint(
+    address: &str,
+    port: u16,
+    settings: Option<&Ikev2ClientSettings>,
+) -> String {
+    let identity = settings.map(|settings| {
+        let transport = settings
+            .transport
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("udp");
+        let nat = (transport == "udp").then(|| {
+            settings
+                .nat_traversal_port
+                .filter(|&port| port != 0)
+                .unwrap_or(4500)
+        });
+        // Core starts with UDP encapsulation directly when the primary and NAT-T
+        // destination are the same.
+        let (transport, nat) = if nat == Some(port) {
+            ("udp_encapsulation", None)
+        } else {
+            (transport, nat)
+        };
+        let fallback = (settings.tcp_fallback == Some(true)).then(|| {
+            settings
+                .tcp_fallback_port
+                .filter(|&port| port != 0)
+                .unwrap_or(4500)
+        });
+        (
+            (transport, nat, fallback),
+            (
+                settings.local_id.as_deref().unwrap_or_default(),
+                settings.remote_id.as_deref().unwrap_or_default(),
+                settings.pre_shared_key.as_deref().unwrap_or_default(),
+                settings.username.as_deref().unwrap_or_default(),
+                settings.password.as_deref().unwrap_or_default(),
+            ),
+            ikev2_certificate_identity(&settings.certificates),
+            settings.eap_tls.as_ref().map(|settings| {
+                (
+                    settings.identity.as_deref().unwrap_or_default(),
+                    settings.server_name.as_deref().unwrap_or_default(),
+                    ikev2_certificate_identity(&settings.certificates),
+                )
+            }),
+        )
+    });
+    format!(
+        "ikev2:{}",
+        serde_json::to_string(&(address, port, identity)).expect("IKEv2 identity serializes")
+    )
+}
+
+/// MASQUE HTTP options can change within the same account. Both Basic
+/// credential components are needed to distinguish two accounts at one server.
+#[must_use]
+pub fn masque_fingerprint(
+    address: &str,
+    port: u16,
+    username: Option<&str>,
+    password: Option<&str>,
+) -> String {
+    format!(
+        "masque:{}",
+        serde_json::to_string(&(
+            address,
+            port,
+            username.unwrap_or_default(),
+            password.unwrap_or_default()
+        ))
+        .expect("MASQUE identity serializes")
+    )
+}
+
+fn ikev2_certificate_identity(settings: &Ikev2CertificateSettings) -> impl serde::Serialize + '_ {
+    fn material(value: Option<&OneOrMany<String>>) -> Cow<'_, str> {
+        match value {
+            Some(OneOrMany::One(value)) => Cow::Borrowed(value),
+            Some(OneOrMany::Many(values)) => Cow::Owned(values.join("\n")),
+            None => Cow::Borrowed(""),
+        }
+    }
+
+    (
+        (
+            material(settings.certificate.as_ref()),
+            settings.certificate_path.as_deref().unwrap_or_default(),
+        ),
+        (
+            material(settings.client_certificate.as_ref()),
+            settings
+                .client_certificate_path
+                .as_deref()
+                .unwrap_or_default(),
+        ),
+        (
+            material(settings.client_key.as_ref()),
+            settings.client_key_path.as_deref().unwrap_or_default(),
+        ),
     )
 }
 

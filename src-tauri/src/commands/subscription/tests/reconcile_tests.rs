@@ -686,6 +686,137 @@ fn tailcat_fingerprint_distinguishes_server_public_key_on_both_sides() {
     }
 }
 
+#[test]
+fn ikev2_refresh_keeps_local_grants_only_for_same_authentication_and_transport() {
+    let node = |id: &str, settings: Value| {
+        serde_json::from_value::<ServerConfig>(json!({
+            "id": id, "name": id, "protocol": "ikev2-client",
+            "address": "vpn.example.com", "port": 500, "subscriptionId": "sub1",
+            "ikev2ClientSettings": settings,
+        }))
+        .unwrap()
+    };
+    let grants = json!({"mode":"allowlist","rules":[{
+        "sourceCidrs":["10.5.0.2/32"],"network":"tcp","ports":["443"],"target":"local"
+    }]});
+    for (saved_settings, refreshed_settings, same_identity) in [
+        (
+            json!({"username":"a","password":"pw"}),
+            json!({"username":"a","password":"pw","transport":"udp","nat_traversal_port":4500,"mtu":1360}),
+            true,
+        ),
+        (
+            json!({"username":"a","password":"pw"}),
+            json!({"username":"b","password":"pw"}),
+            false,
+        ),
+        (
+            json!({"username":"a","password":"pw"}),
+            json!({"username":"a","password":"new-pw"}),
+            false,
+        ),
+        (
+            json!({"username":"a","password":"pw"}),
+            json!({"pre_shared_key":"pw"}),
+            false,
+        ),
+        (
+            json!({"pre_shared_key":"psk"}),
+            json!({"pre_shared_key":"new-psk"}),
+            false,
+        ),
+        (
+            json!({"pre_shared_key":"psk"}),
+            json!({"pre_shared_key":"psk","transport":"tcp"}),
+            false,
+        ),
+        (
+            json!({"pre_shared_key":"psk"}),
+            json!({"pre_shared_key":"psk","nat_traversal_port":5500}),
+            false,
+        ),
+        (
+            json!({"client_certificate":"cert\nline","client_key":"key"}),
+            json!({"client_certificate":["cert","line"],"client_key":"key"}),
+            true,
+        ),
+        (
+            json!({"eap_tls":{"identity":"a","client_certificate":"cert","client_key":"key"}}),
+            json!({"eap_tls":{"identity":"b","client_certificate":"cert","client_key":"key"}}),
+            false,
+        ),
+    ] {
+        let mut saved = serde_json::to_value(node("old-id", saved_settings)).unwrap();
+        saved["meshInboundPolicy"] = grants.clone();
+        let refreshed = node("fresh-id", refreshed_settings);
+        let refreshed_json = serde_json::to_value(&refreshed).unwrap();
+        let fresh_key = node_fingerprint(&refreshed_json);
+        assert!(fresh_key == polaris_net_stack::subscription::server_fingerprint(&refreshed));
+        assert_eq!(node_fingerprint(&saved) == fresh_key, same_identity);
+        let mut cfg = json!({"servers":[saved],"selectedServerId":"old-id"});
+        let outcome = reconcile_subscription_servers(&mut cfg, "sub1", vec![refreshed], false, &[]);
+        let row = &cfg["servers"][0];
+        if same_identity {
+            assert_eq!((outcome.added, outcome.deleted), (0, 0));
+            assert_eq!(row["id"], "old-id");
+            assert_eq!(row["meshInboundPolicy"], grants);
+        } else {
+            assert_eq!((outcome.added, outcome.deleted), (1, 1));
+            assert_eq!(row["id"], "fresh-id");
+            assert!(row.get("meshInboundPolicy").is_none());
+        }
+    }
+}
+
+#[test]
+fn masque_refresh_distinguishes_accounts_and_allows_option_updates() {
+    let node = |id: &str, username: Option<&str>, password: Option<&str>, version: u32| {
+        let mode = if version == 1 { "extended" } else { "plain" };
+        serde_json::from_value::<ServerConfig>(json!({
+            "id": id, "name": id, "protocol": "masque-client",
+            "address": "vpn.example.com", "port": 443, "subscriptionId": "sub1",
+            "username": username, "password": password,
+            "masqueClientSettings": {"version": version, "protocol":"connect-ip",
+                "http2_connect_mode": mode, "address":format!("10.5.0.{version}/32"),
+                "capsule_include_context_id": version == 1}
+        }))
+        .unwrap()
+    };
+    for (old_user, old_password, new_user, new_password, same_identity) in [
+        (Some("a"), Some("pw"), Some("a"), Some("pw"), true),
+        (Some("a"), Some("pw"), Some("b"), Some("pw"), false),
+        (Some("a"), Some("pw"), Some("a"), Some("new-pw"), false),
+        (None, None, None, None, true),
+    ] {
+        let mut saved = serde_json::to_value(node("old-id", old_user, old_password, 1)).unwrap();
+        saved["meshInboundPolicy"] = json!({"mode":"block"});
+        let refreshed = node("fresh-id", new_user, new_password, 2);
+        let refreshed_json = serde_json::to_value(&refreshed).unwrap();
+        let fresh_key = node_fingerprint(&refreshed_json);
+        assert!(fresh_key == polaris_net_stack::subscription::server_fingerprint(&refreshed));
+        assert_eq!(node_fingerprint(&saved) == fresh_key, same_identity);
+        let mut cfg = json!({"servers":[saved],"selectedServerId":"old-id"});
+        let outcome = reconcile_subscription_servers(&mut cfg, "sub1", vec![refreshed], false, &[]);
+        let row = &cfg["servers"][0];
+        assert_eq!(row["masqueClientSettings"]["version"], 2);
+        assert_eq!(row["masqueClientSettings"]["http2_connect_mode"], "plain");
+        assert_eq!(row["masqueClientSettings"]["address"], "10.5.0.2/32");
+        assert_eq!(
+            row["masqueClientSettings"]["capsule_include_context_id"],
+            false
+        );
+        if same_identity {
+            assert_eq!((outcome.added, outcome.deleted), (0, 0));
+            assert_eq!(row["id"], "old-id");
+            assert_eq!(row["meshInboundPolicy"]["mode"], "block");
+        } else {
+            assert_eq!((outcome.added, outcome.deleted), (1, 1));
+            assert_eq!(row["id"], "fresh-id");
+            assert!(row.get("meshInboundPolicy").is_none());
+        }
+    }
+}
+
 // ── A7 · subscription_delete 腿：选中随订阅删除 → 兜底出口 → 出口变 ─────
 #[test]
 fn subscription_delete_uses_a_surviving_fallback_or_direct_and_signals_exit_change() {
