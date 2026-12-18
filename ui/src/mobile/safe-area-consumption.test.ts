@@ -90,8 +90,20 @@ const edgeValueOf = (d: Decl, family: Family, edge: Edge): string | null =>
 const edgeResolution = (selector: string, family: Family, edge: Edge, dir: Dir = 'ltr') =>
   resolve({ sel: selector, prop: `${family}-${edge}`, ctx: 'mobile', where: ALL, env: { dir } });
 
-const readsVar = (value: string, name: string) =>
-  new RegExp(`var\\(\\s*${name}\\b`).test(value);
+const variableReferences = (value: string) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]);
+
+// .m-page defines both physical insets. Its descendants (including the
+// edge-to-edge Connections header) use those same values by inheritance.
+const PAGE_EDGE_ALIASES = new Map(['--m-page-left', '--m-page-right'].map((prop) => [
+  prop, resolve({ sel: '.m-page', prop, ctx: 'mobile', where: ALL }).winner?.value ?? '',
+]));
+
+function variablesRead(value: string, aliases: ReadonlyMap<string, string> = PAGE_EDGE_ALIASES): Set<string> {
+  const refs = variableReferences(value);
+  return new Set(refs.flatMap((ref) => [ref, ...variableReferences(aliases.get(ref) ?? '')]));
+}
+
+const readsVar = (value: string, name: string) => variablesRead(value).has(name);
 
 const ios = (selector: string, attributes = '') => selectorKey(`:root[data-mobile-os="ios"]${attributes} ${selector}`);
 const androidRail = (selector: string, side = 'left') => selectorKey(`:root:where([data-mobile-os="android"][data-mobile-navigation-rail="${side}"]) ${selector}`);
@@ -407,6 +419,26 @@ describe('① 正向：登记的每个贴边容器，胜出声明里确实读到
     expect(resolve({ sel: insetRulesShelf, prop: 'position', ctx: 'mobile', where: ALL }).winner?.value).toBe('relative');
   });
 
+  it('follows the winning page aliases without accepting a missing or opposite inset', () => {
+    for (const [side, inset, opposite] of [
+      ['left', '--safe-l', '--safe-r'],
+      ['right', '--safe-r', '--safe-l'],
+    ]) {
+      const alias = `--m-page-${side}`;
+      const resolution = resolve({ sel: '.m-page', prop: alias, ctx: 'mobile', where: ALL });
+      const value = `calc(-1 * var(${alias}))`;
+      expect(variablesRead(value).has(inset)).toBe(true);
+      expect(variablesRead(value).has(opposite)).toBe(false);
+      for (const entry of [...resolution.chain, ...resolution.narrower]) {
+        const refs = variableReferences(entry.value);
+        expect(refs).toContain(inset);
+        expect(refs).not.toContain(opposite);
+      }
+      expect(variablesRead(value, new Map([[alias, '12px']])).has(inset)).toBe(false);
+      expect(variablesRead(value, new Map([[alias, `var(${opposite})`]])).has(inset)).toBe(false);
+    }
+  });
+
   it('较窄覆盖不能扩成 Android、未知 iOS 分支或把短高 footer 的零 inset 扩成常规档', () => {
     const original = DECLS.find((d) => d.sels.includes(ios('.m-form-foot')) && d.conds.length > 0 && d.prop === 'padding-bottom');
     expect(original).toBeDefined();
@@ -423,21 +455,22 @@ describe('② 反向僵尸自检：树上每一处安全区消费点都必须在
   const CONSUMERS = (() => {
     const out = new Map<string, { sel: string; family: Family; edge: Edge; variable: string; file: string }>();
     for (const d of DECLS) {
-      if (!d.value.includes('var(--safe-')) continue;
+      if (!d.value.includes('var(')) continue;
       for (const family of ['padding', 'margin'] as const) {
         for (const edge of EDGES) {
           const v = edgeValueOf(d, family, edge);
           if (v === null) continue;
-          const m = /var\(\s*(--safe-[trbl])\b/.exec(v);
-          if (m === null) continue;
-          for (const sel of d.sels) {
-            out.set(`${key(sel, edge, family)}|${m[1]}`, {
-              sel,
-              family,
-              edge,
-              variable: m[1],
-              file: d.file,
-            });
+          for (const variable of variablesRead(v)) {
+            if (!/^--safe-[trbl]$/.test(variable)) continue;
+            for (const sel of d.sels) {
+              out.set(`${key(sel, edge, family)}|${variable}`, {
+                sel,
+                family,
+                edge,
+                variable,
+                file: d.file,
+              });
+            }
           }
         }
       }
