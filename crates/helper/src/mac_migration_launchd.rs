@@ -561,6 +561,11 @@ pub fn parse_disabled_state(text: &str, label: &str) -> io::Result<Option<bool>>
 /// Unrelated domain sections are structurally checked, not interpreted as job
 /// configuration. Only a unique, direct `services` table is authoritative.
 pub fn parse_system_services_absent(text: &str, label: &str) -> io::Result<bool> {
+    Ok(system_service_pid(text, label)?.is_none())
+}
+
+/// A registered job can have PID zero when its executable has been removed.
+pub(super) fn system_service_pid(text: &str, label: &str) -> io::Result<Option<u32>> {
     if !label_valid(label) {
         return Err(invalid("invalid services target label"));
     }
@@ -571,6 +576,7 @@ pub fn parse_system_services_absent(text: &str, label: &str) -> io::Result<bool>
     let mut depth = 1usize;
     let mut services = false;
     let mut saw_services = false;
+    let mut pid = None;
     let mut seen = BTreeSet::new();
     for line in &lines[1..lines.len() - 1] {
         if line.is_empty() {
@@ -588,6 +594,11 @@ pub fn parse_system_services_absent(text: &str, label: &str) -> io::Result<bool>
             }
             continue;
         }
+        // launchctl pads unrelated data rows (endpoints and task-special ports)
+        // with spaces or an extra tab. Only service rows carry job identity.
+        if !services && depth > 1 && tabs >= depth && !value.contains(['{', '}']) {
+            continue;
+        }
         if tabs != depth || depth > 16 {
             return Err(invalid("invalid system domain indentation"));
         }
@@ -596,11 +607,17 @@ pub fn parse_system_services_absent(text: &str, label: &str) -> io::Result<bool>
                 return Err(invalid("nested services table"));
             }
             let fields: Vec<_> = value.split_whitespace().collect();
-            if fields.len() != 3 || numeric(fields[0])? > i32::MAX as u32 || !label_valid(fields[2])
-            {
+            if fields.len() != 3 || !label_valid(fields[2]) {
                 return Err(invalid("unrecognized services row"));
             }
-            if !matches!(fields[1], "-" | "(pe)") {
+            let value = numeric(fields[0])?;
+            if value > i32::MAX as u32 {
+                return Err(invalid("invalid service pid"));
+            }
+            if fields[2] == label {
+                pid = Some(value);
+            }
+            if !matches!(fields[1], "-" | "(pe)" | "(jt)") {
                 let number = fields[1]
                     .parse::<i32>()
                     .map_err(|_| invalid("invalid services exit status"))?;
@@ -633,7 +650,7 @@ pub fn parse_system_services_absent(text: &str, label: &str) -> io::Result<bool>
     if depth != 1 || services || !saw_services {
         return Err(invalid("missing or incomplete system services table"));
     }
-    Ok(!seen.contains(label))
+    Ok(pid)
 }
 
 #[cfg(test)]

@@ -361,9 +361,17 @@ fn domain(rows: &str) -> String {
 #[test]
 fn services_absence_is_positive_complete_table_evidence() {
     let label = expected().label;
-    let text = domain("\t\t       0   (pe) \tcom.example.other\n\t\t      42      - \tcom.example.running\n\t\t       0     -1 \tcom.example.failed\n");
+    let text = domain("\t\t       0   (pe) \tcom.example.other\n\t\t       0   (jt) \tcom.example.other-status\n\t\t      42      - \tcom.example.running\n\t\t       0     -1 \tcom.example.failed\n");
+    // launchctl right-aligns numeric columns in other tables too.
+    let text = text.replace(
+        "\t\tstate = active",
+        "\t\t    0xab    -   -   com.example.endpoint\n\t\t\t  0x0 -  0 port",
+    );
     assert!(parse_system_services_absent(&text, label).unwrap());
+    assert_eq!(system_service_pid(&text, label).unwrap(), None);
     for pid in [0, 321] {
+        let row = domain(&format!("\t\t{pid} - {label}\n"));
+        assert_eq!(system_service_pid(&row, label).unwrap(), Some(pid));
         assert!(
             !parse_system_services_absent(&domain(&format!("\t\t{pid} - {label}\n")), label)
                 .unwrap()

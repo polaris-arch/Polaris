@@ -30,7 +30,7 @@ export type HelperActionErrorCode =
   | 'failed';
 
 /** Only an explicit user confirmation may select the disruptive macOS mode. */
-export type HelperInstallMode = 'ordinary' | 'coreOnly' | 'upgrade' | 'stopAndUpgrade';
+export type HelperInstallMode = 'ordinary' | 'repair' | 'coreOnly' | 'upgrade' | 'stopAndUpgrade';
 
 export type HelperRemovalEffect = 'removed' | 'retiredDataPreserved';
 

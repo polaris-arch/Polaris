@@ -1910,7 +1910,7 @@ fn stage(journal: &mut Journal, request: &Request) -> io::Result<()> {
         source_owner: Some(polaris_helper_proto::core_protocol::CallerIdentity::Unix(
             request.uid,
         )),
-        preserve_existing: true,
+        mode: crate::core_cli::InstallMode::Preserve,
     })?;
     let utility_image = File::open("/proc/self/exe")?;
     require(

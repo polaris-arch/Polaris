@@ -177,6 +177,96 @@ fn hash_file_command(mac: bool) -> &'static str {
     }
 }
 
+// Discovery in the App is advisory. Re-select the installed job under the
+// administrative lease. The two identities share the store and socket, so
+// never run a second installer (or uninstall the old store) to change labels.
+fn mac_service_labels(core_id: &str) -> String {
+    let old = InstallPaths::legacy_mac();
+    format!(
+        r#"CORE_ID={core_id}
+TARGET_SERVICE=$SERVICE
+TARGET_DEST=$DEST
+TARGET_PLIST=$DESCRIPTOR
+LEGACY_SERVICE={service}
+LEGACY_DEST={dest}
+LEGACY_PLIST={plist}
+use_legacy() {{
+  SERVICE=$LEGACY_SERVICE
+  DEST=$LEGACY_DEST
+  DESCRIPTOR=$LEGACY_PLIST
+}}
+closed_job() {{
+  printf '%s\n' "$JOB" | grep -Eq '^[[:space:]]+--upgrade-closed$'
+}}
+unload_job() {{
+  STOP_PID=''
+  if [ -n "$JOB" ]; then
+    STOP_PID=$(printf '%s\n' "$JOB" | awk '$1=="pid" && $2=="=" && $3~/^[1-9][0-9]*$/ {{print $3; exit}}')
+    launchctl bootout "system/$SERVICE" || return 1
+  fi
+  WAIT=50
+  while launchctl print "system/$SERVICE" >/dev/null 2>&1 || {{ [ -n "$STOP_PID" ] && kill -0 "$STOP_PID" 2>/dev/null; }}; do
+    WAIT=$((WAIT - 1)); [ "$WAIT" -gt 0 ] || return 1; sleep 0.1
+  done
+  [ "$(admin migration-services)" = none ] || return 1
+}}
+wait_for_core() {{
+  WAIT=50
+  until admin retain-probe --support "$SUPPORT" --id "$CORE_ID" >/dev/null 2>&1; do
+    WAIT=$((WAIT - 1)); [ "$WAIT" -gt 0 ] || return 1; sleep 0.1
+  done
+  [ "$(admin migration-services)" = "$SERVICE" ]
+}}
+"#,
+        core_id = shell_quote(core_id),
+        service = shell_quote(old.service_label),
+        dest = shell_quote(&old.binary.to_string_lossy()),
+        plist = shell_quote(&old.descriptor.expect("launchd plist").to_string_lossy()),
+    )
+}
+
+// The service owns a single shared control endpoint. Select the source only
+// under the existing lease and after retiring any previous operation.
+const MAC_TRANSITION: &str = r#"CORE_INSTALL_OPTION=
+LOADED=$(admin migration-services)
+if [ "$LOADED" = "$LEGACY_SERVICE:inactive" ] || [ "$LOADED" = "$LEGACY_SERVICE" ] || [ -e "$LEGACY_DEST" ] || [ -e "$LEGACY_PLIST" ]; then
+  if [ -e "$DEST" ] || [ -e "$DESCRIPTOR" ] || [ "$LOADED" = "$SERVICE" ] || [ "$LOADED" = "$SERVICE:inactive" ]; then
+    echo HELPER_INSTALL_RECOVERY_REQUIRED >&2; exit 75
+  fi
+  use_legacy
+  CORE_INSTALL_OPTION=--repair-selected
+  printf '%s' "$DEST" > "$TXDIR/transaction-source"
+  admin sync-install-path --path "$TXDIR/transaction-source"
+fi
+if [ "$LOADED" = "$SERVICE" ]; then WAS_ACTIVE=1; fi
+if [ "$LOADED" = "$SERVICE:inactive" ]; then REQUIRE_CLOSURE=1; fi
+publish_identity() {
+  [ "$SERVICE" != "$TARGET_SERVICE" ] || return 0
+  # The guarded stop already moved both original inodes. On an ordinary
+  # repair retire the plist before creating another bootable job.
+  if [ -f "$DESCRIPTOR" ]; then mv "$DESCRIPTOR" "$TXDIR/descriptor.original"; fi
+  SERVICE=$TARGET_SERVICE
+  DEST=$TARGET_DEST
+  DESCRIPTOR=$TARGET_PLIST
+  # Stage the replacement with the existing closed-admission descriptor. It
+  # cannot acquire a managed Core until the readiness check has succeeded.
+  if [ "$MIGRATION" -eq 0 ]; then
+    mv "$TXDIR/descriptor" "$TXDIR/descriptor.active"
+    mv "$TXDIR/descriptor.closed" "$TXDIR/descriptor"
+  fi
+  if [ "$KEEP_HELPER" -eq 1 ]; then
+    install -o root -g "$GROUP" -m 0755 "$LEGACY_DEST" "$DEST"
+  fi
+}
+restore_identity() {
+  [ -f "$TXDIR/transaction-source" ] && [ "$SERVICE" = "$TARGET_SERVICE" ] || return 0
+  if [ -f "$DEST" ]; then mv "$DEST" "$TXDIR/helper.candidate" || OK=0; fi
+  if [ -f "$DESCRIPTOR" ]; then mv "$DESCRIPTOR" "$TXDIR/descriptor.candidate" || OK=0; fi
+  use_legacy
+  KEEP_HELPER=0
+}
+"#;
+
 fn transaction(
     paths: &InstallPaths,
     params: &InstallParams,
@@ -226,11 +316,16 @@ migration_activate() {
   admin sync-install-path --path "$DESCRIPTOR" || return 1
   admin sync-install-path --path "$(dirname "$DESCRIPTOR")" || return 1
   launchctl enable "system/$SERVICE" || return 1
-  # Existing candidates make bootstrap fail; only the identity/readiness probe
-  # below decides whether that failure can be accepted.
-  launchctl bootstrap system "$DESCRIPTOR" || :
-  admin migration-candidate --journal "$TXDIR" --id "$CORE_ID" --phase active || return 1
-  admin cancel-upgrade --support "$SUPPORT" || return 1
+  # launchd keeps the original arguments across KeepAlive restarts. Retire
+  # only the closed candidate. A resumed active job may already own a Core.
+  if JOB=$(launchctl print "system/$SERVICE" 2>/dev/null) && closed_job; then
+    admin prepare-upgrade --support "$SUPPORT" || return 1
+    unload_job || return 1
+  fi
+  if [ "$(admin migration-services)" = none ]; then
+    launchctl bootstrap system "$DESCRIPTOR" || return 1
+  fi
+  wait_for_core || return 1
   admin migration-candidate --journal "$TXDIR" --id "$CORE_ID" --phase active || return 1
   set_phase completed || return 1
   rm -f "$TXDIR/recovery-required"
@@ -272,6 +367,7 @@ migration_activate() {
         if [ -f "$2" ]; then admin sync-install-path --path "$2" || return 1; fi
         admin sync-install-path --path "$(dirname "$2")"
       }
+      restore_identity
       restore_original helper "$DEST" "$HAD_HELPER" || OK=0
       restore_original descriptor "$DESCRIPTOR" "$HAD_DESCRIPTOR" || OK=0
       restore_original record "$RECORD" "$HAD_RECORD" || OK=0
@@ -379,7 +475,7 @@ printf '%s\n' polaris-helper-upgrade-v1 > "$TXDIR/transaction-kind"
 printf '%s' "$DEST" > "$TXDIR/transaction-destination"
 printf '%s\n' staging > "$TXDIR/transaction-phase"
 {set_phase}
-for OLD in "$SUPPORT"/helper-upgrade.*; do
+{mac_labels}for OLD in "$SUPPORT"/helper-upgrade.*; do
   [ -e "$OLD" ] || [ -L "$OLD" ] || continue
   [ -d "$OLD" ] && [ ! -L "$OLD" ] && [ "$(owner_mode "$OLD")" = '0:700' ] || {{ echo "HELPER_INSTALL_RECOVERY_REQUIRED $OLD" >&2; exit 75; }}
   admin validate-install-path --path "$OLD"
@@ -387,12 +483,12 @@ for OLD in "$SUPPORT"/helper-upgrade.*; do
     [ -f "$OBJECT" ] && [ ! -L "$OBJECT" ] || {{ echo "HELPER_INSTALL_RECOVERY_REQUIRED $OLD" >&2; exit 75; }}
     admin validate-install-path --path "$OBJECT"
   done
-  [ "$(cat "$OLD/transaction-kind")" = polaris-helper-upgrade-v1 ] && printf '%s' "$DEST" | cmp -s - "$OLD/transaction-destination" || {{ echo "HELPER_INSTALL_RECOVERY_REQUIRED $OLD" >&2; exit 75; }}
+{select_old}  [ "$(cat "$OLD/transaction-kind")" = polaris-helper-upgrade-v1 ] && printf '%s' "{recovery_dest}" | cmp -s - "$OLD/transaction-destination" || {{ echo "HELPER_INSTALL_RECOVERY_REQUIRED $OLD" >&2; exit 75; }}
   OLD_PHASE=$(cat "$OLD/transaction-phase")
   case "$OLD_PHASE" in
     committed-closed|activation-pending)
       [ "$MIGRATION" -eq 1 ] && [ -f "$OLD/migration-preserve" ] || {{ echo HELPER_MIGRATION_ACTIVATION_PENDING >&2; exit 75; }}
-      ADMISSION_TXDIR="$TXDIR"
+{resume_old}      ADMISSION_TXDIR="$TXDIR"
       TXDIR="$OLD"
       touch "$TXDIR/recovery-required"
       migration_activate || {{ echo HELPER_MIGRATION_ACTIVATION_PENDING >&2; exit 1; }}
@@ -436,7 +532,7 @@ if [ "$MIGRATION" -eq 1 ]; then
 fi
 printf '%s' {token} > "$TXDIR/user-token"
 chmod 0600 "$TXDIR/user-token"
-INSTALL_STAGE=core-install
+{mac_transition}INSTALL_STAGE=core-install
 admin core-install --root "$COREDIR" --source {payload} --manifest "$TXDIR/core-manifest.json" --source-owner {identity}{preserve}
 snapshot_registration() {{
   admin snapshot-user --support "$SUPPORT" --identity {identity} --backup "$TXDIR/registration.rollback"
@@ -445,7 +541,7 @@ register_user() {{
   set_phase registration
   REGISTRATION_CHANGED=1
   INSTALL_STAGE=registration
-  admin register-user --support "$SUPPORT" --identity {identity} --confdir {config} --token-file "$TXDIR/user-token"
+{publish_identity}  admin register-user --support "$SUPPORT" --identity {identity} --confdir {config} --token-file "$TXDIR/user-token"
 }}
 restore_registration() {{
   if [ "$REGISTRATION_CHANGED" -eq 1 ]; then
@@ -487,7 +583,7 @@ rollback() {{
       if [ -n "$BOOT" ]; then close_bootstrap || {{ rc=1; OK=0; }}; fi
       exit 1
     fi
-    if [ "$KEEP_HELPER" -eq 0 ]; then
+{restore_identity}    if [ "$KEEP_HELPER" -eq 0 ]; then
     if [ "$HAD_HELPER" -eq 1 ]; then
       install -o root -g "$GROUP" -m 0755 "$TXDIR/helper.rollback" "$DEST.new.$$" && mv -f "$DEST.new.$$" "$DEST" || OK=0
     else rm -f "$DEST" || OK=0; fi
@@ -518,6 +614,27 @@ rollback() {{
   exit "$rc"
 }}
 "#,
+        mac_labels = if mac {
+            mac_service_labels(params.core_id.as_str())
+        } else {
+            String::new()
+        },
+        select_old = if mac {
+            r#"  OLD_DEST=$DEST
+  if printf '%s' "$LEGACY_DEST" | cmp -s - "$OLD/transaction-destination"; then OLD_DEST=$LEGACY_DEST; fi
+"#
+        } else {
+            ""
+        },
+        recovery_dest = if mac { "$OLD_DEST" } else { "$DEST" },
+        resume_old = if mac {
+            "      if [ \"$OLD_DEST\" = \"$LEGACY_DEST\" ]; then use_legacy; fi\n"
+        } else {
+            ""
+        },
+        mac_transition = if mac { MAC_TRANSITION } else { "" },
+        publish_identity = if mac { "  publish_identity\n" } else { "" },
+        restore_identity = if mac { "    restore_identity\n" } else { "" },
         migration_flag = if migration { 1 } else { 0 },
         migration_helpers = if migration { migration_helpers } else { "" },
         migration_rollback = if migration { migration_rollback } else { "" },
@@ -571,6 +688,8 @@ rollback() {{
         identity = shell_quote(&params.user_identity.key()),
         preserve = if migration || mode == InstallMode::Upgrade {
             " --preserve-existing"
+        } else if mac {
+            " $CORE_INSTALL_OPTION"
         } else {
             ""
         },
@@ -636,24 +755,42 @@ restore_authorization() {{
     };
     let platform = if mac {
         let plist = render_mac_plist(&program, &core, support, false);
-        let closed = if migration {
-            format!("cat > \"$TXDIR/descriptor.closed\" <<'POLARIS_CLOSED_DESCRIPTOR_EOF'\n{}\nPOLARIS_CLOSED_DESCRIPTOR_EOF\n",
-                render_mac_plist(&program, &core, support, true))
-        } else {
-            String::new()
-        };
+        let closed = format!("cat > \"$TXDIR/descriptor.closed\" <<'POLARIS_CLOSED_DESCRIPTOR_EOF'\n{}\nPOLARIS_CLOSED_DESCRIPTOR_EOF\n",
+                render_mac_plist(&program, &core, support, true));
         format!(
-            r#"stop_service() {{
-  if launchctl print "system/$SERVICE" >/dev/null 2>&1; then launchctl bootout "system/$SERVICE" || return 1; fi
-  WAIT=50
-  while launchctl print "system/$SERVICE" >/dev/null 2>&1; do
-    WAIT=$((WAIT - 1)); [ "$WAIT" -gt 0 ] || return 1; sleep 0.1
-  done
+            r#"CANDIDATE_CLOSED=0
+stop_service() {{
+  if JOB=$(launchctl print "system/$SERVICE" 2>/dev/null); then
+    if [ -f "$TXDIR/transaction-source" ] && [ "$SERVICE" = "$TARGET_SERVICE" ]; then
+      # If activation may have opened the slot, reacquire normal admission.
+      if [ "$CANDIDATE_CLOSED" -eq 1 ]; then
+        closed_job || return 1
+      else
+        admin prepare-upgrade --support "$SUPPORT" || return 1
+      fi
+    fi
+  else
+    JOB=
+  fi
+  unload_job
 }}
 restore_service() {{
-  if [ "$WAS_ACTIVE" -eq 1 ]; then launchctl enable "system/$SERVICE" && launchctl bootstrap system "$DESCRIPTOR"; fi
+  if [ "$WAS_ACTIVE" -eq 1 ]; then
+    # A manually removed program is restorable from the bundle only if
+    # the installation receipt attests exactly those bytes.
+    if [ ! -f "$DEST" ]; then
+      if [ ! -f "$RECORD" ] || ! admin helper-policy --binary "$TXDIR/helper" --metadata "$RECORD" >/dev/null; then
+        # The original files and registration have been restored as found.
+        # Leave the missing program absent and a subsequent repair possible.
+        echo HELPER_ORIGINAL_PROGRAM_MISSING >&2
+        return 0
+      fi
+      install -o root -g "$GROUP" -m 0755 "$TXDIR/helper" "$DEST" || return 1
+    fi
+    if [ "$HAD_DESCRIPTOR" -eq 0 ]; then echo HELPER_ORIGINAL_PLIST_MISSING >&2; return 0; fi
+    launchctl enable "system/$SERVICE" && launchctl bootstrap system "$DESCRIPTOR"
+  fi
 }}
-if launchctl print "system/$SERVICE" >/dev/null 2>&1; then WAS_ACTIVE=1; fi
 cat > "$TXDIR/descriptor" <<'POLARIS_DESCRIPTOR_EOF'
 {plist}
 POLARIS_DESCRIPTOR_EOF
@@ -747,6 +884,7 @@ set_phase candidate-starting
 launchctl enable "system/$SERVICE"
 launchctl bootstrap system "$DESCRIPTOR"
 CORE_ID=$(cat "$TXDIR/migration-core-id")
+wait_for_core
 admin migration-candidate --journal "$TXDIR" --id "$CORE_ID" --phase closed
 set_phase committed-closed
 migration_activate
@@ -756,8 +894,22 @@ exit 0
 "#
     } else if mac {
         r#"launchctl enable "system/$SERVICE"
+if [ -f "$TXDIR/transaction-source" ]; then CANDIDATE_CLOSED=1; fi
 launchctl bootstrap system "$DESCRIPTOR"
-launchctl print "system/$SERVICE" >/dev/null
+if [ "$CANDIDATE_CLOSED" -eq 1 ]; then
+  wait_for_core
+  stop_service
+  install -o root -g "$GROUP" -m 0644 "$TXDIR/descriptor.active" "$DESCRIPTOR.new.$$"
+  mv -f "$DESCRIPTOR.new.$$" "$DESCRIPTOR"
+  CANDIDATE_CLOSED=0
+  launchctl bootstrap system "$DESCRIPTOR"
+  wait_for_core
+  JOB=$(launchctl print "system/$SERVICE")
+  if closed_job; then exit 1; fi
+  rm -f "$LEGACY_DEST"
+else
+  launchctl print "system/$SERVICE" >/dev/null
+fi
 "#
     } else {
         r#"INSTALL_STAGE=service-start
@@ -788,7 +940,7 @@ fi
         ""
     };
     let retain = format!(
-        r#"if [ "$KEEP_HELPER" -eq 1 ] && [ "$WAS_ACTIVE" -eq 1 ] && admin retain-probe --support "$SUPPORT" --id {id}; then
+        r#"if [ "$KEEP_HELPER" -eq 1 ] && [ "$WAS_ACTIVE" -eq 1 ] && {same_job}admin retain-probe --support "$SUPPORT" --id {id}; then
 trap rollback EXIT
 register_user
 {grant}set_phase completed
@@ -797,6 +949,11 @@ echo polaris-helper-core-only-ok
 exit 0
 fi
 {retained_only}"#,
+        same_job = if mac {
+            "[ \"$SERVICE\" = \"$TARGET_SERVICE\" ] && "
+        } else {
+            ""
+        },
         id = shell_quote(params.core_id.as_str())
     );
     format!("{header}{service_proof}{platform}snapshot_registration\n{retain}{admission}{grant}{takeover}ADMITTED=0\nset_phase completed\ntrap cleanup EXIT\necho polaris-helper-install-ok\n")

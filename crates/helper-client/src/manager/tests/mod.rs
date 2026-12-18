@@ -94,19 +94,49 @@ fn current_pong_wire() -> Vec<u8> {
 
 #[test]
 fn install_paths_mac_match_polaris() {
-    // Polaris HelperManager.ts:30,33-35
     let p = InstallPaths::mac();
     assert_eq!(
         p.binary,
-        PathBuf::from("/Library/PrivilegedHelperTools/com.polaris.helper")
+        PathBuf::from("/Library/PrivilegedHelperTools/com.polarisarch.polaris.helper")
     );
     assert_eq!(
         p.descriptor,
         Some(PathBuf::from(
-            "/Library/LaunchDaemons/com.polaris.helper.plist"
+            "/Library/LaunchDaemons/com.polarisarch.polaris.helper.plist"
         ))
     );
     assert!(p.socket.to_string_lossy().contains("helper.sock"));
+}
+
+#[test]
+fn mac_legacy_installation_keeps_its_job_until_repair() {
+    let legacy = InstallPaths::legacy_mac();
+    let current = InstallPaths::mac();
+    assert_eq!(legacy.service_label, "com.polaris.helper");
+    assert_eq!(legacy.socket, current.socket);
+    assert_eq!(legacy.core_dir, current.core_dir);
+    let mut files = MockSysOps::default();
+    files.exists_paths.extend(legacy.descriptor.clone());
+    let broken = manager(Platform::Mac, files);
+    let status = broken.compute_status_with_client(&HelperClient::new(
+        Box::new(MockConnector {
+            streams: Arc::new(Mutex::new(vec![])),
+        }),
+        Platform::Mac,
+        "",
+    ));
+    assert!(!status.installed && status.needs_repair);
+    let mut files = MockSysOps::default();
+    files.exists_paths.extend(legacy.descriptor.clone());
+    files.exists_paths.insert(legacy.binary.clone());
+    let active = manager(Platform::Mac, files);
+    assert!(active.is_installed());
+    assert_eq!(active.paths(), &legacy);
+    let params = install_params(PathBuf::from("/x"), PathBuf::from("/app/helper"));
+    let repair = active
+        .build_install_script(&params, &"a".repeat(64), InstallMode::Ordinary)
+        .unwrap();
+    assert!(repair.contains("<key>Label</key><string>com.polarisarch.polaris.helper</string>"));
 }
 
 /// win 的 client 连接目标必须是 daemon 创建的那条管道、`sc` 起停的必须是 daemon 注册的那个服务。
@@ -878,7 +908,11 @@ fn unix_upgrade_admission_precedes_every_service_replacement() {
             .lines()
             .find(|line| line.starts_with("admin core-install "));
         assert!(install.is_some_and(|line| line.ends_with(" --preserve-existing")));
-        assert_eq!(script.replacen(" --preserve-existing", "", 1), ordinary);
+        let default_preserve = if mac { " $CORE_INSTALL_OPTION" } else { "" };
+        assert_eq!(
+            script.replacen(" --preserve-existing", default_preserve, 1),
+            ordinary
+        );
         let arm = script.find("trap rollback EXIT").unwrap();
         let admit = script[arm..].find("prepare-upgrade --support").unwrap() + arm;
         let mutate = script[admit..].find("MUTATED=1").unwrap() + admit;
@@ -1464,7 +1498,7 @@ fn retained_binary_requires_live_content_receipt_or_repair_without_downgrade() {
         let policy = script
             .find("'helper-policy retain') KEEP_HELPER=1")
             .unwrap();
-        let probe = script.find("retain-probe --support").unwrap();
+        let probe = script.rfind("retain-probe --support").unwrap();
         let admit = script.find("trap rollback EXIT").unwrap();
         assert!(policy < probe && probe < admit);
         assert!(script.contains("if [ \"$KEEP_HELPER\" -eq 0 ]; then"));
@@ -1583,6 +1617,175 @@ mod unix_journal_recovery {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
+
+    // Exercise the generated transaction after staged file verification. All
+    // paths, launchd state and privileged operations are local to this fixture.
+    #[test]
+    fn mac_service_rename_and_rollback_share_the_original_lease() {
+        let [script, _] = unix_scripts();
+        let paths = &script[script.find("\nDEST=").unwrap()..script.find("\nMIGRATION=").unwrap()];
+        let init = &script
+            [script.find("\nLEASED=0").unwrap()..script.find("\nINSTALL_STAGE=staging").unwrap()];
+        let transaction = &script[script.find("\nINSTALL_STAGE=journal").unwrap()..];
+        let test = r#"
+set -eu
+umask 077
+BOOT='' MIGRATION=0
+@paths@
+@init@
+TXDIR="$SUPPORT/helper-admission.current"
+mkdir -p "$(dirname "$DEST")" "$(dirname "$DESCRIPTOR")" "$TXDIR" "$COREDIR"
+printf bundled > "$TXDIR/helper"
+touch "$TXDIR/core-manifest.json" "$COREDIR/original"
+old='com.polaris.helper'
+binary="$(dirname "$DEST")/$old"
+plist="$(dirname "$DESCRIPTOR")/$old.plist"
+previous="$SUPPORT/helper-upgrade.previous"
+mkdir "$previous"
+printf polaris-helper-upgrade-v1 > "$previous/transaction-kind"
+printf '%s' "$binary" > "$previous/transaction-destination"
+printf completed > "$previous/transaction-phase"
+touch "$previous/helper"
+printf none > loaded
+if [ "$case_name" != clean ]; then
+  printf '%s' "$old" > loaded
+  printf old > "$plist"
+  case "$case_name" in missing|dormant|deleted-fail) ;; *) printf original > "$binary";; esac
+fi
+owner_mode() { echo 0:700; }
+sleep() { :; }
+install() { cp "$7" "$8"; }
+admin() {
+  case "$1" in
+    migration-services)
+      [ "$case_name" != unknown ] || return 1
+      if [ "$case_name" = dormant ] && [ "$(cat loaded)" = "$old" ]; then echo "$old:inactive"; else cat loaded; fi;;
+    helper-policy) if [ -f "$3" ]; then echo 'helper-policy retain'; else echo 'helper-policy replace'; fi;;
+    core-install) [ "$case_name" = clean ] || [ "${10}" = --repair-selected ] || return 1;;
+    prepare-upgrade) [ "$case_name" != busy ] && [ "$case_name" != dormant ] && [ "$(cat loaded)" = "$old" ] || return 1;;
+    register-user) [ "$(cat loaded)" = none ] || return 1; touch registered;;
+    restore-user) rm -f registered;;
+    retain-probe)
+      if [ "$case_name" = active-unreachable ] && [ -f activated ]; then return 1; fi
+      [ "$case_name" != no-listener ] && [ "$case_name" != deleted-fail ] && [ "$(cat loaded)" = "$TARGET_SERVICE" ] && [ "$5" = "$CORE_ID" ];;
+    cancel-upgrade) [ "$(cat loaded)" = "$old" ];;
+    validate-install-path|sync-install-path|snapshot-user|helper-record) ;;
+    *) return 93;;
+  esac
+}
+launchctl() {
+  case "$1" in
+    print)
+      [ "$2" = "system/$(cat loaded)" ] || return 1
+      printf 'service = %s\n' "$2"
+      if [ -f loaded.plist ] && grep -q -- --upgrade-closed loaded.plist; then printf '\t\t--upgrade-closed\n'; fi;;
+    bootout) [ "$2" = "system/$(cat loaded)" ] || return 1; printf none > loaded;;
+    bootstrap)
+      [ "$(cat loaded)" = none ] && [ -f "$3" ] && [ -f "$DEST" ] || return 1
+      if [ "$case_name" = fail ] && [ "$SERVICE" = "$TARGET_SERVICE" ]; then return 1; fi
+      if [ "$SERVICE" = "$TARGET_SERVICE" ] && [ "$case_name" != clean ]; then
+        if [ ! -f candidate ]; then
+          grep -q -- --upgrade-closed "$3" || return 1
+          touch candidate
+        else
+          [ "$case_name" != activation-fail ] || return 1
+          touch activated
+        fi
+      fi
+      # KeepAlive uses the originally loaded arguments even after a file swap.
+      cp "$3" loaded.plist
+      printf '%s' "$SERVICE" > loaded;;
+    enable) ;;
+    *) return 94;;
+  esac
+}
+@transaction@
+"#.replace("@paths@",paths).replace("@init@",init)
+        .replace("@transaction@",transaction).replace("/Library/", "./Library/");
+        for scenario in [
+            "clean",
+            "retain",
+            "missing",
+            "dormant",
+            "busy",
+            "unknown",
+            "fail",
+            "activation-fail",
+            "active-unreachable",
+            "no-listener",
+            "deleted-fail",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path();
+            let result = Command::new("/bin/sh")
+                .current_dir(path)
+                .env("case_name", scenario)
+                .args(["-c", &test])
+                .output()
+                .unwrap();
+            let success = matches!(scenario, "clean" | "retain" | "missing" | "dormant");
+            assert_eq!(
+                result.status.success(),
+                success,
+                "{scenario}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let (installed, retired) = if success {
+                (InstallPaths::mac(), InstallPaths::legacy_mac())
+            } else {
+                (InstallPaths::legacy_mac(), InstallPaths::mac())
+            };
+            let local = |p: &Path| path.join(p.strip_prefix("/").unwrap());
+            let loaded = fs::read_to_string(path.join("loaded")).unwrap();
+            let support = local(&installed.core_dir).parent().unwrap().to_owned();
+            let journal = support.join("helper-upgrade.current");
+            if scenario == "active-unreachable" {
+                // An active job might already own a session. A failed probe
+                // cannot authorize stopping it or restoring the previous job.
+                assert_eq!(loaded, InstallPaths::mac().service_label);
+                assert!(journal.join("recovery-required").is_file());
+                assert!(local(&installed.binary).exists());
+                assert!(local(&installed.core_dir).join("original").exists());
+                continue;
+            }
+            assert!(
+                !fs::read_dir(&support).unwrap().any(|e| e
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("helper-upgrade.")),
+                "{scenario}"
+            );
+            assert_eq!(
+                path.join("activated").exists(),
+                success && scenario != "clean",
+                "{scenario}"
+            );
+            assert!(local(&installed.descriptor.unwrap()).is_file());
+            assert!(!local(&retired.binary).exists());
+            assert!(!local(&retired.descriptor.unwrap()).exists());
+            assert!(local(&installed.core_dir).join("original").exists());
+            assert_eq!(path.join("registered").exists(), success);
+            if scenario == "deleted-fail" {
+                assert_eq!(loaded, "none");
+                assert!(!local(&installed.binary).exists());
+                continue;
+            }
+            assert_eq!(loaded, installed.service_label, "{scenario}");
+            if success {
+                let job = fs::read_to_string(path.join("loaded.plist")).unwrap();
+                assert!(!job.contains("--upgrade-closed"), "{scenario}");
+            }
+            assert_eq!(
+                fs::read_to_string(local(&installed.binary)).unwrap(),
+                if matches!(scenario, "clean" | "missing" | "dormant") {
+                    "bundled"
+                } else {
+                    "original"
+                }
+            );
+        }
+    }
 
     fn recover(
         phase: &str,
@@ -1788,9 +1991,9 @@ fn unix_rollback_stops_before_restoring_when_shutdown_is_unconfirmed() {
 fn unix_registration_changes_follow_readiness_or_admission_and_stop() {
     for script in unix_scripts() {
         let header_call = "\nregister_user\n";
-        let retained = script.find("retain-probe --support").unwrap();
+        let retained = script.rfind("retain-probe --support").unwrap();
         let first_register = script.find(header_call).unwrap();
-        let admission = script.find("prepare-upgrade --support").unwrap();
+        let admission = script.find("if ! admin prepare-upgrade --support").unwrap();
         let stop = script[admission..].find("then stop_service; fi").unwrap() + admission;
         let next_register = script[stop..].find(header_call).unwrap() + stop;
         assert!(retained < first_register && first_register < admission);
@@ -2007,7 +2210,10 @@ fn migration_uses_real_closed_plist_renderer_before_candidate_start() {
     let mut expected_closed = expected;
     expected_closed.push("--upgrade-closed".into());
     assert_eq!(arguments(&closed), expected_closed);
-    assert!(!ordinary.contains("POLARIS_CLOSED_DESCRIPTOR_EOF"));
+    assert_eq!(
+        descriptor(&ordinary, "POLARIS_CLOSED_DESCRIPTOR_EOF"),
+        closed
+    );
     let install_closed = migration
         .find("install -o root -g \"$GROUP\" -m 0644 \"$TXDIR/descriptor.closed\"")
         .unwrap();
@@ -2016,7 +2222,7 @@ fn migration_uses_real_closed_plist_renderer_before_candidate_start() {
     let policy = migration
         .find("'helper-policy retain') KEEP_HELPER=1")
         .unwrap();
-    let prove_retained = migration.find("retain-probe --support").unwrap();
+    let prove_retained = migration.rfind("retain-probe --support").unwrap();
     let refuse = migration
         .find("HELPER_COMPATIBLE_RETAIN_UNCONFIRMED")
         .unwrap();

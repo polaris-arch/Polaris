@@ -1699,6 +1699,14 @@ fn helper_upgrade_deferral_recognizes_the_observed_macos_marker_not_exit_code_or
 #[test]
 fn helper_install_mode_is_typed_and_defaults_to_ordinary() {
     assert_eq!(HelperInstallMode::default(), HelperInstallMode::Ordinary);
+    let repair: HelperInstallMode = serde_json::from_str(r#""repair""#).unwrap();
+    assert!(repair.supported_on(Platform::Mac));
+    assert!(!repair.supported_on(Platform::Linux));
+    assert!(!repair.supported_on(Platform::Win));
+    assert_eq!(
+        repair.manager_mode(),
+        HelperInstallMode::Ordinary.manager_mode()
+    );
     assert_eq!(
         serde_json::from_str::<HelperInstallMode>("\"stopAndUpgrade\"").unwrap(),
         HelperInstallMode::StopAndUpgrade

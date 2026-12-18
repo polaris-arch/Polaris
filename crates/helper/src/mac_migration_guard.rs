@@ -11,7 +11,6 @@ use crate::mac_migration_observer::{
 };
 use crate::protected_install_path::ProtectedPath;
 use polaris_helper_client::InstallPaths;
-use polaris_helper_proto::Platform;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::fs::{self, OpenOptions};
@@ -155,13 +154,9 @@ struct Installation {
     core: Vec<ProtectedPath>,
 }
 impl Installation {
-    fn open() -> io::Result<Self> {
-        Self::open_with_core(true)
-    }
     // Committed activation only validates the already committed fixed candidate
     // binding. Old payload/trash changes cannot authorize rollback at this point.
-    fn open_with_core(include_core: bool) -> io::Result<Self> {
-        let paths = InstallPaths::for_platform(Platform::Mac);
+    fn open(paths: InstallPaths, include_core: bool) -> io::Result<Self> {
         let support_path = paths
             .core_dir
             .parent()
@@ -238,7 +233,7 @@ impl Installation {
         }
         // Re-enumerate all names, including .trash/.staging and nested versions.
         // Hashing held files alone cannot prove that no new image was installed.
-        let fresh = Self::open()?;
+        let fresh = Self::open(self.paths.clone(), true)?;
         if fresh.objects()? != original {
             return Err(rejected("managed installation tree changed"));
         }
@@ -295,13 +290,15 @@ fn collect_core(
 }
 
 struct Journal {
+    source: InstallPaths,
+    destination: InstallPaths,
     held: ProtectedPath,
     lease: ProtectedPath,
     id: String,
 }
 impl Journal {
     fn open(path: &Path) -> io::Result<Self> {
-        let paths = InstallPaths::for_platform(Platform::Mac);
+        let paths = InstallPaths::mac();
         let support = paths
             .core_dir
             .parent()
@@ -327,16 +324,32 @@ impl Journal {
         // This reuses fd 9's inherited open-file description. Opening a new
         // descriptor and acquiring another lock is deliberately not a fallback.
         crate::process_lease::apply(&lease.path, 9, false)?;
-        let value = Self {
+        let mut value = Self {
+            source: paths.clone(),
+            destination: paths,
             held,
             lease,
             id: id.to_owned(),
         };
-        if value.read("transaction-kind", 128)? != b"polaris-helper-upgrade-v1\n"
-            || value.read("transaction-destination", 1024)?
-                != paths.binary.as_os_str().as_encoded_bytes()
-        {
+        // A legacy uninstall binds both ends to the old job. During a rename
+        // only the stop proof and original inodes belong to that job.
+        let legacy = InstallPaths::legacy_mac();
+        let dest = value.read("transaction-destination", 1024)?;
+        if value.read("transaction-kind", 128)? != b"polaris-helper-upgrade-v1\n" {
             return Err(rejected("journal transaction binding differs"));
+        }
+        if dest == legacy.binary.as_os_str().as_encoded_bytes() {
+            value.destination = legacy.clone();
+            value.source = legacy;
+        } else if dest != value.destination.binary.as_os_str().as_encoded_bytes() {
+            return Err(rejected("unknown helper destination"));
+        } else if path.join("transaction-source").try_exists()? {
+            if value.read("transaction-source", 1024)?
+                != legacy.binary.as_os_str().as_encoded_bytes()
+            {
+                return Err(rejected("unknown helper source"));
+            }
+            value.source = legacy;
         }
         Ok(value)
     }
@@ -603,6 +616,44 @@ fn service_absent(label: &str) -> io::Result<()> {
     }
     Ok(())
 }
+// Both generations share a socket. Only a complete system inventory can
+// distinguish an absent job from a failed per-job launchctl request.
+fn service_identity() -> io::Result<String> {
+    let current = InstallPaths::mac();
+    let legacy = InstallPaths::legacy_mac();
+    let inventory = launchctl(&["print", "system"], COMMAND_BUDGET)?;
+    let pid = |name| launchd::system_service_pid(&inventory, name);
+    let (job, pid) = match (pid(current.service_label)?, pid(legacy.service_label)?) {
+        (Some(pid), None) => (current, pid),
+        (None, Some(pid)) => (legacy, pid),
+        (None, None) => {
+            endpoint_closed(&current.socket)?;
+            return Ok("none".into());
+        }
+        (Some(_), Some(_)) => return Err(rejected("both Polaris helper services are loaded")),
+    };
+    // A deleted program cannot restart. Only this specific inactive job may
+    // be deregistered without a live helper's empty-slot admission.
+    if pid == 0 && !job.binary.try_exists()? {
+        let domain = format!("system/{}", job.service_label);
+        let loaded = launchctl(&["print", &domain], COMMAND_BUDGET)?;
+        let plist = job.descriptor.as_ref().expect("launchd plist");
+        if !loaded
+            .lines()
+            .any(|l| l == format!("\tpath = {}", plist.display()))
+            || !loaded
+                .lines()
+                .any(|l| l == format!("\tprogram = {}", job.binary.display()))
+            || loaded.lines().any(|l| l.starts_with("\tpid = "))
+        {
+            return Err(rejected("inactive job identity not confirmed"));
+        }
+        endpoint_closed(&job.socket)?;
+        return Ok(format!("{}:inactive", job.service_label));
+    }
+    Ok(job.service_label.into())
+}
+
 fn fenced(label: &str) -> io::Result<()> {
     if !disabled(label)? {
         return Err(rejected("launchd relaunch fence is not disabled"));
@@ -755,7 +806,7 @@ fn validate_rename_devices(journal_device: u64, source_devices: &[u64]) -> io::R
 
 fn stop(journal: &Journal) -> io::Result<()> {
     // Establish all read-only facts and hold every guard before the first mutation.
-    let installation = Installation::open()?;
+    let installation = Installation::open(journal.source.clone(), true)?;
     let mut rename_devices = vec![
         installation.helper.file.metadata()?.dev(),
         installation.plist.file.metadata()?.dev(),
@@ -948,7 +999,7 @@ fn completed_stop(journal: &Journal) -> io::Result<StopReceipt> {
 }
 fn recheck(journal: &Journal) -> io::Result<()> {
     let receipt = completed_stop(journal)?;
-    let installation = Installation::open()?;
+    let installation = Installation::open(journal.source.clone(), true)?;
     installation.unchanged(&receipt.objects)?;
     let facts = installation.facts()?;
     if Configuration::new(&facts, receipt.configuration.actual_exit_timeout_seconds)
@@ -1055,7 +1106,7 @@ fn candidate(
     if journal.read("migration-core-id", 256)? != format!("{}\n", id.as_str()).as_bytes() {
         return Err(rejected("candidate core ID differs from journal"));
     }
-    let installation = Installation::open_with_core(!committed)?;
+    let installation = Installation::open(journal.destination.clone(), !committed)?;
     let utility = ProtectedPath::open(&journal.held.path.join("helper"), false)?;
     let sealed = snapshot(&utility)?;
     let helper_object = snapshot(&installation.helper)?;
@@ -1137,15 +1188,8 @@ fn candidate(
     }
     let domain = format!("system/{}", installation.paths.service_label);
     let print = launchctl(&["print", &domain], COMMAND_BUDGET)?;
-    let (loaded, facts) =
-        match launchd::validate_loaded_print(&print, &closed, &installation.expected()) {
-            Ok(value) => (value, closed),
-            Err(_) if active => (
-                launchd::validate_loaded_print(&print, &plain, &installation.expected())?,
-                plain,
-            ),
-            Err(error) => return Err(error),
-        };
+    let facts = if active { plain } else { closed };
+    let loaded = launchd::validate_loaded_print(&print, &facts, &installation.expected())?;
     let objects = installation.objects()?;
     let (helper, managed) = installation.executables()?;
     let target = Target {
@@ -1282,7 +1326,15 @@ fn rollback(journal: &Journal) -> io::Result<()> {
         ));
     }
     let original = completed_stop(journal)?;
-    let paths = InstallPaths::for_platform(Platform::Mac);
+    let paths = &journal.destination;
+    let source = &journal.source;
+    if original.configuration.label != source.service_label {
+        return Err(rejected("rollback source changed since stop"));
+    }
+    let original_plist = source
+        .descriptor
+        .as_deref()
+        .ok_or_else(|| rejected("missing original plist"))?;
     let descriptor = paths
         .descriptor
         .as_deref()
@@ -1301,9 +1353,9 @@ fn rollback(journal: &Journal) -> io::Result<()> {
     let mut originals = Vec::new();
     let mut original_helper = None;
     for object in &original.objects {
-        let backup = if object.path == paths.binary {
+        let backup = if object.path == source.binary {
             Some("helper.original")
-        } else if object.path == descriptor {
+        } else if object.path == original_plist {
             Some("descriptor.original")
         } else if object.path == support.join("helper-installed.json") {
             Some("record.original")
@@ -1341,7 +1393,7 @@ fn rollback(journal: &Journal) -> io::Result<()> {
             }
             held
         };
-        if object.path == paths.binary {
+        if object.path == source.binary {
             original_helper = Some(originals.len());
         }
         originals.push(held);
@@ -1389,7 +1441,7 @@ fn rollback(journal: &Journal) -> io::Result<()> {
         let old = original
             .objects
             .iter()
-            .find(|p| p.path == descriptor)
+            .find(|p| p.path == original_plist)
             .ok_or_else(|| rejected("missing original plist object"))?;
         if !same_original(current, old)?
             && (actual.sha256 != closed_object.sha256 || actual.size != closed_object.size)
@@ -1728,7 +1780,8 @@ pub(crate) fn run(args: &[String]) -> Option<std::process::ExitCode> {
     let verb = args.first()?.as_str();
     if !matches!(
         verb,
-        "migration-stop"
+        "migration-services"
+            | "migration-stop"
             | "migration-recheck"
             | "migration-candidate"
             | "migration-rollback"
@@ -1740,7 +1793,15 @@ pub(crate) fn run(args: &[String]) -> Option<std::process::ExitCode> {
         if !cfg!(target_os = "macos") || !nix::unistd::Uid::effective().is_root() {
             return Err(rejected("root macOS administrative invocation required"));
         }
-        if args.len() < 3 || args[1] != "--journal" || args[2].contains(['\n', '\r', '\0']) {
+        if verb == "migration-services" && args.len() == 1 {
+            println!("{}", service_identity()?);
+            return Ok(());
+        }
+        if verb == "migration-services"
+            || args.len() < 3
+            || args[1] != "--journal"
+            || args[2].contains(['\n', '\r', '\0'])
+        {
             return Err(rejected("invalid migration administrative arguments"));
         }
         if verb == "migration-candidate" {
@@ -1776,7 +1837,7 @@ pub(crate) fn run(args: &[String]) -> Option<std::process::ExitCode> {
                 println!("migration-candidate-{}", args[6]);
             } else if verb == "migration-uninstall-preflight-unchanged" {
                 println!("uninstall-preflight-unchanged");
-            } else {
+            } else if verb != "migration-services" {
                 println!("{verb}-closed");
             }
             std::process::ExitCode::SUCCESS

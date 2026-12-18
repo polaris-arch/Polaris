@@ -314,7 +314,7 @@ fn persistent_ownmask_and_same_journal_crash_boundaries_keep_actual_object_custo
         "preserve_flat(journal)?",
         "crate::core_cli::install(",
     );
-    assert!(stage.contains("preserve_existing: true"));
+    assert!(stage.contains("mode: crate::core_cli::InstallMode::Preserve"));
     assert!(
         stage.contains("compatible retained helper requires ordinary repair; downgrade refused")
     );

@@ -76,6 +76,7 @@ fn mac_uninstall_inert_shell_removes_data_only_after_proved_retirement() {
         "lease-acquire",
         "migration-stop",
         "migration-recheck",
+        "migration-services",
         "move-descriptor",
         "old-journal",
         "preflight",
@@ -116,6 +117,7 @@ fn mac_uninstall_inert_shell_removes_data_only_after_proved_retirement() {
             r#"set -eu
 umask 077
 MAINTENANCE_MAC=1
+SERVICE=com.polarisarch.polaris.helper
 SUPPORT={support}
 BOOT={boot}
 DEST={helper}
@@ -134,6 +136,8 @@ admin() {{
   fi
   [ "$1" != "$FAILURE" ] || return 1
   case "$1" in
+    migration-services)
+      if grep -q '^migration-recheck$' "$TRACE"; then echo none; else echo "$SERVICE"; fi;;
     lease-acquire|sync-install-path|migration-stop|migration-recheck) ;;
     *) return 90;;
   esac
@@ -155,7 +159,7 @@ mv() {{
             trace = shell_quote(root.join("trace").to_str().unwrap()),
             lease_open = LEASE_OPEN,
             set_phase = SET_PHASE,
-            common = COMMON_TRANSACTION,
+            common = maintenance_transaction(true),
             retirement = MAC_RETIREMENT,
         );
         let output = std::process::Command::new("/bin/sh")
@@ -190,7 +194,10 @@ mv() {{
             std::fs::read_to_string(support.join("user-data")).unwrap(),
             "preserved user state"
         );
-        if matches!(failure, "lease-acquire" | "preflight") {
+        if matches!(
+            failure,
+            "lease-acquire" | "preflight" | "migration-services"
+        ) {
             assert!(journals.is_empty());
             assert_eq!(std::fs::metadata(&helper).unwrap().ino(), helper_id);
             assert_eq!(std::fs::metadata(&descriptor).unwrap().ino(), descriptor_id);
@@ -206,7 +213,10 @@ mv() {{
             };
             assert_eq!(std::fs::metadata(helper_path).unwrap().ino(), helper_id);
         }
-        if matches!(failure, "lease-acquire" | "old-journal") {
+        if matches!(
+            failure,
+            "lease-acquire" | "old-journal" | "migration-services"
+        ) {
             assert!(!std::fs::read_to_string(root.join("trace"))
                 .unwrap()
                 .contains("migration-stop"));
@@ -273,7 +283,7 @@ rm() {{
             failure = shell_quote(failure),
             lease_open = LEASE_OPEN,
             set_phase = SET_PHASE,
-            common = COMMON_TRANSACTION,
+            common = maintenance_transaction(false),
             removal = LINUX_REMOVAL,
         );
         let output = std::process::Command::new("/bin/sh")

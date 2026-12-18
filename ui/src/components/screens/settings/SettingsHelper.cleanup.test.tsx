@@ -154,7 +154,7 @@ it.each(['lin', 'mac', 'win'])('%s shows the installed helper while awaiting aut
   vi.mocked(helperApi.install).mockResolvedValueOnce({ success: true, status: installed } as never);
   click('helper.repairAction');
   await vi.waitFor(() => expect(h.state[1]).toBe('installed'));
-  expect(helperApi.install).toHaveBeenCalledExactlyOnceWith();
+  expect(vi.mocked(helperApi.install).mock.calls).toEqual(platform === 'mac' ? [['repair']] : [[]]);
   vi.mocked(helperApi.install).mockClear();
   const missingCore = { ...installed, ready: false, selectedCore: { state: 'absent' } };
   vi.mocked(helperApi.getStatus).mockResolvedValue(missingCore as never);

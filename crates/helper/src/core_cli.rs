@@ -8,23 +8,32 @@ use polaris_helper_proto::core_manifest::{CoreId, InstalledCoreManifest};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallMode {
+    Standard,
+    /// Never repair or prune any existing payload during a guarded upgrade.
+    Preserve,
+    /// Repair the selected ID under its lease, keeping other IDs for rollback.
+    RepairSelected,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct InstallArgs {
     pub root: PathBuf,
     pub source: PathBuf,
     pub manifest: PathBuf,
     pub source_owner: Option<polaris_helper_proto::core_protocol::CallerIdentity>,
-    /// Migration preserves every previous payload; no repair-in-place or GC.
-    pub preserve_existing: bool,
+    pub mode: InstallMode,
 }
 
 impl InstallArgs {
     pub fn parse(args: &[String]) -> Result<Self, &'static str> {
-        let preserve_existing = args.last().map(String::as_str) == Some("--preserve-existing");
-        let args = if preserve_existing {
-            &args[..args.len() - 1]
-        } else {
-            args
+        let (mode, args) = match args.split_last() {
+            Some((flag, rest)) if flag == "--preserve-existing" => (InstallMode::Preserve, rest),
+            Some((flag, rest)) if flag == "--repair-selected" => {
+                (InstallMode::RepairSelected, rest)
+            }
+            _ => (InstallMode::Standard, args),
         };
         if !matches!(args.len(), 7 | 9) || args[0] != "core-install" {
             return Err("invalid core-install arguments");
@@ -48,7 +57,7 @@ impl InstallArgs {
             }
         }
         let value = Self {
-            preserve_existing,
+            mode,
             root: root.ok_or("missing root")?,
             source: source.ok_or("missing source")?,
             manifest: manifest.ok_or("missing manifest")?,
@@ -194,7 +203,7 @@ fn install_from_system_package() -> io::Result<Option<String>> {
         manifest: source.join("core-manifest.json"),
         source,
         source_owner: Some(polaris_helper_proto::core_protocol::CallerIdentity::Unix(0)),
-        preserve_existing: true,
+        mode: InstallMode::Preserve,
     })?;
     if !matches!(
         admin_probe::retained_core_status(&client, protocol, &id)?,
@@ -268,7 +277,11 @@ fn install_bundled_with_preservation(
         source: source.to_path_buf(),
         manifest: source.join("core-manifest.json"),
         source_owner: None,
-        preserve_existing,
+        mode: if preserve_existing {
+            InstallMode::Preserve
+        } else {
+            InstallMode::Standard
+        },
     };
     install_from(&args, owner, owner.uid, Some(id))
 }
@@ -422,12 +435,14 @@ fn install_from(
         }
         _ => None,
     };
-    if args.preserve_existing {
+    if args.mode == InstallMode::Preserve {
         store.install_preserving(&manifest, &args.source, source_uid, source_sid)?;
     } else {
         store.install(&manifest, &args.source, source_uid, source_sid)?;
     }
-    retain_only_installed(&store, &CoreId::parse(&manifest.id).map_err(invalid)?);
+    if args.mode == InstallMode::Standard {
+        retain_only_installed(&store, &CoreId::parse(&manifest.id).map_err(invalid)?);
+    }
     Ok(format!(
         "core-installed {} {}",
         manifest.id, manifest.core.version
@@ -548,7 +563,8 @@ pub fn run(args: &[String]) -> Option<std::process::ExitCode> {
     if args.first().is_some_and(|verb| {
         matches!(
             verb.as_str(),
-            "migration-stop"
+            "migration-services"
+                | "migration-stop"
                 | "migration-recheck"
                 | "migration-candidate"
                 | "migration-rollback"

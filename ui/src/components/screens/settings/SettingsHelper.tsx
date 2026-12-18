@@ -172,7 +172,11 @@ export default function SettingsHelper() {
     toast.error(title, helperActionErrorText('failed', t));
   }
 
-  /** 安装/升级/修复共用（三态按钮都指向它）。 */
+  // Only explicit macOS service maintenance may retire the legacy launchd job.
+  function repair() {
+    return runInstall(platform === 'mac' ? 'repair' : undefined);
+  }
+
   function install() {
     return runInstall();
   }
@@ -424,7 +428,7 @@ export default function SettingsHelper() {
                   {recheckButton}
                   {/* An absent handshake may mean lost authorization or a temporary disconnect. */}
                   {platform !== 'lin' && !status?.selectedCore?.admission && status?.needsRepair && status.version == null && (
-                    <Button variant="ghost" size="sm" onClick={install} disabled={busy}><span>{t('helper.repairAction')}</span></Button>
+                    <Button variant="ghost" size="sm" onClick={repair} disabled={busy}><span>{t('helper.repairAction')}</span></Button>
                   )}
                 </>} />
             </div>
@@ -564,7 +568,7 @@ export default function SettingsHelper() {
               </div>
               <div className="card-sub">{t(status?.selectedCore?.admission && coreAdmissionIsDamage(status.selectedCore.admission) ? 'helper.coreAdmission.damaged' : 'helper.repairDesc')}</div>
               <div style={{ display: 'flex', gap: 9, marginTop: 14 }}>
-                <Button variant="flow" size="sm" onClick={migrationAvailable ? stopAndUpgrade : install} disabled={busy}>
+                <Button variant="flow" size="sm" onClick={migrationAvailable ? stopAndUpgrade : repair} disabled={busy}>
                   <span>{migrationAvailable ? t('helper.stopAndUpgradeAction') : t('helper.repairAction')}</span>
                 </Button>
               </div>

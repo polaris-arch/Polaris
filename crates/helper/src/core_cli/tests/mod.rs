@@ -27,10 +27,22 @@ fn administrative_arguments_are_exact_and_allow_a_root_sealed_manifest() {
         "--manifest",
         r"C:\stage\core-manifest.json",
     ]);
-    assert!(!InstallArgs::parse(&valid).unwrap().preserve_existing);
+    assert_eq!(
+        InstallArgs::parse(&valid).unwrap().mode,
+        InstallMode::Standard
+    );
     let mut preserve = valid.clone();
     preserve.push("--preserve-existing".into());
-    assert!(InstallArgs::parse(&preserve).unwrap().preserve_existing);
+    assert_eq!(
+        InstallArgs::parse(&preserve).unwrap().mode,
+        InstallMode::Preserve
+    );
+    let mut repair = valid.clone();
+    repair.push("--repair-selected".into());
+    assert_eq!(
+        InstallArgs::parse(&repair).unwrap().mode,
+        InstallMode::RepairSelected
+    );
     preserve.push("--preserve-existing".into());
     assert!(InstallArgs::parse(&preserve).is_err());
     let mut valued = valid.clone();
@@ -229,7 +241,7 @@ fn bundled_install_admits_only_the_requested_id_from_a_trusted_directory() {
         source: source.clone(),
         manifest: source.join("core-manifest.json"),
         source_owner: None,
-        preserve_existing: false,
+        mode: InstallMode::Standard,
     };
     let receipt = root.join("manifests").join(format!("{}.json", id.as_str()));
     let other = CoreId::parse(&"f".repeat(64)).unwrap();
@@ -239,13 +251,20 @@ fn bundled_install_admits_only_the_requested_id_from_a_trusted_directory() {
         .unwrap()
         .starts_with("core-installed "));
     assert!(receipt.exists());
+    let version = root.join("versions").join(id.as_str());
+    let repair = InstallArgs {
+        mode: InstallMode::RepairSelected,
+        ..args
+    };
+    std::fs::remove_file(&receipt).unwrap();
+    install_from(&repair, owner, owner.uid, Some(&id)).unwrap();
+    assert!(receipt.is_file() && version.is_dir());
     // A retirement interrupted after the manifest went (orphan version) or
     // after only the version went blocks the App's preserving admission until
     // that admission first finishes it.
-    let version = root.join("versions").join(id.as_str());
     let preserving = InstallArgs {
-        preserve_existing: true,
-        ..args
+        mode: InstallMode::Preserve,
+        ..repair
     };
     let interrupted: [&dyn Fn(); 2] = [&|| std::fs::remove_file(&receipt).unwrap(), &|| {
         std::fs::set_permissions(&version, std::fs::Permissions::from_mode(0o700)).unwrap();

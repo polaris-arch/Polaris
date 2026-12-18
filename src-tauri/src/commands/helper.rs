@@ -50,7 +50,7 @@ pub async fn helper_get_status(
     Ok(
         match tokio::task::spawn_blocking(move || helper.status()).await {
             Ok(s) => ApiResponse::ok(s),
-            Err(e) => ApiResponse::err(format!("helper 状态任务异常终止: {e}")),
+            Err(e) => ApiResponse::err(format!("Polaris 提权助手状态任务异常终止: {e}")),
         },
     )
 }
@@ -78,7 +78,7 @@ pub async fn helper_install(
                 Ok(mode) => mode,
                 Err(error) => {
                     return Ok(ApiResponse::err(format!(
-                        "助手安装状态检查异常终止: {error}"
+                        "Polaris 提权助手安装状态检查异常终止: {error}"
                     )))
                 }
             }
@@ -124,7 +124,7 @@ pub async fn helper_install(
             Ok(None) => {}
             Err(error) => {
                 return Ok(ApiResponse::err(format!(
-                    "助手升级状态检查异常终止: {error}"
+                    "Polaris 提权助手升级状态检查异常终止: {error}"
                 )))
             }
         }
@@ -143,7 +143,7 @@ pub async fn helper_install(
     let proxy_status = state.proxy().status();
     if matches!(
         mode,
-        HelperInstallMode::Ordinary | HelperInstallMode::Upgrade
+        HelperInstallMode::Ordinary | HelperInstallMode::Repair | HelperInstallMode::Upgrade
     ) && helper_install_blocked_by_proxy(proxy_status.running, proxy_status.started_via_helper)
     {
         return Ok(ApiResponse::ok(HelperActionResult {
@@ -165,7 +165,7 @@ pub async fn helper_install(
     .await;
     Ok(match outcome {
         Ok(r) => ApiResponse::ok(r),
-        Err(e) => ApiResponse::err(format!("helper 安装任务异常终止: {e}")),
+        Err(e) => ApiResponse::err(format!("Polaris 提权助手安装任务异常终止: {e}")),
     })
 }
 
@@ -508,7 +508,7 @@ pub async fn helper_uninstall(
 
     Ok(match outcome {
         Ok(r) => ApiResponse::ok(r),
-        Err(e) => ApiResponse::err(format!("helper 卸载任务异常终止: {e}")),
+        Err(e) => ApiResponse::err(format!("Polaris 提权助手卸载任务异常终止: {e}")),
     })
 }
 

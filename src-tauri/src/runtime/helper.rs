@@ -245,6 +245,7 @@ pub enum HelperActionErrorCode {
 pub enum HelperInstallMode {
     #[default]
     Ordinary,
+    Repair,
     CoreOnly,
     Upgrade,
     StopAndUpgrade,
@@ -262,6 +263,7 @@ impl HelperInstallMode {
     pub const fn supported_on(self, platform: Platform) -> bool {
         match self {
             Self::Ordinary => true,
+            Self::Repair => matches!(platform, Platform::Mac),
             Self::CoreOnly | Self::Upgrade => {
                 matches!(platform, Platform::Mac | Platform::Win | Platform::Linux)
             }
@@ -272,7 +274,7 @@ impl HelperInstallMode {
     fn manager_mode(self) -> Option<polaris_helper_client::manager::InstallMode> {
         use polaris_helper_client::manager::InstallMode;
         match self {
-            Self::Ordinary => Some(InstallMode::Ordinary),
+            Self::Ordinary | Self::Repair => Some(InstallMode::Ordinary),
             Self::CoreOnly => None,
             Self::Upgrade => Some(InstallMode::Upgrade),
             Self::StopAndUpgrade => Some(InstallMode::StopAndUpgrade),
@@ -1463,7 +1465,11 @@ impl HelperRuntime {
                 // separate receipts, including when a newer helper is retained.
                 let mut status = match self.build_client() {
                     Ok(client) => snapshot_from(
-                        &manager.wait_until_ready(&client, READY_POLL_ATTEMPTS, READY_POLL_DELAY),
+                        &self.manager().wait_until_ready(
+                            &client,
+                            READY_POLL_ATTEMPTS,
+                            READY_POLL_DELAY,
+                        ),
                         true,
                     ),
                     Err(_) => self.status(),
@@ -2377,18 +2383,18 @@ impl HelperRuntime {
         if !self.supported() {
             return locale
                 .pick(
-                    "(当前平台无提权助手)",
-                    "(此平台未提供提權助手)",
-                    "(No privileged helper on this platform)",
+                    "(当前平台不支持 Polaris 提权助手)",
+                    "(此平台不支援 Polaris 提權助手)",
+                    "(Polaris Privileged Helper is unavailable on this platform)",
                 )
                 .to_owned();
         }
         if !self.manager().is_installed() {
             return locale
                 .pick(
-                    "(提权助手未安装)",
-                    "(尚未安裝提權助手)",
-                    "(Privileged helper is not installed)",
+                    "(Polaris 提权助手未安装)",
+                    "(尚未安裝 Polaris 提權助手)",
+                    "(Polaris Privileged Helper is not installed)",
                 )
                 .to_owned();
         }
@@ -2399,23 +2405,27 @@ impl HelperRuntime {
             Ok(Response::Ok(ResponseKind::HelperLogs(text))) => text,
             Ok(Response::Err(error)) if is_unknown_command_reply(&error) => locale
                 .pick(
-                    "(助手版本过旧，无法读取日志)",
-                    "(助手版本過舊，無法讀取日誌)",
-                    "(This helper version cannot provide logs)",
+                    "(Polaris 提权助手版本过旧，无法读取日志)",
+                    "(Polaris 提權助手版本過舊，無法讀取日誌)",
+                    "(This version of Polaris Privileged Helper cannot provide logs)",
                 )
                 .to_owned(),
             Ok(other) => format!(
                 "({}: {})",
                 locale.pick(
-                    "读取助手日志失败",
-                    "讀取助手日誌失敗",
-                    "Could not read helper logs"
+                    "读取 Polaris 提权助手日志失败",
+                    "讀取 Polaris 提權助手日誌失敗",
+                    "Could not read Polaris Privileged Helper logs"
                 ),
                 other.to_wire_line()
             ),
             Err(error) => format!(
                 "({}: {error})",
-                locale.pick("助手不可达", "無法連線至助手", "Helper is unreachable")
+                locale.pick(
+                    "无法连接 Polaris 提权助手",
+                    "無法連線至 Polaris 提權助手",
+                    "Polaris Privileged Helper is unreachable"
+                )
             ),
         }
     }

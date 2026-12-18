@@ -8,9 +8,8 @@
 //!
 //! ## 三平台安装路径（移植锚点）
 //!
-//! - **macOS**：`/Library/PrivilegedHelperTools/com.polaris.helper`（二进制）+
-//!   `/Library/LaunchDaemons/com.polaris.helper.plist`（plist）+ launchd bootstrap。
-//!   （上游 `HelperManager.ts:30,33-34`）
+//! - **macOS**：新装以 [`SERVICE_LABEL`] 在 `/Library/PrivilegedHelperTools` 和
+//!   `/Library/LaunchDaemons` 登记同名程序及 plist。兼容旧服务沿用到主动维护。
 //! - **Linux**：`/usr/local/lib/polaris/helper`（二进制）+ `polaris-helper.service`（systemd unit）+ systemctl。
 //! - **Windows**：`C:\Program Files\Polaris\helper.exe`（二进制）+ SCM 服务注册（`PolarisHelper`）。
 //!
@@ -34,9 +33,9 @@ use polaris_helper_proto::{Error, ErrorCode, Platform, Request, Response};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// helper 服务标签（移植自 上游 `LABEL = 'com.polaris.helper'`，HelperManager.ts:31）。
-/// Polaris 改名 com.polaris.helper。
-pub const SERVICE_LABEL: &str = "com.polaris.helper";
+/// Only explicit maintenance moves a legacy launchd job to the App identity.
+pub const SERVICE_LABEL: &str = "com.polarisarch.polaris.helper";
+const LEGACY_MAC_LABEL: &str = "com.polaris.helper";
 
 /// Runtime readiness requires the executor-owned admission semantics. Stop and
 /// explicit administrator upgrade/cleanup remain available to older helpers.
@@ -65,7 +64,7 @@ pub struct InstallPaths {
     pub core_dir: PathBuf,
     /// 服务标识：mac = launchd label，linux = systemd unit 名，**win = SCM 服务名**。
     ///
-    /// 早先 `is_loaded`/`start`/`stop` 一律硬传 [`SERVICE_LABEL`]（`com.polaris.helper`），
+    /// 早先 `is_loaded`/`start`/`stop` 一律硬传 [`SERVICE_LABEL`]，
     /// 而 Windows 装出来的服务叫 `PolarisHelper` ⇒ `sc query/start/stop` 全部打空。
     pub service_label: &'static str,
 }
@@ -75,21 +74,30 @@ impl InstallPaths {
     /// macOS 路径（移植自 `HelperManager.ts:30,33-35`）。
     #[must_use]
     pub fn mac() -> Self {
+        Self::mac_service(SERVICE_LABEL)
+    }
+
+    /// Existing installations keep their service until explicit maintenance.
+    #[must_use]
+    pub fn legacy_mac() -> Self {
+        Self::mac_service(LEGACY_MAC_LABEL)
+    }
+
+    fn mac_service(label: &'static str) -> Self {
+        // These are macOS paths even when the script is rendered on Windows.
         Self {
-            // ⚠️ **整串 `from` 而不是 `from(dir).join(leaf)`**（2026-08-05，Windows CI 血证）：
-            // 这些是要写进 **macOS shell 脚本**的路径字面量，分隔符必须恒为 `/`。而 `join` 用的是
-            // **宿主平台**的分隔符 —— 本 crate 三平台都编译，在 Windows 上会产出
-            // `/Library/PrivilegedHelperTools\com.polaris.helper` 这种混合形态。
-            // 生产只在 mac 跑，所以不是线上缺陷；但它让 Windows 腿的测试恒红，而 Windows 腿恒红
-            // ⇒ rust-cache 的 post 步骤（save-if: success()）永不保存 ⇒ 每轮都冷编译 20 分钟。
-            binary: PathBuf::from(format!("/Library/PrivilegedHelperTools/{SERVICE_LABEL}")),
+            binary: PathBuf::from(format!("/Library/PrivilegedHelperTools/{label}")),
             descriptor: Some(PathBuf::from(format!(
-                "/Library/LaunchDaemons/{SERVICE_LABEL}.plist"
+                "/Library/LaunchDaemons/{label}.plist"
             ))),
             socket: PathBuf::from("/Library/Application Support/Polaris/helper.sock"),
             core_dir: PathBuf::from("/Library/Application Support/Polaris/core"),
-            service_label: SERVICE_LABEL,
+            service_label: label,
         }
+    }
+
+    fn has_mac_files(&self, sysops: &dyn SysOps) -> bool {
+        sysops.exists(&self.binary) || self.descriptor.as_deref().is_some_and(|p| sysops.exists(p))
     }
 
     /// Linux 路径（systemd unit + unix socket + SO_PEERCRED）。
@@ -212,9 +220,16 @@ pub trait SysOps: Send {
 impl HelperManager {
     /// 构造管理器。`token_path` = app 侧 token 文件路径（上游 `getUserDataPath()/helper-client.token`）。
     pub fn new(platform: Platform, token_path: PathBuf, sysops: Box<dyn SysOps>) -> Self {
+        let mut paths = InstallPaths::for_platform(platform);
+        if platform == Platform::Mac && !paths.has_mac_files(sysops.as_ref()) {
+            let legacy = InstallPaths::legacy_mac();
+            if legacy.has_mac_files(sysops.as_ref()) {
+                paths = legacy;
+            }
+        }
         Self {
             platform,
-            paths: InstallPaths::for_platform(platform),
+            paths,
             token_path,
             sysops,
         }
@@ -354,7 +369,11 @@ impl HelperManager {
     pub fn compute_status_with_client(&self, client: &HelperClient) -> HelperStatus {
         let installed = self.is_installed();
         if !installed {
-            return HelperStatus::default();
+            return HelperStatus {
+                needs_repair: self.platform == Platform::Mac
+                    && self.paths.has_mac_files(self.sysops.as_ref()),
+                ..Default::default()
+            };
         }
         if self.platform.has_token_line() && self.token().is_empty() {
             return HelperStatus {
@@ -862,14 +881,19 @@ impl HelperManager {
         match self.platform {
             Platform::Mac => Ok(match mode {
                 InstallMode::CoreOnly => {
-                    install_unix::build_core_install_script(&self.paths, params, true)
+                    install_unix::build_core_install_script(&InstallPaths::mac(), params, true)
                 }
-                InstallMode::Ordinary => build_mac_install_script(&self.paths, params, token),
-                InstallMode::Upgrade => {
-                    install_unix::build_unix_helper_upgrade_script(&self.paths, params, token, true)
+                InstallMode::Ordinary => {
+                    build_mac_install_script(&InstallPaths::mac(), params, token)
                 }
+                InstallMode::Upgrade => install_unix::build_unix_helper_upgrade_script(
+                    &InstallPaths::mac(),
+                    params,
+                    token,
+                    true,
+                ),
                 InstallMode::StopAndUpgrade => {
-                    build_mac_migration_script(&self.paths, params, token)
+                    build_mac_migration_script(&InstallPaths::mac(), params, token)
                 }
             }),
             // Android/iOS 同 Other：无 helper 可装，本臂不可达（理由见 `InstallPaths::for_platform`）。

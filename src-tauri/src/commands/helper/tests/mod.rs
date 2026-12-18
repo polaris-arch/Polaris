@@ -358,7 +358,9 @@ fn explicit_helper_install_validates_platform_before_stopping_and_preserves_ordi
         .find("if mode == HelperInstallMode::StopAndUpgrade && helper.linux_legacy_maintenance_needed()")
         .unwrap();
     assert!(body[core_only..migration].contains("return Ok(match outcome"));
-    assert!(body.contains("HelperInstallMode::Ordinary | HelperInstallMode::Upgrade"));
+    assert!(body.contains(
+        "HelperInstallMode::Ordinary | HelperInstallMode::Repair | HelperInstallMode::Upgrade"
+    ));
     assert!(
         body.find("probe.complete_install_without_elevation(mode)")
             .unwrap()

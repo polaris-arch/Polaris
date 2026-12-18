@@ -23,8 +23,8 @@ pub const LAUNCHDAEMONS_DIR: &str = "/Library/LaunchDaemons";
 /// launchctl 程序路径。
 pub const LAUNCHCTL_BIN: &str = "/bin/launchctl";
 
-/// LaunchDaemon 的 label（Reverse-DNS 风格，Polaris 用 `com.polaris.helper`，Polaris 沿用兼容）。
-pub const DEFAULT_LABEL: &str = "com.polaris.helper";
+/// Default for newly installed jobs. Legacy jobs keep their registered name.
+pub const DEFAULT_LABEL: &str = polaris_helper_client::manager::SERVICE_LABEL;
 
 /// plist 配置（生成 LaunchDaemon plist 所需的全部字段）。
 #[derive(Debug, Clone)]

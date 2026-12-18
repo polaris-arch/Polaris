@@ -69,7 +69,12 @@ for OLD in "$SUPPORT"/helper-upgrade.*; do
   echo "HELPER_INSTALL_RECOVERY_REQUIRED $OLD" >&2
   exit 75
 done
-INSTALL_STAGE=journal
+"#;
+
+const MAC_JOB_CHECK: &str = r#"[ "$(admin migration-services)" = "$SERVICE" ] || exit 75
+"#;
+
+const JOURNAL: &str = r#"INSTALL_STAGE=journal
 TXDIR=$(mktemp -d "$SUPPORT/helper-admission.XXXXXXXX")
 chmod 0700 "$TXDIR"
 # Match the existing migration guard's journal and receipt binding exactly.
@@ -114,6 +119,7 @@ FINAL_STATE=stop-unconfirmed
 admin migration-stop --journal "$TXDIR"
 set_phase uninstall-stop-proved
 admin migration-recheck --journal "$TXDIR"
+[ "$(admin migration-services)" = none ] || exit 75
 FINAL_STATE=stopped-preserved
 set_phase uninstall-retirement
 retire_original() {
@@ -186,6 +192,11 @@ FINAL_STATE=stopped-removed-lease-preserved
 FINISHED=1
 "#;
 
+fn maintenance_transaction(mac: bool) -> String {
+    let check = if mac { MAC_JOB_CHECK } else { "" };
+    format!("{COMMON_TRANSACTION}{check}{JOURNAL}")
+}
+
 fn maintenance_header(paths: &InstallPaths, utility: &MaintenanceUtility, mac: bool) -> String {
     let descriptor = paths.descriptor.as_ref().expect("Unix service descriptor");
     format!(
@@ -238,7 +249,7 @@ secure_dir "$SUPPORT"
         ),
         lease_open = LEASE_OPEN,
         set_phase = SET_PHASE,
-        transaction = COMMON_TRANSACTION,
+        transaction = maintenance_transaction(mac),
     )
 }
 
