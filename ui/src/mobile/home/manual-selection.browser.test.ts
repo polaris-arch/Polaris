@@ -39,7 +39,7 @@ let disk={selectedServerId:selected,proxyMode:'smart',servers,subscriptions:[]};
 if(intent!=='manual') disk.selectionIntent=intent==='null'?null:intent==='false'?false:intent==='empty'?'':intent==='unknown'?{mode:'future',scope:'unknown'}:{mode:'auto',scope:'subscription',subscriptionId:'sub-a'};
 let commandGate,readGate,proxyActionGate;
 let proxyRunning=false;
-let mainGeneration;
+let mainGeneration, actualServerId;
 let errorCode=iosRecovery?'IOS_PREVIOUS_OPERATION_UNCONFIRMED':undefined;
 let iosSystemVpn,nativeError,iosMeasurement;
 const fixture=window.__manual={trace:[],messages:[],proxyActions:[],legacyStarts:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
@@ -69,7 +69,11 @@ configApi.get=async()=>{
 configApi.onChanged=()=>()=>{};
 windowApi.startupConfigFlags=async()=>({});
 api.config.meshRouteReport=async()=>null;
-api.stats.onStatsUpdated=()=>()=>{};api.stats.onConnectionsDetail=()=>()=>{};
+api.stats.onStatsUpdated=()=>()=>{};
+api.stats.onConnectionsDetail=callback=>{
+ fixture.detail=callback;
+ return ()=>{fixture.detail=null;};
+};
 api.stats.subscribe=async()=>{};api.stats.unsubscribe=async()=>{};
 const runProxyAction=async(action)=>{
  fixture.proxyActions.push(action);
@@ -91,9 +95,14 @@ api.proxy.stop=()=>runProxyAction('stop');
 api.proxy.getStatus=async()=>{
  fixture.statusReads=(fixture.statusReads??0)+1;
  if(fixture.failStatus) throw Error('status refresh unavailable');
- return {running:proxyRunning,mainGeneration,starting:false,errorCode,iosSystemVpn,iosMeasurement,error:nativeError};
+ return {running:proxyRunning,mainGeneration,actualServerId,starting:false,errorCode,iosSystemVpn,iosMeasurement,error:nativeError};
 };
 fixture.setIosStatus=(phase,error,confirmedId)=>{iosSystemVpn=phase;nativeError=error;iosMeasurement=confirmedId?{epoch:'fixture-stop',serverId:confirmedId}:undefined;return useAppStore.getState().refreshProxyStatus();};
+fixture.adoptIos=()=>{
+ proxyRunning=true;mainGeneration=8;actualServerId='node-b';
+ return fixture.setIosStatus(undefined);
+};
+fixture.ipInfo=value=>useAppStore.getState().setIpInfo(value);
 if(iosRecovery){
  fixture.setError=code=>{errorCode=code;return useAppStore.getState().refreshProxyStatus();};
  api.proxy.removeIosVpnProfile=async()=>{await runProxyAction('remove');errorCode=undefined;};
@@ -399,6 +408,70 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(await exit.innerText()).toContain('198.51.100.33');
       expect(await exit.locator('.h-exit-direct').count()).toBe(1);
       expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['stop']);
+    } finally { await page.close(); }
+  });
+
+  it('keeps cold iOS connection information stable until the live tunnel and its data arrive', async () => {
+    const page = await browser.newPage({ viewport: { width: 820, height: 844 } });
+    try {
+      await page.goto(`${origin}/__manual?screen=home&intent=manual&iosObservation`);
+      const title = page.locator('.h-nodename');
+      const status = page.locator('.h-runchip');
+      const exit = page.locator('.h-exit-address');
+      const chart = page.locator('[data-home-card="traffic-chart"]');
+      const outbounds = page.locator('[data-home-card="traffic-composition"]');
+      const power = page.locator('[data-write-control="connect"]');
+      await page.locator('.h-flow[data-home-split]').waitFor();
+      const initialChart = await chart.elementHandle();
+      await status.and(page.locator('.s-checking')).waitFor();
+      const initial = { title: await title.textContent(), exit: await exit.textContent(), empty: await outbounds.locator('.h-empty').textContent() };
+      expect(await power.isDisabled()).toBe(true);
+
+      // The relay can send its unscoped empty baseline before it can read the provider.
+      await page.evaluate(() => {
+        const f = (window as any).__manual;
+        f.detail({ generation: 1, reset: true, sequence: 1, connections: [], at: 100 });
+        return f.setIosStatus('ready');
+      });
+      await status.and(page.locator('.s-running')).waitFor();
+      expect(await title.textContent()).toBe('出口未确认');
+      expect(await power.getAttribute('aria-label')).toBe('断开');
+      expect(await exit.textContent()).toBe(initial.exit);
+      expect(await outbounds.locator('.h-empty').textContent()).toBe(initial.empty);
+      expect(await initialChart?.evaluate(node => node.isConnected)).toBe(true);
+
+      await page.evaluate(() => (window as any).__manual.setIosStatus('ready', undefined, 'node-b'));
+      await title.filter({ hasText: 'Fixture b' }).waitFor();
+      await page.evaluate(() => {
+        const f = (window as any).__manual;
+        f.ipInfo({ revision: 1, iosMeasurementEpoch: 'fixture-stop', proxy: null, direct: null, loading: true, updatedAt: 0 });
+      });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await exit.textContent()).toBe(initial.exit);
+      await page.evaluate(() => {
+        const f = (window as any).__manual;
+        f.ipInfo({ revision: 2, iosMeasurementEpoch: 'fixture-stop', proxy: { ip: '198.51.100.9' }, direct: null, updatedAt: 200 });
+        f.detail({ generation: 2, reset: true, sequence: 1, iosMeasurementEpoch: 'fixture-stop', connections: [], at: 200 });
+      });
+      await exit.filter({ hasText: '198.51.100.9' }).waitFor();
+      await outbounds.getByText('暂无活动连接', { exact: true }).waitFor();
+
+      // The same provider may move to managed custody without another VPN start.
+      await page.evaluate(() => (window as any).__manual.adoptIos());
+      await outbounds.getByText('正在读取连接…', { exact: true }).waitFor();
+      expect(await status.getAttribute('class')).toContain('s-running');
+      expect(await title.textContent()).toBe('Fixture b');
+      expect(await exit.textContent()).toBe(initial.exit);
+      expect(await initialChart?.evaluate(node => node.isConnected)).toBe(true);
+
+      await power.click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await status.and(page.locator('.s-stopped')).waitFor();
+      expect(await title.textContent()).toBe('Fixture a');
+      expect(await exit.textContent()).not.toContain('198.51.100.9');
+      expect(await page.evaluate(() => (window as any).__manual.proxyActions)).toEqual(['stop']);
+      expect(initial).toEqual({ title: '—', exit: '—', empty: '正在读取连接…' });
     } finally { await page.close(); }
   });
 

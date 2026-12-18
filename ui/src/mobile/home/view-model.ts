@@ -79,7 +79,7 @@ export type WriteErrors = Readonly<Partial<Record<WriteControlId, string>>>;
 export type CoreLifecycle = 'checking' | 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
 
 /**
- * 节点身份的四态。
+ * 节点身份。
  *
  * **哨兵选择不是节点**（`data-contract.json#sources.config-and-nodes.traps`）：直连 / 阻断
  * 根本没有 `ServerConfig`，拿 `currentServer?.name` 渲染会得到一个空名字而不是一句真话。
@@ -101,6 +101,7 @@ export type NodeIdentity =
     }
   | { readonly kind: 'direct' }
   | { readonly kind: 'block' }
+  | { readonly kind: 'unconfirmed' }
   | { readonly kind: 'none'; readonly pending?: boolean };
 
 /** 节点选择器里的一行。 */
@@ -242,6 +243,7 @@ export interface HomeScreenViewProps {
   /** 芯片 2 = **出口国家**（读出，不是设置）。产品里根本没有「地区」这个模式维度。 */
   readonly exitRegion: ExitRegionDisplay;
   readonly exitFlagSrc: string | null;
+  readonly exitPending?: boolean;
   /** 出口腿取的是 `ipInfo.direct`（未连接时的本机出网），必须**标明是直连**。 */
   readonly exitIsDirect: boolean;
   readonly exitProbing: boolean;
@@ -269,6 +271,7 @@ export interface HomeScreenViewProps {
   readonly trafficWindow?: { endMonotonicMs: number; awaitingRate: boolean };
 
   /* ── ⑤⑥⑦ 三张分析卡（共用**活动连接**这一个窗口）────────────────────── */
+  readonly connectionsPending?: boolean;
   readonly composition: readonly ByteSlice[];
   readonly ruleHits: readonly RuleHit[];
   /** Navigate to active connections with the exact displayed group identity. */

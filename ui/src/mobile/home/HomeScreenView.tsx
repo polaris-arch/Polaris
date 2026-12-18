@@ -1,7 +1,7 @@
 import { PlusIcon } from '@/components/Icons';
 import { FloatingActions, FloatingActionDock } from '@/shared/FloatingActions';
 import { IosPageActions } from '../IosPageActions';
-import { MobilePowerGlyph } from '../mobile-power';
+import { MobilePowerGlyph, mobileVisibleCoreLifecycle } from '../mobile-power';
 import { MeasurementLabel, mobileLatencyLevel } from '../MeasurementLabel';
 import { MobileSpeedTestProgress } from '../MobileSpeedTestProgress';
 import { HomeNodePickerList } from './HomeNodePickerList';
@@ -169,12 +169,12 @@ function UnlockDetailSheet({ title, closeLabel, onClose, children }: {
     </div>} />;
 }
 
-type RuleHitsProps = Pick<HomeScreenViewProps, 'ruleHits' | 'windowConnections' | 't' | 'onOpenRuleHit'>;
+type RuleHitsProps = Pick<HomeScreenViewProps, 'ruleHits' | 'windowConnections' | 't' | 'onOpenRuleHit' | 'connectionsPending'>;
 
-export function RuleHitsSheet({ ruleHits, windowConnections, t, onClose, onOpenRuleHit, pageLayer }: RuleHitsProps
+export function RuleHitsSheet({ ruleHits, windowConnections, t, onClose, onOpenRuleHit, pageLayer, connectionsPending }: RuleHitsProps
   & { readonly onClose: () => void; readonly pageLayer?: string }): ReactElement {
   return <BreakdownSheet kind="rulehits" title={t('mobileHome.ruleHits')} t={t} onClose={onClose} pageLayer={pageLayer}>
-    {ruleHits.length === 0 ? <p className="h-empty" role="status">{t('connections.noActive')}</p>
+    {ruleHits.length === 0 ? <p className="h-empty" role="status">{t(connectionsPending ? 'connections.loading' : 'connections.noActive')}</p>
       : <div className="h-rulehits-grid">{ruleHits.map(hit => <RuleHitButton key={hit.key} hit={hit}
         connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}</div>}
   </BreakdownSheet>;
@@ -424,8 +424,6 @@ const CORE_KEY = {
   error: 'home.statusProxyUnavailable',
 } as const;
 
-const SYSTEM_VPN_CORE = { starting: 'starting', ready: 'running', closing: 'stopping', unavailable: 'error' } as const;
-
 const TS_EXIT_KEY: Record<string, string> = {
   'needs-auth': 'home.tsExitNeedsAuthWarn',
   'no-exit-device': 'home.tsExitNoDeviceWarn',
@@ -443,7 +441,7 @@ const TS_EXIT_KEY: Record<string, string> = {
 const CAT_SLOTS = 4;
 const catClass = (i: number): string => `c${i % CAT_SLOTS} ${i >= CAT_SLOTS ? 'dim' : ''}`.trim();
 
-type OutboundProps = Pick<HomeScreenViewProps, 'composition' | 'windowBytes' | 't'>;
+type OutboundProps = Pick<HomeScreenViewProps, 'composition' | 'windowBytes' | 't' | 'connectionsPending'>;
 
 function BreakdownMeta({ title, count, toggleClass, open, onOpen, t }: {
   title: string;
@@ -477,7 +475,7 @@ function OutboundLegend({ composition, windowBytes, percentFormat }: Omit<Outbou
   </ul>;
 }
 
-export function OutboundDistributionCard({ composition, windowBytes, t }: OutboundProps): ReactElement {
+export function OutboundDistributionCard({ composition, windowBytes, t, connectionsPending }: OutboundProps): ReactElement {
   const { i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const percentFormat = useMemo(
@@ -487,12 +485,13 @@ export function OutboundDistributionCard({ composition, windowBytes, t }: Outbou
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const title = t('connections.topOutboundsTitle');
+  const empty = t(connectionsPending ? 'connections.loading' : 'connections.noActive');
   let offset = 0;
   return <>
     <Card id="traffic-composition" title={title} meta={<BreakdownMeta title={title}
       count={composition.length}
       toggleClass="h-outbounds-all" open={open} onOpen={() => setOpen(true)} t={t} />}>
-      {composition.length === 0 ? <p className="h-empty">{t('connections.noActive')}</p> : (
+      {composition.length === 0 ? <p className="h-empty">{empty}</p> : (
         <div className="h-outbound-overview">
           <svg className="h-outbound-ring" viewBox="0 0 56 56" aria-hidden="true">
             <circle className="h-outbound-track" cx="28" cy="28" r="22" />
@@ -511,13 +510,13 @@ export function OutboundDistributionCard({ composition, windowBytes, t }: Outbou
     </Card>
     {open && <Scrim onClose={close} label={t('common.close')} renderPanel={pageLayer =>
       <BreakdownSheet kind="outbounds" title={title} t={t} onClose={close} pageLayer={pageLayer}>
-        {composition.length === 0 ? <p className="h-empty" role="status">{t('connections.noActive')}</p>
+        {composition.length === 0 ? <p className="h-empty" role="status">{empty}</p>
           : <OutboundLegend composition={composition} windowBytes={windowBytes} percentFormat={percentFormat} />}
       </BreakdownSheet>} />}
   </>;
 }
 
-export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: RuleHitsProps): ReactElement {
+export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit, connectionsPending }: RuleHitsProps): ReactElement {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const title = t('mobileHome.ruleHits');
@@ -542,7 +541,7 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
   return <>
     <Card id="rule-hits" title={title} meta={<BreakdownMeta title={title}
       count={ruleHits.length} toggleClass="h-rulehits-all" open={open} onOpen={() => setOpen(true)} t={t} />}>
-      {ruleHits.length === 0 ? <p className="h-empty">{t('connections.noActive')}</p> : (
+      {ruleHits.length === 0 ? <p className="h-empty">{t(connectionsPending ? 'connections.loading' : 'connections.noActive')}</p> : (
         <div ref={gridRef} className="h-rings">
           {ruleHits.slice(0, fitCount).map(hit => <RuleHitButton key={hit.key} hit={hit}
             connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}
@@ -551,6 +550,7 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit }: 
     </Card>
     {open && <Scrim onClose={close} label={t('common.close')} renderPanel={pageLayer =>
       <RuleHitsSheet ruleHits={ruleHits} windowConnections={windowConnections} t={t} onClose={close} pageLayer={pageLayer}
+        connectionsPending={connectionsPending}
         onOpenRuleHit={onOpenRuleHit && (hit => { close(); onOpenRuleHit(hit); })} />} />}
   </>;
 }
@@ -604,22 +604,25 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const showSystemVpn = props.core === 'stopped' || props.core === 'error';
   const iosSystemVpn = showSystemVpn ? props.iosSystemVpn : undefined;
   const systemVpn = showSystemVpn ? iosSystemVpn ?? props.systemVpn : undefined;
-  const visibleCore = systemVpn === undefined ? props.core : SYSTEM_VPN_CORE[systemVpn];
+  const visibleCore = mobileVisibleCoreLifecycle(props.core, systemVpn);
   const coreBusy = visibleCore === 'checking' || visibleCore === 'starting' || visibleCore === 'stopping';
   const willDisconnect = props.iosSystemVpn === 'ready' || connected || props.core === 'running';
   const statusLabel = t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.systemVpnReady' : CORE_KEY[visibleCore]);
-  const powerLabel = t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.reconnectInApp'
+  const checkingVpn = visibleCore === 'checking';
+  const powerLabel = checkingVpn ? statusLabel : t(systemVpn === 'ready' && iosSystemVpn === undefined ? 'mobileHome.reconnectInApp'
     : willDisconnect ? 'mobileHome.disconnect'
     : props.iosProfileRecovery?.canRecover ? 'mobileHome.iosVpnProfileRecover' : 'mobileHome.connect');
   const hasSystemVpn = props.iosSystemVpn !== undefined || props.systemVpn !== undefined;
   const nodeLabel = props.node.kind === 'node' ? props.node : props.iosClosingNodeLabel;
+  const exitUnconfirmed = hasSystemVpn || props.node.kind === 'unconfirmed';
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : mobileLatencyLevel(props.node.latencyMs);
   const allSpeedTest = latencyCheck && (
     <MobileActionReasonButton className="h-latency-action" label={t(latencyCheck.stop ? 'nodes.stopTest' : 'mobileHome.allSpeedTest')}
-      reason={latencyCheck.stop ? null : latencyCheck.allUnavailable} onClick={latencyCheck.stop ? latencyCheck.stop.run : latencyCheck.onRunAll}
-      disabled={latencyCheck.stop ? latencyCheck.stop.pending : latencyCheck.busy || latencyCheck.busyKind !== null}
+      reason={latencyCheck.stop || checkingVpn ? null : latencyCheck.allUnavailable}
+      onClick={latencyCheck.stop ? latencyCheck.stop.run : latencyCheck.onRunAll}
+      disabled={latencyCheck.stop ? latencyCheck.stop.pending : checkingVpn || latencyCheck.busy || latencyCheck.busyKind !== null}
       aria-busy={latencyCheck.busyKind === 'all'}>
       <StableLabel base={t('mobileHome.allSpeedTest')} alt={t('common.stop')} showAlt={!!latencyCheck.stop} />
     </MobileActionReasonButton>
@@ -695,8 +698,11 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
     'host-traffic-top': <HostTrafficCard {...props} />,
   };
   const detailKeys = HOME_LANE_CARDS.slice(2) as readonly (keyof typeof detailCards)[];
+  // Keep the active arrangement while iOS is still checking the existing VPN
+  // or only the system has confirmed it. The cold read must not remount cards.
+  const activeLaneLayout = connected || checkingVpn || props.iosSystemVpn !== undefined;
   const laneContents = (lane: 0 | 1) => detailKeys
-    .filter(key => !splitHome || homeLane(key, connected || props.iosSystemVpn === 'ready') === lane)
+    .filter(key => !splitHome || homeLane(key, activeLaneLayout) === lane)
     .map(key => <Fragment key={key}>{detailCards[key]}</Fragment>);
 
   return (
@@ -759,14 +765,15 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                       ? t('home.routingDirect')
                       : props.node.kind === 'block'
                         ? t('home.routingBlock')
-                        : t(hasSystemVpn ? 'mobileHome.systemVpnExitUnknown' : props.node.kind === 'none' && props.node.pending ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
+                        : checkingVpn ? '—'
+                          : t(exitUnconfirmed ? 'mobileHome.systemVpnExitUnknown' : props.node.kind === 'none' && props.node.pending ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
                 </span>
                 <span className="h-nodemeta">
                   {nodeLabel ? (
                     <>
                       <span className="h-pill">{nodeLabel.protocolLabel}</span>
                     </>
-                  ) : !hasSystemVpn && (
+                  ) : !checkingVpn && !exitUnconfirmed && (
                     /* 直连 / 阻断 / 未选：**不渲染协议与旗**，换成如实的路由语义
                        （哨兵选择没有 ServerConfig，硬渲染只会得到一个空名字）。 */
                     <span className="h-pill muted">
@@ -827,7 +834,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
             <div className="h-latency-row" aria-live="polite">
               <span className="h-latency-summary">
                 <span className="h-latency-value">
-                  {t('mobileHome.latencyLabel')} · <span className={`h-latency-grade ${currentLatencyLevel}`}>{props.latencyCheck.busyKind === 'current'
+                  {t('mobileHome.latencyLabel')} · <span className={`h-latency-grade ${currentLatencyLevel}`}>{checkingVpn ? '—' : props.latencyCheck.busyKind === 'current'
                     ? t('mobileHome.latencyChecking')
                     : props.node.kind !== 'node'
                       ? props.latencyCheck.blockedStatus
@@ -841,7 +848,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                             ? t('nodes.mobileLatencyStale')
                             : `${props.node.latencyMs} ms`}</span>
                 </span>
-                {props.latencyCheck.blocked && <MobileInfo title={t('mobileHome.latencyLabel')}
+                {!checkingVpn && props.latencyCheck.blocked && <MobileInfo title={t('mobileHome.latencyLabel')}
                   details={<p>{props.latencyCheck.blocked}</p>} />}
               </span>
               <span className="h-latency-actions">
@@ -986,7 +993,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
           <div className="h-exit-info" aria-live="polite">
             <span className="h-exit-label">{t('mobileHome.exitIp')}</span>
             <span className="h-exit-address">
-              {props.exitIp ?? t(props.exitProbing ? 'home.unlockStatus.checking' : 'home.unlockStatus.idle')}
+              {props.exitIp ?? (props.exitPending ? '—' : t(props.exitProbing ? 'home.unlockStatus.checking' : 'home.unlockStatus.idle'))}
             </span>
             {props.exitFlagSrc !== null && <img className="h-exit-flag" src={props.exitFlagSrc} alt="" aria-hidden="true" />}
             <span>{props.exitRegion.kind === 'flag' ? props.exitRegion.code.toUpperCase()
@@ -1054,7 +1061,8 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
   const rankingId = useId();
   const preview = hosts.slice(0, 5);
   const title = t('mobileHome.hostTrafficTitle');
-  const noResults = hostQuery.trim() ? t('home.searchTopologyNoMatch') : t('connections.noActive');
+  const noResults = t(props.connectionsPending ? 'connections.loading'
+    : hostQuery.trim() ? 'home.searchTopologyNoMatch' : 'connections.noActive');
   const rankVisible = rankingOpen && props.ruleSubject === null && props.newRuleEditorOpen !== true;
   const closeRanking = () => {
     setRankingOpen(false);

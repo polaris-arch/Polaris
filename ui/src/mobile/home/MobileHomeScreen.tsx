@@ -280,6 +280,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const localHistory = useRef(EMPTY_TRAFFIC_BUFFER);
   const bufRef = trafficHistory ?? localHistory;
   const runningGeneration = proxyStatus?.mainGeneration;
+  const iosGeneration = isIos ? runningGeneration : undefined;
   const knownStopped = proxyStatus?.running === false;
   const trafficStopped = knownStopped && readEpoch === undefined && (!isIos || iosSystemVpn === undefined);
 
@@ -290,7 +291,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     if (trafficStopped || (!bufRef.current.iosSource && bufRef.current.iosMeasurementEpoch !== readEpoch)) {
       bufRef.current = EMPTY_TRAFFIC_BUFFER;
     }
-  }, [bufRef, knownStopped, readEpoch, trafficStopped]);
+  }, [bufRef, knownStopped, readEpoch, trafficStopped, iosGeneration]);
 
   useEffect(() => {
     // A newly mounted Home displays no history until it accepts a fresh, timed frame.
@@ -342,14 +343,18 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
         unsubscribe: () => api.stats.unsubscribe('detail'),
       },
       (u) => {
-        if (matchesIosMeasurementEpoch(useAppStore.getState().proxyStatus, u.iosMeasurementEpoch, readEpoch ?? null)) {
+        const live = useAppStore.getState().proxyStatus;
+        // Before iOS exposes a readable tunnel, an unscoped reset is a relay
+        // placeholder, not evidence that the connected VPN has no flows.
+        if (isIos && !live?.running && !iosMeasurementSession(live)) return;
+        if (matchesIosMeasurementEpoch(live, u.iosMeasurementEpoch, readEpoch ?? null)) {
           setActive((prev) => applyDetail(prev, u));
         }
       },
     );
     sub.setWanted(true);
     return () => sub.dispose();
-  }, [readEpoch]);
+  }, [isIos, readEpoch]);
 
   /* ── 派生 ────────────────────────────────────────────────────────────────── */
   const currentServer = useMemo(
@@ -402,7 +407,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const node: NodeIdentity = useMemo(() => {
     if (isDirectSelection(displayServerId)) return { kind: 'direct' };
     if (isBlockSelection(displayServerId)) return { kind: 'block' };
-    if (currentServer === undefined) return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning };
+    if (currentServer === undefined) {
+      if (isIos && proxyRunning) return { kind: 'unconfirmed' };
+      return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning };
+    }
     const code = resolveExitNodeFlagCode(measurementConnected, ipInfo?.proxy?.countryCode);
     return {
       kind: 'node',
@@ -414,7 +422,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       latencyMs: latencyMap[currentServer.id],
       latencyStale: isLatencyStale(testedAt[currentServer.id]),
     };
-  }, [displayServerId, currentServer, latencyMap, testedAt, proxyRunning, measurementConnected, ipInfo, config?.selectionIntent]);
+  }, [displayServerId, currentServer, latencyMap, testedAt, isIos, proxyRunning, measurementConnected, ipInfo, config?.selectionIntent]);
 
   const tsId = currentServer?.protocol?.toLowerCase() === 'tailscale' ? currentServer.id : undefined;
   const tsLoggedIn = useAppStore((s) => (tsId ? !!s.tailscaleLoginStates[tsId] : false));
@@ -453,7 +461,12 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
    * `US` 直接呈现给用户，而不是「美国」。
    */
   const directRoute = routing === 'direct' || isDirectSelection(displayServerId);
-  const exitRegionRaw = !hideExit
+  const iosConnected = isIos && (proxyRunning || iosSystemVpn === 'ready');
+  const hideExitInfo = hideExit || (iosConnected && config === null);
+  const exitIp = hideExitInfo ? undefined : (measurementConnected && !directRoute ? ipInfo?.proxy : ipInfo?.direct)?.ip;
+  const exitPending = iosVpnChecking || (iosConnected && (hideExitInfo || ipInfo === null
+    || ipInfo.loading === true || ipInfo.updatedAt === 0));
+  const exitRegionRaw = !hideExitInfo
     ? resolveExitRegion(measurementConnected && !directRoute, ipInfo?.proxy, ipInfo?.direct)
     : { kind: 'none' as const };
   const exitRegion =
@@ -1054,9 +1067,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       exitFlagSrc={
         exitRegion.kind === 'flag' ? (countryCodeToFlagAsset(exitRegion.code)?.src ?? null) : null
       }
-      exitIsDirect={!hideExit && (!measurementConnected || directRoute)}
-      exitProbing={!hideExit && ipInfo?.loading === true}
-      exitIp={hideExit ? null : privacyMode ? '••••' : (measurementConnected && !directRoute ? ipInfo?.proxy?.ip : ipInfo?.direct?.ip) ?? null}
+      exitIsDirect={!hideExitInfo && (!measurementConnected || directRoute)}
+      exitPending={exitPending}
+      exitProbing={!hideExitInfo && ipInfo?.loading === true}
+      exitIp={hideExitInfo ? null : privacyMode ? '••••' : exitIp ?? null}
       onSetRouting={onSetRouting}
       unlock={visibleUnlockVms}
       unlockCheckedLabel={staleUnlockForRoute ? null : checkedLabel(t, unlock.checkedAt)}
@@ -1097,6 +1111,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       onAppendToRule={onAppendToRule}
       windowBytes={windowBytes}
       windowConnections={entries.length}
+      connectionsPending={(iosVpnChecking || iosConnected) && active === EMPTY_ACTIVE_TABLE}
       kernelConnections={measurementConnected && stats?.iosMeasurementEpoch === readEpoch ? stats?.activeConnections ?? null : null}
     />
   );

@@ -16,6 +16,13 @@ export function mobileCoreLifecycle(
   return errorCode === undefined ? 'stopped' : 'error';
 }
 
+const SYSTEM_VPN_CORE = { starting: 'starting', ready: 'running', closing: 'stopping', unavailable: 'error' } as const;
+
+/** The system VPN can be live before this app host has custody of the Core. */
+export function mobileVisibleCoreLifecycle(core: CoreLifecycle, systemVpn: ProxyStatus['iosSystemVpn']): CoreLifecycle {
+  return (core === 'stopped' || core === 'error') && systemVpn !== undefined ? SYSTEM_VPN_CORE[systemVpn] : core;
+}
+
 export function MobilePowerGlyph({ stop = false }: { stop?: boolean }): ReactElement {
   return (
     <svg className="h-acticon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
