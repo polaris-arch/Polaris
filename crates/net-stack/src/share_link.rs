@@ -1541,6 +1541,7 @@ pub fn encode_share_url(c: &ServerConfig) -> Result<String, String> {
         // tor 没有 server/port，连「指向某个服务器」这个 share-link 的前提都不成立。
         // 与 WireGuard/Tailscale/SSH/Custom 同口径：诚实拒绝。
         Protocol::Openconnect => Err("openconnect 无标准分享链接文法".into()),
+        Protocol::Ikev2Client => Err("ikev2-client 无标准分享链接文法".into()),
         Protocol::OpenvpnClient => {
             Err("openvpn-client 的凭据是证书材料，不适合塞进分享链接".into())
         }

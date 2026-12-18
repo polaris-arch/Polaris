@@ -1252,6 +1252,7 @@ fn encode_rejects_unrepresentable_protocols() {
         Protocol::Tailscale,
         Protocol::Ssh,
         Protocol::MasqueClient,
+        Protocol::Ikev2Client,
         Protocol::Tailcat,
         Protocol::Custom,
     ] {

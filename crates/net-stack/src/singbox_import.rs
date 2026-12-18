@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use polaris_config_engine::builder::endpoint_routes::{has_catch_all, strip_catch_all};
-use polaris_config_engine::builder::endpoints::build_masque_endpoint;
+use polaris_config_engine::builder::endpoints::{build_masque_endpoint, validate_ikev2_client};
 use polaris_config_engine::builder::outbound::build_proxy_outbound;
 use polaris_config_engine::legacy_keys::migrate_hysteria_v1_legacy_keys;
 use polaris_config_engine::singbox::DomainResolver;
@@ -1182,6 +1182,7 @@ fn parse_singbox_endpoints_unresolved(
     let mut multi_peer_skipped = 0usize;
     let mut multi_remote_skipped = 0usize;
     let mut masque_failed = 0usize;
+    let mut vpn_failed = Vec::new();
 
     for ep in arr {
         if !ep.is_object() {
@@ -1207,6 +1208,7 @@ fn parse_singbox_endpoints_unresolved(
         if origin == ImportOrigin::RemoteSubscription {
             let allowed = match ty.as_str() {
                 "masque-client" => Some((MASQUE_REMOTE_KEYS, Some(MASQUE_TLS_KEYS))),
+                "ikev2-client" => Some((IKEV2_REMOTE_KEYS, None)),
                 "openconnect" => Some((OPENCONNECT_REMOTE_KEYS, Some(OPENCONNECT_TLS_KEYS))),
                 "openvpn-client" => Some((OPENVPN_REMOTE_KEYS, Some(OPENVPN_TLS_KEYS))),
                 _ => None,
@@ -1291,7 +1293,10 @@ fn parse_singbox_endpoints_unresolved(
                     r.failed += 1;
                 }
             },
-            "openconnect" | "openvpn-client" => {
+            // 本地显式要求系统网卡的 IKEv2 仍走原自定义端点，不能静默改成用户态。
+            "openconnect" | "openvpn-client" | "ikev2-client"
+                if ty != "ikev2-client" || !bool_true(ep.get("system")) =>
+            {
                 match map_endpoint_vpn_client(&ty, ep, sub_id, now, id_gen) {
                     Some(s) => {
                         let ignored: Vec<String> = ["domain_resolver"]
@@ -1303,7 +1308,7 @@ fn parse_singbox_endpoints_unresolved(
                         push_imported(&mut r, s, ep, graph);
                     }
                     None => {
-                        missing_fields += 1;
+                        bump(&mut vpn_failed, ty.clone());
                         r.failed += 1;
                     }
                 }
@@ -1360,8 +1365,13 @@ fn parse_singbox_endpoints_unresolved(
     }
     if masque_failed > 0 {
         r.warnings.push(format!(
-            "跳过 {masque_failed} 个缺 server / server_port，或 path / version 非法（会让内核整核起不来）\
-             的 masque-client endpoint"
+            "跳过 {masque_failed} 个地址、端口或隧道设置无效的 masque-client endpoint"
+        ));
+    }
+    if !vpn_failed.is_empty() {
+        r.warnings.push(format!(
+            "跳过设置无效的 VPN endpoint: {}",
+            fmt_counts(&vpn_failed)
         ));
     }
     r
@@ -1402,14 +1412,14 @@ fn parse_singbox_endpoints_unresolved(
 /// `detour` is resolved from the document tag namespace to local IDs after both arrays.
 ///
 /// [`build_wireguard_endpoint`]: polaris_config_engine::builder::endpoints::build_wireguard_endpoint
-/// `openconnect` / `openvpn-client` endpoint → [`ServerConfig`]。
+/// `openconnect` / `openvpn-client` / `ikev2-client` endpoint → [`ServerConfig`]。
 ///
 /// 载荷形态与生成侧**对称**：生成时把设置结构整体序列化 flatten 进 endpoint，
 /// 故导入时反过来 —— 建模键各归各位，其余原样进透传袋。
 /// 两侧共用同一份「哪些键建模了」的清单（下面的 `MODELED_*`），复制第二份必然漂移。
 /// `on_demand` / `bind_interface` 例外：生成侧读顶层，故提到顶层（[`ENDPOINT_TOP_LEVEL_KEYS`]，同 MASQUE）。
 ///
-/// 地址/端口：openconnect 的 `server` 是 `host:port` **单串**，openvpn 才有独立的 `server_port`。
+/// 地址/端口：openconnect 的 `server` 是 `host:port` **单串**，其余有独立的 `server_port`。
 /// `ServerConfig` 的 address/port 是落盘门 `sanitize_servers` 的必填项，故从各自形态里拆出来。
 fn map_endpoint_vpn_client(
     ty: &str,
@@ -1456,6 +1466,42 @@ fn map_endpoint_vpn_client(
     ];
 
     let raw_server = str_ne(ep.get("server"))?;
+    if ty == "ikev2-client" {
+        // 与 sing-ikev2 的 path dialer 一致。省略端口时按传输补齐，供节点表单回读。
+        let port = match ep.get("server_port") {
+            Some(v) => port_val(num_val(Some(v))?)?,
+            None => match ep.get("transport").and_then(Value::as_str) {
+                Some("tcp" | "udp_encapsulation") => 4500,
+                _ => 500,
+            },
+        };
+        let mut s = new_server(
+            id_gen,
+            ep,
+            Protocol::Ikev2Client,
+            raw_server,
+            port,
+            sub_id,
+            now,
+        );
+        lift_endpoint_top_level_keys(&mut s, ep);
+        let settings = endpoint_bag(
+            ep,
+            &[
+                "type",
+                "tag",
+                "server",
+                "server_port",
+                "detour",
+                "domain_resolver",
+                "system",
+                "name",
+            ],
+        );
+        s.ikev2_client_settings = Some(serde_json::from_value(Value::Object(settings)).ok()?);
+        validate_ikev2_client(&s).ok()?;
+        return Some(s);
+    }
     let (addr, port) = if ty == "openconnect" {
         // OpenConnect 的 server 是 host:port；IPv6 必须按括号形式解析，裸 IPv6 默认 443。
         if raw_server.contains("://") {
@@ -1590,7 +1636,7 @@ fn map_endpoint_vpn_client(
     Some(s)
 }
 
-/// 端点族（WireGuard / MASQUE / OpenConnect / OpenVPN Client）里生成侧按 `ServerConfig` **顶层**写的键。
+/// 端点族里生成侧按 `ServerConfig` **顶层**写的键。
 ///
 /// 生成侧装配层对每条 endpoint 腿统一调 `apply_on_demand` / `apply_bind_interface`，读的是顶层
 /// `onDemand` / `bindInterface`：袋里的 `on_demand` 会原样下发而 UI 读顶层（界面显示关、内核实开），
@@ -1628,6 +1674,10 @@ const MASQUE_REMOTE_KEYS: &[&str] = &[
     "path",
     "headers",
     "version",
+    "address",
+    "protocol",
+    "http2_connect_mode",
+    "capsule_include_context_id",
     "mtu",
     "on_demand",
     "connect_timeout",
@@ -1668,6 +1718,53 @@ const MASQUE_TLS_KEYS: &[&str] = &[
     "insecure",
     "certificate_sha256",
     "certificate_public_key_sha256",
+];
+const IKEV2_REMOTE_KEYS: &[&str] = &[
+    "type",
+    "tag",
+    "system",
+    "server",
+    "server_port",
+    "transport",
+    "nat_traversal_port",
+    "tcp_fallback",
+    "tcp_fallback_port",
+    "local_id",
+    "remote_id",
+    "certificate",
+    "pre_shared_key",
+    "username",
+    "password",
+    "client_certificate",
+    "client_key",
+    "eap_tls",
+    "mtu",
+    "udp_mapping",
+    "udp_filtering",
+    "udp_nat_max",
+    "ike_proposals",
+    "esp_proposals",
+    "post_quantum",
+    "dpd_interval",
+    "ike_lifetime",
+    "child_lifetime",
+    "udp_timeout",
+    "on_demand",
+    "connect_timeout",
+    "fallback_delay",
+    "fallback_network_type",
+    "network_strategy",
+    "network_type",
+    "tcp_fast_open",
+    "tcp_multi_path",
+    "tcp_keep_alive",
+    "tcp_keep_alive_interval",
+    "disable_tcp_keep_alive",
+    "udp_fragment",
+    "reuse_addr",
+    "bind_address_no_port",
+    "detour",
+    "domain_resolver",
 ];
 const TAILCAT_REMOTE_KEYS: &[&str] = &[
     "type",
@@ -2197,6 +2294,18 @@ fn nonempty_listable_strings(value: &Value) -> bool {
 }
 
 fn remote_scalar_shape(key: &str, value: &Value, ty: &str) -> bool {
+    if key == "system" && ty.eq_ignore_ascii_case("ikev2-client") {
+        return value.as_bool() == Some(false);
+    }
+    if key == "eap_tls" {
+        return value.as_object().is_some_and(|fields| {
+            fields.iter().all(|(name, field)| match name.as_str() {
+                "identity" | "server_name" => field.is_string(),
+                "certificate" | "client_certificate" | "client_key" => listable_strings(field),
+                _ => false,
+            })
+        });
+    }
     // detour shape is validated at document admission and resolved after both arrays.
     // Remaining listed fields are handled by protocol-specific import policy.
     if matches!(
@@ -2233,6 +2342,8 @@ fn remote_scalar_shape(key: &str, value: &Value, ty: &str) -> bool {
             | "bind_address_no_port"
             | "disable_path_mtu_discovery"
             | "disable_version_fallback"
+            | "capsule_include_context_id"
+            | "tcp_fallback"
             | "mss_fix_disabled"
             | "static_challenge_echo"
     ) {
@@ -2268,8 +2379,16 @@ fn remote_scalar_shape(key: &str, value: &Value, ty: &str) -> bool {
     if matches!(key, "stream_receive_window" | "connection_receive_window") {
         return value.is_string() || value.is_number();
     }
-    if key == "udp_timeout" && ty == "openvpn-client" {
+    if key == "udp_timeout" && matches!(ty, "openvpn-client" | "ikev2-client") {
         return value.is_string() || value.is_number();
+    }
+    if matches!(key, "nat_traversal_port" | "tcp_fallback_port") {
+        return value.is_u64();
+    }
+    if matches!(key, "ike_proposals" | "esp_proposals") {
+        return value
+            .as_array()
+            .is_some_and(|items| items.iter().all(Value::is_string));
     }
     if matches!(
         key,
@@ -2278,6 +2397,9 @@ fn remote_scalar_shape(key: &str, value: &Value, ty: &str) -> bool {
             | "address"
             | "routes"
             | "static_key"
+            | "certificate"
+            | "client_certificate"
+            | "client_key"
             | "network_type"
             | "fallback_network_type"
     ) {

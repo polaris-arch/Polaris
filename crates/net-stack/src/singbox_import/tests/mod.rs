@@ -1093,21 +1093,20 @@ fn tailscale_rejects_unrepresentable_and_unsafe_fields_by_name_only() {
 }
 
 #[test]
-fn unmodeled_endpoint_types_wrap_as_custom_endpoint() {
-    // openconnect / openvpn-client（+ openvpn-server，同一条 `_` 臂）：内核 `$defs/Endpoint`
-    // 认这些 type，Polaris 无落点 → custom + isEndpoint。本语料 `sing-box check` rc=0
-    // （openvpn-client 的 `tls.peer_fingerprint` 是自签证书的 sha256，凑够内核的必填 TLS 材料；
-    // openvpn-server 需本机证书文件路径，不适合进单测语料，故不入本例）。
+fn portable_vpn_clients_are_modeled_but_system_ikev2_stays_local_and_custom() {
     let doc = json!({ "endpoints": [
             { "type": "openconnect", "tag": "OC", "server": "vpn.example.com:443",
               "username": "u", "password": "p" },
             { "type": "openvpn-client", "server": "ovpn.example.com", "server_port": 1194,
               "username": "u", "password": "p",
               "tls": { "peer_fingerprint":
-                       "e0593c478275d2bd1722039e5b7ba37fd39cd75cacff0a81bc66b46b5628f9bf" } }
+                       "e0593c478275d2bd1722039e5b7ba37fd39cd75cacff0a81bc66b46b5628f9bf" } },
+            { "type": "ikev2-client", "tag": "Native", "server": "ike.example.com",
+              "system": true, "name": "test-vpn", "pre_shared_key": "test-only" }
         ] });
     let out = parse_eps(doc.clone(), ImportOrigin::LocalFile);
-    assert_eq!(out.servers.len(), 2);
+    assert_eq!(out.servers.len(), 3);
+    assert_eq!(out.servers[2].protocol, Protocol::Custom);
     assert_eq!((out.skipped, out.failed), (0, 0));
     // 2026-08-11：二者已进建模协议 ⇒ 不再包 custom，而是各归各的设置结构。
     assert_eq!(out.servers[0].protocol, Protocol::Openconnect);
@@ -1146,7 +1145,7 @@ fn unmodeled_endpoint_types_wrap_as_custom_endpoint() {
     let remote = parse_eps(doc, ImportOrigin::RemoteSubscription);
     assert_eq!(
         (remote.servers.len(), remote.skipped, remote.failed),
-        (2, 0, 0)
+        (2, 1, 0)
     );
 }
 
@@ -1480,7 +1479,13 @@ fn remote_subscription_filters_masque_and_tailcat_by_fields() {
 fn remote_portable_vpn_and_masque_token_round_trip() {
     let doc = json!({ "endpoints": [
         {"type":"masque-client","tag":"MQ","server":"mq.example","server_port":443,
-         "headers":{"X-Test":["a","b"]},"disable_version_fallback":true},
+         "headers":{"X-Test":["a","b"]},"disable_version_fallback":true,
+         "address":["10.7.0.23/24","fd00::23/64"],"protocol":"example-ip",
+         "http2_connect_mode":"plain","capsule_include_context_id":false},
+        {"type":"ikev2-client","tag":"IKE","server":"ike.example","transport":"tcp",
+         "pre_shared_key":"test-only","on_demand":true},
+        {"type":"ikev2-client","tag":"IKE-LOCAL","server":"ike.example",
+         "eap_tls":{"client_key_path":"/local/key.pem","client_certificate":"local"}},
         {"type":"openconnect","tag":"OC","server":"[2001:db8::1]:4443",
          "token":{"mode":"totp","secret":"inline","counter":1},
          "tls":{"certificate_authority":"-----BEGIN CERTIFICATE-----\ninline\n-----END CERTIFICATE-----"}},
@@ -1503,10 +1508,34 @@ fn remote_portable_vpn_and_masque_token_round_trip() {
     let result = parse_doc(&doc, ImportOrigin::RemoteSubscription);
     assert_eq!(
         (result.servers.len(), result.skipped, result.failed),
-        (4, 5, 0),
+        (5, 6, 0),
         "{:?}",
         result.warnings
     );
+    let mq = by_name(&result, "MQ");
+    let emitted = build_masque_endpoint(mq, "MQ", None, None, |_, _| {}).unwrap();
+    for key in [
+        "address",
+        "protocol",
+        "http2_connect_mode",
+        "capsule_include_context_id",
+        "disable_version_fallback",
+    ] {
+        assert_eq!(emitted.extra[key], doc["endpoints"][0][key]);
+    }
+    let ike = by_name(&result, "IKE");
+    assert_eq!(
+        (ike.protocol, ike.port, ike.on_demand),
+        (Protocol::Ikev2Client, 4500, Some(true))
+    );
+    assert_eq!(
+        serde_json::to_value(ike).unwrap()["ikev2ClientSettings"]["pre_shared_key"],
+        "test-only"
+    );
+    assert!(result
+        .warnings
+        .iter()
+        .any(|w| w.contains("ikev2-client.eap_tls")));
     assert_eq!(by_name(&result, "OC").address, "2001:db8::1");
     assert_eq!(by_name(&result, "OC").port, 4443);
     let oc = by_name(&result, "OC");
@@ -2055,6 +2084,8 @@ fn remote_subscription_protocol_parity_round_trips_through_the_bundled_core() {
 #[test]
 fn vpn_client_on_demand_and_bind_interface_lift_to_top_level_and_reach_output() {
     let doc = json!({ "endpoints": [
+        { "type": "ikev2-client", "tag": "IKE", "server": "ike.example.com",
+          "pre_shared_key": "test-only", "on_demand": true, "bind_interface": "eth7" },
         { "type": "openconnect", "tag": "OC", "server": "vpn.example.com:443",
           "username": "u", "password": "p", "on_demand": true, "bind_interface": "eth9" },
         { "type": "openvpn-client", "tag": "OV", "server": "ovpn.example.com", "server_port": 1194,
@@ -2063,7 +2094,7 @@ fn vpn_client_on_demand_and_bind_interface_lift_to_top_level_and_reach_output() 
                    "e0593c478275d2bd1722039e5b7ba37fd39cd75cacff0a81bc66b46b5628f9bf" } }
     ] });
     let r = parse_eps(doc, ImportOrigin::LocalFile);
-    assert_eq!(r.servers.len(), 2);
+    assert_eq!(r.servers.len(), 3);
     let (oc, ov) = (by_name(&r, "OC"), by_name(&r, "OV"));
     assert_eq!(
         (oc.on_demand, oc.bind_interface.as_deref()),
@@ -2104,6 +2135,10 @@ fn vpn_client_on_demand_and_bind_interface_lift_to_top_level_and_reach_output() 
         hits[0].clone()
     };
     let (oc_out, ov_out) = (ep("openconnect"), ep("openvpn-client"));
+    let ike_out = ep("ikev2-client");
+    assert_eq!(ike_out["server_port"], 500);
+    assert_eq!(ike_out["on_demand"], true);
+    assert_eq!(ike_out["bind_interface"], "eth7");
     assert_eq!(oc_out["on_demand"], json!(true), "{oc_out:#}");
     assert_eq!(oc_out["bind_interface"], json!("eth9"), "{oc_out:#}");
     assert_eq!(ov_out["on_demand"], json!(false), "{ov_out:#}");
