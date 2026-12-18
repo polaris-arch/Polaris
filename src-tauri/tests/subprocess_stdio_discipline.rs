@@ -348,14 +348,16 @@ const PIPED_SITES: &[PipedSite] = &[
 ];
 
 const ROUTE_MONITOR_FACTORY: &str = "fn spawn_route_monitor(";
-const ROUTE_MONITOR_CONSUMERS: &[(&str, &str)] = &[
+const ROUTE_MONITOR_CONSUMERS: &[(&str, &str, Option<&str>)] = &[
     (
         "src-tauri/src/runtime/proxy/network_monitor.rs",
         "async fn route_network_watcher_once(",
+        None,
     ),
     (
         "src-tauri/src/runtime/proxy/dns_takeover.rs",
         "async fn watch_deferred_dns(",
+        Some("watch_deferred_dns_source"),
     ),
 ];
 
@@ -856,9 +858,9 @@ fn covered_ranges(index: &BTreeMap<&str, &Scanned>, rel: &str) -> Vec<(usize, us
     for site in PIPED_SITES.iter().filter(|s| s.file == rel) {
         out.push(block_range(file_of(index, rel), site.anchor));
     }
-    for &(file, anchor) in ROUTE_MONITOR_CONSUMERS
+    for &(file, anchor, _) in ROUTE_MONITOR_CONSUMERS
         .iter()
-        .filter(|(file, _)| *file == rel)
+        .filter(|(file, _, _)| *file == rel)
     {
         out.push(block_range(file_of(index, file), anchor));
     }
@@ -1386,8 +1388,9 @@ fn every_piped_site_is_registered_and_drains_before_it_waits() {
                     "Mac pipe planning must retain the actual factory and both owned consumers"
                 );
             } else if site.anchor == ROUTE_MONITOR_FACTORY {
-                for &(file, anchor) in ROUTE_MONITOR_CONSUMERS {
-                    let reader = block_of(file_of(&index, file), anchor);
+                for &(file, anchor, line_reader) in ROUTE_MONITOR_CONSUMERS {
+                    let source = file_of(&index, file);
+                    let reader = block_of(source, anchor);
                     let compact: String = reader.split_whitespace().collect();
                     assert!(
                         reader.matches("spawn_route_monitor()").count() == 1
@@ -1395,9 +1398,17 @@ fn every_piped_site_is_registered_and_drains_before_it_waits() {
                             && compact.contains("BufReader::new(stdout).lines()"),
                         "{file}：`{anchor}` 必须从登记的工厂取得实际 stdout 并交给逐行读取器"
                     );
-                    if let Err(reason) =
-                        judge_sink_block(&format!("{body}\n{reader}"), site.drain_forms)
-                    {
+                    let delegated = line_reader.map_or("", |function| {
+                        assert!(
+                            compact.contains(&format!("{function}(lines,")),
+                            "{file}：`{anchor}` 必须将逐行读取器交给 `{function}`"
+                        );
+                        block_of(source, &format!("async fn {function}<"))
+                    });
+                    if let Err(reason) = judge_sink_block(
+                        &format!("{body}\n{reader}\n{delegated}"),
+                        site.drain_forms,
+                    ) {
                         panic!("{file}：`{anchor}` {reason}");
                     }
                 }

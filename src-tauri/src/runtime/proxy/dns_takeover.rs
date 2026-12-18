@@ -244,6 +244,63 @@ pub(super) fn confirm_mac_dns_restore(
 #[cfg(test)]
 pub(crate) type TestDnsRestore = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 
+#[cfg(any(target_os = "macos", test))]
+pub(super) async fn watch_deferred_dns_source<F>(
+    mut lines: tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+    mut reconcile: impl FnMut() -> F,
+) -> std::io::Result<()>
+where
+    F: std::future::Future<Output = bool>,
+{
+    use super::network_monitor::NETWORK_WATCHER_DEBOUNCE_MS;
+    use polaris_system_integration::dns_route_events::is_dns_reconcile_trigger_line;
+    use std::time::Duration;
+    use tokio::time::{sleep_until, Instant};
+
+    // Subscribe before reading so reconciliation also catches a return while
+    // the previous route monitor was down.
+    if !reconcile().await {
+        return Ok(());
+    }
+    let debounce = Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS);
+    let mut deadline = None;
+    let mut follow_up = false;
+    let mut source_error = None;
+    loop {
+        if deadline.is_none() {
+            if let Some(error) = source_error.take() {
+                return Err(error);
+            }
+        }
+        tokio::select! {
+            line = lines.next_line(), if source_error.is_none() => match line {
+                Ok(Some(line)) if is_dns_reconcile_trigger_line(&line) => {
+                    deadline.get_or_insert_with(|| Instant::now() + debounce);
+                    follow_up = true;
+                }
+                Ok(Some(_)) => {}
+                // Drain a pending debounce and its follow-up even after EOF.
+                Ok(None) => source_error = Some(std::io::ErrorKind::UnexpectedEof.into()),
+                Err(error) => source_error = Some(error),
+            },
+            () = async {
+                match deadline {
+                    Some(at) => sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if !reconcile().await {
+                    return Ok(());
+                }
+                // The route event can precede the service becoming readable.
+                // Recheck once before waiting for another event.
+                deadline = follow_up.then(|| Instant::now() + debounce);
+                follow_up = false;
+            }
+        }
+    }
+}
+
 impl ProxyRuntime {
     /// Only captures controller snapshots. No DNS/proxy mutation and no fresh
     /// physical route/resolver probe through the currently active TUN.
@@ -1325,25 +1382,26 @@ impl ProxyRuntime {
         Ok(waiting)
     }
 
+    #[cfg(target_os = "macos")]
+    fn deferred_dns_watcher_is_current(&self, generation: u64) -> bool {
+        self.gate.generation() == generation
+            && !self.core_running()
+            && self.desktop_shutdown.lock().is_ok_and(|closing| !*closing)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn deferred_dns_watcher_has_work(&self, generation: u64) -> bool {
+        self.deferred_dns_watcher_is_current(generation)
+            && self.dns_controller.lock().is_ok_and(|controller| {
+                controller.has_deferred_dns_restore() && !controller.has_active_marker()
+            })
+    }
+
     /// A stopped Core has no route watcher. Keep the existing watcher slot
     /// only while a macOS service still has deferred restoration evidence.
     pub(super) fn spawn_deferred_dns_watcher(self: &Arc<Self>, generation: u64) {
         #[cfg(target_os = "macos")]
-        {
-            let Ok(closing) = self.desktop_shutdown.lock() else {
-                return;
-            };
-            if cfg!(test)
-                || *closing
-                || self.core_running()
-                || self.gate.generation() != generation
-                || !self
-                    .dns_controller
-                    .lock()
-                    .is_ok_and(|controller| controller.has_deferred_dns_restore())
-            {
-                return;
-            }
+        if !cfg!(test) && self.deferred_dns_watcher_has_work(generation) {
             if let Ok(mut slot) = self.network_watcher.lock() {
                 if slot.as_ref().is_none_or(|owner| owner.is_finished()) {
                     let runtime = Arc::clone(self);
@@ -1359,22 +1417,14 @@ impl ProxyRuntime {
 
     #[cfg(target_os = "macos")]
     async fn watch_deferred_dns(self: &Arc<Self>, generation: u64) {
-        use super::network_monitor::{spawn_route_monitor, NETWORK_WATCHER_DEBOUNCE_MS};
-        use polaris_system_integration::dns_route_events::is_dns_reconcile_trigger_line;
+        use super::network_monitor::{network_watcher_restart_delay, spawn_route_monitor};
         use tokio::io::{AsyncBufReadExt, BufReader};
+        use tokio::time::{sleep, Duration, Instant};
 
-        let Ok((mut child, _)) = spawn_route_monitor().inspect_err(|error| log::warn!("{error}"))
-        else {
-            return;
-        };
-        let Some(stdout) = child.stdout.take() else {
-            return;
-        };
-        let mut lines = BufReader::new(stdout).lines();
-        loop {
+        let reconcile = || async {
             let runtime = Arc::clone(self);
-            let waiting = tokio::task::spawn_blocking(move || {
-                if runtime.core_running() {
+            tokio::task::spawn_blocking(move || {
+                if !runtime.deferred_dns_watcher_is_current(generation) {
                     return false;
                 }
                 match runtime.retry_deferred_system_dns(generation) {
@@ -1385,27 +1435,51 @@ impl ProxyRuntime {
                     }
                 }
             })
-            .await;
-            if !matches!(waiting, Ok(true)) {
-                return;
-            }
+            .await
+            .unwrap_or(false)
+        };
+        let watch = async {
+            let mut failures = 0u32;
             loop {
-                match lines.next_line().await {
-                    Ok(Some(line)) if is_dns_reconcile_trigger_line(&line) => break,
-                    Ok(Some(_)) => {}
-                    _ => return,
+                let runtime = Arc::clone(self);
+                let waiting = tokio::task::spawn_blocking(move || {
+                    runtime.deferred_dns_watcher_has_work(generation)
+                })
+                .await
+                .unwrap_or(false);
+                if !waiting || !self.deferred_dns_watcher_is_current(generation) {
+                    return;
                 }
+                let started = Instant::now();
+                let result = match spawn_route_monitor() {
+                    Ok((mut child, program)) => match child.stdout.take() {
+                        Some(stdout) => {
+                            let lines = BufReader::new(stdout).lines();
+                            watch_deferred_dns_source(lines, reconcile)
+                                .await
+                                .map_err(|error| format!("{program}: {error}"))
+                        }
+                        None => Err(format!("{program} did not provide stdout")),
+                    },
+                    Err(error) => Err(error),
+                };
+                let Err(error) = result else {
+                    return;
+                };
+                failures = if started.elapsed() >= Duration::from_secs(60) {
+                    1
+                } else {
+                    failures.saturating_add(1)
+                };
+                let delay = network_watcher_restart_delay(failures);
+                log::warn!("Deferred DNS route monitor ended: {error}; retrying in {delay:?}");
+                sleep(delay).await;
             }
-            let debounce = tokio::time::sleep(std::time::Duration::from_millis(
-                NETWORK_WATCHER_DEBOUNCE_MS,
-            ));
-            tokio::pin!(debounce);
-            loop {
-                tokio::select! {
-                    () = &mut debounce => break,
-                    line = lines.next_line() => if !matches!(line, Ok(Some(_))) { return; },
-                }
-            }
+        };
+        tokio::select! {
+            biased;
+            () = self.wait_for_main_generation_change(generation) => {}
+            () = watch => {}
         }
     }
 

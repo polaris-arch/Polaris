@@ -11,6 +11,70 @@ fn network_watcher_restart_backoff_is_bounded() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn deferred_dns_event_is_rechecked_when_its_service_returns_late() {
+    use super::super::dns_takeover::watch_deferred_dns_source;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::time::{timeout, Instant};
+
+    let debounce = Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS);
+    for ends_during_debounce in [false, true] {
+        let (reader, mut writer) = tokio::io::duplex(64);
+        writer
+            .write_all(b"got message of size 128\nRTM_NEWADDR: address added\n")
+            .await
+            .unwrap();
+        let _keep_open = if ends_during_debounce {
+            drop(writer);
+            None
+        } else {
+            Some(writer)
+        };
+        let start = Instant::now();
+        let mut attempts = Vec::new();
+        timeout(
+            3 * debounce,
+            watch_deferred_dns_source(BufReader::new(reader).lines(), || {
+                attempts.push(start.elapsed());
+                std::future::ready(start.elapsed() < 2 * debounce)
+            }),
+        )
+        .await
+        .expect("no further route event arrives")
+        .expect("the pending restoration settled before reopening the source");
+
+        assert_eq!(attempts, [Duration::ZERO, debounce, 2 * debounce]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn deferred_dns_checks_a_reopened_source_and_then_waits_for_events() {
+    use super::super::dns_takeover::watch_deferred_dns_source;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let mut attempts = 0;
+    let ended = watch_deferred_dns_source(tokio::io::empty().lines(), || {
+        attempts += 1;
+        std::future::ready(true)
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(ended.kind(), std::io::ErrorKind::UnexpectedEof);
+    assert_eq!(attempts, 1);
+
+    let (reader, _writer) = tokio::io::duplex(64);
+    let idle = tokio::time::timeout(
+        Duration::from_millis(5 * NETWORK_WATCHER_DEBOUNCE_MS),
+        watch_deferred_dns_source(BufReader::new(reader).lines(), || {
+            attempts += 1;
+            std::future::ready(true)
+        }),
+    )
+    .await;
+    assert!(idle.is_err());
+    assert_eq!(attempts, 2, "only the initial read on the new source");
+}
+
 /// row33：DNS 热插拔重灌门控——仅「当前 TUN + 用户未关接管开关 + 有接管 marker」三条同时成立才放行。
 /// 变异有牙：删 `is_tun` 分支 → (false,·,true) 转真 → 转红（非 TUN 也重灌，误改已切走的系统 DNS）；
 /// 删 `has_marker` 分支 → (true,·,false) 转真 → 转红（无接管却擅自灌 DNS）；
