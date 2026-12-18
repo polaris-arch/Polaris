@@ -398,6 +398,24 @@ describe('③ 反向分流指示器（真机 2026-07-20 §1.4 的移植）', () 
     mirrorLiveStateIntoSsrSnapshot();
     expect(renderToStaticMarkup(<MobileHomeScreen />)).toContain('home.plsConfigServer');
   });
+
+  it('冷启动逐帧：节点名前的国旗位从第一帧就占住，出口地区晚到也不推动节点名', () => {
+    const server = { id: 'flag-fixture', name: 'Fixture node', protocol: 'vless' } as unknown as UserConfig['servers'][number];
+    const lead = (): string => {
+      mirrorLiveStateIntoSsrSnapshot();
+      return /class="h-nodelead"[^>]*>(.*?)<span class="h-nodecopy"/.exec(renderToStaticMarkup(<MobileHomeScreen />))?.[1] ?? '';
+    };
+    useAppStore.setState({ config: null });
+    const frames = [lead()];
+    useAppStore.setState({ config: { servers: [server], selectedServerId: server.id } as unknown as UserConfig, servers: [server] });
+    frames.push(lead());
+    useAppStore.setState({ proxyStatus: { running: true, actualServerId: server.id } as never });
+    frames.push(lead());
+    useAppStore.getState().setIpInfo({ revision: 1, direct: null, proxy: { ip: '203.0.113.9', countryCode: 'JP' } as never, updatedAt: 1 });
+    frames.push(lead());
+    expect(frames.map(frame => /^<(img|span) class="h-flag"/.test(frame))).toEqual([true, true, true, true]);
+    expect(frames[3]).toMatch(/^<img class="h-flag" src="data:/);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

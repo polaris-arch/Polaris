@@ -753,8 +753,11 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
               data-write-control="switch-node"
               onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); props.onOpenPicker(); }}
             >
-              {props.node.kind === 'node' && props.node.flagSrc !== null && (
+              {props.node.kind === 'node' && props.node.flagSrc !== null ? (
                 <img className="h-flag" src={props.node.flagSrc} alt="" aria-hidden="true" />
+              ) : (nodeLabel || checkingVpn || configUnread) && (
+                /* The exit flag only arrives with the proxy IP probe; keep its slot so the name does not shift. */
+                <span className="h-flag" aria-hidden="true" />
               )}
               <span className="h-nodecopy">
                 {/* 「阻断」是**动作标签轴**（`style-invariants` ⑧ 的花名册），恒 `--err` 且常驻 ——
