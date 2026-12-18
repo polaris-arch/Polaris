@@ -17,10 +17,14 @@ for (const { width, language, state, columns } of scenarios) {
           { key: LANGUAGE_STORAGE_KEY, language });
         await page.goto(`/harness.html?mesh-choice-fixture=${state}`);
         const cards = page.locator('.mesh-choice > .mesh-col');
-        await expect(cards).toHaveCount(state === 'empty' ? 6 : state === 'long' ? 8 : 7);
+        const groups = page.locator('.mesh-choice-grid');
+        await expect(groups.first().locator('.mesh-choice > .mesh-col'))
+          .toHaveCount(state === 'empty' ? 2 : state === 'long' ? 4 : 3);
+        await expect(groups.nth(1).locator('.mesh-col-h'))
+          .toHaveText(['OpenConnect', 'OpenVPN', 'WireGuard', 'MASQUE', 'IKEv2']);
         await expect(page.locator('.access-picker-dlg')).toBeVisible();
         await expect(cards.first()).toBeVisible();
-        const geometry = await page.locator('.mesh-choice-grid').evaluateAll(grids => grids.map(grid =>
+        const geometry = await groups.evaluateAll(grids => grids.map(grid =>
           Array.from(grid.querySelectorAll('.mesh-choice')).map(choice => {
             const card = choice.querySelector('.mesh-col')!;
             const rect = card.getBoundingClientRect();
