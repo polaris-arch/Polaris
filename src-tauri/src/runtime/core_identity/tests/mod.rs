@@ -273,8 +273,11 @@ fn maintenance_uses_selected_helper_pin_without_core_files_and_rejects_before_ex
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct NoSystem;
     impl SysOps for NoSystem {
-        fn exists(&self, _: &Path) -> bool {
-            panic!("no system lookup")
+        fn exists(&self, path: &Path) -> bool {
+            // The manager selects the existing macOS service before maintenance.
+            let mac = polaris_helper_client::InstallPaths::mac();
+            assert!(path == mac.binary || Some(path) == mac.descriptor.as_deref());
+            true
         }
         fn start_service(&self, _: &str) -> Result<(), String> {
             panic!("no service")
