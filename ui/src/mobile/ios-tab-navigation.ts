@@ -492,8 +492,8 @@ export function useIosTabNavigation(
   const pending = useRef<Promise<void>>(Promise.resolve());
   const pageAction = useIosPageAction(locked, owner === 'native', presentsCards, selected, setDialogOpen, setSheetBackdrop, setCard, pending);
   const navigationVisible = visible;
-  const desired = useRef({ items, selected, navigationVisible, select, uiTheme });
-  desired.current = { items, selected, navigationVisible, select, uiTheme };
+  const desired = useRef({ items, selected, navigationVisible, select, uiTheme, locked });
+  desired.current = { items, selected, navigationVisible, select, uiTheme, locked };
   const started = useRef<string | null>(null);
   const lost = useRef(false);
   const acceptsIntent = useRef(false);
@@ -524,10 +524,10 @@ export function useIosTabNavigation(
       window.removeEventListener(UNAVAILABLE, onUnavailable);
       const documentId = started.current;
       if (!documentId || lost.current) return;
-      const { items, selected, uiTheme } = desired.current;
+      const { items, selected, uiTheme, locked } = desired.current;
       pending.current = pending.current.then(async () => {
         if (currentDocumentId() !== documentId) return;
-        await appApi.setTabNavigation({ documentId, items, selected, visible: false, uiTheme: uiTheme ?? 'system' }).catch(() => {});
+        await appApi.setTabNavigation({ documentId, items, selected, locked, visible: false, uiTheme: uiTheme ?? 'system' }).catch(() => {});
       });
     };
   }, []);
@@ -546,11 +546,11 @@ export function useIosTabNavigation(
       if (!canPublish()) return;
       started.current = documentId;
       const request = {
-        documentId, items, selected,
+        documentId, items, selected, locked,
         uiTheme: uiTheme ?? 'system',
         visible: show && (card !== undefined || (readiness() === 'ready' && !document.querySelector(DIALOG))),
         pageAction: owner === 'native' && !document.hidden ? pageAction : undefined,
-        card: owner === 'native' ? card : undefined,
+        card: owner === 'native' && !locked ? card : undefined,
         sheetBackdrop: owner === 'native' && !locked && !document.hidden && document.querySelector(DIALOG) ? sheetBackdrop : undefined,
       };
       const giveBackToWeb = (): void => {

@@ -116,6 +116,7 @@ struct TabNavigationSnapshot: Decodable {
     let items: [Item]
     let selected: String
     let visible: Bool
+    let locked: Bool
     let documentId: String
     let uiTheme: Theme
     let pageAction: PageAction?
@@ -448,7 +449,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             controller.setTabs(orderedTabs, animated: false)
         }
         if controller.isTabBarHidden == snapshot.visible {
-            controller.setTabBarHidden(!snapshot.visible, animated: true)
+            controller.setTabBarHidden(!snapshot.visible, animated: !snapshot.locked)
         }
         controller.tabBar.isUserInteractionEnabled = snapshot.visible
         controller.tabBar.accessibilityElementsHidden = !snapshot.visible
@@ -465,6 +466,23 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
               let guideView = guide.owningView,
               let tabView = controller.viewIfLoaded,
               guideView === tabView || guideView.isDescendant(of: tabView) else { return false }
+        // A locked document must cover the whole page immediately. Pictures of the
+        // previous page, still fading or waiting for the page to settle, and an
+        // animated dismissal would paint the page and sheet over the lock.
+        if snapshot.locked {
+            for picture in pageView.subviews where picture !== webview { picture.removeFromSuperview() }
+            pageSnapshot = nil
+            if card != nil {
+                // UIKit may still be animating the sheet out or holding it for a turn.
+                card?.navigationController?.presentationController?.containerView?.isHidden = true
+                mount(webview, in: pageView)
+                webview.alpha = 0
+                discardCard()
+                callCard("settle", [:]) { [weak webview, weak pageView] in
+                    if webview?.superview === pageView { webview?.alpha = 1 }
+                }
+            }
+        }
         let inCard = webview.superview is SheetCardSlot
         if !inCard { mount(webview, in: pageView) }
         rootView.layoutIfNeeded()
@@ -853,6 +871,19 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
 
     func uses(_ view: WKWebView) -> Bool { webview === view }
 
+    private func discardCard() {
+        wantedCard = nil
+        guard card != nil else { return }
+        card = nil
+        cardMoving = false
+        pageSnapshot?.removeFromSuperview()
+        pageSnapshot = nil
+        cardSnapshot = nil
+        cardBackdrop.removeFromSuperview()
+        clearCardBlur()
+        controller.dismiss(animated: false)
+    }
+
     func detach(notify: Bool = false) {
         let shouldNotify = notify && managed
         managed = false
@@ -862,8 +893,6 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             NotificationCenter.default.removeObserver(reduceTransparencyObservation)
             self.reduceTransparencyObservation = nil
         }
-        cardBackdrop.removeFromSuperview()
-        clearCardBlur()
         controller.delegate = nil
         // UIKit can remove the previously selected page before the new page
         // enters the window. Ownership survives that temporary disconnection.
@@ -877,12 +906,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             rootView.insertSubview(webview, at: min(originalSubviewIndex, rootView.subviews.count))
         }
         mountedPageView = nil
-        wantedCard = nil
-        if card != nil {
-            callCard("settle", [:])
-            controller.dismiss(animated: false)
-        }
-        card = nil
+        if card != nil { callCard("settle", [:]) }
+        discardCard()
         controller.willMove(toParent: nil)
         NSLayoutConstraint.deactivate(rootConstraints)
         rootConstraints.removeAll()

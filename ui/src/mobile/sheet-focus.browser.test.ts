@@ -1464,10 +1464,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await presentation(true, 'settings');
       await page.getByRole('button', { name: 'Lock fixture' }).click();
       await presentation(false, 'settings');
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).locked)).toBe(true);
       await page.evaluate(() => (window as any).__nativeTabs.intent('home'));
       expect(await active.textContent()).toBe('settings');
       await page.getByRole('button', { name: 'Unlock fixture' }).click();
       await presentation(true, 'settings');
+      expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1).locked)).toBe(false);
       await page.evaluate(() => (window as any).__nativeTabs.language());
       await page.waitForFunction(() => (window as any).__nativeTabs.calls.at(-1)?.items[0].title === '首页');
       await page.evaluate(() => (window as any).__nativeTabs.unavailable());

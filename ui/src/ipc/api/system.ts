@@ -314,17 +314,18 @@ export const appApi = {
     return invoke(IPC_CHANNELS.MOBILE_SCREEN_ORIENTATION, { followScreenOrientation });
   },
 
-  async setTabNavigation({ documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop, card }: {
+  async setTabNavigation({ documentId, items, selected, visible, locked, uiTheme, pageAction, sheetBackdrop, card }: {
     documentId: string;
     items: readonly { id: string; title: string; indicator?: IosTabIndicator }[];
     selected: string;
     visible: boolean;
+    locked: boolean;
     uiTheme: 'system' | 'light' | 'dark';
     pageAction?: IosPageAction | null;
     sheetBackdrop?: IosSheetBackdrop | null;
     card?: IosCard;
   }): Promise<{ managed: boolean }> {
-    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, uiTheme, pageAction, sheetBackdrop, card });
+    return invoke(IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION, { documentId, items, selected, visible, locked, uiTheme, pageAction, sheetBackdrop, card });
   },
 
   /** iOS: covers the app while the scene is inactive (App Switcher, snapshot). False elsewhere. */
