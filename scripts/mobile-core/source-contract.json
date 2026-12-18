@@ -36,8 +36,8 @@
     "javaMajor": 17,
     "ndkArchivePath": "scripts/mobile-core/ndk-r30-linux.json",
     "bootclasspath": {
-      "platform": "android-36",
-      "sha256": "d9eb9da824d9e247a352f570f01e1169e725b2954bca9e283a71786c59b59f9a"
+      "platform": "android-37.0",
+      "sha256": "bf1b4387cc7ca94fc6ef684f040d9d16fbf16248e181819f020736ea2053f177"
     },
     "tags": [
       "with_gvisor",

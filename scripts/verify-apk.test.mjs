@@ -160,7 +160,7 @@ test('formal NDK evidence retains original bytes and the SDK view admits only th
   const profile = JSON.parse(profileBytes);
   const pin = bytes => createHash('sha256').update(bytes).digest('hex');
   const root = fixture.path, work = join(root, 'work'), sdk = join(root, 'sdk'), ndk = join(root, 'ndk');
-  const bootclasspath = { platform: 'android-36', sha256: pin('controlled bootclasspath') };
+  const bootclasspath = { platform: 'android-37.0', sha256: pin('controlled bootclasspath') };
   const jar = join(sdk, 'platforms', bootclasspath.platform, 'android.jar');
   const file = join(ndk, 'source.properties');
   const stable = `Pkg.Desc = Android NDK\nPkg.Revision = ${profile.ndkSourceRevision}\n`
