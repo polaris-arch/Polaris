@@ -19,8 +19,8 @@
 # 便携版；`NSIS_HOOK_POSTUNINSTALL` 在真卸载（非 `/UPDATE`）时提权清理运行期外置的 `PolarisHelper`
 # 服务与 `C:\ProgramData\Polaris`。后两样不在 NSIS 安装清单里，默认卸载器管不到，不补则控制面板
 # 卸载后残留孤儿 LocalSystem 服务。用户数据不在这些钩子范围内 —— Tauri 模板自带的「删除应用数据」
-# 复选框已覆盖 `%APPDATA%\com.polaris.app` 与
-# `%LOCALAPPDATA%\com.polaris.app`。
+# 复选框已覆盖 `%APPDATA%\${BUNDLEID}` 与
+# `%LOCALAPPDATA%\${BUNDLEID}`。
 # setup 若先卸载旧 NSIS 安装，会给旧卸载器传 `/UPDATE`。该修正由钩子在编译时应用到 Tauri 生成的
 # `pages/reinstall.nsh`，可以保护已发布版本。直接从 Windows 设置卸载时仍执行上述清理。
 #
@@ -64,8 +64,8 @@
 #
 # 🔮 若将来改 `perMachine`，随之而来的形态变化（已核过，别重推一遍）：app 变 all-user（快捷方式落
 # All Users 开始菜单 / 公共桌面，卸载项写 HKLM）；安装/卸载各需一次管理员授权；应用内更新跑 setup
-# 时会多一次 UAC；**用户数据仍在各自的 per-user 目录**（`%APPDATA%\com.polaris.app` /
-# `%LOCALAPPDATA%\com.polaris.app`），不随装机形态迁移；而且那是**安装形态变更而非原地升级** ——
+# 时会多一次 UAC；**用户数据仍在各自的 per-user 目录**（`%APPDATA%\${BUNDLEID}` /
+# `%LOCALAPPDATA%\${BUNDLEID}`），不随装机形态迁移；而且那是**安装形态变更而非原地升级** ——
 # 旧的 per-user 安装不会被新安装器发现或卸载，两份并存。完整清单与出处登记在 `nsis-hooks.nsh`
 # 顶部的两节前瞻登记里。
 #

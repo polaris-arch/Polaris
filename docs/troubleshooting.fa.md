@@ -26,9 +26,9 @@ Polaris را ببندید، در سطح بالای فایل پیکربندی م�
 
 | سکو | مسیر |
 |---|---|
-| Linux | `~/.config/com.polaris.app/polaris/config.json` |
-| Windows | `%APPDATA%\com.polaris.app\polaris\config.json` |
-| macOS | `~/Library/Application Support/com.polaris.app/polaris/config.json` |
+| Linux | `~/.config/com.polarisarch.polaris/polaris/config.json` |
+| Windows | `%APPDATA%\com.polarisarch.polaris\polaris\config.json` |
+| macOS | `~/Library/Application Support/com.polarisarch.polaris/polaris/config.json` |
 
 </div>
 
@@ -67,7 +67,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu"; .\Polaris.exe
 برای اعمال دائمی، یا هنگام اجرا با دسترسی مدیر سیستم، به‌جای آن از گزینه پیکربندی بخش ۱ استفاده کنید — که از طریق API مربوط به WebView2 ارسال می‌شود و در هر دو حالت اجرا کار می‌کند.
 
 در macOS کلید معادلی وجود ندارد (WKWebView رابط برنامه‌نویسی عمومی ارائه نمی‌دهد و WebKit #26651 مدت‌هاست پیاده‌سازی نشده)، بنابراین `hardwareAcceleration` در macOS بی‌اثر است — برنامه صادقانه یک هشدار در گزارش ثبت می‌کند و ادعا نمی‌کند که اعمال شده است. اگر در macOS با صفحه سفید روبه‌رو شدید، لطفاً یک issue باز کنید و گزارش‌ها را از این مسیر پیوست کنید:
-`~/Library/Application Support/com.polaris.app/polaris/logs/` (در Linux مسیر `~/.config/...` و در Windows مسیر `%APPDATA%\...` با همان نام پوشه `logs/`).
+`~/Library/Application Support/com.polarisarch.polaris/polaris/logs/` (در Linux مسیر `~/.config/...` و در Windows مسیر `%APPDATA%\...` با همان نام پوشه `logs/`).
 
 > هر دو کلید در واقع یک کلید هستند: `hardwareAcceleration` (با معنای مثبت، مقدار پیش‌فرض `true` یعنی روشن). هر تغییری تنها پس از **راه‌اندازی مجدد کامل برنامه** اعمال می‌شود — متغیرهای محیطی فقط در همان لحظه ساخت webview خوانده می‌شوند.
 

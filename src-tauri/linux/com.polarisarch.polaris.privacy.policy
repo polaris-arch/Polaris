@@ -6,7 +6,7 @@
      不用 auth_self_keep，免得 5 分钟内的认证被复用。 -->
 <policyconfig>
   <vendor>Polaris</vendor>
-  <action id="com.polaris.app.privacy-unlock">
+  <action id="com.polarisarch.polaris.privacy-unlock">
     <description>Unlock Polaris</description>
     <description xml:lang="zh_CN">解锁 Polaris</description>
     <description xml:lang="zh_TW">解鎖 Polaris</description>

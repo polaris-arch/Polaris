@@ -26,9 +26,9 @@ webview 的合成層出不了畫面，但**代理核心本身不受影響**（�
 
 | 平台 | 路徑 |
 |---|---|
-| Linux | `~/.config/com.polaris.app/polaris/config.json` |
-| Windows | `%APPDATA%\com.polaris.app\polaris\config.json` |
-| macOS | `~/Library/Application Support/com.polaris.app/polaris/config.json` |
+| Linux | `~/.config/com.polarisarch.polaris/polaris/config.json` |
+| Windows | `%APPDATA%\com.polarisarch.polaris\polaris\config.json` |
+| macOS | `~/Library/Application Support/com.polarisarch.polaris/polaris/config.json` |
 
 ```json
 {
@@ -61,7 +61,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu"; .\Polaris.exe
 
 macOS 無對應開關（WKWebView 未提供公開 API，WebKit #26651 長期未實作），故 `hardwareAcceleration`
 在 mac 上是 no-op（應用程式會如實記一筆 warn 記錄，）。mac 上遇到白畫面請提 issue 並附記錄：
-`~/Library/Application Support/com.polaris.app/polaris/logs/`（Linux 為 `~/.config/...`、Windows 為
+`~/Library/Application Support/com.polarisarch.polaris/polaris/logs/`（Linux 為 `~/.config/...`、Windows 為
 `%APPDATA%\...` 下的同名 `logs/` 目錄）。
 
 > 兩處開關是同一個鍵：`hardwareAcceleration`（正向語義，預設 `true`=開）。改動均需**整個應用程式重新啟動**才生效

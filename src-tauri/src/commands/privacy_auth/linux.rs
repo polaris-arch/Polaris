@@ -8,9 +8,9 @@ use zbus::Variant;
 
 use super::{classify_polkit, AuthError, Availability};
 
-const ACTION_ID: &str = "com.polaris.app.privacy-unlock";
+const ACTION_ID: &str = "com.polarisarch.polaris.privacy-unlock";
 /// deb 安装的 action 文件（`tauri.conf.json` 的 `bundle.linux.deb.files`）；AppImage 没有它。
-const POLICY_FILE: &str = "/usr/share/polkit-1/actions/com.polaris.app.privacy.policy";
+const POLICY_FILE: &str = "/usr/share/polkit-1/actions/com.polarisarch.polaris.privacy.policy";
 
 /// 上一次认证判出的环境性不可用（没有认证代理、polkitd 不在等）由 `super::ENVIRONMENT` 记着，这里只判
 /// 本平台的静态信号。

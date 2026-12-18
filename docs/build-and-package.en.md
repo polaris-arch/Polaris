@@ -205,6 +205,10 @@ beyond the highest values already distributed for the same app identity. Set And
 XcodeGen's `project.yml`, and the main app and PacketTunnel Info.plist files.
 The release tag, APK filename and displayed iOS version still use the public version.
 
+### Migrating desktop settings
+
+macOS, Windows and Linux use `com.polarisarch.polaris`. Before replacing a build with the old identifier `com.polaris.app`, export the categories you need from **Settings → Backup**. Save the `.polaris-backup` file outside the app directory and check that it opens in the preview. Disconnect and quit the old app, then replace it with the new build. On Windows, run the new NSIS installer over the existing installation to preserve the existing Helper. In the new app, preview and restore the selected categories. Set up any device-local credentials you need, such as the privacy-lock password. Verify your settings and connection before removing any old portable copy or app data.
+
 ### Migrating mobile settings
 
 Release builds for Android and iOS use `com.polarisarch.polaris`. Debug builds use `com.polarisarch.polaris.debug`. To migrate, export the categories you need under **Settings → Backup** in the old app and save the `.polaris-backup` file. Turn off automatic connection and disconnect the old VPN. In the new app, open Backup, import the file, preview it and restore the selected categories. Grant VPN permission when prompted on the first connection. Keep the old app and backup until you have verified the new settings and connection.

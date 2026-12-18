@@ -24,9 +24,9 @@ Quit Polaris, add `"hardwareAcceleration": false` at the top level of the config
 
 | Platform | Path |
 |---|---|
-| Linux | `~/.config/com.polaris.app/polaris/config.json` |
-| Windows | `%APPDATA%\com.polaris.app\polaris\config.json` |
-| macOS | `~/Library/Application Support/com.polaris.app/polaris/config.json` |
+| Linux | `~/.config/com.polarisarch.polaris/polaris/config.json` |
+| Windows | `%APPDATA%\com.polarisarch.polaris\polaris\config.json` |
+| macOS | `~/Library/Application Support/com.polarisarch.polaris/polaris/config.json` |
 
 ```json
 {
@@ -57,7 +57,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu"; .\Polaris.exe
 For a change that needs to persist, or when running elevated, use the config option from ① instead — it is delivered through the WebView2 API and works either way.
 
 macOS has no equivalent switch (WKWebView exposes no public API; WebKit #26651 has gone unimplemented for a long time), so `hardwareAcceleration` is a no-op on macOS — the app logs an honest warning instead of claiming it took effect. If you hit a white screen on macOS, please open an issue and attach the logs from
-`~/Library/Application Support/com.polaris.app/polaris/logs/` (on Linux `~/.config/...`, on Windows `%APPDATA%\...`, same `logs/` directory name).
+`~/Library/Application Support/com.polarisarch.polaris/polaris/logs/` (on Linux `~/.config/...`, on Windows `%APPDATA%\...`, same `logs/` directory name).
 
 > Both switches are the same key: `hardwareAcceleration` (positive semantics, defaults to `true` = enabled). Any change requires **a full application restart** — environment variables are read only at the moment the webview is created.
 

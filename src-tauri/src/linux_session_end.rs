@@ -43,7 +43,7 @@ async fn quit_on_logout(app: &tauri::AppHandle) -> zbus::Result<()> {
     let manager = zbus::Proxy::new(&bus, service, manager_path, manager_iface).await?;
     'register: loop {
         let path: OwnedObjectPath = manager
-            .call("RegisterClient", &("com.polaris.app", ""))
+            .call("RegisterClient", &(app.config().identifier.as_str(), ""))
             .await?;
         let client = zbus::Proxy::new(&bus, service, path, client_iface).await?;
         let mut signals = client.receive_all_signals().await?;

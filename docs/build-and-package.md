@@ -199,6 +199,10 @@ portable 由 `package.yml` 在 Windows 构建任务中从 `target/release/polari
 iOS 在 `src-tauri/tauri.ios.conf.json`、XcodeGen 的 `project.yml`、主 App 和 PacketTunnel 的 Info.plist 保持一致。
 发布标签、APK 名称和 iOS 显示版本仍使用公开版本。
 
+### 桌面端配置迁移
+
+macOS、Windows 和 Linux 使用 `com.polarisarch.polaris`。从旧标识 `com.polaris.app` 换版前，在旧版「设置 → 备份」导出所需类别，将 `.polaris-backup` 文件保存到应用目录之外并确认可以预览。断开连接并退出旧版，然后用新版安装件替换原应用。Windows 已安装版直接运行新版 NSIS 安装器，使用其更新流程保留现有 Helper。打开新版，在备份页预览并恢复所选类别。隐私锁密码等本机凭据在新版按需重新设置。确认配置及连接正常后再处理旧的便携副本或旧应用数据。
+
 ### 移动端配置迁移
 
 Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `com.polarisarch.polaris.debug`。从旧标识迁移时，在旧版的「设置 → 备份」导出所需类别，保存 `.polaris-backup` 文件。关闭旧版的自动连接并断开 VPN，在新版同一页面导入文件，预览并恢复所选类别。新版首次连接时按系统提示授予 VPN 权限。保留旧版和备份，直到确认新版配置和连接正常。

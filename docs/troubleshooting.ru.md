@@ -24,9 +24,9 @@
 
 | Платформа | Путь |
 |---|---|
-| Linux | `~/.config/com.polaris.app/polaris/config.json` |
-| Windows | `%APPDATA%\com.polaris.app\polaris\config.json` |
-| macOS | `~/Library/Application Support/com.polaris.app/polaris/config.json` |
+| Linux | `~/.config/com.polarisarch.polaris/polaris/config.json` |
+| Windows | `%APPDATA%\com.polarisarch.polaris\polaris\config.json` |
+| macOS | `~/Library/Application Support/com.polarisarch.polaris/polaris/config.json` |
 
 ```json
 {
@@ -57,7 +57,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-gpu"; .\Polaris.exe
 Если изменение должно сохраняться постоянно, или при запуске с правами администратора, используйте вместо этого параметр конфигурации из п. ① — он передаётся через API WebView2 и работает в обоих случаях.
 
 На macOS соответствующего переключателя нет (WKWebView не предоставляет публичного API, WebKit #26651 давно не реализован), поэтому `hardwareAcceleration` на macOS — это no-op: приложение честно пишет предупреждение в лог, а не заявляет, что настройка применена. Если вы столкнулись с белым экраном на macOS, откройте issue и приложите логи из
-`~/Library/Application Support/com.polaris.app/polaris/logs/` (на Linux `~/.config/...`, на Windows `%APPDATA%\...`, каталог с тем же именем `logs/`).
+`~/Library/Application Support/com.polarisarch.polaris/polaris/logs/` (на Linux `~/.config/...`, на Windows `%APPDATA%\...`, каталог с тем же именем `logs/`).
 
 > Оба переключателя — один и тот же ключ: `hardwareAcceleration` (прямая семантика, по умолчанию `true` = включено). Любое изменение вступает в силу только после **полного перезапуска приложения** — переменные окружения читаются лишь в момент создания webview.
 

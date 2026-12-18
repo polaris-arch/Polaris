@@ -24,7 +24,7 @@ Var PolarisAutoStartPreviousDir
 ; 用户数据**已由 Tauri 模板自己处理**（实证：tauri-cli 2.11.4 内嵌模板的 Section Uninstall 里
 ; `${If} $DeleteAppDataCheckboxState = 1 ${AndIf} $UpdateMode <> 1` → `RmDir /r "$APPDATA\${BUNDLEID}"`
 ; + `"$LOCALAPPDATA\${BUNDLEID}"`）。Polaris 的配置目录 `<app_config_dir>/polaris` 与更新包缓存
-; `<app_cache_dir>/updates` 都落在 `com.polaris.app` 之下 ⇒ 已被那个复选框覆盖。
+; `<app_cache_dir>/updates` 都落在当前 `${BUNDLEID}` 之下 ⇒ 已被那个复选框覆盖。
 ; 本钩子**刻意不重复删一遍** —— 那会把用户明确没勾选的数据也删掉。
 ; （上游的对应钩子额外清了 `%APPDATA%\上游`，那是因为 electron-builder 的
 ;   `deleteAppDataOnUninstall:false` 让它没有等价机制，不是本仓的情况。）
@@ -60,7 +60,7 @@ Var PolarisAutoStartPreviousDir
 ;     ⇒ 用户会在「应用和功能」里看到两个 Polaris，开始菜单里看到两个同名项（新的在 All Users 侧，
 ;        因为 per-machine 下 `SetShellVarContext all`）。
 ;   · `RestorePreviousInstallLocation` 同样读 `SHCTX "${MANUPRODUCTKEY}"` ⇒ 也不会把安装目录拉回旧路径。
-;   · 用户数据不受影响：`%APPDATA%\com.polaris.app` / `%LOCALAPPDATA%\com.polaris.app` 是 per-user 目录，
+;   · 用户数据不受影响：`%APPDATA%\${BUNDLEID}` / `%LOCALAPPDATA%\${BUNDLEID}` 是 per-user 目录，
 ;     与装机形态无关 ⇒ 新装的 app 读到的是同一份配置（这是好的那一面）。
 ;   · 自启项是隐患：`tauri-plugin-autostart` 写的是 HKCU `…\CurrentVersion\Run`，值指向**旧副本的 exe**。
 ;     旧副本还在盘上 ⇒ 开机自启拉起的仍是旧版本，直到用户卸掉旧副本或重新开关一次自启。

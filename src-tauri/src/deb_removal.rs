@@ -24,6 +24,7 @@ const QUIT: u8 = 1;
 const CLEAN_EXIT: u8 = 2;
 
 fn address(pid: u32) -> io::Result<SocketAddr> {
+    // Keep the package removal protocol independent of the desktop bundle ID.
     SocketAddr::from_abstract_name(format!("com.polaris.app.deb-quit.v1.{pid}"))
 }
 
