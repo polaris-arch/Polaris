@@ -316,6 +316,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private var cardSnapshot: UIView?
     private weak var cardSource: UIBarButtonItem?
     private var cardX: CGFloat?
+    /// The size of the screen the card was pressed on.
+    private var cardScreen: CGSize = .zero
     /// Outlives the request: UIKit still asks for the height while the card leaves.
     private var cardBodyHeight: CGFloat = 0
 
@@ -540,6 +542,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             cardX = webview.flatMap { webview in
                 wanted.x.map { webview.convert(CGPoint(x: $0, y: 0), to: controller.view).x }
             } ?? cardSource?.frame(in: controller.view)?.midX
+            cardScreen = controller.view.bounds.size
             sheet.preferredPlacement = cardPlacement
             // The automatic radius turns square while the card slides out.
             sheet.preferredCornerRadius = 40
@@ -627,7 +630,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     @available(iOS 27.0, *)
     private var cardPlacement: UISheetPresentationController.Placement {
         if laptopFold != nil { return .automatic }
-        guard let cardX, let fold = posture.dropFirst().first(where: { $0.height > $0.width }) else { return .center }
+        guard let fold = posture.dropFirst().first(where: { $0.height > $0.width }) else { return .center }
+        // Pressed on the outer screen, the card opens beside the bars once unfolded.
+        guard let cardX, cardScreen == controller.view.bounds.size else {
+            if #available(iOS 27.1, *), controller.traitCollection.verticalBarEdge == .leading { return .leading }
+            return .trailing
+        }
         let leftToRight = controller.view.effectiveUserInterfaceLayoutDirection == .leftToRight
         return (cardX < fold.midX) == leftToRight ? .leading : .trailing
     }
