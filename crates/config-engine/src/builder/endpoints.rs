@@ -232,7 +232,10 @@ pub fn validate_masque_client(server: &ServerConfig) -> Result<(), &'static str>
         let valid = |value: &serde_json::Value| {
             value.as_str().is_some_and(|prefix| {
                 prefix == prefix.trim()
-                    && prefix.contains('/')
+                    && prefix.split_once('/').is_some_and(|(_, mask)| {
+                        // Go netip.ParsePrefix 允许 /0，但拒绝 /00、/024 等前导零。
+                        mask == "0" || !mask.starts_with('0')
+                    })
                     && crate::user_config::is_valid_ip_cidr(prefix)
             })
         };

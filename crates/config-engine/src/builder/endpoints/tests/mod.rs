@@ -515,6 +515,10 @@ fn masque_rejects_malformed_new_advanced_options() {
             "masque-address-invalid",
         ),
         (
+            serde_json::json!({"address":"2001:db8::8/064"}),
+            "masque-address-invalid",
+        ),
+        (
             serde_json::json!({"protocol":"connect ip"}),
             "masque-protocol-invalid",
         ),

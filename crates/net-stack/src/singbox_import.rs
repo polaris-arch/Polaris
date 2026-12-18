@@ -1133,20 +1133,13 @@ pub fn parse_singbox_document(
 
 /// sing-box `endpoints[]` → 节点集 + 统计。
 ///
-/// # 内核 type 域（实测，随包核 `resources/linux/sing-box` = 1.14.0-beta.7）
-///
-/// 随包核可解码 `wireguard` / `tailscale` / `masque-client` / `masque-server` /
-/// `openconnect` / `openvpn-client` / `openvpn-server` 七种 endpoint；
-/// 与 `outbounds[]` 的 type 域**不相交**（`wireguard` 作 outbound 已于 1.13 移除、`tailscale`
-/// 作 outbound 即 unknown）。故本函数与 [`parse_singbox_outbounds`] 各管一个数组，无重复计数。
-/// Polaris 建模其中五种（`wireguard` / `tailscale` / `masque-client` / `openconnect` /
-/// `openvpn-client`）；剩余服务端类型走 custom 逃生舱。
+/// 顶层 `endpoints[]` 和 `outbounds[]` 分别由本函数与 [`parse_singbox_outbounds`] 处理。
 ///
 /// # 分流
 ///
 /// - `wireguard` → [`Protocol::Wireguard`] 建模映射（见 `map_wireguard_endpoint`）。
 /// - `tailscale` → 严格映射可表达字段；本机路径不搬迁，远端仅接受无本机授权的安全子集。
-/// - `masque-client` / `openconnect` / `openvpn-client` → 建模映射；远端逐字段筛选本地依赖。
+/// - `masque-client` / 用户态 `ikev2-client` / `openconnect` / `openvpn-client` → 建模映射；远端逐字段筛选本地依赖。
 /// - 其余类型 → 按 `origin` 走 custom 逃生舱（`isEndpoint = true`）/ skipped，
 ///   与 [`parse_singbox_outbounds`] 同一条信任级判据。
 pub fn parse_singbox_endpoints(
@@ -1467,13 +1460,16 @@ fn map_endpoint_vpn_client(
 
     let raw_server = str_ne(ep.get("server"))?;
     if ty == "ikev2-client" {
-        // 与 sing-ikev2 的 path dialer 一致。省略端口时按传输补齐，供节点表单回读。
-        let port = match ep.get("server_port") {
-            Some(v) => port_val(num_val(Some(v))?)?,
-            None => match ep.get("transport").and_then(Value::as_str) {
+        // sing-ikev2 对缺省和 0 端口按传输补齐，导入后表单显示实际使用的端口。
+        let port = match ep
+            .get("server_port")
+            .map_or(Some(0), |v| num_val(Some(v)))?
+        {
+            0 => match ep.get("transport").and_then(Value::as_str) {
                 Some("tcp" | "udp_encapsulation") => 4500,
                 _ => 500,
             },
+            n => port_val(n)?,
         };
         let mut s = new_server(
             id_gen,

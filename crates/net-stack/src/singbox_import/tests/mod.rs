@@ -1482,7 +1482,7 @@ fn remote_portable_vpn_and_masque_token_round_trip() {
          "headers":{"X-Test":["a","b"]},"disable_version_fallback":true,
          "address":["10.7.0.23/24","fd00::23/64"],"protocol":"example-ip",
          "http2_connect_mode":"plain","capsule_include_context_id":false},
-        {"type":"ikev2-client","tag":"IKE","server":"ike.example","transport":"tcp",
+        {"type":"ikev2-client","tag":"IKE","server":"ike.example","transport":"tcp","server_port":0,
          "pre_shared_key":"test-only","on_demand":true},
         {"type":"ikev2-client","tag":"IKE-LOCAL","server":"ike.example",
          "eap_tls":{"client_key_path":"/local/key.pem","client_certificate":"local"}},
