@@ -366,7 +366,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     [servers, displayServerId],
   );
   // Closing revokes the measurement epoch before Stop settles. Hold only the
-  // last confirmed card label during that transition, not the live exit data.
+  // last confirmed card label during that transition, not the live exit data;
+  // its flag is the name-derived one the disconnected card shows next.
   const lastIosNodeLabel = useRef<HomeScreenViewProps['iosClosingNodeLabel']>(undefined);
   const iosDisconnecting = isIos && (iosSystemVpn === 'closing'
     || (proxyStopping && (proxyRunning || iosSystemVpn === 'ready')));
@@ -374,7 +375,11 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   useLayoutEffect(() => {
     if (!isIos) return;
     if (measurementConnected && currentServer) {
-      lastIosNodeLabel.current = { name: currentServer.name, protocolLabel: protocolLabelOf(currentServer.protocol) };
+      lastIosNodeLabel.current = {
+        name: currentServer.name,
+        protocolLabel: protocolLabelOf(currentServer.protocol),
+        flagSrc: countryCodeToFlagAsset(getCountryCode(currentServer.name))?.src ?? null,
+      };
     } else if (!iosDisconnecting) {
       lastIosNodeLabel.current = undefined;
     }

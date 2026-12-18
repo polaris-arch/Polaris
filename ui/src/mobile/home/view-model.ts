@@ -182,7 +182,7 @@ export interface HomeScreenViewProps {
   readonly iosSystemVpn?: ProxyStatus['iosSystemVpn'];
   readonly connState: TakeoverConnState;
   readonly node: NodeIdentity;
-  readonly iosClosingNodeLabel?: { readonly name: string; readonly protocolLabel: string };
+  readonly iosClosingNodeLabel?: { readonly name: string; readonly protocolLabel: string; readonly flagSrc: string | null };
   readonly observedTailnetDetails?: ReactNode;
   readonly onToggleConnect: () => void;
   readonly connectBlocked?: string;

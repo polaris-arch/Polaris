@@ -34,7 +34,7 @@ const iosObservation=params.has('iosObservation');
 if(iosRecovery||iosObservation) document.documentElement.dataset.mobileOs='ios';
 const selected=params.get('selected')||'node-a';
 const intent=params.get('intent')||'auto';
-const servers=['a','b'].map(id=>({id:'node-'+id,name:'Fixture '+id,protocol:'socks',address:'fixture.invalid',port:1}));
+const servers=['a','b'].map(id=>({id:'node-'+id,name:(params.get('names')||'Fixture')+' '+id,protocol:'socks',address:'fixture.invalid',port:1}));
 let disk={selectedServerId:selected,proxyMode:'smart',servers,subscriptions:[]};
 if(intent!=='manual') disk.selectionIntent=intent==='null'?null:intent==='false'?false:intent==='empty'?'':intent==='unknown'?{mode:'future',scope:'unknown'}:{mode:'auto',scope:'subscription',subscriptionId:'sub-a'};
 let commandGate,readGate,proxyActionGate;
@@ -498,6 +498,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       await page.evaluate(() => (window as any).__manual.setIosStatus('closing'));
       await page.locator('.h-runchip.s-stopping').waitFor();
       expect(await title.textContent()).toBe('Fixture b');
+      // No region in the name: the globe flag, never an empty slot.
+      expect(await page.locator('.h-nodelead > .h-flag').evaluate(node => node.tagName)).toBe('IMG');
       expect(await page.locator('.h-nodemeta').textContent()).not.toContain('未选择节点');
       expect(await connect.isDisabled()).toBe(true);
       await page.evaluate(() => (window as any).__manual.releaseProxyAction());
@@ -505,6 +507,29 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       expect(await title.textContent()).toBe('Fixture a');
       await page.evaluate(() => (window as any).__manual.setIosStatus('closing'));
       await title.filter({ hasText: '出口未确认' }).waitFor();
+    } finally { await page.close(); }
+  });
+
+  it('keeps the node-name flag through the iOS disconnect instead of an empty slot', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${origin}/__manual?screen=home&intent=manual&iosObservation&names=HK`);
+      const title = page.locator('.h-nodename');
+      const flag = page.locator('.h-nodelead > .h-flag');
+      await page.evaluate(() => (window as any).__manual.setIosStatus('ready', undefined, 'node-b'));
+      await title.filter({ hasText: 'HK b' }).waitFor();
+      const nameFlag = await flag.getAttribute('src');
+      expect(nameFlag).toMatch(/^data:/);
+      await page.locator('[data-write-control="connect"]').click();
+      await page.waitForFunction(() => (window as any).__manual.pendingProxyAction === 'stop');
+      await page.evaluate(() => (window as any).__manual.setIosStatus('closing'));
+      await page.locator('.h-runchip.s-stopping').waitFor();
+      expect(await title.textContent()).toBe('HK b');
+      expect(await flag.getAttribute('src')).toBe(nameFlag);
+      await page.evaluate(() => (window as any).__manual.releaseProxyAction());
+      await page.locator('.h-runchip.s-stopped').waitFor();
+      expect(await title.textContent()).toBe('HK a');
+      expect(await flag.getAttribute('src')).toBe(nameFlag);
     } finally { await page.close(); }
   });
 

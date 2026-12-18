@@ -21,7 +21,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserConfig } from '@/contracts/types';
 import { context, contextOf, selectorKey, type Decl } from '@/styles/css-cascade.test-support';
-import { countryCodeToFlagAsset } from '@/domain/flag-assets';
+import { countryCodeToFlagAsset, FALLBACK_FLAG } from '@/domain/flag-assets';
 
 const confirmState = vi.hoisted(() => ({ armed: null as string | null }));
 vi.mock('@/lib/confirm-twice', async (importOriginal) => {
@@ -414,7 +414,9 @@ describe('③ 反向分流指示器（真机 2026-07-20 §1.4 的移植）', () 
     frames.push(lead());
     useAppStore.getState().setIpInfo({ revision: 1, direct: null, proxy: { ip: '203.0.113.9', countryCode: 'JP' } as never, updatedAt: 1 });
     frames.push(lead());
-    expect(frames.map(frame => /^<(img|span) class="h-flag"/.test(frame))).toEqual([true, true, true, true]);
+    // Neither the exit nor the name "Fixture node" gives a region: the slot shows the globe, never an empty frame.
+    const globe = `<img class="h-flag" src="${FALLBACK_FLAG.src}"`;
+    expect(frames.map(frame => frame.startsWith(globe))).toEqual([true, true, true, false]);
     expect(frames[3]).toMatch(/^<img class="h-flag" src="data:/);
   });
 

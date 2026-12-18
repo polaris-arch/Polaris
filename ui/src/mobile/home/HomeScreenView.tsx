@@ -30,6 +30,7 @@ import { HOME_CARD_ORDER } from './view-model';
 import { HOME_LANE_CARDS, homeLane } from './home-lanes';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
+import { FALLBACK_FLAG } from '@/domain/flag-assets';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
 
@@ -753,11 +754,9 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
               data-write-control="switch-node"
               onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); props.onOpenPicker(); }}
             >
-              {props.node.kind === 'node' && props.node.flagSrc !== null ? (
-                <img className="h-flag" src={props.node.flagSrc} alt="" aria-hidden="true" />
-              ) : (nodeLabel || checkingVpn || configUnread) && (
-                /* The exit flag only arrives with the proxy IP probe; keep its slot so the name does not shift. */
-                <span className="h-flag" aria-hidden="true" />
+              {(nodeLabel || checkingVpn || configUnread) && (
+                /* Exit flag, else the name-derived flag, else the globe (user decision 2026-12-18); the slot never shifts the name. */
+                <img className="h-flag" src={nodeLabel?.flagSrc ?? FALLBACK_FLAG.src} alt="" aria-hidden="true" />
               )}
               <span className="h-nodecopy">
                 {/* 「阻断」是**动作标签轴**（`style-invariants` ⑧ 的花名册），恒 `--err` 且常驻 ——
