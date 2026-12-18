@@ -79,7 +79,11 @@ api.logs.setDiagnostic = enabled => new Promise(resolve => state.diagnosticWrite
 api.logs.runtimeLevel = async () => ({ level: null, reason: 'notRunning' });
 api.logs.legacyInfo = async () => ({ exists: false, bytes: 0, path: '' });
 api.proxy.onLifecycle = () => () => {};
-api.stats.onConnectionsAggregate = () => () => {};
+api.stats.onConnectionsAggregate = callback => {
+  state.aggregate = callback;
+  return () => { state.aggregate = null; };
+};
+state.status = proxyStatus => useAppStore.setState({ proxyStatus });
 api.stats.onConnectionsDetail = callback => {
   state.detail = callback;
   return () => { state.detail = null; };
@@ -1807,6 +1811,46 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(await page.locator('.mc-live').count()).toBe(1);
       await search.fill('');
       await page.getByText('retained history', { exact: true }).waitFor();
+    } finally { await page.close(); }
+  });
+
+  // Entering the page restarts the backend connection stream, so the first ranking frame arrives
+  // late. The first committed Overview after a remount must already show the last ranking of the
+  // same session; without the cache it commits "Loading connections…" first.
+  it('repaints the last ranking of the same session on the first frame after a remount', async () => {
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5_000);
+    try {
+      await page.goto(origin + '/__mobile-log-recovery?android');
+      await page.evaluate(() => (window as any).__mobileLogRecovery.status({ running: true, mainGeneration: 7 }));
+      await page.waitForFunction(() => !!(window as any).__mobileLogRecovery.aggregate);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.aggregate({ total: 3, at: Date.now(),
+        hosts: [{ name: 'ranked.test', count: 3 }], outbounds: [{ name: 'Direct', count: 3 }] }));
+      await page.locator('[data-segment="overview"]').getByText('ranked.test', { exact: true }).waitFor();
+      const remount = () => page.evaluate(async () => {
+        const state = (window as any).__mobileLogRecovery;
+        state.hide();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return new Promise<string>(resolve => {
+          const root = document.getElementById('root')!;
+          const observer = new MutationObserver(() => {
+            const overview = root.querySelector('[data-segment="overview"]');
+            if (!overview) return;
+            observer.disconnect();
+            resolve(overview.textContent ?? '');
+          });
+          observer.observe(root, { childList: true, subtree: true });
+          state.show();
+        });
+      });
+      const first = await remount();
+      expect(first).toContain('ranked.test');
+      expect(first).not.toContain(en.connections.loading);
+      // A new core generation is another session: its first frame must not reuse the old ranking.
+      await page.evaluate(() => (window as any).__mobileLogRecovery.status({ running: true, mainGeneration: 8 }));
+      const next = await remount();
+      expect(next).not.toContain('ranked.test');
+      expect(next).toContain(en.connections.loading);
     } finally { await page.close(); }
   });
 });
