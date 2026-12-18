@@ -567,9 +567,9 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .win > .shell:has(> .side:not([hidden]))::before {
   content: "";
   position: absolute;
-  top: var(--desktop-chrome-inset);
-  bottom: var(--desktop-chrome-inset);
-  inset-inline-start: var(--desktop-chrome-inset);
+  /* With a fixed width the shell's direction resolves the horizontal insets.
+     A logical start here is compiled to :lang(), which can disagree with AppKit. */
+  inset: var(--desktop-chrome-inset);
   width: var(--desktop-side-width);
   transition: var(--desktop-side-width-motion);
   border: 1px solid var(--navigation-capsule-edge);
