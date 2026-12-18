@@ -221,7 +221,7 @@ Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `
 
 先用固定的 sing-box-polaris 源码、Go 和 gomobile/gobind 生成移动端绑定组件，再通过组件及原始收据的核验供 App 使用。输入版本和完整参数见 [source-contract.json](../scripts/mobile-core/source-contract.json) 和 [移动内核构建说明](../scripts/mobile-core/README.md)。
 
-- **Android 绑定组件**：API 24 AAR，Java 17（CI 固定 17.0.20+101）、稳定 NDK r30（完整来源版本 30.0.16248370）。AAR 含 ARM64、ARMv7、x86、x86_64 四种 ABI；这不扩大正式 APK 的两种 ARM ABI 范围。
+- **Android 绑定组件**：API 24 AAR，Java 17（CI 固定 17.0.21+100000002）、稳定 NDK r30（完整来源版本 30.0.16248370）。AAR 含 ARM64、ARMv7、x86、x86_64 四种 ABI；这不扩大正式 APK 的两种 ARM ABI 范围。
 - **Android App**：Gradle 使用 JDK 21，SDK/Build Tools 当前为 37 / 37.0.0；Rust 使用 [android-rust-ndk.version](../scripts/android-rust-ndk.version) 固定的 27.3.13750724，不能与绑定组件 NDK 混用。App 最低 API 24。
 - 本地构建 Android 组件时，先运行 `node scripts/mobile-core/producer.mjs android`，显式提供源码、Go、gomobile、gobind、SDK、NDK、JDK、工作目录和缓存路径。再运行 `node scripts/mobile-core/mobile-consumption.mjs materialize-android`，核验组件和收据后写入 App 输入。托管 CI 通过 `node scripts/mobile-core/android-ci.mjs` 检查源码与工具并准备空的工作槽位，再直接调用 Node 生产和消费入口，每轮重建组件。
 - **iOS / iPadOS**：源构建入口、固定 Xcode/SDK、ARM64 设备与模拟器目标及个人签名条件见 [iOS 源码构建](ios-source-build.md)。
@@ -298,7 +298,7 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   - 推送 `work/**`、提交目标为 `polaris-main` 的 PR、进入合并队列或发布时跑完整三平台矩阵。
     发布经 `package.yml` 调用，三平台通过后才可发布。
   - 如需验证 `dev` 候选的平台改动，使用 `gh workflow run ci.yml --ref dev`；只确认一个平台时加
-    `-f os=windows-2022` 或 `-f os=macos-15`。同一提交已有相应验证时沿用回执。
+    `-f os=windows-2025` 或 `-f os=macos-26`。同一提交已有相应验证时沿用回执。
 
   建议把三平台的 `fmt + clippy (<os>)`、`build + test (<os>)` 与
   `cross-target clippy + android face` 设为 required checks。

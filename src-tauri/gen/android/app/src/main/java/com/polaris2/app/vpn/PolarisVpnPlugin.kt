@@ -635,12 +635,15 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
      * 只在前台连接时顺带请求，结果不影响连接；拒绝后是否再弹由系统决定。后台起核不弹窗。
      */
     private fun requestLocalNetworkPermission() {
-        val granted = ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_LOCAL_NETWORK) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!needsLocalNetworkPermission(Build.VERSION.SDK_INT, granted) ||
-            (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true
-        ) return
-        ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), REQUEST_LOCAL_NETWORK)
+        // 申请失败只影响局域网访问，不能让已获准的 VPN 连接因此被拒。
+        runCatching {
+            val granted = ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!needsLocalNetworkPermission(Build.VERSION.SDK_INT, granted) ||
+                (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true
+            ) return
+            ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), REQUEST_LOCAL_NETWORK)
+        }.onFailure { Log.w(TAG, "local network permission request failed", it) }
     }
 
     private fun cancelVpnPermission() {
