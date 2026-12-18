@@ -615,6 +615,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const hasSystemVpn = props.iosSystemVpn !== undefined || props.systemVpn !== undefined;
   const nodeLabel = props.node.kind === 'node' ? props.node : props.iosClosingNodeLabel;
   const exitUnconfirmed = hasSystemVpn || props.node.kind === 'unconfirmed';
+  const configUnread = props.node.kind === 'none' && props.node.configUnread === true;
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : mobileLatencyLevel(props.node.latencyMs);
@@ -765,7 +766,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                       ? t('home.routingDirect')
                       : props.node.kind === 'block'
                         ? t('home.routingBlock')
-                        : checkingVpn ? '—'
+                        : checkingVpn || configUnread ? '—'
                           : t(exitUnconfirmed ? 'mobileHome.systemVpnExitUnknown' : props.node.kind === 'none' && props.node.pending ? 'autoSelect.pendingNode' : 'home.plsConfigServer')}
                 </span>
                 <span className="h-nodemeta">
@@ -773,7 +774,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                     <>
                       <span className="h-pill">{nodeLabel.protocolLabel}</span>
                     </>
-                  ) : !checkingVpn && !exitUnconfirmed && (
+                  ) : !checkingVpn && !exitUnconfirmed && !configUnread && (
                     /* 直连 / 阻断 / 未选：**不渲染协议与旗**，换成如实的路由语义
                        （哨兵选择没有 ServerConfig，硬渲染只会得到一个空名字）。 */
                     <span className="h-pill muted">

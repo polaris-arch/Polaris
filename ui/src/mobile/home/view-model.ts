@@ -102,7 +102,8 @@ export type NodeIdentity =
   | { readonly kind: 'direct' }
   | { readonly kind: 'block' }
   | { readonly kind: 'unconfirmed' }
-  | { readonly kind: 'none'; readonly pending?: boolean };
+  /** `configUnread`: the saved configuration has not been read back yet, so "no server" is unknown. */
+  | { readonly kind: 'none'; readonly pending?: boolean; readonly configUnread?: boolean };
 
 /** 节点选择器里的一行。 */
 export interface NodePickRow {

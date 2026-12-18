@@ -386,6 +386,18 @@ describe('③ 反向分流指示器（真机 2026-07-20 §1.4 的移植）', () 
     mirrorLiveStateIntoSsrSnapshot();
     expect(renderToStaticMarkup(<MobileHomeScreen />)).not.toContain('home.reverseRoutingBadge');
   });
+
+  it('配置读回之前首页不先画「请先配置服务器」空态', () => {
+    useAppStore.setState({ config: null });
+    mirrorLiveStateIntoSsrSnapshot();
+    const unread = renderToStaticMarkup(<MobileHomeScreen />);
+    expect(unread).toContain('data-home-card="node-status-card"');
+    expect(unread).not.toContain('home.plsConfigServer');
+    expect(unread).not.toContain('mobileHome.noNodeSelected');
+    useAppStore.setState({ config: { servers: [] } as unknown as UserConfig });
+    mirrorLiveStateIntoSsrSnapshot();
+    expect(renderToStaticMarkup(<MobileHomeScreen />)).toContain('home.plsConfigServer');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

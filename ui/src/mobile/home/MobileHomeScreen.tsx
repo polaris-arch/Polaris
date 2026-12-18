@@ -412,7 +412,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     if (isBlockSelection(displayServerId)) return { kind: 'block' };
     if (currentServer === undefined) {
       if (isIos && proxyRunning) return { kind: 'unconfirmed' };
-      return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning };
+      return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning, configUnread: config === null };
     }
     const code = resolveExitNodeFlagCode(measurementConnected, ipInfo?.proxy?.countryCode);
     return {
