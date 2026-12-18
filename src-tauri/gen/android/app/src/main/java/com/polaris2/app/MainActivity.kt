@@ -361,9 +361,10 @@ class MainActivity : TauriActivity() {
     AssociatedWifi.hostPermissionChanged()
     finishWifiPermission(hasPreciseWifiPermission(this))
   }
-  // 结果不在这里处理：授权框关掉后本 Activity 回到前台，`onResume` 会叫首页再问一次。
+  // 授权框开着时首页先不提醒；关掉后本 Activity 回到前台，`onResume` 会叫首页再问一次。
+  private var localNetworkAsking = false
   private val localNetworkPermissionLauncher =
-    registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { localNetworkAsking = false }
   private val appearancePreferences by lazy { getPreferences(MODE_PRIVATE) }
   private val followScreenOrientation
     get() = appearancePreferences.getBoolean("followScreenOrientation", true)
@@ -680,6 +681,7 @@ class MainActivity : TauriActivity() {
     // 局域网权限只在打开 App 时主动申请一次；拒绝后不再自动弹，改由首页提醒。后台起核不经过这里。
     if (localNetworkNeeded() && !appearancePreferences.getBoolean("localNetworkAsked", false)) {
       appearancePreferences.edit().putBoolean("localNetworkAsked", true).apply()
+      localNetworkAsking = true
       localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
     }
     webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('$LOCAL_NETWORK_EVENT'))", null)
@@ -849,7 +851,7 @@ class MainActivity : TauriActivity() {
         payload == LOCAL_NETWORK_DISMISS,
       )
       appearancePreferences.edit().putBoolean("localNetworkNoticeDismissed", dismissed).apply()
-      replyProxy.postMessage(if (show) LOCAL_NETWORK_SHOW else "hide")
+      replyProxy.postMessage(if (show && !localNetworkAsking) LOCAL_NETWORK_SHOW else "hide")
     }
   }
 
