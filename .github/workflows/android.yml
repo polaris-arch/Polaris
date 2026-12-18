@@ -930,7 +930,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       # 文件名带 release 不等于真的有 APK Signature Scheme；签过也不等于用了正式发布证书。
-      # 同时对拍 manifest package = Android base identifier，防 release 误带任何非正式后缀。
+      # 同时对拍 manifest package = Android release applicationId。
       - name: Verify APK package ID and exact release signature
         shell: bash
         run: |
@@ -942,6 +942,7 @@ jobs:
           aapt2="$ANDROID_HOME/build-tools/${compile_sdk}.0.0/aapt2"
           [ -x "$apksigner" ] || { echo "::error::找不到 apksigner：$apksigner"; exit 1; }
           [ -x "$aapt2" ] || { echo "::error::找不到 aapt2：$aapt2"; exit 1; }
+          expected_id="$(node --input-type=module -e 'import { RELEASE_APP_ID } from "./scripts/verify-apk.mjs"; console.log(RELEASE_APP_ID)')"
           while IFS= read -r name; do
             asset="$RUNNER_TEMP/$name"
             signature_report="$("$apksigner" verify --verbose --print-certs "$asset")"
@@ -954,10 +955,9 @@ jobs:
               exit 1
             fi
 
-            expected_id="$(node -p 'require("./src-tauri/tauri.android.conf.json").identifier')"
             actual_id="$("$aapt2" dump badging "$asset" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n1)"
             if [ -z "$expected_id" ] || [ "$actual_id" != "$expected_id" ]; then
-              echo "::error::release APK package ID 不等于 Android base identifier：actual=$actual_id expected=$expected_id"
+              echo "::error::APK package ID 不等于 Android release applicationId：actual=$actual_id expected=$expected_id"
               exit 1
             fi
             echo "release APK package ID 与正式发布证书均已精确对拍"

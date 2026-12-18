@@ -2128,7 +2128,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ \"${POLARIS_FORMAL_APP_BUILD:-0}\" = 1 ]; then\n  node \"$SRCROOT/../../../scripts/mobile-core/apple-rust.mjs\" verify\nelse\n  export PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\n  \"$SRCROOT/../../../ui/node_modules/.bin/tauri\" ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}\nfi\n";
+			shellScript = "if [ \"${POLARIS_FORMAL_APP_BUILD:-0}\" = 1 ]; then\n  node \"$SRCROOT/../../../scripts/mobile-core/apple-rust.mjs\" verify\nelse\n  export PATH=\"$SRCROOT/../../../ui/node_modules/.bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\n  tauri ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}\nfi\n";
 		};
 		B395AB4CF19394B13456AAB7 /* Verify iOS Core */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -2268,7 +2268,8 @@
 					"@executable_path/Frameworks",
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.polaris2.app;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POLARIS_BUNDLE_ID)";
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphone*]" = "$(POLARIS_BUNDLE_ID)";
 				PRODUCT_NAME = "Polaris";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -2333,7 +2334,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				POLARIS_APP_GROUP = "group.$(POLARIS_BUNDLE_ID)";
-				POLARIS_BUNDLE_ID = com.polaris2.app;
+				POLARIS_BUNDLE_ID = com.polarisarch.polaris.debug;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -2459,7 +2460,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				POLARIS_APP_GROUP = "group.$(POLARIS_BUNDLE_ID)";
-				POLARIS_BUNDLE_ID = com.polaris2.app;
+				POLARIS_BUNDLE_ID = com.polarisarch.polaris;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -2491,7 +2492,8 @@
 					"@executable_path/Frameworks",
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.polaris2.app;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(POLARIS_BUNDLE_ID)";
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphone*]" = "$(POLARIS_BUNDLE_ID)";
 				PRODUCT_NAME = "Polaris";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

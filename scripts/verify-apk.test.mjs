@@ -458,7 +458,7 @@ function goodApk(patch = {}, abi = DEFAULT_ABI) {
       uses: APK_PERMISSION_REGISTRY.map((e) => e.name),
       declared: APK_DECLARED_PERMISSIONS.map((e) => e.name),
       // 独立建模编译 manifest 的 signature 值，不从被测登记表复制保护级别。
-      declaredProtectionLevels: { 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 },
+      declaredProtectionLevels: { 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 },
     },
     // 变异钩子（不是 apkViolations 的参数，仅供本文件内改夹具用）
     _members: members,
@@ -619,7 +619,7 @@ test('compiled permission must remain exactly signature, independent of ABI and 
     for (const level of [0, 1, 3, 0x12, '2', undefined]) {
       const violations = run((input) => {
         input.permissions.declaredProtectionLevels[
-          'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+          'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
         ] = level;
       }, { abi });
       assert.equal(violations.length, 1, `${abi}: ${violations.join(' | ')}`);
@@ -1138,8 +1138,8 @@ test('换了 ABI 之后，构建 tag 与剥符号两条判据照样有牙', () =
 // 以下夹具以真 aapt2 36.0.0 输出为底，补齐当前场景授权的两条权限。
 // `permission:`（自己声明的）与 `uses-permission:`（请求的）只差一个词，行首锚定是承重的。
 const AAPT2_DUMP = [
-  'package: com.polaris2.app',
-  'permission: com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+  'package: com.polarisarch.polaris',
+  'permission: com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
   "uses-permission: name='android.permission.INTERNET'",
   "uses-permission: name='android.permission.FOREGROUND_SERVICE'",
   "uses-permission: name='android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED'",
@@ -1154,7 +1154,7 @@ const AAPT2_DUMP = [
   "uses-permission: name='android.permission.WAKE_LOCK'",
   "uses-permission: name='android.permission.USE_BIOMETRIC'",
   "uses-permission: name='android.permission.USE_FINGERPRINT'",
-  "uses-permission: name='com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+  "uses-permission: name='com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
   '',
 ].join('\n');
 
@@ -1233,34 +1233,34 @@ test('NA05 real SDK AAPT2 reads original compiled manifest and permission-only b
 
 test('反向对照：出厂权限样本解析出 15 条请求 + 1 条声明，且判据全绿', () => {
   const parsed = parseAapt2Permissions(AAPT2_DUMP);
-  assert.equal(parsed.packageName, 'com.polaris2.app');
+  assert.equal(parsed.packageName, 'com.polarisarch.polaris');
   assert.equal(parsed.uses.length, 15);
   assert.equal(parsed.declared.length, 1);
-  parsed.declaredProtectionLevels = { 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
+  parsed.declaredProtectionLevels = { 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   assert.deepEqual(permissionViolations(parsed), []);
 });
 
 test('Debug 包只重基 applicationId 权限，Release 身份与其余权限仍严格验收', () => {
-  const debug = parseAapt2Permissions(AAPT2_DUMP.replaceAll('com.polaris2.app', 'com.polaris2.app.debug'));
-  assert.equal(debug.packageName, 'com.polaris2.app.debug');
-  debug.declaredProtectionLevels = { 'com.polaris2.app.debug.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
+  const debug = parseAapt2Permissions(AAPT2_DUMP.replaceAll('com.polarisarch.polaris', 'com.polarisarch.polaris.debug'));
+  assert.equal(debug.packageName, 'com.polarisarch.polaris.debug');
+  debug.declaredProtectionLevels = { 'com.polarisarch.polaris.debug.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   assert.deepEqual(permissionViolations(debug), []);
   const wrongPermission = parseAapt2Permissions(
-    AAPT2_DUMP.replace('package: com.polaris2.app', 'package: com.polaris2.app.debug'),
+    AAPT2_DUMP.replace('package: com.polarisarch.polaris', 'package: com.polarisarch.polaris.debug'),
   );
   assert.ok(permissionViolations(wrongPermission).some((v) => v.includes('DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')));
-  const unexpectedId = parseAapt2Permissions(
-    AAPT2_DUMP.replace('package: com.polaris2.app', 'package: com.polaris2.app.other'),
-  );
-  assert.match(permissionViolations(unexpectedId)[0], /applicationId/);
+  for (const unexpectedId of ['com.polaris2.app', 'com.polaris2.app.debug']) {
+    const unexpected = parseAapt2Permissions(AAPT2_DUMP.replaceAll('com.polarisarch.polaris', unexpectedId));
+    assert.match(permissionViolations(unexpected)[0], /applicationId/);
+  }
 });
 
 test('解析器按行首锚定：`permission:` 那一行不许被算成一次请求', () => {
   const parsed = parseAapt2Permissions(AAPT2_DUMP);
   // 同一个名字既被声明也被请求（androidx 那条就是这样）——两个集合各算各的，不许串。
-  assert.ok(parsed.declared.includes('com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'));
+  assert.ok(parsed.declared.includes('com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'));
   assert.equal(
-    parsed.uses.filter((n) => n === 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION').length,
+    parsed.uses.filter((n) => n === 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION').length,
     1,
     '请求集里那条应恰好来自 uses-permission 行，声明行不许再算一次',
   );
@@ -1273,7 +1273,7 @@ test('M11 形态：依赖往合并 manifest 注入 QUERY_ALL_PACKAGES ⇒ 红，
       "uses-permission: name='android.permission.INTERNET'\nuses-permission: name='android.permission.QUERY_ALL_PACKAGES'",
     ),
   );
-  parsed.declaredProtectionLevels = { 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
+  parsed.declaredProtectionLevels = { 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   const violations = permissionViolations(parsed);
   assert.equal(violations.length, 1, `应恰 1 条违反，实为：${violations.join(' | ')}`);
   assert.match(violations[0], /没登记/);
@@ -1284,7 +1284,7 @@ test('M12 形态：某条腿的权限被误删 ⇒ 红，且点名那一条', ()
   const parsed = parseAapt2Permissions(
     AAPT2_DUMP.replace("uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'\n", ''),
   );
-  parsed.declaredProtectionLevels = { 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
+  parsed.declaredProtectionLevels = { 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   const violations = permissionViolations(parsed);
   assert.equal(violations.length, 1, `应恰 1 条违反，实为：${violations.join(' | ')}`);
   assert.match(violations[0], /不存在/);
@@ -1294,11 +1294,11 @@ test('M12 形态：某条腿的权限被误删 ⇒ 红，且点名那一条', ()
 test('M13 形态：库悄悄多声明一条自建 permission ⇒ 红（声明面与请求面各判各的）', () => {
   const parsed = parseAapt2Permissions(
     AAPT2_DUMP.replace(
-      'permission: com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
-      'permission: com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\npermission: com.polaris2.app.SOMETHING_NEW',
+      'permission: com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+      'permission: com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\npermission: com.polarisarch.polaris.SOMETHING_NEW',
     ),
   );
-  parsed.declaredProtectionLevels = { 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
+  parsed.declaredProtectionLevels = { 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   const violations = permissionViolations(parsed);
   assert.equal(violations.length, 1, `应恰 1 条违反，实为：${violations.join(' | ')}`);
   assert.match(violations[0], /自建 permission/);

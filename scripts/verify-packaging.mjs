@@ -128,7 +128,7 @@ const CORE_TO_CONF = {
 const NON_CORE_CONFS = {
   'tauri.android.conf.json': {
     why:
-      'Android 包：改 identifier（base 的 com.polaris.app 与 Play 在架应用撞包名，同包名不同签名装不上）' +
+      'Android 包：identifier 固定 Kotlin/JNI 命名空间，安装标识由 Gradle 按构建类型配置' +
       ' + 按平台重筛 bundle.resources（桌面专属资源不进 APK，许可三份仍进）',
     topKeys: ['identifier', 'bundle'],
     resources: [
@@ -144,7 +144,7 @@ const NON_CORE_CONFS = {
   'tauri.ios.conf.json': {
     why:
       'iOS 包：build hook 仅生成移动端 UI（不构建桌面 dashboard）；按平台重筛 bundle.resources（桌面专属的 core-manifest.json 与 dashboard 不进 .ipa，'
-      + '许可三份仍进）；改 identifier：com.polaris.app 在 Apple 侧已被占用、登记不了，与 Android 统一用 com.polaris2.app',
+      + '许可三份仍进）；identifier 对应 iOS 正式版与 TestFlight 的主 App',
     topKeys: ['identifier', 'build', 'bundle'],
     resources: [
       // 与 Android 同一条许可义务：.ipa 也是「副本」，MIT 版权声明与 NOTICE 的第三方来源指引都要随行。

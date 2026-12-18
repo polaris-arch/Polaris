@@ -40,7 +40,7 @@
  *    `src-tauri/gen/android/app/src/main/AndroidManifest.xml`（本仓自有 8 条），而 APK 带的是
  *    manifest merger 合并**库 manifest** 之后的集合 —— 本树实测 11 条，多出的
  *    `RECEIVE_BOOT_COMPLETED` / `WAKE_LOCK` 来自 `tauri-plugin-notification 2.3.3`、
- *    `com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 来自 `androidx.core:core:1.13.1`
+ *    `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 来自 `androidx.core:core:1.13.1`
  *    （出处 `app/build/outputs/logs/manifest-merger-arm64-debug-report.txt`）。
  *    于是「把一个 tauri 插件升一版 ⇒ APK 多一条 `QUERY_ALL_PACKAGES`」这一形，在本判据之前
  *    **整条链上没有一处会说话**：源码门绿（看不见库 manifest）、包可见性门绿（同上）、
@@ -307,6 +307,11 @@ export const REQUIRED_ELF_SECTIONS = Object.freeze(['.text', '.dynamic', '.dynsy
  *
  * `'self'` = 本仓 `AndroidManifest.xml` 自己写的；其余取值 = 注入它的那个库的坐标。
  */
+export const RELEASE_APP_ID = 'com.polarisarch.polaris';
+const DEBUG_APP_ID = `${RELEASE_APP_ID}.debug`;
+const DYNAMIC_RECEIVER_SUFFIX = '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION';
+const DYNAMIC_RECEIVER_PERMISSION = RELEASE_APP_ID + DYNAMIC_RECEIVER_SUFFIX;
+
 export const APK_PERMISSION_REGISTRY = Object.freeze([
   { name: 'android.permission.INTERNET', from: 'self', why: '内核出站与所有 HTTPS（订阅拉取、更新检查、测速）。没有它这个应用不存在。org.rustls:rustls-platform-verifier:0.2.0 的库 manifest 也注入同一条（合并后仍是一条）；它同时带进 networkSecurityConfig，只对 CA 的 CRL 主机放开明文，见 app/build.gradle.kts 的 rustlsPlatformVerifierVersion() 注释。' },
   { name: 'android.permission.FOREGROUND_SERVICE', from: 'self', why: '隧道由 PolarisVpnService（前台服务）承载；Android 8+ 上缺它 startForegroundService 抛 SecurityException。' },
@@ -322,7 +327,7 @@ export const APK_PERMISSION_REGISTRY = Object.freeze([
   { name: 'android.permission.WAKE_LOCK', from: 'tauri-plugin-notification:2.3.3', why: '库注入（tauri-plugin-notification 为通知投递持锁声明）。本仓不消费它。' },
   { name: 'android.permission.USE_BIOMETRIC', from: 'androidx.biometric:biometric:1.1.0', why: '库注入（tauri-plugin-biometric 2.5.0 依赖它）。隐私锁在 API 28+ 用 BiometricPrompt 做系统认证解锁；缺它弹窗直接报错，锁屏只能退回 Polaris 密码。normal 级、不弹授权框。' },
   { name: 'android.permission.USE_FINGERPRINT', from: 'androidx.biometric:biometric:1.1.0', why: '库注入（同上）。minSdk 24，API 24–27 上 androidx.biometric 退回 FingerprintManager 才要它；缺它这些系统上指纹解锁不可用。normal 级、不弹授权框。' },
-  { name: 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', from: 'androidx.core:core:1.13.1', why: '库注入的**自建**权限（不是平台权限）：androidx 用它保护 ContextCompat.registerReceiver 注册的动态广播接收器，protectionLevel=signature ⇒ 只有同签名应用能拿到。射程只在本应用内，不向系统要任何东西。' },
+  { name: DYNAMIC_RECEIVER_PERMISSION, from: 'androidx.core:core:1.13.1', why: '库注入的**自建**权限（不是平台权限）：androidx 用它保护 ContextCompat.registerReceiver 注册的动态广播接收器，protectionLevel=signature ⇒ 只有同签名应用能拿到。射程只在本应用内，不向系统要任何东西。' },
 ]);
 
 /**
@@ -333,7 +338,7 @@ export const APK_PERMISSION_REGISTRY = Object.freeze([
  * 而「今天只有一条」这件事本身要有人守，否则下一条进来时没有任何东西会说话。
  */
 export const APK_DECLARED_PERMISSIONS = Object.freeze([
-  { name: 'com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', protectionLevel: 2, from: 'androidx.core:core:1.13.1', why: 'androidx.core 的动态广播接收器保护，protectionLevel=signature。' },
+  { name: DYNAMIC_RECEIVER_PERMISSION, protectionLevel: 2, from: 'androidx.core:core:1.13.1', why: 'androidx.core 的动态广播接收器保护，protectionLevel=signature。' },
 ]);
 
 /**
@@ -341,8 +346,8 @@ export const APK_DECLARED_PERMISSIONS = Object.freeze([
  *
  * 实测形态（本机 build-tools 36.0.0，2026-09-06）：
  * ```
- * package: com.polaris2.app
- * permission: com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ * package: com.polarisarch.polaris
+ * permission: com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
  * uses-permission: name='android.permission.INTERNET'
  * ```
  * 两种行的前缀只差一个词，故**按行首锚定**：`permission:` 起笔的行绝不能被当成 uses-permission
@@ -416,17 +421,13 @@ export function parseDeclaredPermissionLevels(text) {
   return sawManifest && finish() ? result : null;
 }
 
-const RELEASE_APP_ID = 'com.polaris2.app';
-const DEBUG_APP_ID = `${RELEASE_APP_ID}.debug`;
-const DYNAMIC_RECEIVER_PERMISSION = `${RELEASE_APP_ID}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`;
-
 /** AndroidX names its signature-only receiver permission after the final applicationId. */
 export function permissionRegistriesForPackage(packageName) {
   if (packageName !== RELEASE_APP_ID && packageName !== DEBUG_APP_ID) return null;
   const adapt = (entries) => entries.map((entry) => ({
     ...entry,
     name: entry.name === DYNAMIC_RECEIVER_PERMISSION
-      ? `${packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` : entry.name,
+      ? packageName + DYNAMIC_RECEIVER_SUFFIX : entry.name,
   }));
   return { uses: adapt(APK_PERMISSION_REGISTRY), declared: adapt(APK_DECLARED_PERMISSIONS) };
 }

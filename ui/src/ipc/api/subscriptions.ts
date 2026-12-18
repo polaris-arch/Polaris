@@ -4,7 +4,7 @@ import type { SubscriptionConfig, ImportParseResult } from '../../contracts/type
 import type { SubscriptionUserAgentInfo } from '../../contracts/subscription-user-agent';
 import type { SubscriptionErrorKind, SubscriptionPreviewResult } from '../../contracts/subscription-preview';
 import type { SubscriptionRefreshErrorCode, SubscriptionUpdateProgress } from '../../contracts/subscription-progress';
-import type { BackupCategory } from '../../domain/backup-categories';
+import type { BackupCategory, StandaloneTables } from '../../domain/backup-categories';
 import type {
   SubscriptionCreateInput,
   SubscriptionCreateSnapshot,
@@ -217,6 +217,7 @@ export const backupApi = {
     /** 预览所见原始字节的 SHA-256；importApply 必须原样带回。 */
     previewDigest?: string;
     available?: BackupCategory[];
+    standaloneTables?: StandaloneTables;
     blockedCategories?: BackupCategory[];
     meshRoutingOwnerServerIds?: string[];
     counts?: Partial<Record<BackupCategory, number>>;

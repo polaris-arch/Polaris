@@ -52,7 +52,11 @@ fn seeded_config(manager: &ConfigManager, tag: &str) -> Value {
     }]);
     config["dnsRuleOrder"] = json!([dns_rule_id]);
     config["customRuleSets"] = json!([{"id": format!("{tag}-rule-set")}]);
-    config["ruleResources"] = json!([{"id": format!("{tag}-rule-resource")}]);
+    config["ruleResources"] = json!([{
+        "id": format!("{tag}-rule-resource"), "name": "Fixture", "category": "custom",
+        "sourceUrl": "https://example.com/source.srs", "fileName": "source.srs",
+        "format": "binary", "size": 64, "downloadedAt": "2026-12-18T00:00:00Z"
+    }]);
     let mut dns_server = config["dnsServers"][0].clone();
     dns_server["id"] = json!(dns_server_id);
     dns_server["name"] = json!(format!("{tag} DNS"));
@@ -65,7 +69,8 @@ fn seeded_config(manager: &ConfigManager, tag: &str) -> Value {
         "id": app_id, "appId": "synthetic.browser", "action": "direct", "enabled": true
     }]);
     config["appRulesSeeded"] = json!(true);
-    config["customAppPresets"] = json!([{"id": format!("{tag}-preset")}]);
+    config["customAppPresets"] =
+        json!([{"id": format!("{tag}-preset"), "name":"Fixture", "emoji":"F"}]);
     config["logLevel"] = json!(if tag == "source" { "debug" } else { "warn" });
     // Synthetic markers only; never read or write the user's actual credentials or config.
     config["clashApiSecret"] = json!(format!("{tag}-local-secret"));
@@ -517,6 +522,25 @@ fn malformed_or_semantically_invalid_import_leaves_memory_disk_and_reopen_unchan
         assert_eq!(std::fs::read(manager.path()).unwrap(), disk_before);
     }
 
+    for (category, table) in [
+        (BackupCategory::AppRules, "customAppPresets"),
+        (BackupCategory::CustomRules, "ruleResources"),
+        (BackupCategory::CustomRules, "networkProfiles"),
+    ] {
+        let invalid = json!({ (table): [{"id":"bad-row", "name":42}] });
+        assert!(crate::commands::config::backup_import_save_core(
+            &manager,
+            &invalid,
+            &[category],
+            None,
+            "linux",
+            None,
+        )
+        .is_err());
+        assert_eq!(manager.current().unwrap(), before);
+        assert_eq!(std::fs::read(manager.path()).unwrap(), disk_before);
+    }
+
     // A valid envelope can still carry an invalid setting; atomic save must reject the entire
     // selected class rather than half-persisting it or changing the in-memory current config.
     let parsed = parse_backup_content(
@@ -595,7 +619,7 @@ fn rule_restore_retains_its_baseline_and_cannot_claim_a_later_save() {
 }
 
 #[test]
-fn empty_foreign_rule_class_does_not_disable_or_clear_local_rules_and_dependencies() {
+fn independent_foreign_rule_dependencies_do_not_disable_or_clear_local_rules() {
     let dir = TestDir::new("polaris-backup-empty-foreign-rules");
     let manager = ConfigManager::new(dir.clone());
     let mut current = seeded_config(&manager, "target");
@@ -607,7 +631,8 @@ fn empty_foreign_rule_class_does_not_disable_or_clear_local_rules_and_dependenci
     let current = manager.load_full().unwrap();
     let backup = json!({
         "trafficRules": [], "customRuleSets": [], "ruleResources": [],
-        "networkProfiles": [{"id":"foreign-profile"}]
+        "networkProfiles": [{"id":"foreign-profile", "name":"Foreign", "enabled":true,
+            "probe":"auto", "match":{"ssids":["Fixture Network"]}}]
     });
     let saved = crate::commands::config::backup_import_save_core(
         &manager,
@@ -618,13 +643,26 @@ fn empty_foreign_rule_class_does_not_disable_or_clear_local_rules_and_dependenci
         None,
     )
     .unwrap();
-    assert_eq!(saved.skipped, [BackupCategory::CustomRules]);
+    assert!(saved.skipped.is_empty());
+    assert!(!saved.restored_traffic_rules);
     assert_eq!(saved.cross_platform_disabled_rules, 0);
     let reopened = ConfigManager::new(dir.clone()).load_full().unwrap();
-    assert_eq!(reopened["trafficRules"][0]["enabled"], true);
+    for key in [
+        "trafficRules",
+        "routeRuleOrder",
+        "dnsRules",
+        "dnsRuleOrder",
+        "dnsServers",
+    ] {
+        assert_eq!(reopened[key], current[key]);
+    }
     assert_eq!(reopened["customRuleSets"], current["customRuleSets"]);
     assert_eq!(reopened["ruleResources"], current["ruleResources"]);
-    assert_eq!(reopened["networkProfiles"], current["networkProfiles"]);
+    assert!(reopened["networkProfiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|profile| profile["id"] == "foreign-profile"));
 }
 
 #[test]

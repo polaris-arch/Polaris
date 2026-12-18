@@ -1382,6 +1382,12 @@
 }
 .m-scroll[data-scrolled]::before { --edge:calc(24px + max(var(--m-scroll-safe-t, 0px), 16px)); }
 :root:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right']) .m-scroll[data-scrolled]::before { --edge:calc(36px + 1.5 * var(--m-scroll-safe-t, 0px)); }
+/* The native bottom bar overlaps the scroll view, but has no Web .m-nav.
+   Only frost its bottom inset. The top is already outside UIKit's content area. */
+:root[data-mobile-os='ios']:not([data-ios-card]) .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) .m-scroll::after { --m-edge:block; }
+@media (prefers-reduced-transparency:reduce) {
+  .m-scroll::before, .m-scroll::after { -webkit-backdrop-filter:none; backdrop-filter:none; }
+}
 .m-scroll::after {
   --edge:max(28px, calc(var(--m-scroll-safe-b, 0px) + var(--sp-3))); bottom:0; margin-top:calc(-1 * var(--edge));
   background:linear-gradient(to top, hsl(var(--bg) / .35), transparent);

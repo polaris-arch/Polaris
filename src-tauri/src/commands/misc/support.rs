@@ -18,9 +18,3 @@ pub(super) fn now_iso8601() -> String {
         .and_then(polaris_stats_engine::created_at_to_rfc3339)
         .unwrap_or_default()
 }
-
-/// 当天日期 `YYYY-MM-DD`（备份 / 报告的默认文件名用）。取 [`now_iso8601`] 的日期段。
-pub(super) fn today_yyyy_mm_dd() -> String {
-    let iso = now_iso8601();
-    iso.split('T').next().unwrap_or("").to_string()
-}

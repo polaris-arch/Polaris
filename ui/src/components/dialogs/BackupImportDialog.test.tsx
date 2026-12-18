@@ -117,6 +117,20 @@ beforeEach(() => {
 });
 
 describe('BackupImportDialog restore feedback', () => {
+  it('names standalone data in the confirmation without promising a rule replacement', () => {
+    h.state[0] = {
+      ...picked, available: ['customRules', 'appRules'],
+      standaloneTables: { customRules: ['networkProfiles', 'ruleResources'], appRules: ['customAppPresets'] },
+    };
+    h.state[1] = new Set(['customRules', 'appRules']);
+    restoreClick();
+    const message = resolveConfirmText(confirmation().message, useTranslation().t);
+    expect(message).toContain('backupImport.mergeWarn');
+    expect(message).toContain('rules.networkProfile.title · settings.section.ruleResources');
+    expect(message).toContain('settings.section.customAppPresets');
+    expect(message).not.toContain('settings.backup.catCustomRules');
+  });
+
   it('admits one picker at a time and permits another after cancellation', async () => {
     h.state[0] = null;
     let cancel!: (value: { canceled: boolean }) => void;
@@ -170,7 +184,7 @@ describe('BackupImportDialog restore feedback', () => {
     expect(message).toContain('settings.advanced.backup.manualNodes');
     expect(message).toContain('settings.backup.catSubscriptions');
     expect(message).not.toContain('settings.advanced.backup.generalSettings');
-    expect(message).toContain('backupImport.confirmMsg');
+    expect(message).toContain('backupImport.replaceWarn');
     first.onCancel?.();
     expect(api.backup.importApply).not.toHaveBeenCalled();
     expect(h.state[0]).toBe(picked);

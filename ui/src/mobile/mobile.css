@@ -1028,8 +1028,9 @@ button.m-pending-text {
 @supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
   :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs,
   :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
-  :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .m-nav,
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .m-pending-slot:empty) > .m-nav {
+  :root[data-mobile-os][data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock]:has(> .m-pending-slot:empty) > .m-nav,
+  :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock > .m-nav,
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail]):not([data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav {
     border-color: var(--dock-action-rim);
     background: none;
     box-shadow: inset 0 1px 1px var(--dock-action-rim), 0 0 0 .5px hsl(var(--fg) / .14), var(--dock-action-lift);
@@ -1040,8 +1041,9 @@ button.m-pending-text {
 @media (prefers-reduced-transparency: reduce) {
   :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs,
   :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
-  :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .m-nav,
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .m-pending-slot:empty) > .m-nav {
+  :root[data-mobile-os][data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock]:has(> .m-pending-slot:empty) > .m-nav,
+  :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock > .m-nav,
+  :root[data-mobile-os='android']:not([data-mobile-navigation-rail]):not([data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav {
     background-color: var(--material-card);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

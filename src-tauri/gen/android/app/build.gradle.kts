@@ -161,7 +161,8 @@ android {
     namespace = "com.polaris2.app"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "com.polaris2.app"
+        // Tauri uses its identifier for Kotlin generation and JNI. This ID is for installation.
+        applicationId = "com.polarisarch.polaris"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
@@ -346,7 +347,7 @@ gradle.taskGraph.whenReady(
                 "release 的 R8 规则文件缺席：" + missingRules.joinToString { it.path } + "。\n" +
                     "它们由 `tauri android build` 生成、被 app/.gitignore 忽略，承载 wry / Tauri 的" +
                     "全部 JNI keep。缺了它们 R8 会在零 keep 的情况下跑完、构建全绿，而产物白屏。\n" +
-                    "先跑一次 `./ui/node_modules/.bin/tauri android build --debug --apk " +
+                    "先跑一次 `node scripts/build-android-apk.mjs --debug --apk " +
                     "--target aarch64` 把生成物铺出来，再构 release。",
             )
         }

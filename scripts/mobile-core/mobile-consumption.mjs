@@ -369,6 +369,7 @@ export async function inspectAppleCarrier({
   const current = await appIdentity({ runner, run });
   demand(equal(current, link.App) && equal(appleResources(), link.resources),
     'App source/resources changed after link context was frozen');
+  const { identifier } = decode(readPinned(join(ROOT, 'src-tauri/tauri.ios.conf.json')).bytes, 1024 ** 2);
   const source = readMobileSource();
   const selectedTarget = simulatorArch ? 'ios-arm64-simulator' : 'ios-arm64';
   const [cpu, platform] = APPLE[selectedTarget];
@@ -398,10 +399,10 @@ export async function inspectAppleCarrier({
       const resources = verifyAppleResources(archive, appRoot, link.resources);
       const app = await parsePlist(archive.member(apps[0]), { run, scratch });
       const extension = await parsePlist(archive.member(extensions[0]), { run, scratch });
-      demand(extension.CFBundleIdentifier === app.CFBundleIdentifier + '.PacketTunnel' &&
+      demand(app.CFBundleIdentifier === identifier &&
+        extension.CFBundleIdentifier === identifier + '.PacketTunnel' &&
         extension.NSExtension?.NSExtensionPointIdentifier === 'com.apple.networkextension.packet-tunnel' &&
-        app.PolarisAppGroup === extension.PolarisAppGroup && typeof app.PolarisAppGroup === 'string' &&
-        app.PolarisAppGroup.startsWith('group.') && !app.PolarisAppGroup.includes('$('),
+        app.PolarisAppGroup === 'group.' + identifier && app.PolarisAppGroup === extension.PolarisAppGroup,
       'actual App/extension identities/group differ');
       const quick = await parsePlist(archive.member(quickRoot + 'Info.plist'), { run, scratch });
       demand(quick.CFBundleIdentifier === app.CFBundleIdentifier + '.QuickControls' &&

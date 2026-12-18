@@ -32,4 +32,6 @@ App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 17。支持 
 
 低于原生导航门槛时使用 Web 导航。[Apple 确认 iPhone Duo 首发运行 iOS 27.1](https://developer.apple.com/news/?id=rfb1rooi)。Xcode 的 `iPhone Duo.simdevicetype/Contents/Resources/profile.plist` 也将该机型（`iPhone19,4`）的最低模拟器运行时标为 `27.1`。原生导航统一用系统版本检查，Duo 的垂直按钮布局 API 单独检查 iOS 27.1 可用性。
 
-真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、已注册设备和匹配的描述文件。主 App、PacketTunnel 和小组件扩展 QuickControls 使用同一 Team、同一 App Group，并配置 Packet Tunnel 权限。主 App 的 Bundle ID 须与 Tauri identifier 一致，两个扩展的 ID 在末尾分别加 `.PacketTunnel` 和 `.QuickControls`。修改 `src-tauri/gen/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对三个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。
+真机安装需要具备 Network Extension 能力的 Apple Developer Program 账号、与分发方式相符的描述文件，以及开发签名所需的已注册设备。正式版与 TestFlight 使用 `com.polarisarch.polaris`，调试使用 `com.polarisarch.polaris.debug`。在同一配置内，主 App、PacketTunnel 和 QuickControls 使用同一 Team 和 `group.<主 App 的 Bundle ID>`。两个扩展的 ID 分别追加 `.PacketTunnel` 和 `.QuickControls`。修改 `src-tauri/gen/apple/project.yml` 后，在该目录运行 `xcodegen generate` 并核对三个目标。`--signing-team` 只选择 Team，不会生成描述文件。不要提交证书、描述文件或构建产物。更换标识时按[移动端配置迁移](build-and-package.md#移动端配置迁移)导出和导入。
+
+通过 Tauri CLI 调试时，使用项目固定版本的 CLI，运行 `tauri ios dev --config '{"identifier":"com.polarisarch.polaris.debug"}'`，让 CLI 启动与 Xcode debug 产物相同的标识。运行 `tauri ios build --debug` 时传入同一覆盖配置。

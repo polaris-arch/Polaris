@@ -16,7 +16,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use polaris_config_engine::user_config::{ProxyMode, ProxyModeType};
+use polaris_config_engine::user_config::{
+    CustomAppPreset, NetworkProfile, ProxyMode, ProxyModeType, RuleResource,
+};
 use polaris_store::backup::{
     merge_categories, sanitize_cross_platform_rules, sanitize_unavailable_interface_bindings,
     BackupCategory, SHARED_DEPENDENCY_CONFLICT,
@@ -1421,6 +1423,14 @@ impl BackupImportSaved {
     }
 }
 
+fn invalid_backup_rows<'a, T: Deserialize<'a>>(backup: &'a Value, key: &str) -> bool {
+    backup[key].as_array().is_some_and(|rows| {
+        rows.iter().any(|row| {
+            row["id"].as_str().is_none_or(|id| id.trim().is_empty()) || T::deserialize(row).is_err()
+        })
+    })
+}
+
 pub(crate) fn backup_import_save_core(
     config: &ConfigManager,
     backup: &Value,
@@ -1460,7 +1470,22 @@ pub(crate) fn backup_import_save_core(
             .copied()
             .filter(|category| !outcome.skipped.contains(category))
             .collect();
-        let cross_disabled = if effective_selected.contains(&BackupCategory::CustomRules) {
+        // These tables can arrive without any rules. The DNS-only store projection
+        // does not decode them, so reject unreadable rows before the atomic write.
+        let restores_rules = effective_selected
+            .iter()
+            .any(|cat| matches!(cat, BackupCategory::CustomRules | BackupCategory::DnsRules));
+        if restores_rules
+            && (invalid_backup_rows::<RuleResource>(backup, "ruleResources")
+                || invalid_backup_rows::<NetworkProfile>(backup, "networkProfiles"))
+            || effective_selected.contains(&BackupCategory::AppRules)
+                && invalid_backup_rows::<CustomAppPreset>(backup, "customAppPresets")
+        {
+            return Decision::Skip(Err(polaris_store::StoreError::validation(
+                "invalid backup resource, network profile or app preset",
+            )));
+        }
+        let cross_disabled = if outcome.replaced_traffic_rules {
             sanitize_cross_platform_rules(&mut next, backup_platform, current_platform)
         } else {
             0

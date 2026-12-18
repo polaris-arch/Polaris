@@ -1,7 +1,7 @@
 /**
  * 设置 → 备份（移动端）。桌面对照：`components/screens/settings/SettingsBackup.tsx`。
  *
- * 类目选择整块原样保留（8 类 + 全选，`domain/backup-categories` 是同一份真值源）。
+ * 类目选择整块原样保留（9 类 + 全选，`domain/backup-categories` 是同一份真值源）。
  *
  * # 导出/导入两条腿（W-18 起是**真的接上了**，不再是禁用 + 理由）
  *
@@ -34,10 +34,12 @@ import { BackupSensitiveWarning } from '@/shared/BackupSensitiveWarning';
 import { revealElement } from '@/components/reveal';
 import {
   BACKUP_CATEGORIES,
+  backupCategoryLabel,
+  backupRestoreWarning,
   hasSensitiveBackupCategory,
-  normalizeBackupSelection,
   toggleBackupCategory,
   type BackupCategory,
+  type StandaloneTables,
 } from '@/domain/backup-categories';
 import { backupErrorText } from '@/domain/action-error-text';
 import { api } from '@/ipc';
@@ -61,19 +63,6 @@ function backupFailureText(t: TFunction, error: unknown, fallback: string): stri
     : t(fallback);
 }
 
-/** 备份类别标签 → i18n 键。与桌面同一张表（文案逐字相同，不另造重复键）。 */
-const CATEGORY_LABEL_KEYS: Readonly<Record<BackupCategory, string>> = {
-  manualNodes: 'settings.advanced.backup.manualNodes',
-  meshNodes: 'settings.advanced.backup.meshNodes',
-  subscriptions: 'settings.backup.catSubscriptions',
-  customRules: 'settings.backup.catCustomRules',
-  dnsRules: 'settings.backup.catDnsRules',
-  dnsResources: 'settings.backup.catDnsResources',
-  appRules: 'settings.advanced.backup.appRules',
-  meshRouting: 'settings.backup.catMeshRouting',
-  generalSettings: 'settings.advanced.backup.generalSettings',
-};
-
 /** 导出/导入两颗按钮所在的行 id —— `commit` 的失败回显按它定位。 */
 const ACTIONS_ROW = 'backup-actions';
 /** 导入预览里「恢复所选 / 放弃」那一行的 id。 */
@@ -87,6 +76,7 @@ interface PendingImport {
   readonly fileName: string | null;
   readonly available: readonly BackupCategory[];
   readonly blockedCategories: readonly BackupCategory[];
+  readonly standaloneTables?: StandaloneTables;
   readonly meshRoutingOwnerServerIds: readonly string[];
   readonly counts: Partial<Record<BackupCategory, number>>;
   readonly unavailableInterfaceBindings: Partial<Record<BackupCategory, number>>;
@@ -161,14 +151,14 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
             previewDigest: res.previewDigest,
             fileName: displayName(res.filePath, res.displayName),
             available,
+            standaloneTables: res.standaloneTables,
             blockedCategories,
             meshRoutingOwnerServerIds: res.meshRoutingOwnerServerIds ?? [],
             counts: res.counts ?? {},
             unavailableInterfaceBindings: res.unavailableInterfaceBindings ?? {},
           });
-          // 默认全选备份里真的有的那些类；依赖闭包（规则 ⇒ DNS 资源）交给同一份真值源维持。
           const selectable = available.filter((cat) => !blockedCategories.includes(cat));
-          setImportPick(normalizeBackupSelection(selectable, selectable));
+          setImportPick(new Set(selectable));
         } finally {
           setBusy(false);
         }
@@ -211,8 +201,8 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
       kind: 'confirm',
       payload: {
         title: (t) => t('backupImport.confirmTitle'),
-        message: (t) => `${t('backupImport.replaceWarn')} ${t('backupImport.confirmScope', {
-          categories: categories.map((cat) => t(CATEGORY_LABEL_KEYS[cat])).join(' · '),
+        message: (t) => `${backupRestoreWarning(t, categories, source.standaloneTables)} ${t('backupImport.confirmScope', {
+          categories: categories.map((cat) => backupCategoryLabel(t, cat, source.standaloneTables)).join(' · '),
         })}`,
         confirmLabel: (t) => t('backupImport.restoreSelected'),
         danger: true,
@@ -261,12 +251,12 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
             <SettingsRow
               key={cat}
               id={`backup-${cat}`}
-              label={t(CATEGORY_LABEL_KEYS[cat])}
+              label={backupCategoryLabel(t, cat)}
               labelId={`${labelPrefix}-export-${cat}`}
               control={
                 <MobileSwitch
                   checked={selected.has(cat)}
-                  ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
+                  ariaLabel={backupCategoryLabel(t, cat)}
                   ariaLabelledBy={`${labelPrefix}-export-${cat}`}
                   onChange={() => setSelected((prev) => toggleBackupCategory(prev, cat))}
                 />
@@ -305,7 +295,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
             label={<span style={PREVIEW_VALUE_STYLE}>{pending.fileName === null
               ? t('backupImport.selectedFile')
               : t('backupImport.fileLabel', { name: pending.fileName })}</span>}
-            desc={t('backupImport.replaceWarn')}
+            desc={backupRestoreWarning(t, importPick, pending.standaloneTables)}
             hint={
               pendingUnavailableBindings > 0
                 ? t('backupImport.interfaceFallbackWarn', { n: pendingUnavailableBindings })
@@ -317,7 +307,7 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
               <SettingsRow
                 key={cat}
                 id={`backup-import-${cat}`}
-                label={t(CATEGORY_LABEL_KEYS[cat])}
+                label={backupCategoryLabel(t, cat, pending.standaloneTables)}
                 labelId={`${labelPrefix}-import-${cat}`}
                 hint={cat === 'meshRouting' && pending.meshRoutingOwnerServerIds.length > 0
                   ? <span style={PREVIEW_VALUE_STYLE}>
@@ -335,11 +325,11 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
                       disabledReason={cat === 'meshRouting' && pending.blockedCategories.includes(cat)
                         ? t('backupImport.meshRoutingBlocked')
                         : undefined}
-                      ariaLabel={t(CATEGORY_LABEL_KEYS[cat])}
+                      ariaLabel={backupCategoryLabel(t, cat, pending.standaloneTables)}
                       ariaLabelledBy={`${labelPrefix}-import-${cat}`}
                       onChange={() =>
                         setImportPick((prev) =>
-                          toggleBackupCategory(prev, cat, pending.available),
+                          toggleBackupCategory(prev, cat, pending.available, pending.standaloneTables),
                         )
                       }
                     />

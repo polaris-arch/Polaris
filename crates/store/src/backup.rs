@@ -34,9 +34,12 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Deserialize;
 use serde_json::{Map, Value};
+
+use polaris_config_engine::user_config::CustomAppPreset;
 
 use polaris_config_engine::user_config::dns_constants::is_sentinel_selection;
 use polaris_config_engine::user_config::mesh_route_state::MeshRoutePolicy;
@@ -161,6 +164,8 @@ const DATA_FIELDS: [&str; 23] = [
     "meshRouting",
 ];
 
+const SHARED_RULE_TABLES: [&str; 3] = ["customRuleSets", "ruleResources", "networkProfiles"];
+
 /// 敏感 / 临时态字段：既不进任何类别、也不进通用设置（**绝不写入备份文件**）。
 ///
 /// 与诊断脱敏（`polaris_stats_engine::redact`）是两条独立防线，覆盖面刻意不同：备份文件是「跨机搬运」，
@@ -263,28 +268,52 @@ fn arr_len(config: &Value, key: &str) -> usize {
         .map_or(0, Vec::len)
 }
 
-fn traffic_rule_len(config: &Value) -> usize {
-    if config.get("trafficRules").is_some_and(Value::is_array) {
-        arr_len(config, "trafficRules")
-    } else if config.get("policyRules").is_some_and(Value::is_array) {
-        arr_len(config, "policyRules")
-    } else {
-        arr_len(config, "customRules")
-    }
+fn has_independent_rule_planes(config: &Value) -> bool {
+    config["trafficRules"].is_array() || config["dnsRules"].is_array()
 }
 
-/// 旧共享规则文件还没有 trafficRules 平面；预览和摘要按导入时同一迁移结果计数，
-/// 否则 DNS-only 旧规则会被误报成可导入的流量规则。
-fn backup_traffic_rule_len(config: &Value) -> usize {
-    if config.get("trafficRules").is_some_and(Value::is_array) {
-        traffic_rule_len(config)
-    } else {
-        traffic_rule_len(&normalize_policy_backup(config))
-    }
+fn backup_rule_counts(backup: &Value) -> (usize, usize) {
+    let legacy = (!has_independent_rule_planes(backup)).then(|| normalize_policy_backup(backup));
+    let rules = legacy.as_ref().unwrap_or(backup);
+    let traffic = rules["trafficRules"].as_array().map_or(0, |rows| {
+        rows.iter()
+            .filter(|row| crate::migrate::is_traffic_rule(row))
+            .count()
+    });
+    (traffic, arr_len(rules, "dnsRules"))
 }
 
-fn dns_rule_len(config: &Value) -> usize {
-    arr_len(config, "dnsRules")
+/// Show the data that will be merged when the category has no rule rows.
+/// These names affect the preview only, never the contents of the backup.
+#[must_use]
+pub fn standalone_tables(backup: &Value) -> BTreeMap<&'static str, Vec<&'static str>> {
+    let mut tables = BTreeMap::new();
+    let (traffic, dns) = backup_rule_counts(backup);
+    if let Some(owner) = standalone_rule_category(backup, traffic, dns) {
+        let shared: Vec<_> = SHARED_RULE_TABLES
+            .into_iter()
+            .filter(|key| arr_len(backup, key) > 0)
+            .collect();
+        if !shared.is_empty() {
+            tables.insert(owner.as_str(), shared);
+        }
+    }
+    if arr_len(backup, "appRules") == 0 && arr_len(backup, "customAppPresets") > 0 {
+        tables.insert(BackupCategory::AppRules.as_str(), vec!["customAppPresets"]);
+    }
+    tables
+}
+
+/// 两个平面都为空时仅列一次。旧备份即使有 DNS 规则，仍可单选其自定义规则集。
+fn standalone_rule_category(backup: &Value, traffic: usize, dns: usize) -> Option<BackupCategory> {
+    if traffic != 0 || (dns != 0 && arr_len(backup, "customRuleSets") == 0) {
+        return None;
+    }
+    if dns == 0 && backup["dnsRules"].is_array() && !backup["trafficRules"].is_array() {
+        Some(BackupCategory::DnsRules)
+    } else {
+        Some(BackupCategory::CustomRules)
+    }
 }
 
 fn has_dns_resources(config: &Value) -> bool {
@@ -351,16 +380,20 @@ pub fn count_category(config: &Value, cat: BackupCategory) -> usize {
         BackupCategory::ManualNodes => count_nodes(config, NodeCategory::Manual),
         BackupCategory::MeshNodes => count_nodes(config, NodeCategory::Mesh),
         BackupCategory::Subscriptions => arr_len(config, "subscriptions"),
-        BackupCategory::CustomRules => {
-            backup_traffic_rule_len(config) + arr_len(config, "customRuleSets")
-        }
-        BackupCategory::DnsRules => {
-            if config.get("dnsRules").is_some_and(Value::is_array) {
-                dns_rule_len(config)
-            } else {
-                // 1.0/1.1 shared policy backups have no dnsRules field. Preview must expose
-                // the same DNS plane that merge_categories can actually import from them.
-                dns_rule_len(&normalize_policy_backup(config))
+        BackupCategory::CustomRules | BackupCategory::DnsRules => {
+            let (traffic, dns) = backup_rule_counts(config);
+            match cat {
+                BackupCategory::CustomRules if traffic > 0 => {
+                    traffic + arr_len(config, "customRuleSets")
+                }
+                BackupCategory::DnsRules if dns > 0 => dns,
+                _ if standalone_rule_category(config, traffic, dns) == Some(cat) => {
+                    SHARED_RULE_TABLES
+                        .into_iter()
+                        .map(|key| arr_len(config, key))
+                        .sum()
+                }
+                _ => 0,
             }
         }
         BackupCategory::DnsResources => {
@@ -371,7 +404,14 @@ pub fn count_category(config: &Value, cat: BackupCategory) -> usize {
                 resources
             }
         }
-        BackupCategory::AppRules => arr_len(config, "appRules"),
+        BackupCategory::AppRules => {
+            let rules = arr_len(config, "appRules");
+            if rules == 0 {
+                arr_len(config, "customAppPresets")
+            } else {
+                rules
+            }
+        }
         BackupCategory::MeshRouting => usize::from(
             config.get("meshRouting").is_some() || config.get("meshRoutePolicy").is_some(),
         ),
@@ -449,6 +489,8 @@ pub fn pick_categories(config: &Value, selected: &[BackupCategory]) -> Value {
             out.insert("trafficRules".into(), v.clone());
             out.insert("policyRules".into(), v.clone());
             out.insert("customRules".into(), v.clone());
+        } else {
+            out.insert("trafficRules".into(), Value::Array(Vec::new()));
         }
         out.insert(
             "routeRuleOrder".into(),
@@ -547,6 +589,16 @@ fn portable_rule_resource(mut resource: Value) -> Value {
     resource
 }
 
+// A re-download can change the local timestamp without changing the definition.
+// Compare only. Keep the local validators and download time on an equivalent row.
+fn rule_resource_definition(row: &Value) -> Value {
+    let mut fields = portable_rule_resource(row.clone());
+    if let Some(object) = fields.as_object_mut() {
+        object.remove("downloadedAt");
+    }
+    fields
+}
+
 fn portable_rule_resources(mut resources: Value) -> Value {
     if let Some(entries) = resources.as_array_mut() {
         entries.iter_mut().for_each(strip_rule_resource_validators);
@@ -576,6 +628,9 @@ pub struct MergeOutcome {
     pub config: Value,
     /// 选了但备份该类为空、被跳过的类（供 UI 提示）。
     pub skipped: Vec<BackupCategory>,
+    /// The selected backup supplied traffic rules, so consumers may sanitize
+    /// the imported rules for this platform. Shared data alone leaves them local.
+    pub replaced_traffic_rules: bool,
     /// 部分恢复遇到的同 ID 异内容依赖（`table:id`）。非空时 `config` 原样等于 current，
     /// 调用方必须中止整个导入事务，不能当成功或空类别跳过。
     pub conflicts: Vec<String>,
@@ -589,9 +644,7 @@ fn normalize_policy_backup(backup: &Value) -> Value {
     let mut normalized = backup.clone();
     // 选择性 v3 备份只携带被选中的平面；任一显式集合存在就已经是独立模型，不能再用
     // 缺失的共享 policyRules 反向拆分，否则 DNS-only 备份会被空集合覆盖。
-    if normalized.get("trafficRules").is_some_and(Value::is_array)
-        || normalized.get("dnsRules").is_some_and(Value::is_array)
-    {
+    if has_independent_rule_planes(&normalized) {
         crate::migrate::migrate_dns_connection_ownership(&mut normalized);
         return normalized;
     }
@@ -620,6 +673,7 @@ pub fn merge_categories(
 ) -> MergeOutcome {
     let sel = |c: BackupCategory| selected.contains(&c);
     let mut skipped: Vec<BackupCategory> = Vec::new();
+    let mut conflicts = BTreeSet::new();
     // Keep the key in place without cloning the servers array rebuilt below.
     let mut result = Value::Object(
         current
@@ -667,13 +721,22 @@ pub fn merge_categories(
     }
     set(&mut result, "servers", Value::Array(new_servers));
 
+    let mut replace_traffic_rules = false;
+    let mut replace_dns_rules = false;
     if sel(BackupCategory::CustomRules) || sel(BackupCategory::DnsRules) {
         let normalized = normalize_policy_backup(backup);
+        let traffic = arr_len(&normalized, "trafficRules");
+        let dns = arr_len(&normalized, "dnsRules");
+        let standalone = standalone_rule_category(backup, traffic, dns).filter(|_| {
+            SHARED_RULE_TABLES
+                .into_iter()
+                .any(|key| arr_len(backup, key) > 0)
+        });
+
         // 流量规则独立整类替换；旧字段同步为回滚兼容镜像。
         if sel(BackupCategory::CustomRules) {
-            let has_data =
-                traffic_rule_len(&normalized) > 0 || arr_len(backup, "customRuleSets") > 0;
-            if has_data {
+            if traffic > 0 {
+                replace_traffic_rules = true;
                 let policies = arr_or_empty(&normalized, "trafficRules");
                 set(&mut result, "trafficRules", policies.clone());
                 set(&mut result, "policyRules", policies.clone());
@@ -683,14 +746,15 @@ pub fn merge_categories(
                     "routeRuleOrder",
                     arr_or_empty(&normalized, "routeRuleOrder"),
                 );
-            } else {
+            } else if standalone != Some(BackupCategory::CustomRules) {
                 skipped.push(BackupCategory::CustomRules);
             }
         }
 
         // DNS 规则拥有独立生命周期；旧共享备份先在内存中拆分再导入。
         if sel(BackupCategory::DnsRules) {
-            if dns_rule_len(&normalized) > 0 {
+            if dns > 0 {
+                replace_dns_rules = true;
                 set(
                     &mut result,
                     "dnsRules",
@@ -701,106 +765,37 @@ pub fn merge_categories(
                     "dnsRuleOrder",
                     arr_or_empty(&normalized, "dnsRuleOrder"),
                 );
-            } else {
+            } else if standalone != Some(BackupCategory::DnsRules) {
                 skipped.push(BackupCategory::DnsRules);
             }
         }
-    }
 
-    // 依赖只随真正导入的规则走。空类别已记 skipped，不能继续清空本机规则集/资源，
-    // 也不能让同次选中的另一规则平面失去自己的显式依赖。
-    let custom_applied =
-        sel(BackupCategory::CustomRules) && !skipped.contains(&BackupCategory::CustomRules);
-    let dns_applied = sel(BackupCategory::DnsRules) && !skipped.contains(&BackupCategory::DnsRules);
-    if custom_applied || dns_applied {
-        let mut conflicts = BTreeSet::new();
-        for key in ["customRuleSets", "ruleResources", "networkProfiles"] {
-            if key == "networkProfiles" && custom_applied && dns_applied {
-                continue;
-            }
-            if custom_applied && dns_applied {
-                // 两个平面都真正替换时，沿用完整恢复的整表替换语义。
-                let incoming = arr_or_empty(backup, key);
-                let incoming = if key == "ruleResources" {
-                    portable_rule_resources(incoming)
-                } else {
-                    incoming
-                };
-                set(&mut result, key, incoming);
-            } else if let Some(incoming) = backup.get(key).and_then(Value::as_array) {
-                // 另一个平面未选或空跳过：保留其所有依赖。按 id 合并复用 networkProfiles
-                // 的顺序模型，但同 id 异内容不能静默覆盖，否则未选规则语义仍会改变。
-                let mut merged = result
-                    .get_mut(key)
-                    .and_then(Value::as_array_mut)
-                    .map(std::mem::take)
-                    .unwrap_or_default();
-                for resource in incoming {
-                    let Some(id) = resource.get("id").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    match merged
-                        .iter()
-                        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(id))
-                    {
-                        Some(existing)
-                            if existing != resource
-                                && (key != "ruleResources"
-                                    || portable_rule_resource(existing.clone())
-                                        != portable_rule_resource(resource.clone())) =>
-                        {
-                            conflicts.insert(format!("{key}:{id}"));
-                        }
-                        Some(_) => {} // 复用当前行及其本机验证器，无重复 ID。
-                        None if key == "ruleResources" => {
-                            merged.push(portable_rule_resource(resource.clone()));
-                        }
-                        None => merged.push(resource.clone()),
-                    }
-                }
-                set(&mut result, key, Value::Array(merged));
-            }
-        }
-        if !conflicts.is_empty() {
-            // 不返回已经替换了一部分规则/节点的中间态，便于所有调用方安全拒绝整笔恢复。
-            drop(result);
-            return MergeOutcome {
-                config: current.clone(),
-                skipped: Vec::new(),
-                conflicts: conflicts.into_iter().collect(),
-            };
-        }
-    }
-
-    // 网络场景随任一规则类导入：**按 id 合并**（同 id 以备份为准，其余保留 current）。备份里没带某条规则
-    // 引用的场景 ⇒ 规则照常导入、`networkProfileId` 原样保留，生成侧按「引用失效」不生成（fail-closed，
-    // spec §3.4-2）——**绝不**删掉引用把它变成无条件规则。
-    if custom_applied && dns_applied {
-        if let Some(incoming) = backup.get("networkProfiles").and_then(Value::as_array) {
-            let mut merged = result
-                .get_mut("networkProfiles")
-                .and_then(Value::as_array_mut)
-                .map(std::mem::take)
-                .unwrap_or_default();
-            for profile in incoming {
-                let Some(id) = profile.get("id").and_then(Value::as_str) else {
+        // When either plane stays local, keep its dependencies and reject a
+        // different definition for the same ID. Both planes being selected
+        // is insufficient: their rule rows must actually be replaced.
+        let replace_both = replace_traffic_rules && replace_dns_rules;
+        if replace_traffic_rules || replace_dns_rules || standalone.is_some_and(sel) {
+            for key in SHARED_RULE_TABLES {
+                let Some(incoming) = backup.get(key).filter(|value| value.is_array()) else {
                     continue;
                 };
-                match merged
-                    .iter_mut()
-                    .find(|p| p.get("id").and_then(Value::as_str) == Some(id))
-                {
-                    Some(existing) => *existing = profile.clone(),
-                    None => merged.push(profile.clone()),
+                if replace_both && key != "networkProfiles" {
+                    let restored = if key == "ruleResources" {
+                        portable_rule_resources(incoming.clone())
+                    } else {
+                        incoming.clone()
+                    };
+                    set(&mut result, key, restored);
+                } else if let Some(rows) = incoming.as_array() {
+                    merge_dependency_rows(&mut result, key, rows, replace_both, &mut conflicts);
                 }
             }
-            set(&mut result, "networkProfiles", Value::Array(merged));
         }
     }
 
     // DNS Server / Group / 默认解析策略独立成类；策略规则选中且备份显式带资源时自动闭包导入。
     let dns_selected =
-        sel(BackupCategory::DnsResources) || (dns_applied && has_dns_resources(backup));
+        sel(BackupCategory::DnsResources) || (replace_dns_rules && has_dns_resources(backup));
     if dns_selected {
         if has_dns_resources(backup) {
             set(
@@ -834,14 +829,36 @@ pub fn merge_categories(
             if let Some(v) = backup.get("appRulesSeeded") {
                 set(&mut result, "appRulesSeeded", v.clone());
             }
-            set(
+            if let Some(presets) = backup
+                .get("customAppPresets")
+                .filter(|value| value.is_array())
+            {
+                set(&mut result, "customAppPresets", presets.clone());
+            }
+        } else if let Some(presets) = backup
+            .get("customAppPresets")
+            .and_then(Value::as_array)
+            .filter(|rows| !rows.is_empty())
+        {
+            merge_dependency_rows(
                 &mut result,
                 "customAppPresets",
-                arr_or_empty(backup, "customAppPresets"),
+                presets,
+                false,
+                &mut conflicts,
             );
         } else {
             skipped.push(BackupCategory::AppRules);
         }
+    }
+
+    if !conflicts.is_empty() {
+        return MergeOutcome {
+            config: current.clone(),
+            skipped: Vec::new(),
+            replaced_traffic_rules: false,
+            conflicts: conflicts.into_iter().collect(),
+        };
     }
 
     // meshRouting is a portable policy preview only. No pure merge can bind
@@ -898,8 +915,53 @@ pub fn merge_categories(
     MergeOutcome {
         config: result,
         skipped,
+        replaced_traffic_rules: replace_traffic_rules,
         conflicts: Vec::new(),
     }
+}
+
+fn merge_dependency_rows(
+    config: &mut Value,
+    key: &str,
+    incoming: &[Value],
+    replace_conflicts: bool,
+    conflicts: &mut BTreeSet<String>,
+) {
+    if incoming.is_empty() {
+        return;
+    }
+    let mut merged = config
+        .get_mut(key)
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .unwrap_or_default();
+    for row in incoming {
+        let Some(id) = row.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let local = merged
+            .iter_mut()
+            .find(|entry| entry["id"].as_str() == Some(id));
+        match local {
+            Some(local) if replace_conflicts => *local = row.clone(),
+            Some(local) if *local == *row => {}
+            Some(local)
+                if key == "customAppPresets"
+                    && matches!(
+                        (CustomAppPreset::deserialize(&*local), CustomAppPreset::deserialize(row)),
+                        (Ok(existing), Ok(imported)) if existing == imported
+                    ) => {}
+            Some(local)
+                if key == "ruleResources"
+                    && rule_resource_definition(local) == rule_resource_definition(row) => {}
+            Some(_) => {
+                conflicts.insert(format!("{key}:{id}"));
+            }
+            None if key == "ruleResources" => merged.push(portable_rule_resource(row.clone())),
+            None => merged.push(row.clone()),
+        }
+    }
+    set(config, key, Value::Array(merged));
 }
 
 fn set(target: &mut Value, key: &str, value: Value) {
@@ -1148,7 +1210,7 @@ pub fn build_backup_info(config: &Value, cross_platform_disabled_rules: usize) -
         manual_server_count: count_nodes(config, NodeCategory::Manual),
         mesh_server_count: count_nodes(config, NodeCategory::Mesh),
         subscription_count: arr_len(config, "subscriptions"),
-        rule_count: backup_traffic_rule_len(config),
+        rule_count: backup_rule_counts(config).0,
         rule_set_count: arr_len(config, "customRuleSets"),
         app_rule_count: arr_len(config, "appRules"),
         cross_platform_disabled_rules: (cross_platform_disabled_rules > 0)

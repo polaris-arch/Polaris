@@ -199,6 +199,10 @@ portable 由 `package.yml` 在 Windows 构建任务中从 `target/release/polari
 iOS 在 `src-tauri/tauri.ios.conf.json`、XcodeGen 的 `project.yml`、主 App 和 PacketTunnel 的 Info.plist 保持一致。
 发布标签、APK 名称和 iOS 显示版本仍使用公开版本。
 
+### 移动端配置迁移
+
+Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `com.polarisarch.polaris.debug`。从旧标识迁移时，在旧版的「设置 → 备份」导出所需类别，保存 `.polaris-backup` 文件。关闭旧版的自动连接并断开 VPN，在新版同一页面导入文件，预览并恢复所选类别。新版首次连接时按系统提示授予 VPN 权限。保留旧版和备份，直到确认新版配置和连接正常。
+
 ### 移动端源码构建前置条件
 
 先用固定的 sing-box-polaris 源码、Go 和 gomobile/gobind 生成移动端绑定组件，再通过组件及原始收据的核验供 App 使用。输入版本和完整参数见 [source-contract.json](../scripts/mobile-core/source-contract.json) 和 [移动内核构建说明](../scripts/mobile-core/README.md)。
@@ -209,6 +213,8 @@ iOS 在 `src-tauri/tauri.ios.conf.json`、XcodeGen 的 `project.yml`、主 App �
 - **iOS / iPadOS**：源构建入口、固定 Xcode/SDK、ARM64 设备与模拟器目标及个人签名条件见 [iOS 源码构建](ios-source-build.md)。
 
 ### Android 当前源码签名发布构建
+
+调试 APK 沿用 `node scripts/build-android-apk.mjs --debug --apk --target aarch64`。交互调试可运行 `POLARIS_TAURI_CLI="$(command -v tauri)" tauri android dev --open`，让 Gradle 使用已安装的固定版本 CLI，再从 Android Studio 部署。Tauri CLI 的直接部署会按 Kotlin/JNI 命名空间推算包名，Android Studio 按 Gradle 生成的实际安装标识部署。
 
 | ABI | 当前源码打包名（非已发布清单） |
 |---|---|

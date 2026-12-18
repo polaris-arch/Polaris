@@ -8,32 +8,12 @@
  *   customRules     流量规则   —— trafficRules[] + routeRuleOrder + 规则集资源
  *   dnsRules        DNS 规则   —— dnsRules[] + dnsRuleOrder
  *   dnsResources    DNS 资源   —— dnsServers[] + dnsServerGroups[] + dnsDefaults
- *   appRules        应用分流   —— appRules[]
+ *   两类规则均携带网络场景、规则集及规则资源。
+ *   appRules        应用分流   —— appRules[] + customAppPresets[]
  *   meshRouting     组网策略   —— 可移植 policy 意图；不含本机 epoch/ledger
  *   generalSettings 通用设置   —— 其余所有 config 字段（排除法，自动涵盖未来新增设置）
  *
- * ## 为什么这里只剩类型与常量（2026-07-16，§C5 落地时裁定）
- *
- * 原本这里还有 `countCategory` / `detectCategories` / `pickCategories` / `mergeCategories`
- * 四个函数（从 上游 逐字照搬，共 ~200 行）。它们已**全部删除**，单一真值移到 Rust
- * `crates/store/src/backup.rs`。
- *
- * 判据（§D 三问决策树，判定单元是**导出组**不是文件）：
- * - **Q1「结果进 config / 落盘？」→ 是** → Rust 是唯一权威。这四个函数的产物直接决定写进
- *   `config.json` 的内容（整类替换 / 空跳过 / selectedServerId 归零），属**数据安全**逻辑
- *   ——合错一步就是用户节点被空覆盖。绝不容双份。
- * - **实证：前端对这四个函数零消费**（2026-07-16 grep：`countCategory` / `detectCategories` /
- *   `mergeCategories` 各 0 处外部引用；`pickCategories` 唯一命中是 ipc-channels.ts 里的一句注释）。
- *   契约上也不可能有消费：`backup:importPick` 由后端算好 `available` + `counts` 下发
- *   （**派生字段随 DTO 下发 > 前端谓词**），`backup:importApply` 由后端 merge 后保存。
- * - **故留着 = 纯漂移源**：两侧同时存在又无对拍测试（前端无 vitest），改一侧忘另一侧必然发生。
- *
- * 保留的两个导出各有其合法性：
- * - `BackupCategory`：①**跨语言类型镜像**（§E 裁定：无 codegen 时 TS/Rust 的必要对应物），
- *   对应 Rust `polaris_store::backup::BackupCategory`。
- * - `BACKUP_CATEGORIES`：③**UI 展示顺序** + 全选基准（`SettingsBackup.tsx` 按此序渲染勾选行）。
- *   顺序即契约：Rust `detect_categories` 按同序返回；该不变式由 Rust 侧
- *   `backup_categories_order_matches_frontend` 测试锁住（任一侧改序 → Rust 测试转红）。
+ * Rust 负责数据分类、计数与恢复。预览仅按 importPick 的回执呈现，不从前端配置推断备份内容。
  */
 
 export type BackupCategory =
@@ -63,6 +43,53 @@ export const BACKUP_CATEGORIES: readonly BackupCategory[] = [
   'meshRouting',
   'generalSettings',
 ];
+
+const CATEGORY_LABEL_KEYS: Record<BackupCategory, string> = {
+  manualNodes: 'settings.advanced.backup.manualNodes',
+  meshNodes: 'settings.advanced.backup.meshNodes',
+  subscriptions: 'settings.backup.catSubscriptions',
+  customRules: 'settings.backup.catCustomRules',
+  dnsRules: 'settings.backup.catDnsRules',
+  dnsResources: 'settings.backup.catDnsResources',
+  appRules: 'settings.advanced.backup.appRules',
+  meshRouting: 'settings.backup.catMeshRouting',
+  generalSettings: 'settings.advanced.backup.generalSettings',
+};
+
+const TABLE_LABEL_KEYS = {
+  networkProfiles: 'rules.networkProfile.title',
+  customRuleSets: 'rules.cat.ruleset',
+  ruleResources: 'settings.section.ruleResources',
+  customAppPresets: 'settings.section.customAppPresets',
+};
+
+export type StandaloneTables = Partial<Record<BackupCategory, (keyof typeof TABLE_LABEL_KEYS)[]>>;
+
+/** 无主规则时，预览和确认都写明实际合并的内容。 */
+export function backupCategoryLabel(
+  t: (key: string) => string,
+  category: BackupCategory,
+  standalone?: StandaloneTables,
+): string {
+  const tables = standalone?.[category];
+  return tables?.length
+    ? tables.map((key) => t(TABLE_LABEL_KEYS[key])).join(' · ')
+    : t(CATEGORY_LABEL_KEYS[category]);
+}
+
+export function backupRestoreWarning(
+  t: (key: string, values?: { categories: string }) => string,
+  selected: Iterable<BackupCategory>,
+  standalone?: StandaloneTables,
+): string {
+  const categories = [...selected];
+  const merged = categories.filter((cat) => standalone?.[cat]?.length);
+  if (!merged.length) return t('backupImport.replaceWarn');
+  if (merged.length === categories.length) return t('backupImport.mergeWarn');
+  return t('backupImport.mixedWarn', {
+    categories: merged.map((cat) => backupCategoryLabel(t, cat, standalone)).join(' · '),
+  });
+}
 
 /**
  * 导出时需提示明文风险的类别：备份是未加密 JSON，这三类含订阅地址（常带 token）、服务器密码、私钥或认证密钥。
@@ -95,18 +122,19 @@ export function normalizeBackupSelection(
   return next;
 }
 
-/** 切换一个类别并维持“规则 ⇒ DNS 资源”的选择不变式。 */
+/** 只有实际恢复 DNS 规则才需要同时恢复其 DNS 服务器，单独合并场景不需要。 */
 export function toggleBackupCategory(
   selected: ReadonlySet<BackupCategory>,
   category: BackupCategory,
   allowed: readonly BackupCategory[] = BACKUP_CATEGORIES,
+  standalone?: StandaloneTables,
 ): Set<BackupCategory> {
   const next = new Set(selected);
   if (next.has(category)) {
     next.delete(category);
-    if (category === 'dnsResources') next.delete('dnsRules');
+    if (category === 'dnsResources' && !standalone?.dnsRules) next.delete('dnsRules');
   } else {
     next.add(category);
   }
-  return normalizeBackupSelection(next, allowed);
+  return standalone?.dnsRules ? next : normalizeBackupSelection(next, allowed);
 }
