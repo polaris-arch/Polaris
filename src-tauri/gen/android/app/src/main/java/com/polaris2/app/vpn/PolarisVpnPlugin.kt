@@ -1473,7 +1473,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
          *
          * # 事实前提（不是选型偏好，是 API 约束）
          *
-         * `app/build.gradle.kts` 里 `targetSdk = 36`（≥ 30）⇒ 包可见性过滤**生效**：
+         * `app/build.gradle.kts` 里 `targetSdk = 37`（≥ 30）⇒ 包可见性过滤**生效**：
          * `queryIntentActivities` / `getInstalledPackages` 只返回「对本应用可见」的那部分包，
          * 而默认可见集**不含**普通第三方应用。什么都不声明的后果不是编译错、不是运行时异常，
          * 是真机上拿到一个**空列表** —— 而在低 targetSdk 的旧机器/某些模拟器上它反而是满的，

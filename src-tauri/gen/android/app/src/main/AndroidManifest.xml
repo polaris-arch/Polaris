@@ -28,7 +28,7 @@
          scripts/verify-apk.mjs 的权限登记表 + scripts/check-android-bridge.mjs 的 A13。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- 包可见性（Android 11 / API 30 起；本仓 targetSdk = 36 ⇒ 生效）。
+    <!-- 包可见性（Android 11 / API 30 起；本仓 targetSdk = 37 ⇒ 生效）。
          「自定义应用分流」要让用户从已装应用里挑 applicationId，而默认可见集**不含**第三方应用 ——
          什么都不声明的后果不是报错，是真机上拿到一个空列表（低 targetSdk 的机器上反而是满的）。
          这里只声明「带启动器图标的 activity」这一类，恰好等于用户能在桌面点开的那批应用。

@@ -155,7 +155,8 @@ val allowUnsignedRelease: Boolean =
     gradle.startParameter.projectProperties["polarisAllowUnsigned"] == "true"
 
 android {
-    compileSdk = 36
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
     // Use the same pinned NDK for AGP's native processing and Tauri's Rust build.
     ndkVersion = File(project.rootDir, "../../../scripts/android-rust-ndk.version").readText().trim()
     namespace = "com.polaris2.app"
@@ -164,7 +165,7 @@ android {
         // Tauri uses its identifier for Kotlin generation and JNI. This ID is for installation.
         applicationId = "com.polarisarch.polaris"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
