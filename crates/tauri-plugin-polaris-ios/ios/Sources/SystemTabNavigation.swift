@@ -151,6 +151,7 @@ private final class TabPageController: UIViewController {
 private final class SheetCardController: UIViewController {
     let slot = SheetCardSlot()
     var appearing: (() -> Void)?
+    var dismissKind: String?
     var dismissButton: UIBarButtonItem?
     var submitButton: UIBarButtonItem?
     var hasKeyboard: Bool { slot.frame.maxY < view.bounds.maxY }
@@ -184,8 +185,10 @@ private final class SheetCardController: UIViewController {
         var column = false
         if #available(iOS 27.1, *) { column = traitCollection.verticalBarEdge != .unspecified }
         let submitFirst = column && submitButton != nil
-        navigationItem.setLeftBarButton(submitFirst ? submitButton : dismissButton, animated: animated)
-        navigationItem.setRightBarButton(submitFirst ? dismissButton : submitButton, animated: animated)
+        let left = submitFirst ? submitButton : dismissButton, right = submitFirst ? dismissButton : submitButton
+        // Setting a button again fades its glass out and back in.
+        if navigationItem.leftBarButtonItem !== left { navigationItem.setLeftBarButton(left, animated: animated) }
+        if navigationItem.rightBarButtonItem !== right { navigationItem.setRightBarButton(right, animated: animated) }
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -663,15 +666,23 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         navigation.view.backgroundColor = UIColor(rgb: wanted.color)
         card.view.backgroundColor = UIColor(rgb: wanted.color)
         card.navigationItem.title = wanted.title
-        let dismiss = wanted.cancel ?? wanted.close
-        card.dismissButton = cardButton(dismiss, kind: wanted.cancel == nil ? "close" : "cancel", symbol: "xmark")
-        card.submitButton = wanted.submit.map { submit in
-            let button = cardButton(submit, kind: "submit", symbol: "checkmark")
-            button.style = .prominent
-            if submit.danger { button.tintColor = .systemRed }
-            return button
+        let kind = wanted.cancel == nil ? "close" : "cancel"
+        // A new button fades in its own glass, so the same buttons change in place.
+        if card.dismissKind != kind || (card.submitButton == nil) != (wanted.submit == nil) {
+            card.dismissKind = kind
+            card.dismissButton = cardButton(kind: kind, symbol: "xmark")
+            card.submitButton = wanted.submit.map { _ in
+                let button = cardButton(kind: "submit", symbol: "checkmark")
+                button.style = .prominent
+                return button
+            }
+            card.placeButtons(animated: animated)
         }
-        card.placeButtons(animated: animated)
+        card.dismissButton.map { Self.show(wanted.cancel ?? wanted.close, on: $0) }
+        if let submit = wanted.submit, let button = card.submitButton {
+            Self.show(submit, on: button)
+            button.tintColor = submit.danger ? .systemRed : nil
+        }
         guard laptopFold != nil || navigation.preferredContentSize.height != cardHeight else { return }
         if animated {
             navigation.sheetPresentationController?.animateChanges { place(navigation) }
@@ -680,12 +691,15 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         }
     }
 
-    private func cardButton(_ button: TabNavigationSnapshot.Card.Button, kind: String, symbol: String) -> UIBarButtonItem {
-        let item = UIBarButtonItem(title: button.label, image: UIImage(systemName: symbol),
-                                   primaryAction: UIAction { [weak self] _ in self?.callCard("perform", ["kind": kind]) })
+    private func cardButton(kind: String, symbol: String) -> UIBarButtonItem {
+        UIBarButtonItem(image: UIImage(systemName: symbol),
+                        primaryAction: UIAction { [weak self] _ in self?.callCard("perform", ["kind": kind]) })
+    }
+
+    private static func show(_ button: TabNavigationSnapshot.Card.Button, on item: UIBarButtonItem) {
+        item.title = button.label
         item.accessibilityLabel = button.label
         item.isEnabled = !button.disabled
-        return item
     }
 
     @available(iOS 27.0, *)
