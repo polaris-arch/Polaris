@@ -1086,6 +1086,11 @@
 :root:is([data-fold-posture='tabletop'],[data-fold-posture='book']) .floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-act-locate:not(:hover,:active) {
   background-color: transparent;
 }
+@media (hover: none) {
+  :root:is([data-fold-posture='tabletop'],[data-fold-posture='book']) .floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-act-locate:not(:active) {
+    background-color: transparent;
+  }
+}
 
 .mn-page-actions > .m-view-switch {
   display: grid;

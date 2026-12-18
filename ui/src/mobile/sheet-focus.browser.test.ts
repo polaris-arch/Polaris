@@ -1,6 +1,6 @@
 import path from 'node:path';
 import zhCN from '@/i18n/locales/zh-CN.json';
-import { chromium, type Browser, type Locator } from '@playwright/test';
+import { chromium, webkit, type Browser, type Locator } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const root = path.resolve(import.meta.dirname, '../..');
@@ -23,6 +23,7 @@ import { toast } from '/src/lib/error-handler';
 import { IPC_CHANNELS as C } from '/src/domain/ipc-channels';
 import { dismissTop, useDismissableLayer } from '/src/mobile/back-stack';
 import { installSheetTriggerCapture } from '/src/mobile/sheet-trigger';
+import { installPointerFocus } from '/src/mobile/pointer-focus';
 import { SettingsHeader } from '/src/mobile/settings/SettingsChrome';
 import { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
@@ -39,7 +40,9 @@ const RulesScreen=location.search.includes('rule-actions') && (await import('/sr
 const rowNodes=location.search.includes('native-node-pickers') ? [
  {id:'fixture-vless',name:'Native VLESS fixture',protocol:'vless',address:'192.0.2.7',port:443},
  {id:'fixture-trojan',name:'Native Trojan fixture',protocol:'trojan',address:'192.0.2.8',port:443},
-] : location.search.includes("node-row-close") ? [{id:"node-a", name:"Verified node", protocol:"vless", address:"198.51.100.7", port:443}] : [];
+] : location.search.includes("node-row-close") ? [{id:"node-a", name:"Verified node", protocol:"vless", address:"198.51.100.7", port:443}]
+ : location.search.includes('node-sub') ? [{id:'sub-node',name:'Subscribed node',protocol:'vless',address:'198.51.100.9',port:443,subscriptionId:'sub-a'}] : [];
+const subscriptions=location.search.includes('node-sub') ? [{id:'sub-a',name:'Fixture sub',url:'https://sub.example.test',enabled:true}] : [];
 const placementFixture=location.search.includes('rule-placement-target');
 const placementRule={id:'fixture-placement-rule',type:'domain',values:['placement.example.test'],action:'direct',enabled:true,remarks:'Placement fixture'};
 if(placementFixture){
@@ -47,7 +50,7 @@ if(placementFixture){
  window.__setPlacementTarget=on=>useAppStore.setState({rules:on?[placementRule]:[]});
  window.__placementWrites=[];
 }
-if (rowNodes.length) { const {useAppStore}=await import("/src/store/app-store"); useAppStore.setState({servers:rowNodes,config:{servers:rowNodes,subscriptions:[]}}); }
+if (rowNodes.length) { const {useAppStore}=await import("/src/store/app-store"); useAppStore.setState({servers:rowNodes,config:{servers:rowNodes,subscriptions}}); }
 const networkProfiles=location.search.includes('scene-rows') ? Array.from({length:12},(_,index)=>({
  id:'scene-'+index,name:'Test network '+(index+1),enabled:true,match:{ssids:['Fixture Wi-Fi '+(index+1)]},
 })) : [];
@@ -67,6 +70,7 @@ const DnsDefaults=location.search.includes('dns-picker-book') && (await import('
 if(DnsDefaults)await import('/src/mobile/settings/settings.css');
 const FormHost=(NodeScreen || RulesScreen) && (await import('/src/mobile/forms/MobileFormHost')).MobileFormHost;
 window.__sheetBack=dismissTop;
+installPointerFocus();
 if (location.search.includes('picker-trigger-pane')) installSheetTriggerCapture();
 window.__sheetToast=()=>toast.info('Visible above details', {dismiss:{label:'Dismiss message'}});
 const options=Array.from({length:40},(_,index)=>({id:String(index),label:'Option '+index}));
@@ -221,7 +225,7 @@ if(location.search.includes('native-tabs')){
  window.__TAURI_INTERNALS__={transformCallback(){return ++callback;},invoke(command,args){
   if(command==='plugin:event|listen')return Promise.resolve(++callback);
   if(placementFixture&&/^(rules_(add|update|delete|remove)|config_(save|apply|replace))/.test(command))window.__placementWrites.push(command);
-  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:rowNodes,subscriptions:[],rules:[],networkProfiles,proxyMode:'smart',appRoutingEnabled:false}});
+  if(command===C.CONFIG_GET)return Promise.resolve({success:true,data:{servers:rowNodes,subscriptions,rules:[],networkProfiles,proxyMode:'smart',appRoutingEnabled:false}});
   if(command===C.CONFIG_SAVE&&PendingBar)return new Promise(resolve=>{
    window.__finishPendingSave=()=>resolve({success:true,data:{status:'saved',config:args.config,version:'fixture-saved',savedOffline:true}});
   });
@@ -878,6 +882,43 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await expect.poll(() => trigger.evaluate(button => button === document.activeElement)).toBe(true);
     } finally { await page.close(); }
   });
+  it.each([
+    ['Chromium', chromium, process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, false],
+    ['WebKit', webkit, process.env.PLAYWRIGHT_WEBKIT_EXECUTABLE_PATH, true],
+  ] as const)('leaves no ring or hover face after taps on node subscription actions, but keeps the keyboard ring in %s', async (_name, engine, executablePath, iosTap) => {
+    const engineBrowser = await engine.launch({ headless: true, executablePath });
+    try {
+      const page = await engineBrowser.newPage({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true });
+      await page.goto(origin + '/__sheet-focus?native-tabs&node-actions&node-sub');
+      // Android focuses a tapped button; the iOS WebView does not.
+      if (iosTap) await page.evaluate(() => document.addEventListener('mousedown', event => event.preventDefault(), true));
+      await page.locator('.mn-seg', { hasText: 'Fixture sub' }).tap();
+      const [refresh, more] = [0, 1].map(index => page.locator('.mn-sub-actions > button').nth(index));
+      const look = (button: Locator) => button.evaluate(element => ({
+        edge: getComputedStyle(element, '::before').borderTopColor, outline: getComputedStyle(element).outlineStyle,
+        focused: element === document.activeElement, ring: element.matches(':focus-visible'),
+      }));
+      const resting = await look(more);
+      await refresh.tap();
+      // Chromium moves :hover onto a tapped target about 150 ms later.
+      await page.waitForTimeout(350);
+      expect(await look(refresh)).toMatchObject({ edge: resting.edge, ring: false });
+      await more.tap();
+      const sheet = page.getByRole('dialog');
+      await expect.poll(() => sheet.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+      expect(await page.evaluate(() => document.activeElement!.matches(':focus-visible'))).toBe(false);
+      await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+      await sheet.waitFor({ state: 'detached' });
+      expect(await look(more)).toMatchObject({ edge: resting.edge, outline: 'none', ring: false });
+      expect(await page.evaluate(() => document.querySelector(':focus-visible'))).toBeNull();
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.evaluate(() => document.activeElement!.matches('[role="dialog"] :focus-visible'))).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => look(more)).toMatchObject({ outline: 'solid', focused: true, ring: true });
+    } finally { await engineBrowser.close(); }
+  });
+
   it('keeps localized node controls and modal Close in Web while UIKit owns tabs', async () => {
     const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 740, height: 900 } });
     page.setDefaultTimeout(5_000);

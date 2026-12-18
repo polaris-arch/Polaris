@@ -50,6 +50,7 @@ import { reportRendererReady } from '@/lib/renderer-ready';
 import { MobileApp } from './MobileApp';
 import { installAndroidFoldLayout, installIosLayout, refreshNativeViewportCss, revealFocusedFormField } from './ios-layout';
 import { DebugReportButton } from './DebugReportButton';
+import { installPointerFocus } from './pointer-focus';
 import { installSheetTriggerCapture } from './sheet-trigger';
 import { installTurnCover } from './turn-cover';
 import '../styles/tokens.resolved.css';
@@ -64,6 +65,7 @@ installErrorForwarding();
 disableNativeContextMenu();
 const disposeSheetTriggers = installSheetTriggerCapture();
 import.meta.hot?.dispose(disposeSheetTriggers);
+import.meta.hot?.dispose(installPointerFocus());
 
 if (isTauri() && platform() === 'android') {
   document.documentElement.dataset.mobileOs = 'android';

@@ -370,13 +370,21 @@
   border-color: var(--card-surface-line);
   box-shadow: none;
 }
-:root .mn .mn-sub-actions > button.mn-act:not(.more, .primary, .danger, :disabled):is(:hover,:active)::before {
-  background-color: hsl(var(--surface-2));
+/* Touch keeps :hover on the last tapped button; only a real hover pointer gets the hover face. */
+.mn-sub-actions { --mn-sub-press: hsl(var(--surface-2)); }
+@supports (color: color-mix(in srgb, white, black)) {
+  .mn-sub-actions {
+    --mn-sub-press: color-mix(in srgb, hsl(var(--surface-2)) 54%, var(--material-card));
+  }
+}
+:root .mn .mn-sub-actions > button.mn-act:not(.more, .primary, .danger, :disabled):active::before {
+  background-color: var(--mn-sub-press);
   border-color: hsl(var(--control-edge));
 }
-@supports (color: color-mix(in srgb, white, black)) {
-  :root .mn .mn-sub-actions > button.mn-act:not(.more, .primary, .danger, :disabled):is(:hover,:active)::before {
-    background-color: color-mix(in srgb, hsl(var(--surface-2)) 54%, var(--material-card));
+@media (hover: hover) {
+  :root .mn .mn-sub-actions > button.mn-act:not(.more, .primary, .danger, :disabled):hover::before {
+    background-color: var(--mn-sub-press);
+    border-color: hsl(var(--control-edge));
   }
 }
 
