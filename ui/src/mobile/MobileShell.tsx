@@ -245,6 +245,14 @@ export function MobileShell({
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     pageRef.current?.animate?.([{ opacity: 0 }, {}], { duration: 180, easing: 'ease-out' });
   }, [active]);
+  // Android paints the first unlocked frame without glass (MobileMain); turn it on for the next frame.
+  useLayoutEffect(() => {
+    if (locked) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => document.documentElement.removeAttribute('data-android-first-frame'));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [locked]);
   useLayoutEffect(() => {
     if (uiTheme === undefined) return; // Keep the native theme seed until config is known.
     const root = document.documentElement;
@@ -800,7 +808,7 @@ export function MobileShell({
     observer.observe(nav);
     observer.observe(tabs);
     const layout = new MutationObserver(schedule);
-    layout.observe(root, { attributes: true, attributeFilter: ['data-mobile-navigation-rail', 'data-fold-posture', 'data-android-multi-window', 'data-ios-native-bar', 'data-theme', 'style'] });
+    layout.observe(root, { attributes: true, attributeFilter: ['data-mobile-navigation-rail', 'data-fold-posture', 'data-android-multi-window', 'data-ios-native-bar', 'data-theme', 'style', 'data-android-first-frame'] });
     layout.observe(actionDock, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-expanded', 'aria-expanded'] });
     if (nodeSearchScreen && page) layout.observe(page, { childList: true, subtree: true });
     if (rulesView) layout.observe(rulesView, { attributes: true, attributeFilter: ['data-rules-view', 'data-dns-view'] });

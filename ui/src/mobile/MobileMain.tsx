@@ -67,6 +67,8 @@ import.meta.hot?.dispose(disposeSheetTriggers);
 
 if (isTauri() && platform() === 'android') {
   document.documentElement.dataset.mobileOs = 'android';
+  // Cold start: Home's first frame skips glass, whose shader compile delays it; MobileShell turns glass on after.
+  document.documentElement.toggleAttribute('data-android-first-frame', true);
   const disposeLayout = installAndroidFoldLayout();
   import.meta.hot?.dispose(disposeLayout);
   const disposeTurnCover = installTurnCover();

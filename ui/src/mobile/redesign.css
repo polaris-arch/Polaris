@@ -1388,6 +1388,10 @@
 @media (prefers-reduced-transparency:reduce) {
   .m-scroll::before, .m-scroll::after { backdrop-filter:none; }
 }
+/* Android cold start: Home's first frame skips the chrome glass, whose shader compile delays it (MobileShell drops the mark). */
+:root[data-mobile-os='android'][data-android-first-frame] :is(.m-nav, .m-nav-tabs),
+:root[data-mobile-os='android'][data-android-first-frame] .m-scroll::before,
+:root[data-mobile-os='android'][data-android-first-frame] .m-scroll::after { -webkit-backdrop-filter:none!important; backdrop-filter:none!important; }
 .m-scroll::after {
   --edge:max(28px, calc(var(--m-scroll-safe-b, 0px) + var(--sp-3))); bottom:0; margin-top:calc(-1 * var(--edge));
   background:linear-gradient(to top, hsl(var(--bg) / .35), transparent);
