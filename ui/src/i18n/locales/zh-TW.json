@@ -1769,7 +1769,7 @@
     "removableMatches": "精確比對",
     "removeLastValue": "只剩最後一個值，請編輯規則。",
     "removeMultipleMatches": "符合多個條件，請編輯規則。",
-    "removeFromRuleDone": "規則變更已儲存，尚未驗證是否生效。",
+    "removeFromRuleDone": "規則變更已儲存",
     "removeFromRuleFail": "無法移除規則值。",
     "removeRuleConflict": "規則已變更，請重新選擇。",
     "removeRuleEmpty": "沒有包含此精確值的規則條件。",

@@ -1791,7 +1791,7 @@
     "removableMatches": "تطبیق‌های دقیق",
     "removeLastValue": "آخرین مقدار است. قاعده را ویرایش کنید.",
     "removeMultipleMatches": "با چند شرط منطبق است. قاعده را ویرایش کنید.",
-    "removeFromRuleDone": "تغییر قانون ذخیره شد. اعمال آن در زمان اجرا تأیید نشده است.",
+    "removeFromRuleDone": "تغییر قانون ذخیره شد",
     "removeFromRuleFail": "حذف مقدار قانون ممکن نشد.",
     "removeRuleConflict": "قانون تغییر کرده است. شرط را دوباره انتخاب کنید.",
     "removeRuleEmpty": "هیچ شرطی در قوانین شامل این مقدار دقیق نیست.",

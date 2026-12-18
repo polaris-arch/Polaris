@@ -1769,7 +1769,7 @@
     "removableMatches": "精确匹配",
     "removeLastValue": "仅剩最后一个值，请编辑规则。",
     "removeMultipleMatches": "匹配多个条件，请编辑规则。",
-    "removeFromRuleDone": "规则改动已保存，是否生效尚未验证。",
+    "removeFromRuleDone": "规则改动已保存",
     "removeFromRuleFail": "未能移除规则值。",
     "removeRuleConflict": "规则已变更，请重新选择。",
     "removeRuleEmpty": "没有包含此精确值的规则条件。",

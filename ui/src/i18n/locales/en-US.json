@@ -1769,7 +1769,7 @@
     "removableMatches": "Exact Matches",
     "removeLastValue": "Last value. Edit the rule to change it.",
     "removeMultipleMatches": "Matches multiple conditions. Edit the rule.",
-    "removeFromRuleDone": "Rule change saved. Runtime effect has not been verified.",
+    "removeFromRuleDone": "Rule change saved",
     "removeFromRuleFail": "Could not remove the rule value.",
     "removeRuleConflict": "The rule changed. Select the condition again.",
     "removeRuleEmpty": "No rule condition contains this exact value.",
