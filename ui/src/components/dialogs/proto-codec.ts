@@ -1146,7 +1146,7 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
     toConfig(draft, base) {
       const previous = base.masqueClientSettings;
       const address = listableFromText(draft.masqueAddress, masqueAddresses(previous?.address));
-      if (cidrLines(draft.masqueAddress)?.some((value) => !value.includes('/') || !isValidIpCidr(value))) {
+      if (cidrLines(draft.masqueAddress)?.some((value) => !/\/(?:0|[1-9]\d*)$/.test(value) || !isValidIpCidr(value))) {
         throw new ProtoCodecError('masqueAddressInvalid', undefined, 'masqueAddress');
       }
       return {

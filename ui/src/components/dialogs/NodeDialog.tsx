@@ -142,7 +142,8 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
   const [proto, setProto] = useState<NodeProto>(initProto);
   const [name, setName] = useState(base?.name ?? '');
   const [address, setAddress] = useState(base?.address ?? '');
-  const [portStr, setPortStr] = useState(initProto === 'ikev2-client' && !base?.port ? '' : base?.port?.toString() ?? '443');
+  const [portInput, setPortInput] = useState(initProto === 'ikev2-client' && base?.port === 0 ? undefined : base?.port?.toString());
+  const portStr = portInput ?? (proto === 'ikev2-client' ? '' : '443');
   const [detour, setDetour] = useState(detourDraftValue(base));
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const config = useEffectiveConfig((value) => value);
@@ -192,7 +193,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
     keyRevision.current += 1;
     setTcKeyBusy(false);
     setProto(next);
-    if (proto === 'ikev2-client' && portStr === '') setPortStr('443');
+    if ((proto === 'ikev2-client' || next === 'ikev2-client') && portInput?.trim() === '') setPortInput(undefined);
     setMeshPolicy(undefined);
     // 换协议：公共字段（名/址/端口/detour）保留在各自 state；协议特定字段重置为新协议默认。
     setDraft(draftFromSpecs(allFields(next)));
@@ -648,7 +649,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
                 // R2：port 复用 parseNumberField 的空→undefined 语义（此处存原始串以允许退格删空，提交时校验）。
                 const raw = e.target.value;
                 if (raw === '' || parseNumberField(raw) !== undefined) {
-                  setPortStr(raw);
+                  setPortInput(raw);
                   setDirty(true);
                   setErrAddr(false);
                 }

@@ -807,6 +807,8 @@ if (mode === 'desktop-vpn' || mode === 'mobile-vpn') {
     }];
     publish();
     test.editVpn('imported-masque');
+  } else if (new URLSearchParams(location.search).has('port-switch')) {
+    forms.getState().open({ kind: 'node', initialProto: 'masque-client' });
   }
 }
 if (mode === 'desktop-warp' || mode === 'mobile-warp' || mode === 'mobile-ts') {
@@ -2075,6 +2077,30 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       masqueClientSettings: { version: 3, address: ['192.0.2.24/24', '2001:db8::8/64'],
         http2_connect_mode: 'plain', capsule_include_context_id: false, udp_timeout: '2m' },
     });
+    await page.close();
+  }));
+
+  it.for(['desktop-vpn', 'mobile-vpn'])('switches tunnel protocols without making a default port explicit: %s', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const mobile = mode === 'mobile-vpn';
+    const page = await browser.newPage({ locale: 'en-US', viewport: mobile ? { width: 390, height: 844 } : { width: 1120, height: 820 } });
+    await openFixture(page, origin + '/__transactions?mode=' + mode + '&port-switch');
+    const port = page.getByRole('textbox', { name: 'Port', exact: true });
+    const picker = page.locator(mobile ? '#mnf-proto' : '#nd-proto');
+    const changeProtocol = async (name: string) => {
+      await picker.click();
+      const menu = mobile ? page.locator(`[id="${await picker.getAttribute('aria-controls')}"]`) : page;
+      await menu.getByRole('option', { name, exact: true, selected: false }).click();
+    };
+    expect(await port.inputValue()).toBe('443');
+    await changeProtocol('IKEv2');
+    expect(await port.inputValue()).toBe('');
+    expect(await port.getAttribute('placeholder')).toBe('500');
+    await changeProtocol('MASQUE');
+    expect(await port.inputValue()).toBe('443');
+    await port.fill('');
+    await port.fill('443');
+    await changeProtocol('IKEv2');
+    expect(await port.inputValue()).toBe('443');
     await page.close();
   }));
 

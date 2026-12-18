@@ -3038,7 +3038,12 @@ describe('MASQUE 表单编解码', () => {
     expect(edited.masqueClientSettings).toMatchObject({ version: 3, address: ['192.0.2.23/24', '2001:db8::8/64'], protocol: 'custom-connect',
       http2_connect_mode: 'plain', capsule_include_context_id: false, disable_version_fallback: true, udp_timeout: '3m' });
     expect(save({ masqueOmitContextId: false }, imported).masqueClientSettings?.capsule_include_context_id).toBeUndefined();
-    expect(() => save({ masqueAddress: '192.0.2.23' }, imported)).toThrow('masqueAddressInvalid');
+    expect(save({ masqueAddress: '192.0.2.23/0\n2001:0db8::8/64' }, imported).masqueClientSettings?.address)
+      .toEqual(['192.0.2.23/0', '2001:0db8::8/64']);
+    for (const invalid of ['192.0.2.23', '192.0.2.23/024', '2001:db8::8/064', '192.0.2.23/00',
+      '192.000.2.23/24', '::ffff:192.000.2.23/96', 'fe80::1%en0/64']) {
+      expect(() => save({ masqueAddress: invalid }, imported), invalid).toThrow('masqueAddressInvalid');
+    }
   });
 
   it('地址 / 凭据 / TLS 落顶层，设置块里没有 server/username/tls（生成侧从顶层取）', () => {

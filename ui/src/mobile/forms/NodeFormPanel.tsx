@@ -130,7 +130,8 @@ export function NodeFormPanel({
   const [proto, setProto] = useState<NodeProto>(initProto);
   const [name, setName] = useState(base?.name ?? '');
   const [address, setAddress] = useState(base?.address ?? '');
-  const [portStr, setPortStr] = useState(initProto === 'ikev2-client' && !base?.port ? '' : base?.port?.toString() ?? '443');
+  const [portInput, setPortInput] = useState(initProto === 'ikev2-client' && base?.port === 0 ? undefined : base?.port?.toString());
+  const portStr = portInput ?? (proto === 'ikev2-client' ? '' : '443');
   const [detour, setDetour] = useState(detourDraftValue(base));
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const [draft, setDraft] = useState<FormValues>(() =>
@@ -184,7 +185,7 @@ export function NodeFormPanel({
     keyRevision.current += 1;
     setTcKeyBusy(false);
     setProto(next);
-    if (proto === 'ikev2-client' && portStr === '') setPortStr('443');
+    if ((proto === 'ikev2-client' || next === 'ikev2-client') && portInput?.trim() === '') setPortInput(undefined);
     /* 换协议：公共字段（名/址/端口/detour）留在各自 state；协议特定字段重置为新协议默认
        （逐字同桌面 `NodeDialog.changeProto`）。 */
     const nextDraft = draftFromSpecs(allFields(next));
@@ -582,7 +583,7 @@ export function NodeFormPanel({
               placeholder={defaultPortPlaceholder(proto, draft.ikeTransport)}
               aria-label={t('node.port')}
               onChange={(e) => {
-                setPortStr(e.target.value);
+                setPortInput(e.target.value);
                 setDirty(true);
                 setErrAddr(false);
               }}
