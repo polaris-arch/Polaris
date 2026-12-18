@@ -71,7 +71,7 @@ describe('i18n 文案只有 locale 一个真值源', () => {
       // 它们是数据源的名字，不是可译的词 —— 译出来只会得到五个一样的串。
       'Geosite Lite', 'GeoIP Lite',
       'Mixed', 'gVisor', 'System', 'Auto', 'macOS', 'Windows', 'Linux', 'MB',
-      'polaris-backup.json', '.conf · .yaml · .json · .txt', 'com.polaris.helper',
+      'polaris-backup.json', '.conf · .yaml · .json · .txt',
       'https://223.5.5.5/dns-query', 'https://1.12.12.12/dns-query',
       '简体中文', '繁體中文',
     ]);

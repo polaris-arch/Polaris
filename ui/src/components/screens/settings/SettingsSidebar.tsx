@@ -115,7 +115,7 @@ function settingsGroups(
       items: [
         { key: 'update', label: t('settings.nav.update'), Icon: IconUpdate },
         { key: 'backup', label: t('settings.nav.backup'), Icon: IconBackup },
-        { key: 'helper', label: t('settings.nav.helper'), Icon: IconHelper },
+        { key: 'helper', label: t('helper.title'), Icon: IconHelper },
       ],
     },
     {

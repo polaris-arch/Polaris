@@ -964,7 +964,7 @@ describe('⑨ 能力缺席：该缺的块整块不画，不画成禁用（§4.2 
       'settings.general.groupGraphics',
       'settings.general.hardwareAcceleration',
       'settings.general.windowEffects',
-      'settings.nav.helper',
+      'helper.title',
     ]) {
       expect(surface, `渲染出了「${copy(key)}」（${key}）—— 该项在移动端应缺席`).not.toContain(copy(key));
     }

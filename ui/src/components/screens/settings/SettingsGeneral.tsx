@@ -313,9 +313,7 @@ export default function SettingsGeneral({ config, update }: SettingsGeneralProps
 
   return (
     <section className="screen neutral-action-material" data-sec="general">
-      {/* 页标题用 `settings.general.pageTitle`（「通用」）而非侧栏那条 `settings.nav.general`（「常规」）：
-          两处中文本就不同，i18n 收口不该顺手把它们统一掉——那是文案决定，不是搬运。
-          同理侧栏「助手」与本页标题「提权助手」也各自保留。要统一请单独提。 */}
+      {/* 页标题用 `settings.general.pageTitle`（「通用」），侧栏用 `settings.nav.general`（「常规」）。 */}
       <Phead title={t('settings.general.pageTitle')} sub={t('settings.general.pageSub')} />
 
       {/* 启动三开关均已接通后端，disabled 标记已删除（此前的「零消费者」块注释已过时）：

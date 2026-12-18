@@ -4084,7 +4084,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     it(`Helper failure hierarchy and original actions ${width}/${theme}`, async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
       const page = await browser.newPage({ locale: 'zh-CN', viewport: { width, height: 800 } });
       await openFixture(page, origin + '/__feedback?theme=' + theme);
-      const install = page.getByRole('button', { name: '安装提权助手（需授权）', exact: true });
+      const install = page.getByRole('button', { name: zhCN.helper.installAction, exact: true });
       await install.click();
       await page.waitForFunction('typeof window.__feedback.release === "function"');
       expect(await page.evaluate('window.__feedback.installs')).toBe(1);

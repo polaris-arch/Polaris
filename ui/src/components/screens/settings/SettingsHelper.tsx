@@ -389,7 +389,7 @@ export default function SettingsHelper() {
             </svg>
           </span>
           <div className="hc-tx">
-            <b id="hc-daemon-name" ref={cardHeading} role="heading" aria-level={2} tabIndex={-1}>com.polaris.helper</b>
+            <b id="hc-daemon-name" ref={cardHeading} role="heading" aria-level={2} tabIndex={-1}>{t('helper.title')}</b>
             <div id="hc-daemon-desc">{t('helper.daemonDesc')}</div>
           </div>
         </div>
