@@ -352,6 +352,26 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await form.waitFor({ state: 'detached' });
     } finally { await page.close(); }
   }, 15_000);
+  it('keeps the privacy lock visible while a UIKit card arrives or leaves', async () => {
+    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 626, height: 890 } });
+    try {
+      await page.goto(origin + '/__sheet-focus');
+      const form = page.getByRole('dialog', { name: 'Editing fixture' });
+      await form.waitFor();
+      await page.evaluate(() => {
+        const lock = document.createElement('div');
+        lock.setAttribute('role', 'dialog');
+        lock.dataset.overlay = 'privacy-lock';
+        document.body.append(lock);
+      });
+      const lock = page.locator('[data-overlay="privacy-lock"]');
+      const opacity = (target: Locator) => target.evaluate(el => getComputedStyle(el).opacity);
+      for (const card of ['pending', 'closing']) {
+        await page.evaluate(card => { document.documentElement.dataset.iosCard = card; }, card);
+        expect([await opacity(form), await opacity(lock)]).toEqual(['0', '1']);
+      }
+    } finally { await page.close(); }
+  }, 15_000);
   it.each(['light', 'dark'] as const)('keeps the Duo UIKit Nodes command chooser alive through native suspension (%s)', async (colorScheme) => {
     const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 626, height: 890 }, colorScheme, hasTouch: true });
     page.setDefaultTimeout(5_000);

@@ -1851,7 +1851,7 @@
 :root[data-ios-card] [data-full-window-scrim]::after,
 :root[data-ios-card] :is(.m-sheet-title, .m-sheet-close, .m-form-foot, .mn-sheet-grip, .mr-sheet-grip, .mc-sheet-grip, .m-form-grip),
 :root[data-ios-card] .m-sheet-heading:has(> .m-sheet-title:first-child) { display:none !important; }
-:root:is([data-ios-card='pending'], [data-ios-card='closing']) :is([role='dialog'], dialog):not([inert]) { opacity:0 !important; }
+:root:is([data-ios-card='pending'], [data-ios-card='closing']) :is([role='dialog'], dialog):not([inert], [data-overlay='privacy-lock']) { opacity:0 !important; }
 :root[data-ios-card] :is(.m-select-panel, .mn-sheet, .mr-sheet, .mc-sheet, .h-sheet, .m-form-panel)
   > :is(:last-child, :has(+ .m-form-foot:last-child)):not(.m-form-foot) {
   padding-bottom:calc(var(--sp-4) + var(--ios-card-bottom, 0px)) !important;
