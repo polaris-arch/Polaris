@@ -29,6 +29,7 @@ import {
   RULE_CATEGORY_ORDER,
   DNS_EFFECT_RULE_TYPES,
   isRuleTypeDnsEffectSupported,
+  isRuleEffectEnabled,
   ruleDnsEffect,
   ruleRouteEffect,
   ruleSupportsDnsEffect,
@@ -38,6 +39,7 @@ import {
   shouldNoteProcessScope,
   ruleTypePlaceholderKey,
   ruleSubjectForValue,
+  toggleRuleEffect,
   validateRuleValue,
 } from './rules';
 import type { RuleCategory } from './rules';
@@ -103,6 +105,24 @@ describe('统一规则效果模型', () => {
     };
     expect(ruleRouteEffect(dnsOnly)).toBeNull();
     expect(ruleDnsEffect(dnsOnly)).toEqual({ resolver: 'proxy', answerMode: 'fakeIp' });
+  });
+
+  it('enabling one plane of a globally disabled rule keeps the other plane off', () => {
+    const rule: Rule = {
+      ...legacy,
+      enabled: false,
+      effects: {
+        route: { action: 'proxy', enabled: true },
+        dns: { resolver: 'proxy', answerMode: 'fakeIp', enabled: true },
+      },
+    };
+    expect(isRuleEffectEnabled(rule, ruleRouteEffect(rule))).toBe(false);
+    const next = toggleRuleEffect(rule, 'dns')!;
+    expect(isRuleEffectEnabled(next, ruleDnsEffect(next))).toBe(true);
+    expect(isRuleEffectEnabled(next, ruleRouteEffect(next))).toBe(false);
+    const off = toggleRuleEffect(next, 'dns')!;
+    expect(isRuleEffectEnabled(off, ruleDnsEffect(off))).toBe(false);
+    expect(isRuleEffectEnabled(off, ruleRouteEffect(off))).toBe(false);
   });
 
   it('DNS 支持类型清单与条件聚合判定同源', () => {

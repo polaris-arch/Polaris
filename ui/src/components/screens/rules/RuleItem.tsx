@@ -17,8 +17,7 @@ import { RuleResourceNotice } from '@/shared/RuleResourceNotice';
 import { useNavStore } from '@/store/nav-store';
 import { useTranslation } from 'react-i18next';
 import type { Rule, RuleCondition } from '@/contracts/types';
-import { ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
-import { RULE_TYPE_CATEGORY } from '@/domain/rules';
+import { isRuleEffectEnabled, ruleConditions, ruleDnsEffect, ruleRouteEffect, RULE_TYPE_CATEGORY } from '@/domain/rules';
 import { cn } from '@/lib/utils';
 import {
   PROFILE_MATCH_DOT_CLASS,
@@ -307,7 +306,7 @@ export function RuleItem({
   const route = ruleRouteEffect(rule);
   const dns = ruleDnsEffect(rule);
   const act = route ? actionPill(route.action, t) : null;
-  const dnsActive = dns != null && rule.enabled !== false && dns.enabled !== false;
+  const dnsActive = isRuleEffectEnabled(rule, dns);
   const routeInactiveHint = routeInactive ? t(dnsActive ? 'rules.routeInactiveHint' : 'rules.modeWarn') : undefined;
   const dnsActionText = (() => {
     const action = dns?.action;

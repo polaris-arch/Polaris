@@ -125,6 +125,36 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('N1 real component tra
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
+  for (const mode of ['list', 'mobile']) {
+    it(`${mode}: an imported legacy rule stays off until explicitly enabled`, async () => {
+      const page = await browser.newPage({ viewport: { width: mode === 'mobile' ? 410 : 1024, height: 820 } });
+      try {
+        await page.goto(`${origin}/__n1?mode=${mode}`);
+        const toggle = page.getByRole('switch', { name: 'Enable / Disable', exact: true });
+        await toggle.waitFor();
+        await page.evaluate(() => {
+          const test = (window as any).__n1;
+          test.replaceRule({
+            ...test.rule, enabled: false, action: 'block', type: 'processName', values: ['Fixture'],
+            combineMode: 'or',
+            conditions: [
+              { type: 'processName', values: ['Fixture'] },
+              { type: 'processPath', values: ['/fixture/bin/example'] },
+              { type: 'domain', values: ['a.example'] },
+            ],
+          });
+        });
+        await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false');
+        await toggle.click();
+        await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true');
+        const [next, plane, previous] = await page.evaluate(() => (window as any).__n1.calls[0]);
+        expect(plane).toBe('route');
+        expect(previous.enabled).toBe(false);
+        expect(previous.effects).toBeUndefined();
+        expect(next).toMatchObject({ ...previous, enabled: true, effects: { route: { enabled: true, action: 'block' } } });
+      } finally { await page.close(); }
+    });
+  }
 
   for (const mode of ['list','dialog','mobile']) for (const plane of ['route','dns']) for (const staged of [false,true]) {
     it(`${mode}/${plane}/${staged}: an intervening edit invalidates delete confirmation`, async () => {

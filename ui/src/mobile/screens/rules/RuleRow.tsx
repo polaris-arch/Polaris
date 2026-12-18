@@ -45,7 +45,7 @@ import {
   type ReactElement,
 } from 'react';
 import type { Rule } from '@/contracts/types';
-import { ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
+import { isRuleEffectEnabled, ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
 import { PROFILE_MATCH_KEYS, type RuleProfileBadge } from '@/domain/network-profile';
 import { RuleResourceNotice } from '@/shared/RuleResourceNotice';
 import { ReferenceLinkIcon } from '@/components/Icons';
@@ -348,7 +348,7 @@ export function RuleRow(props: RuleRowProps): ReactElement {
    * 聚合成一句「本行有 2 个问题」等于把用户又推回去猜是哪两个。
    */
   const notes: Array<{ id: string; text: string; warn?: boolean }> = [];
-  const dnsActive = dns != null && rule.enabled !== false && dns.enabled !== false;
+  const dnsActive = isRuleEffectEnabled(rule, dns);
   const routeInactiveHint = routeInactive ? t(dnsActive ? 'rules.routeInactiveHint' : 'rules.modeWarn') : undefined;
   if (routeInactiveHint && dnsActive) notes.push({ id: 'route-inactive', text: routeInactiveHint });
   if (stagedOnly) notes.push({ id: 'staged', text: t('home.stagedOnlyHint') });
@@ -551,9 +551,9 @@ export function RuleRow(props: RuleRowProps): ReactElement {
       {detailsOpen && (
         <ActionSheet title={title} actions={[]} onClose={() => setDetailsOpen(false)} closeLabel={t('common.close')}
           body={<div className="rc-reference-details mr-rule-detail-groups">
-            {(!rule.enabled || conds.length > 1 || routeInactiveHint) && (
+            {(!enabled || conds.length > 1 || routeInactiveHint) && (
               <p className="mr-note">{[
-                !rule.enabled ? t('rules.disabledBadge') : null,
+                !enabled ? t('rules.disabledBadge') : null,
                 conds.length > 1 ? t(rule.combineMode === 'and' ? 'rules.combineAnd' : 'rules.combineOr') : null,
                 routeInactiveHint,
               ].filter(Boolean).join(' · ')}</p>

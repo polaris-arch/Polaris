@@ -536,6 +536,24 @@ export function ruleDnsEffect(rule: Rule): RuleDnsEffect | null {
     : null;
 }
 
+/** Core checks both the rule and the selected plane, including after a cross-platform import. */
+export function isRuleEffectEnabled(rule: Rule, effect: RuleRouteEffect | RuleDnsEffect | null): boolean {
+  return rule.enabled !== false && effect !== null && effect.enabled !== false;
+}
+
+export function toggleRuleEffect(rule: Rule, plane: 'route' | 'dns'): Rule | null {
+  const effect = plane === 'dns' ? ruleDnsEffect(rule) : ruleRouteEffect(rule);
+  if (!effect) return null;
+  const enabled = !isRuleEffectEnabled(rule, effect);
+  const effects = { ...rule.effects, [plane]: { ...effect, enabled } };
+  // A legacy two-plane rule can be disabled globally. Keep its other plane off.
+  if (rule.enabled === false) {
+    if (plane === 'route' && effects.dns) effects.dns = { ...effects.dns, enabled: false };
+    if (plane === 'dns' && effects.route) effects.route = { ...effects.route, enabled: false };
+  }
+  return { ...rule, enabled: enabled || rule.enabled, effects };
+}
+
 /** DNS 效果要求全部条件处于同一可证明的 DNS 匹配阶段。 */
 export function ruleSupportsDnsEffect(
   rule: Pick<Rule, 'type' | 'values' | 'conditions'>,

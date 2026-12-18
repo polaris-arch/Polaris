@@ -38,7 +38,7 @@ import {
 import { reportForSavedConfig, ruleMeshRouteEvidence } from '@/domain/mesh-route-badges';
 import { createLatestReportLoader, type ReportLoadState } from '@/components/screens/settings/latest-report-loader';
 import { duplicateRulePayload } from '@/domain/rule-duplicate';
-import { ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
+import { isRuleEffectEnabled, ruleDnsEffect, ruleRouteEffect, toggleRuleEffect } from '@/domain/rules';
 import { BUILTIN_NETENV_DHCP_ID, ruleProfileBadge } from '@/domain/network-profile';
 import { netenvDnsDisplayName } from '@/components/dialogs/dns-action-options';
 import { useStagedConfigStore } from '@/store/staged-config-store';
@@ -316,15 +316,8 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
   // 暂存路径由 replay 即时反馈；直接写路径乐观更新磁盘镜像并只回滚自己的值。
   const handleToggle = useCallback(
     async (rule: Rule) => {
-      const currentEffect = plane === 'dns' ? ruleDnsEffect(rule) : ruleRouteEffect(rule);
-      if (!currentEffect) return;
-      const next: Rule = {
-        ...rule,
-        effects: {
-          ...rule.effects,
-          [plane]: { ...currentEffect, enabled: currentEffect.enabled === false },
-        },
-      };
+      const next = toggleRuleEffect(rule, plane);
+      if (!next) return;
       // Staged replay provides immediate feedback without mutating the disk mirror.
       const stageRule =
         plane === 'dns'
@@ -682,7 +675,8 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
           ) : (
             visibleRules.map((rule, i) => {
               const route = ruleRouteEffect(rule);
-              const dnsAction = ruleDnsEffect(rule)?.action;
+              const dns = ruleDnsEffect(rule);
+              const dnsAction = dns?.action;
               const targetServerId = route?.action === 'proxy' ? route.targetServerId : undefined;
               const dnsActionName = dnsAction?.type === 'server'
                 ? dnsServerNameById.get(dnsAction.serverId)
@@ -695,9 +689,7 @@ export function RulesScreen({ plane = 'route' }: { plane?: 'route' | 'dns' }) {
                 <RuleItem
                   key={rule.id}
                   rule={rule}
-                  enabled={
-                    (plane === 'dns' ? ruleDnsEffect(rule)?.enabled : ruleRouteEffect(rule)?.enabled) !== false
-                  }
+                  enabled={isRuleEffectEnabled(rule, plane === 'dns' ? dns : route)}
                   index={i}
                   targetNodeName={
                     route?.action === 'proxy' && route.targetAutoSelect

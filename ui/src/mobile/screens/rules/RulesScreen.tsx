@@ -62,7 +62,7 @@ import type {
 import { effectiveRegionRouting } from '@/domain/region-routing';
 import { availableResourceTagSet, dnsResourceRules, missingResourceRuleIds, resourceRefs } from '@/domain/rule-resource-refs';
 import { duplicateRulePayload } from '@/domain/rule-duplicate';
-import { ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
+import { isRuleEffectEnabled, ruleDnsEffect, ruleRouteEffect, toggleRuleEffect } from '@/domain/rules';
 import {
   BUILTIN_NETENV_DHCP_ID,
   criteriaSummary,
@@ -546,16 +546,9 @@ export function MobileRulesScreen(): ReactElement {
   const handleToggle = useCallback(
     async (plane: 'route' | 'dns', rule: Rule) => {
       const collectionKey = plane === 'dns' ? 'dnsRules' : 'trafficRules';
-      const currentEffect = plane === 'dns' ? ruleDnsEffect(rule) : ruleRouteEffect(rule);
-      if (!currentEffect) return;
+      const next = toggleRuleEffect(rule, plane);
+      if (!next) return;
       clearWriteError(`rule:${rule.id}`);
-      const next: Rule = {
-        ...rule,
-        effects: {
-          ...rule.effects,
-          [plane]: { ...currentEffect, enabled: currentEffect.enabled === false },
-        },
-      };
       const stageRule =
         plane === 'dns'
           ? editRoute('dnsRules', stagingEnabled) === 'staged'
@@ -1643,7 +1636,7 @@ export function MobileRulesScreen(): ReactElement {
                 : undefined;
         return {
           rule,
-          enabled: (plane === 'dns' ? dnsEffect?.enabled : route?.enabled) !== false,
+          enabled: isRuleEffectEnabled(rule, plane === 'dns' ? dnsEffect : route),
           targetNodeName: route?.action === 'proxy' && route.targetAutoSelect
             ? autoSelectTargetLabel(config, route.targetAutoSelect, tr)
             : targetServerId ? serverNameById.get(targetServerId) : undefined,

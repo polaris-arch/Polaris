@@ -666,6 +666,59 @@ fn independent_foreign_rule_dependencies_do_not_disable_or_clear_local_rules() {
 }
 
 #[test]
+fn foreign_process_rule_stays_disabled_after_import_readback_and_reopen() {
+    let dir = TestDir::new("polaris-backup-foreign-process-readback");
+    let manager = ConfigManager::new(dir.clone());
+    let current = seeded_config(&manager, "target");
+    let traffic = json!([
+        {"id":"domain-rule", "type":"domain", "values":["kept.example.invalid"],
+            "action":"block", "enabled":true},
+        {"id":"foreign-process", "type":"processName", "values":["Fixture"],
+            "action":"block", "enabled":true, "combineMode":"or", "conditions":[
+                {"type":"processName", "values":["Fixture"]},
+                {"type":"processPath", "values":["/fixture/bin/example"]},
+                {"type":"domain", "values":["foreign.example.invalid"]}
+            ]}
+    ]);
+    let order = json!(["domain-rule", "foreign-process"]);
+    let parsed = parse_backup_value(json!({
+        "version":"1.2", "platform":"darwin", "config":{
+            "trafficRules":traffic, "policyRules":traffic, "customRules":traffic,
+            "routeRuleOrder":order
+        }
+    }))
+    .unwrap();
+    let saved = crate::commands::config::backup_import_save_core(
+        &manager,
+        &parsed.config,
+        &[BackupCategory::CustomRules],
+        parsed.platform.as_deref(),
+        "android",
+        None,
+    )
+    .unwrap();
+    assert!(saved.restored_traffic_rules);
+    assert_eq!(saved.cross_platform_disabled_rules, 1);
+
+    let current_config = manager.current().unwrap();
+    // The same revision-scoped read used to publish the config-change event.
+    let (published, _) = manager
+        .load_full_if_saved_revision(saved.revision)
+        .unwrap()
+        .unwrap();
+    let reopened = ConfigManager::new(dir.clone()).load_full().unwrap();
+    for snapshot in [&saved.config, &current_config, &published, &reopened] {
+        assert_eq!(snapshot["routeRuleOrder"], order);
+        assert_eq!(snapshot["dnsRules"], current["dnsRules"]);
+        for key in ["trafficRules", "policyRules", "customRules"] {
+            let mut expected = traffic.clone();
+            expected[1]["enabled"] = json!(false);
+            assert_eq!(snapshot[key], expected);
+        }
+    }
+}
+
+#[test]
 fn original_domain_rule_shape_survives_restore_save_and_reopen() {
     let dir = TestDir::new("polaris-backup-original-domain-rule");
     let manager = ConfigManager::new(dir.clone());
