@@ -1130,6 +1130,15 @@ fn endpoint_node_for(protocol: Protocol, on_demand: Option<bool>) -> ServerConfi
             },
         ));
     }
+    if protocol == Protocol::Ikev2Client {
+        server.port = 500;
+        server.ikev2_client_settings = Some(Box::new(
+            crate::user_config::protocol_settings::Ikev2ClientSettings {
+                pre_shared_key: Some("fixture-psk".into()),
+                ..Default::default()
+            },
+        ));
+    }
     server
 }
 
@@ -1176,7 +1185,11 @@ fn vpn_forward_node() -> ServerConfig {
 #[test]
 fn vpn_client_endpoints_resolve_local_detour_ids_to_outbound_tags() {
     let forward = vpn_forward_node();
-    for protocol in [Protocol::Openconnect, Protocol::OpenvpnClient] {
+    for protocol in [
+        Protocol::Openconnect,
+        Protocol::OpenvpnClient,
+        Protocol::Ikev2Client,
+    ] {
         let mut vpn = vpn_client_node(protocol);
         vpn.detour = Some(forward.id.clone());
         let config = UserConfig {
@@ -1209,7 +1222,11 @@ fn vpn_client_endpoints_resolve_local_detour_ids_to_outbound_tags() {
 
 #[test]
 fn vpn_client_endpoints_reject_missing_self_cyclic_and_endpoint_detours() {
-    for protocol in [Protocol::Openconnect, Protocol::OpenvpnClient] {
+    for protocol in [
+        Protocol::Openconnect,
+        Protocol::OpenvpnClient,
+        Protocol::Ikev2Client,
+    ] {
         for case in ["missing", "self", "cycle", "endpoint"] {
             let mut vpn = vpn_client_node(protocol);
             let mut other = Vec::new();

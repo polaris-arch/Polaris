@@ -1947,7 +1947,7 @@ fn bundled_core_accepts_dns_owned_connection_resolution_with_fakeip() {
 
 /// 每种 endpoint 协议的最小夹具（凭据只需过 decode，不需过 initialize）。
 /// 协议集由下面的门对着 `lands_in_endpoints` 派生校验 —— 本表手写、不会自己长。
-const ON_DEMAND_FIXTURES: [(&str, &str); 5] = [
+const ON_DEMAND_FIXTURES: [(&str, &str); 6] = [
     (
         "wireguard",
         r#""wireguardSettings":{"privateKey":"iOwLPBGGWkKDN4hRUPQwq8W4C4rSDPrRLcrHVvHkNlQ=",
@@ -1968,6 +1968,10 @@ const ON_DEMAND_FIXTURES: [(&str, &str); 5] = [
     ),
     // 地址/凭据/TLS 都在顶层，设置结构可缺省。
     ("masque-client", r#""username":"u","password":"p""#),
+    (
+        "ikev2-client",
+        r#""ikev2ClientSettings":{"pre_shared_key":"test-key"}"#,
+    ),
 ];
 
 #[test]
