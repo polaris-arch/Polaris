@@ -39,7 +39,7 @@ let disk={selectedServerId:selected,proxyMode:'smart',servers,subscriptions:[]};
 if(intent!=='manual') disk.selectionIntent=intent==='null'?null:intent==='false'?false:intent==='empty'?'':intent==='unknown'?{mode:'future',scope:'unknown'}:{mode:'auto',scope:'subscription',subscriptionId:'sub-a'};
 let commandGate,readGate,proxyActionGate;
 let proxyRunning=false;
-let mainGeneration, actualServerId;
+let mainGeneration=iosObservation?7:undefined, actualServerId;
 let errorCode=iosRecovery?'IOS_PREVIOUS_OPERATION_UNCONFIRMED':undefined;
 let iosSystemVpn,nativeError,iosMeasurement;
 const fixture=window.__manual={trace:[],messages:[],proxyActions:[],legacyStarts:[],armed:false,switchStatus:'notRunning',failCommand:false,failRead:false,holdCommand:false,holdRead:false,
@@ -430,7 +430,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
       // The relay can send its unscoped empty baseline before it can read the provider.
       await page.evaluate(() => {
         const f = (window as any).__manual;
-        f.detail({ generation: 1, reset: true, sequence: 1, connections: [], at: 100 });
+        f.detail?.({ generation: 1, reset: true, sequence: 1, connections: [], at: 100 });
         return f.setIosStatus('ready');
       });
       await status.and(page.locator('.s-running')).waitFor();
@@ -442,16 +442,21 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile explicit manua
 
       await page.evaluate(() => (window as any).__manual.setIosStatus('ready', undefined, 'node-b'));
       await title.filter({ hasText: 'Fixture b' }).waitFor();
+      await page.waitForFunction(() => !!(window as any).__manual.detail);
       await page.evaluate(() => {
         const f = (window as any).__manual;
         f.ipInfo({ revision: 1, iosMeasurementEpoch: 'fixture-stop', proxy: null, direct: null, loading: true, updatedAt: 0 });
+        f.detail({ generation: 2, reset: false, sequence: 1, snapshotTooLarge: true, iosMeasurementEpoch: 'fixture-stop', connections: [], at: 150 });
       });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      for (const id of ['traffic-composition', 'rule-hits', 'host-traffic-top']) {
+        expect(await page.locator(`[data-home-card="${id}"] .h-empty`).textContent()).toBe('连接数据过大，暂时无法显示完整列表。');
+      }
       expect(await exit.textContent()).toBe(initial.exit);
       await page.evaluate(() => {
         const f = (window as any).__manual;
         f.ipInfo({ revision: 2, iosMeasurementEpoch: 'fixture-stop', proxy: { ip: '198.51.100.9' }, direct: null, updatedAt: 200 });
-        f.detail({ generation: 2, reset: true, sequence: 1, iosMeasurementEpoch: 'fixture-stop', connections: [], at: 200 });
+        f.detail({ generation: 3, reset: true, sequence: 1, iosMeasurementEpoch: 'fixture-stop', connections: [], at: 200 });
       });
       await exit.filter({ hasText: '198.51.100.9' }).waitFor();
       await outbounds.getByText('暂无活动连接', { exact: true }).waitFor();

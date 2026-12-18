@@ -209,6 +209,8 @@ export function ruleHitsOf(entries: readonly ConnectionEntry[], limit = Number.P
  */
 export interface ActiveTable {
   readonly generation: number;
+  readonly sequence?: number;
+  readonly snapshotTooLarge?: boolean;
   readonly byId: ReadonlyMap<string, ConnectionEntry>;
 }
 
@@ -216,7 +218,11 @@ export const EMPTY_ACTIVE_TABLE: ActiveTable = { generation: -1, byId: new Map()
 
 /** 吃一帧增量，返回新表。 */
 export function applyDetail(prev: ActiveTable, u: ConnectionsDetailUpdate): ActiveTable {
-  if (u.snapshotTooLarge) return prev;
+  if (u.generation < prev.generation || (u.generation === prev.generation && u.sequence <= (prev.sequence ?? 0))) return prev;
+  if (u.snapshotTooLarge) {
+    return { generation: u.generation, sequence: u.sequence, snapshotTooLarge: true, byId: EMPTY_ACTIVE_TABLE.byId };
+  }
+  if (prev.snapshotTooLarge && !u.reset) return prev;
   const fresh = u.reset || u.generation !== prev.generation;
   const next = new Map(fresh ? [] : prev.byId);
   for (const c of u.connections) next.set(c.id, c);
@@ -227,5 +233,5 @@ export function applyDetail(prev: ActiveTable, u: ConnectionsDetailUpdate): Acti
     if (cur !== undefined) next.set(c.id, { ...cur, upload: c.upload, download: c.download });
   }
   for (const id of u.removedIds ?? []) next.delete(id);
-  return { generation: u.generation, byId: next };
+  return { generation: u.generation, sequence: u.sequence, byId: next };
 }

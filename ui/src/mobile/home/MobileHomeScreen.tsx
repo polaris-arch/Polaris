@@ -281,6 +281,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const bufRef = trafficHistory ?? localHistory;
   const runningGeneration = proxyStatus?.mainGeneration;
   const iosGeneration = isIos ? runningGeneration : undefined;
+  const iosReadGeneration = measurementConnected ? iosGeneration : undefined;
   const knownStopped = proxyStatus?.running === false;
   const trafficStopped = knownStopped && readEpoch === undefined && (!isIos || iosSystemVpn === undefined);
 
@@ -294,9 +295,16 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   }, [bufRef, knownStopped, readEpoch, trafficStopped, iosGeneration]);
 
   useEffect(() => {
+    // Do not consume the provider history or request a detail baseline before
+    // iOS has published the session that owns those frames.
+    if (isIos && iosReadGeneration === undefined) return;
+    const matchesTopicSession = (live: ProxyStatus | null, epoch: string | undefined) =>
+      (!isIos || (live?.mainGeneration === iosReadGeneration
+        && (live?.running === true || iosMeasurementSession(live) !== undefined)))
+      && matchesIosMeasurementEpoch(live, epoch, readEpoch ?? null);
     // A newly mounted Home displays no history until it accepts a fresh, timed frame.
     let awaitingSample = true;
-    const sub = createTopicSubscription<TrafficStatsUpdate>(
+    const statsSub = createTopicSubscription<TrafficStatsUpdate>(
       {
         onFrame: (cb) => api.stats.onStatsUpdated(cb),
         subscribe: () => api.stats.subscribe('stats'),
@@ -304,7 +312,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       },
       (s) => {
         const live = useAppStore.getState().proxyStatus;
-        if (!matchesIosMeasurementEpoch(live, s.iosMeasurementEpoch)) return;
+        if (!matchesTopicSession(live, s.iosMeasurementEpoch)) return;
         const connected = live?.running || iosMeasurementSession(live) !== undefined;
         if ('trafficHistory' in s) {
           if (!isIos || !connected ||
@@ -331,30 +339,25 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
         }
       },
     );
-    sub.setWanted(true);
-    return () => sub.dispose();
-  }, [bufRef, isIos]);
-
-  useEffect(() => {
-    const sub = createTopicSubscription<ConnectionsDetailUpdate>(
+    const detailSub = createTopicSubscription<ConnectionsDetailUpdate>(
       {
         onFrame: (cb) => api.stats.onConnectionsDetail(cb),
         subscribe: () => api.stats.subscribe('detail'),
         unsubscribe: () => api.stats.unsubscribe('detail'),
       },
       (u) => {
-        const live = useAppStore.getState().proxyStatus;
-        // Before iOS exposes a readable tunnel, an unscoped reset is a relay
-        // placeholder, not evidence that the connected VPN has no flows.
-        if (isIos && !live?.running && !iosMeasurementSession(live)) return;
-        if (matchesIosMeasurementEpoch(live, u.iosMeasurementEpoch, readEpoch ?? null)) {
+        if (matchesTopicSession(useAppStore.getState().proxyStatus, u.iosMeasurementEpoch)) {
           setActive((prev) => applyDetail(prev, u));
         }
       },
     );
-    sub.setWanted(true);
-    return () => sub.dispose();
-  }, [isIos, readEpoch]);
+    statsSub.setWanted(true);
+    detailSub.setWanted(true);
+    return () => {
+      statsSub.dispose();
+      detailSub.dispose();
+    };
+  }, [bufRef, isIos, iosReadGeneration, readEpoch]);
 
   /* ── 派生 ────────────────────────────────────────────────────────────────── */
   const currentServer = useMemo(
@@ -1111,7 +1114,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       onAppendToRule={onAppendToRule}
       windowBytes={windowBytes}
       windowConnections={entries.length}
-      connectionsPending={(iosVpnChecking || iosConnected) && active === EMPTY_ACTIVE_TABLE}
+      connectionsEmptyKey={active.snapshotTooLarge ? 'connections.snapshotTooLarge'
+        : (iosVpnChecking || iosConnected) && active === EMPTY_ACTIVE_TABLE ? 'connections.loading' : undefined}
       kernelConnections={measurementConnected && stats?.iosMeasurementEpoch === readEpoch ? stats?.activeConnections ?? null : null}
     />
   );

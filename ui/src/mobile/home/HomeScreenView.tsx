@@ -169,12 +169,12 @@ function UnlockDetailSheet({ title, closeLabel, onClose, children }: {
     </div>} />;
 }
 
-type RuleHitsProps = Pick<HomeScreenViewProps, 'ruleHits' | 'windowConnections' | 't' | 'onOpenRuleHit' | 'connectionsPending'>;
+type RuleHitsProps = Pick<HomeScreenViewProps, 'ruleHits' | 'windowConnections' | 't' | 'onOpenRuleHit' | 'connectionsEmptyKey'>;
 
-export function RuleHitsSheet({ ruleHits, windowConnections, t, onClose, onOpenRuleHit, pageLayer, connectionsPending }: RuleHitsProps
+export function RuleHitsSheet({ ruleHits, windowConnections, t, onClose, onOpenRuleHit, pageLayer, connectionsEmptyKey }: RuleHitsProps
   & { readonly onClose: () => void; readonly pageLayer?: string }): ReactElement {
   return <BreakdownSheet kind="rulehits" title={t('mobileHome.ruleHits')} t={t} onClose={onClose} pageLayer={pageLayer}>
-    {ruleHits.length === 0 ? <p className="h-empty" role="status">{t(connectionsPending ? 'connections.loading' : 'connections.noActive')}</p>
+    {ruleHits.length === 0 ? <p className="h-empty" role="status">{t(connectionsEmptyKey ?? 'connections.noActive')}</p>
       : <div className="h-rulehits-grid">{ruleHits.map(hit => <RuleHitButton key={hit.key} hit={hit}
         connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}</div>}
   </BreakdownSheet>;
@@ -441,7 +441,7 @@ const TS_EXIT_KEY: Record<string, string> = {
 const CAT_SLOTS = 4;
 const catClass = (i: number): string => `c${i % CAT_SLOTS} ${i >= CAT_SLOTS ? 'dim' : ''}`.trim();
 
-type OutboundProps = Pick<HomeScreenViewProps, 'composition' | 'windowBytes' | 't' | 'connectionsPending'>;
+type OutboundProps = Pick<HomeScreenViewProps, 'composition' | 'windowBytes' | 't' | 'connectionsEmptyKey'>;
 
 function BreakdownMeta({ title, count, toggleClass, open, onOpen, t }: {
   title: string;
@@ -475,7 +475,7 @@ function OutboundLegend({ composition, windowBytes, percentFormat }: Omit<Outbou
   </ul>;
 }
 
-export function OutboundDistributionCard({ composition, windowBytes, t, connectionsPending }: OutboundProps): ReactElement {
+export function OutboundDistributionCard({ composition, windowBytes, t, connectionsEmptyKey }: OutboundProps): ReactElement {
   const { i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const percentFormat = useMemo(
@@ -485,7 +485,7 @@ export function OutboundDistributionCard({ composition, windowBytes, t, connecti
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const title = t('connections.topOutboundsTitle');
-  const empty = t(connectionsPending ? 'connections.loading' : 'connections.noActive');
+  const empty = t(connectionsEmptyKey ?? 'connections.noActive');
   let offset = 0;
   return <>
     <Card id="traffic-composition" title={title} meta={<BreakdownMeta title={title}
@@ -516,7 +516,7 @@ export function OutboundDistributionCard({ composition, windowBytes, t, connecti
   </>;
 }
 
-export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit, connectionsPending }: RuleHitsProps): ReactElement {
+export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit, connectionsEmptyKey }: RuleHitsProps): ReactElement {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const title = t('mobileHome.ruleHits');
@@ -541,7 +541,7 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit, co
   return <>
     <Card id="rule-hits" title={title} meta={<BreakdownMeta title={title}
       count={ruleHits.length} toggleClass="h-rulehits-all" open={open} onOpen={() => setOpen(true)} t={t} />}>
-      {ruleHits.length === 0 ? <p className="h-empty">{t(connectionsPending ? 'connections.loading' : 'connections.noActive')}</p> : (
+      {ruleHits.length === 0 ? <p className="h-empty">{t(connectionsEmptyKey ?? 'connections.noActive')}</p> : (
         <div ref={gridRef} className="h-rings">
           {ruleHits.slice(0, fitCount).map(hit => <RuleHitButton key={hit.key} hit={hit}
             connections={windowConnections} t={t} onOpen={onOpenRuleHit} />)}
@@ -550,7 +550,7 @@ export function RuleHitsCard({ ruleHits, windowConnections, t, onOpenRuleHit, co
     </Card>
     {open && <Scrim onClose={close} label={t('common.close')} renderPanel={pageLayer =>
       <RuleHitsSheet ruleHits={ruleHits} windowConnections={windowConnections} t={t} onClose={close} pageLayer={pageLayer}
-        connectionsPending={connectionsPending}
+        connectionsEmptyKey={connectionsEmptyKey}
         onOpenRuleHit={onOpenRuleHit && (hit => { close(); onOpenRuleHit(hit); })} />} />}
   </>;
 }
@@ -1061,8 +1061,8 @@ function HostTrafficCard(props: HomeScreenViewProps): ReactElement {
   const rankingId = useId();
   const preview = hosts.slice(0, 5);
   const title = t('mobileHome.hostTrafficTitle');
-  const noResults = t(props.connectionsPending ? 'connections.loading'
-    : hostQuery.trim() ? 'home.searchTopologyNoMatch' : 'connections.noActive');
+  const noResults = t(props.connectionsEmptyKey
+    ?? (hostQuery.trim() ? 'home.searchTopologyNoMatch' : 'connections.noActive'));
   const rankVisible = rankingOpen && props.ruleSubject === null && props.newRuleEditorOpen !== true;
   const closeRanking = () => {
     setRankingOpen(false);

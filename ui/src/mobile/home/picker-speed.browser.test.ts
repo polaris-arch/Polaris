@@ -181,11 +181,18 @@ const net=window.__networkTest={manual:[],raw:[],speeds:[],cancels:[],mainStarts
 api.stats.onStatsUpdated=cb=>net.listen('stats',cb);
 api.stats.onConnectionsDetail=cb=>net.listen('detail',cb);
 api.stats.onConnectionsAggregate=cb=>net.listen('aggregate',cb);
-api.stats.subscribe=async topic=>{net.subscribes[topic]=(net.subscribes[topic]??0)+1;};
+api.stats.subscribe=async topic=>{
+ net.subscribes[topic]=(net.subscribes[topic]??0)+1;
+ if(topic==='detail'&&net.detailBaseline) net.topics.detail(net.detailBaseline);
+ if(topic==='stats'&&net.statsBaseline){
+  net.topics.stats(net.statsBaseline);
+  net.statsBaseline=null;
+ }
+};
 api.connections.close=async id=>{net.closes.push(id);return {ok:true};};
 const ip={revision:5,direct:null,proxy:null,updatedAt:123};
 const unlock={results:{},checkedAt:123,egress:null};
-useAppStore.setState({privacyMode:false,proxyStatus:net.status,ipInfo:{revision:0,direct:null,proxy:null,updatedAt:0}});
+useAppStore.setState({privacyMode:false,proxyStatus:params.has('cold')?null:net.status,ipInfo:{revision:0,direct:null,proxy:null,updatedAt:0}});
 api.proxy.getStatus=async()=>net.status;api.config.meshRouteReport=async()=>null;
 api.proxy.start=async()=>{net.mainStarts++;};api.proxy.stop=async()=>{net.mainStops++;};
 api.ipInfo.get=async()=>{net.raw.push('ip');if(net.hold)await new Promise(resolve=>{net.pending.ip=resolve;});return ip;};
@@ -704,10 +711,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       page.setDefaultTimeout(6500);
       try {
-        await page.goto(origin + '/__network?surface=' + surface);
         const activity = surface === 'connections';
-        if (activity) await page.getByRole('tab', { name: '活动', exact: true }).click();
-        await page.waitForFunction(() => !!(window as any).__networkTest.topics.detail);
+        await page.goto(origin + '/__network?surface=' + surface + (activity ? '' : '&cold'));
+        if (activity) {
+          await page.getByRole('tab', { name: '活动', exact: true }).click();
+          await page.waitForFunction(() => !!(window as any).__networkTest.topics.detail);
+        } else {
+          await page.locator('.h-runchip.s-checking').waitFor();
+          await page.evaluate(() => {
+            const n = (window as any).__networkTest;
+            // The native owner is already live. Its unchanged baseline is emitted
+            // only when the UI requests a fresh detail subscription.
+            n.detailBaseline = { generation: 7, sequence: 1, reset: true, at: Date.now(),
+              connections: [{ id: 'warm', chains: ['warm'], rule: 'proxy', upload: 50, download: 150,
+                metadata: { host: 'warm.example' } }] };
+            n.topics.detail?.(n.detailBaseline);
+          });
+        }
         const setStatus = (phase: string, epoch?: string) => page.evaluate(({ phase, epoch }) => {
           const n = (window as any).__networkTest;
           n.setStatus({ running: phase === 'running', mainGeneration: 7,
@@ -717,7 +737,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
         const emit = (name: string, epoch?: string) => page.evaluate(({ name, epoch }) => {
           const n = (window as any).__networkTest;
           const at = Date.now();
-          n.topics.detail?.({ iosMeasurementEpoch: epoch, generation: 7, sequence: 1, reset: true, at,
+          if (name !== 'warm' || !n.detailBaseline) n.topics.detail?.({ iosMeasurementEpoch: epoch, generation: 7, sequence: 1, reset: true, at,
             connections: [{ id: name, chains: [name], rule: 'proxy', upload: 50, download: 150,
               metadata: { host: name + '.example' } }] });
           for (const tick of [1, 2, 3]) n.topics.stats?.({
@@ -729,8 +749,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
           ? page.locator('[data-conn-row="' + name + '"]')
           : page.locator('.h-legendname').filter({ hasText: name });
         await setStatus('running');
+        await page.waitForFunction(() => !!(window as any).__networkTest.topics.detail);
         await emit('warm');
         await visible('warm').waitFor();
+        await page.evaluate(() => { (window as any).__networkTest.detailBaseline = null; });
         if (activity) await page.locator('.mc-row-x').waitFor();
         else await page.locator('.h-series.dn').waitFor({ state: 'attached' });
 
@@ -778,12 +800,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
   it('rehydrates the iOS traffic chart across background gaps and a reopened Home', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     try {
-      await page.goto(origin + '/__network');
-      await page.waitForFunction(() => !!(window as any).__networkTest.topics.stats);
-      await page.evaluate(() => (window as any).__networkTest.setStatus({ running: true, mainGeneration: 7, startTime: 123 }));
-      const emit = (nowMonotonicMs: number, rows: number[][], sourceEpoch = 'provider-a', iosMeasurementEpoch?: string) =>
-        page.evaluate(({ nowMonotonicMs, rows, sourceEpoch, iosMeasurementEpoch }) => {
-          (window as any).__networkTest.topics.stats({
+      await page.goto(origin + '/__network?cold');
+      await page.locator('.h-runchip.s-checking').waitFor();
+      const emit = (nowMonotonicMs: number, rows: number[][], sourceEpoch = 'provider-a', iosMeasurementEpoch?: string, first = false) =>
+        page.evaluate(({ nowMonotonicMs, rows, sourceEpoch, iosMeasurementEpoch, first }) => {
+          const net = (window as any).__networkTest;
+          const frame = {
             iosMeasurementEpoch,
             trafficHistory: {
               generation: 7, sourceEpoch, nowMonotonicMs,
@@ -792,11 +814,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
                 totalUpload: totalDownload / 2, totalDownload, reprime: sequence === 1,
               })),
             },
-          });
-        }, { nowMonotonicMs, rows, sourceEpoch, iosMeasurementEpoch });
+          };
+          // A premature subscriber would consume the only full provider window.
+          if (first && !net.topics.stats) net.statsBaseline = frame;
+          else net.topics.stats(frame);
+        }, { nowMonotonicMs, rows, sourceEpoch, iosMeasurementEpoch, first });
       const curve = page.locator('.h-series.dn');
       const rate = (text: string) => page.waitForFunction(text => document.querySelector('.h-rate.dn')?.textContent?.includes(text), text, { timeout: 5_000 });
-      await emit(12_000, [[1, 10000, 0], [2, 11000, 200], [3, 12000, 400]]);
+      await emit(12_000, [[1, 10000, 0], [2, 11000, 200], [3, 12000, 400]], 'provider-a', undefined, true);
+      await page.evaluate(() => (window as any).__networkTest.setStatus({ running: true, mainGeneration: 7, startTime: 123 }));
       await rate('200 B/s');
       await emit(15_000, [[3, 12000, 400], [4, 13000, 700], [5, 14000, 1000], [6, 15000, 1300]]);
       await rate('300 B/s');
@@ -825,12 +851,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
         running: false, mainGeneration: 7, iosSystemVpn: 'ready',
         iosMeasurement: { epoch: 'observed-home', serverId: 'node-a' },
       }));
+      await page.waitForFunction(() => (window as any).__networkTest.subscribes.stats === 3);
       await emit(26_000, [[10, 26000, 9900]]);
       expect(await curve.count()).toBe(0);
       await emit(26_000, [[10, 26000, 10200]], 'provider-a', 'observed-home');
       await rate('400 B/s');
       expect((await curve.getAttribute('d'))?.match(/M /g)).toHaveLength(2);
-      expect(await page.evaluate(() => (window as any).__networkTest.subscribes.stats)).toBe(2);
 
       await emit(87_000, [], 'provider-a', 'observed-home');
       await curve.waitFor({ state: 'detached' });

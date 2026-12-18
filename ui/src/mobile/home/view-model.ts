@@ -271,7 +271,7 @@ export interface HomeScreenViewProps {
   readonly trafficWindow?: { endMonotonicMs: number; awaitingRate: boolean };
 
   /* ── ⑤⑥⑦ 三张分析卡（共用**活动连接**这一个窗口）────────────────────── */
-  readonly connectionsPending?: boolean;
+  readonly connectionsEmptyKey?: 'connections.loading' | 'connections.snapshotTooLarge';
   readonly composition: readonly ByteSlice[];
   readonly ruleHits: readonly RuleHit[];
   /** Navigate to active connections with the exact displayed group identity. */
