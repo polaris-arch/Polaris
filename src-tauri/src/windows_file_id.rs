@@ -7,8 +7,22 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Storage::FileSystem::{
-    FileIdInfo, GetFileInformationByHandleEx, FILE_ID_INFO,
+    FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    BY_HANDLE_FILE_INFORMATION, FILE_ID_INFO,
 };
+
+#[allow(
+    unsafe_code,
+    reason = "reads the link count of a live owned Windows File"
+)]
+pub(crate) fn has_single_link(file: &File) -> io::Result<bool> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the File owns the handle and info lives until the synchronous call returns.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as HANDLE, &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.nNumberOfLinks == 1)
+}
 
 #[allow(
     unsafe_code,

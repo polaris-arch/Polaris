@@ -104,6 +104,10 @@ polaris-unlock-transport = { version = "1.0.0", path = "../crates/unlock-transpo
 # **Cargo.lock 零新增包**——reqwest 早已把 tokio-rustls 0.26.4 拉进依赖图，此处只是把这条边显式化。
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+sha2 = "0.11"
+tempfile = "3"
+
 [target."cfg(unix)".dependencies]
 nix = { version = "0.32", features = ["fs", "net", "process", "signal", "user"] }
 

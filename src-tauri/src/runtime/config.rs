@@ -834,26 +834,7 @@ impl ConfigManager {
         if let Some(error) = protected_error {
             return Err(error);
         }
-        match marker.as_ref() {
-            Some(marker) => {
-                if was_missing || error.is_some() || !mesh_guard::validate_raw(&config)? {
-                    return Err(StoreError::validation(
-                        "mesh route marker exists but the managed config is unavailable",
-                    ));
-                }
-                if config[mesh_guard::STATE_KEY]["localId"] != marker.local_id {
-                    return Err(StoreError::validation(
-                        "mesh route marker localId does not match ledger",
-                    ));
-                }
-            }
-            None if mesh_guard::has_managed_fields(&config) => {
-                return Err(StoreError::validation(
-                    "managed mesh route config has no required marker; recovery is required",
-                ));
-            }
-            None => {}
-        }
+        Self::validate_mesh_profile(marker.as_ref(), &config, !was_missing && error.is_none())?;
         // ConfigStore::load has already sanitized/migrated the document. Protect the
         // actual result before either publishing it or warming the runtime cache,
         // including loads whose sanitizer changed servers without a migration delta.
@@ -892,8 +873,48 @@ impl ConfigManager {
         Ok(config)
     }
 
+    #[cfg(desktop)]
+    pub(crate) fn validate_profile_transfer(dir: &Path, config: &Value) -> Result<(), StoreError> {
+        Self::validate_mesh_profile(Self::read_mesh_required_marker(dir)?.as_ref(), config, true)
+    }
+
+    fn validate_mesh_profile(
+        marker: Option<&MeshRequiredMarker>,
+        config: &Value,
+        loaded: bool,
+    ) -> Result<(), StoreError> {
+        match marker {
+            Some(marker) => {
+                if marker.phase == MeshMarkerPhase::Preparing
+                    || !loaded
+                    || !mesh_guard::validate_raw(config)?
+                {
+                    return Err(StoreError::validation(
+                        "mesh route marker exists but the managed config is unavailable",
+                    ));
+                }
+                if config[mesh_guard::STATE_KEY]["localId"] != marker.local_id {
+                    return Err(StoreError::validation(
+                        "mesh route marker localId does not match ledger",
+                    ));
+                }
+            }
+            None if mesh_guard::has_managed_fields(config) => {
+                return Err(StoreError::validation(
+                    "managed mesh route config has no required marker; recovery is required",
+                ));
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
     fn mesh_required_marker(&self) -> Result<Option<MeshRequiredMarker>, StoreError> {
-        let path = self.dir.join(REQUIRED_MARKER_FILE);
+        Self::read_mesh_required_marker(&self.dir)
+    }
+
+    fn read_mesh_required_marker(dir: &Path) -> Result<Option<MeshRequiredMarker>, StoreError> {
+        let path = dir.join(REQUIRED_MARKER_FILE);
         if !StdFs.exists(&path) {
             return Ok(None);
         }

@@ -108,10 +108,7 @@ fn identity(token: &Token) -> io::Result<CallerIdentity> {
     unsafe_code,
     reason = "inspect effective client administrator membership, without modifying token"
 )]
-fn administrator(token: &Token, caller: &CallerIdentity) -> io::Result<bool> {
-    if caller == &CallerIdentity::Windows("S-1-5-18".into()) {
-        return Ok(true);
-    }
+fn is_elevated_token(token: &Token) -> io::Result<bool> {
     let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
     let mut length = 0;
     // SAFETY: exact native output structure and size, token is live.
@@ -127,6 +124,18 @@ fn administrator(token: &Token, caller: &CallerIdentity) -> io::Result<bool> {
     {
         return Err(io::Error::last_os_error());
     }
+    Ok(elevation.TokenIsElevated != 0)
+}
+
+#[allow(
+    unsafe_code,
+    reason = "check administrator membership on the captured token"
+)]
+fn administrator(token: &Token, caller: &CallerIdentity) -> io::Result<bool> {
+    if caller == &CallerIdentity::Windows("S-1-5-18".into()) {
+        return Ok(true);
+    }
+    let elevated = is_elevated_token(token)?;
     let wide: Vec<_> = "S-1-5-32-544".encode_utf16().chain(Some(0)).collect();
     let mut sid = std::ptr::null_mut();
     // SAFETY: NUL terminated well-known SID and live output pointer.
@@ -142,7 +151,7 @@ fn administrator(token: &Token, caller: &CallerIdentity) -> io::Result<bool> {
     if let Some(error) = error {
         return Err(error);
     }
-    Ok(elevation.TokenIsElevated != 0 && member != 0)
+    Ok(elevated && member != 0)
 }
 
 #[allow(
@@ -177,11 +186,25 @@ pub unsafe fn from_pipe(pipe: HANDLE) -> io::Result<NativePeer> {
     unsafe_code,
     reason = "non-privileged App reads its own current process SID"
 )]
-pub fn current_user() -> io::Result<CallerIdentity> {
+fn open_process_token() -> io::Result<Token> {
     let mut raw = std::ptr::null_mut();
     // SAFETY: current process pseudo handle, read-only access and live output pointer.
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    identity(&Token(raw))
+    Ok(Token(raw))
+}
+
+pub fn current_user() -> io::Result<CallerIdentity> {
+    identity(&open_process_token()?)
+}
+
+pub fn require_non_elevated_process() -> io::Result<()> {
+    if is_elevated_token(&open_process_token()?)? {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "open Polaris without administrator elevation to transfer the desktop profile",
+        ));
+    }
+    Ok(())
 }

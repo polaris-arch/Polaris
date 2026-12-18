@@ -32,6 +32,8 @@ mod clean_exit;
 mod commands;
 #[cfg(target_os = "linux")]
 mod deb_removal;
+#[cfg(desktop)]
+mod desktop_profile_transfer;
 mod events;
 mod exit_lifecycle;
 mod graphics_compat;
@@ -914,6 +916,8 @@ pub fn run() {
                     log::warn!("app_config_dir 解析失败 {e}，回落 cwd/polaris");
                     std::path::PathBuf::from("./polaris")
                 });
+            #[cfg(desktop)]
+            desktop_profile_transfer::transfer_on_start(app.handle(), &config_dir)?;
             #[cfg(target_os = "ios")]
             let config_dir =
                 tauri_plugin_polaris_ios::shared_directory().unwrap_or_else(|error| {
