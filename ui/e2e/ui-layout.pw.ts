@@ -367,7 +367,7 @@ test('Helper upgrades stay in settings while runtime warnings remain visible', a
   await expect(helper.getByText('需升级', { exact: true })).toBeVisible();
   await expect(helper.getByText(/助手兼容版本需要更新/)).toHaveCount(0);
   await expect(helper.getByText(/管理员授权.*配套内核.*正常断开/)).toBeVisible();
-  await expect(helper.getByRole('button', { name: '升级提权助手（需授权）' })).toBeEnabled();
+  await expect(helper.getByRole('button', { name: '升级（需授权）', exact: true })).toBeEnabled();
 
   await page.evaluate(() => window.__uiLayoutHarness.residualSystemProxy());
   const toast = page.locator('.toast.warn');
