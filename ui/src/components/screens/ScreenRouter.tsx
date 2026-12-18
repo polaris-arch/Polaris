@@ -5,7 +5,8 @@
  * settings scope 渲染 SettingsPage（内部按 settingsScreen 路由 9 子页）。
  */
 
-import { useLayoutEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { useAppStore } from '@/store/app-store';
 import { useNavStore } from '@/store/nav-store';
 import { reportRendererReady } from '@/lib/renderer-ready';
 import AppPolicyScreen from './app-policy/AppPolicyScreen';
@@ -38,13 +39,17 @@ import SettingsPage from './settings/SettingsPage';
 
 /**
  * `renderer:ready` 必须描述「真实页面已提交」，不能描述 App 外壳已提交：旧信号在 App 首次 commit 就发，
- * 主窗会带着空壳先上屏，正是 W27 的“窗口已出现但渲染仍滞后”。静态绑定让这条约束**自然成立**——首次
- * commit 提交的就是整棵真实页面 DOM，本边界的 layout effect 紧随其后、业务 passive effects 之前
- * 运行；此前需要把它塞进 Suspense 内容腿，只是为了避开 fallback 腿那次抢跑的 commit。文档级去重见
- * `reportRendererReady`。
+ * 主窗会带着空壳先上屏。隐私状态一旦返回就展示本次提交的主页或锁页。
+ * 查询迟迟未返回时展示已挂载的遮罩，不能让隐私 IPC 阻塞渲染健康回执。
+ * 隐藏窗口不一定调度动画帧，不能靠等帧来解开显示门。
  */
 function RendererReadyBoundary({ children }: { children: ReactNode }) {
-  useLayoutEffect(() => reportRendererReady(), []);
+  const privacyResolved = useAppStore((s) => s.privacyModeResolved);
+  useEffect(() => {
+    if (privacyResolved) return reportRendererReady();
+    const timer = window.setTimeout(reportRendererReady, 150);
+    return () => window.clearTimeout(timer);
+  }, [privacyResolved]);
   return children;
 }
 

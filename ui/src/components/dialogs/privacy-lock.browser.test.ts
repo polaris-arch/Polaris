@@ -70,11 +70,20 @@ function Fixture() {
 }
 const root = createRoot(document.getElementById('root'));
 if (mode === 'cold-start') {
+  const immediate = new URLSearchParams(location.search).get('immediate');
   test.privacyRequests = [];
   test.lock = () => emit(IPC_CHANNELS.EVENT_ENTER_PRIVACY_MODE);
   mockIPC(async (command, payload) => {
     switch (command) {
+      case IPC_CHANNELS.RENDERER_READY:
+        test.atReady = {
+          shielded: !!document.querySelector('#lock-overlay:modal'),
+          inert: document.querySelector('.shell')?.hasAttribute('inert'),
+          resolved: useAppStore.getState().privacyModeResolved,
+        };
+        return;
       case IPC_CHANNELS.CONFIG_GET_PRIVACY_MODE:
+        if (immediate) return { success: true, data: immediate === 'locked' };
         return new Promise(resolve => test.privacyRequests.push(resolve));
       case IPC_CHANNELS.PRIVACY_AUTH_METHOD:
         test.authCalls++;
@@ -138,6 +147,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
 
+  it.each(['unlocked', 'locked'])('reveals the resolved desktop without a loading flash: %s', async (outcome) => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(origin + '/__privacy?mode=cold-start&immediate=' + outcome);
+      await page.waitForFunction('window.__lockTest?.atReady');
+      const locked = outcome === 'locked';
+      expect(await page.evaluate('window.__lockTest.atReady')).toEqual({ resolved: true, shielded: locked, inert: locked });
+    } finally { await page.close(); }
+  }, 15_000);
+
   it.each(['unlocked', 'locked', 'read failure'] as const)('shields every startup frame until the native result: %s', async (outcome) => {
     const page = await browser.newPage({ locale: 'en-US' });
     type StartupFrame = { shielded: boolean; title: string | null; authControls: number };
@@ -164,6 +183,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
       });
       await page.goto(origin + '/__privacy?mode=cold-start');
       await page.waitForFunction('window.__lockTest?.privacyRequests?.length === 1 && window.lockStartupFrames.length >= 3');
+      await page.waitForFunction('window.__lockTest?.atReady');
+      expect(await page.evaluate('window.__lockTest.atReady')).toEqual({ resolved: false, shielded: true, inert: true });
       const overlay = page.locator('#lock-overlay');
       await page.keyboard.press('Tab');
       await page.keyboard.press('Escape');

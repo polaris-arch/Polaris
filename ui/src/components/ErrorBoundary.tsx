@@ -57,15 +57,8 @@ export default class ErrorBoundary extends Component<Props, State> {
     });
     // 被接住的那趟渲染是被丢弃的渲染：它在渲染期登记的返回栈层不会再有提交、也不会有卸载来摘。
     clearDismissables();
-  }
-
-  componentDidUpdate(_prevProps: Props, prevState: State): void {
-    // fallback 挂上 = renderer 活着且正在显示**可交互**的兜底 UI（非空窗）→ 回发 ready 抑制主进程门的
-    // 终局升级：用户已有兜底页 + 「重新加载」按钮，再叠一层终局页是冗余覆盖。
-    // 注：门此前可能已自动 reload 过一次（可能治瞬态），本信号只阻断终局升级，不回滚已发生的 reload。
-    if (!prevState.error && this.state.error) {
-      reportRendererReady();
-    }
+    // 首次挂载出错也会提交可交互的恢复页，此时不会调用 componentDidUpdate。
+    reportRendererReady();
   }
 
   render(): ReactNode {

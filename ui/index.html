@@ -9,13 +9,8 @@
     <!--
       首帧主题（FOUC 第二道）。
 
-      第一道在主进程：`create_main_window` 经 `initialization_script` 注入 `tray::theme_boot_script`，
-      它先于本文档任何脚本执行、按 **config.uiTheme 真值**播种 <html data-theme>。那是唯一能在第一帧
-      之前读到用户选择的地方（uiTheme 在 config.json 里，前端拿到它已经是 IPC 之后）。
-
-      本段是它够不着时的兜底：注入失败 / 浏览器里直接预览 dist 时，data-theme 尚未落定的那一小段
-      窗口里，按**系统偏好**给出正确底色 —— 而不是让 tokens 的深色默认糊浅色用户一脸。
-      `:not([data-theme])` 保证一旦属性落定（注入脚本或 AppShell 任一），本段立即失效、零干扰。
+      桌面显式选浅色或深色时，主进程在首帧前经 tray::theme_boot_script 写入 data-theme。
+      跟随系统时由本段及 tokens.css 按系统偏好上色，AppShell 接管后恢复原生窗口材质。
 
       为什么是 <style> 而不是内联 <script>：上面那条 CSP 是 `script-src 'self'`，内联脚本会被直接拦掉；
       为一句主题赋值把它放宽成 'unsafe-inline' 等于拿整页的脚本注入防线换一个次要观感问题。
@@ -23,9 +18,10 @@
       取值与 tokens.css 的 --bg 和 Rust 的 window_bg_color 一致。
     -->
     <style>
-      html:not([data-theme]) { background: #0a1017; }
+      html:not([data-os]) { background: #0a1017; }
+      html:not([data-os])[data-theme="light"] { background: #f2f5f9; }
       @media (prefers-color-scheme: light) {
-        html:not([data-theme]) { background: #f2f5f9; }
+        html:not([data-os]):not([data-theme]) { background: #f2f5f9; }
       }
     </style>
   </head>

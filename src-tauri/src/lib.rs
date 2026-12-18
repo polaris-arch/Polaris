@@ -211,7 +211,16 @@ fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
 /// - **Linux**：没有独立任务栏色，沿用窗口外观回退。
 #[cfg(all(desktop, target_os = "windows"))]
 fn system_dark_bg() -> Option<bool> {
+    windows_dark_preference("SystemUsesLightTheme")
+        .or_else(|| windows_dark_preference("AppsUseLightTheme"))
+}
+
+#[cfg(target_os = "windows")]
+fn windows_dark_preference(value: &str) -> Option<bool> {
     use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+
     const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     fn wide(s: &str) -> Vec<u16> {
         std::ffi::OsStr::new(s)
@@ -219,32 +228,25 @@ fn system_dark_bg() -> Option<bool> {
             .chain(std::iter::once(0))
             .collect()
     }
-    fn read_dword(value: &str) -> Option<u32> {
-        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-        use windows_sys::Win32::System::Registry::{
-            RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
-        };
-        let subkey = wide(PERSONALIZE);
-        let val = wide(value);
-        let mut data: u32 = 0;
-        let mut size: u32 = 4;
-        // SAFETY: subkey/value 是调用期间存活且 NUL 终止的 UTF-16；RRF_RT_REG_DWORD 把成功结果
-        // 限定为 4 字节 DWORD，data/size 都是可写本栈对象且长度精确。
-        let rc = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                subkey.as_ptr(),
-                val.as_ptr(),
-                RRF_RT_REG_DWORD,
-                std::ptr::null_mut(),
-                &mut data as *mut u32 as *mut std::ffi::c_void,
-                &mut size,
-            )
-        };
-        (rc == ERROR_SUCCESS).then_some(data)
-    }
-    let light = read_dword("SystemUsesLightTheme").or_else(|| read_dword("AppsUseLightTheme"))?;
-    Some(light != 1) // 1 = 浅色；0（或它值）= 深色
+
+    let subkey = wide(PERSONALIZE);
+    let val = wide(value);
+    let mut data: u32 = 0;
+    let mut size: u32 = 4;
+    // SAFETY: subkey/value 是调用期间存活且 NUL 终止的 UTF-16；RRF_RT_REG_DWORD 把成功结果
+    // 限定为 4 字节 DWORD，data/size 都是可写本栈对象且长度精确。
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            val.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            &mut data as *mut u32 as *mut std::ffi::c_void,
+            &mut size,
+        )
+    };
+    (rc == ERROR_SUCCESS).then_some(data != 1)
 }
 
 /// Linux 没有独立任务栏探测，使用调用方的窗口外观回退。
@@ -488,29 +490,31 @@ fn create_main_window(
     // ② **窗口原生底色**：`from_config` 用的是 conf 里写死的 `#0B0F14`。显式选浅色的用户，窗口原生底
     //    （webview 出图之前就在屏上的那一层）会先闪一格深色。按 `uiTheme` 覆写掉。
     //
-    #[cfg(target_os = "linux")]
     let native_theme = {
         let ui_theme = tray::ui_theme(app);
         tray::native_theme_override(ui_theme.as_deref())
     };
-    #[cfg(target_os = "linux")]
-    let seed_dark = native_theme.map(|theme| theme == tauri::Theme::Dark);
-    #[cfg(not(target_os = "linux"))]
-    let dark = tray::native_dark(app);
-
-    // On Linux, Tao can receive a new GTK preference during window creation.
-    // Let the system theme use the document's existing prefers-color-scheme
-    // fallback, while explicit light/dark stays seeded before the first paint.
-    #[cfg(target_os = "linux")]
-    let dark = if let Some(dark) = seed_dark {
-        builder = builder.initialization_script(tray::theme_boot_script(dark));
-        dark
+    // 首建主窗时可能还没有可询问的窗口。桌面「跟随系统」交给页面的
+    // prefers-color-scheme，不能把原生底色的兜底值当作用户指定的主题。
+    let dark = if let Some(theme) = native_theme {
+        theme == tauri::Theme::Dark
     } else {
-        apply_linux_native_theme(None);
-        linux_theme().gtk_dark
+        #[cfg(target_os = "linux")]
+        {
+            apply_linux_native_theme(None);
+            linux_theme().gtk_dark
+        }
+        #[cfg(target_os = "windows")]
+        {
+            // 不透明窗口的底色跟应用主题走，任务栏可以有不同的明暗。
+            windows_dark_preference("AppsUseLightTheme").unwrap_or(false)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            tray::native_dark(app)
+        }
     };
-    #[cfg(not(target_os = "linux"))]
-    {
+    if native_theme.is_some() || cfg!(mobile) {
         builder = builder.initialization_script(tray::theme_boot_script(dark));
     }
 
@@ -590,12 +594,8 @@ fn create_main_window(
         apply_linux_native_theme(native_theme);
     }
     #[cfg(not(target_os = "linux"))]
-    {
-        let ui_theme = tray::ui_theme(app);
-        let native_theme = tray::native_theme_override(ui_theme.as_deref());
-        if let Err(e) = window.set_theme(native_theme) {
-            log::warn!("主窗原生外观设置失败（vibrancy 明暗可能与应用内主题不一致）：{e}");
-        }
+    if let Err(e) = window.set_theme(native_theme) {
+        log::warn!("主窗原生外观设置失败（vibrancy 明暗可能与应用内主题不一致）：{e}");
     }
 
     // 特效仅 mac/win；任何失败绝不 fatal——窗背景已在建窗时清成全透明，失败即无 blur，可见底改由前端 `.win`
