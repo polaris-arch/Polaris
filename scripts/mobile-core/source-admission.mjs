@@ -70,7 +70,7 @@ export function validateMobileSource(value) {
   'formal Android requires one API24/four-ABI AAR and no legacy variant');
   demand(object(apple) && exactList(apple.targets, ['ios/arm64', 'iossimulator/arm64']) &&
     exactList(apple.slices, ['ios-arm64', 'ios-arm64-simulator']) && apple.minimumOS === apple.appMinimumOS &&
-    apple.appMinimumOS === '17.0' && apple.macOSTvOSIncluded === false,
+    apple.appMinimumOS === '18.5' && apple.macOSTvOSIncluded === false,
   'formal Apple requires exactly two arm64 iOS platform slices');
   demand(typeof apple.minimumXcodeExclusive === 'string' && /^\d+(?:\.\d+){1,2}$/u.test(apple.minimumXcodeExclusive),
     'explicit Apple Xcode version floor required');

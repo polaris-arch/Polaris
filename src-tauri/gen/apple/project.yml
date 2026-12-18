@@ -2,7 +2,7 @@ name: polaris
 options:
   bundleIdPrefix: com.polarisarch.polaris
   deploymentTarget:
-    iOS: 17.0
+    iOS: 18.5
 fileGroups: [../../src]
 configs:
   debug: debug

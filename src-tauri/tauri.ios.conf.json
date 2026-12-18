@@ -7,7 +7,7 @@
   },
   "bundle": {
     "iOS": {
-      "minimumSystemVersion": "17.0",
+      "minimumSystemVersion": "18.5",
       "bundleVersion": "1.0.2"
     },
     "resources": [

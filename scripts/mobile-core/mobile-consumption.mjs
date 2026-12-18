@@ -346,7 +346,7 @@ export async function tailnetNativeIdentity(path, simulator, sdkVersion, run) {
   const observedSDK = /^\s*sdk\s+([0-9.]+)$/mu.exec(build)?.[1];
   demand(/^\s*MH_MAGIC_64\s+ARM64\s+ALL\s+\S+\s+DYLIB\s+.*\bAPP_EXTENSION_SAFE\b/mu.test(header)
     && /^\s*platform\s+(\S+)$/mu.exec(build)?.[1] === (simulator ? 'IOSSIMULATOR' : 'IOS')
-    && /^\s*minos\s+17\.0$/mu.test(build) && observedSDK && appleVersionRaw(observedSDK) === appleVersionRaw(sdkVersion)
+    && /^\s*minos\s+18\.5$/mu.test(build) && observedSDK && appleVersionRaw(observedSDK) === appleVersionRaw(sdkVersion)
     && installName === TAILNET_INSTALL_NAME && equal(bridges, TAILNET_BRIDGES) && uuid,
   'actual PacketTunnel policy dylib identity differs');
   return { installName, uuid, bridges };

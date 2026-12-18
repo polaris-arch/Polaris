@@ -150,7 +150,7 @@ async function buildReserved(env, runner, value, root) {
     'Rust Xcode and target SDK must match the original component tools');
   demand(realpathSync(env.SDKROOT) === sdk, 'Xcode SDKROOT differs from selected SDK');
   const macSdk = (await native(['xcrun', '--sdk', 'macosx', '--show-sdk-path'])).trim();
-  const cargoEnv = { ...env, CARGO_TARGET_DIR: targetDir, IPHONEOS_DEPLOYMENT_TARGET: '17.0',
+  const cargoEnv = { ...env, CARGO_TARGET_DIR: targetDir, IPHONEOS_DEPLOYMENT_TARGET: '18.5',
     TAURI_CONFIG: JSON.stringify(JSON.parse(readFileSync(CONFIG, 'utf8'))), TAURI_ENV_TARGET_TRIPLE: triple,
     TAURI_ENV_ARCH: 'aarch64', TAURI_ENV_PLATFORM: 'ios', TAURI_ENV_FAMILY: 'unix', TAURI_IOS_PROJECT_PATH: XCODE_PROJECT };
   const suffix = triple.replaceAll('-', '_');
@@ -213,7 +213,7 @@ async function buildReserved(env, runner, value, root) {
     CFBundleDevelopmentRegion: 'en', CFBundleExecutable: TAILNET_POLICY, CFBundleInfoDictionaryVersion: '6.0',
     CFBundleIdentifier: 'com.polaris2.app.tailnet-policy', CFBundleName: TAILNET_POLICY,
     CFBundlePackageType: 'FMWK', CFBundleShortVersionString: '1.0', CFBundleVersion: '1',
-    CFBundleSupportedPlatforms: [target.bundlePlatform], MinimumOSVersion: '17.0',
+    CFBundleSupportedPlatforms: [target.bundlePlatform], MinimumOSVersion: '18.5',
   }), { flag: 'wx', mode: 0o644 });
   await native(['plutil', '-convert', 'xml1', '--', tailnetInfo + '.formal-stage']);
   renameSync(tailnetBinary + '.formal-stage', tailnetBinary);
