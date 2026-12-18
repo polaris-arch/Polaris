@@ -303,6 +303,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private var wantedCard: TabNavigationSnapshot.Card?
     private var card: SheetCardController?
     private let cardBackdrop = UIVisualEffectView(effect: nil)
+    private var cardBlur: UIViewPropertyAnimator?
     private var reduceTransparencyObservation: NSObjectProtocol?
     private var cardMoving = false
     private var pageSnapshot: UIView?
@@ -569,12 +570,30 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         cardBackdrop.isUserInteractionEnabled = false
         cardBackdrop.accessibilityElementsHidden = true
         container.insertSubview(cardBackdrop, belowSubview: cardLayer)
-        refreshCardBackdrop()
+        // Layout can disable animations, which would apply the full material immediately.
+        DispatchQueue.main.async { [weak self] in self?.refreshCardBackdrop() }
     }
 
     private func refreshCardBackdrop() {
         guard cardBackdrop.superview != nil, card?.navigationController?.isBeingDismissed == false else { return }
-        cardBackdrop.effect = UIAccessibility.isReduceTransparencyEnabled ? nil : UIBlurEffect(style: .systemUltraThinMaterial)
+        if UIAccessibility.isReduceTransparencyEnabled {
+            clearCardBlur()
+            return
+        }
+        guard cardBlur == nil else { return }
+        // UIKit already dims the page. Scrub just the start of the blur, keeping
+        // the effect view opaque and the animator paused for the life of the card.
+        let blur = UIViewPropertyAnimator(duration: 1, curve: .linear) { [cardBackdrop] in
+            cardBackdrop.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+        }
+        blur.fractionComplete = 0.10
+        cardBlur = blur
+    }
+
+    private func clearCardBlur() {
+        cardBlur?.stopAnimation(true)
+        cardBlur = nil
+        cardBackdrop.effect = nil
     }
 
     /// The page's area, and the fold across it.
@@ -765,14 +784,14 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         controller.dismiss(animated: true) { [weak self] in
             guard let self, self.card === card else { return }
             self.cardBackdrop.removeFromSuperview()
-            self.cardBackdrop.effect = nil
+            self.clearCardBlur()
             self.card = nil
             self.cardMoving = false
             self.syncCard()
         }
         card.transitionCoordinator?.animate(alongsideTransition: { [weak self, weak card] _ in
             guard let self, let card, self.card === card else { return }
-            self.cardBackdrop.effect = nil
+            self.clearCardBlur()
         })
     }
 
@@ -844,7 +863,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             self.reduceTransparencyObservation = nil
         }
         cardBackdrop.removeFromSuperview()
-        cardBackdrop.effect = nil
+        clearCardBlur()
         controller.delegate = nil
         // UIKit can remove the previously selected page before the new page
         // enters the window. Ownership survives that temporary disconnection.
