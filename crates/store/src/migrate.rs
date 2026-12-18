@@ -467,6 +467,23 @@ pub fn migrate_split_policy_rules(value: &mut Value) -> bool {
     true
 }
 
+/// 备份预览与恢复时都排除旧 DNS 解析占位规则。
+pub(crate) fn is_traffic_rule(rule: &Value) -> bool {
+    let Some(effects) = rule.get("effects").and_then(Value::as_object) else {
+        // 无 effects 的 v1 传统规则仍是合法流量规则，route 动作回退到顶层镜像。
+        return true;
+    };
+    let Some(route) = effects.get("route").and_then(Value::as_object) else {
+        // v4 两个执行平面是独立集合：DNS-only / 空 effects 条目不能留在 trafficRules，
+        // 否则移除 DNS 字段后会意外回退为顶层 action，凭空变成一条终结流量规则。
+        return false;
+    };
+    !route
+        .get("resolutionOnly")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 /// v4：把连接域名解析从流量规则平面收回 DNS 默认策略。
 ///
 /// v1-v3 曾同时存在三份真值：`resolveBeforeDial`、`routeDefaults.destinationResolution`、
@@ -533,21 +550,7 @@ pub fn migrate_dns_connection_ownership(value: &mut Value) -> bool {
             continue;
         };
         let before_len = rules.len();
-        rules.retain(|rule| {
-            let Some(effects) = rule.get("effects").and_then(Value::as_object) else {
-                // 无 effects 的 v1 传统规则仍是合法流量规则，route 动作回退到顶层镜像。
-                return true;
-            };
-            let Some(route) = effects.get("route").and_then(Value::as_object) else {
-                // v4 两个执行平面是独立集合：DNS-only / 空 effects 条目不能留在 trafficRules，
-                // 否则移除 DNS 字段后会意外回退为顶层 action，凭空变成一条终结流量规则。
-                return false;
-            };
-            !route
-                .get("resolutionOnly")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        });
+        rules.retain(is_traffic_rule);
         changed |= rules.len() != before_len;
         for rule in rules.iter_mut() {
             let Some(rule) = rule.as_object_mut() else {

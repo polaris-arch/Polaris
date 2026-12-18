@@ -16,9 +16,11 @@ import { backupErrorText } from '@/domain/action-error-text';
 import { api } from '@/ipc';
 import {
   BACKUP_CATEGORIES,
-  normalizeBackupSelection,
+  backupCategoryLabel,
+  backupRestoreWarning,
   toggleBackupCategory,
   type BackupCategory,
+  type StandaloneTables,
 } from '@/domain/backup-categories';
 import { cn } from '@/lib/utils';
 import { Modal } from './Modal';
@@ -28,18 +30,6 @@ import { LOCAL_IMPORT_FILE_READ_TIMEOUT_MS, readLocalImportFile } from './local-
 /** Same limit as the backend's `MAX_BACKUP_BYTES`. */
 const BACKUP_MAX_BYTES = 16 * 1024 * 1024;
 
-const CATEGORY_LABEL_KEYS: Record<BackupCategory, string> = {
-  manualNodes: 'settings.advanced.backup.manualNodes',
-  meshNodes: 'settings.advanced.backup.meshNodes',
-  subscriptions: 'settings.backup.catSubscriptions',
-  customRules: 'settings.backup.catCustomRules',
-  dnsRules: 'settings.backup.catDnsRules',
-  dnsResources: 'settings.backup.catDnsResources',
-  appRules: 'settings.advanced.backup.appRules',
-  meshRouting: 'settings.backup.catMeshRouting',
-  generalSettings: 'settings.advanced.backup.generalSettings',
-};
-
 interface Picked {
   filePath: string;
   /** A dropped file has no path, so its text is imported as is. */
@@ -47,6 +37,7 @@ interface Picked {
   previewDigest: string;
   available: BackupCategory[];
   blockedCategories: BackupCategory[];
+  standaloneTables?: StandaloneTables;
   meshRoutingOwnerServerIds: string[];
   counts: Partial<Record<BackupCategory, number>>;
   unavailableInterfaceBindings: Partial<Record<BackupCategory, number>>;
@@ -98,13 +89,14 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
         content,
         previewDigest: r.previewDigest,
         available: r.available,
+        standaloneTables: r.standaloneTables,
         blockedCategories: r.blockedCategories ?? [],
         meshRoutingOwnerServerIds: r.meshRoutingOwnerServerIds ?? [],
         counts: r.counts ?? {},
         unavailableInterfaceBindings: r.unavailableInterfaceBindings ?? {},
       });
       const selectable = r.available.filter((cat) => !(r.blockedCategories ?? []).includes(cat));
-      setSelected(normalizeBackupSelection(selectable, selectable));
+      setSelected(new Set(selectable));
     } catch (e) {
       if (!hasInstance(instanceId)) return;
       console.error('[BackupImportDialog] import pick failed:', e);
@@ -117,7 +109,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
 
   const toggle = (cat: BackupCategory) => {
     if (picked?.blockedCategories.includes(cat)) return;
-    setSelected((prev) => toggleBackupCategory(prev, cat, picked?.available));
+    setSelected((prev) => toggleBackupCategory(prev, cat, picked?.available, picked?.standaloneTables));
   };
 
   const requestClose = () => {
@@ -183,9 +175,10 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
       kind: 'confirm',
       payload: {
         title: (t) => t('backupImport.confirmTitle'),
-        message: (t) => t('backupImport.confirmMsg', {
-          categories: categories.map((cat) => t(CATEGORY_LABEL_KEYS[cat])).join('\n• '),
-        }),
+        message: (t) => [
+          backupRestoreWarning(t, categories, picked.standaloneTables),
+          ...categories.map((cat) => backupCategoryLabel(t, cat, picked.standaloneTables)),
+        ].join('\n• '),
         confirmLabel: (t) => t('backupImport.restoreSelected'),
         danger: true,
         onCancel: () => {
@@ -286,7 +279,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
                       role="switch"
                       aria-checked={selected.has(cat)}
                       aria-disabled={picked.blockedCategories.includes(cat)}
-                      aria-label={t(CATEGORY_LABEL_KEYS[cat])}
+                      aria-label={backupCategoryLabel(t, cat, picked.standaloneTables)}
                       tabIndex={picked.blockedCategories.includes(cat) ? -1 : 0}
                       onClick={() => toggle(cat)}
                       onKeyDown={(e) => {
@@ -296,7 +289,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
                         }
                       }}
                     />
-                    <span>{t(CATEGORY_LABEL_KEYS[cat])}</span>
+                    <span>{backupCategoryLabel(t, cat, picked.standaloneTables)}</span>
                   </span>
                   <span className="mono" style={{ color: 'hsl(var(--fg-faint))' }}>
                     {picked.counts[cat] ?? '—'}
@@ -327,7 +320,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
               <path d="M12 8v5M12 16h.01" />
             </svg>
             <span>
-              {t('backupImport.replaceWarn')}
+              {backupRestoreWarning(t, selected, picked.standaloneTables)}
             </span>
           </div>
           {selectedUnavailableInterfaceBindings > 0 ? (

@@ -52,7 +52,11 @@ fn seeded_config(manager: &ConfigManager, tag: &str) -> Value {
     }]);
     config["dnsRuleOrder"] = json!([dns_rule_id]);
     config["customRuleSets"] = json!([{"id": format!("{tag}-rule-set")}]);
-    config["ruleResources"] = json!([{"id": format!("{tag}-rule-resource")}]);
+    config["ruleResources"] = json!([{
+        "id": format!("{tag}-rule-resource"), "name": "Fixture", "category": "custom",
+        "sourceUrl": "https://example.com/source.srs", "fileName": "source.srs",
+        "format": "binary", "size": 64, "downloadedAt": "2026-12-18T00:00:00Z"
+    }]);
     let mut dns_server = config["dnsServers"][0].clone();
     dns_server["id"] = json!(dns_server_id);
     dns_server["name"] = json!(format!("{tag} DNS"));
@@ -65,7 +69,8 @@ fn seeded_config(manager: &ConfigManager, tag: &str) -> Value {
         "id": app_id, "appId": "synthetic.browser", "action": "direct", "enabled": true
     }]);
     config["appRulesSeeded"] = json!(true);
-    config["customAppPresets"] = json!([{"id": format!("{tag}-preset")}]);
+    config["customAppPresets"] =
+        json!([{"id": format!("{tag}-preset"), "name":"Fixture", "emoji":"F"}]);
     config["logLevel"] = json!(if tag == "source" { "debug" } else { "warn" });
     // Synthetic markers only; never read or write the user's actual credentials or config.
     config["clashApiSecret"] = json!(format!("{tag}-local-secret"));
@@ -513,6 +518,25 @@ fn malformed_or_semantically_invalid_import_leaves_memory_disk_and_reopen_unchan
     let disk_before = std::fs::read(manager.path()).unwrap();
     for raw in ["not json", "{\"hello\":\"world\"}"] {
         assert!(parse_backup_content(raw).is_err());
+        assert_eq!(manager.current().unwrap(), before);
+        assert_eq!(std::fs::read(manager.path()).unwrap(), disk_before);
+    }
+
+    for (category, table) in [
+        (BackupCategory::AppRules, "customAppPresets"),
+        (BackupCategory::CustomRules, "ruleResources"),
+        (BackupCategory::CustomRules, "networkProfiles"),
+    ] {
+        let invalid = json!({ (table): [{"id":"bad-row", "name":42}] });
+        assert!(crate::commands::config::backup_import_save_core(
+            &manager,
+            &invalid,
+            &[category],
+            None,
+            "linux",
+            None,
+        )
+        .is_err());
         assert_eq!(manager.current().unwrap(), before);
         assert_eq!(std::fs::read(manager.path()).unwrap(), disk_before);
     }

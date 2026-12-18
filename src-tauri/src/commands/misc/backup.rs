@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::{Mutex, MutexGuard};
 
-use super::support::{node_platform, now_iso8601, today_yyyy_mm_dd};
+use super::support::{node_platform, now_iso8601};
 use crate::commands::picked_file::{
     classify, display_of, open_picked_for_read, with_picked_gateway_blocking, write_picked,
     FileGateway, FilePath, PickedTarget,
@@ -20,8 +20,9 @@ use crate::response::ApiResponse;
 use crate::runtime::AppRuntime;
 use polaris_store::backup::{
     build_backup_info, count_category, detect_categories, mesh_routing_owner_dependencies,
-    parse_backup_value, pick_categories, sanitize_unavailable_interface_bindings, BackupCategory,
-    BACKUP_CATEGORIES, BACKUP_FILE_VERSION, SHARED_DEPENDENCY_CONFLICT,
+    parse_backup_value, pick_categories, sanitize_unavailable_interface_bindings,
+    standalone_tables, BackupCategory, BACKUP_CATEGORIES, BACKUP_FILE_VERSION,
+    SHARED_DEPENDENCY_CONFLICT,
 };
 
 const MAX_BACKUP_BYTES: u64 = 16 * 1024 * 1024;
@@ -380,11 +381,12 @@ pub async fn backup_export(
         }
     };
 
+    let exported_at = now_iso8601();
     let backup = json!({
         "version": BACKUP_FILE_VERSION,
         "appVersion": app.package_info().version.to_string(),
         "platform": node_platform(),
-        "exportedAt": now_iso8601(),
+        "exportedAt": exported_at,
         "config": picked,
     });
 
@@ -404,7 +406,9 @@ pub async fn backup_export(
             return Ok(ApiResponse::ok(backup_failure("serializeFailed")));
         }
     };
-    let default_name = format!("polaris-backup-{}.polaris-backup", today_yyyy_mm_dd());
+    // iOS「保留两者」可能把序号追加到扩展名后，使再次导入时无法选中。
+    let stamp = exported_at.replace([':', '.'], "-");
+    let default_name = format!("polaris-backup-{stamp}.polaris-backup");
     let target = ask_save_path(&app, &default_name, &operation).await;
     // URI 支的插件 I/O 是同步阻塞的、且上游拿不到 fd 时会 panic ⇒ 经 `with_picked_gateway_blocking`
     // 派线程（桌面路径同样派到阻塞池）。`JoinError` 不许 `unwrap()`：那会把 panic 变回一个永不
@@ -584,6 +588,7 @@ pub async fn backup_import_pick(
         // 预览所见原始字节的 SHA-256；apply 必须原样带回，内容变了就拒绝。
         "previewDigest": preview_digest,
         "available": available,
+        "standaloneTables": standalone_tables(&parsed.config),
         "blockedCategories": blocked_categories,
         "meshRoutingOwnerServerIds": mesh_routing_owner_server_ids,
         "counts": counts,

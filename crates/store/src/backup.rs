@@ -34,9 +34,12 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Deserialize;
 use serde_json::{Map, Value};
+
+use polaris_config_engine::user_config::CustomAppPreset;
 
 use polaris_config_engine::user_config::dns_constants::is_sentinel_selection;
 use polaris_config_engine::user_config::mesh_route_state::MeshRoutePolicy;
@@ -272,24 +275,44 @@ fn has_independent_rule_planes(config: &Value) -> bool {
 fn backup_rule_counts(backup: &Value) -> (usize, usize) {
     let legacy = (!has_independent_rule_planes(backup)).then(|| normalize_policy_backup(backup));
     let rules = legacy.as_ref().unwrap_or(backup);
-    (arr_len(rules, "trafficRules"), arr_len(rules, "dnsRules"))
+    let traffic = rules["trafficRules"].as_array().map_or(0, |rows| {
+        rows.iter()
+            .filter(|row| crate::migrate::is_traffic_rule(row))
+            .count()
+    });
+    (traffic, arr_len(rules, "dnsRules"))
 }
 
-/// Whether the import preview offers rule rows that can depend on DNS resources.
+/// Show the data that will be merged when the category has no rule rows.
+/// These names affect the preview only, never the contents of the backup.
 #[must_use]
-pub fn has_backup_dns_rules(backup: &Value) -> bool {
-    backup_rule_counts(backup).1 > 0
+pub fn standalone_tables(backup: &Value) -> BTreeMap<&'static str, Vec<&'static str>> {
+    let mut tables = BTreeMap::new();
+    let (traffic, dns) = backup_rule_counts(backup);
+    if let Some(owner) = standalone_rule_category(backup, traffic, dns) {
+        let shared: Vec<_> = SHARED_RULE_TABLES
+            .into_iter()
+            .filter(|key| arr_len(backup, key) > 0)
+            .collect();
+        if !shared.is_empty() {
+            tables.insert(owner.as_str(), shared);
+        }
+    }
+    if arr_len(backup, "appRules") == 0 && arr_len(backup, "customAppPresets") > 0 {
+        tables.insert(BackupCategory::AppRules.as_str(), vec!["customAppPresets"]);
+    }
+    tables
 }
 
-/// Either selected plane can carry all shared tables. Offer a single owner in
-/// the preview, including for sparse backups that contain only those tables.
-fn shared_rule_category(backup: &Value, traffic_rules: usize, dns_rules: usize) -> BackupCategory {
-    if traffic_rules == 0
-        && (dns_rules > 0 || (backup["dnsRules"].is_array() && !backup["trafficRules"].is_array()))
-    {
-        BackupCategory::DnsRules
+/// 两个平面都为空时仅列一次。旧备份即使有 DNS 规则，仍可单选其自定义规则集。
+fn standalone_rule_category(backup: &Value, traffic: usize, dns: usize) -> Option<BackupCategory> {
+    if traffic != 0 || (dns != 0 && arr_len(backup, "customRuleSets") == 0) {
+        return None;
+    }
+    if dns == 0 && backup["dnsRules"].is_array() && !backup["trafficRules"].is_array() {
+        Some(BackupCategory::DnsRules)
     } else {
-        BackupCategory::CustomRules
+        Some(BackupCategory::CustomRules)
     }
 }
 
@@ -364,10 +387,12 @@ pub fn count_category(config: &Value, cat: BackupCategory) -> usize {
                     traffic + arr_len(config, "customRuleSets")
                 }
                 BackupCategory::DnsRules if dns > 0 => dns,
-                _ if shared_rule_category(config, traffic, dns) == cat => SHARED_RULE_TABLES
-                    .into_iter()
-                    .map(|key| arr_len(config, key))
-                    .sum(),
+                _ if standalone_rule_category(config, traffic, dns) == Some(cat) => {
+                    SHARED_RULE_TABLES
+                        .into_iter()
+                        .map(|key| arr_len(config, key))
+                        .sum()
+                }
                 _ => 0,
             }
         }
@@ -564,6 +589,16 @@ fn portable_rule_resource(mut resource: Value) -> Value {
     resource
 }
 
+// A re-download can change the local timestamp without changing the definition.
+// Compare only. Keep the local validators and download time on an equivalent row.
+fn rule_resource_definition(row: &Value) -> Value {
+    let mut fields = portable_rule_resource(row.clone());
+    if let Some(object) = fields.as_object_mut() {
+        object.remove("downloadedAt");
+    }
+    fields
+}
+
 fn portable_rule_resources(mut resources: Value) -> Value {
     if let Some(entries) = resources.as_array_mut() {
         entries.iter_mut().for_each(strip_rule_resource_validators);
@@ -692,11 +727,11 @@ pub fn merge_categories(
         let normalized = normalize_policy_backup(backup);
         let traffic = arr_len(&normalized, "trafficRules");
         let dns = arr_len(&normalized, "dnsRules");
-        let shared_category = shared_rule_category(backup, traffic, dns);
-        let has_shared_data = SHARED_RULE_TABLES
-            .into_iter()
-            .any(|key| arr_len(backup, key) > 0);
-        let restores_shared = |category| category == shared_category && has_shared_data;
+        let standalone = standalone_rule_category(backup, traffic, dns).filter(|_| {
+            SHARED_RULE_TABLES
+                .into_iter()
+                .any(|key| arr_len(backup, key) > 0)
+        });
 
         // 流量规则独立整类替换；旧字段同步为回滚兼容镜像。
         if sel(BackupCategory::CustomRules) {
@@ -711,7 +746,7 @@ pub fn merge_categories(
                     "routeRuleOrder",
                     arr_or_empty(&normalized, "routeRuleOrder"),
                 );
-            } else if !restores_shared(BackupCategory::CustomRules) {
+            } else if standalone != Some(BackupCategory::CustomRules) {
                 skipped.push(BackupCategory::CustomRules);
             }
         }
@@ -730,7 +765,7 @@ pub fn merge_categories(
                     "dnsRuleOrder",
                     arr_or_empty(&normalized, "dnsRuleOrder"),
                 );
-            } else if !restores_shared(BackupCategory::DnsRules) {
+            } else if standalone != Some(BackupCategory::DnsRules) {
                 skipped.push(BackupCategory::DnsRules);
             }
         }
@@ -739,7 +774,7 @@ pub fn merge_categories(
         // different definition for the same ID. Both planes being selected
         // is insufficient: their rule rows must actually be replaced.
         let replace_both = replace_traffic_rules && replace_dns_rules;
-        if replace_traffic_rules || replace_dns_rules || (has_shared_data && sel(shared_category)) {
+        if replace_traffic_rules || replace_dns_rules || standalone.is_some_and(sel) {
             for key in SHARED_RULE_TABLES {
                 let Some(incoming) = backup.get(key).filter(|value| value.is_array()) else {
                     continue;
@@ -911,9 +946,14 @@ fn merge_dependency_rows(
             Some(local) if replace_conflicts => *local = row.clone(),
             Some(local) if *local == *row => {}
             Some(local)
+                if key == "customAppPresets"
+                    && matches!(
+                        (CustomAppPreset::deserialize(&*local), CustomAppPreset::deserialize(row)),
+                        (Ok(existing), Ok(imported)) if existing == imported
+                    ) => {}
+            Some(local)
                 if key == "ruleResources"
-                    && portable_rule_resource(local.clone())
-                        == portable_rule_resource(row.clone()) => {}
+                    && rule_resource_definition(local) == rule_resource_definition(row) => {}
             Some(_) => {
                 conflicts.insert(format!("{key}:{id}"));
             }

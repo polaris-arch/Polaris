@@ -44,7 +44,7 @@ fn cfg() -> Value {
         "ruleResources": [{ "id": "res1" }],
         "appRules": [{ "id": "a1", "appId": "chrome" }],
         "appRulesSeeded": true,
-        "customAppPresets": [{ "id": "p1" }],
+        "customAppPresets": [{ "id": "p1", "name": "One", "emoji": "1" }],
         "clashApiSecret": "SUPERSECRET",
         "privacyPassword": "hunter2",
         "privacyPasswordHash": "d34db33f$c0ffee",
@@ -720,10 +720,13 @@ fn shared_data_exports_and_restores_under_the_selected_rule_plane() {
     let source = json!({
         "servers":[],
         "networkProfiles":[profile("independent-profile", "unused")],
-        "ruleResources":[{"id":"independent-resource","etag":"source-validator"}],
+        "ruleResources":[{"id":"independent-resource","name":"Resource","category":"custom",
+            "sourceUrl":"https://example.com/resource.srs","fileName":"resource.srs","format":"binary",
+            "size":100,"downloadedAt":"2026-12-18T00:00:00Z","etag":"source-validator"}],
     });
     let current_resource = current["ruleResources"][0].clone();
-    let restored_resource = json!({"id":"independent-resource"});
+    let mut restored_resource = source["ruleResources"][0].clone();
+    restored_resource.as_object_mut().unwrap().remove("etag");
     let mut dns_source = source.clone();
     dns_source["dnsServers"] = json!([{"id":"incoming-dns-server"}]);
     let legacy = parse_backup_content(&source.to_string()).unwrap();
@@ -732,7 +735,10 @@ fn shared_data_exports_and_restores_under_the_selected_rule_plane() {
         (pick_categories(&dns_source, &[C::DnsRules]), C::DnsRules),
         (legacy.config, C::CustomRules),
     ] {
-        assert!(!has_backup_dns_rules(&backup));
+        assert_eq!(
+            standalone_tables(&backup)[owner.as_str()],
+            ["ruleResources", "networkProfiles"]
+        );
         let preview = detect_categories(&backup);
         if owner == C::DnsRules {
             assert_eq!(preview, [C::DnsRules, C::DnsResources]);
@@ -760,9 +766,15 @@ fn shared_data_exports_and_restores_under_the_selected_rule_plane() {
         ] {
             assert_eq!(restored.config[key], current[key], "{owner:?} {key}");
         }
-        let again = merge_categories(&restored.config, &backup, &[owner]);
+        let mut refreshed = backup.clone();
+        refreshed["ruleResources"][0]["downloadedAt"] = json!("2026-12-18T02:00:00Z");
+        let again = merge_categories(&restored.config, &refreshed, &[owner]);
         assert_eq!(again.config, restored.config);
         assert!(again.conflicts.is_empty());
+        refreshed["ruleResources"][0]["sourceUrl"] = json!("https://example.com/changed.srs");
+        assert!(!merge_categories(&restored.config, &refreshed, &[owner])
+            .conflicts
+            .is_empty());
         assert_eq!(
             merge_categories(&current, &backup, &[C::GeneralSettings]).config,
             current
@@ -793,6 +805,28 @@ fn skipped_traffic_rules_still_import_explicit_dns_rule_dependencies() {
 }
 
 #[test]
+fn independent_rule_set_remains_selectable_with_legacy_dns_and_resolution_only_rows() {
+    let current = cfg();
+    let backup = json!({
+        "configSchemaVersion":3,
+        "trafficRules":[{"id":"mirror","effects":{"route":{"resolutionOnly":true}}}],
+        "dnsRules":[{"id":"dns","type":"domain","values":["sample.example"]}],
+        "customRuleSets":[{"id":"incoming"}],
+        "dnsServers":[{"id":"foreign"}],
+    });
+    assert_eq!(
+        standalone_tables(&backup)["customRules"],
+        ["customRuleSets"]
+    );
+    assert_eq!(count_category(&backup, C::CustomRules), 1);
+    let out = merge_categories(&current, &backup, &[C::CustomRules]);
+    assert_eq!(out.config["customRuleSets"][1]["id"], "incoming");
+    for key in ["trafficRules", "dnsRules", "dnsServers"] {
+        assert_eq!(out.config[key], current[key]);
+    }
+}
+
+#[test]
 fn preview_of_legacy_shared_rule_offers_both_rule_planes() {
     let legacy = json!({
         "servers": [], "configSchemaVersion": 2,
@@ -813,7 +847,7 @@ fn preview_of_legacy_shared_rule_offers_both_rule_planes() {
     );
     assert_eq!(count_category(&parsed.config, C::CustomRules), 1);
     assert_eq!(count_category(&parsed.config, C::DnsRules), 1);
-    assert!(has_backup_dns_rules(&parsed.config));
+    assert!(standalone_tables(&parsed.config).is_empty());
     let current = cfg();
     let dns_only = merge_categories(&current, &parsed.config, &[C::DnsRules]);
     assert_eq!(dns_only.config["trafficRules"], current["trafficRules"]);
@@ -886,7 +920,10 @@ fn merge_app_rules_empty_is_skipped() {
 fn independent_app_presets_preview_and_restore_without_replacing_rules() {
     let mut current = cfg();
     current["appRules"][0]["appId"] = json!("p1");
-    let source = json!({"appRules":[], "customAppPresets":[{"id":"p1"},{"id":"p2"}]});
+    let source = json!({"appRules":[], "customAppPresets":[
+        {"id":"p1", "name":"One", "emoji":"1", "packageNames":[]},
+        {"id":"p2", "name":"Two", "emoji":"2"}
+    ]});
     let backup = pick_categories(&source, &[C::AppRules]);
     assert_eq!(detect_categories(&backup), [C::AppRules]);
     assert_eq!(count_category(&backup, C::AppRules), 2);
@@ -895,7 +932,10 @@ fn independent_app_presets_preview_and_restore_without_replacing_rules() {
     assert!(restored.conflicts.is_empty());
     assert_eq!(
         restored.config["customAppPresets"],
-        source["customAppPresets"]
+        json!([
+            current["customAppPresets"][0],
+            source["customAppPresets"][1]
+        ])
     );
     for key in ["appRules", "appRulesSeeded"] {
         assert_eq!(restored.config[key], current[key]);

@@ -39,9 +39,9 @@ api.backup.export = async (categories) => {
   control.exportCalls.push(categories);
   return control.exportResult;
 };
-api.backup.importPick = async () => ({ canceled: false, ...control.pickedFile, previewDigest: 'preview-digest',
+api.backup.importPick = async () => ({ canceled: false, previewDigest: 'preview-digest',
   available: ['manualNodes', 'subscriptions', 'meshRouting'], counts: { manualNodes: 2, subscriptions: 3 },
-  blockedCategories: ['meshRouting'], meshRoutingOwnerServerIds: [${JSON.stringify(meshOwner)}] });
+  blockedCategories: ['meshRouting'], meshRoutingOwnerServerIds: [${JSON.stringify(meshOwner)}], ...control.pickedFile });
 api.backup.importApply = async (filePath, categories, previewDigest) => {
   control.calls.push({ filePath, categories, previewDigest });
   return control.result;
@@ -194,6 +194,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile backup feedbac
       // The export safety hint is static while sensitive categories remain selected.
       expect(await page.locator('[data-backup-sensitive-warning]').innerText()).toBe(zhCN.settings.backup.sensitiveExportHint);
       expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls)).toHaveLength(2);
+    } finally { await page.close(); }
+  }, 45_000);
+
+  it('can restore a standalone profile without replacing DNS servers', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 740 } });
+    try {
+      await page.goto(origin + '/__backup-restore');
+      const pick = page.getByRole('button', { name: '导入…' });
+      await pick.waitFor();
+      await page.evaluate(() => Object.assign((window as any).__backupRestoreTest.pickedFile, {
+        available: ['dnsRules', 'dnsResources'], counts: { dnsRules: 1, dnsResources: 3 },
+        standaloneTables: { dnsRules: ['networkProfiles'] },
+      }));
+      await pick.click();
+      const profile = page.locator('[data-setting="backup-import-dnsRules"]');
+      await profile.getByText('网络场景', { exact: true }).waitFor();
+      expect(await page.locator('body').innerText()).toContain(zhCN.backupImport.mixedWarn.replace('{{categories}}', '网络场景'));
+      await page.locator('[data-setting="backup-import-dnsResources"] [role="switch"]').click();
+      expect(await profile.locator('[role="switch"]').getAttribute('aria-checked')).toBe('true');
+      await page.locator('[data-setting="backup-import-actions"]').getByRole('button', { name: '恢复所选' }).click();
+      const dialog = page.getByRole('dialog');
+      expect(await dialog.innerText()).toContain(zhCN.backupImport.mergeWarn);
+      expect(await dialog.innerText()).toContain('所选类别：网络场景。');
+      await dialog.getByRole('button', { name: '恢复所选' }).click();
+      await page.waitForFunction(() => (window as any).__backupRestoreTest.calls.length === 1);
+      expect(await page.evaluate(() => (window as any).__backupRestoreTest.calls[0].categories)).toEqual(['dnsRules']);
     } finally { await page.close(); }
   }, 45_000);
 
