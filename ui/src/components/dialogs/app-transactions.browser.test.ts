@@ -3728,16 +3728,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     const primary = page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true });
     await primary.waitFor({ state: 'visible' });
     expect(await repair.getByRole('button', { name: zhCN.helper.repairAction, exact: true }).count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await primary.click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
     expect(await dialog.textContent()).toContain(zhCN.helper.stopAndUpgradeWarning);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.evaluate('window.__feedback.captureConfirm()');
     await dialog.getByRole('button', { name: zhCN.common.cancel, exact: true }).click();
     await page.evaluate('window.__feedback.savedConfirm()');
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.getByRole('button', { name: zhCN.helper.recheck, exact: true }).click();
     await page.waitForFunction('window.__feedback.forcedChecks >= 2');
     await primary.click();
@@ -3745,11 +3745,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await dialog.getByRole('button', { name: zhCN.helper.stopAndUpgradeConfirm, exact: true }).click();
     await page.evaluate('window.__feedback.savedConfirm(); window.__feedback.savedConfirm()');
     await page.waitForFunction('window.__feedback.installs === 2');
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary', 'stopAndUpgrade']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair', 'stopAndUpgrade']);
     await page.evaluate('window.__feedback.release("cancelled")');
     await page.waitForFunction(copy => document.querySelector('[data-testid="helper-install-failure"]')?.textContent?.includes(copy), zhCN.helper.actionError.cancelled);
     expect(await page.getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary', 'stopAndUpgrade']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair', 'stopAndUpgrade']);
     await page.close();
   }));
 
@@ -3932,7 +3932,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.evaluate('window.__feedback.returnToHelper()');
     await page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).waitFor({ state: 'visible' });
     expect(await page.getByRole('dialog').count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.close();
   }));
 
@@ -3948,7 +3948,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await primary.waitFor();
     expect(await primary.isDisabled()).toBe(true);
     await primary.evaluate(element => { (element as HTMLButtonElement).click(); (element as HTMLButtonElement).click(); });
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.evaluate('window.__feedback.release(null)');
     await page.locator('[data-s="installed"]').waitFor();
     const installed = page.locator('[data-s="installed"]');
@@ -3962,7 +3962,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     expect(await page.evaluate('window.__feedback.forcedChecks')).toBeGreaterThanOrEqual(1);
     expect(await page.locator('[data-testid="helper-install-failure"]').count()).toBe(0);
     expect(await page.getByRole('dialog').count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.close();
   }));
 
@@ -3981,7 +3981,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
     expect(await page.locator('[data-s="installed"]').count()).toBe(1);
     expect(await page.locator('[data-s="needs-repair"]').count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.close();
   }));
 
@@ -3998,7 +3998,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.evaluate('window.__feedback.savedConfirm(); window.__feedback.returnToHelper()');
     await page.locator('[data-s="needs-upgrade"]').getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).waitFor();
     expect(await page.getByRole('dialog').count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.close();
   }));
 
@@ -4063,12 +4063,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await dialog.waitFor({ state: 'hidden' });
     expect(await dialog.getAttribute('aria-hidden')).toBe('true');
     expect(await page.locator('dialog[open]').count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     expect(await page.evaluate('window.__feedback.unexpected')).toEqual([]);
     await page.close();
   }));
 
-  it('Helper raw ordinary installer failure does not authorize migration', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+  it('Helper raw macOS repair failure does not authorize migration', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale: 'zh-CN' });
     await openFixture(page, origin + '/__feedback?helper-bridge');
     await page.locator('[data-s="needs-repair"]').getByRole('button', { name: zhCN.helper.repairAction, exact: true }).click();
@@ -4076,7 +4076,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('feedback presentation
     await page.evaluate('window.__feedback.release("installerFailed")');
     await page.locator('[data-testid="helper-install-failure"]').waitFor();
     expect(await page.getByRole('button', { name: zhCN.helper.stopAndUpgradeAction, exact: true }).count()).toBe(0);
-    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['ordinary']);
+    expect(await page.evaluate('window.__feedback.installModes')).toEqual(['repair']);
     await page.close();
   }));
 
