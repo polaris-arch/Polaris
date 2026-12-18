@@ -60,17 +60,19 @@ pub fn write_token(path: &Path) -> io::Result<String> {
 pub(crate) fn write_new_token_content(path: &Path, token: &str) -> io::Result<()> {
     use std::io::Write;
 
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path)?.write_all(token.as_bytes())
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "client token path has no parent",
+        )
+    })?;
+    fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(token.as_bytes())?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(path)
+        .map(|_| ())
+        .map_err(|error| error.error)
 }
 
 /// 把已知 token 内容写入指定路径（0600）。

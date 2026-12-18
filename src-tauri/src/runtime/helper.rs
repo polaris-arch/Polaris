@@ -885,6 +885,7 @@ pub struct HelperRuntime {
     start_identity: Mutex<Option<(u32, u64)>>,
     /// All runtimes sharing this helper retain their own direct Child fence.
     core_mutation_fences: Mutex<CoreMutationFences>,
+    installation: Mutex<()>,
     trusted_release_registration:
         Mutex<Option<Result<TrustedReleaseCore, TrustedReleaseRegistrationError>>>,
     /// 与 `sys_ops` 同一隔离边界：测试 fixture 不仅要把“已安装”探测钉成 false，直接调用
@@ -910,6 +911,7 @@ impl HelperRuntime {
             sys_ops: Arc::new(|| Box::new(StdSysOps)),
             start_identity: Mutex::new(None),
             core_mutation_fences: Mutex::new(CoreMutationFences::default()),
+            installation: Mutex::default(),
             trusted_release_registration: Mutex::default(),
             #[cfg(test)]
             never_connect: false,
@@ -1012,6 +1014,7 @@ impl HelperRuntime {
             sys_ops: Arc::new(|| Box::new(NeverInstalled)),
             start_identity: Mutex::new(None),
             core_mutation_fences: Mutex::new(CoreMutationFences::default()),
+            installation: Mutex::default(),
             trusted_release_registration: Mutex::default(),
             never_connect: true,
             status_override: Mutex::default(),
@@ -1385,6 +1388,14 @@ impl HelperRuntime {
     /// StopAndUpgrade requires explicit confirmation covering all sessions managed by this helper.
     #[must_use]
     pub fn install_with_mode(&self, mode: HelperInstallMode) -> HelperActionResult {
+        // Settings and TUN may arrive together. Recheck readiness only after the
+        // previous install has registered and published its client credential.
+        let Ok(_installation) = self.installation.lock() else {
+            return self.action_failed(
+                HelperActionErrorCode::Failed,
+                "helper installation lock poisoned",
+            );
+        };
         if mode.supported_on(self.platform)
             && (mode == HelperInstallMode::Upgrade
                 || (uses_trusted_release_registration(self.platform)

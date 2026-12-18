@@ -13,6 +13,8 @@ getrandom = "0.4"
 thiserror = "2"
 # log = 连接 / 重连 / 装卸事件 facade（生产侧由 host 接管；测试侧 no-op）。
 log = "0.4"
+# Publish a complete first-use client credential without replacing an existing file.
+tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 # Existing locked dependency, safe bounded Unix connect without detached workers.
@@ -47,8 +49,6 @@ windows-sys = { version = "0.101", features = [
 test-utils = []
 
 [dev-dependencies]
-# tempfile = token 文件 / 脚本落盘的临时目录（token.rs / manager.rs 测试）。
-tempfile = "3"
 # 源码级门的取材锚点（`polaris_source_probe::crate_source!` 等宏）。dev-only：
 # 不进 lib 依赖图，不进包。零第三方依赖（只用 std）⇒ Cargo.lock 与 THIRD-PARTY 均无新增。
 polaris-source-probe = { version = "1.0.0", path = "../source-probe" }

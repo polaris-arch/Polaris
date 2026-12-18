@@ -1185,7 +1185,14 @@ fn mac_install_publishes_first_client_token_only_after_success() {
         manager.install(&params, &cancel).unwrap(),
         EscalationOutcome::Cancelled
     );
+    assert_eq!(
+        token::write_new_token_content(&token_path, "replacement")
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
     assert_eq!(token::read_token(&token_path), token);
+    assert_eq!(std::fs::read_dir(token_dir.path()).unwrap().count(), 1);
 }
 
 #[test]
