@@ -920,7 +920,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
         await speed.evaluate(el=>{(el as HTMLButtonElement).click();(el as HTMLButtonElement).click();});
         const count=background?2:1;
         await page.waitForFunction(expected=>(window as any).__networkTest.speeds.length===expected,count);
-        if(surface!=='desktop')expect(await page.locator('.h-exit-address').innerText()).toBe('未检测');
+        if(surface!=='desktop')expect(await page.locator('.h-exit-address').innerText()).toBe(surface==='ios'?'—':'未检测');
         expect(await button.isDisabled()).toBe(true);
         expect(await page.evaluate(()=>{const n=(window as any).__networkTest;return [n.manual,n.raw,n.cancels];})).toEqual([[],[],[]]);
         await page.evaluate(()=>(window as any).__networkTest.release('speed'));

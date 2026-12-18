@@ -73,7 +73,7 @@ export function inMobileShell(
         </MobileShell>
         <MobileFormHost />
       </div>
-      <MobileLockOverlay locked={locked} />
+      <MobileLockOverlay locked={locked} pending={!initial.privacyModeResolved} />
       <MeasurementStartNotice disabled={locked} />
     </>,
   );
