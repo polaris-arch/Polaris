@@ -389,6 +389,7 @@ pub async fn proxy_get_status(
             if phase == Some(crate::runtime::proxy::AndroidSystemVpnPhase::Ready)
                 && state.proxy.adopt_system_core().await
             {
+                state.proxy().refresh_native_auto_observation().await;
                 return proxy_status_response(state.proxy());
             }
             if state.proxy().core_generation() == status.main_generation {

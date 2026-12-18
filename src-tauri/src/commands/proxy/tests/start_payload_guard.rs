@@ -71,17 +71,29 @@ fn start_reads_the_config_from_disk_not_from_the_caller() {
     );
 }
 
-/// A status read that adopts the running iOS Core must project that Core's exit.
+/// A status read that adopts the running iOS or Android Core must project that Core's exit.
 #[test]
 fn status_reads_the_exit_after_adopting_the_running_core() {
     let src = crate_code("commands/proxy.rs");
     let body = top_level_fn_body(&src, "pub async fn proxy_get_status(");
-    let adopt = body
-        .find("state.proxy.adopt_system_core().await")
-        .expect("iOS status read adopts the running Core");
-    let refresh = body
-        .find("refresh_native_auto_observation().await")
-        .expect("status read refreshes the native exit");
-    let snapshot = body.find("proxy_status_response(state.proxy())").unwrap();
-    assert!(adopt < refresh && refresh < snapshot);
+    let adoptions: Vec<_> = body
+        .match_indices("state.proxy.adopt_system_core().await")
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        adoptions.len(),
+        2,
+        "iOS and Android status reads adopt the running Core"
+    );
+    for adopt in adoptions {
+        let rest = &body[adopt..];
+        let refresh = rest
+            .find("refresh_native_auto_observation().await")
+            .expect("status read refreshes the native exit after adopting");
+        let snapshot = rest.find("proxy_status_response(state.proxy())").unwrap();
+        assert!(
+            refresh < snapshot,
+            "the adopted Core's exit is read before its status"
+        );
+    }
 }
