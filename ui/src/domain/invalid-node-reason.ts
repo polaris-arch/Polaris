@@ -36,9 +36,22 @@ export const INVALID_NODE_REASON_KEY: Readonly<Record<string, string>> = {
   // Tailcat（config-engine `tailcat_emit_check`）：两把服务端 key 缺失/形态不对、DERP 模式冲突。
   'tailcat-key-invalid': 'nodes.invalidTailcatKey',
   'tailcat-derp-invalid': 'nodes.invalidTailcatDerp',
-  // MASQUE（config-engine `build_masque_endpoint`）：path 非空且不以 / 开头、version 超出内核 0–3。
   'masque-path-invalid': 'nodes.invalidMasquePath',
   'masque-version-invalid': 'nodes.invalidMasqueVersion',
+  'masque-address-invalid': 'node.codecError.masqueAddressInvalid',
+  'masque-protocol-invalid': 'nodes.invalidMasqueProtocol',
+  'masque-http2-connect-mode-invalid': 'nodes.invalidMasqueConnectMode',
+  'masque-boolean-option-invalid': 'nodes.invalidMasqueOptions',
+  'ikev2-settings-missing': 'nodes.invalidIkev2Settings',
+  'ikev2-server-invalid': 'nodes.invalidIkev2Server',
+  'ikev2-transport-invalid': 'nodes.invalidIkev2Transport',
+  'ikev2-authentication-method-invalid': 'node.codecError.ikev2AuthRequired',
+  'ikev2-credentials-incomplete': 'node.codecError.ikev2AuthRequired',
+  'ikev2-client-certificate-incomplete': 'node.codecError.ikev2AuthRequired',
+  'ikev2-eap-tls-incomplete': 'node.codecError.ikev2AuthRequired',
+  'ikev2-certificate-source-conflict': 'node.codecError.ikev2AuthRequired',
+  'ikev2-certificate-empty': 'nodes.invalidIkev2Certificate',
+  'ikev2-settings-invalid': 'nodes.invalidIkev2Settings',
   // 自定义节点的 outbound JSON 不是带 string `type` 的对象（`INVALID_REASON_CUSTOM_MALFORMED`）。
   'custom-outbound-malformed': 'nodes.invalidCustomOutbound',
   // 自定义端点的类型不支持 detour，或 WireGuard 端点带监听端口（`INVALID_REASON_CUSTOM_DETOUR_UNSUPPORTED`）。

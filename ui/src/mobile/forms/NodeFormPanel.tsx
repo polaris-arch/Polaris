@@ -53,7 +53,6 @@ import { toast } from '@/lib/error-handler';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import {
   normalizeSelectOptions,
-  parseNumberField,
   draftFromSpecs,
   type FormValue,
   type FormValues,
@@ -73,7 +72,7 @@ import {
   type ProbeDisplay,
 } from '@/components/dialogs/node-spec';
 import { protoCodec, ProtoCodecError } from '@/components/dialogs/proto-codec';
-import { meshTunnelDraftError } from '@/components/dialogs/mesh-form-layout';
+import { meshTunnelDraftError, nodeFormPort } from '@/components/dialogs/mesh-form-layout';
 import { applyMeshInboundPolicy, meshInboundPolicyError, normalizeMeshInboundPolicy } from '@/components/dialogs/mesh-inbound-policy';
 import { applyDetour, detourDraftValue, endpointDetourOptions } from '@/components/dialogs/detour-options';
 import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
@@ -131,7 +130,7 @@ export function NodeFormPanel({
   const [proto, setProto] = useState<NodeProto>(initProto);
   const [name, setName] = useState(base?.name ?? '');
   const [address, setAddress] = useState(base?.address ?? '');
-  const [portStr, setPortStr] = useState(base?.port != null ? String(base.port) : '443');
+  const [portStr, setPortStr] = useState(initProto === 'ikev2-client' && !base?.port ? '' : base?.port?.toString() ?? '443');
   const [detour, setDetour] = useState(detourDraftValue(base));
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const [draft, setDraft] = useState<FormValues>(() =>
@@ -185,6 +184,7 @@ export function NodeFormPanel({
     keyRevision.current += 1;
     setTcKeyBusy(false);
     setProto(next);
+    if (proto === 'ikev2-client' && portStr === '') setPortStr('443');
     /* 换协议：公共字段（名/址/端口/detour）留在各自 state；协议特定字段重置为新协议默认
        （逐字同桌面 `NodeDialog.changeProto`）。 */
     const nextDraft = draftFromSpecs(allFields(next));
@@ -343,7 +343,7 @@ export function NodeFormPanel({
       }
     }
     const nameEmpty = name.trim() === '';
-    const port = parseNumberField(portStr);
+    const port = nodeFormPort(proto, portStr, draft);
     /* 无地址协议（Tor / Tailcat）不收地址行，也就不校验它；落盘写空地址 + 0 端口（同桌面 D8）。 */
     const addressless = isAddresslessProtocol(proto);
     const addrEmpty = !addressless && (address.trim() === '' || port === undefined);
@@ -460,7 +460,11 @@ export function NodeFormPanel({
       if (!isEdit) onAdded?.(full.protocol);
       if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
     } catch (e) {
-      console.error('[mobile-node-form] save failed:', e);
+      if (proto === 'ikev2-client') {
+        console.error('[mobile-node-form] IKEv2 save failed:', e instanceof ProtoCodecError || e instanceof IpcError ? e.code : 'unknown');
+      } else {
+        console.error('[mobile-node-form] save failed:', e);
+      }
       /* 编解码被拒（证书固定值 / DERP 行 / 扩展 JSON 非法…）⇒ 展开出错字段所在的那一组（同桌面）。 */
       // The shared codec identifies most rejected fields directly. Certificate pin
       // and custom JSON errors predate that metadata; both have an unambiguous
@@ -575,7 +579,7 @@ export function NodeFormPanel({
               className="m-form-input"
               inputMode="numeric"
               value={portStr}
-              placeholder={defaultPortPlaceholder(proto)}
+              placeholder={defaultPortPlaceholder(proto, draft.ikeTransport)}
               aria-label={t('node.port')}
               onChange={(e) => {
                 setPortStr(e.target.value);

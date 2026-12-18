@@ -69,20 +69,19 @@ describe('groupServersBySubscription —— 空订阅的可达性', () => {
       server('oc', { protocol: 'openconnect' }),
       server('ovpn', { protocol: 'openvpn-client', meshRoutes: ['10.10.0.0/16'] }),
       server('mq', { protocol: 'masque-client' }),
+      server('ike', { protocol: 'ikev2-client' }),
       server('proxy'),
     ]);
-    expect(groups.find((g) => g.id === 'mesh')!.servers.map((s) => s.id)).toEqual(['oc', 'ovpn', 'mq']);
+    expect(groups.find((g) => g.id === 'mesh')!.servers.map((s) => s.id)).toEqual(['oc', 'ovpn', 'mq', 'ike']);
     expect(groups.find((g) => g.id === 'manual')!.servers.map((s) => s.id)).toEqual(['proxy']);
   });
 
-  it('订阅归属优先：订阅下发的 endpoint 不会被抽到本地组网组', () => {
-    const groups = groupServersBySubscription(
-      [server('oc-sub', { protocol: 'openconnect', subscriptionId: 's1' })],
-      [sub('s1')],
-      true,
-    );
+  it('subscribed VPN endpoints stay in their subscription groups', () => {
+    const nodes = (['openconnect', 'masque-client', 'ikev2-client'] as const)
+      .map((protocol) => server(protocol, { protocol, subscriptionId: 's1' }));
+    const groups = groupServersBySubscription(nodes, [sub('s1')], true);
     expect(groups.find((g) => g.id === 'mesh')!.servers).toEqual([]);
-    expect(groups.find((g) => g.id === 's1')!.servers.map((s) => s.id)).toEqual(['oc-sub']);
+    expect(groups.find((g) => g.id === 's1')!.servers).toEqual(nodes);
   });
 });
 

@@ -37,6 +37,7 @@
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { protocolLabel } from '@/components/screens/nodes/nodes-logic';
 import { api } from '@/ipc';
 import type { ImportParseResult } from '@/contracts/types';
 import { admitMeshSingletons } from '@/domain/endpoint-routes';
@@ -331,7 +332,7 @@ export function ImportFormPanel({
                 {n.protocol === 'custom' ? (
                   <span className="m-form-err">{t('import.unsupportedBadge')}</span>
                 ) : (
-                  <span className="m-form-hint">{n.protocol}</span>
+                  <span className="m-form-hint">{n.protocol === 'masque-client' || n.protocol === 'ikev2-client' ? protocolLabel(n.protocol) : n.protocol}</span>
                 )}
               </li>
             ))}

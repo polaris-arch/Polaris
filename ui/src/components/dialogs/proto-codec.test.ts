@@ -218,6 +218,28 @@ const SAMPLES: Record<NodeProto, ServerConfig> = {
     },
   },
   // MASQUE：地址 / Basic 凭据 / TLS 在顶层，设置块只装内核键名的 path/headers/version/mtu（+ 透传袋）。
+  'ikev2-client': {
+    ...META,
+    protocol: 'ikev2-client',
+    port: 4500,
+    meshRoutes: ['10.77.0.0/24'],
+    onDemand: true,
+    ikev2ClientSettings: {
+      transport: 'udp_encapsulation',
+      tcp_fallback: true,
+      tcp_fallback_port: 9443,
+      local_id: 'client.example',
+      remote_id: 'server.example',
+      eap_tls: {
+        identity: 'test-identity',
+        server_name: 'inner.example',
+        client_certificate_path: '/fixture/client.pem',
+        client_key: ['synthetic private key'],
+        certificate_path: '/fixture/inner-ca.pem',
+      },
+      dpd_interval: '40s',
+    },
+  },
   'masque-client': {
     ...META,
     protocol: 'masque-client',
@@ -399,6 +421,12 @@ const KEY_ASSERTS: Record<NodeProto, (out: ServerConfig) => void> = {
       '-----BEGIN CERTIFICATE-----', 'MIIB', '-----END CERTIFICATE-----',
     ]);
   },
+  'ikev2-client': (o) => {
+    expect(o.port).toBe(4500);
+    expect(o.onDemand).toBe(true);
+    expect(o.meshRoutes).toEqual(['10.77.0.0/24']);
+    expect(o.ikev2ClientSettings).toEqual(SAMPLES['ikev2-client'].ikev2ClientSettings);
+  },
   'masque-client': (o) => {
     expect(o.username).toBe('mq-user');
     expect(o.password).toBe('mq-pass');
@@ -422,7 +450,7 @@ const KEY_ASSERTS: Record<NodeProto, (out: ServerConfig) => void> = {
 describe('protoCodec round-trip (R5)', () => {
   const protos = PROTO_OPTIONS.map(([p]) => p);
 
-  it('覆盖全部 19 协议（不含 wireguard/tailscale，见 node-spec.ts 文件头注释）', () => {
+  it('all node form protocols have a codec', () => {
     expect(Object.keys(protoCodec).sort()).toEqual([...protos].sort());
   });
 
@@ -2275,6 +2303,14 @@ function filledDraft(proto: NodeProto, override: Record<string, FormValue> = {})
     else if (f.t === 'select') d[f.k] = f.options[0][0];
     else d[f.k] = DUMMY[f.k] ?? 'x';
   }
+  if (proto === 'ikev2-client') {
+    d.ikeCaPath = '';
+    d.ikeClientCertPath = '';
+    d.ikeClientKeyPath = '';
+    d.ikeEapCertPath = '';
+    d.ikeEapKeyPath = '';
+  }
+  if (proto === 'masque-client') d.masqueAddress = '192.0.2.23/24';
   return { ...d, ...override };
 }
 
@@ -2907,6 +2943,51 @@ describe('证书固定：合法形态照存、非法值拒绝保存、reality �
   });
 });
 
+describe('IKEv2 authentication edits', () => {
+  const base = SAMPLES['ikev2-client'];
+  const codec = protoCodec['ikev2-client'];
+  const save = (patch: FormValues, from = base) => codec.toConfig({ ...codec.fromConfig(from), ...patch }, from);
+
+  it('preserves imported EAP trust and removes credentials when changing auth', () => {
+    const password = save({ ikeAuth: 'password', user: ' user ', pwd: ' pw ' });
+    expect(password.ikev2ClientSettings).toMatchObject({ username: ' user ', password: ' pw ', dpd_interval: '40s' });
+    expect(password.ikev2ClientSettings).not.toHaveProperty('eap_tls');
+    expect(password.password).toBeUndefined();
+    const psk = save({ ikeAuth: 'psk', ikePsk: ' secret ' }, password);
+    expect(psk.ikev2ClientSettings).toMatchObject({ pre_shared_key: ' secret ', dpd_interval: '40s' });
+    expect(psk.ikev2ClientSettings).not.toHaveProperty('username');
+    expect(psk.ikev2ClientSettings).not.toHaveProperty('password');
+    expect(codec.fromConfig(psk).ikeAuth).toBe('psk');
+  });
+
+  it('allows certificate authentication without exposing the imported EAP private key', () => {
+    const draft = codec.fromConfig(base);
+    expect(JSON.parse(String(draft.extraJson))).toEqual({ dpd_interval: '40s', eap_tls: { certificate_path: '/fixture/inner-ca.pem' } });
+    expect(draft.ikeClientKey).toBe('');
+    const saved = save({ ikeAuth: 'cert', ikeClientCert: 'synthetic certificate', ikeClientKeyPath: '/fixture/client.key' });
+    expect(saved.ikev2ClientSettings).toMatchObject({
+      client_certificate: ['synthetic certificate'],
+      client_key_path: '/fixture/client.key',
+    });
+    expect(saved.ikev2ClientSettings).not.toHaveProperty('eap_tls');
+    expect(codec.fromConfig(saved).ikeAuth).toBe('cert');
+    expect(() => save({ ikeAuth: 'cert', ikeClientCert: 'cert', ikeClientCertPath: '/fixture/client.pem', ikeClientKey: 'key' }))
+      .toThrow('ikev2AuthRequired');
+    expect(() => save({ ikeAuth: 'password', user: 'missing-password' })).toThrow('ikev2AuthRequired');
+  });
+
+  it('applies only relevant transport ports and leaves managed fields out of advanced JSON', () => {
+    const saved = save({ ikeTransport: 'tcp', ikeNatPort: 4501,
+      extraJson: '{"system":true,"server":"untrusted.example","on_demand":false,"pre_shared_key":"ignored","dpd_interval":"45s"}' });
+    expect(saved.ikev2ClientSettings).toMatchObject({ transport: 'tcp', dpd_interval: '45s' });
+    for (const key of ['tcp_fallback_port', 'tcp_fallback', 'nat_traversal_port', 'system', 'server', 'on_demand', 'pre_shared_key']) {
+      expect(saved.ikev2ClientSettings).not.toHaveProperty(key);
+    }
+    expect(saved.onDemand).toBe(true);
+    expect(() => save({ ikeTcpPort: 65536 })).toThrow('ikev2PortInvalid');
+  });
+});
+
 describe('MASQUE 表单编解码', () => {
   const base = SAMPLES['masque-client'];
   const draftOf = () => protoCodec['masque-client'].fromConfig(base);
@@ -2941,6 +3022,23 @@ describe('MASQUE 表单编解码', () => {
       'X-A': ['1', '2'],
     });
     expect(save({ headers: '  \n' }).masqueClientSettings?.headers).toBeUndefined();
+  });
+
+  it('keeps HTTP/2 CONNECT on HTTP/3 fallback and preserves static address host bits', () => {
+    const imported = { ...base, masqueClientSettings: { version: 3, address: '192.0.2.23/24',
+      protocol: 'custom-connect', http2_connect_mode: 'plain', capsule_include_context_id: false,
+      disable_version_fallback: false, udp_timeout: '3m' } };
+    const restored = protoCodec['masque-client'].fromConfig(imported);
+    expect(restored.masqueAddress).toBe('192.0.2.23/24');
+    expect(restored.masqueOmitContextId).toBe(true);
+    expect(save({}, imported).masqueClientSettings).toEqual(imported.masqueClientSettings);
+    const edited = save({ masqueAddress: ' 192.0.2.23/24 \n2001:db8::8/64', masqueDisableVersionFallback: true }, imported);
+    expect(edited.address).toBe(base.address);
+    expect(edited.meshRoutes).toEqual(base.meshRoutes);
+    expect(edited.masqueClientSettings).toMatchObject({ version: 3, address: ['192.0.2.23/24', '2001:db8::8/64'], protocol: 'custom-connect',
+      http2_connect_mode: 'plain', capsule_include_context_id: false, disable_version_fallback: true, udp_timeout: '3m' });
+    expect(save({ masqueOmitContextId: false }, imported).masqueClientSettings?.capsule_include_context_id).toBeUndefined();
+    expect(() => save({ masqueAddress: '192.0.2.23' }, imported)).toThrow('masqueAddressInvalid');
   });
 
   it('地址 / 凭据 / TLS 落顶层，设置块里没有 server/username/tls（生成侧从顶层取）', () => {

@@ -429,6 +429,7 @@ export function protocolLabel(proto: string): string {
     openconnect: 'OpenConnect',
     'openvpn-client': 'OpenVPN',
     'masque-client': 'MASQUE',
+    'ikev2-client': 'IKEv2',
     tailcat: 'Tailcat',
     custom: 'Custom',
   };
@@ -445,6 +446,7 @@ export function transferSummary(server: ServerConfig): string {
   if (proto === 'openconnect') return 'enterprise vpn';
   if (proto === 'tailcat') return 'derp · wg';
   if (proto === 'openvpn-client') return server.openvpnClientSettings?.network || 'udp · vpn';
+  if (proto === 'ikev2-client') return `${server.ikev2ClientSettings?.transport === 'tcp' ? 'tcp' : 'udp'} · ipsec`;
   if (proto === 'masque-client') {
     // 缺省 / 0 / 3 都是 HTTP/3（内核可回落，卡片只报用户选的首选档）。
     const v = server.masqueClientSettings?.version;

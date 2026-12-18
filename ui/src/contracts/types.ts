@@ -7,6 +7,7 @@ import type {
   OpenconnectSettings,
   OpenvpnClientSettings,
   MasqueClientSettings,
+  Ikev2ClientSettings,
   TailcatSettings,
   SnellSettings,
   TuicSettings,
@@ -177,6 +178,7 @@ export type Protocol =
   | 'openvpn-client'
   // 2026-09-24：MASQUE（RFC 9484 CONNECT-IP）客户端，内核 endpoint。
   | 'masque-client'
+  | 'ikev2-client'
   // 2026-09-24：Tailcat（无地址 outbound，同 tor，DERP 引导的点对点 WireGuard）。
   | 'tailcat'
   | 'custom';
@@ -284,7 +286,7 @@ export interface ServerConfig {
   onDemand?: boolean;
 
   /**
-   * 用户声明的「经该节点可达的内网段」（CIDR）。**只有 openconnect / openvpn-client / masque-client 读它** ——
+   * 用户声明的「经组网隧道节点可达的内网段」（CIDR）——
    * 这三个协议的网段由服务端在隧道建立后 push、配置期不可知，故只认用户手填的这份；填了它们才具备
    * 组网能力（`isMeshNode`）。WG 的段在 `wireguardSettings.allowedIPs`，TS 的由协议固定，都不走这里。
    *
@@ -324,6 +326,7 @@ export interface ServerConfig {
   openconnectSettings?: OpenconnectSettings;
   openvpnClientSettings?: OpenvpnClientSettings;
   masqueClientSettings?: MasqueClientSettings;
+  ikev2ClientSettings?: Ikev2ClientSettings;
   tailcatSettings?: TailcatSettings;
 
   tuicSettings?: TuicSettings;

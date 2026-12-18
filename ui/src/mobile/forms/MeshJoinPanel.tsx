@@ -64,6 +64,8 @@ export function meshJoinFormFor(
       return { kind: 'node', initialProto: 'openvpn-client' };
     case 'masque':
       return { kind: 'node', initialProto: 'masque-client' };
+    case 'ikev2':
+      return { kind: 'node', initialProto: 'ikev2-client' };
     default:
       return null;
   }

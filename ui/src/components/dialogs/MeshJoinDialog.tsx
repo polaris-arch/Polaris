@@ -221,6 +221,7 @@ export function MeshJoinDialogView({ onAdded, onTsLogout, onWarpReregister, onWa
         <Choice title="OpenVPN" description={t('meshJoin.ovpn')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'openvpn-client', onAdded })} />
         <Choice title="WireGuard" description={t('meshJoin.wg')} icon={shield} onClick={() => go({ kind: 'wg', onAdded })} />
         <Choice title="MASQUE" description={t('meshJoin.masque')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'masque-client', onAdded })} />
+        <Choice title="IKEv2" description={t('meshJoin.ikev2')} icon={shield} onClick={() => go({ kind: 'node', initialProto: 'ikev2-client', onAdded })} />
       </div>
     </Modal>
   );

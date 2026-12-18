@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 import { FloatingActionDismiss } from '@/shared/FloatingActions';
 import { NODE_LIST_SORT_OPTIONS } from './nodes-list-projection';
+import { protocolLabel } from './nodes-logic';
 import { FilterIcon, SortOrderIcon } from '@/components/Icons';
 import { NodeLocateIcon } from '@/icons/NodeLocateIcon';
 import type { TFunction } from 'i18next';
@@ -75,7 +76,7 @@ export function NodesToolbar({
         onChange={(value) => { setProtoFilter(value); dismissDock?.(); }}
         options={[
           { value: '', label: t('nodes.filter.allProto') },
-          ...protoOptions.map((p) => ({ value: p, label: p === 'masque-client' ? 'MASQUE' : p })),
+          ...protoOptions.map((p) => ({ value: p, label: p === 'masque-client' || p === 'ikev2-client' ? protocolLabel(p) : p })),
         ]}
       />
 

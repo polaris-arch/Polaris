@@ -658,6 +658,7 @@ describe('⑤ 喂参数那一跳：调用点交给函数的就是那条真腿', 
     expect(meshJoinFormFor('wireguard', [])).toEqual({ kind: 'wg' });
     expect(meshJoinFormFor('openconnect', [])).toEqual({ kind: 'node', initialProto: 'openconnect' });
     expect(meshJoinFormFor('openvpn', [])).toEqual({ kind: 'node', initialProto: 'openvpn-client' });
+    expect(meshJoinFormFor('ikev2', [])).toEqual({ kind: 'node', initialProto: 'ikev2-client' });
     // 反向对照：登记表以外的 id 落空（`blocked` 那一支的前提）。
     expect(meshJoinFormFor('__nope__', []), '未知 id 竟然也开出了一张表').toBeNull();
 

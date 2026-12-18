@@ -343,6 +343,13 @@ export const MESH_JOIN_CHOICES: readonly MeshJoinChoiceEntry[] = [
     desktopRef: 'title="MASQUE"',
     disposition: { kind: 'ported' },
   },
+  {
+    id: 'ikev2',
+    label: 'IKEv2',
+    descKey: 'meshJoin.ikev2',
+    desktopRef: 'title="IKEv2"',
+    disposition: { kind: 'ported' },
+  },
 ];
 
 /**

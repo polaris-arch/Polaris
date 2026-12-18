@@ -26,6 +26,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import type { ImportParseResult } from '@/contracts/types';
+import { protocolLabel } from '@/components/screens/nodes/nodes-logic';
 import { isSupportedShareUrl } from '@/domain/protocol-url-schemes';
 import { admitMeshSingletons } from '@/domain/endpoint-routes';
 import { useAppStore, useEffectiveServers } from '@/store/app-store';
@@ -538,7 +539,7 @@ export function ImportDialog({ instanceId, onAdded }: { instanceId: string; onAd
                   </span>
                 ) : (
                   <span className="imp-proto">
-                    {n.protocol === 'masque-client' ? 'MASQUE' : n.protocol}
+                    {n.protocol === 'masque-client' || n.protocol === 'ikev2-client' ? protocolLabel(n.protocol) : n.protocol}
                   </span>
                 )}
               </li>

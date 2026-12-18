@@ -29,6 +29,8 @@ import type { ServerConfig, Network, Security } from '@/contracts/types';
 import type {
   GrpcSettings,
   HttpSettings,
+  Ikev2ClientCertificateSettings,
+  Ikev2ClientSettings,
   MasqueClientSettings,
   MultiplexSettings,
   OpenconnectSettings,
@@ -41,6 +43,9 @@ import type {
    本模块）。两个符号的定义处本来就在 `./field-spec`，`FieldSpec.tsx` 只是把它们再导出一遍。 */
 import type { FormValue, FormValues } from './field-spec';
 import { utlsDraftValue, utlsPatch } from '@/domain/utls';
+import { ikev2AuthConfigured } from '@/domain/server-completeness';
+import { isValidIpCidr } from '@/domain/rules';
+import { applyOnDemand, onDemandDraftValue } from './on-demand-field';
 import { draftFromSpecs } from './field-spec';
 import {
   allFields,
@@ -52,6 +57,8 @@ import {
   whenGrpc,
   whenH2,
   whenMux,
+  ikeUsesUdp,
+  ikeCanFallback,
   type NodeProto,
 } from './node-spec';
 
@@ -65,7 +72,10 @@ export type ProtoCodecErrorCode =
   | 'torArgsInvalid'
   | 'openvpnTlsCipher'
   | 'openvpnCipherValueInvalid'
-  | 'openvpnCipherListConflict';
+  | 'openvpnCipherListConflict'
+  | 'ikev2AuthRequired'
+  | 'ikev2PortInvalid'
+  | 'masqueAddressInvalid';
 
 /**
  * 编解码层只抛稳定错误码；面向用户的文案由 NodeDialog 按当前 locale 渲染。
@@ -547,7 +557,59 @@ const modeledOf = (settings: unknown): Record<string, unknown> => {
  * `version` 在 openconnect 那边是内核键却未建模（schema 有 `Endpoint[openconnect].version`），
  * 并进共用表会把它从 openconnect 的透传袋视图里藏掉，用户就再也看不到、改不了它。
  */
-const MASQUE_MODELED_KEYS = ['path', 'headers', 'version', 'mtu'] as const;
+const MASQUE_MODELED_KEYS = [
+  'path', 'headers', 'version', 'mtu', 'address', 'protocol',
+  'http2_connect_mode', 'capsule_include_context_id', 'disable_version_fallback',
+] as const;
+
+const IKEV2_CLIENT_MATERIAL_KEYS = ['client_certificate', 'client_certificate_path', 'client_key', 'client_key_path'] as const;
+const IKEV2_EAP_MODELED_KEYS = ['identity', 'server_name', ...IKEV2_CLIENT_MATERIAL_KEYS] as const;
+const IKEV2_MODELED_KEYS = [
+  'server', 'server_port', 'system', 'on_demand', 'bind_interface', 'detour',
+  'transport', 'nat_traversal_port', 'tcp_fallback', 'tcp_fallback_port', 'local_id', 'remote_id',
+  'certificate', 'certificate_path', 'pre_shared_key', 'username', 'password', 'eap_tls',
+  ...IKEV2_CLIENT_MATERIAL_KEYS,
+] as const;
+
+const listableToText = (value?: string | string[]): string => Array.isArray(value) ? value.join('\n') : value ?? '';
+
+/** MASQUE tunnel addresses are stored in the open-ended settings bag. */
+function masqueAddresses(value: unknown): string | string[] | undefined {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value;
+  return undefined;
+}
+
+/** Preserve the imported scalar or array shape when the user leaves it untouched. */
+function listableFromText(value: FormValue, original?: string | string[]): string | string[] | undefined {
+  const items = cidrLines(value);
+  if (!items) return undefined;
+  return value === listableToText(original) ? original : items;
+}
+
+function ikeCertificateDraft(draft: FormValues, settings: Ikev2ClientCertificateSettings | undefined, prefix: 'ikeClient' | 'ikeEap') {
+  draft[`${prefix}Cert`] = listableToText(settings?.client_certificate);
+  draft[`${prefix}CertPath`] = settings?.client_certificate_path ?? '';
+  draft[`${prefix}Key`] = listableToText(settings?.client_key);
+  draft[`${prefix}KeyPath`] = settings?.client_key_path ?? '';
+}
+
+function ikeCertificatePatch(draft: FormValues, original: Ikev2ClientCertificateSettings | undefined, prefix: 'ikeClient' | 'ikeEap'): Ikev2ClientCertificateSettings {
+  return {
+    client_certificate: listableFromText(draft[`${prefix}Cert`], original?.client_certificate),
+    client_certificate_path: str(draft[`${prefix}CertPath`]),
+    client_key: listableFromText(draft[`${prefix}Key`], original?.client_key),
+    client_key_path: str(draft[`${prefix}KeyPath`]),
+  };
+}
+
+function ikeOptionalPort(value: FormValue, field: string): number | undefined {
+  const port = num(value);
+  if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+    throw new ProtoCodecError('ikev2PortInvalid', undefined, field);
+  }
+  return port;
+}
 
 /** Tailcat 建模键 = Rust `TailcatSettings` 的具名字段（camelCase）；其余键是内核键名的透传袋。 */
 const TAILCAT_MODELED_KEYS = [
@@ -982,8 +1044,80 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
     },
   },
 
-  // MASQUE：地址 / Basic 凭据 / TLS 在顶层（Rust `build_masque_endpoint` 从顶层取），设置块只装内核键名的
-  // 四个建模键 + 透传袋。设置块**不以 base 起底**：非建模键全在袋里，起底只会让用户在 JSON 里删掉的键从
+  'ikev2-client': {
+    fromConfig(cfg) {
+      const d = base0('ikev2-client');
+      const s = cfg.ikev2ClientSettings;
+      if (s?.eap_tls) d.ikeAuth = 'eapTls';
+      else if (s?.pre_shared_key) d.ikeAuth = 'psk';
+      else if (s?.username || s?.password) d.ikeAuth = 'password';
+      else if (s?.client_certificate?.length || s?.client_certificate_path || s?.client_key?.length || s?.client_key_path) d.ikeAuth = 'cert';
+      d.ikePsk = s?.pre_shared_key ?? '';
+      d.user = s?.username ?? '';
+      d.pwd = s?.password ?? '';
+      ikeCertificateDraft(d, s, 'ikeClient');
+      ikeCertificateDraft(d, s?.eap_tls, 'ikeEap');
+      d.ikeCa = listableToText(s?.certificate);
+      d.ikeCaPath = s?.certificate_path ?? '';
+      d.ikeEapIdentity = s?.eap_tls?.identity ?? '';
+      d.ikeEapServerName = s?.eap_tls?.server_name ?? '';
+      d.ikeLocalId = s?.local_id ?? '';
+      d.ikeRemoteId = s?.remote_id ?? '';
+      d.ikeTransport = s?.transport || 'udp';
+      d.ikeNatPort = s?.nat_traversal_port || undefined;
+      d.ikeTcpFallback = s?.tcp_fallback === true;
+      d.ikeTcpPort = s?.tcp_fallback_port || undefined;
+      d.meshRoutes = (cfg.meshRoutes ?? []).join('\n');
+      d.onDemand = onDemandDraftValue(cfg);
+      const extra = bagOf(s, IKEV2_MODELED_KEYS);
+      const eapExtra = bagOf(s?.eap_tls, IKEV2_EAP_MODELED_KEYS);
+      if (Object.keys(eapExtra).length > 0) extra.eap_tls = eapExtra;
+      d.extraJson = bagToText(extra);
+      return d;
+    },
+    toConfig(draft, base) {
+      const extra = textToBag(draft.extraJson, 'extraJson') ?? {};
+      const original = base.ikev2ClientSettings;
+      const certAuth = draft.ikeAuth === 'cert';
+      const passwordAuth = draft.ikeAuth === 'password';
+      const pskAuth = draft.ikeAuth === 'psk';
+      const transport = str(draft.ikeTransport);
+      const tcpFallback = ikeCanFallback(draft) && draft.ikeTcpFallback === true;
+      const eapTls = draft.ikeAuth === 'eapTls'
+        ? mergeBlock<Ikev2ClientSettings['eap_tls']>(bagOf(extra.eap_tls, IKEV2_EAP_MODELED_KEYS), {
+            ...ikeCertificatePatch(draft, original?.eap_tls, 'ikeEap'),
+            identity: str(draft.ikeEapIdentity),
+            server_name: str(draft.ikeEapServerName),
+          })
+        : undefined;
+      const settings = mergeBlock<Ikev2ClientSettings>(bagOf(extra, IKEV2_MODELED_KEYS), {
+        ...certAuth && ikeCertificatePatch(draft, original, 'ikeClient'),
+        eap_tls: eapTls,
+        pre_shared_key: pskAuth ? credential(draft.ikePsk) : undefined,
+        username: passwordAuth ? credential(draft.user) : undefined,
+        password: passwordAuth ? credential(draft.pwd) : undefined,
+        certificate: pskAuth ? undefined : listableFromText(draft.ikeCa, original?.certificate),
+        certificate_path: pskAuth ? undefined : str(draft.ikeCaPath),
+        local_id: str(draft.ikeLocalId),
+        remote_id: str(draft.ikeRemoteId),
+        transport: transport === 'udp' && original?.transport !== 'udp' ? undefined : transport,
+        nat_traversal_port: ikeUsesUdp(draft) ? ikeOptionalPort(draft.ikeNatPort, 'ikeNatPort') : undefined,
+        tcp_fallback: tcpFallback || undefined,
+        tcp_fallback_port: tcpFallback ? ikeOptionalPort(draft.ikeTcpPort, 'ikeTcpPort') : undefined,
+      });
+      if (!ikev2AuthConfigured(settings)) throw new ProtoCodecError('ikev2AuthRequired', undefined, 'ikeAuth');
+      return applyOnDemand({
+        ...base,
+        username: undefined,
+        password: undefined,
+        meshRoutes: cidrLines(draft.meshRoutes),
+        ikev2ClientSettings: settings,
+      }, draft.onDemand);
+    },
+  },
+
+  // MASQUE：服务器地址 / Basic 凭据 / TLS 在顶层，设置块装内核键名的具名字段与透传袋。
+  // 设置块**不以 base 起底**：非建模键全在袋里，起底只会让用户在 JSON 里删掉的键从
   // base 复活。TLS 恒开 ⇒ 没有清除门，与 hy2/tuic 同构。
   'masque-client': {
     fromConfig(cfg) {
@@ -996,6 +1130,11 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       // 0 与缺省同义（内核按 3 处理）→ 回显「默认」；表外值（如 5）原样留给下拉的保留表外当前值机制，
       // 不偷偷改成默认 —— 那种节点后端会剔除并上报，改写会把问题藏起来。
       d.version = m?.version ? String(m.version) : '';
+      d.masqueAddress = listableToText(masqueAddresses(m?.address));
+      d.masqueProtocol = typeof m?.protocol === 'string' ? m.protocol : '';
+      d.masqueHttp2ConnectMode = typeof m?.http2_connect_mode === 'string' ? m.http2_connect_mode : '';
+      d.masqueOmitContextId = m?.capsule_include_context_id === false;
+      d.masqueDisableVersionFallback = m?.disable_version_fallback === true;
       d.path = m?.path ?? '';
       d.headers = headersToText(m?.headers);
       d.mtu = m?.mtu;
@@ -1005,6 +1144,11 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
       return d;
     },
     toConfig(draft, base) {
+      const previous = base.masqueClientSettings;
+      const address = listableFromText(draft.masqueAddress, masqueAddresses(previous?.address));
+      if (cidrLines(draft.masqueAddress)?.some((value) => !value.includes('/') || !isValidIpCidr(value))) {
+        throw new ProtoCodecError('masqueAddressInvalid', undefined, 'masqueAddress');
+      }
       return {
         ...base,
         username: str(draft.user),
@@ -1018,6 +1162,12 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
         masqueClientSettings: mergeBlock<MasqueClientSettings>(
           textToBag(draft.extraJson, 'extraJson') as MasqueClientSettings,
           {
+            address,
+            protocol: str(draft.masqueProtocol),
+            http2_connect_mode: str(draft.masqueHttp2ConnectMode),
+            capsule_include_context_id: draft.masqueOmitContextId === true ? false :
+              previous?.capsule_include_context_id === true ? true : undefined,
+            disable_version_fallback: draft.masqueDisableVersionFallback === true ? true : previous?.disable_version_fallback === false ? false : undefined,
             path: str(draft.path),
             headers: headersFromText(draft.headers),
             version: str(draft.version) ? Number(draft.version) : undefined,

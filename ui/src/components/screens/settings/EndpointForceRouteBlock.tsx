@@ -51,6 +51,7 @@ const PROTOCOL_LABELS: Record<string, string> = {
   openconnect: 'OpenConnect',
   'openvpn-client': 'OpenVPN',
   'masque-client': 'MASQUE',
+  'ikev2-client': 'IKEv2',
 };
 
 export function EndpointForceRouteBlock({

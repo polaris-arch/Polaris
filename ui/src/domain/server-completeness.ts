@@ -9,7 +9,7 @@
  * 新增协议：只改这里一处 + 同步 ALL_PROTOCOLS（与 types.ts `Protocol` 联合派生），消费方自动覆盖。
  */
 import type { ServerConfig, Protocol } from '../contracts/types';
-import type { TailcatSettings } from '../contracts/types/protocol-settings';
+import type { Ikev2ClientCertificateSettings, Ikev2ClientSettings, TailcatSettings } from '../contracts/types/protocol-settings';
 import { isMeshNodeUnroutable } from './endpoint-routes';
 
 /** 受支持协议的权威运行时清单（从 types.ts `Protocol` 联合派生）。 */
@@ -33,6 +33,7 @@ export const ALL_PROTOCOLS: readonly Protocol[] = [
   'openconnect',
   'openvpn-client',
   'masque-client',
+  'ikev2-client',
   'tailcat',
   'custom',
 ];
@@ -91,6 +92,23 @@ export function tailcatSettingsError(
     return typeof host === 'string' && host !== '';
   });
   return region === (servers.length === 0) && hostsOk ? null : 'tailcat-derp-invalid';
+}
+
+const ikeCertificateConfigured = (settings: Ikev2ClientCertificateSettings): boolean =>
+  Boolean(settings.client_certificate?.length) !== Boolean(settings.client_certificate_path) &&
+  Boolean(settings.client_key?.length) !== Boolean(settings.client_key_path);
+
+/** Core accepts exactly one authentication method and one source for each required PEM value. */
+export function ikev2AuthConfigured(settings: Ikev2ClientSettings | undefined): boolean {
+  if (!settings || (settings.certificate?.length && settings.certificate_path)) return false;
+  const { pre_shared_key, username, password, eap_tls } = settings;
+  const clientCertificate = Boolean(settings.client_certificate?.length || settings.client_certificate_path ||
+    settings.client_key?.length || settings.client_key_path);
+  const methods = [Boolean(pre_shared_key), Boolean(username || password), clientCertificate, Boolean(eap_tls)];
+  if (methods.filter(Boolean).length !== 1) return false;
+  if (username || password) return Boolean(username && password);
+  if (eap_tls) return ikeCertificateConfigured(eap_tls) && !(eap_tls.certificate?.length && eap_tls.certificate_path);
+  return clientCertificate ? ikeCertificateConfigured(settings) : true;
 }
 
 /**
@@ -162,6 +180,8 @@ export function protocolRequirementError(server: ServerConfig): string | null {
     case 'masque-client':
       // 地址/凭据/TLS 都在顶层：address/port 走通用校验；Basic 可选（服务端 users 为空时不校验）。
       return null;
+    case 'ikev2-client':
+      return ikev2AuthConfigured(server.ikev2ClientSettings) ? null : 'IKEv2 requires one complete authentication method';
     case 'tailcat': {
       const reason = tailcatSettingsError(server.tailcatSettings);
       return reason === 'tailcat-key-invalid'

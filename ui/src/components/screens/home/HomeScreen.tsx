@@ -87,7 +87,7 @@ import {
   notInPoolMessage,
   speedTestBlockedMessage,
 } from '../shared/speedtest-feedback';
-import { speedTestBlockReason } from '@/components/screens/nodes/nodes-logic';
+import { protocolLabel, speedTestBlockReason } from '@/components/screens/nodes/nodes-logic';
 
 /* ── 解锁检测服务展示名（对齐原型 UNLOCK_SVCS，分 AI / 流媒体两组）── */
 interface UnlockSvcMeta {
@@ -1039,8 +1039,8 @@ export function HomeScreen() {
                             : currentServer?.name ?? t(config?.selectionIntent || proxyStatus?.running ? 'autoSelect.pendingNode' : 'home.plsConfigServer')} />
                         {!sentinelSelected && currentServer?.protocol && (
                           <span className="pill proto" id="cur-proto">
-                            {currentServer.protocol === 'masque-client'
-                              ? 'MASQUE'
+                            {currentServer.protocol === 'masque-client' || currentServer.protocol === 'ikev2-client'
+                              ? protocolLabel(currentServer.protocol)
                               : currentServer.protocol.toUpperCase()}
                           </span>
                         )}

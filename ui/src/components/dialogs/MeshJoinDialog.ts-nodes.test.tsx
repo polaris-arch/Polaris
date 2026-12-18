@@ -199,6 +199,7 @@ describe('判据 1 —— 单个 Tailscale 节点：既有动作和新增入口�
       'OpenVPN',
       'WireGuard',
       'MASQUE',
+      'IKEv2',
     ]);
   });
 
@@ -299,6 +300,7 @@ describe('判据 2 —— 多个 Tailscale 节点：逐行各自寻址', () => {
       'OpenVPN',
       'WireGuard',
       'MASQUE',
+      'IKEv2',
     ]);
   });
 
@@ -391,13 +393,12 @@ describe('判据 2 —— 多个 Tailscale 节点：逐行各自寻址', () => {
   });
 });
 
-describe('隧道接入：MASQUE 入口', () => {
-  it('点 MASQUE 打开通用节点弹窗并预选 masque-client（取的是生产 JSX 上挂的那个闭包）', () => {
-    const masque = tiles(tree()).find((el) => el.props.title === 'MASQUE');
-    expect(masque, '组网弹窗里没有 MASQUE 卡片').toBeDefined();
-    expect(masque!.props.description).toBe('meshJoin.masque');
-    (masque!.props.onClick as () => void)();
-    expect(h.opened).toEqual([{ kind: 'node', initialProto: 'masque-client' }]);
+describe('tunnel entry', () => {
+  it.each([['MASQUE', 'masque'], ['IKEv2', 'ikev2']])('opens the %s node form preselected', (title, key) => {
+    const tile = tiles(tree()).find((el) => el.props.title === title);
+    expect(tile?.props.description).toBe(`meshJoin.${key}`);
+    (tile!.props.onClick as () => void)();
+    expect(h.opened).toEqual([{ kind: 'node', initialProto: `${key}-client` }]);
   });
 });
 

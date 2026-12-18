@@ -19,6 +19,7 @@ import type { RulePreset, RuleSubject } from '@/domain/rules';
 import type { ConfirmText } from '@/domain/confirm-text';
 import type { RuleAppendResult } from './RulePickDialog';
 import type { RuleAppendTarget } from './rule-append';
+import type { MeshTunnelNodeProto } from './node-spec';
 
 /** 通用确认弹窗载荷（可复用基建：删除确认 / 放弃更改 / 危险操作二次确认）。 */
 export interface ConfirmPayload {
@@ -64,7 +65,7 @@ export type DialogDesc =
   | { kind: 'confirm'; payload: ConfirmPayload }
   // D2：节点表单 + 手动导入
   // 节点新增成功后的回传（取消不回传）：节点页据此切到新节点所在分组。
-  | { kind: 'node'; serverId?: string; initialProto?: 'openconnect' | 'openvpn-client' | 'masque-client'; onAdded?: NodeAdded } // initialProto 仅用于组网隧道入口预选
+  | { kind: 'node'; serverId?: string; initialProto?: MeshTunnelNodeProto; onAdded?: NodeAdded }
   | { kind: 'import'; onAdded?: () => void } // 手动导入（粘贴/文件），恒新增
   // D3：订阅 + 组网接入选择器
   // focus：订阅「更多」菜单的「重命名」/「编辑 URL」两项落到同一弹窗的不同字段（原型 subMenu 是两项，

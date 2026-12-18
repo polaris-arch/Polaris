@@ -26,6 +26,7 @@ const PROTOCOL_SHORT: Record<string, string> = {
   shadowsocks: 'SS',
   hysteria2: 'Hy2',
   'masque-client': 'MASQUE',
+  'ikev2-client': 'IKEv2',
 };
 
 /** 协议短标签：命中短写表取短写，否则大写（对齐 上游 `PROTOCOL_SHORT[...] ?? toUpperCase()`）。 */

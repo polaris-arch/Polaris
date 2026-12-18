@@ -559,6 +559,8 @@ const [
 ]);
 await i18nReady;
 const SettingsGeneral = mode === 'desktop-settings-general' ? (await import('/src/components/screens/settings/SettingsGeneral')).default : undefined;
+const VpnNodes = mode === 'desktop-vpn' ? (await import('/src/components/screens/nodes/NodesScreen')).NodesScreen
+  : mode === 'mobile-vpn' ? (await import('/src/mobile/nodes/MobileNodesScreen')).MobileNodesScreen : undefined;
 const initialGeneration = Number(new URLSearchParams(location.search).get('generation') ?? '10');
 const test = window.__transactions = { writes: 0, release: null, events: null };
 const config = { servers: [], subscriptions: [], trafficRules: [], dnsRules: [], dnsServers: [], dnsServerGroups: [], proxyMode: 'smart', routeRuleOrder: [], dnsRuleOrder: [],
@@ -771,6 +773,42 @@ if (mode === 'res-url' || mode === 'res-catalog' || mode === 'network-profile') 
   test.captureConfirm = () => { test.confirm = useDialogStore.getState().stack.at(-1).payload.onConfirm; };
 }
 let resourceInstance, meshInstance;
+if (mode === 'desktop-vpn' || mode === 'mobile-vpn') {
+  const forms = mode === 'mobile-vpn' ? useMobileFormStore : useDialogStore;
+  useStagedConfigStore.setState({ enabled: false });
+  systemApi.listNetworkInterfaces = async () => [];
+  api.server.tailscaleGetStatus = async () => ({ statuses: [] });
+  const publish = () => useAppStore.setState({ config: { ...config }, servers: config.servers });
+  api.server.add = async node => {
+    test.vpnAdded = { ...node, id: 'synthetic-vpn' };
+    config.servers = [...config.servers, test.vpnAdded];
+    publish();
+    useStagedConfigStore.setState({ enabled: true });
+    useStagedConfigStore.getState().hydrate({ ...config });
+    return test.vpnAdded;
+  };
+  test.editVpn = (id) => {
+    useStagedConfigStore.setState({ enabled: true });
+    useStagedConfigStore.getState().hydrate({ ...config });
+    forms.getState().open({ kind: 'node', serverId: id });
+  };
+  api.config.save = async (candidate, deferRestart, version, autoApply, hotOnly) => {
+    if (!deferRestart || !autoApply || !hotOnly || version !== configBaseVersion(config)) {
+      throw new Error('Expected a hot-only prospective edit of the saved configuration');
+    }
+    test.vpnCandidate = candidate.servers[0];
+    return { status: 'needsManual' };
+  };
+  if (new URLSearchParams(location.search).has('masque')) {
+    config.servers = [{
+      id: 'imported-masque', name: 'Imported tunnel', protocol: 'masque-client', address: 'relay.example.test', port: 443,
+      meshRoutes: ['10.77.0.0/24'],
+      masqueClientSettings: { address: '192.0.2.23/24', version: 3, http2_connect_mode: 'plain', capsule_include_context_id: false, udp_timeout: '2m' },
+    }];
+    publish();
+    test.editVpn('imported-masque');
+  }
+}
 if (mode === 'desktop-warp' || mode === 'mobile-warp' || mode === 'mobile-ts') {
   const onDemand = new URLSearchParams(location.search).get('enabled') === 'true';
   const node = mode === 'mobile-ts' ? { id: 'ts', name: 'Synthetic TS', protocol: 'tailscale', address: '', port: 0, onDemand, tailscaleSettings: { hostname: 'synthetic-ts' } }
@@ -1063,6 +1101,8 @@ createRoot(document.getElementById('root')).render(<><DialogHost /><FixtureReady
   {mode === 'selection' && <Selection />}
   {mode === 'mobile-subscription-edit' && <MobileSubscriptionEdit />}
   {mode === 'mobile-nodes' && <main className="mobile-root"><MobileNodesScreen /><MobileFormHost /></main>}
+  {mode === 'desktop-vpn' && <VpnNodes />}
+  {mode === 'mobile-vpn' && <main className="mobile-root"><VpnNodes /><MobileFormHost /></main>}
   {mode === 'connections' && <main className="mobile-root"><MobileConnectionsScreen /></main>}
   {mode === 'desktop-connections' && (withDock ? <DesktopDockFixture><ConnectionsScreen /></DesktopDockFixture> : <ConnectionsScreen />)}
   {mode === 'update-banner' && <AppUpdateBanner />}
@@ -1970,6 +2010,74 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await page.evaluate('window.__transactions.selected()')).toEqual(['a', 'b']);
     await page.close();
   }));
+  it.for(['desktop-vpn', 'mobile-vpn'])('creates IKEv2 through mesh join and reopens the saved node: %s', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const mobile = mode === 'mobile-vpn';
+    const page = await browser.newPage({ locale: 'en-US', viewport: mobile ? { width: 390, height: 844 } : { width: 1120, height: 820 } });
+    await openFixture(page, origin + '/__transactions?mode=' + mode);
+    await page.getByRole('button', { name: mobile ? 'Add' : 'Add Node', exact: true }).click();
+    await page.getByText('Add Mesh Access', { exact: true }).click();
+    await page.getByText('IKEv2', { exact: true }).click();
+    await page.locator(mobile ? '#mnf-name' : '#nd-name').fill('Test IKEv2 tunnel');
+    await page.getByRole('textbox', { name: 'Server Address', exact: true }).fill('relay.example.test');
+    expect(await page.getByRole('textbox', { name: 'Port', exact: true }).getAttribute('placeholder')).toBe('500');
+    const secret = page.getByLabel('Pre-shared key', { exact: true });
+    expect(await secret.getAttribute('type')).toBe('password');
+    await secret.fill(' synthetic-secret ');
+    await page.getByRole(mobile ? 'button' : 'tab', { name: 'Routing', exact: true }).click();
+    await page.getByRole('textbox', { name: /Intranet Routes/ }).fill('10.55.0.0/24');
+    const submit = page.locator(mobile ? '.m-form-foot .primary' : '.dlg-foot .btn.flow').last();
+    await submit.click();
+    await page.waitForFunction('!!window.__transactions.vpnAdded');
+    expect(await page.evaluate('window.__transactions.vpnAdded')).toMatchObject({
+      protocol: 'ikev2-client', port: 500, ikev2ClientSettings: { pre_shared_key: ' synthetic-secret ' },
+    });
+    const card = page.locator(mobile ? '.mn-row' : '.nd-card').filter({ hasText: 'Test IKEv2 tunnel' });
+    expect(await card.getByText('IKEv2', { exact: true }).textContent()).toBe('IKEv2');
+    if (mobile) {
+      expect(await page.locator('.mn-seg[aria-current=true]').innerText()).toContain('Mesh');
+      expect(await card.getByRole('button', { name: /View Details/ }).count()).toBe(1);
+      await card.getByRole('button', { name: /More Actions/ }).click();
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    } else {
+      expect(await page.locator('[data-act=sub-tab].on[data-v=mesh]').count()).toBe(1);
+      expect(await card.getByRole('button', { name: 'Mesh Info', exact: true }).count()).toBe(1);
+      await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    }
+    const edit = page.getByRole('dialog', { name: 'Edit Node', exact: true });
+    const savedSecret = edit.getByLabel('Pre-shared key', { exact: true });
+    expect(await savedSecret.inputValue()).toBe(' synthetic-secret ');
+    await edit.getByRole('textbox', { name: /Remote IKE identity/ }).fill('server.example.test');
+    await submit.click();
+    await page.waitForFunction('!!window.__transactions.vpnCandidate');
+    expect(await page.evaluate('window.__transactions.vpnCandidate')).toMatchObject({
+      id: 'synthetic-vpn', protocol: 'ikev2-client', port: 500,
+      meshRoutes: ['10.55.0.0/24'], ikev2ClientSettings: { pre_shared_key: ' synthetic-secret ', remote_id: 'server.example.test' },
+    });
+    await page.close();
+  }));
+
+  it.for(['desktop-vpn', 'mobile-vpn'])('edits imported MASQUE static addresses without changing server or fallback: %s', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const mobile = mode === 'mobile-vpn';
+    const page = await browser.newPage({ locale: 'en-US', viewport: mobile ? { width: 390, height: 844 } : { width: 1120, height: 820 } });
+    await openFixture(page, origin + '/__transactions?mode=' + mode + '&masque');
+    const addresses = page.getByRole('textbox', { name: /Local tunnel addresses/ });
+    if (mobile) {
+      await addresses.waitFor();
+    } else {
+      await page.getByRole('tab', { name: 'Routing', exact: true }).click();
+    }
+    expect(await addresses.inputValue()).toBe('192.0.2.23/24');
+    await addresses.fill('192.0.2.24/24\n2001:db8::8/64');
+    await page.locator(mobile ? '.m-form-foot .primary' : '.dlg-foot .btn.flow').last().click();
+    await page.waitForFunction('!!window.__transactions.vpnCandidate');
+    expect(await page.evaluate('window.__transactions.vpnCandidate')).toMatchObject({
+      id: 'imported-masque', address: 'relay.example.test', meshRoutes: ['10.77.0.0/24'],
+      masqueClientSettings: { version: 3, address: ['192.0.2.24/24', '2001:db8::8/64'],
+        http2_connect_mode: 'plain', capsule_include_context_id: false, udp_timeout: '2m' },
+    });
+    await page.close();
+  }));
+
   it.for(['desktop-warp', 'mobile-warp', 'mobile-ts'])('reads and writes the top-level onDemand flag without losing protocol data: %s', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     for (const enabled of [true, false]) {
       ownedBrowsers.get(browser)!.round(mode, enabled);

@@ -9,6 +9,7 @@ import {
 } from './node-spec';
 import {
   meshTunnelDraftError,
+  nodeFormPort,
 } from './mesh-form-layout';
 
 const readDialog = (name: string) =>
@@ -24,11 +25,21 @@ const localeValue = (dict: unknown, key: string): unknown =>
   );
 
 describe('统一接入表单的信息架构', () => {
-  it.each(['openconnect', 'openvpn-client', 'masque-client'] as const)('%s uses three task-oriented groups without duplicating fields', (protocol) => {
+  it.each(['openconnect', 'openvpn-client', 'masque-client', 'ikev2-client'] as const)('%s uses three task-oriented groups without duplicating fields', (protocol) => {
     const groups = ND_SPEC[protocol].groups;
     expect(groups?.map((group) => group.id)).toEqual(['basic', 'routing', 'advanced']);
     const keys = allFields(protocol).map((field) => field.k);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('IKEv2 uses the selected transport port by default and respects valid explicit ports', () => {
+    expect(nodeFormPort('ikev2-client', '', { ikeTransport: 'udp' })).toBe(500);
+    expect(nodeFormPort('ikev2-client', '', { ikeTransport: 'udp_encapsulation' })).toBe(4500);
+    expect(nodeFormPort('ikev2-client', ' ', { ikeTransport: 'tcp' })).toBe(4500);
+    expect(nodeFormPort('ikev2-client', '4501', { ikeTransport: 'udp' })).toBe(4501);
+    expect(nodeFormPort('ikev2-client', '0', {})).toBeUndefined();
+    expect(nodeFormPort('ikev2-client', '65536', {})).toBeUndefined();
+    expect(nodeFormPort('ikev2-client', '100.25', {})).toBeUndefined();
   });
 
   it('所有协议表单字段都被统一语义分组完全覆盖，且没有重复', () => {

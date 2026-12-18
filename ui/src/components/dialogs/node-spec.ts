@@ -25,6 +25,7 @@
 
 import type { FieldSpec, FormValues } from './field-spec';
 import { NODE_UTLS_OPTIONS, SHADOW_UTLS_OPTIONS } from '@/domain/utls';
+import { ON_DEMAND_FIELD } from './on-demand-field';
 
 /** 节点表单支持的 17 协议（不含 wireguard/tailscale，见上方文件头注释）。 */
 export type NodeProto =
@@ -45,6 +46,7 @@ export type NodeProto =
   | 'openconnect'
   | 'openvpn-client'
   | 'masque-client'
+  | 'ikev2-client'
   | 'tailcat'
   | 'custom';
 
@@ -68,6 +70,7 @@ export const PROTO_OPTIONS: readonly (readonly [NodeProto, string])[] = [
   ['openvpn-client', 'OpenVPN'],
   // 展示名与 wire 名解耦（同 openvpn-client → OpenVPN）：wire 名取内核 type 名，三张登记表照它对齐。
   ['masque-client', 'MASQUE'],
+  ['ikev2-client', 'IKEv2'],
   ['tailcat', 'Tailcat'],
   ['custom', 'Custom'],
 ];
@@ -97,7 +100,8 @@ const COMMON: readonly NodeProto[] = [
 const PROXY: readonly NodeProto[] = ['socks', 'http', 'snell', 'ssh', 'hysteria', 'tor', 'tailcat'];
 
 /** 组网弹窗中由 NodeDialog 承载的隧道接入。WireGuard 有自己的专用弹窗。 */
-export const MESH_TUNNEL_NODE_PROTOCOLS = ['openconnect', 'openvpn-client', 'masque-client'] as const satisfies readonly NodeProto[];
+export const MESH_TUNNEL_NODE_PROTOCOLS = ['openconnect', 'openvpn-client', 'masque-client', 'ikev2-client'] as const satisfies readonly NodeProto[];
+export type MeshTunnelNodeProto = (typeof MESH_TUNNEL_NODE_PROTOCOLS)[number];
 
 /** 仅用于选择正确的表单入口，不代表后端协议类型。 */
 export function isMeshTunnelNodeProtocol(proto: NodeProto): boolean {
@@ -129,8 +133,23 @@ export function meshTunnelNodeProtocols(): NodeProto[] {
 }
 
 /** 端口占位符（原型 ndRenderFields :3716：ss=8388 / socks=1080 / http=8080 / ssh=22 / 其余=443）。 */
-export function defaultPortPlaceholder(proto: NodeProto): string {
+export function defaultPortPlaceholder(proto: NodeProto, transport?: FormValues[string]): string {
+  if (proto === 'ikev2-client') return transport === 'udp_encapsulation' || transport === 'tcp' ? '4500' : '500';
   return { shadowsocks: '8388', socks: '1080', http: '8080', ssh: '22' }[proto as string] ?? '443';
+}
+
+const ikeUsesPsk = (v: FormValues) => v.ikeAuth === 'psk';
+export const ikeUsesUdp = (v: FormValues) => !v.ikeTransport || v.ikeTransport === 'udp';
+export const ikeCanFallback = (v: FormValues) => v.ikeTransport !== 'tcp';
+
+function ikeClientMaterialFields(mode: 'cert' | 'eapTls', prefix: 'ikeClient' | 'ikeEap'): FieldSpec[] {
+  const when = (v: FormValues) => v.ikeAuth === mode;
+  return [
+    { t: 'textarea', k: `${prefix}Cert`, label: 'node.field.ikeClientCertificate', mono: true, rows: 4, opt: true, when },
+    { t: 'text', k: `${prefix}CertPath`, label: 'node.field.ikeClientCertificatePath', mono: true, opt: true, when },
+    { t: 'textarea', k: `${prefix}Key`, label: 'node.field.ikeClientKey', mono: true, rows: 4, opt: true, secret: true, when },
+    { t: 'text', k: `${prefix}KeyPath`, label: 'node.field.ikeClientKeyPath', mono: true, opt: true, when },
+  ];
 }
 
 // 传输方式（原型 O_NET :3655）；uTLS 指纹（O_FP :3656）。
@@ -930,6 +949,51 @@ export const ND_SPEC: Record<NodeProto, NodeSpec> = {
   //  · TLS 开关：恒开。v3 缺 TLS 整核失败，h1/h2 明文会让 Basic 凭据裸奔；
   //  · ALPN / uTLS / ECH / 分片 / spoof：ALPN 由 version 决定，其余本期不下发。
   // user/pwd 可选：服务端 `users` 为空时不校验 Basic。
+  'ikev2-client': {
+    cred: [],
+    adv: [],
+    groups: [
+      {
+        id: 'basic',
+        fields: [
+          { t: 'select', k: 'ikeAuth', label: 'node.field.ikeAuth', options: [
+            ['psk', 'node.field.ikePsk'], ['password', 'EAP-MSCHAPv2'],
+            ['cert', 'node.field.ikeCertificateAuth'], ['eapTls', 'EAP-TLS'],
+          ] },
+          { t: 'text', k: 'ikePsk', label: 'node.field.ikePsk', secret: true, when: ikeUsesPsk },
+          { t: 'text', k: 'user', label: 'node.field.user', when: (v) => v.ikeAuth === 'password' },
+          { t: 'text', k: 'pwd', label: 'node.field.pwd', secret: true, when: (v) => v.ikeAuth === 'password' },
+          ...ikeClientMaterialFields('cert', 'ikeClient'),
+          { t: 'text', k: 'ikeEapIdentity', label: 'node.field.ikeEapIdentity', opt: true, when: (v) => v.ikeAuth === 'eapTls' },
+          { t: 'text', k: 'ikeEapServerName', label: 'node.field.ikeEapServerName', opt: true, when: (v) => v.ikeAuth === 'eapTls' },
+          ...ikeClientMaterialFields('eapTls', 'ikeEap'),
+          { t: 'textarea', k: 'ikeCa', label: 'node.field.ikeCa', mono: true, rows: 4, opt: true, when: (v) => !ikeUsesPsk(v) },
+          { t: 'text', k: 'ikeCaPath', label: 'node.field.ikeCaPath', mono: true, opt: true, when: (v) => !ikeUsesPsk(v) },
+          { t: 'text', k: 'ikeLocalId', label: 'node.field.ikeLocalId', mono: true, opt: true },
+          { t: 'text', k: 'ikeRemoteId', label: 'node.field.ikeRemoteId', mono: true, opt: true },
+        ],
+      },
+      {
+        id: 'routing',
+        fields: [
+          { t: 'textarea', k: 'meshRoutes', label: 'node.field.meshRoutes', hint: 'node.field.meshRoutesHint', mono: true, rows: 3, opt: true, ph: '10.10.0.0/16' },
+        ],
+      },
+      {
+        id: 'advanced',
+        fields: [
+          { t: 'select', k: 'ikeTransport', label: 'node.field.ikeTransport', options: [
+            ['udp', 'UDP'], ['udp_encapsulation', 'node.field.ikeUdpEncapsulation'], ['tcp', 'TCP'],
+          ] },
+          { t: 'number', k: 'ikeNatPort', label: 'node.field.ikeNatPort', ph: '4500', opt: true, when: ikeUsesUdp },
+          { t: 'switch', k: 'ikeTcpFallback', label: 'node.field.ikeTcpFallback', when: ikeCanFallback },
+          { t: 'number', k: 'ikeTcpPort', label: 'node.field.ikeTcpPort', ph: '4500', opt: true, when: (v) => ikeCanFallback(v) && v.ikeTcpFallback === true },
+          ON_DEMAND_FIELD,
+          { t: 'textarea', k: 'extraJson', label: 'node.field.extraJson', hint: 'node.field.extraJsonHint', mono: true, rows: 4, opt: true, secret: true },
+        ],
+      },
+    ],
+  },
   'masque-client': {
     cred: [],
     adv: [],
@@ -953,12 +1017,20 @@ export const ND_SPEC: Record<NodeProto, NodeSpec> = {
       {
         id: 'routing',
         fields: [
+          { t: 'textarea', k: 'masqueAddress', label: 'node.field.masqueAddress', hint: 'node.field.masqueAddressHint', mono: true, rows: 3, opt: true, ph: '192.0.2.2/32' },
           { t: 'textarea', k: 'meshRoutes', label: 'node.field.meshRoutes', hint: 'node.field.meshRoutesHint', mono: true, rows: 3, opt: true, ph: '10.10.0.0/16' },
         ],
       },
       {
         id: 'advanced',
         fields: [
+          { t: 'text', k: 'masqueProtocol', label: 'node.field.masqueProtocol', ph: 'connect-ip', mono: true, opt: true },
+          { t: 'switch', k: 'masqueDisableVersionFallback', label: 'node.field.masqueDisableVersionFallback', when: (v) => v.version !== '1' },
+          { t: 'select', k: 'masqueHttp2ConnectMode', label: 'node.field.masqueHttp2ConnectMode', hint: 'node.field.masqueHttp2ConnectModeHint',
+            options: [['', 'common.default'], ['extended', 'node.field.masqueHttp2Extended'], ['plain', 'node.field.masqueHttp2Plain']],
+            when: (v) => v.version === '2' || (v.version !== '1' && !v.masqueDisableVersionFallback) ||
+              Boolean(v.masqueHttp2ConnectMode && v.masqueHttp2ConnectMode !== 'plain' && v.masqueHttp2ConnectMode !== 'extended') },
+          { t: 'switch', k: 'masqueOmitContextId', label: 'node.field.masqueOmitContextId', hint: 'node.field.masqueOmitContextIdHint' },
           { t: 'text', k: 'path', label: 'node.field.masquePath', hint: 'node.field.masquePathHint', ph: '/.well-known/masque/ip/{target}/{ipproto}/', mono: true, opt: true },
           { t: 'textarea', k: 'headers', label: 'node.field.masqueHeaders', hint: 'node.field.masqueHeadersHint', mono: true, rows: 3, opt: true, ph: 'Authorization: Bearer …' },
           { t: 'number', k: 'mtu', label: 'node.field.mtu', ph: '1280', opt: true },
@@ -1071,6 +1143,7 @@ const TABBED_NODE_PROTOCOLS = new Set<NodeProto>([
   'openconnect',
   'openvpn-client',
   'masque-client',
+  'ikev2-client',
 ]);
 
 export function nodeFormUsesTabs(proto: NodeProto): boolean {

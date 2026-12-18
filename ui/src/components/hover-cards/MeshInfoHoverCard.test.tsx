@@ -238,7 +238,7 @@ describe('G1 两段在渲染产物上分得开', () => {
 });
 
 describe('declared mesh route configuration', () => {
-  it.each(['openconnect', 'openvpn-client', 'masque-client'] as const)('%s shows configured CIDRs without fake WireGuard address rows', (protocol) => {
+  it.each(['openconnect', 'openvpn-client', 'masque-client', 'ikev2-client'] as const)('%s shows configured CIDRs without fake WireGuard address rows', (protocol) => {
     const server = { ...VLESS, protocol, meshRoutes: ['10.42.0.0/16', 'fd42::/64', '10.42.0.0/16', '0.0.0.0/0'] } as ServerConfig;
     expect(meshConfigRows(server)).toEqual([{ id: 'routes', values: ['10.42.0.0/16', 'fd42::/64'] }]);
     expect(meshRuntimeRows(server, undefined)).toEqual([]);

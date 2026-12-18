@@ -32,7 +32,7 @@ import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { configCanonicalText, editRoute } from '@/lib/staged-config';
-import { api } from '@/ipc';
+import { api, IpcError } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { Modal, ModalContext } from './Modal';
 import { Csel, type CselGroup, type CselOption } from './Csel';
@@ -67,7 +67,7 @@ import { protoCodec, ProtoCodecError } from './proto-codec';
 import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
 import { isAddresslessProtocol, tailcatSettingsError } from '@/domain/server-completeness';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { desktopMeshFields, desktopSystemInterfaceRequested, meshTunnelDraftError } from './mesh-form-layout';
+import { desktopMeshFields, desktopSystemInterfaceRequested, meshTunnelDraftError, nodeFormPort } from './mesh-form-layout';
 import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
 import { applyDetour, detourDraftValue, endpointDetourOptions } from './detour-options';
 import { InfoIcon } from '@/components/InfoIcon';
@@ -142,7 +142,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
   const [proto, setProto] = useState<NodeProto>(initProto);
   const [name, setName] = useState(base?.name ?? '');
   const [address, setAddress] = useState(base?.address ?? '');
-  const [portStr, setPortStr] = useState(base?.port != null ? String(base.port) : '443');
+  const [portStr, setPortStr] = useState(initProto === 'ikev2-client' && !base?.port ? '' : base?.port?.toString() ?? '443');
   const [detour, setDetour] = useState(detourDraftValue(base));
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const config = useEffectiveConfig((value) => value);
@@ -192,6 +192,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
     keyRevision.current += 1;
     setTcKeyBusy(false);
     setProto(next);
+    if (proto === 'ikev2-client' && portStr === '') setPortStr('443');
     setMeshPolicy(undefined);
     // 换协议：公共字段（名/址/端口/detour）保留在各自 state；协议特定字段重置为新协议默认。
     setDraft(draftFromSpecs(allFields(next)));
@@ -317,7 +318,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
       }
     }
     const nameEmpty = !name.trim();
-    const port = parseNumberField(portStr);
+    const port = nodeFormPort(proto, portStr, draft);
     // 无地址协议（Tor / Tailcat，D8）不收地址行，也就不校验它；落盘写空地址 + 0 端口（同 TS 登录建节点）。
     const addressless = isAddresslessProtocol(proto);
     const addrEmpty = !addressless && (!address.trim() || port === undefined);
@@ -435,7 +436,11 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
       if (!isEdit) onAdded?.(full.protocol);
       if (canAnnounce()) toast.success(t('common.savedNamedValue', { action: t(isEdit ? 'node.editTitle' : 'node.addTitle'), name: full.name }));
     } catch (e) {
-      console.error('[NodeDialog] save failed:', e);
+      if (proto === 'ikev2-client') {
+        console.error('[NodeDialog] IKEv2 save failed:', e instanceof ProtoCodecError || e instanceof IpcError ? e.code : 'unknown');
+      } else {
+        console.error('[NodeDialog] save failed:', e);
+      }
       const codecGroup = e instanceof ProtoCodecError && e.field ? nodeFieldGroup(proto, e.field) : null;
       if (codecGroup) revealFormGroup(codecGroup);
       const detail = e instanceof ProtoCodecError
@@ -648,7 +653,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
                   setErrAddr(false);
                 }
               }}
-              placeholder={defaultPortPlaceholder(proto)}
+              placeholder={defaultPortPlaceholder(proto, draft.ikeTransport)}
               aria-label={t('node.port')}
             />
           </div>

@@ -30,6 +30,7 @@ export const ENDPOINT_LEG_PROTOCOLS: readonly Protocol[] = [
   'openconnect',
   'openvpn-client',
   'masque-client',
+  'ikev2-client',
 ];
 export function landsInEndpoints(protocol: string | undefined): boolean {
   return !!protocol && ENDPOINT_LEG_PROTOCOLS.includes(protocol.toLowerCase() as Protocol);
@@ -56,7 +57,7 @@ export function isMeshNode(server: { protocol?: string; meshRoutes?: string[] })
  * 此前在 [`isMeshNode`] 与 [`endpointForcedRouteCidrs`] 各写一份：加协议漏改一处不会报错，
  * 只会让该节点在那一处被静默当成普通出口。
  */
-export const MESH_ROUTES_PROTOCOLS: readonly Protocol[] = ['openconnect', 'openvpn-client', 'masque-client'];
+export const MESH_ROUTES_PROTOCOLS: readonly Protocol[] = ['openconnect', 'openvpn-client', 'masque-client', 'ikev2-client'];
 export function declaresMeshRoutes(protocol: string | undefined): boolean {
   return !!protocol && MESH_ROUTES_PROTOCOLS.includes(protocol.toLowerCase() as Protocol);
 }

@@ -44,7 +44,7 @@ export function meshInboundPolicyError(
   wgAddresses: string[] = [],
 ): string | null {
   if (!policy) return null;
-  if (!['wireguard', 'tailscale', 'masque-client', 'openconnect', 'openvpn-client'].includes(protocol)) {
+  if (!['wireguard', 'tailscale', 'masque-client', 'openconnect', 'openvpn-client', 'ikev2-client'].includes(protocol)) {
     return 'meshInbound.unsupported';
   }
   if (policy.mode === 'block') return null;

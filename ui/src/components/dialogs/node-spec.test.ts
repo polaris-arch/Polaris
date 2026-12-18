@@ -94,8 +94,9 @@ describe('协议下拉的分组与顺序', () => {
     expect(protosInGroup('custom')).toEqual(['custom']);
   });
 
-  it('组网隧道节点选项只含 MASQUE / OpenConnect / OpenVPN，并按展示名排序', () => {
-    expect(meshTunnelNodeProtocols()).toEqual(['masque-client', 'openconnect', 'openvpn-client']);
+  it('lists tunnel protocols by display name and keeps IKEv2 out of the ordinary proxy menu', () => {
+    expect(meshTunnelNodeProtocols()).toEqual(['ikev2-client', 'masque-client', 'openconnect', 'openvpn-client']);
+    expect(PROTO_GROUP_ORDER.flatMap((g) => protosInGroup(g))).not.toContain('ikev2-client');
   });
 
   it('MASQUE 展示名与 wire 名解耦，只从组网入口进', () => {

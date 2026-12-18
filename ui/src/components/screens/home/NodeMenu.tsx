@@ -39,6 +39,7 @@ import { sortServersByLatency } from '@/domain/server-latency-sort';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { useStopSpeedTest } from '@/store/use-speed-test-run';
 import { flagCodeForName } from '../nodes/NdFlag';
+import { protocolLabel } from '../nodes/nodes-logic';
 import { FlagImg } from '@/components/FlagImg';
 import { latLevel, latDotClass } from '../shared/format';
 import { cn } from '@/lib/utils';
@@ -336,7 +337,7 @@ function OpenNodeMenu({
               <FlagImg code={flagCodeForName(s.name)} />
               <HomeExitText className="nm-name" text={s.name} observeSize={false} />
               <span className="nm-badge">
-                {s.protocol === 'masque-client' ? 'MASQUE' : s.protocol.toUpperCase()}
+                {s.protocol === 'masque-client' || s.protocol === 'ikev2-client' ? protocolLabel(s.protocol) : s.protocol.toUpperCase()}
               </span>
               <span className={cn('nm-lat', latLevel(lat))}>
                 <MeasurementLabel serverId={s.id} displayedServer={s} homeExitOption homeExitOptionTesting={testingTargets?.has(s.id)} />

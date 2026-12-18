@@ -1,7 +1,16 @@
 import type { FieldSpec, FormValues } from './field-spec';
-import type { NodeProto } from './node-spec';
+import { parseNumberField } from './field-spec';
+import { defaultPortPlaceholder, type NodeProto } from './node-spec';
 import type { ProxyModeType } from '@/contracts/types';
 import type { ShellPlatform } from '@/components/screens/settings/settings-logic';
+
+/** IKEv2's blank port follows the selected transport. Other node forms keep their existing behavior. */
+export function nodeFormPort(proto: NodeProto, input: string, draft: FormValues): number | undefined {
+  if (proto !== 'ikev2-client') return parseNumberField(input);
+  if (!input.trim()) return Number(defaultPortPlaceholder(proto, draft.ikeTransport));
+  const port = parseNumberField(input);
+  return port !== undefined && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : undefined;
+}
 
 /** Affects availability of the switch only. The draft keeps the saved interface preference. */
 export function desktopMeshFields(

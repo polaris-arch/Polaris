@@ -138,7 +138,7 @@ export interface OpenvpnClientSettings {
 
 /**
  * MASQUE（RFC 9484 CONNECT-IP）客户端设置。镜像 Rust `MasqueClientSettings`：键名 = 内核键名，
- * 其余键是透传袋（索引签名）。地址 / Basic 凭据 / TLS 复用 ServerConfig 顶层，不在此块。
+ * 其余键是透传袋（索引签名）。服务器地址 / Basic 凭据 / TLS 复用 ServerConfig 顶层。
  */
 export interface MasqueClientSettings {
   [key: string]: unknown;
@@ -149,6 +149,37 @@ export interface MasqueClientSettings {
   /** 缺省 = 内核 3 且可回落；1/2 时生成侧剥掉不兼容的调优键。 */
   version?: number;
   mtu?: number;
+}
+
+export interface Ikev2ClientCertificateSettings {
+  client_certificate?: string | string[];
+  client_certificate_path?: string;
+  client_key?: string | string[];
+  client_key_path?: string;
+}
+
+/** IKEv2 endpoint options use the Core wire keys inside the App settings block. */
+export interface Ikev2ClientSettings extends Ikev2ClientCertificateSettings {
+  [key: string]: unknown;
+  transport?: string;
+  nat_traversal_port?: number;
+  tcp_fallback?: boolean;
+  tcp_fallback_port?: number;
+  local_id?: string;
+  remote_id?: string;
+  mtu?: number;
+  certificate?: string | string[];
+  certificate_path?: string;
+  pre_shared_key?: string;
+  username?: string;
+  password?: string;
+  eap_tls?: Ikev2ClientCertificateSettings & {
+    [key: string]: unknown;
+    identity?: string;
+    server_name?: string;
+    certificate?: string | string[];
+    certificate_path?: string;
+  };
 }
 
 /**
