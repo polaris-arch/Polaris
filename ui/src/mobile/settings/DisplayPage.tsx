@@ -58,13 +58,17 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
   const { t } = useTranslation();
   const language = config.language === 'auto' || !config.language ? 'system' : config.language;
   const theme = config.uiTheme ?? 'system';
-  const [followScreenOrientation, setFollowScreenOrientation] = useState<boolean | null>(null);
+  /** `undefined` = 正在读；`null` = 读失败或未知。 */
+  const [followScreenOrientation, setFollowScreenOrientation] = useState<boolean | null | undefined>(undefined);
   const [writingOrientation, setWritingOrientation] = useState(false);
   useEffect(() => {
-    if (followScreenOrientation !== null) return;
+    if (followScreenOrientation !== undefined) return;
     let current = true;
     commit('screen-orientation', api.app.screenOrientation().then((enabled) => {
       if (current) setFollowScreenOrientation(enabled ?? null);
+    }, (error: unknown) => {
+      if (current) setFollowScreenOrientation(null);
+      throw error;
     }), () => t('mobileSettings.display.orientationReadFailed'), () => current);
     return () => { current = false; };
   }, [commit, followScreenOrientation, t]);
@@ -123,7 +127,8 @@ export function DisplayPage({ config, update, commit }: MobileSettingsPageProps)
           control={
             <MobileSwitch
               checked={followScreenOrientation === true}
-              disabled={followScreenOrientation === null || writingOrientation}
+              pending={followScreenOrientation === undefined}
+              disabled={followScreenOrientation == null || writingOrientation}
               ariaLabel={t('mobileSettings.display.followScreenOrientation')}
               onChange={(enabled) => {
                 setWritingOrientation(true);

@@ -18,7 +18,7 @@
  * user config 会随系统备份走：备份开关打开后换机 / 恢复，副本里的 `autoStart` 说「开」，而本机
  * Kotlin 那份标记文件（`noBackupFilesDir`，不随备份走）说「关」—— 界面与开机时的实际行为分叉。
  * 故开关挂载时经 `autoStartApi.getStatus()`（Rust `auto_start_get_status` → 桥 → Kotlin）读真值；
- * 没读到时**禁用**，读失败在这一行落红字（「关着」与「不知道」是两句话）。`config.autoStart`
+ * 读回前不画开关（只占位），读失败时**禁用**并在这一行落红字（「关着」与「不知道」是两句话）。`config.autoStart`
  * 只作写入镜像（与桌面同一个字段，四屏对差门按这条写腿算「已接」）。
  *  2. 隐私与安全：**自动隐私锁 + 锁屏密码 + 关闭日志写盘**。前两行 2026-09-06（W-16）落地，
  *     此前是一句缺席说明，理由见下。
@@ -100,11 +100,14 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
   const { t } = useTranslation();
   const autoPrivacyMode = !!config.autoPrivacyMode;
   const isIOS = typeof document !== 'undefined' && document.documentElement.dataset.mobileOs === 'ios';
-  /** 开机自动连接的执行侧真值。`null` = 还没读到（或读失败）。 */
-  const [autoStart, setAutoStart] = useState<boolean | null>(null);
+  /** 开机自动连接的执行侧真值。`undefined` = 正在读；`null` = 读失败。 */
+  const [autoStart, setAutoStart] = useState<boolean | null | undefined>(undefined);
   useEffect(() => {
     if (isIOS) return;
-    commit('auto-start', autoStartApi.getStatus().then(setAutoStart), () => t('mobileSettings.general.autoStartReadFailed'),
+    commit('auto-start', autoStartApi.getStatus().then(setAutoStart, (error: unknown) => {
+      setAutoStart(null);
+      throw error;
+    }), () => t('mobileSettings.general.autoStartReadFailed'),
     );
   }, [commit, t, isIOS]);
 
@@ -149,7 +152,8 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
               control={
                 <MobileSwitch
                   checked={autoStart === true}
-                  disabled={autoStart === null}
+                  pending={autoStart === undefined}
+                  disabled={autoStart == null}
                   ariaLabel={t('mobileSettings.general.autoStartTitle')}
                   onChange={(v) =>
                     commit(
@@ -332,6 +336,7 @@ function PrivacyLockRows({
           <MobileSwitch
             id={privacyToggleId}
             checked={autoPrivacyMode}
+            pending={(auth === null || hasPassword === null) && !readFailed}
             disabled={auth === null || hasPassword === null}
             ariaLabel={t('settings.general.autoPrivacyMode')}
             onChange={toggle}

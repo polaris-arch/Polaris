@@ -2944,3 +2944,27 @@ describe('⑱ 应用更新：检查 + 显示 + 打开发布页（W-19 / W-20）'
     expect(realCheckCalls, '有用例把真的那条 IPC 放出去了 —— 判据在打 GitHub').toBe(0);
   });
 });
+
+/*
+ * 读回前的开关首帧（批次二第 6 条）：开机自启、屏幕方向、系统备份的值，以及隐私锁开关能否操作，
+ * 都要挂载后异步读。首帧若先画成「关、灰」，读回后就会跳成「开」。SSR 不跑 effect，渲染结果就是
+ * 读回前那一帧：这几颗开关必须占位但不可见；配置里已有值的开关照常显示（正向对照）。
+ * 撤掉 `pending` 后，这几行会以可见的 `aria-checked="false"` 出现，本条转红。
+ */
+describe('读回前的开关不先画成「关」', () => {
+  const hidden = /role="switch"[^>]*style="[^"]*visibility:hidden/;
+  it.each([
+    ['general', 'auto-start'],
+    ['general', 'auto-privacy-mode'],
+    ['display', 'screen-orientation'],
+    ['backup', 'system-backup'],
+  ] as const)('%s / %s 首帧只占位', (page, id) => {
+    expect(rowOf(MARKUP[page], id)).toMatch(hidden);
+  });
+
+  it('配置里已有值的开关首帧照常显示', () => {
+    const row = rowOf(MARKUP.general, 'auto-connect');
+    expect(row).toContain('role="switch"');
+    expect(row).not.toMatch(hidden);
+  });
+});

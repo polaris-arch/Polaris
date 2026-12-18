@@ -327,6 +327,7 @@ export function MobileSwitch({
   ariaLabelledBy,
   disabled,
   disabledReason,
+  pending,
 }: {
   id?: string;
   onChange: (next: boolean) => void;
@@ -334,6 +335,8 @@ export function MobileSwitch({
   ariaLabelledBy?: string;
   disabled?: boolean;
   disabledReason?: string;
+  /** 状态还在读：占住位置但不画，读回后直接以真值出现，不先画成「关、灰」再跳。 */
+  pending?: boolean;
 } & ({ role?: 'switch'; checked: boolean } | { role: 'checkbox'; checked: boolean | 'mixed' })): ReactElement {
   const isOn = checked === true;
   const mixed = checked === 'mixed';
@@ -361,10 +364,13 @@ export function MobileSwitch({
         boxSizing: 'border-box',
         cursor: disabled ? 'default' : 'pointer',
         touchAction: 'manipulation',
+        visibility: pending ? 'hidden' : undefined,
       }}
     >
       {/* 轨道：视觉与改动前逐值相同（44×26、3px 内边距、18px 圆钮、140ms 背景过渡）。 */}
+      {/* 读回时换一个轨道节点：新节点直接画真值，背景过渡只留给用户自己拨动。 */}
       <span
+        key={pending ? 'pending' : 'ready'}
         aria-hidden="true"
         style={{
           width: `${SWITCH_W}px`,

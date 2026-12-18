@@ -385,11 +385,14 @@ export function BackupPage({ commit }: { commit: CommitWrite }): ReactElement {
 function SystemBackupGroup({ commit }: { commit: CommitWrite }): ReactElement {
   const { t } = useTranslation();
   const labelId = useId();
-  /** `null` = 还没读到（或读失败）。 */
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  /** `undefined` = 正在读；`null` = 读失败。 */
+  const [enabled, setEnabled] = useState<boolean | null | undefined>(undefined);
 
   useEffect(() => {
-    commit('system-backup', api.systemBackup.getStatus().then(setEnabled), () => t('mobileSettings.backup.systemBackupReadFailed'),
+    commit('system-backup', api.systemBackup.getStatus().then(setEnabled, (error: unknown) => {
+      setEnabled(null);
+      throw error;
+    }), () => t('mobileSettings.backup.systemBackupReadFailed'),
     );
   }, [commit, t]);
 
@@ -404,7 +407,8 @@ function SystemBackupGroup({ commit }: { commit: CommitWrite }): ReactElement {
         control={
           <MobileSwitch
             checked={enabled === true}
-            disabled={enabled === null}
+            pending={enabled === undefined}
+            disabled={enabled == null}
             ariaLabel={t('mobileSettings.backup.systemBackupTitle')}
             ariaLabelledBy={labelId}
             onChange={(v) =>
