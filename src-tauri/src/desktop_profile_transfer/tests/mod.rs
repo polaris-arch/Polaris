@@ -17,8 +17,24 @@ fn settings() -> String {
     polaris_store::default_config().to_string()
 }
 
+/// `transfer_on_start` refuses an elevated Windows process: an elevated token's
+/// default owner is often BUILTIN\Administrators, not TokenUser, so every object
+/// these fixtures and the transfer create fails the private-profile check.
+/// Hosted Windows runners are elevated (UAC disabled); skip there.
+fn elevated_windows() -> bool {
+    #[cfg(windows)]
+    if polaris_helper::platform::windows::native_caller::require_non_elevated_process().is_err() {
+        eprintln!("skipped: the desktop profile transfer runs only without Windows elevation");
+        return true;
+    }
+    false
+}
+
 #[test]
 fn transfers_same_user_settings_assets_and_mesh_state_and_retires_only_known_entries() {
+    if elevated_windows() {
+        return;
+    }
     let base = tempfile::tempdir().unwrap();
     let (old, new) = profiles(base.path());
     let mut config = polaris_store::default_config();
@@ -88,6 +104,9 @@ fn transfers_same_user_settings_assets_and_mesh_state_and_retires_only_known_ent
 
 #[test]
 fn keeps_the_old_profile_and_credentials_while_takeover_recovery_is_pending() {
+    if elevated_windows() {
+        return;
+    }
     for marker in TAKEOVER_MARKERS {
         let base = tempfile::tempdir().unwrap();
         let (old, new) = profiles(base.path());
@@ -112,6 +131,9 @@ fn keeps_the_old_profile_and_credentials_while_takeover_recovery_is_pending() {
 
 #[test]
 fn preserves_managed_tailscale_payload_without_recreating_its_custody() {
+    if elevated_windows() {
+        return;
+    }
     let base = tempfile::tempdir().unwrap();
     let (old, new) = profiles(base.path());
     let root = if cfg!(windows) {
@@ -144,6 +166,9 @@ fn preserves_managed_tailscale_payload_without_recreating_its_custody() {
 
 #[test]
 fn does_not_report_a_managed_scope_with_only_incarnation_metadata() {
+    if elevated_windows() {
+        return;
+    }
     let base = tempfile::tempdir().unwrap();
     let (old, new) = profiles(base.path());
     let root = if cfg!(windows) {
@@ -202,6 +227,9 @@ fn ignores_cache_only_legacy_and_nonstandard_target() {
 
 #[test]
 fn semantic_failure_keeps_old_config_and_retries_without_an_empty_new_profile() {
+    if elevated_windows() {
+        return;
+    }
     let base = tempfile::tempdir().unwrap();
     let (old, new) = profiles(base.path());
     put(&old, CONFIG, r#"{"servers":"invalid list"}"#);
@@ -217,6 +245,9 @@ fn semantic_failure_keeps_old_config_and_retries_without_an_empty_new_profile() 
 
 #[test]
 fn previous_startup_logs_matching_rules_and_window_state_do_not_block_transfer() {
+    if elevated_windows() {
+        return;
+    }
     let base = tempfile::tempdir().unwrap();
     let (old, new) = profiles(base.path());
     put(&old, CONFIG, &settings());
@@ -243,6 +274,9 @@ fn previous_startup_logs_matching_rules_and_window_state_do_not_block_transfer()
 
 #[test]
 fn replaces_an_existing_empty_leaf_without_overwriting_user_data() {
+    if elevated_windows() {
+        return;
+    }
     let base = tempfile::tempdir().unwrap();
     let (old, new) = profiles(base.path());
     put(&old, CONFIG, &settings());
@@ -262,6 +296,9 @@ fn replaces_an_existing_empty_leaf_without_overwriting_user_data() {
 
 #[test]
 fn refuses_different_existing_auxiliary_files() {
+    if elevated_windows() {
+        return;
+    }
     let base = tempfile::tempdir().unwrap();
     let (old, new) = profiles(base.path());
     put(&old, CONFIG, &settings());

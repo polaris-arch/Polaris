@@ -132,7 +132,8 @@ fn mac_legacy_installation_keeps_its_job_until_repair() {
     let active = manager(Platform::Mac, files);
     assert!(active.is_installed());
     assert_eq!(active.paths(), &legacy);
-    let params = install_params(PathBuf::from("/x"), PathBuf::from("/app/helper"));
+    let stage = tempfile::tempdir().unwrap();
+    let params = install_params(stage.path().join("scripts"), stage.path().join("helper"));
     let repair = active
         .build_install_script(&params, &"a".repeat(64), InstallMode::Ordinary)
         .unwrap();
