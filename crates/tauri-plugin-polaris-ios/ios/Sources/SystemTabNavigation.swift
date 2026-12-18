@@ -807,9 +807,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             self.cardMoving = false
             self.syncCard()
         }
-        card.transitionCoordinator?.animate(alongsideTransition: { [weak self, weak card] _ in
-            guard let self, let card, self.card === card else { return }
-            self.clearCardBlur()
+        card.transitionCoordinator?.animate(alongsideTransition: { [weak self, weak card] context in
+            guard let self, let card, self.card === card, let blur = self.cardBlur else { return }
+            // Stopping the paused blur would show the full material first. Run it back instead.
+            blur.isReversed = true
+            blur.continueAnimation(withTimingParameters: nil,
+                                   durationFactor: context.transitionDuration / (blur.fractionComplete * blur.duration))
         })
     }
 
