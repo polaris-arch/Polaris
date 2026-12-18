@@ -79,7 +79,7 @@ import { MobileReconnectNotice } from './MobileReconnectNotice';
 import { MobileToaster } from './MobileToaster';
 import { DEFAULT_DESTINATION, type DestinationId } from './destinations';
 import { MobileShell } from './MobileShell';
-import { mobileCoreLifecycle } from './mobile-power';
+import { mobileCoreLifecycle, mobileVisibleCoreLifecycle } from './mobile-power';
 import { selectMobileUiTheme, useAppStore } from '@/store/app-store';
 import { SCREENS } from './Screens';
 import { EMPTY_TRAFFIC_BUFFER } from './home/traffic-buffer';
@@ -174,7 +174,10 @@ export function MobileApp(): ReactElement {
   const locked = useAppStore((s) => s.privacyMode);
   const privacyPending = useAppStore((s) => !s.privacyModeResolved);
   const uiTheme = useAppStore(selectMobileUiTheme);
-  const core = useAppStore(app => mobileCoreLifecycle(app.proxyStatus, app.proxyStarting, app.proxyStopping, app.proxyStatus === null));
+  const core = useAppStore(app => mobileVisibleCoreLifecycle(
+    mobileCoreLifecycle(app.proxyStatus, app.proxyStarting, app.proxyStopping, app.proxyStatus === null),
+    app.proxyStatus?.iosSystemVpn ?? app.proxyStatus?.androidSystemVpn,
+  ));
 
   /* 当前目的地喂给返回处理器。用 ref 而不是把 `active` 放进 effect 依赖：后者会在每次切换目的地时
      退订再重订一个异步注册的原生监听，中间那一小段窗口里 `hasListener` 为假 ⇒ 恰好那时按返回
