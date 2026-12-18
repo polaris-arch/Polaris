@@ -5,7 +5,7 @@ export interface PrivacyModePort {
   getPrivacyMode(): Promise<boolean>;
 }
 
-export function startPrivacyModeSync(port: PrivacyModePort, apply: (locked: boolean) => void): () => void {
+export function startPrivacyModeSync(port: PrivacyModePort, apply: (locked: boolean | null) => void): () => void {
   let disposed = false;
   let generation = 0;
   let retry: ReturnType<typeof setTimeout> | null = null;
@@ -14,8 +14,8 @@ export function startPrivacyModeSync(port: PrivacyModePort, apply: (locked: bool
   const later = (run: () => void) => {
     if (!disposed) retry = setTimeout(() => { retry = null; run(); }, 1000);
   };
-  // Unknown state must never disclose a previously locked renderer.
-  apply(true);
+  // Unknown state must block access without claiming the app is locked.
+  apply(null);
   const connect = () => {
     const attempt = ++generation;
     const active = () => !disposed && attempt === generation;
@@ -56,7 +56,7 @@ export function startPrivacyModeSync(port: PrivacyModePort, apply: (locked: bool
       if (!active()) return;
       generation++; // Late registration completions release themselves.
       release();
-      apply(true);
+      // Keep the initial shield or an enter event already accepted during registration.
       console.error('[privacy] listener registration failed:', error);
       later(connect);
     });

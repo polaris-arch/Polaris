@@ -413,7 +413,9 @@ export interface AppState {
   helperStatus: HelperStatus | null;
 
   // ── 隐私模式 ──
+  /** Blocks access while locked or before the native state is known. */
   privacyMode: boolean;
+  privacyModeResolved: boolean;
 
   // ── Tailscale 节点详情：STATUS 流推送的**整帧末态**（serverId → 末帧）──
   // 存整帧而非只存 `peers`：出口告警要同时读 `peers`（离线/未广告）与 `backendState`/`expired`
@@ -458,7 +460,7 @@ export interface AppState {
   /** Shared proof check; ordinary status snapshots and intent changes cannot clear native debt. */
   confirmNativeRetirementEnd: (event: ProxyLifecycleEvent, live: Pick<ProxyStatus, 'running' | 'mainGeneration'> | null | undefined) => void;
   setInvalidNodes: (nodes: InvalidNodeInfo[]) => void;
-  setPrivacyMode: (enabled: boolean) => void;
+  setPrivacyMode: (locked: boolean | null) => void;
   setTailscaleLoginState: (serverId: string, loggedIn: boolean) => void;
   applyTailscaleStateExists: (states: Record<string, boolean>) => void;
   setTailscaleAuthUrl: (serverId: string, url: string | null) => void;
@@ -563,6 +565,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   helperStatus: null,
   privacyMode: true,
+  privacyModeResolved: false,
   tailscaleStatuses: {},
   iosObservedTailscaleStatuses: null,
   applyRequested: null,
@@ -858,7 +861,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
   setInvalidNodes: (nodes) => set({ invalidNodes: nodes }),
-  setPrivacyMode: (enabled) => set({ privacyMode: enabled }),
+  setPrivacyMode: (locked) => set({ privacyMode: locked !== false, privacyModeResolved: locked !== null }),
 
   /**
    * 写入某 TS 节点的登录态真值（STATUS 流 / state 清除事件的唯一入口）。
@@ -1042,6 +1045,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       invalidNodes: [],
       helperStatus: null,
       privacyMode: true,
+      privacyModeResolved: false,
       // 原始帧只在核跑着时有意义（reset 语义 = 回到「什么都不知道」），清掉即回落到
       // 「无帧 → 出口告警不据陈旧帧下认证/离线结论」。
       tailscaleStatuses: {},

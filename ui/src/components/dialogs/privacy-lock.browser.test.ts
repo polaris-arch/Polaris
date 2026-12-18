@@ -8,6 +8,8 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const entry = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { emit } from '@tauri-apps/api/event';
+import { mockIPC } from '@tauri-apps/api/mocks';
 import { Modal } from '/src/components/dialogs/Modal';
 import { Csel } from '/src/components/dialogs/Csel';
 import LockOverlay from '/src/components/layout/LockOverlay';
@@ -16,24 +18,28 @@ import SettingsGeneral from '/src/components/screens/settings/SettingsGeneral';
 import { useAppStore } from '/src/store/app-store';
 import { useDialogTopLayerStore } from '/src/components/dialogs/dialog-top-layer';
 import { api } from '/src/ipc';
+import { IPC_CHANNELS } from '/src/domain/ipc-channels';
 import { toast } from '/src/lib/error-handler';
 import i18n, { i18nReady } from '/src/i18n';
+import { DEMO_CONFIG } from '/harness-fixture';
 import '/src/styles/index.css';
 await i18nReady;
 const test = window.__lockTest = {};
-api.privacy.authMethod = () => new Promise((resolve) => setTimeout(() => resolve({ method: 'password', biometry: null }), 100));
-api.privacy.unlock = async (password) => {
-  const ok = password === 'open';
-  if (ok) useAppStore.setState({ privacyMode: false });
-  return { ok };
-};
-api.config.setPrivacyMode = async (value) => useAppStore.setState({ privacyMode: value });
-useAppStore.setState({ privacyMode: false });
 const mode = new URLSearchParams(location.search).get('mode');
-if (mode === 'system') api.privacy.authMethod = async () => ({ method: 'system', biometry: 'windowsHello' });
 test.authCalls = 0;
-api.privacy.authenticate = async () => { test.authCalls++; throw { code: test.authCode ?? 'PRIVACY_AUTH_CANCELED' }; };
-api.config.getPrivacyMode = async () => useAppStore.getState().privacyMode;
+if (mode !== 'cold-start') {
+  api.privacy.authMethod = () => new Promise((resolve) => setTimeout(() => resolve({ method: 'password', biometry: null }), 100));
+  api.privacy.unlock = async (password) => {
+    const ok = password === 'open';
+    if (ok) useAppStore.getState().setPrivacyMode(false);
+    return { ok };
+  };
+  api.config.setPrivacyMode = async (value) => useAppStore.getState().setPrivacyMode(value);
+  useAppStore.getState().setPrivacyMode(false);
+  if (mode === 'system') api.privacy.authMethod = async () => ({ method: 'system', biometry: 'windowsHello' });
+  api.privacy.authenticate = async () => { test.authCalls++; throw { code: test.authCode ?? 'PRIVACY_AUTH_CANCELED' }; };
+  api.config.getPrivacyMode = async () => useAppStore.getState().privacyMode;
+}
 test.retries = 0;
 test.showToast = (retry) => toast.error('Fixture toast', undefined, {
   sticky: true,
@@ -53,7 +59,7 @@ function Select() {
 function Fixture() {
   const standalone = mode === 'standalone' || mode === 'standalone-grouped';
   const [ids, setIds] = useState(standalone ? [] : ['original']);
-  test.lock = () => useAppStore.setState({ privacyMode: true });
+  test.lock = () => useAppStore.getState().setPrivacyMode(true);
   test.add = () => setIds((ids) => [...ids, 'late']);
   test.remove = (id) => setIds((ids) => ids.filter((value) => value !== id));
   test.layers = () => useDialogTopLayerStore.getState().els.map((el) => el.id || el.getAttribute('aria-labelledby'));
@@ -63,7 +69,35 @@ function Fixture() {
     </Modal>)}<Toaster /><LockOverlay /></>;
 }
 const root = createRoot(document.getElementById('root'));
-if (mode === 'settings-password') {
+if (mode === 'cold-start') {
+  test.privacyRequests = [];
+  test.lock = () => emit(IPC_CHANNELS.EVENT_ENTER_PRIVACY_MODE);
+  mockIPC(async (command, payload) => {
+    switch (command) {
+      case IPC_CHANNELS.CONFIG_GET_PRIVACY_MODE:
+        return new Promise(resolve => test.privacyRequests.push(resolve));
+      case IPC_CHANNELS.PRIVACY_AUTH_METHOD:
+        test.authCalls++;
+        return { success: true, data: { method: 'password', biometry: null } };
+      case IPC_CHANNELS.PRIVACY_UNLOCK: {
+        const ok = payload.password === 'open';
+        if (ok) await emit(IPC_CHANNELS.EVENT_EXIT_PRIVACY_MODE);
+        return { success: true, data: { ok } };
+      }
+      case IPC_CHANNELS.CONFIG_GET:
+        return { success: true, data: { ...DEMO_CONFIG, language: 'en-US' } };
+      case IPC_CHANNELS.PROXY_GET_STATUS:
+        return { success: true, data: { running: false } };
+      case IPC_CHANNELS.SUBSCRIPTION_CREATE_LIST:
+      case IPC_CHANNELS.TAILDROP_TASKS:
+        return { success: true, data: [] };
+      default:
+        return { success: true, data: null };
+    }
+  }, { shouldMockEvents: true });
+  const { default: App } = await import('/src/App');
+  root.render(<React.StrictMode><App /></React.StrictMode>);
+} else if (mode === 'settings-password') {
   await i18n.changeLanguage('en-US');
   test.settingsWrites = 0;
   api.autoStart.getStatus = async () => false;
@@ -103,6 +137,67 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
     });
   }, 30_000);
   afterAll(async () => { await browser?.close(); await server?.close(); });
+
+  it.each(['unlocked', 'locked', 'read failure'] as const)('shields every startup frame until the native result: %s', async (outcome) => {
+    const page = await browser.newPage({ locale: 'en-US' });
+    type StartupFrame = { shielded: boolean; title: string | null; authControls: number };
+    try {
+      await page.addInitScript(() => {
+        const frames: StartupFrame[] = [];
+        Object.assign(window, { lockStartupFrames: frames });
+        function record() {
+          if (document.querySelector('.shell')) {
+            const dialog = document.querySelector<HTMLDialogElement>('#lock-overlay[open]');
+            frames.push({
+              shielded: !!dialog && dialog.matches(':modal') &&
+                getComputedStyle(dialog).backgroundColor.startsWith('rgb(') &&
+                document.querySelector('.shell')!.hasAttribute('inert') &&
+                [[4, 4], [innerWidth - 4, innerHeight - 4]].every(([x, y]) =>
+                  dialog.contains(document.elementFromPoint(x, y))),
+              title: dialog?.getAttribute('aria-label') ?? null,
+              authControls: dialog?.querySelectorAll('button, input').length ?? 0,
+            });
+          }
+          requestAnimationFrame(record);
+        }
+        requestAnimationFrame(record);
+      });
+      await page.goto(origin + '/__privacy?mode=cold-start');
+      await page.waitForFunction('window.__lockTest?.privacyRequests?.length === 1 && window.lockStartupFrames.length >= 3');
+      const overlay = page.locator('#lock-overlay');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Escape');
+      expect(await overlay.isVisible()).toBe(true);
+      if (outcome === 'read failure') {
+        await page.evaluate('window.__lockTest.privacyRequests[0]({ success: false, error: "Synthetic snapshot failure" })');
+        await page.waitForFunction('window.__lockTest.privacyRequests.length === 2');
+      }
+      const frames = await page.evaluate<StartupFrame[]>('window.lockStartupFrames');
+      expect(frames.length).toBeGreaterThanOrEqual(3);
+      expect(frames).toEqual(frames.map(() => ({ shielded: true, title: 'Loading…', authControls: 0 })));
+      expect(await page.evaluate('window.__lockTest.authCalls')).toBe(0);
+
+      // Resolve the first read or the automatic retry, whichever is pending.
+      await page.evaluate((locked) => {
+        const { privacyRequests } = (window as unknown as { __lockTest: { privacyRequests: Array<(value: unknown) => void> } }).__lockTest;
+        privacyRequests[privacyRequests.length - 1]({ success: true, data: locked });
+      }, outcome === 'locked');
+      if (outcome !== 'locked') {
+        await overlay.waitFor({ state: 'detached' });
+        expect(await page.locator('.shell').getAttribute('inert')).toBeNull();
+        expect(await page.evaluate('window.__lockTest.authCalls')).toBe(0);
+        if (outcome === 'read failure') return;
+        await page.evaluate('window.__lockTest.lock()');
+      }
+      await page.getByRole('dialog', { name: 'Polaris is locked' }).waitFor();
+      await page.locator('#lock-pw').fill('open');
+      await page.locator('#lock-pw').press('Enter');
+      await overlay.waitFor({ state: 'detached' });
+      expect(await page.locator('.shell').getAttribute('inert')).toBeNull();
+    } finally {
+      await page.close();
+    }
+  }, 15_000);
 
   it('hides mounted drafts, blocks late dialogs, ignores escape/backdrop and restores draft/focus', async () => {
     const page = await browser.newPage();

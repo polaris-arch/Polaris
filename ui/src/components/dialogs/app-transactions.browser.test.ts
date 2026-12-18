@@ -978,10 +978,10 @@ if (mode === 'desktop-lock-overlay') {
   test.authReads = []; test.unlockCalls = [];
   api.privacy.authMethod = () => new Promise((resolve, reject) => { test.authReads.push({resolve, reject}); });
   // The backend flips the lock after a verified password and emits exit; the store mirrors that here.
-  api.privacy.unlock = async password => { test.unlockCalls.push(password); useAppStore.setState({privacyMode: false}); return {ok: true}; };
-  api.config.setPrivacyMode = async value => { useAppStore.setState({privacyMode: value}); };
-  test.locked = value => flushSync(() => useAppStore.setState({privacyMode: value}));
-  useAppStore.setState({privacyMode: true});
+  api.privacy.unlock = async password => { test.unlockCalls.push(password); useAppStore.getState().setPrivacyMode(false); return {ok: true}; };
+  api.config.setPrivacyMode = async value => { useAppStore.getState().setPrivacyMode(value); };
+  test.locked = value => flushSync(() => useAppStore.getState().setPrivacyMode(value));
+  useAppStore.getState().setPrivacyMode(true);
 }
 if (mode === 'resources') {
   api.ruleResources.getCatalog = async () => ({ items: [{ id: 'builtin', name: 'builtin', path: 'builtin.srs', category: 'custom', bundled: true }] });

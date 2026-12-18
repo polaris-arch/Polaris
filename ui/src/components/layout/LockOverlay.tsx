@@ -17,8 +17,8 @@
  * 本组件不调 `setPrivacyMode(false)`，也不手改 store。认证与结局判定与移动端共用 `mobile/privacy-lock.ts`。
  *
  * # 冷启动
- * store 的 `privacyMode` 初值为 `true`（fail-closed，首帧即显示锁屏），水合读到真值前本遮罩就已出现。
- * 自动弹系统认证前先向后端确认确实已锁，免得开关关着时每次启动都弹一次认证。
+ * 首帧同样盖住内容，等原生状态确认后再显示锁定文案和认证控件。
+ * 自动弹系统认证前再向后端确认锁定状态。
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -39,6 +39,7 @@ import {
 export default function LockOverlay() {
   const { t } = useTranslation();
   const privacyMode = useAppStore((s) => s.privacyMode);
+  const locked = useAppStore((s) => s.privacyMode && s.privacyModeResolved);
   const [auth, setAuth] = useState<PrivacyAuth | null>(null);
   /** 读解锁方式失败时的提示键；非 `null` 时显示重试。 */
   const [authError, setAuthError] = useState<string | null>(null);
@@ -68,13 +69,13 @@ export default function LockOverlay() {
     setPw('');
     setMessage(null);
     promptedRef.current = false;
-  }, [privacyMode]);
+  }, [locked]);
 
   // 锁定期间读解锁方式；认证返回「方式变了」或点重试时重读（authAttempt）。
   useEffect(() => {
     setAuth(null);
     setAuthError(null);
-    if (!privacyMode) return;
+    if (!locked) return;
     let cancelled = false;
     void api.privacy.authMethod().then(
       (value) => { if (!cancelled) setAuth(value); },
@@ -87,7 +88,7 @@ export default function LockOverlay() {
       },
     );
     return () => { cancelled = true; };
-  }, [privacyMode, authAttempt]);
+  }, [locked, authAttempt]);
 
   /** 同一时刻只允许一次认证在途（`busy` 是状态，闭包里读不到最新值，故另用 ref）。 */
   const begin = useCallback((): boolean => {
@@ -122,12 +123,12 @@ export default function LockOverlay() {
   // 形态确定或一次认证结束后把焦点移到主控件（§8 第 11、12 条）：密码形态进密码框，系统形态落在主按钮上，
   // Return 触发；读屏随之播报。认证在途时控件是禁用的，等 busy 落下再聚焦。
   useLayoutEffect(() => {
-    if (privacyMode && !busy && (auth !== null || authError !== null)) primaryRef.current?.focus();
-  }, [privacyMode, busy, auth, authError]);
+    if (locked && !busy && (auth !== null || authError !== null)) primaryRef.current?.focus();
+  }, [locked, busy, auth, authError]);
 
   // system 形态：遮罩出现且窗口有焦点时自动弹一次；没有焦点就等第一次获得焦点。
   useEffect(() => {
-    if (!privacyMode || auth?.method !== 'system') return undefined;
+    if (!locked || auth?.method !== 'system') return undefined;
     let cancelled = false;
     const autoPrompt = (): void => {
       if (promptedRef.current || !document.hasFocus()) return;
@@ -143,7 +144,7 @@ export default function LockOverlay() {
       cancelled = true;
       window.removeEventListener('focus', autoPrompt);
     };
-  }, [privacyMode, auth, systemUnlock]);
+  }, [locked, auth, systemUnlock]);
 
   if (!privacyMode) return null;
 
@@ -154,7 +155,7 @@ export default function LockOverlay() {
   const shownMessage = authError ?? message;
 
   return (
-    <dialog ref={dialogRef} className="overlay" id="lock-overlay" aria-label={t('privacy.title')}
+    <dialog ref={dialogRef} className="overlay" id="lock-overlay" aria-label={t(locked ? 'privacy.title' : 'common.loading')}
       onCancel={(event) => event.preventDefault()}
       style={{ position: 'fixed', inset: 0, margin: 0, width: '100vw', height: '100vh', maxWidth: 'none', maxHeight: 'none', border: 0, background: 'hsl(var(--bg))' }}>
 
@@ -164,64 +165,70 @@ export default function LockOverlay() {
             <use href="#polarisStar" />
           </svg>
         </div>
-        <h3>{t('privacy.title')}</h3>
-        <p>{t(subtitleKey)}</p>
-        {method === 'system' && auth !== null && (
-          <button ref={primaryRef as RefObject<HTMLButtonElement | null>} id="lock-submit"
-            className="btn flow" disabled={busy} onClick={() => systemUnlock()}>
-            {busy ? (
-              <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
-            ) : (
-              <span>{t(systemUnlockLabelKey(auth.biometry))}</span>
+        {locked ? (
+          <>
+            <h3>{t('privacy.title')}</h3>
+            <p>{t(subtitleKey)}</p>
+            {method === 'system' && auth !== null && (
+              <button ref={primaryRef as RefObject<HTMLButtonElement | null>} id="lock-submit"
+                className="btn flow" disabled={busy} onClick={() => systemUnlock()}>
+                {busy ? (
+                  <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
+                ) : (
+                  <span>{t(systemUnlockLabelKey(auth.biometry))}</span>
+                )}
+              </button>
             )}
-          </button>
-        )}
-        {method === 'password' && (
-          <div className="lock-field">
-            <input
-              ref={primaryRef as RefObject<HTMLInputElement | null>}
-              className="input"
-              id="lock-pw"
-              type="password"
-              placeholder="••••••••"
-              aria-label={t('settings.general.privacyPassword')}
-              autoComplete="off"
-              value={pw}
-              disabled={busy}
-              onChange={(e) => setPw(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter') return;
-                // Unlock can restore a dialog before WebKit finishes activating the Enter key.
-                e.preventDefault();
-                submitPassword();
-              }}
-            />
-            <button id="lock-submit" className="btn flow" disabled={busy} onClick={submitPassword}>
-              {busy ? (
-                <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
-              ) : (
-                <span>{t('privacy.unlock')}</span>
-              )}
-            </button>
-          </div>
-        )}
-        <div
-          id="lock-err"
-          role="alert"
-          style={{ fontSize: '11.5px', color: 'hsl(var(--err))', marginTop: 10, minHeight: 14 }}
-        >
-          {shownMessage === null ? '' : t(shownMessage)}
-        </div>
-        {method === 'password' && (
-          <button className="btn ghost" disabled={busy} onClick={() => systemUnlock(true)}>
-            {t('privacy.useSystemAuth')}
-          </button>
-        )}
-        {authError !== null && (
-          <button ref={primaryRef as RefObject<HTMLButtonElement | null>} className="btn ghost"
-            onClick={() => setAuthAttempt((attempt) => attempt + 1)}>
-            {t('common.retry')}
-          </button>
+            {method === 'password' && (
+              <div className="lock-field">
+                <input
+                  ref={primaryRef as RefObject<HTMLInputElement | null>}
+                  className="input"
+                  id="lock-pw"
+                  type="password"
+                  placeholder="••••••••"
+                  aria-label={t('settings.general.privacyPassword')}
+                  autoComplete="off"
+                  value={pw}
+                  disabled={busy}
+                  onChange={(e) => setPw(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    // Unlock can restore a dialog before WebKit finishes activating the Enter key.
+                    e.preventDefault();
+                    submitPassword();
+                  }}
+                />
+                <button id="lock-submit" className="btn flow" disabled={busy} onClick={submitPassword}>
+                  {busy ? (
+                    <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
+                  ) : (
+                    <span>{t('privacy.unlock')}</span>
+                  )}
+                </button>
+              </div>
+            )}
+            <div
+              id="lock-err"
+              role="alert"
+              style={{ fontSize: '11.5px', color: 'hsl(var(--err))', marginTop: 10, minHeight: 14 }}
+            >
+              {shownMessage === null ? '' : t(shownMessage)}
+            </div>
+            {method === 'password' && (
+              <button className="btn ghost" disabled={busy} onClick={() => systemUnlock(true)}>
+                {t('privacy.useSystemAuth')}
+              </button>
+            )}
+            {authError !== null && (
+              <button ref={primaryRef as RefObject<HTMLButtonElement | null>} className="btn ghost"
+                onClick={() => setAuthAttempt((attempt) => attempt + 1)}>
+                {t('common.retry')}
+              </button>
+            )}
+          </>
+        ) : (
+          <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
         )}
       </div>
     </dialog>
