@@ -64,12 +64,17 @@ final class PrivacyShield {
             // unless it is the lock screen's own authentication prompt (the lock screen is painted by now).
             guard let self else { return }
             if !self.authenticating, scene?.activationState == .foregroundInactive || scene?.activationState == .background { return }
-            self.remove()
+            self.remove(animated: true)
         }
     }
 
-    private func remove() {
-        covers.forEach { $0.removeFromSuperview() }
+    private func remove(animated: Bool = false) {
+        // Forget the covers at once, so a new deactivation puts up a fresh one above a fading one.
+        let gone = covers
         covers.removeAll()
+        guard animated else { return gone.forEach { $0.removeFromSuperview() } }
+        UIView.animate(withDuration: 0.25) { gone.forEach { $0.alpha = 0 } } completion: { _ in
+            gone.forEach { $0.removeFromSuperview() }
+        }
     }
 }
