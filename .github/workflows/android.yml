@@ -5,7 +5,7 @@ name: Android
 # ── 为什么是独立 workflow，而不是 package.yml 的第五条矩阵腿 / 一个 job ──
 #
 # 面 A（本机实测的构建面，见 `polaris-android-first-apk-2026-09-04.md`）：
-#   NDK 交叉编译 aarch64-linux-android → JDK 21（本机；CI 用 25）跑 AGP 9.5 → gradle assemble；
+#   NDK 交叉编译 aarch64-linux-android → JDK 21 跑 AGP 9.5 → gradle assemble；
 #   `libbox.aar` 117 MiB 且 **gitignored**，须由固定 Go/gomobile/JDK/NDK 与 sing-box 源码现建；
 #   Android 构建由 scripts/build-android-apk.mjs 统一选择 Rust NDK 并调用全局 Tauri CLI。
 # 面 B（GitHub runner 能给什么）：
@@ -329,18 +329,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          # ── JDK：两个用途、两个版本（以 JAVA_HOME_<主版本>_X64 暴露）：25 取镜像预装，17 由上一步钉版 ──
-          #   · Gradle 9.9 / AGP 9.5 → JDK 25（AGP 9.5 要求 JDK 17 以上；25 是 Gradle 9.9 支持运行的最新 LTS）
+          # ── JDK：两个用途、两个版本（以 JAVA_HOME_<主版本>_X64 暴露）：21 取镜像预装，17 由上一步钉版 ──
+          #   · Gradle 9 / AGP 9.5 → JDK 21（AGP 9 要求 JDK 17 以上，本机实测面就是 21）
           #   · libbox（scripts/mobile-core）→ **必须 openjdk 17**（上游 build_libbox 的 main.go
           #     逐串匹配 "openjdk 17"，21 会 FATAL；那个版本约束管的是 gomobile 生成 Java 源后的
           #     class 文件版本，绕过去会在 d8/AGP 那侧炸）
-          : "${JAVA_HOME_25_X64:?镜像未暴露 JDK 25（JAVA_HOME_25_X64）—— runner 镜像变了，先确认再改本步}"
+          : "${JAVA_HOME_21_X64:?镜像未暴露 JDK 21（JAVA_HOME_21_X64）—— runner 镜像变了，先确认再改本步}"
           : "${JAVA_HOME_17_X64:?镜像未暴露 JDK 17（JAVA_HOME_17_X64）—— libbox 构建要求 openjdk 17}"
           {
-            echo "JAVA_HOME=$JAVA_HOME_25_X64"
+            echo "JAVA_HOME=$JAVA_HOME_21_X64"
             echo "JDK17=$JAVA_HOME_17_X64"
           } >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_25_X64/bin" >> "$GITHUB_PATH"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
 
           # ── SDK：平台与 build-tools 跟着 gen/android 的 compileSdk 走（判据从代码里读，不抄）──
           #   API 37 起 SDK 仓库的平台包带小版本号：compileSdk = 37 对应 platforms;android-37.0，
@@ -708,18 +708,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          # ── JDK：两个用途、两个版本（以 JAVA_HOME_<主版本>_X64 暴露）：25 取镜像预装，17 由上一步钉版 ──
-          #   · Gradle 9.9 / AGP 9.5 → JDK 25（AGP 9.5 要求 JDK 17 以上；25 是 Gradle 9.9 支持运行的最新 LTS）
+          # ── JDK：两个用途、两个版本（以 JAVA_HOME_<主版本>_X64 暴露）：21 取镜像预装，17 由上一步钉版 ──
+          #   · Gradle 9 / AGP 9.5 → JDK 21（AGP 9 要求 JDK 17 以上，本机实测面就是 21）
           #   · libbox（scripts/mobile-core）→ **必须 openjdk 17**（上游 build_libbox 的 main.go
           #     逐串匹配 "openjdk 17"，21 会 FATAL；那个版本约束管的是 gomobile 生成 Java 源后的
           #     class 文件版本，绕过去会在 d8/AGP 那侧炸）
-          : "${JAVA_HOME_25_X64:?镜像未暴露 JDK 25（JAVA_HOME_25_X64）—— runner 镜像变了，先确认再改本步}"
+          : "${JAVA_HOME_21_X64:?镜像未暴露 JDK 21（JAVA_HOME_21_X64）—— runner 镜像变了，先确认再改本步}"
           : "${JAVA_HOME_17_X64:?镜像未暴露 JDK 17（JAVA_HOME_17_X64）—— libbox 构建要求 openjdk 17}"
           {
-            echo "JAVA_HOME=$JAVA_HOME_25_X64"
+            echo "JAVA_HOME=$JAVA_HOME_21_X64"
             echo "JDK17=$JAVA_HOME_17_X64"
           } >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_25_X64/bin" >> "$GITHUB_PATH"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
 
           # ── SDK：平台与 build-tools 跟着 gen/android 的 compileSdk 走（判据从代码里读，不抄）──
           #   API 37 起 SDK 仓库的平台包带小版本号：compileSdk = 37 对应 platforms;android-37.0，
