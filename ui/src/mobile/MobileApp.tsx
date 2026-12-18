@@ -170,9 +170,9 @@ export function MobileApp(): ReactElement {
   const [active, setActive] = useState<DestinationId>(DEFAULT_DESTINATION);
   // Keep observed chart points across navigation; Home still owns the stats subscription.
   const trafficHistory = useRef(EMPTY_TRAFFIC_BUFFER);
-  /* 隐私锁定态。返回键处理器要它（见头注那条 🔴），遮罩自己另读一次 —— 两处读同一个 store 字段，
-     不是两份真值。 */
+  // The fail-closed value also blocks navigation and interaction while the first privacy read is pending.
   const locked = useAppStore((s) => s.privacyMode);
+  const privacyPending = useAppStore((s) => !s.privacyModeResolved);
   const uiTheme = useAppStore(selectMobileUiTheme);
   const core = useAppStore(app => mobileCoreLifecycle(app.proxyStatus, app.proxyStarting, app.proxyStopping, app.proxyStatus === null));
 
@@ -266,7 +266,7 @@ export function MobileApp(): ReactElement {
       </div>
       {/* 锁屏遮罩：外壳的**兄弟**（fixed 层压不过它自己所在的层叠上下文，故不能塞进外壳里）。
           锁定态由这里喂进去而不是它自己读 store，理由见 `MobileLockOverlay.tsx` 头注那条 🔴。 */}
-      <MobileLockOverlay locked={locked} />
+      <MobileLockOverlay locked={locked} pending={privacyPending} />
       <MeasurementStartNotice disabled={locked} />
     </>
   );

@@ -19,6 +19,7 @@
  *    都在它自己的层叠上下文里，压不过一个 fixed 的兄弟。
  * 3. **`locked` 为假时返 `null`。** 不是 `display:none` —— DOM 里留着一个能拿到焦点的密码框
  *    是另一回事。遮罩后面的内容由 `MobileApp` 加 `inert`，读屏和键盘都进不去（设计 §8 第 12 条）。
+ *    等待后端确认隐私态时保留实色底，只在确认锁定后显示解锁界面和读取认证方式。
  *
  * # 三种形态（设计 §6.2，按后端判定的 `method`）
  *
@@ -232,8 +233,9 @@ export function LockForm({
   );
 }
 
-export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement | null {
+export function MobileLockOverlay({ locked: shielded, pending = false }: { locked: boolean; pending?: boolean }): ReactElement | null {
   const { t } = useTranslation();
+  const locked = shielded && !pending;
   const [auth, setAuth] = useState<PrivacyAuth | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authAttempt, setAuthAttempt] = useState(0);
@@ -302,8 +304,8 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
     if (locked && (auth !== null || authError !== null)) primaryRef.current?.focus();
   }, [locked, auth, authError]);
 
-  /* `system` 形态：每次进入前台最多自动弹一次，弹之前先向后端确认确实已锁（`locked` 初值为真，见
-     `confirmPrivacyLocked`）。认证进行中（系统弹窗可能让页面短暂进后台）不复位，免得取消之后立刻又弹一次，
+  /* `system` 形态：每次进入前台最多自动弹一次，弹之前再向后端确认锁定仍然有效。
+     认证进行中（系统弹窗可能让页面短暂进后台）不复位，免得取消之后立刻又弹一次，
      形成循环（设计 §10 V-M15）。 */
   useEffect(() => {
     if (!locked || auth?.method !== 'system') return undefined;
@@ -330,7 +332,7 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
     };
   }, [locked, auth, systemUnlock]);
 
-  if (!locked) return null;
+  if (!shielded) return null;
 
   const submitPassword = (): void => {
     if (begin()) void submitPrivacyUnlock(password, settle);
@@ -338,10 +340,10 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('privacy.title')}
-      data-overlay="privacy-lock"
+      role={locked ? 'dialog' : 'status'}
+      aria-modal={locked || undefined}
+      aria-label={t(locked ? 'privacy.title' : 'common.loading')}
+      data-overlay={locked ? 'privacy-lock' : 'privacy-pending'}
       style={{
         position: 'fixed',
         top: 0,
@@ -353,7 +355,7 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
         background: 'hsl(var(--bg))',
       }}
     >
-      <LockForm
+      {locked && <LockForm
         auth={auth}
         authError={authError}
         password={password}
@@ -370,7 +372,7 @@ export function MobileLockOverlay({ locked }: { locked: boolean }): ReactElement
             (failure) => setSettingsFailed(failure !== null));
         } : null}
         settingsFailed={settingsFailed}
-      />
+      />}
     </div>
   );
 }

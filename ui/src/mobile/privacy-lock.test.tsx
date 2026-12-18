@@ -37,11 +37,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { Browser } from '@playwright/test';
 import i18next, { type i18n as I18n } from 'i18next';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 
 import * as ts from '@/test/ts-compiler';
+import { setupViteBrowser } from '@/test/vite-browser.test-support';
 import zhCN from '@/i18n/locales/zh-CN.json';
+import enUS from '@/i18n/locales/en-US.json';
 
 /* ── 假后端 ──────────────────────────────────────────────────────────────────
  *
@@ -106,6 +109,153 @@ import { IDLE_PRIVACY_LOCK_MS } from '@/domain/privacy';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const UI_SRC = join(HERE, '..');
+
+// Run the real mobile entry, with the platform snapshots and Tauri transport supplied by the fixture.
+const startupEntry = `
+import { emit } from '@tauri-apps/api/event';
+import { mockIPC } from '@tauri-apps/api/mocks';
+import { IPC_CHANNELS } from '/src/domain/ipc-channels';
+import { DEMO_CONFIG } from '/harness-fixture';
+const platform = new URLSearchParams(location.search).get('os');
+const test = window.__privacyStartup = {
+  snapshots: [], tabs: [], exits: [], authReads: 0, authFailures: 0,
+  enter: () => emit(IPC_CHANNELS.EVENT_ENTER_PRIVACY_MODE),
+};
+window.isTauri = true;
+window.__TAURI_OS_PLUGIN_INTERNALS__ = { platform };
+if (platform === 'ios') {
+  window.__polarisIosViewport = { documentId: 'privacy-startup', sequence: 1, value: {
+    width: innerWidth, height: innerHeight, isPad: false, reservedRegions: [],
+  } };
+} else window.polarisBackNav = { postMessage: message => test.exits.push(message) };
+mockIPC(async (command, payload) => {
+  const ok = data => ({ success: true, data });
+  switch (command) {
+    case IPC_CHANNELS.CONFIG_GET_PRIVACY_MODE:
+      return new Promise(resolve => test.snapshots.push((state) =>
+        resolve(state === null ? { success: false, error: 'Fixture read failed' } : ok(state))));
+    case IPC_CHANNELS.PRIVACY_AUTH_METHOD:
+      test.authReads++;
+      if (test.authFailures) { test.authFailures--; return { success: false, error: 'Fixture auth read failed' }; }
+      return ok({ method: 'password', biometry: null });
+    case IPC_CHANNELS.PRIVACY_UNLOCK: {
+      const authenticated = payload.password === 'open';
+      if (authenticated) await emit(IPC_CHANNELS.EVENT_EXIT_PRIVACY_MODE);
+      return ok({ ok: authenticated });
+    }
+    case IPC_CHANNELS.MOBILE_SET_TAB_NAVIGATION:
+      test.tabs.push(payload.visible);
+      return ok({ managed: true });
+    case 'plugin:app|register_listener':
+      test.back = () => payload.handler.onmessage(null);
+      return;
+    case IPC_CHANNELS.CONFIG_GET:
+      return ok({ ...DEMO_CONFIG, language: 'en-US', uiTheme: 'system', autoPrivacyMode: false });
+    case IPC_CHANNELS.PROXY_GET_STATUS:
+      return ok({ running: false });
+    case IPC_CHANNELS.SUBSCRIPTION_CREATE_LIST:
+    case IPC_CHANNELS.TAILDROP_TASKS:
+      return ok([]);
+    default:
+      return ok(null);
+  }
+}, { shouldMockEvents: true });
+await import('/src/mobile/MobileMain');
+`;
+
+interface StartupFrame {
+  blocked: boolean;
+  opaque: boolean;
+  covered: boolean;
+  name: string | null;
+  controls: number;
+}
+
+describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile privacy startup frames', () => {
+  let browser: Browser;
+  let origin: string;
+  setupViteBrowser('polaris-mobile-privacy-', join(UI_SRC, '..'), {
+    name: 'mobile-privacy-startup-fixture',
+    resolveId(id) { if (id === '/privacy-startup.ts') return id; },
+    load(id) { if (id === '/privacy-startup.ts') return startupEntry; },
+    configureServer(vite) { vite.middlewares.use('/__privacy-startup', async (_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(await vite.transformIndexHtml('/__privacy-startup', '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/privacy-startup.ts"></script>'));
+    }); },
+  }, (readyBrowser, readyOrigin) => { browser = readyBrowser; origin = readyOrigin; });
+
+  it.each([
+    ['android', 'unlocked'], ['ios', 'locked'], ['ios', 'read failure'],
+  ] as const)('keeps %s neutral until the native result: %s', async (os, result) => {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      await page.addInitScript(() => {
+        const frames: StartupFrame[] = [];
+        Object.assign(window, { privacyStartupFrames: frames });
+        function record() {
+          const host = document.querySelector('[data-mobile-layer-host]');
+          if (host) {
+            const shield = document.querySelector('[data-overlay^="privacy-"]');
+            frames.push({
+              blocked: host.hasAttribute('inert'),
+              opaque: !!shield && getComputedStyle(shield).backgroundColor.startsWith('rgb('),
+              covered: !!shield && [[4, 4], [innerWidth - 4, innerHeight - 4]].every(([x, y]) =>
+                shield.contains(document.elementFromPoint(x, y))),
+              name: shield?.getAttribute('aria-label') ?? null,
+              controls: shield?.querySelectorAll('h2, button, input').length ?? 0,
+            });
+          }
+          requestAnimationFrame(record);
+        }
+        requestAnimationFrame(record);
+      });
+      await page.goto(`${origin}/__privacy-startup?os=${os}`);
+      await page.waitForFunction('window.__privacyStartup?.snapshots.length === 1 && window.privacyStartupFrames.length >= 3');
+      const pending = page.locator('[data-overlay="privacy-pending"]');
+      const lock = page.getByRole('dialog', { name: enUS.privacy.title });
+      const resolveSnapshot = (locked: boolean | null) => page.evaluate(`window.__privacyStartup.snapshots.at(-1)(${JSON.stringify(locked)})`);
+      if (result === 'read failure') {
+        await resolveSnapshot(null);
+        await page.waitForFunction('window.__privacyStartup.snapshots.length === 2');
+      }
+      const frames = await page.evaluate<StartupFrame[]>('window.privacyStartupFrames');
+      expect(frames.every(({ blocked, opaque, covered, name, controls }) =>
+        blocked && opaque && covered && name === enUS.common.loading && controls === 0)).toBe(true);
+      expect(await page.evaluate('window.__privacyStartup.authReads')).toBe(0);
+      if (os === 'android') {
+        await page.waitForFunction('window.__privacyStartup.back');
+        await page.evaluate('window.__privacyStartup.back()');
+        expect(await page.evaluate('window.__privacyStartup.exits')).toEqual(['exit']);
+        expect(await pending.isVisible()).toBe(true);
+      } else {
+        await page.waitForFunction('window.__privacyStartup.tabs.length > 0');
+        expect(await page.evaluate('window.__privacyStartup.tabs.every(visible => !visible)')).toBe(true);
+      }
+
+      if (result === 'read failure') {
+        // A confirmed event may show the real lock while the retry is still in flight.
+        await page.evaluate('window.__privacyStartup.authFailures = 1; window.__privacyStartup.enter()');
+        const retry = lock.getByRole('button', { name: enUS.common.retry });
+        await retry.waitFor();
+        await resolveSnapshot(false);
+        await retry.tap();
+      } else {
+        await resolveSnapshot(result === 'locked');
+      }
+      await pending.waitFor({ state: 'detached' });
+      if (result !== 'unlocked') {
+        const password = lock.locator('[data-lock-input="privacy"]');
+        await password.fill('open');
+        await lock.getByRole('button', { name: enUS.privacy.unlock, exact: true }).tap();
+        await lock.waitFor({ state: 'detached' });
+      } else {
+        expect(await page.evaluate('window.__privacyStartup.authReads')).toBe(0);
+      }
+      expect(await page.locator('[data-mobile-layer-host]').getAttribute('inert')).toBeNull();
+      if (os === 'ios') await page.waitForFunction('window.__privacyStartup.tabs.at(-1) === true');
+    } finally { await page.close(); }
+  }, 15_000);
+});
 
 /* ── 取材面 ───────────────────────────────────────────────────────────────── */
 

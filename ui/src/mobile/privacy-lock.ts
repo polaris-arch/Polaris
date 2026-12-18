@@ -207,9 +207,8 @@ export async function readPrivacyAuth(): Promise<{ auth: PrivacyAuth | null; err
 }
 
 /**
- * 自动弹系统认证前向后端确认确实已锁（同桌面 C5）：store 的 `privacyMode` 初值为 `true`（fail-closed），
- * 开关关着时冷启动水合读到真值前遮罩就已出现，不确认就会每次启动都弹一次系统认证。读失败按未锁，不自动弹，
- * 按钮仍可手动点。
+ * 自动弹系统认证前向后端确认锁定仍然有效（同桌面 C5）：挂载解锁界面之后，隐私态仍可能变化。
+ * 本次读取失败则跳过自动弹出，按钮仍可手动点。
  */
 export async function confirmPrivacyLocked(): Promise<boolean> {
   try {
