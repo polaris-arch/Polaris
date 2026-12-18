@@ -52,10 +52,10 @@
 
 /* The Android book columns already start inside .m-page's safe padding. */
 :where(.mc:not([data-log-book])) > .mc-top {
-  margin-left: calc(-1 * (var(--page-inset) + var(--safe-l)));
-  margin-right: calc(-1 * (var(--page-inset) + var(--safe-r)));
-  padding-left: calc(var(--page-inset) + var(--safe-l));
-  padding-right: calc(var(--page-inset) + var(--safe-r));
+  margin-left: calc(-1 * var(--m-page-left));
+  margin-right: calc(-1 * var(--m-page-right));
+  padding-left: var(--m-page-left);
+  padding-right: var(--m-page-right);
 }
 
 .mc-head {

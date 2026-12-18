@@ -200,9 +200,19 @@ body {
   gap: var(--section-gap);
   padding-top: var(--m-page-start-gap);
   padding-bottom: var(--m-page-end-gap); /* 导航在滚动区之外，这里只留内容收尾间距。 */
-  padding-left: calc(var(--page-inset) + var(--safe-l));
-  padding-right: calc(var(--page-inset) + var(--safe-r));
+  --m-page-left: calc(var(--m-rail-gap-l, var(--page-inset)) + var(--safe-l));
+  --m-page-right: calc(var(--m-rail-gap-r, var(--page-inset)) + var(--safe-r));
+  padding-left: var(--m-page-left);
+  padding-right: var(--m-page-right);
   box-sizing: border-box;
+}
+
+/* UIKit already leaves space around its rail. Tighten only the adjacent physical edge. */
+:root[data-ios-vertical-bar-side='left'][data-mobile-navigation-rail='left'] .m-shell:not([data-navigation='hidden']) {
+  --m-rail-gap-l: var(--sp-2);
+}
+:root[data-ios-vertical-bar-side='right'][data-mobile-navigation-rail='right'] .m-shell:not([data-navigation='hidden']) {
+  --m-rail-gap-r: var(--sp-2);
 }
 
 /* P140: continuous Home lanes use the shell's content-edge gap, not the old

@@ -478,11 +478,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const settings = pane.locator('.ms-layout');
       await settings.waitFor();
       let sequence = 0;
-      for (const [width, height, side, gutter] of [
-        [466, 678, 'right', 16],
-        [520, 626, 'right', 12],
-        [520, 626, 'left', 12],
-        [466, 678, 'right', 16],
+      for (const [width, height, side, left, right] of [
+        [466, 678, 'right', 16, 8],
+        [520, 626, 'right', 12, 8],
+        [520, 626, 'left', 8, 12],
+        [466, 678, 'right', 16, 8],
       ] as const) {
         await page.setViewportSize({ width, height });
         await page.evaluate(({ width, height, side, sequence }) => {
@@ -503,7 +503,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
           return [document.documentElement.dataset.iosNativeBar !== undefined,
             document.documentElement.dataset.mobileNavigationRail === side,
             pane.width, inner && inner.left - pane.left, inner && pane.right - inner.right];
-        }, side)).toEqual([true, true, width - 56, gutter, gutter]);
+        }, side)).toEqual([true, true, width - 56, left, right]);
       }
     } finally { await page.close(); }
   });
@@ -515,8 +515,8 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const pane = page.locator('.m-screen-viewport');
       await pane.locator('.ms-layout').waitFor();
       for (const [side, sequence, left, right] of [
-        ['left', 1, 12, 40],
-        ['right', 2, 28, 12],
+        ['left', 1, 8, 40],
+        ['right', 2, 28, 8],
       ] as const) {
         await page.evaluate(({ side, sequence }) => {
           const root = document.documentElement;
