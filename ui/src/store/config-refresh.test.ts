@@ -137,6 +137,8 @@ describe('one ready-registered per-WebView feed with fresh tail barriers', () =>
   });
 
   it.each(['transport', 'projection', 'publication'])('%s exceptions settle every current waiter, release requests and recover on demand', async (phase) => {
+    // Before any read the config counts as loading, so home holds its placeholder.
+    expect(store.useAppStore.getState().configLoading).toBe(true);
     const seed = cfg('seed'); store.useAppStore.setState({ config: seed });
     const release = acquire();
     const failure = Error(`${phase} failed`), value = cfg('valid-payload');

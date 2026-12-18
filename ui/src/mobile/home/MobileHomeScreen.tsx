@@ -214,6 +214,8 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
   const latencyMap = useQualifiedLatencies(servers);
   const testedAt = useLatencyStore((s) => s.testedAt);
   const config = useEffectiveConfig();
+  // A failed read falls back to the empty state instead of a permanent placeholder.
+  const configUnread = useAppStore((s) => s.configLoading) && config === null;
   /* 规则写腿的三个依赖，与桌面 `RuleSubjectMenuItems` / `ConnectionTopology` 逐字同一批：
      有效规则表（含暂存重放）、暂存总开关、入条目。两端对「这次写该不该进暂存」必须同一个答案。 */
   const rules = useEffectiveRules();
@@ -418,7 +420,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     if (isBlockSelection(displayServerId)) return { kind: 'block' };
     if (currentServer === undefined) {
       if (isIos && proxyRunning) return { kind: 'unconfirmed' };
-      return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning, configUnread: config === null };
+      return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning, configUnread };
     }
     // Until the proxy exit is probed (disconnected, or connected but not yet probed) show the flag the node
     // list derives from the name; the probed exit flag replaces it once known (user decision 2026-12-18).
@@ -433,7 +435,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       latencyMs: latencyMap[currentServer.id],
       latencyStale: isLatencyStale(testedAt[currentServer.id]),
     };
-  }, [displayServerId, currentServer, latencyMap, testedAt, isIos, proxyRunning, measurementConnected, ipInfo, config?.selectionIntent]);
+  }, [displayServerId, currentServer, latencyMap, testedAt, isIos, proxyRunning, measurementConnected, ipInfo, config?.selectionIntent, configUnread]);
 
   const tsId = currentServer?.protocol?.toLowerCase() === 'tailscale' ? currentServer.id : undefined;
   const tsLoggedIn = useAppStore((s) => (tsId ? !!s.tailscaleLoginStates[tsId] : false));

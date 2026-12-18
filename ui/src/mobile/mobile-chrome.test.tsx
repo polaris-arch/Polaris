@@ -389,12 +389,16 @@ describe('③ 反向分流指示器（真机 2026-07-20 §1.4 的移植）', () 
   });
 
   it('配置读回之前首页不先画「请先配置服务器」空态', () => {
-    useAppStore.setState({ config: null });
+    useAppStore.setState({ config: null, configLoading: true });
     mirrorLiveStateIntoSsrSnapshot();
     const unread = renderToStaticMarkup(<MobileHomeScreen />);
     expect(unread).toContain('data-home-card="node-status-card"');
     expect(unread).not.toContain('home.plsConfigServer');
     expect(unread).not.toContain('mobileHome.noNodeSelected');
+    // A failed read stops loading with no config: back to the empty state, not a permanent placeholder.
+    useAppStore.setState({ configLoading: false });
+    mirrorLiveStateIntoSsrSnapshot();
+    expect(renderToStaticMarkup(<MobileHomeScreen />)).toContain('home.plsConfigServer');
     useAppStore.setState({ config: { servers: [] } as unknown as UserConfig });
     mirrorLiveStateIntoSsrSnapshot();
     expect(renderToStaticMarkup(<MobileHomeScreen />)).toContain('home.plsConfigServer');
@@ -406,7 +410,7 @@ describe('③ 反向分流指示器（真机 2026-07-20 §1.4 的移植）', () 
       mirrorLiveStateIntoSsrSnapshot();
       return /class="h-nodelead"[^>]*>(.*?)<span class="h-nodecopy"/.exec(renderToStaticMarkup(<MobileHomeScreen />))?.[1] ?? '';
     };
-    useAppStore.setState({ config: null });
+    useAppStore.setState({ config: null, configLoading: true });
     const frames = [lead()];
     useAppStore.setState({ config: { servers: [server], selectedServerId: server.id } as unknown as UserConfig, servers: [server] });
     frames.push(lead());

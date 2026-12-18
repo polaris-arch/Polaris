@@ -534,7 +534,8 @@ const freshUnlock = (): UnlockDisplayState => ({
 
 export const useAppStore = create<AppState>((set, get) => ({
   config: null,
-  configLoading: false,
+  // Nothing has been read yet; the first read settles it either way.
+  configLoading: true,
   configPublication: null,
   mobileUiThemeCommit: null,
 

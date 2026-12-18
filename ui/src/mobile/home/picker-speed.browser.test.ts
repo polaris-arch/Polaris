@@ -149,6 +149,7 @@ i18n.addResourceBundle('zh-CN','translation',zhCN,true,true); await i18n.changeL
 const config={selectedServerId:'node-a',proxyMode:'smart',servers:[{id:'node-a',name:'Fixture node',protocol:'socks',address:'fixture.invalid',port:1}],subscriptions:[]};
 const fixture=window.__sentinelTest={calls:[],messages:[],selected:()=>useAppStore.getState().selectedServerId,setRouting(mode){useAppStore.setState(s=>({config:{...s.config,proxyMode:mode}}));}};
 fixture.clearServers=()=>useAppStore.setState(s=>({servers:[],config:{...s.config,servers:[]}}));
+fixture.setStore=patch=>useAppStore.setState(patch);
 api.stats.onStatsUpdated=()=>()=>{};
 api.stats.onConnectionsDetail=()=>()=>{};
 api.stats.subscribe=async()=>{};
@@ -563,6 +564,15 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
     }
     await page.close();
   },30_000);
+  it('Home holds the node placeholder only while the config read is still loading',async()=>{
+    const page=await browser.newPage({viewport:{width:320,height:700}});await page.goto(origin+'/__sentinel');
+    const name=page.locator('.h-nodename');await name.filter({hasText:'Fixture node'}).waitFor();
+    await page.evaluate(()=>(window as any).__sentinelTest.setStore({config:null,servers:[],configLoading:true}));
+    await name.filter({hasText:'—'}).waitFor();
+    await page.evaluate(()=>(window as any).__sentinelTest.setStore({configLoading:false}));
+    await name.filter({hasText:'请先配置服务器'}).waitFor({timeout:5000});
+    await page.close();
+  });
   it('Home picks made while an earlier switch is held stay queued and the last one wins',async()=>{
     const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(origin+'/__sentinel');
     await page.locator('.h-nodelead').click();await page.locator('.h-picker-sheet').waitFor();
