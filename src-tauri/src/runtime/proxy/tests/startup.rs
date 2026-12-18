@@ -1,6 +1,7 @@
 use super::*;
 use crate::runtime::proxy::startup::{
-    builtin_source_digests, ios_preflight_rejections, ios_rule_check_configs,
+    builtin_source_digests, ios_ikev2_check_configs, ios_ikev2_preflight_rejections,
+    ios_preflight_keeps_other_endpoints, ios_preflight_rejections, ios_rule_check_configs,
     kernel_gate_cache_record, rejected_builtin_source, IosRebind,
 };
 use polaris_config_engine::builder::system_interfaces::managed_system_interfaces;
@@ -3987,6 +3988,242 @@ fn ios_preflight_regeneration_keeps_endpoints() {
         serde_json::to_value(&second.endpoints).unwrap(),
         "the Tailscale main reservation stays valid across the rebind"
     );
+}
+
+#[test]
+fn ios_preflight_isolates_only_attributed_optional_ikev2_endpoints() {
+    let mut raw = two_node_config(17890, DIRECT_SERVER_ID);
+    let servers = raw["servers"].as_array_mut().unwrap();
+    for id in [
+        "bad-ike",
+        "plain-psk",
+        "bad-eap",
+        "required-by-rule",
+        "required-by-group",
+        "required-by-detour",
+    ] {
+        let mut node = serde_json::json!({
+            "id": id, "name": id, "protocol": "ikev2-client",
+            "address": "vpn.example.org", "port": 500,
+            "ikev2ClientSettings": { "pre_shared_key": "test-psk" },
+        });
+        match id {
+            "bad-ike" => node["ikev2ClientSettings"]["local_id"] = serde_json::json!("@#xz"),
+            "plain-psk" => {
+                node["detour"] = serde_json::json!("node-a");
+                node["ikev2ClientSettings"]["tcp_fast_open"] = serde_json::json!(true);
+                node["ikev2ClientSettings"]["network_strategy"] = serde_json::json!("hybrid");
+            }
+            "bad-eap" => {
+                node["ikev2ClientSettings"] = serde_json::json!({
+                    "username": "test-user", "password": "x".repeat(512),
+                });
+            }
+            _ => {}
+        }
+        servers.push(node);
+    }
+    servers.push(serde_json::json!({
+        "id": "tailnet", "name": "tailnet", "protocol": "tailscale",
+        "tailscaleSettings": { "authKey": "tskey-auth-test", "hostname": "test-tailnet" },
+    }));
+    let saved: UserConfig = serde_json::from_value(raw).unwrap();
+    let deps = polaris_config_engine::builder::GenerateConfigDeps {
+        platform: "ios".into(),
+        ..probe_pool_generate_deps(0)
+    };
+    let generate = |configuration: &UserConfig| {
+        polaris_config_engine::builder::generate_sing_box_config(
+            configuration,
+            &BTreeMap::new(),
+            &deps,
+        )
+        .unwrap()
+    };
+    let ids = BTreeMap::from_iter(
+        saved
+            .servers
+            .iter()
+            .map(|server| (server.id.clone(), server.name.clone())),
+    );
+    let mut original = generate(&saved);
+    assert!(original
+        .endpoints
+        .as_deref()
+        .unwrap()
+        .iter()
+        .any(|ep| ep.tag == "tailnet"));
+    let proxy_default = |config: &SingBoxConfig| {
+        config
+            .outbounds
+            .iter()
+            .find(|outbound| outbound.tag == PROXY_SELECTOR_TAG)
+            .and_then(|outbound| outbound.default.clone())
+    };
+    assert_eq!(proxy_default(&original).as_deref(), Some(DIRECT_TAG));
+    original.outbounds.extend([
+        serde_json::from_value::<polaris_config_engine::singbox::Outbound>(serde_json::json!({
+            "tag": "rule-sel-fixture", "type": "selector", "default": "required-by-rule",
+            "outbounds": ["required-by-rule", "bad-ike", "plain-psk", "bad-eap"],
+        }))
+        .unwrap(),
+        serde_json::from_value(serde_json::json!({
+            "tag": "automatic-fixture", "type": "urltest", "outbounds": ["required-by-group"],
+        }))
+        .unwrap(),
+    ]);
+    original
+        .outbounds
+        .iter_mut()
+        .find(|out| out.tag == "Node A")
+        .unwrap()
+        .detour = Some("Node B".into());
+    original
+        .outbounds
+        .iter_mut()
+        .find(|out| out.tag == "Node B")
+        .unwrap()
+        .detour = Some("required-by-detour".into());
+
+    let checks = ios_ikev2_check_configs(&original, &saved, &ids);
+    let tags = |checks: &[SingBoxConfig]| {
+        checks
+            .iter()
+            .map(|check| check.endpoints.as_ref().unwrap()[0].tag.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tags(&checks), ["bad-ike", "plain-psk", "bad-eap"]);
+    let endpoint = &checks[0].endpoints.as_ref().unwrap()[0];
+    assert_eq!(endpoint.extra["local_id"], "@#xz");
+    assert!(endpoint.domain_resolver.is_none());
+    assert_eq!(endpoint.detour, None);
+    let detoured = &checks[1].endpoints.as_ref().unwrap()[0];
+    assert_eq!(detoured.detour.as_deref(), Some(DIRECT_TAG));
+    assert_eq!(detoured.extra["tcp_fast_open"], true);
+    assert_eq!(detoured.extra["network_strategy"], "hybrid");
+    assert!(checks[0].log.disabled.unwrap());
+    assert!(checks[0].inbounds.is_empty());
+    let by_tag = ids
+        .iter()
+        .map(|(id, tag)| (tag.clone(), id.clone()))
+        .collect();
+    let rejection = "initialize endpoint[0]: invalid local ID: confidential input";
+    let accepted = ("Accepted", "");
+    for outcome in [
+        ("InternalFailure", rejection),
+        ("NotRun", rejection),
+        ("Rejected", "initialize endpoint[1]: unrelated position"),
+        (
+            "Rejected",
+            "unattributed failure\ninitialize endpoint[0]: user input",
+        ),
+    ] {
+        assert!(ios_ikev2_preflight_rejections(
+            &checks,
+            [outcome, accepted, accepted],
+            &by_tag,
+            None
+        )
+        .is_empty());
+    }
+    let mut selected = saved.clone();
+    selected.selected_server_id = Some("bad-ike".into());
+    assert_eq!(
+        tags(&ios_ikev2_check_configs(&original, &selected, &ids)),
+        ["plain-psk", "bad-eap"]
+    );
+    let mut system = original.clone();
+    system
+        .endpoints
+        .as_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|ep| ep.tag == "bad-ike")
+        .unwrap()
+        .system = Some(true);
+    assert_eq!(
+        tags(&ios_ikev2_check_configs(&system, &saved, &ids)),
+        ["plain-psk", "bad-eap"]
+    );
+
+    let peeled = ios_ikev2_preflight_rejections(
+        &checks,
+        [
+            ("Rejected", rejection),
+            accepted,
+            ("Rejected", "initialize endpoint[0]: EAP password too long"),
+        ],
+        &by_tag,
+        None,
+    );
+    assert_eq!(
+        peeled.keys().cloned().collect::<Vec<_>>(),
+        ["bad-eap", "bad-ike"]
+    );
+    assert_eq!(
+        peeled["bad-ike"].reason,
+        polaris_core_supervisor::INVALID_REASON_KERNEL_REJECTED
+    );
+    // Real generated URLTest and its wrapper can keep the healthy members.
+    use polaris_config_engine::user_config::auto_select::{
+        AutoSelectPin, AutoSelectTarget, SelectionIntent,
+    };
+    let mut auto = saved.clone();
+    auto.auto_select_enabled = true;
+    auto.selection_intent = Some(SelectionIntent {
+        mode: "auto".into(),
+        target: AutoSelectTarget::Global,
+    });
+    let group = generate(&auto);
+    assert!(group.outbounds.iter().any(|out| out.type_field == "urltest"
+        && out
+            .outbounds
+            .iter()
+            .flatten()
+            .any(|member| member == "bad-ike")));
+    assert!(tags(&ios_ikev2_check_configs(&group, &auto, &ids)).contains(&"bad-ike".into()));
+    auto.auto_select_pins.push(AutoSelectPin {
+        target: AutoSelectTarget::Global,
+        server_id: "bad-ike".into(),
+    });
+    assert!(
+        !tags(&ios_ikev2_check_configs(&generate(&auto), &auto, &ids)).contains(&"bad-ike".into())
+    );
+    auto.auto_select_pins.clear();
+    auto.servers
+        .retain(|server| !peeled.contains_key(&server.id));
+    assert!(ios_preflight_keeps_other_endpoints(
+        &group,
+        &generate(&auto),
+        &peeled
+    ));
+    assert!(!serde_json::to_string(&peeled)
+        .unwrap()
+        .contains("confidential input"));
+    let mut effective = saved;
+    effective
+        .servers
+        .retain(|server| !peeled.contains_key(&server.id));
+    let mut regenerated = generate(&effective);
+    assert_eq!(proxy_default(&regenerated), proxy_default(&original));
+    assert!(ios_preflight_keeps_other_endpoints(
+        &original,
+        &regenerated,
+        &peeled
+    ));
+    regenerated
+        .endpoints
+        .as_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|ep| ep.tag == "tailnet")
+        .unwrap()
+        .state_directory = Some("changed".into());
+    assert!(!ios_preflight_keeps_other_endpoints(
+        &original,
+        &regenerated,
+        &peeled
+    ));
 }
 
 #[test]

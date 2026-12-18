@@ -1157,7 +1157,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return (outcome, outcome == .applied ? localProof : nil)
     }
 
-    /// Libbox checks each built-in rule set alone while activation waits. One
+    // Core can quote an identity or proposal in the error. Only the endpoint index
+    // is needed for attribution, including in the persisted launch report.
+    private static func endpointFailureSummary(_ message: String) -> String? {
+        guard !message.isEmpty,
+              let range = message.range(of: #"(?:initialize endpoint|decode config: endpoints)\[[0-9]+\]"#,
+                                            options: .regularExpression) else { return nil }
+        // Nested text is not evidence of the failing index.
+        guard range.lowerBound == message.startIndex else { return "invalid endpoint configuration" }
+        return "\(message[range]): invalid endpoint configuration"
+    }
+
+    /// Libbox checks each built-in rule set or optional endpoint alone. One
     /// bounded pass: a check left without budget is no conclusion.
     private func preflightRuleChecks(_ checks: [String], requestID: String) -> [[String: String]] {
         let deadline = DispatchTime.now() + .milliseconds(Self.ruleCheckBudgetMillis)
@@ -1167,7 +1178,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                   let result = LibboxCheckConfigWithResult(check, "\(requestID):rule-check-\(index)",
                       min(Int64((deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1_000_000) + 1, 2000))
             else { return ["validation": "NotRun", "validationError": ""] }
-            return ["validation": result.getValidation(), "validationError": result.getValidationError()]
+            let message: String = result.getValidationError()
+            return ["validation": result.getValidation(), "validationError": Self.endpointFailureSummary(message) ?? message]
         }
     }
     private static let ruleCheckBudgetMillis = 4000
@@ -1388,6 +1400,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return cohort
         } catch {
             owner.revoke()
+            if let summary = Self.endpointFailureSummary(error.localizedDescription) {
+                throw tunnelError(summary)
+            }
             throw error
         }
     }

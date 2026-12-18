@@ -738,6 +738,197 @@ pub(super) fn ios_preflight_rejections<'a>(
         .collect()
 }
 
+#[cfg(any(target_os = "ios", test))]
+fn ios_required_endpoint_tags(config: &SingBoxConfig) -> BTreeSet<&str> {
+    use polaris_config_engine::builder::helpers::PROBE_POOL_SELECTOR_TAG_PREFIX;
+
+    fn collect_routes<'a>(rules: &'a [RouteRule], tags: &mut BTreeSet<&'a str>) {
+        for rule in rules {
+            tags.extend(rule.outbound.as_deref());
+            tags.extend(rule.preferred_by.iter().flatten().map(String::as_str));
+            if let Some(children) = &rule.rules {
+                collect_routes(children, tags);
+            }
+        }
+    }
+
+    let mut tags = BTreeSet::new();
+    if let Some(route) = &config.route {
+        tags.extend(route.final_outbound.as_deref());
+        collect_routes(&route.rules, &mut tags);
+        for source in route.rule_set.iter().flatten() {
+            tags.extend(source.http_client.as_ref().map(|http| http.detour.as_str()));
+        }
+    }
+    for server in config.dns.iter().flat_map(|dns| &dns.servers) {
+        tags.extend(server.detour.as_deref());
+        tags.extend(server.endpoint.as_deref());
+    }
+    for service in config.services.iter().flatten() {
+        if let Some(http) = service
+            .dashboard
+            .as_ref()
+            .and_then(|dashboard| dashboard.http_client.as_ref())
+        {
+            tags.insert(http.detour.as_str());
+        }
+    }
+    for outbound in &config.outbounds {
+        tags.extend(outbound.detour.as_deref());
+        tags.extend(outbound.default.as_deref());
+        // A generated group's choices are not mandatory edges. Regeneration
+        // rejects empty auto scopes, and a pinned default is protected above.
+        if outbound.tag != PROXY_SELECTOR_TAG
+            && !outbound.tag.starts_with("rule-sel-")
+            && !outbound.tag.starts_with(PROBE_POOL_SELECTOR_TAG_PREFIX)
+            && !outbound
+                .tag
+                .starts_with(polaris_config_engine::user_config::auto_select::TAG_PREFIX)
+        {
+            tags.extend(outbound.outbounds.iter().flatten().map(String::as_str));
+        }
+    }
+    // Any detour points to a surviving client. Protect every edge, including chains.
+    tags.extend(
+        config
+            .endpoints
+            .iter()
+            .flatten()
+            .filter_map(|ep| ep.detour.as_deref()),
+    );
+    tags
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn ios_ikev2_check_configs(
+    config: &SingBoxConfig,
+    saved: &UserConfig,
+    id_to_tag: &BTreeMap<String, String>,
+) -> Vec<SingBoxConfig> {
+    use polaris_config_engine::user_config::{
+        auto_select,
+        server_config::{is_mesh_node, Protocol},
+    };
+
+    if id_to_tag.is_empty() {
+        return Vec::new();
+    }
+    // With automatic selection on, the confirmed first choice is a member
+    // of URLTest, not the wrapper's default. Protect it just like a manual pin.
+    let pins: BTreeSet<_> = auto_select::referenced_targets(saved)
+        .iter()
+        .filter_map(|target| auto_select::pin(saved, target))
+        .collect();
+    let candidates: BTreeSet<&str> = saved
+        .servers
+        .iter()
+        .filter(|server| {
+            server.protocol == Protocol::Ikev2Client
+                && saved.effective_selected_server_id() != Some(server.id.as_str())
+                && !pins.contains(server.id.as_str())
+                && !is_mesh_node(server)
+                && server.mesh_inbound_policy.is_none()
+        })
+        .filter_map(|server| id_to_tag.get(&server.id).map(String::as_str))
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let required = ios_required_endpoint_tags(config);
+    config
+        .endpoints
+        .iter()
+        .flatten()
+        .filter(|endpoint| {
+            endpoint.type_field == "ikev2-client"
+                && candidates.contains(endpoint.tag.as_str())
+                && !required.contains(endpoint.tag.as_str())
+                && !endpoint_requests_system_interface(endpoint)
+        })
+        .filter_map(|endpoint| {
+            // Libbox only constructs and disposes this client. Keep the detour
+            // dialer branch without loading the real upstream client's settings.
+            let mut endpoint = endpoint.clone();
+            if endpoint.detour.as_ref().is_some_and(|tag| !tag.is_empty()) {
+                endpoint.detour = Some(DIRECT_TAG.to_owned());
+            }
+            endpoint.domain_resolver = None;
+            serde_json::from_value(serde_json::json!({
+                "log": { "level": "warn", "timestamp": false, "disabled": true },
+                "inbounds": [],
+                "outbounds": [{ "tag": DIRECT_TAG, "type": "direct" }],
+                "endpoints": [endpoint],
+            }))
+            .ok()
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn ios_ikev2_preflight_rejections<'a>(
+    checks: &[SingBoxConfig],
+    results: impl IntoIterator<Item = (&'a str, &'a str)>,
+    tag_to_id: &BTreeMap<String, String>,
+    selected_server_id: Option<&str>,
+) -> BTreeMap<String, InvalidNode> {
+    let already_peeled = BTreeSet::new();
+    checks
+        .iter()
+        .zip(results)
+        .filter_map(|(check, (validation, error))| {
+            let first_line = error.lines().next()?;
+            if validation != "Rejected"
+                || !(first_line.starts_with("initialize endpoint[")
+                    || first_line.starts_with("decode config: endpoints["))
+            {
+                return None;
+            }
+            let rejection = polaris_core_supervisor::parse_kernel_rejection(first_line)?;
+            if rejection.array != RejectedArray::Endpoints {
+                return None;
+            }
+            let PeelTarget::Peel { id, tag } = classify_peel_target(
+                &rejection,
+                check,
+                tag_to_id,
+                selected_server_id,
+                &already_peeled,
+            ) else {
+                return None;
+            };
+            Some((
+                id.clone(),
+                InvalidNode {
+                    id,
+                    tag,
+                    reason: INVALID_REASON_KERNEL_REJECTED,
+                },
+            ))
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(super) fn ios_preflight_keeps_other_endpoints(
+    original: &SingBoxConfig,
+    regenerated: &SingBoxConfig,
+    peeled: &BTreeMap<String, InvalidNode>,
+) -> bool {
+    let tags: BTreeSet<&str> = peeled.values().map(|node| node.tag.as_str()).collect();
+    // The original Tailscale reservation also binds the complete configuration of
+    // each endpoint it covers. Removing an unused IKEv2 must preserve those bytes.
+    original
+        .endpoints
+        .iter()
+        .flatten()
+        .filter(|ep| !tags.contains(ep.tag.as_str()))
+        .eq(regenerated.endpoints.iter().flatten())
+        && regenerated
+            .outbounds
+            .iter()
+            .all(|out| !tags.contains(out.tag.as_str()))
+}
+
 pub(super) fn load_kernel_gate_cache(path: &Path) -> Option<KernelGateCacheRecord> {
     let raw = std::fs::read_to_string(path).ok()?;
     let record: KernelGateCacheRecord = serde_json::from_str(&raw).ok()?;
@@ -2345,6 +2536,27 @@ impl ProxyRuntime {
                 {
                     let rule_checks =
                         ios_rule_check_configs(&singbox_config, &deps.runtime_rules_dir);
+                    let id_to_tag = if singbox_config
+                        .endpoints
+                        .iter()
+                        .flatten()
+                        .any(|endpoint| endpoint.type_field == "ikev2-client")
+                    {
+                        build_id_to_tag_map(
+                            &effective_user_config
+                                .servers
+                                .iter()
+                                .map(ServerLikeRef)
+                                .collect::<Vec<_>>(),
+                        )
+                    } else {
+                        BTreeMap::new()
+                    };
+                    let ikev2_checks = ios_ikev2_check_configs(
+                        &singbox_config,
+                        &effective_user_config,
+                        &id_to_tag,
+                    );
                     let prepare = || {
                         self.gate.with_current_generation(my_gen, |_live| {
                             let mut slot = self.ios_ready_session.write().map_err(|_| {
@@ -2404,8 +2616,10 @@ impl ProxyRuntime {
                         let preflight = tauri_plugin_polaris_ios::RulePreflight {
                             checks: rule_checks
                                 .iter()
-                                .filter_map(|check| serde_json::to_string(check).ok())
-                                .collect(),
+                                .chain(&ikev2_checks)
+                                .map(serde_json::to_string)
+                                .collect::<Result<Vec<_>, _>>()
+                                .unwrap_or_default(),
                             rejected,
                         };
                         let started = async {
@@ -2438,24 +2652,34 @@ impl ProxyRuntime {
                         let ready = tokio::select! {
                             ready = &mut started => ready?,
                             Ok(results) = preflight_rejected => {
+                                let results = results.iter().map(|result| {
+                                    (result.validation.as_str(), result.validation_error.as_str())
+                                });
                                 let tags = ios_preflight_rejections(
                                     &rule_checks,
-                                    results.iter().map(|result| {
-                                        (result.validation.as_str(), result.validation_error.as_str())
-                                    }),
+                                    results.clone().take(rule_checks.len()),
                                     &deps.runtime_rules_dir,
                                 );
+                                let peeled = ios_ikev2_preflight_rejections(
+                                    &ikev2_checks,
+                                    results.skip(rule_checks.len()),
+                                    &id_to_tag.into_iter().map(|(id, tag)| (tag, id)).collect(),
+                                    effective_user_config.effective_selected_server_id(),
+                                );
                                 let mut regenerated = None;
-                                if !tags.is_empty() {
-                                    isolated_builtins.extend(tags);
+                                let mut staged_peeled = kernel_peeled.clone();
+                                let mut staged_builtins = isolated_builtins.clone();
+                                if !tags.is_empty() || !peeled.is_empty() {
+                                    staged_builtins.extend(tags);
+                                    staged_peeled.extend(peeled.clone());
                                     let run = match Box::pin(
                                         self.generate_and_gate_with_runtime_bindings(
                                             &user_config,
                                             &deps,
                                             &config_path,
                                             binary_res.as_deref().ok(),
-                                            &mut kernel_peeled,
-                                            &mut isolated_builtins,
+                                            &mut staged_peeled,
+                                            &mut staged_builtins,
                                             &runtime_binding_plan.bindings,
                                         ),
                                     )
@@ -2473,22 +2697,19 @@ impl ProxyRuntime {
                                             .map_err(|error| error.to_string()),
                                         Err(error) => Err(error),
                                     };
-                                    // The Tailscale main reservation was computed from the
-                                    // first config; isolating rule sources leaves endpoints.
                                     match run {
                                         Ok(run)
-                                            if serde_json::to_value(&run.singbox_config.endpoints)
-                                                .ok()
-                                                == serde_json::to_value(&singbox_config.endpoints)
-                                                    .ok() =>
+                                            if ios_preflight_keeps_other_endpoints(
+                                                &singbox_config, &run.singbox_config, &peeled,
+                                            ) =>
                                         {
                                             regenerated = Some(run)
                                         }
                                         Ok(_) => log::error!(
                                             "iOS 预检后的重新生成改变了 endpoints，不重绑，原配置照常激活"
                                         ),
-                                        Err(error) => log::warn!(
-                                            "iOS 预检后的重新生成失败，不重绑，原配置照常激活：{error}"
+                                        Err(_) => log::warn!(
+                                            "iOS 预检后的重新生成失败，不重绑，原配置照常激活"
                                         ),
                                     }
                                 }
@@ -2523,7 +2744,7 @@ impl ProxyRuntime {
                                         }
                                     });
                                 };
-                                match self.settle_ios_rebind(regenerated, rebind) {
+                                let ready = match self.settle_ios_rebind(regenerated, rebind) {
                                     IosRebind::Settled(run) => {
                                         ios_rebound = run;
                                         if let Some(run) = &ios_rebound {
@@ -2547,7 +2768,12 @@ impl ProxyRuntime {
                                         }
                                         ready
                                     }
+                                };
+                                if ios_rebound.is_some() {
+                                    kernel_peeled = staged_peeled;
+                                    isolated_builtins = staged_builtins;
                                 }
+                                ready
                             }
                         };
                         // Reload can complete between Ready and host publication.
@@ -5150,9 +5376,7 @@ impl ProxyRuntime {
             // 「坏节点被剥掉」这项能力就静默消失了。那条腿改问桥要 `Libbox.checkConfig`。
             if cfg!(target_os = "ios") || (binary.is_none() && !cfg!(target_os = "android")) {
                 #[cfg(target_os = "ios")]
-                log::warn!(
-                    "iOS 配置预检查未执行：Libbox 只在 PacketTunnel 扩展中；构造检查的目录隔离与 CleanupUnknown 尚未满足独立检查后启动主核的条件。配置将在扩展实际启动时由内核检查。"
-                );
+                log::debug!("iOS 完整配置交由 PacketTunnel 激活时检查");
                 return Ok(GateOutcome::assemble(
                     gen_out, effective, json, peeled, checks_run, None,
                 ));
