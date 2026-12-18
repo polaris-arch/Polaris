@@ -18,6 +18,7 @@ async fn deferred_dns_event_is_rechecked_when_its_service_returns_late() {
     use tokio::time::{timeout, Instant};
 
     let debounce = Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS);
+    let available_at = 2 * debounce + Duration::from_millis(1);
     for ends_during_debounce in [false, true] {
         let (reader, mut writer) = tokio::io::duplex(64);
         writer
@@ -33,18 +34,64 @@ async fn deferred_dns_event_is_rechecked_when_its_service_returns_late() {
         let start = Instant::now();
         let mut attempts = Vec::new();
         timeout(
-            3 * debounce,
+            5 * debounce,
             watch_deferred_dns_source(BufReader::new(reader).lines(), || {
                 attempts.push(start.elapsed());
-                std::future::ready(start.elapsed() < 2 * debounce)
+                std::future::ready(start.elapsed() < available_at)
             }),
         )
         .await
         .expect("no further route event arrives")
         .expect("the pending restoration settled before reopening the source");
 
-        assert_eq!(attempts, [Duration::ZERO, debounce, 2 * debounce]);
+        assert_eq!(
+            attempts,
+            [Duration::ZERO, debounce, 2 * debounce, 4 * debounce]
+        );
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn deferred_dns_watcher_follows_a_start_that_returns_to_stopped() {
+    use polaris_core_supervisor::lifecycle_gate::LifecycleKind;
+    use tokio::time::timeout;
+
+    let budget = Duration::from_secs(1);
+    let (rt, _dir) = test_runtime();
+    let stopped = rt.claim_generation(None, LifecycleKind::Stop).unwrap();
+    let (began, mut attempts) = tokio::sync::mpsc::unbounded_channel();
+    let task = tokio::spawn({
+        let rt = Arc::clone(&rt);
+        async move {
+            rt.follow_deferred_dns_generations(stopped, |generation| {
+                began.send(generation).unwrap();
+                std::future::pending()
+            })
+            .await;
+        }
+    });
+    assert_eq!(
+        timeout(budget, attempts.recv()).await.unwrap(),
+        Some(stopped)
+    );
+
+    let start = rt.network_settle.begin("test-start");
+    let attempted = rt
+        .claim_generation(Some(stopped), LifecycleKind::Start)
+        .unwrap();
+    tokio::task::yield_now().await;
+    assert!(attempts.try_recv().is_err());
+    drop(start); // Error and cancellation both return the Start guard.
+    assert_eq!(
+        timeout(budget, attempts.recv()).await.unwrap(),
+        Some(attempted)
+    );
+    assert!(!rt.core_running());
+
+    rt.claim_generation(Some(attempted), LifecycleKind::Stop)
+        .unwrap();
+    timeout(budget, task).await.unwrap().unwrap();
+    assert!(attempts.recv().await.is_none());
 }
 
 #[tokio::test(start_paused = true)]

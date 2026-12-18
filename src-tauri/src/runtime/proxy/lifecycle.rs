@@ -983,6 +983,10 @@ impl ProxyRuntime {
             Ok(lease) => lease,
             Err(error) => return StartLeg::Finished(Err(error), None),
         };
+        // A deferred DNS watcher that observes this Start claim must already
+        // be able to wait for the attempt, including its early returns.
+        #[cfg(target_os = "macos")]
+        let _network_settle = self.network_settle.begin("proxy-start");
         // The current producer token, direct admission, generation claim and Starting
         // publication are one synchronous section. A later pending producer wins before
         // any spawn, while a Stop that claimed first cannot be undone by queued dispatch.
@@ -1098,6 +1102,7 @@ impl ProxyRuntime {
         // TUN 起核时，selector 校正先接棒，再归还本 guard；后台任务须等出口校正完。
         let coex_attempt =
             super::coex_observer::StartAttempt::new(Arc::clone(&self.coex), requested_generation);
+        #[cfg(not(target_os = "macos"))]
         let _network_settle = self.network_settle.begin("proxy-start");
         // 起核在飞标记（`ProxyStatus::starting` 的源）：**置于所有早退腿之前**，覆盖整条起核腿——
         // stale 清扫本身就能停数秒（真机事故里正是它撞上杀不动的 root 孤儿），那段时间用户看到的是

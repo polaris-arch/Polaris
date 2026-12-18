@@ -878,6 +878,10 @@ impl ProxyRuntime {
                     } else if initial {
                         self.prime_network_availability(generation, managed_tun_interface).await;
                     }
+                    #[cfg(target_os = "macos")]
+                    if initial {
+                        self.reconcile_detached_dns_after_subscribe(generation).await;
+                    }
                     initial = false;
                 }
             }
