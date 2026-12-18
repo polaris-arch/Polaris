@@ -93,6 +93,7 @@ import {
 } from '@/components/dialogs/rule-append';
 import { isReverseRegionRouting } from '@/domain/region-routing';
 import { countryCodeToFlagAsset } from '@/domain/flag-assets';
+import { getCountryCode } from '@/domain/flag-detect';
 import { localizeRegion, resolveExitNodeFlagCode, resolveExitRegion } from '@/domain/exit-flag';
 import { deriveTsExitWarning } from '@/domain/tailscale-exit-warning';
 import { tsExitAction } from '../ts-exit-action';
@@ -414,7 +415,9 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       if (isIos && proxyRunning) return { kind: 'unconfirmed' };
       return { kind: 'none', pending: !!config?.selectionIntent || proxyRunning, configUnread: config === null };
     }
-    const code = resolveExitNodeFlagCode(measurementConnected, ipInfo?.proxy?.countryCode);
+    // Until the proxy exit is probed (disconnected, or connected but not yet probed) show the flag the node
+    // list derives from the name; the probed exit flag replaces it once known (user decision 2026-12-18).
+    const code = resolveExitNodeFlagCode(measurementConnected, ipInfo?.proxy?.countryCode) ?? getCountryCode(currentServer.name);
     return {
       kind: 'node',
       serverId: currentServer.id,

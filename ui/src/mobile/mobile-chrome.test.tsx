@@ -21,6 +21,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserConfig } from '@/contracts/types';
 import { context, contextOf, selectorKey, type Decl } from '@/styles/css-cascade.test-support';
+import { countryCodeToFlagAsset } from '@/domain/flag-assets';
 
 const confirmState = vi.hoisted(() => ({ armed: null as string | null }));
 vi.mock('@/lib/confirm-twice', async (importOriginal) => {
@@ -415,6 +416,20 @@ describe('③ 反向分流指示器（真机 2026-07-20 §1.4 的移植）', () 
     frames.push(lead());
     expect(frames.map(frame => /^<(img|span) class="h-flag"/.test(frame))).toEqual([true, true, true, true]);
     expect(frames[3]).toMatch(/^<img class="h-flag" src="data:/);
+  });
+
+  it('出口未探到时首页国旗沿用节点名推断的国旗，探到出口后改用出口国旗', () => {
+    const server = { id: 'flag-name', name: 'HK 01', protocol: 'vless' } as unknown as UserConfig['servers'][number];
+    const flag = (): string | undefined => {
+      mirrorLiveStateIntoSsrSnapshot();
+      return /<img class="h-flag" src="([^"]+)"/.exec(renderToStaticMarkup(<MobileHomeScreen />))?.[1];
+    };
+    useAppStore.setState({ config: { servers: [server], selectedServerId: server.id } as unknown as UserConfig, servers: [server] });
+    expect(flag()).toBe(countryCodeToFlagAsset('hk')?.src);
+    useAppStore.setState({ proxyStatus: { running: true, actualServerId: server.id } as never });
+    expect(flag()).toBe(countryCodeToFlagAsset('hk')?.src);
+    useAppStore.getState().setIpInfo({ revision: 2, direct: null, proxy: { ip: '203.0.113.9', countryCode: 'JP' } as never, updatedAt: 1 });
+    expect(flag()).toBe(countryCodeToFlagAsset('jp')?.src);
   });
 });
 
