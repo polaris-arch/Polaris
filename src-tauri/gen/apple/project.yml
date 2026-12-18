@@ -1,6 +1,6 @@
 name: polaris
 options:
-  bundleIdPrefix: com.polaris2.app
+  bundleIdPrefix: com.polarisarch.polaris
   deploymentTarget:
     iOS: 17.0
 fileGroups: [../../src]
@@ -9,14 +9,20 @@ configs:
   release: release
 settings:
   base:
-    POLARIS_BUNDLE_ID: com.polaris2.app
     POLARIS_APP_GROUP: group.$(POLARIS_BUNDLE_ID)
     SWIFT_VERSION: 5.0
+  configs:
+    debug:
+      POLARIS_BUNDLE_ID: com.polaris2.app.debug
+    release:
+      POLARIS_BUNDLE_ID: com.polarisarch.polaris
 settingGroups:
   app:
     base:
       PRODUCT_NAME: Polaris
       PRODUCT_BUNDLE_IDENTIFIER: $(POLARIS_BUNDLE_ID)
+      # Tauri CLI synchronizes the unqualified setting in both configurations.
+      PRODUCT_BUNDLE_IDENTIFIER[sdk=iphone*]: $(POLARIS_BUNDLE_ID)
 targetTemplates:
   app:
     type: application
@@ -110,8 +116,8 @@ targets:
           if [ "${POLARIS_FORMAL_APP_BUILD:-0}" = 1 ]; then
             node "$SRCROOT/../../../scripts/mobile-core/apple-rust.mjs" verify
           else
-            export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-            "$SRCROOT/../../../ui/node_modules/.bin/tauri" ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}
+            export PATH="$SRCROOT/../../../ui/node_modules/.bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+            tauri ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}
           fi
 
         name: Build Rust Code

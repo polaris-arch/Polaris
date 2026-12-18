@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "identifier": "com.polaris2.app",
+  "identifier": "com.polarisarch.polaris",
   "build": {
     "beforeBuildCommand": "node scripts/fetch-dashboard.mjs && pnpm --dir ui build",
     "beforeDevCommand": "node scripts/fetch-dashboard.mjs && pnpm --dir ui dev"

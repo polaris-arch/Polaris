@@ -239,6 +239,8 @@ android {
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    // Tauri uses its identifier for Kotlin generation and JNI. Change only the installed package.
+    variant.applicationId.set("com.polarisarch.polaris")
     // Build-type ABI filters are unioned with flavor filters by AGP and would widen split APKs.
     // Keep each flavor's own ABI set; exclude emulator libraries from every release variant.
     variant.packaging.jniLibs.excludes.addAll(listOf("**/x86/*.so", "**/x86_64/*.so"))
