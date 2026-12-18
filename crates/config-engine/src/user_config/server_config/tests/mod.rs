@@ -494,13 +494,14 @@ fn server_config_stays_narrow() {
     use std::collections::BTreeSet;
     use std::mem::{size_of, size_of_val};
 
+    /// 2026-12-18 实测 1248 B。ikev2ClientSettings 装箱后新增一个指针（8 B）。
     /// 2026-09-28 实测值：本地入站策略 `Option<MeshInboundPolicy>` 增 24 B
     ///（1216 → 1240 B）；授权规则本体在 Vec 堆内，未内联大型协议设置。
     /// 2026-09-24 实测值（新增装箱的 `tailcatSettings` 1208 → 1216 B；同日新增装箱的
     /// `masqueClientSettings` 1200 → 1208 B；同日内联的 `TlsSettings`
     /// 新增两个有意的字符串字段 `certificateSha256` / `certificatePublicKeySha256` 后 1152 → 1200 B；此前 2026-08-26 加 `bindInterface` 1128 → 1152 B；
     /// 装箱前 3096 B；只装 6 项时 1904 B，8 项时 1512 B）。
-    const MEASURED: usize = 1240;
+    const MEASURED: usize = 1248;
     let actual = size_of::<ServerConfig>();
     assert!(
         actual <= MEASURED,
@@ -643,6 +644,8 @@ fn server_config_stays_narrow() {
             Boxed(size_of::<ps::OpenvpnClientSettings>()),
         "masqueClientSettings" => masque_client_settings:
             Boxed(size_of::<ps::MasqueClientSettings>()),
+        "ikev2ClientSettings" => ikev2_client_settings:
+            Boxed(size_of::<ps::Ikev2ClientSettings>()),
         "tailcatSettings" => tailcat_settings: Boxed(size_of::<ps::TailcatSettings>()),
         "wireguardSettings" => wireguard_settings: Boxed(size_of::<WireGuardSettings>()),
         "tailscaleSettings" => tailscale_settings: Boxed(size_of::<TailscaleSettings>()),
@@ -865,6 +868,10 @@ fn boxed_protocol_settings_serialize_transparently() {
             version: Some(2),
             ..Default::default()
         })),
+        ikev2_client_settings: Some(Box::new(ps::Ikev2ClientSettings {
+            transport: Some("udp".into()),
+            ..Default::default()
+        })),
         tailcat_settings: Some(Box::new(ps::TailcatSettings {
             derp_region: Some(1),
             ..Default::default()
@@ -928,6 +935,7 @@ fn boxed_protocol_settings_serialize_transparently() {
             "openconnectSettings": { "server": "vpn.example.com:443" },
             "openvpnClientSettings": { "server_port": 1194 },
             "masqueClientSettings": { "version": 2 },
+            "ikev2ClientSettings": { "transport": "udp" },
             "tailcatSettings": { "derpRegion": 1 },
             "sshSettings": { "privateKey": "KEY" },
             "wireguardSettings": { "privateKey": "PRIV", "allowedIPs": ["0.0.0.0/0"] },
@@ -990,6 +998,7 @@ fn boxed_protocol_settings_serialize_transparently() {
         openconnect_settings: Some(Box::new(ps::OpenconnectSettings::default())),
         openvpn_client_settings: Some(Box::new(ps::OpenvpnClientSettings::default())),
         masque_client_settings: Some(Box::new(ps::MasqueClientSettings::default())),
+        ikev2_client_settings: Some(Box::new(ps::Ikev2ClientSettings::default())),
         tailcat_settings: Some(Box::new(ps::TailcatSettings::default())),
         ssh_settings: Some(Box::new(ps::SshSettings::default())),
         wireguard_settings: Some(Box::new(WireGuardSettings::default())),
@@ -1007,7 +1016,7 @@ fn boxed_protocol_settings_serialize_transparently() {
             "address": "c.com", "port": 51820,
             "hysteria2Settings": {}, "hysteriaSettings": {}, "torSettings": {},
             "openconnectSettings": {}, "openvpnClientSettings": {}, "masqueClientSettings": {},
-            "tailcatSettings": {},
+            "ikev2ClientSettings": {}, "tailcatSettings": {},
             "sshSettings": {},
             "wireguardSettings": {}, "tailscaleSettings": {},
             // 这两个**不是** `{}`，且这正是本态期望值必须实测、不能靠「反正都带 skip」推断的
