@@ -887,6 +887,13 @@ describe('C 遮罩：绕不过去，也盖得住', () => {
     ).toBe('');
   });
 
+  it('解锁方式读回之前只有实底，不先画缺控件的半成品（读回后内容会整体上跳）', () => {
+    const html = lockedMarkup();
+    expect(html).toContain('data-overlay="privacy-lock"');
+    expect(html).not.toContain('<h2');
+    expect(html).not.toContain(zhCN.privacy.subtitleSystem);
+  });
+
   it('🔴 **不登记**进 `back-stack`（登记了按一下返回就解锁 —— 返回键成了解锁键）', () => {
     expect(
       depthAfter(createElement(MobileLockOverlay, { locked: true })),

@@ -356,7 +356,8 @@ export function MobileLockOverlay({ locked: shielded, pending = false }: { locke
         background: 'hsl(var(--bg))',
       }}
     >
-      {locked && <LockForm
+      {/* Draw the form only once the unlock method is known; a half-built form jumps when its controls arrive. */}
+      {locked && (auth !== null || authError !== null) && <LockForm
         auth={auth}
         authError={authError}
         password={password}
