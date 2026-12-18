@@ -352,7 +352,6 @@ pub async fn proxy_get_status(
     #[cfg(not(target_os = "ios"))]
     let _ = app;
     Ok(async {
-        state.proxy().refresh_native_auto_observation().await;
         #[cfg(target_os = "ios")]
         state.proxy.retire_replaced_ios_session().await;
         #[cfg(target_os = "ios")]
@@ -365,6 +364,9 @@ pub async fn proxy_get_status(
         {
             ios_system_vpn = None;
         }
+        // Read the exit after any adoption above, so the status that reports the
+        // adopted Core also carries its confirmed node.
+        state.proxy().refresh_native_auto_observation().await;
         // Preserve lazy configuration loading before the saved-context read.
         let _ = state.config().with_current(|_| ());
         // The snapshot shares the config writer mutex with commit fences and other
