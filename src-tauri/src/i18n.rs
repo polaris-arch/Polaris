@@ -391,6 +391,16 @@ pub mod key {
     #[cfg(windows)]
     pub const NATIVE_SESSION_CANCEL_FAILED: &str = "native.sessionCancelFailed";
     pub const NATIVE_EXIT_BLOCKED: &str = "native.exitBlocked";
+    #[cfg(desktop)]
+    pub const NATIVE_TRANSFER_PERMISSION: &str = "native.transferPermission";
+    #[cfg(desktop)]
+    pub const NATIVE_TRANSFER_CONFLICT: &str = "native.transferConflict";
+    #[cfg(desktop)]
+    pub const NATIVE_TRANSFER_TAKEOVER: &str = "native.transferTakeover";
+    #[cfg(desktop)]
+    pub const NATIVE_TRANSFER_FAILED: &str = "native.transferFailed";
+    #[cfg(desktop)]
+    pub const NATIVE_SHOW_PREVIOUS: &str = "native.showPrevious";
     pub const NATIVE_FILE_MENU_TITLE: &str = "native.fileMenuTitle";
     pub const NATIVE_CLOSE_WINDOW: &str = "native.closeWindow";
     /// macOS 应用菜单栏的「编辑」标题。

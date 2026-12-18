@@ -64,7 +64,7 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
   const pendingConfirmId = useRef<string | null>(null);
   const inFlight = useRef(false);
 
-  const doPick = async (dropped?: File) => {
+  const doPick = async (dropped?: File, previousProfile = false) => {
     if (inFlight.current || pendingConfirmId.current || !hasInstance(instanceId)) return;
     inFlight.current = true;
     setBusy(true);
@@ -76,7 +76,9 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
         return;
       }
       const content = read?.text;
-      const r = await api.backup.importPick(content);
+      const r = previousProfile
+        ? await api.backup.importPick(undefined, true)
+        : await api.backup.importPick(content);
       if (!hasInstance(instanceId)) return;
       if (r.canceled) return;
       const filePath = dropped?.name ?? r.filePath;
@@ -96,7 +98,8 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
         unavailableInterfaceBindings: r.unavailableInterfaceBindings ?? {},
       });
       const selectable = r.available.filter((cat) => !(r.blockedCategories ?? []).includes(cat));
-      setSelected(new Set(selectable));
+      // A different profile is already in use. Only replace categories the user selects.
+      setSelected(new Set(previousProfile ? [] : selectable));
     } catch (e) {
       if (!hasInstance(instanceId)) return;
       console.error('[BackupImportDialog] import pick failed:', e);
@@ -196,6 +199,8 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
   };
 
   const fileName = picked ? picked.filePath.split(/[\\/]/).pop() ?? picked.filePath : '';
+  const previous = globalThis.window?.__POLARIS_PREVIOUS_PROFILE__;
+  const offerPrevious = !picked && (previous === 'import' || previous === 'importWithRecovery');
   const selectedUnavailableInterfaceBindings = picked
     ? [...selected].reduce(
         (sum, category) => sum + (picked.unavailableInterfaceBindings[category] ?? 0),
@@ -219,10 +224,10 @@ export function BackupImportDialog({ instanceId }: { instanceId: string }) {
           <button
             type="button"
             className="btn flow"
-            onClick={handleApply}
-            disabled={!picked || selected.size === 0 || busy}
+            onClick={offerPrevious ? () => void doPick(undefined, true) : handleApply}
+            disabled={busy || (!offerPrevious && (!picked || selected.size === 0))}
           >
-            {t('backupImport.restoreSelected')}
+            {offerPrevious ? t('backupImport.previewPrevious') : t('backupImport.restoreSelected')}
           </button>
         </>
       }

@@ -158,6 +158,23 @@ describe('BackupImportDialog restore feedback', () => {
     expect(api.backup.importPick).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['import', 'importWithRecovery'])('previews %s without selecting anything or writing the current profile', async (notice) => {
+    h.state[0] = null;
+    vi.stubGlobal('window', { __POLARIS_PREVIOUS_PROFILE__: notice });
+    try {
+      vi.mocked(api.backup.importPick).mockResolvedValueOnce({ canceled: false, ...picked });
+      restoreClick();
+      await vi.waitFor(() => expect(h.state[2]).toBe(false));
+      expect(api.backup.importPick).toHaveBeenCalledWith(undefined, true);
+      expect(h.state[1]).toEqual(new Set());
+      restoreClick();
+      expect(h.confirms).toHaveLength(0);
+      expect(api.backup.importApply).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('imports a dropped file by its text, since a drop carries no path', async () => {
     h.state[0] = null;
     vi.mocked(api.backup.importPick).mockResolvedValueOnce({ canceled: false, filePath: '', previewDigest: 'd', available: ['subscriptions'] });

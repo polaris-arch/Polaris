@@ -509,13 +509,15 @@ fn parse_backup(
 pub async fn backup_import_pick(
     app: AppHandle,
     content: Option<String>,
+    previous_profile: Option<bool>,
 ) -> Result<ApiResponse<Value>, ()> {
     let Some(operation) = try_start_backup_operation() else {
         return Ok(ApiResponse::ok(
             json!({ "canceled": false, "errorCode": "busy" }),
         ));
     };
-    let (picked, display_name) = if content.is_some() {
+    let previous_profile = previous_profile.unwrap_or(false);
+    let (picked, display_name) = if content.is_some() || previous_profile {
         (None, None)
     } else {
         ask_open_path(&app, &operation)
@@ -524,8 +526,18 @@ pub async fn backup_import_pick(
     };
     // 同 `backup_export`：路径和 URI 均派线程，`JoinError` 收成 readFailed。
     let read_operation = Arc::clone(&operation);
+    #[cfg(desktop)]
+    let source_app = app.clone();
     let source = with_picked_gateway_blocking(&app, picked, move |gateway, picked| {
         let _operation = read_operation;
+        #[cfg(desktop)]
+        if previous_profile {
+            let Ok(Some(dir)) = crate::desktop_profile_transfer::legacy_profile_source(&source_app)
+            else {
+                return ImportSource::Failed("readFailed");
+            };
+            return read_import_source(gateway, Some(FilePath::Path(dir.join("config.json"))));
+        }
         match content {
             Some(content) => read_dropped_source(&content),
             None => read_import_source(gateway, picked),

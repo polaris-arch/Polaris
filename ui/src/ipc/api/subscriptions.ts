@@ -209,7 +209,7 @@ export const backupApi = {
   },
 
   /** 导入①：弹文件框 + 解析 → 返回备份含哪些类 + 各类数量（不 apply）。canceled=用户取消。拖入的文件直接传 content。 */
-  async importPick(content?: string): Promise<{
+  async importPick(content?: string, previousProfile?: boolean): Promise<{
     canceled: boolean;
     filePath?: string;
     /** Provider metadata for display; use filePath to reopen the file. */
@@ -226,7 +226,7 @@ export const backupApi = {
     /** 后端诊断数据，禁止直接呈现给用户。 */
     diagnostic?: string;
   }> {
-    return invoke(IPC_CHANNELS.BACKUP_IMPORT_PICK, { content });
+    return invoke(IPC_CHANNELS.BACKUP_IMPORT_PICK, { content, previousProfile });
   },
 
   /** 导入②：按所选类整类替换 + 空跳过 + 保存。skipped=选了但备份为空被跳过的类。 */

@@ -132,6 +132,10 @@ fn present_main_window(app: &tauri::AppHandle) {
 /// command 会从异步 IPC 线程进入；若直接在那条线程重建，macOS 会拒绝 vibrancy，而前端仍按“材质已开”
 /// 让侧栏透明，最终露出桌面。首建在 setup 主线程、重建在 IPC 线程的分叉必须在入口处消掉。
 fn show_main_window(app: &tauri::AppHandle) {
+    #[cfg(desktop)]
+    if transfer_blocked(app) {
+        return;
+    }
     // W18 第二层（2026-08-20 真机翻案）：本函数的调用方会从**主线程的消息分发帧**进来——
     // single-instance 插件的 WM_COPYDATA WndProc（跨进程 `SendMessageW` 同步栈内）、托盘
     // 浮层 command 的 IPC 分发栈。`run_on_main_thread` 从主线程调用是**内联直执**——帧内
@@ -452,6 +456,19 @@ fn create_main_window(
     //   · Linux：**恒不开** transparent、**不调用任何特效**——transparent:false 是白屏逃生门路径，绝不翻转。
     #[allow(unused_mut)]
     let mut builder = WebviewWindowBuilder::from_config(app, &window_config)?;
+    // Pass the startup outcome only. The previous profile stays on disk until preview.
+    #[cfg(desktop)]
+    if let Some(previous) = app.try_state::<PreviousProfile>() {
+        let notice = match *previous {
+            PreviousProfile::Import => "import",
+            PreviousProfile::ImportWithRecovery => "importWithRecovery",
+            PreviousProfile::Unreadable => "unreadable",
+            PreviousProfile::MeshRetained => "meshRetained",
+            PreviousProfile::Blocked => return Ok(()),
+        };
+        builder = builder
+            .initialization_script(format!("window.__POLARIS_PREVIOUS_PROFILE__ = '{notice}';"));
+    }
     // WebView2 启动参数（图形逃生门 `--disable-gpu`）：四个建窗点同值，唯一真值在 graphics_compat。
     // conf 不得声明 `additionalBrowserArgs`（`graphics_compat/tests` 守着），故这里不存在与 conf 的覆盖冲突。
     if let Some(args) = graphics_compat::webview_additional_browser_args() {
@@ -744,6 +761,62 @@ fn create_main_window(
     Ok(())
 }
 
+#[cfg(desktop)]
+enum PreviousProfile {
+    Import,
+    ImportWithRecovery,
+    Unreadable,
+    MeshRetained,
+    Blocked,
+}
+
+#[cfg(desktop)]
+fn transfer_blocked(app: &tauri::AppHandle) -> bool {
+    app.try_state::<PreviousProfile>()
+        .is_some_and(|state| matches!(*state, PreviousProfile::Blocked))
+}
+
+#[cfg(desktop)]
+fn report_transfer_error(app: &tauri::AppHandle, error: &std::io::Error) {
+    use i18n::{app_lang, key, t};
+    use std::io::ErrorKind;
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    use tauri_plugin_opener::OpenerExt;
+
+    eprintln!("Polaris profile transfer: {error}");
+    app.manage(PreviousProfile::Blocked);
+    let lang = app_lang(app);
+    let message = match error.kind() {
+        ErrorKind::PermissionDenied => key::NATIVE_TRANSFER_PERMISSION,
+        ErrorKind::AlreadyExists => key::NATIVE_TRANSFER_CONFLICT,
+        ErrorKind::WouldBlock => key::NATIVE_TRANSFER_TAKEOVER,
+        _ => key::NATIVE_TRANSFER_FAILED,
+    };
+    let previous = desktop_profile_transfer::legacy_profile_source(app)
+        .ok()
+        .flatten();
+    let quit = t(lang, key::TRAY_QUIT);
+    let buttons = if previous.is_some() {
+        MessageDialogButtons::OkCancelCustom(t(lang, key::NATIVE_SHOW_PREVIOUS), quit)
+    } else {
+        MessageDialogButtons::OkCustom(quit)
+    };
+    let handle = app.clone();
+    app.dialog()
+        .message(t(lang, message))
+        .title("Polaris")
+        .kind(MessageDialogKind::Error)
+        .buttons(buttons)
+        .show(move |show| {
+            if let Some(dir) = previous.filter(|_| show) {
+                let _ = handle
+                    .opener()
+                    .open_path(dir.to_string_lossy(), None::<&str>);
+            }
+            handle.exit(1);
+        });
+}
+
 /// Tauri command 注册表：Polaris IPC channels → `#[tauri::command]`。
 ///
 /// 语法：Tauri 2 的 `generate_handler![]`（与 Tauri 1 一致；插件 API 改了，handler 宏未变）。
@@ -917,7 +990,29 @@ pub fn run() {
                     std::path::PathBuf::from("./polaris")
                 });
             #[cfg(desktop)]
-            desktop_profile_transfer::transfer_on_start(app.handle(), &config_dir)?;
+            match desktop_profile_transfer::transfer_on_start(app.handle(), &config_dir) {
+                Ok(true) => {
+                    app.manage(PreviousProfile::MeshRetained);
+                }
+                Ok(false) => match desktop_profile_transfer::legacy_profile_source(app.handle()) {
+                    Ok(None) => {}
+                    Ok(Some(legacy)) => {
+                        app.manage(match desktop_profile_transfer::pending_takeover(&legacy) {
+                            Ok(true) => PreviousProfile::ImportWithRecovery,
+                            Ok(false) => PreviousProfile::Import,
+                            Err(_) => PreviousProfile::Unreadable,
+                        });
+                    }
+                    Err(_) => {
+                        app.manage(PreviousProfile::Unreadable);
+                    }
+                },
+                Err(error) => {
+                    // 在创建运行时和默认配置前退出，修复原因后仍可重试。
+                    report_transfer_error(app.handle(), &error);
+                    return Ok(());
+                }
+            }
             #[cfg(target_os = "ios")]
             let config_dir =
                 tauri_plugin_polaris_ios::shared_directory().unwrap_or_else(|error| {
@@ -1674,6 +1769,10 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let mut reopen = false;
     app.run(move |app_handle, event| match event {
+        // 迁移未完成时仅有原生提示，尚未注册退出协调器，也没有运行中的内核。
+        #[cfg(desktop)]
+        tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            if transfer_blocked(app_handle) => {}
         tauri::RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::CloseRequested { .. },

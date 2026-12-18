@@ -207,9 +207,13 @@ The release tag, APK filename and displayed iOS version still use the public ver
 
 ### Migrating desktop settings
 
-macOS, Windows and Linux use `com.polarisarch.polaris` as the app identifier and configuration directory name. When replacing a build with the old identifier `com.polaris.app`, use an existing `.polaris-backup` file that opens in the preview, or export the categories you need from **Settings → Backup** in the old app. Keep the file outside the app directory. Disconnect and quit the old app, then replace it with the new build. On Windows, run the new NSIS installer over the existing installation to preserve the Helper service.
+macOS, Windows and Linux use `com.polarisarch.polaris` as the app identifier and configuration directory name. Disconnect and quit the previous app before replacing it. On Windows, run the new NSIS installer over the existing installation to preserve the Helper service.
 
-Open Backup in the new app, preview the file and restore the selected categories. System Proxy and Manual modes can use the bundled Core directly. The new configuration directory may require fresh system authorization the first time you use TUN or another feature that requires Helper. Set up any device-local credentials you need, such as the privacy-lock password. Verify your settings and connection before removing any old portable copy or app data.
+Launch Polaris with the same user account. If only `com.polaris.app` has settings, Polaris transfers them and the rules, reads back the new files, then removes the transferred originals and empty directories. If both profiles have settings, Polaris keeps the current settings and both files. Use the startup notice or **Settings → Backup → Import** to preview the previous profile. Select the categories to replace and confirm. You can also import an existing `.polaris-backup` file.
+
+If the previous app still controls system proxy or DNS settings, use it to restore those settings and quit normally before opening the new app. Managed Tailscale sign-in data and received files remain in their original directory. Save files you need in the previous app before switching. Affected nodes may require you to sign in again.
+
+System Proxy and Manual modes can use the bundled Core directly. The new configuration directory may require fresh system authorization the first time you use TUN or another feature that requires Helper. On Windows, check that the current user owns both `%APPDATA%\com.polarisarch.polaris` and its `polaris` subdirectory. Directories owned by the Administrators group can prevent Helper registration even when permissions match. Verify your settings and connection before removing any old portable copy or app data.
 
 ### Migrating mobile settings
 

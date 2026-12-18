@@ -172,6 +172,42 @@ export default function App() {
     syncLanguageChoice(languageChoice);
   }, [languageChoice]);
 
+  // Keep Import available after the first notice. An outstanding recovery
+  // record warrants a fresh warning on the next launch.
+  const canOfferImport = useAppStore((s) => !!s.config && !s.privacyMode);
+  useEffect(() => {
+    const previous = window.__POLARIS_PREVIOUS_PROFILE__;
+    if (!canOfferImport || !previous) return;
+    const offer = () => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', offer);
+      const key = `polaris.previousProfileOffered.${previous}`;
+      const recovery = previous === 'importWithRecovery';
+      try {
+        const storage = recovery ? sessionStorage : localStorage;
+        if (storage.getItem(key)) return;
+        storage.setItem(key, '1');
+      } catch { /* The import action also works without browser storage. */ }
+      if (previous === 'meshRetained' || previous === 'unreadable') {
+        toast.warning(() => i18n.t(previous === 'meshRetained'
+          ? 'backupImport.meshRetained'
+          : 'backupImport.previousUnreadable'), { key });
+        return;
+      }
+      const notify = recovery ? toast.warning : toast.info;
+      notify(() => i18n.t(recovery ? 'backupImport.previousRecovery' : 'backupImport.previousNotice'), {
+        key,
+        actions: [{
+          label: () => i18n.t('settings.backup.import'),
+          onClick: () => useDialogStore.getState().open({ kind: 'backup-import' }),
+        }],
+      });
+    };
+    if (document.hidden) document.addEventListener('visibilitychange', offer);
+    else offer();
+    return () => document.removeEventListener('visibilitychange', offer);
+  }, [canOfferImport]);
+
   // Register before reading the initial network status. Only transitions announce a toast.
   useEffect(() => {
     const releaseConfig = acquireConfigSync({ scope: 'main' });

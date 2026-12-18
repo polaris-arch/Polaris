@@ -71,9 +71,14 @@ pub(crate) fn listen(app: &tauri::AppHandle) {
             {
                 continue;
             }
-            let result = prepare_desktop_exit(&app)
-                .await
-                .and_then(|ready| commit_desktop_exit(&app, ready, ExitKind::Final));
+            let result = if crate::transfer_blocked(&app) {
+                // Only the migration dialog exists. There is no runtime or exit marker to commit.
+                Ok(())
+            } else {
+                prepare_desktop_exit(&app)
+                    .await
+                    .and_then(|ready| commit_desktop_exit(&app, ready, ExitKind::Final))
+            };
             match result {
                 Ok(()) => {
                     // Once committed, quit even if the package manager disconnected.
