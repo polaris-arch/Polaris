@@ -734,10 +734,7 @@ impl InnerWebView {
           && ns_window.windowTitlebarLayoutDirection()
             == objc2_app_kit::NSUserInterfaceLayoutDirection::RightToLeft
         {
-          w.init(
-            "document.documentElement.style.setProperty('--window-titlebar-direction', 'rtl')",
-            true,
-          );
+          w.init("document.documentElement.dataset.titlebarDirection = 'rtl';", true);
         }
         for init_script in attributes.initialization_scripts {
           w.init(&init_script.script, init_script.for_main_frame_only);

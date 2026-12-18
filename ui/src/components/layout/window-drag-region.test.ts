@@ -5,6 +5,7 @@ import {
 } from '@/styles/css-cascade.test-support';
 import { closeOracle, measure } from '@/styles/css-oracle.test-support';
 import { inDesktopShell } from '@/styles/mount.test-support';
+import { useNavStore } from '@/store/nav-store';
 
 describe('W11 桌面窗口拖动带', () => {
   it('Windows/Linux 下不给 `.phead` 补右内边距', () => {
@@ -171,5 +172,56 @@ describe('W11-b 浏览器裁判：拖动带几何（真链 + 真挂载树）', (
     expect(win.get('.main-chrome', 'height'), 'win 与 mac 量到同一个值 —— data-os 没在分档').not.toBe(
       mac.get('.main-chrome', 'height'),
     );
+  }, 60_000);
+
+  it.each([
+    { dir: 'rtl', lang: 'fa', titlebar: 'ltr', edge: 'left' },
+    { dir: 'ltr', lang: 'zh-CN', titlebar: 'rtl', edge: 'right' },
+  ] as const)('macOS: the card and drag region follow the $edge title bar with $lang content', async ({
+    dir, lang, titlebar, edge,
+  }) => {
+    // Static rendering reads the store's initial state.
+    const initial = useNavStore.getInitialState();
+    const { scope, settingsScreen, sidebarCollapsed } = initial;
+    for (const collapsed of [false, true]) {
+      let html: ReturnType<typeof inDesktopShell>;
+      try {
+        Object.assign(initial, { scope: 'settings', settingsScreen: 'display', sidebarCollapsed: collapsed });
+        html = inDesktopShell();
+      } finally {
+        Object.assign(initial, { scope, settingsScreen, sidebarCollapsed });
+      }
+
+      const m = await measure(
+        {
+          ctx: 'desktop',
+          html,
+          rootAttrs: {
+            'data-os': 'mac', dir, lang,
+            ...(titlebar === 'rtl' ? { 'data-titlebar-direction': titlebar } : {}),
+          },
+          viewport: { width: 980, height: 760 },
+        },
+        [
+          { select: '.shell', props: [] },
+          { select: '.shell', props: [edge, 'top', 'width'], pseudo: '::before' },
+          { select: '.side', props: [] },
+          { select: '.side-chrome', props: [] },
+          { select: '.main-scroll', props: ['direction'] },
+        ],
+      );
+      const shell = m.rect('.shell');
+      const side = m.rect('.side');
+      const drag = m.rect('.side-chrome');
+      const width = collapsed ? 80 : 148;
+      expect(m.get('.shell', edge, '::before')).toBe('8px');
+      expect(m.get('.shell', 'top', '::before')).toBe('4px');
+      expect(m.get('.shell', 'width', '::before')).toBe(`${width}px`);
+      expect(side.width).toBe(width);
+      expect(edge === 'left' ? side.x - shell.x : shell.x + shell.width - side.x - side.width).toBe(0);
+      expect(edge === 'left' ? drag.x - side.x : side.x + side.width - drag.x - drag.width).toBe(10);
+      expect(drag.height).toBe(36);
+      expect(m.get('.main-scroll', 'direction')).toBe(dir);
+    }
   }, 60_000);
 });

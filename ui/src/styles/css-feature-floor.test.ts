@@ -275,7 +275,7 @@ const LOGICAL_BASELINE_PROPERTIES = [
   'inline-size', 'block-size', 'min-inline-size', 'max-inline-size', 'min-block-size', 'max-block-size',
   'margin-block-start', 'margin-block-end', 'padding-block-start', 'padding-block-end',
   'border-block-start', 'border-block-end', 'border-block-color', 'border-block-end-color',
-  'border-inline-end-color',
+  'border-inline-end-color', 'border-inline-width',
 ] as const;
 
 const BASELINE: Record<Cat, Set<string>> = {

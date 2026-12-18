@@ -536,27 +536,36 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   --desktop-side-width: 148px;
   --desktop-side-gutter: 10px;
   --desktop-chrome-inner: calc(var(--desktop-chrome-inset) + 1px);
+  --desktop-side-padding-outer: calc(var(--desktop-side-gutter) + var(--desktop-chrome-inner));
+  --desktop-side-padding-inner: calc(var(--desktop-side-gutter) - var(--desktop-chrome-inset) + 1px);
+  --desktop-side-drag-outer: calc(-1 * var(--desktop-chrome-inner));
+  --desktop-side-drag-inner: calc(var(--desktop-chrome-inset) - 1px);
   background: hsl(var(--bg));
 }
 .win > .shell:has(> .side.collapsed) { --desktop-side-width: 56px; }
-/* The Mac frame follows AppKit. Inside it, keep the selected language's
-   reading direction even when the title bar is on the opposite side. */
-:root[data-os='mac'] .win > .shell { direction: var(--window-titlebar-direction, ltr); }
-:root[data-os='mac'][dir='rtl'] .win > .shell { --desktop-reading-direction: rtl; }
-:root[data-os='mac'] .win > .shell > :is(.side, .main) > :not(.side-chrome, .main-chrome, [dir]) {
-  direction: var(--desktop-reading-direction, ltr);
+/* Reverse the Mac frame when AppKit and the document read in opposite directions.
+   The contents of both columns keep the document's reading direction. */
+:root[data-os='mac']:is(
+  [dir='rtl']:not([data-titlebar-direction='rtl']),
+  [data-titlebar-direction='rtl']:not([dir='rtl'])
+) .win > .shell {
+  flex-direction: row-reverse;
+  --desktop-side-padding: var(--desktop-side-padding-inner) var(--desktop-side-padding-outer);
+  --desktop-side-drag-margin: var(--desktop-side-drag-inner) var(--desktop-side-drag-outer);
+  --desktop-main-border-width: 0px 1px;
+  --desktop-main-padding: 0px var(--desktop-content-inset, 0px);
+  --desktop-main-drag-margin: 0px calc(-1 * var(--desktop-content-inset, 0px));
 }
 :root[data-os='mac'] .win > .shell:has(> .side.collapsed) { --desktop-side-width: 80px; }
 .win > .shell > .side {
   position: relative;
   width: var(--desktop-side-width);
-  padding-inline: calc(var(--desktop-side-gutter) + var(--desktop-chrome-inner))
-    calc(var(--desktop-side-gutter) - var(--desktop-chrome-inset) + 1px);
+  padding-inline: var(--desktop-side-padding, var(--desktop-side-padding-outer) var(--desktop-side-padding-inner));
   padding-bottom: calc(var(--sp-3) + var(--desktop-chrome-inner));
   background: transparent;
 }
 .win > .shell > .side > .side-chrome {
-  margin-inline: calc(-1 * var(--desktop-chrome-inner)) calc(var(--desktop-chrome-inset) - 1px);
+  margin-inline: var(--desktop-side-drag-margin, var(--desktop-side-drag-outer) var(--desktop-side-drag-inner));
 }
 .win > .shell > .side > .side-chrome + .brand { margin-top: var(--desktop-chrome-inner); }
 :root[dir="rtl"] .win .shell > .side .nav-item.on::before {
@@ -567,8 +576,7 @@ h1[tabindex='-1']:focus-visible { outline: none; }
 .win > .shell:has(> .side:not([hidden]))::before {
   content: "";
   position: absolute;
-  /* With a fixed width the shell's direction resolves the horizontal insets.
-     A logical start here is compiled to :lang(), which can disagree with AppKit. */
+  /* With a fixed width these insets follow the document direction on Win/Linux. */
   inset: var(--desktop-chrome-inset);
   width: var(--desktop-side-width);
   transition: var(--desktop-side-width-motion);
@@ -578,28 +586,36 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   box-shadow: var(--navigation-capsule-shadow);
   pointer-events: none;
 }
-/* Leave room between the native macOS window buttons and the card's top edge. */
+/* Pin the card to the physical AppKit edge and leave room above the buttons. */
 :root[data-os="mac"] .win > .shell:has(> .side:not([hidden]))::before {
   top: var(--sp-1);
+  right: auto;
+}
+:root[data-os="mac"][data-titlebar-direction="rtl"] .win > .shell:has(> .side:not([hidden]))::before {
+  right: var(--desktop-chrome-inset);
+  left: auto;
+}
+.win > .shell:has(> .side:not([hidden])) {
+  --desktop-content-inset: calc(var(--desktop-chrome-inset) - 1px);
 }
 .win > .shell > .main {
-  border-inline-start: 1px solid transparent;
+  border-inline: solid transparent;
+  border-inline-width: var(--desktop-main-border-width, 1px 0px);
+  padding-inline: var(--desktop-main-padding, var(--desktop-content-inset, 0px) 0px);
   /* Paint from the content edge so the sidebar's shadow cannot cross the
    * workspace seam. The existing gutter and drag targets stay in place. */
   background: hsl(var(--bg)) content-box;
   border-radius: 0;
   box-shadow: none;
 }
-.win > .shell:has(> .side:not([hidden])) > .main {
-  --desktop-content-inset: calc(var(--desktop-chrome-inset) - 1px);
-  padding-inline-start: var(--desktop-content-inset);
-}
 /* Win/Linux window controls are painted directly on the frame in p107.
  * Preserve the existing drag zone, button hit targets and Tauri actions. */
 :root:is([data-os="win"],[data-os="lin"]) .win > .winctl {
   right:8px; background:transparent; backdrop-filter:none; box-shadow:none;
 }
-.win > .shell > .main > .main-chrome { margin-inline-start: calc(-1 * var(--desktop-content-inset, 0px)); }
+.win > .shell > .main > .main-chrome {
+  margin-inline: var(--desktop-main-drag-margin, calc(-1 * var(--desktop-content-inset, 0px)) 0px);
+}
 .win > .shell .main-scroll > .screen { padding-top: 15px; }
 :root[data-os='mac'] .win > .shell .main-scroll > .screen { padding-top: var(--sp-1); }
 .win > .shell[data-scope='settings'] .main-scroll .card {

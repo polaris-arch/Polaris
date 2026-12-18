@@ -1219,7 +1219,7 @@ export const effectiveMedia = (media?: Readonly<Record<string, string>>): Record
  */
 export const SAMPLED_FACE = Object.freeze({
   /** `Emulation.setDeviceMetricsOverride` 的取值，写成 `宽x高@dpr`。 */
-  viewport: Object.freeze(['1280x800@1', '320x740@1', '390x844@1', '760x844@1', '780x440@1', '980x740@1', '1100x844@1']),
+  viewport: Object.freeze(['1280x800@1', '320x740@1', '390x844@1', '760x844@1', '780x440@1', '980x740@1', '980x760@1', '1100x844@1']),
   /** `Emulation.setEmulatedMedia` 的特性 → 取值集。**未列出的特性一律不覆写、也不许被问到颜色**。 */
   media: Object.freeze({
     'prefers-color-scheme': Object.freeze(['light', 'dark']),
@@ -1228,13 +1228,14 @@ export const SAMPLED_FACE = Object.freeze({
   }) as Readonly<Record<string, readonly string[]>>,
   /** `<html>` 上的属性 → 取值集（`lang` / `dir` 来自宿主 `.html`，其余来自调用点）。 */
   rootAttrs: Object.freeze({
-    lang: Object.freeze(['en-US']),
+    lang: Object.freeze(['en-US', 'fa', 'zh-CN']),
     dir: Object.freeze(['ltr', 'rtl']),
     style: Object.freeze(['font-size:16px', 'font-size:24px']),
     'data-mobile-os': Object.freeze(['ios']),
     'data-ios-horizontal-size-class': Object.freeze(['regular']),
     'data-theme': Object.freeze(['dark', 'light']),
     'data-os': Object.freeze(['win', 'lin', 'mac']),
+    'data-titlebar-direction': Object.freeze(['rtl']),
   }) as Readonly<Record<string, readonly string[]>>,
   /** `<body>` 上的属性 → 取值集。今天一个都没有（两份宿主 `.html` 的 `<body>` 都是光的）。 */
   bodyAttrs: Object.freeze({}) as Readonly<Record<string, readonly string[]>>,
