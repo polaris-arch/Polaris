@@ -539,6 +539,13 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   background: hsl(var(--bg));
 }
 .win > .shell:has(> .side.collapsed) { --desktop-side-width: 56px; }
+/* The Mac frame follows AppKit. Inside it, keep the selected language's
+   reading direction even when the title bar is on the opposite side. */
+:root[data-os='mac'] .win > .shell { direction: var(--window-titlebar-direction, ltr); }
+:root[data-os='mac'][dir='rtl'] .win > .shell { --desktop-reading-direction: rtl; }
+:root[data-os='mac'] .win > .shell > :is(.side, .main) > :not(.side-chrome, .main-chrome, [dir]) {
+  direction: var(--desktop-reading-direction, ltr);
+}
 :root[data-os='mac'] .win > .shell:has(> .side.collapsed) { --desktop-side-width: 80px; }
 .win > .shell > .side {
   position: relative;

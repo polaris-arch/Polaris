@@ -286,6 +286,7 @@ features = [
     "NSButton",
     "NSControl",
     "NSEvent",
+    "NSUserInterfaceLayout",
     "NSWindow",
     "NSView",
     "NSPasteboard",

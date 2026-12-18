@@ -689,8 +689,9 @@ impl InnerWebView {
 
       // ns window is required for the print operation
       #[cfg(target_os = "macos")]
+      let ns_window = ns_view.window().unwrap();
+      #[cfg(target_os = "macos")]
       {
-        let ns_window = ns_view.window().unwrap();
         // <https://developer.apple.com/documentation/appkit/nswindow/titlebarseparatorstyle>
         // Available: macOS 11+
         let can_set_titlebar_style =
@@ -727,6 +728,17 @@ impl InnerWebView {
         );
       }
       if !shares_controller {
+        // Keep the overlay aligned with the actual title bar before first paint.
+        #[cfg(target_os = "macos")]
+        if pl_attrs.traffic_light_inset.is_some()
+          && ns_window.windowTitlebarLayoutDirection()
+            == objc2_app_kit::NSUserInterfaceLayoutDirection::RightToLeft
+        {
+          w.init(
+            "document.documentElement.style.setProperty('--window-titlebar-direction', 'rtl')",
+            true,
+          );
+        }
         for init_script in attributes.initialization_scripts {
           w.init(&init_script.script, init_script.for_main_frame_only);
         }
@@ -754,8 +766,6 @@ impl InnerWebView {
           ns_view.addSubview(&webview);
         } else {
           // inject the webview into the window
-          let ns_window = ns_view.window().unwrap();
-
           let parent_view = WryWebViewParent::new(mtm);
 
           if let Some(position) = pl_attrs.traffic_light_inset {

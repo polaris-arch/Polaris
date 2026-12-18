@@ -558,8 +558,10 @@ fn create_main_window(
         builder = builder
             .decorations(true)
             .resizable(true)
-            // 以折叠卡片的中线（8 + 80 / 2 = 48 pt）为准，展开时保持原位。
-            // Tao 的纵向参数是标题栏比按钮多出的高度，Mac 实测按钮上沿距卡片 10 pt。
+            // 首帧就按系统标题栏排版，不等渲染器挂载后再切换到 Mac 布局。
+            .initialization_script("document.documentElement.dataset.os = 'mac';")
+            // 按系统标题栏起始侧对齐折叠卡片中线（8 + 80 / 2 = 48 pt），展开不移位。
+            // Wry 的纵向参数是标题栏比按钮多出的高度，按钮上沿实测距卡片 10 pt。
             .traffic_light_position(tauri::LogicalPosition::new(18.0, 23.0));
     }
     // C15/C16：start_hidden（--hidden / silentStart / 轻量前的隐藏建窗）→ 建成隐藏窗，覆盖 conf 的可见默认。

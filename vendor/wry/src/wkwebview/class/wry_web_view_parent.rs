@@ -6,7 +6,9 @@
 use objc2::DefinedClass;
 use objc2::{MainThreadOnly, define_class, msg_send, rc::Retained};
 #[cfg(target_os = "macos")]
-use objc2_app_kit::{NSApplication, NSEvent, NSView, NSWindow, NSWindowButton};
+use objc2_app_kit::{
+  NSApplication, NSEvent, NSUserInterfaceLayoutDirection, NSView, NSWindow, NSWindowButton,
+};
 use objc2_foundation::MainThreadMarker;
 #[cfg(target_os = "macos")]
 use objc2_foundation::NSRect;
@@ -85,7 +87,8 @@ pub unsafe fn inset_traffic_lights(window: &NSWindow, x: f64, y: f64) {
     };
     let zoom = window.standardWindowButton(NSWindowButton::ZoomButton);
 
-    let title_bar_container_view = close.superview().unwrap().superview().unwrap();
+    let button_bar = close.superview().unwrap();
+    let title_bar_container_view = button_bar.superview().unwrap();
 
     let close_rect = NSView::frame(&close);
     let title_bar_frame_height = close_rect.size.height + y;
@@ -94,7 +97,18 @@ pub unsafe fn inset_traffic_lights(window: &NSWindow, x: f64, y: f64) {
     title_bar_rect.origin.y = window.frame().size.height - title_bar_frame_height;
     title_bar_container_view.setFrame(title_bar_rect);
 
-    let space_between = NSView::frame(&miniaturize).origin.x - close_rect.origin.x;
+    let spacing = (NSView::frame(&miniaturize).origin.x - close_rect.origin.x).abs();
+    // AppKit reverses the button order in a right-to-left title bar. Measure
+    // the inset from that edge on every draw, including live window resizes.
+    let (x, space_between) =
+      if window.windowTitlebarLayoutDirection() == NSUserInterfaceLayoutDirection::RightToLeft {
+        (
+          button_bar.bounds().size.width - close_rect.size.width - x,
+          -spacing,
+        )
+      } else {
+        (x, spacing)
+      };
 
     let mut window_buttons = vec![close, miniaturize];
     if let Some(zoom) = zoom {
