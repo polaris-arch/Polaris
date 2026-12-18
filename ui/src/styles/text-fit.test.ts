@@ -179,6 +179,7 @@ import { fileURLToPath } from 'node:url';
 // `...F_TRANSPORT` 这类展开处漏字段而**静默少测**。同 `homeSegGroups()` 用 regex 的理由相反：
 // 那批常量住在 .tsx 组件文件里、拿不到；这张表拿得到。
 import { moduleSource } from '@/contracts/rust-source.test-support';
+import { normalizeSelectOptions, type FieldSpec } from '../components/dialogs/field-spec';
 import { ND_SPEC, type NodeProto } from '../components/dialogs/node-spec';
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -1121,7 +1122,7 @@ const optTail = (loc: Locale) =>
 const optTailPx = (loc: Locale) => textPx(` ${optTail(loc)}`, { fontSize: fldOptFont });
 
 /** S11 的一个测点：某个 i18n 键渲染在哪个槽里（同一个键跨协议复用时只留一份）。 */
-type FldSlot = 'LABEL' | 'SWT_LABEL' | 'TIP';
+type FldSlot = 'LABEL' | 'SWT_LABEL' | 'TIP' | 'SELECT_OPTION';
 interface FldPoint {
   key: string;
   slot: FldSlot;
@@ -1140,6 +1141,7 @@ interface FldPoint {
  *  - 其余 → 标签是 `.fld-l`（11.5px，带可选徽标），hint 同样进入统一 `#tip` 浮层。
  *    **hint 不再只有 `select` 有**：2026-08-07 `hint` 提到了 `FieldBase`，这里继续对所有非 switch
  *    字段无差别收集，否则新加的 text/textarea hint 会静默漏测。
+ *  - `select` 的译文选项也会出现在单行触发器中。
  * 同一个键在多个协议里出现时取「任一处 opt 即 opt」，即最坏情形。
  */
 function nodeFieldPoints(): FldPoint[] {
@@ -1153,31 +1155,29 @@ function nodeFieldPoints(): FldPoint[] {
     }
   };
   let n = 0;
+  const visit = (field: FieldSpec, section: FldPoint['section']) => {
+    n++;
+    if (field.t === 'switch') {
+      put(field.label, 'SWT_LABEL', section, false);
+      if (field.disabledHint) put(field.disabledHint, 'TIP', section, false);
+    } else {
+      put(field.label, 'LABEL', section, field.opt === true);
+    }
+    if (field.hint) put(field.hint, 'TIP', section, false);
+    if (field.t === 'select') {
+      normalizeSelectOptions(field.options, undefined, (key) => {
+        put(key, 'SELECT_OPTION', section, false);
+        return key;
+      });
+    }
+  };
   for (const proto of Object.keys(ND_SPEC) as NodeProto[]) {
-    for (const section of ['cred', 'adv'] as const)
-      for (const f of ND_SPEC[proto][section]) {
-        n++;
-        if (f.t === 'switch') {
-          put(f.label, 'SWT_LABEL', section, false);
-          if (f.hint) put(f.hint, 'TIP', section, false);
-          if (f.disabledHint) put(f.disabledHint, 'TIP', section, false);
-        } else {
-          put(f.label, 'LABEL', section, f.opt === true);
-          if (f.hint) put(f.hint, 'TIP', section, false);
-        }
-      }
-    for (const group of ND_SPEC[proto].groups ?? [])
-      for (const f of group.fields) {
-        n++;
-        if (f.t === 'switch') {
-          put(f.label, 'SWT_LABEL', 'cred', false);
-          if (f.hint) put(f.hint, 'TIP', 'cred', false);
-          if (f.disabledHint) put(f.disabledHint, 'TIP', 'cred', false);
-        } else {
-          put(f.label, 'LABEL', 'cred', f.opt === true);
-          if (f.hint) put(f.hint, 'TIP', 'cred', false);
-        }
-      }
+    for (const section of ['cred', 'adv'] as const) {
+      for (const field of ND_SPEC[proto][section]) visit(field, section);
+    }
+    for (const group of ND_SPEC[proto].groups ?? []) {
+      for (const field of group.fields) visit(field, group.id === 'advanced' ? 'adv' : 'cred');
+    }
   }
   if (n < 100) throw new Error(`ND_SPEC 只走到 ${n} 个字段实例 —— 表结构变了？`);
   return [...byId.values()];
@@ -1199,6 +1199,7 @@ const FLD_MAX_LINES: Record<FldSlot, number> = {
   LABEL: 2,
   SWT_LABEL: 2,
   TIP: 12,
+  SELECT_OPTION: 1,
 };
 
 // ── 溢出计算 ────────────────────────────────────────────────────────────────────────────
@@ -1816,6 +1817,16 @@ describe('⑧ 节点弹窗表单字段（统一 540px 录入宽度，五语种�
       breakAnywhere: false,
       maxLines: FLD_MAX_LINES.TIP,
     }),
+    SELECT_OPTION: (section) => ({
+      where: `S11 ${section} 下拉选中项`,
+      avail: FLD_AVAIL - padX(decl('./prototype.css', '.csel-trigger', 'padding'))
+        - px(decl('./prototype.css', '.csel-trigger', 'border-left-width'))
+        - px(decl('./prototype.css', '.csel-trigger', 'border-right-width')),
+      type: { fontSize: px(decl('./prototype.css', '.csel-trigger', 'font-size')) },
+      wrap: false,
+      breakAnywhere: false,
+      maxLines: FLD_MAX_LINES.SELECT_OPTION,
+    }),
   };
 
   it('几何链必须从 CSS / tauri.conf.json 现场解出（这些数变了，下面的行数预算全部要重推）', () => {
@@ -1833,7 +1844,8 @@ describe('⑧ 节点弹窗表单字段（统一 540px 录入宽度，五语种�
   it('每个 node.field.* 键都被 ND_SPEC 消费、也都被本门量过（双向对差，防死键与漏测）', () => {
     const points = nodeFieldPoints();
     expect(points.length, 'ND_SPEC 摊出来的测点异常偏低 —— 表结构变了？').toBeGreaterThanOrEqual(90);
-    const used = [...new Set(points.map((p) => p.key))].sort();
+    // 共享的 node.onDemand 等继续参与宽度检查。这里核对的是 node.field.* 命名空间。
+    const used = [...new Set(points.map((p) => p.key).filter((key) => key.startsWith('node.field.')))].sort();
     const declared = Object.keys(DICT['en-US'])
       .filter((k) => k.startsWith('node.field.'))
       .sort();
