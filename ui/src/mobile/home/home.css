@@ -1391,6 +1391,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The empty traffic chart keeps the plotted chart's footprint (see `redesign.css`),
+ * so the first sample after returning to Home does not push the cards below. */
+.h-card[data-home-card='traffic-chart'] .h-plotwrap.empty {
+  min-height: clamp(5.5rem, 24vw, 6.5rem);
+}
+
 
 /* Keep both card actions in their own row when UIKit reports an occlusion. */
 :root[data-mobile-os='ios'] .h-nodetop[data-ios-reserved-adjusted='row'] {

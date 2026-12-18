@@ -1231,8 +1231,8 @@ function TrafficChart({
           <span className="h-ymin">0</span>
         </>}
       </div>
-      {/* X 轴五个刻度，60 秒窗口。 */}
-      {down !== '' && <div className="h-xaxis">
+      {/* X 轴五个刻度，60 秒窗口。无样本时只留一行空白占位，首个样本到来时下方卡片不跳动。 */}
+      {down === '' ? <div className="h-xaxis" aria-hidden="true"><span>{'\u00a0'}</span></div> : <div className="h-xaxis">
         {['-60s', '-45s', '-30s', '-15s', current === undefined ? '—' : trafficObservationLabel(samples, at => new Date(at).toLocaleTimeString())].map((label) => (
           <span key={label}>{label}</span>
         ))}

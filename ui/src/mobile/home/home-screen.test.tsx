@@ -672,7 +672,8 @@ describe('⑤ 流量采样：按秒差分、计数器归零重启缓冲', () => 
       expect(html).toContain('mobileHome.noSamples');
       expect(html).not.toContain('class="h-ymax"');
       expect(html).not.toContain('class="h-ymin"');
-      expect(html).not.toContain('class="h-xaxis"');
+      // The axis row only reserves its height; it carries no ticks without samples.
+      expect(html).not.toContain('-60s');
     }
     const sampled = render({ samples: [{ at: 1000, up: 0, down: 0 }, { at: 2000, up: 1, down: 10 }] });
     expect(sampled).not.toContain('mobileHome.noSamples');

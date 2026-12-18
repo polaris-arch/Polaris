@@ -839,9 +839,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile picker and mea
       await curve.waitFor({ state: 'detached' });
       await page.evaluate(() => (window as any).__networkTest.reopen());
       await page.waitForFunction(() => (window as any).__networkTest.subscribes.stats === 2);
+      // The reopened chart waits for a fresh frame without collapsing the card.
+      const chartCard = page.locator("[data-home-card='traffic-chart']");
+      const waitingHeight = (await chartCard.boundingBox())!.height;
+      expect(await curve.count()).toBe(0);
       await emit(25_000, [[9, 25000, 9800]]);
       await rate('400 B/s');
       expect(await curve.getAttribute('d')).toBe(separated);
+      expect((await chartCard.boundingBox())!.height).toBe(waitingHeight);
 
       await page.evaluate(() => (window as any).__networkTest.setStatus({
         running: false, mainGeneration: 7, iosSystemVpn: 'starting',
