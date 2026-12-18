@@ -1154,6 +1154,41 @@ fn install_user_cancel_maps_to_cancelled() {
 }
 
 #[test]
+fn mac_install_publishes_first_client_token_only_after_success() {
+    let source_stage = tempfile::tempdir().unwrap();
+    let src = source_stage.path().join("helper");
+    let (manager, token_dir) = install_manager(Platform::Mac, &src);
+    let script_dir = tempfile::tempdir().unwrap();
+    let params = install_params(script_dir.path().to_path_buf(), src);
+    let token_path = token_dir.path().join("helper-client.token");
+    let (cancel, _, _) = capturing(("User canceled (-128)".into(), 1));
+    let (fail, _, _) = capturing(("registration failed".into(), 1));
+    let (success, _, _) = capturing((String::new(), 0));
+
+    assert_eq!(
+        manager.install(&params, &cancel).unwrap(),
+        EscalationOutcome::Cancelled
+    );
+    assert!(!token_path.exists());
+    assert!(matches!(
+        manager.install(&params, &fail).unwrap(),
+        EscalationOutcome::Failed { .. }
+    ));
+    assert!(!token_path.exists());
+    assert_eq!(
+        manager.install(&params, &success).unwrap(),
+        EscalationOutcome::Success
+    );
+    let token = token::read_token(&token_path);
+    assert_eq!(token.len(), 32);
+    assert_eq!(
+        manager.install(&params, &cancel).unwrap(),
+        EscalationOutcome::Cancelled
+    );
+    assert_eq!(token::read_token(&token_path), token);
+}
+
+#[test]
 fn uninstall_clears_token_on_success() {
     let dir = tempfile::tempdir().unwrap();
     let token_path = dir.path().join("token");

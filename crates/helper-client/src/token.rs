@@ -56,6 +56,23 @@ pub fn write_token(path: &Path) -> io::Result<String> {
     Ok(token)
 }
 
+/// Publish a newly registered token without replacing an existing file or symlink.
+pub(crate) fn write_new_token_content(path: &Path, token: &str) -> io::Result<()> {
+    use std::io::Write;
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(token.as_bytes())
+}
+
 /// 把已知 token 内容写入指定路径（0600）。
 ///
 /// 供 install 流程复用（root 安装脚本写 `helper.token`，app 侧写同值到 client token 文件）。
@@ -101,7 +118,7 @@ pub fn remove_token(path: &Path) {
 ///
 /// 对齐 上游 `randomBytes(16).toString('hex')`（`HelperManager.ts:479`）。
 /// 用 OS CSPRNG；失败时拒绝生成弱 token。
-fn generate_token() -> io::Result<String> {
+pub(crate) fn generate_token() -> io::Result<String> {
     let mut bytes = [0u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes)
         .map_err(|error| io::Error::other(format!("OS random source unavailable: {error}")))?;

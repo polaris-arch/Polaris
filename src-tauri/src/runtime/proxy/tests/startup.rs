@@ -1055,7 +1055,7 @@ async fn helper_gate_repairs_an_unauthorized_desktop_client_only_when_interactiv
                 authenticated.clone(),
                 Err(TrustedReleaseRegistrationError::Unavailable),
             );
-            let rt = test_runtime_in_on(dir, helper);
+            let rt = test_runtime_in_on(dir.clone(), helper);
             let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             rt.set_error_emitter(Box::new(RecordingErrorEmitter {
                 helper_gate_calls: Arc::clone(&calls),

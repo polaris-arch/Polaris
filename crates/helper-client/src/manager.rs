@@ -588,7 +588,7 @@ pub struct InstallParams {
 impl HelperManager {
     /// 安装/修复 helper（全流程，移植自三平台 `install()`）。
     ///
-    /// 步骤：① 校验源二进制存在 → ② 准备 app 侧 token（复用或生成，[`prepare_token`](Self::prepare_token)）
+    /// 步骤：① 校验源二进制存在 → ② 复用或生成 token（首次授权成功后写入客户端文件）
     /// → ③ 生成 root 安装脚本（内嵌 拷二进制 + 写 root token + 播种核 + 写 plist/unit/SCM 描述 + bootstrap）
     /// → ④ 脚本安全落盘（随机名 + 0700 + O_EXCL）经 [`Executor`] 提权跑（osascript/pkexec/UAC）→ ⑤ 清理脚本。
     ///
@@ -618,13 +618,22 @@ impl HelperManager {
         if !self.sysops.exists(&params.src_binary) {
             return Err(ManagerError::HelperBinaryMissing(params.src_binary.clone()));
         }
-        // ② token：复用或生成并写 app 侧（linux 无 token 语义，写了也无害；脚本不会用）。
+        // The elevated installer registers the supplied token. Publish a new client
+        // token only once registration succeeds, so cancellation remains retryable.
+        let publish_new_token = mode != InstallMode::CoreOnly
+            && self.platform.has_token_line()
+            && self
+                .token_path
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
         let token = if mode == InstallMode::CoreOnly {
             String::new()
+        } else if publish_new_token {
+            token::generate_token().map_err(ManagerError::TokenWrite)?
         } else {
             self.prepare_token().map_err(ManagerError::TokenWrite)?
         };
-        if self.platform == Platform::Win {
+        let outcome = if self.platform == Platform::Win {
             #[cfg(windows)]
             {
                 use polaris_windows_cleaner::{install::Request, InstallOutcome};
@@ -666,7 +675,7 @@ impl HelperManager {
                     cleaner_sha256: params.cleaner_sha256.clone().ok_or(
                         ManagerError::InvalidInstallation("compiled cleaner pin required"),
                     )?,
-                    token,
+                    token: token.clone(),
                     stage_identity: [0; 3],
                     source_identities: vec![],
                 };
@@ -674,27 +683,31 @@ impl HelperManager {
                     polaris_windows_cleaner::launch_install(request).map_err(|error| {
                         ManagerError::Escalation(crate::ClientError::Connect(error.to_string()))
                     })?;
-                return Ok(match outcome {
+                match outcome {
                     InstallOutcome::Cancelled => EscalationOutcome::Cancelled,
                     InstallOutcome::Completed(0) => EscalationOutcome::Success,
                     InstallOutcome::Completed(code) => EscalationOutcome::Failed {
                         stderr: "native Windows installation did not complete".into(),
                         code,
                     },
-                });
+                }
             }
             #[cfg(not(windows))]
             return Err(ManagerError::UnsupportedPlatform(Platform::Win));
+        } else {
+            let script = self.build_install_script(params, &token, mode)?;
+            self.run_privileged_script(
+                &params.script_dir,
+                self.install_script_name(),
+                &script,
+                executor,
+            )?
+        };
+        if publish_new_token && outcome == EscalationOutcome::Success {
+            token::write_new_token_content(&self.token_path, &token)
+                .map_err(ManagerError::TokenWrite)?;
         }
-        // ③ 生成 root 安装脚本。
-        let script = self.build_install_script(params, &token, mode)?;
-        // ④⑤ 落盘 + 提权 + 清理。
-        self.run_privileged_script(
-            &params.script_dir,
-            self.install_script_name(),
-            &script,
-            executor,
-        )
+        Ok(outcome)
     }
 
     /// 卸载 helper（全流程，移植自三平台 `uninstall()` 的提权路径）。
@@ -1172,7 +1185,7 @@ fn write_secure_script(dir: &Path, name: &str, content: &str) -> io::Result<Path
         //
         // 🔮 前瞻：若将来改 `perMachine`，app 与随包 helper 会落 `%PROGRAMFILES%\Polaris`、路径里
         // 不再有用户名 ⇒ **`$helperSrc` 这一条前提失效，但本注释的结论不变**：BOM 仍然必须带，因为
-        // `--confdir` 指的是 app config 目录（`%APPDATA%\com.polaris.app\…`，永远在用户 profile 下、
+        // `--confdir` 指的是 app config 目录（`%APPDATA%\com.polarisarch.polaris\…`，永远在用户 profile 下、
         // 永远可能含中文），那条才是主因，与装机形态无关。
         // 先写下来，是因为「前提没了但结论仍成立」最容易在下一次重构时被误读成「这段可以删了」。
         //
