@@ -76,7 +76,7 @@ describe('i18n 文案只有 locale 一个真值源', () => {
       '简体中文', '繁體中文',
     ]);
     const technicalNames = new Set([
-      'Cloudflare WARP', 'Tailscale', 'OpenConnect', 'OpenVPN', 'WireGuard', 'MASQUE',
+      'Cloudflare WARP', 'Tailscale', 'OpenConnect', 'OpenVPN', 'WireGuard', 'MASQUE', 'IKEv2',
       'AI', 'DNS', 'FakeIP', 'TUN', 'MTU', 'CIDR', 'MAC', 'DoH URL',
       // 品牌名与仓内文件名：跨语种同形，翻译它们只会制造第二种写法。
       // （'Polaris' 早已在上面的 technicalText 里；移动端设置屏把它用在了 label 位。）
