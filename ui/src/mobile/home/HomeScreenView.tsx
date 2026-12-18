@@ -31,6 +31,7 @@ import { HOME_LANE_CARDS, homeLane } from './home-lanes';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
 import { FALLBACK_FLAG } from '@/domain/flag-assets';
+import { currentMeasurementRecord } from '@/domain/measurement-display';
 import { useLatencyStore } from '@/store/use-latency-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
 
@@ -621,8 +622,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   // An iOS relaunch puts the last session's values back as run 0; the current node waits for this run's own result.
   const latencyRestored = useLatencyStore(state => {
     const rows = props.node.kind === 'node' && props.node.serverId ? state.snapshot?.rows[props.node.serverId] : undefined;
-    const records = rows && !rows.nativeHttp ? [rows.candidate, rows.system, rows.selected].filter(record => record !== undefined) : [];
-    return records.length > 0 && records.every(record => record.identity.run === '0');
+    return currentMeasurementRecord(rows)?.identity.run === '0';
   });
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale || latencyRestored ||
     props.latencyCheck?.busyKind === 'current'

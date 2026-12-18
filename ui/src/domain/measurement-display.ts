@@ -4,6 +4,18 @@ import type { ServerConfig } from '@/contracts/types';
 const UNMEASURED: MeasurementProjection = Object.freeze({ state: 'unmeasured' });
 export { UNMEASURED as UNMEASURED_PROJECTION };
 
+/** The record a current-node projection shows: the latest App run, unless native measured more recently. */
+export function currentMeasurementRecord(rows: MeasurementRows | undefined): MeasurementRecord | undefined {
+  // App runs have their own ordering. Select their latest record first, then
+  // compare original sample timestamps across engines (never mixed sort keys).
+  const appRecord = [rows?.candidate, rows?.system, rows?.selected]
+    .filter((value): value is MeasurementRecord => value !== undefined)
+    .sort((a, b) => BigInt(a.identity.run) < BigInt(b.identity.run) ? 1
+      : BigInt(a.identity.run) > BigInt(b.identity.run) ? -1 : b.identity.seq - a.identity.seq)[0];
+  return rows?.nativeHttp && (!appRecord || rows.nativeHttp.identity.measuredAt >= appRecord.identity.measuredAt)
+    ? rows.nativeHttp : appRecord;
+}
+
 /** Display currentness comes from the backend ledger, not an event's received time. */
 export function projectMeasurement(
   snapshot: MeasurementSnapshot, server: ServerConfig, now: number,
@@ -12,15 +24,8 @@ export function projectMeasurement(
   const rows: MeasurementRows | undefined = Object.prototype.hasOwnProperty.call(snapshot.rows, server.id) ? snapshot.rows[server.id] : undefined;
   // Native owns candidate quality; a pending first sample cannot reuse App history.
   if (purpose === 'candidate' && rows?.nativeHttp === null) return UNMEASURED;
-  // App runs have their own ordering. Select their latest record first, then
-  // compare original sample timestamps across engines (never mixed sort keys).
-  const appRecord = [rows?.candidate, rows?.system, rows?.selected]
-    .filter((value): value is MeasurementRecord => value !== undefined)
-    .sort((a, b) => BigInt(a.identity.run) < BigInt(b.identity.run) ? 1
-      : BigInt(a.identity.run) > BigInt(b.identity.run) ? -1 : b.identity.seq - a.identity.seq)[0];
   const record: MeasurementRecord | undefined = purpose === 'candidate' ? rows?.nativeHttp ?? rows?.candidate
-    : rows?.nativeHttp && (!appRecord || rows.nativeHttp.identity.measuredAt >= appRecord.identity.measuredAt)
-      ? rows.nativeHttp : appRecord;
+    : currentMeasurementRecord(rows);
   // A prefilter omission is not a failed measurement and must not reuse an old green value.
   if (purpose === 'candidate' && !rows?.nativeHttp && rows?.notIncluded) return { state: 'unmeasured', notIncluded: rows.notIncluded };
   const paused = purpose === 'candidate' && !rows?.nativeHttp && !!server.subscriptionId
