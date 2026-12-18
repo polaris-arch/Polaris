@@ -6,8 +6,9 @@ use crate::builder::endpoint_routes::{
     mesh_node_carries_full_tunnel, mesh_uses_system_interface, wireguard_peer_allowed_ips,
     TS_SYSTEM_INTERFACE_NAME, WG_SYSTEM_INTERFACE_NAME,
 };
-use crate::singbox::{DomainResolver, Endpoint, WireGuardPeer};
+use crate::singbox::{DomainResolver, Endpoint, OneOrMany, WireGuardPeer};
 use crate::user_config::ip::is_ip_literal;
+use crate::user_config::protocol_settings::{Ikev2CertificateSettings, Ikev2ClientSettings};
 use crate::user_config::server_config::{Protocol, ServerConfig};
 
 /// Taildrop 收件目录相对 `state_dir` 的子目录名。取与内核默认值相同的字面量（`"Taildrop"`），
@@ -52,10 +53,218 @@ pub fn build_vpn_client_endpoint(
     })
 }
 
+const INVALID_REASON_IKEV2_SETTINGS_MISSING: &str = "ikev2-settings-missing";
+const INVALID_REASON_IKEV2_SERVER_INVALID: &str = "ikev2-server-invalid";
+const INVALID_REASON_IKEV2_TRANSPORT_INVALID: &str = "ikev2-transport-invalid";
+const INVALID_REASON_IKEV2_AUTHENTICATION_METHOD_INVALID: &str =
+    "ikev2-authentication-method-invalid";
+const INVALID_REASON_IKEV2_CREDENTIALS_INCOMPLETE: &str = "ikev2-credentials-incomplete";
+const INVALID_REASON_IKEV2_CLIENT_CERTIFICATE_INCOMPLETE: &str =
+    "ikev2-client-certificate-incomplete";
+const INVALID_REASON_IKEV2_EAP_TLS_INCOMPLETE: &str = "ikev2-eap-tls-incomplete";
+const INVALID_REASON_IKEV2_CERTIFICATE_SOURCE_CONFLICT: &str = "ikev2-certificate-source-conflict";
+const INVALID_REASON_IKEV2_CERTIFICATE_EMPTY: &str = "ikev2-certificate-empty";
+const INVALID_REASON_IKEV2_SETTINGS_INVALID: &str = "ikev2-settings-invalid";
+
+/// Check the client settings before saving/importing or emitting the endpoint.
+/// Core validates the actual certificate, key and advanced option contents.
+pub fn validate_ikev2_client(server: &ServerConfig) -> Result<(), &'static str> {
+    checked_ikev2_client(server).map(|_| ())
+}
+
+fn checked_ikev2_client(server: &ServerConfig) -> Result<&Ikev2ClientSettings, &'static str> {
+    let settings = server
+        .ikev2_client_settings
+        .as_deref()
+        .ok_or(INVALID_REASON_IKEV2_SETTINGS_MISSING)?;
+    if server.address.trim().is_empty() || server.port == 0 {
+        return Err(INVALID_REASON_IKEV2_SERVER_INVALID);
+    }
+    let transport = settings.transport.as_deref().unwrap_or_default();
+    if !matches!(transport, "" | "udp" | "udp_encapsulation" | "tcp")
+        || (settings.nat_traversal_port.unwrap_or_default() != 0
+            && !matches!(transport, "" | "udp"))
+        || (settings.tcp_fallback == Some(true) && transport == "tcp")
+        || (settings.tcp_fallback != Some(true)
+            && settings.tcp_fallback_port.unwrap_or_default() != 0)
+    {
+        return Err(INVALID_REASON_IKEV2_TRANSPORT_INVALID);
+    }
+
+    let (client_certificate, client_key) = ikev2_certificate_pair(&settings.certificates)?;
+    let psk = settings
+        .pre_shared_key
+        .as_ref()
+        .is_some_and(|psk| !psk.is_empty());
+    let username = settings.username.as_deref().unwrap_or_default();
+    let password = settings.password.as_deref().unwrap_or_default();
+    let use_password = !username.is_empty() || !password.is_empty();
+    let use_certificate = client_certificate || client_key;
+    let use_eap_tls = settings.eap_tls.is_some();
+    if [psk, use_password, use_certificate, use_eap_tls]
+        .into_iter()
+        .filter(|enabled| *enabled)
+        .count()
+        != 1
+    {
+        return Err(INVALID_REASON_IKEV2_AUTHENTICATION_METHOD_INVALID);
+    }
+    if use_password && (username.is_empty() || username.len() > 256 || password.is_empty()) {
+        return Err(INVALID_REASON_IKEV2_CREDENTIALS_INCOMPLETE);
+    }
+    if use_certificate && !(client_certificate && client_key) {
+        return Err(INVALID_REASON_IKEV2_CLIENT_CERTIFICATE_INCOMPLETE);
+    }
+    if let Some(eap_tls) = &settings.eap_tls {
+        let (certificate, key) = ikev2_certificate_pair(&eap_tls.certificates)?;
+        if !(certificate && key) {
+            return Err(INVALID_REASON_IKEV2_EAP_TLS_INCOMPLETE);
+        }
+    }
+    Ok(settings)
+}
+
+fn ikev2_certificate_pair(
+    settings: &Ikev2CertificateSettings,
+) -> Result<(bool, bool), &'static str> {
+    let present = |inline: Option<&OneOrMany<String>>, path: Option<&str>| {
+        let path = path.is_some_and(|path| !path.is_empty());
+        let (has_inline, has_material) = match inline {
+            Some(OneOrMany::One(value)) => (true, !value.trim().is_empty()),
+            Some(OneOrMany::Many(lines)) => (
+                !lines.is_empty(),
+                lines.iter().any(|line| !line.trim().is_empty()),
+            ),
+            None => (false, false),
+        };
+        if has_inline && path {
+            return Err(INVALID_REASON_IKEV2_CERTIFICATE_SOURCE_CONFLICT);
+        }
+        if has_inline && !has_material {
+            return Err(INVALID_REASON_IKEV2_CERTIFICATE_EMPTY);
+        }
+        Ok(has_material || path)
+    };
+    present(
+        settings.certificate.as_ref(),
+        settings.certificate_path.as_deref(),
+    )?;
+    Ok((
+        present(
+            settings.client_certificate.as_ref(),
+            settings.client_certificate_path.as_deref(),
+        )?,
+        present(
+            settings.client_key.as_ref(),
+            settings.client_key_path.as_deref(),
+        )?,
+    ))
+}
+
+/// Main core and temporary speed-test core use the same userspace projection.
+pub fn build_ikev2_endpoint(
+    server: &ServerConfig,
+    tag: &str,
+    domain_resolver: Option<&DomainResolver>,
+    detour_tag: Option<&str>,
+) -> Result<Endpoint, &'static str> {
+    let settings = checked_ikev2_client(server)?;
+    let serde_json::Value::Object(mut extra) =
+        serde_json::to_value(settings).map_err(|_| INVALID_REASON_IKEV2_SETTINGS_INVALID)?
+    else {
+        return Err(INVALID_REASON_IKEV2_SETTINGS_INVALID);
+    };
+    for key in [
+        "type",
+        "tag",
+        "system",
+        "name",
+        "server",
+        "server_port",
+        "detour",
+        "bind_interface",
+        "domain_resolver",
+        "on_demand",
+    ] {
+        extra.remove(key);
+    }
+    extra.insert("server".into(), server.address.clone().into());
+    extra.insert("server_port".into(), server.port.into());
+    Ok(Endpoint {
+        type_field: crate::builder::outbound::protocol_str(Protocol::Ikev2Client),
+        tag: tag.to_owned(),
+        domain_resolver: domain_resolver.cloned(),
+        detour: detour_tag.map(str::to_owned),
+        on_demand: server.on_demand,
+        extra,
+        ..Default::default()
+    })
+}
+
 /// MASQUE 节点 `path` 非法（非空且不以 `/` 开头）的 reason token。
 pub const INVALID_REASON_MASQUE_PATH: &str = "masque-path-invalid";
 /// MASQUE 节点 `version` 不在内核接受的 0–3 之内的 reason token。
 pub const INVALID_REASON_MASQUE_VERSION: &str = "masque-version-invalid";
+
+const INVALID_REASON_MASQUE_ADDRESS_INVALID: &str = "masque-address-invalid";
+const INVALID_REASON_MASQUE_PROTOCOL_INVALID: &str = "masque-protocol-invalid";
+const INVALID_REASON_MASQUE_HTTP2_CONNECT_MODE_INVALID: &str = "masque-http2-connect-mode-invalid";
+const INVALID_REASON_MASQUE_BOOLEAN_OPTION_INVALID: &str = "masque-boolean-option-invalid";
+
+/// Reject options that would fail Core's option decode or endpoint constructor.
+pub fn validate_masque_client(server: &ServerConfig) -> Result<(), &'static str> {
+    let Some(settings) = server.masque_client_settings.as_deref() else {
+        return Ok(());
+    };
+    if settings
+        .path
+        .as_deref()
+        .is_some_and(|path| !path.is_empty() && !path.starts_with('/'))
+    {
+        return Err(INVALID_REASON_MASQUE_PATH);
+    }
+    if settings.version.is_some_and(|version| version > 3) {
+        return Err(INVALID_REASON_MASQUE_VERSION);
+    }
+    let extra = &settings.extra;
+    let present = |key| extra.get(key).filter(|value| !value.is_null());
+    if let Some(address) = present("address") {
+        let valid = |value: &serde_json::Value| {
+            value.as_str().is_some_and(|prefix| {
+                prefix == prefix.trim()
+                    && prefix.contains('/')
+                    && crate::user_config::is_valid_ip_cidr(prefix)
+            })
+        };
+        if !address
+            .as_array()
+            .map_or_else(|| valid(address), |items| items.iter().all(valid))
+        {
+            return Err(INVALID_REASON_MASQUE_ADDRESS_INVALID);
+        }
+    }
+    if present("protocol").is_some_and(|value| {
+        !value.as_str().is_some_and(|protocol| {
+            protocol
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^`_|~".contains(&b))
+        })
+    }) {
+        return Err(INVALID_REASON_MASQUE_PROTOCOL_INVALID);
+    }
+    if present("http2_connect_mode")
+        .is_some_and(|value| !matches!(value.as_str(), Some("" | "extended" | "plain")))
+    {
+        return Err(INVALID_REASON_MASQUE_HTTP2_CONNECT_MODE_INVALID);
+    }
+    if ["capsule_include_context_id", "disable_version_fallback"]
+        .into_iter()
+        .any(|key| present(key).is_some_and(|value| !value.is_boolean()))
+    {
+        return Err(INVALID_REASON_MASQUE_BOOLEAN_OPTION_INVALID);
+    }
+    Ok(())
+}
 
 /// 生成侧恒不下发、透传袋里出现也剥掉的键。
 ///
@@ -116,17 +325,9 @@ pub fn build_masque_endpoint(
     detour_tag: Option<&str>,
     log: fn(crate::user_config::log_level::LogLevel, &str),
 ) -> Result<Endpoint, &'static str> {
+    validate_masque_client(server)?;
     let settings = server.masque_client_settings.as_deref();
-    if settings
-        .and_then(|s| s.path.as_deref())
-        .is_some_and(|p| !p.is_empty() && !p.starts_with('/'))
-    {
-        return Err(INVALID_REASON_MASQUE_PATH);
-    }
     let version = settings.and_then(|s| s.version);
-    if version.is_some_and(|v| v > 3) {
-        return Err(INVALID_REASON_MASQUE_VERSION);
-    }
     // 设置结构的 serde 名即内核键名 ⇒ 序列化结果 = 建模键 ∪ 透传袋，顺序固定为
     // 「袋 → 剥禁止键与不兼容键 → 具名字段覆盖」（同 Tor 腿）。
     let mut extra = match serde_json::to_value(settings) {

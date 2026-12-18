@@ -846,6 +846,7 @@ fn selected_server_precludes_selector_fallback(s: &ServerConfig) -> bool {
         Protocol::MasqueClient => {
             crate::builder::endpoints::build_masque_endpoint(s, "", None, None, |_, _| {}).is_ok()
         }
+        Protocol::Ikev2Client => crate::builder::endpoints::validate_ikev2_client(s).is_ok(),
         Protocol::Tailcat => {
             crate::user_config::protocol_settings::tailcat_emit_check(s.tailcat_settings.as_deref())
                 .is_ok()

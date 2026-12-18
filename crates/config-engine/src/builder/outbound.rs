@@ -1033,6 +1033,7 @@ pub(crate) fn protocol_str(p: Protocol) -> String {
         Protocol::Openconnect => "openconnect",
         Protocol::OpenvpnClient => "openvpn-client",
         Protocol::MasqueClient => "masque-client",
+        Protocol::Ikev2Client => "ikev2-client",
         Protocol::Tailcat => "tailcat",
         Protocol::Custom => "custom",
     }

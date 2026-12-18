@@ -160,6 +160,7 @@ fn allowed_string(key: &str, value: &str) -> bool {
                 | "wireguard"
                 | "masque"
                 | "masque-client"
+                | "ikev2-client"
                 | "openconnect"
                 | "openvpn-client"
                 | "tailcat"

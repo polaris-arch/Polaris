@@ -579,6 +579,63 @@ fn protected_plan_extends_only_new_active_targets_and_keeps_accepted_owner_immut
     assert_eq!(reused.0, accepted);
 }
 #[test]
+fn protected_ikev2_route_rechecks_changed_nat_and_tcp_fallback_ports() {
+    let original: ServerConfig = serde_json::from_value(serde_json::json!({
+        "id":"ike", "name":"IKE", "protocol":"ikev2-client", "address":"203.0.113.8",
+        "port":500, "ikev2ClientSettings":{"pre_shared_key":"fixture"}
+    }))
+    .unwrap();
+    let old = UserConfig {
+        proxy_mode_type: ProxyModeType::Tun,
+        selected_server_id: Some(original.id.clone()),
+        servers: vec![original],
+        ..Default::default()
+    };
+    let mut candidate = old.clone();
+    let settings = candidate.servers[0].ikev2_client_settings.as_mut().unwrap();
+    settings.nat_traversal_port = Some(4600);
+    settings.tcp_fallback = Some(true);
+    settings.tcp_fallback_port = Some(4700);
+    let accepted = RuntimeBindingPlan {
+        covered_roots: BTreeSet::from(["ike".into()]),
+        ..Default::default()
+    };
+    if Platform::current() == Platform::Linux {
+        assert!(runtime_binding_targets_reusable(&old, &old, &accepted));
+        assert!(!runtime_binding_targets_reusable(
+            &old, &candidate, &accepted
+        ));
+        let fallback = fail_open_runtime_binding_plan(&old, &candidate, &accepted);
+        assert!(fallback.unresolved_roots.contains_key("ike"));
+    }
+    let resolve = |_: &str| -> Result<(std::net::Ipv4Addr, Duration), String> {
+        panic!("literal server should not require resolution")
+    };
+    assert!(extend_protected_binding_plan(
+        &old,
+        &candidate,
+        &accepted,
+        "eth0",
+        resolve,
+        |_, port| if port == 4600 {
+            Err("incorrect route".into())
+        } else {
+            Ok(())
+        }
+    )
+    .is_err());
+
+    let (plan, _, targets) =
+        extend_protected_binding_plan(&old, &candidate, &accepted, "eth0", resolve, |_, _| Ok(()))
+            .unwrap();
+    assert_eq!(plan.bindings.get("ike").map(String::as_str), Some("eth0"));
+    assert_eq!(
+        targets.iter().map(|(_, port)| *port).collect::<Vec<_>>(),
+        [500, 4600, 4700]
+    );
+}
+
+#[test]
 fn protected_plan_resolution_and_route_failures_never_partially_publish() {
     let old = UserConfig {
         proxy_mode_type: ProxyModeType::Tun,

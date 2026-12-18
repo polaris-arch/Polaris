@@ -6,6 +6,49 @@ fn temp_dir(tag: &str) -> TestDir {
 }
 
 #[test]
+fn vpn_client_edits_reject_invalid_config_without_replacing_the_saved_node() {
+    use serde_json::json;
+
+    let directory = temp_dir("vpn-client-edit");
+    let config = ConfigManager::new(directory.clone());
+    let mut original = config.current().unwrap();
+    original["servers"] = json!([
+        {"id":"ike","name":"IKE","protocol":"ikev2-client","address":"vpn.example.com","port":500,
+         "ikev2ClientSettings":{"pre_shared_key":"ikev2-test-secret"}},
+        {"id":"mq","name":"MQ","protocol":"masque-client","address":"masque.example.com","port":443,
+         "masqueClientSettings":{"capsule_include_context_id":false}}
+    ]);
+    config.save_full(&original).unwrap();
+    let saved = config.current().unwrap();
+    let revision = config.saved_revision();
+    for (index, key, settings, reason) in [
+        (
+            0,
+            "ikev2ClientSettings",
+            json!({"username":"user"}),
+            "ikev2-credentials-incomplete",
+        ),
+        (
+            1,
+            "masqueClientSettings",
+            json!({"capsule_include_context_id":"false"}),
+            "masque-boolean-option-invalid",
+        ),
+    ] {
+        let result = config.prepare_config_edit(|candidate| {
+            candidate["servers"][index][key] = settings;
+            Decision::Write(())
+        });
+        let Err(error) = result else {
+            panic!("invalid endpoint candidate was prepared");
+        };
+        assert!(error.to_string().contains(reason));
+        assert_eq!(config.current().unwrap(), saved);
+        assert_eq!(config.saved_revision(), revision);
+    }
+}
+
+#[test]
 fn durable_runtime_owner_attests_exact_disk_bytes_and_saved_version() {
     let directory = temp_dir("durable-runtime-owner");
     let config = ConfigManager::new(directory.clone());

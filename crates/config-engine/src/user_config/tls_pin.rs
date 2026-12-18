@@ -152,7 +152,8 @@ pub fn modeled_cert_pins_are_emitted(
         | Protocol::Wireguard
         | Protocol::Tailscale
         | Protocol::Openconnect
-        | Protocol::OpenvpnClient => false,
+        | Protocol::OpenvpnClient
+        | Protocol::Ikev2Client => false,
         Protocol::Vless
         | Protocol::Trojan
         | Protocol::Hysteria2

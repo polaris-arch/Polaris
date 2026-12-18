@@ -1061,11 +1061,12 @@ fn all_protocols_is_exhaustive() {
             Protocol::Openconnect => 16,
             Protocol::OpenvpnClient => 17,
             Protocol::MasqueClient => 18,
+            Protocol::Ikev2Client => 21,
             Protocol::Tailcat => 19,
             Protocol::Custom => 20,
         }
     }
-    let mut seen = [false; 21];
+    let mut seen = [false; super::ALL_PROTOCOLS.len()];
     for p in super::ALL_PROTOCOLS {
         seen[slot(p)] = true;
     }

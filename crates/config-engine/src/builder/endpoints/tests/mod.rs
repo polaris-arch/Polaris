@@ -447,6 +447,99 @@ fn masque_carries_detour_and_domain_resolver() {
 }
 
 #[test]
+fn ikev2_authentication_modes_round_trip_and_reject_conflicts() {
+    use serde_json::json;
+
+    let server = |settings| {
+        serde_json::from_value::<ServerConfig>(json!({
+            "id":"ike", "name":"IKE", "protocol":"ikev2-client",
+            "address":"vpn.example.com", "port":500, "ikev2ClientSettings":settings,
+        }))
+        .unwrap()
+    };
+    for mut settings in [
+        json!({"pre_shared_key":"test-psk"}),
+        json!({"username":"test-user","password":"test-password"}),
+        json!({"client_certificate":"test-certificate","client_key":["test-private-key"]}),
+        json!({"eap_tls":{
+            "identity":"test-identity","client_certificate_path":"cert.pem","client_key_path":"key.pem"
+        }}),
+    ] {
+        settings["dpd_interval"] = json!("30s");
+        let node = server(settings.clone());
+        let saved = serde_json::to_value(&node).unwrap();
+        assert_eq!(saved["ikev2ClientSettings"], settings);
+        let endpoint = build_ikev2_endpoint(&node, "ike", None, None).unwrap();
+        for (key, value) in settings.as_object().unwrap() {
+            assert_eq!(&endpoint.extra[key], value);
+        }
+        assert!(!format!("{node:?}").contains("test-"));
+    }
+    for (settings, reason) in [
+        (json!({}), "ikev2-authentication-method-invalid"),
+        (
+            json!({"pre_shared_key":"psk","username":"user","password":"secret"}),
+            "ikev2-authentication-method-invalid",
+        ),
+        (json!({"username":"user"}), "ikev2-credentials-incomplete"),
+        (
+            json!({"client_certificate":"cert"}),
+            "ikev2-client-certificate-incomplete",
+        ),
+        (
+            json!({"eap_tls":{"client_certificate":"cert"}}),
+            "ikev2-eap-tls-incomplete",
+        ),
+        (
+            json!({"client_key":"key","client_key_path":"key.pem"}),
+            "ikev2-certificate-source-conflict",
+        ),
+        (
+            json!({"transport":"tcp","tcp_fallback":true,"pre_shared_key":"psk"}),
+            "ikev2-transport-invalid",
+        ),
+    ] {
+        assert_eq!(validate_ikev2_client(&server(settings)), Err(reason));
+    }
+}
+
+#[test]
+fn masque_rejects_malformed_new_advanced_options() {
+    for (settings, reason) in [
+        (
+            serde_json::json!({"address":["10.0.0.2/32", "bad"]}),
+            "masque-address-invalid",
+        ),
+        (
+            serde_json::json!({"address":"10.0.0.2"}),
+            "masque-address-invalid",
+        ),
+        (
+            serde_json::json!({"protocol":"connect ip"}),
+            "masque-protocol-invalid",
+        ),
+        (
+            serde_json::json!({"http2_connect_mode":"other"}),
+            "masque-http2-connect-mode-invalid",
+        ),
+        (
+            serde_json::json!({"capsule_include_context_id":"false"}),
+            "masque-boolean-option-invalid",
+        ),
+        (
+            serde_json::json!({"disable_version_fallback":0}),
+            "masque-boolean-option-invalid",
+        ),
+    ] {
+        let node = masque(Some(masque_bag(settings)));
+        assert_eq!(
+            build_masque_endpoint(&node, "MQ", None, None, no_log).unwrap_err(),
+            reason
+        );
+    }
+}
+
+#[test]
 fn parked_tailscale_credentials_are_not_main_or_transient_endpoint_input() {
     let server: ServerConfig = serde_json::from_value(serde_json::json!({
         "id":"parked", "name":"Parked", "protocol":"tailscale", "tailscaleSettings":{

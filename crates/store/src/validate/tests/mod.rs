@@ -53,6 +53,14 @@ fn protocol_requirement_checks() {
         "server":"vpn.example.com","server_port":1194,"username":"u","password":"p","tls":{}
     }});
     assert!(protocol_requirement_ok("openvpn-client", &ovpn));
+    let ikev2 = serde_json::json!({
+        "id":"ike","name":"IKE","protocol":"ikev2-client","address":"vpn.example.com","port":4500,
+        "ikev2ClientSettings":{"pre_shared_key":"test-key","transport":"udp_encapsulation"}
+    });
+    assert!(protocol_requirement_ok("ikev2-client", &ikev2));
+    let mut broken = ikev2;
+    broken["ikev2ClientSettings"]["username"] = serde_json::json!("test-user");
+    assert!(!protocol_requirement_ok("ikev2-client", &broken));
     assert!(!protocol_requirement_ok(
         "openvpn-client",
         &serde_json::json!({"openvpnClientSettings":{"server":"x"}})

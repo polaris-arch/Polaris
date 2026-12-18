@@ -63,7 +63,8 @@ mod diagnostic;
 
 use polaris_config_engine::builder::endpoint_routes::mesh_system_interface_available;
 use polaris_config_engine::builder::endpoints::{
-    build_masque_endpoint, build_vpn_client_endpoint, build_wireguard_endpoint,
+    build_ikev2_endpoint, build_masque_endpoint, build_vpn_client_endpoint,
+    build_wireguard_endpoint,
 };
 use polaris_config_engine::builder::helpers::probe_pool_inbound_tag;
 use polaris_config_engine::builder::outbound::build_proxy_outbound;
@@ -1489,27 +1490,30 @@ fn build_temp_node(
         });
     }
 
-    if s.protocol == Protocol::MasqueClient {
-        // 与主核发射腿共用 `build_masque_endpoint`（含剔节点判据）：落进下面的 `build_proxy_outbound`
-        // 会把 endpoint 塞进 `outbounds[]` ⇒ 临时核 `unknown outbound type` 整核失败。
-        // detour 恒 `None`，理由同 WG 腿（前置代理不在临时核里）。`Err` 原样上抛：它就是主核剔该节点
-        // 用的 reason token（`INVALID_REASON_MASQUE_*`），两条链路的缺席原因逐字对得上（同 Tailcat 腿）。
-        let endpoint = build_masque_endpoint(
-            s,
-            tag,
-            Some(&DomainResolver::Tag(DIRECT_DNS_TAG.to_string())),
-            None,
-            |_, msg| log::warn!("{msg}"),
-        )?;
-        let mut node = serde_json::to_value(endpoint).map_err(|_| "masque 端点序列化")?;
-        set_bind_interface(&mut node, bind_interface).ok_or("masque 端点网卡绑定")?;
+    if matches!(s.protocol, Protocol::MasqueClient | Protocol::Ikev2Client) {
+        // Reuse the main core's validation and endpoint shape. The temporary
+        // core measures the node directly, without its configured detour.
+        let resolver = DomainResolver::Tag(DIRECT_DNS_TAG.to_owned());
+        let endpoint = if s.protocol == Protocol::MasqueClient {
+            build_masque_endpoint(s, tag, Some(&resolver), None, |_, msg| log::warn!("{msg}"))
+        } else {
+            build_ikev2_endpoint(s, tag, Some(&resolver), None)
+        }?;
+        let is_v6 = |value: &Value| value.as_str().is_some_and(|address| address.contains(':'));
+        let has_local_v6 = endpoint.extra.get("address").is_some_and(|addresses| {
+            addresses
+                .as_array()
+                .map_or_else(|| is_v6(addresses), |list| list.iter().any(is_v6))
+        });
+        let mut node = serde_json::to_value(endpoint).map_err(|_| "VPN 客户端端点序列化")?;
+        set_bind_interface(&mut node, bind_interface).ok_or("VPN 客户端端点网卡绑定")?;
         return Ok(TempNode {
             id: s.id.clone(),
             tag: tag.to_string(),
             node,
             companion_outbounds: Vec::new(),
             is_endpoint: true,
-            has_local_v6: false,
+            has_local_v6,
         });
     }
 

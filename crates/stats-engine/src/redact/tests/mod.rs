@@ -872,6 +872,23 @@ fn 红线_masque_authorization_头打码_形态保留() {
     assert_eq!(m["version"], json!(2));
 }
 
+#[test]
+fn ikev2_authentication_secrets_are_redacted_in_saved_and_core_shapes() {
+    let v = json!({
+        "servers": [{"protocol":"ikev2-client", "ikev2ClientSettings":{"pre_shared_key":"psk-fixture"}}],
+        "endpoints": [
+            {"type":"ikev2-client","username":"test-user","password":"password-fixture"},
+            {"type":"ikev2-client","eap_tls":{"client_key":["key-fixture"],"client_certificate":"cert-fixture"}}
+        ],
+    });
+    let out = redact(&v);
+    assert_no_plaintext(&out, &["psk-fixture", "password-fixture", "key-fixture"]);
+    assert_eq!(
+        out["endpoints"][1]["eap_tls"]["client_certificate"],
+        "cert-fixture"
+    );
+}
+
 /// Tailcat 服务端公钥是准入凭据 ⇒ 打码（camelCase 设置与内核 snake_case 两种键名都要命中）；
 /// 同族的 disco key 明文过线、DERP region 是形态信息 ⇒ 保留。
 #[test]

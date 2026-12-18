@@ -530,6 +530,43 @@ fn server_row<'a>(config: &'a Value, id: &str) -> Option<&'a Value> {
         .find(|row| row["id"].as_str() == Some(id))
 }
 
+/// Check edited VPN clients before tolerant sanitization can turn a failed
+/// save into a deletion. Existing rows may still be repaired or removed.
+fn validate_changed_vpn_clients(previous: &Value, incoming: &Value) -> Result<(), StoreError> {
+    use polaris_config_engine::builder::endpoints::{
+        validate_ikev2_client, validate_masque_client,
+    };
+    use polaris_config_engine::user_config::server_config::{Protocol, ServerConfig};
+
+    if incoming.get("servers") == previous.get("servers") {
+        return Ok(());
+    }
+    let previous: BTreeMap<&str, &Value> = previous["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| Some((row["id"].as_str()?, row)))
+        .collect();
+    for row in incoming["servers"].as_array().into_iter().flatten() {
+        if !matches!(
+            row["protocol"].as_str(),
+            Some("ikev2-client" | "masque-client")
+        ) || row["id"].as_str().and_then(|id| previous.get(id).copied()) == Some(row)
+        {
+            continue;
+        }
+        let server: ServerConfig = serde_json::from_value(row.clone())
+            .map_err(|_| StoreError::validation("vpn-client-settings-invalid"))?;
+        match server.protocol {
+            Protocol::Ikev2Client => validate_ikev2_client(&server),
+            Protocol::MasqueClient => validate_masque_client(&server),
+            _ => unreachable!("VPN client wire names were checked"),
+        }
+        .map_err(StoreError::validation)?;
+    }
+    Ok(())
+}
+
 /// 配置运行时（`State`-managed，单实例）。
 ///
 /// 持有配置目录路径 + currentConfig 缓存（`RwLock<Value>`，读多写少）。
@@ -1360,6 +1397,7 @@ impl ConfigManager {
         let previous = self.raw_disk_for_mesh_under_write_lock()?;
         let mut incoming = config.clone();
         validate_server_identities(&incoming)?;
+        validate_changed_vpn_clients(&previous, &incoming)?;
         reconcile_tailscale_credentials(&previous, &mut incoming, trusted_target)?;
         mesh_guard::reconcile_untrusted(&previous, &mut incoming)?;
         crate::runtime::proxy::native_auto::invalidate_changed_pins(&previous, &mut incoming);

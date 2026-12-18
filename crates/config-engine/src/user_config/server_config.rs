@@ -145,7 +145,7 @@ pub enum Protocol {
     /// OpenVPN 客户端。`tls` 是**必填**——缺了内核判 `initialize endpoint[0]: missing \`tls\` options`。
     /// 只做 client；server 端不做（用户裁定）。
     ///
-    /// **本变体是全枚举里唯一需要 per-variant rename 的**：枚举级 `rename_all = "lowercase"` 会把它
+    /// **本变体需要 per-variant rename**：枚举级 `rename_all = "lowercase"` 会把它
     /// 折成 `openvpnclient`，而**内核类型名、store 白名单、UI `NodeProto` 三处都是 `openvpn-client`**。
     /// 少了这行的后果实测过，两个方向都是用户可见故障：
     /// · UI 建的节点写 `"openvpn-client"` → `UserConfig` 反序列化 `unknown variant` →
@@ -163,6 +163,9 @@ pub enum Protocol {
     /// （serde 名 / `ALLOWED_PROTOCOLS` / UI `NodeProto`）照它对齐；`alias` 收下折叠拼法。
     #[serde(rename = "masque-client", alias = "masqueclient")]
     MasqueClient,
+    /// IKEv2 客户端 endpoint。固定使用用户态，由 meshRoutes 声明网段。
+    #[serde(rename = "ikev2-client")]
+    Ikev2Client,
     /// Tailcat：无控制面的点对点 WireGuard（经 DERP 打洞/中继）。内核只收在 `outbounds[]`
     /// （塞 `endpoints[]` 得 `unknown endpoint type: tailcat`，实测）。与 [`Self::Tor`] 同属
     /// 「无地址协议」：没有 server/server_port，对端由 `tailcatSettings` 里的两把服务端公钥 + DERP 定位。
@@ -417,6 +420,7 @@ pub fn validate_mesh_inbound_policy(server: &ServerConfig) -> Result<(), &'stati
             | Protocol::MasqueClient
             | Protocol::Openconnect
             | Protocol::OpenvpnClient
+            | Protocol::Ikev2Client
     ) || crate::warp::is_warp_server(server)
     {
         return Err("mesh-inbound-unsupported-protocol");
@@ -611,13 +615,12 @@ pub struct ServerConfig {
     #[serde(rename = "bindInterface", skip_serializing_if = "Option::is_none")]
     pub bind_interface: Option<String>,
     /// 按需连接（sing-box 1.15 endpoint `on_demand`）。**仅 endpoint 腿有效**
-    /// （WireGuard / Tailscale / OpenVPN Client / OpenConnect —— 内核侧四者共用同一个键）。
+    /// （如 WireGuard、Tailscale、OpenVPN、OpenConnect、MASQUE 和 IKEv2）。
     ///
     /// # 为什么放 `ServerConfig` 顶层而不是各协议的 settings 里
     ///
-    /// 它是**端点生命周期**属性，与协议无关：四种 endpoint 的语义逐字相同，且未来新增的
-    /// endpoint 协议同样适用。放进四个 settings 结构 = 四份同义字段 + 四个读取点，
-    /// 与 [`Self::detour`] / [`Self::bind_interface`] 当初不放进 settings 是同一条理由。
+    /// 它是**端点生命周期**属性，与协议无关，各 endpoint 的语义相同，未来新增的
+    /// endpoint 协议同样适用，避免各协议重复保存和读取。
     ///
     /// # 语义（读 sing-box 1.15.0-alpha.2 源码，非文档转述）
     ///
@@ -642,7 +645,7 @@ pub struct ServerConfig {
     #[serde(rename = "onDemand", skip_serializing_if = "Option::is_none")]
     pub on_demand: Option<bool>,
     /// 用户声明的「经该节点可达的内网段」（CIDR）。**仅 [`declares_mesh_routes`] 命中的 endpoint 腿
-    /// VPN 客户端（openconnect / openvpn-client / masque-client）读它**，是这些协议获得组网资格的唯一
+    /// VPN 客户端（OpenConnect、OpenVPN、MASQUE、IKEv2）读它**，是这些协议获得组网资格的唯一
     /// 途径（见 [`is_mesh_node`]）。
     ///
     /// # 为什么它们需要用户手填，而 WG/TS 不用
@@ -735,6 +738,13 @@ pub struct ServerConfig {
     )]
     pub masque_client_settings:
         Option<Box<crate::user_config::protocol_settings::MasqueClientSettings>>,
+    /// IKEv2 客户端（用户态 endpoint）。
+    #[serde(
+        rename = "ikev2ClientSettings",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ikev2_client_settings:
+        Option<Box<crate::user_config::protocol_settings::Ikev2ClientSettings>>,
     /// Tailcat（无地址 outbound，同 Tor）。生成侧先过 `tailcat_emit_check`，不合格剔节点。
     #[serde(rename = "tailcatSettings", skip_serializing_if = "Option::is_none")]
     pub tailcat_settings: Option<Box<crate::user_config::protocol_settings::TailcatSettings>>,
@@ -824,7 +834,7 @@ pub fn is_mesh_protocol(p: Protocol) -> bool {
 /// 手写数组本身不保证穷尽，故配套 `all_protocols_is_exhaustive` 用一个**穷尽 `match`** 钉住：
 /// 新增变体 ⇒ 那个 match 不编译 ⇒ 必须回来同步本表。没有那条测试，本表就只是一份会悄悄过期的清单，
 /// 而依赖它的门会**静默缩小取材面**（新协议不在表里 = 那条腿没人测，且一片绿）。
-pub const ALL_PROTOCOLS: [Protocol; 21] = [
+pub const ALL_PROTOCOLS: [Protocol; 22] = [
     Protocol::Vless,
     Protocol::Trojan,
     Protocol::Hysteria2,
@@ -844,6 +854,7 @@ pub const ALL_PROTOCOLS: [Protocol; 21] = [
     Protocol::Openconnect,
     Protocol::OpenvpnClient,
     Protocol::MasqueClient,
+    Protocol::Ikev2Client,
     Protocol::Tailcat,
     Protocol::Custom,
 ];
@@ -856,6 +867,7 @@ pub fn lands_in_endpoints(p: Protocol) -> bool {
             | Protocol::Openconnect
             | Protocol::OpenvpnClient
             | Protocol::MasqueClient
+            | Protocol::Ikev2Client
     )
 }
 
@@ -881,7 +893,10 @@ pub fn is_mesh_node(s: &ServerConfig) -> bool {
 pub fn declares_mesh_routes(p: Protocol) -> bool {
     matches!(
         p,
-        Protocol::Openconnect | Protocol::OpenvpnClient | Protocol::MasqueClient
+        Protocol::Openconnect
+            | Protocol::OpenvpnClient
+            | Protocol::MasqueClient
+            | Protocol::Ikev2Client
     )
 }
 

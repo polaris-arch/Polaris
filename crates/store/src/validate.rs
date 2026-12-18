@@ -49,6 +49,7 @@ pub const ALLOWED_PROTOCOLS: &[&str] = &[
     "openconnect",
     "openvpn-client",
     "masque-client",
+    "ikev2-client",
     // 2026-09-24：无地址 outbound（同 tor），DERP 引导的点对点 WireGuard。
     "tailcat",
     "custom",
@@ -168,6 +169,12 @@ pub fn protocol_requirement_ok(proto_lower: &str, server: &Value) -> bool {
                     .and_then(|s| s.get("tls"))
                     .is_some_and(Value::is_object)
         }
+        "ikev2-client" => serde_json::from_value::<
+            polaris_config_engine::user_config::server_config::ServerConfig,
+        >(server.clone())
+        .is_ok_and(|server| {
+            polaris_config_engine::builder::endpoints::validate_ikev2_client(&server).is_ok()
+        }),
         // masque-client：server/port 走通用地址校验，Basic 凭据可选（服务端 users 为空时不校验），
         // TLS 由生成侧恒开 ⇒ 没有协议级硬必填。
         "socks" | "http" | "ssh" | "tailscale" | "tor" | "masque-client" => true, // 仅需通用 address/port，或协议本身无地址/无硬必填

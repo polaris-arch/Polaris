@@ -762,8 +762,28 @@ fn endpoint_family_vpn_clients_land_in_endpoints_and_the_core_accepts_them() {
         ..Default::default()
     };
 
+    let ikev2 = serde_json::from_value(serde_json::json!({
+        "id": "ike1", "name": "ike1", "protocol": "ikev2-client",
+        "address": "ike.example.com", "port": 4500, "onDemand": true, "detour": "s",
+        "meshRoutes": ["10.76.0.0/16"],
+        "meshInboundPolicy": {"mode": "block"},
+        "ikev2ClientSettings": {
+            "pre_shared_key": "test-psk", "transport": "udp_encapsulation",
+            "local_id": "test-client", "system": true, "name": "must-not-be-created"
+        }
+    }))
+    .unwrap();
+    let socks = ServerConfig {
+        id: "s".into(),
+        name: "socks".into(),
+        protocol: Protocol::Socks,
+        address: "127.0.0.1".into(),
+        port: 1080,
+        ..Default::default()
+    };
+
     let input = UserConfig {
-        servers: vec![oc, ov],
+        servers: vec![oc, ov, ikev2, socks],
         selected_server_id: Some("oc1".into()),
         ..Default::default()
     };
@@ -774,7 +794,7 @@ fn endpoint_family_vpn_clients_land_in_endpoints_and_the_core_accepts_them() {
     // ① 落在 endpoints[] 而不是 outbounds[]。
     let eps = v["endpoints"].as_array().cloned().unwrap_or_default();
     let outs = v["outbounds"].as_array().cloned().unwrap_or_default();
-    for want in ["openconnect", "openvpn-client"] {
+    for want in ["openconnect", "openvpn-client", "ikev2-client"] {
         assert!(
             eps.iter().any(|e| e["type"] == want),
             "{want} 没进 endpoints[]：{eps:?}"
@@ -800,6 +820,22 @@ fn endpoint_family_vpn_clients_land_in_endpoints_and_the_core_accepts_them() {
         ov_ep["tls"]["certificate"].is_array(),
         "② openvpn 的 tls 材料没下发"
     );
+
+    let ike = eps.iter().find(|e| e["type"] == "ikev2-client").unwrap();
+    assert_eq!(ike["server"], "ike.example.com");
+    assert_eq!(ike["server_port"], 4500);
+    assert_eq!(ike["on_demand"], true);
+    assert_eq!(ike["pre_shared_key"], "test-psk");
+    assert_eq!(ike["transport"], "udp_encapsulation");
+    assert!(ike["detour"].is_string());
+    assert!(ike["system"].is_null());
+    assert!(ike["name"].is_null());
+    assert!(v["route"]["rules"].as_array().unwrap().iter().any(|row| {
+        row["outbound"] == ike["tag"]
+            && row["ip_cidr"]
+                .as_array()
+                .is_some_and(|ips| ips.iter().any(|ip| ip == "10.76.0.0/16"))
+    }));
 
     // ② 真核判决。
     if let Some(core) = core_or_skip("端点族 VPN 客户端门") {
@@ -1216,7 +1252,9 @@ fn bundled_core_accepts_masque_client_endpoint() {
                 "masqueClientSettings":{{"path":"/.well-known/masque/ip/","mtu":1400,
                     "headers":{{"Authorization":"Bearer t","X-A":["1","2"]}},
                     "udp_timeout":"5m","max_concurrent_streams":8,"initial_packet_size":1280,
-                    "system":true,"name":"mq0","advertise_routes":["10.0.0.0/8"]}}}},
+                    "address":["10.0.0.2/32","2001:db8::2/128"],"protocol":"connect-ip",
+                    "http2_connect_mode":"plain","capsule_include_context_id":false,
+                    "disable_version_fallback":false,"system":true,"name":"mq0","advertise_routes":["10.0.0.0/8"]}}}},
               {{"id":"m2","name":"MQ2","protocol":"masque-client","address":"mq.example.com",
                 "port":18444,
                 "masqueClientSettings":{{"version":2,"idle_timeout":"30s","initial_packet_size":1280}}}},
@@ -1275,6 +1313,11 @@ fn bundled_core_accepts_masque_client_endpoint() {
     };
 
     let e3 = by_port(18443);
+    assert_eq!(e3["address"], json!(["10.0.0.2/32", "2001:db8::2/128"]));
+    assert_eq!(e3["protocol"], "connect-ip");
+    assert_eq!(e3["http2_connect_mode"], "plain");
+    assert_eq!(e3["capsule_include_context_id"], false);
+    assert_eq!(e3["disable_version_fallback"], false);
     assert_eq!(e3["server"], json!("mq.example.com"));
     assert_eq!(e3["username"], json!("u"));
     assert_eq!(e3["password"], json!("p"));
@@ -1593,7 +1636,7 @@ fn every_protocol_is_claimed_by_some_kernel_gate() {
             Wireguard => Claim::Golden,
             Tailscale => Claim::Named("bundled_core_accepts_tailscale_endpoint"),
             Hysteria | Tor => Claim::Named("bundled_core_accepts_hysteria_v1_and_tor"),
-            Openconnect | OpenvpnClient => Claim::Named(
+            Openconnect | OpenvpnClient | Ikev2Client => Claim::Named(
                 "endpoint_family_vpn_clients_land_in_endpoints_and_the_core_accepts_them",
             ),
             MasqueClient => Claim::Named("bundled_core_accepts_masque_client_endpoint"),

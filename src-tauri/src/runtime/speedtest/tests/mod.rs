@@ -832,7 +832,11 @@ fn tailcat_invalid_node_is_excluded_with_the_main_core_reason() {
 
 #[test]
 fn vpn_client_without_settings_is_excluded_before_temp_core_start() {
-    for protocol in [Protocol::Openconnect, Protocol::OpenvpnClient] {
+    for (protocol, reason) in [
+        (Protocol::Openconnect, "vpn-client 协议设置缺失"),
+        (Protocol::OpenvpnClient, "vpn-client 协议设置缺失"),
+        (Protocol::Ikev2Client, "ikev2-settings-missing"),
+    ] {
         let node = ServerConfig {
             id: format!("missing-{protocol:?}"),
             name: "missing settings".into(),
@@ -843,12 +847,30 @@ fn vpn_client_without_settings_is_excluded_before_temp_core_start() {
         assert!(plan.testable.is_empty());
         assert_eq!(
             plan.unusable,
-            vec![(
-                node.id.clone(),
-                UnusableReason::BuildFailed("vpn-client 协议设置缺失")
-            )]
+            vec![(node.id.clone(), UnusableReason::BuildFailed(reason))]
         );
     }
+}
+
+#[test]
+fn vpn_client_speedtest_retains_ikev2_and_masque_endpoint_options() {
+    let nodes: Vec<ServerConfig> = serde_json::from_value(json!([
+        {"id":"ike","name":"IKE","protocol":"ikev2-client","address":"ike.example.com","port":500,
+         "ikev2ClientSettings":{"pre_shared_key":"test-key"},"detour":"main-core-only"},
+        {"id":"mq","name":"MQ","protocol":"masque-client","address":"mq.example.com","port":443,
+         "masqueClientSettings":{"address":"2001:db8::2/128","capsule_include_context_id":false}}
+    ]))
+    .unwrap();
+    let plan = plan_temp_core(&nodes, &env());
+    assert!(plan.unusable.is_empty());
+    let cfg = build_temp_core_config(&plan.testable, &[20001, 20002], "warn", None);
+    let endpoints = cfg["endpoints"].as_array().unwrap();
+    assert_eq!(endpoints[0]["type"], "ikev2-client");
+    assert_eq!(endpoints[0]["pre_shared_key"], "test-key");
+    assert!(endpoints[0]["detour"].is_null());
+    assert_eq!(endpoints[1]["address"], "2001:db8::2/128");
+    assert_eq!(endpoints[1]["capsule_include_context_id"], false);
+    assert!(plan.testable[1].has_local_v6);
 }
 
 /// **纯代理配置零端点噪声**：没有端点节点时不得下发 `endpoints[]` / `dns.rules`

@@ -64,6 +64,7 @@ const REQUIRED_TAGS: &[&str] = &[
     "with_naive_outbound",
     "with_openconnect",
     "with_openvpn",
+    "with_ikev2",
     "with_quic",
     "with_tailscale",
     "with_utls",

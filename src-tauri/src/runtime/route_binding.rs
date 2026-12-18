@@ -127,24 +127,68 @@ pub fn automatic_runtime_binding_root_ids(config: &UserConfig) -> BTreeSet<Strin
     .collect()
 }
 
-/// Pure reuse guard for daily graph edits while TUN owns system routes. Protocol
-/// credentials/transport edits retain the route fact; a changed automatic target
-/// host or uncovered physical root cannot reuse an old destination decision.
+/// Compare the existing host proof plus the ports IKEv2 can use during
+/// NAT traversal or TCP fallback on the protected Linux route path.
+fn binding_target_keys(
+    platform: Platform,
+    config: &UserConfig,
+    candidates: Vec<Candidate>,
+) -> BTreeMap<String, (String, BTreeSet<u16>)> {
+    let mut targets: BTreeMap<_, _> = candidates
+        .into_iter()
+        .map(|root| (root.server_id, (root.host, BTreeSet::new())))
+        .collect();
+    if platform != Platform::Linux {
+        return targets;
+    }
+    for server in config
+        .servers
+        .iter()
+        .filter(|server| server.protocol == Protocol::Ikev2Client)
+    {
+        let (Some(settings), Some((_, ports))) = (
+            server.ikev2_client_settings.as_deref(),
+            targets.get_mut(&server.id),
+        ) else {
+            continue;
+        };
+        ports.insert(server.port);
+        if matches!(settings.transport.as_deref(), None | Some("" | "udp")) {
+            ports.insert(
+                settings
+                    .nat_traversal_port
+                    .filter(|&port| port != 0)
+                    .unwrap_or(4500),
+            );
+        }
+        if settings.tcp_fallback == Some(true) {
+            ports.insert(
+                settings
+                    .tcp_fallback_port
+                    .filter(|&port| port != 0)
+                    .unwrap_or(4500),
+            );
+        }
+    }
+    targets
+}
+
+/// A changed target or an uncovered physical root cannot reuse an old route fact.
 pub(crate) fn runtime_binding_targets_reusable(
     old: &UserConfig,
     new: &UserConfig,
     plan: &RuntimeBindingPlan,
 ) -> bool {
-    let previous: BTreeMap<_, _> = hot_switch_runtime_binding_candidates(Platform::current(), old)
+    let platform = Platform::current();
+    let previous = binding_target_keys(
+        platform,
+        old,
+        hot_switch_runtime_binding_candidates(platform, old),
+    );
+    let active = runtime_binding_candidates_for_roots(platform, new, active_physical_root_ids(new));
+    binding_target_keys(platform, new, active)
         .into_iter()
-        .map(|candidate| (candidate.server_id, candidate.host))
-        .collect();
-    runtime_binding_candidates_for_roots(Platform::current(), new, active_physical_root_ids(new))
-        .into_iter()
-        .all(|candidate| {
-            plan.covered_roots.contains(&candidate.server_id)
-                && previous.get(&candidate.server_id) == Some(&candidate.host)
-        })
+        .all(|(id, key)| plan.covered_roots.contains(&id) && previous.get(&id) == Some(&key))
 }
 
 /// Hot-apply fallback when no protected pre-TUN proof can attest new targets.
@@ -157,13 +201,14 @@ pub(crate) fn fail_open_runtime_binding_plan(
     accepted: &RuntimeBindingPlan,
 ) -> RuntimeBindingPlan {
     let platform = Platform::current();
-    let hosts = |config| -> BTreeMap<_, _> {
-        hot_switch_runtime_binding_candidates(platform, config)
-            .into_iter()
-            .map(|root| (root.server_id, root.host))
-            .collect()
+    let targets = |config| {
+        binding_target_keys(
+            platform,
+            config,
+            hot_switch_runtime_binding_candidates(platform, config),
+        )
     };
-    let (old, new) = (hosts(trusted), hosts(candidate));
+    let (old, new) = (targets(trusted), targets(candidate));
     let mut next = accepted.clone();
     for id in &accepted.covered_roots {
         if old.get(id) != new.get(id) {
@@ -968,10 +1013,15 @@ fn extend_protected_binding_plan(
     mut resolve: impl FnMut(&str) -> Result<(std::net::Ipv4Addr, Duration), String>,
     mut verify: impl FnMut(std::net::Ipv4Addr, u16) -> Result<(), String>,
 ) -> Result<ProtectedBindingExtension, String> {
-    let old: BTreeMap<_, _> = hot_switch_runtime_binding_candidates(Platform::Linux, trusted)
-        .into_iter()
-        .map(|c| (c.server_id, c.host))
-        .collect();
+    let platform = Platform::Linux;
+    let targets = |config| {
+        binding_target_keys(
+            platform,
+            config,
+            hot_switch_runtime_binding_candidates(platform, config),
+        )
+    };
+    let (old, new) = (targets(trusted), targets(candidate));
     let candidates = runtime_binding_candidates_for_roots(
         Platform::Linux,
         candidate,
@@ -983,15 +1033,10 @@ fn extend_protected_binding_plan(
     // Advancing the trusted config after this candidate must not attest an
     // inactive edited host with its old covered fact. Remove only those stale
     // facts from the candidate clone; active roots below earn new facts.
-    let new_hosts: BTreeMap<_, _> =
-        hot_switch_runtime_binding_candidates(Platform::Linux, candidate)
-            .into_iter()
-            .map(|root| (root.server_id, root.host))
-            .collect();
     let stale: Vec<_> = accepted
         .covered_roots
         .iter()
-        .filter(|id| old.get(*id) != new_hosts.get(*id))
+        .filter(|id| old.get(*id) != new.get(*id))
         .cloned()
         .collect();
     let mut next = accepted.clone();
@@ -1007,7 +1052,9 @@ fn extend_protected_binding_plan(
     for root in candidates {
         if accepted.covered_roots.contains(&root.server_id)
             && !accepted.unresolved_roots.contains_key(&root.server_id)
-            && old.get(&root.server_id) == Some(&root.host)
+            && new
+                .get(&root.server_id)
+                .is_some_and(|key| old.get(&root.server_id) == Some(key))
         {
             continue;
         }
@@ -1037,7 +1084,16 @@ fn extend_protected_binding_plan(
         if lifetime.is_zero() {
             return Err("protected DNS answer already expired".into());
         }
-        verify(ip, server.port)?;
+        let ports = new.get(&root.server_id).map(|(_, ports)| ports);
+        if let Some(ports) = ports.filter(|ports| !ports.is_empty()) {
+            for &port in ports {
+                verify(ip, port)?;
+                targets.push((ip, port));
+            }
+        } else {
+            verify(ip, server.port)?;
+            targets.push((ip, server.port));
+        }
         ttl = ttl.min(lifetime);
         next.bindings
             .insert(root.server_id.clone(), interface.to_owned());
@@ -1045,7 +1101,6 @@ fn extend_protected_binding_plan(
         next.unresolved_roots.remove(&root.server_id);
         next.covered_roots.insert(root.server_id.clone());
         next.probe_ips.insert(root.server_id, IpAddr::V4(ip));
-        targets.push((ip, server.port));
     }
     next.candidate_count = next.covered_roots.len();
     Ok((next, ttl, targets))

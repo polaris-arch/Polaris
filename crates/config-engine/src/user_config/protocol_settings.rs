@@ -383,6 +383,74 @@ pub struct OpenvpnClientSettings {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
+/// IKEv2 client settings use the Core option names. Endpoint lifecycle and
+/// dialer ownership fields live on ServerConfig.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ikev2ClientSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nat_traversal_port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tcp_fallback: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tcp_fallback_port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mtu: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pre_shared_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    #[serde(flatten)]
+    pub certificates: Ikev2CertificateSettings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eap_tls: Option<Ikev2EapTlsSettings>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl std::fmt::Debug for Ikev2ClientSettings {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Ikev2ClientSettings")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ikev2EapTlsSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_name: Option<String>,
+    #[serde(flatten)]
+    pub certificates: Ikev2CertificateSettings,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Ikev2CertificateSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<crate::singbox::OneOrMany<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_certificate: Option<crate::singbox::OneOrMany<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_certificate_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_key: Option<crate::singbox::OneOrMany<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_key_path: Option<String>,
+}
+
 /// MASQUE 客户端设置（2026-09-24）。serde 名 = sing-box 键名，理由同 [`OpenconnectSettings`]。
 ///
 /// ⚠️ 与 openconnect 的差别：`server` / `server_port` / `username` / `password` / `tls` **不在这里**，
