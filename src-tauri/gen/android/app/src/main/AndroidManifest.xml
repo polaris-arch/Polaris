@@ -13,6 +13,9 @@
          成因见 DefaultNetworkMonitor.register() 的注释：用 registerDefaultNetworkCallback
          会把我们自己的 tun 当成默认网络，导致内核出站绕回自己。 -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- targetSdk 37 起访问局域网要运行期授权（关闭「绕过局域网」或节点在局域网时内核直连）。
+         Android 17 以下的系统不认识这条权限，声明无效果。连接时由 PolarisVpnPlugin 请求。 -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- 网络场景只读取当前关联的 Wi-Fi 名称。精准权限仅由用户在场景页主动请求。 -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

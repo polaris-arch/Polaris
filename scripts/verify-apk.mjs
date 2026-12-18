@@ -319,6 +319,7 @@ export const APK_PERMISSION_REGISTRY = Object.freeze([
   { name: 'android.permission.POST_NOTIFICATIONS', from: 'self', why: '前台服务的常驻通知在 Android 13+ 需要运行期授权；那条通知是用户唯一能看见「隧道在跑」的地方。' },
   { name: 'android.permission.ACCESS_NETWORK_STATE', from: 'self', why: 'DefaultNetworkMonitor 观察底层网络变化（切 WiFi/蜂窝时内核要重新绑出接口）。' },
   { name: 'android.permission.CHANGE_NETWORK_STATE', from: 'self', why: 'API 28..30 上「取真正的默认网络」只能用 requestNetwork，那条 API 要它；否则内核出站绕回自己的 tun。' },
+  { name: 'android.permission.ACCESS_LOCAL_NETWORK', from: 'self', why: 'targetSdk 37 起 Android 17+ 默认拦截局域网访问。关闭「绕过局域网」或节点在局域网时，内核以本应用身份直连局域网；缺它这些连接超时或 EPERM。dangerous 级，属附近设备权限组，连接时请求一次。' },
   { name: 'android.permission.ACCESS_WIFI_STATE', from: 'self', why: '网络场景读取当前关联的 Wi-Fi 名称，旧系统通过 Wi-Fi 管理器确认单一关联。' },
   { name: 'android.permission.ACCESS_COARSE_LOCATION', from: 'self', why: '网络场景由用户明确发起授权时，Android 要求与精准权限一并请求。' },
   { name: 'android.permission.ACCESS_FINE_LOCATION', from: 'self', why: '仅在用户允许时读取当前关联的 Wi-Fi 名称，系统遮盖时不触发场景。' },

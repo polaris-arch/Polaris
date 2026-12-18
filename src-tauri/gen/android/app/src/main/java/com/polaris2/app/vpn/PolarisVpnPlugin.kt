@@ -1,6 +1,7 @@
 // 本仓自有文件（非移植）。
 package com.polaris2.app.vpn
 
+import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
@@ -24,6 +25,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -218,6 +220,10 @@ class PollArgs {
      */
     var after: Long = 0
 }
+
+/** Android 17 起，targetSdk 37 的应用访问局域网要 ACCESS_LOCAL_NETWORK；更早的系统无此权限。 */
+internal fun needsLocalNetworkPermission(sdkInt: Int, granted: Boolean): Boolean =
+    sdkInt >= Build.VERSION_CODES.CINNAMON_BUN && !granted
 
 /**
  * Rust ↔ Kotlin/libbox 起停核桥的 Kotlin 半边。
@@ -584,6 +590,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         try {
             val intent = VpnService.prepare(activity)
             if (intent == null) {
+                requestLocalNetworkPermission()
                 invoke.resolve()
                 return
             }
@@ -613,6 +620,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         try {
             if (result.resultCode == Activity.RESULT_OK && VpnService.prepare(activity) == null) {
                 // 只回报授权，起核仍由 Rust 在检查本次连接未被取消后驱动。
+                requestLocalNetworkPermission()
                 invoke.resolve()
             } else {
                 invoke.reject("VPN 授权已取消或未获允许，请再次点击连接重试", ERR_VPN_PERMISSION_DENIED)
@@ -620,6 +628,19 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         } catch (e: Exception) {
             invoke.reject("无法确认 VPN 授权：${e.message}", ERR_VPN_PERMISSION_DENIED)
         }
+    }
+
+    /**
+     * targetSdk 37 起局域网访问要运行期授权：关闭「绕过局域网」或节点在局域网时，内核以本应用身份直连。
+     * 只在前台连接时顺带请求，结果不影响连接；拒绝后是否再弹由系统决定。后台起核不弹窗。
+     */
+    private fun requestLocalNetworkPermission() {
+        val granted = ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!needsLocalNetworkPermission(Build.VERSION.SDK_INT, granted) ||
+            (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true
+        ) return
+        ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), REQUEST_LOCAL_NETWORK)
     }
 
     private fun cancelVpnPermission() {
@@ -1460,6 +1481,8 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
 
         /** 与 Rust `runtime/proxy::code::VPN_PERMISSION_DENIED` 逐字对齐。 */
         const val ERR_VPN_PERMISSION_DENIED = "VPN_PERMISSION_DENIED"
+        // 低于 0x10000，不与 ActivityResultRegistry 的请求码相撞；结果不回读。
+        private const val REQUEST_LOCAL_NETWORK = 0x4c4e
 
         /** 与 Rust `runtime/proxy::code::STARTUP_FAILED` 逐字对齐。 */
         const val ERR_STARTUP_FAILED = "STARTUP_FAILED"

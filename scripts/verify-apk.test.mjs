@@ -1146,6 +1146,7 @@ const AAPT2_DUMP = [
   "uses-permission: name='android.permission.POST_NOTIFICATIONS'",
   "uses-permission: name='android.permission.ACCESS_NETWORK_STATE'",
   "uses-permission: name='android.permission.CHANGE_NETWORK_STATE'",
+  "uses-permission: name='android.permission.ACCESS_LOCAL_NETWORK'",
   "uses-permission: name='android.permission.ACCESS_WIFI_STATE'",
   "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'",
   "uses-permission: name='android.permission.ACCESS_FINE_LOCATION'",
@@ -1231,10 +1232,10 @@ test('NA05 real SDK AAPT2 reads original compiled manifest and permission-only b
   }
 });
 
-test('反向对照：出厂权限样本解析出 15 条请求 + 1 条声明，且判据全绿', () => {
+test('反向对照：出厂权限样本解析出 16 条请求 + 1 条声明，且判据全绿', () => {
   const parsed = parseAapt2Permissions(AAPT2_DUMP);
   assert.equal(parsed.packageName, 'com.polarisarch.polaris');
-  assert.equal(parsed.uses.length, 15);
+  assert.equal(parsed.uses.length, 16);
   assert.equal(parsed.declared.length, 1);
   parsed.declaredProtectionLevels = { 'com.polarisarch.polaris.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   assert.deepEqual(permissionViolations(parsed), []);
@@ -1321,11 +1322,11 @@ test('正面断言有牙：解析器只读到零星几条 ⇒ 红在下限，不
   assert.match(violations[0], /解析口径塌了/);
 });
 
-test('登记表自身：本仓自有恰 11 条、库注入恰 4 条，且每条都写了 from 与 why', () => {
-  // 网络场景增加用户主动申请的粗略和精准位置权限。仍区分本仓声明与依赖注入。
+test('登记表自身：本仓自有恰 12 条、库注入恰 4 条，且每条都写了 from 与 why', () => {
+  // 网络场景增加用户主动申请的粗略和精准位置权限；targetSdk 37 增加局域网权限。仍区分本仓声明与依赖注入。
   const self = APK_PERMISSION_REGISTRY.filter((e) => e.from === 'self');
   const injected = APK_PERMISSION_REGISTRY.filter((e) => e.from !== 'self');
-  assert.equal(self.length, 11, '本仓自有 uses-permission 的条数变了 —— 权限画像变了，来这里答一次题');
+  assert.equal(self.length, 12, '本仓自有 uses-permission 的条数变了 —— 权限画像变了，来这里答一次题');
   assert.equal(injected.length, 4, '库注入的条数变了 —— 依赖带进来的权限变了，逐条登记来源与理由');
   for (const entry of [...APK_PERMISSION_REGISTRY, ...APK_DECLARED_PERMISSIONS]) {
     assert.ok(entry.from && entry.from.length > 0, `${entry.name} 没写 from`);
