@@ -1241,15 +1241,15 @@ test('反向对照：出厂权限样本解析出 15 条请求 + 1 条声明，�
 });
 
 test('Debug 包只重基 applicationId 权限，Release 身份与其余权限仍严格验收', () => {
-  const debug = parseAapt2Permissions(AAPT2_DUMP.replaceAll('com.polarisarch.polaris', 'com.polaris2.app.debug'));
-  assert.equal(debug.packageName, 'com.polaris2.app.debug');
-  debug.declaredProtectionLevels = { 'com.polaris2.app.debug.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
+  const debug = parseAapt2Permissions(AAPT2_DUMP.replaceAll('com.polarisarch.polaris', 'com.polarisarch.polaris.debug'));
+  assert.equal(debug.packageName, 'com.polarisarch.polaris.debug');
+  debug.declaredProtectionLevels = { 'com.polarisarch.polaris.debug.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION': 2 };
   assert.deepEqual(permissionViolations(debug), []);
   const wrongPermission = parseAapt2Permissions(
-    AAPT2_DUMP.replace('package: com.polarisarch.polaris', 'package: com.polaris2.app.debug'),
+    AAPT2_DUMP.replace('package: com.polarisarch.polaris', 'package: com.polarisarch.polaris.debug'),
   );
   assert.ok(permissionViolations(wrongPermission).some((v) => v.includes('DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')));
-  for (const unexpectedId of ['com.polaris2.app', 'com.polarisarch.polaris.debug']) {
+  for (const unexpectedId of ['com.polaris2.app', 'com.polaris2.app.debug']) {
     const unexpected = parseAapt2Permissions(AAPT2_DUMP.replaceAll('com.polarisarch.polaris', unexpectedId));
     assert.match(permissionViolations(unexpected)[0], /applicationId/);
   }

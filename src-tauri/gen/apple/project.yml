@@ -13,7 +13,7 @@ settings:
     SWIFT_VERSION: 5.0
   configs:
     debug:
-      POLARIS_BUNDLE_ID: com.polaris2.app.debug
+      POLARIS_BUNDLE_ID: com.polarisarch.polaris.debug
     release:
       POLARIS_BUNDLE_ID: com.polarisarch.polaris
 settingGroups:

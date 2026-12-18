@@ -308,7 +308,7 @@ export const REQUIRED_ELF_SECTIONS = Object.freeze(['.text', '.dynamic', '.dynsy
  * `'self'` = 本仓 `AndroidManifest.xml` 自己写的；其余取值 = 注入它的那个库的坐标。
  */
 export const RELEASE_APP_ID = 'com.polarisarch.polaris';
-const DEBUG_APP_ID = 'com.polaris2.app.debug';
+const DEBUG_APP_ID = `${RELEASE_APP_ID}.debug`;
 const DYNAMIC_RECEIVER_SUFFIX = '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION';
 const DYNAMIC_RECEIVER_PERMISSION = RELEASE_APP_ID + DYNAMIC_RECEIVER_SUFFIX;
 

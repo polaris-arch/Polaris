@@ -2334,7 +2334,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				POLARIS_APP_GROUP = "group.$(POLARIS_BUNDLE_ID)";
-				POLARIS_BUNDLE_ID = com.polaris2.app.debug;
+				POLARIS_BUNDLE_ID = com.polarisarch.polaris.debug;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;

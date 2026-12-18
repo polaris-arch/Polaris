@@ -40,7 +40,7 @@
 //!   那一份。2026-09-06 实测两者已经不等：本仓自己声明 8 条，
 //!   `app/build/intermediates/packaged_manifests/arm64Debug/**/AndroidManifest.xml` 是 11 条 ——
 //!   多出的 `RECEIVE_BOOT_COMPLETED` / `WAKE_LOCK` 来自 `tauri-plugin-notification 2.3.3`、
-//!   `com.polaris2.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 来自 `androidx.core:core:1.13.1`
+//!   `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 来自 `androidx.core:core:1.13.1`
 //!   （出处见 `app/build/outputs/logs/manifest-merger-arm64-debug-report.txt`）。
 //!   出厂集由 `scripts/verify-apk.mjs` 的判据 ⑦ 在**产物侧**（`aapt2 dump permissions <apk>`）守。
 //! - **不覆盖 `MainActivity.kt` 与 `StatsBridge.kt`**：取材面只有 `PolarisVpnPlugin.kt` 与
