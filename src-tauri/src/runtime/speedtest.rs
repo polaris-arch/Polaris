@@ -1216,11 +1216,11 @@ pub struct TempNode {
     pub companion_outbounds: Vec<Value>,
     /// 是否走 `endpoints[]`（L3 端点，须额外配穿隧道 DNS，见 [`build_temp_core_config`]）。
     pub is_endpoint: bool,
-    /// WG 本地地址含 IPv6（端点 DNS 族别偏好的分流，对齐 上游 `:868`）。
+    /// 临时核是否允许经此端点查询 AAAA。动态分配地址的端点在协商前不能判为纯 v4。
     ///
     /// 纯 v4 ⇒ 给该入站前置一条 AAAA `predefined` 空答复（等价旧 `ipv4_only`）；
     /// 含 v6 ⇒ 不下发任何东西（等价旧 `prefer_ipv4`，见 [`build_temp_core_config`]）。
-    pub has_local_v6: bool,
+    pub allow_aaaa: bool,
 }
 
 /// 节点**没能进临时核**的具体成因。
@@ -1446,7 +1446,7 @@ fn build_temp_node(
             ep.system = Some(false);
             ep.name = None;
         }
-        let has_local_v6 = s
+        let allow_aaaa = s
             .wireguard_settings
             .as_ref()
             .is_some_and(|w| w.local_address.iter().any(|a| a.contains(':')));
@@ -1458,7 +1458,7 @@ fn build_temp_node(
             node,
             companion_outbounds: Vec::new(),
             is_endpoint: true,
-            has_local_v6,
+            allow_aaaa,
         });
     }
 
@@ -1486,7 +1486,7 @@ fn build_temp_node(
             node,
             companion_outbounds: Vec::new(),
             is_endpoint: true,
-            has_local_v6: false,
+            allow_aaaa: false,
         });
     }
 
@@ -1500,10 +1500,11 @@ fn build_temp_node(
             build_ikev2_endpoint(s, tag, Some(&resolver), None)
         }?;
         let is_v6 = |value: &Value| value.as_str().is_some_and(|address| address.contains(':'));
-        let has_local_v6 = endpoint.extra.get("address").is_some_and(|addresses| {
-            addresses
-                .as_array()
-                .map_or_else(|| is_v6(addresses), |list| list.iter().any(is_v6))
+        let allow_aaaa = endpoint.extra.get("address").is_none_or(|addresses| {
+            addresses.as_array().map_or_else(
+                || addresses.is_null() || is_v6(addresses),
+                |list| list.is_empty() || list.iter().any(is_v6),
+            )
         });
         let mut node = serde_json::to_value(endpoint).map_err(|_| "VPN 客户端端点序列化")?;
         set_bind_interface(&mut node, bind_interface).ok_or("VPN 客户端端点网卡绑定")?;
@@ -1513,7 +1514,7 @@ fn build_temp_node(
             node,
             companion_outbounds: Vec::new(),
             is_endpoint: true,
-            has_local_v6,
+            allow_aaaa,
         });
     }
 
@@ -1536,7 +1537,7 @@ fn build_temp_node(
             node: val,
             companion_outbounds: Vec::new(),
             is_endpoint: true,
-            has_local_v6: false,
+            allow_aaaa: false,
         });
     }
 
@@ -1575,7 +1576,7 @@ fn build_temp_node(
         node: val,
         companion_outbounds,
         is_endpoint: false,
-        has_local_v6: false,
+        allow_aaaa: false,
     })
 }
 
@@ -1682,7 +1683,7 @@ pub fn build_temp_core_config(
             //
             // 顺序有牙：抑制规则必须排在本节点 route 规则**之前** —— DNS 规则先匹配先命中，route 规则是
             // 该 inbound 的 catch-all，排它后面则 AAAA 先被 route 吃掉、抑制静默失效（且配置照样过校验）。
-            if !node.has_local_v6 {
+            if !node.allow_aaaa {
                 dns_rules.push(json!({
                     "inbound": [inbound_tag], "query_type": ["AAAA"],
                     // 空答复：等价旧 ipv4_only 的「不要 v6」，且不触发拒绝日志噪声。

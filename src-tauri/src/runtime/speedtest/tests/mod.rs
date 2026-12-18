@@ -870,7 +870,24 @@ fn vpn_client_speedtest_retains_ikev2_and_masque_endpoint_options() {
     assert!(endpoints[0]["detour"].is_null());
     assert_eq!(endpoints[1]["address"], "2001:db8::2/128");
     assert_eq!(endpoints[1]["capsule_include_context_id"], false);
-    assert!(plan.testable[1].has_local_v6);
+    assert!(
+        cfg["dns"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|rule| rule.get("query_type").is_none()),
+        "动态 IKEv2 与静态双栈/IPv6 均不抑制 AAAA"
+    );
+    let mut mq = nodes[1].clone();
+    let extra = &mut mq.masque_client_settings.as_mut().unwrap().extra;
+    extra.remove("address");
+    assert!(plan_temp_core(std::slice::from_ref(&mq), &env()).testable[0].allow_aaaa);
+    mq.masque_client_settings
+        .as_mut()
+        .unwrap()
+        .extra
+        .insert("address".to_owned(), json!("10.0.0.2/32"));
+    assert!(!plan_temp_core(&[mq], &env()).testable[0].allow_aaaa);
 }
 
 /// **纯代理配置零端点噪声**：没有端点节点时不得下发 `endpoints[]` / `dns.rules`
@@ -921,7 +938,7 @@ fn config_wires_endpoint_nodes_with_tunneled_dns() {
         node: json!({ "type": "wireguard", "tag": "out-e1111111" }),
         companion_outbounds: Vec::new(),
         is_endpoint: true,
-        has_local_v6: false,
+        allow_aaaa: false,
     };
     let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     assert_eq!(cfg["endpoints"].as_array().unwrap().len(), 1);
@@ -948,7 +965,7 @@ fn temporary_endpoint_refuses_unsolicited_ingress_but_keeps_outbound_test_path()
         node: json!({"type":"wireguard","tag":"out-e1111111"}),
         companion_outbounds: Vec::new(),
         is_endpoint: true,
-        has_local_v6: false,
+        allow_aaaa: false,
     };
     let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let reject = &cfg["route"]["rules"][0];
@@ -985,7 +1002,7 @@ fn config_suppresses_aaaa_before_routing_for_v4_only_endpoints() {
         node: json!({ "type": "wireguard", "tag": "out-e1111111" }),
         companion_outbounds: Vec::new(),
         is_endpoint: true,
-        has_local_v6: false,
+        allow_aaaa: false,
     };
     let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let rules = cfg["dns"]["rules"].as_array().unwrap();
@@ -1010,7 +1027,7 @@ fn config_suppresses_aaaa_before_routing_for_v4_only_endpoints() {
 /// WG 本地地址含 v6 → **不下发任何族别偏好**（等价旧 `prefer_ipv4`：无顶层 strategy 时内核默认
 /// 并发 A/AAAA 且 v4 排前）。对齐 上游 `:868-877`。
 ///
-/// **变异锁**：把抑制规则无条件下发（丢掉 `!node.has_local_v6` 判据）→ 规则数变 2 → 转红；
+/// **变异锁**：把抑制规则无条件下发（丢掉 `!node.allow_aaaa` 判据）→ 规则数变 2 → 转红；
 /// 那在真机上的后果是双栈 WG 端点的 v6 解析被砍掉。
 #[test]
 fn config_emits_no_family_preference_for_dual_stack_endpoints() {
@@ -1020,7 +1037,7 @@ fn config_emits_no_family_preference_for_dual_stack_endpoints() {
         node: json!({ "type": "wireguard" }),
         companion_outbounds: Vec::new(),
         is_endpoint: true,
-        has_local_v6: true,
+        allow_aaaa: true,
     };
     let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let rules = cfg["dns"]["rules"].as_array().unwrap();
@@ -1051,7 +1068,7 @@ fn temp_core_dns_never_sets_a_legacy_or_top_level_strategy() {
         node: json!({ "type": "wireguard", "tag": "out-e1111111" }),
         companion_outbounds: Vec::new(),
         is_endpoint: true,
-        has_local_v6: false,
+        allow_aaaa: false,
     };
     let cfg = build_temp_core_config(&[node], &[20001], "warn", None);
     let raw = serde_json::to_string(&cfg["dns"]).unwrap();
@@ -1214,7 +1231,7 @@ fn three_nodes() -> Vec<TempNode> {
             node: json!({}),
             companion_outbounds: Vec::new(),
             is_endpoint: false,
-            has_local_v6: false,
+            allow_aaaa: false,
         })
         .collect()
 }
@@ -1386,7 +1403,7 @@ async fn a_slow_node_does_not_block_the_rest_of_the_queue() {
             node: json!({}),
             companion_outbounds: Vec::new(),
             is_endpoint: false,
-            has_local_v6: false,
+            allow_aaaa: false,
         })
         .collect();
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -1450,7 +1467,7 @@ async fn never_exceeds_the_concurrency_limit() {
             node: json!({}),
             companion_outbounds: Vec::new(),
             is_endpoint: false,
-            has_local_v6: false,
+            allow_aaaa: false,
         })
         .collect();
     let live = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2387,7 +2404,7 @@ fn n_nodes(n: usize) -> Vec<TempNode> {
                 node: json!({}),
                 companion_outbounds: Vec::new(),
                 is_endpoint: false,
-                has_local_v6: false,
+                allow_aaaa: false,
             }
         })
         .collect()
@@ -2988,7 +3005,7 @@ fn naive_nodes(count: usize) -> Vec<TempNode> {
                 node: json!({ "type": "naive", "server": "example.com" }),
                 companion_outbounds: Vec::new(),
                 is_endpoint: false,
-                has_local_v6: false,
+                allow_aaaa: false,
             }
         })
         .collect()
@@ -3416,7 +3433,7 @@ fn mixed_nodes(n: usize, naive_every: usize) -> Vec<TempNode> {
                 },
                 companion_outbounds: Vec::new(),
                 is_endpoint: false,
-                has_local_v6: false,
+                allow_aaaa: false,
             }
         })
         .collect()
@@ -3441,7 +3458,7 @@ fn topped_out_batch() -> Vec<TempNode> {
                 },
                 companion_outbounds: Vec::new(),
                 is_endpoint: false,
-                has_local_v6: false,
+                allow_aaaa: false,
             }
         })
         .collect()

@@ -93,7 +93,7 @@ fn multi_protocol_credentials_and_free_text_never_reach_the_archive() {
                 protocol,
                 "wireguard" | "masque" | "openconnect" | "openvpn-client"
             ),
-            has_local_v6: false,
+            allow_aaaa: false,
         });
     }
     // Use the actual speedtest builder, including endpoint DNS rules and tags.
