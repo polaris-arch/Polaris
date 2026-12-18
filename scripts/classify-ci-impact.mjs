@@ -917,6 +917,8 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'src-tauri/src/clean_exit.rs': APP_LOGIC('退出清理'),
   'src-tauri/src/commands/': APP_LOGIC('IPC command 层'),
   'src-tauri/src/commands.rs': APP_LOGIC('IPC command 模块根'),
+  'src-tauri/src/desktop_profile_transfer.rs': APP_LOGIC('桌面首次启动时迁移同一用户的旧配置'),
+  'src-tauri/src/desktop_profile_transfer/': APP_LOGIC('桌面旧配置迁移的测试模块'),
   'src-tauri/src/events.rs': APP_LOGIC('事件通道定义'),
   'src-tauri/src/exit_lifecycle.rs': APP_LOGIC('退出生命周期'),
   'src-tauri/src/graphics_compat.rs': APP_LOGIC('图形后端兼容开关'),

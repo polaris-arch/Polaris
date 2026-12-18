@@ -385,6 +385,12 @@ const SITES: readonly Site[] = [
     why: '对账类：节点与订阅派生缓存的所有权必须跟随后端已落盘的权威配置；暂存编辑尚未应用，不能提前驱逐其对应缓存',
   },
   {
+    file: 'App.tsx',
+    shape: 'useAppStore((s)=>!!s.config&&!s.privacyMode)',
+    route: 'disk',
+    why: '旧配置导入提示须等当前配置读回且界面解锁，仅判断是否就绪，不展示或覆盖暂存值',
+  },
+  {
     file: 'mobile/app-wiring.ts',
     shape: 'useAppStore((s)=>s.config)',
     route: 'disk',

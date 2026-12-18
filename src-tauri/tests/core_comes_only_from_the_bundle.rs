@@ -417,6 +417,12 @@ fn release_core_resolution_has_exactly_one_leg() {
 /// 定义处（`runtime/proxy/core_binary.rs`、`runtime/core_paths.rs`）整文件不计。
 const CORE_PATH_SITES: &[(&str, &str, usize, &str)] = &[
     (
+        "desktop_profile_transfer.rs",
+        "core_filename(",
+        1,
+        "只按名称清理旧配置目录的退役内核文件",
+    ),
+    (
         "native_verification/proxy_carrier.rs",
         "\"sing-box\"",
         1,

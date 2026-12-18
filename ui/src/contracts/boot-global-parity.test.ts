@@ -30,6 +30,7 @@ interface BootGlobalContract {
 const BOOT_GLOBALS = [
   { name: '__POLARIS_SYSTEM_LANGUAGES__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_INITIAL_THEME__', kind: 'rust-seed-to-ts-read' },
+  { name: '__POLARIS_PREVIOUS_PROFILE__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_SCREEN__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_GENERATION__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_UPDATE_POPUP_INITIAL__', kind: 'rust-seed-to-ts-read' },
