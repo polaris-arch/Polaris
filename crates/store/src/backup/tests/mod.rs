@@ -655,7 +655,9 @@ fn merge_custom_rules_via_rule_sets_only() {
     let current = cfg();
     let backup = json!({ "customRuleSets": [{ "id": "nrs1" }] });
     let out = merge_categories(&current, &backup, &[C::CustomRules]);
-    assert_eq!(out.config["customRules"], json!([]));
+    assert_eq!(out.config["customRules"], current["customRules"]);
+    assert_eq!(out.config["routeRuleOrder"], current["routeRuleOrder"]);
+    assert!(!out.replaced_traffic_rules);
     assert_eq!(
         out.config["customRuleSets"],
         json!([{"id":"rs1"}, {"id":"nrs1"}])
@@ -682,7 +684,7 @@ fn merge_custom_rules_empty_is_skipped() {
 }
 
 #[test]
-fn skipped_rules_do_not_import_profiles_or_dns_resource_closure() {
+fn independent_profiles_keep_both_rule_planes_and_dns_resources() {
     let mut current = cfg();
     current["networkProfiles"] = json!([{"id":"local-profile"}]);
     let empty_rules_with_other_data = json!({
@@ -697,12 +699,75 @@ fn skipped_rules_do_not_import_profiles_or_dns_resource_closure() {
         &empty_rules_with_other_data,
         &[C::CustomRules, C::DnsRules],
     );
-    assert_eq!(out.skipped, vec![C::CustomRules, C::DnsRules]);
+    assert_eq!(out.skipped, vec![C::DnsRules]);
+    assert!(!out.replaced_traffic_rules);
+    for key in ["trafficRules", "dnsRules", "routeRuleOrder", "dnsRuleOrder"] {
+        assert_eq!(out.config[key], current[key]);
+    }
     assert_eq!(out.config["customRuleSets"], current["customRuleSets"]);
     assert_eq!(out.config["ruleResources"], current["ruleResources"]);
-    assert_eq!(out.config["networkProfiles"], current["networkProfiles"]);
+    assert_eq!(
+        out.config["networkProfiles"],
+        json!([{"id":"local-profile"}, {"id":"foreign-profile"}])
+    );
     assert_eq!(out.config["dnsServers"], current["dnsServers"]);
     assert_eq!(out.config["dnsDefaults"], current["dnsDefaults"]);
+}
+
+#[test]
+fn shared_data_exports_and_restores_under_the_selected_rule_plane() {
+    let current = with_scoped_rules();
+    let source = json!({
+        "servers":[],
+        "networkProfiles":[profile("independent-profile", "unused")],
+        "ruleResources":[{"id":"independent-resource","etag":"source-validator"}],
+    });
+    let current_resource = current["ruleResources"][0].clone();
+    let restored_resource = json!({"id":"independent-resource"});
+    let mut dns_source = source.clone();
+    dns_source["dnsServers"] = json!([{"id":"incoming-dns-server"}]);
+    let legacy = parse_backup_content(&source.to_string()).unwrap();
+    for (backup, owner) in [
+        (pick_categories(&source, &[C::CustomRules]), C::CustomRules),
+        (pick_categories(&dns_source, &[C::DnsRules]), C::DnsRules),
+        (legacy.config, C::CustomRules),
+    ] {
+        assert!(!has_backup_dns_rules(&backup));
+        let preview = detect_categories(&backup);
+        if owner == C::DnsRules {
+            assert_eq!(preview, [C::DnsRules, C::DnsResources]);
+        } else {
+            assert_eq!(preview, [owner]);
+        }
+        assert_eq!(count_category(&backup, owner), 2);
+        let restored = merge_categories(&current, &backup, &[owner]);
+        assert!(restored.skipped.is_empty());
+        assert!(restored.conflicts.is_empty());
+        assert_eq!(
+            restored.config["networkProfiles"].as_array().unwrap().len(),
+            4
+        );
+        assert_eq!(
+            restored.config["ruleResources"],
+            json!([current_resource, restored_resource])
+        );
+        for key in [
+            "trafficRules",
+            "dnsRules",
+            "routeRuleOrder",
+            "dnsRuleOrder",
+            "dnsServers",
+        ] {
+            assert_eq!(restored.config[key], current[key], "{owner:?} {key}");
+        }
+        let again = merge_categories(&restored.config, &backup, &[owner]);
+        assert_eq!(again.config, restored.config);
+        assert!(again.conflicts.is_empty());
+        assert_eq!(
+            merge_categories(&current, &backup, &[C::GeneralSettings]).config,
+            current
+        );
+    }
 }
 
 #[test]
@@ -748,6 +813,7 @@ fn preview_of_legacy_shared_rule_offers_both_rule_planes() {
     );
     assert_eq!(count_category(&parsed.config, C::CustomRules), 1);
     assert_eq!(count_category(&parsed.config, C::DnsRules), 1);
+    assert!(has_backup_dns_rules(&parsed.config));
     let current = cfg();
     let dns_only = merge_categories(&current, &parsed.config, &[C::DnsRules]);
     assert_eq!(dns_only.config["trafficRules"], current["trafficRules"]);
@@ -797,11 +863,15 @@ fn merge_empty_dns_resources_is_skipped_not_wiped() {
 #[test]
 fn merge_app_rules_family() {
     let current = cfg();
-    let backup = json!({ "appRules": [{ "id": "na1" }], "appRulesSeeded": false });
+    let mut backup = json!({ "appRules": [{ "id": "na1" }], "appRulesSeeded": false });
     let out = merge_categories(&current, &backup, &[C::AppRules]);
     assert_eq!(out.config["appRules"][0]["id"], json!("na1"));
     assert_eq!(out.config["appRulesSeeded"], json!(false));
-    assert_eq!(out.config["customAppPresets"], json!([]));
+    assert_eq!(out.config["customAppPresets"], current["customAppPresets"]);
+    backup["customAppPresets"] = json!([]);
+    let exported = pick_categories(&backup, &[C::AppRules]);
+    let restored = merge_categories(&current, &exported, &[C::AppRules]);
+    assert_eq!(restored.config["customAppPresets"], json!([]));
 }
 
 #[test]
@@ -810,6 +880,36 @@ fn merge_app_rules_empty_is_skipped() {
     let out = merge_categories(&current, &json!({ "appRules": [] }), &[C::AppRules]);
     assert_eq!(out.skipped, vec![C::AppRules]);
     assert_eq!(out.config["appRules"][0]["id"], json!("a1"));
+}
+
+#[test]
+fn independent_app_presets_preview_and_restore_without_replacing_rules() {
+    let mut current = cfg();
+    current["appRules"][0]["appId"] = json!("p1");
+    let source = json!({"appRules":[], "customAppPresets":[{"id":"p1"},{"id":"p2"}]});
+    let backup = pick_categories(&source, &[C::AppRules]);
+    assert_eq!(detect_categories(&backup), [C::AppRules]);
+    assert_eq!(count_category(&backup, C::AppRules), 2);
+    let restored = merge_categories(&current, &backup, &[C::AppRules]);
+    assert!(restored.skipped.is_empty());
+    assert!(restored.conflicts.is_empty());
+    assert_eq!(
+        restored.config["customAppPresets"],
+        source["customAppPresets"]
+    );
+    for key in ["appRules", "appRulesSeeded"] {
+        assert_eq!(restored.config[key], current[key]);
+    }
+    let mut sparse = backup;
+    sparse.as_object_mut().unwrap().remove("appRules");
+    assert_eq!(
+        merge_categories(&current, &sparse, &[C::AppRules]).config,
+        restored.config
+    );
+    sparse["customAppPresets"][0]["name"] = json!("different");
+    let conflict = merge_categories(&current, &sparse, &[C::AppRules]);
+    assert_eq!(conflict.config, current);
+    assert_eq!(conflict.conflicts, ["customAppPresets:p1"]);
 }
 
 #[test]
@@ -1696,8 +1796,16 @@ fn partial_restore_missing_or_empty_shared_tables_keeps_current_dependencies() {
         }
         let full = merge_categories(&current, &backup, &[C::CustomRules, C::DnsRules]);
         assert!(full.conflicts.is_empty());
-        assert_eq!(full.config["ruleResources"], json!([]));
-        assert_eq!(full.config["customRuleSets"], json!([]));
+        for key in ["ruleResources", "customRuleSets"] {
+            assert_eq!(
+                full.config[key],
+                if empty {
+                    json!([])
+                } else {
+                    current[key].clone()
+                }
+            );
+        }
     }
 }
 

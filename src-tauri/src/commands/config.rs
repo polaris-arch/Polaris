@@ -1460,7 +1460,7 @@ pub(crate) fn backup_import_save_core(
             .copied()
             .filter(|category| !outcome.skipped.contains(category))
             .collect();
-        let cross_disabled = if effective_selected.contains(&BackupCategory::CustomRules) {
+        let cross_disabled = if outcome.replaced_traffic_rules {
             sanitize_cross_platform_rules(&mut next, backup_platform, current_platform)
         } else {
             0

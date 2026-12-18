@@ -595,7 +595,7 @@ fn rule_restore_retains_its_baseline_and_cannot_claim_a_later_save() {
 }
 
 #[test]
-fn empty_foreign_rule_class_does_not_disable_or_clear_local_rules_and_dependencies() {
+fn independent_foreign_rule_dependencies_do_not_disable_or_clear_local_rules() {
     let dir = TestDir::new("polaris-backup-empty-foreign-rules");
     let manager = ConfigManager::new(dir.clone());
     let mut current = seeded_config(&manager, "target");
@@ -607,7 +607,8 @@ fn empty_foreign_rule_class_does_not_disable_or_clear_local_rules_and_dependenci
     let current = manager.load_full().unwrap();
     let backup = json!({
         "trafficRules": [], "customRuleSets": [], "ruleResources": [],
-        "networkProfiles": [{"id":"foreign-profile"}]
+        "networkProfiles": [{"id":"foreign-profile", "name":"Foreign", "enabled":true,
+            "probe":"auto", "match":{"ssids":["Fixture Network"]}}]
     });
     let saved = crate::commands::config::backup_import_save_core(
         &manager,
@@ -618,13 +619,26 @@ fn empty_foreign_rule_class_does_not_disable_or_clear_local_rules_and_dependenci
         None,
     )
     .unwrap();
-    assert_eq!(saved.skipped, [BackupCategory::CustomRules]);
+    assert!(saved.skipped.is_empty());
+    assert!(!saved.restored_traffic_rules);
     assert_eq!(saved.cross_platform_disabled_rules, 0);
     let reopened = ConfigManager::new(dir.clone()).load_full().unwrap();
-    assert_eq!(reopened["trafficRules"][0]["enabled"], true);
+    for key in [
+        "trafficRules",
+        "routeRuleOrder",
+        "dnsRules",
+        "dnsRuleOrder",
+        "dnsServers",
+    ] {
+        assert_eq!(reopened[key], current[key]);
+    }
     assert_eq!(reopened["customRuleSets"], current["customRuleSets"]);
     assert_eq!(reopened["ruleResources"], current["ruleResources"]);
-    assert_eq!(reopened["networkProfiles"], current["networkProfiles"]);
+    assert!(reopened["networkProfiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|profile| profile["id"] == "foreign-profile"));
 }
 
 #[test]
