@@ -152,9 +152,8 @@ struct QuickToggleIntent: SetValueIntent {
     init(connect: Bool) { value = connect }
 
     func perform() async throws -> some IntentResult {
-        // Earlier systems cannot open the App from here. The redrawn widget shows
-        // `needsApp` after a refusal or a failed start, and its button then opens the App.
-        if let reason = await QuickConnection.set(connected: value), #available(iOS 18.2, *) {
+        // A refusal or a failed start opens the App with the reason.
+        if let reason = await QuickConnection.set(connected: value) {
             return .result(opensIntent: OpenPolarisIntent(connect: value, reason: reason))
         }
         return .result()

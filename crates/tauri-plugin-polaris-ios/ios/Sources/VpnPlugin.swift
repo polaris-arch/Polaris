@@ -249,7 +249,7 @@ final class VpnPlugin: Plugin {
         return ("development", nil)
         #else
         var appStore = false
-        if #available(iOS 17.4, *), let distributor = try? await AppDistributor.current {
+        if let distributor = try? await AppDistributor.current {
             // The web case was added in 17.5. All other known distributors use their original installation source.
             switch distributor {
             case .appStore:

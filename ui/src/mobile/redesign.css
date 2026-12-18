@@ -511,7 +511,7 @@
 .h-sheet { max-width: 640px; margin-inline: auto; }
 .m-form-scrim, .mn-sheet-scrim, .h-scrim, .mr-sheet-scrim, .mc-scrim,
 :root[data-mobile-os='android'] .m-select-layer {
-  background: hsl(var(--scrim) / calc(var(--scrim-alpha) * .5)); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  background: hsl(var(--scrim) / calc(var(--scrim-alpha) * .5)); backdrop-filter: blur(6px);
 }
 .m-sheet-heading { display: flex; align-items: center; gap: 8px; min-height: 44px; flex: none; position: sticky; top: 0; z-index: 1; background: var(--m-sheet-surface); }
 :is(.m-select-panel,.mr-sheet,.mc-sheet,.h-breakdown-sheet) > .m-sheet-heading { border-bottom:1px solid var(--divider-quiet); }
@@ -1373,7 +1373,7 @@
 .m-scroll::before,
 .m-scroll::after {
   content:''; position:sticky; z-index:3; display:var(--m-edge, none); height:var(--edge); pointer-events:none;
-  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  backdrop-filter:blur(8px);
 }
 .m-scroll::before {
   --edge:calc(var(--m-scroll-safe-t, 0px) + var(--sp-3)); top:0; margin-bottom:calc(-1 * var(--edge));
@@ -1386,7 +1386,7 @@
    Only frost its bottom inset. The top is already outside UIKit's content area. */
 :root[data-mobile-os='ios']:not([data-ios-card]) .m-shell[data-navigation='native']:has(> .m-dock > .m-pending-slot:empty) .m-scroll::after { --m-edge:block; }
 @media (prefers-reduced-transparency:reduce) {
-  .m-scroll::before, .m-scroll::after { -webkit-backdrop-filter:none; backdrop-filter:none; }
+  .m-scroll::before, .m-scroll::after { backdrop-filter:none; }
 }
 .m-scroll::after {
   --edge:max(28px, calc(var(--m-scroll-safe-b, 0px) + var(--sp-3))); bottom:0; margin-top:calc(-1 * var(--edge));
@@ -1507,12 +1507,11 @@
     --m-close-glass-edge: color-mix(in srgb, var(--m-close-glass-base) 68%, transparent);
   }
 }
-@supports (color: color-mix(in srgb, white, black)) and ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+@supports (color: color-mix(in srgb, white, black)) and (backdrop-filter: blur(12px)) {
   :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
     [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
     button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
     background: var(--m-close-glass-face);
-    -webkit-backdrop-filter: blur(12px) saturate(1.15);
     backdrop-filter: blur(12px) saturate(1.15);
   }
 }
@@ -1521,7 +1520,6 @@
     [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
     button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
     background: var(--m-close-glass-base);
-    -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
@@ -1561,7 +1559,6 @@
 /* The existing dismiss target paints the full window without moving its panel. */
 [data-full-window-scrim] {
  background:transparent!important;
- -webkit-backdrop-filter:none!important;
  backdrop-filter:none!important;
  isolation:isolate;
  overflow:visible!important;
@@ -1575,7 +1572,6 @@
  inline-size:var(--m-sheet-mask-w);
  block-size:var(--m-sheet-mask-h);
  background:hsl(var(--scrim) / calc(var(--scrim-alpha) * .5));
- -webkit-backdrop-filter:blur(6px);
  backdrop-filter:blur(6px);
 }
 [data-full-window-scrim]::after {

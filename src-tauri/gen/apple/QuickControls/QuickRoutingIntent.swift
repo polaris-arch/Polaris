@@ -15,7 +15,7 @@ struct QuickRoutingIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         let done = await setRouting(mode)
-        if !done, #available(iOS 18.2, *) { return .result(opensIntent: OpenPolarisIntent()) }
+        if !done { return .result(opensIntent: OpenPolarisIntent()) }
         return .result()
     }
 }

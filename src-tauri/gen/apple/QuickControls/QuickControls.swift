@@ -6,7 +6,7 @@ import WidgetKit
 struct QuickControls: WidgetBundle {
     var body: some Widget {
         QuickWidget()
-        if #available(iOS 18.0, *) { QuickControl() }
+        QuickControl()
     }
 }
 
@@ -48,7 +48,6 @@ private struct QuickWidget: Widget {
     }
 }
 
-@available(iOS 18.0, *)
 private struct QuickControl: ControlWidget {
     private struct Provider: ControlValueProvider {
         let previewValue = QuickState.disconnected
@@ -299,12 +298,8 @@ private struct QuickWidgetView: View {
 
     /// The button does what the widget shows, even when that picture has become stale.
     @ViewBuilder private var toggle: some View {
-        // `QuickToggleIntent` judges again at the tap, but only opens the App from iOS 18.2 on.
-        let handsOver = if #available(iOS 18.2, *) { true } else { false }
+        // `QuickToggleIntent` judges again at the tap and opens the App when it cannot connect.
         switch snapshot.state {
-        case .needsApp where !handsOver:
-            Button(intent: OpenPolarisIntent(connect: true, reason: "")) { face("power", "quick_needs_app", .fg) }
-                .buttonStyle(.plain)
         case .disconnected, .needsApp:
             Button(intent: QuickToggleIntent(connect: true)) {
                 face("power", snapshot.state == .needsApp ? "quick_needs_app" : "quick_connect", .fg)

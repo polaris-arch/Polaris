@@ -921,7 +921,6 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         }
     }
 
-    @available(iOS 18.0, *)
     func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
         guard tabBarController === controller else { return false }
         if tab.identifier == Self.bottomActionIdentifier {
@@ -949,7 +948,6 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         return tab !== previous
     }
 
-    @available(iOS 18.0, *)
     func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
         // Rearranging the tabs also reports a selection. Only a tap moves the page.
         guard tappedTab == selectedTab.identifier else { return }

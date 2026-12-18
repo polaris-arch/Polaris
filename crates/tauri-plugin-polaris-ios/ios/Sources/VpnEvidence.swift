@@ -152,7 +152,7 @@ func vpnPostStatusNotification() {
 /// Widgets and controls only reread the system VPN status when asked to.
 func vpnReloadQuickControls() {
     WidgetCenter.shared.reloadAllTimelines()
-    if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
+    ControlCenter.shared.reloadAllControls()
 }
 #endif
 
