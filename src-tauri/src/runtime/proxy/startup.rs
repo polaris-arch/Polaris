@@ -532,8 +532,8 @@ pub(super) struct KernelGateCacheRecord {
 /// `errors.helperCoreMismatch`，本串进日志与无 emitter 时的状态。
 pub(super) fn helper_core_mismatch_message(why: &str) -> String {
     format!(
-        "无法确认提权助手将要运行的内核就是本应用配套的内核，已拒绝以 TUN 模式启动：{why}。\
-         请前往「设置 › 助手」检查受保护内核和助手状态。"
+        "无法确认 Polaris 提权助手将要运行的内核就是本应用配套的内核，已拒绝以 TUN 模式启动：{why}。\
+         请前往「设置 › Polaris 提权助手」检查受保护内核和服务状态。"
     )
 }
 
@@ -1244,7 +1244,7 @@ impl ProxyRuntime {
             && crate::runtime::helper::uses_trusted_release_registration(self.helper.platform())
         {
             (
-                "需要升级 Helper 才能登记选定的内核",
+                "需要升级 Polaris 提权助手才能登记选定的内核",
                 code::HELPER_UPGRADE_REQUIRED,
             )
         } else if !status.installed || status.upgradeable {

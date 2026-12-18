@@ -249,7 +249,7 @@ fn helper_failure_blocks_the_remaining_deletes() {
     match cfg {
         StepOutcome::NotAttempted { detail } => {
             assert!(
-                detail.contains("卸载提权助手"),
+                detail.contains("卸载 Polaris 提权助手"),
                 "必须点名是谁把它拦下的：{detail}"
             );
         }

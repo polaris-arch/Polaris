@@ -54,7 +54,7 @@ fn 报告头声明脱敏() {
 #[test]
 fn 可选行取不到就不渲染() {
     let md = build_diagnostic_report(&input());
-    assert!(!md.contains("Helper 状态"));
+    assert!(!md.contains("Polaris 提权助手状态"));
     assert!(!md.contains("系统代理实际值"));
     assert!(!md.contains("节点域名解析档位"));
 }
@@ -68,11 +68,11 @@ fn 可选行有值则渲染() {
     i.runtime.node_domain_resolver = Some("auto".into());
     i.runtime.started_via_helper = Some(true);
     let md = build_diagnostic_report(&i);
-    assert!(md.contains("- Helper 状态：installed"));
+    assert!(md.contains("- Polaris 提权助手状态：installed"));
     assert!(md.contains("- 系统代理实际值：127.0.0.1:7890"));
     assert!(md.contains("- 生效系统 DNS：223.5.5.5"));
     assert!(md.contains("- 节点域名解析档位：auto"));
-    assert!(md.contains("- 经提权 helper 启动：是"));
+    assert!(md.contains("- 经 Polaris 提权助手启动：是"));
 }
 
 #[test]

@@ -75,7 +75,7 @@ pub struct RuntimeSection {
     pub proxy_mode: String,
     pub proxy_mode_type: String,
     pub proxy_running: bool,
-    /// 经提权 helper 启动。
+    /// 经 Polaris 提权助手启动。
     pub started_via_helper: Option<bool>,
     pub helper_status: Option<String>,
     /// 实际生效的系统代理（脱敏无关，IP:port）。
@@ -215,9 +215,9 @@ fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticL
         lines.push(format!(
             "- {}{}",
             locale.pick(
-                "经提权 helper 启动：",
-                "經提權助手啟動：",
-                "Started via elevated helper: "
+                "经 Polaris 提权助手启动：",
+                "經 Polaris 提權助手啟動：",
+                "Started via Polaris Privileged Helper: "
             ),
             report_bool(v, locale)
         ));
@@ -225,7 +225,11 @@ fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticL
     if let Some(v) = &rt.helper_status {
         lines.push(format!(
             "- {}{v}",
-            locale.pick("Helper 状态：", "助手狀態：", "Helper status: ")
+            locale.pick(
+                "Polaris 提权助手状态：",
+                "Polaris 提權助手狀態：",
+                "Polaris Privileged Helper status: "
+            )
         ));
     }
     if let Some(v) = &rt.system_proxy {
@@ -343,9 +347,9 @@ fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticL
     lines.push(
         locale
             .pick(
-                "## helper logs（近期）",
-                "## helper 日誌（近期）",
-                "## Helper logs (recent)",
+                "## Polaris 提权助手日志（近期）",
+                "## Polaris 提權助手日誌（近期）",
+                "## Polaris Privileged Helper logs (recent)",
             )
             .into(),
     );

@@ -592,7 +592,7 @@ pub mod code {
 /// 本码也表示「装着但太旧」（见 [`code::HELPER_NOT_INSTALLED`]），故文案两种情形都要说到，动作
 /// 也是两个：安装，或升级。
 pub const HELPER_NOT_INSTALLED_MSG: &str =
-    "当前内核执行需要提权助手，但助手尚未安装或版本过旧。请到「设置 › 助手」安装或升级后重试。";
+    "运行当前内核需要 Polaris 提权助手。请到「设置 › Polaris 提权助手」安装或升级后重试。";
 
 /// [`code::HELPER_GATE_ABORTED`] 的用户可见兜底文案（zh）。渲染端另有 i18n key
 /// (`errors.helperGateAborted`) 覆写多语，此常量为无 emitter / 极早期失败时的兜底。
@@ -1354,7 +1354,7 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
             Some(rt) => {
                 let r = rt.helper().install_with_mode(HelperInstallMode::Upgrade);
                 if r.success {
-                    log::info!("helper 可升级提示：助手已兼容 → 继续起核");
+                    log::info!("Polaris 提权助手版本兼容，继续启动内核");
                 } else {
                     log::warn!(
                         "helper 可升级提示：升级未成功（{}）→ 仍用现有 helper 继续起核",

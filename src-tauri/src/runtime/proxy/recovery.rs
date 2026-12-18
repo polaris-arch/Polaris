@@ -224,7 +224,7 @@ impl ProxyRuntime {
                                             if token.is_none() && !identity_unobservable_logged {
                                                 identity_unobservable_logged = true;
                                                 log::warn!(
-                                                    "崩溃监测：本地与助手均无法核对 pid={p} 的进程身份，暂按 PID 探活"
+                                                    "崩溃监测：本地和 Polaris 提权助手均无法核对 pid={p} 的进程身份，暂按 PID 探活"
                                                 );
                                             }
                                             let verdict = pid_identity_verdict(

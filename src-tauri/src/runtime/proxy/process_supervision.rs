@@ -2407,7 +2407,7 @@ impl ProxyRuntime {
                 Err(e) => log::error!("helper 清扫任务 join 失败：{e}"),
             }
         } else {
-            log::error!("helper 未安装 → 无提权腿可用，root 孤儿核 {survivors:?} 清不掉");
+            log::error!("未安装 Polaris 提权助手，无法清理仍以管理员身份运行的内核 {survivors:?}");
         }
         let msg = format!(
             "上次遗留的 sing-box 核（pid {survivors:?}）以管理员权限运行且无法清理，\

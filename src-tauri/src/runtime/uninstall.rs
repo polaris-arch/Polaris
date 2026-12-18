@@ -113,7 +113,7 @@ impl UninstallStep {
         match self {
             Self::StopCore => "停止内核",
             Self::Autostart => "取消开机自启",
-            Self::Helper => "卸载提权助手",
+            Self::Helper => "卸载 Polaris 提权助手",
             Self::UserConfig => "删除用户配置",
             Self::CacheDir => "删除更新缓存",
             Self::Preferences => "清除应用偏好域",
@@ -262,11 +262,11 @@ pub fn requires_exit_of(steps: &[StepReport]) -> bool {
 #[must_use]
 pub fn stop_core_outcome(preflight: UninstallPreflight, stop_error: Option<&str>) -> StepOutcome {
     match preflight {
-        UninstallPreflight::ProceedDirectly => StepOutcome::skipped(
-            "无需停核：代理未运行，或内核不是经提权助手启动的（不归 helper 管，卸载不会让它变孤儿）",
-        ),
+        UninstallPreflight::ProceedDirectly => {
+            StepOutcome::skipped("无需停核：代理未运行，或当前内核不由 Polaris 提权助手管理")
+        }
         UninstallPreflight::StopCoreFirst => match stop_error {
-            None => StepOutcome::done("已零提权停止经提权助手启动的受管内核"),
+            None => StepOutcome::done("已通过 Polaris 提权助手停止受管内核"),
             Some(e) => StepOutcome::failed(format!(
                 "停止受管内核失败（{e}）：完全卸载已中止，一项都未删除 —— \
                  继续删下去会留下一个用户态杀不动的 root 内核占着 TUN，而能停它的应用刚好被删掉"
@@ -850,11 +850,11 @@ impl<H: HelperUninstallOps, A: AutostartOps> UninstallOps for SystemUninstallOps
 
     fn uninstall_helper(&self) -> StepOutcome {
         if !self.helper.supported() {
-            return StepOutcome::unsupported("当前平台没有提权助手实现");
+            return StepOutcome::unsupported("当前平台不支持 Polaris 提权助手");
         }
         if self.os != "windows" && !self.helper.installed() {
             return StepOutcome::unsupported(format!(
-                "提权助手未安装；受保护内核与历史退役数据未确认清除，未执行删除（{}）",
+                "Polaris 提权助手未安装。受保护内核与历史退役数据未确认清除，未执行删除（{}）",
                 self.helper.protected_core_dir()
             ));
         }
@@ -864,11 +864,11 @@ impl<H: HelperUninstallOps, A: AutostartOps> UninstallOps for SystemUninstallOps
             Ok(effect) => StepOutcome::Done {
                 detail: match effect {
                     HelperRemovalEffect::Removed => format!(
-                        "已卸载提权助手并清除受管内核（{}）；安全锁与审计证据按平台策略保留",
+                        "已卸载 Polaris 提权助手并清除受管内核（{}）。安全锁与审计证据按平台策略保留",
                         self.helper.protected_core_dir()
                     ),
                     HelperRemovalEffect::RetiredDataPreserved => format!(
-                        "已安全退役提权助手；受保护内核与数据仍保留，未执行删除（{}）",
+                        "已安全退役 Polaris 提权助手。受保护内核与数据仍保留，未执行删除（{}）",
                         self.helper.protected_core_dir()
                     ),
                 },

@@ -320,9 +320,9 @@ async fn helper_log_tail(state: &State<'_, AppRuntime>, locale: DiagnosticLangua
             format!(
                 "({}: {e})",
                 locale.pick(
-                    "读取助手日志失败",
-                    "讀取助手日誌失敗",
-                    "Could not read helper logs"
+                    "读取 Polaris 提权助手日志失败",
+                    "讀取 Polaris 提權助手日誌失敗",
+                    "Could not read Polaris Privileged Helper logs"
                 )
             )
         });
@@ -1153,7 +1153,14 @@ pub async fn logs_export(
     for (name, raw) in [
         ("app.log", app_log),
         ("sing-box logs", singbox_log),
-        ("helper logs", helper_log),
+        (
+            locale.pick(
+                "Polaris 提权助手日志",
+                "Polaris 提權助手日誌",
+                "Polaris Privileged Helper logs",
+            ),
+            helper_log,
+        ),
     ] {
         let recent = locale.pick("（近期）", "（近期）", " (recent)");
         let content = if raw.is_empty() { locale.empty() } else { &raw };

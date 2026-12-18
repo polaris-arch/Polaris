@@ -412,11 +412,11 @@ Var PolarisAutoStartPreviousDir
     ; Always ask the fixed native cleaner to establish SCM/tree absence or clean
     ; it under UAC; denied enumeration is never treated as an absent directory.
       !insertmacro PolarisSelectLang $R8 \
-        "Removing PolarisHelper service and ProgramData (one admin authorization required)..." \
-        "清理 PolarisHelper 服务与 ProgramData（需一次管理员授权）..." \
-        "清理 PolarisHelper 服務與 ProgramData（需一次系統管理員授權）..." \
-        "Удаление службы PolarisHelper и ProgramData (требуется одно подтверждение администратора)..." \
-        "در حال حذف سرویس PolarisHelper و ProgramData (یک تأیید مدیر لازم است)..."
+        "Removing Polaris Privileged Helper and the Polaris folder in ProgramData (one admin authorization required)..." \
+        "清理 Polaris 提权助手和 ProgramData 下的 Polaris 目录（需一次管理员授权）..." \
+        "清理 Polaris 提權助手和 ProgramData 下的 Polaris 目錄（需一次系統管理員授權）..." \
+        "Удаление привилегированного помощника Polaris и папки Polaris в ProgramData (требуется одно подтверждение администратора)..." \
+        "در حال حذف دستیار دارای دسترسی ویژهٔ Polaris و پوشهٔ Polaris در ProgramData (یک تأیید مدیر لازم است)..."
       DetailPrint "$R8"
 
       ; Payload is embedded in the uninstaller data block, independent of the
@@ -436,18 +436,18 @@ Var PolarisAutoStartPreviousDir
       ; 20 UAC cancelled; 23 launch/unknown completion; error = launcher failed.
       ${If} $R7 != 0
         !insertmacro PolarisSelectLang $R8 \
-          "Cleanup of the PolarisHelper service and the Polaris folder under ProgramData did not complete." \
-          "PolarisHelper 服务与 ProgramData 下 Polaris 目录的清理未完成。" \
-          "PolarisHelper 服務與 ProgramData 下 Polaris 目錄的清理未完成。" \
-          "Очистка службы PolarisHelper и папки Polaris в ProgramData не завершена." \
-          "پاک‌سازی سرویس PolarisHelper و پوشه Polaris در ProgramData کامل نشد."
+          "Cleanup of the Polaris Privileged Helper and the Polaris folder under ProgramData did not complete." \
+          "Polaris 提权助手与 ProgramData 下 Polaris 目录的清理未完成。" \
+          "Polaris 提權助手與 ProgramData 下 Polaris 目錄的清理未完成。" \
+          "Очистка привилегированного помощника Polaris и папки Polaris в ProgramData не завершена." \
+          "پاک‌سازی دستیار دارای دسترسی ویژهٔ Polaris و پوشه Polaris در ProgramData کامل نشد."
         ${If} $R7 == 20
           !insertmacro PolarisSelectLang $R8 \
-            "Administrator authorization was not granted; the PolarisHelper service and the Polaris folder under ProgramData were left in place." \
-            "未获得管理员授权，PolarisHelper 服务与 ProgramData 下的 Polaris 目录未清理。" \
-            "未取得系統管理員授權，PolarisHelper 服務與 ProgramData 下的 Polaris 目錄未清理。" \
-            "Права администратора не получены; служба PolarisHelper и папка Polaris в ProgramData не удалены." \
-            "مجوز مدیر دریافت نشد؛ سرویس PolarisHelper و پوشه Polaris در ProgramData حذف نشدند."
+            "Administrator authorization was not granted; the Polaris Privileged Helper and the Polaris folder under ProgramData were left in place." \
+            "未获得管理员授权，Polaris 提权助手与 ProgramData 下的 Polaris 目录未清理。" \
+            "未取得系統管理員授權，Polaris 提權助手與 ProgramData 下的 Polaris 目錄未清理。" \
+            "Права администратора не получены; привилегированный помощник Polaris и папка Polaris в ProgramData не удалены." \
+            "مجوز مدیر دریافت نشد؛ دستیار دارای دسترسی ویژهٔ Polaris و پوشه Polaris در ProgramData حذف نشدند."
         ${EndIf}
         ${If} $R7 == 2
           !insertmacro PolarisSelectLang $R8 \
