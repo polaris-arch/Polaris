@@ -1114,6 +1114,12 @@ impl HelperRuntime {
         self.dir.join(HELPER_TOKEN_FILE)
     }
 
+    pub(super) fn client_token_missing(&self) -> bool {
+        self.token_path()
+            .symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    }
+
     /// 构造生命周期管理器（生产 [`StdSysOps`]：真 launchctl/systemctl/sc + `fs::exists`；
     /// 单测经 `Self::never_installed_for_tests` 注入替身）。
     fn manager(&self) -> HelperManager {

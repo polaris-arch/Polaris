@@ -1022,20 +1022,32 @@ async fn helper_gate_repairs_an_unauthorized_desktop_client_only_when_interactiv
             });
 
     for platform in [Platform::Mac, Platform::Win] {
-        for (initial, decision, interactive, expected_code, expected_prompts) in [
-            (&unverified, Proceed, true, None, 1),
-            (&unverified, Abort, true, Some(code::HELPER_GATE_ABORTED), 1),
+        for (initial, decision, interactive, has_token, expected_code, expected_prompts) in [
+            (&unverified, Proceed, true, false, None, 1),
+            (
+                &unverified,
+                Abort,
+                true,
+                false,
+                Some(code::HELPER_GATE_ABORTED),
+                1,
+            ),
             (
                 &unverified,
                 Proceed,
                 false,
-                Some(code::HELPER_NOT_INSTALLED),
+                false,
+                Some(code::CORE_ADMISSION_UNAVAILABLE),
                 0,
             ),
-            (&authenticated, Proceed, true, None, 0),
-            (&actual_admission_failure, Proceed, true, None, 0),
+            (&unverified, Proceed, true, true, None, 0),
+            (&authenticated, Proceed, true, true, None, 0),
+            (&actual_admission_failure, Proceed, true, false, None, 0),
         ] {
             let dir = fresh_test_dir();
+            if has_token {
+                std::fs::write(dir.join("helper-client.token"), "fixture-token").unwrap();
+            }
             let helper = HelperRuntime::with_status_readbacks_for_tests(
                 dir.clone(),
                 platform,
