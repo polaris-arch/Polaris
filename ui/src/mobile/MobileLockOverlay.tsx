@@ -338,12 +338,13 @@ export function MobileLockOverlay({ locked: shielded, pending = false }: { locke
     if (begin()) void submitPrivacyUnlock(password, settle);
   };
 
+  // Sheet keyboard and focus handlers must yield to the shield even before privacy is resolved.
   return (
     <div
       role={locked ? 'dialog' : 'status'}
       aria-modal={locked || undefined}
       aria-label={t(locked ? 'privacy.title' : 'common.loading')}
-      data-overlay={locked ? 'privacy-lock' : 'privacy-pending'}
+      data-overlay="privacy-lock"
       style={{
         position: 'fixed',
         top: 0,

@@ -152,7 +152,7 @@ mockIPC(async (command, payload) => {
     case IPC_CHANNELS.CONFIG_GET:
       return ok({ ...DEMO_CONFIG, language: 'en-US', uiTheme: 'system', autoPrivacyMode: false });
     case IPC_CHANNELS.PROXY_GET_STATUS:
-      return ok({ running: false });
+      return ok({ running: false, ...(platform === 'android' ? { builtinRuleTags: ['geosite-ads'] } : {}) });
     case IPC_CHANNELS.SUBSCRIPTION_CREATE_LIST:
     case IPC_CHANNELS.TAILDROP_TASKS:
       return ok([]);
@@ -195,7 +195,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile privacy startu
         function record() {
           const host = document.querySelector('[data-mobile-layer-host]');
           if (host) {
-            const shield = document.querySelector('[data-overlay^="privacy-"]');
+            const shield = document.querySelector('[data-overlay="privacy-lock"]');
             frames.push({
               blocked: host.hasAttribute('inert'),
               opaque: !!shield && getComputedStyle(shield).backgroundColor.startsWith('rgb('),
@@ -211,8 +211,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile privacy startu
       });
       await page.goto(`${origin}/__privacy-startup?os=${os}`);
       await page.waitForFunction('window.__privacyStartup?.snapshots.length === 1 && window.privacyStartupFrames.length >= 3');
-      const pending = page.locator('[data-overlay="privacy-pending"]');
+      const pending = page.getByRole('status', { name: enUS.common.loading, exact: true });
       const lock = page.getByRole('dialog', { name: enUS.privacy.title });
+      const repair = page.locator('[role="dialog"]').filter({ hasText: enUS.resources.repairBuiltinTitle });
       const resolveSnapshot = (locked: boolean | null) => page.evaluate(`window.__privacyStartup.snapshots.at(-1)(${JSON.stringify(locked)})`);
       if (result === 'read failure') {
         await resolveSnapshot(null);
@@ -223,10 +224,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile privacy startu
         blocked && opaque && covered && name === enUS.common.loading && controls === 0)).toBe(true);
       expect(await page.evaluate('window.__privacyStartup.authReads')).toBe(0);
       if (os === 'android') {
+        await repair.waitFor({ state: 'attached' });
+        await page.keyboard.press('Escape');
         await page.waitForFunction('window.__privacyStartup.back');
         await page.evaluate('window.__privacyStartup.back()');
         expect(await page.evaluate('window.__privacyStartup.exits')).toEqual(['exit']);
         expect(await pending.isVisible()).toBe(true);
+        expect(await repair.count()).toBe(1);
       } else {
         await page.waitForFunction('window.__privacyStartup.tabs.length > 0');
         expect(await page.evaluate('window.__privacyStartup.tabs.every(visible => !visible)')).toBe(true);
@@ -250,6 +254,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile privacy startu
         await lock.waitFor({ state: 'detached' });
       } else {
         expect(await page.evaluate('window.__privacyStartup.authReads')).toBe(0);
+        await repair.waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+        await repair.waitFor({ state: 'detached' });
       }
       expect(await page.locator('[data-mobile-layer-host]').getAttribute('inert')).toBeNull();
       if (os === 'ios') await page.waitForFunction('window.__privacyStartup.tabs.at(-1) === true');
