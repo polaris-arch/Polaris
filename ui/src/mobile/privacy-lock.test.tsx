@@ -1271,4 +1271,78 @@ describe('F FLAG_SECURE：跟着开关走，两个方向都要有', () => {
       'window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)',
     );
   });
+
+  /*
+   * 回前台遮挡（Android）。WebView 回前台先画离开前那一帧，页面判锁要一次 IPC：
+   * 不盖的表现是锁屏挂上之前原页面露出约一秒（2026-12-18 模拟器录屏 17 帧）。
+   */
+  const mainActivity = (): string =>
+    readFileSync(
+      join(UI_SRC, '../../src-tauri/gen/android/app/src/main/java/com/polaris2/app/MainActivity.kt'),
+      'utf8',
+    );
+  const resumeScript = (seq: number): string => {
+    const js = /private const val PRIVACY_RESUME_JS = """([\s\S]*?)"""/.exec(mainActivity())?.[1];
+    expect(js, '`PRIVACY_RESUME_JS` 切不出来').toBeTruthy();
+    return (js ?? '').replace('__SEQ__', String(seq));
+  };
+  const runResume = (seq: number, hook: (() => Promise<void>) | undefined) => {
+    const posted: string[] = [];
+    const frames: Array<() => void> = [];
+    const win = { __polarisPrivacyResume: hook, polarisSecureScreen: { postMessage: (m: string) => posted.push(m) } };
+    const raf = (cb: () => void) => frames.push(cb);
+    // 跑的是原生注入页面的那段脚本本身。
+    const result = new Function('window', 'requestAnimationFrame', `return ${resumeScript(seq)};`)(win, raf) as boolean;
+    return { result, posted, frames };
+  };
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  it('🔴 回前台握手：钩子不在 ⇒ 返 false 让原生立即撤；在 ⇒ 判完锁再等两帧才回执本次序号', async () => {
+    const missing = runResume(3, undefined);
+    expect(missing.result, '钩子不在时没有告诉原生 —— 遮挡会一直挂着').toBe(false);
+    expect(missing.posted).toEqual([]);
+
+    let finish = (): void => undefined;
+    const hook = () => new Promise<void>((resolve) => { finish = resolve; });
+    const run = runResume(7, hook);
+    expect(run.result).toBe(true);
+    await flush();
+    expect(run.posted, '判锁还没完就回执 —— 撤遮挡时原页面露出').toEqual([]);
+    finish();
+    await flush();
+    expect(run.frames.length).toBe(1);
+    run.frames.shift()?.();
+    expect(run.frames.length).toBe(1);
+    expect(run.posted, '只等了一帧 —— 锁屏可能还没画出来').toEqual([]);
+    run.frames.shift()?.();
+    await flush();
+    expect(run.posted).toEqual(['reveal:7']);
+
+    const failing = runResume(8, () => Promise.reject(new Error('down')));
+    await flush();
+    failing.frames.shift()?.();
+    failing.frames.shift()?.();
+    await flush();
+    expect(failing.posted, '钩子抛错时遮挡永远撤不掉').toEqual(['reveal:8']);
+  });
+
+  it('🔴 跨语言：遮挡只在 FLAG_SECURE 时于 onStop 盖上，onResume 握手，只认本次序号的回执', () => {
+    const kt = maskRustComments(mainActivity());
+    const body = (name: string): string =>
+      new RegExp(`fun ${name}\\([\\s\\S]*?\\n  \\}`).exec(kt)?.[0] ?? '';
+    expect(/private const val SECURE_SCREEN_REVEAL\s*=\s*"reveal:"/.test(kt)).toBe(true);
+    expect(body('coverForPrivacy'), '遮挡不跟着隐私锁开关走').toMatch(
+      /if \(window\.attributes\.flags and WindowManager\.LayoutParams\.FLAG_SECURE == 0\) return/,
+    );
+    expect(body('onStop'), '进后台没有作废旧握手、盖上遮挡').toMatch(/privacyCoverSeq\+\+\s*coverForPrivacy\(\)/);
+    expect(body('onResume'), '回前台没有握手 —— 遮挡永远撤不掉').toContain('revealAfterPrivacyCheck()');
+    expect(body('revealAfterPrivacyCheck')).toMatch(
+      /if \(result != "true" && seq == privacyCoverSeq\) removePrivacyCover\(\)/,
+    );
+    expect(body('installSecureScreenBridge'), '回执不核序号 —— 旧握手能撤掉新遮挡').toContain(
+      '"$SECURE_SCREEN_REVEAL$privacyCoverSeq" -> removePrivacyCover()',
+    );
+  });
 });

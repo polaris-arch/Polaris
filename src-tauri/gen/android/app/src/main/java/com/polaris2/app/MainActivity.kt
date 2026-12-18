@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Surface
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.SystemBarStyle
@@ -148,6 +149,28 @@ private const val SECURE_SCREEN_ON = "on"
 
 /** 载荷：清掉 `FLAG_SECURE`。与 web 侧 `SECURE_SCREEN_OFF` 逐字相同。 */
 private const val SECURE_SCREEN_OFF = "off"
+
+/** 载荷前缀：页面已判完锁、锁屏已画好，可以撤回前台遮挡。后接本次握手的序号，旧握手的回执不认。 */
+private const val SECURE_SCREEN_REVEAL = "reveal:"
+
+/**
+ * 回前台握手（复用 iOS 的 `__polarisPrivacyResume`）。钩子不在返回 `false`，原生立即撤遮挡；
+ * 在则返回 `true`，原生只等回执。钩子判完锁、已锁时写好 store 后，再等两帧才回执：
+ * 钩子自带的 500ms 放行上限可能在锁屏还没画出来时就到点，这两帧不设上限，保证撤遮挡时锁屏已画进一帧。
+ * `__SEQ__` 换成本次握手的序号。
+ */
+private const val PRIVACY_RESUME_JS = """(() => {
+  const resume = window.__polarisPrivacyResume;
+  if (typeof resume !== 'function') return false;
+  Promise.resolve().then(resume).catch(() => {})
+    .then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    .then(() => window.polarisSecureScreen.postMessage('reveal:__SEQ__'));
+  return true;
+})()"""
+
+/** 回前台遮挡的底色，与页面 `--bg` 同值，撤掉时不闪色。 */
+private val PRIVACY_COVER_LIGHT = Color.rgb(0xF2, 0xF5, 0xF9)
+private val PRIVACY_COVER_DARK = Color.rgb(0x0A, 0x10, 0x17)
 
 /** logcat 标签。跳转失败只落日志 —— 用户可见的那一半由 web 侧的回执渲染。 */
 /**
@@ -382,6 +405,40 @@ class MainActivity : TauriActivity() {
 
   private var quickConnectRequested = false
 
+  /**
+   * 回前台遮挡。WebView 回前台先画离开前那一帧，页面判锁要一次 IPC，期间原页面可见。
+   * 隐私锁开着（窗口带 `FLAG_SECURE`）时在 `onStop` 盖上，`onResume` 握手后由页面回执撤掉。
+   */
+  private var privacyCover: View? = null
+  private var privacyCoverSeq = 0
+
+  private fun coverForPrivacy() {
+    if (privacyCover != null) return
+    if (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) return
+    val dark = polarisDark
+      ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+    privacyCover = View(this).apply {
+      setBackgroundColor(if (dark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
+      isClickable = true
+      (insetHost() as ViewGroup).addView(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+  }
+
+  private fun revealAfterPrivacyCheck() {
+    val webView = webViewTarget
+    if (privacyCover == null) return
+    if (webView == null) return removePrivacyCover()
+    val seq = ++privacyCoverSeq
+    webView.evaluateJavascript(PRIVACY_RESUME_JS.replace("__SEQ__", seq.toString())) { result ->
+      if (result != "true" && seq == privacyCoverSeq) removePrivacyCover()
+    }
+  }
+
+  private fun removePrivacyCover() {
+    privacyCover?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    privacyCover = null
+  }
+
   fun notifyLibboxReady() {
     runOnUiThread {
       webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('polaris-libbox-ready'))", null)
@@ -591,9 +648,13 @@ class MainActivity : TauriActivity() {
     // 系统栏外观：`WindowInsetsController` 的这两位不随本 Activity 的生命周期保管，
     // 后台期间被系统重置过就再也回不来 —— 重申一次是最便宜的兜底。
     reapplySystemBarAppearance()
+    revealAfterPrivacyCheck()
   }
 
   override fun onStop() {
+    // 先作废还没回执的握手：它判锁早于这次离开，回执不能撤下一次回前台的遮挡。
+    privacyCoverSeq++
+    coverForPrivacy()
     getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(viewportDisplayListener)
     AssociatedWifi.hostStopped(this)
     super.onStop()
@@ -715,6 +776,7 @@ class MainActivity : TauriActivity() {
       when (payload) {
         SECURE_SCREEN_ON -> window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         SECURE_SCREEN_OFF -> window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        "$SECURE_SCREEN_REVEAL$privacyCoverSeq" -> removePrivacyCover()
         else -> Log.w(TAG, "未知的 FLAG_SECURE 载荷，窗口标志不动：$payload")
       }
     }
