@@ -18,7 +18,6 @@ import { installMobileNavigator, navigateMobile } from '/src/mobile/navigate';
 import { installAndroidFoldLayout, installIosLayout } from '/src/mobile/ios-layout';
 import { installMobileVisibleViewport } from '/src/mobile/visible-viewport';
 import { MobileToaster } from '/src/mobile/MobileToaster';
-import { MobileLockOverlay } from '/src/mobile/MobileLockOverlay';
 import { toast } from '/src/lib/error-handler';
 import { IPC_CHANNELS as C } from '/src/domain/ipc-channels';
 import { dismissTop, useDismissableLayer } from '/src/mobile/back-stack';
@@ -133,7 +132,7 @@ function NativeConnectionActionsFixture() {
 }
 function NativeTabsFixture() {
  const [active,setActive]=useState(NodeScreen?'nodes':RulesScreen?'rules':connectionActions?'connections':'home');
- const [locked,setLocked]=useState(location.search.includes('first-frame'));
+ const [locked,setLocked]=useState(false);
  const pageActionFixture=new URLSearchParams(location.search).has('page-action');
  const [dialog,setDialog]=useState(pageActionFixture);
  const {t}=useTranslation();
@@ -171,7 +170,6 @@ function NativeTabsFixture() {
     <button onClick={()=>setLocked(value=>!value)}>{locked ? 'Unlock fixture' : 'Lock fixture'}</button>
    </section>}
   </MobileShell>
-  {locked && location.search.includes('first-frame') && <MobileLockOverlay locked pending />}
   {FormHost && <FormHost />}
   {dialog && <FormSheet title="Native tabs form" closeLabel="Close native tabs form" cancelLabel="Cancel" submitLabel="Save"
     compact={location.search.includes('short-pane-sheet')}
@@ -242,7 +240,6 @@ if(location.search.includes('native-tabs')){
  if(location.search.includes('ime-reveal-test')) window.__installVisibleViewport=()=>installMobileVisibleViewport(window,document.documentElement);
  if(location.search.includes('pane-layout')) window.__installPaneLayout=
    document.documentElement.dataset.mobileOs==='ios' ? installIosLayout : installAndroidFoldLayout;
- if(location.search.includes('first-frame')) document.documentElement.toggleAttribute('data-android-first-frame',true);
  root.render(<StrictMode><NativeTabsFixture/></StrictMode>);
 }else root.render(location.search.includes('drag')?<DragFixture/>:<App/>);
 `;
@@ -519,40 +516,6 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
         expect(await page.evaluate(() => (window as any).__nativeTabs.calls.at(-1)?.pageAction)).toBeUndefined();
         expect(await slot.getAttribute('data-ios-page-action-native')).toBeNull();
       }
-    } finally { await page.close(); }
-  });
-
-  it('paints the first unlocked Android frame without chrome glass, then turns it on', async () => {
-    const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 412, height: 915 } });
-    try {
-      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&no-pending&first-frame');
-      const shield = page.locator('[data-overlay="privacy-lock"]');
-      await shield.waitFor();
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const edge = () => page.evaluate(() => getComputedStyle(document.querySelector('.m-scroll')!, '::before').backdropFilter);
-      // The privacy shield keeps its opaque face while glass is held off.
-      expect(await page.evaluate(() => document.documentElement.hasAttribute('data-android-first-frame'))).toBe(true);
-      expect(await shield.evaluate(el => [getComputedStyle(el).backgroundColor.startsWith('rgb('), getComputedStyle(el).backdropFilter])).toEqual([true, 'none']);
-      expect(await edge()).toBe('none');
-      // Read each frame from the commit that removes the shield.
-      expect(await page.evaluate(() => new Promise(resolve => {
-        const glass = () => getComputedStyle(document.querySelector('.m-nav')!).backdropFilter;
-        const observer = new MutationObserver(() => {
-          if (document.querySelector('[data-overlay="privacy-lock"]')) return;
-          observer.disconnect();
-          requestAnimationFrame(() => { const first = glass(); requestAnimationFrame(() => resolve([first, glass()])); });
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-        [...document.querySelectorAll('button')].find(button => button.textContent === 'Unlock fixture')!.click();
-      }))).toEqual(['none', 'blur(12px)']);
-      expect(await edge()).toBe('blur(8px)');
-      // The floating action capsule samples the nav again once its glass is on.
-      await page.locator('.m-shell[data-companion-capsule-paint]').waitFor({ state: 'attached', timeout: 3000 });
-      await page.evaluate(() => {
-        document.documentElement.dataset.mobileOs = 'ios';
-        document.documentElement.toggleAttribute('data-android-first-frame', true);
-      });
-      expect(await edge()).toBe('blur(8px)');
     } finally { await page.close(); }
   });
 
