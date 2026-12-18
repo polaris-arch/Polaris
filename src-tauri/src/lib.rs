@@ -558,8 +558,9 @@ fn create_main_window(
         builder = builder
             .decorations(true)
             .resizable(true)
-            // 交通灯 inset 到侧栏 .side-chrome(36px 净空)内，别贴窗角（默认 ~7,7 太贴边）。真机微调。
-            .traffic_light_position(tauri::LogicalPosition::new(13.0, 18.0));
+            // 以折叠卡片的中线（8 + 80 / 2 = 48 pt）为准，展开时保持原位。
+            // Tao 的纵向参数是标题栏比按钮多出的高度，Mac 实测按钮上沿距卡片 10 pt。
+            .traffic_light_position(tauri::LogicalPosition::new(18.0, 23.0));
     }
     // C15/C16：start_hidden（--hidden / silentStart / 轻量前的隐藏建窗）→ 建成隐藏窗，覆盖 conf 的可见默认。
     // 靠托盘浮层的明确入口/Dock 唤出（`show_main_window`）；托盘缺失时 setup 末尾兜底显示（见 setup 无锚点分支）。
