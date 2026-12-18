@@ -30,6 +30,7 @@ import { HOME_CARD_ORDER } from './view-model';
 import { HOME_LANE_CARDS, homeLane } from './home-lanes';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
+import { useLatencyStore } from '@/store/use-latency-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
 
 /* ═══════════ 小原语（全部 code-rendered；本屏不引任何位图）═══════════ */
@@ -615,6 +616,8 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const hasSystemVpn = props.iosSystemVpn !== undefined || props.systemVpn !== undefined;
   const nodeLabel = props.node.kind === 'node' ? props.node : props.iosClosingNodeLabel;
   const exitUnconfirmed = hasSystemVpn || props.node.kind === 'unconfirmed';
+  // Until this connection's ledger has been read, no result is known; it is not "untested".
+  const latencyUnread = useLatencyStore(state => state.snapshot === null && !state.readError);
   const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : mobileLatencyLevel(props.node.latencyMs);
@@ -839,7 +842,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                     : props.node.kind !== 'node'
                       ? props.latencyCheck.blockedStatus
                       : props.node.serverId
-                        ? <MeasurementLabel serverId={props.node.serverId} displayedServer={props.node.displayedServer} purpose="current" translate={t} mobileGrade />
+                        ? latencyUnread ? '—' : <MeasurementLabel serverId={props.node.serverId} displayedServer={props.node.displayedServer} purpose="current" translate={t} mobileGrade />
                       : props.node.latencyMs === undefined
                         ? props.latencyCheck.blocked ? props.latencyCheck.blockedStatus : t('home.unlockStatus.idle')
                         : props.node.latencyMs === null

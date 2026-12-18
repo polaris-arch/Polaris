@@ -1200,6 +1200,19 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
     expect(stopped(undefined)).toContain('data-measurement-state="unmeasured"');
   });
 
+  it('读到本次连接的测速账本之前，当前延迟显示占位而不是「未测」', () => {
+    const node = { kind: 'node' as const, name: 'Sg01-L7', protocolLabel: 'VLESS', flagSrc: null, latencyMs: 85, latencyStale: true };
+    render({ node });
+    const server = { ...measurementServer('home-fixture'), name: node.name };
+    const card = () => cardSegments(renderToStaticMarkup(<HomeScreenView
+      {...baseProps({ node: { ...node, serverId: server.id, displayedServer: server } })} />)).get('node-status-card') ?? '';
+    expect(card()).toContain('85 ms · measurement.expired');
+    // A new connection context withdraws the old ledger before its first read.
+    useLatencyStore.getState().invalidate();
+    expect(card()).not.toContain('data-measurement-state');
+    expect(card()).toMatch(/h-latency-grade[^"]*">—</);
+  });
+
   it('非空卡头提供全部入口，空态不提供失效入口；完整列表不截断聚合项', () => {
     expect(render()).toContain('h-rulehits-all');
     expect(render({ ruleHits: [] })).not.toContain('h-rulehits-all');
