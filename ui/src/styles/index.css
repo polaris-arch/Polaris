@@ -571,6 +571,10 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   box-shadow: var(--navigation-capsule-shadow);
   pointer-events: none;
 }
+/* Leave room between the native macOS window buttons and the card's top edge. */
+:root[data-os="mac"] .win > .shell:has(> .side:not([hidden]))::before {
+  top: var(--sp-1);
+}
 .win > .shell > .main {
   border-inline-start: 1px solid transparent;
   /* Paint from the content edge so the sidebar's shadow cannot cross the
