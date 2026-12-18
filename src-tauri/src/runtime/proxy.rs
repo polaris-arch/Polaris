@@ -238,7 +238,8 @@ use crate::runtime::config::Decision;
 #[cfg(test)]
 use crate::runtime::helper::HelperStopOps;
 use crate::runtime::helper::{
-    HelperInstallMode, HelperLinuxResolvedOps, HelperRuntime, HelperStatusSnapshot,
+    HelperActionErrorCode, HelperInstallMode, HelperLinuxResolvedOps, HelperRuntime,
+    HelperStatusSnapshot,
 };
 // B7 跟随面：同上，仅 `proxy/tests/` 消费。
 #[cfg(test)]
@@ -1288,6 +1289,8 @@ impl ProxyErrorEmitter for AppHandleProxyErrorEmitter {
                 let r = rt.helper().install_with_mode(install_mode);
                 if r.success {
                     log::info!("TUN 提权引导：已处理安装请求 → 交由起核门复检");
+                } else if r.error_code == Some(HelperActionErrorCode::Cancelled) {
+                    return HelperGateDecision::Abort;
                 } else {
                     log::warn!(
                         "TUN 提权引导：helper 安装未成功（{}）→ 交由起核门复检裁定",

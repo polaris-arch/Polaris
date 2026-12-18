@@ -207,7 +207,9 @@ The release tag, APK filename and displayed iOS version still use the public ver
 
 ### Migrating desktop settings
 
-macOS, Windows and Linux use `com.polarisarch.polaris`. Before replacing a build with the old identifier `com.polaris.app`, export the categories you need from **Settings → Backup**. Save the `.polaris-backup` file outside the app directory and check that it opens in the preview. Disconnect and quit the old app, then replace it with the new build. On Windows, run the new NSIS installer over the existing installation to preserve the existing Helper. In the new app, preview and restore the selected categories. Set up any device-local credentials you need, such as the privacy-lock password. Verify your settings and connection before removing any old portable copy or app data.
+macOS, Windows and Linux use `com.polarisarch.polaris` as the app identifier and configuration directory name. When replacing a build with the old identifier `com.polaris.app`, use an existing `.polaris-backup` file that opens in the preview, or export the categories you need from **Settings → Backup** in the old app. Keep the file outside the app directory. Disconnect and quit the old app, then replace it with the new build. On Windows, run the new NSIS installer over the existing installation to preserve the Helper service.
+
+Open Backup in the new app, preview the file and restore the selected categories. System Proxy and Manual modes can use the bundled Core directly. The new configuration directory may require fresh system authorization the first time you use TUN or another feature that requires Helper. Set up any device-local credentials you need, such as the privacy-lock password. Verify your settings and connection before removing any old portable copy or app data.
 
 ### Migrating mobile settings
 

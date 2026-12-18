@@ -1043,6 +1043,18 @@ impl ProxyRuntime {
             .ok_or_else(|| TEST_CORE_NOT_INJECTED.to_string())
     }
 
+    fn helper_client_needs_repair(&self, status: &HelperStatusSnapshot) -> bool {
+        // The service may still be installed after an app identity change,
+        // while the new configuration directory has no authorized client.
+        self.helper.platform().has_token_line()
+            && status.installed
+            && status.needs_repair
+            && status.version.is_none()
+            && status.selected_core.as_ref().is_some_and(|core| {
+                core.state == SelectedCoreState::Unavailable && core.admission.is_none()
+            })
+    }
+
     fn report_helper_gate_failure(
         &self,
         status: &HelperStatusSnapshot,
@@ -1056,7 +1068,8 @@ impl ProxyRuntime {
                 "需要升级 Helper 才能登记选定的内核",
                 code::HELPER_UPGRADE_REQUIRED,
             )
-        } else if !status.installed || status.upgradeable {
+        } else if !status.installed || status.upgradeable || self.helper_client_needs_repair(status)
+        {
             (HELPER_NOT_INSTALLED_MSG, code::HELPER_NOT_INSTALLED)
         } else if HelperInstallMode::for_install_status(status) == HelperInstallMode::CoreOnly {
             ("本应用选定的内核尚未安装", code::HELPER_CORE_ABSENT)
@@ -1086,6 +1099,7 @@ impl ProxyRuntime {
     /// |---|---|
     /// | 非 TUN / 平台无 helper 实现 | `Ok(())` 放行（零弹框、零系统调用） |
     /// | 助手兼容且选定内核已安装 | `Ok(())` 放行（一次 `status()`，零弹框） |
+    /// | macOS / Windows 助手已装，客户端未完成握手且无内核准入错误 | 复用原生修复流程，完成授权后复检 |
     /// | **已装但可升级，选定内核不缺失** | 温和提示腿（[`maybe_prompt_helper_upgrade`](Self::maybe_prompt_helper_upgrade)），**恒 `Ok(())`** |
     /// | 助手已装，但选定内核缺失 | 先由现有助手登记并读回；仅确认助手缺少必要能力时提示升级 |
     /// | 需要门但被非交互抑制（崩溃自愈），或 emitter 未接线 | 报告缺失的前置条件 |
@@ -1129,6 +1143,9 @@ impl ProxyRuntime {
             .map_err(|error| format!("helper readiness task failed: {error}"))?;
         if self.gate.generation() != generation {
             return Ok(());
+        }
+        if self.helper_client_needs_repair(&status) {
+            return self.prompt_missing_helper_core(status, generation).await;
         }
         use crate::runtime::helper::{
             can_try_trusted_release_registration, TrustedReleaseCore,

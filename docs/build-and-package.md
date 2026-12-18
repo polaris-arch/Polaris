@@ -201,7 +201,9 @@ iOS 在 `src-tauri/tauri.ios.conf.json`、XcodeGen 的 `project.yml`、主 App �
 
 ### 桌面端配置迁移
 
-macOS、Windows 和 Linux 使用 `com.polarisarch.polaris`。从旧标识 `com.polaris.app` 换版前，在旧版「设置 → 备份」导出所需类别，将 `.polaris-backup` 文件保存到应用目录之外并确认可以预览。断开连接并退出旧版，然后用新版安装件替换原应用。Windows 已安装版直接运行新版 NSIS 安装器，使用其更新流程保留现有 Helper。打开新版，在备份页预览并恢复所选类别。隐私锁密码等本机凭据在新版按需重新设置。确认配置及连接正常后再处理旧的便携副本或旧应用数据。
+macOS、Windows 和 Linux 使用 `com.polarisarch.polaris` 作为应用标识和配置目录名。从旧标识 `com.polaris.app` 换版时，使用已有的可预览 `.polaris-backup` 文件，或在旧版「设置 → 备份」导出所需类别，将文件保存在应用目录之外。断开连接、退出旧版，再用新版安装件替换原应用。Windows 已安装版通过新版 NSIS 安装器更新，保留现有 Helper 服务。
+
+在新版备份页预览并恢复所选类别。系统代理和手动模式可直接使用随包内核。首次使用 TUN 等依赖 Helper 的功能时，新配置目录可能需要重新获得系统授权。隐私锁密码等本机凭据也按需重新设置。确认配置及连接正常后再处理旧的便携副本或旧应用数据。
 
 ### 移动端配置迁移
 

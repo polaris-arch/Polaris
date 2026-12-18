@@ -986,6 +986,95 @@ async fn helper_gate_proceed_without_successful_install_still_blocks() {
 }
 
 #[tokio::test]
+async fn helper_gate_repairs_an_unauthorized_desktop_client_only_when_interactive() {
+    use crate::runtime::helper::{
+        SelectedCoreSnapshot, SelectedCoreState, TrustedReleaseRegistrationError,
+    };
+    use HelperGateDecision::{Abort, Proceed};
+
+    let unverified = HelperStatusSnapshot {
+        ready: false,
+        version: None,
+        needs_repair: true,
+        selected_core: Some(SelectedCoreSnapshot {
+            id: "a".repeat(64),
+            version: "1.15.0".into(),
+            provider_fingerprint: "b".repeat(64),
+            state: SelectedCoreState::Unavailable,
+            admission: None,
+        }),
+        ..installed_helper_status(false)
+    };
+    let mut actual_admission_failure = unverified.clone();
+    actual_admission_failure
+        .selected_core
+        .as_mut()
+        .unwrap()
+        .admission = Some("UnsupportedCapability".into());
+    let mut authenticated = installed_helper_status(false);
+    authenticated.selected_core =
+        unverified
+            .selected_core
+            .clone()
+            .map(|core| SelectedCoreSnapshot {
+                state: SelectedCoreState::Present,
+                ..core
+            });
+
+    for platform in [Platform::Mac, Platform::Win] {
+        for (initial, decision, interactive, expected_code, expected_prompts) in [
+            (&unverified, Proceed, true, None, 1),
+            (&unverified, Abort, true, Some(code::HELPER_GATE_ABORTED), 1),
+            (
+                &unverified,
+                Proceed,
+                false,
+                Some(code::HELPER_NOT_INSTALLED),
+                0,
+            ),
+            (&authenticated, Proceed, true, None, 0),
+            (&actual_admission_failure, Proceed, true, None, 0),
+        ] {
+            let dir = fresh_test_dir();
+            let helper = HelperRuntime::with_status_readbacks_for_tests(
+                dir.clone(),
+                platform,
+                initial.clone(),
+                authenticated.clone(),
+                Err(TrustedReleaseRegistrationError::Unavailable),
+            );
+            let rt = test_runtime_in_on(dir, helper);
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            rt.set_error_emitter(Box::new(RecordingErrorEmitter {
+                helper_gate_calls: Arc::clone(&calls),
+                helper_gate_decision: decision,
+                ..Default::default()
+            }));
+            let generation = rt.gate.generation();
+            for mode in [ProxyModeType::SystemProxy, ProxyModeType::Manual] {
+                rt.run_helper_gate(mode, generation).await.unwrap();
+            }
+            assert_eq!(rt.helper.status_reads_for_tests(), 0);
+            let start = rt.run_helper_gate(ProxyModeType::Tun, generation);
+            let result = if interactive {
+                start.await
+            } else {
+                with_helper_gate_suppressed(start).await
+            };
+            assert_eq!(
+                result.map_err(|error| error.code),
+                expected_code.map_or(Ok(()), |code| Err(Some(code)))
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), expected_prompts);
+            assert_eq!(
+                rt.helper.status_reads_for_tests(),
+                1 + usize::from(expected_prompts == 1 && decision == Proceed)
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn missing_core_requires_install_and_readback_even_with_an_installed_helper() {
     use crate::runtime::helper::{SelectedCoreSnapshot, SelectedCoreState};
     use crate::runtime::helper::{TrustedReleaseCore, TrustedReleaseRegistrationError};
