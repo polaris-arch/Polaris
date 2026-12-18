@@ -302,6 +302,8 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     private var wantedPageAction: TabNavigationSnapshot.PageAction?
     private var wantedCard: TabNavigationSnapshot.Card?
     private var card: SheetCardController?
+    private let cardBackdrop = UIVisualEffectView(effect: nil)
+    private var reduceTransparencyObservation: NSObjectProtocol?
     private var cardMoving = false
     private var pageSnapshot: UIView?
     /// The posture the page last laid out for.
@@ -389,6 +391,11 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
             return nil
         }
         controller.delegate = self
+        reduceTransparencyObservation = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshCardBackdrop() }
+        }
         if #available(iOS 27.1, *) {
             // Only a foldable reports a hinge. Other phones keep their Web sheets.
             tabView.addInteraction(UIHingeInteraction { [weak self] _, update in
@@ -533,7 +540,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         cardMoving = true
         update(card, with: wanted, animated: false)
         card.appearing = { [weak self, weak card] in
-            guard let self, let card else { return }
+            guard let self, let card, self.card === card else { return }
             self.pagePosture = self.posture
             self.pageHasKeyboard = false
             self.moveWebview(into: card)
@@ -547,6 +554,27 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
                 self.syncCard()
             }
         }
+    }
+
+    private func placeCardBackdrop(for card: SheetCardController) {
+        guard let presentation = card.navigationController?.presentationController,
+              let container = presentation.containerView, cardBackdrop.superview !== container,
+              let presented = presentation.presentedView,
+              let cardLayer = sequence(first: presented, next: { $0.superview })
+                .first(where: { $0.superview === container }) else { return }
+        // The presentation spans the page snapshot and bars. UIKit still owns
+        // the dimming and outside touches, and the window's privacy cover stays above.
+        cardBackdrop.frame = container.bounds
+        cardBackdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cardBackdrop.isUserInteractionEnabled = false
+        cardBackdrop.accessibilityElementsHidden = true
+        container.insertSubview(cardBackdrop, belowSubview: cardLayer)
+        refreshCardBackdrop()
+    }
+
+    private func refreshCardBackdrop() {
+        guard cardBackdrop.superview != nil, card?.navigationController?.isBeingDismissed == false else { return }
+        cardBackdrop.effect = UIAccessibility.isReduceTransparencyEnabled ? nil : UIBlurEffect(style: .systemUltraThinMaterial)
     }
 
     /// The page's area, and the fold across it.
@@ -643,6 +671,7 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
     @available(iOS 27.0, *)
     private func layoutCard(_ card: SheetCardController) {
         guard let webview, webview.superview === card.slot else { return }
+        placeCardBackdrop(for: card)
         let page = controller.contentArea.size
         card.pageWidth.constant = page.width
         let frame = CGRect(origin: .zero, size: page)
@@ -734,10 +763,17 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         pageSnapshot = nil
         callCard("settle", [:]) { picture?.removeFromSuperview() }
         controller.dismiss(animated: true) { [weak self] in
-            self?.card = nil
-            self?.cardMoving = false
-            self?.syncCard()
+            guard let self, self.card === card else { return }
+            self.cardBackdrop.removeFromSuperview()
+            self.cardBackdrop.effect = nil
+            self.card = nil
+            self.cardMoving = false
+            self.syncCard()
         }
+        card.transitionCoordinator?.animate(alongsideTransition: { [weak self, weak card] _ in
+            guard let self, let card, self.card === card else { return }
+            self.cardBackdrop.effect = nil
+        })
     }
 
     /// The bar's empty space is outside the document, which still has to close its panel.
@@ -803,6 +839,12 @@ final class SystemTabNavigation: NSObject, UITabBarControllerDelegate, UIAdaptiv
         managed = false
         removePageAction()
         backgroundObservation = nil
+        if let reduceTransparencyObservation {
+            NotificationCenter.default.removeObserver(reduceTransparencyObservation)
+            self.reduceTransparencyObservation = nil
+        }
+        cardBackdrop.removeFromSuperview()
+        cardBackdrop.effect = nil
         controller.delegate = nil
         // UIKit can remove the previously selected page before the new page
         // enters the window. Ownership survives that temporary disconnection.
