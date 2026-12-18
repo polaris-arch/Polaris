@@ -17,7 +17,7 @@
  * 本组件不调 `setPrivacyMode(false)`，也不手改 store。认证与结局判定与移动端共用 `mobile/privacy-lock.ts`。
  *
  * # 冷启动
- * 首帧同样盖住内容，等原生状态确认后再显示锁定文案和认证控件。
+ * 首帧同样盖住内容。短暂等待只显示实色底，慢查询显示加载提示，确认锁定后才显示标志和认证控件。
  * 自动弹系统认证前再向后端确认锁定状态。
  */
 
@@ -160,13 +160,13 @@ export default function LockOverlay() {
       style={{ position: 'fixed', inset: 0, margin: 0, width: '100vw', height: '100vh', maxWidth: 'none', maxHeight: 'none', border: 0, background: 'hsl(var(--bg))' }}>
 
       <div className="lock-box">
-        <div className="lock-mk">
-          <svg viewBox="-46 -46 92 92">
-            <use href="#polarisStar" />
-          </svg>
-        </div>
         {locked ? (
           <>
+            <div className="lock-mk">
+              <svg viewBox="-46 -46 92 92">
+                <use href="#polarisStar" />
+              </svg>
+            </div>
             <h3>{t('privacy.title')}</h3>
             <p>{t(subtitleKey)}</p>
             {method === 'system' && auth !== null && (
@@ -228,7 +228,7 @@ export default function LockOverlay() {
             )}
           </>
         ) : (
-          <span className="spinner spin-inline" role="status" aria-label={t('common.loading')} />
+          <div className="lock-pending" role="status">{t('common.loading')}</div>
         )}
       </div>
     </dialog>

@@ -1015,6 +1015,9 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
 .overlay[hidden],.modal[hidden],.float-win[hidden],.tray-menu[hidden]{ display:none; }
 #lock-overlay{ background:hsl(var(--bg)); flex-direction:column; }
 .lock-box{ text-align:center; }
+/* On a slow privacy read show progress without delaying the window or the lock transition. */
+.lock-pending{ visibility:hidden; color:hsl(var(--fg-dim)); animation:lock-pending-show 1ms 400ms forwards; }
+@keyframes lock-pending-show{ to{ visibility:visible; } }
 .lock-mk{ width:64px; height:64px; margin:0 auto 18px; border-radius:16px; display:grid; place-items:center;
   background:hsl(var(--logo-tile)); border:1px solid hsl(var(--logo-tile-bd)); box-shadow:0 10px 28px -12px hsl(var(--shadow)/0.34); }
 .lock-mk svg{ width:52px; height:52px; color:#fff; }

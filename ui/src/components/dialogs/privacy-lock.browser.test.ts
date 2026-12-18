@@ -80,6 +80,7 @@ if (mode === 'cold-start') {
           shielded: !!document.querySelector('#lock-overlay:modal'),
           inert: document.querySelector('.shell')?.hasAttribute('inert'),
           resolved: useAppStore.getState().privacyModeResolved,
+          branded: !!document.querySelector('#lock-overlay .lock-mk'),
         };
         return;
       case IPC_CHANNELS.CONFIG_GET_PRIVACY_MODE:
@@ -153,17 +154,24 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
       await page.goto(origin + '/__privacy?mode=cold-start&immediate=' + outcome);
       await page.waitForFunction('window.__lockTest?.atReady');
       const locked = outcome === 'locked';
-      expect(await page.evaluate('window.__lockTest.atReady')).toEqual({ resolved: true, shielded: locked, inert: locked });
+      expect(await page.evaluate('window.__lockTest.atReady')).toEqual({ resolved: true, shielded: locked, inert: locked, branded: locked });
     } finally { await page.close(); }
   }, 15_000);
 
   it.each(['unlocked', 'locked', 'read failure'] as const)('shields every startup frame until the native result: %s', async (outcome) => {
-    const page = await browser.newPage({ locale: 'en-US' });
-    type StartupFrame = { shielded: boolean; title: string | null; authControls: number };
+    const page = await browser.newPage({ locale: 'en-US', reducedMotion: outcome === 'read failure' ? 'reduce' : 'no-preference' });
+    type StartupFrame = { shielded: boolean; title: string | null; authControls: number; branded: boolean };
     try {
       await page.addInitScript(() => {
         const frames: StartupFrame[] = [];
         Object.assign(window, { lockStartupFrames: frames });
+        const startupMount = new MutationObserver(() => {
+          const loading = document.querySelector('#lock-overlay .lock-pending');
+          if (!loading) return;
+          Object.assign(window, { lockLoadingAtMount: getComputedStyle(loading).visibility });
+          startupMount.disconnect();
+        });
+        startupMount.observe(document, { childList: true, subtree: true });
         function record() {
           if (document.querySelector('.shell')) {
             const dialog = document.querySelector<HTMLDialogElement>('#lock-overlay[open]');
@@ -175,6 +183,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
                   dialog.contains(document.elementFromPoint(x, y))),
               title: dialog?.getAttribute('aria-label') ?? null,
               authControls: dialog?.querySelectorAll('button, input').length ?? 0,
+              branded: !!dialog?.querySelector('.lock-mk'),
             });
           }
           requestAnimationFrame(record);
@@ -184,7 +193,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
       await page.goto(origin + '/__privacy?mode=cold-start');
       await page.waitForFunction('window.__lockTest?.privacyRequests?.length === 1 && window.lockStartupFrames.length >= 3');
       await page.waitForFunction('window.__lockTest?.atReady');
-      expect(await page.evaluate('window.__lockTest.atReady')).toEqual({ resolved: false, shielded: true, inert: true });
+      expect(await page.evaluate('window.__lockTest.atReady')).toEqual({ resolved: false, shielded: true, inert: true, branded: false });
       const overlay = page.locator('#lock-overlay');
       await page.keyboard.press('Tab');
       await page.keyboard.press('Escape');
@@ -193,9 +202,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1').each([
         await page.evaluate('window.__lockTest.privacyRequests[0]({ success: false, error: "Synthetic snapshot failure" })');
         await page.waitForFunction('window.__lockTest.privacyRequests.length === 2');
       }
+      const loading = overlay.getByRole('status').filter({ hasText: 'Loading…' });
+      await loading.waitFor({ state: 'visible' });
       const frames = await page.evaluate<StartupFrame[]>('window.lockStartupFrames');
       expect(frames.length).toBeGreaterThanOrEqual(3);
-      expect(frames).toEqual(frames.map(() => ({ shielded: true, title: 'Loading…', authControls: 0 })));
+      expect(await page.evaluate('window.lockLoadingAtMount')).toBe('hidden');
+      expect(frames.every(({ shielded, title, authControls, branded }) =>
+        shielded && title === 'Loading…' && authControls === 0 && !branded,
+      )).toBe(true);
       expect(await page.evaluate('window.__lockTest.authCalls')).toBe(0);
 
       // Resolve the first read or the automatic retry, whichever is pending.
