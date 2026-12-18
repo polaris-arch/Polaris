@@ -1392,33 +1392,43 @@ impl ProxyRuntime {
 
     #[cfg(target_os = "macos")]
     fn deferred_dns_watcher_has_work(&self, generation: u64) -> bool {
-        self.deferred_dns_watcher_is_current(generation) && self.has_detached_dns_restore()
+        self.deferred_dns_watcher_is_current(generation)
+            && self.dns_controller.lock().is_ok_and(|controller| {
+                controller.has_deferred_dns_restore() && !controller.has_active_marker()
+            })
     }
 
     #[cfg(target_os = "macos")]
-    fn has_detached_dns_restore(&self) -> bool {
-        self.dns_controller.lock().is_ok_and(|controller| {
-            controller.has_deferred_dns_restore() && !controller.has_active_marker()
-        })
-    }
+    pub(super) async fn reconcile_deferred_dns_after_subscribe(self: &Arc<Self>, generation: u64) {
+        use super::network_monitor::NETWORK_WATCHER_DEBOUNCE_MS;
+        use std::time::Duration;
 
-    #[cfg(target_os = "macos")]
-    pub(super) async fn reconcile_detached_dns_after_subscribe(self: &Arc<Self>, generation: u64) {
         let runtime = Arc::clone(self);
-        if !tokio::task::spawn_blocking(move || runtime.has_detached_dns_restore())
-            .await
-            .unwrap_or(false)
+        if !tokio::task::spawn_blocking(move || {
+            runtime
+                .dns_controller
+                .lock()
+                .is_ok_and(|controller| controller.has_deferred_dns_restore())
+        })
+        .await
+        .unwrap_or(false)
         {
             return;
         }
         self.wait_for_network_settled().await;
-        let runtime = Arc::clone(self);
-        let result =
-            tokio::task::spawn_blocking(move || runtime.retry_deferred_system_dns(generation))
-                .await;
-        if let Ok(Err(error)) = result {
-            self.publish_dns_reconcile_failure(generation, Some(&error));
+        // An outer Restart can still be publishing after its Start settles.
+        if self.gate.is_busy()
+            && self
+                .sleep_unless_superseded(
+                    generation,
+                    Duration::from_millis(NETWORK_WATCHER_DEBOUNCE_MS),
+                )
+                .await
+        {
+            return;
         }
+        let dns = self.reconcile_system_dns_best_effort(generation).await;
+        self.finish_network_observation(generation, false, dns);
     }
 
     #[cfg(any(target_os = "macos", test))]

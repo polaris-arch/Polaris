@@ -880,7 +880,7 @@ impl ProxyRuntime {
                     }
                     #[cfg(target_os = "macos")]
                     if initial {
-                        self.reconcile_detached_dns_after_subscribe(generation).await;
+                        self.reconcile_deferred_dns_after_subscribe(generation).await;
                     }
                     initial = false;
                 }
