@@ -1214,6 +1214,23 @@ describe('⑨–⑫ 出口控制、检测与规则统计的当前呈现契约', 
     expect(card()).toMatch(/data-measurement-state="unread"[^>]*>—</);
   });
 
+  it('iOS 重开放回的上次测速值（运行号 0）不进当前延迟，本次测出新值后才显示', () => {
+    const node = { kind: 'node' as const, name: 'Sg01-L7', protocolLabel: 'VLESS', flagSrc: null, latencyMs: 85, latencyStale: true };
+    render({ node });
+    const server = { ...measurementServer('home-fixture'), name: node.name };
+    const card = () => cardSegments(renderToStaticMarkup(<HomeScreenView
+      {...baseProps({ node: { ...node, serverId: server.id, displayedServer: server } })} />)).get('node-status-card') ?? '';
+    const restored = structuredClone(useLatencyStore.getState().snapshot!);
+    restored.revision = String(++renderRevision);
+    restored.rows[server.id].candidate!.identity.run = '0';
+    useLatencyStore.getState().applySnapshot(restored, [server]);
+    expect(card()).not.toContain('measurement.expired');
+    expect(card()).toContain('h-latency-grade none">—<');
+    const config = { servers: [server], subscriptions: [] } as unknown as UserConfig;
+    useLatencyStore.getState().applySnapshot(measurementFixture(config, { [server.id]: 42 }, String(++renderRevision), Date.now()), [server]);
+    expect(card()).toContain('42 ms');
+  });
+
   it('非空卡头提供全部入口，空态不提供失效入口；完整列表不截断聚合项', () => {
     expect(render()).toContain('h-rulehits-all');
     expect(render({ ruleHits: [] })).not.toContain('h-rulehits-all');

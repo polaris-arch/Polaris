@@ -30,6 +30,7 @@ import { HOME_CARD_ORDER } from './view-model';
 import { HOME_LANE_CARDS, homeLane } from './home-lanes';
 import { fmtBytes, fmtRate } from '@/components/screens/shared/format';
 import { useNodeSortStore } from '@/store/use-node-sort-store';
+import { useLatencyStore } from '@/store/use-latency-store';
 import { timedTrafficPath, scaleMax, trafficObservationLabel, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_SAMPLE_INTERVAL_MS, TRAFFIC_WINDOW } from './traffic-buffer';
 
 /* ═══════════ 小原语（全部 code-rendered；本屏不引任何位图）═══════════ */
@@ -616,7 +617,13 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
   const nodeLabel = props.node.kind === 'node' ? props.node : props.iosClosingNodeLabel;
   const exitUnconfirmed = hasSystemVpn || props.node.kind === 'unconfirmed';
   const configUnread = props.node.kind === 'none' && props.node.configUnread === true;
-  const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale ||
+  // An iOS relaunch puts the last session's values back as run 0; the current node waits for this run's own result.
+  const latencyRestored = useLatencyStore(state => {
+    const rows = props.node.kind === 'node' && props.node.serverId ? state.snapshot?.rows[props.node.serverId] : undefined;
+    const records = rows && !rows.nativeHttp ? [rows.candidate, rows.system, rows.selected].filter(record => record !== undefined) : [];
+    return records.length > 0 && records.every(record => record.identity.run === '0');
+  });
+  const currentLatencyLevel = props.node.kind !== 'node' || props.node.latencyStale || latencyRestored ||
     props.latencyCheck?.busyKind === 'current'
     ? 'none' : mobileLatencyLevel(props.node.latencyMs);
   const allSpeedTest = latencyCheck && (
@@ -840,7 +847,7 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
                     : props.node.kind !== 'node'
                       ? props.latencyCheck.blockedStatus
                       : props.node.serverId
-                        ? <MeasurementLabel serverId={props.node.serverId} displayedServer={props.node.displayedServer} purpose="current" translate={t} mobileGrade />
+                        ? latencyRestored ? '—' : <MeasurementLabel serverId={props.node.serverId} displayedServer={props.node.displayedServer} purpose="current" translate={t} mobileGrade />
                       : props.node.latencyMs === undefined
                         ? props.latencyCheck.blocked ? props.latencyCheck.blockedStatus : t('home.unlockStatus.idle')
                         : props.node.latencyMs === null
