@@ -245,6 +245,14 @@ body {
   container: mscreen / inline-size;
 }
 
+/* The inner edge of a single reading pane faces the hinge. */
+:root[data-mobile-os='ios'] .m-page[data-book-pane='left']:not([data-book-tracks]) {
+  --m-rail-gap-r: initial;
+}
+:root[data-mobile-os='ios'] .m-page[data-book-pane='right']:not([data-book-tracks]) {
+  --m-rail-gap-l: initial;
+}
+
 /* Book tracks are measured physically, then resolved in reading order. */
 .m-page[data-book-tracks] {
   --book-reading-start: var(--book-track-start);

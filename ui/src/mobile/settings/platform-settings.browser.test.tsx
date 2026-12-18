@@ -543,6 +543,70 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
+  it.each([['ltr', 'right'], ['rtl', 'left']] as const)(
+    'keeps iOS book content on its own side of the %s hinge with a %s rail', async (dir, side) => {
+      const width = 750, height = 620;
+      const page = await browser.newPage({ viewport: { width, height } });
+      try {
+        await page.goto(origin + '/__platform-settings?os=ios&page=duo-detail');
+        const settings = page.locator('.ms-layout');
+        await settings.waitFor();
+        const publish = async (hinge: number, guide = true) => {
+          await page.evaluate(({ width, height, dir, side, hinge, guide }) => {
+            const root = document.documentElement;
+            root.dir = dir;
+            root.dataset.iosVerticalBarSide = side;
+            root.style.setProperty('--safe-l', '16px');
+            root.style.setProperty('--safe-r', '28px');
+            window.__polarisIosViewport = { sequence: (window.__polarisIosViewport?.sequence ?? 0) + 1, value: {
+              width, height, left: 16, right: 28, verticalBarSide: side,
+              horizontalSizeClass: 'regular', verticalSizeClass: 'regular',
+              reservedRegions: [{ kind: 'division', orientation: 'vertical', x: hinge, y: 0, width: 20, height }],
+              verticalBarLayout: { frame: { x: side === 'left' ? 0 : width - 56, y: 8, width: 56, height: guide ? height - 16 : 0 } },
+            } };
+            window.dispatchEvent(new Event('polaris-ios-viewport-change'));
+          }, { width, height, dir, side, hinge, guide });
+          await expect.poll(() => page.locator('html').evaluate(root => [
+            root.dataset.foldPosture, root.dataset.mobileNavigationRail, root.hasAttribute('data-ios-native-bar'),
+          ])).toEqual(['book', side, guide]);
+        };
+        const pane = page.locator('.m-page');
+        await publish(332);
+        await expect.poll(() => settings.getAttribute('data-split')).toBe('true');
+        await settings.locator('[data-push="display"]').click();
+        const splitGeometry = () => settings.evaluate(el => {
+          const page = el.parentElement!;
+          const { left, right } = page.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(page);
+          const columns = Array.from(el.querySelectorAll(':scope > section')).map(pane => pane.getBoundingClientRect())
+            .sort((a, b) => a.left - b.left);
+          return [columns[0].left - left, columns[0].right, columns[1].left, right - columns[1].right,
+            parseFloat(paddingLeft), parseFloat(paddingRight)];
+        });
+        const [left, right] = side === 'left' ? [8, 40] : [28, 8];
+        await expect.poll(splitGeometry).toEqual([left, 320, 364, right, left, right]);
+
+        await publish(332, false);
+        await expect.poll(() => settings.getAttribute('data-split')).toBe(side === 'left' ? 'true' : 'false');
+        if (side === 'left') await expect.poll(splitGeometry).toEqual([left, 320, 364, right, left, right]);
+        else {
+          const detail = (await settings.locator('.ms-detail').boundingBox())!;
+          expect(detail.x + detail.width <= 332 || detail.x >= 352).toBe(true);
+        }
+
+        await publish(side === 'left' ? 260 : 430);
+        await page.getByRole('button', { name: 'Routing', exact: true }).click();
+        const chosen = side === 'left' ? 'right' : 'left';
+        await expect.poll(() => pane.getAttribute('data-book-pane')).toBe(chosen);
+        await expect.poll(() => pane.evaluate((el, chosen) => {
+          const css = getComputedStyle(el);
+          const padding = parseFloat(chosen === 'left' ? css.paddingRight : css.paddingLeft);
+          return padding - parseFloat(css.getPropertyValue('--page-inset'));
+        }, chosen)).toBe(0);
+      } finally { await page.close(); }
+    },
+  );
+
   it('keeps every Android rail destination reachable when a landscape window shrinks', async () => {
     const page = await browser.newPage({ viewport: { width: 667, height: 390 } });
     try {

@@ -57,13 +57,13 @@ import { isIosInnerFlatPortrait } from './ios-inner-portrait';
 
 /** The outer reading panes share one projection. Primary hinge geometry still
  * owns the navigation-side popup and single-pane anchors. */
-function bookEdges(style: CSSStyleDeclaration, page: CSSStyleDeclaration, gutter: number) {
+function bookEdges(style: CSSStyleDeclaration, rail: CSSStyleDeclaration, gutter: number) {
   const primaryStart = parseFloat(style.getPropertyValue('--fold-start'));
   const primaryEnd = parseFloat(style.getPropertyValue('--fold-end'));
   return {
     // Predict outer padding before the split mounts. The hinge keeps its full gutter.
-    leftPadding: parseFloat(page.getPropertyValue('--m-rail-gap-l')) || gutter,
-    rightPadding: parseFloat(page.getPropertyValue('--m-rail-gap-r')) || gutter,
+    leftPadding: parseFloat(rail.getPropertyValue('--m-rail-gap-l')) || gutter,
+    rightPadding: parseFloat(rail.getPropertyValue('--m-rail-gap-r')) || gutter,
     primaryStart,
     primaryEnd,
     start: parseFloat(style.getPropertyValue('--fold-book-start')) || primaryStart,
@@ -295,7 +295,7 @@ export function MobileShell({
       const inset = parseFloat(style.getPropertyValue('--sp-3')) || 12;
       const pageStyle = getComputedStyle(page);
       const { primaryStart: hingeStart, primaryEnd: hingeEnd, start: outerStart, end: outerEnd,
-        leftPadding, rightPadding } = bookEdges(style, pageStyle, inset);
+        leftPadding, rightPadding } = bookEdges(style, getComputedStyle(scroll), inset);
       if (!Number.isFinite(hingeStart) || !Number.isFinite(hingeEnd)) return clear();
       // The scroll bounds already exclude rail space. The page inherits zero
       // on an edge consumed by the rail and retains the opposite safe inset.
@@ -374,14 +374,17 @@ export function MobileShell({
       const pageWidth = Math.min(rect.width, scroll.clientWidth - railWidth);
       const font = parseFloat(rootStyle.fontSize);
       const gutter = parseFloat(rootStyle.getPropertyValue('--sp-3')) || 12;
-      const book = root.dataset.foldPosture === 'book' ? bookEdges(rootStyle, style, gutter) : null;
+      const book = root.dataset.foldPosture === 'book' ? bookEdges(rootStyle, shellStyle, gutter) : null;
       const continuousAndroidPortrait = root.dataset.mobileOs === 'android' && !root.dataset.foldPosture &&
         !root.dataset.mobileNavigationRail && window.matchMedia('(orientation: portrait)').matches;
-      const safeInset = (side: 'l' | 'r') => parseFloat(rootStyle.getPropertyValue(`--safe-${side}`)) || 0;
+      const safeInset = (side: 'l' | 'r', source = rootStyle) => parseFloat(source.getPropertyValue(`--safe-${side}`)) || 0;
       // Predict the same net pane width before the split markup has mounted.
-      const leftPadding = book ? book.leftPadding : continuousAndroidPortrait ? gutter + safeInset('l')
+      // The page still owns the safe inset on the physical edge opposite the rail.
+      const leftPadding = book ? book.leftPadding + (hiddenRail && railSide === 'left' ? 0 : safeInset('l', style))
+        : continuousAndroidPortrait ? gutter + safeInset('l')
         : parseFloat(style.paddingLeft) - (railSide === 'left' ? edgeInset : 0);
-      const rightPadding = book ? book.rightPadding : continuousAndroidPortrait ? gutter + safeInset('r')
+      const rightPadding = book ? book.rightPadding + (hiddenRail && railSide === 'right' ? 0 : safeInset('r', style))
+        : continuousAndroidPortrait ? gutter + safeInset('r')
         : parseFloat(style.paddingRight) - (railSide === 'right' ? edgeInset : 0);
       const left = rect.left + (railSide === 'left' ? railWidth : 0) + (rect.width - railWidth - pageWidth) / 2 + leftPadding;
       const width = pageWidth - leftPadding - rightPadding;
