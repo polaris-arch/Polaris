@@ -422,9 +422,10 @@ describe('local UIKit reserved-region consumption', () => {
         expect(await bar.evaluate(el => {
           const { x, width, bottom } = el.getBoundingClientRect();
           const style = getComputedStyle(el);
-          const surface = getComputedStyle(document.querySelector('.m-pending-slot')!).backgroundColor;
-          return { direction: style.flexDirection, x, width, bottom, sameSurface: style.backgroundColor === surface };
-        })).toEqual({ direction: 'row', x: 0, width, bottom: height, sameSurface: true });
+          return { direction: style.flexDirection, x, width, bottom,
+            background: style.backgroundColor, backdrop: style.backdropFilter };
+        })).toEqual({ direction: 'row', x: 0, width, bottom: height,
+          background: 'rgba(0, 0, 0, 0)', backdrop: 'blur(12px)' });
       }
       await page.setViewportSize({ width: 951, height: 669 });
       await updateUIKit(false, 'right', 951, 669);
