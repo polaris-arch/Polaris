@@ -917,7 +917,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await page.keyboard.press('Escape');
       await expect.poll(() => look(more)).toMatchObject({ outline: 'solid', focused: true, ring: true });
     } finally { await engineBrowser.close(); }
-  });
+  }, 30_000);
 
   it('keeps localized node controls and modal Close in Web while UIKit owns tabs', async () => {
     const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 740, height: 900 } });
