@@ -3,11 +3,13 @@ package com.polaris2.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -22,6 +24,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -40,6 +43,8 @@ import app.tauri.plugin.Invoke
 import com.polaris2.app.vpn.AssociatedWifi
 import com.polaris2.app.vpn.QuickControls
 import com.polaris2.app.vpn.hasPreciseWifiPermission
+import com.polaris2.app.vpn.localNetworkNotice
+import com.polaris2.app.vpn.needsLocalNetworkPermission
 import java.util.Locale
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -185,6 +190,25 @@ private const val QUICK_CONNECT_START = "connect"
 
 /** App 已经开着时用它叫 web 层再来问一次。 */
 private const val QUICK_CONNECT_EVENT = "polaris-quick-connect"
+
+/**
+ * 首页局域网权限提醒的 JS 对象名（同样经 `addWebMessageListener` 注入）。web 层发 `ask`、
+ * [LOCAL_NETWORK_SETTINGS] 或 [LOCAL_NETWORK_DISMISS]，原生每次都回该不该显示。
+ * 五个字面量与 `ui/src/mobile/local-network.ts` 逐字相同。
+ */
+private const val LOCAL_NETWORK_BRIDGE = "polarisLocalNetwork"
+
+/** 「去设置」：打开系统里本应用的详情页。 */
+private const val LOCAL_NETWORK_SETTINGS = "settings"
+
+/** 「知道了」：以后不再显示，直到授权后又被撤销。 */
+private const val LOCAL_NETWORK_DISMISS = "dismiss"
+
+/** 回执：显示提醒。其余回执都是不显示。 */
+private const val LOCAL_NETWORK_SHOW = "show"
+
+/** 回到前台时叫 web 层再问一次：用户可能刚在系统授权框或设置里改过。 */
+private const val LOCAL_NETWORK_EVENT = "polaris-local-network"
 
 private const val TAG = "PolarisMainActivity"
 
@@ -337,6 +361,9 @@ class MainActivity : TauriActivity() {
     AssociatedWifi.hostPermissionChanged()
     finishWifiPermission(hasPreciseWifiPermission(this))
   }
+  // 结果不在这里处理：授权框关掉后本 Activity 回到前台，`onResume` 会叫首页再问一次。
+  private val localNetworkPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
   private val appearancePreferences by lazy { getPreferences(MODE_PRIVATE) }
   private val followScreenOrientation
     get() = appearancePreferences.getBoolean("followScreenOrientation", true)
@@ -611,6 +638,7 @@ class MainActivity : TauriActivity() {
     // 隐私锁开着时禁掉系统快照/截图（W-16）。同上，web → 原生方向。
     installSecureScreenBridge(webView)
     installQuickConnectBridge(webView)
+    installLocalNetworkBridge(webView)
     ViewCompat.setOnApplyWindowInsetsListener(host) { view, insets ->
       // systemBars（状态栏 + 导航栏/手势条）∪ displayCutout：取并集而不是二选一 ——
       // 横屏时刘海在侧边而系统栏不在，竖屏时反过来，两者都得让开。
@@ -649,7 +677,18 @@ class MainActivity : TauriActivity() {
     // 后台期间被系统重置过就再也回不来 —— 重申一次是最便宜的兜底。
     reapplySystemBarAppearance()
     revealAfterPrivacyCheck()
+    // 局域网权限只在打开 App 时主动申请一次；拒绝后不再自动弹，改由首页提醒。后台起核不经过这里。
+    if (localNetworkNeeded() && !appearancePreferences.getBoolean("localNetworkAsked", false)) {
+      appearancePreferences.edit().putBoolean("localNetworkAsked", true).apply()
+      localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+    }
+    webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('$LOCAL_NETWORK_EVENT'))", null)
   }
+
+  private fun localNetworkNeeded(): Boolean = needsLocalNetworkPermission(
+    Build.VERSION.SDK_INT,
+    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED,
+  )
 
   override fun onStop() {
     // 先作废还没回执的握手：它判锁早于这次离开，回执不能撤下一次回前台的遮挡。
@@ -789,6 +828,28 @@ class MainActivity : TauriActivity() {
         quickConnectRequested = false
         replyProxy.postMessage(QUICK_CONNECT_START)
       }
+    }
+  }
+
+  /** 首页局域网权限提醒的收信口（见 [LOCAL_NETWORK_BRIDGE] 的头注）。 */
+  private fun installLocalNetworkBridge(webView: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(webView, LOCAL_NETWORK_BRIDGE, setOf("*")) { _, message, _, _, replyProxy ->
+      val payload = if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
+      if (payload == LOCAL_NETWORK_SETTINGS) {
+        runCatching {
+          startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.fromParts("package", packageName, null))
+          )
+        }.onFailure { Log.w(TAG, "打不开应用详情页", it) }
+      }
+      val (dismissed, show) = localNetworkNotice(
+        localNetworkNeeded(),
+        appearancePreferences.getBoolean("localNetworkNoticeDismissed", false),
+        payload == LOCAL_NETWORK_DISMISS,
+      )
+      appearancePreferences.edit().putBoolean("localNetworkNoticeDismissed", dismissed).apply()
+      replyProxy.postMessage(if (show) LOCAL_NETWORK_SHOW else "hide")
     }
   }
 

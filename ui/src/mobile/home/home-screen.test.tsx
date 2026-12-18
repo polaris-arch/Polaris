@@ -47,6 +47,15 @@ import { join } from 'node:path';
 import type { ServerConfig } from '@/contracts/types';
 import { HomeScreenView, RuleHitsSheet, RULE_ACTION_KEY } from './HomeScreenView';
 import {
+  LOCAL_NETWORK_BRIDGE,
+  LOCAL_NETWORK_DISMISS,
+  LOCAL_NETWORK_EVENT,
+  LOCAL_NETWORK_SETTINGS,
+  LOCAL_NETWORK_SHOW,
+  listenForLocalNetworkNotice,
+  sendLocalNetworkAction,
+} from '../local-network';
+import {
   HOME_CARD_ORDER,
   WRITE_CONTROLS,
   type AppendTargetVM,
@@ -1562,5 +1571,52 @@ describe('首页路由和检测分行', () => {
     expect(html).toContain('mobileHome.checkNow');
     expect(render({ exitIp: null, exitProbing: true })).toContain('class="h-exit-address">home.unlockStatus.checking</span>');
     expect(render({ exitIp: null, exitProbing: false })).toContain('class="h-exit-address">home.unlockStatus.idle</span>');
+  });
+});
+
+describe('Android 局域网权限提醒', () => {
+  it('只在原生回执要显示时出现在首页，带「去设置」与「知道了」两颗按钮', () => {
+    const html = render({ localNetworkNotice: { onOpenSettings: () => {}, onDismiss: () => {} } });
+    expect(html).toContain('mobileHome.localNetworkDenied');
+    expect(html).toContain('mobileHome.localNetworkSettings</button>');
+    expect(html).toContain('mobileHome.localNetworkDismiss</button>');
+    expect(render({})).not.toContain('mobileHome.localNetworkDenied');
+  });
+
+  it('进页面先问一次，回前台再问，按回执显示或隐藏；五个字面量与 Kotlin 相同', () => {
+    const kt = read(join(HERE, '../../../../src-tauri/gen/android/app/src/main/java/com/polaris2/app/MainActivity.kt'));
+    for (const [name, value] of Object.entries({
+      LOCAL_NETWORK_BRIDGE, LOCAL_NETWORK_SETTINGS, LOCAL_NETWORK_DISMISS, LOCAL_NETWORK_SHOW, LOCAL_NETWORK_EVENT,
+    })) {
+      expect(new RegExp(`private const val ${name}\\s*=\\s*"([^"]+)"`).exec(kt)?.[1], name).toBe(value);
+    }
+    const g = globalThis as unknown as Record<string, unknown>;
+    const bridge = {
+      sent: [] as string[],
+      postMessage(message: string) { this.sent.push(message); },
+      onmessage: null as ((event: { data?: unknown }) => void) | null,
+    };
+    const shown: boolean[] = [];
+    const listeners = new Map<string, () => void>();
+    vi.stubGlobal('addEventListener', (type: string, listener: () => void) => listeners.set(type, listener));
+    vi.stubGlobal('removeEventListener', (type: string) => listeners.delete(type));
+    g[LOCAL_NETWORK_BRIDGE] = bridge;
+    try {
+      const stop = listenForLocalNetworkNotice((show) => shown.push(show));
+      expect(bridge.sent).toEqual(['ask']);
+      bridge.onmessage?.({ data: LOCAL_NETWORK_SHOW });
+      sendLocalNetworkAction(LOCAL_NETWORK_DISMISS);
+      bridge.onmessage?.({ data: 'hide' });
+      listeners.get(LOCAL_NETWORK_EVENT)?.();
+      expect(bridge.sent).toEqual(['ask', LOCAL_NETWORK_DISMISS, 'ask']);
+      expect(shown).toEqual([true, false]);
+      stop();
+      expect(listeners.size).toBe(0);
+      expect(bridge.onmessage).toBeNull();
+    } finally {
+      delete g[LOCAL_NETWORK_BRIDGE];
+      vi.unstubAllGlobals();
+    }
+    expect(() => listenForLocalNetworkNotice(() => undefined)()).not.toThrow();
   });
 });

@@ -6,6 +6,7 @@ import { prepareRuleAppend } from '@/lib/use-rule-append';
 import { useQualifiedLatencies } from '../use-qualified-latencies';
 import { measurementStartPermission } from '../MeasurementStartNotice';
 import { useQuickConnect } from '../quick-connect';
+import { LOCAL_NETWORK_DISMISS, LOCAL_NETWORK_SETTINGS, listenForLocalNetworkNotice, sendLocalNetworkAction } from '../local-network';
 import { configuredExitId, iosMeasurementSession, isObservedIosVpn, matchesIosMeasurementEpoch, matchesObservedSession } from '@/domain/actual-exit';
 import { unlockCooldownRemaining, useUnlockCooldown } from '@/hooks/use-unlock-cooldown';
 import { SavedAutoSelectControls } from '@/mobile/SavedAutoSelectControls';
@@ -676,6 +677,9 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
     if (!proxyRunning && !systemVpn) onToggleConnect();
   });
 
+  const [localNetworkNotice, setLocalNetworkNotice] = useState(false);
+  useEffect(() => listenForLocalNetworkNotice(setLocalNetworkNotice), []);
+
   const onRemoveIosVpnProfile = () => {
     const instanceId = openMobileForm({
       kind: 'confirm',
@@ -1060,6 +1064,10 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       latencyCheck={latencyCheck}
       tsExitWarning={tsExitWarning}
       onTsExitAction={onTsExitAction}
+      localNetworkNotice={localNetworkNotice ? {
+        onOpenSettings: () => sendLocalNetworkAction(LOCAL_NETWORK_SETTINGS),
+        onDismiss: () => sendLocalNetworkAction(LOCAL_NETWORK_DISMISS),
+      } : undefined}
       pickerOpen={pickerOpen}
       onOpenPicker={() => { pickerSession.current += 1; setPickerQuery(''); setPickerOpen(true); }}
       onClosePicker={() => { pickerSession.current += 1; setPickerOpen(false); }}

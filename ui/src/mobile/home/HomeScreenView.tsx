@@ -729,6 +729,22 @@ export function HomeScreenView(props: HomeScreenViewProps): ReactElement {
       {!actionDock && <IosPageActions page="home-routing" action="routing" label={t('home.routingStrategy')}>
         {routingChoices(true)}
       </IosPageActions>}
+      {props.localNetworkNotice && (
+        <div className="h-notice warn" role="status">
+          <span className="h-noticeicon">
+            <WarningGlyph />
+          </span>
+          <p className="h-noticetext">
+            {t('mobileHome.localNetworkDenied')}
+            <button type="button" className="h-noticeact" onClick={props.localNetworkNotice.onOpenSettings}>
+              {t('mobileHome.localNetworkSettings')}
+            </button>
+            <button type="button" className="h-noticeact" onClick={props.localNetworkNotice.onDismiss}>
+              {t('mobileHome.localNetworkDismiss')}
+            </button>
+          </p>
+        </div>
+      )}
       <div className="h-flow" ref={homeFlow} data-home-split={splitHome || undefined}>
         <div className="h-home-lane">
         {/* ① 节点状态卡（动作行已并入本卡）。整卡 = 出口 scope。 */}

@@ -444,6 +444,7 @@
   color: hsl(var(--warn));
 }
 
+.h-screen > .h-notice,
 .h-flow > .h-notice {
   margin-top: 0;
 }

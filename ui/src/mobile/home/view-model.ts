@@ -197,6 +197,8 @@ export interface HomeScreenViewProps {
   /** 出口警示（IA 裁定 #3）。本屏能切出口 ⇒ 本屏必须有它。 */
   readonly tsExitWarning: TsExitWarning;
   readonly onTsExitAction: () => void;
+  /** Android 17+ 局域网权限未授予，且用户没点过「知道了」。 */
+  readonly localNetworkNotice?: { onOpenSettings: () => void; onDismiss: () => void };
   /* 节点选择器（本屏唯一能写 exit_node 的地方）。 */
   readonly pickerOpen: boolean;
   readonly onOpenPicker: () => void;
