@@ -57,6 +57,7 @@ import {
 } from './active-detail';
 import { applyClosedHistoryUpdate } from './closed-history';
 import { connectionRuleSubjects } from './connection-rule-subjects';
+import { lastAggregate, rememberAggregate } from './aggregate-cache';
 import { cycleSortState, type SortState } from './sort-cycle';
 import { useConnectionPage } from './use-connection-page';
 
@@ -267,7 +268,9 @@ export function ConnectionsScreen() {
   const [closedEntries, setClosedEntries] = useState<ClosedConnectionEntry[]>([]);
   const [activeStatus, setActiveStatus] = useState<'loading' | 'loaded' | 'tooLarge'>('loading');
   const [closedLoaded, setClosedLoaded] = useState(false);
-  const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(null);
+  const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(
+    () => lastAggregate(useAppStore.getState().proxyStatus),
+  );
   const [topN, setTopN] = useState<number>(10);
   const tableNavigation = useHorizontalScroll('thead th', view !== 'top');
   const tableScrollRef = tableNavigation.scrollRef;
@@ -530,7 +533,10 @@ export function ConnectionsScreen() {
         subscribe: () => api.stats.subscribe('aggregate'),
         unsubscribe: () => api.stats.unsubscribe('aggregate'),
       },
-      setAggregate
+      (value) => {
+        rememberAggregate(useAppStore.getState().proxyStatus, value);
+        setAggregate(value);
+      }
     );
     sub.setWanted(true);
     return () => sub.dispose();
@@ -1364,7 +1370,7 @@ export function ConnectionsScreen() {
               {privacyMode ? (
                 <div className="card-sub">{t('connections.privacyHidden')}</div>
               ) : hosts.length === 0 ? (
-                <div className="card-sub">{t('connections.noActive')}</div>
+                <div className="card-sub">{t(aggregate === null ? 'connections.loading' : 'connections.noActive')}</div>
               ) : (
                 hosts.map((h) => (
                   <div className="top-bar-row" key={h.name}>

@@ -27,7 +27,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { UserConfig } from '@/contracts/types';
+import type { ConnectionsAggregate, ProxyStatus, UserConfig } from '@/contracts/types';
 import { DEMO_CONFIG } from '../harness-fixture';
 
 /** t() 桩：返回 key 本身（同上述先例）——断言落在结构与 fixture 数据上，与语种文案解耦。 */
@@ -135,3 +135,39 @@ describe('正向对照：上面那 16 个「不抛」不是空转', () => {
     expect(html).toContain('http://127.0.0.1:7890');
   });
 });
+
+/*
+ * 连接页 TOP 首帧（批次二「桌面连接页」）：每次进页都重新订阅 aggregate，后端连接流随之重启，首帧
+ * 以前是「无活动连接」，等到聚合帧才出条形。现在首帧先画同一会话的最后一帧；换了会话则显示「加载中」，
+ * 不说「无活动连接」。撤掉缓存后第一条转红（首帧没有 fixture 域名）。
+ */
+describe('连接页 TOP 首帧沿用同一会话的最后一帧', () => {
+  it('同一会话画上一帧排行，换会话回到加载中', async () => {
+    const { rememberAggregate } = await import('@/components/screens/connections/aggregate-cache');
+    const running = (mainGeneration: number) => ({ running: true, mainGeneration }) as ProxyStatus;
+    const seed = (proxyStatus: ProxyStatus, privacyMode = false) => {
+      useAppStore.setState({ proxyStatus, privacyMode });
+      Object.assign(useAppStore.getInitialState(), { proxyStatus, privacyMode });
+    };
+    const before = useAppStore.getInitialState();
+    const restore = { proxyStatus: before.proxyStatus, privacyMode: before.privacyMode };
+    try {
+      seed(running(7));
+      rememberAggregate(running(7), {
+        total: 3, at: 1, hosts: [{ name: 'ranked.test', count: 3 }], outbounds: [{ name: 'Direct', count: 3 }],
+      } as ConnectionsAggregate);
+      const same = render(screenNamed('connections'));
+      expect(same).toContain('ranked.test');
+      expect(same).not.toContain('connections.loading');
+
+      seed(running(8));
+      const next = render(screenNamed('connections'));
+      expect(next).not.toContain('ranked.test');
+      expect(next).toContain('connections.loading');
+      expect(next).not.toContain('connections.noActive');
+    } finally {
+      seed(restore.proxyStatus as ProxyStatus, restore.privacyMode);
+    }
+  });
+});
+
