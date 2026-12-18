@@ -122,8 +122,8 @@ const CI_ENTRIES = [
   { label: 'package.yml 手动 dispatch 经 workflow_call（payload 无 os）', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: '' },
   { label: 'ci dispatch os=all', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'all' },
   { label: 'ci dispatch os=ubuntu-22.04', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'ubuntu-22.04' },
-  { label: 'ci dispatch os=windows-2022', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'windows-2022' },
-  { label: 'ci dispatch os=macos-15', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'macos-15' },
+  { label: 'ci dispatch os=windows-2025', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'windows-2025' },
+  { label: 'ci dispatch os=macos-26', event_name: 'workflow_dispatch', ref: 'refs/heads/polaris-main', os: 'macos-26' },
 ] as const;
 
 /**
@@ -149,7 +149,7 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
     const lint = matrixOsExpression(executable(jobBlock(ci, 'lint')), 'lint');
     const test = matrixOsExpression(executable(jobBlock(ci, 'test')), 'test');
     expect(test, 'lint 与 test 两个矩阵 job 的 os 表达式不再逐字相同 —— 同一事件下两边跑的平台分家了').toBe(lint);
-    const all = ['ubuntu-22.04', 'windows-2022', 'macos-15'];
+    const all = ['ubuntu-22.04', 'windows-2025', 'macos-26'];
     const expected: Record<(typeof CI_ENTRIES)[number]['label'], string[]> = {
       'push polaris-main': ['ubuntu-22.04'],
       'push dev': ['ubuntu-22.04'],
@@ -161,8 +161,8 @@ describe('package 全平台前置 CI 的矩阵输入', () => {
       'package.yml 手动 dispatch 经 workflow_call（payload 无 os）': all,
       'ci dispatch os=all': all,
       'ci dispatch os=ubuntu-22.04': ['ubuntu-22.04'],
-      'ci dispatch os=windows-2022': ['windows-2022'],
-      'ci dispatch os=macos-15': ['macos-15'],
+      'ci dispatch os=windows-2025': ['windows-2025'],
+      'ci dispatch os=macos-26': ['macos-26'],
     };
     for (const entry of CI_ENTRIES) {
       expect(evaluateActions(lint, entry), entry.label).toEqual(expected[entry.label]);

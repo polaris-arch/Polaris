@@ -134,7 +134,7 @@ jobs:
   # 本 job 同时是 release 的「是否全平台」判据来源（outputs.full），见 jobs.release_desktop。
   setup:
     name: resolve matrix
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     outputs:
       include: ${{ steps.resolve.outputs.include }}
       full: ${{ steps.resolve.outputs.full }}
@@ -224,7 +224,7 @@ jobs:
           # 不经 heredoc（免去 terminator 缩进坑），也不做任何 shell 展开。
           all='[
             {"os":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","label":"linux","tauri_args":"--config src-tauri/tauri.linux.conf.json"},
-            {"os":"windows-2022","rust_target":"x86_64-pc-windows-msvc","label":"windows","tauri_args":"--config src-tauri/tauri.windows.conf.json"},
+            {"os":"windows-2025","rust_target":"x86_64-pc-windows-msvc","label":"windows","tauri_args":"--config src-tauri/tauri.windows.conf.json"},
             {"os":"macos-26","rust_target":"aarch64-apple-darwin","label":"macos-arm64","mac_arch_tag":"mac-arm64","tauri_args":"--target aarch64-apple-darwin --config src-tauri/tauri.macos-arm64.conf.json"},
             {"os":"macos-26","rust_target":"x86_64-apple-darwin","rust_targets_extra":"x86_64-apple-darwin","label":"macos-x64","mac_arch_tag":"mac-x64","tauri_args":"--target x86_64-apple-darwin --config src-tauri/tauri.macos-x64.conf.json"}
           ]'
@@ -928,8 +928,8 @@ jobs:
           args: ${{ matrix.tauri_args }}
           retryAttempts: 0
 
-      # Tauri CLI 2.13 (tauri-bundler 2.11.0) picks NSIS_PATH, then any makensis on PATH (the runner
-      # image preinstalls one), and only then downloads its own toolset. Pin NSIS_PATH to that default:
+      # Tauri CLI 2.13 (tauri-bundler 2.11.0) picks NSIS_PATH, then any makensis on PATH (a runner
+      # image may preinstall one), and only then downloads its own toolset. Pin NSIS_PATH to that default:
       # NSIS_URL in tauri-bundler 2.11.0 src/bundle/windows/nsis/mod.rs. The bundler pins only
       # SHA-1 DB14F8AF2EA346B786C6AE19343F61AAF5E09B8E; this SHA-256 is of the same archive.
       - name: Pin NSIS toolset to the Tauri bundler default

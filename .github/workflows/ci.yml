@@ -83,8 +83,8 @@ on:
         options:
           - all
           - ubuntu-22.04
-          - windows-2022
-          - macos-15
+          - windows-2025
+          - macos-26
   # 供 package.yml 复用作发布前置门（与打包并行跑，门不绿则 release job 不起），零重复定义。
   workflow_call:
     inputs:
@@ -111,7 +111,7 @@ jobs:
   cheap_format:
     # All native descendants retain this required predecessor and implicit success().
     name: Cheap Rust formatting gate
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -148,7 +148,7 @@ jobs:
             if (e.GITHUB_EVENT_NAME !== 'workflow_dispatch' || e.GITHUB_REPOSITORY !== 'polaris-arch/Polaris'
                 || e.GITHUB_REF !== 'refs/heads/polaris-main'
                 || !/^[0-9a-f]{40}$/.test(e.SYSTEM_CANDIDATE) || e.SYSTEM_CANDIDATE !== e.GITHUB_SHA
-                || !['all', 'windows-2022'].includes(e.SYSTEM_OS)
+                || !['all', 'windows-2025'].includes(e.SYSTEM_OS)
                 || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() !== e.SYSTEM_CANDIDATE)
               throw Error('SYSTEM acceptance requires an explicit exact final App SHA, formal source and hosted Windows scope');
           }
@@ -229,7 +229,7 @@ jobs:
               || ((github.event_name == 'push'
                   && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main'))
                   && fromJSON('["ubuntu-22.04"]')
-                  || fromJSON('["ubuntu-22.04","windows-2022","macos-15"]')) }}
+                  || fromJSON('["ubuntu-22.04","windows-2025","macos-26"]')) }}
 
     steps:
       - uses: actions/checkout@v7
@@ -418,7 +418,7 @@ jobs:
   # `runs-on: ubuntu-22.04`，步级的 Linux 条件随之去掉（在这里它恒真，留着只是噪声）。
   #
   # job 级 `if` 只为保住手动 dispatch 的单平台语义（见上方 `on.workflow_dispatch.inputs.os`）：
-  # 选了 windows-2022 / macos-15 时，原先这些步骤因 `runner.os != 'Linux'` 不跑，现在等价地整个
+  # 选了 windows-2025 / macos-26 时，原先这些步骤因 `runner.os != 'Linux'` 不跑，现在等价地整个
   # job 不起。其余一切入口（push / PR / merge queue / package.yml 的 workflow_call / dispatch 选
   # all 或 ubuntu-22.04）本条件恒真。`os != ''` 那一项与矩阵表达式同源：package.yml 的
   # workflow_dispatch 经 workflow_call 传进来的 payload 没有 `os`，空串必须落到「跑」这一侧。
@@ -599,7 +599,7 @@ jobs:
             # 实测（2026-08-30）：同一份带 `field_reassign_with_default` 的 cfg(windows) 代码，
             # `cargo check --target x86_64-pc-windows-gnu` rc=0（绿），`cargo clippy` 同 target rc=101。
             # 也就是说旧的 check 循环对整类 clippy lint 检出力为零 —— 它抓的只是「编不过」，
-            # 而那批缺陷是「编得过但 clippy 拒收」，会一路滑到 windows-2022 腿的 clippy 步才炸。
+            # 而那批缺陷是「编得过但 clippy 拒收」，会一路滑到 windows-2025 腿的 clippy 步才炸。
             #
             # PATH 只在 android 那一格前置（成因见上一步的 🔴）。用命令前缀而不是 `export`：
             # 射程就是这一条命令，读的人不必回头找它在哪里被改回去。
@@ -656,7 +656,7 @@ jobs:
               || ((github.event_name == 'push'
                   && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main'))
                   && fromJSON('["ubuntu-22.04"]')
-                  || fromJSON('["ubuntu-22.04","windows-2022","macos-15"]')) }}
+                  || fromJSON('["ubuntu-22.04","windows-2025","macos-26"]')) }}
 
     steps:
       - name: Set absolute release-consumer job deadline

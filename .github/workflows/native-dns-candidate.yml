@@ -21,7 +21,7 @@ env:
 
 jobs:
   admit:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Reject any other repository, branch, event or candidate
@@ -51,9 +51,9 @@ jobs:
           - platform: linux
             os: ubuntu-22.04
           - platform: win
-            os: windows-2022
+            os: windows-2025
           - platform: mac-x64
-            os: macos-15-intel
+            os: macos-26-intel
     env:
       CORE_PLATFORM: ${{ matrix.platform }}
     steps:
