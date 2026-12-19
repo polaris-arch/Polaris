@@ -857,6 +857,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.goto(origin + '/__mobile-log-recovery?ios-actions');
       await page.getByRole('tab', { name: tab, exact: true }).click();
       await page.waitForFunction(kind => !!(window as any).__mobileLogRecovery[kind], feed);
+      const body = page.locator('.mc-body');
+      expect(await body.getAttribute('aria-busy')).toBe('true');
+      expect(await body.locator('[data-list-empty], [role="list"]').count()).toBe(0);
       await page.evaluate(kind => {
         const at = Date.now();
         const entries = Array.from({ length: 101 }, (_, i) => ({
@@ -872,6 +875,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       }, pagePrefix)).jsonValue();
       const present = (id: string) => page.evaluate(id => window.__polarisIosPageAction?.present(id), id);
       const first = await request();
+      expect(await body.getAttribute('aria-busy')).toBeNull();
       expect(first.items[1].disabled).toBe(false);
       expect(first.items[2].disabled).toBe(true);
       expect(await present(first.id)).toBe(true);

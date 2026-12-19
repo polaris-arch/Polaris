@@ -49,8 +49,8 @@
 .conn-table button.conn-host:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; }
 .conn-table th .sort-ar{ position:absolute; inset-inline-end:5px; inset-block-end:1px; line-height:1; }
 .conn-table td.c-host{ padding-block:7px; }
-.conn-table[data-empty-results]{ min-width:0; }
-.conn-table:is([data-empty-results],[data-loading-placeholder]) .conn-empty-row td{ border:0; background:transparent; }
+.conn-table:is([data-empty-results],[aria-busy="true"]){ min-width:0; }
+.conn-table[data-empty-results] .conn-empty-row td{ border:0; background:transparent; }
 .conn-table button.conn-host{ display:block; width:100%; min-height:24px; padding:0; border:0; border-radius:2px;
   background:none; color:inherit; text-align:start; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 .conn-details dl{ margin:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:10px 14px; }

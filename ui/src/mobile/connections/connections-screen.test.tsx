@@ -574,7 +574,9 @@ describe('③ 日志空态有文案（IA 裁定 #5）', () => {
     const closed = render({ segment: 'closed', rows: [] });
     expect(closed).toContain('connections.noClosed');
     const loading = render({ segment: 'active', rows: [], listStatus: 'loading' });
-    expect(loading).toContain('connections.loading');
+    expect(loading).toContain('aria-busy="true"');
+    expect(loading).not.toContain('data-list-empty');
+    expect(loading).not.toContain('connections.loading');
     const filtered = render({ segment: 'active', rows: [], listTotal: 0, search: 'zz' });
     expect(filtered).toContain('connections.noMatch');
     const limited = render({ segment: 'active', rows: [], listStatus: 'tooLarge' });

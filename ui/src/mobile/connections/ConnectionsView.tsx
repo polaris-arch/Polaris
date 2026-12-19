@@ -815,6 +815,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
   ];
 
   const query = props.search.trim();
+  const listLoading = !props.privacy && props.listStatus === 'loading';
   const loadedListEmpty = isList && props.listStatus === 'loaded' && !props.privacy && props.listTotal === 0;
   const listEmpty = !loadedListEmpty ? undefined
     : query !== '' ? { kind: 'search' as const, hint: t('connections.emptySearchHint') }
@@ -824,13 +825,11 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
     ? t('connections.privacyHidden')
     : props.listStatus === 'tooLarge'
       ? t('connections.snapshotTooLarge')
-      : props.listStatus === 'loading'
-        ? t('connections.loading')
-        : props.listTotal === 0 && (query !== '' || props.exactRule != null)
-          ? t('connections.noMatch')
-          : segment === 'active'
-            ? t('connections.noActive')
-            : t('connections.noClosed');
+      : props.listTotal === 0 && (query !== '' || props.exactRule != null)
+        ? t('connections.noMatch')
+        : segment === 'active'
+          ? t('connections.noActive')
+          : t('connections.noClosed');
 
   return (
     <section ref={screenRef} className="mc" data-conn-scope="mobile-connections" aria-labelledby="mc-title">
@@ -975,7 +974,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
 
       {/* ══════════ 活动 / 已结束 ══════════ */}
       {isList && (
-        <div className="mc-body" data-segment={segment}>
+        <div className="mc-body" data-segment={segment} aria-busy={listLoading || undefined}>
           {segment === 'active' && props.paused && (
             <div className="mc-notice warn" role="status">
               <WarningIcon />
@@ -992,7 +991,7 @@ export function ConnectionsView(props: ConnectionsViewProps): ReactElement {
               })}
             </div>
           )}
-          {props.rows.length === 0 ? (
+          {listLoading ? null : props.rows.length === 0 ? (
             <EmptyState text={emptyText} mark="data-list-empty"
               listEmpty={listEmpty} />
           ) : (

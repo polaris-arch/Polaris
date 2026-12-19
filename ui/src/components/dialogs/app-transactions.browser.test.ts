@@ -2318,13 +2318,14 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await openFixture(page, origin + '/__transactions?mode=desktop-connections');
     await page.getByRole('tab').nth(view === 'active' ? 1 : 2).click();
     const table = page.locator('#conn-scroll .conn-table');
-    await table.getByText(enUS.connections.loading, {exact:true}).waitFor();
-    expect(await table.locator('thead, colgroup').count()).toBe(0);
     const callback = view === 'active' ? 'frame' : 'closedFrame';
     await page.waitForFunction(`typeof window.__transactions.${callback} === "function"`);
+    expect(await table.getAttribute('aria-busy')).toBe('true');
+    expect(await table.locator('thead, colgroup, tbody tr').count()).toBe(0);
     await page.evaluate(view === 'active' ? 'window.__transactions.emit(["a"], true)' : 'window.__transactions.emitClosed(["a"])');
     const row = table.locator('.conn-data-row').filter({hasText: 'a.example'});
     await row.waitFor();
+    expect(await table.getAttribute('aria-busy')).toBeNull();
     expect(await table.locator('thead, colgroup').count()).toBe(2);
     if (view === 'active') {
       await page.locator('#conn-pause-btn').click();
@@ -2334,6 +2335,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       await row.waitFor();
       expect(await table.locator('thead, colgroup').count()).toBe(2);
     }
+    await page.getByRole('tab').nth(0).click();
+    await page.getByRole('tab').nth(view === 'active' ? 1 : 2).click();
+    expect(await table.getAttribute('aria-busy')).toBe('true');
+    expect(await table.locator('tbody tr').count()).toBe(0);
     await page.close();
   }));
   it.for(['direct', 'staged', 'rejected'])('desktop rule picker adds directly from the row: %s',

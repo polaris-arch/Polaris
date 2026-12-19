@@ -614,7 +614,7 @@ export function ConnectionsScreen() {
   const visibleRows = filteredRows.slice(pagination.start, pagination.end);
   const tableEmpty = !privacyMode && listLoaded && visibleRows.length === 0;
   const emptyKind = tableEmpty ? (listRows.length === 0 ? 'plain' : 'search') : undefined;
-  // The initial read has just a status row. Pausing a loaded table keeps its rows and headings.
+  // Hold the table shell until the subscription has a baseline. A previous row may be gone.
   const tableLoading = !privacyMode && !listLoaded && (view === 'closed' || activeStatus === 'loading');
   const showTableColumns = !tableEmpty && !tableLoading;
 
@@ -1038,7 +1038,7 @@ export function ConnectionsScreen() {
         <div className="conn-scroll" id="conn-scroll" ref={tableScrollRef} onScroll={tableNavigation.measure}>
           <div className="conn-list-wrap" ref={tableNavigation.contentRef}>
             <table className={`conn-table conn-table-${view}`} data-empty-results={tableEmpty || undefined}
-              data-loading-placeholder={tableLoading || undefined}>
+              aria-busy={tableLoading || undefined}>
               {showTableColumns && <colgroup>
                 {view === 'active' && <col className="c-close" />}
                 <col className="c-type" />
@@ -1070,7 +1070,7 @@ export function ConnectionsScreen() {
                 </tr>
               </thead>}
               <tbody id="conn-tbody">
-                {privacyMode || !listLoaded || visibleRows.length === 0 ? (
+                {tableLoading ? null : privacyMode || !listLoaded || visibleRows.length === 0 ? (
                   <tr className="conn-empty-row">
                     <td colSpan={view === 'active' ? 10 : 9}>
                       <div className="stub" data-empty-kind={emptyKind}
@@ -1079,8 +1079,7 @@ export function ConnectionsScreen() {
                           {privacyMode
                             ? t('connections.privacyHidden')
                             : !listLoaded
-                              ? t(view === 'active' && activeStatus === 'tooLarge'
-                                ? 'connections.snapshotTooLarge' : 'connections.loading')
+                              ? t('connections.snapshotTooLarge')
                               : listRows.length === 0
                                 ? view === 'active'
                                   ? t('connections.noActive')
