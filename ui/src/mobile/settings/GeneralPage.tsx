@@ -104,11 +104,14 @@ export function GeneralPage({ config, update, commit }: MobileSettingsPageProps)
   const [autoStart, setAutoStart] = useState<boolean | null | undefined>(undefined);
   useEffect(() => {
     if (isIOS) return;
-    commit('auto-start', autoStartApi.getStatus().then(setAutoStart, (error: unknown) => {
-      setAutoStart(null);
+    let current = true;
+    commit('auto-start', autoStartApi.getStatus().then((value) => {
+      if (current) setAutoStart(value);
+    }, (error: unknown) => {
+      if (current) setAutoStart(null);
       throw error;
-    }), () => t('mobileSettings.general.autoStartReadFailed'),
-    );
+    }), () => t('mobileSettings.general.autoStartReadFailed'), () => current);
+    return () => { current = false; };
   }, [commit, t, isIOS]);
 
   return (

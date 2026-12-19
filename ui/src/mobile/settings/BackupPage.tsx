@@ -389,11 +389,14 @@ function SystemBackupGroup({ commit }: { commit: CommitWrite }): ReactElement {
   const [enabled, setEnabled] = useState<boolean | null | undefined>(undefined);
 
   useEffect(() => {
-    commit('system-backup', api.systemBackup.getStatus().then(setEnabled, (error: unknown) => {
-      setEnabled(null);
+    let current = true;
+    commit('system-backup', api.systemBackup.getStatus().then((value) => {
+      if (current) setEnabled(value);
+    }, (error: unknown) => {
+      if (current) setEnabled(null);
       throw error;
-    }), () => t('mobileSettings.backup.systemBackupReadFailed'),
-    );
+    }), () => t('mobileSettings.backup.systemBackupReadFailed'), () => current);
+    return () => { current = false; };
   }, [commit, t]);
 
   return (
