@@ -2,6 +2,6 @@
   "desktopRelease": {
     "schema": "polaris-app-release-selection-v1",
     "contractPath": "scripts/desktop-core/release-contract.json",
-    "contractSha256": "cad2d0a17c0fb22e63388209309e4caf9d233833fad5ed42eb1bdd7b73565ae2"
+    "contractSha256": "c73322d55f621f3c555b4d7c83cc5cca956fdbb8a5e89129ffd68c5adbd1e77d"
   }
 }
