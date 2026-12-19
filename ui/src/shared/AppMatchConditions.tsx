@@ -44,7 +44,7 @@ export function AppMatchConditions({
           onClick={() => onRemove(id, value)}
           aria-label={`${t('rules.removeCondition')} ${label} ${name === value ? value : `${name} ${value}`}`}
           aria-description={missing ? t('rules.candidateNotLocal') : undefined}
-          title={missing ? t('rules.candidateNotLocal') : value}
+          data-tip={!mobileTabs && missing ? t('rules.candidateNotLocal') : undefined}
         >
           <span className={mobileTabs ? `mr-pill${missing ? ' warn' : ''}` : 'aad-sel-value'}>
             <span className="aad-sel-k">{label}</span>

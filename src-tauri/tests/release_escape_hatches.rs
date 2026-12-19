@@ -212,6 +212,10 @@ const PENDING_TRUST_GATE: &[Entry] = &[];
 /// **同形但非读取**的串。每条同样要求恰好命中一次 —— 那个串一旦消失，条目必须跟着走。
 const TEXT_ONLY: &[Entry] = &[
     Entry {
+        name: "POLARIS_DISABLE_PROCESS_LOOKUP",
+        reason: "TokioSpawner writes a fixed value to the desktop RunMain child. Core consumes it for non-TUN sessions. The App never reads an ambient value.",
+    },
+    Entry {
         name: "POLARIS_NATIVE_PREREQUISITE",
         reason: "session.rs::failure emits a typed unmet prerequisite as a stdout JSON record with publicationEligible false; it is data, never an environment input or execution authority.",
     },
@@ -1407,6 +1411,10 @@ fn assert_production_polaris_names_accounted_for(scan: &Scan) {
         (
             "POLARIS_CRONET_LIBRARY_FD",
             &["crates/core-supervisor/src/admitted_payload/linux.rs"][..],
+        ),
+        (
+            "POLARIS_DISABLE_PROCESS_LOOKUP",
+            &["crates/core-supervisor/src/spawner.rs"][..],
         ),
         (
             "POLARIS_SELECTION_LOCAL_DEVELOPMENT_V1",

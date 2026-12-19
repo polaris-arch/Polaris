@@ -529,7 +529,7 @@ fn native_theme_override_is_the_single_explicit_theme_parser() {
         &crate_code("tray/model.rs"),
         "pub fn resolve_native_dark(",
     );
-    assert!(main.contains("tray::native_theme_override(ui_theme.as_deref())"));
+    assert!(main.contains("tray::native_theme_override(tray::ui_theme(app).as_deref())"));
     assert!(config.contains("crate::tray::native_theme_override("));
     assert!(model.contains("native_theme_override(ui_theme)"));
     assert!(

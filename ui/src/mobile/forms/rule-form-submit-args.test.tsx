@@ -168,16 +168,21 @@ describe('⓪ 自检：两枚探针都是活的（否则下面每条都是空跑
 });
 
 describe('① 装袋：实参袋逐格等于表单当下的取值', () => {
-  it('hands the unchanged Android path draft to submitRule with its exact saved values', () => {
+  it.each([
+    { value: ' org.Example.app_2 ', editable: true },
+    { value: '/opt/Desktop App', editable: false },
+  ])('preserves the original Android path and only allows editing app IDs ($value)', ({ value, editable }) => {
     vi.stubGlobal('document', { documentElement: { dataset: { mobileOs: 'android' } } });
     try {
-      const values = [' org.Example.app_2 '];
+      const values = [value];
       const args = mountAndSubmit(
         <RuleFormPanel instanceId="android-path" ruleId="r1" initialPlane="route" />,
         { rules: [ruleOf({ type: 'processPath', values })] },
       );
       const original = args.readOnlyConditions as ReadonlyMap<unknown, unknown>;
-      expect(original.get((args.conds as unknown[])[0])).toEqual({ type: 'processPath', values });
+      const draft = (args.conds as unknown[])[0];
+      expect(draft).toMatchObject({ t: 'processPath', originalValues: values });
+      expect(original.get(draft)).toEqual(editable ? undefined : { type: 'processPath', values });
     } finally {
       vi.unstubAllGlobals();
     }
