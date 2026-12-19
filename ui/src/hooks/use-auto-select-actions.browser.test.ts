@@ -582,7 +582,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
 
  for(const held of ['live','ip'] as const)it(`warm tray native blur retires delayed ${held} and native show refreshes again`,async()=>{
   const page=await open('tray');try{
-   await page.evaluate(held=>{const f=(window as any).__actions;f.holdLive=held==='live';f.holdIp=held==='ip';f.setProxy({running:true});f.changeDisk({proxyModeType:held==='live'?'systemProxy':'manual'});f.nativeConfigSignal();},held);
+   await page.evaluate(held=>{
+    const f=(window as any).__actions;
+    f.holdLive=held==='live';f.holdIp=held==='ip';
+    f.setProxy({running:true,appliedProxyModeType:held==='live'?'systemProxy':'manual'});
+    f.changeDisk({proxyModeType:held==='live'?'manual':'systemProxy'});
+    f.nativeConfigSignal();
+   },held);
    await expect.poll(()=>page.evaluate(held=>(window as any).__actions[held==='live'?'liveJobs':'ipJobs'].length,held)).toBeGreaterThan(0);
    await page.evaluate(()=>(window as any).__actions.checkpoint());
    const status=await page.locator('.tray-status b').textContent(),detail=await page.locator('.tray-status-detail').textContent();
@@ -711,7 +717,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
 
  it('tray late system-proxy-live response cannot restore an older connected state or theme',async()=>{
   const page=await open('tray');try{
-   await page.evaluate(()=>{const f=(window as any).__actions;f.holdLive=true;f.setProxy({running:true});f.changeDisk({proxyModeType:'systemProxy',uiTheme:'dark'});f.nativeConfigSignal();});
+   await page.evaluate(()=>{const f=(window as any).__actions;f.holdLive=true;f.setProxy({running:true,appliedProxyModeType:'systemProxy'});f.changeDisk({proxyModeType:'systemProxy',uiTheme:'dark'});f.nativeConfigSignal();});
    await expect.poll(()=>page.evaluate(()=>(window as any).__actions.liveJobs.length)).toBeGreaterThan(0);
    await page.evaluate(()=>{const f=(window as any).__actions;f.changeDisk({proxyModeType:'manual',uiTheme:'light'});f.proxySignal(false);f.nativeConfigSignal();});
    await expect.poll(()=>page.locator('.tray-status').getAttribute('class')).toContain('stopped');
