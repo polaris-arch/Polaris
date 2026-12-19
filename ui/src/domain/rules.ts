@@ -36,6 +36,13 @@ export const RULE_TYPE_IDS: RuleType[] = [
   'ruleSet',
 ];
 
+// Core accepts Android application IDs as exact processPath aliases.
+export const ANDROID_APP_RULE_TYPE = 'processPath';
+export function isAndroidApplicationId(value: string): boolean {
+  const id = value.trim();
+  return id === 'android' || /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(id);
+}
+
 /**
  * 首版 DNS 解析效果可安全复用的匹配类型。
  *
@@ -166,8 +173,10 @@ export interface RuleTypeDescriptor {
 }
 
 /** 类型名 / 逐类型填写提示 / placeholder 的 i18n 键（locale 里 `rules.types.*` 与 `rules.typeHints.*` 两张现成表）。 */
-export const ruleTypeNameKey = (id: RuleType): string => `rules.types.${id}.name`;
-export const ruleTypeHintKey = (id: RuleType): string => `rules.typeHints.${id}`;
+export const ruleTypeNameKey = (id: RuleType, androidApps = false): string =>
+  androidApps && id === ANDROID_APP_RULE_TYPE ? 'mobileRules.seg.apps' : `rules.types.${id}.name`;
+export const ruleTypeHintKey = (id: RuleType, androidApps = false): string =>
+  androidApps && id === ANDROID_APP_RULE_TYPE ? 'mobileRules.appVpnOnly' : `rules.typeHints.${id}`;
 export const ruleTypePlaceholderKey = (id: RuleType): string => `rules.types.${id}.placeholder`;
 
 /** 域名轴的常用判据：逐 token 比较（大小写已由调用方归一）。 */
@@ -326,6 +335,25 @@ export const RULE_TYPES: Record<RuleType, RuleTypeDescriptor> = {
  */
 export const DEFAULT_RULE_TYPE: RuleType = 'domain';
 
+type InstalledAppSource = Omit<Extract<ValueSource, { kind: 'pool' }>, 'pool' | 'addressing'> & {
+  readonly pool: 'installedApp';
+  readonly addressing: 'package-id';
+};
+
+const INSTALLED_APP_SOURCE: InstalledAppSource = {
+  kind: 'pool',
+  pool: 'installedApp',
+  addressing: 'package-id',
+  groupBy: null,
+  searchFields: ['label', 'packageName'],
+  scale: 'large',
+  allowFreeInput: false,
+};
+
+export function ruleTypeSource(id: RuleType, androidApps = false): ValueSource | InstalledAppSource {
+  return androidApps && id === ANDROID_APP_RULE_TYPE ? INSTALLED_APP_SOURCE : RULE_TYPES[id].source;
+}
+
 /**
  * 规则弹窗的预填值。类型随入口的观测对象显式传入：完整域名只证明该 FQDN，默认精确匹配；
  * 目的 IP 与进程名则分别使用 `ipCidr` / `processName`。
@@ -369,16 +397,17 @@ export const BYPASS_FAKEIP_TYPES: RuleType[] = ['domain', 'domainSuffix', 'domai
 // 桌面可以解析进程路径。Android VPN 提供 UID/包名，iOS PacketTunnel 仅提供包流。
 export function isRuleTypePlatformSupported(
   type: RuleType,
-  platform: NodeJS.Platform | string | undefined
+  platform: NodeJS.Platform | string | undefined,
+  androidApps = false,
 ): boolean {
   const category = RULE_TYPE_CATEGORY[type];
+  if (platform === 'android' && androidApps && type === ANDROID_APP_RULE_TYPE) return true;
   if (category === 'process') return platform === 'darwin' || platform === 'win32' || platform === 'linux';
   return category !== 'device' || isSourceDeviceMatchSupported(platform);
 }
 
 /**
- * 进程类条件在非 TUN 接管方式下是否显示「作用范围」提示：进程名、进程路径只对经过代理端口的连接有效。
- * 只是界面提示，不影响配置生成；接管方式未水合（undefined）时不提示。规则编辑与应用分流页共用。
+ * 已知接管方式为非 TUN 时，提示进程条件可以编辑和保存，但只在 TUN 下生效。
  */
 export function shouldNoteProcessScope(type: RuleType, proxyModeType: ProxyModeType | undefined): boolean {
   return RULE_TYPE_CATEGORY[type] === 'process' && proxyModeType !== undefined && proxyModeType !== 'tun';
@@ -390,10 +419,11 @@ export function shouldNoteProcessScope(type: RuleType, proxyModeType: ProxyModeT
  */
 export function findAddableRuleType(
   usedTypes: ReadonlySet<RuleType>,
-  platform: NodeJS.Platform | string | undefined
+  platform: NodeJS.Platform | string | undefined,
+  androidApps = false,
 ): RuleType | undefined {
   return RULE_TYPE_IDS.find(
-    (tp) => !usedTypes.has(tp) && isRuleTypePlatformSupported(tp, platform)
+    (tp) => !usedTypes.has(tp) && isRuleTypePlatformSupported(tp, platform, androidApps)
   );
 }
 
@@ -467,7 +497,7 @@ function validPortToken(v: string): boolean {
 }
 
 /** 单条规则值是否合法（按类型）。空串一律非法。 */
-export function validateRuleValue(type: RuleType, value: string): boolean {
+export function validateRuleValue(type: RuleType, value: string, androidApps = false): boolean {
   const v = value.trim();
   if (!v) return false;
   switch (type) {
@@ -500,7 +530,7 @@ export function validateRuleValue(type: RuleType, value: string): boolean {
     case 'processName':
       return !v.includes('/') && !v.includes('\\');
     case 'processPath':
-      return v.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v);
+      return androidApps ? isAndroidApplicationId(v) : v.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v);
     case 'geosite':
     case 'geoip':
       return GEO_TAG_RE.test(v);
@@ -572,7 +602,8 @@ export function ruleIpCidrs(rule: Pick<Rule, 'type' | 'values' | 'conditions'>):
 
 /** 聚合校验一条规则：每个条件类型合法 + 至少一个合法值；combineMode 合法；镜像 type 合法（旁路写防御）。 */
 export function validateRule(
-  rule: Pick<Rule, 'type' | 'values' | 'conditions' | 'combineMode'>
+  rule: Pick<Rule, 'type' | 'values' | 'conditions' | 'combineMode'>,
+  androidApps = false,
 ): boolean {
   if (rule.combineMode !== undefined && rule.combineMode !== 'and' && rule.combineMode !== 'or') {
     return false;
@@ -586,7 +617,7 @@ export function validateRule(
     // 非数组/非字符串值防御：旁路 config:save 可注入，避免 v.trim() 抛 TypeError 冒泡成内部错误
     if (!Array.isArray(c.values)) return false;
     const vals = c.values.filter((v) => typeof v === 'string' && v.trim());
-    return vals.length > 0 && vals.every((v) => validateRuleValue(c.type, v));
+    return vals.length > 0 && vals.every((v) => validateRuleValue(c.type, v, androidApps));
   });
 }
 

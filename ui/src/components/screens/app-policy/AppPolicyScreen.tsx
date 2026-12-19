@@ -538,9 +538,10 @@ export function AppPolicyScreen() {
         </div>
       )}
 
-      {ruleByAppId.size > 0 && shouldNoteProcessScope('processName', takeoverMode) && (
+      {enabled && isSmartMode && shouldNoteProcessScope('processName', takeoverMode) &&
+        presets.some((preset) => preset.processNames?.length && ruleByAppId.get(preset.id)?.enabled) && (
         <div className="rules-note">
-          <span>{t('rules.processScopeNote')}</span>
+          <span>{t('rules.processScopeNote')} {t('appPolicy.processResourceFallback')}</span>
           {tunSaved ? (
             <span>{t('home.pendingSavedStillNeedsApply')}</span>
           ) : (

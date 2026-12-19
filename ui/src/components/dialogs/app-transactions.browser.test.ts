@@ -620,6 +620,23 @@ if (mode === 'dns') {
 api.ruleResources.onProgress = () => () => {};
 useAppPresetsStore.setState({ loaded: true, loading: false, presets: [] });
 api.ruleResources.list = async () => [];
+if (mode === 'desktop-app-add') {
+  config.proxyModeType = 'tun';
+  useAppStore.setState({ proxyStatus: { running: true, appliedProxyModeType: 'systemProxy', mainGeneration: initialGeneration } });
+  useStagedConfigStore.setState({ enabled: false });
+  api.ruleResources.getCatalog = async () => ({ items: [
+    { category: 'geosite', name: 'fixture-domain' },
+    { category: 'geoip', name: 'fixture-ip' },
+  ] });
+  api.system.listProcesses = async () => [{ name: 'Desk Helper.exe', path: 'C:/Apps/Desk Helper.exe', count: 1 }];
+  api.config.mutateEntities = async mutations => {
+    test.writes++;
+    test.appMutations = mutations;
+    config.customAppPresets = mutations.map(({ value }) => value);
+    return { ...config };
+  };
+  useDialogStore.getState().open({ kind: 'app-add' });
+}
 api.config.meshRouteReport = async () => null;
 api.networkProfile.onMatchChanged = () => () => {};
 api.networkProfile.resolvedSources = async () => [];
@@ -3015,6 +3032,55 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       body:{remarks:'Inserted test rule'}, plane:mode.endsWith('dns')?'dns':'route', position:{kind:'before', ruleId:'r'},
     });
     await form.waitFor({state:'hidden'});
+    await page.close();
+  }));
+  it('desktop custom app keeps selections across condition tabs and saves a process alone', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    const page = await browser.newPage({ reducedMotion: 'reduce', locale: 'en-US', viewport: { width: 640, height: 800 } });
+    await openFixture(page, origin + '/__transactions?mode=desktop-app-add', 'en-US');
+    const form = page.getByRole('dialog', { name: enUS.appAdd.title, exact: true });
+    const add = form.getByRole('button', { name: enUS.appAdd.submit, exact: true });
+    const processes = form.getByRole('button', { name: enUS.appAdd.matchProcess, exact: true });
+    const domains = form.getByRole('button', { name: enUS.appAdd.matchDomain, exact: true });
+    const ips = form.getByRole('button', { name: enUS.appAdd.matchIp, exact: true });
+    const search = form.getByRole('searchbox', { name: enUS.appAdd.tagSearchPh, exact: true });
+    await form.locator('#aad-name').fill('Desk app');
+    const tabTops = await Promise.all([processes, domains, ips].map((tab) => tab.evaluate((el) => Math.round(el.getBoundingClientRect().top))));
+    expect(new Set(tabTops).size).toBe(1);
+    expect(await processes.getAttribute('aria-pressed')).toBe('true');
+    expect(await form.getByText(enUS.rules.processScopeNote, { exact: true }).isVisible()).toBe(true);
+    await add.click();
+    await form.getByRole('alert').filter({ hasText: enUS.rules.errNoCond }).waitFor();
+    expect(await page.evaluate('window.__transactions.writes')).toBe(0);
+
+    await form.getByRole('button', { name: enUS.appAdd.procPick, exact: true }).click();
+    const picker = page.getByRole('dialog', { name: enUS.procPick.title, exact: true });
+    await picker.getByRole('checkbox', { name: /Desk Helper\.exe/ }).click();
+    await picker.getByRole('button', { name: enUS.common.confirm, exact: true }).click();
+    await picker.waitFor({ state: 'hidden' });
+
+    await domains.click();
+    expect(await search.count()).toBe(1);
+    await search.fill('fixture');
+    const domain = form.getByRole('button', { name: 'fixture-domain', exact: true });
+    await domain.click();
+    await form.getByRole('button', { name: enUS.appAdd.gotoResources, exact: true }).waitFor();
+    await ips.click();
+    await form.getByRole('button', { name: 'fixture-ip', exact: true }).waitFor();
+    expect(await domain.count()).toBe(0);
+    await domains.click();
+    expect(await domain.getAttribute('aria-pressed')).toBe('true');
+    await processes.click();
+    expect(await search.count()).toBe(0);
+    expect(await form.getByRole('textbox', { name: enUS.appAdd.procNames, exact: true }).inputValue()).toBe('Desk Helper.exe');
+    await form.getByRole('button', { name: new RegExp(`^${enUS.rules.removeCondition}.*fixture-domain$`) }).click();
+    expect(await form.getByRole('button', { name: enUS.appAdd.gotoResources, exact: true }).count()).toBe(0);
+    await add.click();
+    await form.waitFor({ state: 'hidden' });
+    const id = expect.stringMatching(/^custom-/);
+    expect(await page.evaluate('window.__transactions.appMutations')).toEqual([{ collection: 'customAppPresets', entityId: id, value: {
+      id, name: 'Desk app', emoji: 'D', category: 'video', processNames: ['Desk Helper.exe'], geositeTags: [],
+    } }]);
+    expect(await page.evaluate('window.__transactions.writes')).toBe(1);
     await page.close();
   }));
   it.for(['route', 'mobile-route'])('actual %s rule form selects and saves process name casing independently', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {

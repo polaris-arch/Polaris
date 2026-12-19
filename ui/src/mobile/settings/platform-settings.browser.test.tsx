@@ -2012,6 +2012,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     try {
       const form = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
       await form.getByText('youtube', { exact: true }).waitFor();
+      expect(await form.getByRole('button', { name: 'Apps', exact: true }).count()).toBe(0);
+      expect(await form.getByRole('button', { name: 'Domain sets', exact: true }).getAttribute('aria-pressed')).toBe('true');
+      expect(await form.getByRole('button', { name: 'IP sets', exact: true }).count()).toBe(1);
       expect(await page.evaluate(() => (window as any).__platformSettings.installedReads)).toBe(0);
       expect(await page.getByRole('listbox', { name: 'Match by App', exact: true }).count()).toBe(0);
       await form.getByText('Domain / IP only · resource required', { exact: true }).waitFor();
@@ -2033,89 +2036,93 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
     } finally { await page.close(); }
   });
 
-  it.each(['ios', 'android'])('%s custom app exposes required errors without treating GeoIP as Geosite', async (os) => {
+  it.each(['ios', 'android'])('%s custom app rejects an empty match and accepts GeoIP alone', async (os) => {
     const page = await fixture('os=' + os + '&page=app-add&appAddValidation');
     try {
       const form = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
       const name = form.getByRole('textbox', { name: 'Name', exact: true });
-      const tags = form.getByRole('listbox', { name: 'Resource Tags', exact: true });
+      const candidates = form.getByRole('listbox');
       const add = form.getByRole('button', { name: 'Add Custom App', exact: true });
-      const geosite = form.getByRole('button', { name: 'Geosite', exact: true });
-      const geoip = form.getByRole('button', { name: 'GeoIP', exact: true });
+      const geoip = form.getByRole('button', { name: 'IP sets', exact: true });
       const nameError = 'Please enter an app name';
-      const tagError = 'Please select at least one Geosite tag';
+      const matchError = 'Please fill in at least one match condition';
       const saveCount = () => page.evaluate(() => (window as any).__platformSettings.saves.length);
       const description = (target: Locator) => target.evaluate(el => {
         const ref = el.getAttribute('aria-describedby');
         return ref ? document.getElementById(ref)?.textContent ?? null : null;
       });
 
-      await tags.getByRole('option', { name: /^youtube/ }).waitFor();
+      await candidates.getByRole('option', { name: os === 'android' ? /^Fixture app/ : /^youtube/ }).waitFor();
       expect(await name.getAttribute('aria-required')).toBe('true');
-      expect(await tags.getAttribute('aria-required')).toBe('true');
+      expect(await candidates.getAttribute('aria-required')).toBeNull();
       expect(await name.getAttribute('aria-invalid')).toBeNull();
-      expect(await tags.getAttribute('aria-invalid')).toBeNull();
+      expect(await candidates.getAttribute('aria-invalid')).toBeNull();
       expect(await form.getByRole('alert').count()).toBe(0);
       await add.press('Enter');
       const alerts = form.getByRole('alert');
       await alerts.filter({ hasText: nameError }).waitFor();
-      await alerts.filter({ hasText: tagError }).waitFor();
+      await alerts.filter({ hasText: matchError }).waitFor();
       expect(await add.evaluate(el => el === document.activeElement)).toBe(true);
       expect(await name.getAttribute('aria-invalid')).toBe('true');
-      expect(await tags.getAttribute('aria-invalid')).toBe('true');
+      expect(await candidates.getAttribute('aria-invalid')).toBe('true');
       expect(await description(name)).toBe(nameError);
-      expect(await description(tags)).toBe(tagError);
+      expect(await description(candidates)).toBe(matchError);
       expect(await saveCount()).toBe(0);
 
       await name.fill('Fixture validation app');
       expect(await name.getAttribute('aria-invalid')).toBeNull();
       expect(await description(name)).toBeNull();
-      expect(await description(tags)).toBe(tagError);
+      expect(await description(candidates)).toBe(matchError);
       await geoip.click();
-      const ip = tags.getByRole('option', { name: /^fixture-private/ });
+      const ip = candidates.getByRole('option', { name: /^fixture-private/ });
+      expect(await ip.textContent()).toContain('Not available locally');
       await ip.click();
       expect(await ip.getAttribute('aria-selected')).toBe('true');
-      expect(await tags.getAttribute('aria-required')).toBeNull();
-      expect(await tags.getAttribute('aria-invalid')).toBeNull();
-      expect(await description(tags)).toBeNull();
-      expect(await description(geosite)).toBe(tagError);
-      expect(await alerts.allTextContents()).toEqual([tagError]);
-      await add.press('Enter');
-      expect(await saveCount()).toBe(0);
-      expect(await alerts.allTextContents()).toEqual([tagError]);
-
-      await geosite.click();
-      expect(await tags.getAttribute('aria-invalid')).toBe('true');
-      expect(await description(tags)).toBe(tagError);
-      const domain = tags.getByRole('option', { name: /^youtube/ });
-      await domain.click();
-      expect(await tags.getAttribute('aria-invalid')).toBeNull();
-      expect(await description(tags)).toBeNull();
+      expect(await candidates.getAttribute('aria-required')).toBeNull();
+      expect(await candidates.getAttribute('aria-invalid')).toBeNull();
+      expect(await description(candidates)).toBeNull();
       expect(await alerts.count()).toBe(0);
       expect(await saveCount()).toBe(0);
       await add.press('Enter');
       await page.waitForFunction(() => (window as any).__platformSettings.saves.length === 1);
       const presets = await page.evaluate(() => (window as any).__platformSettings.saves[0].customAppPresets);
       expect(presets).toHaveLength(1);
-      expect(presets[0]).toMatchObject({ name: 'Fixture validation app', geositeTags: ['youtube'], geoipTags: ['fixture-private'] });
+      expect(presets[0]).toMatchObject({ name: 'Fixture validation app', geositeTags: [], geoipTags: ['fixture-private'] });
+      expect(presets[0]).not.toHaveProperty('packageNames');
     } finally { await page.close(); }
   }, 30_000);
 
-  it('Android offers installed package selection', async () => {
-    const page = await fixture('os=android&page=app-add');
+  it('Android keeps app and resource selections across tabs and saves an app ID alone', async () => {
+    const page = await fixture('os=android&page=app-add&appAddValidation');
     try {
       const form = page.getByRole('dialog', { name: 'Add Custom App', exact: true });
       const packages = form.getByRole('listbox', { name: 'Match by App', exact: true });
-      await packages.getByRole('option', { name: /Fixture app/ }).waitFor();
+      const installed = packages.getByRole('option', { name: /Fixture app/ });
+      await installed.waitFor();
+      const appTab = form.getByRole('button', { name: 'Apps', exact: true });
+      expect(await appTab.getAttribute('aria-pressed')).toBe('true');
       expect(await page.evaluate(() => (window as any).__platformSettings.installedReads)).toBe(1);
-      await packages.getByRole('option', { name: /Fixture app/ }).click();
+      await installed.click();
+      const domainTab = form.getByRole('button', { name: 'Domain sets', exact: true });
+      await domainTab.click();
+      expect(await packages.count()).toBe(0);
+      await form.getByRole('option', { name: /^youtube/ }).click();
+      await form.getByRole('button', { name: 'IP sets', exact: true }).click();
+      expect(await form.getByRole('option', { name: /^youtube/ }).count()).toBe(0);
+      await form.getByRole('button', { name: /^Remove.*youtube/i }).click();
+      await domainTab.click();
+      expect(await form.getByRole('option', { name: /^youtube/ }).getAttribute('aria-selected')).toBe('false');
+      await appTab.click();
+      expect(await installed.getAttribute('aria-selected')).toBe('true');
+      expect(await page.evaluate(() => (window as any).__platformSettings.installedReads)).toBe(1);
       await form.locator('#maa-name').fill('Android video');
-      await form.getByText('youtube', { exact: true }).click();
       await form.getByRole('button', { name: 'Add Custom App', exact: true }).click();
       await page.waitForFunction(() => (window as any).__platformSettings.saves.length === 1);
       const presets = await page.evaluate(() => (window as any).__platformSettings.saves[0].customAppPresets);
       expect(presets).toHaveLength(1);
       expect(presets[0].packageNames).toEqual(['fixture.app']);
+      expect(presets[0].geositeTags).toEqual([]);
+      expect(presets[0]).not.toHaveProperty('geoipTags');
     } finally { await page.close(); }
   });
 

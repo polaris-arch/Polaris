@@ -45,7 +45,16 @@ import {
   type ReactElement,
 } from 'react';
 import type { Rule } from '@/contracts/types';
-import { isRuleEffectEnabled, ruleConditions, ruleDnsEffect, ruleRouteEffect } from '@/domain/rules';
+import {
+  ANDROID_APP_RULE_TYPE,
+  isAndroidApplicationId,
+  isRuleEffectEnabled,
+  RULE_TYPE_CATEGORY,
+  ruleConditions,
+  ruleDnsEffect,
+  ruleRouteEffect,
+  ruleTypeNameKey,
+} from '@/domain/rules';
 import { PROFILE_MATCH_KEYS, type RuleProfileBadge } from '@/domain/network-profile';
 import { RuleResourceNotice } from '@/shared/RuleResourceNotice';
 import { ReferenceLinkIcon } from '@/components/Icons';
@@ -122,11 +131,6 @@ export interface RuleRowProps extends RuleRowStrings {
   editUnavailableReason?: string;
   /** 本行上一次写操作的失败文案（失败要落在**这一行**上，理由见 `Primitives.InlineError` 头注）。 */
   error?: string;
-}
-
-/** 规则标题：remarks 优先，否则退到类型名（与桌面 `ruleTitle` 同口径）。 */
-function titleOf(rule: Rule): string {
-  return rule.remarks && rule.remarks.trim() ? rule.remarks : rule.type;
 }
 
 /** 动作 → pill 类 + 文案。key 与桌面 `actionPill` 共用，避免两端文案漂移。 */
@@ -323,7 +327,12 @@ export function RuleRow(props: RuleRowProps): ReactElement {
   const dns = ruleDnsEffect(rule);
   const act = route ? actionPill(route.action, t) : null;
   const conds = ruleConditions(rule);
-  const title = titleOf(rule);
+  const androidApps = plane === 'route' && typeof document !== 'undefined' &&
+    document.documentElement.dataset.mobileOs === 'android';
+  const title = rule.remarks?.trim() ? rule.remarks
+    : androidApps && RULE_TYPE_CATEGORY[rule.type] === 'process'
+      ? t(rule.type === ANDROID_APP_RULE_TYPE ? 'mobileRules.seg.apps' : 'rules.conditionUnavailable')
+      : rule.type;
   const resourceNoticeId = `mr-rule-${plane}-${rule.id}-resource`;
 
   const dnsActionText = ((): string | null => {
@@ -560,9 +569,15 @@ export function RuleRow(props: RuleRowProps): ReactElement {
             )}
             {conds.length === 0
               ? <RuleDetailGroup title={t('rules.conditions')} values={[t('rules.noConditions')]} />
-              : conds.map((c, i) => <RuleDetailGroup key={`${c.type}-${i}`}
-                  title={`${t(`rules.types.${c.type}.name`)} ×${Math.max(c.values.length, 1)}`}
-                  values={c.values.length ? c.values : [t('rules.noConditions')]} />)}
+              : conds.map((c, i) => {
+                  const androidOwner = androidApps && RULE_TYPE_CATEGORY[c.type] === 'process';
+                  const app = androidOwner && c.type === ANDROID_APP_RULE_TYPE;
+                  const values = app ? c.values.filter(isAndroidApplicationId).map((id) => id.trim()) : androidOwner ? [] : c.values;
+                  const label = androidOwner && !app ? 'rules.conditionUnavailable' : ruleTypeNameKey(c.type, androidApps);
+                  return <RuleDetailGroup key={`${c.type}-${i}`}
+                    title={`${t(label)} ×${Math.max(values.length, 1)}`}
+                    values={values.length ? values : [t(androidOwner ? 'rules.conditionUnavailable' : 'rules.noConditions')]} />;
+                })}
             {act && route && <RuleDetailGroup title={t('rules.routeEffect')} values={[
               act.text + (route.action === 'proxy' ? ` → ${targetNodeName ?? t('rules.targetDefaultProxy')}` : ''),
             ]} />}

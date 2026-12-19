@@ -13,7 +13,7 @@ import { configCanonicalText, editRoute, type EditRetry, type StagedEntry, type 
 import { effectiveCollection, getEffectiveConfig, useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { toast } from '@/lib/error-handler';
-import { isRuleTypeDnsEffectSupported, ruleConditions, ruleTypeNameKey, validateRule } from '@/domain/rules';
+import { ANDROID_APP_RULE_TYPE, isAndroidApplicationId, isRuleTypeDnsEffectSupported, ruleConditions, ruleTypeNameKey, validateRule } from '@/domain/rules';
 import { conditionValues, invalidCondValues, type Cond } from './rule-cond';
 /* 🔴 两个符号都从纯 `.ts` 取。`splitDnsRecordLines` 此前 import 自 `./RuleDnsEffect`（`.tsx`），
    而本模块是移动端规则表单复用的提交腿 —— 那条边会把整份桌面 DNS 字段组件拖进移动端闭包。 */
@@ -25,6 +25,8 @@ export interface RuleSubmitArgs {
   conds: readonly Cond[];
   /** Original Android route values, keyed by the unchanged read-only draft object. */
   readOnlyConditions?: ReadonlyMap<Cond, RuleCondition>;
+  /** Defined for Android traffic rules, including when the installed app list is unavailable. */
+  installedAndroidApps?: ReadonlySet<string>;
   name: string;
   setErrName: (v: boolean) => void;
   /** 可选呈现回调：只报告前端已确定的校验失败区域，不改变提交判据。 */
@@ -76,6 +78,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
     t,
     conds,
     readOnlyConditions,
+    installedAndroidApps,
     name,
     setErrName,
     onValidationError,
@@ -106,6 +109,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   /** 面的三个派生量（唯一来源 `initialPlane`）：两条 effects 腿的开关 + 落点集合键。 */
   const routeEnabled = initialPlane === 'route';
   const dnsEnabled = initialPlane === 'dns';
+  const androidApps = routeEnabled && installedAndroidApps !== undefined;
   const collectionKey = dnsEnabled ? 'dnsRules' : 'trafficRules';
   const orderKey = dnsEnabled ? 'dnsRuleOrder' : 'routeRuleOrder';
   // Preserve the existing default: named network rules first, other new rules appended.
@@ -119,9 +123,12 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   const nameEmpty = !name.trim();
   setErrName(nameEmpty);
   const filled = conds.filter((c) => conditionValues(c).length);
-  if (!filled.length) {
-    toast.error(t('rules.invalidHead'), t('rules.errNoCond'));
-    // 名称也空时两条错误一起显示（不让用户改完一个再发现另一个）。
+  const missingApp = androidApps && conds.some((c) => c.t === ANDROID_APP_RULE_TYPE && !filled.includes(c));
+  // Dropping an empty AND condition would expand the rule to unrelated traffic.
+  const partialAnd = logic === 'and' && filled.length > 0 && filled.length < conds.length;
+  if (missingApp || partialAnd || !filled.length) {
+    const reason = missingApp ? 'mobileRules.appConditionRequired' : partialAnd ? 'rules.errIncompleteAnd' : 'rules.errNoCond';
+    toast.error(t('rules.invalidHead'), t(reason));
     onValidationError?.(nameEmpty ? 'basic' : 'cond');
     return;
   }
@@ -133,7 +140,7 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   const editable: RuleCondition[] = [];
   const editableDrafts: Cond[] = [];
   for (const c of filled) {
-    const saved = routeEnabled && isEdit && c.t === 'processPath' ? readOnlyConditions?.get(c) : undefined;
+    const saved = routeEnabled && isEdit && c.t === ANDROID_APP_RULE_TYPE ? readOnlyConditions?.get(c) : undefined;
     const condition = saved ?? { type: c.t, values: conditionValues(c) };
     rconds.push(condition);
     if (!saved) {
@@ -149,6 +156,18 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
   }
 
   const previous = isEdit && base ? ruleConditions(base) : [];
+  if (androidApps) {
+    const previousApps = new Set(previous.filter((condition) => condition.type === ANDROID_APP_RULE_TYPE)
+      .flatMap((condition) => condition.values.map((id) => id.trim())));
+    const rejectedApp = editable.some((condition) => condition.type === ANDROID_APP_RULE_TYPE &&
+      condition.values.some((value) => !isAndroidApplicationId(value) ||
+        (!installedAndroidApps.has(value) && !previousApps.has(value.trim()))));
+    if (rejectedApp) {
+      toast.error(t('rules.invalidHead'), t('mobileRules.appNotInstalled'));
+      onValidationError?.('cond');
+      return;
+    }
+  }
   const newValues = (type: 'ruleSet' | 'domainRegex') => {
     const saved = previous.filter(c => c.type === type).flatMap(c => c.values);
     return rconds.filter(c => c.type === type).flatMap(c => c.values).filter(v => !saved.includes(v));
@@ -173,15 +192,15 @@ export async function submitRule(args: RuleSubmitArgs): Promise<void> {
     values: editable[0].values,
     conditions: editable,
     combineMode: multi ? logic : undefined,
-  })) {
-    const bad = invalidCondValues(editableDrafts);
+  }, androidApps)) {
+    const bad = invalidCondValues(editableDrafts, androidApps);
     toast.error(
       t('rules.invalidHead'),
       bad.length > 0
         ? t('rules.errInvalidValues', {
             detail: bad
               .slice(0, 4)
-              .map((b) => `${t(ruleTypeNameKey(b.type))}: ${b.value}`)
+              .map((b) => `${t(ruleTypeNameKey(b.type, androidApps))}: ${b.value}`)
               .join('; ') + (bad.length > 4 ? '…' : ''),
           })
         : t('rules.errInvalidRule'),

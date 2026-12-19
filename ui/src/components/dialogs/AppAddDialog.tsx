@@ -20,14 +20,16 @@
  */
 
 import { configWriteFeedback } from '@/store/config-write-feedback';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { useAppStore } from '@/store/app-store';
 import { useNavStore } from '@/store/nav-store';
 import { api } from '@/ipc';
 import type { CustomAppPreset } from '@/contracts/types';
-import { validateRuleValue } from '@/domain/rules';
+import { hasAppPresetMatch } from '@/domain/app-rules-preset';
+import { shouldNoteProcessScope, validateRuleValue } from '@/domain/rules';
+import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { iconProxySrc } from '@/domain/icon-proxy';
 import { availableResourceTagSet } from '@/domain/rule-resource-refs';
 import { cn } from '@/lib/utils';
@@ -35,6 +37,7 @@ import { useScrollBatch } from '@/lib/use-scroll-batch';
 import { editRoute } from '@/lib/staged-config';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
+import { AppMatchConditions, type AppMatchKind } from '@/shared/AppMatchConditions';
 import { Modal } from './Modal';
 import { Csel, type CselOption } from './Csel';
 import { useDialogStore } from './dialog-store';
@@ -64,6 +67,9 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
   const navigate = useNavStore((s) => s.navigate);
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
+  const takeoverMode = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
+  const showProcessScope = shouldNoteProcessScope('processName', takeoverMode);
+  const processScopeId = useId();
 
   // ── 基础字段 ──
   const [name, setName] = useState('');
@@ -163,12 +169,13 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
     [filteredGalleries, renderCount],
   );
 
-  // ── 资源标签（geosite 必选 ≥1 / geoip 可选）──
-  const [tagKind, setTagKind] = useState<TagKind>('geosite');
+  // ── 资源标签 ──
+  const [active, setActive] = useState<AppMatchKind>('process');
   const [tagQuery, setTagQuery] = useState('');
   const [geositeSel, setGeositeSel] = useState<Set<string>>(new Set());
   const [geoipSel, setGeoipSel] = useState<Set<string>>(new Set());
-  const [errGeosite, setErrGeosite] = useState(false);
+  const [submittedMatch, setSubmittedMatch] = useState(false);
+  const hasMatch = hasAppPresetMatch(geositeSel, geoipSel, procNames);
   const [catalogTags, setCatalogTags] = useState<{ geosite: string[]; geoip: string[] }>({
     geosite: [],
     geoip: [],
@@ -208,12 +215,14 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
     };
   }, []);
 
-  const curTags = tagKind === 'geoip' ? catalogTags.geoip : catalogTags.geosite;
+  const tagKind = active === 'geosite' || active === 'geoip' ? active : null;
   const curSel = tagKind === 'geoip' ? geoipSel : geositeSel;
   const filteredTags = useMemo(() => {
+    if (!tagKind) return [];
+    const tags = catalogTags[tagKind];
     const q = tagQuery.trim().toLowerCase();
-    return q ? curTags.filter((tg) => tg.toLowerCase().includes(q)) : curTags;
-  }, [curTags, tagQuery]);
+    return q ? tags.filter((tag) => tag.toLowerCase().includes(q)) : tags;
+  }, [catalogTags, tagKind, tagQuery]);
 
   const toggleTag = (kind: TagKind, tag: string) => {
     const setter = kind === 'geoip' ? setGeoipSel : setGeositeSel;
@@ -223,17 +232,10 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
       else next.add(tag);
       return next;
     });
-    if (kind === 'geosite') setErrGeosite(false);
   };
 
-  const selectedChips = useMemo(
-    () => [
-      ...[...geositeSel].map((tag) => ({ kind: 'geosite' as const, tag })),
-      ...[...geoipSel].map((tag) => ({ kind: 'geoip' as const, tag })),
-    ],
-    [geositeSel, geoipSel],
-  );
-  const missingChips = selectedChips.filter((c) => !available.has(`${c.kind}-${c.tag}`));
+  const missingCount = [...geositeSel].filter((tag) => !available.has(`geosite-${tag}`)).length
+    + [...geoipSel].filter((tag) => !available.has(`geoip-${tag}`)).length;
 
   const dirty = Boolean(
     name.trim() || category !== 'video' || customCategory.trim()
@@ -263,10 +265,9 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
   const handleSubmit = async () => {
     const trimmedName = name.trim();
     const nameEmpty = !trimmedName;
-    const geositeEmpty = geositeSel.size === 0;
     setErrName(nameEmpty);
-    setErrGeosite(geositeEmpty);
-    if (nameEmpty || geositeEmpty) return;
+    setSubmittedMatch(true);
+    if (nameEmpty || !hasMatch) return;
     if (procNames.some((value) => !validateRuleValue('processName', value))) {
       toast.error(t('rules.invalidHead'), t('rules.types.processName.desc'));
       return;
@@ -608,137 +609,113 @@ export function AppAddDialog({ instanceId }: { instanceId: string }) {
         )}
       </div>
 
-      {/* 资源标签 */}
-      <div className="fld">
-        <label className="fld-l">
-          <span>{t('appAdd.resTags')}</span> <span className="req-star">*</span>{' '}
-          <span className="fld-opt">{t('appAdd.resTagsHint')}</span>
-        </label>
-        <div className="aad-res">
-          <div className="aad-res-bar">
-            <div className="seg2" role="group" aria-label={t('appAdd.tagKind')} style={{ display: 'flex' }}>
-              <button
-                type="button"
-                style={{ flex: 1 }}
-                className={cn(tagKind === 'geosite' && 'on')}
-                onClick={() => setTagKind('geosite')}
-              >
-                Geosite
-              </button>
-              <button
-                type="button"
-                style={{ flex: 1 }}
-                className={cn(tagKind === 'geoip' && 'on')}
-                onClick={() => setTagKind('geoip')}
-              >
-                GeoIP
-              </button>
-            </div>
+      <div className="fld app-match">
+        <AppMatchConditions
+          identity="process"
+          active={active}
+          onChange={setActive}
+          geosite={geositeSel}
+          geoip={geoipSel}
+          identities={procNames}
+          available={available}
+          onRemove={(kind, value) => {
+            if (kind === 'process') {
+              setProc(formatConditionValues('processName', procNames.filter((name) => name !== value)));
+            } else if (kind === 'geosite' || kind === 'geoip') {
+              toggleTag(kind, value);
+            }
+          }}
+        />
+        {submittedMatch && !hasMatch && <div className="err-line" role="alert">{t('rules.errNoCond')}</div>}
+        {showProcessScope && (active === 'process' || procNames.length > 0) && (
+          <div id={processScopeId} className="card-sub">{t('rules.processScopeNote')}</div>
+        )}
+        {tagKind && (
+          <>
             <label className="input search-box">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} style={{ width: 14 }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} style={{ width: 14 }} aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
                 <path d="M20 20l-3-3" />
               </svg>
               <input
+                type="search"
                 value={tagQuery}
                 onChange={(e) => setTagQuery(e.target.value)}
                 placeholder={t('appAdd.tagSearchPh')}
+                aria-label={t('appAdd.tagSearchPh')}
               />
             </label>
-          </div>
-          <div className="tag-pick">
-            {filteredTags.length === 0 ? (
-              <div className="aad-hint">{t('appAdd.noMatchTag')}</div>
-            ) : (
-              filteredTags.map((tg) => (
-                <button
-                  key={tg}
-                  type="button"
-                  className={cn('tagchip', curSel.has(tg) && 'on')}
-                  onClick={() => toggleTag(tagKind, tg)}
-                >
-                  {tg}
-                </button>
-              ))
-            )}
-          </div>
-          {selectedChips.length > 0 && (
-            <div className="aad-tag-sel">
-              {selectedChips.map((c) => (
-                <span
-                  key={`${c.kind}:${c.tag}`}
-                  className={cn('aad-sel-chip', !available.has(`${c.kind}-${c.tag}`) && 'miss')}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => toggleTag(c.kind, c.tag)}
-                >
-                  <span className="aad-sel-k">{t(c.kind === 'geoip' ? 'connections.ruleSubjects.ip' : 'connections.ruleSubjects.domain')}</span>
-                  {c.tag}
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}>
-                    <path d="M5 5l14 14M19 5L5 19" />
-                  </svg>
-                </span>
-              ))}
+            <div className="tag-pick">
+              {filteredTags.length === 0 ? (
+                <div className="aad-hint">{t('appAdd.noMatchTag')}</div>
+              ) : (
+                filteredTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={cn('tagchip', curSel.has(tag) && 'on')}
+                    aria-pressed={curSel.has(tag)}
+                    onClick={() => toggleTag(tagKind, tag)}
+                  >
+                    {tag}
+                  </button>
+                ))
+              )}
             </div>
-          )}
-          {missingChips.length > 0 && (
-            <div className="warn-line">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-                <path d="M12 9v4M12 17h.01" />
-                <path d="M10.3 3.9 1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" />
+          </>
+        )}
+        {active === 'process' && (
+          <>
+            <label className="fld-l" htmlFor="aad-proc">{t('appAdd.procNames')}</label>
+            <textarea
+              id="aad-proc"
+              className="input mono"
+              rows={3}
+              value={proc}
+              onChange={(e) => setProc(e.target.value)}
+              placeholder={t('rules.typeHints.processName')}
+              aria-describedby={showProcessScope ? processScopeId : undefined}
+            />
+            <button
+              type="button"
+              className="btn ghost sm"
+              style={{ marginTop: 8 }}
+              aria-describedby={showProcessScope ? processScopeId : undefined}
+              onClick={() =>
+                open({
+                  kind: 'proc-pick',
+                  initialSelected: procNames,
+                  onPick: (names) => setProc(formatConditionValues('processName', names)),
+                })
+              }
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M9 9h6v6" />
               </svg>
-              <span>
-                {t('appAdd.missingHint', {
-                  n: missingChips.length,
-                })}
-              </span>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => {
-                  navigate('resources');
-                  closeAll();
-                }}
-              >
-                {t('appAdd.gotoResources')}
-              </button>
-            </div>
-          )}
-          {errGeosite && <div className="err-line">{t('appAdd.errGeosite')}</div>}
-        </div>
-      </div>
-
-      {/* 进程名 */}
-      <div className="fld">
-        <label className="fld-l" htmlFor="aad-proc">
-          {t('appAdd.procNames')}
-        </label>
-        <textarea
-          id="aad-proc"
-          className="input mono"
-          rows={3}
-          value={proc}
-          onChange={(e) => setProc(e.target.value)}
-          placeholder={t('rules.typeHints.processName')}
-        />
-        <button
-          type="button"
-          className="btn ghost sm"
-          style={{ marginTop: 8 }}
-          onClick={() =>
-            open({
-              kind: 'proc-pick',
-              initialSelected: procNames,
-              onPick: (names) => setProc(formatConditionValues('processName', names)),
-            })
-          }
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <path d="M9 9h6v6" />
-          </svg>
-          <span>{t('appAdd.procPick')}</span>
-        </button>
+              <span>{t('appAdd.procPick')}</span>
+            </button>
+          </>
+        )}
+        {missingCount > 0 && (
+          <div className="warn-line">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true">
+              <path d="M12 9v4M12 17h.01" />
+              <path d="M10.3 3.9 1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" />
+            </svg>
+            <span>{t('appAdd.missingHint', { n: missingCount })}</span>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => {
+                navigate('resources');
+                closeAll();
+              }}
+            >
+              {t('appAdd.gotoResources')}
+            </button>
+          </div>
+        )}
       </div>
     </Modal>
   );

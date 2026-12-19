@@ -342,9 +342,6 @@ body {
 .sk-nomatch{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); pointer-events:none;
   font-size:11.5px; color:hsl(var(--fg-faint)); background:hsl(var(--surface)/0.86); padding:6px 12px; border-radius:999px; }
 
-/* .aad-tag-sel：添加应用弹窗的分类标签选择行。 */
-.aad-tag-sel{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-
 /* 弹窗容器自身不显焦点环：showModal 后无输入的弹窗会把焦点落到 <dialog> 容器（见 Modal.focusFirst），
  * 全局 button/[tabindex]:focus-visible 规则会给它描一圈醒目蓝框（真机确认，用户反感）。dialog 是聚焦
  * 兜底载体、非交互控件，抑制其环；真正的交互控件（输入框/按钮 Tab 聚焦）仍保留焦点环（a11y）。 */

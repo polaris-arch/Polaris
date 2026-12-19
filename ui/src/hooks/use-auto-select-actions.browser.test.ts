@@ -289,7 +289,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
   page.setDefaultTimeout(7000);
   try {
    await page.goto(`${origin}/__actions?surface=desktop-app-policy`);
-   const notice = page.getByText(/进程条件只对经过代理的应用生效/);
+   const notice = page.getByText('进程条件仅在 TUN 模式下生效，当前仍可编辑和保存。 域名和 IP 规则集仍可独立匹配。', { exact: true });
    const pending = page.getByText('已保存的改动仍待应用', { exact: true });
    const switchToTun = page.getByRole('button', { name: '切换到 TUN', exact: true });
    await switchToTun.waitFor();
@@ -332,6 +332,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
     f.publish({ proxyModeType: f.saved().proxyModeType });
     await f.checkpoint();
    });
+   expect(await page.evaluate(() => (window as any).__actions.readProxyStatus().appliedProxyModeType)).toBe('systemProxy');
    expect(await notice.isVisible()).toBe(true);
    expect(await switchToTun.count()).toBe(0);
    expect(await pending.isVisible()).toBe(true);
@@ -345,7 +346,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS==='1')('five real mounted Auto 
    expect(await pending.count()).toBe(0);
    await page.evaluate(async () => {
     const f = (window as any).__actions;
-    f.publish({ proxyModeType: 'manual', appRules: [] });
+    f.publish({
+     proxyModeType: 'manual',
+     appRules: [{ appId: 'domain-only', enabled: true, action: 'direct' }],
+     customAppPresets: [{ id: 'domain-only', name: 'Web', geositeTags: ['example'] }],
+    });
     f.runtime({ running: false });
     await f.checkpoint();
    });

@@ -52,11 +52,13 @@ import { useRuleTestFold } from '@/hooks/use-rule-test';
 import { useTranslation } from 'react-i18next';
 import type { Rule, RuleType } from '@/contracts/types';
 import {
+  ANDROID_APP_RULE_TYPE,
   DEFAULT_RULE_TYPE,
   RULE_CATEGORY_ORDER,
   RULE_TYPES,
   RULE_TYPE_IDS,
   findAddableRuleType,
+  isAndroidApplicationId,
   isRuleTypeDnsEffectSupported,
   isRuleTypePlatformSupported,
   ruleCategoryLabelKey,
@@ -66,6 +68,7 @@ import {
   ruleTypeHintKey,
   ruleTypeNameKey,
   ruleTypePlaceholderKey,
+  ruleTypeSource,
   type RulePreset,
 } from '@/domain/rules';
 import { defaultOpenGroupIds, groupServersBySubscription } from '@/domain/server-grouping';
@@ -77,6 +80,7 @@ import {
   selectedValueSet,
   setCondTypeAt,
   conditionDraft,
+  conditionValues,
   toggleCondValueAt,
   type Cond,
 } from '@/components/dialogs/rule-cond';
@@ -244,7 +248,10 @@ export function RuleFormPanel({
   /* ── 候选池（惰性、按类型键存，排序走快照）───────────────────────────── */
 
   const nodePlatform = typeof document === 'undefined' ? undefined : document.documentElement.dataset.mobileOs;
-  const pools = useRulePools(conds.filter(cond => isRuleTypePlatformSupported(cond.t, nodePlatform)), t);
+  const androidApps = nodePlatform === 'android' && routeEnabled;
+  const supportsCondition = (cond: Cond) => isRuleTypePlatformSupported(cond.t, nodePlatform, androidApps) &&
+    (!androidApps || cond.t !== ANDROID_APP_RULE_TYPE || conditionValues(cond).every(isAndroidApplicationId));
+  const pools = useRulePools(conds.filter(supportsCondition), t, androidApps);
 
   const updateConditionDrafts = (update: (drafts: readonly Cond[]) => Cond[]): void => {
     setConditionRows((rows) => {
@@ -277,7 +284,7 @@ export function RuleFormPanel({
   };
 
   const usedTypes = useMemo(() => new Set(conds.map((c) => c.t)), [conds]);
-  const addableType = findAddableRuleType(usedTypes, nodePlatform);
+  const addableType = findAddableRuleType(usedTypes, nodePlatform, androidApps);
 
   const addCond = (): void => {
     if (addableType === undefined) return;
@@ -293,12 +300,14 @@ export function RuleFormPanel({
   // 存量规则仍显示原条件，新条件只提供本平台能执行的类型。
   const typeGroups = (currentType: RuleType): CselGroup[] =>
     RULE_CATEGORY_ORDER.map((cat) => ({
-      label: tr(ruleCategoryLabelKey(cat)),
+      label: tr(androidApps && cat === 'process' ? 'mobileRules.seg.apps' : ruleCategoryLabelKey(cat)),
       options: RULE_TYPE_IDS.filter((id) =>
-        RULE_TYPES[id].category === cat && (id === currentType || isRuleTypePlatformSupported(id, nodePlatform))
+        RULE_TYPES[id].category === cat &&
+        (isRuleTypePlatformSupported(id, nodePlatform, androidApps) ||
+          (id === currentType && !(androidApps && cat === 'process')))
       ).map((id) => ({
         value: id,
-        label: tr(ruleTypeNameKey(id)),
+        label: tr(ruleTypeNameKey(id, androidApps)),
         disabled:
           id !== currentType
           && (usedTypes.has(id)
@@ -471,10 +480,13 @@ export function RuleFormPanel({
       },
       t,
       conds,
-      readOnlyConditions: nodePlatform === 'android' && routeEnabled
+      readOnlyConditions: androidApps
         ? new Map(baseConditions
-          .filter(({ draft }) => !isRuleTypePlatformSupported(draft.t, nodePlatform))
+          .filter(({ draft }) => !supportsCondition(draft))
           .map(({ draft, condition }) => [draft, condition]))
+        : undefined,
+      installedAndroidApps: androidApps
+        ? new Set((pools.poolOptions.get(ANDROID_APP_RULE_TYPE) ?? []).map(({ value }) => value))
         : undefined,
       name,
       setErrName,
@@ -650,7 +662,8 @@ export function RuleFormPanel({
             t={tr}
             cond={cond}
             rowId={id}
-            supported={isRuleTypePlatformSupported(cond.t, nodePlatform)}
+            supported={supportsCondition(cond)}
+            androidApps={androidApps}
             canRemove={conds.length > 1}
             typeGroups={typeGroups(cond.t)}
             sheet={sheet}
@@ -930,6 +943,7 @@ function CondEditor({
   rowId,
   canRemove,
   supported,
+  androidApps,
   typeGroups,
   sheet,
   setSheet,
@@ -944,6 +958,7 @@ function CondEditor({
   rowId: number;
   canRemove: boolean;
   supported: boolean;
+  androidApps: boolean;
   typeGroups: CselGroup[];
   sheet: string | null;
   setSheet: (next: string | null) => void;
@@ -953,8 +968,8 @@ function CondEditor({
   onToggleValue: (value: string) => void;
   onRemove: () => void;
 }): ReactElement {
-  const desc = RULE_TYPES[cond.t];
-  const src = desc.source;
+  const src = ruleTypeSource(cond.t, androidApps);
+  const appCondition = androidApps && cond.t === ANDROID_APP_RULE_TYPE;
   const isResRef = src.kind === 'pool' && src.addressing === 'res-id';
   const sheetId = `type:${rowId}`;
 
@@ -975,7 +990,8 @@ function CondEditor({
   /* 加载中一律不判「池外已选」：那一刻池是空的，会把**每一个**已选值都标成「本地没有」。 */
   const offHint = poolFailed
     ? 'rules.candidatesFailed'
-    : src.kind === 'pool' && src.pool === 'process'
+    : appCondition ? 'mobileRules.appNotInstalled'
+      : src.kind === 'pool' && src.pool === 'process'
       ? 'rules.candidateNotRunning'
       : 'rules.candidateNotLocal';
   const offPool = all && !poolLoading ? offPoolSelectedOptions(cond, all, t(offHint)) : null;
@@ -997,7 +1013,11 @@ function CondEditor({
   const rsMissing = isResRef ? pools.ruleSetMissing(cond) : [];
   const rsPick = isResRef ? ruleSetPickState(pools.resItems, matched?.length ?? 0) : 'ok';
 
-  const typeLabel = t(ruleTypeNameKey(cond.t));
+  const legacyProcess = androidApps && !appCondition && RULE_TYPES[cond.t].category === 'process';
+  const typeLabel = t(legacyProcess ? 'rules.conditionUnavailable' : ruleTypeNameKey(cond.t, androidApps));
+  const readOnlyValue = appCondition
+    ? conditionValues(cond).filter(isAndroidApplicationId).join('\n')
+    : legacyProcess ? '' : cond.v;
 
   return (
     <section className="m-form-group">
@@ -1011,7 +1031,7 @@ function CondEditor({
           open={sheet === sheetId}
           onOpen={() => setSheet(sheetId)}
         />
-        <p className="m-form-hint">{t(supported ? ruleTypeHintKey(cond.t) : 'rules.conditionUnavailable')}</p>
+        <p className="m-form-hint">{t(supported ? ruleTypeHintKey(cond.t, androidApps) : 'rules.conditionUnavailable')}</p>
       </div>
 
       {shownOpts !== null && (
@@ -1059,7 +1079,7 @@ function CondEditor({
                   >
                     <span className="m-rule-candidate-pill">
                       <span>{option.label}</span>
-                      {option.offPool && option.hint && <span className="mr-sheet-item-sub">{option.hint}</span>}
+                      {(appCondition || option.offPool) && option.hint && <span className="mr-sheet-item-sub">{option.hint}</span>}
                     </span>
                   </button>
                 ))
@@ -1077,11 +1097,10 @@ function CondEditor({
         </>
       )}
 
-      {/* 手填腿**恒在**（五个池类型的 `allowFreeInput` 全为真，理由逐条写在描述符表里）。
-          有候选面时收进折叠段，同桌面：它是补充通道，不是主路径。 */}
+      {/* 有候选面且允许手填时，输入收在折叠段。 */}
       {!supported ? (
-        <p className="m-form-hint mono"><bdi>{cond.v}</bdi></p>
-      ) : shownOpts !== null ? (
+        readOnlyValue && <p className="m-form-hint mono"><bdi>{readOnlyValue}</bdi></p>
+      ) : src.kind === 'pool' && !src.allowFreeInput ? null : shownOpts !== null ? (
         <Fold key={cond.t} title={t('rules.manualInput')}>
           <textarea
             className="m-form-input m-form-area mono"

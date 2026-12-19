@@ -12,10 +12,12 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MobileConnectionsScreen } from '/src/mobile/connections/MobileConnectionsScreen';
 import { MobileFormHost } from '/src/mobile/forms/MobileFormHost';
+import { useMobileFormStore } from '/src/mobile/forms/form-store';
 import { MobileShell } from '/src/mobile/MobileShell';
 import { MobileToaster } from '/src/mobile/MobileToaster';
 import { api } from '/src/ipc/api-client';
 import { useAppStore } from '/src/store/app-store';
+import { useStagedConfigStore } from '/src/store/staged-config-store';
 import i18n, { i18nReady, syncLanguageChoice } from '/src/i18n';
 import '/src/styles/tokens.resolved.css';
 import '/src/mobile/theme.css';
@@ -31,6 +33,20 @@ document.documentElement.dataset.mobileOs = 'android';
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.fontSize = q.get('zoom') + '%';
 const fixture = window.__ruleCandidateFixture = { writes: 0 };
+if (q.has('android-app')) {
+  useStagedConfigStore.setState({ enabled: false });
+  fixture.openRule = (plane, os = 'android') => {
+    document.documentElement.dataset.mobileOs = os;
+    useMobileFormStore.getState().open({ kind: 'rule', initialPlane: plane });
+  };
+  api.system.listInstalledApps = async () => [
+    { label: 'Reader', packageName: 'org.Example.reader', system: false },
+    { label: 'Maps', packageName: 'org.example.maps', system: false },
+  ];
+  api.system.listProcesses = async () => {
+    throw Error('Android rule editor requested desktop processes');
+  };
+}
 api.proxy.onLifecycle = () => () => {};
 api.stats.onConnectionsAggregate = () => () => {};
 api.stats.onConnectionsDetail = callback => { fixture.detail = callback; return () => {}; };
@@ -46,6 +62,11 @@ api.ruleResources.list = async () => q.has('geoip') ? [
 ];
 api.rules.add = api.rules.update = api.rules.delete = async () => {
  fixture.writes++; throw Error('Unexpected rule write in choice paint test');
+};
+if (q.has('android-app')) api.rules.add = async (rule, plane) => {
+  fixture.writes++;
+  fixture.saved = { rule, plane };
+  return { ...rule, id: 'saved-android-app' };
 };
 const host = 'connection-fixture.test';
 const rule = {id:'test-rule',remarks:'Condition choices fixture',enabled:true,action:'direct',
@@ -80,6 +101,55 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile shared rule co
       });
     },
   }, (readyBrowser, readyOrigin) => { browser = readyBrowser; origin = readyOrigin; });
+
+  it('selects matching installed applications only in Android traffic rules', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 820 }, hasTouch: true });
+    page.setDefaultTimeout(7_000);
+    try {
+      await page.goto(origin + '/__rule-candidates?theme=light&locale=en-US&zoom=100&android-app');
+      await page.waitForFunction('typeof window.__ruleCandidateFixture?.openRule === "function"');
+      for (const [plane, os] of [['dns', 'android'], ['route', 'ios']] as const) {
+        await page.evaluate(([plane, os]) => (window as any).__ruleCandidateFixture.openRule(plane, os), [plane, os]);
+        const form = page.getByRole('dialog', { name: en.rules.newTitle, exact: true });
+        await form.getByRole('button', { name: en.rules.matchType, exact: true }).click();
+        const picker = page.getByRole('dialog', { name: en.rules.matchType, exact: true });
+        await picker.waitFor();
+        expect(await picker.getByText(en.mobileRules.seg.apps, { exact: true }).count()).toBe(0);
+        await picker.getByRole('button', { name: en.common.close, exact: true }).click();
+        await picker.waitFor({ state: 'hidden' });
+        await form.locator('.m-form-x').click();
+        await form.waitFor({ state: 'hidden' });
+      }
+
+      await page.evaluate(() => (window as any).__ruleCandidateFixture.openRule('route'));
+      const form = page.getByRole('dialog', { name: en.rules.newTitle, exact: true });
+      await form.locator('#mrf-name').fill('Installed app fixture');
+      await form.getByRole('button', { name: en.rules.matchType, exact: true }).click();
+      const picker = page.getByRole('dialog', { name: en.rules.matchType, exact: true });
+      await picker.getByRole('option', { name: en.mobileRules.seg.apps, exact: true }).click();
+      const list = form.getByRole('listbox', { name: en.mobileRules.seg.apps });
+      await list.getByRole('option', { name: /Reader/ }).waitFor();
+      expect(await form.getByText(en.mobileRules.appVpnOnly, { exact: true }).count()).toBe(1);
+      expect(await form.locator('textarea').count()).toBe(0);
+      const save = form.getByRole('button', { name: en.common.save, exact: true });
+      await save.click();
+      await page.getByText(en.mobileRules.appConditionRequired, { exact: true }).waitFor();
+      expect(await page.evaluate('window.__ruleCandidateFixture.writes')).toBe(0);
+      await form.getByRole('button', { name: en.common.search, exact: true }).click();
+      const search = form.getByRole('searchbox');
+      await search.fill('org.example.reader');
+      expect(await list.getByRole('option').count()).toBe(1);
+      await list.getByRole('option', { name: /Reader/ }).click();
+      await search.press('Escape');
+      await list.getByRole('option', { name: /Maps/ }).click();
+      await save.click();
+      await page.waitForFunction('window.__ruleCandidateFixture.writes === 1');
+      expect(await page.evaluate('window.__ruleCandidateFixture.saved')).toMatchObject({
+        plane: 'route',
+        rule: { type: 'processPath', values: ['org.Example.reader', 'org.example.maps'] },
+      });
+    } finally { await page.close(); }
+  }, 25_000);
 
   it.each([
     { theme: 'light', locale: 'en-US', messages: en, width: 390, height: 820, zoom: 100 },

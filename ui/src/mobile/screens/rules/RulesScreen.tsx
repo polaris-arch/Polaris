@@ -80,7 +80,7 @@ import { asMeshRouteReport, meshRouteSummaryKey, MobileMeshRouteEvidence } from 
 import { meshRouteRuleHints } from '../../mesh-route-context';
 import { MobileInfo } from '../../MobileInfo';
 import { isMeshNode } from '@/domain/endpoint-routes';
-import { mergeAppPresets } from '@/domain/app-rules-preset';
+import { hasAppPresetMatch, mergeAppPresets } from '@/domain/app-rules-preset';
 import { categoryLabel } from '@/domain/rule-resource-catalog';
 import { resourceUpdateFeedback, resourceUpdateOutcome } from '@/domain/resource-update-outcome';
 import { defaultOpenGroupIds, groupServersBySubscription } from '@/domain/server-grouping';
@@ -748,10 +748,13 @@ export function MobileRulesScreen(): ReactElement {
   /* 打开了策略面板的那一行。单点持有 —— 同屏两个面板同时开是误触面（与资源行同口径）。 */
   const [appPolicySheetId, setAppPolicySheetId] = useState<string | null>(null);
 
-  const allPresets = useMemo(
-    () => mergeAppPresets(presets ?? [], config?.customAppPresets),
-    [presets, config?.customAppPresets],
-  );
+  const allPresets = useMemo(() => {
+    // Older backups may contain desktop-only presets. Keep the list and its counts in sync.
+    const custom = config?.customAppPresets?.filter((preset) => hasAppPresetMatch(
+      preset.geositeTags ?? [], preset.geoipTags ?? [], mobileOs === 'android' ? preset.packageNames ?? [] : [],
+    ));
+    return mergeAppPresets(presets ?? [], custom);
+  }, [presets, config?.customAppPresets, mobileOs]);
   /** 内置预设的 id 集合。自定义应用的 `labelKey` 就是用户填的名字本身，内置的才走 `rules.apps.*`。 */
   const builtinPresetIds = useMemo(() => new Set((presets ?? []).map((p) => p.id)), [presets]);
   const appRuleById = useMemo(() => {

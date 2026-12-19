@@ -537,14 +537,17 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
  * 副本：本文件在 prototype.css 之前 @import，同选择器只有「声明了同一属性」才会被后者覆盖 —— 早前这里
  * 的副本写的是 `box-shadow`（prototype 侧没有这个属性可覆盖），于是与 prototype 的填充**叠加**，渲染出
  * 原型没有的一圈外环，比同族其余选中格重一档。属性名错开 = 双份定义的隐性叠加，比数值不一致更难发现。 */
-.aad-res-bar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
-.aad-res-bar .search-box{ flex:1; min-width:140px; }
 .tag-pick{ display:flex; flex-wrap:wrap; gap:6px; max-height:110px; overflow-y:auto; }
 .tagchip{ font-size:11.5px; font-weight:560; padding:5px 11px; border-radius:999px; border:1px solid hsl(var(--line));
   background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); cursor:pointer; }
 .tagchip:hover{ border-color:hsl(var(--flow)/0.4); }
 .tagchip.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); border-color:hsl(var(--flow)/0.4); font-weight:620; }
-.aad-tag-sel{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.aad-tag-sel{ display:flex; flex-wrap:wrap; gap:6px; }
+.fld.app-match > :not(:first-child, .fld-l + .form-tabs){ margin-block-start:8px; }
+.aad-tag-sel .aad-sel-chip{ max-width:100%; }
+.aad-sel-value{ display:inline-flex; align-items:center; gap:5px; min-width:0; }
+.aad-sel-value bdi{ overflow-wrap:anywhere; }
+.aad-sel-value > :is(.aad-sel-k, svg){ flex:none; }
 .aad-sel-chip{ display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:560; padding:4px 8px 4px 4px;
   border-radius:999px; background:hsl(var(--surface-3)); color:hsl(var(--fg-dim)); cursor:pointer; }
 .aad-sel-chip svg{ width:11px; height:11px; opacity:.6; }
@@ -1160,14 +1163,7 @@ button.info-i[data-tip-activate]{ width:24px; height:24px; padding-block:0; padd
 .set-block.tun-anchor{ display:flex; align-items:center; gap:9px; font-size:11.5px; color:hsl(var(--fg-dim)); padding-block:9px; }
 .tun-anchor svg{ width:15px; color:hsl(var(--flow-hi)); flex:none; } .tun-anchor button{ margin-left:auto; padding:0; color:hsl(var(--flow-hi)); font-weight:600; cursor:pointer; text-align:inherit; }
 
-/* ══════════ 应用分流弹窗补齐：进程面板 + 分类组 + name/category 行（原型 L901-946）══════════ */
-.aad-proc-panel{ display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; padding:10px; border:1px solid hsl(var(--line));
-  border-radius:var(--r-sm); background:hsl(var(--surface-2)/0.4); max-height:150px; overflow-y:auto; }
-.aad-proc-panel[hidden]{ display:none; }
-.aad-proc-opt{ display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:var(--r-sm); border:1px solid hsl(var(--line));
-  background:hsl(var(--surface)); font-size:11.5px; color:hsl(var(--fg-dim)); cursor:pointer; }
-.aad-proc-opt svg{ width:13px; flex:none; opacity:0; color:hsl(var(--flow)); } .aad-proc-opt.on svg{ opacity:1; }
-.aad-proc-opt.on{ background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); border-color:hsl(var(--flow)/0.5); }
+/* ══════════ 应用分流弹窗补齐：分类组 + name/category 行（原型 L901-946）══════════ */
 .ap-group{ border:1px solid hsl(var(--line)); border-radius:var(--r-md); margin-bottom:12px; overflow:hidden;
   background:hsl(var(--surface-2)/0.16); }
 .ap-group:last-of-type{ margin-bottom:0; }

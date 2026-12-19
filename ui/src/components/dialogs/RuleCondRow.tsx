@@ -8,7 +8,8 @@ import {
   ruleTypePlaceholderKey,
   shouldNoteProcessScope,
 } from '@/domain/rules';
-import { useEffectiveConfig } from '@/store/app-store';
+import { desktopTakeoverMode } from '@/domain/endpoint-routes';
+import { useAppStore } from '@/store/app-store';
 import { cn } from '@/lib/utils';
 import { CloseIcon, SearchIcon } from '@/mobile/screens/rules/Primitives';
 import { useScrollBatch } from '@/lib/use-scroll-batch';
@@ -45,6 +46,7 @@ function RuleValuePick({
   emptyText,
   moreText,
   ariaLabel,
+  descriptionId,
 }: {
   options: readonly RuleValueOption[];
   /** 描述符的 `scale === 'large'`：只有大池才分批（小池一次渲完，省一层滚动监听）。 */
@@ -56,11 +58,12 @@ function RuleValuePick({
   emptyText: string;
   moreText: (shown: number, total: number) => string;
   ariaLabel: string;
+  descriptionId: string;
 }) {
   const { count, onScroll } = useScrollBatch(options.length, resetKey);
   const shown = batch && options.length > count ? options.slice(0, count) : options;
   return (
-    <div className="rv-pick" role="group" aria-label={ariaLabel} onScroll={batch ? onScroll : undefined}>
+    <div className="rv-pick" role="group" aria-label={ariaLabel} aria-describedby={descriptionId} onScroll={batch ? onScroll : undefined}>
       {options.length === 0 ? (
         <div className="card-sub rv-note">{emptyText}</div>
       ) : (
@@ -180,7 +183,8 @@ export function CondRow({
   navigate,
   closeAll,
 }: CondRowProps) {
-  const proxyModeType = useEffectiveConfig((cfg) => cfg?.proxyModeType);
+  const takeoverMode = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
+  const hintId = useId();
   const desc = RULE_TYPES[c.t];
   const src = desc.source;
   /** 该条件是否走 `res:<id>` 寻址（= 规则集）—— 描述符字段，不点名类型。 */
@@ -250,6 +254,7 @@ export function CondRow({
       onChange={(e) => setCondVal(i, e.target.value)}
       placeholder={t(ruleTypePlaceholderKey(c.t))}
       aria-label={t('rules.condValues')}
+      aria-describedby={hintId}
     />
   );
   return (
@@ -267,9 +272,9 @@ export function CondRow({
             15 条提示一条都没显示过。放在勾选区之上：geosite/geoip 那两句写着「或从下方候选中
             勾选」，指的就是紧接其下的那块勾选区（旧词是 上游 遗留的「常用标签」，引用了一个
             当时不存在的控件，本批随控件落地一并改词，五语同改）。 */}
-        <div className="card-sub">
+        <div className="card-sub" id={hintId}>
           {t(ruleTypeHintKey(c.t))}
-          {shouldNoteProcessScope(c.t, proxyModeType) && ` ${t('rules.processScopeNote')}`}
+          {shouldNoteProcessScope(c.t, takeoverMode) && ` ${t('rules.processScopeNote')}`}
         </div>
         {/* 勾选区。**与下面的文本区并存**，不是二选一（`allowFreeInput`：候选面只列本地已有
             / 当前在跑的，三条不同的理由见描述符注释）。两者共用同一份 `c.v` ⇒ 勾选态与
@@ -325,6 +330,7 @@ export function CondRow({
                 })
               }
               ariaLabel={t(ruleTypeNameKey(c.t))}
+              descriptionId={hintId}
             />
           </div>
         )}

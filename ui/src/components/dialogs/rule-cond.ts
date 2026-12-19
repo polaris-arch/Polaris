@@ -8,7 +8,7 @@
  * 逐类型的语义**一条都不在这里**：域名/IP 的命中判据在 `domain/rules.ts` 的描述符 `test` 字段上。
  * 本文件只负责「怎么组合」（AND/OR、适用性过滤），故新增第 16 个类型不会碰它。
  */
-import type { RuleType, RuleResourceListItem, SystemProcessInfo } from '@/contracts/types';
+import type { InstalledApp, RuleType, RuleResourceListItem, SystemProcessInfo } from '@/contracts/types';
 import { RULE_TYPES, validateRuleValue } from '@/domain/rules';
 import { isIpLiteral, cidrsOverlap } from '@/domain/ip-cidr';
 import { rulesApi } from '@/ipc/api/rules';
@@ -78,7 +78,7 @@ export function setCondTypeAt(conds: readonly Cond[], i: number, tp: RuleType): 
 
 /** 进程名和路径按 Core 的精确匹配保留大小写，其余候选沿用小写身份。 */
 export function ruleValueKey(type: RuleType, value: string): string {
-  return RULE_TYPES[type].category === 'process' ? value : value.toLowerCase();
+  return RULE_TYPES[type].category === 'process' ? value.trim() : value.toLowerCase();
 }
 
 export function selectedValueSet(cond: Cond): Set<string> {
@@ -213,6 +213,15 @@ export function processPoolOptions(
   return out;
 }
 
+export function installedAppPoolOptions(apps: readonly InstalledApp[]): RuleValueOption[] {
+  return apps.map(({ label, packageName }) => ({
+    value: packageName,
+    label,
+    hint: packageName,
+    search: [label.toLowerCase(), packageName.toLowerCase()],
+  }));
+}
+
 /**
  * 候选排序 —— **已选（快照）> 内置 > 名称**。
  *
@@ -286,11 +295,11 @@ export function offPoolSelectedOptions(
  * [`processPoolOptions`] 用同一个 `validateRuleValue` 过滤过（勾得出来的必然合法），故这里
  * 真正拦下的恰恰是**池类型里手填的那部分**——而那正是 `allowFreeInput` 敞开的口子。
  */
-export function invalidCondValues(conds: readonly Cond[]): Array<{ type: RuleType; value: string }> {
+export function invalidCondValues(conds: readonly Cond[], androidApps = false): Array<{ type: RuleType; value: string }> {
   const out: Array<{ type: RuleType; value: string }> = [];
   for (const c of conds) {
     for (const v of conditionValues(c)) {
-      if (!validateRuleValue(c.t, v)) out.push({ type: c.t, value: v });
+      if (!validateRuleValue(c.t, v, androidApps)) out.push({ type: c.t, value: v });
     }
   }
   return out;

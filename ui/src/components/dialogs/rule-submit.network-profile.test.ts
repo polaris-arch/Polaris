@@ -17,7 +17,7 @@ import { IpcError } from '@/ipc';
 import type { Rule, UserConfig } from '@/contracts/types';
 import { revertEntry, type StagedEntry } from '@/lib/staged-config';
 import { submitRule, type RuleSubmitArgs } from './rule-submit';
-import { conditionDraft, formatConditionValues, toggleCondValueAt } from './rule-cond';
+import { conditionDraft, formatConditionValues, selectedValueSet, toggleCondValueAt } from './rule-cond';
 
 /**
  * RuleDialog「生效网络」的写侧（spec §8.3「RuleDialog 生效网络读写」）：走暂存腿（零 IPC），
@@ -120,6 +120,63 @@ describe('submitRule · networkProfileId', () => {
     expect(next.networkProfileId).toBe('np-corp');
     expect(next.effects?.dns?.action).toEqual({ type: 'server', serverId: 'builtin-netenv-dhcp' });
     expect(dns.staged[0].entityPath).toEqual(['dnsRules', dns.staged[0].entityPath[1]]);
+  });
+});
+
+describe('Android traffic app conditions', () => {
+  it.each(['and', 'or'] as const)('preserves one exact package group with %s between conditions', async (logic) => {
+    const packages = ['org.Example.first', 'org.example.second'];
+    const input = args({
+      conds: [conditionDraft('processPath', packages), conditionDraft('domain', ['example.org'])],
+      installedAndroidApps: new Set(packages),
+      logic,
+    });
+    await submitRule(input.a);
+    expect(input.staged[0].nextValue).toMatchObject({
+      type: 'processPath',
+      values: packages,
+      conditions: [{ type: 'processPath', values: packages }, { type: 'domain', values: ['example.org'] }],
+      combineMode: logic,
+    });
+  });
+
+  it.each([
+    { packages: [], domains: ['example.org'] },
+    { packages: ['org.example.first'], domains: [] },
+    { packages: ['org.notInstalled'], domains: ['example.org'] },
+    { packages: ['/desktop/example'], domains: ['example.org'] },
+    { packages: ['org.example.First'], domains: ['example.org'] },
+  ])(
+    'does not broaden an incomplete AND rule ($packages, $domains)',
+    async ({ packages, domains }) => {
+      const onValidationError = vi.fn();
+      const input = args({
+        conds: [conditionDraft('processPath', packages), conditionDraft('domain', domains)],
+        installedAndroidApps: new Set(['org.example.first']),
+        logic: 'and',
+        onValidationError,
+      });
+      await submitRule(input.a);
+      expect(input.staged).toHaveLength(0);
+      expect(onValidationError).toHaveBeenCalledWith('cond');
+    },
+  );
+
+  it('can keep a saved package when the installed app list is unavailable', async () => {
+    const packages = [' org.Example.previouslyInstalled '];
+    const saved: Rule = { ...base, type: 'processPath', values: packages };
+    useAppStore.setState({ rules: [saved] });
+    const draft = conditionDraft('processPath', packages);
+    expect(selectedValueSet(draft)).toEqual(new Set(['org.Example.previouslyInstalled']));
+    expect(toggleCondValueAt([draft], 0, 'org.Example.previouslyInstalled')[0].v).toBe('');
+    const edit = args({
+      base: saved,
+      isEdit: true,
+      conds: [draft],
+      installedAndroidApps: new Set(),
+    });
+    await submitRule(edit.a);
+    expect(edit.staged[0].nextValue).toMatchObject({ type: 'processPath', values: packages });
   });
 });
 

@@ -31,6 +31,15 @@ export interface AppPreset {
   category: 'video' | 'social' | 'ai' | 'tools' | 'game';
 }
 
+/** At least one rule resource or identity available on this platform. */
+export function hasAppPresetMatch(
+  geositeTags: Iterable<string>,
+  geoipTags: Iterable<string>,
+  identities: readonly string[],
+): boolean {
+  return [...geositeTags, ...geoipTags, ...identities].some((value) => value.trim() !== '');
+}
+
 /**
  * 自定义预设 → AppPreset 形态（**单一转换点**）。
  *

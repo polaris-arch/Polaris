@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
-import type { RuleResourceListItem, RuleType, SystemProcessInfo } from '@/contracts/types';
-import { RULE_TYPES } from '@/domain/rules';
+import type { InstalledApp, RuleResourceListItem, RuleType, SystemProcessInfo } from '@/contracts/types';
+import { isAndroidApplicationId, ruleTypeSource } from '@/domain/rules';
 import { api } from '@/ipc';
 import { missingRuleSetRefs } from './rule-set-pick';
 import {
   geoPoolOptions,
+  installedAppPoolOptions,
   processPoolOptions,
   selectedValueSet,
   sortRuleValueOptions,
@@ -22,6 +23,15 @@ export type GroupFilter = 'all' | RuleValueGroup;
 /** 稳定的取数引用（放模块级：写成 `() => api.x.y()` 会每次渲染换身份，把惰性 effect 变成轮询）。 */
 const listRuleResources = () => api.ruleResources.list();
 const listProcesses = () => api.system.listProcesses();
+
+export async function loadInstalledApps(): Promise<InstalledApp[]> {
+  const list = await api.system.listInstalledApps();
+  return list
+    .filter(({ packageName }) => packageName === packageName.trim() && isAndroidApplicationId(packageName))
+    .sort((a, b) => Number(a.system) - Number(b.system) || a.label.localeCompare(b.label));
+}
+
+type Pool = Extract<ReturnType<typeof ruleTypeSource>, { kind: 'pool' }>['pool'];
 
 /** 空快照（模块级常量：写成行内 `new Set()` 会每次渲染换身份，把 useMemo 变成每帧重排）。
  *  导出给 `RuleForm.setCondType`——切类型时快照归零的唯一重建点，判据见 `useRulePools` 头注。 */
@@ -85,11 +95,11 @@ function useLazyPool<T>(
  * `RuleForm` 共用同一份状态（外提原因：这一整块此前占 `RuleForm` 近 100 行，且与条件行渲染是
  * 一对一的消费关系）。
  */
-export function useRulePools(conds: readonly Cond[], t: TFunction) {
+export function useRulePools(conds: readonly Cond[], t: TFunction, androidApps = false) {
   /** 「哪些池要拉」由**描述符**说了算（不点名类型）：出现该池的条件才拉，绝大多数规则一次 IPC 都不加。 */
-  const usesPool = (pool: 'geoTag' | 'process') =>
+  const usesPool = (pool: Pool) =>
     conds.some((c) => {
-      const s = RULE_TYPES[c.t].source;
+      const s = ruleTypeSource(c.t, androidApps);
       return s.kind === 'pool' && s.pool === pool;
     });
   /**
@@ -100,8 +110,8 @@ export function useRulePools(conds: readonly Cond[], t: TFunction) {
   const resItems = geoPool.items;
   /** 在跑的进程清单 —— process 池（进程名 / 进程路径）的候选源。 */
   const procPool = useLazyPool<SystemProcessInfo>(usesPool('process'), listProcesses);
-  /** 池 → 它的加载态（描述符只说「用哪个池」，两个池的取数各自惰性）。 */
-  const poolPhase = (pool: 'geoTag' | 'process') => (pool === 'geoTag' ? geoPool : procPool);
+  const appPool = useLazyPool<InstalledApp>(usesPool('installedApp'), loadInstalledApps);
+  const poolPhase = (pool: Pool) => ({ geoTag: geoPool, process: procPool, installedApp: appPool })[pool];
 
   /**
    * 每个池条件自己的检索词与分组选择。**按类型键存**而不是按下标：规则里类型**唯一**
@@ -130,24 +140,30 @@ export function useRulePools(conds: readonly Cond[], t: TFunction) {
 
   /**
    * 候选面投影 —— 按**类型**而非按条件算并缓存：2000+ 条的 ruleSet 池不该在用户每敲一个字符
-   * （`conds` 变）时重投一次。故依赖只取「出现了哪些类型」+ 两个池的数据。
+   * （`conds` 变）时重投一次。故依赖只取「出现了哪些类型」+ 各池的数据。
    */
   const poolTypesKey = conds.map((c) => c.t).join('|');
   const poolOptions = useMemo(() => {
     const m = new Map<RuleType, RuleValueOption[]>();
     for (const tp of poolTypesKey.split('|').filter(Boolean) as RuleType[]) {
-      const s = RULE_TYPES[tp]?.source;
-      if (!s || s.kind !== 'pool' || m.has(tp)) continue;
-      const raw =
-        s.pool === 'geoTag'
-          ? geoPoolOptions(tp, geoPool.items ?? [])
-          : processPoolOptions(tp, procPool.items ?? []);
+      const s = ruleTypeSource(tp, androidApps);
+      if (s.kind !== 'pool' || m.has(tp)) continue;
+      if (s.pool === 'installedApp') {
+        const selected = poolSnap[tp] ?? EMPTY_SNAP;
+        const apps = installedAppPoolOptions(appPool.items ?? []);
+        // Keep the system-app grouping from loadInstalledApps within each selection tier.
+        m.set(tp, apps.sort((a, b) => Number(selected.has(b.value)) - Number(selected.has(a.value))));
+        continue;
+      }
+      const raw = s.pool === 'geoTag'
+        ? geoPoolOptions(tp, geoPool.items ?? [])
+        : processPoolOptions(tp, procPool.items ?? []);
       /* 排序键取**快照**，不取实时勾选态 —— 依赖数组里因此没有 `conds`，只有 `poolSnap`
          （它一轮编辑里只在切类型时变一次）。这是本设计最容易退化的一处。 */
       m.set(tp, sortRuleValueOptions(tp, raw, poolSnap[tp] ?? EMPTY_SNAP));
     }
     return m;
-  }, [poolTypesKey, geoPool.items, procPool.items, poolSnap]);
+  }, [poolTypesKey, geoPool.items, procPool.items, appPool.items, poolSnap, androidApps]);
 
   /**
    * 本条件引用了、但本地不可用的规则集（判据在 `rule-set-pick.ts`，与规则列表角标同一条线）。

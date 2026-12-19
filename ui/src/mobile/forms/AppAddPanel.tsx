@@ -14,11 +14,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  * 同样只有新增、没有编辑态），本表只管新建，新建出来的那一条在两端都能显示 —— 桌面会走
  * emoji 兜底，那正是它三态里的最后一档。
  *
- * # 资源标签是必填，而且是这张表的**要害**
- *
- * 一个自定义应用在引擎里首先靠 `geositeTags` / `geoipTags` 命中 ⇒ 一条没有 geosite 标签的
- * 自定义应用在「指定节点」「阻断」两档上**什么都匹配不到**。故校验与桌面同：geosite 至少一个，
- * 否则不许提交。包名那条腿（见下）不能替代它 —— 它只覆盖「直连」一档。
+ * 规则资源和 Android 已装应用 ID 都能独立匹配。iOS 只提供域名/IP 资源，表单至少要有一种匹配。
  *
  * # 包名那一格（2026-09-13 批 16 接通）
  *
@@ -37,7 +33,7 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
  *
  * ⚠️ 清单**拉不到时不画成空**：空表与「这台设备上真的一个应用都没有」在界面上不可分，而后者
  * 几乎不可能。后端对此一律 `success:false` + 原因（不返空表），这里据此说「读不到」并留下
- * geosite 那条腿可用 —— 包名是可选的，读不到不该把整张表卡死。
+ * 规则资源仍然可用。
  *
  * # 复用
  *
@@ -48,15 +44,19 @@ import { MobileSelect as MobileSelect } from '../MobileSelect';
 
 import { useEffect, useId, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { loadInstalledApps } from '@/components/dialogs/use-rule-pools';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import { useScrollBatch } from '@/lib/use-scroll-batch';
 import type { CustomAppPreset, InstalledApp } from '@/contracts/types';
+import { hasAppPresetMatch } from '@/domain/app-rules-preset';
 import { availableResourceTagSet } from '@/domain/rule-resource-refs';
 import { editRoute } from '@/lib/staged-config';
+import { AppMatchConditions, type AppMatchKind } from '@/shared/AppMatchConditions';
 import { useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
+import { Choice } from '../screens/rules/Primitives';
 import { FormSheet } from './FormSheet';
 import { useMobileFormStore } from './form-store';
 
@@ -90,7 +90,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
   const [emoji, setEmoji] = useState<string>(DEFAULT_EMOJI);
   const [category, setCategory] = useState<string>('video');
   const [customCategory, setCustomCategory] = useState('');
-  const [tagKind, setTagKind] = useState<TagKind>('geosite');
+  const [active, setActive] = useState<AppMatchKind>(isAndroid ? 'app' : 'geosite');
   const [tagQuery, setTagQuery] = useState('');
   const [geositeSel, setGeositeSel] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [geoipSel, setGeoipSel] = useState<ReadonlySet<string>>(() => new Set<string>());
@@ -103,11 +103,14 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
   const [appQuery, setAppQuery] = useState('');
   const [pkgSel, setPkgSel] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [errName, setErrName] = useState(false);
-  const [errGeosite, setErrGeosite] = useState(false);
+  const [submittedMatch, setSubmittedMatch] = useState(false);
   const nameErrorId = useId();
-  const geositeErrorId = useId();
+  const matchErrorId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'info' | 'err'; text: string } | undefined>();
+  const packageNames = isAndroid ? [...pkgSel] : [];
+  const hasMatch = hasAppPresetMatch(geositeSel, geoipSel, packageNames);
+  const errMatch = submittedMatch && !hasMatch;
 
   /**
    * 标签池。与桌面 `AppAddDialog.tsx:170-201` 同义：内置目录里该 category 的条目名，
@@ -140,8 +143,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
         setAvailable(avail);
       } catch (err) {
         console.error('[mobile-app-add] load catalog/resources failed:', err);
-        /* 标签池拉不到 ⇒ 那张必填的清单会是空的，而空清单与「搜不到」长得一样。
-           必须说出来：不说的话用户会以为自己搜错了词，而实际上这张表此刻提交不了。 */
+        // 区分规则资源目录读取失败和筛选无结果。
         if (alive) setNotice({ tone: 'err', text: tr('resCatalog.loadFailed') });
       }
     })();
@@ -150,29 +152,16 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     };
   }, []);
 
-  /**
-   * 已装应用清单。**只拉一次**（它随「用户装/卸应用」变，而本表的生命周期以分钟计）。
-   *
-   * 排序：非系统应用在前、同组按显示名本地化排序 —— 用户要找的几乎总是自己装的那些，
-   * 而 Android 上系统包在数量上占大头。`system` 这一列在本表里的全部用途就是这个次序。
-   */
   useEffect(() => {
     if (!isAndroid) return;
     let alive = true;
     void (async () => {
       try {
-        const list = await api.system.listInstalledApps();
-        if (!alive) return;
-        setApps(
-          [...(Array.isArray(list) ? list : [])].sort(
-            (a, b) =>
-              Number(a.system) - Number(b.system) || a.label.localeCompare(b.label),
-          ),
-        );
+        const installed = await loadInstalledApps();
+        if (alive) setApps(installed);
       } catch (err) {
         console.error('[mobile-app-add] list installed apps failed:', err);
-        /* 读不到 ≠ 一个都没有。**不落 notice** —— 包名是可选的一格，把它的失败提到表级
-           红字上会盖住真正卡住提交的那条（geosite 必填）。就地一行说清，表照样能提交。 */
+        // 清单读取失败时显示行内提示，仍可用资源标签添加应用。
         if (alive) {
           setApps([]);
           setAppsFailed(true);
@@ -195,9 +184,9 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     );
   }, [apps, appQuery]);
 
-  const curPool = tagKind === 'geoip' ? pool.geoip : pool.geosite;
+  const tagKind: TagKind = active === 'geoip' ? 'geoip' : 'geosite';
+  const curPool = pool[tagKind];
   const curSel = tagKind === 'geoip' ? geoipSel : geositeSel;
-  const setCurSel = tagKind === 'geoip' ? setGeoipSel : setGeositeSel;
   const filteredTags = useMemo(() => {
     const needle = tagQuery.trim().toLowerCase();
     if (needle === '') return curPool;
@@ -212,7 +201,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     || customCategory.trim() !== ''
     || geositeSel.size > 0
     || geoipSel.size > 0
-    || pkgSel.size > 0
+    || packageNames.length > 0
     || emoji !== DEFAULT_EMOJI;
 
   const togglePkg = (pkg: string): void => {
@@ -224,14 +213,14 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
     });
   };
 
-  const toggleTag = (tag: string): void => {
-    setCurSel((prev) => {
+  const toggleTag = (kind: TagKind, tag: string): void => {
+    const setSelection = kind === 'geoip' ? setGeoipSel : setGeositeSel;
+    setSelection((prev) => {
       const next = new Set(prev);
       if (next.has(tag)) next.delete(tag);
       else next.add(tag);
       return next;
     });
-    if (tagKind === 'geosite' && !curSel.has(tag)) setErrGeosite(false);
   };
 
   const requestClose = (): void => {
@@ -258,10 +247,9 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
   const submit = (): void => {
     if (submitting) return;
     const nameEmpty = name.trim() === '';
-    const geositeEmpty = geositeSel.size === 0;
     setErrName(nameEmpty);
-    setErrGeosite(geositeEmpty);
-    if (nameEmpty || geositeEmpty) return;
+    setSubmittedMatch(true);
+    if (nameEmpty || !hasMatch) return;
 
     const preset: CustomAppPreset = {
       id: `custom-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
@@ -272,7 +260,7 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
       ...(geoipSel.size > 0 ? { geoipTags: [...geoipSel] } : {}),
       /* 没挑就不写这个键 —— 与 Rust 侧 `skip_serializing_if = "Vec::is_empty"` 同一口径：
          空表与缺省等价，写一个空数组只会让盘上多一个没有含义的键。 */
-      ...(pkgSel.size > 0 ? { packageNames: [...pkgSel] } : {}),
+      ...(packageNames.length > 0 ? { packageNames } : {}),
     };
 
     setSubmitting(true);
@@ -321,19 +309,6 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
       onSubmit={submit}
       notice={notice}
     >
-      {/*
-        自定义应用在这台设备上按什么匹配 —— **接通之后的事实**，不再是一条债。
-
-        旧文案（`mobileRules.customAppUnavailable`）说的是「按应用身份匹配还没接上」，那在
-        2026-09-13 之前是真话。本批把三段一起接上（配置 schema + 数据源 + 下面那张选择面）之后
-        它就变成假话了，故整条键从五份 locale 里**删掉**，换成 `mobileRules.customAppMatch`。
-        🔴 不是「把一句真话删成沉默」：同一位置仍常驻一句说明，讲的是接通之后的两条匹配腿
-        **以及包名那条腿的射程上界**（只对「直连」生效）。键名换了是因为 `*Unavailable` 落在
-        接线门 A2 的缺席词表上 —— 留着它，一条已经接上的能力会永远记在未接线账本里。
-
-        为什么这句话必须在这张表的**最前面**：两条匹配腿覆盖的策略档不一样（geosite/geoip 四档
-        都认，包名只有「直连」那一档），先说清楚，才谈得上填得对。
-      */}
       <div className="m-form-hint"><MobileInfo title={tr(isIOS ? 'mobileRules.matchDetailsLabel' : 'mobileRules.matchSummary')} summary={tr(isIOS ? 'mobileRules.matchTrafficOnlyShort' : 'mobileHelp.customAppMatch')} details={tr(isIOS ? 'mobileRules.customAppMatchIos' : 'mobileRules.customAppMatch')} /></div>
 
       <div className="m-form-row">
@@ -407,121 +382,102 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
         )}
       </div>
 
-      <div className="m-form-row">
-        <span className="m-form-label">
-          {tr('appAdd.resTags')}
-          <span className="m-form-req" aria-hidden>
-            *
-          </span>
-        </span>
-        <p className="m-form-hint">{tr('appAdd.resTagsHint')}</p>
-        <div className="m-form-foot">
-          <button
-            type="button"
-            className={tagKind === 'geosite' ? 'm-form-btn primary' : 'm-form-btn'}
-            aria-pressed={tagKind === 'geosite'}
-            aria-describedby={errGeosite && tagKind === 'geoip' ? geositeErrorId : undefined}
-            onClick={() => setTagKind('geosite')}
-          >
-            Geosite
-          </button>
-          <button
-            type="button"
-            className={tagKind === 'geoip' ? 'm-form-btn primary' : 'm-form-btn'}
-            aria-pressed={tagKind === 'geoip'}
-            onClick={() => setTagKind('geoip')}
-          >
-            GeoIP
-          </button>
-        </div>
-        <input
-          className="m-form-input"
-          value={tagQuery}
-          placeholder={tr('appAdd.tagSearchPh')}
-          onChange={(e) => setTagQuery(e.target.value)}
-        />
-        <div
-          className="mr-sel-list m-form-options"
-          onScroll={tagBatch.onScroll}
-          role="listbox"
-          aria-label={tr('appAdd.resTags')}
-          aria-multiselectable
-          aria-required={tagKind === 'geosite' || undefined}
-          aria-invalid={tagKind === 'geosite' && errGeosite ? true : undefined}
-          aria-describedby={tagKind === 'geosite' && errGeosite ? geositeErrorId : undefined}
-        >
-          {filteredTags.length === 0 ? (
-            <p className="m-form-hint">{tr('appAdd.noMatchTag')}</p>
-          ) : (
-            filteredTags.slice(0, tagBatch.count).map((tag) => {
-              const full = `${tagKind}-${tag}`;
-              const missing = !available.has(full);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  className="mr-sel-opt"
-                  role="option"
-                  aria-selected={curSel.has(tag)}
-                  onClick={() => toggleTag(tag)}
-                >
-                  <span className="mr-sel-opt-tx">
-                    <span>{tag}</span>
-                    {/* 本地没有这份规则集时不拦截、只提醒：资源可以事后在「规则资源」页补下载，
-                        而拦住会让用户配不出一个明天才下载的标签。 */}
-                    {missing && (
-                      <span className="mr-sheet-item-sub">{tr('rules.candidateNotLocal')}</span>
-                    )}
-                  </span>
-                </button>
-              );
-            })
+      <div className="m-form-row app-match">
+        <AppMatchConditions
+          mobileTabs={(items, label) => (
+            <Choice appearance="ink" items={items} active={active} onSelect={setActive} label={label} />
           )}
-        </div>
-        {errGeosite && <p id={geositeErrorId} className="m-form-err" role="alert">{tr('appAdd.errGeosite')}</p>}
-      </div>
-
-      {isAndroid && <div className="m-form-row">
-        <span className="m-form-label">
-          {tr('mobileRules.customAppPackages')}
-          <span className="m-form-opt">{tr('common.optional')}</span>
-        </span>
-        {apps === null ? (
-          <p className="m-form-hint">{tr('common.loading')}</p>
-        ) : appsFailed ? (
-          /* 读不到 ≠ 一个都没有：后端对这条腿的失败是显式的（不返空表），照实说。 */
-          <p className="m-form-hint">{tr('mobileRules.customAppPackagesFailed')}</p>
+          identity={isAndroid ? 'app' : undefined}
+          active={active}
+          onChange={setActive}
+          geosite={geositeSel}
+          geoip={geoipSel}
+          identities={packageNames}
+          apps={apps}
+          available={available}
+          onRemove={(kind, value) => {
+            if (kind === 'app') togglePkg(value);
+            else if (kind === 'geosite' || kind === 'geoip') toggleTag(kind, value);
+          }}
+        />
+        {isAndroid && active === 'app' ? (
+          apps === null ? (
+            <p className="m-form-hint">{tr('common.loading')}</p>
+          ) : appsFailed ? (
+            <p className="m-form-hint">{tr('mobileRules.customAppPackagesFailed')}</p>
+          ) : (
+            <>
+              <input
+                className="m-form-input"
+                value={appQuery}
+                placeholder={tr('common.search')}
+                onChange={(e) => setAppQuery(e.target.value)}
+              />
+              <div
+                className="mr-sel-list m-form-options"
+                onScroll={appBatch.onScroll}
+                role="listbox"
+                aria-label={tr('mobileRules.customAppPackages')}
+                aria-multiselectable
+                aria-invalid={errMatch || undefined}
+                aria-describedby={errMatch ? matchErrorId : undefined}
+              >
+                {filteredApps.length === 0 ? (
+                  <p className="m-form-hint">{tr('common.noResults')}</p>
+                ) : (
+                  filteredApps.slice(0, appBatch.count).map((app) => (
+                    <button
+                      key={app.packageName}
+                      type="button"
+                      className="mr-sel-opt"
+                      role="option"
+                      aria-selected={pkgSel.has(app.packageName)}
+                      onClick={() => togglePkg(app.packageName)}
+                    >
+                      <span className="mr-sel-opt-tx">
+                        <span>{app.label}</span>
+                        <span className="mr-sheet-item-sub">{app.packageName}</span>
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </>
+          )
         ) : (
           <>
             <input
               className="m-form-input"
-              value={appQuery}
-              placeholder={tr('common.search')}
-              onChange={(e) => setAppQuery(e.target.value)}
+              value={tagQuery}
+              placeholder={tr('appAdd.tagSearchPh')}
+              onChange={(e) => setTagQuery(e.target.value)}
             />
             <div
               className="mr-sel-list m-form-options"
-              onScroll={appBatch.onScroll}
+              onScroll={tagBatch.onScroll}
               role="listbox"
-              aria-label={tr('mobileRules.customAppPackages')}
+              aria-label={tr(tagKind === 'geoip' ? 'appAdd.matchIp' : 'appAdd.matchDomain')}
               aria-multiselectable
+              aria-invalid={errMatch || undefined}
+              aria-describedby={errMatch ? matchErrorId : undefined}
             >
-              {filteredApps.length === 0 ? (
-                <p className="m-form-hint">{tr('common.noResults')}</p>
+              {filteredTags.length === 0 ? (
+                <p className="m-form-hint">{tr('appAdd.noMatchTag')}</p>
               ) : (
-                filteredApps.slice(0, appBatch.count).map((app) => (
+                filteredTags.slice(0, tagBatch.count).map((tag) => (
                   <button
-                    key={app.packageName}
+                    key={tag}
                     type="button"
                     className="mr-sel-opt"
                     role="option"
-                    aria-selected={pkgSel.has(app.packageName)}
-                    onClick={() => togglePkg(app.packageName)}
+                    aria-selected={curSel.has(tag)}
+                    onClick={() => toggleTag(tagKind, tag)}
                   >
                     <span className="mr-sel-opt-tx">
-                      <span>{app.label}</span>
-                      {/* 包名常驻，不只在选中时显示：同名应用（多个 "Camera"）只有这一列分得开。 */}
-                      <span className="mr-sheet-item-sub">{app.packageName}</span>
+                      <span>{tag}</span>
+                      {!available.has(`${tagKind}-${tag}`) && (
+                        <span className="mr-sheet-item-sub">{tr('rules.candidateNotLocal')}</span>
+                      )}
                     </span>
                   </button>
                 ))
@@ -529,7 +485,8 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
             </div>
           </>
         )}
-      </div>}
+        {errMatch && <p id={matchErrorId} className="m-form-err" role="alert">{tr('rules.errNoCond')}</p>}
+      </div>
     </FormSheet>
   );
 }

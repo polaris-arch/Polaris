@@ -317,6 +317,25 @@
 @container mobile-rule-candidates (inline-size < 26rem) {
   .m-rule-candidate-toolbar > .m-toolbar-search-field { grid-area: 2 / 1 / 3 / -1; }
 }
+.app-match > .mr-geo-regions { flex-wrap: nowrap; margin-block-start: 0; }
+.app-match > .aad-tag-sel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-1);
+}
+.app-match-remove {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  min-block-size: var(--tap-min);
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.app-match-remove > .mr-pill { min-inline-size: 0; gap: var(--sp-1); }
+.app-match-remove .aad-sel-k { color: hsl(var(--fg-faint)); }
+.app-match-remove svg { flex: none; inline-size: 1em; block-size: 1em; }
+
 .m-rule-only-selected {
   grid-area: 1 / 4;
   min-block-size: var(--tap-min);
