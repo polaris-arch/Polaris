@@ -606,7 +606,49 @@ class MainActivity : TauriActivity() {
    */
   private fun insetHost(): View = findViewById(android.R.id.content)
 
+  /** Wry replaces the content view after this callback. Keep the brand above it until
+   * the first page (or the actual unlock form) can be drawn, including startup errors. */
+  private fun showLaunchBrand(webView: WebView) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) ||
+      !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+    ) return
+
+    val decor = window.decorView as ViewGroup
+    decor.findViewById<View>(R.id.launch_brand)?.let { decor.removeView(it) }
+    val brand = layoutInflater.inflate(R.layout.launch_brand, decor, false)
+    val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    brand.setBackgroundColor(if (dark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
+    decor.addView(brand)
+
+    val script = WebViewCompat.addDocumentStartJavaScript(webView, """
+      if (window === top) document.addEventListener('DOMContentLoaded', () => {
+        const observer = new MutationObserver(check);
+        function check() {
+          const root = document.getElementById('root');
+          if (root && (!root.firstElementChild || root.querySelector('[data-overlay="privacy-lock"]:empty'))) return;
+          observer.disconnect();
+          window.polarisFirstFrame.postMessage('ready');
+        }
+        observer.observe(document.body, {childList: true, subtree: true});
+        check();
+      }, {once: true});
+    """, setOf("*"))
+    WebViewCompat.addWebMessageListener(webView, "polarisFirstFrame", setOf("*")) { view, _, _, mainFrame, _ ->
+      if (!mainFrame) return@addWebMessageListener
+      view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+        override fun onComplete(requestId: Long) {
+          // A renderer reload may replace the document before the first draw.
+          if (brand.parent == null) return
+          script.remove()
+          WebViewCompat.removeWebMessageListener(view, "polarisFirstFrame")
+          decor.removeView(brand)
+        }
+      })
+    }
+  }
+
   override fun onWebViewCreate(webView: WebView) {
+    showLaunchBrand(webView)
     if (webViewTarget !== webView) lastPublishedFoldWindow = null
     val host = insetHost()
     insetTarget = host
