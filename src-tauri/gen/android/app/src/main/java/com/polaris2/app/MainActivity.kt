@@ -1,6 +1,7 @@
 package com.polaris2.app
 
 import android.Manifest
+import android.app.UiModeManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -19,11 +20,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.TextView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -332,13 +335,13 @@ private const val THEME_PROBE_JS =
  *
  * 反面做法是在 Kotlin 里照 `resolveTheme` 再写一遍（读 config.uiTheme + 夜间位）。那会立刻多出
  * 一条要同步的规则，而两份判断分叉时**没有任何门看得见** —— 表现只是"某些组合下状态栏不对"。
- * 故系统夜间位只在页面还没上报过主题时用一次（`onCreate`）。
+ * 页面上报前，启动窗从应用的夜间模式取色。
  *
  * ## 冷启动那一格由谁负责
  *
  * `onCreate` 里的 `enableEdgeToEdge()` 管"WebView 还没画出任何东西"的那几十毫秒：此刻屏幕上是
- * 窗口背景，而窗口主题是 `Theme.MaterialComponents.DayNight.NoActionBar` —— 它本来就跟随系统
- * 夜间模式 ⇒ 那一格按夜间位取明暗恰恰是**对的**。
+ * 窗口背景。MobileShell 在配置就绪后把用户选择交给 Android，供下次进程启动前的系统启动窗使用。
+ * 只有选择「跟随系统」时，窗口才跟随设备的夜间模式。
  *
  * 内容一上屏就换真值：文档起始脚本在**页面脚本执行之前**跑，那时 `data-theme` 要么已被种子写好
  * （立刻上报），要么随后一瞬被种子写上（`MutationObserver` 接住）—— 两种注入顺序都覆盖到，
@@ -440,13 +443,15 @@ class MainActivity : TauriActivity() {
   private var privacyCover: View? = null
   private var privacyCoverSeq = 0
 
+  private val windowDark: Boolean
+    get() = polarisDark
+      ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+
   private fun coverForPrivacy() {
     if (privacyCover != null) return
     if (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0) return
-    val dark = polarisDark
-      ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
     privacyCover = View(this).apply {
-      setBackgroundColor(if (dark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
+      setBackgroundColor(if (windowDark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
       isClickable = true
       (insetHost() as ViewGroup).addView(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
@@ -485,6 +490,9 @@ class MainActivity : TauriActivity() {
   private var themeProbeScript: ScriptHandler? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+      delegate.localNightMode = appearancePreferences.getInt("nightMode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+    }
     applyScreenOrientation(resources.configuration)
     // 页面上报主题之前按夜间位取明暗，理由见类头注「冷启动那一格由谁负责」。
     // androidx 会在每次配置变化后重跑这里的明暗判断，且晚于 `onConfigurationChanged` ⇒
@@ -616,8 +624,7 @@ class MainActivity : TauriActivity() {
     val decor = window.decorView as ViewGroup
     decor.findViewById<View>(R.id.launch_brand)?.let { decor.removeView(it) }
     val brand = layoutInflater.inflate(R.layout.launch_brand, decor, false)
-    val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    brand.setBackgroundColor(if (dark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
+    brand.setBackgroundColor(if (windowDark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
     decor.addView(brand)
 
     WebViewCompat.addDocumentStartJavaScript(webView, """
@@ -781,10 +788,15 @@ class MainActivity : TauriActivity() {
    */
   private fun installThemeBridge(webView: WebView) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-    WebViewCompat.addWebMessageListener(webView, THEME_BRIDGE, setOf("*")) { _, message, _, _, _ ->
-      // 类型必须先判：`getData()` 在载荷是 ArrayBuffer 时**抛异常**而不是返回 null。
-      // 本应用只会 post 字符串，但一个会抛的取值器不该靠"调用方不会那么做"来保证。
-      onThemeReport(if (message.type == WebMessageCompat.TYPE_STRING) message.data else null)
+    WebViewCompat.addWebMessageListener(webView, THEME_BRIDGE, setOf("*")) { view, message, origin, mainFrame, _ ->
+      if (!mainFrame || view !== webViewTarget) return@addWebMessageListener
+      if (message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+      val theme = message.data ?: return@addWebMessageListener
+      // 仅打包页面和本地开发页能改变下次启动的外观。
+      if (theme.startsWith("mode:") && origin.host != "tauri.localhost" &&
+        !(BuildConfig.DEBUG && origin.host == "localhost" && origin.port == 5173)
+      ) return@addWebMessageListener
+      onThemeReport(theme)
     }
   }
 
@@ -907,17 +919,44 @@ class MainActivity : TauriActivity() {
       WebViewCompat.addDocumentStartJavaScript(webView, THEME_PROBE_JS, setOf("*"))
   }
 
-  /**
-   * 消费一次上报。归一化与 `theme-state.ts` 的 `normalizeSeed` 同口径：**只认 `dark` / `light`**，
-   * 其余（含 null、被改坏的属性值）一律当没收到 —— 停在旧值也好过按一个读不懂的字符串翻转。
-   */
+  // setApplicationNightMode 持久化的是本应用的选择。AUTO 清除覆盖，不能拿当前颜色代替跟随系统。
+  private fun setLaunchMode(dark: Boolean?) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val mode = when (dark) {
+        true -> UiModeManager.MODE_NIGHT_YES
+        false -> UiModeManager.MODE_NIGHT_NO
+        null -> UiModeManager.MODE_NIGHT_AUTO
+      }
+      getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
+    } else {
+      val mode = when (dark) {
+        true -> AppCompatDelegate.MODE_NIGHT_YES
+        false -> AppCompatDelegate.MODE_NIGHT_NO
+        null -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+      }
+      if (delegate.localNightMode == mode) return
+      appearancePreferences.edit().putInt("nightMode", mode).apply()
+      delegate.localNightMode = mode
+    }
+  }
+
   private fun onThemeReport(theme: String?) {
     val dark =
       when (theme) {
+        "mode:dark" -> return setLaunchMode(true)
+        "mode:light" -> return setLaunchMode(false)
+        "mode:system" -> return setLaunchMode(null)
         "dark" -> true
         "light" -> false
         else -> return
       }
+    // 旧版升级后的首次启动还没有系统记录，按首帧种子同步仍在显示的品牌页。
+    if (windowDark != dark) {
+      window.decorView.findViewById<View>(R.id.launch_brand)?.let { brand ->
+        brand.setBackgroundColor(if (dark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
+        brand.findViewById<TextView>(R.id.launch_name)?.setTextColor(if (dark) PRIVACY_COVER_LIGHT else PRIVACY_COVER_DARK)
+      }
+    }
     polarisDark = dark
     applySystemBarAppearance(dark)
   }

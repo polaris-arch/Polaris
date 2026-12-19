@@ -522,15 +522,23 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
   it('keeps Android system appearance live after hydration and releases it on unmount', async () => {
     const page = await browser.newPage({ reducedMotion: 'reduce', colorScheme: 'light' });
     try {
+      await page.addInitScript(() => {
+        (window as any).polarisStatusBar = { postMessage: (mode: string) => { document.documentElement.dataset.launchMode = mode; } };
+      });
       await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&theme-hydration');
       await page.locator('.m-nav').waitFor();
       const setTheme = (theme: string) => page.evaluate(theme => (window as any).__nativeTabs.theme(theme), theme);
       const checkTheme = (theme: string) => page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme, { timeout: 3000 });
+      const launchMode = () => page.locator('html').getAttribute('data-launch-mode');
       await checkTheme('light');
+      expect(await launchMode()).toBeNull();
+      await setTheme('light');
+      await page.waitForSelector('html[data-launch-mode="mode:light"]', { state: 'attached' });
       await setTheme('system');
-      await checkTheme('light');
+      await page.waitForSelector('html[data-launch-mode="mode:system"]', { state: 'attached' });
       await page.emulateMedia({ colorScheme: 'dark' });
       await checkTheme('dark');
+      expect(await launchMode()).toBe('mode:system');
       await page.evaluate(() => {
         document.documentElement.dataset.theme = 'light';
         document.dispatchEvent(new Event('visibilitychange'));
@@ -540,6 +548,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await checkTheme('light');
       await setTheme('dark');
       await checkTheme('dark');
+      expect(await launchMode()).toBe('mode:dark');
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.emulateMedia({ colorScheme: 'light' });
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));

@@ -248,6 +248,11 @@ export function MobileShell({
   useLayoutEffect(() => {
     if (uiTheme === undefined) return; // Keep the native theme seed until config is known.
     const root = document.documentElement;
+    if (root.dataset.mobileOs === 'android') {
+      // Native splash needs the saved choice, even when "system" and "light" look identical.
+      const bars = Reflect.get(window, 'polarisStatusBar') as { postMessage(value: string): void } | undefined;
+      bars?.postMessage(`mode:${uiTheme}`);
+    }
     const pageColor = root.dataset.mobileOs === 'ios'
       ? document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ??
         document.head.appendChild(document.createElement('meta'))
