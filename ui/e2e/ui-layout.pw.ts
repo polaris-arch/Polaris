@@ -853,8 +853,10 @@ test.describe('built mobile layout', () => {
               .getByRole('tab', { name: '活动', exact: true });
             await activity.click();
             await expect(activity).toHaveAttribute('aria-selected', 'true');
-            await expect(page.locator('.mc-body[data-segment="active"]')).toBeVisible();
-            await expectMobileViewport(page, width, fontScale, selectors);
+            // Static preview has no native connection stream. The pending list has no rows or height.
+            await expect(page.locator('.mc-body[data-segment="active"]')).toHaveAttribute('aria-busy', 'true');
+            await expect(page.locator('.mc-top')).toBeVisible();
+            await expectMobileViewport(page, width, fontScale, [...selectors, '.mc-top']);
           }
         });
       }
