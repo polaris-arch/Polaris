@@ -558,12 +558,10 @@ fn create_main_window(
     // C15/C16：start_hidden（--hidden / silentStart / 轻量前的隐藏建窗）→ 建成隐藏窗，覆盖 conf 的可见默认。
     // 靠托盘浮层的明确入口/Dock 唤出（`show_main_window`）；托盘缺失时 setup 末尾兜底显示（见 setup 无锚点分支）。
     //
-    // **非 start_hidden 也一律建成隐藏窗**（门武装时）：conf 未声明 `visible` ⇒ 默认 true ⇒ 此前
-    // `builder.build()` 返回那一刻窗口就在屏上，而 webview 那时才刚开始加载文档、解析 bundle、挂 React
-    // —— 中间那段**空白窗**在 mac 真机实测 345–2467ms（用户报的「点图标先白屏一会儿」正是长尾那几次）。
-    // 改由 `renderer:ready` 决定上屏时机（`defer_show`，超期有兜底），窗口出现即有内容。
-    // 传 `None` 而非查门状态：轻量模式重建时门里还躺着被销毁那个旧文档的 ready=true。
-    let defer_show = !start_hidden
+    // iOS 由 UIKit 在场景连接时显示主窗。页面就绪后再 show 和聚焦会闪黑，仍保留页面挂载超时恢复。
+    // 其余平台等首帧可绘再显示，避免启动空窗。新窗传 None，不能沿用轻量模式销毁前的就绪状态。
+    let defer_show = !cfg!(target_os = "ios")
+        && !start_hidden
         && window_health::show_timing(app, None) == window_health::ShowTiming::WhenReady;
     if start_hidden || defer_show {
         builder = builder.visible(false);
