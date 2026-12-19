@@ -187,6 +187,30 @@ impl ConnectionStreamLifecycle {
     }
 }
 
+/// The active table and the Core generation of its completed snapshot share one lock.
+#[derive(Default)]
+pub(super) struct ActiveConnections {
+    pub(super) table: StatsAggregator,
+    pub(super) snapshot_generation: Option<u64>,
+}
+
+impl ActiveConnections {
+    pub(super) fn reset(&mut self) {
+        self.table.reset();
+        self.snapshot_generation = None;
+    }
+
+    pub(super) fn project_topology(
+        &self,
+        query: &str,
+        slots: usize,
+        generation: u64,
+    ) -> Option<ConnectionsAggregate> {
+        (self.snapshot_generation == Some(generation))
+            .then(|| self.table.project_topology(query, now_ms(), slots))
+    }
+}
+
 /// stats 运行时（`State`-managed，单实例）。
 pub struct StatsRelay {
     /// 降流门态（订阅注册表 + 门变更信号）；与两条 relay `Arc` 共享。
@@ -200,7 +224,7 @@ pub struct StatsRelay {
     pub(super) connections: Mutex<Option<AggregatePoller>>,
     /// 连接流维护的完整活动表。连接导航从中导出有界排名；首页按画布槽位请求主要/最近目标投影，
     /// 搜索同样先过滤再投影，三者共用此表而不复制第二份长驻 host 索引。
-    active_connections: Arc<Mutex<StatsAggregator>>,
+    active_connections: Arc<Mutex<ActiveConnections>>,
     /// 已结束连接独立历史环；命令清空与连接流写入共享。
     closed_history: Arc<Mutex<ClosedHistory>>,
     /// 连接任务 epoch + detail generation 的跨任务唯一 owner。
@@ -221,7 +245,7 @@ impl StatsRelay {
             gate: Arc::new(StreamGateState::new()),
             subs: Mutex::new(Vec::new()),
             connections: Mutex::new(None),
-            active_connections: Arc::new(Mutex::new(StatsAggregator::new())),
+            active_connections: Arc::new(Mutex::new(ActiveConnections::default())),
             closed_history: Arc::new(Mutex::new(ClosedHistory::default())),
             connection_lifecycle: Arc::new(ConnectionStreamLifecycle::default()),
             stats_poller: Mutex::new(None),
@@ -426,9 +450,10 @@ impl StatsRelay {
         &self,
         query: &str,
         slots: usize,
-    ) -> Result<ConnectionsAggregate, String> {
+        generation: u64,
+    ) -> Result<Option<ConnectionsAggregate>, String> {
         match self.active_connections.lock() {
-            Ok(table) => Ok(table.project_topology(query, now_ms(), slots)),
+            Ok(active) => Ok(active.project_topology(query, slots, generation)),
             Err(error) => {
                 log::warn!("活动连接流向投影 lock: {error}");
                 Err(format!("活动连接数据暂不可用：{error}"))

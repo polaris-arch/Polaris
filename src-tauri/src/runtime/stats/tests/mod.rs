@@ -67,7 +67,12 @@ fn engine_conn(id: &str, closed_at: i64) -> SingBoxConnection {
 fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cutoff() {
     use super::source::ConnectionFrame;
 
-    let mut active = StatsAggregator::with_max_conn_map_size(2);
+    let mut active = ActiveConnections {
+        table: StatsAggregator::with_max_conn_map_size(2),
+        ..ActiveConnections::default()
+    };
+    let generation = 7;
+    assert!(active.project_topology("", 16, generation).is_none());
     let mut history = ClosedHistory::default();
     let mut pending = None;
     let event = |id: &str, closed_at| SingBoxConnectionEvent {
@@ -81,19 +86,21 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         ConnectionFrame::SnapshotComplete,
         &mut active,
         Some(&mut history),
-        &mut pending
+        &mut pending,
+        generation,
     )
     .is_err());
     assert!(apply_connection_frame(
         part(true, vec![event("aborted", 20)]),
         &mut active,
         Some(&mut history),
-        &mut pending
+        &mut pending,
+        generation,
     )
     .unwrap()
     .is_none());
     drop(pending.take());
-    assert_eq!(active.conn_count(), 0);
+    assert_eq!(active.table.conn_count(), 0);
     assert!(history.entries.is_empty());
     let mut detail = PendingDetailUpdate::default();
     detail.begin_generation(1);
@@ -106,7 +113,8 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         part(true, vec![event("oldest", 0), event("cleared", 10)]),
         &mut active,
         Some(&mut history),
-        &mut pending
+        &mut pending,
+        generation,
     )
     .unwrap()
     .is_none());
@@ -122,35 +130,74 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         ),
         &mut active,
         Some(&mut history),
-        &mut pending
+        &mut pending,
+        generation,
     )
     .unwrap()
     .is_none());
     assert!(history.entries.is_empty());
-    assert_eq!(active.conn_count(), 0);
+    assert_eq!(active.table.conn_count(), 0);
+    assert!(active.project_topology("", 16, generation).is_none());
     let (closed, change) = apply_connection_frame(
         ConnectionFrame::SnapshotComplete,
         &mut active,
         Some(&mut history),
         &mut pending,
+        generation,
     )
     .unwrap()
     .unwrap();
     assert!(matches!(closed, Some(ClosedHistoryChange::Reset { .. })));
     assert!(change.reset);
-    assert_eq!(active.conn_count(), 2);
-    assert!(active.entry("oldest").is_none());
-    assert!(active.entry("first").is_some());
-    assert!(active.entry("second").is_some());
+    assert_eq!(active.table.conn_count(), 2);
+    assert!(active.table.entry("oldest").is_none());
+    assert!(active.table.entry("first").is_some());
+    assert!(active.table.entry("second").is_some());
     assert_eq!(history.entries.len(), 1);
     assert_eq!(history.entries[0].entry.id, "new-close");
     detail.merge(change);
-    let complete = detail.take_update(&active, 1).unwrap();
+    let complete = detail.take_update(&active.table, 1).unwrap();
     assert_eq!(complete.generation, limited.generation);
     assert!(complete.sequence > limited.sequence);
     assert!(complete.reset);
     assert!(!complete.snapshot_too_large);
     assert_eq!(complete.connections.len(), 2);
+    assert_eq!(
+        active.project_topology("", 16, generation).unwrap().total,
+        2
+    );
+    assert!(active.project_topology("", 16, generation + 1).is_none());
+
+    active.reset();
+    assert!(active.project_topology("", 16, generation).is_none());
+    let empty_generation = generation + 1;
+    assert!(apply_connection_frame(
+        part(true, Vec::new()),
+        &mut active,
+        None,
+        &mut pending,
+        empty_generation,
+    )
+    .unwrap()
+    .is_none());
+    assert!(active.project_topology("", 16, empty_generation).is_none());
+    let (_, empty_change) = apply_connection_frame(
+        ConnectionFrame::SnapshotComplete,
+        &mut active,
+        None,
+        &mut pending,
+        empty_generation,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(empty_change.affects_topology());
+    assert_eq!(
+        active
+            .project_topology("", 16, empty_generation)
+            .unwrap()
+            .total,
+        0
+    );
 }
 
 #[cfg(not(target_os = "android"))]

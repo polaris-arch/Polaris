@@ -9,7 +9,10 @@ declare global {
       settings(screen: string): Promise<void>;
       main(screen: string): Promise<void>;
       language(language: string): Promise<void>;
-      connection(running: boolean): Promise<void>;
+      connection(running: boolean, generation?: number): Promise<void>;
+      privacy(locked: boolean): Promise<void>;
+      topology(snapshot: 'pending' | 'empty' | 'populated'): Promise<void>;
+      topologyReads(): number;
       stats(): Promise<void>;
       residualSystemProxy(): Promise<void>;
       exitIdentity(running: boolean, actualServerId: string | null, savedServerId: string, auto?: boolean): Promise<void>;
@@ -542,6 +545,77 @@ test('keeps capability badges in the divider width without enlarging them', asyn
   expect(size).toBeGreaterThan(0);
   expect(compact.sizes.every(badge => badge === size)).toBe(true);
   expect(Math.max(...compact.offsets.map(Math.abs))).toBeLessThan(0.05);
+});
+
+test('home topology waits for a complete snapshot and keeps the same session graph on return', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await open(page);
+  const card = page.locator('#topo-card');
+  const firstLink = card.locator('.sankey .link').first();
+  const empty = card.locator('.sankey-empty');
+  const noMatch = card.locator('.sk-nomatch');
+  const readCount = () => page.evaluate(() => window.__uiLayoutHarness.topologyReads());
+
+  await page.evaluate(async () => {
+    await window.__uiLayoutHarness.topology('pending');
+    await window.__uiLayoutHarness.connection(true);
+  });
+  await expect.poll(readCount).toBeGreaterThan(0);
+  await expect(empty).toHaveCount(0);
+  await expect(firstLink).toHaveCount(0);
+  await expect(card.locator('.tw')).toContainText('—');
+
+  await page.evaluate(() => window.__uiLayoutHarness.topology('populated'));
+  await expect(firstLink).toBeVisible();
+
+  await page.evaluate(async () => {
+    await window.__uiLayoutHarness.main('rules');
+    await window.__uiLayoutHarness.topology('pending');
+  });
+  const readsBeforeReturn = await readCount();
+  await page.evaluate(() => window.__uiLayoutHarness.main('home'));
+  await expect(firstLink).toBeVisible();
+  await expect.poll(readCount).toBeGreaterThan(readsBeforeReturn);
+  await expect(empty).toHaveCount(0);
+
+  await card.getByRole('textbox').fill('matcher-does-not-exist');
+  await expect(firstLink).toHaveCount(0);
+  await expect(noMatch).toHaveCount(0);
+  await page.evaluate(() => window.__uiLayoutHarness.topology('populated'));
+  await expect(noMatch).toBeVisible();
+  await card.getByRole('textbox').clear();
+  await expect(firstLink).toBeVisible();
+
+  await page.evaluate(async () => {
+    await window.__uiLayoutHarness.topology('pending');
+    await window.__uiLayoutHarness.connection(true, 2);
+  });
+  await expect(firstLink).toHaveCount(0);
+  await expect(empty).toHaveCount(0);
+  await page.evaluate(() => window.__uiLayoutHarness.topology('empty'));
+  await expect(empty).toBeVisible();
+  await expect(card.locator('.tw')).toContainText('0');
+
+  await page.setViewportSize({ width: 650, height: 850 });
+  await expect(empty).toBeHidden();
+  await expect(card.locator('.sankey-fallback .card-sub')).toBeVisible();
+  await page.evaluate(() => window.__uiLayoutHarness.topology('populated'));
+  await expect(card.locator('.sankey-fallback .top-bar-row').first()).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await expect(firstLink).toBeVisible();
+  await page.evaluate(async () => {
+    await window.__uiLayoutHarness.main('rules');
+    await window.__uiLayoutHarness.topology('pending');
+    await window.__uiLayoutHarness.privacy(true);
+    await window.__uiLayoutHarness.privacy(false);
+    await window.__uiLayoutHarness.main('home');
+  });
+  await expect(firstLink).toHaveCount(0);
+  await expect(empty).toHaveCount(0);
+
+  await page.evaluate(() => window.__uiLayoutHarness.connection(false, 2));
+  await expect(card.locator('#sankey-stub')).toBeVisible();
+  await expect(empty).toHaveCount(0);
 });
 
 test('all desktop screens retain their layout across light/dark and RTL with no page errors', async ({ page }, info) => {

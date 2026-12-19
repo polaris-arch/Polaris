@@ -41,7 +41,7 @@ use super::source;
 #[cfg(not(target_os = "ios"))]
 use super::source::StatsEvent;
 use super::source::{ConnectionFrame, ConnectionStreamFailure};
-use super::subscription::ConnectionStreamLifecycle;
+use super::subscription::{ActiveConnections, ConnectionStreamLifecycle};
 use super::{
     AGGREGATE_EMIT_MIN_INTERVAL, CLOSED_EMIT_MIN_INTERVAL, DETAIL_EMIT_MIN_INTERVAL,
     PARK_RECHECK_INTERVAL,
@@ -338,7 +338,7 @@ fn begin_detail_generation(
 pub(super) struct ConnectionStreamTaskContext {
     pub(super) epoch: u64,
     pub(super) lifecycle: Arc<ConnectionStreamLifecycle>,
-    pub(super) active_connections: Arc<Mutex<StatsAggregator>>,
+    pub(super) active_connections: Arc<Mutex<ActiveConnections>>,
     pub(super) closed_history: Arc<Mutex<ClosedHistory>>,
 }
 
@@ -462,7 +462,7 @@ pub(super) async fn run_connections_stream(
                     let table = active_connections
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if let Some(update) = detail_pending.take_update(&table, now_ms()) {
+                    if let Some(update) = detail_pending.take_update(&table.table, now_ms()) {
                         broadcast(&app, EVENT_CONNECTIONS_DETAIL, update);
                     }
                 }) else {
@@ -556,7 +556,7 @@ pub(super) async fn run_connections_stream(
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 table.reset();
-                table.set_named_rules(named_rules);
+                table.table.set_named_rules(named_rules);
                 drop(table);
                 if let Ok(mut history) = closed_history.lock() {
                     history.set_stream_source(generation, target.observed_epoch());
@@ -633,6 +633,7 @@ pub(super) async fn run_connections_stream(
                                         &mut table,
                                         history.as_deref_mut(),
                                         &mut pending_snapshot,
+                                        generation,
                                     )?;
                                     ConnectionFrame::SnapshotComplete
                                 }
@@ -646,6 +647,7 @@ pub(super) async fn run_connections_stream(
                                     &mut table,
                                     history.as_deref_mut(),
                                     &mut pending_snapshot,
+                                    generation,
                                 )
                             };
                             if finishing {
@@ -774,6 +776,7 @@ pub(super) async fn run_connections_stream(
                             let agg = active_connections
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .table
                                 .aggregate(now_ms());
                             // 签名去重（issue #227）：拓扑载荷是 host/出口计数，连接风暴下内容常不变。
                             // 闸门挡的是频率，去重挡的是「频率之内但内容没变」的那些帧，两者不重叠。
@@ -801,7 +804,8 @@ pub(super) async fn run_connections_stream(
                             let table = active_connections
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            if let Some(update) = detail_pending.take_update(&table, now_ms()) {
+                            if let Some(update) = detail_pending.take_update(&table.table, now_ms())
+                            {
                                 broadcast_stream_event(
                                     &app,
                                     &proxy,
@@ -897,10 +901,12 @@ type ConnectionFrameChange = (
 
 pub(super) fn apply_connection_frame(
     frame: ConnectionFrame,
-    table: &mut StatsAggregator,
+    active: &mut ActiveConnections,
     history: Option<&mut ClosedHistory>,
     pending: &mut Option<PendingConnectionSnapshot>,
+    generation: u64,
 ) -> Result<Option<ConnectionFrameChange>, ()> {
+    let table = &mut active.table;
     match frame {
         ConnectionFrame::Events(events) => {
             if pending.is_some() {
@@ -924,7 +930,11 @@ pub(super) fn apply_connection_frame(
         }
         ConnectionFrame::SnapshotComplete => pending
             .take()
-            .map(|snapshot| Some(snapshot.commit(table, history)))
+            .map(|snapshot| {
+                let change = snapshot.commit(table, history);
+                active.snapshot_generation = Some(generation);
+                Some(change)
+            })
             .ok_or(()),
         #[cfg(any(target_os = "android", test))]
         ConnectionFrame::SnapshotTooLarge => Err(()),

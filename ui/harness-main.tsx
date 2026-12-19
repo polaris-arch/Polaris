@@ -78,6 +78,9 @@ let demoConfig = structuredClone(DEMO_CONFIG);
 // Opt-in display/interaction fixture only; excluded from production build inputs.
 // All IPC is the existing mock transport; no installed Helper or user configuration is used.
 const uiLayoutFixture = new URLSearchParams(location.search).has('ui-layout-fixture');
+let uiLayoutConnection = { running: false, mainGeneration: 1 };
+let topologySnapshot: 'pending' | 'empty' | 'populated' = 'populated';
+let topologyReads = 0;
 const settingsListFixture = new URLSearchParams(location.search).get('settings-list-fixture');
 const uiLayoutAdmission = new URLSearchParams(location.search).get('admission') === 'unsupported';
 const uiLayoutVersion = '1.15.0-polaris-alpha.12.7';
@@ -114,9 +117,20 @@ if (uiLayoutFixture) {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     },
     async language(language: string) { await syncLanguageChoice(language); },
-    async connection(running: boolean) {
-      const { useAppStore } = await import('./src/store/app-store'); useAppStore.setState({ proxyStatus: { running } });
+    async connection(running: boolean, mainGeneration = 1) {
+      uiLayoutConnection = { running, mainGeneration };
+      const { useAppStore } = await import('./src/store/app-store');
+      useAppStore.setState({ proxyStatus: uiLayoutConnection });
     },
+    async privacy(locked: boolean) {
+      const { useAppStore } = await import('./src/store/app-store');
+      useAppStore.getState().setPrivacyMode(locked);
+    },
+    async topology(snapshot: typeof topologySnapshot) {
+      topologySnapshot = snapshot;
+      await emit('event:connectionsTopologyChanged', Date.now());
+    },
+    topologyReads() { return topologyReads; },
     async exitIdentity(running: boolean, actualServerId: string | null, savedServerId: string, auto = false) {
       const { useAppStore } = await import('./src/store/app-store');
       demoConfig = { ...demoConfig, selectedServerId: savedServerId,
@@ -258,11 +272,19 @@ mockIPC((cmd, payload) => {
     } : null);
     case 'proxy_get_status': return Promise.resolve(
 
-      meshIngressFixture || coexFixtureEnabled || uiLayoutFixture || settingsListFixture ? { running: false } : { running: true, startTime: Date.now() - 300_000 },
+      uiLayoutFixture ? uiLayoutConnection
+        : meshIngressFixture || coexFixtureEnabled || settingsListFixture ? { running: false }
+          : { running: true, mainGeneration: 1, startTime: Date.now() - 300_000 },
     );
     case 'stats_subscribe': return Promise.resolve(null);
     case 'stats_unsubscribe': return Promise.resolve(null);
-    case 'stats_project_topology': return Promise.resolve(demoTopology(payload));
+    case 'stats_project_topology': {
+      topologyReads++;
+      const data = topologySnapshot === 'pending' ? null
+        : topologySnapshot === 'empty' ? { total: 0, hosts: [], outbounds: [], at: Date.now() }
+          : demoTopology(payload);
+      return Promise.resolve({ success: true, data });
+    }
     case 'renderer_log': return Promise.resolve(null);
     case 'plugin:os|platform': return Promise.resolve(settingsListFixture === 'mobile' ? 'android' : coexFixtureEnabled ? 'linux' : 'macos');
     default: return Promise.resolve(null);

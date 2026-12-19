@@ -278,6 +278,7 @@ export function HomeScreen() {
   /** **核在跑**——本页所有「能不能做这件事」的门都用它（解锁检测要核在跑才有出口可测、测速的
    *  `mainCorePool` 能力位、圆钮该显示断开动作、运行时长在走）。这些能力与系统代理设没设上无关。 */
   const connected = !!proxyStatus?.running;
+  const topologyDisconnected = proxyStatus?.running === false;
   const waitingForNetwork = connected && proxyStatus?.networkOffline === true;
   const speedTestCaps = useMemo(
     () => desktopSpeedTestCaps(proxyStatus, diskConfig?.proxyModeType),
@@ -1235,7 +1236,7 @@ export function HomeScreen() {
 
       {/* 流量拓扑（Sankey：几何取原型、缩放取 issue #303 定稿，见 topology-layout.ts） */}
       {/* 断开态 stub 不带 CTA：本页顶部圆钮（`onConnectToggle`）已是同一动作的唯一入口。 */}
-      <ConnectionTopology disconnected={!connected} />
+      <ConnectionTopology disconnected={topologyDisconnected} />
     </section>
   );
 }

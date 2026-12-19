@@ -26,9 +26,9 @@ export const statsApi = {
     return invoke(IPC_CHANNELS.STATS_UNSUBSCRIBE, { topic });
   },
 
-  /** 在完整活动连接表上先过滤，再按首页画布槽位投影；空 query 即常态流向。 */
-  async projectTopology(query: string, slots: number): Promise<ConnectionsAggregate> {
-    return invoke(IPC_CHANNELS.STATS_PROJECT_TOPOLOGY, { query, slots });
+  /** 在完整活动连接表上先过滤，再按首页画布槽位投影；当前核没有完整快照时返回 null。 */
+  async projectTopology(query: string, slots: number, generation: number): Promise<ConnectionsAggregate | null> {
+    return invoke(IPC_CHANNELS.STATS_PROJECT_TOPOLOGY, { query, slots, generation });
   },
 
   /** stats topic：流量统计推送。 */

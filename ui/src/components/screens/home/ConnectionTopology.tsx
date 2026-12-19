@@ -17,6 +17,7 @@
 import { configWriteFeedback } from '@/store/config-write-feedback';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useAppStore } from '@/store/app-store';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { editRoute } from '@/lib/staged-config';
@@ -43,10 +44,21 @@ const TIP_OFFSET = 12; // tooltip 相对指针偏移
 const SEARCH_DEBOUNCE_MS = 180;
 
 interface TopologyProjection {
+  generation: number;
   query: string;
   slots: number;
   aggregate: ConnectionsAggregate;
 }
+
+function topologyGeneration({ privacyMode, proxyStatus }: ReturnType<typeof useAppStore.getState>): number | null {
+  return !privacyMode && proxyStatus?.running ? (proxyStatus.mainGeneration ?? null) : null;
+}
+
+// Keep the last nonempty default graph across navigation. Reconfirm absence on each visit.
+let lastDefaultProjection: TopologyProjection | null = null;
+useAppStore.subscribe((state) => {
+  if (lastDefaultProjection?.generation !== topologyGeneration(state)) lastDefaultProjection = null;
+});
 
 interface ContextMenuState {
   x: number; // 相对 .sankey-wrap
@@ -61,6 +73,7 @@ interface ConnectionTopologyProps {
 
 function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
   const { t } = useTranslation();
+  const generation = useAppStore(topologyGeneration);
   const ribbonId = useId();
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
@@ -83,16 +96,19 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
   const normalizedSearch = search.trim().toLowerCase();
   const searching = normalizedSearch !== '';
   const projectionSlots = topologySlotCapacity(size.h);
-  const projectionResolved =
-    projection?.query === normalizedSearch && projection.slots === projectionSlots;
+  const currentProjection = projection?.generation === generation && projection.query === normalizedSearch
+    ? projection
+    : !searching && lastDefaultProjection?.generation === generation
+      ? lastDefaultProjection
+      : null;
+  const displayAggregate = currentProjection?.aggregate ?? null;
+  const projectionResolved = currentProjection?.slots === projectionSlots;
+  const confirmedEmpty = projectionResolved && displayAggregate?.total === 0;
 
   /* 常态与检索共用完整表投影：先等变更监听真登记，再发首个查询；之后每个 250ms 合并信号重查。
      画布高度跨过槽位边界也会重跑本 effect。请求世代守卫保证旧尺寸/旧搜索的慢回包不能覆盖新真值。 */
   useEffect(() => {
-    if (disconnected) {
-      setProjection(null);
-      return;
-    }
+    if (generation === null) return;
     let alive = true;
     let off: (() => void) | null = null;
     let timer: number | null = null;
@@ -101,11 +117,13 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
     const refresh = () => {
       const sequence = ++requestSequence;
       void api.stats
-        .projectTopology(normalizedSearch, projectionSlots)
-        .then((next) => {
-          if (alive && sequence === requestSequence) {
-            setProjection({ query: normalizedSearch, slots: projectionSlots, aggregate: next });
-          }
+        .projectTopology(normalizedSearch, projectionSlots, generation)
+        .then((aggregate) => {
+          if (!aggregate || !alive || sequence !== requestSequence ||
+              topologyGeneration(useAppStore.getState()) !== generation) return;
+          const next = { generation, query: normalizedSearch, slots: projectionSlots, aggregate };
+          if (!searching) lastDefaultProjection = aggregate.total > 0 ? next : null;
+          setProjection(next);
         })
         .catch(() => {
           /* IPC 收口层已记录；保留上一份已核实投影，不编造空结果。 */
@@ -137,16 +155,20 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
       if (timer !== null) window.clearTimeout(timer);
       off?.();
     };
-  }, [disconnected, normalizedSearch, projectionSlots, searching]);
+  }, [generation, normalizedSearch, projectionSlots, searching]);
 
-  // 查询/缩放在飞时保留上一份已核实投影，避免图表闪空；“无命中”只认当前查询和槽位的新回包。
-  const displayAggregate = projection?.aggregate ?? null;
+  useLayoutEffect(() => {
+    setProjection(null);
+    setHovered(null);
+    setTip(null);
+    setMenu(null);
+  }, [generation]);
 
   /* SVG 实测尺寸：.sankey 有 contain:size（防 viewBox 比例把旧高度反馈回 flex 链造成「高度棘轮」），
      故 intrinsic 尺寸不可信，必须走 getBoundingClientRect + ResizeObserver。
      依赖必须带 `disconnected`：SVG 只在连通态渲染，断开态挂载时 ref 为 null、effect 空跑一次就再不重来，
      于是连上后 size 恒 0 ⇒ 布局算出零节点 ⇒ 「启动后要切一次导航拓扑才出来」（切导航 = 重挂载 = effect 重跑）。 */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
     const measure = () => {
@@ -305,7 +327,7 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
       <div className="topo-head">
         <h3 data-tip={t('home.topologyHint')}>{t('home.connectionFlow')}</h3>
         <span className="tw">
-          {t('home.connections')}: {displayAggregate?.total ?? 0}
+          {t('home.connections')}: {displayAggregate?.total ?? (disconnected ? 0 : '—')}
         </span>
         {/* 检索框：复用 .input + .search-box 通用皮肤（icon + borderless input + focus ring），.topo-search 仅覆盖尺寸。
             .topo-search 必须定义在 .input 之后 —— 同特异性下 .input 的 width:100% 会反压把卡头挤成竖排（上游 真机实证）。 */}
@@ -316,7 +338,12 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
           </svg>
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setHovered(null);
+              setTip(null);
+              setMenu(null);
+            }}
             placeholder={t('home.searchTopology')}
             aria-label={t('home.searchTopology')}
           />
@@ -460,14 +487,14 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
         )}
 
         {/* tooltip：JS 定位 + clamp/翻转（原型 .sk-tip 的 transform 无边界感知，issue303 题2② 实证会溢出卡片） */}
-        {tip && (
+        {displayAggregate && tip && (
           <div ref={tipRef} className="sk-tip show" style={tipPos ?? { left: 0, top: 0, opacity: 0 }}>
             {tip.text}
           </div>
         )}
 
         {/* 只有当前搜索词与槽位的完整表投影已经回包且总数为零，才能断言“无命中”。 */}
-        {searching && projectionResolved && displayAggregate?.total === 0 && (
+        {searching && confirmedEmpty && (
           <div className="sk-nomatch">{t('home.searchTopologyNoMatch')}</div>
         )}
 
@@ -475,7 +502,7 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
             `@container topo (max-width:540px)` 锁死（prototype.css:522），宽屏下 `display:none`
             ⇒ 拓扑是首页视觉主体，零连接时整块纯白，与「加载中/坏了」无从区分。提到 SVG 同级，
             并由 `.sankey-empty` 在窄容器下隐藏，避免与 fallback 那句重复。 */}
-        {nodes.length === 0 && !disconnected && !searching && (
+        {confirmedEmpty && !disconnected && !searching && (
           <div className="sankey-empty">{t('home.noActiveConnections')}</div>
         )}
 
@@ -496,7 +523,7 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
         )}
 
         {/* 右键菜单：原型 .ctx-menu/.ctx-i（:1294-1300）+ showCtx 的容器内 clamp（:3770-3771） */}
-        {menu && menuSubject && (
+        {displayAggregate && menu && menuSubject && (
           <div ref={menuRef} className="ctx-menu" style={menuPos ?? { left: 0, top: 0, opacity: 0 }}>
             {/* 「加入已有规则…」+「加入自定义规则」两项与连接页共用同一个组件（含排序判据与写入腿）。 */}
             <RuleSubjectMenuItems subject={menuSubject} onDone={() => {
@@ -531,10 +558,8 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
             叠 `!disconnected`：断开态由 `#sankey-stub` **取代**整块（同上 :249 的「stub 取代而非并列」），
             兜底列表与 stub 同屏是两个重复空态。
 
-            已知代价：挂载首帧 size 还是 0（RO 在 effect 里才首测），故宽屏下这 81 个节点会被建一次再拆掉。
-            那是每次进首页一次，不是每帧一次 —— 与要省掉的 4Hz×81 不同量级；且宽屏下它恒 `display:none`，
-            用户看不到闪动。 */}
-        {!disconnected && size.w === 0 && (
+            挂载时先在 layout effect 实测，浏览器绘制前即可用实际宽度画上一份同会话投影。 */}
+        {!disconnected && size.w === 0 && (hosts.length > 0 || (confirmedEmpty && !searching)) && (
         <div className="sankey-fallback" id="sankey-fallback">
           {hosts.length === 0 ? (
             <div className="card-sub">{t('home.noActiveConnections')}</div>
