@@ -1828,7 +1828,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.goto(origin + '/__mobile-log-recovery?android');
       await page.evaluate(() => (window as any).__mobileLogRecovery.status({ running: true, mainGeneration: 7 }));
       await page.waitForFunction(() => !!(window as any).__mobileLogRecovery.aggregate);
-      await page.evaluate(() => (window as any).__mobileLogRecovery.aggregate({ total: 3, at: Date.now(),
+      await page.evaluate(() => (window as any).__mobileLogRecovery.aggregate({ mainGeneration: 7, total: 3, at: Date.now(),
         hosts: [{ name: 'ranked.test', count: 3 }], outbounds: [{ name: 'Direct', count: 3 }] }));
       await page.locator('[data-segment="overview"]').getByText('ranked.test', { exact: true }).waitFor();
       const remount = () => page.evaluate(async () => {
@@ -1852,6 +1852,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       expect(first).not.toContain(en.connections.loading);
       // A new core generation is another session: its first frame must not reuse the old ranking.
       await page.evaluate(() => (window as any).__mobileLogRecovery.status({ running: true, mainGeneration: 8 }));
+      const overview = page.locator('[data-segment="overview"]');
+      await overview.getByText(en.connections.loading, { exact: true }).first().waitFor();
+      await page.waitForFunction(() => !!(window as any).__mobileLogRecovery.aggregate);
+      await page.evaluate(() => (window as any).__mobileLogRecovery.aggregate({ mainGeneration: 7,
+        total: 3, at: Date.now(), hosts: [{ name: 'ranked.test', count: 3 }], outbounds: [] }));
+      expect(await overview.textContent()).not.toContain('ranked.test');
       const next = await remount();
       expect(next).not.toContain('ranked.test');
       expect(next).toContain(en.connections.loading);

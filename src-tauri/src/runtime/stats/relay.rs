@@ -257,6 +257,15 @@ pub(super) fn traffic_availability_changed(prev: Option<bool>, now: bool) -> boo
     prev != Some(now)
 }
 
+/// Mark rankings at the source so an in-flight event cannot seed a replacement Core's cache.
+#[derive(Clone, serde::Serialize)]
+struct RankingEvent {
+    #[serde(rename = "mainGeneration")]
+    main_generation: u64,
+    #[serde(flatten)]
+    aggregate: ConnectionsAggregate,
+}
+
 #[derive(Clone, serde::Serialize)]
 struct ObservedEvent<'a, T> {
     #[serde(rename = "iosMeasurementEpoch")]
@@ -786,7 +795,10 @@ pub(super) async fn run_connections_stream(
                                     &proxy,
                                     &target,
                                     EVENT_CONNECTIONS_AGGREGATE,
-                                    agg,
+                                    RankingEvent {
+                                        main_generation: generation,
+                                        aggregate: agg,
+                                    },
                                 );
                                 last_sig = Some(sig);
                             }

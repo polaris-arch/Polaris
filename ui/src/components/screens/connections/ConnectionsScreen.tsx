@@ -44,7 +44,6 @@ import type {
   ClosedConnectionEntry,
   ConnectionEntry,
   ConnectionsDetailUpdate,
-  ConnectionsAggregate,
   ConnectionsClosedUpdate,
 } from '@/contracts/types';
 import { TOPOLOGY_OTHERS_KEY } from '@/contracts/types';
@@ -57,7 +56,7 @@ import {
 } from './active-detail';
 import { applyClosedHistoryUpdate } from './closed-history';
 import { connectionRuleSubjects } from './connection-rule-subjects';
-import { lastAggregate, rememberAggregate } from './aggregate-cache';
+import { useConnectionAggregate } from './aggregate-cache';
 import { cycleSortState, type SortState } from './sort-cycle';
 import { useConnectionPage } from './use-connection-page';
 
@@ -268,9 +267,7 @@ export function ConnectionsScreen() {
   const [closedEntries, setClosedEntries] = useState<ClosedConnectionEntry[]>([]);
   const [activeStatus, setActiveStatus] = useState<'loading' | 'loaded' | 'tooLarge'>('loading');
   const [closedLoaded, setClosedLoaded] = useState(false);
-  const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(
-    () => lastAggregate(useAppStore.getState().proxyStatus),
-  );
+  const { aggregate, aggregateLoaded } = useConnectionAggregate(view === 'top');
   const [topN, setTopN] = useState<number>(10);
   const tableNavigation = useHorizontalScroll('thead th', view !== 'top');
   const tableScrollRef = tableNavigation.scrollRef;
@@ -520,27 +517,6 @@ export function ConnectionsScreen() {
     (view === 'closed' || selectedDetails.generation === activeClock.generation)
     ? (view === 'closed' ? closedRowRef : activeRowRef).current.get(selectedDetails.id)?.row
     : undefined;
-
-  /* ── TOP 聚合订阅（切到 top 视图才订，table 视图退订省流）──
-   * 同 detail 腿走状态机。这条腿原先连 detail 腿那个 `cancelled` 守卫都没有：tab 连点时 cleanup 跑在
-   * `.then()` 之前 → `off` 还是空壳、真监听在 cleanup 之后才注册且**再没人摘**，每点一次漏一个
-   * onConnectionsAggregate 监听（漏的监听活到进程结束，此后每帧聚合都白跑一遍全部死回调）。 */
-  useEffect(() => {
-    if (view !== 'top') return;
-    const sub = createTopicSubscription<ConnectionsAggregate>(
-      {
-        onFrame: (cb) => api.stats.onConnectionsAggregate(cb),
-        subscribe: () => api.stats.subscribe('aggregate'),
-        unsubscribe: () => api.stats.unsubscribe('aggregate'),
-      },
-      (value) => {
-        rememberAggregate(useAppStore.getState().proxyStatus, value);
-        setAggregate(value);
-      }
-    );
-    sub.setWanted(true);
-    return () => sub.dispose();
-  }, [view]);
 
   useEffect(() => {
     setSort(null);
@@ -1369,7 +1345,7 @@ export function ConnectionsScreen() {
               {privacyMode ? (
                 <div className="card-sub">{t('connections.privacyHidden')}</div>
               ) : hosts.length === 0 ? (
-                <div className="card-sub">{t(aggregate === null ? 'connections.loading' : 'connections.noActive')}</div>
+                <div className="card-sub">{t(aggregateLoaded ? 'connections.noActive' : 'connections.loading')}</div>
               ) : (
                 hosts.map((h) => (
                   <div className="top-bar-row" key={h.name}>

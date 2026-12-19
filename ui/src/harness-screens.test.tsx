@@ -154,7 +154,7 @@ describe('连接页 TOP 首帧沿用同一会话的最后一帧', () => {
     try {
       seed(running(7));
       rememberAggregate(running(7), {
-        total: 3, at: 1, hosts: [{ name: 'ranked.test', count: 3 }], outbounds: [{ name: 'Direct', count: 3 }],
+        mainGeneration: 7, total: 3, at: 1, hosts: [{ name: 'ranked.test', count: 3 }], outbounds: [{ name: 'Direct', count: 3 }],
       } as ConnectionsAggregate);
       const same = render(screenNamed('connections'));
       expect(same).toContain('ranked.test');
@@ -165,9 +165,13 @@ describe('连接页 TOP 首帧沿用同一会话的最后一帧', () => {
       expect(next).not.toContain('ranked.test');
       expect(next).toContain('connections.loading');
       expect(next).not.toContain('connections.noActive');
+
+      seed({ running: false } as ProxyStatus);
+      const stopped = render(screenNamed('connections'));
+      expect(stopped).toContain('connections.noActive');
+      expect(stopped).not.toContain('connections.loading');
     } finally {
       seed(restore.proxyStatus as ProxyStatus, restore.privacyMode);
     }
   });
 });
-

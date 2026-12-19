@@ -293,6 +293,8 @@ export interface ConnectionAggOutbound {
  * 两者都在后端完整活动表上聚合，IPC 载荷只随绘制预算增长，不随连接总数增长；溢出部分并入 TOPOLOGY_OTHERS_KEY。
  */
 export interface ConnectionsAggregate {
+  /** 订阅帧由后端标记来源，首页单次投影和停核空帧没有此字段。 */
+  mainGeneration?: number;
   iosMeasurementEpoch?: string;
   total: number; // 活跃连接总数
   hosts: ConnectionAggHost[];

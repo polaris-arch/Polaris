@@ -78,7 +78,6 @@ import { closeMobileForm, openMobileForm, useMobileFormStore } from '../forms/fo
 import { reserveSheetFocusReturn } from '../sheet-trigger';
 import {
   TOPOLOGY_OTHERS_KEY,
-  type ConnectionsAggregate,
   type ConnectionsClosedUpdate,
   type ConnectionsDetailUpdate,
   type LogLevel,
@@ -87,7 +86,7 @@ import {
 import { cycleSortState, type SortState } from '@/components/screens/connections/sort-cycle';
 import { useConnectionPage } from '@/components/screens/connections/use-connection-page';
 import { connectionRuleSubjects } from '@/components/screens/connections/connection-rule-subjects';
-import { lastAggregate, rememberAggregate } from '@/components/screens/connections/aggregate-cache';
+import { useConnectionAggregate } from '@/components/screens/connections/aggregate-cache';
 import {
   maxLogId, mergeHydration, mergeSearchSnapshot, retainAfterClear, type LogRow, type LogSearchSnapshot,
 } from '@/components/screens/logs/logs-buffer';
@@ -301,7 +300,7 @@ export function MobileConnectionsScreen(): ReactElement {
 
   const activeFeedRef = useRef(createActiveFeed());
   const closedFeedRef = useRef(createClosedFeed());
-  const [aggregate, setAggregate] = useState<ConnectionsAggregate | null>(() => lastAggregate(proxyStatus));
+  const { aggregate, aggregateLoaded } = useConnectionAggregate(segment === 'overview');
   /** 帧回调读取最新的隐私设置，以便在投影时移除来源 IP。 */
   const privacyRef = useRef(privacyMode);
   privacyRef.current = privacyMode;
@@ -379,26 +378,6 @@ export function MobileConnectionsScreen(): ReactElement {
 
   const [topN, setTopN] = useState(10);
 
-  useEffect(() => {
-    if (segment !== 'overview') return;
-    const sub = createTopicSubscription<ConnectionsAggregate>(
-      {
-        onFrame: (cb) => api.stats.onConnectionsAggregate(cb),
-        subscribe: () => api.stats.subscribe('aggregate'),
-        unsubscribe: () => api.stats.unsubscribe('aggregate'),
-      },
-      (value) => {
-        const live = useAppStore.getState().proxyStatus;
-        if (matchesIosMeasurementEpoch(live, value.iosMeasurementEpoch, readEpoch ?? null)) {
-          rememberAggregate(live, value);
-          setAggregate(value);
-        }
-      },
-    );
-    sub.setWanted(true);
-    return () => sub.dispose();
-  }, [segment, readEpoch]);
-
   // Changing the source invalidates retained rows even while the activity list is paused.
   useLayoutEffect(() => {
     resetActiveFeed(activeFeedRef.current);
@@ -408,8 +387,6 @@ export function MobileConnectionsScreen(): ReactElement {
     setClock({ at: 0, sequence: 0 });
     setActiveStatus('loading');
     setClosedLoaded(false);
-    // 挂载时这里取回的就是初值那一帧；换了会话则取不到，回到「加载中」。
-    setAggregate(lastAggregate(useAppStore.getState().proxyStatus));
   }, [readEpoch, readOnly]);
 
   const hosts: BarVM[] = useMemo(
@@ -1603,7 +1580,7 @@ export function MobileConnectionsScreen(): ReactElement {
         setSheet('dock-sort');
       }}
       privacy={privacyMode}
-      aggregateLoaded={aggregate !== null}
+      aggregateLoaded={aggregateLoaded}
       topN={topN}
       onTopN={setTopN}
       hosts={hosts}

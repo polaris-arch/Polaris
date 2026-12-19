@@ -1,29 +1,51 @@
-/**
- * 连接排行的最后一帧，按连接会话留存（桌面连接页 TOP 视图与移动端概览共用）。
- *
- * 排行页每次挂载都重新订阅 aggregate；离开的那一页先退订，后端随即停掉连接流并清空活动表，
- * 新订阅要等新流的首个快照才出帧。挂载时先画同一会话的最后一帧，首帧就不是「加载中」；
- * 新帧到达后原地替换。停核、核重启或 iOS 测量换代都算换了会话，旧排行不跨会话复用。
- */
+/** 桌面 TOP 和移动概览共用最后一帧排行。活动、已结束列表始终用各自的新快照。 */
+import { useEffect, useState } from 'react';
 import type { ConnectionsAggregate, ProxyStatus } from '@/contracts/types';
 import { iosMeasurementSession } from '@/domain/actual-exit';
+import { api } from '@/ipc';
+import { createTopicSubscription } from '@/lib/topic-subscription';
+import { useAppStore } from '@/store/app-store';
 
-let last: { session: string; aggregate: ConnectionsAggregate } | null = null;
+let last: ConnectionsAggregate | null = null;
 
-function sessionOf(status: ProxyStatus | null | undefined): string | null {
-  if (status?.running) return `core:${status.mainGeneration}`;
-  const epoch = iosMeasurementSession(status)?.epoch;
-  return epoch === undefined ? null : `ios:${epoch}`;
+// 普通会话按主核代次，iOS 宿主重附按已确认的测量代次。null 表示已停，undefined 尚未就绪。
+function sessionOf(status: ProxyStatus | null) {
+  if (!status) return undefined;
+  if (status.running) return status.mainGeneration;
+  if (status.iosSystemVpn) return iosMeasurementSession(status)?.epoch;
+  return status.starting ? undefined : null;
 }
 
-/** 当前会话的最后一帧；会话不同或从未收到过帧时为 `null`。 */
-export function lastAggregate(status: ProxyStatus | null | undefined): ConnectionsAggregate | null {
-  const session = sessionOf(status);
-  return session !== null && last?.session === session ? last.aggregate : null;
+function belongsTo(frame: ConnectionsAggregate | null, session: ReturnType<typeof sessionOf>) {
+  return session != null && (frame?.iosMeasurementEpoch ?? frame?.mainGeneration) === session;
 }
 
-/** 记下刚收到并显示的一帧。 */
-export function rememberAggregate(status: ProxyStatus | null | undefined, aggregate: ConnectionsAggregate): void {
-  const session = sessionOf(status);
-  last = session === null ? null : { session, aggregate };
+export function rememberAggregate(status: ProxyStatus | null, frame: ConnectionsAggregate) {
+  if (!belongsTo(frame, sessionOf(status))) return false;
+  last = frame;
+  return true;
+}
+
+export function useConnectionAggregate(visible: boolean) {
+  const session = useAppStore((s) => sessionOf(s.proxyStatus));
+  const [frame, setFrame] = useState(() => belongsTo(last, session) ? last : null);
+  useEffect(() => {
+    if (!visible || session == null) return;
+    const sub = createTopicSubscription<ConnectionsAggregate>(
+      {
+        onFrame: (cb) => api.stats.onConnectionsAggregate(cb),
+        subscribe: () => api.stats.subscribe('aggregate'),
+        unsubscribe: () => api.stats.unsubscribe('aggregate'),
+      },
+      (value) => {
+        if (rememberAggregate(useAppStore.getState().proxyStatus, value)) setFrame(value);
+      },
+    );
+    sub.setWanted(true);
+    return () => sub.dispose();
+  }, [visible, session]);
+
+  const aggregate = belongsTo(frame, session) ? frame : null;
+  // 后订阅者不一定收到已去重的停核空帧。
+  return { aggregate, aggregateLoaded: aggregate !== null || session === null };
 }
