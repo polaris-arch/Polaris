@@ -39,7 +39,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use polaris_config_engine::user_config::CustomAppPreset;
+use polaris_config_engine::builder::Platform;
+use polaris_config_engine::user_config::{
+    app_rules_preset::get_app_preset, rules::retain_supported_process_conditions, CustomAppPreset,
+    Rule,
+};
 
 use polaris_config_engine::user_config::dns_constants::is_sentinel_selection;
 use polaris_config_engine::user_config::mesh_route_state::MeshRoutePolicy;
@@ -1008,27 +1012,121 @@ pub fn parse_backup_content(raw: &str) -> Result<ParsedBackup, &'static str> {
 ///
 /// # Errors
 /// Returns `invalid_format` when neither supported backup shape is present.
-pub fn parse_backup_value(mut parsed: Value) -> Result<ParsedBackup, &'static str> {
-    if truthy(parsed.get("version")) && truthy(parsed.get("config")) {
+pub fn parse_backup_value(parsed: Value) -> Result<ParsedBackup, &'static str> {
+    parse_backup_for_platform(parsed, Platform::current())
+}
+
+fn parse_backup_for_platform(
+    mut parsed: Value,
+    target: Platform,
+) -> Result<ParsedBackup, &'static str> {
+    let (mut config, platform) = if truthy(parsed.get("version")) && truthy(parsed.get("config")) {
         let platform = parsed
             .get("platform")
             .and_then(Value::as_str)
             .map(str::to_owned);
         // Transfer the potentially large tree; do not duplicate it while the input
         // and wrapper are still alive. The truthiness/legacy format rules are unchanged.
-        let mut config = parsed.get_mut("config").expect("checked config").take();
-        discard_backup_empty_ssids(&mut config);
-        return Ok(ParsedBackup { config, platform });
-    }
-    if parsed.get("servers").is_some() {
+        (
+            parsed.get_mut("config").expect("checked config").take(),
+            platform,
+        )
+    } else if parsed.get("servers").is_some() {
         // 旧版直接导出的 UserConfig（TS 判据 `parsed.servers !== undefined`）
-        discard_backup_empty_ssids(&mut parsed);
-        return Ok(ParsedBackup {
-            config: parsed,
-            platform: None,
+        (parsed, None)
+    } else {
+        return Err("invalid_format");
+    };
+    discard_backup_empty_ssids(&mut config);
+    if matches!(target, Platform::Android | Platform::Ios) {
+        project_mobile_backup(&mut config, platform.as_deref(), target);
+    }
+    Ok(ParsedBackup { config, platform })
+}
+
+// Preview and restore parse the same source. Filter the imported copy before counting or
+// merging categories, never the user's live configuration or the original backup.
+fn project_mobile_backup(config: &mut Value, source: Option<&str>, target: Platform) {
+    let Some(root) = config.as_object_mut() else {
+        return;
+    };
+    let android = target == Platform::Android;
+    // Old Android backups could encode an application ID as processPath. An executable
+    // from a desktop backup (e.g. "chrome.exe") is never an Android package alias.
+    let package_alias = android && matches!(source, None | Some("android"));
+    root.remove("bypassProcesses");
+    for key in ["trafficRules", "policyRules", "customRules", "dnsRules"] {
+        let Some(rows) = root.get_mut(key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        rows.retain_mut(|row| {
+            if !rule_has_process_condition(row) {
+                return true;
+            }
+            // A legacy process mirror can outlive a deleted condition. The non-empty
+            // conditions array is authoritative, including for DNS-only rules.
+            if let Some(first) = row["conditions"].as_array().and_then(|items| items.first()) {
+                let (kind, values) = (first["type"].clone(), first["values"].clone());
+                row["type"] = kind;
+                row["values"] = values;
+                if !rule_has_process_condition(row) {
+                    return true;
+                }
+            }
+            // Process predicates are invalid on the DNS plane. Removing just the
+            // predicate must not turn a previously invalid DNS effect into a match.
+            if key == "dnsRules" || !crate::migrate::is_traffic_rule(row) {
+                return false;
+            }
+            let Ok(mut rule) = Rule::deserialize(&*row) else {
+                return false;
+            };
+            if !retain_supported_process_conditions(&mut rule, package_alias) {
+                return false;
+            }
+            *row = serde_json::json!(rule);
+            true
         });
     }
-    Err("invalid_format")
+    crate::migrate::prune_rule_order(root, "routeRuleOrder", "trafficRules");
+    crate::migrate::prune_rule_order(root, "dnsRuleOrder", "dnsRules");
+
+    let Some(presets) = root
+        .get_mut("customAppPresets")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    let mut dropped = BTreeSet::new();
+    presets.retain_mut(|row| {
+        let Some(fields) = row.as_object_mut() else {
+            return true;
+        };
+        fields.remove("processNames");
+        if !android {
+            fields.remove("packageNames");
+        }
+        if ["geositeTags", "geoipTags", "packageNames"]
+            .iter()
+            .any(|key| arr_len(row, key) > 0)
+        {
+            return true;
+        }
+        let Some(id) = row["id"].as_str() else {
+            return true;
+        };
+        if get_app_preset(id, &[]).is_none() {
+            dropped.insert(id.to_owned());
+        }
+        false
+    });
+    if let Some(rules) = root.get_mut("appRules").and_then(Value::as_array_mut) {
+        rules.retain(|rule| {
+            !rule["appId"]
+                .as_str()
+                .is_some_and(|id| dropped.contains(id))
+        });
+    }
 }
 
 fn discard_backup_empty_ssids(config: &mut Value) {

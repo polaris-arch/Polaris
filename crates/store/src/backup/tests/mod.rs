@@ -1113,6 +1113,61 @@ fn parse_new_format_without_platform() {
 // ── 跨平台 sanitize ──
 
 #[test]
+fn mobile_import_projects_before_preview_without_widening_rules() {
+    let proc = json!({"type":"processName","values":["WeChat.exe"]});
+    let mixed = |op: &str| {
+        json!({
+            "id":op,"action":"block","enabled":false,"type":"processName","values":["WeChat.exe"],
+            "combineMode":op,"conditions":[proc, {"type":"domain","values":["example.org"]}]
+        })
+    };
+    let source = json!({"version":"1.2","platform":"win32","config":{
+        "trafficRules":[mixed("and"),mixed("or"),
+            {"id":"path","enabled":true,"action":"direct","type":"processPath","values":["chrome.exe"]}],
+        "routeRuleOrder":["path","or","and"],
+        "dnsRules":[{"id":"web","type":"processName","values":["obsolete"],
+            "conditions":[{"type":"domain","values":["example.org"]}]}],
+        "customAppPresets":[
+            {"id":"pc","name":"PC","emoji":"M","processNames":["WeChat.exe"]},
+            {"id":"pkg","name":"App","emoji":"A","packageNames":["org.example.app"]},
+            {"id":"web","name":"Web","emoji":"W","processNames":["browser"],"geositeTags":["example"]}
+        ],
+        "appRules":[{"appId":"pc"},{"appId":"pkg"},{"appId":"web"}]
+    }});
+    for (platform, expected) in [(Platform::Android, 2), (Platform::Ios, 1)] {
+        let backup = parse_backup_for_platform(source.clone(), platform)
+            .unwrap()
+            .config;
+        assert_eq!(count_category(&backup, C::CustomRules), 1);
+        assert_eq!(count_category(&backup, C::AppRules), expected);
+        assert_eq!(backup["dnsRules"][0]["type"], "domain");
+        assert_eq!(backup["dnsRules"][0]["values"], json!(["example.org"]));
+        let result = merge_categories(&cfg(), &backup, &[C::CustomRules, C::AppRules]).config;
+        assert_eq!(result["routeRuleOrder"], json!(["or"]));
+        let rule = &result["trafficRules"][0];
+        assert_eq!(rule["type"], "domain");
+        assert_eq!(rule["values"], json!(["example.org"]));
+        assert_eq!(rule["enabled"], false);
+        assert_eq!(arr_len(&result, "customAppPresets"), expected);
+        assert!(!result["customAppPresets"]
+            .to_string()
+            .contains("processNames"));
+        assert_eq!(
+            result["appRules"][0]["appId"],
+            if platform == Platform::Android {
+                "pkg"
+            } else {
+                "web"
+            }
+        );
+        assert_eq!(
+            merge_categories(&cfg(), &backup, &[C::CustomRules]).config["appRules"],
+            cfg()["appRules"]
+        );
+    }
+}
+
+#[test]
 fn cross_platform_disables_process_rules() {
     let mut c = json!({ "customRules": [
         { "id": "r1", "type": "processName", "values": ["chrome.exe"] },
