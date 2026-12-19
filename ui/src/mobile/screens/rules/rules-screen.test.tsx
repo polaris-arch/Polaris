@@ -785,7 +785,7 @@ describe('② IA 裁定 #7：不得出现「哪些应用走隧道」的入口，
     expect(textNodesOf(html)).not.toContain('mobileHelp.appRoutingMatch');
     const overview = html.slice(html.indexOf('class="rc-app-overview"'), html.indexOf('class="mr-ap-body'));
     expect(overview.match(/aria-haspopup="dialog"/g)).toHaveLength(1);
-    expect(overview).toContain('aria-label="common.viewDetails"');
+    expect(overview).toContain('aria-label="mobileRules.matchDetailsLabel"');
   });
 
   it('🔴 触发器的可访问名是**控件名**，不是它的某一档（读屏那条腿）', () => {

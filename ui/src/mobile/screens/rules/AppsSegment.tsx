@@ -283,7 +283,7 @@ export function AppsSegment({
               data-zero={count === 0 ? '' : undefined}>{t(key)}<b>{count}</b></span>
           ))}
         </div>
-        <MobileInfo title={matchingLabel} details={platformNote} />
+        <MobileInfo title={matchingLabel} triggerLabel={matchingLabel} details={platformNote} />
       </div>
       <InlineError text={masterError} />
 
@@ -394,7 +394,14 @@ export function AppsSegment({
       <SelectSheetPanel
         appPolicyRow
         label={policyRow?.name ?? t('appPolicy.policy')}
-        note={<MobileInfo title={t(isIOS ? 'mobileRules.matchDetailsLabel' : 'mobileRules.matchSummary')} summary={t(isIOS ? 'mobileRules.matchTrafficOnlyShort' : 'mobileHelp.appRoutingMatch')} details={platformNote} />}
+        note={
+          <MobileInfo
+            title={isIOS ? matchingLabel : t('mobileRules.matchSummary')}
+            triggerLabel={matchingLabel}
+            summary={t(isIOS ? 'mobileRules.matchTrafficOnlyShort' : 'mobileHelp.appRoutingMatch')}
+            details={platformNote}
+          />
+        }
         groups={policyGroups}
         value={policyRow?.policyValue ?? 'follow'}
         open={policyRow != null}

@@ -2018,7 +2018,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await page.evaluate(() => (window as any).__platformSettings.installedReads)).toBe(0);
       expect(await page.getByRole('listbox', { name: 'Match by App', exact: true }).count()).toBe(0);
       await form.getByText('Domain / IP only · resource required', { exact: true }).waitFor();
-      await form.getByRole('button', { name: 'View Details About Matching Details' }).click();
+      await form.getByRole('button', { name: 'Matching Details', exact: true }).click();
       const details = page.getByRole('dialog', { name: 'Matching Details', exact: true });
       const guidance = await details.textContent();
       expect(guidance).toContain('domain or IP address');
@@ -2208,7 +2208,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await card.count()).toBe(1);
       at('read the YouTube card and the single overview help');
       expect(await card.locator('.mr-row-title').textContent()).toBe('YouTube');
-      const overviewHelp = page.locator('.rc-app-overview').getByRole('button', { name: 'View Details About Matching Details', exact: true });
+      const overviewHelp = page.locator('.rc-app-overview').getByRole('button', { name: 'Matching Details', exact: true });
       expect(await overviewHelp.count()).toBe(1);
       const matching = 'Domain / IP only · resource required';
       expect(await card.locator('.rc-app-match').count()).toBe(0);
@@ -2233,7 +2233,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       expect(await policies.getByRole('option', { name: 'Direct', exact: true }).getAttribute('aria-selected')).toBe('true');
       at('open matching help from inside the policy dialog');
       expect(await policies.getByText(matching, { exact: true }).count()).toBe(1);
-      await policies.locator('.m-info-trigger').click();
+      await policies.getByRole('button', { name: 'Matching Details', exact: true }).click();
       await help.waitFor();
       expect(await help.textContent()).toContain('iOS');
       await page.keyboard.press('Escape');

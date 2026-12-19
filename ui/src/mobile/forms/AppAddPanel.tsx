@@ -309,7 +309,14 @@ export function AppAddPanel({ instanceId }: { instanceId: string }): ReactElemen
       onSubmit={submit}
       notice={notice}
     >
-      <div className="m-form-hint"><MobileInfo title={tr(isIOS ? 'mobileRules.matchDetailsLabel' : 'mobileRules.matchSummary')} summary={tr(isIOS ? 'mobileRules.matchTrafficOnlyShort' : 'mobileHelp.customAppMatch')} details={tr(isIOS ? 'mobileRules.customAppMatchIos' : 'mobileRules.customAppMatch')} /></div>
+      <div className="m-form-hint">
+        <MobileInfo
+          title={tr(isIOS ? 'mobileRules.matchDetailsLabel' : 'mobileRules.matchSummary')}
+          triggerLabel={tr('mobileRules.matchDetailsLabel')}
+          summary={tr(isIOS ? 'mobileRules.matchTrafficOnlyShort' : 'mobileHelp.customAppMatch')}
+          details={tr(isIOS ? 'mobileRules.customAppMatchIos' : 'mobileRules.customAppMatch')}
+        />
+      </div>
 
       <div className="m-form-row">
         <label className="m-form-label" htmlFor="maa-name">
