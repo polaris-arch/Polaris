@@ -96,14 +96,14 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
   const normalizedSearch = search.trim().toLowerCase();
   const searching = normalizedSearch !== '';
   const projectionSlots = topologySlotCapacity(size.h);
-  const currentProjection = projection?.generation === generation && projection.query === normalizedSearch
+  // Retain the last graph while a new search is pending, but only the current query can act on it.
+  const displayedProjection = projection?.generation === generation
     ? projection
-    : !searching && lastDefaultProjection?.generation === generation
-      ? lastDefaultProjection
-      : null;
-  const displayAggregate = currentProjection?.aggregate ?? null;
-  const projectionResolved = currentProjection?.slots === projectionSlots;
-  const confirmedEmpty = projectionResolved && displayAggregate?.total === 0;
+    : lastDefaultProjection?.generation === generation ? lastDefaultProjection : null;
+  const displayAggregate = displayedProjection?.aggregate ?? null;
+  const projectionMatchesQuery = displayedProjection?.query === normalizedSearch;
+  const confirmedEmpty = projectionMatchesQuery && displayedProjection?.slots === projectionSlots
+    && displayAggregate?.total === 0;
 
   /* 常态与检索共用完整表投影：先等变更监听真登记，再发首个查询；之后每个 250ms 合并信号重查。
      画布高度跨过槽位边界也会重跑本 effect。请求世代守卫保证旧尺寸/旧搜索的慢回包不能覆盖新真值。 */
@@ -398,13 +398,13 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
               className={cn('link', isHl(l.id) && 'hl')}
               fill={`url(#${ribbonId}-${l.source === 'source' ? 'incoming' : 'outgoing'})`}
               d={l.path}
-              onMouseEnter={() => setHovered({ kind: 'link', id: l.id })}
-              onMouseMove={(e) =>
+              onMouseEnter={projectionMatchesQuery ? () => setHovered({ kind: 'link', id: l.id }) : undefined}
+              onMouseMove={projectionMatchesQuery ? (e) =>
                 setTip({
                   text: `${nodeName(nodes, l.source)} → ${nodeName(nodes, l.target)} · ${l.value}`,
                   clientX: e.clientX,
                   clientY: e.clientY,
-                })
+                }) : undefined
               }
               onMouseLeave={() => {
                 setHovered(null);
@@ -417,20 +417,20 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
             const hb = hitBox(n);
             // ruleable = 可作「加规则」目标（host 且非「其它」聚合、名字像域名/IP）。
             // 「其它」sentinel 与回落成路由规则名的 host 只保留 hover 高亮，不开右键菜单——为它们加 domainSuffix 规则会写垃圾。
-            const ruleable = isRuleableHost(n);
+            const ruleable = projectionMatchesQuery && isRuleableHost(n);
             const labelLeft = n.type !== 'outbound';
             return (
               <g
                 key={n.id}
                 className={cn('node', ruleable && 'dnode', n.recent && 'recent', isHl(n.id) && 'hl')}
                 transform={`translate(${n.x}, ${n.y})`}
-                onMouseEnter={() => setHovered({ kind: 'node', id: n.id })}
-                onMouseMove={(e) =>
+                onMouseEnter={projectionMatchesQuery ? () => setHovered({ kind: 'node', id: n.id }) : undefined}
+                onMouseMove={projectionMatchesQuery ? (e) =>
                   setTip({
                     text: `${n.name} · ${n.value}${n.recent ? ` · ${t('home.recentTarget')}` : ''}`,
                     clientX: e.clientX,
                     clientY: e.clientY,
-                  })
+                  }) : undefined
                 }
                 onMouseLeave={() => {
                   setHovered(null);
@@ -487,7 +487,7 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
         )}
 
         {/* tooltip：JS 定位 + clamp/翻转（原型 .sk-tip 的 transform 无边界感知，issue303 题2② 实证会溢出卡片） */}
-        {displayAggregate && tip && (
+        {projectionMatchesQuery && tip && (
           <div ref={tipRef} className="sk-tip show" style={tipPos ?? { left: 0, top: 0, opacity: 0 }}>
             {tip.text}
           </div>
@@ -523,7 +523,7 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
         )}
 
         {/* 右键菜单：原型 .ctx-menu/.ctx-i（:1294-1300）+ showCtx 的容器内 clamp（:3770-3771） */}
-        {displayAggregate && menu && menuSubject && (
+        {projectionMatchesQuery && menu && menuSubject && (
           <div ref={menuRef} className="ctx-menu" style={menuPos ?? { left: 0, top: 0, opacity: 0 }}>
             {/* 「加入已有规则…」+「加入自定义规则」两项与连接页共用同一个组件（含排序判据与写入腿）。 */}
             <RuleSubjectMenuItems subject={menuSubject} onDone={() => {

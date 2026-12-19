@@ -578,11 +578,19 @@ test('home topology waits for a complete snapshot and keeps the same session gra
   await expect.poll(readCount).toBeGreaterThan(readsBeforeReturn);
   await expect(empty).toHaveCount(0);
 
-  await card.getByRole('textbox').fill('matcher-does-not-exist');
-  await expect(firstLink).toHaveCount(0);
+  const search = card.getByRole('textbox');
+  const firstTarget = card.locator('.sankey .node').filter({ hasText: 'target-01.example' });
+  await search.fill('target-01.example');
+  await expect(card.locator('.sankey .link.hl')).toHaveCount(2);
+  await expect(firstTarget).not.toHaveAttribute('role', 'button');
+  await firstTarget.dispatchEvent('click');
+  await expect(card.locator('.ctx-menu')).toHaveCount(0);
+  await search.fill('matcher-does-not-exist');
+  await expect(firstLink).toBeVisible();
   await expect(noMatch).toHaveCount(0);
   await page.evaluate(() => window.__uiLayoutHarness.topology('populated'));
   await expect(noMatch).toBeVisible();
+  await expect(firstLink).toHaveCount(0);
   await card.getByRole('textbox').clear();
   await expect(firstLink).toBeVisible();
 
