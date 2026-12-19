@@ -97,9 +97,9 @@ function ConnectionTopologyView({ disconnected }: ConnectionTopologyProps) {
   const searching = normalizedSearch !== '';
   const projectionSlots = topologySlotCapacity(size.h);
   // Retain the last graph while a new search is pending, but only the current query can act on it.
-  const displayedProjection = projection?.generation === generation
-    ? projection
-    : lastDefaultProjection?.generation === generation ? lastDefaultProjection : null;
+  const current = projection?.generation === generation ? projection : null;
+  const defaultGraph = lastDefaultProjection?.generation === generation ? lastDefaultProjection : null;
+  const displayedProjection = !searching && current?.query !== '' ? defaultGraph ?? current : current ?? defaultGraph;
   const displayAggregate = displayedProjection?.aggregate ?? null;
   const projectionMatchesQuery = displayedProjection?.query === normalizedSearch;
   const confirmedEmpty = projectionMatchesQuery && displayedProjection?.slots === projectionSlots

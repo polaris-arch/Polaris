@@ -591,6 +591,7 @@ test('home topology waits for a complete snapshot and keeps the same session gra
   await page.evaluate(() => window.__uiLayoutHarness.topology('populated'));
   await expect(noMatch).toBeVisible();
   await expect(firstLink).toHaveCount(0);
+  await page.evaluate(() => window.__uiLayoutHarness.topology('pending'));
   await card.getByRole('textbox').clear();
   await expect(firstLink).toBeVisible();
 
