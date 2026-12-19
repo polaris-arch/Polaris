@@ -425,7 +425,6 @@ fn create_main_window(
     // 的 doc 示例即此模式），零字段重复、行为与 conf 直建逐字节相同。保留建窗模式（而非 conf create:true）是为
     // **B6 窗口铬**：mac `hiddenInset`+vibrancy / Windows Mica 需要 per-platform 的 `transparent`（builder-only、
     // 运行期不可改），单条 conf window 声明表达不了。
-    #[allow(unused_mut)]
     let mut window_config = app
         .config()
         .app
@@ -456,7 +455,13 @@ fn create_main_window(
     // per-platform 窗口铬（B6）：先 from_config 复用 conf 声明，再按平台覆盖 transparent，最后 build，再挂特效。
     //   · mac/win：开 transparent（配合前端 `.win` 圆角 + 半透底，让圆角内容成为可见轮廓）。
     //   · Linux：**恒不开** transparent、**不调用任何特效**——transparent:false 是白屏逃生门路径，绝不翻转。
-    #[allow(unused_mut)]
+    let native_theme = tray::native_theme_override(tray::ui_theme(app).as_deref());
+    // iOS 建主窗前没有可查询的窗口。跟随系统时让 Wry 用与启动页一致的
+    // systemBackground，首个文档由 prefers-color-scheme 选色。
+    let ios_system_theme = cfg!(target_os = "ios") && native_theme.is_none();
+    if ios_system_theme {
+        window_config.background_color = None;
+    }
     let mut builder = WebviewWindowBuilder::from_config(app, &window_config)?;
     // Pass the startup outcome only. The previous profile stays on disk until preview.
     #[cfg(desktop)]
@@ -481,21 +486,7 @@ fn create_main_window(
         builder = builder.initialization_script(script);
     }
 
-    // ── B：主题接线（此前后端零读 `uiTheme`，三处原生面全硬编码深色）──
-    //
-    // ① **首帧预解析脚本**：`initialization_script` 先于页面任何脚本执行、且不受页面 CSP `script-src 'self'`
-    //    限制（与 `tray::window::TRAY_BLUR_DISMISS_JS` / `update_popup` 的 init_script 同款手法）。它把 `data-theme`
-    //    在第一帧之前就播种到 `<html>` 上 —— 而**能同步读到 `uiTheme` 真值的只有主进程**（它在 config.json
-    //    里，前端拿到它已经是 IPC 之后）。只播种不接管，运行期真值仍归 `AppShell.tsx` 那个 effect。
-    // ② **窗口原生底色**：`from_config` 用的是 conf 里写死的 `#0B0F14`。显式选浅色的用户，窗口原生底
-    //    （webview 出图之前就在屏上的那一层）会先闪一格深色。按 `uiTheme` 覆写掉。
-    //
-    let native_theme = {
-        let ui_theme = tray::ui_theme(app);
-        tray::native_theme_override(ui_theme.as_deref())
-    };
-    // 首建主窗时可能还没有可询问的窗口。桌面「跟随系统」交给页面的
-    // prefers-color-scheme，不能把原生底色的兜底值当作用户指定的主题。
+    // 窗口底色在 macOS、Windows 接入透明窗口特效之前设置。
     let dark = if let Some(theme) = native_theme {
         theme == tauri::Theme::Dark
     } else {
@@ -514,12 +505,12 @@ fn create_main_window(
             tray::native_dark(app)
         }
     };
-    if native_theme.is_some() || cfg!(mobile) {
-        builder = builder.initialization_script(tray::theme_boot_script(dark));
+    if !ios_system_theme {
+        if native_theme.is_some() || cfg!(mobile) {
+            builder = builder.initialization_script(tray::theme_boot_script(dark));
+        }
+        builder = builder.background_color(tray::window_bg_color(dark));
     }
-
-    // Apply the backdrop before the macOS/Windows effects branch can make it transparent.
-    builder = builder.background_color(tray::window_bg_color(dark));
     // A1 首帧种子腿：轻量模式销毁主窗后经托盘「打开设置」重建时，事件腿必丢（订阅还没挂上）→
     // 目标屏随文档注入。take 语义 ⇒ 消费一次即清，不会在后续重建里反复跳屏。
     if let Some(screen) = tray::take_pending_screen(app) {
