@@ -958,6 +958,12 @@ pub fn spawn_detached_script(dir: &Path, spec: &ScriptSpec) -> Result<PathBuf, S
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
     }
     let mut cmd = std::process::Command::new(&spec.program);
+    // AppImage injects its bundled libraries into the process. The install script
+    // runs system tools (including dd before the mount goes away).
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() {
+        cmd.env_remove("LD_LIBRARY_PATH");
+    }
     cmd.args(&spec.leading_args).arg(&path);
     #[cfg(unix)]
     let mut frozen_helper = if std::str::from_utf8(&spec.bytes)
