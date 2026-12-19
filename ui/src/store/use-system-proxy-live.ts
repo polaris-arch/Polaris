@@ -36,7 +36,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api } from '@/ipc';
-import { useAppStore, useEffectiveConfig } from '@/store/app-store';
+import { useAppStore } from '@/store/app-store';
 import type { SystemProxyLive } from '@/components/screens/home/connection-state';
 
 /**
@@ -67,20 +67,13 @@ export function useSystemProxyLive(): SystemProxyLive {
   return useStore((s) => s.live);
 }
 
-/**
- * 本活态是否「适用」——**只有「核稳定运行、没有起核腿在飞，且接管方式是 systemProxy」时才有意义**：
- * TUN / manual 分支根本不消费这个信号（见 `deriveTakeoverConnState`），断开态更没有 mixed 口可比对。
- *
- * 兜底口径（config 未水合 → 按 `systemProxy`）**必须与 `deriveTakeoverConnState` 内那条一致**：
- * 两处若分叉，会出现「判定走了 systemProxy 分支、却因为这里判成非 systemProxy 而根本没去取活态」
- * 的常态未知。收在本函数里是为了让这条口径只有一份。
- */
+/** 只核对已经生效的系统代理。尚待确认的接管方式不能改变当前会话的读回。 */
 export function isSystemProxyLiveApplicable(
   running: boolean,
   proxyModeType: string | undefined,
   starting = false
 ): boolean {
-  return running && !starting && (proxyModeType ?? 'systemProxy') === 'systemProxy';
+  return running && !starting && proxyModeType === 'systemProxy';
 }
 
 /**
@@ -118,15 +111,14 @@ export async function fetchSystemProxyLive(): Promise<SystemProxyLive> {
 export function useSystemProxyLivePolling(): void {
   const running = useAppStore((s) => s.proxyStatus?.running ?? false);
   const starting = useAppStore((s) => s.proxyStatus?.starting ?? false);
-  const proxyModeType = useEffectiveConfig((c) => c?.proxyModeType);
+  const proxyModeType = useAppStore((s) => s.proxyStatus?.appliedProxyModeType);
+  const generation = useAppStore((s) => s.proxyStatus?.mainGeneration);
   const active = isSystemProxyLiveApplicable(running, proxyModeType, starting);
 
   useEffect(() => {
     const setLive = useStore.getState().setLive;
-    if (!active) {
-      setLive('unknown');
-      return;
-    }
+    setLive('unknown');
+    if (!active) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
@@ -137,10 +129,8 @@ export function useSystemProxyLivePolling(): void {
       if (document.visibilityState !== 'visible') return;
       inFlight = true;
       try {
-        const s = await api.proxy.getSystemProxyStatus();
-        if (!cancelled) setLive(s.pointsToUs ? 'effective' : 'not-effective');
-      } catch {
-        if (!cancelled) setLive('unknown');
+        const live = await fetchSystemProxyLive();
+        if (!cancelled) setLive(live);
       } finally {
         inFlight = false;
         // 排下一拍前**再判一次可见性**：窗口可能在 await 期间被收进托盘，那时排出去的 timer
@@ -163,5 +153,5 @@ export function useSystemProxyLivePolling(): void {
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [active]);
+  }, [active, generation]);
 }

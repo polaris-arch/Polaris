@@ -305,14 +305,13 @@ export default function TrayMenu() {
         api.proxy.getStatus(),
       ]);
       if (!current()) return;
-      const cfg = useAppStore.getState().config;
-      if (!cfg) return;
+      if (!useAppStore.getState().config) return;
       connected = status.running;
       setRunning(status.running);
       useAppStore.setState({ proxyStatus: status });
       setStarting(status.starting ?? false);
       setErrorCode(status.errorCode);
-      if (isSystemProxyLiveApplicable(status.running, cfg.proxyModeType, status.starting)) {
+      if (isSystemProxyLiveApplicable(status.running, status.appliedProxyModeType, status.starting)) {
         const live = await fetchSystemProxyLive();
         if (!current()) return;
         setSystemProxyLive(live);
@@ -797,7 +796,7 @@ export default function TrayMenu() {
     degraded:
       deriveTakeoverConnState({
         running,
-        proxyModeType: config?.proxyModeType,
+        proxyModeType: proxyStatus?.appliedProxyModeType,
         errorCode,
         systemProxyLive,
       }) === 'proxy-degraded',

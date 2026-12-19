@@ -8,8 +8,8 @@ describe('isSystemProxyLiveApplicable', () => {
     { running: true, starting: false, mode: 'tun', expected: false },
     { running: true, starting: false, mode: 'manual', expected: false },
     { running: true, starting: false, mode: 'systemProxy', expected: true },
-    // 配置尚未水合时沿用既有 systemProxy 兜底，但仍必须是稳定运行态。
-    { running: true, starting: false, mode: undefined, expected: true },
+    // 接管方式尚未确认时不发起系统查询。
+    { running: true, starting: false, mode: undefined, expected: false },
   ])('$running/$starting/$mode -> $expected', ({ running, starting, mode, expected }) => {
     expect(isSystemProxyLiveApplicable(running, mode, starting)).toBe(expected);
   });

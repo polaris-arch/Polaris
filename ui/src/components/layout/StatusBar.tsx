@@ -67,7 +67,6 @@ export default function StatusBar() {
   const proxyStarting = useAppStore((s) => s.proxyStarting);
   const proxyStopping = useAppStore((s) => s.proxyStopping);
   const servers = useAppStore((s) => s.servers);
-  const proxyModeType = useEffectiveConfig((c) => c?.proxyModeType);
   const displayServerId = useEffectiveConfig((c) => configuredExitId(proxyStatus, c));
   const hasSelectionIntent = useEffectiveConfig((c) => c?.selectionIntent != null);
 
@@ -82,7 +81,7 @@ export default function StatusBar() {
   const systemProxyLive = useSystemProxyLive();
   const connState = deriveTakeoverConnState({
     running,
-    proxyModeType,
+    proxyModeType: proxyStatus?.appliedProxyModeType,
     errorCode: proxyStatus?.errorCode,
     systemProxyLive,
   });

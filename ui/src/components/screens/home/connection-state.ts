@@ -76,7 +76,7 @@ export type SystemProxyLive = 'effective' | 'not-effective' | 'unknown';
 export interface TakeoverConnInput {
   /** `proxyStatus.running`。 */
   running: boolean;
-  /** `config.proxyModeType`；config 未水合时 undefined。 */
+  /** `proxyStatus.appliedProxyModeType`，未确认时为 undefined。 */
   proxyModeType: ProxyModeType | undefined;
   /** `proxyStatus.errorCode`（本轮起核的结构化码，成功起核已清空）。**仅作活态未知时的回落。** */
   errorCode: ProxyErrorCode | undefined;
@@ -91,17 +91,13 @@ export function deriveTakeoverConnState({
   systemProxyLive = 'unknown',
 }: TakeoverConnInput): TakeoverConnState {
   if (!running) return 'disconnected';
-  // config 未水合 → 按 systemProxy 兜底（对齐 上游 `deriveConnectionStatus` 的
-  // `configProxyModeType || ... || 'systemProxy'`）。只影响降级分支的**开启与否**：
-  // 两个信号都干净时两条分支同样返 connected，故兜底不会凭空造出降级态。
-  const mode = proxyModeType ?? 'systemProxy';
-  if (mode !== 'systemProxy') return 'connected';
+  if (proxyModeType && proxyModeType !== 'systemProxy') return 'connected';
   // 活态已知 ⇒ 它是权威，`errorCode` 不再参与：
   //  - `not-effective` 直接判降级 —— 这条覆盖了 errorCode 测不出的两种形态（运行期手改 OS 设置、
   //    SYSTEM_PROXY_FAILED 被后来的非终态错误覆盖掉）；
   //  - `effective` 直接判已连接 —— 起核期的 SYSTEM_PROXY_FAILED 是「那一刻」的记录，而此刻
   //    OS 代理确实指向我们（用户手动补设 / 我们重试成功），继续挂降级就是拿陈旧记录压地面真相。
-  if (systemProxyLive !== 'unknown') {
+  if (proxyModeType === 'systemProxy' && systemProxyLive !== 'unknown') {
     return systemProxyLive === 'effective' ? 'connected' : 'proxy-degraded';
   }
   return errorCode === ProxyErrorCode.SYSTEM_PROXY_FAILED ? 'proxy-degraded' : 'connected';

@@ -64,9 +64,9 @@ describe('deriveTakeoverConnState', () => {
     }
   });
 
-  it('config 未水合（proxyModeType undefined）→ 按 systemProxy 兜底，但不凭空造降级态', () => {
+  it('接管方式尚未确认时忽略旧查询，但保留本轮明确的系统代理错误', () => {
     expect(
-      deriveTakeoverConnState({ running: true, proxyModeType: undefined, errorCode: undefined })
+      deriveTakeoverConnState({ running: true, proxyModeType: undefined, errorCode: undefined, systemProxyLive: 'not-effective' })
     ).toBe('connected');
     expect(
       deriveTakeoverConnState({

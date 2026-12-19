@@ -295,7 +295,7 @@ export function HomeScreen() {
    *  一个布尔量表达不了这两件事，合并回一个只会二选一地错。边界见 connection-state.ts。 */
   const connState = deriveTakeoverConnState({
     running: connected,
-    proxyModeType: config?.proxyModeType,
+    proxyModeType: proxyStatus?.appliedProxyModeType,
     errorCode: proxyStatus?.errorCode,
     systemProxyLive,
   });
