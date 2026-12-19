@@ -163,7 +163,6 @@ const READ_CALLS: readonly string[] = [
   'api.stats.onStatsUpdated',
   'api.stats.onConnectionsDetail',
   'api.stats.onConnectionsClosed',
-  'api.stats.onConnectionsAggregate',
   'api.logs.get',
   'api.logs.search',
   'api.logs.unsubscribe',

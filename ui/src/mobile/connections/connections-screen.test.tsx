@@ -1133,7 +1133,6 @@ describe('⑧ 写操作失败必有可见回显（IA 裁定 #14）', () => {
   const READ_CALLS = new Set([
     'api.stats.onConnectionsDetail',
     'api.stats.onConnectionsClosed',
-    'api.stats.onConnectionsAggregate',
     'api.stats.subscribe',
     'api.stats.unsubscribe',
     'api.logs.onReceivedBatchReady',

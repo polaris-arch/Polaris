@@ -166,6 +166,9 @@ describe('连接页 TOP 首帧沿用同一会话的最后一帧', () => {
       expect(next).toContain('connections.loading');
       expect(next).not.toContain('connections.noActive');
 
+      seed({ running: false, androidSystemVpn: 'starting' } as ProxyStatus);
+      expect(render(screenNamed('connections'))).toContain('connections.loading');
+
       seed({ running: false } as ProxyStatus);
       const stopped = render(screenNamed('connections'));
       expect(stopped).toContain('connections.noActive');

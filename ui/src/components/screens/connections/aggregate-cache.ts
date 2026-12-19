@@ -13,7 +13,7 @@ function sessionOf(status: ProxyStatus | null) {
   if (!status) return undefined;
   if (status.running) return status.mainGeneration;
   if (status.iosSystemVpn) return iosMeasurementSession(status)?.epoch;
-  return status.starting ? undefined : null;
+  return status.starting || status.androidSystemVpn ? undefined : null;
 }
 
 function belongsTo(frame: ConnectionsAggregate | null, session: ReturnType<typeof sessionOf>) {

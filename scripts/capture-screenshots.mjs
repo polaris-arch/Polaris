@@ -177,7 +177,9 @@ const initScript = (stub, mobile) => `
           if (args.topic === 'detail') emit('event:connectionsDetail', ${JSON.stringify({
             generation: 1, sequence: 1, reset: true, connections: DEMO_CONNECTIONS, at: CAPTURE_TIME,
           })});
-          if (args.topic === 'aggregate') emit('event:connectionsAggregate', demo.stats_project_topology);
+          if (args.topic === 'aggregate') emit('event:connectionsAggregate', {
+            ...demo.stats_project_topology, mainGeneration: demo.proxy_get_status.mainGeneration,
+          });
           if (args.topic === 'stats') {
             const rates = [118000, 408000, 332000, 960000, 624000, 328000, 542000, 980000, 545000, 428000, 189000, 311000];
             let totalUpload = 7810000, totalDownload = 68012000;
