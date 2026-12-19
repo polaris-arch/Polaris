@@ -620,7 +620,7 @@ class MainActivity : TauriActivity() {
     brand.setBackgroundColor(if (dark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
     decor.addView(brand)
 
-    val script = WebViewCompat.addDocumentStartJavaScript(webView, """
+    WebViewCompat.addDocumentStartJavaScript(webView, """
       if (window === top) document.addEventListener('DOMContentLoaded', () => {
         const observer = new MutationObserver(check);
         function check() {
@@ -634,14 +634,12 @@ class MainActivity : TauriActivity() {
       }, {once: true});
     """, setOf("*"))
     WebViewCompat.addWebMessageListener(webView, "polarisFirstFrame", setOf("*")) { view, _, _, mainFrame, _ ->
-      if (!mainFrame) return@addWebMessageListener
+      if (!mainFrame || view !== webViewTarget) return@addWebMessageListener
+      val cover = decor.findViewById<View>(R.id.launch_brand) ?: return@addWebMessageListener
       view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
         override fun onComplete(requestId: Long) {
-          // A renderer reload may replace the document before the first draw.
-          if (brand.parent == null) return
-          script.remove()
-          WebViewCompat.removeWebMessageListener(view, "polarisFirstFrame")
-          decor.removeView(brand)
+          // Like the other bridges, keep the listener with its WebView. Only retire the cover.
+          if (view === webViewTarget) decor.removeView(cover)
         }
       })
     }
