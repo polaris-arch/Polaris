@@ -336,8 +336,9 @@ fn hijack_dns_rule_present() {
 }
 
 #[test]
-fn core_process_direct_rule_present() {
-    let config = UserConfig::default();
+fn core_process_direct_rule_is_tun_only() {
+    let mut config = UserConfig::default();
+    config.proxy_mode_type = ProxyModeType::Tun;
     let deps = deps_default(&[]);
     let rc = build_route_config(&config, &empty_id_map(), &deps);
     let core = rc.rules.iter().find(|r| match r.process_name.as_ref() {
@@ -346,6 +347,12 @@ fn core_process_direct_rule_present() {
     });
     assert!(core.is_some());
     assert_eq!(core.unwrap().outbound.as_deref(), Some("direct"));
+
+    for mode in [ProxyModeType::SystemProxy, ProxyModeType::Manual] {
+        config.proxy_mode_type = mode;
+        let rc = build_route_config(&config, &empty_id_map(), &deps);
+        assert!(rc.rules.iter().all(|rule| rule.process_name.is_none()));
+    }
 }
 
 #[test]
@@ -1470,6 +1477,7 @@ fn inactive_region_geo_excluded() {
 fn app_rule_process_name_route() {
     let mut config = UserConfig::default();
     config.proxy_mode = ProxyMode::Smart;
+    config.proxy_mode_type = ProxyModeType::Tun;
     config.app_routing_enabled = Some(true);
     config.app_rules.push(AppRule {
         app_id: "custom-app".into(),
@@ -1515,6 +1523,7 @@ fn app_rule_process_name_route() {
 fn app_rule_block_emits_rule_level_reject_and_no_udp443_pair() {
     let mut config = UserConfig::default();
     config.proxy_mode = ProxyMode::Smart;
+    config.proxy_mode_type = ProxyModeType::Tun;
     config.app_routing_enabled = Some(true);
     config.block_quic = Some(true); // 打开 udp443 配对，否则第 3 条断言恒绿
     config.app_rules.push(AppRule {

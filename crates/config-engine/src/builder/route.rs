@@ -31,7 +31,7 @@ use crate::builder::helpers::{
 use crate::builder::subscription_guard::subscription_update_route_rules;
 use crate::singbox::{OneOrMany, RouteConfig, RouteRule, RuleSet};
 use crate::user_config::app_config::UserConfig;
-use crate::user_config::app_rules_preset::get_app_preset;
+use crate::user_config::app_rules_preset::{app_owner_leg, get_app_preset, AppOwnerLeg};
 use crate::user_config::builtin_geo_rulesets::{
     builtin_geo_rulesets, find_builtin, PRIVATE_DOMAIN_DIRECT_TAG,
 };
@@ -252,7 +252,9 @@ pub fn build_route_config_with_report(
     id_to_tag_map: &BTreeMap<String, String>,
     deps: &RouteConfigDeps<'_>,
 ) -> RouteConfigOutcome {
-    let owner_leg = app_owner_leg(Platform::parse(&deps.platform));
+    let platform = Platform::parse(&deps.platform);
+    let tun = config.proxy_mode_type.effective_on(platform).is_tun();
+    let owner_leg = app_owner_leg(platform, config.proxy_mode_type);
     let mut rules: Vec<RouteRule> = Vec::new();
     let proxy_mode = proxy_mode_str(config);
     let ordered_route_rules: Vec<_> = config
@@ -551,11 +553,7 @@ pub fn build_route_config_with_report(
         //   校验放行 Android：`constant/os.go:23` 的 `IsLinux` 把 `goos.IsAndroid` 也算在内。）
         // 也就是说：只补 tun 入站、不补这一条，得到的是「流量进得去、一个字节也出不来」的隧道 ——
         // 比今天「没有入站」更难查，因为它看起来更像在工作。
-        auto_detect_interface: config
-            .proxy_mode_type
-            .effective_on(Platform::parse(&deps.platform))
-            .is_tun()
-            .then_some(true),
+        auto_detect_interface: tun.then_some(true),
         final_outbound: Some(final_outbound),
     };
 
@@ -798,15 +796,17 @@ pub fn build_route_config_with_report(
         }
 
         // 排除进程：兼容旧配置的兜底（新数据已由 ConfigManager 迁移为 customRules 的 processName+direct 规则）。
-        if let Some(bypass_processes) = config.bypass_processes.as_deref() {
-            if !bypass_processes.is_empty() {
-                rules.push(RouteRule {
-                    process_name: Some(OneOrMany::Many(bypass_processes.to_vec())),
-                    action: Some("route".to_string()),
-                    outbound: Some("direct".to_string()),
-                    ..empty_matcher()
-                });
-            }
+        if let Some(bypass_processes) = config
+            .bypass_processes
+            .as_deref()
+            .filter(|processes| owner_leg == AppOwnerLeg::ProcessName && !processes.is_empty())
+        {
+            rules.push(RouteRule {
+                process_name: Some(OneOrMany::Many(bypass_processes.to_vec())),
+                action: Some("route".to_string()),
+                outbound: Some("direct".to_string()),
+                ..empty_matcher()
+            });
         }
 
         // 应用分流规则（真·应用分流：桌面按进程名，Android 按包名）。
@@ -1733,40 +1733,6 @@ fn uses_dns_connection_resolution(config: &UserConfig) -> bool {
 // ===== 辅助函数 =====
 
 /// 全默认（None）的 RouteRule matcher 骨架，便于 push 时用 `..empty_matcher()`。
-/// 应用规则「按应用身份」那条腿用哪一个 sing-box 匹配键。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AppOwnerLeg {
-    /// 普通 iOS PacketTunnel 无法读取源应用身份。
-    Unavailable,
-    /// `process_name`：桌面三端由核自己的进程查询（或平台 finder）回填进程路径。
-    ProcessName,
-    /// `package_name`：Android 由 `findConnectionOwner` 回填 applicationId。
-    PackageName,
-}
-
-/// 平台 → 应用身份匹配键。穷举 `match`，新增平台变体编译不过，逼着答题。
-///
-/// # Android 为什么是 `package_name`（上游 v1.15.0-alpha.8 取证）
-///
-/// - 字段：`option/rule.go:165` `PackageName … json:"package_name"`；构造 `route/rule/rule_default.go:203-207`。
-/// - 命中：`route/rule/rule_item_package_name.go:27-37` 只读 `metadata.ProcessInfo.PackageNames`。
-/// - 回填：`route/router.go:171-173` 在 Android + platformInterface 下**无条件**置 `needFindProcess`
-///   （不需要 `route.find_process`），`:176` 走 `newPlatformSearcher` ⇒ libbox
-///   `experimental/libbox/service.go:195-236`：`useProcFS()` 为假时调 Kotlin `findConnectionOwner`
-///   并把 `androidPackageNames` 转进 `PackageNames`；为真时走 procfs **只拿得到 uid、包名恒空**。
-///   本仓 `PlatformInterfaceWrapper.kt` 的 `useProcFS()` = `SDK_INT < Q` ⇒ **Android 9 及以下这条腿
-///   命不中任何连接**（该应用退回 rule_set 那条域名 / IP 腿，方向不反），这是平台给的上界。
-/// - `process_name` 在 Android 上无意义：平台 finder 不回填进程路径（Kotlin 只填 uid / 包名）。
-///
-fn app_owner_leg(platform: Platform) -> AppOwnerLeg {
-    match platform {
-        Platform::Mac | Platform::Win | Platform::Linux => AppOwnerLeg::ProcessName,
-        Platform::Android => AppOwnerLeg::PackageName,
-        Platform::Ios => AppOwnerLeg::Unavailable,
-        Platform::Other => AppOwnerLeg::ProcessName,
-    }
-}
-
 fn empty_matcher() -> RouteRule {
     RouteRule {
         clash_mode: None,

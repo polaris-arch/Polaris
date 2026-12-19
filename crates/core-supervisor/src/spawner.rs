@@ -305,6 +305,11 @@ impl SingBoxSpawner for TokioSpawner {
         }
         let mut cmd = execution.command().map_err(SpawnError::Admission)?;
         let owner = execution.payload();
+        // 桌面 TUN 经助手启动。直启的主核不因外部规则集更新而开始查询进程。
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        if execution.purpose() == crate::admitted_payload::ExecPurpose::RunMain {
+            cmd.env("POLARIS_DISABLE_PROCESS_LOOKUP", "1");
+        }
         // windowsHide 等价。**原注释「tokio::process 在 Windows 默认不显示控制台窗口」是错的**：
         // tokio 只把 `creation_flags` 透传给 std（tokio-1.53.1 `src/process/mod.rs:675-677`），
         // 自身零默认。宿主是 GUI 子系统进程（`windows_subsystem = "windows"`）⇒ 起 console 程序

@@ -216,7 +216,7 @@
 // real App-generated artifact consumed by core Dial/Listen integration tests.
 
 use polaris_config_engine::builder::{
-    generate_sing_box_config, generate_sing_box_config_with_report, GenerateConfigDeps,
+    generate_sing_box_config, generate_sing_box_config_with_report, GenerateConfigDeps, Platform,
 };
 use polaris_config_engine::user_config::app_config::UserConfig;
 use polaris_config_engine::user_config::proxy_mode::ProxyMode;
@@ -335,6 +335,21 @@ fn generate_config_matches_polaris_snapshot() {
         "fixture 为空——导出器未跑或路径错"
     );
 
+    // This TUN baseline has no custom or application rules, so its two complete
+    // process rules are the upstream built-ins without copying either list here.
+    let baseline = fixture
+        .cases
+        .iter()
+        .find(|case| case.name == "TUN+trojan-linux")
+        .expect("TUN route snapshot");
+    let process_bypasses: Vec<_> = baseline.expected.config["route"]["rules"]
+        .as_array()
+        .expect("baseline route.rules")
+        .iter()
+        .filter(|rule| rule.get("process_name").is_some())
+        .collect();
+    assert_eq!(process_bypasses.len(), 2);
+
     let mut failures = Vec::new();
     let mut checked = 0usize;
 
@@ -403,6 +418,21 @@ fn generate_config_matches_polaris_snapshot() {
         normalize_brand(&mut expected_config); // TS polaris- → polaris-
         normalize_linux_tun_name(&case.platform, &mut expected_config);
         project_expected_builtin_sources(&mut expected_config, &deps.runtime_rules_dir);
+        if !case
+            .input
+            .proxy_mode_type
+            .effective_on(Platform::parse(&case.platform))
+            .is_tun()
+        {
+            let rules = expected_config["route"]["rules"]
+                .as_array_mut()
+                .expect("snapshot route.rules");
+            for bypass in &process_bypasses {
+                if let Some(index) = rules.iter().position(|rule| rule == *bypass) {
+                    rules.remove(index);
+                }
+            }
+        }
         let mut rust_normalized = rust_config.clone();
         normalize_sep(&mut rust_normalized);
 

@@ -10,7 +10,8 @@ use std::borrow::Cow;
 use polaris_helper_proto::Platform;
 
 use crate::user_config::app_config::UserConfig;
-use crate::user_config::rule::{CombineMode, Rule, RuleCondition, RuleType};
+use crate::user_config::app_rules_preset::{app_owner_leg, get_app_preset, AppOwnerLeg};
+use crate::user_config::rule::{AppRule, CombineMode, Rule, RuleCondition, RuleType};
 use crate::user_config::rule_validate::is_android_package_name;
 
 /// 从 Rule 提取 conditions 数组（规范化：有 conditions 用之，否则用首条件镜像 type/values）。
@@ -27,45 +28,111 @@ pub fn rule_conditions(rule: &Rule) -> Vec<RuleCondition> {
     }]
 }
 
-/// Project imported process conditions for the ordinary mobile VPN without changing saved
-/// rules. An unavailable condition makes AND unsatisfiable; OR keeps independent alternatives.
-/// The file writer and the router use the same projection.
-pub fn project_process_conditions(config: &UserConfig, platform: Platform) -> Cow<'_, UserConfig> {
-    let android = match platform {
-        Platform::Android => true,
-        Platform::Ios => false,
-        Platform::Mac | Platform::Win | Platform::Linux | Platform::Other => {
-            return Cow::Borrowed(config);
-        }
-    };
-    // Android's process_path matcher can still match a legacy package name exactly.
-    let keep_alias = |value: &String| is_android_package_name(value);
-    let needs_projection = |kind, values: &[String]| match kind {
+fn has_unsupported_process_conditions(rule: &Rule, allow_android_package_path: bool) -> bool {
+    let unsupported = |kind, values: &[String]| match kind {
         RuleType::ProcessName => true,
-        RuleType::ProcessPath => !android || values.is_empty() || !values.iter().all(keep_alias),
+        RuleType::ProcessPath => {
+            !allow_android_package_path
+                || values.is_empty()
+                || !values.iter().all(|value| is_android_package_name(value))
+        }
         _ => false,
     };
-    let project_rule = |rule: &Rule| {
-        rule.conditions
-            .as_deref()
-            .filter(|c| !c.is_empty())
-            .map_or_else(
-                || needs_projection(rule.type_field, &rule.values),
-                |c| c.iter().any(|c| needs_projection(c.type_field, &c.values)),
-            )
+    rule.conditions
+        .as_deref()
+        .filter(|conditions| !conditions.is_empty())
+        .map_or_else(
+            || unsupported(rule.type_field, &rule.values),
+            |conditions| {
+                conditions
+                    .iter()
+                    .any(|condition| unsupported(condition.type_field, &condition.values))
+            },
+        )
+}
+
+/// Remove unsupported process conditions for a target that cannot identify desktop processes.
+/// The optional Android path alias is a package name, not an executable path.
+/// Return false without changing the rule when no alternative remains or AND loses a condition.
+/// The caller decides whether to keep or disable that rule. The original enabled state is retained.
+pub fn retain_supported_process_conditions(
+    rule: &mut Rule,
+    allow_android_package_path: bool,
+) -> bool {
+    if !has_unsupported_process_conditions(rule, allow_android_package_path) {
+        return true;
+    }
+    let mut conditions = rule_conditions(rule);
+    let original_len = conditions.len();
+    conditions.retain_mut(|condition| match condition.type_field {
+        RuleType::ProcessPath if allow_android_package_path => {
+            condition
+                .values
+                .retain(|value| is_android_package_name(value));
+            !condition.values.is_empty()
+        }
+        RuleType::ProcessName | RuleType::ProcessPath => false,
+        _ => true,
+    });
+    if conditions.is_empty()
+        || (conditions.len() < original_len && rule.combine_mode == Some(CombineMode::And))
+    {
+        return false;
+    }
+    // The DNS-effect builder rejects process conditions on every platform. Removing
+    // an OR arm must not activate a previously invalid structured DNS policy.
+    if let Some(effects) = &mut rule.effects {
+        effects.dns = None;
+    }
+    rule.type_field = conditions[0].type_field;
+    rule.values.clone_from(&conditions[0].values);
+    if conditions.len() == 1 {
+        rule.combine_mode = None;
+        rule.conditions = None;
+    } else {
+        rule.conditions = Some(conditions);
+    }
+    true
+}
+
+/// Project source identity for this platform and takeover mode without changing saved rules.
+/// An unavailable condition makes AND unsatisfiable; OR keeps independent alternatives.
+/// The file writer and the router use the same projection.
+pub fn project_process_conditions(config: &UserConfig, platform: Platform) -> Cow<'_, UserConfig> {
+    let owner_leg = app_owner_leg(platform, config.proxy_mode_type);
+    let keep_process_conditions = owner_leg == AppOwnerLeg::ProcessName;
+    let allow_android_package_path = owner_leg == AppOwnerLeg::PackageName;
+    // A preset with no usable match cannot engage a selector or endpoint.
+    let suspend_app_rule = |rule: &AppRule| {
+        rule.enabled
+            && get_app_preset(&rule.app_id, &config.custom_app_presets).is_none_or(|preset| {
+                preset.geosite_tags.is_empty()
+                    && preset.geoip_tags.is_empty()
+                    && match owner_leg {
+                        AppOwnerLeg::ProcessName => preset.process_names.is_empty(),
+                        AppOwnerLeg::PackageName => preset.package_names.is_empty(),
+                        AppOwnerLeg::Unavailable => true,
+                    }
+            })
     };
-    let skip_bypass = config
-        .bypass_processes
-        .as_ref()
-        .is_some_and(|p| !p.is_empty());
+    let skip_bypass = !keep_process_conditions
+        && config
+            .bypass_processes
+            .as_ref()
+            .is_some_and(|p| !p.is_empty());
     if !skip_bypass
+        && !config.app_rules.iter().any(suspend_app_rule)
         && !config
             .custom_rules
             .iter()
             .chain(config.traffic_rules.iter().flatten())
             .chain(config.policy_rules.iter().flatten())
             .chain(config.dns_rules.iter().flatten())
-            .any(|r| r.enabled && project_rule(r))
+            .any(|rule| {
+                !keep_process_conditions
+                    && rule.enabled
+                    && has_unsupported_process_conditions(rule, allow_android_package_path)
+            })
     {
         return Cow::Borrowed(config);
     }
@@ -74,41 +141,22 @@ pub fn project_process_conditions(config: &UserConfig, platform: Platform) -> Co
         projected.bypass_processes = None;
     }
     for rule in projected
+        .app_rules
+        .iter_mut()
+        .filter(|r| suspend_app_rule(r))
+    {
+        rule.enabled = false;
+    }
+    for rule in projected
         .custom_rules
         .iter_mut()
         .chain(projected.traffic_rules.iter_mut().flatten())
         .chain(projected.policy_rules.iter_mut().flatten())
         .chain(projected.dns_rules.iter_mut().flatten())
-        .filter(|r| r.enabled && project_rule(r))
+        .filter(|rule| !keep_process_conditions && rule.enabled)
     {
-        let mut conditions = rule_conditions(rule);
-        let original_len = conditions.len();
-        conditions.retain_mut(|condition| match condition.type_field {
-            RuleType::ProcessPath if android => {
-                condition.values.retain(keep_alias);
-                !condition.values.is_empty()
-            }
-            RuleType::ProcessName | RuleType::ProcessPath => false,
-            _ => true,
-        });
-        if conditions.is_empty()
-            || (conditions.len() < original_len && rule.combine_mode == Some(CombineMode::And))
-        {
+        if !retain_supported_process_conditions(rule, allow_android_package_path) {
             rule.enabled = false;
-            continue;
-        }
-        // The DNS-effect builder rejects process conditions on every platform. Removing
-        // an OR arm must not activate a previously invalid structured DNS policy.
-        if let Some(effects) = &mut rule.effects {
-            effects.dns = None;
-        }
-        rule.type_field = conditions[0].type_field;
-        rule.values.clone_from(&conditions[0].values);
-        if conditions.len() == 1 {
-            rule.combine_mode = None;
-            rule.conditions = None;
-        } else {
-            rule.conditions = Some(conditions);
         }
     }
     Cow::Owned(projected)

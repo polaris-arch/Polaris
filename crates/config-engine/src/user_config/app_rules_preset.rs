@@ -8,7 +8,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::user_config::proxy_mode::ProxyModeType;
 use crate::user_config::rule::{AppRule, CustomAppPreset, RuleAction};
+use polaris_helper_proto::Platform;
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -22,6 +24,31 @@ pub struct AppPreset {
     /// Android applicationId（桌面无消费方）。消费点：`builder::inbounds::android_exclude_packages`。
     pub package_names: Vec<String>,
     pub category: String,
+}
+
+/// Which source identity this platform and takeover mode can match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AppOwnerLeg {
+    Unavailable,
+    ProcessName,
+    PackageName,
+}
+
+/// Android supplies application IDs through `findConnectionOwner`; the legacy
+/// procfs lookup returns only a UID. Android policy still keeps its independent
+/// resource matches and applies direct package exclusions at the VPN boundary.
+pub(crate) fn app_owner_leg(platform: Platform, mode: ProxyModeType) -> AppOwnerLeg {
+    match platform {
+        Platform::Mac | Platform::Win | Platform::Linux | Platform::Other => {
+            if mode.effective_on(platform).is_tun() {
+                AppOwnerLeg::ProcessName
+            } else {
+                AppOwnerLeg::Unavailable
+            }
+        }
+        Platform::Android => AppOwnerLeg::PackageName,
+        Platform::Ios => AppOwnerLeg::Unavailable,
+    }
 }
 
 /// 内置预设全列 DTO —— `app_presets_list` command 的载荷，对齐前端 `AppPreset` interface

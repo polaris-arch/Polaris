@@ -10,7 +10,7 @@
 //! |---|---|---|---|
 //! | Android | `package_name` → `rule-sel-app-<id>` | `package_name` → `reject`(`no_drop`) | **不进 route**，由 tun `exclude_package` 兑现 |
 //! | iOS PacketTunnel | 仅域名 / IP | 仅域名 / IP | 仅域名 / IP |
-//! | 桌面 / Other | `process_name`（与本批之前逐字节相同，`golden_config_snapshot` 兜） | 同左 | 同左 |
+//! | 桌面 / Other | TUN 下发 `process_name`，其他接管方式仅域名 / IP | 同左 | 同左 |
 //!
 //! # 判据形态
 //!
@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 
 use polaris_config_engine::builder::{generate_sing_box_config, Platform};
 use polaris_config_engine::user_config::app_config::UserConfig;
+use polaris_config_engine::user_config::proxy_mode::ProxyModeType;
 use serde_json::{json, Value};
 use support::kernel_gate::outbound_deps_for;
 
@@ -241,9 +242,11 @@ fn android_proxy_pick_pairs_udp443_reject_on_package_name() {
 }
 
 #[test]
-fn mobile_imported_owner_conditions_preserve_match_scope() {
+fn unavailable_owner_conditions_preserve_match_scope() {
     use polaris_config_engine::builder::custom_rule_files::build_custom_rule_files;
-    use polaris_config_engine::user_config::rules::project_process_conditions;
+    use polaris_config_engine::user_config::rules::{
+        project_process_conditions, retain_supported_process_conditions,
+    };
     let mut cfg = config_for(&fixture(), vec![], false);
     cfg.bypass_processes = Some(vec!["legacy-owner".into()]);
     for (id, ty, values, mode) in [
@@ -297,9 +300,30 @@ fn mobile_imported_owner_conditions_preserve_match_scope() {
         serde_json::from_value(invalid_dns).unwrap(),
         serde_json::from_value(valid_dns).unwrap(),
     ]);
+    let mut valid_alias = cfg.custom_rules[3].clone();
+    valid_alias.values.drain(..2);
+    valid_alias.conditions.as_mut().unwrap()[0]
+        .values
+        .drain(..2);
+    let original_alias = valid_alias.clone();
+    assert!(retain_supported_process_conditions(&mut valid_alias, true));
+    assert_eq!(valid_alias, original_alias);
+
     let saved = cfg.clone();
-    for (platform, name) in [(Platform::Ios, "ios"), (Platform::Android, "android")] {
-        let mut equivalent = cfg.clone();
+    use ProxyModeType::{Manual, SystemProxy, Tun};
+    for (platform, name, mode) in [
+        (Platform::Ios, "ios", Tun),
+        (Platform::Android, "android", Tun),
+        (Platform::Mac, "darwin", SystemProxy),
+        (Platform::Mac, "darwin", Manual),
+        (Platform::Win, "win32", SystemProxy),
+        (Platform::Win, "win32", Manual),
+        (Platform::Linux, "linux", SystemProxy),
+        (Platform::Linux, "linux", Manual),
+    ] {
+        let mut input = cfg.clone();
+        input.proxy_mode_type = mode;
+        let mut equivalent = input.clone();
         equivalent.bypass_processes = None;
         equivalent
             .dns_rules
@@ -323,7 +347,7 @@ fn mobile_imported_owner_conditions_preserve_match_scope() {
                 }
                 _ => false,
             });
-        let out = generate(&cfg, name);
+        let out = generate(&input, name);
         let expected = generate(&equivalent, name);
         assert_eq!(out["route"], expected["route"], "{name}");
         assert_eq!(out["dns"], expected["dns"], "{name}");
@@ -338,7 +362,7 @@ fn mobile_imported_owner_conditions_preserve_match_scope() {
             any_rule_has(rules(&out), "process_path", "org.example.legacy"),
             platform == Platform::Android
         );
-        let files = build_custom_rule_files(&project_process_conditions(&cfg, platform));
+        let files = build_custom_rule_files(&project_process_conditions(&input, platform));
         assert_eq!(files, build_custom_rule_files(&equivalent), "{name}");
     }
     assert_eq!(
@@ -399,14 +423,49 @@ fn android_rule_writes_accept_existing_package_aliases_as_process_paths() {
 #[test]
 fn app_owner_matchers_follow_the_platform_capability() {
     let fx = fixture();
-    let cfg = config_for(
+    let mut cfg = config_for(
         &fx,
         vec![
             pick_rule(&fx, "proxy"),
             json!({"appId": "netflix", "action": "block", "enabled": true}),
+            json!({"appId": "deleted", "action": "proxy", "enabled": true, "targetServerId": "srv-hk-01"}),
         ],
         true,
     );
+    cfg.custom_app_presets = serde_json::from_value(json!([
+        {"id":"custom-process-only", "name":"Only Process", "emoji":"",
+            "processNames":["standalone.exe"]},
+        {"id":"custom-package-only", "name":"Only Package", "emoji":"",
+            "packageNames":["org.example.standalone"]},
+        {"id":"custom-geo-fallback", "name":"Package and GeoIP", "emoji":"",
+            "packageNames":["org.example.withgeo"], "geoipTags":["telegram"]}
+    ]))
+    .unwrap();
+    for id in [
+        "custom-process-only",
+        "custom-package-only",
+        "custom-geo-fallback",
+    ] {
+        cfg.app_rules.push(
+            serde_json::from_value(json!({"appId":id, "enabled":true, "action":"proxy"})).unwrap(),
+        );
+    }
+    let has_selector = |out: &Value, id: &str| {
+        let tag = format!("rule-sel-app-{id}");
+        out["outbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|outbound| outbound["tag"] == tag)
+    };
+    let has_geo_fallback = |out: &Value| {
+        rules(out).iter().any(|rule| {
+            rule["outbound"] == "rule-sel-app-custom-geo-fallback"
+                && str_list(&rule["rule_set"])
+                    .iter()
+                    .any(|tag| tag == "geoip-telegram")
+        })
+    };
     let mut checked = 0usize;
     for p in Platform::ALL.iter().copied() {
         // 平台 → builder 平台串。穷举 match：新增变体编译不过，逼着答题。
@@ -421,6 +480,21 @@ fn app_owner_matchers_follow_the_platform_capability() {
         assert_eq!(Platform::parse(plat), p);
         let out = generate(&cfg, plat);
         let raw = serde_json::to_string(&out["route"]).unwrap();
+        assert!(!has_selector(&out, "deleted"), "[{plat}] absent preset");
+        assert_eq!(
+            has_selector(&out, "custom-process-only"),
+            !is_android && p != Platform::Ios,
+            "[{plat}] process-only selector"
+        );
+        assert_eq!(
+            has_selector(&out, "custom-package-only"),
+            is_android,
+            "[{plat}] package-only selector"
+        );
+        assert!(
+            has_geo_fallback(&out),
+            "[{plat}] independent GeoIP fallback"
+        );
         if is_android {
             assert_eq!(
                 tg_package_rules(&out).len(),
@@ -435,6 +509,25 @@ fn app_owner_matchers_follow_the_platform_capability() {
                 !any_rule_has(rules(&out), "process_name", TG_PROCESS),
                 "[{plat}]"
             );
+            assert!(any_rule_has(
+                rules(&out),
+                "package_name",
+                "org.example.standalone"
+            ));
+            let mut direct = cfg.clone();
+            direct
+                .app_rules
+                .iter_mut()
+                .find(|rule| rule.app_id == "custom-package-only")
+                .unwrap()
+                .action = polaris_config_engine::user_config::rule::RuleAction::Direct;
+            let direct_out = generate(&direct, plat);
+            assert_eq!(tun_exclude_package(&direct_out), ["org.example.standalone"]);
+            assert!(!any_rule_has(
+                rules(&direct_out),
+                "package_name",
+                "org.example.standalone"
+            ));
         } else if p == Platform::Ios {
             assert!(!raw.contains("process_name") && !raw.contains("package_name"));
             assert!(any_rule_has(rules(&out), "rule_set", "geosite-telegram"));
@@ -448,7 +541,9 @@ fn app_owner_matchers_follow_the_platform_capability() {
                 !raw.contains("package_name"),
                 "[{plat}] route 里出现 package_name 字样"
             );
-            // 桌面不变：两条应用规则**整对象**逐字等于本批之前的形态（手写字面量）。
+            assert!(any_rule_has(rules(&out), "process_name", "standalone.exe"));
+
+            // TUN 中应用规则**整对象**逐字等于此前的形态（手写字面量）。
             // `golden_config_snapshot` 的 appRules 用例是无进程名的自定义预设，**射程不含**
             // process_name 这条腿 ⇒ 桌面零变化的兜底在这里，不在那边。
             let tg_names = json!(["Telegram", "Telegram.exe", "Telegram Desktop"]);
@@ -478,6 +573,30 @@ fn app_owner_matchers_follow_the_platform_capability() {
                 ],
                 "[{plat}] netflix 桌面阻断规则形态变了"
             );
+            for mode in [ProxyModeType::SystemProxy, ProxyModeType::Manual] {
+                let mut input = cfg.clone();
+                input.proxy_mode_type = mode;
+                let out = generate(&input, plat);
+                let route = serde_json::to_string(&out["route"]).unwrap();
+                assert!(
+                    !route.contains("\"process_name\"") && !route.contains("\"process_path\""),
+                    "[{plat}/{mode:?}] process matchers are unavailable"
+                );
+                assert!(
+                    !has_selector(&out, "custom-process-only"),
+                    "[{plat}/{mode:?}]"
+                );
+                assert!(
+                    !has_selector(&out, "custom-package-only"),
+                    "[{plat}/{mode:?}]"
+                );
+                assert!(
+                    has_geo_fallback(&out),
+                    "[{plat}/{mode:?}] independent GeoIP fallback"
+                );
+                assert!(any_rule_has(rules(&out), "rule_set", "geosite-telegram"));
+                assert!(any_rule_has(rules(&out), "rule_set", "geoip-telegram"));
+            }
         }
         checked += 1;
     }
