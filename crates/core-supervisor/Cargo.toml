@@ -21,7 +21,7 @@ sha2 = "0.11"
 tokio = { version = "1", features = ["process", "rt", "net", "sync", "time", "macros", "io-util"] }
 thiserror = "2"
 
-[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 log = "0.4"
 
 # Existing locked implementations, only for Linux immutable preparation.
