@@ -1,0 +1,112 @@
+/**
+ * GeoCard —— 地区分流卡（1:1 提取自原型 polaris-prototype.html L1877-1900 .geo-card）。
+ *
+ * 原型 DOM（.card.geo-card，样式见 src/styles/prototype.css「RULES」段，勿改该文件）：
+ *   头部：card-h + 说明入口 + .swt 总开关
+ *   .geo-flow > .field-lbl + .rl-chain-flow（分流优先级流程条，rl-step「自定义规则」恒 .on，静态展示非动态）
+ *   .field-lbl「你所在的地区」+ .geo-region（cn/ir/ru，margin-top:0 覆盖默认 10px）+ 回国 Switch + info-i
+ *
+ * 数据源：UserConfig.regionRouting（经 effectiveRegionRouting 取生效值）。
+ * 写入经 config.setValue('regionRouting', {...})。
+ */
+
+import { Switch } from '@/components/screens/settings/Primitives';
+import { useTranslation } from 'react-i18next';
+import type { RegionId, RegionRoutingConfig } from '@/contracts/types';
+import { InfoIcon } from '@/components/InfoIcon';
+import { cn } from '@/lib/utils';
+import { regionRoutingHelpKeys } from '@/domain/region-routing';
+import { PriorityFlow } from './PriorityFlow';
+
+export interface GeoCardProps {
+  regionRouting: RegionRoutingConfig;
+  onChange: (next: RegionRoutingConfig) => void;
+}
+
+export function GeoCard({ regionRouting, onChange }: GeoCardProps) {
+  const { t } = useTranslation();
+  const { enabled, region, reverse } = regionRouting;
+  const routingChain = [
+    { id: 'custom', label: t('rules.chainCustom'), active: true },
+    { id: 'app', label: t('rules.chainApp') },
+    { id: 'mesh', label: t('rules.chainMesh') },
+    { id: 'lan', label: t('rules.chainLan') },
+    { id: 'smart', label: t('rules.chainSmart') },
+    { id: 'default', label: t('rules.chainDefault') },
+  ] as const;
+
+  return (
+    <div className="card geo-card">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ flex: 1 }}>
+          <div className="card-h card-h-info">
+            {t('rules.regionRouting')}
+            <InfoIcon
+              tip={regionRoutingHelpKeys(reverse).map(key => t(key)).join('\n\n')}
+              triggerLabel={t('common.viewDetails', { title: t('rules.regionRouting') })}
+            />
+          </div>
+        </div>
+        <Switch checked={enabled} aria-label={t('rules.regionRouting')}
+          onChange={(next) => onChange({ ...regionRouting, enabled: next })} />
+      </div>
+
+      {/* 分流优先级流程条：讲的是**全局**优先级链，与地区分流开关无关（关掉它不改变链本身），
+          故不随 enabled 收起——只有下面「你所在的地区 / 回国」这些地区分流自己的参数才收。 */}
+      <PriorityFlow label={t('rules.routingPriority')} showLabel={false} steps={routingChain} />
+
+      {/* **关态收起**（对齐 上游 region-routing-card.tsx:38 的 `{region.enabled && (…)}`）：
+          总开关关掉后，地区选择与「回国」原先仍全量渲染且可点 = **假的可操作性** —— 点了不生效，
+          却照样把值写进 config，真机表现成「切了地区没反应」。 */}
+      {enabled && (
+        <>
+          <div className="field-lbl" style={{ marginTop: 14 }}>
+            <span>{t('rules.yourRegion')}</span>
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div
+              className="geo-region"
+              role="group"
+              aria-label={t('rules.yourRegion')}
+              style={{ marginTop: 0 }}
+            >
+              {(['cn', 'ir', 'ru'] as RegionId[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={cn(region === r && 'on')}
+                  onClick={() => onChange({ ...regionRouting, region: r })}
+                >
+                  {r === 'cn'
+                    ? t('rules.region.cn')
+                    : r === 'ir'
+                      ? t('rules.region.ir')
+                      : t('rules.region.ru')}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <b className="me-0.5 text-[13px]">{t('rules.backHome')}</b>
+              <Switch checked={reverse === true} aria-label={t('rules.backHome')}
+                onChange={(next) => onChange({ ...regionRouting, reverse: next })} />
+              <InfoIcon
+                tip={t('rules.backHomeTip')}
+                triggerLabel={t('common.viewDetails', { title: t('rules.backHome') })}
+              />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default GeoCard;

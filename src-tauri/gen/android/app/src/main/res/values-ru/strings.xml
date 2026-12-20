@@ -1,0 +1,31 @@
+<resources>
+    <string name="notification_channel_service">Служба туннеля</string>
+    <string name="notification_state_starting">Polaris · Запуск</string>
+    <string name="notification_state_started">Polaris · Подключено</string>
+    <string name="notification_state_stopping">Polaris · Остановка</string>
+    <string name="notification_state_stopped">Polaris · Отключено</string>
+    <string name="notification_action_disconnect">Отключить</string>
+    <string name="notification_reconnect_channel">Уведомления о подключении Polaris</string>
+    <string name="notification_reconnect_title">Требуется повторное подключение</string>
+    <string name="notification_reconnect_body">Вернитесь в Polaris. Если приложение всё ещё показывает активное подключение, отключитесь и подключитесь снова.</string>
+    <string name="quick_connected">Подключено</string>
+    <string name="quick_connecting">Подключение</string>
+    <string name="quick_disconnecting">Отключение</string>
+    <string name="quick_disconnected">Отключено</string>
+    <string name="quick_needs_app">Откройте Polaris</string>
+    <string name="quick_connect">Подключить</string>
+    <string name="quick_auto_node">Авто</string>
+    <string name="quick_exit_block">Заблокировано</string>
+    <string name="quick_routing_smart">Умный</string>
+    <string name="quick_routing_global">Глобальный</string>
+    <string name="quick_routing_direct">Прямой</string>
+    <string name="quick_current_mode">Текущий режим: %1$s</string>
+    <string name="quick_stat_wifi">Трафик вне мобильной сети: %1$s</string>
+    <string name="quick_stat_cellular">Трафик мобильной сети: %1$s</string>
+    <string name="quick_stat_download">Загружено: %1$s</string>
+    <string name="quick_stat_upload">Отправлено: %1$s</string>
+    <string name="quick_stat_succeeded">Успешные подключения: %1$s</string>
+    <string name="quick_stat_failed">Неудачные подключения: %1$s</string>
+    <string name="quick_widget_small">Подключение</string>
+    <string name="quick_widget_medium">Сведения о подключении</string>
+</resources>

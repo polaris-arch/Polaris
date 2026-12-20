@@ -1,0 +1,14 @@
+/* Mobile sheets retain a raised surface in dark mode. */
+:root {
+  --mobile-sheet: var(--surface);
+  --m-sheet-surface: hsl(var(--mobile-sheet));
+  --mobile-action-fill: var(--flow);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --mobile-sheet: var(--surface-2);
+  }
+}
+:root[data-theme='dark'] {
+  --mobile-sheet: var(--surface-2);
+}

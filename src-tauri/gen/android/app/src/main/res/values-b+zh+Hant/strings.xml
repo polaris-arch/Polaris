@@ -1,0 +1,31 @@
+<resources>
+    <string name="notification_channel_service">通道服務</string>
+    <string name="notification_state_starting">Polaris · 正在啟動</string>
+    <string name="notification_state_started">Polaris · 已連線</string>
+    <string name="notification_state_stopping">Polaris · 正在停止</string>
+    <string name="notification_state_stopped">Polaris · 已中斷連線</string>
+    <string name="notification_action_disconnect">中斷連線</string>
+    <string name="notification_reconnect_channel">Polaris 連線提醒</string>
+    <string name="notification_reconnect_title">需要重新連線</string>
+    <string name="notification_reconnect_body">請返回 Polaris。若仍顯示已連線，請先中斷再重新連線。</string>
+    <string name="quick_connected">已連線</string>
+    <string name="quick_connecting">正在連線</string>
+    <string name="quick_disconnecting">中斷中</string>
+    <string name="quick_disconnected">已中斷連線</string>
+    <string name="quick_needs_app">需開啟 App</string>
+    <string name="quick_connect">連線</string>
+    <string name="quick_auto_node">自動</string>
+    <string name="quick_exit_block">阻斷</string>
+    <string name="quick_routing_smart">智慧</string>
+    <string name="quick_routing_global">全域</string>
+    <string name="quick_routing_direct">直連</string>
+    <string name="quick_current_mode">目前模式：%1$s</string>
+    <string name="quick_stat_wifi">非行動網路流量：%1$s</string>
+    <string name="quick_stat_cellular">行動網路流量：%1$s</string>
+    <string name="quick_stat_download">累計下載：%1$s</string>
+    <string name="quick_stat_upload">累計上傳：%1$s</string>
+    <string name="quick_stat_succeeded">連線成功：%1$s</string>
+    <string name="quick_stat_failed">連線失敗：%1$s</string>
+    <string name="quick_widget_small">連線開關</string>
+    <string name="quick_widget_medium">連線詳情</string>
+</resources>

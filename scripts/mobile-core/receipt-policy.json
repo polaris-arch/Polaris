@@ -1,0 +1,69 @@
+{
+  "receipt": {
+    "artifactBytes": 1073741824,
+    "controlBytes": 16777216,
+    "receiptBytes": 67108864
+  },
+  "appleScopes": {
+    "device-only": [
+      "device-arm64"
+    ],
+    "device-and-simulator": [
+      "device-arm64",
+      "sim-arm64"
+    ]
+  },
+  "sourceFiles": {
+    "producer": [
+      "scripts/mobile-core/source-contract.json",
+      "scripts/mobile-core/fork-input.mjs",
+      "scripts/mobile-core/source-admission.mjs",
+      "scripts/lib/polaris-version.json",
+      "scripts/mobile-core/component-admission.mjs",
+      "scripts/mobile-core/producer.mjs",
+      "scripts/mobile-core/native-capacity.mjs",
+      "scripts/mobile-core/native-reservation.mjs",
+      "scripts/mobile-core/native-runner.mjs",
+      "scripts/mobile-core/native-fd.rs",
+      "scripts/mobile-core/android-ci.mjs",
+      "scripts/mobile-core/mobile-consumption.mjs",
+      "scripts/mobile-core/apple-rust.mjs",
+      "scripts/mobile-core/apple-admission.mjs",
+      "scripts/mobile-core/build-apple-app.mjs",
+      "scripts/mobile-core/transaction.mjs",
+      "scripts/mobile-core/prepare-ndk-linux.mjs",
+      "scripts/mobile-core/ndk-r30-linux.json",
+      "scripts/verify-apk.mjs",
+      "scripts/lib/zip-archive.mjs",
+      "scripts/release-assets.mjs",
+      "scripts/apple-carrier.mjs"
+    ],
+    "consumer": [
+      "scripts/mobile-core/mobile-consumption.mjs",
+      "scripts/mobile-core/component-admission.mjs",
+      "scripts/mobile-core/fork-input.mjs",
+      "scripts/mobile-core/producer.mjs",
+      "scripts/mobile-core/native-capacity.mjs",
+      "scripts/mobile-core/native-reservation.mjs",
+      "scripts/mobile-core/native-runner.mjs",
+      "scripts/mobile-core/native-fd.rs",
+      "scripts/mobile-core/source-contract.json",
+      "scripts/mobile-core/source-admission.mjs",
+      "scripts/mobile-core/transaction.mjs",
+      "scripts/lib/polaris-version.json",
+      "scripts/apple-carrier.mjs",
+      "src-tauri/gen/apple/project.yml",
+      "src-tauri/gen/apple/polaris.xcodeproj/project.pbxproj",
+      "scripts/verify-apk.mjs",
+      "scripts/lib/zip-archive.mjs",
+      "scripts/assert-r8-evidence.mjs",
+      "scripts/release-assets.mjs",
+      "scripts/mobile-core/apple-rust.mjs",
+      "scripts/mobile-core/build-apple-app.mjs",
+      "scripts/mobile-core/apple-admission.mjs"
+    ],
+    "shared": [
+      "scripts/mobile-core/receipt-policy.json"
+    ]
+  }
+}

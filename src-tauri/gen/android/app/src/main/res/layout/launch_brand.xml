@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/launch_brand"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:clickable="true"
+    android:importantForAccessibility="noHideDescendants">
+
+    <ImageView
+        android:layout_width="152dp"
+        android:layout_height="152dp"
+        android:contentDescription="@null"
+        android:src="@mipmap/ic_launcher_foreground" />
+
+    <!-- The adaptive foreground includes transparent icon-mask padding. -->
+    <TextView
+        android:id="@+id/launch_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-22dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="@string/app_name"
+        android:textColor="@color/quick_fg"
+        android:textSize="22sp" />
+</LinearLayout>

@@ -1,0 +1,96 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as ts from '@/test/ts-compiler';
+const { invoke, toastError, notifyDesktop } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  toastError: vi.fn(),
+  notifyDesktop: vi.fn(),
+}));
+vi.mock('@/ipc/ipc-client', () => ({ invoke }));
+import { needsHelperRecovery, revealHelperRecovery } from './helper-recovery';
+import { handleProxyErrorEvent } from './proxy-error-routing';
+vi.mock('@/lib/error-handler', () => ({ toast: { error: toastError } }));
+vi.mock('@/lib/desktop-notify', () => ({ notifyDesktop }));
+
+beforeEach(() => vi.resetAllMocks());
+
+describe('Helper recovery uses the existing cancellable main-window explanation', () => {
+  it.each(['HELPER_CORE_MISMATCH', 'HELPER_CORE_ABSENT', 'HELPER_CORE_INVALID'])('routes %s', code => {
+    expect(needsHelperRecovery(code)).toBe(true);
+  });
+  it.each(['CORE_BUNDLE_MISMATCH', 'HELPER_CORE_OCCUPIED', 'HELPER_GATE_ABORTED', '', null, undefined])('does not invent a repair for %s', code => {
+    expect(needsHelperRecovery(code)).toBe(false);
+  });
+  it('asks the native window lifecycle to reveal/recreate main and deliver the narrow Helper intent', async () => {
+    expect(await revealHelperRecovery()).toBe(true);
+    expect(invoke.mock.calls).toEqual([['tray_show_main', { screen: 'helper-recovery' }]]);
+  });
+  it('handles a failed window command without retrying or installing', async () => {
+    invoke.mockRejectedValue(new Error('window unavailable'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await revealHelperRecovery()).toBe(false);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+  it.each([
+    ['HELPER_CORE_MISMATCH', undefined],
+    ['HELPER_CORE_ABSENT', undefined],
+    ['HELPER_CORE_INVALID', undefined],
+    ['HELPER_CORE_ABSENT', true],
+  ])('unclaimed %s refreshes the stopped state (suppress Helper recovery: %s)', (errorCode, suppressHelperRecovery) => {
+    const refreshProxyStatus = vi.fn(async () => {});
+    handleProxyErrorEvent({ errorCode, message: 'private diagnostic', suppressHelperRecovery }, { t: key => key, refreshProxyStatus });
+    expect(refreshProxyStatus).toHaveBeenCalledOnce();
+    expect(toastError).toHaveBeenCalledOnce();
+    expect(notifyDesktop).toHaveBeenCalledOnce();
+    expect(invoke.mock.calls).toEqual(
+      suppressHelperRecovery ? [] : [['tray_show_main', { screen: 'helper-recovery' }]],
+    );
+  });
+  it('installation failure stays visible and offers logs without rendering raw diagnostics', () => {
+    const source = readFileSync(new URL('../components/screens/settings/SettingsHelper.tsx', import.meta.url), 'utf8');
+    // Inspect code nodes rather than text suffixes: localized string keys are
+    // data, while diagnostic property reads remain forbidden for any receiver.
+    function diagnosticReads(body: string, fileName = 'helper-diagnostic-probe.tsx'): string[] {
+      const file = ts.parseSourceFile(fileName, body);
+      const reads: string[] = [];
+      const literalName = (node: ts.Node | undefined): string | undefined => {
+        if (!node) return undefined;
+        if (ts.isParenthesizedExpression(node)) return literalName(node.expression);
+        return ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
+      };
+      const visit = (node: ts.Node): void => {
+        if ((ts.isPropertyAccessExpression(node) && node.name.text === 'diagnostic')
+          || (ts.isElementAccessExpression(node) && literalName(node.argumentExpression) === 'diagnostic')
+          || (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)
+            && literalName(node.propertyName ?? node.name) === 'diagnostic')) reads.push(node.getText(file));
+        ts.forEachChild(node, visit);
+      };
+      visit(file);
+      return reads;
+    }
+    expect(diagnosticReads(`
+      const a = r.diagnostic;
+      const b = r ?. diagnostic;
+      const c = r [ 'diagnostic' ];
+      const d = r?.[ 'diagnostic' ];
+      const e = (r). diagnostic;
+      const { diagnostic: message } = r;
+    `)).toHaveLength(6);
+    expect(diagnosticReads(`
+      const label = 'r.diagnostic'; // r.diagnostic is not consumed here
+      const data = { diagnostic: 'definition only' };
+      const view = <p>{t('helper.diagnosticsTitle')}</p>;
+    `)).toEqual([]);
+    expect(diagnosticReads(source, fileURLToPath(new URL('../components/screens/settings/SettingsHelper.tsx', import.meta.url)))).toEqual([]);
+  });
+});
+
+it.each(['en-US', 'zh-CN', 'zh-TW', 'ru', 'fa'])('all installation stages have localized recovery copy in %s', locale => {
+  const translations = JSON.parse(readFileSync(new URL(`../i18n/locales/${locale}.json`, import.meta.url), 'utf8'));
+  for (const code of ['invalidInstallation', 'tokenWriteFailed', 'scriptWriteFailed', 'authorizationLaunchFailed', 'installerFailed', 'upgradeDeferred']) {
+    expect(translations.helper.actionError[code]).toEqual(expect.any(String));
+    expect(translations.helper.actionError[code].length).toBeGreaterThan(10);
+  }
+});

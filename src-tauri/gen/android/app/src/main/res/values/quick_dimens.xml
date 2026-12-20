@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="quick_radius">24dp</dimen>
+    <dimen name="quick_padding">12dp</dimen>
+    <!-- The touch target includes the space around the visible control. -->
+    <dimen name="quick_button">44dp</dimen>
+</resources>

@@ -1,0 +1,99 @@
+use crate::commands::guard_scan::top_level_fn_body;
+use crate::test_support::crate_code;
+
+/// **起核配置必须由后端读盘**（接线守卫，锚点失配自带 panic）。
+///
+/// 缺陷原形：签名收 `config: Value`，渲染端传 `app-store.config` —— 一份只靠
+/// `event:configChanged` → `loadConfig(true)` 异步刷新的内存副本。而 `start_inner` 从不读盘，
+/// 逐字用调用方给的那份 ⇒ 「写盘 → 立刻点启动」用的是**写之前**的配置（连带
+/// `attest_selected_exit` 从盘读 `selectedServerId` 而生成用陈旧值 → 可撞 `EXIT_MISMATCH`）。
+///
+/// 本守卫钉两件事：① 命令体内真的向 `state.config()` 取值 —— **只断言取值来源，不锁具体方法**
+/// （`current()` 与 `load_full()` 都是合法的「读盘」，锁死其中一个会让另一种写法误红）；
+/// ② 签名里**不得**再出现 `config: Value`。
+///
+/// ②「重新加回参数」这个变异形态其实**编译器已经先拦下了**（内部调用点不再传第三个实参 ⇒
+/// E0061）—— 实跑确认过。故 ② 真正独立覆盖的是「加回参数**并且**把各调用点重新接上」那种
+/// 能编译的退化；留着它是因为那种退化恰恰会静默恢复本缺陷。
+///
+/// 射程边界：**只管命令层**。[`ProxyRuntime::start`] 的 `Value` 参数是刻意保留的 ——
+/// `commands/updater::swap_core_with_restart` 要在停核**之前**钉住配置（「停完再读若失败
+/// 就没法把用户的代理恢复回去」），起核失败腿的单测也要注入压根无法落盘的配置
+/// （`bad_config()` 是非对象 JSON）。把读盘下沉进 `start_inner` 会同时砸掉这两者。
+///
+/// 端到端那一半（真点一次启动、核真拿到新配置）需要真核，列为真机确认项，不在此假装覆盖。
+///
+/// D14：原覆盖 `proxy_start`/`proxy_restart` 两个签名；`proxy_restart`（死 IPC command，D12 已删
+/// 前端调用点）已退役，现只钉 `proxy_start`。
+#[test]
+fn start_reads_the_config_from_disk_not_from_the_caller() {
+    let src = crate_code("commands/proxy.rs");
+    for (signature, delegation) in [
+        (
+            "pub async fn proxy_start(",
+            "proxy_start_with_admission(app, state, None, ios_legacy_recovery).await",
+        ),
+        (
+            "pub(crate) async fn proxy_start_automatic(",
+            "proxy_start_with_admission(app, state, Some(admission), false).await",
+        ),
+    ] {
+        let entry = top_level_fn_body(&src, signature);
+        assert!(
+            entry.contains(delegation),
+            "{signature} must use the shared admission path"
+        );
+        assert!(
+            !entry.contains("config: Value"),
+            "{signature} must not accept renderer config"
+        );
+    }
+    let body = top_level_fn_body(&src, "async fn proxy_start_with_admission(");
+    assert!(
+        body.contains("state.config().current()"),
+        "shared start must load backend config"
+    );
+    let load = body.find("state.config().current()").unwrap();
+    for start in [
+        "proxy.start_automatic(config, admission).await",
+        "proxy.start_ios_legacy_recovery(config).await",
+        "proxy.start(config).await",
+    ] {
+        assert!(
+            load < body
+                .find(start)
+                .expect("both admission variants must start the loaded config")
+        );
+    }
+    assert!(
+        !body.contains("config: Value"),
+        "shared start must not accept renderer config"
+    );
+}
+
+/// A status read that adopts the running iOS or Android Core must project that Core's exit.
+#[test]
+fn status_reads_the_exit_after_adopting_the_running_core() {
+    let src = crate_code("commands/proxy.rs");
+    let body = top_level_fn_body(&src, "pub async fn proxy_get_status(");
+    let adoptions: Vec<_> = body
+        .match_indices("state.proxy.adopt_system_core().await")
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        adoptions.len(),
+        2,
+        "iOS and Android status reads adopt the running Core"
+    );
+    for adopt in adoptions {
+        let rest = &body[adopt..];
+        let refresh = rest
+            .find("refresh_native_auto_observation().await")
+            .expect("status read refreshes the native exit after adopting");
+        let snapshot = rest.find("proxy_status_response(state.proxy())").unwrap();
+        assert!(
+            refresh < snapshot,
+            "the adopted Core's exit is read before its status"
+        );
+    }
+}

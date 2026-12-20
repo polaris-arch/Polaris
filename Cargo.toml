@@ -1,0 +1,127 @@
+# Polaris — Cargo workspace
+# crate 边界与职责见 docs/architecture.md
+[workspace]
+resolver = "2"
+members = ["src-tauri", "crates/*"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/polaris-arch/Polaris"
+
+# 集中声明：serde/serde_json 是 Rust JSON 序列化事实标准（无 stdlib 替代），config-engine 核心职责即产/消费
+# sing-box JSON config（sing-box check 输入）；src-tauri 主进程已用（既有依赖，非新增第三方）。
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# regex = Rust 正则事实标准；unlock checker 需正则提取 Disney countryCode / Gemini region 码（无 stdlib 替代）。
+regex = "1"
+# async-trait = trait 中 async fn 所需（Rust 2024 前的 stable 缺省）—— unlock 的 UnlockHttp::request 异步签名。
+async-trait = "0.1"
+# futures = async 工具：unlock 并发齐射 6 checker（join_all），无依赖则需手搓 VecFuture。
+futures = "0.3"
+
+# ════════════════════════════════════════════════════════════════════════════
+# 发行构型
+# ════════════════════════════════════════════════════════════════════════════
+#
+# `strip = "symbols"`：发行二进制此前保留完整 `.symtab`（111628 个符号 / 54 MB）与 144 处
+# 构建机绝对路径（`/home/<user>/...`）。前者是逆向的免费地图，后者直接泄露构建环境。
+#
+# **加它之前必须先有门 2**（`src-tauri/tests/test_only_symbols_gated.rs`）：在此之前
+# `nm target/release/polaris | grep Mock` 是唯一能实测「测试替身没进二进制」的手段，strip 掉就没了。
+# 门 2 已建成，并在 2026-08-30 的发行构建上留下最后一次 nm 取证：MockFs / MockFailOp /
+# MemoryStateStore / MemoryDownload / FixedClock / SubstringSelector / VecStatusStream **各 0 处**
+# （命中的 `FakeIpConfig` 是 sing-box `dns.fakeip` 的协议概念，`DummyHash` 来自第三方 crate）。
+#
+# **不得在本段写 `debug-assertions = true`**：L1/L2 的逃生门信任级分流谓词是
+# `cfg!(any(debug_assertions, test))`，它成立的前提正是发行构型下 `debug_assertions` 为假。
+# 写了 ⇒ 信任级校验整条失效，不报错、不转红、不改任何测试计数。
+# 这条由 `src-tauri/tests/release_escape_hatches.rs::release_profiles_must_not_enable_debug_assertions`
+# 强制，不是靠本注释自觉。
+#
+# `lto = "fat"` + `codegen-units = 1`：全平台开 LTO。依据 2026-09-07 的实测——Android
+# arm64 `libpolaris_lib.so` 46.6 MB → 32.9 MB（−73.0% vs debug），构建时间 +约 3 分钟（4m46s→7m41s）。
+#
+# **禁止在本段写 `panic = "abort"`**：`src-tauri/src/runtime/subscription_parse.rs:274` 与
+# `src-tauri/src/commands/subscription/create.rs:86` 两处**生产路径**靠 `catch_unwind` 接住
+# 畸形订阅解析时的 panic；改成 abort 会让这两处兜底静默失效，一 panic 直接崩溃整个 App。
+# 这条由 `src-tauri/tests/release_escape_hatches.rs::release_profile_must_enable_lto_without_panic_abort`
+# 强制，不是靠本注释自觉。
+[profile.release]
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
+
+# 上游版本要求落后于本仓已用最新版的第三方 crate，改用 vendor/ 下只改依赖要求的副本，清单与删除条件见 vendor/README.md。
+[patch.crates-io]
+tauri-plugin-notification = { path = "vendor/tauri-plugin-notification" }
+tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }
+os_info = { path = "vendor/os_info" }
+wreq-util = { path = "vendor/wreq-util" }
+auto-launch = { path = "vendor/auto-launch" }
+png = { path = "vendor/png" }
+petgraph = { path = "vendor/petgraph" }
+clang-sys = { path = "vendor/clang-sys" }
+soup3-sys = { path = "vendor/soup3-sys" }
+tonic = { path = "vendor/tonic" }
+tonic-build = { path = "vendor/tonic-build" }
+tonic-prost-build = { path = "vendor/tonic-prost-build" }
+swift-rs = { path = "vendor/swift-rs" }
+bindgen = { path = "vendor/bindgen" }
+tauri-plugin-opener = { path = "vendor/tauri-plugin-opener" }
+tauri-utils = { path = "vendor/tauri-utils" }
+tauri-plugin = { path = "vendor/tauri-plugin" }
+tauri-plugin-fs = { path = "vendor/tauri-plugin-fs" }
+mio = { path = "vendor/mio" }
+tokio = { path = "vendor/tokio" }
+socket2 = { path = "vendor/socket2" }
+tempfile = { path = "vendor/tempfile" }
+rustls-platform-verifier = { path = "vendor/rustls-platform-verifier" }
+winapi-util = { path = "vendor/winapi-util" }
+winreg = { path = "vendor/winreg" }
+muda = { path = "vendor/muda" }
+tray-icon = { path = "vendor/tray-icon" }
+window-vibrancy = { path = "vendor/window-vibrancy" }
+rfd = { path = "vendor/rfd" }
+ring = { path = "vendor/ring" }
+ndk-sys = { path = "vendor/ndk-sys" }
+ndk = { path = "vendor/ndk" }
+tao = { path = "vendor/tao" }
+dlopen2 = { path = "vendor/dlopen2" }
+libloading = { path = "vendor/libloading" }
+jni = { path = "vendor/jni" }
+wry = { path = "vendor/wry" }
+tauri-runtime = { path = "vendor/tauri-runtime" }
+tauri-runtime-wry = { path = "vendor/tauri-runtime-wry" }
+tauri = { path = "vendor/tauri" }
+webview2-com = { path = "vendor/webview2-com" }
+webview2-com-sys = { path = "vendor/webview2-com-sys" }
+serde_with = { path = "vendor/serde_with" }
+dbus = { path = "vendor/dbus" }
+errno = { path = "vendor/errno" }
+gio-sys = { path = "vendor/gio-sys" }
+rustix = { path = "vendor/rustix" }
+uds_windows = { path = "vendor/uds_windows" }
+zbus = { path = "vendor/zbus" }
+zruntime = { path = "vendor/zruntime" }
+zocket = { path = "vendor/zocket" }
+redox_users = { path = "vendor/redox_users" }
+reqwest = { path = "vendor/reqwest" }
+tauri-winrt-notification = { path = "vendor/tauri-winrt-notification" }
+gethostname = { path = "vendor/gethostname" }
+parking_lot_core = { path = "vendor/parking_lot_core" }
+webview2-com-macros = { path = "vendor/webview2-com-macros" }
+derive_more-impl = { path = "vendor/derive_more-impl" }
+jni-sys-macros = { path = "vendor/jni-sys-macros" }
+num_enum_derive = { path = "vendor/num_enum_derive" }
+phf_macros = { path = "vendor/phf_macros" }
+prost-derive = { path = "vendor/prost-derive" }
+serialize-to-javascript-impl = { path = "vendor/serialize-to-javascript-impl" }
+tao-macros = { path = "vendor/tao-macros" }
+tauri-codegen = { path = "vendor/tauri-codegen" }
+tauri-macros = { path = "vendor/tauri-macros" }
+typed-builder-macro = { path = "vendor/typed-builder-macro" }
+windows-implement = { path = "vendor/windows-implement" }
+windows-interface = { path = "vendor/windows-interface" }

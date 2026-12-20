@@ -1,0 +1,232 @@
+//! Read-only compiled selection. Returned manifests are inputs, never execution authority.
+use crate::admitted_payload::sha256_hex;
+use polaris_helper_proto::core_manifest::{CoreFile, CoreId, CoreManifest};
+#[cfg(all(feature = "formal-selection", feature = "local-development-selection"))]
+compile_error!("FormalSelection and LocalDevelopmentSelection are mutually exclusive");
+#[cfg(not(any(feature = "formal-selection", feature = "local-development-selection")))]
+compile_error!("an explicit compiled selection is required");
+#[cfg(all(feature = "local-development-selection", not(target_os = "linux")))]
+compile_error!("local development exact-object execution is supported only on Linux");
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionLane {
+    Formal,
+    LocalDevelopment,
+}
+pub fn selection_lane() -> SelectionLane {
+    #[cfg(feature = "local-development-selection")]
+    {
+        std::hint::black_box(LOCAL_DEVELOPMENT_BINARY_MARKER);
+        SelectionLane::LocalDevelopment
+    }
+    #[cfg(not(feature = "local-development-selection"))]
+    {
+        SelectionLane::Formal
+    }
+}
+#[cfg(feature = "local-development-selection")]
+pub const LOCAL_DEVELOPMENT_BINARY_MARKER: &[u8] = b"POLARIS_SELECTION_LOCAL_DEVELOPMENT_V1";
+pub const COMPILED_DEVELOPMENT_CONTRACT: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/local-development-contract.json"));
+/// Build-time verified data; neither paths nor this marker grant execution authority.
+pub const COMPILED_DEVELOPMENT_SELECTION: &[u8] = include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/local-development-selection.json"
+));
+#[cfg(feature = "local-development-selection")]
+pub(crate) mod development;
+pub fn selected_contract() -> Result<&'static str, String> {
+    #[cfg(feature = "local-development-selection")]
+    {
+        development::contract_raw()
+    }
+    #[cfg(not(feature = "local-development-selection"))]
+    {
+        Ok(RELEASE_CONTRACT)
+    }
+}
+pub(crate) fn selected_pure_manifest(platform: &str) -> Result<CoreManifest, String> {
+    #[cfg(feature = "local-development-selection")]
+    {
+        development::manifest(platform)
+    }
+    #[cfg(not(feature = "local-development-selection"))]
+    {
+        formal_manifest(platform)
+    }
+}
+pub const RELEASE_CONTRACT: &str =
+    include_str!("../../../scripts/desktop-core/release-contract.json");
+pub const COMPILED_INSTALLATION: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/selected-core-manifest.json"));
+
+fn formal_source_commit(platform: &str) -> Result<String, String> {
+    let contract: serde_json::Value =
+        serde_json::from_str(RELEASE_CONTRACT).map_err(|_| "invalid compiled source contract")?;
+    let source = contract["platforms"][platform]["sourceCommit"]
+        .as_str()
+        .ok_or("missing compiled source identity")?;
+    if source.len() != 40
+        || !source
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err("invalid compiled source identity".into());
+    }
+    Ok(source.to_owned())
+}
+
+pub fn selected_source_commit(platform: &str) -> Result<String, String> {
+    #[cfg(feature = "local-development-selection")]
+    {
+        development::source(platform)
+    }
+    #[cfg(not(feature = "local-development-selection"))]
+    {
+        formal_source_commit(platform)
+    }
+}
+
+/// Private check-only admission consumes compiled identity, never an environment
+/// digest. Missing/analysis-only installation identities cannot select a profile.
+pub fn selected_check_source(platform: &str) -> Result<(String, String), String> {
+    selected_manifest(platform)?;
+    let source = selected_source_commit(platform)?;
+    Ok((source, sha256_hex(selected_contract()?.as_bytes())))
+}
+
+/// Runtime environment cannot switch the compiled choice. Dashboard/data
+/// resource lookup is unchanged.
+pub fn selected_payload_dirs(formal: &[&str]) -> Result<Vec<String>, String> {
+    #[cfg(feature = "local-development-selection")]
+    {
+        let _ = formal;
+        development::manifest(current_platform()?)?;
+        Ok(vec![".local-development/linux".into()])
+    }
+    #[cfg(not(feature = "local-development-selection"))]
+    {
+        Ok(formal.iter().map(|value| (*value).to_owned()).collect())
+    }
+}
+
+pub fn selected_manifest(platform: &str) -> Result<CoreManifest, String> {
+    if COMPILED_INSTALLATION != b"null" {
+        let selected = polaris_helper_proto::core_manifest::InstalledCoreManifest::parse(
+            COMPILED_INSTALLATION,
+            sha256_hex,
+        )
+        .map_err(|_| "CORE_BUNDLE_MISMATCH: invalid compiled installation identity")?;
+        if selected.core.platform != platform {
+            return Err("CORE_BUNDLE_MISMATCH: compiled platform differs".into());
+        }
+        let expected = selected_pure_manifest(platform)?;
+        let selected_id = selected
+            .core
+            .id(sha256_hex)
+            .map_err(|_| "invalid selected formal id")?;
+        let expected_id = expected
+            .id(sha256_hex)
+            .map_err(|_| "invalid expected formal id")?;
+        if selected_id != expected_id {
+            return Err("CORE_BUNDLE_MISMATCH: compiled formal selection differs".into());
+        }
+        return Ok(selected.core);
+    }
+    #[cfg(feature = "installed-development-selection")]
+    {
+        Err("CORE_BUNDLE_MISMATCH: local App installation identity missing".into())
+    }
+    #[cfg(not(feature = "installed-development-selection"))]
+    {
+        selected_pure_manifest(platform)
+    }
+}
+
+pub fn formal_manifest(platform: &str) -> Result<CoreManifest, String> {
+    let contract: serde_json::Value = serde_json::from_str(RELEASE_CONTRACT)
+        .map_err(|_| "CORE_BUNDLE_MISMATCH: invalid compiled identity")?;
+    let row = &contract["platforms"][platform];
+    let read_file = |value: &serde_json::Value| -> Result<CoreFile, String> {
+        Ok(CoreFile {
+            name: value["member"]
+                .as_str()
+                .ok_or("CORE_BUNDLE_MISMATCH: missing member")?
+                .to_string(),
+            bytes: value["bytes"]
+                .as_u64()
+                .ok_or("CORE_BUNDLE_MISMATCH: missing size")?,
+            sha256: value["sha256"]
+                .as_str()
+                .ok_or("CORE_BUNDLE_MISMATCH: missing hash")?
+                .to_string(),
+        })
+    };
+    let mut files = vec![read_file(&row["core"])?];
+    if !row["sidecar"].is_null() {
+        files.push(read_file(&row["sidecar"])?);
+    }
+    let manifest = CoreManifest {
+        platform: platform.to_string(),
+        version: contract["version"]
+            .as_str()
+            .ok_or("CORE_BUNDLE_MISMATCH: missing version")?
+            .to_string(),
+        provider_fingerprint: formal_provider_fingerprint(RELEASE_CONTRACT, &contract, row)?,
+        files,
+        helper_sha256: None,
+        cleaner_sha256: None,
+    };
+    manifest
+        .validate()
+        .map_err(|reason| format!("CORE_BUNDLE_MISMATCH: {reason}"))?;
+    Ok(manifest)
+}
+
+pub fn formal_provider_fingerprint(
+    raw: &str,
+    contract: &serde_json::Value,
+    row: &serde_json::Value,
+) -> Result<String, String> {
+    if contract["schema"] != "polaris-upstream-native-release-consumer-v1" {
+        return Err("CORE_BUNDLE_MISMATCH: unsupported release contract".into());
+    }
+    if row.get("providerFingerprint").is_some() || row.get("providerIdentity").is_some() {
+        return Err("CORE_BUNDLE_MISMATCH: unverified upstream producer identity".into());
+    }
+    let mut bytes = b"polaris-upstream-native-installation-v1\0".to_vec();
+    bytes.extend_from_slice(raw.as_bytes());
+    Ok(sha256_hex(&bytes))
+}
+
+pub fn selected_id(platform: &str) -> Result<CoreId, String> {
+    selected_manifest(platform)?
+        .id(sha256_hex)
+        .map_err(|reason| format!("CORE_BUNDLE_MISMATCH: {reason}"))
+}
+
+/// Installation utility data pin, never an execution or installed-manifest grant.
+/// The helper is built before its own hash can be frozen into the App's
+/// installation manifest. Only that exact formal bootstrap state may read the
+/// same compiled contract's content-only id; all other selections stay strict.
+pub fn selected_installer_id(platform: &str) -> Result<CoreId, String> {
+    #[cfg(feature = "formal-selection")]
+    if COMPILED_INSTALLATION == br#"{"schema":"polaris-formal-desktop-unavailable-v1"}"# {
+        return formal_manifest(platform)?
+            .id(sha256_hex)
+            .map_err(|reason| format!("CORE_BUNDLE_MISMATCH: {reason}"));
+    }
+    selected_id(platform)
+}
+
+pub fn current_platform() -> Result<&'static str, String> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Ok("linux"),
+        ("windows", "x86_64") => Ok("win"),
+        ("macos", "x86_64") => Ok("mac-x64"),
+        ("macos", "aarch64") => Ok("mac-arm64"),
+        _ => Err("CORE_BUNDLE_MISMATCH: no desktop selected identity".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

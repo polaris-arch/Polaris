@@ -1,0 +1,97 @@
+{
+  "schema": "polaris-selected-tls-support-catalog-v1",
+  "stableSupport": {
+    "defaultFingerprint": "chrome",
+    "profiles": [
+      {
+        "id": "random",
+        "displayName": "Random browser",
+        "selection": "process-browser"
+      },
+      {
+        "id": "randomized",
+        "displayName": "Randomized ClientHello",
+        "selection": "process-seeded-generator"
+      },
+      {
+        "id": "chrome",
+        "displayName": "Chrome (Auto)",
+        "selection": "profile"
+      },
+      {
+        "id": "chrome_155",
+        "displayName": "Chrome 155",
+        "selection": "profile"
+      },
+      {
+        "id": "chrome_133",
+        "displayName": "Chrome 133",
+        "selection": "profile"
+      },
+      {
+        "id": "firefox",
+        "displayName": "Firefox (Auto)",
+        "selection": "profile"
+      },
+      {
+        "id": "firefox_148",
+        "displayName": "Firefox 148",
+        "selection": "profile"
+      },
+      {
+        "id": "firefox_120",
+        "displayName": "Firefox 120",
+        "selection": "profile"
+      },
+      {
+        "id": "edge",
+        "displayName": "Edge (Auto)",
+        "selection": "profile"
+      },
+      {
+        "id": "safari",
+        "displayName": "Safari (Auto)",
+        "selection": "profile"
+      },
+      {
+        "id": "safari_26_3",
+        "displayName": "Safari 26.3",
+        "selection": "profile"
+      },
+      {
+        "id": "safari_16_0",
+        "displayName": "Safari 16.0",
+        "selection": "profile"
+      },
+      {
+        "id": "360",
+        "displayName": "360 (Auto)",
+        "selection": "profile"
+      },
+      {
+        "id": "qq",
+        "displayName": "QQ (Auto)",
+        "selection": "profile"
+      },
+      {
+        "id": "ios",
+        "displayName": "iOS (Auto)",
+        "selection": "profile"
+      },
+      {
+        "id": "android",
+        "displayName": "Android 11 OkHttp",
+        "selection": "profile"
+      }
+    ],
+    "legacyChromeAliases": [
+      "chrome_psk",
+      "chrome_psk_shuffle",
+      "chrome_padding_psk_shuffle",
+      "chrome_pq",
+      "chrome_pq_psk"
+    ],
+    "randomSemantics": "one browser Auto template selected per process; libbox instance restart does not reselect",
+    "randomizedSemantics": "weighted randomized generator with process-scoped seed; not a browser draw and not guaranteed different per connection"
+  }
+}

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher renders these resources outside the App. CSS equivalents live in ui/src/styles/tokens.css. -->
+<resources>
+    <color name="quick_surface">#131A22</color>
+    <color name="quick_surface_2">#1D252D</color>
+    <color name="quick_line">#38414B</color>
+    <color name="quick_fg">#EEF1F5</color>
+    <color name="quick_fg_dim">#C4CBD4</color>
+    <color name="quick_fg_faint">#B0B7C0</color>
+    <color name="quick_flow_hi">#99C9FF</color>
+    <color name="quick_ok">#90DCA6</color>
+    <color name="quick_ok_weak">#152F1E</color>
+    <color name="quick_warn">#F0BD76</color>
+    <color name="quick_dn">#65D2DA</color>
+    <color name="quick_up">#D6B1F4</color>
+    <color name="quick_ok_outline">#6190DCA6</color>
+</resources>

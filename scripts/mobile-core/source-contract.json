@@ -1,0 +1,196 @@
+{
+  "schema": "polaris-mobile-fork-input-v1",
+  "state": "reviewed-source-tag-bound; exact App mobile component receipts and acceptance pending",
+  "role": "mobile",
+  "repository": "polaris-arch/sing-box-polaris",
+  "repositoryId": 1421657509,
+  "sourceURL": "https://github.com/polaris-arch/sing-box-polaris",
+  "version": "1.15.0-polaris-beta.1",
+  "sourceCommit": "45780fda3c12e2aefd5955cbfbe8b43dc148f6ed",
+  "sourceTree": "cb992f21114966cc95eff2099dbba44499a0479e",
+  "goModule": "github.com/sagernet/sing-box",
+  "sourceOverlay": 0,
+  "patches": [],
+  "dependencyPatches": [],
+  "goVersion": "1.27.5",
+  "gomobileVersion": "v0.1.13",
+  "gobindVersion": "v0.1.13",
+  "linkerFlags": "-X runtime.godebugDefault=multipathtcp=0,tlssha1=1,tlsdemote256ecc=0 -checklinkname=0",
+  "android": {
+    "targets": [
+      "android/arm64",
+      "android/arm",
+      "android/386",
+      "android/amd64"
+    ],
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86",
+      "x86_64"
+    ],
+    "minimumAPI": 24,
+    "minimumLoadAlignment": 16384,
+    "javaMajor": 17,
+    "ndkArchivePath": "scripts/mobile-core/ndk-r30-linux.json",
+    "bootclasspath": {
+      "platform": "android-37.0",
+      "sha256": "bf1b4387cc7ca94fc6ef684f040d9d16fbf16248e181819f020736ea2053f177"
+    },
+    "tags": [
+      "with_gvisor",
+      "with_quic",
+      "with_wireguard",
+      "with_utls",
+      "with_naive_outbound",
+      "with_clash_api",
+      "with_openvpn",
+      "with_openconnect",
+      "with_ikev2",
+      "badlinkname",
+      "tfogo_checklinkname0",
+      "with_tailscale",
+      "ts_omit_logtail",
+      "ts_omit_ssh",
+      "ts_omit_drive",
+      "ts_omit_taildrop",
+      "ts_omit_webclient",
+      "ts_omit_doctor",
+      "ts_omit_capture",
+      "ts_omit_kube",
+      "ts_omit_aws",
+      "ts_omit_synology",
+      "ts_omit_bird"
+    ],
+    "outputName": "polaris-box-1.15.0-polaris-beta.1-android.aar",
+    "javaPackage": "io.nekohasekai",
+    "libname": "box",
+    "legacyAPI21Enabled": false
+  },
+  "apple": {
+    "targets": [
+      "ios/arm64",
+      "iossimulator/arm64"
+    ],
+    "slices": [
+      "ios-arm64",
+      "ios-arm64-simulator"
+    ],
+    "minimumOS": "18.5",
+    "appMinimumOS": "18.5",
+    "minimumXcodeExclusive": "27.1",
+    "tags": [
+      "with_gvisor",
+      "with_quic",
+      "with_wireguard",
+      "with_utls",
+      "with_naive_outbound",
+      "with_clash_api",
+      "with_openvpn",
+      "with_openconnect",
+      "with_ikev2",
+      "badlinkname",
+      "tfogo_checklinkname0",
+      "with_tailscale",
+      "ts_omit_logtail",
+      "ts_omit_ssh",
+      "ts_omit_drive",
+      "ts_omit_taildrop",
+      "ts_omit_webclient",
+      "ts_omit_doctor",
+      "ts_omit_capture",
+      "ts_omit_kube",
+      "ts_omit_aws",
+      "ts_omit_synology",
+      "ts_omit_bird",
+      "with_dhcp",
+      "grpcnotrace",
+      "with_low_memory"
+    ],
+    "libname": "box",
+    "frameworkName": "Libbox.xcframework",
+    "outputName": "polaris-box-1.15.0-polaris-beta.1-ios-xcframework.zip",
+    "linkage": "static; build-time verified App and PacketTunnel link",
+    "macOSTvOSIncluded": false
+  },
+  "scope": "Common immutable source candidate, separate formal mobile binding/tool/platform inputs; CLI/OpenWrt and diagnostic mobile receipts do not sign mobile artifacts",
+  "toolchainDecision": "The declared Go, gomobile and gobind versions match the reviewed source; stable r30 and existing platform profiles are unchanged. Historical source/diagnostic receipts retain their original identity.",
+  "budget": {
+    "cacheSlotsPerPlatform": 1,
+    "buildPeakReserveBytes": 17179869184,
+    "cacheMaxBytes": 21474836480,
+    "workspacePolicy": "Explicit fixed caller-owned source/work/cache slots and exclusive build lease; no global Go/gomobile/NDK upgrade, no per-run full source copies"
+  },
+  "sourcePolicy": {
+    "schema": "polaris-reviewed-kernel-source-v4",
+    "sourceCommit": "45780fda3c12e2aefd5955cbfbe8b43dc148f6ed",
+    "sourceTree": "cb992f21114966cc95eff2099dbba44499a0479e",
+    "goVersion": "1.27.5",
+    "goDirective": "1.27.0",
+    "toolchain": "go1.27.5",
+    "vendors": {
+      "github.com/sagernet/sing-tun": {
+        "version": "v0.9.7-0.20261210153315-5f062b671157",
+        "replacementPath": "./third_party/sing-tun"
+      },
+      "github.com/sagernet/tailscale": {
+        "version": "v1.106.3-sing-box-1.15-mod.1",
+        "replacementPath": "./third_party/tailscale"
+      },
+      "github.com/metacubex/utls": {
+        "version": "v1.9.0-alpha.1",
+        "replacementPath": "./third_party/metacubex-utls"
+      },
+      "github.com/sagernet/cronet-go": {
+        "version": "v0.0.0-20261126083600-ccefd17767e7",
+        "replacementPath": "./third_party/cronet-go"
+      },
+      "github.com/sagernet/fswatch": {
+        "version": "v0.1.3-0.20261206004412-0f3da2cc8c36",
+        "replacementPath": "./third_party/fswatch"
+      },
+      "github.com/sagernet/sing": {
+        "version": "v0.9.7-0.20261206004715-de294b3b5cc2",
+        "replacementPath": "./third_party/sing"
+      },
+      "github.com/sagernet/sing-quic": {
+        "version": "v0.7.2-0.20261207120018-5d931954bd65",
+        "replacementPath": "./third_party/sing-quic"
+      },
+      "github.com/sagernet/wireguard-go": {
+        "version": "v0.0.8-0.20261126003404-5825d8004736",
+        "replacementPath": "./third_party/wireguard-go"
+      },
+      "github.com/database64128/tfo-go/v2": {
+        "version": "v2.4.2",
+        "replacementPath": "./third_party/tfo-go"
+      },
+      "github.com/sagernet/sing-vmess": {
+        "version": "v0.2.9-0.20261130040717-f97239c0f17e",
+        "replacementPath": "./third_party/sing-vmess"
+      },
+      "github.com/libp2p/go-nat": {
+        "version": "v1.0.1-0.20250821073202-01afc089f138",
+        "replacementPath": "./third_party/go-nat"
+      },
+      "github.com/sagernet/sing-openconnect": {
+        "version": "v0.1.1-0.20261212042432-a68be7bbf3dd",
+        "replacementPath": "./third_party/sing-openconnect"
+      },
+      "github.com/sagernet/sing-openvpn": {
+        "version": "v0.1.1-0.20261212042432-d665e5f26dc0",
+        "replacementPath": "./third_party/sing-openvpn"
+      },
+      "github.com/google/nftables": {
+        "version": "v0.3.1-0.20261116164147-4ffa86fab994",
+        "replacementPath": "./third_party/google-nftables"
+      },
+      "github.com/sagernet/netlink": {
+        "version": "v0.0.0-20261125120807-b006b90aa077",
+        "replacementPath": "./third_party/netlink"
+      }
+    }
+  },
+  "sourceTag": "v1.15.0-polaris-beta.1",
+  "sourceTagObject": "3601c677627dd4fc964e249ea56ede9d113027dc"
+}

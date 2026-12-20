@@ -1,0 +1,255 @@
+/**
+ * Modal 原语 —— 原生 `<dialog>` + `showModal()`（§1.2 选型：三端 floor 实证过线）。
+ *
+ * 原生免费得到（替代原型 ~60 行手写 trapFocus + .fx-sentinel 哨兵，整套弃掉）：
+ *  - top-layer 渲染（不吃 z-index 战争、不被 ancestor overflow 裁切）
+ *  - showModal 使背景 inert（焦点圈禁 + 指针锁定）
+ *  - ESC → `cancel` 事件
+ *  - `::backdrop` 遮罩
+ *
+ * 自补（原生不给的）：
+ *  - **scrim 点击关闭**：pointerdown+pointerup **均落 dialog 元素本身**（=backdrop 区，e.target===dialog）
+ *    才关 —— 防文本拖选出界误关（§1.2）。
+ *  - **显式初始聚焦**：showModal 后聚焦 dlg-body 首个可聚焦控件（不赌 autofocus 的 WebKit quirk）。
+ *  - **Tab 首尾循环**：原生 inert 限制页面背景，但焦点仍可能离开文档。由顶层弹窗补上边界跳转。
+ *  - **关闭焦点还原**：保底记录 showModal 前 activeElement，卸载时还原（原型 :3823 语义）。
+ *  - **ESC 优先级链**：Csel 消费菜单内的 Esc，阻止同一次按键关闭弹窗。
+ *    原生 cancel 和遮罩点击通过 ModalContext.cselCloseRef 先关仍打开的菜单。
+ *
+ * 嵌套：每个入栈弹窗 = 一个本组件实例，mount 时 showModal（叠 top-layer 顶层），unmount 时 close。
+ * DialogHost 按 store.stack 顺序渲染，天然映射叠放次序；ESC/scrim 只作用最顶层（原生只向顶层 dialog 派 cancel）。
+ */
+
+import {
+  createContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+  type MutableRefObject,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+import { useDialogTopLayerStore } from './dialog-top-layer';
+import { useAppStore } from '@/store/app-store';
+
+/** Modal 向子树（Csel）暴露的协作上下文。 */
+export interface ModalContextValue {
+  /**
+   * 当前打开的 csel 的关闭函数（null = 无 csel 打开）。
+   * Csel 打开时写入、关闭时置 null；Modal 的 cancel/scrim 处理据此实现「先关菜单，再关弹窗」。
+   */
+  cselCloseRef: MutableRefObject<(() => void) | null>;
+}
+
+export const ModalContext = createContext<ModalContextValue | null>(null);
+
+export interface ModalProps {
+  /** 标题图标（dlg-ic 内 svg）。 */
+  icon: ReactNode;
+  /** 标题文案。 */
+  title: string;
+  titleHelp?: ReactNode;
+  /** aria-labelledby 目标 id（挂在标题 <b> 上）。 */
+  titleId: string;
+  /** 请求关闭（ESC / scrim / X）。由调用方决定 pop 语义（含脏态确认等）。 */
+  onClose: () => void;
+  /** 忙碌且不可被打断的提交阶段：所有关闭意图都被原子阻断。 */
+  closeDisabled?: boolean;
+  /** footer 按钮组。 */
+  footer: ReactNode;
+  /** body 内容（自动包 .dlg-body）。 */
+  children: ReactNode;
+  /** dialog 额外类名。 */
+  className?: string;
+  /**
+   * dialog 元素内联样式（原型个别弹窗按 id 覆写宽度，如 #wg-dialog/#res-catalog-dialog 的
+   * `style="width:min(480px,100%)"` —— 原型本身就是内联样式而非 class，逐字对齐同法）。
+   */
+  style?: CSSProperties;
+}
+
+function firstFocusTarget(dialog: HTMLDialogElement): HTMLElement {
+  const body = dialog.querySelector<HTMLElement>('.dlg-body');
+  const scope = body ?? dialog;
+  // 只自动聚焦「输入类」控件（input/textarea/显式 autofocus）——聚焦输入框显示焦点环是预期 UX。
+  // 不再兜底聚焦首个普通按钮（真机：无输入的弹窗如 TS 登录/确认框会把首个 seg tab / dialog 自身
+  // 聚焦成一圈醒目蓝框，用户明确反感）；无输入时聚焦 dialog 容器本身（CSS 已置 outline:none，无环），
+  // 键盘用户仍可 Tab 到按钮。
+  // **显式落点优先**：`[data-autofocus]` 是调用方点名要聚焦的那一个，必须先查、单独查。
+  // 与下面的通用选择器写在同一条逗号列表里是不行的——`querySelector` 返回的是**文档序**首个匹配，
+  // 不是"按选择器优先级"，故「订阅弹窗要求聚焦 URL 框」会被排在它前面的名称框吃掉
+  // （真实症状：更多菜单里「编辑 URL」和「重命名」聚焦到同一个框，两项失去区分）。
+  // 用 data-* 属性而非 React 的 `autoFocus`：后者由 React 在挂载时自行 .focus()、不落 DOM 属性，
+  // 既查不到、又会被随后跑的本函数覆盖。
+  const explicit = scope.querySelector<HTMLElement>('[data-autofocus]');
+  const target =
+    explicit ??
+    scope.querySelector<HTMLElement>(
+      '[autofocus], input:not([disabled]):not([type="hidden"]), textarea:not([disabled])',
+    );
+  return target ?? dialog;
+}
+
+export function Modal({
+  icon,
+  title,
+  titleHelp,
+  titleId,
+  onClose,
+  closeDisabled = false,
+  footer,
+  children,
+  className,
+  style,
+}: ModalProps) {
+  const { t } = useTranslation();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const privacyMode = useAppStore((state) => state.privacyMode);
+  const resumeFocus = useRef<HTMLElement | null>(null);
+  const cselCloseRef = useRef<(() => void) | null>(null);
+  // pointerdown 是否落在 backdrop（dialog 元素本身）—— 防拖选出界误关。
+  const downOnBackdropRef = useRef(false);
+  // onClose 用 ref 存最新值，避免进 effect 依赖数组导致 showModal 重跑。
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || privacyMode) return;
+    const ownerDocument = dialog.ownerDocument;
+    // 记录打开前焦点（StrictMode 双跑：cleanup 已把焦点还原到 trigger，故重跑时再次捕获仍是 trigger）。
+    const prevFocus = document.activeElement as HTMLElement | null;
+    if (!dialog.open) dialog.showModal();
+    if (resumeFocus.current && dialog.contains(resumeFocus.current)) resumeFocus.current.focus();
+    else firstFocusTarget(dialog).focus();
+    // 登记进 top-layer 元素栈 —— toast 要挂到「最顶层弹窗」的子树里才不会被 ::backdrop 压住
+    // （理由与实测见 ./dialog-top-layer.ts 模块头）。**必须在 showModal 之后**：登记的语义是
+    // 「这个元素现在在 top-layer 里」，提前登记会让 toast 挂到一个还没提层的节点上。
+    const { register, unregister } = useDialogTopLayerStore.getState();
+    register(dialog);
+
+    // The toast portal is inside the dialog in the DOM, outside it in React. Listen after React's Csel handlers.
+    const wrapTab = (e: KeyboardEvent) => {
+      // WebKitGTK can report Shift+Tab as key=Unidentified with code=Tab.
+      if ((e.key !== 'Tab' && !(e.key === 'Unidentified' && e.code === 'Tab')) ||
+          e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const layers = useDialogTopLayerStore.getState().els;
+      if (layers[layers.length - 1] !== dialog || !(e.target instanceof Node) || !dialog.contains(e.target)) return;
+
+      const targets = Array.from(dialog.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex]'))
+        .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') &&
+          !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0 &&
+          getComputedStyle(element).visibility === 'visible');
+      const active = ownerDocument.activeElement;
+      const first = targets[0];
+      const last = targets[targets.length - 1];
+      if (active !== dialog && first && active !== (e.shiftKey ? first : last)) return;
+
+      e.preventDefault();
+      (e.shiftKey ? last ?? dialog : first ?? dialog).focus();
+    };
+    ownerDocument.addEventListener('keydown', wrapTab);
+    return () => {
+      ownerDocument.removeEventListener('keydown', wrapTab);
+      if (dialog.contains(document.activeElement)) resumeFocus.current = document.activeElement as HTMLElement;
+      unregister(dialog);
+      if (dialog.open) {
+        // WebKit 会把 close() 自动还给按钮的焦点当成键盘焦点，鼠标取消也会亮圈、弹提示。
+        // 只在原生关闭期间跳过按钮，交给下方的 focus() 按实际输入方式还原。
+        const opener = prevFocus instanceof HTMLButtonElement && !prevFocus.inert ? prevFocus : null;
+        if (opener) opener.inert = true;
+        dialog.close();
+        if (opener) opener.inert = false;
+      }
+      if (!useAppStore.getState().privacyMode && prevFocus?.isConnected) {
+        prevFocus.focus();
+        const layers = useDialogTopLayerStore.getState().els;
+        const top = layers[layers.length - 1];
+        // A confirmation and its parent can unmount in the same commit.
+        // The child can still make the opener inert during the parent's cleanup.
+        if (document.activeElement !== prevFocus && top && !top.contains(prevFocus)) {
+          queueMicrotask(() => {
+            if (!dialog.isConnected && prevFocus.isConnected && document.activeElement === document.body &&
+                !useAppStore.getState().privacyMode && useDialogTopLayerStore.getState().els.length === 0) {
+              prevFocus.focus();
+            }
+          });
+        }
+      }
+    };
+  }, [privacyMode]);
+
+  // Lock teardown runs in the same layout phase. Restore top-dialog focus afterward,
+  // when the lock no longer makes this subtree inert.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const layers = useDialogTopLayerStore.getState().els;
+    if (privacyMode || !dialog?.open || layers[layers.length - 1] !== dialog) return;
+    const target = resumeFocus.current && dialog.contains(resumeFocus.current) ? resumeFocus.current : firstFocusTarget(dialog);
+    const previous = document.activeElement;
+    target.focus();
+    if (document.activeElement === target) return;
+
+    // WebKit can defer focus until the lock dialog has left the native top layer.
+    const frame = requestAnimationFrame(() => {
+      const current = useDialogTopLayerStore.getState().els;
+      if (document.activeElement === previous && dialog.open && current[current.length - 1] === dialog &&
+          !useAppStore.getState().privacyMode && target.isConnected) target.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [privacyMode]);
+
+  const dismissTop = () => {
+    if (cselCloseRef.current) cselCloseRef.current();
+    else if (!closeDisabled) onCloseRef.current();
+  };
+
+  return (
+    <ModalContext.Provider value={{ cselCloseRef }}>
+      <dialog
+        ref={dialogRef}
+        className={className ? `dlg ${className}` : 'dlg'}
+        style={privacyMode ? { ...style, display: 'none' } : style}
+        aria-hidden={privacyMode || undefined}
+        aria-labelledby={titleId}
+        onCancel={(e) => {
+          e.preventDefault();
+          dismissTop();
+        }}
+        onPointerDown={(e) => {
+          downOnBackdropRef.current = e.target === dialogRef.current;
+        }}
+        onPointerUp={(e) => {
+          const upOnBackdrop = e.target === dialogRef.current;
+          const bothOnBackdrop = downOnBackdropRef.current && upOnBackdrop;
+          downOnBackdropRef.current = false;
+          if (bothOnBackdrop) dismissTop();
+        }}
+      >
+        <div className="dlg-head">
+          <span className="dlg-ic">{icon}</span>
+          <b id={titleId}>{title}</b>
+          {titleHelp}
+          <button
+            type="button"
+            className="dlg-x"
+            aria-label={t('common.close')}
+            disabled={closeDisabled}
+            onClick={() => {
+              if (!closeDisabled) onCloseRef.current();
+            }}
+          >
+            <svg viewBox="0 0 24 24" width="16" fill="none" stroke="currentColor" strokeWidth={1.8}>
+              <path d="M5 5l14 14M19 5L5 19" />
+            </svg>
+          </button>
+        </div>
+        <div className="dlg-body">{children}</div>
+        <div className="dlg-foot">{footer}</div>
+      </dialog>
+    </ModalContext.Provider>
+  );
+}
+
+export default Modal;

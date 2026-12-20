@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Tauri merges these declarations into the macOS and iOS bundles.
+  Apple uses them when negotiating native localizations. This keeps system
+  controls such as NSOpenPanel and the iOS WKWebView language aligned with
+  the languages the app supports. Polaris supplies its own translated text.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+		<string>ru</string>
+		<string>fa</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/quick_background"
+    android:clipToOutline="true"
+    android:layoutDirection="locale"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/quick_padding"
+    android:paddingTop="4dp"
+    android:paddingEnd="@dimen/quick_padding"
+    android:paddingBottom="0dp"
+    tools:targetApi="31">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="2" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/quick_button"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/quick_node"
+                style="@style/QuickTextFit"
+                android:autoSizeMinTextSize="13dp"
+                android:autoSizeMaxTextSize="18sp"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="start|center_vertical"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/app_name"
+                android:textColor="@color/quick_fg"
+                android:textSize="16dp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/quick_dot"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/quick_dot_idle" />
+
+                <TextView
+                    android:id="@+id/quick_status"
+                    style="@style/QuickTextFit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="@string/quick_disconnected"
+                    android:textColor="@color/quick_fg_dim"
+                    android:textSize="11dp" />
+
+                <Chronometer
+                    android:id="@+id/quick_duration"
+                    style="@style/QuickDuration"
+                    android:layout_marginStart="8dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/quick_toggle"
+            android:layout_width="@dimen/quick_button"
+            android:layout_height="@dimen/quick_button"
+            android:contentDescription="@string/quick_connect">
+
+            <ImageView
+                android:id="@+id/quick_toggle_icon"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_gravity="top|end"
+                android:background="@drawable/quick_button_power"
+                android:importantForAccessibility="no"
+                android:padding="8dp"
+                android:src="@drawable/quick_power" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="10" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/quick_wifi"
+            style="@style/QuickMetric"
+            android:drawableStart="@drawable/quick_stat_wifi" />
+
+        <TextView
+            android:id="@+id/quick_cellular"
+            style="@style/QuickMetric"
+            android:drawableStart="@drawable/quick_stat_cellular" />
+
+        <TextView
+            android:id="@+id/quick_succeeded"
+            style="@style/QuickMetric"
+            android:drawableStart="@drawable/quick_stat_succeeded" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/quick_download"
+            style="@style/QuickMetric"
+            android:drawableStart="@drawable/quick_stat_download" />
+
+        <TextView
+            android:id="@+id/quick_upload"
+            style="@style/QuickMetric"
+            android:drawableStart="@drawable/quick_stat_upload" />
+
+        <TextView
+            android:id="@+id/quick_failed"
+            style="@style/QuickMetric"
+            android:drawableStart="@drawable/quick_stat_failed" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="10" />
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/quick_line"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/quick_button"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/quick_smart"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/quick_routing_smart">
+
+            <TextView
+                android:id="@+id/quick_smart_off"
+                style="@style/QuickMode"
+                android:text="@string/quick_routing_smart" />
+
+            <TextView
+                android:id="@+id/quick_smart_on"
+                style="@style/QuickMode.On"
+                android:text="@string/quick_routing_smart"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/quick_global"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/quick_routing_global">
+
+            <TextView
+                android:id="@+id/quick_global_off"
+                style="@style/QuickMode"
+                android:text="@string/quick_routing_global" />
+
+            <TextView
+                android:id="@+id/quick_global_on"
+                style="@style/QuickMode.On"
+                android:text="@string/quick_routing_global"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/quick_direct"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/quick_routing_direct">
+
+            <TextView
+                android:id="@+id/quick_direct_off"
+                style="@style/QuickMode"
+                android:text="@string/quick_routing_direct" />
+
+            <TextView
+                android:id="@+id/quick_direct_on"
+                style="@style/QuickMode.On"
+                android:text="@string/quick_routing_direct"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

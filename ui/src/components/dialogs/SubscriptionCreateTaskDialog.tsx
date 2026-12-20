@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from '@/lib/error-handler';
+import { subscriptionErrorDetail } from '@/domain/subscription-error-text';
+import { subscriptionCreateProgressText } from '@/domain/subscription-refresh';
+import {
+  settleSubscriptionCreateCompletion,
+  subscriptionCreateIsCancellable,
+  type SubscriptionCreatePhase,
+} from '@/contracts/subscription-create-operation';
+import { useAppStore } from '@/store/app-store';
+import { useSubscriptionCreateOperationStore } from '@/store/subscription-create-operation-store';
+import { Modal } from './Modal';
+import { useDialogStore } from './dialog-store';
+
+/** One gate feeds Modal's X/ESC/scrim and the task footer. */
+export function subscriptionCreateTaskCloseLocked({
+  phase, cancelling, settling,
+}: {
+  phase?: SubscriptionCreatePhase;
+  cancelling: boolean;
+  settling: boolean;
+}): boolean {
+  // A committed operation stays visible until its config publication has been confirmed. On a
+  // refresh failure the footer turns into an explicit retry, rather than permitting a silent clear.
+  return cancelling || settling || phase === 'committing' || phase === 'succeeded';
+}
+
+function SubTaskIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
+      <path d="M4 11a9 9 0 019 9M4 4a16 16 0 0116 16" />
+      <circle cx="5" cy="19" r="1.5" />
+    </svg>
+  );
+}
+
+/**
+ * Recovery-only surface for a locally tracked backend operation. It deliberately does not accept
+ * arbitrary list history: App opens it only for the localStorage-tracked operation returned by
+ * hydrate, so old terminal rows can never replay a toast after renderer reconstruction.
+ */
+export function SubscriptionCreateTaskDialog({ instanceId, operationId }: { instanceId: string; operationId: string }) {
+  const { t } = useTranslation();
+  const open = useDialogStore((s) => s.open);
+  const closeInstance = useDialogStore((s) => s.closeInstance);
+  const hasInstance = useDialogStore((s) => s.hasInstance);
+  const snapshot = useSubscriptionCreateOperationStore((s) => s.snapshots[operationId] ?? null);
+  const cancel = useSubscriptionCreateOperationStore((s) => s.cancel);
+  const clearTerminal = useSubscriptionCreateOperationStore((s) => s.clearTerminal);
+  const claimTerminalAnnouncement = useSubscriptionCreateOperationStore((s) => s.claimTerminalAnnouncement);
+  const loadConfig = useAppStore((s) => s.loadConfig);
+  const [cancelling, setCancelling] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const [completionFailed, setCompletionFailed] = useState(false);
+  const [publishAttempt, setPublishAttempt] = useState(0);
+  const cancelInFlight = useRef(false);
+  const handledAttempt = useRef<string | null>(null);
+
+  // `succeeded` is close-critical even before the effect has set `settling`: otherwise the first
+  // terminal render gives X/ESC/scrim one frame to erase the task before config publication.
+  const closeDisabled = subscriptionCreateTaskCloseLocked({
+    phase: snapshot?.phase,
+    cancelling,
+    settling,
+  });
+
+  useEffect(() => {
+    if (!snapshot?.terminal) return;
+    cancelInFlight.current = false;
+    setCancelling(false);
+    const attemptKey = snapshot.phase === 'succeeded'
+      ? `${snapshot.revision}:${publishAttempt}`
+      : `${snapshot.revision}`;
+    if (handledAttempt.current === attemptKey) return;
+    handledAttempt.current = attemptKey;
+
+    if (snapshot.phase === 'cancelled') {
+      clearTerminal(operationId);
+      closeInstance(instanceId);
+      return;
+    }
+    if (snapshot.phase === 'failed') {
+      if (claimTerminalAnnouncement(operationId, snapshot.revision)) {
+        toast.error(subscriptionErrorDetail(snapshot.error ?? {}, t, 'sub.previewFail'));
+      }
+      return;
+    }
+    if (snapshot.phase !== 'succeeded') return;
+
+    setSettling(true);
+    void (async () => {
+      await loadConfig(true);
+      // Destroyed renderer/dialog: leave this terminal unhandled and tracked so hydrate retries
+      // publication. A missing success toast is acceptable; a missing config publication is not.
+      const completion = settleSubscriptionCreateCompletion({
+        result: snapshot.result!,
+        publishedSubscriptions: useAppStore.getState().config?.subscriptions,
+        hasInstance: () => hasInstance(instanceId),
+        claimAnnouncement: () => claimTerminalAnnouncement(operationId, snapshot.revision),
+      });
+      if (completion.status === 'unpublished') {
+        console.error('[SubscriptionCreateTaskDialog] committed subscription was not published to app store');
+        toast.error(t('common.configLoadFail'));
+        setSettling(false);
+        setCompletionFailed(true);
+        return;
+      }
+      if (completion.status === 'gone') return;
+      clearTerminal(operationId);
+      closeInstance(instanceId);
+      if (completion.toastKey) toast.success(t(completion.toastKey));
+    })().catch((error) => {
+      console.error('[SubscriptionCreateTaskDialog] completion refresh failed:', error);
+      setSettling(false);
+      setCompletionFailed(true);
+    });
+  }, [claimTerminalAnnouncement, clearTerminal, closeInstance, hasInstance, instanceId, loadConfig, operationId, publishAttempt, snapshot, t]);
+
+  const retryPublication = () => {
+    if (snapshot?.phase !== 'succeeded' || settling) return;
+    setCompletionFailed(false);
+    setPublishAttempt((attempt) => attempt + 1);
+  };
+
+  const requestClose = () => {
+    if (snapshot?.phase === 'succeeded') return;
+    if (!snapshot || snapshot.terminal) {
+      if (snapshot?.terminal) clearTerminal(operationId);
+      closeInstance(instanceId);
+      return;
+    }
+    if (!subscriptionCreateIsCancellable(snapshot) || cancelling || cancelInFlight.current) return;
+
+    const confirmId = open({
+      kind: 'confirm',
+      payload: {
+        title: (t) => t('sub.cancelCreateTitle'),
+        message: (t) => t('sub.cancelCreateMsg'),
+        confirmLabel: (t) => t('sub.cancelCreate'),
+        danger: true,
+        onConfirm: async () => {
+          if (cancelInFlight.current) return;
+          cancelInFlight.current = true;
+          setCancelling(true);
+          closeInstance(confirmId);
+          try {
+            const next = await cancel(operationId);
+            // Only the terminal cancelled frame closes this task. A non-terminal response leaves
+            // the operation visible and unlocks it for a later, explicit retry.
+            if (!next.terminal || next.phase === 'failed') {
+              cancelInFlight.current = false;
+              setCancelling(false);
+            }
+          } catch (error) {
+            console.error('[SubscriptionCreateTaskDialog] cancel failed:', error);
+            cancelInFlight.current = false;
+            setCancelling(false);
+            toast.error(t('sub.previewFail'));
+          }
+        },
+      },
+    });
+  };
+
+  if (!snapshot) return null;
+
+  return (
+    <Modal
+      titleId={`sub-create-task-${instanceId}`}
+      title={t('sub.createTaskTitle')}
+      icon={<SubTaskIcon />}
+      onClose={requestClose}
+      closeDisabled={closeDisabled}
+      className="entry-form-dlg"
+      footer={
+        snapshot.terminal ? (
+          snapshot.phase === 'succeeded' && completionFailed ? (
+            <button type="button" className="btn flow" onClick={retryPublication} disabled={settling}>
+              {t('common.retry')}
+            </button>
+          ) : (
+            <button type="button" className="btn flow" onClick={requestClose} disabled={closeDisabled}>
+              {t('common.close')}
+            </button>
+          )
+        ) : (
+          <button type="button" className="btn ghost" onClick={requestClose} disabled={closeDisabled}>
+            {cancelling ? <span className="spinner spin-inline" /> : null}
+            <span>{t('common.cancel')}</span>
+          </button>
+        )
+      }
+    >
+      <div role={snapshot.terminal ? undefined : 'status'} className={snapshot.phase === 'failed' || completionFailed ? 'dlg-err' : 'mesh-success'}>
+        <span>{completionFailed ? t('common.configLoadFail') : subscriptionCreateProgressText(snapshot, t)}</span>
+      </div>
+      {snapshot.phase === 'failed' && (
+        <div className="card-sub">{subscriptionErrorDetail(snapshot.error ?? {}, t, 'sub.previewFail')}</div>
+      )}
+    </Modal>
+  );
+}
+
+export default SubscriptionCreateTaskDialog;

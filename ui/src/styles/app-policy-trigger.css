@@ -1,0 +1,9 @@
+/* Application policy has its own chooser; only the collapsed button uses this
+ * content-independent inline size. Row/card rules cap it by real space. */
+:root { --app-policy-trigger-size: 9rem; }
+#s-apppolicy .app-pol,
+.mr-screen .rc-app-policy { width: var(--app-policy-trigger-size); }
+.mr-screen .rc-app-policy > .mr-sel-trigger {
+  width: 100%;
+  min-width: 0;
+}

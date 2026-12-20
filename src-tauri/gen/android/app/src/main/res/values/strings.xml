@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">Polaris</string>
+    <string name="main_activity_title">Polaris</string>
+
+    <!-- Android VPN foreground service notification. -->
+    <string name="notification_channel_service">Tunnel service</string>
+    <string name="notification_state_starting">Polaris · Starting</string>
+    <string name="notification_state_started">Polaris · Connected</string>
+    <string name="notification_state_stopping">Polaris · Stopping</string>
+    <string name="notification_state_stopped">Polaris · Disconnected</string>
+    <string name="notification_action_disconnect">Disconnect</string>
+    <string name="notification_reconnect_channel">Polaris connection alerts</string>
+    <string name="notification_reconnect_title">Reconnect required</string>
+    <string name="notification_reconnect_body">Return to Polaris. If it still shows Connected, disconnect and reconnect.</string>
+
+    <!-- Quick Settings tile and home screen widgets. -->
+    <string name="quick_connected">Connected</string>
+    <string name="quick_connecting">Connecting</string>
+    <string name="quick_disconnecting">Disconnecting</string>
+    <string name="quick_disconnected">Disconnected</string>
+    <string name="quick_needs_app">Open the app</string>
+    <string name="quick_connect">Connect</string>
+    <string name="quick_auto_node">Auto</string>
+    <string name="quick_exit_block">Blocked</string>
+    <string name="quick_routing_smart">Smart</string>
+    <string name="quick_routing_global">Global</string>
+    <string name="quick_routing_direct">Direct</string>
+    <string name="quick_current_mode">Current mode, %1$s</string>
+    <string name="quick_stat_wifi">Non-cellular traffic, %1$s</string>
+    <string name="quick_stat_cellular">Cellular traffic, %1$s</string>
+    <string name="quick_stat_download">Downloaded, %1$s</string>
+    <string name="quick_stat_upload">Uploaded, %1$s</string>
+    <string name="quick_stat_succeeded">Successful connections, %1$s</string>
+    <string name="quick_stat_failed">Failed connections, %1$s</string>
+    <string name="quick_widget_small">Connection</string>
+    <string name="quick_widget_medium">Connection details</string>
+</resources>

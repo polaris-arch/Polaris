@@ -1,0 +1,2922 @@
+/*
+ * Polaris 全局样式。
+ *
+ * tokens.css 注入全部设计令牌（颜色 / 间距阶梯 / radius / shadow / 字体栈），
+ * Tailwind 经 CSS 变量引用（见 tailwind.config.js）。
+ * 本文件只放 Tailwind 指令 + 最小全局重置（html/body/#root 满高、选区色、字体平滑）。
+ */
+
+@import 'tailwindcss';
+/* 随包字体面（契约 B / D-9）。与移动端 token 入口 `tokens.resolved.css` 共用同一份 @font-face，
+ * 两端各抄一份必然漂移。放在 tokens.css 之前只是为了让 @import 段读起来是「先资源后令牌」；
+ * @font-face 不参与层叠，位置对取值没有影响。 */
+@import './fonts.css';
+@import './tokens.css';
+/* port 自有组件样式（hover-card / dlg / light 主题补充 / brand-svg 等，原型 <style> 里没有的端口发明）
+ * 作 gap-filler 放在 prototype.css **之前**：prototype.css 在后，凡与其冲突的规则一律被 prototype 覆盖
+ * （中和历史 poison/drift，如旧 `.win{height:100vh}`）；prototype 没有的 port 专属类才生效 → 系统性一次
+ * 补回换 prototype.css 时随 components/screens.css 丢失的全部端口样式，替代逐条手补。 */
+@import './components.css';
+@import './screens.css';
+@import './app-policy-trigger.css';
+@import './prototype.css';
+@config '../../tailwind.config.js';
+
+/* Shared horizontal navigation. Native wheel/trackpad scrolling is left intact. */
+.horizontal-scroll-arrow{ display:flex; align-items:center; justify-content:center; width:28px; height:28px;
+  padding:0; border:0; border-radius:var(--r-sm); background:transparent; color:hsl(var(--fg-dim)); cursor:pointer; flex:none; }
+.horizontal-scroll-arrow:disabled{ visibility:hidden; }
+.horizontal-scroll-arrow:hover{ background:hsl(var(--surface-2)); color:hsl(var(--fg)); }
+.horizontal-scroll-arrow:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; }
+.horizontal-scroll-arrow svg{ width:16px; height:16px; }
+.horizontal-scroll-arrow.scroll-next svg{ transform:rotate(180deg); }
+:root[dir="rtl"] .horizontal-scroll-arrow svg{ transform:rotate(180deg); }
+:root[dir="rtl"] .horizontal-scroll-arrow.scroll-next svg{ transform:none; }
+.conn-horizontal-nav{ display:flex; flex:none; gap:4px; margin-inline-start:auto; }
+
+/* Connection headings keep their whole labels and sort independently of row actions. */
+.conn-table col.c-time{ width:116px; }
+.conn-table-active col.c-host{ width:115px; }
+.conn-table-active col.c-rule, .conn-table-active col.c-chain{ width:96px; }
+.conn-table-active col.c-proc{ width:113px; }
+.conn-table-closed col.c-host{ width:121px; }
+.conn-table-closed col.c-rule, .conn-table-closed col.c-chain{ width:111px; }
+.conn-table th.sortable{ padding:0; }
+.conn-table th.sortable > button{ display:block; position:relative; width:100%; min-height:34px;
+  padding:8px 8px 11px; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit;
+  text-align:start; text-transform:inherit; white-space:normal; overflow-wrap:anywhere; cursor:pointer; }
+.conn-table th.sortable > button:focus-visible,
+.conn-table button.conn-host:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; }
+.conn-table th .sort-ar{ position:absolute; inset-inline-end:5px; inset-block-end:1px; line-height:1; }
+.conn-table td.c-host{ padding-block:7px; }
+.conn-table:is([data-empty-results],[aria-busy="true"]){ min-width:0; }
+.conn-table[data-empty-results] .conn-empty-row td{ border:0; background:transparent; }
+.conn-table button.conn-host{ display:block; width:100%; min-height:24px; padding:0; border:0; border-radius:2px;
+  background:none; color:inherit; text-align:start; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+.conn-details dl{ margin:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:10px 14px; }
+.conn-details dt{ color:hsl(var(--fg-dim)); overflow-wrap:anywhere; }
+.conn-details dd{ margin:0; text-align:start; overflow-wrap:anywhere; user-select:text; }
+.conn-details dd[dir="ltr"]{ text-align:left; }
+
+.nd-name:focus-visible{ outline:2px solid hsl(var(--ring)); outline-offset:-2px; border-radius:var(--r-sm); }
+/* Move a long measurement label below the name before it can consume the row. */
+#s-nodes:not(.nodes-list-view) .nd-top{ flex-wrap:wrap; row-gap:4px; }
+#s-nodes:not(.nodes-list-view) .nd-top > .nd-name{ flex-basis:min(8ch, 50%); }
+#s-nodes:not(.nodes-list-view) .nd-top > .nd-lat{ margin-left:0; margin-inline-start:auto; max-width:100%; overflow-wrap:anywhere; }
+
+/* Keep desktop labels and graph connections legible against their actual surfaces. */
+.topo-search input::placeholder,
+#s-nodes input[type='search']::placeholder,
+#s-nodes .nd-top .nd-lat.none,
+#cur-addr{ color:hsl(var(--fg-faint)); }
+#topo-card .sankey .col-lbl{ fill:hsl(var(--fg-faint)); }
+#topo-card .sankey .link{ opacity:.30; cursor:context-menu; }
+#topo-card .sankey.dim .link:not(.hl){ fill:hsl(var(--fg-faint)); opacity:.18; }
+#topo-card .sankey .link.hl{ opacity:.78; }
+#topo-card .sankey .nlabel{ paint-order:stroke; stroke:var(--material-card); stroke-width:2px; }
+#topo-card .sankey.dim .node{ opacity:1; }
+#topo-card .sankey.dim .node:not(.hl) > :is(rect,.recent-mark){ opacity:.28; }
+#topo-card .sankey.dim .node:not(.hl) .nlabel{ fill:hsl(var(--fg-dim)); }
+@media (prefers-contrast:more){
+  #topo-card .sankey .link{ opacity:.6; }
+  #topo-card .sankey .link.hl{ opacity:1; }
+}
+.input, .topo-search, #s-nodes input[type='search']{
+  border-color:hsl(var(--control-edge)); background-color:var(--material-field); box-shadow:var(--material-field-shadow);
+}
+.csel-trigger, .sel select{ background-color:var(--material-trigger); border-color:hsl(var(--control-edge)); }
+.dlg, .mini-menu, .node-menu, .csel-menu{
+  background-color:var(--material-float); border-color:var(--material-edge);
+}
+.mini-menu, .node-menu, .csel-menu{ box-shadow:var(--material-float-shadow); }
+
+/* A disabled secondary action blends with its settings card, not the active raised face. */
+.screen.neutral-action-material .set-block .btn.ghost:disabled:not(.danger,.warn,.confirming,[aria-invalid=true]) {
+  background:var(--material-card); border-color:var(--card-surface-line); box-shadow:none;
+}
+/* Opt-in desktop neutral action material, shared by migrated cards and forms. */
+:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot, :where(#fold-fakeip-filter) > .fld-fold-body > .le-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming) {
+  background:var(--action-neutral-face); border-color:var(--action-neutral-edge); box-shadow:var(--action-neutral-rim);
+}
+@media (hover:hover) {
+  :is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot, :where(#fold-fakeip-filter) > .fld-fold-body > .le-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):hover {
+    background-color:var(--action-neutral-hover);
+  }
+  .dlg.form-dialog-material .btn.flow:not(:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):hover {
+    background-color:hsl(var(--flow-hover)); box-shadow:var(--action-neutral-rim);
+  }
+}
+:is(.dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))), .card.neutral-action-material, .screen.neutral-action-material :where(.set-block), .node-menu > .nm-foot, :where(#fold-fakeip-filter) > .fld-fold-body > .le-foot) .btn:not(.flow,.primary,.on,.danger,.warn,.warn-action,[data-danger=true],[aria-pressed=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):active {
+  background-color:var(--action-neutral-pressed); box-shadow:var(--action-neutral-inset);
+}
+.dlg.form-dialog-material .btn.flow:not(:disabled,[aria-disabled=true],[data-disabled-reason],.confirming):active {
+  background-color:hsl(var(--flow-pressed)); box-shadow:var(--action-neutral-inset);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :root[data-theme="dark"] .dlg:is(.form-dialog-material, :where(:has(#pp-dlg-title, #rule-pick-title))) {
+    --dialog-form-face: color-mix(in srgb,var(--material-card) 62%,var(--material-float));
+    --dialog-form-field: color-mix(in srgb,var(--material-field) 58%,var(--material-trigger));
+    --dialog-form-field-edge: color-mix(in srgb,var(--dialog-form-field),hsl(var(--fg-dim)) 39%);
+    background-color:var(--dialog-form-face);
+    border-color:color-mix(in srgb,var(--dialog-form-face),hsl(var(--fg-dim)) 24%);
+  }
+  :root[data-theme="dark"] .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger) {
+    background-color:var(--dialog-form-field); border-color:var(--dialog-form-field-edge);
+  }
+  :root[data-theme="dark"] .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger):is(:focus-visible,:focus-within,[aria-expanded=true]) {
+    border-color:hsl(var(--ring));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .dlg:is(.form-dialog-material, :where(:has(#pp-dlg-title, #rule-pick-title))) {
+      --dialog-form-face: color-mix(in srgb,var(--material-card) 62%,var(--material-float));
+      --dialog-form-field: color-mix(in srgb,var(--material-field) 58%,var(--material-trigger));
+      --dialog-form-field-edge: color-mix(in srgb,var(--dialog-form-field),hsl(var(--fg-dim)) 39%);
+      background-color:var(--dialog-form-face);
+      border-color:color-mix(in srgb,var(--dialog-form-face),hsl(var(--fg-dim)) 24%);
+    }
+    :root:not([data-theme="light"]) .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger) {
+      background-color:var(--dialog-form-field); border-color:var(--dialog-form-field-edge);
+    }
+    :root:not([data-theme="light"]) .dlg:is(.form-dialog-material, :where(:has(#rule-pick-title))) :is(input.input,textarea.input,label.input,.csel-trigger,.sel > select):not([aria-invalid=true],.danger):is(:focus-visible,:focus-within,[aria-expanded=true]) {
+      border-color:hsl(var(--ring));
+    }
+  }
+}
+
+/* Wrap visually without changing the command string used by the copy buttons. */
+.term-row code{ white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:visible; }
+#tip{ white-space:pre-line; overflow-wrap:anywhere; }
+
+/* “重新下载当前版本”是可逆的恢复动作：用琥珀色与普通检查区分，但不使用危险操作的红色。
+ * 安装仍由后续“重启并安装”单独确认，因此这里不制造一次只确认带宽消耗的阻断弹窗。 */
+.btn.warn-action{ color:hsl(var(--warn)); border-color:hsl(var(--warn)/0.42);
+  background:hsl(var(--warn-weak)/0.55); }
+.btn.warn-action:hover{ color:hsl(var(--warn)); border-color:hsl(var(--warn)/0.58);
+  background:hsl(var(--warn-weak)); }
+
+
+/* 主内容页的 h1 行高约 26px；页头动作与标题共享视觉中线。
+ * 设置页用 data-sec 标记路由，保留原有覆盖层优先级。 */
+.screen:not([data-sec]) > .phead{ align-items:center; }
+/* 页头是紧凑导航，不沿用正文标准按钮实测 36.75px 的高度。统一收到 32px：保留 23px 标题的
+ * 信息层级与按钮可点击面积，同时避免为追平按钮而放大标题、重新抬高整行。节点页的添加按钮包在
+ * 定位容器内，故从 `.acts` 向下匹配，而不是只匹配直接子元素。 */
+.screen:not([data-sec]) > .phead .acts .btn{ height:32px; padding-block:0; }
+
+/* Keep light semantic colors after the desktop prototype imports. */
+
+:root {
+  color-scheme: light dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:root,
+:root[data-theme='light'] {
+  --err: 348.271 81.595% 31.961%;
+  --warn: 39.444 100% 21.176%;
+  --ok: 150 100% 18.824%;
+  --dn: 183.396 100% 20.784%;
+}
+
+/* ── `--sans` 补 Android 可用的 CJK 族（契约 B / §6.3.2②）──────────────────────
+ *
+ * 原栈里的中文族 PingFang SC（Apple 独有）/ Hiragino Sans GB（Apple 独有）/ Microsoft YaHei
+ * （Windows 独有）在 **Android 上全部缺席** ⇒ 中文没有任何被指定的族，落到未声明的系统兜底，
+ * 字宽与字重观感与桌面不同。`Noto Sans CJK SC` 随 Android 出厂，**点名它零成本、不随包**。
+ *
+ * 插在 Hiragino Sans GB 之后、Microsoft YaHei 之前，逐字对齐设计交接包
+ * `~/Code/polaris/design/mobile/tokens/core.json` 的 `typography.font.family.ui`
+ * ——那份是移动端字体栈的设计真值源，位置不一致就是两端各写一套。
+ * **不能追在 `sans-serif` 后面**：通用族一旦解析成功，后面的具名族在实践中不再被走到。
+ *
+ * ⚠️ 为什么写在这里而不是 tokens.css：与上面那段同一个理由 —— `prototype.css` 是最后一个
+ * @import，它的 `:root`（prototype.css:69）自带一份 `--sans`，同特异性、源序在后 ⇒ 压过
+ * tokens.css。改 tokens.css 是空操作。`--sans` / `--disp` / `--mono` 只在**无 data-theme 条件**的
+ * `:root` 块里声明过（tokens.css:223 与 prototype.css:69，两处都是 (0,1,0)），故这里一条
+ * (0,1,0) 的 `:root` 就压过四条主题路径的全部，不需要像语义色那样再写显式浅色腿。
+ * tokens.css 那份也同步改了值，只为不让声明的真值源说谎。 */
+:root {
+  --sans: -apple-system, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+
+/* 上面 `--ok` / `--warn` 下调后必须跟着换墨色的两处（不换 = 把缺陷从文字搬到墨色，净收益归零）。
+ * 两条都只用 token、不写 `[data-theme]` 分支 ⇒ 天然两档同步，也就不触发「主题条件规则必须成对」。
+ *
+ * ① `.hc-step.done .st-n`（10.5px/700 的步骤序号）：prototype.css:1186 的墨是 `#04160f`，那是当年
+ *    「白字落 --ok 只有 3.9」的对策（见该处注释）。`--ok` 降到 27% 后这笔账整个翻过来 ——
+ *    近黑墨掉到 **2.99**、白墨升到 **6.23**。改用 `--surface`：浅色下它是白(6.23)、深色下它是
+ *    近黑面色(6.50) ⇒ 一条规则两档都对，且不再是写死的裸色值。
+ *    （深色原墨 6.81 → 6.50，让出 0.31 换来浅色 2.99 → 6.23。）
+ *
+ * ② `.log-view mark`（搜索命中高亮）：原本 `color:inherit` ⇒ 命中片段沿用所在行的级别色，压在
+ *    `--warn/0.5` 的高亮底上。**改前就不达标**：浅色 fg-dim 3.21 / fg-faint 2.74，深色 2.39 / 1.31，
+ *    `.log-WARN` 行更是 warn 压 warn = **1.93**（等于看不见）。`--warn` 下调把高亮底压得更暗 ⇒ 这一条
+ *    是本次改动**加重**的，按「不偷偷牺牲可读性」必须一并处理。定死 `--fg`：浅色 7.44、深色 5.25。
+ *    代价是命中片段丢掉级别色 —— 但它原本就是 1.93~3.21 的不可读色，拿「读得出的中性」换「读不出的
+ *    彩色」是正账；级别色仍由同一行未命中的部分表达。 */
+.hc-step.done .st-n {
+  color: hsl(var(--surface));
+}
+.log-view mark {
+  color: hsl(var(--fg));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+/* 各平台统一为无常驻轨道的滚动容器。
+ *
+ * macOS 的系统 overlay scrollbar 默认会自动隐去；Windows WebView2 / Linux Chromium 则可能把
+ * `overflow:auto` 的原生轨道常驻画出来，导致同一页面平白少一条内容宽度。复用节点横向标签既有的
+ * 隐藏手法，收口到全局：只隐藏 scrollbar 的视觉部件，绝不把 overflow 改成 hidden，因此鼠标滚轮、
+ * 触控板、键盘、程序化 scrollIntoView 与可访问性滚动语义全部保留。 */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  font-family: var(--sans);
+  color: hsl(var(--fg));
+  background: hsl(var(--bg));
+}
+
+/* mac/win：webview 透明以透出原生 vibrancy/Mica；Linux 保持不透明（白屏兜底，不动）。 */
+:root[data-os='mac'],
+:root[data-os='win'] {
+  background: transparent;
+}
+:root[data-os='mac'] body,
+:root[data-os='win'] body,
+:root[data-os='mac'] #root,
+:root[data-os='win'] #root {
+  background: transparent;
+}
+
+::selection {
+  background: hsl(var(--flow) / 0.3);
+}
+
+/* ── 状态栏窄宽折叠（原型 .statusbar sb-fold-* @container mainc L556-558）──
+   .main 作为 container:mainc；窄宽时折叠 节点/出口IP/延迟 项，保留最关键的速率+连接数。 */
+.main {
+  container: mainc / inline-size;
+}
+@container mainc (max-width: 500px) {
+  .sb-fold-ip {
+    display: none !important;
+  }
+}
+@container mainc (max-width: 620px) {
+  .sb-fold-lat {
+    display: none !important;
+  }
+}
+@container mainc (max-width: 520px) {
+  .sb-fold-node {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ── 真实窗口适配（原型 .stage 的 padding/gap 是 demo「桌面浮窗」观感；真实 app 窗口即 .win 卡片，边到边填满） ── */
+.stage{ padding:0; gap:0; }
+/* 原型 .win = demo 里固定 925×740 浮窗卡；真实 app 里窗口本身就是卡 → 必须填满 webview，
+   否则 webview 高度≠740（Linux 服务端标题栏 / mac resize / 任何缩放）时底部露空（= 用户所见「残留」）。
+   卡片边框/圆角/投影是「浮窗」观感，真窗口交给原生窗框（mac decorations / WM），故一并清。 */
+.win{ width:100%; height:100vh; min-width:0; min-height:0; max-width:none; border:0; border-radius:0; box-shadow:none; }
+:root[data-os="lin"] .win{ border-radius:0; }
+
+/* ── 组件保真修复（真机暴露、headless seeded harness 复现验证） ── */
+
+/* .swt 开关：原型 `.swt` 自身无 display（span 默认 inline→忽略 width:36px），靠「恒为 flex 子项被
+   blockify」才生效。端口 SetRow 把开关包进非 flex 的 `.sr-ctl` div → 退回 inline → 塌成 2px，只剩
+   `::after` 白旋钮浮着（Settings 各开关的真机 bug）。显式 inline-flex 脱离对 flex 上下文的依赖，
+   任何位置都按 36×20 轨道渲染（rule-acts 内已在 flex 里的开关不受影响）。 */
+.swt{ display:inline-flex; }
+
+/* .seg2 视图切换（Nodes 卡片/列表、AppPolicy Cards/List）：原型 seg2 按钮内 SVG 靠 `width="15"`
+   属性定尺寸（prototype.css 无 `.seg2 button svg` 尺寸规则，只有 `.btn svg`）。端口 SVG 省了 width
+   属性 → 无尺寸塌陷成空胶囊。补规则给所有 seg2 图标按钮统一定尺寸。 */
+.seg2 button svg{ width:15px; height:15px; flex:none; }
+
+/* brandIcon 品牌 SVG（应用分流卡图标 + 解锁徽章共用）：内联 SVG 只有 viewBox 无 width/height，
+   `.brand-svg`/其 svg 的尺寸规则原在已弃用的 components.css，换 prototype.css 时丢失 → SVG 塌成 0，
+   应用分流卡图标全空框。补 `.brand-svg` 填满其容器（`.app-ico` 32×32 / 徽章框），logo 留内边距。 */
+.brand-svg{ display:grid; place-items:center; width:100%; height:100%; line-height:0; }
+.brand-svg > svg{ width:100%; height:100%; display:block; }
+.app-ico.brand .brand-svg{ padding:4px; box-sizing:border-box; }
+
+/* ── 换 prototype.css 时随弃用的 components.css 一起丢失的 port 自有组件样式（这些类是端口发明的、
+ *    原型 `<style>` 里没有，故 prototype.css 不含 → 真机全裸奔）。逐条从 components.css 提回。 ── */
+
+/* Rich hover card layout and divider are owned by components.css; plain text
+ * tooltips continue to use the shared #tip engine. */
+/* .dlg-err：弹窗错误提示条。
+ * 2026-07-30 后**只剩 2 处上下文级用法**：`TsLoginDialog.tsx:276`（贴着相关控件）与
+ * `SubDialog.tsx:367`（订阅预检结果，与 `.mesh-success` 二选一）。原先那 13 处**提交级**用法
+ * 已全部改成右下角 toast —— 它们渲染在 `children` 末尾，而 `.dlg-body` 是弹窗内唯一滚动容器
+ * ⇒ 点 footer 的「保存」时错误落在滚动内容最底部，要滚到底才看得见（规则弹窗最坏 ~3050px 时暴露）。
+ * 本条**不删**：上下文级那 2 处仍在用，且它们的位置本来就对（紧贴出错的那块 UI，不需要滚动）。
+ * 定义本身在 `components.css:392`（禁区），本层是端口覆盖。 */
+.dlg-err{ font-size:11px; color:hsl(var(--err)); background:hsl(var(--err)/0.1); padding:8px 10px; border-radius:var(--r-sm); line-height:1.5; }
+
+
+/* .sk-nomatch：拓扑/列表无匹配居中提示。 */
+.sk-nomatch{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); pointer-events:none;
+  font-size:11.5px; color:hsl(var(--fg-faint)); background:hsl(var(--surface)/0.86); padding:6px 12px; border-radius:999px; }
+
+/* 弹窗容器自身不显焦点环：showModal 后无输入的弹窗会把焦点落到 <dialog> 容器（见 Modal.focusFirst），
+ * 全局 button/[tabindex]:focus-visible 规则会给它描一圈醒目蓝框（真机确认，用户反感）。dialog 是聚焦
+ * 兜底载体、非交互控件，抑制其环；真正的交互控件（输入框/按钮 Tab 聚焦）仍保留焦点环（a11y）。 */
+dialog:focus,
+dialog:focus-visible,
+.dlg:focus,
+.dlg:focus-visible { outline: none; }
+
+/* 统一「添加」菜单下的实际录入表单为 540px：单列表单保持紧凑，同时给地址+96px 端口、
+   协议任务分区和长凭据留出可用空间；接入方式选择器因双列卡片单独使用 700px。
+   两者都保留 20px 视口边距，避免各弹窗自行写 `min(...,100%)` 后在窄窗贴边。 */
+.dlg.entry-form-dlg{ width:min(540px, calc(100vw - 40px)); }
+.dlg.access-picker-dlg{ width:min(700px, calc(100vw - 40px)); }
+
+/* 换屏后被程序化聚焦的主标题同理（`AppShell` 的 route 副作用把焦点转到 h1，供读屏宣告换屏）。
+ * WKWebView 给这次聚焦判 `:focus-visible`（Chromium 不判），真机上表现为首次点导航时右侧主标题
+ * 冒一圈蓝框（陈先生 2026-07-29 报）。h1 是聚焦兜底载体、非交互控件，与上面 dialog 同一条理由。
+ * 收窄到 `[tabindex='-1']`：只命中被程序化标记过的那个 h1，页面里其它标题与真交互控件不受影响。 */
+h1[tabindex='-1']:focus,
+h1[tabindex='-1']:focus-visible { outline: none; }
+
+/* 底栏按“流状态”重新成组并固定在左侧，右下角留给全局 toast。 */
+.log-foot { justify-content:flex-start; flex-wrap:wrap; gap:8px 12px; }
+.log-stream-state { display:inline-flex; align-items:center; flex-wrap:wrap; gap:8px 12px; min-width:0; }
+.log-count { color:hsl(var(--fg-dim)); white-space:nowrap; }
+.log-count b { color:hsl(var(--fg)); }
+.log-foot .list-pager { min-height:30px; padding:0; }
+
+/* 分段控件族（A 族）选中态文字统一为 flow-hi —— **反向修原型的两级设计**。
+ *
+ * 原型在 A 族内分两级（本文件上方「选中态视觉语言统一」段有原始记录）：选「配置值」的 `.seg2` 用
+ * flow-hi 强调，选「看哪一页」的 `.sub-tabs` / `.cat-tabs` / `.hc-plat` 用中性 fg。
+ * 这个区分在原型里是自洽的，但真机上表现为「同样长相的分段控件，有的选中变蓝、有的不变」——
+ * 陈先生 2026-07-29 逐处点名（节点页 自建/组网/订阅组、连接页、日志级别），裁定一律蓝字灰底。
+ *
+ * 取值直接引 `.seg2 button.on`（components.css:81）的同一个 token，不另调色 —— 目的是让四族与
+ * `.seg2` 逐字同值，而不是造第五种蓝。底色/投影/字重仍归各自原规则，本条只动 color。
+ * 未点名的 `.cat-tabs` / `.hc-plat` 一并纳入：它们与被点名的三处同族同构，留着不改就是把
+ * 「两级不一致」换成「三处一致 + 两处不一致」，问题没解决只是挪了位置。 */
+.sub-tabs button.on,
+.cat-tabs button.on,
+.hc-plat button.on { color: hsl(var(--flow-hi)); }
+
+/* 侧栏选中项：实色填充 → flow 的 alpha 叠色。
+ *
+ * `components.css:756` 的 `.nav-item.on{background:hsl(var(--flow-weak))}` 是**不透明**填充，而侧栏
+ * 三端都是半透的（mac transparent + vibrancy / win Mica / lin surface-2/0.6）⇒ 选中那一行的透明效果
+ * 被整块盖掉。深色下 `--flow-weak` 是 `200 60% 15%`（一块深海军蓝），贴在 vibrancy 上尤其突兀
+ * （陈先生 2026-07-29 真机报）。
+ *
+ * 不新造配色：导航族的语言仍是「flow 填充 + flow-hi 文字 + flow 左条」，只把填充从实色换成
+ * 同色相的 alpha —— 同族的 `.nav-item.on .cnt`（components.css:762）本来就用 `hsl(var(--flow)/0.2)`，
+ * 这里是照它的既有写法，不是第四套。
+ *
+ * 不按 os 分支：三端侧栏都半透，alpha 叠色在哪一端都正确 ⇒ 少一个状态维度（同上面 `.main` 那条的理由）。
+ * 深浅各给一档：深色底暗、需要更多存在感；浅色 `--flow` 明度低（40%），同 alpha 会显脏。
+ * 要调浓淡改这两个数即可，选择器和族语义都不用动。 */
+.nav-item.on { background: hsl(var(--flow) / 0.1); }
+:root[data-theme='dark'] .nav-item.on { background: hsl(var(--flow) / 0.18); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) .nav-item.on {
+    background: hsl(var(--flow) / 0.18);
+  }
+}
+
+/* ── 真机视觉微调（用户逐项反馈） ── */
+
+/* 应用分流卡图标：logo 尽量填满方块（≥80%），过大等比压缩填充（object-fit:contain 已保证等比）。
+ * 减小内边距：品牌 SVG 4px→2px（32px 块 → 28px 图 ≈ 87%）；远端 img 3px→2px 同理。 */
+.app-ico.brand .brand-svg{ padding:2px; }
+.app-ico .app-ico-img{ padding:2px; }
+/* 解锁徽标图标兜底裁切（防个别非方 viewBox 的 logo 溢出圆角 tile）。 */
+.ub-ico{ overflow:hidden; }
+
+/* ── 图标 tile 不用 grid 承载（WebKit 百分比高度失效）── 治本点，别改回 grid。
+ *
+ * 症状：非方 logo（netflix viewBox 282×512）在 tile 里被拉长溢出，再被 tile 的 overflow:hidden 切掉
+ * 半个「N」；方形 logo 恰好不溢出，于是看着「只有 netflix 坏」。
+ *
+ * 真因（WebKitGTK 探针实测，与 mac WKWebView 同引擎 WebCore）：tile 是 `display:grid` +
+ * `place-items:center` 时，**replaced 元素（<img>）的百分比高度解析失败** → 退回 intrinsic ratio 撑高。
+ * 实测 26px tile（内容区 12×12）内 netflix img 盒 = 12×22（宽对、高错 → 溢出）；改 flex/block 后
+ * = 12×12（正确）。grid 的任何写法（place-items:stretch / grid-template:1fr/1fr）都无效，只有离开 grid 才行。
+ * Chromium 无此问题，故 headless-Chrome 预览与 CI 都看不出，只在真机（mac/Linux WebKit）复现。
+ *
+ * 范围 = 所有承载 <img> 的 tile；只含内联 SVG 的 grid tile（按钮/复选框/.about-mk 等）不受影响
+ * （内联 svg 非 replaced 元素，百分比正常），故不动它们。 */
+.app-ico,
+.aad-ico-cell,
+.aad-icon-preview{ display:flex; align-items:center; justify-content:center; }
+.ub-ico{ display:inline-flex; align-items:center; justify-content:center; }
+
+/* 节点分组 tab（.sub-tabs）高度对齐工具栏分段控件（.seg2）：原 padding 偏大（容器 4px + 按钮 7px 竖向
+ * → 视觉偏高，用户反馈「45 太高，35 合适」）。收到与 seg2 一致（容器 3px + 按钮 6px），高度统一。 */
+.sub-tabs{ padding:3px; }
+.sub-tabs button{ padding:6px 14px; }
+
+/* 添加应用弹窗「在线图标」空态：提示文字 .aad-hint 落在 .aad-ico-grid（38px 列网格）的单格里 →
+ * 被挤成逐字竖排（真机确认）。让它跨满所有列，恢复正常整行文本。 */
+.aad-ico-grid .aad-hint{ grid-column: 1 / -1; }
+
+/* 在线图标格三态可辨（配合 AppAddDialog 的 data-ico 标记）：`.aad-ico-cell` 底色是白瓷砖（原型
+ * §AF3 的统一底），图标没画上去时露的就是这块白 —— 于是「webview 压根没发请求」（lazy 未触发）
+ * 与「发了但取失败」在屏幕上完全同形，真机上分不出走哪条修法。这两条只加视觉标记，不碰加载行为：
+ *   无 data-ico = 从未 load 也未 error（未发起 / 在途）→ 虚线；err = 发了且失败 → 红框。
+ * 都成功时无任何装饰，与原型一致。 */
+.aad-ico-cell:not([data-ico]){ border-style:dashed; }
+.aad-ico-cell[data-ico="err"] img { visibility:hidden; }
+.aad-ico-cell[data-ico="err"]{ border-color:hsl(var(--err)/0.55); background:hsl(var(--err-weak)); }
+
+/* hover 详情卡：纯信息卡（无交互内容）→ pointer-events:none，让点击/hover **穿透**到被卡片视觉遮住的
+ * 操作按钮（用户反馈「悬停需避开操作按钮」——指针移到被遮按钮即离开触发器、卡片随即关闭，按钮恢复可点）。
+ * 展开延迟已是 500ms（HoverCard OPEN_DELAY，对齐原型 TIP_DELAY），无需改。 */
+.hover-card{ pointer-events: none; }
+
+/* 节点工具栏协议/排序下拉触发器保留最小宽度：Csel 触发器宽随当前选中值文字自适应 → 选「名称」比
+ * 「默认顺序」窄，切换时宽度跳动（真机反馈）。原生 <select> 按最宽选项定宽，此处以 min-width 复现该稳定宽，
+ * 不因短选项缩水（值取能容纳最宽标签「默认顺序/全部协议」）。 */
+.node-toolbar .nt-proto,
+.node-toolbar .nh-sort{ min-width: 116px; }
+
+/* 品牌图标（brandIcon 现渲染为 <img data:svg>）：object-fit:contain 稳定等比填充、永不裁切
+ * （替代内联 svg——object-fit 对内联 svg 在 WebKit 不可靠）。SVG 的 intrinsic size 由 brandIcon 的
+ * withIntrinsicSize() 从 viewBox 补回——WebKit 对只有 viewBox 的 SVG 会拉满容器（contain 失效），
+ * 那才是 Netflix「N」被拉伸/切的真因（Chromium 退回 ratio 故本地预览看不出）。 */
+.brand-svg{ width:100%; height:100%; object-fit:contain; display:block; }
+
+/* 托盘浮层状态卡的 logo：原型靠 `.tray-status.stopped .ts-mk svg{color:fg-faint}` 置灰，但 Polaris 星
+ * sprite 是**硬编码渐变**（fill=url(#pl-*)），不吃 currentColor → 未连接仍是彩色（真机确认）。
+ * 用 filter 置灰，与托盘图标本身的灰/彩语义一致（未连接=灰，连接才亮）。 */
+.tray-status.stopped .ts-mk{ background:hsl(var(--surface-3)); }
+.tray-status.stopped .ts-mk svg{ filter:grayscale(1) opacity(0.6); }
+
+/* 侧栏/主体色差（不依赖 vibrancy/透明）：给侧栏一个比主体明确的实色差。侧栏取 surface-2 实色
+ * （dark 下 14% > bg 6% = 略亮；light 下 94% < 100% = 略深），主体保持原 bg 叠加。
+ *
+ * **仅 Linux 生效** —— 真机反馈「MacOS 左侧导航栏没有半透明」的根因修复。
+ * 改前：本段是无条件 `.side{surface-2/0.6}` + mac 专属 `surface-2/0.4` 覆盖。index.css 在
+ * @import components.css/prototype.css **之后**，同特异性后者胜 ⇒ 这两行把 components.css:684 与
+ * prototype.css:135 的 `:root[data-os="mac"] .side{background:transparent}` 一并盖掉，40% 实色糊在侧栏上，
+ * 系统 vibrancy 透不出来。原注释写的意图（「特效关闭或 Linux 时也能区分」）没错，错在实现无条件生效。
+ * 改后：mac/Win 一律让位给原生特效（mac vibrancy / Win Mica，src-tauri/src/main.rs:482-508 挂载），
+ * 由 components/prototype 的 per-os `.side` 规则接管。
+ *
+ * 「特效关闭」的兜底为什么不需要本段：mac/Win 的 `transparent` 与特效**同门控**
+ * （`should_apply_window_effects`，main.rs:440-459）—— 特效开则建透明窗 + 挂 vibrancy/Mica；特效关则建
+ * 不透明窗、回落 conf 实色底 #0B0F14（透明只为透出特效而存在，没特效就不该透明，否则侧栏直接透出桌面）。
+ * 两支下侧栏/主体色差都由**前端层**给出（见下方「mac 让位」段：特效关时 `.win` 仍自绘 `surface/0.86`，
+ * 特效开时 `.main` 自绘不透明底而侧栏透出 vibrancy），侧栏不吃 `.main` 那层 ⇒ 两支下都分得清。
+ * 这两条规则与窗口是否透明无关，故本段实色对 mac/Win 恒属多余。
+ * Linux 恒不透明、恒不调用任何特效（main.rs:509-511；特效分支根本不编译进 Linux 目标），才是真正需要这条
+ * 实色差的唯一平台 —— 也因此 UI 侧同步隐藏 windowEffects 那行开关（components.css:935，不留死开关）。
+ *
+ * 「特效是否开启」的信号：**已接**，见下方「mac 让位」段与 `components/layout/window-effects.ts`。
+ * （旧注释曾判定「前端拿不到 ⇒ 不做」，结论已修正：三个合取项里前两项 —— 平台、两否决位 —— 前端本来就有
+ * （config 字段，Settings 开关同源），只有第三项 `apply_*` 未报错拿不到；而 mac 上该项 ~恒真。故无需新造
+ * Rust→webview 回传，用既有 config 即可，成本≈零。） */
+:root[data-os="lin"] .side{ background:hsl(var(--surface-2)/0.6); }
+
+/* ══════════ mac 让位给原生 vibrancy（真机「窗口特效并未生效」的根因修复）══════════
+ *
+ * 症状：mac 真机开着窗口特效，但看不到任何 vibrancy。Rust 侧全对——`should_apply_window_effects`
+ * 返回 true、`main.rs:488-495` 确实挂上了 `apply_vibrancy(Sidebar 材质)`，窗口也确实建成了透明窗。
+ * 断点在 CSS：vibrancy 在 webview **背后**，webview 里只要有任何一层不透明底，它就一点也透不出来。
+ * 两层挡着（都在 prototype.css，即浏览器原型的逐字移植——原型跑在浏览器里，没有真 vibrancy 可透）：
+ *   ① `.stage`（prototype.css:73）：三层 gradient，末层 `linear-gradient(...)` **无 alpha** ⇒ 整块 100% 不透明，
+ *      它是最外层容器，一个人就能把下面全部挡死；`:root[data-theme="light"] .stage`（:81）同理。
+ *   ② `:root[data-os="mac"] .win`（prototype.css:109）：`surface/0.86` + `backdrop-filter:blur(30px)`
+ *      —— 这正是**浏览器模拟的假毛玻璃**（components.css:639-651 的段注释亲口写明该偏移的存在）。
+ *      真机上它既挡住 86% 的真 vibrancy，`backdrop-filter` 又只能采样到自己上游的透明层（采不到窗后的
+ *      vibrancy）⇒ 纯负收益：用一层假玻璃盖掉了真玻璃。
+ *
+ * 为什么按 `[data-window-effects="on"]` 门控、而不是无条件透明：mac 两条建窗支路对前端的要求**相反**
+ * （main.rs:440-459）——特效开＝透明窗（前端必须让位），特效关＝**不透明窗 + 实色 #0B0F14**（前端必须
+ * 自绘：那块实色是深色，浅色主题下透出来就是深底浅字，不可读）。属性由 AppShell 依既有 config 两否决位
+ * 写入，口径/成本/射程边界见 `components/layout/window-effects.ts`。属性缺失（config 未载入）= 不让位，
+ * 即保持下方规则不生效、外观与改前逐字节一致 ⇒ 该兜底方向天然安全。
+ *
+ * 特异性：`:root[data-os][data-window-effects] .x` = (0,4,0) > prototype.css 的 `:root[data-os] .x` (0,3,0)
+ * 与 `:root[data-theme="light"] .stage` (0,3,0) ⇒ 本段靠**特异性**取胜，不依赖 @import 顺序（本仓
+ * components.css 先于 prototype.css import，同特异性下恒被后者覆盖——见文件头注释）。 */
+:root[data-os="mac"][data-window-effects="on"] .stage{ background:transparent; }
+:root[data-os="mac"][data-window-effects="on"] .win{
+  background:transparent; -webkit-backdrop-filter:none; backdrop-filter:none; }
+
+/* p102 desktop canvas. The sidebar frame is paint-only: leave the native
+   drag nodes and the window controls in their original layout and hit areas. */
+.win > .shell {
+  --desktop-chrome-inset: var(--sp-2);
+  --desktop-side-width: 148px;
+  --desktop-side-gutter: 10px;
+  --desktop-chrome-inner: calc(var(--desktop-chrome-inset) + 1px);
+  --desktop-side-padding-outer: calc(var(--desktop-side-gutter) + var(--desktop-chrome-inner));
+  --desktop-side-padding-inner: calc(var(--desktop-side-gutter) - var(--desktop-chrome-inset) + 1px);
+  --desktop-side-drag-outer: calc(-1 * var(--desktop-chrome-inner));
+  --desktop-side-drag-inner: calc(var(--desktop-chrome-inset) - 1px);
+  background: hsl(var(--bg));
+}
+.win > .shell:has(> .side.collapsed) { --desktop-side-width: 56px; }
+/* Reverse the Mac frame when AppKit and the document read in opposite directions.
+   The contents of both columns keep the document's reading direction. */
+:root[data-os='mac']:is(
+  [dir='rtl']:not([data-titlebar-direction='rtl']),
+  [data-titlebar-direction='rtl']:not([dir='rtl'])
+) .win > .shell {
+  flex-direction: row-reverse;
+  --desktop-side-padding: var(--desktop-side-padding-inner) var(--desktop-side-padding-outer);
+  --desktop-side-drag-margin: var(--desktop-side-drag-inner) var(--desktop-side-drag-outer);
+  --desktop-main-border-width: 0px 1px;
+  --desktop-main-padding: 0px var(--desktop-content-inset, 0px);
+  --desktop-main-drag-margin: 0px calc(-1 * var(--desktop-content-inset, 0px));
+}
+:root[data-os='mac'] .win > .shell:has(> .side.collapsed) { --desktop-side-width: 80px; }
+.win > .shell > .side {
+  position: relative;
+  width: var(--desktop-side-width);
+  padding-inline: var(--desktop-side-padding, var(--desktop-side-padding-outer) var(--desktop-side-padding-inner));
+  padding-bottom: calc(var(--sp-3) + var(--desktop-chrome-inner));
+  background: transparent;
+}
+.win > .shell > .side > .side-chrome {
+  margin-inline: var(--desktop-side-drag-margin, var(--desktop-side-drag-outer) var(--desktop-side-drag-inner));
+}
+.win > .shell > .side > .side-chrome + .brand { margin-top: var(--desktop-chrome-inner); }
+:root[dir="rtl"] .win .shell > .side .nav-item.on::before {
+  left: auto;
+  inset-inline-start: -10px;
+  border-radius: 3px 0 0 3px;
+}
+.win > .shell:has(> .side:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  /* With a fixed width these insets follow the document direction on Win/Linux. */
+  inset: var(--desktop-chrome-inset);
+  width: var(--desktop-side-width);
+  transition: var(--desktop-side-width-motion);
+  border: 1px solid var(--navigation-capsule-edge);
+  border-radius: var(--r);
+  background: var(--material-card);
+  box-shadow: var(--navigation-capsule-shadow);
+  pointer-events: none;
+}
+/* Pin the card to the physical AppKit edge and leave room above the buttons. */
+:root[data-os="mac"] .win > .shell:has(> .side:not([hidden]))::before {
+  top: var(--sp-1);
+  right: auto;
+}
+:root[data-os="mac"][data-titlebar-direction="rtl"] .win > .shell:has(> .side:not([hidden]))::before {
+  right: var(--desktop-chrome-inset);
+  left: auto;
+}
+.win > .shell:has(> .side:not([hidden])) {
+  --desktop-content-inset: calc(var(--desktop-chrome-inset) - 1px);
+}
+.win > .shell > .main {
+  border-inline: solid transparent;
+  border-inline-width: var(--desktop-main-border-width, 1px 0px);
+  padding-inline: var(--desktop-main-padding, var(--desktop-content-inset, 0px) 0px);
+  /* Paint from the content edge so the sidebar's shadow cannot cross the
+   * workspace seam. The existing gutter and drag targets stay in place. */
+  background: hsl(var(--bg)) content-box;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Win/Linux window controls are painted directly on the frame in p107.
+ * Preserve the existing drag zone, button hit targets and Tauri actions. */
+:root:is([data-os="win"],[data-os="lin"]) .win > .winctl {
+  right:8px; background:transparent; backdrop-filter:none; box-shadow:none;
+}
+.win > .shell > .main > .main-chrome {
+  margin-inline: var(--desktop-main-drag-margin, calc(-1 * var(--desktop-content-inset, 0px)) 0px);
+}
+.win > .shell .main-scroll > .screen { padding-top: 15px; }
+:root[data-os='mac'] .win > .shell .main-scroll > .screen { padding-top: var(--sp-1); }
+.win > .shell[data-scope='settings'] .main-scroll .card {
+  border-color: var(--desktop-card-edge);
+  box-shadow: var(--desktop-card-shadow);
+}
+/* ══════════ 选中态（.on）视觉语言统一 —— 按「结构族」归位，不逐处调色 ══════════
+ * 基线 = 原型 polaris-prototype.html 的 <style>。原型里选中态只有三套语言，各自成族：
+ *  A) 分段控件族（轨道 = surface-2 底 + line 边 + 3~4px 内衬，内含 r=7px 按钮）：
+ *     选中 = **surface 浮块 + 投影**。成员：.seg2 L305-310 / .sub-tabs L602-606 / .cat-tabs L1034-1036 /
+ *     .hc-plat L1148-1150 / .geo-region L802-805。
+ *     文字分两级，原型内一致贯彻（是有意区分，不是漂移）：选「配置值」的 .seg2 用 flow-hi 强调；
+ *     选「看哪一页」的 sub-tabs/cat-tabs/hc-plat 用中性 fg。
+ *  B) 导航族（.nav-item L157-168）：flow-weak 填充 + flow-hi 文字 + flow 左条。设置页左侧导航复用
+ *     同一条规则（原型 L1629 markup 写死 `class="set-nav nav-item on"`，无独立 .set-nav 皮肤），
+ *     与主侧栏同源 ⇒ 本节不动，动它会连带主侧栏。
+ *  C) chip 族（.ap-chip L845 / .tagchip L899 / .aad-proc-opt L907）：flow-weak 填充 + flow-hi 文字 +
+ *     flow/0.4~0.5 描边。本节不动 —— **已实测，不是「没查过」**（订正见下方 C 族浅色实测段）。
+ * 本节只收敛「结构属 A 族、却被涂成 B 族」的那一处漂移，不新增第四套配色。 */
+
+/* ── C) chip 族的浅色实测（2026-07-30，订正上面那句「本节不动」的含义）─────────────────────────
+ *
+ * 起因：A 族的 `.geo-region button.on` 曾因「flow-weak(L93%) 打底的选中块与 surface-2(L94%) 轨道
+ * 几乎等亮、只靠色相」而被判为「一块糊在轨道里的淡蓝」并改掉（见下方 .geo-region 段）。chip 族用的
+ * 正是同一套 flow-weak 底 + flow-hi 字，于是「chip 族是不是也坏了」此前既无承认也无否认。
+ *
+ * **实测结论：没坏，不改。** 那条修法是为 A 族特定的明度关系定的，无条件套到 chip 族是照猫画虎。
+ *
+ * 量法：取 dist 产物 CSS 在 Chromium 里读 computedStyle（拿层叠的实际赢家，不靠人读 CSS 推断），
+ * 再算 WCAG 对比度与 CIE L*。浅色下的三组数（同一把尺子）：
+ *   · A 族**被否决**的旧态：块 flow-weak(#E1F3FA) vs 轨道 surface-2(#EBF0F4) → ΔL*=0.22、1.01:1
+ *   · A 族**已接受**的新态：块 surface(#FFFFFF)  vs 轨道 surface-2(#EBF0F4) → ΔL*=5.51、1.15:1
+ *   · `.tagchip.on`：块 flow-weak(#E1F3FA) vs **同排未选 chip** surface(#FFFFFF) → ΔL*=5.29、1.14:1
+ * 即 tagchip 落在「已接受」那一档（差 4%），是「被否决」那一档的 24 倍。文字 flow-hi on flow-weak
+ * = 4.61:1（过 WCAG AA 4.5:1）。另有两条 A 族没有的分离通道：描边 line→flow/0.5（ΔL*≈14）、
+ * 字重 500→600。`.ap-chip` / `.aad-proc-opt` 同构同数。
+ *
+ * **根因上的结构差异**（这才是「A 族要改、C 族不用」的判据，不是数字碰巧）：分段控件的轨道是一条
+ * 连续可见的底轨，选中块必须从**轨道**里浮出来；chip 是一排离散的独立块，参照系是**同排的兄弟
+ * chip**，而兄弟 chip 的底是 surface(L100%) 不是轨道的 surface-2(L94%)。参照系差 6 个百分点，
+ * 结论就反过来。
+ *
+ * ⚠️ **这条结论是有载荷的**：`.tagchip` 的 idle 底之所以是 surface，靠的是 prototype.css:929
+ * （**最后一个 @import**）压过 components.css:554 的 `background:hsl(var(--surface-2))`。谁要是
+ * 「顺手消掉这份重复」把 prototype 那行删了，tagchip 的选中态立刻掉到 ΔL*=0.22 —— 正是被否决的
+ * 那一档。此不变量由 styles/style-invariants.test.ts 的「chip 族浅色分离度」一条守着。 */
+
+/* A：cat-tabs 按钮竖向 padding 独一份 5px（其余同族/sub-tabs/seg2/geo-region 均 6px）→ 矮 ~3px，
+ * ResCatalogDialog 内它与同排 .input 搜索框并列时基线明显偏上。对齐到 6px。 */
+.cat-tabs button{ padding:6px 14px; }
+
+/* A：geo-region（规则页「你所在的地区」）归位到分段控件族的选中态 —— 取 `.seg2 button.on`
+ * （原型 L309-310）的逐属性同值，不另起配方。
+ *
+ * 结构证据：原型 L802-804 的 `.geo-region` 轨道与 L305-308 的 `.seg2` 逐属性同构 —— inline-flex /
+ * gap:3px / padding:3px / surface-2 底 / line 边 / r-sm 轨道 / 按钮 r=7px / idle 色 fg-dim，只差字号
+ * 12 vs 12.5。它就是个 seg2，不是导航项。
+ * 语义证据：它选的是写进 config 的「地区」**配置值**（同 seg2 承载的接管方式 / 分流策略），不是视图
+ * 分区 ⇒ 取 A 族里带 flow-hi 强调的那一级，而非 sub-tabs 那级的中性 fg。
+ *
+ * 为什么不逐字照抄原型 L805（`background:fg; color:surface` 黑/白反色实块）：那是原型自身的孤例——
+ * 6 个同构轨道里另外 5 个一律 surface 浮块 + 投影；且该反色块已被用户当面否决（「跟全局没统一」）。
+ * SoT 的权威在它的**族口径**，不在这一行的字面值。
+ * 为什么不是上一轮的 flow-weak 填充（B 族写法）：把「选一个值的分段控件」涂成「导航项」，正是本轮
+ * 反馈「规则页地区显蓝色、和节点页 tab 不是一套」的根因 —— accent 铺在**底色**上，整块就是一片蓝。
+ *
+ * 两个主题下的分离机制（与同族其余 5 个控件逐字同构，非本处另创）：
+ *  · 浅色：选中块 surface(L100%) 比轨道 surface-2(L94%) 亮 6% + 投影可见 ⇒ 明度差主导，白块浮起。
+ *    旧写法 flow-weak(L93%) 与轨道(L94%) 几乎等亮，只靠色相 ⇒ 一块糊在轨道里的淡蓝。
+ *  · 深色：明度差方向相反且很小（10.5% vs 14%，对比约 1.1:1），投影在 shadow(L1%) 下近乎不可见 ⇒
+ *    分离主要由**文字**承担：色 fg-dim→flow-hi、字重 540→660。关键收益是底色回到中性面，accent 只
+ *    留在文字上，"整块发蓝"消失；文字对比同时从 8.5:1 升到 10.7:1（flow-hi 亮青 on surface 近黑蓝）。
+ * 即：本处不为深色另开分支，深色的观感差异是 token 换值的自然结果，与 sub-tabs/cat-tabs/
+ * hc-plat/seg2 完全一致 —— 统一的定义就是「同族同规则」，不是「两个主题里长得一样」。 */
+.geo-region button.on{ background:hsl(var(--surface)); color:hsl(var(--flow-hi)); font-weight:660;
+  box-shadow:0 1px 3px hsl(var(--shadow)/0.16); }
+
+/* 工具栏同排控件高度对齐（node-toolbar 搜索/视图/协议排序/测速/多选一排；log-tb-main 搜索/操作
+ * 一排）：.btn.sm 比同排的 .input/.csel-trigger 矮。
+ *
+ * 原实现写死 `min-height:33px`，那个 33 是**估的且估错了** —— Chromium 实测（scratchpad/measure.mjs，
+ * 逐字取 dist 产物 CSS 渲染 node-toolbar 六个控件）：.input/.csel-trigger = **36.75px**、.seg2 = 35px、
+ * .btn.sm = 33px。于是 33 恰好只把按钮钉在它本来的高度上 ⇒ 规则等于没写，真机仍差 3.75px
+ * （陈先生 2026-07-29 报「测可见、多选按钮跟同行其他的高度不一致」）。
+ *
+ * 改用 `align-self:stretch` 而非换一个新数字：行高由 .input 的 font-size/padding/line-height 三者
+ * 合成，36.75 是这套字体度量下的巧合值，写死它等于把排版细节复制一份到覆盖层，下次调字号又会悄悄错开。
+ * stretch 让按钮取**本行最高控件**的高度，判据从「我猜的数」变成「同排事实」，自动跟随。
+ * 同理给 .seg2 也加（实测 35px，同样偏矮 1.75px）。
+ * 实测复核：加规则后六个控件齐平 36.75px，内部 icon/文字仍居中（.btn 自身 align-items:center 不受影响）。
+ *
+ * `.log-tb-actions` 是两级：它自己是 .log-tb-main 里的 flex item（margin-left:auto），
+ * 先让它撑满行高，其内的按钮才有可撑的高度 —— 只写内层那条是无效操作（它的父盒本就贴着它）。
+ *
+ * 原来这里还有第三条 `.ap-toolbar .ap-chip{min-height:33px}`，已随「分类筛选改下拉」一并删除：
+ * 那排如今只剩 .csel-trigger/.input/.seg2，chip 这个族没有消费方了，留着就是条死规则。 */
+.node-toolbar > .btn.sm,
+.node-toolbar > .seg2,
+.log-tb-main > .log-tb-actions,
+.log-tb-actions > .btn.sm{ align-self:stretch; }
+
+/* 输入类控件 focus 描边过粗（真机反馈）：.input/.search-box 的 focus 环从 2px 收细到 1.5px；
+ * 只收窄这两类文本输入控件，不动按钮/下拉触发器等其它 focus-visible（原 2px a11y 环保留）。 */
+.input:focus-visible,
+.search-box:focus-within{ outline-width:1.5px; }
+
+/* Home's icon-only shortcuts share a neutral surface; their glyphs distinguish the actions. */
+#s-home :is(#network-check-radar, .cc-field .seg-gear) {
+  background:var(--action-neutral-face); border-color:var(--action-neutral-edge);
+  box-shadow:var(--action-neutral-rim); color:hsl(var(--fg-dim));
+}
+@media (hover:hover) {
+  #s-home :is(#network-check-radar, .cc-field .seg-gear):hover:not(:disabled) {
+    background:var(--action-neutral-hover); color:hsl(var(--fg));
+  }
+}
+#s-home :is(#network-check-radar, .cc-field .seg-gear):active:not(:disabled) {
+  background:var(--action-neutral-pressed); box-shadow:var(--action-neutral-inset);
+}
+#s-home :is(#network-check-radar, .cc-field .seg-gear):focus-visible {
+  outline:2px solid hsl(var(--ring)); outline-offset:2px;
+}
+
+/* 首页出口节点选择器（.node-trigger）加可见框：原型该触发器是无框文字态（border:0/background:none），
+ * 真机看不出是「可点的下拉框」（用户反馈「下拉没有一个框」）。补一圈边框 + 底色，做成明确的下拉框态。 */
+.node-trigger{ border:1px solid hsl(var(--control-edge)); background:var(--material-trigger); border-radius:var(--r-md); padding:8px 11px; margin:0; }
+.node-trigger:hover{ border-color:hsl(var(--flow)/0.5); }
+/* The selected outlet keeps its controls still; only genuinely clipped text can move on hover. */
+#home-node-dd > .node-trigger > .exit-info { flex:1 1 auto; }
+#home-node-dd {
+  --home-exit-type-track:5.25rem;
+  --home-exit-latency-track:4.375rem;
+  --home-exit-trigger-gap:6px;
+  --home-exit-option-gap:8px;
+  --home-exit-option-trailing-gap:5px;
+}
+#home-node-dd .exit-name { flex-wrap:nowrap; }
+#home-node-dd .exit-name > .home-exit-text { flex:1 1 auto; }
+#home-node-dd .exit-name > .pill { flex:none; white-space:nowrap; }
+#home-node-dd .home-exit-text { display:block; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+/* Keep the flag/name band and hit area unchanged; close only the two trailing gaps. */
+#home-node-dd > .node-trigger:has(> .home-exit-lat-slot) { column-gap:var(--home-exit-trigger-gap); }
+#home-node-dd > .node-trigger:has(> .home-exit-lat-slot) > .exit-flag {
+  margin-inline-end:calc(11px - var(--home-exit-trigger-gap));
+}
+#home-node-dd > .node-trigger > .home-exit-lat-slot {
+  flex:none; min-inline-size:var(--home-exit-latency-track);
+  align-self:stretch; display:flex; align-items:center; justify-content:flex-end;
+  white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+#home-node-dd > .node-trigger > .home-exit-lat-slot + .nt-chev { margin-inline:0; }
+#home-node-dd #node-menu .nm-item {
+  display:grid; text-align:start; column-gap:0;
+  grid-template-columns:
+    [dot] 7px var(--home-exit-option-gap) [flag] 18px var(--home-exit-option-gap)
+    [name] minmax(0,1fr) var(--home-exit-option-gap) [type] minmax(max-content,var(--home-exit-type-track))
+    var(--home-exit-option-trailing-gap) [latency] minmax(max-content,var(--home-exit-latency-track))
+    var(--home-exit-option-trailing-gap) [check] 15px;
+}
+#home-node-dd #node-menu .nm-latdot { grid-column:dot; }
+#home-node-dd #node-menu .nm-item > .flag { grid-column:flag; }
+#home-node-dd #node-menu .nm-name { grid-column:name; }
+#home-node-dd #node-menu .nm-badge { grid-column:type; justify-self:end; white-space:nowrap; }
+#home-node-dd #node-menu .nm-lat { grid-column:latency; margin-inline:0; text-align:end; white-space:nowrap; }
+#home-node-dd #node-menu .nm-ck { grid-column:check; }
+#home-node-dd .exit-lat.fast { color:hsl(var(--ok)); }
+#home-node-dd .exit-lat.mid { color:hsl(var(--flow-hi)); }
+#home-node-dd .exit-lat.slow { color:hsl(var(--warn)); }
+#home-node-dd .exit-lat.dead { color:hsl(var(--err)); }
+#home-node-dd .home-exit-lat-slot > .exit-lat:not([data-measurement-state="success"]) {
+  display:block; max-inline-size:var(--home-exit-latency-track); overflow:hidden; text-overflow:ellipsis;
+}
+#home-node-dd .exit-lat.none { color:hsl(var(--fg-dim)); }
+#home-node-dd #node-menu .nm-lat > .home-exit-option-status {
+  display:block; max-inline-size:var(--home-exit-latency-track); overflow:hidden; text-overflow:ellipsis;
+}
+#home-node-dd #node-menu .home-exit-option-status[data-measurement-state="pending"] { color:hsl(var(--fg-dim)); }
+#home-node-dd #node-menu .nm-item:has(.home-exit-option-status[data-measurement-state="pending"]) > .nm-latdot {
+  background:hsl(var(--fg-faint));
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  #home-node-dd .home-exit-text[data-exit-overflow]:hover { text-overflow:clip; }
+  #home-node-dd .home-exit-text[data-exit-overflow]:hover > span {
+    display:inline-block;
+    animation:home-exit-overflow 3s linear infinite alternate;
+  }
+}
+@keyframes home-exit-overflow {
+  0%, 15% { transform:translateX(0); }
+  85%, 100% { transform:translateX(var(--exit-text-shift)); }
+}
+
+.node-dd.open .node-trigger{ border-color:hsl(var(--flow)); }
+/* 出口节点选单宽度对齐触发框：原型 .node-menu 固定 width:360px，与 flex:1 撑满的触发框不等宽（用户
+ * 反馈「下拉宽度没对齐框」）。改为 100%（.node-menu 是 absolute 相对 .node-dd，即触发框容器 → 等宽）。 */
+.node-menu{ width:100%; min-width:280px; }
+
+/* Connection colors communicate state, not the action of the button. */
+#connect-btn.on{
+  background:hsl(var(--ok-weak)); color:hsl(var(--ok));
+  border:1px solid hsl(var(--ok)/.42); box-shadow:none;
+}
+#connect-btn.on:hover{ background:hsl(var(--ok)/.16); }
+#connect-btn.busy{
+  background:hsl(var(--warn-weak)); color:hsl(var(--warn));
+  border:1px solid hsl(var(--warn)/.34); box-shadow:none;
+}
+#connect-btn[data-state="starting"]{
+  background:hsl(var(--ok-weak)); color:hsl(var(--ok)); border-color:hsl(var(--ok)/.34);
+}
+#connect-btn .spinner{ width:19px; height:19px; border-color:currentColor; border-top-color:transparent; }
+#connect-btn.err{ background:hsl(var(--err)); color:hsl(var(--on-flow)); box-shadow:0 0 0 3px hsl(var(--err)/.16); }
+
+/* 图标 tile 阴影（应用分流卡图标框 + 解锁徽标框共用同一条规则——用户明确问过「两处白底 tile
+ * 融入背景是否可复用」，答案是可以，抽成一条规则而非各写一份）：
+ * `.ub-ico` 早先已有 border+box-shadow（components.css/prototype.css，均只读不可改），`.app-ico`
+ * 从未有过——应用分流卡的品牌图标/远端 img 图标都是白底 tile，浅色主题下与卡片白底融为一体
+ * （真机截图确认）。补给 `.app-ico`，并与 `.ub-ico` 显式共用同一条声明（数值抄 `.ub-ico` 现值，
+ * 非另起一份）。深色下白 tile 本就与深色背景反差大，规则叠加无影响，故不按主题分流。 */
+.app-ico,
+.ub-ico{ border:1px solid hsl(var(--line)); box-shadow:0 1px 2px hsl(var(--shadow)/0.14); }
+
+/* 解锁检测的三颗语义状态点在浅色档不能直接复用正文 token：`--ok/--warn/--err` 为满足 10–12px
+ * 文字的 4.5:1 被整体压暗，落到 7px 实心点后虽过最低非文本对比度，却在真机上显得发黑、低饱和。
+ * 给**色点载体**单独恢复更明快的高饱和色，不抬全局正文 token；三色对白底仍分别 ≥3:1。
+ * 数值只在这里声明一次，显式浅色与跟随系统浅色两条腿共用，深色继续走原有语义 token。 */
+:root{
+  --unlock-dot-ok-light:152 75% 36%;
+  --unlock-dot-warn-light:32 92% 42%;
+  --unlock-dot-err-light:356 82% 52%;
+}
+@media (prefers-color-scheme:light){
+  :root:not([data-theme="dark"]) .ub.ok .dot{ background:hsl(var(--unlock-dot-ok-light)); box-shadow:0 0 0 2px hsl(var(--unlock-dot-ok-light)/0.14); }
+  :root:not([data-theme="dark"]) .ub.partial .dot{ background:hsl(var(--unlock-dot-warn-light)); box-shadow:0 0 0 2px hsl(var(--unlock-dot-warn-light)/0.14); }
+  :root:not([data-theme="dark"]) .ub.blocked .dot{ background:hsl(var(--unlock-dot-err-light)); box-shadow:0 0 0 2px hsl(var(--unlock-dot-err-light)/0.14); }
+}
+:root[data-theme="light"] .ub.ok .dot{ background:hsl(var(--unlock-dot-ok-light)); box-shadow:0 0 0 2px hsl(var(--unlock-dot-ok-light)/0.14); }
+:root[data-theme="light"] .ub.partial .dot{ background:hsl(var(--unlock-dot-warn-light)); box-shadow:0 0 0 2px hsl(var(--unlock-dot-warn-light)/0.14); }
+:root[data-theme="light"] .ub.blocked .dot{ background:hsl(var(--unlock-dot-err-light)); box-shadow:0 0 0 2px hsl(var(--unlock-dot-err-light)/0.14); }
+
+/* 旧日志提示的动作成组：正文可换行，归档/删除保持在右侧同一行；窄宽时由 mode-warn 自身换行。 */
+.legacy-log-actions{ margin-inline-start:auto; display:flex; align-items:center; gap:8px; flex:none; }
+
+/* 卡片统一观感：深描边（--hair）+ 轻阴影（--shadow-card），两档主题同一原则（用户拍板）。
+ * 普通内容卡与首页连接卡按材料分层。其余成块容器保持现有观感：节点卡 `.nd-card`、节点列表档容器、订阅信息条 `.sub-info`、
+ * 应用分流 `.ap-group`/`.app-card`、添加接入选择卡 `.mesh-col`。输入框、分段控件、出口节点框等
+ * 「凹陷输入槽」与浮层（菜单/弹窗/#tip，后者自带 ID 级 border/box-shadow）不在此列。
+ * 只写 (0,1,0) 基础态：`.nd-card:hover/.cur`、`.mesh-col:hover` 等 (0,2,0) 高亮态照旧胜出，不被压平；
+ * 列表档的行由 `#s-nodes.nodes-list-view .nd-card` 关掉阴影（见下方 F1 那条）。
+ * 阴影按主题取不同透明度：深色的 --shadow 近黑，0.16 在深底上不可见，故单独一档。 */
+:root{ --shadow-card:0 1px 3px hsl(var(--shadow)/0.16); }
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){ --shadow-card:0 1px 3px hsl(var(--shadow)/0.6); } }
+:root[data-theme="dark"]{ --shadow-card:0 1px 3px hsl(var(--shadow)/0.6); }
+.nd-card, .sub-info, .app-card, .mesh-col,
+#s-nodes.nodes-list-view .node-grid{ border-color:hsl(var(--hair)); box-shadow:var(--shadow-card); }
+/* p107 desktop node cards use the shared card face rather than the workspace surface.
+ * Keep the selection ring, confirming state and list rows independent. */
+#s-nodes:not(.nodes-list-view) .nd-card:is(.cur,:not(.confirming,:hover)) {
+  background-color:var(--material-card);
+}
+/* Repeated tiles keep a quieter edge at rest; hover, selection and
+ * destructive confirmation retain their own treatment. */
+#s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover) {
+  border-color:hsl(var(--line) / .55);
+}
+:root[data-theme="dark"] #s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover) {
+  border-color:hsl(var(--line) / .78);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) #s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover) {
+    border-color:hsl(var(--line) / .78);
+  }
+}
+#s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover,:focus-within) {
+  box-shadow:none;
+}
+#s-nodes:not(.nodes-list-view) .nd-card:not(.cur,.confirming,:hover):focus-within {
+  box-shadow:var(--desktop-card-shadow);
+}
+#s-nodes:not(.nodes-list-view) .nd-card .nd-acts { border-top-color:var(--divider-group); }
+#s-nodes.nodes-list-view .node-grid[data-empty-results]{ border:0; background:transparent; box-shadow:none; overflow:visible; }
+#s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child),
+#s-nodes .node-grid .nodes-empty:not(:only-child),
+#s-resources .res-table:has(> .res-empty){
+  border:1px solid var(--card-surface-edge); border-radius:var(--r); background:var(--material-card);
+}
+.node-grid .nodes-empty,
+.res-table .res-empty{ display:grid; place-items:center; min-height:132px; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim)); }
+/* One responsive empty surface; populated grids and the other table empties keep their own sizing. */
+#s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child){
+  min-block-size:clamp(132px,28vh,218px);
+}
+@supports (height: 100dvh) {
+  #s-nodes .node-grid[data-empty-results]:has(> .nodes-empty:only-child){
+    min-block-size:clamp(132px,28dvh,218px);
+  }
+}
+/* P140 empty-state marks distinguish no data from an active filter. */
+.node-grid .nodes-empty,
+.rule-list .rules-empty,
+#s-logs .log-empty,
+#s-connections .conn-empty-row .stub[data-empty-kind],
+#s-apppolicy .ap-empty[data-empty-kind="search"],
+.network-profile-screen > .network-profile-empty{
+  --empty-result-mark:url("./empty-result-inbox.svg");
+  place-content:center;
+  gap:5px;
+}
+.node-grid .nodes-empty{ grid-column:1 / -1; }
+.node-grid .nodes-empty[data-empty-kind="search"],
+#s-logs .log-empty[data-empty-kind="search"],
+#s-apppolicy .ap-empty[data-empty-kind="search"],
+#s-connections .conn-empty-row .stub[data-empty-kind="search"]{
+  --empty-result-mark:var(--empty-search-result-mark);
+}
+.node-grid .nodes-empty::before,
+.rule-list .rules-empty::before,
+#s-logs .log-empty::before,
+#s-apppolicy .ap-empty[data-empty-kind="search"]::before,
+#s-connections .conn-empty-row .stub[data-empty-kind]::before,
+.network-profile-screen > .network-profile-empty::before{
+  content:"";
+  inline-size:28px;
+  block-size:28px;
+  margin-block-end:3px;
+  background:hsl(var(--fg-faint));
+  -webkit-mask:var(--empty-result-mark) center / 24px no-repeat;
+}
+@supports (mask: none) {
+  .node-grid .nodes-empty::before,
+  .rule-list .rules-empty::before,
+  #s-logs .log-empty::before,
+  #s-apppolicy .ap-empty[data-empty-kind="search"]::before,
+  #s-connections .conn-empty-row .stub[data-empty-kind]::before,
+  .network-profile-screen > .network-profile-empty::before{
+    mask:var(--empty-result-mark) center / 24px no-repeat;
+  }
+}
+.rule-list .rules-empty{ border:0; background:transparent; box-shadow:none; }
+.rule-list .rules-empty,
+#s-logs .log-empty,
+#s-apppolicy .ap-empty[data-empty-kind="search"]{
+  display:grid; justify-items:center; min-block-size:clamp(132px,28vh,218px);
+  padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
+}
+@supports (height: 100dvh) {
+  .rule-list .rules-empty,
+  #s-logs .log-empty,
+  #s-apppolicy .ap-empty[data-empty-kind="search"]{
+    min-block-size:clamp(132px,28dvh,218px);
+  }
+}
+#s-nodes .nodes-empty[data-empty-kind="search"] > small,
+#s-apppolicy .ap-empty[data-empty-kind="search"] > small,
+#s-logs .log-empty > small,
+#s-connections .conn-empty-row .stub[data-empty-kind] > small{
+  display:block; font-size:11.5px; line-height:1.45; color:hsl(var(--fg-faint));
+}
+#s-connections .conn-empty-row .stub[data-empty-kind]{
+  display:grid; justify-items:center; min-block-size:126px;
+  border:0; padding:15px 12px; text-align:center; color:hsl(var(--fg-dim));
+}
+#s-apppolicy .ap-empty[data-empty-kind="search"]{
+  border:1px solid var(--material-edge,hsl(var(--line)));
+  border-radius:var(--r-md); background:var(--material-card,hsl(var(--surface)));
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-apppolicy .ap-empty[data-empty-kind="search"] {
+    border-color:color-mix(in srgb,var(--material-edge,hsl(var(--line))) 73%,var(--material-card,hsl(var(--surface))));
+  }
+}
+#s-connections .conn-empty-row .stub[data-empty-kind] > h4{
+  margin:0; font-size:inherit; line-height:1.5; color:hsl(var(--fg));
+}
+.node-grid .nodes-empty p{
+  max-inline-size:300px;
+  margin:0 0 var(--sp-4);
+  font-size:.75rem;
+  line-height:1.6;
+}
+.card{ background-color:var(--material-card); border-color:var(--material-edge); box-shadow:var(--material-card-shadow); }
+#s-home :is(.conn-card .cc-col,#topo-card) {
+  border-color:var(--desktop-card-edge); box-shadow:var(--desktop-card-shadow);
+}
+.conn-card .cc-col{ border-radius:var(--r-lg); }
+.conn-card .cc-col.right{ justify-content:start; position:relative; }
+#s-home .cc-cols{ gap:calc((var(--sp-2) + var(--sp-3)) / 2); }
+#s-home .cc-hair{ background:var(--desktop-card-divider); }
+
+/* Keep the mesh picker white in light mode and lift its hover separately. */
+@media (prefers-color-scheme: light){
+
+
+  :root:not([data-theme="dark"]) .mesh-col:not(:hover){ background:hsl(var(--surface)); }
+  :root:not([data-theme="dark"]) .mesh-col:hover{ background:hsl(var(--surface-2)/0.5); }
+}
+
+
+:root[data-theme="light"] .mesh-col:not(:hover){ background:hsl(var(--surface)); }
+:root[data-theme="light"] .mesh-col:hover{ background:hsl(var(--surface-2)/0.5); }
+
+/* 浅色白底行的悬停同取 --surface-2/0.5 叠白一档。`.rule-item` 常态白底不透明，基线悬停 --surface-2/0.55
+ * 是半透明、直接透出页面底色（实测白 → rgb 238,242,246），卡内浅蓝类型图标底几乎被吃掉；故把 0.5 叠在
+ * --surface 上而非页面底上。节点列表档行父级本就白底，0.55 → 0.5 即可。:118-121 的 AA 花名册按 0.55 算，
+ * 悬停变浅后对比只升不降。`.dragging` 自带底色，不被悬停覆盖。深色不动。 */
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]) .rule-item:hover:not(.dragging){ background:linear-gradient(hsl(var(--surface-2)/0.5), hsl(var(--surface-2)/0.5)) hsl(var(--surface)); }
+  :root:not([data-theme="dark"]) #s-nodes.nodes-list-view .nd-card:hover{ background:hsl(var(--surface-2)/0.5); }
+}
+:root[data-theme="light"] .rule-item:hover:not(.dragging){ background:linear-gradient(hsl(var(--surface-2)/0.5), hsl(var(--surface-2)/0.5)) hsl(var(--surface)); }
+:root[data-theme="light"] #s-nodes.nodes-list-view .nd-card:hover{ background:hsl(var(--surface-2)/0.5); }
+
+/* 深色：卡片悬停 / 选中的 flow 高亮补强。基线 flow/0.42-0.45 描边在白底上反差足，深底上几乎看不出；
+ * 提高描边不透明度、选中环加粗一档，悬停的接入卡补一层 flow 淡染（基线 --surface-2/0.85 与常态
+ * --surface-2/0.5 在深色里只差 1 个百分点亮度）。`.cur` 悬停仍保持选中描边（:not(.cur)）。浅色不动。 */
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .nd-card:hover:not(.cur){ border-color:hsl(var(--flow)/0.75); }
+  :root:not([data-theme="light"]) .nd-card.cur{ box-shadow:0 0 0 2px hsl(var(--ring)/0.6); }
+  :root:not([data-theme="light"]) .mesh-col:hover{ border-color:hsl(var(--flow)/0.75); background:hsl(var(--flow)/0.08); }
+}
+:root[data-theme="dark"] .nd-card:hover:not(.cur){ border-color:hsl(var(--flow)/0.75); }
+:root[data-theme="dark"] .nd-card.cur{ box-shadow:0 0 0 2px hsl(var(--ring)/0.6); }
+:root[data-theme="dark"] .mesh-col:hover{ border-color:hsl(var(--flow)/0.75); background:hsl(var(--flow)/0.08); }
+
+/* ══════════ 状态栏高度单一真值 + toast 底距推导 ══════════
+ * 真机反馈「toast 为什么不是自适应位置，举例底部信息栏为什么差那么多」的根因修复。
+ *
+ * 改前：`Toaster.tsx` 内联 `bottom:96`（死值）。96 的来历 = 状态栏 32 + **曾经吸底的 pending bar 36**
+ * + 呼吸 28。原型里 `.pending-bar` 确是 statusbar 上方的 docked 滑出条（prototype.css:547/549：
+ * `height:0` 折叠 / `.show` 时 `height:36px`），96 在原型成立。但 Polaris 已把它改成 **Home 内联卡片**
+ * （screens.css:432 的 `#s-home > .pending-bar` 规则 override 掉 docked 专有属性；渲染点在
+ * HomeScreen.tsx:802 的 `<PendingChangesBar />`，位于 `.main-scroll` 内），statusbar 上方不再有那 36px
+ * ⇒ 96 里的 36 成了**死账**，toast 比设计稿多浮 36px。
+ * 这正是「1:1 迁移照搬了形、没检查前提是否成立」的同款坑。
+ *
+ * 改后：bottom 不再是独立常数，而是由状态栏高度推导 —— `.statusbar` 的 height 与 `#toast-stack`
+ * 的 bottom 同源，状态栏改高 toast 自动跟随。
+ *
+ * ⚠️ 措辞要准：本 var 是**运行期**的权威值，**不是**仓内唯一的字面量。
+ * `components.css` 与 `prototype.css` 的 `.statusbar` 各自仍写着 `height:32px`，本段靠位于
+ * `@import` 之后覆盖它们。**那两处刻意不改**：prototype.css 是「原型 `<style>` 逐字移植」、
+ * components.css 同属禁区（见 screens.css:436），端口侧改动一律走本覆盖层 —— 改禁区文件会让它
+ * 与原型对拍失效，代价大于消一处重复。
+ * 代价如实记账：那两个字面量若与本 var 分叉，**渲染上无害**（本层恒胜）但**读代码会误导**。
+ * `style-invariants` 门钉的是「bottom 必须由 --statusbar-h 推导」，不钉字面量唯一性。
+ *   bottom = 状态栏高 + 呼吸间距；`--toast-gap` = toast 与状态栏顶边的净空。
+ *   该净空曾取 28px（原型 96−32−36 的余项）—— 那是个**推导出来的余数**，不在本仓设计刻度上（--sp-*
+ *   为 4/8/12/16/20/24/32，无 28）。用户拍板收到 16px 并改用 `--sp-4` 令其回到刻度内 ⇒
+ *   bottom = 状态栏底部内缩 + 32 + 16。数值可再演进，style-invariants 门只钉「必须由 --statusbar-h 推导」
+ *   这个关系，不钉具体像素。
+ *
+ * 不抄 上游：上游的 `.statusbar` 是 **30px**（conduit.css:96）且 toast 走 Sonner **右上角**
+ * （index.css:197 `[data-sonner-toaster]`），根本没有「底距」这一说 —— 前提与本仓的底部 toast 不同，
+ * 其数值不可移植。
+ *
+ * 位置的其余属性（right/z-index/flex 栈）仍在 `Toaster.tsx` 内联：它们是布局不变量，不随任何元素尺寸走；
+ * 唯独 bottom 必须跟着状态栏，故与状态栏 token 同处一地。 */
+:root{ --statusbar-h:32px; --toast-gap:var(--sp-4); }
+:root:has(.win > .shell){ --statusbar-inset:var(--sp-2); }
+.statusbar{ height:var(--statusbar-h); }
+.win .main > .statusbar {
+  margin:0 var(--sp-6) var(--statusbar-inset, var(--sp-2));
+  border:1px solid var(--navigation-capsule-edge); border-radius:var(--r);
+  background:var(--material-card);
+  box-shadow:var(--navigation-capsule-shadow);
+}
+.win .main > .statusbar .sb-sep { background:hsl(var(--hair) / .35); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .win .main > .statusbar .sb-sep { background:hsl(var(--hair) / .42); }
+}
+:root[data-theme='dark'] .win .main > .statusbar .sb-sep { background:hsl(var(--hair) / .42); }
+#toast-stack{ bottom:calc(var(--statusbar-h) + var(--statusbar-inset, 0px) + var(--toast-gap)); }
+
+/* The live host uses a light tint and an icon for each tone in both themes. */
+#toast-stack .toast{
+  --toast-accent:var(--flow-hi); --toast-surface:var(--flow-weak);
+  background:hsl(var(--toast-surface)); color:hsl(var(--fg)); border-color:hsl(var(--toast-accent)/.36);
+}
+#toast-stack .toast.ok{ --toast-accent:var(--ok); --toast-surface:var(--ok-weak); }
+#toast-stack .toast.warn{ --toast-accent:var(--warn); --toast-surface:var(--warn-weak); }
+#toast-stack .toast.err{ --toast-accent:var(--err); --toast-surface:var(--err-weak); }
+#toast-stack .toast-status-icon{ display:inline-block; vertical-align:-.24em; margin-inline-end:.45em; color:hsl(var(--toast-accent)); }
+#toast-stack .toast-msg{ overflow-wrap:anywhere; }
+#toast-stack .toast-desc{ color:hsl(var(--fg-dim)); opacity:1; }
+
+/* ── toast 行内动作与关闭（`.toast-actions` / `.toast-close`）──────────────────────
+ * 唯一消费者：测速中断态的「继续剩余 / 重新测速 / 关闭」。原型的 `notify()` 没有这一档，故本规则**原型无对应**
+ * ——写在这里而不是 prototype.css/components.css：那两处是冻结的原型移植面（禁改），端口侧新增一律落本层。
+ *
+ * 按钮的边框与文字使用 `currentColor`，沿用宿主在当前主题下的文字颜色。
+ * 底色留 `transparent`（描边按钮）：`color-mix()` / 相对色语法能做出更好看的淡填充，但本仓 CSS 至今
+ * **零处**使用它们，为一个按钮把 WebKitGTK 的版本下限抬上去不值当 —— 描边在三端 webview 都是无条件可用的。 */
+.toast.dismissible{ position:relative; padding-inline-end:34px; }
+.toast-actions{ display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
+.toast-action{
+  display:block; margin:0; padding:3px 10px;
+  font-size:11px; font-weight:600; font-family:inherit; line-height:1.5;
+  color:currentColor; background:transparent;
+  border:1px solid currentColor; border-radius:var(--r-sm);
+  cursor:pointer; opacity:0.85; transition:opacity .15s;
+}
+.toast-action:hover{ opacity:1; }
+.toast-action:focus-visible{ outline:2px solid currentColor; outline-offset:2px; }
+.toast-close{
+  position:absolute; inset-block-start:5px; inset-inline-end:6px;
+  display:grid; place-items:center; width:24px; height:24px; padding:0;
+  color:currentColor; background:transparent; border:0; border-radius:var(--r-sm);
+  cursor:pointer; opacity:0.7; transition:opacity .15s, background .15s;
+}
+.toast-close:hover{ opacity:1; background:hsl(var(--surface)/0.12); }
+.toast-close:focus-visible{ outline:2px solid currentColor; outline-offset:1px; }
+
+/* ── pending-bar docked 形态（P2：条迁到 AppShell `<main>` 底，贴 statusbar）─────────────────────
+ *
+ * 本段全部属**端口侧改动**，故按 index.css:417 的纪律落在覆盖层，而不是改 `components.css`
+ * （它与 `prototype.css` 同属禁区：改了会让原型对拍失效）。特指度均 ≥ 被覆盖者，且本文件位于
+ * `@import` 之后，两条保障任取其一即够。
+ *
+ * ① 展开态放开 overflow：基线 `.pending-bar{overflow:hidden}` 是折叠动画（height:0→36px）用的，
+ *    代价是把 `.pd-pop` 这个 absolute 子元素**整块裁掉** = 点明细没反应。内联时代靠
+ *    `#s-home > .pending-bar{overflow:visible}` 顺手绕过，搬出 `#s-home` 后那条不再命中。
+ *    条只在差集非空时挂载（`n===0 → return null`）⇒ 恒等于 `.show` 态，折叠语义不受影响。
+ * ② 高度改由 `--pending-bar-h` 派生 —— 与 `--statusbar-h` 同一手法，理由也同一条：下面 toast 的
+ *    bottom 要在条出现时抬高，**必须与条的真实高度同源**。写死 36 就是又造一笔死账（正是
+ *    `--statusbar-h` 那次修掉的坑）。`components.css:898` 的 `height:36px` 刻意不改，本层恒胜。
+ * ③ `.pd-pop` 封顶自滚：popover 向上弹（组件内联 `bottom:calc(100% + 6px)`），而 `.main` 是
+ *    `overflow:hidden` + `container:mainc` 的 layout containment ⇒ 裁切与层叠都收在 `.main` 内。
+ *    差集可以很长（订阅一次刷新几十个节点），不封顶就顶穿上沿被裁且无法滚动查看。
+ * ④ 条内 spinner 收到 13px：36px 的条里按钮是 `.btn.sm`，默认 15px 会把行高顶起来。
+ * ⑤ `.pd-eff`（P4 新增，原型无此元素）：staged 明细逐条的生效类别角标（FR-9）。`flex:none` +
+ *    `white-space:nowrap` —— 它是这一行里**不可被挤掉**的那部分（`.pd-l` 有 `flex:1` 会先让位），
+ *    否则长节点名会把「需重启生效」压没，而那正是这一行存在的理由。 */
+:root{ --pending-bar-h:36px; }
+.pending-bar.show{ height:var(--pending-bar-h); overflow:visible; }
+.pd-pop{ max-height:min(320px, 60vh); overflow-y:auto; }
+.pending-bar .pb-acts .spinner{ width:13px; height:13px; }
+.pd-row .pd-eff{ flex:none; white-space:nowrap; font-size:10.5px; color:hsl(var(--fg-faint)); }
+
+/* toast 让位：条 docked 后占据 statusbar 上方 36px，而 toast 的 bottom 只算了状态栏 ⇒ 二者**结构上
+ * 必然重叠**（48px 的 bottom vs 条占 32–68px，压 20px）。此前无此问题是因为条被 `#s-home` override
+ * 成页内卡片、根本不在这个位置。
+ *
+ * 修法与 `--statusbar-h` 同源：bottom 再加一项条高，**只在条真的展开时**加。用 `:has()` 而非在 JS 里
+ * 改内联样式，是因为 `style-invariants` 已钉死「`Toaster.tsx` 不得再设 bottom」（内联优先级会压掉整条推导链）。
+ *
+ * 降级行为如实记账：`:has()` 在旧 WebKitGTK（<2.34）不支持 ⇒ 该规则整条被丢弃 ⇒ 退回今天的重叠，
+ * **不会更坏**，也不会影响上面那条基线。Windows WebView2 / macOS WKWebView(12.3+) 均支持。 */
+body:has(.pending-bar.show) #toast-stack{
+  bottom:calc(var(--statusbar-h) + var(--statusbar-inset, 0px) + var(--pending-bar-h) + var(--toast-gap));
+}
+
+/* The topology card owns the surface. When stopped, keep its chart-sized
+ * placeholder centered without a second outline. */
+#topo-card #sankey-stub{ flex:1 1 auto; min-height:180px; margin:0; border:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; }
+
+/* 节点卡「再点一次确认切换」的**就地**视觉。整卡是触发面之一，而卡上那颗按钮的 `.confirming` 翻红
+ * 只覆盖了按钮那一小块——用户点的往往是卡面本身，没有卡级反馈就等于「点了没反应」。
+ * 用描边而非底色：底色会与 `.nd-card.cur`（当前出口）打架，而武装态与当前出口是互斥的两回事。
+ * 同时仍配一条 toast（NodesScreen），两个通道一起给：鼠标用户看描边，视线在别处的用户看 toast。 */
+.nd-card.confirming{ outline:2px solid hsl(var(--flow)); outline-offset:-2px; }
+
+/* `.nd-card` transition 收窄覆盖层——**必须**落在这里，改 screens.css 那份声明本身不够生效。
+ * 根因：`prototype.css:682` 有逐字同选择器的 `.nd-card{ …transition:.14s; … }`（原型逐字镜像、禁改），
+ * 与 `screens.css:114` 那条同选择器同特异性 (0,1,0)。index.css 的 @import 顺序是
+ * components → screens → prototype（本文件头 :14-16），同特异性下**后 @import 者胜** —— 于是不管
+ * screens.css 把 `transition` 改成什么，prototype.css 那份未收窄的 `transition:.14s`（= 无 property
+ * 限定 ⇒ `transition-property:all`）都会把它压回去。真正让收窄生效的只能是位于全部 `@import` 之后
+ * 的这条覆盖层（(0,1,0) 同特异性，源序更晚 ⇒ 胜出）。
+ *
+ * 收窄到这六个「不参与盒模型」的绘制层属性的判据、完整的选择器核对清单、以及「为什么视图档切换
+ * 因此变成几何瞬切+颜色仍渐变的混合过渡、采样器③为何仍要留着」，完整写在 screens.css:61 的姊妹
+ * 注释里，此处不复述，只保证两处 transition 取值逐字相等（style-invariants.test.ts 钉住这条）。 */
+.nd-card{
+  transition:border-color .14s, box-shadow .14s, background .14s, border-radius .14s, outline .14s, outline-offset .14s;
+}
+
+/* F1（2026-08-17 复审）：列表档 border-color 闪光 —— `screens.css:364`/`:365`/`:366` 的
+ * `border:0` 与 `border-bottom:0` 都是简写，未提到的 border-*-color 复位成 `currentcolor`
+ * （`.nd-card` 不设 `color`，继承 body 的 `--fg` ⇒ 浅色近黑 / 深色近白）。上面的收窄让
+ * `border-color` 仍按 140ms 渐变、`border-width` 瞬切 ⇒ 宽度已经到位但颜色刚从 currentcolor
+ * 起步。
+ * ⚠️ 方向如实记（未起真机，这段是从计算值推导的，别当成已验证的观感）：**不是**进入列表档
+ * 那一侧——那一侧宽度瞬间归零，currentcolor 根本没机会上屏。会闪的是**离开**列表档
+ * （list→card，侧边框 0→1px 瞬现、颜色从 currentcolor 淡到 --line）与**失去 `:last-child`
+ * 身份**（底边框 0→1px 瞬现、颜色从 currentcolor 淡到 --hair）这两条路径。后者的触发面比
+ * 切档本身更高频：滚动分批推进 / 搜索击键都可能让哪张卡是「最后一张」跟着变。
+ *
+ * 修法：把 border-color 显式钉死在 --line/--hair，两态都钉、都不含 currentcolor —— 这样
+ * border-color 这个属性的「目标值」在卡片档/列表档/last-child/非last-child 之间从不途经
+ * currentcolor（列表档基础态与 last-child 态之间 border-bottom-color 本身仍是 --line↔--hair
+ * 的正常渐变，只是不再绕道 currentcolor），只有 border-width 在瞬切，没有 currentcolor 可淡、
+ * 也就没有可闪的东西。**last-child 态也要显式钉**（即使此刻它宽度是 0、颜色不可见）：不钉的话，
+ * 这张卡下次失去 last-child 身份时，border-bottom-color 的「起点」仍是 currentcolor，缺陷
+ * 原样复发。同规则内也不得再补 `border`/`border-bottom` 简写——同规则内后声明胜出，即使写在
+ * 这两行后面也会把颜色重新复位成 currentcolor。
+ * style-invariants.test.ts 钉住「这两条覆盖落在 @import 之后」+「恰好一条」+「取值不含
+ * currentcolor」+「规则体内不含 border/border-bottom 简写」。 */
+#s-nodes.nodes-list-view .nd-card{ border-color:hsl(var(--line)); border-bottom-color:hsl(var(--hair)); box-shadow:none; }
+#s-nodes.nodes-list-view .nd-card:last-child{ border-bottom-color:hsl(var(--hair)); }
+
+/* This row and the divider above both use the left card's content width.
+ * Scale the whole badge budget together only when it would overflow. */
+.unlock-field .unlock-row { container-type:inline-size; min-inline-size:0; }
+.unlock-line {
+  --unlock-tile:36;
+  --unlock-dot:7;
+  --unlock-inner-gap:6;
+  --unlock-gap:9;
+  --unlock-group-gap:9;
+  --unlock-divider-margin:10;
+  --unlock-natural-width:calc(
+    var(--unlock-count) * (var(--unlock-tile) + var(--unlock-dot) + var(--unlock-inner-gap))
+    + max(0, var(--unlock-count) - 2) * var(--unlock-group-gap)
+    + 2 * (var(--unlock-gap) + var(--unlock-divider-margin))
+  );
+  --unlock-unit:1px;
+  --unlock-unit:min(1px, calc(max(0px, 100cqi - 1.25px) / var(--unlock-natural-width)));
+  gap:calc(var(--unlock-gap) * var(--unlock-unit));
+  flex-wrap:nowrap;
+}
+.unlock-line .ub-grp {
+  display:flex; flex:none; flex-wrap:nowrap; align-items:center;
+  gap:calc(var(--unlock-group-gap) * var(--unlock-unit));
+}
+.unlock-line .ub { flex:none; gap:calc(var(--unlock-inner-gap) * var(--unlock-unit)); }
+.unlock-line .ub .dot { flex:none; width:calc(var(--unlock-dot) * var(--unlock-unit)); height:calc(var(--unlock-dot) * var(--unlock-unit)); }
+.unlock-line :is(.ub-ico, .ub-name) { width:calc(var(--unlock-tile) * var(--unlock-unit)); }
+.unlock-line .ub-ico {
+  height:calc(var(--unlock-tile) * var(--unlock-unit)); border-radius:calc(8 * var(--unlock-unit));
+  padding:calc(3 * var(--unlock-unit));
+}
+.unlock-line .ub-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.unlock-line .ub-sep {
+  flex:none; width:0; height:calc(14 * var(--unlock-unit)); padding:0;
+  margin:0 calc(var(--unlock-divider-margin) * var(--unlock-unit));
+  border-left:1px dashed hsl(var(--fg-faint)); align-self:center; user-select:none;
+}
+@container mainc (max-width:820px) {
+  .unlock-line { --unlock-group-gap:7; --unlock-divider-margin:7; }
+}
+@container mainc (max-width:720px) {
+  .unlock-line { --unlock-gap:7; }
+}
+
+/* 应用分流「分类筛选」下拉的最小宽度（与上方 `.node-toolbar .nt-proto/.nh-sort` 同因同治，见该处注释）：
+ * Csel 触发器宽度随**当前选中值**的文字自适应，中文下「全部」↔「AI」逐字宽差明显，切分类时控件宽度
+ * 跳动、同排搜索框跟着抖。原生 <select> 是按最宽选项定宽的，这里用 min-width 复现那份稳定宽。
+ * 取 96px 而非 node-toolbar 的 116px：本处最长标签只有两个汉字（视频/社交/游戏），116 会白留一截并
+ * 挤压 flex:1 的搜索框；内容真超出时触发器仍按内容自然变宽（min-width 只是下限，如 en 的 "Social"）。
+ * 落本覆盖层而非 prototype.css：`.ap-cat` 是端口新增的类（原型该位置是平铺 chips，无对应元素）。 */
+.ap-toolbar .ap-cat{ min-width:96px; }
+
+/* Keep the policy beside its app on regular desktop cards. Use the actual
+ * grid width for the compact fallback, not a viewport or device guess. */
+#s-apppolicy .app-wall {
+  container:app-policy-grid / inline-size;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,238px),1fr));
+}
+#s-apppolicy .app-card {
+  display:grid; grid-template-columns:auto minmax(0,1fr) minmax(0,max-content);
+  align-items:center; align-content:center; gap:6px 8px;
+  min-block-size:54px; min-inline-size:0;
+  container:app-policy-card / inline-size;
+}
+#s-apppolicy .app-card > .app-tx { min-inline-size:0; }
+#s-apppolicy .app-card > .app-tx > :is(b,div) {
+  display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#s-apppolicy .app-pol {
+  min-inline-size:0; max-inline-size:100%;
+}
+#s-apppolicy .app-card > .app-pol {
+  justify-self:end;
+  /* Keep room for the icon, gaps and app name even in the smallest card. */
+  max-inline-size:max(0px, calc(100cqi - 104px));
+}
+#s-apppolicy .app-match-summary {
+  display:flex; align-items:center; gap:4px; min-inline-size:0; max-inline-size:100%;
+  padding:0; border:0; background:transparent; cursor:help; text-align:start;
+  font-family:inherit; font-size:.6875rem; line-height:1.25;
+  color:hsl(var(--fg-dim)); white-space:nowrap;
+}
+#s-apppolicy .app-match-summary:focus-visible { outline:2px solid hsl(var(--ring)); border-radius:3px; }
+#s-apppolicy .app-match-types { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#s-apppolicy .app-match-more { flex:none; font-variant-numeric:tabular-nums; font-weight:650; }
+
+/* Both views render the same policy trigger and accessible menu control. */
+#s-apppolicy .app-pol > .app-policy-value {
+  display:block; min-inline-size:0; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; text-align:start; line-height:1.5;
+}
+#s-apppolicy .app-pol.app-pol-action > .app-policy-value {
+  white-space:normal; overflow-wrap:anywhere;
+}
+#s-apppolicy .app-pol > .app-policy-chevron {
+  order:1; inline-size:12px; block-size:12px; flex:none; margin-inline-start:auto;
+  transform:rotate(-90deg); transition:transform .16s ease;
+}
+#s-apppolicy .app-pol[aria-expanded=true] > .app-policy-chevron { transform:rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  #s-apppolicy .app-pol > .app-policy-chevron { transition:none; }
+}
+@container app-policy-grid (width < 238px) {
+  #s-apppolicy .app-card { grid-template-columns:auto minmax(0,1fr); min-block-size:76px; }
+  #s-apppolicy .app-card > .app-pol { grid-column:2; max-inline-size:100%; }
+}
+
+/* ══════════ 资源库行：状态标签紧跟规则集名称 ══════════
+ * 真机反馈「下载状态应该在规则集名称后面」的落点。只在 DOM 上把 `.cat-badge` 挪到 `.cat-nm` 之后
+ * 是不够的 —— 生效的行布局是 prototype.css:1076 的
+ * `grid-template-columns:auto minmax(0,1fr) auto auto`（`components.css:573` 那份 flex 版本被
+ * 后 @import 的 prototype.css 整条盖掉，读代码时容易误判成 flex），名称列是 1fr、会把整行余量吃满
+ * ⇒ 标签虽紧邻名称，视觉上仍被顶到行尾，与「贴着名字」正好相反。
+ *
+ * 名称按内容宽度排列，超长时换行。分类占末列并右对齐，状态标签紧跟名称。
+ *
+ * 两个 `grid-column` 显式钉列不是装饰：标签是**条件渲染**的（未具备的条目没有它），靠自动流放置时
+ * 一旦标签缺席，分类 pill 会前移一列、右对齐当场失效。钉死列号后两种形态同一布局。
+ *
+ * 写这里而非改 components.css/prototype.css：那两者是原型逐字镜像的只读区（判据同本文件 :396 段），
+ * 端口侧改动一律走本覆盖层；本段位于全部 @import 之后，同特异性后者胜。 */
+.cat-item{ grid-template-columns:auto minmax(0,auto) auto 1fr; border-bottom-color:var(--divider-quiet); }
+.cat-item > .cat-nm, .res-name > .res-title{ white-space:normal; overflow-wrap:anywhere; }
+.cat-item > .cat-badge{ grid-column:3; }
+.cat-item > .cat-meta{ grid-column:4; justify-self:end; }
+
+/* csel 菜单里的勾（`.csel-ck`）必须留在自己那一行的行内流里 —— 真机症状「规则条件类型选了什么都行，
+ * 触发器文字对，但重开菜单勾恒停在『域名正则』」的根因，且它根本不在 React 层。
+ * 泄漏源是 prototype.css:340 `.sel svg{ position:absolute; right:9px; top:50%; transform:translateY(-50%) }`：
+ * 那条是给原生 `<select>` 外壳的 chevron 写的**后代**选择器。React 版 Csel 把菜单渲染在 `.sel.csel` 子树内
+ * （`.sel.csel > .csel-menu > .csel-opt > .csel-ck`），于是这条规则连菜单里每一项的勾一起命中。
+ * components.css:812 已经把自己那份收窄成 `.sel > svg`，但**子选择器管不到孙代** —— `.csel-ck` 压根不匹配它，
+ * prototype 那条（同为 (0,1,1)）因此是唯一命中者，无人覆盖。
+ * 后果：全部勾被绝对定位到包含块 `.csel-menu`（inline `position:fixed`）的 `top:50%`，重叠在菜单垂直中线上，
+ * 只有选中项那个 `opacity:1` ⇒ 唯一可见的勾恒画在**中线所在的那一行**，而不是选中行。规则条件类型菜单
+ * （15 项 5 组、`max-height:300px` 未滚动时）中线 149px 正落在第 4 项「域名正则」的 [131.5,166.3] 区间里，
+ * 与用户描述逐字吻合（Playwright 量得 `ck.position=absolute; ck.top=149px`，全 15 项同坐标）。
+ * prototype.css 是原型逐字镜像（禁改），故在此覆盖层复位；(0,2,0) > (0,1,1)，且本段在 `@import` 之后。
+ * transform 必须一并复位：position 回 static 后 `translateY(-50%)` 仍会把勾上移半个身位。 */
+.csel-opt .csel-ck{ position:static; transform:none; }
+
+/* 拓扑 tooltip（`.sk-tip`）的位置由 JS 独占，`transform` 必须在这里复位 —— 与上一段同一类失效：
+ * 「在 components.css 里对原型做的修正，被后 @import 的 prototype.css 原样盖回」。
+ *
+ * components.css:233 那份 `.sk-tip` **刻意不写** transform，注释（:232）与 `ConnectionTopology.tsx:9,360`
+ * 都写明理由：原型的 `translate(-50%,-8px)` 无边界感知，issue #303 题2② 实证会溢出卡片，故位置改由
+ * `clampToWrap()` 全权算。但 prototype.css:515 的同选择器 `.sk-tip` 仍带着那条 transform，且后 @import
+ * ⇒ 同特异性后者胜（构建产物里 components 那份 #26、prototype 那份 #507），「不写」根本没能取消它。
+ *
+ * 为什么这会**恰好抵消**掉 JS 那套边界数学：`clampToWrap`（`lib/overlay-position.ts:36`）返回的是
+ * tooltip **左上角**在 wrap 内的坐标，且已夹进 `[8, wrap.w - tipW - 8]`（`clampAxis` 的 8px 是
+ * `OVERLAY_EDGE_PAD`）。inline style 只写 left/top，随后 CSS 的 `translate(-50%,-8px)` 在这个**已经算准**
+ * 的坐标上再平移半个身位 ⇒ 视觉左缘 = `clamped_left − tipW/2`，clamp 保下的 8px 内边距被直接吃穿。
+ * 换句话说：算得越准，越是稳定地偏出去 —— 贴左缘时必然溢出，而那正是 clamp 存在的唯一理由。
+ *
+ * 实测（Playwright，viewport 1100×780，`.sankey-wrap` 左缘 x=189）：一条 158px 宽的域名 tooltip 放在
+ * clamp 下限 `left:8` 上，视觉左缘落在 x=118 ⇒ **溢出卡片外侧 71px**；同一元素把 transform 置 none 后
+ * 落在 x=197，正好是 wrap 左缘 + 8px 内边距。短到 26px 的 tooltip 也仍溢出 5px —— 溢出量随宽度线性放大，
+ * 不存在「窄一点就没事」的安全区。`.card` 没有 `overflow:hidden`（components.css:42），溢出部分直接压到
+ * 卡片外的侧栏一侧，不会被裁掉。
+ *
+ * 选择器取两个类（(0,2,0) > `.sk-tip` 的 (0,1,0)）而非 `!important`：`.sk-tip` 恒挂在 `.sankey-wrap` 内
+ * （`ConnectionTopology.tsx:240,362`），压过泄漏源即可，留出后续真要做位移动画时的余地。
+ * 只复位 transform、不碰 position/left/top：那三项本就是端口与原型一致的部分，JS 正是靠它们定位。 */
+.sankey-wrap .sk-tip{ transform:none; }
+/* ══════════ csel 可折叠分组组头（规则弹窗「目标出站」按订阅分组 + 默认折叠）══════════
+ * 端口新增的类（`.csel-grp-t/-chev/-c`）——原型的 `.csel-grp` 只是静态分隔标签，没有可折叠形态；
+ * 可折叠那套视觉在原型里是 `.mini-menu/.node-menu` 的 `.ns-grp`，而那组规则被前缀锁死、csel 命不中，
+ * 故在此覆盖层另接同款视觉（同 `.fld-fold-c` 的先例，不改禁区文件、也不新造组件族）。
+ *
+ * `position:static; transform:none` 不是装饰，是**必需的复位**：prototype.css:340
+ * `.sel svg{ position:absolute; right:9px; top:50% ... }` 是给原生 select 外壳 chevron 写的后代选择器，
+ * 会连带命中 `.sel.csel` 子树里每一个 svg —— 组头箭头会被绝对定位到菜单中线上（与 `.csel-ck` 那个
+ * 已修复的真机缺陷同源，见本文件上方 `.csel-opt .csel-ck{position:static}` 那段的根因说明；
+ * 中间还隔着 `.sk-tip` 一段，那是同一类失效的第三例）。
+ * `.csel-menu .csel-grp-chev` (0,2,0) > (0,1,1)，靠特异性取胜，
+ * 不依赖源序（本段本就在全部样式导入之后，两条保障任取其一即够）。
+ *
+ * `text-transform:none` 同理是复位：`.csel-grp` 基线带 uppercase，那是给「域名/进程」这类固定类目名
+ * 写的；这里的组名是**用户数据**（订阅名），大写化等于改写用户自己起的名字。 */
+.csel-menu .csel-grp-t{ display:flex; align-items:center; gap:8px; width:100%; text-align:left;
+  padding:7px 10px; border-radius:7px; font-size:11.5px; font-weight:600; letter-spacing:normal;
+  text-transform:none; color:hsl(var(--fg-dim)); border:0; background:none; cursor:pointer; }
+.csel-menu .csel-grp-t:hover{ background:hsl(var(--surface-2)); color:hsl(var(--fg)); }
+.csel-menu .csel-grp-chev{ position:static; transform:none; width:13px; height:13px; flex:none;
+  transition:transform .15s; }
+.csel-menu .csel-grp-t.open .csel-grp-chev{ transform:rotate(90deg); }
+.csel-menu .csel-grp-c{ margin-left:auto; font-size:10px; color:hsl(var(--fg-faint));
+  font-variant-numeric:tabular-nums; }
+
+/* ── 出口选单「阻断」项：danger 变体在 .node-menu 下的补全 + 禁用态 ───────────────────────────
+ *
+ * 为什么必须写在这里而不是 components.css：`prototype.css` 是**最后一个 @import**，在它之后
+ * 才轮到本文件。components.css 里的同名规则会被 prototype.css 的原版静默盖回（本文件上方
+ * `.csel-opt .csel-ck` / `.sk-tip` / `.csel-grp-chev` 三段是同一类失效的前三例）。
+ *
+ * ① danger hover 补全：`prototype.css:1416` 只写了 `.mini-menu .mi.danger:hover`，**没有
+ *    `.node-menu .mi.danger`**。首页出口选单的容器是 `.node-menu`，所以阻断项若不在此补一条，
+ *    它的危险色 hover 压根不存在（与应用分流那个 `.mini-menu` 里的阻断项观感分叉）。
+ * ② 禁用态：直连模式下阻断不生效，该项 disabled。原型没有 `.mi` 的禁用语汇，这里给最小一套
+ *    （压低不透明度 + 禁用指针 + 抑制 hover 反馈）。`:disabled` 与 `.disabled` 同时兜，前者是
+ *    真实 button 态、后者供快照/harness 断言用。 */
+.node-menu .mi.danger:hover{ background:hsl(var(--err-weak)); color:hsl(var(--err)); }
+.node-menu .mi.danger:disabled,
+.node-menu .mi.danger.disabled{ opacity:.45; cursor:not-allowed; }
+.node-menu .mi.danger:disabled:hover,
+.node-menu .mi.danger.disabled:hover{ background:none; color:inherit; }
+
+/* 托盘行的禁用态 + 行内提示槽（浮层窗也 @import 本文件，见 tray/main.tsx）。
+ *
+ * `.tray-hint` 复刻 `.tray-lat`（components.css:1052）的几何：`margin-left:auto` 右推 + 11px + faint。
+ * 不直接复用 `.tray-lat` 是因为那个类名属于延迟语义，挂在「阻断不生效」上会误导后来者。
+ * 托盘没有 tooltip 引擎（`initTooltips` 只在主窗），禁用原因只能行内可见，故需要这个槽。 */
+.tray-i .tray-hint{ margin-left:auto; font-size:11px; color:hsl(var(--fg-faint)); flex:none; }
+.tray-i:disabled,
+.tray-i.disabled{ opacity:.45; cursor:not-allowed; }
+.tray-i:disabled:hover,
+.tray-i.disabled:hover{ background:none; color:inherit; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 实体色按钮的禁用态：必须**褪成中性面**，不能只压不透明度
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * 缺陷（2026-07-30 mac 真机）：`.btn:disabled` 全仓只有一句 `opacity:.5`（components.css:54 与
+ * prototype.css:300 两份逐字重复），**不动背景色**。于是 `.btn.flow` 禁用后是「50% 不透明的品牌蓝」
+ * —— 仍然是一块彩色实底，读起来像「还亮着 / 还能点」。真机把它描述成「上一次亮起的残留」，正是
+ * 这个的直接后果。`.btn.danger`（实体红）同理。全仓 14 处 `.btn.flow` + `disabled` 落点全受益。
+ *
+ * 为什么只挑 `.flow` / `.danger` 两个变体，不动 `.btn` 裸态与 `.btn.ghost`：后两者都是**中性底**
+ * （裸态是近容器色的 `--surface`，ghost 是中性填充 `--surface-3`），`opacity:.5` 已足够把它们读成禁用；再给它们换底色
+ * 只会造出「禁用比可用还显眼」的新问题。缺陷的射程就是「实体品牌色」这一类，按类收口而非逐处调。
+ *
+ * 取值（实测对比度，按 WCAG 相对亮度算，浅/深两档同一条规则）：底 `--surface-2` + 字 `--fg-faint`
+ *   ⇒ 浅色 **4.52**、深色 **3.60**（禁用控件本就豁免 1.4.3，这里只求「读得出、但明显不活跃」）。
+ *   改前对照：浅色 **2.37**、深色 **3.16**（白字 / 近黑字压在 50% 透明的实体蓝上）⇒ 两档都是净改善。
+ *   `opacity` 必须显式回 `1`：留着 `.5` 会把整块连字带底一起压向容器色，实测标签只剩 1.84~2.64，
+ *   **比改前更糟** —— 「换中性底」与「压不透明度」是两套禁用语汇，叠加会互相抵消，只能二选一。
+ *   不动 `font-weight`：字重不影响「是否可用」的判读，少改一个维度。
+ *
+ * 为什么写成 `:root` 开头这种看着多余的形态 —— **特异性刚好卡在这里**：浅色档的
+ * `:root[data-theme="light"] .btn.flow`（prototype.css:1290）与其 media 腿
+ * `:root:not([data-theme="dark"]) .btn.flow`（:1285）都是 **(0,4,0)**，而 `.btn.flow:disabled`
+ * 只有 (0,3,0) ⇒ 不加 `:root` 则**浅色下压根赢不了**，蓝底照旧（这条是实测出来的，不是推的）。
+ * 加上 `:root` 后同为 (0,4,0)，再靠「index.css 排在全部 @import 之后」的源序取胜。
+ *
+ * 一条规则通吃两档、不写 `[data-theme]` 分支：取值全走 token，而 token 自身已按主题分档 ⇒ 天然
+ * 两档同步，也就不该触发「主题条件规则必须成对」那道门（style-invariants.test.ts ⑤）。
+ *
+ * **不覆盖 `.btn.confirming`**（components.css:958 的实体红，带 `!important`）：那是「再点一次确认」
+ * 的**瞬时武装态**，语义上正等着用户点，本就不该被读成禁用；且要压过它得同样上 `!important` 打
+ * 军备竞赛。若「武装 + 禁用」真在真机同时出现，按独立缺陷处理，别在这里顺手加 `!important`。 */
+:root .btn.flow:disabled,
+:root .btn.danger:disabled{
+  background:hsl(var(--surface-2)); border-color:hsl(var(--line)); color:hsl(var(--fg-disabled)); opacity:1; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 深色 `.btn.danger` 换墨色：白字 → `--surface`（实底不动，只换墨）
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * 缺陷：`.btn.danger{ background:hsl(var(--err)); color:#fff; font-size:12.5px; font-weight:660 }`
+ * （components.css:395，禁区）。深色 `--err` 是 356 74% 66% 的**亮**红 ⇒ 白字只有 **3.16**。
+ *
+ * **门槛是 4.5 不是 3.0**：12.5px/660 离 AA 的大字例外（≥18.66px bold ＝ 14pt bold，或 ≥24px）
+ * 差得远，按正文判。浅色档同一条规则是白字压 `--err` 44%（本文件上方已下调）＝ **6.12**，本就达标
+ * ⇒ 只需要动深色一档，故用「media 腿 + 显式腿」成对写法把射程钉死在深色（`:not([data-theme=
+ * 'light'])` 保证显式切浅色的用户拿不到这条）。
+ *
+ * 为什么换墨而不是调 `--err` 或改成弱底：
+ *  · 调深色 `--err`：它同时是「亮红文字落暗面」（`.log-ERROR` / `.pill.err` / `.nd-lat.dead` …
+ *    几十处）与「白字落亮红实底」两个**相反方向**的承载者，调暗救按钮就把那几十处文字压下去；
+ *  · 改成 `--err-weak` 底 + err 文字（`.toast.err` 深色那套，prototype.css:602）：toast 是**通知**，
+ *    退回弱底不损失什么；`.btn.danger` 是**破坏性动作按钮**，弱底后与 `.btn.ghost` 同重量，
+ *    「这一步不可逆」的视觉分量没了 —— 那是拿语义换达标；
+ *  · 换墨保住实底与分量，且**本仓已有同一套词汇**：`.btn.flow{ color:#00141d }`（亮蓝实底配近黑墨）、
+ *    `.hc-step.done .st-n`、`.app-update-banner .aub-ic{ color:hsl(var(--surface)) }` 都是这么写的。
+ * 取 `--surface` 而非裸近黑：深色下它是 219 32% 10.5% ⇒ 落亮红上 **5.63**，且不是裸色值
+ *    （本文件那道「覆盖层不得出现裸色值」的门盯着）。hover 的 `filter:brightness(1.08)`
+ *    （components.css:396）对整块生效，实底被提亮、近黑墨几乎不动 ⇒ 复合后 **6.40**，只增不减。
+ *
+ * ⚠️ 选择器必须带 `:not(:disabled)`：上面那条 `:root .btn.danger:disabled` 是 (0,4,0)，本条若写成
+ * `:root[data-theme='dark'] .btn.danger` 也是 (0,4,0) 且源序在后 ⇒ 会把禁用态的 `--fg-faint` 墨
+ * 顶掉，换成近黑墨压 `--surface-2` 的禁用底（深色下二者对比 ~1.1，**字直接消失**）。
+ * 加 `:not(:disabled)` 后本条 (0,5,0) 且天然不匹配禁用态，与源序无关 —— 别为了「看着简洁」删掉它。
+ *
+ * **不覆盖 `.btn.confirming` / `.nd-a.confirming`**（components.css:958，`color:#fff!important`
+ * 压实体 `--err`）：深色下它是同样的 **3.16**，同一个根因。不在这里顺手改的判据沿用本文件上方
+ * `.btn.flow:disabled` 段记下的那条 —— 要压过 `!important` 只能同上 `!important`，而那是「武装态」
+ * 这一独立语义的规则，按独立缺陷另开一轮；本段射程只到常态 `.btn.danger`。已在交接里点名。 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .btn.danger:not(:disabled) { color: hsl(var(--surface)); }
+}
+:root[data-theme='dark'] .btn.danger:not(:disabled) { color: hsl(var(--surface)); }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 规则弹窗的条件行：类型 + 检索同排，候选**勾选区**自带高度上限
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * 端口新增的类（原型的条件行是「类型下拉 + 一个 textarea」竖着堆，ruleSet 那条另加一个裸下拉）。
+ * 落本覆盖层而非 components.css：那两个文件是原型逐字镜像的只读区（判据同本文件 :396 段），
+ * 且 `prototype.css` 是**最后一个 @import** —— 在 components.css 里写同特异性的规则会被静默压掉。
+ *
+ * ── 为什么检索框在**第一行**、分类切换被推到第二行 ────────────────────────────────────────────
+ * 空间预算是死的（陈先生 2026-07-30 裁定「不要加宽」）：窗口最小宽 980px、`.dlg` 恒 460px、
+ * `.dlg-body` 内容宽 422px、减 gap 8 与 `.cond-del` 30 ⇒ `.cond-fields` 只有 **384px**，
+ * 类型 Csel 定宽 170px ⇒ 同排只剩 **206px**。三件套挤一排在中文下勉强、在 en/ru/fa 下必然换行，
+ * 而**换行时先掉下去的会是检索框** —— 那恰好是陈先生点名要放到右侧的那一个。
+ * 故把分类切换显式推成整行（`flex:1 0 100%`）：检索框在任何语种下都稳定留在类型右边，
+ * 分类切换换来一整行、按钮等宽反而更好点。
+ *
+ * ── 勾选区必须有自己的滚动 ────────────────────────────────────────────────────────────────────
+ * `.dlg-body` 是这个弹窗**唯一**的滚动容器，最坏情形（15 个条件）今天就已经把它撑到 ~2000px。
+ * 勾选区若按候选数撑高，ruleSet 的 2000+ 条会再加几十屏。max-height + 自滚 ⇒ 它的高度与候选数
+ * 无关。132px ≈ 3.5 行 chip（露半行即在告诉用户「还能滚」），介于既有的 `.tag-pick` 110px 与
+ * `.aad-ico-grid` 150px 之间。
+ *
+ * 刻意**不给背景**：chip 的浅色分离度实测结论（本文件「C) chip 族的浅色实测」段）是拿
+ * `.tagchip.on` 的 flow-weak 与**同排未选 chip 的 surface** 比出来的；给容器铺一层底会改变
+ * 那个参照系，等于让一条已实测的结论失效。只给边框划出滚动区边界。
+ *
+ * ── 有勾选区时文本区收矮 ──────────────────────────────────────────────────────────────────────
+ * 原型的 86px 是按「textarea 是唯一入口」定的。有了勾选区它退居为手填补充腿（`allowFreeInput`
+ * 的三条理由见 domain/rules.ts），54px ≈ 2 行足够，省下的高度还给上面那个滚动区。 */
+.cond-head{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.cond-head > .sel{ flex:none; }
+/* A lone match-type selector fills the value column; the delete button is a separate grid track. */
+.dlg-body .cond-head > .csel:only-child{ flex:1 1 0%; min-inline-size:0; }
+.cond-candidate-frame {
+  container: desktop-rule-candidates / inline-size;
+  min-inline-size:0; display:grid; grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr); block-size:12rem; box-sizing:border-box;
+}
+.cond-grp-row > .form-tabs[data-form-segments].cond-grp {
+  grid-area:1 / 1; min-width:0; max-width:100%; padding:0; border:0; background:transparent; box-shadow:none;
+}
+.cond-grp-row > .icon-btn{ grid-area:1 / 2; }
+.cond-grp-row > .icon-btn > svg{ width:16px; height:16px; }
+.cond-grp-row > .search-box{ grid-area:1 / 3; min-width:0; }
+@container desktop-rule-candidates (inline-size < 26rem) {
+  .cond-grp-row > .search-box { grid-area:2 / 1 / 3 / -1; }
+}
+.cond-sel-chip {
+  grid-area:1 / 4; margin-inline-start:auto; min-block-size:37px; max-width:100%; padding:0 9px;
+  border:0; border-radius:var(--r-xs); box-shadow:none; background:transparent; cursor:pointer;
+}
+.cond-sel-chip > .pill { white-space:normal; overflow-wrap:anywhere; }
+.cond-sel-chip:hover > .pill { color:hsl(var(--fg)); }
+.cond-sel-chip[aria-pressed="true"] > .pill { color:hsl(var(--flow-hi)); text-decoration:underline; text-underline-offset:.2em; }
+.cond-sel-chip:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:-3px; }
+.rv-pick{ display:flex; flex-wrap:wrap; align-content:flex-start; gap:6px;
+  min-block-size:0; overflow-y:auto; padding:7px 8px;
+  border:0; }
+.rv-pick .rv-note{ width:100%; padding:2px 1px; }
+/* 「已选但候选池里没有」的项：虚线 + warn 边。它必然是选中态（`.on` 的 flow-weak 底 + flow-hi 字），
+   故只动描边 —— 底色一动就会改掉「chip 族浅色分离度」那条实测结论的参照系（本文件 C 段，有门守）。
+   `.on` 腿必须显式再写一次：`.tagchip.on` 也设 border-color，特异性同为两个类，不写就被它压掉。 */
+.rv-pick .tagchip.off-pool,
+.rv-pick .tagchip.off-pool.on{ border-style:dashed; border-color:hsl(var(--warn)/0.6); }
+.cond-fields textarea.cond-val-input.compact{ min-height:54px; }
+/* 手填腿折叠框：`.fld-fold` 的 14px 上边距是给 `.fld` 之间用的，`.cond-fields` 自己有 7px gap；
+   内边距也按 384px 这一列收一档（原型的 11/13px 是按 460px 整幅弹窗定的）。 */
+.cond-fields > .fld-fold{ margin-top:0; }
+.cond-fields > .fld-fold > summary{ padding:8px 11px; font-size:11.5px; }
+.cond-fields > .fld-fold > .fld-fold-body{ padding:8px; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 「阻断」配色：两轴划分（陈先生 2026-07-30 裁定）—— 动作标签轴恒 `--err` 且**常驻**
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * 改动前是**四档**，同一件事在同一个应用里有四种说法：
+ *   ① 常驻 --err：`.act-block` pill（规则行/应用分流/两张 hover 卡）· `.act-dot.block` 色点 ·
+ *      应用分流汇总行「阻断 N」· 连接表 chain 列；
+ *   ② **hover-only** --err：首页出口选单 `.mi.danger` · 托盘 `.tray-i.danger` · 应用分流策略菜单
+ *      `.mini-menu .mi.danger` —— idle 时是中性色；
+ *   ③ **无任何颜色**：规则弹窗「目标出站」的阻断选项 · 状态栏出口名 · 首页 `#cur-node` 出口名；
+ *   ④ --warn：拓扑 block 出口条。
+ *
+ * 两轴划分（本段落实 ①②③，④ 不动）：
+ *  · **动作标签轴** =「这条规则/这个应用/这个出口的动作是阻断」「选中它会阻断」→ 恒 `--err` 且常驻。
+ *  · **流量表达轴** =「流量到此被丢弃」（拓扑那条出口条）→ `--warn`，理由见 topology-layout.ts:85-93。
+ *
+ * 为什么 ② 的 hover-only 是缺陷而不是风格：菜单项 idle 时不显示自己的危险度，等于要用户先 hover
+ * 才知道点下去会断网。危险度是这一项的**固有属性**，不是一种交互反馈。
+ *
+ * 为什么 ③ 的规则弹窗此前上不了色：那一项走 `Csel`，而 `CselOptionLike` 只有 value/label/disabled/
+ * icon 四个字段，**结构上没有危险度通道**（旁边两处能上色是因为它们是手写菜单）。根治是补通道，
+ * 不是给规则页单刷一层红 —— 后者第 N 个危险选项还要再刷一次。
+ *
+ * ⚠️ 特异性/源序（本段必须留在下方「选中态统一」段**之前**）：
+ *   `.node-menu .mi.danger` (0,3,0) 与 `.node-menu .mi.on` (0,3,0) 同档、`.csel-opt.danger` (0,2,0)
+ *   与 `.csel-opt.on` (0,2,0) 同档 ⇒ 只靠源序分胜负。放在前面 = **选中态赢**，这是要的：
+ *   「下拉里被选中的那一项」的视觉由那条全仓共享规则独占（它有自己的门在守）。选中态的红改由
+ *   `.csel-trigger.danger` 承载（菜单关着时唯一可见的那一格），见 Csel.tsx `currentDanger`。
+ *   反过来 `.csel-opt.danger` (0,2,0) 高于 prototype.css:1541 `.csel-opt:hover` (0,1,1)、且在
+ *   `.csel-opt.active` (0,2,0) 之后 ⇒ 危险色不会被 hover/键盘高亮洗掉。
+ *
+ * 只写 `color` 不写 `background`：这几处 idle 本就是无底色的行/文字，加底色等于把菜单里一行涂成
+ * 常驻红块（hover 那条 `--err-weak` 底仍在，作为「正指着它」的增量反馈）。
+ *
+ * ⚠️ **为什么钩 `.act-block-txt` 而不是直接钩 `.danger`**：`.danger` 是「这一行是破坏性操作」的
+ * 通用词汇，托盘的**退出**按钮（TrayMenu `tray-i danger`）也戴着它。钩 `.tray-i.danger` 会把退出
+ * 顺手改成常驻红 —— 那不在裁定范围内，且托盘是每天要看很多次的面。`.act-block-txt` 只由三处阻断
+ * 行 + 两处阻断文本发出，射程与轴的定义逐字重合。（`.node-menu`/`.mini-menu` 目前的 `.danger` 恰好
+ * 只有阻断项一个消费方，但那是巧合不是保证，同样不该拿来当选择器。）
+ * `.csel-opt.danger` 是例外且刻意：`Csel` 是通用下拉，不该知道「阻断」这个业务概念——它只表达
+ * 「这个选项是危险的」，红由本段统一给。目前唯一传 `danger` 的就是规则弹窗那一项。 */
+.act-block-txt,
+.node-menu .mi.act-block-txt,
+.mini-menu .mi.act-block-txt,
+.tray-menu .tray-i.act-block-txt,
+.csel-opt.danger,
+.csel-trigger.danger{ color:hsl(var(--err)); }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 三处节点选择器的视觉统一 —— 基准 = 首页出口选单 `.node-menu` / `.nm-item` / `.ns-grp`
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * commit 66746e4 统一了三处的**结构**（分组 + 默认折叠 + 含选中项的组展开），但视觉没跟上：
+ * 同一件事（「这一行是我现在选的」「这一行是个节点」「这是一组的头」）在三处各说一套。
+ *
+ * 三处的容器/行类各不相同且**不可能合并**（`.node-menu` 在主窗首页、`.tray-menu` 在独立
+ * webview、`.csel-menu` 是 dialog 内的通用下拉），故统一只能在覆盖层按轴逐条对齐取值。
+ *
+ * 为什么基准取 `.nm-item`/`.ns-grp` 而不是另两处：
+ *  ① 它是唯一逐字来自原型（`#node-menu`）的那套行词汇 —— 对齐它 = 对齐原型，而不是发明第四种；
+ *  ② 它是信息量的**超集**（延迟色点 + 国旗 + 名称 + 协议标签 + 延迟 + 勾），另两处是它的子集
+ *     ⇒ 对齐方向是「补」而不是「删」，不会为了一致去销毁信息；
+ *  ③ 它是用户看得最多的那一处（首页），「保持一致」这句话的参照系就是它。
+ *
+ * 为什么全部落本文件而不落 components.css：`prototype.css` 是**最后一个 @import**，components
+ * 里的同名规则会被它静默盖回（本文件上方 `.csel-ck` / `.sk-tip` / `.csel-grp-chev` 三段是同一类
+ * 失效的前三例）。托盘那几条也写在这里（浮层窗同样 @import 本文件，见 tray/main.tsx）—— 但托盘
+ * 自己的 `tray-overlay.css` **在本文件之后**导入，故凡与它同选择器的必须靠**特异性**取胜，
+ * 每条都比它多一个类，见各行注释。
+ *
+ * 节点/托盘菜单保留 flow-weak/flow-hi；Csel 是表单选项而不是节点菜单，
+ * 以语义选中态和键盘焦点分别处理，见下方共享规则。 */
+.nm-item.on,
+.nm-item.on.active,
+.nm-item.on:hover,
+.node-menu .mi.on,
+.node-menu .mi.on:hover,
+.node-menu .mi.danger.on:hover,
+.tray-menu .tray-i.on,
+.tray-menu .tray-i.on:hover{
+  background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:620;
+}
+
+/* Shared desktop option palette: a current value is distinct from hover/focus. */
+:is(.csel-menu,#s-apppolicy .mini-menu) { --menu-option-focus:hsl(var(--surface-2)); }
+@supports (color: color-mix(in srgb, white, black)) {
+  :is(.csel-menu,#s-apppolicy .mini-menu) {
+    --menu-option-focus:color-mix(in srgb,var(--material-card),hsl(var(--fg)) 7%);
+  }
+  :root[data-theme=dark] :is(.csel-menu,#s-apppolicy .mini-menu) {
+    --menu-option-focus:color-mix(in srgb,var(--material-float),hsl(var(--fg)) 12%);
+  }
+}
+/* Protocol lists keep “all” visible while scrolling; body overflow stays isolated. */
+.csel-menu[data-panel-aside] { overscroll-behavior:contain; scrollbar-width:auto; }
+@supports (scroll-padding-top:36px) {
+  .csel-menu[data-panel-aside] { scroll-padding-top:36px; }
+}
+@supports not (scrollbar-width:auto) {
+  .csel-menu[data-panel-aside]::-webkit-scrollbar { display:initial; }
+}
+.csel-menu[data-panel-aside] > .csel-opt:first-child {
+  position:sticky; top:0; z-index:2; background-color:inherit;
+}
+.csel-menu .csel-opt[aria-selected=false]:not([aria-disabled=true],.danger).active {
+  background-color:var(--menu-option-focus);
+}
+.csel-menu .csel-opt[aria-selected=true]:not(.danger) {
+  background-color:var(--material-option-selected); color:hsl(var(--fg));
+}
+.csel-menu .csel-opt[aria-selected=true]:not(.danger) > .csel-ck { color:hsl(var(--flow-hi)); }
+
+#s-apppolicy .mini-menu .mi:has(> .mk-ck) { background-color:var(--material-option-selected); }
+#s-apppolicy .mini-menu .mi:has(> .mk-ck):not(.danger,.act-block-txt) { color:hsl(var(--fg)); }
+#s-apppolicy .mini-menu .mi > .mk-ck { color:hsl(var(--flow-hi)); }
+@media (hover:hover) {
+  #s-apppolicy .mini-menu .mi:not(.danger,.act-block-txt):not(:has(> .mk-ck)):hover {
+    background-color:var(--menu-option-focus);
+  }
+}
+.mini-menu .mm-sep, .node-menu .mm-sep { background:var(--divider-group); }
+
+/* ── 轴 2：hover 态 —— 三处统一「surface-2 填充 + fg 文字」 ──────────────────────────────────
+ * `.mi` / `.csel-opt` / `.tray-i` 的 hover 都带 `color:hsl(var(--fg))`（从 dim 提亮到正常），
+ * 只有 `.nm-item:hover`（prototype.css:470）**只写了 background**。它的基础字色又恰好没设、
+ * 继承的就是 `--fg` ⇒ 同一次 hover 在首页是「只有底色变」、在另两处是「底色 + 字都变」。
+ * 这里补齐提亮腿，让三处 hover 的**声明集**一致（首页视觉变化极小，但语义从此同源）。 */
+.node-menu .nm-item:hover,
+.node-menu .nm-item.active{ background:hsl(var(--surface-2)); color:hsl(var(--fg)); }
+
+/* ── 轴 3：行内边距 —— 主窗三处统一 `8px 10px` ───────────────────────────────────────────────
+ * `.nm-item` 是 `8px 9px`，而同一菜单里的 `.mi`（直连/阻断）与 `.ns-grp`（组头）都是 `…10px`
+ * ⇒ 节点名比它自己的组头左移 1px，一列文字对不齐。`.csel-opt` 本就是 `8px 10px`。
+ * **托盘刻意不并进来**：`tray-overlay.css` 把它收到 `6px 11px` 是有据的取舍（原型 35px 行高
+ * 比原生 NSMenu 的 ~22px 明显偏松，浮层要的是原生菜单观感），那是「窗种差异」不是「不一致」。 */
+.node-menu .nm-item{ padding:8px 10px; }
+
+/* ── 轴 4：前置图标 ────────────────────────────────────────────────────────────────────────────
+ * 改动前：首页 = 7px 延迟色点 + 国旗；托盘 = **6px** 色点、**无国旗**；规则弹窗 = **什么都没有**
+ * （靠 label 文本前缀「代理 →」代替图标）。统一为「色点尺寸一致 + 都有国旗」。
+ *
+ * 延迟色点只在有延迟数据的地方存在（首页/托盘），规则弹窗的「目标出站」不订阅测速 store 也
+ * **不该**订阅 —— 那是「把流量路由到哪」，不是「挑个快的」，在那里画延迟点是给出无关判据。
+ * 故这一轴的终态是：色点 = 两处同尺寸（7px，基准 `.nm-latdot`），国旗 = 三处都有。
+ *
+ * `.csel-ico` 的 `position:static; transform:none` 是**必需复位**，不是装饰：prototype.css:340
+ * `.sel svg{position:absolute; right:9px; top:50%; transform:translateY(-50%)}` 是给原生 select
+ * 外壳 chevron 写的**后代**选择器，会连带命中 `.sel.csel` 子树里每一个 svg —— 不复位的话新加的
+ * 前置图标会被绝对定位到菜单垂直中线上、全部重叠（与本文件上方 `.csel-ck` 那个已修复的真机缺陷
+ * 同源，那是第一例，`.sk-tip` 第二例，`.csel-grp-chev` 第三例；这是第四例）。 */
+.csel-menu .csel-opt > .csel-ico{ position:static; transform:none; width:15px; height:15px; flex:none; }
+/* 有前置图标后 label 不再是 `:first-child` ⇒ prototype.css:1540 的 `.csel-opt > span:first-child`
+ * （flex:1 + 省略号）命不中它，长选项会撑爆菜单而不是截断。改钉在类上，与有无图标无关。 */
+.csel-menu .csel-opt > .csel-lbl{ flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal; }
+.csel-menu .csel-opt > .csel-lbl.has-description{ display:flex; flex-direction:column; gap:2px; white-space:normal; }
+.csel-menu .csel-primary{ min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.np-saved-wifi.csel{ justify-self:stretch; min-inline-size:0; }
+.np-saved-wifi .csel-primary{ white-space:pre-wrap; unicode-bidi:plaintext; }
+.csel-menu .csel-description{ min-width:0; white-space:normal; overflow-wrap:anywhere; color:hsl(var(--fg-dim)); font-size:10.5px; font-weight:450; }
+/* 托盘色点对齐基准 `.nm-latdot` 的 7px。比 tray-overlay.css 的 `.tray-menu .tray-node-dot`
+ * 多一个类 ⇒ (0,3,0) 稳压 (0,2,0)，不依赖导入顺序。 */
+.tray-menu .tray-i .tray-node-dot{ width:7px; height:7px; }
+/* 托盘/弹窗菜单里的国旗收到 16px（原型 `.mini-menu .ns-node .flag{width:16px}` :1023 的同款先例）：
+ * 托盘卡片只有 246px 宽，18px 盒会多吃掉节点名 2px；两处取同一值，别一处 16 一处 18。 */
+.tray-menu .tray-i .flag,
+.csel-menu .csel-opt > .flag{ width:16px; }
+
+/* ── 轴 5：分组头 —— 托盘对齐基准 `.ns-grp` ────────────────────────────────────────────────────
+ * 改动前托盘组头沿用的是 `.tray-group-h`（静态标签基线）：10px / 640 字重 / `.06em` 字距 /
+ * **uppercase** / `--fg-faint`，箭头 12px、gap 7px；而首页 `.ns-grp` 与规则弹窗 `.csel-grp-t`
+ * 都是 11.5px / 600 / 字距 normal / **不大写** / `--fg-dim`，箭头 13px、gap 8px。
+ *
+ * uppercase 那条尤其要去掉：组名是**用户数据**（订阅名），大写化等于改写用户自己起的名字
+ * （规则弹窗那处 66746e4 已因同一理由复位，见本文件上方 `.csel-grp-t` 段）。
+ *
+ * 选择器带 `.tray-group-h.tray-grp-t` 两个类 + 容器 ⇒ (0,3,0)，压过 tray-overlay.css 里
+ * `.tray-menu .tray-grp-t`(0,2,0) 与 `.tray-menu .tray-group-h`(0,2,0)，不依赖导入顺序。
+ * hover 的 `color` 也一并对齐：tray-overlay 那条 hover 停在 `--fg-dim`（= 不提亮，等于没反馈）。 */
+.tray-menu .tray-group-h.tray-grp-t{ gap:8px; font-size:11.5px; font-weight:600;
+  letter-spacing:normal; text-transform:none; color:hsl(var(--fg-dim)); }
+.tray-menu .tray-group-h.tray-grp-t:hover{ background:hsl(var(--surface-2)); color:hsl(var(--fg)); }
+.tray-menu .tray-grp-t .tray-grp-chev{ width:13px; height:13px; }
+
+/* ── 连接规则对象菜单 +「加入已有规则」皮肤（覆盖层，禁区两文件零改动）────────────────────────
+ * 全部只用 tokens（`--fg-faint` / `--line` / `--warn` 四档都有值）⇒ 深浅两档自动同步，
+ * 不写任何 `@media prefers-color-scheme` / `[data-theme]` 条件规则（写了就必须成对，见
+ * style-invariants ⑤；这里根本不需要条件）。
+ *
+ * 1) `.ctx-subject` 把“选对象”收成一个紧凑控件，避免把域名/IP/进程各展开成一组重复动作；下方值只
+ *    展示当前对象，长值截断并由全局 tooltip 给全文。
+ * 2) `.ctx-note` —— 右键菜单项尾部的次要说明（先命中该对象的规则名）。`.ctx-i` 本身是 flex 行，
+ *    故靠 `margin-left:auto` 右推；封顶 + 省略号防长规则名把菜单撑爆（菜单 min-width 只有 210px）。
+ * 3) `.proc-pick-row[aria-disabled="true"]` —— 目标已包含该值时那一行不可点。`.proc-pick-row` 基线写死了
+ *    `cursor:pointer` 且 `:hover` 有底色，不复位的话「不可点」在视觉上与可点的完全一样。
+ *    选择器带伪类 (0,2,0) 压过基线 (0,1,0)，不依赖导入顺序。
+ * 4) 行尾状态标签**复用 `.pill`**（`.pill.region` 中性 / `.pill.warn` 提示），故这里只补一条
+ *    `flex:none` —— `.pill` 是 `inline-flex`、无 `flex-shrink:0`，落进 `.proc-pick-row` 这个 flex 行
+ *    时会被压扁。不另造 `.rp-tag`：那是把一个已有的 chip 皮肤抄第二遍。
+ *    「前面可能先命中」取 `--warn` 而非 `--err`：它是**提示**不是错误（口径同本仓「流量表达轴恒
+ *    --warn」那条），且 `--err` 有浅色对比度门管着。
+ * 5) 置灰行的第二行现在放的是**不可追加的原因**（整句，不是一个值列表），而 `.pp-path` 基线是
+ *    `white-space:nowrap` + 省略号 —— 不放开换行的话原因会被截成半句，等于没给原因。只放开
+ *    `:disabled` 那一档：可点行的第二行仍是「类型: 值, 值…」，那种长列表该继续截断。
+ *    纯排版属性、零颜色 ⇒ 与主题两档无关。 */
+.ctx-subject{ margin:2px 3px 5px; padding:5px; border-radius:8px; background:hsl(var(--surface-2)); }
+.ctx-subject-tabs{ display:flex; gap:3px; }
+.ctx-subject-tabs button{ flex:1; min-width:0; padding:4px 7px; border-radius:6px; font-size:11.5px;
+  color:hsl(var(--fg-faint)); }
+.ctx-subject-tabs button:hover{ color:hsl(var(--fg)); background:hsl(var(--surface)); }
+.ctx-subject-tabs button.on{ color:hsl(var(--flow-hi)); background:hsl(var(--flow-weak)); font-weight:600; }
+.ctx-subject-value{ display:block; max-width:240px; margin:5px 3px 1px; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; font:11px var(--mono); color:hsl(var(--fg-dim)); }
+.ctx-i .ctx-note{ margin-left:auto; padding-left:10px; max-width:120px; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:hsl(var(--fg-faint)); }
+dialog:has(#pp-dlg-title, #rule-pick-title) .proc-pick-row:not(:last-child){ border-bottom-color:var(--divider-quiet); }
+.proc-pick-row[aria-disabled="true"]{ cursor:default; }
+.proc-pick-row[aria-disabled="true"]:hover{ background:none; }
+.proc-pick-row[aria-disabled="true"] .pp-nm{ color:hsl(var(--fg-dim)); }
+.proc-pick-row[aria-checked="true"] .pp-path{ white-space:normal; overflow-wrap:anywhere; }
+.proc-pick-row > .pill{ flex:none; }
+
+/* ══════════ 统一规则效果：列表筛选 + DNS 效果标签 ══════════
+ * 复用 `.seg2` 与 `.pill` 两个既有组件族，只补页面间距和 DNS 语义色；非 smart 模式只弱化
+ * 流量效果标签，不再把整条规则置灰，因为同一条规则的 DNS 效果仍然生效。 */
+.rules-filter{ width:max-content; margin-bottom:12px; }
+.pill.dns-effect{ background:hsl(var(--flow)/0.15); color:hsl(var(--flow-hi)); }
+.pill.route-inactive{ opacity:.48; filter:saturate(.25); }
+
+/* ══════════ 连接页 TOP 视图：条数选择器收进卡片标题行 ══════════
+ * 陈先生 2026-07-30：「展示前 5 10 15 域名 / 出站 应该在同一行，展示前 / 域名 / 出站 这些可以不用显示，
+ * 只显示数量」。原先 `#conn-top-view` 顶上有一整行 `.conn-toolbar`（「展示前」+ seg2 + 「域名 / 出站」），
+ * 两句文字都是复述（见 TSX 处注释），已整行删除，seg2 移进域名卡的标题行。
+ *
+ * `.card-h` 是禁区文件里的全局类（`components.css:44` / `prototype.css:291`，只有 font/margin，非 flex），
+ * 故另发 `.top-card-h` 而不是给 `.card-h` 加 flex —— 后者会波及全仓每一张卡片的标题。
+ *
+ * seg2 必须**压扁**：原尺寸按钮 `padding:6px 15px; font-size:12.5px` ⇒ 整块约 36px 高，直接塞进
+ * 14px 字的标题行会把域名卡标题撑到 36、出站卡仍是 ~17，两张卡的正文起始线错开一大截。
+ * 压到 `padding:3px 10px; font-size:11.5px`（数值抄 `.btn.sm` 那一档，不新造尺寸语言）：
+ * 外层 padding 2×2 + border 1×2 + 按钮 (3×2 + 11.5×1.2) ≈ **25.8px**。
+ * 两个标题统一 `min-height:29px`（> 25.8，留 3.2px 余量吃字体族差异）+ 垂直居中
+ * ⇒ 无论哪张卡带控件，两个标题都恒 29px、正文起始线对齐。
+ *
+ * ⚠️ 净收益是**推算，未量 dist 产物**：原 `.conn-toolbar` 行 ≈ seg2 36 + marginBottom 14 = 50px；
+ * 标题行由 `.card-h` 的内容高（14px 字 × line-height normal ≈ 16.8px）涨到 min-height 29px，+12.2px
+ * ⇒ 净省 ≈ **37.8px** 垂直空间，全部让给两张卡的列表区。
+ * （`line-height:normal` 的 1.2 是按常见 sans 取的近似值，真机可能有 ±1px 出入 —— 它只影响这笔
+ * 收益账的小数位，不影响「两个标题恒等高」那条结论，那条由 min-height 独立保证。） */
+.top-grid .top-card-h{
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  min-height:29px;
+}
+.top-grid .top-card-h > span:first-child{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.top-grid .top-card-h .seg2{ flex:none; padding:2px; }
+.top-grid .top-card-h .seg2 button{ padding:3px 10px; font-size:11.5px; }
+#s-connections #top-host-n > button { padding-block-end:6px; }
+.top-grid .top-card-h > .pill{ flex:none; }
+
+/* ══════════ 侧栏 nav 文案的长语种适配（陈先生 2026-07-31 真机：「俄语容易超出导航栏边框」）══════════
+ *
+ * # 根因（不是「某条翻译太长」）
+ *
+ * `.side{width:148px; padding:0 10px}` + `.nav-item{padding:8px 9px; gap:10px}` + `.nav-item svg{width:17px}`
+ * ⇒ 标签的可用宽只有 **148 − 20 − 18 − 17 − 10 = 83px**（`*{box-sizing:border-box}`，padding 吃在 148 内）。
+ * 而 `.nav-item` / `.nav-group` 都是 `white-space:nowrap` 且**全链路没有任何 overflow/text-overflow**
+ * ⇒ 长标签既不换行也不截断，一路画到 `.side` 的 `overflow-x:hidden` 边界被硬裁 —— 用户看到的
+ * 「超出导航栏边框」就是这个：字贴着侧栏右沿被切断，连省略号都没有。
+ *
+ * 83px 在 13px 字号下只放得下约 9 个拉丁小写字母：**英文自己就不够**（"Rule Resources" / "Connections"），
+ * 俄语（"Политика приложений" ≈ 124–172px，随字体族）与波斯语更远。故这是**容器与文案的结构性不匹配**，
+ * 不是个别 locale 的问题，逐条改翻译治不了（且缩写会改语义，例如 "Политика приложений"→"Политика"
+ * 丢掉「应用」这个限定，陈先生已明确禁止）。
+ *
+ * # 为什么是「折行 + 词内断」，不是加宽、不是截断
+ *
+ * [选 折行]：侧栏是**垂直列表**，纵向空间比横向充裕；折行**一个字符都不丢**。再补
+ *   `overflow-wrap:anywhere` 兜住「单词本身就比 83px 宽」那档（俄语一堆词是这样：
+ *   "Подключения" 单词就要 ~127px）—— 没有它，折行只解决多词短语，单词照样溢出，等于没修全。
+ * [不选 加宽]：要让**最长单词**在一行里放下，`.side` 得从 148px 拉到 ~196px（+32%）。那是全局版式改动
+ *   （主内容区、状态栏、连接表列宽全跟着变），为一条 locale 文案付整份布局的账，且新增语种随时再破一次。
+ * [不选 截断+tooltip]：83px 截出来是「Политика прил…」/「Rule Resou…」，比折行更难认；且导航项是**常驻**
+ *   一级信息，不该逼用户悬停才知道自己点的是什么。截断留给运行期用户数据（节点名/域名，那些本来就带
+ *   ellipsis），不该用在固定文案上。
+ *
+ * # 为什么必须写在这里
+ *
+ * `.side` / `.nav-item` / `.nav-group` 三条基线在 `components.css` 与 `prototype.css` 各存一份（禁区，
+ * 逐字镜像原型，一个字不改），而 `prototype.css` 是**最后一个 @import** ⇒ 在 components.css 里写同
+ * 特异性的覆盖会被静默压掉。本段位于全部 @import 之后，且 `.side .nav-item > span:not(.cnt)` (0,3,1) /
+ * `.side .nav-group` (0,2,0) 都高于基线的 `.nav-item`(0,1,0) / `.nav-group`(0,1,0)，不依赖源序也成立。
+ *
+ * 折叠态不受影响：`.side.collapsed .nav-item > span:not(.cnt){display:none}` (0,4,1) 与
+ * `.side.collapsed .nav-group{height:1px;overflow:hidden}` (0,3,0) 特异性都更高，仍然赢。
+ *
+ * 纯排版属性、**零颜色/零 token** ⇒ 深浅两档表现完全一致，不需要（也不该有）任何 `[data-theme]` /
+ * `prefers-color-scheme` 条件分支（style-invariants 的「主题条件规则必须成对」在此恒不触发）。
+ * 门在 `text-fit.test.ts`：这两条被删或被改回 nowrap 会立刻转红。 */
+.side .nav-item > span:not(.cnt){ min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.side .nav-group{ color:hsl(var(--fg-dim)); white-space:normal; overflow-wrap:anywhere; }
+/* Keep long Russian words whole within the expanded sidebar's existing width. */
+:root[lang="ru"] .side:not(.collapsed) .nav-item{ padding-inline-end:1px; column-gap:5px; }
+
+/* ── 组网信息 hover 卡（`hover-cards/MeshInfoHoverCard.tsx`）+ 节点卡上的 ⓘ 触发器 ──────────────
+ *
+ * 本段存在的唯一理由是「**配置值与运行期值必须一眼分得开**」：用户填的 `exitNode` 与 tailnet 上
+ * 真正生效的出口可以不同，混成一张同色表会被读成「填的就是生效的」。故三层区隔同时上：
+ *   ① 段头（`.mi-hd`）—— 运行期段带状态点，配置段不带；
+ *   ② 状态点（`.mi-dot`）—— 绿=流是活的 / 琥珀=核已停、这是缓存末帧（旁边还有 `.mi-stale` 文字兜底，
+ *      色觉障碍用户不靠颜色也读得到）；
+ *   ③ 值的色阶（`.mi-v`）—— live 用正文色 + 更重字重，cfg 用弱化色，stale 用琥珀。
+ * 中间由 `.tc-sep`（本文件上方 hover-card 段已有）分隔，不新造分隔线。
+ *
+ * 全部走 token（--fg / --fg-dim / --fg-faint / --ok / --warn），深浅两档由 tokens.css 的两套值接管，
+ * 不写 `[data-theme]` 分支（无硬编码色值 ⇒ style-invariants 的「主题条件规则必须成对」恒不触发）。 */
+.hover-card .mi-hd{ display:flex; align-items:center; gap:5px; margin:0 0 5px; font-size:9.5px; font-weight:700;
+  letter-spacing:.06em; text-transform:uppercase; color:hsl(var(--fg-faint)); }
+.hover-card .mi-hd + .mi-row{ margin-top:0; }
+.hover-card .mi-dot{ flex:none; width:6px; height:6px; border-radius:50%; background:hsl(var(--fg-faint)); }
+.hover-card .mi-dot.live{ background:hsl(var(--ok)); box-shadow:0 0 0 2px hsl(var(--ok)/0.18); }
+.hover-card .mi-dot.stale{ background:hsl(var(--warn)); }
+.hover-card .mi-stale{ font-weight:640; letter-spacing:0; text-transform:none; color:hsl(var(--warn)); }
+.hover-card .mi-row{ display:flex; align-items:baseline; justify-content:space-between; gap:16px; padding:1.5px 0; font-size:11px; }
+.hover-card .mi-k{ flex:none; color:hsl(var(--fg-faint)); }
+/* 值可能是一串 CIDR/IPv6，必须允许在容器内断行（`.hover-card` max-width:300px）。 */
+.hover-card .mi-v{ text-align:right; word-break:break-all; }
+.hover-card .mi-v.live{ color:hsl(var(--fg)); font-weight:600; }
+.hover-card .mi-v.stale{ color:hsl(var(--warn)); font-weight:600; }
+.hover-card .mi-v.cfg{ color:hsl(var(--fg-dim)); font-weight:500; }
+
+/* ⓘ 触发器（节点卡 `.nd-pills` 行末）：靠右，不占版面、不与既有角标争位。
+ * 只在组网节点渲染（判据 `isMeshProtocol`，见 NodeCard.tsx）。 */
+.nd-info-btn{ margin-left:auto; flex:none; width:18px; height:18px; padding:0; border:0; border-radius:5px;
+  background:transparent; color:hsl(var(--fg-faint)); display:grid; place-items:center; cursor:default; }
+.nd-info-btn svg{ width:14px; height:14px; }
+.nd-info-btn:hover, .nd-info-btn:focus-visible{ color:hsl(var(--flow-hi)); }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 弹窗滚动区的直接子项**不参与压缩** —— 折叠段被压成一条横线的根治
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * 陈先生 2026-07-31 真机：「TS 节点下拉到最下面有个横线，然后关于 TS DNS 相关字段似乎没有看到」
+ * 「WARP …折叠展开没办法滑动内部配置块」。两句话是**同一个根因**，那条横线就是折叠段本身。
+ *
+ * ── 机制（CSS Flexbox §4.5 自动最小尺寸）─────────────────────────────────────────────────────
+ * `.dlg` 恒有 `max-height:calc(100vh - 40px)`（components.css:372 / prototype.css:1229），是纵向 flex；
+ * `.dlg-body` 是其中唯一 `flex:1 1 auto` 的一段（头尾都写了 `flex:none`），带 `overflow-y:auto` 自滚。
+ * 内容超高时，先跑的是 **flex 收缩**，不是滚动：`.dlg-body` 的直接子项默认 `flex-shrink:1`，
+ * 各自的下限取「自动最小尺寸」——
+ *   · `overflow:visible` 的项（`.fld` / `.swt-row` / `.card-sub` …）自动最小尺寸 = 内容高
+ *     ⇒ 压不动 ⇒ 容器溢出 ⇒ `.dlg-body` 出滚动条。**这条腿一直是对的。**
+ *   · `overflow` 非 visible 的项，规范明写自动最小尺寸**塌成 0** ⇒ 它会把整份负余量一个人吃光。
+ * `.fld-fold` 正是后者（`overflow:hidden`，prototype.css:1243 是层叠赢家）。于是：折叠段被压到 0，
+ * `overflow:hidden` 再把内容连同 `summary` 一起裁掉 —— 展不开、滚不到、点不着，只剩上下两条
+ * `border` 叠成的 **2px 横线**。TS 的 `resolveByName` / `acceptDefaultResolvers` 在 `ADV_SPEC` 里
+ * （TsSettingsDialog.tsx:99-100），所以「DNS 字段看不到」是本条的下游症状，不是另一个缺陷。
+ *
+ * 数值对得上：窗口最小高 740（tauri.conf.json:21）⇒ `.dlg-body` 内容区约 548px，而 TS 弹窗常显
+ * 8 个字段 + 7 道 14px gap 已约 550px —— 折叠段（收起态也有 ~40px 的 summary）恰好是被吃掉的那一份。
+ *
+ * ── 为什么是 `flex-shrink:0` 而不是给 `.fld-fold` 打补丁 ──────────────────────────────────────
+ * 缺陷不属于 `.fld-fold`，属于「`.dlg-body` 的任何 clipped 子项」这一**类**。全仓现存 9 处直接子项
+ * 命中该类（5 个 `.fld-fold` + `.cat-list` + 2×`.proc-pick-list` + `.parse-list`），逐个补 = 打地鼠，
+ * 且下一个新增的子项照样中招。
+ * 一句 `.dlg-body > *{ flex-shrink:0 }` 覆盖全类且**对现状零副作用**：`overflow:visible` 的子项
+ * 自动最小尺寸本来就等于内容高、本来就压不动，这条对它们是恒等变换；真正改变行为的**恰好只有**
+ * 那批 clipped 子项。语义上也正确 —— `.dlg-body` 是滚动容器，滚动容器的职责是**滚**内容，不是压内容。
+ *
+ * 那批带 `max-height` 的内滚列表（`.cat-list` 280 / `.proc-pick-list` 340 / `.parse-list` 120）本可
+ * 「压一点、内部滚」，看似值得留 shrink。实测算过不需要：最小窗口下它们的自然高连同兄弟都装得进
+ * 548px，压根不触发收缩；反倒是无下限的 shrink 让它们在极端尺寸下能塌成同一条横线。故不开豁免口，
+ * 也不引入第二套 `min-height` 地板（YAGNI）。
+ *
+ * 纯排版属性，浅色深色同一份，不需要 `[data-theme]` 分支。
+ * 结构门见 `dialog-body-shrink.test.ts`（**cascade 解析门，不是渲染门** —— vitest 无 jsdom）。 */
+.dlg-body > *{ flex-shrink:0; }
+
+/* Editor bodies already space consecutive fields; do not stack the legacy field margin. */
+:where(.dlg[aria-labelledby="nd-title"],
+       .dlg[aria-labelledby="rule-dlg-title"],
+       .dlg[aria-labelledby="dns-server-title"],
+       .dlg[aria-labelledby="dns-group-title"]) > .dlg-body > .fld + .fld {
+  margin-block-start: 0;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 开关的禁用态 —— 「可见但禁用 + 说明为什么」需要一个视觉语汇
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * 原型的 `.swt` 只有 on / indet 两态，没有禁用态（原型里没有禁用的开关）。WARP 的 System 接入模式
+ * 是第一个「结构上永远不能开」的开关（理由见 WarpDialog 的 `advSpec` 与 wg-logic 的 `isWarpDraft`），
+ * 需要它。
+ *
+ * 只压**控件**，不压 `.swt-tx` 里的标签与信息提示：禁用原因仍须可读。
+ * 不透明度取 .42，与既有禁用语汇同档（components.css:421 `.csel-opt.disabled`）。
+ * 纯状态样式，浅色深色同一份，不需要 `[data-theme]` 分支。 */
+.swt:is(:disabled, [aria-disabled="true"]){ opacity:.42; cursor:not-allowed; }
+
+/* 设置项与其从属内容按一个整体分组：组内不画线，完整设置项之间统一画线。 */
+.screen[data-sec] .set-block .set-row{ flex-wrap:wrap; gap:4px 10px; padding-block:8px; }
+.screen[data-sec] .set-block .sr-tx:not(:last-child){ flex:1 1 10rem; overflow-wrap:anywhere; }
+.screen[data-sec] .set-block .sr-ctl{ max-width:100%; margin-inline-start:auto; }
+.set-row-group{ border-bottom:1px solid var(--divider-quiet); }
+.set-row-group:last-child{ border-bottom:0; }
+.set-row-group > .set-row{ border-bottom:0; }
+.set-row-group > .set-row-details{ margin:0 0 12px; }
+/* Match the quiet separator already used by the two desktop DNS disclosures. */
+:is(#fold-browser-doh,#fold-fakeip-filter).fld-fold[open] > summary {
+  border-bottom-color:var(--divider-quiet);
+}
+.set-row-section{ margin-top:12px; border-top:1px solid var(--divider-group); }
+.set-row-section > .set-row:last-child{ border-bottom:0; }
+.rule-resource-auto-control{ display:flex; align-items:center; gap:9px; }
+.card-h-info{ display:flex; align-items:center; gap:var(--info-leading-inset); }
+
+/* 标题与复杂说明：名称常驻，解释收进可聚焦的统一信息提示。 */
+.sr-title,
+.swt-label{ display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.swt-label b{ display:inline; }
+.fld-l-info,
+.field-lbl-info{ display:flex; align-items:center; gap:6px; min-width:0; }
+.fld-l-info > span:first-child,
+.field-lbl-info > span:first-child{ min-width:0; }
+
+/* 紧凑协议与 WARP 保留渐进式分组；复杂协议及组网表单通过统一 FormTabs 切换任务页。 */
+.form-field-section{ margin-top:16px; padding-top:14px; border-top:1px solid var(--divider-group); }
+.form-field-section-title{ margin-bottom:11px; color:hsl(var(--fg-dim)); font-size:11px; font-weight:650; letter-spacing:.04em; }
+.form-field-section-body{ display:flex; flex-direction:column; gap:14px; }
+.form-field-section-body > .fld{ margin-top:0; }
+.form-field-fold{ margin-top:16px; }
+.form-inline-note{ margin-top:6px; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════════════
+ * 设置页 TUN 说明折叠区（`.tun-details`）—— 折叠头与其内容的视觉层级倒挂
+ * ══════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * ── 缺陷 ────────────────────────────────────────────────────────────────────────────────────
+ * 折叠头比它自己的内容还弱，于是读起来不像「一个可展开的区块」，而像「一个看不懂的设置项」：
+ *   `.tun-details summary`  11px / **600** / `--flow-hi`   （prototype.css:1459）
+ *   `.tun-det-h`（段内小标题）11px / **700** / `--fg`       （prototype.css:1465）
+ *   `.tun-details-body b`（协议名）    **640** / `--fg`      （prototype.css:1464）
+ * 权重与色阶双双低于内容。浅深两套主题的相对关系一致（`--fg` L13%/L95% 恒强于
+ * `--flow-hi` L33%/L68%），不是单一主题的偶然。
+ *
+ * ── 为什么不是「把 summary 的权重调到 700」──────────────────────────────────────────────────
+ * 那只是把两个数字比大小，没有回答「它凭什么是个区块」。本仓已经有一套折叠语汇 ——
+ * dialog 侧的 `.fld-fold`（prototype.css:1243-1250）：整框 border + `overflow:hidden` +
+ * summary 带 `surface-2/0.5` 底衬 + `[open]` 提色到 `--fg` 并压一条 border-bottom。
+ * 层级由**容器**承担，所以它的 body 里出现更重的字也不算倒挂 —— 这正是同一次走查里
+ * `SettingsDns` 的 `<Fold>`（共用该语汇）被判**未倒挂**的原因。
+ * 故这里复用那套配方，而不是发明第二套靠字重比大小的规则。**一套折叠语汇，不是两套。**
+ *
+ * ── 连带：closed 态从 `--flow-hi` 收敛到 `--fg-dim` ────────────────────────────────────────
+ * 原型给 summary 上强调色，是因为它当时**没有容器**——accent 是「这行可点」的唯一信号。
+ * 补上面板 + chevron + `cursor:pointer` 之后那个信号不再承重，继续留着反而让本仓出现
+ * 两种折叠头配色。收敛到与 `.fld-fold` 同档。
+ *
+ * ── 为什么落 index.css 而不是改 prototype.css / components.css ────────────────────────────
+ * 那两份是禁区，且 `.tun-details` 在两边**各有一份**（components.css:1100 / prototype.css:1458）——
+ * 直接改要改两处，正是本仓反复踩的「重复定义只改了一份」那个坑（见 style-invariants.test.ts
+ * 对 `.toast` 的双份守门）。index.css 的自有规则在全部 `@import` **之后**，同特异性按源序胜出，
+ * 一处覆盖同时压过两份，并且这里已有 188 条同类组件级覆盖的先例。
+ *
+ * `display:flex`：原规则是 `inline-flex`，底衬不会铺满整行 —— 加了背景就必须一起改，否则
+ * 面板只包住文字宽度。
+ *
+ * ⚠️ **未做视觉验收**：本条是按既有语汇做的结构对齐，没有在真机上逐档看过浅色/深色两套的实际观感。
+ * 下一轮真机时补一次目视确认。 */
+.tun-details{ border:1px solid hsl(var(--line)); border-radius:var(--r-sm); overflow:hidden; }
+.tun-details > summary{ display:flex; padding:9px 11px; background:hsl(var(--surface-2)/0.5); color:hsl(var(--fg-dim)); }
+.tun-details > summary::before{ flex:none; transform:none; }
+.tun-details[open] > summary{ color:hsl(var(--fg)); border-bottom:1px solid var(--divider-quiet); }
+.tun-details[open] > summary::before{ transform:rotate(90deg); }
+.tun-details-body{ margin-top:0; padding:11px; }
+
+.tun-report{ display:grid; gap:8px; min-width:0; padding-bottom:14px; overflow-wrap:anywhere; }
+.tun-report > .set-block-h{ margin-bottom:0; padding-bottom:8px; }
+.tun-report-heading{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; }
+.tun-report-heading > .btn{ flex:none; }
+[data-coex-snapshot] .tun-report-heading > .btn{ max-inline-size:100%; white-space:normal; }
+.tun-report .tun-details{ margin:0; }
+.tun-report .tun-details > summary{ font-size:11.5px; }
+[data-coex-facts]{ display:grid; gap:8px; }
+[data-coex-snapshot] .coex-reason{
+  display:list-item; margin-top:4px; padding:0; background:none; border:0;
+  color:hsl(var(--fg-dim)); font:inherit; list-style:revert; cursor:pointer;
+}
+[data-coex-snapshot] .coex-reason::before{ content:none; }
+.coex-fact-pages{ display:flex; flex-wrap:wrap; gap:8px; }
+
+.tun-report > .mesh-route-warning{ margin:0; }
+.mesh-route-summary{ display:grid; gap:6px; }
+.mesh-route-nodes{ list-style:none; padding:11px; margin:0; display:grid; gap:6px; }
+.mesh-route-nodes > li{ min-width:0; }
+.mesh-route-node-title{ display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 8px; }
+.mesh-route-node-title b{ color:hsl(var(--fg)); }
+.mesh-route-node .cidr-eff-list{ margin-top:0; }
+.mesh-route-observation{ color:hsl(var(--fg-dim)); }
+
+/* ── 导入弹窗的解析结果预览（#83）─────────────────────────────────────────────────────────
+ * 后端一直在返回 `stats`（imported / unsupported / skipped / failed）与 `warnings`，
+ * 而弹窗此前把它们整个丢掉、只在撞上单例槽时报一句 —— 「37 个里 4 个因缺字段被丢了」这种
+ * **后端算得完全正确**的事实，用户一次都看不到。这一段是那份结果的落地面。
+ *
+ * 为什么落 index.css：`prototype.css`/`components.css` 是禁区，而这批类名是本仓新增、
+ * 原型里没有对应物，不存在「改哪一份」的歧义；放这里与既有的 188 条组件覆盖同层，
+ * 且在全部 `@import` 之后，不会被后导入的 prototype.css 压掉。
+ *
+ * 高度上限 200px + `overflow-y:auto`：机场一次几百个节点是常态，不封顶的话弹窗会被顶穿
+ * （`.dlg` 有 `max-height:calc(100vh-40px)`，正文再长只会把按钮挤出视野）。
+ * **只给 y 轴**：CSS Overflow §3 规定一轴非 visible 时另一轴的 visible 计算成 auto ⇒
+ * 这里必须显式把 x 轴按住，否则长节点名会长出一条横向滚动条（`.dlg-body` 踩过同款）。 */
+.imp-preview{ margin-top:12px; border-top:1px solid var(--divider-group); padding-top:11px; }
+.imp-stats{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:9px; }
+.imp-stat{ font-size:10.5px; line-height:1.6; padding:1px 7px; border-radius:999px;
+  background:hsl(var(--surface-2)); color:hsl(var(--fg-dim)); }
+.imp-stat.ok{ color:hsl(var(--fg)); }
+.imp-stat.warn{ background:hsl(var(--warn)/0.14); color:hsl(var(--warn)); }
+.imp-stat.bad{ background:hsl(var(--err)/0.14); color:hsl(var(--err)); }
+.imp-warn{ margin:0 0 9px; padding-left:16px; font-size:10.5px; line-height:1.55;
+  color:hsl(var(--fg-dim)); }
+.imp-list{ margin:0; padding:0; list-style:none; max-height:200px;
+  overflow-y:auto; overflow-x:hidden; border:1px solid hsl(var(--line)); border-radius:var(--r); }
+.imp-list > li{ display:flex; align-items:center; gap:8px; padding:5px 9px; font-size:11.5px; }
+.imp-list > li + li{ border-top:1px solid hsl(var(--line)); }
+.imp-name{ flex:1; min-width:0; overflow-wrap:anywhere; }
+.imp-proto{ flex:none; font-size:10px; color:hsl(var(--fg-dim)); text-transform:uppercase;
+  letter-spacing:.03em; }
+.imp-badge{ flex:none; font-size:10px; padding:0 6px; border-radius:999px;
+  background:hsl(var(--warn)/0.14); color:hsl(var(--warn)); }
+
+/* ═══════════ Taildrop 收件箱（`TaildropDialog`）═══════════
+ * 结构与 `.imp-list`（导入预览）同型：无序列表 + 逐行 flex + 名称轨吃剩余宽度。**刻意复用同一套
+ * 数值与 token**（边框/圆角/字号/faint 色阶），而不是另起一套 —— 两个弹窗里的「一列条目」长得
+ * 不一样，用户读到的是「这是两种不同的东西」，而它们不是。
+ *
+ * 名称轨的 `min-width:0` 不可省：缺席时 flex item 的 automatic minimum size 是 max-content ⇒
+ * 长文件名把右侧按钮顶出行外，ellipsis 永远不触发（`.imp-name` 踩过同款，注释留在那里）。
+ *
+ * 高度上限同 `.imp-list`：收件箱可以有几十个文件，不封顶会把 footer 的按钮挤出视野
+ *（`.dlg` 有 max-height，正文再长只是把按钮推走）。只给 y 轴，x 轴显式按住 —— CSS Overflow §3
+ * 规定一轴非 visible 时另一轴的 visible 计算成 auto，不按住就会长出横向滚动条。 */
+.tdrop-list{ margin:0 0 4px; padding:0; list-style:none; max-height:240px;
+  overflow-y:auto; overflow-x:hidden; border:1px solid hsl(var(--line)); border-radius:var(--r); }
+.tdrop-send-row{ display:flex; align-items:stretch; gap:8px; }
+.tdrop-send-row .tdrop-peer{ flex:1; min-width:0; }
+.tdrop-send-row > .btn{ flex:none; }
+.tdrop-send-hint{ margin:6px 0 0; color:hsl(var(--fg-faint)); font-size:10.5px; line-height:1.5; }
+.tdrop-outgoing-label{ margin-top:14px; }
+.tdrop-inbox-label{ margin-top:18px; }
+.tdrop-row{ display:flex; align-items:center; gap:8px; padding:7px 9px; }
+.tdrop-row + .tdrop-row{ border-top:1px solid hsl(var(--line)); }
+.tdrop-main{ display:flex; flex-direction:column; gap:1px; flex:1; min-width:0; }
+.tdrop-name{ font-size:12px; font-weight:560; color:hsl(var(--fg));
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tdrop-meta{ font-size:10.5px; color:hsl(var(--fg-faint));
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tdrop-actions{ flex:none; display:flex; gap:4px; }
+.tdrop-task{ padding:8px 9px; }
+.tdrop-task + .tdrop-task{ border-top:1px solid hsl(var(--line)); }
+.tdrop-task-head{ display:flex; align-items:center; gap:8px; }
+.tdrop-progress{ height:4px; margin-top:6px; overflow:hidden; border-radius:999px;
+  background:hsl(var(--line)); }
+.tdrop-progress > span{ display:block; height:100%; border-radius:inherit;
+  background:hsl(var(--flow)); transition:width .16s ease; }
+.tdrop-task-files{ margin-top:6px; padding-top:5px; border-top:1px solid hsl(var(--line)); }
+.tdrop-task-file{ display:flex; gap:8px; align-items:center; min-width:0; }
+.tdrop-task-file + .tdrop-task-file{ margin-top:3px; }
+.tdrop-task-file .tdrop-name{ flex:1; min-width:0; font-size:10.5px; font-weight:500; }
+.tdrop-task-file .tdrop-meta{ flex:none; }
+.tdrop-empty{ margin:0; padding:34px 12px; text-align:center; font-size:12px;
+  line-height:1.6; color:hsl(var(--fg-faint)); }
+/* 未读角标：与 `.imp-badge` 同型（pill + 语义色底 + 同色前景）。用 `--flow`（本仓的主色/强调轨）
+ * 而不是 `--warn` —— 收到文件是中性事件，不是需要警惕的事，摆成琥珀色会读成「出问题了」。 */
+.tdrop-badge{ margin-left:5px; padding:0 6px; border-radius:999px; font-size:10px;
+  background:hsl(var(--flow)/0.16); color:hsl(var(--flow-hi)); }
+
+/* Bounded dropdowns wrap labels instead of hiding content at narrow card edges. */
+.csel-menu{ overflow-x:hidden; }
+.csel-menu .csel-opt, .csel-menu .csel-grp{ text-align:start; overflow-wrap:anywhere; white-space:normal; }
+
+/* Auto is an intent entry, outside node/test/bulk targets. Keep the mode switch beside its scope. */
+.auto-choice{min-width:0;overflow-wrap:anywhere;padding:10px 12px;border:1px solid hsl(var(--line));border-radius:10px;}
+.auto-choice.on{border-color:hsl(var(--flow));background:hsl(var(--flow)/0.08);}
+.auto-choice-head{display:flex;align-items:center;gap:12px;}
+.auto-choice-pick{display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;text-align:start;gap:4px;background:none;border:0;color:inherit;cursor:pointer;min-height:44px;}
+.auto-choice-pick:disabled{opacity:1;cursor:default;}
+.auto-choice-pick>span{color:hsl(var(--fg-dim));font-size:12px;overflow-wrap:anywhere;}
+.auto-choice-head>.swt{flex-shrink:0;}
+.auto-choice-row{margin:4px 8px;}
+.auto-choice-card{align-self:start;}
+.auto-choice-details{margin-top:8px;font-size:12px;}
+.auto-choice-details>summary{cursor:pointer;}
+
+/* Persistent action feedback: compact hierarchy, no global typography changes. */
+.feedback-notice{ min-width:0; padding:12px; border:1px solid hsl(var(--err)/0.3); border-radius:var(--r-sm);
+  background:hsl(var(--err-weak)); overflow-wrap:anywhere; }
+.feedback-notice-title{ display:block; font-size:13px; font-weight:660; line-height:1.4; color:hsl(var(--err)); }
+.feedback-notice-detail{ margin:6px 0 0; font-size:12px; line-height:1.55; color:hsl(var(--fg)); }
+.feedback-notice-hint{ margin:6px 0 0; font-size:11.5px; line-height:1.55; color:hsl(var(--fg-dim)); }
+.feedback-notice-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.feedback-notice-actions .btn{ max-width:100%; height:auto; min-height:28px; white-space:normal; text-align:start; }
+/* Transparent ghost buttons vanish into the tinted notice; give them the card surface and the notice tone. */
+.feedback-notice-actions .btn.ghost{ background:hsl(var(--surface)); border-color:hsl(var(--err)/.45); color:hsl(var(--err)); }
+.feedback-notice-actions .btn.ghost:hover{ background:hsl(var(--err)/.1); }
+
+/* A dismissible diagnostic keeps its full detail scrollable without pushing the
+   close button outside the viewport. Ordinary short notifications are unchanged. */
+.toast.dismissible{ max-width:min(320px, calc(100vw - 48px)); box-sizing:border-box; }
+.toast.dismissible .toast-desc{ max-height:35vh; overflow-y:auto; overflow-wrap:anywhere; }
+.toast.dismissible .toast-desc:focus-visible{ outline:2px solid currentColor; outline-offset:1px; }
+.toast.dismissible .toast-action{ max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+
+/* Shared warning language and compact read-only settings values. */
+.feedback-notice.warning{ background:hsl(var(--warn-weak)); border-color:hsl(var(--warn)/.3); }
+.feedback-notice.warning .feedback-notice-title{ color:hsl(var(--warn)); }
+.feedback-notice.warning .feedback-notice-actions .btn.ghost{ border-color:hsl(var(--warn)/.45); color:hsl(var(--warn)); }
+.feedback-notice.warning .feedback-notice-actions .btn.ghost:hover{ background:hsl(var(--warn)/.1); }
+/* Helper card: keep warning labels, with the shared neutral and quiet edges. */
+.helper-card .hc-head { border-bottom-color: var(--divider-quiet); }
+.helper-card.neutral-action-material .feedback-notice.warning .feedback-notice-actions .btn.ghost:not(:is(.danger,.warn,.warn-action,.confirming,[data-danger=true],[aria-invalid=true],:disabled,[aria-disabled=true],[data-disabled-reason])) {
+  border-color: var(--action-neutral-edge);
+}
+
+#core-info-card .sr-ctl{ min-width:0; max-width:62%; font-size:13px; line-height:1.5; text-align:end; overflow-wrap:anywhere; }
+.core-admission{ display:grid; gap:12px; margin-bottom:14px; }
+.core-card-note{ margin:12px 0 0; line-height:1.55; }
+.core-diagnostic-fields{ margin:12px 0; overflow-wrap:anywhere; }
+.core-diagnostic-fields dd{ margin:4px 0 12px; }
+#core-info-card details .btn{ margin-top:10px; }
+
+.node-toolbar{ position:sticky; top:0; z-index:12; background:hsl(var(--bg)); padding-block:8px; }
+.nd-card.node-located{ outline:2px solid hsl(var(--flow)); outline-offset:3px; animation:node-located-pulse 1.6s ease-out; }
+@keyframes node-located-pulse{ 0%,75%{ outline-color:hsl(var(--flow)); } 100%{ outline-color:transparent; } }
+@media (prefers-reduced-motion:reduce){ .nd-card.node-located{ animation-duration:.01ms; } }
+
+.sb-count[data-stats-available="false"] .rate-dn,
+.sb-count[data-stats-available="false"] .rate-up{ color:hsl(var(--fg-dim)); }
+
+/* 规则行操作区：20px 开关与 27px 图标按钮同排，原型未设 align-items ⇒ 开关贴顶，比按钮中线高 3.5px。 */
+.rule-acts{ align-items:center; }
+.rule-target{ min-width:0; max-width:40%; overflow-wrap:anywhere; }
+.rule-main > b{ overflow-wrap:anywhere; }
+/* Reserve the title column before the fixed-width rules toolbar can shrink it away. */
+@container mainc (max-width:560px){
+  .rule-item{
+    display:grid;
+    grid-template-columns:auto auto auto minmax(0,1fr) minmax(0,34%);
+    gap:8px;
+  }
+  .rule-item > .rule-target{ max-width:none; }
+  .rule-item > .rule-acts{
+    grid-column:1 / -1;
+    flex-wrap:wrap;
+    justify-content:flex-end;
+  }
+}
+
+/* The node page owns the desktop counterpart of the mobile identity notice. */
+#s-nodes .identity-recovery{
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:8px 12px; margin:0 0 12px; padding:10px 12px;
+  border:1px solid hsl(var(--line)); border-radius:var(--r-sm);
+  background:var(--material-card); color:hsl(var(--fg)); font-size:13px; line-height:1.5;
+}
+#s-nodes .identity-recovery[role="alert"]{ background:hsl(var(--warn-weak)); border-color:hsl(var(--warn)/.3); }
+#s-nodes .identity-recovery > p{ flex:1 1 180px; margin:0; }
+
+/* Zero-height dock between the scroll area and the persistent bars, inside .main. */
+.main > .floating-action-dock { position:relative; flex:none; height:0; z-index:22; }
+/* Do not leave the desktop action launcher visible through the dialog backdrop. */
+:root:has(dialog.dlg[open]:not([aria-hidden="true"])) .main > .floating-action-dock { opacity:0; }
+.main > .floating-action-dock > .floating-actions { position:absolute; inset-inline-end:12px; inset-block-end:10px; }
+/* Keep the app policy launcher above its shadow for both pointer and keyboard. */
+.main > .floating-action-dock > .floating-actions:has(> .floating-actions-panel > .ap-toolbar) > .floating-actions-trigger[aria-expanded="true"],
+.main > .floating-action-dock > .floating-actions:not(:has(> .floating-actions-panel > .log-toolbar)) > .floating-actions-trigger[aria-expanded="true"]:focus-visible {
+  position:relative; z-index:1;
+}
+/* Desktop standalone actions and node/app/resource panels share the compact round launcher. */
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) {
+  --action-dock-size: 36px;
+}
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger {
+  border-radius:999px;
+  border-color:var(--dock-action-edge);
+  background:var(--material-card);
+  box-shadow:inset 0 1px 0 var(--dock-action-rim),var(--dock-action-lift);
+}
+:root[data-theme="dark"] .main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) {
+  --node-dock-hover-face:var(--action-neutral-hover);
+  --node-dock-hover-depth:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-rim);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) .main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) {
+    --node-dock-hover-face:var(--action-neutral-hover);
+    --node-dock-hover-depth:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-rim);
+  }
+}
+@media (hover:hover) {
+  .main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger:hover:not([aria-expanded="true"],:active) {
+    background:var(--node-dock-hover-face,var(--material-card));
+    box-shadow:var(--node-dock-hover-depth,inset 0 1px 0 var(--dock-action-rim),var(--dock-action-hover));
+  }
+}
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger:is([aria-expanded="true"],:active) {
+  background:var(--material-card);
+  box-shadow:var(--dock-action-press);
+}
+.main .floating-actions:has(> .floating-actions-trigger:only-child, > .floating-actions-panel > :is(.nodes-dock-primary,.ap-toolbar,.resource-dock-actions,.log-toolbar,.connection-page-actions)) > .floating-actions-trigger svg {
+  width: 18px;
+  height: 18px;
+}
+.main .floating-actions-panel:has(> :is(.nodes-dock-primary,.ap-toolbar)) {
+  width: min(216px, calc(100vw - 2 * var(--sp-4)));
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius:var(--r);
+  /* Desktop app and node panels use the chrome edge and desktop depth.
+   * Its child listboxes keep the separate floating-menu shadow. */
+  border-color:var(--navigation-capsule-edge);
+  box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel:has(> .nodes-dock-primary) { padding-bottom:10px; }
+.main .floating-actions-panel[data-expanded="true"]:has(> .ap-toolbar) { transform:none; }
+
+.main .floating-actions-panel > .ap-toolbar {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:6px;
+  align-items:stretch; margin:0; padding:0;
+}
+.main .floating-actions-panel > .ap-toolbar > :is(.search-box,.ap-cat,.seg2) { min-width:0; }
+.main .floating-actions-panel .ap-cat > .csel-trigger { height:32px; min-height:32px; padding-block:4px; }
+.main .floating-actions-panel .ap-toolbar > .seg2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.main .floating-actions-panel .ap-toolbar > .seg2 > button {
+  display:flex; align-items:center; justify-content:center; gap:5px;
+  min-height:36px; padding:0; font-size:12px; font-weight:560;
+  color:hsl(var(--fg)); background:transparent; box-shadow:none;
+}
+.main .floating-actions-panel .ap-toolbar > .seg2 > button.on { color:hsl(var(--flow-hi)); }
+.main .floating-actions-panel .ap-toolbar > .seg2 > button:focus-visible { outline-offset:-2px; }
+.main .floating-actions-panel .ap-toolbar > .seg2 > button > svg { width:17px; height:17px; }
+.ap-dock-commands { display:grid; gap:4px; padding-top:7px; }
+.ap-dock-commands > .btn { min-height:34px; padding:0 8px; font-size:12px; }
+.main .floating-actions-panel .ap-dock-commands > .btn:not([role="switch"]) { justify-content:center; border:1px solid transparent; }
+.ap-dock-commands > .btn > svg { width:17px; height:17px; }
+.ap-dock-commands > [role="switch"] { border:0; background:transparent; box-shadow:none; }
+.main .floating-actions-panel .node-toolbar {
+  position: static;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 4px;
+  align-items: stretch;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+}
+.main .floating-actions-panel .node-toolbar > :is(.nh-search,.nt-proto,.nh-sort,.nh-view) {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  box-sizing: border-box;
+}
+/* The floating search uses the approved inset field material. */
+.main .floating-actions-panel .node-toolbar .nh-search input {
+  background-color:var(--material-field);
+  box-shadow:var(--material-field-shadow);
+}
+.main .floating-actions-panel .node-toolbar .nh-view {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* The workspace view pair uses the same floating tiles as the adjacent actions. */
+.main .floating-actions-panel .node-toolbar .nh-view > button {
+  display:flex; align-items:center; justify-content:center; gap:5px;
+  min-width:0; min-height:36px; padding:4px 5px;
+}
+.main .floating-actions-panel .node-toolbar .nh-view > button > svg { width:16px; height:16px; flex:none; }
+.main .floating-actions-panel .node-toolbar .nh-view > button > span {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px;
+}
+.main .floating-actions-panel .node-toolbar .csel-trigger {
+  min-height: 32px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+/* Keep desktop dock select focus rings inside their tiles. */
+.main .floating-actions-panel .node-toolbar :where(#node-proto-filter):focus-visible,
+.main .floating-actions-panel .ap-toolbar :where(#ap-cat-filter):focus-visible {
+  outline-offset: -2px;
+}
+/* Opt-in inline glyphs keep the Csel trigger's label and chevron in one flow. */
+.csel-trigger:has(> .csel-leading-icon) {
+  padding-inline:10px; min-width:0; font-size:12px; text-align:start;
+}
+.csel-trigger > .csel-leading-icon {
+  display:grid; place-items:center; flex:0 0 16px; color:inherit;
+}
+.sel .csel-trigger > .csel-leading-icon > svg {
+  position:static; inset:auto; transform:none; width:16px; height:16px; color:inherit;
+}
+.sel.csel .csel-trigger:has(> .csel-leading-icon) > .csel-chev {
+  position:static; inset:auto; flex:0 0 15px; height:17px; transform:none;
+}
+.main .floating-actions-panel .node-toolbar > button {
+  justify-content:center; gap:5px; min-height:36px; padding:0 4px;
+  border:1px solid transparent;
+  font-size:12px; overflow-wrap:anywhere;
+}
+.main .floating-actions-panel .node-toolbar > button > svg { width:17px; height:17px; flex:none; }
+
+.main .floating-actions-panel:has(> .connection-page-actions) {
+  width:min(220px,calc(100vw - 2 * var(--sp-4)));
+  min-width:0; box-sizing:border-box; padding:7px; border-radius:var(--r);
+  border-color:var(--navigation-capsule-edge); box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel[data-expanded="true"]:has(> .connection-page-actions) { transform:none; }
+.main .floating-actions-panel .connection-page-actions {
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 4px;
+}
+.main .floating-actions-panel .connection-page-actions > :is(.input, #conn-close-filtered) {
+  grid-column:1 / -1; min-width:0;
+}
+.main .floating-actions-panel .connection-page-actions > .input input { min-width:0; }
+.main .floating-actions-panel .connection-page-actions > .btn {
+  background-color:var(--material-trigger);
+  box-shadow:inset 0 0 0 1px var(--material-edge),0 1px 1px hsl(var(--shadow) / .09);
+}
+.main .floating-actions-panel .connection-page-actions > .btn {
+  min-width:0; width:100%; height:auto; padding-block:4px;
+}
+.main .floating-actions-panel .connection-page-actions > .btn:not(#conn-close-filtered) { grid-row:2; column-gap:6px; }
+.main .floating-actions-panel .connection-page-actions > .btn[hidden] { display:none; }
+.main .floating-actions-panel .connection-page-actions:not(:has(#conn-pause-btn)) > .btn {
+  grid-column:1/-1;
+}
+.main .floating-actions-panel .connection-page-actions > .btn > span {
+  min-width:0; white-space:normal; overflow-wrap:anywhere;
+}
+@media (hover:hover) {
+  .main .floating-actions-panel .connection-page-actions > .btn:hover:not(.confirming,:disabled) {
+    background-color:var(--action-neutral-hover);
+  }
+}
+.main .floating-actions-panel:has(> .log-toolbar) {
+  width:min(282px,calc(100vw - 2 * var(--sp-4)));
+  min-width:0; box-sizing:border-box; border-radius:var(--r);
+  border-color:var(--desktop-card-edge); box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel[data-expanded="true"]:has(> .log-toolbar) { transform:none; }
+.main .floating-actions-panel > .log-toolbar {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px;
+  min-width:0; padding:0; margin:0; border:0; background:none; box-shadow:none;
+}
+@supports (reading-flow:grid-rows) {
+  .main .floating-actions-panel > .log-toolbar { reading-flow:grid-rows; }
+}
+.main .floating-actions-panel .log-toolbar :is(.log-tb-primary,.log-tb-main) { display:contents; }
+.main .floating-actions-panel .log-toolbar .log-tb-search { grid-column:1/-1; grid-row:1; min-width:0; }
+.main .floating-actions-panel .log-toolbar .log-filter-label:has(> .info-i) { column-gap:var(--info-leading-inset); }
+.main .floating-actions-panel .log-toolbar :is(.log-level-select,.log-source-select) { width:100%; }
+/* The desktop Logs selectors keep the same direction cue when expanded. */
+.main .floating-actions-panel .log-toolbar .sel.csel .csel-trigger > .csel-chev {
+  position:static; inset:auto; flex:none; order:4; transform:none;
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) {
+  display:grid; grid-column:1/-1; justify-self:stretch; align-items:stretch;
+  grid-template-columns:repeat(2,minmax(0,1fr)); width:auto; gap:4px;
+}
+.main .floating-actions-panel .log-toolbar .log-primary-actions {
+  grid-template-columns:repeat(3,minmax(0,1fr)); padding-top:5px;
+  border-top:1px solid var(--desktop-card-edge);
+}
+.main .floating-actions-panel .log-toolbar .log-core-lvl { grid-column:1/-1; grid-row:2; white-space:normal; }
+.main .floating-actions-panel .log-toolbar .log-export-menu {
+  inset-block-start:auto; inset-block-end:calc(100% + 5px);
+  inset-inline:auto 0; width:min(252px,calc(100vw - 44px));
+  transform:translateX(28%);
+}
+[dir="rtl"] .main .floating-actions-panel .log-toolbar .log-export-menu { transform:translateX(-28%); }
+/* Match the desktop Logs dock's inset focus ring without restyling other Csel or dialog controls. */
+.main .floating-actions-panel > .log-toolbar :is(.log-primary-actions > .btn,.log-primary-actions > .log-export > .btn[aria-haspopup="menu"],.log-tb-actions > .btn):focus-visible,
+.main .floating-actions-panel > .log-toolbar :is(.log-level-select,.log-source-select) > .csel-trigger:focus-visible {
+  outline-offset:-2px;
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn {
+  width:100%; min-width:0; min-height:32px; justify-content:flex-start;
+  gap:5px; padding-inline:6px; font-size:12px;
+  box-shadow:inset 0 0 0 1px var(--material-edge),0 1px 1px hsl(var(--shadow) / .09);
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn > svg { flex:none; }
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn > span:not(.cnt) {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  /* Keep glyph edges inside the clip without changing the label's layout width. */
+  padding-inline:1px; margin-inline:-1px;
+}
+.main .floating-actions-panel .connection-page-actions > .btn.confirming,
+.main .floating-actions-panel .log-toolbar .log-tb-actions .btn.confirming,
+.main .floating-actions-panel .resource-dock-actions > .resource-dock-reset.confirming {
+  background:var(--material-trigger)!important; color:hsl(var(--err))!important;
+}
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:not(.on,.confirming) {
+  background-color:var(--material-trigger); border-color:var(--action-neutral-edge);
+}
+.main .floating-actions-panel .log-toolbar .log-tb-actions > .btn:disabled {
+  background:transparent; border-color:transparent; box-shadow:none; opacity:1;
+}
+.main .floating-actions-panel .log-toolbar .log-tb-actions > .btn:disabled:not(.danger-text) {
+  color:hsl(var(--fg-disabled));
+}
+@media (hover:hover) {
+  .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:hover:not(.on,.confirming,:disabled) {
+    background-color:var(--action-neutral-hover);
+  }
+}
+/* The dock keeps its shallow pressed rim for latched controls; dark neutral
+   actions use the same recessed material as the existing neutral buttons. */
+.main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:active:not(.confirming,:disabled) {
+  background-color:hsl(var(--surface-2));
+  box-shadow:inset 0 0 0 1px var(--material-edge);
+}
+:root[data-theme="dark"] .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:active:not(.confirming,:disabled):not(.on,[aria-pressed="true"],[aria-expanded="true"]) {
+  background-color:var(--action-neutral-pressed);
+  box-shadow:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-inset);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) .main .floating-actions-panel .log-toolbar :is(.log-primary-actions,.log-tb-actions) .btn:active:not(.confirming,:disabled):not(.on,[aria-pressed="true"],[aria-expanded="true"]) {
+    background-color:var(--action-neutral-pressed);
+    box-shadow:inset 0 0 0 1px var(--action-neutral-edge),var(--action-neutral-inset);
+  }
+}
+
+.main .floating-actions-panel .list-pager-actions-icons {
+  display:grid; grid-column:1/-1; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:4px; padding-top:5px; border-block-start:1px solid var(--card-surface-line);
+}
+.main .floating-actions-panel .list-pager-actions-icons > .btn {
+  display:grid; place-items:center; width:100%; min-width:0; height:34px; min-height:34px;
+  box-sizing:border-box; padding:0; border:0;
+  background:var(--material-trigger); border-radius:var(--r-sm);
+  box-shadow:inset 0 0 0 1px var(--material-edge);
+}
+/* The desktop Closed dock buttons use the same inset keyboard ring as the P140 dock. */
+.main .floating-actions-panel .connection-page-actions[data-connection-view="closed"] > .btn:focus-visible,
+.main .floating-actions-panel .connection-page-actions[data-connection-view="closed"] > .list-pager-actions-icons > .btn:focus-visible {
+  outline-offset:-2px;
+}
+.main .floating-actions-panel .list-pager-actions-icons > .btn:disabled {
+  background:var(--material-card); color:hsl(var(--fg-disabled)); opacity:1;
+}
+@media (hover:hover) {
+  .main .floating-actions-panel .list-pager-actions-icons > .btn:hover:not(:disabled) {
+    background:var(--action-neutral-hover);
+  }
+}
+.list-pager-actions-icons > .btn > svg { width:17px; height:17px; }
+.list-pager-actions-icons .list-page-next, [dir="rtl"] .list-pager-actions-icons svg { transform:scaleX(-1); }
+[dir="rtl"] .list-pager-actions-icons .list-page-next { transform:none; }
+
+.main .floating-actions-panel .nodes-dock-primary {
+  display: grid;
+  gap: 6px;
+}
+/* Ordinary node commands retain their resting weight when selected or open.
+   Keep inputs, nested menu entries and other floating-control families out. */
+.main .floating-actions-panel .nodes-dock-primary :is(
+  .nodes-dock-add > button, .nodes-dock-speed > button,
+  .node-toolbar > button, .nh-view > button, .node-toolbar .csel-trigger
+) { font-weight:var(--floating-action-regular-weight); }
+.main .floating-actions-panel .nodes-dock-add { position: relative; }
+.main .floating-actions-panel .nodes-dock-add > .mini-menu {
+  width: min(190px, calc(100vw - 16px));
+  min-width: 0;
+  max-height: min(220px, calc(100vh - 16px));
+}
+@supports (height: 100dvh) {
+  .main .floating-actions-panel .nodes-dock-add > .mini-menu {
+    max-height: min(220px, calc(100dvh - 16px));
+  }
+}
+.main .floating-actions-panel .nodes-dock-add > button {
+  width:100%; min-height:36px; padding:0 8px; justify-content:center; gap:6px;
+  font-size:12px;
+}
+.main .floating-actions-panel .nodes-dock-speed {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 2px;
+}
+.main .floating-actions-panel :is(.nodes-dock-speed > button,.connection-page-actions > .btn) {
+  min-height:34px; padding-inline:4px; justify-content:center; gap:4px;
+  font-size:12px; font-weight:var(--floating-action-regular-weight); overflow-wrap:anywhere;
+}
+.main .floating-actions-panel .nodes-dock-speed > button { padding-block:0; }
+.main .floating-actions-panel :is(.nodes-dock-speed > button,.connection-page-actions > .btn) > svg {
+  width:14px; height:14px; flex:none;
+}
+
+/* Section tabs share the same content edge after their adjacent tools move to the dock. */
+#s-connections .conn-toolbar > .sub-tabs,
+#s-dns-rules > .dns-workspace-tabs { width:100%; }
+
+/* Desktop workspace tabs and subscription summaries use the same card material. */
+:is(#s-nodes .nd-tabs-bar, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, #s-nodes .sub-info, #s-apppolicy > .phead:has(.app-summary)) {
+  background-color:var(--material-card); border-color:var(--card-surface-edge);
+  box-shadow:var(--material-card-shadow);
+}
+#s-nodes .sub-info .si-acts > .btn.ghost:not(.danger,.confirming) {
+  background-color:var(--material-card); border-color:var(--card-surface-line);
+  box-shadow:none;
+}
+#s-nodes .sub-info .si-acts > .btn.ghost:hover:not(.danger,.confirming,:disabled) {
+  background-color:hsl(var(--surface-2)); border-color:hsl(var(--control-edge));
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-nodes .sub-info .si-acts > .btn.ghost:hover:not(.danger,.confirming,:disabled) {
+    background-color:color-mix(in srgb,hsl(var(--surface-2)) 54%,var(--material-card));
+  }
+}
+/* App-policy counts share the workspace carrier, but are not tabs or buttons. */
+#s-apppolicy > .phead:has(.app-summary) {
+  box-sizing:border-box; inline-size:100%; --workspace-tabs-gap:16px;
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-apppolicy > .phead:has(.app-summary) {
+    --workspace-tabs-edge:color-mix(in srgb,var(--material-edge) 73%,var(--material-card));
+  }
+}
+#s-apppolicy > .phead > .ph-title { flex:1 1 auto; min-inline-size:0; }
+#s-apppolicy .app-summary {
+  flex:1 1 auto; min-inline-size:0; min-block-size:38px; margin:0;
+  gap:0 3px; font-size:12.5px; font-weight:560;
+}
+#s-apppolicy .app-summary > span {
+  display:inline-flex; align-items:center; gap:4px; padding:0 11px;
+  min-block-size:38px; white-space:nowrap;
+}
+#s-apppolicy .app-summary :is(.as-n,b) { font-weight:560; }
+
+/* Shared desktop workspace tabs: one material carrier and ink selection. */
+:is(#s-nodes .nd-tabs-bar, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, #s-apppolicy > .phead:has(.app-summary)) {
+  border:1px solid var(--workspace-tabs-edge,var(--card-surface-edge)); border-radius:var(--r);
+  padding:var(--workspace-tabs-padding,0 8px); min-height:40px; align-items:center;
+  margin-bottom:var(--workspace-tabs-gap,12px);
+}
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs) > button {
+  position:relative; flex:0 0 auto; min-height:38px; padding:0 11px;
+  color:hsl(var(--fg-dim)); background:transparent; border:0; border-radius:0;
+  box-shadow:none; white-space:nowrap; font-weight:680;
+}
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, .form-tabs:is([role="tablist"],[data-form-segments]), :where(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection])) > button:is(.on,[aria-selected="true"]) { color:hsl(var(--flow-hi)); }
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, .form-tabs:is([role="tablist"],[data-form-segments]), :where(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection])) > button:is(.on,[aria-selected="true"])::after {
+  content:""; position:absolute; left:11px; right:11px; bottom:3px; height:2px;
+  border-radius:2px; background:currentColor; pointer-events:none;
+}
+:is(#s-nodes .nd-tabs-scroll > .sub-tabs, #s-dns-rules > .dns-workspace-tabs, #s-connections .conn-toolbar > .sub-tabs, .form-tabs:is([role="tablist"],[data-form-segments])) > button:focus-visible { outline-offset:-3px; }
+/* Home, the App Policy view switch and the topology count use the same
+   indicator as workspace tabs, without a separately painted tray or tile. */
+:is(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection]),
+:is(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection]) > button {
+  background:transparent; box-shadow:none;
+}
+:is(#s-home .cc-col.right .seg-wrap > .seg2, .main .floating-actions-panel .ap-toolbar > .seg2, #s-connections #top-host-n, [data-ink-selection]) > button { position:relative; }
+/* Forms use the same ink selection, but keep equal-width task tabs and a compact carrier. */
+.form-tabs:is([role="tablist"],[data-form-segments]) {
+  background:var(--material-card); border:1px solid var(--card-surface-line);
+  border-radius:var(--r-sm); box-shadow:none; padding:0 7px; gap:2px;
+  max-inline-size:100%; overflow-x:auto;
+}
+.form-tabs:is([role="tablist"],[data-form-segments]) > button {
+  position:relative; flex:1; min-height:37px; min-inline-size:max-content; padding:0 11px;
+  color:hsl(var(--fg-dim)); border-radius:var(--r-xs,6px); white-space:nowrap; font-weight:560;
+}
+.form-tabs[data-form-segments] { width:auto; margin:0; }
+.form-tabs:is([role="tablist"],[data-form-segments]) > button:is([aria-selected="true"],[aria-pressed="true"]) {
+  background:transparent; box-shadow:none; font-weight:680;
+}
+/* The node strip keeps its existing scroll container and arrow columns. */
+#s-nodes .nd-tabs-bar { --workspace-tabs-padding:0; --workspace-tabs-gap:16px; }
+#s-nodes .nd-tabs-bar:not(.has-overflow) .nd-tabs-scroll { padding-inline:8px; }
+#s-nodes .nd-tabs-scroll > .sub-tabs {
+  padding:0; border:0; box-shadow:none; background:transparent;
+}
+#s-nodes .nd-tabs-scroll > .sub-tabs > button { font-weight:560; }
+#s-dns-rules > .dns-workspace-tabs { --workspace-tabs-gap:var(--sp-4); }
+#s-dns-rules .dns-rule-context {
+  margin-bottom:12px; padding:12px 14px 0;
+  border-color:var(--card-surface-edge); box-shadow:var(--desktop-card-shadow);
+}
+#s-dns-rules :is(.policy-default-policy,.dns-resource-card) {
+  border-color:var(--card-surface-edge); border-radius:var(--r-md);
+}
+.network-profile-screen > .network-profile-empty {
+  display:grid; justify-items:center;
+  min-block-size:clamp(132px,28vh,218px); padding:15px 12px;
+  border:1px solid var(--card-surface-edge); border-radius:var(--r-md);
+  background:var(--material-card); color:hsl(var(--fg-dim)); box-shadow:none;
+}
+@supports (height: 100dvh) {
+  .network-profile-screen > .network-profile-empty {
+    min-block-size:clamp(132px,28dvh,218px);
+  }
+}
+.network-profile-screen .dns-resource-card {
+  border-color:var(--desktop-card-edge); border-radius:var(--r);
+  box-shadow:var(--desktop-card-shadow);
+}
+#s-dns-rules .policy-default-detail { border-color:var(--card-surface-line); }
+#s-dns-rules .dns-rule-stage-title { column-gap:var(--info-leading-inset); }
+#s-dns-rules :is(.dns-rule-context,.policy-default-policy) button.info-i[data-tip-activate] {
+  padding-inline-start:var(--info-leading-inset);
+}
+#s-dns-rules .policy-default-action .csel-trigger[aria-expanded="true"] {
+  background-color:var(--material-trigger); box-shadow:none;
+}
+#s-dns-rules .dns-rule-context > .dns-priority-flow {
+  padding:0 0 var(--sp-1); margin:0; border:0; background:transparent; box-shadow:none;
+}
+#s-dns-rules .dns-rule-context > .dns-system-rules {
+  border:0; border-radius:0;
+  background:transparent; box-shadow:none; margin:0;
+}
+#s-dns-rules .dns-rule-context > .dns-system-rules > summary { padding-inline:0; background:transparent; }
+#s-dns-rules .dns-rule-context > .dns-system-rules[open] > summary { border-bottom-color:var(--divider-quiet); }
+#s-dns-rules .dns-rule-context > .dns-system-rules > .fld-fold-body { padding:0; border:0; background:transparent; }
+#s-dns-rules .dns-rule-context .dns-system-fakeip {
+  padding:0; border:0; border-radius:0; background:transparent; box-shadow:none;
+}
+#s-dns-rules .dns-rule-context .dns-system-fakeip .set-row { padding:8px 0; }
+#s-dns-rules .dns-rule-context #fold-fakeip-filter { margin:0 0 4px; }
+:is(#s-dns-rules,#s-rules) #rules-body {
+  background:var(--material-card); padding:10px 12px 0; border:1px solid var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:var(--material-card-shadow);
+}
+:is(#s-dns-rules,#s-rules) #rule-list { border:0; box-shadow:none; background:transparent; }
+:is(#s-dns-rules,#s-rules) #rule-list > .rule-item:not(.dragging) {
+  background:transparent; border-bottom-color:var(--divider-quiet); border-radius:0; box-shadow:none;
+}
+/* Desktop route and DNS share the neutral content-card row hover. */
+:is(#s-dns-rules,#s-rules) #rule-list > .rule-item:hover:not(.dragging) {
+  background-color:hsl(var(--surface-2));
+}
+
+/* Application categories share card material; their list and grid keep distinct density. */
+#s-apppolicy .ap-group {
+  background:var(--material-card); border-color:var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:var(--material-card-shadow);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  :is(#s-dns-rules,#s-rules) #rule-list > .rule-item:hover:not(.dragging) {
+    background-color:color-mix(in srgb,hsl(var(--surface-2)) 54%,var(--material-card));
+  }
+  #s-apppolicy .ap-group { border-color:color-mix(in srgb,var(--material-edge) 73%,var(--material-card)); }
+}
+#s-apppolicy .ap-group.is-list { box-shadow:none; }
+#s-apppolicy .ap-group.is-list .ap-group-head {
+  background:hsl(var(--surface-2)); border-block-end:1px solid var(--divider-table);
+}
+#s-apppolicy .ap-group.is-list :is(.apg-name,.apg-count) { color:hsl(var(--fg)); }
+#s-apppolicy .ap-group:not(.is-list) .ap-group-head { padding:8px 12px 0; background:transparent; border:0; }
+#s-apppolicy .ap-group:not(.is-list) .ap-group-body { padding:8px 10px 10px; }
+/* Keep the card surface behind its anchored menu; controls own focus and hover. */
+#s-apppolicy .ap-group:not(.is-list) .app-card {
+  background:hsl(var(--surface-2) / .48); border-color:var(--card-surface-line); box-shadow:none;
+}
+#s-apppolicy .app-ico { box-shadow:none; }
+
+/* Content material belongs to the scroll carrier; headers retain their own table rhythm. */
+#s-connections .conn-scroll,
+#s-logs .log-view {
+  background:var(--material-card); border-color:var(--card-surface-edge);
+  border-radius:var(--r-md); box-shadow:none;
+}
+#s-connections #conn-scroll {
+  flex:0 1 auto; min-block-size:0;
+  max-block-size:clamp(180px,calc(100vh - 152px),78vh);
+}
+@supports (height: 100dvh) {
+  #s-connections #conn-scroll {
+    max-block-size:clamp(180px,calc(100dvh - 152px),78dvh);
+  }
+}
+#s-connections .conn-table thead th {
+  color:hsl(var(--fg-dim)); border-block-end:1px solid var(--divider-table);
+}
+
+@supports (color: color-mix(in srgb, white, black)) {
+  /* This mix belongs to the desktop table/list headings, not the root token contract. */
+  #s-connections, #s-apppolicy { --connection-table-heading-ink: 7%; }
+  :root[data-theme="dark"] #s-connections,
+  :root[data-theme="dark"] #s-apppolicy { --connection-table-heading-ink: 10%; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) #s-connections,
+    :root:not([data-theme="light"]) #s-apppolicy { --connection-table-heading-ink: 10%; }
+  }
+  #s-connections .conn-table thead th,
+  #s-apppolicy .ap-group.is-list .ap-group-head {
+    background-color:color-mix(in srgb,var(--material-card),hsl(var(--fg)) var(--connection-table-heading-ink));
+  }
+}
+#s-connections .conn-table:not([data-empty-results]) td { border-top-color:var(--divider-quiet); }
+#s-logs .log-tb-primary { border-color:var(--card-surface-line); }
+#s-logs .log-INFO { color:hsl(var(--fg-dim)); font-weight:650; }
+#s-logs > .log-foot { margin-top:8px; min-height:28px; }
+.main #s-connections > .conn-toolbar {
+  box-sizing:border-box; width:100%; min-width:0; min-height:40px; flex-wrap:nowrap;
+  margin-bottom:16px; padding:0 8px;
+  background:var(--material-card); border:1px solid var(--card-surface-edge);
+  border-radius:var(--r); box-shadow:var(--material-card-shadow);
+}
+.main #s-connections > .conn-toolbar > .sub-tabs {
+  width:auto; flex:1 1 auto; min-width:0; min-height:0;
+  background:transparent; border:0; border-radius:0; box-shadow:none; padding:0; gap:3px;
+}
+.main #s-connections > .conn-toolbar > .sub-tabs > button { font-weight:560; }
+
+/* Resource actions share the floating tiles, using the compact four-action grid. */
+.main .floating-actions-panel:has(> .resource-dock-actions) {
+  width:min(198px,calc(100vw - 2 * var(--sp-4))); min-width:0;
+  box-sizing:border-box; padding:4px; border-color:var(--navigation-capsule-edge);
+  border-radius:var(--r); box-shadow:var(--desktop-card-shadow);
+}
+.main .floating-actions-panel[data-expanded="true"]:has(> .resource-dock-actions) { transform:none; }
+.main .floating-actions-panel .resource-dock-actions { gap:var(--sp-1); }
+.main .floating-actions-panel .resource-dock-actions > button {
+  min-height:36px; box-sizing:border-box; padding:0 5px;
+  border:1px solid transparent; font-size:12px; gap:var(--sp-2);
+}
+.main .floating-actions-panel .resource-dock-actions > button > span { min-width:0; overflow-wrap:anywhere; }
+.main .floating-actions-panel .resource-dock-actions > button > svg { flex:none; }
+.main .floating-actions-panel .resource-dock-actions > :is(.resource-dock-download,.resource-dock-update,.resource-dock-reset:not(.confirming)) { gap:var(--sp-1); }
+.main .floating-actions-panel .resource-dock-actions > .resource-dock-download { font-weight:660; }
+.main .floating-actions-panel .resource-dock-actions > .resource-dock-reset:not(:disabled) { color:hsl(var(--err)); }
+@media (hover:hover) {
+  .main .floating-actions-panel .resource-dock-actions > .resource-dock-reset.confirming:hover {
+    background:hsl(var(--surface-2))!important;
+  }
+}
+
+/* Resource catalogue: independently packed filter shelf and type cards. */
+#s-resources .resource-source-shelf,
+#s-resources .resource-category-card {
+  background:var(--material-card); border:1px solid var(--card-surface-edge);
+  border-radius:var(--r-md);
+}
+#s-resources .resource-source-shelf {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:var(--sp-2); margin-bottom:var(--sp-2); padding:var(--sp-2);
+  border-color:var(--card-surface-line); box-shadow:var(--material-card-shadow);
+}
+#s-resources .resource-category-card { box-shadow:none; }
+#s-resources .resource-source-tabs {
+  display:flex; min-width:0; padding:0; border:0;
+  background:transparent; box-shadow:none; overflow:auto;
+}
+#s-resources .resource-source-tabs > button {
+  padding:6px 15px; border:0; background:transparent; white-space:nowrap;
+  color:hsl(var(--fg-dim)); box-shadow:none;
+}
+#s-resources .resource-source-tabs > button[aria-pressed="true"] {
+  background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:660; border-radius:var(--r-sm);
+}
+#s-resources .resource-source-tabs > button:focus-visible { outline-offset:-2px; }
+#s-resources .resource-source-count {
+  margin-inline-start:var(--sp-1); color:hsl(var(--fg-dim)); font-variant-numeric:tabular-nums;
+}
+#s-resources .resource-source-count > span { margin-inline-end:var(--sp-1); }
+#s-resources .resource-source-policy { display:flex; align-items:center; flex:none; gap:var(--sp-2); }
+#s-resources .resource-category-stack { display:grid; gap:8px; }
+#s-resources .resource-category-card .res-grp {
+  color:hsl(var(--fg-dim)); border-color:var(--card-surface-line);
+}
+@supports (color: color-mix(in srgb, white, black)) {
+  #s-resources .resource-category-card .res-grp {
+    background-color:color-mix(in srgb,hsl(var(--surface-2)) 54%,var(--material-card));
+  }
+}
+#s-resources .resource-category-card .res-row { border-bottom-color:var(--divider-quiet); }
+@media (hover:hover) {
+  @supports (color: color-mix(in srgb, white, black)) {
+    :is(#s-resources .resource-category-card, #s-connections .conn-table, #s-apppolicy .ap-group.is-list) {
+      --list-row-hover:color-mix(in srgb,var(--material-card),hsl(var(--flow)) 11%);
+    }
+    :root[data-theme="dark"] :is(#s-resources .resource-category-card, #s-connections .conn-table, #s-apppolicy .ap-group.is-list) {
+      --list-row-hover:color-mix(in srgb,var(--material-card),hsl(var(--flow-hi)) 23%);
+    }
+    @media (prefers-color-scheme:dark) {
+      :root:not([data-theme="light"]) :is(#s-resources .resource-category-card, #s-connections .conn-table, #s-apppolicy .ap-group.is-list) {
+        --list-row-hover:color-mix(in srgb,var(--material-card),hsl(var(--flow-hi)) 23%);
+      }
+    }
+  }
+  #s-resources .resource-category-card .res-row:not(.head,.res-empty):hover,
+  #s-connections .conn-table .conn-data-row:hover > td,
+  #s-apppolicy .ap-group.is-list .ap-row:hover {
+    background:var(--list-row-hover,hsl(var(--surface-2)));
+  }
+}
+#s-resources .resource-category-card .res-row.head {
+  min-height:32px; align-content:center; padding-block:7px; border-bottom:0;
+  font-size:.6875rem; font-weight:600;
+  background:transparent; color:hsl(var(--fg-dim));
+}
+
+/* Settings retain the scope strip, but their selected button uses the shared ink indicator. */
+#s-rules .geo-card { border-radius:var(--r-md); border-color:var(--card-surface-edge); }
+#s-rules .geo-card button.info-i[data-tip-activate] { padding-inline-start:var(--info-leading-inset); }
+:is(#s-rules .geo-card .geo-flow, #s-dns-rules .dns-priority-flow > .rl-chain-flow) {
+  padding:8px 13px; border:1px solid var(--card-surface-edge); border-radius:var(--r-sm);
+  background-color:var(--material-card); box-shadow:none;
+}
+#s-rules .geo-card .geo-flow { background-image:none; }
+#s-rules .geo-card .geo-flow .rl-chain-flow { margin-top:0; margin-bottom:0; }
+:is(#s-rules .geo-card, #s-dns-rules .dns-rule-context) .geo-flow .rl-step:not(.on) {
+  background:var(--material-card); border-color:var(--card-surface-edge); color:hsl(var(--fg-dim));
+}
+:is(#s-rules .geo-region, .screen[data-sec] .seg2[role="radiogroup"]) {
+  background:transparent; border:1px solid var(--card-surface-line); box-shadow:none;
+}
+#s-rules .geo-region > button { background:transparent; color:hsl(var(--fg-dim)); box-shadow:none; }
+#s-rules .geo-region > button.on { background:hsl(var(--flow-weak)); color:hsl(var(--flow-hi)); font-weight:680; }
+@supports (color:color-mix(in srgb, white, black)) {
+  #s-rules .geo-region > button.on { background-color:color-mix(in srgb,hsl(var(--flow-weak)) 82%,var(--material-card)); }
+}
+
+/* Rule-resource references: one reusable list, in flyout preview and in the body-level dialog. */
+.resource-ref-list{ list-style:none; margin:0; padding:0; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line{
+  display:flex; align-items:baseline; gap:7px; padding-block:2px; font-size:11.5px; white-space:normal;
+}
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line:first-child{ padding-block-start:0; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line:last-child{ padding-block-end:0; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line > .pill{ flex:none; }
+:is(.resource-ref-preview,.resource-ref-detail-list) .ref-line > bdi{ min-width:0; overflow-wrap:anywhere; }
+.resource-ref-detail-list > .resource-ref-list{ margin-block-start:8px; }
+.resource-ref-detail-list > p{ margin-block:8px 0; color:hsl(var(--fg-dim)); }

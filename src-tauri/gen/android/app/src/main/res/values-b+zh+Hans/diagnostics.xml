@@ -1,0 +1,21 @@
+<resources>
+    <string name="android_diagnostic_android">Android %1$s / SDK %2$d</string>
+    <string name="android_diagnostic_device">设备：%1$s %2$s；ABI：%3$s</string>
+    <string name="android_diagnostic_app">应用：%1$s（%2$d），调试版本</string>
+    <string name="android_diagnostic_webview">WebView：%1$s</string>
+    <string name="android_diagnostic_unknown">未知</string>
+    <string name="android_diagnostic_probe_heading">套接字绑定探测（框架层，不发送远程流量）：</string>
+    <string name="android_diagnostic_probe_unavailable">无法获取套接字绑定探测结果。</string>
+    <string name="android_diagnostic_exits_heading">近期进程退出记录（Unix 时间，毫秒）：</string>
+    <string name="android_diagnostic_no_exits">（无保留的退出记录）</string>
+    <string name="android_diagnostic_exit_reasons">原因：2=收到信号，3=内存不足，4=Java 崩溃，5=原生崩溃，6=应用无响应，10=用户请求。</string>
+    <string name="android_diagnostic_exit_unavailable">无法获取退出记录：%1$s</string>
+    <string name="android_diagnostic_requires_android_11">（需要 Android 11 或更高版本）</string>
+    <string name="android_diagnostic_exception_heading">上次记录的 Java 异常：</string>
+    <string name="android_diagnostic_logcat_heading">应用 UID 的近期 logcat 日志（main/system/crash，最多 600 条）：</string>
+    <string name="android_diagnostic_logcat_timeout">（logcat 超时，以下为部分输出）</string>
+    <string name="android_diagnostic_logcat_unavailable">（当前设备无法获取 logcat）</string>
+    <string name="android_diagnostic_logcat_error">无法获取 logcat：%1$s</string>
+    <string name="android_diagnostic_unavailable">（无法获取）</string>
+    <string name="android_diagnostic_tombstone_hint">未包含原生 tombstone 文件。请使用 ADB 获取完整的原生堆栈。</string>
+</resources>

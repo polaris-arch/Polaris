@@ -1,0 +1,1218 @@
+name: CI
+
+# B0 验证门禁：Rust 链（fmt + clippy + rustdoc + 跨目标检查 + build + test）。
+# Go verifies the committed formal desktop release on each actual test host.
+# 职责 = 「改动是否正确」，快速反馈。打包（出安装包）拆到 package.yml（B10 发布工程批补）。
+#
+# ── 并行拓扑（2026-10-07）：一条串行链拆成三个并行 job ──
+#   · `lint`  （矩阵）fmt + clippy；Linux 腿另跑 rustdoc
+#   · `cross` （仅 ubuntu）四个交叉 target 的 clippy
+#   · `test`  （矩阵）build + test
+# 拆之前 ubuntu 单腿实测（run 37642138266）：缓存 52s、clippy 66s、rustdoc 105s、Build 150s、
+# Cross-check 120s，再加 `cargo test --workspace`，全部串行，墙钟 10 分钟以上；
+# 排在最后的 test 要等前面全部跑完才开始，前面任何一步红了它就**一次都不跑**（上面那次 run
+# 正是这样：Cross-check 红 ⇒ Test skipped，一次 run 只看得见第一个失败）。
+#
+# 为什么拆开不损失编译复用（判据是 cargo 的指纹，不是直觉）：clippy（经 clippy-driver wrapper，
+# 只出 metadata）、交叉 target 的 check 单元（各在 `target/<triple>/` 下）、build/test（dev 构型
+# 全量 codegen）三类产物的指纹本来就互不共享 —— 串在一个 job 里时它们也是各编各的，只是排着队。
+# 真正共享产物的两对仍放在同一个 job：Build 与 Test（同一批 rlib）、交叉 clippy 与紧随的
+# android `cargo check`（同一批 android check 单元）。
+#
+# 代价（如实记）：
+#   · 每个 job 各付一次环境准备（checkout / Node / rustup / 缓存恢复 / apt / protoc，ubuntu 约 1.5–2 分钟），
+#     总 runner 分钟数上升；公开仓标准 runner 不计额度，换的是墙钟。
+#   · Rust 缓存由一份变两份（lint、test 键各自独立，见各 job 的 `Setup Rust cache`；cross 不缓存）。仓库缓存总额度有上限，
+#     超出后按最久未用淘汰；若观察到缓存频繁 miss，先查这里。
+#   · 全矩阵事件下 windows / macos 各起两个 job（lint、test），两边都要冷编同一批 C 依赖。
+#
+# ── 反馈架构（2026-08-26 按公开仓实况更新）──
+#    标准 GitHub-hosted runner 对公开仓不计分钟额度；仍需控制等待、并发与无信息量重跑。
+#    此前每次 push main = 3-OS CI + 4 平台 Package 并行，反馈噪声与 artifact 体积都过高。
+#   · push dev / polaris-main（快速反馈）：矩阵 job 只跑 ubuntu-22.04 一条腿 —— 最便宜、最快反馈；
+#   · pull_request / workflow_dispatch / 被 package.yml workflow_call（发布）：完整 3-OS 矩阵；
+#   · work/** push 同样跑满 3-OS，是该候选 SHA 唯一的一份 CI：package.yml 的 `ci` gate
+#     只在 tag 与 polaris-main 上调回本 workflow；
+#   · 发布质量不降级：tag 发布经 package.yml 的 `ci` gate job 调回本 workflow 跑满 3-OS，
+#     CI 不绿不发布（见 package.yml jobs.release）。2026-09-04 起打包腿与本门**并行**开跑：
+#     门拦的是 release job，不是 package job —— 门红时安装包会被构建出来但发不出去。
+# GitHub 侧分支保护已按用户要求移除；本 workflow、UI 与 release-risk 的实际验证门仍保留。
+# 合入使用准确候选的完整必要反馈；普通源码 CI 不代系统、设备或受控运行验收。
+on:
+  push:
+    branches: [polaris-main, dev, 'work/**']
+    # 纯文档改动不碰任何判据面，push 直跑是纯浪费。注意 paths-ignore 只在**全部**改动文件命中时跳过。
+    # 只对 push 生效：PR 不加，避免将来设 required checks 后文档 PR 卡在 pending。
+    #
+    # ── CI-5（2026-08-18）：`ui/**` 从 paths-ignore 里删除 ──
+    # 此前这里还 ignore 了 `ui/**`，而 **Rust 判据面横跨 ui/**：`main.rs` 遍历整棵 `ui/src`、
+    # `i18n.rs` include_str! 五个 locale、键覆盖断言读前端源码 —— 纯 UI 改动 push 时 Rust 门
+    # 根本不触发。实证：`0742de0`（G1，只改一个 ui/ 文件）只跑了 UI workflow，CI 零 run。
+    # 这正是 ui.yml 头注明令防范的那个假门的**反方向**（那边写着「绝不能把 src-tauri/** 加进
+    # paths-ignore」，却没人检查对称的一侧）。代价：纯 UI 改动多跑一次 ubuntu 1x（约 5 分钟），
+    # 换「被 Rust 测试读取的路径改动 ⇒ Rust 门必跑到」。对称规则由
+    # `ui/src/contracts/ci-paths-contract.test.ts` 钉死（两个 workflow 都不得 ignore 对侧树）。
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'NOTICE'
+  pull_request:
+    branches: [polaris-main]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+    inputs:
+      windows_system_candidate:
+        description: 'Explicit final App SHA for approved fresh/prebuilt-user SYSTEM checks on this hosted Windows runner'
+        type: string
+        default: ''
+      preserve_run:
+        description: '保留固定源码审计运行；不被后续普通手动运行取消'
+        type: boolean
+        default: false
+      os:
+        # 单平台确认专用（2026-08-05）：要回答的是「**这一个**平台还能不能编/跑」时，另外两条腿
+        # 不增加目标平台的信息且延长反馈。缺省仍是 `all`，不改任何既有语义。
+        #
+        # ⚠️ 它**只影响手动 dispatch**：push / pull_request / package.yml 的 workflow_call 都不传
+        # inputs ⇒ 下面的表达式落到原来那条判定上。发布门跑满 3-OS 这条口径一字未动。
+        description: '跑哪些平台（单平台用于定向确认并缩短反馈；发布门不受影响）'
+        type: choice
+        default: all
+        options:
+          - all
+          - ubuntu-22.04
+          - windows-2025
+          - macos-26
+  # 供 package.yml 复用作发布前置门（与打包并行跑，门不绿则 release job 不起），零重复定义。
+  workflow_call:
+    inputs:
+      windows_system_candidate:
+        description: 'Explicit exact final App SHA forwarded by the complete manual Package campaign'
+        type: string
+        default: ''
+      preserve_run:
+        type: boolean
+        default: false
+
+# 同一 ref 上新跑取消在途旧跑。
+# 2026-07-31 把主线 push 也纳入取消：连着推几笔时，被顶掉的旧 tip 没有消费者，照跑只会计费。
+# `workflow_call` 里的 `github.workflow` 取**调用方**名称（GitHub 官方语义），故把它纳入组：
+# 独立 CI 与 Package 内复用的 CI 门互不取消；同一调用方/ref 的旧跑仍会被新跑顶掉。
+# tag ref 是 refs/tags/*，走不进下面的 cancel 条件。
+# Automatic and manual tips replace only tips of the same caller/event/ref. Fixed audits and
+# merge queue groups have run-specific identities; tags never cancel.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}${{ (inputs.preserve_run || github.event.inputs.preserve_run == 'true' || github.event_name == 'merge_group') && format('-fixed-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && github.event_name != 'merge_group' && !inputs.preserve_run && github.event.inputs.preserve_run != 'true' }}
+
+jobs:
+  cheap_format:
+    # All native descendants retain this required predecessor and implicit success().
+    name: Cheap Rust formatting gate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      locales_only: ${{ steps.copy.outputs.only }}
+      native_dns_formal: ${{ steps.native_dns_admission.outputs.formal_default }}
+      native_dns_formal_app: ${{ steps.native_dns_admission.outputs.formal_app }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Reject tracked local acceptance material
+        shell: bash
+        run: |
+          set -euo pipefail
+          tracked="$(git ls-files -- local-acceptance)"
+          if [[ -n "$tracked" ]]; then
+            printf 'Local acceptance files must remain untracked:\n%s\n' "$tracked" >&2
+            exit 1
+          fi
+      - name: Setup candidate admission Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Identify translation-only branch pushes
+        id: copy
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main')
+        working-directory: .
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git diff --no-renames --name-only -z "$BEFORE" HEAD | node scripts/classify-ci-impact.mjs | jq -e .localesOnly; then
+            echo "only=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Admit exact final candidate SYSTEM request
+        shell: bash
+        env:
+          SYSTEM_CANDIDATE: ${{ inputs.windows_system_candidate || '' }}
+          SYSTEM_OS: ${{ inputs.os || 'all' }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          const e = process.env;
+          if (e.SYSTEM_CANDIDATE !== '') {
+            if (e.GITHUB_EVENT_NAME !== 'workflow_dispatch' || e.GITHUB_REPOSITORY !== 'polaris-arch/Polaris'
+                || e.GITHUB_REF !== 'refs/heads/polaris-main'
+                || !/^[0-9a-f]{40}$/.test(e.SYSTEM_CANDIDATE) || e.SYSTEM_CANDIDATE !== e.GITHUB_SHA
+                || !['all', 'windows-2025'].includes(e.SYSTEM_OS)
+                || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() !== e.SYSTEM_CANDIDATE)
+              throw Error('SYSTEM acceptance requires an explicit exact final App SHA, formal source and hosted Windows scope');
+          }
+          NODE
+      - name: Admit explicit native DNS ordinary CI selection
+        id: native_dns_admission
+        shell: bash
+        run: |
+          node --input-type=module - <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { loadFormalGateSelection, formalGateContext } from './scripts/desktop-core/native-dns-gates.mjs';
+          const e = process.env;
+          for (const key of ['CORE_CANDIDATE', 'POLARIS_NATIVE_DNS_CANDIDATE', 'POLARIS_NATIVE_PAYLOAD_VALIDATION', 'POLARIS_NATIVE_DNS_FORMAL'])
+            if (Object.hasOwn(e, key)) throw Error(`Candidate environment must not precede admission: ${key}`);
+          if (loadFormalGateSelection(process.cwd())) {
+            const context = formalGateContext(process.cwd(), e);
+            appendFileSync(e.GITHUB_OUTPUT, `formal_default=true\nformal_app=${context.candidate}\n`);
+          }
+          NODE
+      - name: Install existing Rust formatting toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal --component rustfmt --no-self-update
+          rustup default "$toolchain"
+          rustc -Vv
+          cargo fmt --version
+      - name: Check workspace formatting before native compilation
+        run: cargo fmt --all -- --check
+
+  native_dns_candidate_gates:
+    needs: cheap_format
+    # Committed formal defaults use the same caller/App SHA and three-host gate plan.
+    if: needs.cheap_format.outputs.locales_only != 'true' && needs.cheap_format.outputs.native_dns_formal == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-dns-candidate.yml
+    with:
+      candidate: ${{ needs.cheap_format.outputs.native_dns_formal_app }}
+
+  # ══ 检查类之一：fmt + clippy（矩阵）；Linux 腿另跑 rustdoc 与 Cronet 来源解析 ══
+  lint:
+    needs: cheap_format
+    if: needs.cheap_format.outputs.locales_only != 'true'
+    name: fmt + clippy (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # 为什么不改成 fail-fast: true 缩短失败反馈（2026-07-31 复核，**这条别优化掉**）：
+      # true 的收益只来自「取消**在途**的 job」，所以只在「快腿先挂、慢腿还在跑」时才兑现。
+      # 2026-07-28 run 30328102467 是反例：挂的是 windows（墙钟 23min），而 ubuntu(7)/macos(4)
+      # 那时早已各自跑完 —— 没有任何在途 job 可取消，true 省下的是 0 分钟。
+      # 会先挂的那类失败（fmt/clippy）多半平台无关，取消掉的另外两腿信息量本就低；而三平台矩阵
+      # 存在的理由（平台特定失败）恰恰浮现在最慢的那条腿上，true 帮不到。
+      # 代价一侧则是确定的：true 之后看不到「只有 win 挂」还是「三平台全挂」，为补这个信息还要
+      # 再跑一次整份矩阵。故维持 false。
+      fail-fast: false
+      matrix:
+        # 事件条件矩阵（额度架构核心）：
+        #   push dev / polaris-main → 只 ubuntu；
+        #   其余（PR / dispatch / 经 workflow_call 的 tag 发布）→ 三平台全跑。
+        # 三平台语义必留（helper crate 平台特定，mac/win 分支代码只有本平台 native build 能验），
+        # 只是把「每次 push 都验三平台」降频到「合 PR / 发布时验」。
+        # workflow_call 时 github.event_name/ref 取**调用方**的事件：tag push → ref=refs/tags/* →
+        # 走全矩阵分支，正确。
+        #
+        # 最前面多一段 dispatch 单平台分支（2026-08-05）：手动 dispatch 且选了具体平台 → 只跑那一条。
+        # 判据用 `github.event.inputs.os` 而**不是** `inputs.os`，并且先守 `os != ''`：package.yml 的
+        # `platform=all` workflow_dispatch 会把外层 event_name / payload 传给 workflow_call；那份 payload
+        # 有 `platform`、没有 `os`。若只写 `os != 'all'`，空串也满足，矩阵会生成 `[""]` ⇒
+        # `runs-on: ""`、job labels 为空，永远没有 runner 能接（B9 run 32357370395 实证）。push / PR /
+        # package workflow_call 的空 `os` 必须落回下方原矩阵；只有 CI 自己手动 dispatch 且明确选了
+        # 非 all 的 os 才走单平台腿。
+        os: >-
+          ${{ (github.event_name == 'workflow_dispatch'
+              && github.event.inputs.os != ''
+              && github.event.inputs.os != 'all')
+              && fromJSON(format('["{0}"]', github.event.inputs.os))
+              || ((github.event_name == 'push'
+                  && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main'))
+                  && fromJSON('["ubuntu-22.04"]')
+                  || fromJSON('["ubuntu-22.04","windows-2025","macos-26"]')) }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # 仓库脚本的最低运行时是 Node 24；CI 与 UI/Package 的实际构建口径统一钉在 Node 26。
+      # 显式安装后，三平台不再依赖 runner 镜像里随时可能漂移的预装 node。
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Native macOS disk-image sealing regression
+        id: native_macos_seal
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}/polaris-macos-seal
+        run: |
+          set -euo pipefail
+          mkdir -p "$TMPDIR"
+          node --test scripts/macos-open-guide.test.mjs 2>&1 | tee "$TMPDIR/native-seal.tap"
+
+      - name: Preserve failed native macOS sealing fixture
+        if: ${{ failure() && steps.native_macos_seal.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-macos-seal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/polaris-macos-seal/
+          if-no-files-found: error
+          retention-days: 3
+
+      # ── Rust toolchain（2026-08-17：不再经 dtolnay/rust-toolchain@stable）──
+      # 三个平台沿用预装 rustup，再用下方命令显式选择本仓 stable，不依赖镜像预装 Rust 版本。
+      # 而本仓 `ui.yml` 早已直接写 `rustup toolchain install stable --profile minimal --no-self-update`
+      # —— 这里只是把同一条既有口径搬过来，代价是零，换掉一次 action tarball 拉取。
+      #
+      # 逐条复刻被替掉那个 composite action 的**全部**副作用（读它的 action.yml 得到，不是猜）：
+      #   · rustup toolchain install <tc> --profile minimal --component … --no-self-update
+      #   · rustup default <tc>
+      #   · CARGO_INCREMENTAL=0（仅当未设置）—— `Swatinem/rust-cache` 的恢复步也会导出它（v2 `src/restore.ts`），
+      #     但 cross job 不挂 rust-cache，只靠这一条；漏掉会静默改变增量编译行为与缓存体积，
+      #     属于「删掉也不报错」的那类回归，故必须带上
+      #   · CARGO_TERM_COLOR=always（仅当未设置）
+      #   · 打印 `rustc -Vv`
+      # 确认无消费者、故意不复刻的三项：`cachekey` output（本仓各处 rust-cache 都没引用）、
+      # 显式导出 `CARGO_HOME`（不设时 rust-cache 自己回落到同一个 ~/.cargo）、
+      # 「rustup 缺失就下载安装」（三镜像都自带；真缺了应该红，不该静默补装掩盖镜像变更）。
+      #
+      # 失效自曝：components 没装上时下面两条 `--version` 直接非零退出，不会拖到 fmt/clippy 才发现。
+      - name: Install Rust toolchain (preinstalled rustup)
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal \
+            --component rustfmt --component clippy --no-self-update
+          rustup default "$toolchain"
+          [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          [ -n "${CARGO_TERM_COLOR+set}" ] || echo 'CARGO_TERM_COLOR=always' >> "$GITHUB_ENV"
+          rustc -Vv
+          cargo fmt --version
+          cargo clippy --version
+
+      # lint 与 test 的缓存键各自独立（`key` 追加在 rust-cache 的默认键之后），互不恢复、互不覆盖：
+      # 两者的 `target/` 内容不同（clippy metadata / dev 全量 codegen），
+      # 共用一个键时谁最后跑完谁覆盖，另一个 job 下次恢复到的就是别人的产物 —— 等于次次冷编。
+      # cross 不挂缓存：冷跑约 14 分钟，短于 CI 最长腿，存了也换不来墙钟。
+      # 显式写键而不依赖默认键里的 job id：本 workflow 还会被 package.yml 以 workflow_call 复用，
+      # 键里只留本文件自己写下的字面量，才谈得上稳定。
+      # Rust 缓存只在 polaris-main 保存：dev、work 分支、PR 与 tag 先查本 ref 再回落到默认分支，只恢复不写，
+      # 免得各分支各存一份按 LRU 挤掉主线的热缓存。冻结时在 polaris-main 上 dispatch 刷新键。
+      # lint 只存 macOS：Linux/Windows 冷跑约 8 分钟，不在关键路径上。
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: lint
+          save-if: ${{ github.ref == 'refs/heads/polaris-main' && runner.os == 'macOS' }}
+
+      # 原生构建前置：protoc（singbox-grpc build.rs 三平台都要）、Windows NASM（喂 btls-sys
+      # 的 BoringSSL 汇编；曾名 boring-sys2，grep "boring" 会扑空——2026-08-18 探针实测移除本步
+      # ⇒ Windows 腿 CMake configure 死在 btls-sys v0.5.6，run 32058640935，**活步，勿删**）、
+      # Linux webkit/gtk（Tauri）。首次 CI 运行前 workspace 从未在 runner 上
+      # 全量构建过，这些系统依赖一直缺 → clippy/build 在 build-script 阶段就炸。
+      #
+      # ── protoc：钉扎常量与版本依据的唯一真值在 scripts/fetch-protoc.mjs（2026-08-18，CI-4）──
+      # 安装脚本校验下载摘要，下方断言 PATH 上实际工具的版本。
+      # 版本为什么是 36.2、为什么升版本零行为差、sha256 从哪来、被替掉的 arduino/setup-protoc@v3
+      # 两个外部失效点 —— 全部在脚本头注，改版本先读它。sha 校验走 node createHash、解压走
+      # lib/extract-zip.mjs（三平台 CI 已绿），与 shell 是 bash 还是 pwsh 彻底解耦。
+      # （node 依赖：前置 Setup Node 已在三平台统一钉 26；不再借 runner 镜像的浮动预装版本。）
+      - name: Install protoc (pinned URL + sha256)
+        run: node scripts/fetch-protoc.mjs
+
+      # lint、原生测试和打包共用 Windows NASM 的官方 URL、SHA-256 和解包步骤。
+      - name: Install NASM (Windows — pinned URL + sha256)
+        if: runner.os == 'Windows'
+        uses: $/.github/actions/install-windows-nasm
+
+      # 装完必须断言，而且要断言 **PATH 上解析到的那一个** —— 一个静默 no-op 的安装步骤比没有这
+      # 一步更坏：构建会悄悄用 runner 上碰巧存在的另一份 protoc，或者把「根本没装上」推迟到
+      # build.rs 里报一句没人看的错。上面两步把期望值写进 $GITHUB_ENV，所以任何一步被跳过 /
+      # 没执行，这里都会因 `set -u` 取不到变量而直接红 —— 「没执行」自曝，不需要额外的登记表。
+      - name: Assert pinned tools resolve on PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "protoc → $(command -v protoc)"
+          got="$(protoc --version)"
+          [ "$got" = "$PROTOC_EXPECT" ] || {
+            echo "::error::protoc on PATH is '$got', expected '$PROTOC_EXPECT'"; exit 1; }
+          if [ "$RUNNER_OS" = 'Windows' ]; then
+            echo "nasm → $(command -v nasm)"
+            got="$(nasm -v)"
+            case "$got" in
+              "NASM version ${NASM_EXPECT} "*) ;;
+              *) echo "::error::nasm on PATH is '$got', expected NASM version ${NASM_EXPECT}"; exit 1 ;;
+            esac
+          fi
+
+      - name: Install Linux system dependencies (Tauri webkit/gtk)
+        if: runner.os == 'Linux'
+        run: |
+          # Azure DNS 曾持续解析不了 azure.archive.ubuntu.com：加公共 DNS 作 resolved 全局解析器并行补位。
+          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\n" | sudo install -D -m 644 /dev/stdin /etc/systemd/resolved.conf.d/public-dns.conf
+          sudo systemctl restart systemd-resolved
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      # tauri build.rs 校验 bundle.resources 路径存在。resources/{dashboard,linux,win,mac-*}
+      # 被 .gitignore 排除（仅 .gitkeep + data/ 入库，核/仪表盘运行期 fetch），裸 checkout 无这些
+      # 目录 → build-script 报 "resource path doesn't exist" 而炸。ci 不打包、不需真产物，建空占位
+      # 目录 + .keep 占位文件（防 glob 零匹配）即可让 cargo build/clippy/test 通过。
+      - name: Create resource placeholder dirs (tauri build.rs 路径校验)
+        shell: bash
+        run: |
+          for d in dashboard linux win mac-arm64 mac-x64; do
+            mkdir -p "resources/$d" && touch "resources/$d/.keep"
+          done
+
+      # Keep independent crates visible after one fails; failed dependencies still block consumers.
+      # The failure exit code, target selection and job budget are unchanged.
+      - name: Clippy (deny warnings)
+        env:
+          # helper crate 平台特定：本平台 build 才编对应 crate（避免无平台头文件的 target 编不过）。
+          RUSTFLAGS: "-D warnings"
+        run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
+
+      # rustdoc 文档约束门（2026-08-31 新增）：`///`/`//!` 里的链接若解不到真实符号、公开文档链接到
+      # 私有项、冗余地重复显式目标，或 HTML 标签无效，发布的文档都会失真；这类问题在 `cargo build`/
+      # `clippy` 里完全不可见（rustdoc 是独立的第二遍解析）。四个 `-D rustdoc::*` 都把警告提到错误。
+      #
+      # 只在 Linux 腿跑（省两腿重复付费）：与「Cross-check platform targets」同一取舍——这条门查的是
+      # 文档链接能否解析，不是能否编译，三平台的差异只在 `cfg(windows)`/`cfg(target_os = "macos")`
+      # 那批符号上，而这批符号本轮已全部去链接化为纯文本（见下方盲区说明），Linux 腿之外再跑不增加
+      # 检出力。
+      #
+      # 🔴 已知盲区（两条，都已 2026-08-31 实测）：
+      #  1. `--bins --document-private-items` 是必须的，缺一都会让 `src-tauri`（bin crate，无
+      #     lib.rs）的 `runtime`/`commands` 等模块整体跑不到 rustdoc 的默认取材面——不带这两个
+      #     flag 时，往 `src-tauri/src/runtime/` 下随便注入一条必坏链接，门读不到、rc=0（假绿）。
+      #  2. `--bins` 单独出现时会把 `cargo doc --workspace` 的目标种类**收窄成只剩 bin**——纯 lib
+      #     的 workspace 成员（`crates/*` 里 17 个只有 lib.rs、没有 `[[bin]]` 的 crate）会被整批
+      #     排除出取材面，而不是被文档判「零断链」。同一条注入实验证实：只传 `--bins` 时门读不到
+      #     `crates/config-engine` 里的坏链接，补上 `--lib` 后同一条必红。故 `--bins` 与 `--lib`
+      #     必须同时给，二者互不包含、互不能替代。
+      # 改这条门前，先重跑一次同款注入验证两条盲区仍然都咬得住。
+      - name: Rustdoc documentation invariants (deny four lints)
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: "-D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags -D rustdoc::private_intra_doc_links -D rustdoc::redundant_explicit_links"
+        run: cargo doc --no-deps --workspace --bins --lib --document-private-items
+
+      # Dependency policy (scripts/check-dependency-policy.mjs): one version line per crate on every
+      # shipped target unless an upstream crate pins another, no unused [patch.crates-io] entry, and
+      # every vendor/<crate> copy equal to its crates.io release apart from changes vendor/README.md names.
+      - name: Dependency policy
+        if: runner.os == 'Linux'
+        run: node scripts/check-dependency-policy.mjs
+
+  # ══ 检查类之二：交叉 target clippy（仅 ubuntu）══
+  #
+  # 这些步骤原本以 `if: runner.os == 'Linux'` 挂在矩阵 job 的 ubuntu 腿上；独立成 job 后直接钉
+  # `runs-on: ubuntu-22.04`，步级的 Linux 条件随之去掉（在这里它恒真，留着只是噪声）。
+  #
+  # job 级 `if` 只为保住手动 dispatch 的单平台语义（见上方 `on.workflow_dispatch.inputs.os`）：
+  # 选了 windows-2025 / macos-26 时，原先这些步骤因 `runner.os != 'Linux'` 不跑，现在等价地整个
+  # job 不起。其余一切入口（push / PR / merge queue / package.yml 的 workflow_call / dispatch 选
+  # all 或 ubuntu-22.04）本条件恒真。`os != ''` 那一项与矩阵表达式同源：package.yml 的
+  # workflow_dispatch 经 workflow_call 传进来的 payload 没有 `os`，空串必须落到「跑」这一侧。
+  cross:
+    needs: cheap_format
+    name: cross-target clippy + android face
+    if: >-
+      needs.cheap_format.outputs.locales_only != 'true' &&
+      !(github.event_name == 'workflow_dispatch'
+        && github.event.inputs.os != ''
+        && github.event.inputs.os != 'all'
+        && github.event.inputs.os != 'ubuntu-22.04')
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # 与 lint job 同口径钉 Node 26；本 job 要跑 `scripts/fetch-protoc.mjs`。
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      # 判据与逐条理由见 lint job 同名步上方那段。本 job 只要 clippy 这一个组件（不跑 fmt）。
+      - name: Install Rust toolchain (preinstalled rustup)
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal \
+            --component clippy --no-self-update
+          rustup default "$toolchain"
+          [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          [ -n "${CARGO_TERM_COLOR+set}" ] || echo 'CARGO_TERM_COLOR=always' >> "$GITHUB_ENV"
+          rustc -Vv
+          cargo clippy --version
+
+      # protoc：singbox-grpc 的 build.rs 在每个 target 上都要它。钉扎真值与版本依据见 lint job 同名步。
+      - name: Install protoc (pinned URL + sha256)
+        run: node scripts/fetch-protoc.mjs
+
+      # 断言的理由见 lint job 同名步：安装步静默 no-op 时，这里因 `set -u` 取不到期望值而直接红。
+      - name: Assert pinned tools resolve on PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "protoc → $(command -v protoc)"
+          got="$(protoc --version)"
+          [ "$got" = "$PROTOC_EXPECT" ] || {
+            echo "::error::protoc on PATH is '$got', expected '$PROTOC_EXPECT'"; exit 1; }
+
+      # 理由同 lint job 同名步：tauri build.rs 校验 bundle.resources 路径存在。本 job 会编到
+      # src-tauri（android 上的 `cargo check -p polaris`）。
+      - name: Create resource placeholder dirs (tauri build.rs 路径校验)
+        shell: bash
+        run: |
+          for d in dashboard linux win mac-arm64 mac-x64; do
+            mkdir -p "resources/$d" && touch "resources/$d/.keep"
+          done
+
+      # 平台特定代码在 Linux 腿上的**唯一**检出通道（2026-08-09 新增）。
+      #
+      # 背景：`#[cfg(windows)]` / `#[cfg(target_os = "macos")]` 里的代码 Linux 编译单元根本不含
+      # ⇒ 本腿对平台特定代码的检出力此前**恒为 0**（不是「这次没抓到」）。踩过一次：本地 + ubuntu
+      # 全绿而 windows-2022 红。
+      #
+      # 此前记的结论是「本地补不上：msvc 交叉卡 `lib.exe`」—— 那是**链接**期的限制，而 `cargo check`
+      # 不链接 ⇒ 对**不含 C 依赖**的三个纯 Rust crate 完全可行（本机实测 5s）。
+      #
+      # 覆盖边界（别当成「平台代码都验过了」）：只有 `polaris`(src-tauri) 不在内 —— 它的依赖树里有
+      # C 组件（cc-rs 要 `lib.exe` / `x86_64-w64-mingw32-gcc`），本机与 Linux runner 都给不出。
+      #
+      # 🔴 `polaris-helper` **在内**（2026-08-09 补）：上一版把它排除在外，理由是「build script 要 C
+      # 工具链」—— 那是**推断，没实测**。实测两个 target 都是秒过（它只依赖纯 Rust 的 windows-sys / nix）。
+      # 而 helper 恰恰是全仓平台特定代码最密集的 crate（Windows SCM + 命名管道 + wintun + WFP、
+      # macOS launchd + sysctl），排除它等于把最大的一块留在盲区里。
+      # ── android 腿的 C 工具链（2026-09-04）──
+      #
+      # 为什么 android 需要 NDK 而 msvc / darwin 不需要（**实测三点，别从「clippy 不链接」推断**）：
+      #   · 只设 ANDROID_NDK_HOME / NDK_HOME ⇒ `zstd-sys` 的 cc-rs 报
+      #     `failed to find tool "aarch64-linux-android-clang"` —— NDK 只提供带 API 号的
+      #     `aarch64-linux-android24-clang`，没有这个不带号的名字 ⇒ rc=101
+      #   · 只把 NDK 的 toolchain bin 放进 PATH ⇒ 过了 zstd-sys，倒在 `btls-sys`
+      #     （BoringSSL 的 CMake 子构建要从 ANDROID_NDK_ROOT 找 toolchain 文件）⇒ rc=101
+      #   · 两者都给 ⇒ rc=0（本机实测 `-p polaris-unlock-transport` 38s）
+      # 成因差别：msvc / darwin 上带 C 依赖的包（polaris / polaris-unlock-transport）本来就在豁免表里，
+      # 剩下的全是纯 Rust；android 这边我们**要**覆盖 wreq 那条 C 依赖链，所以真的需要一套工具链。
+      #
+      # 🔴 **不写 GITHUB_PATH**：NDK 的 bin 目录里有 `clang` / `ld.lld` / `llvm-*`，进了 job 级 PATH
+      #    会影响同 job 里其余 target 的宿主侧编译。
+      #    只导出目录，由用它的几步各自局部前置。
+      - name: Resolve Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 🔴 不取镜像的「最新 NDK」：与 android.yml 共用 scripts/android-rust-ndk.version 的已验版本，缺则安装。
+          ndk_version="$(cat scripts/android-rust-ndk.version)"
+          ndk="${ANDROID_HOME:-}/ndk/$ndk_version"
+          if [ ! -f "$ndk/source.properties" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk_version"
+          fi
+          [ -f "$ndk/source.properties" ] || {
+            echo "::error::Android NDK 未安装：$ndk"
+            echo "::error::Cross-check 的 aarch64-linux-android 腿要它编 zstd-sys / btls-sys，先确认再改本步"
+            exit 1; }
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          [ -d "$bin" ] || { echo "::error::NDK 里没有 toolchain 目录：$bin"; exit 1; }
+          # 🔴 预发布 NDK 当场红（2026-09-04 本机实测的真缺陷）：用 30.0.16138531-**beta3** 跑本腿时
+          #    `btls-sys` 的 bindgen 炸在 NDK 30 的 sysroot —— `sys/cdefs.h:365: error: Unversioned
+          #    target triples are not supported!`（bindgen 传的是不带 API 号的 aarch64-linux-android）。
+          #    镜像目前给的是稳定版，这条是给「哪天镜像换上预发布 NDK」留的自曝，免得报错点漂到 bindgen 里。
+          rev="$(sed -n 's/^Pkg.Revision *= *//p' "$ndk/source.properties" 2>/dev/null || true)"
+          case "$rev" in
+            *-*) echo "::error::runner 的 NDK 是预发布版（$rev）—— 实测 NDK 30 beta 会让 btls-sys 的 bindgen 报 'Unversioned target triples are not supported'。需要在本步显式选一个稳定版 NDK"; exit 1 ;;
+          esac
+          echo "NDK 版本：${rev:-未知}"
+          {
+            echo "ANDROID_NDK_HOME=$ndk"
+            echo "NDK_HOME=$ndk"
+            echo "ANDROID_NDK_ROOT=$ndk"
+            echo "ANDROID_NDK_BIN=$bin"
+            # btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject;
+            # 24 is the app's minSdk. Same value as scripts/build-android-apk.mjs. Remove once btls-sys fixes it upstream.
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24"
+          } >> "$GITHUB_ENV"
+          echo "NDK: $ndk"
+
+      - name: Cross-check platform targets (cfg(windows) / cfg(macos) / cfg(android) / cfg(ios) 分支)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-linux-android aarch64-apple-ios
+          # 覆盖面从 workspace 成员**推导**，不是手写清单 —— 新建 crate 默认被覆盖。
+          # 上一版硬编码 4 个 -p，而实测 19 个包里 17 个双目标可过：门只覆盖了它能覆盖的 4/17，
+          # 且新 crate 不会自动进清单、也没有任何东西在守这份清单的完整性。
+          mapfile -t ALL < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name' | sort)
+          # 🔴 豁免**按 target** 生效（2026-09-04 改）。此前主循环只读 `keys[]`：一个包只要出现在表里，
+          #    就对**所有** target 一起跳过，`.targets` 那个字段在主循环里是装饰品。
+          #    加 android 腿后这条不能再将就，两个方向都会出错：
+          #      · `polaris-unlock-transport` 在 msvc/darwin 上是 C 工具链问题，而 android 有 NDK ⇒ 它**能过**，
+          #        沿用旧逻辑会把它一并跳掉，覆盖面凭空少一格且没有任何东西会说；
+          #      · `polaris-helper` 只该在 android 上豁免（它在 msvc/darwin 上是覆盖面里最重要的一个包 ——
+          #        全仓平台特定代码最密集），旧逻辑会把它从那两个 target 上一起摘掉。
+          #
+          # 🔴 豁免还分**两档**（`scope`，2026-09-04）。起因：`polaris-helper` 在 android 上同时撞到两类东西 ——
+          #    「编不过」（`--all-targets` 会连 mac/win 模块一起编，而 `nix` 是 linux/macos target-specific
+          #    依赖 ⇒ 4 条 E0433）与「真·未使用」（lib 侧 `elapsed_ms` 在 android 零消费点 ⇒ dead_code）。
+          #    整包豁免会把后者这条**真信号**一起关掉，此后本包在 android 上的 lib 面再没人看。
+          #    故：前者走豁免（`scope: "tests"` 只摘测试目标），后者在 `crates/helper/src/lib.rs` 里修掉。
+          #      · `scope` 缺省 / "all" ⇒ 整包跳过；
+          #      · `scope: "tests"`     ⇒ 只跳过测试目标：该包仍逐条 `clippy -D warnings`，只是不带 --all-targets。
+          for t in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-linux-android aarch64-apple-ios; do
+            mapfile -t EXEMPT < <(jq -r --arg t "$t" \
+              'to_entries[] | select(.value.targets | index($t)) | select((.value.scope // "all") != "tests") | .key' \
+              scripts/cross-target-exempt.json)
+            mapfile -t LIBONLY < <(jq -r --arg t "$t" \
+              'to_entries[] | select(.value.targets | index($t)) | select((.value.scope // "all") == "tests") | .key' \
+              scripts/cross-target-exempt.json)
+            TARGETS=()
+            for p in "${ALL[@]}"; do
+              skip=0
+              for e in "${EXEMPT[@]}" "${LIBONLY[@]}"; do [ "$p" = "$e" ] && skip=1; done
+              [ "$skip" = 0 ] && TARGETS+=("-p" "$p")
+            done
+            echo "--- $t：全目标覆盖 $(( ${#TARGETS[@]} / 2 )) 个包（整包豁免 ${EXEMPT[*]:-无}；仅 lib/bins ${LIBONLY[*]:-无}）"
+            # 「静默零执行」自曝：派生坏掉 / 豁免写宽了 ⇒ 在这里红，而不是循环跑 0 个包也绿。
+            # 下限是**逐 target 实测**的当前派生数（20 个包 − 该 target 的豁免数）；
+            # 新建 crate 只会让它变大，再豁免一个就会红并逼人来这里确认。
+            # 🔴 2026-09-06 加 ios 腿时从「全局一个数」改成**逐 target**：ios 实测要豁免 3 个包
+            #    （polaris / polaris-unlock-transport 的 cc-rs 撞 `xcrun` 缺席，polaris-helper 的
+            #    测试目标撞 `nix` 不覆盖 ios），另三个 target 各 2 个。把全局值降到 17 迁就 ios，
+            #    等于给另外三个 target 白送一格没人会发现的豁免额度 —— 那正是本断言要拦的方向。
+            case "$t" in
+              aarch64-apple-ios) FLOOR=17 ;;
+              *) FLOOR=18 ;;
+            esac
+            test "$(( ${#TARGETS[@]} / 2 ))" -ge "$FLOOR"
+            # 判据是 **clippy -D warnings**，不是 cargo check。
+            # 实测（2026-08-30）：同一份带 `field_reassign_with_default` 的 cfg(windows) 代码，
+            # `cargo check --target x86_64-pc-windows-gnu` rc=0（绿），`cargo clippy` 同 target rc=101。
+            # 也就是说旧的 check 循环对整类 clippy lint 检出力为零 —— 它抓的只是「编不过」，
+            # 而那批缺陷是「编得过但 clippy 拒收」，会一路滑到 windows-2025 腿的 clippy 步才炸。
+            #
+            # PATH 只在 android 那一格前置（成因见上一步的 🔴）。用命令前缀而不是 `export`：
+            # 射程就是这一条命令，读的人不必回头找它在哪里被改回去。
+            extra=""
+            [ "$t" = aarch64-linux-android ] && extra="$ANDROID_NDK_BIN:"
+            PATH="${extra}${PATH}" cargo clippy --target "$t" --all-targets "${TARGETS[@]}" --keep-going -- -D warnings
+            # `scope: "tests"` 那一档：同样的 `-D warnings`，只是不带 --all-targets。
+            # 不写成「有就跑、没有就算了」的静默形态 —— 空集时打印一行说明，让「这一档这次没执行」可读。
+            if [ "${#LIBONLY[@]}" -gt 0 ]; then
+              LIB_ARGS=()
+              for p in "${LIBONLY[@]}"; do LIB_ARGS+=("-p" "$p"); done
+              echo "    · 仅 lib/bins：${LIBONLY[*]}"
+              PATH="${extra}${PATH}" cargo clippy --target "$t" "${LIB_ARGS[@]}" --keep-going -- -D warnings
+            else
+              echo "    · 仅 lib/bins：本 target 无此档条目"
+            fi
+          done
+          # 🔴 `polaris`(src-tauri) 在 android 上被豁免出上面的 clippy 循环（既有 lint 债，理由在豁免表），
+          #    但**它的编译面不能跟着一起丢**：本门要抓的「一次改坏 Android 交叉编译的 Rust 改动」恰好
+          #    只住在这个包里（K4 的 Rust↔Kotlin 桥在 `src-tauri/src/**`）。丢了它，那类改动会一路绿到
+          #    有人手工打包为止 —— APK 腿（android.yml）虽然真编它，但只在 Release Risk 选中时才跑。
+          #    `cargo check` 不 deny warnings ⇒ 不受那批 dead_code 影响，仍抓得住「编不过」。本机实测 32s。
+          # 🔴 **ios 上没有这条对应的补救，而且补不了**（2026-09-06 实测）：polaris 在 ios 上不是 lint 债，
+          #    是 `objc2-exception-helper` / `zstd-sys` 两个 build script 直接倒在
+          #    `error occurred in cc-rs: failed to find tool "xcrun"` —— 那是**编译之前**的阶段（cc-rs 要
+          #    Apple SDK），不是链接期，`cargo check` 也绕不过（它照样跑 build script）。
+          #    ⇒ src-tauri 那 12 处穷举 match 的 iOS 臂在非 macOS runner 上一行都编不到。ios 这条腿守住的
+          #    是另外 17 个纯 Rust 包的 iOS 编译面，别把它读成「整仓 iOS 面已验」。
+          PATH="$ANDROID_NDK_BIN:$PATH" cargo check --target aarch64-linux-android -p polaris
+
+  # ══ 构建加测试类：build + test（矩阵）══
+  #
+  # 与 lint job 并行开跑：此前 Test 排在串行链的最后，前面任何一步红了它就不跑。
+  # Build 与 Test 留在同一个 job：`cargo test` 复用 `cargo build` 出的依赖 rlib，拆开就是编两遍。
+  test:
+    needs: cheap_format
+    if: needs.cheap_format.outputs.locales_only != 'true'
+    name: build + test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      # 维持 false 的理由见 lint job 的同名字段（那段别优化掉；两个矩阵 job 取同一判据）。
+      fail-fast: false
+      matrix:
+        # 与 lint job 的矩阵表达式**逐字相同**（事件条件矩阵 + dispatch 单平台分支，逐条理由写在那边）。
+        # 两份必须一起改：只改一份，同一事件下「lint 跑了哪些平台」与「test 跑了哪些平台」就分家了。
+        # 逐字相等由 `ui/src/contracts/package-ci-matrix-contract.test.ts` 钉住。
+        os: >-
+          ${{ (github.event_name == 'workflow_dispatch'
+              && github.event.inputs.os != ''
+              && github.event.inputs.os != 'all')
+              && fromJSON(format('["{0}"]', github.event.inputs.os))
+              || ((github.event_name == 'push'
+                  && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/polaris-main'))
+                  && fromJSON('["ubuntu-22.04"]')
+                  || fromJSON('["ubuntu-22.04","windows-2025","macos-26"]')) }}
+
+    steps:
+      - name: Set absolute release-consumer job deadline
+        shell: bash
+        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "POLARIS_RELEASE_JOB_DEADLINE_MS=" + (Date.now() + 119 * 60000) + "\n")'
+
+      - uses: actions/checkout@v7
+
+      - name: Test iOS lifecycle, monitor and evidence logic on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # These host executables use assertions and do not require an iOS build.
+          xcrun swiftc -Onone -parse-as-library \
+            src-tauri/gen/apple/PacketTunnel/TunnelLifecycle.swift \
+            crates/tauri-plugin-polaris-ios/ios/Sources/VpnEvidence.swift \
+            crates/tauri-plugin-polaris-ios/ios/Tests/LifecycleTests.swift \
+            -o "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
+          "$RUNNER_TEMP/polaris-ios-lifecycle-tests"
+          # Separate @main executable for monitor incarnation/registration races.
+          xcrun swiftc -Onone -parse-as-library \
+            src-tauri/gen/apple/PacketTunnel/TunnelMonitorSession.swift \
+            crates/tauri-plugin-polaris-ios/ios/Tests/MonitorTests.swift \
+            -o "$RUNNER_TEMP/polaris-ios-monitor-tests"
+          "$RUNNER_TEMP/polaris-ios-monitor-tests"
+
+      # 与 lint job 同口径钉 Node 26（测试会读仓库脚本；不借 runner 镜像的浮动预装版本）。
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Install Node dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global "$(node -p "require('./ui/package.json').packageManager")"
+          pnpm --dir ui install --frozen-lockfile --ignore-scripts
+
+      # 判据与逐条理由见 lint job 同名步上方那段。本 job 不装 rustfmt / clippy 组件（不跑那两条门）。
+      # dev/test 构型的 debuginfo 降到 line-tables-only：panic backtrace 仍带 file:line，target/ 与缓存更小、
+      # 链接更快；没有判据读取完整调试信息。须在 rust-cache 之前写入，它的环境哈希含 CARGO*。
+      - name: Install Rust toolchain (preinstalled rustup)
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          rustup default "$toolchain"
+          [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          [ -n "${CARGO_TERM_COLOR+set}" ] || echo 'CARGO_TERM_COLOR=always' >> "$GITHUB_ENV"
+          [ -n "${CARGO_PROFILE_DEV_DEBUG+set}" ] || echo 'CARGO_PROFILE_DEV_DEBUG=line-tables-only' >> "$GITHUB_ENV"
+          rustc -Vv
+
+      # 键独立的理由见 lint job 同名步，只在 polaris-main 保存同理。这一份是两者里大的那份（dev 构型全量 codegen）。
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+          save-if: ${{ github.ref == 'refs/heads/polaris-main' }}
+
+      - name: Install NASM (Windows — pinned URL + sha256)
+        if: runner.os == 'Windows'
+        uses: $/.github/actions/install-windows-nasm
+
+      - name: Activate admitted native DNS test inputs for the actual host
+        id: native_dns_host
+        shell: bash
+        env:
+          ADMITTED_FORMAL: ${{ needs.cheap_format.outputs.native_dns_formal }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+          import { resolve } from 'node:path';
+          import { TARGETS } from './scripts/desktop-core/native-dns-gates.mjs';
+          import { loadFormalGateSelection, formalGateContext } from './scripts/desktop-core/native-dns-gates.mjs';
+          import { releaseGoVersion } from './scripts/desktop-core/source-graph.mjs';
+          const e = process.env;
+          for (const key of ['CORE_CANDIDATE', 'POLARIS_NATIVE_DNS_CANDIDATE', 'POLARIS_NATIVE_PAYLOAD_VALIDATION', 'POLARIS_NATIVE_DNS_FORMAL'])
+            if (Object.hasOwn(e, key)) throw Error(`Candidate environment must not precede admission: ${key}`);
+          const formalDefault = e.ADMITTED_FORMAL === 'true';
+          if (e.ADMITTED_FORMAL && !formalDefault) throw Error('Unknown admitted formal default');
+          const formalContract = loadFormalGateSelection(process.cwd());
+          if (formalDefault && !formalContract)
+            throw Error('Committed formal default admission differs');
+          if (!formalDefault && formalContract)
+            throw Error('Committed formal default was not admitted');
+          if (formalDefault) {
+            if (Object.hasOwn(e, 'POLARIS_SINGBOX_PATH')) throw Error('Candidate lifecycle must not inherit a core path override');
+            const context = formalGateContext(process.cwd(), e);
+            const binding = formalContract;
+            const goVersion = releaseGoVersion(binding).replace(/^go/, '');
+            const matches = Object.entries(TARGETS).filter(([, value]) => value.host === process.platform && value.arch === process.arch);
+            if (matches.length !== 1) throw Error('Exactly one native candidate host required');
+            const [platform, target] = matches[0];
+            const triple = { linux: 'x86_64-unknown-linux-gnu', win: 'x86_64-pc-windows-msvc',
+              'mac-x64': 'x86_64-apple-darwin', 'mac-arm64': 'aarch64-apple-darwin' }[platform];
+            const rustHost = /^host: (.+)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))?.[1];
+            if (rustHost !== triple) throw Error('Rust host differs from native candidate architecture');
+            if (process.platform === 'darwin') execFileSync('xcrun', ['--sdk', 'macosx', '--show-sdk-path'], { stdio: 'inherit' });
+            mkdirSync('native-dns-ci-evidence', { recursive: true });
+            writeFileSync('native-dns-ci-evidence/context.json', JSON.stringify({ context, platform, rustHost,
+              selection: 'formal-default',
+              kernelSourceCommit: binding.sourceCommit, kernelSourceTree: binding.sourceTree,
+              goVersion, AppAccepted: false, publicationEligible: false }, null, 2) + '\n');
+            const activated = { CORE_CANDIDATE: context.candidate, CORE_PLATFORM: platform, POLARIS_NATIVE_DNS_PLATFORM: platform,
+              POLARIS_NATIVE_DNS_FORMAL: '1',
+              POLARIS_CORE_CARRIER_DIR: resolve('resources', platform),
+              POLARIS_REQUIRE_KERNEL_GATE: '1', POLARIS_KERNEL_GATE_TARGET: target.target,
+              POLARIS_TEST_CORE: resolve(target.core), GOTOOLCHAIN: 'local' };
+            for (const [key, value] of Object.entries(activated)) appendFileSync(e.GITHUB_ENV, `${key}=${value}\n`);
+            appendFileSync(e.GITHUB_OUTPUT, `platform=${platform}\ngo_version=${goVersion}\n`);
+          }
+          NODE
+
+      - name: Setup verified candidate Go metadata reader
+        if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.native_dns_host.outputs.go_version }}
+          cache: false
+
+      - name: Verify exact candidate Go toolchain
+        if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
+        timeout-minutes: 5
+        shell: bash
+        env:
+          EXPECTED_GO: ${{ steps.native_dns_host.outputs.go_version }}
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          [ "$(go env GOVERSION)" = "go$EXPECTED_GO" ]
+          go version
+          # Warm the same BuildID reader as the native DNS candidate gate.
+          go tool buildid "$(go env GOROOT)/bin/go$(go env GOEXE)" >/dev/null
+
+      - name: Acquire all four explicit candidate payloads before placeholders
+        id: native_dns_acquire
+        if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
+        shell: bash
+        env:
+          POLARIS_RELEASE_API_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/fetch-core.mjs 2>&1 | tee native-dns-ci-evidence/acquisition.log
+
+      # protoc 的钉扎真值与实证见 lint。
+      - name: Install protoc (pinned URL + sha256)
+        run: node scripts/fetch-protoc.mjs
+
+      # 断言的理由与写法同 lint job 同名步。
+      - name: Assert pinned tools resolve on PATH
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "protoc → $(command -v protoc)"
+          got="$(protoc --version)"
+          [ "$got" = "$PROTOC_EXPECT" ] || {
+            echo "::error::protoc on PATH is '$got', expected '$PROTOC_EXPECT'"; exit 1; }
+          if [ "$RUNNER_OS" = 'Windows' ]; then
+            echo "nasm → $(command -v nasm)"
+            got="$(nasm -v)"
+            case "$got" in
+              "NASM version ${NASM_EXPECT} "*) ;;
+              *) echo "::error::nasm on PATH is '$got', expected NASM version ${NASM_EXPECT}"; exit 1 ;;
+            esac
+          fi
+
+      - name: Install Linux system dependencies (Tauri webkit/gtk)
+        if: runner.os == 'Linux'
+        run: |
+          # Azure DNS 曾持续解析不了 azure.archive.ubuntu.com：加公共 DNS 作 resolved 全局解析器并行补位。
+          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\n" | sudo install -D -m 644 /dev/stdin /etc/systemd/resolved.conf.d/public-dns.conf
+          sudo systemctl restart systemd-resolved
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      # 理由同 lint job 同名步：tauri build.rs 校验 bundle.resources 路径存在。
+      - name: Create resource placeholder dirs (tauri build.rs 路径校验)
+        shell: bash
+        run: |
+          if [ -n "${CORE_CANDIDATE:-}" ]; then
+            # Exact candidate desktop archives cannot gain a .keep or helper file.
+            mkdir -p resources/dashboard && touch resources/dashboard/.keep
+          else
+            for d in dashboard linux win mac-arm64 mac-x64; do
+              mkdir -p "resources/$d" && touch "resources/$d/.keep"
+            done
+          fi
+
+      - name: Build actual candidate helper bytes and freeze the separate App identity
+        id: native_dns_identity
+        if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export POLARIS_BUILD_ID="$CORE_CANDIDATE"
+          cargo build --locked -p polaris-helper --bin polaris-helper 2>&1 | tee native-dns-ci-evidence/helper-build.log
+          if [ "${POLARIS_NATIVE_DNS_FORMAL:-}" = 1 ]; then
+            # Exercise the actual helper bootstrap, before its own hash and the
+            # final App identity exist. No altered feature or supplier input.
+            [ -z "${POLARIS_CORE_IDENTITY_FILE+x}" ]
+            [ -z "${POLARIS_NATIVE_DNS_CANDIDATE+x}" ]
+            test_name=selected_core::tests::installer_bootstrap_pin_does_not_admit_an_execution_selection
+            cargo test --locked -p polaris-core-supervisor --lib "$test_name" -- --exact --nocapture 2>&1 | tee native-dns-ci-evidence/formal-pending-installer-pin.log
+            grep -F 'test result: ok. 1 passed; 0 failed;' native-dns-ci-evidence/formal-pending-installer-pin.log
+            grep -F 'POLARIS_TEST_FORMAL_PENDING_INSTALLER_PIN_ACCEPTED_EXECUTION_REJECTED' native-dns-ci-evidence/formal-pending-installer-pin.log
+            test_name=core_cli::tests::administrative_self_hash_cannot_select_a_foreign_core_id
+            cargo test --locked -p polaris-helper --lib "$test_name" -- --exact --nocapture 2>&1 | tee native-dns-ci-evidence/formal-pending-helper-selection.log
+            grep -F 'test result: ok. 1 passed; 0 failed;' native-dns-ci-evidence/formal-pending-helper-selection.log
+            grep -F 'POLARIS_TEST_FORMAL_PENDING_HELPER_SELECTION_ACCEPTED_FOREIGN_ID_REJECTED' native-dns-ci-evidence/formal-pending-helper-selection.log
+          fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Independent single-link copy: Cargo target output can be hardlinked.
+            cp target/debug/polaris-helper.exe native-dns-ci-evidence/polaris-helper.exe
+            POLARIS_WINDOWS_INSTALL_ANCHOR="$(node scripts/prepare-core-identity.mjs --platform=win --directory="$POLARIS_CORE_CARRIER_DIR" --mode=maintenance-anchor --helper-binary=native-dns-ci-evidence/polaris-helper.exe)"
+            export POLARIS_WINDOWS_INSTALL_ANCHOR
+            cargo build --locked -p polaris-windows-cleaner --bin polaris-helper-setup 2>&1 | tee native-dns-ci-evidence/cleaner-build.log
+            printf 'POLARIS_WINDOWS_INSTALL_ANCHOR=%s\n' "$POLARIS_WINDOWS_INSTALL_ANCHOR" >> "$GITHUB_ENV"
+          fi
+          helper=polaris-helper
+          [ "$RUNNER_OS" != Windows ] || helper=polaris-helper.exe
+          cp "target/debug/$helper" "$POLARIS_CORE_CARRIER_DIR/$helper"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/debug/polaris-helper-setup.exe "$POLARIS_CORE_CARRIER_DIR/polaris-helper-setup.exe"
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            if ! codesign --verify --strict "$POLARIS_CORE_CARRIER_DIR/$helper"; then
+              codesign --force --sign - --timestamp=none "$POLARIS_CORE_CARRIER_DIR/$helper"
+            fi
+            codesign --verify --strict "$POLARIS_CORE_CARRIER_DIR/$helper"
+          fi
+          node scripts/prepare-core-identity.mjs --platform="$POLARIS_NATIVE_DNS_PLATFORM" --directory="$POLARIS_CORE_CARRIER_DIR" 2>&1 | tee native-dns-ci-evidence/identity-prepare.log
+          node --input-type=module - <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { resolve } from 'node:path';
+          appendFileSync(process.env.GITHUB_ENV, `POLARIS_BUILD_ID=${process.env.CORE_CANDIDATE}\n`
+            + `POLARIS_CORE_IDENTITY_FILE=${resolve(process.env.POLARIS_CORE_CARRIER_DIR, 'core-manifest.json')}\n`);
+          NODE
+
+      - name: Verify all candidate payloads and compiled identity before workspace build
+        id: native_dns_before
+        if: ${{ needs.cheap_format.outputs.native_dns_formal == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/desktop-core/native-dns-gates.mjs verify-formal --platform="$CORE_PLATFORM" 2>&1 | tee native-dns-ci-evidence/payloads-before.log
+          node scripts/prepare-core-identity.mjs --platform="$POLARIS_NATIVE_DNS_PLATFORM" --directory="$POLARIS_CORE_CARRIER_DIR" --mode=verify 2>&1 | tee native-dns-ci-evidence/identity-before.log
+
+      - name: Build
+        id: workspace_build
+        run: cargo build --locked --workspace --verbose
+
+      - name: Test
+        id: workspace_tests
+        # `--no-fail-fast`（2026-08-05）：默认行为是**某个 crate 挂了就不再跑后面的 crate**，
+        # 于是一次 run 只能看见「第一个」失败。修 Windows 腿时这一条把成本放大成 N 倍——
+        # 每修一条要再等一整轮（Windows 冷编译约 20 分钟），而那一轮又只暴露下一条。
+        # 实测连剥四层（checkout 保留名 → uninstall+dns → launchd → helper-client）才见底。
+        # 加上它之后，一次 run 给出**全部**失败清单，代价只是失败时多跑几个 crate 的测试（秒级）。
+        run: cargo test --locked --workspace --no-fail-fast
+
+      # 工作区已包含这些测试。仅在取核失败、工作区未执行时保留无核诊断。
+      - name: Test source and mock crates if Core acquisition failed
+        if: failure() && steps.native_dns_acquire.outcome == 'failure'
+        run: cargo test --locked -p polaris-helper-proto -p polaris-log-budget -p polaris-source-probe -p polaris-stats-engine -p polaris-store -p polaris-unlock -p polaris-unlock-transport --no-fail-fast
+
+      - name: Windows installer cleanup fixtures (native Rust producer)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/prepare-core-identity.mjs --platform=win --directory="$POLARIS_CORE_CARRIER_DIR" --mode=verify
+          cargo test --locked -p polaris-windows-cleaner --lib -- --nocapture 2>&1 | tee native-dns-ci-evidence/c05-native-fixtures.log
+          export POLARIS_C05_NATIVE_LOG="$PWD/native-dns-ci-evidence/c05-native-fixtures.log"
+          node --test scripts/nsis-core-sweep.test.mjs scripts/nsis-helper-cleanup.test.mjs
+
+      - name: Run exact controlled App lifecycle hot-switch and stats tests
+        id: native_dns_app_runtime
+        if: ${{ !cancelled() && needs.cheap_format.outputs.native_dns_formal == 'true' && github.event_name == 'workflow_dispatch' && startsWith(github.workflow_ref, 'polaris-arch/Polaris/.github/workflows/ci.yml@') && steps.workspace_build.outcome == 'success' && (steps.workspace_tests.outcome == 'success' || steps.workspace_tests.outcome == 'failure') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests=(
+            runtime::proxy::tests::lifecycle::real_core_full_lifecycle
+            runtime::proxy::tests::lifecycle::real_core_lifecycle_race_start_then_immediate_stop
+            runtime::proxy::tests::hot_switch::real_core_hot_switch_keeps_pid
+            runtime::proxy::tests::hot_switch::real_core_auto_failover_attests_without_applying_saved_debt
+            runtime::proxy::tests::hot_switch::real_core_hot_switch_failure_waits_for_explicit_restart_confirmation
+            runtime::stats::tests::real_core_tests::real_core_aggregate_relay_emits_real_frames
+          )
+          node scripts/run-native-dns-controlled-tests.mjs "${tests[@]}"
+
+      - name: Verify all candidate payloads after workspace and controlled App tests
+        id: native_dns_after
+        if: ${{ always() && needs.cheap_format.outputs.native_dns_formal == 'true' && steps.native_dns_acquire.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/desktop-core/native-dns-gates.mjs verify-formal --platform="$CORE_PLATFORM" 2>&1 | tee native-dns-ci-evidence/payloads-after.log
+          if [ -n "${POLARIS_CORE_IDENTITY_FILE:-}" ]; then
+            node scripts/prepare-core-identity.mjs --platform="$POLARIS_NATIVE_DNS_PLATFORM" --directory="$POLARIS_CORE_CARRIER_DIR" --mode=verify 2>&1 | tee native-dns-ci-evidence/identity-after.log
+          fi
+
+      - name: Select formal Windows directory source
+        if: runner.os == 'Windows'
+        id: windows_directory_source
+        shell: pwsh
+        run: |
+          if ($env:POLARIS_NATIVE_DNS_FORMAL -ceq '1') {
+            $source = & node --input-type=module -e 'import {formalGateContext} from "./scripts/desktop-core/native-dns-gates.mjs"; console.log(formalGateContext(process.cwd()).kernelSourceCommit)'
+            if ($LASTEXITCODE -ne 0) { throw 'Verified committed formal source unavailable' }
+          } else {
+            $source = (Get-Content scripts/desktop-core/release-contract.json -Raw | ConvertFrom-Json -AsHashtable).platforms.win.sourceCommit
+          }
+          if ($source -cnotmatch '^[0-9a-f]{40}$') { throw 'Exact lowercase source SHA missing' }
+          "source=$source" >> $env:GITHUB_OUTPUT
+          "mode=formal" >> $env:GITHUB_OUTPUT
+      - name: Checkout exact Windows directory producer source
+        id: windows_directory_checkout
+        if: >-
+          ${{ runner.os == 'Windows' && steps.windows_directory_source.outcome == 'success' }}
+        uses: actions/checkout@v7
+        with:
+          repository: polaris-arch/sing-box-polaris
+          ref: ${{ steps.windows_directory_source.outputs.source }}
+          path: .windows-directory-kernel
+          persist-credentials: false
+          clean: true
+          fetch-depth: 1
+      - name: Resolve exact checked-out kernel toolchain
+        if: >-
+          ${{ runner.os == 'Windows' && steps.windows_directory_checkout.outcome == 'success' }}
+        id: windows_directory_go
+        shell: pwsh
+        run: |
+          node scripts/windows-directory/resolve-toolchain.mjs --kernel-root .windows-directory-kernel --mode '${{ steps.windows_directory_source.outputs.mode }}' --source '${{ steps.windows_directory_source.outputs.source }}' --github-output $env:GITHUB_OUTPUT
+          if ($LASTEXITCODE -ne 0) { throw 'Exact kernel compiler policy resolution failed' }
+      - name: Setup exact kernel Go toolchain
+        id: windows_directory_go_setup
+        if: >-
+          ${{ runner.os == 'Windows' && steps.windows_directory_go.outcome == 'success' }}
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.windows_directory_go.outputs.version }}
+          cache: ${{ github.ref == 'refs/heads/polaris-main' || github.ref == 'refs/heads/dev' }}
+          cache-dependency-path: .windows-directory-kernel/go.sum
+      - name: Build and run native Windows directory producer and consumer acceptance
+        id: windows_directory_acceptance
+        if: >-
+          ${{ runner.os == 'Windows' && steps.windows_directory_go_setup.outcome == 'success' }}
+        shell: pwsh
+        env:
+          GOTOOLCHAIN: local
+          DIRECTORY_MODE: ${{ steps.windows_directory_source.outputs.mode }}
+          DIRECTORY_SOURCE: ${{ steps.windows_directory_source.outputs.source }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'windows-directory-acceptance'
+          $previousAttempt = ''
+          $attemptPath = Join-Path $root 'validation-attempt.json'
+          if (Test-Path -LiteralPath $attemptPath) {
+            $previousAttempt = (Get-Content -LiteralPath $attemptPath -Raw | ConvertFrom-Json).attemptId
+            if ($previousAttempt -cnotmatch '^[0-9a-f]{32}$') { throw 'Malformed previous attempt identity' }
+          }
+          $args = @{KernelRoot='.windows-directory-kernel'; OutputDirectory=$root}
+          if ($env:DIRECTORY_MODE -ceq 'formal') { $args.FormalContract = $true }
+          else { throw 'Unknown validation mode' }
+          ./scripts/windows-directory/Run-WithUserTokenOwner.ps1 @args
+          if ($LASTEXITCODE -ne 0) { throw 'Private TokenOwner acceptance failed' }
+          $appSource = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve actual App source' }
+          $verified = node scripts/windows-directory/acceptance.mjs verify --evidence-directory $root --expected-app-source $appSource --expected-kernel-source $env:DIRECTORY_SOURCE --validation-mode $env:DIRECTORY_MODE "--previous-attempt-id=$previousAttempt" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Windows directory acceptance verification failed' }
+          "attempt_id=$($verified.AttemptId)" >> $env:GITHUB_OUTPUT
+          "receipt_sha256=$($verified.ReceiptSHA256)" >> $env:GITHUB_OUTPUT
+          "app_manifest_sha256=$($verified.AppManifestSHA256)" >> $env:GITHUB_OUTPUT
+          "kernel_manifest_sha256=$($verified.KernelManifestSHA256)" >> $env:GITHUB_OUTPUT
+          "activation_manifest_sha256=$($verified.ActivationManifestSHA256)" >> $env:GITHUB_OUTPUT
+      # Explicit exact final-candidate hosted-runner approval.
+      - name: Approved batch SYSTEM producer — fresh
+        id: windows_system_fresh
+        if: >-
+          ${{ runner.os == 'Windows'
+              && github.repository == 'polaris-arch/Polaris'
+              && steps.windows_directory_acceptance.outcome == 'success'
+              && github.event_name == 'workflow_dispatch'
+              && inputs.windows_system_candidate != ''
+              && inputs.windows_system_candidate == github.sha
+              && github.ref == 'refs/heads/polaris-main'
+              && steps.windows_directory_source.outputs.mode == 'formal' }}
+        shell: pwsh
+        env:
+          DIRECTORY_MODE: ${{ steps.windows_directory_source.outputs.mode }}
+          DIRECTORY_SOURCE: ${{ steps.windows_directory_source.outputs.source }}
+          ACCEPTANCE_ATTEMPT: ${{ steps.windows_directory_acceptance.outputs.attempt_id }}
+          ACCEPTANCE_RECEIPT_SHA256: ${{ steps.windows_directory_acceptance.outputs.receipt_sha256 }}
+          APP_MANIFEST_SHA256: ${{ steps.windows_directory_acceptance.outputs.app_manifest_sha256 }}
+          KERNEL_MANIFEST_SHA256: ${{ steps.windows_directory_acceptance.outputs.kernel_manifest_sha256 }}
+          ACTIVATION_MANIFEST_SHA256: ${{ steps.windows_directory_acceptance.outputs.activation_manifest_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'SYSTEM acceptance requires an ephemeral GitHub-hosted runner' }
+          $appSource = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $appSource -cnotmatch '^[0-9a-f]{40}$') { throw 'Exact App source unavailable' }
+          & git diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'App tracked source changed before SYSTEM acceptance' }
+          $root = Join-Path $env:RUNNER_TEMP 'windows-directory-acceptance'
+          $binding = @(
+            'scripts/windows-directory/acceptance.mjs', 'verify'
+            '--evidence-directory', $root
+            '--expected-app-source', $appSource
+            '--expected-kernel-source', $env:DIRECTORY_SOURCE
+            '--validation-mode', $env:DIRECTORY_MODE
+            '--expected-attempt-id', $env:ACCEPTANCE_ATTEMPT
+            '--expected-receipt-sha256', $env:ACCEPTANCE_RECEIPT_SHA256
+            '--expected-app-manifest-sha256', $env:APP_MANIFEST_SHA256
+            '--expected-kernel-manifest-sha256', $env:KERNEL_MANIFEST_SHA256
+            '--expected-activation-manifest-sha256', $env:ACTIVATION_MANIFEST_SHA256
+          )
+          $null = node @binding
+          if ($LASTEXITCODE -ne 0) { throw 'Bound Windows directory acceptance verification failed' }
+          $args = @{
+            AppArtifactManifest = (Join-Path $root 'app-artifact.json')
+            KernelArtifactManifest = (Join-Path $root 'kernel-artifact.json')
+            ExpectedAppSource = $appSource
+            ExpectedKernelSource = $env:DIRECTORY_SOURCE
+            ValidationMode = $env:DIRECTORY_MODE
+            EvidenceDirectory = (Join-Path $root 'system-fresh')
+          }
+          $previousSystemNonce = ''
+          $systemReceipt = Join-Path $args.EvidenceDirectory 'system-bootstrap-receipt.json'
+          if (Test-Path -LiteralPath $systemReceipt) {
+            $previousSystemNonce = (Get-Content -LiteralPath $systemReceipt -Raw | ConvertFrom-Json).nonce
+            if ($previousSystemNonce -cnotmatch '^[0-9a-f]{32}$') { throw 'Malformed previous SYSTEM nonce' }
+          }
+          ./scripts/windows-directory/Run-SystemBootstrap.ps1 @args -ApproveTemporarySystemTask
+          $systemVerified = node @binding --system-evidence-directory $args.EvidenceDirectory "--previous-system-nonce=$previousSystemNonce" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'SYSTEM acceptance verification failed' }
+          $null = node @binding
+          if ($LASTEXITCODE -ne 0) { throw 'Bound Windows directory acceptance verification failed' }
+          & git diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'App tracked source changed during SYSTEM acceptance' }
+          @{result='passed';attemptId=$systemVerified.AttemptId;receiptSHA256=$systemVerified.ReceiptSHA256;systemNonce=$systemVerified.SystemNonce;systemReceiptSHA256=$systemVerified.SystemReceiptSHA256} | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $args.EvidenceDirectory 'ci-attempt-binding.json')
+      # Explicit exact final-candidate hosted-runner approval.
+      - name: Approved batch SYSTEM producer — prebuilt-user
+        id: windows_system_prebuilt
+        if: >-
+          ${{ runner.os == 'Windows'
+              && github.repository == 'polaris-arch/Polaris'
+              && steps.windows_directory_acceptance.outcome == 'success'
+              && github.event_name == 'workflow_dispatch'
+              && inputs.windows_system_candidate != ''
+              && inputs.windows_system_candidate == github.sha
+              && github.ref == 'refs/heads/polaris-main'
+              && steps.windows_directory_source.outputs.mode == 'formal' }}
+        shell: pwsh
+        env:
+          DIRECTORY_MODE: ${{ steps.windows_directory_source.outputs.mode }}
+          DIRECTORY_SOURCE: ${{ steps.windows_directory_source.outputs.source }}
+          ACCEPTANCE_ATTEMPT: ${{ steps.windows_directory_acceptance.outputs.attempt_id }}
+          ACCEPTANCE_RECEIPT_SHA256: ${{ steps.windows_directory_acceptance.outputs.receipt_sha256 }}
+          APP_MANIFEST_SHA256: ${{ steps.windows_directory_acceptance.outputs.app_manifest_sha256 }}
+          KERNEL_MANIFEST_SHA256: ${{ steps.windows_directory_acceptance.outputs.kernel_manifest_sha256 }}
+          ACTIVATION_MANIFEST_SHA256: ${{ steps.windows_directory_acceptance.outputs.activation_manifest_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'SYSTEM acceptance requires an ephemeral GitHub-hosted runner' }
+          $appSource = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $appSource -cnotmatch '^[0-9a-f]{40}$') { throw 'Exact App source unavailable' }
+          & git diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'App tracked source changed before SYSTEM acceptance' }
+          $root = Join-Path $env:RUNNER_TEMP 'windows-directory-acceptance'
+          $binding = @(
+            'scripts/windows-directory/acceptance.mjs', 'verify'
+            '--evidence-directory', $root
+            '--expected-app-source', $appSource
+            '--expected-kernel-source', $env:DIRECTORY_SOURCE
+            '--validation-mode', $env:DIRECTORY_MODE
+            '--expected-attempt-id', $env:ACCEPTANCE_ATTEMPT
+            '--expected-receipt-sha256', $env:ACCEPTANCE_RECEIPT_SHA256
+            '--expected-app-manifest-sha256', $env:APP_MANIFEST_SHA256
+            '--expected-kernel-manifest-sha256', $env:KERNEL_MANIFEST_SHA256
+            '--expected-activation-manifest-sha256', $env:ACTIVATION_MANIFEST_SHA256
+          )
+          $null = node @binding
+          if ($LASTEXITCODE -ne 0) { throw 'Bound Windows directory acceptance verification failed' }
+          $args = @{
+            AppArtifactManifest = (Join-Path $root 'app-artifact.json')
+            KernelArtifactManifest = (Join-Path $root 'kernel-artifact.json')
+            ExpectedAppSource = $appSource
+            ExpectedKernelSource = $env:DIRECTORY_SOURCE
+            ValidationMode = $env:DIRECTORY_MODE
+            EvidenceDirectory = (Join-Path $root 'system-prebuilt-user')
+          }
+          $previousSystemNonce = ''
+          $systemReceipt = Join-Path $args.EvidenceDirectory 'system-bootstrap-receipt.json'
+          if (Test-Path -LiteralPath $systemReceipt) {
+            $previousSystemNonce = (Get-Content -LiteralPath $systemReceipt -Raw | ConvertFrom-Json).nonce
+            if ($previousSystemNonce -cnotmatch '^[0-9a-f]{32}$') { throw 'Malformed previous SYSTEM nonce' }
+          }
+          ./scripts/windows-directory/Run-SystemBootstrap.ps1 @args -ApproveTemporarySystemTask -PrebuildUserDomain
+          $systemVerified = node @binding --system-evidence-directory $args.EvidenceDirectory "--previous-system-nonce=$previousSystemNonce" --prebuild-user-domain | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'SYSTEM acceptance verification failed' }
+          $null = node @binding
+          if ($LASTEXITCODE -ne 0) { throw 'Bound Windows directory acceptance verification failed' }
+          & git diff --quiet HEAD --
+          if ($LASTEXITCODE -ne 0) { throw 'App tracked source changed during SYSTEM acceptance' }
+          @{result='passed';attemptId=$systemVerified.AttemptId;receiptSHA256=$systemVerified.ReceiptSHA256;systemNonce=$systemVerified.SystemNonce;systemReceiptSHA256=$systemVerified.SystemReceiptSHA256} | ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $args.EvidenceDirectory 'ci-attempt-binding.json')
+      - name: Require both explicitly requested SYSTEM checks
+        if: ${{ always() && runner.os == 'Windows' && inputs.windows_system_candidate != '' }}
+        shell: pwsh
+        env:
+          SYSTEM_FRESH_OUTCOME: ${{ steps.windows_system_fresh.outcome }}
+          SYSTEM_PREBUILT_OUTCOME: ${{ steps.windows_system_prebuilt.outcome }}
+        run: |
+          if ($env:SYSTEM_FRESH_OUTCOME -cne 'success' -or $env:SYSTEM_PREBUILT_OUTCOME -cne 'success') {
+            throw 'Explicit SYSTEM request requires fresh and prebuilt-user success in this attempt'
+          }
+      - name: Preserve Windows directory artifact identities and build evidence
+        if: >-
+          ${{ always() && runner.os == 'Windows'
+              && (steps.windows_directory_acceptance.outcome == 'success'
+                  || steps.windows_directory_acceptance.outcome == 'failure'
+                  || steps.windows_directory_acceptance.outcome == 'cancelled') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-directory-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-directory-acceptance
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Always preserve exact ordinary candidate evidence
+        if: ${{ always() && needs.cheap_format.outputs.native_dns_formal == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-dns-ordinary-ci-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: native-dns-ci-evidence
+          if-no-files-found: warn
+          retention-days: 14

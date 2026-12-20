@@ -1,0 +1,5 @@
+packages:
+  - '.'
+
+# 新发布包先经过 24 小时观察窗；锁文件已固定的 CI/本地 frozen install 不受解析漂移影响。
+minimumReleaseAge: 1440

@@ -1,0 +1,1218 @@
+/*
+ * 移动端「节点」屏样式。**唯一** token 来源仍是 `../../styles/tokens.resolved.css`（契约 A1）——
+ * 本文件一个 `@import` 都不写；外壳 `mobile.css` 已解析好的三个响应标量
+ * （`--page-inset` / `--section-gap` / `--card-padding`）在这里**只消费不重定义**。
+ * 节点连续行的纵向内距按触控与文字实际需要单独控制，不随页宽机械增大。
+ *
+ * ── 只用 Chromium ≤105 的特性 ─────────────────────────────────────────────────
+ * 本文件自动进 `../../styles/css-feature-floor.test.ts` 的取材面（它走目录树发现 `ui/src` 下全部
+ * .css）。`@container` / `:has()` 是下限本体；`dvh` 不用。卡片用 CSS Grid
+ * 按 DOM 行序分栏，保留列表的节点顺序与键盘顺序。
+ *
+ * ── 几何 px、排版 rem ────────────────────────────────────────────────────────
+ * 与外壳同一条口径：字号 / 行高走 rem ⇒ 跟随 Dynamic Type；padding / gap / 触控目标走 px ⇒ 框不动。
+ */
+
+/* ═══════════ 屏根 ═══════════ */
+
+/*
+ * 本屏自己就是一个 section，**没有**卡片外观：页头要满幅吸顶，一层卡片边框会把吸顶那块框起来，
+ * 读作「一张会动的卡」而不是「屏的头」。
+ *
+ * ⚠️ 2026-09-05：此前这里靠 `background:none;border:0;border-radius:0;padding:0` **取消**
+ * 外壳的 `.m-section`，而根元素同时挂着 `m-section mn` 两个类。那是无效的 —— 两者同特异度，
+ * 胜负只由进包顺序决定，而屏 CSS 先于 `mobile.css` 进包，于是取消不掉。真机上整个节点屏被套进
+ * 一张卡（内容顶到状态栏根下、吸顶块抵不掉卡内边距）。修法是把 `m-section` 从根元素上摘掉、
+ * 连同那条死规则一起删（见 `mobile.css` 同日注释），而不是把这四行升级成 `!important`：
+ * **靠特异度赢一场级联，赢的是这一次，不是这一类。**
+ */
+.mn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+}
+
+/* ═══════════ ①② 页头 + 分组段 ═══════════ */
+
+.mn-top {
+  position: relative;
+  z-index: 2;
+  background: var(--material-card);
+  border: 1px solid var(--tab-surface-edge);
+  border-bottom: 0;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 1px var(--tab-surface-rim), var(--tab-surface-contact);
+  padding: 1px var(--sp-2);
+}
+
+/* 搜索结果需要滚动到快捷面板上方时保留分组段，矮窗继续留出阅读空间。 */
+@media (min-height: 30.01em) {
+  .m-scroll[data-node-search-reveal] > .m-page .mn > .mn-top {
+    position: sticky;
+    z-index: 4;
+    top: var(--m-scroll-safe-t, 0px);
+  }
+}
+
+/*
+ * 标题与短动作共一行，统计独占下一行；大字时动作可自然换行，统计不会被挤窄。
+ */
+.mn-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--sp-2);
+  padding-top: var(--sp-2);
+}
+
+.mn-title { grid-column: 1; grid-row: 1; }
+.mn-head-acts { grid-column: 2; grid-row: 1; }
+
+.mn-title {
+  margin: 0;
+  font-family: var(--disp);
+  font-size: 1.3125rem; /* type.nodeTitle compact 21 */
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+
+
+.mn-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.mn-head-acts .mn-act.primary { display: grid; place-items: center; width: var(--tap-min); padding: 0; }
+.mn-head-acts .mn-act svg { width: 18px; height: 18px; }
+
+/*
+ * 通用动作按钮。48 的最小触控目标是 `layout.touchTargetMin` 的硬要求 ——
+ * 它是手指尺寸，不随 Dynamic Type 缩放（缩放它只会把屏幕花在空白上）。
+ */
+.mn-act {
+  min-height: var(--tap-min);
+  padding: 0 var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--fg));
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mn-act.primary {
+  background: hsl(var(--flow-weak));
+  color: hsl(var(--flow-hi));
+}
+
+.mn-act:active {
+  opacity: 0.7;
+}
+
+.mn-act:is(:disabled, [data-disabled-reason]) {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mn-act:focus-visible,
+.mn-seg:focus-visible,
+.mn-row-main:focus-visible,
+.mn-sheet-btn:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+
+.mn-act.danger {
+  color: hsl(var(--err));
+  border-color: hsl(var(--err-weak));
+}
+
+/* The groups scroll independently of the second, trailing-aligned tool row. */
+.mn-toolbar, .mn-toolbar-actions, .mn-group-strip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.mn-group-strip {
+  --mn-group-fade-direction: 90deg;
+  position: relative;
+  flex: 1 1 0;
+}
+:root[dir='rtl'] .mn-group-strip { --mn-group-fade-direction: 270deg; }
+.mn-group-strip::before, .mn-group-strip::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  z-index: 1;
+  pointer-events: none;
+}
+.mn-group-strip:has(> .mn-group-step:first-child:not(:disabled))::before {
+  inset-inline-start: var(--mobile-tap);
+  background: linear-gradient(var(--mn-group-fade-direction), var(--material-card), transparent);
+}
+.mn-group-strip:has(> .mn-group-next:not(:disabled))::after {
+  inset-inline-end: var(--mobile-tap);
+  background: linear-gradient(var(--mn-group-fade-direction), transparent, var(--material-card));
+}
+.mn-group-strip .mn-segs {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-top: 0;
+}
+.mn-group-step {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--mobile-tap);
+  min-height: var(--mobile-tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--fg-dim));
+  touch-action: manipulation;
+}
+.mn-group-step:disabled { display: none; }
+.mn-group-step:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.mn-group-step:not(:disabled):active { background: hsl(var(--surface-2)); }
+.mn-group-step svg { width: 16px; height: 16px; }
+.mn-group-next svg, :root[dir='rtl'] .mn-group-step:not(.mn-group-next) svg { transform: scaleX(-1); }
+:root[dir='rtl'] .mn-group-next svg { transform: none; }
+
+.mn-seg {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: 0 0 auto;
+  min-height: var(--tap-min);
+  padding: 0 var(--sp-3);
+  margin: 0;
+  font-family: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  max-width: 11rem;
+}
+.mn-seg-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.mn-seg-count {
+  color: hsl(var(--fg-faint));
+  font-size: 0.75rem;
+}
+
+/* ═══════════ ③ 订阅摘要 ═══════════ */
+
+.mn-empty {
+  background: hsl(var(--surface));
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r);
+}
+
+.mn-empty { padding: var(--card-padding); }
+/* Status children can resolve to null; their empty shell must not paint a separator. */
+.mn-status-only:empty, .mn-list-status:empty { display: none; }
+.mn-sub {
+  border: 1px solid var(--card-surface-edge);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+}
+.mn-sub .mn-note { margin: 0; }
+
+.mn-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+}
+
+.mn-sub-status,
+.mn-sub-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.mn-sub-status {
+  min-width: 0;
+}
+
+.mn-sub-actions {
+  margin-inline-start: auto;
+}
+
+.mn-sub-last {
+  color: hsl(var(--fg-dim));
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+/* ═══════════ ④ 工具栏 ═══════════ */
+
+.mn-select {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: 7rem;
+  max-width: 12rem;
+  min-height: var(--tap-min);
+  padding: 0 var(--sp-2);
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r-sm);
+  background: hsl(var(--surface));
+  color: hsl(var(--fg));
+  font-family: inherit;
+  font-size: 0.875rem;
+}
+
+/* These compact triggers reuse the picker sheet, not a filled form control. */
+.mn .mn-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  --node-tool-hit: 44px;
+}
+.mn .mn-toolbar-actions::-webkit-scrollbar { display: none; }
+.mn .mn-toolbar-actions > .m-toolbar-search-toggle { margin-inline-start: auto; }
+.mn .mn-toolbar-actions > :is(.m-toolbar-search-toggle, .mn-tool-icon, .mn-toolbar-select),
+.mn .mn-toolbar-actions .m-view-switch > button {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: var(--node-tool-hit);
+  min-height: var(--node-tool-hit) !important;
+}
+.mn .mn-toolbar-actions :is(.m-toolbar-search-toggle, .mn-tool-icon) {
+  display: grid;
+  place-items: center;
+  width: var(--node-tool-hit);
+  padding: 0;
+}
+.mn .mn-toolbar-actions .mn-tool-icon {
+  color: hsl(var(--fg-dim)); background: transparent; border: 0; border-radius: var(--r-sm);
+}
+.mn .mn-toolbar-actions .mn-tool-icon:is(:disabled, [data-disabled-reason]) { opacity: .4; cursor: default; }
+.mn .mn-toolbar-actions .mn-tool-icon:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+.mn .mn-toolbar-actions .mn-tool-icon[aria-pressed="true"] { color: hsl(var(--flow)); background: hsl(var(--flow-weak)); }
+.mn .mn-toolbar-actions svg { width: 18px; height: 18px; }
+.mn .mn-toolbar-actions .m-view-switch { flex: none; }
+.mn .mn-toolbar-actions .m-view-switch > button { width: var(--node-tool-hit); padding: 0; }
+.mn .mn-toolbar-actions .m-toolbar-search-field { flex: 1 1 14rem; max-width: 20rem; }
+.mn .mn-toolbar-select {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  width: var(--node-tool-hit);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: hsl(var(--fg-dim));
+}
+.mn .mn-toolbar-select .m-select-value { display: none; }
+.mn .mn-toolbar-select:is([data-adjusted], [aria-expanded="true"]) { color: hsl(var(--flow)); }
+/* Keep a changed protocol or sort visible when the Nodes actions are closed. */
+.m-dock .floating-actions:has(> .floating-actions-panel .mn-page-actions [data-adjusted]) > .floating-actions-trigger::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 5px;
+  inset-block-start: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: hsl(var(--flow-hi));
+  outline: 2px solid var(--material-card);
+  pointer-events: none;
+}
+.mn .mn-head-acts .mn-test-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
+.mn .mn-head-acts .mn-act.primary { color: hsl(var(--on-flow)); }
+.mn .mn-head-acts .mn-act.primary::before { background: hsl(var(--mobile-action-fill)); }
+@media (orientation: landscape) {
+  @container mscreen (min-width: 37.5em) {
+    .mn .mn-toolbar-select {
+      width: auto;
+      padding-inline: var(--sp-2);
+      background: var(--material-trigger);
+      border: 1px solid hsl(var(--control-edge));
+    }
+    .mn .mn-toolbar-select .m-select-value {
+      display: block;
+      max-width: 7em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* ═══════════ ⑤ 注脚（TsExitWarning / 组网隧道健康 / 行内反馈）═══════════ */
+
+.identity-recovery {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  color: hsl(var(--fg-dim));
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.identity-recovery > p { margin: 0; }
+
+/*
+ * `notice-banner`（§3.1 第 1 条）：满幅的「图标 + 文字（+ 动作）」条。
+ * 三档语气保持三档 —— 合并会丢掉「未生效」「此处不适用」「已关掉」之间的区别。
+ */
+.mn-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r-sm);
+  background: hsl(var(--surface));
+}
+
+.mn-notice.warn {
+  border-color: hsl(var(--warn-weak));
+}
+
+.mn-notice.err {
+  border-color: hsl(var(--err-weak));
+}
+
+.mn-notice.ok {
+  border-color: hsl(var(--ok-weak));
+}
+
+.mn-notice-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: hsl(var(--warn));
+}
+
+.mn-notice-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.mn-notice-text {
+  margin: 0;
+  min-width: 0;
+  color: hsl(var(--fg-dim));
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+/* 注脚里的动作：不是按钮外形，是句子里的一段可点文字（与桌面同形）。 */
+.mn-notice-act {
+  margin-inline-start: var(--sp-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: hsl(var(--warn));
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/*
+ * Actionable configuration errors stay visible here. Background explanations share the row's i layer.
+ */
+.mn-note {
+  margin: var(--sp-1) 0 0;
+  color: hsl(var(--fg-faint));
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.mn-note.err {
+  color: hsl(var(--err));
+}
+
+/* ═══════════ ⑥ 列表 ═══════════ */
+
+/* 连贯分隔行减少长列表的重复卡框。 */
+.mn-list {
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r);
+  background: hsl(var(--surface));
+  overflow: hidden;
+}
+
+.mn-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-1);
+  border-bottom: 1px solid hsl(var(--hair));
+}
+
+.mn-row-actions { display: flex; flex: none; align-items: center; }
+
+.mn-list.mn-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+  border: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.mn-card-grid[data-node-card-columns='3'] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+
+.mn-card-grid > .mn-list-status { grid-column: 1 / -1; }
+.mn-card-grid > .mn-list-status:empty { display: none; }
+
+.mn-card-grid > .mn-row {
+  min-width: 0;
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r-md);
+  border-color: var(--material-edge);
+  background: var(--material-card);
+  box-shadow: var(--material-card-shadow);
+}
+
+.mn-card-grid .mn-row-main {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+}
+
+.mn-card-grid .mn-name {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mn-card-grid .mn-note { overflow-wrap: anywhere; }
+
+.mn-row.cur {
+  background: hsl(var(--flow-weak));
+  border-inline-start: 3px solid hsl(var(--flow));
+}
+
+.mn-row.sel {
+  background: hsl(var(--surface-2));
+  border-inline-start: 3px solid hsl(var(--flow-hi));
+}
+
+/* The current exit and the batch selection share the dark card surface,
+   with distinct strengths of the existing action accent. */
+@supports (color: color-mix(in srgb, white, black)) {
+  :root[data-theme='dark'] .mn {
+    --node-current-surface: color-mix(in srgb, var(--material-card) 76%, hsl(var(--flow-hi)));
+    --node-selection-surface: color-mix(in srgb, var(--material-card) 82%, hsl(var(--flow-hi)));
+  }
+}
+:root[data-theme='dark'] .mn .mn-row.cur {
+  background-color: var(--node-current-surface, hsl(var(--flow-weak)));
+}
+:root[data-theme='dark'] .mn .mn-row.sel:not(.cur) {
+  background-color: var(--node-selection-surface, hsl(var(--surface-2)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme='dark'] .mn .mn-row { transition: background-color 140ms ease-out; }
+}
+
+/* 整行即主动作（批选态 = 勾选，否则 = 设为出口）。 */
+.mn-row-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 8px 10px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mn-row-main.confirming {
+  outline: 2px solid hsl(var(--flow));
+  outline-offset: -2px;
+}
+
+.mn-row-main:active {
+  opacity: 0.7;
+}
+
+/* Non-numeric status is a sentence, so give it its own line instead of narrowing
+   the consequence badges beside the two secondary actions. Numeric latency stays at the end. */
+.mn-row-main:has(.mn-lat:not([data-numeric])) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.mn-row-main:has(.mn-lat:not([data-numeric])) > .mn-row-copy {
+  flex: none;
+}
+
+/* A short unmeasured label shares the metadata row when the pane fits it.
+ * Explanation and source text retain their own wrapping and reading order. */
+@container mscreen (min-width: 18rem) {
+  :is(.mn-list[data-node-compact-list], :where(.m-page[data-book-tracks] > .mn) > .mn-list:not(.mn-card-grid)) .mn-row-main:has(> .mn-lat > [data-measurement-state='unmeasured']):not(:has(.mn-note,.mn-route-summary,[data-node-source])) {
+    display:grid;
+    grid-template-columns:minmax(0,max-content) minmax(0,1fr);
+    gap:2px var(--sp-2);
+    align-items:center;
+  }
+  :is(.mn-list[data-node-compact-list], :where(.m-page[data-book-tracks] > .mn) > .mn-list:not(.mn-card-grid)) .mn-row-main:has(> .mn-lat > [data-measurement-state='unmeasured']):not(:has(.mn-note,.mn-route-summary,[data-node-source])) > .mn-row-copy {
+    display:contents;
+  }
+  :is(.mn-list[data-node-compact-list], :where(.m-page[data-book-tracks] > .mn) > .mn-list:not(.mn-card-grid)) .mn-row-main:has(> .mn-lat > [data-measurement-state='unmeasured']):not(:has(.mn-note,.mn-route-summary,[data-node-source])) .mn-row-head {
+    grid-column:1 / -1;
+  }
+}
+
+.mn-row-head {
+  display: flex;
+  min-width: 0;
+}
+
+.mn-row-copy {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+/* Expanded mode used to align pills in their own grid cell. They now share the
+   node's copy column, so keep them under the name at every width. */
+.mn-row-copy > .mn-pills {
+  justify-content: flex-start;
+}
+
+.mn-row-copy > .mn-note {
+  display: block;
+}
+
+.mn-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+/* 被启动 gate 剔除的节点：名称降透明（桌面 `.nd-invalid` 同口径），理由另起常驻一行。 */
+.mn-name.invalid {
+  opacity: 0.55;
+}
+
+/*
+ * 行尾延迟位。**分档语义色是本位的全部信息量**（§3.1 第 18 条：行尾数值与每一个颜色角色原样过来）：
+ * 挑快节点在四十行等宽数字里靠的就是这条扫视通道，全档同色等于把它关掉，只剩逐个读数或改排序。
+ * 分档口径复用桌面那条腿（`screens/shared/format.ts#latLevel`，fast<80 / mid<150 / slow<300 / dead），
+ * 颜色角色逐条对齐桌面 `.nd-top .nd-lat.*`（screens.css:135-139）。
+ */
+.mn-lat {
+  flex: 0 1 20%;
+  min-width: 0;
+  color: hsl(var(--fg-dim));
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+  text-align: end;
+}
+
+.mn-lat[data-numeric] {
+  flex: none;
+  white-space: nowrap;
+}
+
+.mn-lat:not([data-numeric]) {
+  flex: none;
+  text-align: start;
+  min-width: 5.5em;
+  font-family: var(--sans);
+  letter-spacing: -0.025em;
+}
+
+.mn-lat.fast {
+  color: hsl(var(--ok));
+}
+
+.mn-lat.mid {
+  color: hsl(var(--flow-hi));
+}
+
+.mn-lat.slow {
+  color: hsl(var(--warn));
+}
+
+.mn-lat.dead {
+  color: hsl(var(--err));
+}
+
+/* `none` = 没测过 / 陈旧 / 结构上不可测。这一档**不许**染成任何语义色：那三种情况说的都是
+   「这里没有一个可信的数」，给它一个绿或红就是替用户断言一件我们并不知道的事。 */
+.mn-lat.none {
+  color: hsl(var(--fg-faint));
+}
+
+.mn-pills {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+}
+
+.mn-route-summary {
+  color: hsl(var(--fg-dim));
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 行内角标。§3.1 第 18 条：entity-row 的**角标胶囊**与每一个颜色角色原样过来，变的只有
+ * 「动作从铺开改为可达」。原型同向（`mobile-home-breakpoints.html:45-46`：`.pill{border-radius:999px}`、
+ * `.pill.proto{background:hsl(var(--flow-weak));color:hsl(var(--flow-hi))}`），kit 与原型不冲突。
+ * 此前这里是中性描边 + 6px 圆角，协议与「可作出口」两颗被降成同一颗灰标签，扫视时分不出来。
+ *
+ * ⚠️ `padding: 2px 6px` 与 `border: 1px` 两条**不许改数**：`styles/text-fit.test.ts:2927-2929`
+ * 现场读它们推算角标可用宽（`MN_PILL_AVAIL` 钉死 258），那道门不在本批射程里。
+ * 故边框保留 1px 占位、改成 `transparent`：几何链不动，视觉上与桌面 `.nd-cap` 的填充胶囊一致。
+ */
+.mn-pill {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 999px; /* radius.pill */
+  background: hsl(var(--surface-3));
+  color: hsl(var(--fg-dim));
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+/* 协议角标 —— 桌面 `.pill.proto`（components.css:67）。 */
+.mn-pill.proto {
+  background: hsl(var(--flow-weak));
+  color: hsl(var(--flow-hi));
+}
+
+/* 「可作出口」—— 桌面 `.nd-cap.exit`（screens.css:144）。 */
+.mn-pill.exit {
+  background: hsl(var(--aurora-weak));
+  color: hsl(var(--aurora-hi));
+}
+
+/*
+ * 本行来自已保存选择，热切收据可能仍为 pending/deferred；它不能声称实时出口已生效。
+ * 因此移动端用 interactive 色表示「已选择」，不复用桌面代表成功的 `.nd-cur` 状态色。
+ * 桌面那颗 `::before` 圆点**不跟**：text-fit 的角标宽度模型只算 padding/border/文字，
+ * 加一个伪元素会让模型低估实际宽度，而重算那道门不在本批射程里。
+ */
+.mn-pill.cur {
+  background: hsl(var(--flow-weak));
+  color: hsl(var(--flow-hi));
+}
+
+.mn-pill.ok {
+  background: hsl(var(--ok-weak));
+  color: hsl(var(--ok));
+}
+
+.mn-pill.warn {
+  background: hsl(var(--warn-weak));
+  color: hsl(var(--warn));
+}
+
+.mn-pill.err {
+  background: hsl(var(--err-weak));
+  color: hsl(var(--err));
+}
+
+.mn-xfer {
+  color: hsl(var(--fg-faint));
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+}
+
+.mn-empty {
+  text-align: center;
+  color: hsl(var(--fg-dim));
+  font-size: 0.875rem;
+}
+
+.mn-empty p {
+  margin: 0;
+}
+
+.mn-empty {
+  --node-empty-mark: url("../../styles/empty-result-inbox.svg");
+  border-radius: var(--r-md);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  min-height: 126px;
+  padding: 15px 12px;
+  border-color: var(--card-surface-edge);
+  background: var(--material-card);
+}
+
+/* A real obstruction can cut the label; keep this read-only card on its measured reading track. */
+.m-page[data-book-occluding] > .mn > .mn-empty:not([data-empty-kind="search"]) {
+  margin-inline-end: max(0px, calc(100% - var(--book-reading-start)));
+}
+
+.mn-empty[data-empty-kind="search"] {
+  --node-empty-mark: var(--empty-search-result-mark);
+  border-radius: var(--r-md);
+}
+
+.mn-empty::before {
+  content: "";
+  inline-size: 28px;
+  block-size: 28px;
+  margin-block-end: 3px;
+  background: hsl(var(--fg-faint));
+  -webkit-mask: var(--node-empty-mark) center / 24px no-repeat;
+}
+
+@supports (mask: none) {
+  .mn-empty::before {
+    mask: var(--node-empty-mark) center / 24px no-repeat;
+  }
+}
+
+.mn-empty[data-empty-kind="search"] small {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: hsl(var(--fg-faint));
+}
+
+/* ═══════════ ⑦ 批量条：停在滚动区底沿（= 底部导航正上方）═══════════ */
+
+/*
+ * `position: sticky; bottom: 0` 而不是 `fixed` + 「导航高 + 安全区」的魔法数：
+ * 那个数住在外壳里、会随外壳变，且待应用条一旦进槽位就会与它重叠。
+ * sticky 让排版自己说出这个位置，外壳改高度时这里零改动。
+ */
+.mn-batch {
+  position: sticky;
+  bottom: var(--m-scroll-safe-b, 0px);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding: var(--sp-2);
+  border: 1px solid hsl(var(--line));
+  border-radius: var(--r);
+  background: hsl(var(--surface-2));
+  /* `--shadow` 是一组裸 HSL 分量（`216 45% 20%`），不是 shadow 值：直接塞进 box-shadow
+     整条声明会被丢弃且不报错。成品阴影只有 `--shadow-pop` 一个。 */
+  box-shadow: var(--shadow-pop);
+}
+
+.mn-batch-count {
+  color: hsl(var(--fg-dim));
+  font-size: 0.8125rem;
+}
+
+/* ═══════════ bottom-sheet ═══════════ */
+
+/*
+ * fixed 的包含块是外壳不滚动的 `.m-screen-viewport`，其显式 layout containment
+ * 不依赖浏览器对 container-type 的隐含行为，也不会让面板随正文滚动。
+ * 打开阻断卡片时，外壳隐藏应用导航，屏内边界扩展到可见视口底部。
+ * 面板自己的内边距保护系统手势区，关闭卡片仍走页头按钮或系统返回。
+ */
+.mn-sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.mn-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: hsl(var(--bg)/0.55);
+  cursor: pointer;
+}
+
+.mn-sheet {
+  position: relative;
+  box-sizing: border-box;
+  max-height: 80%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-2) calc(var(--card-padding) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px))) calc(var(--card-padding) + var(--m-sheet-scroll-padding, var(--m-overlay-safe-b, var(--safe-b)))) calc(var(--card-padding) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
+  border-top-left-radius: var(--r-lg);
+  border-top-right-radius: var(--r-lg);
+  background: hsl(var(--surface));
+  /* `--shadow-sheet` 只在契约 C 的白名单注释里出现过，token 入口并没有定义它 —— 用未定义的
+     变量会让整条 box-shadow 静默失效。取已定义的 `--shadow-pop`（同一族的大柔影）。 */
+  box-shadow: var(--shadow-pop);
+}
+
+/* 拖拽把手：触屏没有「点遮罩关闭」的肌肉记忆，这条是关闭手势的可见承诺。 */
+.mn-sheet-grip {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto var(--sp-3);
+  border-radius: 2px;
+  background: hsl(var(--hair));
+}
+
+.mn-sheet-head {
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--divider-quiet);
+  color: hsl(var(--fg-dim));
+  font-size: 0.9375rem;
+}
+
+.mn-sheet-head h2 { font-size: inherit; font-weight: 600; line-height: 1.35; max-height: 2.7em; overflow-y: auto; }
+.mn-sheet-close {
+  display: grid; place-items: center; flex: none;
+  width: var(--tap-min); min-height: var(--tap-min); padding: 0;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: inherit;
+}
+.mn-sheet-close svg { width: 18px; height: 18px; }
+.mn-sheet-close:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+
+.mn-sheet-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.mn-sheet-row {
+  padding: var(--sp-1) 0;
+}
+
+.mn-sheet-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: hsl(var(--fg));
+  font-family: inherit;
+  font-size: 0.9375rem;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mn-sheet-btn > svg { flex: none; inline-size: 18px; block-size: 18px; }
+
+.mn-sheet-btn:is(:disabled, [data-disabled-reason]) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mn-sheet-row.danger .mn-sheet-btn {
+  color: hsl(var(--err));
+}
+
+/*
+ * 订阅摘要的用量条（W-06，2026-09-06）。
+ *
+ * 桌面 `SubInfoBar` 把 `已用 / 总量` 与一根进度条并排放在一行（`.sub-usage` + `.bar`）；
+ * 这里保持同一形态，只是宽度吃满一行 —— 手机上把数字与条挤成一行会让条短到读不出比例。
+ * 告警档（`subUsage` 的 `warn`，阈值住在 `nodes-logic`，不在这里重定）换色而不是加图标：
+ * 同一条信息在一个位置上用两种符号说两遍是噪声。
+ */
+.mn-sub-usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  color: hsl(var(--fg-dim));
+  font-size: 0.75rem;
+}
+
+.mn-sub-usage.warn {
+  color: hsl(var(--warn));
+}
+
+.mn-sub-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: hsl(var(--surface-3));
+  overflow: hidden;
+}
+
+.mn-sub-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: currentcolor;
+}
+
+
+/* The layer is bounded by m-scroll, which already excludes the shell's top and
+ * bottom safe areas. Do not subtract them again. The panel needs its own side
+ * insets; border-box keeps its padding inside the percentage height cap.
+ */
+:root[data-mobile-os='ios'] .mn-sheet {
+  padding-left: calc(var(--card-padding) + max(0px, var(--safe-l) - var(--m-sheet-outside, 0px)));
+  padding-right: calc(var(--card-padding) + max(0px, var(--safe-r) - var(--m-sheet-outside, 0px)));
+  padding-bottom: var(--card-padding);
+  box-sizing: border-box;
+}
+
+.mn-toolbar-mode { display: contents; }
+.mn-page-actions {
+  --mobile-select-hit: var(--mobile-tap);
+  --mn-action-glyph: 17px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+.mn-page-actions > :is(.m-toolbar-search-field,.m-view-switch) {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+/* Keep the compact navigation edge above the open panel shadow. */
+.m-dock[data-action-compact-bottom]:has(.mn-page-actions) > .m-nav {
+  position: relative;
+  z-index: 33;
+}
+.m-dock .floating-actions-panel:has(> .mn-page-actions) {
+  overflow: hidden auto;
+}
+.mn-page-actions > :is(.m-toolbar-search-toggle,.mn-action-select,.mn-act[aria-pressed]) {
+  position: relative;
+}
+.mn-page-actions > .m-toolbar-search-toggle {
+  z-index: 2;
+}
+.floating-actions-panel .mn-page-actions > .m-toolbar-search-field {
+  z-index: 0;
+  box-sizing: border-box;
+  padding-block: 3px;
+  padding-inline: 6px;
+  gap: 0;
+  border: 1px solid var(--desktop-card-edge);
+  border-radius: var(--r-sm);
+  background: var(--material-card);
+  box-shadow: var(--desktop-card-shadow);
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-act {
+  font-family: Arial, sans-serif;
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-action-select {
+  font-family: var(--sans);
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > :is(.mn-act,.m-toolbar-search-toggle,.mn-action-select),
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .m-view-switch > button {
+  font-weight: var(--floating-action-regular-weight);
+}
+.floating-actions-panel .mn-page-actions.floating-action-tiles > .m-toolbar-search-toggle[aria-expanded="true"] {
+  color: hsl(var(--fg));
+}
+:root[data-mobile-os="android"] .m-dock .floating-actions-panel .mn-page-actions.floating-action-tiles > .m-toolbar-search-toggle[aria-expanded="true"]:not(:disabled,[aria-disabled="true"],[data-disabled-reason],:active) {
+  background: hsl(var(--surface-2));
+}
+.mn-page-actions > :is(.mn-act,.m-toolbar-search-toggle,.mn-action-select) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  gap: var(--sp-1);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--mobile-tap);
+  padding: var(--sp-1);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.mn-page-actions > .mn-act { line-height: normal; }
+.mn-page-actions > .mn-action-select {
+  appearance: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: inherit;
+}
+.mn-page-actions > .mn-action-select .m-select-leading {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.mn-page-actions > button > svg,
+.mn-page-actions > .mn-action-select svg { flex: none; width: var(--mn-action-glyph); height: var(--mn-action-glyph); }
+.mn-page-actions > :is(.mn-act-add,.mn-action-select) { column-gap: 6px; }
+.mn-page-actions > .mn-act-add > svg { width: 15px; height: 15px; }
+.mn-page-actions > :is(.mn-act-locate,.mn-act-speed) > svg { width: 14px; height: 14px; }
+/* P140 uses an outlined Locate tile without an extra resting fill. Keep the
+   common focus, hover, and pressed feedback, and the same disabled state. */
+:root:is([data-fold-posture='tabletop'],[data-fold-posture='book']) .floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-act-locate:not(:hover,:active) {
+  background-color: transparent;
+}
+@media (hover: none) {
+  :root:is([data-fold-posture='tabletop'],[data-fold-posture='book']) .floating-actions-panel .mn-page-actions.floating-action-tiles > .mn-act-locate:not(:active) {
+    background-color: transparent;
+  }
+}
+
+.mn-page-actions > .m-view-switch {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: var(--sp-1);
+  border: 0;
+  background: transparent;
+}
+.mn-page-actions > .m-view-switch > button {
+  display:flex; align-items:center; justify-content:center;
+  min-width:0; width:auto; min-height:var(--mobile-tap);
+  padding:4px 5px; font-size:.75rem;
+}
+.mn-page-actions > .m-view-switch svg { width: 16px; height: 16px; flex:none; }
+.mn-page-actions > .m-view-switch > button > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mn-page-actions > .mn-act[aria-pressed='true'] {
+  color: hsl(var(--flow));
+  background: hsl(var(--flow-weak));
+}
+
+
+/* Book node panels retain their existing list/card views; only a card grid
+   consumes both measured tracks as independent, hinge-safe columns. */
+.m-page[data-book-tracks] > .mn .mn-list.mn-card-grid {
+  grid-template-columns: var(--book-reading-start) var(--book-track-gap) var(--book-reading-end);
+  row-gap: calc(var(--sp-2) + 2px);
+  column-gap: 0;
+}
+.m-page[data-book-tracks] > .mn .mn-card-grid > .mn-row:not(.cur,.sel) {
+  border-color: var(--card-surface-edge,var(--material-edge));
+}
+.m-page[data-book-tracks] > .mn .mn-card-grid > :nth-child(odd of .mn-row) { grid-column: 1; }
+.m-page[data-book-tracks] > .mn .mn-card-grid > :nth-child(even of .mn-row) { grid-column: 3; }
+.m-page[data-book-occluding] > .mn .mn-sub-usage,
+.m-page[data-book-occluding] > .mn .mn-group-strip {
+  max-width: min(100%, calc(var(--book-reading-start) - 24px));
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* One card spans Book. Status stays physically left and actions right,
+   while each group inherits the actual label direction. */
+:root[dir='rtl'] .m-page[data-book-tracks]:not([data-book-occluding]) > .mn > .mn-sub > .mn-sub-head {
+  flex-direction: row-reverse;
+}
+.m-page[data-book-occluding] > .mn > .mn-sub > .mn-sub-head {
+  display: grid;
+  grid-template-columns:
+    minmax(0, calc(var(--book-reading-start) - var(--sp-3) - 1px))
+    minmax(var(--book-track-gap), 1fr)
+    minmax(0, calc(var(--book-reading-end) - var(--sp-3) - 1px));
+  gap: 4px 0;
+}
+.m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-status { grid-area: 1 / 1; }
+.m-page[data-book-tracks] > .mn .mn-sub-head > .mn-sub-actions {
+  justify-content: right;
+  min-width: 0;
+  margin-left: auto;
+  margin-right: 0;
+}
+.m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-actions {
+  grid-area: 1 / 3;
+  justify-self: end;
+  margin: 0;
+}
+:root[dir='rtl'] .m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-status {
+  grid-column: 3;
+}
+:root[dir='rtl'] .m-page[data-book-occluding] > .mn .mn-sub-head > .mn-sub-actions {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.m-page[data-book-tracks] > .mn .mn-list:not(.mn-card-grid) .mn-row-main {
+  max-width: min(100%, var(--book-reading-start));
+  min-width: 0;
+}
+/* On a non-occluding crease, this is one full-width tab rail, whether
+   nodes use list or cards. Keep the existing safe tab limit for real gaps. */
+.m-page[data-book-tracks] > .mn:has(> .mn-list:not(.mn-card-grid)) > .mn-list,
+.m-page[data-book-occluding] > .mn:has(> .mn-list:not(.mn-card-grid)) > .mn-top {
+  box-sizing: border-box;
+  max-inline-size: var(--book-reading-start);
+}
+.m-page[data-book-tracks] > .mn {
+  max-width: none;
+  gap: calc(var(--sp-2) + 2px);
+}
+
+
+/* A wider portrait window beside the UIKit rail uses the shared pane rhythm. */
+@media (min-width: 30em) and (orientation: portrait) {
+  :root[data-ios-native-bar][data-mobile-navigation-rail]:not([data-fold-posture], [data-ios-pad]) .mn {
+    row-gap: var(--m-compact-pane-gap);
+  }
+}
+
+/* While the guided operation sheet owns focus, keep only the node tabs in
+   the background; the Web action fallback returns when the sheet closes. */
+:root[data-ios-native-bar]:has([data-full-window-scrim]) .mn-top > :is(.mn-inline-actions,.mn-toolbar) {
+  display: none;
+}
+:root[data-ios-native-bar] .mn-top:has(> .m-native-commands-bridge[data-ios-page-action-native]) > .mn-inline-actions {
+  display: none;
+}
+@container mchrome (min-width: 52.5em) {
+  :root[data-ios-native-bar]:not([data-fold-posture]) .mn { max-width: none; gap: calc(var(--sp-2) + 2px); }
+  :root[data-ios-native-bar]:not([data-fold-posture]) .mn :is(.mn-sub, .mn-card-grid > .mn-row:not(.cur,.sel)) {
+    border-color: var(--card-surface-edge,var(--material-edge));
+  }
+  :root[data-ios-native-bar]:not([data-fold-posture]) .mn-card-grid[data-node-card-columns='3'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: calc(var(--sp-2) + 2px);
+  }
+}

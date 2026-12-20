@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 状态变化由 QuickControls 推。系统每半小时（下限）的更新只为纠正进程被杀后留下的「已连接」。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:initialLayout="@layout/quick_widget_small"
+    android:minWidth="160dp"
+    android:minHeight="128dp"
+    android:minResizeHeight="128dp"
+    android:previewLayout="@layout/quick_widget_small"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen"
+    tools:targetApi="31" />
