@@ -1157,6 +1157,18 @@ h1[tabindex='-1']:focus-visible { outline: none; }
   border-radius:var(--r);
 }
 .win > .shell > .main > .pending-bar.show.err { border-color:hsl(var(--err)/0.45); }
+/* Keep the 36px notice distinct from its actions. This is desktop-only and
+   deliberately leaves button colors, text, and disabled states to .btn. */
+.win > .shell > .main > .pending-bar.show .pb-acts > .btn.sm{
+  min-block-size:28px;
+  padding-block:2px;
+  line-height:1.35;
+  border-radius:var(--r-xs);
+  justify-content:center;
+}
+.win > .shell > .main > .pending-bar.show .pb-acts > .btn.sm:focus-visible{
+  outline-offset:1px;
+}
 .pd-pop{ max-height:min(320px, 60vh); overflow-y:auto; }
 .pending-bar .pb-acts .spinner{ width:13px; height:13px; }
 .pd-row .pd-eff{ flex:none; white-space:nowrap; font-size:10.5px; color:hsl(var(--fg-faint)); }

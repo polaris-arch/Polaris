@@ -52,3 +52,20 @@ Using Slint 1.19.1 in-process testing backend: four desktop widths (720, 980,
 1360, 1680 logical px), left/right/absent sidebar layouts, scroll retention,
 zero mount/unmount cost, and solid fill parity for both palettes. These do not
 claim any desktop host or actual Apply workflow has passed.
+
+## Desktop action visual checkpoint
+
+The existing 32px action nearly filled the 36px strip. A before/after
+review compared 26px and 28px controls on the same actual App component
+in both themes. Use a 28px action with the existing 6px small radius and
+4px vertical inset in the 36px strip. This leaves the keyboard outline
+inside the border, preserves the current text and solid primary/secondary
+roles, and leaves button width determined by localized content. The strip is
+separated from the status bar by 8px. Do not apply this rule to the inline
+Home warning, mobile pending actions, or controls elsewhere.
+
+The Web reference implements this target; the Slint dock fixture tests only
+the frame until its actions are bound to their existing owner. Run
+`desktop-pending-actions.browser.test.ts` with `POLARIS_BROWSER_TESTS=1`
+to verify actual Chromium geometry, contrast, focus and Chinese/Russian
+layouts. This is not installed-App or Slint action acceptance.

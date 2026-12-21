@@ -294,6 +294,17 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
     expect(overrideCss).toMatch(/\.win > \.shell > \.main > \.pending-bar\.show\.err\s*\{[^}]+border-color:\s*hsl\(var\(--err\)/);
   });
 
+  it('仅桌面待应用条内使用紧凑等高动作，保留形态和清晰可见的焦点环', () => {
+    const prefix = '.win > .shell > .main > .pending-bar.show .pb-acts > .btn.sm';
+    const action = overrideCss.split(prefix + '{')[1]?.split('}')[0] ?? '';
+    expect(action).toMatch(/min-block-size:\s*28px/);
+    expect(action).toMatch(/border-radius:\s*var\(--r-xs\)/);
+    expect(action).not.toMatch(/(?:background|color|outline):/);
+    const focus = overrideCss.split(prefix + ':focus-visible{')[1]?.split('}')[0] ?? '';
+    expect(focus).toMatch(/outline-offset:\s*1px/);
+    expect(focus).not.toMatch(/outline:/);
+  });
+
   it('坑3 popover 不被裁：展开态放开 overflow + `.pd-pop` 自封顶', () => {
     // `.pending-bar{overflow:hidden}` 会把 absolute 子元素 `.pd-pop` 整块裁掉 = 点了没反应。
     // 变异对照：删掉 `.pending-bar.show{overflow:visible}` → 转红。
