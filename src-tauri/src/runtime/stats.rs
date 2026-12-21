@@ -183,6 +183,8 @@ const PARK_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
 /// 独立 label 的 `tray.html`，不订阅任何 stats topic，故不该把它算作「有 UI 消费者」。
 pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
 
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+mod desktop_mailbox;
 mod gate;
 mod projection;
 pub(crate) mod relay;
@@ -191,6 +193,8 @@ mod source;
 mod subscription;
 
 pub(crate) use gate::probe_main_window_visible;
+#[cfg(all(desktop, feature = "slint-desktop-host"))]
+pub(crate) use subscription::DesktopStatsLease;
 pub use subscription::StatsRelay;
 
 #[cfg(test)]

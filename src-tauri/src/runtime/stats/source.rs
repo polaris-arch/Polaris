@@ -342,6 +342,13 @@ pub(super) struct TrafficSample {
     reprime: bool,
 }
 
+#[cfg(all(desktop, feature = "slint-desktop-host"))]
+impl TrafficSample {
+    pub(super) fn desktop_timing(&self) -> (u64, u64, bool) {
+        (self.generation, self.monotonic_ms, self.reprime)
+    }
+}
+
 #[cfg(target_os = "ios")]
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -10,6 +10,13 @@ use std::sync::{Arc, Mutex};
 
 use tauri::AppHandle;
 
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+use super::desktop_mailbox::{AttachError, DesktopMailbox, LeaseId};
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+use super::relay::run_stats_stream_for_host;
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+use super::source::StatsEvent;
+
 use polaris_stats_engine::{
     ConnectionsAggregate, ConnectionsClosedSnapshot, ConnectionsClosedUpdate, StatsAggregator,
     SubscriptionToken, Topic,
@@ -39,7 +46,7 @@ pub(super) struct AggregatePoller {
     /// 连接流任务的归属 epoch；Status 流不共享连接表，固定为 `None`。
     pub(super) connection_epoch: Option<u64>,
     /// 后台任务句柄（abort 作硬兜底，令 sleep/在飞 gRPC 立即取消）。
-    pub(super) handle: tauri::async_runtime::JoinHandle<()>,
+    pub(super) handle: tokio::task::AbortHandle,
 }
 
 #[derive(Debug, Default)]
@@ -231,6 +238,71 @@ pub struct StatsRelay {
     pub(super) connection_lifecycle: Arc<ConnectionStreamLifecycle>,
     /// stats topic（上下行速率 + 累计 + 连接数）的 `SubscribeStatus` 长驻流 relay（`Some` = 在跑）。
     pub(super) stats_poller: Mutex<Option<AggregatePoller>>,
+    #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+    desktop_mailbox: Arc<DesktopMailbox<StatsEvent>>,
+    /// Slot retirement revokes delivery immediately; cancellation of the
+    /// asynchronous source may finish later. Serialize both adapters until
+    /// the retiring source has actually unwound.
+    #[cfg(desktop)]
+    status_worker_turn: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+const DESKTOP_STATS_LABEL: &str = "::desktop-native-status";
+
+/// The UI owns the lease, not the Core process or the status relay registry.
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+pub(crate) struct DesktopStatsLease {
+    relay: Arc<StatsRelay>,
+    id: LeaseId,
+}
+
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+impl DesktopStatsLease {
+    pub(crate) fn set_visible(&self, visible: bool) {
+        if self.relay.desktop_mailbox.set_visible(self.id, visible) {
+            self.relay.gate.bump();
+        }
+    }
+
+    /// This is the same mailbox drained by the compatibility JSON endpoint.
+    /// Return only the observed timing and measured rates, not counters/IDs.
+    #[cfg(feature = "slint-desktop-host")]
+    pub(crate) fn take_rate_observation(
+        &self,
+    ) -> Option<crate::slint_desktop::SlintRateObservation> {
+        self.relay
+            .desktop_mailbox
+            .take_latest(self.id)
+            .map(|event| match event {
+                StatsEvent::Timed {
+                    stats,
+                    traffic_sample,
+                } => crate::slint_desktop::SlintRateObservation::from_timing(
+                    traffic_sample
+                        .as_ref()
+                        .map(|sample| sample.desktop_timing()),
+                    (stats.upload_speed, stats.download_speed),
+                ),
+                StatsEvent::Snapshot(_) => crate::slint_desktop::SlintRateObservation::Unmeasured,
+            })
+    }
+
+    /// Called from the UI event loop; the relay worker only publishes to the bounded mailbox.
+    pub(crate) fn take_latest(&self) -> Result<Option<serde_json::Value>, serde_json::Error> {
+        self.relay
+            .desktop_mailbox
+            .take_latest(self.id)
+            .map(serde_json::to_value)
+            .transpose()
+    }
+}
+
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+impl Drop for DesktopStatsLease {
+    fn drop(&mut self) {
+        self.relay.detach_desktop_stats(self.id);
+    }
 }
 
 impl Default for StatsRelay {
@@ -249,6 +321,10 @@ impl StatsRelay {
             closed_history: Arc::new(Mutex::new(ClosedHistory::default())),
             connection_lifecycle: Arc::new(ConnectionStreamLifecycle::default()),
             stats_poller: Mutex::new(None),
+            #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+            desktop_mailbox: Arc::new(DesktopMailbox::default()),
+            #[cfg(desktop)]
+            status_worker_turn: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -265,6 +341,16 @@ impl StatsRelay {
             .subs
             .lock()
             .map_err(|error| format!("stats subs lock: {error}"))?;
+        // The two host adapters cannot own the one Status worker concurrently.
+        #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+        if topic == Topic::Stats
+            && subs.iter().any(|(label, registered, _)| {
+                *registered == Topic::Stats
+                    && ((label == DESKTOP_STATS_LABEL) != (window_label == DESKTOP_STATS_LABEL))
+            })
+        {
+            return Err("stats relay is owned by another host".into());
+        }
         if subs
             .iter()
             .any(|(label, registered, _)| label == window_label && *registered == topic)
@@ -345,6 +431,21 @@ impl StatsRelay {
         let Some(topic) = parse_topic(topic_str) else {
             return;
         };
+        self.remove_subscription(window_label, topic);
+        // 连接流由四条需求共用：**四条都归零**才停。
+        if matches!(
+            topic,
+            Topic::Connections | Topic::Topology | Topic::Detail | Topic::Closed
+        ) && self.connections_subscriber_count() == 0
+        {
+            self.stop_connections_stream();
+        }
+        if topic == Topic::Stats && self.stats_subscriber_count() == 0 {
+            self.stop_stats_stream();
+        }
+    }
+
+    fn remove_subscription(&self, window_label: &str, topic: Topic) {
         let token = {
             let mut subs = match self.subs.lock() {
                 Ok(g) => g,
@@ -363,17 +464,6 @@ impl StatsRelay {
                 reg.unsubscribe(topic, token);
             }
             self.gate.bump(); // 订阅集变了 → 门重判（下一拍即降流，不空转）
-        }
-        // 连接流由四条需求共用：**四条都归零**才停。
-        if matches!(
-            topic,
-            Topic::Connections | Topic::Topology | Topic::Detail | Topic::Closed
-        ) && self.connections_subscriber_count() == 0
-        {
-            self.stop_connections_stream();
-        }
-        if topic == Topic::Stats && self.stats_subscriber_count() == 0 {
-            self.stop_stats_stream();
         }
     }
 
@@ -574,7 +664,7 @@ impl StatsRelay {
         *slot = Some(AggregatePoller {
             stop,
             connection_epoch: Some(epoch),
-            handle,
+            handle: handle.inner().abort_handle(),
         });
         log::debug!("连接流 relay 已启动");
     }
@@ -615,6 +705,89 @@ impl StatsRelay {
         }
     }
 
+    /// Start one Status stream on the native host's existing executor. Both adapters
+    /// share the slot, subscription registry and upstream rate/timing implementation.
+    #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+    pub(crate) fn attach_desktop_stats(
+        self: &Arc<Self>,
+        executor: &tokio::runtime::Handle,
+        proxy: Arc<ProxyRuntime>,
+        config: Arc<ConfigManager>,
+    ) -> Result<DesktopStatsLease, String> {
+        let mut slot = self
+            .stats_poller
+            .lock()
+            .map_err(|error| error.to_string())?;
+        if slot.is_some() {
+            return Err("stats worker already attached".into());
+        }
+        let id = self.desktop_mailbox.attach().map_err(|error| match error {
+            AttachError::Busy => "stats viewer already attached".to_string(),
+            AttachError::Unavailable => "stats viewer unavailable".to_string(),
+        })?;
+        match self.register_subscription(DESKTOP_STATS_LABEL, Topic::Stats) {
+            Ok(true) => {}
+            other => {
+                self.desktop_mailbox.detach(id);
+                return Err(other
+                    .err()
+                    .unwrap_or_else(|| "stats viewer already registered".into()));
+            }
+        }
+        self.gate.bump();
+        let stop = Arc::new(AtomicBool::new(false));
+        let visible = self.desktop_mailbox.clone();
+        let frames = self.desktop_mailbox.clone();
+        let worker = run_stats_stream_for_host(
+            proxy,
+            config,
+            stop.clone(),
+            StreamGate::stats(self.gate.clone()),
+            move || visible.is_visible(id),
+            move |proxy, target, event| {
+                if target.is_none_or(|target| target.is_current(proxy)) {
+                    frames.publish(id, event);
+                }
+            },
+        );
+        let handle = executor.spawn(run_exclusive_status_worker(
+            self.status_worker_turn.clone(),
+            worker,
+        ));
+        *slot = Some(AggregatePoller {
+            stop,
+            connection_epoch: None,
+            handle: handle.abort_handle(),
+        });
+        Ok(DesktopStatsLease {
+            relay: self.clone(),
+            id,
+        })
+    }
+
+    /// Use the slot lock across revocation and removal so a stale drop cannot
+    /// stop a new attachment. Removing this view does not stop the Core.
+    #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+    fn detach_desktop_stats(&self, id: LeaseId) {
+        let Ok(mut slot) = self.stats_poller.lock() else {
+            return;
+        };
+        if !self.desktop_mailbox.detach(id) {
+            return;
+        }
+        self.remove_subscription(DESKTOP_STATS_LABEL, Topic::Stats);
+        if let Some(poller) = slot.take() {
+            poller.stop.store(true, Ordering::Relaxed);
+            poller.handle.abort();
+        }
+    }
+
+    /// Observable verification of the one Status worker's registered viewers.
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    pub(crate) fn slint_viewer_count(&self) -> usize {
+        self.stats_subscriber_count()
+    }
+
     /// 当前 stats（[`Topic::Stats`]）活跃订阅者数。
     pub(super) fn stats_subscriber_count(&self) -> usize {
         self.gate
@@ -642,17 +815,20 @@ impl StatsRelay {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        let handle = tauri::async_runtime::spawn(run_stats_stream(
+        let worker = run_stats_stream(
             app.clone(),
             proxy,
             config,
             stop.clone(),
             StreamGate::stats(self.gate.clone()),
-        ));
+        );
+        #[cfg(desktop)]
+        let worker = run_exclusive_status_worker(self.status_worker_turn.clone(), worker);
+        let handle = tauri::async_runtime::spawn(worker);
         *slot = Some(AggregatePoller {
             stop,
             connection_epoch: None,
-            handle,
+            handle: handle.inner().abort_handle(),
         });
         log::debug!("stats relay 已启动");
     }
@@ -678,6 +854,18 @@ impl StatsRelay {
             log::debug!("stats relay 已停止");
         }
     }
+}
+
+/// Window detach can abort without blocking its event loop. The replacement
+/// worker may be queued immediately, but cannot poll a second Status source
+/// until Rust drops the retiring source future.
+#[cfg(desktop)]
+pub(super) async fn run_exclusive_status_worker(
+    turn: Arc<tokio::sync::Mutex<()>>,
+    work: impl std::future::Future<Output = ()> + Send,
+) {
+    let _guard = turn.lock().await;
+    work.await;
 }
 
 /// relay spawn 决策（两条流的 `ensure_*` 共用；**须在 slot 锁下**求值）。

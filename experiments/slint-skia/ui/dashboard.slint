@@ -1,0 +1,301 @@
+import { Palette as NativePalette } from "std-widgets.slint";
+import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <Palette> ink: SharedDesign.light;
+    callback activated;
+    height: 32px;
+    min-width: caption.preferred-width + 24px;
+    border-radius: SharedDesign.r-sm;
+    border-width: 1px;
+    border-color: primary ? root.ink.flow : root.ink.line;
+    background: primary ? root.ink.flow-weak : root.ink.surface;
+    caption := Text {
+        text: root.label;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.primary ? root.ink.flow : root.ink.fg;
+        font-size: 13px;
+    }
+    pointer := TouchArea {
+        clicked => { focus.focus(); root.activated(); }
+    }
+    forward-focus: focus;
+    focus := FocusScope {
+        x: 0px;
+        width: 0px; // Keyboard focus must not intercept the sibling pointer target.
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activated(); }
+}
+
+component SideRail inherits Rectangle {
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    width: 142px;
+    background: root.ink.surface;
+    border-radius: SharedDesign.r-lg;
+    border-width: 1px;
+    border-color: root.ink.line;
+    VerticalLayout {
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-2;
+        alignment: start;
+        for name[index] in [
+            root.labels.home, root.labels.connections, root.labels.routing, root.labels.logs, root.labels.settings
+        ]: Rectangle {
+            height: 32px;
+            border-radius: SharedDesign.r-sm;
+            background: index == 0 ? root.ink.flow-weak : transparent;
+            Text {
+                x: SharedDesign.sp-2;
+                width: parent.width - 2 * SharedDesign.sp-2;
+                text: name;
+                color: index == 0 ? root.ink.flow : root.ink.fg-dim;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+                font-size: 13px;
+            }
+        }
+    }
+}
+
+component PendingActions inherits HorizontalLayout {
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    callback apply;
+    callback reset;
+    spacing: SharedDesign.sp-2;
+    alignment: root.rtl ? start : end;
+    if root.rtl: Action { ink: root.ink; label: root.labels.apply; primary: true; activated => { root.apply(); } }
+    Action { ink: root.ink; label: root.labels.reset; activated => { root.reset(); } }
+    if !root.rtl: Action { ink: root.ink; label: root.labels.apply; primary: true; activated => { root.apply(); } }
+}
+
+// Rust publishes one coherent view snapshot; no raw runtime or config state.
+export struct HomeModel {
+    phase: int,
+    exit-kind: int,
+    exit-name: string,
+    upload: string,
+    download: string,
+}
+
+export component Dashboard inherits Window {
+    title: "Polaris · Slint prototype";
+    preferred-width: 1060px;
+    preferred-height: 630px;
+    background: root.ink.bg;
+    min-width: 360px;
+    min-height: 320px;
+    in-out property <int> language: 0;
+    in-out property <bool> dark: NativePalette.color-scheme == ColorScheme.dark;
+    in-out property <bool> fixture: false;
+    in-out property <string> core-status: "";
+    in property <HomeModel> home: { phase: -1, upload: "—", download: "—" };
+    in-out property <string> exit-value: "";
+    in-out property <string> upload-text: "—";
+    in-out property <string> download-text: "—";
+    in-out property <string> traffic-path: "";
+    in-out property <bool> pending: false;
+    callback reset-requested;
+    callback apply-requested;
+    property <Palette> ink: root.dark ? SharedDesign.dark : SharedDesign.light;
+    property <bool> compact: root.width < 760px;
+    property <bool> rtl: root.language == 4;
+    property <Labels> labels: SharedDesign.labels[root.language >= 0 && root.language < 5 ? root.language : 0];
+
+    VerticalLayout {
+        padding: SharedDesign.sp-4;
+        spacing: SharedDesign.sp-3;
+        HorizontalLayout {
+            alignment: root.rtl ? end : start;
+            height: 34px;
+            spacing: SharedDesign.sp-2;
+            Image {
+                width: 29px;
+                height: 29px;
+                source: @image-url("../../../src-tauri/icons/polaris-logo.svg");
+            }
+            Text { text: "Polaris"; color: root.ink.fg; font-size: 22px; vertical-alignment: center; }
+            Text {
+                text: root.fixture ? "FIXTURE · NOT LIVE" : "RENDERER PROBE";
+                color: root.ink.fg-dim;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            workspace := Flickable {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                // Only short viewports scroll: leave existing full-height layout intact.
+                // Keep the footer fixed and use the same cards/tokens in both cases.
+                property <length> content-minimum: 33px + 76px + 126px
+                    + 2 * SharedDesign.sp-3
+                    + (root.pending ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
+                content-width: self.width;
+                content-height: max(self.height, self.content-minimum);
+                interactive: self.height < self.content-minimum;
+                HorizontalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: workspace.width;
+                    height: workspace.content-height;
+                    spacing: SharedDesign.sp-4;
+                    if !root.compact && !root.rtl: SideRail {
+                        labels: root.labels; ink: root.ink;
+                    }
+                    VerticalLayout {
+                        spacing: SharedDesign.sp-3;
+                        HorizontalLayout {
+                            alignment: root.rtl ? end : start;
+                            height: 33px;
+                            Text { text: root.labels.home; color: root.ink.fg; font-size: 23px; vertical-alignment: center; }
+                        }
+                        SurfaceCard {
+                            height: 76px;
+                            ink: root.ink;
+                            VerticalLayout {
+                                padding: SharedDesign.sp-3;
+                                spacing: 4px;
+                                Text { text: root.labels.exit-node; color: root.ink.fg-dim; horizontal-alignment: root.rtl ? right : left; font-size: 12px; }
+                                Text {
+                                    text: root.fixture && root.exit-value != "" ? root.exit-value :
+                                        root.home.phase != 3 ? "—" :
+                                        root.home.exit-kind == 1 ? root.labels.direct-exit :
+                                        root.home.exit-kind == 2 ? root.labels.blocked-exit :
+                                        root.home.exit-kind == 3 && root.home.exit-name != "" ? root.home.exit-name : "—";
+                                    color: root.ink.fg;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    font-size: 16px;
+                                    overflow: elide;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
+                                }
+                            }
+                        }
+                        SurfaceCard {
+                            vertical-stretch: 1;
+                            min-height: 126px;
+                            ink: root.ink;
+                            VerticalLayout {
+                                padding: SharedDesign.sp-3;
+                                spacing: SharedDesign.sp-2;
+                                HorizontalLayout {
+                                    alignment: root.rtl ? end : start;
+                                    Text { text: root.labels.flow; color: root.ink.fg; font-size: 15px; }
+                                }
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    clip: true;
+                                    if root.traffic-path != "": Path {
+                                        viewbox-width: 100;
+                                        viewbox-height: 42;
+                                        stroke: root.ink.dn;
+                                        stroke-width: 1.5px;
+                                        commands: root.traffic-path;
+                                    }
+                                    if root.traffic-path == "": Text {
+                                        text: root.labels.loading;
+                                        color: root.ink.fg-dim;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        font-size: 12px;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: SharedDesign.sp-4;
+                                    alignment: root.rtl ? end : start;
+                                    Text { text: "↓ " + (root.fixture ? root.download-text : root.home.download); color: root.ink.dn; font-size: 14px; }
+                                    Text { text: "↑ " + (root.fixture ? root.upload-text : root.home.upload); color: root.ink.up; font-size: 14px; }
+                                }
+                            }
+                        }
+                        if root.pending: Rectangle {
+                            height: root.compact ? 78px : 52px;
+                            border-radius: SharedDesign.r-lg;
+                            border-width: 1px;
+                            border-color: root.ink.line;
+                            background: root.ink.warn-weak;
+                            if !root.compact: HorizontalLayout {
+                                padding: SharedDesign.sp-3;
+                                spacing: SharedDesign.sp-3;
+                                if root.rtl: PendingActions {
+                                    labels: root.labels; ink: root.ink; rtl: true;
+                                    apply => { root.apply-requested(); }
+                                    reset => { root.reset-requested(); }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.labels.pending;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    vertical-alignment: center;
+                                    color: root.ink.warn; font-size: 13px; overflow: elide;
+                                }
+                                if !root.rtl: PendingActions {
+                                    labels: root.labels; ink: root.ink;
+                                    apply => { root.apply-requested(); }
+                                    reset => { root.reset-requested(); }
+                                }
+                            }
+                            if root.compact: VerticalLayout {
+                                padding: SharedDesign.sp-2;
+                                spacing: 4px;
+                                Text {
+                                    text: root.labels.pending;
+                                    horizontal-alignment: root.rtl ? right : left;
+                                    color: root.ink.warn; font-size: 13px; wrap: word-wrap;
+                                }
+                                PendingActions {
+                                    labels: root.labels; ink: root.ink; rtl: root.rtl;
+                                    apply => { root.apply-requested(); }
+                                    reset => { root.reset-requested(); }
+                                }
+                            }
+                        }
+                    }
+                    if !root.compact && root.rtl: SideRail {
+                        labels: root.labels; ink: root.ink; rtl: true;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 32px;
+            border-radius: SharedDesign.r-sm;
+            border-width: 1px;
+            border-color: root.ink.line;
+            background: root.ink.surface;
+            Text {
+                x: SharedDesign.sp-2;
+                width: parent.width - 2 * SharedDesign.sp-2;
+                text: root.core-status != "" ? root.core-status :
+                    root.home.phase == 3 ? root.labels.running :
+                    root.home.phase == 2 ? root.labels.starting :
+                    root.home.phase == 1 ? root.labels.stopped :
+                    root.home.phase == 0 ? root.labels.unavailable : root.labels.loading;
+                horizontal-alignment: root.rtl ? right : left;
+                vertical-alignment: center;
+                color: root.ink.fg-dim;
+                font-size: 12px;
+            }
+        }
+    }
+}

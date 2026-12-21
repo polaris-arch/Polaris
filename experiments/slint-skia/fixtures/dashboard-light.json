@@ -1,0 +1,11 @@
+{
+  "language": 0,
+  "dark": false,
+  "fixture": true,
+  "exit-value": "Loopback test",
+  "core-status": "UI fixture. No connection or system settings are changed.",
+  "download-text": "246 KiB/s",
+  "upload-text": "23 KiB/s",
+  "traffic-path": "M 0 38 L 9 30 L 16 31 L 23 20 L 31 24 L 36 19 L 42 27 L 49 11 L 55 17 L 62 13 L 70 21 L 78 8 L 84 15 L 91 11 L 100 5",
+  "pending": true
+}

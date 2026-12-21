@@ -1,0 +1,37 @@
+import { SharedDesign } from "../design-system/tokens.slint";
+import { TrafficTrendCard } from "../design-system/traffic-trend-card.slint";
+
+export component TrafficStudy inherits Window {
+    in property <bool> dark: false;
+    in property <string> down-rate: "—";
+    in property <string> up-rate: "—";
+    in property <string> down-path: "";
+    in property <string> up-path: "";
+    background: (dark ? SharedDesign.dark : SharedDesign.light).bg;
+    preferred-width: 760px;
+    preferred-height: 314px;
+    VerticalLayout {
+        padding: SharedDesign.sp-4;
+        spacing: SharedDesign.sp-2;
+        Text {
+            text: "Fixture · no live Core data";
+            color: (root.dark ? SharedDesign.dark : SharedDesign.light).fg-dim;
+            font-size: 11px;
+        }
+        TrafficTrendCard {
+            ink: root.dark ? SharedDesign.dark : SharedDesign.light;
+            title-label: "Traffic";
+            window-label: "Last 60 seconds";
+            down-label: "Download";
+            up-label: "Upload";
+            upper-label: "1.2 MiB/s";
+            compact-ticks: ["−60s", "−30s", "Now"];
+            full-ticks: ["−60s", "−45s", "−30s", "−15s", "Now"];
+            empty-label: "No measured samples";
+            down-rate: root.down-rate;
+            up-rate: root.up-rate;
+            down-path: root.down-path;
+            up-path: root.up-path;
+        }
+    }
+}

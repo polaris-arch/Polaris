@@ -1,0 +1,9 @@
+import { SharedDesign, Palette } from "tokens.slint";
+
+export component SurfaceCard inherits Rectangle {
+    in property <Palette> ink: SharedDesign.light;
+    border-radius: SharedDesign.r-lg;
+    border-width: 1px;
+    border-color: root.ink.line;
+    background: root.ink.surface;
+}

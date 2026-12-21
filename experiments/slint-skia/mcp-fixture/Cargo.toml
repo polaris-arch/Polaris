@@ -1,0 +1,15 @@
+[package]
+name = "polaris-slint-mcp-fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "renderer-software", "compat-1-2"] }
+
+i-slint-backend-testing = { version = "=1.19.1", default-features = false, features = ["renderer-software"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

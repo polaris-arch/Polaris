@@ -206,6 +206,7 @@ path = "src/bin/native-admission-verifier.rs"
 required-features = ["native-production-verification"]
 
 [features]
+slint-desktop-host = []
 native-production-verification = []
 default = ["formal-selection"]
 formal-selection = ["polaris-core-supervisor/formal-selection", "polaris-helper/formal-selection", "polaris-switch-engine/formal-selection"]

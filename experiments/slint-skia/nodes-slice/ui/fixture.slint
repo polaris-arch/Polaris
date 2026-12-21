@@ -1,0 +1,14 @@
+// Purely synthetic design fixture. Never a claim of a real measurement.
+import { NodesPanel } from "nodes.slint";
+export component Fixture inherits NodesPanel {
+    heading: "Nodes";
+    width: 920px;
+    height: 440px;
+    preview-label: "Synthetic fixture · no live Core data";
+    scope-summary: "3 visible nodes · 1 batch-selected";
+    rows: [
+        { id: "fixture-a", name: "Lab A with an exceptionally long display name", source: "Fixture", protocol: "Shadowsocks", status: "142 ms", current-label: "Current Exit", confirmed-runtime-exit: true, status-tone: 1 },
+        { id: "fixture-b", name: "Lab B", source: "Fixture", protocol: "Trojan", status: "Interrupted · last result: 76 ms", saved-label: "Saved exit", batch-label: "Selected", status-tone: 2 },
+        { id: "fixture-c", name: "Lab C", source: "Draft", protocol: "WireGuard", status: "Not testable", pending-label: "Unsaved", status-tone: 0 },
+    ];
+}

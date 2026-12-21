@@ -1,0 +1,18 @@
+// Synthetic fixed labels; status phrases are not general localization policy.
+import { NodesPanel } from "nodes.slint";
+export component RtlNodesFixture inherits NodesPanel {
+    width: 620px;
+    height: 470px;
+    heading: "نودها";
+    preview-label: "دادهٔ آزمایشی · بدون اتصال واقعی";
+    scope-summary: "۳ نود";
+    right-to-left: true;
+    dark: true;
+    mobile: true;
+    mobile-column-cap: 2;
+    rows: [
+        { id: "rtl-a", name: "این نام آزمایشی عمداً بسیار طولانی است", source: "اشتراک آزمایشی", protocol: "Shadowsocks", status: "۱۴۲ میلی‌ثانیه", current-label: "خروجی فعلی", confirmed-runtime-exit: true, status-tone: 1 },
+        { id: "rtl-b", name: "نود آزمایشی دوم", source: "اشتراک", protocol: "Trojan", status: "آزمایش متوقف شد · نتیجهٔ قبلی ۷۶ میلی‌ثانیه", status-tone: 2 },
+        { id: "rtl-c", name: "نود آزمایشی سوم", source: "پیش‌نویس", protocol: "WireGuard", status: "قابل تست نیست", pending-label: "ذخیره‌نشده", status-tone: 0 },
+    ];
+}

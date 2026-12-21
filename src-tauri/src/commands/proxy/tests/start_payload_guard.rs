@@ -85,15 +85,27 @@ fn status_reads_the_exit_after_adopting_the_running_core() {
         2,
         "iOS and Android status reads adopt the running Core"
     );
-    for adopt in adoptions {
-        let rest = &body[adopt..];
-        let refresh = rest
+    let first_adoption = adoptions[0];
+    let android_adoption = adoptions[1];
+    let shared = body.find("crate::ui_read::runtime_snapshot(").unwrap();
+    assert!(first_adoption < shared && shared < android_adoption);
+    let after_android = &body[android_adoption..];
+    assert!(
+        after_android
             .find("refresh_native_auto_observation().await")
-            .expect("status read refreshes the native exit after adopting");
-        let snapshot = rest.find("proxy_status_response(state.proxy())").unwrap();
-        assert!(
-            refresh < snapshot,
-            "the adopted Core's exit is read before its status"
-        );
-    }
+            .unwrap()
+            < after_android
+                .find("proxy_status_response(state.proxy())")
+                .unwrap()
+    );
+
+    let shared_code = crate_code("ui_read.rs");
+    let snapshot = top_level_fn_body(&shared_code, "async fn runtime_snapshot(");
+    assert!(
+        snapshot
+            .find("refresh_native_auto_observation().await")
+            .unwrap()
+            < snapshot.find("proxy_status_response(proxy)").unwrap()
+    );
+    assert!(snapshot.contains("PROXY_STATUS_WRITER_BUSY"));
 }

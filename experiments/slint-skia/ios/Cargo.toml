@@ -1,0 +1,16 @@
+[package]
+name = "polaris-slint-ios-host-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[target.'cfg(target_os = "ios")'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2"] }
+i-slint-core = "=1.19.1"
+i-slint-renderer-skia = "=1.19.1"
+raw-window-handle = "0.6.2"

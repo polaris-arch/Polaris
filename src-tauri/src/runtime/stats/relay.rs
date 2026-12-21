@@ -1002,9 +1002,36 @@ pub(super) async fn run_stats_stream(
     proxy: Arc<ProxyRuntime>,
     config: Arc<ConfigManager>,
     stop: Arc<AtomicBool>,
-    mut gate: StreamGate,
+    gate: StreamGate,
 ) {
     let visible = visibility_source(gate.state.clone(), app.clone());
+    run_stats_stream_for_host(
+        proxy,
+        config,
+        stop,
+        gate,
+        visible,
+        move |proxy, target, event| {
+            if let Some(target) = target {
+                broadcast_stream_event(&app, proxy, target, EVENT_STATS_UPDATED, event);
+            } else {
+                broadcast(&app, EVENT_STATS_UPDATED, event);
+            }
+        },
+    )
+    .await;
+}
+
+/// One production Status stream; renderers supply visibility and delivery only.
+#[cfg(not(target_os = "ios"))]
+pub(super) async fn run_stats_stream_for_host(
+    proxy: Arc<ProxyRuntime>,
+    config: Arc<ConfigManager>,
+    stop: Arc<AtomicBool>,
+    mut gate: StreamGate,
+    visible: impl Fn() -> bool + Send + Sync,
+    emit: impl Fn(&ProxyRuntime, Option<&source::StreamTarget>, StatsEvent) + Send + Sync,
+) {
     let mut meter = StatsAggregator::new();
     // 正在运行但管理口尚不可用时，清零快照没有可用于图表的采样。
     let mut unavailable_running = None;
@@ -1033,7 +1060,7 @@ pub(super) async fn run_stats_stream(
                         traffic_sample: None,
                     }
                 };
-                broadcast(&app, EVENT_STATS_UPDATED, event);
+                emit(&proxy, None, event);
                 unavailable_running = Some(status.running);
             }
             meter.reset(); // 停核 = 旧基线作废（核回来是新的一条生命线，累计从 0 重来）
@@ -1106,7 +1133,7 @@ pub(super) async fn run_stats_stream(
                         // 门关的一瞬可能正好收到一帧（`wait_until(false, ..)` 那条腿还没被调度到）→
                         // emit 前再看一次订阅门，别把帧推给已经没人看的窗口。
                         if gate.topic_open(Topic::Stats) {
-                            broadcast_stream_event(&app, &proxy, &target, EVENT_STATS_UPDATED, event);
+                            emit(&proxy, Some(&target), event);
                             if available {
                                 reprime = false;
                             }

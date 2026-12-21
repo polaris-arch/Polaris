@@ -1,0 +1,17 @@
+[package]
+name = "polaris-slint-native-app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+polaris-application-ui = { path = "../application-ui" }
+polaris = { path = "../../../src-tauri", features = ["slint-desktop-host"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-skia", "accessibility", "compat-1-2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+tempfile = "3"
+
+[build-dependencies]
+slint-build = "=1.19.1"

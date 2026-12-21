@@ -1,0 +1,322 @@
+// Read-only P140-oriented projection. Widths are logical pixels.
+import { Palette, SharedDesign } from "../../design-system/tokens.slint";
+import { SurfaceCard } from "../../design-system/surface-card.slint";
+import { NodePaint, NodeVisuals } from "node-visuals.slint";
+
+export struct NodeRowView {
+    id: string,
+    name: string,
+    source: string,
+    protocol: string,
+    status: string,
+    current-label: string,
+    saved-label: string,
+    pending-label: string,
+    batch-label: string,
+    status-tone: int,
+    confirmed-runtime-exit: bool,
+    batch-selected: bool,
+}
+
+component Tag inherits Rectangle {
+    in property <string> label;
+    in property <string> tag-id;
+    in property <color> ink;
+    accessible-role: text;
+    accessible-id: tag-id;
+    accessible-label: label;
+    height: 18px;
+    border-radius: 999px;
+    value := Text {
+        x: 7px;
+        width: max(0px, parent.width - 14px);
+        text: root.label;
+        color: root.ink;
+        font-size: 10px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        overflow: elide;
+        font-weight: 650;
+    }
+    out property <length> natural-width: value.preferred-width + 14px;
+}
+
+component NodeTile inherits SurfaceCard {
+    in property <NodeRowView> node-data;
+    in property <Palette> colors;
+    ink: colors;
+    in property <NodePaint> paint;
+    in property <bool> rtl;
+    in property <bool> compact;
+    in property <bool> mobile;
+    in property <bool> dark;
+    private property <length> edge: compact ? 13px : 14px;
+    accessible-role: list-item;
+    accessible-id: node-data.id;
+    accessible-label: node-data.name
+        + (node-data.source == "" ? "" : " / " + node-data.source)
+        + (node-data.protocol == "" ? "" : " / " + node-data.protocol)
+        + (node-data.status == "" ? "" : " / " + node-data.status)
+        + (node-data.current-label == "" ? "" : " / " + node-data.current-label)
+        + (node-data.saved-label == "" ? "" : " / " + node-data.saved-label)
+        + (node-data.pending-label == "" ? "" : " / " + node-data.pending-label)
+        + (node-data.batch-label == "" ? "" : " / " + node-data.batch-label);
+
+    background: compact && (node-data.confirmed-runtime-exit || node-data.batch-selected)
+        ? (node-data.confirmed-runtime-exit ? colors.flow-weak : colors.surface-2)
+        : paint.card-face;
+    border-width: compact ? 0px : 1px;
+    border-color: node-data.confirmed-runtime-exit ? colors.flow : (dark ? colors.line.with-alpha(0.78) : colors.line.with-alpha(0.55));
+    border-radius: compact ? 0px : mobile ? NodeVisuals.mobile-radius : SharedDesign.r;
+    clip: true;
+
+    if root.compact: Rectangle {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: 1px;
+        background: root.colors.hair;
+    }
+
+    if root.compact && (root.node-data.confirmed-runtime-exit || root.node-data.batch-selected): Rectangle {
+        x: root.rtl ? parent.width - self.width : 0;
+        y: 0;
+        width: 3px;
+        height: parent.height;
+        background: root.node-data.confirmed-runtime-exit ? root.colors.flow : root.paint.flow-hi;
+    }
+
+    top := Rectangle {
+        x: root.edge;
+        y: root.compact ? 9px : 13px;
+        width: max(0px, parent.width - 2 * root.edge);
+        height: self.status-below ? 43px : 21px;
+        private property <length> dot-gutter: 16px;
+        private property <length> gap: 8px;
+        private property <length> name-floor: min(68px, self.width / 2);
+        private property <length> measured-width: root.node-data.status == "" ? 0px : status-text.preferred-width + 16px;
+        private property <length> pill-width: min(self.width, self.measured-width);
+        private property <bool> status-below: self.measured-width > 0px
+            && self.measured-width + self.name-floor + self.gap + self.dot-gutter > self.width;
+        dot := Rectangle {
+            x: root.rtl ? parent.width - self.width : 0px;
+            y: 6px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.node-data.confirmed-runtime-exit ? root.colors.ok : root.colors.fg-faint;
+        }
+        Text {
+            x: root.rtl ? (top.status-below || top.pill-width == 0px ? 0px : top.pill-width + top.gap) : top.dot-gutter;
+            y: 0px;
+            width: max(0px, top.width - top.dot-gutter -
+                (top.status-below || top.pill-width == 0px ? 0px : top.pill-width + top.gap));
+            height: 20px;
+            text: root.node-data.name + (root.node-data.source == "" ? "" : " · " + root.node-data.source);
+            color: root.colors.fg;
+            font-size: 13.5px;
+            font-weight: 650;
+            overflow: elide;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-id: root.node-data.id + "-name";
+            accessible-label: self.text;
+        }
+        Rectangle {
+            x: root.rtl ? 0px : top.width - self.width;
+            y: top.status-below ? 23px : 0px;
+            width: top.pill-width;
+            height: 20px;
+            visible: root.node-data.status != "";
+            border-radius: 999px;
+            background: root.node-data.status-tone == 1 ? root.paint.ok-weak
+                : root.node-data.status-tone == 2 ? root.colors.warn-weak
+                : root.node-data.status-tone == 3 ? root.colors.flow-weak
+                : root.node-data.status-tone == 4 ? root.paint.err-weak : root.paint.surface-3;
+            accessible-role: text;
+            accessible-id: root.node-data.id + "-status";
+            accessible-label: root.node-data.status;
+            status-text := Text {
+                x: 8px;
+                width: max(0px, parent.width - 16px);
+                text: root.node-data.status;
+                font-size: 11px;
+                font-weight: 680;
+                color: root.node-data.status-tone == 1 ? root.colors.ok
+                    : root.node-data.status-tone == 2 ? root.colors.warn
+                    : root.node-data.status-tone == 3 ? root.paint.flow-hi
+                    : root.node-data.status-tone == 4 ? root.paint.err : root.colors.fg-faint;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Separate pills, in the production reading order. Flex wraps rather
+    // than forcing a long localization, tag, or protocol out of the card.
+    pills := FlexboxLayout {
+        x: root.edge;
+        y: top.y + top.height + (root.compact ? 4px : 8px);
+        width: top.width;
+        height: max(0px, root.height - self.y - 8px);
+        cross-axis-alignment: start;
+        cross-axis-line-alignment: start;
+        flex-direction: root.rtl ? row-reverse : row;
+        spacing-horizontal: 6px;
+        spacing-vertical: 4px;
+        if root.node-data.protocol != "": Tag {
+            width: min(pills.width, self.natural-width);
+            label: root.node-data.protocol;
+            tag-id: root.node-data.id + "-protocol";
+            ink: root.paint.flow-hi; background: root.colors.flow-weak;
+        }
+        if root.node-data.pending-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            label: root.node-data.pending-label;
+            tag-id: root.node-data.id + "-pending";
+            ink: root.colors.fg-dim; background: root.paint.surface-3;
+        }
+        if root.node-data.current-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            label: root.node-data.current-label;
+            tag-id: root.node-data.id + "-current";
+            ink: root.colors.ok; background: root.paint.ok-weak;
+        }
+        if root.node-data.saved-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            label: root.node-data.saved-label;
+            tag-id: root.node-data.id + "-saved";
+            ink: root.colors.fg-dim; background: root.paint.surface-3;
+        }
+        if root.node-data.batch-label != "": Tag {
+            width: min(pills.width, self.natural-width);
+            label: root.node-data.batch-label;
+            tag-id: root.node-data.id + "-batch";
+            ink: root.colors.fg-dim; background: root.paint.surface-3;
+        }
+    }
+}
+
+export component NodesPanel inherits Window {
+    in property <string> preview-label;
+    in property <string> heading;
+    in property <string> scope-summary;
+    in property <string> empty-message;
+    in property <bool> right-to-left;
+    in property <bool> dark;
+    in property <bool> mobile;
+    in property <bool> preferred-list;
+    // Host knows pane-local width, posture and outer window bounds. The view
+    // never infers a hinge or a portrait software split from width alone.
+    in property <bool> force-single-column;
+    in property <bool> tabletop;
+    in property <int> mobile-column-cap: 3;
+    in property <length> mobile-font-size: 16px;
+    in property <length> rem: 16px;
+    in property <[NodeRowView]> rows;
+    preferred-width: 760px;
+    preferred-height: 460px;
+    min-width: 250px;
+    min-height: 200px;
+    private property <Palette> colors: self.dark ? SharedDesign.dark : SharedDesign.light;
+    private property <NodePaint> paint: self.dark ? NodeVisuals.dark : NodeVisuals.light;
+    private property <length> edge: SharedDesign.sp-4;
+    private property <length> grid-width: max(0px, self.width - 2 * self.edge);
+    private property <length> card-gap: 12px;
+    private property <length> two-mobile: tabletop ? 28 * rem : 30 * mobile-font-size + card-gap;
+    private property <length> three-mobile: tabletop ? 43 * rem : 45 * mobile-font-size + 2 * card-gap;
+    private property <int> mobile-columns: force-single-column ? 1 : (mobile-column-cap >= 3 && grid-width >= three-mobile ? 3
+        : mobile-column-cap >= 2 && grid-width >= two-mobile ? 2 : 1);
+    out property <bool> list-mode: preferred-list || (mobile && mobile-columns == 1);
+    out property <int> columns: list-mode || force-single-column ? 1 : mobile ? mobile-columns
+        : grid-width <= 470px ? 1 : max(1, floor((grid-width + card-gap) / (200px + card-gap)));
+    private property <length> tile-gap: list-mode ? 0px : card-gap;
+    private property <length> tile-width: max(0px, (grid-width - (columns - 1) * tile-gap) / columns);
+    // No disabled fake actions. Keep desktop tile rhythm; mobile compact
+    // height allows a secondary status pill and a second row of tags.
+    private property <length> tile-height: list-mode ? 104px : mobile ? 122px : 141px;
+    private property <length> rows-height: rows.length == 0 ? 0px
+        : ceil(rows.length / columns) * (tile-height + tile-gap) - tile-gap;
+    background: self.colors.bg;
+
+    header := VerticalLayout {
+        x: root.edge;
+        y: root.edge;
+        width: root.grid-width;
+        height: self.preferred-height;
+        spacing: SharedDesign.sp-2;
+        if root.preview-label != "": Text {
+            text: root.preview-label;
+            color: root.colors.warn;
+            font-size: 12px;
+            horizontal-alignment: root.right-to-left ? right : left;
+        }
+        Text {
+            text: root.heading;
+            color: root.colors.fg;
+            font-size: 20px;
+            font-weight: 700;
+            horizontal-alignment: root.right-to-left ? right : left;
+        }
+        if root.scope-summary != "": Text {
+            text: root.scope-summary;
+            color: root.colors.fg-dim;
+            font-size: 12px;
+            horizontal-alignment: root.right-to-left ? right : left;
+        }
+    }
+
+    if root.rows.length == 0: Rectangle {
+        x: root.edge;
+        y: header.y + header.height + SharedDesign.sp-2;
+        width: root.grid-width;
+        height: 64px;
+        background: root.paint.card-face;
+        border-radius: SharedDesign.r;
+        Text {
+            x: 12px;
+            width: max(0px, parent.width - 24px);
+            text: root.empty-message;
+            wrap: word-wrap;
+            color: root.colors.fg-dim;
+            horizontal-alignment: root.right-to-left ? right : left;
+            vertical-alignment: center;
+        }
+    }
+    if root.rows.length > 0: Rectangle {
+        x: root.edge;
+        y: header.y + header.height + SharedDesign.sp-2;
+        width: root.grid-width;
+        height: root.list-mode ? min(max(0px, root.height - self.y - root.edge), root.rows-height + 2px)
+            : max(0px, root.height - self.y - root.edge);
+        background: root.list-mode ? root.paint.card-face : transparent;
+        border-width: root.list-mode ? 1px : 0px;
+        border-color: root.colors.line;
+        border-radius: root.list-mode ? SharedDesign.r : 0px;
+        clip: root.list-mode;
+
+        Flickable {
+            x: root.list-mode ? 1px : 0px;
+            y: root.list-mode ? 1px : 0px;
+            width: max(0px, parent.width - 2 * self.x);
+            height: max(0px, parent.height - 2 * self.y);
+            content-width: self.width;
+            content-height: max(self.height, root.rows-height);
+            for row[index] in root.rows: NodeTile {
+                x: (root.right-to-left ? root.columns - 1 - Math.mod(index, root.columns) : Math.mod(index, root.columns))
+                    * (root.tile-width + root.tile-gap);
+                y: floor(index / root.columns) * (root.tile-height + root.tile-gap);
+                width: root.list-mode ? root.grid-width - 2px : root.tile-width;
+                height: root.tile-height;
+                node-data: row;
+                colors: root.colors;
+                paint: root.paint;
+                rtl: root.right-to-left;
+                compact: root.list-mode;
+                mobile: root.mobile;
+                dark: root.dark;
+            }
+        }
+    }
+}

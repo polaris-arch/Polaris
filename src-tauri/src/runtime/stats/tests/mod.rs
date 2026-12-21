@@ -1154,7 +1154,81 @@ fn dummy_poller(connection_epoch: Option<u64>) -> AggregatePoller {
     AggregatePoller {
         stop: Arc::new(AtomicBool::new(false)),
         connection_epoch,
-        handle: tauri::async_runtime::spawn(async {}),
+        handle: tauri::async_runtime::spawn(async {}).inner().abort_handle(),
+    }
+}
+
+#[cfg(desktop)]
+#[tokio::test]
+async fn replacement_status_worker_waits_until_cancelled_source_drops() {
+    let turn = Arc::new(tokio::sync::Mutex::new(()));
+    let (source_entered, wait_for_source) = tokio::sync::oneshot::channel();
+    let (source_lifetime, mut source_dropped) = tokio::sync::oneshot::channel::<()>();
+    let first = tokio::spawn(run_exclusive_status_worker(turn.clone(), async move {
+        // Channel closure is sequenced at cancellation of the pending source.
+        let source = source_lifetime;
+        source_entered.send(()).unwrap();
+        std::future::pending::<()>().await;
+        drop(source);
+    }));
+    wait_for_source.await.unwrap();
+    let mut replacement = Box::pin(run_exclusive_status_worker(turn, async {
+        assert!(matches!(
+            source_dropped.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        ));
+    }));
+    assert!(futures::poll!(replacement.as_mut()).is_pending());
+    first.abort();
+    tokio::time::timeout(std::time::Duration::from_secs(2), replacement)
+        .await
+        .unwrap();
+    assert!(first.await.unwrap_err().is_cancelled());
+}
+
+#[cfg(desktop)]
+#[tokio::test]
+async fn desktop_status_lease_reopens_against_same_cold_runtime() {
+    let root = crate::test_support::TestDir::new("desktop-stats-lease-");
+    let runtime = crate::runtime::AppRuntime::new(root.to_path_buf()).unwrap();
+    let executor = tokio::runtime::Handle::current();
+    let generation = runtime.proxy.core_generation();
+
+    for _ in 0..2 {
+        let lease = runtime
+            .stats
+            .attach_desktop_stats(&executor, runtime.proxy.clone(), runtime.config.clone())
+            .unwrap();
+        assert_eq!(runtime.stats.stats_subscriber_count(), 1);
+        assert!(runtime
+            .stats
+            .register_subscription(MAIN_WINDOW_LABEL, Topic::Stats)
+            .is_err());
+        assert!(runtime
+            .stats
+            .attach_desktop_stats(&executor, runtime.proxy.clone(), runtime.config.clone(),)
+            .is_err());
+        assert!(lease.take_latest().unwrap().is_none());
+
+        lease.set_visible(true);
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if let Some(frame) = lease.take_latest().unwrap() {
+                    break frame;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(frame
+            .get("trafficSample")
+            .is_some_and(serde_json::Value::is_null));
+        drop(lease);
+        assert_eq!(runtime.stats.stats_subscriber_count(), 0);
+        assert!(runtime.stats.stats_poller.lock().unwrap().is_none());
+        assert_eq!(runtime.proxy.core_generation(), generation);
+        assert!(!runtime.proxy.status().running);
     }
 }
 
@@ -1881,7 +1955,8 @@ async fn 全部topic门控口径一致() {
 #[test]
 fn stats_relay是流驱动且emit过订阅门() {
     let src = module_code("runtime/stats");
-    let body = crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_stats_stream(");
+    let body =
+        crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_stats_stream_for_host(");
     assert!(
         !body.contains("first_connection_snapshot"),
         "stats relay 里出现了 `first_connection_snapshot` —— 那条路的累计口径是坏的（含死连接、\

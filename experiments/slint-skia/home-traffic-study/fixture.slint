@@ -1,0 +1,9 @@
+import { TrafficStudy } from "traffic.slint";
+
+// Two distinct source runs: no line bridges the explicitly unmeasured 13s gap.
+export component FlowFixture inherits TrafficStudy {
+    down-rate: "746 KiB/s";
+    up-rate: "122 KiB/s";
+    down-path: "M 0 73 L 25 65 L 50 31 L 75 58 L 105 23 M 170 78 L 200 67 L 230 18 L 260 53 L 300 39";
+    up-path: "M 0 93 L 25 83 L 50 90 L 75 73 L 105 92 M 170 88 L 200 92 L 230 73 L 260 88 L 300 90";
+}

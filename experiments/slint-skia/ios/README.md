@@ -1,0 +1,22 @@
+# UIKit / Slint Metal candidate
+
+Owns a single UIKit scene window with native tabs, navigation, and page sheet. The Rust custom Platform supplies one Skia/Metal adapter per injected UIView. Swift C ABI forwards lifetime, scale/insets, display ticks and primary touches without reparenting a Winit window. Sample titles are isolated fixtures, not additional production translations.
+
+The viewport contract carries a strictly increasing epoch over the bridge.
+Missing, detached or zero-sized geometry retires the current renderer/input
+epoch even when a later layout has identical dimensions. Input requires a
+submission in the current epoch; Skia `Submitted` is not compositor/display
+confirmation. Transient skipped/occluded/timeout outcomes are retried for at
+most four display ticks per mount. Hard failure or the exhausted budget parks
+that epoch; a changed geometry or reactivation may begin a new one.
+Pure Rust state tests and the C header syntax check pass; UIKit native
+compilation is not implied.
+
+The first integration gate is an Apple Silicon iOS simulator build with Xcode 27.1, XcodeGen, and verified Rust iOS simulator toolchain. Build the Rust crate for aarch64-apple-ios-sim, generate the Xcode project from project.yml, pass the absolute Rust target debug directory as SLINT_PROBE_RUST_LIBDIR, and build with CODE_SIGNING_ALLOWED=NO. On hardware, use aarch64-apple-ios plus authorized development signing. No installation has taken place in this prototype.
+
+Acceptance: UIKit tabs stay native, the embedded content is rendered by Slint, a pointer event triggers the real UIKit sheet, and both share the same UIWindowScene. Repeat with a real Duo posture change and verify its actual reserved regions, the original view identity, foreground/background, no stranded Metal work, first responder, IME, and VoiceOver. This candidate does not forward reserved regions, IME or VoiceOver to the Slint platform yet. The original PacketTunnel and quick controls are untouched.
+
+Duo acceptance includes this negative case: begin touch in epoch A, detach or
+enter zero-sized layout, return to identical bounds in epoch B, and deliver A's
+late move/end. They must not open the native sheet. A fresh tap after B submits
+must still open one sheet. Inspect actual display presentation separately.

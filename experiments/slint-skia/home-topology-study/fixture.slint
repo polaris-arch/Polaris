@@ -1,0 +1,51 @@
+import { CompactTopology } from "topology.slint";
+import { StudyPhase, StudyLabels } from "types.slint";
+import { Fixtures } from "generated.slint";
+import { SharedDesign, Palette } from "../design-system/tokens.slint";
+
+// Opt in to an isolated, synthetic layout/render study. Not a product pane.
+export component TopologyStudy inherits Window {
+    title: "Polaris topology study";
+    preferred-width: 390px;
+    preferred-height: 420px;
+    min-width: 300px;
+    min-height: 230px;
+    background: root.ink.bg;
+    in property <int> locale: 0;
+    in property <bool> dark: false;
+    in property <bool> improved: true;
+    in property <StudyPhase> phase: StudyPhase.live;
+    in-out property <string> selected-id: "host:docs";
+    out property <int> visible-host-count: view.visible-host-count;
+    property <Palette> ink: root.dark ? SharedDesign.dark : SharedDesign.light;
+    property <StudyLabels> labels: root.locale >= 0 && root.locale < Fixtures.labels.length ? Fixtures.labels[root.locale] : Fixtures.labels[0];
+
+    Text {
+        x: 14px;
+        y: 7px;
+        width: parent.width - 28px;
+        height: 15px;
+        text: root.locale == 0 ? "合成示例 · 非实时" : root.locale == 2 ? "合成示例 · 非即時" : "SYNTHETIC · NOT LIVE";
+        font-size: 9px;
+        color: root.ink.fg-faint;
+        horizontal-alignment: root.locale == 4 ? right : left;
+        vertical-alignment: center;
+    }
+    view := CompactTopology {
+        x: 12px;
+        y: 25px;
+        width: root.width - 24px;
+        height: root.height - 37px;
+        ink: root.ink;
+        labels: root.labels;
+        hosts: root.phase == StudyPhase.live ? Fixtures.hosts : [];
+        total: Fixtures.total;
+        max-host: Fixtures.max-host;
+        radius: SharedDesign.r;
+        rtl: root.locale == 4;
+        improved: root.improved;
+        phase: root.phase;
+        selected-id: root.selected-id;
+        inspect-requested(id) => { root.selected-id = id == root.selected-id ? "" : id; }
+    }
+}

@@ -293,17 +293,22 @@ pub fn app_lang(app: &AppHandle) -> Lang {
                 .flatten()
         })
         .unwrap_or_default();
+    resolve_host_language(&choice)
+}
+
+/// Share the existing locale migration and OS preference order with native UI hosts.
+pub(crate) fn resolve_host_language(choice: &str) -> Lang {
     #[cfg(target_os = "macos")]
     {
         let system = mac_system_languages();
         if !system.is_empty() {
-            return resolve_effective(&choice, system);
+            return resolve_effective(choice, system);
         }
     }
     let sys = tauri_plugin_os::locale()
         .map(|l| vec![l])
         .unwrap_or_default();
-    resolve_effective(&choice, &sys)
+    resolve_effective(choice, &sys)
 }
 
 // ────────────────────────────────────────────────────────────────────────────

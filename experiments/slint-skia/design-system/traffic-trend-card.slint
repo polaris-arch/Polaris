@@ -1,0 +1,105 @@
+import { SharedDesign } from "tokens.slint";
+import { SurfaceCard } from "surface-card.slint";
+
+// Page-independent: resolved captions and geometry paths enter from the
+// application projection. The component owns no data, sampling or host state.
+export component TrafficTrendCard inherits SurfaceCard {
+    in property <string> title-label: "";
+    in property <string> window-label: "";
+    in property <string> down-label: "";
+    in property <string> up-label: "";
+    in property <string> down-rate: "—";
+    in property <string> up-rate: "—";
+    in property <string> upper-label: "";
+    in property <[string]> compact-ticks;
+    in property <[string]> full-ticks;
+    in property <string> empty-label: "";
+    in property <string> down-path: "";
+    in property <string> up-path: "";
+    private property <bool> has-samples: down-path != "" || up-path != "";
+    VerticalLayout {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        padding: SharedDesign.sp-3;
+        spacing: SharedDesign.sp-3;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            Text {
+                text: root.title-label;
+                color: root.ink.fg;
+                font-size: 15px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.window-label;
+                color: root.ink.fg-dim;
+                font-size: 11px;
+            }
+        }
+        HorizontalLayout {
+            spacing: SharedDesign.sp-4;
+            Text { text: "↓ " + root.down-label + " " + root.down-rate; color: root.ink.dn; font-size: 13px; }
+            Text { text: "↑ " + root.up-label + " " + root.up-rate; color: root.ink.up; font-size: 13px; }
+        }
+        plot-wrap := Rectangle {
+            vertical-stretch: 1;
+            min-height: 106px;
+            accessible-role: image;
+            accessible-label: root.has-samples ? root.title-label : root.empty-label;
+            if !root.has-samples: Text {
+                text: root.empty-label;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: 12px;
+                color: root.ink.fg-dim;
+            }
+            if root.has-samples: Text {
+                x: 0px; y: 0px;
+                text: root.upper-label; color: root.ink.fg-faint; font-size: 11px;
+            }
+            if root.has-samples: Text {
+                x: 0px; y: parent.height - self.height;
+                text: "0"; color: root.ink.fg-faint; font-size: 11px;
+            }
+            if root.has-samples: Rectangle {
+                x: 62px;
+                y: 7px;
+                width: parent.width - 62px;
+                height: parent.height - 14px;
+                for p in [0, 33, 66, 100]: Rectangle {
+                    x: 0px;
+                    y: parent.height * p / 100;
+                    width: parent.width;
+                    height: 1px;
+                    background: root.ink.hair.with-alpha(0.55);
+                }
+                if root.down-path != "": Path {
+                    viewbox-width: 300; viewbox-height: 100;
+                            fit: ImageFit.fill;
+                    commands: root.down-path;
+                    stroke: root.ink.dn;
+                    stroke-width: 1.6px;
+                }
+                if root.up-path != "": Path {
+                    viewbox-width: 300; viewbox-height: 100;
+                            fit: ImageFit.fill;
+                    commands: root.up-path;
+                    stroke: root.ink.up;
+                    stroke-width: 1.6px;
+                    stroke-dash-array: [4px, 3px];
+                }
+            }
+        }
+        Rectangle {
+            height: 18px;
+            if root.has-samples: HorizontalLayout {
+                padding-left: 62px;
+                alignment: space-between;
+                for s in root.width < 520px ? root.compact-ticks : root.full-ticks: Text {
+                    text: s;
+                    color: root.ink.fg-dim;
+                    font-size: 11px;
+                }
+            }
+        }
+    }
+}

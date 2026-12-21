@@ -74,18 +74,7 @@ pub(crate) fn config_store_error<T>(error: polaris_store::StoreError) -> ApiResp
 )]
 #[tauri::command]
 pub fn config_get(state: State<'_, AppRuntime>) -> ApiResponse<Value> {
-    // 启动期一次性配置维护（对齐 上游 `loadConfig` 内联步骤，Polaris 运行时 `load_full` 未接线 →
-    // 收口在前端首个配置入口）：清孤儿 tmp + 回填 clashApiSecret + F29 旧明文密码无损迁移为哈希。best-effort。
-    if let Err(error) = run_startup_maintenance_once(state.config()) {
-        return ApiResponse::err_with_code(error, "CONFIG_SECURITY_MAINTENANCE_FAILED");
-    }
-    match state.config().load_full() {
-        Ok(mut cfg) => {
-            apply_frontend_view(&mut cfg);
-            ApiResponse::ok(cfg)
-        }
-        Err(e) => ApiResponse::err(format!("{e}")),
-    }
+    crate::ui_read::config_snapshot(state.config())
 }
 
 /// 磁盘配置 → **渲染端看到的那一份**的投影。`config_get` 的下发形，也是 [`config_version`] 的定义域。

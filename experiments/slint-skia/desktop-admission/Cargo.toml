@@ -1,0 +1,10 @@
+[package]
+name = "polaris-desktop-admission-proof"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tempfile = "=3.27.0"

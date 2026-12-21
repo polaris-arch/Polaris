@@ -1,0 +1,67 @@
+{
+  "hosts": [
+    {
+      "id": "host:docs",
+      "name": "docs.very-long-project-cdn.example",
+      "recent": true,
+      "connections": 9,
+      "routes": [
+        {
+          "id": "proxy",
+          "name": "SG · Polaris Relay",
+          "count": 5
+        },
+        {
+          "id": "direct",
+          "count": 3
+        },
+        {
+          "id": "block",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "host:assets",
+      "name": "assets.example.net",
+      "connections": 4,
+      "routes": [
+        {
+          "id": "direct",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "host:status",
+      "name": "status.edge.example.org",
+      "connections": 3,
+      "routes": [
+        {
+          "id": "proxy",
+          "name": "SG · Polaris Relay",
+          "count": 2
+        },
+        {
+          "id": "aggregate",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "aggregate:others",
+      "connections": 2,
+      "routes": [
+        {
+          "id": "proxy",
+          "name": "SG · Polaris Relay",
+          "count": 1
+        },
+        {
+          "id": "direct",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

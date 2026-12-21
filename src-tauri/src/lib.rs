@@ -50,10 +50,13 @@ mod response;
 mod runtime;
 #[cfg(any(windows, test))]
 mod session_restore;
+#[cfg(all(desktop, feature = "slint-desktop-host"))]
+pub mod slint_desktop;
 mod startup;
 #[cfg(test)]
 mod test_support;
 mod tray;
+mod ui_read;
 mod window_health;
 #[cfg(windows)]
 mod windows_file_id;

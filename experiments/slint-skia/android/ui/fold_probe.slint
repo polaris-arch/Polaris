@@ -1,0 +1,101 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+
+export component FoldProbe inherits Window {
+    in property <length> pane-left: 0px;
+    in property <length> pane-top: 0px;
+    in property <length> pane-width: 0px;
+    in property <length> pane-height: 0px;
+    in property <string> geometry-label: "等待 Android 窗口数据";
+    in-out property <string> query-text: "";
+    in-out property <bool> dark-preview: false;
+
+    background: root.dark-preview ? @D:bg@ : @L:bg@;
+
+    // The input is instantiated once so a fold/resize does not cancel the IME
+    // composition or lose its transient text. No product storage is connected.
+    if root.pane-width <= 0px || root.pane-height <= 0px : Text {
+        text: root.geometry-label;
+        color: root.dark-preview ? @D:fg-dim@ : @L:fg-dim@;
+        x: 16px;
+        y: 48px;
+        width: max(0px, parent.width - 32px);
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+
+    probe-pane := ScrollView {
+        x: root.pane-left;
+        y: root.pane-top;
+        width: root.pane-width;
+        height: root.pane-height;
+        content-width: self.width;
+        content-height: 218px;
+        enabled: root.pane-width > 0px && root.pane-height > 0px;
+
+        Rectangle {
+            x: 10px;
+            y: 10px;
+            width: max(0px, root.pane-width - 20px);
+            height: 198px;
+            background: root.dark-preview ? @D:surface@ : @L:surface@;
+            border-color: root.dark-preview ? @D:line@ : @L:line@;
+            border-width: 1px;
+            border-radius: 14px;
+            clip: true;
+
+            Text {
+                x: 14px;
+                y: 12px;
+                width: max(0px, parent.width - 28px);
+                text: "Polaris · 折叠屏验证";
+                overflow: elide;
+                font-size: 16px;
+                color: root.dark-preview ? @D:fg@ : @L:fg@;
+            }
+
+            Text {
+                x: 14px;
+                y: 43px;
+                width: max(0px, parent.width - 28px);
+                text: root.geometry-label;
+                wrap: word-wrap;
+                color: root.dark-preview ? @D:fg-dim@ : @L:fg-dim@;
+                font-size: 12px;
+            }
+
+            editor := LineEdit {
+                x: 14px;
+                y: 94px;
+                width: max(0px, parent.width - 28px);
+                height: 48px;
+                placeholder-text: "جست‌وجو · 输入法测试";
+                accessible-label: "输入法测试";
+                text <=> root.query-text;
+            }
+
+            Rectangle {
+                x: 14px;
+                y: 150px;
+                width: max(0px, parent.width - 28px);
+                height: 42px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: root.dark-preview ? @D:line@ : @L:line@;
+                accessible-role: button;
+                accessible-label: "切换浅深主题";
+                accessible-action-default => { root.dark-preview = !root.dark-preview; }
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    text: root.dark-preview ? "深色 · 切换" : "浅色 · 切换";
+                    color: root.dark-preview ? @D:fg@ : @L:fg@;
+                }
+                TouchArea {
+                    clicked => { root.dark-preview = !root.dark-preview; }
+                }
+            }
+        }
+    }
+}

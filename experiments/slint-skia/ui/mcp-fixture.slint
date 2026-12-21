@@ -1,0 +1,8 @@
+// Debug-only: synthetic values and local in-memory callbacks exclusively.
+import { Capture } from "capture-light.slint";
+
+export component McpFixture inherits Capture {
+    language: 1;
+    apply-requested => { self.pending = false; }
+    reset-requested => { self.pending = false; }
+}

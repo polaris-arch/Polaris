@@ -1,0 +1,89 @@
+# Android：原生 UI 与独立系统层
+
+基线 `1964c385bdae9e1d159bddef2051531254289c12`。本目录只交付独立 UI 探针；
+不合入、不启动旧 App 的系统组件，不注册 VPN/开机/磁贴/小组件/推送，
+不连接产品状态源。下述“当前”指该 dev 提交的源代码，不代表这里已经迁移或真机通过。
+
+## 目标边界
+
+- **UI 进程入口**：`NativeActivity` 子类 → 官方 `android-activity` → Rust
+  `android_main`/cdylib → Slint + Skia。同一窗口、焦点和 IME 会话由
+  Slint 管理。Android 窗口桥只传真实 viewport/fold/insets，不负责配置、
+  授权、内核和进程常驻。产品接线时复用共享 Rust UI model，未绑定时显示
+  无产品数据；禁止用演示数据伪装服务在线。
+- **独立 Kotlin 系统层**：系统 Service/Receiver/Provider 由 Android 实例化，
+  依靠 Application、持久配置和系统准入，不通过 Slint、Activity、WebView
+  或 UI 内存锁获得运行资格。系统入口可协作或唤起专用前台许可宿主，
+  但只有 VPN owner 负责隧道和真实状态；没有授权不从后台弹系统许可。
+- **打包**：重建后的产品 Gradle 模块独立维护 AndroidManifest、合规权限和
+  系统资源。不要把 Kotlin 逻辑重写进 Slint，也不要在未验证更新/组件
+  迁移前更改生产 Application ID、组件身份或签名。
+
+## 基线入口与迁移不变量
+
+源路径以下相对于 `src-tauri/gen/android/app/src/main/`；Kotlin 源均在
+`java/com/polaris2/app/`。旧路径是证据，不是新 Gradle 依赖。
+
+| 入口 | 基线证据 | 系统层所有权与需要移除的旧入口 |
+|---|---|---|
+| Application | Manifest `.vpn.PolarisApplication`；`vpn/PolarisApplication.kt` | `Application.onCreate` 准备环境；libbox setup 在自己的后台线程，冷启动不依赖 Activity。按权限保留 App 私有数据/配置，无 UI 自动触发连接。 |
+| VPN Service | `vpn/PolarisVpnService.kt`、`BoxService.kt`、`SystemStart.kt`；Manifest `android.net.VpnService`、`BIND_VPN_SERVICE`、前台服务类型及权限 | Service/BoxService 独占工作生命周期、Tun fd、libbox 和真实状态；处理 `onStartCommand`、通知期限、`onRevoke`、停止/清退。UI 不存活也可运行；用户断开、吊销和省电限制不可变成 UI 自动重试。 |
+| 开机 | `vpn/BootReceiver.kt`；Manifest 系统 `BOOT_COMPLETED`，非导出、`RECEIVE_BOOT_COMPLETED` | Receiver 检查动作、开机设置、已有授权及持久配置准入；合规则交给 Service 异步起核。未授权/未准入不打开任何 Activity。不把启动 receiver 误迁成 launcher 的副作用。 |
+| QS Tile | `vpn/QuickTile.kt`、`QuickControls.kt`；Manifest `BIND_QUICK_SETTINGS_TILE` | TileService 通过 QuickControls 观察 Service 并发起明确用户动作；后台和 UI 冷/无窗口时已授权的启停不依赖 NativeActivity。当前未授权 fallback 会开旧 MainActivity；改为仅前台打开专用权限入口。 |
+| 两种 App Widget | `vpn/QuickWidget.kt` 中 `QuickWidgetSmall`、`QuickWidgetMedium`、`QuickConnectActivity`；Manifest 对应两组 provider XML/非导出 receiver 和非导出 NoDisplay activity | Widget/RemoteViews 用 QuickControls 的独立工作线程生成已确认状态；PendingIntent/NoDisplay 路径保持权限和用户动作边界。未授权时使用许可宿主；不要从 Widget 启动完整 Slint/初始化 WebView，不增加后台授权。 |
+| Permission Host | 尚无独立实现；`vpn/PolarisVpnPlugin.kt:586–648` 的 VPN 授权结果和取消；`MainActivity.kt:363–370` 的 Wi-Fi/局域网授权 launcher，另有 `vpn/ApkInstallPermissionFlow.kt` | 拆成独立非导出 Kotlin 前台许可宿主，分别处理 VPN consent、按需 Wi-Fi/局域网和现有 APK 安装许可，通知授权按适用 SDK 和用户动作接线。先检查是否已授权；拒绝、取消、旋转只完成对应请求，授权回执本身不启动内核。不能把旧 plugin Invoke 和 AppCompat Activity 当成新宿主的生命周期控制器。 |
+| Notification | `vpn/ServiceNotification.kt`；Manifest `POST_NOTIFICATIONS`，Service 有 FGS 要求 | Kotlin Service 管频道、前台通知/状态线程和停止；点击通知的旧 Activity 路由改为新的中性 launch intent。未授权通知的可见性与服务上报不是同一个状态，按目标 SDK 分别验收。 |
+| 远程 Push | 此基线的 app manifest/源码没有远程消息 service/receiver 或 Firebase Messaging 接线；已有是本地/FGS 通知 | 本次不新增空 service，不申请供应商权限，不模拟通知已经有推送。将来如确有产品协议，再单独实现 Kotlin 消息 worker，确保没有 UI 时仍可路由，后台消息不能绕过 VPN 许可。 |
+
+补充的旧路径耦合：`QuickControls.openApp` 和通知点击直接引用旧
+`MainActivity`；新系统层必须收敛成明确用途的中性 launch/consent
+intent。不要把旧 Activity 类保留作隐形转发器。独立的
+`PolarisBackupAgent`/FileProvider、更新 prompt 及包可见性另列生产退休核对，
+本探针不变更对应能力或权限。
+
+## 验收
+
+1. 先无设备：独立构建入口不使用旧宿主构建脚本；APK 清单/ELF 检查核对
+   API 26、ABI、Slint NativeActivity、JNI 信号和无生产权限；验证 viewport
+   去重、生命周期冷/回前台和陈旧回执处理。
+2. 生产系统层后续在同一目标构建验证：从未开 UI 时，BootReceiver、
+   已授权 Tile/Widget、通知停机/系统 revoke 能各自处理；不授权、取消或
+   stale result 不产生连接，不启动窗口；关闭/旋转 UI 不改变现有连接。
+3. 真机门：物理铰链/分屏、系统 IME（含 RTL/混合内容）、TalkBack、
+   回前后台、权限交互和前台通知分开记录。包构建或 headless 截图不代替
+   上述真机结果。
+
+## 本轮交付：可离线验收的 Kotlin 入口与回执
+
+本小模块按现行证据 `1964c385bdae9e1d159bddef2051531254289c12` 实现，暂不进 APK：
+
+- `system-boundary/.../SystemBoundary.kt` 将导航、前台许可入口和 worker 操作拆开。
+  Boot/Always-on 不开窗口；通知仅接受明确的停止动作。手动、Tile/Widget 快捷、
+  Boot 开关和系统 Always-on 分别由可信 owner 提供准入；既不共用一条猜测，
+  也不在这里读／写任何持久配置。
+- `OwnerEvidence` 保留真实进程 epoch、owner 修订、runId/birthNonce 以及
+  Stopping/CleanupUnknown；这里不产生这些状态，也不维护第二套 ledger。
+  停止和实时分流要求与点击时原生展示携带的 attempt 相同；旧通知不能改绑
+  到当前的新 attempt。permit 只能消费一次，且必须在既有 owner 的准入临界
+  区内以最新证据复验、同时认领真实操作，否则只是一个未执行的候选。
+- `ConsentBoundary.kt` 只接收活跃且 resumed 的宿主来启动窗口。取消／旋转
+  只留用于消解旧 OS 回调的占位，迟到/重复回调不会结束新的请求。OS 成功
+  还须重新检查平台权限；返回值只是授权回执，绝不创建一个连接 permit。
+
+下一步接线：从 `BoxService.kt:124–185`、`AndroidNativeMain.kt:3–16,53–70`
+的真实 attempt/准入 owner 提供证据；由 `SystemStart` 的实际准入区别首次
+手动、用户快捷、Boot 和 Always-on。QuickControls/Widget/Tile/通知 adapter
+验证真实系统来源及不可变 PendingIntent，并在可信展示关联停止/分流 attempt。
+权限 Activity 的可恢复结果路由需要维护原始 ticket 关联，确认窗口确实未启动
+或收到系统回执才解除占位；不得从外部 Intent 补造 ticket。Android Service 继续
+独占状态修改与实际工作；Rust/Slint 只消费确认过的状态，不直接运行本模块的 worker。
+
+下面的入口直接编译和运行同一份纯 Kotlin 策略（Kotlin JVM 2.2.21、JDK 17+）：
+
+```sh
+KOTLINC=/path/to/kotlinc tools/check-system-boundary.sh
+```
+
+未接入 Android Gradle、Manifest、PermissionHost、BoxService、QuickControls
+或共享 Rust UI；没有新权限、服务、系统弹窗、配置写入，也没有对真实设备的
+生命周期、PendingIntent、前台服务或 VPN 准入做验收。

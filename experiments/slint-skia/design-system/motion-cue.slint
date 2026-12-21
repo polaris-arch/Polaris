@@ -1,0 +1,31 @@
+// Pure decorative fade; the caller owns committed state, focus and OS preference.
+// Unknown preference is conservative. Replacing only this paint node cancels
+// an in-flight animation if reduced motion is enabled, not the active control.
+export component MotionCue inherits Rectangle {
+    in property <bool> active;
+    in property <bool> reduced-motion: true;
+    in property <duration> interval;
+    in property <easing> curve;
+    in property <color> tone;
+    in property <bool> animate-away: false;
+
+    if !root.reduced-motion: Rectangle {
+        background: root.tone;
+        border-radius: 2px;
+        opacity: 0;
+        accessible-role: none;
+        states [
+            engaged when root.active: {
+                opacity: 1;
+                in { animate opacity { duration: root.interval; easing: root.curve; } }
+                out { animate opacity { duration: root.animate-away ? root.interval : 0ms; easing: root.curve; } }
+            }
+        ]
+    }
+    if root.reduced-motion: Rectangle {
+        background: root.tone;
+        border-radius: 2px;
+        opacity: root.active ? 1 : 0;
+        accessible-role: none;
+    }
+}

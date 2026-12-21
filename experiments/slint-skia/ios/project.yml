@@ -1,0 +1,30 @@
+name: PolarisSlintDuoProbe
+options:
+  deploymentTarget:
+    iOS: '18.5'
+targets:
+  PolarisSlintDuoProbe:
+    type: application
+    platform: iOS
+    sources:
+      - ProbeApp.swift
+      - UIKitDuoHost.swift
+      - MetalSlintSurface.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.polaris.slintduoprobe
+        SWIFT_VERSION: '5.0'
+        SWIFT_OBJC_BRIDGING_HEADER: '$(SRCROOT)/PolarisDuoBridge.h'
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        LIBRARY_SEARCH_PATHS: '$(inherited) $(SLINT_PROBE_RUST_LIBDIR)'
+        OTHER_LDFLAGS: '$(inherited) -lpolaris_slint_ios_host_probe -lSystem -lc++'
+    dependencies:
+      - sdk: UIKit.framework
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: CoreText.framework
+      - sdk: CoreGraphics.framework
+      - sdk: Foundation.framework
+      - sdk: Security.framework

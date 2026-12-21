@@ -364,21 +364,8 @@ pub async fn proxy_get_status(
         {
             ios_system_vpn = None;
         }
-        // Read the exit after any adoption above, so the status that reports the
-        // adopted Core also carries its confirmed node.
-        state.proxy().refresh_native_auto_observation().await;
-        // Preserve lazy configuration loading before the saved-context read.
-        let _ = state.config().with_current(|_| ());
-        // The snapshot shares the config writer mutex with commit fences and other
-        // status reads; wait out such a brief holder instead of surfacing it.
-        let mut response = proxy_status_response(state.proxy());
-        for _ in 0..50 {
-            if response.code.as_deref() != Some("PROXY_STATUS_WRITER_BUSY") {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            response = proxy_status_response(state.proxy());
-        }
+        // Native adoption stays with this host; the shared snapshot runs after it.
+        let mut response = crate::ui_read::runtime_snapshot(state.config(), state.proxy()).await;
         #[cfg(target_os = "android")]
         if let Some(status) = response
             .data
@@ -434,15 +421,9 @@ pub async fn proxy_get_status(
     .await)
 }
 
-/// Shared desktop/mobile command envelope; a failed capture never carries status data.
-pub(crate) fn proxy_status_response(
-    proxy: &crate::runtime::proxy::ProxyRuntime,
-) -> ApiResponse<ProxyStatus> {
-    match proxy.status_with_owned_stop_context() {
-        Ok(status) => ApiResponse::ok(status),
-        Err(error) => ApiResponse::err_with_code(error.to_string(), error.code()),
-    }
-}
+// Preserve the direct post-adoption snapshot and existing fixture call sites.
+#[cfg(any(target_os = "android", test))]
+pub(crate) use crate::ui_read::proxy_status_response;
 
 /// `PROXY_GET_PENDING_CHANGES`：待应用节点差集（config 相对运行核起核快照）。
 ///

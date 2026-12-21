@@ -1,0 +1,104 @@
+// Local synthetic demonstration. No real runtime command or OS inference.
+import { Button } from "std-widgets.slint";
+import { MotionCue } from "../design-system/motion-cue.slint";
+import { SharedDesign, Palette } from "../design-system/tokens.slint";
+
+enum Submission { idle, pending, accepted, rejected }
+
+export component MotionStudy inherits Window {
+    title: "Polaris · 动效样例";
+    preferred-width: 420px;
+    preferred-height: 440px;
+    in property <bool> reduced-motion: true;
+    in property <Palette> ink: SharedDesign.light;
+    background: ink.bg;
+    out property <int> page: current-page;
+    out property <bool> disclosure-open: current-disclosure;
+    out property <int> receipt-id: current-receipt;
+    out property <string> status-text: submission == Submission.pending ? "等待回执"
+        : submission == Submission.accepted ? "已确认"
+        : submission == Submission.rejected ? "未确认" : "尚未操作";
+    out property <duration> page-motion: root.reduced-motion ? 0ms : 160ms;
+    out property <duration> disclosure-motion: root.reduced-motion ? 0ms : 140ms;
+    out property <duration> receipt-motion: root.reduced-motion ? 0ms : 160ms;
+
+    private property <int> current-page: 0;
+    private property <bool> current-disclosure: false;
+    private property <int> current-receipt: 0;
+    private property <Submission> submission: Submission.idle;
+
+    public function commit-page(next: int) {
+        if (next == 0 || next == 1) && next != root.current-page { root.current-page = next; }
+    }
+    public function commit-disclosure(open: bool) {
+        if open != root.current-disclosure { root.current-disclosure = open; }
+    }
+    public function begin-submission(id: int) {
+        if id > root.current-receipt && root.submission != Submission.pending {
+            root.current-receipt = id;
+            root.submission = Submission.pending;
+        }
+    }
+    public function resolve-submission(id: int, accepted: bool) {
+        if id == root.current-receipt && root.submission == Submission.pending {
+            root.submission = accepted ? Submission.accepted : Submission.rejected;
+        }
+    }
+
+    VerticalLayout {
+        padding: SharedDesign.sp-4;
+        spacing: SharedDesign.sp-3;
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            VerticalLayout {
+                Button { text: "概览"; accessible-description: root.page == 0 ? "当前页面" : ""; clicked => { root.commit-page(0); } }
+                MotionCue {
+                    height: 3px; active: root.page == 0; tone: root.ink.flow;
+                    reduced-motion: root.reduced-motion; interval: root.page-motion;
+                    curve: Easing.cubic-bezier(0.32, 0.72, 0, 1); animate-away: true;
+                }
+            }
+            VerticalLayout {
+                Button { text: "日志"; accessible-description: root.page == 1 ? "当前页面" : ""; clicked => { root.commit-page(1); } }
+                MotionCue {
+                    height: 3px; active: root.page == 1; tone: root.ink.flow;
+                    reduced-motion: root.reduced-motion; interval: root.page-motion;
+                    curve: Easing.cubic-bezier(0.32, 0.72, 0, 1); animate-away: true;
+                }
+            }
+        }
+        Text { text: root.page == 0 ? "概览 · 示例内容" : "日志 · 示例内容"; color: root.ink.fg; }
+        Button {
+            text: root.disclosure-open ? "收起说明" : "展开说明";
+            clicked => { root.commit-disclosure(!root.disclosure-open); }
+        }
+        Rectangle {
+            height: 34px;
+            MotionCue {
+                width: 3px; height: parent.height; active: root.disclosure-open; tone: root.ink.flow;
+                reduced-motion: root.reduced-motion; interval: root.disclosure-motion; curve: Easing.ease-out;
+            }
+            Text {
+                x: 10px; height: parent.height; vertical-alignment: center;
+                visible: root.disclosure-open; text: "说明内容立即出现"; color: root.ink.fg;
+            }
+        }
+        Button { text: "提交样例"; clicked => { root.begin-submission(root.receipt-id + 1); } }
+        HorizontalLayout {
+            spacing: SharedDesign.sp-2;
+            Button { text: "模拟成功回执"; clicked => { root.resolve-submission(root.receipt-id, true); } }
+            Button { text: "模拟失败回执"; clicked => { root.resolve-submission(root.receipt-id, false); } }
+        }
+        Rectangle {
+            height: 32px;
+            MotionCue {
+                width: 3px; height: parent.height;
+                active: root.submission == Submission.accepted || root.submission == Submission.rejected;
+                tone: root.submission == Submission.accepted ? root.ink.ok : root.ink.warn;
+                reduced-motion: root.reduced-motion; interval: root.receipt-motion; curve: Easing.ease-out;
+            }
+            Text { x: 10px; height: parent.height; vertical-alignment: center; text: root.status-text; color: root.ink.fg; }
+        }
+        Text { text: "仅样例，不访问运行时"; color: root.ink.fg-dim; }
+    }
+}
