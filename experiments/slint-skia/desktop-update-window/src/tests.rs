@@ -1,0 +1,229 @@
+use std::{cell::RefCell, rc::Rc};
+
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use polaris_updater::popup::{PopupSession, PopupTransport, UpdateErrCode, UpdatePopupState};
+use slint::{
+    platform::{Key, PointerEventButton, WindowEvent},
+    ComponentHandle,
+};
+
+use super::*;
+
+struct NoTransport;
+impl PopupTransport for NoTransport {
+    fn send_state(&self, _: &UpdatePopupState) -> Result<(), String> {
+        Ok(())
+    }
+    fn set_content_height(&self, _: u32) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn fixture(locale: &str) -> (PopupSession<NoTransport>, BoundPopupView) {
+    i_slint_backend_testing::init_no_event_loop();
+    let mut owner = PopupSession::new(NoTransport);
+    assert!(owner.view().is_none());
+    owner.open(UpdatePopupState::remind("v2", "v1"));
+    let view = BoundPopupView::seed(&owner.view().unwrap(), locale, false).unwrap();
+    view.window().show().unwrap();
+    (owner, view)
+}
+
+fn button(panel: &BoundPopupView, label: &str) -> ElementHandle {
+    ElementQuery::from_root(panel.window())
+        .match_accessible_role(AccessibleRole::Button)
+        .match_accessible_label(label)
+        .find_first()
+        .unwrap_or_else(|| panic!("missing visible button {label}"))
+}
+
+fn stage(
+    owner: &mut PopupSession<NoTransport>,
+    panel: &mut BoundPopupView,
+    state: UpdatePopupState,
+) {
+    owner.reuse(state).unwrap();
+    assert_eq!(
+        panel.refresh(&owner.view().unwrap(), "en-US", false),
+        Refresh::Displayed
+    );
+}
+
+#[test]
+fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_frame() {
+    let (mut owner, mut view) = fixture("en-US");
+    let window = view.window().window();
+    assert_eq!((window.size().width, window.size().height), (380, 184));
+    assert_eq!(view.window().get_model().title, "New Version v2");
+    assert_eq!(view.window().get_model().detail, "Current v1");
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(32, Some(2048), None),
+    );
+    assert_eq!(view.window().window().size().height, 116);
+    assert_eq!(view.window().get_model().detail, "2.00 KB");
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::done(None, "/private/cache/Polaris.deb"),
+    );
+    assert_eq!(view.window().get_model().detail, "v2 · Polaris.deb");
+    assert_eq!(view.window().get_model().percentage, 100);
+    stage(&mut owner, &mut view, UpdatePopupState::no_update(None));
+    assert_eq!(
+        view.window().get_model().detail,
+        "This check found no package for v2"
+    );
+    assert_eq!(view.window().get_model().percentage, 0);
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::error(UpdateErrCode::RecheckFailed, "private diagnostic"),
+    );
+    assert_eq!(view.window().window().size().height, 152);
+    assert_eq!(view.window().get_model().detail, "Update check failed");
+    assert_eq!(view.window().get_model().pane, UpdatePane::Error);
+}
+
+#[test]
+fn mouse_and_keyboard_emit_intent_only_and_progress_refresh_keeps_focused_button() {
+    let (mut owner, mut view) = fixture("en-US");
+    let received = Rc::new(RefCell::new(Vec::new()));
+    let sink = received.clone();
+    view.window()
+        .on_intent(move |intent| sink.borrow_mut().push(intent));
+    button(&view, "Changelog").mock_single_click(PointerEventButton::Left);
+    assert_eq!(*received.borrow(), [UpdateIntent::ViewLog]);
+    assert!(matches!(
+        owner.view().unwrap().body,
+        PopupBody::Remind { .. }
+    ));
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(0, None, None),
+    );
+    button(&view, "Continue in Background").mock_single_click(PointerEventButton::Left);
+    assert_eq!(
+        *received.borrow(),
+        [UpdateIntent::ViewLog, UpdateIntent::Cancel]
+    );
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(50, Some(1), Some(2)),
+    );
+    for key in [Key::Return, Key::Escape] {
+        view.window()
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    }
+    assert_eq!(
+        *received.borrow(),
+        [
+            UpdateIntent::ViewLog,
+            UpdateIntent::Cancel,
+            UpdateIntent::Cancel,
+            UpdateIntent::Close
+        ]
+    );
+    assert!(matches!(
+        owner.view().unwrap().body,
+        PopupBody::Progress { .. }
+    ));
+}
+
+#[test]
+fn existing_locales_keep_in_bounds_and_reopened_owner_cannot_feed_previous_window() {
+    let (mut owner, mut view) = fixture("en-US");
+    for locale in ["zh-CN", "zh-TW", "en-US", "ru", "fa"] {
+        assert_eq!(
+            view.refresh(&owner.view().unwrap(), locale, true),
+            Refresh::Displayed
+        );
+        assert_eq!(view.window().get_model().rtl, locale == "fa");
+        let buttons = ElementQuery::from_root(view.window())
+            .match_accessible_role(AccessibleRole::Button)
+            .find_all();
+        assert_eq!(buttons.len(), 5, "{locale}");
+        for b in buttons {
+            let p = b.absolute_position();
+            let s = b.size();
+            assert!(
+                p.x >= 0.0 && p.y >= 0.0 && p.x + s.width <= 380.0 && p.y + s.height <= 184.0,
+                "{locale}: {p:?} {s:?}"
+            );
+        }
+    }
+    owner.reset();
+    assert!(owner.view().is_none());
+    owner.open(UpdatePopupState::remind("v3", "v2"));
+    assert_eq!(
+        view.refresh(&owner.view().unwrap(), "en-US", false),
+        Refresh::StaleWindow
+    );
+    assert_ne!(view.window().get_model().title, "New Version v3");
+}
+
+#[test]
+fn progress_labels_follow_legacy_binary_units_and_decimal_precision() {
+    for (bytes, expected) in [
+        (0, "0 B"),
+        (1023, "1023 B"),
+        (1024, "1.00 KB"),
+        (10_496, "10.3 KB"),
+        (102_400, "100 KB"),
+        (2_147_483_648, "2.00 GB"),
+    ] {
+        assert_eq!(byte_label(bytes), expected);
+    }
+}
+
+#[test]
+fn fixture_palette_matches_existing_desktop_popup_stylesheet_in_both_themes() {
+    let (_owner, view) = fixture("en-US");
+    let css = include_str!("../../../../ui/src/update-popup/style.css");
+    let palettes = view.window().global::<PopupInk>();
+    for (selector, palette) in [
+        (":root {", palettes.get_dark()),
+        (":root[data-theme='light'] {", palettes.get_light()),
+    ] {
+        let source = css
+            .split_once(selector)
+            .unwrap()
+            .1
+            .split_once('}')
+            .unwrap()
+            .0;
+        for (key, actual) in [
+            ("surface", palette.surface),
+            ("text", palette.text),
+            ("text-dim", palette.dim),
+            ("accent", palette.accent),
+            ("action-hover", palette.accent_hover),
+            ("action-pressed", palette.accent_down),
+            ("on-accent", palette.on_accent),
+            ("err", palette.error_color),
+            ("border", palette.edge),
+            ("control-edge", palette.control_edge),
+            ("ring", palette.ring),
+            ("hover", palette.hover),
+            ("track", palette.track),
+            ("badge-accent", palette.badge_text),
+            ("badge-surface", palette.badge_surface),
+        ] {
+            let hex = source
+                .split_once(&format!("--{key}: #"))
+                .unwrap()
+                .1
+                .split_once(';')
+                .unwrap()
+                .0;
+            let rgb = u32::from_str_radix(hex, 16).unwrap();
+            let expected =
+                slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+            assert_eq!(actual, expected, "{selector} {key}");
+        }
+    }
+}

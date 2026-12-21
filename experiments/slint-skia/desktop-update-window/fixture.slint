@@ -1,0 +1,17 @@
+import { DesktopUpdatePanel, UpdateModel, UpdateIntent, PopupInk } from "popup.slint";
+export { UpdateModel, UpdateIntent, PopupInk }
+export component UpdatePopupFixture inherits Window {
+    in property <UpdateModel> model;
+    in property <bool> dark;
+    in property <string> window-title;
+    title: root.window-title;
+    callback intent(UpdateIntent);
+    forward-focus: panel;
+    panel := DesktopUpdatePanel {
+        width: parent.width;
+        height: parent.height;
+        model: root.model;
+        ink: root.dark ? PopupInk.dark : PopupInk.light;
+        intent(action) => { root.intent(action); }
+    }
+}
