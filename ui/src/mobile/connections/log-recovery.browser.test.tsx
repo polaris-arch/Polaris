@@ -1131,11 +1131,11 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
       await page.evaluate(() => (window as any).__mobileLogRecovery.setLanguage('zh-CN'));
       await page.waitForFunction(() => (window as any).__mobileLogRecovery.language() === 'zh-CN');
       const go = (name: string) => page.getByRole('tab', { name, exact: true }).click();
-      for (const [width, capsule, action, leading] of [
-        [320, 236, 44, 24],
-        [375, 236, 44, 69.5],
-        [390, 248, 48, 71],
-        [414, 248, 48, 83],
+      for (const [width, capsule, leading] of [
+        [320, 236, 16],
+        [375, 236, 69.5],
+        [390, 248, 71],
+        [414, 248, 83],
       ]) {
         await page.setViewportSize({ width, height: 760 });
         await expect.poll(() => navigation.boundingBox()).toMatchObject({ x: leading, width: capsule, height: 52 });
@@ -1145,7 +1145,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
           return Math.abs(mark.x + mark.width / 2 - tab.x - tab.width / 2) < 1;
         })).toBe(true);
         const trigger = (await launcher.boundingBox())!;
-        expect(trigger).toMatchObject({ width: action, height: action });
+        expect(trigger).toMatchObject({ width: 52, height: 52 });
         expect(trigger.x).toBe(leading + capsule + 8);
         expect(width - trigger.x - trigger.width).toBeGreaterThanOrEqual(8);
         if (width === 320) {
@@ -1159,7 +1159,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         }
         await go('概览');
         await expect.poll(() => launcher.count()).toBe(0);
-        const overviewWidth = width === 320 ? 272 : capsule;
+        const overviewWidth = width === 320 ? 288 : capsule;
         await expect.poll(() => navigation.boundingBox()).toMatchObject({ x: (width - overviewWidth) / 2, width: overviewWidth, height: 52 });
         await go('日志');
       }
@@ -1191,7 +1191,7 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile log ownership 
         }, { inset, scale });
         await expect.poll(async () => {
           const [nav, button] = await Promise.all([capsule.boundingBox(), action.boundingBox()]);
-          return nav && button ? Math.abs(nav.y + nav.height / 2 - button.y - button.height / 2) : Infinity;
+          return nav && button ? Math.max(Math.abs(nav.y - button.y), Math.abs(nav.height - button.height)) : Infinity;
         }, { message: `width ${width}, inset ${inset}, scale ${scale}` }).toBeLessThan(0.2);
       }
     } finally { await page.close(); }

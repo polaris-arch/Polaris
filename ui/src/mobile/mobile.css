@@ -1047,30 +1047,6 @@ button.m-pending-text {
   background-color: var(--material-card);
   box-shadow: inset 0 0 0 1px var(--navigation-capsule-edge), var(--navigation-capsule-shadow);
 }
-/* The capsule is clear glass on a phone: no face of its own, only blur, a light rim and a lift. Its companion copies this paint.
- * WebKit matches neither value of the transparency query, so glass is the default and only `reduce` removes it. */
-@supports (backdrop-filter: blur(12px)) {
-  :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs,
-  :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
-  :root[data-mobile-os][data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock]:has(> .m-pending-slot:empty) > .m-nav,
-  :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock > .m-nav,
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail]):not([data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav {
-    border-color: var(--dock-action-rim);
-    background: none;
-    box-shadow: inset 0 1px 1px var(--dock-action-rim), 0 0 0 .5px hsl(var(--fg) / .14), var(--dock-action-lift);
-    backdrop-filter: blur(12px);
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs,
-  :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
-  :root[data-mobile-os][data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock]:has(> .m-pending-slot:empty) > .m-nav,
-  :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock > .m-nav,
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail]):not([data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav {
-    background-color: var(--material-card);
-    backdrop-filter: none;
-  }
-}
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='left'] .m-nav-tabs { margin-right: auto; }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='right'] .m-nav-tabs { margin-left: auto; }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-item {
@@ -1190,7 +1166,7 @@ button.m-pending-text {
     }
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav {
       margin-block: min(var(--sp-1), var(--m-overlay-safe-b));
-      padding-block: min(var(--sp-1), var(--m-overlay-safe-b));
+      padding-block: var(--m-compact-nav-block-pad, min(var(--sp-1), var(--m-overlay-safe-b)));
     }
     :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] .m-dock:has(> .m-pending-slot:empty) .m-nav,
     :root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] .m-nav {

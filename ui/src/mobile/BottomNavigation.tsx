@@ -67,10 +67,13 @@ export function BottomNavigation({
       placeMark();
       void mark.offsetWidth;
       mark.style.transition = '';
+      // The five tabs and their companion share the smallest available icon box.
+      let glyph = Infinity;
       for (const item of items) {
         if (!item.offsetWidth || !item.offsetHeight) continue;
-        item.style.setProperty('--m-nav-glyph', `${mobileNavGlyphSize(item.offsetWidth, item.offsetHeight)}px`);
+        glyph = Math.min(glyph, mobileNavGlyphSize(item.offsetWidth, item.offsetHeight));
       }
+      if (Number.isFinite(glyph)) navRef.current?.parentElement?.style.setProperty('--m-nav-glyph', `${glyph}px`);
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;

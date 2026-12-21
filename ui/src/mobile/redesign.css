@@ -889,14 +889,17 @@
 }
 
 /* Independent companion to Web navigation. Native hosts retain their own controls. */
+.m-dock { --m-bottom-action-size:var(--m-web-nav-height, var(--nav-h)); }
 .m-dock > .floating-action-dock:empty { display:none; }
-/* Shared Android capsule material. Each carrier still owns placement and safe insets. */
+/* The fold only selects the available pane. No separate strip behind the capsule. */
+:root[data-mobile-os='android'] .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) {
+  background:transparent;
+  border-top-color:transparent;
+}
 :root[data-mobile-os='android']:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav,
 :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .m-nav > .m-nav-tabs {
-  border:1px solid var(--navigation-capsule-edge);
+  border:1px solid transparent;
   border-radius:var(--m-capsule-radius,calc(var(--nav-h) / 2));
-  background:var(--material-card);
-  box-shadow:var(--navigation-capsule-shadow);
 }
 :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .m-nav {
   border:0;
@@ -913,7 +916,6 @@
   --m-action-margin:max(var(--sp-4), var(--safe-l), var(--safe-r));
   --m-bottom-margin:max(var(--safe-l), var(--safe-r), clamp(var(--sp-2), calc((100% - 6 * var(--tap-min) - var(--m-action-gap)) / 2), var(--sp-4)));
   --m-dock-content-width:min(calc(100% - 2 * var(--m-bottom-margin)), 500px);
-  --m-bottom-action-size:clamp(var(--tap-min), calc(100vw - 2 * var(--m-action-margin) - 5 * var(--tap-min) - var(--m-action-gap)), var(--nav-h));
 }
 /* The reference caps the capsule itself at 500 px, not the combined dock. */
 :root[data-mobile-os='android']:not([data-mobile-navigation-rail]) .m-dock:is(:has(> .floating-action-dock:not(:empty)), [data-action-lower-dock]) {
@@ -924,10 +926,8 @@
   margin-inline-start:calc((100% - var(--m-dock-content-width)) / 2) !important;
   margin-inline-end:0 !important;
   box-sizing:border-box;
-  border:1px solid var(--material-edge);
+  border:1px solid transparent;
   border-radius:calc(var(--nav-h) / 2);
-  background:var(--material-card);
-  box-shadow:var(--material-card-shadow);
 }
 :root:not([data-mobile-navigation-rail]) .m-dock:has(> .floating-action-dock:not(:empty)) > .m-nav .m-nav-item {
   min-width:var(--tap-min);
@@ -935,91 +935,11 @@
 .m-dock > .floating-action-dock:not(:empty) {
   position:absolute;
   inset-inline-end:calc((100% - var(--m-dock-content-width)) / 2);
-  inset-block-end:calc(var(--m-web-nav-center-from-end, calc(var(--m-dock-safe-b, var(--safe-b)) + var(--nav-h) / 2)) - var(--m-bottom-action-size) / 2);
+  inset-block-end:var(--m-web-nav-bottom, var(--m-dock-safe-b, var(--safe-b)));
   z-index:32;
   --action-dock-size:var(--m-bottom-action-size);
 }
-.m-dock .floating-actions-trigger,
-.m-dock .floating-actions > [data-ios-page-actions] > .mc-btn,
-.m-dock .floating-actions > .mr-acts > .mr-btn {
-  border-radius:50%;
-}
-/* Paint the Web companion as a separate raised face. An active UIKit host
-   owns its button; the regular phone rules here only apply to a mounted Web dock. */
-:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child) {
-  position: relative;
-  isolation: isolate;
-  width: var(--m-rail-action-width, var(--action-dock-size));
-  height: var(--action-dock-size);
-  min-width: var(--m-rail-action-width, var(--action-dock-size));
-  min-height: var(--action-dock-size);
-  color: hsl(var(--fg));
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--r-pill, 999px);
-  box-shadow: none;
-}
-/* The portrait companion has an outer card face beneath the existing raised rim. */
-:root:is([data-mobile-os='android'], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]))):where(:not([data-mobile-navigation-rail], [data-fold-posture]))
-  .m-dock:where([data-action-compact-bottom]) :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child),
-:root:where([data-mobile-os='ios'][data-fold-posture='tabletop']) .m-dock[data-action-lower-dock]
-  :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child) {
-  background:var(--material-card);
-  border-color:var(--card-surface-edge);
-  border-radius:50%;
-  box-shadow:var(--material-card-shadow);
-}
-:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):not(:disabled, [aria-disabled='true'], [data-disabled-reason])::before {
-  content: '';
-  position: absolute;
-  inset: 1px;
-  border: 1px solid var(--dock-action-edge);
-  border-radius: inherit;
-  background: var(--material-card);
-  box-shadow: inset 0 1px 0 var(--dock-action-rim), var(--dock-action-lift);
-  pointer-events: none;
-  z-index: -1;
-  transition: box-shadow 140ms ease-out;
-}
-:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):is(:disabled, [aria-disabled='true'], [data-disabled-reason]) {
-  color: hsl(var(--fg-disabled));
-}
-@media (hover: hover) {
-  :root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):hover::before {
-    box-shadow: inset 0 1px 0 var(--dock-action-rim), var(--dock-action-hover);
-  }
-}
-:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child):is(:active, [aria-expanded='true'])::before {
-  box-shadow: var(--dock-action-press);
-}
-/* The open Web rail companion shows the same pressed elevation on its hit area. */
-:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock .floating-action-dock .floating-actions > button.floating-actions-trigger[aria-expanded='true'] {
-  box-shadow: var(--m-rail-action-open-shadow, var(--dock-action-press));
-}
-:root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child) svg {
-  width: clamp(17px, calc(var(--action-dock-size) * .36), 22px);
-  height: clamp(17px, calc(var(--action-dock-size) * .36), 22px);
-}
-@media (prefers-reduced-motion: reduce) {
-  :root:is([data-mobile-os='android'], [data-ios-native-bar], :where([data-mobile-os='ios'][data-ios-layout-source='uikit-viewport'][data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular']:not([data-ios-pad], [data-mobile-navigation-rail], [data-fold-posture]), [data-mobile-os='ios'][data-fold-posture='tabletop']:has(.m-dock[data-action-lower-dock]))) .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child)::before {
-    transition: none;
-  }
-}
-
-/* Keep the same physical-bottom marker with or without a docked action.
-   The system gesture inset remains owned by the dock. */
 @media (orientation: portrait) {
-  :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty):not(:has(> .floating-action-dock:not(:empty))) {
-    background:transparent;
-    border-color:transparent;
-  }
-  @container mchrome (min-width: 37.5em) {
-    /* The wide portrait dock paints only its capsule and independent button. */
-    :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) {
-      background:transparent;
-      border-color:transparent;
-    }
-  }
   /* With no companion, mirror the original leading gutter without moving
      ownership of the dock's physical safe-area padding. */
   :root:not([data-mobile-os='ios'], [data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:not([data-action-compact-bottom]):has(> .m-pending-slot:empty):not(:has(> .floating-action-dock:not(:empty))) > .m-nav {
@@ -1033,7 +953,6 @@
   :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:not([data-action-compact-bottom]):has(> .floating-action-dock:not(:empty)) {
     --m-nav-inner-pad: clamp(0px, calc((100vw - var(--safe-l) - var(--safe-r) - 300px) / 2), 10px);
     --m-bottom-margin: clamp(8px, calc((100vw - var(--safe-l) - var(--safe-r) - 6 * var(--mobile-tap) - var(--m-action-gap) - 4px - 2 * var(--m-nav-inner-pad)) / 2), 16px);
-    --m-bottom-action-size: clamp(var(--mobile-tap), calc(100vw - var(--safe-l) - var(--safe-r) - 2 * var(--m-bottom-margin) - var(--m-action-gap) - 5 * var(--mobile-tap) - 2 * var(--m-nav-inner-pad) - 2px), var(--nav-h));
   }
   :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture]) .m-shell[data-navigation='visible'] > .m-dock:not([data-action-compact-bottom]):has(> .floating-action-dock:not(:empty)) > .m-nav {
     padding-inline: var(--m-nav-inner-pad);
@@ -1057,11 +976,6 @@
   pointer-events:none;
 }
 
-.m-dock .floating-actions > [data-ios-page-actions] > .mc-btn {
-  width:var(--action-dock-size); min-height:var(--action-dock-size);
-  border:1px solid var(--material-edge); border-radius:var(--r-md);
-  background:var(--material-float); box-shadow:var(--material-float-shadow);
-}
 /* In mobile popovers, exactly two actions stack without resizing the anchor.
    Deliberately exclude sheet footers and inline controls. */
 :is(.floating-actions-panel, .m-native-commands-panel)
@@ -1070,11 +984,6 @@
   grid-column: 1 / -1;
 }
 .m-dock .floating-actions-panel > .mr-acts { display:flex; justify-content:center; gap:var(--sp-2); }
-.m-dock .floating-actions > .mr-acts > .mr-btn {
-  width:var(--action-dock-size); min-height:var(--action-dock-size);
-  border:1px solid var(--material-edge); border-radius:var(--r-md);
-  background:var(--material-float); box-shadow:var(--material-float-shadow); color:hsl(var(--fg));
-}
 :is(.m-dock .floating-actions-panel, .m-native-commands-panel) > .h-routing {
   display:grid; grid-template-columns:minmax(0,1fr); row-gap:2px;
   justify-self:stretch; justify-content:stretch;
@@ -1135,7 +1044,6 @@
   overflow:hidden;
 }
 :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-compact] .m-nav-tabs {
-  --m-rail-companion-icon:16px;
   box-sizing:border-box;
   width:calc(var(--mobile-tap) + 2px);
   margin-inline:auto;
@@ -1173,12 +1081,6 @@
 :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock > .floating-action-dock:not(:empty, :has(.floating-actions-panel[data-expanded='true'])) {
   z-index:20;
 }
-/* Android paints to the capsule edge. The UIKit-guided Web button keeps the
- * shared inset face while its hit area still aligns with the capsule. */
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock .floating-action-dock
-  :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child)::before {
-  inset:var(--m-rail-action-face-inset,-1px);
-}
 :root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-dock .floating-actions-panel {
   inset:auto;
   bottom:var(--m-rail-panel-offset,0px);
@@ -1205,7 +1107,6 @@
   --nav-h:52px;
   --m-compact-nav-width:248px;
   --m-compact-nav-block-pad:3px;
-  --m-bottom-action-size:48px;
   --m-compact-nav-start:calc((100% - var(--m-compact-nav-width)) / 2);
 }
 :root[data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock] {
@@ -1228,10 +1129,8 @@
   box-sizing:border-box;
   padding:var(--m-compact-nav-block-pad) 7px;
   gap:0;
-  border:1px solid var(--navigation-capsule-edge);
+  border:1px solid transparent;
   border-radius:calc(var(--nav-h) / 2);
-  background:var(--material-card);
-  box-shadow:var(--navigation-capsule-shadow);
 }
 .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .floating-action-dock:not(:empty)),
 :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture])
@@ -1241,31 +1140,15 @@
   --m-compact-nav-start:min(calc((100% - var(--m-compact-nav-width)) / 2),
     calc(100% - var(--m-compact-nav-width) - var(--m-bottom-action-size) - var(--m-action-gap,var(--sp-2)) - max(var(--safe-l),var(--safe-r),var(--sp-2))));
 }
-:root[data-mobile-os='android']:not([data-fold-posture], [data-mobile-navigation-rail])
-  .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .floating-actions-panel {
-  /* Anchor above the capsule top, even when the companion is 44px. */
-  inset-block-end:calc(100% + var(--action-dock-gap) + (var(--m-web-nav-height, var(--nav-h)) - var(--action-dock-size)) / 2);
-}
 .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .floating-action-dock:not(:empty) {
-  inset-inline-start:calc(var(--m-compact-nav-start) + var(--m-compact-nav-width) + var(--m-action-gap));
+  inset-inline-start:calc(var(--m-web-nav-end, calc(var(--m-compact-nav-start) + var(--m-compact-nav-width))) + var(--m-action-gap));
   inset-inline-end:auto;
-}
-/* The inner portrait fallback keeps the same icon-to-control proportion as
-   the reference, without shrinking the button or changing native UIKit. */
-:root[data-ios-inner-flat-portrait]:not([data-ios-native-bar])
-  .m-dock[data-action-compact-bottom] .floating-actions-trigger > svg {
-  width:clamp(17px, calc(var(--action-dock-size) * .36), 22px);
-  height:clamp(17px, calc(var(--action-dock-size) * .36), 22px);
 }
 /* The compact iOS Web capsule absorbs up to one page token of the safe inset.
    Its independent companion uses the same remaining inset, not the full one. */
 :root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-fold-posture], [data-mobile-navigation-rail], [data-ios-native-bar])
   .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .floating-action-dock:not(:empty) {
-  inset-block-end:calc(var(--m-web-nav-center-from-end, calc(max(0px, var(--safe-b) - var(--sp-3)) + var(--nav-h) / 2)) - var(--m-bottom-action-size) / 2);
-}
-:root[data-mobile-os='ios'][data-ios-bottom-nav-edge]:not([data-fold-posture], [data-mobile-navigation-rail], [data-ios-native-bar])
-  .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .floating-actions-panel {
-  inset-block-end:calc(100% + var(--action-dock-gap) + 2px);
+  inset-block-end:var(--m-web-nav-bottom, max(0px, calc(var(--safe-b) - var(--sp-3))));
 }
 :root[data-mobile-os] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] .m-nav-item {
   flex:1 1 var(--mobile-tap);
@@ -1310,13 +1193,9 @@
   margin-block:var(--sp-2) var(--m-capsule-edge);
   padding-block:var(--m-compact-nav-block-pad);
 }
-:root[data-mobile-os='ios'][data-ios-bottom-nav-edge] .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
-  --m-bottom-action-size:var(--nav-h);
-}
 @media (max-width:375px) {
   .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] {
     --m-compact-nav-width:236px;
-    --m-bottom-action-size:var(--mobile-tap);
   }
 }
 /* When Overview has no companion, use the same start inset the compact
@@ -1335,7 +1214,7 @@
 }
 :root[data-fold-posture='tabletop'] .m-shell[data-navigation='visible'] > .m-dock[data-action-lower-dock] .floating-actions-panel {
   min-height:0;
-  inset-block-end:calc(100% + var(--action-dock-gap) + 2px);
+  inset-block-end:calc(100% + var(--action-dock-gap));
   /* Clear the dock margin, the opener gap, and the lower edge of the hinge. */
   max-height:calc(var(--m-action-lower-height) - var(--nav-h) - 3 * var(--sp-2));
   overflow:auto;
@@ -1470,10 +1349,8 @@
   inset-inline-end:max(var(--safe-r), var(--safe-l), var(--sp-3));
   inline-size:var(--tap-min);
   block-size:var(--tap-min);
-  border:1px solid var(--material-edge);
+  border:1px solid transparent;
   border-radius:50%;
-  background:var(--material-card);
-  box-shadow:var(--material-card-shadow);
 }
 .m-settings-float-back:is([data-ios-page-action-native], [data-ios-page-action-covered]) { display:none; }
 :root[dir='rtl'] .m-settings-float-back svg { transform:scaleX(-1); }
@@ -1513,11 +1390,10 @@
 :root[data-mobile-os='ios'][data-ios-layout-source='uikit-viewport']:not([data-ios-pad], [data-ios-native-bar][data-ios-vertical-bar-side='unspecified']):is(
   [data-ios-native-bar], [data-ios-inner-flat-portrait], [data-fold-posture], [data-ios-horizontal-size-class='regular'][data-ios-vertical-size-class='regular'])
   button[data-mobile-close]:not([data-ios-page-action-native], [data-ios-page-action-covered]) {
-  /* The UIKit guide uses the live surface token. A sampled Web
-   * capsule can still contain the RGB of the previous theme. */
-  --m-close-glass-base: var(--m-tabletop-close-face, var(--m-close-guide-face, var(--m-close-companion-face, var(--m-companion-face, hsl(var(--surface))))));
+  /* The guide and body portals resolve the same live theme tokens. */
+  --m-close-glass-base: var(--m-tabletop-close-face, var(--m-close-guide-face, hsl(var(--surface))));
   --m-close-glass-edge: var(--card-surface-edge);
-  --m-close-glass-shadow: var(--m-tabletop-close-shadow, var(--m-close-companion-shadow, var(--m-companion-shadow, 0 0 0 0 transparent)));
+  --m-close-glass-shadow: var(--m-tabletop-close-shadow, var(--m-nav-shadow));
   border-color: transparent;
   border-radius: 50%;
   background: var(--m-close-glass-base);
@@ -1556,28 +1432,65 @@
   }
 }
 
-/* Paired Web controls borrow the actual capsule paint; only the silhouette
- * differs. Remove the old double rim/lift. UIKit still renders native chrome. */
-.m-shell[data-companion-capsule-paint] :is(
-  .m-dock .floating-actions > .floating-actions-trigger,
-  .m-dock .floating-actions > .mr-acts > .mr-btn:only-child,
-  .m-dock .floating-actions > [data-ios-page-actions] > .mc-btn:only-child,
-  .ms-detail > .m-settings-float-back
-) {
-  border-radius:50%!important;
-  background:none!important;
-  background-color:var(--m-rail-companion-outer-face,var(--m-companion-face))!important;
-  background-image:var(--m-rail-companion-outer-image,var(--m-companion-image))!important;
-  border:var(--m-rail-companion-outer-edge,var(--m-companion-edge))!important;
-  box-shadow:var(--m-rail-companion-outer-shadow,var(--m-companion-shadow))!important;
-  backdrop-filter:var(--m-rail-companion-outer-glass,var(--m-companion-glass))!important;
+/* Web navigation and its action use one surface. The tabs paint it on a rail,
+ * the nav paints it at the bottom. UIKit keeps its native material. */
+:root {
+  --m-nav-face:var(--material-card);
+  --m-nav-filter:none;
+  --m-nav-shadow:inset 0 0 0 1px var(--dock-action-rim), inset 0 1px 1px var(--dock-action-rim), inset 0 -1px 1px hsl(var(--fg) / .06),
+    0 0 0 .5px hsl(var(--fg) / .14), var(--dock-action-lift);
 }
-.m-shell[data-companion-capsule-paint] :is(
-  .m-dock .floating-actions > .floating-actions-trigger,
-  .m-dock .floating-actions > .mr-acts > .mr-btn:only-child,
-  .m-dock .floating-actions > [data-ios-page-actions] > .mc-btn:only-child
-)::before { content:var(--m-rail-companion-face-content,none)!important; }
-.m-shell[data-companion-capsule-paint] .m-dock .floating-actions-trigger:active { color:hsl(var(--flow-hi)); }
+@supports (backdrop-filter:blur(16px)) or (-webkit-backdrop-filter:blur(16px)) {
+  :root {
+    --m-nav-face:linear-gradient(155deg, var(--dock-action-rim), transparent 53%, hsl(var(--fg) / .035)),
+      hsl(var(--surface) / .42);
+    --m-nav-filter:blur(16px) saturate(1.5);
+  }
+}
+@media (prefers-reduced-transparency:reduce) {
+  :root {
+    --m-nav-face:var(--material-card);
+    --m-nav-filter:none;
+  }
+}
+:root[data-mobile-os='android']:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav,
+:root[data-mobile-os='ios']:not([data-mobile-navigation-rail][data-ios-native-bar]) .m-shell[data-navigation='visible'] > .m-dock > .m-nav,
+:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
+.m-shell .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > [data-ios-page-actions] > button:only-child),
+.m-shell .ms-detail > .m-settings-float-back {
+  border-color:transparent;
+  background:var(--m-nav-face);
+  box-shadow:var(--m-nav-shadow);
+  -webkit-backdrop-filter:var(--m-nav-filter);
+  backdrop-filter:var(--m-nav-filter);
+}
+.m-shell .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > [data-ios-page-actions] > button:only-child) {
+  position:relative;
+  box-sizing:border-box;
+  width:var(--m-rail-action-width,var(--action-dock-size));
+  height:var(--action-dock-size);
+  min-width:var(--m-rail-action-width,var(--action-dock-size));
+  min-height:var(--action-dock-size);
+  border:1px solid transparent;
+  border-radius:var(--r-pill,999px);
+  color:hsl(var(--fg));
+}
+.m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > [data-ios-page-actions] > button:only-child) > svg {
+  width:var(--m-nav-glyph,22px);
+  height:var(--m-nav-glyph,22px);
+}
+.m-shell .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > [data-ios-page-actions] > button:only-child):disabled {
+  color:hsl(var(--fg-disabled));
+}
+@media (hover:hover) {
+  .m-shell .m-dock .floating-actions > button.floating-actions-trigger:hover {
+    box-shadow:inset 0 1px 1px var(--dock-action-rim), var(--dock-action-hover);
+  }
+}
+.m-shell .m-dock .floating-actions > button.floating-actions-trigger:is(:active,[aria-expanded='true']) {
+  color:hsl(var(--flow-hi));
+  box-shadow:var(--dock-action-press);
+}
 
 /* Quiet separators for node list and detail rows. */
 .mn-list:not(.mn-card-grid) .mn-row {
@@ -1829,38 +1742,13 @@
 
 /* A short Android rail reduces the common vertical rhythm, not its width or
  * the reading surface. Only the measured compact rail sets these variables. */
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-tight] .m-nav-tabs {
-  width:calc(var(--m-rail-tight-width) + 2px);
-}
 :root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-tight][data-action-rail-low] .m-nav-item {
   height:var(--m-rail-tight-height);
   min-height:var(--m-rail-tight-height);
   flex:0 0 var(--m-rail-tight-height);
 }
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-tight='companion'] > .floating-action-dock:not(:empty) {
-  --m-rail-action-width:var(--m-rail-tight-width);
-  --m-rail-action-face-inset:-1px calc((var(--m-rail-tight-width) - var(--m-rail-tight-height)) / 2 - 1px);
-  --m-rail-action-open-shadow:none;
-  --m-rail-companion-outer-face:transparent;
-  --m-rail-companion-outer-image:none;
-  --m-rail-companion-outer-edge:1px solid transparent;
-  --m-rail-companion-outer-shadow:none;
-  --m-rail-companion-outer-glass:none;
-  --m-rail-companion-face-content:"";
-
-}
-:root[data-mobile-os='android'][data-mobile-navigation-rail] .m-dock[data-action-rail-tight='companion'] .floating-action-dock .floating-actions > .floating-actions-trigger > svg {
-  width:calc(var(--m-rail-tight-companion-icon) + 2px);
-  height:calc(var(--m-rail-tight-companion-icon) + 2px);
-}
-
-.m-shell[data-companion-capsule-paint] .m-dock[data-action-rail-tight='companion'] > .floating-action-dock
-  :is(.floating-actions > .floating-actions-trigger, .floating-actions > .mr-acts > .mr-btn:only-child, .floating-actions > [data-ios-page-actions] > .mc-btn:only-child)::before {
-  background-color:var(--m-companion-face);
-  background-image:var(--m-companion-image);
-  border:var(--m-companion-edge);
-  box-shadow:var(--m-companion-shadow);
-  backdrop-filter:var(--m-companion-glass);
+:root[data-mobile-os='android'] .m-dock[data-action-rail-tight='companion'] > .floating-action-dock {
+  --m-rail-action-width:calc(var(--mobile-tap) + 2px);
 }
 
 /* UIKit presents this sheet as a native card. Its web view is the page's, clipped

@@ -425,7 +425,7 @@ describe('local UIKit reserved-region consumption', () => {
           return { direction: style.flexDirection, x, width, bottom,
             background: style.backgroundColor, backdrop: style.backdropFilter };
         })).toEqual({ direction: 'row', x: 0, width, bottom: height,
-          background: 'rgba(0, 0, 0, 0)', backdrop: 'blur(12px)' });
+          background: expect.stringMatching(/^rgba\(.*0\.[1-9]/), backdrop: expect.stringMatching(/^blur\(.+\) saturate\(/) });
       }
       await page.setViewportSize({ width: 951, height: 669 });
       await updateUIKit(false, 'right', 951, 669);

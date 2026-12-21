@@ -305,20 +305,16 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       await shape('ios', 'regular');
       expect(await close.getAttribute('data-mobile-close')).toBe('');
       expect(await filter(close)).toBe(glass);
-      const guidePaint = (theme: 'light' | 'dark', sampledColor?: string) => close.evaluate((el, { theme, sampledColor }) => {
+      const guidePaint = (theme: 'light' | 'dark') => close.evaluate((el, theme) => {
         const root = el.ownerDocument.documentElement;
         root.dataset.iosNativeBar = '';
         root.dataset.theme = theme;
-        if (sampledColor) root.style.setProperty('--m-close-companion-face', sampledColor);
-        else root.style.removeProperty('--m-close-companion-face');
         return getComputedStyle(el).backgroundColor;
-      }, { theme, sampledColor });
+      }, theme);
       const lightGuide = await guidePaint('light');
       const darkGuide = await guidePaint('dark');
       expect(lightGuide).not.toBe(darkGuide);
-      expect(await guidePaint('light', 'rgb(29, 37, 45)')).toBe(lightGuide);
-      expect(await guidePaint('dark', 'rgb(233, 237, 242)')).toBe(darkGuide);
-      await guidePaint('light');
+      expect(await guidePaint('light')).toBe(lightGuide);
 
       expect(await cancel.getAttribute('data-mobile-close')).toBeNull();
       expect(await filter(cancel)).toBe('none');
@@ -1944,6 +1940,32 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('shared sheet focus in
       } finally { await page.close(); }
     }, 15_000,
   );
+  it('keeps the five Android tabs and their action reachable in a short split or book', async () => {
+    const width = 936, height = 285;
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    try {
+      await page.goto(origin + '/__sheet-focus?native-tabs&android-theme&node-actions&pane-layout&no-pending');
+      await page.locator('.m-nav').waitFor();
+      await page.evaluate(() => (window as any).__installPaneLayout());
+      for (const book of [false, true]) {
+        await page.evaluate(({ width, height, book }) => {
+          document.documentElement.style.setProperty('--safe-b', '24px');
+          window.__polarisAndroidViewport = { sequence: book ? 2 : 1, value: {
+            width, height, bottom: 24, multiWindow: !book, portraitBottomSide: 'right', verticalBarSide: 'unspecified',
+            reservedRegions: book ? [{ kind: 'division', orientation: 'vertical', x: 460, y: 0, width: 16, height }] : [],
+          } };
+          window.dispatchEvent(new Event('polaris-android-viewport-change'));
+        }, { width, height, book });
+        await page.locator(`html[data-mobile-navigation-rail="${book ? 'left' : 'right'}"] .m-nav-tabs`).waitFor();
+        await expect.poll(() => page.locator('.m-nav-item, .m-dock .floating-actions-trigger').evaluateAll(
+          items => items.filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.bottom <= innerHeight - 24 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }).length,
+        )).toBe(6);
+      }
+    } finally { await page.close(); }
+  });
   it('draws one capsule for a phone UIKit leaves alone, at the bottom and on the side', async () => {
     const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 440, height: 956 }, hasTouch: true });
     page.setDefaultTimeout(4_000);
