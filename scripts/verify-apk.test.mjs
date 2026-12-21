@@ -236,7 +236,7 @@ test('Android build entry passes the verified launcher and preserves config over
 if [[ "$1" == --version ]]; then
   printf '%s\n' "tauri-cli $TEST_TAURI_VERSION"
 else
-  printf '%s\n' "$POLARIS_TAURI_CLI" "$BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android" "$@"
+  printf '%s\n' "$POLARIS_TAURI_CLI" "$BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android" "$POLARIS_TAURI_INITIAL_TARGET" "$@"
   exit "\${TEST_TAURI_STATUS:-0}"
 fi
 `, { mode: 0o700 });
@@ -244,8 +244,10 @@ fi
     ANDROID_NDK_HOME: ndk, NDK_HOME: ndk, ANDROID_NDK_ROOT: ndk, TEST_TAURI_VERSION: version };
   const args = ['--apk', '--split-per-abi', '--target', 'aarch64', '--ci'];
   const override = '--config=custom.json';
-  for (const [input, expected] of [
+  for (const [input, expected, initial = 'aarch64:release'] of [
     [args, ['--config', config, ...args]],
+    [['--apk', '-t', 'armv7', 'aarch64', '-d', override], ['--apk', '-t', 'armv7', 'aarch64', '-d', override], 'armv7:debug'],
+    [[...args, '--open'], ['--config', config, ...args, '--open'], ''],
     [[...args, override], [...args, override]],
     [[...args, '-c', 'custom.json'], [...args, '-c', 'custom.json']],
     [[...args, '--', override], ['--config', config, ...args, '--', override]],
@@ -254,7 +256,7 @@ fi
     assert.ifError(child.error);
     assert.equal(child.status, 0, child.stderr);
     assert.deepEqual(child.stdout.trimEnd().split('\n'), [
-      realpathSync(join(fixture.path, 'tauri')), '--target=aarch64-linux-android24', 'android', 'build', ...expected,
+      realpathSync(join(fixture.path, 'tauri')), '--target=aarch64-linux-android24', initial, 'android', 'build', ...expected,
     ]);
   }
   // CI's unsigned stage1 relies on the build's failure status reaching the caller.

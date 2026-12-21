@@ -246,7 +246,8 @@ Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `
 ORG_GRADLE_PROJECT_polarisSplitApks=true node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 ```
 
-`arm64Release`、`armRelease` 和 `universalRelease` 共用两个 ARM 架构的 Rust 构建任务。
+Tauri 在启动 Gradle 前编译首个架构。Gradle 复用本次生成的库并检查 JNI 入口，只编译其余架构。
+`arm64Release`、`armRelease` 和 `universalRelease` 共用这两份 ARM 库。Android Studio 独立构建仍由 Tauri 编译所选架构。
 三份包都使用完整 release 构型、R8、资源裁剪和原生库压缩，仅对复制后的库剥符号。
 两个分包各含一个 ARM ABI，通用包同时包含 `arm64-v8a` 和 `armeabi-v7a`。调试包保留模拟器 ABI。
 三个包逐一核 manifest 版本/应用 ID、真实 ABI 集合、每份 ELF 的架构/符号/压缩方式、R8 证据、

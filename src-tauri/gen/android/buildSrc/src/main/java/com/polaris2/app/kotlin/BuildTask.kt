@@ -1,11 +1,22 @@
+import java.io.ByteArrayOutputStream
 import java.io.File
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.logging.LogLevel
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
+
+fun ndkTool(ndk: File, name: String): File {
+    val host = File(ndk, "toolchains/llvm/prebuilt").listFiles()
+        ?.filter { it.isDirectory }?.singleOrNull()
+        ?: throw GradleException("Pinned Android NDK must contain one host toolchain")
+    val executable = if (System.getProperty("os.name").startsWith("Windows")) "$name.exe" else name
+    return File(host, "bin/$executable")
+}
 
 abstract class BuildTask : DefaultTask() {
     // Gradle 9 removed Project.exec; the Tauri 2.13 template injects ExecOperations the same way.
@@ -14,6 +25,11 @@ abstract class BuildTask : DefaultTask() {
 
     private val moduleDir = project.projectDir
     private val tauriCli = project.providers.environmentVariable("POLARIS_TAURI_CLI")
+    private val ndkHome = project.providers.environmentVariable("NDK_HOME")
+
+    @get:Optional
+    @get:InputFile
+    var initialLibrary: File? = null
 
     @Input
     var rootDirRel: String? = null
@@ -29,6 +45,18 @@ abstract class BuildTask : DefaultTask() {
         val release = release ?: throw GradleException("release cannot be null")
         val tauriDir = File(moduleDir, rootDirRel).canonicalFile
         val launcher = tauriCli.orNull
+        // Keep android-studio-script's validate_lib check without linking the first target twice.
+        initialLibrary?.let { library ->
+            val symbols = ByteArrayOutputStream()
+            execOperations.exec {
+                commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)
+                standardOutput = symbols
+            }.assertNormalExitValue()
+            if (symbols.toString().lineSequence().none { it == "Java_app_tauri_plugin_PluginManager_handlePluginResponse" }) {
+                throw GradleException("Tauri plugin entry point missing from $library")
+            }
+            return
+        }
         val command = if (launcher != null) {
             listOf(launcher)
         } else {

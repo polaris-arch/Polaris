@@ -47,6 +47,7 @@ open class RustPlugin : Plugin<Project> {
         }
 
         afterEvaluate {
+            val initialTarget = providers.environmentVariable("POLARIS_TAURI_INITIAL_TARGET").orNull
             for (profile in listOf("debug", "release")) {
                 val profileCapitalized = profile.replaceFirstChar { it.uppercase() }
                 val buildTask = tasks.maybeCreate(
@@ -72,6 +73,9 @@ open class RustPlugin : Plugin<Project> {
                         rootDirRel = config.rootDirRel
                         target = targetName
                         release = profile == "release"
+                        if (initialTarget == "$targetName:$profile") {
+                            initialLibrary = project.file("src/main/jniLibs/${abiList[targetPair.index]}/libpolaris_lib.so")
+                        }
                     }
 
                     buildTask.dependsOn(targetBuildTask)

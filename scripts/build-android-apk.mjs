@@ -7,6 +7,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { constants, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const pinned = (name) => readFileSync(join(root, 'scripts', name), 'utf8').replace(/\n+$/, '');
@@ -59,9 +60,18 @@ env.POLARIS_TAURI_CLI = cli;
 // Bind the default mobile config at the shared entry point, including calls outside CI.
 const args = process.argv.slice(2);
 const end = args.indexOf('--');
-const explicitConfig = (end < 0 ? args : args.slice(0, end))
-  .some((arg) => arg.startsWith('-c') || arg === '--config' || arg.startsWith('--config='));
-if (!explicitConfig) args.unshift('--config', join(root, 'src-tauri/tauri.android.conf.json'));
+const options = end < 0 ? args : args.slice(0, end);
+// Tauri 2.13 builds the first target and installs its JNI libraries before starting
+// Gradle. An IDE launched with --open can outlive that build and must build normally.
+const { values } = parseArgs({ args: options, strict: false, options: {
+  target: { type: 'string', short: 't', multiple: true },
+  debug: { type: 'boolean', short: 'd' },
+  open: { type: 'boolean', short: 'o' },
+  config: { type: 'string', short: 'c', multiple: true },
+} });
+env.POLARIS_TAURI_INITIAL_TARGET = values.open ? '' :
+  `${values.target?.[0] ?? 'aarch64'}:${values.debug ? 'debug' : 'release'}`;
+if (!values.config?.length) args.unshift('--config', join(root, 'src-tauri/tauri.android.conf.json'));
 const build = spawnSync(cli, ['android', 'build', ...args], { cwd: root, env, stdio: 'inherit' });
 if (build.error) throw build.error;
 // A signal-terminated build reports the shell's 128+N status, as the former `exec` did to bash callers.

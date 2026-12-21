@@ -248,13 +248,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
     val producer = "strip${variant.name.replaceFirstChar { it.uppercaseChar() }}DebugSymbols"
     val stripScript = File(project.rootDir, "../../../scripts/strip-android-release-native.mjs")
     val verificationScript = File(project.rootDir, "../../../scripts/verify-apk.mjs")
-    val stripTool = androidComponents.sdkComponents.ndkDirectory.map { ndk ->
-        val host = File(ndk.asFile, "toolchains/llvm/prebuilt").listFiles()
-            ?.filter { it.isDirectory }?.singleOrNull()
-            ?: throw GradleException("Pinned Android NDK must contain one host toolchain")
-        val executable = if (System.getProperty("os.name").startsWith("Windows")) "llvm-strip.exe" else "llvm-strip"
-        File(host, "bin/$executable")
-    }
+    val stripTool = androidComponents.sdkComponents.ndkDirectory.map { ndkTool(it.asFile, "llvm-strip") }
     tasks.withType<StripDebugSymbolsTask>().configureEach {
         if (name == producer) {
             inputs.files(stripScript, verificationScript).withPropertyName("releaseNativeStripScripts")

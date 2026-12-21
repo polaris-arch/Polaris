@@ -247,7 +247,9 @@ To build a debug APK, run `node scripts/build-android-apk.mjs --debug --apk --ta
 ORG_GRADLE_PROJECT_polarisSplitApks=true node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 ```
 
-`arm64Release`, `armRelease` and `universalRelease` share the two ARM Rust build tasks. Every flavor uses
+Tauri builds the first architecture before starting Gradle. Gradle reuses that library, checks its JNI
+entry point and compiles the remaining architectures. `arm64Release`, `armRelease` and `universalRelease`
+share the two ARM libraries. Standalone Android Studio builds still use Tauri for each selected architecture. Every flavor uses
 the full release profile, R8, resource shrinking and native library compression. Only copies of the
 native libraries are stripped. The split APKs each contain one ARM ABI. The universal APK includes
 both `arm64-v8a` and `armeabi-v7a`.
