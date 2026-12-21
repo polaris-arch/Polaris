@@ -619,5 +619,7 @@ impl<T: PopupTransport> PopupSession<T> {
     }
 }
 
+pub mod projection;
+
 #[cfg(test)]
 mod tests;
