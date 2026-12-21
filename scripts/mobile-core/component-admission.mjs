@@ -210,7 +210,8 @@ export async function inspectAar({ aar, source, graph, tools, run, scratch, expe
         archive.entries.has('jni/' + abi + '/libbox.so')), 'formal AAR must contain all four ABIs');
       demand(archive.entries.has('classes.jar') && archive.entries.has('AndroidManifest.xml'), 'AAR binding/manifest missing');
       const manifest = archive.member('AndroidManifest.xml');
-      demand(/minSdkVersion\s*=\s*["']24["']/.test(utf8.decode(manifest)), 'AAR minimumAPI must be24');
+      const minSdk = /minSdkVersion\s*=\s*["'](\d+)["']/.exec(utf8.decode(manifest));
+      demand(Number(minSdk?.[1]) === source.android.minimumAPI, 'AAR minimumAPI differs from source contract');
       const libraries = libs.map(name => {
         const abi = name.split('/')[1], libbox = name.endsWith('/libbox.so');
         const bytes = archive.member(name), path = join(work, name.replaceAll('/', '_'));
@@ -258,7 +259,7 @@ export async function inspectAar({ aar, source, graph, tools, run, scratch, expe
     demand(equal(artifact, filePin(aar)), 'original AAR changed during native inspection');
     return { format: 'AAR', artifact, nativeLibraries, classes: filePin(classes),
       javaInterfaces: observations.javaInterfaces, hotJavaInterfaces: observations.hotJavaInterfaces,
-      manifestSha256, minimumAPI: 24 };
+      manifestSha256, minimumAPI: source.android.minimumAPI };
   });
 }
 

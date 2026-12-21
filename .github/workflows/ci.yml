@@ -497,7 +497,7 @@ jobs:
       # 为什么 android 需要 NDK 而 msvc / darwin 不需要（**实测三点，别从「clippy 不链接」推断**）：
       #   · 只设 ANDROID_NDK_HOME / NDK_HOME ⇒ `zstd-sys` 的 cc-rs 报
       #     `failed to find tool "aarch64-linux-android-clang"` —— NDK 只提供带 API 号的
-      #     `aarch64-linux-android24-clang`，没有这个不带号的名字 ⇒ rc=101
+      #     `aarch64-linux-android26-clang`，没有这个不带号的名字 ⇒ rc=101
       #   · 只把 NDK 的 toolchain bin 放进 PATH ⇒ 过了 zstd-sys，倒在 `btls-sys`
       #     （BoringSSL 的 CMake 子构建要从 ANDROID_NDK_ROOT 找 toolchain 文件）⇒ rc=101
       #   · 两者都给 ⇒ rc=0（本机实测 `-p polaris-unlock-transport` 38s）
@@ -538,8 +538,9 @@ jobs:
             echo "ANDROID_NDK_ROOT=$ndk"
             echo "ANDROID_NDK_BIN=$bin"
             # btls-sys 0.5.6 runs bindgen with an unversioned triple, which NDK r30 headers reject;
-            # 24 is the app's minSdk. Same value as scripts/build-android-apk.mjs. Remove once btls-sys fixes it upstream.
-            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24"
+            # Match the app minimum in scripts/build-android-apk.mjs.
+            min_sdk=$(node -p 'require("./src-tauri/tauri.android.conf.json").bundle.android.minSdkVersion')
+            echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android$min_sdk"
           } >> "$GITHUB_ENV"
           echo "NDK: $ndk"
 

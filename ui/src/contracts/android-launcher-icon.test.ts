@@ -158,7 +158,7 @@ describe('Android 启动图标', () => {
         return width === side && height === side ? null : `${rel}: ${width}×${height} ≠ ${side}×${side}`;
       })
       .filter((entry): entry is string => entry !== null);
-    expect(wrong, 'API 24/25 没有自适应图标，这五档是唯一兜底').toEqual([]);
+    expect(wrong).toEqual([]);
   });
 
   it('五档前景层/单色层齐全，像素尺寸精确等于 108dp 换算值', () => {

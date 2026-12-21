@@ -107,11 +107,7 @@ object DefaultNetworkMonitor {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
                 connectivity.requestNetwork(request, callback, mainHandler)
 
-            // 26..27：带 Handler 的重载在 26 才有；本仓 minSdk 24，24..25 只能用无 Handler 的那个。
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
-                connectivity.registerDefaultNetworkCallback(callback, mainHandler)
-
-            else -> connectivity.registerDefaultNetworkCallback(callback)
+            else -> connectivity.registerDefaultNetworkCallback(callback, mainHandler)
         }
     }
 }

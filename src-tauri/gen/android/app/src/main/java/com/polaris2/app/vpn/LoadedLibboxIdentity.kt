@@ -10,7 +10,7 @@ internal object LoadedLibboxIdentity {
     }
 
     // Android bionic sys/sysmacros.h (android-15.0.0_r1): dev_t uses
-    // split 32-bit major/minor fields. Pure bit operations work on minSdk 24;
+    // split 32-bit major/minor fields.
     // android.system.Os exposes no public Java major/minor methods.
     // https://android.googlesource.com/platform/bionic/+/refs/tags/android-15.0.0_r1/libc/include/sys/sysmacros.h
     fun deviceMajor(device: Long): Long = ((device ushr 32) and 0xfffff000L) or ((device ushr 8) and 0xfffL)

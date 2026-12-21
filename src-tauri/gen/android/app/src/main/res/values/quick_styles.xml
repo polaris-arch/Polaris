@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- API 24/25 的 RemoteViews 不支持自动字号。textSize 用最窄格可容纳的尺寸；
-         从 API 26 起，按可用空间和系统字号放大到各自的 sp 上限。 -->
+    <!-- 按可用空间和系统字号放大到各自的 sp 上限。 -->
     <style name="QuickTextFit">
         <item name="android:autoSizeTextType">uniform</item>
         <item name="android:autoSizeMinTextSize">9dp</item>

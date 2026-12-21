@@ -607,11 +607,9 @@ class BoxService(
             NativeReconnectNotice.require(service, attempt.birthNonce)
         }
         val channel = "polaris-endpoint-reconnect"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            PolarisApplication.notification.createNotificationChannel(
-                NotificationChannel(channel, service.getString(R.string.notification_reconnect_channel), NotificationManager.IMPORTANCE_DEFAULT),
-            )
-        }
+        PolarisApplication.notification.createNotificationChannel(
+            NotificationChannel(channel, service.getString(R.string.notification_reconnect_channel), NotificationManager.IMPORTANCE_DEFAULT),
+        )
         val notice = NotificationCompat.Builder(service, channel)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(service.getString(R.string.notification_reconnect_title))
@@ -679,11 +677,7 @@ class BoxService(
                         .setAction(Intent.ACTION_VIEW)
                         .setData(Uri.parse(notification.openURL))
                         .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        PendingIntent.FLAG_IMMUTABLE
-                    } else {
-                        0
-                    },
+                    PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
         }
@@ -691,11 +685,9 @@ class BoxService(
         val typeID = notification.typeID
         val typeName = notification.typeName
         mainHandler.post {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                PolarisApplication.notification.createNotificationChannel(
-                    NotificationChannel(channel, typeName, NotificationManager.IMPORTANCE_HIGH),
-                )
-            }
+            PolarisApplication.notification.createNotificationChannel(
+                NotificationChannel(channel, typeName, NotificationManager.IMPORTANCE_HIGH),
+            )
             PolarisApplication.notification.notify(identifier, typeID, builder.build())
         }
     }

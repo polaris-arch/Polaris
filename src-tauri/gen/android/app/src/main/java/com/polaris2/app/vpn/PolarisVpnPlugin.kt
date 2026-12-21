@@ -1212,7 +1212,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
                 return@runOnUiThread
             }
             try {
-                if (canInstallPackages()) {
+                if (activity.packageManager.canRequestPackageInstalls()) {
                     completeApkInstallPermission(invoke)
                     return@runOnUiThread
                 }
@@ -1251,7 +1251,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
             return
         }
         try {
-            val granted = canInstallPackages()
+            val granted = activity.packageManager.canRequestPackageInstalls()
             if (SystemClock.elapsedRealtime() >= pending.deadline) {
                 pending.invoke.reject("等待安装授权超时，请再次点击安装")
                 return
@@ -1278,9 +1278,6 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         invoke.resolve(result)
     }
 
-    private fun canInstallPackages(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-        activity.packageManager.canRequestPackageInstalls()
-
     private fun installActivityResumed(): Boolean = !activity.isFinishing && !activity.isDestroyed &&
         (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
 
@@ -1302,7 +1299,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
         } else {
-            // minSdk = 24 ⇒ 这一支是真的会跑的，不是形式主义。
+            // API 26–32 使用旧签名。
             @Suppress("DEPRECATION")
             pm.queryIntentActivities(intent, 0)
         }
@@ -1383,9 +1380,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
 
         // 🔴 授权判据必须在 startActivity **之前**：没授权时 startActivity 不抛异常，
         // 系统只是不装 —— 那就是「点了更新什么都没发生」，本批明令禁止的形态。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !activity.packageManager.canRequestPackageInstalls()
-        ) {
+        if (!activity.packageManager.canRequestPackageInstalls()) {
             return Handoff(false, REASON_UNKNOWN_SOURCES_DENIED)
         }
 

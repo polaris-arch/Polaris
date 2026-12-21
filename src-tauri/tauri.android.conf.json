@@ -4,6 +4,7 @@
   "bundle": {
     "android": {
       "debugApplicationIdSuffix": ".debug",
+      "minSdkVersion": 26,
       "versionCode": 1000002
     },
     "resources": [
