@@ -253,6 +253,7 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
   }
 
   const isTun = config.proxyModeType === 'tun';
+  const canUseStrictRoute = isTun && tun.autoRoute;
   const interceptLabel = isTun
     ? 'TUN'
     : config.proxyModeType === 'systemProxy'
@@ -341,10 +342,11 @@ export default function SettingsTun({ config, update }: SettingsTunProps) {
             id="set-strict-route"
             label={t('settings.tun.strictRoute')}
             tip={t('settings.tun.strictRouteDesc')}
-            desc={platform === 'win' && tun.strictRoute ? t('settings.tun.strictRouteWindowsRisk') : undefined}
+            desc={platform === 'win' && canUseStrictRoute && tun.strictRoute ? t('settings.tun.strictRouteWindowsRisk') : undefined}
           >
-            <Switch checked={tun.strictRoute} ineffective={!isTun}
-              tip={!isTun ? t('settings.tun.requiresTun') : undefined} onChange={(v) => patchTun({ strictRoute: v })} />
+            <Switch checked={tun.strictRoute} ineffective={!canUseStrictRoute}
+              tip={canUseStrictRoute ? undefined : t(isTun ? 'settings.tun.requiresAutoRoute' : 'settings.tun.requiresTun')}
+              onChange={(v) => patchTun({ strictRoute: v })} />
           </SetRow>
         )}
         {/* NAT 类型：内核侧是 udp_mapping × udp_filtering 两个字段，这里刻意收成**一颗**下拉。

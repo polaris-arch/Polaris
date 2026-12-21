@@ -563,10 +563,16 @@ describe('strict-route settings follow platform support', () => {
     expect(settings('mac', true)).not.toContain('id="set-strict-route"');
     expect(settings('mac', false)).not.toContain('id="set-strict-route"');
   });
-  it('shows the Windows IPv6/DNS risk only when enabled', () => {
+  it('shows the Windows DNS risk only with TUN, auto route and strict route', () => {
     try {
       expect(row('win', true).replace(/(?:data-tip|aria-label)="[^"]*"/g, '')).toContain('settings.tun.strictRouteWindowsRisk');
       expect(row('win', false)).not.toContain('settings.tun.strictRouteWindowsRisk');
+      const strict = { mtu: 9000, autoRoute: true, strictRoute: true };
+      expect(render({ proxyModeType: 'systemProxy', tunConfig: strict }, SettingsTun))
+        .not.toContain('settings.tun.strictRouteWindowsRisk');
+      const manual = render({ proxyModeType: 'tun', tunConfig: { ...strict, autoRoute: false } }, SettingsTun);
+      expect(manual).toContain('settings.tun.requiresAutoRoute');
+      expect(manual).not.toContain('settings.tun.strictRouteWindowsRisk');
       expect(row('lin', true)).not.toContain('settings.tun.strictRouteWindowsRisk');
     } finally { dataOs.value = 'mac'; }
   });
