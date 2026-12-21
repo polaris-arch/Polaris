@@ -800,6 +800,7 @@ jobs:
       - name: Build signed release APK
         shell: bash
         env:
+          ORG_GRADLE_PROJECT_polarisSplitApks: "true"
           ANDROID_NDK_HOME: ${{ env.NDK_RUST }}
           NDK_HOME: ${{ env.NDK_RUST }}
           ANDROID_NDK_ROOT: ${{ env.NDK_RUST }}
@@ -808,8 +809,7 @@ jobs:
           POLARIS_KEY_ALIAS: ${{ secrets.POLARIS_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          # Split APKs and the ARM-only universal are separate AGP flavors, all with full release settings.
-          node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 armv7 --ci
+          # The universal task also assembles both split flavors in the same Gradle invocation.
           node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 
           for abi in arm64-v8a armeabi-v7a; do

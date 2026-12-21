@@ -227,7 +227,7 @@ Release builds for Android and iOS use `com.polarisarch.polaris`. Debug builds u
 Build the mobile bindings with the pinned sing-box-polaris source, Go and gomobile/gobind. Verify the component and its original receipt before the App consumes them. See the [source contract](../scripts/mobile-core/source-contract.json) and the [mobile core build guide](../scripts/mobile-core/README.md) for input versions and full arguments.
 
 - **Android bindings**: API 24 AAR, Java 17 (CI pins 17.0.21+100000002), and stable NDK r30 (complete source revision 30.0.16248370). The AAR contains ARM64, ARMv7, x86 and x86_64; this does not widen the two-ARM-ABI signed APK scope.
-- **Android App**: Gradle uses JDK 21 and currently SDK/Build Tools 37 / 37.0.0. Rust uses 27.3.13750724 pinned by [android-rust-ndk.version](../scripts/android-rust-ndk.version), separately from the binding NDK. The App minimum is API 24.
+- **Android App** uses JDK 21, SDK 37 and Build Tools 37.0.0 with a minimum API level of 24. Configure the [NDK pinned for Rust](../scripts/android-rust-ndk.version) separately from the binding NDK.
 - For local Android component builds, first run `node scripts/mobile-core/producer.mjs android` with explicit source, Go, gomobile, gobind, SDK, NDK, JDK, work and cache paths. Then run `node scripts/mobile-core/mobile-consumption.mjs materialize-android` to verify the component and receipt and write the App inputs. Hosted CI runs `node scripts/mobile-core/android-ci.mjs` to check source and tools and prepare empty work slots, then invokes the Node producer and consumer directly and rebuilds the component on every run.
 - **iOS / iPadOS**: see [iOS source builds](ios-source-build.md) for the source entry, pinned Xcode/SDK, ARM64 device/simulator targets and personal signing requirements.
 
@@ -241,17 +241,16 @@ To build a debug APK, run `node scripts/build-android-apk.mjs --debug --apk --ta
 | ARMv7 | `Polaris_<version>_armeabi-v7a-android.apk` |
 | ARMv8 + ARMv7 (universal; no x86) | `Polaris_<version>_universal-android.apk` |
 
-After desktop draft checks, `android.yml` builds three signed release APKs:
+`android.yml` builds three signed APKs in one Gradle invocation alongside the desktop builds. It waits for the desktop draft before uploading them.
 
 ```bash
-node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 armv7 --ci
-node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
+ORG_GRADLE_PROJECT_polarisSplitApks=true node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 ```
 
-These build `arm64Release` / `armRelease` and `universalRelease`. Every flavor uses the full Rust release
-configuration, R8, resource shrinking, compressed native libraries and safe stripping on copied native
-outputs. Both commands target only `arm64-v8a` and `armeabi-v7a`; release JNI packaging also excludes
-x86/x86_64 libraries without widening either split flavor's ABI set. Universal contains both ARM ABIs.
+`arm64Release`, `armRelease` and `universalRelease` share the two ARM Rust build tasks. Every flavor uses
+the full release profile, R8, resource shrinking and native library compression. Only copies of the
+native libraries are stripped. The split APKs each contain one ARM ABI. The universal APK includes
+both `arm64-v8a` and `armeabi-v7a`.
 Debug development builds retain emulator ABIs. Each APK is checked for manifest versions/application ID,
 its exact actual ABI set, each ELF's architecture/symbols/compression, R8 evidence, source AAR bytes and
 the pinned official signing certificate. Missing signing credentials fail closed. Unsigned light risk-gate
@@ -301,7 +300,7 @@ Develop on `dev` and promote the accepted commit to `polaris-main`. Create relea
   Manual risk checks compare the selected branch with `polaris-main` and run independently of packaging. Use Package’s `platform` input to diagnose a specific desktop installer.
   CI, Package, and Release Risk can run in parallel on the same commit.
   Use direct manual CI when controlled Core lifecycle evidence is required. Pass `preserve_run` to keep a manual run.
-- **`package.yml`** — release engineering: four legs (Linux / Windows / macOS arm64 / macOS x64) running fetch + `tauri build` + artifact verification. Triggered by tags (`v*`), manually, or by a call from `release-risk.yml`; its built-in `ci` gate runs only on tags and `polaris-main`. The release profile produces distributable installers; the light risk profile validates only the packaging chain. For a tag release it creates the draft, uploads the desktop assets and calls `android.yml` to upload the signed APKs. After reconciliation it follows the tag's publication intent.
+- **`package.yml`** runs fetch, `tauri build` and artifact verification for Linux, Windows and both macOS architectures. Tags (`v*`), manual runs and calls from `release-risk.yml` can trigger it. Its built-in CI runs only for tags and `polaris-main`. The release profile produces distributable installers. The light profile checks only the packaging process. Tagged releases build desktop and Android packages in parallel, upload desktop assets to the draft before signed APKs, then verify the complete set before following the tag's publication intent.
 - **`android.yml`** — call-only or manual: builds a release-profile APK and runs artifact-level checks; release calls produce three formally signed APKs.
 
 Build the iOS / iPadOS App, PacketTunnel and Libbox component on a local Mac. See [iOS source builds](ios-source-build.md) for device and simulator builds and signing.

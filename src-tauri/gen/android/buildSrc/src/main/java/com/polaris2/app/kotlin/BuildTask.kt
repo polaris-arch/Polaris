@@ -12,6 +12,9 @@ abstract class BuildTask : DefaultTask() {
     @get:Inject
     abstract val execOperations: ExecOperations
 
+    private val moduleDir = project.projectDir
+    private val tauriCli = project.providers.environmentVariable("POLARIS_TAURI_CLI")
+
     @Input
     var rootDirRel: String? = null
     @Input
@@ -24,8 +27,8 @@ abstract class BuildTask : DefaultTask() {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
-        val tauriDir = File(project.projectDir, rootDirRel).canonicalFile
-        val launcher = project.providers.environmentVariable("POLARIS_TAURI_CLI").orNull
+        val tauriDir = File(moduleDir, rootDirRel).canonicalFile
+        val launcher = tauriCli.orNull
         val command = if (launcher != null) {
             listOf(launcher)
         } else {
@@ -39,9 +42,9 @@ abstract class BuildTask : DefaultTask() {
         execOperations.exec {
             workingDir(tauriDir)
             commandLine(command + listOf("android", "android-studio-script"))
-            if (project.logger.isEnabled(LogLevel.DEBUG)) {
+            if (logger.isEnabled(LogLevel.DEBUG)) {
                 args("-vv")
-            } else if (project.logger.isEnabled(LogLevel.INFO)) {
+            } else if (logger.isEnabled(LogLevel.INFO)) {
                 args("-v")
             }
             if (release) {

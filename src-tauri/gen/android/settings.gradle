@@ -1,3 +1,14 @@
 include ':app'
 
 apply from: 'tauri.settings.gradle'
+
+// AGP 9 supplies Kotlin. Keep the Tauri modules' sources and dependencies, but do
+// not register Kotlin twice or edit the copies in Cargo's registry.
+def scripts = new File(settingsDir, '.gradle/tauri')
+scripts.mkdirs()
+rootProject.children.findAll { it.name.startsWith('tauri-') }.each { module ->
+    def source = new File(module.projectDir, 'build.gradle.kts')
+    def script = new File(scripts, "${module.name}.gradle.kts")
+    script.setText(source.getText('UTF-8').replace('id("org.jetbrains.kotlin.android")', ''), 'UTF-8')
+    module.buildFileName = module.projectDir.toPath().relativize(script.toPath()).toString()
+}

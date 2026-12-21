@@ -1,12 +1,10 @@
 import com.android.build.gradle.internal.tasks.StripDebugSymbolsTask
 import org.gradle.api.tasks.PathSensitivity
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("rust")
 }
 
@@ -170,8 +168,8 @@ android {
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    sourceSets.getByName("androidTest").assets.srcDir(
-        File(project.rootDir, "../../../crates/config-engine/fixtures"),
+    sourceSets.getByName("androidTest").assets.directories.add(
+        File(project.rootDir, "../../../crates/config-engine/fixtures").canonicalPath,
     )
     signingConfigs {
         create("release") {
@@ -276,19 +274,10 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
 // 不是上面那几个绑定。判据在下方守卫里（`storeFile` 必须存在、可读、且就是 `keystoreFile`）。
 val releaseSigningConfig = android.signingConfigs.getByName("release")
 
-kotlin {
-    compilerOptions {
-        jvmTarget = JvmTarget.JVM_17
-    }
-}
-
-// KGP 2 wires android.jar ahead of the variant compile classpath (KGP 1.9 appended it), so
-// its org.json stub shadows the org.json testImplementation in unit-test Kotlin while the
-// test runtime still loads the Maven jar first. Put android.jar back behind the dependencies.
-// afterEvaluate: runs after KGP's own wiring, which happens in AGP's variant callbacks.
+// Keep the JVM tests' org.json ahead of the Android SDK stubs, as it is at runtime.
 afterEvaluate {
+    val androidBoot = files(androidComponents.sdkComponents.bootClasspath)
     tasks.withType<KotlinCompile>().matching { it.name.endsWith("UnitTestKotlin") }.configureEach {
-        val androidBoot = files(android.bootClasspath)
         val wired = files(libraries.from.toList())
         libraries.setFrom(wired.minus(androidBoot), androidBoot)
     }
@@ -296,6 +285,13 @@ afterEvaluate {
 
 rust {
     rootDirRel = "../../../"
+}
+
+// One Gradle graph lets the three APK flavors share the ARM Rust build tasks.
+if (providers.gradleProperty("polarisSplitApks").orNull == "true") {
+    tasks.matching { it.name == "assembleUniversalRelease" }.configureEach {
+        dependsOn("assembleArm64Release", "assembleArmRelease")
+    }
 }
 
 dependencies {

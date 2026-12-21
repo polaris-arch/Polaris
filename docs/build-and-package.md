@@ -226,7 +226,7 @@ Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `
 先用固定的 sing-box-polaris 源码、Go 和 gomobile/gobind 生成移动端绑定组件，再通过组件及原始收据的核验供 App 使用。输入版本和完整参数见 [source-contract.json](../scripts/mobile-core/source-contract.json) 和 [移动内核构建说明](../scripts/mobile-core/README.md)。
 
 - **Android 绑定组件**：API 24 AAR，Java 17（CI 固定 17.0.21+100000002）、稳定 NDK r30（完整来源版本 30.0.16248370）。AAR 含 ARM64、ARMv7、x86、x86_64 四种 ABI；这不扩大正式 APK 的两种 ARM ABI 范围。
-- **Android App**：Gradle 使用 JDK 21，SDK/Build Tools 当前为 37 / 37.0.0；Rust 使用 [android-rust-ndk.version](../scripts/android-rust-ndk.version) 固定的 27.3.13750724，不能与绑定组件 NDK 混用。App 最低 API 24。
+- **Android App** 使用 JDK 21、SDK 37 和 Build Tools 37.0.0，最低支持 API 24。Rust 使用 [android-rust-ndk.version](../scripts/android-rust-ndk.version) 指定的 NDK，和绑定组件的 NDK 分别配置。
 - 本地构建 Android 组件时，先运行 `node scripts/mobile-core/producer.mjs android`，显式提供源码、Go、gomobile、gobind、SDK、NDK、JDK、工作目录和缓存路径。再运行 `node scripts/mobile-core/mobile-consumption.mjs materialize-android`，核验组件和收据后写入 App 输入。托管 CI 通过 `node scripts/mobile-core/android-ci.mjs` 检查源码与工具并准备空的工作槽位，再直接调用 Node 生产和消费入口，每轮重建组件。
 - **iOS / iPadOS**：源构建入口、固定 Xcode/SDK、ARM64 设备与模拟器目标及个人签名条件见 [iOS 源码构建](ios-source-build.md)。
 
@@ -240,17 +240,15 @@ Android 和 iOS 的正式包使用 `com.polarisarch.polaris`，调试包使用 `
 | ARMv7 | `Polaris_<版本>_armeabi-v7a-android.apk` |
 | ARMv8 + ARMv7（universal，不含 x86） | `Polaris_<版本>_universal-android.apk` |
 
-`android.yml` 在桌面草稿通过后构建三个正式签名 APK：
+`android.yml` 与桌面包并行构建。一次 Gradle 调用生成三份签名 APK，上传前等待桌面草稿就绪。
 
 ```bash
-node scripts/build-android-apk.mjs --apk --split-per-abi --target aarch64 armv7 --ci
-node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
+ORG_GRADLE_PROJECT_polarisSplitApks=true node scripts/build-android-apk.mjs --apk --target aarch64 armv7 --ci
 ```
 
-两次调用分别产出 `arm64Release` / `armRelease` 与 `universalRelease`；全部使用完整 Rust release
-构型、R8、资源裁剪、压缩 native libraries 与复制后的原生库安全剥符号。两条命令只构建
-`arm64-v8a` 和 `armeabi-v7a`；release JNI 打包再排除 x86/x86_64 库，保留各 split 自己的 ABI 集合。
-universal 包含两个 ARM ABI；debug 开发构型保留模拟器 ABI。
+`arm64Release`、`armRelease` 和 `universalRelease` 共用两个 ARM 架构的 Rust 构建任务。
+三份包都使用完整 release 构型、R8、资源裁剪和原生库压缩，仅对复制后的库剥符号。
+两个分包各含一个 ARM ABI，通用包同时包含 `arm64-v8a` 和 `armeabi-v7a`。调试包保留模拟器 ABI。
 三个包逐一核 manifest 版本/应用 ID、真实 ABI 集合、每份 ELF 的架构/符号/压缩方式、R8 证据、
 内核 AAR 来源原字节与正式签名证书 pin。任何签名凭据缺失即失败；风险门的未签名轻量包不能发布。
 最终清单使用从草稿回读且与 Android job 固定已验签 SHA 对拍的字节，公开紧前再核完整远端 digest。
@@ -314,8 +312,9 @@ node scripts/verify-packaging.mjs inventory --label linux --root target/release/
   需要受控 Core 生命周期回执时，使用直接手动触发的 CI。
   需要保留手动运行时传 `preserve_run`。
 - **`package.yml`** — 发布工程：Linux / Windows / macOS arm64 / macOS x64 分别获取资源、运行 `tauri build` 并校验产物。
-  触发 = tag（`v*`）/ 手动 / 被 `release-risk.yml` 调用；内置的 `ci` gate 只在 tag 与 `polaris-main` 上运行。发行构型用于构建可分发安装包；风险门轻量构型只验证打包链。tag 发布时建草稿 release、
-  上传桌面资产，再调用 `android.yml` 上传签名 APK。全量对账后按标签决定是否保留草稿验收。
+  可由标签（`v*`）、手动操作或 `release-risk.yml` 触发。内置 CI 只在标签与 `polaris-main` 上运行。
+  发行构型生成可分发安装包，轻量构型只验证打包流程。标签发布时并行构建桌面包与 Android 包，
+  依次上传桌面安装件与签名 APK。全量对账后按标签决定是否保留草稿验收。
 - **`android.yml`** — 只被调用或手动触发：构建 release-profile APK 并做产物级检查；发布调用时产出三份正式签名 APK。
 
 iOS / iPadOS 的 App、PacketTunnel 和 Libbox 组件均由本机 Mac 构建。设备与模拟器的构建及签名入口见 [iOS 源码构建](ios-source-build.md)。
