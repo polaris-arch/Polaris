@@ -915,6 +915,7 @@ jobs:
 
       - name: Test
         id: workspace_tests
+        shell: bash
         # `--no-fail-fast`（2026-08-05）：默认行为是**某个 crate 挂了就不再跑后面的 crate**，
         # 于是一次 run 只能看见「第一个」失败。修 Windows 腿时这一条把成本放大成 N 倍——
         # 每修一条要再等一整轮（Windows 冷编译约 20 分钟），而那一轮又只暴露下一条。
@@ -922,7 +923,13 @@ jobs:
         # 加上它之后，一次 run 给出**全部**失败清单，代价只是失败时多跑几个 crate 的测试（秒级）。
         # Apple ld 的 compact unwind 只能引用前 16 MiB 的 __eh_frame。
         # 仅优化 Mac 测试中的 App 包，保留调试断言、回溯和全部测试。
-        run: cargo test --locked --workspace --no-fail-fast ${{ runner.os == 'macOS' && '--config profile.test.package.polaris.opt-level=1' || '' }}
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo test --locked --workspace --no-fail-fast --message-format=json-render-diagnostics |
+              node scripts/windows-directory/acceptance.mjs record-workspace-test
+          else
+            cargo test --locked --workspace --no-fail-fast ${{ runner.os == 'macOS' && '--config profile.test.package.polaris.opt-level=1' || '' }}
+          fi
 
       # 工作区已包含这些测试。仅在取核失败、工作区未执行时保留无核诊断。
       - name: Test source and mock crates if Core acquisition failed
@@ -1018,6 +1025,7 @@ jobs:
           GOTOOLCHAIN: local
           DIRECTORY_MODE: ${{ steps.windows_directory_source.outputs.mode }}
           DIRECTORY_SOURCE: ${{ steps.windows_directory_source.outputs.source }}
+          POLARIS_WORKSPACE_APP_TEST: ${{ steps.workspace_tests.outputs.app_test }}
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'windows-directory-acceptance'
           $previousAttempt = ''

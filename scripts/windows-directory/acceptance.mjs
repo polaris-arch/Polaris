@@ -2,8 +2,9 @@
 // verify is the CI consumer of the current attempt and never searches receipt-history.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { digest, requireGraph } from '../desktop-core/source-graph.mjs';
@@ -44,9 +45,9 @@ const regularFile = (path, message) => {
   const info = lstatSync(path);
   requireGraph(info.isFile() && info.nlink === 1, message);
 };
-function execute(program, args, { cwd, capture = false, stdout = 'inherit' } = {}) {
+function execute(program, args, { cwd, capture = false } = {}) {
   const result = spawnSync(program, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
-    stdio: ['inherit', capture ? 'pipe' : stdout, 'inherit'] });
+    stdio: ['inherit', capture ? 'pipe' : 'inherit', 'inherit'] });
   if (result.error) throw result.error;
   return { status: result.status, stdout: result.stdout ?? '' };
 }
@@ -91,6 +92,29 @@ function checkActivation(manifest, evidenceRoot) {
     regularFile(artifact.path, `Invalid activation test binary: ${artifact.path}`);
     checkBinary(artifact, file);
   });
+}
+
+// Cargo finishes the JSON stream before printing the tests. Keep the ordinary
+// test output and bind the executable before any later build can replace it.
+async function recordWorkspaceTest() {
+  let cargo;
+  let finished = false;
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    if (finished) { console.log(line); continue; }
+    const message = JSON.parse(line);
+    if (message.reason === 'compiler-artifact' && message.profile?.test
+        && message.target.name === 'polaris_lib' && message.executable) {
+      requireGraph(!cargo, 'Multiple workspace App test executables');
+      cargo = message;
+    }
+    if (message.reason === 'build-finished') {
+      requireGraph(message.success && cargo, 'Workspace App test executable missing');
+      const artifact = { cargo, appSource: process.env.GITHUB_SHA, sha256: fileSha256(cargo.executable) };
+      appendFileSync(process.env.GITHUB_OUTPUT, `app_test=${JSON.stringify(artifact)}\n`);
+      finished = true;
+    }
+  }
+  requireGraph(finished, 'Incomplete Cargo workspace test build');
 }
 
 function buildAndTest(values) {
@@ -208,25 +232,26 @@ function buildAndTest(values) {
     }
     kernelClean('Kernel HEAD changed during test build', 'Kernel source changed during test build');
 
-    const buildLog = join(outputRoot, 'app-test-build.jsonl');
-    const descriptor = openSync(buildLog, 'w');
-    let built;
-    try {
-      // The preceding CI run built the workspace with its unified features.
-      // Let Cargo revalidate that graph and still select only the polaris_lib test executable.
-      const scope = process.env.GITHUB_ACTIONS === 'true' ? ['--workspace'] : ['-p', 'polaris'];
-      built = execute('cargo', ['test', '--locked', ...scope, '--lib', '--no-run', '--message-format=json-render-diagnostics'],
-        { cwd: root, stdout: descriptor });
-    } finally { closeSync(descriptor); }
-    requireGraph(built.status === 0, 'Native App test consumer build failed');
+    const workspace = process.env.GITHUB_ACTIONS === 'true' && process.env.POLARIS_WORKSPACE_APP_TEST
+      ? JSON.parse(process.env.POLARIS_WORKSPACE_APP_TEST) : null;
+    let messages;
+    if (workspace) {
+      messages = [workspace.cargo];
+    } else {
+      const built = execute('cargo', ['test', '--locked', '-p', 'polaris', '--lib', '--no-run', '--message-format=json-render-diagnostics'],
+        { cwd: root, capture: true });
+      requireGraph(built.status === 0, 'Native App test consumer build failed');
+      messages = lines(built.stdout).map(line => JSON.parse(line));
+    }
     const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version=1'],
       { cwd: root, encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 }));
-    const appExe = selectExecutable(lines(readFileSync(buildLog, 'utf8')).map((line) => JSON.parse(line)), metadata, root).executable;
+    const appExe = selectExecutable(messages, metadata, root).executable;
     assertAppTrackedSource();
     const kernelManifest = join(outputRoot, 'kernel-artifact.json');
     const appManifest = join(outputRoot, 'app-artifact.json');
     writeJson(kernelManifest, { path: kernelExe, sha256: fileSha256(kernelExe), kernelSource: source, validationMode: mode, repository: REPOSITORY });
-    writeJson(appManifest, { path: appExe, sha256: fileSha256(appExe), appSource, validationMode: mode });
+    writeJson(appManifest, { path: appExe, sha256: workspace ? workspace.sha256 : fileSha256(appExe),
+      appSource: workspace ? workspace.appSource : appSource, validationMode: mode });
     for (const target of activation) {
       requireGraph(fileSha256(target.path) === target.sha256, `Activation test binary changed before execution: ${target.path}`);
       const listed = execute(target.path, ['-test.list=^TestWindowsDirectory'], { capture: true });
@@ -350,6 +375,7 @@ function verify(values) {
 }
 
 const COMMANDS = {
+  'record-workspace-test': [recordWorkspaceTest, {}],
   'build-and-test': [buildAndTest, {
     'kernel-root': { type: 'string' }, 'output-directory': { type: 'string' }, formal: { type: 'boolean' },
   }],
@@ -371,9 +397,9 @@ const COMMANDS = {
 
 try {
   const [command, ...args] = process.argv.slice(2);
-  requireGraph(Object.hasOwn(COMMANDS, command ?? ''), 'Usage: acceptance.mjs build-and-test|verify|read-artifact [options]');
+  requireGraph(Object.hasOwn(COMMANDS, command ?? ''), 'Usage: acceptance.mjs record-workspace-test|build-and-test|verify|read-artifact [options]');
   const [run, options] = COMMANDS[command];
-  run(parseArgs({ args, options }).values);
+  await run(parseArgs({ args, options }).values);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
