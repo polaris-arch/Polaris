@@ -1661,15 +1661,25 @@ admin() {
     migration-services)
       [ "$case_name" != unknown ] || return 1
       if [ "$case_name" = dormant ] && [ "$(cat loaded)" = "$old" ]; then echo "$old:inactive"; else cat loaded; fi;;
-    helper-policy) if [ -f "$3" ]; then echo 'helper-policy retain'; else echo 'helper-policy replace'; fi;;
+    helper-policy)
+      case "$case_name" in
+        legacy|legacy-fail) echo 'helper-policy replace-legacy';;
+        *) if [ -f "$3" ]; then echo 'helper-policy retain'; else echo 'helper-policy replace'; fi;;
+      esac;;
     core-install) [ "$case_name" = clean ] || [ "${10}" = --repair-selected ] || return 1;;
-    prepare-upgrade) [ "$case_name" != busy ] && [ "$case_name" != dormant ] && [ "$(cat loaded)" = "$old" ] || return 1;;
+    prepare-upgrade)
+      [ "$(cat loaded)" = "$old" ] || return 1
+      case "$case_name" in
+        legacy|legacy-fail|retain-unsupported) return 76;;
+        busy) return 75;;
+        dormant) return 1;;
+      esac;;
     register-user) [ "$(cat loaded)" = none ] || return 1; touch registered;;
     restore-user) rm -f registered;;
     retain-probe)
       if [ "$case_name" = active-unreachable ] && [ -f activated ]; then return 1; fi
       [ "$case_name" != no-listener ] && [ "$case_name" != deleted-fail ] && [ "$(cat loaded)" = "$TARGET_SERVICE" ] && [ "$5" = "$CORE_ID" ];;
-    cancel-upgrade) [ "$(cat loaded)" = "$old" ];;
+    cancel-upgrade) [ "$case_name" != legacy-fail ] && [ "$(cat loaded)" = "$old" ];;
     validate-install-path|sync-install-path|snapshot-user|helper-record) ;;
     *) return 93;;
   esac
@@ -1683,7 +1693,9 @@ launchctl() {
     bootout) [ "$2" = "system/$(cat loaded)" ] || return 1; printf none > loaded;;
     bootstrap)
       [ "$(cat loaded)" = none ] && [ -f "$3" ] && [ -f "$DEST" ] || return 1
-      if [ "$case_name" = fail ] && [ "$SERVICE" = "$TARGET_SERVICE" ]; then return 1; fi
+      if [ "$SERVICE" = "$TARGET_SERVICE" ]; then
+        case "$case_name" in fail|legacy-fail) return 1;; esac
+      fi
       if [ "$SERVICE" = "$TARGET_SERVICE" ] && [ "$case_name" != clean ]; then
         if [ ! -f candidate ]; then
           grep -q -- --upgrade-closed "$3" || return 1
@@ -1706,6 +1718,9 @@ launchctl() {
         for scenario in [
             "clean",
             "retain",
+            "legacy",
+            "legacy-fail",
+            "retain-unsupported",
             "missing",
             "dormant",
             "busy",
@@ -1724,7 +1739,10 @@ launchctl() {
                 .args(["-c", &test])
                 .output()
                 .unwrap();
-            let success = matches!(scenario, "clean" | "retain" | "missing" | "dormant");
+            let success = matches!(
+                scenario,
+                "clean" | "retain" | "legacy" | "missing" | "dormant"
+            );
             assert_eq!(
                 result.status.success(),
                 success,
@@ -1779,7 +1797,7 @@ launchctl() {
             }
             assert_eq!(
                 fs::read_to_string(local(&installed.binary)).unwrap(),
-                if matches!(scenario, "clean" | "missing" | "dormant") {
+                if matches!(scenario, "clean" | "legacy" | "missing" | "dormant") {
                     "bundled"
                 } else {
                     "original"
@@ -1994,7 +2012,7 @@ fn unix_registration_changes_follow_readiness_or_admission_and_stop() {
         let header_call = "\nregister_user\n";
         let retained = script.rfind("retain-probe --support").unwrap();
         let first_register = script.find(header_call).unwrap();
-        let admission = script.find("if ! admin prepare-upgrade --support").unwrap();
+        let admission = script.find("if admin prepare-upgrade --support").unwrap();
         let stop = script[admission..].find("then stop_service; fi").unwrap() + admission;
         let next_register = script[stop..].find(header_call).unwrap() + stop;
         assert!(retained < first_register && first_register < admission);

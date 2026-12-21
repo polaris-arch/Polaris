@@ -59,7 +59,7 @@ struct Fake {
     same_user_registration: bool,
     core_only: bool,
     ready: bool,
-    busy: bool,
+    admission: Admission,
 }
 impl Fake {
     fn new(active: bool) -> Self {
@@ -101,7 +101,7 @@ impl Fake {
             same_user_registration: false,
             core_only: false,
             ready: false,
-            busy: false,
+            admission: Admission::Prepared,
         }
     }
     fn step(&mut self, name: &'static str) -> io::Result<()> {
@@ -194,9 +194,9 @@ impl Ops for Fake {
         let _ = replace;
         Ok(())
     }
-    fn admit(&mut self) -> io::Result<bool> {
+    fn admit(&mut self) -> io::Result<Admission> {
         self.step("admit")?;
-        Ok(!self.busy)
+        Ok(self.admission)
     }
     fn revalidate(&mut self) -> io::Result<()> {
         self.step("revalidate")?;
@@ -782,7 +782,7 @@ fn core_only_retention_requires_same_registration_and_live_selected_id_ready() {
         let mut f = Fake::new(true);
         f.retained = true;
         f.same_user_registration = same;
-        f.busy = true;
+        f.admission = Admission::Refused;
         assert_eq!(run(&mut f), 75);
         assert!(f.trace.starts_with(&[
             "inspect",
@@ -801,6 +801,20 @@ fn core_only_retention_requires_same_registration_and_live_selected_id_ready() {
             std::fs::read_to_string(f.p("registration")).unwrap(),
             "original registration"
         );
+    }
+}
+
+#[test]
+fn unsupported_prepare_is_only_accepted_for_service_replacement() {
+    for retained in [false, true] {
+        let mut f = Fake::new(true);
+        f.fail_activation = false;
+        f.retained = retained;
+        f.admission = Admission::Unsupported;
+        assert_eq!(run(&mut f), if retained { 75 } else { 0 });
+        assert_eq!(f.trace.contains(&"stop"), !retained);
+        assert_eq!(f.trace.contains(&"replace"), !retained);
+        assert_eq!(f.state, State::Running);
     }
 }
 

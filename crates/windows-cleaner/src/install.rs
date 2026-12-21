@@ -184,6 +184,13 @@ pub enum Selection {
     Retain,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    Prepared,
+    Refused,
+    Unsupported,
+}
+
 /// These flags are shared with the adapter and persist through every error.
 #[derive(Default, Debug)]
 pub struct Transaction {
@@ -209,8 +216,8 @@ pub trait Ops {
     fn same_registration(&mut self) -> io::Result<bool>;
     fn retain_probe(&mut self, wait_until_ready: bool) -> io::Result<bool>;
     fn snapshot(&mut self, replace: bool) -> io::Result<()>;
-    /// false is a definite busy/deferred reply; Err may have reserved admission.
-    fn admit(&mut self) -> io::Result<bool>;
+    /// A transport error may have reserved admission. A refusal never did.
+    fn admit(&mut self) -> io::Result<Admission>;
     fn revalidate(&mut self) -> io::Result<()>;
     fn stop(&mut self) -> io::Result<()>;
     fn register_user(&mut self) -> io::Result<()>;
@@ -293,8 +300,9 @@ pub fn run(ops: &mut impl Ops) -> i32 {
             // A failed reply may have consumed the reservation. Cancellation is
             // required even when admission's completion could not be observed.
             tx.admitted = true;
-            if !ops.admit()? {
-                tx.admitted = false;
+            let admission = ops.admit()?;
+            tx.admitted = admission == Admission::Prepared;
+            if admission == Admission::Refused || (retain && !tx.admitted) {
                 return Err(io::Error::other("upgrade deferred"));
             }
         }

@@ -854,11 +854,12 @@ admin helper-record --binary "$DEST" --metadata "$RECORD"
         r#"trap rollback EXIT
 if [ "$WAS_ACTIVE" -eq 1 ]; then
   set_phase admission
-  if ! admin prepare-upgrade --support "$SUPPORT"; then
+  if admin prepare-upgrade --support "$SUPPORT"; then
+    ADMITTED=1
+  elif [ "$?" -ne 76 ] || [ "$KEEP_HELPER" -eq 1 ]; then
     echo HELPER_UPGRADE_DEFERRED_ACTIVE_OR_LEGACY >&2
     exit 75
   fi
-  ADMITTED=1
 fi
 set_phase service-mutation
 MUTATED=1

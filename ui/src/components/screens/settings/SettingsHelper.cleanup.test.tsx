@@ -138,11 +138,11 @@ it.each(['lin', 'mac', 'win'])('%s shows the installed helper while awaiting aut
   vi.mocked(helperApi.getStatus).mockResolvedValue({ ...unavailable, version: null } as never);
   click('helper.recheck');
   await vi.waitFor(() => expect(h.state[2]).toBe(false));
-  expect(h.state[1]).toBe('admission-unavailable');
+  expect(h.state[1]).toBe('needs-repair');
+  expect(actions()).toContain('helper.repairAction');
   expect(actions()).not.toContain('helper.upgradeHelperAction');
   expect(helperApi.install).not.toHaveBeenCalled();
   if (platform === 'lin') {
-    expect(actions()).not.toContain('helper.repairAction');
     vi.mocked(helperApi.getStatus).mockResolvedValue({
       ...unavailable, version: 11, selectedCore: { state: 'invalid' },
     } as never);

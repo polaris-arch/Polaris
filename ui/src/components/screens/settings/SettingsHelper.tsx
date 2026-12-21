@@ -55,6 +55,8 @@ function deriveState(s: HelperStatus | null, trustedRegistration: boolean, clean
   if (s.selectedCore?.admission && !coreAdmissionIsDamage(s.selectedCore.admission)) return 'admission-unavailable';
   // backgroundDisabled（macOS BTM 登录项被禁）比 needsRepair 更具体，需先判（contract: runtime.ts:167）。
   if (s.backgroundDisabled) return 'needs-btm';
+  // Without a handshake, automatic Core registration cannot repair a missing user grant.
+  if (s.needsRepair && s.version == null) return 'needs-repair';
   if (trustedRegistration && s.installed && !s.pathMismatch && s.selectedCore?.state === 'unavailable') return 'admission-unavailable';
   if (s.needsRepair) return 'needs-repair';
   if (s.installed && s.selectedCore?.state === 'absent') return 'installed';

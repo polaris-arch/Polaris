@@ -539,6 +539,28 @@ fn privileged() -> io::Result<bool> {
     Ok(false)
 }
 
+// Local installer contract, not a wire protocol change. A bare ERR unknown
+// means the authenticated daemon predates prepare-upgrade. All other refusals
+// and transport failures stay distinct from that unsupported command.
+fn administration_failure(command: &str, error: &io::Error) -> u8 {
+    if command != "prepare-upgrade" {
+        return 1;
+    }
+    match error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<polaris_helper_proto::Error>())
+    {
+        Some(reply)
+            if *reply
+                == polaris_helper_proto::Error::new(polaris_helper_proto::ErrorCode::Unknown) =>
+        {
+            76
+        }
+        Some(_) => 75,
+        None => 1,
+    }
+}
+
 /// Return None for daemon argv. Administrative argv never falls through to daemon mode.
 /// Invoke from the single-threaded executable entry before daemon/runtime startup;
 /// macOS migration probes require no concurrent spawn/exec during fd setup.
@@ -765,18 +787,11 @@ pub fn run(args: &[String]) -> Option<std::process::ExitCode> {
                 std::process::ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("helper administration: {error}");
-                // 75 = helper replied ERR, so Prepare definitely did not admit; any
-                // other failure (transport, timeout, odd reply) has unknown outcome.
-                if args[0] == "prepare-upgrade"
-                    && error
-                        .get_ref()
-                        .is_some_and(|e| e.is::<polaris_helper_proto::Error>())
-                {
-                    std::process::ExitCode::from(75)
-                } else {
-                    std::process::ExitCode::FAILURE
+                let code = administration_failure(&args[0], &error);
+                if code != 76 {
+                    eprintln!("helper administration: {error}");
                 }
+                std::process::ExitCode::from(code)
             }
         });
     }

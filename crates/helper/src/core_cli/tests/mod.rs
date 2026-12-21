@@ -1,4 +1,27 @@
 use super::*;
+
+#[test]
+fn only_an_unrecognized_prepare_verb_selects_legacy_replacement() {
+    use polaris_helper_proto::{Error, ErrorCode};
+    let unknown = io::Error::other(Error::new(ErrorCode::Unknown));
+    assert_eq!(administration_failure("prepare-upgrade", &unknown), 76);
+    assert_eq!(administration_failure("cancel-upgrade", &unknown), 1);
+    for reply in [
+        Error::new(ErrorCode::Auth),
+        Error::with_detail(ErrorCode::Other, "helper-upgrade-busy"),
+        Error::with_detail(ErrorCode::Unknown, "unexpected failure"),
+    ] {
+        assert_eq!(
+            administration_failure("prepare-upgrade", &io::Error::other(reply)),
+            75
+        );
+    }
+    assert_eq!(
+        administration_failure("prepare-upgrade", &io::Error::other("ERR unknown")),
+        1
+    );
+}
+
 #[test]
 fn administrative_arguments_are_exact_and_allow_a_root_sealed_manifest() {
     let args = |values: &[&str]| {

@@ -3,7 +3,8 @@
 //! are checked here. No script interpreter or caller-selected command exists.
 use super::*;
 use crate::install::{
-    self as transaction, Ops, Policy, Request, Selection, SourceIdentity, State, Transaction,
+    self as transaction, Admission, Ops, Policy, Request, Selection, SourceIdentity, State,
+    Transaction,
 };
 use crate::InstallOutcome;
 use polaris_helper_proto::core_manifest::InstalledCoreManifest;
@@ -2002,15 +2003,16 @@ impl Ops for Installer {
     fn snapshot(&mut self, replace: bool) -> io::Result<()> {
         self.files.snapshot(replace)
     }
-    fn admit(&mut self) -> io::Result<bool> {
+    fn admit(&mut self) -> io::Result<Admission> {
         let (_, code) = self.utility(&[
             OsStr::new("prepare-upgrade"),
             OsStr::new("--support"),
             OsStr::new(SUPPORT),
         ])?;
         match code {
-            0 => Ok(true),
-            75 => Ok(false),
+            0 => Ok(Admission::Prepared),
+            75 => Ok(Admission::Refused),
+            76 => Ok(Admission::Unsupported),
             _ => Err(error("upgrade admission completion unknown")),
         }
     }
