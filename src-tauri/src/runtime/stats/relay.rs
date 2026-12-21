@@ -16,8 +16,8 @@ use polaris_singbox_grpc::daemon;
 use polaris_stats_engine::SingBoxStatus;
 use polaris_stats_engine::{
     aggregate_connections_with_topn, aggregate_signature, trim_connection, ConnectionEntry,
-    ConnectionsAggregate, EmitGate, SingBoxConnection, SingBoxProcessInfo, Topic,
-    CONNECTION_RANKING_LIMIT,
+    ConnectionsAggregate, ConnectionsClosedUpdate, ConnectionsDetailUpdate, EmitGate,
+    SingBoxConnection, SingBoxProcessInfo, Topic, CONNECTION_RANKING_LIMIT,
 };
 #[cfg(not(target_os = "android"))]
 use polaris_stats_engine::{ConnectionEventType, SingBoxConnectionEvent, SingBoxConnectionEvents};
@@ -295,6 +295,87 @@ pub(super) fn broadcast_stream_event<T: serde::Serialize + Clone>(
     }
 }
 
+/// Connection-stream output before the host's IPC transport. A topology change
+/// carries only invalidation, not the active table, and grants no read access
+/// or subscription. The connection slot and snapshot owner remain unchanged.
+enum ConnectionOutput {
+    OfflineAggregate(ConnectionsAggregate),
+    TopologyChanged(u64),
+    Ranking(RankingEvent),
+    Detail(ConnectionsDetailUpdate),
+    Closed(ConnectionsClosedUpdate),
+}
+
+// The observed session wrapper needs an object to flatten its epoch into.
+#[derive(Clone, serde::Serialize)]
+struct ObservedTopologySignal {
+    at: u64,
+}
+
+fn publish_connection_output(
+    app: &AppHandle,
+    proxy: &ProxyRuntime,
+    target: Option<&source::StreamTarget>,
+    event: ConnectionOutput,
+) {
+    // Keep each original channel/payload and the existing current-epoch
+    // check in `broadcast_stream_event`. No UI data goes to another sink.
+    macro_rules! send {
+        ($name:expr, $payload:expr) => {
+            if let Some(target) = target {
+                broadcast_stream_event(app, proxy, target, $name, $payload);
+            } else {
+                broadcast(app, $name, $payload);
+            }
+        };
+    }
+    match event {
+        ConnectionOutput::OfflineAggregate(aggregate) => {
+            send!(EVENT_CONNECTIONS_AGGREGATE, aggregate);
+        }
+        ConnectionOutput::TopologyChanged(at) => {
+            if let Some(target) = target.filter(|target| target.observed_epoch().is_some()) {
+                broadcast_stream_event(
+                    app,
+                    proxy,
+                    target,
+                    EVENT_CONNECTIONS_TOPOLOGY_CHANGED,
+                    ObservedTopologySignal { at },
+                );
+            } else {
+                broadcast(app, EVENT_CONNECTIONS_TOPOLOGY_CHANGED, at);
+            }
+        }
+        ConnectionOutput::Ranking(ranking) => {
+            send!(EVENT_CONNECTIONS_AGGREGATE, ranking);
+        }
+        ConnectionOutput::Detail(detail) => {
+            send!(EVENT_CONNECTIONS_DETAIL, detail);
+        }
+        ConnectionOutput::Closed(closed) => {
+            send!(EVENT_CONNECTIONS_CLOSED, closed);
+        }
+    }
+}
+
+#[cfg(test)]
+mod topology_signal_tests {
+    use super::*;
+
+    #[test]
+    fn retains_legacy_timestamp_and_observed_epoch_object_wire_shapes() {
+        assert_eq!(serde_json::to_value(42_u64).unwrap(), serde_json::json!(42),);
+        assert_eq!(
+            serde_json::to_value(ObservedEvent {
+                epoch: "test-epoch",
+                payload: ObservedTopologySignal { at: 42 },
+            })
+            .unwrap(),
+            serde_json::json!({ "at": 42, "iosMeasurementEpoch": "test-epoch" }),
+        );
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 pub(super) async fn wait_for_connection_retry(
     gate: &mut StreamGate,
@@ -391,8 +472,35 @@ pub(super) async fn run_connections_stream(
     proxy: Arc<ProxyRuntime>,
     config: Arc<ConfigManager>,
     stop: Arc<AtomicBool>,
+    gate: StreamGate,
+    task: ConnectionStreamTaskContext,
+) {
+    let visible = visibility_source(gate.state.clone(), app.clone());
+    run_connections_stream_for_host(
+        proxy,
+        config,
+        stop,
+        gate,
+        task,
+        visible,
+        move |proxy, target, event| {
+            publish_connection_output(&app, proxy, target, event);
+        },
+    )
+    .await;
+}
+
+// The only connection worker still opens the same stream, honors the same
+// gate, and publishes from the same lifecycle commit. Its host supplies
+// visibility and transports typed output; no native lease is admitted here.
+async fn run_connections_stream_for_host(
+    proxy: Arc<ProxyRuntime>,
+    config: Arc<ConfigManager>,
+    stop: Arc<AtomicBool>,
     mut gate: StreamGate,
     task: ConnectionStreamTaskContext,
+    visible: impl Fn() -> bool + Send + Sync,
+    emit: impl Fn(&ProxyRuntime, Option<&source::StreamTarget>, ConnectionOutput) + Send + Sync,
 ) {
     let ConnectionStreamTaskContext {
         epoch: task_epoch,
@@ -400,7 +508,6 @@ pub(super) async fn run_connections_stream(
         active_connections,
         closed_history,
     } = task;
-    let visible = visibility_source(gate.state.clone(), app.clone());
     // 节流用**单调**时钟，不是 `now_ms()`（墙钟）：NTP 校时会让墙钟跳变，往前跳一小时 =
     // 一次无节制 emit，往后跳 = emit 被饿死一小时。墙钟只用来填帧里的 `at` 字段（那是给渲染端看的时刻）。
     let clock = Instant::now();
@@ -441,7 +548,7 @@ pub(super) async fn run_connections_stream(
             if !offline_sent {
                 let Some(sig) = lifecycle.commit(task_epoch, || {
                     let sig = offline_aggregate_frame(&last_sig, now_ms(), |agg| {
-                        broadcast(&app, EVENT_CONNECTIONS_AGGREGATE, agg);
+                        emit(&proxy, None, ConnectionOutput::OfflineAggregate(agg));
                     });
                     active_connections
                         .lock()
@@ -477,7 +584,7 @@ pub(super) async fn run_connections_stream(
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(update) = detail_pending.take_update(&table.table, now_ms()) {
-                        broadcast(&app, EVENT_CONNECTIONS_DETAIL, update);
+                        emit(&proxy, None, ConnectionOutput::Detail(update));
                     }
                 }) else {
                     return;
@@ -529,7 +636,7 @@ pub(super) async fn run_connections_stream(
                     return;
                 };
                 if *gate.state.epoch.borrow() == demand_epoch && still_current() {
-                    broadcast_stream_event(&app, &proxy, &target, EVENT_CONNECTIONS_DETAIL, update);
+                    emit(&proxy, Some(&target), ConnectionOutput::Detail(update));
                 }
             });
         };
@@ -774,18 +881,11 @@ pub(super) async fn run_connections_stream(
                         // 搜索态不能拿有损 Top-N 的签名当完整表变更信号：两条隐藏连接一进一出时，
                         // total 与 Top-N 都可能不变。单独发一个小信号，让前端仅在非空查询时重查完整表；
                         // 正常图仍由下方签名去重，不增加 Sankey 重渲。
-                        let at = now_ms();
-                        if target.observed_epoch().is_some() {
-                            broadcast_stream_event(
-                                &app,
-                                &proxy,
-                                &target,
-                                EVENT_CONNECTIONS_TOPOLOGY_CHANGED,
-                                serde_json::json!({ "at": at }),
-                            );
-                        } else {
-                            broadcast(&app, EVENT_CONNECTIONS_TOPOLOGY_CHANGED, at);
-                        }
+                        emit(
+                            &proxy,
+                            Some(&target),
+                            ConnectionOutput::TopologyChanged(now_ms()),
+                        );
                         if agg_open {
                             let agg = active_connections
                                 .lock()
@@ -795,15 +895,13 @@ pub(super) async fn run_connections_stream(
                             // 签名去重（issue #227）：拓扑载荷是 host/出口计数，连接风暴下内容常不变。
                             // 闸门挡的是频率，去重挡的是「频率之内但内容没变」的那些帧，两者不重叠。
                             if let Some(sig) = signature_changed(&agg, &last_sig) {
-                                broadcast_stream_event(
-                                    &app,
+                                emit(
                                     &proxy,
-                                    &target,
-                                    EVENT_CONNECTIONS_AGGREGATE,
-                                    RankingEvent {
+                                    Some(&target),
+                                    ConnectionOutput::Ranking(RankingEvent {
                                         main_generation: generation,
                                         aggregate: agg,
-                                    },
+                                    }),
                                 );
                                 last_sig = Some(sig);
                             }
@@ -823,13 +921,7 @@ pub(super) async fn run_connections_stream(
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                             if let Some(update) = detail_pending.take_update(&table.table, now_ms())
                             {
-                                broadcast_stream_event(
-                                    &app,
-                                    &proxy,
-                                    &target,
-                                    EVENT_CONNECTIONS_DETAIL,
-                                    update,
-                                );
+                                emit(&proxy, Some(&target), ConnectionOutput::Detail(update));
                             }
                         })
                         .is_none()
@@ -851,13 +943,7 @@ pub(super) async fn run_connections_stream(
                             if let Ok(history) = closed_history.lock() {
                                 if let Some(update) = closed_pending.take_update(&history, now_ms())
                                 {
-                                    broadcast_stream_event(
-                                        &app,
-                                        &proxy,
-                                        &target,
-                                        EVENT_CONNECTIONS_CLOSED,
-                                        update,
-                                    );
+                                    emit(&proxy, Some(&target), ConnectionOutput::Closed(update));
                                 }
                             }
                         })

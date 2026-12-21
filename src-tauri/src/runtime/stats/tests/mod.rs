@@ -2025,8 +2025,10 @@ async fn 门开着时不得引入任何等待() {
 #[test]
 fn 连接流是流驱动而非节拍驱动() {
     let src = module_code("runtime/stats");
-    let body =
-        crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_connections_stream(");
+    let body = crate::commands::guard_scan::top_level_fn_body(
+        &src,
+        "async fn run_connections_stream_for_host(",
+    );
 
     assert!(
         body.contains("gate.wait_until(true, &visible).await"),
@@ -2286,6 +2288,28 @@ fn pollers_never_touch_window_getters_directly() {
             );
         }
     }
+    let worker = crate::commands::guard_scan::top_level_fn_body(
+        &src,
+        "async fn run_connections_stream_for_host(",
+    );
+    for transport in [
+        "AppHandle",
+        "broadcast(",
+        "broadcast_stream_event(",
+        "get_webview_window(",
+        "is_minimized(",
+        "is_visible(",
+    ] {
+        assert!(
+            !worker.contains(transport),
+            "connection worker retained {transport}"
+        );
+    }
+    let adapter =
+        crate::commands::guard_scan::top_level_fn_body(&src, "async fn run_connections_stream(");
+    assert!(adapter.contains("run_connections_stream_for_host("));
+    assert!(adapter.contains("publish_connection_output("));
+
     // 唯一允许调窗口 getter 的地方：投给主线程执行的那个闭包。
     //
     // 旧版要先截到 `mod tests` 之前才数（测试模块里也会出现这个字面量）；测试实体外移到
