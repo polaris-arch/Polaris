@@ -179,7 +179,6 @@ pub(super) struct ReadyMainCore {
     pub(super) generation: u64,
     pub(super) saved_digest: String,
     emission_digest: String,
-    diagnostic_secret_keys: BTreeSet<String>,
     pub(super) targets: Arc<BTreeMap<String, String>>,
     pub(super) status: ProxyStatus,
     pub(super) api_secret: String,
@@ -1810,10 +1809,6 @@ impl ProxyRuntime {
             saved_digest: digest(saved).map_err(|error| StartError::from(error.to_string()))?,
             emission_digest: digest(emitted)
                 .map_err(|error| StartError::from(error.to_string()))?,
-            diagnostic_secret_keys: polaris_stats_engine::redact::collect_custom_secret_keys(
-                &serde_json::to_value(effective)
-                    .map_err(|error| StartError::from(error.to_string()))?,
-            ),
             targets: Arc::new(final_targets(effective, emitted)),
             status: status.clone(),
             api_secret: crate::runtime::management_api::clash_api_secret_in(saved),
@@ -2344,29 +2339,6 @@ impl ProxyRuntime {
             &digest(&saved)?,
             current.as_ref(),
         )
-    }
-
-    /// Return only declarations tied to this exact emitted runtime config. If the core is
-    /// absent, transitioning, or the on-disk file belongs to another candidate, omit that
-    /// report section rather than exporting custom credentials with guessed metadata.
-    pub(crate) fn diagnostic_runtime_secret_keys(
-        &self,
-        emitted: &Value,
-    ) -> Option<BTreeSet<String>> {
-        let _publication = self.gate.lock_generation_publication();
-        if self.gate.is_busy() {
-            return None;
-        }
-        let generation = self.gate.generation();
-        let ready = self.ready_main.read().ok()?;
-        let core = ready.as_ref()?;
-        if core.generation != generation
-            || !core.committed.load(Ordering::SeqCst)
-            || core.emission_digest != digest(emitted).ok()?
-        {
-            return None;
-        }
-        Some(core.diagnostic_secret_keys.clone())
     }
 
     /// Capture the ordinary unlock gate and enqueue its terminal under lifecycle publication.

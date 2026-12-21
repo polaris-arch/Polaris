@@ -378,7 +378,7 @@ fn 全协议族_source() -> DiagnosticReportSource {
                                       proxy_running: true, log_level: "info".into(), ..Default::default() },
             user_config: 全协议族_原始配置(),
             running_secret_keys: Default::default(),
-            unverified_runtime: false,
+            runtime_omission: None,
             singbox_config: 全协议族_生成配置(),
             // #57：节点域名预解析出的真实 IP（不在 servers 里）
             extra_addresses: vec!["203.0.113.77".into()],

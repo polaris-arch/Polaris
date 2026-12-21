@@ -108,7 +108,7 @@ fn unmatched_runtime_omits_values_but_still_masks_old_identity_in_logs() {
     let report = assemble_diagnostic_report(&DiagnosticReportSource {
         user_config: json!({"servers": []}),
         singbox_config: json!({"outbounds": [{"server": "old-private.example", "unknownCredential": "private-value"}]}),
-        unverified_runtime: true,
+        runtime_omission: Some(super::super::RuntimeOmission::Mismatch),
         singbox_log_tail: "dial old-private.example".into(),
         ..Default::default()
     });

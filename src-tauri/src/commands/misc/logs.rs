@@ -913,20 +913,6 @@ pub async fn diagnostic_export(
         Err(e) => return Ok(ApiResponse::err(format!("{e}"))),
     };
 
-    // 实际下发给内核的配置（非重新生成）。取不到 → 注明原因，不阻断导出。
-    let runtime_cfg_path = state.proxy().runtime_config_path();
-    let singbox_config: Value = match std::fs::read_to_string(&runtime_cfg_path) {
-        Ok(s) => serde_json::from_str(&s)
-            .unwrap_or_else(|e| json!({ "error": format!("{}: {e}", locale.pick("运行期配置解析失败", "執行時設定解析失敗", "Could not parse runtime configuration")) })),
-        Err(_) => json!({ "error": locale.pick("(核未启动过，无运行期 sing-box 配置)", "(核心未啟動，沒有執行中的 sing-box 設定)", "(No runtime sing-box configuration; the core has not started.)") }),
-    };
-
-    let running_secret_keys = state
-        .proxy()
-        .diagnostic_runtime_secret_keys(&singbox_config);
-    let unverified_runtime = running_secret_keys.is_none();
-    let running_secret_keys = running_secret_keys.unwrap_or_default();
-
     let dir = state.config().dir().to_path_buf();
     let app_log_tail = read_managed_tail(
         &dir.join("logs").join("polaris.log"),
@@ -999,15 +985,19 @@ pub async fn diagnostic_export(
         format!("{origin}{hint}")
     });
 
-    let source = polaris_stats_engine::DiagnosticReportSource {
+    let mut source = polaris_stats_engine::DiagnosticReportSource {
         generated_at: now_iso8601(),
         app: AppSection {
             polaris_version: app.package_info().version.to_string(),
-            core_version: config
-                .get("coreVersion")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown")
-                .to_string(),
+            core_version: format!(
+                "{}{}",
+                locale.pick(
+                    "未确认运行版本，随包版本为 ",
+                    "未確認執行版本，隨附版本為 ",
+                    "Running version unconfirmed, bundled version "
+                ),
+                state.updater().bundled_core_version()
+            ),
             os: format!("{} {}", node_platform(), std::env::consts::ARCH),
         },
         runtime: RuntimeSection {
@@ -1023,9 +1013,6 @@ pub async fn diagnostic_export(
                 .to_string(),
             proxy_running: status.running,
             started_via_helper: Some(status.started_via_helper),
-            helper_status: None,
-            system_proxy: None,
-            effective_dns: None,
             node_domain_resolver: config
                 .get("dnsConfig")
                 .and_then(|d| d.get("nodeDomainResolver"))
@@ -1036,11 +1023,9 @@ pub async fn diagnostic_export(
             // - 慢起轴 last_start_ready_retries：起核就绪门累计（proxy.rs wait_ready）。
             // - 核崩轴 restart_count：读时从 CrashRecoveryMachine 投影（单一真值，不并行记）。
             counters: state.proxy().diagnostic_counters(),
+            ..Default::default()
         },
         user_config: config,
-        running_secret_keys,
-        unverified_runtime,
-        singbox_config,
         // #57：节点 outbound.server 恒为域名（不烧 IP）→ 无额外预解析 IP 需补脱敏。
         // 若未来引入 resolve-ahead，预解析出的节点 IP 必须从这里传入，否则明文漏进报告。
         extra_addresses: Vec::new(),
@@ -1048,7 +1033,16 @@ pub async fn diagnostic_export(
         singbox_log_tail,
         helper_log_tail,
         hint,
+        ..Default::default()
     };
+    if let Err(reason) = state.proxy().diagnostic_runtime(&mut source).await {
+        // An old file can still identify nodes in the log. Never print its contents.
+        source.runtime_omission = Some(reason);
+        source.singbox_config = std::fs::File::open(state.proxy().runtime_config_path())
+            .ok()
+            .and_then(|file| serde_json::from_reader(std::io::BufReader::new(file)).ok())
+            .unwrap_or_default();
+    }
     let markdown = polaris_stats_engine::assemble_diagnostic_report_in(&source, locale);
 
     #[cfg(all(target_os = "android", debug_assertions))]

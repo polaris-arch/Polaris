@@ -267,6 +267,58 @@ fn instance_reason(variant: &str, path: &str) -> daemon::RuntimeFieldCapability 
     }
 }
 
+#[cfg(not(target_os = "ios"))]
+#[tokio::test]
+async fn diagnostic_custom_keys_follow_the_exact_hot_commit_and_generation() {
+    let (rt, _ticket, _dir) = ProxyRuntime::ready_commit_fixture_for_test();
+    let before = ts_pending_raw_fixture(&rt, runnable_config_fixture());
+    rt.capture_runtime_config_baseline(
+        before.generation,
+        before.deps,
+        before.generated,
+        before.typed,
+        before.pairing,
+    );
+    let mut config = before.candidate;
+    config["servers"] = json!([{
+        "id":"custom", "name":"example", "protocol":"custom", "address":"example.org", "port":443,
+        "customSettings":{"outbound":{"type":"test","tenantCredential":"fixture-secret"},"secretKeys":["tenantCredential"]}
+    }]);
+    let pending = ts_pending_raw_fixture(&rt, config);
+    let receipt = committed_ts_receipt(&pending);
+    assert!(rt
+        .publish_committed_runtime_candidate(&pending, &receipt)
+        .await
+        .is_some());
+    let mut caps = paired_capabilities();
+    let generation = pending.generation;
+    let mut report = DiagnosticReportSource::default();
+    assert_eq!(
+        rt.read_diagnostic_receipt(generation, Some(&caps), &mut report),
+        Err(RuntimeOmission::Mismatch)
+    );
+    assert!(report.singbox_config.is_null());
+    caps.active = receipt.active;
+    rt.read_diagnostic_receipt(generation, Some(&caps), &mut report)
+        .unwrap();
+    assert_eq!(report.runtime.applied_revision, Some(2));
+    assert_eq!(
+        report.singbox_config,
+        serde_json::to_value(&pending.generated).unwrap()
+    );
+    assert!(report.running_secret_keys.contains("tenantcredential"));
+    assert!(!polaris_stats_engine::assemble_diagnostic_report(&report).contains("fixture-secret"));
+    rt.gate.bump_generation();
+    assert_eq!(
+        rt.read_diagnostic_receipt(
+            generation,
+            Some(&caps),
+            &mut DiagnosticReportSource::default()
+        ),
+        Err(RuntimeOmission::Transition)
+    );
+}
+
 #[test]
 fn paired_runtime_requires_exact_protocol_not_only_a_capability_switch() {
     let valid = paired_capabilities();

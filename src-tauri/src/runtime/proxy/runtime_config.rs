@@ -49,6 +49,7 @@ use polaris_helper_proto::Platform;
 use polaris_singbox_grpc::{
     daemon, Endpoint, ExitIpProbeError, RuntimeConfigError, SingBoxApiClient,
 };
+use polaris_stats_engine::diagnostic_report::{DiagnosticReportSource, RuntimeOmission};
 use polaris_store::backup::{pick_categories, BackupCategory};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1046,6 +1047,8 @@ pub(super) struct RuntimeConfigBaseline {
     rule_resource_paths: Arc<BTreeSet<PathBuf>>,
     rejected_rule_sources: Arc<[RejectedRuleSource]>,
     pub(super) generated: SingBoxConfig,
+    // Keep the declarations with the same generated config through hot commits.
+    diagnostic_secret_keys: BTreeSet<String>,
     android_mesh_id: Option<String>,
     /// 起核前（TUN 建立前）经物理网卡探得 Bootstrap DoH 端点被 RST/拒绝/超时。只报不通，未知按 false。
     pub(super) doh_blocked: bool,
@@ -1352,6 +1355,16 @@ fn rule_source_impacts_only(plan: &daemon::RuntimeConfigPlan) -> bool {
 }
 
 impl RuntimeConfigBaseline {
+    fn diagnostic_keys(config: &UserConfig) -> BTreeSet<String> {
+        config
+            .servers
+            .iter()
+            .filter_map(|node| node.custom_settings.as_ref()?.secret_keys.as_deref())
+            .flatten()
+            .map(|key| polaris_stats_engine::redact::normalize_key(key))
+            .collect()
+    }
+
     #[cfg(any(target_os = "android", target_os = "ios", test))]
     pub(super) fn mobile_tun_for_tailnet_notice(
         &self,
@@ -3207,6 +3220,9 @@ impl ProxyRuntime {
                 pool_observed_revision: 0,
                 observed_control_revision: 0,
                 pairing,
+                diagnostic_secret_keys: RuntimeConfigBaseline::diagnostic_keys(
+                    &physical_route_config,
+                ),
                 physical_route_config,
                 protected_physical_root: None,
                 deps,
@@ -7641,6 +7657,7 @@ impl ProxyRuntime {
                 deps: pending.deps.clone(),
                 rule_resource_paths: Arc::clone(&rule_paths),
                 rejected_rule_sources: Arc::clone(&pending.rejected_rule_sources),
+                diagnostic_secret_keys: RuntimeConfigBaseline::diagnostic_keys(&pending.typed),
                 generated: pending.generated.clone(),
                 android_mesh_id: previous.android_mesh_id.clone(),
                 doh_blocked: previous.doh_blocked,
@@ -10063,6 +10080,87 @@ fn structural_tun_change(old: Option<&Value>, new: Option<&Value>, platform: Pla
 mod tests;
 
 impl ProxyRuntime {
+    /// Read the authenticated running Core without launching an inventory process.
+    pub(crate) async fn diagnostic_runtime(
+        &self,
+        report: &mut DiagnosticReportSource,
+    ) -> Result<(), RuntimeOmission> {
+        if !report.runtime.proxy_running {
+            return Err(RuntimeOmission::NotRunning);
+        }
+        let generation = self.core_generation();
+        let client = self.runtime_management_client(generation).await.ok();
+        let receipt = match client {
+            Some(client) => client.get_runtime_capabilities().await.ok(),
+            None => None,
+        };
+        self.read_diagnostic_receipt(generation, receipt.as_ref(), report)
+    }
+
+    fn read_diagnostic_receipt(
+        &self,
+        generation: u64,
+        receipt: Option<&daemon::RuntimeCapabilities>,
+        report: &mut DiagnosticReportSource,
+    ) -> Result<(), RuntimeOmission> {
+        let _publication = self.gate.lock_generation_publication();
+        if self.gate.is_busy()
+            || self.core_generation() != generation
+            || !self.ready_main.read().is_ok_and(|ready| {
+                ready
+                    .as_ref()
+                    .is_some_and(|r| r.generation == generation && r.is_committed())
+            })
+        {
+            return Err(RuntimeOmission::Transition);
+        }
+        report.runtime.generation = Some(generation);
+        if let Ok(state) = self.runtime_config_apply.lock() {
+            if let Some(last) = state
+                .last
+                .as_ref()
+                .filter(|r| r.runtime_generation == Some(generation))
+            {
+                report.runtime.last_apply = Some(match last.reasons.first() {
+                    Some(reason) => format!("{} ({})", last.status, reason.code),
+                    None => last.status.to_owned(),
+                });
+            }
+        }
+        let baseline = self
+            .runtime_config_baseline
+            .read()
+            .map_err(|_| RuntimeOmission::NoReceipt)?;
+        let baseline = baseline
+            .as_ref()
+            .filter(|b| b.generation == generation)
+            .ok_or(RuntimeOmission::NoReceipt)?;
+        let caps = receipt.ok_or(RuntimeOmission::NoReceipt)?;
+        if !runtime_pairing_matches(&baseline.pairing, caps) {
+            return Err(RuntimeOmission::Mismatch);
+        }
+        if let Ok(doc) = crate::runtime::tls_fingerprints::Capabilities::parse(
+            &caps.tls_fingerprint_capabilities_json,
+        ) {
+            if !doc.core_version.is_empty()
+                && doc
+                    .core_version
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+            {
+                report.app.core_version = doc.core_version;
+            }
+        }
+        report.runtime.applied_revision = caps.active.as_ref().map(|a| a.applied_revision);
+        if !identity_equal(caps.active.as_ref(), baseline.observed_active.as_ref()) {
+            return Err(RuntimeOmission::Mismatch);
+        }
+        report.singbox_config =
+            serde_json::to_value(&baseline.generated).map_err(|_| RuntimeOmission::NoReceipt)?;
+        report.running_secret_keys = baseline.diagnostic_secret_keys.clone();
+        Ok(())
+    }
+
     #[cfg(desktop)]
     pub(super) fn runtime_pairing_for_capability(&self, generation: u64) -> Option<RuntimePairing> {
         self.runtime_config_baseline

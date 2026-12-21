@@ -75,6 +75,9 @@ pub struct RuntimeSection {
     pub proxy_mode: String,
     pub proxy_mode_type: String,
     pub proxy_running: bool,
+    pub generation: Option<u64>,
+    pub applied_revision: Option<u64>,
+    pub last_apply: Option<String>,
     /// 经 Polaris 提权助手启动。
     pub started_via_helper: Option<bool>,
     pub helper_status: Option<String>,
@@ -222,6 +225,32 @@ fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticL
             report_bool(v, locale)
         ));
     }
+    if let Some(generation) = rt.generation {
+        lines.push(format!(
+            "- {}{generation}",
+            locale.pick("运行代次：", "執行世代：", "Runtime generation: ")
+        ));
+    }
+    if let Some(revision) = rt.applied_revision {
+        lines.push(format!(
+            "- {}{revision}",
+            locale.pick(
+                "内核生效修订：",
+                "核心生效修訂：",
+                "Applied core revision: "
+            )
+        ));
+    }
+    if let Some(result) = &rt.last_apply {
+        lines.push(format!(
+            "- {}{result}",
+            locale.pick(
+                "本代最近一次应用结果：",
+                "本代最近一次套用結果：",
+                "Last apply in this generation: "
+            )
+        ));
+    }
     if let Some(v) = &rt.helper_status {
         lines.push(format!(
             "- {}{v}",
@@ -269,7 +298,7 @@ fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticL
     ));
     // 两轴分开呈现（维度7 #11）：「争用下起得慢但已自愈」≠「核崩溃自动重启」，混为一谈会误报核崩。
     if rt.counters.last_start_ready_retries > 0 {
-        lines.push(locale.pick("- 最近一次起核经 {n} 次就绪重试才成功（起核慢，多因 Windows 重启争用下 wintun 适配器未及时释放；非核崩溃）", "- 最近一次啟動核心經過 {n} 次就緒重試才成功（啟動較慢，不代表核心當機）", "- Last core startup succeeded after {n} readiness retries (slow startup, not a core crash).").replace("{n}", &rt.counters.last_start_ready_retries.to_string()));
+        lines.push(locale.pick("- 最近一次起核经 {n} 次就绪重试才成功（非核崩溃）", "- 最近一次啟動核心經過 {n} 次就緒重試才成功（啟動較慢，不代表核心當機）", "- Last core startup succeeded after {n} readiness retries (slow startup, not a core crash).").replace("{n}", &rt.counters.last_start_ready_retries.to_string()));
     }
     if rt.counters.restart_count > 0 {
         lines.push(
@@ -361,6 +390,16 @@ fn build_diagnostic_report_in(input: &DiagnosticReportInput, locale: DiagnosticL
     redact_identifiers(&lines.join("\n"), &input.node_identifiers)
 }
 
+/// Only a matched generation may publish runtime configuration. Omitted bytes
+/// still contribute identifiers for masking previously emitted logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeOmission {
+    NotRunning,
+    Transition,
+    NoReceipt,
+    Mismatch,
+}
+
 /// 诊断报告的**原始**输入（配置**未脱敏**，由 [`assemble_diagnostic_report`] 内部统一脱敏）。
 ///
 /// # 为什么要有这一层（§K7.1 的教训）
@@ -380,8 +419,7 @@ pub struct DiagnosticReportSource {
     pub user_config: Value,
     /// Normalized custom keys captured from the exact applied UserConfig and bound to its emitted config.
     pub running_secret_keys: std::collections::BTreeSet<String>,
-    /// Runtime bytes lack matched redaction declarations. Keep them for identity masking only.
-    pub unverified_runtime: bool,
+    pub runtime_omission: Option<RuntimeOmission>,
     /// **原始**生成 sing-box 配置（未脱敏）。取不到时传 `Value::Null` 或错误说明对象。
     pub singbox_config: Value,
     /// #57 resolve-ahead 预解析出的节点 IP（不在 `config.servers` 里，需一并按节点身份打码）。
@@ -415,8 +453,14 @@ pub fn assemble_diagnostic_report_in(
         app: src.app.clone(),
         runtime: src.runtime.clone(),
         redacted_user_config: crate::redact::redact_deep(&src.user_config, &extra),
-        redacted_singbox_config: if src.unverified_runtime {
-            serde_json::json!({"error": locale.pick("运行配置与脱敏元数据未能核对，已省略该段", "執行設定與遮罩中繼資料無法核對，已省略這一節", "Runtime configuration omitted because its redaction metadata could not be verified.")})
+        redacted_singbox_config: if let Some(reason) = src.runtime_omission {
+            let message = match reason {
+                RuntimeOmission::NotRunning => locale.pick("内核未运行，已省略该段", "核心未執行，已省略這一節", "Runtime configuration omitted. The core is not running."),
+                RuntimeOmission::Transition => locale.pick("内核正在切换，已省略该段", "核心正在切換，已省略這一節", "Runtime configuration omitted during a core transition."),
+                RuntimeOmission::NoReceipt => locale.pick("未取得内核当前配置回执，已省略该段", "未取得核心目前設定回執，已省略這一節", "Runtime configuration omitted. No current core receipt was available."),
+                RuntimeOmission::Mismatch => locale.pick("内核回执与已确认的配置不一致，已省略该段", "核心回執與已確認的設定不符，已省略這一節", "Runtime configuration omitted. The core receipt did not match the committed configuration."),
+            };
+            serde_json::json!({"error": message})
         } else {
             crate::redact::redact_deep(&src.singbox_config, &extra)
         },

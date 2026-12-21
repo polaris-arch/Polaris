@@ -1,6 +1,6 @@
 //! Read-only measurement authority for an already-running iOS PacketTunnel.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Weak,
@@ -237,7 +237,6 @@ impl ProxyRuntime {
                 generation,
                 saved_digest: binding.saved_digest.clone(),
                 emission_digest: proof.active.effective_digest.clone(),
-                diagnostic_secret_keys: BTreeSet::new(),
                 targets: Arc::clone(&proof.targets.saved),
                 status: ProxyStatus {
                     clash_api_port: proof.api_port,

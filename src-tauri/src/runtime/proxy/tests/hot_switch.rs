@@ -5882,6 +5882,16 @@ async fn real_core_staged_save_hot_applies_safe_graph_in_the_same_generation() {
     assert_eq!(rt.core_generation(), generation);
     assert_eq!(rt.current_config_snapshot(), Some(candidate.clone()));
 
+    // The diagnostic must reflect this hot commit, not the startup file.
+    let mut report = polaris_stats_engine::DiagnosticReportSource::default();
+    report.runtime.proxy_running = true;
+    rt.diagnostic_runtime(&mut report).await.unwrap();
+    assert!(!report.app.core_version.is_empty());
+    assert_eq!(report.runtime.generation, Some(generation));
+    assert!(report.runtime.applied_revision.is_some_and(|n| n > 1));
+    assert_eq!(report.runtime.last_apply.as_deref(), Some("hotApplied"));
+    assert_eq!(report.singbox_config["log"]["level"], "debug");
+
     use crate::runtime::config::Decision;
     use crate::runtime::proxy::runtime_config::HotConfigEditOutcome;
 
