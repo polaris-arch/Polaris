@@ -1,6 +1,6 @@
 //! Polaris 特权 helper daemon —— 二进制入口（C6-0 底座）。
 //!
-//! 单 crate + `cfg(target_os)` 出三平台 daemon 二进制（组织原则见 [`polaris_helper::platform`] 模块文档）：
+//! 单 crate + `cfg(target_os)` 出三平台 daemon 二进制（组织原则见 [`polaris_helper_lib::platform`] 模块文档）：
 //! 一次交叉编译一个 target，`main()` 只编到该平台那一支，其余平台分支 `cfg`-out。产物即该平台的
 //! root LaunchDaemon(mac) / systemd(linux) / SCM 服务(win) 可执行体。
 //!
@@ -29,24 +29,24 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
-    if let Some(exit) = polaris_helper::process_lease::run(&args) {
+    if let Some(exit) = polaris_helper_lib::process_lease::run(&args) {
         return exit;
     }
-    if let Some(exit) = polaris_helper::core_cli::run(&args) {
+    if let Some(exit) = polaris_helper_lib::core_cli::run(&args) {
         return exit;
     }
-    polaris_helper::log_ring::init();
+    polaris_helper_lib::log_ring::init();
     #[cfg(target_os = "macos")]
     {
-        polaris_helper::platform::macos::daemon_main(std::env::args())
+        polaris_helper_lib::platform::macos::daemon_main(std::env::args())
     }
     #[cfg(target_os = "linux")]
     {
-        polaris_helper::platform::linux::daemon_main(std::env::args())
+        polaris_helper_lib::platform::linux::daemon_main(std::env::args())
     }
     #[cfg(target_os = "windows")]
     {
-        polaris_helper::platform::windows::daemon_main(std::env::args())
+        polaris_helper_lib::platform::windows::daemon_main(std::env::args())
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {

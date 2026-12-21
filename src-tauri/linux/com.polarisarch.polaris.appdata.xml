@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.polarisarch.polaris</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Polaris</name>
+  <summary>Manage proxy connections and DNS routing with sing-box</summary>
+  <description>
+    <p>Manage subscriptions, select proxy servers and route traffic by application or destination.</p>
+    <p>Inspect active connections and network activity, and switch between system proxy and TUN modes.</p>
+  </description>
+  <launchable type="desktop-id">Polaris.desktop</launchable>
+  <url type="homepage">https://github.com/polaris-arch/Polaris</url>
+  <url type="bugtracker">https://github.com/polaris-arch/Polaris/issues</url>
+</component>

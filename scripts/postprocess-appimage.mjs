@@ -320,6 +320,10 @@ function main() {
 
   const appDir = oneEntry(root, '.AppDir', 'dir');
   const artifact = oneEntry(root, '.AppImage', 'file');
+  // appimagetool locates AppStream metadata by the root link's basename. Keep
+  // the actual launcher under usr/share/applications and its desktop ID intact.
+  const launcher = join(appDir, 'Polaris.desktop');
+  if (existsSync(launcher)) renameSync(launcher, join(appDir, 'com.polarisarch.polaris.desktop'));
   const libDir = join(appDir, 'usr', 'lib');
   for (const name of APPIMAGE_HOST_WAYLAND_LIBS) {
     const path = join(libDir, name);

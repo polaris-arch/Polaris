@@ -464,12 +464,11 @@ jobs:
           RUST_TARGETS_EXTRA: ${{ matrix.rust_targets_extra }}
         run: |
           set -euo pipefail
-          extra="${RUST_TARGETS_EXTRA:-}"
-          flags=''
-          for t in ${extra//,/ }; do flags="$flags --target $t"; done
-          # shellcheck disable=SC2086  # 词分割是本意：空值时这个 flag 整体消失，与被替掉的 action 同构
+          # rustup accepts a comma-separated target list.
+          set --
+          if [[ -n "${RUST_TARGETS_EXTRA:-}" ]]; then set -- --target "$RUST_TARGETS_EXTRA"; fi
           toolchain="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$toolchain" --profile minimal --no-self-update $flags
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update "$@"
           rustup default "$toolchain"
           [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
           [ -n "${CARGO_TERM_COLOR+set}" ] || echo 'CARGO_TERM_COLOR=always' >> "$GITHUB_ENV"
@@ -629,7 +628,7 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            libdbus-1-dev pkg-config squashfs-tools
+            libdbus-1-dev pkg-config squashfs-tools appstream
 
       # ── 原生构建前置：protoc（singbox-grpc build.rs 三平台都要）+ Windows NASM（喂 btls-sys
       # 的 BoringSSL 汇编；曾名 boring-sys2，grep "boring" 会扑空——2026-08-18 探针实测移除该步
@@ -1526,7 +1525,7 @@ jobs:
 
       && (needs.ci.result == 'success' || needs.ci.result == 'skipped')
       && (needs.ui.result == 'success' || needs.ui.result == 'skipped'))
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       actions: read
@@ -1622,10 +1621,7 @@ jobs:
           printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\n" | sudo install -D -m 644 /dev/stdin /etc/systemd/resolved.conf.d/public-dns.conf
           sudo systemctl restart systemd-resolved
           sudo apt-get update
-          sudo apt-get install -y squashfs-tools
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew install sevenzip
-          echo "$(brew --prefix sevenzip)/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends squashfs-tools 7zip
 
       - name: Verify release asset naming, size and digest contract
         shell: bash
@@ -1721,9 +1717,11 @@ jobs:
               echo "::error::服务端 release 没有落到本次 tag 草稿"; exit 1; }
           echo "::notice::release targetCommitish=$(jq -r .targetCommitish <<<"$release_json")（仅诊断）"
 
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          echo "tag_object=$EXPECTED_TAG_OBJECT" >> "$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "sha=$GITHUB_SHA"
+            echo "tag_object=$EXPECTED_TAG_OBJECT"
+          } >> "$GITHUB_OUTPUT"
 
           # --clobber：同名资产覆盖而非追加 `.1` 后缀。追加会让 release 里出现
           # `Polaris_<version>_aarch64-mac.dmg` 与其 `.1` 副本 两个命中，updater 选谁看顺序。
@@ -1903,7 +1901,7 @@ jobs:
       && needs.release_desktop.result == 'success'
       && needs.android_release.result == 'success'
       )
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       actions: read
@@ -2017,10 +2015,7 @@ jobs:
           printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\n" | sudo install -D -m 644 /dev/stdin /etc/systemd/resolved.conf.d/public-dns.conf
           sudo systemctl restart systemd-resolved
           sudo apt-get update
-          sudo apt-get install -y squashfs-tools
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew install sevenzip
-          echo "$(brew --prefix sevenzip)/bin" >> "$GITHUB_PATH"
+          sudo apt-get install -y --no-install-recommends squashfs-tools 7zip
 
       - name: Verify complete release asset contract
         env:
@@ -2152,10 +2147,10 @@ jobs:
             [[ "$release_id" =~ ^[0-9]+$ ]]
             {
               printf '### Verified release draft\n\n'
-              printf -- '- Tag `%s` and tag object `%s`\n' "$TAG" "$EXPECTED_TAG_OBJECT"
-              printf -- '- App commit `%s`\n' "$GITHUB_SHA"
-              printf -- '- GitHub release ID `%s`\n' "$release_id"
-              printf -- '- SHA-256 of `SHA256SUMS` `%s`\n' "$manifest_sha256"
+              printf -- "- Tag \`%s\` and tag object \`%s\`\n" "$TAG" "$EXPECTED_TAG_OBJECT"
+              printf -- "- App commit \`%s\`\n" "$GITHUB_SHA"
+              printf -- "- GitHub release ID \`%s\`\n" "$release_id"
+              printf -- "- SHA-256 of \`SHA256SUMS\` \`%s\`\n" "$manifest_sha256"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

@@ -212,7 +212,10 @@ function buildAndTest(values) {
     const descriptor = openSync(buildLog, 'w');
     let built;
     try {
-      built = execute('cargo', ['test', '-p', 'polaris', '--lib', '--no-run', '--message-format=json-render-diagnostics'],
+      // The preceding CI run built the workspace with its unified features.
+      // Let Cargo revalidate that graph and still select only the polaris_lib test executable.
+      const scope = process.env.GITHUB_ACTIONS === 'true' ? ['--workspace'] : ['-p', 'polaris'];
+      built = execute('cargo', ['test', '--locked', ...scope, '--lib', '--no-run', '--message-format=json-render-diagnostics'],
         { cwd: root, stdout: descriptor });
     } finally { closeSync(descriptor); }
     requireGraph(built.status === 0, 'Native App test consumer build failed');

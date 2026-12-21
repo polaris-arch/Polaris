@@ -394,25 +394,8 @@ jobs:
           RUSTFLAGS: "-D warnings"
         run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
 
-      # rustdoc 文档约束门（2026-08-31 新增）：`///`/`//!` 里的链接若解不到真实符号、公开文档链接到
-      # 私有项、冗余地重复显式目标，或 HTML 标签无效，发布的文档都会失真；这类问题在 `cargo build`/
-      # `clippy` 里完全不可见（rustdoc 是独立的第二遍解析）。四个 `-D rustdoc::*` 都把警告提到错误。
-      #
-      # 只在 Linux 腿跑（省两腿重复付费）：与「Cross-check platform targets」同一取舍——这条门查的是
-      # 文档链接能否解析，不是能否编译，三平台的差异只在 `cfg(windows)`/`cfg(target_os = "macos")`
-      # 那批符号上，而这批符号本轮已全部去链接化为纯文本（见下方盲区说明），Linux 腿之外再跑不增加
-      # 检出力。
-      #
-      # 🔴 已知盲区（两条，都已 2026-08-31 实测）：
-      #  1. `--bins --document-private-items` 是必须的，缺一都会让 `src-tauri`（bin crate，无
-      #     lib.rs）的 `runtime`/`commands` 等模块整体跑不到 rustdoc 的默认取材面——不带这两个
-      #     flag 时，往 `src-tauri/src/runtime/` 下随便注入一条必坏链接，门读不到、rc=0（假绿）。
-      #  2. `--bins` 单独出现时会把 `cargo doc --workspace` 的目标种类**收窄成只剩 bin**——纯 lib
-      #     的 workspace 成员（`crates/*` 里 17 个只有 lib.rs、没有 `[[bin]]` 的 crate）会被整批
-      #     排除出取材面，而不是被文档判「零断链」。同一条注入实验证实：只传 `--bins` 时门读不到
-      #     `crates/config-engine` 里的坏链接，补上 `--lib` 后同一条必红。故 `--bins` 与 `--lib`
-      #     必须同时给，二者互不包含、互不能替代。
-      # 改这条门前，先重跑一次同款注入验证两条盲区仍然都咬得住。
+      # 在 Linux 上同时检查库、可执行程序及私有模块的文档。显式指定
+      # --bins 时必须同时指定 --lib，否则 Cargo 会漏掉纯库成员。
       - name: Rustdoc documentation invariants (deny four lints)
         if: runner.os == 'Linux'
         env:
@@ -937,7 +920,9 @@ jobs:
         # 每修一条要再等一整轮（Windows 冷编译约 20 分钟），而那一轮又只暴露下一条。
         # 实测连剥四层（checkout 保留名 → uninstall+dns → launchd → helper-client）才见底。
         # 加上它之后，一次 run 给出**全部**失败清单，代价只是失败时多跑几个 crate 的测试（秒级）。
-        run: cargo test --locked --workspace --no-fail-fast
+        # Apple ld 的 compact unwind 只能引用前 16 MiB 的 __eh_frame。
+        # 仅优化 Mac 测试中的 App 包，保留调试断言、回溯和全部测试。
+        run: cargo test --locked --workspace --no-fail-fast ${{ runner.os == 'macOS' && '--config profile.test.package.polaris.opt-level=1' || '' }}
 
       # 工作区已包含这些测试。仅在取核失败、工作区未执行时保留无核诊断。
       - name: Test source and mock crates if Core acquisition failed

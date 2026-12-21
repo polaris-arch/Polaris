@@ -125,6 +125,8 @@ polaris-source-probe = { version = "1.0.0", path = "../source-probe" }
 tokio = { version = "1", features = ["process", "rt", "rt-multi-thread", "net", "sync", "time", "macros", "io-util", "signal", "test-util"] }
 
 [lib]
+# Keep the library and the installed polaris-helper binary in separate rustdoc directories.
+name = "polaris_helper_lib"
 path = "src/lib.rs"
 
 # daemon 二进制（C6-0 底座）：单 crate + cfg(target_os) 出三平台 daemon（组织原则见 src/platform/mod.rs 文档末节）。

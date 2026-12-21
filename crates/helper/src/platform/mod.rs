@@ -56,11 +56,11 @@
 //! ```no_run
 //! fn main() -> std::process::ExitCode {
 //!     #[cfg(target_os = "macos")]
-//!     { polaris_helper::platform::macos::daemon_main(std::env::args()) }
+//!     { polaris_helper_lib::platform::macos::daemon_main(std::env::args()) }
 //!     #[cfg(target_os = "linux")]
-//!     { polaris_helper::platform::linux::daemon_main(std::env::args()) }
+//!     { polaris_helper_lib::platform::linux::daemon_main(std::env::args()) }
 //!     #[cfg(target_os = "windows")]
-//!     { polaris_helper::platform::windows::daemon_main(std::env::args()) }
+//!     { polaris_helper_lib::platform::windows::daemon_main(std::env::args()) }
 //! }
 //! ```
 //!

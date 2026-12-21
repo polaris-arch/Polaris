@@ -68,6 +68,11 @@
       "../LICENSE"
     ],
     "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/metainfo/com.polarisarch.polaris.appdata.xml": "linux/com.polarisarch.polaris.appdata.xml"
+        }
+      },
       "deb": {
         "postInstallScript": "linux/polaris-postinst",
         "preRemoveScript": "linux/polaris-prerm",
