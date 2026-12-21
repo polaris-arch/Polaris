@@ -1,3 +1,4 @@
+use crate::label::{decode_label, MAX_LABEL_BYTES};
 use crate::viewport::{FrameOutcome, ViewportEpoch};
 use i_slint_core::renderer::DrawOutcome;
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
@@ -291,12 +292,12 @@ mod ffi {
         let Some(view) = NonZeroUsize::new(view) else {
             return 0;
         };
-        if label.is_null() || len > 1024 {
+        if label.is_null() || len > MAX_LABEL_BYTES {
             release(view.get());
             return 0;
         }
         let bytes = unsafe { std::slice::from_raw_parts(label, len) };
-        let Ok(label) = std::str::from_utf8(bytes) else {
+        let Some(label) = decode_label(bytes) else {
             release(view.get());
             return 0;
         };

@@ -20,3 +20,11 @@ Duo acceptance includes this negative case: begin touch in epoch A, detach or
 enter zero-sized layout, return to identical bounds in epoch B, and deliver A's
 late move/end. They must not open the native sheet. A fresh tap after B submits
 must still open one sheet. Inspect actual display presentation separately.
+
+### 中文回归验收
+
+Swift 用 `String.utf8` 传递字节与长度；Rust 严格解码后再交给 Slint，不按字符数截断、
+不替换无效序列。无头测试覆盖简繁中文、混排与边界；它不验证 Skia 能否找到中文字体。
+真机要分别检查普通 iPhone、iPad / Duo 上的导航、当前连接、长节点名和待应用提示，
+在默认与较大系统文字下确认没有乱码、缺字方框或裁切。如果 UTF-8 字节一致但仍缺字，
+按字体覆盖与回退排查，不降级为替换字符。
