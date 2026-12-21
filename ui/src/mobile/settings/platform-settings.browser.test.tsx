@@ -346,6 +346,9 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile platform setti
       const split = () => layout.getAttribute('data-split');
       await expect.poll(split).toBe('true');
       await categories.locator('[data-push="network"]').click();
+      const selected = categories.locator('[data-push="network"][aria-current="page"]');
+      expect(await selected.evaluate(row => row.clientWidth)).toBe(await categories.locator('.ms-card').evaluate(card => card.clientWidth));
+      expect(await selected.evaluate(row => parseFloat(getComputedStyle(row).borderRadius))).toBeGreaterThan(0);
       expect((await categories.boundingBox())!.x).toBe(12);
       expect((await detail.boundingBox())!.x).toBe(205);
       expect(await detail.evaluate(el => getComputedStyle(el).overflowY)).toBe('auto');

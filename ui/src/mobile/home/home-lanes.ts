@@ -6,6 +6,6 @@ export type HomeLaneCard = typeof HOME_LANE_CARDS[number];
 
 /** Cards change lane only when the VPN starts or stops, never as live content grows. */
 export function homeLane(card: HomeLaneCard, active: boolean): 0 | 1 {
-  return card === 'current' || card === 'unlock-detection'
-    || card === (active ? 'traffic-chart' : 'rule-hits') ? 0 : 1;
+  return card === 'current' || card === 'unlock-detection' || card === 'rule-hits'
+    || (active && card === 'traffic-composition') ? 0 : 1;
 }

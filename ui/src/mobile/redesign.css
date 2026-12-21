@@ -425,12 +425,13 @@
   .ms-flow .ms-card { margin-bottom: 0; }
 }
 .ms-card { --ms-card-padding: 10px; padding: var(--ms-card-padding) !important; }
-.ms-layout[data-split='true'] .ms-categories .ms-card { row-gap: 0 !important; }
-@media (orientation: landscape) {
-  /* In the catalog, the whole row is tappable; its contents keep the card's inset. */
-  .ms-layout[data-split='true'] .ms-categories .ms-card { padding-inline: 0 !important; }
-  .ms-layout[data-split='true'] .ms-categories .ms-card > * { padding-inline: var(--ms-card-padding) !important; }
+/* A split catalog uses full-width rows in either orientation. Keep the content inset. */
+.ms-layout[data-split='true'] .ms-categories .ms-card {
+  row-gap: 0 !important;
+  padding-inline: 0 !important;
 }
+.ms-layout[data-split='true'] .ms-categories .ms-card > * { padding-inline: var(--ms-card-padding) !important; }
+.ms-layout[data-split='true'] .ms-categories [data-push][aria-current='page'] { border-radius: var(--r-sm); }
 .ms-card [data-setting] { min-height: var(--tap-min) !important; padding-block: 4px !important; }
 .ms-card [data-setting='about-version'] { flex-direction: column !important; align-items: stretch !important; gap: 4px !important; }
 .ms-card [data-setting='about-version'] > :last-child { min-width: 0; width: 100%; flex: 0 1 auto; }
