@@ -284,6 +284,16 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
     expect(componentsCss).toMatch(/^\.pending-bar\{[^}]*height:0/m);
   });
 
+  it('仅桌面 dock 复用正文内边距和普通卡片圆角，不覆盖 Home 页内警示', () => {
+    const dock = overrideCss.match(/\.win > \.shell > \.main > \.pending-bar\.show\s*\{([^}]+)\}/)?.[1] ?? '';
+    expect(dock).toMatch(/margin-inline:\s*var\(--sp-6\)/);
+    expect(dock).toMatch(/border-radius:\s*var\(--r\)/);
+    expect(overrideCss).toMatch(/--pending-status-gap:\s*var\(--sp-2\)/);
+    expect(dock).toMatch(/margin-block-end:\s*var\(--pending-status-gap\)/);
+    expect(dock).not.toMatch(/(?:backdrop-filter|filter|background|opacity|margin-block|height):/);
+    expect(overrideCss).toMatch(/\.win > \.shell > \.main > \.pending-bar\.show\.err\s*\{[^}]+border-color:\s*hsl\(var\(--err\)/);
+  });
+
   it('坑3 popover 不被裁：展开态放开 overflow + `.pd-pop` 自封顶', () => {
     // `.pending-bar{overflow:hidden}` 会把 absolute 子元素 `.pd-pop` 整块裁掉 = 点了没反应。
     // 变异对照：删掉 `.pending-bar.show{overflow:visible}` → 转红。
@@ -361,6 +371,7 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
     // ③ 让位量由两个 var 推导，且不含裸数值（写死即死账复发）。
     expect(yieldRule![1]).toMatch(/var\(\s*--statusbar-h\s*\)/);
     expect(yieldRule![1]).toMatch(/var\(\s*--pending-bar-h\s*\)/);
+    expect(yieldRule![1]).toMatch(/var\(\s*--pending-status-gap\s*\)/);
     expect(yieldRule![1], '让位量写死了像素').not.toMatch(/bottom\s*:\s*\d/);
   });
 });

@@ -1,0 +1,271 @@
+//! Placement and paint boundaries only. The mobile shell owns navigation,
+//! resolved safe regions, and chrome lifetimes. There is no renderer or OS I/O.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Rect {
+    fn right(self) -> f32 {
+        self.x + self.width
+    }
+    fn bottom(self) -> f32 {
+        self.y + self.height
+    }
+
+    fn valid(self) -> bool {
+        [
+            self.x,
+            self.y,
+            self.width,
+            self.height,
+            self.right(),
+            self.bottom(),
+        ]
+        .into_iter()
+        .all(f32::is_finite)
+            && self.right() > self.x
+            && self.bottom() > self.y
+    }
+
+    fn contains(self, inner: Self) -> bool {
+        inner.x >= self.x
+            && inner.y >= self.y
+            && inner.right() <= self.right()
+            && inner.bottom() <= self.bottom()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockEdge {
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeometryError {
+    InvalidRect,
+    TabOutsideDock,
+    UnmappedTab,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnmountedNavigation {
+    Hidden,
+    UIKitOwned,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum NavigationInput {
+    Unmounted(UnmountedNavigation),
+    AppOwned {
+        /// The host has already chosen the physical edge. This does not
+        /// interpret a hinge, mirror a resolved physical side, or move it.
+        edge: DockEdge,
+        dock: Rect,
+        /// Measured tap boxes in the shell's existing tab order. Absent
+        /// measurements are not zero-size tabs.
+        tabs: [Option<Rect>; 5],
+        active: Option<usize>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NavigationPlan {
+    Unmounted(UnmountedNavigation),
+    AppOwned {
+        edge: DockEdge,
+        dock: Rect,
+        marker: Option<Rect>,
+        glyph_size: Option<u8>,
+    },
+}
+
+pub fn navigation(input: NavigationInput) -> Result<NavigationPlan, GeometryError> {
+    let (edge, dock, tabs, active) = match input {
+        NavigationInput::Unmounted(state) => return Ok(NavigationPlan::Unmounted(state)),
+        NavigationInput::AppOwned {
+            edge,
+            dock,
+            tabs,
+            active,
+        } => (edge, dock, tabs, active),
+    };
+    if !dock.valid() {
+        return Err(GeometryError::InvalidRect);
+    }
+    let mut glyph_size = None::<u8>;
+    for rect in tabs.iter().flatten() {
+        if !rect.valid() {
+            return Err(GeometryError::InvalidRect);
+        }
+        if !dock.contains(*rect) {
+            return Err(GeometryError::TabOutsideDock);
+        }
+        // BottomNavigation.tsx uses the smallest actual tap box, not the
+        // whole window or intrinsic size of a translated icon.
+        let glyph = (rect.width.min(rect.height) / 2.0)
+            .floor()
+            .clamp(14.0, 26.0) as u8;
+        glyph_size = Some(glyph_size.map_or(glyph, |prior| prior.min(glyph)));
+    }
+    let target = active
+        .map(|i| tabs.get(i).copied().ok_or(GeometryError::UnmappedTab))
+        .transpose()?
+        .flatten();
+    let marker = target.and_then(|r| {
+        let side = r.width.min(r.height) - 4.0;
+        (side > 0.0).then(|| Rect {
+            x: r.x + (r.width - side) / 2.0,
+            y: r.y + (r.height - side) / 2.0,
+            width: side,
+            height: side,
+        })
+    });
+    Ok(NavigationPlan::AppOwned {
+        edge,
+        dock,
+        marker,
+        glyph_size,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerticalEdge {
+    Top,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContentFade {
+    pub from_edge: VerticalEdge,
+    /// Paint and clip only scroll content here, in the current coordinate
+    /// space. Never apply this ramp to navigation, FAB, or status glyphs.
+    pub strip: Rect,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VerticalUnderlays {
+    /// Actual measured chrome covering this scrollport's edge from above.
+    /// Leave absent when content is docked below the chrome or geometry is unknown.
+    pub top: Option<Rect>,
+    /// Actual lower cover when scroll content goes underneath. A side rail
+    /// or floating action is not a lower cover.
+    pub bottom: Option<Rect>,
+}
+
+/// This is a directional alpha feather for content, not a backdrop blur.
+/// The page rect is a measured visible scrollport (per pane if split).
+pub fn content_fades(
+    page: Rect,
+    underlays: VerticalUnderlays,
+) -> Result<[Option<ContentFade>; 2], GeometryError> {
+    if !page.valid()
+        || underlays.top.is_some_and(|r| !r.valid())
+        || underlays.bottom.is_some_and(|r| !r.valid())
+    {
+        return Err(GeometryError::InvalidRect);
+    }
+    let short = page.height < 450.0;
+    Ok([
+        band(
+            page,
+            underlays.top,
+            VerticalEdge::Top,
+            if short { 8.0 } else { 16.0 },
+            0.16,
+        ),
+        band(
+            page,
+            underlays.bottom,
+            VerticalEdge::Bottom,
+            if short { 12.0 } else { 24.0 },
+            if short { 0.18 } else { 0.24 },
+        ),
+    ])
+}
+
+fn band(
+    page: Rect,
+    cover: Option<Rect>,
+    edge: VerticalEdge,
+    lead: f32,
+    cap: f32,
+) -> Option<ContentFade> {
+    let cover = cover?;
+    let lo = page.x.max(cover.x);
+    let hi = page.right().min(cover.right());
+    if hi <= lo {
+        return None;
+    }
+    let covered = match edge {
+        VerticalEdge::Top if cover.y <= page.y && cover.bottom() > page.y => {
+            cover.bottom() - page.y
+        }
+        VerticalEdge::Bottom if cover.y < page.bottom() && cover.bottom() >= page.bottom() => {
+            page.bottom() - cover.y
+        }
+        _ => return None,
+    };
+    let depth = (covered + lead).min(page.height * cap).floor();
+    (depth > 0.0).then(|| ContentFade {
+        from_edge: edge,
+        strip: Rect {
+            x: lo,
+            y: if edge == VerticalEdge::Top {
+                page.y
+            } else {
+                page.bottom() - depth
+            },
+            width: hi - lo,
+            height: depth,
+        },
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackingOwner {
+    UIKit,
+    App,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackdropEvidence {
+    /// Verified real composed-content backdrop on the current surface.
+    Supported,
+    UnsupportedOrUnknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transparency {
+    Allowed,
+    ReducedOrUnknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChromeBacking {
+    ManagedByUIKit,
+    RealBackdrop,
+    SolidCurrentToken,
+}
+
+/// Shared mobile navigation/FAB *backplate* policy. The icons, hitboxes, and
+/// status remain unfiltered; there is no desktop material or color choice here.
+pub fn chrome_backing(
+    owner: BackingOwner,
+    evidence: BackdropEvidence,
+    transparency: Transparency,
+) -> ChromeBacking {
+    match (owner, evidence, transparency) {
+        (BackingOwner::UIKit, _, _) => ChromeBacking::ManagedByUIKit,
+        (_, BackdropEvidence::Supported, Transparency::Allowed) => ChromeBacking::RealBackdrop,
+        _ => ChromeBacking::SolidCurrentToken,
+    }
+}
+
+#[cfg(test)]
+mod tests;

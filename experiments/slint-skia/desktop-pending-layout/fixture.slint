@@ -1,0 +1,88 @@
+import { SharedDesign, Palette } from "../design-system/tokens.slint";
+import { DesktopFrame, DesktopCard, DesktopContentColumn, DesktopPendingSurface } from "desktop-pending.slint";
+
+export component PendingLayoutProbe inherits Window {
+    preferred-width: 980px;
+    preferred-height: 500px;
+    background: root.ink.bg;
+
+    in-out property <bool> attach-slot: false;
+    in-out property <bool> side-on-right: false;
+    in-out property <bool> dark: false;
+    in-out property <length> sidebar-width: 160px;
+    out property <length> scroll-offset: viewport.content-y;
+    private property <Palette> ink: root.dark ? SharedDesign.dark : SharedDesign.light;
+
+    Rectangle {
+        x: root.side-on-right ? root.width - root.sidebar-width : 0px;
+        width: root.sidebar-width;
+        height: root.height;
+        background: root.ink.surface-2;
+    }
+    main := Rectangle {
+        x: root.side-on-right ? 0px : root.sidebar-width;
+        width: root.width - root.sidebar-width;
+        height: root.height;
+        column := DesktopContentColumn {
+            available-width: main.width;
+            y: SharedDesign.sp-4;
+            height: status.y - self.y;
+            body := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height - dock.height;
+                viewport := Flickable {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: max(self.height, 840px);
+                    card := DesktopCard {
+                        accessible-role: groupbox;
+                        accessible-label: "Body card";
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: 116px;
+                        ink: root.ink;
+                    }
+                }
+            }
+            dock := Rectangle {
+                width: parent.width;
+                height: root.attach-slot ? 36px + DesktopFrame.pending-status-gap : 0px;
+                y: parent.height - self.height;
+                if root.attach-slot: slot := DesktopPendingSurface {
+                    y: 0px;
+                    accessible-role: groupbox;
+                    accessible-label: "Dock surface";
+                    width: parent.width;
+                    height: 36px;
+                    ink: root.ink;
+                }
+            }
+        }
+        status := Rectangle {
+            y: parent.height - self.height;
+            width: parent.width;
+            height: 32px;
+            background: root.ink.surface-2;
+        }
+    }
+}
+
+// Component-style test uses an intentionally bare, present skin, not a fake
+// operational view. Keeping it separate means no hidden surface in the empty case.
+export component PendingSurfaceProbe inherits Window {
+    in-out property <bool> dark: false;
+    private property <Palette> ink: root.dark ? SharedDesign.dark : SharedDesign.light;
+    out property <length> card-radius: reference.border-radius;
+    out property <length> pending-radius: subject.border-radius;
+    out property <length> pending-border-width: subject.border-width;
+    out property <brush> pending-fill: subject.background;
+    out property <color> palette-fill: root.ink.warn-weak;
+    reference := DesktopCard { ink: root.ink; }
+    subject := DesktopPendingSurface { ink: root.ink; }
+}

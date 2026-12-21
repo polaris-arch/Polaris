@@ -1,0 +1,32 @@
+import { SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+// Use the ordinary desktop card and content lane. The generic Slint card
+// still uses its own larger radius; this contract is only for desktop views.
+export global DesktopFrame {
+    out property <length> pending-status-gap: SharedDesign.sp-2;
+    out property <length> card-radius: SharedDesign.r;
+    out property <length> content-inline-inset: SharedDesign.sp-6;
+}
+
+export component DesktopCard inherits SurfaceCard {
+    border-radius: DesktopFrame.card-radius;
+    @children
+}
+
+// The content and its dock share the same usable column, independent of the
+// platform window chrome, sidebar placement, and width.
+export component DesktopContentColumn inherits Rectangle {
+    in property <length> available-width;
+    in property <length> inline-inset: DesktopFrame.content-inline-inset;
+    x: root.inline-inset;
+    width: max(0px, root.available-width - 2 * root.inline-inset);
+    @children
+}
+
+// No glass, material, animation, intent or business state. The actual desktop
+// view supplies content and only mounts this when its own projection warrants it.
+export component DesktopPendingSurface inherits DesktopCard {
+    background: root.ink.warn-weak;
+    @children
+}
