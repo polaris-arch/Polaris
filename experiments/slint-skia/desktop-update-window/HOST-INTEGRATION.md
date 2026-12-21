@@ -1,0 +1,41 @@
+# Native update-popup host: shipping boundary is not enabled
+
+Source checked against fixture parent `5524f58`, whose updater owner remains
+unchanged from `7a172b4`. The Slint fixture is not a second updater and the
+current Tauri popup remains the shipping route.
+
+| Edge | Actual behavior and required next proof |
+| --- | --- |
+| Owner and shell selection | `src-tauri/src/runtime/updater.rs:146–147,290–305` fixes one slot to `PopupSession<TauriPopupTransport>`. `src-tauri/src/runtime/update_popup.rs:93–123` opens/reuses it; `commands/updater/app_update.rs:300–328,2266–2277` sends state / opens. Introduce host selection **at this slot/open seam**, not another updater/command or a second event loop alongside Tauri. A future host needs the same seeded Rust view while holding the owner slot, copy out a minimal frame, release locks before UI work, and preserve existing claims/receipts. |
+| Placement | `runtime/update_popup.rs:256–269` converts current monitor full physical size/origin to logical coordinates, then truncates edge and subtracts window extent plus 16px. It does **not** use the work area despite the comment. Monitor lookup failure leaves default placement. Preserve this effective anchor unless product expressly chooses a work-area change. Existing transport resizes without anchoring again (lines 71–82). |
+| Window behavior | `runtime/update_popup.rs:133–147,177–183,212–234` creates hidden, fixed, opaque, frameless, topmost, excluded from taskbar; it then calls show(). There is **no explicit non-activation flag**: vendored `tauri-utils/src/config.rs:2811` defaults focus to true. Generic Slint/Winit show is not a non-activating capability receipt. For Linux keep Tauri on unproven compositor/backend combinations, including one without a positioning path. Do not disable keyboard interaction to emulate inactive show. |
+| Appearance | Initial native theme and title come from `runtime/update_popup.rs:127–159,202–210`; config updates route from `commands/config.rs:2840–2857` to `apply_popup_theme`. System theme must remain live for auto preference. Locale resolves saved choice + OS priority in `i18n.rs:282–311`, and the old browser popup refreshes after the language storage event (`ui/src/update-popup/main.ts:253–259`). Native host must coalesce config and OS theme/language changes into the same leased view, without an older refresh rolling back either. No permanently captured theme or locale. |
+| Timing and close | `app_update.rs:2212–2247` uses owner generation to fence automatic close but documents a check-before-close gap across two locks. Do not move the timer or action into the renderer. The native route needs an atomic checked close/clear for the targeted generation and must dismiss only the matched OS window. Current code, actions, and deadlines are unchanged. |
+
+## What this checkout proves
+
+`host_contract.rs` is an inert plan and guard, not a provider. Every native
+capability receipt is required; the default is Tauri. The plan tells a future
+provider to seed/place a hidden window before showing without activation.
+Its per-window lane accepts combined owner/appearance revision receipts; if
+either is older, it rejects the entire read and requests a fresh one. The
+existing owner does **not** publish those monotonic paired stamps yet: the
+shipping bridge must mint them at serialization/publication and apply only
+the newest combined frame. No flag is wired to opt in.
+
+Run the fixture's original offline command. New tests use an actual seeded
+`PopupSession` for the opening plan and receipt gating. Mixed/negative
+coordinate samples exercise geometry math only, not a live shell.
+
+## Independent native acceptance before any opt-in
+
+For Windows, macOS, and separately Linux X11/Wayland, put a normal window in
+front with a focused input, open a non-network updater fixture, and read which
+OS window remains active before and after. Read actual popup point and logical
+dimensions on a secondary mixed-DPI monitor; assert hidden-seeded first frame,
+no taskbar/switcher item, and clickable/keyboard-accessible controls after
+user interaction. Confirm early refresh and progress preserve focus, resize in
+place, theme override/auto and locale update the same leased window, and a
+delayed old-generation close cannot touch a reopened window. If any receipt
+cannot be produced on the current backend, retain the Tauri route. This
+acceptance does not download or install anything.

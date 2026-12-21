@@ -10,6 +10,7 @@ use serde_json::Value;
 use slint::{ComponentHandle, LogicalSize, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
+pub mod host_contract;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refresh {
