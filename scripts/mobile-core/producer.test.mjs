@@ -32,6 +32,9 @@ test('formal binding plan retains configured targets, BuildID and clean explicit
   const env = toolEnvironment('/go/go', '/tools/gomobile', '/tools/gobind', '/cache', '/scratch',
     { sdk: '/sdk', ndk: '/ndk', jdk: '/jdk' });
   assert.equal(env.GOTOOLCHAIN, 'local');
+  assert.equal(env.GOENV, 'off');
+  assert.equal(env.GOTMPDIR, undefined);
+  assert.equal(env.TMPDIR, '/scratch');
   assert.equal(env.ANDROID_NDK_HOME, '/ndk');
   assert.equal(env.GOMODCACHE, '/cache/go-mod');
   assert.equal(env.DEVELOPER_DIR, undefined);

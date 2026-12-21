@@ -80,12 +80,14 @@ export function toolEnvironment(go, gomobile, gobind, cache, scratch, {
   sdk, ndk, jdk, developer,
 } = {}) {
   const env = gitEnvironment();
-  for (const key of ('GOWORK GOFLAGS GOTOOLCHAIN GOROOT GOOS GOARCH GOARM GOARM64 GOBIN GOPATH CGO_CFLAGS CGO_CPPFLAGS ' +
+  for (const key of ('GOWORK GOFLAGS GOTOOLCHAIN GOTMPDIR GOROOT GOOS GOARCH GOARM GOARM64 GOBIN GOPATH CGO_CFLAGS CGO_CPPFLAGS ' +
     'CGO_LDFLAGS CC CXX ANDROID_HOME ANDROID_SDK_ROOT ANDROID_NDK_HOME ANDROID_NDK_ROOT DEVELOPER_DIR SDKROOT ' +
     'MACOSX_DEPLOYMENT_TARGET IPHONEOS_DEPLOYMENT_TARGET').split(' ')) delete env[key];
   Object.assign(env, {
     PATH: [...[go, gomobile, gobind].map(dirname), env.PATH ?? ''].join(delimiter),
-    GOWORK: 'off', GOFLAGS: '-mod=readonly', GOTOOLCHAIN: 'local', CGO_ENABLED: '1',
+    // gomobile nests compiler objects under its own TMPDIR. A persisted
+    // GOTMPDIR would put them outside the work roots recorded in the bind log.
+    GOENV: 'off', GOWORK: 'off', GOFLAGS: '-mod=readonly', GOTOOLCHAIN: 'local', CGO_ENABLED: '1',
     GOCACHE: join(cache, 'go-build'), GOMODCACHE: join(cache, 'go-mod'),
     GOPATH: join(cache, 'go-path'), TMPDIR: scratch,
   });
