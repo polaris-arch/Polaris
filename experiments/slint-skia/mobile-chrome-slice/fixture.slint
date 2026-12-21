@@ -1,0 +1,41 @@
+import { MobileChrome, MobileDestination, ChromeBox, MobileTab, MobileLauncher, MobileChromeInk } from "../design-system/mobile-chrome.slint";
+
+export component MobileChromeProbe inherits Window {
+    preferred-width: 390px;
+    preferred-height: 760px;
+    in property <bool> mounted;
+    in property <string> nav-label;
+    in property <ChromeBox> dock;
+    in property <ChromeBox> marker;
+    in property <[MobileTab]> tabs;
+    in property <MobileLauncher> launcher;
+    in property <length> glyph-size;
+    in property <MobileChromeInk> ink;
+    callback select(MobileDestination);
+    callback launch();
+    out property <length> content-y: body.content-y;
+
+    body := Flickable {
+        width: parent.width; height: parent.height;
+        content-height: self.height + 480px;
+        Rectangle { x: 0px; y: 0px; width: 80px; height: 40px; background: #111111; }
+    }
+    status := Rectangle {
+        accessible-role: groupbox;
+        accessible-label: "Status boundary";
+        x: 20px; y: 4px; width: 100px; height: 20px;
+    }
+    foreground := MobileChrome {
+        width: parent.width; height: parent.height;
+        nav-mounted: root.mounted;
+        nav-label: root.nav-label;
+        dock: root.dock;
+        marker: root.marker;
+        tabs: root.tabs;
+        launcher: root.launcher;
+        glyph-size: root.glyph-size;
+        ink: root.ink;
+        select(destination) => { root.select(destination); }
+        launch => { root.launch(); }
+    }
+}

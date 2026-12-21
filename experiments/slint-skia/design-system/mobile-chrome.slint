@@ -1,0 +1,103 @@
+// Renderer-owned foreground only. Content, status, and any platform backdrop
+// are separate sibling layers. The Slint fallback never blurs or tints them.
+export enum MobileDestination { home, nodes, rules, connections, settings }
+export struct ChromeBox { x: length, y: length, w: length, h: length }
+export struct MobileTab { destination: MobileDestination, label: string, target: ChromeBox, selected: bool }
+export struct MobileLauncher { label: string, target: ChromeBox, glyph: image }
+export struct MobileChromeInk { solid-face: color, rim: color, icon: color, active-icon: color, marker: color, action-icon: color }
+
+component ChromeHitBox inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> is-tab;
+    in property <image> glyph;
+    in property <length> glyph-size;
+    in property <color> ink;
+    callback activated();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: true;
+    accessible-item-selectable: root.is-tab;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.activated(); }
+    Image {
+        accessible-role: none;
+        source: root.glyph;
+        colorize: root.ink;
+        width: root.glyph-size;
+        height: root.glyph-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    TouchArea { clicked => { focus.focus(); root.activated(); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+export component MobileChrome inherits Rectangle {
+    in property <bool> nav-mounted;
+    in property <string> nav-label;
+    in property <ChromeBox> dock;
+    in property <ChromeBox> marker;
+    in property <[MobileTab]> tabs;
+    in property <length> glyph-size;
+    in property <MobileLauncher> launcher;
+    in property <MobileChromeInk> ink;
+    callback select(MobileDestination);
+    callback launch();
+
+    // The received dock/targets already express the host's physical bottom,
+    // left or right. Do not run layout/mirroring over those measurements.
+    if root.nav-mounted: nav-face := Rectangle {
+        x: root.dock.x; y: root.dock.y; width: root.dock.w; height: root.dock.h;
+        accessible-role: tab-list;
+        accessible-label: root.nav-label;
+        border-radius: min(self.width, self.height) / 2;
+        border-width: 1px; border-color: root.ink.rim;
+        background: root.ink.solid-face.with-alpha(1.0);
+        if root.marker.w > 0px: selection := Rectangle {
+            x: root.marker.x - root.dock.x; y: root.marker.y - root.dock.y;
+            width: root.marker.w; height: root.marker.h;
+            border-radius: self.width / 2;
+            background: root.ink.marker;
+        }
+        for tab in root.tabs: ChromeHitBox {
+            accessible-role: AccessibleRole.tab;
+            x: tab.target.x - root.dock.x; y: tab.target.y - root.dock.y;
+            width: tab.target.w; height: tab.target.h;
+            label: tab.label;
+            selected: tab.selected;
+            is-tab: true;
+            glyph-size: root.glyph-size;
+            ink: tab.selected ? root.ink.active-icon : root.ink.icon;
+            glyph: tab.destination == MobileDestination.home ? @image-url("mobile-glyphs/home.svg")
+                : tab.destination == MobileDestination.nodes ? @image-url("mobile-glyphs/nodes.svg")
+                : tab.destination == MobileDestination.rules ? @image-url("mobile-glyphs/rules.svg")
+                : tab.destination == MobileDestination.connections ? @image-url("mobile-glyphs/connections.svg")
+                : @image-url("mobile-glyphs/settings.svg");
+            activated => { root.select(tab.destination); }
+        }
+    }
+    if root.nav-mounted && root.launcher.target.w > 0px: fab-face := ChromeHitBox {
+        x: root.launcher.target.x; y: root.launcher.target.y;
+        width: root.launcher.target.w; height: root.launcher.target.h;
+        border-radius: min(self.width, self.height) / 2;
+        border-width: 1px; border-color: root.ink.rim;
+        background: root.ink.solid-face.with-alpha(1.0);
+        label: root.launcher.label;
+        // redesign.css uses 22px until the measured tab glyph is available.
+        glyph-size: root.glyph-size > 0px ? root.glyph-size : 22px;
+        ink: root.ink.action-icon;
+        glyph: root.launcher.glyph.width > 0 ? root.launcher.glyph : @image-url("mobile-glyphs/more.svg");
+        activated => { root.launch(); }
+    }
+}
