@@ -200,10 +200,9 @@ const RAW_JSON_REGISTRY: &[RawJsonSite] = &[
         "proxy_mode: config .get(\"proxyMode\") .and_then(Value::as_str) .unwrap_or(\"\") \
          .to_string(), proxy_mode_type: config .get(\"proxyModeType\") .and_then(Value::as_str) \
          .unwrap_or(\"\") .to_string(), proxy_running: status.running, started_via_helper: \
-         Some(status.started_via_helper), helper_status: None, system_proxy: None, effective_dns: \
-         None, node_domain_resolver: config .get(\"dnsConfig\") .and_then(|d| \
-         d.get(\"nodeDomainResolver\")) .and_then(Value::as_str) .map(str::to_owned), log_level, \
-         counters: state.proxy().diagnostic_counters(),",
+         Some(status.started_via_helper), node_domain_resolver: config .get(\"dnsConfig\") \
+         .and_then(|d| d.get(\"nodeDomainResolver\")) .and_then(Value::as_str) .map(str::to_owned), \
+         log_level, counters: state.proxy().diagnostic_counters(), ..Default::default()",
         1,
         "诊断报告的**上报字段**，不是判据：它要如实回答「用户盘上存的是哪一档」。改成生效值反而\
          把排障需要的原始事实抹掉（Android 上永远显示 tun，看不出那台机器存的其实是 systemProxy）。\
