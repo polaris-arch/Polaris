@@ -545,9 +545,8 @@ export function MobileShell({
       const compactBottom = lowerDock || compactPortrait;
       dock.toggleAttribute('data-action-compact-bottom', compactBottom);
       dock.toggleAttribute('data-action-lower-dock', lowerDock);
-      // Match the measured capsule, including asymmetric safe edges and RTL.
+      // The vertical position and height follow the measured capsule. CSS owns both inline positions.
       const webNavBottom = '--m-web-nav-bottom';
-      const webNavEnd = '--m-web-nav-end';
       const webNavHeight = '--m-web-nav-height';
       const webBottomDock = webOs === 'android' || (webOs === 'ios' && !root.hasAttribute('data-ios-native-bar'));
       let fitsBottom = true;
@@ -563,7 +562,6 @@ export function MobileShell({
           if (dock.style.getPropertyValue(name) !== value) dock.style.setProperty(name, value);
         };
         write(webNavBottom, dockEnd - capsule.bottom);
-        write(webNavEnd, style.direction === 'rtl' ? anchor.right - capsule.left : capsule.right - anchor.left);
         write(webNavHeight, capsule.height);
         // Keep the in-page commands when even the compact combination cannot fit.
         const available = box.width - inset('--safe-l') - inset('--safe-r');
@@ -571,7 +569,6 @@ export function MobileShell({
         fitsBottom = available >= tabsWidth + capsule.height + 3 * gap;
       } else {
         dock.style.removeProperty(webNavBottom);
-        dock.style.removeProperty(webNavEnd);
         dock.style.removeProperty(webNavHeight);
       }
       let reveal = 0;

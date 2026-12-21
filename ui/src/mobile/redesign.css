@@ -1132,16 +1132,24 @@
   border:1px solid transparent;
   border-radius:calc(var(--nav-h) / 2);
 }
-.m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .floating-action-dock:not(:empty)),
+.m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom]:has(> .floating-action-dock:not(:empty)) > :is(.m-nav, .floating-action-dock),
 :root[data-mobile-os='android']:not([data-mobile-navigation-rail], [data-fold-posture])
-  .m-shell[data-navigation='visible']:has(.m-page > .ms-layout) > .m-dock[data-action-compact-bottom] {
-  /* Preserve the center unless safe areas and the companion no longer fit.
-     Settings uses one anchor on both routes; no hidden action is needed. */
-  --m-compact-nav-start:min(calc((100% - var(--m-compact-nav-width)) / 2),
-    calc(100% - var(--m-compact-nav-width) - var(--m-bottom-action-size) - var(--m-action-gap,var(--sp-2)) - max(var(--safe-l),var(--safe-r),var(--sp-2))));
+  .m-shell[data-navigation='visible']:has(.m-page > .ms-layout) > .m-dock[data-action-compact-bottom] > .m-nav {
+  /* Position both companions in the same frame, even when the viewport crosses the compact breakpoint. */
+  --m-compact-nav-start:min(calc((var(--m-dock-span, 100%) - var(--m-compact-nav-width)) / 2),
+    calc(var(--m-dock-span, 100%) - var(--m-compact-nav-width) - var(--m-bottom-action-size) - var(--m-action-gap,var(--sp-2)) - max(var(--safe-l),var(--safe-r),var(--sp-2))));
+}
+/* The absolute companion measures the padding box. The nav margin measures
+   the content box. Only a real dock has inline padding (iOS uses display:contents). */
+:root:is([data-mobile-os='android'], [data-fold-posture='tabletop']) .m-dock[data-action-compact-bottom] > .floating-action-dock {
+  --m-dock-span:calc(100% - var(--safe-l) - var(--safe-r));
+  --m-dock-start:var(--safe-l);
+}
+:root:is([data-mobile-os='android'], [data-fold-posture='tabletop'])[dir='rtl'] .m-dock[data-action-compact-bottom] > .floating-action-dock {
+  --m-dock-start:var(--safe-r);
 }
 .m-shell[data-navigation='visible'] > .m-dock[data-action-compact-bottom] > .floating-action-dock:not(:empty) {
-  inset-inline-start:calc(var(--m-web-nav-end, calc(var(--m-compact-nav-start) + var(--m-compact-nav-width))) + var(--m-action-gap));
+  inset-inline-start:calc(var(--m-dock-start, 0px) + var(--m-compact-nav-start) + var(--m-compact-nav-width) + var(--m-action-gap));
   inset-inline-end:auto;
 }
 /* The compact iOS Web capsule absorbs up to one page token of the safe inset.
