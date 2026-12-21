@@ -762,6 +762,14 @@ impl ProxyRuntime {
         core: &Arc<super::super::prerequisite::ReadyMainCore>,
         current_saved: &str,
     ) -> Option<super::super::prerequisite::ReadyMainAPIView> {
+        self.published_api_view(core)
+            .filter(|view| view.saved_digest == current_saved)
+    }
+
+    pub(in crate::runtime::proxy) fn published_api_view(
+        &self,
+        core: &Arc<super::super::prerequisite::ReadyMainCore>,
+    ) -> Option<super::super::prerequisite::ReadyMainAPIView> {
         if self.core_generation() != core.generation || self.core_lifecycle_busy() {
             return None;
         }
@@ -782,9 +790,8 @@ impl ProxyRuntime {
             return None;
         }
         let endpoint = b.management.as_ref()?;
-        let (active, targets) = if let Some(p) = b.api_saved_projection.as_ref() {
+        let (active, targets, saved_digest) = if let Some(p) = b.api_saved_projection.as_ref() {
             if p.original != core.saved_digest
-                || p.current != current_saved
                 || !p
                     .owner
                     .upgrade()
@@ -794,20 +801,17 @@ impl ProxyRuntime {
             {
                 return None;
             }
-            (Some(p.active.clone()), p.targets.clone())
+            (Some(p.active.clone()), p.targets.clone(), &p.current)
         } else {
-            if current_saved != core.saved_digest
-                || endpoint.port != core.status.clash_api_port
-                || endpoint.secret != core.api_secret
-            {
+            if endpoint.port != core.status.clash_api_port || endpoint.secret != core.api_secret {
                 return None;
             }
-            (None, core.targets.clone())
+            (None, core.targets.clone(), &core.saved_digest)
         };
         Some(super::super::prerequisite::ReadyMainAPIView {
             port: endpoint.port,
             secret: endpoint.secret.clone(),
-            saved_digest: current_saved.into(),
+            saved_digest: saved_digest.clone(),
             epoch: b.api_epoch.clone(),
             active,
             targets,

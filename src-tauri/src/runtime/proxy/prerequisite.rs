@@ -32,6 +32,10 @@ pub(crate) enum ActionRequirement {
 }
 
 impl NormalMainAction {
+    fn is_measurement(self) -> bool {
+        matches!(self, Self::ManualSpeedTest | Self::ManualNetworkCheck)
+    }
+
     pub(crate) fn requirement(self, platform: Platform) -> ActionRequirement {
         match self {
             Self::ManualNetworkCheck => ActionRequirement::NormalMainRequired,
@@ -723,15 +727,22 @@ pub(super) struct ObservedIosTargets {
 
 #[cfg(any(target_os = "ios", test))]
 impl ObservedIosTargets {
+    pub(super) fn binding_digest(
+        connections: &BTreeMap<String, String>,
+    ) -> Result<String, MainPrerequisiteError> {
+        // The extension attests the emitted ID-to-tag map separately. Keep the
+        // same per-ID connection identity as the measurement ledger across relaunches.
+        digest(&serde_json::json!(connections))
+    }
+
     pub(super) fn for_saved(
         live: BTreeMap<String, String>,
         exact: bool,
-        saved: &Value,
+        mut connections: BTreeMap<String, String>,
         previous: Option<&Self>,
     ) -> Self {
         // The provider still attests the boot tags. A save can change the
         // measured node behind an unchanged ID, including its detour chain.
-        let mut connections = crate::runtime::node_fingerprints::measurement_table_json(saved);
         connections.retain(|id, connection| {
             live.contains_key(id)
                 && (exact
@@ -740,14 +751,11 @@ impl ObservedIosTargets {
                             && old.connections.get(id) == Some(connection)
                     }))
         });
-        let saved_targets = if exact {
-            live.clone()
-        } else {
-            live.iter()
-                .filter(|(id, _)| connections.contains_key(*id))
-                .map(|(id, tag)| (id.clone(), tag.clone()))
-                .collect()
-        };
+        let saved_targets = live
+            .iter()
+            .filter(|(id, _)| connections.contains_key(*id))
+            .map(|(id, tag)| (id.clone(), tag.clone()))
+            .collect();
         Self {
             live,
             saved: Arc::new(saved_targets),
@@ -825,13 +833,15 @@ fn check_binding(
     if generation != ticket.generation() || !running || busy {
         return Err(MainPrerequisiteError::Superseded);
     }
+    // The request still freezes the entire saved config. A fresh measurement
+    // can reference an earlier, independently verified running graph.
     if saved_digest != ticket.binding.saved_digest
-        || saved_digest
-            != ticket
-                .api_view
-                .as_ref()
-                .map(|v| v.saved_digest.as_str())
-                .unwrap_or(&ticket.core.saved_digest)
+        || match &ticket.api_view {
+            Some(view) => {
+                !ticket.binding.action.is_measurement() && saved_digest != view.saved_digest
+            }
+            None => saved_digest != ticket.core.saved_digest,
+        }
     {
         return Err(MainPrerequisiteError::ConfigurationChanged);
     }
@@ -1671,7 +1681,7 @@ impl ProxyRuntime {
         core: &ReadyMainCore,
         binding: &ActionBinding,
         budget: Duration,
-    ) -> Result<(), MainPrerequisiteError> {
+    ) -> Result<Arc<Value>, MainPrerequisiteError> {
         let deadline = tokio::time::Instant::now() + budget;
         loop {
             if self.core_generation() != core.generation || !self.core_running() {
@@ -1679,7 +1689,7 @@ impl ProxyRuntime {
             }
             let saved = self
                 .config
-                .current()
+                .current_snapshot()
                 .map_err(|_| MainPrerequisiteError::ReadyUnknown)?;
             if digest(&saved)? != binding.saved_digest {
                 return Err(MainPrerequisiteError::ConfigurationChanged);
@@ -1691,7 +1701,7 @@ impl ProxyRuntime {
                 && !self.status().starting
                 && self.network_settle.is_settled()
             {
-                return Ok(());
+                return Ok(saved);
             }
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
@@ -2110,13 +2120,7 @@ impl ProxyRuntime {
             return Err(MainPrerequisiteError::UnsavedConfiguration);
         }
         #[cfg(target_os = "ios")]
-        if !self.core_running()
-            && !self.core_lifecycle_busy()
-            && matches!(
-                binding.action,
-                NormalMainAction::ManualNetworkCheck | NormalMainAction::ManualSpeedTest
-            )
-        {
+        if !self.core_running() && !self.core_lifecycle_busy() && binding.action.is_measurement() {
             if let Some((generation, phase)) = self.ios_system_vpn_phase().await {
                 if matches!(phase, Ok(super::IosSystemVpnPhase::Ready)) {
                     return self.acquire_ios_measurement(generation, binding).await;
@@ -2199,9 +2203,31 @@ impl ProxyRuntime {
             };
             self.ready_main_for_generation(ready_generation)?
         };
-        self.wait_ready_main_stable(&core, &binding, Duration::from_secs(90))
+        let saved = self
+            .wait_ready_main_stable(&core, &binding, Duration::from_secs(90))
             .await?;
-        let api_view = self.api_view_for_ready_ticket(&core, &binding.saved_digest);
+        let api_view = if binding.action.is_measurement() {
+            let view = self.published_api_view(&core);
+            if view
+                .as_ref()
+                .is_some_and(|v| v.saved_digest != binding.saved_digest)
+            {
+                // A subscription 304 changes the saved timestamp, not the running
+                // endpoint. Check the actual connection, including detours and binds.
+                let running = self.speed_measurement_fingerprints();
+                let requested = crate::runtime::node_fingerprints::measurement_table_json(&saved);
+                if binding.target_ids.iter().any(|id| {
+                    running
+                        .get(id)
+                        .is_none_or(|value| requested.get(id) != Some(value))
+                }) {
+                    return Err(MainPrerequisiteError::ConfigurationChanged);
+                }
+            }
+            view
+        } else {
+            self.api_view_for_ready_ticket(&core, &binding.saved_digest)
+        };
         let ticket = ReadyMainTicket {
             core,
             binding,

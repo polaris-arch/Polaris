@@ -28,6 +28,7 @@ export function speedTestErrorMessage(err: unknown, t: TFunction): string {
     case 'IOS_VPN_PERMISSION_DENIED':
       return t('prerequisite.permissionDenied');
     case 'IOS_READY_UNKNOWN':
+    case 'apiViewStale':
     case 'readyUnknown':
       return t('prerequisite.readyUnknown');
     case 'IOS_START_CANCELLED':

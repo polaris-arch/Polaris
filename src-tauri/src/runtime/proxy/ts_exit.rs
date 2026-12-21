@@ -197,6 +197,7 @@ impl ProxyRuntime {
                 &active,
                 scope.control_revision,
                 &saved,
+                &crate::runtime::node_fingerprints::measurement_table_json(&saved),
                 scope.targets,
             )
             .await

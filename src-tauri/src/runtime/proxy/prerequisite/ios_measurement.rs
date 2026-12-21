@@ -36,6 +36,7 @@ use super::{
     read_ios_measurement_exit, ActionBinding, MainPrerequisiteError, ObservedIosReadAttempt,
     ObservedIosTargets, ReadyMainCore, ReadyMainTicket,
 };
+use crate::runtime::node_fingerprints::measurement_table_json;
 
 pub(in crate::runtime::proxy) enum IosReadyMain {
     Started(Box<ReadySessionReceipt>),
@@ -176,7 +177,7 @@ pub(in crate::runtime::proxy) fn ios_measurement_start_capture(
     let targets = ios_measurement_targets(effective, emitted, api_port, probe_port)?;
     Some(ColdMeasurementStart {
         saved_digest: digest(saved).ok()?,
-        targets_digest: digest(&saved["servers"]).ok()?,
+        targets_digest: ObservedIosTargets::binding_digest(&measurement_table_json(saved)).ok()?,
         targets,
         blocks_exit: blocked_runtime_exit(saved),
         api_port,
@@ -318,12 +319,14 @@ impl ProxyRuntime {
             }
             (client, sha)
         };
+        let connections = measurement_table_json(saved);
         let (live_targets, exact, blocks_exit, hot_status) = self
             .observed_ios_measurement_binding(
                 &client,
                 &active,
                 observation.control_revision,
                 saved,
+                &connections,
                 observation.targets,
             )
             .await?;
@@ -338,7 +341,7 @@ impl ProxyRuntime {
                 Arc::new(ObservedIosTargets::for_saved(
                     live_targets,
                     exact,
-                    saved,
+                    connections,
                     previous.map(|proof| proof.targets.as_ref()),
                 ))
             });
@@ -403,6 +406,7 @@ impl ProxyRuntime {
         active: &RuntimeIdentity,
         control_revision: u64,
         saved: &Arc<Value>,
+        connections: &BTreeMap<String, String>,
         targets: MeasurementTargets,
     ) -> Result<
         (
@@ -438,7 +442,9 @@ impl ProxyRuntime {
         let Some(binding) = binding else {
             return Ok((BTreeMap::new(), false, None, hot_status));
         };
-        let exact = binding.targets_digest == digest(&saved["servers"])?;
+        let exact = binding.targets_digest == ObservedIosTargets::binding_digest(connections)?
+            // A tunnel already running during an App upgrade used the original array.
+            || binding.targets_digest == digest(&saved["servers"])?;
         let blocks_exit =
             (binding.blocks_exit == blocked_runtime_exit(saved)).then_some(binding.blocks_exit);
         Ok((binding.targets, exact, blocks_exit, hot_status))

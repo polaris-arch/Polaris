@@ -763,7 +763,10 @@ async fn committed_main_waits_for_outer_lifecycle_and_tun_reassert_without_resta
         "TUN selector reassert must return its guard"
     );
     drop(reassert);
-    assert_eq!(waiter.await.unwrap(), Ok(()));
+    assert_eq!(
+        waiter.await.unwrap(),
+        Ok(runtime.config.current_snapshot().unwrap())
+    );
     assert_eq!(runtime.core_generation(), generation);
     assert!(runtime.core_running());
 }

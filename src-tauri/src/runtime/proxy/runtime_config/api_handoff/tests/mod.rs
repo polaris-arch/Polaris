@@ -416,6 +416,8 @@ async fn normal_producer_renews_only_confirmed_same_core_api_view() {
         let before_graph = old;
         let mut old = before_graph.clone();
         old["logLevel"] = serde_json::json!("debug");
+        old["subscriptions"] =
+            serde_json::json!([{"id":"sub","name":"S","url":"https://example.com/sub"}]);
         rt.config
             .save_full_deferred_cleanup(&before_graph, &old)
             .unwrap();
@@ -459,6 +461,57 @@ async fn normal_producer_renews_only_confirmed_same_core_api_view() {
         caps.write().unwrap().active = Some(active.clone());
         let old_ticket = action().await.unwrap();
         assert_eq!(old_ticket.target_tag("taildrop-node"), Some("emitted-node"));
+        if change == "port" {
+            let mut updated = old.clone();
+            // HTTP 304 advances the last check without changing any running node.
+            updated["subscriptions"][0]["lastUpdated"] = serde_json::json!("2026-12-21T09:52:00Z");
+            rt.config
+                .save_full_deferred_cleanup(&old, &updated)
+                .unwrap();
+            let saved = rt.config.current().unwrap();
+            assert_ne!(saved, old);
+            assert_eq!(saved["servers"], old["servers"]);
+            let request = |action, config: &serde_json::Value| {
+                let binding = ActionBinding::new(
+                    action,
+                    "after-refresh".into(),
+                    config,
+                    vec!["taildrop-node".into()],
+                    None,
+                )
+                .unwrap();
+                rt.await_normal_main(binding.existing_only())
+            };
+            let measured = request(NormalMainAction::ManualSpeedTest, &saved)
+                .await
+                .unwrap();
+            assert_eq!(measured.target_tag("taildrop-node"), Some("emitted-node"));
+            assert_eq!(measured.generation(), generation);
+            request(NormalMainAction::ManualNetworkCheck, &saved)
+                .await
+                .unwrap();
+            assert!(request(NormalMainAction::TailscaleLogin, &saved)
+                .await
+                .is_err());
+            updated["servers"][0]["address"] = serde_json::json!("replacement.invalid");
+            rt.config
+                .save_full_deferred_cleanup(&saved, &updated)
+                .unwrap();
+            let changed = rt.config.current().unwrap();
+            assert_eq!(
+                request(NormalMainAction::ManualSpeedTest, &changed)
+                    .await
+                    .err(),
+                Some(MainPrerequisiteError::ConfigurationChanged)
+            );
+            assert_eq!(
+                rt.check_ready_main(&measured),
+                Err(MainPrerequisiteError::ConfigurationChanged)
+            );
+            rt.config
+                .save_full_deferred_cleanup(&changed, &old)
+                .unwrap();
+        }
         assert!(rt
             .runtime_config_baseline
             .read()

@@ -7007,8 +7007,9 @@ async fn native_retirement_rpc_peer(
 
 #[tokio::test]
 async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile() {
+    use crate::runtime::node_fingerprints::measurement_table_json;
     use crate::runtime::proxy::prerequisite::{
-        digest, ios_measurement_http_proxy, read_ios_measurement_exit, ActionBinding,
+        ios_measurement_http_proxy, read_ios_measurement_exit, ActionBinding,
         MainPrerequisiteError, NormalMainAction, ObservedIosTargets,
     };
 
@@ -7021,8 +7022,17 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
     raw["selectedServerId"] = json!("active");
     runtime.config.save_full(&raw).unwrap();
     let saved = runtime.config.current_snapshot().unwrap();
-    let boot_digest = digest(&saved["servers"]).unwrap();
-    let targets = BTreeMap::from([("active".into(), "Original".into())]);
+    let connections = measurement_table_json(&saved);
+    let boot_digest = ObservedIosTargets::binding_digest(&connections).unwrap();
+    let targets = BTreeMap::from([
+        ("active".into(), "Original".into()),
+        ("other".into(), "Other".into()),
+    ]);
+    let capture = |saved: &Value, previous: Option<&ObservedIosTargets>| {
+        let current = measurement_table_json(saved);
+        let exact = ObservedIosTargets::binding_digest(&current).unwrap() == boot_digest;
+        ObservedIosTargets::for_saved(targets.clone(), exact, current, previous)
+    };
     let pending = ts_pending_raw_fixture(&runtime, saved.as_ref().clone());
     // The fixture starts as an owned desktop Core. A reopened iOS host has
     // detached custody even while the original provider still answers RPCs.
@@ -7036,7 +7046,7 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
         .runtime_management_client(pending.generation)
         .await
         .unwrap();
-    let before_targets = ObservedIosTargets::for_saved(targets.clone(), true, &saved, None);
+    let before_targets = ObservedIosTargets::for_saved(targets.clone(), true, connections, None);
     let before = read_ios_measurement_exit(
         &client,
         &active,
@@ -7076,9 +7086,8 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
     ));
     let latest = runtime.config.current_snapshot().unwrap();
     assert!(!Arc::ptr_eq(&saved, &latest));
-    assert_ne!(digest(&latest["servers"]).unwrap(), boot_digest);
-    let after_targets =
-        ObservedIosTargets::for_saved(targets.clone(), false, &latest, Some(&before_targets));
+    let after_targets = capture(&latest, Some(&before_targets));
+    assert!(!after_targets.saved.contains_key("other"));
     let after =
         read_ios_measurement_exit(&client, &active, revision, &after_targets.live, Some(false))
             .await
@@ -7106,9 +7115,16 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
     };
     assert_eq!(speed(&latest, &after_targets), Ok(()));
 
+    // After a host relaunch the provider is the only link to the original node.
+    let mut refreshed = saved.as_ref().clone();
+    refreshed["servers"][0]["updatedAt"] = json!("2026-12-21T09:52:00Z");
+    let reopened = capture(&refreshed, None);
+    assert_eq!(*reopened.saved, targets);
+    assert_eq!(speed(&refreshed, &reopened), Ok(()));
+
     // A fresh host without a matching boot document can read the same live
     // path, but cannot attribute it to a saved node for speed testing.
-    let unbound = ObservedIosTargets::for_saved(targets.clone(), false, &latest, None);
+    let unbound = capture(&latest, None);
     assert_eq!(unbound.live, after_targets.live);
     assert_eq!(
         speed(&latest, &unbound),
@@ -7122,8 +7138,7 @@ async fn ios_capability_check_keeps_attested_route_after_subscription_reconcile(
     updated["selectedServerId"] = json!("other");
     runtime.config.save_full(&updated).unwrap();
     let changed = runtime.config.current_snapshot().unwrap();
-    let changed_targets =
-        ObservedIosTargets::for_saved(targets, false, &changed, Some(&after_targets));
+    let changed_targets = capture(&changed, Some(&after_targets));
     assert_eq!(changed_targets.live, after_targets.live);
     assert_eq!(
         speed(&changed, &changed_targets),

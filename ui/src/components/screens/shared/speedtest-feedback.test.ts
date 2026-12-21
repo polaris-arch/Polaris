@@ -30,6 +30,7 @@ describe('speedTestErrorMessage', () => {
     ['IOS_FOREGROUND_REQUIRED', 'prerequisite.foregroundRequired'],
     ['IOS_VPN_PERMISSION_DENIED', 'prerequisite.permissionDenied'],
     ['readyUnknown', 'prerequisite.readyUnknown'],
+    ['apiViewStale', 'prerequisite.readyUnknown'],
     ['cancelled', 'prerequisite.cancelled'],
     ['configurationPending', 'prerequisite.saveConfiguration'],
     ['SPEEDTEST_ALL_DIRTY', 'nodes.speedTestSkippedDirty'],
