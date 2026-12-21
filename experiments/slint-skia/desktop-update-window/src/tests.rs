@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, sync::OnceLock};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use polaris_updater::popup::{PopupSession, PopupTransport, UpdateErrCode, UpdatePopupState};
@@ -49,11 +49,42 @@ fn stage(
     );
 }
 
+fn frozen_legacy() -> &'static Value {
+    static BASELINE: OnceLock<Value> = OnceLock::new();
+    BASELINE.get_or_init(|| {
+        serde_json::from_str(include_str!("../baselines/dev-1964c385-popup.json"))
+            .expect("valid frozen desktop popup baseline")
+    })
+}
+
+fn assert_legacy_geometry(view: &BoundPopupView, wire_phase: &str) {
+    let geometry = &frozen_legacy()["geometry"];
+    let size = view.window().window().size();
+    assert_eq!(
+        u64::from(size.width),
+        geometry["width"].as_u64().expect("baseline width"),
+        "{wire_phase}"
+    );
+    assert_eq!(
+        u64::from(size.height),
+        geometry["height_by_phase"][wire_phase]
+            .as_u64()
+            .expect("baseline height"),
+        "{wire_phase}"
+    );
+}
+
 #[test]
 fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_frame() {
     let (mut owner, mut view) = fixture("en-US");
-    let window = view.window().window();
-    assert_eq!((window.size().width, window.size().height), (380, 184));
+    assert_eq!(
+        frozen_legacy()["geometry"]["height_by_phase"]
+            .as_object()
+            .unwrap()
+            .len(),
+        polaris_updater::state::PopupPhase::ALL.len(),
+    );
+    assert_legacy_geometry(&view, "remind");
     assert_eq!(view.window().get_model().title, "New Version v2");
     assert_eq!(view.window().get_model().detail, "Current v1");
     stage(
@@ -61,16 +92,18 @@ fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_fram
         &mut view,
         UpdatePopupState::progress(32, Some(2048), None),
     );
-    assert_eq!(view.window().window().size().height, 116);
+    assert_legacy_geometry(&view, "progress");
     assert_eq!(view.window().get_model().detail, "2.00 KB");
     stage(
         &mut owner,
         &mut view,
         UpdatePopupState::done(None, "/private/cache/Polaris.deb"),
     );
+    assert_legacy_geometry(&view, "done");
     assert_eq!(view.window().get_model().detail, "v2 · Polaris.deb");
     assert_eq!(view.window().get_model().percentage, 100);
     stage(&mut owner, &mut view, UpdatePopupState::no_update(None));
+    assert_legacy_geometry(&view, "noupdate");
     assert_eq!(
         view.window().get_model().detail,
         "This check found no package for v2"
@@ -81,7 +114,7 @@ fn actual_owner_drives_five_phases_and_geometry_without_a_placeholder_first_fram
         &mut view,
         UpdatePopupState::error(UpdateErrCode::RecheckFailed, "private diagnostic"),
     );
-    assert_eq!(view.window().window().size().height, 152);
+    assert_legacy_geometry(&view, "error");
     assert_eq!(view.window().get_model().detail, "Update check failed");
     assert_eq!(view.window().get_model().pane, UpdatePane::Error);
 }
@@ -181,21 +214,17 @@ fn progress_labels_follow_legacy_binary_units_and_decimal_precision() {
 }
 
 #[test]
-fn fixture_palette_matches_existing_desktop_popup_stylesheet_in_both_themes() {
+fn fixture_palette_matches_frozen_dev_popup_roles_in_both_themes() {
     let (_owner, view) = fixture("en-US");
-    let css = include_str!("../../../../ui/src/update-popup/style.css");
     let palettes = view.window().global::<PopupInk>();
-    for (selector, palette) in [
-        (":root {", palettes.get_dark()),
-        (":root[data-theme='light'] {", palettes.get_light()),
+    for (theme, palette) in [
+        ("dark", palettes.get_dark()),
+        ("light", palettes.get_light()),
     ] {
-        let source = css
-            .split_once(selector)
-            .unwrap()
-            .1
-            .split_once('}')
-            .unwrap()
-            .0;
+        let source = frozen_legacy()["palette"][theme]
+            .as_object()
+            .expect("frozen theme roles");
+        assert_eq!(source.len(), 15, "{theme}");
         for (key, actual) in [
             ("surface", palette.surface),
             ("text", palette.text),
@@ -213,17 +242,12 @@ fn fixture_palette_matches_existing_desktop_popup_stylesheet_in_both_themes() {
             ("badge-accent", palette.badge_text),
             ("badge-surface", palette.badge_surface),
         ] {
-            let hex = source
-                .split_once(&format!("--{key}: #"))
-                .unwrap()
-                .1
-                .split_once(';')
-                .unwrap()
-                .0;
+            let hex = source[key].as_str().expect("frozen color value");
+            assert_eq!(hex.len(), 6, "{theme}/{key}");
             let rgb = u32::from_str_radix(hex, 16).unwrap();
             let expected =
                 slint::Color::from_rgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-            assert_eq!(actual, expected, "{selector} {key}");
+            assert_eq!(actual, expected, "{theme} {key}");
         }
     }
 }

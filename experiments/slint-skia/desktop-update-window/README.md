@@ -26,3 +26,18 @@ visual comparison, and proven routing of the same intent to the original action
 owner. The fixture rejects both cross-window generation and older popup publications
 within a generation. A shipping host must still publish authoritative live
 appearance epochs and use the combined host guard.
+
+## Frozen legacy parity inputs
+
+The headless palette/size test now uses
+[dev-1964c385-popup.json](baselines/dev-1964c385-popup.json), not the live legacy
+popup stylesheet. It freezes only 15 RGB roles per theme and the five
+owner-sized window bounds, extracted from Git objects at exact dev
+`1964c385bdae9e1d159bddef2051531254289c12`. The JSON names both source blobs and
+line ranges: verify via `git show <dev>:<path>` and `git rev-parse <dev>:<path>`.
+The explicit light and auto-light CSS role maps were identical at extraction.
+The old CSS blob was also identical on migration base `14beaa2`.
+
+This is a test baseline only, not an authorization to remove the old CSS.
+Production `ui/src/update-popup/main.ts` still imports it. No pixel or platform
+window claims are derived from these source facts.
