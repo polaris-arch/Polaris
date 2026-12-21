@@ -47,3 +47,17 @@ assertion that Slint already implements their UI or platform acceptance.
 
 See [adversarial review](ADVERSARIAL-REVIEW.md). No branch push, CI dispatch,
 device changes, Flutter resumption or production Tauri retirement in this batch.
+
+### About / Slint attribution
+
+Carry the existing About acknowledgments and add the shared
+`design-system/slint-attribution.slint` section when native About is wired on
+desktop/mobile. Place the upstream `AboutSlint` widget as a secondary element,
+not a banner, in the About screen accessible from the app's top-level menu.
+Keep its artwork, version and link intact; verify visibility, the link and
+light/dark rendering before distributing a Slint-enabled release. Review the
+selected distribution license and third-party notices separately. Under
+the [Slint royalty-free license](https://www.slint.dev/legal/royalty-free/),
+an arbitrary text credit should not be treated as equivalent to the official
+About widget. This is a migration/packaging checkpoint, not a change to the
+unchanged Web About or a claim about an existing release's license choice.
