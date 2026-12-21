@@ -619,7 +619,12 @@ describe('local UIKit reserved-region consumption', () => {
         }, layout);
         await settle(page);
         expect(await page.locator('html').getAttribute('data-ios-native-bar')).toBeNull();
-        expect(await tabs.evaluate(el => getComputedStyle(el).display)).toBe('contents');
+        const fallback = (await tabs.boundingBox())!;
+        const home = (await nav.getByRole('button', { name: 'Home' }).boundingBox())!;
+        const settings = (await last.boundingBox())!;
+        expect(fallback).toMatchObject({ x: home.x, y: home.y, width: home.width });
+        expect(fallback.y + fallback.height).toBe(settings.y + settings.height);
+        expect(await tabs.evaluate(el => getComputedStyle(el).backdropFilter)).toContain('blur');
         expect((await nav.boundingBox())!.width).toBe(145);
         expect(await nav.evaluate(el => {
           const css = getComputedStyle(el);

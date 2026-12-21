@@ -976,9 +976,9 @@ button.m-pending-text {
   padding: var(--sp-3) var(--safe-r) 0 0;
   min-height: 0;
   min-width: 0;
-  border: 0;
-  border-left: 1px solid hsl(var(--line));
-  background-clip: content-box;
+  border: 0 solid transparent;
+  border-left-width: 1px;
+  background: transparent;
   box-sizing: border-box;
   overflow-y: auto;
 }
@@ -997,8 +997,8 @@ button.m-pending-text {
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-nav {
   grid-column: 1;
   padding: var(--sp-3) 0 0 var(--safe-l);
-  border-left: 0;
-  border-right: 1px solid hsl(var(--line));
+  border-left-width: 0;
+  border-right-width: 1px;
 }
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='left'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='left'][dir='rtl'] .m-shell[data-navigation='visible'] {
@@ -1016,36 +1016,31 @@ button.m-pending-text {
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-nav { grid-column: 1; }
 :root[data-mobile-os='ios'][data-mobile-navigation-rail='right'][dir='rtl'] .m-shell[data-navigation='visible'] .m-toast-host { grid-area: 1 / 2 / 2 / 3; }
 
-/* Share the system surface at the reported vertical edge. */
-:root[data-mobile-os='ios']:is([data-ios-vertical-bar-side='left'], [data-ios-vertical-bar-side='right'])[data-mobile-navigation-rail] .m-nav {
-  background: transparent;
-  border-color: transparent;
-}
-
 /* The UIKit bar guide and its clear vertical segment already account for
  * the edge. Keep the same navigation in the guide without another inset. */
 :root[data-mobile-os='ios'][data-ios-native-bar] .m-shell { --ios-rail-w: var(--ios-nav-width); }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav {
   align-self: start;
   width: var(--ios-nav-width);
-  background: transparent;
   height: calc(var(--ios-nav-height) - var(--ios-back-slot, 0px));
   margin: calc(var(--ios-nav-top) + var(--ios-back-slot, 0px)) var(--ios-nav-right) 0 var(--ios-nav-left);
   padding: 0;
   border: 0;
 }
-/* Only the tabs paint a surface. Auto margin fills the space above the group
- * on taller guides and lets the whole group scroll when it cannot fit. */
-:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs {
+/* The rail includes the safe edge. Paint only the tabs, even without a UIKit guide. */
+:root[data-mobile-os='ios'][data-mobile-navigation-rail] .m-nav-tabs {
   display: flex;
   flex: none;
   flex-direction: column;
+  gap: inherit;
+  border-radius: calc(var(--ios-rail-w) / 2);
+}
+/* On taller guides, leave the space above the tabs available to UIKit. */
+:root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail] .m-nav-tabs {
   gap: var(--sp-1);
   width: var(--tap-min);
   margin-top: auto;
   border-radius: calc(var(--tap-min) / 2);
-  background-color: var(--material-card);
-  box-shadow: inset 0 0 0 1px var(--navigation-capsule-edge), var(--navigation-capsule-shadow);
 }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='left'] .m-nav-tabs { margin-right: auto; }
 :root[data-mobile-os='ios'][data-ios-native-bar][data-mobile-navigation-rail='right'] .m-nav-tabs { margin-left: auto; }

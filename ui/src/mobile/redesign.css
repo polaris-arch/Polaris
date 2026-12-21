@@ -1454,8 +1454,8 @@
   }
 }
 :root[data-mobile-os='android']:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock:has(> .m-pending-slot:empty) > .m-nav,
-:root[data-mobile-os='ios']:not([data-mobile-navigation-rail][data-ios-native-bar]) .m-shell[data-navigation='visible'] > .m-dock > .m-nav,
-:root:is([data-mobile-os='android'],[data-ios-native-bar])[data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
+:root[data-mobile-os='ios']:not([data-mobile-navigation-rail]) .m-shell[data-navigation='visible'] > .m-dock > .m-nav,
+:root[data-mobile-os][data-mobile-navigation-rail] .m-shell .m-dock > .m-nav > .m-nav-tabs,
 .m-shell .m-dock :is(.floating-actions > .floating-actions-trigger, .floating-actions > [data-ios-page-actions] > button:only-child),
 .m-shell .ms-detail > .m-settings-float-back {
   border-color:transparent;
