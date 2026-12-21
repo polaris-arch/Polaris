@@ -3,7 +3,7 @@
   Polaris 托盘标记 — FILLED（连接态）。单色（黑）+ 透明底：alpha 即形状。
   用途：macOS 走 template（iconAsTemplate:true，系统按菜单栏明暗自动反色，只取 alpha 忽略 RGB）；
   Win/Linux 直接用黑（浅色任务栏）或经 PIL 派生白（深色任务栏）。
-  几何：星形路径 pl-star 逐字来自 icons/polaris-logo.svg（512-space）；full-bleed viewBox 16 16 480 480
+  几何：星形路径 pl-star 逐字来自 assets/branding/polaris-logo.svg（512-space）；full-bleed viewBox 16 16 480 480
   （星尖 ~18/494 触帧，对齐旧 44px 满幅）。轨道环加粗为**实心厚环**、星形**填充**——与 outline 版形成
   「实心/厚 vs 空心/细」强对比（4 芒星本身镂空多，仅靠填充区分不够，实测覆盖率近似 → 靠环粗细拉开）。
   改此文件后重生 tray-on-black/white.png（rsvg-convert 176→缩 44 + PIL 派生白）。

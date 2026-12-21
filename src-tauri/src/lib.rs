@@ -189,7 +189,7 @@ fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
 /// 「彩色品牌」与「系统自适应」在 macOS template 机制下不可兼得（template 只吃 alpha、由系统自动反色，
 /// 保不住彩色），用户拍板**全自适应**。连接/断开不靠颜色、靠**形态**区分：连接=**实心星**、断开=**空心
 /// 描边星**（都单色、随明暗反色），实心/空心一眼区分——macOS 惯例（VPN app 连=实心盾 / 断=空心盾）。
-/// 素材从 `icons/polaris-logo.svg` 星形派生（`tray-star-{filled,outline}.svg` → 四张
+/// 素材从 `assets/branding/polaris-logo.svg` 星形派生（`tray-star-{filled,outline}.svg` → 四张
 /// `tray-{on,off}-{black,white}.png`，alpha 即形状，无外部素材）。
 ///   · **macOS**：`template=true`（conf `iconAsTemplate:true` + 此处），系统按菜单栏明暗**自动反色**
 ///     （深=白、浅=黑）。template 只取 alpha 忽略 RGB → 用黑色变体即可（连=on-black / 断=off-black）。

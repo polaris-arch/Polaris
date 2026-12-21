@@ -3,7 +3,7 @@
   "generator": "scripts/gen-android-icons.mjs",
   "renderer": "rsvg-convert version 2.61.3",
   "source": {
-    "path": "src-tauri/icons/polaris-logo.svg",
+    "path": "assets/branding/polaris-logo.svg",
     "sha256": "15ff81ba7258feac800a24857b2587d983cf5432d4fd7b6325d97898f708a8b4"
   },
   "geometry": {
@@ -40,6 +40,6 @@
     "src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": "88c243ca86ace4f0406e3344211182da3b0f28c54fbb9b47be247e05fcced165",
     "src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png": "7b0ffe2eecdb40bda21b4b00ca4762225907dce72f4f7fdb2f344a590de8d079",
     "src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png": "5f1ddd03b18e2c6a70d1ab78a0ded856b9bf32f84e0bdaa34240ad449fd3e803",
-    "src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml": "a2f938910dbb59737709a81002d2a6c9bb05d1c65b131eb6fe05447746ff978f"
+    "src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml": "ec16431132885460c72404e9e17fd0bd8653cde8aca067ee21e9f7b44e01c905"
   }
 }

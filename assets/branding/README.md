@@ -1,7 +1,19 @@
-# Polaris brand source candidate
+# Polaris brand source
 
-This vector is a byte-identical carry-forward from the current Polaris app,
-not a redesigned logo. The migration Dashboard imports this standalone copy.
-The Web About copy is still an independent runtime resource. The Android
-generator still reads the existing path and must be repointed and audited
-before removing the old file; no generated Android resources changed here.
+This vector is the byte-identical carry-forward of the app's existing
+brand asset. Slint Dashboard and Android launcher generation read it directly.
+The Web About copy remains a separate delivered resource and is unchanged.
+
+The path relocation does not alter the geometry or raster outputs. The 20
+existing PNGs and two adaptive-icon XMLs were not changed or regenerated.
+The background color XML changes only its source-path comment; the manifest
+records the new path and that comment-only hash. The optional, pinned
+renderer replay in the launcher contract remains unchanged.
+
+Path-relocation evidence: against branch base `0aed6ef`, all 20 derived SVG
+buffers and their renderer arguments/destinations were byte-equal in an
+isolated input capture (plan SHA-256
+`647fb9a2e04b6d2fc9becbd05a5dc68dcef172ce6fb0d4540294f9e651e19592`).
+No renderer process was started. The launcher manifest and all 23 tracked
+asset hashes were checked; the optional `rsvg-convert 2.61.3` replay was
+not run in the current environment.

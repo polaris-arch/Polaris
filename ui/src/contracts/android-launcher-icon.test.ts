@@ -12,7 +12,7 @@
  * 落法是两条腿：
  *
  *  - **哈希腿（无工具链依赖，CI 上照跑）**：`scripts/android-icons.manifest.json` 记着
- *    `src-tauri/icons/polaris-logo.svg` 的 sha256 与每个产物的 sha256。品牌 SVG 改了没重跑生成器 ⇒ 红；
+ *    `assets/branding/polaris-logo.svg` 的 sha256 与每个产物的 sha256。品牌 SVG 改了没重跑生成器 ⇒ 红；
  *    有人用图形软件改了某一档位图 ⇒ 红；往 `res/` 里塞一张没登记的 `ic_launcher*` ⇒ 红（集合双向相等）。
  *  - **逐字节腿（需要与 manifest 同一版渲染器）**：把 `scripts/gen-android-icons.mjs` 重跑进
  *    `/var/tmp` 下的临时目录，与工作树逐字节比。这条比哈希腿强一档：连「改了位图**并**同步改了

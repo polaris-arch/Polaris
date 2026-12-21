@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Android 启动图标生成器 —— 唯一真值是 `src-tauri/icons/polaris-logo.svg`。
+ * Android 启动图标生成器 —— 唯一真值是 `assets/branding/polaris-logo.svg`。
  *
  * # 为什么要有这个脚本
  *
@@ -58,7 +58,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
-const SVG_REL = 'src-tauri/icons/polaris-logo.svg';
+const SVG_REL = 'assets/branding/polaris-logo.svg';
 const RES_REL = 'src-tauri/gen/android/app/src/main/res';
 const MANIFEST_REL = 'scripts/android-icons.manifest.json';
 
@@ -317,7 +317,7 @@ emit(
       //    而不是它在 CSS 里的 `\u002d\u002dlogo-tile` 形态。
       '<!-- 自适应图标的背景层：设计 token `logo-tile` 的浅色档（0 0% 100%），\n' +
       '     见 ui/src/styles/tokens.resolved.css 里的 CSS 变量。应用图标是固定资产，不跟随系统\n' +
-      '     主题，所以取浅色值，与 src-tauri/icons/polaris-logo.svg 的磁贴同源。 -->\n' +
+      '     主题，所以取浅色值，与 assets/branding/polaris-logo.svg 的磁贴同源。 -->\n' +
       '<resources>\n' +
       `    <color name="ic_launcher_background">${BACKGROUND_COLOR}</color>\n` +
       '</resources>\n',
