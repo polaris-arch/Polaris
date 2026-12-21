@@ -53,7 +53,7 @@ internal class NativeTunOwner<Settings, Descriptor : Closeable>(
     private fun quarantine(failure: Throwable): Nothing {
         if (unknown == null) {
             unknown = failure
-            runCatching { onUnknown(failure) }
+            val _ = runCatching { onUnknown(failure) }
         }
         if (failure is NativeTunRouteUnconfirmed) throw failure
         throw IllegalStateException("android: native TUN cleanup unknown", failure)
@@ -180,7 +180,7 @@ internal class NativeTunOwner<Settings, Descriptor : Closeable>(
                         // Binder can touch the interface before returning a descriptor. Only this
                         // exact Core's joined Retire may clear the originals; the route result stays unknown.
                         uncertainRoute = session
-                        runCatching { onUnknown(failure) }
+                        val _ = runCatching { onUnknown(failure) }
                         throw NativeTunRouteUnconfirmed(failure)
                     }
                     throw failure

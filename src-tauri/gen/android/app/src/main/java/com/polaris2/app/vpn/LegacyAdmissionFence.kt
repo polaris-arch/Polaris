@@ -97,7 +97,7 @@ internal class LegacyAdmissionFence<Pending>(
     fun await(id: String, timeout: Long, unit: TimeUnit): Status {
         val owner = synchronized(gate) { fence?.takeIf { it.id == id }?.owner }
         if (owner != null && !owner.attempt.released.isDone) {
-            runCatching { owner.attempt.released.get(timeout, unit) }
+            val _ = runCatching { owner.attempt.released.get(timeout, unit) }
         }
         val result = status(id)
         return if (result.state == "owned") result.copy(state = "unknown", reason = "close-not-confirmed")

@@ -13,7 +13,7 @@ internal object NativeReconnectNotice {
 
     @Synchronized fun clear(context: Context) {
         clear(marker(context))
-        runCatching { PolarisApplication.notification.cancel(NOTIFICATION_ID) }
+        val _ = runCatching { PolarisApplication.notification.cancel(NOTIFICATION_ID) }
     }
 
     @Synchronized internal fun clear(file: File) { file.delete() }
@@ -34,7 +34,9 @@ internal object NativeReconnectNotice {
     /** A late close for A must not erase a newer B notice. */
     @Synchronized fun clearIfOwner(context: Context, expectedOwner: String): Boolean {
         val cleared = clearIfOwner(marker(context), expectedOwner)
-        if (cleared) runCatching { PolarisApplication.notification.cancel(NOTIFICATION_ID) }
+        if (cleared) {
+            val _ = runCatching { PolarisApplication.notification.cancel(NOTIFICATION_ID) }
+        }
         return cleared
     }
 

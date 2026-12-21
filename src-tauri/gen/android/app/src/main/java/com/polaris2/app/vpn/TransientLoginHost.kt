@@ -21,7 +21,7 @@ internal object TransientLoginHost {
     private val state = TransientLoginHostState(
         ledger = AndroidNativeAdmissionGate.ledger,
         queue = { worker.execute(it) },
-        schedule = { delay, action -> timer.schedule(action, delay, TimeUnit.MILLISECONDS); Unit },
+        schedule = { delay, action -> timer.schedule(action, delay, TimeUnit.MILLISECONDS) },
         parseDirectories = ::tailscaleDirectoryClaims,
         requireSupported = SystemEndpointGuard::requireSupported,
         createEngine = { id, config, _, close -> LibboxEngine(id, config, close) },

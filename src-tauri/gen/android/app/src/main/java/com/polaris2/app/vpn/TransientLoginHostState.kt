@@ -421,7 +421,7 @@ internal class TransientLoginHostState(
     }
 
     private fun report(stage: String, failure: Throwable, reason: String) {
-        runCatching { logFailure(stage, failure, reason) }
+        val _ = runCatching { logFailure(stage, failure, reason) }
     }
 
     private fun <T> completion(done: (T) -> Unit): (T) -> Unit {

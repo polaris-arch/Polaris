@@ -35,7 +35,7 @@ internal class TransientSpeedtestSessions(
     private class Entry(val id: String, val sequence: String, val engine: Engine,
         val nativeTicket: AndroidNativeAdmission.Ticket?) {
         var revoked = false
-        var prepared = false
+        val prepared = CompletableFuture<Unit>()
         var closeLaunched = false
         var expiry: ScheduledFuture<*>? = null
         var state = "starting"
@@ -47,7 +47,7 @@ internal class TransientSpeedtestSessions(
     private data class Identity(val epoch: String, val sequence: String)
     private val idPattern = Regex("([0-9a-f]{32}):([0-9a-f]{16})")
     private val zeroSequence = "0000000000000000"
-    private val lock = Object()
+    private val lock = Any()
     private var epoch: String? = null
     // Fixed-width hex makes lexical and unsigned numeric order identical. A close
     // revokes every earlier sequence, so no per-session tombstones or TTL are needed.
@@ -109,7 +109,7 @@ internal class TransientSpeedtestSessions(
                         throw nativeAdmission.admissionRejection()
                     }
                     entry.engine.prepare()
-                    synchronized(lock) { entry.prepared = true; lock.notifyAll() }
+                    entry.prepared.complete(Unit)
                     if (!isRevoked(entry)) {
                         try {
                             entry.engine.start()
@@ -136,7 +136,7 @@ internal class TransientSpeedtestSessions(
                 logFailure(error)
                 failure = AndroidNativeFailure.from(error, "Android 临时测速启动失败")
             } finally {
-                synchronized(lock) { entry.prepared = true; lock.notifyAll() }
+                entry.prepared.complete(Unit)
                 entry.operationFinished.complete(Unit)
             }
             if (failure != null) requestClose(entry)
@@ -148,7 +148,7 @@ internal class TransientSpeedtestSessions(
             done(failure)
         } } catch (error: Throwable) {
             ownerTicket?.let(::cancelBeforeBirth)
-            synchronized(lock) { entry.prepared = true; lock.notifyAll() }
+            entry.prepared.complete(Unit)
             entry.operationFinished.complete(Unit)
             requestClose(entry)
             logFailure(error)
@@ -278,14 +278,14 @@ internal class TransientSpeedtestSessions(
         }
         if (!launch) return
         Thread({
-            synchronized(lock) { while (!entry.prepared) lock.wait() }
+            entry.prepared.get()
             // Close is per entry, so a blocked JNI Start never queues this behind itself.
             var failure = runCatching { entry.engine.close() }.exceptionOrNull()
             // Close may cancel a blocked native Start, but cannot settle before
             // that exact worker passes its final possible native acquisition.
             entry.operationFinished.get()
             runCatching { entry.engine.finishClose() }.onFailure { finalFailure ->
-                if (failure == null) failure = finalFailure else if (failure !== finalFailure) failure!!.addSuppressed(finalFailure)
+                if (failure == null) failure = finalFailure else if (failure !== finalFailure) failure.addSuppressed(finalFailure)
             }
             val cleanupConfirmed = runCatching { entry.engine.cleanupConfirmed() }.getOrDefault(false)
             synchronized(lock) {

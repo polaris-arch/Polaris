@@ -578,11 +578,13 @@ internal class AndroidNativeAdmission(
             val runtime = store.wire()
             if (result.toString().toByteArray(Charsets.UTF_8).size + runtime.toString().toByteArray(Charsets.UTF_8).size < AndroidTailscaleStoreCustody.MAX_BYTES) result.put("runtime", runtime)
         }
-        if (held && owner.store?.closedRelation(file) == true) runCatching {
-            val family = JSONObject().put("processNonce", processNonce).put("revision", revision).put("actionRequestId", action)
-                .put("stateFile", file).put("entries", targetRowsLocked(file))
-            check(result.toString().toByteArray(Charsets.UTF_8).size + family.toString().toByteArray(Charsets.UTF_8).size < AndroidTailscaleStoreCustody.MAX_BYTES)
-            result.put("family", family)
+        if (held && owner.store?.closedRelation(file) == true) {
+            val _ = runCatching {
+                val family = JSONObject().put("processNonce", processNonce).put("revision", revision).put("actionRequestId", action)
+                    .put("stateFile", file).put("entries", targetRowsLocked(file))
+                check(result.toString().toByteArray(Charsets.UTF_8).size + family.toString().toByteArray(Charsets.UTF_8).size < AndroidTailscaleStoreCustody.MAX_BYTES)
+                result.put("family", family)
+            }
         }
         check(result.toString().toByteArray(Charsets.UTF_8).size <= AndroidTailscaleStoreCustody.MAX_BYTES)
         return result

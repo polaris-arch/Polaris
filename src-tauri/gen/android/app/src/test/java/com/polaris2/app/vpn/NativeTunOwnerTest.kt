@@ -144,7 +144,7 @@ class NativeTunOwnerTest {
             h.owner.updatePublishedRoutes({ "target" }) { _, open ->
                 assertEquals(14, open(false))
                 h.failEstablish = true
-                open(true)
+                val _ = open(true)
                 false
             }
         }.exceptionOrNull()

@@ -197,7 +197,7 @@ class ServiceNotification(private val service: Service) {
             state = ServiceState.Stopped
             disconnectStatusClient()
             if (screenReceiverRegistered) {
-                runCatching { service.unregisterReceiver(screenReceiver) }
+                val _ = runCatching { service.unregisterReceiver(screenReceiver) }
                 screenReceiverRegistered = false
             }
             ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -273,7 +273,7 @@ class ServiceNotification(private val service: Service) {
             // is held. Callback guards, not disconnect return, fence publication.
             val previous = commandClient
             commandClient = null
-            runCatching { previous?.disconnect() }
+            val _ = runCatching { previous?.disconnect() }
             if (token != null && server != null) {
                 var admitted = false
                 epoch.runIfCurrent(token) {
@@ -299,7 +299,9 @@ class ServiceNotification(private val service: Service) {
                             installed = true
                         }
                     }
-                    if (!installed) runCatching { client?.disconnect() }
+                    if (!installed) {
+                        val _ = runCatching { client?.disconnect() }
+                    }
                     if (error != null) {
                         // Retire only this request. A replacement retains its token.
                         epoch.runIfCurrent(token) {

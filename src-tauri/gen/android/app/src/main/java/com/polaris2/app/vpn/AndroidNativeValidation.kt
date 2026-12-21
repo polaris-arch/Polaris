@@ -44,7 +44,7 @@ internal object AndroidNativeValidation {
                 } else {
                     val result = try { checkNotNull(method.invoke(null, config, ticket.id, 20_000L)) }
                     catch (failure: java.lang.reflect.InvocationTargetException) { throw failure.targetException }
-                    runCatching {
+                    val _ = runCatching {
                         val scope = AndroidTailscaleValidationScope.capture(ticket.id, config, result)
                         AndroidNativeAdmissionGate.ledger.attachValidation(ticket, scope)
                     }

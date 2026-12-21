@@ -340,8 +340,10 @@ class BoxService(
                         allowed = { isStarting(attempt) && !VpnBridge.isStopping() && MainKernelAttemptRegistry.isCurrent(attempt) },
                         publish = ::acknowledge)
                 } else acknowledge()
-                if (BuildConfig.DEBUG) runCatching {
-                    commandServer?.let { DebugAppliedInputs.witness.acknowledge(attempt, it, accepted) }
+                if (BuildConfig.DEBUG) {
+                    val _ = runCatching {
+                        commandServer?.let { DebugAppliedInputs.witness.acknowledge(attempt, it, accepted) }
+                    }
                 }
                 accepted
             }
@@ -362,7 +364,9 @@ class BoxService(
             }
             Log.i(TAG, "内核已启动")
         } catch (e: Throwable) {
-            if (BuildConfig.DEBUG) runCatching { DebugAppliedInputs.witness.seal(attempt) }
+            if (BuildConfig.DEBUG) {
+                val _ = runCatching { DebugAppliedInputs.witness.seal(attempt) }
+            }
             attempt.skipPreparation()
             // 🔴 这条 catch 此前只 Log.e + stopService()，Rust 侧什么都收不到 —— 那正是
             // 「静默没起来」的现场。先结账（把内核原话带回去），再拆自己。
@@ -566,15 +570,21 @@ class BoxService(
             val digest = SystemStart.sha256(config.toByteArray(Charsets.UTF_8))
             DebugAppliedInputs.witness.begin(attempt, server, attempt.runId, attempt.birthNonce, digest)
         }.getOrNull() else null
-        if (BuildConfig.DEBUG && token == null) runCatching { DebugAppliedInputs.witness.seal(attempt) }
+        if (BuildConfig.DEBUG && token == null) {
+            val _ = runCatching { DebugAppliedInputs.witness.seal(attempt) }
+        }
         try {
             checkNotNull(attempt.tailscaleStore).invoke(config, { AndroidTailscaleStoreCustody.export(server) },
                 startupReceipt = { it }, action = nativeCall)
-            if (token != null) runCatching {
-                DebugAppliedInputs.witness.returned(token, current() && !attempt.revoked && MainKernelAttemptRegistry.isCurrent(attempt))
+            if (token != null) {
+                val _ = runCatching {
+                    DebugAppliedInputs.witness.returned(token, current() && !attempt.revoked && MainKernelAttemptRegistry.isCurrent(attempt))
+                }
             }
         } catch (failure: Throwable) {
-            if (token != null) runCatching { DebugAppliedInputs.witness.failed(token) }
+            if (token != null) {
+                val _ = runCatching { DebugAppliedInputs.witness.failed(token) }
+            }
             throw failure
         }
     }
@@ -737,8 +747,8 @@ class BoxService(
         state = ServiceState.Stopping
         attempt.runtimeAdmission = null
         VpnBridge.publishLifecycle(attempt, "unavailable")
-        if (BuildConfig.DEBUG) runCatching {
-            DebugAppliedInputs.witness.seal(attempt)
+        if (BuildConfig.DEBUG) {
+            val _ = runCatching { DebugAppliedInputs.witness.seal(attempt) }
         }
         val detachedTun = attempt.revokeAndDetachTun()
         VpnBridge.publishSystemStatusChange(attempt)
@@ -865,7 +875,7 @@ class BoxService(
 
     private fun unregisterStopReceiver() {
         if (!receiverRegistered) return
-        runCatching { service.unregisterReceiver(stopReceiver) }
+        val _ = runCatching { service.unregisterReceiver(stopReceiver) }
         receiverRegistered = false
     }
 

@@ -27,7 +27,7 @@ object DebugDiagnostics {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
-                runCatching {
+                val _ = runCatching {
                     file.writeText("time=${System.currentTimeMillis()} thread=${thread.name}\n" +
                         Log.getStackTraceString(error).take(LIMIT))
                 }

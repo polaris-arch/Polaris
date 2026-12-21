@@ -312,7 +312,7 @@ internal abstract class CommandStream(
         val c = client ?: return
         client = null
         clientToken = null
-        runCatching { c.disconnect() }
+        val _ = runCatching { c.disconnect() }
     }
 
     // The actual handler passed to JNI checks its exact token and keeps the

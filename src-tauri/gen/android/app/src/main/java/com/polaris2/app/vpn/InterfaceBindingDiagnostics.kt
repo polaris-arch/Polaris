@@ -75,8 +75,8 @@ internal object InterfaceBindingDiagnostics {
             result.put("originalFdAlive", socket?.valid() == true)
             result.put("callerFdAlive", holder?.fileDescriptor?.valid() == true)
             result.put("borrowedDuplicateClosed", borrowed?.let { !it.valid() } ?: JSONObject.NULL)
-            runCatching { holder?.close() }
-            socket?.let { runCatching { Os.close(it) } }
+            val _ = runCatching { holder?.close() }
+            socket?.let { val _ = runCatching { Os.close(it) } }
         }
         return result
     }

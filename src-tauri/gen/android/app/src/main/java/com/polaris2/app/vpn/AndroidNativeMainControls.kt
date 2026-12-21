@@ -8,7 +8,7 @@ internal class AndroidNativeMainControls(private val ledger: AndroidNativeAdmiss
     ): AndroidNativeAdmission.Ticket? = try {
         AndroidNativeControlOperation.rejectUnbound(ledger, kind)
     } catch (failure: Throwable) {
-        runCatching { logFailure(failure) }
+        val _ = runCatching { logFailure(failure) }
         null
     }
 
@@ -28,7 +28,7 @@ internal class AndroidNativeMainControls(private val ledger: AndroidNativeAdmiss
         fun logFirst(failure: Throwable) {
             if (firstFailure == null) {
                 firstFailure = failure
-                runCatching { logFailure(failure) }
+                val _ = runCatching { logFailure(failure) }
             }
         }
         // Reserve at callback ingress, before even the exact target lookup or config I/O.

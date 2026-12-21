@@ -1046,7 +1046,10 @@ class AndroidNativeAdmissionTest {
         repeat(20) { turn ->
             val ledger = open(); val tuple = ScopedNativeFixture.warm(ledger, "racing-$turn")
             val release = CountDownLatch(1); val finishError = AtomicReference<Throwable?>()
-            val begin = Thread { check(release.await(2, TimeUnit.SECONDS)); runCatching { ledger.beginWarm(tuple) } }
+            val begin = Thread {
+                check(release.await(2, TimeUnit.SECONDS))
+                val _ = runCatching { ledger.beginWarm(tuple) }
+            }
             val finish = Thread { check(release.await(2, TimeUnit.SECONDS)); finishError.set(runCatching { ledger.finishWarm(tuple) }.exceptionOrNull()) }
             begin.start(); finish.start(); release.countDown()
             listOf(begin, finish).forEach { it.join(2_000); assertFalse(it.isAlive) }

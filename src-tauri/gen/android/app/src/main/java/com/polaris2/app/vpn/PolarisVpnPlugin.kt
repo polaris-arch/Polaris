@@ -960,7 +960,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
             if (closeRequest.isFailure) {
                 invoke.resolve(exactResult(MainKernelExactResult(target, "Unknown", "request-close-failed")))
             } else {
-                runCatching { owner.attempt.released.get(8, TimeUnit.SECONDS) }
+                val _ = runCatching { owner.attempt.released.get(8, TimeUnit.SECONDS) }
                 val observed = MainKernelAttemptRegistry.exactStatus(target)
                 // Native close and registry release, not the request itself, establish Closed.
                 val result = if (observed.state == "AlreadyGone" && owner.attempt.released.isDone)
@@ -1890,7 +1890,6 @@ internal object VpnBridge {
                 runCatching { channel.sendObject("systemStartChanged") }
                     .onFailure { Log.e(TAG, "系统主核状态通知投递失败", it) }
             }
-            Unit
         }
     }
 
@@ -1909,7 +1908,6 @@ internal object VpnBridge {
                 runCatching { channel.send(event) }
                     .onFailure { Log.e(TAG, "主核状态事件投递失败", it) }
             }
-            Unit
         }
     }
 

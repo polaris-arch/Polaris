@@ -215,7 +215,7 @@ class MainNativeAdmissionWiringTest {
         assertTrue(registry.claim(old))
         assertTrue(ledger.enterBirth(oldTicket))
         old.publish("a")
-        runCatching { AndroidNativeMain.construct(ledger, old) { error("failed box.New") } }
+        assertTrue(runCatching { AndroidNativeMain.construct(ledger, old) { error("failed box.New") } }.isFailure)
         AndroidNativeMain.construct(ledger, old) { } // A later successful reload cannot erase uncertainty.
         old.closed.complete(null)
         assertTrue(registry.completeAfterClose(old) { })

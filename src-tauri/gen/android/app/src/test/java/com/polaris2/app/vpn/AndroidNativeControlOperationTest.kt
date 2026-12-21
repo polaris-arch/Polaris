@@ -346,7 +346,7 @@ class AndroidNativeControlOperationTest {
         assertTrue(ledger.unknown(checkNotNull(attempt.nativeTicket)))
         val rows = ledger.tailscaleTargetAction(store.wire(), ScopedNativeFixture.file("two"), "query", "query").getJSONArray("entries")
         val row = (0 until rows.length()).map { rows.getJSONObject(it) }.single { it.getString("nativeTicketId") == operation.ticket.id }
-        assertEquals(attempt.nativeTicket!!.id, row.getString("parentNativeTicketId"))
+        assertEquals(attempt.nativeTicket.id, row.getString("parentNativeTicketId"))
         assertTrue(row.getBoolean("related"))
         assertEquals("Completed", row.getString("globalState"))
         assertFalse(row.has("store"))

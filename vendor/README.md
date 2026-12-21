@@ -6,7 +6,7 @@
 
 | crate@版本 | 改了什么 | 上游进展 | 何时可删 |
 | --- | --- | --- | --- |
-| tauri-plugin-notification@2.8.1 | `permissions/schemas/schema.json` 由构建脚本按 schemars 1 的格式重新生成；zbus 5 改 6（6 去掉了阻塞接口，`src/desktop.rs` 改成在 Tauri 运行时上调异步接口），notify-rust 要求提到 4.19 | tauri-apps/plugins-workspace#3792（未合并），`src/desktop.rs` 照搬该 PR | 2.8.1 之后首个依赖 zbus 6 的版本 |
+| tauri-plugin-notification@2.8.1 | 按 schemars 1 重新生成权限 schema。使用 zbus 6 异步接口和 notify-rust 4.19。Android 创建和读取通知渠道时使用与 Rust 和 JS 一致的 `lightColor`，返回设置过的灯光颜色。 | 桌面见 tauri-apps/plugins-workspace#3792。Android 见 [Channel.lightColor](https://v2.tauri.app/reference/javascript/notification/#channel)。 | 上游支持 zbus 6 且 Android 能读写 `lightColor` 后移除。 |
 | tauri-plugin-single-instance@2.5.5 | zbus 5.9 改 6，tokio 加 `rt-multi-thread`；`src/platform_impl/linux.rs` 照搬 PR；windows-sys 0.61 改 0.101，代码不用改 | tauri-apps/plugins-workspace#3759（未合并），只取了代码，没取文档 | 2.5.5 之后首个依赖 zbus 6 和 windows-sys 0.101 的版本 |
 | os_info@3.15.0 | nix 0.31 改 0.32，windows-sys 0.61 改 0.101，代码不用改 | stanislav-tkach/os_info#448、#450（未合并） | 3.15.0 之后首个允许 nix 0.32 和 windows-sys 0.101 的版本 |
 | wreq-util@0.2.1 | brotli 8 改 9（连带 brotli-decompressor、alloc-* 合成一份），代码不用改 | 0x676e67/wreq-util#113 已合并，等 0.2.2 发布（#114） | wreq-util 0.2.2 |

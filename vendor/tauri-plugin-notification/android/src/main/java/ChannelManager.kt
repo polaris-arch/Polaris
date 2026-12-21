@@ -38,7 +38,7 @@ class Channel {
   var description: String? = null
   var sound: String? = null
   var lights: Boolean? = null
-  var lightsColor: String? = null
+  var lightColor: String? = null
   var vibration: Boolean? = null
   var importance: Importance? = null
   var visibility: Visibility? = null
@@ -78,7 +78,7 @@ class ChannelManager(private var context: Context) {
       notificationChannel.lockscreenVisibility = (channel.visibility ?: Visibility.Private).value
       notificationChannel.enableVibration(channel.vibration ?: false)
       notificationChannel.enableLights(channel.lights ?: false)
-      val lightColor = channel.lightsColor ?: ""
+      val lightColor = channel.lightColor ?: ""
       if (lightColor.isNotEmpty()) {
         try {
           notificationChannel.lightColor = Color.parseColor(lightColor)
@@ -131,10 +131,9 @@ class ChannelManager(private var context: Context) {
         channel.description = notificationChannel.description
         channel.sound = notificationChannel.sound.toString()
         channel.lights = notificationChannel.shouldShowLights()
-        String.format(
-          "#%06X",
-          0xFFFFFF and notificationChannel.lightColor
-        )
+        if (notificationChannel.lightColor != Color.TRANSPARENT) {
+          channel.lightColor = String.format("#%06X", 0xFFFFFF and notificationChannel.lightColor)
+        }
         channel.vibration = notificationChannel.shouldVibrate()
         channel.importance = Importance.values().firstOrNull { it.value == notificationChannel.importance }
         channel.visibility = Visibility.values().firstOrNull { it.value == notificationChannel.lockscreenVisibility }

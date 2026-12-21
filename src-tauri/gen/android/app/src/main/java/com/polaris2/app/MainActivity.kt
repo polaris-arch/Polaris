@@ -426,7 +426,7 @@ class MainActivity : TauriActivity() {
       val reported = lastPublishedFoldWindow
       // A 180-degree turn can leave the view bounds and insets unchanged.
       if (display.displayId == displayId &&
-        (reported?.displayId != displayId || reported?.rotation != display.rotation)
+        (reported?.displayId != displayId || reported.rotation != display.rotation)
       ) publishFoldViewport(webView)
     }
   }
