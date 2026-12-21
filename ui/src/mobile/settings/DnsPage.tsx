@@ -350,7 +350,7 @@ export function DnsPage({ config, update, commit }: MobileSettingsPageProps): Re
                桌面把这句话放在确认弹窗里；移动端没有弹窗层，故它常驻在这一行下面。
                桌面那条腿（`needsFakeIpOffConfirm`）还要先判「接管方式是 TUN」，移动端**不判**：
                Android 恒 TUN（见 `mobile/home/MobileHomeScreen.tsx` 的 `MOBILE_TAKEOVER`），而盘上的
-               `proxyModeType` 默认值是 `systemProxy` 且移动端已经没有控件能改它 ⇒ 照读那个字段会让
+               `proxyModeType` 仍可能是 `systemProxy` 且移动端已经没有控件能改它 ⇒ 照读那个字段会让
                这句风险提示在唯一需要它的平台上永不出现。 */
             problem={dns.enableFakeIp ? t('mobileSettings.dns.fakeIpOffRisk') : undefined}
             control={

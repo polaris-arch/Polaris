@@ -150,7 +150,7 @@ export function TunPage({ config, update, commit }: MobileSettingsPageProps): Re
   /**
    * IPv6 开着而 FakeIP 关着时，不支持 IPv6 的节点会连不上 —— 桌面那条提示还要先判「接管方式是
    * TUN」，移动端**不判**：Android 恒 TUN（见 `mobile/home/MobileHomeScreen.tsx` 的
-   * `MOBILE_TAKEOVER`），而盘上的 `proxyModeType` 默认值是 `systemProxy` 且移动端已经没有控件能改
+   * `MOBILE_TAKEOVER`），而旧配置的 `proxyModeType` 可能是 `systemProxy` 且移动端已经没有控件能改
    * 它 ⇒ 照读那个字段会让这条提示**永远不出现**，正好在唯一需要它的平台上失声。
    */
   /* A failed manual refresh leaves the last valid report visible and marks it stale. */

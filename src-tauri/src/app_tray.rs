@@ -972,11 +972,9 @@ pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {
         starting: status.starting,
         speed_testing: commands::speedtest::stoppable_speed_test().is_some(),
         // 缺省与前端一致：`TrayMenu.tsx` 的 `config?.proxyMode ?? 'smart'` /
-        // `config?.proxyModeType ?? 'systemProxy'`（两个入口显示同一档，不许分叉）。
+        // `config?.proxyModeType ?? 'tun'`（两个入口显示同一档，不许分叉）。
         mode: projection.mode.unwrap_or_else(|| "smart".to_string()),
-        mode_type: projection
-            .mode_type
-            .unwrap_or_else(|| "systemProxy".to_string()),
+        mode_type: projection.mode_type.unwrap_or_else(|| "tun".to_string()),
         selected_server_id: projection.selected_server_id,
         has_real_nodes: projection.has_real_nodes,
         has_more_nodes: projection.has_more_nodes,

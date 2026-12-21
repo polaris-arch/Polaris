@@ -1478,25 +1478,12 @@ describe('⑩ 写失败必须可见：每一个写操作都有行内回显（裁
 /**
  * ⑪ **移动端不再从 `config.proxyModeType` 取分支**（首页那颗接管方式芯片整颗移除的另一半）。
  *
- * # 为什么这是一条判据，而不是「顺手清理」
- *
- * Android 恒 TUN（三档里另外两档靠的 `mixed-in` 入站在该平台根本不发，见
- * `crates/config-engine/src/builder/inbounds.rs`），而盘上那个字段的默认值是 `systemProxy`
- * （`user_config/app_config.rs`）。首页那颗控件删掉之后，移动端**再也没有任何入口能改它** ⇒
- * 谁还在读它，谁就恒定读到 `systemProxy`：
- *
- *  · DNS 页的「关掉 FakeIP 有风险」那句话（原判 `needsFakeIpOffConfirm(false, proxyModeType)`）
- *    会在唯一需要它的平台上**永不出现**；
- *  · TUN 页的 IPv6 / FakeIP 联动提示同理；
- *  · 网络页的 `webrtcTunOnlyNote` 反过来会**恒不出现**，而那句话的措辞是「在主页把接管方式切到
- *    TUN 后可用」—— 主页已经没有那颗控件了，它指向一个不存在的操作。
- *
- * 所以这一组是「恒真/恒假的分支被拆掉了」的正面账：**夹具刻意喂 `systemProxy`**（= 全新安装的
- * 真实盘上值），TUN 专属的那几行仍然必须渲染出来。
+ * Android 只使用 TUN。用旧配置或桌面备份的 systemProxy 验证 DNS、TUN 等页面
+ * 仍按实际接管方式展示风险提示。
  */
 describe('⑪ 设置页不再读 `proxyModeType`：TUN 专属的行在错的值下照样渲染', () => {
   /** 夹具确实喂的是那个「错的」值 —— 它一旦被改回 `'tun'`，下面几条就全成了恒绿。 */
-  it('自检：夹具喂的是全新安装的盘上值 `systemProxy`，不是 `tun`', () => {
+  it('自检：夹具模拟旧配置的 `systemProxy`，不是 `tun`', () => {
     expect(CONFIG.proxyModeType).toBe('systemProxy');
     // 回放：桌面那条腿在这份夹具下**判否** —— 移动端若照读它，下面那两句话就一个都不会出现。
     expect(needsFakeIpOffConfirm(false, CONFIG.proxyModeType)).toBe(false);
@@ -1505,7 +1492,7 @@ describe('⑪ 设置页不再读 `proxyModeType`：TUN 专属的行在错的值�
   it('源码面：八页一处都不出现 `proxyModeType`', () => {
     expect(
       SOURCE_TEXT,
-      '移动端设置页又在读 `proxyModeType` —— 它在这个平台上恒为 `systemProxy` 且改不了，' +
+      '移动端设置页又在读 `proxyModeType` —— 旧配置可能保存 `systemProxy` 且改不了，' +
         '读它等于把 TUN 专属的解释永久关掉',
     ).not.toContain('proxyModeType');
   });

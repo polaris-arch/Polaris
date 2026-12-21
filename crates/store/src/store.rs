@@ -245,7 +245,7 @@ pub fn prune_corrupt_backups<F: ConfigFs + ?Sized>(fs: &F, config_path: &Path) {
 ///
 /// Polaris validateConfig 末段：缺 logLevel → throw（这里 sanitize 已保证形状，
 /// validate 判枚举）；mixedPort 缺 → migrate_mixed_port 已填；proxyMode/proxyModeType
-/// 缺 → 这里填默认（与 createDefaultConfig 一致）。
+/// 缺 → 保留旧配置的缺省值，新装接管方式由 default_config 指定。
 pub fn finalize_config(value: &mut Value) -> Result<(), StoreError> {
     // 必填默认填充（validateConfig 各分支的「未定义则设默认」）。限制在作用域内，结束后释放借用。
     {
@@ -327,7 +327,7 @@ pub fn default_config() -> Value {
         // 出厂态；global 会把全部流量压进单一出口，新装即全局易被读作异常）。validate 三值
         // 均合法（global/smart/direct），此处只动出厂默认。
         "proxyMode": "smart",
-        "proxyModeType": "systemProxy",
+        "proxyModeType": "tun",
         "utlsPolicy": "follow",
         // mtu **刻意缺席** = 自动（生成期不下发 `mtu` 键，由 sing-box 内核取默认，见 config-engine `TunModeConfig::mtu`）。
         // 新装写一个具体数会把「当时的默认」冻在磁盘上，此后默认值再变也追不上——那正是存量

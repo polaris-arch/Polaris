@@ -13,10 +13,7 @@ fn load_missing_file_returns_default_and_marks_was_missing() {
     assert!(res.error.is_none());
     // 默认配置有 expected 字段
     assert_eq!(res.config["proxyMode"], serde_json::json!("smart"));
-    assert_eq!(
-        res.config["proxyModeType"],
-        serde_json::json!("systemProxy")
-    );
+    assert_eq!(res.config["proxyModeType"], serde_json::json!("tun"));
     assert_eq!(res.config["mixedPort"], serde_json::json!(7890));
     assert_eq!(res.config["singboxDashboard"], false);
     assert_eq!(

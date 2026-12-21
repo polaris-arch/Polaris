@@ -156,10 +156,8 @@ function knownAppendContents(rules: readonly Rule[], subject: RuleSubject) {
  *
  * 三档接管里另外两档（`systemProxy` / `manual`）全靠 `mixed-in` 本地代理入站，而
  * `crates/config-engine/src/builder/inbounds.rs` 在 `platform == "android"` 时不发它 ⇒
- * 那两档在 Android 上产出的配置**一个用户流量入站都没有**。配置里那个字段的默认值恰恰是
- * `systemProxy`（`user_config/app_config.rs`），所以**照读它反而是错的**：全新安装会拿到
- * 一个盘上写着 systemProxy、实际跑着 TUN 的配置，连接态判定会走进「系统代理未生效」那条
- * 移动端根本不存在的分支。故这里把平台事实写成常量，让读点自己说清楚它读的是平台不是配置。
+ * 那两档在 Android 上都没有用户流量入站。旧配置或桌面备份中仍可能保存 systemProxy，
+ * 连接态必须按实际的 TUN 判断，否则会误报「系统代理未生效」。
  *
  * 配置生成侧（Android 无条件发 TUN 入站、不看 `proxy_mode_type`）由另一条线归口，本文件不碰。
  *

@@ -339,11 +339,11 @@ fn takeover_and_routing_labels_are_distinct_per_value_in_all_languages() {
     }
 }
 
-/// 值域外的取值必须落到与浮层同一个默认档（`smart` / `systemProxy`），**不得**回落成别的档 ——
+/// 值域外的取值必须落到与浮层同一个默认档（`smart` / `tun`），**不得**回落成别的档 ——
 /// 那会让托盘显示的当前档与真实配置不符。
 #[test]
 fn unknown_config_values_fall_back_to_the_same_default_as_the_overlay() {
-    assert_eq!(takeover_key("no-such-kind"), takeover_key("systemProxy"));
+    assert_eq!(takeover_key("no-such-kind"), takeover_key("tun"));
     assert_eq!(routing_key("no-such-mode"), routing_key("smart"));
 }
 

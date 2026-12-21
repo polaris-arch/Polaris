@@ -11,8 +11,8 @@ import { useAppStore } from '@/store/app-store';
 import { configWriteFeedback } from '@/store/config-write-feedback';
 
 export const INTERCEPT_OPTS: { v: ProxyModeType; labelKey: string }[] = [
-  { v: 'systemProxy', labelKey: 'home.takeoverSystemProxy' },
   { v: 'tun', labelKey: 'home.takeoverTun' },
+  { v: 'systemProxy', labelKey: 'home.takeoverSystemProxy' },
   { v: 'manual', labelKey: 'home.takeoverManual' },
 ];
 

@@ -127,9 +127,9 @@ pub fn tooltip_status_key(state: TrayState) -> &'static str {
 #[cfg(desktop)]
 pub fn takeover_key(kind: &str) -> &'static str {
     match kind {
-        "tun" => key::TRAY_TAKEOVER_TUN,
+        "systemProxy" => key::TRAY_TAKEOVER_SYSTEM_PROXY,
         "manual" => key::TRAY_TAKEOVER_MANUAL,
-        _ => key::TRAY_TAKEOVER_SYSTEM_PROXY,
+        _ => key::TRAY_TAKEOVER_TUN,
     }
 }
 
@@ -147,7 +147,7 @@ pub fn routing_key(mode: &str) -> &'static str {
 
 /// `config.proxyModeType` 值域（顺序 = 菜单显示序，与浮层 `TAKEOVERS` 同序）。
 #[cfg(desktop)]
-pub const TAKEOVER_KINDS: [&str; 3] = ["systemProxy", "tun", "manual"];
+pub const TAKEOVER_KINDS: [&str; 3] = ["tun", "systemProxy", "manual"];
 /// `config.proxyMode` 值域（顺序 = 菜单显示序，与浮层 `MODES` 同序）。
 #[cfg(desktop)]
 pub const ROUTING_MODES: [&str; 3] = ["smart", "global", "direct"];

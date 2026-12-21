@@ -104,12 +104,12 @@ const MODES: ReadonlyArray<{ v: ProxyMode; k: TrayKey }> = [
   { v: 'direct', k: 'tray.modeDirect' },
 ];
 
-// 接管方式（systemProxy/TUN/manual）——对齐 上游 TrayManager 的 proxyModeTypeSubmenu（traySystemProxy/
+// 接管方式（TUN/systemProxy/manual）——对齐 上游 TrayManager 的 proxyModeTypeSubmenu（traySystemProxy/
 // trayTun/trayLocalOnly）。原型托盘未绘此段，但审查判 HIGH「概念在 Settings 存活仅托盘域未接线」→ 补齐。
 // 文案沿用 Polaris 既有措辞（en-US settings.tunMode="TUN Mode" / manualMode="Local Only"）。
 const TAKEOVERS: ReadonlyArray<{ v: ProxyModeType; k: TrayKey }> = [
-  { v: 'systemProxy', k: 'tray.takeoverSystemProxy' },
   { v: 'tun', k: 'tray.takeoverTun' },
+  { v: 'systemProxy', k: 'tray.takeoverSystemProxy' },
   { v: 'manual', k: 'tray.takeoverManual' },
 ];
 
@@ -857,7 +857,7 @@ export default function TrayMenu() {
    *  文案比首页短：浮层宽 268px，行内提示与「阻断」标签同行，长句会挤掉标签。 */
   const blockDisabledReason =
     currentMode === 'direct' ? t('tray.noEffectInDirect') : null;
-  const currentTakeover: ProxyModeType = config?.proxyModeType ?? 'systemProxy';
+  const currentTakeover: ProxyModeType = config?.proxyModeType ?? 'tun';
   // 原 `canConnect` 已并入 `connBtn`（`deriveConnectButtonState` 的 disabled）：可点性与「点了干什么」
   // 必须出自同一次派生，分成两处算就会再次出现「按钮可点但走错分支」这类不一致。
 
@@ -1046,7 +1046,7 @@ export default function TrayMenu() {
               </button>
             ))}
 
-            {/* 接管方式（systemProxy/TUN/manual）——托盘内直切（审查 HIGH，对齐 上游 proxyModeTypeSubmenu）。
+            {/* 接管方式（TUN/systemProxy/manual）——托盘内直切（审查 HIGH，对齐 上游 proxyModeTypeSubmenu）。
                 切换走 setTakeover（后端最新配置事务，与 HomeScreen.applyIntercept 同源）。 */}
             <div className="tray-sep" />
             <div className="tray-group-h">{t('tray.groupTakeover')}</div>
