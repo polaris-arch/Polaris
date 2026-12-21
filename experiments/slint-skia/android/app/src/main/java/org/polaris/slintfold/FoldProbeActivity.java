@@ -32,6 +32,7 @@ import java.util.Objects;
 public final class FoldProbeActivity extends NativeActivity {
     private static final int VERSION = 1, HEADER = 8, STRIDE = 5, MAX_FEATURES = 8;
     private static final int[] UNAVAILABLE = new int[0];
+    private static final int PUBLICATION_VERSION = 2, PUBLICATION_HEADER = 5;
 
     static {
         // NativeActivity calls ANativeActivity_onCreate. Register the same
@@ -48,10 +49,11 @@ public final class FoldProbeActivity extends NativeActivity {
     private WindowInfoTrackerCallbackAdapter tracker;
     private Consumer<WindowLayoutInfo> subscriber;
     private List<DisplayFeature> features = Collections.emptyList();
-    private volatile int[] snapshot = UNAVAILABLE;
+    private int[] lastPayload = UNAVAILABLE;
+    private volatile int[] snapshot = new int[PUBLICATION_HEADER];
     private boolean started, observed;
     private WindowStamp observedWindow;
-    private long generation;
+    private long generation, publishedGeneration, publicationSequence;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -89,15 +91,25 @@ public final class FoldProbeActivity extends NativeActivity {
         if (started) readWindow();
     }
 
-    /** JNI-only getter: safe on the Slint event thread, no UI-thread calls or blocking.
-     * Arrays become immutable at publication; Rust copies a bounded region. */
+    /** JNI-only getter: the observer epoch, publication sequence and v1 geometry
+     * (or empty payload on invalidation) are one immutable, bounded publication. */
     public int[] readViewport() {
         return snapshot;
     }
 
     private void publishChanged(int[] next) {
-        if (Arrays.equals(next, snapshot)) return;
-        snapshot = next;
+        if (generation == publishedGeneration && Arrays.equals(next, lastPayload)) return;
+        final long sequence = ++publicationSequence;
+        final int[] published = new int[PUBLICATION_HEADER + next.length];
+        published[0] = PUBLICATION_VERSION;
+        published[1] = (int) (generation >>> 32);
+        published[2] = (int) generation;
+        published[3] = (int) (sequence >>> 32);
+        published[4] = (int) sequence;
+        System.arraycopy(next, 0, published, PUBLICATION_HEADER, next.length);
+        lastPayload = next;
+        publishedGeneration = generation;
+        snapshot = published;
         viewportChanged();
     }
 

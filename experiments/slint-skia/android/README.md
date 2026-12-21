@@ -47,9 +47,31 @@ verified overlap without confusing an IME resize or crease with chrome.
 Until those owners meet in the same coordinate space, keep covers absent;
 do not derive them from the safe rectangle.
 
+## Native window observer receipt
+
+The existing Java Activity publishes its real observer generation and
+Activity-local publication sequence in the same immutable array as the
+measurement (v2 envelope, unchanged v1 geometry payload). The JNI wake still
+conveys no state: Rust reads only that Activity's current atomic array. The
+existing safe-scrollport consumer rejects older publications even when sizes
+match, treats an empty payload as retirement/unavailable, and can retry the
+same measurement after Slint updates its size/scale. A replaced observer with
+identical geometry is still a separate receipt. This generation identifies the
+Activity's window observer, not the identity of an individual renderer
+surface that may be recreated without changing observer geometry.
+
+The fold and pane-selection code did not change. This publication is still
+not product navigation: FoldProbe has no measured dock, five tab hit boxes,
+page action/FAB or system-bar overlap. The product shell needs to report its
+actual post-layout positions against a current surface generation before
+feeding the shared foreground. In particular the App's narrow trifold
+browser receipt has uneven, wrapped tap boxes; no axis/equal-size
+reconstruction belongs in the adapter. Insets or IME shrink cannot supply
+a chrome rectangle. UIKit retains its own controls and has a separate epoch.
+
 ## What has been verified
 
-- Local standalone geometry tests (7), wake ownership tests (2), typed scrollport tests (4), and palette tests (2).
+- Local standalone geometry tests (7), wake ownership tests (2), typed scrollport tests (4), stamped observer receipt tests (4), and palette tests (2).
 - Pinned Slint Viewer v1.19.1 compiles the token-materialized UI.
 - Any headless screenshots in `verification/` use injected viewport data and
   a desktop renderer; they are not Android/Skia hardware, fold, or IME evidence.

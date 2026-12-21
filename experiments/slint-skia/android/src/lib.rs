@@ -9,8 +9,9 @@ mod probe_viewport;
 
 #[cfg(target_os = "android")]
 mod android {
-    use super::geometry::{Layout, decode};
-    use super::probe_viewport::{ViewportStamp, probe_viewport};
+    use super::probe_viewport::{
+        MAX_VIEWPORT_WORDS, ScreenUpdate, ViewportOwner, ViewportPublication, read_publication,
+    };
     use super::wake::{Wake, WakeSlot};
     use jni::{
         JavaVM,
@@ -22,7 +23,7 @@ mod android {
     use slint::android::android_activity::{MainEvent, PollEvent};
     use slint::{ComponentHandle, Weak};
     use std::{
-        cell::{Cell, RefCell},
+        cell::RefCell,
         rc::Rc,
         sync::{
             Arc,
@@ -41,7 +42,7 @@ mod android {
 
     slint::include_modules!();
 
-    fn snapshot(app: &slint::android::AndroidApp) -> JniResult<Option<Layout>> {
+    fn snapshot(app: &slint::android::AndroidApp) -> JniResult<Option<ViewportPublication>> {
         // AndroidApp owns the global Activity reference; do not create an
         // owning Global or retain the raw object beyond this call.
         let vm = JavaVM::singleton()
@@ -55,38 +56,32 @@ mod android {
             let data = env.cast_local::<JIntArray>(value)?;
             let count = data.len(env)?;
             // Do not allocate based on a malformed Java object.
-            let mut wire = [0_i32; 48];
+            let mut wire = [0_i32; MAX_VIEWPORT_WORDS];
             if count > wire.len() {
                 return Ok(None);
             }
             data.get_region(env, 0, &mut wire[..count])?;
-            Ok(decode(&wire[..count]))
+            Ok(read_publication(&wire[..count]))
         })
     }
 
-    fn populate(
-        ui: &FoldProbe,
-        app: &slint::android::AndroidApp,
-        last: &Cell<Option<ViewportStamp>>,
-    ) {
+    fn populate(ui: &FoldProbe, app: &slint::android::AndroidApp, owner: &mut ViewportOwner) {
         let size = ui.window().size();
         let scale = ui.window().scale_factor();
-        let current = probe_viewport(
+        let viewport = match owner.consume(
             snapshot(app).ok().flatten(),
             (size.width, size.height),
             scale,
-        );
-        let Some(viewport) = current else {
-            if last.replace(None).is_some() {
+        ) {
+            ScreenUpdate::Unchanged => return,
+            ScreenUpdate::Waiting => {
                 ui.set_pane_width(0.0);
                 ui.set_pane_height(0.0);
                 ui.set_geometry_label("等待 Android 窗口与渲染尺寸同步".into());
+                return;
             }
-            return;
+            ScreenUpdate::Ready(viewport) => viewport,
         };
-        if last.replace(Some(viewport.stamp)) == Some(viewport.stamp) {
-            return;
-        }
         let Some(pane) = viewport.safe_scrollport else {
             ui.set_pane_width(0.0);
             ui.set_pane_height(0.0);
@@ -102,7 +97,7 @@ mod android {
                 "{}×{} dp · {} 个窗口特征",
                 pane.width.round(),
                 pane.height.round(),
-                viewport.stamp.0.features,
+                viewport.features,
             )
             .into(),
         );
@@ -124,7 +119,7 @@ mod android {
 
         slint::android::init_with_event_listener(app.clone(), {
             let view = view.clone();
-            let last = Cell::new(None);
+            let owner = RefCell::new(ViewportOwner::default());
             move |event| {
                 // Slint first processes the actual native surface event. Retry
                 // then even if the Java snapshot itself has not changed.
@@ -142,7 +137,7 @@ mod android {
                 if (dirty.swap(false, Ordering::AcqRel) || surface_event)
                     && let Some(ui) = view.borrow().as_ref().and_then(Weak::upgrade)
                 {
-                    populate(&ui, &app, &last);
+                    populate(&ui, &app, &mut owner.borrow_mut());
                 }
             }
         })
