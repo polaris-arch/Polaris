@@ -226,8 +226,8 @@ Release builds for Android and iOS use `com.polarisarch.polaris`. Debug builds u
 
 Build the mobile bindings with the pinned sing-box-polaris source, Go and gomobile/gobind. Verify the component and its original receipt before the App consumes them. See the [source contract](../scripts/mobile-core/source-contract.json) and the [mobile core build guide](../scripts/mobile-core/README.md) for input versions and full arguments.
 
-- **Android bindings**: API 24 AAR, Java 17 (CI pins 17.0.21+100000002), and stable NDK r30 (complete source revision 30.0.16248370). The AAR contains ARM64, ARMv7, x86 and x86_64; this does not widen the two-ARM-ABI signed APK scope.
-- **Android App** uses JDK 21, SDK 37 and Build Tools 37.0.0 with a minimum API level of 24. Configure the [NDK pinned for Rust](../scripts/android-rust-ndk.version) separately from the binding NDK.
+- **Android bindings**: API 26 AAR, Java 17 (CI pins 17.0.21+100000002), and stable NDK r30 (complete source revision 30.0.16248370). The AAR contains ARM64, ARMv7, x86 and x86_64; this does not widen the two-ARM-ABI signed APK scope.
+- **Android App** uses JDK 21, SDK 37 and Build Tools 37.0.0 with a minimum API level of 26. Configure the [NDK pinned for Rust](../scripts/android-rust-ndk.version) separately from the binding NDK.
 - For local Android component builds, first run `node scripts/mobile-core/producer.mjs android` with explicit source, Go, gomobile, gobind, SDK, NDK, JDK, work and cache paths. Then run `node scripts/mobile-core/mobile-consumption.mjs materialize-android` to verify the component and receipt and write the App inputs. Hosted CI runs `node scripts/mobile-core/android-ci.mjs` to check source and tools and prepare empty work slots, then invokes the Node producer and consumer directly and rebuilds the component on every run.
 - **iOS / iPadOS**: see [iOS source builds](ios-source-build.md) for the source entry, pinned Xcode/SDK, ARM64 device/simulator targets and personal signing requirements.
 
