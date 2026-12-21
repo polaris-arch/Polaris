@@ -482,10 +482,7 @@ fn create_main_window(
     #[cfg(desktop)]
     if let Some(previous) = app.try_state::<PreviousProfile>() {
         let notice = match *previous {
-            PreviousProfile::Import => "import",
-            PreviousProfile::ImportWithRecovery => "importWithRecovery",
-            PreviousProfile::Unreadable => "unreadable",
-            PreviousProfile::MeshRetained => "meshRetained",
+            PreviousProfile::Notice(notice) => notice.wire_value(),
             PreviousProfile::Blocked => return Ok(()),
         };
         builder = builder
@@ -770,10 +767,7 @@ fn create_main_window(
 
 #[cfg(desktop)]
 enum PreviousProfile {
-    Import,
-    ImportWithRecovery,
-    Unreadable,
-    MeshRetained,
+    Notice(desktop_profile_transfer::StartupProfileNotice),
     Blocked,
 }
 
@@ -997,23 +991,16 @@ pub fn run() {
                     std::path::PathBuf::from("./polaris")
                 });
             #[cfg(desktop)]
-            match desktop_profile_transfer::transfer_on_start(app.handle(), &config_dir) {
-                Ok(true) => {
-                    app.manage(PreviousProfile::MeshRetained);
+            match desktop_profile_transfer::prepare_on_start(
+                &app.config().identifier,
+                &config_dir,
+                || app.path().config_dir().ok(),
+                || app.path().app_config_dir().ok(),
+            ) {
+                Ok(Some(notice)) => {
+                    app.manage(PreviousProfile::Notice(notice));
                 }
-                Ok(false) => match desktop_profile_transfer::legacy_profile_source(app.handle()) {
-                    Ok(None) => {}
-                    Ok(Some(legacy)) => {
-                        app.manage(match desktop_profile_transfer::pending_takeover(&legacy) {
-                            Ok(true) => PreviousProfile::ImportWithRecovery,
-                            Ok(false) => PreviousProfile::Import,
-                            Err(_) => PreviousProfile::Unreadable,
-                        });
-                    }
-                    Err(_) => {
-                        app.manage(PreviousProfile::Unreadable);
-                    }
-                },
+                Ok(None) => {}
                 Err(error) => {
                     // 在创建运行时和默认配置前退出，修复原因后仍可重试。
                     report_transfer_error(app.handle(), &error);

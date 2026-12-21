@@ -17,7 +17,7 @@ fn settings() -> String {
     polaris_store::default_config().to_string()
 }
 
-/// `transfer_on_start` refuses an elevated Windows process: an elevated token's
+/// `prepare_on_start` refuses an elevated Windows process: an elevated token's
 /// default owner is often BUILTIN\Administrators, not TokenUser, so every object
 /// these fixtures and the transfer create fails the private-profile check.
 /// Hosted Windows runners are elevated (UAC disabled); skip there.
@@ -355,4 +355,72 @@ fn does_not_copy_or_delete_linked_entries() {
         fs::read_to_string(elsewhere.join("hidden.srs")).unwrap(),
         "outside"
     );
+}
+
+#[test]
+fn startup_profile_keeps_existing_config_and_reports_prior_takeover() {
+    if elevated_windows() {
+        return;
+    }
+    let base = tempfile::tempdir().unwrap();
+    let (previous, current) = profiles(base.path());
+    let previous_config = br#"{"logLevel":"warn"}"#;
+    let current_config = br#"{"logLevel":"info"}"#;
+    fs::write(previous.join(CONFIG), previous_config).unwrap();
+    fs::create_dir_all(&current).unwrap();
+    fs::write(current.join(CONFIG), current_config).unwrap();
+    let prior_takeover = previous.join(TAKEOVER_MARKERS[0]);
+    for expected in [
+        StartupProfileNotice::Import,
+        StartupProfileNotice::ImportWithRecovery,
+    ] {
+        if expected == StartupProfileNotice::ImportWithRecovery {
+            fs::write(&prior_takeover, b"synthetic marker").unwrap();
+        }
+        let notice = prepare_on_start(
+            NEW_ID,
+            &current,
+            || Some(base.path().to_path_buf()),
+            || Some(base.path().join(NEW_ID)),
+        )
+        .unwrap();
+        assert_eq!(notice, Some(expected));
+        assert_eq!(fs::read(previous.join(CONFIG)).unwrap(), previous_config);
+        assert_eq!(fs::read(current.join(CONFIG)).unwrap(), current_config);
+    }
+    assert_eq!(fs::read(prior_takeover).unwrap(), b"synthetic marker");
+}
+
+#[test]
+fn startup_profile_does_not_grant_transfer_to_nonstandard_profile_or_identifier() {
+    use std::cell::Cell;
+    let base = tempfile::tempdir().unwrap();
+    let (previous, current) = profiles(base.path());
+    put(&previous, CONFIG, r#"{"logLevel":"warn"}"#);
+    let fallback = base.path().join("isolated").join(PROFILE);
+    let examined_install = Cell::new(false);
+    let notice = prepare_on_start(
+        NEW_ID,
+        &fallback,
+        || Some(base.path().to_path_buf()),
+        || {
+            examined_install.set(true);
+            None
+        },
+    )
+    .unwrap();
+    assert_eq!(notice, None);
+    assert!(examined_install.get());
+    assert!(!fallback.exists());
+
+    let notice = prepare_on_start(
+        OLD_ID,
+        &current,
+        || panic!("another identifier must not resolve the config root"),
+        || Some(base.path().join(NEW_ID)),
+    )
+    .unwrap();
+    assert_eq!(notice, None);
+    assert!(!current.exists());
+    assert!(previous.join(CONFIG).is_file());
 }

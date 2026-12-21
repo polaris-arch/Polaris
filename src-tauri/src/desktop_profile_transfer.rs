@@ -8,6 +8,9 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 use tauri::Manager;
 
+mod startup;
+pub(crate) use startup::StartupProfileNotice;
+
 const OLD_ID: &str = "com.polaris.app";
 const NEW_ID: &str = "com.polarisarch.polaris";
 const CONFIG: &str = "config.json";
@@ -73,11 +76,22 @@ fn legacy_path(config_base: &Path, current: &Path) -> Option<PathBuf> {
         .then(|| config_base.join(OLD_ID).join(PROFILE))
 }
 
-fn application_legacy_path(app: &tauri::AppHandle, current: &Path) -> Option<PathBuf> {
-    if app.config().identifier != NEW_ID {
+fn platform_legacy_path(
+    identifier: &str,
+    config_dir: impl FnOnce() -> Option<PathBuf>,
+    current: &Path,
+) -> Option<PathBuf> {
+    if identifier != NEW_ID {
         return None;
     }
-    legacy_path(&app.path().config_dir().ok()?, current)
+    legacy_path(&config_dir()?, current)
+}
+
+fn legacy_source_at(legacy: Option<PathBuf>) -> io::Result<Option<PathBuf>> {
+    let Some(legacy) = legacy else {
+        return Ok(None);
+    };
+    Ok(legacy_config(&legacy)?.map(|_| legacy))
 }
 
 /// Finds the old profile for the existing category import. This never creates or
@@ -91,23 +105,48 @@ pub(crate) fn legacy_profile_source(app: &tauri::AppHandle) -> io::Result<Option
     else {
         return Ok(None);
     };
-    let Some(legacy) = application_legacy_path(app, &current) else {
-        return Ok(None);
-    };
-    Ok(legacy_config(&legacy)?.map(|_| legacy))
+    legacy_source_at(platform_legacy_path(
+        &app.config().identifier,
+        || app.path().config_dir().ok(),
+        &current,
+    ))
 }
 
-/// Returns true when a transferred profile still has managed Tailscale data
+/// Prepare the one production profile before the runtime constructs stores.
+/// The host supplies its platform config paths, not a caller-chosen old
+/// directory. Resolve the installed app path again only when offering import:
+/// a fallback startup path does not acquire legacy-transfer authority.
+pub(crate) fn prepare_on_start(
+    identifier: &str,
+    current: &Path,
+    config_dir: impl Fn() -> Option<PathBuf>,
+    installed_config_dir: impl FnOnce() -> Option<PathBuf>,
+) -> io::Result<Option<StartupProfileNotice>> {
+    startup::classify(
+        || {
+            let Some(legacy) = platform_legacy_path(identifier, &config_dir, current) else {
+                return Ok(false);
+            };
+            transfer_from(&legacy, current)
+        },
+        || {
+            let Some(current) = installed_config_dir().map(|base| base.join(PROFILE)) else {
+                return Ok(None);
+            };
+            legacy_source_at(platform_legacy_path(identifier, &config_dir, &current))
+        },
+        pending_takeover,
+    )
+}
+
+/// Returns true when the transferred profile still has managed Tailscale data
 /// at the old path, or its old Windows custody directory cannot be inspected.
-pub(crate) fn transfer_on_start(app: &tauri::AppHandle, current: &Path) -> io::Result<bool> {
-    let Some(legacy) = application_legacy_path(app, current) else {
-        return Ok(false);
-    };
+fn transfer_from(legacy: &Path, current: &Path) -> io::Result<bool> {
     #[cfg(windows)]
     if !present(&current.join(CONFIG))? && present(&legacy.join(CONFIG))? {
         polaris_helper::platform::windows::native_caller::require_non_elevated_process()?;
     }
-    transfer_profile(&legacy, current).map_err(|error| {
+    transfer_profile(legacy, current).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("Polaris desktop profile transfer failed: {error}"),
