@@ -20,3 +20,11 @@ export struct StudyLabels {
 export enum StudyRouteKind { proxy, direct, blocked, aggregate }
 export struct StudyRoute { name: string, kind: StudyRouteKind, count: int }
 export struct StudyHost { id: string, name: string, count: int, recent: bool, aggregate: bool, routes: [StudyRoute] }
+// A Rust-supplied study snapshot. No source/query state reaches the view.
+export struct StudyTopologySnapshot {
+    phase: StudyPhase,
+    total: int,
+    max-host: int,
+    hosts: [StudyHost],
+    selected-id: string,
+}

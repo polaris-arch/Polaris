@@ -1,4 +1,12 @@
-//! In-process Slint tests; no devices, configuration, or real traffic.
+//! Isolated CompactTopology binding. The aggregate producer, request owner,
+//! privacy choice and routing state stay outside the renderer.
+pub mod receipt;
+slint::include_modules!();
+pub mod binding;
+
+#[cfg(test)]
+mod receipt_tests;
+
 #[cfg(test)]
 mod checks {
     use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
@@ -7,7 +15,7 @@ mod checks {
         ComponentHandle, LogicalPosition, PhysicalSize,
     };
 
-    slint::include_modules!();
+    use super::{StudyPhase, TopologyStudy};
 
     fn fixture(locale: i32, w: u32, h: u32) -> TopologyStudy {
         i_slint_backend_testing::init_no_event_loop();
@@ -105,6 +113,69 @@ mod checks {
         assert!(point.y >= 65.0 && point.y + aggregate.size().height <= 233.0);
         assert_eq!(app.get_selected_id(), "host:docs");
         assert_eq!(app.window().size().height, 245);
+    }
+
+    #[test]
+    fn actual_compact_component_consumes_the_verified_rust_receipt() {
+        use crate::{
+            binding,
+            receipt::{project, Availability, Receipt},
+            receipt_tests::{request, sample},
+        };
+        use polaris_stats_engine::project_connections_topology;
+        use std::{cell::RefCell, rc::Rc};
+
+        let app = fixture(1, 390, 420);
+        let expected = request("", 4);
+        let entries = [
+            sample("docs.example.test", "Direct"),
+            sample("docs.example.test", "Block"),
+            sample("docs.example.test", "SG · Fixture"),
+            sample("other.example.test", "Direct"),
+            sample("", "Direct"),
+        ];
+        let aggregate = project_connections_topology(&entries, "", 10, 4);
+        let reply = Receipt {
+            request: expected,
+            aggregate: Some(&aggregate),
+        };
+        let vm = Rc::new(RefCell::new(
+            project(Availability::Awaiting(expected), Some(reply), None).unwrap(),
+        ));
+        app.set_typed_receipt_enabled(true);
+        assert_eq!(app.get_receipt().phase, StudyPhase::Loading);
+        assert!(labeled(&app, "Fetching status...").is_some());
+        assert_eq!(app.get_visible_host_count(), 0);
+        app.set_receipt(binding::model(&vm.borrow()));
+        assert_eq!(app.get_receipt().total, 5);
+        assert_eq!(app.get_visible_host_count(), 2);
+        assert_eq!(button_count(&app), 2);
+        assert!(labeled(&app, "docs.example.test · 3").is_some());
+        assert!(labeled(&app, "Blocked · 1").is_none());
+        // The old fixture's rows must not leak into the Rust-fed study.
+        assert!(labeled(&app, "assets.example.net · 4").is_none());
+
+        let weak = app.as_weak();
+        let selected = vm.clone();
+        app.on_typed_inspect_requested(move |id| {
+            let mut state = selected.borrow_mut();
+            if state.toggle_inspection(id.as_str()) {
+                weak.unwrap().set_receipt(binding::model(&state));
+            }
+        });
+        labeled(&app, "docs.example.test · 3")
+            .unwrap()
+            .mock_single_click(PointerEventButton::Left);
+        for route in ["SG · Fixture · 1", "Direct · 1", "Blocked · 1"] {
+            assert!(labeled(&app, route).is_some(), "missing {route}");
+        }
+        assert_eq!(app.get_receipt().selected_id, "host:docs.example.test");
+
+        let hidden = project(Availability::Hidden, Some(reply), None).unwrap();
+        app.set_receipt(binding::model(&hidden));
+        assert_eq!(app.get_visible_host_count(), 0);
+        assert_eq!(button_count(&app), 0);
+        assert!(labeled(&app, "Blocked · 1").is_none());
     }
 
     #[test]

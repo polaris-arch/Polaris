@@ -1,5 +1,5 @@
 import { CompactTopology } from "topology.slint";
-import { StudyPhase, StudyLabels } from "types.slint";
+import { StudyPhase, StudyLabels, StudyTopologySnapshot } from "types.slint";
 import { Fixtures } from "generated.slint";
 import { SharedDesign, Palette } from "../design-system/tokens.slint";
 
@@ -16,6 +16,9 @@ export component TopologyStudy inherits Window {
     in property <bool> improved: true;
     in property <StudyPhase> phase: StudyPhase.live;
     in-out property <string> selected-id: "host:docs";
+    in property <bool> typed-receipt-enabled: false;
+    in property <StudyTopologySnapshot> receipt: { phase: StudyPhase.loading, max-host: 1 };
+    callback typed-inspect-requested(string);
     out property <int> visible-host-count: view.visible-host-count;
     property <Palette> ink: root.dark ? SharedDesign.dark : SharedDesign.light;
     property <StudyLabels> labels: root.locale >= 0 && root.locale < Fixtures.labels.length ? Fixtures.labels[root.locale] : Fixtures.labels[0];
@@ -38,14 +41,17 @@ export component TopologyStudy inherits Window {
         height: root.height - 37px;
         ink: root.ink;
         labels: root.labels;
-        hosts: root.phase == StudyPhase.live ? Fixtures.hosts : [];
-        total: Fixtures.total;
-        max-host: Fixtures.max-host;
+        hosts: root.typed-receipt-enabled ? root.receipt.hosts : root.phase == StudyPhase.live ? Fixtures.hosts : [];
+        total: root.typed-receipt-enabled ? root.receipt.total : Fixtures.total;
+        max-host: root.typed-receipt-enabled ? root.receipt.max-host : Fixtures.max-host;
         radius: SharedDesign.r;
         rtl: root.locale == 4;
         improved: root.improved;
-        phase: root.phase;
-        selected-id: root.selected-id;
-        inspect-requested(id) => { root.selected-id = id == root.selected-id ? "" : id; }
+        phase: root.typed-receipt-enabled ? root.receipt.phase : root.phase;
+        selected-id: root.typed-receipt-enabled ? root.receipt.selected-id : root.selected-id;
+        inspect-requested(id) => {
+            if (root.typed-receipt-enabled) { root.typed-inspect-requested(id); }
+            else { root.selected-id = id == root.selected-id ? "" : id; }
+        }
     }
 }

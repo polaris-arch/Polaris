@@ -73,3 +73,41 @@ The inline reference is a synthetic reconstruction of the contract above,
 not a production screenshot. No existing Dashboard/Home is switched to this
 by default; integrate only a selected visual slice after review against the
 actual production App.
+
+## Typed Rust receipt (still isolated)
+
+`receipt::project` accepts the actual
+`polaris_stats_engine::ConnectionsAggregate` from the bounded topology
+projection, not a wire JSON facsimile or a full connection list.
+`binding::model` maps that result into the generated Slint snapshot; the
+typed branch of the same `TopologyStudy` exercises the real
+`CompactTopology`. Hand-authored visual comparison fixtures retain their
+previous path and remain unchanged.
+
+- The caller supplies generation, canonical query, slot budget (4–128),
+  and newest request sequence. Only an exact, confirmed receipt may assert
+  empty/no-match; absent, stale and superseded replies remain loading.
+  Privacy and stopped decisions discard any incoming rows before inspection.
+- Preserve upstream ordering, recent flags and counts. An unnamed
+  connection may contribute to total/outbound without inventing a target.
+  Per-host counts and outbound membership are checked. Bad keys, inconsistent
+  counts, or values outside Slint's integer range fail explicitly instead
+  of wrapping, truncating, or manufacturing a zero.
+- Classification follows `topology-layout.ts`: only actual `direct`/`block`
+  tags (case-insensitive) are direct/blocked; other named outbounds keep
+  their labels. The engine's exact aggregate sentinel becomes localizable
+  “Others”, never a real host or a writable action. The owner retains one
+  read-only expansion by stable host identity under the same query and
+  generation; the view cannot modify routing.
+- Tests use the existing `project_connections_topology` with synthetic
+  reserved-example hostnames, then drive a real no-display Slint
+  inspection. No service, user data, route changes, or native device is used.
+
+The production read path is currently
+`src-tauri/src/commands/stats.rs::stats_project_topology` →
+`state.stats().project_topology`. This isolated study neither calls that IPC
+handler nor creates a second projection owner. A future native attachment
+must expose the current projection read through its host-neutral boundary
+and correlate the receipt at that caller; `ConnectionsAggregate` alone is
+not proof of generation, query, budget, or request sequence. The wide Sankey
+and any routing actions are outside this component's scope.
