@@ -427,6 +427,12 @@ const SITES: readonly Site[] = [
     why: '基准类：把 uiTheme 同步进 app-store 那份**磁盘镜像**，读的必须是被改的那个对象本身',
   },
   {
+    file: 'components/screens/settings/SettingsDns.tsx',
+    shape: shapeOf('useAppStore((s) => s.config?.dnsConfig?.takeoverSystemDns !== false)'),
+    route: 'disk',
+    why: '系统解析器告警在接管设置保存后重读，草稿不能触发提前读回。开关本身仍显示有效配置。',
+  },
+  {
     file: 'components/screens/settings/SettingsTun.tsx',
     shape: 'useAppStore((s)=>s.config)',
     route: 'disk',
