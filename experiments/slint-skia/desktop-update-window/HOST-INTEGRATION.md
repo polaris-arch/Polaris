@@ -19,13 +19,16 @@ capability receipt is required; the default is Tauri. The plan tells a future
 provider to seed/place a hidden window before showing without activation.
 Its per-window lane accepts combined owner/appearance revision receipts; if
 either is older, it rejects the entire read and requests a fresh one. The
-existing owner does **not** publish those monotonic paired stamps yet: the
-shipping bridge must mint them at serialization/publication and apply only
+actual updater session now stamps each state publication inside the owner
+before transport delivery; replay does not increment it. The shipping bridge
+still must sample and stamp authoritative theme and locale, then apply only
 the newest combined frame. No flag is wired to opt in.
 
 Run the fixture's original offline command. New tests use an actual seeded
-`PopupSession` for the opening plan and receipt gating. Mixed/negative
-coordinate samples exercise geometry math only, not a live shell.
+`PopupSession` for the opening plan and receipt gating. Mixed/negative coordinate samples
+exercise geometry math only, not a live shell. The authenticated Linux Xvfb
+preflight with TCP disabled failed at local and Unix server-listener startup;
+no display or platform window test is reported from that environment.
 
 ## Independent native acceptance before any opt-in
 

@@ -459,6 +459,8 @@ static POPUP_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 pub struct PopupSession<T: PopupTransport> {
     transport: T,
     last_state: Option<UpdatePopupState>,
+    /// Monotonic within a generation. Replay does not create a publication.
+    publication_revision: u64,
     /// 本窗的代次（[`POPUP_GENERATION`] 进程级发号，`open` 时领取；`reuse`/`send_state` 不换号，
     /// `new` 后、`open` 前为 0=未建窗）。自动关窗定时器捕获调度时的代次、fire 时核对——
     /// 不等说明这扇窗已经不在了（用户关掉后另一条腿开了新窗），陈旧定时器不得关新窗。
@@ -473,6 +475,7 @@ impl<T: PopupTransport> PopupSession<T> {
         Self {
             transport,
             last_state: None,
+            publication_revision: 0,
             generation: 0,
         }
     }
@@ -496,6 +499,7 @@ impl<T: PopupTransport> PopupSession<T> {
         let init_script = Self::build_init_script(&state);
         // 先落 last_state：did-finish-load / renderer 崩溃重建时靠它重放（#300 的 lastPopupState 恒 null 即死在这）。
         self.last_state = Some(state);
+        self.publication_revision = 1;
         // 新窗口 = 从进程计数领新号（🟡#4/F1）：跨会话不复用，上一窗遗留的定时器永远对不上新窗的号。
         self.generation = POPUP_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         PopupBootstrap {
@@ -552,7 +556,12 @@ impl<T: PopupTransport> PopupSession<T> {
         let height_changed = self.last_state.as_ref().map(|s| s.height()) != Some(state.height());
         let height = state.height();
         // 先写：任何推送失败都不得让 last_state 失同步（#300 的核心教训）。
+        let next_revision = self
+            .publication_revision
+            .checked_add(1)
+            .ok_or_else(|| "popup publication revision exhausted".to_owned())?;
         self.last_state = Some(state);
+        self.publication_revision = next_revision;
         if height_changed {
             self.transport.set_content_height(height)?;
         }

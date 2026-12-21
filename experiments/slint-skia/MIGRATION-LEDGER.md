@@ -20,6 +20,17 @@ Scope: independent work/slint-skia-migration. Flutter is paused. No changes to t
 
 Headless is the default software acceptance path. Release CI and physical devices do not gate independent migration; batch native window/tray, platform insets/fold/Duo, IME, accessibility, production VPN and install cases separately. Local UI work is not gated on CI. Run asset drift, Slint checks and the fixture matrix continuously; group CI platform builds/release checks rather than running each visual edit. Headless A/A is reproducibility only, not a comparison against P140.
 
+Retire old assets per migrated surface on the migration branch as soon as the
+replacement passes the headless build and applicable regression checks and
+the source, generated resource, bundler and installer consumers of the old
+files have been cleared. List and justify any assets that still have an
+active consumer. Recheck after the removal, leave the old main-branch copy
+untouched for recovery, and then build and validate the cleaned candidate on
+physical devices. Device acceptance gates a release, not this branch cleanup.
+An isolated demonstration, a second copy or a reference audit is not itself
+retirement.
+
+
 ## dev baseline carry-forward
 
 Rebased the isolated migration onto dev `1964c385b`. Range comparison matched

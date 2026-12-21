@@ -10,6 +10,8 @@ use crate::state::PopupPhase;
 #[derive(Debug, PartialEq, Eq)]
 pub struct PopupView<'a> {
     pub generation: NonZeroU64,
+    /// Identity of this state publication within the owned window generation.
+    pub publication_revision: NonZeroU64,
     pub width: u32,
     pub height: u32,
     pub body: PopupBody<'a>,
@@ -57,10 +59,12 @@ impl<T: PopupTransport> PopupSession<T> {
     #[must_use]
     pub fn view(&self) -> Option<PopupView<'_>> {
         let generation = NonZeroU64::new(self.generation())?;
+        let publication_revision = NonZeroU64::new(self.publication_revision)?;
         let state = self.last_state()?;
         let (body, row_actions) = project(state);
         Some(PopupView {
             generation,
+            publication_revision,
             width: POPUP_WIDTH,
             height: state.height(),
             body,
@@ -173,6 +177,7 @@ mod tests {
         );
         assert_eq!(view.close_action, PopupAction::Close);
         let generation = view.generation;
+        assert_eq!(view.publication_revision.get(), 1);
         assert_eq!(
             session.transport().sends.get(),
             0,
@@ -183,6 +188,7 @@ mod tests {
         let mut reopened = PopupSession::new(ProbeTransport::default());
         reopened.open(UpdatePopupState::remind("v3", "v1"));
         assert!(reopened.view().unwrap().generation > generation);
+        assert_eq!(reopened.view().unwrap().publication_revision.get(), 1);
     }
 
     #[test]
@@ -196,6 +202,7 @@ mod tests {
             .is_err());
         let view = session.view().unwrap();
         assert_eq!(view.generation, generation);
+        assert_eq!(view.publication_revision.get(), 2);
         assert_eq!(view.height, 116);
         assert_eq!(
             view.body,

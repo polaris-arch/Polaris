@@ -23,5 +23,6 @@ No retirement gate is satisfied by this fixture alone. A real window host still
 needs same-owner push/replay, auto-close generation guarding, monitor placement
 and no focus theft on Windows/macOS/Linux, live theme/language changes, exact
 visual comparison, and proven routing of the same intent to the original action
-owner. This fixture only rejects cross-window generation, not reordered
-snapshots from the same generation fed by a future asynchronous host.
+owner. The fixture rejects both cross-window generation and older popup publications
+within a generation. A shipping host must still publish authoritative live
+appearance epochs and use the combined host guard.

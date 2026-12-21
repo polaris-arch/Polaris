@@ -85,12 +85,9 @@ pub enum OpenStep {
     ShowWithoutActivation,
 }
 
-/// Mint both stamps at an authoritative read/publication, not on arrival.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReadTicket {
-    pub owner_revision: NonZeroU64,
-    pub appearance_revision: NonZeroU64,
-}
+/// The host stamps actual theme/locale publications at the appearance
+/// source. The owner stamp comes only from the real popup session's view.
+pub type AppearanceRevision = NonZeroU64;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RefreshPlan {
@@ -106,14 +103,15 @@ pub enum RefreshPlan {
 /// One window presentation lane. No timer, close, or action is run by it.
 pub struct WindowLease {
     generation: NonZeroU64,
-    latest: ReadTicket,
+    latest_owner: NonZeroU64,
+    latest_appearance: AppearanceRevision,
     size: (u32, u32),
 }
 
 impl WindowLease {
     #[must_use]
     pub fn stage(
-        ticket: ReadTicket,
+        appearance: AppearanceRevision,
         view: &PopupView<'_>,
         monitor: Option<MonitorBounds>,
     ) -> (Self, [OpenStep; 3]) {
@@ -121,7 +119,8 @@ impl WindowLease {
         (
             Self {
                 generation: view.generation,
-                latest: ticket,
+                latest_owner: view.publication_revision,
+                latest_appearance: appearance,
                 size,
             },
             [
@@ -134,22 +133,21 @@ impl WindowLease {
 
     /// The host applies the accepted view and appearance on this same lane.
     /// Match old resize-in-place behavior: no anchor movement on refresh.
-    pub fn accept(&mut self, ticket: ReadTicket, view: &PopupView<'_>) -> RefreshPlan {
+    pub fn accept(&mut self, appearance: AppearanceRevision, view: &PopupView<'_>) -> RefreshPlan {
         if view.generation != self.generation {
             return RefreshPlan::WrongWindow;
         }
-        if ticket.owner_revision < self.latest.owner_revision
-            || ticket.appearance_revision < self.latest.appearance_revision
-        {
+        if view.publication_revision < self.latest_owner || appearance < self.latest_appearance {
             return RefreshPlan::ReRead;
         }
-        if ticket == self.latest {
+        if view.publication_revision == self.latest_owner && appearance == self.latest_appearance {
             return RefreshPlan::NoChange;
         }
         let size = (view.width, view.height);
         let resize = (self.size != size).then_some(size);
         self.size = size;
-        self.latest = ticket;
+        self.latest_owner = view.publication_revision;
+        self.latest_appearance = appearance;
         RefreshPlan::Apply { resize }
     }
 }
@@ -169,11 +167,8 @@ mod tests {
         }
     }
 
-    fn ticket(owner: u64, appearance: u64) -> ReadTicket {
-        ReadTicket {
-            owner_revision: NonZeroU64::new(owner).unwrap(),
-            appearance_revision: NonZeroU64::new(appearance).unwrap(),
-        }
+    fn appearance(revision: u64) -> AppearanceRevision {
+        NonZeroU64::new(revision).unwrap()
     }
 
     #[test]
@@ -267,7 +262,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                WindowLease::stage(ticket(1, 1), &view, monitor).1,
+                WindowLease::stage(appearance(1), &view, monitor).1,
                 [
                     OpenStep::PrepareHiddenPopup,
                     OpenStep::SeedAndPlace(anchor),
@@ -281,36 +276,53 @@ mod tests {
     fn refresh_keeps_anchor_and_rejects_stale_owner_or_appearance() {
         let mut owner = PopupSession::new(NoTransport);
         owner.open(UpdatePopupState::remind("v2", "v1"));
-        let mut lease = WindowLease::stage(ticket(1, 1), &owner.view().unwrap(), None).0;
+        let first = owner.view().unwrap();
+        // Copy only the historical transport receipt metadata and static text
+        // to model a delayed event after the owner has advanced.
+        let stale_view = PopupView {
+            generation: first.generation,
+            publication_revision: first.publication_revision,
+            width: first.width,
+            height: first.height,
+            body: polaris_updater::popup::projection::PopupBody::Remind {
+                version: Some("v2"),
+                current_version: Some("v1"),
+            },
+            close_action: first.close_action,
+            row_actions: first.row_actions,
+        };
+        let mut lease = WindowLease::stage(appearance(1), &first, None).0;
         assert_eq!(
-            lease.accept(ticket(1, 1), &owner.view().unwrap()),
+            lease.accept(appearance(1), &owner.view().unwrap()),
             RefreshPlan::NoChange
         );
         owner
             .reuse(UpdatePopupState::progress(10, Some(7), None))
             .unwrap();
         assert_eq!(
-            lease.accept(ticket(2, 1), &owner.view().unwrap()),
+            lease.accept(appearance(1), &owner.view().unwrap()),
             RefreshPlan::Apply {
                 resize: Some((380, 116))
             }
         );
         assert_eq!(
-            lease.accept(ticket(2, 2), &owner.view().unwrap()),
+            lease.accept(appearance(2), &owner.view().unwrap()),
             RefreshPlan::Apply { resize: None }
         );
         assert_eq!(
-            lease.accept(ticket(3, 1), &owner.view().unwrap()),
+            lease.accept(appearance(1), &owner.view().unwrap()),
             RefreshPlan::ReRead
         );
+        // Reorder the recorded first owner publication of this same
+        // generation; a newer appearance still does not make its body current.
         assert_eq!(
-            lease.accept(ticket(1, 3), &owner.view().unwrap()),
+            lease.accept(appearance(3), &stale_view),
             RefreshPlan::ReRead
         );
         owner.reset();
         owner.open(UpdatePopupState::remind("v3", "v2"));
         assert_eq!(
-            lease.accept(ticket(8, 8), &owner.view().unwrap()),
+            lease.accept(appearance(8), &owner.view().unwrap()),
             RefreshPlan::WrongWindow
         );
     }

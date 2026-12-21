@@ -227,3 +227,29 @@ fn fixture_palette_matches_existing_desktop_popup_stylesheet_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn same_window_delayed_publication_cannot_roll_back_mounted_progress() {
+    let (mut owner, mut view) = fixture("en-US");
+    let first = owner.view().unwrap();
+    let stale = PopupView {
+        generation: first.generation,
+        publication_revision: first.publication_revision,
+        width: first.width,
+        height: first.height,
+        body: PopupBody::Remind {
+            version: Some("v2"),
+            current_version: Some("v1"),
+        },
+        close_action: first.close_action,
+        row_actions: first.row_actions,
+    };
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(32, Some(2048), None),
+    );
+    assert_eq!(view.refresh(&stale, "ru", true), Refresh::StalePublication);
+    assert_eq!(view.window().get_model().detail, "2.00 KB");
+    assert_eq!(view.window().window().size().height, 116);
+}

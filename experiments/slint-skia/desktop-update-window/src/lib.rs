@@ -16,10 +16,12 @@ pub mod host_contract;
 pub enum Refresh {
     Displayed,
     StaleWindow,
+    StalePublication,
 }
 
 pub struct BoundPopupView {
     generation: NonZeroU64,
+    latest_publication: Option<NonZeroU64>,
     window: UpdatePopupFixture,
     size: (u32, u32),
 }
@@ -35,6 +37,7 @@ impl BoundPopupView {
         let window = UpdatePopupFixture::new()?;
         let mut panel = Self {
             generation: view.generation,
+            latest_publication: None,
             window,
             size: (0, 0),
         };
@@ -48,6 +51,13 @@ impl BoundPopupView {
         if self.generation != view.generation {
             return Refresh::StaleWindow;
         }
+        if self
+            .latest_publication
+            .is_some_and(|latest| view.publication_revision < latest)
+        {
+            return Refresh::StalePublication;
+        }
+        self.latest_publication = Some(view.publication_revision);
         let words = bundle(locale);
         self.window
             .set_window_title(word(words, "windowTitle").into());
