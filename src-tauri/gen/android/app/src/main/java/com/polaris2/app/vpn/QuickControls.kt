@@ -9,7 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.polaris2.app.MainActivity
+import com.polaris2.app.PolarisUiIntents
 import com.polaris2.app.R
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.WidgetStatus
@@ -149,7 +149,7 @@ internal object QuickControls {
     private const val EXTRA_CONNECT = "com.polaris2.app.vpn.QUICK_CONNECT"
     private const val TRAFFIC_SAVE_INTERVAL_MS = 60_000L
 
-    /** [MainActivity] 是导出的，没有这个只在本进程内有效的令牌，别的应用发个 Intent 就能替用户连上。 */
+    /** 应用入口是导出的，快捷连接只接受本进程产生的令牌。 */
     private val connectToken = UUID.randomUUID().toString()
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -294,10 +294,7 @@ internal object QuickControls {
     }
 
     /** 与桌面图标同形的 Intent，已在运行的 App 只会被带到前台。[connect] 为真时 App 起来后自动连接。 */
-    fun openApp(context: Context, connect: Boolean): Intent = Intent(Intent.ACTION_MAIN)
-        .addCategory(Intent.CATEGORY_LAUNCHER)
-        .setClass(context, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun openApp(context: Context, connect: Boolean): Intent = PolarisUiIntents.launcher(context)
         .apply { if (connect) putExtra(EXTRA_CONNECT, connectToken) }
 
     fun isConnectRequest(intent: Intent): Boolean = intent.getStringExtra(EXTRA_CONNECT) == connectToken

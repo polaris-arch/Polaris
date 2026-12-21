@@ -26,7 +26,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.polaris2.app.MainActivity
+import com.polaris2.app.PolarisUiIntents
 import com.polaris2.app.BuildConfig
 import com.polaris2.app.R
 import io.nekohasekai.libbox.CommandServer
@@ -617,7 +617,7 @@ class BoxService(
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(
                 service, 0,
-                Intent(service, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                PolarisUiIntents.foreground(service),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             ))
             .build()
@@ -673,10 +673,7 @@ class BoxService(
                 PendingIntent.getActivity(
                     service,
                     0,
-                    Intent(service, MainActivity::class.java)
-                        .setAction(Intent.ACTION_VIEW)
-                        .setData(Uri.parse(notification.openURL))
-                        .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                    PolarisUiIntents.notificationView(service, Uri.parse(notification.openURL)),
                     PendingIntent.FLAG_IMMUTABLE,
                 ),
             )

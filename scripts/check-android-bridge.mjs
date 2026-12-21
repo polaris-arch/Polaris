@@ -1542,6 +1542,56 @@ a14SelfCheck();
   }
 }
 
+// A15: Moving the launcher target must not change the four real system-entry
+// intents, PendingIntent identity, or ownership of the quick-connect token.
+{
+  const appDir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(appDir, file), 'utf8'));
+  const compact = (code) => code.replace(/\s+/g, '');
+  const factory = load('PolarisUiIntents.kt');
+  const target = factory.indexOf('internal object PolarisUiIntents {');
+  if (!/^package com\.polaris2\.app$/m.test(factory) || target < 0 ||
+      compact(braceBlock(factory, target) ?? '') !== compact(`
+        private val entryActivity = MainActivity::class.java
+        fun launcher(context: Context): Intent = Intent(Intent.ACTION_MAIN)
+          .addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, entryActivity)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun foreground(context: Context): Intent = Intent(context, entryActivity)
+          .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        fun notificationView(context: Context, uri: Uri): Intent = Intent(context, entryActivity)
+          .setAction(Intent.ACTION_VIEW).setData(uri).setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+      `)) {
+    fail('A15 Android UI factory changed the explicit launcher target/action/category/URI/flags or added a side effect');
+  }
+
+  const quick = compact(load('vpn/QuickControls.kt'));
+  const box = compact(load('vpn/BoxService.kt'));
+  const notification = compact(load('vpn/ServiceNotification.kt'));
+  const required = [
+    ['quick launcher', quick, `fun openApp(context: Context, connect: Boolean): Intent =
+      PolarisUiIntents.launcher(context).apply { if (connect) putExtra(EXTRA_CONNECT, connectToken) }`],
+    ['quick token key', quick, `private const val EXTRA_CONNECT = "com.polaris2.app.vpn.QUICK_CONNECT"`],
+    ['quick token binding', quick, `private val connectToken = UUID.randomUUID().toString()`],
+    ['quick authority', quick, `fun isConnectRequest(intent: Intent): Boolean =
+      intent.getStringExtra(EXTRA_CONNECT) == connectToken`],
+    ['reconnect notification', box, `PendingIntent.getActivity(service, 0,
+      PolarisUiIntents.foreground(service), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,)`],
+    ['event notification', box, `if (!notification.openURL.isNullOrBlank()) { builder.setContentIntent(
+      PendingIntent.getActivity(service, 0, PolarisUiIntents.notificationView(service, Uri.parse(notification.openURL)),
+      PendingIntent.FLAG_IMMUTABLE,),) }`],
+    ['service notification', notification, `PendingIntent.getActivity(service, 0,
+      PolarisUiIntents.foreground(service), PendingIntent.FLAG_IMMUTABLE,)`],
+    ['service stop action', notification, `PendingIntent.getBroadcast(service, 0,
+      Intent(ServiceAction.SERVICE_STOP).setPackage(service.packageName), PendingIntent.FLAG_IMMUTABLE,)`],
+  ];
+  for (const [entry, code, shape] of required) {
+    if (code.split(compact(shape)).length !== 2) fail(`A15 Android UI intent contract changed: ${entry}`);
+  }
+  if ([quick, box, notification].some((code) => code.includes('MainActivity::class'))) {
+    fail('A15 a system UI entry bypassed the explicit factory');
+  }
+}
+
 // Actual Android Start/Reload input observations and acknowledgements remain product diagnostics.
 {
   const box = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/vpn/BoxService.kt'), 'utf8'));

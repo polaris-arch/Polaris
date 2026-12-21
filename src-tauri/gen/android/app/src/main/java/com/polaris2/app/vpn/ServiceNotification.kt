@@ -23,7 +23,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.polaris2.app.MainActivity
+import com.polaris2.app.PolarisUiIntents
 import com.polaris2.app.R
 import io.nekohasekai.libbox.CommandClient
 import io.nekohasekai.libbox.CommandClientHandler
@@ -128,8 +128,7 @@ class ServiceNotification(private val service: Service) {
                 PendingIntent.getActivity(
                     service,
                     0,
-                    Intent(service, MainActivity::class.java)
-                        .setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                    PolarisUiIntents.foreground(service),
                     PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
