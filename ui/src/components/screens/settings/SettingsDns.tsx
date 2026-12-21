@@ -99,8 +99,12 @@ export default function SettingsDns({
     enableFakeIp: true,
   };
 
-  // 随代理运行状态重新读取系统 DNS 接管时替换的非公网解析器。报告只包含地址。
+  // 同一连接内也能交接系统 DNS。按已保存的开关和待应用状态刷新，地址始终取自系统接管报告。
   const proxyRunning = useAppStore((s) => s.proxyStatus?.running ?? false);
+  const takeoverEnabled = useAppStore((s) => s.config?.dnsConfig?.takeoverSystemDns !== false);
+  const dnsPending = useAppStore((s) => s.pendingChanges.configChanges?.some(
+    (change) => change.kind === 'setting' && change.field === 'dnsConfig',
+  ) ?? false);
   const [displacedResolvers, setDisplacedResolvers] = useState<string[]>([]);
   const resolverColumnWidth = displacedResolvers.reduce((width, address) => Math.max(width, address.length + 1), 24);
   useEffect(() => {
@@ -111,13 +115,13 @@ export default function SettingsDns({
         if (!cancelled) setDisplacedResolvers(report.displacedResolvers);
       })
       .catch(() => {
-        // 读不到就不显示 —— 这条是**附加告警**，读失败不该在 DNS 页顶上留一块错误。
+        // 报告不可用时不展示过期地址。
         if (!cancelled) setDisplacedResolvers([]);
       });
     return () => {
       cancelled = true;
     };
-  }, [proxyRunning]);
+  }, [proxyRunning, takeoverEnabled, dnsPending]);
 
   function patchDns(patch: Partial<DnsConfig>) {
     void update({ dnsConfig: { ...dns, ...patch } });
@@ -304,18 +308,21 @@ export default function SettingsDns({
     return edit.editor;
   }
 
+  const takeoverWarning = displacedResolvers.length > 0 && (
+    <Fold
+      className="set-row-details plat-warn dns-takeover-warning"
+      title={t('settings.dns.displacedResolversNote')}
+      count={displacedResolvers.length}
+    >
+      <ul className="mono" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${resolverColumnWidth}ch), 1fr))` }}>
+        {displacedResolvers.map((address) => <li key={address}><bdi dir="ltr">{address}</bdi></li>)}
+      </ul>
+    </Fold>
+  );
+
   return (
     <section className={embedded ? 'dns-runtime-workspace' : 'screen neutral-action-material'} data-sec="dns">
       {!embedded && <Phead title="DNS" sub={t('settings.dns.pageSub')} />}
-
-      {displacedResolvers.length > 0 && (
-        <div className="plat-warn dns-takeover-warning">
-          <p>{t('settings.dns.displacedResolversNote')}</p>
-          <ul className="mono" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${resolverColumnWidth}ch), 1fr))` }}>
-            {displacedResolvers.map((address) => <li key={address}><bdi dir="ltr">{address}</bdi></li>)}
-          </ul>
-        </div>
-      )}
 
       {/* 1. 解析器 */}
       {section !== 'policy' && (<>
@@ -456,15 +463,18 @@ export default function SettingsDns({
         </SetRow>
         </>)}
 
-        <SetRow
-          label={t('settings.advanced.takeoverSystemDns')}
-          tip={systemDnsTakeoverUnsupported ? t('settings.dns.takeoverSystemDnsUnsupported') : t('settings.dns.takeoverSystemDnsDesc')}
-        >
-          <Switch checked={dns.takeoverSystemDns !== false}
-            disabled={systemDnsTakeoverUnsupported}
-            tip={systemDnsTakeoverUnsupported ? t('settings.dns.takeoverSystemDnsUnsupported') : undefined}
-            onChange={(v) => { if (!systemDnsTakeoverUnsupported) patchDns({ takeoverSystemDns: v }); }} />
-        </SetRow>
+        <SetRowGroup>
+          <SetRow
+            label={t('settings.advanced.takeoverSystemDns')}
+            tip={systemDnsTakeoverUnsupported ? t('settings.dns.takeoverSystemDnsUnsupported') : t('settings.dns.takeoverSystemDnsDesc')}
+          >
+            <Switch checked={dns.takeoverSystemDns !== false}
+              disabled={systemDnsTakeoverUnsupported}
+              tip={systemDnsTakeoverUnsupported ? t('settings.dns.takeoverSystemDnsUnsupported') : undefined}
+              onChange={(v) => { if (!systemDnsTakeoverUnsupported) patchDns({ takeoverSystemDns: v }); }} />
+          </SetRow>
+          {takeoverWarning}
+        </SetRowGroup>
 
         {/* 乐观 DNS 缓存 → 顶层 dns.optimistic（builder/dns.rs:465，仅 true 时下发）。
             缺省/false=关，故 `=== true` 判定（不能写 `!== false`，那会让存量配置默认显示成开）。 */}
@@ -702,6 +712,8 @@ export default function SettingsDns({
         </SetRowGroup>
       </SetBlock>
       )}
+
+      {section === 'policy' && takeoverWarning}
 
       {/* 4. 浏览器内置 DoH 拦截：总开关 + 可编辑清单（形态与上方 FakeIP 例外同构） */}
       {section !== 'policy' && (

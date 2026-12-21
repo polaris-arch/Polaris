@@ -558,6 +558,7 @@ const [
   mode === 'desktop-lock-overlay' ? import('/src/components/layout/LockOverlay') : { default: undefined },
 ]);
 await i18nReady;
+const SettingsDns = mode === 'desktop-settings-dns' ? (await import('/src/components/screens/settings/SettingsDns')).default : undefined;
 const SettingsGeneral = mode === 'desktop-settings-general' ? (await import('/src/components/screens/settings/SettingsGeneral')).default : undefined;
 const VpnNodes = mode === 'desktop-vpn' ? (await import('/src/components/screens/nodes/NodesScreen')).NodesScreen
   : mode === 'mobile-vpn' ? (await import('/src/mobile/nodes/MobileNodesScreen')).MobileNodesScreen : undefined;
@@ -614,8 +615,17 @@ api.server.identityConflicts = async (): Promise<IdentityConflicts> => {
 };
 
 api.config.onChanged = () => () => {};
-if (mode === 'dns') {
-  api.config.dnsTakeoverReport = async () => ({ displacedResolvers: new URLSearchParams(location.search).getAll('resolver') });
+if (mode === 'dns' || mode === 'desktop-settings-dns') {
+  let displacedResolvers = new URLSearchParams(location.search).getAll('resolver');
+  api.config.dnsTakeoverReport = async () => ({ displacedResolvers });
+  if (mode === 'desktop-settings-dns') {
+    useAppStore.setState({ pendingChanges: { ...useAppStore.getState().pendingChanges,
+      configChanges: [{kind:'setting',field:'dnsConfig',before:null,after:null}] } });
+    test.finishTakeover = () => {
+      displacedResolvers = [];
+      useAppStore.setState({ pendingChanges: { ...useAppStore.getState().pendingChanges, configChanges: [] } });
+    };
+  }
 }
 api.ruleResources.onProgress = () => () => {};
 useAppPresetsStore.setState({ loaded: true, loading: false, presets: [] });
@@ -1127,6 +1137,7 @@ createRoot(document.getElementById('root')).render(<><DialogHost /><FixtureReady
   {mode === 'update-banner' && <AppUpdateBanner />}
   {mode === 'desktop-logs' && (withDock ? <DesktopDockFixture><LogsScreen /></DesktopDockFixture> : <LogsScreen />)}
   {mode === 'desktop-lock-overlay' && <LockOverlay />}
+  {mode === 'desktop-settings-dns' && <SettingsDns config={config} section="runtime" update={async () => {}} />}
   {mode === 'desktop-settings-general' && <SettingsGeneral config={config} update={async () => {}} />}
   {mode === 'resources' && <main className="mobile-root"><ResCatalogPanel instanceId={resourceInstance} /></main>}
   {mode === 'mobile-warp' && <main className="mobile-root"><WarpPanel instanceId={meshInstance} edit /></main>}
@@ -2913,18 +2924,26 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     await page.close();
   }));
   it.for([
-    { locale: 'fa', width: 850, resolvers: ['192.168.0.1', '10.2.1.4', 'fd00::53'] },
-    { locale: 'en-US', width: 530, resolvers: ['fd00:aaaa:bbbb:cccc:dddd:eeee:ffff:1234', '10.2.1.4'] },
-    { locale: 'zh-CN', width: 850, resolvers: ['fd00::53'] },
-  ] as const)('lays out displaced DNS resolvers for $locale', async ({ locale, width, resolvers }, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
+    { locale: 'fa', mode: 'dns', width: 850, resolvers: ['192.168.0.1', '10.2.1.4', 'fd00::53'] },
+    { locale: 'en-US', mode: 'desktop-settings-dns', width: 530, resolvers: ['fd00:aaaa:bbbb:cccc:dddd:eeee:ffff:1234', '10.2.1.4'] },
+    { locale: 'zh-CN', mode: 'desktop-settings-dns', width: 850, resolvers: ['fd00::53'] },
+  ] as const)('lays out displaced DNS resolvers for $locale', async ({ locale, mode, width, resolvers }, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
     const page = await browser.newPage({ locale, viewport: { width, height: 740 } });
-    const query = new URLSearchParams({ mode: 'dns' });
+    const query = new URLSearchParams({ mode });
     for (const resolver of resolvers) query.append('resolver', resolver);
     await openFixture(page, origin + '/__transactions?' + query, locale);
-    await page.locator('details.dns-system-rules > summary').click();
+    if (mode === 'dns') await page.locator('details.dns-system-rules > summary').click();
     const warning = page.locator('.dns-takeover-warning');
-    await warning.getByText(fixtureCopy[locale].settings.dns.displacedResolversNote, { exact: true }).waitFor();
+    const summary = warning.locator('summary');
+    await summary.getByText(fixtureCopy[locale].settings.dns.displacedResolversNote, { exact: true }).waitFor();
+    if (mode === 'desktop-settings-dns') {
+      expect(await warning.evaluate(el => el.previousElementSibling?.querySelector('.sr-title b')?.textContent))
+        .toBe(fixtureCopy[locale].settings.advanced.takeoverSystemDns);
+    }
+    expect(await warning.locator('ul').isVisible()).toBe(false);
+    await summary.press('Enter');
     const list = warning.getByRole('list');
+    await list.waitFor();
     const items = list.getByRole('listitem');
     expect(await items.allTextContents()).toEqual(resolvers);
     expect(await items.locator('bdi[dir="ltr"]').count()).toBe(resolvers.length);
@@ -2948,6 +2967,10 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
       expect((await items.nth(0).boundingBox())!.width).toBeGreaterThan((await list.boundingBox())!.width * 0.9);
     }
     expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (mode === 'desktop-settings-dns') {
+      await page.evaluate('window.__transactions.finishTakeover()');
+      await warning.waitFor({ state: 'detached' });
+    }
     await page.close();
   }));
   it.for(['route', 'dns', 'mobile-route', 'mobile-dns'])('staged %s toggle does not mutate disk and revert/reset restores visible value', async (mode, fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {
