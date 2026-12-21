@@ -4,9 +4,13 @@ mod geometry;
 #[cfg(any(target_os = "android", test))]
 mod wake;
 
+#[cfg(any(target_os = "android", test))]
+mod probe_viewport;
+
 #[cfg(target_os = "android")]
 mod android {
     use super::geometry::{Layout, decode};
+    use super::probe_viewport::{ViewportStamp, probe_viewport};
     use super::wake::{Wake, WakeSlot};
     use jni::{
         JavaVM,
@@ -63,14 +67,16 @@ mod android {
     fn populate(
         ui: &FoldProbe,
         app: &slint::android::AndroidApp,
-        last: &Cell<Option<(Layout, u32)>>,
+        last: &Cell<Option<ViewportStamp>>,
     ) {
         let size = ui.window().size();
         let scale = ui.window().scale_factor();
-        let current = snapshot(app).ok().flatten().filter(|layout| {
-            layout.surface_width as u32 == size.width && layout.surface_height as u32 == size.height
-        });
-        let Some(layout) = current.filter(|_| scale.is_finite() && scale > 0.0) else {
+        let current = probe_viewport(
+            snapshot(app).ok().flatten(),
+            (size.width, size.height),
+            scale,
+        );
+        let Some(viewport) = current else {
             if last.replace(None).is_some() {
                 ui.set_pane_width(0.0);
                 ui.set_pane_height(0.0);
@@ -78,25 +84,25 @@ mod android {
             }
             return;
         };
-        if last.replace(Some((layout, scale.to_bits()))) == Some((layout, scale.to_bits())) {
+        if last.replace(Some(viewport.stamp)) == Some(viewport.stamp) {
             return;
         }
-        let Some(pane) = layout.pane else {
+        let Some(pane) = viewport.safe_scrollport else {
             ui.set_pane_width(0.0);
             ui.set_pane_height(0.0);
             ui.set_geometry_label("当前没有可安全绘制的窗格".into());
             return;
         };
-        ui.set_pane_left(pane.0 as f32 / scale);
-        ui.set_pane_top(pane.1 as f32 / scale);
-        ui.set_pane_width(pane.width() as f32 / scale);
-        ui.set_pane_height(pane.height() as f32 / scale);
+        ui.set_pane_left(pane.x);
+        ui.set_pane_top(pane.y);
+        ui.set_pane_width(pane.width);
+        ui.set_pane_height(pane.height);
         ui.set_geometry_label(
             format!(
                 "{}×{} dp · {} 个窗口特征",
-                (pane.width() as f32 / scale).round(),
-                (pane.height() as f32 / scale).round(),
-                layout.features,
+                pane.width.round(),
+                pane.height.round(),
+                viewport.stamp.0.features,
             )
             .into(),
         );

@@ -8,7 +8,10 @@ rustc="${RUSTC:-rustc}"
 out="$PWD/verification"
 mkdir -p "$out"
 export TMPDIR="$out"
-"$rustc" --edition 2024 --test --crate-name geometry src/lib.rs -o "$out/geometry-tests"
+"$rustc" --edition 2021 --crate-name polaris_application_ui --crate-type rlib \
+    ../application-ui/src/lib.rs -o "$out/libpolaris_application_ui.rlib"
+"$rustc" --edition 2024 --test --crate-name geometry src/lib.rs \
+    --extern polaris_application_ui="$out/libpolaris_application_ui.rlib" -o "$out/geometry-tests"
 "$out/geometry-tests"
 "$rustc" --edition 2024 --test --crate-name palette src/palette.rs -o "$out/palette-tests"
 "$out/palette-tests"

@@ -8,6 +8,9 @@ publish = false
 name = "polaris_slint_android_probe"
 crate-type = ["cdylib"]
 
+[dependencies]
+polaris-application-ui = { path = "../application-ui" }
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "=0.22.4", default-features = false }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-android-activity-06", "renderer-skia"] }

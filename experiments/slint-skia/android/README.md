@@ -23,9 +23,33 @@ layout changes. Theme values are generated from the checkout’s existing
 P140-resolved token file, not tracked twice. Sample strings are test fixtures;
 full localization, keyboard RTL behavior and TalkBack are not claimed.
 
+## Safe scrollport, not a chrome receipt
+
+The synchronized probe now passes its single safe logical scrollport through
+the shared `polaris_application_ui::mobile_chrome` geometry contract before
+updating its existing Slint properties. It distinguishes a current window
+with no usable pane from a missing/mismatched or malformed snapshot. It does
+not change fold selection, editor placement, tokens, or create navigation
+or a backdrop. Android wire v1 merges system bars, cutout and IME into the
+avoidance rectangle. Those offsets are not evidence of a measured upper or
+lower cover over this scrollport, which already excludes them. There are
+no fade strips to forward.
+
+For the shipped Android App, `MainActivity.kt::publishFoldViewport` and
+`safeAreaScript` currently publish native frame/fold and inset facts to the
+Web renderer. `ui/src/mobile/MobileShell.tsx` owns the actual laid-out app
+scrollport, nav dock, pending region and floating controls; these are not
+contained in the native frame or the probe's merged insets. A future real
+Slint mobile shell must publish the app-owned measured dock/target bounds
+and current scrollport after layout. The native window geometry owner must
+provide separate current, surface-relative system-bar coverage for any
+verified overlap without confusing an IME resize or crease with chrome.
+Until those owners meet in the same coordinate space, keep covers absent;
+do not derive them from the safe rectangle.
+
 ## What has been verified
 
-- Local standalone geometry tests (7), wake ownership tests (2), and palette tests (2).
+- Local standalone geometry tests (7), wake ownership tests (2), typed scrollport tests (4), and palette tests (2).
 - Pinned Slint Viewer v1.19.1 compiles the token-materialized UI.
 - Any headless screenshots in `verification/` use injected viewport data and
   a desktop renderer; they are not Android/Skia hardware, fold, or IME evidence.
