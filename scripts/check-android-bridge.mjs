@@ -1592,6 +1592,72 @@ a14SelfCheck();
   }
 }
 
+// A16: The Wi-Fi capability changes only the receiver type. It neither admits
+// a native window nor takes over result ownership from the existing Activity.
+{
+  const appDir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(appDir, file), 'utf8'));
+  const main = load('MainActivity.kt');
+  const host = load('WifiScenePermissionHost.kt');
+  const plugin = load('vpn/PolarisVpnPlugin.kt');
+  const compact = (code) => code.replace(/\s+/g, '');
+  const same = (label, actual, expected) => {
+    if (compact(actual ?? '') !== compact(expected)) fail(`A16 Wi-Fi scene changed: ${label}`);
+  };
+  const contains = (label, code, shape) => {
+    if (compact(code).split(compact(shape)).length !== 2) fail(`A16 Wi-Fi scene changed: ${label}`);
+  };
+  same('permission-only capability', host, `package com.polaris2.app
+    internal interface WifiScenePermissionHost { fun requestWifiScenePermission(complete: (Boolean) -> Unit) }`);
+  contains('current Activity remains host', main, `class MainActivity : TauriActivity(), WifiScenePermissionHost {`);
+  same('exact preflight and reply', kotlinFnBody(plugin, 'requestWifiScenePermission'), `{
+    val host = activity as? WifiScenePermissionHost
+    if (hasPreciseWifiPermission(activity)) {
+      AssociatedWifi.hostPermissionChanged()
+      wifiScenePermission(invoke)
+    } else if (host == null || !installActivityResumed()) {
+      invoke.resolve(JSObject().put("granted", false))
+    } else {
+      host.requestWifiScenePermission { granted -> invoke.resolve(JSObject().put("granted", granted)) }
+    }
+  }`);
+  same('already-granted answer rereads OS state', kotlinFnBody(plugin, 'wifiScenePermission'), `{
+    invoke.resolve(JSObject().put("granted", hasPreciseWifiPermission(activity)))
+  }`);
+  contains('foreground gate', plugin, `private fun installActivityResumed(): Boolean =
+    !activity.isFinishing && !activity.isDestroyed &&
+    (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true`);
+  contains('separate activity-result launcher rechecks OS state', main, `
+    private val wifiPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+      AssociatedWifi.hostPermissionChanged()
+      finishWifiPermission(hasPreciseWifiPermission(this))
+    }`);
+  same('duplicates do not replace the request', kotlinFnBody(main, 'requestWifiScenePermission'), `{
+    if (pendingWifiPermission != null) {
+      complete(hasPreciseWifiPermission(this))
+      return
+    }
+    pendingWifiPermission = complete
+    try {
+      wifiPermissionLauncher.launch(arrayOf(
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+      ))
+    } catch (_: IllegalStateException) {
+      finishWifiPermission(false)
+    }
+  }`);
+  same('clear before notifying; late reply is ignored', kotlinFnBody(main, 'finishWifiPermission'), `{
+    val complete = pendingWifiPermission
+    pendingWifiPermission = null
+    complete?.invoke(granted)
+  }`);
+  const destroy = compact(kotlinFnBody(main, 'onDestroy') ?? '');
+  if (!destroy.startsWith('{finishWifiPermission(false)') || !destroy.endsWith('super.onDestroy()}')) {
+    fail('A16 Wi-Fi scene changed: destroying the current host must clear its pending reply');
+  }
+}
+
 // Actual Android Start/Reload input observations and acknowledgements remain product diagnostics.
 {
   const box = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/vpn/BoxService.kt'), 'utf8'));

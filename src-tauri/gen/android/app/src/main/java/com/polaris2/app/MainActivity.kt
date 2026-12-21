@@ -355,7 +355,7 @@ private const val THEME_PROBE_JS =
  * `addJavascriptInterface`：前者能限定来源、回调保证在 UI 线程，且用的是本文件已经在用的
  * 同一个 androidx.webkit，不引新依赖。
  */
-class MainActivity : TauriActivity() {
+class MainActivity : TauriActivity(), WifiScenePermissionHost {
   private val backupFilePicker by viewModels<BackupFilePicker>()
   private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
   private var pendingWifiPermission: ((Boolean) -> Unit)? = null
@@ -576,7 +576,7 @@ class MainActivity : TauriActivity() {
     super.onDestroy()
   }
 
-  internal fun requestWifiScenePermission(complete: (Boolean) -> Unit) {
+  override fun requestWifiScenePermission(complete: (Boolean) -> Unit) {
     if (pendingWifiPermission != null) {
       complete(hasPreciseWifiPermission(this))
       return

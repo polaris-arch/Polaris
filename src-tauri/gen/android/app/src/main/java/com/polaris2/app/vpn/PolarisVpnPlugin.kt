@@ -39,6 +39,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
 import com.polaris2.app.MainActivity
+import com.polaris2.app.WifiScenePermissionHost
 import com.polaris2.app.PolarisBackupAgent
 import com.polaris2.app.BuildConfig
 import io.nekohasekai.libbox.Libbox
@@ -313,7 +314,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
 
     @Command
     fun requestWifiScenePermission(invoke: Invoke) {
-        val host = activity as? MainActivity
+        val host = activity as? WifiScenePermissionHost
         if (hasPreciseWifiPermission(activity)) {
             AssociatedWifi.hostPermissionChanged()
             wifiScenePermission(invoke)
