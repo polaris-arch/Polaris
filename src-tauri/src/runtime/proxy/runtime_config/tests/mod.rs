@@ -665,7 +665,8 @@ fn structural_restart_tracks_the_effective_lan_listener() {
 
 #[test]
 fn structural_restart_tracks_the_platform_takeover() {
-    let system = runnable_config_fixture();
+    let mut system = runnable_config_fixture();
+    system["proxyModeType"] = json!("systemProxy");
     let mut omitted = system.clone();
     omitted.as_object_mut().unwrap().remove("proxyModeType");
     let mut tun = system.clone();

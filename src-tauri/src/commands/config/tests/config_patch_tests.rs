@@ -16,6 +16,7 @@ fn patch_preserves_every_unmentioned_latest_field() {
     let manager = ConfigManager::new(dir.clone());
     manager
         .update(|config| {
+            config["proxyModeType"] = json!("systemProxy");
             config["mixedPort"] = json!(7811);
             config["subscriptionUserAgent"] = json!("scheduler-new");
             Decision::Write(())
