@@ -4456,7 +4456,10 @@ async fn assert_tailnet_reconnect_for_excluded_peer(
     unrelated.endpoints[0].endpoint_tag = "unbound".into();
     assert!(rt.apply_ts_status_frame(&unrelated, &context.tag_to_id(), generation, context.token));
     assert!(!rt.tailnet_reconnect_required(generation));
-    observe(&context, Some(("fd7a:115c:a1e0::29", true)), false);
+    // Even with proxy AAAA disabled, the active TUN includes IPv6. A newly
+    // observed online peer in the LAN exclusion needs the same carve-out as IPv4.
+    observe(&context, Some(("fd7a:115c:a1e0::29", true)), true);
+    observe(&context, Some(("fd7a:115c:a1e0::29", false)), false);
     observe(&context, Some(("100.64.0.29", false)), false);
     observe(&context, Some(("100.64.0.29", true)), true);
     {
@@ -7254,7 +7257,8 @@ async fn macos_scoped_exit_receipt_keeps_core_success_and_retries_noop() {
         "id": "ts", "name": "ts", "protocol": "tailscale",
         "tailscaleSettings": {"reverseMesh": true, "exitNode": "100.64.0.77"}
     }]);
-    active["enableIPv6"] = json!(true);
+    // The active TUN is dual stack even when proxy domains only return IPv4.
+    active["enableIPv6"] = json!(false);
     *runtime.current_config.write().unwrap() = Some(active.clone());
     runtime.core_via_helper.store(true, Ordering::SeqCst);
     *peer.scoped_exit_error.lock().unwrap() = Some(Code::FailedPrecondition);
@@ -7422,7 +7426,7 @@ async fn linux_scoped_exit_route_follows_the_current_managed_core_and_emitted_se
         proxy_mode: ProxyMode::Smart,
         proxy_mode_type: ProxyModeType::SystemProxy,
         selected_server_id: Some("ts".into()),
-        enable_ipv6: Some(true),
+        enable_ipv6: Some(false),
         servers: vec![ServerConfig {
             id: "ts".into(),
             protocol: Protocol::Tailscale,

@@ -799,7 +799,7 @@
       "desktopNotificationsDesc": "Raises a system notification when the proxy hits a serious error",
       "autoCheckUpdate": "Check for Updates at Startup",
       "rememberWindowSize": "Remember Window Size",
-      "enableIPv6": "Enable IPv6",
+      "enableIPv6": "IPv6 for proxied domains",
       "autoPrivacyMode": "Auto Privacy Lock",
       "autoPrivacyModeDesc": "Locks the window after 10 idle minutes; unlock with system verification or your Polaris password. The proxy keeps running",
       "privacyPassword": "Polaris Password",
@@ -848,7 +848,7 @@
       "language": "Language"
     },
     "network": {
-      "enableIPv6Desc": "Enables system-wide IPv6 resolution and routing. If the exit node has no IPv6, connections that go over IPv6 hang until they time out.",
+      "enableIPv6Desc": "When off, DNS returns only IPv4 addresses for proxied domains. Direct domains keep their DNS policy. TUN rules still apply to IPv6 addresses you already have.",
       "ipv6NodeFakeIpHint": "If the node lacks IPv6, some sites may be unreachable; enabling FakeIP is recommended.",
       "enableFakeIpAction": "Turn On FakeIP",
       "updateAndSpeedTest": "Updates & Speed Test",

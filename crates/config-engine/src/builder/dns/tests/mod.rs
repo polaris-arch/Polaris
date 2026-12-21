@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 fn deps_false() -> DnsConfigDeps {
     DnsConfigDeps {
         neighbor_dns_fallback: false,
+        proxy_dns_by_route: false,
         lan_resolver_for_dns: None,
         pending_endpoints: vec![],
         log: |_, _| {},

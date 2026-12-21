@@ -39,7 +39,9 @@ use super::code;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::platform_contracts::linux_ip_monitor_binary;
 #[cfg(desktop)]
-use super::route_replan::{inferred_binding_replan_needed, required_interfaces_unavailable};
+use super::route_replan::{
+    inferred_binding_replan_needed, interface_fingerprints_differ, required_interfaces_unavailable,
+};
 use super::{route_replan::InterfaceFingerprint, ProxyRuntime};
 
 /// 通用网络变化 watcher 去抖窗口（合并 burst 链路变化）。沿用既有 `DnsInterfaceWatcher`
@@ -224,9 +226,26 @@ pub(super) fn recovery_fallback(
         .then_some(remaining)
 }
 
-/// 不完整的路由通知没有目标前缀。只在探测地址的最优出口不再对应已应用的
-/// 特殊绑定（或新出现了非默认出口）时要求重算。普通默认路由切换由 Core 处理。
-pub(super) fn unknown_route_affects_plan(routes: &[RouteEntry], plan: &RuntimeBindingPlan) -> bool {
+/// macOS route(8) may omit the interface even for a prefix update. Use the
+/// physical table when available, retaining the original prefixes for logs.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn confirm_macos_route_change(
+    impact: &mut polaris_platform_events::NetworkChangeImpact,
+    refresh: bool,
+    routes: &[RouteEntry],
+    plan: &RuntimeBindingPlan,
+) {
+    if refresh || polaris_platform_events::route_replan_needed(impact, plan) {
+        impact.route = physical_routes_affect_plan(routes, plan);
+        impact.route_unknown = refresh && impact.route;
+    }
+}
+
+/// Compare physical routes with the bindings after removing our own TUN.
+pub(super) fn physical_routes_affect_plan(
+    routes: &[RouteEntry],
+    plan: &RuntimeBindingPlan,
+) -> bool {
     if plan.probe_ips.is_empty() {
         return false;
     }
@@ -466,16 +485,12 @@ impl ProxyRuntime {
         let was_offline = self.network_offline();
         let restoring_ipv4 =
             was_offline && matches!(previous.default_interfaces, Some([Some(_), _]));
+        let managed_tun = previous
+            .managed_tun_interface
+            .as_ref()
+            .and_then(|id| id.alias());
         let routes = self
-            .observe_default_route(
-                generation,
-                &mut observed,
-                previous
-                    .managed_tun_interface
-                    .as_ref()
-                    .and_then(|id| id.alias()),
-                restoring_ipv4,
-            )
+            .observe_default_route(generation, &mut observed, managed_tun, restoring_ipv4)
             .await;
         if self.gate.generation() != generation {
             return;
@@ -495,8 +510,11 @@ impl ProxyRuntime {
         // 说不清，由测速侧据此作废。Windows 的接口参数 / 路由寿命刷新这类通知不改变接口事实，
         // 无条件进位会把整轮在飞测速误判为「网络发生变化」。判定在 DNS 对账之前、基线随即写回，
         // 下面任何早退或长 await 都不会让代次滞后或基线过期。
-        if observed.is_none()
-            || observed != previous.interface_fingerprint
+        if previous
+            .interface_fingerprint
+            .as_ref()
+            .zip(observed.as_ref())
+            .is_none_or(|(before, after)| interface_fingerprints_differ(before, after, managed_tun))
             || offline != was_offline
             || changed_exit
         {
@@ -511,14 +529,17 @@ impl ProxyRuntime {
             return;
         }
         if let Some(routes) = &routes {
-            // Mac/Linux 的 default 通知可能没有前缀，Windows 更新接口开销时也未必有路由行。
-            if impact.route_unknown
+            let refresh = impact.route_unknown
                 || was_offline
                 || changed_exit
-                || previous.default_interfaces.is_none()
-            {
+                || previous.default_interfaces.is_none();
+            #[cfg(target_os = "macos")]
+            confirm_macos_route_change(&mut impact, refresh, routes, &previous.plan);
+            #[cfg(not(target_os = "macos"))]
+            if refresh {
+                // The Linux main table does not include every policy route.
                 impact.route = true;
-                impact.route_unknown = unknown_route_affects_plan(routes, &previous.plan);
+                impact.route_unknown = physical_routes_affect_plan(routes, &previous.plan);
             }
         }
         if let (Some(fingerprint), Ok(mut state)) =
@@ -580,7 +601,7 @@ impl ProxyRuntime {
                 plan,
                 previous.interface_fingerprint.as_ref(),
                 observed.as_ref(),
-                None,
+                managed_tun,
             )
         };
         let mut inferred_binding_changed = replan_needed(&previous.plan);
@@ -597,8 +618,7 @@ impl ProxyRuntime {
         // 确实要走另一张网卡才重启。
         if uses_binding_plan && !explicit_recovered && !inferred_binding_changed {
             let mut plan = previous.plan.clone();
-            let needs_binding =
-                reprobe_unresolved_roots(&mut plan, config.enable_ipv6 == Some(true)).await;
+            let needs_binding = reprobe_unresolved_roots(&mut plan).await;
             if self.gate.generation() != generation {
                 return;
             }

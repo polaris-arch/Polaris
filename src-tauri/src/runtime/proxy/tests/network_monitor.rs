@@ -549,27 +549,45 @@ fn physical_routes_drive_only_real_availability_and_binding_changes() {
     let mut plan = RuntimeBindingPlan::default();
     plan.probe_ips
         .insert("node".into(), "2001:db8:3::1".parse().unwrap());
-    assert!(!unknown_route_affects_plan(
+    assert!(!physical_routes_affect_plan(
         &[v6.clone(), row("2001:db8:3::/64", "en1")],
         &plan
     ));
     let changed = [v6, row("2001:db8:3::/64", "other")];
-    assert!(unknown_route_affects_plan(&changed, &plan));
+    assert!(physical_routes_affect_plan(&changed, &plan));
+    let mut impact = polaris_platform_events::NetworkChangeImpact {
+        route: true,
+        route_prefixes: [polaris_platform_events::RoutePrefix::parse("2001:db8:3::/64").unwrap()]
+            .into(),
+        ..Default::default()
+    };
+    let mut same = impact.clone();
+    let mut online = interfaces.clone();
+    online.insert("utun8".into(), iface("fdfe:dcba:9876::1"));
+    let physical = usable_routes(
+        vec![changed[0].clone(), row("2001:db8:3::/64", "utun8")],
+        &online,
+        Some("utun8"),
+    );
+    confirm_macos_route_change(&mut same, false, &physical, &plan);
+    assert!(!polaris_platform_events::route_replan_needed(&same, &plan));
+    confirm_macos_route_change(&mut impact, false, &changed, &plan);
+    assert!(polaris_platform_events::route_replan_needed(&impact, &plan));
     let second_exit = row("::/0", "other");
     let mut multi = [changed[0].clone(), second_exit, changed[1].clone()];
-    assert!(unknown_route_affects_plan(&multi, &plan));
+    assert!(physical_routes_affect_plan(&multi, &plan));
     let before = super::super::network_monitor::default_interfaces(&multi);
     multi.swap(0, 1);
     assert_ne!(
         before,
         super::super::network_monitor::default_interfaces(&multi)
     );
-    assert!(!unknown_route_affects_plan(&multi, &plan));
+    assert!(!physical_routes_affect_plan(&multi, &plan));
     multi[2] = row("2001:db8:3::/64", "en1");
-    assert!(unknown_route_affects_plan(&multi, &plan));
+    assert!(physical_routes_affect_plan(&multi, &plan));
     plan.bindings.insert("node".into(), "other".into());
-    assert!(!unknown_route_affects_plan(&changed, &plan));
-    assert!(unknown_route_affects_plan(&[v4], &plan));
+    assert!(!physical_routes_affect_plan(&changed, &plan));
+    assert!(physical_routes_affect_plan(&[v4], &plan));
 
     #[cfg(target_os = "linux")]
     {

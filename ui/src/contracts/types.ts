@@ -746,7 +746,7 @@ export interface UserConfig {
   // 仅控这四条更新链路；不再影响 default session（已回归 Electron 默认跟随系统代理）。
   mainSessionViaProxy?: boolean;
   rememberWindowSize?: boolean; // 记忆调整后的窗口大小
-  enableIPv6?: boolean; // 启用系统全局 IPv6 解析及路由 (不建议开启)
+  enableIPv6?: boolean; // TUN 下代理域名的 IPv6 应答，不改变隧道路由。
   autoPrivacyMode?: boolean; // 自动进入隐私模式
   privacyPassword?: string; // 隐私模式解锁密码
   autoSwitchNode?: boolean; // 节点故障时自动切换到可用节点

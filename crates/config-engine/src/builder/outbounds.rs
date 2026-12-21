@@ -394,14 +394,18 @@ pub fn build_outbounds_with_runtime_bindings(
     let mut pending_rule_selectors: Vec<PendingRuleSelector> = Vec::new();
     let mut outbounds: Vec<Outbound> = Vec::new();
     let mut node_tags: Vec<String> = Vec::new();
-    // 节点 dial 解析器：tag 选谁（race / dnspod / system / 基线）与「要不要覆盖 strategy」是两件事——
-    // 前者按 DNS 设置选，后者只看 enableIPv6（#335）。故在此合成一次，逐 outbound / endpoint 透传。
+    // TUN always dials nodes with the same dual-stack resolver. A client
+    // answer preference must not replace every outbound during a hot edit.
     let dial_resolver = if crate::node_dns::enabled(config) {
         crate::node_dns::resolver()
     } else {
         get_node_dial_domain_resolver(
             &node_resolver_dial_tag(config),
-            config.enable_ipv6 == Some(true),
+            config.enable_ipv6 == Some(true)
+                && !config
+                    .proxy_mode_type
+                    .effective_on(Platform::parse(&deps.platform))
+                    .is_tun(),
         )
     };
 

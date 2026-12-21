@@ -163,6 +163,7 @@ fn violations(cfg: &Value) -> Vec<String> {
 fn gate_deps(platform: &str, serve_dir: Option<String>) -> GenerateConfigDeps {
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
+        proxy_dns_by_route: false,
         linux_resolved_external: false,
         platform: platform.to_string(),
         arch: "x86_64".into(),

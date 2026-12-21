@@ -16,6 +16,9 @@ pub struct DnsConfig {
     pub final_server: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strategy: Option<String>,
+    /// Restrict client answers for proxied TUN destinations, never node lookups.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_ipv4_only: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fakeip: Option<FakeIpConfig>,
     /// 关 FakeIP 时注入：用 DNS 解析结果反查域名补路由匹配。
@@ -208,9 +211,7 @@ pub enum DomainResolver {
         strategy: DomainStrategy,
         timeout: String,
     },
-    /// 纯 tag：继承顶层 `dns.strategy`。
-    /// `enableIPv6=true` 分支恒走这支——那时顶层已是 `prefer_ipv4`，无需覆盖，且**保证该分支
-    /// config 字节零变化**（金样 delta 只落在 IPv6 关闭的场景上）。
+    /// 纯 tag 继承顶层 `dns.strategy`。TUN 节点单独指定双栈策略。
     Tag(String),
     /// 结构化：显式覆盖顶层策略。
     Detailed {

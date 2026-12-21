@@ -45,34 +45,24 @@ pub(crate) fn selected_source_commit(platform: &str) -> Result<String, String> {
     polaris_core_supervisor::selected_core::selected_source_commit(platform)
 }
 pub(crate) const PREDEFINED_NEIGHBOR_SERVER: &str = "predefined-neighbor-server-v1";
+pub(crate) const TUN_PROXY_IPV4_ONLY: &str = "tun-proxy-ipv4-only-v1";
 
-pub(crate) fn selected_supports_predefined_neighbor() -> bool {
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        return false;
+/// Startup has no live API yet. Only use fields declared by the exact bundled source.
+pub(crate) fn selected_runtime_capabilities() -> Option<Vec<String>> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let raw = super::core_version::MOBILE_SOURCE_CONTRACT;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let raw = polaris_core_supervisor::selected_core::selected_contract().ok()?;
+    let mut contract: serde_json::Value = serde_json::from_str(raw).ok()?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let platform = current_platform().ok()?;
+        selected_manifest(platform).ok()?;
+        if contract["sourceCommit"].as_str()? != selected_source_commit(platform).ok()? {
+            return None;
+        }
     }
-    let Ok(platform) = current_platform() else {
-        return false;
-    };
-    let Ok(source) = selected_source_commit(platform) else {
-        return false;
-    };
-    if selected_manifest(platform).is_err() {
-        return false;
-    }
-    let Ok(contract) = polaris_core_supervisor::selected_core::selected_contract() else {
-        return false;
-    };
-    let Ok(contract) = serde_json::from_str::<serde_json::Value>(contract) else {
-        return false;
-    };
-    contract["sourceCommit"].as_str() == Some(source.as_str())
-        && contract["sourcePolicy"]["runtimeCapabilities"]
-            .as_array()
-            .is_some_and(|capabilities| {
-                capabilities
-                    .iter()
-                    .any(|capability| capability.as_str() == Some(PREDEFINED_NEIGHBOR_SERVER))
-            })
+    serde_json::from_value(contract["sourcePolicy"]["runtimeCapabilities"].take()).ok()
 }
 #[cfg(test)]
 use polaris_core_supervisor::selected_core::{

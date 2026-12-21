@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 #[cfg(any(target_os = "android", target_os = "ios", test))]
-const MOBILE_SOURCE_CONTRACT: &str =
+pub(super) const MOBILE_SOURCE_CONTRACT: &str =
     include_str!("../../../scripts/mobile-core/source-contract.json");
 
 pub(crate) fn selected_bundled_version() -> &'static str {

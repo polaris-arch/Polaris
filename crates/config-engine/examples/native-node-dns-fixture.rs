@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 fn deps_default() -> GenerateConfigDeps {
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
+        proxy_dns_by_route: false,
         linux_resolved_external: false,
         platform: "linux".into(),
         arch: "x64".into(),

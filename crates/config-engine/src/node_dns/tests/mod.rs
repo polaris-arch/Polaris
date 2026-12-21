@@ -27,6 +27,7 @@ fn generated(platform: &str, override_text: Option<&str>) -> DnsConfig {
             platform: platform.into(),
             node_dns_decoy_override: override_text.map(str::to_string),
             neighbor_dns_fallback: false,
+            proxy_dns_by_route: false,
             lan_resolver_for_dns: None,
             pending_endpoints: vec![],
             log: |_, _| {},

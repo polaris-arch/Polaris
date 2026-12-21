@@ -410,6 +410,7 @@ fn android_config_actually_contains_the_naive_outbound() {
     fn deps_for(platform: &str, has_cronet: bool) -> GenerateConfigDeps {
         GenerateConfigDeps {
             neighbor_dns_fallback: false,
+            proxy_dns_by_route: false,
             linux_resolved_external: false,
             platform: platform.to_string(),
             arch: "aarch64".into(),

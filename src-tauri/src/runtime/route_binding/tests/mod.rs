@@ -327,7 +327,7 @@ fn default_route_uses_native_auto_detect_and_only_exceptions_are_bound() {
 #[tokio::test]
 async fn explicit_ipv6_literal_is_routable_even_when_dns_ipv6_is_disabled() {
     assert_eq!(
-        resolve_route_probe_ip("2606:4700:4700::1111", false).await,
+        resolve_route_probe_ip("2606:4700:4700::1111").await,
         Some("2606:4700:4700::1111".parse().unwrap())
     );
 }

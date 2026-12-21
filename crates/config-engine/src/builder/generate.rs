@@ -160,6 +160,9 @@ fn dashboard_http_client(singbox: &SingBoxConfig) -> HttpClient {
 pub struct GenerateConfigDeps {
     /// The exact selected desktop Core accepts the local-only LAN safeguard.
     pub neighbor_dns_fallback: bool,
+    /// The selected Core can restrict family answers by TUN destination.
+    #[serde(default)]
+    pub proxy_dns_by_route: bool,
     /// Runtime selected Linux Helper execution as the resolved owner. False for
     /// exported configs and non-Helper paths; not a successful takeover receipt.
     pub linux_resolved_external: bool,
@@ -643,6 +646,7 @@ fn generate_base_config(
     // selectedServerTag 恒 'proxy-selector'（Polaris L3521 硬编码）。
     let dns_deps = DnsConfigDeps {
         neighbor_dns_fallback: deps.neighbor_dns_fallback,
+        proxy_dns_by_route: deps.proxy_dns_by_route,
         lan_resolver_for_dns: deps.lan_resolver_for_dns.clone(),
         pending_endpoints: outbounds_result.pending_endpoints,
         log: deps.log,
@@ -828,11 +832,10 @@ fn generate_base_config(
         services: None,
     };
     // dns-lan 存在时 direct 拨号解析改走 DNS builder 生成的回退 policy（dns-domestic → dns-lan）。
-    // strategy 与顶层 dns.strategy 同值，保留 #57 对目标站点 AAAA 的抑制。
-    if singbox
+    if let Some(dns) = singbox
         .dns
         .as_ref()
-        .is_some_and(|dns| dns.servers.iter().any(|server| server.tag == "dns-lan"))
+        .filter(|dns| dns.servers.iter().any(|server| server.tag == "dns-lan"))
     {
         if let Some(direct) = singbox
             .outbounds
@@ -842,7 +845,7 @@ fn generate_base_config(
             direct.domain_resolver = Some(crate::singbox::DomainResolver::Rules {
                 mode: "rules".into(),
                 policy: crate::builder::dns::DIRECT_LAN_FALLBACK_POLICY.into(),
-                strategy: if config.enable_ipv6.unwrap_or(false) {
+                strategy: if dns.strategy.as_deref() == Some("prefer_ipv4") {
                     crate::singbox::DomainStrategy::PreferIpv4
                 } else {
                     crate::singbox::DomainStrategy::Ipv4Only

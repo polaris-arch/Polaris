@@ -476,6 +476,7 @@ pub const DIRECT_LAN_FALLBACK_POLICY: &str = "direct-lan-fallback";
 #[derive(Debug, Clone)]
 pub struct DnsConfigDeps {
     pub neighbor_dns_fallback: bool,
+    pub proxy_dns_by_route: bool,
     pub lan_resolver_for_dns: Option<String>,
     pub pending_endpoints: Vec<Endpoint>,
     pub log: fn(LogLevel, &str),
@@ -983,12 +984,11 @@ pub fn build_dns_config(
     }
 
     // Saved LAN neighbor suffixes only participate while TUN owns takeover.
-    if is_source_device_match_supported(&deps.platform)
-        && config
-            .proxy_mode_type
-            .effective_on(Platform::parse(&deps.platform))
-            .is_tun()
-    {
+    let tun = config
+        .proxy_mode_type
+        .effective_on(Platform::parse(&deps.platform))
+        .is_tun();
+    if is_source_device_match_supported(&deps.platform) && tun {
         let neighbor_domains: Vec<String> = dedupe(
             config
                 .tun_config
@@ -1012,8 +1012,7 @@ pub fn build_dns_config(
     }
 
     if enable_fake_ip {
-        // §B：开 IPv6 才给 FakeIP 分配 v6 段；关 IPv6 则不分配。
-        let enable_ipv6 = config.enable_ipv6.unwrap_or(false);
+        // Existing mappings and direct destinations must survive a DNS preference change.
         dns_servers.push(DnsServer {
             tag: "fakeip".into(),
             type_field: Some("fakeip".into()),
@@ -1030,11 +1029,8 @@ pub fn build_dns_config(
             address: None,
             address_resolver: None,
             inet4_range: Some(FAKEIP_INET4_RANGE.to_string()),
-            inet6_range: if enable_ipv6 {
-                Some(FAKEIP_INET6_RANGE.to_string())
-            } else {
-                None
-            },
+            inet6_range: (tun || config.enable_ipv6 == Some(true))
+                .then(|| FAKEIP_INET6_RANGE.to_string()),
         });
     }
 
@@ -1097,11 +1093,7 @@ pub fn build_dns_config(
     // 相同（合取项写死 `platform == "win32"`，而生效值只对 Android 分叉），接上是为了让
     // 「config-engine 里每一处平台相关的 `proxy_mode_type` 判据都读生效值」成为**没有例外的规则**
     // —— 有例外的规则要靠人逐处复核「这个例外今天还成立吗」，而那正是本批修的那类缺陷的成因。
-    let win_loop_risk = deps.platform == "win32"
-        && config
-            .proxy_mode_type
-            .effective_on(Platform::parse(&deps.platform))
-            .is_tun();
+    let win_loop_risk = deps.platform == "win32" && tun;
     // LAN 与 captive 的解析器选择分开，保留 captive 原有公网连通性策略。
     let internal_resolver_tag = if lan_resolver.is_some() {
         "dns-lan"
@@ -1118,14 +1110,15 @@ pub fn build_dns_config(
     };
 
     let enable_ipv6 = config.enable_ipv6.unwrap_or(false);
+    let scoped = tun && deps.proxy_dns_by_route;
     let mut dns_config = DnsConfig {
         servers: dns_servers,
         rules: None,
         // 默认使用国内 DNS 解析。
         final_server: Some("dns-domestic".to_string()),
-        // §B strategy 随 enableIPv6 收敛：开→prefer_ipv4 / 关→ipv4_only。
+        proxy_ipv4_only: (scoped && !enable_ipv6).then_some(true),
         strategy: Some(
-            if enable_ipv6 {
+            if scoped || enable_ipv6 {
                 "prefer_ipv4"
             } else {
                 "ipv4_only"

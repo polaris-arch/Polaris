@@ -1108,9 +1108,21 @@ impl ProxyRuntime {
         config
             .servers
             .retain(|server| nodes.contains_key(&server.id));
-        let tag = polaris_mesh::plan_mesh_exit_route(&config, config.enable_ipv6.unwrap_or(false))
+        // Only project the endpoint tag here. The applied TUN owns the address families.
+        let tag = polaris_mesh::plan_mesh_exit_route(&config, false)
             .and_then(|plan| nodes.get(&plan.server_id).cloned());
         (config, tag)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn tun_carries_ipv6(config: &SingBoxConfig) -> bool {
+        config.inbounds.iter().any(|inbound| {
+            inbound.type_field == "tun"
+                && inbound
+                    .address
+                    .as_ref()
+                    .is_some_and(|addresses| addresses.iter().any(|address| address.contains(':')))
+        })
     }
 
     /// Whether the scoped exit is confirmed or the platform does not need one.
@@ -1213,7 +1225,7 @@ impl ProxyRuntime {
             }
             let current = attempted.as_ref().filter(|attempt| attempt.generation == generation);
             let clear_required = current.is_some_and(|attempt| attempt.clear_required);
-            let Some((config, tag)) = self.emitted_exit_route_config() else {
+            let Some((_config, tag)) = self.emitted_exit_route_config() else {
                 // A missing emitted graph cannot authorize route removal.
                 return if clear_required || self.scoped_exit_pending(generation) {
                     Err("emitted configuration unavailable".into())
@@ -1221,13 +1233,18 @@ impl ProxyRuntime {
                     Ok(())
                 };
             };
-            let ipv6 = config.enable_ipv6.unwrap_or(false);
+            let ipv6 = tag.is_some()
+                && self.runtime_config_baseline.read().ok().is_some_and(|state| {
+                    state.as_ref().is_some_and(|baseline| {
+                        baseline.generation == generation && Self::tun_carries_ipv6(&baseline.generated)
+                    })
+                });
             #[cfg(target_os = "macos")]
             if current.is_some_and(|a| matches!(a.owner, MacosScopedExitOwner::Helper)) {
                 return self
                     .reconcile_legacy_macos_scoped_exit(
                         attempted.as_mut().expect("legacy attempt"),
-                        &config,
+                        &_config,
                         ipv6,
                         status.pid,
                         tag.is_some(),
@@ -1268,7 +1285,7 @@ impl ProxyRuntime {
                 .as_ref()
                 .clone()
                 .retain_lifetime(lease)
-                .set_tailscale_scoped_exit(tag, ipv6 && !clearing)
+                .set_tailscale_scoped_exit(tag, ipv6)
                 .await;
             #[cfg(target_os = "macos")]
             if reply.is_ok()
@@ -1293,7 +1310,7 @@ impl ProxyRuntime {
                     return self
                         .reconcile_legacy_macos_scoped_exit(
                             attempt,
-                            &config,
+                            &_config,
                             ipv6,
                             status.pid,
                             !clearing,

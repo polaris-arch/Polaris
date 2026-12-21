@@ -13,6 +13,7 @@ use crate::user_config::server_config::{Protocol, SecurityMode, ServerConfig};
 fn deps_default() -> GenerateConfigDeps {
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
+        proxy_dns_by_route: false,
         linux_resolved_external: false,
         platform: "linux".into(),
         arch: "x64".into(),
@@ -70,6 +71,26 @@ fn base_config() -> UserConfig {
         proxy_mode: ProxyMode::Smart,
         proxy_mode_type: ProxyModeType::SystemProxy,
         ..Default::default()
+    }
+}
+
+#[test]
+fn tun_ipv6_answer_preference_only_changes_the_dns_policy() {
+    let mut config = base_config();
+    config.proxy_mode_type = ProxyModeType::Tun;
+    let mut deps = deps_default();
+    deps.proxy_dns_by_route = true;
+    deps.lan_resolver_for_dns = Some("192.168.1.1".into());
+    for platform in ["darwin", "linux", "win32", "android", "ios"] {
+        deps.platform = platform.into();
+        config.enable_ipv6 = Some(false);
+        let mut off = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        let dns = off.dns.as_mut().unwrap();
+        assert_eq!(dns.strategy.as_deref(), Some("prefer_ipv4"));
+        assert_eq!(dns.proxy_ipv4_only.take(), Some(true));
+        config.enable_ipv6 = Some(true);
+        let on = generate_sing_box_config(&config, &BTreeMap::new(), &deps).unwrap();
+        assert_eq!(off, on, "{platform}");
     }
 }
 
@@ -1147,6 +1168,7 @@ fn dns_multi_rule_set_with_any_missing_definition_is_removed_as_one_rule() {
         ]),
         final_server: None,
         strategy: None,
+        proxy_ipv4_only: None,
         fakeip: None,
         reverse_mapping: None,
         optimistic: None,

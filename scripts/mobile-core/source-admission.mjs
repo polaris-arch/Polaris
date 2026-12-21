@@ -27,9 +27,12 @@ const exactList = (value, expected) => Array.isArray(value) && value.length === 
 const hex = (value, width) => typeof value === 'string' && value.length === width && /^[0-9a-f]+$/.test(value);
 
 function validateSourcePolicy(policy, source) {
+  const declared = Object.hasOwn(policy ?? {}, 'runtimeCapabilities');
   review(closed(policy, ['schema', 'sourceCommit', 'sourceTree', 'goDirective', 'goVersion', 'toolchain',
-    'vendors']) &&
+    'vendors', ...(declared ? ['runtimeCapabilities'] : [])]) &&
     policy.schema === 'polaris-reviewed-kernel-source-v4', 'complete explicit declaration required');
+  if (declared) review(Array.isArray(policy.runtimeCapabilities) && policy.runtimeCapabilities.every(
+    (name) => ['predefined-neighbor-server-v1', 'tun-proxy-ipv4-only-v1'].includes(name)), 'unknown runtime capability');
   for (const key of ['sourceCommit', 'sourceTree']) {
     review(hex(policy[key], 40) && policy[key] === source[key], key + ' differs');
   }

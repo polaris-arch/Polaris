@@ -405,11 +405,10 @@ fn build_tun_inbound(
 ) -> Option<Inbound> {
     let should_bypass_lan = config.bypass_lan != Some(false);
     let fakeip_ranges: Vec<String> = if uses_fake_ip(config) && deps.platform != "linux" {
-        let mut r = vec![FAKEIP_INET4_RANGE.to_string()];
-        if config.enable_ipv6 == Some(true) {
-            r.push(FAKEIP_INET6_RANGE.to_string());
-        }
-        r
+        vec![
+            FAKEIP_INET4_RANGE.to_string(),
+            FAKEIP_INET6_RANGE.to_string(),
+        ]
     } else {
         vec![]
     };
@@ -426,22 +425,21 @@ fn build_tun_inbound(
     // TUN 地址。提前到排除表之前算：移动端「绕过局域网」要从排除段里挖掉 TUN 自身网段
     // （见 [`mobile_bypass_lan_exclude`]），其余平台对它无依赖。
     let tun_cfg = config.tun_config.as_ref();
-    let mut tun_address = vec![tun_cfg
-        .and_then(|t| t.inet4_address.clone())
-        .unwrap_or_else(|| {
-            if deps.platform == "darwin" {
-                "172.19.0.1/30".into()
-            } else {
-                "172.19.0.1/16".into()
-            }
-        })];
-    if config.enable_ipv6 == Some(true) {
-        tun_address.push(
-            tun_cfg
-                .and_then(|t| t.inet6_address.clone())
-                .unwrap_or_else(|| "fdfe:dcba:9876::1/126".into()),
-        );
-    }
+    // DNS 策略不改变 TUN 的地址族。浏览器缓存、独立 DNS 和 IPv6 字面量也要经过分流。
+    let tun_address = vec![
+        tun_cfg
+            .and_then(|t| t.inet4_address.clone())
+            .unwrap_or_else(|| {
+                if deps.platform == "darwin" {
+                    "172.19.0.1/30".into()
+                } else {
+                    "172.19.0.1/16".into()
+                }
+            }),
+        tun_cfg
+            .and_then(|t| t.inet6_address.clone())
+            .unwrap_or_else(|| "fdfe:dcba:9876::1/126".into()),
+    ];
 
     let mut exclude_addr: Vec<String> = if deps.platform == "win32" && should_bypass_lan {
         let bypass = bypass_lan_cidrs(&effective_bypass_lan(&UConfigBypass(config)));

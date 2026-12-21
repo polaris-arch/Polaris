@@ -386,17 +386,29 @@ fn tun_mac_has_http_proxy_platform() {
 }
 
 #[test]
-fn tun_ipv6_address_when_enabled() {
-    let config = UserConfig {
-        proxy_mode_type: ProxyModeType::Tun,
-        enable_ipv6: Some(true),
-        ..Default::default()
-    };
-    let inbounds = build_inbounds(&config, &deps_linux());
-    let tun = &inbounds[1];
-    let addr = tun.address.as_ref().unwrap();
-    assert_eq!(addr.len(), 2); // v4 + v6
-    assert!(addr[1].contains("::"));
+fn tun_keeps_both_families_across_dns_preferences() {
+    for platform in ["linux", "darwin", "win32", "ios", "android"] {
+        let mut deps = deps_linux();
+        deps.platform = platform.into();
+        let mut config = UserConfig {
+            proxy_mode_type: ProxyModeType::Tun,
+            ..Default::default()
+        };
+        let inbound = |config: &UserConfig| {
+            build_inbounds(config, &deps)
+                .into_iter()
+                .find(|i| i.type_field == "tun")
+                .unwrap()
+        };
+        let tun = inbound(&config);
+        let addr = tun.address.as_ref().unwrap();
+        assert_eq!(addr.len(), 2, "{platform}");
+        assert!(addr[1].contains("::"));
+        for enabled in [false, true] {
+            config.enable_ipv6 = Some(enabled);
+            assert_eq!(inbound(&config), tun, "{platform}");
+        }
+    }
 }
 
 #[test]

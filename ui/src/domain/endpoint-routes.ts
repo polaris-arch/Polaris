@@ -181,7 +181,7 @@ export const TAILNET_CGNAT = '100.64.0.0/10';
 /**
  * Tailscale v6 tailnet 段（固定 ULA 前缀，Tailscale 官方把所有 tailnet v6 地址分配于此）。tailnet peer 的 v6 IP
  * 都在此；**⊂ bypass-LAN 的 `fc00::/7`（v6 ULA 全段）** → Windows 下会被 bypassLAN 内核排除出 TUN，须与 v4 tailnet
- * 同样 force-route + Windows carve 开洞（`subtractCidrs` v6-aware 自动挖 fd7a 洞），否则 enableIPv6 开启时 v6 tailnet
+ * 同样 force-route + Windows carve 开洞（`subtractCidrs` v6-aware 自动挖 fd7a 洞），否则 v6 tailnet
  * 流量去 exit 而非走 tailnet（缺此段的原 bug）。FakeIP 假 v6 段 `2001:2::/48` 在 benchmarking 保留段、不占 ULA，与此零相交。
  */
 export const TAILNET_ULA_V6 = 'fd7a:115c:a1e0::/48';
@@ -207,8 +207,7 @@ export function endpointForcedRouteCidrs(server: ServerConfig): string[] {
     raw = stripCatchAll(server.wireguardSettings?.allowedIPs);
   } else if (p === 'tailscale') {
     // 与 WireGuard 分支对齐：剥 catch-all（0/0），TS 全隧道走 exitNode，routes 不该承载 0.0.0.0/0。
-    // 两族 tailnet 段恒发（v4 CGNAT + v6 ULA）：v6 段实际生效由全局 enableIPv6 门控——关闭时 AAAA 抑制、无 v6 流量，
-    // force-route 规则携 v6 ip_cidr 无害；开启时确保 v6 tailnet peer（fd7a:115c:a1e0::/48）走 tailnet 而非 exit（原缺此段=bug）。
+    // 两族 tailnet 段恒发，确保 IPv6 字面量和已缓存地址也能访问组网节点。
     raw = [TAILNET_CGNAT, TAILNET_ULA_V6, ...stripCatchAll(server.tailscaleSettings?.routes)];
   } else if (declaresMeshRoutes(p)) {
     // 用户手填的内网段（这几个协议的段本由服务端运行期 push、配置期不可知）。去 catch-all 与另两支
@@ -523,7 +522,7 @@ export function meshNodeCarriesFullTunnel(server: ServerConfig): boolean {
 
 /**
  * WireGuard peer.allowed_ips（Layer A，栈内 cryptokey routing，**永不碰系统 main 表**）：
- *   - allowInternet=on  → dedup(specific ∪ {0.0.0.0/0, ::/0})（两族全给，不按地址族裁剪，v6 取舍交全局 enableIPv6）
+ *   - allowInternet=on  → dedup(specific ∪ {0.0.0.0/0, ::/0})（保留两个地址族）
  *   - allowInternet=off → specific（仅承载列表网段）；**specific 为空 → 返回 null**（空 allowed_ips 会让 sing-box
  *     FATAL，sing-box 1.13.13 实测 `missing allowed ips for peer 0` → 调用方据 null 跳过发射该 endpoint）。
  * specific 复用 endpointForcedRouteCidrs（WG=allowedIPs 去 catch-all、trim 去重）。

@@ -5580,11 +5580,21 @@ impl ProxyRuntime {
         // Ownership is fixed for this running generation. Host DNS enable/disable
         // is handled by the checked host-effect transaction, never an IPC snapshot.
         deps.linux_resolved_external = baseline.deps.linux_resolved_external;
-        deps.neighbor_dns_fallback &= capabilities.fields.iter().any(|field| {
-            field.effective_path == "dns.rules"
-                && field.variant == crate::runtime::core_identity::PREDEFINED_NEIGHBOR_SERVER
-                && field.update_class == daemon::RuntimeUpdateClass::LocalReplace as i32
-        });
+        let local_replace = |path: &str, variant: &str| {
+            capabilities.fields.iter().any(|field| {
+                field.effective_path == path
+                    && field.variant == variant
+                    && field.update_class == daemon::RuntimeUpdateClass::LocalReplace as i32
+            })
+        };
+        deps.neighbor_dns_fallback &= local_replace(
+            "dns.rules",
+            crate::runtime::core_identity::PREDEFINED_NEIGHBOR_SERVER,
+        );
+        deps.proxy_dns_by_route &= local_replace(
+            "dns.proxy_ipv4_only",
+            crate::runtime::core_identity::TUN_PROXY_IPV4_ONLY,
+        );
         if let Some(endpoint) = baseline.management.as_ref() {
             deps.tailscale_api_port = endpoint.port;
         }
@@ -6601,18 +6611,18 @@ impl ProxyRuntime {
             let old_endpoint = system_tailscale(&baseline.generated);
             let new_endpoint = system_tailscale(&generated);
             let before = old_endpoint.and_then(|endpoint| {
-                let (config, tag) = self.emitted_exit_route_config()?;
-                let tag = tag.filter(|tag| tag == &endpoint.tag)?;
-                Some((tag, config.enable_ipv6.unwrap_or(false)))
+                let (_, tag) = self.emitted_exit_route_config()?;
+                tag.filter(|tag| tag == &endpoint.tag)
             });
             let after = new_endpoint.and_then(|endpoint| {
-                let (config, tag) = Self::project_scoped_exit_config(typed.clone(), &targets);
-                let tag = tag.filter(|tag| tag == &endpoint.tag)?;
-                Some((tag, config.enable_ipv6.unwrap_or(false)))
+                let (_, tag) = Self::project_scoped_exit_config(typed.clone(), &targets);
+                tag.filter(|tag| tag == &endpoint.tag)
             });
             before != after
                 || (before.is_some()
                     && (system_tailscale_changed
+                        || Self::tun_carries_ipv6(&baseline.generated)
+                            != Self::tun_carries_ipv6(&generated)
                         || old_endpoint.and_then(|ep| ep.exit_node.as_ref())
                             != new_endpoint.and_then(|ep| ep.exit_node.as_ref())))
         };

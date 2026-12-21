@@ -361,6 +361,7 @@ fn generate_config_matches_polaris_snapshot() {
         // 构造 deps：对齐 config-snapshot.test.ts snap() 的默认注入值。
         let deps = GenerateConfigDeps {
             neighbor_dns_fallback: false,
+            proxy_dns_by_route: false,
             linux_resolved_external: false,
             platform: case.platform.clone(),
             arch: "x86_64".into(),
@@ -585,6 +586,7 @@ fn resource_missing_world_never_falls_back_to_plaintext_direct() {
             scenario_deps(&case.name);
         let deps = GenerateConfigDeps {
             neighbor_dns_fallback: false,
+            proxy_dns_by_route: false,
             linux_resolved_external: false,
             platform: case.platform.clone(),
             arch: "x86_64".into(),
@@ -817,6 +819,7 @@ fn builtin_res_ref_survives_into_generated_config() {
 
     let deps = GenerateConfigDeps {
         neighbor_dns_fallback: false,
+        proxy_dns_by_route: false,
         linux_resolved_external: false,
         // 金样同款「.srs 都在」的世界（真机播种后的常态）。
         is_valid_srs_fn: snapshot_is_valid_srs,
@@ -895,6 +898,7 @@ fn builtin_res_ref_missing_srs_emits_warn_through_production_wiring() {
     let config = smart_config_with_rule_set_ref("res:builtin:geosite-netflix");
     let deps = GenerateConfigDeps {
         neighbor_dns_fallback: false,
+        proxy_dns_by_route: false,
         linux_resolved_external: false,
         is_valid_srs_fn: |_| false, // 首装态：一个 .srs 都不在
         log: capture,
@@ -965,6 +969,7 @@ fn rule_set_rule(id: &str, value: &str) -> polaris_config_engine::user_config::r
 fn scenario_deps_base() -> GenerateConfigDeps {
     GenerateConfigDeps {
         neighbor_dns_fallback: false,
+        proxy_dns_by_route: false,
         linux_resolved_external: false,
         platform: "linux".into(),
         arch: "x86_64".into(),
@@ -1134,6 +1139,7 @@ fn every_domain_resolver_reference_resolves_to_a_dns_server_tag() {
             scenario_deps(&case.name);
         let deps = GenerateConfigDeps {
             neighbor_dns_fallback: false,
+            proxy_dns_by_route: false,
             linux_resolved_external: false,
             platform: case.platform.clone(),
             arch: "x86_64".into(),

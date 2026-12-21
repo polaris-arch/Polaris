@@ -78,13 +78,14 @@ fn inbounds_matches_polaris_golden() {
             .map(|ib| serde_json::to_value(ib).unwrap())
             .collect();
 
-        // 冻结的 TS builder 在 Linux 上未发射接口名；Rust 侧为 systemd-resolved 的 per-link
-        // 接管新增稳定名。只在 harness 做这一条有意分叉，不手改上游夹具。
+        // 保留冻结的 TS 参照。Linux 有稳定接口名，TUN 双栈也不再受 DNS 开关控制。
         let mut ts_normalized: Vec<serde_json::Value> = case.output.to_vec();
-        if case.input.platform == "linux" {
-            if let Some(tun) = ts_normalized.iter_mut().find(|value| {
-                value.get("tag").and_then(serde_json::Value::as_str) == Some("tun-in")
-            }) {
+        if let Some(tun) = ts_normalized.iter_mut().find(|v| v["tag"] == "tun-in") {
+            let addresses = tun["address"].as_array_mut().unwrap();
+            if addresses.len() == 1 {
+                addresses.push("fdfe:dcba:9876::1/126".into());
+            }
+            if case.input.platform == "linux" {
                 tun.as_object_mut().expect("tun inbound 必须是对象").insert(
                     "interface_name".into(),
                     polaris_helper_proto::linux_dns::TUN_INTERFACE_NAME.into(),

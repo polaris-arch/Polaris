@@ -1258,7 +1258,7 @@ pub fn build_route_config_with_report(
         let mut fakeip_ranges: Vec<String> = Vec::new();
         if uses_fake_ip(config.dns_config.as_ref().and_then(|d| d.enable_fake_ip)) {
             fakeip_ranges.push(FAKEIP_INET4_RANGE.to_string());
-            if config.enable_ipv6 == Some(true) {
+            if tun || config.enable_ipv6 == Some(true) {
                 fakeip_ranges.push(FAKEIP_INET6_RANGE.to_string());
             }
         }

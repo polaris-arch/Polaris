@@ -799,7 +799,7 @@
       "desktopNotificationsDesc": "代理出現嚴重錯誤時跳出系統通知",
       "autoCheckUpdate": "啟動時檢查更新",
       "rememberWindowSize": "記憶視窗大小",
-      "enableIPv6": "啟用 IPv6",
+      "enableIPv6": "代理網域 IPv6",
       "autoPrivacyMode": "自動隱私鎖",
       "autoPrivacyModeDesc": "閒置 10 分鐘後鎖定介面，以系統驗證或 Polaris 密碼解鎖。不影響代理執行",
       "privacyPassword": "Polaris 密碼",
@@ -848,7 +848,7 @@
       "language": "語言"
     },
     "network": {
-      "enableIPv6Desc": "啟用系統全域的 IPv6 解析與路由。出口節點不支援 IPv6 時，走 IPv6 的連線會一直等到逾時。",
+      "enableIPv6Desc": "關閉後，代理網域只傳回 IPv4 位址，直連網域依原則解析。已取得的 IPv6 位址仍依 TUN 規則分流。",
       "ipv6NodeFakeIpHint": "若節點不支援 IPv6，部分網站可能無法存取；建議開啟 FakeIP。",
       "enableFakeIpAction": "一鍵開 FakeIP",
       "updateAndSpeedTest": "更新與測速",

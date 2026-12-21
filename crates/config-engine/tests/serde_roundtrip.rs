@@ -201,6 +201,7 @@ fn dns_final_keyword_field_renamed() {
         strategy: None,
         fakeip: None,
         reverse_mapping: None,
+        proxy_ipv4_only: None,
         optimistic: None,
         timeout: None,
     };

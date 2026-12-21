@@ -51,7 +51,45 @@ fn user_inbounds(config: &UserConfig, platform: &str) -> Vec<Inbound> {
         observed_tailnet_addresses: Default::default(),
         loopback_auth: None,
     };
-    build_inbounds(config, &deps)
+    let mut rows = build_inbounds(config, &deps);
+    project_linux_tun(&mut rows, platform);
+    rows
+}
+
+/// A new Linux TUN inherits the default sysctl. A missing upstream IPv6
+/// route alone is not a reason to skip capture (the uplink may change).
+fn linux_tun_ipv4_only() -> bool {
+    use std::fs::read_to_string;
+    let Ok(value) = read_to_string("/proc/sys/net/ipv6/conf/default/disable_ipv6") else {
+        return read_to_string("/sys/module/ipv6/parameters/disable")
+            .is_ok_and(|v| v.trim() == "1");
+    };
+    // Do not skip capture if another interface still has a global address.
+    value.trim() == "1"
+        && read_to_string("/proc/net/if_inet6").is_ok_and(|table| {
+            table
+                .lines()
+                .all(|row| row.split_ascii_whitespace().nth(3) != Some("00"))
+        })
+}
+
+// Preflight, cold start and hot apply must agree on which families can be forwarded.
+fn project_linux_tun(rows: &mut [Inbound], platform: &str) -> bool {
+    if platform != "linux" {
+        return false;
+    }
+    let Some(addresses) = rows
+        .iter_mut()
+        .find(|row| row.type_field == "tun")
+        .and_then(|row| row.address.as_mut())
+    else {
+        return false;
+    };
+    if !linux_tun_ipv4_only() {
+        return false;
+    }
+    addresses.retain(|addr| !addr.contains(':'));
+    true
 }
 
 fn read_forwarding(ipv6: bool) -> Result<String, ()> {
@@ -72,6 +110,12 @@ fn read_forwarding(ipv6: bool) -> Result<String, ()> {
 /// Cold start and hot apply both pass their generated config through here, so
 /// the same saved config and forwarding fact always emit the same TUN.
 pub(super) fn check(config: &mut SingBoxConfig, platform: &str) -> Result<(), &'static str> {
+    if project_linux_tun(&mut config.inbounds, platform) {
+        if let Some(dns) = &mut config.dns {
+            dns.strategy = Some("ipv4_only".into());
+            dns.proxy_ipv4_only = None;
+        }
+    }
     gate_inbounds(&mut config.inbounds, platform, read_forwarding)
 }
 

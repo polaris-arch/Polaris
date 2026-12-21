@@ -284,7 +284,7 @@ fn android_bypass_lan_default_list_golden() {
     let cfg: UserConfig =
         serde_json::from_str(r#"{"servers":[],"selectedServerId":null,"proxyModeType":"tun"}"#)
             .unwrap();
-    let expected = [
+    let mut expected = [
         "10.0.0.0/8",
         "100.64.0.0/10",
         "169.254.0.0/16",
@@ -298,16 +298,31 @@ fn android_bypass_lan_default_list_golden() {
         "224.0.0.0/4",
         "233.252.0.0/24",
         "240.0.0.0/4",
-        "fc00::/7",
-        "fe80::/10",
     ]
-    .map(String::from);
+    .map(String::from)
+    .to_vec();
+    // Each split from /7 to /126 leaves exactly one sibling outside the TUN prefix.
+    let ula = polaris_config_engine::user_config::cidr::subtract_cidrs(
+        &["fc00::/7".into()],
+        &["fdfe:dcba:9876::/126".into()],
+    );
+    assert_eq!(ula.len(), 126 - 7);
+    expected.extend(ula);
+    expected.push("fe80::/10".into());
     let got = tun_exclude(&cfg, &deps("android"));
     assert_eq!(
         got.as_deref(),
         Some(expected.as_slice()),
         "Android 缺省「绕过局域网」排除表金样不符"
     );
+    let got = got.unwrap();
+    for ip in [
+        "fdfe:dcba:9875:ffff:ffff:ffff:ffff:ffff",
+        "fdfe:dcba:9876::4",
+    ] {
+        assert!(got.iter().any(|cidr| covers(cidr, ip)));
+    }
+    assert!(!got.iter().any(|cidr| covers(cidr, "fdfe:dcba:9876::2")));
 }
 
 /// 判据（本批验收的那一条）：**开着时含 RFC1918 三段、且一条回环都没有**；关掉时整个字段不发。

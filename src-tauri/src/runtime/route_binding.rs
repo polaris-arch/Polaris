@@ -236,10 +236,10 @@ pub(crate) fn fail_open_runtime_binding_plan(
 /// 在 TUN 接管系统路由之前生成会话级绑定。任何单目标失败都 fail-open：该节点继续使用 sing-box
 /// `auto_detect_interface`；其余成功节点不受影响。整轮有硬预算，不能把坏 DNS/路由工具拖进冷启动关键路径。
 pub async fn plan_runtime_bindings(config: &UserConfig) -> RuntimeBindingPlan {
-    plan_candidates(
-        hot_switch_runtime_binding_candidates(Platform::current(), config),
-        config.enable_ipv6 == Some(true),
-    )
+    plan_candidates(hot_switch_runtime_binding_candidates(
+        Platform::current(),
+        config,
+    ))
     .await
 }
 
@@ -251,10 +251,7 @@ pub async fn plan_runtime_bindings(config: &UserConfig) -> RuntimeBindingPlan {
 ///   FakeIP，并入时丢弃，等同没解析出。
 /// - 路由：比默认路由更具体的物理路由优先于 TUN 路由，查询结果就是那张网卡；没有这种路由时，节点与
 ///   默认探针同样落在 TUN 上，分类为跟随默认出口。
-pub(crate) async fn reprobe_unresolved_roots(
-    plan: &mut RuntimeBindingPlan,
-    allow_ipv6: bool,
-) -> bool {
+pub(crate) async fn reprobe_unresolved_roots(plan: &mut RuntimeBindingPlan) -> bool {
     let candidates: Vec<Candidate> = plan
         .unresolved_roots
         .iter()
@@ -271,7 +268,7 @@ pub(crate) async fn reprobe_unresolved_roots(
         "网络变化：对 {} 个没有探针 IP 的未决根补探一次",
         candidates.len()
     );
-    merge_reprobed_roots(plan, plan_candidates(candidates, allow_ipv6).await)
+    merge_reprobed_roots(plan, plan_candidates(candidates).await)
 }
 
 /// 把补探结果并进计划；仍没解析出的根保持原样。需要特殊绑定的根记下 IP 但留在未决集合：在跑的
@@ -292,7 +289,7 @@ fn merge_reprobed_roots(plan: &mut RuntimeBindingPlan, reprobed: RuntimeBindingP
     needs_binding
 }
 
-async fn plan_candidates(candidates: Vec<Candidate>, allow_ipv6: bool) -> RuntimeBindingPlan {
+async fn plan_candidates(candidates: Vec<Candidate>) -> RuntimeBindingPlan {
     let covered_roots: BTreeSet<String> = candidates
         .iter()
         .map(|candidate| candidate.server_id.clone())
@@ -323,7 +320,7 @@ async fn plan_candidates(candidates: Vec<Candidate>, allow_ipv6: bool) -> Runtim
             let Ok(_permit) = limiter.acquire_owned().await else {
                 return RouteProbeOutcome::Unresolved { server_ids, host };
             };
-            let Some(ip) = resolve_route_probe_ip(&host, allow_ipv6).await else {
+            let Some(ip) = resolve_route_probe_ip(&host).await else {
                 return RouteProbeOutcome::Unresolved { server_ids, host };
             };
             let decision = match query_route_interface(ip).await {
@@ -543,10 +540,10 @@ fn normalize_host(raw: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-async fn resolve_route_probe_ip(host: &str, allow_ipv6: bool) -> Option<IpAddr> {
+// Match the node dialer: prefer IPv4, but keep an IPv6-only node independent
+// of the DNS answer preference for client sites.
+async fn resolve_route_probe_ip(host: &str) -> Option<IpAddr> {
     if let Ok(ip) = host.parse::<IpAddr>() {
-        // `enableIPv6` 约束域名的 AAAA 选择，不得把用户明确填写的 IPv6 节点地址当成“不可解析”。
-        // 字面量无需 DNS，且三平台路由 API 都支持按 v6 目的查询。
         return Some(ip);
     }
     let resolved = tokio::time::timeout(LOOKUP_TIMEOUT, tokio::net::lookup_host((host, 0)))
@@ -561,7 +558,7 @@ async fn resolve_route_probe_ip(host: &str, allow_ipv6: bool) -> Option<IpAddr> 
             _ => {}
         }
     }
-    allow_ipv6.then_some(first_v6).flatten()
+    first_v6
 }
 
 async fn query_route_interface(ip: IpAddr) -> Option<String> {

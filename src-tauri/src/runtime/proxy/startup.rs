@@ -2146,11 +2146,21 @@ impl ProxyRuntime {
                 &pool_ports,
                 &config,
             );
-            deps.neighbor_dns_fallback = user_config
+            if user_config
                 .proxy_mode_type
                 .effective_on(self.helper.platform())
                 .is_tun()
-                && crate::runtime::core_identity::selected_supports_predefined_neighbor();
+            {
+                use crate::runtime::core_identity;
+                let fields = core_identity::selected_runtime_capabilities().unwrap_or_default();
+                deps.neighbor_dns_fallback = cfg!(any(target_os = "linux", target_os = "macos"))
+                    && fields
+                        .iter()
+                        .any(|entry| entry == core_identity::PREDEFINED_NEIGHBOR_SERVER);
+                deps.proxy_dns_by_route = fields
+                    .iter()
+                    .any(|entry| entry == core_identity::TUN_PROXY_IPV4_ONLY);
+            }
             if dashboard_enabled_on(
                 Platform::parse(&deps.platform),
                 user_config.singbox_dashboard,
@@ -3656,11 +3666,8 @@ impl ProxyRuntime {
                     interface_fingerprints_differ(before, after, managed_tun_alias)
                 })
         {
-            inferred_binding_changed_while_starting = reprobe_unresolved_roots(
-                &mut runtime_binding_plan,
-                user_config.enable_ipv6 == Some(true),
-            )
-            .await;
+            inferred_binding_changed_while_starting =
+                reprobe_unresolved_roots(&mut runtime_binding_plan).await;
         }
         let explicit_unavailable = runtime_binding_fingerprint
             .as_ref()
@@ -5093,6 +5100,7 @@ impl ProxyRuntime {
         GenerateConfigDeps {
             // Startup supplies ownership from its already validated UserConfig.
             neighbor_dns_fallback: false,
+            proxy_dns_by_route: false,
             linux_resolved_external: false,
             platform: platform_tag().to_string(),
             arch: std::env::consts::ARCH.to_string(),

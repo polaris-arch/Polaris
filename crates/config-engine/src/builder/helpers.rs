@@ -371,18 +371,10 @@ pub enum NodeResolverCtx {
     Rule,
 }
 
-/// 节点 **dial 侧** `domain_resolver` 的下发形态。上游 `getNodeDialDomainResolver`（`a942c60`，#335）。
-///
-/// - `enable_ipv6 = false`：顶层 `dns.strategy` 是 `ipv4_only`（为 #57 抑制目标站点 AAAA），
-///   它会连**节点域名**一起掐掉 AAAA ⇒ AAAA-only 的节点域名解析为空、整条代理不可用。
-///   故此处下发结构化形态，**逐载体**把 dial 侧策略覆盖成 `prefer_ipv4`（v4 优先、可回落 v6）。
-///   为什么不能只改 `route.default_domain_resolver` 一处：见 [`DomainResolver`] 的 loopback 对照。
-/// - `enable_ipv6 = true`：顶层已是 `prefer_ipv4`，无需覆盖 → 保持纯 tag 字符串，
-///   **该分支生成的 config 字节零变化**（这是本次修复的硬约束，金样 delta 不得落到这支上）。
-///
-/// 顶层 `dns.strategy` 本身一字未动：#57 对目标站点的 AAAA 抑制原样保留。
-pub fn get_node_dial_domain_resolver(tag: &str, enable_ipv6: bool) -> DomainResolver {
-    if enable_ipv6 {
+/// #335: node hostnames may have only AAAA records. Inherit the default
+/// only when it is dual-stack and won't change with the client DNS policy.
+pub fn get_node_dial_domain_resolver(tag: &str, inherit_dual_stack: bool) -> DomainResolver {
+    if inherit_dual_stack {
         DomainResolver::Tag(tag.to_string())
     } else {
         DomainResolver::Detailed {

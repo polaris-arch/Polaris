@@ -3952,7 +3952,8 @@
               {
                 "tag": "fakeip",
                 "type": "fakeip",
-                "inet4_range": "198.18.0.0/15"
+                "inet4_range": "198.18.0.0/15",
+                "inet6_range": "2001:2::/48"
               },
               {
                 "tag": "dns-mdns",
@@ -4240,7 +4241,8 @@
               "type": "tun",
               "tag": "tun-in",
               "address": [
-                "172.19.0.1/16"
+                "172.19.0.1/16",
+                "fdfe:dcba:9876::1/126"
               ],
               "mtu": 1350,
               "auto_route": true,
@@ -4747,7 +4749,8 @@
               {
                 "tag": "fakeip",
                 "type": "fakeip",
-                "inet4_range": "198.18.0.0/15"
+                "inet4_range": "198.18.0.0/15",
+                "inet6_range": "2001:2::/48"
               },
               {
                 "tag": "dns-mdns",
@@ -5035,7 +5038,8 @@
               "type": "tun",
               "tag": "tun-in",
               "address": [
-                "172.19.0.1/30"
+                "172.19.0.1/30",
+                "fdfe:dcba:9876::1/126"
               ],
               "mtu": 1350,
               "auto_route": true,
@@ -5552,7 +5556,8 @@
               {
                 "tag": "fakeip",
                 "type": "fakeip",
-                "inet4_range": "198.18.0.0/15"
+                "inet4_range": "198.18.0.0/15",
+                "inet6_range": "2001:2::/48"
               },
               {
                 "tag": "dns-mdns",
@@ -5840,7 +5845,8 @@
               "type": "tun",
               "tag": "tun-in",
               "address": [
-                "172.19.0.1/16"
+                "172.19.0.1/16",
+                "fdfe:dcba:9876::1/126"
               ],
               "mtu": 1350,
               "auto_route": true,
@@ -21508,7 +21514,8 @@
               {
                 "tag": "fakeip",
                 "type": "fakeip",
-                "inet4_range": "198.18.0.0/15"
+                "inet4_range": "198.18.0.0/15",
+                "inet6_range": "2001:2::/48"
               },
               {
                 "tag": "dns-mdns",
@@ -21808,7 +21815,8 @@
               "type": "tun",
               "tag": "tun-in",
               "address": [
-                "172.19.0.1/16"
+                "172.19.0.1/16",
+                "fdfe:dcba:9876::1/126"
               ],
               "mtu": 1350,
               "auto_route": true,
@@ -23351,7 +23359,8 @@
               {
                 "tag": "fakeip",
                 "type": "fakeip",
-                "inet4_range": "198.18.0.0/15"
+                "inet4_range": "198.18.0.0/15",
+                "inet6_range": "2001:2::/48"
               },
               {
                 "tag": "dns-mdns",
@@ -23639,7 +23648,8 @@
               "type": "tun",
               "tag": "tun-in",
               "address": [
-                "172.19.0.1/16"
+                "172.19.0.1/16",
+                "fdfe:dcba:9876::1/126"
               ],
               "mtu": 1350,
               "auto_route": true,
@@ -27209,7 +27219,8 @@
               {
                 "tag": "fakeip",
                 "type": "fakeip",
-                "inet4_range": "198.18.0.0/15"
+                "inet4_range": "198.18.0.0/15",
+                "inet6_range": "2001:2::/48"
               },
               {
                 "tag": "dns-mdns",
@@ -27497,7 +27508,8 @@
               "type": "tun",
               "tag": "tun-in",
               "address": [
-                "172.19.0.1/16"
+                "172.19.0.1/16",
+                "fdfe:dcba:9876::1/126"
               ],
               "mtu": 1350,
               "auto_route": true,
@@ -28009,7 +28021,8 @@
               {
                 "tag": "fakeip",
                 "type": "fakeip",
-                "inet4_range": "198.18.0.0/15"
+                "inet4_range": "198.18.0.0/15",
+                "inet6_range": "2001:2::/48"
               },
               {
                 "tag": "dns-mdns",
@@ -28297,7 +28310,8 @@
               "type": "tun",
               "tag": "tun-in",
               "address": [
-                "172.19.0.1/16"
+                "172.19.0.1/16",
+                "fdfe:dcba:9876::1/126"
               ],
               "mtu": 1350,
               "auto_route": true,

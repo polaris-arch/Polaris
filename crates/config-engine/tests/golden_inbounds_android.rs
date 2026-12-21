@@ -168,12 +168,30 @@ fn android_inbounds_match_golden() {
     let mut failures = Vec::new();
     for case in &fixture.cases {
         let got = run_case(case);
-        if got != case.output {
+        let mut expected = case.output.clone();
+        // The original inputs predate dual-stack TUN. Preserve the LAN bypass
+        // except for the tunnel subnet, including the DNS endpoint at ::2.
+        for tun in expected.iter_mut().filter(|row| row["type"] == "tun") {
+            tun["address"]
+                .as_array_mut()
+                .unwrap()
+                .push("fdfe:dcba:9876::1/126".into());
+            if case.input.platform == "android" {
+                let excludes = tun["route_exclude_address"].as_array_mut().unwrap();
+                let ula = excludes.iter().position(|c| c == "fc00::/7").unwrap();
+                let subnets = polaris_config_engine::user_config::cidr::subtract_cidrs(
+                    &["fc00::/7".into()],
+                    &["fdfe:dcba:9876::/126".into()],
+                );
+                excludes.splice(ula..=ula, subnets.into_iter().map(serde_json::Value::from));
+            }
+        }
+        if got != expected {
             failures.push(format!(
                 "[{}] @ {}\n  期望: {}\n  实得: {}",
                 case.name,
                 case.input.platform,
-                serde_json::to_string(&case.output).unwrap(),
+                serde_json::to_string(&expected).unwrap(),
                 serde_json::to_string(&got).unwrap()
             ));
         }
