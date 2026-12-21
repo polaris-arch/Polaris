@@ -455,6 +455,18 @@ struct Listener {
     worker: Option<JoinHandle<()>>,
 }
 impl Listener {
+    fn denied_tcp(allowed_udp: &Self) -> Self {
+        // The "both" policy also allows TCP on the UDP service's port. Keep
+        // any collision bound while the OS assigns a different TCP port.
+        let ipv6 = allowed_udp.address.is_ipv6();
+        let listener = Self::tcp_on(ipv6);
+        if listener.port == allowed_udp.port {
+            Self::tcp_on(ipv6)
+        } else {
+            listener
+        }
+    }
+
     fn tcp_on(ipv6: bool) -> Self {
         let socket = bind_tcp(if ipv6 { "[::1]:0" } else { "127.0.0.1:0" }).unwrap();
         socket.set_nonblocking(true).unwrap();
@@ -1016,8 +1028,8 @@ fn wireguard_family(core: &Path, ipv6: bool) {
     };
     let family = if ipv6 { "IPv6" } else { "IPv4" };
     let a_tcp = Listener::tcp_on(ipv6);
-    let a_denied_tcp = Listener::tcp_on(ipv6);
     let a_udp = Listener::udp_on(false, ipv6);
+    let a_denied_tcp = Listener::denied_tcp(&a_udp);
     let b_tcp = Listener::tcp_on(ipv6);
     let b_udp = Listener::udp_on(false, ipv6);
     let upstream = Listener::udp(true);
@@ -1494,8 +1506,8 @@ fn masque_family(core: &Path, ipv6: bool) {
     };
     let family = if ipv6 { "IPv6" } else { "IPv4" };
     let a_tcp = Listener::tcp_on(ipv6);
-    let a_denied_tcp = Listener::tcp_on(ipv6);
     let a_udp = Listener::masque_udp_echo(ipv6);
+    let a_denied_tcp = Listener::denied_tcp(&a_udp);
     let b_tcp = Listener::tcp_on(ipv6);
     let b_udp = Listener::masque_udp_echo(ipv6);
     let upstream = Listener::udp(true);
