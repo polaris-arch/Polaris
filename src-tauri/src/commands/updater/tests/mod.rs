@@ -1875,7 +1875,7 @@ fn portable_reminder_is_read_only_and_confirmed_install_requires_fresh_custody()
 #[test]
 fn every_failure_path_emits_an_error_progress_event() {
     let body =
-        crate::commands::guard_scan::top_level_fn_body(src(), "pub async fn update_download(");
+        crate::commands::guard_scan::top_level_fn_body(src(), "async fn update_download_inner(");
     let errors = body.matches("ApiResponse::err").count();
     let emits = body.matches("emit(ProgressStage::Failed(").count();
     assert!(errors > 0, "锚点消失：守卫已失去判据");
@@ -1978,11 +1978,11 @@ fn the_no_download_path_never_claims_a_download() {
     // ── 那两发推送必须落在这条 `let-else` 的 else 体内 ──
     for (needle, why) in [
             (
-                "push_popup_state(&app, UpdatePopupState::no_update(",
+                "UpdatePopupState::no_update(popup.version.clone())",
                 "「没有可下的东西」仍须把弹窗推出 progress（否则永远转圈），且必须推 `no_update` 那一档",
             ),
             (
-                "schedule_popup_auto_close(&app, NO_UPDATE_AUTO_CLOSE_MS)",
+                "schedule_popup_auto_close(&app, NO_UPDATE_AUTO_CLOSE_MS, receipt)",
                 "`noupdate` 终态没有排自动关窗，或沿用了 done 的 800ms —— 后者一闪而过，等于没说",
             ),
         ] {

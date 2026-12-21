@@ -74,6 +74,52 @@ impl<T: PopupTransport> PopupSession<T> {
     }
 }
 
+/// A delayed dismissal can only act on the terminal publication that armed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PopupAutoClose {
+    generation: NonZeroU64,
+    publication_revision: NonZeroU64,
+}
+
+impl<T: PopupTransport> PopupSession<T> {
+    /// Obtain a close receipt only while the expected terminal phase is current.
+    #[must_use]
+    pub fn auto_close_receipt(&self, expected: PopupPhase) -> Option<PopupAutoClose> {
+        if !matches!(expected, PopupPhase::Done | PopupPhase::NoUpdate)
+            || self.last_state()?.phase != expected
+        {
+            return None;
+        }
+        Some(PopupAutoClose {
+            generation: NonZeroU64::new(self.generation())?,
+            publication_revision: NonZeroU64::new(self.publication_revision)?,
+        })
+    }
+}
+
+impl PopupAutoClose {
+    /// Match and enqueue dismissal under the host's session lock. The callback
+    /// must be nonblocking and address the matched window instance, not a later
+    /// lookup by label. A rejected enqueue preserves the current session.
+    pub fn dismiss<T: PopupTransport, E>(
+        self,
+        slot: &mut Option<PopupSession<T>>,
+        enqueue: impl FnOnce() -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let matches = slot.as_ref().is_some_and(|session| {
+            session.generation() == self.generation.get()
+                && session.publication_revision == self.publication_revision.get()
+                && session.last_state().is_some()
+        });
+        if !matches {
+            return Ok(false);
+        }
+        enqueue()?;
+        *slot = None;
+        Ok(true)
+    }
+}
+
 fn project(state: &UpdatePopupState) -> (PopupBody<'_>, &'static [PopupAction]) {
     use PopupAction::{Cancel, Close, Later, ManualDownload, Retry, Skip, Update, ViewLog};
     let version = state.version.as_deref();

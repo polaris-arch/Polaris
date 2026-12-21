@@ -10,7 +10,7 @@ current Tauri popup remains the shipping route.
 | Placement | `runtime/update_popup.rs:256–269` converts current monitor full physical size/origin to logical coordinates, then truncates edge and subtracts window extent plus 16px. It does **not** use the work area despite the comment. Monitor lookup failure leaves default placement. Preserve this effective anchor unless product expressly chooses a work-area change. Existing transport resizes without anchoring again (lines 71–82). |
 | Window behavior | `runtime/update_popup.rs:133–147,177–183,212–234` creates hidden, fixed, opaque, frameless, topmost, excluded from taskbar; it then calls show(). There is **no explicit non-activation flag**: vendored `tauri-utils/src/config.rs:2811` defaults focus to true. Generic Slint/Winit show is not a non-activating capability receipt. For Linux keep Tauri on unproven compositor/backend combinations, including one without a positioning path. Do not disable keyboard interaction to emulate inactive show. |
 | Appearance | Initial native theme and title come from `runtime/update_popup.rs:127–159,202–210`; config updates route from `commands/config.rs:2840–2857` to `apply_popup_theme`. System theme must remain live for auto preference. Locale resolves saved choice + OS priority in `i18n.rs:282–311`, and the old browser popup refreshes after the language storage event (`ui/src/update-popup/main.ts:253–259`). Native host must coalesce config and OS theme/language changes into the same leased view, without an older refresh rolling back either. No permanently captured theme or locale. |
-| Timing and close | `app_update.rs:2212–2247` uses owner generation to fence automatic close but documents a check-before-close gap across two locks. Do not move the timer or action into the renderer. The native route needs an atomic checked close/clear for the targeted generation and must dismiss only the matched OS window. Current code, actions, and deadlines are unchanged. |
+| Timing and close | The shipping popup now arms a close from the exact Done or NoUpdate publication under the publisher’s owner lock. Its receipt contains both window generation and publication revision. At expiry the owner checks the receipt, queues an ID-targeted Wry close, and clears the slot under one lock. Replay does not invalidate the receipt, but a newer publication or reopened owner does; a rejected enqueue retains the slot. Existing 800ms/3000ms delays, startup/tray entrypoints and download execution remain unchanged. This is a Tauri-peer close seam, not proof of a Slint or OS window. |
 
 ## What this checkout proves
 
@@ -29,6 +29,18 @@ Run the fixture's original offline command. New tests use an actual seeded
 exercise geometry math only, not a live shell. The authenticated Linux Xvfb
 preflight with TCP disabled failed at local and Unix server-listener startup;
 no display or platform window test is reported from that environment.
+
+## Shipping close seam receipt
+
+The updater crate's offline popup suite passed 33 cases, including five for
+phase gating, replay and idempotence, a reopened owner, same-generation
+replacement, and a rejected window enqueue. The receipt identifies the exact
+terminal publication before the owner lock is released; it does not add operation
+correlation to the earlier asynchronous update check/download. No native Slint provider is
+registered, and the existing update-popup HTML, ACL and packaging remain live.
+A future provider must honor the same close receipt with its own window
+identity, including testing rapid close/reopen against the real event loop
+instead of treating an accepted Wry enqueue as an observed destruction.
 
 ## Independent native acceptance before any opt-in
 

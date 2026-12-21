@@ -773,3 +773,93 @@ fn every_phase_carries_the_facts_its_screen_depends_on() {
         "noupdate 档把主语弄丢了"
     );
 }
+
+#[test]
+fn auto_close_requires_the_expected_terminal_phase() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    assert_eq!(session.auto_close_receipt(PopupPhase::NoUpdate), None);
+    session.open(UpdatePopupState::remind("v2", "v1"));
+    assert_eq!(session.auto_close_receipt(PopupPhase::Remind), None);
+    assert_eq!(session.auto_close_receipt(PopupPhase::Done), None);
+    session.reuse(UpdatePopupState::no_update(None)).unwrap();
+    assert_eq!(session.auto_close_receipt(PopupPhase::Done), None);
+    assert!(session.auto_close_receipt(PopupPhase::NoUpdate).is_some());
+}
+
+#[test]
+fn auto_close_dismisses_one_exact_publication_even_after_replay() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    session.open(UpdatePopupState::no_update(None));
+    let receipt = session.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
+    assert!(session.replay().unwrap());
+    let mut slot = Some(session);
+    let mut enqueued = 0;
+    assert_eq!(
+        receipt.dismiss(&mut slot, || {
+            enqueued += 1;
+            Ok::<_, ()>(())
+        }),
+        Ok(true)
+    );
+    assert!(slot.is_none());
+    assert_eq!(
+        receipt.dismiss(&mut slot, || -> Result<(), ()> {
+            panic!("an already dismissed window must not be targeted")
+        }),
+        Ok(false)
+    );
+    assert_eq!(enqueued, 1);
+}
+
+#[test]
+fn auto_close_does_not_target_a_reopened_window_with_the_same_phase() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    session.open(UpdatePopupState::no_update(None));
+    let receipt = session.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
+    session.open(UpdatePopupState::no_update(None));
+    let mut slot = Some(session);
+    assert_eq!(
+        receipt.dismiss(&mut slot, || -> Result<(), ()> {
+            panic!("a replacement generation must not be targeted")
+        }),
+        Ok(false)
+    );
+    assert!(slot.is_some());
+}
+
+#[test]
+fn auto_close_does_not_target_a_newer_publication_in_the_same_window() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    session.open(UpdatePopupState::no_update(None));
+    let receipt = session.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
+    let generation = session.generation();
+    session
+        .reuse(UpdatePopupState::no_update(Some("v3".to_owned())))
+        .unwrap();
+    let mut slot = Some(session);
+    assert_eq!(
+        receipt.dismiss(&mut slot, || -> Result<(), ()> {
+            panic!("a newer publication must not be targeted")
+        }),
+        Ok(false)
+    );
+    assert_eq!(slot.as_ref().unwrap().generation(), generation);
+    assert_eq!(
+        slot.unwrap().last_state().unwrap().version.as_deref(),
+        Some("v3")
+    );
+}
+
+#[test]
+fn auto_close_preserves_owner_if_window_enqueue_fails() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    session.open(UpdatePopupState::done(None, "/tmp/test-package"));
+    let receipt = session.auto_close_receipt(PopupPhase::Done).unwrap();
+    let mut slot = Some(session);
+    assert_eq!(
+        receipt.dismiss(&mut slot, || Err("closed event loop")),
+        Err("closed event loop")
+    );
+    assert!(slot.is_some());
+    assert_eq!(receipt.dismiss(&mut slot, || Ok::<_, ()>(())), Ok(true));
+}

@@ -26,6 +26,7 @@
 
 use std::sync::Mutex;
 
+use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
     PopupBootstrap, PopupSession, PopupTransport, UpdatePopupState, POPUP_WIDTH,
 };
@@ -271,21 +272,40 @@ fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap
     }
 }
 
+/// Match and close one terminal publication without releasing the owner slot in
+/// between. In Wry, close queues an event for this handle's window ID; it does
+/// not synchronously enter the window callback.
+pub(crate) fn close_update_popup_if_current(
+    app: &AppHandle,
+    session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
+    receipt: PopupAutoClose,
+) -> Result<bool, String> {
+    let mut slot = session_slot
+        .lock()
+        .map_err(|e| format!("popup 锁中毒: {e}"))?;
+    receipt.dismiss(&mut slot, || {
+        if let Some(win) = app.get_webview_window(POPUP_LABEL) {
+            win.close().map_err(|e| format!("关闭更新弹窗失败: {e}"))?;
+        }
+        Ok(())
+    })
+}
+
 /// 关闭弹窗并清会话（= 上游 `closed` 事件路径）。
 ///
 /// # Errors
 ///
-/// 锁中毒。关窗本身失败被吞（窗口可能已销毁）。
+/// 锁中毒或宿主拒绝关闭；窗口已销毁时仅清理会话槽。
 pub fn close_update_popup(
     app: &AppHandle,
     session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
 ) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(POPUP_LABEL) {
-        let _ = w.close();
-    }
     let mut slot = session_slot
         .lock()
         .map_err(|e| format!("popup 锁中毒: {e}"))?;
+    if let Some(w) = app.get_webview_window(POPUP_LABEL) {
+        w.close().map_err(|e| format!("关闭更新弹窗失败: {e}"))?;
+    }
     *slot = None;
     Ok(())
 }

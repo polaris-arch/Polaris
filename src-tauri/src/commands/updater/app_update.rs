@@ -10,12 +10,15 @@ use tauri_plugin_opener::OpenerExt;
 
 use super::{fetch_releases_json, updater_downloader};
 use crate::response::{ok_void, ApiResponse};
-use crate::runtime::update_popup::{close_update_popup, show_update_popup};
+use crate::runtime::update_popup::{
+    close_update_popup, close_update_popup_if_current, show_update_popup,
+};
 use crate::runtime::{update_install, AppRuntime};
 use polaris_updater::github::{
     check_app_update, check_app_update_release_only, resolve_current_app_release, strip_v,
     AppUpdateCheck, AssetArch, AssetPlatform, APP_UPDATE_REPO,
 };
+use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
     PopupAction, UpdateErr, UpdateErrCode, UpdatePopupState, DONE_AUTO_CLOSE_MS,
     NO_UPDATE_AUTO_CLOSE_MS,
@@ -194,6 +197,15 @@ pub(super) fn progress_payload(info: &Value, stage: ProgressStage<'_>) -> Value 
 /// （`update_popup_show`）能产出，于是弹窗里点「更新」后窗内零反馈、`PopupAction::Cancel`
 /// （仅 Progress 合法）结构性不可达。
 pub(super) fn emit_progress(app: &AppHandle, info: &Value, stage: ProgressStage<'_>) {
+    emit_progress_for_download(app, info, stage, false);
+}
+
+fn emit_progress_for_download(
+    app: &AppHandle,
+    info: &Value,
+    stage: ProgressStage<'_>,
+    dismiss_popup_on_done: bool,
+) {
     let payload = progress_payload(info, stage);
     // 快照留档：设置页的更新卡重挂载后靠 `update_get_progress` 回读这一帧（成因见
     // `runtime/updater.rs` 的 `UpdaterRuntime::last_progress` 字段文档）。
@@ -210,7 +222,10 @@ pub(super) fn emit_progress(app: &AppHandle, info: &Value, stage: ProgressStage<
         rt.updater().set_last_progress(payload.clone());
     }
     crate::events::broadcast(app, crate::events::channel::EVENT_UPDATE_PROGRESS, payload);
-    push_popup_state(app, popup_state_for(info, stage));
+    let receipt = push_popup_state_inner(app, popup_state_for(info, stage), true);
+    if dismiss_popup_on_done && matches!(stage, ProgressStage::Downloaded { .. }) {
+        schedule_popup_auto_close(app, DONE_AUTO_CLOSE_MS, receipt);
+    }
 }
 
 /// 回读**最后一帧** App 更新进度（`update:progress` 的原样载荷）。
@@ -307,27 +322,27 @@ pub(super) fn force_popup_state(app: &AppHandle, state: UpdatePopupState) {
     push_popup_state_inner(app, state, false);
 }
 
-pub(super) fn push_popup_state_inner(app: &AppHandle, state: UpdatePopupState, gated: bool) {
-    let Some(rt) = app.try_state::<AppRuntime>() else {
-        return;
-    };
-    let Ok(mut slot) = rt.updater().popup().lock() else {
-        return;
-    };
-    let Some(session) = slot.as_mut() else {
-        return; // 弹窗未开（用户只在设置页操作）→ 无处可推
-    };
-    if gated {
-        let current = session.last_state().map(|s| s.phase);
-        // `None` 不可达（`open` 必然 seed），保守按「不跟随」处理。
-        if !current.is_some_and(should_mirror_to_popup) {
-            return;
-        }
+fn push_popup_state_inner(
+    app: &AppHandle,
+    state: UpdatePopupState,
+    gated: bool,
+) -> Option<PopupAutoClose> {
+    let rt = app.try_state::<AppRuntime>()?;
+    let mut slot = rt.updater().popup().lock().ok()?;
+    let session = slot.as_mut()?;
+    if gated
+        && !session
+            .last_state()
+            .is_some_and(|s| should_mirror_to_popup(s.phase))
+    {
+        return None;
     }
+    let phase = state.phase;
     if let Err(e) = session.reuse(state) {
-        // 窗可能刚被关掉；`reuse` 已先写 last_state，重放兜底不受影响 → 只记 debug。
+        // reuse retains the owner state before trying to deliver it.
         log::debug!("弹窗状态推送失败（窗可能已关）: {e}");
     }
+    session.auto_close_receipt(phase)
 }
 
 /// 纯函数：`(已收字节, Content-Length)` → **该发的百分比**（`None` = 本 chunk 不发事件）。
@@ -1345,10 +1360,21 @@ pub async fn update_download(
     state: State<'_, AppRuntime>,
     update_info: Value,
 ) -> Result<ApiResponse<Value>, ()> {
+    update_download_inner(app, state, update_info, false).await
+}
+
+async fn update_download_inner(
+    app: AppHandle,
+    state: State<'_, AppRuntime>,
+    update_info: Value,
+    dismiss_popup_on_done: bool,
+) -> Result<ApiResponse<Value>, ()> {
     // 本次下载**唯一**的发事件入口：随行事实（这次要下的那份发布清单）由它一处附着，
     // 下面十余个调用点因此没有「漏带」或「带成另一个版本的清单」的余地 —— 而设置页正是靠
     // 这份清单渲染版本号/体积、并在失败时重试。射程与成因见 [`ProgressStage`]。
-    let emit = |stage: ProgressStage<'_>| emit_progress(&app, &update_info, stage);
+    let emit = |stage: ProgressStage<'_>| {
+        emit_progress_for_download(&app, &update_info, stage, dismiss_popup_on_done);
+    };
     // U1：失败早退的统一出口——error 进度帧与失败信封两条出口共用同一个 `UpdateErr`
     // （此前一处中文串喂两条通道，i18n 模块文档登记的出口 #1/#2）。信封 msg = 英文回落 +
     // 诊断串；前端 toast 端拿到结构化 code 可优先本地化。
@@ -2118,8 +2144,12 @@ pub async fn update_popup_action(
                 // 故只陈述确实知道的那件事：这次检查没找到 `popup.version` 的更新包。
                 //
                 // 版本号取 `popup.version`（弹窗上写着的那串字），不是复查结果 —— 复查什么都没返回。
-                push_popup_state(&app, UpdatePopupState::no_update(popup.version.clone()));
-                schedule_popup_auto_close(&app, NO_UPDATE_AUTO_CLOSE_MS);
+                let receipt = push_popup_state_inner(
+                    &app,
+                    UpdatePopupState::no_update(popup.version.clone()),
+                    true,
+                );
+                schedule_popup_auto_close(&app, NO_UPDATE_AUTO_CLOSE_MS, receipt);
                 return Ok(ApiResponse::ok(
                     json!({ "handled": true, "hasUpdate": false }),
                 ));
@@ -2187,11 +2217,7 @@ pub async fn update_popup_action(
             }
 
             // 下载腿内部经 emit_progress 推 downloading(n%) / downloaded(100%) / error。
-            let resp = update_download(app.clone(), state, info).await?;
-            if resp.success {
-                schedule_popup_auto_close(&app, DONE_AUTO_CLOSE_MS);
-            }
-            Ok(resp)
+            update_download_inner(app, state, info, true).await
         }
         PopupAction::ManualDownload => {
             let _ = update_open_releases(app, popup.version.clone());
@@ -2208,41 +2234,20 @@ pub async fn update_popup_action(
 /// 写死一个值就等于让后者一闪而过 —— 说了等于没说。
 ///
 /// 单独 spawn 而非在命令里 sleep：命令得立刻返回给渲染端，否则弹窗按钮多转这么久才复位。
-/// 读当前弹窗会话代次（无会话 / 锁不可得按 0；语义见 `PopupSession::generation`）。
-pub(super) fn popup_generation(app: &AppHandle) -> u64 {
-    let Some(rt) = app.try_state::<AppRuntime>() else {
-        return 0;
+fn schedule_popup_auto_close(app: &AppHandle, delay_ms: u64, receipt: Option<PopupAutoClose>) {
+    let Some(receipt) = receipt else {
+        return;
     };
-    let Ok(slot) = rt.updater().popup().lock() else {
-        return 0;
-    };
-    slot.as_ref().map_or(0, |s| s.generation())
-}
-
-pub(super) fn schedule_popup_auto_close(app: &AppHandle, delay_ms: u64) {
-    // 🟡#4 代次守卫：捕获**调度时刻**的会话代次，fire 时核对。代次已前进 = 用户手动关掉本窗
-    // 后另一条腿开了新弹窗——陈旧定时器不得把新窗关掉（noupdate 窗口 3000ms 内这条竞态
-    // 现实可达）。核对放在 `close_update_popup` 之前，且本函数只读代次不持锁进入关闭路径。
-    // ⚠️ 已知微窗（复审 F1 附带，登记不修）：核对通过后、close 取锁前恰逢开新窗仍会被误关
-    // ——两条 lock 之间的几条指令 vs 原本 3s 的窗口，缩小约六个数量级；全修需「持锁核对 +
-    // 清槽」合并成 checked-close，不值当。
-    let scheduled_gen = popup_generation(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
         let Some(rt) = app.try_state::<AppRuntime>() else {
             return;
         };
-        if popup_generation(&app) != scheduled_gen {
-            log::debug!(
-                "自动关窗跳过：会话代次已从 {scheduled_gen} 前进（旧窗的定时器不关新窗，见 🟡#4）"
-            );
-            return;
-        }
-        // 延时期间用户若手动关了窗，`close_update_popup` 是幂等的（窗没了只清会话槽）。
-        if let Err(e) = close_update_popup(&app, rt.updater().popup()) {
-            // 本函数同时服务 done 与 noupdate 两个终态（🟢#8），日志不写死「done 态」。
-            log::debug!("终态自动关窗失败: {e}");
+        match close_update_popup_if_current(&app, rt.updater().popup(), receipt) {
+            Ok(true) => {}
+            Ok(false) => log::debug!("自动关窗跳过：终态已被替换"),
+            Err(e) => log::debug!("终态自动关窗失败: {e}"),
         }
     });
 }
