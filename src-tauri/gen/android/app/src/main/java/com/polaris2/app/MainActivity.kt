@@ -625,11 +625,12 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     """, setOf("*"))
     WebViewCompat.addWebMessageListener(webView, "polarisFirstFrame", setOf("*")) { view, _, _, mainFrame, _ ->
       if (!mainFrame || view !== webViewTarget) return@addWebMessageListener
-      if (!launchCurtain.isCurrent(generation, view) || brand.parent !== decor) return@addWebMessageListener
+      if (brand.parent !== decor) return@addWebMessageListener
+      val drawable = launchCurtain.requestDrawable(generation, view) ?: return@addWebMessageListener
       view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
         override fun onComplete(requestId: Long) {
           if (view !== webViewTarget || brand.parent !== decor) return
-          launchCurtain.complete(generation, view)
+          drawable.complete(view)
         }
       })
     }

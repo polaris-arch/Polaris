@@ -5,6 +5,10 @@ package com.polaris2.app
 internal class AndroidLaunchCurtainOwner<R : Any> {
   class Generation<R : Any>(internal val renderer: R, internal val detach: () -> Unit)
 
+  fun interface DrawableReceipt<R : Any> {
+    fun complete(renderer: R): Boolean
+  }
+
   private var current: Generation<R>? = null
 
   // The caller installs the new cover first, so retiring the previous cover leaves no gap.
@@ -16,10 +20,17 @@ internal class AndroidLaunchCurtainOwner<R : Any> {
     return next
   }
 
-  fun isCurrent(generation: Generation<R>, renderer: R): Boolean =
+  // Binding a renderer does not acknowledge a drawable frame. Only hand the
+  // completion receipt to the host's actual drawable-state callback.
+  fun requestDrawable(generation: Generation<R>, renderer: R): DrawableReceipt<R>? {
+    if (!isCurrent(generation, renderer)) return null
+    return DrawableReceipt { drawnBy -> complete(generation, drawnBy) }
+  }
+
+  private fun isCurrent(generation: Generation<R>, renderer: R): Boolean =
     current === generation && generation.renderer === renderer
 
-  fun complete(generation: Generation<R>, renderer: R): Boolean {
+  private fun complete(generation: Generation<R>, renderer: R): Boolean {
     if (!isCurrent(generation, renderer)) return false
     current = null
     generation.detach()
