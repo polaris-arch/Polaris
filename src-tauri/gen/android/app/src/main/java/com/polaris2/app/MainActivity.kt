@@ -22,7 +22,6 @@ import android.webkit.WebView
 import android.widget.TextView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatDelegate
@@ -361,7 +360,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   override fun apkInstallPermissionHost(): NativeApkInstallPermissionHost? = apkPermissionHost
   private val backupFilePicker by viewModels<BackupFilePicker>()
-  private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
+  private lateinit var launchBackupPicker: (String?, BackupPickerReply) -> Unit
   private val wifiScenePermissionResult = WifiScenePermissionResult()
   // Give the scene request its own Activity result so another plugin's permission prompt cannot replace it.
   private val wifiPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -382,7 +381,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       reply.reject("The backup picker needs an active Polaris window")
       return
     }
-    backupFilePicker.launch(defaultName, reply, backupFileLauncher::launch)
+    launchBackupPicker(defaultName, reply)
   }
 
   /** 上一次注册的文档起始脚本；inset 变了要先撤旧的，否则同一份文档会被灌进两组值。 */
@@ -500,12 +499,16 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       orientation.applyConfiguration(resources.configuration, it.isInMultiWindowMode)
       webViewTarget?.let { publishFoldViewport(it) }
     }
-    backupFileLauncher = activityResultRegistry.register(
-      backupFilePicker.registryKey,
+    val backupSession = backupFilePicker.session
+    val backupFileLauncher = activityResultRegistry.register(
+      backupSession.registryKey,
       this,
       ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-      backupFilePicker.complete(result.resultCode, result.data, applicationContext.contentResolver)
+      backupSession.complete(result.resultCode, result.data, applicationContext.contentResolver)
+    }
+    launchBackupPicker = { defaultName, reply ->
+      backupSession.launch(defaultName, reply, backupFileLauncher::launch)
     }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
