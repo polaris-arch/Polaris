@@ -73,6 +73,7 @@ import { subscribeSpeedTestRun } from '@/store/use-speed-test-run';
 
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isTauri } from '@tauri-apps/api/core';
 
 import { api } from '@/ipc';
 import { autoNodeSwitchFeedback } from '@/lib/auto-node-switch-feedback';
@@ -107,7 +108,7 @@ import { useVpnStatusStore } from '@/store/use-vpn-status-store';
 import { openMobileSubscriptionCreateRecovery } from './forms/form-store';
 import { armIdlePrivacyLock, resumePrivacyLock } from './privacy-lock';
 import { installPrivacyPolicyReadiness } from './privacy-resume-readiness';
-import { applySecureScreen } from './secure-screen-bridge';
+import { applySecureScreen, hasSecureScreenBridge } from './secure-screen-bridge';
 
 /**
  * 取当下语种的翻译函数。**不是**捕获来的 `t`（见文件头「`t` 走 getter」）。
@@ -572,9 +573,9 @@ export function useMobileAppWiring(): void {
      iOS 没有这座桥，改由原生遮挡层在 App 失去活跃时盖住窗口（多任务卡片与后台快照）。
      两者都不在（浏览器调试档）时只落一行日志：这一档本就没有系统快照这个对象。 */
   useEffect(() => {
-    if (applySecureScreen(autoPrivacyMode)) return;
-    void api.app.setPrivacyShield(autoPrivacyMode).catch(() => false).then((shielded) => {
-      if (!shielded && autoPrivacyMode) {
+    if (applySecureScreen(autoPrivacyMode) || !autoPrivacyMode) return;
+    void api.app.setPrivacyShield(true).catch(() => false).then((shielded) => {
+      if (!shielded) {
         console.warn('[mobile] privacy lock is on but neither FLAG_SECURE nor the iOS overlay is available to protect snapshots');
       }
     });
@@ -619,6 +620,46 @@ export function useMobileAppWiring(): void {
     if ((getEffectiveConfig()?.autoPrivacyMode ?? false) !== enabled) return null;
     return { configSerial: publication.serial, enabled };
   }), [autoPrivacyMode]);
+
+  // The iOS disable request follows a settled publication, not the initial
+  // false UI fallback. Store/viewport/foreground signals are only retry hints;
+  // native still checks its exact current mounted document before unshielding.
+  useEffect(() => {
+    if (!isTauri() || document.documentElement.dataset.mobileOs !== 'ios' || autoPrivacyMode || hasSecureScreenBridge()) return undefined;
+    let live = true;
+    let inFlight = false;
+    let hintWhileInFlight = false;
+    let acknowledgedSerial: number | undefined;
+    const forwardOff = () => {
+      if (!live || hasSecureScreenBridge()) return;
+      if (inFlight) {
+        hintWhileInFlight = true;
+        return;
+      }
+      const policy = window.__polarisReadPrivacyPolicyReady?.();
+      if (!policy || policy.enabled || acknowledgedSerial === policy.configSerial) return;
+      inFlight = true;
+      void api.app.setPrivacyShield(false).catch(() => false).then((acknowledged) => {
+        if (!live) return;
+        inFlight = false;
+        if (acknowledged) acknowledgedSerial = policy.configSerial;
+        if (hintWhileInFlight) {
+          hintWhileInFlight = false;
+          forwardOff();
+        }
+      });
+    };
+    const unsubscribe = useAppStore.subscribe(forwardOff);
+    window.addEventListener('polaris-ios-viewport-change', forwardOff);
+    document.addEventListener('visibilitychange', forwardOff);
+    forwardOff();
+    return () => {
+      live = false;
+      unsubscribe();
+      window.removeEventListener('polaris-ios-viewport-change', forwardOff);
+      document.removeEventListener('visibilitychange', forwardOff);
+    };
+  }, [autoPrivacyMode]);
 
   /* TS 登录态的挂载兜底。跟着节点集走：新增一个 TS 节点后也要查一次。 */
   const servers = useAppStore((s) => s.servers);

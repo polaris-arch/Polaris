@@ -103,6 +103,8 @@ final class VpnPlugin: Plugin {
     private var systemTabNavigation: SystemTabNavigation?
     private var retiredTabDocumentId: String?
     private var privacyShield: PrivacyShield?
+    private final class PrivacyPolicyRequest: Sendable {}
+    private var privacyPolicyRequest: PrivacyPolicyRequest?
     private var quickConnect: QuickConnectBridge?
 
     override func load(webview: WKWebView) {
@@ -336,12 +338,61 @@ final class VpnPlugin: Plugin {
         } catch { invoke.reject(error.localizedDescription) }
     }
 
+    @MainActor
+    private func currentPrivacyPolicyMount() -> ViewportObserver.MountedDocument? {
+        let views = viewportObservers.keyEnumerator().allObjects.compactMap { $0 as? WKWebView }.filter {
+            $0.window?.windowScene?.activationState == .foregroundActive
+        }
+        guard views.count == 1, let webview = views.first, !webview.isLoading,
+              let window = webview.window, let scene = window.windowScene,
+              let observer = viewportObservers.object(forKey: webview), observer.observes(webview) else { return nil }
+        return ViewportObserver.MountedDocument(webview: webview, observer: observer, window: window, scene: scene)
+    }
+
+    @MainActor
+    private func applyPrivacyShieldRequest(_ enabled: Bool, _ invoke: Invoke) {
+        guard let shield = privacyShield else {
+            invoke.resolve(["shielded": false])
+            return
+        }
+        // A plain false from the Web IPC is only a hint. A replacement
+        // document can send it before its effective policy has loaded.
+        let request = PrivacyPolicyRequest()
+        privacyPolicyRequest = request
+        if enabled {
+            shield.enabled = true
+            invoke.resolve(["shielded": true])
+            return
+        }
+        guard shield.enabled else {
+            invoke.resolve(["shielded": true])
+            return
+        }
+        guard let mount = currentPrivacyPolicyMount(), let (webview, _) = mount.resolve() else {
+            invoke.resolve(["shielded": false])
+            return
+        }
+        webview.callAsyncJavaScript(
+            "return window.__polarisReadPrivacyPolicyReady?.()?.enabled === false;",
+            arguments: [:], in: nil, in: .page
+        ) { result in
+            guard self.privacyPolicyRequest === request, self.privacyShield === shield,
+                  let (webview, _) = mount.resolve(),
+                  self.currentPrivacyPolicyMount()?.resolve()?.webview === webview,
+                  (try? result.get() as? Bool) == true else {
+                invoke.resolve(["shielded": false])
+                return
+            }
+            shield.enabled = false
+            invoke.resolve(["shielded": true])
+        }
+    }
+
     @objc func setPrivacyShield(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(PrivacyShieldArgs.self)
             DispatchQueue.main.async {
-                self.privacyShield?.enabled = args.enabled
-                invoke.resolve(["shielded": self.privacyShield != nil])
+                self.applyPrivacyShieldRequest(args.enabled, invoke)
             }
         } catch { invoke.reject(error.localizedDescription) }
     }
