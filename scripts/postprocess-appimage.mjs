@@ -41,6 +41,7 @@ import { tmpdir } from 'os';
 import { basename, dirname, join, relative, resolve, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { verifyCronetPayload } from './lib/cronet-payload.mjs';
+import { linuxBundleResourceRoot } from './lib/linux-deb-layout.mjs';
 import { loadReleaseContract } from './desktop-core/release-consumer.mjs';
 
 export const APPIMAGE_HOST_WAYLAND_LIBS = Object.freeze([
@@ -53,10 +54,12 @@ export const APPIMAGE_HOST_WAYLAND_LIBS = Object.freeze([
 const GIO_EXTRA_PREFIX = 'export GIO_EXTRA_MODULES=';
 const GIO_DIR_PREFIX = 'export GIO_MODULE_DIR=';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const APPIMAGE_CORE_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/sing-box';
-const CRONET_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/libcronet.so';
-export const APPIMAGE_HELPER_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/polaris-helper';
-const INSTALL_MANIFEST_MEMBER = 'usr/lib/Polaris/_up_/resources/linux/core-manifest.json';
+function appImageMembers(sourceRoot) {
+  const config = JSON.parse(readFileSync(regularMember(sourceRoot, 'src-tauri/tauri.conf.json'), 'utf8'));
+  const root = `${linuxBundleResourceRoot(config)}/linux`;
+  return { core: `${root}/sing-box`, cronet: `${root}/libcronet.so`,
+    helper: `${root}/polaris-helper`, manifest: `${root}/core-manifest.json` };
+}
 
 function regularMember(root, member) {
   let path = resolve(root);
@@ -82,14 +85,18 @@ function identity(path) {
 // Validate all inputs before replacement and bind final SquashFS bytes to these
 // source identities, never to a processed AppDir or an unchanged GNU Build ID.
 export function restoreCoreSeed(appDir, sourceRoot = ROOT) {
+  return restoreCoreSeedAt(appDir, sourceRoot, appImageMembers(sourceRoot));
+}
+
+function restoreCoreSeedAt(appDir, sourceRoot, { core, cronet, helper, manifest: installed }) {
   const source = regularMember(sourceRoot, 'resources/linux/sing-box');
-  const target = regularMember(appDir, APPIMAGE_CORE_MEMBER);
+  const target = regularMember(appDir, core);
   const cronetSource = regularMember(sourceRoot, 'resources/linux/libcronet.so');
-  const cronetTarget = regularMember(appDir, CRONET_MEMBER);
+  const cronetTarget = regularMember(appDir, cronet);
   const helperSource = regularMember(sourceRoot, 'resources/linux/polaris-helper');
-  const helperTarget = regularMember(appDir, APPIMAGE_HELPER_MEMBER);
+  const helperTarget = regularMember(appDir, helper);
   const installationSource = regularMember(sourceRoot, 'resources/linux/core-manifest.json');
-  const installationTarget = regularMember(appDir, INSTALL_MANIFEST_MEMBER);
+  const installationTarget = regularMember(appDir, installed);
   const manifest = JSON.parse(readFileSync(regularMember(sourceRoot, 'src-tauri/core-manifest.json'), 'utf8'));
   const contract = loadReleaseContract(sourceRoot, manifest);
   const verifiedCronet = verifyCronetPayload(cronetSource, cronetSource, 'linux', contract);
@@ -130,8 +137,7 @@ export function restoreCoreSeed(appDir, sourceRoot = ROOT) {
     rmSync(staging, { recursive: true, force: true });
   }
   verifyCronetPayload(cronetSource, cronetTarget, 'linux', contract);
-  return { [APPIMAGE_CORE_MEMBER]: expected, [CRONET_MEMBER]: cronetIdentity,
-    [APPIMAGE_HELPER_MEMBER]: helperIdentity, [INSTALL_MANIFEST_MEMBER]: installationIdentity };
+  return { [core]: expected, [cronet]: cronetIdentity, [helper]: helperIdentity, [installed]: installationIdentity };
 }
 
 // A magic occurrence alone is not proof. Use overlapping blocks so readers
@@ -318,8 +324,12 @@ function main() {
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`AppImage 产物目录不存在：${root}`);
   if (!existsSync(tool) || !lstatSync(tool).isFile()) throw new Error(`Tauri AppImage 输出插件不存在：${tool}`);
 
+  // build.rs uses the checked-in base; packaging overlays may not replace productName.
+  const paths = appImageMembers(ROOT);
   const appDir = oneEntry(root, '.AppDir', 'dir');
   const artifact = oneEntry(root, '.AppImage', 'file');
+  // Reject an inconsistent staged resource layout before patching it or invoking a tool.
+  for (const member of Object.values(paths)) regularMember(appDir, member);
   // appimagetool locates AppStream metadata by the root link's basename. Keep
   // the actual launcher under usr/share/applications and its desktop ID intact.
   const launcher = join(appDir, 'Polaris.desktop');
@@ -341,8 +351,8 @@ function main() {
 
   const violations = appImageRuntimeViolations(appDir);
   if (violations.length > 0) throw new Error(`AppDir 兼容契约未成立：\n  - ${violations.join('\n  - ')}`);
-  const members = restoreCoreSeed(appDir);
-  console.log(`AppDir canonical seeds: core SHA256=${members[APPIMAGE_CORE_MEMBER].sha256}; Cronet SHA256=${members[CRONET_MEMBER].sha256}; policy=original-bytes`);
+  const members = restoreCoreSeedAt(appDir, ROOT, paths);
+  console.log(`AppDir canonical seeds: core SHA256=${members[paths.core].sha256}; Cronet SHA256=${members[paths.cronet].sha256}; policy=original-bytes`);
 
   const temporary = join(dirname(artifact), `.${basename(artifact)}.postprocess.AppImage`);
   if (existsSync(temporary)) throw new Error(`拒绝覆盖上次失败残件：${temporary}`);

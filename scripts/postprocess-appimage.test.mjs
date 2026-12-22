@@ -9,7 +9,19 @@ import { createHash } from 'node:crypto';
 import { selectedCoreManifest } from './lib/core-identity.mjs';
 import { cronetFixture, fixtureContract, fixtureManifest } from './lib/cronet-payload.test.mjs';
 
-import { APPIMAGE_CORE_MEMBER, APPIMAGE_HOST_WAYLAND_LIBS, appImageRuntimeViolations, patchGtkHook, restoreCoreSeed, verifyAppImageMembers } from './postprocess-appimage.mjs';
+import { APPIMAGE_HOST_WAYLAND_LIBS, appImageRuntimeViolations, patchGtkHook, restoreCoreSeed, verifyAppImageMembers } from './postprocess-appimage.mjs';
+import { linuxBundleResourceRoot } from './lib/linux-deb-layout.mjs';
+
+const bundleConfig = new URL('../src-tauri/tauri.conf.json', import.meta.url);
+const realResourceRoot = linuxBundleResourceRoot(JSON.parse(readFileSync(bundleConfig, 'utf8')));
+const APPIMAGE_CORE_MEMBER = `${realResourceRoot}/linux/sing-box`;
+
+test('Linux package resource root follows the shipped productName, not the executable name', () => {
+  assert.equal(realResourceRoot, 'usr/lib/Polaris/_up_/resources');
+  assert.equal(linuxBundleResourceRoot({ productName: 'Other Label' }), 'usr/lib/Other Label/_up_/resources');
+  for (const productName of ['', '..', '../polaris', 'Polaris\\old'])
+    assert.throws(() => linuxBundleResourceRoot({ productName }), /single path component/);
+});
 
 // 判据与修复同源：`appImageRuntimeViolations` 由 postprocess-appimage.mjs 导出、被
 // verify-packaging.mjs 的 payload 门 import（`verify-packaging.mjs:71` / `:1454`），即
@@ -260,6 +272,7 @@ function seedCoreFixture(root, appDir) {
   writeFileSync(join(dirname(target), 'core-manifest.json'), installation);
   mkdirSync(join(root, 'src-tauri'), { recursive: true });
   writeFileSync(join(root, 'src-tauri/core-manifest.json'), JSON.stringify(fixtureManifest(root, fixtureContract(cronet))));
+  copyFileSync(bundleConfig, join(root, 'src-tauri/tauri.conf.json'));
   return { source, target };
 }
 
@@ -283,6 +296,25 @@ function coreFixture(t) {
   mkdirSync(appDir);
   return { root, appDir, ...seedCoreFixture(root, appDir) };
 }
+
+test('restores and records every seed at the configured resource root without repacking', (t) => {
+  const { root, appDir, source } = coreFixture(t);
+  const config = JSON.parse(readFileSync(bundleConfig, 'utf8'));
+  config.productName = 'Fixture Alternative';
+  writeFileSync(join(root, 'src-tauri/tauri.conf.json'), JSON.stringify(config));
+  const original = join(appDir, 'usr/lib/Polaris');
+  renameSync(original, join(appDir, 'usr/lib/Fixture Alternative'));
+  const before = linuxBundleResourceRoot(config) + '/linux';
+  const expected = restoreCoreSeed(appDir, root);
+  const files = ['sing-box', 'libcronet.so', 'polaris-helper', 'core-manifest.json'];
+  assert.deepEqual(Object.keys(expected), files.map(file => before + '/' + file));
+  for (const file of files) {
+    const canonical = readFileSync(join(dirname(source), file));
+    const member = before + '/' + file;
+    assert.deepEqual(readFileSync(join(appDir, member)), canonical);
+    assert.equal(expected[member].sha256, createHash('sha256').update(canonical).digest('hex'));
+  }
+});
 
 function packFixture(root, appDir, { falseMagic = false, duplicateFilesystem = false } = {}) {
   const squash = join(root, 'payload.squashfs');
@@ -391,7 +423,6 @@ function linuxPayloadFixture(t) {
   cpSync(new URL('./desktop-core', import.meta.url), join(root, 'scripts/desktop-core'), { recursive: true, force: false });
   // verify-packaging.mjs 静态 import `./lib/` 下的判据模块；只拷入口不拷它们，CLI 在模块解析期就退出。
   cpSync(new URL('./lib', import.meta.url), join(root, 'scripts/lib'), { recursive: true });
-  writeFileSync(join(root, 'src-tauri/tauri.conf.json'), JSON.stringify({ productName: 'Polaris' }));
   const args = [join(root, 'scripts/verify-packaging.mjs'), 'payload', '--label', 'linux', '--root', bundle];
   return { root, args, target: join(packedDir, APPIMAGE_CORE_MEMBER) };
 }

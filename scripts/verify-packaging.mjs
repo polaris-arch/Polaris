@@ -81,7 +81,7 @@ import { nsisHelperCleanupViolations } from './lib/nsis-helper-cleanup.mjs';
 import { assetMatches, assetNames } from './release-assets.mjs';
 import { verifySelectedCoreManifest } from './lib/core-identity.mjs';
 import { loadReleaseContract, regularPath, releasePayloadMembers, verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
-import { linuxDebBindingViolations, linuxReleaseResourceRows } from './lib/linux-deb-layout.mjs';
+import { linuxBundleResourceRoot, linuxDebBindingViolations, linuxReleaseResourceRows } from './lib/linux-deb-layout.mjs';
 import { generated } from './desktop-core/import-release.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1586,12 +1586,10 @@ function checkLinuxAppImageRuntime(rootDir) {
   }
 
   const base = readJson(join(SRC_TAURI, 'tauri.conf.json'), 'Linux AppImage FHS 资源路径无从取得 productName');
-  const product = base.productName;
-  if (typeof product !== 'string' || product.length === 0) {
-    fail('tauri.conf.json productName 缺失，Linux AppImage FHS 资源路径无从判定');
-    return;
-  }
-  const resources = join(appDirs[0], 'usr', 'lib', product, '_up_', 'resources');
+  let resourceRoot;
+  try { resourceRoot = linuxBundleResourceRoot(base); }
+  catch (error) { fail(`${error.message}，Linux AppImage FHS 资源路径无从判定`); return; }
+  const resources = join(appDirs[0], resourceRoot);
   for (const relativePath of [
     join('linux', 'sing-box'),
     join('linux', 'polaris-helper'),
