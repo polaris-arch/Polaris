@@ -462,6 +462,56 @@ void window.__TAURI_INTERNALS__.invoke('plugin:os|platform');
 }
 
 #[test]
+fn tray_plugin_capability_is_resolved_only_on_overlay_hosts() {
+    use std::collections::BTreeMap;
+    use tauri::utils::{
+        acl::{capability::Capability, resolved::Resolved},
+        platform::Target,
+    };
+
+    let capability: Capability = serde_json::from_str(&crate_file("capabilities/tray.json"))
+        .expect("the active tray capability must parse with Tauri's actual schema");
+    assert_eq!(capability.identifier, "tray");
+    assert_eq!(capability.windows, ["tray"]);
+    assert!(capability.webviews.is_empty());
+    assert!(capability.local && capability.remote.is_none());
+
+    let acl = serde_json::from_str(&crate_file("gen/schemas/acl-manifests.json"))
+        .expect("the same plugin manifest used by the window capability check must parse");
+    let resolve = |capability: Capability, target| {
+        Resolved::resolve(
+            &acl,
+            BTreeMap::from([(capability.identifier.clone(), capability)]),
+            target,
+        )
+        .expect("the actual tray capability must resolve against the plugin manifest")
+    };
+
+    let mut former_unrestricted = capability.clone();
+    former_unrestricted.platforms = None;
+    assert!(
+        !resolve(former_unrestricted, Target::Linux)
+            .allowed_commands
+            .is_empty(),
+        "negative control: without the restriction, this same manifest grants Linux ACL"
+    );
+
+    for target in [Target::MacOS, Target::Windows] {
+        assert!(capability.is_active(&target));
+        let resolved = resolve(capability.clone(), target);
+        assert!(!resolved.allowed_commands.is_empty());
+    }
+    for target in [Target::Linux, Target::Android, Target::Ios] {
+        assert!(!capability.is_active(&target));
+        let resolved = resolve(capability.clone(), target);
+        assert!(resolved.allowed_commands.is_empty());
+        assert!(resolved.denied_commands.is_empty());
+        assert!(resolved.command_scope.is_empty());
+        assert!(resolved.global_scope.is_empty());
+    }
+}
+
+#[test]
 fn secondary_windows_plugin_calls_are_capability_covered() {
     // 能力集按 window label 生效（default.json 只覆盖 "main"）。次级窗是**独立 window**；它的
     // 本地 import 闭包里任一真实 plugin invoke 都必须被本窗 capability 覆盖。dialog 的 import /
