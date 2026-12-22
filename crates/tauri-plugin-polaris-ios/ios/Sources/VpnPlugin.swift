@@ -394,6 +394,7 @@ final class VpnPlugin: Plugin {
             let webviews = self.eligibleTabWebviews()
             guard let snapshot, snapshot.accepts(),
                   webviews.count == 1, let webview = webviews.first, !webview.isLoading,
+                  let window = webview.window, let scene = window.windowScene,
                   let observer = self.viewportObservers.object(forKey: webview),
                   // Other phones never stand their bar on the side. The page draws one style for both orientations there.
                   observer.hasHinge || webview.traitCollection.userInterfaceIdiom == .pad,
@@ -406,8 +407,12 @@ final class VpnPlugin: Plugin {
             webview.callAsyncJavaScript(
                 "return window.__polarisIosViewport?.documentId === documentId;",
                 arguments: ["documentId": snapshot.documentId], in: nil, in: .page
-            ) { [weak webview, weak observer] result in
-                guard let webview, let observer, !webview.isLoading, observer.documentGeneration == generation,
+            ) { [weak webview, weak observer, weak window, weak scene] result in
+                // A WebView can move without loading another document. A
+                // reply must not mount or change navigation in its next window.
+                guard let webview, let observer, let window, let scene,
+                      webview.window === window, window.windowScene === scene,
+                      !webview.isLoading, observer.documentGeneration == generation,
                       self.retiredTabDocumentId != snapshot.documentId,
                       self.systemTabNavigation === host,
                       (try? result.get() as? Bool) == true,
