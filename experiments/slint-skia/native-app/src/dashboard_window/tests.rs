@@ -41,6 +41,45 @@ fn close_or_failed_show_cannot_rearm_an_older_recall() {
 }
 
 #[test]
+fn visible_home_applies_pending_and_clears_it_without_a_stats_view(
+) -> Result<(), slint::PlatformError> {
+    use polaris_application_ui::PendingApplication;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = Dashboard::new()?;
+    let mut state = HomeApplicationState::default();
+    let mut cursor = HomeViewCursor::default();
+    assert!(!needs_home_projection(&ui, false, false, false));
+    assert!(needs_home_projection(&ui, true, false, false));
+    assert!(needs_home_projection(&ui, false, true, false));
+
+    ui.show()?;
+    let mut publish = |state: &HomeApplicationState| {
+        if needs_home_projection(&ui, false, false, false) {
+            if let Some(snapshot) = state.view_since_at(&mut cursor, 0) {
+                ui.set_home(binding::model(&snapshot));
+            }
+        }
+    };
+    state.observe_pending(PendingApplication::SavedNodes(2));
+    publish(&state);
+    assert_eq!(ui.get_home().pending_kind, 1);
+    assert_eq!(ui.get_home().pending_nodes, 2);
+    ui.window().set_minimized(true);
+    assert!(ui.window().is_visible());
+    assert!(!needs_home_projection(&ui, false, false, false));
+    assert!(needs_home_projection(&ui, false, false, true));
+    state.invalidate_pending();
+    publish(&state);
+    assert_eq!(ui.get_home().pending_kind, 1);
+
+    ui.window().set_minimized(false);
+    publish(&state);
+    assert_eq!(ui.get_home().pending_kind, 0);
+    Ok(())
+}
+
+#[test]
 fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
 ) -> Result<(), Box<dyn std::error::Error>> {
     i_slint_backend_testing::init_integration_test_with_mock_time();
@@ -112,6 +151,29 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     ));
     assert_eq!(host.status_viewers(), 1);
     assert!(host.attach_stats(executor.handle()).is_err());
+
+    // Simulate an exclusive viewer still winding down when recall reopens the
+    // Dashboard. A failed reattach cannot freeze unrelated Home publications.
+    ui.window()
+        .dispatch_event_with_result(WindowEvent::CloseRequested)?;
+    let other_viewer = host.attach_stats(executor.handle())?;
+    state
+        .lock()
+        .unwrap()
+        .observe_pending(polaris_application_ui::PendingApplication::SavedNodes(2));
+    recall(Launch::recall_only())?;
+    queue_tick();
+    assert!(ui.window().is_visible());
+    assert_eq!(ui.get_home().pending_nodes, 2);
+    assert_eq!(
+        host.status_viewers(),
+        1,
+        "the Dashboard did not take another lease"
+    );
+    state.lock().unwrap().invalidate_pending();
+    queue_tick();
+    assert_eq!(ui.get_home().pending_kind, 0);
+    drop(other_viewer);
 
     for _ in 0..2 {
         ui.window()

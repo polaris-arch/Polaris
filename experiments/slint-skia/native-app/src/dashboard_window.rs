@@ -31,6 +31,17 @@ fn show_recalled_main(ui: &Dashboard) -> Result<(), slint::PlatformError> {
     ui.show()
 }
 
+// An on-screen Dashboard needs its read-only Home projection even when its
+// opportunistic traffic attachment could not be restored.
+fn needs_home_projection(
+    ui: &Dashboard,
+    waking: bool,
+    waiting_for_visibility: bool,
+    status_attached: bool,
+) -> bool {
+    waking || waiting_for_visibility || status_attached || window_consumes_status(ui)
+}
+
 fn invalidate_receipt(state: &mut HomeApplicationState, cursor: &mut HomeViewCursor) {
     state.clear_unmeasured();
     *cursor = HomeViewCursor::default();
@@ -171,7 +182,12 @@ impl WindowPlacement {
                 .as_ref()
                 .is_some_and(|inbox| inbox.try_recv().is_ok())
                 && pending_attachment.begin_show();
-            if !waking && !pending_attachment.is_waiting() && tick_lease.borrow().is_none() {
+            if !needs_home_projection(
+                &ui,
+                waking,
+                pending_attachment.is_waiting(),
+                tick_lease.borrow().is_some(),
+            ) {
                 return;
             }
             let snapshot = {
