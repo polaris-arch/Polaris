@@ -23,9 +23,12 @@ final class PrivacyShield {
     /// A true result accepts responsibility for calling ready on the main actor.
     typealias PrepareReveal = @MainActor (_ ready: @escaping RendererReady) -> Bool
 
+    private final class RevealReceipt: Sendable {}
+
     @MainActor
     private final class CoverBatch {
         let views: [UIView]
+        var revealReceipt: RevealReceipt?
         init(_ views: [UIView]) { self.views = views }
     }
 
@@ -68,14 +71,19 @@ final class PrivacyShield {
 
     private func reveal(_ scene: UIScene?) {
         guard let cover = activeCover else { return }
+        // One cover may survive several activations. A delayed renderer reply
+        // from an earlier activation cannot acknowledge this reveal.
+        let receipt = RevealReceipt()
+        cover.revealReceipt = receipt
         let preparing = prepareReveal { [weak self, weak scene, weak cover] in
             // Deactivated again while the renderer resolved the lock: keep the cover for the next activation,
             // unless it is the lock screen's own authentication prompt (the lock screen is painted by now).
-            guard let self, let cover, self.activeCover === cover else { return }
+            guard let self, let cover, self.activeCover === cover,
+                  cover.revealReceipt === receipt else { return }
             if !self.authenticating, scene?.activationState == .foregroundInactive || scene?.activationState == .background { return }
             self.remove(animated: true)
         }
-        if !preparing, activeCover === cover { remove() }
+        if !preparing, activeCover === cover, cover.revealReceipt === receipt { remove() }
     }
 
     private func remove(animated: Bool = false) {
