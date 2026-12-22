@@ -40,7 +40,6 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import app.tauri.plugin.Invoke
 import app.tauri.plugin.PluginManager
 import com.polaris2.app.vpn.ApkInstallPermissionActivity
 import com.polaris2.app.vpn.AssociatedWifi
@@ -378,12 +377,12 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   override fun screenOrientation(enabled: Boolean?): Boolean = orientation.preference(enabled)
 
-  override fun pickBackupFile(defaultName: String?, invoke: Invoke) {
+  override fun pickBackupFile(defaultName: String?, reply: BackupPickerReply) {
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-      invoke.reject("The backup picker needs an active Polaris window")
+      reply.reject("The backup picker needs an active Polaris window")
       return
     }
-    backupFilePicker.launch(backupFileLauncher, defaultName, invoke)
+    backupFilePicker.launch(backupFileLauncher, defaultName, reply)
   }
 
   /** 上一次注册的文档起始脚本；inset 变了要先撤旧的，否则同一份文档会被灌进两组值。 */

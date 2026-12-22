@@ -1689,12 +1689,16 @@ a14SelfCheck();
   const load = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
   const main = load('MainActivity.kt');
   const plugin = load('BackupPickerPlugin.kt');
+  const owner = load('BackupFilePicker.kt');
   const compact = (s) => (s ?? '').replace(/\s+/g, '');
   const exactlyOnce = (source, fragment) => compact(source).split(compact(fragment)).length === 2;
   if (compact(load('BackupPickerHost.kt')) !== compact(`package com.polaris2.app
-    import app.tauri.plugin.Invoke
+    interface BackupPickerReply {
+      fun resolve(file: String?, displayName: String? = null)
+      fun reject(message: String)
+    }
     internal interface BackupPickerHost {
-      fun pickBackupFile(defaultName: String?, invoke: Invoke)
+      fun pickBackupFile(defaultName: String?, reply: BackupPickerReply)
     }`)) fail('A17 backup picker host contract changed');
   if (compact(kotlinFnBody(plugin, 'pickFile')) !== compact(`{
     val host = PluginManager.activity as? BackupPickerHost
@@ -1703,11 +1707,18 @@ a14SelfCheck();
       return
     }
     val args = invoke.parseArgs(BackupPickerArgs::class.java)
-    host.pickBackupFile(args.defaultName, invoke)
+    host.pickBackupFile(args.defaultName, object : BackupPickerReply {
+      override fun resolve(file: String?, displayName: String?) {
+        val response = JSObject().put("file", file)
+        if (displayName != null) response.put("displayName", displayName)
+        invoke.resolve(response)
+      }
+      override fun reject(message: String) { invoke.reject(message) }
+    })
   }`)) fail('A17 backup picker must use only the current compatible Activity');
   if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity, LibboxReadyHost, ScreenOrientationHost {') ||
       !exactlyOnce(main, 'private val backupFilePicker by viewModels<BackupFilePicker>()') ||
-      !exactlyOnce(main, 'override fun pickBackupFile(defaultName: String?, invoke: Invoke)') ||
+      !exactlyOnce(main, 'override fun pickBackupFile(defaultName: String?, reply: BackupPickerReply)') ||
       !exactlyOnce(main, `backupFileLauncher = activityResultRegistry.register(
         backupFilePicker.registryKey,
         this,
@@ -1715,12 +1726,15 @@ a14SelfCheck();
       ) { result -> backupFilePicker.complete(result, applicationContext.contentResolver) }`)) {
     fail('A17 backup picker Activity must keep the same lifecycle-scoped launcher and result owner');
   }
+  if (/app\.tauri|\b(?:Invoke|JSObject)\b/.test(owner) || main.includes('import app.tauri.plugin.Invoke')) {
+    fail('A17 Android backup lifecycle owner must not depend on the old IPC transport');
+  }
   if (compact(kotlinFnBody(main, 'pickBackupFile')) !== compact(`{
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-      invoke.reject("The backup picker needs an active Polaris window")
+      reply.reject("The backup picker needs an active Polaris window")
       return
     }
-    backupFilePicker.launch(backupFileLauncher, defaultName, invoke)
+    backupFilePicker.launch(backupFileLauncher, defaultName, reply)
   }`)) fail('A17 backup picker must reject a stale/inactive owner before launch');
 }
 
