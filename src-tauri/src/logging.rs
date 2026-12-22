@@ -35,6 +35,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use log::{Level, LevelFilter, Metadata, Record};
 use polaris_log_budget::{OpenMode, RotatingFile, DEFAULT_GENERATION_BYTES};
 
+pub(crate) mod ui_read;
+
 /// sink 单例：`log::set_logger` 要求 `&'static dyn Log`，故存 static。
 static LOGGER: OnceLock<PolarisLogger> = OnceLock::new();
 
@@ -199,6 +201,7 @@ fn collect_snapshot(r: &VecDeque<LogRecord>, limit: Option<usize>) -> Vec<LogRec
 }
 
 /// 取 `seq >= from_seq` 的增量 + 下一游标（最后一条 seq+1；无则原样返回 `from_seq`）。
+#[cfg(test)]
 fn collect_from(r: &VecDeque<LogRecord>, from_seq: u64) -> (Vec<LogRecord>, u64) {
     let recs: Vec<LogRecord> = r.iter().filter(|e| e.seq >= from_seq).cloned().collect();
     let next = recs.last().map_or(from_seq, |e| e.seq + 1);
@@ -325,22 +328,12 @@ pub fn snapshot_with_cursor(limit: Option<usize>) -> (Vec<LogRecord>, u64) {
 ///
 /// 返回 `(recs, next_cursor)`；`next_cursor` = 最后一条 seq+1（无新条目则原样返回 `from_seq`）。
 #[must_use]
+#[cfg(test)]
 pub fn records_from(from_seq: u64) -> (Vec<LogRecord>, u64) {
     let Ok(r) = ring().lock() else {
         return (Vec::new(), from_seq);
     };
     collect_from(&r, from_seq)
-}
-
-/// 在完整后端日志环上检索；锁毒化与非法筛选值都显式报错，不能把“读不到”伪装成“零命中”。
-pub fn search_snapshot(
-    query: &str,
-    min_level: &str,
-    source: &str,
-    limit: usize,
-) -> Result<Vec<LogRecord>, &'static str> {
-    let r = ring().lock().map_err(|_| "log ring unavailable")?;
-    collect_search(&r, query, min_level, source, limit)
 }
 
 /// 清空环形缓冲（`logs:clear`）。发号器不复位（seq 全局单调，避免游标错位）。

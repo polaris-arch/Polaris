@@ -168,58 +168,6 @@ fn runtime_level_name_is_lowercase_matching_config_log_level() {
 // 不受 `stale_probe_leg_must_not_overwrite_newer_leg` 那条「唯一碰 static 的测试」约束。
 // ══════════════════════════════════════════════════════════════════════════
 
-fn log_rec(seq: u64, msg: &str) -> crate::logging::LogRecord {
-    crate::logging::LogRecord {
-        seq,
-        ts_ms: 1_700_000_000_000,
-        level: "info",
-        target: "app".into(),
-        message: msg.into(),
-    }
-}
-
-/// `_id` 必须随每条日志出境，且**原样**是后端的单调 seq。
-///
-/// 打断这条（不发 `_id` / 改用 timestamp 派生）→ 渲染端只能退回 `timestamp-index` 作 key：
-/// 环形缓冲一滑动全列换身份（滚动期全量重渲 + 打断选区），且水合与增量流那 ≤150ms 的重叠窗口
-/// 无从去重（同一条日志渲染两遍）。
-#[test]
-fn log_entry_carries_monotonic_id() {
-    let a = log_record_to_entry(&log_rec(41, "first"));
-    let b = log_record_to_entry(&log_rec(42, "second"));
-    assert_eq!(a["_id"], json!(41), "_id 必须原样带出后端 seq");
-    assert!(
-        a["_id"].as_u64() < b["_id"].as_u64(),
-        "_id 必须单调递增——去重键靠「≤ 已见最大值即丢」，非单调即漏行/重放"
-    );
-    // 其余契约字段不得因加 _id 而漂。
-    assert_eq!(b["level"], json!("info"));
-    assert_eq!(b["message"], json!("second"));
-    assert_eq!(b["source"], json!("app"));
-    assert!(b["timestamp"].as_str().is_some_and(|s| s.contains('T')));
-}
-
-/// trace → debug 的归并不受 `_id` 改动影响（渲染端 `LogLevel` 无 trace 档）。
-#[test]
-fn log_entry_level_still_folds_trace_into_debug() {
-    let mut r = log_rec(1, "x");
-    r.level = "trace";
-    assert_eq!(log_record_to_entry(&r)["level"], json!("debug"));
-}
-
-/// 单批截断取**尾部**（丢最旧、保最新）。取头部 = UI 永远显示最老的那 500 条，
-/// 真机上与「日志流卡死」几乎不可分辨，故显式钉住方向。
-#[test]
-fn tail_capped_keeps_newest_and_drops_oldest() {
-    let v: Vec<u32> = (0..10).collect();
-    assert_eq!(tail_capped(&v, 3), &[7, 8, 9], "保最新三条");
-    assert_eq!(tail_capped(&v, 10), &v[..], "不超容量 → 原样");
-    assert_eq!(tail_capped(&v, 99), &v[..], "cap 超量 → 原样");
-    assert!(tail_capped(&v, 0).is_empty(), "cap=0 → 空");
-    let empty: [u32; 0] = [];
-    assert!(tail_capped(&empty, 5).is_empty(), "空输入不 panic");
-}
-
 /* ══════════════ content-URI 往返门（日志 / 诊断导出这一组）══════════════ */
 //
 // 门的本体与射程自曝在 `commands::picked_file::tests` 的头注里。这里驱动的是**导出腿自己的

@@ -15,6 +15,7 @@ use crate::commands::picked_file::{
     classify, display_of, with_picked_gateway, write_picked, FileGateway, FilePath, PickedTarget,
 };
 use crate::i18n::{key, t};
+use crate::logging::ui_read::{self, ts_ms_to_iso, UiLogRow};
 use crate::response::{ok_void, ApiResponse};
 use crate::runtime::AppRuntime;
 use polaris_stats_engine::redact::collect_node_identifiers;
@@ -196,16 +197,6 @@ fn today_yyyy_mm_dd() -> String {
 /// 批量日志事件 coalesce 间隔（ms）。对齐 上游 LogManager ~150ms 合批推送。
 const LOG_BATCH_INTERVAL_MS: u64 = 150;
 
-/// UI 不活跃期积压后**单批**最多补推的条数（对齐 上游 `MAX_PENDING_LOG_BATCH`）。
-///
-/// 超出即丢最旧、保最新（live tail 语义）：渲染端自身缓冲也是 500 行，补推更多只会被它当场切掉，
-/// 白白多一次序列化 + 一次 webview 唤醒。**只截 UI 直播流**——落盘与环形缓冲不受影响，
-/// 下一次 `logs:get` 水合仍能取到（且截断条数会 warn 出来，不静默）。
-const MAX_PENDING_LOG_BATCH: usize = 500;
-
-/// 后端检索最多回传多少条结果。它只限制 IPC / DOM 载荷，不限制检索域；检索始终扫描完整日志环。
-const MAX_LOG_SEARCH_RESULTS: usize = 500;
-
 /// 批量日志推送任务的单次启动闸（首个日志页订阅时惰性起，进程内幂等）。
 static LOG_BATCH_STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -272,43 +263,6 @@ pub(crate) fn clear_log_stream_window(window: &str) {
     if removed {
         notify_log_stream();
     }
-}
-
-/// `logging::LogRecord` → 渲染端 `LogEntry`（camelCase 契约：timestamp/level/message/source/_id）。
-///
-/// `_id` = 环形缓冲的全局单调 seq（[`crate::logging::LogRecord::seq`]）。**必须出境**：渲染端拿它当
-/// 列表 key + 去重键 ——
-///  - key：环形缓冲滑动（丢最旧）后剩余行的 key 不变；退化成 `timestamp-index` 时首元素一淘汰，
-///    后面每一行的 index 全体前移 → React 认定整列换了身份，滚动期全量重渲并打断文本选区。
-///  - 去重：本 emitter 是**单例**（`LOG_BATCH_STARTED` 只起一次），第二次进日志页时 `logs:get` 的水合
-///    快照会与 emitter 下一 tick 的增量重叠一个 ≤150ms 的窗口 → 同一条日志渲染两遍。有单调 `_id`
-///    才能在渲染端按「seq ≤ 已见最大 seq 即丢」精确去重。
-fn log_record_to_entry(r: &crate::logging::LogRecord) -> Value {
-    json!({
-        "_id": r.seq,
-        "timestamp": ts_ms_to_iso(r.ts_ms),
-        "level": frontend_level(r.level),
-        "message": r.message,
-        "source": r.target,
-    })
-}
-
-/// 后端级别标签 → 渲染端 `LogLevel`（'debug'|'info'|'warn'|'error'|'fatal'）：trace 归并入 debug。
-fn frontend_level(level: &str) -> &str {
-    if level == "trace" {
-        "debug"
-    } else {
-        level
-    }
-}
-
-/// epoch 毫秒 → ISO 8601（渲染端 `LogEntry.timestamp: string`）。复用 stats-engine 的 civil 算法
-/// （不新增 chrono/time）；越界 → 原样毫秒串（不 panic）。
-fn ts_ms_to_iso(ts_ms: u128) -> String {
-    i64::try_from(ts_ms)
-        .ok()
-        .and_then(polaris_stats_engine::created_at_to_rfc3339)
-        .unwrap_or_else(|| ts_ms.to_string())
 }
 
 /// 提权助手近期日志（导出专用，仅用户导出时拉取一次）：行首 13 位 epoch 毫秒 + 空格折成 ISO（续行原样），凭据打码同 app 日志。
@@ -379,33 +333,27 @@ fn ensure_log_batch_emitter(app: &AppHandle) {
             }
 
             let cursor = LOG_STREAM_CURSOR.load(Ordering::Acquire);
-            let (recs, next) = crate::logging::records_from(cursor);
-            if recs.is_empty() {
+            let next = ui_read::delta(cursor);
+            if next.rows.is_empty() {
                 continue;
             }
-            // 游标按**全量**推进（含被截掉的那些）：截断只降 UI 直播流的量，不是「下次再发」——
-            // 否则每 tick 都从同一批老条目重发，永远追不上洪流。
-            LOG_STREAM_CURSOR.store(next, Ordering::Release);
-            let dropped = recs.len().saturating_sub(MAX_PENDING_LOG_BATCH);
-            let batch: Vec<Value> = tail_capped(&recs, MAX_PENDING_LOG_BATCH)
-                .iter()
-                .map(log_record_to_entry)
-                .collect();
+            // Consume the full suffix, including rows omitted from the display batch.
+            LOG_STREAM_CURSOR.store(next.next_seq, Ordering::Release);
             for label in visible {
                 if let Some(window) = app.get_webview_window(&label) {
-                    if let Err(error) = window.emit(
-                        crate::events::channel::EVENT_LOG_RECEIVED_BATCH,
-                        batch.clone(),
-                    ) {
+                    if let Err(error) =
+                        window.emit(crate::events::channel::EVENT_LOG_RECEIVED_BATCH, &next.rows)
+                    {
                         log::warn!("向日志订阅窗口 `{label}` 推送批次失败：{error}");
                     }
                 }
             }
-            if dropped > 0 {
+            if next.dropped > 0 {
                 // 自曝截断：不写出来的话，「UI 隐藏期间掉了 N 行直播」与「本来就没这几行」输出无区别。
                 // 本条自身也会进环 → 下一批推给 UI，用户在日志页直接看得到。
                 log::warn!(
-                    "[log-batch] UI 直播流单批截断：丢弃最旧 {dropped} 条（仅 UI 直播，已落盘且仍在缓冲内）"
+                    "[log-batch] UI 直播流单批截断：丢弃最旧 {} 条（仅 UI 直播，已落盘且仍在缓冲内）",
+                    next.dropped,
                 );
             }
         }
@@ -434,18 +382,6 @@ fn visible_log_windows(app: &AppHandle, labels: &[String]) -> Vec<String> {
     }
 }
 
-/// 取尾部最多 `cap` 条（丢最旧、保最新 = live tail 语义）。`cap == 0` → 空。
-///
-/// 抽成纯函数是为了可测：截断策略若写反（取头部）表现为「UI 一直显示几分钟前的旧日志」，
-/// 那种错在真机上极难与「日志停了」区分。
-fn tail_capped<T>(recs: &[T], cap: usize) -> &[T] {
-    if recs.len() > cap {
-        &recs[recs.len() - cap..]
-    } else {
-        recs
-    }
-}
-
 /// 取日志缓冲并登记本次 LogsScreen mount 对直播流的所有权。
 ///
 /// `limit` = 只取最新 N 条（渲染端 LogsScreen 传 MAX_BUFFER）。
@@ -460,22 +396,21 @@ pub fn logs_get(
     _state: State<'_, AppRuntime>,
     subscription_id: String,
     limit: Option<usize>,
-) -> ApiResponse<Vec<Value>> {
+) -> ApiResponse<Vec<UiLogRow>> {
     // 快照与 cursor 同锁取；注册表从空变为非空时从该 cursor 开始直播，水合与增量首尾相接。
-    let (recs, cursor) = crate::logging::snapshot_with_cursor(limit);
+    let hydration = ui_read::hydrate(limit);
     if window.label() == "main" && !subscription_id.is_empty() {
         let was_empty = log_subscribers()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .register(window.label(), &subscription_id);
         if was_empty {
-            LOG_STREAM_CURSOR.store(cursor, Ordering::Release);
+            LOG_STREAM_CURSOR.store(hydration.next_seq, Ordering::Release);
         }
         ensure_log_batch_emitter(&app);
         notify_log_stream();
     }
-    let entries: Vec<Value> = recs.iter().map(log_record_to_entry).collect();
-    ApiResponse::ok(entries)
+    ApiResponse::ok(hydration.rows)
 }
 
 /// 在后端完整保留历史上检索日志，而不是只过滤渲染端当前 500 行。
@@ -491,12 +426,9 @@ pub fn logs_search(
     level: String,
     source: String,
     limit: Option<usize>,
-) -> ApiResponse<Vec<Value>> {
-    let limit = limit
-        .unwrap_or(MAX_LOG_SEARCH_RESULTS)
-        .min(MAX_LOG_SEARCH_RESULTS);
-    match crate::logging::search_snapshot(&query, &level, &source, limit) {
-        Ok(records) => ApiResponse::ok(records.iter().map(log_record_to_entry).collect()),
+) -> ApiResponse<Vec<UiLogRow>> {
+    match ui_read::search(&query, &level, &source, limit) {
+        Ok(rows) => ApiResponse::ok(rows),
         Err(error) => ApiResponse::err(error),
     }
 }
