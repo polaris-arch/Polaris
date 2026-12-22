@@ -2,13 +2,16 @@
 //! remain responsibilities of the caller; this code never starts a Core.
 use serde_json::Value;
 
+#[cfg(all(desktop, feature = "slint-desktop-host"))]
+pub(crate) mod pending;
+
 #[cfg(target_os = "android")]
 pub(crate) mod android_system_start;
 
 use crate::commands::config::{apply_frontend_view, run_startup_maintenance_once};
 use crate::response::ApiResponse;
 use crate::runtime::{
-    proxy::{ProxyRuntime, ProxyStatus},
+    proxy::{PendingChangesSummary, ProxyRuntime, ProxyStatus},
     AppRuntime,
 };
 
@@ -38,6 +41,12 @@ impl<'a> UiReadDispatch<'a> {
             }
             Err(error) => ApiResponse::err(format!("{error}")),
         }
+    }
+
+    /// Existing product pending-details query, including the revert preview.
+    /// The native banner uses the narrower projection in `pending` instead.
+    pub(crate) fn pending_summary(&self) -> ApiResponse<PendingChangesSummary> {
+        ApiResponse::ok(self.owner.proxy().pending_changes())
     }
 
     /// Preserve the saved-context and writer-fence behaviour of the original UI.

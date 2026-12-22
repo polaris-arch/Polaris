@@ -16,7 +16,6 @@ mod appearance;
 mod cold_check;
 mod nodes;
 mod observation;
-mod pending;
 
 use observation::{project_home_snapshot, DesktopStatusReceipt};
 use crate::runtime::config::ConfigPublicationRead;
@@ -33,8 +32,9 @@ pub use observation::{
     SlintRuntimeNodeSelection,
 };
 
-use pending::PendingStamp;
-pub use pending::{SlintPendingCursor, SlintPendingRead, SlintPendingSnapshot, SlintPendingView};
+pub use crate::ui_read::pending::{
+    SlintPendingCursor, SlintPendingRead, SlintPendingSnapshot, SlintPendingView,
+};
 
 pub use crate::runtime::proxy::{PendingRestartExpectation, PendingRestartState};
 
@@ -285,28 +285,7 @@ impl SlintDesktopHost {
     /// change. Calling from the existing Home pass never schedules a second
     /// poll and unchanged stamps never recalculate node fingerprints.
     pub fn read_pending_if_changed(&self, cursor: &mut SlintPendingCursor) -> SlintPendingRead {
-        let proxy = self.0.runtime.proxy();
-        let config = self.0.runtime.config();
-        cursor.read(
-            || PendingStamp {
-                runtime_generation: proxy.core_generation(),
-                saved_revision: config.saved_revision(),
-                publication: proxy.slint_pending_publication(),
-                running: proxy.core_running(),
-                busy: proxy.core_lifecycle_busy(),
-            },
-            || {
-                let summary = proxy.slint_pending_changes();
-                SlintPendingView::from_facts(
-                    summary.added.len(),
-                    summary.modified.len(),
-                    summary.removed.len(),
-                    summary.restart_deferred,
-                    summary.pending_apply,
-                    !summary.native_retirements.is_empty(),
-                )
-            },
-        )
+        UiReadDispatch::from_owner(&self.0.runtime).pending_banner_if_changed(cursor)
     }
 }
 

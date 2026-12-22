@@ -2,13 +2,47 @@
 //! stamps publications without a Web emitter; this adapter adds no listener
 //! or timer and consumes no reversible capability or native debt identifiers.
 
+use super::UiReadDispatch;
+
+impl UiReadDispatch<'_> {
+    /// Read the banner facts, never return revert receipts or debt identities.
+    /// The existing shell's cursor invalidates snapshots between owner changes.
+    pub(crate) fn pending_banner_if_changed(
+        &self,
+        cursor: &mut SlintPendingCursor,
+    ) -> SlintPendingRead {
+        let proxy = self.owner.proxy();
+        let config = self.owner.config();
+        cursor.read(
+            || PendingStamp {
+                runtime_generation: proxy.core_generation(),
+                saved_revision: config.saved_revision(),
+                publication: proxy.slint_pending_publication(),
+                running: proxy.core_running(),
+                busy: proxy.core_lifecycle_busy(),
+            },
+            || {
+                let summary = proxy.slint_pending_changes();
+                SlintPendingView::from_facts(
+                    summary.added.len(),
+                    summary.modified.len(),
+                    summary.removed.len(),
+                    summary.restart_deferred,
+                    summary.pending_apply,
+                    !summary.native_retirements.is_empty(),
+                )
+            },
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct PendingStamp {
-    pub(super) runtime_generation: u64,
-    pub(super) saved_revision: u64,
-    pub(super) publication: u64,
-    pub(super) running: bool,
-    pub(super) busy: bool,
+struct PendingStamp {
+    runtime_generation: u64,
+    saved_revision: u64,
+    publication: u64,
+    running: bool,
+    busy: bool,
 }
 
 /// Owned by the existing application-shell reader, not the current tab.
@@ -42,7 +76,7 @@ pub enum SlintPendingView {
 }
 
 impl SlintPendingView {
-    pub(super) fn from_facts(
+    fn from_facts(
         added: usize,
         modified: usize,
         removed: usize,
@@ -68,7 +102,7 @@ impl SlintPendingView {
 }
 
 impl SlintPendingCursor {
-    pub(super) fn read(
+    fn read(
         &mut self,
         stamp: impl Fn() -> PendingStamp,
         capture: impl FnOnce() -> SlintPendingView,
@@ -204,6 +238,30 @@ mod tests {
         );
         assert!(matches!(
             cursor.read(|| owner.get(), || SlintPendingView::NativeRetirement),
+            SlintPendingRead::Snapshot(SlintPendingSnapshot {
+                view: SlintPendingView::NativeRetirement,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn stopped_snapshot_cannot_report_saved_node_debt_but_preserves_native_retirement() {
+        let mut cursor = SlintPendingCursor::default();
+        let mut stopped = PendingStamp {
+            running: false,
+            ..stamp()
+        };
+        assert!(matches!(
+            cursor.read(|| stopped, || SlintPendingView::SavedNodes(4)),
+            SlintPendingRead::Snapshot(SlintPendingSnapshot {
+                view: SlintPendingView::Empty,
+                ..
+            })
+        ));
+        stopped.publication += 1;
+        assert!(matches!(
+            cursor.read(|| stopped, || SlintPendingView::NativeRetirement),
             SlintPendingRead::Snapshot(SlintPendingSnapshot {
                 view: SlintPendingView::NativeRetirement,
                 ..

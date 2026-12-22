@@ -437,7 +437,7 @@ pub(crate) use crate::ui_read::proxy_status_response;
 pub fn proxy_get_pending_changes(
     state: State<'_, AppRuntime>,
 ) -> ApiResponse<PendingChangesSummary> {
-    ApiResponse::ok(state.proxy().pending_changes())
+    crate::ui_read::UiReadDispatch::from_owner(state.inner()).pending_summary()
 }
 
 /// Apply saved changes through HOT negotiation; a required restart is confirmed once by the backend.
