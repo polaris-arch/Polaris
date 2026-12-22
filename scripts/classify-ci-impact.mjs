@@ -780,6 +780,18 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: 'NSIS 钩子迁移前的历史 diff 路径，仍只选 Windows 安装器。',
   },
+  'packaging/windows/windows-test-manifest.xml': {
+    kernel: false,
+    platforms: Object.freeze(['windows']),
+    android: false,
+    why: 'Common Controls v6 manifest，Cargo 同时嵌入 Windows MSVC 正式 App 和测试可执行文件。',
+  },
+  'src-tauri/windows-test-manifest.xml': {
+    kernel: false,
+    platforms: Object.freeze(['windows']),
+    android: false,
+    why: 'Windows MSVC manifest 迁移前的历史 diff 路径。',
+  },
   'scripts/patch-nsis-reinstall.mjs': {
     kernel: false,
     platforms: Object.freeze(['windows']),
@@ -921,9 +933,6 @@ export const NO_PACKAGE_IMPACT_SCOPES = Object.freeze({
   'src-tauri/tauri.ios.conf.json': 'iOS 的平台配置，由本机 Xcode 出包时校验。',
   'src-tauri/tests/':
     'app crate 的集成测试，只进测试二进制、不进包；由 ci.yml 三平台 `cargo test` 覆盖。',
-  'src-tauri/windows-test-manifest.xml':
-    'build.rs 只用 `rustc-link-arg-tests` 把它嵌进**测试**二进制（应用 exe 的 manifest 由 tauri-build 的 winres 给），'
-    + '不进包；由 ci.yml windows 腿覆盖。',
   'src-tauri/src/bin/':
     'Current target native-admission-verifier is an explicit Cargo [[bin]] with required-features = '
     + '[native-production-verification] and rejects release builds. It links the normal production library, '

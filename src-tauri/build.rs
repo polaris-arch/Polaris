@@ -121,7 +121,10 @@ fn embed_windows_manifest_for_msvc() {
     if !is_windows_msvc() {
         return;
     }
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("windows-test-manifest.xml");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("desktop crate must be inside the workspace")
+        .join("packaging/windows/windows-test-manifest.xml");
     // 本 build.rs 已有显式 rerun-if-changed 声明 ⇒ cargo 只按声明路径重跑：manifest 编辑
     // 必须自己声明，否则测试二进制静默沿用旧嵌入内容（复审 F1）。
     println!("cargo:rerun-if-changed={}", manifest.display());
