@@ -1158,6 +1158,17 @@ pub(crate) fn native_routing_menu_effect(
     }
 }
 
+/// Interpret the existing takeover receipt without opening a window or applying
+/// any changes. The caller must still reject a superseded edit before feedback.
+pub(crate) fn native_takeover_requires_review(
+    response: &crate::response::ApiResponse<serde_json::Value>,
+) -> bool {
+    response.code.as_deref() == Some(crate::commands::config::CONFIG_TAKEOVER_BLOCKED_BY_PENDING)
+        || response.data.as_ref().is_some_and(|data| {
+            data.get("pendingApply").and_then(serde_json::Value::as_bool) == Some(true)
+        })
+}
+
 /// Linux 原生菜单动作执行（副作用腿）。
 ///
 /// 业务动作**复用 `commands::*` 里那几个 `#[tauri::command]` 函数本体**，不另写一份：它们同时也是浮层
@@ -1270,14 +1281,7 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
                 if !is_current() {
                     return;
                 }
-                if response.code.as_deref()
-                    == Some(commands::config::CONFIG_TAKEOVER_BLOCKED_BY_PENDING)
-                    || response.data.as_ref().is_some_and(|data| {
-                        data.get("pendingApply")
-                            .and_then(serde_json::Value::as_bool)
-                            == Some(true)
-                    })
-                {
+                if native_takeover_requires_review(&response) {
                     show_main_window(&app);
                 } else {
                     notify_menu_response_failure(

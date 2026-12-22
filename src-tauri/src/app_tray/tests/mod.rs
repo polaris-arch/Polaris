@@ -164,6 +164,65 @@ fn native_routing_receipt_is_consumed_without_a_second_save_or_apply() {
 }
 
 #[test]
+fn native_takeover_review_uses_only_the_existing_blocker_or_pending_receipt() {
+    use crate::commands::config::CONFIG_TAKEOVER_BLOCKED_BY_PENDING;
+    use crate::response::ApiResponse;
+
+    assert!(native_takeover_requires_review(
+        &ApiResponse::err_with_code("pending", CONFIG_TAKEOVER_BLOCKED_BY_PENDING,)
+    ));
+    assert!(!native_takeover_requires_review(&ApiResponse::err("retry")));
+    assert!(!native_takeover_requires_review(
+        &ApiResponse::err_with_code("unknown code", "CONFIG_TAKEOVER_UNRELATED",)
+    ));
+    assert!(native_takeover_requires_review(&ApiResponse::ok(
+        serde_json::json!({"pendingApply": true}),
+    )));
+    for data in [
+        serde_json::json!({"pendingApply": false}),
+        serde_json::json!({"pendingApply": "true"}),
+        serde_json::json!({"pendingApply": 1}),
+        serde_json::json!({"pendingApply": null}),
+        serde_json::json!({"autoRebuilt": true}),
+        serde_json::Value::Null,
+    ] {
+        assert!(!native_takeover_requires_review(&ApiResponse::ok(data)));
+    }
+}
+
+#[test]
+fn native_takeover_feedback_cannot_run_for_an_old_intent() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    let source = crate::test_support::crate_code("app_tray.rs");
+    let menu = top_level_fn_body(&source, "pub(crate) fn run_menu_action(");
+    let arm = menu
+        .split_once("MenuAction::Takeover(kind) => {")
+        .unwrap()
+        .1
+        .split_once("MenuAction::SelectExit(server_id) => {")
+        .unwrap()
+        .0;
+    let serial = arm
+        .find("commands::config::TAKEOVER_EDIT_SERIAL.lock().await")
+        .unwrap();
+    let apply = arm
+        .find("Box::pin(commands::config::apply_takeover_edit(")
+        .unwrap();
+    let feedback = arm
+        .find("if native_takeover_requires_review(&response)")
+        .unwrap();
+    let guards = arm
+        .match_indices("if !is_current()")
+        .map(|(at, _)| at)
+        .collect::<Vec<_>>();
+    assert_eq!(guards.len(), 2);
+    assert!(serial < guards[0] && guards[0] < apply && apply < guards[1] && guards[1] < feedback);
+    assert_eq!(arm.matches("apply_takeover_edit(").count(), 1);
+    assert!(arm[feedback..].contains("show_main_window(&app);"));
+    assert!(arm[feedback..].contains("notify_menu_response_failure("));
+}
+
+#[test]
 fn native_update_notice_uses_delivery_language_and_actual_receipt() {
     use crate::response::ApiResponse;
     use i18n::{key, t, Lang};
