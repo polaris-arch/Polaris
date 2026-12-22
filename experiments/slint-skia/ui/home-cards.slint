@@ -28,10 +28,19 @@ export component HomeCurrentExitCard inherits SurfaceCard {
     in property <bool> fixture;
     in property <string> exit-value;
     height: 76px;
+    accessible-role: groupbox;
+    accessible-label: root.labels.exit-node;
     VerticalLayout {
         padding: SharedDesign.sp-3;
         spacing: 4px;
-        Text { text: root.labels.exit-node; color: root.ink.fg-dim; horizontal-alignment: root.rtl ? right : left; font-size: 12px; }
+        Text {
+            text: root.labels.exit-node;
+            color: root.ink.fg-dim;
+            horizontal-alignment: root.rtl ? right : left;
+            font-size: 12px;
+            // The group already announces this visible heading once.
+            accessible-role: none;
+        }
         Text {
             property <int> kind: root.home.phase == 3 ? root.home.exit-kind
                 : root.home.phase == 1 ? root.home.saved-exit-kind : 0;

@@ -42,6 +42,59 @@ mod checks {
     }
 
     #[test]
+    fn current_exit_names_a_read_only_group_around_the_actual_route() {
+        use i_slint_backend_testing::AccessibleRole;
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+
+        let app = set_up(1, 390);
+        let route_group = |label: &str| {
+            let candidates = ElementQuery::from_root(&app)
+                .match_accessible_role(AccessibleRole::Groupbox)
+                .match_accessible_label(label)
+                .find_all();
+            assert_eq!(candidates.len(), 1, "expected one named current exit group for {label}");
+            candidates.into_iter().next().unwrap()
+        };
+        let contains = |group: &ElementHandle, name: &str| {
+            group.query_descendants()
+                .match_accessible_role(AccessibleRole::Text)
+                .match_accessible_label(name)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        app.set_home(binding::model(&state.view()));
+        let group = route_group("Exit Node");
+        assert!(contains(&group, "—"));
+        assert!(!contains(&group, "Exit Node"), "do not speak the heading twice");
+        let original_bounds = (group.absolute_position(), group.size());
+
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        state.observe_saved_stopped_exit(ExitLabel::Direct);
+        app.set_home(binding::model(&state.view()));
+        assert!(contains(&route_group("Exit Node"), "Direct"));
+
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        app.set_home(binding::model(&state.view()));
+        assert!(contains(&route_group("Exit Node"), "—"));
+        assert!(!contains(&route_group("Exit Node"), "Direct"));
+
+        state.observe_core(
+            CorePhase::Running(CoreRun { generation: 8, pid: 11, started_at: 1 }),
+            ExitLabel::Named("Office route".into()),
+        );
+        app.set_home(binding::model(&state.view()));
+        let group = route_group("Exit Node");
+        assert!(contains(&group, "Office route"));
+        assert_eq!((group.absolute_position(), group.size()), original_bounds);
+        app.set_language(4);
+        let group = route_group("نود خروجی");
+        assert!(contains(&group, "Office route"));
+        assert!(!contains(&group, "نود خروجی"), "do not speak the RTL heading twice");
+        assert!(buttons(&app).is_empty());
+    }
+
+    #[test]
     fn home_traffic_rates_have_localized_direction_labels_without_button_roles() {
         use i_slint_backend_testing::AccessibleRole;
         use polaris_application_ui::{
