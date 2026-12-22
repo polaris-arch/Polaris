@@ -468,7 +468,7 @@ const REGISTRY: readonly PromiseRow[] = [
     },
   },
   {
-    snippet: '启动时检查到新版本即在后台下载安装包',
+    snippet: '启动时自动下载新版本，安装前会请你确认',
     evidence: { kind: 'config-key', key: 'autoDownloadUpdate' },
   },
   {
