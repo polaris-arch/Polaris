@@ -185,9 +185,20 @@ impl HomeApplicationState {
     }
 
     /// The existing status mailbox can coalesce frames while the window is busy.
-    /// Keep a discarded reset as a chart boundary, not as an unknown latest sample.
+    /// A discarded reprime is a chart boundary, not an unknown latest sample.
     pub fn observe_rates_with_boundary(&mut self, sample: RateSample, boundary_before: bool) {
-        if self.traffic.observe_rates_with_boundary(sample, boundary_before) {
+        self.observe_rates_with_discontinuity(sample, boundary_before, false);
+    }
+
+    /// A true cumulative rollback clears older charts for this run only.
+    /// The latest recovered receipt is still independently measured or unknown.
+    pub fn observe_rates_with_discontinuity(
+        &mut self,
+        sample: RateSample,
+        boundary_before: bool,
+        clear_history: bool,
+    ) {
+        if self.traffic.observe_rates_with_discontinuity(sample, boundary_before, clear_history) {
             self.view_revision = self.view_revision.wrapping_add(1);
         }
     }

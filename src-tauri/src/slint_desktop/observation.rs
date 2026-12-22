@@ -85,6 +85,7 @@ pub enum SlintRateObservation {
         observed_at_ms: u64,
         measured: Option<(u64, u64)>,
         boundary_before: bool,
+        clear_history: bool,
     },
 }
 
@@ -93,15 +94,30 @@ impl SlintRateObservation {
         timing: Option<(u64, u64, bool)>,
         rates: (u64, u64),
         boundary_before: bool,
+        counter_rebase: Option<(u64, u64)>,
     ) -> Self {
-        timing.map_or(Self::Unmeasured, |(generation, observed_at_ms, reprime)| {
-            Self::Timed {
+        if let Some((generation, observed_at_ms, reprime)) = timing {
+            return Self::Timed {
                 generation,
                 observed_at_ms,
                 measured: (!reprime).then_some(rates),
                 boundary_before,
-            }
-        })
+                clear_history: counter_rebase
+                    .is_some_and(|(owner, at)| owner == generation && at <= observed_at_ms),
+            };
+        }
+        if let Some((generation, observed_at_ms)) = counter_rebase {
+            // The latest unavailable frame cannot revive a rate or erase a
+            // genuine rollback it replaced in the same-generation mailbox.
+            return Self::Timed {
+                generation,
+                observed_at_ms,
+                measured: None,
+                boundary_before: true,
+                clear_history: true,
+            };
+        }
+        Self::Unmeasured
     }
 }
 
@@ -567,27 +583,50 @@ mod tests {
     #[test]
     fn reprime_uses_the_session_stamp_but_never_claims_a_measured_zero() {
         assert_eq!(
-            SlintRateObservation::from_timing(None, (0, 0), false),
+            SlintRateObservation::from_timing(None, (0, 0), false, None),
             SlintRateObservation::Unmeasured
         );
         assert_eq!(
-            SlintRateObservation::from_timing(Some((4, 7, true)), (0, 0), false),
+            SlintRateObservation::from_timing(Some((4, 7, true)), (0, 0), false, None),
             SlintRateObservation::Timed {
                 generation: 4,
                 observed_at_ms: 7,
                 measured: None,
                 boundary_before: false,
+                clear_history: false,
             }
         );
         assert_eq!(
-            SlintRateObservation::from_timing(Some((4, 8, false)), (0, 0), true),
+            SlintRateObservation::from_timing(Some((4, 8, false)), (0, 0), true, None),
             SlintRateObservation::Timed {
                 generation: 4,
                 observed_at_ms: 8,
                 measured: Some((0, 0)),
                 boundary_before: true,
+                clear_history: false,
             }
         );
+    }
+
+    #[test]
+    fn a_real_counter_rollback_survives_recovered_and_unavailable_latest_frames() {
+        for (timing, rates, stamp, expected_stamp, expected_rate, clear_history) in [
+            (Some((4, 7, true)), (0, 0), Some((4, 7)), (4, 7), None, true),
+            (Some((4, 8, false)), (0, 0), Some((4, 7)), (4, 8), Some((0, 0)), true),
+            (None, (0, 0), Some((4, 7)), (4, 7), None, true),
+            (Some((5, 8, false)), (2, 3), Some((4, 7)), (5, 8), Some((2, 3)), false),
+        ] {
+            assert_eq!(
+                SlintRateObservation::from_timing(timing, rates, true, stamp),
+                SlintRateObservation::Timed {
+                    generation: expected_stamp.0,
+                    observed_at_ms: expected_stamp.1,
+                    measured: expected_rate,
+                    boundary_before: true,
+                    clear_history,
+                }
+            );
+        }
     }
 
     #[test]

@@ -60,13 +60,15 @@ impl WindowStatusAttachment for StageStatusAttachment {
                 observed_at_ms,
                 measured,
                 boundary_before,
-            }) => state.observe_rates_with_boundary(
+                clear_history,
+            }) => state.observe_rates_with_discontinuity(
                 RateSample {
                     generation,
                     observed_at_ms,
                     measured,
                 },
                 boundary_before,
+                clear_history,
             ),
             Some(SlintRateObservation::Unmeasured) => state.clear_unmeasured(),
             None => {}

@@ -199,6 +199,8 @@ fn recovered_desktop_subscription_primes_instead_of_averaging_outage() {
     let event = timed_status(11_534_336, 12_000, true).apply(&mut meter, 7, true);
     assert_eq!(meter.snapshot().upload_speed, 0);
     assert_eq!(meter.snapshot().total_upload, 11_534_336);
+    #[cfg(desktop)]
+    assert_eq!(event.counter_rebase(), None);
     assert_eq!(
         serde_json::to_value(event).unwrap(),
         serde_json::json!({
@@ -221,7 +223,10 @@ fn same_owner_counter_rollback_reprimes_the_shared_chart_receipt_only() {
         let mut frame = timed_status(new_up, 3_000, false);
         frame.status.downlink_total = new_down;
         frame.status.connections_in = 4;
-        let reset = serde_json::to_value(frame.apply(&mut meter, 7, false)).unwrap();
+        let reset = frame.apply(&mut meter, 7, false);
+        #[cfg(desktop)]
+        assert_eq!(reset.counter_rebase(), Some((7, 3_000)));
+        let reset = serde_json::to_value(reset).unwrap();
         assert_eq!(
             reset,
             serde_json::json!({

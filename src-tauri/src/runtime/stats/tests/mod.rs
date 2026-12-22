@@ -2192,7 +2192,8 @@ fn only_the_real_native_status_worker_supplies_its_local_window_observation() {
     let native = method_body(&src, "    pub(crate) fn attach_desktop_stats(");
     assert!(native.contains("StreamGate::desktop_stats(self.gate.clone())"));
     assert!(native.contains("move || visible.is_visible(id)"));
-    assert!(native.contains("frames.publish_with_boundary(id, event, is_boundary)"));
+    assert!(native.contains("let counter_rebase = event.counter_rebase();"));
+    assert!(native.contains("frames.publish_rate("));
 
     let web = method_body(&src, "    fn ensure_stats_stream(");
     assert!(web.contains("StreamGate::stats(self.gate.clone())"));

@@ -753,6 +753,48 @@ mod checks {
     }
 
     #[test]
+    fn same_run_counter_rollback_drops_history_but_ordinary_reprime_retains_it() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+        let app = set_up(1, 620);
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        let run = CoreRun { generation: 8, pid: 11, started_at: 1 };
+        state.observe_core(CorePhase::Running(run), ExitLabel::Direct);
+        let receipt = |observed_at_ms, measured| RateSample {
+            generation: run.generation,
+            observed_at_ms,
+            measured,
+        };
+        let publish = |state: &HomeApplicationState, cursor: &mut HomeViewCursor, now_ms| {
+            app.set_home(binding::model(&state.view_since_at(cursor, now_ms).unwrap()));
+        };
+        for at in [2_000, 3_000] {
+            state.observe_rates(receipt(at, Some((10, 10))));
+        }
+        publish(&state, &mut cursor, 3_000);
+        assert!(!app.get_home().download_path.is_empty());
+        state.observe_rates_with_discontinuity(receipt(4_000, None), true, false);
+        publish(&state, &mut cursor, 4_000);
+        assert_eq!(app.get_home().download.as_str(), "—");
+        assert!(!app.get_home().download_path.is_empty());
+
+        // A newer measured frame can coalesce over the actual rollback.
+        state.observe_rates_with_discontinuity(receipt(5_000, Some((0, 0))), true, true);
+        publish(&state, &mut cursor, 5_000);
+        assert_eq!(app.get_home().download.as_str(), "0 B/s");
+        assert!(app.get_home().download_path.is_empty());
+        assert!(app.get_home().traffic_axis_upper.is_empty());
+        labeled(&app, "No samples yet");
+
+        state.observe_rates(receipt(6_000, Some((5, 5))));
+        publish(&state, &mut cursor, 6_000);
+        assert_eq!(app.get_home().download_path.as_str().matches('C').count(), 1);
+        assert_eq!(app.get_home().traffic_axis_upper.as_str(), "5 B/s");
+    }
+
+    #[test]
     fn flow_empty_copy_does_not_confuse_live_zero_or_expiry_with_loading() {
         use polaris_application_ui::{
             CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,

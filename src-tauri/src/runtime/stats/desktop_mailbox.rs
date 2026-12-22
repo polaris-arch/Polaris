@@ -33,6 +33,8 @@ struct Latest<T> {
     value: T,
     is_boundary: bool,
     boundary_before: bool,
+    /// Scoped to the generation that produced the real counter rollback.
+    counter_rebase: Option<(u64, u64)>,
 }
 
 struct State<T> {
@@ -143,17 +145,31 @@ impl<T> DesktopMailbox<T> {
         self.publish_with_boundary(id, value, false)
     }
 
-    pub(super) fn publish_with_boundary(&self, id: LeaseId, value: T, is_boundary: bool) -> bool {
+    #[cfg(test)]
+    fn publish_with_boundary(&self, id: LeaseId, value: T, is_boundary: bool) -> bool {
+        self.publish_rate(id, value, is_boundary, None)
+    }
+
+    pub(super) fn publish_rate(
+        &self,
+        id: LeaseId,
+        value: T,
+        is_boundary: bool,
+        counter_rebase: Option<(u64, u64)>,
+    ) -> bool {
         self.with_active(id, |active| {
             if active.visible {
                 let boundary_before = active
                     .latest
                     .as_ref()
                     .is_some_and(|old| old.is_boundary || old.boundary_before);
+                let counter_rebase = counter_rebase
+                    .or_else(|| active.latest.as_ref().and_then(|old| old.counter_rebase));
                 active.latest = Some(Latest {
                     value,
                     is_boundary,
                     boundary_before,
+                    counter_rebase,
                 });
             }
             active.visible
@@ -162,15 +178,20 @@ impl<T> DesktopMailbox<T> {
     }
 
     pub(super) fn take_latest(&self, id: LeaseId) -> Option<T> {
-        self.take_latest_with_boundary(id).map(|(value, _)| value)
+        self.take_latest_rate(id).map(|(value, _, _)| value)
     }
 
-    /// Coalescing may discard a reprime or unavailable frame, never its boundary.
-    /// The boundary and latest frame are taken atomically for the same visible lease.
-    pub(super) fn take_latest_with_boundary(&self, id: LeaseId) -> Option<(T, bool)> {
+    #[cfg(test)]
+    fn take_latest_with_boundary(&self, id: LeaseId) -> Option<(T, bool)> {
+        self.take_latest_rate(id).map(|(value, boundary, _)| (value, boundary))
+    }
+
+    /// A discarded reprime splits the curve. A discarded true rollback must
+    /// still clear old history, before the latest recovered rate is published.
+    pub(super) fn take_latest_rate(&self, id: LeaseId) -> Option<(T, bool, Option<(u64, u64)>)> {
         self.with_active(id, |active| active.latest.take())
             .flatten()
-            .map(|latest| (latest.value, latest.boundary_before))
+            .map(|latest| (latest.value, latest.boundary_before, latest.counter_rebase))
     }
 
     fn with_active<R>(&self, id: LeaseId, f: impl FnOnce(&mut Active<T>) -> R) -> Option<R> {
@@ -183,6 +204,32 @@ impl<T> DesktopMailbox<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropped_counter_rollback_is_sticky_only_until_visible_lease_drain() {
+        let mailbox = DesktopMailbox::<u32>::default();
+        let lease = mailbox.attach().unwrap();
+        assert!(mailbox.set_visible(lease, true));
+        assert!(mailbox.publish_rate(lease, 1, true, Some((8, 4000))));
+        assert!(mailbox.publish_rate(lease, 2, false, None));
+        assert_eq!(mailbox.take_latest_rate(lease), Some((2, true, Some((8, 4000)))));
+        assert!(mailbox.publish_rate(lease, 3, true, None));
+        assert!(mailbox.publish_rate(lease, 4, false, None));
+        assert_eq!(mailbox.take_latest_rate(lease), Some((4, true, None)));
+
+        assert!(mailbox.publish_rate(lease, 5, true, Some((8, 7000))));
+        assert!(mailbox.set_visible(lease, false));
+        assert!(mailbox.set_visible(lease, true));
+        assert!(mailbox.publish_rate(lease, 6, false, None));
+        assert_eq!(mailbox.take_latest_rate(lease), Some((6, false, None)));
+
+        assert!(mailbox.publish_rate(lease, 7, true, Some((8, 9000))));
+        assert!(mailbox.detach(lease));
+        let reopened = mailbox.attach().unwrap();
+        assert!(mailbox.set_visible(reopened, true));
+        assert!(mailbox.publish_rate(reopened, 8, false, None));
+        assert_eq!(mailbox.take_latest_rate(reopened), Some((8, false, None)));
+    }
 
     #[test]
     fn one_viewer_at_a_time() {

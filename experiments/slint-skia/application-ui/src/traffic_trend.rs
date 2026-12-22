@@ -62,11 +62,17 @@ impl TrafficTrend {
         self.observe_rates_with_boundary(sample, false)
     }
 
+    #[cfg(test)]
+    fn observe_rates_with_boundary(&mut self, sample: RateSample, boundary_before: bool) -> bool {
+        self.observe_rates_with_discontinuity(sample, boundary_before, false)
+    }
+
     /// Returns whether this receipt passed the current run and monotonic fences.
-    pub(crate) fn observe_rates_with_boundary(
+    pub(crate) fn observe_rates_with_discontinuity(
         &mut self,
         sample: RateSample,
         boundary_before: bool,
+        clear_history: bool,
     ) -> bool {
         if self.run.is_none_or(|r| r.generation != sample.generation)
             || self
@@ -76,6 +82,9 @@ impl TrafficTrend {
             return false;
         }
         self.latest_at_ms = Some(sample.observed_at_ms);
+        if clear_history {
+            self.points.clear();
+        }
         if let Some((up, down)) = sample.measured {
             self.points.push_back(Point {
                 at: sample.observed_at_ms,
@@ -319,6 +328,29 @@ mod tests {
         assert!(!stale.download_path.ends_with("300.00 96.00"));
         assert_eq!(stale.download_path.matches('C').count(), 1);
         assert!(state.view(151_001).download_path.is_empty());
+    }
+
+    #[test]
+    fn confirmed_counter_rollback_clears_old_window_only_after_receipt_admission() {
+        let mut state = running();
+        state.observe_rates(sample(1000, Some((10, 15))));
+        state.observe_rates(sample(2000, Some((20, 30))));
+        let before = state.view(2000);
+        assert!(!before.download_path.is_empty());
+
+        let stale = RateSample { generation: 7, ..sample(3000, None) };
+        assert!(!state.observe_rates_with_discontinuity(stale, true, true));
+        assert!(!state.observe_rates_with_discontinuity(sample(2000, None), true, true));
+        assert_eq!(state.view(2000), before);
+
+        // Coalesced real zero is still measured, but isolated from old history.
+        assert!(state.observe_rates_with_discontinuity(sample(3000, Some((0, 0))), true, true));
+        assert_eq!(state.view(3000).current.unwrap().download_bps, 0);
+        assert!(state.view(3000).download_path.is_empty());
+        state.observe_rates(sample(4000, Some((5, 5))));
+        let after = state.view(4000);
+        assert_eq!(after.scale_max_bps, 5);
+        assert_eq!(after.download_path.matches('C').count(), 1);
     }
 
     #[test]

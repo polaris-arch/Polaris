@@ -335,6 +335,17 @@ pub(super) enum StatsEvent {
 
 #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
 impl StatsEvent {
+    /// Internal to the native status lease. The Web JSON still receives the same
+    /// totals and reprime flag; only a true rollback invalidates native history.
+    pub(super) fn counter_rebase(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Timed { traffic_sample: Some(sample), .. } if sample.counters_rebased => {
+                Some((sample.generation, sample.monotonic_ms))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn breaks_rate_series(&self) -> bool {
         match self {
             Self::Timed {
@@ -356,6 +367,9 @@ pub(super) struct TrafficSample {
     monotonic_ms: u64,
     generation: u64,
     reprime: bool,
+    #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+    #[serde(skip)]
+    counters_rebased: bool,
 }
 
 #[cfg(all(desktop, feature = "slint-desktop-host"))]
@@ -441,6 +455,8 @@ impl StatusFrame {
                 // A counter regression on the same generation is a
                 // baseline receipt, not a measured low/zero-rate point.
                 reprime: reprime || counters_rebased,
+                #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+                counters_rebased,
             }),
         }
     }

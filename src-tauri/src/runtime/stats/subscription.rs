@@ -315,13 +315,13 @@ impl DesktopStatsLease {
         &self,
         current_generation: impl FnOnce() -> u64,
     ) -> Option<crate::slint_desktop::SlintRateObservation> {
-        let (receipt, boundary_before) = self
-            .relay
-            .desktop_mailbox
-            .take_latest_with_boundary(self.id)?;
+        let (receipt, boundary_before, counter_rebase) =
+            self.relay.desktop_mailbox.take_latest_rate(self.id)?;
         // Recheck at drain. The producer may have been current when it
         // published and retired before this existing window tick.
-        let event = receipt.into_current_event(current_generation())?;
+        let current = current_generation();
+        let event = receipt.into_current_event(current)?;
+        let counter_rebase = counter_rebase.filter(|(generation, _)| *generation == current);
         Some(match event {
             StatsEvent::Timed {
                 stats,
@@ -332,8 +332,14 @@ impl DesktopStatsLease {
                     .map(|sample| sample.desktop_timing()),
                 (stats.upload_speed, stats.download_speed),
                 boundary_before,
+                counter_rebase,
             ),
-            StatsEvent::Snapshot(_) => crate::slint_desktop::SlintRateObservation::Unmeasured,
+            StatsEvent::Snapshot(_) => crate::slint_desktop::SlintRateObservation::from_timing(
+                None,
+                (0, 0),
+                boundary_before,
+                counter_rebase,
+            ),
         })
     }
 
@@ -868,10 +874,12 @@ impl StatsRelay {
                     && proxy.core_generation() == generation
                 {
                     let is_boundary = event.breaks_rate_series();
-                    frames.publish_with_boundary(
+                    let counter_rebase = event.counter_rebase();
+                    frames.publish_rate(
                         id,
                         DesktopStatsReceipt { generation, event },
                         is_boundary,
+                        counter_rebase,
                     );
                 }
             },
