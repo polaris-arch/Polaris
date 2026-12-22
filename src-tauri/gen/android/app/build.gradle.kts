@@ -153,6 +153,9 @@ val allowUnsignedRelease: Boolean =
     gradle.startParameter.projectProperties["polarisAllowUnsigned"] == "true"
 
 android {
+    sourceSets.getByName("main").java.directories.add(
+        "../../../../platform/android-fold-geometry/src/main/java"
+    )
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     // Use the same pinned NDK for AGP's native processing and Tauri's Rust build.

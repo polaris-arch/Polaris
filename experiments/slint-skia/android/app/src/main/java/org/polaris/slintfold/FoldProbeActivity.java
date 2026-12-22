@@ -21,6 +21,8 @@ import androidx.window.layout.WindowInfoTracker;
 import androidx.window.layout.WindowLayoutInfo;
 import androidx.window.layout.WindowMetricsCalculator;
 
+import io.polarisarch.platform.geometry.FoldViewportProjection;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -178,44 +180,45 @@ public final class FoldProbeActivity extends NativeActivity {
             insets.getInsets(WindowInsetsCompat.Type.ime()));
         // Project from the *window* safe rectangle into the *surface*. This
         // accounts for adjustResize and does not subtract an IME inset twice.
-        final int left = clip(avoid.left - origin[0], width);
-        final int top = clip(avoid.top - origin[1], height);
-        final int right = Math.max(left, clip(window.width - avoid.right - origin[0], width));
-        final int bottom = Math.max(top, clip(window.height - avoid.bottom - origin[1], height));
+        final FoldViewportProjection.Rect frame = new FoldViewportProjection.Rect(0, 0, width, height);
+        final FoldViewportProjection.Rect safe = FoldViewportProjection.safeFrameInSurface(
+            new FoldViewportProjection.Rect(avoid.left, avoid.top, window.width - avoid.right, window.height - avoid.bottom),
+            origin[0], origin[1], width, height);
         final int[] wire = new int[HEADER + MAX_FEATURES * STRIDE];
         wire[0] = VERSION;
         wire[1] = width;
         wire[2] = height;
-        wire[3] = left;
-        wire[4] = top;
-        wire[5] = right;
-        wire[6] = bottom;
+        wire[3] = safe.left;
+        wire[4] = safe.top;
+        wire[5] = safe.right;
+        wire[6] = safe.bottom;
         int n = 0;
         for (DisplayFeature feature : features) {
             if (!(feature instanceof FoldingFeature)) continue;
             final FoldingFeature fold = (FoldingFeature) feature;
-            final Rect bounds = new Rect(fold.getBounds());
-            bounds.offset(-origin[0], -origin[1]);
+            final Rect reported = fold.getBounds();
+            FoldViewportProjection.Rect bounds = new FoldViewportProjection.Rect(
+                reported.left, reported.top, reported.right, reported.bottom).relativeTo(origin[0], origin[1]);
             final boolean vertical = FoldingFeature.Orientation.VERTICAL.equals(fold.getOrientation());
             int mode = 0;
             if (FoldingFeature.OcclusionType.FULL.equals(fold.getOcclusionType())) {
                 // A wholly off-surface occlusion is irrelevant to this renderer.
-                if (!bounds.intersect(0, 0, width, height)) continue;
+                if (!FoldViewportProjection.overlaps(bounds, frame)) continue;
+                bounds = FoldViewportProjection.intersection(bounds, frame);
                 mode = 1;
             } else {
-                if (bounds.right < 0 || bounds.left > width || bounds.bottom < 0 || bounds.top > height) continue;
-                bounds.set(clip(bounds.left, width), clip(bounds.top, height),
-                    clip(bounds.right, width), clip(bounds.bottom, height));
+                if (!FoldViewportProjection.touches(bounds, frame)) continue;
+                bounds = FoldViewportProjection.clampEndpointsToSurface(bounds, width, height);
                 if (fold.isSeparating() && vertical && bounds.top < bounds.bottom) {
                     final int crease = bounds.left + (bounds.width() / 2);
                     if (0 < crease && crease < width) {
-                        bounds.left = bounds.right = crease;
+                        bounds = new FoldViewportProjection.Rect(crease, bounds.top, crease, bounds.bottom);
                         mode = 2;
                     }
                 } else if (fold.isSeparating() && !vertical && bounds.left < bounds.right) {
                     final int crease = bounds.top + (bounds.height() / 2);
                     if (0 < crease && crease < height) {
-                        bounds.top = bounds.bottom = crease;
+                        bounds = new FoldViewportProjection.Rect(bounds.left, crease, bounds.right, crease);
                         mode = 3;
                     }
                 }
@@ -235,8 +238,6 @@ public final class FoldProbeActivity extends NativeActivity {
         wire[7] = n;
         publishChanged(Arrays.copyOf(wire, HEADER + STRIDE * n));
     }
-
-    private static int clip(int value, int length) { return Math.max(0, Math.min(value, length)); }
 
     private static final class WindowStamp {
         final int left, top, width, height, display, rotation;

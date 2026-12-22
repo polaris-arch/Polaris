@@ -1,5 +1,7 @@
 package com.polaris2.app
 
+import io.polarisarch.platform.geometry.FoldViewportProjection
+import io.polarisarch.platform.geometry.FoldViewportProjection.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -78,5 +80,31 @@ class FoldViewportTest {
     assertEquals(currentSplit.regionsFor(split, resizedView), currentSplit.regionsFor(split, landscapeView))
     assertTrue(currentSplit.regionsFor(split, FoldBounds(670, 0, 810, 300)).isEmpty())
     assertTrue(FoldViewportSnapshot(window, emptyList()).regionsFor(window, landscapeView).isEmpty())
+  }
+
+  @Test fun nativeSafeFrameUsesWindowInsetsAndOffsetWithoutSubtractingImeTwice() {
+    val safe = FoldViewportProjection.safeFrameInSurface(
+      Rect(0, 60, 380, 500), 10, 40, 380, 440,
+    )
+    assertEquals(listOf(0, 20, 370, 440), listOf(safe.left, safe.top, safe.right, safe.bottom))
+
+    val noVisibleArea = FoldViewportProjection.safeFrameInSurface(
+      Rect(0, 100, 400, 40), 10, 50, 380, 440,
+    )
+    assertEquals(noVisibleArea.top, noVisibleArea.bottom)
+    assertFalse(noVisibleArea.hasArea())
+  }
+
+  @Test fun nativeObservabilityAndProductAreaChecksRemainSeparate() {
+    val frame = Rect(0, 0, 100, 200)
+    val atEdge = Rect(100, 5, 110, 90)
+    assertTrue(FoldViewportProjection.touches(atEdge, frame))
+    assertFalse(FoldViewportProjection.overlaps(atEdge, frame))
+
+    // Android Rect.intersect's edge test keeps interior degenerate rectangles.
+    // Preserve that native wire evidence so the strict decoder, not clipping, rejects it.
+    val invalidOpaqueRegion = Rect(50, 4, 50, 160)
+    assertTrue(FoldViewportProjection.overlaps(invalidOpaqueRegion, frame))
+    assertFalse(FoldViewportProjection.intersection(invalidOpaqueRegion, frame).hasArea())
   }
 }

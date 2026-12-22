@@ -1,5 +1,11 @@
 package com.polaris2.app
 
+import io.polarisarch.platform.geometry.FoldViewportProjection
+import io.polarisarch.platform.geometry.FoldViewportProjection.Rect
+
+private fun FoldBounds.physical() = Rect(left, top, right, bottom)
+private fun Rect.foldBounds() = FoldBounds(left, top, right, bottom)
+
 internal data class FoldBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
   val width get() = right - left
   val height get() = bottom - top
@@ -34,23 +40,24 @@ internal data class WebFoldRegion(
 internal data class FoldViewportSnapshot(val window: FoldWindow, val features: List<WindowFoldFeature>) {
   fun regionsFor(current: FoldWindow, view: FoldBounds): List<WebFoldRegion> {
     if (window != current) return emptyList()
-    val visible = FoldBounds(
-      maxOf(0, view.left), maxOf(0, view.top),
-      minOf(current.bounds.width, view.right), minOf(current.bounds.height, view.bottom),
+    val visible = FoldViewportProjection.intersection(
+      view.physical(),
+      Rect(0, 0, current.bounds.width, current.bounds.height),
     )
-    if (visible.width <= 0 || visible.height <= 0) return emptyList()
+    if (!visible.hasArea()) return emptyList()
     return features.mapNotNull { it.inWebView(view, visible) }.distinct()
   }
 }
 
-private fun WindowFoldFeature.inWebView(view: FoldBounds, visible: FoldBounds): WebFoldRegion? {
+private fun WindowFoldFeature.inWebView(view: FoldBounds, visible: Rect): WebFoldRegion? {
   if (!isSeparating && !fullyOccluding) return null
 
-  val left = maxOf(bounds.left, visible.left)
-  val top = maxOf(bounds.top, visible.top)
-  val right = minOf(bounds.right, visible.right)
-  val bottom = minOf(bounds.bottom, visible.bottom)
-  val area = left < right && top < bottom
+  val clipped = FoldViewportProjection.intersection(bounds.physical(), visible)
+  val left = clipped.left
+  val top = clipped.top
+  val right = clipped.right
+  val bottom = clipped.bottom
+  val area = clipped.hasArea()
   val horizontal = orientation == FoldOrientation.HORIZONTAL
   val separatingLine = isSeparating && if (horizontal) {
     bounds.top == bounds.bottom && top == bottom && top > visible.top && top < visible.bottom && left < right
@@ -60,7 +67,7 @@ private fun WindowFoldFeature.inWebView(view: FoldBounds, visible: FoldBounds): 
   if (!area && !separatingLine) return null
 
   return WebFoldRegion(
-    FoldBounds(left - view.left, top - view.top, right - view.left, bottom - view.top),
+    clipped.relativeTo(view.left, view.top).foldBounds(),
     orientation,
     isSeparating,
     fullyOccluding,

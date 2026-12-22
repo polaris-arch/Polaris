@@ -1,6 +1,9 @@
 plugins { id("com.android.application") version "9.5.3" }
 
 android {
+    sourceSets.getByName("main").java.directories.add(
+        "../../../../platform/android-fold-geometry/src/main/java"
+    )
     namespace = "org.polaris.slintfold"
     compileSdk = 37
     // Identical currently verified NDK selection on all candidate builders.
