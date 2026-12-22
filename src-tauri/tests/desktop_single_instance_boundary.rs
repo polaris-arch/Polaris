@@ -3,6 +3,8 @@
 //! this file doesn't stand in for their native execution.
 
 const APP: &str = include_str!("../src/lib.rs");
+const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
+const SLINT_STAGE: &str = include_str!("../src/slint_desktop.rs");
 const WIN: &str =
     include_str!("../../vendor/tauri-plugin-single-instance/src/platform_impl/windows.rs");
 const WIN_GATE: &str = include_str!("../src/windows_single_instance.rs");
@@ -29,7 +31,7 @@ fn plugin_is_registered_before_app_runtime_and_releases_startup_gate_after_valid
         &[
             "windows_single_instance::StartupGate::acquire(&single_instance_identifier)",
             ".plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd|",
-            "let app_runtime = AppRuntime::new(config_dir)?;",
+            "let app_runtime = AppRuntime::start_admitted_desktop_product(workspace)?;",
             ".build(ctx)",
             "windows_single_instance::verify_listener(&single_instance_identifier)",
             "drop(single_instance_startup_gate);",
@@ -47,6 +49,60 @@ fn plugin_is_registered_before_app_runtime_and_releases_startup_gate_after_valid
             "Ok(())",
         ],
     );
+}
+
+#[test]
+fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
+    in_order(
+        APP,
+        &[
+            "let workspace = match desktop_profile_transfer::prepare_on_start(",
+            "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
+            "let app_runtime = AppRuntime::start_admitted_desktop_product(workspace)?;",
+            "desktop_runtime_permit.publish_to(app_runtime, |owner| app.manage(owner))?;",
+        ],
+    );
+    let admit = between(
+        APP,
+        "let workspace = match desktop_profile_transfer::prepare_on_start(",
+        "let config_dir = workspace.root().to_path_buf();",
+    );
+    in_order(
+        admit,
+        &[
+            "Err(error) =>",
+            "report_transfer_error(app.handle(), &error);",
+            "return Ok(());",
+        ],
+    );
+    let constructor = between(
+        APP_RUNTIME,
+        "pub(crate) fn start_admitted_desktop_product(",
+        "pub fn config(&self)",
+    );
+    in_order(
+        constructor,
+        &[
+            "workspace: crate::desktop_profile_transfer::AdmittedDesktopWorkspace",
+            "workspace.start_runtime(|root|",
+            "core_paths::init_base_dir(root.clone());",
+            "Self::new(root)",
+        ],
+    );
+    let isolated = between(
+        SLINT_STAGE,
+        "pub fn isolated()",
+        "pub fn isolated_profile_path(",
+    );
+    in_order(
+        isolated,
+        &[
+            "AdmittedDesktopWorkspace::admit_fresh_staging(root)",
+            "workspace.start_runtime(AppRuntime::new)",
+        ],
+    );
+    assert!(!isolated.contains("start_admitted_desktop_product"));
+    assert!(!isolated.contains("init_base_dir"));
 }
 
 #[test]

@@ -195,6 +195,18 @@ impl AppRuntime {
         })
     }
 
+    /// Assemble the formal desktop runtime from the host's already admitted workspace.
+    /// Isolated staging deliberately does not publish the process-wide Core base directory.
+    #[cfg(desktop)]
+    pub(crate) fn start_admitted_desktop_product(
+        workspace: crate::desktop_profile_transfer::AdmittedDesktopWorkspace,
+    ) -> Result<Self, String> {
+        workspace.start_runtime(|root| {
+            core_paths::init_base_dir(root.clone());
+            Self::new(root)
+        })
+    }
+
     /// 配置运行时（命令层便捷访问）。
     #[must_use]
     pub fn config(&self) -> &ConfigManager {

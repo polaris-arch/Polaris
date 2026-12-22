@@ -1137,10 +1137,7 @@ pub fn run() {
 
             // ── 配置根目录注入（供无 AppHandle 的自由函数取用）+ 装配运行时 ──
             #[cfg(desktop)]
-            let app_runtime = workspace.start_runtime(|root| {
-                runtime::core_paths::init_base_dir(root.clone());
-                AppRuntime::new(root)
-            })?;
+            let app_runtime = AppRuntime::start_admitted_desktop_product(workspace)?;
             #[cfg(not(desktop))]
             let app_runtime = {
                 runtime::core_paths::init_base_dir(config_dir.clone());
