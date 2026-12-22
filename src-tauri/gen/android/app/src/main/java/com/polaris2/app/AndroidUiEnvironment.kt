@@ -3,6 +3,8 @@ package com.polaris2.app
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.view.Window
+import androidx.core.view.WindowCompat
 
 /** Values of the particular window Context, not a separate language or appearance preference. */
 internal data class AndroidUiEnvironmentSnapshot(
@@ -26,7 +28,7 @@ internal enum class AndroidScreenLockSupport(val legacySecure: Boolean) {
 }
 
 /**
- * Platform facts reusable by the official Android window hosts. No saved UI preferences
+ * Platform facts and window chrome shared by Android hosts. No saved UI preferences
  * or display state live here. The caller supplies its current Context (not application
  * defaults), and Rust still resolves the app's selected content language.
  */
@@ -45,6 +47,14 @@ internal object AndroidUiEnvironment {
 
     fun isResourceDark(uiMode: Int): Boolean =
         uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /** Apply the host's already-resolved theme; this never selects or saves one. */
+    fun applySystemBarAppearance(window: Window, dark: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        // "Light appearance" means dark icons on a light surface, for both bars.
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+    }
 
     /** Framework capability only. This does not authenticate or make a privacy decision. */
     fun screenLockSupport(context: Context): AndroidScreenLockSupport =

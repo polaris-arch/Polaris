@@ -29,7 +29,6 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -964,28 +963,12 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       }
     }
     polarisDark = dark
-    applySystemBarAppearance(dark)
+    AndroidUiEnvironment.applySystemBarAppearance(window, dark)
   }
 
   /** 按最后一次已知值重申一次；一次都没收到过时**不动**（见 `polarisDark` 的注释）。 */
   private fun reapplySystemBarAppearance() {
-    polarisDark?.let { applySystemBarAppearance(it) }
-  }
-
-  /**
-   * 真正改系统栏外观的那一句。
-   *
-   * `isAppearanceLight*Bars` 说的是**图标要不要按浅色底来画**（深色图标），故它取的是
-   * `!dark`：Polaris 深色主题 ⇒ 页头是深底 ⇒ 图标必须浅色 ⇒ 这两位为 false。
-   * 写成 `= dark` 会把缺陷从"跟错了源"变成"永远反着"，两条都读不出来。
-   *
-   * 导航栏那一位一并设：底部导航 `.m-dock` 铺的是 `surface.primary`，手势条压在它上面，
-   * 只改状态栏会在深浅色两侧各留一半不可读。
-   */
-  private fun applySystemBarAppearance(dark: Boolean) {
-    val controller = WindowCompat.getInsetsController(window, window.decorView)
-    controller.isAppearanceLightStatusBars = !dark
-    controller.isAppearanceLightNavigationBars = !dark
+    polarisDark?.let { AndroidUiEnvironment.applySystemBarAppearance(window, it) }
   }
 
   private fun publishSafeArea(webView: WebView, bars: Insets, density: Float) {

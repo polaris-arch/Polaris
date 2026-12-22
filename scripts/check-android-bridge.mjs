@@ -1980,6 +1980,29 @@ a14SelfCheck();
   }
 }
 
+// A24: Active-window system bars are a framework action, not another appearance or lifecycle owner.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const read = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  const env = read('AndroidUiEnvironment.kt');
+  const main = read('MainActivity.kt');
+  const resume = compact(kotlinFnBody(main, 'onResume'));
+  const phase = resume.indexOf('apkPermissionHost?.onResume()');
+  const bars = resume.indexOf('reapplySystemBarAppearance()');
+  const privacy = resume.indexOf('revealAfterPrivacyCheck()');
+  if (phase < 0 || bars <= phase || privacy <= bars ||
+      compact(kotlinFnBody(main, 'onPause')) !== '{apkPermissionHost?.onPause()super.onPause()}' ||
+      compact(kotlinFnBody(main, 'reapplySystemBarAppearance')) !==
+        '{polarisDark?.let{AndroidUiEnvironment.applySystemBarAppearance(window,it)}}' ||
+      !compact(kotlinFnBody(main, 'onThemeReport')).includes('polarisDark=darkAndroidUiEnvironment.applySystemBarAppearance(window,dark)') ||
+      !compact(kotlinFnBody(main, 'onConfigurationChanged')).includes('reapplySystemBarAppearance()') ||
+      compact(kotlinFnBody(env, 'applySystemBarAppearance')) !==
+        '{valcontroller=WindowCompat.getInsetsController(window,window.decorView)controller.isAppearanceLightStatusBars=!darkcontroller.isAppearanceLightNavigationBars=!dark}') {
+    fail('A24 known-theme system bars must remain in the current window and leave permission and privacy callbacks in place');
+  }
+}
+
 // Preserve the normal transient speedtest cleanup bound after retiring fault injection.
 {
   const sessions = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/vpn/TransientSpeedtestSessions.kt'), 'utf8'));

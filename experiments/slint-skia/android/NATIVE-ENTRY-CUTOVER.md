@@ -69,6 +69,28 @@
 不假定升级后自动迁移或失效，需用合并 Manifest 和覆盖升级的设备实测旧通知、
 重发的新通知以及冷/热 URI；本轮没有改变组件名、创建别名或增加启动入口。
 
+## Activity 恢复的框架动作与正式 ABI 阻断
+
+- 现有 `MainActivity.onResume` 仍先让同一个 `NativeApkInstallPermissionHost`
+  完成回前台观察，再按原顺序重报 Insets/渲染，重申系统栏，检查隐私盖板；
+  `onPause` 仍先通知原权限 owner。权限结果、窗口身份和结果一次性均不迁移。
+  系统栏的真实 Framework 调用由 `AndroidUiEnvironment.applySystemBarAppearance`
+  执行，恢复、配置变化、主题报告已共用；没有已知主题时仍不写，状态栏和
+  导航栏图标仍取同一明暗值。不引入后台/第二窗口拥有的回调或主题状态。
+- 旧 `WryLifecycleObserver` 的 `Rust.onFirstActivityCreate` 是现在唯一调用
+  `src-tauri/src/lib.rs::run` 的进程入口；`android_product_init::claim` 仍只由
+  这个真实装配点调用。不能从 Kotlin 的 resume/pause、实验 `android_main`
+  或额外 JNI 调用启动一个 Runtime。
+- 正式 `BuildTask.kt::assemble` 的首个 ABI 必须在既有 `libpolaris_lib.so`
+  看到 `Java_app_tauri_plugin_PluginManager_handlePluginResponse`；其余 ABI
+  尚经 `tauri android android-studio-script`。在同一个正式切换中替换这两条旧
+  构建路由，再由 `NativeActivity` 从同一 `polaris_lib` 调用
+  `ANativeActivity_onCreate`（android-activity glue）进入唯一 Rust `android_main`。
+  `PolarisApplication.onCreate` 早期两个原 JNI
+  `PolarisTls.initPlatformVerifier`、`AndroidUiProcessBootstrap.registerConfigRoot`
+  必须继续从该产品库解析；窗口就绪不能替代它们或发布回执。实际 ABI 符号和
+  合并 Manifest 核对留给正式构建，当前只验源码，不接入口或改默认清单。
+
 ## 两步替代正式入口
 
 1. 先保留官方清单，在同一个 Rust 进程组装点收口真实 profile、单一 AppRuntime、
