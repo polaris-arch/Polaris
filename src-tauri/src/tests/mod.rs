@@ -139,6 +139,16 @@ fn main_window_rebuild_is_dispatched_to_main_thread() {
         on_main.contains("create_main_window(app, false)"),
         "轻量态重建必须留在主线程实现内"
     );
+    let present =
+        crate::commands::guard_scan::top_level_fn_body(&src, "fn present_main_window(");
+    for body in [on_main, present] {
+        let committed = body
+            .find("exit_lifecycle::exit_is_committed(app)")
+            .expect("queued or deferred recall must recheck final exit");
+        let window = body.find("get_webview_window").unwrap();
+        assert!(committed < window);
+        assert!(body[committed..window].contains("return;"));
+    }
     let create = crate::commands::guard_scan::top_level_fn_body(&src, "fn create_main_window(");
     assert!(
         create.contains("rt.stats().mark_main_window_created()"),

@@ -117,6 +117,12 @@ use crate::window_health::{MountGateEvent, WindowHealth};
 /// （ready / 兜底期限）异步调用，而那时窗口可能已被轻量模式销毁 —— 那种情况下必须安静地什么都不做，
 /// 绝不能凭一个几秒前的上屏意图凭空重建一个用户没要的窗。
 fn present_main_window(app: &tauri::AppHandle) {
+    // A previously queued reveal may arrive after the product committed exit.
+    #[cfg(desktop)]
+    if exit_lifecycle::exit_is_committed(app) {
+        window_health::log_show_probe(app, "exit-committed", true);
+        return;
+    }
     let Some(w) = app.get_webview_window("main") else {
         return;
     };
@@ -178,6 +184,12 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 /// 主线程内完成“复用现有主窗或完整重建”的唯一实现。
 fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
+    // A previously queued reveal may arrive after the product committed exit.
+    #[cfg(desktop)]
+    if exit_lifecycle::exit_is_committed(app) {
+        window_health::log_show_probe(app, "exit-committed", true);
+        return;
+    }
     // The native receiver can be live before app setup. Retain an early
     // delivered recall, but do not look up or build a window yet.
     #[cfg(desktop)]
