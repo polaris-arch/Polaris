@@ -2691,6 +2691,12 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('App transaction inter
     expect(await view.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(1);
     await page.getByRole('button', {name: enUS.logs.scrollToBottom, exact: true}).click();
     await atEnd();
+    // 直播跨越原先的 20 条分页边界后，短行也要铺满较高的日志卡片。
+    await page.addStyleTag({content: '#log-view { height: 640px; max-height: 640px; flex: none; }'});
+    await page.evaluate('window.__transactions.emitLogRows(Array.from({length: 81}, (_, i) => 21 + i))');
+    await view.locator('.log-line').filter({hasText: 'Retained record 101'}).waitFor();
+    await atEnd();
+    expect(await view.locator('.log-line').count()).toBeLessThan(101);
     await page.close();
   }));
   it('desktop logs distinguishes confirmed empty results from loading, search, and privacy', async (fixtureContext) => runFixtureCase(fixtureContext, browser, async (browser) => {

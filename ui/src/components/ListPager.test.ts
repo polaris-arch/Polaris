@@ -15,6 +15,12 @@ describe('pageWindow', () => {
     expect(pageWindow(121, 2, 50)).toEqual({ page: 2, pageCount: 3, start: 100, end: 121 });
   });
 
+  it('末端分页在跨页时保留最近一整页，历史页不重不漏', () => {
+    expect(pageWindow(41, 2, 20, 'end')).toEqual({ page: 2, pageCount: 3, start: 21, end: 41 });
+    expect(pageWindow(41, 1, 20, 'end')).toEqual({ page: 1, pageCount: 3, start: 1, end: 21 });
+    expect(pageWindow(41, 0, 20, 'end')).toEqual({ page: 0, pageCount: 3, start: 0, end: 1 });
+  });
+
   it('页码越界时夹取到仍存在的页面', () => {
     expect(pageWindow(121, -3, 50).page).toBe(0);
     expect(pageWindow(121, 30, 50).page).toBe(2);

@@ -40,7 +40,7 @@ import { FloatingActions, FloatingActionDismiss, FloatingActionDock, type Floati
  */
 
 import { configWriteFeedback } from '@/store/config-write-feedback';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
@@ -60,7 +60,7 @@ import { Csel, type CselOption } from '@/components/dialogs/Csel';
 import { InfoIcon } from '@/components/InfoIcon';
 import { ListPageButtons, ListPager, pageWindow } from '@/components/ListPager';
 import { fmtBytes } from '@/components/screens/shared/format';
-import { isUpwardLogScrollKey, shouldPauseLogFollow } from './follow-scroll';
+import { isUpwardLogScrollKey, LOG_AT_BOTTOM_PX, shouldPauseLogFollow } from './follow-scroll';
 
 /** 级别 → 数字权重（对齐原型 LVL，越大越严重）。 */
 const LVL: Record<LogLevel, number> = {
@@ -77,14 +77,8 @@ const LEVEL_SELECT_OPTIONS: CselOption[] = LEVEL_OPTS.map((value) => ({
 }));
 /** IPC / 页面内存结果上限。它不是检索历史上限；非空搜索由后端扫描完整保留环。 */
 const MAX_BUFFERED_ROWS = 500;
-/**
- * 只限制实际挂载的日志 DOM；500 条内存结果、搜索范围与实时到达节奏均保持不变。
- *
- * macOS WebKit 真机在 50 行直播日志上会把 graphics footprint 推到约 200 MB，离开页面三分钟后仍
- * 约为首页基线的两倍。20 行与连接明细页的分页预算一致，约覆盖两个默认视口；历史浏览继续走既有
- * ListPager，不用丢数据换内存。
- */
-const LOG_PAGE_SIZE = 20;
+/** WebKit 长日志开销较高，按视口补足短行，不把整个缓冲区挂到 DOM。 */
+const MIN_LOG_PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 180;
 let logSubscriptionSeq = 0;
 
@@ -156,6 +150,7 @@ export function LogsScreen() {
   const [logStreamAttempt, setLogStreamAttempt] = useState(0);
   const [follow, setFollow] = useState(true);
   const [logPage, setLogPage] = useState(0);
+  const [logPageSize, setLogPageSize] = useState(MIN_LOG_PAGE_SIZE);
   /** 直播监听只在 mount 时建立一次；用 ref 读取最新 follow，避免每次暂停都退订、重水合。 */
   const followRef = useRef(follow);
   followRef.current = follow;
@@ -469,11 +464,6 @@ export function LogsScreen() {
     setFollow(false);
   }, []);
 
-  /* ── follow 时自动滚动到底 ── */
-  useEffect(() => {
-    if (follow) scrollToBottom();
-  }, [logs, follow, scrollToBottom]);
-
   /* ── 离底检测：只有用户滚动脱离底部才暂停 follow（新行转入 pending）──
    *
    * 无条件吸底的话，用户往上翻查一条报错时每来一批新日志就被拽回底部，等于看不了历史。
@@ -713,7 +703,8 @@ export function LogsScreen() {
   const logPagination = pageWindow(
     visible.length,
     follow ? Number.MAX_SAFE_INTEGER : logPage,
-    LOG_PAGE_SIZE
+    logPageSize,
+    'end',
   );
   displayedLogPageRef.current = logPagination.page;
   const renderedLogs = visible.slice(logPagination.start, logPagination.end);
@@ -722,17 +713,27 @@ export function LogsScreen() {
   const showEmpty = !privacyMode && logStreamReady && !hasLogRows && (!query ||
     (hydratedSearchKeyRef.current === activeSearchKey && searchSnapshot?.key === activeSearchKey));
 
-  /* Rewrapping can move the end without any new records. Keep following only
-   * while the user has not paused the stream to read earlier lines. */
-  useEffect(() => {
+  // 暂停时固定当前页和阅读位置。跟随时多留出上滚暂停所需的距离。
+  useLayoutEffect(() => {
     const view = viewRef.current;
-    if (!hasLogRows || !view) return;
-    const resize = new ResizeObserver(() => {
-      if (followRef.current) scrollToBottom();
-    });
+    if (!view || !follow) return;
+    const measure = () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(view).lineHeight);
+      if (lineHeight > 0) {
+        const rows = Math.ceil((view.clientHeight + LOG_AT_BOTTOM_PX) / lineHeight);
+        setLogPageSize(Math.max(MIN_LOG_PAGE_SIZE, rows));
+      }
+      scrollToBottom();
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
     resize.observe(view);
     return () => resize.disconnect();
-  }, [hasLogRows, scrollToBottom]);
+  }, [follow, scrollToBottom]);
+
+  useLayoutEffect(() => {
+    if (follow) scrollToBottom();
+  }, [visible, logPageSize, follow, scrollToBottom]);
 
   useEffect(() => {
     if (!follow && logPage !== logPagination.page) setLogPage(logPagination.page);
@@ -781,8 +782,7 @@ export function LogsScreen() {
     }
     followRef.current = true;
     setFollow(true);
-    scrollToBottom();
-  }, [scrollToBottom]);
+  }, []);
 
   const toggleFollow = useCallback(() => {
     if (follow) pauseFollow();

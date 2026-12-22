@@ -134,7 +134,7 @@ export interface PageSlice {
   end: number;
 }
 
-/** 日志每页挂载上限，同桌面 `LOG_PAGE_SIZE`。 */
+/** 移动端日志每页挂载上限。 */
 export const LOG_PAGE_SIZE = 20;
 /** TOP 卡的条数选项，同桌面 `TOP_N_OPTIONS`。 */
 export const TOP_N_OPTIONS: readonly number[] = [5, 10, 15];
