@@ -7,7 +7,8 @@ use zbus::{OwnedFd, OwnedObjectPath};
 use crate::exit_lifecycle::{exit_is_committed, request_quit};
 
 mod dispatch;
-use dispatch::{logout_action, request_session_quit, LogoutAction, SessionExit};
+pub(crate) use dispatch::SessionExit;
+use dispatch::{logout_action, request_session_quit, run_session_legs, LogoutAction};
 
 /// Adapter for the existing managed AppRuntime, not a second quit owner.
 struct TauriSessionExit(tauri::AppHandle);
@@ -26,13 +27,22 @@ pub(crate) fn install(app: &tauri::AppHandle) {
     let identifier = app.config().identifier.clone();
     let exit = TauriSessionExit(app.clone());
     tauri::async_runtime::spawn(async move {
-        let (logout, shutdown) =
-            tokio::join!(quit_on_logout(&identifier, &exit), quit_on_shutdown(&exit));
-        // 其他桌面可能没有兼容的会话接口，没有 systemd 的系统没有 logind。
-        for error in [logout, shutdown].into_iter().filter_map(Result::err) {
-            log::info!("会话结束监听不可用: {error}");
-        }
+        run_linux_session_exit(&identifier, &exit).await;
     });
+}
+
+/// Run both installed Linux listeners on the host's existing executor.
+/// The host supplies the same quit owner as its window and tray.
+pub(crate) async fn run_linux_session_exit(identifier: &str, exit: &impl SessionExit) {
+    run_session_legs(
+        quit_on_logout(identifier, exit),
+        quit_on_shutdown(exit),
+        |error| {
+            // 其他桌面可能没有兼容的会话接口，没有 systemd 的系统没有 logind。
+            log::info!("会话结束监听不可用: {error}");
+        },
+    )
+    .await;
 }
 
 async fn quit_on_logout(identifier: &str, exit: &impl SessionExit) -> zbus::Result<()> {

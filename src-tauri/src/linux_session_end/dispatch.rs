@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-pub(super) trait SessionExit: Sync {
+pub(crate) trait SessionExit: Sync {
     fn is_committed(&self) -> bool;
     fn request_quit(&self) -> impl Future<Output = Result<(), String>> + Send;
 }
@@ -39,10 +39,25 @@ pub(super) async fn request_session_quit(exit: &impl SessionExit) -> Result<(), 
     }
 }
 
+/// An unavailable desktop session API must not cancel a live logind listener,
+/// and an unavailable logind must not cancel the desktop session listener.
+pub(super) async fn run_session_legs<E>(
+    logout: impl Future<Output = Result<(), E>>,
+    shutdown: impl Future<Output = Result<(), E>>,
+    mut report: impl FnMut(E),
+) {
+    let (logout, shutdown) = tokio::join!(logout, shutdown);
+    for error in [logout, shutdown].into_iter().filter_map(Result::err) {
+        report(error);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{
+        cell::{Cell, RefCell},
+        future::{poll_fn, ready},
         pin::pin,
         sync::atomic::{AtomicBool, AtomicUsize, Ordering},
         task::{Context, Poll, Waker},
@@ -78,6 +93,55 @@ mod tests {
             logout_action(Some("Stop"), true, || false),
             LogoutAction::QuitWithoutReply,
         );
+    }
+
+    #[test]
+    fn one_unavailable_listener_does_not_cancel_the_other() {
+        for logout_fails_first in [false, true] {
+            let released = Cell::new(false);
+            let reports = RefCell::new(Vec::new());
+            let leg = |unavailable, name| {
+                let released = &released;
+                poll_fn(move |_| {
+                    if unavailable {
+                        Poll::Ready(Err(name))
+                    } else if released.get() {
+                        Poll::Ready(Ok(()))
+                    } else {
+                        Poll::Pending
+                    }
+                })
+            };
+            let mut task = pin!(run_session_legs(
+                leg(logout_fails_first, "logout"),
+                leg(!logout_fails_first, "shutdown"),
+                |error| reports.borrow_mut().push(error),
+            ));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert_eq!(task.as_mut().poll(&mut cx), Poll::Pending);
+            assert!(reports.borrow().is_empty());
+            released.set(true);
+            assert_eq!(task.as_mut().poll(&mut cx), Poll::Ready(()));
+            let unavailable = if logout_fails_first {
+                "logout"
+            } else {
+                "shutdown"
+            };
+            assert_eq!(reports.borrow().as_slice(), [unavailable]);
+        }
+    }
+
+    #[test]
+    fn reports_both_unavailable_interfaces_in_existing_order() {
+        let reports = RefCell::new(Vec::new());
+        let mut task = pin!(run_session_legs(
+            ready(Err("logout")),
+            ready(Err("shutdown")),
+            |error| reports.borrow_mut().push(error),
+        ));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(task.as_mut().poll(&mut cx), Poll::Ready(()));
+        assert_eq!(reports.borrow().as_slice(), ["logout", "shutdown"]);
     }
 
     struct Fixture {
