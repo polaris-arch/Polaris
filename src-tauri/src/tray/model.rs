@@ -152,39 +152,6 @@ pub const TAKEOVER_KINDS: [&str; 3] = ["tun", "systemProxy", "manual"];
 #[cfg(desktop)]
 pub const ROUTING_MODES: [&str; 3] = ["smart", "global", "direct"];
 
-// ── 跨窗导航（A1「打开设置」）────────────────────────────────────────────────────
-//
-// # 选型：给 `tray_show_main` 加**受限**目标屏参数 + 一条窄事件，而不是复活 `EVENT_NAVIGATE`
-//
-// `events.rs:66-72` 已把 上游的 `navigate` 通道删净并写明理由（Polaris 托盘是同源 webview 浮层，
-// 自己渲染子视图）。设置、助手修复和超限原生菜单的完整节点列表使用主窗已有的界面，
-// 显式登记所需目标屏即可。
-//
-// 故取窄形态：
-//  1. 复用既有 `tray_show_main` command（不新增 command），加一个 `Option<String>` 目标屏参数——
-//     缺省不传 = 今天的行为逐字节不变（既有 `invoke('tray_show_main')` 调用点零改动）。
-//  2. 参数经 [`normalize_tray_screen`] **白名单**归一，只有登记过的屏名才会被发出去；未知值一律降级为
-//     「只显示主窗、不导航」——通道的值域由 Rust 侧枚举钉死，不是「前端传什么就发什么」。
-//  3. 事件 `EVENT_TRAY_OPEN_SCREEN` 单播给主窗（`emit_to_main`），不广播。
-//
-// 新目标屏必须同时改白名单和测试。
-
-/// 托盘可导航的目标屏**白名单**（纯函数，可单测）。
-///
-/// 返回 `'static` 串而非透传入参：发出去的值域被本函数钉死 ⇒ 前端传任意字符串也只能命中登记项，
-/// `nodes` 打开主窗的完整节点列表。`settings` 打开通用设置，`settings-helper` 复用助手修复页，
-/// `helper-recovery` 仅显示可取消的说明。
-#[must_use]
-pub fn normalize_tray_screen(screen: &str) -> Option<&'static str> {
-    match screen.trim() {
-        "nodes" => Some("nodes"),
-        "settings" => Some("settings"),
-        "settings-helper" => Some("settings-helper"),
-        "helper-recovery" => Some("helper-recovery"),
-        _ => None,
-    }
-}
-
 // ── 原生面主题（B：后端此前零读 `uiTheme`）──────────────────────────────────────
 
 /// 浅色 / 深色的**窗口背景色**（原生面用，webview 首帧之前就已经在屏上）。

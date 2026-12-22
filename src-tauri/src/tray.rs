@@ -37,6 +37,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Mutex;
 use std::time::Instant;
 
+use polaris_system_integration::tray_overlay::main_window::TrayMainTarget;
+
 mod commands;
 mod lifecycle;
 mod model;
@@ -48,11 +50,9 @@ mod window;
 // 整体 glob 再导出：8 个 `#[tauri::command]` 各自还带 `__cmd__*` / `__tauri_command_name_*` 两个
 // 包装宏，而 `lib.rs` 的 `generate_handler![tray::tray_*]` 是**按路径**取包装宏的（`tauri-macros`
 // 的 `Handler::parse` 只替换路径末段）⇒ 逐项具名再导出会漏掉 16 个宏名。glob 与 `commands.rs`
-// 顶层项一一对应，且私有的 `set_pending_screen` 不在其中。
+// 顶层项一一对应。
 pub use commands::*;
 use lifecycle::{OverlayLifecycle, OverlayOpenProbe};
-// `normalize_tray_screen` 随 `tray_show_main` 一起离开 façade 后**不再**门面再导出：全仓唯一生产
-// 消费点在 `commands::tray_show_main` 自己域内（`use super::model::…`），测试直取 `super::model::…`。
 // `tray` 是私有 mod，无消费者的 `pub use` 在 `-D warnings` 下是死导入红——同 `TRAY_AUTOSAVE_NAME`。
 pub use model::{
     apply_fake_ip_tun_entry, native_dark, native_theme_override, surface_color, theme_boot_script,
@@ -136,8 +136,8 @@ pub struct TrayOverlay {
     open_probe: Mutex<Option<OverlayOpenProbe>>,
     /// A1「打开设置」的**首帧种子腿**：主窗已被 C16 轻量模式销毁时，目标屏存在这里，等
     /// `create_main_window` 重建时注入首帧脚本（事件腿此刻必丢，见 [`tray_show_main`]）。
-    /// `'static` 串 = [`normalize_tray_screen`](model::normalize_tray_screen) 的白名单产物。
-    pending_screen: Mutex<Option<&'static str>>,
+    /// [`TrayMainTarget`] 保留已登记目标，只有事件/首帧/IPC 出口才转为线名。
+    pending_screen: Mutex<Option<TrayMainTarget>>,
     /// 隐藏回收任务代次：每次 show/hide/destroy 都递增，过期任务只在代次仍匹配时销毁窗口。
     reclaim_generation: AtomicU64,
     /// `config.keepTrayMenuWarm` 的运行期镜像。只由启动同步与 CONFIG_CHANGED 事件更新；hide 热路径

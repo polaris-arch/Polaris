@@ -1,5 +1,5 @@
 use super::lifecycle::{overlay_retention_action, OverlayRetentionAction};
-use super::model::{normalize_tray_screen, tooltip_status_key};
+use super::model::tooltip_status_key;
 use super::placement::{
     overlay_physical_size, overlay_xy, physical_tray_rect, resolve_tray_edge,
     tray_edge_boot_script, ScreenArea, TrayEdge,
@@ -7,6 +7,7 @@ use super::placement::{
 use super::window::{TRAY_EDGE_GAP_LOGICAL, TRAY_WIDTH};
 use super::*;
 use crate::i18n::{t, Lang};
+use polaris_system_integration::tray_overlay::main_window::TrayMainTarget;
 use tauri::{PhysicalPosition, PhysicalSize};
 
 mod autosave_name_gate;
@@ -350,95 +351,45 @@ fn unknown_config_values_fall_back_to_the_same_default_as_the_overlay() {
 // ── A1：跨窗导航白名单 ───────────────────────────────────────────────────────
 
 #[test]
-fn tray_screen_whitelist_only_admits_registered_targets() {
-    assert_eq!(normalize_tray_screen("nodes"), Some("nodes"));
-    assert_eq!(normalize_tray_screen("settings"), Some("settings"));
-    assert_eq!(
-        normalize_tray_screen("settings-helper"),
-        Some("settings-helper")
-    );
-    assert_eq!(
-        normalize_tray_screen(" settings "),
-        Some("settings"),
-        "容忍空白"
-    );
-    assert_eq!(
-        normalize_tray_screen("helper-recovery"),
-        Some("helper-recovery")
-    );
-    // 通道**不是**通用路由：未登记值一律拒绝（拒绝 = 只显示主窗、不导航，而不是把串透传出去）。
-    for evil in [
-        "",
-        "home",
-        "/settings",
-        "Settings",
-        "/nodes",
-        "../settings",
-        "helper-recovery/install",
-        "Helper-Recovery",
+fn tray_screen_boot_script_preserves_registered_wire_names() {
+    for (target, expected) in [
+        (TrayMainTarget::Settings, "settings"),
+        (TrayMainTarget::Nodes, "nodes"),
+        (TrayMainTarget::SettingsHelper, "settings-helper"),
+        (TrayMainTarget::HelperRecovery, "helper-recovery"),
     ] {
-        assert_eq!(normalize_tray_screen(evil), None, "{evil} 不该被放行");
+        assert_eq!(
+            tray_screen_boot_script(target),
+            format!("window.__POLARIS_TRAY_SCREEN__ = '{expected}';\n")
+        );
     }
 }
 
 #[test]
-fn tray_screen_boot_script_only_ever_carries_whitelisted_values() {
-    // 种子脚本是拼进 JS 字面量的 ⇒ 载荷必须是白名单产物。这条把「有人改成透传入参」钉死：
-    // 透传后 `normalize_tray_screen` 的返回类型就不再是 `&'static str`，本断言的形态即失效。
-    let s = normalize_tray_screen("settings").expect("白名单里有 settings");
-    assert_eq!(
-        tray_screen_boot_script(s),
-        "window.__POLARIS_TRAY_SCREEN__ = 'settings';\n"
-    );
-    let nodes = normalize_tray_screen("nodes").expect("registered Nodes screen");
-    assert_eq!(
-        tray_screen_boot_script(nodes),
-        "window.__POLARIS_TRAY_SCREEN__ = 'nodes';\n"
-    );
-    let recovery = normalize_tray_screen("helper-recovery").expect("registered explanation");
-    assert_eq!(
-        tray_screen_boot_script(recovery),
-        "window.__POLARIS_TRAY_SCREEN__ = 'helper-recovery';\n"
-    );
-}
+fn legacy_and_native_tray_actions_share_the_real_typed_main_window_port() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    use crate::test_support::{crate_code, crate_root_code};
 
-// ── 投递腿：种子腿与事件腿**不互斥**（2026-07-28 复审的早启动竞态）──────────────
+    let command_src = crate_code("tray/commands.rs");
+    let command = top_level_fn_body(&command_src, "pub fn tray_show_main(");
+    assert!(command.contains("TrayMainRequest::from_legacy_screen(screen.as_deref())"));
+    assert!(command.contains("present_main_from_tray("));
+    let dispatch = top_level_fn_body(&command_src, "pub(crate) fn present_main_from_tray(");
+    assert!(dispatch.contains("request.dispatch(&mut TauriTrayMainHost(app))"));
+    let native_src = crate_code("app_tray.rs");
+    let native = top_level_fn_body(&native_src, "pub(crate) fn run_menu_action(");
+    assert_eq!(native.matches("tray::present_main_from_tray(").count(), 2);
+    assert!(native.contains("TrayMainRequest::Navigate(TrayMainTarget::Nodes)"));
+    assert!(native.contains("TrayMainRequest::Navigate(TrayMainTarget::Settings)"));
+    assert!(native.contains("MenuAction::Show => show_main_window(app)"));
 
-#[test]
-fn pending_is_always_written_when_a_target_screen_is_given() {
-    // 被守的缺陷：原状是 `if !main_alive { set_pending_screen(...) }`。于是
-    // 「主窗存在但 webview 还没挂上 EVENT_TRAY_OPEN_SCREEN 订阅」这一格里两条腿都够不着 ——
-    // 事件 emit 出去没人听、pending 又没写 ⇒ 窗开了、屏没跳，且**静默**。
-    // 把 write_pending 改回 `!main_alive` 这条即转红。
-    assert!(tray_show_main_legs(true, true).write_pending);
-    assert!(tray_show_main_legs(true, false).write_pending);
-}
-
-#[test]
-fn event_leg_only_fires_when_the_main_window_already_exists() {
-    // 窗不存在时 emit 必丢（emit 发生在 webview 装载之前），发了也只是噪声。
-    assert!(tray_show_main_legs(true, true).emit_event);
-    assert!(!tray_show_main_legs(true, false).emit_event);
-}
-
-#[test]
-fn no_target_screen_lights_no_leg() {
-    // 无参 `tray_show_main()`（「显示主窗口」）必须与本改动前逐字节相同：不写 pending、不 emit。
-    // 少了这条，每次点「显示主窗口」都会往 pending 里塞东西 → 下次建窗被送去设置页。
-    assert_eq!(
-        tray_show_main_legs(false, true),
-        TrayShowMainLegs {
-            write_pending: false,
-            emit_event: false
-        }
-    );
-    assert_eq!(
-        tray_show_main_legs(false, false),
-        TrayShowMainLegs {
-            write_pending: false,
-            emit_event: false
-        }
-    );
+    let take = top_level_fn_body(&command_src, "pub fn take_pending_screen(");
+    assert!(take.contains("s.pending_screen.lock().ok().and_then(|mut g| g.take())"));
+    let web_take = top_level_fn_body(&command_src, "pub fn tray_take_pending_screen(");
+    assert!(web_take.contains("take_pending_screen(&app).map(TrayMainTarget::as_wire_name)"));
+    let boot = crate_root_code();
+    assert!(boot.contains("if let Some(screen) = tray::take_pending_screen(app)"));
+    assert!(boot.contains("builder.initialization_script(tray::tray_screen_boot_script(screen))"));
 }
 
 // ── 「检查更新」结果文案：五语齐备 + 成功/失败不得同形 ────────────────────────

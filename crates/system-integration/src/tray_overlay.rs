@@ -5,6 +5,8 @@
 //! renderer readiness and UI-thread dispatch are supplied by the owning host.
 //! Only a claimed user reveal can drive the host presenter below.
 
+pub mod main_window;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayOpenAction {
     ShowNow { receipt: OverlayReveal },

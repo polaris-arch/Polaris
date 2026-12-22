@@ -31,6 +31,8 @@
 //! | macOS 菜单栏位置持久化 | 桌面独有 | 已由 `#[cfg(target_os = "macos")]` 门控 |
 //!
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use polaris_system_integration::tray_overlay::main_window::{TrayMainRequest, TrayMainTarget};
 use tauri::Manager;
 
 use crate::{commands, i18n, show_main_window, tray, AppRuntime, Platform};
@@ -1129,13 +1131,17 @@ pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
         MenuAction::Quit => crate::exit_lifecycle::queue_quit(app),
         MenuAction::ManageNodes => {
             let lang = i18n::app_lang(app);
-            let response = tray::tray_show_main(app.clone(), Some("nodes".into()));
+            let response =
+                tray::present_main_from_tray(app, TrayMainRequest::Navigate(TrayMainTarget::Nodes));
             notify_menu_response_failure(app, lang, i18n::key::TRAY_MANAGE_IN_MAIN, &response);
         }
         MenuAction::OpenSettings => {
             // 与浮层「打开设置」逐字节同一条路径（含轻量模式重建时的首帧种子腿）。
             let lang = i18n::app_lang(app);
-            let response = tray::tray_show_main(app.clone(), Some("settings".into()));
+            let response = tray::present_main_from_tray(
+                app,
+                TrayMainRequest::Navigate(TrayMainTarget::Settings),
+            );
             notify_menu_response_failure(app, lang, i18n::key::TRAY_OPEN_SETTINGS, &response);
         }
         MenuAction::ToggleProxy => {

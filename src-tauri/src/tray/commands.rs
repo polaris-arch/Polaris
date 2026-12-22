@@ -9,13 +9,15 @@
 //! `tray::__tauri_command_name_*` 两个包装宏（`tauri-macros` 的 `Handler::parse` 只替换路径末段），
 //! 故 façade 必须整体 `pub use commands::*;` 把它们一并再导出——invoke_handler 里的路径因此零改动。
 
+use polaris_system_integration::tray_overlay::main_window::{
+    TrayMainRequest, TrayMainTarget, TrayMainWindowHost,
+};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use crate::i18n::{app_lang, key, t};
 use crate::response::{ok_void, ApiResponse};
 
-use super::model::normalize_tray_screen;
 use super::placement::{overlay_placement, reposition, set_overlay_size};
 use super::transition::enter_lightweight_transition;
 use super::window::{
@@ -80,9 +82,7 @@ pub fn tray_hide(app: AppHandle, reason: Option<String>) -> ApiResponse<()> {
 /// 显示主窗（「打开主窗口」/「在主窗口管理」/「打开设置」）并收起浮层。复用 `crate::show_main_window`
 /// （与托盘图标点击 / 菜单「显示」/ dock 重开同一路径）。
 ///
-/// `screen`：可选目标屏，经 [`normalize_tray_screen`] 白名单归一。**不传 = 今天的行为逐字节不变**
-/// （既有 `invoke('tray_show_main')` 无参调用点零改动，Tauri 对 `Option<_>` 形参把缺失键解析成 `None`）。
-/// 通道选型理由见 [`normalize_tray_screen`] 上方注释。
+/// `screen` 经 [`TrayMainTarget`] 白名单归一。缺失或未知目标只显示主窗，不导航。
 ///
 /// # 三条投递腿，**互补而非互斥**
 ///
@@ -103,54 +103,43 @@ pub fn tray_hide(app: AppHandle, reason: Option<String>) -> ApiResponse<()> {
 /// 之后**也会调一次取货**把它清掉（"消费后清"）——不清的话，下次因任何别的原因重建主窗都会被送去设置页。
 #[tauri::command]
 pub fn tray_show_main(app: AppHandle, screen: Option<String>) -> ApiResponse<()> {
-    let target = screen.as_deref().and_then(normalize_tray_screen);
-    // 必须在 `show_main_window` **之前**问：它会把销毁的主窗重建出来，之后就分不出是哪条腿了。
-    let main_alive = app.get_webview_window("main").is_some();
-    let legs = tray_show_main_legs(target.is_some(), main_alive);
-    if let Some(t) = target {
-        if legs.write_pending {
-            set_pending_screen(&app, t);
-        }
-    }
-    hide_overlay(&app);
-    crate::show_main_window(&app);
-    if let (Some(t), true) = (target, legs.emit_event) {
-        crate::events::emit_to_main(&app, crate::events::channel::EVENT_TRAY_OPEN_SCREEN, t);
-    }
+    present_main_from_tray(&app, TrayMainRequest::from_legacy_screen(screen.as_deref()))
+}
+
+pub(crate) fn present_main_from_tray(app: &AppHandle, request: TrayMainRequest) -> ApiResponse<()> {
+    request.dispatch(&mut TauriTrayMainHost(app));
     ok_void()
 }
 
-/// [`tray_show_main`] 该点亮哪几条投递腿。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct TrayShowMainLegs {
-    /// 写 [`TrayOverlay::pending_screen`]（供首帧种子腿注入 / 前端 [`tray_take_pending_screen`] 取货）。
-    pub write_pending: bool,
-    /// 单播 `EVENT_TRAY_OPEN_SCREEN`（只有主窗已存在时才有意义）。
-    pub emit_event: bool,
-}
+struct TauriTrayMainHost<'a>(&'a AppHandle);
 
-/// 折出投递腿（纯函数，可单测）。
-///
-/// **`write_pending` 恒真**（只要有目标屏）—— 这正是 2026-07-28 复审那条竞态的修法。
-/// 此前是 `if !main_alive { set_pending_screen(...) }`：两条腿互斥 ⇒ 「主窗存在但 webview 还没挂上
-/// `EVENT_TRAY_OPEN_SCREEN` 订阅」这一格里，事件腿 emit 出去没人听、种子腿又因为窗已存在而根本没写
-/// ⇒ intent 静默丢失（窗开了、屏没跳）。恒写之后这一格由前端的取货腿兜住。
-///
-/// 陈旧意图由「take 一次即清 + 前端事件腿命中后也调一次取货」防住，不靠这里少写。
-#[must_use]
-pub fn tray_show_main_legs(has_target: bool, main_alive: bool) -> TrayShowMainLegs {
-    TrayShowMainLegs {
-        write_pending: has_target,
-        emit_event: has_target && main_alive,
+impl TrayMainWindowHost for TauriTrayMainHost<'_> {
+    fn main_window_exists(&mut self) -> bool {
+        self.0.get_webview_window("main").is_some()
     }
-}
 
-/// 记下「主窗要跳到哪一屏」（见 [`tray_show_main`] 的三条腿）。
-fn set_pending_screen(app: &AppHandle, screen: &'static str) {
-    if let Some(state) = app.try_state::<TrayOverlay>() {
-        if let Ok(mut g) = state.pending_screen.lock() {
-            *g = Some(screen);
+    fn record_pending_destination(&mut self, target: TrayMainTarget) {
+        if let Some(state) = self.0.try_state::<TrayOverlay>() {
+            if let Ok(mut pending) = state.pending_screen.lock() {
+                *pending = Some(target);
+            }
         }
+    }
+
+    fn dismiss_tray_overlay(&mut self) {
+        hide_overlay(self.0);
+    }
+
+    fn show_main_window(&mut self) {
+        crate::show_main_window(self.0);
+    }
+
+    fn notify_existing_main_window(&mut self, target: TrayMainTarget) {
+        crate::events::emit_to_main(
+            self.0,
+            crate::events::channel::EVENT_TRAY_OPEN_SCREEN,
+            target.as_wire_name(),
+        );
     }
 }
 
@@ -158,7 +147,7 @@ fn set_pending_screen(app: &AppHandle, screen: &'static str) {
 ///
 /// take 语义是刚需：留着的话，用户下次因任何别的原因重建主窗（轻量模式再进再出）都会被送去设置页 ——
 /// 一条陈旧意图变成反复发作的跳屏。
-pub fn take_pending_screen(app: &AppHandle) -> Option<&'static str> {
+pub fn take_pending_screen(app: &AppHandle) -> Option<TrayMainTarget> {
     app.try_state::<TrayOverlay>()
         .and_then(|s| s.pending_screen.lock().ok().and_then(|mut g| g.take()))
 }
@@ -171,18 +160,18 @@ pub fn take_pending_screen(app: &AppHandle) -> Option<&'static str> {
 /// 事件腿命中之后前端**也调一次**，把 `tray_show_main` 恒写下的那份余量清掉，避免它以陈旧意图的
 /// 形式活到下一次建窗。
 ///
-/// 返回的是 [`normalize_tray_screen`] 白名单里的 `'static` 串，值域与另两条腿逐字相同。
+/// 返回 [`TrayMainTarget`] 的线名，与首帧脚本和事件腿逐字相同。
 #[tauri::command]
 pub fn tray_take_pending_screen(app: AppHandle) -> ApiResponse<Option<&'static str>> {
-    ApiResponse::ok(take_pending_screen(&app))
+    ApiResponse::ok(take_pending_screen(&app).map(TrayMainTarget::as_wire_name))
 }
 
 /// 主窗首帧「托盘目标屏」种子脚本（与 [`theme_boot_script`](super::model::theme_boot_script) 同款注入手法）。
 ///
-/// 值域已由 [`normalize_tray_screen`] 钉死为白名单里的 `'static` 串 ⇒ 这里拼进 JS 字面量不存在注入面
-/// （不是前端传什么就拼什么）。
+/// 只接收 [`TrayMainTarget`]，不将前端输入拼进首帧脚本。
 #[must_use]
-pub fn tray_screen_boot_script(screen: &str) -> String {
+pub fn tray_screen_boot_script(target: TrayMainTarget) -> String {
+    let screen = target.as_wire_name();
     format!("window.__POLARIS_TRAY_SCREEN__ = '{screen}';\n")
 }
 
