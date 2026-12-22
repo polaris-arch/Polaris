@@ -15,6 +15,19 @@ export interface ActiveDetailApplyResult {
   removedIds: Set<string>;
 }
 
+/** One Rust detail-stream admission rule for the list and the Home cards. */
+export function acceptsActiveDetailUpdate(sync: ActiveDetailSync, update: ConnectionsDetailUpdate): boolean {
+  const currentGeneration = sync.generation;
+  if (currentGeneration !== null && (
+    update.generation < currentGeneration ||
+    (update.generation === currentGeneration && update.sequence <= sync.sequence)
+  )) {
+    return false;
+  }
+  return update.snapshotTooLarge === true || update.reset ||
+    (update.generation === currentGeneration && !sync.snapshotTooLarge);
+}
+
 /**
  * 原子应用一帧活动连接增量。新代际必须从 reset 开始；旧代、重复及乱序帧不会改动索引。
  * Map 保持连接初次出现的稳定顺序，计数更新不会让整张表随 LRU 次序跳动。
@@ -30,23 +43,13 @@ export function applyActiveDetailUpdate(
     changedIds: new Set(),
     removedIds: new Set(),
   };
-  const currentGeneration = sync.generation;
-  if (currentGeneration !== null && (
-    update.generation < currentGeneration ||
-    (update.generation === currentGeneration && update.sequence <= sync.sequence)
-  )) {
-    return ignored;
-  }
+  if (!acceptsActiveDetailUpdate(sync, update)) return ignored;
   if (update.snapshotTooLarge) {
     sync.generation = update.generation;
     sync.sequence = update.sequence;
     sync.snapshotTooLarge = true;
     return { ...ignored, accepted: true, snapshotTooLarge: true };
   }
-  if (!update.reset && (update.generation !== currentGeneration || sync.snapshotTooLarge)) {
-    return ignored;
-  }
-
   const removedIds = new Set<string>();
   if (update.reset) {
     for (const id of index.keys()) removedIds.add(id);

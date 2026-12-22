@@ -74,8 +74,10 @@ import {
 } from './traffic-buffer';
 import {
   applyDetail,
+  EMPTY_ACTIVE_TABLE,
   compositionOf,
   filterByHostQuery,
+  homeConnectionsEmptyKey,
   hostTopOf,
   outboundOf,
   ruleHitsOf,
@@ -797,20 +799,41 @@ describe('⑥ 活动连接聚合：按字节、口径与后端同源', () => {
     ]);
   });
 
-  it('增量流：`generation` 换代 ⇒ **整表换**，不许把两个数据集合并', () => {
-    const g1 = applyDetail(
-      { generation: -1, byId: new Map() },
-      { reset: true, generation: 1, sequence: 1, connections: [entry({ id: 'old' })], at: 0 },
-    );
-    expect([...g1.byId.keys()]).toEqual(['old']);
-    const g2 = applyDetail(g1, {
-      reset: false,
-      generation: 2,
-      sequence: 1,
-      connections: [entry({ id: 'new' })],
-      at: 1,
+  it('主机 Top 只接受完成基线；同核重试不把新代增量或旧代帧变成排行榜', () => {
+    const old = applyDetail(EMPTY_ACTIVE_TABLE, {
+      generation: 1, sequence: 1, reset: true, at: 0,
+      connections: [entry({ id: 'old', download: 8 })],
     });
-    expect([...g2.byId.keys()], '忽略 generation 会在一次重连之后混两份数据集').toEqual(['new']);
+    const orphan = {
+      generation: 2, sequence: 1, reset: false, at: 1,
+      connections: [entry({ id: 'partial', download: 999 })],
+    };
+    expect(applyDetail(EMPTY_ACTIVE_TABLE, orphan)).toBe(EMPTY_ACTIVE_TABLE);
+    expect(applyDetail(old, orphan)).toBe(old);
+    expect(hostTopOf([...old.byId.values()]).hosts.map(row => row.bytes)).toEqual([8]);
+
+    const empty = applyDetail(old, { ...orphan, reset: true, connections: [] });
+    expect(empty.generation).toBe(2);
+    expect(homeConnectionsEmptyKey(empty, true)).toBeUndefined();
+    expect(hostTopOf([...empty.byId.values()])).toEqual({ hosts: [], hostCount: 0 });
+    expect(applyDetail(empty, { ...orphan, generation: 1, reset: true })).toBe(empty);
+  });
+
+  it('加载、过大、完成空表和真实零字节不会互相冒充', () => {
+    const reset = { generation: 1, sequence: 1, reset: true, at: 0, connections: [] };
+    expect(homeConnectionsEmptyKey(EMPTY_ACTIVE_TABLE, true)).toBe('connections.loading');
+    expect(homeConnectionsEmptyKey(EMPTY_ACTIVE_TABLE, false)).toBeUndefined();
+    const empty = applyDetail(EMPTY_ACTIVE_TABLE, reset);
+    expect(homeConnectionsEmptyKey(empty, true)).toBeUndefined();
+
+    const oversized = applyDetail(empty, { ...reset, reset: false, generation: 2, snapshotTooLarge: true });
+    expect(homeConnectionsEmptyKey(oversized, true)).toBe('connections.snapshotTooLarge');
+    const update = { ...reset, reset: false, generation: 2, sequence: 2,
+      connections: [entry({ id: 'measured', upload: 0, download: 0 })] };
+    expect(applyDetail(oversized, update)).toBe(oversized);
+    const recovered = applyDetail(oversized, { ...update, reset: true });
+    expect(homeConnectionsEmptyKey(recovered, true)).toBeUndefined();
+    expect(hostTopOf([...recovered.byId.values()]).hosts.map(row => row.bytes)).toEqual([0]);
   });
 
   it('常态帧的 counters 就地合并，不整条替换（否则会把 chains/rule 抹掉）', () => {

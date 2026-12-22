@@ -113,6 +113,7 @@ import {
   compositionOf,
   EMPTY_ACTIVE_TABLE,
   filterByHostQuery,
+  homeConnectionsEmptyKey,
   hostTopOf,
   ruleHitsOf,
   totalBytesOf,
@@ -1130,8 +1131,7 @@ export function MobileHomeScreen({ trafficHistory }: { trafficHistory?: RefObjec
       onAppendToRule={onAppendToRule}
       windowBytes={windowBytes}
       windowConnections={entries.length}
-      connectionsEmptyKey={active.snapshotTooLarge ? 'connections.snapshotTooLarge'
-        : (iosVpnChecking || iosConnected) && active === EMPTY_ACTIVE_TABLE ? 'connections.loading' : undefined}
+      connectionsEmptyKey={homeConnectionsEmptyKey(active, measurementConnected || iosVpnChecking || iosConnected)}
       kernelConnections={measurementConnected && stats?.iosMeasurementEpoch === readEpoch ? stats?.activeConnections ?? null : null}
     />
   );

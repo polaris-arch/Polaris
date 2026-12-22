@@ -36,6 +36,7 @@
  * `~/docs/polaris/design/polaris-mobile-screen-home-2026-09-04.md`。
  */
 import type { ConnectionEntry, ConnectionsDetailUpdate } from '@/contracts/types';
+import { acceptsActiveDetailUpdate, applyActiveDetailUpdate } from '@/components/screens/connections/active-detail';
 
 /** 一条按字节排名的条目。 */
 export interface ByteSlice {
@@ -216,22 +217,31 @@ export interface ActiveTable {
 
 export const EMPTY_ACTIVE_TABLE: ActiveTable = { generation: -1, byId: new Map() };
 
-/** 吃一帧增量，返回新表。 */
+/** Which existing empty caption is safe before a real census arrives. */
+export function homeConnectionsEmptyKey(
+  active: ActiveTable,
+  waitingForConnections: boolean,
+): 'connections.loading' | 'connections.snapshotTooLarge' | undefined {
+  if (active.snapshotTooLarge) return 'connections.snapshotTooLarge';
+  if (waitingForConnections && active.generation === EMPTY_ACTIVE_TABLE.generation) {
+    return 'connections.loading';
+  }
+  return undefined;
+}
+
+/** Apply the same Rust detail frame contract as the Connections index.
+ * Clone only accepted deltas: this is the existing React snapshot, not a new source.
+ */
 export function applyDetail(prev: ActiveTable, u: ConnectionsDetailUpdate): ActiveTable {
-  if (u.generation < prev.generation || (u.generation === prev.generation && u.sequence <= (prev.sequence ?? 0))) return prev;
-  if (u.snapshotTooLarge) {
-    return { generation: u.generation, sequence: u.sequence, snapshotTooLarge: true, byId: EMPTY_ACTIVE_TABLE.byId };
-  }
-  if (prev.snapshotTooLarge && !u.reset) return prev;
-  const fresh = u.reset || u.generation !== prev.generation;
-  const next = new Map(fresh ? [] : prev.byId);
-  for (const c of u.connections) next.set(c.id, c);
-  /* 常态帧不重复携带静态字段，只给累计计数 ⇒ **就地合并**，不整条替换
-     （整条替换会把 `chains` / `rule` 抹掉，三张分析卡当场失去分组依据）。 */
-  for (const c of u.counters ?? []) {
-    const cur = next.get(c.id);
-    if (cur !== undefined) next.set(c.id, { ...cur, upload: c.upload, download: c.download });
-  }
-  for (const id of u.removedIds ?? []) next.delete(id);
-  return { generation: u.generation, sequence: u.sequence, byId: next };
+  const sync = {
+    generation: prev.generation === EMPTY_ACTIVE_TABLE.generation ? null : prev.generation,
+    sequence: prev.sequence ?? 0,
+    snapshotTooLarge: prev.snapshotTooLarge,
+  };
+  if (!acceptsActiveDetailUpdate(sync, u)) return prev;
+  const next = u.reset || u.snapshotTooLarge ? new Map<string, ConnectionEntry>() : new Map(prev.byId);
+  const applied = applyActiveDetailUpdate(next, sync, u);
+  return applied.snapshotTooLarge
+    ? { generation: u.generation, sequence: u.sequence, snapshotTooLarge: true, byId: EMPTY_ACTIVE_TABLE.byId }
+    : { generation: u.generation, sequence: u.sequence, byId: next };
 }
