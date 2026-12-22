@@ -19,6 +19,10 @@ const LINUX_PLUGIN: &str =
 const WIN: &str =
     include_str!("../../vendor/tauri-plugin-single-instance/src/platform_impl/windows.rs");
 const WIN_GATE: &str = include_str!("../src/windows_single_instance.rs");
+const TAURI_APP: &str = include_str!("../../vendor/tauri/src/app.rs");
+
+#[path = "../src/desktop_recall_startup.rs"]
+mod desktop_recall;
 
 fn between<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
     let body = source.split_once(start).expect("missing start anchor").1;
@@ -473,6 +477,95 @@ fn sync_wm_copydata_callback_queues_the_window_action_before_returning() {
         dispatch.matches("show_main_window_on_main_thread(").count(),
         1
     );
+}
+
+#[test]
+fn installed_recall_replays_only_after_pinned_setup_publishes_the_owner() {
+    let launcher = APP.split_once("pub fn run() {").unwrap().1;
+    in_order(
+        launcher,
+        &[
+            "builder.manage(desktop_recall_startup::StartupRecall::default())",
+            ".plugin(tauri_plugin_single_instance::init(",
+            ".setup(move |app|",
+            "desktop_product.publish_to(",
+            "app.run(move |app_handle, event| match event",
+        ],
+    );
+
+    let tauri_ready = between(
+        TAURI_APP.split_once("fn make_run_event_loop_callback").unwrap().1,
+        "RuntimeRunEvent::Ready =>",
+        "RuntimeRunEvent::Exit =>",
+    );
+    in_order(
+        tauri_ready,
+        &[
+            "if let Err(e) = setup(&mut self)",
+            "panic!",
+            "on_event_loop_event(self.handle(), RuntimeRunEvent::Ready",
+            "callback(self.handle(), event);",
+        ],
+    );
+
+    let ready = between(
+        launcher,
+        "tauri::RunEvent::Ready =>",
+        "// 迁移未完成时",
+    );
+    in_order(
+        ready,
+        &[
+            "let installed_owner = !transfer_blocked(app_handle)",
+            "&& app_handle.try_state::<AppRuntime>().is_some()",
+            "&& app_handle.try_state::<WindowHealth>().is_some()",
+            "&& app_handle.try_state::<exit_lifecycle::ExitCleanupState>().is_some()",
+            ".state::<desktop_recall_startup::StartupRecall>()",
+            ".finish(installed_owner)",
+            "show_main_window(app_handle);",
+        ],
+    );
+    assert_eq!(ready.matches("show_main_window(app_handle)").count(), 1);
+    assert!(!ready.contains("create_main_window") && !ready.contains("present_main_window"));
+
+    let delivery = between(APP, "fn show_main_window_on_main_thread(", "/// 按代理连接态");
+    in_order(
+        delivery,
+        &[
+            "if transfer_blocked(app)",
+            "|| !app.state::<desktop_recall_startup::StartupRecall>().request()",
+            "return;",
+            "app.get_webview_window(\"main\")",
+            "create_main_window(app, false)",
+        ],
+    );
+}
+
+#[test]
+fn installed_recall_racing_readiness_has_one_delivery_or_none_if_blocked() {
+    use desktop_recall::StartupRecall;
+    use std::sync::Barrier;
+
+    for installed_owner in [true, false] {
+        for _ in 0..32 {
+            let recall = StartupRecall::default();
+            let starting_line = Barrier::new(2);
+            let (delivered, replayed) = std::thread::scope(|scope| {
+                let request = scope.spawn(|| {
+                    starting_line.wait();
+                    recall.request()
+                });
+                starting_line.wait();
+                let replayed = recall.finish(installed_owner);
+                (request.join().unwrap(), replayed)
+            });
+            assert_eq!(
+                u8::from(delivered) + u8::from(replayed),
+                u8::from(installed_owner)
+            );
+            assert_eq!(recall.request(), installed_owner);
+        }
+    }
 }
 
 #[test]
