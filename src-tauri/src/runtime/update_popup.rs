@@ -101,7 +101,7 @@ impl PopupTransport for TauriPopupTransport {
 /// 移植自 `UpdateService.createUpdatePopup:541-631`，两条路径逐条对齐：
 ///
 ///  1. **复用分支**（`:542-545`）：窗口已存在 → `session.reuse(state)`（= 上游 `sendPopupState` + 早返回）。
-///  2. **新建分支**（`:552-631`）：`session.open(state)` 产出 bootstrap → 建窗（注入 init script）→ 显示。
+///  2. **新建分支**（`:552-631`）：`session.seed(state)` 提供唯一渲染帧，转换为 bootstrap → 建窗（注入 init script）→ 显示。
 ///     **初始态随文档注入，不经 IPC** → #300 的「建窗但从未下发初始态」在此不可达。
 ///
 /// # Errors
@@ -130,11 +130,11 @@ pub fn show_update_popup(
     }
 
     // ── 新建分支 ──
-    // open() 是 bootstrap 的唯一产地，且必然 seed last_state：拿不到 script 就建不出窗，
+    // seed() 先写 last_state；同一渲染帧转成 bootstrap：拿不到 script 就建不出窗，
     // 于是「建窗但没初始态」写不出来（#300 不变式的结构性落点）。
     let transport = Arc::new(TauriPopupTransport::new(app.clone()));
     let mut session = RuntimePopupSession::new(transport.clone());
-    let boot: PopupBootstrap = session.open(state);
+    let boot = session.seed(state).web_bootstrap();
 
     let win = build_popup_window(app, &boot, session.generation())?;
     // Capture the exact Wry window once. An old receipt must never resolve

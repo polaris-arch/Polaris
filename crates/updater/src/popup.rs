@@ -25,14 +25,14 @@
 //!
 //! 本移植不复制那条「记得调用」的约定，改为把它**编码进类型**：
 //!
-//!  1. 页面的初始态经 [`PopupSession::open`] 产出的 [`PopupBootstrap`] **注入文档本身**
+//!  1. 页面的初始态经 [`PopupPublication::web_bootstrap`] 产出的 [`PopupBootstrap`] **注入文档本身**
 //!     （Tauri `initialization_script`，页面 boot 时同步可读）——而非建窗后再 push IPC。
 //!     于是「窗口存在但从未拿到状态」**不再是一个可达状态**：没有 bootstrap 就没有页面。
 //!     这比 #301 的单行 seed 严格更强：#301 仍依赖一次 IPC push 及时送达（早发即丢，靠重放兜底），
 //!     而 bootstrap 根本不经 IPC，**无竞态可言**。
-//!  2. [`PopupSession::open`] 是产出 bootstrap 的**唯一**入口，且它必然写 `last_state`
+//!  2. [`PopupSession::seed`] 先写入 `last_state`，再产出同一份 renderer publication
 //!     → `did-finish-load` 重放（[`PopupSession::replay`]）恒有料可放，覆盖 reload / renderer 崩溃重建。
-//!  3. 于是宿主层「建窗时忘了下发初始态」在编译期就写不出来：建窗需要 script，script 只能来自 `open`。
+//!  3. 于是宿主层「建窗时忘了下发初始态」在编译期就写不出来：建窗需要 script，script 只能来自已建立的 publication。
 //!
 //! Polaris 的 push 通道仍保留（[`PopupSession::send_state`]）用于**后续**状态流转（progress 百分比等），
 //! 语义与上游一致：先写 `last_state`、再推 renderer（对齐 `UpdateService.ts:637` 的「写在 destroyed 检查之前」）。
@@ -410,7 +410,7 @@ impl PopupAction {
 
 /// 建窗引导载荷：注入页面文档的初始状态（**替代** Polaris 建窗后 push IPC 的做法）。
 ///
-/// 由 [`PopupSession::open`] 唯一产出。宿主层把 [`PopupBootstrap::init_script`] 交给
+/// 由 [`PopupPublication::web_bootstrap`] 从已建立的 publication 产出。宿主层把 [`PopupBootstrap::init_script`] 交给
 /// Tauri `WebviewWindowBuilder::initialization_script`，页面 boot 时同步读
 /// `window.__POLARIS_UPDATE_POPUP_INITIAL__` 即可渲染首帧 —— 无 IPC、无竞态、无「早发即丢」。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -423,14 +423,55 @@ pub struct PopupBootstrap {
     pub height: u32,
 }
 
-/// Existing renderer state together with the owner's exact action receipt.
-/// The same object seeds the initial document and the existing update event.
-#[derive(Clone, Copy, serde::Serialize)]
+/// One synchronous publication from the live session. Native renderers read
+/// its view; serialization retains the exact existing WebView state shape.
+#[derive(Clone, Copy)]
 pub struct PopupPublication<'a> {
-    #[serde(flatten)]
-    pub state: &'a UpdatePopupState,
-    #[serde(rename = "actionReceipt", serialize_with = "serialize_action_receipt")]
-    pub receipt: action::PopupActionReceipt,
+    state: &'a UpdatePopupState,
+    view: projection::PopupView<'a>,
+}
+
+impl PopupPublication<'_> {
+    /// Read-only renderer facts. Only the owner can admit an intent from them.
+    #[must_use]
+    pub fn view(&self) -> &projection::PopupView<'_> {
+        &self.view
+    }
+
+    /// Convert the same renderer frame into the WebView's first-paint input.
+    #[must_use]
+    pub fn web_bootstrap(&self) -> PopupBootstrap {
+        // The borrowed fields are serializable. Keep the existing error-frame
+        // escape hatch rather than opening an unseeded WebView on failure.
+        let json = serde_json::to_string(self).unwrap_or_else(|_| {
+            format!(
+                r#"{{"phase":"error","errorCode":"downloadFailed","errorDetail":"popup bootstrap serialization failed","actionReceipt":"{}"}}"#,
+                self.view.action_receipt()
+            )
+        });
+        PopupBootstrap {
+            init_script: format!("window.__POLARIS_UPDATE_POPUP_INITIAL__ = {json};"),
+            width: self.view.width,
+            height: self.view.height,
+        }
+    }
+}
+
+impl serde::Serialize for PopupPublication<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(serde::Serialize)]
+        struct WebFrame<'a> {
+            #[serde(flatten)]
+            state: &'a UpdatePopupState,
+            #[serde(rename = "actionReceipt", serialize_with = "serialize_action_receipt")]
+            receipt: action::PopupActionReceipt,
+        }
+        WebFrame {
+            state: self.state,
+            receipt: self.view.action_receipt(),
+        }
+        .serialize(serializer)
+    }
 }
 
 fn serialize_action_receipt<S: serde::Serializer>(
@@ -546,7 +587,13 @@ impl<T: PopupTransport> PopupSession<T> {
     /// 但消灭了「push 早于 listener 注册」的整类竞态（= #301 文档里列为「可选 C，后续加固」的那条，
     /// 本移植直接做进建窗路径）。
     pub fn open(&mut self, state: UpdatePopupState) -> PopupBootstrap {
-        let height = state.height();
+        self.seed(state).web_bootstrap()
+    }
+
+    /// Establish the first renderer publication without choosing a backend
+    /// or issuing a transport send. A native host can read it before showing.
+    #[must_use]
+    pub fn seed(&mut self, state: UpdatePopupState) -> PopupPublication<'_> {
         // 先落 last_state：did-finish-load / renderer 崩溃重建时靠它重放（#300 的 lastPopupState 恒 null 即死在这）。
         self.last_state = Some(state);
         self.publication_revision = 1;
@@ -554,14 +601,8 @@ impl<T: PopupTransport> PopupSession<T> {
         self.operation_revision = None;
         // 新窗口 = 从进程计数领新号（🟡#4/F1）：跨会话不复用，上一窗遗留的定时器永远对不上新窗的号。
         self.generation = POPUP_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-        let publication = self
-            .publication()
-            .expect("open seeds the state and its receipt");
-        PopupBootstrap {
-            init_script: Self::build_init_script(publication),
-            width: POPUP_WIDTH,
-            height,
-        }
+        self.publication()
+            .expect("seed writes the state and its renderer view")
     }
 
     /// 复用已存在弹窗时的状态下发（= 上游 `createUpdatePopup:542-545` 复用分支）。
@@ -649,10 +690,13 @@ impl<T: PopupTransport> PopupSession<T> {
         Ok(true)
     }
 
-    fn publication(&self) -> Option<PopupPublication<'_>> {
+    /// Borrow exactly the current publication used by first paint, event
+    /// delivery and replay. No I/O and no independent renderer state.
+    #[must_use]
+    pub fn publication(&self) -> Option<PopupPublication<'_>> {
         Some(PopupPublication {
             state: self.last_state.as_ref()?,
-            receipt: self.view()?.action_receipt(),
+            view: self.view()?,
         })
     }
 
@@ -678,22 +722,6 @@ impl<T: PopupTransport> PopupSession<T> {
     #[must_use]
     pub fn transport(&self) -> &T {
         &self.transport
-    }
-
-    /// 构造注入脚本：把初始状态序列化进 `window.__POLARIS_UPDATE_POPUP_INITIAL__`。
-    ///
-    /// 序列化用 `serde_json`，故 JSON 内的 `<`/`</script>`/引号等已被转义为合法 JSON 字面量；
-    /// 且本脚本经 Tauri `initialization_script` 注入（**不是**拼进 HTML 文本），不存在
-    /// `</script>` 提前闭合的注入面。状态内容全部来自本地 manifest / 版本号 / 本地化文案，
-    /// 但仍按不可信输入处理（`version` 取自远端 GitHub tag）。
-    fn build_init_script(publication: PopupPublication<'_>) -> String {
-        // serde_json 对本结构不可能失败（全 Plain Old Data，无 Map<非字符串键>/非有限浮点）；
-        // 万一失败也必须给页面一个可渲染的初始态 —— 绝不产出「无 bootstrap 的窗」（那正是 #300）。
-        let json = serde_json::to_string(&publication).unwrap_or_else(|_| {
-            // The receipt is a string of decimal ids and colon separators.
-            format!(r#"{{"phase":"error","errorCode":"downloadFailed","errorDetail":"popup bootstrap serialization failed","actionReceipt":"{}"}}"#,publication.receipt)
-        });
-        format!("window.__POLARIS_UPDATE_POPUP_INITIAL__ = {json};")
     }
 }
 

@@ -7,7 +7,7 @@ use crate::state::PopupPhase;
 
 /// One synchronous read from the live popup session. A host must not show a
 /// window without a seeded view, or treat its view as authority to dispatch.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopupView<'a> {
     pub generation: NonZeroU64,
     /// Identity of this state publication within the owned window generation.
@@ -25,7 +25,7 @@ pub struct PopupView<'a> {
 
 /// Facts only: layout, translation, and formatting are the renderer's job.
 /// Done means a download receipt, not an installation or a no-update result.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopupBody<'a> {
     Remind {
         version: Option<&'a str>,
@@ -49,7 +49,7 @@ pub enum PopupBody<'a> {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopupTransfer {
     pub received_bytes: u64,
     pub total_bytes: Option<u64>,

@@ -130,12 +130,13 @@ impl<O: PopupOwner + 'static, S: NativeShell + 'static> NativePopupDriver<O, S> 
                 .popup_slot()
                 .lock()
                 .map_err(|_| "popup owner unavailable")?;
-            if let Some(view) = slot.as_ref().and_then(PopupSession::view) {
-                let frame = || DisplayFrame::new(&view, appearance.locale, words, appearance.dark);
+            if let Some(publication) = slot.as_ref().and_then(PopupSession::publication) {
+                let view = publication.view();
+                let frame = || DisplayFrame::new(view, appearance.locale, words, appearance.dark);
                 let plan = self
                     .mounted
                     .as_mut()
-                    .map(|m| m.lease.accept(appearance.revision, &view))
+                    .map(|m| m.lease.accept(appearance.revision, view))
                     .unwrap_or(RefreshPlan::WrongWindow);
                 match plan {
                     RefreshPlan::NoChange => Read::Unchanged,
@@ -143,7 +144,7 @@ impl<O: PopupOwner + 'static, S: NativeShell + 'static> NativePopupDriver<O, S> 
                     RefreshPlan::Apply { .. } => Read::Refresh(frame()),
                     RefreshPlan::WrongWindow => {
                         let (lease, [_, position, _]) =
-                            WindowLease::stage(appearance.revision, &view, monitor);
+                            WindowLease::stage(appearance.revision, view, monitor);
                         let OpenStep::SeedAndPlace(anchor) = position else {
                             return Err("popup window has no placement step".into());
                         };
@@ -184,8 +185,9 @@ impl<O: PopupOwner + 'static, S: NativeShell + 'static> NativePopupDriver<O, S> 
                         .lock()
                         .map_err(|_| "popup owner unavailable")?;
                     slot.as_ref()
-                        .and_then(PopupSession::view)
-                        .is_some_and(|view| {
+                        .and_then(PopupSession::publication)
+                        .is_some_and(|publication_read| {
+                            let view = publication_read.view();
                             view.generation == generation
                                 && view.publication_revision == publication
                         })

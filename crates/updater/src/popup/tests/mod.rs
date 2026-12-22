@@ -6,6 +6,7 @@ use std::cell::RefCell;
 struct RecordingTransport {
     sent: RefCell<Vec<UpdatePopupState>>,
     receipts: RefCell<Vec<action::PopupActionReceipt>>,
+    wire: RefCell<Vec<serde_json::Value>>,
     heights: RefCell<Vec<u32>>,
     fail: bool,
 }
@@ -25,7 +26,12 @@ impl PopupTransport for RecordingTransport {
             return Err("mock: window destroyed".into());
         }
         self.sent.borrow_mut().push(publication.state.clone());
-        self.receipts.borrow_mut().push(publication.receipt);
+        self.receipts
+            .borrow_mut()
+            .push(publication.view().action_receipt());
+        self.wire
+            .borrow_mut()
+            .push(serde_json::to_value(&publication).unwrap());
         Ok(())
     }
 
@@ -870,12 +876,18 @@ fn auto_close_preserves_owner_if_window_enqueue_fails() {
 fn bootstrap_existing_event_and_replay_share_the_typed_owner_receipt() {
     let mut session = PopupSession::new(RecordingTransport::default());
     let boot = session.open(UpdatePopupState::remind("v2", "v1"));
-    let json = boot.init_script.strip_prefix("window.__POLARIS_UPDATE_POPUP_INITIAL__ = ").unwrap().strip_suffix(';').unwrap();
+    let json = boot
+        .init_script
+        .strip_prefix("window.__POLARIS_UPDATE_POPUP_INITIAL__ = ")
+        .unwrap()
+        .strip_suffix(';')
+        .unwrap();
     let state: serde_json::Value = serde_json::from_str(json).unwrap();
     assert_eq!(state["phase"], "remind");
     assert_eq!(state["version"], "v2");
     let old = session.view().unwrap().action_receipt();
-    let transmitted = action::PopupActionReceipt::from_wire(state["actionReceipt"].as_str().unwrap()).unwrap();
+    let transmitted =
+        action::PopupActionReceipt::from_wire(state["actionReceipt"].as_str().unwrap()).unwrap();
     assert_eq!(transmitted, old);
     session.replay().unwrap();
     session.reuse(UpdatePopupState::remind("v3", "v1")).unwrap();
@@ -896,4 +908,62 @@ fn a_transport_without_close_capability_does_not_report_success() {
         transport.enqueue_close(),
         Err("popup transport does not support close enqueue".to_owned())
     );
+}
+
+#[test]
+fn web_and_native_use_the_same_seed_delivery_and_replay_publication() {
+    let mut session = PopupSession::new(RecordingTransport::default());
+    assert!(session.publication().is_none());
+    let publication = session.seed(UpdatePopupState::remind("2", "1"));
+    let boot = publication.web_bootstrap();
+    let seed_wire: serde_json::Value = serde_json::from_str(
+        boot.init_script
+            .strip_prefix("window.__POLARIS_UPDATE_POPUP_INITIAL__ = ")
+            .unwrap()
+            .strip_suffix(';')
+            .unwrap(),
+    )
+    .unwrap();
+    let view = publication.view();
+    let generation = view.generation;
+    assert_eq!((boot.width, boot.height), (view.width, view.height));
+    assert_eq!(
+        seed_wire,
+        serde_json::json!({
+            "phase": "remind",
+            "version": "2",
+            "currentVersion": "1",
+            "actionReceipt": view.action_receipt().to_string(),
+        })
+    );
+    assert!(session.transport().wire.borrow().is_empty());
+    session.replay().unwrap();
+    assert_eq!(session.transport().wire.borrow()[0], seed_wire);
+
+    session
+        .send_state(UpdatePopupState::progress(25, Some(64), Some(0)))
+        .unwrap();
+    let publication = session.publication().unwrap();
+    let view = publication.view();
+    assert_eq!(view.generation, generation);
+    assert_eq!(
+        view.body,
+        projection::PopupBody::Progress {
+            percentage: 25,
+            transfer: Some(projection::PopupTransfer {
+                received_bytes: 64,
+                total_bytes: None
+            }),
+            mirror: false,
+        },
+    );
+    let event = &session.transport().wire.borrow()[1];
+    assert_eq!(event["actionReceipt"], view.action_receipt().to_string());
+    assert_eq!(event["phase"], "progress");
+    assert_eq!(event["receivedBytes"], 64);
+    assert!(
+        event.get("view").is_none(),
+        "do not change the WebView wire shape"
+    );
+    assert_ne!(event["actionReceipt"], seed_wire["actionReceipt"]);
 }
