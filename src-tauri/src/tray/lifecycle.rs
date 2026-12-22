@@ -12,6 +12,7 @@ pub(super) struct OverlayOpenProbe {
     pub(super) cold: bool,
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OverlayRetentionAction {
     None,
@@ -25,6 +26,7 @@ pub(super) enum OverlayRetentionAction {
 /// - 值没变：不动（否则任意配置保存都会把 120s 计时器无限续期）；
 /// - 关→开：使已有回收任务失效；
 /// - 开→关：若浮层已隐藏则立即重新挂 120s 回收，若仍可见则等本次 hide 再挂。
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 #[must_use]
 pub(super) fn overlay_retention_action(
     previous: bool,

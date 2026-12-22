@@ -8,17 +8,19 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use polaris_system_integration::tray_overlay::{ClaimedOverlayReveal, OverlayPresenter};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::lifecycle::{
-    overlay_retention_action, rollback_owned_exit_guard, should_arm_last_webview_exit_guard,
-    OverlayRetentionAction, OverlayReveal,
+    rollback_owned_exit_guard, should_arm_last_webview_exit_guard, OverlayReveal,
 };
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-use super::lifecycle::{OverlayOpenAction, OverlayOpenProbe};
+use super::lifecycle::{
+    overlay_retention_action, OverlayOpenAction, OverlayOpenProbe, OverlayRetentionAction,
+};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::placement::{
     default_tray_edge, overlay_placement, physical_tray_rect, tray_edge_boot_script,
@@ -86,6 +88,7 @@ const REOPEN_DEBOUNCE_MS: u128 = 300;
 const TRAY_IDLE_RECLAIM_SECS: u64 = 120;
 
 /// 应用级偏好键：true/缺失 = 日常隐藏后保持 WebView warm（默认）；false = 120s 后冷态回收。
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const KEEP_TRAY_MENU_WARM_KEY: &str = "keepTrayMenuWarm";
 
 /// 冷建后 renderer 最晚应回报 ready 的时间。超时不把空壳漏给用户，而是回收这次坏实例；下一次点击
@@ -556,29 +559,22 @@ fn overlay_keeps_warm(app: &AppHandle) -> bool {
 
 /// warm 开启时在托盘就绪后后台预建隐藏 renderer。复用冷开同一套代次、主线程建窗和 ready 超时机制；
 /// 唯一差异是不登记打开请求，所以预热完成不会抢焦点或露出窗口。
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn prewarm_overlay_if_enabled(app: &AppHandle) {
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let _ = app;
+    if !overlay_keeps_warm(app) || !crate::tray::tray_present(app) {
+        return;
     }
-
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
-        if !overlay_keeps_warm(app) || !crate::tray::tray_present(app) {
-            return;
-        }
-        let window_exists = app.get_webview_window(TRAY_LABEL).is_some();
-        let generation = app.try_state::<TrayOverlay>().and_then(|state| {
-            state
-                .lifecycle
-                .lock()
-                .ok()
-                .and_then(|mut lifecycle| lifecycle.request_prewarm(window_exists))
-        });
-        if let Some(generation) = generation {
-            log::debug!("托盘浮层 warm 开启：后台预建隐藏 renderer（generation={generation}）");
-            queue_overlay_build(app, generation);
-        }
+    let window_exists = app.get_webview_window(TRAY_LABEL).is_some();
+    let generation = app.try_state::<TrayOverlay>().and_then(|state| {
+        state
+            .lifecycle
+            .lock()
+            .ok()
+            .and_then(|mut lifecycle| lifecycle.request_prewarm(window_exists))
+    });
+    if let Some(generation) = generation {
+        log::debug!("托盘浮层 warm 开启：后台预建隐藏 renderer（generation={generation}）");
+        queue_overlay_build(app, generation);
     }
 }
 
@@ -586,6 +582,7 @@ pub(crate) fn prewarm_overlay_if_enabled(app: &AppHandle) {
 ///
 /// 复用 `event:configChanged` 的 Rust 监听，不新增 IPC/第二份持久化状态。调用点只有启动初始化与配置变更
 /// 事件；不能挂进 30s 托盘自愈轮询，否则 warm=false 时会不断重排计时器、WebView 永不回收。
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn reconcile_overlay_retention(app: &AppHandle) {
     let next = app
         .try_state::<crate::runtime::AppRuntime>()

@@ -72,6 +72,7 @@ pub use platform::pin_tray_autosave_name;
 pub(crate) use transition::enter_lightweight_transition;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use window::toggle_overlay;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) use window::{prewarm_overlay_if_enabled, reconcile_overlay_retention};
 
 // ── 托盘原生文案（Linux 原生菜单 + 三平台 tooltip）────────────────────────────────

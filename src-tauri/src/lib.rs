@@ -1267,6 +1267,7 @@ pub fn run() {
             // 托盘运行期状态（自绘浮层去抖 + 轻量重建时的待导航目标；Linux 虽不建浮层仍要后者）。
             app.manage(tray::TrayOverlay::default());
             // 同步托盘 warm 偏好。必须在 TrayOverlay manage 后执行；缺省 true，待托盘创建成功后后台预建。
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             tray::reconcile_overlay_retention(app.handle());
 
             // ── 订阅自动更新调度器（启动补更 8s + 周期巡检 30min + 代理就绪补更）──
@@ -1537,9 +1538,12 @@ pub fn run() {
                         tauri::async_runtime::spawn(async move {
                             let callback_app = app.clone();
                             if let Err(error) = app.run_on_main_thread(move || {
+                                #[cfg(any(target_os = "macos", target_os = "windows"))]
                                 if refresh_retention {
                                     crate::tray::reconcile_overlay_retention(&callback_app);
                                 }
+                                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                                let _ = refresh_retention;
                                 reconcile_tray(&callback_app);
                             }) {
                                 log::warn!("托盘刷新投递主线程失败：{error}");
@@ -1591,6 +1595,7 @@ pub fn run() {
             // 默认 warm：托盘锚点存在后立即后台预建 hidden renderer，ready 后仍不展示/不抢焦点，首次点击
             // 直接热开；用户关掉 `keepTrayMenuWarm` 才恢复首次按需冷建 + 隐藏 2 分钟后回收。偏好与主窗口
             // 轻量模式完全独立。Linux 的点击归原生菜单所有，不创建这块 WebView。
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             if tray_present {
                 tray::prewarm_overlay_if_enabled(app.handle());
             }

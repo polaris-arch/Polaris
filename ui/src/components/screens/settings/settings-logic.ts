@@ -267,6 +267,11 @@ export function showsHardwareAccelRow(platform: ShellPlatform | undefined): bool
   return platform !== 'mac';
 }
 
+/** Linux uses its native tray menu and has no auxiliary renderer to prewarm. */
+export function showsTrayWarmRow(platform: ShellPlatform | undefined): boolean {
+  return platform !== 'lin';
+}
+
 /**
  * 窗口特效说明的 i18n 键 —— 按平台区分：mac 只讲毛玻璃、win 只讲 Mica（此前混写一句让每个平台都读到
  * 一半与自己无关的文案）。该行在 Linux 由 CSS 隐藏（WebKitGTK 无等价物）、只在 mac/win 显示，故只需

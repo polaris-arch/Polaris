@@ -23,6 +23,7 @@ import {
   ruleResourceAutoStatus,
   subscriptionAutoUpdateStatus,
   showsHardwareAccelRow,
+  showsTrayWarmRow,
   languageDescKey,
   windowEffectsDescKey,
   normalizePortInput,
@@ -343,6 +344,18 @@ describe('showsHardwareAccelRow —— 硬件加速行按平台显隐', () => {
 
   it('undefined（非 Tauri 预览 / data-os 未落定）渲染——宁可多显示排障开关也不误藏', () => {
     expect(showsHardwareAccelRow(undefined)).toBe(true);
+  });
+});
+
+describe('showsTrayWarmRow', () => {
+  it('omits the no-op setting for the Linux native tray menu', () => {
+    expect(showsTrayWarmRow('lin')).toBe(false);
+  });
+
+  it('retains the setting for both overlay hosts and the browser fallback', () => {
+    expect(showsTrayWarmRow('mac')).toBe(true);
+    expect(showsTrayWarmRow('win')).toBe(true);
+    expect(showsTrayWarmRow(undefined)).toBe(true);
   });
 });
 

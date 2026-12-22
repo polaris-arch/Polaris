@@ -19,6 +19,7 @@ import {
   minimizeToTrayFor,
   shellPlatformFromDataOs,
   showsHardwareAccelRow,
+  showsTrayWarmRow,
   windowEffectsDescKey,
   type CloseBehavior,
 } from './settings-logic';
@@ -137,15 +138,17 @@ export default function SettingsDisplay({ config, update }: SettingsDisplayProps
             onChange={(v) => void update({ autoLightweightMode: v })}
           />
         </SetRow>
-        <SetRow
-          label={t('settings.general.keepTrayMenuWarm')}
-          tip={t('settings.general.keepTrayMenuWarmDesc')}
-        >
-          <Switch
-            checked={defaultOn(config.keepTrayMenuWarm)}
-            onChange={(v) => void update({ keepTrayMenuWarm: v })}
-          />
-        </SetRow>
+        {showsTrayWarmRow(os) && (
+          <SetRow
+            label={t('settings.general.keepTrayMenuWarm')}
+            tip={t('settings.general.keepTrayMenuWarmDesc')}
+          >
+            <Switch
+              checked={defaultOn(config.keepTrayMenuWarm)}
+              onChange={(v) => void update({ keepTrayMenuWarm: v })}
+            />
+          </SetRow>
+        )}
       </SetBlock>
 
       {/* 图形兼容：按行按平台门控。**硬件加速行走组件层门控**（`showsHardwareAccelRow(os)`），不再靠

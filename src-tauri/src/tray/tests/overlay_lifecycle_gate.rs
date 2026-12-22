@@ -265,6 +265,8 @@ fn native_menu_platforms_do_not_compile_the_tray_webview_cold_chain() {
         "fn schedule_overlay_ready_timeout(",
         "pub(super) fn notify_screen_change_remeasure(",
         "pub fn toggle_overlay(",
+        "pub(crate) fn prewarm_overlay_if_enabled(",
+        "pub(crate) fn reconcile_overlay_retention(",
     ] {
         assert!(window.contains(&format!("{host_cfg}\n{item}")), "{item}");
     }
@@ -275,7 +277,16 @@ fn native_menu_platforms_do_not_compile_the_tray_webview_cold_chain() {
     let cfg = host_cfg.split_whitespace().collect::<String>();
     assert!(lib.contains(&format!("{cfg}tray.on_tray_icon_event(")));
     assert!(lib.contains("TrayInteractionMode::NativeMenu=>{"));
-    assert!(lib.contains("tray::prewarm_overlay_if_enabled(app.handle());"));
+    assert!(lib.contains(&format!(
+        "{cfg}iftray_present{{tray::prewarm_overlay_if_enabled(app.handle());"
+    )));
+    assert!(lib.contains(&format!(
+        "{cfg}tray::reconcile_overlay_retention(app.handle());"
+    )));
+    assert!(lib.contains(&format!(
+        "{cfg}ifrefresh_retention{{crate::tray::reconcile_overlay_retention(&callback_app);}}"
+    )));
+    assert!(lib.contains("reconcile_tray(&callback_app);"));
     assert!(lib.contains("tray::tray_take_pending_screen,"));
 
     let commands = crate_code("tray/commands.rs");
