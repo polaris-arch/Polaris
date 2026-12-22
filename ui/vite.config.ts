@@ -19,9 +19,14 @@ import path from 'node:path';
 const host = process.env.TAURI_DEV_HOST;
 const nodeMajor = Number.parseInt(process.versions.node, 10);
 // The pinned Tauri CLI exports both values for its frontend build hook.
-// A normal Vite/browser build (including on a Linux host) still has all entries.
-const linuxTauriTarget = process.env.TAURI_ENV_PLATFORM === 'linux'
-  && process.env.TAURI_ENV_TARGET_TRIPLE?.split('-')[2] === 'linux';
+// A normal Vite/browser build still has all entries. Only the matching target of
+// a Tauri frontend hook can omit the tray page; mobile Rust builds alone do not.
+const tauriTargetPlatform = process.env.TAURI_ENV_TARGET_TRIPLE?.split('-')[2];
+const omitTauriTray = tauriTargetPlatform === process.env.TAURI_ENV_PLATFORM
+  && (tauriTargetPlatform === 'linux'
+    || tauriTargetPlatform === 'android'
+    || tauriTargetPlatform === 'androideabi'
+    || tauriTargetPlatform === 'ios');
 
 export default defineConfig({
   plugins: [react()],
@@ -55,8 +60,8 @@ export default defineConfig({
   },
 
   build: {
-    // Clean any older all-entry dist before Tauri embeds Linux desktop assets.
-    ...(linuxTauriTarget ? { emptyOutDir: true } : {}),
+    // Clean older all-entry dist before Tauri embeds assets for a target with no tray WebView.
+    ...(omitTauriTray ? { emptyOutDir: true } : {}),
     // Tauri webview 用相对路径加载本地文件；不指定 base 时默认相对，满足 frontendDist(../ui/dist)。
     target: ['es2021', 'chrome100', 'safari13'],
     // 生产构建产物最小化（Tauri 打包体积敏感）
@@ -85,8 +90,8 @@ export default defineConfig({
       input: {
         index: path.resolve(import.meta.dirname, 'index.html'),
         'update-popup': path.resolve(import.meta.dirname, 'update-popup.html'),
-        // Linux uses its native GTK tray menu, not the macOS/Windows overlay.
-        ...Object.fromEntries(linuxTauriTarget ? [] : [['tray', path.resolve(import.meta.dirname, 'tray.html')]]),
+        // Linux has native GTK tray; Android/iOS do not compile a tray host.
+        ...Object.fromEntries(omitTauriTray ? [] : [['tray', path.resolve(import.meta.dirname, 'tray.html')]]),
         mobile: path.resolve(import.meta.dirname, 'mobile.html'),
       },
     },
