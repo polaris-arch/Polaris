@@ -16,6 +16,43 @@ use super::window::hide_overlay;
 #[cfg(target_os = "macos")]
 use super::{TrayOverlay, TRAY_LABEL};
 
+#[cfg(target_os = "macos")]
+mod appkit_overlay;
+#[cfg(target_os = "macos")]
+use appkit_overlay::AppKitOverlayPanel;
+
+#[cfg(target_os = "macos")]
+fn with_web_overlay_panel<R>(
+    win: &tauri::WebviewWindow,
+    use_panel: impl for<'a> FnOnce(AppKitOverlayPanel<'a>) -> R,
+) -> Result<R, String> {
+    let raw = win.ns_window().map_err(|error| error.to_string())?;
+    if raw.is_null() {
+        return Err("NSWindow handle is null".to_string());
+    }
+    // SAFETY: all callers run on the AppKit main lane (post-build, reveal,
+    // or native hover). The WebviewWindow owns the NSWindow throughout this
+    // call. The borrow cannot escape the provider callback.
+    let window = unsafe { &*raw.cast::<objc2_app_kit::NSWindow>() };
+    Ok(use_panel(AppKitOverlayPanel::new(window)))
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_tray_web_responder(
+    window: &objc2_app_kit::NSWindow,
+) -> Result<objc2::rc::Retained<objc2_app_kit::NSView>, String> {
+    // Existing Wry non-child tree: NSWindow.contentView = WryWebViewParent,
+    // and its first child is the actual WKWebView. The parent is not the
+    // input responder; targeting it loses the first click while inactive.
+    let content_view = window
+        .contentView()
+        .ok_or_else(|| "tray NSWindow content view is missing".to_string())?;
+    content_view
+        .subviews()
+        .firstObject()
+        .ok_or_else(|| "tray WKWebView is missing from content view".to_string())
+}
+
 /// 把 Tauri 创建的 borderless NSWindow 切成 AppKit 的 non-activating panel 语义。
 ///
 /// 无需另建/重挂 WKWebView：`NSWindowStyleMaskNonactivatingPanel` 可在宿主创建后补入。macOS 26.6.2
@@ -23,30 +60,10 @@ use super::{TrayOverlay, TRAY_LABEL};
 /// app 保持不变。若配置失败，本代窗口宁可不展示，也不退回会抢焦点的旧语义。
 #[cfg(target_os = "macos")]
 pub(super) fn configure_nonactivating_overlay(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use objc2_app_kit::NSWindowStyleMask;
-
-    let raw_window = win.ns_window().map_err(|e| e.to_string())?;
-    if raw_window.is_null() {
-        return Err("NSWindow handle is null".to_string());
-    }
-    // SAFETY: Tauri 的 `ns_window()` 返回该 WebviewWindow 持有、且当前主线程有效的 NSWindow 指针；
-    // 本函数只在 build() 紧接着的主线程调用，不越过窗口生命周期保存引用。
-    let ns_window = unsafe { &*raw_window.cast::<objc2_app_kit::NSWindow>() };
-    ns_window.setStyleMask(ns_window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
-
-    // Wry 0.55.1 的非 child WebView 层级固定为：
-    //   NSWindow.contentView = WryWebViewParent；parent.subviews[0] = WryWebView(WKWebView)。
-    // `win.ns_view()` 只会拿到前者。把 parent 设成 first responder 会覆盖 Wry 构建时对真实
-    // WKWebView 的设置，真机表现正是「第一下只激活浮层、第二下按钮才执行」。style mask 修改后须同步
-    // 恢复**实际 WebView**，而不是照搬 Tao 针对纯窗口的 content-view 恢复逻辑。
-    let content_view = ns_window
-        .contentView()
-        .ok_or_else(|| "tray NSWindow content view is missing".to_string())?;
-    let webview = content_view
-        .subviews()
-        .firstObject()
-        .ok_or_else(|| "tray WKWebView is missing from content view".to_string())?;
-    if !ns_window.makeFirstResponder(Some(&webview)) {
+    let accepted = with_web_overlay_panel(win, |panel| {
+        panel.configure_input(resolve_tray_web_responder)
+    })??;
+    if !accepted {
         return Err("tray WKWebView rejected first responder".to_string());
     }
     Ok(())
@@ -59,16 +76,7 @@ pub(super) fn configure_nonactivating_overlay(win: &tauri::WebviewWindow) -> Res
 /// 全局鼠标 monitor 继续负责窗外收起，无需在 hide 时猜测并恢复旧 app（那会与用户点击第三个 app 竞态）。
 #[cfg(target_os = "macos")]
 pub(super) fn focus_overlay(win: &tauri::WebviewWindow) {
-    use objc2_app_kit::NSWindow;
-
-    if let Ok(raw) = win.ns_window() {
-        if !raw.is_null() {
-            // SAFETY: 与 configure_nonactivating_overlay 同一宿主指针；本函数由主线程 show 路径调用，
-            // 引用不逃逸。直接调原生方法是为了绕开 tao `set_focus()` 内附带的 app activation。
-            let ns_window = unsafe { &*raw.cast::<NSWindow>() };
-            ns_window.makeKeyAndOrderFront(None);
-        }
-    }
+    let _ = with_web_overlay_panel(win, |panel| panel.take_key_without_activation());
     // show 后装全局点击监听器：点其它菜单栏状态项 / 桌面 / 别的窗即收起浮层（defect#3）。
     install_mouse_monitor(win.app_handle());
 }
@@ -87,7 +95,7 @@ pub(super) fn focus_overlay(win: &tauri::WebviewWindow) {
 /// monitor，因此不会成为常驻采样。真实 DOM mousemove 恢复后，前端会主动清掉桥接 class、回归原生 :hover。
 #[cfg(target_os = "macos")]
 fn forward_native_hover(app: &AppHandle) {
-    use objc2_app_kit::{NSEvent, NSWindow};
+    use objc2_app_kit::NSEvent;
 
     let Some(win) = app.get_webview_window(TRAY_LABEL) else {
         return;
@@ -95,21 +103,10 @@ fn forward_native_hover(app: &AppHandle) {
     if !win.is_visible().unwrap_or(false) {
         return; // hide→removeMonitor 排回主线程的短窗口内，也不得给 warm WebView 重新挂陈旧 hover。
     }
-    let Ok(raw) = win.ns_window() else {
+    let Ok(Some((client_x, client_y))) = with_web_overlay_panel(&win, |panel| {
+        panel.content_top_left_point(NSEvent::mouseLocation())
+    }) else {
         return;
-    };
-    if raw.is_null() {
-        return;
-    }
-    // SAFETY: 指针是该 Tauri window 的 NSWindow 宿主；global monitor handler 在 AppKit 主线程派发，
-    // 引用只活到本函数返回。borderless 窗的 contentView 坐标原点在左下，Web client 原点在左上。
-    let (client_x, client_y) = unsafe {
-        let ns_window = &*raw.cast::<NSWindow>();
-        let point = ns_window.convertPointFromScreen(NSEvent::mouseLocation());
-        let Some(content_view) = ns_window.contentView() else {
-            return;
-        };
-        (point.x, content_view.bounds().size.height - point.y)
     };
     if !client_x.is_finite() || !client_y.is_finite() {
         return;

@@ -189,25 +189,47 @@ fn mac_overlay_contract_is_nonactivating_and_never_uses_tauri_focus() {
         &tray_rs,
         "fn configure_nonactivating_overlay(",
     );
-    assert!(
-        configure.contains("NSWindowStyleMask::NonactivatingPanel")
-            && configure.contains("setStyleMask(")
-            && configure.contains("contentView()")
-            && configure.contains("subviews()")
-            && configure.contains("firstObject()")
-            && configure.contains("makeFirstResponder(Some(&webview))")
-            && !configure.contains("win.ns_view()"),
-        "mac 托盘宿主改 non-activating mask 后必须恢复实际 WKWebView，而非 Wry parent first responder"
+    assert!(configure.contains("with_web_overlay_panel(win, |panel|"));
+    assert!(configure.contains("panel.configure_input(resolve_tray_web_responder)"));
+    assert!(configure.contains("return Err("));
+    let borrow = crate::commands::guard_scan::top_level_fn_body(
+        &tray_rs,
+        "fn with_web_overlay_panel<R>(",
     );
+    assert!(borrow.contains("win.ns_window()"));
+    assert!(borrow.contains("use_panel(AppKitOverlayPanel::new(window))"));
+    let responder = crate::commands::guard_scan::top_level_fn_body(
+        &tray_rs,
+        "fn resolve_tray_web_responder(",
+    );
+    assert!(
+        responder.contains("contentView()")
+            && responder.contains("subviews()")
+            && responder.contains("firstObject()")
+            && !responder.contains("win.ns_view()"),
+        "Web provider 必须选实际 WK 子视图，不能把 Wry parent 当输入 responder"
+    );
+    let panel = tray_rs
+        .split_once("impl<'a> AppKitOverlayPanel<'a>")
+        .expect("正式旧路径必须使用 AppKit 操作接口")
+        .1
+        .split_once("\n}")
+        .expect("面板实现应有结束边界")
+        .0;
+    let mask = panel.find("setStyleMask(").expect("must apply native panel style");
+    let resolve = panel.find("let responder = resolve_input_view(self.window)?").expect("must resolve the mounted view");
+    let restore = panel.find("makeFirstResponder(Some(&responder))").expect("must restore actual input responder");
+    assert!(panel.contains("NSWindowStyleMask::NonactivatingPanel") && mask < resolve && resolve < restore);
+    assert!(panel.contains("makeKeyAndOrderFront(None)") && !panel.contains("activateIgnoringOtherApps"));
     let focus = crate::commands::guard_scan::top_level_fn_body(
         &tray_rs,
         "#[cfg(target_os = \"macos\")]\npub(super) fn focus_overlay(",
     );
     assert!(
-        focus.contains("makeKeyAndOrderFront(None)")
-            && !focus.contains("activateIgnoringOtherApps")
+        focus.contains("with_web_overlay_panel(win, |panel| panel.take_key_without_activation())")
+            && focus.contains("install_mouse_monitor(win.app_handle())")
             && !focus.contains("win.set_focus()"),
-        "mac focus 腿必须绕开 tao 附带 app activation 的 set_focus 封装"
+        "mac focus 必须走只让浮层成为 key 的 AppKit 腿，同时保留窗外监听"
     );
     let monitor =
         crate::commands::guard_scan::top_level_fn_body(&tray_rs, "fn install_mouse_monitor(");
@@ -221,10 +243,12 @@ fn mac_overlay_contract_is_nonactivating_and_never_uses_tauri_focus() {
     let hover =
         crate::commands::guard_scan::top_level_fn_body(&tray_rs, "fn forward_native_hover(");
     assert!(
-        hover.contains("NSEvent::mouseLocation()")
-            && hover.contains("convertPointFromScreen")
-            && hover.contains("content_view.bounds().size.height - point.y")
-            && hover.contains("__POLARIS_NATIVE_HOVER__"),
+        hover.contains("panel.content_top_left_point(NSEvent::mouseLocation())")
+            && hover.contains("!win.is_visible().unwrap_or(false)")
+            && hover.contains("!client_x.is_finite() || !client_y.is_finite()")
+            && hover.contains("__POLARIS_NATIVE_HOVER__")
+            && panel.contains("convertPointFromScreen")
+            && panel.contains("content_view.bounds().size.height - point.y"),
         "mac 非激活 hover 必须按实际 contentView 高度完成 AppKit 左下角到 Web client 左上角的坐标换算"
     );
 }
