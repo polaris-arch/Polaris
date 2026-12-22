@@ -32,15 +32,17 @@ assert.match(installer, /if quickConnect == nil \{ quickConnect = MainActor\.ass
 assert.match(bridge, /\.atDocumentStart, forMainFrameOnly: true/);
 assert.match(mobile, /listenForQuickConnect\(\(\) => \{\s*setActive\(DEFAULT_DESTINATION\);\s*useQuickConnect\.setState\(\{ requested: true \}\);/);
 
-const request = take(bridge, /static let request = "([^"]+)"/, 'Swift volatile domain');
+const swiftRequestPath = resolve(root, swiftDir + 'QuickConnectRequest.swift');
+assert.match(bridge, /name: QuickConnectRequest\.notification, object: nil/);
+assert.match(bridge, /let request = QuickConnectRequest\.take\(\)/);
+assert.match(read('crates/tauri-plugin-polaris-ios/ios/Package.swift'), /path: "Sources"/);
 const producer = take(intent, /@MainActor func perform[^\n]+\{\n([\s\S]+?)^        return \.result\(\)/m, 'intent producer');
 const consumer = take(bridge, /replyHandler: @escaping @MainActor \(Any\?, String\?\) -> Void\) \{\n([\s\S]+?)^    \}/m, 'WK drain');
 const nudge = take(bridge, /@objc private func requested\(\) \{\n([\s\S]+?)^    \}/m, 'WK wake');
 const injected = take(bridge, /static let script = """\n([\s\S]+?)"""/, 'WK document JS');
 
 const template = readFileSync(new URL('./QuickConnectFoundation.template.swift', import.meta.url), 'utf8');
-const solver = template.replace('__POLARIS_REQUEST_DOMAIN__', JSON.stringify(request))
-  .replace('__POLARIS_PRODUCER__', () => producer.trimEnd())
+const solver = template.replace('__POLARIS_PRODUCER__', () => producer.trimEnd())
   .replace('__POLARIS_NUDGE__', () => nudge.trimEnd())
   .replace('__POLARIS_CONSUMER__', () => consumer.trimEnd());
 
@@ -50,7 +52,7 @@ try {
   const swift = join(scratch, 'Fixture.swift');
   const executable = join(scratch, 'fixture');
   writeFileSync(swift, solver);
-  execFileSync(process.env.SWIFTC || 'swiftc', ['-parse-as-library', '-warnings-as-errors', swift, '-o', executable],
+  execFileSync(process.env.SWIFTC || 'swiftc', ['-parse-as-library', '-warnings-as-errors', '-module-cache-path', join(scratch, 'cache'), swiftRequestPath, swift, '-o', executable],
     { timeout: 30000, stdio: 'inherit' });
   native = JSON.parse(execFileSync(executable, { env: { ...process.env, HOME: scratch, XDG_CONFIG_HOME: scratch },
     timeout: 20000, encoding: 'utf8' }));

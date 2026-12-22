@@ -5,8 +5,6 @@ import WebKit
 /// The page asks, because a cold start has the request before there is a page.
 @MainActor
 final class QuickConnectBridge: NSObject, WKScriptMessageHandlerWithReply {
-    /// `OpenPolarisIntent` is compiled into the App and cannot see this module.
-    private static let request = "PolarisQuickConnect"
     private static let script = """
         window.polarisQuickConnect ??= { onmessage: null, postMessage() {
           webkit.messageHandlers.polarisQuickConnect.postMessage('ask').then(data => data && this.onmessage?.({ data }));
@@ -23,7 +21,7 @@ final class QuickConnectBridge: NSObject, WKScriptMessageHandlerWithReply {
         let content = webview.configuration.userContentController
         content.addScriptMessageHandler(self, contentWorld: .page, name: "polarisQuickConnect")
         content.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        NotificationCenter.default.addObserver(self, selector: #selector(requested), name: .init(Self.request), object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(requested), name: QuickConnectRequest.notification, object: nil)
     }
 
     @objc private func requested() {
@@ -32,9 +30,8 @@ final class QuickConnectBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
-        let waiting = UserDefaults.standard.volatileDomainNames.contains(Self.request)
-        if waiting, let reason = UserDefaults.standard.volatileDomain(forName: Self.request)["reason"] as? String { refused(reason) }
-        UserDefaults.standard.removeVolatileDomain(forName: Self.request)
-        replyHandler(waiting ? "connect" : nil, nil)
+        let request = QuickConnectRequest.take()
+        if let reason = request?.refusalReason { refused(reason) }
+        replyHandler(request == nil ? nil : "connect", nil)
     }
 }

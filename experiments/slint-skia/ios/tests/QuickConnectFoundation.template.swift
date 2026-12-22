@@ -15,7 +15,7 @@ final class Count: @unchecked Sendable {
 }
 
 @MainActor struct NativeFixture {
-    static let request = __POLARIS_REQUEST_DOMAIN__
+    static let request = QuickConnectRequest.notification.rawValue
     var webview: WebSink?
     var refused: (String) -> Void
 
@@ -53,6 +53,18 @@ final class Count: @unchecked Sendable {
         NativeFixture.produce(connect: true, reason: "cold")
         let coldReplies = [cold.ask(), cold.ask()]
         precondition(coldReplies == ["connect", nil] && refusal == ["cold"])
+
+        // A notice without refusal metadata is a real request, not an empty slot.
+        UserDefaults.standard.setVolatileDomain([:], forName: NativeFixture.request)
+        precondition(cold.ask() == "connect" && cold.ask() == nil && refusal == ["cold"])
+
+        // The bucket is consumed before diagnostic presentation; another ask
+        // during that presentation must not see the consumed receipt.
+        let nested = NativeFixture(webview: nil, refused: { _ in
+            precondition(cold.ask() == nil && refusal == ["cold"])
+        })
+        NativeFixture.produce(connect: true, reason: "nested observation")
+        precondition(nested.ask() == "connect" && cold.ask() == nil)
 
         let notificationCount = Count()
         let token = NotificationCenter.default.addObserver(forName: .init(NativeFixture.request),
