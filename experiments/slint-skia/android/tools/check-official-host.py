@@ -277,6 +277,21 @@ def verify(root, overrides=None):
             and desktop_effects.group(1).count(".app_config_dir()") == window.count(".app_config_dir()") == 1
             and desktop_effects.group(1).count("read_config_raw(") == window.count("read_config_raw(") == 1,
             "Android window creation must not resolve or reread the profile for desktop effects")
+    activity = code(KT + "MainActivity.kt")
+    android_back = code(KT + "AndroidRootBack.kt")
+    require(
+        ordered(activity, "private fun installBackNavBridge(webView: WebView)",
+                'WebViewCompat.addWebMessageListener(webView, BACK_NAV_BRIDGE, setOf("*")) { source, _, _, isMainFrame, _ ->',
+                "if (isMainFrame && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))",
+                "AndroidRootBack.background(this, source, webViewTarget)")
+        and "moveTaskToBack(" not in activity
+        and ordered(android_back, "source !== currentSurface || activity.isFinishing || activity.isDestroyed",
+                    "source.windowToken ?: return", "sourceWindow !== activity.window.peekDecorView()?.windowToken",
+                    "activity.moveTaskToBack(true)")
+        and android_back.count("activity.moveTaskToBack(") == 1
+        and "tauri" not in android_back and "androidx" not in android_back,
+        "only the current live Activity surface may deliver a committed top-frame Back result",
+    )
     wry = code("vendor/wry/src/android/kotlin/WryActivity.kt")
     require("class MainActivity : TauriActivity()" in code(KT + "MainActivity.kt")
             and wry.count("Rust.onFirstActivityCreate()") == 1
@@ -367,6 +382,12 @@ def negative_tests(root):
          "Android window creation must not resolve or reread the profile"),
         (LIB, "let mut window_config = app", "let another_root = app.path().app_config_dir();\n    let mut window_config = app",
          "Android window creation must not resolve or reread the profile"),
+        (KT + "MainActivity.kt", "if (isMainFrame && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))",
+         "if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))", "committed top-frame Back result"),
+        (KT + "MainActivity.kt", "AndroidRootBack.background(this, source, webViewTarget)",
+         "AndroidRootBack.background(this, source, source)", "committed top-frame Back result"),
+        (KT + "AndroidRootBack.kt", "sourceWindow !== activity.window.peekDecorView()?.windowToken", "false",
+         "committed top-frame Back result"),
         (PLATFORM_PATH, "context.dataDir", "context.filesDir", "native root must use"),
         (KT + "vpn/AndroidNativeAdmission.kt", "AndroidRuntimePaths.configRoot(context)", "context.filesDir",
          "shared root consumer"),

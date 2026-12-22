@@ -795,15 +795,16 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   /**
    * 开返回键的收信口（见 [BACK_NAV_BRIDGE] 的头注）。
    *
-   * **不判载荷**：这条桥只有一个语义，前端也只 post 一个字符串。判了反而多一条
-   * 「字面量在两侧漂了 ⇒ 静默不生效」的失效面，而它换不来任何能力。
-   * `moveTaskToBack` 由 androidx 保证回调在 UI 线程（同 `installThemeBridge` 的第二条理由），
-   * 故这里不需要 `runOnUiThread`。
+   * 网页已经决定退出当前屏，原生不再判断导航或读取载荷。只接受当前 Activity 的
+   * 当前表面从顶层帧提交的结果：旧 WebView 的迟到回执不应收起新窗口。
+   * androidx 保证回调在 UI 线程，不跨线程延迟重放，也不在此注册第二个返回处理器。
    */
   private fun installBackNavBridge(webView: WebView) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-    WebViewCompat.addWebMessageListener(webView, BACK_NAV_BRIDGE, setOf("*")) { _, _, _, _, _ ->
-      moveTaskToBack(true)
+    WebViewCompat.addWebMessageListener(webView, BACK_NAV_BRIDGE, setOf("*")) { source, _, _, isMainFrame, _ ->
+      if (isMainFrame && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        AndroidRootBack.background(this, source, webViewTarget)
+      }
     }
   }
 
