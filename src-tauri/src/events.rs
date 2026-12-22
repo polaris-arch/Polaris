@@ -254,28 +254,65 @@ pub fn broadcast<T: Serialize + Clone>(handle: &AppHandle, name: &str, payload: 
     }
 }
 
-/// One download's adapter for the existing Settings event. No AppHandle
-/// is kept inside the managed updater runtime and no listener is installed.
+/// One download's display observer. A host supplies only the delivery;
+/// the authoritative snapshot still lives in its existing updater feed.
 #[derive(Clone)]
 pub(crate) struct AppUpdateProgress {
     feed: std::sync::Arc<polaris_updater::progress::ProgressFeed>,
-    app: AppHandle,
+    deliver: std::sync::Arc<dyn Fn(serde_json::Value) + Send + Sync>,
 }
 
 impl AppUpdateProgress {
     pub(crate) fn new(
         feed: std::sync::Arc<polaris_updater::progress::ProgressFeed>,
-        app: AppHandle,
+        deliver: impl Fn(serde_json::Value) + Send + Sync + 'static,
     ) -> Self {
-        Self { feed, app }
+        Self {
+            feed,
+            deliver: std::sync::Arc::new(deliver),
+        }
     }
 
     pub(crate) fn publish(&self, frame: serde_json::Value) {
-        self.feed.publish(frame, |payload| {
-            broadcast(&self.app, channel::EVENT_UPDATE_PROGRESS, payload);
-        });
+        self.feed.publish(frame, |payload| (self.deliver)(payload));
     }
 }
+
+/// The active Web Settings sink. It does not own a snapshot or subscribe
+/// to another feed.
+pub(crate) fn web_update_progress_sink(app: AppHandle) -> impl Fn(serde_json::Value) + Send + Sync {
+    move |payload| broadcast(&app, channel::EVENT_UPDATE_PROGRESS, payload)
+}
+
+#[cfg(test)]
+mod update_progress_tests {
+    use super::AppUpdateProgress;
+    use polaris_updater::progress::ProgressFeed;
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn active_host_observer_reads_only_the_admitted_runtime_snapshot() {
+        let feed = Arc::new(ProgressFeed::default());
+        let shadow = ProgressFeed::default();
+        let readback = Arc::clone(&feed);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let delivery = Arc::clone(&seen);
+        let observer = AppUpdateProgress::new(feed.clone(), move |frame| {
+            assert_eq!(readback.snapshot(), Some(frame.clone()));
+            delivery.lock().unwrap().push(frame);
+        });
+        let blocking_progress = observer.clone();
+        let working = json!({"status":"downloading","percentage":17});
+        let terminal = json!({"status":"downloaded","filePath":"/synthetic/polaris.deb","verified":true});
+        observer.publish(working.clone());
+        blocking_progress.publish(terminal.clone());
+        assert_eq!(feed.snapshot(), Some(terminal.clone()));
+        assert_eq!(shadow.snapshot(), None);
+        assert_eq!(*seen.lock().unwrap(), [working, terminal]);
+    }
+}
+
 
 /// 向主窗口（label = "main"）单播事件（上游 `sendToWindow` 等价）。
 ///

@@ -1352,11 +1352,32 @@ async fn update_download_inner(
     update_info: Value,
     popup: Option<PopupOperationReceipt>,
 ) -> Result<ApiResponse<Value>, ()> {
+    let deliver = crate::events::web_update_progress_sink(app.clone());
+    run_app_update_download(
+        &state,
+        update_info,
+        popup,
+        || app.path().app_cache_dir().map_err(|error| error.to_string()),
+        deliver,
+    )
+    .await
+}
+
+/// Execute the existing download on the admitted runtime. Resolve the host
+/// cache only at the original point; the host receives frames but never owns
+/// another progress feed or decides which popup operation may receive them.
+async fn run_app_update_download(
+    state: &AppRuntime,
+    update_info: Value,
+    popup: Option<PopupOperationReceipt>,
+    app_cache_dir: impl FnOnce() -> Result<PathBuf, String> + Send,
+    deliver: impl Fn(Value) + Send + Sync + 'static,
+) -> Result<ApiResponse<Value>, ()> {
     // 本次下载**唯一**的发事件入口：随行事实（这次要下的那份发布清单）由它一处附着，
     // 下面十余个调用点因此没有「漏带」或「带成另一个版本的清单」的余地 —— 而设置页正是靠
     // 这份清单渲染版本号/体积、并在失败时重试。射程与成因见 [`ProgressStage`]。
     let updater = Arc::clone(&state.updater);
-    let progress = crate::events::AppUpdateProgress::new(updater.progress_feed(), app.clone());
+    let progress = crate::events::AppUpdateProgress::new(updater.progress_feed(), deliver);
     let emit = |stage: ProgressStage<'_>| {
         emit_progress_for_download(&updater, &progress, &update_info, stage, popup);
     };
@@ -1419,10 +1440,9 @@ async fn update_download_inner(
     // 声明大小 → 写入闸（**新增读取点**：改造之前本 command 根本没读过 fileSize）。
     let declared_size = update_info.get("fileSize").and_then(Value::as_u64);
 
-    let dir = match app.path().app_cache_dir() {
+    let dir = match app_cache_dir() {
         Ok(d) => d.join("updates"),
-        Err(e) => {
-            let detail = e.to_string();
+        Err(detail) => {
             return Ok(fail(UpdateErr::with_detail(
                 UpdateErrCode::CacheDirFailed,
                 &detail,
@@ -1501,7 +1521,7 @@ async fn update_download_inner(
     //    RAII：从这一行起，**任何**离开本作用域的方式（早退 / `?` / panic / future 被 drop）
     //    都会删掉残件；只有落位成功那一条路才 `disarm`。不需要任何人记得配一行清理。
     let partial = PartialDownload::new(polaris_updater::verify::tmp_name(&dest));
-    let dl = updater_downloader(&state, app_update_size_limit(declared_size));
+    let dl = updater_downloader(state, app_update_size_limit(declared_size));
     // 写句柄经 `UpdateFs` trait 取（生产 StdFs / 测试 MockFs 的注入纪律）。
     // 传**工厂**而非句柄：镜像回退换候选重下时要一个截断过的干净句柄。
     let sink_path = partial.path().to_path_buf();

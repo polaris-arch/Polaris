@@ -1316,10 +1316,11 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
         "    pub(crate) fn publish(&self, frame: serde_json::Value)",
     );
     assert_eq!(adapter.matches("self.feed.publish(frame,").count(), 1);
-    assert_eq!(
-        adapter.matches("broadcast(&self.app, channel::EVENT_UPDATE_PROGRESS, payload)").count(),
-        1
-    );
+    assert_eq!(adapter.matches("(self.deliver)(payload)").count(), 1);
+    assert!(!adapter.contains("AppHandle"));
+    let web = top_level_fn_body(&events, "pub(crate) fn web_update_progress_sink(");
+    assert_eq!(web.matches("broadcast(&app, channel::EVENT_UPDATE_PROGRESS, payload)").count(), 1);
+    assert!(!web.contains("ProgressFeed"));
     let worker = top_level_fn_body(src(), "fn download_progress_emitter(");
     assert!(worker.contains("emit_progress_for_download("));
     assert!(worker.contains("&updater,"));
@@ -1335,9 +1336,17 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert_eq!(owned.matches("u.dismiss_popup_action(admitted, popup.action)").count(), 2);
     let plain = top_level_fn_body(src(), "pub async fn update_download(");
     assert!(plain.contains("update_download_inner(app, state, update_info, None).await"));
-    let real = top_level_fn_body(src(), "async fn update_download_inner(");
+    let host = top_level_fn_body(src(), "async fn update_download_inner(");
+    assert!(host.contains("web_update_progress_sink(app.clone())"));
+    let host_compact: String = host.chars().filter(|ch| !ch.is_whitespace()).collect();
+    assert!(host_compact.replace(",)", ")").contains(
+        "run_app_update_download(&state,update_info,popup,||app.path().app_cache_dir().map_err(|error|error.to_string()),deliver).await"
+    ));
+    let real = top_level_fn_body(src(), "async fn run_app_update_download(");
     assert!(real.contains("let updater = Arc::clone(&state.updater);"));
-    assert!(real.contains("AppUpdateProgress::new(updater.progress_feed(), app.clone())"));
+    assert!(real.contains("AppUpdateProgress::new(updater.progress_feed(), deliver)"));
+    assert!(!real.contains("app.path()"));
+    assert_eq!(real.matches("app_cache_dir()").count(), 1);
     let compact: String = real.chars().filter(|ch| !ch.is_whitespace()).collect();
     assert!(compact.replace(",)", ")").contains("download_progress_emitter(Arc::clone(&updater),progress.clone(),update_info.clone(),popup)"));
     assert!(real.contains("emit_progress_for_download(&updater, &progress, &update_info, stage, popup)"));
@@ -1941,7 +1950,7 @@ fn portable_reminder_is_read_only_and_confirmed_install_requires_fresh_custody()
 #[test]
 fn every_failure_path_emits_an_error_progress_event() {
     let body =
-        crate::commands::guard_scan::top_level_fn_body(src(), "async fn update_download_inner(");
+        crate::commands::guard_scan::top_level_fn_body(src(), "async fn run_app_update_download(");
     let errors = body.matches("ApiResponse::err").count();
     let emits = body.matches("emit(ProgressStage::Failed(").count();
     assert!(errors > 0, "锚点消失：守卫已失去判据");
