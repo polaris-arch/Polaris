@@ -1,8 +1,9 @@
 //! Read-only adapter. The real PopupSession owns phases, receipts, and window
 //! generation. A caller may observe typed UI intents; this crate never acts.
-use std::{num::NonZeroU64, rc::Rc, sync::OnceLock};
+use std::{cell::Cell, num::NonZeroU64, rc::Rc, sync::OnceLock};
 
 use polaris_updater::popup::{
+    action::{PopupActionInput, PopupActionReceipt},
     projection::{PopupBody, PopupView},
     PopupAction,
 };
@@ -22,6 +23,7 @@ pub enum Refresh {
 pub struct BoundPopupView {
     generation: NonZeroU64,
     latest_publication: Option<NonZeroU64>,
+    displayed_action: Rc<Cell<PopupActionReceipt>>,
     window: UpdatePopupFixture,
     size: (u32, u32),
 }
@@ -38,6 +40,7 @@ impl BoundPopupView {
         let mut panel = Self {
             generation: view.generation,
             latest_publication: None,
+            displayed_action: Rc::new(Cell::new(view.action_receipt())),
             window,
             size: (0, 0),
         };
@@ -69,7 +72,16 @@ impl BoundPopupView {
                 .window()
                 .set_size(LogicalSize::new(view.width as f32, view.height as f32));
         }
+        self.displayed_action.set(view.action_receipt());
         Refresh::Displayed
+    }
+
+    /// The adapter only emits an identified intent. The owner must admit it
+    /// against the current live slot before any effects run.
+    pub fn on_action(&self, send: impl Fn(PopupActionInput) + 'static) {
+        let displayed = self.displayed_action.clone();
+        self.window
+            .on_intent(move |intent| send(displayed.get().request(popup_action(intent))));
     }
 
     pub fn window(&self) -> &UpdatePopupFixture {
@@ -140,6 +152,19 @@ fn byte_label(bytes: u64) -> String {
         UNITS[unit],
         width = precision as usize
     )
+}
+
+fn popup_action(intent: UpdateIntent) -> PopupAction {
+    match intent {
+        UpdateIntent::Close => PopupAction::Close,
+        UpdateIntent::Skip => PopupAction::Skip,
+        UpdateIntent::ViewLog => PopupAction::ViewLog,
+        UpdateIntent::Later => PopupAction::Later,
+        UpdateIntent::Update => PopupAction::Update,
+        UpdateIntent::Cancel => PopupAction::Cancel,
+        UpdateIntent::ManualDownload => PopupAction::ManualDownload,
+        UpdateIntent::Retry => PopupAction::Retry,
+    }
 }
 
 fn button(action: PopupAction, words: &Value) -> UpdateButton {

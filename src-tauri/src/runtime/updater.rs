@@ -31,6 +31,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use polaris_updater::extract_version_token;
+use polaris_updater::popup::action::{
+    admit_popup_action, AcceptedPopupAction, PopupActionInput, PopupActionRejection,
+};
 use polaris_updater::popup::{PopupSession, UpdatePopupState};
 use serde::{Deserialize, Serialize};
 
@@ -303,6 +306,17 @@ impl UpdaterRuntime {
             .ok()?
             .as_ref()
             .and_then(|s| s.last_state().cloned())
+    }
+
+    /// Admit a popup intent under the one slot used by startup and tray.
+    /// The selected version and channel leave the lock as owned data; this
+    /// does not start an update, close a window, or schedule the terminal timer.
+    pub(crate) fn popup_action(
+        &self,
+        input: PopupActionInput,
+    ) -> Result<AcceptedPopupAction, PopupActionRejection> {
+        let slot = self.popup.lock().map_err(|_| PopupActionRejection::Closed)?;
+        admit_popup_action(slot.as_ref(), input)
     }
 
     // ── 最后一帧进度快照（成因、以及为什么不落盘，见 `last_progress` 字段文档）──

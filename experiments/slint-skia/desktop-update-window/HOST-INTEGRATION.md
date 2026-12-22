@@ -42,6 +42,25 @@ A future provider must honor the same close receipt with its own window
 identity, including testing rapid close/reopen against the real event loop
 instead of treating an accepted Wry enqueue as an observed destruction.
 
+## Action ownership seam
+
+The shipping `update_popup_action` now asks `UpdaterRuntime::popup_action`
+to admit the action while holding the same slot used by both startup and
+tray. The result owns only the accepted action, invitation version and
+channel. The existing effect arms (including Skip's existing store read,
+Cancel's UI-only closure, Update/Retry recheck, and background downloads)
+stay where they were and receive the same facts. The legacy command payload
+and rejections are unchanged.
+
+The Slint adapter's `on_action` offers the exact generation/publication it
+displayed, via the same admission function in the headless tests. State
+replay does not revoke that frame; a new invitation in the same phase does.
+Corner Close/Escape is phase-agnostic in the same generation but cannot
+target a reopened window. This does not connect a native effect dispatcher
+or reserve an asynchronous check/download against a later publication.
+Production transport, automation, terminal timers, build inputs and
+permissions are unchanged.
+
 ## Independent native acceptance before any opt-in
 
 For Windows, macOS, and separately Linux X11/Wayland, put a normal window in

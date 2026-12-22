@@ -3,7 +3,11 @@
 This opt-in fixture is not the application updater or a replacement window.
 `DesktopUpdatePanel` is reusable Slint content. Rust `BoundPopupView` takes a
 seeded `PopupSession::view()` before creating the fixture, applies refreshes
-from that same window generation, and emits typed intents without acting.
+from that same window generation, and emits typed intents without acting. The adapter's `on_action` carries the
+window generation and publication seen by the user. The Rust updater's
+shared owner admission checks that receipt against the current slot; the
+shipping WebView IPC uses the same phase gate with its unchanged, unstamped
+wire payload. Neither the Slint fixture nor this admission API runs effects.
 Tests drive the real host-neutral updater session through its existing phase
 constructors; the transport only suppresses OS/IPC. No updater service,
 transfers, install, network, credentials, Tauri code or permissions are involved.
@@ -22,8 +26,7 @@ cargo test --locked --offline --manifest-path experiments/slint-skia/desktop-upd
 No retirement gate is satisfied by this fixture alone. A real window host still
 needs same-owner push/replay, auto-close generation guarding, monitor placement
 and no focus theft on Windows/macOS/Linux, live theme/language changes, exact
-visual comparison, and proven routing of the same intent to the original action
-owner. The fixture rejects both cross-window generation and older popup publications
+visual comparison, and wiring the admitted native intent to the live effect dispatcher. The fixture rejects both cross-window generation and older popup publications
 within a generation. A shipping host must still publish authoritative live
 appearance epochs and use the combined host guard.
 

@@ -18,6 +18,7 @@ use polaris_updater::github::{
     check_app_update, check_app_update_release_only, resolve_current_app_release, strip_v,
     AppUpdateCheck, AssetArch, AssetPlatform, APP_UPDATE_REPO,
 };
+use polaris_updater::popup::action::PopupActionInput;
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
     PopupAction, UpdateErr, UpdateErrCode, UpdatePopupState, DONE_AUTO_CLOSE_MS,
@@ -2053,20 +2054,17 @@ pub async fn update_popup_action(
         return Ok(ApiResponse::err(format!("未知弹窗动作: {action}")));
     };
 
-    // 白名单：动作必须对当前 phase 合法，否则静默忽略（对齐上游）。
-    let Some(popup) = state.updater().popup_state() else {
-        // 弹窗不存在 → 无 phase 可校验（= 上游 awaitPopupAction 的 '__closed__' 短路）。
-        return Ok(ApiResponse::ok(
-            json!({ "handled": false, "reason": "popup-closed" }),
-        ));
+    // Legacy IPC only supplies an action. The shared owner validates it against the
+    // same slot used by startup/tray and returns only the facts the dispatcher needs.
+    let popup = match state.updater().popup_action(PopupActionInput::LegacyUnstamped(act)) {
+        Ok(action) => action,
+        Err(reason) => {
+            return Ok(ApiResponse::ok(
+                json!({ "handled": false, "reason": reason.wire() }),
+            ));
+        }
     };
-    if !act.is_valid_for(popup.phase) {
-        return Ok(ApiResponse::ok(
-            json!({ "handled": false, "reason": "invalid-for-phase" }),
-        ));
-    }
-
-    match act {
+    match popup.action {
         // viewLog 不结束等待（弹窗停在 remind）。
         PopupAction::ViewLog => {
             let _ = update_open_releases(app, popup.version.clone());

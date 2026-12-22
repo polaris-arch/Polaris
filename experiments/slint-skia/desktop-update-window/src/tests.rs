@@ -277,3 +277,62 @@ fn same_window_delayed_publication_cannot_roll_back_mounted_progress() {
     assert_eq!(view.window().get_model().detail, "2.00 KB");
     assert_eq!(view.window().window().size().height, 116);
 }
+
+#[test]
+fn native_gestures_carry_the_displayed_publication_to_the_same_action_owner() {
+    use polaris_updater::popup::action::{admit_popup_action, PopupActionRejection};
+
+    let (mut owner, mut view) = fixture("en-US");
+    let received = Rc::new(RefCell::new(Vec::new()));
+    let sink = received.clone();
+    view.on_action(move |request| sink.borrow_mut().push(request));
+
+    button(&view, "Update").mock_single_click(PointerEventButton::Left);
+    let first = received.borrow_mut().remove(0);
+    assert_eq!(
+        admit_popup_action(Some(&owner), first)
+            .unwrap()
+            .version
+            .as_deref(),
+        Some("v2")
+    );
+
+    // Same phase, same button, different invitation: the delayed old click
+    // must not be interpreted as consent to the new version.
+    stage(&mut owner, &mut view, UpdatePopupState::remind("v3", "v1"));
+    assert_eq!(
+        admit_popup_action(Some(&owner), first),
+        Err(PopupActionRejection::StalePublication)
+    );
+    button(&view, "Update").mock_single_click(PointerEventButton::Left);
+    let second = received.borrow_mut().remove(0);
+    assert_eq!(
+        admit_popup_action(Some(&owner), second)
+            .unwrap()
+            .version
+            .as_deref(),
+        Some("v3")
+    );
+
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Escape.into(),
+        });
+    let escape = received.borrow_mut().remove(0);
+    stage(
+        &mut owner,
+        &mut view,
+        UpdatePopupState::progress(2, None, None),
+    );
+    assert_eq!(
+        admit_popup_action(Some(&owner), escape).unwrap().action,
+        PopupAction::Close
+    );
+    let mut reopened = PopupSession::new(NoTransport);
+    reopened.open(UpdatePopupState::remind("v4", "v1"));
+    assert_eq!(
+        admit_popup_action(Some(&reopened), escape),
+        Err(PopupActionRejection::StaleWindow)
+    );
+}
