@@ -217,15 +217,39 @@ fn resolve_auto(preferred: &[String]) -> Lang {
 /// ⚠️ 与旧 `resolve_tray_lang` 的**行为差异**（刻意）：旧实现把「显式的非中文码」一律判英文
 /// （`de-DE` → En），新实现按前端口径回落系统偏好（德语系统 + `de-DE` 选择 → 系统里若有俄语
 /// 就取俄语）。分叉的那一版没有理由，只是二态解析的副产物。
+#[cfg(test)]
 #[must_use]
 pub fn resolve_effective(choice: &str, system: &[String]) -> Lang {
-    explicit_language(choice).unwrap_or_else(|| resolve_auto(system))
+    UiLanguageChoice::from_saved(choice).resolve(system)
 }
 
-/// The stored explicit choice, not the locale that automatic selection resolves.
-pub(crate) fn explicit_language(choice: &str) -> Option<Lang> {
-    let code = migrate_code(choice.trim());
-    SUPPORTED.into_iter().find(|lang| lang.code() == code)
+/// A renderer-neutral projection of the user's saved language setting.
+/// Unknown codes are automatic selection, never an explicit English choice.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct UiLanguageChoice(Option<Lang>);
+
+impl UiLanguageChoice {
+    fn from_saved(choice: &str) -> Self {
+        let code = migrate_code(choice.trim());
+        Self(SUPPORTED.into_iter().find(|lang| lang.code() == code))
+    }
+
+    pub(crate) fn from_config(config: &Value) -> Self {
+        Self::from_saved(
+            config
+                .get("language")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        )
+    }
+
+    pub(crate) fn explicit(self) -> Option<Lang> {
+        self.0
+    }
+
+    pub(crate) fn resolve(self, system: &[String]) -> Lang {
+        self.explicit().unwrap_or_else(|| resolve_auto(system))
+    }
 }
 
 /// The Mac's preferred languages, independent of the app's launch-time AppleLanguages override.
@@ -286,33 +310,24 @@ pub fn app_lang(app: &AppHandle) -> Lang {
 #[must_use]
 pub(crate) fn runtime_lang(runtime: Option<&crate::runtime::AppRuntime>) -> Lang {
     let choice = runtime
-        .and_then(|rt| {
-            rt.config()
-                .with_current(|c| {
-                    c.get("language")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .ok()
-                .flatten()
-        })
+        .and_then(|rt| rt.config().with_current(UiLanguageChoice::from_config).ok())
         .unwrap_or_default();
-    resolve_host_language(&choice)
+    resolve_host_language(choice)
 }
 
 /// Share the existing locale migration and OS preference order with native UI hosts.
-pub(crate) fn resolve_host_language(choice: &str) -> Lang {
+pub(crate) fn resolve_host_language(choice: UiLanguageChoice) -> Lang {
     #[cfg(target_os = "macos")]
     {
         let system = mac_system_languages();
         if !system.is_empty() {
-            return resolve_effective(choice, system);
+            return choice.resolve(system);
         }
     }
     let sys = tauri_plugin_os::locale()
         .map(|l| vec![l])
         .unwrap_or_default();
-    resolve_effective(choice, &sys)
+    choice.resolve(&sys)
 }
 
 // ────────────────────────────────────────────────────────────────────────────

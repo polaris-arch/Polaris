@@ -1,5 +1,5 @@
 //! Select only the two saved keys rendered by the native read surface.
-use crate::i18n::{explicit_language, resolve_host_language, Lang};
+use crate::i18n::{resolve_host_language, Lang, UiLanguageChoice};
 use crate::window_theme::SavedWindowTheme as SlintTheme;
 use serde_json::Value;
 
@@ -12,17 +12,13 @@ pub struct SlintAppearance {
 }
 
 pub(super) struct SavedAppearance {
-    choice: String,
+    choice: UiLanguageChoice,
     theme: SlintTheme,
 }
 
 impl SavedAppearance {
     pub(super) fn read(config: &Value) -> Self {
-        let choice = config
-            .get("language")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let choice = UiLanguageChoice::from_config(config);
         let theme = SlintTheme::from_saved(config.get("uiTheme").and_then(Value::as_str));
         Self { choice, theme }
     }
@@ -31,10 +27,10 @@ impl SavedAppearance {
         self.project(resolve_host_language)
     }
 
-    fn project(self, resolve: impl FnOnce(&str) -> Lang) -> SlintAppearance {
+    fn project(self, resolve: impl FnOnce(UiLanguageChoice) -> Lang) -> SlintAppearance {
         SlintAppearance {
-            language: resolve(&self.choice),
-            saved_language: explicit_language(&self.choice),
+            language: resolve(self.choice),
+            saved_language: self.choice.explicit(),
             theme: self.theme,
         }
     }
@@ -60,7 +56,7 @@ mod tests {
             (" fa-IR ", Some(Lang::Fa)),
         ] {
             let model = SavedAppearance::read(&json!({"language": raw}))
-                .project(|choice| crate::i18n::resolve_effective(choice, &["zh-TW".into()]));
+                .project(|choice| choice.resolve(&["zh-TW".into()]));
             assert_eq!(model.saved_language, expected, "{raw}");
             assert_eq!(model.language, expected.unwrap_or(Lang::ZhTW), "{raw}");
         }
