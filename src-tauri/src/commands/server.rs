@@ -993,11 +993,24 @@ where
     Ok((cfg, exit_changed, intent_generation, intent_cleared, owner))
 }
 
+/// Closed owner result; native presenters do not parse the renderer's wire strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum ServerSwitchStatus {
+    Applied,
+    Pending,
+    NotRunning,
+    Unconfirmed,
+    Deferred,
+    Rejected,
+    Superseded,
+}
+
 /// 保存选择与实际运行态分开回执；只有严格读回才报告 applied。
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSwitchReceipt {
-    status: &'static str,
+    status: ServerSwitchStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1006,7 +1019,7 @@ pub struct ServerSwitchReceipt {
 
 impl ServerSwitchReceipt {
     #[cfg(any(desktop, test))]
-    pub(crate) fn status(&self) -> &'static str {
+    pub(crate) fn status(&self) -> ServerSwitchStatus {
         self.status
     }
 
@@ -1018,16 +1031,20 @@ impl ServerSwitchReceipt {
     fn from_outcome(outcome: Option<SwitchOutcome>, intent_generation: u64) -> Self {
         let (status, reason) = match outcome {
             Some(SwitchOutcome::HotSwitched | SwitchOutcome::NoOp | SwitchOutcome::Unchanged) => {
-                ("applied", None)
+                (ServerSwitchStatus::Applied, None)
             }
             Some(SwitchOutcome::Pending | SwitchOutcome::PendingReconciliation) => {
-                ("pending", None)
+                (ServerSwitchStatus::Pending, None)
             }
-            Some(SwitchOutcome::NotRunning) => ("notRunning", None),
-            Some(SwitchOutcome::SelectionUnconfirmed { .. }) => ("unconfirmed", None),
-            Some(SwitchOutcome::Deferred) => ("deferred", Some("nodeRequiresApply")),
-            Some(SwitchOutcome::Rejected { .. }) => ("rejected", None),
-            None => ("superseded", None),
+            Some(SwitchOutcome::NotRunning) => (ServerSwitchStatus::NotRunning, None),
+            Some(SwitchOutcome::SelectionUnconfirmed { .. }) => {
+                (ServerSwitchStatus::Unconfirmed, None)
+            }
+            Some(SwitchOutcome::Deferred) => {
+                (ServerSwitchStatus::Deferred, Some("nodeRequiresApply"))
+            }
+            Some(SwitchOutcome::Rejected { .. }) => (ServerSwitchStatus::Rejected, None),
+            None => (ServerSwitchStatus::Superseded, None),
         };
         Self {
             status,

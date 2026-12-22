@@ -24,22 +24,69 @@ fn seed_switch_nodes(mgr: &ConfigManager) {
 #[test]
 fn switch_receipt_distinguishes_pending_from_applied() {
     let queued = ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::Pending), 7);
-    assert_eq!(queued.status(), "pending");
+    assert_eq!(queued.status(), ServerSwitchStatus::Pending);
     assert!(!queued.tracks_rejection());
     let tracked = ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::PendingReconciliation), 7);
-    assert_eq!(tracked.status(), "pending");
+    assert_eq!(tracked.status(), ServerSwitchStatus::Pending);
     assert_eq!(tracked.selection_intent_generation, Some(7));
     let unknown = ServerSwitchReceipt::from_outcome(
         Some(SwitchOutcome::SelectionUnconfirmed { saved_revision: 7 }),
         7,
     );
-    assert_eq!(unknown.status(), "unconfirmed");
+    assert_eq!(unknown.status(), ServerSwitchStatus::Unconfirmed);
     assert_eq!(unknown.reason, None);
     assert!(!unknown.tracks_rejection());
     assert_eq!(
         ServerSwitchReceipt::from_outcome(Some(SwitchOutcome::HotSwitched), 7).status(),
-        "applied"
+        ServerSwitchStatus::Applied
     );
+}
+
+#[test]
+fn server_switch_typed_status_preserves_the_renderer_wire_receipt() {
+    let cases = [
+        (
+            Some(SwitchOutcome::HotSwitched),
+            json!({ "status": "applied" }),
+        ),
+        (
+            Some(SwitchOutcome::NoOp),
+            json!({ "status": "applied" }),
+        ),
+        (
+            Some(SwitchOutcome::Unchanged),
+            json!({ "status": "applied" }),
+        ),
+        (
+            Some(SwitchOutcome::Pending),
+            json!({ "status": "pending" }),
+        ),
+        (
+            Some(SwitchOutcome::PendingReconciliation),
+            json!({ "status": "pending", "selectionIntentGeneration": 7 }),
+        ),
+        (
+            Some(SwitchOutcome::NotRunning),
+            json!({ "status": "notRunning" }),
+        ),
+        (
+            Some(SwitchOutcome::SelectionUnconfirmed { saved_revision: 7 }),
+            json!({ "status": "unconfirmed" }),
+        ),
+        (
+            Some(SwitchOutcome::Deferred),
+            json!({ "status": "deferred", "reason": "nodeRequiresApply" }),
+        ),
+        (
+            Some(SwitchOutcome::Rejected { saved_revision: 7 }),
+            json!({ "status": "rejected" }),
+        ),
+        (None, json!({ "status": "superseded" })),
+    ];
+    for (outcome, expected) in cases {
+        let actual = serde_json::to_value(ServerSwitchReceipt::from_outcome(outcome, 7)).unwrap();
+        assert_eq!(actual, expected);
+    }
 }
 
 #[test]

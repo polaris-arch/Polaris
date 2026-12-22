@@ -37,6 +37,7 @@ use tauri::Manager;
 
 #[cfg(any(test, not(any(target_os = "macos", windows))))]
 use crate::ui_read::desktop_core::tray_proxy_action;
+use crate::commands::server::ServerSwitchStatus;
 use crate::ui_read::desktop_core::{DesktopCoreRead, TrayProxyAction};
 use crate::{commands, i18n, show_main_window, tray, AppRuntime, Platform};
 #[cfg(all(desktop, not(target_os = "macos")))]
@@ -1068,17 +1069,19 @@ fn native_speed_test_notice(lang: i18n::Lang, data: &serde_json::Value) -> Optio
 /// Native tray has no persistent notice area; only receipts that still need user attention
 /// produce a localized system notification. A superseded request is owned by its successor.
 pub(crate) fn native_exit_selection_notice(
-    status: &str,
+    status: ServerSwitchStatus,
     tracks_rejection: bool,
 ) -> Option<&'static str> {
+    use ServerSwitchStatus::{
+        Applied, Deferred, NotRunning, Pending, Rejected, Superseded, Unconfirmed,
+    };
     match status {
-        "applied" | "superseded" | "notRunning" => None,
-        "pending" if tracks_rejection => None,
-        "pending" => Some(crate::i18n::key::TRAY_SWITCH_PENDING),
-        "unconfirmed" => Some(crate::i18n::key::TRAY_SWITCH_UNCONFIRMED),
-        "deferred" => Some(crate::i18n::key::TRAY_SWITCH_REQUIRES_APPLY),
-        "rejected" => Some(crate::i18n::key::NATIVE_SWITCH_REJECTED),
-        _ => Some(crate::i18n::key::NATIVE_UNKNOWN_ERROR),
+        Applied | Superseded | NotRunning => None,
+        Pending if tracks_rejection => None,
+        Pending => Some(crate::i18n::key::TRAY_SWITCH_PENDING),
+        Unconfirmed => Some(crate::i18n::key::TRAY_SWITCH_UNCONFIRMED),
+        Deferred => Some(crate::i18n::key::TRAY_SWITCH_REQUIRES_APPLY),
+        Rejected => Some(crate::i18n::key::NATIVE_SWITCH_REJECTED),
     }
 }
 

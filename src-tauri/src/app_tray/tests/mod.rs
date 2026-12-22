@@ -799,29 +799,28 @@ fn sentinel_selection_keeps_cascading_node_groups_available() {
 #[test]
 fn native_exit_selection_notifies_only_when_the_receipt_needs_attention() {
     use crate::i18n::key;
-    assert_eq!(native_exit_selection_notice("applied", false), None);
-    assert_eq!(native_exit_selection_notice("superseded", false), None);
-    assert_eq!(native_exit_selection_notice("pending", true), None);
+    use ServerSwitchStatus::{
+        Applied, Deferred, NotRunning, Pending, Rejected, Superseded, Unconfirmed,
+    };
+    assert_eq!(native_exit_selection_notice(Applied, false), None);
+    assert_eq!(native_exit_selection_notice(Superseded, false), None);
+    assert_eq!(native_exit_selection_notice(Pending, true), None);
     assert_eq!(
-        native_exit_selection_notice("pending", false),
+        native_exit_selection_notice(Pending, false),
         Some(key::TRAY_SWITCH_PENDING)
     );
-    assert_eq!(native_exit_selection_notice("notRunning", false), None);
+    assert_eq!(native_exit_selection_notice(NotRunning, false), None);
     assert_eq!(
-        native_exit_selection_notice("unconfirmed", false),
+        native_exit_selection_notice(Unconfirmed, false),
         Some(key::TRAY_SWITCH_UNCONFIRMED)
     );
     assert_eq!(
-        native_exit_selection_notice("deferred", false),
+        native_exit_selection_notice(Deferred, false),
         Some(key::TRAY_SWITCH_REQUIRES_APPLY)
     );
     assert_eq!(
-        native_exit_selection_notice("rejected", false),
+        native_exit_selection_notice(Rejected, false),
         Some(key::NATIVE_SWITCH_REJECTED)
-    );
-    assert_eq!(
-        native_exit_selection_notice("unknown", false),
-        Some(key::NATIVE_UNKNOWN_ERROR)
     );
 }
 
