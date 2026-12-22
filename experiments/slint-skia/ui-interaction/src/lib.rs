@@ -44,6 +44,7 @@ mod checks {
     #[test]
     fn pending_hidden_means_no_action_nodes() {
         let app = set_up(1, 1060);
+        app.set_fixture(true);
         assert!(buttons(&app).is_empty());
         app.set_pending(true);
         assert_eq!(buttons(&app).len(), 2);
@@ -54,6 +55,7 @@ mod checks {
     #[test]
     fn pointer_keyboard_and_accessibility_use_the_intended_callbacks() {
         let app = set_up(1, 1060);
+        app.set_fixture(true);
         app.set_pending(true);
         let apply = Rc::new(Cell::new(0));
         let reset = Rc::new(Cell::new(0));
@@ -87,6 +89,53 @@ mod checks {
         assert_eq!((apply.get(), reset.get()), (2, 0));
         reset_button.invoke_accessible_default_action();
         assert_eq!((apply.get(), reset.get()), (2, 1));
+    }
+
+    #[test]
+    fn real_pending_receipts_update_the_existing_strip_without_exposing_fixture_actions() {
+        use polaris_application_ui::{HomeApplicationState, PendingApplication};
+
+        let app = set_up(1, 1060);
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let apply = Rc::new(Cell::new(0));
+        let calls = apply.clone();
+        app.on_apply_requested(move || calls.set(calls.get() + 1));
+        app.set_pending(true); // Synthetic bits are not live observations.
+        assert!(buttons(&app).is_empty());
+        assert!(!has_label("1 pending change(s)"));
+
+        let mut state = HomeApplicationState::default();
+        for (receipt, title) in [
+            (PendingApplication::SavedNodes(3), "3 pending change(s)"),
+            (PendingApplication::SavedConfig, "Config change pending"),
+            (
+                PendingApplication::NativeRetirement,
+                "Old network entry closure is unconfirmed",
+            ),
+            (
+                PendingApplication::Unconfirmed,
+                "Pending details could not be confirmed.",
+            ),
+        ] {
+            state.observe_pending(receipt);
+            app.set_home(binding::model(&state.view()));
+            assert!(has_label(title), "missing live label: {title}");
+            assert!(buttons(&app).is_empty());
+        }
+        state.observe_pending(PendingApplication::Hidden);
+        app.set_home(binding::model(&state.view()));
+        assert!(!has_label("Pending details could not be confirmed."));
+        assert!(buttons(&app).is_empty());
+        assert_eq!(apply.get(), 0);
+
+        app.set_fixture(true);
+        assert!(has_label("1 pending change(s)"));
+        assert_eq!(buttons(&app).len(), 2);
     }
 
     #[test]
@@ -234,6 +283,7 @@ mod checks {
     #[test]
     fn narrow_phone_does_not_expand_the_viewport() {
         let app = set_up(4, 390);
+        app.set_fixture(true);
         app.window().set_size(PhysicalSize::new(390, 844));
         app.set_pending(true);
         assert_eq!(app.window().size().width, 390);
@@ -246,6 +296,7 @@ mod checks {
     #[test]
     fn short_landscape_can_scroll_until_apply_is_reachable() {
         let app = set_up(1, 923);
+        app.set_fixture(true);
         app.window().set_size(PhysicalSize::new(923, 390));
         app.set_pending(true);
         assert_eq!(app.window().size().height, 390);
@@ -273,6 +324,7 @@ mod checks {
     #[test]
     fn narrow_persian_controls_are_mirrored_and_fit_inside_the_window() {
         let app = set_up(4, 448);
+        app.set_fixture(true);
         app.set_dark(true);
         app.set_pending(true);
         let apply = labeled(&app, "همین حالا اعمال کن");

@@ -93,6 +93,8 @@ export struct HomeModel {
     waiting-for-network: bool,
     upload: string,
     download: string,
+    pending-kind: int,
+    pending-nodes: int,
     upload-path: string,
     download-path: string,
 }
@@ -114,7 +116,15 @@ export component Dashboard inherits Window {
     in-out property <string> download-text: "—";
     // Reserved for offline render fixtures. Production paths come from HomeModel.
     in-out property <string> traffic-path: "";
+    // An explicit fixture may simulate the pending actions; live data goes
+    // through HomeModel and remains notice-only until action ownership is wired.
     in-out property <bool> pending: false;
+    property <bool> pending-visible: root.fixture ? root.pending : root.home.pending-kind != 0;
+    property <string> pending-title: root.fixture ? root.labels.pending :
+        root.home.pending-kind == 1 ? root.labels.pending-count-before + "\{root.home.pending-nodes}" + root.labels.pending-count-after :
+        root.home.pending-kind == 2 ? root.labels.pending-config :
+        root.home.pending-kind == 3 ? root.labels.pending-native :
+        root.labels.pending-unconfirmed;
     callback reset-requested;
     callback apply-requested;
     property <Palette> ink: root.dark ? SharedDesign.dark : SharedDesign.light;
@@ -153,7 +163,7 @@ export component Dashboard inherits Window {
                 // Keep the footer fixed and use the same cards/tokens in both cases.
                 property <length> content-minimum: 33px + 76px + 126px
                     + 2 * SharedDesign.sp-3
-                    + (root.pending ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
+                    + (root.pending-visible ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
                 content-height: max(self.height, self.content-minimum);
                 interactive: self.height < self.content-minimum;
@@ -247,7 +257,7 @@ export component Dashboard inherits Window {
                                 }
                             }
                         }
-                        if root.pending: Rectangle {
+                        if root.pending-visible: Rectangle {
                             height: root.compact ? 78px : 52px;
                             border-radius: SharedDesign.r-lg;
                             border-width: 1px;
@@ -256,19 +266,21 @@ export component Dashboard inherits Window {
                             if !root.compact: HorizontalLayout {
                                 padding: SharedDesign.sp-3;
                                 spacing: SharedDesign.sp-3;
-                                if root.rtl: PendingActions {
+                                if root.fixture && root.rtl: PendingActions {
                                     labels: root.labels; ink: root.ink; rtl: true;
                                     apply => { root.apply-requested(); }
                                     reset => { root.reset-requested(); }
                                 }
                                 Text {
                                     horizontal-stretch: 1;
-                                    text: root.labels.pending;
+                                    text: root.pending-title;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
                                     horizontal-alignment: root.rtl ? right : left;
                                     vertical-alignment: center;
                                     color: root.ink.warn; font-size: 13px; overflow: elide;
                                 }
-                                if !root.rtl: PendingActions {
+                                if root.fixture && !root.rtl: PendingActions {
                                     labels: root.labels; ink: root.ink;
                                     apply => { root.apply-requested(); }
                                     reset => { root.reset-requested(); }
@@ -278,11 +290,13 @@ export component Dashboard inherits Window {
                                 padding: SharedDesign.sp-2;
                                 spacing: 4px;
                                 Text {
-                                    text: root.labels.pending;
+                                    text: root.pending-title;
+                                    accessible-role: text;
+                                    accessible-label: self.text;
                                     horizontal-alignment: root.rtl ? right : left;
                                     color: root.ink.warn; font-size: 13px; wrap: word-wrap;
                                 }
-                                PendingActions {
+                                if root.fixture: PendingActions {
                                     labels: root.labels; ink: root.ink; rtl: root.rtl;
                                     apply => { root.apply-requested(); }
                                     reset => { root.reset-requested(); }

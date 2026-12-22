@@ -15,11 +15,15 @@ use crate::{
 
 mod cold_check;
 mod observation;
+mod pending;
 
 use observation::{project_home_snapshot, DesktopStatusReceipt};
 pub use observation::{
     SlintDesktopRun, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintRateObservation,
 };
+
+use pending::PendingStamp;
+pub use pending::{SlintPendingCursor, SlintPendingRead, SlintPendingSnapshot, SlintPendingView};
 
 #[doc(hidden)]
 pub use cold_check::verify_cold_wiring;
@@ -199,6 +203,36 @@ impl SlintDesktopHost {
             .stats
             .attach_desktop_stats(executor, self.0.proxy.clone(), self.0.config.clone())
             .map(SlintStatusView)
+    }
+}
+
+impl SlintDesktopHost {
+    /// Compare only after a real config, lifecycle, or pending publication
+    /// change. Calling from the existing Home pass never schedules a second
+    /// poll and unchanged stamps never recalculate node fingerprints.
+    pub fn read_pending_if_changed(&self, cursor: &mut SlintPendingCursor) -> SlintPendingRead {
+        let proxy = self.0.proxy();
+        let config = self.0.config();
+        cursor.read(
+            || PendingStamp {
+                runtime_generation: proxy.core_generation(),
+                saved_revision: config.saved_revision(),
+                publication: proxy.slint_pending_publication(),
+                running: proxy.core_running(),
+                busy: proxy.core_lifecycle_busy(),
+            },
+            || {
+                let summary = proxy.slint_pending_changes();
+                SlintPendingView::from_facts(
+                    summary.added.len(),
+                    summary.modified.len(),
+                    summary.removed.len(),
+                    summary.restart_deferred,
+                    summary.pending_apply,
+                    !summary.native_retirements.is_empty(),
+                )
+            },
+        )
     }
 }
 

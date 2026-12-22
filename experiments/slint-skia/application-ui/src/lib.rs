@@ -36,6 +36,18 @@ pub struct RateSample {
     pub measured: Option<(u64, u64)>,
 }
 
+/// Read-only projection of authoritative saved vs runtime work. Draft
+/// reset and backend Apply are different actions and are not inferred here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PendingApplication {
+    #[default]
+    Hidden,
+    SavedNodes(u32),
+    SavedConfig,
+    NativeRetirement,
+    Unconfirmed,
+}
+
 /// In-memory projection of observations belonging to the existing Rust
 /// owners; scoped to the active view, no writes to sources.
 #[derive(Default)]
@@ -44,6 +56,7 @@ pub struct HomeApplicationState {
     exit: ExitLabel,
     waiting_for_network: bool,
     traffic: traffic_trend::TrafficTrend,
+    pending: PendingApplication,
     view_revision: u64,
 }
 
@@ -70,6 +83,22 @@ impl HomeApplicationState {
             self.phase = phase;
             self.exit = exit;
             self.waiting_for_network = waiting_for_network;
+        }
+    }
+
+    pub fn observe_pending(&mut self, pending: PendingApplication) {
+        if self.pending != pending {
+            self.pending = pending;
+            self.view_revision = self.view_revision.wrapping_add(1);
+        }
+    }
+
+    /// A moving candidate cannot be displayed as confirmed pending work.
+    /// A separately verified native-retirement debt is not dismissed by
+    /// an interruption or a new operation; a fresh authority must resolve it.
+    pub fn invalidate_pending(&mut self) {
+        if self.pending != PendingApplication::NativeRetirement {
+            self.observe_pending(PendingApplication::Hidden);
         }
     }
 
@@ -125,6 +154,7 @@ impl HomeApplicationState {
             },
             exit: self.exit.clone(),
             waiting_for_network: self.waiting_for_network,
+            pending: self.pending,
             upload_text: rate_text(trend.current.map(|rates| rates.upload_bps)),
             download_text: rate_text(trend.current.map(|rates| rates.download_bps)),
             upload_path: trend.upload_path,
@@ -160,6 +190,7 @@ pub struct HomeViewModel {
     pub label: PhaseLabel,
     pub exit: ExitLabel,
     pub waiting_for_network: bool,
+    pub pending: PendingApplication,
     pub upload_text: String,
     pub download_text: String,
     pub upload_path: String,
@@ -320,6 +351,42 @@ mod tests {
                 .view_since_at(&mut cursor, 2000)
                 .unwrap()
                 .waiting_for_network
+        );
+    }
+
+    #[test]
+    fn authoritative_pending_notices_deduplicate_and_do_not_discard_native_debt() {
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        state.observe_pending(PendingApplication::SavedNodes(2));
+        assert_eq!(
+            state.view_since_at(&mut cursor, 0).unwrap().pending,
+            PendingApplication::SavedNodes(2)
+        );
+        state.observe_pending(PendingApplication::SavedNodes(2));
+        assert!(state.view_since_at(&mut cursor, 0).is_none());
+        state.invalidate_pending();
+        assert_eq!(
+            state.view_since_at(&mut cursor, 0).unwrap().pending,
+            PendingApplication::Hidden
+        );
+
+        state.observe_pending(PendingApplication::NativeRetirement);
+        assert_eq!(
+            state.view_since_at(&mut cursor, 0).unwrap().pending,
+            PendingApplication::NativeRetirement
+        );
+        state.invalidate_pending();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        assert_eq!(
+            state.view_since_at(&mut cursor, 0).unwrap().pending,
+            PendingApplication::NativeRetirement
+        );
+        // Only a fresh cleared projection resolves the independent debt.
+        state.observe_pending(PendingApplication::Hidden);
+        assert_eq!(
+            state.view_since_at(&mut cursor, 0).unwrap().pending,
+            PendingApplication::Hidden
         );
     }
 

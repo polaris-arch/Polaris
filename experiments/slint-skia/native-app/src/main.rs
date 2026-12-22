@@ -2,10 +2,12 @@
 //! Legacy Tauri linkage is transitional: this does not construct a Tauri
 //! window, app or IPC bridge, but reuses the existing AppRuntime package.
 use polaris_application_ui::{
-    CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+    CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, PendingApplication,
+    RateSample,
 };
 use polaris_lib::slint_desktop::{
-    SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintRateObservation,
+    SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintPendingCursor,
+    SlintPendingRead, SlintPendingView, SlintRateObservation,
 };
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
@@ -132,6 +134,7 @@ fn run_dashboard(
     let poll_running = running.clone();
     let reader = host.clone();
     let poller = executor.spawn(async move {
+        let mut pending_cursor = SlintPendingCursor::default();
         while poll_running.load(Ordering::Acquire) {
             let snapshot = if configured {
                 reader.home_snapshot().await
@@ -156,8 +159,30 @@ fn run_dashboard(
                     },
                 ),
             };
+            let pending = if configured {
+                reader.read_pending_if_changed(&mut pending_cursor)
+            } else {
+                SlintPendingRead::Superseded
+            };
             if let Ok(mut state) = poll_state.lock() {
                 state.observe_core_status(phase, exit, snapshot.waiting_for_network);
+                match pending {
+                    SlintPendingRead::Unchanged => {}
+                    SlintPendingRead::Superseded => state.invalidate_pending(),
+                    SlintPendingRead::Snapshot(receipt) => {
+                        state.observe_pending(match receipt.view {
+                            SlintPendingView::Empty => PendingApplication::Hidden,
+                            SlintPendingView::SavedNodes(count) => {
+                                PendingApplication::SavedNodes(count)
+                            }
+                            SlintPendingView::SavedConfig => PendingApplication::SavedConfig,
+                            SlintPendingView::NativeRetirement => {
+                                PendingApplication::NativeRetirement
+                            }
+                            SlintPendingView::Unconfirmed => PendingApplication::Unconfirmed,
+                        })
+                    }
+                }
             }
             tokio::time::sleep(Duration::from_millis(750)).await;
         }

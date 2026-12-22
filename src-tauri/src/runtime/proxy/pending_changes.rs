@@ -446,6 +446,8 @@ impl ProxyRuntime {
     /// [`invalidate_unlock_cache`]: Self::invalidate_unlock_cache
     pub(crate) fn push_pending_changes(&self) {
         self.runtime_apply_events.send_modify(|_| {});
+        #[cfg(all(desktop, feature = "slint-desktop-host"))]
+        self.bump_slint_pending_publication();
         if let Some(emitter) = self.error_emitter.get() {
             emitter.emit_pending_changes(&self.pending_changes_for_push(None));
         }
@@ -457,6 +459,8 @@ impl ProxyRuntime {
         &self,
         publication: &std::sync::MutexGuard<'_, ()>,
     ) {
+        #[cfg(all(desktop, feature = "slint-desktop-host"))]
+        self.bump_slint_pending_publication();
         if let Some(emitter) = self.error_emitter.get() {
             emitter.emit_pending_changes(&self.pending_changes_for_push(Some(publication)));
         }
@@ -470,7 +474,7 @@ impl ProxyRuntime {
         // that no longer matches the file, which only sends the user to the App.
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let saved = std::fs::read(self.config.path()).unwrap_or_default();
-        let summary = self.pending_changes_against_with_publication(None, publication);
+        let summary = self.pending_changes_against_with_publication(None, publication, true);
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             if let Err(error) = self.update_quick_connect(&saved, &summary) {
@@ -512,13 +516,31 @@ impl ProxyRuntime {
 
     /// The pre-save snapshot distinguishes this save's edits from earlier debt.
     pub(super) fn pending_changes_against(&self, desired: Option<&Value>) -> PendingChangesSummary {
-        self.pending_changes_against_with_publication(desired, None)
+        self.pending_changes_against_with_publication(desired, None, true)
+    }
+
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    fn bump_slint_pending_publication(&self) {
+        self.slint_pending_publication.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    pub(crate) fn slint_pending_publication(&self) -> u64 {
+        self.slint_pending_publication.load(Ordering::SeqCst)
+    }
+
+    /// Same authoritative comparison, without previewing/issuing a revert
+    /// receipt that this read-only consumer cannot use.
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    pub(crate) fn slint_pending_changes(&self) -> PendingChangesSummary {
+        self.pending_changes_against_with_publication(None, None, false)
     }
 
     fn pending_changes_against_with_publication(
         &self,
         desired: Option<&Value>,
         publication: Option<&std::sync::MutexGuard<'_, ()>>,
+        include_revert_preview: bool,
     ) -> PendingChangesSummary {
         // Without a startup snapshot the configuration diff has no denominator.
         // Independently proven native debt still survives until real stop-success
@@ -716,7 +738,9 @@ impl ProxyRuntime {
             .as_ref()
             // The ready event already owns publication. A subsequent normal
             // observation can preview the disk journal without that fence.
-            .filter(|_| desired.is_none() && publication.is_none() && !executing_exact_edit)
+            .filter(|_| {
+                include_revert_preview && desired.is_none() && publication.is_none() && !executing_exact_edit
+            })
             .map_or(Ok(None), |running| {
                 self.saved_settings_revert_token(current, running)
             });
