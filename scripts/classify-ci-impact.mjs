@@ -786,6 +786,12 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: 'NSIS 钩子迁移前的历史 diff 路径，仍只选 Windows 安装器。',
   },
+  'packaging/windows/icon.ico': {
+    kernel: false,
+    platforms: Object.freeze(['windows']),
+    android: false,
+    why: 'Windows 主程序与 NSIS 共享的 ICO 原始输入。',
+  },
   'packaging/windows/windows-test-manifest.xml': {
     kernel: false,
     platforms: Object.freeze(['windows']),

@@ -57,7 +57,7 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "../packaging/macos-metadata/icon.icns",
-      "icons/icon.ico"
+      "../packaging/windows/icon.ico"
     ],
     "resources": [
       "core-manifest.json",
@@ -137,7 +137,7 @@
         "displayLanguageSelector": true,
         "headerImage": null,
         "sidebarImage": null,
-        "installerIcon": "icons/icon.ico",
+        "installerIcon": "../packaging/windows/icon.ico",
         "compression": "lzma",
         "template": null,
         "installerHooks": "../packaging/nsis-hooks.nsh",
