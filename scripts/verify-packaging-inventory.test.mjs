@@ -62,6 +62,20 @@ function fixture(t, label, extra = [], mutate = () => {}, selectionRepo = repo) 
 }
 const cleaner = '_up_/resources/win/polaris-helper-setup.exe';
 
+for (const label of ['macos-arm64', 'macos-x64']) {
+  test(`actual ${label} inventory requires an exact InfoPlist member for every locale`, t => {
+    const members = ['en', 'zh-Hans', 'zh-Hant', 'ru', 'fa'].map(locale => `${locale}.lproj/InfoPlist.strings`);
+    const accepted = fixture(t, label, members);
+    assert.equal(accepted.code, 0, accepted.output);
+    assert.match(accepted.output, /macos-localized-info-plist:zh-Hant=1/);
+
+    const rejected = fixture(t, label, members.map(member => member.replace('zh-Hant.lproj/', 'zh-SG.lproj/')));
+    assert.equal(rejected.code, 1, rejected.output);
+    assert.match(rejected.output, /macos-localized-info-plist:zh-Hant.*实为 0 份/);
+    assert.match(rejected.output, /zh-SG\.lproj\/InfoPlist\.strings/);
+  });
+}
+
 test('actual Windows configuration gate requires explicit unique resources and a bounded single-link configuration', (t) => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'polaris-windows-package-conf-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

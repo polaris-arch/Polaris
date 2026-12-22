@@ -73,6 +73,7 @@ import { execFileSync } from 'child_process';
 import { join, dirname, resolve, basename, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { macOpenGuideViolations } from './lib/macos-open-guide.mjs';
+import { macosInfoLocalizationRows, macosInfoLocalizationViolations } from './lib/macos-info-localizations.mjs';
 import { appImageRuntimeViolations } from './postprocess-appimage.mjs';
 import { inspectFormalArtifact, rejectWindowsReparsePoints, verifyFormalArtifactBytes } from './lib/formal-package-selection.mjs';
 import { verifyCronetPayload } from './lib/cronet-payload.mjs';
@@ -398,6 +399,7 @@ function checkConfs() {
     return;
   }
   for (const violation of linuxDebBindingViolations(base)) fail(`tauri.conf.json: ${violation}`);
+  for (const violation of macosInfoLocalizationViolations(base)) fail(`tauri.conf.json: ${violation}`);
   const desktopResources = new Map([['tauri.conf.json', baseResources]]);
 
   // 【已删除：Rust 常量 ↔ productName 对拍】Linux 运行时按 `<root>/usr/bin` 反推
@@ -2396,13 +2398,15 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
     },
   ];
   if (label === 'macos-arm64' || label === 'macos-x64') {
-    rules.push({
-      id: 'macos-localized-info-plist',
-      re: /^(en|zh-Hans|zh-Hant|ru|fa)\.lproj\/InfoPlist\.strings$/,
-      min: 5,
-      max: 5,
-      why: 'macOS network profile location purpose strings mapped by bundle.macOS.files.',
-    });
+    for (const { locale, resource } of macosInfoLocalizationRows) {
+      rules.push({
+        id: `macos-localized-info-plist:${locale}`,
+        re: new RegExp(`^${reQuote(resource)}$`),
+        min: 1,
+        max: 1,
+        why: 'macOS network profile location purpose strings mapped by the producer.',
+      });
+    }
   }
   if (label === 'windows') {
     rules.push({
