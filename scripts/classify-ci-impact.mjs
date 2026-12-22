@@ -822,7 +822,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: MACOS,
     android: false,
-    why: '由 bundle.macOS.files 安装的权限说明翻译。',
+    why: 'macOS 权限说明译文迁移前的历史 diff 路径，仍只选两条 Mac 腿。',
   },
   'src-tauri/tauri.macos-arm64.conf.json': {
     kernel: false,

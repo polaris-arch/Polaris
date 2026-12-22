@@ -1,11 +1,11 @@
-// Relative to the repository's platform inputs and the .app's Contents.
+// Source paths are relative to the live producer's app directory; destinations to .app/Contents.
 const locales = ['en', 'zh-Hans', 'zh-Hant', 'ru', 'fa'];
 
 export const macosInfoLocalizationRows = Object.freeze(locales.map(locale => {
   const resource = `${locale}.lproj/InfoPlist.strings`;
   return Object.freeze({
     locale,
-    source: `macos-localizations/${resource}`,
+    source: `../packaging/macos-localizations/${resource}`,
     destination: `Resources/${resource}`,
     resource,
   });
