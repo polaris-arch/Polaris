@@ -4807,6 +4807,7 @@ dependencies = [
  "objc2-core-location 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-local-authentication",
+ "polaris-application-ui",
  "polaris-config-engine",
  "polaris-core-supervisor",
  "polaris-helper",

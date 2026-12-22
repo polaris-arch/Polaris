@@ -3,6 +3,8 @@
 [workspace]
 resolver = "2"
 members = ["src-tauri", "crates/*"]
+# The shared UI model also has a standalone build; use it as a path dependency only.
+exclude = ["experiments/slint-skia/application-ui"]
 
 [workspace.package]
 version = "1.0.0"

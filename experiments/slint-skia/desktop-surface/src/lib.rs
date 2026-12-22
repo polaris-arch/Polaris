@@ -10,4 +10,5 @@ pub mod binding {
     ));
 }
 
+pub mod appearance;
 pub mod window;

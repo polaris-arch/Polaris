@@ -3,6 +3,7 @@
 pub mod home_adaptive;
 pub mod mobile_chrome;
 pub mod traffic_trend;
+pub mod window_theme;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoreRun {
     pub generation: u64,

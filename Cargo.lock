@@ -2725,6 +2725,7 @@ dependencies = [
  "objc2-core-location",
  "objc2-foundation",
  "objc2-local-authentication",
+ "polaris-application-ui",
  "polaris-config-engine",
  "polaris-core-supervisor",
  "polaris-helper",
@@ -2775,6 +2776,10 @@ dependencies = [
  "windows-sys",
  "zbus",
 ]
+
+[[package]]
+name = "polaris-application-ui"
+version = "0.1.0"
 
 [[package]]
 name = "polaris-config-engine"

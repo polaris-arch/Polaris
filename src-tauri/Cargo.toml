@@ -54,6 +54,7 @@ tauri-plugin-fs = "2.8.0"
 
 # ── domain crates（18 crate 装配）──
 # 纯逻辑/trait crate；src-tauri 在 runtime/ 注入真实实现（tokio runtime / std::fs / 真 socket）。
+polaris-application-ui     = { path = "../experiments/slint-skia/application-ui" }
 polaris-config-engine      = { path = "../crates/config-engine" }
 polaris-store              = { path = "../crates/store" }
 polaris-core-supervisor    = { path = "../crates/core-supervisor", default-features = false }

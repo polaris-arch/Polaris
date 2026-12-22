@@ -42,7 +42,7 @@ impl<'a> UiReadDispatch<'a> {
         use crate::window_theme::SavedWindowTheme;
         self.owner
             .config()
-            .with_current(SavedWindowTheme::from_ios_startup_config)
+            .with_current(crate::window_theme::ios_startup_window_theme)
             .unwrap_or(SavedWindowTheme::System)
     }
 

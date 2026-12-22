@@ -19,9 +19,7 @@ use std::{
     time::Duration,
 };
 
-use polaris_slint_desktop_surface::{
-    binding, window::WindowWake, AppearanceModel, AppearanceTheme, Dashboard,
-};
+use polaris_slint_desktop_surface::{binding, window::WindowWake, Dashboard};
 
 mod appearance;
 mod dashboard_window;

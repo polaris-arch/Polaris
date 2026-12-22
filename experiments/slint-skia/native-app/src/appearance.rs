@@ -1,5 +1,5 @@
-use crate::{AppearanceModel, AppearanceTheme, Dashboard};
-use polaris_lib::slint_desktop::{SlintAppearance, SlintLocale, SlintTheme};
+use crate::Dashboard;
+use polaris_lib::slint_desktop::{SlintAppearance, SlintLocale};
 
 pub(crate) fn bind(ui: &Dashboard, receipt: SlintAppearance) {
     ui.set_language(match receipt.language {
@@ -9,17 +9,6 @@ pub(crate) fn bind(ui: &Dashboard, receipt: SlintAppearance) {
         SlintLocale::Ru => 3,
         SlintLocale::Fa => 4,
     });
-    let theme = match receipt.theme {
-        SlintTheme::System => AppearanceTheme::System,
-        SlintTheme::Light => {
-            ui.set_dark(false);
-            AppearanceTheme::Light
-        }
-        SlintTheme::Dark => {
-            ui.set_dark(true);
-            AppearanceTheme::Dark
-        }
-    };
     // Use language endonyms, matching the original SettingsDisplay options.
     let saved_language = match receipt.saved_language {
         Some(SlintLocale::ZhCN) => "简体中文",
@@ -29,9 +18,5 @@ pub(crate) fn bind(ui: &Dashboard, receipt: SlintAppearance) {
         Some(SlintLocale::Fa) => "فارسی",
         None => "",
     };
-    ui.set_appearance(AppearanceModel {
-        available: true,
-        saved_language: saved_language.into(),
-        theme,
-    });
+    polaris_slint_desktop_surface::appearance::bind(ui, saved_language, receipt.theme);
 }

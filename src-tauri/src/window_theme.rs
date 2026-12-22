@@ -1,29 +1,13 @@
-//! The saved window theme vocabulary shared by Linux and the native renderer.
-//! Hosts still provide the system theme and their own platform fallback.
+//! Host-specific input normalization for the shared saved-window vocabulary.
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum SavedWindowTheme {
-    System,
-    Light,
-    Dark,
-}
+pub use polaris_application_ui::window_theme::SavedWindowTheme;
 
-impl SavedWindowTheme {
-    /// Preserve the explicit light/dark rules of the existing iOS window,
-    /// including legacy surrounding whitespace. Do not resolve system color.
-    #[cfg(any(target_os = "ios", test))]
-    pub(crate) fn from_ios_startup_config(config: &serde_json::Value) -> Self {
-        let saved = config.get("uiTheme").and_then(serde_json::Value::as_str);
-        Self::from_saved(saved.map(str::trim))
-    }
-
-    pub(crate) fn from_saved(value: Option<&str>) -> Self {
-        match value {
-            Some("light") => Self::Light,
-            Some("dark") => Self::Dark,
-            _ => Self::System,
-        }
-    }
+#[cfg(any(target_os = "ios", test))]
+/// Preserve the explicit light/dark rules of the existing iOS window,
+/// including legacy surrounding whitespace. Do not resolve system color.
+pub(crate) fn ios_startup_window_theme(config: &serde_json::Value) -> SavedWindowTheme {
+    let saved = config.get("uiTheme").and_then(serde_json::Value::as_str);
+    SavedWindowTheme::from_saved(saved.map(str::trim))
 }
 
 #[cfg(test)]
@@ -77,7 +61,7 @@ mod tests {
             ),
             (json!({"uiTheme":" Dark "}), SavedWindowTheme::System),
         ] {
-            assert_eq!(SavedWindowTheme::from_ios_startup_config(&value), expected);
+            assert_eq!(ios_startup_window_theme(&value), expected);
         }
     }
 }
