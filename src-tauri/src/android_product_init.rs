@@ -67,9 +67,16 @@ impl InitWitness {
 }
 
 impl InitPermit<'_> {
-    /// Call only with the existing owner's actual publication receipt.
-    pub(crate) fn publish(self, managed: bool, borrow: RuntimeBorrow) -> Result<(), &'static str> {
-        if !managed {
+    /// Move the admitted owner into the selected registry while this permit
+    /// still owns the process claim. Only a successful installation allows
+    /// subsequent callbacks to borrow that owner.
+    pub(crate) fn publish_to<T>(
+        self,
+        owner: T,
+        install: impl FnOnce(T) -> bool,
+        borrow: RuntimeBorrow,
+    ) -> Result<(), &'static str> {
+        if !install(owner) {
             return Err("Android product runtime is already managed");
         }
         self.0
@@ -125,7 +132,9 @@ mod tests {
         assert_eq!(process.with_runtime(|_| panic!("unpublished")), None::<()>);
         let permit = process.claim().unwrap();
         assert_eq!(process.with_runtime(|_| panic!("in progress")), None::<()>);
-        assert!(permit.publish(false, unavailable_runtime).is_err());
+        assert!(permit
+            .publish_to((), |()| false, unavailable_runtime)
+            .is_err());
         assert_eq!(process.with_runtime(|_| panic!("abandoned")), None::<()>);
         assert_eq!(BORROWS.with(std::cell::Cell::get), 0);
 
@@ -133,7 +142,7 @@ mod tests {
         new_process
             .claim()
             .unwrap()
-            .publish(true, unavailable_runtime)
+            .publish_to((), |()| true, unavailable_runtime)
             .unwrap();
         assert_eq!(
             new_process.with_runtime(|_| panic!("no managed state")),
@@ -147,7 +156,9 @@ mod tests {
         let process = InitWitness::new();
         let permit = process.claim().unwrap();
         assert!(matches!(process.claim(), Err(InitRefusal::InProgress)));
-        permit.publish(true, unavailable_runtime).unwrap();
+        permit
+            .publish_to((), |()| true, unavailable_runtime)
+            .unwrap();
         assert!(matches!(process.claim(), Err(InitRefusal::Published)));
     }
 
@@ -157,7 +168,7 @@ mod tests {
         assert!(managed_elsewhere
             .claim()
             .unwrap()
-            .publish(false, unavailable_runtime)
+            .publish_to((), |()| false, unavailable_runtime)
             .is_err());
         assert!(matches!(
             managed_elsewhere.claim(),
@@ -172,8 +183,38 @@ mod tests {
         assert!(new_process
             .claim()
             .unwrap()
-            .publish(true, unavailable_runtime)
+            .publish_to((), |()| true, unavailable_runtime)
             .is_ok());
+    }
+
+    #[test]
+    fn installation_consumes_the_same_owner_while_publication_is_unavailable() {
+        let process = InitWitness::new();
+        let owner = Box::new(73u8);
+        let address = std::ptr::from_ref(owner.as_ref());
+        let mut installed = None;
+
+        process
+            .claim()
+            .unwrap()
+            .publish_to(
+                owner,
+                |owner| {
+                    assert!(matches!(process.claim(), Err(InitRefusal::InProgress)));
+                    assert_eq!(
+                        process.with_runtime(|_| panic!("premature read")),
+                        None::<()>
+                    );
+                    assert_eq!(std::ptr::from_ref(owner.as_ref()), address);
+                    installed = Some(owner);
+                    true
+                },
+                unavailable_runtime,
+            )
+            .unwrap();
+
+        assert_eq!(installed.as_deref(), Some(&73));
+        assert!(matches!(process.claim(), Err(InitRefusal::Published)));
     }
 
     #[test]
@@ -185,9 +226,11 @@ mod tests {
                 .map(|_| {
                     threads.spawn(|| {
                         barrier.wait();
-                        process
-                            .claim()
-                            .is_ok_and(|permit| permit.publish(true, unavailable_runtime).is_ok())
+                        process.claim().is_ok_and(|permit| {
+                            permit
+                                .publish_to((), |()| true, unavailable_runtime)
+                                .is_ok()
+                        })
                     })
                 })
                 .collect::<Vec<_>>()

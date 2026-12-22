@@ -143,9 +143,9 @@ def verify(root, overrides=None):
             "one official AppRuntime constructor and publisher")
     require(ordered(owner_without_desktop, "android_tls::assert_ready_before_any_https()", "android_bridge::init()",
                     "runtime::core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
-                    "app.manage(app_runtime)", "scheduler.start(app.handle().clone())"),
+                    "android_init_permit.publish_to(", "scheduler.start(app.handle().clone())"),
             "TLS/bridge/config/runtime/dispatcher ordering")
-    runtime_publish = "android_init_permit.publish(runtime_managed,runtime::proxy::android_bridge::visit_tauri_runtime,)?"
+    runtime_publish = "android_init_permit.publish_to(app_runtime,|owner|app.manage(owner),runtime::proxy::android_bridge::visit_tauri_runtime,)?"
     require(
         owner.count("android_product_init::claim()") == 1
         and re.sub(r"\s+", "", owner).count(runtime_publish) == 1
@@ -154,7 +154,7 @@ def verify(root, overrides=None):
             "StartupAction::Run { hidden } => hidden,", "android_product_init::claim()",
             "let builder = tauri::Builder::default()", "android_bridge::init()",
             "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "AppRuntime::new(config_dir)?",
-            "let runtime_managed = app.manage(app_runtime)", "android_init_permit.publish(",
+            "android_init_permit.publish_to(",
             "scheduler.start(app.handle().clone())",
         ),
         "process initialization must claim before setup and publish only from the real owner receipt",
@@ -166,7 +166,7 @@ def verify(root, overrides=None):
         and "AppHandle" not in witness and "Arc<" not in witness
         and ordered(witness, "fn with_runtime<R>", "self.phase.load(Ordering::Acquire) != PUBLISHED",
                     "self.borrow.get()?", "callback.take()")
-        and ordered(witness, "fn publish(", "if !managed", ".set(borrow)",
+        and ordered(witness, "fn publish_to<T>", "if !install(owner)", ".set(borrow)",
                     "self.0.phase.store(PUBLISHED, Ordering::Release)"),
         "process runtime borrow must use the owner callback only after successful publication",
     )
@@ -182,7 +182,7 @@ def verify(root, overrides=None):
         owner,
     )
     mobile_publish = re.search(
-        r"#\[cfg\(not\(desktop\)\)\]\s*let runtime_managed = app\.manage\(app_runtime\);",
+        r'#\[cfg\(all\(not\(desktop\), not\(target_os = "android"\)\)\)\]\s*let _ = app\.manage\(app_runtime\);',
         owner,
     )
     require(
@@ -338,8 +338,8 @@ def negative_tests(root):
         (LIB, "desktop_runtime_permit.publish_to(app_runtime, |owner| app.manage(owner))?;",
          "desktop_runtime_permit.publish_to(app_runtime, |_owner| true)?;",
          "desktop process claim follows workspace admission"),
-        (LIB, "#[cfg(not(desktop))]\n            let runtime_managed = app.manage(app_runtime);",
-         "let runtime_managed = app.manage(app_runtime);", "desktop process claim follows workspace admission"),
+        (LIB, '#[cfg(all(not(desktop), not(target_os = "android")))]\n            let _ = app.manage(app_runtime);',
+         "let _ = app.manage(app_runtime);", "desktop process claim follows workspace admission"),
         ("src-tauri/src/desktop_runtime_init.rs", "let installed = install(owner);",
          "let installed = true;", "desktop process claim follows workspace admission"),
         (SLINT_DESKTOP, "Ok(desktop_runtime_permit.publish(owner))", "Ok(owner)",
@@ -351,10 +351,12 @@ def negative_tests(root):
          "one official AppRuntime"),
         (LIB, "android_product_init::claim()", "another_entry_claim()",
          "process initialization must claim before setup"),
-        (LIB, "android_init_permit.publish(\n                runtime_managed,",
-         "android_init_permit.publish(\n                true,", "publish only from the real owner receipt"),
+        (LIB, "android_init_permit.publish_to(\n                app_runtime,\n                |owner| app.manage(owner),",
+         "android_init_permit.publish_to(\n                app_runtime,\n                |_owner| true,", "publish only from the real owner receipt"),
         (LIB, "runtime::proxy::android_bridge::visit_tauri_runtime,", "another_runtime_provider,",
          "publish only from the real owner receipt"),
+        ("src-tauri/src/android_product_init.rs", "if !install(owner)", "if !true",
+         "process runtime borrow must use the owner callback only after successful publication"),
         ("src-tauri/src/android_product_init.rs", "self.phase.load(Ordering::Acquire) != PUBLISHED",
          "false", "process runtime borrow must use the owner callback only after successful publication"),
         ("vendor/wry/src/android/kotlin/WryActivity.kt",

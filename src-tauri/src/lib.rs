@@ -1222,15 +1222,14 @@ pub fn run() {
             }
             #[cfg(desktop)]
             desktop_runtime_permit.publish_to(app_runtime, |owner| app.manage(owner))?;
-            #[cfg(not(desktop))]
-            let runtime_managed = app.manage(app_runtime);
             #[cfg(target_os = "android")]
-            android_init_permit.publish(
-                runtime_managed,
+            android_init_permit.publish_to(
+                app_runtime,
+                |owner| app.manage(owner),
                 runtime::proxy::android_bridge::visit_tauri_runtime,
             )?;
             #[cfg(all(not(desktop), not(target_os = "android")))]
-            let _ = runtime_managed;
+            let _ = app.manage(app_runtime);
             app.manage(WindowHealth::new());
             // 退出意图标记（关窗语义分流用），默认 false = 关窗按 hide/兜底走。
             app.manage(QuitState(AtomicBool::new(false)));
