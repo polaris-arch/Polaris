@@ -1159,8 +1159,9 @@ fn run_legacy_host(arg_hidden: bool) {
             // 即时返回；只有崩溃恢复路径付 exec 代价。**阻塞**跑在 UI 加载前，确保用户不带残留断网态入场。
             tauri::async_runtime::block_on(app_runtime.proxy.recover_system_proxy_on_startup());
             // ── C4 WARP 待注销队列 drain ──
-            // 启动清上次会话遗留的孤儿 WARP 设备 + 定时 drain，防孤儿计费。装配点即此（AppRuntime::new
-            // 之后、manage 之前）；`mesh`/`http` 是 pub Arc 字段。
+            // Preserve the current mobile startup order. Desktop starts
+            // this background task only after both product owners are installed.
+            #[cfg(not(desktop))]
             app_runtime
                 .mesh
                 .clone()
@@ -1173,23 +1174,17 @@ fn run_legacy_host(arg_hidden: bool) {
                     app: app.handle().clone(),
                 },
             ));
-            if let Some(config) = saved_config.or_else(read_saved_config) {
+            let builtin_rule_check_config = saved_config.or_else(read_saved_config);
+            if let Some(config) = builtin_rule_check_config.as_ref() {
                 app_runtime.proxy.require_builtin_rule_repair(
                     runtime::geo_seed::missing_required_builtin_rule_tags(
-                        &config, &root.join("rules"),
+                        config, &root.join("rules"),
                     ),
                 );
+            }
+            #[cfg(mobile)]
+            if let Some(config) = builtin_rule_check_config {
                 let proxy = app_runtime.proxy.clone();
-                #[cfg(desktop)]
-                tauri::async_runtime::spawn(async move {
-                    if proxy.check_builtin_rule_streams_on_open(&config).await.is_some() {
-                        return;
-                    }
-                    if let Some(core) = builtin_rule_check_core {
-                        let _ = proxy.check_builtin_rules_on_open(&config, &core).await;
-                    }
-                });
-                #[cfg(mobile)]
                 tauri::async_runtime::spawn(async move {
                     let _ = proxy.check_builtin_rule_streams_on_open(&config).await;
                 });
@@ -1220,6 +1215,24 @@ fn run_legacy_host(arg_hidden: bool) {
             {
                 install_window_lifecycle();
                 app.manage(exit_lifecycle::ExitCleanupState::default());
+            }
+            // A rejected desktop Runtime/exit registration must not start
+            // background work for that owner. Reborrow the managed instance.
+            #[cfg(desktop)]
+            {
+                let owner = app.state::<AppRuntime>();
+                owner.mesh.clone().spawn_warp_drain(owner.http.clone());
+                if let Some(config) = builtin_rule_check_config {
+                    let proxy = owner.proxy.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if proxy.check_builtin_rule_streams_on_open(&config).await.is_some() {
+                            return;
+                        }
+                        if let Some(core) = builtin_rule_check_core {
+                            let _ = proxy.check_builtin_rules_on_open(&config, &core).await;
+                        }
+                    });
+                }
             }
             #[cfg(windows)]
             windows_session_end::install(app.handle())?;

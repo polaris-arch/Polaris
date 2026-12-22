@@ -40,6 +40,40 @@ fn in_order(source: &str, markers: &[&str]) {
 }
 
 #[test]
+fn desktop_starts_background_work_only_after_its_runtime_and_exit_are_managed() {
+    let setup = between(APP, "let desktop_product = desktop_runtime_permit.start_product", "windows_session_end::install");
+    let mobile = between(setup, "recover_system_proxy_on_startup());", "let install_window_lifecycle");
+    in_order(
+        mobile,
+        &[
+            "#[cfg(not(desktop))]\n            app_runtime",
+            "spawn_warp_drain(app_runtime.http.clone())",
+            "require_builtin_rule_repair",
+            "#[cfg(mobile)]\n            if let Some(config) = builtin_rule_check_config",
+            "check_builtin_rule_streams_on_open(&config)",
+        ],
+    );
+    let desktop = setup.split_once("desktop_product.publish_to(").unwrap().1;
+    in_order(
+        desktop,
+        &[
+            "|owner| app.manage(owner)",
+            "install_window_lifecycle();",
+            "app.manage(exit_cleanup)",
+            ")?;",
+            "#[cfg(desktop)]",
+            "let owner = app.state::<AppRuntime>();",
+            "owner.mesh.clone().spawn_warp_drain(owner.http.clone());",
+            "let proxy = owner.proxy.clone();",
+            "check_builtin_rule_streams_on_open(&config)",
+            "check_builtin_rules_on_open(&config, &core)",
+        ],
+    );
+    assert_eq!(setup.matches("check_builtin_rules_on_open").count(), 1);
+    assert_eq!(setup.matches("spawn_warp_drain").count(), 2);
+}
+
+#[test]
 fn plugin_is_registered_before_app_runtime_and_releases_startup_gate_after_validation() {
     in_order(
         APP,

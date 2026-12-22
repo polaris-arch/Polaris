@@ -935,8 +935,8 @@ impl MeshRuntime {
     }
 
     /// 启动期 drain 一次（清上次退出遗留）+ 定时 drain。经 `tauri::async_runtime::spawn` 常驻后台任务。
-    /// **装配点**：`lib.rs` setup 内 `AppRuntime::new` 之后、`manage` 之前调
-    /// `app_runtime.mesh.clone().spawn_warp_drain(app_runtime.http.clone());`（见交接说明）。
+    /// The app host calls this on the same startup runtime. Desktop waits
+    /// for both the runtime and its exit coordinator to be registered.
     pub fn spawn_warp_drain(self: Arc<Self>, http: Arc<HttpRuntime>) {
         tauri::async_runtime::spawn(async move {
             // 启动即 drain（消化上次会话遗留的孤儿设备）。
