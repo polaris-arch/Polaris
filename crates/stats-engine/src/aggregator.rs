@@ -903,10 +903,17 @@ impl StatsAggregator {
     ///
     /// **本方法不判 `traffic_available`**：判了也只能报 0，与不判无从区分。那是**可观测性**问题，
     /// 归调用方（有日志门面的那一层）——见 `polaris::runtime::stats::traffic_availability_changed`。
-    pub fn on_status(&mut self, status: &SingBoxStatus, at_ms: u64) {
+    ///
+    /// Returns whether an advancing observation replaced the cumulative
+    /// baseline. Keep the legacy numeric snapshot, but tell chart consumers
+    /// that saturated rates on this receipt are not a measurement.
+    pub fn on_status(&mut self, status: &SingBoxStatus, at_ms: u64) -> bool {
         let up_total = status.uplink_total.max(0) as u64;
         let down_total = status.downlink_total.max(0) as u64;
 
+        let counters_rebased = self.last_status.is_some_and(|(previous_ms, up, down)| {
+            at_ms > previous_ms && (up_total < up || down_total < down)
+        });
         let (up_speed, down_speed) = match self.last_status {
             Some((t0, u0, d0)) if at_ms > t0 => {
                 // The guard proves a positive observed interval; never invent one.
@@ -927,6 +934,7 @@ impl StatsAggregator {
         self.snapshot.total_upload = up_total;
         self.snapshot.total_download = down_total;
         self.snapshot.active_connections = status.connections_in.max(0) as u32;
+        counters_rebased
     }
 
     /// Connections 事件帧处理（onConnectionEvents，StatsService.ts:339）。

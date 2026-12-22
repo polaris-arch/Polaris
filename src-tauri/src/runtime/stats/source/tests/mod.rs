@@ -212,6 +212,35 @@ fn recovered_desktop_subscription_primes_instead_of_averaging_outage() {
 }
 
 #[test]
+fn same_owner_counter_rollback_reprimes_the_shared_chart_receipt_only() {
+    for (new_up, new_down, legacy_up, legacy_down) in [(50, 250, 0, 50), (250, 50, 50, 0)] {
+        let mut meter = polaris_stats_engine::StatsAggregator::new();
+        timed_status(100, 1_000, false).apply(&mut meter, 7, true);
+        timed_status(200, 2_000, false).apply(&mut meter, 7, false);
+
+        let mut frame = timed_status(new_up, 3_000, false);
+        frame.status.downlink_total = new_down;
+        frame.status.connections_in = 4;
+        let reset = serde_json::to_value(frame.apply(&mut meter, 7, false)).unwrap();
+        assert_eq!(
+            reset,
+            serde_json::json!({
+                "uploadSpeed": legacy_up, "downloadSpeed": legacy_down,
+                "totalUpload": new_up, "totalDownload": new_down, "activeConnections": 4,
+                "trafficSample": { "monotonicMs": 3_000, "generation": 7, "reprime": true }
+            })
+        );
+
+        let mut unchanged = timed_status(new_up, 4_000, false);
+        unchanged.status.downlink_total = new_down;
+        let zero = serde_json::to_value(unchanged.apply(&mut meter, 7, false)).unwrap();
+        assert_eq!(zero["trafficSample"]["reprime"], false);
+        assert_eq!(zero["uploadSpeed"], 0);
+        assert_eq!(zero["downloadSpeed"], 0);
+    }
+}
+
+#[test]
 fn android_batch_uses_prequeue_observation_time_not_drain_time() {
     let mut meter = polaris_stats_engine::StatsAggregator::new();
     for (index, time) in [1_000, 2_000, 3_000].into_iter().enumerate() {

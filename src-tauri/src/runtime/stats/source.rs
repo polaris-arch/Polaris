@@ -428,7 +428,7 @@ impl StatusFrame {
         if self.reset {
             meter.reset();
         }
-        meter.on_status(&self.status, self.observed_at_ms);
+        let counters_rebased = meter.on_status(&self.status, self.observed_at_ms);
         let stats = meter.snapshot();
         if !self.status.traffic_available {
             return StatsEvent::Snapshot(stats);
@@ -438,7 +438,9 @@ impl StatusFrame {
             traffic_sample: Some(TrafficSample {
                 monotonic_ms: self.observed_at_ms,
                 generation,
-                reprime,
+                // A counter regression on the same generation is a
+                // baseline receipt, not a measured low/zero-rate point.
+                reprime: reprime || counters_rebased,
             }),
         }
     }
