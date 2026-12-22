@@ -114,7 +114,16 @@ final class VpnPlugin: Plugin {
         } } }
         DispatchQueue.main.async { [weak self, weak webview] in
             guard let self, let webview else { return }
-            if self.privacyShield == nil { self.privacyShield = PrivacyShield(webview: webview) }
+            if self.privacyShield == nil {
+                self.privacyShield = PrivacyShield(rendererColor: { [weak webview] in webview?.themeColor }) {
+                    [weak webview] ready in
+                    guard let webview else { return false }
+                    webview.callAsyncJavaScript(
+                        "await window.__polarisPrivacyResume?.()", arguments: [:], in: nil, in: .page
+                    ) { _ in ready() } // Preserve existing missing-hook/error completion behavior.
+                    return true
+                }
+            }
             if let observer = self.viewportObservers.object(forKey: webview), observer.observes(webview) {
                 observer.refresh(force: true)
                 return
