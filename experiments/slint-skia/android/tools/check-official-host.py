@@ -172,27 +172,47 @@ def verify(root, overrides=None):
                 "let config_dir = profile.into_root();", "core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
                 "Ok(StartingAndroidProduct {", "permit: self,", "runtime,",
                 "impl StartingAndroidProduct", "fn runtime(&self) -> &AppRuntime", "&self.runtime",
-                "let Self { permit, runtime } = self;", "permit.0.publish_to(runtime, proxy, install)")
+                "let Self { permit, runtime } = self;", "permit.0.publish_to(runtime, refs, install)")
         and "tauri::" not in witness,
         "claimed Android permit owns the assembled product and hands off that exact runtime",
     )
     runtime = code("src-tauri/src/runtime.rs")
     require(
-        "proxy: OnceLock<PublishedProxy<T>>" in witness
+        "refs: OnceLock<PublishedRefs<T, M>>" in witness
         and "runtime_lifetime: Weak<AtomicBool>" in witness and "proxy: Weak<T>" in witness
+        and "measurement: Weak<M>" in witness
         and "AppHandle" not in witness and "PluginHandle" not in witness
         and ordered(witness, "impl Drop for AndroidPublicationLifetime", "self.0.store(false, Ordering::Release)")
-        and ordered(witness, "fn borrow(&self)", "self.runtime_lifetime.upgrade()?",
-                    "!runtime_lifetime.load(Ordering::Acquire)", "self.proxy.upgrade()")
-        and ordered(witness, "fn published_proxy(&self)", "self.phase.load(Ordering::Acquire) != PUBLISHED",
-                    "self.proxy.get()?.borrow()")
-        and ordered(witness, "fn publish_to<U>", "if !install(owner)", ".set(proxy)",
+        and ordered(witness, "fn borrow_if_live<U>", "self.runtime_lifetime.upgrade()?",
+                    "!runtime_lifetime.load(Ordering::Acquire)", "value.upgrade()")
+        and ordered(witness, "fn published(&self)", "self.phase.load(Ordering::Acquire) != PUBLISHED",
+                    "self.refs.get()")
+        and ordered(witness, "fn published_proxy(&self)", "self.published()?", "refs.borrow_if_live(&refs.proxy)")
+        and ordered(witness, "fn published_measurement(&self)", "self.published()?",
+                    "refs.borrow_if_live(&refs.measurement)")
+        and ordered(witness, "fn publish_to<U>", "if !install(owner)", ".set(refs)",
                     "self.0.phase.store(PUBLISHED, Ordering::Release)")
-        and "PublishedProxy::new(runtime.android_publication_lifetime(), &runtime.proxy)" in witness
+        and ordered(witness, "let refs = PublishedRefs::new(", "runtime.android_publication_lifetime()",
+                    "&runtime.proxy", "&runtime.measurement_scheduler", "permit.0.publish_to(runtime, refs, install)")
         and re.search(r'pub struct AppRuntime \{\s*#\[cfg\(target_os = "android"\)\]\s*android_publication_lifetime:', runtime)
         and "android_publication_lifetime: Default::default()" in runtime
         and "&self.android_publication_lifetime" in runtime,
         "process proxy borrow requires its managed runtime lifetime and successful publication",
+    )
+    require(
+        ordered(witness, "enum MeasurementLifecycle", "fn measurement_lifecycle(",
+                "PRODUCT_INIT.published_measurement()", "owner.get()", "match event",
+                "MeasurementLifecycle::Resumed => scheduler.on_resumed()",
+                "MeasurementLifecycle::Suspended => scheduler.on_suspended()")
+        and ordered(owner, "event: tauri::WindowEvent::Resumed,", 'if label == "main"',
+                    "scheduler.on_resume(app_handle.clone())",
+                    "android_product_init::measurement_lifecycle(",
+                    "android_product_init::MeasurementLifecycle::Resumed,")
+        and ordered(owner, "event: tauri::WindowEvent::Suspended,", 'if label == "main"',
+                    "android_product_init::measurement_lifecycle(",
+                    "android_product_init::MeasurementLifecycle::Suspended,")
+        and owner.count("android_product_init::measurement_lifecycle(") == 2,
+        "only the official Android main window delivers published measurement lifecycle receipts",
     )
     require('#[cfg(all(desktop, feature = "slint-desktop-host"))]' in source(LIB)
             and re.search(r'#\[cfg\(all\(desktop, feature = "slint-desktop-host"\)\)\]\s*pub mod slint_desktop;', source(LIB)),
@@ -505,11 +525,16 @@ def negative_tests(root):
          "claimed Android permit owns the assembled product"),
         (ANDROID_INIT, "core_paths::init_base_dir(config_dir.clone());", "",
          "claimed Android permit owns the assembled product"),
-        (ANDROID_INIT, "permit.0.publish_to(runtime, proxy, install)",
-         "permit.0.publish_to(other_runtime, proxy, install)", "claimed Android permit owns the assembled product"),
-        ("src-tauri/src/android_product_init.rs",
-         "PublishedProxy::new(runtime.android_publication_lifetime(), &runtime.proxy)",
-         "proxy_from_other_window()", "process proxy borrow requires its managed runtime"),
+        (ANDROID_INIT, "permit.0.publish_to(runtime, refs, install)",
+         "permit.0.publish_to(other_runtime, refs, install)", "claimed Android permit owns the assembled product"),
+        (ANDROID_INIT, "let refs = PublishedRefs::new(", "let refs = refs_from_other_window(",
+         "process proxy borrow requires its managed runtime"),
+        (ANDROID_INIT, "refs.borrow_if_live(&refs.measurement)", "refs.measurement.upgrade()",
+         "process proxy borrow requires its managed runtime"),
+        (ANDROID_INIT, "let Some(scheduler) = owner.get() else", "let Some(scheduler) = owner.install() else",
+         "only the official Android main window"),
+        (LIB, "android_product_init::MeasurementLifecycle::Suspended,",
+         "android_product_init::MeasurementLifecycle::Resumed,", "only the official Android main window"),
         ("src-tauri/src/android_product_init.rs", "if !install(owner)", "if !true",
          "process proxy borrow requires its managed runtime"),
         ("src-tauri/src/android_product_init.rs", "self.phase.load(Ordering::Acquire) != PUBLISHED",

@@ -1,4 +1,4 @@
-//! Assemble the Android product once and publish a non-owning system proxy reference.
+//! Assemble the Android product once and publish non-owning process references.
 //! This does not select a profile, admit a system service, or signal that a UI is ready.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -8,7 +8,9 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "android")]
-use crate::runtime::{AppRuntime, core_paths, proxy::ProxyRuntime};
+use crate::runtime::{
+    AppRuntime, core_paths, measurement_scheduler::MeasurementSchedulerOwner, proxy::ProxyRuntime,
+};
 
 const UNCLAIMED: u8 = 0;
 const CLAIMED: u8 = 1;
@@ -31,35 +33,41 @@ impl Drop for AndroidPublicationLifetime {
     }
 }
 
-struct PublishedProxy<T> {
+struct PublishedRefs<T, M> {
     // Other background work can hold a live proxy after disposal of the
     // AppRuntime. That proxy alone must not make a new callback admissible.
     runtime_lifetime: Weak<AtomicBool>,
     proxy: Weak<T>,
+    measurement: Weak<M>,
 }
 
-impl<T> PublishedProxy<T> {
-    fn new(runtime_lifetime: &AndroidPublicationLifetime, proxy: &Arc<T>) -> Self {
+impl<T, M> PublishedRefs<T, M> {
+    fn new(
+        runtime_lifetime: &AndroidPublicationLifetime,
+        proxy: &Arc<T>,
+        measurement: &Arc<M>,
+    ) -> Self {
         Self {
             runtime_lifetime: Arc::downgrade(&runtime_lifetime.0),
             proxy: Arc::downgrade(proxy),
+            measurement: Arc::downgrade(measurement),
         }
     }
 
-    fn borrow(&self) -> Option<Arc<T>> {
+    fn borrow_if_live<U>(&self, value: &Weak<U>) -> Option<Arc<U>> {
         let runtime_lifetime = self.runtime_lifetime.upgrade()?;
         // Read the owner before capturing work. A borrow admitted at this
         // point may finish after destruction; later borrows are refused.
         if !runtime_lifetime.load(Ordering::Acquire) {
             return None;
         }
-        self.proxy.upgrade()
+        value.upgrade()
     }
 }
 
-struct InitWitness<T> {
+struct InitWitness<T, M> {
     phase: AtomicU8,
-    proxy: OnceLock<PublishedProxy<T>>,
+    refs: OnceLock<PublishedRefs<T, M>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -70,17 +78,17 @@ pub(crate) enum InitRefusal {
 }
 
 #[must_use = "dropping the permit retires this process's incomplete initialization"]
-struct InitPermit<'a, T>(&'a InitWitness<T>);
+struct InitPermit<'a, T, M>(&'a InitWitness<T, M>);
 
-impl<T> InitWitness<T> {
+impl<T, M> InitWitness<T, M> {
     const fn new() -> Self {
         Self {
             phase: AtomicU8::new(UNCLAIMED),
-            proxy: OnceLock::new(),
+            refs: OnceLock::new(),
         }
     }
 
-    fn claim(&self) -> Result<InitPermit<'_, T>, InitRefusal> {
+    fn claim(&self) -> Result<InitPermit<'_, T, M>, InitRefusal> {
         match self
             .phase
             .compare_exchange(UNCLAIMED, CLAIMED, Ordering::AcqRel, Ordering::Acquire)
@@ -92,34 +100,44 @@ impl<T> InitWitness<T> {
         }
     }
 
-    fn published_proxy(&self) -> Option<Arc<T>> {
+    fn published(&self) -> Option<&PublishedRefs<T, M>> {
         if self.phase.load(Ordering::Acquire) != PUBLISHED {
             return None;
         }
-        self.proxy.get()?.borrow()
+        self.refs.get()
+    }
+
+    fn published_proxy(&self) -> Option<Arc<T>> {
+        let refs = self.published()?;
+        refs.borrow_if_live(&refs.proxy)
+    }
+
+    fn published_measurement(&self) -> Option<Arc<M>> {
+        let refs = self.published()?;
+        refs.borrow_if_live(&refs.measurement)
     }
 }
 
-impl<T> InitPermit<'_, T> {
+impl<T, M> InitPermit<'_, T, M> {
     fn publish_to<U>(
         self,
         owner: U,
-        proxy: PublishedProxy<T>,
+        refs: PublishedRefs<T, M>,
         install: impl FnOnce(U) -> bool,
     ) -> Result<(), &'static str> {
         if !install(owner) {
             return Err("Android product runtime is already managed");
         }
         self.0
-            .proxy
-            .set(proxy)
-            .map_err(|_| "Android product proxy is already published")?;
+            .refs
+            .set(refs)
+            .map_err(|_| "Android product runtime references are already published")?;
         self.0.phase.store(PUBLISHED, Ordering::Release);
         Ok(())
     }
 }
 
-impl<T> Drop for InitPermit<'_, T> {
+impl<T, M> Drop for InitPermit<'_, T, M> {
     fn drop(&mut self) {
         // A partial bootstrap may have registered native callbacks. Never
         // restart it in the same process; a cold process has a fresh slot.
@@ -131,11 +149,11 @@ impl<T> Drop for InitPermit<'_, T> {
 }
 
 #[cfg(target_os = "android")]
-static PRODUCT_INIT: InitWitness<ProxyRuntime> = InitWitness::new();
+static PRODUCT_INIT: InitWitness<ProxyRuntime, MeasurementSchedulerOwner> = InitWitness::new();
 
 #[cfg(target_os = "android")]
 #[must_use = "dropping the permit retires this process's incomplete initialization"]
-pub(crate) struct AndroidInitPermit(InitPermit<'static, ProxyRuntime>);
+pub(crate) struct AndroidInitPermit(InitPermit<'static, ProxyRuntime, MeasurementSchedulerOwner>);
 
 /// The host's selected profile, not a path proposed by early JNI or the renderer.
 #[cfg(any(target_os = "android", test))]
@@ -223,8 +241,12 @@ impl StartingAndroidProduct {
         install: impl FnOnce(AppRuntime) -> bool,
     ) -> Result<(), &'static str> {
         let Self { permit, runtime } = self;
-        let proxy = PublishedProxy::new(runtime.android_publication_lifetime(), &runtime.proxy);
-        permit.0.publish_to(runtime, proxy, install)
+        let refs = PublishedRefs::new(
+            runtime.android_publication_lifetime(),
+            &runtime.proxy,
+            &runtime.measurement_scheduler,
+        );
+        permit.0.publish_to(runtime, refs, install)
     }
 }
 
@@ -238,6 +260,27 @@ pub(crate) fn claim() -> Result<AndroidInitPermit, InitRefusal> {
 #[cfg(target_os = "android")]
 pub(crate) fn published_proxy() -> Option<Arc<ProxyRuntime>> {
     PRODUCT_INIT.published_proxy()
+}
+
+/// Only a main-window lifecycle receipt should reach this process adapter.
+#[cfg(target_os = "android")]
+pub(crate) enum MeasurementLifecycle {
+    Resumed,
+    Suspended,
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn measurement_lifecycle(event: MeasurementLifecycle) {
+    let Some(owner) = PRODUCT_INIT.published_measurement() else {
+        return;
+    };
+    let Some(scheduler) = owner.get() else {
+        return;
+    };
+    match event {
+        MeasurementLifecycle::Resumed => scheduler.on_resumed(),
+        MeasurementLifecycle::Suspended => scheduler.on_suspended(),
+    }
 }
 
 #[cfg(test)]
@@ -289,6 +332,7 @@ mod tests {
     struct Owner {
         lifetime: AndroidPublicationLifetime,
         proxy: Arc<u8>,
+        measurement: Arc<OnceLock<u8>>,
     }
 
     impl Owner {
@@ -296,10 +340,11 @@ mod tests {
             Self {
                 lifetime: AndroidPublicationLifetime::default(),
                 proxy: Arc::new(73),
+                measurement: Arc::new(OnceLock::new()),
             }
         }
-        fn publication(&self) -> PublishedProxy<u8> {
-            PublishedProxy::new(&self.lifetime, &self.proxy)
+        fn publication(&self) -> PublishedRefs<u8, OnceLock<u8>> {
+            PublishedRefs::new(&self.lifetime, &self.proxy, &self.measurement)
         }
     }
 
@@ -313,12 +358,13 @@ mod tests {
         let publication = owner.publication();
         assert!(permit.publish_to(owner, publication, |_| false).is_err());
         assert!(process.published_proxy().is_none());
+        assert!(process.published_measurement().is_none());
         assert!(matches!(process.claim(), Err(InitRefusal::Abandoned)));
     }
 
     #[test]
     fn dropped_bootstrap_never_restores_another_claim() {
-        let process: InitWitness<u8> = InitWitness::new();
+        let process: InitWitness<u8, OnceLock<u8>> = InitWitness::new();
         drop(process.claim().unwrap());
         assert!(matches!(process.claim(), Err(InitRefusal::Abandoned)));
         assert!(process.published_proxy().is_none());
@@ -375,6 +421,31 @@ mod tests {
         assert!(process.published_proxy().is_none());
         assert_eq!(*in_flight, 73);
         assert!(matches!(process.claim(), Err(InitRefusal::Published)));
+    }
+
+    #[test]
+    fn measurement_publication_observes_late_install_in_the_same_owner_slot() {
+        let process = InitWitness::new();
+        let permit = process.claim().unwrap();
+        let owner = Owner::new();
+        let refs = owner.publication();
+        let mut installed = None;
+        permit
+            .publish_to(owner, refs, |owner| {
+                assert!(process.published_measurement().is_none());
+                installed = Some(owner);
+                true
+            })
+            .unwrap();
+        let managed = installed.as_ref().unwrap();
+        let slot = process.published_measurement().unwrap();
+        assert!(Arc::ptr_eq(&slot, &managed.measurement));
+        assert!(slot.get().is_none());
+        managed.measurement.set(9).unwrap();
+        assert_eq!(process.published_measurement().unwrap().get(), Some(&9));
+        drop(installed.take().unwrap());
+        assert!(process.published_measurement().is_none());
+        assert_eq!(slot.get(), Some(&9));
     }
 
     #[test]

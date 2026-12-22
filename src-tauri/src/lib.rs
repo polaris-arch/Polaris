@@ -1819,6 +1819,11 @@ pub fn run() {
             {
                 scheduler.on_resume(app_handle.clone());
             }
+            #[cfg(target_os = "android")]
+            android_product_init::measurement_lifecycle(
+                android_product_init::MeasurementLifecycle::Resumed,
+            );
+            #[cfg(target_os = "ios")]
             if let Some(scheduler) = app_handle
                 .try_state::<AppRuntime>()
                 .and_then(|runtime| runtime.inner().measurement_scheduler.get())
@@ -1851,6 +1856,11 @@ pub fn run() {
                     );
                 });
             }
+            #[cfg(target_os = "android")]
+            android_product_init::measurement_lifecycle(
+                android_product_init::MeasurementLifecycle::Suspended,
+            );
+            #[cfg(target_os = "ios")]
             if let Some(scheduler) = app_handle
                 .try_state::<AppRuntime>()
                 .and_then(|runtime| runtime.inner().measurement_scheduler.get())
