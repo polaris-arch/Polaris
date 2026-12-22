@@ -362,11 +362,11 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   override fun apkInstallPermissionHost(): NativeApkInstallPermissionHost? = apkPermissionHost
   private val backupFilePicker by viewModels<BackupFilePicker>()
   private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
-  private var pendingWifiPermission: ((Boolean) -> Unit)? = null
+  private val wifiScenePermissionResult = WifiScenePermissionResult()
   // Give the scene request its own Activity result so another plugin's permission prompt cannot replace it.
   private val wifiPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
     AssociatedWifi.hostPermissionChanged()
-    finishWifiPermission(hasPreciseWifiPermission(this))
+    wifiScenePermissionResult.finish(hasPreciseWifiPermission(this))
   }
   // 授权框开着时首页先不提醒；关掉后本 Activity 回到前台，`onResume` 会叫首页再问一次。
   private var localNetworkAsking = false
@@ -546,7 +546,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   }
 
   override fun onDestroy() {
-    finishWifiPermission(false)
+    wifiScenePermissionResult.finish(false)
     quickConnect.close()
     val installer = apkPermissionHost
     apkPermissionHost = null
@@ -561,25 +561,15 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   }
 
   override fun requestWifiScenePermission(complete: (Boolean) -> Unit) {
-    if (pendingWifiPermission != null) {
-      complete(hasPreciseWifiPermission(this))
-      return
-    }
-    pendingWifiPermission = complete
-    try {
+    wifiScenePermissionResult.request(
+      complete,
+      readPermission = { hasPreciseWifiPermission(this) },
+    ) {
       wifiPermissionLauncher.launch(arrayOf(
         Manifest.permission.ACCESS_COARSE_LOCATION,
         Manifest.permission.ACCESS_FINE_LOCATION,
       ))
-    } catch (_: IllegalStateException) {
-      finishWifiPermission(false)
     }
-  }
-
-  private fun finishWifiPermission(granted: Boolean) {
-    val complete = pendingWifiPermission
-    pendingWifiPermission = null
-    complete?.invoke(granted)
   }
 
   /**

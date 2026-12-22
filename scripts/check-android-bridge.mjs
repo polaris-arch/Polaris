@@ -1652,33 +1652,45 @@ a14SelfCheck();
   contains('foreground gate', plugin, `private fun installActivityResumed(): Boolean =
     !activity.isFinishing && !activity.isDestroyed &&
     (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true`);
+  const result = load('WifiScenePermissionResult.kt');
+  if (/app\.tauri|androidx|import android\./.test(result)) {
+    fail('A16 Wi-Fi reply must not depend on the Activity Result framework or old transport');
+  }
+  contains('one result owner per current Activity', main, `
+    private val wifiScenePermissionResult = WifiScenePermissionResult()`);
   contains('separate activity-result launcher rechecks OS state', main, `
     private val wifiPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
       AssociatedWifi.hostPermissionChanged()
-      finishWifiPermission(hasPreciseWifiPermission(this))
+      wifiScenePermissionResult.finish(hasPreciseWifiPermission(this))
     }`);
-  same('duplicates do not replace the request', kotlinFnBody(main, 'requestWifiScenePermission'), `{
-    if (pendingWifiPermission != null) {
-      complete(hasPreciseWifiPermission(this))
-      return
-    }
-    pendingWifiPermission = complete
-    try {
+  same('real Activity still owns the original permissions', kotlinFnBody(main, 'requestWifiScenePermission'), `{
+    wifiScenePermissionResult.request(complete, readPermission = { hasPreciseWifiPermission(this) },) {
       wifiPermissionLauncher.launch(arrayOf(
         Manifest.permission.ACCESS_COARSE_LOCATION,
         Manifest.permission.ACCESS_FINE_LOCATION,
       ))
-    } catch (_: IllegalStateException) {
-      finishWifiPermission(false)
     }
   }`);
-  same('clear before notifying; late reply is ignored', kotlinFnBody(main, 'finishWifiPermission'), `{
-    val complete = pendingWifiPermission
-    pendingWifiPermission = null
-    complete?.invoke(granted)
+  same('duplicates do not replace the original request', kotlinFnBody(result, 'request'), `{
+    if (pending != null) {
+      reply(readPermission())
+      return
+    }
+    val request = Request(reply)
+    pending = request
+    try {
+      launch()
+    } catch (_: IllegalStateException) {
+      if (pending === request) finish(false)
+    }
+  }`);
+  same('clear before notifying; late reply is ignored', kotlinFnBody(result, 'finish'), `{
+    val request = pending
+    pending = null
+    request?.reply?.invoke(granted)
   }`);
   const destroy = compact(kotlinFnBody(main, 'onDestroy') ?? '');
-  if (!destroy.startsWith('{finishWifiPermission(false)') || !destroy.endsWith('super.onDestroy()}')) {
+  if (!destroy.startsWith('{wifiScenePermissionResult.finish(false)') || !destroy.endsWith('super.onDestroy()}')) {
     fail('A16 Wi-Fi scene changed: destroying the current host must clear its pending reply');
   }
 }
