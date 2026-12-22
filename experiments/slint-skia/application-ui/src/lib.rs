@@ -229,7 +229,7 @@ impl HomeApplicationState {
     fn view_at(&self, now_ms: u64) -> HomeViewModel {
         let trend = self.traffic.view(now_ms);
         let traffic_axis_upper = (!trend.upload_path.is_empty() || !trend.download_path.is_empty())
-            .then(|| format!("{} B/s", trend.scale_max_bps));
+            .then(|| display_rate(trend.scale_max_bps));
         HomeViewModel {
             label: match self.phase {
                 CorePhase::Loading => PhaseLabel::Loading,
@@ -261,7 +261,45 @@ pub struct HomeViewCursor {
 }
 
 fn rate_text(value: Option<u64>) -> String {
-    value.map_or_else(|| "—".to_string(), |value| format!("{value} B/s"))
+    value.map_or_else(|| "—".to_string(), |value| display_rate(u128::from(value)))
+}
+
+/// Match the existing Home chart's 1024-based fmtRate captions, including
+/// the final TB unit. Only the caption rounds; chart geometry keeps exact bytes.
+fn display_rate(bytes: u128) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B/s");
+    }
+    let mut unit = 1;
+    let mut divisor = 1024;
+    while unit < UNITS.len() - 1 && bytes >= divisor * 1024 {
+        divisor *= 1024;
+        unit += 1;
+    }
+    let whole = bytes / divisor;
+    let precision = if whole >= 100 {
+        0
+    } else if whole >= 10 {
+        1
+    } else {
+        2
+    };
+    let factor = 10_u128.pow(precision);
+    // Decimal half-up for nonnegative values; don't run the u128 axis
+    // through a lossy float (the widest ceiling may be above u64).
+    let rounded = whole * factor + (bytes % divisor * factor + divisor / 2) / divisor;
+    let name = UNITS[unit];
+    if precision == 0 {
+        format!("{rounded} {name}/s")
+    } else {
+        format!(
+            "{}.{:0width$} {name}/s",
+            rounded / factor,
+            rounded % factor,
+            width = precision as usize,
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -538,6 +576,26 @@ mod tests {
     }
 
     #[test]
+    fn rate_caption_matches_current_home_units_precision_and_measured_zero() {
+        for (bytes, expected) in [
+            (0, "0 B/s"),
+            (1023, "1023 B/s"),
+            (1024, "1.00 KB/s"),
+            (1152, "1.13 KB/s"),
+            (10_496, "10.3 KB/s"),
+            (102_912, "101 KB/s"),
+            (1_048_575, "1024 KB/s"),
+            (1_048_576, "1.00 MB/s"),
+            (1_073_741_824, "1.00 GB/s"),
+            (1_099_511_627_776, "1.00 TB/s"),
+            (20_000_000_000_000_000_000, "18189894 TB/s"),
+        ] {
+            assert_eq!(display_rate(bytes), expected);
+        }
+        assert_eq!(rate_text(None), "—");
+    }
+
+    #[test]
     fn traffic_axis_only_describes_the_existing_visible_history_and_its_exact_scale() {
         let mut state = HomeApplicationState::default();
         state.observe_core(
@@ -560,7 +618,7 @@ mod tests {
             observed_at_ms: 2000,
             measured: Some((0, 0)),
         });
-        assert_eq!(state.view().traffic_axis_upper.as_deref(), Some("1024 B/s"));
+        assert_eq!(state.view().traffic_axis_upper.as_deref(), Some("1.00 KB/s"));
         state.observe_rates(RateSample {
             generation: 9,
             observed_at_ms: 3000,
@@ -570,7 +628,7 @@ mod tests {
         let observed = state.view_since_at(&mut cursor, 3000).unwrap();
         assert_eq!(
             observed.traffic_axis_upper.as_deref(),
-            Some("20000000000000000000 B/s")
+            Some("18189894 TB/s")
         );
         assert!(!observed.upload_path.is_empty() && !observed.download_path.is_empty());
         let retained = state.view_since_at(&mut cursor, 5001).unwrap();

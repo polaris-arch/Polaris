@@ -714,6 +714,45 @@ mod checks {
     }
 
     #[test]
+    fn mounted_flow_uses_current_app_rate_units_for_captions_and_axis() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 390);
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Direct,
+        );
+        for at in [1_000, 2_000] {
+            state.observe_rates(RateSample {
+                generation: 8,
+                observed_at_ms: at,
+                measured: Some((10_496, 1_048_576)),
+            });
+        }
+        let initial = state.view_since_at(&mut cursor, 2_000).unwrap();
+        app.set_home(binding::model(&initial));
+        assert_eq!(app.get_home().upload.as_str(), "10.3 KB/s");
+        assert_eq!(app.get_home().download.as_str(), "1.00 MB/s");
+        assert_eq!(app.get_home().download_path.as_str(), initial.download_path);
+        let axis = "Traffic Trend · Last 60 seconds · 0 B/s – 1.91 MB/s";
+        labeled(&app, axis);
+
+        let stale = state.view_since_at(&mut cursor, 4_001).unwrap();
+        app.set_home(binding::model(&stale));
+        assert_eq!(app.get_home().upload.as_str(), "—");
+        assert_eq!(app.get_home().download.as_str(), "—");
+        labeled(&app, axis); // Historic curve still uses its shared physical scale.
+    }
+
+    #[test]
     fn flow_empty_copy_does_not_confuse_live_zero_or_expiry_with_loading() {
         use polaris_application_ui::{
             CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
