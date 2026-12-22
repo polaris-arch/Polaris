@@ -1,5 +1,6 @@
 //! Shared UI read contracts. Platform VPN adoption and the window event loop
 //! remain responsibilities of the caller; this code never starts a Core.
+use polaris_unlock::{detector::unix_millis, UnlockSnapshot};
 use serde_json::Value;
 
 #[cfg(all(desktop, feature = "slint-desktop-host"))]
@@ -51,6 +52,16 @@ impl<'a> UiReadDispatch<'a> {
         project: impl FnOnce(Value) -> T,
     ) -> Result<T, polaris_store::StoreError> {
         self.owner.config().load_full().map(project)
+    }
+
+    /// Existing network-detection hydration only. The unlock owner controls
+    /// outlet invalidation and TTL; this read never runs a detector or
+    /// refreshes Core status. The consumer still owns event/response ordering.
+    pub(crate) fn network_detection_snapshot(&self) -> Option<UnlockSnapshot> {
+        if !self.owner.proxy().status().running {
+            return None;
+        }
+        self.owner.unlock().peek(unix_millis())
     }
 
     /// Existing product pending-details query, including the revert preview.

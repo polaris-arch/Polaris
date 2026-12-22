@@ -24,6 +24,7 @@ use crate::runtime::unlock::{
     unlock_gate_reason, BroadcastSink, UnlockEventSink, WARM_RECHECK_DELAY_MS,
 };
 use crate::runtime::AppRuntime;
+use crate::ui_read::UiReadDispatch;
 use polaris_unlock_transport::UnlockClient;
 
 use super::manual_network::{GuardedUnlock, ManualBindingGuard, ManualCheckFailure};
@@ -447,10 +448,7 @@ pub async fn unlock_run(
 )]
 #[tauri::command]
 pub fn unlock_get(state: State<'_, AppRuntime>) -> ApiResponse<Option<UnlockSnapshot>> {
-    if !state.proxy().status().running {
-        return ApiResponse::ok(None);
-    }
-    ApiResponse::ok(state.unlock().peek(unix_millis()))
+    ApiResponse::ok(UiReadDispatch::from_owner(&state).network_detection_snapshot())
 }
 
 #[cfg(test)]

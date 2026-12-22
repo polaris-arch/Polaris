@@ -574,7 +574,7 @@ fn invalid_selected_target_is_rejected_before_start_and_context_is_metadata_only
 
 #[test]
 fn passive_and_automatic_entrypoints_do_not_request_normal_start() {
-    use crate::commands::guard_scan::top_level_fn_body;
+    use crate::commands::guard_scan::{impl_method_body, top_level_fn_body};
     use crate::test_support::crate_source;
     for (source, signature) in [
         (
@@ -596,6 +596,21 @@ fn passive_and_automatic_entrypoints_do_not_request_normal_start() {
             !body.contains("await_normal_main")
                 && !body.contains("normal_start_completion")
                 && !body.contains("manual_network_check")
+        );
+    }
+    let shared = crate_source("ui_read.rs");
+    let hydration = impl_method_body(&shared, "    pub(crate) fn network_detection_snapshot(");
+    assert!(hydration.contains("self.owner.unlock().peek(unix_millis())"));
+    for forbidden in [
+        "await_normal_main",
+        "normal_start_completion",
+        "manual_network_check",
+        ".await",
+        ".run(",
+    ] {
+        assert!(
+            !hydration.contains(forbidden),
+            "passive hydration cannot call {forbidden}"
         );
     }
 }

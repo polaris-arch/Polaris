@@ -755,6 +755,39 @@ fn peek_none_when_empty() {
     assert!(runtime().peek(0).is_none());
 }
 
+#[test]
+fn hydration_peek_preserves_the_receipt_until_exact_ttl_or_outlet_invalidation() {
+    let runtime = runtime();
+    let snapshot = UnlockSnapshot {
+        results: [(
+            ServiceId::Chatgpt.as_str().into(),
+            UnlockResult::new(UnlockStatus::Restricted),
+        )]
+        .into_iter()
+        .collect(),
+        checked_at: Some(1_000),
+        ..Default::default()
+    };
+    let publish = || {
+        *runtime.cache.lock().unwrap() = Some(Cached {
+            snapshot: snapshot.clone(),
+            stored_at_ms: 1_000,
+            ttl_ms: 100,
+        });
+    };
+    publish();
+    assert_eq!(runtime.peek(1_099), Some(snapshot.clone()));
+    assert_eq!(runtime.peek(1_100), None);
+    publish();
+    let epoch = runtime.epoch();
+    {
+        let _commit = runtime.commit_lock.lock().unwrap();
+        runtime.invalidate_locked(false);
+    }
+    assert_ne!(runtime.epoch(), epoch);
+    assert_eq!(runtime.peek(1_050), None);
+}
+
 // ── A7 · 出口变判准（四写腿共用谓词）：old != new 各组合，含 →null ────────────────
 // 打断（恒 true / 恒 false）→ 对应断言转红：
 //   恒 true → 「重选同一节点 / 始终无选中不失效」转红（白刷探测）；
