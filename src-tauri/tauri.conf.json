@@ -100,7 +100,7 @@
       "minimumSystemVersion": "13.0",
       "signingIdentity": null,
       "entitlements": null,
-      "infoPlist": "Info.macos.plist",
+      "infoPlist": "../packaging/macos-metadata/Info.macos.plist",
       "files": {
         "Resources/en.lproj/InfoPlist.strings": "../packaging/macos-localizations/en.lproj/InfoPlist.strings",
         "Resources/zh-Hans.lproj/InfoPlist.strings": "../packaging/macos-localizations/zh-Hans.lproj/InfoPlist.strings",

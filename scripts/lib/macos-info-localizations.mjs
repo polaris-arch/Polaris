@@ -1,4 +1,11 @@
 // Source paths are relative to the live producer's app directory; destinations to .app/Contents.
+export const macosInfoOverrideSource = '../packaging/macos-metadata/Info.macos.plist';
+
+export function macosInfoOverrideViolations(config) {
+  return config.bundle?.macOS?.infoPlist === macosInfoOverrideSource ? []
+    : [`bundle.macOS.infoPlist must bind "${macosInfoOverrideSource}"`];
+}
+
 const locales = ['en', 'zh-Hans', 'zh-Hant', 'ru', 'fa'];
 
 export const macosInfoLocalizationRows = Object.freeze(locales.map(locale => {

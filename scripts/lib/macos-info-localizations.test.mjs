@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { macosInfoLocalizationRows, macosInfoLocalizationViolations } from './macos-info-localizations.mjs';
+import { macosInfoLocalizationRows, macosInfoLocalizationViolations, macosInfoOverrideSource, macosInfoOverrideViolations } from './macos-info-localizations.mjs';
 import { classifyImpact } from '../classify-ci-impact.mjs';
 
 const sourceRoot = fileURLToPath(new URL('../../src-tauri/', import.meta.url));
@@ -58,4 +58,33 @@ test('macOS localized InfoPlist source swaps and dropped bindings fail separatel
     assert.ok(violations.some(line => line.includes(destination)));
   }
   assert.ok(!violations.some(line => line.includes(ru.destination)));
+});
+
+test('both macOS producers inherit the relocated metadata override without losing their implicit plist', () => {
+  const cfg = config();
+  assert.deepEqual(macosInfoOverrideViolations(cfg), []);
+  const old = 'Info.macos.plist';
+  assert.equal(lstatSync(join(sourceRoot, old), { throwIfNoEntry: false }), undefined);
+  assert.match(readFileSync(join(sourceRoot, 'Info.plist'), 'utf8'), /<key>CFBundleLocalizations<\/key>/);
+  const override = join(sourceRoot, macosInfoOverrideSource);
+  const stat = lstatSync(override);
+  assert.ok(stat.isFile());
+  if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o644);
+  assert.match(readFileSync(override, 'utf8'), /<key>NSLocationUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
+  for (const arch of ['arm64', 'x64']) {
+    const overlay = JSON.parse(readFileSync(join(sourceRoot, `tauri.macos-${arch}.conf.json`), 'utf8'));
+    assert.equal(overlay.bundle.macOS?.infoPlist, undefined);
+  }
+  for (const path of [`src-tauri/${old}`, macosInfoOverrideSource.slice(3)]) {
+    const impact = classifyImpact([path]);
+    assert.deepEqual(impact.platforms, ['macos-arm64', 'macos-x64']);
+    assert.equal(impact.android, false);
+    assert.equal(impact.kernel, false);
+    assert.equal(impact.preflight, true);
+    assert.deepEqual(impact.unregisteredScopes, []);
+  }
+  for (const infoPlist of [old, null, 'Info.plist']) {
+    cfg.bundle.macOS.infoPlist = infoPlist;
+    assert.equal(macosInfoOverrideViolations(cfg).length, 1);
+  }
 });
