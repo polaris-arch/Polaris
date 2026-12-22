@@ -420,10 +420,9 @@ fn erased_owner_keeps_exact_terminal_publication_if_enqueue_fails() {
     let (terminal, _) =
         session.publish_operation(operation, UpdatePopupState::no_update(Some("v2".into())));
     let terminal = terminal.unwrap();
-    let effect = session.transport().clone();
     let mut slot = Some(session);
     assert_eq!(
-        terminal.dismiss(&mut slot, || effect.enqueue_close()),
+        terminal.dismiss_attached(&mut slot),
         Err("fixture refused close".to_owned())
     );
     assert!(terminal.matches(slot.as_ref().unwrap()));
@@ -432,11 +431,11 @@ fn erased_owner_keeps_exact_terminal_publication_if_enqueue_fails() {
 
     transport.close_refused.store(false, Ordering::Relaxed);
     assert_eq!(
-        terminal.dismiss(&mut slot, || effect.enqueue_close()),
+        terminal.dismiss_attached(&mut slot),
         Ok(true)
     );
     assert_eq!(
-        terminal.dismiss(&mut slot, || effect.enqueue_close()),
+        terminal.dismiss_attached(&mut slot),
         Ok(false)
     );
     assert!(slot.is_none());

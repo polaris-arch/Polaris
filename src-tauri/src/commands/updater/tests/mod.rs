@@ -2148,23 +2148,27 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     let host = crate::test_support::crate_code("runtime/update_popup.rs");
     let show = top_level_fn_body(&host, "pub fn show_update_popup(");
     let seed = show.find("RuntimePopupSession::new(transport.clone())").unwrap();
-    let bind = show.find(".set(win.clone())").unwrap();
+    let bind = show.find("transport.attach_window(win.clone())").unwrap();
     let publish = show.find("*slot = Some(session)").unwrap();
     assert!(seed < bind && bind < publish);
-    for anchor in [
-        "pub(crate) fn close_update_popup_if_current(",
-        "pub(crate) fn close_update_popup(",
-    ] {
-        let close = top_level_fn_body(&host, anchor);
-        let borrow = close.find("Arc::clone(session.transport())").unwrap();
-        let receipt = close.find("receipt.dismiss(&mut slot").unwrap();
-        let enqueue = close.find("transport.enqueue_close()").unwrap();
-        assert!(borrow < receipt && receipt < enqueue);
-        assert!(!close.contains("get_webview_window"));
-    }
+    let attach = impl_method_body(&host, "    fn attach_window(");
+    assert!(attach.contains("tauri::WindowEvent::Destroyed"));
+    assert!(!attach.contains("get_webview_window"));
+    let timer = top_level_fn_body(&host, "pub(crate) fn close_update_popup_if_current(");
+    let lock = timer.find(".lock()").unwrap();
+    let dismiss = timer.find("receipt.dismiss_attached(&mut slot)").unwrap();
+    assert!(lock < dismiss);
+    assert!(!timer.contains("get_webview_window"));
+
+    let close = top_level_fn_body(&host, "pub(crate) fn close_update_popup(");
+    let borrow = close.find("Arc::clone(session.transport())").unwrap();
+    let receipt = close.find("receipt.dismiss(&mut slot").unwrap();
+    let enqueue = close.find("transport.enqueue_close()").unwrap();
+    assert!(borrow < receipt && receipt < enqueue);
+    assert!(!close.contains("get_webview_window"));
     let close = impl_method_body(&host, "    fn enqueue_close(&self) -> Result<(), String>");
     let stored_handle = close.find(".window").unwrap();
-    let queue = close.find("queue_popup_close(window)").unwrap();
+    let queue = close.find("queue_popup_close(&window.handle)").unwrap();
     assert!(stored_handle < queue);
     assert!(!close.contains("get_webview_window"));
 }

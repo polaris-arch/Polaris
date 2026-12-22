@@ -115,19 +115,24 @@ impl PopupAutoClose {
             && session.last_state().is_some()
     }
 
-    /// Match and enqueue dismissal under the host's session lock. The callback
-    /// must be nonblocking and address the matched window instance, not a later
-    /// lookup by label. A rejected enqueue preserves the current session.
-    pub fn dismiss<T: PopupTransport, E>(
+    /// Under the host's existing session lock, close only through the
+    /// transport attached to this exact terminal publication. Its nonblocking
+    /// enqueue must target the window instance, not a lookup by label.
+    ///
+    /// Success consumes the session, not proof of physical destruction.
+    /// Only the platform's lifecycle event can supply that evidence.
+    ///
+    /// # Errors
+    /// The window was not attached or its transport refused the enqueue. The
+    /// matched session remains current on error.
+    pub fn dismiss_attached<T: PopupTransport>(
         self,
         slot: &mut Option<PopupSession<T>>,
-        enqueue: impl FnOnce() -> Result<(), E>,
-    ) -> Result<bool, E> {
-        let matches = slot.as_ref().is_some_and(|session| self.matches(session));
-        if !matches {
+    ) -> Result<bool, String> {
+        let Some(session) = slot.as_ref().filter(|session| self.matches(session)) else {
             return Ok(false);
-        }
-        enqueue()?;
+        };
+        session.transport().enqueue_close()?;
         *slot = None;
         Ok(true)
     }

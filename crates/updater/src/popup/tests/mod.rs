@@ -1,5 +1,5 @@
 use super::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// 记录型 transport：把推送过的状态与窗高留痕，供断言。
 #[derive(Debug, Default)]
@@ -137,6 +137,32 @@ fn owner_show_does_not_convert_publication_failure_to_replacement_permission() {
     ));
     assert_eq!(session.generation(), generation);
     assert_eq!(session.last_state().unwrap().version.as_deref(), Some("v3"));
+}
+
+#[derive(Default)]
+struct CloseRecordingTransport {
+    publication: RecordingTransport,
+    attempts: Cell<usize>,
+    rejected: Cell<bool>,
+}
+
+impl PopupTransport for CloseRecordingTransport {
+    fn send_state(&self, state: PopupPublication<'_>) -> Result<(), String> {
+        self.publication.send_state(state)
+    }
+
+    fn set_content_height(&self, height: u32) -> Result<(), String> {
+        self.publication.set_content_height(height)
+    }
+
+    fn enqueue_close(&self) -> Result<(), String> {
+        self.attempts.set(self.attempts.get() + 1);
+        if self.rejected.get() {
+            Err("closed event loop".to_owned())
+        } else {
+            Ok(())
+        }
+    }
 }
 
 // ── #300/#301 不变式 ──
@@ -891,27 +917,16 @@ fn auto_close_requires_the_expected_terminal_phase() {
 
 #[test]
 fn auto_close_dismisses_one_exact_publication_even_after_replay() {
-    let mut session = PopupSession::new(RecordingTransport::default());
+    let transport = Arc::new(CloseRecordingTransport::default());
+    let mut session = PopupSession::new(Arc::clone(&transport));
     session.open(UpdatePopupState::no_update(None));
     let receipt = session.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
     assert!(session.replay().unwrap());
     let mut slot = Some(session);
-    let mut enqueued = 0;
-    assert_eq!(
-        receipt.dismiss(&mut slot, || {
-            enqueued += 1;
-            Ok::<_, ()>(())
-        }),
-        Ok(true)
-    );
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(true));
     assert!(slot.is_none());
-    assert_eq!(
-        receipt.dismiss(&mut slot, || -> Result<(), ()> {
-            panic!("an already dismissed window must not be targeted")
-        }),
-        Ok(false)
-    );
-    assert_eq!(enqueued, 1);
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(false));
+    assert_eq!(transport.attempts.get(), 1);
 }
 
 #[test]
@@ -921,12 +936,7 @@ fn auto_close_does_not_target_a_reopened_window_with_the_same_phase() {
     let receipt = session.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
     session.open(UpdatePopupState::no_update(None));
     let mut slot = Some(session);
-    assert_eq!(
-        receipt.dismiss(&mut slot, || -> Result<(), ()> {
-            panic!("a replacement generation must not be targeted")
-        }),
-        Ok(false)
-    );
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(false));
     assert!(slot.is_some());
 }
 
@@ -940,12 +950,7 @@ fn auto_close_does_not_target_a_newer_publication_in_the_same_window() {
         .reuse(UpdatePopupState::no_update(Some("v3".to_owned())))
         .unwrap();
     let mut slot = Some(session);
-    assert_eq!(
-        receipt.dismiss(&mut slot, || -> Result<(), ()> {
-            panic!("a newer publication must not be targeted")
-        }),
-        Ok(false)
-    );
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(false));
     assert_eq!(slot.as_ref().unwrap().generation(), generation);
     assert_eq!(
         slot.unwrap().last_state().unwrap().version.as_deref(),
@@ -955,16 +960,22 @@ fn auto_close_does_not_target_a_newer_publication_in_the_same_window() {
 
 #[test]
 fn auto_close_preserves_owner_if_window_enqueue_fails() {
-    let mut session = PopupSession::new(RecordingTransport::default());
+    let transport = Arc::new(CloseRecordingTransport::default());
+    transport.rejected.set(true);
+    let mut session = PopupSession::new(Arc::clone(&transport));
     session.open(UpdatePopupState::done(None, "/tmp/test-package"));
     let receipt = session.auto_close_receipt(PopupPhase::Done).unwrap();
     let mut slot = Some(session);
     assert_eq!(
-        receipt.dismiss(&mut slot, || Err("closed event loop")),
-        Err("closed event loop")
+        receipt.dismiss_attached(&mut slot),
+        Err("closed event loop".to_owned())
     );
     assert!(slot.is_some());
-    assert_eq!(receipt.dismiss(&mut slot, || Ok::<_, ()>(())), Ok(true));
+    assert_eq!(transport.attempts.get(), 1);
+    transport.rejected.set(false);
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(true));
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(false));
+    assert_eq!(transport.attempts.get(), 2);
 }
 
 #[test]

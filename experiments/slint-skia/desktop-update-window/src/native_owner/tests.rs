@@ -5,29 +5,60 @@ use polaris_updater::{
     popup::{PopupAction, UpdatePopupState, DONE_AUTO_CLOSE_MS, NO_UPDATE_AUTO_CLOSE_MS},
     state::PopupPhase,
 };
-use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{
+    platform::{PointerEventButton, WindowEvent},
+    Weak,
+};
 
 use super::*;
 
-struct NoEffects;
-impl PopupTransport for NoEffects {
+struct FixtureTransport {
+    owner: std::rc::Weak<Owner>,
+    attached: RefCell<Option<Weak<UpdatePopupFixture>>>,
+}
+
+impl PopupTransport for FixtureTransport {
     fn send_state(&self, _: polaris_updater::popup::PopupPublication<'_>) -> Result<(), String> {
         Ok(())
     }
     fn set_content_height(&self, _: u32) -> Result<(), String> {
         Ok(())
     }
+
+    fn enqueue_close(&self) -> Result<(), String> {
+        let owner = self.owner.upgrade().ok_or("owner no longer exists")?;
+        assert!(
+            owner.slot.try_lock().is_err(),
+            "only nonblocking enqueue may occur under lock"
+        );
+        owner.close_attempts.set(owner.close_attempts.get() + 1);
+        if owner.reject.get() {
+            return Err("test queue closed".into());
+        }
+        let window = self.attached.borrow().clone().ok_or("window not attached")?;
+        owner.queued.borrow_mut().push(window.clone());
+        Timer::single_shot(owner.close_delay.get(), move || {
+            if let Some(window) = window.upgrade() {
+                window.hide().unwrap();
+            }
+        });
+        Ok(())
+    }
 }
 
 #[derive(Default)]
 struct Owner {
-    slot: Mutex<Option<PopupSession<NoEffects>>>,
+    slot: Mutex<Option<PopupSession<FixtureTransport>>>,
     dispatched: RefCell<Vec<AcceptedPopupAction>>,
+    queued: RefCell<Vec<Weak<UpdatePopupFixture>>>,
+    close_attempts: Cell<usize>,
+    close_delay: Cell<Duration>,
+    reject: Cell<bool>,
 }
 
 impl PopupOwner for Owner {
-    type Transport = NoEffects;
-    fn popup_slot(&self) -> &Mutex<Option<PopupSession<NoEffects>>> {
+    type Transport = FixtureTransport;
+    fn popup_slot(&self) -> &Mutex<Option<PopupSession<FixtureTransport>>> {
         &self.slot
     }
     fn dispatch(&self, source: PopupActionInput, action: AcceptedPopupAction) {
@@ -48,8 +79,11 @@ impl PopupOwner for Owner {
 }
 
 impl Owner {
-    fn open(&self, version: &str) {
-        let mut session = PopupSession::new(NoEffects);
+    fn open(self: &Rc<Self>, version: &str) {
+        let mut session = PopupSession::new(FixtureTransport {
+            owner: Rc::downgrade(self),
+            attached: RefCell::new(None),
+        });
         session.open(UpdatePopupState::remind(version, "v1"));
         *self.slot.lock().unwrap() = Some(session);
     }
@@ -77,10 +111,8 @@ struct Shell {
     owner: Rc<Owner>,
     stages: RefCell<Vec<Anchor>>,
     shows: Cell<usize>,
-    queued: RefCell<Vec<Weak<UpdatePopupFixture>>>,
-    close_delay: Cell<Duration>,
     replace_during_seed: Cell<bool>,
-    reject: Cell<bool>,
+    reject_attach: Cell<bool>,
 }
 
 impl Shell {
@@ -89,10 +121,8 @@ impl Shell {
             owner,
             stages: RefCell::new(Vec::new()),
             shows: Cell::new(0),
-            queued: RefCell::new(Vec::new()),
-            close_delay: Cell::new(Duration::ZERO),
             replace_during_seed: Cell::new(false),
-            reject: Cell::new(false),
+            reject_attach: Cell::new(false),
         }
     }
 }
@@ -112,7 +142,16 @@ impl NativeShell for Shell {
         self.stages.borrow_mut().push(anchor);
         if self.replace_during_seed.get() {
             self.owner.open("replacement");
+            return Ok(());
         }
+        if self.reject_attach.get() {
+            return Err("test attachment rejected".into());
+        }
+        let slot = self.owner.slot.lock().unwrap();
+        let transport = slot.as_ref().unwrap().transport();
+        let mut attached = transport.attached.borrow_mut();
+        assert!(attached.is_none(), "each session binds only its exact window");
+        *attached = Some(window.as_weak());
         Ok(())
     }
     fn show_without_activation(&self, window: &UpdatePopupFixture) -> Result<(), String> {
@@ -123,22 +162,6 @@ impl NativeShell for Shell {
         self.shows.set(self.shows.get() + 1);
         // Functional headless composition only; this is not an OS focus receipt.
         window.show().map_err(|e| e.to_string())
-    }
-    fn enqueue_dismiss(&self, window: Weak<UpdatePopupFixture>) -> Result<(), String> {
-        assert!(
-            self.owner.slot.try_lock().is_err(),
-            "only nonblocking enqueue may occur under lock"
-        );
-        if self.reject.get() {
-            return Err("test queue closed".into());
-        }
-        self.queued.borrow_mut().push(window.clone());
-        Timer::single_shot(self.close_delay.get(), move || {
-            if let Some(window) = window.upgrade() {
-                window.hide().unwrap();
-            }
-        });
-        Ok(())
     }
 }
 
@@ -265,8 +288,27 @@ fn startup_seed_replaced_before_reveal_never_activates_the_old_surface() {
 }
 
 #[test]
-fn actual_slint_timer_uses_original_deadline_and_replay_does_not_rearm() {
+fn rejected_native_attachment_never_shows_or_queues_close_and_owner_can_retry() {
     let (owner, shell, mut driver) = driver();
+    owner.open("v2");
+    shell.reject_attach.set(true);
+    assert_eq!(
+        driver.present(synthetic_evidence(), appearance(1), None),
+        Err("test attachment rejected".to_owned())
+    );
+    assert!(driver.mounted.is_none());
+    assert!(owner.slot.lock().unwrap().is_some());
+    assert!(owner.queued.borrow().is_empty());
+    assert_eq!(shell.shows.get(), 0);
+
+    shell.reject_attach.set(false);
+    assert_eq!(present(&mut driver, 1), Present::Opened);
+    assert_eq!(shell.shows.get(), 1);
+}
+
+#[test]
+fn actual_slint_timer_uses_original_deadline_and_replay_does_not_rearm() {
+    let (owner, _, mut driver) = driver();
     owner.open("v2");
     assert_eq!(present(&mut driver, 1), Present::Opened);
     owner.publish(UpdatePopupState::done(None, "/synthetic/polaris.deb"));
@@ -299,14 +341,14 @@ fn actual_slint_timer_uses_original_deadline_and_replay_does_not_rearm() {
     advance(1);
     assert_eq!(driver.last_dismissal(), Some(Dismissal::Enqueued));
     assert!(owner.slot.lock().unwrap().is_none());
-    assert_eq!(shell.queued.borrow().len(), 1);
+    assert_eq!(owner.queued.borrow().len(), 1);
     advance(1);
     assert!(!window(&driver).window().is_visible());
 }
 
 #[test]
 fn stale_terminal_timer_cannot_close_newer_publication_or_reopened_window() {
-    let (owner, shell, mut driver) = driver();
+    let (owner, _, mut driver) = driver();
     owner.open("v2");
     assert_eq!(present(&mut driver, 1), Present::Opened);
     let now = Instant::now();
@@ -323,7 +365,7 @@ fn stale_terminal_timer_cannot_close_newer_publication_or_reopened_window() {
     owner.publish(UpdatePopupState::remind("v3", "v1"));
     advance(NO_UPDATE_AUTO_CLOSE_MS);
     assert_eq!(driver.last_dismissal(), Some(Dismissal::Replaced));
-    assert!(shell.queued.borrow().is_empty());
+    assert!(owner.queued.borrow().is_empty());
     owner.publish(UpdatePopupState::no_update(Some("v3".into())));
     let second = owner.terminal(PopupPhase::NoUpdate);
     assert_eq!(
@@ -337,7 +379,7 @@ fn stale_terminal_timer_cannot_close_newer_publication_or_reopened_window() {
     owner.open("v4");
     advance(NO_UPDATE_AUTO_CLOSE_MS);
     assert_eq!(driver.last_dismissal(), Some(Dismissal::Replaced));
-    assert!(shell.queued.borrow().is_empty());
+    assert!(owner.queued.borrow().is_empty());
     assert_eq!(present(&mut driver, 1), Present::Opened);
     assert_eq!(driver.arm_at(second, now, now), ArmClose::Stale);
     assert!(owner.slot.lock().unwrap().is_some());
@@ -346,18 +388,21 @@ fn stale_terminal_timer_cannot_close_newer_publication_or_reopened_window() {
 
 #[test]
 fn close_enqueue_rejection_keeps_the_authority_and_surface() {
-    let (owner, shell, mut driver) = driver();
+    let (owner, _, mut driver) = driver();
     owner.open("v2");
     assert_eq!(present(&mut driver, 1), Present::Opened);
     owner.publish(UpdatePopupState::no_update(Some("v2".into())));
     let receipt = owner.terminal(PopupPhase::NoUpdate);
     let now = Instant::now();
-    shell.reject.set(true);
+    owner.reject.set(true);
     assert_eq!(driver.arm_at(receipt, now, now), ArmClose::Armed);
     advance(1);
     assert_eq!(driver.last_dismissal(), Some(Dismissal::EnqueueRejected));
+    assert_eq!(driver.arm_at(receipt, now, now), ArmClose::Duplicate);
+    advance(1);
+    assert_eq!(owner.close_attempts.get(), 1);
     assert!(owner.slot.lock().unwrap().is_some());
-    assert!(shell.queued.borrow().is_empty());
+    assert!(owner.queued.borrow().is_empty());
     assert!(window(&driver).window().is_visible());
 }
 
@@ -375,13 +420,13 @@ fn fallback_disposes_only_candidate_surface_and_keeps_the_session_for_legacy() {
     );
     assert!(!old.window().is_visible());
     assert!(owner.slot.lock().unwrap().is_some());
-    assert!(shell.queued.borrow().is_empty());
+    assert!(owner.queued.borrow().is_empty());
     assert_eq!(shell.shows.get(), 1);
 }
 
 #[test]
 fn delayed_attachment_uses_remaining_noupdate_time_not_a_new_three_seconds() {
-    let (owner, shell, mut driver) = driver();
+    let (owner, _, mut driver) = driver();
     owner.open("v2");
     assert_eq!(present(&mut driver, 1), Present::Opened);
     owner.publish(UpdatePopupState::no_update(Some("v2".into())));
@@ -396,19 +441,19 @@ fn delayed_attachment_uses_remaining_noupdate_time_not_a_new_three_seconds() {
     assert!(owner.slot.lock().unwrap().is_some());
     advance(1);
     assert!(owner.slot.lock().unwrap().is_none());
-    assert_eq!(shell.queued.borrow().len(), 1);
+    assert_eq!(owner.queued.borrow().len(), 1);
 }
 
 #[test]
 fn a_queued_close_and_held_old_gesture_cannot_target_a_reopened_component() {
-    let (owner, shell, mut driver) = driver();
+    let (owner, _, mut driver) = driver();
     owner.open("v2");
     assert_eq!(present(&mut driver, 1), Present::Opened);
     let old = window(&driver).clone_strong();
     owner.publish(UpdatePopupState::done(None, "/synthetic/polaris.deb"));
     let receipt = owner.terminal(PopupPhase::Done);
     let now = Instant::now();
-    shell.close_delay.set(Duration::from_millis(30));
+    owner.close_delay.set(Duration::from_millis(30));
     assert_eq!(driver.arm_at(receipt, now, now), ArmClose::Armed);
     advance(1);
     assert_eq!(driver.last_dismissal(), Some(Dismissal::Enqueued));
@@ -420,7 +465,7 @@ fn a_queued_close_and_held_old_gesture_cannot_target_a_reopened_component() {
 
     owner.open("v3");
     assert_eq!(present(&mut driver, 1), Present::Opened);
-    assert_eq!(shell.queued.borrow().len(), 1);
+    assert_eq!(owner.queued.borrow().len(), 1);
     old.invoke_intent(UpdateIntent::Close);
     assert!(owner.dispatched.borrow().is_empty());
     advance(30);

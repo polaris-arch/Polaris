@@ -8,7 +8,7 @@ use polaris_updater::popup::{
     projection::PopupAutoClose,
     PopupSession, PopupTransport,
 };
-use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode, Weak};
+use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 
 use crate::{
     bundle,
@@ -33,8 +33,9 @@ pub trait PopupOwner {
 }
 
 /// These are explicit backend operations, not fallback calls to Window::show.
-/// Close enqueue must be nonblocking and address this exact component; it
-/// cannot mean "find the current update window by name later".
+/// On successful hidden preparation this window must be attached to the exact
+/// owner session's transport. The transport, not the presenter, enqueues
+/// close against that instance without waiting for UI callbacks.
 pub trait NativeShell {
     fn prepare_seeded_hidden(
         &self,
@@ -42,7 +43,6 @@ pub trait NativeShell {
         anchor: Anchor,
     ) -> Result<(), String>;
     fn show_without_activation(&self, window: &UpdatePopupFixture) -> Result<(), String>;
-    fn enqueue_dismiss(&self, window: Weak<UpdatePopupFixture>) -> Result<(), String>;
 }
 
 #[derive(Clone, Copy)]
@@ -267,16 +267,14 @@ impl<O: PopupOwner + 'static, S: NativeShell + 'static> NativePopupDriver<O, S> 
         }
         mount.armed = Some(receipt);
         mount.expiry.set(None);
-        let window = mount.panel.window().as_weak();
         let owner = self.owner.clone();
-        let shell = self.shell.clone();
         let expiry = mount.expiry.clone();
         mount.timer.start(
             TimerMode::SingleShot,
             deadline.saturating_duration_since(now),
             move || {
                 let outcome = if let Ok(mut slot) = owner.popup_slot().lock() {
-                    match receipt.dismiss(&mut slot, || shell.enqueue_dismiss(window.clone())) {
+                    match receipt.dismiss_attached(&mut slot) {
                         Ok(true) => Dismissal::Enqueued,
                         Ok(false) => Dismissal::Replaced,
                         Err(_) => Dismissal::EnqueueRejected,

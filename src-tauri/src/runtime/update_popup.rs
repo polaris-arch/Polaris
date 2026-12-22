@@ -350,10 +350,7 @@ pub(crate) fn close_update_popup_if_current(
     let mut slot = session_slot
         .lock()
         .map_err(|e| format!("popup 锁中毒: {e}"))?;
-    let Some(transport) = slot.as_ref().map(|session| Arc::clone(session.transport())) else {
-        return Ok(false);
-    };
-    receipt.dismiss(&mut slot, || transport.enqueue_close())
+    receipt.dismiss_attached(&mut slot)
 }
 
 /// A user-triggered close is scoped to the invitation admitted immediately
