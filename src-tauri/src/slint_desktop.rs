@@ -14,11 +14,14 @@ use crate::{
     ui_read::{config_snapshot, runtime_snapshot},
 };
 
+mod appearance;
 mod cold_check;
 mod observation;
 mod pending;
 
 use observation::{project_home_snapshot, DesktopStatusReceipt};
+pub use appearance::{SlintAppearance, SlintTheme};
+pub use crate::i18n::Lang as SlintLocale;
 pub use observation::{
     SlintDesktopRun, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintRateObservation,
 };
@@ -61,12 +64,6 @@ fn resolve_exit(
     } else {
         SlintExitLabel::Unknown
     }
-}
-
-/// Derived from the same saved keys and language resolver as the Tauri UI.
-pub struct SlintAppearance {
-    pub language: &'static str,
-    pub dark_override: Option<bool>,
 }
 
 impl SlintDesktopHost {
@@ -121,28 +118,12 @@ impl SlintDesktopHost {
     /// # Errors
     /// Returns the same configuration store read failure as the original host.
     pub fn appearance(&self) -> Result<SlintAppearance, String> {
-        let (choice, dark_override) = self
-            .0
+        self.0
             .runtime
             .config()
-            .with_current(|config| {
-                let choice = config
-                    .get("language")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let dark = match config.get("uiTheme").and_then(Value::as_str) {
-                    Some("dark") => Some(true),
-                    Some("light") => Some(false),
-                    _ => None,
-                };
-                (choice, dark)
-            })
-            .map_err(|error| error.to_string())?;
-        Ok(SlintAppearance {
-            language: crate::i18n::resolve_host_language(&choice).code(),
-            dark_override,
-        })
+            .with_current(appearance::SavedAppearance::read)
+            .map(appearance::SavedAppearance::resolve)
+            .map_err(|error| error.to_string())
     }
 
     /// Source of truth includes PID, startup time and main generation on

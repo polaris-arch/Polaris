@@ -42,6 +42,113 @@ mod checks {
     }
 
     #[test]
+    fn release_rail_settings_shows_language_and_theme_without_edit_controls() {
+        let app = set_up(1, 1060);
+        app.set_settings_enabled(true);
+        let dark_before = app.get_dark();
+        app.set_appearance(AppearanceModel {
+            available: true,
+            saved_language: "繁體中文".into(),
+            theme: AppearanceTheme::Dark,
+        });
+        labeled(&app, "Settings").mock_single_click(PointerEventButton::Left);
+        assert!(labeled(&app, "Appearance").size().width > 0.0);
+        assert!(labeled(&app, "Language: 繁體中文").size().width > 0.0);
+        assert!(labeled(&app, "Theme: Dark").size().width > 0.0);
+        assert_eq!(buttons(&app).len(), 2, "only Home and Settings can act");
+        assert_eq!(
+            app.get_dark(),
+            dark_before,
+            "read-only labels don't change the window palette"
+        );
+        labeled(&app, "Home").invoke_accessible_default_action();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("Appearance")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
+    fn unreadable_settings_are_not_system_defaults_and_compact_rtl_can_return() {
+        let app = set_up(4, 400);
+        app.set_settings_enabled(true);
+        labeled(&app, "تنظیمات").invoke_accessible_default_action();
+        labeled(&app, "زبان: —");
+        labeled(&app, "پوسته: —");
+        app.set_appearance(AppearanceModel {
+            available: true,
+            saved_language: "".into(),
+            theme: AppearanceTheme::System,
+        });
+        labeled(&app, "زبان: سیستم");
+        labeled(&app, "پوسته: سیستم");
+        assert_eq!(buttons(&app).len(), 1);
+        let home = labeled(&app, "خانه");
+        assert!(
+            home.absolute_position().x < 100.0,
+            "RTL return belongs at left"
+        );
+        home.mock_single_click(PointerEventButton::Left);
+        labeled(&app, "تنظیمات");
+    }
+
+    #[test]
+    fn late_settings_navigation_cannot_reopen_disabled_page_or_fixture() {
+        let app = set_up(1, 1060);
+        let shows_settings = || {
+            ElementQuery::from_root(&app)
+                .match_accessible_label("Appearance")
+                .find_first()
+                .is_some()
+        };
+        app.set_settings_enabled(true);
+        app.invoke_show_settings(true);
+        assert!(shows_settings());
+        app.set_settings_enabled(false);
+        assert!(
+            !shows_settings(),
+            "removing availability immediately restores Home"
+        );
+        app.invoke_show_settings(true);
+        assert!(
+            !shows_settings(),
+            "late intent must not reopen a disabled route"
+        );
+        app.set_settings_enabled(true);
+        assert!(
+            !shows_settings(),
+            "old intent must not reopen on reenabling"
+        );
+        app.invoke_show_settings(true);
+        assert!(shows_settings());
+        app.set_fixture(true);
+        app.invoke_show_settings(true);
+        assert!(
+            !shows_settings(),
+            "a fixture never exposes the live Settings page"
+        );
+        app.set_fixture(false);
+        assert!(!shows_settings());
+    }
+
+    #[test]
+    fn wide_rtl_uses_the_right_desktop_rail_and_can_return_home() {
+        let app = set_up(4, 1060);
+        app.set_settings_enabled(true);
+        let settings = labeled(&app, "تنظیمات");
+        assert!(settings.absolute_position().x > 850.0);
+        settings.invoke_accessible_default_action();
+        labeled(&app, "ظاهر");
+        let home = labeled(&app, "خانه");
+        assert!(home.absolute_position().x > 850.0);
+        home.invoke_accessible_default_action();
+        assert!(ElementQuery::from_root(&app)
+            .match_accessible_label("ظاهر")
+            .find_first()
+            .is_none());
+    }
+
+    #[test]
     fn pending_hidden_means_no_action_nodes() {
         let app = set_up(1, 1060);
         app.set_fixture(true);

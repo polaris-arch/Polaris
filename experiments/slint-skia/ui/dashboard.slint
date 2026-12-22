@@ -1,6 +1,8 @@
 import { Palette as NativePalette } from "std-widgets.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
+import { AppearanceModel, DisplaySettings } from "appearance.slint";
+export { AppearanceModel, AppearanceTheme } from "appearance.slint";
 
 component Action inherits Rectangle {
     in property <string> label;
@@ -40,10 +42,39 @@ component Action inherits Rectangle {
     accessible-action-default => { root.activated(); }
 }
 
+component RailTarget inherits Rectangle {
+    in property <string> label;
+    in property <Palette> ink;
+    callback activated;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: root.ink.flow;
+    border-radius: SharedDesign.r-sm;
+    TouchArea {
+        clicked => { focus.focus(); root.activated(); }
+    }
+    focus := FocusScope {
+        x: 0px;
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activated(); }
+}
+
 component SideRail inherits Rectangle {
     in property <Labels> labels;
     in property <Palette> ink;
     in property <bool> rtl;
+    in property <bool> settings-enabled;
+    in property <bool> settings-open;
+    callback navigate(bool);
     width: 142px;
     background: root.ink.surface;
     border-radius: SharedDesign.r-lg;
@@ -56,17 +87,24 @@ component SideRail inherits Rectangle {
         for name[index] in [
             root.labels.home, root.labels.connections, root.labels.routing, root.labels.logs, root.labels.settings
         ]: Rectangle {
+            property <bool> selected: root.settings-open ? index == 4 : index == 0;
             height: 32px;
             border-radius: SharedDesign.r-sm;
-            background: index == 0 ? root.ink.flow-weak : transparent;
+            background: self.selected ? root.ink.flow-weak : transparent;
             Text {
                 x: SharedDesign.sp-2;
                 width: parent.width - 2 * SharedDesign.sp-2;
                 text: name;
-                color: index == 0 ? root.ink.flow : root.ink.fg-dim;
+                color: parent.selected ? root.ink.flow : root.ink.fg-dim;
+                accessible-role: none;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;
                 font-size: 13px;
+            }
+            if root.settings-enabled && (index == 0 || index == 4): RailTarget {
+                label: name;
+                ink: root.ink;
+                activated => { root.navigate(index == 4); }
             }
         }
     }
@@ -110,6 +148,21 @@ export component Dashboard inherits Window {
     in-out property <bool> dark: NativePalette.color-scheme == ColorScheme.dark;
     in-out property <bool> fixture: false;
     in-out property <string> core-status: "";
+    in property <AppearanceModel> appearance;
+    in property <bool> settings-enabled;
+    property <bool> settings-requested: false;
+    property <bool> settings-open: root.settings-enabled && !root.fixture && root.settings-requested;
+    callback show-settings(bool);
+    show-settings(open) => {
+        let available = root.settings-enabled && !root.fixture;
+        let next = available && open;
+        if (root.settings-requested != next) {
+            root.settings-requested = next;
+            workspace.content-y = 0px;
+        }
+    }
+    changed settings-enabled => { if !root.settings-enabled { root.show-settings(false); } }
+    changed fixture => { if root.fixture { root.show-settings(false); } }
     in property <HomeModel> home: { phase: -1, upload: "—", download: "—" };
     in-out property <string> exit-value: "";
     in-out property <string> upload-text: "—";
@@ -161,9 +214,10 @@ export component Dashboard inherits Window {
                 height: parent.height;
                 // Only short viewports scroll: leave existing full-height layout intact.
                 // Keep the footer fixed and use the same cards/tokens in both cases.
-                property <length> content-minimum: 33px + 76px + 126px
-                    + 2 * SharedDesign.sp-3
-                    + (root.pending-visible ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
+                property <length> content-minimum: root.settings-open
+                    ? 33px + 128px + SharedDesign.sp-3
+                    : 33px + 76px + 126px + 2 * SharedDesign.sp-3
+                        + (root.pending-visible ? (root.compact ? 78px : 52px) + SharedDesign.sp-3 : 0px);
                 content-width: self.width;
                 content-height: max(self.height, self.content-minimum);
                 interactive: self.height < self.content-minimum;
@@ -175,13 +229,62 @@ export component Dashboard inherits Window {
                     spacing: SharedDesign.sp-4;
                     if !root.compact && !root.rtl: SideRail {
                         labels: root.labels; ink: root.ink;
+                        settings-enabled: root.settings-enabled && !root.fixture;
+                        settings-open: root.settings-open;
+                        navigate(open) => { root.show-settings(open); }
                     }
-                    VerticalLayout {
+                    if root.settings-open: VerticalLayout {
+                        spacing: SharedDesign.sp-3;
+                        alignment: start;
+                        HorizontalLayout {
+                            height: 33px;
+                            if root.compact && root.rtl: Action {
+                                label: root.labels.home;
+                                ink: root.ink;
+                                activated => { root.show-settings(false); }
+                            }
+                            Text {
+                                text: root.labels.display;
+                                color: root.ink.fg;
+                                font-size: 23px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: root.rtl ? right : left;
+                                vertical-alignment: center;
+                            }
+                            if root.compact && !root.rtl: Action {
+                                label: root.labels.home;
+                                ink: root.ink;
+                                activated => { root.show-settings(false); }
+                            }
+                        }
+                        DisplaySettings {
+                            labels: root.labels;
+                            ink: root.ink;
+                            rtl: root.rtl;
+                            saved: root.appearance;
+                        }
+                    }
+                    if !root.settings-open: VerticalLayout {
                         spacing: SharedDesign.sp-3;
                         HorizontalLayout {
                             alignment: root.rtl ? end : start;
                             height: 33px;
-                            Text { text: root.labels.home; color: root.ink.fg; font-size: 23px; vertical-alignment: center; }
+                            if root.settings-enabled && !root.fixture && root.compact && root.rtl: Action {
+                                label: root.labels.settings;
+                                ink: root.ink;
+                                activated => { root.show-settings(true); }
+                            }
+                            Text {
+                                text: root.labels.home; color: root.ink.fg; font-size: 23px;
+                                vertical-alignment: center;
+                                horizontal-alignment: root.rtl ? right : left;
+                                horizontal-stretch: root.settings-enabled && !root.fixture && root.compact ? 1 : 0;
+                            }
+                            if root.settings-enabled && !root.fixture && root.compact && !root.rtl: Action {
+                                label: root.labels.settings;
+                                ink: root.ink;
+                                activated => { root.show-settings(true); }
+                            }
                         }
                         SurfaceCard {
                             height: 76px;
@@ -306,6 +409,9 @@ export component Dashboard inherits Window {
                     }
                     if !root.compact && root.rtl: SideRail {
                         labels: root.labels; ink: root.ink; rtl: true;
+                        settings-enabled: root.settings-enabled && !root.fixture;
+                        settings-open: root.settings-open;
+                        navigate(open) => { root.show-settings(open); }
                     }
                 }
             }

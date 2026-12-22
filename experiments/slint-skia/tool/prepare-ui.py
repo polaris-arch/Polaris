@@ -31,9 +31,22 @@ keys = {
     "stopped": ("home", "statusDisconnected"),
     "starting": ("home", "statusStarting"),
     "running": ("home", "statusConnected"),
+    "waiting-for-network": ("home", "statusWaitingForNetwork"),
     "pending": ("home", "pendingBarTitle"),
+    "pending-count-before": ("home", "pendingBarTitle"),
+    "pending-count-after": ("home", "pendingBarTitle"),
+    "pending-config": ("home", "pendingBarConfigOnly"),
+    "pending-native": ("home", "pendingNativeCleanupUnknown"),
+    "pending-unconfirmed": ("home", "pendingConfigDetailsUnavailable"),
     "reset": ("home", "pendingResetBtn"),
     "apply": ("home", "pendingApplyBtn"),
+    "display": ("settings", "nav", "display"),
+    "appearance": ("settings", "nav", "appearance"),
+    "appearance-language": ("settings", "appearance", "language"),
+    "appearance-theme": ("settings", "appearance", "theme"),
+    "appearance-system": ("settings", "appearance", "system"),
+    "appearance-light": ("settings", "appearance", "light"),
+    "appearance-dark": ("settings", "appearance", "dark"),
 }
 languages = ("zh-CN", "en-US", "zh-TW", "ru", "fa")
 lines = ["// Generated from Polaris token and locale sources. Do not edit.", "export struct Labels {"]
@@ -48,8 +61,14 @@ lines += [f"    out property <length> {k}: {light[k]};" for k in ("r", "r-sm", "
 lines += ["    out property <[Labels]> labels: ["]
 for lang in languages:
     j = json.loads((locales / f"{lang}.json").read_text())
-    fields = {k: j[cat][name] for k, (cat, name) in keys.items()}
-    # Only the single-count preview. Real plural selection remains a host task.
+    def value(path):
+        value = j
+        for key in path:
+            value = value[key]
+        return value
+    fields = {key: value(path) for key, path in keys.items()}
+    # Keep every existing translated count position (e.g. Russian count at end).
+    fields["pending-count-before"], fields["pending-count-after"] = fields["pending"].split("{{count}}")
     fields["pending"] = fields["pending"].replace("{{count}}", "1")
     lines.append("        { " + ", ".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in fields.items()) + " },")
 lines += ["    ];", "}"]

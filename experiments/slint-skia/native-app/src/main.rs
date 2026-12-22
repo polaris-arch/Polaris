@@ -19,6 +19,7 @@ use std::{
 };
 
 slint::include_modules!();
+mod appearance;
 mod dashboard_window;
 mod binding {
     include!(concat!(
@@ -106,19 +107,10 @@ fn run_dashboard(
         .ok()
         .is_some_and(|cfg| cfg["success"].as_bool() == Some(true));
     let ui = Dashboard::new()?;
+    ui.set_settings_enabled(true);
     if configured {
         if let Ok(appearance) = host.appearance() {
-            ui.set_language(match appearance.language {
-                "zh-CN" => 0,
-                "en-US" => 1,
-                "zh-TW" => 2,
-                "ru" => 3,
-                "fa" => 4,
-                _ => 1,
-            });
-            if let Some(dark) = appearance.dark_override {
-                ui.set_dark(dark);
-            }
+            crate::appearance::bind(&ui, appearance);
         }
     }
     // The poller feeds the Rust projection; it never queues writes to Slint.

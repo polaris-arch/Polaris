@@ -1,0 +1,87 @@
+import { Labels, Palette, SharedDesign } from "../design-system/tokens.slint";
+import { SurfaceCard } from "../design-system/surface-card.slint";
+
+export enum AppearanceTheme { system, light, dark }
+
+export struct AppearanceModel {
+    available: bool,
+    saved-language: string,
+    theme: AppearanceTheme,
+}
+
+component SavedRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    height: 36px;
+    accessible-role: text;
+    accessible-label: root.label + ": " + root.value;
+    HorizontalLayout {
+        spacing: SharedDesign.sp-2;
+        if root.rtl: Text {
+            text: root.value;
+            color: root.ink.fg;
+            vertical-alignment: center;
+            font-size: 13px;
+            overflow: elide;
+        }
+        Text {
+            text: root.label;
+            color: root.ink.fg-dim;
+            horizontal-stretch: 1;
+            horizontal-alignment: root.rtl ? right : left;
+            vertical-alignment: center;
+            font-size: 13px;
+        }
+        if !root.rtl: Text {
+            text: root.value;
+            color: root.ink.fg;
+            vertical-alignment: center;
+            font-size: 13px;
+            overflow: elide;
+        }
+    }
+}
+
+export component DisplaySettings inherits VerticalLayout {
+    in property <Labels> labels;
+    in property <Palette> ink;
+    in property <bool> rtl;
+    in property <AppearanceModel> saved;
+    spacing: SharedDesign.sp-3;
+    alignment: start;
+    SurfaceCard {
+        ink: root.ink;
+        height: 128px;
+        VerticalLayout {
+            padding: SharedDesign.sp-3;
+            spacing: 4px;
+            Text {
+                height: 18px;
+                text: root.labels.appearance;
+                color: root.ink.fg;
+                horizontal-alignment: root.rtl ? right : left;
+                accessible-role: text;
+                accessible-label: self.text;
+                font-size: 15px;
+            }
+            SavedRow {
+                label: root.labels.appearance-language;
+                value: !root.saved.available ? "—"
+                    : root.saved.saved-language != "" ? root.saved.saved-language : root.labels.appearance-system;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+            Rectangle { height: 1px; background: root.ink.hair; }
+            SavedRow {
+                label: root.labels.appearance-theme;
+                value: !root.saved.available ? "—"
+                    : root.saved.theme == AppearanceTheme.light ? root.labels.appearance-light
+                    : root.saved.theme == AppearanceTheme.dark ? root.labels.appearance-dark : root.labels.appearance-system;
+                ink: root.ink;
+                rtl: root.rtl;
+            }
+        }
+    }
+}

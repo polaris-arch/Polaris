@@ -219,14 +219,13 @@ fn resolve_auto(preferred: &[String]) -> Lang {
 /// 就取俄语）。分叉的那一版没有理由，只是二态解析的副产物。
 #[must_use]
 pub fn resolve_effective(choice: &str, system: &[String]) -> Lang {
-    let c = migrate_code(choice.trim());
-    if c.is_empty() || c == "auto" {
-        return resolve_auto(system);
-    }
-    SUPPORTED
-        .into_iter()
-        .find(|l| l.code() == c)
-        .unwrap_or_else(|| resolve_auto(system))
+    explicit_language(choice).unwrap_or_else(|| resolve_auto(system))
+}
+
+/// The stored explicit choice, not the locale that automatic selection resolves.
+pub(crate) fn explicit_language(choice: &str) -> Option<Lang> {
+    let code = migrate_code(choice.trim());
+    SUPPORTED.into_iter().find(|lang| lang.code() == code)
 }
 
 /// The Mac's preferred languages, independent of the app's launch-time AppleLanguages override.
