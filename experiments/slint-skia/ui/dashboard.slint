@@ -1,10 +1,10 @@
 import { Palette as NativePalette } from "std-widgets.slint";
 import { SharedDesign, Labels, Palette } from "../design-system/tokens.slint";
-import { HomeModel, HomeCurrentExitCard, HomeTrafficTrendCard } from "home-cards.slint";
+import { HomeModel, HomeStoppedFault, HomeCurrentExitCard, HomeTrafficTrendCard } from "home-cards.slint";
 import { AppearanceModel, DisplaySettings } from "appearance.slint";
 import { AboutSettings } from "about.slint";
 export { AppearanceModel, AppearanceTheme } from "appearance.slint";
-export { HomeModel } from "home-cards.slint";
+export { HomeModel, HomeStoppedFault } from "home-cards.slint";
 
 component Action inherits Rectangle {
     in property <string> label;
@@ -385,12 +385,15 @@ export component Dashboard inherits Window {
             border-color: root.ink.line;
             background: root.ink.surface;
             status-label := Text {
+                property <bool> helper-guidance: !(root.fixture && root.core-status != "")
+                    && root.home.phase == 1 && root.home.stopped-fault == HomeStoppedFault.helper-registration;
                 x: SharedDesign.sp-2;
                 width: parent.width - 2 * SharedDesign.sp-2;
                 text: root.fixture && root.core-status != "" ? root.core-status :
                     root.home.phase == 3 ? (root.home.waiting-for-network ? root.labels.waiting-for-network : root.labels.running) :
                     root.home.phase == 2 ? root.labels.starting :
-                    root.home.phase == 1 ? (root.home.stopped-fault ? root.labels.unavailable : root.labels.stopped) :
+                    root.home.phase == 1 ? (self.helper-guidance ? root.labels.helper-registration :
+                        root.home.stopped-fault == HomeStoppedFault.generic ? root.labels.unavailable : root.labels.stopped) :
                     root.home.phase == 0 ? root.labels.unavailable : root.labels.loading;
                 horizontal-alignment: root.rtl ? right : left;
                 vertical-alignment: center;

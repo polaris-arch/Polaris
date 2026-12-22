@@ -362,7 +362,7 @@ mod checks {
 
     #[test]
     fn stopped_fault_updates_only_existing_home_footer_and_recovery_clears_it() {
-        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeStoppedFault};
         let app = set_up(1, 1060);
         let has_label = |label: &str| {
             ElementQuery::from_root(&app)
@@ -373,11 +373,11 @@ mod checks {
         let mut state = HomeApplicationState::default();
         state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
         state.observe_saved_stopped_exit(ExitLabel::Named("Saved outlet".into()));
-        state.observe_stopped_fault(true);
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
         app.set_home(binding::model(&state.view()));
         assert!(has_label("Proxy unavailable") && has_label("Saved outlet"));
         assert!(!has_label("Disconnected"));
-        state.observe_stopped_fault(false);
+        state.observe_stopped_fault(HomeStoppedFault::None);
         app.set_home(binding::model(&state.view()));
         assert!(has_label("Disconnected") && has_label("Saved outlet"));
         state.observe_core_status(
@@ -389,10 +389,47 @@ mod checks {
             ExitLabel::Direct,
             true,
         );
-        state.observe_stopped_fault(true);
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
         app.set_home(binding::model(&state.view()));
         assert!(has_label("Waiting for network"));
         assert!(!has_label("Proxy unavailable"));
+    }
+
+    #[test]
+    fn helper_registration_guidance_uses_only_the_existing_localized_status_footer() {
+        use polaris_application_ui::{CorePhase, ExitLabel, HomeApplicationState, HomeStoppedFault};
+
+        let app = set_up(0, 360);
+        let status = || {
+            ElementHandle::find_by_element_id(&app, "Dashboard::status-label")
+                .next()
+                .expect("existing footer")
+        };
+        let mut state = HomeApplicationState::default();
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        state.observe_stopped_fault(HomeStoppedFault::HelperRegistration);
+        let before = status().size();
+        for (lang, message) in [
+            (0, "助手登记失败，请用原账户正常重开。"),
+            (1, "Helper registration failed. Reopen as original user."),
+            (2, "助手登記失敗，請用原帳號正常重開。"),
+            (3, "Помощник: откройте под прежним аккаунтом."),
+            (4, "ثبت یاور ناموفق بود؛ با حساب اصلی دوباره باز کنید."),
+        ] {
+            app.set_language(lang);
+            app.set_home(binding::model(&state.view()));
+            labeled(&app, message);
+            assert_eq!(status().size(), before);
+            assert!(buttons(&app).is_empty(), "no fake Helper or Settings action");
+        }
+        app.set_language(1);
+        state.observe_core(CorePhase::Starting, ExitLabel::Unknown);
+        state.observe_stopped_fault(HomeStoppedFault::HelperRegistration);
+        app.set_home(binding::model(&state.view()));
+        labeled(&app, "Starting");
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        app.set_home(binding::model(&state.view()));
+        labeled(&app, "Disconnected");
     }
 
     #[test]

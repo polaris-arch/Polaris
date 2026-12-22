@@ -3423,6 +3423,8 @@ impl ProxyRuntime {
             started_via_helper: via_helper,
             error: None,
             error_code: None,
+            #[cfg(all(desktop, feature = "slint-desktop-host"))]
+            terminal_fault_generation: None,
             builtin_rule_tags: Vec::new(),
         };
         // The libbox query now reaches the ready extension on iOS. Old query

@@ -48,6 +48,14 @@ pub enum PendingApplication {
     Unconfirmed,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum HomeStoppedFault {
+    #[default]
+    None,
+    Generic,
+    HelperRegistration,
+}
+
 /// In-memory projection of observations belonging to the existing Rust
 /// owners; scoped to the active view, no writes to sources.
 #[derive(Default)]
@@ -55,7 +63,7 @@ pub struct HomeApplicationState {
     phase: CorePhase,
     exit: ExitLabel,
     saved_stopped_exit: ExitLabel,
-    stopped_fault: bool,
+    stopped_fault: HomeStoppedFault,
     waiting_for_network: bool,
     traffic: traffic_trend::TrafficTrend,
     pending: PendingApplication,
@@ -79,7 +87,7 @@ impl HomeApplicationState {
         self.traffic.observe_core(phase);
         if phase != CorePhase::Stopped {
             self.saved_stopped_exit = ExitLabel::Unknown;
-            self.stopped_fault = false;
+            self.stopped_fault = HomeStoppedFault::None;
         }
         if self.phase != phase
             || self.exit != exit
@@ -103,8 +111,12 @@ impl HomeApplicationState {
 
     /// Footer reason from the same authoritative Core status receipt. It
     /// does not change CorePhase, the saved exit, or measured values.
-    pub fn observe_stopped_fault(&mut self, fault: bool) {
-        let fault = self.phase == CorePhase::Stopped && fault;
+    pub fn observe_stopped_fault(&mut self, fault: HomeStoppedFault) {
+        let fault = if self.phase == CorePhase::Stopped {
+            fault
+        } else {
+            HomeStoppedFault::None
+        };
         if self.stopped_fault != fault {
             self.stopped_fault = fault;
             self.view_revision = self.view_revision.wrapping_add(1);
@@ -223,7 +235,7 @@ pub struct HomeViewModel {
     pub label: PhaseLabel,
     pub exit: ExitLabel,
     pub saved_stopped_exit: ExitLabel,
-    pub stopped_fault: bool,
+    pub stopped_fault: HomeStoppedFault,
     pub waiting_for_network: bool,
     pub pending: PendingApplication,
     pub upload_text: String,
@@ -258,21 +270,21 @@ mod tests {
         let mut view_cursor = HomeViewCursor::default();
         state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
         state.observe_saved_stopped_exit(ExitLabel::Named("saved next choice".into()));
-        assert!(!state.view_since_at(&mut view_cursor, 0).unwrap().stopped_fault);
-        state.observe_stopped_fault(true);
+        assert_eq!(state.view_since_at(&mut view_cursor, 0).unwrap().stopped_fault, HomeStoppedFault::None);
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
         let view = state.view_since_at(&mut view_cursor, 0).unwrap();
-        assert!(view.stopped_fault);
+        assert_eq!(view.stopped_fault, HomeStoppedFault::Generic);
         assert_eq!(view.label, PhaseLabel::Stopped);
         assert_eq!(view.saved_stopped_exit, ExitLabel::Named("saved next choice".into()));
         assert_eq!(view.upload_text, "—");
-        state.observe_stopped_fault(true);
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
         assert!(state.view_since_at(&mut view_cursor, 0).is_none());
         state.observe_core_status(running(4, 5), ExitLabel::Direct, true);
-        state.observe_stopped_fault(true);
-        assert!(!state.view().stopped_fault);
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
+        assert_eq!(state.view().stopped_fault, HomeStoppedFault::None);
         assert!(state.view().waiting_for_network);
         state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
-        assert!(!state.view().stopped_fault);
+        assert_eq!(state.view().stopped_fault, HomeStoppedFault::None);
     }
 
     fn running(generation: u64, pid: u64) -> CorePhase {

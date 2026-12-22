@@ -30,7 +30,7 @@ pub use nodes::{
 };
 pub use observation::{
     SlintDesktopRun, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintRateObservation,
-    SlintRuntimeNodeSelection,
+    SlintRuntimeNodeSelection, SlintStoppedFault,
 };
 
 pub use crate::ui_read::pending::{
@@ -219,6 +219,7 @@ impl SlintDesktopHost {
                     started_at: status.start_time,
                     actual_exit: core.confirmed_exit(),
                     error_code: core.error_code,
+                    terminal_fault_generation: status.terminal_fault_generation,
                 }
             });
         project_home_snapshot(status, |actual| {

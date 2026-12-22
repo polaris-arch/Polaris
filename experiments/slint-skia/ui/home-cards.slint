@@ -1,6 +1,8 @@
 import { SharedDesign, Labels } from "../design-system/tokens.slint";
 import { SurfaceCard } from "../design-system/surface-card.slint";
 
+export enum HomeStoppedFault { none, generic, helper-registration }
+
 // Rust publishes one coherent view snapshot; no raw runtime or config state.
 export struct HomeModel {
     phase: int,
@@ -9,7 +11,7 @@ export struct HomeModel {
     saved-exit-kind: int,
     saved-exit-name: string,
     waiting-for-network: bool,
-    stopped-fault: bool,
+    stopped-fault: HomeStoppedFault,
     upload: string,
     download: string,
     pending-kind: int,

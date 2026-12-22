@@ -22,6 +22,14 @@ pub enum SlintHomeObservation {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SlintStoppedFault {
+    #[default]
+    None,
+    Generic,
+    HelperRegistration,
+}
+
 /// The existing runtime observation plus the independently confirmed lack
 /// of a default network route. No config, diagnostic text, IP, or interface
 /// identifiers cross the native Home boundary.
@@ -30,7 +38,7 @@ pub struct SlintHomeSnapshot {
     pub core: SlintHomeObservation,
     pub waiting_for_network: bool,
     /// Footer-only truth; a stopped failure does not change exit or rate ownership.
-    pub stopped_fault: bool,
+    pub stopped_fault: SlintStoppedFault,
     runtime_node: SlintRuntimeNodeSelection,
 }
 
@@ -51,7 +59,7 @@ impl SlintHomeSnapshot {
         Self {
             core: SlintHomeObservation::Unavailable,
             waiting_for_network: false,
-            stopped_fault: false,
+            stopped_fault: SlintStoppedFault::None,
             runtime_node: SlintRuntimeNodeSelection::Unconfirmed,
         }
     }
@@ -111,6 +119,7 @@ pub(super) struct DesktopStatusReceipt<'a> {
     pub started_at: Option<u64>,
     pub actual_exit: Option<&'a str>,
     pub error_code: Option<&'a str>,
+    pub terminal_fault_generation: Option<u64>,
 }
 
 /// Matches the Web StatusBar's terminal-error axis. This receives only
@@ -129,7 +138,23 @@ pub(super) fn project_home_snapshot(
     let network_offline = status.as_ref().is_some_and(|status| status.network_offline);
     let actual = status.as_ref().and_then(|status| status.actual_exit);
     let error_code = status.as_ref().and_then(|status| status.error_code);
+    let fault_generation = status.as_ref().and_then(|status| status.terminal_fault_generation);
     let core = project_home(status, resolve_exit);
+    let stopped_fault = match core {
+        SlintHomeObservation::Stopped { generation }
+            if error_code == Some(code::HELPER_USER_REGISTRATION_FAILED) =>
+        {
+            if generation != 0 && fault_generation == Some(generation) {
+                SlintStoppedFault::HelperRegistration
+            } else {
+                SlintStoppedFault::None
+            }
+        }
+        SlintHomeObservation::Stopped { .. } if has_terminal_error(error_code) => {
+            SlintStoppedFault::Generic
+        }
+        _ => SlintStoppedFault::None,
+    };
     let runtime_node = match (&core, actual) {
         (SlintHomeObservation::Stopped { .. }, _) => SlintRuntimeNodeSelection::Inactive,
         (SlintHomeObservation::Running { run, exit }, Some(id))
@@ -151,8 +176,7 @@ pub(super) fn project_home_snapshot(
     let waiting_for_network =
         network_offline && matches!(core, SlintHomeObservation::Running { .. });
     SlintHomeSnapshot {
-        stopped_fault: matches!(core, SlintHomeObservation::Stopped { .. })
-            && has_terminal_error(error_code),
+        stopped_fault,
         core,
         waiting_for_network,
         runtime_node,
@@ -218,6 +242,11 @@ mod tests {
                 |_| SlintExitLabel::Unknown,
             );
             assert!(matches!(data.core, SlintHomeObservation::Stopped { .. }));
+            let fault = if fault {
+                SlintStoppedFault::Generic
+            } else {
+                SlintStoppedFault::None
+            };
             assert_eq!(data.stopped_fault, fault, "{code:?}");
         }
         for data in [
@@ -248,7 +277,33 @@ mod tests {
             ),
             SlintHomeSnapshot::unavailable(),
         ] {
-            assert!(!data.stopped_fault);
+            assert_eq!(data.stopped_fault, SlintStoppedFault::None);
+        }
+    }
+
+    #[test]
+    fn helper_registration_reason_requires_its_own_nonzero_stopped_generation() {
+        use SlintStoppedFault::{HelperRegistration, None as NoFault};
+        for (generation, owner, running, starting, busy, expected) in [
+            (4, Some(4), false, false, false, HelperRegistration),
+            (5, Some(4), false, false, false, NoFault),
+            (4, None, false, false, false, NoFault),
+            (4, Some(5), false, false, false, NoFault),
+            (0, Some(0), false, false, false, NoFault),
+            (4, Some(4), true, false, false, NoFault),
+            (4, Some(4), false, true, false, NoFault),
+            (4, Some(4), false, false, true, NoFault),
+        ] {
+            let data = project_home_snapshot(
+                Some(DesktopStatusReceipt {
+                    running, starting, busy, generation,
+                    terminal_fault_generation: owner,
+                    error_code: Some(code::HELPER_USER_REGISTRATION_FAILED),
+                    ..ready()
+                }),
+                |_| SlintExitLabel::Unknown,
+            );
+            assert_eq!(data.stopped_fault, expected);
         }
     }
 
@@ -324,6 +379,7 @@ mod tests {
             started_at: Some(20),
             actual_exit: Some("observed-id"),
             error_code: None,
+            terminal_fault_generation: None,
         }
     }
 

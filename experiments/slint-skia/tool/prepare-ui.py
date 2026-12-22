@@ -30,6 +30,7 @@ keys = {
     "loading": ("home", "fetchingStatus"),
     "traffic-no-samples": ("mobileHome", "noSamples"),
     "unavailable": ("home", "statusProxyUnavailable"),
+    "helper-registration": ("helper", "actionError", "registrationFailedCompact"),
     "stopped": ("home", "statusDisconnected"),
     "starting": ("home", "statusStarting"),
     "running": ("home", "statusConnected"),

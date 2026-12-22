@@ -57,6 +57,7 @@
       "upgradeDeferred": "現有 Polaris 提權助手未批准安全升級，可能仍在使用中或不支援升級協定。請中斷它管理的連線後重新偵測；若仍被阻止，請查看日誌，確認是否需要舊版遷移。",
       "installerFailed": "Polaris 提權助手安裝命令執行失敗。請先查看安裝日誌中的詳細原因，再決定是否重試。",
       "registrationFailed": "助手無法登記目前的 Windows 使用者（83）。請用原登入帳號正常開啟 Polaris，在「設定 → 助手」中重試安裝或修復。",
+      "registrationFailedCompact": "助手登記失敗，請用原帳號正常重開。",
       "failed": "Polaris 提權助手操作未能完成",
       "bundleMismatch": "恢復檔案與本應用不符，請使用可信安裝包重新安裝相同版本的 Polaris。"
     },

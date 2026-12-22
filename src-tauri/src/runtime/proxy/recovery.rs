@@ -681,6 +681,8 @@ impl ProxyRuntime {
                 *status = ProxyStatus {
                     error: Some(msg.to_string()),
                     error_code: Some(error_code.to_string()),
+                    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+                    terminal_fault_generation: Some(expected_generation),
                     ..ProxyStatus::default()
                 };
             })

@@ -2,11 +2,11 @@
 //! Legacy Tauri linkage is transitional: this does not construct a Tauri
 //! window, app or IPC bridge, but reuses the existing AppRuntime package.
 use polaris_application_ui::{
-    CorePhase, CoreRun, ExitLabel, HomeApplicationState, PendingApplication,
+    CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeStoppedFault, PendingApplication,
 };
 use polaris_lib::slint_desktop::{
     SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintPendingCursor,
-    SlintPendingRead, SlintPendingView, SlintSavedExitCursor, SlintSavedExitRead,
+    SlintPendingRead, SlintPendingView, SlintSavedExitCursor, SlintSavedExitRead, SlintStoppedFault,
 };
 use slint::ComponentHandle;
 use std::{
@@ -191,7 +191,11 @@ fn run_dashboard(
             };
             if let Ok(mut state) = poll_state.lock() {
                 state.observe_core_status(phase, exit, snapshot.waiting_for_network);
-                state.observe_stopped_fault(snapshot.stopped_fault);
+                state.observe_stopped_fault(match snapshot.stopped_fault {
+                    SlintStoppedFault::None => HomeStoppedFault::None,
+                    SlintStoppedFault::Generic => HomeStoppedFault::Generic,
+                    SlintStoppedFault::HelperRegistration => HomeStoppedFault::HelperRegistration,
+                });
                 match saved_exit {
                     SlintSavedExitRead::Unchanged => {}
                     SlintSavedExitRead::Unavailable => {

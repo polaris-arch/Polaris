@@ -395,6 +395,11 @@ pub struct ProxyStatus {
     /// 绝不靠猜 message/退出码反推（本仓尚无核错误分类器，猜=伪造分类）。
     #[serde(rename = "errorCode", default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    /// Private provenance of a generation-owned terminal write. The public
+    /// main_generation is a read-time projection and cannot prove its author.
+    #[cfg(all(desktop, feature = "slint-desktop-host"))]
+    #[serde(skip)]
+    pub(crate) terminal_fault_generation: Option<u64>,
     #[serde(default)]
     pub builtin_rule_tags: Vec<String>,
 }

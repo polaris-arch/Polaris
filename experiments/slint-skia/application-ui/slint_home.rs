@@ -1,6 +1,6 @@
 // Thin adapter reused by the application and the no-display renderer tests.
-use super::HomeModel;
-use polaris_application_ui::{ExitLabel, HomeViewModel, PendingApplication, PhaseLabel};
+use super::{HomeModel, HomeStoppedFault as ViewFault};
+use polaris_application_ui::{ExitLabel, HomeStoppedFault, HomeViewModel, PendingApplication, PhaseLabel};
 
 fn exit_fields(label: &ExitLabel) -> (i32, &str) {
     match label {
@@ -34,7 +34,11 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
         saved_exit_kind,
         saved_exit_name: saved_exit_name.into(),
         waiting_for_network: view.waiting_for_network,
-        stopped_fault: view.stopped_fault,
+        stopped_fault: match view.stopped_fault {
+            HomeStoppedFault::None => ViewFault::None,
+            HomeStoppedFault::Generic => ViewFault::Generic,
+            HomeStoppedFault::HelperRegistration => ViewFault::HelperRegistration,
+        },
         pending_kind,
         pending_nodes,
         upload: view.upload_text.as_str().into(),
