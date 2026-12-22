@@ -9,6 +9,55 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 pub struct ProgressReceipt(Arc<Value>);
 
+/// Read-only presentation data. No package path, download target, error
+/// diagnostic or integrity state leaves the updater through this projection.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProgressDisplay<'receipt> {
+    pub phase: ProgressDisplayPhase,
+    pub version: Option<&'receipt str>,
+    pub percentage: Option<u8>,
+    pub received_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgressDisplayPhase {
+    Downloading,
+    Downloaded,
+    Failed,
+}
+
+impl ProgressReceipt {
+    /// Project only the immutable publication described by this receipt.
+    /// Unknown frames have no display projection; they are not idle frames.
+    #[must_use]
+    pub fn display(&self) -> Option<ProgressDisplay<'_>> {
+        let frame = &*self.0;
+        let phase = match frame.get("status")?.as_str()? {
+            "downloading" => ProgressDisplayPhase::Downloading,
+            "downloaded" => ProgressDisplayPhase::Downloaded,
+            "error" => ProgressDisplayPhase::Failed,
+            _ => return None,
+        };
+        let manifest = frame.get("updateInfo");
+        Some(ProgressDisplay {
+            phase,
+            version: manifest
+                .and_then(|m| m.get("version"))
+                .and_then(Value::as_str),
+            percentage: frame
+                .get("percentage")
+                .and_then(Value::as_u64)
+                .and_then(|n| u8::try_from(n).ok())
+                .filter(|&n| n <= 100),
+            received_bytes: frame.get("receivedBytes").and_then(Value::as_u64),
+            total_bytes: manifest
+                .and_then(|m| m.get("fileSize"))
+                .and_then(Value::as_u64),
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct ProgressFeed {
     latest: Mutex<Option<ProgressReceipt>>,
@@ -42,10 +91,23 @@ impl ProgressFeed {
     /// synchronously read the feed or notify a window, so no mutex is held
     /// during delivery. An unwound observer cannot poison the snapshot.
     pub fn publish(&self, frame: Value, observer: impl FnOnce(Value)) {
-        if let Ok(mut latest) = self.latest.lock() {
-            *latest = Some(ProgressReceipt(Arc::new(frame.clone())));
-        }
-        observer(frame);
+        self.publish_with_receipt(frame, |payload, _| observer(payload));
+    }
+
+    /// An in-process observer can receive the exact receipt that this call
+    /// stored, not whichever receipt happens to be current when it runs.
+    /// A failed store still delivers the legacy frame, but without a receipt.
+    pub fn publish_with_receipt(
+        &self,
+        frame: Value,
+        observer: impl FnOnce(Value, Option<ProgressReceipt>),
+    ) {
+        let receipt = self.latest.lock().ok().map(|mut latest| {
+            let receipt = ProgressReceipt(Arc::new(frame.clone()));
+            *latest = Some(receipt.clone());
+            receipt
+        });
+        observer(frame, receipt);
     }
 }
 
@@ -105,6 +167,81 @@ mod tests {
             assert!(!feed.is_current(&stale));
             assert_eq!(feed.snapshot(), Some(terminal));
         });
+    }
+
+    #[test]
+    fn delayed_observer_preserves_its_exact_display_publication() {
+        let feed = ProgressFeed::default();
+        let old = json!({
+            "status":"downloading", "percentage":48, "receivedBytes":11,
+            "updateInfo":{"version":"v1.2.3","fileSize":37,"downloadUrl":"/fixture/private"}
+        });
+        let newer = json!({
+            "status":"downloaded", "percentage":100, "filePath":"/fixture/private",
+            "verified": true, "updateInfo":{"version":"v1.2.4","fileSize":53}
+        });
+        feed.publish_with_receipt(old.clone(), |payload, receipt| {
+            feed.publish_with_receipt(newer.clone(), |latest, new_receipt| {
+                assert_eq!(latest, newer);
+                let new_receipt = new_receipt.unwrap();
+                assert!(feed.is_current(&new_receipt));
+                assert_eq!(
+                    new_receipt.display().unwrap().phase,
+                    ProgressDisplayPhase::Downloaded
+                );
+            });
+            assert_eq!(payload, old);
+            let receipt = receipt.unwrap();
+            assert!(!feed.is_current(&receipt));
+            assert_eq!(
+                receipt.display(),
+                Some(ProgressDisplay {
+                    phase: ProgressDisplayPhase::Downloading,
+                    version: Some("v1.2.3"),
+                    percentage: Some(48),
+                    received_bytes: Some(11),
+                    total_bytes: Some(37),
+                })
+            );
+            assert_eq!(feed.snapshot(), Some(newer));
+        });
+    }
+
+    #[test]
+    fn display_does_not_invent_a_phase_or_accept_out_of_range_percentage() {
+        let feed = ProgressFeed::default();
+        feed.publish(json!({"status":"idle"}), |_| {});
+        assert!(feed.receipt().unwrap().display().is_none());
+        feed.publish(
+            json!({"status":"error","percentage":101,"errorDetail":"/fixture/private"}),
+            |_| {},
+        );
+        let receipt = feed.receipt().unwrap();
+        assert_eq!(
+            receipt.display(),
+            Some(ProgressDisplay {
+                phase: ProgressDisplayPhase::Failed,
+                version: None,
+                percentage: None,
+                received_bytes: None,
+                total_bytes: None,
+            })
+        );
+    }
+
+    #[test]
+    fn failed_store_does_not_mint_a_receipt_or_block_legacy_delivery() {
+        let feed = ProgressFeed::default();
+        let _ = std::panic::catch_unwind(|| {
+            let _lock = feed.latest.lock().unwrap();
+            panic!("test store failure");
+        });
+        let frame = json!({"status":"downloaded"});
+        feed.publish_with_receipt(frame.clone(), |payload, receipt| {
+            assert_eq!(payload, frame);
+            assert!(receipt.is_none());
+        });
+        assert!(feed.snapshot().is_none());
     }
 
     #[test]
