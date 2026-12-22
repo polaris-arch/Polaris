@@ -368,10 +368,10 @@ pub(crate) fn probe_main_window_visible(app: &AppHandle) -> Result<bool, String>
     }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        if !w.is_visible().map_err(|e| format!("is_visible: {e}"))? {
-            return Ok(false);
-        }
-        Ok(!w.is_minimized().map_err(|e| format!("is_minimized: {e}"))?)
+        super::main_window_status_visibility(
+            w.is_visible().map_err(|e| format!("is_visible: {e}"))?,
+            || w.is_minimized().map_err(|e| format!("is_minimized: {e}")),
+        )
     }
 }
 

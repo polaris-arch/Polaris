@@ -2361,3 +2361,19 @@ fn only_the_main_window_may_subscribe_to_stats() {
 }
 
 mod detail_baseline_regressions;
+
+#[test]
+fn desktop_window_status_visibility_keeps_window_reads_lazy_and_preserves_errors() {
+    use super::main_window_status_visibility as project;
+
+    assert_eq!(
+        project(false, || -> Result<bool, &str> { panic!("hidden window must not be probed") }),
+        Ok(false),
+    );
+    assert_eq!(project(true, || Ok::<_, &str>(true)), Ok(false));
+    assert_eq!(project(true, || Ok::<_, &str>(false)), Ok(true));
+    assert_eq!(
+        project(true, || Err("native read failed")),
+        Err("native read failed"),
+    );
+}

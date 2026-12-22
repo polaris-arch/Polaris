@@ -192,6 +192,21 @@ pub(crate) mod relay;
 mod source;
 mod subscription;
 
+/// Desktop status delivery follows the displayed main window, not focus.
+/// A hidden window does not need another native query. The host retains its
+/// error policy and observes the actual window on its own UI thread.
+#[cfg(any(desktop, test))]
+pub(crate) fn main_window_status_visibility<E>(
+    visible: bool,
+    read_minimized: impl FnOnce() -> Result<bool, E>,
+) -> Result<bool, E> {
+    if visible {
+        read_minimized().map(|minimized| !minimized)
+    } else {
+        Ok(false)
+    }
+}
+
 pub(crate) use gate::probe_main_window_visible;
 #[cfg(all(desktop, feature = "slint-desktop-host"))]
 pub(crate) use subscription::DesktopStatsLease;

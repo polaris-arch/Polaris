@@ -6,6 +6,41 @@ use slint::platform::WindowEvent;
 use std::{sync::mpsc, thread};
 
 #[test]
+fn recall_waits_for_the_first_usable_tick_but_attaches_once() {
+    let pending = RecallAttachment::default();
+    assert!(pending.begin_show());
+    assert!(!pending.begin_show());
+    assert!(!pending.take_visible(|| panic!("show has not succeeded")));
+    pending.finish_show(true);
+    for _ in 0..3 {
+        assert!(pending.is_waiting());
+        assert!(!pending.take_visible(|| false));
+        assert!(!pending.begin_show());
+    }
+    assert!(pending.take_visible(|| true));
+    assert!(!pending.take_visible(|| panic!("the attach attempt was already consumed")));
+    assert!(pending.begin_show());
+}
+
+#[test]
+fn close_or_failed_show_cannot_rearm_an_older_recall() {
+    let pending = RecallAttachment::default();
+    assert!(pending.begin_show());
+    pending.reset();
+    pending.finish_show(true);
+    assert!(!pending.is_waiting());
+    assert!(!pending.take_visible(|| panic!("close invalidated the old show")));
+
+    assert!(pending.begin_show());
+    pending.finish_show(false);
+    assert!(!pending.is_waiting());
+    assert!(pending.begin_show());
+    pending.finish_show(true);
+    pending.reset();
+    assert!(!pending.take_visible(|| panic!("the pending receipt was cancelled")));
+}
+
+#[test]
 fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
 ) -> Result<(), Box<dyn std::error::Error>> {
     i_slint_backend_testing::init_integration_test_with_mock_time();
@@ -52,6 +87,17 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     queue_tick();
     assert!(ui.window().is_visible());
     assert_eq!(ui.get_home().phase, expected_home.phase);
+    assert_eq!(host.status_viewers(), 1);
+    // The shown component keeps its exact attachment across minimize and restore.
+    // The sampled minimized state parks delivery, not the admitted runtime.
+    ui.window().set_minimized(true);
+    queue_tick();
+    assert!(!window_consumes_status(&ui));
+    assert_eq!(host.status_viewers(), 1);
+    assert!(host.attach_stats(executor.handle()).is_err());
+    ui.window().set_minimized(false);
+    queue_tick();
+    assert!(window_consumes_status(&ui));
     assert_eq!(host.status_viewers(), 1);
 
     for _ in 0..2 {

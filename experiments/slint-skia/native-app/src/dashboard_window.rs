@@ -3,7 +3,7 @@ use polaris_application_ui::{HomeApplicationState, HomeViewCursor, RateSample};
 use polaris_lib::slint_desktop::{SlintDesktopHost, SlintRateObservation, SlintStatusView};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -16,9 +16,68 @@ use tokio::runtime::Handle;
 
 const WINDOW_TICK: Duration = Duration::from_millis(100);
 
+fn window_consumes_status(ui: &Dashboard) -> bool {
+    let window = ui.window();
+    SlintStatusView::window_consumes_status(window.is_visible(), || window.is_minimized())
+}
+
 fn invalidate_receipt(state: &mut HomeApplicationState, cursor: &mut HomeViewCursor) {
     state.clear_unmeasured();
     *cursor = HomeViewCursor::default();
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum RecallAttachmentPhase {
+    #[default]
+    Idle,
+    Showing,
+    WaitingForVisibility,
+}
+
+/// Owns one accepted recall for this component. A successful show can precede
+/// the first usable window observation; retry that observation, not show or attach.
+#[derive(Default)]
+struct RecallAttachment(Cell<RecallAttachmentPhase>);
+
+impl RecallAttachment {
+    fn begin_show(&self) -> bool {
+        if self.0.get() != RecallAttachmentPhase::Idle {
+            return false;
+        }
+        self.0.set(RecallAttachmentPhase::Showing);
+        true
+    }
+
+    fn is_showing(&self) -> bool {
+        self.0.get() == RecallAttachmentPhase::Showing
+    }
+
+    fn finish_show(&self, needs_attachment: bool) {
+        // A close delivered during projection or show invalidates this receipt.
+        if self.is_showing() {
+            self.0.set(if needs_attachment {
+                RecallAttachmentPhase::WaitingForVisibility
+            } else {
+                RecallAttachmentPhase::Idle
+            });
+        }
+    }
+
+    fn is_waiting(&self) -> bool {
+        self.0.get() == RecallAttachmentPhase::WaitingForVisibility
+    }
+
+    fn take_visible(&self, can_consume: impl FnOnce() -> bool) -> bool {
+        if !self.is_waiting() || !can_consume() {
+            return false;
+        }
+        self.reset();
+        true
+    }
+
+    fn reset(&self) {
+        self.0.set(RecallAttachmentPhase::Idle);
+    }
 }
 
 /// The production endpoint and the isolated interaction test use the exact same
@@ -53,15 +112,18 @@ impl WindowPlacement {
         mut recall: Option<Receiver<()>>,
     ) -> Result<Self, String> {
         let staged_launch = recall.is_some();
+        // The first lease starts hidden; the shown window's existing tick opens its gate.
         let lease = host.attach_stats(&executor)?;
-        lease.set_visible(true);
         let lease = Rc::new(RefCell::new(Some(lease)));
         let cursor = Rc::new(RefCell::new(HomeViewCursor::default()));
 
         let close_lease = lease.clone();
         let close_cursor = cursor.clone();
         let close_state = state.clone();
+        let pending_attachment = Rc::new(RecallAttachment::default());
+        let close_attachment = pending_attachment.clone();
         ui.window().on_close_requested(move || {
+            close_attachment.reset();
             if !staged_launch {
                 running.store(false, Ordering::Release);
             }
@@ -79,40 +141,52 @@ impl WindowPlacement {
 
         let weak = ui.as_weak();
         let tick_lease = lease.clone();
+        let mut status_active = false;
         let timer = Timer::default();
         timer.start(TimerMode::Repeated, WINDOW_TICK, move || {
             if quit.load(Ordering::Acquire) {
+                pending_attachment.reset();
                 recall.take();
                 let _ = slint::quit_event_loop();
                 return;
             }
             let Some(ui) = weak.upgrade() else {
+                pending_attachment.reset();
+                if let Some(view) = tick_lease.borrow_mut().take() {
+                    view.set_visible(false);
+                }
                 return;
             };
             let waking = recall
                 .as_ref()
-                .is_some_and(|inbox| inbox.try_recv().is_ok());
-            // A minimized window can still own its lease. Only a close
-            // should suspend projection and the old caption mailbox.
-            if !waking && tick_lease.borrow().is_none() {
+                .is_some_and(|inbox| inbox.try_recv().is_ok())
+                && pending_attachment.begin_show();
+            if !waking && !pending_attachment.is_waiting() && tick_lease.borrow().is_none() {
                 return;
             }
-            if waking && tick_lease.borrow().is_none() {
-                match host.attach_stats(&executor) {
-                    Ok(view) => {
-                        view.set_visible(true);
-                        *tick_lease.borrow_mut() = Some(view);
+            let snapshot = {
+                let Ok(mut state) = state.lock() else {
+                    pending_attachment.reset();
+                    if let Some(view) = tick_lease.borrow().as_ref() {
+                        view.set_visible(false);
                     }
-                    Err(error) => {
-                        eprintln!("desktop recall could not reattach statistics: {error}");
-                    }
+                    return;
+                };
+                let consumes = window_consumes_status(&ui);
+                let delivery = tick_lease.borrow();
+                let active = consumes && delivery.is_some();
+                if status_active && !active {
+                    invalidate_receipt(&mut state, &mut cursor.borrow_mut());
                 }
-            }
-            let frame = tick_lease
-                .borrow()
-                .as_ref()
-                .and_then(|view| view.take_rate_observation());
-            let snapshot = if let Ok(mut state) = state.lock() {
+                status_active = active;
+                let frame = delivery.as_ref().and_then(|view| {
+                    view.set_visible(consumes);
+                    if consumes {
+                        view.take_rate_observation()
+                    } else {
+                        None
+                    }
+                });
                 match frame {
                     Some(SlintRateObservation::Timed {
                         generation,
@@ -134,22 +208,42 @@ impl WindowPlacement {
                     &mut cursor.borrow_mut(),
                     SlintDesktopHost::home_traffic_now_ms(),
                 )
-            } else {
-                None
             };
             if let Some(snapshot) = snapshot {
                 ui.set_home(binding::model(&snapshot));
             }
-            if waking {
-                // Present only after our current Rust model reached this
-                // component. Otherwise the prior lease can flash for a frame.
+            if waking && pending_attachment.is_showing() && !quit.load(Ordering::Acquire) {
+                // Publish the current Rust model before showing the existing component.
                 let was_hidden = !ui.window().is_visible();
-                if let Err(error) = ui.show() {
+                let result = ui.show();
+                pending_attachment.finish_show(result.is_ok() && tick_lease.borrow().is_none());
+                if let Err(error) = result {
                     eprintln!("desktop recall could not show the existing window: {error}");
                     if was_hidden {
                         if let Some(view) = tick_lease.borrow_mut().take() {
                             view.set_visible(false);
                         }
+                        status_active = false;
+                    }
+                    return;
+                }
+            }
+            if quit.load(Ordering::Acquire) {
+                pending_attachment.reset();
+                return;
+            }
+            if tick_lease.borrow().is_none()
+                && pending_attachment.take_visible(|| window_consumes_status(&ui))
+            {
+                match host.attach_stats(&executor) {
+                    Ok(view) if !quit.load(Ordering::Acquire) => {
+                        view.set_visible(true);
+                        *tick_lease.borrow_mut() = Some(view);
+                        status_active = true;
+                    }
+                    Ok(_) => return,
+                    Err(error) => {
+                        eprintln!("desktop recall could not reattach statistics: {error}");
                     }
                 }
             }

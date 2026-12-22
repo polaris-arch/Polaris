@@ -309,6 +309,17 @@ impl SlintStatusView {
         self.lease.set_visible(visible);
     }
 
+    /// The window owner must sample its own visibility on the UI thread.
+    /// This shares the shipped desktop relay policy without polling the window.
+    pub fn window_consumes_status(visible: bool, read_minimized: impl FnOnce() -> bool) -> bool {
+        match crate::runtime::stats::main_window_status_visibility(visible, || {
+            Ok::<_, std::convert::Infallible>(read_minimized())
+        }) {
+            Ok(visible) => visible,
+            Err(never) => match never {},
+        }
+    }
+
     /// Only the measured rate projection consumed by this UI.
     pub fn take_rate_observation(&self) -> Option<SlintRateObservation> {
         self.lease.take_rate_observation()
