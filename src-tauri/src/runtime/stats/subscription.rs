@@ -678,6 +678,31 @@ impl StatsRelay {
         proxy: Arc<ProxyRuntime>,
         config: Arc<ConfigManager>,
     ) {
+        self.ensure_connection_worker(
+            || tauri::async_runtime::handle().inner().clone(),
+            |stop, task| {
+                run_connections_stream(
+                    app.clone(),
+                    proxy,
+                    config,
+                    stop,
+                    StreamGate::connections(self.gate.clone()),
+                    task,
+                )
+            },
+        );
+    }
+
+    /// One launcher for a connection worker after its actual subscriber has
+    /// registered. Supplying a process executor is not admission. Nothing is
+    /// built or spawned until the existing slot and demand checks pass.
+    fn ensure_connection_worker<F>(
+        &self,
+        executor: impl FnOnce() -> tokio::runtime::Handle,
+        build: impl FnOnce(Arc<AtomicBool>, ConnectionStreamTaskContext) -> F,
+    ) where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
         let mut slot = match self.connections.lock() {
             Ok(g) => g,
             Err(e) => {
@@ -696,12 +721,8 @@ impl StatsRelay {
                 .reset();
         });
         let stop = Arc::new(AtomicBool::new(false));
-        let worker = run_connections_stream(
-            app.clone(),
-            proxy,
-            config,
+        let worker = build(
             stop.clone(),
-            StreamGate::connections(self.gate.clone()),
             ConnectionStreamTaskContext {
                 epoch,
                 lifecycle: self.connection_lifecycle.clone(),
@@ -711,11 +732,11 @@ impl StatsRelay {
         );
         #[cfg(desktop)]
         let worker = run_exclusive_worker(self.connection_worker_turn.clone(), worker);
-        let handle = tauri::async_runtime::spawn(worker);
+        let handle = executor().spawn(worker);
         *slot = Some(AggregatePoller {
             stop,
             connection_epoch: Some(epoch),
-            handle: handle.inner().abort_handle(),
+            handle: handle.abort_handle(),
         });
         log::debug!("连接流 relay 已启动");
     }

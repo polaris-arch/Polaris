@@ -1531,15 +1531,23 @@ async fn assert_replacement_waits_until_cancelled_source_drops(turn: Arc<tokio::
 #[test]
 fn desktop_connections_spawn_behind_its_own_worker_turn() {
     let src = module_code("runtime/stats");
-    let body = method_body(&src, "    fn ensure_connections_stream(");
-    let construct = body.find("let worker = run_connections_stream(").unwrap();
+    let web = method_body(&src, "    fn ensure_connections_stream(");
+    assert!(web.contains("tauri::async_runtime::handle().inner().clone()"));
+    assert!(web.contains("self.ensure_connection_worker("));
+    assert!(web.contains("run_connections_stream("));
+    assert!(!web.contains(".spawn("));
+
+    let body = method_body(&src, "    fn ensure_connection_worker<F>(");
+    let admission = body.find("should_spawn_poller(").unwrap();
+    let epoch = body.find("self.connection_lifecycle.start_task(").unwrap();
+    let construct = body.find("let worker = build(").unwrap();
     let serialize = body
         .find("let worker = run_exclusive_worker(self.connection_worker_turn.clone(), worker);")
         .unwrap();
-    let spawn = body.find("tauri::async_runtime::spawn(worker)").unwrap();
-    assert!(construct < serialize && serialize < spawn);
+    let spawn = body.find("executor().spawn(worker)").unwrap();
+    assert!(admission < epoch && epoch < construct && construct < serialize && serialize < spawn);
     assert!(!body.contains("status_worker_turn"));
-    assert_eq!(body.matches("tauri::async_runtime::spawn(").count(), 1);
+    assert_eq!(body.matches(".spawn(").count(), 1);
 }
 
 #[cfg(desktop)]
