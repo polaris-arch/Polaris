@@ -1411,6 +1411,7 @@ pub fn run() {
                     TrayInteractionMode::NativeMenu => {
                         // Linux AppIndicator 不派发可靠的左右键事件，完整原生菜单是唯一稳定功能面。
                         // 菜单树只由 reconcile_tray_menu 构建，状态/语言变化仍走统一汇流点，setup 不另造副本。
+                        #[cfg(not(any(target_os = "macos", windows)))]
                         reconcile_tray_menu(handle);
                         tray.on_menu_event(|app, event| {
                             if let Some(action) = parse_menu_action(event.id.as_ref()) {

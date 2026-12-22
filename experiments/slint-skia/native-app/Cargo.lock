@@ -4798,6 +4798,7 @@ dependencies = [
  "gtk",
  "jni",
  "log",
+ "muda 0.22.2",
  "ndk-context",
  "nix 0.32.0",
  "objc2 0.6.5",

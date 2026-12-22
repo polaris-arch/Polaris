@@ -585,6 +585,86 @@ fn linux_node_menu_is_a_native_cascade_without_an_overlay_escape_hatch() {
     );
 }
 
+// This materializes the real Linux Muda tree without asking GTK for a tray
+// widget, initializing a window, or running any menu action.
+#[cfg(target_os = "linux")]
+#[test]
+fn native_tray_presenter_preserves_dispatch_ids_and_authoritative_checks() {
+    let mut model = TrayMenuModel {
+        running: true,
+        starting: false,
+        speed_testing: false,
+        mode: "smart".into(),
+        mode_type: "systemProxy".into(),
+        selected_server_id: Some("test-node".into()),
+        has_real_nodes: true,
+        has_more_nodes: true,
+        node_groups: vec![TrayMenuGroup {
+            label: TrayMenuGroupLabel::Manual,
+            nodes: vec![TrayMenuNode {
+                id: "test-node".into(),
+                name: "测试 & Test".into(),
+            }],
+        }],
+        lang: i18n::Lang::ZhCN,
+    };
+    fn checked_actions(items: &[muda::MenuItemKind]) -> Vec<MenuAction> {
+        let mut found = Vec::new();
+        for item in items {
+            if let Some(group) = item.as_submenu() {
+                found.extend(checked_actions(&group.items()));
+            } else if item
+                .as_check_menuitem()
+                .is_some_and(|check| check.is_checked())
+            {
+                found.push(parse_menu_action(item.id().as_ref()).unwrap());
+            }
+        }
+        found
+    }
+
+    let items = build_tray_menu(&model).unwrap().items();
+    let leaves = items
+        .iter()
+        .filter_map(|item| parse_menu_action(item.id().as_ref()));
+    assert_eq!(
+        leaves.collect::<Vec<_>>(),
+        [
+            MenuAction::ToggleProxy,
+            MenuAction::SpeedTest,
+            MenuAction::Show,
+            MenuAction::OpenSettings,
+            MenuAction::CheckUpdate,
+            MenuAction::Lock,
+            MenuAction::EnterLightweight,
+            MenuAction::Quit,
+        ]
+    );
+    let nodes = items[2].as_submenu().unwrap().items();
+    assert!(nodes
+        .iter()
+        .any(|item| parse_menu_action(item.id().as_ref()) == Some(MenuAction::ManageNodes)));
+    assert_eq!(
+        checked_actions(&items),
+        [
+            MenuAction::SelectExit("test-node".into()),
+            MenuAction::Routing("smart"),
+            MenuAction::Takeover("systemProxy"),
+        ]
+    );
+
+    model.selected_server_id = None;
+    model.mode = "direct".into();
+    model.mode_type = "manual".into();
+    assert_eq!(
+        checked_actions(&build_tray_menu(&model).unwrap().items()),
+        [
+            MenuAction::Routing("direct"),
+            MenuAction::Takeover("manual"),
+        ]
+    );
+}
+
 #[test]
 fn native_node_projection_builds_cascading_groups_without_losing_nodes() {
     let projection = tray_menu_config_projection(&serde_json::json!({

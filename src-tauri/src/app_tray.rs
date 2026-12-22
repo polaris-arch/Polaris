@@ -378,6 +378,7 @@ pub(crate) fn tray_click_toggles_overlay(
 /// 菜单项文案随 `lang` 变；连接项随启动态变；出口、分流和接管子菜单分别随配置投影变。
 /// 节点只保留原生级联菜单真正要显示的稳定字段，避免把整份含协议密钥的配置带进长生命周期缓存。
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) struct TrayMenuModel {
     pub(crate) running: bool,
     pub(crate) starting: bool,
@@ -392,12 +393,14 @@ pub(crate) struct TrayMenuModel {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) struct TrayMenuNode {
     id: String,
     name: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) enum TrayMenuGroupLabel {
     Manual,
     Mesh,
@@ -405,11 +408,13 @@ pub(crate) enum TrayMenuGroupLabel {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) struct TrayMenuGroup {
     label: TrayMenuGroupLabel,
     nodes: Vec<TrayMenuNode>,
 }
 
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) struct TrayMenuNodeProjection {
     node: TrayMenuNode,
     subscription_id: Option<String>,
@@ -419,6 +424,7 @@ pub(crate) struct TrayMenuNodeProjection {
 /// `with_current` 内的最小 owned 投影。菜单要显示节点名，故这些字符串不可借用到读锁之外；但协议设置、
 /// 凭据、订阅 URL 等一律不复制。
 #[derive(Default)]
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) struct TrayMenuConfigProjection {
     mode: Option<String>,
     mode_type: Option<String>,
@@ -430,11 +436,13 @@ pub(crate) struct TrayMenuConfigProjection {
 
 // AppIndicator inserts each child by position in a linked list on the GTK main thread.
 // Bound the whole native menu and offer the full Nodes screen for larger catalogs.
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 const NATIVE_TRAY_NODE_LIMIT: usize = 1_000;
 
 /// Linux AppIndicator 不派发托盘点击事件、也不给图标矩形，无法把自绘 WebView 稳定锚到托盘旁；
 /// 因而出口选择直接投影成 GTK 原生级联菜单：节点 → 自建/组网/各订阅 → 节点。分组口径与
 /// `ui/src/domain/server-grouping.ts` 一致，协议凭据、订阅 URL 等字段不进入长生命周期菜单缓存。
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) fn tray_menu_config_projection(config: &serde_json::Value) -> TrayMenuConfigProjection {
     let selected_server_id = config
         .get("selectedServerId")
@@ -628,6 +636,7 @@ pub(crate) fn tray_proxy_action(running: bool, starting: bool) -> TrayProxyActio
 }
 
 /// 上次**成功装到托盘上**的菜单模型。`None` = 未知 → 下次无条件重建。
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) static TRAY_MENU: std::sync::Mutex<Option<TrayMenuModel>> = std::sync::Mutex::new(None);
 
 /// 菜单幂等闸门（纯函数，副作用经 `apply` 注入 → 可单测）。与 [`reconcile_tray_visual`] 逐字同构，
@@ -636,6 +645,7 @@ pub(crate) static TRAY_MENU: std::sync::Mutex<Option<TrayMenuModel>> = std::sync
 ///
 /// 失败置 `None`（不照存）的理由同 [`reconcile_tray_visual`]：存了就等于宣称托盘上现在长这样，
 /// 之后每一轮都短路、再也不重试 = 自愈网被自己的缓存关掉。
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) fn reconcile_tray_menu_model(
     cache: &mut Option<TrayMenuModel>,
     next: TrayMenuModel,
@@ -714,12 +724,12 @@ pub(crate) fn parse_menu_action(id: &str) -> Option<MenuAction> {
 
 /// 用户内容放进原生菜单前转义 `&`。GTK/Windows 菜单把单个 `&` 当快捷键标记；不转义会吞掉
 /// 订阅名/节点名里的字符，且同一名称在自绘与原生菜单显示不同。
-#[cfg(desktop)]
+#[cfg(any(test, not(any(target_os = "macos", windows))))]
 pub(crate) fn native_menu_user_text(text: &str) -> String {
     text.replace('&', "&&")
 }
 
-#[cfg(desktop)]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) fn native_menu_group_text(
     lang: crate::i18n::Lang,
     label: &TrayMenuGroupLabel,
@@ -736,12 +746,9 @@ pub(crate) fn native_menu_group_text(
 ///
 /// 项序：连接 → 出口 → 分流/接管 → 测速 → 主窗/设置/更新 → 锁定/轻量 → 退出。
 /// 原生菜单只承载动作与勾选态；状态卡、国旗、延迟等视觉信息仍归自绘浮层。
-#[cfg(desktop)]
-pub(crate) fn build_tray_menu(
-    app: &tauri::AppHandle,
-    m: &TrayMenuModel,
-) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn build_tray_menu(m: &TrayMenuModel) -> muda::Result<muda::Menu> {
+    use muda::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     let lang = m.lang;
     let proxy_action = tray_proxy_action(m.running, m.starting);
@@ -755,7 +762,6 @@ pub(crate) fn build_tray_menu(
             )
         );
     let toggle = MenuItem::with_id(
-        app,
         "tray_toggle",
         crate::i18n::t(
             lang,
@@ -766,79 +772,69 @@ pub(crate) fn build_tray_menu(
             },
         ),
         proxy_action != TrayProxyAction::Start || has_startable_exit,
-        None::<&str>,
-    )?;
+        None,
+    );
 
     use polaris_config_engine::user_config::dns_constants::{BLOCK_SERVER_ID, DIRECT_SERVER_ID};
-    let nodes = Submenu::new(
-        app,
-        crate::i18n::t(lang, crate::i18n::key::TRAY_NODES),
-        true,
-    )?;
+    let nodes = Submenu::new(crate::i18n::t(lang, crate::i18n::key::TRAY_NODES), true);
     nodes.append(&CheckMenuItem::with_id(
-        app,
         format!("{MENU_ID_SELECT}{DIRECT_SERVER_ID}"),
         crate::i18n::t(lang, crate::i18n::key::TRAY_MODE_DIRECT),
         true,
         m.selected_server_id.as_deref() == Some(DIRECT_SERVER_ID),
-        None::<&str>,
-    )?)?;
+        None,
+    ))?;
     nodes.append(&CheckMenuItem::with_id(
-        app,
         format!("{MENU_ID_SELECT}{BLOCK_SERVER_ID}"),
         crate::i18n::t(lang, crate::i18n::key::TRAY_BLOCKED),
         m.mode != "direct",
         m.selected_server_id.as_deref() == Some(BLOCK_SERVER_ID),
-        None::<&str>,
-    )?)?;
+        None,
+    ))?;
     if !m.node_groups.is_empty() {
-        nodes.append(&PredefinedMenuItem::separator(app)?)?;
+        nodes.append(&PredefinedMenuItem::separator())?;
     }
     for group in &m.node_groups {
-        let group_menu = Submenu::new(app, native_menu_group_text(lang, &group.label), true)?;
+        let group_menu = Submenu::new(native_menu_group_text(lang, &group.label), true);
         for node in &group.nodes {
             group_menu.append(&CheckMenuItem::with_id(
-                app,
                 format!("{MENU_ID_SELECT}{}", node.id),
                 native_menu_user_text(&node.name),
                 true,
                 m.selected_server_id.as_deref() == Some(node.id.as_str()),
-                None::<&str>,
-            )?)?;
+                None,
+            ))?;
         }
         nodes.append(&group_menu)?;
     }
     if m.has_more_nodes {
-        nodes.append(&PredefinedMenuItem::separator(app)?)?;
+        nodes.append(&PredefinedMenuItem::separator())?;
         nodes.append(&MenuItem::with_id(
-            app,
             "tray_manage_nodes",
             crate::i18n::t(lang, crate::i18n::key::TRAY_MANAGE_IN_MAIN),
             true,
-            None::<&str>,
-        )?)?;
+            None,
+        ))?;
     }
 
     let takeover_items = crate::tray::TAKEOVER_KINDS
         .iter()
         .map(|k| {
             CheckMenuItem::with_id(
-                app,
                 format!("{MENU_ID_TAKEOVER}{k}"),
                 crate::i18n::t(lang, crate::tray::takeover_key(k)),
                 true,
                 *k == m.mode_type,
-                None::<&str>,
+                None,
             )
         })
-        .collect::<tauri::Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     let takeover = Submenu::with_items(
-        app,
         crate::i18n::t(lang, crate::i18n::key::TRAY_GROUP_TAKEOVER),
         true,
         &takeover_items
             .iter()
-            .map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>)
+            .map(|i| i as &dyn muda::IsMenuItem)
             .collect::<Vec<_>>(),
     )?;
 
@@ -846,27 +842,24 @@ pub(crate) fn build_tray_menu(
         .iter()
         .map(|v| {
             CheckMenuItem::with_id(
-                app,
                 format!("{MENU_ID_ROUTING}{v}"),
                 crate::i18n::t(lang, crate::tray::routing_key(v)),
                 true,
                 *v == m.mode,
-                None::<&str>,
+                None,
             )
         })
-        .collect::<tauri::Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     let routing = Submenu::with_items(
-        app,
         crate::i18n::t(lang, crate::i18n::key::TRAY_GROUP_MODE),
         true,
         &routing_items
             .iter()
-            .map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>)
+            .map(|i| i as &dyn muda::IsMenuItem)
             .collect::<Vec<_>>(),
     )?;
 
     let speed_test = MenuItem::with_id(
-        app,
         "tray_speed_test",
         crate::i18n::t(
             lang,
@@ -877,77 +870,68 @@ pub(crate) fn build_tray_menu(
             },
         ),
         m.speed_testing || (has_real_nodes && !m.starting),
-        None::<&str>,
-    )?;
+        None,
+    );
 
     let settings = MenuItem::with_id(
-        app,
         "tray_settings",
         crate::i18n::t(lang, crate::i18n::key::TRAY_OPEN_SETTINGS),
         true,
-        None::<&str>,
-    )?;
+        None,
+    );
     let check_update = MenuItem::with_id(
-        app,
         "tray_check_update",
         crate::i18n::t(lang, crate::i18n::key::TRAY_CHECK_UPDATE),
         true,
-        None::<&str>,
-    )?;
+        None,
+    );
     let show = MenuItem::with_id(
-        app,
         "tray_show",
         crate::i18n::t(lang, crate::i18n::key::TRAY_OPEN_MAIN),
         true,
-        None::<&str>,
-    )?;
+        None,
+    );
     let lock = MenuItem::with_id(
-        app,
         "tray_lock",
         crate::i18n::t(lang, crate::i18n::key::TRAY_LOCK_NOW),
         true,
-        None::<&str>,
-    )?;
+        None,
+    );
     let lightweight = MenuItem::with_id(
-        app,
         "tray_lightweight",
         crate::i18n::t(lang, crate::i18n::key::TRAY_LIGHTWEIGHT),
         true,
-        None::<&str>,
-    )?;
+        None,
+    );
     let quit = MenuItem::with_id(
-        app,
         "tray_quit",
         crate::i18n::t(lang, crate::i18n::key::TRAY_QUIT),
         true,
-        None::<&str>,
-    )?;
+        None,
+    );
 
-    Menu::with_items(
-        app,
-        &[
-            &toggle,
-            &PredefinedMenuItem::separator(app)?,
-            &nodes,
-            &routing,
-            &takeover,
-            &speed_test,
-            &PredefinedMenuItem::separator(app)?,
-            &show,
-            &settings,
-            &check_update,
-            &PredefinedMenuItem::separator(app)?,
-            &lock,
-            &lightweight,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-        ],
-    )
+    Menu::with_items(&[
+        &toggle,
+        &PredefinedMenuItem::separator(),
+        &nodes,
+        &routing,
+        &takeover,
+        &speed_test,
+        &PredefinedMenuItem::separator(),
+        &show,
+        &settings,
+        &check_update,
+        &PredefinedMenuItem::separator(),
+        &lock,
+        &lightweight,
+        &PredefinedMenuItem::separator(),
+        &quit,
+    ])
 }
 
 /// Linux 原生托盘菜单的**唯一汇流点**（与 [`reconcile_tray_icon`] 并列，同一批驱动源叫醒）：
 /// 回读 proxy / config 真值 → 模型变了才重建菜单。macOS/Windows 不调用本函数，右键由自绘浮层独占。
-#[cfg(desktop)]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {
     let Some(tray) = app.tray_by_id("main") else {
         return; // 托盘整体缺失 → 无菜单可装
@@ -982,17 +966,25 @@ pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {
         lang: crate::i18n::app_lang(app),
     };
     let mut cache = TRAY_MENU.lock().unwrap_or_else(|e| e.into_inner());
-    reconcile_tray_menu_model(&mut cache, next, |m| match build_tray_menu(app, m) {
-        Ok(menu) => match tray.set_menu(Some(menu)) {
-            Ok(()) => true,
-            Err(e) => {
-                log::warn!("托盘原生菜单装载失败：{e}");
+    reconcile_tray_menu_model(&mut cache, next, |model| {
+        // AppIndicator still owns the popup. Borrow its existing tray icon on the
+        // UI lane; swap only its menu. Muda events stay on Tauri's existing global
+        // dispatcher, so the same operation ID reaches the same action owner.
+        let model = model.clone();
+        match tray.with_inner_tray_icon(move |icon| {
+            let menu = build_tray_menu(&model)?;
+            icon.set_menu(Some(Box::new(menu)));
+            Ok::<(), muda::Error>(())
+        }) {
+            Ok(Ok(())) => true,
+            Ok(Err(error)) => {
+                log::warn!("托盘原生菜单构建失败：{error}");
                 false
             }
-        },
-        Err(e) => {
-            log::warn!("托盘原生菜单构建失败：{e}");
-            false
+            Err(error) => {
+                log::warn!("托盘原生菜单装载失败：{error}");
+                false
+            }
         }
     });
 }
@@ -1001,6 +993,7 @@ pub(crate) fn reconcile_tray_menu(app: &tauri::AppHandle) {
 #[cfg(desktop)]
 pub(crate) fn reconcile_tray(app: &tauri::AppHandle) {
     reconcile_tray_icon(app);
+    #[cfg(not(any(target_os = "macos", windows)))]
     if tray_interaction_mode(Platform::current()) == TrayInteractionMode::NativeMenu {
         reconcile_tray_menu(app);
     }

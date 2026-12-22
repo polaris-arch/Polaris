@@ -124,7 +124,7 @@ pub fn tooltip_status_key(state: TrayState) -> &'static str {
 /// 接管方式三档的文案键。`kind` 取 [`TAKEOVER_KINDS`] 之一（`config.proxyModeType` 值域）。
 /// 与浮层 `TrayMenu.tsx` 的 `TAKEOVERS` 表**共用同一批键**（不再是「靠人守的逐字一致」）。
 #[must_use]
-#[cfg(desktop)]
+#[cfg(all(desktop, any(test, not(any(target_os = "macos", windows)))))]
 pub fn takeover_key(kind: &str) -> &'static str {
     match kind {
         "systemProxy" => key::TRAY_TAKEOVER_SYSTEM_PROXY,
@@ -136,7 +136,7 @@ pub fn takeover_key(kind: &str) -> &'static str {
 /// 分流策略三档的文案键。`mode` 取 [`ROUTING_MODES`] 之一（`config.proxyMode` 值域）。
 /// 与浮层 `TrayMenu.tsx` 的 `MODES` 表共用同一批键。
 #[must_use]
-#[cfg(desktop)]
+#[cfg(all(desktop, any(test, not(any(target_os = "macos", windows)))))]
 pub fn routing_key(mode: &str) -> &'static str {
     match mode {
         "global" => key::TRAY_MODE_GLOBAL,

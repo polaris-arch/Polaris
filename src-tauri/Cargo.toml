@@ -105,6 +105,10 @@ tauri-plugin-window-state = "2.5.1"
 sha2 = "0.11"
 tempfile = "3"
 
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+# AppIndicator uses the same vendored Muda as tray-icon on its GTK targets.
+muda = { version = "=0.22.2", default-features = false }
+
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 window-vibrancy = "0.8"
 

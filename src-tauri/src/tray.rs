@@ -60,9 +60,10 @@ pub use model::{
 };
 #[cfg(desktop)]
 pub use model::{
-    resolve_tray_state, routing_key, takeover_key, tooltip_text, TrayState, ROUTING_MODES,
-    TAKEOVER_KINDS,
+    resolve_tray_state, tooltip_text, TrayState, ROUTING_MODES, TAKEOVER_KINDS,
 };
+#[cfg(all(desktop, any(test, not(any(target_os = "macos", windows)))))]
+pub use model::{routing_key, takeover_key};
 use placement::PhysicalRect;
 // `TRAY_AUTOSAVE_NAME`（macOS 专属 `pub const`）**不在**门面再导出：全仓零消费点（唯一真实用法
 // 在 `platform::pin_tray_autosave_name` 自己体内，守卫 `tray_autosave_name_is_frozen` 走的是
