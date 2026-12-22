@@ -92,6 +92,8 @@ export struct HomeModel {
     exit-name: string,
     upload: string,
     download: string,
+    upload-path: string,
+    download-path: string,
 }
 
 export component Dashboard inherits Window {
@@ -109,6 +111,7 @@ export component Dashboard inherits Window {
     in-out property <string> exit-value: "";
     in-out property <string> upload-text: "—";
     in-out property <string> download-text: "—";
+    // Reserved for offline render fixtures. Production paths come from HomeModel.
     in-out property <string> traffic-path: "";
     in-out property <bool> pending: false;
     callback reset-requested;
@@ -205,14 +208,29 @@ export component Dashboard inherits Window {
                                 Rectangle {
                                     vertical-stretch: 1;
                                     clip: true;
-                                    if root.traffic-path != "": Path {
+                                    if root.fixture && root.traffic-path != "": fixture-trend := Path {
                                         viewbox-width: 100;
                                         viewbox-height: 42;
                                         stroke: root.ink.dn;
                                         stroke-width: 1.5px;
                                         commands: root.traffic-path;
                                     }
-                                    if root.traffic-path == "": Text {
+                                    if !root.fixture && root.home.upload-path != "": actual-upload := Path {
+                                        viewbox-width: 300;
+                                        viewbox-height: 100;
+                                        stroke: root.ink.up;
+                                        stroke-width: 1.5px;
+                                        commands: root.home.upload-path;
+                                    }
+                                    if !root.fixture && root.home.download-path != "": actual-download := Path {
+                                        viewbox-width: 300;
+                                        viewbox-height: 100;
+                                        stroke: root.ink.dn;
+                                        stroke-width: 1.5px;
+                                        commands: root.home.download-path;
+                                    }
+                                    if root.fixture ? root.traffic-path == "" :
+                                        root.home.upload-path == "" && root.home.download-path == "": Text {
                                         text: root.labels.loading;
                                         color: root.ink.fg-dim;
                                         horizontal-alignment: center;

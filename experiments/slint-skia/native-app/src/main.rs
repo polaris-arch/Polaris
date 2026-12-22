@@ -1,7 +1,9 @@
 //! First runtime-bound Slint desktop application, isolated profile only.
 //! Legacy Tauri linkage is transitional: this does not construct a Tauri
 //! window, app or IPC bridge, but reuses the existing AppRuntime package.
-use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState, RateSample};
+use polaris_application_ui::{
+    CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+};
 use polaris_lib::slint_desktop::{
     SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintRateObservation,
 };
@@ -124,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let weak = ui.as_weak();
     let timer = Timer::default();
-    let cursor = RefCell::new(None);
+    let cursor = RefCell::new(HomeViewCursor::default());
     timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
         let Some(ui) = weak.upgrade() else {
             return;
@@ -147,7 +149,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(SlintRateObservation::Unmeasured) => state.clear_unmeasured(),
                 None => {}
             }
-            state.view_since(&mut cursor.borrow_mut())
+            state.view_since_at(
+                &mut cursor.borrow_mut(),
+                SlintDesktopHost::home_traffic_now_ms(),
+            )
         } else {
             return;
         };

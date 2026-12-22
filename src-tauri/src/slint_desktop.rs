@@ -150,6 +150,13 @@ impl SlintDesktopHost {
         })
     }
 
+    /// Read the monotonic clock used by desktop traffic receipts. The UI
+    /// uses this only to age its current view, never to synthesize samples.
+    #[must_use]
+    pub fn home_traffic_now_ms() -> u64 {
+        crate::runtime::proxy::mono_now_ms()
+    }
+
     fn exit_label_for_runtime_id(&self, actual: Option<&str>) -> SlintExitLabel {
         resolve_exit(actual, |id| {
             self.0

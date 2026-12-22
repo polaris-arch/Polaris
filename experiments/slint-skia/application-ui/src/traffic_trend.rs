@@ -57,13 +57,14 @@ impl TrafficTrend {
         }
     }
 
-    pub fn observe_rates(&mut self, sample: RateSample) {
+    /// Returns whether this receipt passed the current run and monotonic fences.
+    pub fn observe_rates(&mut self, sample: RateSample) -> bool {
         if self.run.is_none_or(|r| r.generation != sample.generation)
             || self
                 .latest_at_ms
                 .is_some_and(|at| sample.observed_at_ms <= at)
         {
-            return;
+            return false;
         }
         self.latest_at_ms = Some(sample.observed_at_ms);
         if let Some((up, down)) = sample.measured {
@@ -86,13 +87,35 @@ impl TrafficTrend {
         {
             self.points.pop_front();
         }
+        true
     }
 
     /// An unattributed observation invalidates the current caption and splits
     /// the next segment, but must not erase legitimate samples still in window.
-    pub fn clear_unmeasured(&mut self) {
+    pub fn clear_unmeasured(&mut self) -> bool {
+        let changed = self.latest_is_measured;
         self.latest_is_measured = false;
         self.break_before_next = true;
+        changed
+    }
+
+    /// Redraw about once per second during silence, immediately at the caption
+    /// expiry boundary and when the remaining history leaves the viewport.
+    /// Revisions also change on each accepted timed receipt.
+    pub(crate) fn clock_key(&self, display_end_ms: u64) -> Option<(u64, bool, usize)> {
+        let last = self.points.back()?;
+        let end = display_end_ms.max(self.latest_at_ms.unwrap_or_default());
+        let age = end - last.at;
+        let first_visible = self.points.partition_point(|p| end - p.at > WINDOW_MS);
+        if first_visible == self.points.len() {
+            Some((WINDOW_MS / 1_000 + 1, false, first_visible))
+        } else {
+            Some((
+                age / 1_000,
+                self.latest_is_measured && age <= MAX_SAMPLE_GAP_MS,
+                first_visible,
+            ))
+        }
     }
 
     /// The display time must be in the native observation's monotonic domain.

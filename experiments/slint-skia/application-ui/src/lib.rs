@@ -42,7 +42,7 @@ pub struct RateSample {
 pub struct HomeApplicationState {
     phase: CorePhase,
     exit: ExitLabel,
-    sample: Option<RateSample>,
+    traffic: traffic_trend::TrafficTrend,
     view_revision: u64,
 }
 
@@ -53,9 +53,7 @@ impl HomeApplicationState {
         } else {
             ExitLabel::Unknown
         };
-        if self.phase != phase {
-            self.sample = None;
-        }
+        self.traffic.observe_core(phase);
         if self.phase != phase || self.exit != exit {
             self.view_revision = self.view_revision.wrapping_add(1);
             self.phase = phase;
@@ -64,34 +62,21 @@ impl HomeApplicationState {
     }
 
     pub fn observe_rates(&mut self, sample: RateSample) {
-        let CorePhase::Running(run) = self.phase else {
-            return;
-        };
-        if sample.generation != run.generation
-            || self
-                .sample
-                .is_some_and(|current| sample.observed_at_ms <= current.observed_at_ms)
-        {
-            return;
-        }
-        if self.sample.and_then(|current| current.measured) != sample.measured {
+        if self.traffic.observe_rates(sample) {
             self.view_revision = self.view_revision.wrapping_add(1);
         }
-        self.sample = Some(sample);
     }
 
-    /// Legacy snapshot with no attributable sample is not zero. The relay
-    /// already fences stale streams before this snapshot reaches the view.
+    /// An unmeasured legacy observation clears the caption and breaks the
+    /// next segment. A real measured zero is not treated as missing.
     pub fn clear_unmeasured(&mut self) {
-        if let Some(sample) = &mut self.sample {
-            if sample.measured.take().is_some() {
-                self.view_revision = self.view_revision.wrapping_add(1);
-            }
+        if self.traffic.clear_unmeasured() {
+            self.view_revision = self.view_revision.wrapping_add(1);
         }
     }
 
-    /// Format an owned snapshot only when presentation changed. The cursor is
-    /// per consumer; later consumers can always reread the current model.
+    /// Format an owned snapshot at the latest receipt, without advancing time.
+    /// Live hosts should use `view_since_at` so silence ages the visible timeline.
     pub fn view_since(&self, cursor: &mut Option<u64>) -> Option<HomeViewModel> {
         if *cursor == Some(self.view_revision) {
             return None;
@@ -100,8 +85,24 @@ impl HomeApplicationState {
         Some(self.view())
     }
 
+    /// Use the same runtime clock as the source. Advancing the display does
+    /// not insert samples, talk to the runtime, or change the active lease.
+    pub fn view_since_at(&self, cursor: &mut HomeViewCursor, now_ms: u64) -> Option<HomeViewModel> {
+        let key = (self.view_revision, self.traffic.clock_key(now_ms));
+        if cursor.last == Some(key) {
+            return None;
+        }
+        cursor.last = Some(key);
+        Some(self.view_at(now_ms))
+    }
+
+    /// The latest receipt at its source timestamp, useful for frozen fixtures.
     pub fn view(&self) -> HomeViewModel {
-        let rates = self.sample.and_then(|sample| sample.measured);
+        self.view_at(0)
+    }
+
+    fn view_at(&self, now_ms: u64) -> HomeViewModel {
+        let trend = self.traffic.view(now_ms);
         HomeViewModel {
             label: match self.phase {
                 CorePhase::Loading => PhaseLabel::Loading,
@@ -111,10 +112,20 @@ impl HomeApplicationState {
                 CorePhase::Running(_) => PhaseLabel::Running,
             },
             exit: self.exit.clone(),
-            upload_text: rate_text(rates.map(|(up, _)| up)),
-            download_text: rate_text(rates.map(|(_, down)| down)),
+            upload_text: rate_text(trend.current.map(|rates| rates.upload_bps)),
+            download_text: rate_text(trend.current.map(|rates| rates.download_bps)),
+            upload_path: trend.upload_path,
+            download_path: trend.download_path,
         }
     }
+}
+
+type ViewKey = (u64, Option<(u64, bool, usize)>);
+
+/// A renderer-specific receipt, recreated when the view is reopened.
+#[derive(Default)]
+pub struct HomeViewCursor {
+    last: Option<ViewKey>,
 }
 
 fn rate_text(value: Option<u64>) -> String {
@@ -137,6 +148,8 @@ pub struct HomeViewModel {
     pub exit: ExitLabel,
     pub upload_text: String,
     pub download_text: String,
+    pub upload_path: String,
+    pub download_path: String,
 }
 
 #[cfg(test)]
@@ -190,7 +203,7 @@ mod tests {
         assert_eq!(s.view().upload_text, "—");
     }
     #[test]
-    fn repeated_status_and_same_rates_do_not_allocate_new_view_models() {
+    fn repeated_status_and_receipt_do_not_allocate_new_view_models() {
         let mut s = HomeApplicationState::default();
         let mut cursor = None;
         assert!(s.view_since(&mut cursor).is_some());
@@ -198,12 +211,65 @@ mod tests {
         s.observe_rates(rate(3, 10, Some((0, 9))));
         assert!(s.view_since(&mut cursor).is_some());
         s.observe_core(running(3, 4), ExitLabel::Direct);
-        s.observe_rates(rate(3, 11, Some((0, 9))));
+        s.observe_rates(rate(3, 10, Some((0, 9))));
         assert!(s.view_since(&mut cursor).is_none());
+        // Same measured rates at a later timestamp advance the trend.
+        s.observe_rates(rate(3, 11, Some((0, 9))));
+        assert!(!s.view_since(&mut cursor).unwrap().download_path.is_empty());
         s.observe_rates(rate(3, 12, Some((0, 10))));
         assert_eq!(s.view_since(&mut cursor).unwrap().download_text, "10 B/s");
         assert!(s.view_since(&mut None).is_some()); // reopened renderer
     }
+    #[test]
+    fn live_home_chart_and_caption_share_the_observed_generation() {
+        let mut s = HomeApplicationState::default();
+        s.observe_core(running(3, 4), ExitLabel::Direct);
+        s.observe_rates(rate(3, 1000, Some((0, 0))));
+        s.observe_rates(rate(2, 2000, Some((400, 800))));
+        assert!(s.view().download_path.is_empty());
+        s.observe_rates(rate(3, 2000, Some((0, 0))));
+        assert_eq!(s.view().download_text, "0 B/s");
+        assert!(s.view().download_path.ends_with("300.00 100.00"));
+        s.observe_rates(rate(3, 3000, None));
+        assert_eq!(s.view().download_text, "—");
+        s.observe_rates(rate(3, 4000, Some((5, 9))));
+        s.observe_rates(rate(3, 5000, Some((5, 9))));
+        assert_eq!(s.view().download_path.matches('M').count(), 2);
+        s.observe_core(running(4, 5), ExitLabel::Direct);
+        assert!(s.view().download_path.is_empty());
+        assert_eq!(s.view().download_text, "—");
+    }
+
+    #[test]
+    fn display_clock_expires_captions_and_history_without_fabricating_receipts() {
+        let mut s = HomeApplicationState::default();
+        s.observe_core(running(3, 4), ExitLabel::Direct);
+        s.observe_rates(rate(3, 1000, Some((1, 2))));
+        s.observe_rates(rate(3, 2000, Some((2, 4))));
+        let mut cursor = HomeViewCursor::default();
+        assert_eq!(
+            s.view_since_at(&mut cursor, 4000).unwrap().download_text,
+            "4 B/s"
+        );
+        let stale = s.view_since_at(&mut cursor, 4001).unwrap();
+        assert_eq!(stale.download_text, "—");
+        assert!(!stale.download_path.is_empty());
+        assert!(s.view_since_at(&mut cursor, 4100).is_none());
+        assert!(s
+            .view_since_at(&mut cursor, 61001)
+            .unwrap()
+            .download_path
+            .is_empty());
+        assert!(s
+            .view_since_at(&mut cursor, 62001)
+            .unwrap()
+            .download_path
+            .is_empty());
+        assert!(s.view_since_at(&mut cursor, 80_000).is_none());
+        // Rendering a quiet tail did not mutate the data.
+        assert_eq!(s.view().download_text, "4 B/s");
+    }
+
     #[test]
     fn outlet_changes_do_not_clear_current_rates_but_stopping_removes_the_outlet() {
         let mut s = HomeApplicationState::default();

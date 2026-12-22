@@ -126,6 +126,69 @@ mod checks {
     }
 
     #[test]
+    fn flow_draws_live_paths_without_consuming_fixture_and_breaks_on_reprime() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
+        };
+
+        let app = set_up(1, 1060);
+        app.set_traffic_path("M 0 38 L 100 5".into());
+        let exists = |id: &str| -> bool {
+            ElementHandle::find_by_element_id(&app, &format!("Dashboard::{id}"))
+                .next()
+                .is_some()
+        };
+        assert!(!exists("fixture-trend"));
+        assert!(!exists("actual-download"));
+
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        state.observe_core(
+            CorePhase::Running(CoreRun {
+                generation: 8,
+                pid: 11,
+                started_at: 1,
+            }),
+            ExitLabel::Direct,
+        );
+        for (at, measured) in [
+            (1000, Some((0, 0))),
+            (2000, Some((0, 0))),
+            (3000, None),
+            (4000, Some((10, 20))),
+            (5000, Some((15, 30))),
+        ] {
+            state.observe_rates(RateSample {
+                generation: 8,
+                observed_at_ms: at,
+                measured,
+            });
+        }
+        let view = state.view_since_at(&mut cursor, 5000).unwrap();
+        assert_eq!(view.download_path.matches('M').count(), 2);
+        app.set_home(binding::model(&view));
+        assert!(exists("actual-download"));
+        assert!(exists("actual-upload"));
+        assert!(!exists("fixture-trend"));
+        assert_eq!(app.get_home().download.as_str(), "30 B/s");
+
+        let stale = state.view_since_at(&mut cursor, 7001).unwrap();
+        app.set_home(binding::model(&stale));
+        assert!(exists("actual-download"));
+        assert_eq!(app.get_home().download.as_str(), "—");
+
+        state.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        app.set_home(binding::model(
+            &state.view_since_at(&mut cursor, 7100).unwrap(),
+        ));
+        assert!(!exists("actual-download"));
+        assert!(!exists("actual-upload"));
+        app.set_fixture(true);
+        assert!(exists("fixture-trend"));
+        assert!(!exists("actual-download"));
+    }
+
+    #[test]
     fn narrow_phone_does_not_expand_the_viewport() {
         let app = set_up(4, 390);
         app.window().set_size(PhysicalSize::new(390, 844));

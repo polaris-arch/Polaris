@@ -21,5 +21,7 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
         exit_name: exit_name.into(),
         upload: view.upload_text.as_str().into(),
         download: view.download_text.as_str().into(),
+        upload_path: view.upload_path.as_str().into(),
+        download_path: view.download_path.as_str().into(),
     }
 }
