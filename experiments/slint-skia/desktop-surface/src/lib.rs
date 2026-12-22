@@ -9,3 +9,5 @@ pub mod binding {
         "/../application-ui/slint_home.rs"
     ));
 }
+
+pub mod window;

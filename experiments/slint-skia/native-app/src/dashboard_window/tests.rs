@@ -1,82 +1,15 @@
 use super::*;
-use polaris_application_ui::{CorePhase, CoreRun, ExitLabel};
+use crate::binding;
+use polaris_application_ui::{CorePhase, ExitLabel};
 use polaris_lib::slint_desktop::SlintHomeObservation;
 use polaris_linux_instance::Launch;
-use slint::platform::WindowEvent;
-use std::{sync::mpsc, thread};
+use polaris_slint_desktop_surface::window::WINDOW_TICK;
+use slint::{platform::WindowEvent, ComponentHandle};
+use std::{sync::mpsc, thread, time::Duration};
 
-#[test]
-fn recall_waits_for_the_first_usable_tick_but_attaches_once() {
-    let pending = RecallAttachment::default();
-    assert!(pending.begin_show());
-    assert!(!pending.begin_show());
-    assert!(!pending.take_visible(|| panic!("show has not succeeded")));
-    pending.finish_show(true);
-    for _ in 0..3 {
-        assert!(pending.is_waiting());
-        assert!(!pending.take_visible(|| false));
-        assert!(!pending.begin_show());
-    }
-    assert!(pending.take_visible(|| true));
-    assert!(!pending.take_visible(|| panic!("the attach attempt was already consumed")));
-    assert!(pending.begin_show());
-}
-
-#[test]
-fn close_or_failed_show_cannot_rearm_an_older_recall() {
-    let pending = RecallAttachment::default();
-    assert!(pending.begin_show());
-    pending.reset();
-    pending.finish_show(true);
-    assert!(!pending.is_waiting());
-    assert!(!pending.take_visible(|| panic!("close invalidated the old show")));
-
-    assert!(pending.begin_show());
-    pending.finish_show(false);
-    assert!(!pending.is_waiting());
-    assert!(pending.begin_show());
-    pending.finish_show(true);
-    pending.reset();
-    assert!(!pending.take_visible(|| panic!("the pending receipt was cancelled")));
-}
-
-#[test]
-fn visible_home_applies_pending_and_clears_it_without_a_stats_view(
-) -> Result<(), slint::PlatformError> {
-    use polaris_application_ui::PendingApplication;
-
-    i_slint_backend_testing::init_no_event_loop();
-    let ui = Dashboard::new()?;
-    let mut state = HomeApplicationState::default();
-    let mut cursor = HomeViewCursor::default();
-    assert!(!needs_home_projection(&ui, false, false, false));
-    assert!(needs_home_projection(&ui, true, false, false));
-    assert!(needs_home_projection(&ui, false, true, false));
-
-    ui.show()?;
-    let mut publish = |state: &HomeApplicationState| {
-        if needs_home_projection(&ui, false, false, false) {
-            if let Some(snapshot) = state.view_since_at(&mut cursor, 0) {
-                ui.set_home(binding::model(&snapshot));
-            }
-        }
-    };
-    state.observe_pending(PendingApplication::SavedNodes(2));
-    publish(&state);
-    assert_eq!(ui.get_home().pending_kind, 1);
-    assert_eq!(ui.get_home().pending_nodes, 2);
-    ui.window().set_minimized(true);
-    assert!(ui.window().is_visible());
-    assert!(!needs_home_projection(&ui, false, false, false));
-    assert!(needs_home_projection(&ui, false, false, true));
-    state.invalidate_pending();
-    publish(&state);
-    assert_eq!(ui.get_home().pending_kind, 1);
-
-    ui.window().set_minimized(false);
-    publish(&state);
-    assert_eq!(ui.get_home().pending_kind, 0);
-    Ok(())
+fn window_consumes_status(ui: &Dashboard) -> bool {
+    let window = ui.window();
+    StageWindowStatus::can_consume(window.is_visible(), || window.is_minimized())
 }
 
 #[test]
@@ -135,7 +68,10 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     assert_eq!(host.status_viewers(), 1);
     assert!(host.attach_stats(executor.handle()).is_err());
     queue_tick();
-    assert!(ui.window().is_minimized(), "idle ticks cannot restore the window");
+    assert!(
+        ui.window().is_minimized(),
+        "idle ticks cannot restore the window"
+    );
     recall(Launch::recall_only())?;
     recall(Launch::recall_only())?;
     assert!(
@@ -170,7 +106,11 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         1,
         "the Dashboard did not take another lease"
     );
+    ui.window().set_minimized(true);
     state.lock().unwrap().invalidate_pending();
+    queue_tick();
+    assert_eq!(ui.get_home().pending_nodes, 2);
+    ui.window().set_minimized(false);
     queue_tick();
     assert_eq!(ui.get_home().pending_kind, 0);
     drop(other_viewer);
@@ -259,33 +199,70 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
 }
 
 #[test]
-fn closing_invalidates_captions_but_keeps_observed_history() {
-    // Pure projection fixture: no Core is started and this is not a transport
-    // or real-traffic result.
-    let mut state = HomeApplicationState::default();
-    state.observe_core_status(
-        CorePhase::Running(CoreRun {
-            generation: 1,
-            pid: 1,
-            started_at: 0,
-        }),
-        ExitLabel::Direct,
-        false,
-    );
-    for (at, rate) in [(1000, 10), (1200, 20)] {
-        state.observe_rates(RateSample {
-            generation: 1,
-            observed_at_ms: at,
-            measured: Some((rate, rate)),
-        });
+fn vetoed_close_keeps_the_existing_window_and_attachment() -> Result<(), slint::PlatformError> {
+    use std::{cell::Cell, rc::Rc};
+
+    struct StatusSource(Rc<Cell<usize>>);
+    struct StatusLease(Rc<Cell<usize>>);
+
+    impl WindowStatusSource for StatusSource {
+        type Attachment = StatusLease;
+
+        fn attach(&self) -> Result<Self::Attachment, String> {
+            Ok(StatusLease(self.0.clone()))
+        }
+
+        fn now_ms(&self) -> u64 {
+            0
+        }
+
+        fn can_consume(visible: bool, read_minimized: impl FnOnce() -> bool) -> bool {
+            visible && !read_minimized()
+        }
     }
-    let mut cursor = HomeViewCursor::default();
-    let previous = state.view_since_at(&mut cursor, 1200).unwrap();
-    assert_eq!(previous.upload_text, "20 B/s");
-    assert!(!previous.upload_path.is_empty());
-    invalidate_receipt(&mut state, &mut cursor);
-    let reopened = state.view_since_at(&mut cursor, 1200).unwrap();
-    assert_eq!(reopened.upload_text, "—");
-    assert_eq!(reopened.download_text, "—");
-    assert_eq!(reopened.upload_path, previous.upload_path);
+
+    impl WindowStatusAttachment for StatusLease {
+        fn set_visible(&self, _visible: bool) {}
+        fn apply_latest_rate(&self, _state: &mut HomeApplicationState) {}
+    }
+
+    impl Drop for StatusLease {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    // Only the Slint test window and a counted attachment are involved.
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = Dashboard::new()?;
+    let close_allowed = Rc::new(Cell::new(false));
+    let observed = close_allowed.clone();
+    let detaches = Rc::new(Cell::new(0));
+    let _placement = SurfaceWindowPlacement::bind(
+        &ui,
+        StatusSource(detaches.clone()),
+        Arc::new(Mutex::new(HomeApplicationState::default())),
+        Arc::new(AtomicBool::new(false)),
+        None,
+        move || {
+            if observed.get() {
+                CloseRequestResponse::HideWindow
+            } else {
+                CloseRequestResponse::KeepWindowShown
+            }
+        },
+    )
+    .unwrap();
+    ui.show()?;
+    ui.window()
+        .dispatch_event_with_result(WindowEvent::CloseRequested)?;
+    assert!(ui.window().is_visible());
+    assert_eq!(detaches.get(), 0);
+
+    close_allowed.set(true);
+    ui.window()
+        .dispatch_event_with_result(WindowEvent::CloseRequested)?;
+    assert!(!ui.window().is_visible());
+    assert_eq!(detaches.get(), 1);
+    Ok(())
 }

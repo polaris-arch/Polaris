@@ -1,0 +1,286 @@
+//! Main-window rendering, recall, and scoped status attachment. The host
+//! owns the Runtime, IPC transport, event loop, and all process effects.
+
+use crate::{binding, Dashboard};
+use polaris_application_ui::{HomeApplicationState, HomeViewCursor};
+use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Receiver,
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+/// The host lends a status attachment; it remains the only source of
+/// visibility policy, the monotonic receipt clock and measured observations.
+pub trait WindowStatusSource: 'static {
+    type Attachment: WindowStatusAttachment + 'static;
+
+    fn attach(&self) -> Result<Self::Attachment, String>;
+    fn now_ms(&self) -> u64;
+    fn can_consume(visible: bool, read_minimized: impl FnOnce() -> bool) -> bool;
+}
+
+pub trait WindowStatusAttachment {
+    fn set_visible(&self, visible: bool);
+    fn apply_latest_rate(&self, state: &mut HomeApplicationState);
+}
+
+pub const WINDOW_TICK: Duration = Duration::from_millis(100);
+
+fn window_consumes_status<S: WindowStatusSource>(ui: &Dashboard) -> bool {
+    let window = ui.window();
+    S::can_consume(window.is_visible(), || window.is_minimized())
+}
+
+// Called only for an accepted recall, after publishing the current Rust model.
+// Restoring a minimized existing window is distinct from showing it again.
+// This is a backend request, not a restore receipt (Winit/Wayland ignores it).
+fn show_recalled_main(ui: &Dashboard) -> Result<(), slint::PlatformError> {
+    if ui.window().is_minimized() {
+        ui.window().set_minimized(false);
+    }
+    ui.show()
+}
+
+// An on-screen Dashboard needs its read-only Home projection even when its
+// opportunistic traffic attachment could not be restored.
+fn needs_home_projection<S: WindowStatusSource>(
+    ui: &Dashboard,
+    waking: bool,
+    waiting_for_visibility: bool,
+    status_attached: bool,
+) -> bool {
+    waking || waiting_for_visibility || status_attached || window_consumes_status::<S>(ui)
+}
+
+fn invalidate_receipt(state: &mut HomeApplicationState, cursor: &mut HomeViewCursor) {
+    state.clear_unmeasured();
+    *cursor = HomeViewCursor::default();
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum RecallAttachmentPhase {
+    #[default]
+    Idle,
+    Showing,
+    WaitingForVisibility,
+}
+
+/// Owns one accepted recall for this component. A successful show can precede
+/// the first usable window observation; retry that observation, not show or attach.
+#[derive(Default)]
+struct RecallAttachment(Cell<RecallAttachmentPhase>);
+
+impl RecallAttachment {
+    fn begin_show(&self) -> bool {
+        if self.0.get() != RecallAttachmentPhase::Idle {
+            return false;
+        }
+        self.0.set(RecallAttachmentPhase::Showing);
+        true
+    }
+
+    fn is_showing(&self) -> bool {
+        self.0.get() == RecallAttachmentPhase::Showing
+    }
+
+    fn finish_show(&self, needs_attachment: bool) {
+        // A close delivered during projection or show invalidates this receipt.
+        if self.is_showing() {
+            self.0.set(if needs_attachment {
+                RecallAttachmentPhase::WaitingForVisibility
+            } else {
+                RecallAttachmentPhase::Idle
+            });
+        }
+    }
+
+    fn is_waiting(&self) -> bool {
+        self.0.get() == RecallAttachmentPhase::WaitingForVisibility
+    }
+
+    fn take_visible(&self, can_consume: impl FnOnce() -> bool) -> bool {
+        if !self.is_waiting() || !can_consume() {
+            return false;
+        }
+        self.reset();
+        true
+    }
+
+    fn reset(&self) {
+        self.0.set(RecallAttachmentPhase::Idle);
+    }
+}
+
+/// Owns the window's one render tick and its exclusive attachment, not a
+/// Runtime, another window, or the process event loop.
+pub struct WindowPlacement<L: WindowStatusAttachment> {
+    timer: Timer,
+    lease: Rc<RefCell<Option<L>>>,
+    ui: slint::Weak<Dashboard>,
+}
+
+impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
+    /// The close callback is the host's policy (a formal host can queue a
+    /// fallible quit and keep the window shown). Set quit only when the host
+    /// has accepted final exit. Neither callback installs an OS listener.
+    pub fn bind<S: WindowStatusSource<Attachment = L>>(
+        ui: &Dashboard,
+        status: S,
+        state: Arc<Mutex<HomeApplicationState>>,
+        quit: Arc<AtomicBool>,
+        mut recall: Option<Receiver<()>>,
+        close_action: impl Fn() -> CloseRequestResponse + 'static,
+    ) -> Result<Self, String> {
+        // The first lease starts hidden; the shown window's existing tick opens its gate.
+        let lease = status.attach()?;
+        let lease = Rc::new(RefCell::new(Some(lease)));
+        let cursor = Rc::new(RefCell::new(HomeViewCursor::default()));
+
+        let close_lease = lease.clone();
+        let close_cursor = cursor.clone();
+        let close_state = state.clone();
+        let pending_attachment = Rc::new(RecallAttachment::default());
+        let close_attachment = pending_attachment.clone();
+        ui.window().on_close_requested(move || {
+            let action = close_action();
+            if !matches!(action, CloseRequestResponse::HideWindow) {
+                return action;
+            }
+            close_attachment.reset();
+            if let Some(view) = close_lease.borrow_mut().take() {
+                view.set_visible(false);
+            }
+            // Last-window rate captions are no longer authoritative. Keep
+            // legitimate history, but break the next segment and publish a fresh
+            // snapshot before making this window visible again.
+            if let Ok(mut state) = close_state.lock() {
+                invalidate_receipt(&mut state, &mut close_cursor.borrow_mut());
+            }
+            CloseRequestResponse::HideWindow
+        });
+
+        let weak = ui.as_weak();
+        let tick_lease = lease.clone();
+        let mut status_active = false;
+        let timer = Timer::default();
+        timer.start(TimerMode::Repeated, WINDOW_TICK, move || {
+            if quit.load(Ordering::Acquire) {
+                pending_attachment.reset();
+                recall.take();
+                let _ = slint::quit_event_loop();
+                return;
+            }
+            let Some(ui) = weak.upgrade() else {
+                pending_attachment.reset();
+                if let Some(view) = tick_lease.borrow_mut().take() {
+                    view.set_visible(false);
+                }
+                return;
+            };
+            let waking = recall
+                .as_ref()
+                .is_some_and(|inbox| inbox.try_recv().is_ok())
+                && pending_attachment.begin_show();
+            if !needs_home_projection::<S>(
+                &ui,
+                waking,
+                pending_attachment.is_waiting(),
+                tick_lease.borrow().is_some(),
+            ) {
+                return;
+            }
+            let snapshot = {
+                let Ok(mut state) = state.lock() else {
+                    pending_attachment.reset();
+                    if let Some(view) = tick_lease.borrow().as_ref() {
+                        view.set_visible(false);
+                    }
+                    return;
+                };
+                let consumes = window_consumes_status::<S>(&ui);
+                let delivery = tick_lease.borrow();
+                let active = consumes && delivery.is_some();
+                if status_active && !active {
+                    invalidate_receipt(&mut state, &mut cursor.borrow_mut());
+                }
+                status_active = active;
+                if let Some(view) = delivery.as_ref() {
+                    view.set_visible(consumes);
+                    if consumes {
+                        view.apply_latest_rate(&mut state);
+                    }
+                }
+                state.view_since_at(&mut cursor.borrow_mut(), status.now_ms())
+            };
+            if let Some(snapshot) = snapshot {
+                ui.set_home(binding::model(&snapshot));
+            }
+            if waking && pending_attachment.is_showing() && !quit.load(Ordering::Acquire) {
+                // Publish the current Rust model before showing the existing component.
+                let was_hidden = !ui.window().is_visible();
+                let result = show_recalled_main(&ui);
+                pending_attachment.finish_show(result.is_ok() && tick_lease.borrow().is_none());
+                if let Err(error) = result {
+                    eprintln!("desktop recall could not show the existing window: {error}");
+                    if was_hidden {
+                        if let Some(view) = tick_lease.borrow_mut().take() {
+                            view.set_visible(false);
+                        }
+                        status_active = false;
+                    }
+                    return;
+                }
+            }
+            if quit.load(Ordering::Acquire) {
+                pending_attachment.reset();
+                return;
+            }
+            if tick_lease.borrow().is_none()
+                && pending_attachment.take_visible(|| window_consumes_status::<S>(&ui))
+            {
+                match status.attach() {
+                    Ok(view) if !quit.load(Ordering::Acquire) => {
+                        view.set_visible(true);
+                        *tick_lease.borrow_mut() = Some(view);
+                        status_active = true;
+                    }
+                    Ok(_) => return,
+                    Err(error) => {
+                        eprintln!("desktop recall could not reattach statistics: {error}");
+                    }
+                }
+            }
+        });
+        Ok(Self {
+            timer,
+            lease,
+            ui: ui.as_weak(),
+        })
+    }
+}
+
+impl<L: WindowStatusAttachment> Drop for WindowPlacement<L> {
+    fn drop(&mut self) {
+        self.timer.stop();
+        if let Some(view) = self.lease.borrow_mut().take() {
+            view.set_visible(false);
+        }
+        // Slint's show() retains the component until hide(). Explicit quit
+        // does not dispatch CloseRequested, so dropping the handle alone is
+        // insufficient to release a visible window and its subscription.
+        if let Some(ui) = self.ui.upgrade() {
+            if let Err(error) = ui.hide() {
+                eprintln!("desktop shutdown could not hide the window: {error}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
