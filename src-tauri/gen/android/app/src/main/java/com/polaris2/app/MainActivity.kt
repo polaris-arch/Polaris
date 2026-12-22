@@ -451,7 +451,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   private val windowDark: Boolean
     get() = polarisDark
-      ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+      ?: AndroidUiEnvironment.isResourceDark(resources.configuration.uiMode)
 
   private fun coverForPrivacy() {
     if (privacyCover != null) return
@@ -505,7 +505,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     // 判断必须跟着页面主题走，否则转屏一次图标就按系统夜间位变回去。
     val dark = { resources: Resources ->
       polarisDark
-        ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
+        ?: AndroidUiEnvironment.isResourceDark(resources.configuration.uiMode)
     }
     enableEdgeToEdge(
       SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, dark),
@@ -1105,7 +1105,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     // `textZoom` 缺省不是 100，而是由 WebView 从 `Configuration.fontScale` 初始化；显式钉 100
     // 会把它整个替换成 1.0 倍，且是精确的整数百分比，不产生任何舍入残差。
     webView.settings.textZoom = 100
-    val js = fontScaleScript(resources.configuration.fontScale)
+    val js = fontScaleScript(AndroidUiEnvironment.fontScale(resources.configuration))
     webView.evaluateJavascript(js, null)
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
       fontScaleScript?.remove()

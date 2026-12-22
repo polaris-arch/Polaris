@@ -2,7 +2,6 @@
 package com.polaris2.app.vpn
 
 import android.app.Activity
-import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -38,6 +37,7 @@ import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
+import com.polaris2.app.AndroidUiEnvironment
 import com.polaris2.app.MainActivity
 import com.polaris2.app.WifiScenePermissionHost
 import com.polaris2.app.PolarisBackupAgent
@@ -274,8 +274,8 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     /** Privacy lock: only a device without a screen lock makes system authentication unavailable. */
     @Command
     fun deviceSecure(invoke: Invoke) {
-        val keyguard = activity.getSystemService(KeyguardManager::class.java)
-        invoke.resolve(JSObject().put("secure", keyguard?.isDeviceSecure != false))
+        val capability = AndroidUiEnvironment.screenLockSupport(activity)
+        invoke.resolve(JSObject().put("secure", capability.legacySecure))
     }
 
     /** Privacy lock: open the screen-lock settings, or the Settings home where that page is missing. */
