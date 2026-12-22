@@ -1200,6 +1200,72 @@ fn connection_revoke_keeps_both_ledgers_locked_until_exact_token_is_removed() {
 }
 
 #[test]
+fn web_connection_revoke_holds_worker_slot_before_releasing_any_token() {
+    use std::sync::TryLockError::WouldBlock;
+    use std::time::{Duration, Instant};
+
+    for (name, topic) in [
+        (Some("aggregate"), Topic::Connections),
+        (Some("topology"), Topic::Topology),
+        (Some("detail"), Topic::Detail),
+        (Some("closed"), Topic::Closed),
+        (None, Topic::Topology),
+    ] {
+        let relay = StatsRelay::new();
+        assert!(relay.register_subscription("main", topic).unwrap());
+        let epoch = relay.connection_lifecycle.start_task(|| {});
+        *relay.connections.lock().unwrap() = Some(dummy_poller(Some(epoch)));
+        std::thread::scope(|threads| {
+            let registry = relay.gate.registry.lock().unwrap();
+            let revoker = threads.spawn(|| match name {
+                Some(name) => relay.unsubscribe("main", name),
+                None => relay.clear_window("main"),
+            });
+            // Pin the revoker in the real two-ledger withdrawal before the
+            // outgoing token can disappear. The same slot is needed by any
+            // successor's launcher.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let ledger_held = loop {
+                if matches!(relay.subs.try_lock(), Err(WouldBlock)) {
+                    break true;
+                }
+                if Instant::now() >= deadline {
+                    break false;
+                }
+                std::thread::yield_now();
+            };
+            let slot_held = matches!(relay.connections.try_lock(), Err(WouldBlock));
+            assert_eq!(registry.subscriber_count(topic), 1);
+            drop(registry);
+            revoker.join().unwrap();
+            assert!(ledger_held && slot_held, "release did not retain slot for {name:?}");
+        });
+        assert_eq!(relay.connections_subscriber_count(), 0);
+        assert!(relay.connections.lock().unwrap().is_none());
+        assert!(relay.connection_lifecycle.commit(epoch, || ()).is_none());
+    }
+}
+
+#[test]
+fn connection_retirement_does_not_treat_a_failed_final_count_as_zero() {
+    let relay = StatsRelay::new();
+    assert!(relay.register_subscription("main", Topic::Detail).unwrap());
+    let epoch = relay.connection_lifecycle.start_task(|| {});
+    *relay.connections.lock().unwrap() = Some(dummy_poller(Some(epoch)));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _locked = relay.gate.registry.lock().unwrap();
+        panic!("poison registry after a prior successful mutation");
+    }));
+
+    relay.stop_connections_stream();
+
+    assert!(relay.connections.lock().unwrap().is_some());
+    assert!(relay.connection_lifecycle.commit(epoch, || ()).is_some());
+    let registry = relay.gate.registry.lock().unwrap_err().into_inner();
+    assert_eq!(registry.subscriber_count(Topic::Detail), 1);
+}
+
+#[test]
 fn removing_one_connection_topic_leaves_other_demands_registered() {
     let relay = StatsRelay::new();
     for topic in [Topic::Topology, Topic::Detail, Topic::Stats] {
@@ -1218,6 +1284,8 @@ fn removing_one_connection_topic_leaves_other_demands_registered() {
 fn revocation_keeps_ownership_when_the_registry_cannot_commit() {
     let relay = StatsRelay::new();
     assert!(relay.register_subscription("main", Topic::Closed).unwrap());
+    let epoch = relay.connection_lifecycle.start_task(|| {});
+    *relay.connections.lock().unwrap() = Some(dummy_poller(Some(epoch)));
 
     // The old check/remove/release sequence discarded the outgoing owner
     // even when the gate registry could not release its exact token.
@@ -1235,6 +1303,8 @@ fn revocation_keeps_ownership_when_the_registry_cannot_commit() {
     assert_eq!(subs[0].1, Topic::Closed);
     let registry = relay.gate.registry.lock().unwrap_err().into_inner();
     assert_eq!(registry.subscriber_count(Topic::Closed), 1);
+    assert!(relay.connections.lock().unwrap().is_some());
+    assert!(relay.connection_lifecycle.commit(epoch, || ()).is_some());
 }
 
 // ── BUG-P2-2：clear_window 清账（webview reload 后旧上下文订阅无人退订）──

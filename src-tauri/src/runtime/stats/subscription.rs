@@ -66,7 +66,8 @@ struct ConnectionStreamLifecycleState {
 ///
 /// # 锁序与线性化
 ///
-/// 固定锁序是：连接 slot →（短暂读取 registry 后释放）→ **本锁** → active table → closed history。
+/// 固定锁序是：连接 slot →（短暂按 subs → registry 撤销或读取 registry，随后释放）→
+/// **本锁** → active table → closed history。
 /// relay 任务只走本锁 → active → closed；外部 closed snapshot/clear 走本锁 → closed。投影命令只取
 /// active，绝不反向再取本锁；subscribe/command 进入 external commit 前也不持 registry 或 slot。
 /// 因此 start/retire 能在同一个临界区完成「换 epoch + 清活动表」，旧任务也只能经 [`Self::commit`]
@@ -482,31 +483,28 @@ impl StatsRelay {
             return;
         };
         self.remove_subscription(window_label, topic);
-        // 连接流由四条需求共用：**四条都归零**才停。
-        if matches!(
-            topic,
-            Topic::Connections | Topic::Topology | Topic::Detail | Topic::Closed
-        ) && self.connections_subscriber_count() == 0
-        {
-            self.stop_connections_stream();
-        }
         if topic == Topic::Stats && self.stats_subscriber_count() == 0 {
             self.stop_stats_stream();
         }
     }
 
     fn remove_subscription(&self, window_label: &str, topic: Topic) {
-        match self.remove_subscriptions(window_label, Some(topic)) {
+        let removed = match topic {
+            Topic::Connections | Topic::Topology | Topic::Detail | Topic::Closed => {
+                self.revoke_connection_reads(window_label, Some(topic))
+            }
+            Topic::Stats => self.remove_subscriptions(window_label, Some(topic)),
+        };
+        match removed {
             Ok(true) => self.gate.bump(),
             Ok(false) => {}
             Err(error) => log::warn!("{error}"),
         }
     }
 
-    /// Registration and revocation both take subs → registry. A successor
-    /// host cannot observe ownership released in subs while the outgoing
-    /// token is still counted by the gate. Release both locks before bumping
-    /// the gate or checking either worker slot.
+    /// Registration and revocation both take subs → registry. The two ledgers
+    /// always release the exact same token. Neither lock is held while a
+    /// caller wakes the gate or commits worker retirement.
     fn remove_subscriptions(
         &self,
         window_label: &str,
@@ -533,16 +531,34 @@ impl StatsRelay {
         Ok(changed)
     }
 
+    /// Revoke Web connection receipts and decide retirement under one slot
+    /// guard. A slot-based successor cannot observe a still-running worker
+    /// between the old token's removal and its retirement decision.
+    fn revoke_connection_reads(
+        &self,
+        window_label: &str,
+        only_topic: Option<Topic>,
+    ) -> Result<bool, String> {
+        let mut slot = match self.connections.lock() {
+            Ok(slot) => slot,
+            Err(error) => {
+                // Keep clearing receipts even if the worker slot is poisoned.
+                log::warn!("连接流 slot lock: {error}");
+                return self.remove_subscriptions(window_label, only_topic);
+            }
+        };
+        let changed = self.remove_subscriptions(window_label, only_topic)?;
+        self.retire_idle_connection_worker(&mut slot);
+        Ok(changed)
+    }
+
     /// 窗口关闭：清该窗口全部订阅（Polaris registry 兜底防泄漏）+ aggregate 归零则停 relay。
     pub fn clear_window(&self, window_label: &str) {
-        if let Err(error) = self.remove_subscriptions(window_label, None) {
+        if let Err(error) = self.revoke_connection_reads(window_label, None) {
             log::warn!("{error}");
             return;
         }
         self.gate.bump();
-        if self.connections_subscriber_count() == 0 {
-            self.stop_connections_stream();
-        }
         if self.stats_subscriber_count() == 0 {
             self.stop_stats_stream();
         }
@@ -684,6 +700,10 @@ impl StatsRelay {
     /// 求和而非取 max/任一：`== 0` 恰好表达四条需求都没人消费。漏掉 `topology` 会在「只开着首页」
     /// 时把整条连接流停掉，首页拓扑随即冻结且无任何报错。
     pub(super) fn connections_subscriber_count(&self) -> usize {
+        self.try_connections_subscriber_count().unwrap_or(0)
+    }
+
+    fn try_connections_subscriber_count(&self) -> Result<usize, String> {
         self.gate
             .registry
             .lock()
@@ -693,7 +713,7 @@ impl StatsRelay {
                     + r.subscriber_count(Topic::Detail)
                     + r.subscriber_count(Topic::Closed)
             })
-            .unwrap_or(0)
+            .map_err(|error| format!("stats registry lock: {error}"))
     }
 
     /// 确保连接长驻流 relay 在跑（单例 + TOCTOU 闸门，见 [`should_spawn_poller`]）。
@@ -766,23 +786,25 @@ impl StatsRelay {
         log::debug!("连接流 relay 已启动");
     }
 
-    /// 停连接流 relay（set stop + abort；无则 no-op）。
-    ///
-    /// TOCTOU 闸门：**slot 锁下**重校订阅计数（与 [`Self::ensure_connections_stream`] 互斥）。订阅计数
-    /// （registry mutex）与 relay slot（本 mutex）是两把锁，非原子。若最后一个 unsubscribe 读到 count==0
-    /// 后、并发 subscribe 又重新计数并见 slot=Some（依赖现有 relay 不重建），此处若无条件 stop 会把仍有
-    /// 活订阅的 relay 停掉 → 留活订阅无 relay（拓扑/明细冻结到下次 sub/unsub，liveness gap）。故取 slot 后、
-    /// abort 前，在锁内复查计数：仍有订阅则不停。
+    // Used by the focused stop-side admission tests; production revokes and
+    // decides retirement in one transaction via revoke_connection_reads.
+    #[cfg(test)]
     pub(super) fn stop_connections_stream(&self) {
-        let mut slot = match self.connections.lock() {
-            Ok(g) => g,
-            Err(e) => {
-                log::warn!("连接流 slot lock: {e}");
-                return;
+        let mut slot = self.connections.lock().unwrap();
+        self.retire_idle_connection_worker(&mut slot);
+    }
+
+    /// Recheck demand while holding the slot. A same-Web registration can
+    /// already rely on this worker; a later starter waits for this slot and
+    /// can start a replacement if it was retired.
+    fn retire_idle_connection_worker(&self, slot: &mut Option<AggregatePoller>) {
+        match self.try_connections_subscriber_count() {
+            Ok(0) => {}
+            Ok(_) => return, // 并发 subscribe 已重新计数并依赖此 relay → 绝不停。
+            Err(error) => {
+                log::warn!("{error}");
+                return; // A failed count does not prove absent demand.
             }
-        };
-        if self.connections_subscriber_count() != 0 {
-            return; // 并发 subscribe 已重新计数并依赖此 relay → 绝不停。
         }
         if let Some(p) = slot.take() {
             let epoch = p
