@@ -9,6 +9,8 @@ use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, Manager};
 
+use crate::webview_read_retirement::retire_main_webview_reads;
+
 use super::lifecycle::{rollback_owned_exit_guard, should_arm_last_webview_exit_guard};
 use super::window::hide_overlay;
 
@@ -57,10 +59,8 @@ pub(crate) fn enter_lightweight_transition(app: AppHandle) {
         );
         match result {
             Ok(()) => {
-                if let Some(rt) = app.try_state::<crate::runtime::AppRuntime>() {
-                    rt.stats().clear_window("main");
-                }
-                crate::commands::misc::clear_log_stream_window("main");
+                let owner = app.try_state::<crate::runtime::AppRuntime>();
+                retire_main_webview_reads(owner.as_deref());
                 crate::set_macos_dock_visible(&app, false);
             }
             Err(e) => {
@@ -73,10 +73,8 @@ pub(crate) fn enter_lightweight_transition(app: AppHandle) {
         }
     } else {
         // 窗已被另一条腿释放：把这次操作视为幂等成功，并兜底清掉按 label 持有的旧订阅账。
-        if let Some(rt) = app.try_state::<crate::runtime::AppRuntime>() {
-            rt.stats().clear_window("main");
-        }
-        crate::commands::misc::clear_log_stream_window("main");
+        let owner = app.try_state::<crate::runtime::AppRuntime>();
+        retire_main_webview_reads(owner.as_deref());
         crate::set_macos_dock_visible(&app, false);
     }
 }

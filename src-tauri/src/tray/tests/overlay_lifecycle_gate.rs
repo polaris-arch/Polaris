@@ -479,13 +479,19 @@ fn main_window_destroy_is_a_transactional_lifecycle_boundary() {
         "owner-aware rollback 只能在 destroy 返回失败结果后决定，不能预先清状态"
     );
     assert!(
-        !body[..destroy].contains("rt.stats().clear_window(\"main\")"),
+        !body[..destroy].contains("retire_main_webview_reads("),
         "订阅清理不得早于 destroy；提前清会让失败回滚后的活页面永久断流"
     );
     assert!(
-        success.contains("rt.stats().clear_window(\"main\")"),
+        success.contains("retire_main_webview_reads(owner.as_deref());"),
         "stats 订阅清理必须在 destroy 成功分支提交；else 的幂等清理不能替它作证"
     );
+    let (rollback, already_absent) = failure
+        .rsplit_once("} else {")
+        .expect("missing-window idempotent completion must remain explicit");
+    assert!(!rollback.contains("retire_main_webview_reads("));
+    assert!(already_absent.contains("retire_main_webview_reads(owner.as_deref());"));
+    assert_eq!(body.matches("retire_main_webview_reads(").count(), 2);
     assert!(
         failure.contains("rt.stats().mark_main_window_created()")
             && failure.contains("rt.stats().refresh_window_visible(&app)"),
@@ -496,6 +502,36 @@ fn main_window_destroy_is_a_transactional_lifecycle_boundary() {
             && body[owner_rollback..].contains("armed,"),
         "destroy 失败时必须把本调用者所有权交给 owner-aware rollback helper"
     );
+}
+
+#[test]
+fn replaced_main_document_uses_the_same_stats_and_log_retirement() {
+    let main = main_rs();
+    let page = main
+        .split_once(".on_page_load(")
+        .and_then(|(_, rest)| rest.split_once(".setup("))
+        .map(|(page, _)| page)
+        .expect("main document load hook");
+    assert!(page.contains("webview.label() == \"main\""));
+    assert!(page.contains("PageLoadEvent::Started"));
+    assert_eq!(
+        page.matches("retire_main_webview_reads(owner.as_deref());")
+            .count(),
+        1
+    );
+
+    let owner = crate_code("webview_read_retirement.rs");
+    let body = crate::commands::guard_scan::top_level_fn_body(
+        &owner,
+        "pub(crate) fn retire_main_webview_reads(",
+    );
+    let (stats, logs) = body
+        .split_once("crate::commands::misc::clear_log_stream_window")
+        .expect("log release must still run without a published AppRuntime");
+    assert!(stats.contains("if let Some(owner) = owner {"));
+    assert!(stats.contains("owner.stats().clear_window(\"main\");"));
+    assert!(stats.trim_end().ends_with('}'));
+    assert!(logs.contains("(\"main\");"));
 }
 
 /// W18（2026-08-19 真机）：CloseRequested 帧内不得同步调 `tray_enter_lightweight`（内含

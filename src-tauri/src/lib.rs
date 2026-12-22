@@ -63,6 +63,7 @@ mod startup;
 mod test_support;
 mod tray;
 mod ui_read;
+mod webview_read_retirement;
 mod window_health;
 #[cfg(any(target_os = "linux", all(desktop, feature = "slint-desktop-host")))]
 mod window_theme;
@@ -1022,10 +1023,8 @@ pub fn run() {
                 // poller 永久 1s gRPC 轮询、日志 emitter 永续拉环。故在此主动清两类账；新上下文
                 // mount 后会按当前页面自行重订。
                 // 触发面：白屏自愈 reload / 用户手动刷新 / dev 热重载。
-                if let Some(rt) = webview.app_handle().try_state::<AppRuntime>() {
-                    rt.stats().clear_window("main");
-                }
-                commands::misc::clear_log_stream_window("main");
+                let owner = webview.app_handle().try_state::<AppRuntime>();
+                webview_read_retirement::retire_main_webview_reads(owner.as_deref());
             }
         })
         .setup(move |app| {
