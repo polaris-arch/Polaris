@@ -1,9 +1,7 @@
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::path::Path;
-use std::sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
@@ -12,52 +10,21 @@ use crate::runtime::proxy::runtime_config::api_handoff::ApiRelayEpoch;
 use crate::runtime::AppRuntime;
 
 mod intent;
+mod window_binding;
 
 use intent::DashboardWindowIntent;
+use window_binding::{DashboardBinding, DashboardCloseAuthority};
 
 /// sing-box 官方面板内窗口 label（单例：已存在则聚焦复用，对齐 上游 `dashboardWindow`）。
 pub(crate) const DASHBOARD_WINDOW_LABEL: &str = "singbox-dashboard";
 // The preload and navigation boundary are fixed at construction. Store no raw credential.
-static DASHBOARD_BINDING: tokio::sync::Mutex<Option<DashboardBinding>> =
+static DASHBOARD_BINDING: tokio::sync::Mutex<Option<DashboardBinding<ApiRelayEpoch>>> =
     tokio::sync::Mutex::const_new(None);
 // Native CloseRequested advances this before Tauri releases the old window label.
-static DASHBOARD_CLOSE_REVISION: AtomicU64 = AtomicU64::new(0);
-
-struct DashboardBinding {
-    epoch: Arc<ApiRelayEpoch>,
-    preload_digest: String,
-    language: &'static str,
-    close_revision: u64,
-    replacement_pending: bool,
-}
-
-impl DashboardBinding {
-    fn new(
-        epoch: Arc<ApiRelayEpoch>,
-        script: &str,
-        language: &'static str,
-        close_revision: u64,
-    ) -> Self {
-        Self {
-            epoch,
-            preload_digest: polaris_updater::sha256_hex(script.as_bytes()),
-            language,
-            close_revision,
-            replacement_pending: false,
-        }
-    }
-
-    fn matches_preload(&self, current: &Self) -> bool {
-        Arc::ptr_eq(&self.epoch, &current.epoch) && self.preload_digest == current.preload_digest
-    }
-
-    fn allows_refresh(&self, close_revision: u64, window_is_open: bool) -> bool {
-        self.close_revision == close_revision && (window_is_open || self.replacement_pending)
-    }
-}
+static DASHBOARD_CLOSE_REVISION: DashboardCloseAuthority = DashboardCloseAuthority::new();
 
 pub(crate) fn observe_singbox_dashboard_close() {
-    DASHBOARD_CLOSE_REVISION.fetch_add(1, Ordering::AcqRel);
+    DASHBOARD_CLOSE_REVISION.observe_native_close();
 }
 
 /// 上游 `OPEN_SINGBOX_DASHBOARD`：打开 sing-box 官方面板（应用内 webview 窗，dashboard #55）。
@@ -128,13 +95,13 @@ async fn reconcile_dashboard_window(
     intent: DashboardWindowIntent<ApiRelayEpoch>,
 ) -> ApiResponse<Value> {
     let mut active = DASHBOARD_BINDING.lock().await;
-    let Some(language) = intent.language(active.as_ref().map(|b| b.language)) else {
+    let Some(language) = intent.language(active.as_ref().map(DashboardBinding::language)) else {
         return ApiResponse::ok(json!({ "ok": false }));
     };
     let opening = intent.is_user_open();
     let (parsed, api_url, script, binding) = loop {
         let window = app.get_webview_window(DASHBOARD_WINDOW_LABEL);
-        let close_revision = DASHBOARD_CLOSE_REVISION.load(Ordering::Acquire);
+        let close_revision = DASHBOARD_CLOSE_REVISION.stamp();
         if !opening
             && !active
                 .as_ref()
@@ -171,7 +138,12 @@ async fn reconcile_dashboard_window(
             Err(e) => return ApiResponse::err(format!("面板 URL 非法：{e}")),
         };
         let script = build_dashboard_preload_script(&bare, &secret, language);
-        let binding = DashboardBinding::new(epoch, &script, language, close_revision);
+        let binding = DashboardBinding::new(
+            epoch,
+            Sha256::digest(script.as_bytes()).into(),
+            language,
+            close_revision,
+        );
         let Some(win) = window else {
             break (parsed, api_url, script, binding);
         };
@@ -186,7 +158,7 @@ async fn reconcile_dashboard_window(
         }
         // Keep the user's open intent if a new Core transition delays the replacement.
         if let Some(current) = active.as_mut() {
-            current.replacement_pending = true;
+            current.mark_replacement_pending();
         }
         // destroy queues the close. Wait until Tauri releases the label, then
         // recheck native CloseRequested and the current Core endpoint.
@@ -204,7 +176,7 @@ async fn reconcile_dashboard_window(
     // 仅允许停留在本地 api service 源（`http://127.0.0.1:<port>/…`）；跨源 http(s) 拦下。内部 scheme 放行。
     let allowed_prefix = format!("{api_url}/");
     let navigation_app = app.clone();
-    let navigation_epoch = binding.epoch.clone();
+    let navigation_epoch = Arc::clone(binding.epoch());
     let mut builder =
         WebviewWindowBuilder::new(app, DASHBOARD_WINDOW_LABEL, WebviewUrl::External(parsed))
             .title(crate::i18n::t(
@@ -238,17 +210,14 @@ async fn reconcile_dashboard_window(
     if let Some(args) = crate::graphics_compat::webview_additional_browser_args() {
         builder = builder.additional_browser_args(args);
     }
-    if !intent.allows_build_after_close(
-        binding.close_revision,
-        DASHBOARD_CLOSE_REVISION.load(Ordering::Acquire),
-    ) {
+    if !intent.allows_build_after_close(binding.close_stamp(), DASHBOARD_CLOSE_REVISION.stamp()) {
         *active = None;
         return ApiResponse::ok(json!({ "ok": false }));
     }
     if !app
         .state::<AppRuntime>()
         .proxy()
-        .dashboard_epoch_is_current(&binding.epoch)
+        .dashboard_epoch_is_current(binding.epoch())
     {
         return ApiResponse::ok(json!({ "ok": false }));
     }

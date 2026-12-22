@@ -1,6 +1,8 @@
 //! A credential-free dashboard window intent shared by host adapters.
 use std::sync::Arc;
 
+use super::window_binding::CloseStamp;
+
 /// Only an explicit UI action may open a new dashboard or focus an existing one.
 /// A refresh keeps the language and open intent of the existing binding and
 /// may only act on its optionally authenticated handoff epoch.
@@ -34,8 +36,8 @@ impl<E> DashboardWindowIntent<E> {
     /// cancels only the background refresh, not a subsequent deliberate open.
     pub(super) fn allows_build_after_close(
         &self,
-        binding_close_revision: u64,
-        current_close_revision: u64,
+        binding_close_revision: CloseStamp,
+        current_close_revision: CloseStamp,
     ) -> bool {
         self.is_user_open() || binding_close_revision == current_close_revision
     }
@@ -43,6 +45,7 @@ impl<E> DashboardWindowIntent<E> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::window_binding::DashboardCloseAuthority;
     use super::*;
 
     #[test]
@@ -52,7 +55,10 @@ mod tests {
         assert_eq!(open.language(Some("en")), Some("fa"));
         assert!(open.is_user_open());
         assert!(open.accepts_endpoint(&Arc::new(())));
-        assert!(open.allows_build_after_close(12, 13));
+        let clock = DashboardCloseAuthority::new();
+        let before = clock.stamp();
+        clock.observe_native_close();
+        assert!(open.allows_build_after_close(before, clock.stamp()));
     }
 
     #[test]
@@ -83,8 +89,11 @@ mod tests {
             let refresh = DashboardWindowIntent::RefreshOpen {
                 confirmed_handoff: transition,
             };
-            assert!(refresh.allows_build_after_close(12, 12));
-            assert!(!refresh.allows_build_after_close(12, 13));
+            let clock = DashboardCloseAuthority::new();
+            let before = clock.stamp();
+            assert!(refresh.allows_build_after_close(before, before));
+            clock.observe_native_close();
+            assert!(!refresh.allows_build_after_close(before, clock.stamp()));
         }
     }
 }

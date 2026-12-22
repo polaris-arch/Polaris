@@ -76,25 +76,31 @@ fn dashboard_preload_script_injects_keys_and_escapes_secret() {
         "含引号/反斜杠的 secret 须原样无损（双重序列化防注入）"
     );
     let epoch = Arc::new(ApiRelayEpoch::default());
-    let mut current = DashboardBinding::new(epoch.clone(), &s, "zh-Hans", 1);
-    assert!(current.allows_refresh(1, true));
-    assert!(!current.allows_refresh(1, false));
-    current.replacement_pending = true;
-    assert!(current.allows_refresh(1, false));
-    assert!(!current.allows_refresh(2, false));
-    assert!(!current.allows_refresh(2, true));
-    assert!(current.matches_preload(&DashboardBinding::new(epoch.clone(), &s, "zh-Hans", 1)));
-    assert!(!current.matches_preload(&DashboardBinding::new(Arc::default(), &s, "zh-Hans", 1)));
+    let ownership = DashboardCloseAuthority::new();
+    let stamp = ownership.stamp();
+    let binding = |epoch, preload: &str| {
+        DashboardBinding::new(
+            epoch,
+            Sha256::digest(preload.as_bytes()).into(),
+            "zh-Hans",
+            stamp,
+        )
+    };
+    let mut current = binding(epoch.clone(), &s);
+    assert!(current.allows_refresh(stamp, true));
+    assert!(!current.allows_refresh(stamp, false));
+    current.mark_replacement_pending();
+    assert!(current.allows_refresh(stamp, false));
+    ownership.observe_native_close();
+    assert!(!current.allows_refresh(ownership.stamp(), false));
+    assert!(!current.allows_refresh(ownership.stamp(), true));
+    assert!(current.matches_preload(&binding(epoch.clone(), &s)));
+    assert!(!current.matches_preload(&binding(Arc::default(), &s)));
     for next in [
         build_dashboard_preload_script("127.0.0.1:9091", evil_secret, "zh-Hans"),
         build_dashboard_preload_script("127.0.0.1:9090", "replacement", "zh-Hans"),
     ] {
-        assert!(!current.matches_preload(&DashboardBinding::new(
-            epoch.clone(),
-            &next,
-            "zh-Hans",
-            1
-        )));
+        assert!(!current.matches_preload(&binding(epoch.clone(), &next)));
     }
 }
 
