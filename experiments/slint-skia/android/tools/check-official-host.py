@@ -114,7 +114,7 @@ def verify(root, overrides=None):
     require(desktop_ctor is not None, "desktop custody AppRuntime must stay desktop-only")
     android_ctor = re.search(
         r'#\[cfg\(target_os = "android"\)\]\s*'
-        r'let android_product = android_init_permit\.start_product\(config_dir\)\?;\s*'
+        r'let android_product = android_init_permit\.start_product\(android_profile\)\?;\s*'
         r'#\[cfg\(target_os = "android"\)\]\s*let app_runtime = android_product\.runtime\(\);',
         owner,
     )
@@ -157,7 +157,8 @@ def verify(root, overrides=None):
             owner_without_desktop, "android_tls::assert_ready_before_any_https()",
             "StartupAction::Run { hidden } => hidden,", "android_product_init::claim()",
             "let builder = tauri::Builder::default()", "android_bridge::init()",
-            "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", android_ctor.group(),
+            "let android_profile = android_product_init::AndroidStartupProfile::from_app_config_dir(",
+            "let config_dir = android_profile.root().to_path_buf();", "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", android_ctor.group(),
             "recover_system_proxy_on_startup()", "spawn_warp_drain(", "set_error_emitter(",
             "android_product.publish_to(",
             "scheduler.start(app.handle().clone())",
@@ -166,8 +167,8 @@ def verify(root, overrides=None):
     )
     witness = code(ANDROID_INIT)
     require(
-        ordered(witness, "impl AndroidInitPermit", "fn start_product(", "self,", "config_dir: PathBuf,",
-                "core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
+        ordered(witness, "impl AndroidInitPermit", "fn start_product(", "self,", "profile: AndroidStartupProfile,",
+                "let config_dir = profile.into_root();", "core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
                 "Ok(StartingAndroidProduct {", "permit: self,", "runtime,",
                 "impl StartingAndroidProduct", "fn runtime(&self) -> &AppRuntime", "&self.runtime",
                 "let Self { permit, runtime } = self;", "permit.0.publish_to(runtime, proxy, install)")
@@ -265,7 +266,7 @@ def verify(root, overrides=None):
             "UI bootstrap JNI class and method match")
     require(re.search(r"-keep class com\.polaris2\.app\.AndroidUiProcessBootstrap\s*\{\s*native boolean registerConfigRoot\(java\.lang\.String\);", source(PROGUARD)),
             "UI bootstrap JNI name retained")
-    require(ordered(owner, "logging::init(&config_dir)", "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "android_init_permit.start_product(config_dir)?"),
+    require(ordered(owner, "logging::init(&config_dir)", "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "android_init_permit.start_product(android_profile)?"),
             "UI bootstrap compares the existing root before constructing the one runtime")
     window = owner.split("fn create_main_window(", 1)[1].split("\n}\n", 1)[0]
     desktop_effects = re.search(
@@ -323,6 +324,18 @@ def verify(root, overrides=None):
     for file in ("src-tauri/tauri.conf.json", "src-tauri/tauri.android.conf.json"):
         require("appDirectoriesOverride" not in json.loads(source(file)).get("app", {}), "checked-in app config root must not redirect")
     require(re.search(r'app_config_dir\(\)\s*\.map\(\|p\| p\.join\("polaris"\)\)', owner), "Rust existing config subdirectory")
+    require(
+        re.search(r'#\[cfg\(target_os = "android"\)\]\s*let android_profile = '
+                  r'android_product_init::AndroidStartupProfile::from_app_config_dir\(\s*'
+                  r'app\.path\(\)\.app_config_dir\(\),\s*\|e\| log::warn!\(', owner)
+        and ordered(witness, "fn from_app_config_dir<E>", 'Ok(directory) => AndroidStartupProfilePath::Resolved(directory.join("polaris"))',
+                    "Err(error) => {", "report_failure(error);", "AndroidStartupProfilePath::LegacyWorkingDirectory")
+        and 'const LEGACY_ANDROID_CONFIG_ROOT: &str = "./polaris";' in witness
+        and 'AndroidStartupProfilePath::LegacyWorkingDirectory=>{Path::new(LEGACY_ANDROID_CONFIG_ROOT)}' in re.sub(r"\s+", "", witness)
+        and 'AndroidStartupProfilePath::LegacyWorkingDirectory=>{PathBuf::from(LEGACY_ANDROID_CONFIG_ROOT)}' in re.sub(r"\s+", "", witness)
+        and "android_ui_bootstrap" not in witness,
+        "Android's profile decision must use the real resolver's outcome, never the observation receipt",
+    )
     require('const val RUST_CONFIG_SUBDIR = "polaris"' in code(PLATFORM_PATH)
             and "fun configRoot(context: Context): File = File(context.dataDir, RUST_CONFIG_SUBDIR)" in code(PLATFORM_PATH),
             "native root must use the same internal directory without alternate paths")
@@ -457,8 +470,15 @@ def negative_tests(root):
          "process initialization must claim before setup"),
         (LIB, "android_product.publish_to(|owner| app.manage(owner))?;",
          "android_product.publish_to(|_owner| true)?;", "publish only from the real owner receipt"),
-        (LIB, "android_init_permit.start_product(config_dir)?",
-         "outside_permit.start_product(config_dir)?", "Android AppRuntime must be assembled through the claimed permit"),
+        (LIB, "android_init_permit.start_product(android_profile)?",
+         "outside_permit.start_product(android_profile)?", "Android AppRuntime must be assembled through the claimed permit"),
+        (LIB, "app.path().app_config_dir(),", "Ok(read_registered_android_data_dir()),",
+         "profile decision must use the real resolver's outcome"),
+        (ANDROID_INIT, 'const LEGACY_ANDROID_CONFIG_ROOT: &str = "./polaris";',
+         'const LEGACY_ANDROID_CONFIG_ROOT: &str = "/new/root";',
+         "profile decision must use the real resolver's outcome"),
+        (ANDROID_INIT, "let config_dir = profile.into_root();", "let config_dir = another_root();",
+         "claimed Android permit owns the assembled product"),
         (ANDROID_INIT, "core_paths::init_base_dir(config_dir.clone());", "",
          "claimed Android permit owns the assembled product"),
         (ANDROID_INIT, "permit.0.publish_to(runtime, proxy, install)",

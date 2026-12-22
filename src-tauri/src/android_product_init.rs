@@ -4,8 +4,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
-#[cfg(target_os = "android")]
-use std::path::PathBuf;
+#[cfg(any(target_os = "android", test))]
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "android")]
 use crate::runtime::{AppRuntime, core_paths, proxy::ProxyRuntime};
@@ -137,6 +137,55 @@ static PRODUCT_INIT: InitWitness<ProxyRuntime> = InitWitness::new();
 #[must_use = "dropping the permit retires this process's incomplete initialization"]
 pub(crate) struct AndroidInitPermit(InitPermit<'static, ProxyRuntime>);
 
+/// The host's selected profile, not a path proposed by early JNI or the renderer.
+#[cfg(any(target_os = "android", test))]
+pub(crate) struct AndroidStartupProfile(AndroidStartupProfilePath);
+
+#[cfg(any(target_os = "android", test))]
+const LEGACY_ANDROID_CONFIG_ROOT: &str = "./polaris";
+
+#[cfg(any(target_os = "android", test))]
+enum AndroidStartupProfilePath {
+    Resolved(PathBuf),
+    LegacyWorkingDirectory,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl AndroidStartupProfile {
+    /// Preserve the outcome of the host's actual app-config-directory resolver,
+    /// including its override policy and the existing fallback on resolver error.
+    pub(crate) fn from_app_config_dir<E>(
+        directory: Result<PathBuf, E>,
+        report_failure: impl FnOnce(E),
+    ) -> Self {
+        Self(match directory {
+            Ok(directory) => AndroidStartupProfilePath::Resolved(directory.join("polaris")),
+            Err(error) => {
+                report_failure(error);
+                AndroidStartupProfilePath::LegacyWorkingDirectory
+            }
+        })
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        match &self.0 {
+            AndroidStartupProfilePath::Resolved(root) => root,
+            AndroidStartupProfilePath::LegacyWorkingDirectory => {
+                Path::new(LEGACY_ANDROID_CONFIG_ROOT)
+            }
+        }
+    }
+
+    fn into_root(self) -> PathBuf {
+        match self.0 {
+            AndroidStartupProfilePath::Resolved(root) => root,
+            AndroidStartupProfilePath::LegacyWorkingDirectory => {
+                PathBuf::from(LEGACY_ANDROID_CONFIG_ROOT)
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "android")]
 #[must_use = "the admitted runtime must be installed before Android system callbacks can borrow it"]
 pub(crate) struct StartingAndroidProduct {
@@ -150,8 +199,9 @@ impl AndroidInitPermit {
     /// Neither the early JNI path receipt nor a window can choose this path.
     pub(crate) fn start_product(
         self,
-        config_dir: PathBuf,
+        profile: AndroidStartupProfile,
     ) -> Result<StartingAndroidProduct, String> {
+        let config_dir = profile.into_root();
         core_paths::init_base_dir(config_dir.clone());
         let runtime = AppRuntime::new(config_dir)?;
         Ok(StartingAndroidProduct {
@@ -193,6 +243,48 @@ pub(crate) fn published_proxy() -> Option<Arc<ProxyRuntime>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn android_profile_keeps_the_actual_resolvers_path_without_reinterpreting_it() {
+        for directory in [
+            "/data/user/10/com.polarisarch.polaris",
+            "/explicit/a/../polaris",
+            "/storage/配置",
+            "./legacy-resolver-result",
+            "",
+        ] {
+            let resolved = PathBuf::from(directory);
+            let previous = resolved.join("polaris");
+            let profile =
+                AndroidStartupProfile::from_app_config_dir(Ok::<_, &str>(resolved), |_| {
+                    panic!("a resolver success must not be treated as a fallback")
+                });
+            assert!(matches!(&profile.0, AndroidStartupProfilePath::Resolved(_)));
+            assert_eq!(profile.root().as_os_str(), previous.as_os_str());
+            assert_eq!(profile.into_root().as_os_str(), previous.as_os_str());
+        }
+    }
+
+    #[test]
+    fn android_profile_uses_only_the_legacy_fallback_on_resolver_failure() {
+        for error in [
+            "path plugin unavailable",
+            "relative mobile override",
+            "base directory unavailable",
+        ] {
+            let mut original_error = None;
+            let profile = AndroidStartupProfile::from_app_config_dir(Err(error), |cause| {
+                assert!(original_error.replace(cause).is_none());
+            });
+            assert_eq!(original_error, Some(error));
+            assert!(matches!(
+                &profile.0,
+                AndroidStartupProfilePath::LegacyWorkingDirectory
+            ));
+            assert_eq!(profile.root().as_os_str(), "./polaris");
+            assert_eq!(profile.into_root().as_os_str(), "./polaris");
+        }
+    }
 
     struct Owner {
         lifetime: AndroidPublicationLifetime,

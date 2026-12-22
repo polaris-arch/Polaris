@@ -919,14 +919,22 @@ pub fn run() {
             // 配置目录：<app_config_dir>/polaris/（对齐 上游 `app.getPath('userData')`）。
             #[cfg(desktop)]
             let app_config_dir = || desktop_profile_transfer::installed_app_config_dir(app.handle());
-            #[cfg(not(desktop))]
+            #[cfg(all(not(desktop), not(target_os = "android")))]
             let app_config_dir = || app.path().app_config_dir();
+            #[cfg(not(target_os = "android"))]
             let config_dir = app_config_dir()
                 .map(|p| p.join("polaris"))
                 .unwrap_or_else(|e| {
                     log::warn!("app_config_dir 解析失败 {e}，回落 cwd/polaris");
                     std::path::PathBuf::from("./polaris")
                 });
+            #[cfg(target_os = "android")]
+            let android_profile = android_product_init::AndroidStartupProfile::from_app_config_dir(
+                app.path().app_config_dir(),
+                |e| log::warn!("app_config_dir 解析失败 {e}，回落 cwd/polaris"),
+            );
+            #[cfg(target_os = "android")]
+            let config_dir = android_profile.root().to_path_buf();
             #[cfg(desktop)]
             let workspace = match desktop_profile_transfer::prepare_on_start(
                 &app.config().identifier,
@@ -1041,7 +1049,7 @@ pub fn run() {
             #[cfg(desktop)]
             let app_runtime = desktop_product.runtime();
             #[cfg(target_os = "android")]
-            let android_product = android_init_permit.start_product(config_dir)?;
+            let android_product = android_init_permit.start_product(android_profile)?;
             #[cfg(target_os = "android")]
             let app_runtime = android_product.runtime();
             #[cfg(all(not(desktop), not(target_os = "android")))]
