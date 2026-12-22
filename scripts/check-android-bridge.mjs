@@ -1635,23 +1635,39 @@ a14SelfCheck();
   same('permission-only capability', host, `package com.polaris2.app
     internal interface WifiScenePermissionHost { fun requestWifiScenePermission(complete: (Boolean) -> Unit) }`);
   contains('current Activity remains host', main, `class MainActivity : TauriActivity(), WifiScenePermissionHost,`);
-  same('exact preflight and reply', kotlinFnBody(plugin, 'requestWifiScenePermission'), `{
-    val host = activity as? WifiScenePermissionHost
-    if (hasPreciseWifiPermission(activity)) {
-      AssociatedWifi.hostPermissionChanged()
-      wifiScenePermission(invoke)
-    } else if (host == null || !installActivityResumed()) {
-      invoke.resolve(JSObject().put("granted", false))
+  const transport = load('WifiScenePermissionTransport.kt');
+  if (/app\.tauri|androidx|import android\./.test(transport)) {
+    fail('A16 Wi-Fi preflight must not depend on an Activity or the old transport');
+  }
+  contains('one exact Activity through typed preflight', plugin, `
+    private val wifiScenePermissionTransport = WifiScenePermissionTransport<Activity>(
+        readPermission = ::hasPreciseWifiPermission,
+        isResumed = ::isWifiPermissionWindowResumed,
+        onAlreadyGranted = { AssociatedWifi.hostPermissionChanged() },
+    )`);
+  same('one exact Activity through transport and legacy reply', kotlinFnBody(plugin, 'requestWifiScenePermission'), `{
+    val origin = activity
+    wifiScenePermissionTransport.request(origin) { granted ->
+      invoke.resolve(JSObject().put("granted", granted))
+    }
+  }`);
+  same('preflight rechecks permission and never transfers a pending result', kotlinFnBody(transport, 'request'), `{
+    val host = origin as? WifiScenePermissionHost
+    if (readPermission(origin)) {
+      onAlreadyGranted()
+      reply(readPermission(origin))
+    } else if (host == null || !isResumed(origin)) {
+      reply(false)
     } else {
-      host.requestWifiScenePermission { granted -> invoke.resolve(JSObject().put("granted", granted)) }
+      host.requestWifiScenePermission(reply)
     }
   }`);
   same('already-granted answer rereads OS state', kotlinFnBody(plugin, 'wifiScenePermission'), `{
     invoke.resolve(JSObject().put("granted", hasPreciseWifiPermission(activity)))
   }`);
-  contains('foreground gate', plugin, `private fun installActivityResumed(): Boolean =
-    !activity.isFinishing && !activity.isDestroyed &&
-    (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true`);
+  contains('exact-origin foreground gate', plugin, `private fun isWifiPermissionWindowResumed(origin: Activity): Boolean =
+    !origin.isFinishing && !origin.isDestroyed &&
+    (origin as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true`);
   const result = load('WifiScenePermissionResult.kt');
   if (/app\.tauri|androidx|import android\./.test(result)) {
     fail('A16 Wi-Fi reply must not depend on the Activity Result framework or old transport');

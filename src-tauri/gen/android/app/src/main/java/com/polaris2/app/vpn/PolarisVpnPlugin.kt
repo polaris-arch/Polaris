@@ -36,7 +36,7 @@ import com.polaris2.app.AndroidUiEnvironment
 import com.polaris2.app.LauncherAppCatalog
 import com.polaris2.app.LibboxReadyHost
 import com.polaris2.app.ScreenOrientationHost
-import com.polaris2.app.WifiScenePermissionHost
+import com.polaris2.app.WifiScenePermissionTransport
 import com.polaris2.app.PolarisBackupAgent
 import com.polaris2.app.BuildConfig
 import io.nekohasekai.libbox.Libbox
@@ -287,6 +287,12 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     /** The plugin outlives its first activity: a connected app keeps its process when the user swipes the card away. */
     private val activity: Activity get() = PluginManager.activity ?: firstActivity
 
+    private val wifiScenePermissionTransport = WifiScenePermissionTransport<Activity>(
+        readPermission = ::hasPreciseWifiPermission,
+        isResumed = ::isWifiPermissionWindowResumed,
+        onAlreadyGranted = { AssociatedWifi.hostPermissionChanged() },
+    )
+
     @Command
     fun wifiChoices(invoke: Invoke) {
         Thread({
@@ -344,16 +350,9 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
 
     @Command
     fun requestWifiScenePermission(invoke: Invoke) {
-        val host = activity as? WifiScenePermissionHost
-        if (hasPreciseWifiPermission(activity)) {
-            AssociatedWifi.hostPermissionChanged()
-            wifiScenePermission(invoke)
-        } else if (host == null || !installActivityResumed()) {
-            invoke.resolve(JSObject().put("granted", false))
-        } else {
-            host.requestWifiScenePermission { granted ->
-                invoke.resolve(JSObject().put("granted", granted))
-            }
+        val origin = activity
+        wifiScenePermissionTransport.request(origin) { granted ->
+            invoke.resolve(JSObject().put("granted", granted))
         }
     }
 
@@ -1227,8 +1226,8 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         invoke.resolve(result)
     }
 
-    private fun installActivityResumed(): Boolean = !activity.isFinishing && !activity.isDestroyed &&
-        (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
+    private fun isWifiPermissionWindowResumed(origin: Activity): Boolean = !origin.isFinishing && !origin.isDestroyed &&
+        (origin as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
 
     // ── 上面两条命令的实现腿（**刻意放在 `@Command` 方法体之外**）────────────────
     //
