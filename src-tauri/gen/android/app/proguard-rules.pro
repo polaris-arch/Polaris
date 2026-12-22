@@ -44,6 +44,11 @@
 -keep class org.rustls.platformverifier.** { *; }
 -keep class com.polaris2.app.PolarisTls { *; }
 
+# Read-only app bootstrap JNI; the method and class spellings are its Rust symbol.
+-keep class com.polaris2.app.AndroidUiProcessBootstrap {
+    native boolean registerConfigRoot(java.lang.String);
+}
+
 # ── wry 自己生成的 keep 清单漏掉的两个 RustWebView 方法 ───────────────────────
 #
 # `generated/proguard-wry.pro`（Tauri CLI 生成，不入库、不该手改）的 RustWebView keep 块只列了

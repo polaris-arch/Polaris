@@ -63,6 +63,9 @@ Android Framework 回传 APK 设置结果；APK 不再占 Tauri 通用结果槽�
 `core_paths`，再构造并登记唯一 `AppRuntime`，之后启动进程调度器。Kotlin 系统启动、
 冷启动准入标记和恢复提示现共享 `AndroidRuntimePaths.configRoot`；这是路径投影，
 不读写文件或建立第二份配置。不把 `filesDir`、外部路径或 CWD 当成正式原生入口的回退。
+TLS 初始化完成后，同一个正式 `Application` 经 `AndroidUiProcessBootstrap` 将该
+绝对路径作为只读回执登记到同一 Rust 库。旧 Rust 入口只比较已选根与回执并记结果，
+不存在或不一致不会让旧入口改目录，也不构成新入口的运行时授权。
 
 正式 NativeActivity 要么沿用同一进程 owner，要么在旧入口下线时原位替代它。每个
 Activity 只借用已有配置和状态读取契约，不得自身构建 `AppRuntime`、重复注册调度者、

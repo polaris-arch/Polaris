@@ -25,6 +25,8 @@
 
 #[cfg(target_os = "android")]
 mod android_tls;
+#[cfg(any(target_os = "android", test))]
+mod android_ui_bootstrap;
 #[cfg(any(target_os = "macos", test))]
 mod app_language;
 #[cfg(desktop)]
@@ -1027,6 +1029,11 @@ pub fn run() {
             }
             // 日志 sink 必须最先装：在此之前所有 log::* 都是静默 no-op（`log` 只是门面）。
             logging::init(&config_dir);
+            #[cfg(target_os = "android")]
+            log::debug!(
+                "Android UI bootstrap config root: {:?}",
+                android_ui_bootstrap::compare_legacy_config_root(&config_dir)
+            );
             log::info!(
                 "polaris 启动：config_dir={}, platform={:?}",
                 config_dir.display(),

@@ -12,6 +12,9 @@ KT = APP + "java/com/polaris2/app/"
 MANIFEST = APP + "AndroidManifest.xml"
 LIB = "src-tauri/src/lib.rs"
 PLATFORM_PATH = KT + "AndroidRuntimePaths.kt"
+BOOTSTRAP_KOTLIN = KT + "AndroidUiProcessBootstrap.kt"
+BOOTSTRAP_RUST = "src-tauri/src/android_ui_bootstrap.rs"
+PROGUARD = "src-tauri/gen/android/app/proguard-rules.pro"
 APPLICATION = KT + "vpn/PolarisApplication.kt"
 PROBE_MANIFEST = "experiments/slint-skia/android/app/src/main/AndroidManifest.xml"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
@@ -123,9 +126,21 @@ def verify(root, overrides=None):
             and re.search(r'#\[cfg\(all\(desktop, feature = "slint-desktop-host"\)\)\]\s*pub mod slint_desktop;', source(LIB)),
             "desktop isolated AppRuntime cannot enter Android")
     require(ordered(code(APPLICATION), "AndroidNativeAdmissionGate.bootstrap(this)", "BundledRules.prepare(this)",
-                    "PolarisTls.initPlatformVerifier(this)", 'Thread({ ensureSetup() }, "polaris-libbox-setup").start()',
+                    "PolarisTls.initPlatformVerifier(this)", "AndroidUiProcessBootstrap.publish(this)",
+                    'Thread({ ensureSetup() }, "polaris-libbox-setup").start()',
                     "QuickControls.refresh()"), "Application's pre-Activity setup remains independent")
     require('System.loadLibrary("polaris_lib")' in code(KT + "PolarisTls.kt"), "TLS binding uses the official Rust library")
+    bootstrap = code(BOOTSTRAP_KOTLIN)
+    require("registerConfigRoot(AndroidRuntimePaths.configRoot(context).path)" in bootstrap
+            and re.search(r"@JvmStatic\s+private external fun registerConfigRoot\(path: String\): Boolean", bootstrap)
+            and "System.loadLibrary" not in bootstrap,
+            "UI bootstrap uses the ready official library and shared root")
+    require('jni_mangle("com.polaris2.app.AndroidUiProcessBootstrap", "registerConfigRoot")' in code(BOOTSTRAP_RUST),
+            "UI bootstrap JNI class and method match")
+    require(re.search(r"-keep class com\.polaris2\.app\.AndroidUiProcessBootstrap\s*\{\s*native boolean registerConfigRoot\(java\.lang\.String\);", source(PROGUARD)),
+            "UI bootstrap JNI name retained")
+    require(ordered(owner, "logging::init(&config_dir)", "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "AppRuntime::new(config_dir)?"),
+            "UI bootstrap compares the existing root before constructing the one runtime")
     require("Rust.onFirstActivityCreate()" in code("vendor/wry/src/android/kotlin/WryActivity.kt")
             and "class MainActivity : TauriActivity()" in code(KT + "MainActivity.kt"),
             "baseline Wry entry is still the installed owner")
@@ -169,6 +184,14 @@ def negative_tests(root):
         (PLATFORM_PATH, "context.dataDir", "context.filesDir", "native root must use"),
         (KT + "vpn/AndroidNativeAdmission.kt", "AndroidRuntimePaths.configRoot(context)", "context.filesDir",
          "shared root consumer"),
+        (APPLICATION, "AndroidUiProcessBootstrap.publish(this)", "",
+         "Application's pre-Activity setup"),
+        (BOOTSTRAP_KOTLIN, "AndroidRuntimePaths.configRoot(context).path", "context.filesDir.path",
+         "UI bootstrap uses the ready official library and shared root"),
+        (BOOTSTRAP_RUST, '"registerConfigRoot"', '"renamedCapability"',
+         "UI bootstrap JNI class and method match"),
+        (PROGUARD, "native boolean registerConfigRoot(java.lang.String);", "",
+         "UI bootstrap JNI name retained"),
     ]
     for path, old, new, expected in mutants:
         src = (root / path).read_text(encoding="utf-8")

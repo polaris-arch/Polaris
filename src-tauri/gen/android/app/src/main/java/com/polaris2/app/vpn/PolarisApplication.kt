@@ -11,6 +11,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.util.Log
+import com.polaris2.app.AndroidUiProcessBootstrap
 import com.polaris2.app.BuildConfig
 import com.polaris2.app.PolarisTls
 import io.nekohasekai.libbox.Libbox
@@ -47,6 +48,7 @@ class PolarisApplication : Application() {
         // → 第一次 HTTPS。挪到后台线程或更晚的位置 = 把「初始化早于使用」从生命周期保证
         // 降级成赛跑。Rust 侧 run() 里有一道断言会当场揭穿这种降级。
         PolarisTls.initPlatformVerifier(this)
+        AndroidUiProcessBootstrap.publish(this)
         // 放后台线程：setup 会触发 System.loadLibrary("box")，把一个 80 MB 级的 .so 映射进来。
         // 放主线程会把冷启动拖长且没有收益 —— 真正等它的是 VpnService，那条路径自己会 ensureSetup()。
         Thread({ ensureSetup() }, "polaris-libbox-setup").start()
