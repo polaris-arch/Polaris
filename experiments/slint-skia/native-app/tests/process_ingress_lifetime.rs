@@ -90,21 +90,44 @@ fn terminal_quit_closes_ingress_but_window_disposal_only_releases_status(
     let ui = Dashboard::new()?;
     let detached = Rc::new(Cell::new(0));
     let (tx, rx) = mpsc::sync_channel(1);
-    let ingress = WindowIngress::new(rx, WindowWake::default());
-    let placement = SurfaceWindowPlacement::bind(
-        &ui,
-        Status(detached.clone()),
-        Arc::new(Mutex::new(HomeApplicationState::default())),
-        Arc::new(AtomicBool::new(false)),
-        Some(&ingress),
-        || CloseRequestResponse::HideWindow,
-    )?;
+    let wake = WindowWake::default();
+    let ingress = WindowIngress::new(rx, wake.clone());
+    let bind = || {
+        SurfaceWindowPlacement::bind(
+            &ui,
+            Status(detached.clone()),
+            Arc::new(Mutex::new(HomeApplicationState::default())),
+            Arc::new(AtomicBool::new(false)),
+            Some(&ingress),
+            || CloseRequestResponse::HideWindow,
+        )
+    };
+    let flush = || -> Result<(), Box<dyn std::error::Error>> {
+        slint::invoke_from_event_loop(|| {
+            let _ = slint::quit_event_loop();
+        })?;
+        slint::run_event_loop_until_quit()?;
+        Ok(())
+    };
+    let placement = bind()?;
+    assert!(bind().is_err(), "must not replace a live target");
+    assert_eq!(detached.get(), 0);
     ui.show()?;
+    tx.try_send(())?;
+    wake.request();
     drop(placement);
+    flush()?; // The already posted callback observes no current attachment.
     assert!(!ui.window().is_visible());
     assert_eq!(detached.get(), 1);
+    assert_eq!(tx.try_send(()), Err(mpsc::TrySendError::Full(())));
+
+    let replacement = bind()?; // Reuse the same Dashboard and process.
+    flush()?;
+    assert!(ui.window().is_visible(), "rebind must deliver the retained recall");
     assert_eq!(tx.try_send(()), Ok(()));
     drop(ingress);
+    drop(replacement);
+    assert_eq!(detached.get(), 2);
     assert_eq!(tx.try_send(()), Err(mpsc::TrySendError::Disconnected(())));
     Ok(())
 }

@@ -10,7 +10,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::Receiver,
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -43,8 +43,21 @@ pub struct WindowWake(Arc<WindowWakeState>);
 
 #[derive(Default)]
 struct WindowWakeState {
-    target: OnceLock<slint::Weak<Dashboard>>,
+    target: Mutex<Option<BoundWake>>,
     gate: WakeGate,
+}
+
+struct BoundWake {
+    token: Arc<()>,
+    ui: slint::Weak<Dashboard>,
+    active: bool,
+}
+
+/// Window-scoped registration. Only its holder can release this target;
+/// the inbox and terminal gate remain with the process.
+struct WindowWakeBinding {
+    wake: WindowWake,
+    token: Arc<()>,
 }
 
 const DIRTY: u8 = 1;
@@ -88,16 +101,34 @@ impl WakeGate {
     fn close(&self) {
         self.0.store(CLOSED, Ordering::Release);
     }
+
+    fn is_closed(&self) -> bool {
+        self.0.load(Ordering::Acquire) & CLOSED != 0
+    }
 }
 
 impl WindowWake {
-    fn install(&self, ui: &Dashboard) -> Result<(), String> {
-        self.0
+    /// Reserve before changing window callbacks. A failed second attachment
+    /// must not replace the live window's dispatcher.
+    fn claim(&self, ui: &Dashboard) -> Result<WindowWakeBinding, String> {
+        let mut slot = self
+            .0
             .target
-            .set(ui.as_weak())
-            .map_err(|_| "window wake already belongs to a component".to_owned())?;
-        self.post_pending();
-        Ok(())
+            .lock()
+            .map_err(|_| "window wake target is unavailable".to_owned())?;
+        if slot.is_some() || self.0.gate.is_closed() {
+            return Err("window wake already belongs to a component or is closed".into());
+        }
+        let token = Arc::new(());
+        *slot = Some(BoundWake {
+            token: token.clone(),
+            ui: ui.as_weak(),
+            active: false,
+        });
+        Ok(WindowWakeBinding {
+            wake: self.clone(),
+            token,
+        })
     }
 
     /// Queue a callback, not a window show or a cleanup receipt. If this
@@ -107,24 +138,27 @@ impl WindowWake {
         self.post_pending();
     }
 
+    fn active_target(&self) -> Option<slint::Weak<Dashboard>> {
+        self.0
+            .target
+            .lock()
+            .ok()?
+            .as_ref()
+            .filter(|target| target.active)
+            .map(|target| target.ui.clone())
+    }
+
     fn post_pending(&self) {
-        let Some(target) = self.0.target.get() else {
-            return;
-        };
         // Do not spin on a dead dispatcher. Retry at most once for an
         // actual newer accepted request that raced a rejected enqueue.
         for _ in 0..2 {
-            if !self.0.gate.reserve() {
+            if self.active_target().is_none() || !self.0.gate.reserve() {
                 return;
             }
-            let queued = self.0.clone();
-            if let Err(error) = target.upgrade_in_event_loop(move |ui| {
-                // Clear before reading the real inbox so a concurrent
-                // acceptance can schedule another turn.
-                if queued.gate.dispatched() {
-                    ui.invoke_launcher_wake();
-                }
-            }) {
+            let queued = self.clone();
+            if let Err(error) =
+                slint::invoke_from_event_loop(move || queued.dispatch_pending())
+            {
                 let newer = self.0.gate.rejected();
                 eprintln!("desktop wake could not reach its window loop: {error}");
                 if !newer {
@@ -136,8 +170,48 @@ impl WindowWake {
         }
     }
 
+    fn dispatch_pending(&self) {
+        // The turn belongs to the process, not the target at enqueue time.
+        // In particular, a vanished Slint weak target cannot swallow this
+        // closure and strand a POSTED bit. Rebind retries retained demand.
+        let Some(ui) = self.active_target().and_then(|target| target.upgrade()) else {
+            let _ = self.0.gate.rejected();
+            return;
+        };
+        if self.0.gate.dispatched() {
+            ui.invoke_launcher_wake();
+        }
+    }
+
     fn close(&self) {
         self.0.gate.close();
+    }
+}
+
+impl WindowWakeBinding {
+    fn activate(&self) {
+        if let Ok(mut slot) = self.wake.0.target.lock() {
+            if let Some(target) = slot
+                .as_mut()
+                .filter(|target| Arc::ptr_eq(&target.token, &self.token))
+            {
+                target.active = true;
+            }
+        }
+        self.wake.post_pending();
+    }
+}
+
+impl Drop for WindowWakeBinding {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.wake.0.target.lock() {
+            if slot
+                .as_ref()
+                .is_some_and(|target| Arc::ptr_eq(&target.token, &self.token))
+            {
+                slot.take();
+            }
+        }
     }
 }
 
@@ -273,6 +347,7 @@ pub struct WindowPlacement<L: WindowStatusAttachment> {
     timer: Rc<Timer>,
     lease: Rc<RefCell<Option<L>>>,
     ui: slint::Weak<Dashboard>,
+    wake_binding: Option<WindowWakeBinding>,
 }
 
 impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
@@ -287,6 +362,7 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
         ingress: Option<&WindowIngress>,
         close_action: impl Fn() -> CloseRequestResponse + 'static,
     ) -> Result<Self, String> {
+        let wake_binding = ingress.map(|port| port.0.wake.claim(ui)).transpose()?;
         let tick_ingress = ingress.map(|port| Rc::downgrade(&port.0));
         // The first lease starts hidden; the shown window's existing tick opens its gate.
         let lease = status.attach()?;
@@ -476,13 +552,14 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 turn();
             }
         });
-        if let Some(ingress) = ingress {
-            ingress.0.wake.install(ui)?;
+        if let Some(binding) = wake_binding.as_ref() {
+            binding.activate();
         }
         Ok(Self {
             timer,
             lease,
             ui: ui.as_weak(),
+            wake_binding,
         })
     }
 }
@@ -496,6 +573,7 @@ impl<L: WindowStatusAttachment> WindowPlacement<L> {
 
 impl<L: WindowStatusAttachment> Drop for WindowPlacement<L> {
     fn drop(&mut self) {
+        self.wake_binding.take();
         self.timer.stop();
         if let Some(view) = self.lease.borrow_mut().take() {
             view.set_visible(false);
@@ -506,6 +584,8 @@ impl<L: WindowStatusAttachment> Drop for WindowPlacement<L> {
         if let Some(ui) = self.ui.upgrade() {
             ui.on_launcher_wake(|| {});
             ui.on_home_context_changed(|_| {});
+            ui.window()
+                .on_close_requested(|| CloseRequestResponse::KeepWindowShown);
             if let Err(error) = ui.hide() {
                 eprintln!("desktop shutdown could not hide the window: {error}");
             }

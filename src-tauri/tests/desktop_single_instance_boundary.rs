@@ -388,7 +388,7 @@ fn linux_private_recall_and_quit_wake_the_same_parked_window_dispatcher() {
     in_order(
         SLINT_WINDOW,
         &[
-            "target.upgrade_in_event_loop",
+            "slint::invoke_from_event_loop(move || queued.dispatch_pending())",
             "ui.invoke_launcher_wake()",
             "let action = close_action();",
             "return action;",
@@ -402,7 +402,7 @@ fn linux_private_recall_and_quit_wake_the_same_parked_window_dispatcher() {
             "timer.restart();",
             "ui.on_launcher_wake",
             "timer.start(TimerMode::Repeated, WINDOW_TICK",
-            "ingress.0.wake.install(ui)?;",
+            "binding.activate();",
         ],
     );
     let window_drop = between(
@@ -411,7 +411,7 @@ fn linux_private_recall_and_quit_wake_the_same_parked_window_dispatcher() {
         "#[cfg(test)]",
     );
     assert!(!window_drop.contains("close_terminal") && !window_drop.contains("inbox"));
-    in_order(window_drop, &["self.timer.stop();", "ui.on_launcher_wake(|| {});", "ui.hide()"]);
+    in_order(window_drop, &["self.wake_binding.take();", "self.timer.stop();", "ui.on_launcher_wake(|| {});", "ui.hide()"]);
     in_order(
         SLINT_WINDOW,
         &[
@@ -419,6 +419,7 @@ fn linux_private_recall_and_quit_wake_the_same_parked_window_dispatcher() {
             "self.wake.close();",
             "impl Drop for WindowIngress",
             "self.0.close_terminal();",
+            "let wake_binding = ingress.map(|port| port.0.wake.claim(ui)).transpose()?;",
             "let tick_ingress = ingress.map(|port| Rc::downgrade(&port.0));",
         ],
     );
