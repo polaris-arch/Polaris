@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { verifyAppleRustArchiveDefinitions } from './apple-rust.mjs';
 import { verifyAppleArchiveSigningTeam } from './build-apple-app.mjs';
 import { appleReleaseIdentity, appleResourceInputs, readAppleReleaseIdentity, verifyAppleAppSceneManifest,
   verifyAppleBundleIdentities, verifyAppleResources, verifyLegacyAppleBuildOverlay } from './mobile-consumption.mjs';
@@ -61,6 +62,25 @@ test('the archived iOS App must declare the single product UIKit scene', () => {
     { ...manifest, UISceneConfigurations: { [applicationRole]: [application, application] } },
     { ...manifest, UISceneConfigurations: { [applicationRole]: [{ ...application, UISceneDelegateClassName: 'ProbeSceneDelegate' }] } },
   ]) assert.throws(() => verify(divergent), /actual iOS App scene declaration differs/);
+});
+
+test('the formal Rust archive must define the existing App-only Swift routing ABI', () => {
+  const priorBridges = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_opener',
+    '_init_plugin_polaris_ios', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
+  const widget = '_polaris_set_routing';
+  assert.match(original(project + 'polaris_iOS/QuickRouting.swift'), /@_silgen_name\("polaris_set_routing"\)/);
+  assert.match(original('src-tauri/src/ios_quick_routing.rs'), /#\[no_mangle\]\s+unsafe extern "C" fn polaris_set_routing\(/);
+  assert.match(original(project + 'polaris.xcodeproj/project.pbxproj'), /QuickRouting\.swift in Sources/);
+  const priorSymbols = ['00000000 T _start_app', ...priorBridges.map(bridge => '00000010 T ' + bridge)].join('\n');
+  const exact = priorSymbols + '\n00000020 T ' + widget;
+  assert.deepEqual(verifyAppleRustArchiveDefinitions(exact), [...priorBridges, widget]);
+  for (const wrong of ['', '         U ' + widget, '00000020 t ' + widget, '00000020 D ' + widget,
+    '00000020 T ' + widget + '_other']) {
+    assert.throws(() => verifyAppleRustArchiveDefinitions(priorSymbols + '\n' + wrong),
+      /actual global Swift bridge definition missing: _polaris_set_routing/);
+  }
+  assert.throws(() => verifyAppleRustArchiveDefinitions(exact.replace('T _init_plugin_dialog', 'U _init_plugin_dialog')),
+    /actual global Swift bridge definition missing: _init_plugin_dialog/);
 });
 
 test('iOS preserves every source pin including three notices and rejects omitted packaged bytes', () => {

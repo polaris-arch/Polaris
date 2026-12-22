@@ -15,8 +15,10 @@ import { pinned } from './source-admission.mjs';
 import { appleNativeTextDefinition, writeReceipt } from './apple-admission.mjs';
 
 const BRIDGES = ['_init_plugin_dialog', '_init_plugin_notification', '_init_plugin_opener',
-  '_init_plugin_polaris_ios', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command'];
-const EXPORT_POLICY = ['Cargo.lock', 'crates/tauri-plugin-polaris-ios/ios/Sources/VpnPlugin.swift'];
+  '_init_plugin_polaris_ios', '_log_stdout', '_on_webview_created', '_register_plugin', '_run_plugin_command',
+  '_polaris_set_routing'];
+const EXPORT_POLICY = ['Cargo.lock', 'crates/tauri-plugin-polaris-ios/ios/Sources/VpnPlugin.swift',
+  'src-tauri/gen/apple/polaris_iOS/QuickRouting.swift', 'src-tauri/src/ios_quick_routing.rs'];
 const MAX_ARCHIVE = 1024 ** 3;
 export const CARGO_TIMING_BYTES = 4 * 1024 ** 2;
 const CARGO_LOCK = join(ROOT, 'Cargo.lock'), CONFIG = join(ROOT, 'src-tauri/tauri.ios.conf.json');
@@ -34,6 +36,15 @@ const exportPolicy = () => Object.fromEntries(EXPORT_POLICY.map(path => [path, f
 const links = (env, scratch, runner) => verifyLink({ path: env.POLARIS_MOBILE_LINK_INPUT,
   expectedSha: env.POLARIS_MOBILE_LINK_INPUT_SHA256, scratch, runner });
 const toolPinsCurrent = tools => Object.values(tools).every(({ path, ...pin }) => equal(filePin(path), pin));
+
+// The App target calls its routing symbol directly from QuickRouting.swift.
+// Neither a probe ABI nor an undefined Rust symbol can satisfy this check.
+export function verifyAppleRustArchiveDefinitions(symbols) {
+  demand(appleNativeTextDefinition(symbols, '_start_app', true), 'actual Rust start_app definition missing');
+  for (const bridge of BRIDGES) demand(appleNativeTextDefinition(symbols, bridge),
+    'actual global Swift bridge definition missing: ' + bridge);
+  return [...BRIDGES];
+}
 
 export function targetFor(platform, arches, configuration) {
   demand(configuration === 'release', 'formal App hook requires release configuration');
@@ -195,9 +206,7 @@ async function buildReserved(env, runner, value, root) {
   } finally { closeSync(fd); }
   const symbols = await run(['xcrun', 'nm', '--no-llvm-bc', '-gU', archive], { env,
     log: join(root, 'original-rust-symbols-' + triple + '.log') });
-  demand(appleNativeTextDefinition(symbols, '_start_app', true), 'actual Rust start_app definition missing');
-  for (const bridge of BRIDGES) demand(appleNativeTextDefinition(symbols, bridge),
-    'actual global Swift bridge definition missing: ' + bridge);
+  const swiftBridgeDefinitions = verifyAppleRustArchiveDefinitions(symbols);
 
   const pin = filePin(archive);
   const dest = join(XCODE_PROJECT, 'Externals', env.ARCHS, 'release/libapp.a');
@@ -229,7 +238,7 @@ async function buildReserved(env, runner, value, root) {
   const wirePin = { bytes: thin.length, sha256: sha(thin) };
   const receipt = { schema: 'polaris-formal-apple-rust-v1', App: identity, target: triple, xcode, sdk, sdkVersion, command,
     rustc: await native([tools.rustc.path, '-vV']), tools, cargoLock: filePin(CARGO_LOCK), iosConfig: filePin(CONFIG),
-    swiftBridgeDefinitions: BRIDGES, swiftExportPolicy: exportPolicy(),
+    swiftBridgeDefinitions, swiftExportPolicy: exportPolicy(),
     tailnetPolicy: { command: tailnetCommand, framework, ...tailnetIdentity },
     linkInputSha256: env.POLARIS_MOBILE_LINK_INPUT_SHA256, originalWireArchive: withPath(library),
     wireSelection: selection, wireArchive: withPath(wire), archive: pin, linkedArchive: dest };

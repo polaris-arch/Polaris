@@ -242,8 +242,9 @@ full App/PacketTunnel link is unchanged. The control is compiled and run, never
 skipped to make a selected Apple gate green.
 It checks the actual static archive/start_app and saves its byte/source/tool facts;
 the native symbol check uses the existing `nm --no-llvm-bc -gU` mode, requires
-success plus a defined `_start_app` and all eight global Swift bridge text
-symbols, and retains its full output. Local/private names cannot satisfy it.
+success plus a defined `_start_app`, the eight existing plug-in bridge text
+symbols and the App-only `_polaris_set_routing` called by `QuickRouting.swift`.
+The Swift bridge definitions must be global, and the check retains the full output.
 Rust's compiler-builtins IR is left to the unchanged final Xcode link; this
 check does not claim IR compatibility or final carrier acceptance. Original
 archives are retained even when no accepted Rust receipt has been written.
