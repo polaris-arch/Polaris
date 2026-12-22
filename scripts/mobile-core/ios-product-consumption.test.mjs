@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { verifyAppleArchiveSigningTeam } from './build-apple-app.mjs';
-import { appleReleaseIdentity, appleResourceInputs, readAppleReleaseIdentity, verifyAppleBundleIdentities,
-  verifyAppleResources, verifyLegacyAppleBuildOverlay } from './mobile-consumption.mjs';
+import { appleReleaseIdentity, appleResourceInputs, readAppleReleaseIdentity, verifyAppleAppSceneManifest,
+  verifyAppleBundleIdentities, verifyAppleResources, verifyLegacyAppleBuildOverlay } from './mobile-consumption.mjs';
 
 const original = name => readFileSync(new URL('../../' + name, import.meta.url), 'utf8');
 const project = 'src-tauri/gen/apple/';
@@ -39,6 +39,28 @@ test('actual iOS carrier never accepts a foreign App, PacketTunnel or QuickContr
   }
   assert.throws(() => verifyAppleBundleIdentities(app, packetTunnel, { ...quickControls, CFBundleVersion: '9' }, product),
     /actual App\/QuickControls identities\/group\/version differ/);
+});
+
+test('the archived iOS App must declare the single product UIKit scene', () => {
+  const applicationRole = 'UIWindowSceneSessionRoleApplication';
+  const application = { UISceneConfigurationName: 'Default Configuration', UISceneDelegateClassName: 'TaoSceneDelegate' };
+  const manifest = { UIApplicationSupportsMultipleScenes: false,
+    UISceneConfigurations: { [applicationRole]: [application] } };
+  const verify = value => verifyAppleAppSceneManifest({ UIApplicationSceneManifest: value });
+  assert.doesNotThrow(() => verify(manifest));
+  assert.doesNotThrow(() => verify({ ...manifest, UISceneConfigurations: {
+    [applicationRole]: [{ UISceneDelegateClassName: 'TaoSceneDelegate' }],
+    UIWindowSceneSessionRoleExternalDisplay: [],
+  } }));
+  for (const divergent of [
+    undefined,
+    { ...manifest, UIApplicationSupportsMultipleScenes: true },
+    { ...manifest, UIApplicationSupportsMultipleScenes: 'false' },
+    { ...manifest, UISceneConfigurations: {} },
+    { ...manifest, UISceneConfigurations: { [applicationRole]: [] } },
+    { ...manifest, UISceneConfigurations: { [applicationRole]: [application, application] } },
+    { ...manifest, UISceneConfigurations: { [applicationRole]: [{ ...application, UISceneDelegateClassName: 'ProbeSceneDelegate' }] } },
+  ]) assert.throws(() => verify(divergent), /actual iOS App scene declaration differs/);
 });
 
 test('iOS preserves every source pin including three notices and rejects omitted packaged bytes', () => {

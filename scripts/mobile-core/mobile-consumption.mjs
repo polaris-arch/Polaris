@@ -374,6 +374,18 @@ export function verifyAppleBundleIdentities(app, extension, quick, identity) {
   'actual App/QuickControls identities/group/version differ');
 }
 
+// Inspect the selected packaged App, not the independent Swift/Slint probe or
+// the source plist. This receipt protects the existing declaration only; the
+// actual runtime scene and presentation still need their own acceptance.
+export function verifyAppleAppSceneManifest(app) {
+  const manifest = app?.UIApplicationSceneManifest;
+  const sessions = manifest?.UISceneConfigurations?.UIWindowSceneSessionRoleApplication;
+  demand(manifest?.UIApplicationSupportsMultipleScenes === false
+    && Array.isArray(sessions) && sessions.length === 1
+    && sessions[0]?.UISceneDelegateClassName === 'TaoSceneDelegate',
+  'actual iOS App scene declaration differs');
+}
+
 export { appleVersionRaw };
 
 export async function tailnetNativeIdentity(path, simulator, sdkVersion, run) {
@@ -440,6 +452,7 @@ export async function inspectAppleCarrier({
       const extension = await parsePlist(archive.member(extensions[0]), { run, scratch });
       const quick = await parsePlist(archive.member(quickRoot + 'Info.plist'), { run, scratch });
       verifyAppleBundleIdentities(app, extension, quick, identity);
+      verifyAppleAppSceneManifest(app);
       const framework = appRoot + 'Frameworks/' + TAILNET_POLICY + '.framework/';
       const members = names.filter(name => name.includes('/' + TAILNET_POLICY + '.framework/') && !name.endsWith('/'));
       demand(members.every(name => [framework + 'Info.plist', framework + TAILNET_POLICY,
