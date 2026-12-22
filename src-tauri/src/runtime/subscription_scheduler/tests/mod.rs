@@ -735,3 +735,36 @@ fn superseded_refresh_is_not_a_scheduler_failure_or_announcement() {
         Some(false)
     );
 }
+
+
+#[test]
+fn process_owner_lazily_retains_one_scheduler_without_starting_it() {
+    let owner = SubscriptionSchedulerOwner::default();
+    assert!(owner.0.get().is_none());
+
+    let start = std::sync::Barrier::new(12);
+    let mut installs = std::thread::scope(|scope| {
+        (0..12)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    owner.install().clone()
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let scheduler = installs.pop().unwrap();
+    assert!(installs.iter().all(|value| Arc::ptr_eq(value, &scheduler)));
+    assert!(Arc::ptr_eq(owner.install(), &scheduler));
+    assert!(!lock_inner(&scheduler.inner).started);
+
+    let weak = Arc::downgrade(&scheduler);
+    drop(installs);
+    drop(scheduler);
+    assert!(weak.upgrade().is_some());
+    drop(owner);
+    assert!(weak.upgrade().is_none());
+}

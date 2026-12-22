@@ -16,7 +16,7 @@
 //! [`crate::commands::subscription::perform_subscription_update`]（唯一生产路径，§K7.1）。
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use polaris_net_stack::subscription_error::SubscriptionErrorKind;
@@ -371,6 +371,17 @@ fn crossed_network_epoch(before: Option<u64>, after: Option<u64>) -> bool {
 /// 订阅自动更新调度器（含退避 + 防重入 + 挂起补更）。
 pub struct SubscriptionScheduler {
     inner: Arc<Mutex<Inner>>,
+}
+
+/// The process holds one scheduler across windows and renderer replacement.
+/// The selected host still owns when the established tasks are started.
+#[derive(Default)]
+pub(crate) struct SubscriptionSchedulerOwner(OnceLock<Arc<SubscriptionScheduler>>);
+
+impl SubscriptionSchedulerOwner {
+    pub(crate) fn install(&self) -> &Arc<SubscriptionScheduler> {
+        self.0.get_or_init(Arc::default)
+    }
 }
 
 struct Inner {

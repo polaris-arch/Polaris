@@ -1247,12 +1247,12 @@ fn run_legacy_host(arg_hidden: bool) {
             tray::reconcile_overlay_retention(app.handle());
 
             // ── 订阅自动更新调度器（启动补更 8s + 周期巡检 30min + 代理就绪补更）──
-            // 装在 AppRuntime manage 之后（运行期经 State 取 config/proxy/http）。managed 保活；
-            // 内部定时器/事件接线为薄壳，决策逻辑纯函数单测覆盖。UI autoUpdate 开关据此生效（否则死装饰）。
-            let scheduler =
-                std::sync::Arc::new(runtime::subscription_scheduler::SubscriptionScheduler::new());
-            scheduler.start(app.handle().clone());
-            app.manage(scheduler);
+            // Published AppRuntime owns the scheduler. The existing host starts the
+            // same timers and events, after config/proxy/http can be borrowed.
+            app.state::<AppRuntime>()
+                .subscription_scheduler
+                .install()
+                .start(app.handle().clone());
 
             // ── 规则资源自动更新调度器（启动补更 12s + 周期巡检 30min）──
             // 装法与订阅调度器同构；12s 刻意错开订阅的 8s 启动高峰。UI 的
