@@ -14,7 +14,15 @@ compilation is not implied.
 
 The first integration gate is an Apple Silicon iOS simulator build with Xcode 27.1, XcodeGen, and verified Rust iOS simulator toolchain. Build the Rust crate for aarch64-apple-ios-sim, generate the Xcode project from project.yml, pass the absolute Rust target debug directory as SLINT_PROBE_RUST_LIBDIR, and build with CODE_SIGNING_ALLOWED=NO. On hardware, use aarch64-apple-ios plus authorized development signing. No installation has taken place in this prototype.
 
-Acceptance: UIKit tabs stay native, the embedded content is rendered by Slint, a pointer event triggers the real UIKit sheet, and both share the same UIWindowScene. Repeat with a real Duo posture change and verify its actual reserved regions, the original view identity, foreground/background, no stranded Metal work, first responder, IME, and VoiceOver. This candidate does not forward reserved regions, IME or VoiceOver to the Slint platform yet. The original PacketTunnel and quick controls are untouched.
+Acceptance: UIKit tabs stay native, the embedded content is rendered by Slint, a pointer event triggers the real UIKit sheet, and both share the same UIWindowScene. Repeat with a real Duo posture change and verify its actual reserved regions, the original view identity, foreground/background, no stranded Metal work, first responder, IME, and VoiceOver. The original PacketTunnel and quick controls are untouched.
+
+The probe captures only active UIKit reserved regions on iOS 27.1 or later from
+its existing hosted-content layout. The epoch-checked Details callback passes
+that same geometry to the UIKit sheet, reusing the production Swift placement
+rule without an invented press location. No observed division keeps the native
+default. This is an experimental UIKit presenter consumption, not a Slint
+reserved-region layout input: the C ABI still passes only bounds, scale and
+safe insets. IME and VoiceOver are not forwarded to the Slint platform yet.
 
 Duo acceptance includes this negative case: begin touch in epoch A, detach or
 enter zero-sized layout, return to identical bounds in epoch B, and deliver A's

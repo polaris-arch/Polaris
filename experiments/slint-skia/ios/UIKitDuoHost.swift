@@ -18,7 +18,7 @@ struct HostedGeometry: Equatable {
 
 @MainActor protocol HostedSlintSurface: AnyObject {
     var contentView: UIView { get }
-    var onDetails: (() -> Void)? { get set }
+    var onDetails: ((HostedGeometry) -> Void)? { get set }
     func updateGeometry(_ geometry: HostedGeometry?)
     func setActive(_ active: Bool)
 }
@@ -29,21 +29,18 @@ struct HostedGeometry: Equatable {
 @MainActor final class PolarisContentController: UIViewController {
     private let surface: any HostedSlintSurface
     private let detailTitle: String
-    private let reservedRegions: (UIView) -> [ReservedRegion]
     private var takingInput = false
     private weak var observedScene: UIWindowScene?
     private var sceneObservers: [NSObjectProtocol] = []
 
-    init(surface: any HostedSlintSurface, title: String, detailTitle: String,
-         reservedRegions: @escaping (UIView) -> [ReservedRegion]) {
+    init(surface: any HostedSlintSurface, title: String, detailTitle: String) {
         self.surface = surface
         self.detailTitle = detailTitle
-        self.reservedRegions = reservedRegions
         super.init(nibName: nil, bundle: nil)
         navigationItem.title = title
-        surface.onDetails = { [weak self] in
-            // Surface already deferred and validated the current viewport epoch.
-            self?.presentDetails()
+        surface.onDetails = { [weak self] geometry in
+            // Surface already deferred and validated this exact viewport epoch.
+            self?.presentDetails(for: geometry)
         }
     }
 
@@ -129,13 +126,25 @@ struct HostedGeometry: Equatable {
         }
         surface.updateGeometry(.init(
             window: ObjectIdentifier(window), scene: ObjectIdentifier(scene), bounds: content.bounds,
-            safeInsets: content.safeAreaInsets, scale: scene.screen.scale, reserved: reservedRegions(content)
+            safeInsets: content.safeAreaInsets, scale: scene.screen.scale, reserved: Self.systemReservedRegions(in: content)
         ))
         if changedScene { surface.setActive(scene.activationState == .foregroundActive) }
     }
 
-    private func presentDetails() {
-        guard takingInput, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+    private static func systemReservedRegions(in content: UIView) -> [ReservedRegion] {
+        guard #available(iOS 27.1, *) else { return [] }
+        return [UIView.ReservedRegion.Kind.division, .occlusion].flatMap { kind in
+            content.reservedRegions(kind: kind).compactMap { region in
+                guard region.isActive else { return nil }
+                return ReservedRegion(kind: kind == .division ? .division : .occlusion, frame: region.frame)
+            }
+        }
+    }
+
+    private func presentDetails(for geometry: HostedGeometry) {
+        guard takingInput, let window = viewIfLoaded?.window, let scene = window.windowScene,
+              scene.activationState == .foregroundActive,
+              ObjectIdentifier(window) == geometry.window, ObjectIdentifier(scene) == geometry.scene,
               presentedViewController == nil else { return }
         let details = UIViewController()
         details.title = detailTitle
@@ -145,7 +154,30 @@ struct HostedGeometry: Equatable {
         let nav = UINavigationController(rootViewController: details)
         nav.modalPresentationStyle = .pageSheet
         nav.sheetPresentationController?.detents = [.medium(), .large()]
+        if #available(iOS 27.0, *), let sheet = nav.sheetPresentationController {
+            Self.position(sheet, using: geometry, content: surface.contentView)
+        }
         present(nav, animated: true)
+    }
+
+    @available(iOS 27.0, *)
+    private static func position(_ sheet: UISheetPresentationController, using geometry: HostedGeometry, content: UIView) {
+        let divisions = geometry.reserved.filter { $0.kind == .division }.map(\.frame)
+        // The bridge does not report an anchor for Details; do not invent one.
+        // Without an observed division retain UIKit's original default.
+        guard !divisions.isEmpty else { return }
+        let placement = DuoSheetPlacement.resolve(divisions: divisions[...]) {
+            if #available(iOS 27.1, *), content.traitCollection.verticalBarEdge == .leading {
+                return .besideBar(leading: true)
+            }
+            return .besideBar(leading: false)
+        }
+        switch placement {
+        case .automatic: sheet.preferredPlacement = .automatic
+        case .center: sheet.preferredPlacement = .center
+        case .leading: sheet.preferredPlacement = .leading
+        case .trailing: sheet.preferredPlacement = .trailing
+        }
     }
 }
 
@@ -158,7 +190,6 @@ struct PrototypeTab {
 @available(iOS 18.0, *)
 @MainActor func makeDuoShell(
     tabs: [PrototypeTab], detailTitle: String,
-    reservedRegions: @escaping (UIView) -> [ReservedRegion],
     surface: @escaping @MainActor (String) -> any HostedSlintSurface
 ) -> UIViewController {
     let shell = UITabBarController()
@@ -168,7 +199,7 @@ struct PrototypeTab {
               identifier: descriptor.id) { tab in
             UINavigationController(rootViewController: PolarisContentController(
                 surface: surface(tab.identifier), title: tab.title,
-                detailTitle: detailTitle, reservedRegions: reservedRegions))
+                detailTitle: detailTitle))
         }
     }
     return shell

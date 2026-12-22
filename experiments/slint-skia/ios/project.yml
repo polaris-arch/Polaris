@@ -10,6 +10,7 @@ targets:
       - ProbeApp.swift
       - UIKitDuoHost.swift
       - MetalSlintSurface.swift
+      - ../../../crates/tauri-plugin-polaris-ios/ios/Sources/DuoSheetPlacement.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.polaris.slintduoprobe

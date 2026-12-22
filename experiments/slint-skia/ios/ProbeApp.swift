@@ -21,9 +21,7 @@ import UIKit
             PrototypeTab(id: "overview", title: "Home", symbol: "chart.line.uptrend.xyaxis"),
             PrototypeTab(id: "connections", title: "Connections", symbol: "point.3.connected.trianglepath"),
         ]
-        // Explicit phase-zero smoke. No fabricated reserved regions or Duo result.
-        window.rootViewController = makeDuoShell(tabs: tabs, detailTitle: "Native UIKit sheet",
-                                                 reservedRegions: { _ in [] }) { _ in
+        window.rootViewController = makeDuoShell(tabs: tabs, detailTitle: "Native UIKit sheet") { _ in
             MetalSlintSurface(actionLabel: "Open native details")
         }
         self.window = window

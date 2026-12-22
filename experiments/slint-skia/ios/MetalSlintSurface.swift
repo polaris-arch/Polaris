@@ -55,7 +55,7 @@ import UIKit
     }
     private(set) var lastFrameOutcome: FrameOutcome = .unavailable
     var contentView: UIView { view }
-    var onDetails: (() -> Void)?
+    var onDetails: ((HostedGeometry) -> Void)?
 
     init(actionLabel: String) {
         self.actionLabel = actionLabel
@@ -206,7 +206,7 @@ import UIKit
         Task { @MainActor [weak self] in
             guard let self, self.active, self.submitted, self.mountedEpoch == epoch,
                   let geometry = self.geometry, self.matchesLiveView(geometry) else { return }
-            self.onDetails?()
+            self.onDetails?(geometry)
         }
     }
 }
