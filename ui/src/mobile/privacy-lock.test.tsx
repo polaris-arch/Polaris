@@ -83,6 +83,7 @@ import {
   privacySettingsRows,
   confirmPrivacyLocked,
   readPrivacyAuth,
+  observePrivacyResume,
   resumePrivacyLock,
   submitPrivacyUnlock,
   submitSystemUnlock,
@@ -1160,6 +1161,32 @@ describe('E 冷启动与回前台：后端判定，前端只在后端确认已�
     getPrivacyModeMock.mockImplementationOnce(async () => { throw new Error('down'); });
     await resumePrivacyLock(() => { applied += 1; }, now, fakeTimers());
     expect(applied).toBe(0);
+  });
+
+  it('distinguishes authoritative lock state from a failed read and animation callbacks from their deadline', async () => {
+    const now = (cb: () => void) => cb();
+    const applyLocked = vi.fn();
+    getPrivacyModeMock.mockResolvedValueOnce(true);
+    await expect(observePrivacyResume(applyLocked, now, fakeTimers()))
+      .resolves.toEqual({ lock: 'locked', frameWait: 'two-animation-frames' });
+    getPrivacyModeMock.mockResolvedValueOnce(false);
+    await expect(observePrivacyResume(applyLocked, now, fakeTimers()))
+      .resolves.toEqual({ lock: 'unlocked', frameWait: 'two-animation-frames' });
+    getPrivacyModeMock.mockRejectedValueOnce(new Error('down'));
+    await expect(observePrivacyResume(applyLocked, now, fakeTimers()))
+      .resolves.toEqual({ lock: 'unknown', frameWait: 'two-animation-frames' });
+
+    const timers = fakeTimers();
+    const delayed: Array<() => void> = [];
+    getPrivacyModeMock.mockResolvedValueOnce(true);
+    const observed = observePrivacyResume(applyLocked, (cb) => delayed.push(cb), timers);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(timers.fire()).toBe(true);
+    await expect(observed).resolves.toEqual({ lock: 'locked', frameWait: 'deadline' });
+    delayed.shift()?.();
+    delayed.shift()?.();
+    expect(applyLocked).toHaveBeenCalledTimes(2);
   });
 
   it('两帧不来也放行（原生遮挡层不能一直挂着）', async () => {

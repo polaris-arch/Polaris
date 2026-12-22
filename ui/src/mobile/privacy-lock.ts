@@ -384,19 +384,41 @@ const RESUME_FRAME_DEADLINE_MS = 500;
  */
 export async function resumePrivacyLock(
   applyLocked: () => void,
+  frame?: (callback: () => void) => unknown,
+  timers?: IdleTimers,
+): Promise<void> {
+  // The mounted legacy host still waits for either two frames or its existing
+  // deadline. Neither an unavailable read nor a deadline is a successor proof.
+  await observePrivacyResume(applyLocked, frame, timers);
+}
+
+export interface PrivacyResumeObservation {
+  lock: 'locked' | 'unlocked' | 'unknown';
+  frameWait: 'two-animation-frames' | 'deadline';
+}
+
+/** The existing resume operation, recording its independent results for a
+ * future host. Animation callbacks are not proof of physical presentation. */
+export async function observePrivacyResume(
+  applyLocked: () => void,
   frame: (callback: () => void) => unknown = (callback) => requestAnimationFrame(callback),
   timers: IdleTimers = globalThis,
-): Promise<void> {
+): Promise<PrivacyResumeObservation> {
+  let lock: PrivacyResumeObservation['lock'] = 'unknown';
   try {
-    if (await api.config.getPrivacyMode()) applyLocked();
+    const locked = await api.config.getPrivacyMode();
+    if (locked) applyLocked(); // Keep the mounted host's conservative write direction.
+    if (locked === true) lock = 'locked';
+    else if (locked === false) lock = 'unlocked';
   } catch (err) {
     console.error('[mobile] failed to read privacy state on resume:', errorCode(err));
   }
-  await new Promise<void>((resolve) => {
-    const deadline = timers.setTimeout(resolve, RESUME_FRAME_DEADLINE_MS);
+  const frameWait = await new Promise<PrivacyResumeObservation['frameWait']>((resolve) => {
+    const deadline = timers.setTimeout(() => resolve('deadline'), RESUME_FRAME_DEADLINE_MS);
     frame(() => frame(() => {
       timers.clearTimeout(deadline);
-      resolve();
+      resolve('two-animation-frames');
     }));
   });
+  return { lock, frameWait };
 }
