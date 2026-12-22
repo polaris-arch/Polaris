@@ -25,6 +25,28 @@
    `polaris_lib` 是 cdylib，`gen/android/app/build.gradle.kts` 的 `id("rust")`
    和 `buildSrc/.../{RustPlugin,BuildTask}.kt` 仍属旧构建方案。新的正式库须同时
    提供 Application 早期 JNI 和 Slint `android_main` 所需的 NativeActivity 入口，
-   不借产品第二个 so、第二个 AppRuntime 或运行时 fallback。保留同一产品包身份与
+   不借第二个入口 so、第二个 AppRuntime 或运行时 fallback。保留同一产品包身份与
    系统组件；随后再由打包阶段核对合并 Manifest、ELF/ABI/JNI，真机分别验冷启动、
    Activity 重建、后台服务和权限回执。源码报告不能替代这些产物与运行证据。
+
+
+## 当前正式构建图和窗口偏好归属
+
+- 应用 ID 是 `com.polarisarch.polaris`，Kotlin namespace 是 `com.polaris2.app`，
+  现有 `minSdk` 已是 26。这三个量和 Activity 类名不是同一个标识。
+- `scripts/build-android-apk.mjs` 现在先由现有 Tauri CLI 启动 Android 构建。
+  `RustPlugin.kt` 按 ABI/构建类型把 `merge*JniLibFolders` 绑定到 `BuildTask.kt`，
+  首个产物复用路径确切为 `src/main/jniLibs/<abi>/libpolaris_lib.so`。
+  `BuildTask` 复用首个 so 前用 NDK LLVM 确认旧
+  `Java_app_tauri_plugin_PluginManager_handlePluginResponse`；其它目标仍调用
+  `tauri android android-studio-script`。这个旧校验不能提前删：需要在实际替换
+  构建图时，与同一正式 so 的 NativeActivity 入口及现有 Application TLS/根路径 JNI
+  检查一起切换，而不是为探针再开一个构建链。
+- 设置的屏幕方向命令现在只依赖 `ScreenOrientationHost`。正式 Activity 启动、
+  Configuration 变化与多窗口回调沿用 `AndroidWindowOrientation` 的同一策略，
+  使用已有 `appearancePreferences`，不新建偏好文件。日后换类之前要固定旧文件来源；
+  [Android 框架实现](https://android.googlesource.com/platform/frameworks/base/+/a3894f99a570/core/java/android/app/Activity.java)
+  中 `getPreferences` 根据 `getLocalClassName` 取名，包名不匹配时保留完整类名。
+  据目前包和组件源码推导，旧名为 `com.polaris2.app.MainActivity`；打包时仍须复核合并清单。不能让新 Activity
+  按自己的类名创建另一个存储。同一类名原位换基类或显式沿用旧偏好是两个候选，
+  本次没有切换组件、路径或偏好。

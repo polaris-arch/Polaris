@@ -39,7 +39,7 @@ import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
 import com.polaris2.app.AndroidUiEnvironment
 import com.polaris2.app.LibboxReadyHost
-import com.polaris2.app.MainActivity
+import com.polaris2.app.ScreenOrientationHost
 import com.polaris2.app.WifiScenePermissionHost
 import com.polaris2.app.PolarisBackupAgent
 import com.polaris2.app.BuildConfig
@@ -1029,13 +1029,14 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
 
     @Command
     fun screenOrientation(invoke: Invoke) {
-        val window = activity as? MainActivity
-        if (window == null || window.isFinishing || window.isDestroyed) {
+        val window = activity
+        val orientation = window as? ScreenOrientationHost
+        if (orientation == null || window.isFinishing || window.isDestroyed) {
             invoke.reject("The screen orientation preference needs an active Polaris window")
             return
         }
         val args = invoke.parseArgs(ScreenOrientationArgs::class.java)
-        val enabled = window.screenOrientation(args.followScreenOrientation)
+        val enabled = orientation.screenOrientation(args.followScreenOrientation)
         invoke.resolve(JSObject().apply { put("followScreenOrientation", enabled) })
     }
 

@@ -3,7 +3,6 @@ package com.polaris2.app
 import android.Manifest
 import android.app.UiModeManager
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.res.Resources
@@ -359,7 +358,7 @@ private const val THEME_PROBE_JS =
  * `addJavascriptInterface`：前者能限定来源、回调保证在 UI 线程，且用的是本文件已经在用的
  * 同一个 androidx.webkit，不引新依赖。
  */
-class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity, LibboxReadyHost {
+class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity, LibboxReadyHost, ScreenOrientationHost {
   private var apkPermissionHost: NativeApkInstallPermissionHost? = null
 
   override fun apkInstallPermissionHost(): NativeApkInstallPermissionHost? = apkPermissionHost
@@ -376,25 +375,9 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   private val localNetworkPermissionLauncher =
     registerForActivityResult(ActivityResultContracts.RequestPermission()) { localNetworkAsking = false }
   private val appearancePreferences by lazy { getPreferences(MODE_PRIVATE) }
-  private val followScreenOrientation
-    get() = appearancePreferences.getBoolean("followScreenOrientation", true)
+  private val orientation by lazy { AndroidWindowOrientation(this, appearancePreferences) }
 
-  internal fun screenOrientation(enabled: Boolean?): Boolean {
-    if (enabled == null || enabled == followScreenOrientation) return followScreenOrientation
-
-    appearancePreferences.edit().putBoolean("followScreenOrientation", enabled).apply()
-    applyScreenOrientation(resources.configuration)
-    return enabled
-  }
-
-  private fun applyScreenOrientation(config: Configuration, multiWindow: Boolean = isInMultiWindowMode) {
-    // Multi-window and Android 16+ (target 36, sw600dp+) stay under system control.
-    val adaptive = multiWindow || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
-      config.smallestScreenWidthDp >= 600)
-    val request = if (adaptive || followScreenOrientation) ActivityInfo.SCREEN_ORIENTATION_USER
-      else ActivityInfo.SCREEN_ORIENTATION_LOCKED
-    if (requestedOrientation != request) requestedOrientation = request
-  }
+  override fun screenOrientation(enabled: Boolean?): Boolean = orientation.preference(enabled)
 
   override fun pickBackupFile(defaultName: String?, invoke: Invoke) {
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -500,7 +483,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
       delegate.localNightMode = appearancePreferences.getInt("nightMode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
     }
-    applyScreenOrientation(resources.configuration)
+    orientation.applyConfiguration(resources.configuration)
     // 页面上报主题之前按夜间位取明暗，理由见类头注「冷启动那一格由谁负责」。
     // androidx 会在每次配置变化后重跑这里的明暗判断，且晚于 `onConfigurationChanged` ⇒
     // 判断必须跟着页面主题走，否则转屏一次图标就按系统夜间位变回去。
@@ -519,7 +502,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     // 重建时系统会把同一个 Intent 再交一次，那不是用户又点了一下。
     if (savedInstanceState == null && QuickControls.isConnectRequest(intent)) quickConnect.request()
     addOnMultiWindowModeChangedListener {
-      applyScreenOrientation(resources.configuration, it.isInMultiWindowMode)
+      orientation.applyConfiguration(resources.configuration, it.isInMultiWindowMode)
       webViewTarget?.let { publishFoldViewport(it) }
     }
     backupFileLauncher = activityResultRegistry.register(
@@ -797,7 +780,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
    */
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    applyScreenOrientation(newConfig)
+    orientation.applyConfiguration(newConfig)
     webViewTarget?.let {
       publishFoldViewport(it)
       publishFontScale(it)

@@ -1684,7 +1684,7 @@ a14SelfCheck();
     val args = invoke.parseArgs(BackupPickerArgs::class.java)
     host.pickBackupFile(args.defaultName, invoke)
   }`)) fail('A17 backup picker must use only the current compatible Activity');
-  if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity, LibboxReadyHost {') ||
+  if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost, ApkInstallPermissionActivity, LibboxReadyHost, ScreenOrientationHost {') ||
       !exactlyOnce(main, 'private val backupFilePicker by viewModels<BackupFilePicker>()') ||
       !exactlyOnce(main, 'override fun pickBackupFile(defaultName: String?, invoke: Invoke)') ||
       !exactlyOnce(main, `backupFileLauncher = activityResultRegistry.register(
@@ -1812,6 +1812,45 @@ a14SelfCheck();
           "window.dispatchEvent(new Event('polaris-libbox-ready'))", null) }
       }`)) {
     fail('A19 loaded-core readiness must keep the existing worker, successful setup, and main-thread repaint only');
+  }
+}
+
+// A20: Window orientation belongs to the existing Android window and
+// appearance preferences, not to a particular Tauri Activity class.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  const activity = load('MainActivity.kt');
+  const host = load('AndroidWindowOrientation.kt');
+  const plugin = load('vpn/PolarisVpnPlugin.kt');
+  if (/app\.tauri|MainActivity/.test(host) || /\bMainActivity\b/.test(plugin) ||
+      compact(kotlinFnBody(plugin, 'screenOrientation')) !== compact(`{
+          val window = activity
+          val orientation = window as? ScreenOrientationHost
+          if (orientation == null || window.isFinishing || window.isDestroyed) {
+              invoke.reject("The screen orientation preference needs an active Polaris window")
+              return
+          }
+          val args = invoke.parseArgs(ScreenOrientationArgs::class.java)
+          val enabled = orientation.screenOrientation(args.followScreenOrientation)
+          invoke.resolve(JSObject().apply { put("followScreenOrientation", enabled) })
+      }`)) {
+    fail('A20 orientation command must use the current compatible window, keeping the original active-window gate');
+  }
+  if (!compact(activity).includes('privatevalappearancePreferencesbylazy{getPreferences(MODE_PRIVATE)}') ||
+      !compact(activity).includes('privatevalorientationbylazy{AndroidWindowOrientation(this,appearancePreferences)}') ||
+      !compact(activity).includes('overridefunscreenOrientation(enabled:Boolean?):Boolean=orientation.preference(enabled)') ||
+      (activity.match(/orientation\.applyConfiguration\(/g) ?? []).length !== 3 ||
+      !compact(activity).includes('orientation.applyConfiguration(resources.configuration,it.isInMultiWindowMode)') ||
+      !compact(activity).includes('orientation.applyConfiguration(newConfig)') ||
+      !compact(host).includes('preferences.getBoolean("followScreenOrientation",true)') ||
+      !compact(host).includes('if(enabled==null||enabled==followScreenOrientation)returnfollowScreenOrientation') ||
+      !compact(host).includes('preferences.edit().putBoolean("followScreenOrientation",enabled).apply()') ||
+      !compact(host).includes('multiWindow||(Build.VERSION.SDK_INT>=Build.VERSION_CODES.BAKLAVA&&config.smallestScreenWidthDp>=600)') ||
+      !compact(host).includes('if(adaptive||followScreenOrientation)ActivityInfo.SCREEN_ORIENTATION_USERelseActivityInfo.SCREEN_ORIENTATION_LOCKED') ||
+      !compact(host).includes('if(activity.requestedOrientation!=request)activity.requestedOrientation=request')) {
+    fail('A20 orientation must preserve its preferences, three lifecycle consumers, and adaptive layout policy');
   }
 }
 
