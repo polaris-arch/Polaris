@@ -2190,7 +2190,14 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     let show = top_level_fn_body(&host, "pub fn show_update_popup(");
     let seed = show.find("RuntimePopupSession::new(transport.clone())").unwrap();
     let bind = show.find("transport.attach_window(win.clone())").unwrap();
+    let owner = show.find(".try_state::<AppRuntime>()").unwrap();
+    let no_owner = show.find(".ok_or_else(").unwrap();
+    let mismatch = show.find("if !Arc::ptr_eq(&owner.updater, updater) {").unwrap();
+    let reject = show[mismatch..].find("return Err(").unwrap() + mismatch;
     let present = show.find("updater.present_popup(state, |state|").unwrap();
+    let orphan = show.find("app.get_webview_window(POPUP_LABEL)").unwrap();
+    assert!(owner < no_owner && no_owner < mismatch && mismatch < reject);
+    assert!(reject < present && present < orphan && orphan < seed);
     let show_window = show.find("win.show()").unwrap();
     let prepared = show.find("Ok(session)").unwrap();
     assert!(present < seed && seed < bind && bind < show_window && show_window < prepared);

@@ -34,7 +34,7 @@ use polaris_updater::popup::{
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::events::channel::EVENT_UPDATE_POPUP_STATE;
-use crate::runtime::updater::UpdaterRuntime;
+use crate::runtime::{updater::UpdaterRuntime, AppRuntime};
 
 /// 弹窗窗口 label（Tauri 内唯一标识；主窗为 `"main"`）。
 pub const POPUP_LABEL: &str = "update-popup";
@@ -132,6 +132,15 @@ pub fn show_update_popup(
     updater: &Arc<UpdaterRuntime>,
     state: UpdatePopupState,
 ) -> Result<(), String> {
+    // Bind host and state owner before looking up or creating a window.
+    // The callback may follow an async check; it cannot pair this host with
+    // another runtime's popup slot.
+    let owner = app
+        .try_state::<AppRuntime>()
+        .ok_or_else(|| "更新弹窗没有应用运行时".to_owned())?;
+    if !Arc::ptr_eq(&owner.updater, updater) {
+        return Err("更新弹窗运行时与窗口宿主不一致".to_owned());
+    }
     updater.present_popup(state, |state| {
         // Legacy Wry orphan recovery only, never an owner/presence lookup for a
         // session. The Wry builder still enforces label uniqueness during close.
