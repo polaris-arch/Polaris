@@ -784,6 +784,10 @@ fn generate_base_config(
         probe_pool_ports: deps.probe_pool_ports.clone(),
         lan_resolver_for_dns: dns_deps.lan_resolver_for_dns.filter(|_| has_lan_dns),
         pending_endpoints: &pending_endpoints,
+        tun_addresses: inbounds
+            .iter()
+            .find(|inbound| inbound.type_field == "tun")
+            .and_then(|tun| tun.address.as_deref()),
         log: deps.log,
         on_degraded: deps.on_degraded,
         runtime_rules_dir: deps.runtime_rules_dir.clone(),

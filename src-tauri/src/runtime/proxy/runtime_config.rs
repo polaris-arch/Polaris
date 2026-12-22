@@ -33,7 +33,7 @@ use polaris_config_engine::builder::system_interfaces::{
     ensure_userspace_endpoints, INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM,
 };
 use polaris_config_engine::builder::GenerateConfigDeps;
-use polaris_config_engine::singbox::{Endpoint as SingBoxEndpoint, Outbound, SingBoxConfig};
+use polaris_config_engine::singbox::{Outbound, SingBoxConfig};
 use polaris_config_engine::user_config::auto_select::referenced_targets;
 use polaris_config_engine::user_config::builtin_geo_rulesets::{
     builtin_geo_rulesets, find_builtin, resolve_builtin_rule_set_ref_meta,

@@ -45,6 +45,7 @@ import type { FormValue, FormValues } from './field-spec';
 import { utlsDraftValue, utlsPatch } from '@/domain/utls';
 import { ikev2AuthConfigured } from '@/domain/server-completeness';
 import { isValidIpCidr } from '@/domain/rules';
+import { withoutMeshSystemOptions } from '@/domain/endpoint-routes';
 import { applyOnDemand, onDemandDraftValue } from './on-demand-field';
 import { draftFromSpecs } from './field-spec';
 import {
@@ -571,15 +572,6 @@ const IKEV2_MODELED_KEYS = [
   'certificate', 'certificate_path', 'pre_shared_key', 'username', 'password', 'eap_tls',
   ...IKEV2_CLIENT_MATERIAL_KEYS,
 ] as const;
-
-/** Retired system interface options were accepted through the advanced client settings bag. */
-function withoutMeshSystemOptions(settings: Record<string, unknown>): Record<string, unknown> {
-  delete settings.system;
-  delete settings.name;
-  delete settings.system_interface;
-  delete settings.system_interface_name;
-  return settings;
-}
 
 const listableToText = (value?: string | string[]): string => Array.isArray(value) ? value.join('\n') : value ?? '';
 
@@ -1650,7 +1642,8 @@ export const protoCodec: Record<NodeProto, ProtoCodec> = {
         throw new ProtoCodecError('customJsonTypeRequired');
       }
       const isEndpoint = draft.isEndpoint === true;
-      if (isEndpoint && (outbound.system === true || outbound.system_interface === true)) {
+      if (isEndpoint && Object.entries(outbound).some(([key, value]) =>
+        value === true && /^(system|system_interface)$/i.test(key))) {
         throw new ProtoCodecError('systemInterfaceUnsupported', undefined, 'outbound');
       }
       const secretKeys = str(draft.secretKeys);

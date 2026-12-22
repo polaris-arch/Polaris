@@ -784,12 +784,12 @@ fn is_mesh_route_edit(before: &Value, after: &Value) -> bool {
             _ => return Some(node),
         };
         if let Some(settings) = node.get_mut(key).and_then(Value::as_object_mut) {
+            polaris_config_engine::builder::endpoints::strip_vpn_interface_fields(settings);
             settings.retain(|field, value| match (protocol, field.as_str()) {
                 (Protocol::Tailscale | Protocol::Wireguard, "alwaysRouteSubnets")
                 | (Protocol::Tailscale, "routes" | "acceptRoutes" | "advertiseRoutes")
                 | (Protocol::Wireguard, "allowedIPs") => false,
-                (Protocol::Tailscale | Protocol::Wireguard, "reverseMesh")
-                | (
+                (
                     Protocol::Tailscale,
                     "ephemeral"
                     | "sshServer"
@@ -797,7 +797,6 @@ fn is_mesh_route_edit(before: &Value, after: &Value) -> bool {
                     | "resolveByName"
                     | "acceptDefaultResolvers",
                 )
-                | (Protocol::Openconnect | Protocol::OpenvpnClient, "system")
                 | (Protocol::Openconnect, "no_udp" | "pfs" | "allow_insecure_crypto") => {
                     value.as_bool() != Some(false)
                 }

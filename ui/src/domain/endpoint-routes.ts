@@ -2,6 +2,15 @@ import type { ServerConfig, Protocol, ProxyModeType, ProxyStatus, UserConfig } f
 import { dedupe, dedupeTrim } from './collections';
 import { isWarpServer, warpSlotTaken } from './warp';
 
+/** Only call on an editor copy. Old profiles may carry obsolete interface fields. */
+export function withoutMeshSystemOptions<T extends object>(settings: T): T {
+  const bag = settings as Record<string, unknown>;
+  for (const key of ['reverseMesh', 'system', 'name', 'system_interface', 'system_interface_name', 'system_interface_mtu']) {
+    delete bag[key];
+  }
+  return settings;
+}
+
 /**
  * 组网协议 —— 判据是**配置期就能声明可达网段**（⇒ 生成侧能为它发 force-route 规则）：
  * WireGuard 填 `allowedIPs`，Tailscale 有协议固定的 tailnet 两族段 + `routes`。
@@ -163,16 +172,16 @@ export function admitMeshSingletons<T extends MeshSlotServer>(
 /** 全网段（catch-all / 全隧道）：IPv4 0.0.0.0/0 + IPv6 ::/0。单一真值——force-route 剥离、allowInternet=on
  * 注入 peer.allowed_ips、表单显示/录入剥离 均复用此清单，杜绝多处字面量漂移。 */
 export const FULL_TUNNEL_CIDRS = ['0.0.0.0/0', '::/0'] as const;
-const CATCH_ALL = new Set<string>(FULL_TUNNEL_CIDRS);
+const isCatchAll = (cidr: string): boolean => /\/0+$/.test(cidr.trim());
 
 /** 从 CIDR 列表剥离全网段（catch-all），仅留具体段；逐项 trim 比对。allowedIPs 显示/force-route 共用。 */
 export function stripCatchAll(cidrs: string[] | undefined): string[] {
-  return (cidrs || []).filter((c) => !CATCH_ALL.has(c.trim()));
+  return (cidrs || []).filter((c) => !isCatchAll(c));
 }
 
 /** CIDR 列表是否含任一全网段（catch-all）= 全隧道意图。wg-quick 导入据此推断 allowInternet。 */
 export function hasCatchAll(cidrs: string[] | undefined): boolean {
-  return (cidrs || []).some((c) => CATCH_ALL.has(c.trim()));
+  return (cidrs || []).some(isCatchAll);
 }
 
 /** Tailscale tailnet 自身段（CGNAT）。tailnet peer 的 IP 都在此；不在 bypass-LAN 私网表，故必须 force-route。 */
@@ -403,12 +412,7 @@ export function speedTestableIds(
 }
 
 /**
- * 该组网节点是否承载「全隧道默认出口」（全部出网流量经它）= 允许外网（**与接入模式正交**）。
- *  - WireGuard/WARP：gVisor 用裸 {0/0,::/0}；**system WG 用预折半 {0/1,128/1,::/1,8000::/1}**（见
- *    wireguardPeerAllowedIps）——cryptokey 覆盖等同 0/0，但 sing-box 装的是折半 ifscope 路由（像主 TUN 的
- *    BuildAutoRouteRanges 产物）、不装裸 default → 不触发删 macOS 全局 default（裸 0/0 会删、停核断网，monitor 实证）。
- *  - Tailscale：exit_node ≠ 0/0，出口由 MeshExitRouteManager 以 ifscope 托管、不碰全局 default。
- * 单一真值：Layer A(allowed_ips) / D4/D7 选中兜底 / TS exit_node 门控 / UI「可作出口」共用。
+ * 用户态组网节点是否可作全隧道默认出口，由允许外网决定。
  */
 export function meshNodeCarriesFullTunnel(server: ServerConfig): boolean {
   return meshAllowsInternet(server);
@@ -423,10 +427,6 @@ export function meshNodeCarriesFullTunnel(server: ServerConfig): boolean {
  */
 export function wireguardPeerAllowedIps(server: ServerConfig): string[] | null {
   const specific = endpointForcedRouteCidrs(server);
-  // 全隧道意图 → specific ∪ {0/0,::/0}。system WG 也用裸 0/0（cryptokey 需要）——预折半已证伪：sing-tun 落内核前
-  // 把 0/1+128/1 合并回裸 0/0（netstat 实证），照样撞 en0 default 的 EEXIST、被 setRoutes 善后删掉（tun_darwin.go
-  // :451），且 unsetRoutes 停核不回填 → 断网。该断网由 ProxyManager 的「全局 default 存/停核补回」安全网兜底。
-  // off/空 → specific（空则 null，空 allowed_ips=FATAL，调用方据 null 跳过发射）。
   if (meshNodeCarriesFullTunnel(server)) {
     return dedupe([...specific, ...FULL_TUNNEL_CIDRS]);
   }
@@ -446,9 +446,7 @@ export function isMeshNodeUnroutable(server: ServerConfig): boolean {
 }
 
 /**
- * D4/D7（+Phase2）：选中「不承载全隧道的组网节点」(WG/Tailscale，allowInternet=off **或** system:true 内核接口
- * 恒 specific-only，见 meshNodeCarriesFullTunnel) 为**主节点**时，「→代理」的用户出口
- * （global 的 route.final；smart 的 geosite-!cn / google 关键词 / final）应整体兜底回 'direct'，而非
+ * 选中不承载公网流量的组网节点时，公网流量不应交给
  * proxy-selector——proxy-selector.default = 该 off-mesh 节点，非具体段/海外流量进其用户态栈被 cryptokey
  * routing 丢弃（allowed_ips 不含 0/0）→ 黑洞断网。具体段仍由 force-route（排在这些规则之前）经组网节点；
  * 用户其余流量直连保上网。**global 与 smart 同此兜底**（D7 修复：原仅 global 留下 smart 海外黑洞）；direct 模式

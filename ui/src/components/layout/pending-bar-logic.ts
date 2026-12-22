@@ -87,10 +87,6 @@ const PENDING_MODE_LABELS: Readonly<Record<string, string>> = {
 export function pendingConfigDetails(pending: PendingNodeChanges, t: TFunction): { heading?: string; rows: string[] } {
   const rows = new Set<string>();
   for (const change of pending.configChanges ?? []) {
-    if (change.kind === 'scopedExitRoute') {
-      rows.add(t('home.pendingScopedExitRoute'));
-      continue;
-    }
     if (change.kind === 'exit') {
       const exit = (value: typeof change.before) => {
         switch (value.kind) {
@@ -213,9 +209,6 @@ export function applyOutcome(status: ApplyStatus | null | undefined, reasons?: P
     case 'rejected':
       return { phase: 'failed', toast: { kind: 'error', key: runtimeApplyRejectedKey(reasons) } };
     case 'unconfirmed':
-      if (reasons?.some(reason => reason.code === 'TAILSCALE_SCOPED_EXIT_UNCONFIRMED')) {
-        return { phase: 'failed', toast: { kind: 'error', key: 'home.pendingScopedExitRoute' } };
-      }
       return { phase: 'failed', toast: { kind: 'error', key:
         reasons?.some(reason => reason.code === 'CORE_BUNDLE_MISMATCH' && reason.path === 'runtime.protocol')
           ? 'errors.coreBundleMismatch' : tunRollbackKey(reasons) ?? 'home.pendingHotUnconfirmed' } };

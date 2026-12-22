@@ -1,4 +1,4 @@
-//! 用户态 endpoint 入站授权。只消费最终已发射的 endpoint，不推测配置请求会否降级为 userspace。
+//! 用户态组网入站策略，只为实际生成的端点授权。
 
 #![forbid(unsafe_code)]
 
@@ -10,7 +10,7 @@ use crate::user_config::app_config::UserConfig;
 use crate::user_config::rules::parse_port_values;
 use crate::user_config::server_config::{
     lands_in_endpoints, validate_mesh_inbound_policy, MeshInboundGrant, MeshInboundNetwork,
-    MeshInboundPolicy, MeshInboundTarget, Protocol,
+    MeshInboundPolicy, MeshInboundTarget,
 };
 
 fn ingress(tag: &str) -> OneOrMany<String> {
@@ -27,26 +27,16 @@ fn reject(tag: &str, destinations: Option<Vec<String>>) -> RouteRule {
     }
 }
 
-fn legacy_local_direct(tag: &str) -> RouteRule {
-    // 未经 TUN 投递的 userspace 入站会把「本机分配地址」映射到双栈回环。
-    // 这条只作用于该 endpoint 入站，避免选中全隧道节点时把 ::1 再拨回自身。
-    RouteRule {
-        inbound: Some(ingress(tag)),
-        ip_cidr: Some(vec!["127.0.0.1/32".into(), "::1/128".into()]),
-        action: Some("route".into()),
-        outbound: Some("direct".into()),
-        ..RouteRule::default()
-    }
-}
-
-/// 原有 DNS sniff/hijack 与用户 traffic/app 规则之后、通用出口与 mesh force-route 之前插入。
-/// 仅处理已发射的组网端点，排除只承载出站的 WARP。
-pub(crate) fn legacy_userspace_local_routes(
+/// The Core maps a userspace endpoint's own address to a loopback destination.
+/// When the primary TUN exists, deliver to its actual host address without
+/// opening a loopback-only listener or relying on a return route to the peer.
+pub(crate) fn default_local_services(
     config: &UserConfig,
     id_to_tag: &BTreeMap<String, String>,
     emitted: &[Endpoint],
+    tun_addresses: Option<&[String]>,
 ) -> Vec<RouteRule> {
-    config
+    let tags: Vec<_> = config
         .servers
         .iter()
         .filter(|server| {
@@ -54,14 +44,63 @@ pub(crate) fn legacy_userspace_local_routes(
                 && lands_in_endpoints(server.protocol)
                 && !crate::warp::is_warp_server(server)
         })
-        .filter_map(|server| {
-            let tag = id_to_tag.get(&server.id)?;
-            emitted
-                .iter()
-                .any(|endpoint| &endpoint.tag == tag)
-                .then(|| legacy_local_direct(tag))
+        .filter_map(|server| id_to_tag.get(&server.id))
+        .filter(|tag| emitted.iter().any(|ep| &ep.tag == *tag))
+        .cloned()
+        .collect();
+    if tags.is_empty() {
+        return Vec::new();
+    }
+    let direct = |destinations, address| RouteRule {
+        inbound: Some(OneOrMany::Many(tags.clone())),
+        ip_cidr: Some(destinations),
+        override_address: address,
+        action: Some("route".into()),
+        outbound: Some("direct".into()),
+        ..Default::default()
+    };
+    let Some(addresses) = tun_addresses else {
+        return vec![direct(local_targets(), None)];
+    };
+    addresses
+        .iter()
+        .filter_map(|cidr| {
+            let (address, _) = cidr.split_once('/')?;
+            let target = if address.contains(':') {
+                "::1/128"
+            } else {
+                "127.0.0.1/32"
+            };
+            Some(direct(vec![target.into()], Some(address.into())))
         })
         .collect()
+}
+
+fn local_targets() -> Vec<String> {
+    vec!["127.0.0.1/32".into(), "::1/128".into()]
+}
+
+/// An unlisted subnet must not fall through to LAN bypass, DNS hijacking
+/// or the selected public proxy. Ordinary outbound traffic has other tags.
+fn reject_other_targets(tags: Vec<String>) -> RouteRule {
+    RouteRule {
+        type_field: Some("logical".into()),
+        mode: Some("and".into()),
+        rules: Some(vec![
+            RouteRule {
+                inbound: Some(OneOrMany::Many(tags)),
+                ..Default::default()
+            },
+            RouteRule {
+                ip_cidr: Some(local_targets()),
+                invert: Some(true),
+                ..Default::default()
+            },
+        ]),
+        action: Some("reject".into()),
+        no_drop: Some(true),
+        ..Default::default()
+    }
 }
 
 fn grants(tag: &str, rule: &MeshInboundGrant) -> Vec<RouteRule> {
@@ -71,7 +110,7 @@ fn grants(tag: &str, rule: &MeshInboundGrant) -> Vec<RouteRule> {
         MeshInboundNetwork::Both => vec!["tcp".into(), "udp".into()],
     };
     let destinations = match rule.target {
-        MeshInboundTarget::Local => vec!["127.0.0.1/32".into(), "::1/128".into()],
+        MeshInboundTarget::Local => local_targets(),
         MeshInboundTarget::Forward => rule
             .target_cidrs
             .iter()
@@ -112,11 +151,12 @@ pub fn apply_mesh_inbound_policies(
     let mut route_head = Vec::new();
     let mut dns_head = Vec::new();
     let mut local_endpoints = Vec::new();
+    let mut defaults = Vec::new();
     for server in &config.servers {
-        if server.mesh_inbound_policy.is_none() && server.protocol != Protocol::Tailscale {
+        validate_mesh_inbound_policy(server).map_err(str::to_owned)?;
+        if !lands_in_endpoints(server.protocol) || crate::warp::is_warp_server(server) {
             continue;
         }
-        validate_mesh_inbound_policy(server).map_err(str::to_owned)?;
         let Some(tag) = id_to_tag.get(&server.id) else {
             // 被 detour/配置门剔除的节点没有可接收的 endpoint；既有 invalid report 负责告知。
             continue;
@@ -129,7 +169,9 @@ pub fn apply_mesh_inbound_policies(
             // 未发射的 endpoint 无入站路径（已由构造门另行报告），不发孤儿授权规则。
             continue;
         };
+        local_endpoints.push(tag.clone());
         let Some(policy) = &server.mesh_inbound_policy else {
+            defaults.push(tag.clone());
             // 只转交本端向组网发布的具体子网。接收的路由和出口节点的默认路由不授予入站。
             // 先于通用 DNS 劫持和组网强制路由，避免把服务请求送回来的隧道。
             let subnets = strip_catch_all(endpoint.advertise_routes.as_deref().unwrap_or_default());
@@ -145,7 +187,6 @@ pub fn apply_mesh_inbound_policies(
             }
             continue;
         };
-        local_endpoints.push(tag.clone());
         if let MeshInboundPolicy::Allowlist { rules } = policy {
             for rule in rules
                 .iter()
@@ -181,6 +222,9 @@ pub fn apply_mesh_inbound_policies(
             no_drop: Some(true),
             ..DnsRule::default()
         });
+    }
+    if !defaults.is_empty() {
+        route_head.push(reject_other_targets(defaults));
     }
     if !route_head.is_empty() {
         let route = singbox.route.as_mut().ok_or("mesh-inbound-route-missing")?;

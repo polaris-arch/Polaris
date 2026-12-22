@@ -336,7 +336,7 @@ fn object_or_remove(obj: &mut Map<String, Value>, key: &str) {
 ///
 /// Polaris 锚点 validateConfig servers 段：缺 id/name/未知协议/缺 address/port/协议必填缺失 → 剔除该节点；
 /// endpoint（WG/Tailscale）allowedIPs/routes/localAddress 非法 CIDR 丢弃保留合法；
-/// allowInternet 非 bool 删除；多个合法 Tailscale 节点均保留，System 接口冲突由生成侧判定。
+/// allowInternet 非 bool 删除；多个合法 Tailscale 节点均保留，退役旧的组网网卡字段。
 fn sanitize_servers(obj: &mut Map<String, Value>) {
     let Some(Value::Array(servers)) = obj.get_mut("servers") else {
         return;

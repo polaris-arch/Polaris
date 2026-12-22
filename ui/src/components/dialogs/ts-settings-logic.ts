@@ -39,6 +39,7 @@ import { detourDraftValue } from './detour-options';
 import { isValidIpCidr } from '@/domain/rules';
 import { isSubnetPrefix } from '@/domain/ip-cidr';
 import { controlUrlReject, type ControlUrlReject } from '@/domain/control-url';
+import { withoutMeshSystemOptions } from '@/domain/endpoint-routes';
 import { stripTsCredentialMetadata } from './ts-login-server';
 
 /** 「自定义…」哨兵（与 `TsSettingsDialog` 的 `when` 谓词、`buildTsSettings` 的分支同一常量）。 */
@@ -139,14 +140,7 @@ export function buildTsSettings(
 ): TailscaleSettings {
   const next: TailscaleSettings = { ...(base ?? {}) };
   stripTsCredentialMetadata(next);
-  const legacy = next as TailscaleSettings & {
-    reverseMesh?: unknown;
-    system_interface?: unknown;
-    system_interface_name?: unknown;
-  };
-  delete legacy.reverseMesh;
-  delete legacy.system_interface;
-  delete legacy.system_interface_name;
+  withoutMeshSystemOptions(next);
   // 删键而不是写空串：空串同样会被 `hasTsAuthKey` 判成「没有」，但它会在磁盘上留下一个
   // `"authKey": ""`——日后任何一次「这个键在不在」的判断都得多带一层空串语义。
   if (clearAuthKey) delete next.authKey;

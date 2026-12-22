@@ -249,7 +249,7 @@ pub fn flush_os_dns_cache<E: FlushExec>(
         // Android 那条能答 `true`，靠的是一条**已知事实**：这个平台上没有应用可刷的系统缓存，
         // 所以「刷完了」为真。`Other` 拿不到同一条事实 —— 它的定义就是「本仓没有为这个平台答过题」，
         // 既不知道它有没有系统解析器缓存，也不知道该用什么命令刷。在这种情形下返 `true` 是**把
-        // 「没做」报成「做完了」**，与 `mesh_system_supported_on_platform` 那条乐观兜底同形。
+        // 「没做」报成「做完了」**。
         //
         // 今天没有行为差：唯一消费者（`runtime/proxy/dns_takeover.rs::flush_os_dns_cache_best_effort`）
         // 只在 `Platform::current() == Linux` 时把 `false` 转成告警。改的是这个返回值**将来被别人

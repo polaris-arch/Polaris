@@ -130,6 +130,7 @@ pub struct RouteConfigDeps<'a> {
     pub probe_pool_ports: Vec<u16>,
     pub lan_resolver_for_dns: Option<String>,
     pub pending_endpoints: &'a [crate::singbox::Endpoint],
+    pub tun_addresses: Option<&'a [String]>,
     pub log: fn(LogLevel, &str),
     pub on_degraded: fn(),
     /// 运行时 rules 目录（内置 geo .srs 路径前缀）。对拍固定假路径。
@@ -479,7 +480,25 @@ pub fn build_route_config_with_report(
         ..empty_matcher()
     });
 
-    // D. DNS 劫持（必须在引导 DNS IP 直连之后）。劫持所有其余 port 53 流量。
+    // Local endpoint services must use the primary TUN address before the ordinary
+    // node-address bypass can treat a loopback alias as a local management service.
+    let mut local_services = crate::builder::mesh_inbound::default_local_services(
+        config,
+        id_to_tag_map,
+        deps.pending_endpoints,
+        deps.tun_addresses,
+    );
+    if deps.tun_addresses.is_some() {
+        rules.splice(..0, local_services.drain(..));
+    } else {
+        // Outside TUN, keep user traffic rule priority except for the DNS listener.
+        rules.extend(local_services.iter().map(|service| RouteRule {
+            port: Some(OneOrMany::Many(vec![53])),
+            ..service.clone()
+        }));
+    }
+
+    // D. DNS 劫持（必须在引导 DNS IP 直连之后）。劫持其余 port 53 流量。
     // Polaris route-builder L273-276 用 `port: [53]`（恒数组），非单值裸数字；对齐序列化形态。
     rules.push(RouteRule {
         port: Some(OneOrMany::Many(vec![53])),
@@ -895,14 +914,7 @@ pub fn build_route_config_with_report(
         }
     }
 
-    // 缺省 userspace mesh 的本机映射只作兜底：通用 DNS hijack、用户自定义流量规则和
-    // 应用分流均先匹配；随后才把该 endpoint 入站的 127/::1 送 direct，避免选中全
-    // 隧道出口时再拨回自己。显式 meshInboundPolicy 仍在最终生成阶段绝对置顶。
-    rules.extend(crate::builder::mesh_inbound::legacy_userspace_local_routes(
-        config,
-        id_to_tag_map,
-        deps.pending_endpoints,
-    ));
+    rules.extend(local_services);
 
     // ===== 用户规则之后的功能性强制路由（reorder：原在用户规则之上，现下移）=====
     // 本轮块 0c 真正接管的段（结算之后；Inline 的 emitted ∪ ExternalRuleSet 会落盘的那份）。

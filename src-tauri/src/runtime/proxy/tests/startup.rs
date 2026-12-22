@@ -711,6 +711,8 @@ fn should_start_via_helper_truth_table() {
 
 #[tokio::test]
 async fn main_start_rejects_final_system_endpoints_with_node_diagnostics() {
+    use polaris_config_engine::builder::system_interfaces::INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM;
+
     for mode in ["manual", "systemProxy", "tun"] {
         for (kind, field) in [("tailscale", "system_interface"), ("wireguard", "system")] {
             let clearer: Box<dyn SystemProxyClearer> = Box::new(RecordingClearer {
@@ -738,7 +740,8 @@ async fn main_start_rejects_final_system_endpoints_with_node_diagnostics() {
                 .unwrap()
                 .iter()
                 .flatten()
-                .any(|node| node.id == "vpn" && node.reason == INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM));
+                .any(|node| node.id == "vpn"
+                    && node.reason == INVALID_REASON_SYSTEM_INTERFACE_UNSUPPORTED_PLATFORM));
         }
     }
 }

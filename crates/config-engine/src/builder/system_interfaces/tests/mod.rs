@@ -20,6 +20,9 @@ fn system_requests_include_typed_extra_and_conflicting_fields() {
         let decoded: Endpoint = serde_json::from_value(raw).unwrap();
         assert!(endpoint_requests_system_interface(&decoded));
     }
+    assert!(raw_endpoint_requests_system_interface(
+        &json!({"System":true})
+    ));
     let userspace: Endpoint = serde_json::from_value(json!({
         "type": "openconnect", "tag": "userspace", "system": false, "system_interface": false
     }))

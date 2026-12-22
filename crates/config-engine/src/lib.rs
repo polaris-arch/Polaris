@@ -12,7 +12,7 @@
 //! - [`singbox`]：sing-box JSON schema 的 Rust 类型镜像（1:1 Polaris singbox-config-types.ts，零逻辑）。
 //! - [`user_config`]：用户配置输入类型（Polaris shared/types.ts UserConfig/ServerConfig 子集）。
 //! - [`builder`]：六 builder + 编排（B1 增量移植中，log 已落地）。
-//! - [`warp`]：WARP 节点身份判定（`system:true` 否决的判据源，前端 `domain/warp.ts` 的对应物）。
+//! - [`warp`]：WARP 节点身份判定（组网入站排除 WARP，前端 `domain/warp.ts` 的对应物）。
 //! - [`legacy_keys`]：sing-box Hysteria v1 五旧键透传袋迁移 + 1.16 上下文移除契约。
 
 #![forbid(unsafe_code)]

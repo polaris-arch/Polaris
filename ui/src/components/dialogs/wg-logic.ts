@@ -24,11 +24,11 @@ import type { WireGuardSettings } from '@/contracts/types';
 import type { FormValues } from './field-spec';
 import { parseNumberField } from './field-spec';
 import { parseWgQuickConf, type ParsedWgQuick } from '@/domain/wg-quick';
+import { hasCatchAll, stripCatchAll, withoutMeshSystemOptions } from '@/domain/endpoint-routes';
 import { isWarpServer } from '@/domain/warp';
 import { applyDetour, detourDraftValue, DETOUR_NONE } from './detour-options';
 import { applyOnDemand, onDemandDraftValue } from './on-demand-field';
 
-const CATCH_ALL = new Set(['0.0.0.0/0', '::/0']);
 
 /** 逗号分隔字符串 → 去空 trim 列表。 */
 export function splitCsv(v: unknown): string[] {
@@ -145,8 +145,7 @@ export function emptyWgDraft(): WgDraft {
  */
 export function draftFromParsed(p: ParsedWgQuick): WgDraft {
   const all = p.settings.allowedIPs ?? [];
-  const hasCatchAll = all.some((a) => CATCH_ALL.has(a));
-  const specific = all.filter((a) => !CATCH_ALL.has(a));
+  const specific = stripCatchAll(all);
   return {
     address: p.address,
     port: p.port,
@@ -162,7 +161,7 @@ export function draftFromParsed(p: ParsedWgQuick): WgDraft {
     // 故 `domain/wg-quick.ts` 的解析结果里也没有这一项）→ 恒缺省，由用户在表单里补。
     reserved: '',
     // wg-quick .conf 没有「接入模式」这个概念（它是 Polaris 的 Phase 2 语义，不是 WG 协议字段）→ 恒缺省。
-    allowInternet: hasCatchAll,
+    allowInternet: hasCatchAll(all),
     alwaysRouteSubnets: true,
     // wg-quick .conf 同样没有「前置代理」这个概念（sing-box 的 Dial Field，不是 WG 协议字段）→ 恒缺省。
     detour: DETOUR_NONE,
@@ -188,7 +187,7 @@ export function draftFromServer(server: ServerConfig): WgDraft {
     localAddress: (s?.localAddress ?? []).join(', '),
     peerPublicKey: s?.peerPublicKey ?? '',
     preSharedKey: s?.preSharedKey ?? '',
-    allowedIPs: all.filter((a) => !CATCH_ALL.has(a)).join(', '),
+    allowedIPs: stripCatchAll(all).join(', '),
     persistentKeepalive: s?.persistentKeepalive ?? 25,
     mtu: s?.mtu ?? 1408,
     workers: s?.workers,
@@ -259,7 +258,7 @@ export function buildWgServer(
   if (rsv) settings.reserved = rsv;
   else delete settings.reserved;
 
-  delete (settings as WireGuardSettings & { reverseMesh?: unknown }).reverseMesh;
+  withoutMeshSystemOptions(settings);
 
   const server: ServerConfig = {
     id: base?.id ?? '',
@@ -316,7 +315,5 @@ export function buildWarpSettings(
   delete s.allowedIPs;
   delete s.allowInternet;
   delete s.alwaysRouteSubnets;
-  // Settings from an older registration can still contain the retired key.
-  delete (s as WireGuardSettings & { reverseMesh?: unknown }).reverseMesh;
-  return s;
+  return withoutMeshSystemOptions(s);
 }

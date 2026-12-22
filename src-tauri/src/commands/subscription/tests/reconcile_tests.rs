@@ -44,7 +44,7 @@ fn tailscale_source_identity_preserves_local_authorization_only_on_exact_control
         matched["tailscaleSettings"]["authKey"],
         "tskey-local-secret"
     );
-    assert_eq!(matched["tailscaleSettings"]["reverseMesh"], true);
+    assert!(matched["tailscaleSettings"].get("reverseMesh").is_none());
     assert_eq!(
         matched["tailscaleSettings"]["advertiseTags"],
         json!(["tag:router"])

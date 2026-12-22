@@ -1291,6 +1291,9 @@ fn custom_system_endpoint_is_never_emitted() {
         ("tailscale", "system_interface"),
         ("wireguard", "system"),
         ("openvpn-client", "system"),
+        ("openconnect", "System"),
+        ("masque-client", "system"),
+        ("ikev2-client", "system"),
     ] {
         let config = UserConfig {
             selected_server_id: Some("custom".into()),

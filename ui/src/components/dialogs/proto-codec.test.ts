@@ -2060,7 +2060,7 @@ describe('custom：JSON 校验（镜像后端 store/validate.rs#protocol_require
     );
   });
 
-  it.each(['system', 'system_interface'])('rejects custom endpoints that enable %s', (key) => {
+  it.each(['system', 'system_interface', 'System'])('rejects custom endpoints that enable %s', (key) => {
     const draft = protoCodec.custom.fromConfig(base);
     draft.isEndpoint = true;
     draft.outbound = JSON.stringify({ type: 'wireguard', [key]: true });

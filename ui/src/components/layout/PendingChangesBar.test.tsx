@@ -395,15 +395,15 @@ it('shows the original named Save once when persistence retry and polling both c
   expect(toast.success).toHaveBeenCalledExactlyOnceWith('Delete rule Example saved');
 });
 
-it('finishes persistence recovery while a scoped exit route still needs Apply', async () => {
+it('finishes persistence recovery while runtime publication remains unconfirmed', async () => {
   vi.useFakeTimers();
   h.app.pendingChanges = { added: [], modified: [], removed: [], restartDeferred: true };
-  const owner = { transactionId: 'save-scoped-exit', runtimeGeneration: 7, selectionIntentGeneration: 9 };
+  const owner = { transactionId: 'save-unconfirmed', runtimeGeneration: 7, selectionIntentGeneration: 9 };
   h.savedRuntimeApply = { ...owner, ok: true, status: 'hotDurabilityPending',
     coreState: 'committed', configurationDurable: false, changes: [{ label: 'Change exit node' }] };
   h.coreRead.mockResolvedValueOnce({ ...owner, ok: false, status: 'unconfirmed',
     coreState: 'committed', configurationDurable: true, pendingApply: true,
-    reasons: [{ code: 'TAILSCALE_SCOPED_EXIT_UNCONFIRMED', path: 'endpoints.tailscale.scoped_exit' }] });
+    reasons: [{ code: 'RUNTIME_PUBLICATION_UNCONFIRMED', path: 'runtime' }] });
   renderBar();
   button('home.pendingRetryPersistenceBtn');
   await vi.advanceTimersByTimeAsync(6000);

@@ -1818,16 +1818,33 @@ fn legacy_userspace_mesh_local_mapping_is_inbound_scoped_and_independent_of_lan_
             assert_eq!(endpoints.len(), 1, "{protocol:?}, bypass_lan={bypass_lan}");
             let tag = endpoints[0]["tag"].as_str().unwrap();
             let route = output["route"]["rules"].as_array().unwrap();
-            assert_eq!(route[0]["action"], "sniff");
+            assert_eq!(route[0]["action"], "reject");
+            assert_eq!(route[0]["rules"][0]["inbound"], serde_json::json!([tag]));
+            assert_eq!(route[0]["rules"][1]["invert"], true);
+            assert_eq!(
+                route[0]["rules"][1]["ip_cidr"],
+                serde_json::json!(["127.0.0.1/32", "::1/128"])
+            );
             let hijack = route
                 .iter()
                 .position(|rule| {
                     rule["action"] == "hijack-dns" && rule["port"] == serde_json::json!([53])
                 })
                 .expect("generic DNS hijack must remain before legacy local route");
+            let dns_service = route
+                .iter()
+                .position(|rule| {
+                    rule["inbound"] == serde_json::json!([tag])
+                        && rule["port"] == serde_json::json!([53])
+                        && rule["outbound"] == "direct"
+                })
+                .unwrap();
+            assert!(dns_service < hijack);
             let local_index = route
                 .iter()
-                .position(|rule| rule["inbound"] == serde_json::json!([tag]))
+                .position(|rule| {
+                    rule["inbound"] == serde_json::json!([tag]) && rule.get("port").is_none()
+                })
                 .expect("legacy local fallback must be emitted for this endpoint");
             assert!(
                 hijack < local_index,
@@ -1847,8 +1864,8 @@ fn legacy_userspace_mesh_local_mapping_is_inbound_scoped_and_independent_of_lan_
                     .iter()
                     .filter(|rule| rule["inbound"] == serde_json::json!([tag]))
                     .count(),
-                1,
-                "{protocol:?}: local mapping must not turn into a broad fallback"
+                2,
+                "{protocol:?}: only DNS and local-service delivery apply"
             );
             assert!(
                 output["dns"]["rules"]
@@ -1900,7 +1917,7 @@ fn legacy_mesh_local_fallback_preserves_user_destination_reject_precedence() {
         .expect("user ::1 reject must be generated");
     let local = route
         .iter()
-        .position(|rule| rule["inbound"] == serde_json::json!([tag]))
+        .position(|rule| rule["inbound"] == serde_json::json!([tag]) && rule.get("port").is_none())
         .expect("legacy endpoint fallback must be generated");
     assert!(
         hijack < deny && deny < local,
@@ -1984,7 +2001,14 @@ fn mesh_advertised_subnets_reach_services_before_dns_and_exit_rules() {
         let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps).unwrap();
         let route = built.route.unwrap();
         let tag = &built.endpoints.as_ref().unwrap()[0].tag;
-        assert!(route.local_endpoint_inbound.is_empty());
+        assert_eq!(route.local_endpoint_inbound, [tag.as_str()]);
+        let hosts: Vec<_> = route
+            .rules
+            .iter()
+            .filter(|r| r.inbound == Some(crate::singbox::OneOrMany::Many(vec![tag.clone()])))
+            .filter_map(|r| r.override_address.as_deref())
+            .collect();
+        assert_eq!(hosts, ["172.19.0.1", "fdfe:dcba:9876::1"], "{platform}");
         assert_eq!(
             serde_json::to_value(&route.rules[0]).unwrap(),
             serde_json::json!({"inbound":[tag], "ip_cidr":["10.20.0.0/24", "fd12::/64"],
@@ -2115,7 +2139,13 @@ fn mesh_legacy_settings_use_userspace_and_keep_inbound_restrictions() {
         }
     }
     let route = built.route.unwrap();
-    assert_eq!(route.local_endpoint_inbound, [endpoints[0].tag.as_str()]);
+    assert_eq!(
+        route.local_endpoint_inbound,
+        endpoints
+            .iter()
+            .map(|ep| ep.tag.as_str())
+            .collect::<Vec<_>>()
+    );
     assert_eq!(route.rules[0].action.as_deref(), Some("reject"));
 }
 
