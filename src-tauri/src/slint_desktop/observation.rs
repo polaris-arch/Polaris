@@ -20,6 +20,25 @@ pub enum SlintHomeObservation {
     },
 }
 
+/// The existing runtime observation plus the independently confirmed lack
+/// of a default network route. No config, diagnostic text, IP, or interface
+/// identifiers cross the native Home boundary.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SlintHomeSnapshot {
+    pub core: SlintHomeObservation,
+    pub waiting_for_network: bool,
+}
+
+impl SlintHomeSnapshot {
+    #[must_use]
+    pub fn unavailable() -> Self {
+        Self {
+            core: SlintHomeObservation::Unavailable,
+            waiting_for_network: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SlintRateObservation {
     Unmeasured,
@@ -56,10 +75,27 @@ pub(super) struct DesktopStatusReceipt<'a> {
     pub running: bool,
     pub starting: bool,
     pub busy: bool,
+    pub network_offline: bool,
     pub generation: u64,
     pub pid: u32,
     pub started_at: Option<u64>,
     pub actual_exit: Option<&'a str>,
+}
+
+pub(super) fn project_home_snapshot(
+    status: Option<DesktopStatusReceipt<'_>>,
+    resolve_exit: impl FnOnce(&str) -> SlintExitLabel,
+) -> SlintHomeSnapshot {
+    let network_offline = status.as_ref().is_some_and(|status| status.network_offline);
+    let core = project_home(status, resolve_exit);
+    // Waiting for network is not a different Core phase or Stop. A stale
+    // flag on a transitioning or incomplete status must not replace that phase.
+    let waiting_for_network =
+        network_offline && matches!(core, SlintHomeObservation::Running { .. });
+    SlintHomeSnapshot {
+        core,
+        waiting_for_network,
+    }
 }
 
 pub(super) fn project_home(
@@ -107,6 +143,7 @@ mod tests {
             running: true,
             starting: false,
             busy: false,
+            network_offline: false,
             generation: 4,
             pid: 42,
             started_at: Some(20),
@@ -168,6 +205,50 @@ mod tests {
         assert_eq!(
             project_home(Some(stopped), no_lookup),
             SlintHomeObservation::Stopped { generation: 4 }
+        );
+    }
+
+    #[test]
+    fn network_wait_requires_an_authoritative_running_receipt() {
+        let running = project_home_snapshot(Some(ready()), |_| SlintExitLabel::Direct);
+        let offline = project_home_snapshot(
+            Some(DesktopStatusReceipt {
+                network_offline: true,
+                ..ready()
+            }),
+            |_| SlintExitLabel::Direct,
+        );
+        assert_eq!(offline.core, running.core);
+        assert!(!running.waiting_for_network);
+        assert!(offline.waiting_for_network);
+        for incomplete in [
+            DesktopStatusReceipt {
+                network_offline: true,
+                running: false,
+                ..ready()
+            },
+            DesktopStatusReceipt {
+                network_offline: true,
+                running: false,
+                starting: true,
+                ..ready()
+            },
+            DesktopStatusReceipt {
+                network_offline: true,
+                busy: true,
+                ..ready()
+            },
+            DesktopStatusReceipt {
+                network_offline: true,
+                pid: 0,
+                ..ready()
+            },
+        ] {
+            assert!(!project_home_snapshot(Some(incomplete), no_lookup).waiting_for_network);
+        }
+        assert_eq!(
+            project_home_snapshot(None, no_lookup),
+            SlintHomeSnapshot::unavailable()
         );
     }
 

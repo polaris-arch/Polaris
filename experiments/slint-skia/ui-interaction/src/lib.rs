@@ -189,6 +189,49 @@ mod checks {
     }
 
     #[test]
+    fn live_status_reports_confirmed_network_wait_in_the_current_language_and_recovers() {
+        use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState};
+
+        let app = set_up(1, 1060);
+        app.set_core_status("Fixture override".into());
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        let phase = CorePhase::Running(CoreRun {
+            generation: 8,
+            pid: 11,
+            started_at: 1,
+        });
+        state.observe_core_status(phase, ExitLabel::Direct, true);
+        app.set_home(binding::model(&state.view()));
+        for (lang, label) in [
+            (0, "等待网络"),
+            (1, "Waiting for network"),
+            (2, "等待網路"),
+            (3, "Ожидание сети"),
+            (4, "در انتظار شبکه"),
+        ] {
+            app.set_language(lang);
+            assert!(has_label(label), "missing live waiting state for {lang}");
+            assert!(!has_label("Fixture override"));
+        }
+        app.set_language(1);
+        state.observe_core_status(phase, ExitLabel::Direct, false);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Connected"));
+        state.observe_core_status(CorePhase::Unavailable, ExitLabel::Direct, true);
+        app.set_home(binding::model(&state.view()));
+        assert!(has_label("Proxy unavailable"));
+        assert!(!has_label("Waiting for network"));
+        app.set_fixture(true);
+        assert!(has_label("Fixture override"));
+    }
+
+    #[test]
     fn narrow_phone_does_not_expand_the_viewport() {
         let app = set_up(4, 390);
         app.window().set_size(PhysicalSize::new(390, 844));

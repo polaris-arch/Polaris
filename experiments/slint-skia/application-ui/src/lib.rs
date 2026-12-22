@@ -42,22 +42,34 @@ pub struct RateSample {
 pub struct HomeApplicationState {
     phase: CorePhase,
     exit: ExitLabel,
+    waiting_for_network: bool,
     traffic: traffic_trend::TrafficTrend,
     view_revision: u64,
 }
 
 impl HomeApplicationState {
     pub fn observe_core(&mut self, phase: CorePhase, exit: ExitLabel) {
-        let exit = if matches!(phase, CorePhase::Running(_)) {
-            exit
-        } else {
-            ExitLabel::Unknown
-        };
+        self.observe_core_status(phase, exit, false);
+    }
+
+    pub fn observe_core_status(
+        &mut self,
+        phase: CorePhase,
+        exit: ExitLabel,
+        waiting_for_network: bool,
+    ) {
+        let running = matches!(phase, CorePhase::Running(_));
+        let waiting_for_network = running && waiting_for_network;
+        let exit = if running { exit } else { ExitLabel::Unknown };
         self.traffic.observe_core(phase);
-        if self.phase != phase || self.exit != exit {
+        if self.phase != phase
+            || self.exit != exit
+            || self.waiting_for_network != waiting_for_network
+        {
             self.view_revision = self.view_revision.wrapping_add(1);
             self.phase = phase;
             self.exit = exit;
+            self.waiting_for_network = waiting_for_network;
         }
     }
 
@@ -112,6 +124,7 @@ impl HomeApplicationState {
                 CorePhase::Running(_) => PhaseLabel::Running,
             },
             exit: self.exit.clone(),
+            waiting_for_network: self.waiting_for_network,
             upload_text: rate_text(trend.current.map(|rates| rates.upload_bps)),
             download_text: rate_text(trend.current.map(|rates| rates.download_bps)),
             upload_path: trend.upload_path,
@@ -146,6 +159,7 @@ pub enum PhaseLabel {
 pub struct HomeViewModel {
     pub label: PhaseLabel,
     pub exit: ExitLabel,
+    pub waiting_for_network: bool,
     pub upload_text: String,
     pub download_text: String,
     pub upload_path: String,
@@ -268,6 +282,45 @@ mod tests {
         assert!(s.view_since_at(&mut cursor, 80_000).is_none());
         // Rendering a quiet tail did not mutate the data.
         assert_eq!(s.view().download_text, "4 B/s");
+    }
+
+    #[test]
+    fn wait_state_never_replaces_the_live_core_or_revives_an_unavailable_observation() {
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        state.observe_core_status(running(3, 4), ExitLabel::Direct, false);
+        state.observe_rates(rate(3, 1000, Some((0, 0))));
+        state.observe_rates(rate(3, 2000, Some((0, 0))));
+        let before = state.view_since_at(&mut cursor, 2000).unwrap();
+        assert!(!before.waiting_for_network);
+        state.observe_core_status(running(3, 4), ExitLabel::Direct, true);
+        let waiting = state.view_since_at(&mut cursor, 2000).unwrap();
+        assert_eq!(waiting.label, PhaseLabel::Running);
+        assert_eq!(waiting.exit, before.exit);
+        assert!(waiting.waiting_for_network);
+        assert_eq!(waiting.download_path, before.download_path);
+        assert_eq!(waiting.download_text, "0 B/s");
+        state.observe_core_status(running(3, 4), ExitLabel::Direct, true);
+        assert!(state.view_since_at(&mut cursor, 2000).is_none());
+        state.observe_core_status(running(3, 4), ExitLabel::Direct, false);
+        assert!(
+            !state
+                .view_since_at(&mut cursor, 2000)
+                .unwrap()
+                .waiting_for_network
+        );
+        state.observe_core_status(CorePhase::Unavailable, ExitLabel::Direct, true);
+        let unavailable = state.view_since_at(&mut cursor, 2000).unwrap();
+        assert!(!unavailable.waiting_for_network);
+        assert_eq!(unavailable.label, PhaseLabel::Unavailable);
+        assert_eq!(unavailable.download_text, "—");
+        state.observe_core_status(CorePhase::Stopped, ExitLabel::Unknown, true);
+        assert!(
+            !state
+                .view_since_at(&mut cursor, 2000)
+                .unwrap()
+                .waiting_for_network
+        );
     }
 
     #[test]

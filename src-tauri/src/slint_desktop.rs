@@ -16,9 +16,9 @@ use crate::{
 mod cold_check;
 mod observation;
 
-use observation::{project_home, DesktopStatusReceipt};
+use observation::{project_home_snapshot, DesktopStatusReceipt};
 pub use observation::{
-    SlintDesktopRun, SlintExitLabel, SlintHomeObservation, SlintRateObservation,
+    SlintDesktopRun, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintRateObservation,
 };
 
 #[doc(hidden)]
@@ -131,6 +131,12 @@ impl SlintDesktopHost {
     /// Read directly from the existing runtime, without a JSON IPC roundtrip.
     /// Read failures and incomplete running identities never become "Stopped".
     pub async fn home_observation(&self) -> SlintHomeObservation {
+        self.home_snapshot().await.core
+    }
+
+    /// Read the Core and confirmed default-path hint from one authoritative
+    /// status receipt. This does not perform a network probe or subscribe.
+    pub async fn home_snapshot(&self) -> SlintHomeSnapshot {
         let receipt = runtime_snapshot(self.0.config(), self.0.proxy()).await;
         let status = receipt
             .data
@@ -140,12 +146,13 @@ impl SlintDesktopHost {
                 running: status.running,
                 starting: status.starting,
                 busy: status.lifecycle_busy,
+                network_offline: status.network_offline,
                 generation: status.main_generation,
                 pid: status.pid,
                 started_at: status.start_time,
                 actual_exit: status.actual_server_id.as_deref(),
             });
-        project_home(status, |actual| {
+        project_home_snapshot(status, |actual| {
             self.exit_label_for_runtime_id(Some(actual))
         })
     }

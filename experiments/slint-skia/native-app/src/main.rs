@@ -5,7 +5,7 @@ use polaris_application_ui::{
     CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, RateSample,
 };
 use polaris_lib::slint_desktop::{
-    SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintRateObservation,
+    SlintDesktopHost, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintRateObservation,
 };
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::{
@@ -82,12 +82,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reader = host.clone();
     executor.spawn(async move {
         while poll_running.load(Ordering::Acquire) {
-            let observation = if configured {
-                reader.home_observation().await
+            let snapshot = if configured {
+                reader.home_snapshot().await
             } else {
-                SlintHomeObservation::Unavailable
+                SlintHomeSnapshot::unavailable()
             };
-            let (phase, exit) = match observation {
+            let (phase, exit) = match snapshot.core {
                 SlintHomeObservation::Unavailable => (CorePhase::Unavailable, ExitLabel::Unknown),
                 SlintHomeObservation::Stopped { .. } => (CorePhase::Stopped, ExitLabel::Unknown),
                 SlintHomeObservation::Starting => (CorePhase::Starting, ExitLabel::Unknown),
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ),
             };
             if let Ok(mut state) = poll_state.lock() {
-                state.observe_core(phase, exit);
+                state.observe_core_status(phase, exit, snapshot.waiting_for_network);
             }
             tokio::time::sleep(Duration::from_millis(750)).await;
         }

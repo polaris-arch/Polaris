@@ -47,10 +47,11 @@ pub async fn verify_cold_wiring(
             && !before["data"]["starting"].as_bool().unwrap_or(false),
         "real cold status must be acknowledged as stopped",
     )?;
+    let home = host.home_snapshot().await;
     require(
-        host.home_observation().await
-            == (super::SlintHomeObservation::Stopped { generation: stamp }),
-        "the typed cold receipt must match actual stopped identity and contain no active outlet",
+        home.core == (super::SlintHomeObservation::Stopped { generation: stamp })
+            && !home.waiting_for_network,
+        "the typed cold receipt must match the actual stopped identity without claiming network wait",
     )?;
     println!("2/4 status: actual cold receipt and generation");
 

@@ -90,6 +90,7 @@ export struct HomeModel {
     phase: int,
     exit-kind: int,
     exit-name: string,
+    waiting-for-network: bool,
     upload: string,
     download: string,
     upload-path: string,
@@ -301,11 +302,11 @@ export component Dashboard inherits Window {
             border-width: 1px;
             border-color: root.ink.line;
             background: root.ink.surface;
-            Text {
+            status-label := Text {
                 x: SharedDesign.sp-2;
                 width: parent.width - 2 * SharedDesign.sp-2;
-                text: root.core-status != "" ? root.core-status :
-                    root.home.phase == 3 ? root.labels.running :
+                text: root.fixture && root.core-status != "" ? root.core-status :
+                    root.home.phase == 3 ? (root.home.waiting-for-network ? root.labels.waiting-for-network : root.labels.running) :
                     root.home.phase == 2 ? root.labels.starting :
                     root.home.phase == 1 ? root.labels.stopped :
                     root.home.phase == 0 ? root.labels.unavailable : root.labels.loading;
@@ -313,6 +314,8 @@ export component Dashboard inherits Window {
                 vertical-alignment: center;
                 color: root.ink.fg-dim;
                 font-size: 12px;
+                accessible-role: text;
+                accessible-label: self.text;
             }
         }
     }

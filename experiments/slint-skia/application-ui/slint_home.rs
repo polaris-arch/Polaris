@@ -19,6 +19,7 @@ pub fn model(view: &HomeViewModel) -> HomeModel {
         },
         exit_kind,
         exit_name: exit_name.into(),
+        waiting_for_network: view.waiting_for_network,
         upload: view.upload_text.as_str().into(),
         download: view.download_text.as_str().into(),
         upload_path: view.upload_path.as_str().into(),
