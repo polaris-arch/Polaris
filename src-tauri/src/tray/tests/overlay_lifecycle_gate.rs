@@ -32,13 +32,18 @@ fn explicit_cold_dismiss_cancels_ready_but_cold_blur_preserves_first_open() {
             panic!("cold open must queue a build");
         };
         lifecycle.dismiss(false, explicit);
-        assert_eq!(lifecycle.mark_ready(generation), !explicit);
-        assert_eq!(lifecycle.should_show(generation), !explicit);
+        let receipt = lifecycle.mark_ready(generation);
+        assert_eq!(receipt.is_some(), !explicit);
+        if let Some(receipt) = receipt {
+            assert!(lifecycle.claim_reveal(receipt));
+        }
     }
     let mut warm = OverlayLifecycle::default();
-    let _ = warm.request_open(false);
+    let OverlayOpenAction::QueueBuild { generation } = warm.request_open(false) else {
+        panic!("cold open must queue a build");
+    };
     warm.dismiss(true, false);
-    assert!(!warm.show_requested);
+    assert!(warm.mark_ready(generation).is_none());
 }
 
 /// 同上：crate 根侧的 `matches(..).count() == 1` 同样可被注释充数 —— 生产接线删掉、注释里
@@ -119,15 +124,14 @@ fn prewarm_commits_hidden_renderer_without_showing_until_first_click() {
     );
     lifecycle.build_finished(generation, true);
     assert!(
-        !lifecycle.mark_ready(generation),
+        lifecycle.mark_ready(generation).is_none(),
         "预热 ready 只能提交热开状态，绝不能自行展示"
     );
-    assert!(!lifecycle.should_show(generation));
-    assert_eq!(
-        lifecycle.request_open(true),
-        OverlayOpenAction::ShowNow,
-        "首次点击应直接消费已 ready 的隐藏 renderer"
-    );
+    let OverlayOpenAction::ShowNow { receipt } = lifecycle.request_open(true) else {
+        panic!("首次点击应直接消费已 ready 的隐藏 renderer");
+    };
+    assert!(lifecycle.claim_reveal(receipt));
+    assert!(!lifecycle.claim_reveal(receipt));
 }
 
 #[test]
@@ -140,12 +144,14 @@ fn cold_overlay_waits_for_matching_renderer_generation() {
     // 加载期间的重复点击合并成同一次打开意图，不让“用户因迟疑再点一下”反向取消首开。
     assert_eq!(lifecycle.request_open(false), OverlayOpenAction::AwaitReady);
     lifecycle.build_finished(1, true);
-    assert!(lifecycle.mark_ready(1));
-    assert!(lifecycle.should_show(1));
-
-    lifecycle.hide();
-    assert!(!lifecycle.should_show(1));
-    assert_eq!(lifecycle.request_open(true), OverlayOpenAction::ShowNow);
+    let old = lifecycle.mark_ready(1).unwrap();
+    assert!(lifecycle.mark_ready(1).is_none());
+    lifecycle.dismiss(true, true);
+    assert!(!lifecycle.claim_reveal(old));
+    let OverlayOpenAction::ShowNow { receipt } = lifecycle.request_open(true) else {
+        panic!("warm reopen must create a new reveal permit");
+    };
+    assert!(lifecycle.claim_reveal(receipt));
 }
 
 #[test]
@@ -163,8 +169,7 @@ fn destroyed_overlay_rejects_stale_renderer_ready() {
         panic!("销毁后的下一次打开必须创建新一代");
     };
     lifecycle.build_finished(next_generation, true);
-    assert!(!lifecycle.mark_ready(generation));
-    assert!(!lifecycle.should_show(generation));
+    assert!(lifecycle.mark_ready(generation).is_none());
     assert_eq!(
         lifecycle.request_open(true),
         OverlayOpenAction::AwaitReady,
@@ -239,9 +244,30 @@ fn renderer_ready_is_the_only_cold_show_commit_point() {
     assert!(
         ready.contains("lifecycle.mark_ready(generation)")
             && ready.contains("run_on_main_thread")
-            && ready.contains("show_ready_overlay"),
+            && ready.contains("fulfill_overlay_reveal(&callback_app, receipt)")
+            && !ready.contains("show_ready_overlay"),
         "renderer ready 必须代次校验后、跳出 IPC 帧排回主线程再 show"
     );
+}
+
+#[test]
+fn both_cold_and_warm_overlay_use_the_same_claim_before_show_and_focus() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    let tray = tray_rs();
+    let toggle = top_level_fn_body(&tray, "pub fn toggle_overlay(");
+    assert!(toggle.contains("fulfill_overlay_reveal(app, receipt)"));
+    assert!(!toggle.contains("show_ready_overlay"));
+    let fulfill = top_level_fn_body(&tray, "pub(super) fn fulfill_overlay_reveal(");
+    let handle = fulfill.find("get_webview_window(TRAY_LABEL)").expect("target window");
+    let claim = fulfill.find("lifecycle.claim_reveal(receipt)").expect("one-shot owner");
+    let show = fulfill.find("show_ready_overlay(app, &win)").expect("one physical show");
+    assert!(handle < claim && claim < show);
+    assert_eq!(tray.matches("show_ready_overlay(app, &win)").count(), 1);
+    let compact = fulfill.split_whitespace().collect::<String>();
+    assert!(compact.contains("ifclaimed{show_ready_overlay(app,&win);}"));
+    assert!(!fulfill.contains("show_main_window"));
+    let ready = top_level_fn_body(&tray, "pub async fn tray_renderer_ready(");
+    assert!(ready.contains("cancel_overlay_reveal(&app, receipt)"), "failed queue release");
 }
 
 /// 每次展开都必须叫 renderer 重量窗高 —— 「托盘菜单的『退出』要往下拉才看得见」那条缺陷的防线。

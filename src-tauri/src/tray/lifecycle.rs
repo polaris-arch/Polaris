@@ -1,101 +1,10 @@
-//! 托盘浮层冷建状态机 + 保留态判定（纯状态机与纯判定，零 `AppHandle` 依赖，零 tauri 副作用）。
-//! 从 `tray.rs` 整段搬出（Phase 4A 批 B6）。`window.rs`（批 B7）与 `commands.rs`（批 B8）跨域调用，
-//! 故本模块的类型/方法均升 `pub(super)`（tray 子树内可见，见设计 SoT §B.2）。
-
+//! 托盘宿主的观测、驻留与退出守卫；窗口代次和用户打开回执在共享 Rust 所有者。
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) use polaris_system_integration::tray_overlay::{OverlayLifecycle, OverlayReveal};
 #[cfg(desktop)]
-pub(super) enum OverlayOpenAction {
-    ShowNow,
-    AwaitReady,
-    QueueBuild { generation: u64 },
-}
-
-/// 托盘浮层的冷建状态机。所有字段都在同一把锁下迁移，避免「窗口已建」与「renderer 已就绪」分别用
-/// 原子量表示时读到撕裂组合。`generation` 隔离被销毁旧 WebView 的迟到 ready 回执。
-#[derive(Default)]
-pub(super) struct OverlayLifecycle {
-    pub(super) generation: u64,
-    pub(super) build_queued: bool,
-    pub(super) renderer_ready: bool,
-    pub(super) show_requested: bool,
-}
-
-impl OverlayLifecycle {
-    /// 后台预热一代 renderer，但不登记展示意图。ready 回执只把本代提交为可热开，绝不能自行 show。
-    #[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
-    pub(super) fn request_prewarm(&mut self, window_exists: bool) -> Option<u64> {
-        if window_exists || self.build_queued {
-            return None;
-        }
-        self.generation = self.generation.wrapping_add(1);
-        self.build_queued = true;
-        self.renderer_ready = false;
-        self.show_requested = false;
-        Some(self.generation)
-    }
-
-    #[cfg(desktop)]
-    pub(super) fn request_open(&mut self, window_exists: bool) -> OverlayOpenAction {
-        self.show_requested = true;
-        if window_exists && self.renderer_ready {
-            OverlayOpenAction::ShowNow
-        } else if window_exists || self.build_queued {
-            OverlayOpenAction::AwaitReady
-        } else {
-            self.generation = self.generation.wrapping_add(1);
-            self.build_queued = true;
-            self.renderer_ready = false;
-            OverlayOpenAction::QueueBuild {
-                generation: self.generation,
-            }
-        }
-    }
-
-    #[cfg(desktop)]
-    pub(super) fn build_finished(&mut self, generation: u64, success: bool) {
-        if self.generation != generation {
-            return;
-        }
-        self.build_queued = false;
-        if !success {
-            self.show_requested = false;
-        }
-    }
-
-    pub(super) fn mark_ready(&mut self, generation: u64) -> bool {
-        if self.generation != generation {
-            return false;
-        }
-        self.renderer_ready = true;
-        self.show_requested
-    }
-
-    pub(super) fn should_show(&self, generation: u64) -> bool {
-        self.generation == generation && self.renderer_ready && self.show_requested
-    }
-
-    pub(super) fn hide(&mut self) {
-        self.show_requested = false;
-    }
-
-    /// Ignore cold-build focus noise; an explicit dismiss always cancels intent.
-    pub(super) fn dismiss(&mut self, visible: bool, explicit: bool) {
-        if visible || explicit {
-            self.hide();
-        }
-    }
-
-    pub(super) fn reset(&mut self) {
-        // 让旧 renderer 的迟到 ready 回执失效；新冷建再递增一次不影响语义。
-        self.generation = self.generation.wrapping_add(1);
-        self.build_queued = false;
-        self.renderer_ready = false;
-        self.show_requested = false;
-    }
-}
+pub(super) use polaris_system_integration::tray_overlay::OverlayOpenAction;
 
 #[derive(Clone, Copy)]
 pub(super) struct OverlayOpenProbe {

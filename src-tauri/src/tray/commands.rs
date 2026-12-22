@@ -19,7 +19,8 @@ use super::model::normalize_tray_screen;
 use super::placement::{overlay_placement, reposition, set_overlay_size};
 use super::transition::enter_lightweight_transition;
 use super::window::{
-    anchor, hide_overlay, log_open_probe, show_ready_overlay, TRAY_MAX_HEIGHT_LOGICAL, TRAY_WIDTH,
+    anchor, cancel_overlay_reveal, fulfill_overlay_reveal, hide_overlay, log_open_probe,
+    TRAY_MAX_HEIGHT_LOGICAL, TRAY_WIDTH,
 };
 use super::{TrayOverlay, TRAY_LABEL};
 
@@ -44,35 +45,24 @@ pub fn tray_resize(app: AppHandle, height: f64) -> ApiResponse<()> {
 /// async，使兑现腿不在 WebKit IPC 分发栈内直接 show，而是排回下一轮主线程事件循环。
 #[tauri::command]
 pub async fn tray_renderer_ready(app: AppHandle, generation: u64) -> ApiResponse<()> {
-    let should_show = app.try_state::<TrayOverlay>().is_some_and(|state| {
+    let receipt = app.try_state::<TrayOverlay>().and_then(|state| {
         state
             .lifecycle
             .lock()
             .ok()
-            .is_some_and(|mut lifecycle| lifecycle.mark_ready(generation))
+            .and_then(|mut lifecycle| lifecycle.mark_ready(generation))
     });
-    if !should_show {
+    let Some(receipt) = receipt else {
         return ok_void();
-    }
+    };
     log_open_probe(&app, "renderer-ready", false);
     let callback_app = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let still_requested = callback_app
-            .try_state::<TrayOverlay>()
-            .is_some_and(|state| {
-                state
-                    .lifecycle
-                    .lock()
-                    .ok()
-                    .is_some_and(|lifecycle| lifecycle.should_show(generation))
-            });
-        if !still_requested {
-            return;
-        }
-        if let Some(win) = callback_app.get_webview_window(TRAY_LABEL) {
-            show_ready_overlay(&callback_app, &win);
-        }
-    });
+    if let Err(e) = app.run_on_main_thread(move || {
+        fulfill_overlay_reveal(&callback_app, receipt);
+    }) {
+        log::debug!("托盘浮层上屏投递失败：{e}");
+        cancel_overlay_reveal(&app, receipt);
+    }
     ok_void()
 }
 

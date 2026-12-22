@@ -51,6 +51,7 @@ pub mod proxy;
 pub mod proxy_ops;
 pub mod route_ops;
 pub mod route_probe;
+pub mod tray_overlay;
 #[cfg(test)]
 mod test_support;
 pub mod windows_coex;

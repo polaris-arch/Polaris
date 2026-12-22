@@ -14,7 +14,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::lifecycle::{
     overlay_retention_action, rollback_owned_exit_guard, should_arm_last_webview_exit_guard,
-    OverlayRetentionAction,
+    OverlayRetentionAction, OverlayReveal,
 };
 #[cfg(desktop)]
 use super::lifecycle::{OverlayOpenAction, OverlayOpenProbe};
@@ -386,9 +386,11 @@ fn queue_overlay_build(app: &AppHandle, generation: u64) {
             let still_current = callback_app
                 .try_state::<TrayOverlay>()
                 .is_some_and(|state| {
-                    state.lifecycle.lock().ok().is_some_and(|lifecycle| {
-                        lifecycle.generation == generation && lifecycle.build_queued
-                    })
+                    state
+                        .lifecycle
+                        .lock()
+                        .ok()
+                        .is_some_and(|lifecycle| lifecycle.build_is_current(generation))
                 });
             if !still_current {
                 return;
@@ -419,9 +421,11 @@ fn schedule_overlay_ready_timeout(app: &AppHandle, generation: u64) {
             let timed_out = callback_app
                 .try_state::<TrayOverlay>()
                 .is_some_and(|state| {
-                    state.lifecycle.lock().ok().is_some_and(|lifecycle| {
-                        lifecycle.generation == generation && !lifecycle.renderer_ready
-                    })
+                    state
+                        .lifecycle
+                        .lock()
+                        .ok()
+                        .is_some_and(|lifecycle| lifecycle.waiting_for_renderer(generation))
                 });
             if timed_out {
                 log::warn!(
@@ -431,6 +435,34 @@ fn schedule_overlay_ready_timeout(app: &AppHandle, generation: u64) {
             }
         });
     });
+}
+
+pub(super) fn cancel_overlay_reveal(app: &AppHandle, receipt: OverlayReveal) {
+    if let Some(state) = app.try_state::<TrayOverlay>() {
+        if let Ok(mut lifecycle) = state.lifecycle.lock() {
+            lifecycle.cancel_reveal(receipt);
+        }
+    }
+}
+
+/// Both a warm click and a queued cold-ready callback must claim the same
+/// one-shot owner receipt. This must run on the UI lane; don't hold the
+/// lifecycle lock through the platform show/reposition/focus operations.
+pub(super) fn fulfill_overlay_reveal(app: &AppHandle, receipt: OverlayReveal) {
+    let Some(win) = app.get_webview_window(TRAY_LABEL) else {
+        cancel_overlay_reveal(app, receipt);
+        return;
+    };
+    let claimed = app.try_state::<TrayOverlay>().is_some_and(|state| {
+        state
+            .lifecycle
+            .lock()
+            .ok()
+            .is_some_and(|mut lifecycle| lifecycle.claim_reveal(receipt))
+    });
+    if claimed {
+        show_ready_overlay(app, &win);
+    }
 }
 
 pub(super) fn show_ready_overlay(app: &AppHandle, win: &tauri::WebviewWindow) {
@@ -491,14 +523,10 @@ pub fn toggle_overlay(app: &AppHandle, rect: Option<tauri::Rect>) {
     let Some(action) = action else {
         return;
     };
-    begin_open_probe(app, !matches!(action, OverlayOpenAction::ShowNow));
+    begin_open_probe(app, !matches!(action, OverlayOpenAction::ShowNow { .. }));
     invalidate_overlay_reclaim(app);
     match action {
-        OverlayOpenAction::ShowNow => {
-            if let Some(win) = existing {
-                show_ready_overlay(app, &win);
-            }
-        }
+        OverlayOpenAction::ShowNow { receipt } => fulfill_overlay_reveal(app, receipt),
         OverlayOpenAction::AwaitReady => {}
         OverlayOpenAction::QueueBuild { generation } => {
             queue_overlay_build(app, generation);
@@ -520,7 +548,7 @@ fn overlay_keeps_warm(app: &AppHandle) -> bool {
 }
 
 /// warm 开启时在托盘就绪后后台预建隐藏 renderer。复用冷开同一套代次、主线程建窗和 ready 超时机制；
-/// 唯一差异是 `show_requested=false`，所以预热完成不会抢焦点或露出窗口。
+/// 唯一差异是不登记打开请求，所以预热完成不会抢焦点或露出窗口。
 pub(crate) fn prewarm_overlay_if_enabled(app: &AppHandle) {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
@@ -577,7 +605,7 @@ pub(crate) fn reconcile_overlay_retention(app: &AppHandle) {
         .lifecycle
         .lock()
         .ok()
-        .is_some_and(|lifecycle| lifecycle.build_queued);
+        .is_some_and(|lifecycle| lifecycle.building());
     match overlay_retention_action(previous, next, overlay_hidden || overlay_building) {
         OverlayRetentionAction::None => {}
         OverlayRetentionAction::CancelReclaim => {
