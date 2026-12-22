@@ -1735,17 +1735,24 @@ a14SelfCheck();
         backupFilePicker.registryKey,
         this,
         ActivityResultContracts.StartActivityForResult(),
-      ) { result -> backupFilePicker.complete(result, applicationContext.contentResolver) }`)) {
+      ) { result ->
+        backupFilePicker.complete(result.resultCode, result.data, applicationContext.contentResolver)
+      }`)) {
     fail('A17 backup picker Activity must keep the same lifecycle-scoped launcher and result owner');
   }
-  if (/app\.tauri|\b(?:Invoke|JSObject)\b/.test(owner) || main.includes('import app.tauri.plugin.Invoke')) {
-    fail('A17 Android backup lifecycle owner must not depend on the old IPC transport');
+  if (/app\.tauri|androidx\.activity\.result|\b(?:Invoke|JSObject|ActivityResult|ActivityResultLauncher)\b/.test(owner) ||
+      main.includes('import app.tauri.plugin.Invoke')) {
+    fail('A17 Android backup lifecycle owner must not own the result or IPC transport');
   }
   const settlement = kotlinFnBody(owner, 'complete') ?? '';
   const custody = load('BackupPickerCustody.kt');
   if (/app\.tauri|androidx|import android\./.test(custody) ||
       !exactlyOnce(owner, 'private val custody = BackupPickerCustody()') ||
+      !exactlyOnce(owner, 'fun launch(defaultName: String?, reply: BackupPickerReply, launchIntent: (Intent) -> Unit)') ||
+      !exactlyOnce(owner, 'fun complete(resultCode: Int, data: Intent?, resolver: ContentResolver)') ||
+      !exactlyOnce(kotlinFnBody(owner, 'launch'), 'launchIntent(intent)') ||
       !exactlyOnce(settlement, 'val request = custody.claimResult() ?: return') ||
+      !exactlyOnce(settlement, 'val resultData = data.takeIf { resultCode == Activity.RESULT_OK }') ||
       !exactlyOnce(settlement, 'if (custody.retire(request)) request.reply.resolve(uri?.toString())') ||
       !exactlyOnce(settlement, 'if (custody.retire(request)) request.reply.resolve(uri.toString(), name)') ||
       !exactlyOnce(owner, 'custody.abandon()?.reply?.reject("The backup picker window closed")')) {
@@ -1756,7 +1763,7 @@ a14SelfCheck();
       reply.reject("The backup picker needs an active Polaris window")
       return
     }
-    backupFilePicker.launch(backupFileLauncher, defaultName, reply)
+    backupFilePicker.launch(defaultName, reply, backupFileLauncher::launch)
   }`)) fail('A17 backup picker must reject a stale/inactive owner before launch');
 }
 

@@ -382,7 +382,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       reply.reject("The backup picker needs an active Polaris window")
       return
     }
-    backupFilePicker.launch(backupFileLauncher, defaultName, reply)
+    backupFilePicker.launch(defaultName, reply, backupFileLauncher::launch)
   }
 
   /** 上一次注册的文档起始脚本；inset 变了要先撤旧的，否则同一份文档会被灌进两组值。 */
@@ -504,7 +504,9 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       backupFilePicker.registryKey,
       this,
       ActivityResultContracts.StartActivityForResult(),
-    ) { result -> backupFilePicker.complete(result, applicationContext.contentResolver) }
+    ) { result ->
+      backupFilePicker.complete(result.resultCode, result.data, applicationContext.contentResolver)
+    }
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         try {

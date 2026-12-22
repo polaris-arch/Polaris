@@ -5,8 +5,6 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.activity.result.ActivityResult
-import androidx.activity.result.ActivityResultLauncher
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
@@ -20,7 +18,7 @@ internal class BackupFilePicker : ViewModel() {
     val registryKey = "polaris.backup-file-picker.${UUID.randomUUID()}"
     private val custody = BackupPickerCustody()
 
-    fun launch(launcher: ActivityResultLauncher<Intent>, defaultName: String?, reply: BackupPickerReply) {
+    fun launch(defaultName: String?, reply: BackupPickerReply, launchIntent: (Intent) -> Unit) {
         val request = custody.begin(reply, save = defaultName != null)
         if (request == null) {
             reply.reject("The backup picker is already open")
@@ -30,15 +28,17 @@ internal class BackupFilePicker : ViewModel() {
         val intent = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         if (defaultName != null) intent.putExtra(Intent.EXTRA_TITLE, defaultName)
         try {
-            launcher.launch(intent)
+            launchIntent(intent)
         } catch (_: Exception) {
             if (custody.retire(request)) reply.reject("Could not open the backup picker")
         }
     }
 
-    fun complete(result: ActivityResult, resolver: ContentResolver) {
+    // The host has already associated this callback with this retained picker.
+    // Platform result fields are data, not proof of that association.
+    fun complete(resultCode: Int, data: Intent?, resolver: ContentResolver) {
         val request = custody.claimResult() ?: return
-        val resultData = result.data.takeIf { result.resultCode == Activity.RESULT_OK }
+        val resultData = data.takeIf { resultCode == Activity.RESULT_OK }
         val clipUri = if (request.save) null else resultData?.clipData
             ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         val uri = clipUri ?: resultData?.data
