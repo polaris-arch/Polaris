@@ -103,7 +103,10 @@ version = "2.12"
 features = ["test"]
 default-features = false
 
-[target.'cfg(target_os = "linux")'.dependencies.zbus]
+[target.'cfg(target_os = "linux")'.dependencies.polaris-linux-instance]
+path = "../../crates/polaris-linux-instance"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies.zbus]
 version = "6.2"
 features = [
     "default-rt",

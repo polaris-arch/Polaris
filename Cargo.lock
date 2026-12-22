@@ -2867,6 +2867,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "polaris-linux-instance"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "polaris-log-budget"
 version = "1.0.0"
 dependencies = [
@@ -4302,6 +4310,7 @@ dependencies = [
 name = "tauri-plugin-single-instance"
 version = "2.5.5"
 dependencies = [
+ "polaris-linux-instance",
  "serde",
  "serde_json",
  "tauri",
@@ -4309,7 +4318,6 @@ dependencies = [
  "tokio",
  "tracing",
  "windows-sys",
- "zbus",
 ]
 
 [[package]]

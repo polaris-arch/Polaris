@@ -8,12 +8,12 @@ use crate::semver_compat::semver_compat_string;
 use std::{future::Future, thread};
 
 use crate::{SingleInstanceCallback, manage_instance_lock};
+use polaris_linux_instance::{Admission, AdmissionError, Launch, Lease};
 use tauri::{
-    AppHandle, Resource, Runtime,
+    Resource, Runtime,
     plugin::{self, TauriPlugin},
 };
 use tokio::runtime::{Handle, RuntimeFlavor};
-use zbus::{Connection, ObjectPath, connection, interface, names::WellKnownName};
 
 /// Runs `future` on Tauri's async runtime. A connection built in it keeps being served after this
 /// returns: on Tauri's runtime when zbus's `tokio` feature is enabled anywhere in the app, and on
@@ -43,109 +43,58 @@ fn block_in_place<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
-/// Owns the D-Bus name, released when the app exits (see [`crate::destroy`]).
-struct InstanceLock {
-    connection: Connection,
-    name: WellKnownName<'static>,
-}
+/// Preserve the legacy Tauri resource/exit custody for the shared name lease.
+struct InstanceLock(Option<Lease>);
 
 impl Resource for InstanceLock {}
 
 impl Drop for InstanceLock {
     fn drop(&mut self) {
-        let _ = block_on(self.connection.release_name(&self.name));
-    }
-}
-
-struct SingleInstanceDBus<R: Runtime> {
-    callback: Box<SingleInstanceCallback<R>>,
-    app_handle: AppHandle<R>,
-}
-
-#[interface(name = "org.SingleInstance.DBus")]
-impl<R: Runtime> SingleInstanceDBus<R> {
-    fn execute_callback(&mut self, argv: Vec<String>, cwd: String) {
-        // The callback runs in a task on Tauri's runtime, or on zbus's own runtime when zbus's
-        // `tokio` feature is not enabled.
-        block_in_place(|| (self.callback)(&self.app_handle, argv, cwd));
+        if let Some(lease) = self.0.take() {
+            block_on(lease.release());
+        }
     }
 }
 
 pub fn init<R: Runtime>(
-    callback: Box<SingleInstanceCallback<R>>,
+    mut callback: Box<SingleInstanceCallback<R>>,
     dbus_id: Option<String>,
 ) -> TauriPlugin<R> {
     plugin::Builder::new("single-instance")
         .setup(move |app, _api| {
-            let mut dbus_name = dbus_id.unwrap_or_else(|| app.config().identifier.clone());
-            dbus_name.push_str(".SingleInstance");
-
+            let identifier = dbus_id.as_deref().unwrap_or(&app.config().identifier);
             #[cfg(feature = "semver")]
-            {
-                dbus_name.push('_');
-                dbus_name.push_str(semver_compat_string(&app.package_info().version).as_str());
-            }
+            let suffix = Some(semver_compat_string(&app.package_info().version));
+            #[cfg(not(feature = "semver"))]
+            let suffix: Option<String> = None;
 
-            let mut dbus_path = dbus_name.replace('.', "/").replace('-', "_");
-            if !dbus_path.starts_with('/') {
-                dbus_path = format!("/{dbus_path}");
-            }
-
-            // Checked here so that an invalid `dbus_id` fails setup rather than reading as a
-            // missing bus, since the connection builder reports both from `build()`.
-            let name = WellKnownName::try_from(dbus_name)?;
-            let path = ObjectPath::try_from(dbus_path)?;
-
-            let single_instance_dbus = SingleInstanceDBus {
-                callback,
-                app_handle: app.clone(),
-            };
-
-            match block_on(
-                connection::Builder::session()
-                    .name(&name)
-                    .replace_existing_names(false)
-                    .allow_name_replacements(false)
-                    .serve_at(&path, single_instance_dbus)
-                    .build(),
-            ) {
-                Ok(connection) => {
-                    manage_instance_lock(app, InstanceLock { connection, name });
+            let app_handle = app.clone();
+            match block_on(polaris_linux_instance::admit(
+                identifier,
+                suffix.as_deref(),
+                move |Launch { argv, cwd }| {
+                    block_in_place(|| callback(&app_handle, argv, cwd));
+                    Ok(())
+                },
+                Launch::current_process,
+                None,
+            )) {
+                Ok(Admission::Primary(lease)) => {
+                    manage_instance_lock(app, InstanceLock(Some(lease)));
                 }
-                Err(zbus::Error::NameTaken) => {
-                    block_on(async {
-                        Connection::session()
-                            .await?
-                            .call_method(
-                                Some(&name),
-                                &path,
-                                Some("org.SingleInstance.DBus"),
-                                "ExecuteCallback",
-                                &(
-                                    std::env::args_os()
-                                        .map(|arg| arg.to_string_lossy().into_owned())
-                                        .collect::<Vec<String>>(),
-                                    std::env::current_dir()
-                                        .unwrap_or_default()
-                                        .to_string_lossy()
-                                        .as_ref(),
-                                ),
-                            )
-                            .await
-                    })
-                    .map_err(|error| {
-                        format!("failed to forward arguments to the running instance: {error}")
-                    })?;
-                    // Exit successfully only after the primary accepted the arguments.
+                Ok(Admission::Forwarded) => {
                     app.cleanup_before_exit();
                     std::process::exit(0);
                 }
-                Err(error) => {
-                    // Without a session bus there is no way to find other instances.
+                Err(AdmissionError::Address(error)) => return Err(error.into()),
+                Err(AdmissionError::Forward(error)) => {
+                    return Err(format!("failed to forward arguments to the running instance: {error}").into());
+                }
+                Err(AdmissionError::Listen(error)) => {
+                    // Preserve legacy fallback only here, not in the native launcher.
                     tracing::warn!(
                         "single-instance: D-Bus session bus unavailable, launching normally: {error}"
                     );
-                    return Ok(());
                 }
             }
 
