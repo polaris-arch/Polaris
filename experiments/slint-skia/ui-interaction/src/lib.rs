@@ -361,6 +361,99 @@ mod checks {
     }
 
     #[test]
+    fn replaced_running_exit_epoch_does_not_reset_the_mounted_traffic_card() {
+        use polaris_application_ui::{
+            CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeViewCursor, PendingApplication,
+            RateSample,
+        };
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let app = set_up(1, 1060);
+        let run = CoreRun {
+            generation: 8,
+            pid: 11,
+            started_at: 1,
+        };
+        let publish = |state: &mut HomeApplicationState, cursor: &mut HomeViewCursor, generation| {
+            // In the desktop surface these calls run before updating the mounted Dashboard.
+            state.invalidate_replaced_run(generation);
+            if let Some(view) = state.view_since_at(cursor, 2_000) {
+                app.set_home(binding::model(&view));
+            }
+        };
+        let has_label = |label: &str| {
+            ElementQuery::from_root(&app)
+                .match_accessible_label(label)
+                .find_first()
+                .is_some()
+        };
+        let mut state = HomeApplicationState::default();
+        let mut cursor = HomeViewCursor::default();
+        let old = Arc::new(AtomicBool::new(true));
+        let previous = Arc::downgrade(&old);
+        state.observe_core(CorePhase::Running(run), ExitLabel::Named("Old outlet".into()));
+        state.bind_running_exit_scope(move || {
+            previous
+                .upgrade()
+                .is_some_and(|epoch| epoch.load(Ordering::Acquire))
+        });
+        for (at, measured) in [(1_000, (0, 0)), (2_000, (20, 30))] {
+            state.observe_rates(RateSample {
+                generation: run.generation,
+                observed_at_ms: at,
+                measured: Some(measured),
+            });
+        }
+        state.observe_pending(PendingApplication::SavedNodes(4));
+        publish(&mut state, &mut cursor, run.generation);
+        labeled(&app, "Old outlet");
+        let original = app.get_home();
+        assert_eq!(original.download.as_str(), "30 B/s");
+        assert!(!original.download_path.is_empty());
+        assert!(!original.traffic_axis_upper.is_empty());
+        assert_eq!((original.pending_kind, original.pending_nodes), (1, 4));
+
+        // Keep the old epoch allocated to exercise retirement, not only dropped pointers.
+        old.store(false, Ordering::Release);
+        publish(&mut state, &mut cursor, run.generation);
+        assert!(!has_label("Old outlet"));
+        let retired = app.get_home();
+        assert_eq!((retired.exit_kind, retired.exit_name.as_str()), (0, ""));
+        assert_eq!(retired.phase, original.phase);
+        assert_eq!(retired.upload, original.upload);
+        assert_eq!(retired.download, original.download);
+        assert_eq!(retired.upload_path, original.upload_path);
+        assert_eq!(retired.download_path, original.download_path);
+        assert_eq!(retired.traffic_axis_upper, original.traffic_axis_upper);
+        assert_eq!((retired.pending_kind, retired.pending_nodes), (1, 4));
+
+        let new = Arc::new(AtomicBool::new(true));
+        let replacement = Arc::downgrade(&new);
+        state.observe_core(CorePhase::Running(run), ExitLabel::Named("New outlet".into()));
+        state.bind_running_exit_scope(move || {
+            replacement
+                .upgrade()
+                .is_some_and(|epoch| epoch.load(Ordering::Acquire))
+        });
+        publish(&mut state, &mut cursor, run.generation);
+        labeled(&app, "New outlet");
+        assert_eq!(app.get_home().download_path, original.download_path);
+
+        // A replacement Core is not inferred from the stamp; old rates must now disappear.
+        publish(&mut state, &mut cursor, run.generation + 1);
+        let replaced = app.get_home();
+        assert!(!has_label("New outlet"));
+        assert_eq!(replaced.phase, 0);
+        assert_eq!(replaced.download.as_str(), "—");
+        assert!(replaced.download_path.is_empty() && replaced.traffic_axis_upper.is_empty());
+        assert_eq!((replaced.pending_kind, replaced.pending_nodes), (1, 4));
+        assert!(!old.load(Ordering::Acquire) && new.load(Ordering::Acquire));
+    }
+
+    #[test]
     fn stopped_fault_updates_only_existing_home_footer_and_recovery_clears_it() {
         use polaris_application_ui::{CorePhase, CoreRun, ExitLabel, HomeApplicationState, HomeStoppedFault};
         let app = set_up(1, 1060);
