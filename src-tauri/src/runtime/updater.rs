@@ -28,7 +28,7 @@
 
 use crate::runtime::core_version_probe::CoreVersionProbe;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use polaris_updater::extract_version_token;
 use polaris_updater::popup::action::{
@@ -36,6 +36,7 @@ use polaris_updater::popup::action::{
     PopupActionRejection,
 };
 use polaris_updater::popup::PopupSession;
+use polaris_updater::progress::ProgressFeed;
 use serde::{Deserialize, Serialize};
 
 use crate::runtime::update_popup::TauriPopupTransport;
@@ -160,7 +161,7 @@ pub struct UpdaterRuntime {
     /// **只在内存、不落盘。** 进程重启后在途残件已被 `PartialDownload` 的 RAII Drop 清掉，成品则会被
     /// `cached_download_is_reusable` 那条复用腿重新认出来 —— 两种情形都不需要这份快照。而快照若落盘，
     /// 重启后 UI 会照着它说「下载中 47%」，此刻却没有任何下载在跑：那是拿一个假状态换掉一个真状态。
-    last_progress: Mutex<Option<serde_json::Value>>,
+    progress: Arc<ProgressFeed>,
     /// 内存态状态缓存（避免每次读盘；写时同步落盘）。
     state: Mutex<UpdateStateFile>,
 }
@@ -186,7 +187,7 @@ impl UpdaterRuntime {
             core_binary: Mutex::new(None),
             core_version_probe: CoreVersionProbe::default(),
             popup: Mutex::new(None),
-            last_progress: Mutex::new(None),
+            progress: Arc::new(ProgressFeed::default()),
             state: Mutex::new(state),
         }
     }
@@ -317,23 +318,17 @@ impl UpdaterRuntime {
         Ok((action, frame))
     }
 
-    // ── 最后一帧进度快照（成因、以及为什么不落盘，见 `last_progress` 字段文档）──
-
-    /// 记下最后一帧进度。**终态帧（`downloaded` / `error`）同样留着，不清空** —— 用户切走再切回来
-    /// 时要看到的正是「下载完成了」，清空只会把卡片打回 idle，那恰恰是本槽要修的那个缺陷本身。
-    pub fn set_last_progress(&self, payload: serde_json::Value) {
-        if let Ok(mut g) = self.last_progress.lock() {
-            *g = Some(payload);
-        }
+    /// Borrow the single feed for this runtime. Download jobs may move a
+    /// clone into their worker; this does not create another authority.
+    #[must_use]
+    pub fn progress_feed(&self) -> Arc<ProgressFeed> {
+        Arc::clone(&self.progress)
     }
 
-    /// 最后一帧进度快照。
-    ///
-    /// 返回 `None` = 本次进程一帧都没发过（**不编造 idle 帧**：没发过与「处于 idle 态」是两回事，
-    /// 同 [`Self::popup_state`] 的理由）。
+    /// The latest emitted progress, including a terminal frame, or no event.
     #[must_use]
     pub fn last_progress(&self) -> Option<serde_json::Value> {
-        self.last_progress.lock().ok()?.clone()
+        self.progress.snapshot()
     }
 }
 

@@ -1286,13 +1286,24 @@ fn progress_frames_map_to_popup_phases_with_their_facts() {
 fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     use crate::commands::guard_scan::top_level_fn_body;
     let emit = top_level_fn_body(src(), "fn emit_progress_for_download(");
-    let snapshot = emit.find("set_last_progress(payload.clone())").unwrap();
-    let broadcast = emit.find("EVENT_UPDATE_PROGRESS").unwrap();
+    let global = emit.find("progress.publish(progress_payload(info, stage))").unwrap();
     let mirror = emit.find("popup.and_then(").unwrap();
-    assert!(snapshot < broadcast && broadcast < mirror);
+    assert!(global < mirror);
+    assert!(!emit.contains("EVENT_UPDATE_PROGRESS"));
     assert!(!emit[..mirror].contains("return"));
+    let events = crate::test_support::crate_code("events.rs");
+    let adapter = crate::commands::guard_scan::impl_method_body(
+        &events,
+        "    pub(crate) fn publish(&self, frame: serde_json::Value)",
+    );
+    assert_eq!(adapter.matches("self.feed.publish(frame,").count(), 1);
+    assert_eq!(
+        adapter.matches("broadcast(&self.app, channel::EVENT_UPDATE_PROGRESS, payload)").count(),
+        1
+    );
     let worker = top_level_fn_body(src(), "fn download_progress_emitter(");
     assert!(worker.contains("emit_progress_for_download("));
+    assert!(worker.contains("&progress,"));
     assert!(worker.contains("popup,"));
     let owned = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
     let reserve = owned.find("begin_popup_operation(&app, admitted)").unwrap();
@@ -1304,8 +1315,9 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     let plain = top_level_fn_body(src(), "pub async fn update_download(");
     assert!(plain.contains("update_download_inner(app, state, update_info, None).await"));
     let real = top_level_fn_body(src(), "async fn update_download_inner(");
-    assert!(real.contains("download_progress_emitter(&app, update_info.clone(), popup)"));
-    assert!(real.contains("emit_progress_for_download(&app, &update_info, stage, popup)"));
+    assert!(real.contains("AppUpdateProgress::new(state.updater().progress_feed(), app.clone())"));
+    assert!(real.contains("download_progress_emitter(&app, progress.clone(), update_info.clone(), popup)"));
+    assert!(real.contains("emit_progress_for_download(&app, &progress, &update_info, stage, popup)"));
 }
 
 // ── W8：「跳过此版本」存的与比的必须同口径 ─────────────────────────────
@@ -1374,7 +1386,7 @@ fn progress_info_sample() -> Value {
 /// 设置页的更新状态全在组件本地 state 里，重挂载后只能等下一帧 —— 而下载已下完时那一帧永不再来。
 /// 本槽是回读腿（`update_get_progress`）的唯一数据源。
 ///
-/// **变异探针**：`set_last_progress` 改成「已有值就不覆盖」⇒ 第 3 条转红（槽停在 30%，
+/// **变异探针**：`ProgressFeed::publish` 改成「已有值就不覆盖」⇒ 第 3 条转红（槽停在 30%，
 /// 用户切回来看到的是早已过期的进度）；改成写入前先 `*g = None` 再判空 ⇒ 第 2 条转红。
 #[test]
 fn last_progress_slot_holds_the_frame_it_was_given_and_keeps_the_newest() {
@@ -1394,7 +1406,7 @@ fn last_progress_slot_holds_the_frame_it_was_given_and_keeps_the_newest() {
         percentage: 30,
         received: 15_600_000,
     };
-    rt.set_last_progress(progress_payload(&info, at30));
+    rt.progress_feed().publish(progress_payload(&info, at30), |_| {});
     assert_eq!(
         rt.last_progress().expect("存过一帧就该读得到"),
         progress_payload(&info, at30),
@@ -1406,7 +1418,7 @@ fn last_progress_slot_holds_the_frame_it_was_given_and_keeps_the_newest() {
         percentage: 70,
         received: 36_400_000,
     };
-    rt.set_last_progress(progress_payload(&info, at70));
+    rt.progress_feed().publish(progress_payload(&info, at70), |_| {});
     let held = rt.last_progress().expect("覆盖之后仍应有值");
     assert_eq!(held, progress_payload(&info, at70));
     assert_eq!(held["percentage"], json!(70));
@@ -1423,7 +1435,7 @@ fn last_progress_slot_holds_the_frame_it_was_given_and_keeps_the_newest() {
 /// 终态帧后清空槽 = 卡片被打回 idle，那恰恰是本槽要修的缺陷本身。失败帧同理：切回来该看到
 /// 「失败了 + 重试」，而不是一个什么都没发生过的 idle。
 ///
-/// **变异探针**：在 `set_last_progress` 里对 `Downloaded` / `Failed` 帧改存 `None` ⇒ 本条两格转红。
+/// **变异探针**：在 `ProgressFeed::publish` 里对 `Downloaded` / `Failed` 帧改存 `None` ⇒ 本条两格转红。
 #[test]
 fn last_progress_slot_keeps_terminal_frames_instead_of_clearing() {
     let tmp = scratch("last-progress-terminal");
@@ -1435,7 +1447,7 @@ fn last_progress_slot_keeps_terminal_frames_instead_of_clearing() {
         path,
         verified: true,
     };
-    rt.set_last_progress(progress_payload(&info, landed));
+    rt.progress_feed().publish(progress_payload(&info, landed), |_| {});
     let held = rt.last_progress().expect("落位帧之后槽里必须仍有值");
     assert_eq!(held, progress_payload(&info, landed));
     assert_eq!(held["status"], json!("downloaded"));
@@ -1449,7 +1461,7 @@ fn last_progress_slot_keeps_terminal_frames_instead_of_clearing() {
         UpdateErrCode::DownloadFailed,
         "net down",
     ));
-    rt.set_last_progress(progress_payload(&info, failed));
+    rt.progress_feed().publish(progress_payload(&info, failed), |_| {});
     let held = rt.last_progress().expect("失败帧之后槽里必须仍有值");
     assert_eq!(held, progress_payload(&info, failed));
     assert_eq!(held["status"], json!("error"));

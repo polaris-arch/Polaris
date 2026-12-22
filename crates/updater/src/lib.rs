@@ -23,6 +23,7 @@ pub mod core_release;
 pub mod github;
 pub mod manifest;
 pub mod popup;
+pub mod progress;
 pub mod state;
 pub mod traits;
 pub mod verify;

@@ -197,26 +197,12 @@ pub(super) fn progress_payload(info: &Value, stage: ProgressStage<'_>) -> Value 
 /// 关闭或替换弹窗不会中断下载，也不会把旧任务的进度或结束状态塞进新弹窗。
 fn emit_progress_for_download(
     app: &AppHandle,
+    progress: &crate::events::AppUpdateProgress,
     info: &Value,
     stage: ProgressStage<'_>,
     popup: Option<PopupOperationReceipt>,
 ) {
-    let payload = progress_payload(info, stage);
-    // 快照留档：设置页的更新卡重挂载后靠 `update_get_progress` 回读这一帧（成因见
-    // `runtime/updater.rs` 的 `UpdaterRuntime::last_progress` 字段文档）。
-    //
-    // 存的必须是**这一个** `payload`，不是再调一次 `progress_payload(info, stage)`：那是第二份派生，
-    // 广播出去的与存下来的从此各算各的，一旦 `progress_payload` 里出现任何非纯的东西（时间戳、
-    // 单调计数）两份就会漂，而回读到的与刚收到的事件对不上正是本槽要消掉的那类不一致。
-    //
-    // 位置在广播**之前**：先存后播 ⇒ 收到事件的窗口立刻回读也拿得到这一帧，而不是上一帧。
-    //
-    // 取不到运行时就跳过（与 [`publish_popup_operation`] 同一写法）：单测环境没有 Tauri runtime，
-    // 快照丢一帧只是回读退化成 `null`，不值得为它 panic。
-    if let Some(rt) = app.try_state::<AppRuntime>() {
-        rt.updater().set_last_progress(payload.clone());
-    }
-    crate::events::broadcast(app, crate::events::channel::EVENT_UPDATE_PROGRESS, payload);
+    progress.publish(progress_payload(info, stage));
     let receipt = popup.and_then(|operation| {
         publish_popup_operation(app, operation, popup_state_for(info, stage))
     });
@@ -353,6 +339,7 @@ pub(super) fn progress_percent(received: u64, expected: Option<u64>, last_pct: u
 /// [`progress_percent`] 夹在 `1..=99` 且按整数去重，反推出来的字节数在每一帧上都是错的。
 fn download_progress_emitter(
     app: &AppHandle,
+    progress: crate::events::AppUpdateProgress,
     info: Value,
     popup: Option<PopupOperationReceipt>,
 ) -> std::sync::Arc<crate::runtime::http::DownloadProgressFn> {
@@ -365,6 +352,7 @@ fn download_progress_emitter(
             last.store(pct, Ordering::Relaxed);
             emit_progress_for_download(
                 &app,
+                &progress,
                 &info,
                 ProgressStage::Downloading {
                     percentage: pct,
@@ -1356,8 +1344,10 @@ async fn update_download_inner(
     // 本次下载**唯一**的发事件入口：随行事实（这次要下的那份发布清单）由它一处附着，
     // 下面十余个调用点因此没有「漏带」或「带成另一个版本的清单」的余地 —— 而设置页正是靠
     // 这份清单渲染版本号/体积、并在失败时重试。射程与成因见 [`ProgressStage`]。
+    let progress =
+        crate::events::AppUpdateProgress::new(state.updater().progress_feed(), app.clone());
     let emit = |stage: ProgressStage<'_>| {
-        emit_progress_for_download(&app, &update_info, stage, popup);
+        emit_progress_for_download(&app, &progress, &update_info, stage, popup);
     };
     // U1：失败早退的统一出口——error 进度帧与失败信封两条出口共用同一个 `UpdateErr`
     // （此前一处中文串喂两条通道，i18n 模块文档登记的出口 #1/#2）。信封 msg = 英文回落 +
@@ -1513,7 +1503,7 @@ async fn update_download_inner(
     let url_for_task = url.clone();
     // 中间帧的发事件入口在下载 task 线程上，接不到上面那个借栈的 `emit` ⇒ 清单按值克隆一份
     // （一次下载克隆一次，不是一帧一次）。带的仍是**同一个** `update_info`。
-    let on_progress = download_progress_emitter(&app, update_info.clone(), popup);
+    let on_progress = download_progress_emitter(&app, progress.clone(), update_info.clone(), popup);
     let streamed = match tokio::task::spawn_blocking(move || {
         dl.download_to_sink_with_progress(&url_for_task, new_sink, on_progress)
     })

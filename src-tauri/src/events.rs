@@ -254,6 +254,29 @@ pub fn broadcast<T: Serialize + Clone>(handle: &AppHandle, name: &str, payload: 
     }
 }
 
+/// One download's adapter for the existing Settings event. No AppHandle
+/// is kept inside the managed updater runtime and no listener is installed.
+#[derive(Clone)]
+pub(crate) struct AppUpdateProgress {
+    feed: std::sync::Arc<polaris_updater::progress::ProgressFeed>,
+    app: AppHandle,
+}
+
+impl AppUpdateProgress {
+    pub(crate) fn new(
+        feed: std::sync::Arc<polaris_updater::progress::ProgressFeed>,
+        app: AppHandle,
+    ) -> Self {
+        Self { feed, app }
+    }
+
+    pub(crate) fn publish(&self, frame: serde_json::Value) {
+        self.feed.publish(frame, |payload| {
+            broadcast(&self.app, channel::EVENT_UPDATE_PROGRESS, payload);
+        });
+    }
+}
+
 /// 向主窗口（label = "main"）单播事件（上游 `sendToWindow` 等价）。
 ///
 /// 用于仅需主窗口消费的事件（当前 Polaris 单窗口模型下与 [`broadcast`] 等价，保留 API 以备多窗）。
