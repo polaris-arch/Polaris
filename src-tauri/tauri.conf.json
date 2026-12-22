@@ -132,7 +132,7 @@
           "Farsi"
         ],
         "customLanguageFiles": {
-          "Farsi": "nsis-languages/Farsi.nsh"
+          "Farsi": "../packaging/nsis-languages/Farsi.nsh"
         },
         "displayLanguageSelector": true,
         "headerImage": null,

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { win32 } from 'node:path';
+import { classifyImpact } from './classify-ci-impact.mjs';
 import {
   NSIS_APP_CHECK, NSIS_SWEEP_CALL, NSIS_SWEEP_HOOKS, NSIS_SWEEP_MACRO,
   NSIS_SWEEP_LINES, NSIS_SWEEP_OPERATORS,
@@ -40,6 +41,27 @@ test('the live NSIS hook source preserves both include-relative build inputs', (
     win32.join(repo, 'scripts/patch-nsis-reinstall.mjs'),
   ]);
   assert.deepEqual(inputPaths(newInclude), inputPaths(oldInclude));
+});
+test('the NSIS Farsi source keeps its staged basename and Windows-only scope', () => {
+  const config = JSON.parse(source('src-tauri/tauri.conf.json'));
+  const { customLanguageFiles, languages } = config.bundle.windows.nsis;
+  const canonical = 'packaging/nsis-languages/Farsi.nsh';
+  const historical = 'src-tauri/nsis-languages/Farsi.nsh';
+  assert.equal(customLanguageFiles.Farsi, '../' + canonical);
+  assert.equal(languages.filter(lang => lang === 'Farsi').length, 1);
+  assert.equal(win32.basename(customLanguageFiles.Farsi), win32.basename(historical));
+  const info = lstatSync(root + canonical);
+  assert.ok(info.isFile() && info.size > 0);
+  if (process.platform !== 'win32') assert.equal(info.mode & 0o777, 0o644);
+  assert.match(source(canonical), /^LangString uninstallBeforeInstalling \$\{LANG_FARSI\} "/mu);
+  for (const path of [canonical, historical]) {
+    const impact = classifyImpact([path]);
+    assert.deepEqual(impact.platforms, ['windows']);
+    assert.equal(impact.kernel, false);
+    assert.equal(impact.android, false);
+    assert.equal(impact.preflight, true);
+    assert.deepEqual(impact.unregisteredScopes, []);
+  }
 });
 test('real PRE native producer and Rust source satisfy executable contracts', () => {
   assert.deepEqual(nsisCoreSweepViolations(hook), []);

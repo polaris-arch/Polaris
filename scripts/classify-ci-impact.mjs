@@ -792,13 +792,17 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: 'NSIS 安装器模板，只进 windows 安装器。',
   },
+  'packaging/nsis-languages/Farsi.nsh': {
+    kernel: false,
+    platforms: Object.freeze(['windows']),
+    android: false,
+    why: 'NSIS 波斯语语言源，Windows bundler 和 confs 按 customLanguageFiles 读取。',
+  },
   'src-tauri/nsis-languages/': {
     kernel: false,
     platforms: Object.freeze(['windows']),
     android: false,
-    why:
-      'tauri.conf.json 的 nsis.customLanguageFiles 指向本目录（Farsi.nsh），既是包内安装器语言资产，'
-      + '又被 verify-packaging.mjs 的 confs 模式按 conf 解析后读取。',
+    why: 'NSIS 波斯语源迁出前的历史 diff 路径，仍只选 Windows。',
   },
   'src-tauri/tauri.windows.conf.json': {
     kernel: false,
