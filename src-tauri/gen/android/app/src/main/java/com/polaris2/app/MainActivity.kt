@@ -187,9 +187,10 @@ private val PRIVACY_COVER_DARK = Color.rgb(0x0A, 0x10, 0x17)
 /**
  * web 层来问「这次打开是不是为了连接」的 JS 对象名（同样经 `addWebMessageListener` 注入）。
  * 磁贴和小组件不能自己连上时会打开 App，由首页那颗连接按钮的同一条路去连。
- * 三个字面量与 `ui/src/mobile/quick-connect.ts` 逐字相同。
+ * 字面量与 `ui/src/mobile/quick-connect.ts` 逐字相同。
  */
 private const val QUICK_CONNECT_BRIDGE = "polarisQuickConnect"
+private const val QUICK_CONNECT_ASK = "ask"
 
 /** 回执：是，去连。只回一次。 */
 private const val QUICK_CONNECT_START = "connect"
@@ -440,7 +441,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     webViewTarget?.takeIf { it === view }?.let { publishFoldViewport(it) }
   }
 
-  private var quickConnectRequested = false
+  private val quickConnect = QuickConnectHandoff<WebView>()
 
   /**
    * 回前台遮挡。WebView 回前台先画离开前那一帧，页面判锁要一次 IPC，期间原页面可见。
@@ -516,7 +517,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       PluginManager.activity === this && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
     }
     // 重建时系统会把同一个 Intent 再交一次，那不是用户又点了一下。
-    quickConnectRequested = savedInstanceState == null && QuickControls.isConnectRequest(intent)
+    if (savedInstanceState == null && QuickControls.isConnectRequest(intent)) quickConnect.request()
     addOnMultiWindowModeChangedListener {
       applyScreenOrientation(resources.configuration, it.isInMultiWindowMode)
       webViewTarget?.let { publishFoldViewport(it) }
@@ -557,8 +558,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   override fun onNewIntent(intent: Intent) {
     if (QuickControls.isConnectRequest(intent)) {
-      quickConnectRequested = true
-      webViewTarget?.evaluateJavascript("window.dispatchEvent(new Event('$QUICK_CONNECT_EVENT'))", null)
+      quickConnect.request()?.evaluateJavascript("window.dispatchEvent(new Event('$QUICK_CONNECT_EVENT'))", null)
       return
     }
     val category = intent.categories?.singleOrNull()
@@ -576,6 +576,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   override fun onDestroy() {
     finishWifiPermission(false)
+    quickConnect.close()
     val installer = apkPermissionHost
     apkPermissionHost = null
     installer?.onDestroy()
@@ -673,6 +674,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     foldViewportScript?.remove()
     foldViewportScript = null
     webViewTarget = webView
+    quickConnect.bind(webView)
     webView.addOnLayoutChangeListener(foldLayoutListener)
     // Counts only while the page redraws, so a still page keeps the display's low rate.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -906,9 +908,11 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   private fun installQuickConnectBridge(webView: WebView) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-    WebViewCompat.addWebMessageListener(webView, QUICK_CONNECT_BRIDGE, setOf("*")) { _, _, _, _, replyProxy ->
-      if (quickConnectRequested) {
-        quickConnectRequested = false
+    WebViewCompat.addWebMessageListener(webView, QUICK_CONNECT_BRIDGE, setOf("*")) {
+      view, message, _, isMainFrame, replyProxy ->
+      if (isMainFrame && message.type == WebMessageCompat.TYPE_STRING && message.data == QUICK_CONNECT_ASK &&
+        quickConnect.takeWhenReady(view) == QuickConnectHandoff.Receipt.ConnectRequested
+      ) {
         replyProxy.postMessage(QUICK_CONNECT_START)
       }
     }
