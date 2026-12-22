@@ -4984,8 +4984,12 @@ async fn runtime_plan_identity_changes_filter_candidate_without_replacing_previo
             _ => {}
         }
         let mut candidate_deps = accepted.clone();
-        candidate_deps.observed_tailnet_addresses =
-            rt.accepted_tailnet_for_config(&raw, &target, &accepted.observed_tailnet_addresses);
+        candidate_deps.observed_tailnet_addresses = rt.accepted_tailnet_for_config(
+            &raw,
+            &target,
+            &accepted.observed_tailnet_addresses,
+            None,
+        );
         let compatible = matches!(change, "same-binding" | "selector" | "non-ts");
         assert_eq!(
             candidate_deps.observed_tailnet_addresses.contains_key("ts"),
@@ -5034,6 +5038,146 @@ fn tun_route_exclusion(config: &SingBoxConfig) -> Option<Vec<String>> {
         .iter()
         .find(|inbound| inbound.type_field == "tun")
         .and_then(|tun| tun.route_exclude_address.clone())
+}
+
+#[tokio::test]
+async fn windows_tailnet_roster_replans_only_the_running_members_routes() {
+    use polaris_config_engine::user_config::cidr::cidr_contains;
+    let (rt, _dir) = crate::runtime::proxy::tests::test_runtime_on(Platform::Win);
+    let mut raw = ts_identity_raw_for_projection();
+    raw.as_object_mut().unwrap().remove("meshRouteState");
+    raw["proxyModeType"] = json!("tun");
+    raw["bypassLan"] = json!(true);
+    raw["clashApiSecret"] = json!("native-retirement-test");
+    rt.config.save_full(&raw).unwrap();
+    let raw = rt.config.current().unwrap();
+    *rt.current_config.write().unwrap() = Some(raw.clone());
+    *rt.startup_snapshot.write().unwrap() = Some(raw.clone());
+    *rt.switch_snapshot.write().unwrap() = Some(Default::default());
+    let mut running = ts_pending_raw_fixture(&rt, raw.clone());
+    running.deps.platform = "win32".into();
+    rt.write_tailnet_rule_files_for_generation(&running.typed, &raw, running.generation)
+        .await
+        .unwrap();
+    running.generated = polaris_config_engine::builder::generate_sing_box_config(
+        &running.typed,
+        &BTreeMap::new(),
+        &running.deps,
+    )
+    .unwrap();
+    rt.activate_tailnet_context(
+        running.generation,
+        rt.tailnet_bindings(&raw, &running.generated),
+    );
+    let (rpc, server) = native_retirement_rpc_peer(
+        &rt,
+        &running,
+        daemon::RuntimeConfigOperation {
+            active: running.plan.expected.clone(),
+            control_revision: running.plan.expected_control_revision,
+            ..Default::default()
+        },
+    )
+    .await;
+    *rpc.selected_group_member.lock().unwrap() = Some("direct".into());
+    *rpc.rejected_apply_transactions.lock().unwrap() = Some(Vec::new());
+    let excluded = |cfg: &SingBoxConfig, host: &str| {
+        tun_route_exclusion(cfg)
+            .unwrap()
+            .iter()
+            .any(|cidr| cidr_contains(cidr, host))
+    };
+    let v4 = "100.88.2.4";
+    let v6 = "fd7a:115c:a1e0::4";
+    assert!(excluded(&running.generated, v4) && excluded(&running.generated, v6));
+    let mut pending_edit = raw.clone();
+    pending_edit["mixedPort"] = json!(40981);
+    rt.config.save_full(&pending_edit).unwrap();
+    let saved = rt.config.current().unwrap();
+    for present in [true, false] {
+        let before = rt.tailnet_file_write_epoch.load(Ordering::SeqCst);
+        let ctx = rt.tailnet_context().unwrap();
+        let tags = ctx.tag_to_id();
+        let update = daemon::TailscaleStatusUpdate {
+            endpoints: vec![daemon::TailscaleEndpointStatus {
+                endpoint_tag: tags.keys().next().unwrap().clone(),
+                backend_state: "Running".into(),
+                self_: Some(daemon::TailscalePeer {
+                    stable_id: "self-one".into(),
+                    tailscale_i_ps: vec!["100.88.2.1".into()],
+                    ..Default::default()
+                }),
+                user_groups: vec![daemon::TailscaleUserGroup {
+                    peers: present
+                        .then(|| daemon::TailscalePeer {
+                            stable_id: "peer".into(),
+                            tailscale_i_ps: vec![v4.into(), v6.into()],
+                            ..Default::default()
+                        })
+                        .into_iter()
+                        .collect(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        assert!(rt.apply_ts_status_frame(&update, &tags, ctx.generation, ctx.token));
+        assert_ne!(rt.tailnet_file_write_epoch.load(Ordering::SeqCst), before);
+        if present {
+            // A file reload can beat either Plan or Apply. Neither stale
+            // response may consume the roster change before the next tick.
+            *rpc.failed_plan_reply.lock().unwrap() = Some(daemon::RuntimeConfigPlan {
+                contract_version: 1,
+                errors: vec![daemon::RuntimePlanError {
+                    code: "STALE_REVISION".into(),
+                    effective_path: "route.rule_set".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            let mut seen = before;
+            for _ in 0..2 {
+                assert!(
+                    !rt.reconcile_windows_tailnet(running.generation, &mut seen)
+                        .await
+                );
+                assert_eq!(seen, before);
+            }
+            assert_eq!(
+                rpc.rejected_apply_transactions
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+        let (_, prepared) = rt
+            .prepare_runtime_candidate(
+                raw.clone(),
+                Some(&saved),
+                None,
+                false,
+                false,
+                true,
+                RuleSourceRecovery::WindowsTailnet,
+            )
+            .await
+            .unwrap_or_else(|err| panic!("{} {:?}", err.status, err.reasons));
+        assert_eq!(excluded(&prepared.generated, v4), !present);
+        assert_eq!(excluded(&prepared.generated, v6), !present);
+        assert!(excluded(&prepared.generated, "100.88.2.5"));
+        assert!(excluded(&prepared.generated, "fd7a:115c:a1e0::5"));
+        assert_eq!(prepared.generation, running.generation);
+        assert_eq!(prepared.candidate["mixedPort"], raw["mixedPort"]);
+        assert_eq!(rt.config.current().unwrap(), saved);
+        let mut baseline = rt.runtime_config_baseline.write().unwrap();
+        let accepted = baseline.as_mut().unwrap();
+        accepted.generated = prepared.generated;
+        accepted.deps = prepared.deps;
+    }
+    server.abort();
 }
 
 /// Running TUN baseline whose accepted tailnet host suppresses the user's
@@ -5392,6 +5536,7 @@ async fn weak_legacy_held_context_filters_preview_candidate_and_confirmed_source
             &raw,
             &target,
             &original.deps.observed_tailnet_addresses,
+            None,
         );
         assert_eq!(
             projected.contains_key("ts"),

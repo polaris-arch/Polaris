@@ -775,13 +775,15 @@ impl ProxyRuntime {
             .unwrap_or_else(PoisonError::into_inner)
             .observed_for_config(raw, &user)
     }
-    /// Runtime candidate may only subtract incompatible accepted planning hosts.
-    /// It must not replace accepted physical TUN facts with a newer STATUS snapshot.
+    /// Ordinary edits can only subtract incompatible accepted planning hosts.
+    /// Only a host reconciliation can advance the running TUN to its own writer's
+    /// latest roster. Keep warm hosts until a complete frame confirms withdrawal.
     pub(super) fn accepted_tailnet_for_config(
         &self,
         accepted: &Value,
         target: &Value,
         hosts: &ObservedTailnetAddresses,
+        refresh_generation: Option<u64>,
     ) -> ObservedTailnetAddresses {
         let (Ok(previous), Ok(next)) = (
             serde_json::from_value::<UserConfig>(accepted.clone()),
@@ -793,6 +795,9 @@ impl ProxyRuntime {
             .tailnet_routes
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let writer = state.active.as_ref().filter(|context| {
+            Some(context.generation) == refresh_generation && !context.suspended && !state.limited
+        });
         let mut ids = std::collections::BTreeSet::new();
         let mut result = BTreeMap::new();
         for server in &next.servers {
@@ -827,7 +832,16 @@ impl ProxyRuntime {
             {
                 continue;
             }
-            if let Some(hosts) = hosts.get(&server.id) {
+            let current = writer
+                .filter(|context| context.bindings.contains_key(&server.id))
+                .and_then(|context| {
+                    state
+                        .history
+                        .get(&server.id)
+                        .filter(|history| history.fresh_token == Some(context.token))
+                })
+                .map(|history| &history.hosts);
+            if let Some(hosts) = current.or_else(|| hosts.get(&server.id)) {
                 result.insert(server.id.clone(), hosts.clone());
             }
         }
@@ -1023,8 +1037,8 @@ impl ProxyRuntime {
         Some(gaps)
     }
 
-    /// 诊断写代在实际文件写入前进入奇数、结束后回偶数；锁使并发写者不能互相抵消奇数窗口。
-    /// 这只影响报告证据，不改变文件内容或运行路由。
+    /// 写入前进入奇数、结束后回偶数。诊断和 Windows 路由观察共用这个变化信号，
+    /// 写入完成本身不代表 Core 已接收文件或系统路由已更新。
     pub(super) fn write_tailnet_file_with_epoch(
         &self,
         path: &std::path::Path,

@@ -173,14 +173,13 @@ pub fn has_catch_all(cidrs: &[String]) -> bool {
 ///
 /// 三个来源，都是**配置期已知**的段（这正是 `is_mesh_protocol` / `is_mesh_node` 的判据）：
 ///  - WireGuard：`allowedIPs` 去 catch-all；WARP 没有子网广播能力，恒为空；
-///  - Tailscale：**有观测 ⇒ 观测段（`/32`、`/128`）；无观测 ⇒ tailnet 两族默认段**，再 ∪ `routes`
-///    去 catch-all。取代而非并集的完整理由见 [`ObservedTailnetAddresses`] 的「# 语义」一节；
-///  - openconnect / openvpn-client：用户在 `meshRoutes` 里显式声明的段（这两个协议的段本由服务端
-///    运行期 push、配置期不可知，故只认用户手填的那份）。
+///  - Tailscale：观测到的主机地址、MagicDNS 服务地址及显式 `routes`，不推断整段网段。
+///    见 [`ObservedTailnetAddresses`]；
+///  - 其余支持 `meshRoutes` 的协议只认用户显式声明的网段，去掉全隧道段。
 ///
 /// 非组网协议 → `[]`。
 ///
-/// `observed` 为调用方过滤后的 host 规划输入；空/全非法输入只保留显式 routes。
+/// `observed` 为调用方过滤后的 host 规划输入。
 pub fn endpoint_forced_route_cidrs(
     server: &ServerConfig,
     observed: &ObservedTailnetAddresses,

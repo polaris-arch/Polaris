@@ -1140,8 +1140,9 @@ fn observe_rule_resources(paths: &BTreeSet<PathBuf>) -> ObservedRuleResources {
 #[derive(Clone, Copy)]
 enum RuleSourceRecovery<'a> {
     Disabled,
+    WindowsTailnet,
     Observed(&'a ObservedRuleResources),
-    BuiltinRepair(&'a ObservedRuleResources),
+    BuiltinRepair(&'a ObservedRuleResources, &'a [String]),
     Retry(
         &'a ObservedRuleResources,
         &'a [RejectedRuleSource],
@@ -1505,6 +1506,14 @@ pub(crate) struct RuntimeApplyResult {
     pub restart_required: bool,
 }
 impl RuntimeApplyResult {
+    fn plan_precondition_rejected(&self) -> bool {
+        self.status == "rejected"
+            && self
+                .reasons
+                .iter()
+                .any(|reason| reason.code == PLAN_PRECONDITION_CHANGED)
+    }
+
     pub(crate) fn awaits_app_durability(&self) -> bool {
         self.status == "hotDurabilityPending"
             && self.persistence_mode.as_deref() == Some("app_authoritative_regeneration")
@@ -3315,6 +3324,7 @@ impl ProxyRuntime {
         let mut initial_reconcile = !accepted.is_empty();
         let mut unsettled = None::<(String, _)>;
         let mut rejected_builtin = None::<ObservedRuleResources>;
+        let mut tailnet_epoch = 0;
         let owner = Arc::downgrade(self);
         tokio::spawn(async move {
             loop {
@@ -3325,6 +3335,13 @@ impl ProxyRuntime {
                 let Some(paths) = runtime.watched_rule_resource_paths(generation) else {
                     break;
                 };
+                if runtime.helper.platform() == Platform::Win
+                    && runtime
+                        .reconcile_windows_tailnet(generation, &mut tailnet_epoch)
+                        .await
+                {
+                    continue; // publication replaced the baseline and its watched paths
+                }
                 let observed = observe_rule_resources(&paths);
                 if rejected_builtin.as_ref() == Some(&observed) {
                     continue;
@@ -3397,7 +3414,7 @@ impl ProxyRuntime {
                     continue;
                 }
                 let Some(receipt) = runtime
-                    .reconcile_running_config(generation, Some(&changed), &[])
+                    .reconcile_running_config(generation, RuleSourceRecovery::Observed(&changed))
                     .await
                 else {
                     continue;
@@ -3423,15 +3440,35 @@ impl ProxyRuntime {
         });
     }
 
-    /// Rebuild the accepted running policy against current facts and hot apply
-    /// it. `observed` names the rule files that changed and limits the plan to
-    /// rule-source impacts; `None` is a host fact change (forwarding) that Core
-    /// plans like any other running policy rebuild.
+    // Core watches the tailnet file, but Windows can still exclude these hosts
+    // before they reach Core. Coalesce writes and retry on the next observation
+    // if a concurrent publication moved the graph during Plan or Apply.
+    async fn reconcile_windows_tailnet(self: &Arc<Self>, generation: u64, seen: &mut u64) -> bool {
+        let epoch = self.tailnet_file_write_epoch.load(Ordering::SeqCst);
+        if epoch == *seen || !epoch.is_multiple_of(2) {
+            return false;
+        }
+        let Ok(_serial) = self.switch_serial.try_lock() else {
+            return false;
+        };
+        let Some(receipt) = self
+            .reconcile_running_config(generation, RuleSourceRecovery::WindowsTailnet)
+            .await
+        else {
+            return false;
+        };
+        if receipt.status != "conflict" && !receipt.plan_precondition_rejected() {
+            *seen = epoch;
+        }
+        receipt.status == "hotApplied"
+    }
+
+    /// Rebuild only the accepted running policy. A rule file repair is limited
+    /// to rule-source impacts. Forwarding and tailnet changes also affect TUN.
     async fn reconcile_running_config(
         self: &Arc<Self>,
         generation: u64,
-        observed: Option<&ObservedRuleResources>,
-        repaired_tags: &[String],
+        rule_source_recovery: RuleSourceRecovery<'_>,
     ) -> Option<RuntimeApplyResult> {
         if self.gate.try_idle_generation() != Some(generation)
             || !self.core_running()
@@ -3459,15 +3496,10 @@ impl ProxyRuntime {
         else {
             return None;
         };
-        let rule_source_recovery = match observed {
-            None => RuleSourceRecovery::Disabled,
-            Some(observed) if repaired_tags.is_empty() => RuleSourceRecovery::Observed(observed),
-            Some(observed) => {
-                crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, repaired_tags);
-                RuleSourceRecovery::BuiltinRepair(observed)
-            }
-        };
-        // A file or forwarding change can rebuild the accepted policy, never
+        if let RuleSourceRecovery::BuiltinRepair(_, tags) = rule_source_recovery {
+            crate::runtime::geo_seed::clear_builtin_geo_metadata(&mut running, tags);
+        }
+        // A file or host change can rebuild the accepted policy, never
         // the saved listener ports still waiting for confirmation.
         let (client, pending) = match Box::pin(self.prepare_runtime_candidate(
             running,
@@ -3484,7 +3516,10 @@ impl ProxyRuntime {
             Err(result) => return Some(*result),
         };
         if pending.generation != generation
-            || observed.is_some() && !rule_source_impacts_only(&pending.plan)
+            || matches!(
+                rule_source_recovery,
+                RuleSourceRecovery::Observed(_) | RuleSourceRecovery::BuiltinRepair(..)
+            ) && !rule_source_impacts_only(&pending.plan)
             || pending
                 .host_plan
                 .as_ref()
@@ -3509,12 +3544,13 @@ impl ProxyRuntime {
         paths: &BTreeSet<PathBuf>,
         repaired_tags: &[String],
     ) -> Option<RuntimeApplyResult> {
-        self.reconcile_running_config(
-            generation,
-            Some(&observe_rule_resources(paths)),
-            repaired_tags,
-        )
-        .await
+        let files = observe_rule_resources(paths);
+        let source = if repaired_tags.is_empty() {
+            RuleSourceRecovery::Observed(&files)
+        } else {
+            RuleSourceRecovery::BuiltinRepair(&files, repaired_tags)
+        };
+        self.reconcile_running_config(generation, source).await
     }
 
     /// Host forwarding moved the selected TUN between local-only and full. Core
@@ -3526,7 +3562,8 @@ impl ProxyRuntime {
         generation: u64,
     ) -> Option<RuntimeApplyResult> {
         let _serial = self.switch_serial.lock().await;
-        self.reconcile_running_config(generation, None, &[]).await
+        self.reconcile_running_config(generation, RuleSourceRecovery::Disabled)
+            .await
     }
 
     #[cfg(target_os = "android")]
@@ -5616,11 +5653,19 @@ impl ProxyRuntime {
             }
         }
 
+        let refresh_tailnet = matches!(rule_source_recovery, RuleSourceRecovery::WindowsTailnet);
         deps.observed_tailnet_addresses = self.accepted_tailnet_for_config(
             &previous_raw,
             &candidate,
             &baseline.deps.observed_tailnet_addresses,
+            refresh_tailnet.then_some(generation),
         );
+        if refresh_tailnet
+            && (!typed.proxy_mode_type.is_tun()
+                || deps.observed_tailnet_addresses == baseline.deps.observed_tailnet_addresses)
+        {
+            return decline(RuntimeApplyResult::status("skipped"));
+        }
         let (log_level, disable_log_file) = super::core_log::log_axes_from_config(&candidate);
         deps.log_level = log_level;
         deps.disable_log_file = disable_log_file;
@@ -6245,7 +6290,7 @@ impl ProxyRuntime {
             previous_raw.get("selectedServerId") != candidate.get("selectedServerId");
         let builtin_repair_is_current = || {
             selector_intents.is_empty()
-                && matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(files)
+                && matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(files, _)
                 if !files.is_empty() && files.iter().all(|(path, stamp)| {
                     stamp.is_some() && RuleResourceStamp::read(path) == *stamp
                 }))
@@ -6278,6 +6323,9 @@ impl ProxyRuntime {
             }
             Err(_) => false,
         };
+        if stale_plan && refresh_tailnet {
+            return decline(RuntimeApplyResult::status("conflict"));
+        }
         if stale_plan
             && !prospective
             && replan_owner_is_current()
@@ -6308,7 +6356,7 @@ impl ProxyRuntime {
                 plan = client
                     .plan_runtime_config(plan_request(&capabilities, config_content))
                     .await;
-                if matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(_))
+                if matches!(rule_source_recovery, RuleSourceRecovery::BuiltinRepair(..))
                     && !builtin_repair_is_current()
                 {
                     return decline(RuntimeApplyResult::status("conflict"));
@@ -7143,11 +7191,7 @@ impl ProxyRuntime {
             intent,
             revision: admitted_saved_revision,
         };
-        let precondition_rejected = result.status == "rejected"
-            && result
-                .reasons
-                .iter()
-                .any(|reason| reason.code == PLAN_PRECONDITION_CHANGED);
+        let precondition_rejected = result.plan_precondition_rejected();
         if replans_left > 0 && precondition_rejected && owner.is_current(self) {
             // Retry this saved edit with a fresh plan, never resend its Apply.
             // Keep intermediate rejections out of the pending-change UI.
