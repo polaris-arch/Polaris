@@ -33,6 +33,85 @@ fn destruction_during_registration_is_not_lost_when_the_binding_is_published() {
     assert_eq!(bound.presence(), PopupWindowPresence::Destroyed);
 }
 use std::cell::{Cell, RefCell};
+use std::sync::Mutex;
+
+#[test]
+fn terminal_enqueue_failure_and_observed_destruction_keep_distinct_custody() {
+    struct NativeCloseProbe {
+        window: TrackedPopupWindow<u64>,
+        refused: AtomicBool,
+        queued: Mutex<Vec<u64>>,
+    }
+
+    impl PopupTransport for NativeCloseProbe {
+        fn window_presence(&self) -> PopupWindowPresence {
+            self.window.presence()
+        }
+
+        fn send_state(&self, _: PopupPublication<'_>) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn set_content_height(&self, _: u32) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn enqueue_close(&self) -> Result<(), String> {
+            if self.refused.load(Ordering::Relaxed) {
+                return Err("event loop refused delivery".into());
+            }
+            self.queued.lock().unwrap().push(*self.window.handle());
+            Ok(())
+        }
+    }
+
+    fn attach(id: u64) -> (Arc<NativeCloseProbe>, PopupDestroyedWitness) {
+        let mut callback = None;
+        let window = TrackedPopupWindow::track(id, |_, witness| callback = Some(witness));
+        let transport = Arc::new(NativeCloseProbe {
+            window,
+            refused: AtomicBool::new(false),
+            queued: Mutex::new(Vec::new()),
+        });
+        (transport, callback.expect("one observer for this exact handle"))
+    }
+
+    let (old, destroyed) = attach(41);
+    let mut terminal = RuntimePopupSession::new(old.clone());
+    let _ = terminal.seed(UpdatePopupState::no_update(Some("v2".into())));
+    let receipt = terminal.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
+    let mut slot = Some(terminal);
+
+    old.refused.store(true, Ordering::Relaxed);
+    assert_eq!(
+        receipt.dismiss_attached(&mut slot),
+        Err("event loop refused delivery".into())
+    );
+    assert!(receipt.matches(slot.as_ref().unwrap()));
+    assert!(old.queued.lock().unwrap().is_empty());
+    assert_eq!(old.window_presence(), PopupWindowPresence::Attached);
+
+    old.refused.store(false, Ordering::Relaxed);
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(true));
+    assert!(slot.is_none());
+    assert_eq!(*old.queued.lock().unwrap(), [41]);
+    assert_eq!(old.window_presence(), PopupWindowPresence::Attached);
+
+    // The adapter now receives the physical event and may release custody
+    // of the tracked handle. The retired receipt never admits a second close.
+    destroyed.observe_destroyed();
+    assert_eq!(old.window_presence(), PopupWindowPresence::Destroyed);
+    let (current, _) = attach(42);
+    let mut reopened = RuntimePopupSession::new(current.clone());
+    let _ = reopened.seed(UpdatePopupState::no_update(Some("v3".into())));
+    let current_receipt = reopened.auto_close_receipt(PopupPhase::NoUpdate).unwrap();
+    slot = Some(reopened);
+    assert_eq!(receipt.dismiss_attached(&mut slot), Ok(false));
+    assert!(current_receipt.matches(slot.as_ref().unwrap()));
+    assert!(current.queued.lock().unwrap().is_empty());
+    destroyed.observe_destroyed();
+    assert_eq!(current.window_presence(), PopupWindowPresence::Attached);
+}
 
 /// 记录型 transport：把推送过的状态与窗高留痕，供断言。
 #[derive(Debug, Default)]
