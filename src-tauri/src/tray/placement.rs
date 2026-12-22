@@ -4,7 +4,7 @@
 //! 两项已随浮层窗域迁走，此处不再经 façade 中转）。
 
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize};
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use tauri::{Position, Size};
 
 use super::window::{anchor, TRAY_EDGE_GAP_LOGICAL};
@@ -72,7 +72,7 @@ pub(super) struct OverlayPlacement {
     pub(super) scale_factor: f64,
 }
 
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn physical_tray_rect(rect: tauri::Rect) -> Option<PhysicalRect> {
     let (Position::Physical(p), Size::Physical(s)) = (rect.position, rect.size) else {
         return None;
@@ -186,7 +186,7 @@ pub(super) fn overlay_placement(
 
 /// 首帧前播种托盘边缘，供 CSS 把卡片的透明留白移到**远离**系统栏的一侧；四个方向的外边距总量不变，
 /// 所以不会让 `tray_resize` 高度或固定窗宽发生二次抖动。运行期热开到另一块屏时由同一个 setter 更新。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn tray_edge_boot_script(edge: TrayEdge) -> String {
     format!(
         r#"(function () {{

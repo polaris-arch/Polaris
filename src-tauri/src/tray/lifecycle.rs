@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 pub(super) use polaris_system_integration::tray_overlay::{OverlayLifecycle, OverlayReveal};
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 pub(super) use polaris_system_integration::tray_overlay::OverlayOpenAction;
 
 #[derive(Clone, Copy)]

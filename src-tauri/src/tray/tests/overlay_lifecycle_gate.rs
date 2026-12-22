@@ -254,12 +254,32 @@ fn mac_overlay_contract_is_nonactivating_and_never_uses_tauri_focus() {
 }
 
 #[test]
-fn linux_returns_before_any_tray_webview_lookup_or_construction() {
-    let tray_rs = tray_rs();
-    let build = crate::commands::guard_scan::top_level_fn_body(&tray_rs, "fn build_overlay(");
-    let linux = build.find("if cfg!(target_os = \"linux\")").expect("Linux guard");
-    let lookup = build.find("app.get_webview_window(TRAY_LABEL)").expect("overlay lookup");
-    assert!(linux < lookup && build[linux..lookup].contains("return None;"));
+fn native_menu_platforms_do_not_compile_the_tray_webview_cold_chain() {
+    let host_cfg = "#[cfg(any(target_os = \"macos\", target_os = \"windows\"))]";
+    let window = crate_code("tray/window.rs");
+    for item in [
+        "const TRAY_PAGE:",
+        "const TRAY_BLUR_DISMISS_JS:",
+        "fn build_overlay(",
+        "fn queue_overlay_build(",
+        "fn schedule_overlay_ready_timeout(",
+        "pub(super) fn notify_screen_change_remeasure(",
+        "pub fn toggle_overlay(",
+    ] {
+        assert!(window.contains(&format!("{host_cfg}\n{item}")), "{item}");
+    }
+    assert!(!window.contains("surface_color(native_dark("));
+
+    let lib = crate_code("lib.rs");
+    let lib = lib.split_whitespace().collect::<String>();
+    let cfg = host_cfg.split_whitespace().collect::<String>();
+    assert!(lib.contains(&format!("{cfg}tray.on_tray_icon_event(")));
+    assert!(lib.contains("TrayInteractionMode::NativeMenu=>{"));
+    assert!(lib.contains("tray::prewarm_overlay_if_enabled(app.handle());"));
+    assert!(lib.contains("tray::tray_take_pending_screen,"));
+
+    let commands = crate_code("tray/commands.rs");
+    assert!(commands.contains("request.dispatch(&mut TauriTrayMainHost(app));"));
 }
 
 #[test]

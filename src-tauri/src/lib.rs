@@ -1437,6 +1437,7 @@ pub fn run() {
             let handle = app.handle();
             #[cfg(desktop)]
             let tray_present = if let Some(tray) = handle.tray_by_id("main") {
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 use tauri::tray::TrayIconEvent;
 
                 match tray_interaction_mode(Platform::current()) {
@@ -1466,7 +1467,6 @@ pub fn run() {
 
                 // macOS/Windows：左键、右键（mac 双指辅助点按同样归为 Right）抬起都
                 // toggle 自绘浮层，不再把托盘图标点击解读为突然唤出主窗。主窗只由浮层里的明确入口唤出。
-                // Linux 即使某个 host 偶发派发事件，判定也会拒绝，避免与原生菜单叠开。
                 // `rect` 是图标真实屏幕矩形，用于浮层定位。
                 //
                 // 「拖动托盘图标 → 浮层跟隐藏」为何不在此接：`TrayIconEvent` 只有 Click/DoubleClick/Enter/
@@ -1474,6 +1474,7 @@ pub fn run() {
                 // 触发，且不带按钮状态无法区分「拖动」与「划过」→ 拿来 hide 会误关浮层。故不接（避免又一个
                 // 不可靠通道）。点窗外的隐藏由浮层 `Focused(false)` 覆盖（见 tray::window::build_overlay）；「mac 上
                 // Cmd 拖动菜单栏图标时浮层是否失焦」本机（Linux）验不了 → 列入真机待验（见 review-queue）。
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 tray.on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button,

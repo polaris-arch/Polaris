@@ -350,7 +350,7 @@ pub(crate) const fn tray_interaction_mode(platform: Platform) -> TrayInteraction
 /// macOS/Windows 的左/右键是否应切换托盘浮层。只在按键抬起时执行，
 /// 避免一次点击的 down/up 两帧各触发一次；macOS 双指辅助点按由系统归为 Right，与左键同语义。
 /// Linux/未知平台由原生菜单持有事件，任何偶发派发都忽略，防止两个菜单叠开。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 #[must_use]
 pub(crate) fn tray_click_toggles_overlay(
     platform: Platform,

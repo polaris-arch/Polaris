@@ -10,9 +10,7 @@
 //!   否则整个 React 主应用（i18n/路由/全部 provider）会挂进这个小浮层，且主窗白屏自愈门
 //!   （`window_health.rs` 只认 `label=="main"`）会对着浮层误判。
 //! - frameless（`decorations:false`）+ `always_on_top` + `skip_taskbar` + 不可 resize + 初始 hidden。
-//! - **透明**仅 mac/win（配合卡片圆角 + 1px 边框 + 贴菜单栏 native 间隙，无箭头「面板风」、无阴影）；**Linux 恒不透明**（透明窗在无合成器/部分 WM 下
-//!   =黑块或鼠标穿透，与主窗 `transparent:false` 白屏逃生门同一顾虑）——用卡片 surface 同色实底兜底，
-//!   方角可接受（对齐主窗「Linux 方窗 + 前端小圆角」既定取舍）。
+//! - macOS/Windows 透明浮层（圆角 + 1px 边框，贴菜单栏空隙；无箭头、无系统阴影）。Linux 不构建浮层 WebView。
 //!
 //! # 生命周期
 //!
@@ -72,7 +70,7 @@ use placement::PhysicalRect;
 #[cfg(desktop)]
 pub use platform::pin_tray_autosave_name;
 pub(crate) use transition::enter_lightweight_transition;
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use window::toggle_overlay;
 pub(crate) use window::{prewarm_overlay_if_enabled, reconcile_overlay_retention};
 

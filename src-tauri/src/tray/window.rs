@@ -10,18 +10,16 @@ use std::time::{Duration, Instant};
 use polaris_system_integration::tray_overlay::{ClaimedOverlayReveal, OverlayPresenter};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::lifecycle::{
     overlay_retention_action, rollback_owned_exit_guard, should_arm_last_webview_exit_guard,
     OverlayRetentionAction, OverlayReveal,
 };
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::lifecycle::{OverlayOpenAction, OverlayOpenProbe};
-#[cfg(target_os = "linux")]
-use super::model::{native_dark, surface_color};
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::placement::{
     default_tray_edge, overlay_placement, physical_tray_rect, tray_edge_boot_script,
 };
@@ -34,7 +32,7 @@ use super::platform::{
 use super::{TrayOverlay, TRAY_LABEL};
 
 /// 浮层页面入口（vite 多入口产物；dev 态由 devUrl 提供 `/tray.html`）。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const TRAY_PAGE: &str = "tray.html";
 
 /// 浮层「点击窗外即收起」的**替代 dismiss**（defect#3a）。
@@ -47,7 +45,7 @@ const TRAY_PAGE: &str = "tray.html";
 /// 走 `initialization_script`（主进程注入，先于页面脚本、不受页面 CSP `script-src` 限制；与
 /// `update_popup` 同款注入手法）——故**无需**改前端 TS。防御式取 `__TAURI_INTERNALS__.invoke`
 /// （Tauri v2 注入的 IPC 桥；缺失即静默不动，非 Tauri 预览态不报错）。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const TRAY_BLUR_DISMISS_JS: &str = r#"
 (function () {
   window.addEventListener('blur', function () {
@@ -81,7 +79,7 @@ pub(super) const TRAY_MAX_HEIGHT_LOGICAL: f64 = 720.0;
 
 /// 浮层「刚被隐藏」的去抖窗口：托盘图标点击会先让浮层失焦（→ 自动隐藏），
 /// 若紧接着的 Click 事件在此窗口内到达，视为「点击图标关闭」，不再重开（否则闪一下又弹回）。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const REOPEN_DEBOUNCE_MS: u128 = 300;
 
 /// 用户关闭 `keepTrayMenuWarm` 后，托盘浮层隐藏至此时限才自动回收。
@@ -92,10 +90,10 @@ const KEEP_TRAY_MENU_WARM_KEY: &str = "keepTrayMenuWarm";
 
 /// 冷建后 renderer 最晚应回报 ready 的时间。超时不把空壳漏给用户，而是回收这次坏实例；下一次点击
 /// 可重新创建。正常真机冷建约 237ms，这里留出数量级余量只兜白屏/IPC 断路，不参与日常体验时序。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 const TRAY_READY_TIMEOUT_SECS: u64 = 5;
 
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn store_anchor(app: &AppHandle, rect: tauri::Rect) {
     let Some(rect) = physical_tray_rect(rect) else {
         return;
@@ -120,14 +118,14 @@ fn mark_hidden(app: &AppHandle) {
     }
 }
 
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn recently_hidden(app: &AppHandle) -> bool {
     app.try_state::<TrayOverlay>()
         .and_then(|state| state.last_hidden.lock().ok().and_then(|g| *g))
         .is_some_and(|t| t.elapsed().as_millis() < REOPEN_DEBOUNCE_MS)
 }
 
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn begin_open_probe(app: &AppHandle, cold: bool) {
     if let Some(state) = app.try_state::<TrayOverlay>() {
         if let Ok(mut probe) = state.open_probe.lock() {
@@ -209,12 +207,8 @@ fn hide_overlay_with_reason(app: &AppHandle, explicit: bool) {
 
 /// 创建一代浮层窗。调用方保证它已跳出托盘点击分发帧；`generation` 同时注入 renderer，ready 回执
 /// 必须携带同一代次才有资格上屏。**非致命**：失败返回 `None`，不自作主张唤出主窗。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn build_overlay(app: &AppHandle, generation: u64) -> Option<tauri::WebviewWindow> {
-    // The Linux release frontend has no tray renderer; the native menu owns its ingress.
-    if cfg!(target_os = "linux") {
-        return None;
-    }
     if let Some(win) = app.get_webview_window(TRAY_LABEL) {
         return Some(win); // 已建（幂等）
     }
@@ -289,16 +283,6 @@ fn build_overlay(app: &AppHandle, generation: u64) -> Option<tauri::WebviewWindo
     {
         builder = builder.transparent(true).shadow(false);
     }
-    // Linux 恒不透明（透明窗在无合成器/部分 WM 下=黑块或穿透）：卡片 surface 同色实底兜底。
-    // 底色按 `config.uiTheme` 折算（B）——此前硬编码深色 surface，浅色用户每次弹浮层都先闪一格深色底
-    // （浮层 WebView 在 120s 保温期内复用、show 即上屏，webview 重绘在其后）。运行期改主题由
-    // [`toggle_overlay`] 的 `set_background_color` 跟进（同一代窗口不重建，建窗时这一次只管首次）。
-    #[cfg(target_os = "linux")]
-    {
-        builder = builder
-            .transparent(false)
-            .background_color(surface_color(native_dark(app)));
-    }
 
     let win = match builder.build() {
         Ok(w) => w,
@@ -370,7 +354,7 @@ fn build_overlay(app: &AppHandle, generation: u64) -> Option<tauri::WebviewWindo
 ///
 /// 屏幕换代与「用户想看菜单」无关，为一条状态通知去冷建 WebView 是净亏（`keepTrayMenuWarm=false`
 /// 时窗本来就该躺在回收态）；下一次展开的腿 A 本来就会量。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn notify_screen_change_remeasure(app: &AppHandle) {
     let Some(win) = app.get_webview_window(TRAY_LABEL) else {
         return;
@@ -382,7 +366,7 @@ pub(super) fn notify_screen_change_remeasure(app: &AppHandle) {
 
 /// 把冷建排到托盘点击回调返回之后：W18 已证实 WebView 建/销不能跑在 OS 消息分发栈内；同一纪律
 /// 适用于托盘 `Click` 回调。renderer 未 ready 前窗口保持 hidden，避免空壳和加载期 blur 竞态。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn queue_overlay_build(app: &AppHandle, generation: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -416,7 +400,7 @@ fn queue_overlay_build(app: &AppHandle, generation: u64) {
     });
 }
 
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn schedule_overlay_ready_timeout(app: &AppHandle, generation: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -476,10 +460,6 @@ pub(super) fn show_ready_overlay(
     claimed: ClaimedOverlayReveal,
 ) {
     invalidate_overlay_reclaim(app);
-    #[cfg(target_os = "linux")]
-    {
-        let _ = win.set_background_color(Some(surface_color(native_dark(app))));
-    }
     if let Err(e) = claimed.present(&mut WebOverlayPresenter { window: win }) {
         log::warn!("托盘浮层显示失败：{e}");
         return;
@@ -521,7 +501,7 @@ impl OverlayPresenter for WebOverlayPresenter<'_> {
 ///
 /// 可见 → 隐藏（toggle off）；不可见 → 定位到托盘所在屏角 + 显示 + 聚焦。
 /// 浮层创建失败 → 本次点击 no-op；不把「托盘菜单」意图突然放大成主窗。
-#[cfg(desktop)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn toggle_overlay(app: &AppHandle, rect: Option<tauri::Rect>) {
     // 事件 rect 自身就是物理像素，不依赖浮层窗是否已建、当前落在哪块屏。先存锚点，冷建与热开共用；
     // 即便本次点击是关闭，下次打开也从最新托盘位置起步。
