@@ -11,7 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 use super::{fetch_releases_json, updater_downloader};
 use crate::response::{ok_void, ApiResponse};
 use crate::runtime::update_popup::show_update_popup;
-use crate::runtime::updater::UpdaterRuntime;
+use crate::runtime::updater::{PassivePopupDismissal, UpdaterRuntime};
 use crate::runtime::{update_install, AppRuntime};
 use polaris_updater::github::{
     check_app_update, check_app_update_release_only, resolve_current_app_release, strip_v,
@@ -2109,6 +2109,15 @@ pub(crate) async fn dispatch_popup_input(
             json!({ "handled": false, "reason": "popup-closed" }),
         ));
     };
+    if let Some(result) = state.updater().dismiss_passive_popup_input(input) {
+        return Ok(match result {
+            Ok(PassivePopupDismissal::Dismissed) => ApiResponse::ok(json!({ "handled": true })),
+            Ok(PassivePopupDismissal::Rejected(reason)) => {
+                ApiResponse::ok(json!({ "handled": false, "reason": reason.wire() }))
+            }
+            Err(error) => ApiResponse::err(error),
+        });
+    }
     let (popup, admitted) = match state.updater().popup_action(input) {
         Ok(action) => action,
         Err(reason) => {
@@ -2147,16 +2156,10 @@ pub(crate) async fn dispatch_popup_input(
             })
         }
         PopupAction::Later | PopupAction::Close | PopupAction::Cancel => {
-            let u = state.updater();
-            Ok(
-                match u.dismiss_popup_action(admitted, popup.action) {
-                    Ok(true) => ApiResponse::ok(json!({ "handled": true })),
-                    Ok(false) => {
-                        ApiResponse::ok(json!({ "handled": false, "reason": "stale-publication" }))
-                    }
-                    Err(e) => ApiResponse::err(e),
-                },
-            )
+            // Already dispatched above; do not add a second execution path.
+            Ok(ApiResponse::ok(
+                json!({ "handled": false, "reason": "stale-publication" }),
+            ))
         }
         // 真下载（**不再假装未接线，也不假装已开始**：下面这条路径确实会把包下下来）。
         PopupAction::Update | PopupAction::Retry => {

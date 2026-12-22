@@ -43,6 +43,12 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod custody;
 use custody::UpdateCustody;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PassivePopupDismissal {
+    Dismissed,
+    Rejected(PopupActionRejection),
+}
+
 /// `core-manifest.json` 的编译期嵌入。
 ///
 /// 清单是**构建期生成**的常量（随包内核的版本与来源），故编译期嵌入语义正确，
@@ -396,6 +402,39 @@ impl UpdaterRuntime {
             .lock()
             .map_err(|e| format!("popup 锁中毒: {e}"))?;
         dismiss_orphaned_popup(slot.as_ref(), enqueue_invoking_window_close)
+    }
+
+    /// Close, Later, and Cancel affect presentation only. Admit and enqueue
+    /// against one owner under one lock, without a host or a label lookup.
+    pub(crate) fn dismiss_passive_popup_input(
+        &self,
+        input: PopupActionInput,
+    ) -> Option<Result<PassivePopupDismissal, String>> {
+        use PassivePopupDismissal::{Dismissed, Rejected};
+
+        let action = match input {
+            PopupActionInput::FromFrame(_, action) | PopupActionInput::LegacyUnstamped(action) => action,
+        };
+        if !matches!(action, PopupAction::Close | PopupAction::Later | PopupAction::Cancel) {
+            return None;
+        }
+
+        Some((|| {
+            let mut slot = match self.popup.lock() {
+                Ok(slot) => slot,
+                Err(_) => return Ok(Rejected(PopupActionRejection::Closed)),
+            };
+            let Some(session) = slot.as_ref() else {
+                return Ok(Rejected(PopupActionRejection::Closed));
+            };
+            if let Err(reason) = admit_popup_action(Some(session), input) {
+                return Ok(Rejected(reason));
+            }
+            session.transport().enqueue_close()?;
+            // Enqueue failure preserves the owner; success is not physical destruction.
+            *slot = None;
+            Ok(Dismissed)
+        })())
     }
 
     /// Revalidate the admitted invitation and enqueue close against its bound

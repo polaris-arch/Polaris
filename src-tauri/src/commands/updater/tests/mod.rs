@@ -1333,7 +1333,8 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     assert!(reserve < await_check);
     assert!(owned.contains("update_download_inner(app, state, info, Some(operation)).await"));
     assert!(!owned[await_check..].contains("popup_state()"));
-    assert_eq!(owned.matches("u.dismiss_popup_action(admitted, popup.action)").count(), 2);
+    assert_eq!(owned.matches("u.dismiss_popup_action(admitted, popup.action)").count(), 1);
+    assert!(owned.contains("state.updater().dismiss_passive_popup_input(input)"));
     let plain = top_level_fn_body(src(), "pub async fn update_download(");
     assert!(plain.contains("update_download_inner(app, state, update_info, None).await"));
     let host = top_level_fn_body(src(), "async fn update_download_inner(");
@@ -2021,7 +2022,11 @@ fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
         .find("let (popup, admitted) = match state.updater().popup_action(input)")
         .expect("executor must admit the original input with its frame stamp");
     let effects = executor.find("match popup.action").expect("dispatch admitted effects");
-    assert!(same_app < owner && owner < admit && admit < effects);
+    let passive = executor
+        .find("state.updater().dismiss_passive_popup_input(input)")
+        .expect("passive presentation intents use the host-free atomic owner");
+    assert!(same_app < owner && owner < passive && passive < admit && admit < effects);
+    assert!(executor[passive..admit].contains("reason.wire()"));
     assert!(executor[admit..effects].contains("reason.wire()"));
     assert!(
         !executor.contains("LegacyUnstamped"),
@@ -2234,6 +2239,15 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     assert!(lock < dismiss);
     assert!(!timer.contains("get_webview_window"));
 
+    let passive = impl_method_body(&owner, "    pub(crate) fn dismiss_passive_popup_input(");
+    let scope = passive.find("PopupAction::Close | PopupAction::Later | PopupAction::Cancel)").unwrap();
+    let lock = passive.find(".lock()").unwrap();
+    let admitted = passive.find("admit_popup_action(Some(session), input)").unwrap();
+    let queued = passive.find("session.transport().enqueue_close()?;").unwrap();
+    let clear = passive.find("*slot = None").unwrap();
+    assert!(scope < lock && lock < admitted && admitted < queued && queued < clear);
+    assert_eq!(passive.matches(".lock()").count(), 1);
+    assert!(!passive.contains("get_webview_window"));
     let close = impl_method_body(&owner, "    pub(crate) fn dismiss_popup_action(");
     let borrow = close.find("Arc::clone(session.transport())").unwrap();
     let receipt = close.find("receipt.dismiss(&mut slot").unwrap();
