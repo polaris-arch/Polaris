@@ -457,6 +457,8 @@
     "pendingApplyFailedReason": "اعمال ناموفق بود: {{reason}}",
     "pendingApplying": "در حال اعمال…",
     "pendingApplyingWithStaged": "در حال اعمال… ({{count}} ذخیره‌نشده)",
+    "pendingReconnectScheduled": "اتصال مجدد برنامه‌ریزی شد",
+    "pendingReconnectScheduledWithStaged": "اتصال مجدد برنامه‌ریزی شد ({{count}} ذخیره‌نشده)",
     "pendingBarConfigOnly": "تغییر پیکربندی در انتظار اعمال",
     "pendingBarTitle": "{{count}} تغییر در انتظار اعمال",
     "pendingDetailTip": "برای بررسی تغییرات در انتظار اعمال کلیک کنید",

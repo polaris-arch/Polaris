@@ -435,6 +435,8 @@
     "pendingApplyFailedReason": "套用失敗：{{reason}}",
     "pendingApplying": "套用中…",
     "pendingApplyingWithStaged": "套用中…（{{count}} 項待儲存）",
+    "pendingReconnectScheduled": "已安排重新連線",
+    "pendingReconnectScheduledWithStaged": "已安排重新連線（{{count}} 項待儲存）",
     "pendingBarConfigOnly": "設定變更待套用",
     "pendingBarTitle": "{{count}} 項待套用",
     "pendingDetailTip": "點擊查看待套用的變更",

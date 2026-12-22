@@ -435,6 +435,8 @@
     "pendingApplyFailedReason": "Failed to apply: {{reason}}",
     "pendingApplying": "Applying…",
     "pendingApplyingWithStaged": "Applying… ({{count}} unsaved)",
+    "pendingReconnectScheduled": "Reconnect scheduled",
+    "pendingReconnectScheduledWithStaged": "Reconnect scheduled ({{count}} unsaved)",
     "pendingBarConfigOnly": "Config change pending",
     "pendingBarTitle": "{{count}} pending change(s)",
     "pendingDetailTip": "Click to review pending changes",

@@ -16,6 +16,7 @@
 /* 独立窗口使用与主窗一致的颜色角色。 */
 :root {
   --surface: #131a22;
+  --control: #1e252d;
   --text: #eef1f5;
   --text-dim: #c4cbd4;
   --accent: #7ebbff;
@@ -34,6 +35,7 @@
 
 :root[data-theme='light'] {
   --surface: #fcfdff;
+  --control: #f1f2f4;
   --text: #18212b;
   --text-dim: #3d4854;
   --accent: #0062b2;
@@ -53,6 +55,7 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     --surface: #fcfdff;
+    --control: #f1f2f4;
     --text: #18212b;
     --text-dim: #3d4854;
     --accent: #0062b2;
@@ -206,7 +209,7 @@ body {
   padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--text) 5%, var(--surface));
+  background: var(--control);
   color: var(--text);
   font: 580 12.5px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
   cursor: pointer;

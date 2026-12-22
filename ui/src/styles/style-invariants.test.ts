@@ -298,10 +298,10 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
     expect(capped![0], '封顶了却不给滚 = 超出部分永远看不到').toMatch(/overflow-y:\s*auto/);
   });
 
-  it('坑4 向上弹：popover 用 `bottom` 锚定，不得再用 `top: calc(100% + …)`', () => {
-    // 条 docked 在窗口底部贴状态栏 → 向下弹整块出屏（原型 :3308 同样是向上算的）。
-    // 变异对照：把 bottom 改回 top → 转红。
-    expect(bar, 'popover 又向下弹了（docked 位下会出屏）').not.toMatch(/top:\s*'calc\(100% \+/);
+  it('坑4 明细向上展开并随阅读方向对齐', () => {
+    expect(overrideCss).toMatch(
+      /\.pd-pop\{[^}]*inset-inline-start:\s*0;[^}]*inset-block-end:\s*calc\(100% \+/
+    );
   });
 
   it('`.err` 不再是死态：由合成视图的 `err` 点亮，组件不另判一套', () => {
@@ -341,27 +341,18 @@ describe('pending-bar docked 全局位（P2）：搬家后必然踩的四个坑'
     );
   });
 
-  it('坑6 toast 让位：条展开时 bottom 必须再加一项条高，且与条的真实高度同源', () => {
-    /**
-     * 条 docked 后占据 statusbar 上方 36px，而 `#toast-stack` 的 bottom 只算了状态栏
-     * ⇒ 结构上必然重叠（48px vs 条占 32–68px，压 20px）。内联时代不存在此问题，因为条被
-     * `#s-home` override 成页内卡片、根本不在这个位置。
-     *
-     * 钉的是**关系**不是像素：条高必须由 `--pending-bar-h` 派生（写死 36 就是又造一笔死账 ——
-     * 正是 `--statusbar-h` 那次修掉的同款坑），toast 的让位量必须引用同一个 var。
-     */
-    // ① var 存在且条的高度真的消费它（否则又是个没人用的孤儿常数）。
-    expect(overrideCss, '--pending-bar-h 没定义').toMatch(/--pending-bar-h\s*:/);
-    expect(overrideCss, '条高没走 --pending-bar-h —— 与 toast 的让位量会分叉').toMatch(
-      /\.pending-bar\.show\{[^}]*height:\s*var\(\s*--pending-bar-h\s*\)/
+  it('坑6 toast 给待应用条的真实高度和边距留空', () => {
+    expect(overrideCss, '条应按文案和操作内容增长').toMatch(
+      /\.pending-bar\.show\{[^}]*height:\s*auto/
     );
-    // ② 让位规则存在，且只在条展开时生效（恒加 = 条不在时 toast 平白多浮 36px，就是原缺陷的镜像）。
-    const yieldRule = overrideCss.match(/body:has\([^)]*\.pending-bar\.show[^)]*\)\s*#toast-stack\{([^}]*)\}/);
-    expect(yieldRule, 'toast 没有给条让位 —— 二者必然重叠 20px').not.toBeNull();
-    // ③ 让位量由两个 var 推导，且不含裸数值（写死即死账复发）。
+    expect(bar, '条高应从可换行的真实边框盒获取').toMatch(
+      /setProperty\('--pending-bar-h',[^;]*bar\.getBoundingClientRect\(\)\.height/
+    );
+    const yieldRule = overrideCss.match(/\.win:has\(\.main > \.pending-bar\.show\)\s*#toast-stack\{([^}]*)\}/);
+    expect(yieldRule, 'toast 应给停靠的待应用条留空').not.toBeNull();
     expect(yieldRule![1]).toMatch(/var\(\s*--statusbar-h\s*\)/);
     expect(yieldRule![1]).toMatch(/var\(\s*--pending-bar-h\s*\)/);
-    expect(yieldRule![1], '让位量写死了像素').not.toMatch(/bottom\s*:\s*\d/);
+    expect(yieldRule![1]).toMatch(/var\(\s*--pending-bar-gap\s*\)/);
   });
 });
 

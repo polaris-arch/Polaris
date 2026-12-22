@@ -272,6 +272,7 @@ export function MobilePendingBar(): ReactElement | null {
   const view = composeBarView({
     stagedPhase: stagedPhaseOf(saveStatus, stagedEntries.length),
     pendingPhase,
+    reconnectScheduled: apply.applyId !== undefined,
     stagedCount: stagedEntries.length,
     pendingCount: pendingChangesCount(pending),
     applyError: apply.reason,
