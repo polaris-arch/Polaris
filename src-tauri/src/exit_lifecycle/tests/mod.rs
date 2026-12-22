@@ -127,6 +127,30 @@ fn restart_and_all_quit_entrypoints_consume_the_shared_prepare_gate() {
 }
 
 #[test]
+fn deb_removal_listener_replies_only_after_the_host_commits() {
+    let source = crate_code("deb_removal.rs");
+    let host = top_level_fn_body(&source, "pub(crate) fn listen(");
+    let prepare = host.find("prepare_desktop_exit(&app)").unwrap();
+    let commit = host
+        .find("commit_desktop_exit(&app, ready, ExitKind::Final)")
+        .unwrap();
+    let spawn = host.find("tauri::async_runtime::spawn(task)").unwrap();
+    assert!(prepare < commit && commit < spawn);
+
+    let transport = top_level_fn_body(&source, "pub(crate) fn installed_exit_listener");
+    let installed = transport.find("installed_executable().is_err()").unwrap();
+    let bind = transport.find("UnixListener::bind_addr(&address)").unwrap();
+    let peer = transport.find("peer.uid() == 0").unwrap();
+    let quit = transport.find("Ok(Ok(QUIT))").unwrap();
+    let commit = transport.find("match prepare_and_commit().await").unwrap();
+    let ack = transport.find("client.write_u8(CLEAN_EXIT)").unwrap();
+    let exit = transport.find("exit();").unwrap();
+    assert!(installed < bind && bind < peer && peer < quit && quit < commit);
+    assert!(commit < ack && ack < exit);
+    assert!(!transport.contains("AppHandle") && !transport.contains("tauri::"));
+}
+
+#[test]
 fn ios_host_quit_and_restart_preserve_ne_without_desktop_owner_receipts() {
     fn cfg_body<'a>(source: &'a str, predicate: &str) -> &'a str {
         let at = source.find(predicate).unwrap();

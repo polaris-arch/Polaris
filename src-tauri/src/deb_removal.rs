@@ -2,6 +2,7 @@
 //! local request. The connection carries a quit receipt, never user data.
 
 use std::fs::{self, File, Metadata};
+use std::future::Future;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::linux::net::SocketAddrExt;
@@ -42,8 +43,39 @@ fn installed_executable() -> io::Result<Metadata> {
 }
 
 pub(crate) fn listen(app: &tauri::AppHandle) {
+    let prepare_app = app.clone();
+    let exit_app = app.clone();
+    if let Some(task) = installed_exit_listener(
+        move || {
+            let app = prepare_app.clone();
+            async move {
+                if crate::transfer_blocked(&app) {
+                    // Only the migration dialog exists. No runtime or exit marker to commit.
+                    Ok(())
+                } else {
+                    prepare_desktop_exit(&app)
+                        .await
+                        .and_then(|ready| commit_desktop_exit(&app, ready, ExitKind::Final))
+                }
+            }
+        },
+        move || exit_app.exit(0),
+    ) {
+        tauri::async_runtime::spawn(task);
+    }
+}
+
+/// The selected host owns this task and supplies its real exit coordinator.
+/// A success from `prepare_and_commit` means the host may acknowledge and exit.
+pub(crate) fn installed_exit_listener<F>(
+    mut prepare_and_commit: impl FnMut() -> F + Send + 'static,
+    exit: impl FnOnce() + Send + 'static,
+) -> Option<impl Future<Output = ()> + Send + 'static>
+where
+    F: Future<Output = Result<(), String>> + Send + 'static,
+{
     if installed_executable().is_err() {
-        return;
+        return None;
     }
     let listener = address(std::process::id()).and_then(|address| {
         let listener = UnixListener::bind_addr(&address)?;
@@ -54,11 +86,10 @@ pub(crate) fn listen(app: &tauri::AppHandle) {
         Ok(listener) => listener,
         Err(error) => {
             log::warn!("Could not enable Debian package removal coordination: {error}");
-            return;
+            return None;
         }
     };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    Some(async move {
         let Ok(listener) = tokio::net::UnixListener::from_std(listener) else {
             return;
         };
@@ -71,27 +102,19 @@ pub(crate) fn listen(app: &tauri::AppHandle) {
             {
                 continue;
             }
-            let result = if crate::transfer_blocked(&app) {
-                // Only the migration dialog exists. There is no runtime or exit marker to commit.
-                Ok(())
-            } else {
-                prepare_desktop_exit(&app)
-                    .await
-                    .and_then(|ready| commit_desktop_exit(&app, ready, ExitKind::Final))
-            };
-            match result {
+            match prepare_and_commit().await {
                 Ok(()) => {
                     // Once committed, quit even if the package manager disconnected.
                     let _ =
                         tokio::time::timeout(Duration::from_secs(1), client.write_u8(CLEAN_EXIT))
                             .await;
-                    app.exit(0);
+                    exit();
                     return;
                 }
                 Err(error) => log::warn!("Debian package removal could not prepare exit: {error}"),
             }
         }
-    });
+    })
 }
 
 pub(crate) fn prepare() -> io::Result<()> {
