@@ -755,10 +755,10 @@ async fn run_connections_stream_for_host(
                                         history.as_deref_mut(),
                                         &mut pending_snapshot,
                                         generation,
+                                        awaiting_snapshot,
                                     )?;
                                     ConnectionFrame::SnapshotComplete
                                 }
-                                ConnectionFrame::Events(_) if awaiting_snapshot => return Err(()),
                                 frame => frame,
                             };
                             let finishing = matches!(&frame, ConnectionFrame::SnapshotComplete);
@@ -769,6 +769,7 @@ async fn run_connections_stream_for_host(
                                     history.as_deref_mut(),
                                     &mut pending_snapshot,
                                     generation,
+                                    awaiting_snapshot,
                                 )
                             };
                             if finishing {
@@ -790,8 +791,8 @@ async fn run_connections_stream_for_host(
                             }
                         };
                         awaiting_snapshot = false;
-                        let topology_changed = detail_change.affects_topology();
-                        if detail_change.reset
+                        let publication = ActivityPublication::from_detail(&detail_change);
+                        if publication == ActivityPublication::SnapshotCompleted
                             && !begin_detail_generation(
                                 &lifecycle,
                                 task_epoch,
@@ -801,7 +802,7 @@ async fn run_connections_stream_for_host(
                             return;
                         }
                         detail_pending.merge(detail_change);
-                        if topology_changed {
+                        if publication.affects_web_topology() {
                             agg_emit.note_change();
                         }
                         detail_emit.note_change();
@@ -997,6 +998,34 @@ async fn run_connections_stream_for_host(
     log::debug!("连接流 relay 已退出");
 }
 
+/// A receipt for a committed active-table change, not a transport packet.
+/// Web topology ignores byte-only updates; byte-based projections cannot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ActivityPublication {
+    SnapshotCompleted,
+    TopologyChanged,
+    CountersOnly,
+    Unchanged,
+}
+
+impl ActivityPublication {
+    pub(super) fn from_detail(change: &polaris_stats_engine::ConnectionsDetailChange) -> Self {
+        if change.reset {
+            Self::SnapshotCompleted
+        } else if change.affects_topology() {
+            Self::TopologyChanged
+        } else if !change.counters.is_empty() {
+            Self::CountersOnly
+        } else {
+            Self::Unchanged
+        }
+    }
+
+    pub(super) fn affects_web_topology(self) -> bool {
+        matches!(self, Self::SnapshotCompleted | Self::TopologyChanged)
+    }
+}
+
 type ConnectionFrameChange = (
     Option<ClosedHistoryChange>,
     polaris_stats_engine::ConnectionsDetailChange,
@@ -1008,11 +1037,19 @@ pub(super) fn apply_connection_frame(
     history: Option<&mut ClosedHistory>,
     pending: &mut Option<PendingConnectionSnapshot>,
     generation: u64,
+    awaiting_snapshot: bool,
 ) -> Result<Option<ConnectionFrameChange>, ()> {
     let table = &mut active.table;
     match frame {
         ConnectionFrame::Events(events) => {
-            if pending.is_some() {
+            // Legacy resets are normalized above. A completed table retained
+            // from the same Core is readable, but cannot admit a delta until
+            // this transport attempt completes its own census.
+            if awaiting_snapshot
+                || events.reset
+                || pending.is_some()
+                || active.snapshot_generation != Some(generation)
+            {
                 return Err(());
             }
             let closed_change = history.and_then(|history| history.apply_events(&events, table));

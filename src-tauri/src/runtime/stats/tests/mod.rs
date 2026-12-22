@@ -127,6 +127,184 @@ fn activity_owner_must_survive_projection_and_completed_empty_remains_truthful()
 }
 
 #[test]
+fn completed_activity_receipt_distinguishes_byte_updates_from_web_topology() {
+    use super::source::ConnectionFrame;
+    use ActivityPublication::*;
+
+    let mut table = ActiveConnections::default();
+    let mut pending = None;
+    let generation = 7;
+    let update = || {
+        ConnectionFrame::Events(SingBoxConnectionEvents {
+            reset: false,
+            events: vec![SingBoxConnectionEvent {
+                kind: ConnectionEventType::Update,
+                id: "conn".into(),
+                uplink_delta: 5,
+                downlink_delta: 9,
+                ..Default::default()
+            }],
+        })
+    };
+    let apply =
+        |frame, table: &mut ActiveConnections, pending: &mut _, generation, awaiting_snapshot| {
+            apply_connection_frame(frame, table, None, pending, generation, awaiting_snapshot).map(
+                |commit| {
+                    commit.map(|(_, detail)| {
+                        let publication = ActivityPublication::from_detail(&detail);
+                        assert_eq!(
+                            publication.affects_web_topology(),
+                            detail.affects_topology()
+                        );
+                        assert_eq!(publication == SnapshotCompleted, detail.reset);
+                        publication
+                    })
+                },
+            )
+        };
+    assert_eq!(
+        apply(update(), &mut table, &mut pending, generation, true),
+        Err(())
+    );
+    assert_eq!(
+        apply(
+            ConnectionFrame::SnapshotPart(SingBoxConnectionEvents {
+                reset: true,
+                events: vec![SingBoxConnectionEvent {
+                    kind: ConnectionEventType::New,
+                    id: "conn".into(),
+                    connection: Some(engine_conn("conn", 0)),
+                    ..Default::default()
+                }],
+            }),
+            &mut table,
+            &mut pending,
+            generation,
+            true,
+        ),
+        Ok(None),
+    );
+    assert_eq!(
+        apply(update(), &mut table, &mut pending, generation, true),
+        Err(())
+    );
+    assert!(table.project_topology("", 16, generation).is_none());
+    assert_eq!(
+        apply(
+            ConnectionFrame::SnapshotTooLarge,
+            &mut table,
+            &mut pending,
+            generation,
+            true,
+        ),
+        Err(()),
+    );
+    assert!(table.project_topology("", 16, generation).is_none());
+    assert_eq!(
+        apply(
+            ConnectionFrame::SnapshotComplete,
+            &mut table,
+            &mut pending,
+            generation,
+            true,
+        ),
+        Ok(Some(SnapshotCompleted)),
+    );
+    assert_eq!(
+        apply(update(), &mut table, &mut pending, generation + 1, false),
+        Err(())
+    );
+    assert_eq!(
+        apply(update(), &mut table, &mut pending, generation, false),
+        Ok(Some(CountersOnly)),
+    );
+    assert_eq!(table.table.entry("conn").unwrap().upload, Some(5));
+    assert_eq!(table.table.entry("conn").unwrap().download, Some(9));
+    // A new transport attempt can still have an admitted same-Core table
+    // from the last source. That old view remains readable, but cannot take
+    // even a same-generation delta before the replacement census commits.
+    assert_eq!(
+        apply(update(), &mut table, &mut pending, generation, true),
+        Err(()),
+    );
+    assert_eq!(table.project_topology("", 16, generation).unwrap().total, 1);
+    assert_eq!(table.table.entry("conn").unwrap().upload, Some(5));
+    assert_eq!(
+        apply(
+            ConnectionFrame::SnapshotPart(SingBoxConnectionEvents {
+                reset: true,
+                events: vec![SingBoxConnectionEvent {
+                    kind: ConnectionEventType::New,
+                    id: "conn".into(),
+                    connection: Some(engine_conn("conn", 0)),
+                    ..Default::default()
+                }],
+            }),
+            &mut table,
+            &mut pending,
+            generation,
+            true,
+        ),
+        Ok(None),
+    );
+    assert_eq!(table.table.entry("conn").unwrap().upload, Some(5));
+    assert_eq!(
+        apply(update(), &mut table, &mut pending, generation, true),
+        Err(()),
+    );
+    assert_eq!(
+        apply(
+            ConnectionFrame::SnapshotComplete,
+            &mut table,
+            &mut pending,
+            generation,
+            true
+        ),
+        Ok(Some(SnapshotCompleted)),
+    );
+    assert_eq!(table.table.entry("conn").unwrap().upload, Some(0));
+    assert_eq!(
+        apply(update(), &mut table, &mut pending, generation, false),
+        Ok(Some(CountersOnly)),
+    );
+    assert_eq!(
+        apply(
+            ConnectionFrame::Events(SingBoxConnectionEvents {
+                reset: false,
+                events: vec![SingBoxConnectionEvent {
+                    kind: ConnectionEventType::Closed,
+                    id: "conn".into(),
+                    ..Default::default()
+                }],
+            }),
+            &mut table,
+            &mut pending,
+            generation,
+            false,
+        ),
+        Ok(Some(TopologyChanged)),
+    );
+    assert_eq!(
+        apply(
+            ConnectionFrame::Events(SingBoxConnectionEvents {
+                reset: false,
+                events: Vec::new()
+            }),
+            &mut table,
+            &mut pending,
+            generation,
+            false,
+        ),
+        Ok(Some(Unchanged)),
+    );
+    assert_eq!(
+        [SnapshotCompleted, TopologyChanged, CountersOnly, Unchanged]
+            .map(ActivityPublication::affects_web_topology),
+        [true, true, false, false],
+    );
+}
+
+#[test]
 fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cutoff() {
     use super::source::ConnectionFrame;
 
@@ -151,6 +329,7 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         Some(&mut history),
         &mut pending,
         generation,
+        true,
     )
     .is_err());
     assert!(apply_connection_frame(
@@ -159,6 +338,7 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         Some(&mut history),
         &mut pending,
         generation,
+        true,
     )
     .unwrap()
     .is_none());
@@ -178,6 +358,7 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         Some(&mut history),
         &mut pending,
         generation,
+        true,
     )
     .unwrap()
     .is_none());
@@ -195,6 +376,7 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         Some(&mut history),
         &mut pending,
         generation,
+        true,
     )
     .unwrap()
     .is_none());
@@ -207,6 +389,7 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         Some(&mut history),
         &mut pending,
         generation,
+        true,
     )
     .unwrap()
     .unwrap();
@@ -240,6 +423,7 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         None,
         &mut pending,
         empty_generation,
+        true,
     )
     .unwrap()
     .is_none());
@@ -250,6 +434,7 @@ fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cut
         None,
         &mut pending,
         empty_generation,
+        true,
     )
     .unwrap()
     .unwrap();
