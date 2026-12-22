@@ -2047,16 +2047,35 @@ pub(super) fn reconcile_recheck(advertised: Option<&str>, rechecked: &str) -> Re
 #[tauri::command]
 pub async fn update_popup_action(
     app: AppHandle,
-    state: State<'_, AppRuntime>,
+    _state: State<'_, AppRuntime>,
     action: String,
 ) -> Result<ApiResponse<Value>, ()> {
     let Ok(act) = serde_json::from_value::<PopupAction>(Value::String(action.clone())) else {
         return Ok(ApiResponse::err(format!("未知弹窗动作: {action}")));
     };
+    dispatch_popup_input(app, PopupActionInput::LegacyUnstamped(act)).await
+}
 
-    // Legacy IPC only supplies an action. The shared owner validates it against the
-    // same slot used by startup/tray and returns only the facts the dispatcher needs.
-    let popup = match state.updater().popup_action(PopupActionInput::LegacyUnstamped(act)) {
+/// The actual effect executor. Accept only the typed intent (including a
+/// native frame's stamp), not a display snapshot or a previously admitted
+/// action. Re-admit in the same runtime used for the effects, after the
+/// caller's scheduling delay. The shell never supplies a second updater.
+///
+/// This is an internal boundary, not IPC. Window/provider registration is
+/// separate; the existing effects still need the live desktop AppHandle.
+pub(crate) async fn dispatch_popup_input(
+    app: AppHandle,
+    input: PopupActionInput,
+) -> Result<ApiResponse<Value>, ()> {
+    // Read from the app itself rather than allowing the caller to pair an
+    // AppHandle with a different runtime. The clone keeps the borrow alive.
+    let owner_app = app.clone();
+    let Some(state) = owner_app.try_state::<AppRuntime>() else {
+        return Ok(ApiResponse::ok(
+            json!({ "handled": false, "reason": "popup-closed" }),
+        ));
+    };
+    let popup = match state.updater().popup_action(input) {
         Ok(action) => action,
         Err(reason) => {
             return Ok(ApiResponse::ok(

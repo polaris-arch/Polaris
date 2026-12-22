@@ -1890,6 +1890,37 @@ fn every_failure_path_emits_an_error_progress_event() {
     );
 }
 
+/// The existing IPC adapter and any future native provider must route through
+/// the typed executor, which resolves its own live owner and re-admits the
+/// frame before entering the effects. A previously accepted frame must not
+/// become a permit to update or close another publication.
+#[test]
+fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    let wrapper = top_level_fn_body(src(), "pub async fn update_popup_action(");
+    let dispatch = "dispatch_popup_input(app, PopupActionInput::LegacyUnstamped(act)).await";
+    assert_eq!(wrapper.matches(dispatch).count(), 1);
+    assert!(!wrapper.contains(".popup_action("));
+    assert!(!wrapper.contains("match popup.action"));
+    let executor = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
+    let same_app = executor
+        .find("let owner_app = app.clone();")
+        .expect("executor must resolve the AppHandle it actually uses");
+    let owner = executor
+        .find("owner_app.try_state::<AppRuntime>()")
+        .expect("executor must use the registered live runtime");
+    let admit = executor
+        .find("let popup = match state.updater().popup_action(input)")
+        .expect("executor must admit the original input with its frame stamp");
+    let effects = executor.find("match popup.action").expect("dispatch admitted effects");
+    assert!(same_app < owner && owner < admit && admit < effects);
+    assert!(executor[admit..effects].contains("reason.wire()"));
+    assert!(
+        !executor.contains("LegacyUnstamped"),
+        "don't erase native frame identity"
+    );
+}
+
 /// 🟡 **调用点守卫：复查回来「没有可下的东西」时，既不广播假的 `downloaded`，也不对弹窗
 /// 自己谎称「已下载」。**
 ///
@@ -1933,8 +1964,10 @@ fn every_failure_path_emits_an_error_progress_event() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_no_download_path_never_claims_a_download() {
-    let body =
-        crate::commands::guard_scan::top_level_fn_body(src(), "pub async fn update_popup_action(");
+    let body = crate::commands::guard_scan::top_level_fn_body(
+        src(),
+        "pub(crate) async fn dispatch_popup_input(",
+    );
     let arm = crate::commands::guard_scan::match_arm_body(
         &body,
         "PopupAction::Update | PopupAction::Retry =>",
