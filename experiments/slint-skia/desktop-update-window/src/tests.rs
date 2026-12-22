@@ -259,6 +259,7 @@ fn same_window_delayed_publication_cannot_roll_back_mounted_progress() {
     let stale = PopupView {
         generation: first.generation,
         publication_revision: first.publication_revision,
+        invitation_revision: first.invitation_revision,
         width: first.width,
         height: first.height,
         body: PopupBody::Remind {

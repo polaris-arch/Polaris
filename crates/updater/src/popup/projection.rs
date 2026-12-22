@@ -12,6 +12,8 @@ pub struct PopupView<'a> {
     pub generation: NonZeroU64,
     /// Identity of this state publication within the owned window generation.
     pub publication_revision: NonZeroU64,
+    /// Identity of the invitation, stable across progress frames.
+    pub invitation_revision: NonZeroU64,
     pub width: u32,
     pub height: u32,
     pub body: PopupBody<'a>,
@@ -65,6 +67,7 @@ impl<T: PopupTransport> PopupSession<T> {
         Some(PopupView {
             generation,
             publication_revision,
+            invitation_revision: NonZeroU64::new(self.invitation_revision)?,
             width: POPUP_WIDTH,
             height: state.height(),
             body,

@@ -24,11 +24,13 @@
 //! 不复用主窗的 `index.html` —— 否则 380×184 的 toast 里会挂载整个 React 应用（含 i18n/路由/
 //! 全部 provider），既慢又会让主窗的白屏自愈门（`window_health.rs` 只认 label=="main"）误判。
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+
+use polaris_updater::popup::action::PopupActionReceipt;
 
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
-    PopupBootstrap, PopupSession, PopupTransport, UpdatePopupState, POPUP_WIDTH,
+    PopupAction, PopupBootstrap, PopupSession, PopupTransport, UpdatePopupState, POPUP_WIDTH,
 };
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -43,6 +45,7 @@ const POPUP_PAGE: &str = "update-popup.html";
 /// Tauri 实现的 [`PopupTransport`]：经 `emit_to(label, ...)` 推状态、经窗口句柄改窗高。
 pub struct TauriPopupTransport {
     app: AppHandle,
+    window: OnceLock<tauri::WebviewWindow>,
 }
 
 impl std::fmt::Debug for TauriPopupTransport {
@@ -55,7 +58,10 @@ impl std::fmt::Debug for TauriPopupTransport {
 impl TauriPopupTransport {
     #[must_use]
     pub fn new(app: AppHandle) -> Self {
-        Self { app }
+        Self {
+            app,
+            window: OnceLock::new(),
+        }
     }
 }
 
@@ -68,7 +74,7 @@ impl PopupTransport for TauriPopupTransport {
     }
 
     fn set_content_height(&self, height: u32) -> Result<(), String> {
-        let Some(win) = self.app.get_webview_window(POPUP_LABEL) else {
+        let Some(win) = self.window.get() else {
             // 窗口已销毁：对齐上游 `sendPopupState` 的 destroyed 检查（静默跳过，不报错升级）。
             return Ok(());
         };
@@ -119,13 +125,21 @@ pub fn show_update_popup(
     let mut session = PopupSession::new(TauriPopupTransport::new(app.clone()));
     let boot: PopupBootstrap = session.open(state);
 
-    build_popup_window(app, &boot)?;
+    let win = build_popup_window(app, &boot, session.generation())?;
+    // Capture the exact Wry window once. An old receipt must never resolve
+    // the same label to a later native instance.
+    let _ = session.transport().window.set(win.clone());
+    win.show().map_err(|e| format!("显示更新弹窗失败: {e}"))?;
     *slot = Some(session);
     Ok(())
 }
 
 /// 按 bootstrap 建出弹窗窗口。
-fn build_popup_window(app: &AppHandle, boot: &PopupBootstrap) -> Result<(), String> {
+fn build_popup_window(
+    app: &AppHandle,
+    boot: &PopupBootstrap,
+    generation: u64,
+) -> Result<tauri::WebviewWindow, String> {
     let native_theme = crate::tray::native_theme_override(crate::tray::ui_theme(app).as_deref());
     let dark = crate::tray::native_dark(app);
     let bg = crate::tray::surface_color(dark);
@@ -219,7 +233,7 @@ fn build_popup_window(app: &AppHandle, boot: &PopupBootstrap) -> Result<(), Stri
     win.listen("tauri://webview-created", move |_| {
         if let Some(rt) = app_for_load.try_state::<crate::runtime::AppRuntime>() {
             if let Ok(slot) = rt.updater().popup().lock() {
-                if let Some(s) = slot.as_ref() {
+                if let Some(s) = slot.as_ref().filter(|s| s.generation() == generation) {
                     match s.replay() {
                         Ok(true) => log::debug!("弹窗重放 last_state 完成"),
                         // 不可达：open 必然 seed。真出现说明不变式被破坏 → 大声报（这正是 #300 的现场）。
@@ -231,8 +245,7 @@ fn build_popup_window(app: &AppHandle, boot: &PopupBootstrap) -> Result<(), Stri
         }
     });
 
-    win.show().map_err(|e| format!("显示更新弹窗失败: {e}"))?;
-    Ok(())
+    Ok(win)
 }
 
 /// Project the current app override into a live document, including after a reload.
@@ -276,36 +289,40 @@ fn position_popup_bottom_right(win: &tauri::WebviewWindow, boot: &PopupBootstrap
 /// between. In Wry, close queues an event for this handle's window ID; it does
 /// not synchronously enter the window callback.
 pub(crate) fn close_update_popup_if_current(
-    app: &AppHandle,
     session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
     receipt: PopupAutoClose,
 ) -> Result<bool, String> {
     let mut slot = session_slot
         .lock()
         .map_err(|e| format!("popup 锁中毒: {e}"))?;
-    receipt.dismiss(&mut slot, || {
-        if let Some(win) = app.get_webview_window(POPUP_LABEL) {
-            win.close().map_err(|e| format!("关闭更新弹窗失败: {e}"))?;
-        }
-        Ok(())
-    })
+    let owned_window = slot
+        .as_ref()
+        .and_then(|session| session.transport().window.get())
+        .cloned();
+    receipt.dismiss(&mut slot, || queue_popup_close(owned_window))
 }
 
-/// 关闭弹窗并清会话（= 上游 `closed` 事件路径）。
-///
-/// # Errors
-///
-/// 锁中毒或宿主拒绝关闭；窗口已销毁时仅清理会话槽。
-pub fn close_update_popup(
-    app: &AppHandle,
+/// A user-triggered close is scoped to the invitation admitted immediately
+/// before effects. Progress frames may advance, but a new invitation may not
+/// be closed by the old action.
+pub(crate) fn close_update_popup(
     session_slot: &Mutex<Option<PopupSession<TauriPopupTransport>>>,
-) -> Result<(), String> {
+    receipt: PopupActionReceipt,
+    action: PopupAction,
+) -> Result<bool, String> {
     let mut slot = session_slot
         .lock()
         .map_err(|e| format!("popup 锁中毒: {e}"))?;
-    if let Some(w) = app.get_webview_window(POPUP_LABEL) {
-        w.close().map_err(|e| format!("关闭更新弹窗失败: {e}"))?;
+    let owned_window = slot
+        .as_ref()
+        .and_then(|session| session.transport().window.get())
+        .cloned();
+    receipt.dismiss(&mut slot, action, || queue_popup_close(owned_window))
+}
+
+fn queue_popup_close(owned_window: Option<tauri::WebviewWindow>) -> Result<(), String> {
+    if let Some(win) = owned_window {
+        win.close().map_err(|e| format!("关闭更新弹窗失败: {e}"))?;
     }
-    *slot = None;
     Ok(())
 }

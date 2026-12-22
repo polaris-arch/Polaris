@@ -326,7 +326,7 @@ pub fn auto_download_applicable(
 /// # 弹窗不受影响
 ///
 /// 下载进度经 `update:progress` 广播（设置页据此显示进度），但**不会**顶掉刚弹出的 remind
-/// 提示：镜像闸 `should_mirror_to_popup` 只放行用户亲手推进 progress 的弹窗。
+/// 提示或别的进度：后台下载没有该弹窗的操作回执，不发布弹窗状态。
 fn spawn_auto_download(app: &AppHandle, config: &Value, update_info: Option<Value>) {
     if !should_auto_download_update(config) {
         return;

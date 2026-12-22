@@ -32,9 +32,10 @@ use std::sync::Mutex;
 
 use polaris_updater::extract_version_token;
 use polaris_updater::popup::action::{
-    admit_popup_action, AcceptedPopupAction, PopupActionInput, PopupActionRejection,
+    admit_popup_action, AcceptedPopupAction, PopupActionInput, PopupActionReceipt,
+    PopupActionRejection,
 };
-use polaris_updater::popup::{PopupSession, UpdatePopupState};
+use polaris_updater::popup::PopupSession;
 use serde::{Deserialize, Serialize};
 
 use crate::runtime::update_popup::TauriPopupTransport;
@@ -153,7 +154,7 @@ pub struct UpdaterRuntime {
     /// 设置页的更新卡状态全在组件本地 state 里，初值 idle。窗口销毁重建 / 切页 / 轻量模式回收之后
     /// 它对在途下载一无所知，只能等下一帧事件 —— 而下载**已经下完**时那一帧永不再来，卡片就永远
     /// 停在「检查更新」。下载本身跑在 `spawn_blocking`，窗口没了照跑，故「进度还在、UI 却不知道」
-    /// 是常态而非边角；弹窗侧的 `popup` 槽兜不住它（`push_popup_state_inner` 在弹窗未开时直接返回，
+    /// 是常态而非边角；弹窗侧的 `popup` 槽兜不住它（`publish_popup_operation` 在弹窗未开时直接返回，
     /// 用户只在设置页操作的那条路径上一帧都不留）。
     ///
     /// **只在内存、不落盘。** 进程重启后在途残件已被 `PartialDownload` 的 RAII Drop 清掉，成品则会被
@@ -296,27 +297,24 @@ impl UpdaterRuntime {
         &self.popup
     }
 
-    /// 当前弹窗状态（= 上游 `UPDATE_POPUP_STATE` 的主→弹窗载荷读取端）。
-    ///
-    /// 返回 `None` = 弹窗未开（**不编造 idle 态**：弹窗不存在与弹窗处于某态是两回事）。
-    #[must_use]
-    pub fn popup_state(&self) -> Option<UpdatePopupState> {
-        self.popup
-            .lock()
-            .ok()?
-            .as_ref()
-            .and_then(|s| s.last_state().cloned())
-    }
-
     /// Admit a popup intent under the one slot used by startup and tray.
     /// The selected version and channel leave the lock as owned data; this
     /// does not start an update, close a window, or schedule the terminal timer.
     pub(crate) fn popup_action(
         &self,
         input: PopupActionInput,
-    ) -> Result<AcceptedPopupAction, PopupActionRejection> {
-        let slot = self.popup.lock().map_err(|_| PopupActionRejection::Closed)?;
-        admit_popup_action(slot.as_ref(), input)
+    ) -> Result<(AcceptedPopupAction, PopupActionReceipt), PopupActionRejection> {
+        let slot = self
+            .popup
+            .lock()
+            .map_err(|_| PopupActionRejection::Closed)?;
+        let session = slot.as_ref().ok_or(PopupActionRejection::Closed)?;
+        let action = admit_popup_action(Some(session), input)?;
+        let frame = session
+            .view()
+            .ok_or(PopupActionRejection::Closed)?
+            .action_receipt();
+        Ok((action, frame))
     }
 
     // ── 最后一帧进度快照（成因、以及为什么不落盘，见 `last_progress` 字段文档）──

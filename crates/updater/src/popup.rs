@@ -461,6 +461,9 @@ pub struct PopupSession<T: PopupTransport> {
     last_state: Option<UpdatePopupState>,
     /// Monotonic within a generation. Replay does not create a publication.
     publication_revision: u64,
+    invitation_revision: u64,
+    // The Progress publication that reserved the active operation, not each later progress frame.
+    operation_revision: Option<core::num::NonZeroU64>,
     /// 本窗的代次（[`POPUP_GENERATION`] 进程级发号，`open` 时领取；`reuse`/`send_state` 不换号，
     /// `new` 后、`open` 前为 0=未建窗）。自动关窗定时器捕获调度时的代次、fire 时核对——
     /// 不等说明这扇窗已经不在了（用户关掉后另一条腿开了新窗），陈旧定时器不得关新窗。
@@ -476,6 +479,8 @@ impl<T: PopupTransport> PopupSession<T> {
             transport,
             last_state: None,
             publication_revision: 0,
+            invitation_revision: 0,
+            operation_revision: None,
             generation: 0,
         }
     }
@@ -500,6 +505,8 @@ impl<T: PopupTransport> PopupSession<T> {
         // 先落 last_state：did-finish-load / renderer 崩溃重建时靠它重放（#300 的 lastPopupState 恒 null 即死在这）。
         self.last_state = Some(state);
         self.publication_revision = 1;
+        self.invitation_revision = 1;
+        self.operation_revision = None;
         // 新窗口 = 从进程计数领新号（🟡#4/F1）：跨会话不复用，上一窗遗留的定时器永远对不上新窗的号。
         self.generation = POPUP_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         PopupBootstrap {
@@ -560,6 +567,12 @@ impl<T: PopupTransport> PopupSession<T> {
             .publication_revision
             .checked_add(1)
             .ok_or_else(|| "popup publication revision exhausted".to_owned())?;
+        if state.phase == PopupPhase::Remind {
+            self.invitation_revision = next_revision;
+        }
+        if state.phase != PopupPhase::Progress {
+            self.operation_revision = None;
+        }
         self.last_state = Some(state);
         self.publication_revision = next_revision;
         if height_changed {
@@ -604,6 +617,7 @@ impl<T: PopupTransport> PopupSession<T> {
     /// 清状态（关窗；= 上游 `closed` 事件后重置）。
     pub fn reset(&mut self) {
         self.last_state = None;
+        self.operation_revision = None;
     }
 
     /// 取推送通道（宿主取回以关窗等）。

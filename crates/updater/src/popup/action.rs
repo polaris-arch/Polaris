@@ -1,7 +1,11 @@
 //! Host-neutral action admission at the current popup owner; no effects run here.
 use std::num::NonZeroU64;
 
-use super::{projection::PopupView, PopupAction, PopupSession, PopupTransport};
+use super::{
+    projection::{PopupAutoClose, PopupView},
+    PopupAction, PopupSession, PopupTransport, UpdatePopupState,
+};
+use crate::state::PopupPhase;
 
 /// Identity of the window/frame from which a typed native intent originated.
 /// A renderer can carry this receipt, but only the current session can admit it.
@@ -9,6 +13,7 @@ use super::{projection::PopupView, PopupAction, PopupSession, PopupTransport};
 pub struct PopupActionReceipt {
     generation: NonZeroU64,
     publication_revision: NonZeroU64,
+    invitation_revision: NonZeroU64,
 }
 
 impl PopupView<'_> {
@@ -17,6 +22,7 @@ impl PopupView<'_> {
         PopupActionReceipt {
             generation: self.generation,
             publication_revision: self.publication_revision,
+            invitation_revision: self.invitation_revision,
         }
     }
 }
@@ -83,8 +89,9 @@ pub fn admit_popup_action<T: PopupTransport>(
             if receipt.generation.get() != session.generation() {
                 return Err(PopupActionRejection::StaleWindow);
             }
-            if receipt.publication_revision.get() != session.publication_revision
-                && action != PopupAction::Close
+            if receipt.invitation_revision.get() != session.invitation_revision
+                || (receipt.publication_revision.get() != session.publication_revision
+                    && action != PopupAction::Close)
             {
                 return Err(PopupActionRejection::StalePublication);
             }
@@ -99,6 +106,112 @@ pub fn admit_popup_action<T: PopupTransport>(
         version: state.version.clone(),
         include_prerelease: state.include_prerelease,
     })
+}
+
+/// One explicitly accepted recheck/download. Its UI ownership ends when the
+/// invitation changes, the operation reaches a non-progress phase, or the
+/// window closes. Losing that ownership does not cancel the download.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PopupOperationReceipt {
+    generation: NonZeroU64,
+    operation_revision: NonZeroU64,
+}
+
+impl PopupActionReceipt {
+    /// Revalidate a user dismissal under the current owner lock. Escape can
+    /// follow progress across phases of the same invitation, but Skip/Later
+    /// cannot overwrite a choice since that publication, and Cancel applies
+    /// only while the invitation is still in progress.
+    pub fn dismiss<T: PopupTransport, E>(
+        self,
+        slot: &mut Option<PopupSession<T>>,
+        action: PopupAction,
+        enqueue: impl FnOnce() -> Result<(), E>,
+    ) -> Result<bool, E> {
+        if !slot.as_ref().is_some_and(|session| {
+            let eligible = match action {
+                PopupAction::Skip | PopupAction::Later => {
+                    session.publication_revision == self.publication_revision.get()
+                }
+                PopupAction::Close | PopupAction::Cancel => true,
+                _ => false,
+            };
+            eligible
+                && session.generation() == self.generation.get()
+                && session.invitation_revision == self.invitation_revision.get()
+                && session
+                    .last_state()
+                    .is_some_and(|state| action.is_valid_for(state.phase))
+        }) {
+            return Ok(false);
+        }
+        enqueue()?;
+        *slot = None;
+        Ok(true)
+    }
+}
+
+impl<T: PopupTransport> PopupSession<T> {
+    /// Reserve this invitation's operation and publish its initial progress
+    /// atomically under the host's existing owner lock. The second return
+    /// value is a transport error only: replay remains backed by the state.
+    pub fn begin_operation(
+        &mut self,
+        admitted: PopupActionReceipt,
+    ) -> Result<(PopupOperationReceipt, Option<String>), PopupActionRejection> {
+        if self.generation() != admitted.generation.get() {
+            return Err(PopupActionRejection::StaleWindow);
+        }
+        if self.publication_revision != admitted.publication_revision.get()
+            || self.invitation_revision != admitted.invitation_revision.get()
+        {
+            return Err(PopupActionRejection::StalePublication);
+        }
+        if !self
+            .last_state()
+            .is_some_and(|state| matches!(state.phase, PopupPhase::Remind | PopupPhase::Error))
+        {
+            return Err(PopupActionRejection::InvalidForPhase);
+        }
+        let revision = self
+            .publication_revision
+            .checked_add(1)
+            .and_then(NonZeroU64::new)
+            .ok_or(PopupActionRejection::StalePublication)?;
+        let transport_error = self.reuse(UpdatePopupState::progress(0, None, None)).err();
+        self.operation_revision = Some(revision);
+        Ok((
+            PopupOperationReceipt {
+                generation: admitted.generation,
+                operation_revision: revision,
+            },
+            transport_error,
+        ))
+    }
+
+    /// Apply one operation frame. The stamp is checked under the same lock
+    /// that writes the publication and acquires any terminal close receipt.
+    /// Stale work cannot publish, emit to the next window, or arm its timer.
+    pub fn publish_operation(
+        &mut self,
+        receipt: PopupOperationReceipt,
+        state: UpdatePopupState,
+    ) -> (Option<PopupAutoClose>, Option<String>) {
+        if self.generation() != receipt.generation.get()
+            || self.operation_revision != Some(receipt.operation_revision)
+        {
+            return (None, None);
+        }
+        let phase = state.phase;
+        let previous = self.publication_revision;
+        let transport_error = self.reuse(state).err();
+        let close = if self.publication_revision != previous {
+            self.auto_close_receipt(phase)
+        } else {
+            None
+        };
+        (close, transport_error)
+    }
 }
 
 #[cfg(test)]

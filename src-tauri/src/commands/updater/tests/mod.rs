@@ -1279,30 +1279,33 @@ fn progress_frames_map_to_popup_phases_with_their_facts() {
     );
 }
 
-/// 🟡 **后台下载不得顶掉用户面前的 remind 提示。**
-///
-/// `autoDownloadUpdate` 开启时，启动检查会「弹 remind 窗」+「后台下载」并行；若进度事件无条件
-/// 镜像进弹窗，用户**再也看不到**「要不要更新」那一屏。闸只放行 `Progress`（= 用户亲手点过
-/// 「更新」的弹窗）。
-///
-/// 判据面**遍历 [`PopupPhase::ALL`]**，不点名几个 phase：新加一档而闸忘了表态时，点名式清单
-/// 静默漏掉那一格（且全绿），遍历式必判。`ALL` 自己与枚举由 `state.rs` 的门对账。
-///
-/// **变异探针**：把闸改成恒 true / 放行任意一个非 Progress 档 ⇒ 本条转红并点名那一档。
+/// Both actual download legs publish settings progress, but only the
+/// popup-originated operation may mirror into a popup. Closing it must not
+/// return early before the settings snapshot / broadcast.
 #[test]
-fn popup_only_follows_progress_it_was_put_into_by_the_user() {
-    for phase in PopupPhase::ALL {
-        let expected = phase == PopupPhase::Progress;
-        assert_eq!(
-            should_mirror_to_popup(phase),
-            expected,
-            "{phase} 档的跟随判定错了 —— 只有用户亲手推进 progress 的弹窗才跟随后台下载；\
-                 remind 被顶掉用户就再也看不到「要不要更新」那一屏，终态被顶掉则是拿一次无关\
-                 下载改写一个已经落定的结论"
-        );
-    }
-    // 正向对照：闸不是恒 false（那样弹窗里点「更新」后窗内零反馈）。
-    assert!(should_mirror_to_popup(PopupPhase::Progress));
+fn popup_progress_is_scoped_without_cancelling_the_global_download() {
+    use crate::commands::guard_scan::top_level_fn_body;
+    let emit = top_level_fn_body(src(), "fn emit_progress_for_download(");
+    let snapshot = emit.find("set_last_progress(payload.clone())").unwrap();
+    let broadcast = emit.find("EVENT_UPDATE_PROGRESS").unwrap();
+    let mirror = emit.find("popup.and_then(").unwrap();
+    assert!(snapshot < broadcast && broadcast < mirror);
+    assert!(!emit[..mirror].contains("return"));
+    let worker = top_level_fn_body(src(), "fn download_progress_emitter(");
+    assert!(worker.contains("emit_progress_for_download("));
+    assert!(worker.contains("popup,"));
+    let owned = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
+    let reserve = owned.find("begin_popup_operation(&app, admitted)").unwrap();
+    let await_check = owned.find("update_check(").unwrap();
+    assert!(reserve < await_check);
+    assert!(owned.contains("update_download_inner(app, state, info, Some(operation)).await"));
+    assert!(!owned[await_check..].contains("popup_state()"));
+    assert_eq!(owned.matches("close_update_popup(u.popup(), admitted, popup.action)").count(), 2);
+    let plain = top_level_fn_body(src(), "pub async fn update_download(");
+    assert!(plain.contains("update_download_inner(app, state, update_info, None).await"));
+    let real = top_level_fn_body(src(), "async fn update_download_inner(");
+    assert!(real.contains("download_progress_emitter(&app, update_info.clone(), popup)"));
+    assert!(real.contains("emit_progress_for_download(&app, &update_info, stage, popup)"));
 }
 
 // ── W8：「跳过此版本」存的与比的必须同口径 ─────────────────────────────
@@ -1910,7 +1913,7 @@ fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
         .find("owner_app.try_state::<AppRuntime>()")
         .expect("executor must use the registered live runtime");
     let admit = executor
-        .find("let popup = match state.updater().popup_action(input)")
+        .find("let (popup, admitted) = match state.updater().popup_action(input)")
         .expect("executor must admit the original input with its frame stamp");
     let effects = executor.find("match popup.action").expect("dispatch admitted effects");
     assert!(same_app < owner && owner < admit && admit < effects);
@@ -1948,7 +1951,7 @@ fn popup_effect_executor_rechecks_the_input_at_the_live_owner() {
 ///  3. **分支**（现判据）：用**位置区间**钉死 —— 那两发推送的 offset 必须落在
 ///     「`let Some(info) = data.get("updateInfo")` 这一行」与「本分支自己的
 ///     `"hasUpdate": false` 早退」之间。同款先例见本文件
-///     [`the_user_action_forces_the_popup_into_progress_before_rechecking`] 的 `force_at < check_at`。
+///     [`popup_progress_is_scoped_without_cancelling_the_global_download`] 的 `reserve < await_check`。
 ///
 /// 「我要判的是什么位置的什么形状」：形状 = 那两发推送，位置 = **那一条 `let-else` 的 else 体内**。
 /// 计数不是位置（把推送搬进 helper 里计数纹丝不动），故这里判的是区间不是次数；但两个锚点

@@ -18,13 +18,14 @@ use polaris_updater::github::{
     check_app_update, check_app_update_release_only, resolve_current_app_release, strip_v,
     AppUpdateCheck, AssetArch, AssetPlatform, APP_UPDATE_REPO,
 };
-use polaris_updater::popup::action::PopupActionInput;
+use polaris_updater::popup::action::{
+    PopupActionInput, PopupActionReceipt, PopupActionRejection, PopupOperationReceipt,
+};
 use polaris_updater::popup::projection::PopupAutoClose;
 use polaris_updater::popup::{
     PopupAction, UpdateErr, UpdateErrCode, UpdatePopupState, DONE_AUTO_CLOSE_MS,
     NO_UPDATE_AUTO_CLOSE_MS,
 };
-use polaris_updater::state::PopupPhase;
 
 // The bounded update budget must fit the target pointer width. Android armv7
 // is a supported 32-bit build; 512 MiB fits it without weakening the limit.
@@ -151,7 +152,7 @@ pub(super) fn progress_manifest(info: &Value) -> Value {
 /// [`progress_manifest`] 的投影（剥掉两个只在 `available` 那一屏渲染、且体积无上限的字段），
 /// 其余字段一律原样 —— 「不丢字段」在剩下的字段上仍逐字成立。
 ///
-/// 抽成纯函数是为了**可测**：[`emit_progress`] 持 `AppHandle`，单测构造不出 Tauri 运行时，
+/// 抽成纯函数是为了**可测**：[`emit_progress_for_download`] 持 `AppHandle`，单测构造不出 Tauri 运行时，
 /// 判据留在里面就只剩源码级守卫，而那守得住「写没写那一行」，守不住「写出来的是什么」。
 pub(super) fn progress_payload(info: &Value, stage: ProgressStage<'_>) -> Value {
     let (status, percentage) = stage_facts(stage);
@@ -192,20 +193,13 @@ pub(super) fn progress_payload(info: &Value, stage: ProgressStage<'_>) -> Value 
 ///
 /// # 同一份进度也镜像进 mini 弹窗
 ///
-/// 弹窗与设置页看的是**同一次下载**，各自维护一份进度必然漂移。故此处是唯一产地：广播事件之后，
-/// 若弹窗会话存在就把同一真值转成对应的弹窗档位推过去（见 [`popup_state_for`]）。这也是
-/// `progress`/`done`/`error` 三态**唯一**的产地 —— 在此之前全仓只有 `remind`
-/// （`update_popup_show`）能产出，于是弹窗里点「更新」后窗内零反馈、`PopupAction::Cancel`
-/// （仅 Progress 合法）结构性不可达。
-pub(super) fn emit_progress(app: &AppHandle, info: &Value, stage: ProgressStage<'_>) {
-    emit_progress_for_download(app, info, stage, false);
-}
-
+/// 设置页始终收到同一下载的快照和事件；只有带当前弹窗操作回执的下载才同步到 mini 弹窗。
+/// 关闭或替换弹窗不会中断下载，也不会把旧任务的进度或结束状态塞进新弹窗。
 fn emit_progress_for_download(
     app: &AppHandle,
     info: &Value,
     stage: ProgressStage<'_>,
-    dismiss_popup_on_done: bool,
+    popup: Option<PopupOperationReceipt>,
 ) {
     let payload = progress_payload(info, stage);
     // 快照留档：设置页的更新卡重挂载后靠 `update_get_progress` 回读这一帧（成因见
@@ -217,14 +211,16 @@ fn emit_progress_for_download(
     //
     // 位置在广播**之前**：先存后播 ⇒ 收到事件的窗口立刻回读也拿得到这一帧，而不是上一帧。
     //
-    // 取不到运行时就跳过（与 [`push_popup_state_inner`] 同一写法）：单测环境没有 Tauri runtime，
+    // 取不到运行时就跳过（与 [`publish_popup_operation`] 同一写法）：单测环境没有 Tauri runtime，
     // 快照丢一帧只是回读退化成 `null`，不值得为它 panic。
     if let Some(rt) = app.try_state::<AppRuntime>() {
         rt.updater().set_last_progress(payload.clone());
     }
     crate::events::broadcast(app, crate::events::channel::EVENT_UPDATE_PROGRESS, payload);
-    let receipt = push_popup_state_inner(app, popup_state_for(info, stage), true);
-    if dismiss_popup_on_done && matches!(stage, ProgressStage::Downloaded { .. }) {
+    let receipt = popup.and_then(|operation| {
+        publish_popup_operation(app, operation, popup_state_for(info, stage))
+    });
+    if matches!(stage, ProgressStage::Downloaded { .. }) {
         schedule_popup_auto_close(app, DONE_AUTO_CLOSE_MS, receipt);
     }
 }
@@ -295,55 +291,40 @@ pub(super) fn popup_state_for(info: &Value, stage: ProgressStage<'_>) -> UpdateP
     }
 }
 
-/// 纯判定：当前处于 `phase` 的弹窗，该不该跟随一次进度事件。
-///
-/// **只有 `Progress` 跟随。** 这条闸的存在理由是「后台下载不得吃掉用户面前的提示」：
-///
-/// | 弹窗当前态 | 场景 | 跟随会怎样 |
-/// |---|---|---|
-/// | `Remind` | 启动检查到新版弹了提醒；此时 `autoDownloadUpdate` 的后台下载正在跑 | 提示被进度条顶掉，用户**再也看不到**「要不要更新」那一屏 |
-/// | `Done` / `Error` | 终态，等自动关窗 / 等用户点重试 | 被一次无关下载改写成别的态 |
-/// | `Progress` | 用户**刚在弹窗里点了「更新」**（该分支先手动推 `progress(0)`） | 正是要跟随的那一次 |
-///
-/// 于是「弹窗跟不跟随」由**用户是否亲手把它推进 progress** 决定，而不是由「碰巧有没有下载在跑」
-/// 决定。`Retry`（error → 重试）同样先推 `progress(0)`，故重试链照常跟随。
-#[must_use]
-pub(super) const fn should_mirror_to_popup(phase: PopupPhase) -> bool {
-    matches!(phase, PopupPhase::Progress)
-}
-
-/// 把状态推给弹窗（弹窗未开 / 不在 progress 态 → no-op，**绝不为了推状态而建窗**）。
-pub(super) fn push_popup_state(app: &AppHandle, state: UpdatePopupState) {
-    push_popup_state_inner(app, state, true);
-}
-
-/// 强制推送（绕过 [`should_mirror_to_popup`] 闸）：仅用于用户动作的**入口**那一发
-/// —— 那一发正是把弹窗从 remind/error 推进 progress 的动作本身，闸对它恒 false。
-pub(super) fn force_popup_state(app: &AppHandle, state: UpdatePopupState) {
-    push_popup_state_inner(app, state, false);
-}
-
-fn push_popup_state_inner(
+/// Reserve the operation before the recheck can await. A failed transport
+/// does not invalidate the owner state, which can still be replayed.
+fn begin_popup_operation(
     app: &AppHandle,
+    admitted: PopupActionReceipt,
+) -> Result<PopupOperationReceipt, PopupActionRejection> {
+    let rt = app
+        .try_state::<AppRuntime>()
+        .ok_or(PopupActionRejection::Closed)?;
+    let mut slot = rt
+        .updater()
+        .popup()
+        .lock()
+        .map_err(|_| PopupActionRejection::Closed)?;
+    let session = slot.as_mut().ok_or(PopupActionRejection::Closed)?;
+    let (receipt, transport_error) = session.begin_operation(admitted)?;
+    if let Some(error) = transport_error {
+        log::debug!("弹窗初始进度发送失败: {error}");
+    }
+    Ok(receipt)
+}
+
+fn publish_popup_operation(
+    app: &AppHandle,
+    operation: PopupOperationReceipt,
     state: UpdatePopupState,
-    gated: bool,
 ) -> Option<PopupAutoClose> {
     let rt = app.try_state::<AppRuntime>()?;
     let mut slot = rt.updater().popup().lock().ok()?;
-    let session = slot.as_mut()?;
-    if gated
-        && !session
-            .last_state()
-            .is_some_and(|s| should_mirror_to_popup(s.phase))
-    {
-        return None;
+    let (close, transport_error) = slot.as_mut()?.publish_operation(operation, state);
+    if let Some(error) = transport_error {
+        log::debug!("弹窗状态推送失败（窗可能已关）: {error}");
     }
-    let phase = state.phase;
-    if let Err(e) = session.reuse(state) {
-        // reuse retains the owner state before trying to deliver it.
-        log::debug!("弹窗状态推送失败（窗可能已关）: {e}");
-    }
-    session.auto_close_receipt(phase)
+    close
 }
 
 /// 纯函数：`(已收字节, Content-Length)` → **该发的百分比**（`None` = 本 chunk 不发事件）。
@@ -363,16 +344,17 @@ pub(super) fn progress_percent(received: u64, expected: Option<u64>, last_pct: u
     (pct != last_pct).then_some(pct)
 }
 
-/// 构造下载进度回调：把 [`progress_percent`] 的判定接到 [`emit_progress`] 上。
+/// 构造下载进度回调：把 [`progress_percent`] 的判定接到 [`emit_progress_for_download`] 上。
 ///
 /// 回调在下载 task 线程跑，故用 `Arc` + 原子游标（不是 `&mut`）。
 ///
 /// `info` 按值收下（下载 task 的生命周期与本次调用解耦，借不了栈上的那份）——**一次下载克隆一次**，
 /// 不是一帧一次。中间帧带的是回调给的 `received` 原值，**不是从百分比反推**的估算：百分比被
 /// [`progress_percent`] 夹在 `1..=99` 且按整数去重，反推出来的字节数在每一帧上都是错的。
-pub(super) fn download_progress_emitter(
+fn download_progress_emitter(
     app: &AppHandle,
     info: Value,
+    popup: Option<PopupOperationReceipt>,
 ) -> std::sync::Arc<crate::runtime::http::DownloadProgressFn> {
     use std::sync::atomic::{AtomicU8, Ordering};
     let app = app.clone();
@@ -381,13 +363,14 @@ pub(super) fn download_progress_emitter(
         let prev = last.load(Ordering::Relaxed);
         if let Some(pct) = progress_percent(received, expected, prev) {
             last.store(pct, Ordering::Relaxed);
-            emit_progress(
+            emit_progress_for_download(
                 &app,
                 &info,
                 ProgressStage::Downloading {
                     percentage: pct,
                     received,
                 },
+                popup,
             );
         }
     })
@@ -1346,7 +1329,7 @@ pub(super) fn cached_download_is_reusable(dest: &Path, expected_sha: Option<&str
 /// **进度事件**：走 [`CoreDownloader::download_to_sink_with_progress`](crate::runtime::http::CoreDownloader::download_to_sink_with_progress) 的逐 chunk 回调，发
 /// `downloading(0%)` → `downloading(n%)`（**按整数百分比去重**，见下）→ `downloaded(100%)`。
 /// 服务端不给 `Content-Length` 时算不出分母 → 中间那段没有百分比可发，进度条停在 0% 走
-/// indeterminate（**不拿已收字节瞎凑一个分母**）。同一份进度由 [`emit_progress`] 一并镜像进 mini 弹窗。
+/// indeterminate（**不拿已收字节瞎凑一个分母**）。同一份进度由 [`emit_progress_for_download`] 一并镜像进 mini 弹窗。
 ///
 /// **单飞**：按 `dest` 加闸（见 [`download_gate`]）。后台自动下载腿与用户在弹窗点「更新」的腿写同一个
 /// dest，是默认流程而非异常；后到者等待 + 按 sha256 复用，绝不出现两个进度游标互相顶。
@@ -1361,20 +1344,20 @@ pub async fn update_download(
     state: State<'_, AppRuntime>,
     update_info: Value,
 ) -> Result<ApiResponse<Value>, ()> {
-    update_download_inner(app, state, update_info, false).await
+    update_download_inner(app, state, update_info, None).await
 }
 
 async fn update_download_inner(
     app: AppHandle,
     state: State<'_, AppRuntime>,
     update_info: Value,
-    dismiss_popup_on_done: bool,
+    popup: Option<PopupOperationReceipt>,
 ) -> Result<ApiResponse<Value>, ()> {
     // 本次下载**唯一**的发事件入口：随行事实（这次要下的那份发布清单）由它一处附着，
     // 下面十余个调用点因此没有「漏带」或「带成另一个版本的清单」的余地 —— 而设置页正是靠
     // 这份清单渲染版本号/体积、并在失败时重试。射程与成因见 [`ProgressStage`]。
     let emit = |stage: ProgressStage<'_>| {
-        emit_progress_for_download(&app, &update_info, stage, dismiss_popup_on_done);
+        emit_progress_for_download(&app, &update_info, stage, popup);
     };
     // U1：失败早退的统一出口——error 进度帧与失败信封两条出口共用同一个 `UpdateErr`
     // （此前一处中文串喂两条通道，i18n 模块文档登记的出口 #1/#2）。信封 msg = 英文回落 +
@@ -1530,7 +1513,7 @@ async fn update_download_inner(
     let url_for_task = url.clone();
     // 中间帧的发事件入口在下载 task 线程上，接不到上面那个借栈的 `emit` ⇒ 清单按值克隆一份
     // （一次下载克隆一次，不是一帧一次）。带的仍是**同一个** `update_info`。
-    let on_progress = download_progress_emitter(&app, update_info.clone());
+    let on_progress = download_progress_emitter(&app, update_info.clone(), popup);
     let streamed = match tokio::task::spawn_blocking(move || {
         dl.download_to_sink_with_progress(&url_for_task, new_sink, on_progress)
     })
@@ -2025,7 +2008,7 @@ pub(super) fn reconcile_recheck(advertised: Option<&str>, rechecked: &str) -> Re
 ///  - `manualDownload` 开外链（上游 `:696-700` 只放行 https；此处走该版本 release 页/回落泛列表页，天然满足）。
 ///  - `update` / `retry` **真下载**：弹窗自身只持有版本号、不持有下载地址，故先复查一次拿
 ///    `updateInfo`，再走 [`update_download`]；进度经 `update:progress` 广播，并由
-///    [`emit_progress`] 镜像成弹窗 `progress` / `done` / `error` 三态。
+///    [`emit_progress_for_download`] 镜像成弹窗 `progress` / `done` / `error` 三态。
 ///    「弹窗写的版本 == 真正下载的版本」这句不变量在这条分支上由**两道**东西合起来守：
 ///    ① 候选集**规则**——复查读取弹窗会话保存的 `include_prerelease`；
 ///    ② 候选集**内容**——复查回来的 `version` 与 `popup.version` 逐字对账，不一致就退回
@@ -2075,7 +2058,7 @@ pub(crate) async fn dispatch_popup_input(
             json!({ "handled": false, "reason": "popup-closed" }),
         ));
     };
-    let popup = match state.updater().popup_action(input) {
+    let (popup, admitted) = match state.updater().popup_action(input) {
         Ok(action) => action,
         Err(reason) => {
             return Ok(ApiResponse::ok(
@@ -2095,12 +2078,18 @@ pub(crate) async fn dispatch_popup_input(
             let u = state.updater();
             // W8：popup.version 是原始 tag（AppUpdateInfo.version 含 `v`），与比较侧
             // strip_v 后的口径不同 ⇒ 存前必须过同一个归一化点（stored_skip_version）。
-            let stored = u
-                .popup_state()
-                .and_then(|s| s.version)
-                .map(|v| stored_skip_version(&v));
+            // Store the admitted invitation's version, never reread a replacement.
+            let stored = popup.version.as_deref().map(stored_skip_version);
+            match close_update_popup(u.popup(), admitted, popup.action) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Ok(ApiResponse::ok(
+                        json!({ "handled": false, "reason": "stale-publication" }),
+                    ))
+                }
+                Err(e) => return Ok(ApiResponse::err(e)),
+            }
             let r = u.mutate_state(|s| s.skipped_version = stored);
-            let _ = close_update_popup(&app, u.popup());
             Ok(match r {
                 Ok(()) => ApiResponse::ok(json!({ "handled": true })),
                 Err(e) => ApiResponse::err(e),
@@ -2108,16 +2097,27 @@ pub(crate) async fn dispatch_popup_input(
         }
         PopupAction::Later | PopupAction::Close | PopupAction::Cancel => {
             let u = state.updater();
-            Ok(match close_update_popup(&app, u.popup()) {
-                Ok(()) => ApiResponse::ok(json!({ "handled": true })),
-                Err(e) => ApiResponse::err(e),
-            })
+            Ok(
+                match close_update_popup(u.popup(), admitted, popup.action) {
+                    Ok(true) => ApiResponse::ok(json!({ "handled": true })),
+                    Ok(false) => {
+                        ApiResponse::ok(json!({ "handled": false, "reason": "stale-publication" }))
+                    }
+                    Err(e) => ApiResponse::err(e),
+                },
+            )
         }
         // 真下载（**不再假装未接线，也不假装已开始**：下面这条路径确实会把包下下来）。
         PopupAction::Update | PopupAction::Retry => {
             // 复查期没有进度事件（可达 15s）→ 先把弹窗推进 progress，否则窗内零反馈。
-            // 用 force：这一发正是「用户点了更新」的动作本身，闸（只放行 Progress）对它恒 false。
-            force_popup_state(&app, UpdatePopupState::progress(0, None, None));
+            let operation = match begin_popup_operation(&app, admitted) {
+                Ok(operation) => operation,
+                Err(reason) => {
+                    return Ok(ApiResponse::ok(
+                        json!({ "handled": false, "reason": reason.wire() }),
+                    ))
+                }
+            };
             // 候选口径取自本次邀请的弹窗会话，而不是重新读取可能已被用户改动的配置。
             let checked =
                 update_check(app.clone(), state.clone(), popup.include_prerelease, None).await?;
@@ -2129,8 +2129,9 @@ pub(crate) async fn dispatch_popup_input(
                 // 故行为对弹窗逐字不变，少掉的只有那次全局广播）。
                 // U1：复查失败也走码表（detail = 检查腿带回的错误原文，F1 后为语言中性英文）。
                 let detail = checked.error.unwrap_or_default();
-                push_popup_state(
+                publish_popup_operation(
                     &app,
+                    operation,
                     UpdatePopupState::error(UpdateErrCode::RecheckFailed, detail.clone()),
                 );
                 return Ok(ApiResponse::err_with_code(
@@ -2161,10 +2162,10 @@ pub(crate) async fn dispatch_popup_input(
                 // 故只陈述确实知道的那件事：这次检查没找到 `popup.version` 的更新包。
                 //
                 // 版本号取 `popup.version`（弹窗上写着的那串字），不是复查结果 —— 复查什么都没返回。
-                let receipt = push_popup_state_inner(
+                let receipt = publish_popup_operation(
                     &app,
+                    operation,
                     UpdatePopupState::no_update(popup.version.clone()),
-                    true,
                 );
                 schedule_popup_auto_close(&app, NO_UPDATE_AUTO_CLOSE_MS, receipt);
                 return Ok(ApiResponse::ok(
@@ -2200,8 +2201,9 @@ pub(crate) async fn dispatch_popup_input(
                     // 弹窗停在 error 仍可重试。码与上面那条早退共用 `RecheckFailed`（U1）。
                     // 同样**只推弹窗、不广播**（理由见上面那条早退）。
                     log::warn!("弹窗复查：hasUpdate 为真但 updateInfo 缺 version，放弃本次下载");
-                    push_popup_state(
+                    publish_popup_operation(
                         &app,
+                        operation,
                         UpdatePopupState::error(UpdateErrCode::RecheckFailed, ""),
                     );
                     return Ok(ApiResponse::err_with_code(
@@ -2215,10 +2217,10 @@ pub(crate) async fn dispatch_popup_input(
                         popup.version
                     );
                     let current = app.package_info().version.to_string();
-                    // 走带闸的 push（当前 phase 恒为上面 force 进去的 Progress，闸放行）：
-                    // 弹窗若已被用户关掉，这里就该是 no-op，而不是替他重新弹一个窗。
-                    push_popup_state(
+                    // 只有本次复查仍然拥有弹窗时，才可送出新的邀请。
+                    publish_popup_operation(
                         &app,
+                        operation,
                         UpdatePopupState::remind_with_channel(
                             rechecked,
                             current,
@@ -2234,7 +2236,7 @@ pub(crate) async fn dispatch_popup_input(
             }
 
             // 下载腿内部经 emit_progress 推 downloading(n%) / downloaded(100%) / error。
-            update_download_inner(app, state, info, true).await
+            update_download_inner(app, state, info, Some(operation)).await
         }
         PopupAction::ManualDownload => {
             let _ = update_open_releases(app, popup.version.clone());
@@ -2261,7 +2263,7 @@ fn schedule_popup_auto_close(app: &AppHandle, delay_ms: u64, receipt: Option<Pop
         let Some(rt) = app.try_state::<AppRuntime>() else {
             return;
         };
-        match close_update_popup_if_current(&app, rt.updater().popup(), receipt) {
+        match close_update_popup_if_current(rt.updater().popup(), receipt) {
             Ok(true) => {}
             Ok(false) => log::debug!("自动关窗跳过：终态已被替换"),
             Err(e) => log::debug!("终态自动关窗失败: {e}"),

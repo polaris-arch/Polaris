@@ -63,6 +63,7 @@ fn same_phase_new_invitation_rejects_old_confirmation_even_if_the_button_stays()
         PopupAction::Skip,
         PopupAction::Later,
         PopupAction::ViewLog,
+        PopupAction::Close,
     ] {
         assert_eq!(
             admit_popup_action(Some(&session), old.request(action)),
@@ -136,4 +137,147 @@ fn a_receipt_from_a_destroyed_window_cannot_even_close_a_reopened_owner() {
         Err(PopupActionRejection::StaleWindow)
     );
     assert!(reopened.is_seeded());
+}
+
+fn create_session() -> PopupSession<NoEffects> {
+    let mut session = PopupSession::new(NoEffects);
+    session.open(UpdatePopupState::remind("v2", "v1"));
+    session
+}
+
+#[test]
+fn admitted_close_cannot_close_a_replacement_invitation_or_window() {
+    let mut session = create_session();
+    let stale = session.view().unwrap().action_receipt();
+    session.reuse(UpdatePopupState::remind("v3", "v1")).unwrap();
+    let mut slot = Some(session);
+    assert_eq!(
+        stale.dismiss(&mut slot, PopupAction::Close, || -> Result<(), ()> {
+            panic!("stale closed")
+        }),
+        Ok(false)
+    );
+    let fresh = slot.as_ref().unwrap().view().unwrap().action_receipt();
+    let dismissed = fresh.dismiss(&mut slot, PopupAction::Close, || Ok::<_, ()>(()));
+    assert_eq!(dismissed, Ok(true));
+    slot = Some(create_session());
+    assert_eq!(
+        fresh.dismiss(&mut slot, PopupAction::Close, || -> Result<(), ()> {
+            panic!("old window closed new")
+        }),
+        Ok(false)
+    );
+    assert!(slot.is_some());
+}
+
+#[test]
+fn same_invitation_close_survives_progress_but_failed_enqueue_preserves_owner() {
+    let mut session = create_session();
+    let admitted = session.view().unwrap().action_receipt();
+    let (op, _) = session.begin_operation(admitted).unwrap();
+    session.publish_operation(op, UpdatePopupState::progress(25, None, None));
+    let mut slot = Some(session);
+    assert_eq!(
+        admitted.dismiss(&mut slot, PopupAction::Close, || Err("refused")),
+        Err("refused")
+    );
+    assert!(slot.is_some());
+    assert_eq!(
+        admitted.dismiss(&mut slot, PopupAction::Close, || Ok::<_, ()>(())),
+        Ok(true)
+    );
+    assert!(slot.is_none());
+}
+
+#[test]
+fn stale_operation_cannot_publish_into_replacement_or_arm_its_timer() {
+    let mut session = create_session();
+    let admitted = session.view().unwrap().action_receipt();
+    let (old, _) = session.begin_operation(admitted).unwrap();
+    session.reuse(UpdatePopupState::remind("v3", "v1")).unwrap();
+    let replacement = session.view().unwrap().action_receipt();
+    let (new, _) = session.begin_operation(replacement).unwrap();
+    assert_eq!(
+        session.publish_operation(old, UpdatePopupState::no_update(Some("v2".to_owned()))),
+        (None, None)
+    );
+    assert_eq!(
+        session.view().unwrap().body,
+        crate::popup::projection::PopupBody::Progress {
+            percentage: 0,
+            transfer: None,
+            mirror: false
+        }
+    );
+    session.publish_operation(new, UpdatePopupState::progress(68, None, None));
+    assert_eq!(session.last_state().unwrap().percentage, Some(68));
+    assert!(session
+        .publish_operation(new, UpdatePopupState::no_update(Some("v3".to_owned())))
+        .0
+        .is_some());
+    session.publish_operation(new, UpdatePopupState::progress(99, None, None));
+    assert_eq!(session.last_state().unwrap().phase, PopupPhase::NoUpdate);
+    let mut reopened = create_session();
+    let reopened_frame = reopened.view().unwrap().action_receipt();
+    let (_current, _) = reopened.begin_operation(reopened_frame).unwrap();
+    assert_eq!(
+        reopened.publish_operation(new, UpdatePopupState::no_update(None)),
+        (None, None)
+    );
+    assert_eq!(reopened.last_state().unwrap().percentage, Some(0));
+}
+
+#[test]
+fn duplicate_admission_or_old_download_cannot_take_over_retry_in_same_invitation() {
+    let mut session = create_session();
+    let admitted = session.view().unwrap().action_receipt();
+    let (first, _) = session.begin_operation(admitted).unwrap();
+    assert_eq!(
+        session.begin_operation(admitted),
+        Err(PopupActionRejection::StalePublication)
+    );
+    session.publish_operation(
+        first,
+        UpdatePopupState::error(UpdateErrCode::RecheckFailed, ""),
+    );
+    let retry = session.view().unwrap().action_receipt();
+    let (second, _) = session.begin_operation(retry).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(
+        session.publish_operation(first, UpdatePopupState::no_update(None)),
+        (None, None)
+    );
+    assert_eq!(session.last_state().unwrap().phase, PopupPhase::Progress);
+    session.publish_operation(second, UpdatePopupState::progress(49, None, None));
+    assert_eq!(session.last_state().unwrap().percentage, Some(49));
+}
+
+#[test]
+fn delayed_confirmation_cannot_reserve_after_remind_replacement() {
+    let mut session = create_session();
+    let admitted = session.view().unwrap().action_receipt();
+    session.reuse(UpdatePopupState::remind("v3", "v1")).unwrap();
+    assert_eq!(
+        session.begin_operation(admitted),
+        Err(PopupActionRejection::StalePublication)
+    );
+    assert_eq!(session.last_state().unwrap().phase, PopupPhase::Remind);
+}
+
+#[test]
+fn old_skip_cannot_override_update_but_corner_close_can_still_dismiss_it() {
+    let mut session = create_session();
+    let admitted = session.view().unwrap().action_receipt();
+    session.begin_operation(admitted).unwrap();
+    let mut slot = Some(session);
+    assert_eq!(
+        admitted.dismiss(&mut slot, PopupAction::Skip, || -> Result<(), ()> {
+            panic!("stale skip")
+        }),
+        Ok(false),
+    );
+    assert_eq!(
+        admitted.dismiss(&mut slot, PopupAction::Close, || Ok::<_, ()>(())),
+        Ok(true)
+    );
 }

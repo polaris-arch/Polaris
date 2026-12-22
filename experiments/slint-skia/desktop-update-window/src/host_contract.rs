@@ -282,6 +282,7 @@ mod tests {
         let stale_view = PopupView {
             generation: first.generation,
             publication_revision: first.publication_revision,
+            invitation_revision: first.invitation_revision,
             width: first.width,
             height: first.height,
             body: polaris_updater::popup::projection::PopupBody::Remind {
