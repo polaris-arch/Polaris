@@ -72,6 +72,12 @@ RULES = (
     Rule("apple-host-bridge", "apple-bridge", r"(?:/apple/|(?:^|/)tauri-plugin-polaris-ios/|\.ios\.)",
          r"(?:\b(?:tauri|tauri_plugin_[a-z0-9_]+)::|\bPluginHandle\b|\bimport\s+Tauri\b|"
          r"\bWKWebView\b|(?:tauri|wry)[_ -](?:build|plugin|webview|class)|tauri[.\w-]*\.conf\.)"),
+    # These former exclusive leaves must not reappear even without a live
+    # reference. Match tracked paths, not SVG text; shared vectors and the
+    # still-live raster tray icons intentionally lie outside this rule.
+    Rule("retired-authored-brand-path", "installed-assets",
+         r"^(?:ui/public/polaris-logo\.svg|src-tauri/icons/(?:polaris-logo|"
+         r"tray-star-(?:connecting|error|filled|outline))\.svg)$"),
     Rule("web-bundle-entry", "installed-assets",
          r"^(?:ui/(?:index|tray|update-popup|mobile)\.html|src-tauri/capabilities/[^/]+\.json)$"),
     Rule("runtime-web-asset-loader", "installed-assets",

@@ -91,6 +91,38 @@ class RetirementInventoryTests(unittest.TestCase):
         self.assertEqual(result["blocking_references"], 0)
         self.assertEqual(result["scope_file_counts"], {"documentation-archive": 1})
 
+    def test_retired_authored_brand_paths_are_tracked_without_content_reads(self):
+        retained = {
+            "assets/branding/polaris-logo.svg": b"<svg/>",
+            "assets/branding/tray/tray-star-filled.svg": b"<svg/>",
+            "src-tauri/icons/tray-on-black.png": b"\x89PNG\x00",
+            "docs/src-tauri/icons/polaris-logo.svg": b"<svg/>",
+        }
+        old = {
+            "ui/public/polaris-logo.svg",
+            "src-tauri/icons/polaris-logo.svg",
+            *(f"src-tauri/icons/tray-star-{state}.svg"
+              for state in ("connecting", "error", "filled", "outline")),
+        }
+        clean, _ = self.build_fixture(retained)
+        rc, result = self.invoke(clean, "--retirement-gate")
+        self.assertEqual((rc, result["status"]), (2, gate.REVIEW))
+        self.assertEqual(result["blocking_references"], 0)
+
+        restored, _ = self.build_fixture({
+            **retained,
+            **dict.fromkeys(old, b"\xff\x00"),
+        })
+        rc, result = self.invoke(restored, "--retirement-gate")
+        self.assertEqual((rc, result["status"]), (2, "legacy-consumers-remain"))
+        self.assertEqual(result["blocking_references"], len(old))
+        self.assertEqual(result["unresolved"], [])
+        self.assertEqual({row["path"] for row in result["references"]}, old)
+        for row in result["references"]:
+            self.assertEqual(row["rule"], "retired-authored-brand-path")
+            self.assertEqual(row["scope"], "installed-assets")
+            self.assertEqual(row["lines"], [])
+
     def test_incomplete_text_is_not_silently_ignored(self):
         root, _ = self.build_fixture({"src-tauri/src/lib.rs": b"\xff\x00\xee"})
         status, result = self.invoke(root)
