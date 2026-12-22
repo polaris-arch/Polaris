@@ -119,55 +119,68 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                     None,
                 )
                 .await;
-                let mut before = None;
-                let mut retry = Duration::from_secs(1);
-                loop {
-                    let session = read_status(false).await;
-                    // A failed Stop or a killed provider becomes recoverable when
-                    // the old provider process exits, which neither NE nor the
-                    // provider reports. Only such blocked or unread states poll.
-                    let settled = session.as_ref().is_ok_and(|session| {
-                        session.active
-                            || !session.profile_exists
-                            || session.require_idle().is_ok()
-                            || session.permits_start_after_provider_exit()
-                    });
-                    let current = session.ok().map(|session| {
-                        let healthy = session.require_ready().is_ok();
-                        (
-                            session.status,
-                            session.active,
-                            session.running,
-                            session.is_closing(),
-                            healthy,
-                            session.stop_cleanup_failed,
-                            session.permits_start_after_provider_exit(),
-                            session.session_id,
-                            session.request_id,
-                            session.config_digest,
-                            session.extension_generation,
-                        )
-                    });
-                    if current != before {
-                        before = current;
-                        notify_vpn_status_changed();
-                    }
-                    // Backoff 1..64 s (about two minutes) after each wake, then wait.
-                    if !settled && retry <= Duration::from_secs(64) {
-                        if tokio::time::timeout(retry, wake.notified()).await.is_ok() {
-                            retry = Duration::from_secs(1);
-                        } else {
-                            retry *= 2;
-                        }
-                    } else {
-                        wake.notified().await;
-                        retry = Duration::from_secs(1);
-                    }
-                }
+                run_status_observer(&wake, || read_status(false), notify_vpn_status_changed).await;
             });
             Ok(())
         })
         .build()
+}
+
+/// Read back NE liveness when the admitted observer is invalidated. The
+/// caller owns the one task and the wake transport. Neither a wake nor the
+/// emitted change is permission to adopt a tunnel or dispose of its process.
+async fn run_status_observer<Read>(
+    wake: &tokio::sync::Notify,
+    mut read: impl FnMut() -> Read,
+    mut publish: impl FnMut(),
+) where
+    Read: std::future::Future<Output = Result<TunnelStatus, String>>,
+{
+    let mut before = None;
+    let mut retry = Duration::from_secs(1);
+    loop {
+        let session = read().await;
+        // A failed Stop or a killed provider becomes recoverable when
+        // the old provider process exits, which neither NE nor the
+        // provider reports. Only such blocked or unread states poll.
+        let settled = session.as_ref().is_ok_and(|session| {
+            session.active
+                || !session.profile_exists
+                || session.require_idle().is_ok()
+                || session.permits_start_after_provider_exit()
+        });
+        let current = session.ok().map(|session| {
+            let healthy = session.require_ready().is_ok();
+            (
+                session.status,
+                session.active,
+                session.running,
+                session.is_closing(),
+                healthy,
+                session.stop_cleanup_failed,
+                session.permits_start_after_provider_exit(),
+                session.session_id,
+                session.request_id,
+                session.config_digest,
+                session.extension_generation,
+            )
+        });
+        if current != before {
+            before = current;
+            publish();
+        }
+        // Backoff 1..64 s (about two minutes) after each wake, then wait.
+        if !settled && retry <= Duration::from_secs(64) {
+            if tokio::time::timeout(retry, wake.notified()).await.is_ok() {
+                retry = Duration::from_secs(1);
+            } else {
+                retry *= 2;
+            }
+        } else {
+            wake.notified().await;
+            retry = Duration::from_secs(1);
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]
