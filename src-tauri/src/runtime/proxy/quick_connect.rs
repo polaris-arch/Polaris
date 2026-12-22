@@ -15,6 +15,9 @@
 //!
 //! 小组件上点的分流策略也从这里进来，走 `config_update_mode`，与界面和托盘同一条路。
 
+#[cfg(any(target_os = "ios", test))]
+mod ios_widget_admission;
+
 use polaris_store::fs::{ConfigFs, StdFs};
 use polaris_store::StoreError;
 use serde_json::Value;
@@ -422,7 +425,7 @@ pub(crate) fn quick_controls_ready(app: &tauri::AppHandle) {
         let proxy = &app.state::<AppRuntime>().proxy;
         proxy.push_pending_changes();
         proxy.adopt_system_core().await;
-        let waiting = WAITING_MODE.lock().ok().and_then(|mut mode| mode.take());
+        let waiting = QUICK_MODE_ADMISSION.take_pending();
         if let Some(mode) = waiting {
             set_quick_mode(&app, mode).await;
         }
@@ -461,7 +464,8 @@ pub(super) async fn set_quick_mode(app: &tauri::AppHandle, mode: ProxyMode) -> b
 
 /// App 还没起来时点的分流策略，留给 [`quick_controls_ready`]。
 #[cfg(target_os = "ios")]
-static WAITING_MODE: std::sync::Mutex<Option<ProxyMode>> = std::sync::Mutex::new(None);
+static QUICK_MODE_ADMISSION: ios_widget_admission::QuickModeAdmission =
+    ios_widget_admission::QuickModeAdmission::new();
 
 /// 留给系统在后台拉起 App 的时间：tao 要等场景连上才跑 `setup`，通常不到一秒。
 #[cfg(target_os = "ios")]
@@ -476,14 +480,7 @@ pub(crate) async fn set_quick_mode_once_launched(mode: ProxyMode) -> bool {
     while launched().is_none() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    let app = {
-        let mut waiting = WAITING_MODE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let app = launched();
-        *waiting = app.is_none().then_some(mode);
-        app
-    };
+    let app = QUICK_MODE_ADMISSION.admit(mode, launched);
     match app {
         Some(app) => set_quick_mode(app, mode).await,
         None => false,
