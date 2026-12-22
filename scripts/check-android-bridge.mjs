@@ -1609,7 +1609,7 @@ a14SelfCheck();
   };
   same('permission-only capability', host, `package com.polaris2.app
     internal interface WifiScenePermissionHost { fun requestWifiScenePermission(complete: (Boolean) -> Unit) }`);
-  contains('current Activity remains host', main, `class MainActivity : TauriActivity(), WifiScenePermissionHost {`);
+  contains('current Activity remains host', main, `class MainActivity : TauriActivity(), WifiScenePermissionHost,`);
   same('exact preflight and reply', kotlinFnBody(plugin, 'requestWifiScenePermission'), `{
     val host = activity as? WifiScenePermissionHost
     if (hasPreciseWifiPermission(activity)) {
@@ -1656,6 +1656,47 @@ a14SelfCheck();
   if (!destroy.startsWith('{finishWifiPermission(false)') || !destroy.endsWith('super.onDestroy()}')) {
     fail('A16 Wi-Fi scene changed: destroying the current host must clear its pending reply');
   }
+}
+
+// A17: Typing the backup receiver must not change the active owner or result registry.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app');
+  const load = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const main = load('MainActivity.kt');
+  const plugin = load('BackupPickerPlugin.kt');
+  const compact = (s) => (s ?? '').replace(/\s+/g, '');
+  const exactlyOnce = (source, fragment) => compact(source).split(compact(fragment)).length === 2;
+  if (compact(load('BackupPickerHost.kt')) !== compact(`package com.polaris2.app
+    import app.tauri.plugin.Invoke
+    internal interface BackupPickerHost {
+      fun pickBackupFile(defaultName: String?, invoke: Invoke)
+    }`)) fail('A17 backup picker host contract changed');
+  if (compact(kotlinFnBody(plugin, 'pickFile')) !== compact(`{
+    val host = PluginManager.activity as? BackupPickerHost
+    if (host == null) {
+      invoke.reject("The backup picker needs an active Polaris window")
+      return
+    }
+    val args = invoke.parseArgs(BackupPickerArgs::class.java)
+    host.pickBackupFile(args.defaultName, invoke)
+  }`)) fail('A17 backup picker must use only the current compatible Activity');
+  if (!exactlyOnce(main, 'class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost {') ||
+      !exactlyOnce(main, 'private val backupFilePicker by viewModels<BackupFilePicker>()') ||
+      !exactlyOnce(main, 'override fun pickBackupFile(defaultName: String?, invoke: Invoke)') ||
+      !exactlyOnce(main, `backupFileLauncher = activityResultRegistry.register(
+        backupFilePicker.registryKey,
+        this,
+        ActivityResultContracts.StartActivityForResult(),
+      ) { result -> backupFilePicker.complete(result, applicationContext.contentResolver) }`)) {
+    fail('A17 backup picker Activity must keep the same lifecycle-scoped launcher and result owner');
+  }
+  if (compact(kotlinFnBody(main, 'pickBackupFile')) !== compact(`{
+    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+      invoke.reject("The backup picker needs an active Polaris window")
+      return
+    }
+    backupFilePicker.launch(backupFileLauncher, defaultName, invoke)
+  }`)) fail('A17 backup picker must reject a stale/inactive owner before launch');
 }
 
 // Actual Android Start/Reload input observations and acknowledgements remain product diagnostics.

@@ -355,7 +355,7 @@ private const val THEME_PROBE_JS =
  * `addJavascriptInterface`：前者能限定来源、回调保证在 UI 线程，且用的是本文件已经在用的
  * 同一个 androidx.webkit，不引新依赖。
  */
-class MainActivity : TauriActivity(), WifiScenePermissionHost {
+class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost {
   private val backupFilePicker by viewModels<BackupFilePicker>()
   private lateinit var backupFileLauncher: ActivityResultLauncher<Intent>
   private var pendingWifiPermission: ((Boolean) -> Unit)? = null
@@ -389,7 +389,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost {
     if (requestedOrientation != request) requestedOrientation = request
   }
 
-  internal fun pickBackupFile(defaultName: String?, invoke: Invoke) {
+  override fun pickBackupFile(defaultName: String?, invoke: Invoke) {
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
       invoke.reject("The backup picker needs an active Polaris window")
       return

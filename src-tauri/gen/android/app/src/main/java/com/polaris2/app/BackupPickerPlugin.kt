@@ -30,7 +30,7 @@ internal class BackupPickerArgs {
 class BackupPickerPlugin(activity: Activity) : Plugin(activity) {
     @Command
     fun pickFile(invoke: Invoke) {
-        val host = PluginManager.activity as? MainActivity
+        val host = PluginManager.activity as? BackupPickerHost
         if (host == null) {
             invoke.reject("The backup picker needs an active Polaris window")
             return
