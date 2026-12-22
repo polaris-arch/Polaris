@@ -41,9 +41,8 @@ const LAUNCHER_USAGE: &str =
     "usage: polaris-slint-native-app [--version | --help | --headless-check]";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use polaris_lib::slint_desktop::{
-        desktop_cli_query, desktop_cli_version_line, DesktopCliQuery,
-    };
+    use polaris_application_ui::desktop_cli::{desktop_cli_query, DesktopCliQuery};
+    use polaris_lib::slint_desktop::desktop_cli_version_line;
 
     let mode = std::env::args_os().skip(1).collect::<Vec<_>>();
     match desktop_cli_query(&mode) {

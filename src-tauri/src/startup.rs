@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 #[cfg(all(desktop, not(target_os = "macos")))]
 use std::sync::atomic::Ordering;
 
+use polaris_application_ui::desktop_cli::{desktop_cli_query, DesktopCliQuery};
 use tauri::Manager;
 
 use crate::runtime::AppRuntime;
@@ -27,28 +28,6 @@ pub(crate) enum StartupAction {
     Help,
     HeadlessExit,
     Run { hidden: bool },
-}
-
-/// Informational CLI requests never select a profile or construct a desktop host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DesktopCliQuery {
-    Version,
-    Help,
-}
-
-/// Both launchers answer these queries before loading the native UI or an executor.
-pub fn desktop_cli_query<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Option<DesktopCliQuery> {
-    let has = |flags: &[&str]| {
-        args.iter()
-            .any(|argument| flags.iter().any(|flag| argument.as_ref() == std::ffi::OsStr::new(flag)))
-    };
-    if has(&["-V", "--version"]) {
-        Some(DesktopCliQuery::Version)
-    } else if has(&["-h", "--help"]) {
-        Some(DesktopCliQuery::Help)
-    } else {
-        None
-    }
 }
 
 /// Product version, not the isolated launcher's own package version.

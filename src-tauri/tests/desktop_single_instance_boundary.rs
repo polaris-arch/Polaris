@@ -3,6 +3,7 @@
 //! this file doesn't stand in for their native execution.
 
 const APP: &str = include_str!("../src/lib.rs");
+const STARTUP: &str = include_str!("../src/startup.rs");
 const PROFILE: &str = include_str!("../src/desktop_profile_transfer.rs");
 const DESKTOP_BOOT: &str = include_str!("../src/desktop_runtime_init.rs");
 const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
@@ -239,6 +240,11 @@ fn only_the_pre_runtime_blocked_startup_may_skip_exit_preparation() {
 
 #[test]
 fn informational_commands_exit_before_either_desktop_launches_a_host() {
+    let shared = "use polaris_application_ui::desktop_cli::{desktop_cli_query, DesktopCliQuery};";
+    assert!(STARTUP.contains(shared));
+    assert!(STARTUP.contains("match desktop_cli_query(args)"));
+    assert!(SLINT_RUNNER.contains(shared));
+    assert!(!SLINT_STAGE.contains("desktop_cli_query"));
     in_order(
         APP,
         &[
