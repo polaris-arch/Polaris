@@ -109,21 +109,17 @@ fn run_dashboard(
         .renderer_name("skia".into())
         .select()?;
 
-    // Hydrate before the first visible frame. No window event loop or user
-    // real profile is blocked while the existing startup store is read.
-    let configured = host
-        .config()
-        .ok()
-        .is_some_and(|cfg| cfg["success"].as_bool() == Some(true));
+    // Project only typed first-frame data after loading our private profile.
+    // No JSON snapshot, product maintenance or second appearance read here.
+    let appearance = host.prepare_isolated_appearance().ok();
+    let configured = appearance.is_some();
     let ui = Dashboard::new()?;
     ui.set_settings_enabled(true);
     if let Some(baseline) = host.bundled_core_version() {
         ui.set_bundled_core(baseline.into());
     }
-    if configured {
-        if let Ok(appearance) = host.appearance() {
-            crate::appearance::bind(&ui, appearance);
-        }
+    if let Some(appearance) = appearance {
+        crate::appearance::bind(&ui, appearance);
     }
     // The poller feeds the Rust projection; it never queues writes to Slint.
     let state = Arc::new(Mutex::new(HomeApplicationState::default()));

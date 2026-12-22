@@ -254,13 +254,23 @@ def verify(root, overrides=None):
             and "UiReadDispatch::from_owner(state.inner()).runtime_snapshot().await" in compact("src-tauri/src/commands/proxy.rs")
             and "UiReadDispatch::from_owner(state.inner()).pending_summary()" in compact("src-tauri/src/commands/proxy.rs"),
             "current UI reads dispatch from managed AppRuntime")
+    require(ordered(ui_reads, "fn config_snapshot(&self)", "run_startup_maintenance_once(config)",
+                    "self.with_loaded_config(", "apply_frontend_view(&mut cfg)")
+            and "self.owner.config().load_full().map(project)" in ui_reads,
+            "retain product maintenance before shared startup projection")
     slint_reads = compact(SLINT_DESKTOP)
     slint_owner = "UiReadDispatch::from_owner(&self.0.runtime)"
-    require(slint_reads.count(slint_owner + ".config_snapshot()") == 1
+    require(slint_reads.count(slint_owner + ".with_loaded_config(") == 1
+            and ".config_snapshot()" not in slint_reads
             and slint_reads.count(slint_owner + ".runtime_snapshot().await") == 2
             and slint_reads.count(slint_owner + ".pending_banner_if_changed(cursor)") == 1
             and slint_reads.count("UiReadDispatch::from_owner(") == 4,
             "existing Slint proof uses the same single-owner query seam")
+    native_launcher = compact("experiments/slint-skia/native-app/src/main.rs")
+    require(native_launcher.count("host.prepare_isolated_appearance()") == 1
+            and "host.config()" not in native_launcher
+            and "host.appearance()" not in native_launcher,
+            "first native frame loads only the typed isolated appearance")
 
 
 def negative_tests(root):
@@ -310,6 +320,10 @@ def negative_tests(root):
         (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime).pending_banner_if_changed(cursor)",
          "UiReadDispatch::from_owner(other_profile()).pending_banner_if_changed(cursor)",
          "existing Slint proof uses the same single-owner query seam"),
+        ("src-tauri/src/ui_read.rs", "if let Err(error) = run_startup_maintenance_once(config)",
+         "if let Err(error) = skip_maintenance(config)", "retain product maintenance before shared startup projection"),
+        ("experiments/slint-skia/native-app/src/main.rs", "host.prepare_isolated_appearance()",
+         "host.config()", "first native frame loads only the typed isolated appearance"),
         (LIB, '#[cfg(all(desktop, feature = "slint-desktop-host"))]\npub mod slint_desktop;',
          '#[cfg(feature = "slint-desktop-host")]\npub mod slint_desktop;', "desktop isolated AppRuntime cannot enter Android"),
         (LIB, "let desktop_runtime_permit = desktop_runtime_init::claim()?;",

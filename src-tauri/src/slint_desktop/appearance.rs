@@ -4,6 +4,7 @@ use crate::window_theme::SavedWindowTheme as SlintTheme;
 use serde_json::Value;
 
 /// Saved preferences are distinct from the effective UI appearance.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SlintAppearance {
     pub language: Lang,
     pub saved_language: Option<Lang>,

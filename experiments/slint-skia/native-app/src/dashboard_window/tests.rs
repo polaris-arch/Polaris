@@ -25,8 +25,8 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         panic!("cold fixture needs the real stopped acknowledgement");
     };
     assert!(!before.waiting_for_network);
-    let config = host.config()?;
-    assert_eq!(config["success"], true);
+    let appearance = host.prepare_isolated_appearance()?;
+    assert_eq!(host.appearance()?, appearance);
 
     let mut initial = HomeApplicationState::default();
     initial.observe_core_status(CorePhase::Stopped, ExitLabel::Unknown, false);
@@ -88,7 +88,7 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         let after = executor.block_on(host.home_snapshot());
         assert_eq!(after.core, SlintHomeObservation::Stopped { generation });
         assert!(!after.waiting_for_network);
-        assert_eq!(host.config()?, config);
+        assert_eq!(host.appearance()?, appearance);
         assert_eq!(host.isolated_profile_path(), path);
     }
 

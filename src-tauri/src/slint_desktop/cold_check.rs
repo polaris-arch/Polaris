@@ -25,17 +25,12 @@ pub async fn verify_cold_wiring(
     host: &SlintDesktopHost,
     executor: &Handle,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let cfg = host.config()?;
+    let appearance = host.prepare_isolated_appearance()?;
     require(
-        cfg["success"].as_bool() == Some(true) && cfg["data"]["servers"].is_array(),
-        "config receipt must contain the real effective profile",
+        host.appearance()? == appearance,
+        "first-frame appearance must match the same published profile",
     )?;
-    require(
-        cfg["data"].get("privacyPassword").is_none()
-            && cfg["data"].get("privacyPasswordHash").is_none(),
-        "legacy privacy fields must never escape the existing projection",
-    )?;
-    println!("1/4 config: effective, projected isolated profile");
+    println!("1/4 config: typed appearance from the isolated profile");
 
     let before = host.status().await?;
     let stamp = before["data"]["mainGeneration"]

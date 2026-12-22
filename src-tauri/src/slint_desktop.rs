@@ -105,12 +105,17 @@ impl SlintDesktopHost {
         self.0.runtime.config().dir()
     }
 
-    /// Serialize the same rendering view as the original host.
+    /// Prepare the first window from this host's admitted temporary profile.
+    /// The store may initialize that private document; this path does not
+    /// borrow product maintenance, disclose configuration, or grant UI writes.
     ///
     /// # Errors
-    /// Returns a serialization failure if the receipt cannot be represented.
-    pub fn config(&self) -> Result<Value, serde_json::Error> {
-        serde_json::to_value(UiReadDispatch::from_owner(&self.0.runtime).config_snapshot())
+    /// Returns a configuration store error without guessing an appearance.
+    pub fn prepare_isolated_appearance(&self) -> Result<SlintAppearance, String> {
+        UiReadDispatch::from_owner(&self.0.runtime)
+            .with_loaded_config(|saved| appearance::SavedAppearance::read(&saved))
+            .map(appearance::SavedAppearance::resolve)
+            .map_err(|error| error.to_string())
     }
 
     /// Resolve appearance after the startup configuration has been read.

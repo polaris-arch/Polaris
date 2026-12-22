@@ -34,13 +34,23 @@ impl<'a> UiReadDispatch<'a> {
         if let Err(error) = run_startup_maintenance_once(config) {
             return ApiResponse::err_with_code(error, "CONFIG_SECURITY_MAINTENANCE_FAILED");
         }
-        match config.load_full() {
-            Ok(mut cfg) => {
-                apply_frontend_view(&mut cfg);
-                ApiResponse::ok(cfg)
-            }
+        match self.with_loaded_config(|mut cfg| {
+            apply_frontend_view(&mut cfg);
+            cfg
+        }) {
+            Ok(cfg) => ApiResponse::ok(cfg),
             Err(error) => ApiResponse::err(format!("{error}")),
         }
+    }
+
+    /// Read one validated publication from this owner. The canonical store may
+    /// initialize a missing document or persist a migration under its writer.
+    /// Legacy repair is a separate admission step, not a projection effect.
+    pub(crate) fn with_loaded_config<T>(
+        &self,
+        project: impl FnOnce(Value) -> T,
+    ) -> Result<T, polaris_store::StoreError> {
+        self.owner.config().load_full().map(project)
     }
 
     /// Existing product pending-details query, including the revert preview.
