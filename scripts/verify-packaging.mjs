@@ -1920,8 +1920,11 @@ async function checkAssets(label, dir, namesOnly = false) {
     }
   }
 
-  // Pin version, spelling and inventory together; old-name copies and unregistered assets fail closed.
-  const version = JSON.parse(readFileSync(join(SRC_TAURI, 'tauri.conf.json'), 'utf8')).version;
+  // Match the same App generation that prepared the formal installation identity.
+  // The legacy bundler's version mirror is checked separately in confs.
+  let version;
+  try { version = readDesktopAppVersion(ROOT); }
+  catch (error) { fail(`Desktop asset version: ${error.message}`); return; }
   const expected = assetNames(version, label);
   const published = label.startsWith('release') ? names.filter((name) => name !== SHA256SUMS_NAME)
     : names.filter((name) => /\.(?:exe|zip|dmg|deb|AppImage|apk)$/.test(name));

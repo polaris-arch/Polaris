@@ -27,7 +27,7 @@ test('Desktop App version comes from the one inherited Cargo workspace field', (
     'version = "8.7.6"')), /inherit the workspace version/);
 });
 
-function runScript(script, args, overrides) {
+function runScript(script, args, overrides, assets) {
   const url = new URL('./' + script, import.meta.url).href;
   // Only the named inputs are simulated. The production script entrypoint and
   // its receipt/exit behavior run unchanged, with no package-producing tools.
@@ -37,6 +37,17 @@ function runScript(script, args, overrides) {
     'import { resolve } from "node:path";',
     'const changes = new Map(' + JSON.stringify(overrides.map(([name, bytes]) =>
       [fileURLToPath(new URL('../' + name, import.meta.url)), bytes])) + ');',
+    'const assetDir = ' + JSON.stringify(fileURLToPath(new URL('../.desktop-assets-version-fixture', import.meta.url))) + ';',
+    'const assets = ' + JSON.stringify(assets ?? null) + ';',
+    'const isAssetDir = path => assets !== null && resolve(String(path)) === assetDir;',
+    'export function existsSync(path) { return isAssetDir(path) || fs.existsSync(path); }',
+    'export function statSync(path, ...args) {',
+    '  return isAssetDir(path) ? { isDirectory: () => true, dev: 1n, ino: 2n } : fs.statSync(path, ...args);',
+    '}',
+    'export function realpathSync(path, ...args) { return isAssetDir(path) ? assetDir : fs.realpathSync(path, ...args); }',
+    'export function readdirSync(path, ...args) {',
+    '  return isAssetDir(path) ? assets.map(name => ({ name, isDirectory: () => false, isSymbolicLink: () => false, isFile: () => true })) : fs.readdirSync(path, ...args);',
+    '}',
     'export function readFileSync(path, ...rest) {',
     '  const name = resolve(String(path));',
     '  if (!changes.has(name)) return fs.readFileSync(path, ...rest);',
@@ -121,4 +132,41 @@ test('actual legacy release confs and local producer reject mismatched versions 
       assert.doesNotMatch(local.stderr, /fixture reached local producer boundary/);
     } else assert.match(local.stderr, /fixture reached local producer boundary/);
   }
+});
+
+test('formal asset names follow the Cargo generation without reading the legacy version mirror', () => {
+  const releaseVersion = '8.7.6-rc.1';
+  const inventory = {
+    linux: ['amd64-linux.deb', 'amd64-linux.AppImage'],
+    windows: ['x64-win-setup.exe', 'x64-win-Portable.zip'],
+    'macos-arm64': ['aarch64-mac.dmg'],
+    'macos-x64': ['x64-mac.dmg'],
+    android: ['arm64-v8a-android.apk', 'armeabi-v7a-android.apk', 'universal-android.apk'],
+  };
+  for (const label of ['linux', 'windows', 'macos-arm64', 'macos-x64', 'release-all']) {
+    const suffixes = label === 'release-all' ? Object.values(inventory).flat() : inventory[label];
+    const names = version => suffixes.map(suffix => 'Polaris_' + version + '_' + suffix)
+      .concat(label === 'release-all' ? ['SHA256SUMS'] : []);
+    const args = ['assets', '--label', label, '--dir', '.desktop-assets-version-fixture', '--names-only'];
+    const cargoInput = ['Cargo.toml', withCargo(releaseVersion)];
+    const accepted = runScript('verify-packaging.mjs', args,
+      [cargoInput, ['src-tauri/tauri.conf.json', null]], names(releaseVersion));
+    assert.ifError(accepted.error);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.match(accepted.stdout, /仅命名口径/);
+    const stale = runScript('verify-packaging.mjs', args,
+      [cargoInput, ['src-tauri/tauri.conf.json', JSON.stringify({ ...base, version: native })]], names(native));
+    assert.ifError(stale.error);
+    assert.equal(stale.status, 1, stale.stderr);
+    assert.match(stale.stderr, /正式资产命名\/集合不符/);
+    assert.match(stale.stderr, /Polaris_8\.7\.6-rc\.1_/);
+  }
+  const malformed = runScript('verify-packaging.mjs', ['assets', '--label', 'macos-x64',
+    '--dir', '.desktop-assets-version-fixture', '--names-only'], [
+    ['Cargo.toml', withCargo('08.7.6')], ['src-tauri/tauri.conf.json', null],
+  ], ['Polaris_' + native + '_x64-mac.dmg']);
+  assert.ifError(malformed.error);
+  assert.equal(malformed.status, 1, malformed.stderr);
+  assert.match(malformed.stderr, /Desktop asset version: Cargo.*workspace\.package/);
+  assert.doesNotMatch(malformed.stderr, /Retired version input read/);
 });
