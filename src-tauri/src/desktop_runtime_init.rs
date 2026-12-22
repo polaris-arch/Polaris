@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 const AVAILABLE: u8 = 0;
 const ASSEMBLING: u8 = 1;
 const PUBLISHED: u8 = 2;
+const HANDOFF: u8 = 3;
+const REFUSED: u8 = 4;
 
 struct DesktopPublication {
     phase: AtomicU8,
@@ -33,7 +35,10 @@ impl DesktopPublication {
             Ordering::Acquire,
         ) {
             Ok(_) => Ok(DesktopRuntimePermit { slot: self }),
-            Err(ASSEMBLING) => Err("desktop runtime initialization is already in progress"),
+            Err(ASSEMBLING | HANDOFF) => {
+                Err("desktop runtime initialization is already in progress")
+            }
+            Err(REFUSED) => Err("desktop product host registration failed"),
             Err(_) => Err("desktop runtime is already initialized"),
         }
     }
@@ -54,12 +59,22 @@ impl<R, E> PreparedDesktopProduct<'_, R, E> {
         &self.runtime
     }
 
-    /// Hosts with separate typed registries install the runtime first and
-    /// receive its exit coordinator only on success. Listeners must not be
-    /// installed until both are registered.
-    pub(crate) fn publish_to(self, install: impl FnOnce(R) -> bool) -> Result<E, &'static str> {
-        self.permit.publish_to(self.runtime, install)?;
-        Ok(self.exit)
+    /// Install the exact runtime before its matching exit coordinator. No
+    /// listeners may start until both registrations have succeeded.
+    pub(crate) fn publish_to(
+        self,
+        install_runtime: impl FnOnce(R) -> bool,
+        install_exit: impl FnOnce(E) -> bool,
+    ) -> Result<(), &'static str> {
+        self.permit.publish_checked(|| {
+            if !install_runtime(self.runtime) {
+                return Err("desktop application runtime is already managed");
+            }
+            if !install_exit(self.exit) {
+                return Err("desktop exit coordinator is already managed");
+            }
+            Ok(())
+        })
     }
 }
 
@@ -101,18 +116,14 @@ impl<'a> DesktopRuntimePermit<'a> {
     ///
     /// A registry refusal means a pre-existing owner, not permission to try
     /// another host or assemble again. Keep the slot occupied on both legs.
-    pub(crate) fn publish_to<T>(
+    fn publish_checked(
         self,
-        owner: T,
-        install: impl FnOnce(T) -> bool,
+        install: impl FnOnce() -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
-        let installed = install(owner);
+        self.slot.phase.store(HANDOFF, Ordering::Release);
+        install()?;
         self.publish(());
-        if installed {
-            Ok(())
-        } else {
-            Err("desktop application runtime is already managed")
-        }
+        Ok(())
     }
 
     /// Publish the host's already constructed owner, not a window instance.
@@ -126,12 +137,16 @@ impl Drop for DesktopRuntimePermit<'_> {
     fn drop(&mut self) {
         // Failed preparation before publication did not occupy the registry.
         // A cold retry may claim again, but never after an owner was published.
-        let _ = self.slot.phase.compare_exchange(
+        if self.slot.phase.compare_exchange(
             ASSEMBLING,
             AVAILABLE,
             Ordering::AcqRel,
             Ordering::Acquire,
-        );
+        ) == Err(HANDOFF)
+        {
+            // The host may already hold the runtime, including on unwind.
+            self.slot.phase.store(REFUSED, Ordering::Release);
+        }
     }
 }
 
@@ -154,7 +169,7 @@ mod tests {
             Err("desktop runtime initialization is already in progress")
         ));
         drop(probe);
-        assert!(claim().unwrap().publish_to((), |()| true).is_ok());
+        assert!(claim().unwrap().publish_checked(|| Ok(())).is_ok());
         assert!(claim().is_err());
     }
 
@@ -167,7 +182,7 @@ mod tests {
             Err("desktop runtime initialization is already in progress")
         ));
         drop(permit);
-        assert!(process.claim().unwrap().publish_to((), |()| true).is_ok());
+        assert!(process.claim().unwrap().publish_checked(|| Ok(())).is_ok());
         assert!(matches!(
             process.claim(),
             Err("desktop runtime is already initialized")
@@ -183,14 +198,14 @@ mod tests {
         assert!(process
             .claim()
             .unwrap()
-            .publish_to(owner, |received| {
+            .publish_checked(|| {
                 assert!(matches!(
                     process.claim(),
                     Err("desktop runtime initialization is already in progress")
                 ));
-                assert_eq!(std::ptr::from_ref(received.as_ref()), identity);
-                registry = Some(received);
-                true
+                assert_eq!(std::ptr::from_ref(owner.as_ref()), identity);
+                registry = Some(owner);
+                Ok(())
             })
             .is_ok());
         assert_eq!(std::ptr::from_ref(registry.as_deref().unwrap()), identity);
@@ -203,12 +218,12 @@ mod tests {
     #[test]
     fn a_product_registry_refusal_never_admits_a_replacement() {
         let process = DesktopPublication::new();
-        let result = process.claim().unwrap().publish_to((), |()| false);
-        assert_eq!(
-            result,
-            Err("desktop application runtime is already managed")
-        );
-        assert!(process.claim().is_err());
+        let result = process.claim().unwrap().publish_checked(|| Err("refused"));
+        assert_eq!(result, Err("refused"));
+        assert!(matches!(
+            process.claim(),
+            Err("desktop product host registration failed")
+        ));
     }
 
     #[test]
@@ -250,26 +265,37 @@ mod tests {
             )
             .unwrap();
         assert!(Arc::ptr_eq(prepared.runtime(), &expected_runtime));
-        let received_exit = prepared
-            .publish_to(|received_runtime| {
-                assert_eq!(phase.replace(3), 2);
-                assert!(Arc::ptr_eq(&received_runtime, &expected_runtime));
-                assert!(process.claim().is_err());
-                true
-            })
+        prepared
+            .publish_to(
+                |received_runtime| {
+                    assert_eq!(phase.replace(3), 2);
+                    assert!(Arc::ptr_eq(&received_runtime, &expected_runtime));
+                    assert!(process.claim().is_err());
+                    true
+                },
+                |received_exit| {
+                    assert_eq!(phase.replace(4), 3);
+                    assert!(Arc::ptr_eq(&received_exit, &expected_exit));
+                    assert!(matches!(
+                        process.claim(),
+                        Err("desktop runtime initialization is already in progress")
+                    ));
+                    true
+                },
+            )
             .unwrap();
-        assert!(Arc::ptr_eq(&received_exit, &expected_exit));
-        assert_eq!(phase.get(), 3);
+        assert_eq!(phase.get(), 4);
+        assert_eq!(process.phase.load(Ordering::Acquire), PUBLISHED);
         assert!(process.claim().is_err());
     }
 
     #[test]
     fn failed_product_construction_never_creates_exit_state() {
         let process = DesktopPublication::new();
-        let boot = process
-            .claim()
-            .unwrap()
-            .prepare_product(|| Err::<(), _>("runtime failed"), || panic!("no exit owner"));
+        let boot = process.claim().unwrap().prepare_product(
+            || Err::<(), _>("runtime failed"),
+            || panic!("no exit owner"),
+        );
         assert!(matches!(boot, Err("runtime failed")));
         assert!(process.claim().is_ok());
     }
@@ -285,11 +311,58 @@ mod tests {
             .prepare_product(|| Ok::<_, ()>(()), || exit)
             .unwrap();
         assert_eq!(
-            boot.publish_to(|()| false),
+            boot.publish_to(
+                |()| false,
+                |_| panic!("no exit installation after runtime refusal")
+            ),
             Err("desktop application runtime is already managed")
         );
         assert!(weak_exit.upgrade().is_none());
         assert!(process.claim().is_err());
+    }
+
+    #[test]
+    fn refused_exit_registration_does_not_admit_another_runtime() {
+        let process = DesktopPublication::new();
+        let boot = process
+            .claim()
+            .unwrap()
+            .prepare_product(|| Ok::<_, ()>(Box::new(42)), || ())
+            .unwrap();
+        let mut runtime_registry = None;
+        assert_eq!(
+            boot.publish_to(
+                |runtime| {
+                    runtime_registry = Some(runtime);
+                    true
+                },
+                |()| false,
+            ),
+            Err("desktop exit coordinator is already managed")
+        );
+        assert_eq!(runtime_registry.as_deref(), Some(&42));
+        assert!(matches!(
+            process.claim(),
+            Err("desktop product host registration failed")
+        ));
+    }
+
+    #[test]
+    fn unwind_after_runtime_handoff_does_not_release_the_process_claim() {
+        let process = DesktopPublication::new();
+        let boot = process
+            .claim()
+            .unwrap()
+            .prepare_product(|| Ok::<_, ()>(()), || ())
+            .unwrap();
+        assert!(std::panic::catch_unwind(|| {
+            let _ = boot.publish_to(|()| true, |()| panic!("exit registration panicked"));
+        })
+        .is_err());
+        assert!(matches!(
+            process.claim(),
+            Err("desktop product host registration failed")
+        ));
     }
 
     #[test]
@@ -303,7 +376,7 @@ mod tests {
                         start.wait();
                         process
                             .claim()
-                            .is_ok_and(|permit| permit.publish_to((), |()| true).is_ok())
+                            .is_ok_and(|permit| permit.publish_checked(|| Ok(())).is_ok())
                     })
                 })
                 .collect::<Vec<_>>()

@@ -177,7 +177,8 @@ def verify(root, overrides=None):
         owner,
     )
     desktop_publish = re.search(
-        r"#\[cfg\(desktop\)\]\s*let exit_cleanup = desktop_product\.publish_to\(\|owner\| app\.manage\(owner\)\)\?;",
+        r"#\[cfg\(desktop\)\]\s*desktop_product\.publish_to\(\s*\|owner\| app\.manage\(owner\),"
+        r"\s*\|exit_cleanup\| \{\s*install_window_lifecycle\(\);\s*app\.manage\(exit_cleanup\)\s*\},\s*\)\?;",
         owner,
     )
     mobile_publish = re.search(
@@ -189,13 +190,15 @@ def verify(root, overrides=None):
         and desktop_claim is not None and desktop_publish is not None and mobile_publish is not None
         and ordered(owner, "let config_dir = workspace.root().to_path_buf();",
                     desktop_claim.group(), desktop_ctor.group(), desktop_publish.group(),
-                    mobile_publish.group(), "app.manage(exit_cleanup);", "scheduler.start(app.handle().clone())")
+                    mobile_publish.group(), "app.manage(exit_lifecycle::ExitCleanupState::default());",
+                    "scheduler.start(app.handle().clone())")
         and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn start_product(",
                     "AppRuntime::start_admitted_desktop_product(workspace)", "ExitCleanupState::default,")
-        and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn publish_to(self",
-                    "self.permit.publish_to(self.runtime, install)?;", "Ok(self.exit)")
-        and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn publish_to<T>",
-                    "let installed = install(owner);", "self.publish(());", "if installed"),
+        and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn publish_to(",
+                    "self.permit.publish_checked(||", "if !install_runtime(self.runtime)",
+                    "if !install_exit(self.exit)")
+        and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn publish_checked(",
+                    "self.slot.phase.store(HANDOFF, Ordering::Release);", "install()?;", "self.publish(());"),
         "desktop process claim follows workspace admission and uses the actual publisher receipt",
     )
     require(ordered(code(SLINT_DESKTOP), "let desktop_runtime_permit = desktop_runtime_init::claim()?",

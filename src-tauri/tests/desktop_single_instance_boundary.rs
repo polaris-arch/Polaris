@@ -69,8 +69,12 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
             "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
             "let desktop_product = desktop_runtime_permit.start_product(workspace)?;",
             "let app_runtime = desktop_product.runtime();",
-            "let exit_cleanup = desktop_product.publish_to(|owner| app.manage(owner))?;",
-            "app.manage(exit_cleanup);",
+            "desktop_product.publish_to(",
+            "|owner| app.manage(owner),",
+            "|exit_cleanup| {",
+            "install_window_lifecycle();",
+            "app.manage(exit_cleanup)",
+            ")?;",
             "linux_session_end::install(app.handle());",
             "deb_removal::listen(app.handle());",
         ],
@@ -97,6 +101,27 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
             "ExitCleanupState::default,",
             "let runtime = build_runtime()?;",
             "let exit = build_exit();",
+        ],
+    );
+    let desktop_handoff = between(
+        APP,
+        "desktop_product.publish_to(",
+        "#[cfg(target_os = \"android\")]",
+    );
+    assert!(desktop_handoff.trim_end().ends_with(")?;"));
+    in_order(
+        DESKTOP_BOOT,
+        &[
+            "fn publish_to(",
+            "self.permit.publish_checked(||",
+            "if !install_runtime(self.runtime)",
+            "if !install_exit(self.exit)",
+            "fn publish_checked(",
+            "self.slot.phase.store(HANDOFF, Ordering::Release);",
+            "install()?;",
+            "self.publish(());",
+            "== Err(HANDOFF)",
+            "self.slot.phase.store(REFUSED, Ordering::Release);",
         ],
     );
     let constructor = between(

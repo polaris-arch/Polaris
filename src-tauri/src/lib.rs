@@ -1101,8 +1101,24 @@ pub fn run() {
                     let _ = proxy.check_builtin_rule_streams_on_open(&config).await;
                 });
             }
+            let install_window_lifecycle = || {
+                app.manage(WindowHealth::new());
+                // 退出意图标记（关窗语义分流用），默认 false = 关窗按 hide/兜底走。
+                app.manage(QuitState(AtomicBool::new(false)));
+                // C16 轻量模式转场标记，默认 false = 非轻量销毁；进轻量前置真，供 ExitRequested 守卫保核。
+                app.manage(LightweightState(AtomicBool::new(false)));
+                // Desktop carries the restart intent in the committed ExitKind.
+                #[cfg(mobile)]
+                app.manage(RestartState(AtomicBool::new(false)));
+            };
             #[cfg(desktop)]
-            let exit_cleanup = desktop_product.publish_to(|owner| app.manage(owner))?;
+            desktop_product.publish_to(
+                |owner| app.manage(owner),
+                |exit_cleanup| {
+                    install_window_lifecycle();
+                    app.manage(exit_cleanup)
+                },
+            )?;
             #[cfg(target_os = "android")]
             android_init_permit.publish_to(
                 app_runtime,
@@ -1111,18 +1127,11 @@ pub fn run() {
             )?;
             #[cfg(all(not(desktop), not(target_os = "android")))]
             let _ = app.manage(app_runtime);
-            app.manage(WindowHealth::new());
-            // 退出意图标记（关窗语义分流用），默认 false = 关窗按 hide/兜底走。
-            app.manage(QuitState(AtomicBool::new(false)));
-            // C16 轻量模式转场标记，默认 false = 非轻量销毁；进轻量前置真，供 ExitRequested 守卫保核。
-            app.manage(LightweightState(AtomicBool::new(false)));
-            // Desktop carries the restart intent in the committed ExitKind.
-            #[cfg(mobile)]
-            app.manage(RestartState(AtomicBool::new(false)));
-            // 正常退出准备可失败重试；Ready 持锁到实际退出提交，防止并发重复提交。
             #[cfg(not(desktop))]
-            let exit_cleanup = exit_lifecycle::ExitCleanupState::default();
-            app.manage(exit_cleanup);
+            {
+                install_window_lifecycle();
+                app.manage(exit_lifecycle::ExitCleanupState::default());
+            }
             #[cfg(windows)]
             windows_session_end::install(app.handle())?;
             #[cfg(target_os = "linux")]
