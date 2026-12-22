@@ -415,17 +415,17 @@ final class VpnPlugin: Plugin {
                 self.finishUnverifiedTabNavigation(invoke, documentId: snapshot?.documentId)
                 return
             }
-            let generation = observer.documentGeneration
+            let mount = ViewportObserver.MountedDocument(
+                webview: webview, observer: observer, window: window, scene: scene
+            )
             let host = self.systemTabNavigation
             webview.callAsyncJavaScript(
                 "return window.__polarisIosViewport?.documentId === documentId;",
                 arguments: ["documentId": snapshot.documentId], in: nil, in: .page
-            ) { [weak webview, weak observer, weak window, weak scene] result in
+            ) { result in
                 // A WebView can move without loading another document. A
                 // reply must not mount or change navigation in its next window.
-                guard let webview, let observer, let window, let scene,
-                      webview.window === window, window.windowScene === scene,
-                      !webview.isLoading, observer.documentGeneration == generation,
+                guard let (webview, observer) = mount.resolve(),
                       self.retiredTabDocumentId != snapshot.documentId,
                       self.systemTabNavigation === host,
                       (try? result.get() as? Bool) == true,

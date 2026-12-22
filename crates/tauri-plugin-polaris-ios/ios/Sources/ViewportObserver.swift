@@ -76,6 +76,33 @@ final class ViewportObserver: UIView {
 
     func observes(_ webview: WKWebView) -> Bool { self.webview === webview && !detached }
 
+    /// A readiness reply belongs to the mounted document that asked for it.
+    /// Keep UIKit and WebKit ownership weak while the renderer does async work.
+    @MainActor
+    final class MountedDocument {
+        private weak var webview: WKWebView?
+        private weak var observer: ViewportObserver?
+        private weak var window: UIWindow?
+        private weak var scene: UIWindowScene?
+        private let scope: ViewportDelivery.Scope
+
+        init(webview: WKWebView, observer: ViewportObserver, window: UIWindow, scene: UIWindowScene) {
+            self.webview = webview
+            self.observer = observer
+            self.window = window
+            self.scene = scene
+            self.scope = observer.deliveryScope
+        }
+
+        func resolve() -> (webview: WKWebView, observer: ViewportObserver)? {
+            guard let webview, let observer, let window, let scene,
+                  webview.window === window, window.windowScene === scene,
+                  observer.observes(webview), !webview.isLoading,
+                  observer.deliveryScope == scope else { return nil }
+            return (webview, observer)
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         // Read during UIKit's observation-tracked layout, before asynchronous
