@@ -8,7 +8,10 @@ The staging owner generates and retains its own temporary directory and
 consumes the same one-use workspace custody as the production desktop host.
 It does not run production transfer/elevation policy against a fake path,
 read a prior installation, or accept a path supplied by the caller. The
-callback admits a bounded recall before replying; the Slint loop separately
+shipping and isolated entrypoints claim the same desktop process publication
+slot before assembling the runtime and confirm the actual host-owned
+runtime before proceeding. Closing or recalling a window does not reopen
+that slot; a normal product restart launches a new process. The callback admits a bounded recall before replying; the Slint loop separately
 restores the window and statistics attachment. An unavailable name owner
 or receiver is an error in this mode, not permission to launch a runtime.
 The old plugin still permits its historical no-bus fallback.
@@ -49,3 +52,12 @@ For an isolated source-level window lifecycle check, use
 backend and a temporary, stopped AppRuntime, with the same recall callback
 but no operating-system bus registration. This is separate from the real
 Unix D-Bus and installed-window acceptance.
+
+## Formal startup handoff still open
+
+The shipping setup still owns trusted Core roots, bundled rule preparation,
+system-proxy recovery, WARP queue draining, lifecycle/event projections,
+process schedulers and native window/session handling. The isolated launcher
+does not perform that setup. Sharing the one-time publication slot is not
+permission to attach those effects to a temporary profile, change the
+installer, or promote this proof to a normal launch route.

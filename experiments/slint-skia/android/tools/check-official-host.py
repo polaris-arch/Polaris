@@ -161,10 +161,26 @@ def verify(root, overrides=None):
     require('#[cfg(all(desktop, feature = "slint-desktop-host"))]' in source(LIB)
             and re.search(r'#\[cfg\(all\(desktop, feature = "slint-desktop-host"\)\)\]\s*pub mod slint_desktop;', source(LIB)),
             "desktop isolated AppRuntime cannot enter Android")
-    require(ordered(code(SLINT_DESKTOP), "let mut started = STARTED", "if *started",
-                    "AdmittedDesktopWorkspace::admit_fresh_staging(root)",
-                    "workspace.start_runtime(AppRuntime::new)?", "*started = true",
-                    "Ok(Self(Arc::new(IsolatedDesktopRuntime", "_profile: profile"),
+    desktop_claim = re.search(
+        r"#\[cfg\(desktop\)\]\s*let desktop_runtime_permit = desktop_runtime_init::claim\(\)\?;",
+        owner,
+    )
+    desktop_publish = re.search(
+        r"#\[cfg\(desktop\)\]\s*desktop_runtime_permit\.confirm_managed\(runtime_managed\)\?;",
+        owner,
+    )
+    require(
+        re.search(r"#\[cfg\(desktop\)\]\s*mod desktop_runtime_init;", owner)
+        and desktop_claim is not None and desktop_publish is not None
+        and ordered(owner, "let config_dir = workspace.root().to_path_buf();",
+                    desktop_claim.group(), desktop_ctor.group(), "let runtime_managed = app.manage(app_runtime);",
+                    desktop_publish.group(), "scheduler.start(app.handle().clone())"),
+        "desktop process claim follows workspace admission and uses the actual publisher receipt",
+    )
+    require(ordered(code(SLINT_DESKTOP), "let desktop_runtime_permit = desktop_runtime_init::claim()?",
+                    "let profile = tempfile::Builder::new()", "AdmittedDesktopWorkspace::admit_fresh_staging(root)",
+                    "workspace.start_runtime(AppRuntime::new)?", "let owner = Self(Arc::new(IsolatedDesktopRuntime",
+                    "_profile: profile", "Ok(desktop_runtime_permit.publish(owner))"),
             "desktop isolated runtime requires the existing guarded workspace custody")
     require(ordered(code(APPLICATION), "AndroidNativeAdmissionGate.bootstrap(this)", "BundledRules.prepare(this)",
                     "PolarisTls.initPlatformVerifier(this)", "AndroidUiProcessBootstrap.publish(this)",
@@ -273,6 +289,14 @@ def negative_tests(root):
          "existing Slint proof uses the same single-owner query seam"),
         (LIB, '#[cfg(all(desktop, feature = "slint-desktop-host"))]\npub mod slint_desktop;',
          '#[cfg(feature = "slint-desktop-host")]\npub mod slint_desktop;', "desktop isolated AppRuntime cannot enter Android"),
+        (LIB, "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
+         "let desktop_runtime_permit = bypass_process_claim()?;",
+         "desktop process claim follows workspace admission"),
+        (LIB, "desktop_runtime_permit.confirm_managed(runtime_managed)?;",
+         "desktop_runtime_permit.confirm_managed(true)?;",
+         "desktop process claim follows workspace admission"),
+        (SLINT_DESKTOP, "Ok(desktop_runtime_permit.publish(owner))", "Ok(owner)",
+         "desktop isolated runtime requires the existing guarded workspace custody"),
         (SLINT_DESKTOP, "workspace.start_runtime(AppRuntime::new)?", "AppRuntime::new(workspace.root().into())?",
          "desktop isolated runtime requires the existing guarded workspace custody"),
         (LIB, "let read_saved_config = || {",

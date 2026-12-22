@@ -39,6 +39,8 @@ mod commands;
 mod deb_removal;
 #[cfg(desktop)]
 mod desktop_profile_transfer;
+#[cfg(desktop)]
+mod desktop_runtime_init;
 mod events;
 mod exit_lifecycle;
 mod graphics_compat;
@@ -1026,6 +1028,10 @@ pub fn run() {
             };
             #[cfg(desktop)]
             let config_dir = workspace.root().to_path_buf();
+            // Claim only the admitted desktop setup, never the version/help,
+            // prior-profile recovery, or operating-system restart paths.
+            #[cfg(desktop)]
+            let desktop_runtime_permit = desktop_runtime_init::claim()?;
             #[cfg(target_os = "ios")]
             let config_dir =
                 tauri_plugin_polaris_ios::shared_directory().unwrap_or_else(|error| {
@@ -1188,7 +1194,9 @@ pub fn run() {
             let runtime_managed = app.manage(app_runtime);
             #[cfg(target_os = "android")]
             android_init_permit.publish(runtime_managed)?;
-            #[cfg(not(target_os = "android"))]
+            #[cfg(desktop)]
+            desktop_runtime_permit.confirm_managed(runtime_managed)?;
+            #[cfg(not(any(desktop, target_os = "android")))]
             let _ = runtime_managed;
             app.manage(WindowHealth::new());
             // 退出意图标记（关窗语义分流用），默认 false = 关窗按 hide/兜底走。

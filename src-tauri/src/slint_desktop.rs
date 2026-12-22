@@ -3,13 +3,11 @@
 //! production profile/launcher/upgrade wiring has its own acceptance gate.
 use polaris_config_engine::user_config::dns_constants::{is_block_selection, is_direct_selection};
 use serde_json::Value;
-use std::{
-    path::Path,
-    sync::{Arc, Mutex},
-};
+use std::{path::Path, sync::Arc};
 
 use crate::{
     desktop_profile_transfer::AdmittedDesktopWorkspace,
+    desktop_runtime_init,
     runtime::{stats::DesktopStatsLease, AppRuntime},
     ui_read::UiReadDispatch,
 };
@@ -39,8 +37,6 @@ pub use crate::runtime::proxy::{PendingRestartExpectation, PendingRestartState};
 
 #[doc(hidden)]
 pub use cold_check::verify_cold_wiring;
-
-static STARTED: Mutex<bool> = Mutex::new(false);
 
 /// Process-owned runtime; windows only borrow by cloning this handle and
 /// independently holding a status attachment.
@@ -80,12 +76,7 @@ impl SlintDesktopHost {
     /// # Errors
     /// Fails on duplicate process ownership or a nonempty/noncanonical path.
     pub fn isolated() -> Result<Self, String> {
-        let mut started = STARTED
-            .lock()
-            .map_err(|_| "desktop owner lock unavailable".to_string())?;
-        if *started {
-            return Err("desktop runtime already initialized".into());
-        }
+        let desktop_runtime_permit = desktop_runtime_init::claim()?;
         let profile = tempfile::Builder::new()
             .prefix("polaris-slint-native-")
             .tempdir()
@@ -97,11 +88,11 @@ impl SlintDesktopHost {
         let workspace = AdmittedDesktopWorkspace::admit_fresh_staging(root)
             .map_err(|error| error.to_string())?;
         let runtime = workspace.start_runtime(AppRuntime::new)?;
-        *started = true;
-        Ok(Self(Arc::new(IsolatedDesktopRuntime {
+        let owner = Self(Arc::new(IsolatedDesktopRuntime {
             runtime,
             _profile: profile,
-        })))
+        }));
+        Ok(desktop_runtime_permit.publish(owner))
     }
 
     /// Observe the actual runtime root without granting any profile ingress.
