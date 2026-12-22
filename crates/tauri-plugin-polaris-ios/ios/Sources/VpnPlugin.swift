@@ -131,7 +131,12 @@ final class VpnPlugin: Plugin {
             let observer = ViewportObserver(webview: webview)
             observer.windowChanged = { [weak self] in
                 // UIKit can detach and reattach the content within a single tab change.
-                DispatchQueue.main.async { [weak self] in self?.reconcileSystemTabHost() }
+                // Only the host that owned navigation when it moved may be retired.
+                guard let self, let navigation = self.systemTabNavigation else { return }
+                DispatchQueue.main.async { [weak self, weak navigation] in
+                    guard let self, let navigation, self.systemTabNavigation === navigation else { return }
+                    self.reconcileSystemTabHost()
+                }
             }
             observer.documentLoadStarted = { [weak self, weak webview] in
                 guard let self, let webview, let navigation = self.systemTabNavigation,
