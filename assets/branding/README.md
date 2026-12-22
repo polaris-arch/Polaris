@@ -18,3 +18,11 @@ isolated input capture (plan SHA-256
 No renderer process was started. The launcher manifest and all 23 tracked
 asset hashes were checked; the optional `rsvg-convert 2.61.3` replay was
 not run in the current environment.
+
+## Tray artwork masters
+
+The four vectors in `tray/` are the editable, platform-independent masters
+for the connected, connecting, idle, and error states. The shipped black/white
+PNG variants still live in `src-tauri/icons/` and are consumed by the running
+desktop app and its Tauri package configuration. The vectors moved without
+changing their bytes; no PNGs were changed or regenerated.

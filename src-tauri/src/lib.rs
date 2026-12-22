@@ -202,7 +202,7 @@ fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
 /// 「彩色品牌」与「系统自适应」在 macOS template 机制下不可兼得（template 只吃 alpha、由系统自动反色，
 /// 保不住彩色），用户拍板**全自适应**。连接/断开不靠颜色、靠**形态**区分：连接=**实心星**、断开=**空心
 /// 描边星**（都单色、随明暗反色），实心/空心一眼区分——macOS 惯例（VPN app 连=实心盾 / 断=空心盾）。
-/// 素材从 `assets/branding/polaris-logo.svg` 星形派生（`tray-star-{filled,outline}.svg` → 四张
+/// 素材从 `assets/branding/polaris-logo.svg` 星形派生（`assets/branding/tray/tray-star-{filled,outline}.svg` → 四张
 /// `tray-{on,off}-{black,white}.png`，alpha 即形状，无外部素材）。
 ///   · **macOS**：`template=true`（conf `iconAsTemplate:true` + 此处），系统按菜单栏明暗**自动反色**
 ///     （深=白、浅=黑）。template 只取 alpha 忽略 RGB → 用黑色变体即可（连=on-black / 断=off-black）。
@@ -215,8 +215,8 @@ fn show_main_window_on_main_thread(app: &tauri::AppHandle) {
 /// 形态轴从「实心 / 空心」扩到四种**轮廓可辨**的图形（16px 下二值可分，不靠粗细微差）：
 /// 连接=实心星+厚环 / 起核中=**实心星无环** / 未连接=空心星+细环+**单斜杠** / 异常=空心星+细环+**双斜杠**。
 /// 未连接那道斜杠是 2026-07-29 真机加的：「实心 vs 空心」在 22pt 菜单栏几乎不可分，斜杠才是二值特征；
-/// 异常态随之从单斜杠升双斜杠，否则两态撞形（22px 实测比选，见 `icons/tray-star-error.svg` 头注）。
-/// 素材同源派生（`tray-star-{connecting,error}.svg` → `tray-{connecting,error}-{black,white}.png`）。
+/// 异常态随之从单斜杠升双斜杠，否则两态撞形（22px 实测比选，见 `assets/branding/tray/tray-star-error.svg` 头注）。
+/// 素材同源派生（`assets/branding/tray/tray-star-{connecting,error}.svg` → `tray-{connecting,error}-{black,white}.png`）。
 /// 对齐 上游 `TrayManager.ts:54` 的三态 + `:265` 的 `hasError` 分支（Polaris 侧此前二者都缺）。
 ///
 /// ⚠️ macOS 反色、Windows 任务栏主题、Linux portal 主题检测本机（Linux）均验不全 → 待真机（R15）。
