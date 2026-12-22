@@ -2910,7 +2910,11 @@ fn apply_process_config_projections(app: &AppHandle, cfg: &Value) {
         log::warn!("Failed to apply the Linux native theme: {error}");
     }
     #[cfg(not(target_os = "linux"))]
-    for label in ["main", crate::tray::TRAY_LABEL] {
+    for label in [
+        "main",
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        crate::tray::TRAY_LABEL,
+    ] {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.set_theme(native_theme);
         }

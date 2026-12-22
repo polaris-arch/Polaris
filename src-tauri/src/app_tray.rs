@@ -52,7 +52,7 @@ pub(crate) fn set_tray_state(app: &tauri::AppHandle, state: crate::tray::TraySta
     #[cfg(target_os = "macos")]
     let dark_bg = false;
     // Win/Linux：无 template 自动反色 → 探测链（W13）：注册表真值（Win）→ 主窗（显式 uiTheme
-    // 下被钉、读到应用外观）→ 浮层窗（限时存活兜底）。
+    // 下被钉、读到应用外观）→ Windows 浮层窗（存在时兜底）。
     // 旧实现只探主窗，主窗一关取不到就回落白变体，浅色任务栏上图标直接隐身。
     #[cfg(not(target_os = "macos"))]
     let dark_bg = {
@@ -75,7 +75,16 @@ pub(crate) fn set_tray_state(app: &tauri::AppHandle, state: crate::tray::TraySta
         };
         dark_bg_from_probe(
             system_dark_bg().or_else(|| window_dark("main")),
-            window_dark(crate::tray::TRAY_LABEL),
+            {
+                #[cfg(target_os = "windows")]
+                {
+                    window_dark(crate::tray::TRAY_LABEL)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    None
+                }
+            },
         )
     };
 

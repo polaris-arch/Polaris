@@ -272,7 +272,7 @@ fn os_dark(_app: &AppHandle) -> Option<bool> {
 
 /// 其他平台通过现存窗口的 `Window::theme()` 读取系统明暗。
 ///
-/// 按 主窗 → 托盘浮层 → 更新弹窗 顺序探（C16 轻量模式**销毁**主窗后仍能从浮层拿到答案）；
+/// 按 主窗 → 托盘浮层（Mac/Win）→ 更新弹窗 顺序探；C16 轻量模式销毁主窗后仍可从浮层取值。
 /// 一个窗都没有（首建主窗之前）→ `None`，由 [`resolve_native_dark`] 回落深色。
 ///
 /// 与 `app_tray.rs` 里那份 `dark_bg` 探测（模块头 `TrayVisual` 一带）**刻意不合并**：那问的是「**任务栏**底色深浅」
@@ -282,6 +282,7 @@ fn os_dark(_app: &AppHandle) -> Option<bool> {
 fn os_dark(app: &AppHandle) -> Option<bool> {
     for label in [
         "main",
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         super::TRAY_LABEL,
         crate::runtime::update_popup::POPUP_LABEL,
     ] {
