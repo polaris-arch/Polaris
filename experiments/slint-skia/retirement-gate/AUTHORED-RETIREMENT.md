@@ -10,6 +10,48 @@ match, test or platform build. Shared retained assets are not retired and
 not in the denominator. If a newly found independent consumer warrants a
 new row, add an ID and update the denominator explicitly.
 
+## Latest migration-branch checkpoint
+
+Audited source commit `e3fa6d4e883498ee6c0573d5ffc9b03175b666e3`,
+tree `f52a25b8ce9b812ec4edc0fd135b2abbf0d97fb4`. The retirement
+gate still rejects the overall cutover: all 5,552 eligible text files
+were inspected, with 396 blocking file/rule pairs and no unresolved
+reads. These are inventory leads, not 396 independent blockers. The
+group result is unchanged at **1/15**.
+
+- **R04 (partial):** `6b1bce8` and `079dfc1` omit the Linux Web tray
+  entry and stop compiling or registering its cold-construction chain.
+  The native GTK menu and existing main-window intents remain. The
+  macOS/Windows Web tray and capability are still live. `3b73576`
+  omits only the tray entry for matching official mobile CLI frontend
+  hooks; the iOS direct archive path is not changed. The 21-case Vite
+  config check used plugin substitutes; it is not an emitted bundle.
+- **R05 (still active):** `345b3f0` dispatches two user close paths and
+  the existing terminal timer directly to the one `UpdaterRuntime`
+  receiving the exact publication. `0c3b569` restores the IPC argument
+  gate without changing the serialized payload. The Wry transport and
+  window still serve both formal routes. Native hide or close-request
+  is not a physical destruction receipt; replacement must bind the
+  exact platform window ID and session generation.
+- **R02/R09 (still active):** `e3fa6d4` binds the matched exit
+  coordinator to the one admitted runtime in the existing formal
+  startup. It is handed out only after the exact runtime is registered.
+  The package still starts the existing formal desktop host.
+- **R07/R08 (still active):** `b24370d` moves actual Android app-picker
+  queries into Kotlin without widening package visibility, keeping
+  Tauri JSON at the existing adapter. `a10216e` shares UIKit reserved
+  region reads between the formal Web viewport and the Metal probe
+  with each consumer's coordinate contract; it does not mount Slint
+  Home in the formal mobile app.
+- **R10–R15 (still active):** no new installer was produced. Keep the
+  pinned Tauri fallback icon and all shared application, extension,
+  permission, Core, and Helper inputs that still have a consumer.
+
+The checks above are code, configuration, and fixture checks. They do
+not certify packaged output or physical-device behavior.
+
+## Consumer groups
+
 | ID | Status | Active owner or retirement evidence | Branch cleanup gate |
 | --- | --- | --- | --- |
 | R01-brand-source | Retired | `14beaa2` removes the duplicate logo source; Dashboard and Android launcher generation use byte-identical `assets/branding/polaris-logo.svg`. | Old path absent, no references; 20 render input specs and 23 asset hashes verified. 20 PNGs and two adaptive XMLs unchanged; background XML comment only. Pinned renderer not rerun. |
