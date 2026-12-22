@@ -142,19 +142,24 @@ pub(crate) fn installed_config_dir(_app: &tauri::AppHandle) -> Option<PathBuf> {
     }
 }
 
+/// Discover a candidate for voluntary import using the real installed host path.
+/// A failed host lookup is not permission to substitute the startup fallback.
+fn installed_legacy_import_path<'a>(
+    installed_app_dir: impl FnOnce() -> Option<PathBuf>,
+    identifier: impl FnOnce() -> &'a str,
+    config_base: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    let current = installed_app_dir()?.join(PROFILE);
+    platform_legacy_path(identifier(), config_base, &current)
+}
+
 /// Finds the old profile for the existing category import. This never creates or
 /// removes files, and intentionally also works when both profiles contain config.
 pub(crate) fn legacy_profile_source(app: &tauri::AppHandle) -> io::Result<Option<PathBuf>> {
-    let Some(current) = installed_app_config_dir(app)
-        .ok()
-        .map(|base| base.join(PROFILE))
-    else {
-        return Ok(None);
-    };
-    legacy_source_at(platform_legacy_path(
-        &app.config().identifier,
+    legacy_source_at(installed_legacy_import_path(
+        || installed_app_config_dir(app).ok(),
+        || &app.config().identifier,
         || installed_config_dir(app),
-        &current,
     ))
 }
 
@@ -189,10 +194,11 @@ pub(crate) fn prepare_on_start(
                 transfer_from(&legacy, current)
             },
             || {
-                let Some(current) = installed_config_dir().map(|base| base.join(PROFILE)) else {
-                    return Ok(None);
-                };
-                legacy_source_at(platform_legacy_path(identifier, &config_dir, &current))
+                legacy_source_at(installed_legacy_import_path(
+                    installed_config_dir,
+                    || identifier,
+                    &config_dir,
+                ))
             },
             pending_takeover,
         )

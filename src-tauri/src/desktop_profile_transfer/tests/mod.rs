@@ -23,6 +23,48 @@ fn desktop_startup_destination_never_turns_fallback_into_import_authority() {
     }
 }
 
+#[test]
+fn installed_import_path_keeps_host_lookup_lazy_and_authoritative() {
+    use std::cell::Cell;
+
+    #[cfg(windows)]
+    let base = PathBuf::from(r"C:\synthetic-config");
+    #[cfg(not(windows))]
+    let base = PathBuf::from("/synthetic-config");
+    let installed = base.join(NEW_ID);
+    let old_path = base.join(OLD_ID).join(PROFILE);
+    let relative = PathBuf::from("relative-config");
+    let non_product_override = base.join("configured-other-app-directory");
+
+    for (id, app, parent, expected, lookups) in [
+        (NEW_ID, None, Some(base.clone()), None, 1),
+        ("foreign.example", Some(installed.clone()), Some(base.clone()), None, 2),
+        (NEW_ID, Some(installed.clone()), None, None, 3),
+        (NEW_ID, Some(base.clone()), Some(base.clone()), None, 3),
+        (NEW_ID, Some(non_product_override), Some(base.clone()), None, 3),
+        (NEW_ID, Some(relative.join(NEW_ID)), Some(relative), None, 3),
+        (NEW_ID, Some(installed), Some(base), Some(old_path), 3),
+    ] {
+        let step = Cell::new(0);
+        let candidate = installed_legacy_import_path(
+            || {
+                assert_eq!(step.replace(1), 0);
+                app
+            },
+            || {
+                assert_eq!(step.replace(2), 1);
+                id
+            },
+            || {
+                assert_eq!(step.replace(3), 2);
+                parent
+            },
+        );
+        assert_eq!(candidate, expected);
+        assert_eq!(step.get(), lookups);
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[test]
 fn installed_config_overrides_still_use_the_tauri_app_handle() {
