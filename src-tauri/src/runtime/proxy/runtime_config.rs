@@ -2130,6 +2130,11 @@ pub(super) struct RuntimeApplyObservation {
 }
 
 impl RuntimeApplyObservation {
+    #[cfg(feature = "slint-desktop-host")]
+    pub(super) fn pending_lifecycle(&self) -> Option<&super::ProxyLifecycleEvent> {
+        self.lifecycle.as_ref()
+    }
+
     fn tailscale_apply_id(
         &self,
         owner: StagedSaveOwner,

@@ -454,46 +454,19 @@ pub async fn proxy_apply_pending_changes(
     cancel_restart_confirmation: Option<String>,
     takeover_owner: Option<crate::runtime::proxy::runtime_config::TakeoverApplyOwner>,
 ) -> Result<ApiResponse<Value>, ()> {
-    let explicit_actions = [
-        restart_confirmation.is_some(),
-        retry_persistence_transaction_id.is_some(),
-        impact_confirmation.is_some(),
-        cancel_impact_confirmation.is_some(),
-        cancel_restart_confirmation.is_some(),
-        takeover_owner.is_some(),
-    ];
-    if explicit_actions
-        .into_iter()
-        .filter(|action| *action)
-        .count()
-        > 1
-    {
-        return Err(());
+    let action = crate::runtime::proxy::PendingApplyRequest {
+        restart_confirmation,
+        retry_persistence_transaction_id,
+        impact_confirmation,
+        cancel_impact_confirmation,
+        cancel_restart_confirmation,
+        takeover_owner,
     }
-    let result = if let Some(owner) = takeover_owner {
-        Box::pin(state.proxy.clone().apply_owned_takeover(owner)).await
-    } else if let Some(token) = cancel_impact_confirmation {
-        state.proxy.cancel_runtime_impact_choice(&token)
-    } else if let Some(token) = cancel_restart_confirmation {
-        let result = state.proxy.cancel_runtime_restart_choice(&token);
-        state.proxy.push_pending_changes();
-        result
-    } else if let Some(token) = impact_confirmation {
-        // 各腿 Box：内联 future 会把命令 future 撑到数百 KiB，Windows 主线程构造时栈溢出。
-        Box::pin(state.proxy.clone().confirm_runtime_impact_choice(token)).await
-    } else if let Some(transaction_id) = retry_persistence_transaction_id {
-        Box::pin(state.proxy.retry_runtime_persistence(transaction_id)).await
-    } else {
-        Box::pin(
-            state
-                .proxy
-                .clone()
-                .apply_pending_transaction(restart_confirmation),
-        )
+    .into_action()
+    .map_err(|_| ())?;
+    let result = Box::pin(state.proxy.dispatch_pending_apply(action))
         .await
-    };
-    // 必须重建时由后端代用户确认一次，renderer 不再收到 restartRequired 选择。
-    let result = Box::pin(state.proxy.clone().apply_required_restart(result)).await;
+        .into_legacy_receipt();
     Ok(ApiResponse::ok(
         serde_json::to_value(result).map_err(|_| ())?,
     ))

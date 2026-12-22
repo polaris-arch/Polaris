@@ -25,6 +25,8 @@ pub use observation::{
 use pending::PendingStamp;
 pub use pending::{SlintPendingCursor, SlintPendingRead, SlintPendingSnapshot, SlintPendingView};
 
+pub use crate::runtime::proxy::{PendingRestartExpectation, PendingRestartState};
+
 #[doc(hidden)]
 pub use cold_check::verify_cold_wiring;
 
@@ -183,6 +185,15 @@ impl SlintDesktopHost {
                 .ok()
                 .flatten()
         })
+    }
+
+    /// Observes the actual Runtime lifecycle for a previously scheduled Apply.
+    /// This neither starts a Core nor performs Apply, confirmation, or retry.
+    pub fn observe_pending_restart(
+        &self,
+        expected: &mut PendingRestartExpectation,
+    ) -> PendingRestartState {
+        self.0.proxy().observe_pending_restart(expected)
     }
 
     /// Read-only count of Status viewers for the native smoke and diagnostics.

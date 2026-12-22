@@ -54,6 +54,7 @@ mod network_canary;
 #[cfg(any(desktop, test))]
 mod network_monitor;
 mod network_settle;
+mod pending_action;
 mod pending_changes;
 mod prerequisite;
 pub(crate) mod runtime_config;
@@ -113,6 +114,9 @@ pub use lifecycle::{
 use login_fallback::LoginFallbackState;
 use mesh_route_report::MeshRouteRunEvidence;
 use network_settle::NetworkSettleGate;
+pub(crate) use pending_action::PendingApplyRequest;
+#[cfg(feature = "slint-desktop-host")]
+pub use pending_action::{PendingRestartExpectation, PendingRestartState};
 pub use pending_changes::PendingChangesSummary;
 #[cfg(test)]
 use platform_contracts::enumerate_own_lan_cidrs;
