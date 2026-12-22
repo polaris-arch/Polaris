@@ -450,7 +450,7 @@ pub async fn system_list_network_interfaces(
 /// 空表与「这台机器上真的一个第三方应用都没有」在渲染端不可区分，而后者几乎不可能、前者
 /// （包可见性没声明对 / 桥没接线 / 本平台没有这条腿）很可能。故一律 `success:false` + 原因，
 /// 由界面照实说「读不到」。射程与两条路线的取舍见
-/// `PolarisVpnPlugin.PACKAGE_VISIBILITY_ROUTE` 的文档。
+/// `LauncherAppCatalog.PACKAGE_VISIBILITY_ROUTE` 的文档。
 #[tauri::command]
 pub async fn system_list_installed_apps() -> ApiResponse<Vec<InstalledApp>> {
     match android_bridge::installed_apps().await {

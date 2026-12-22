@@ -6,9 +6,6 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
 import android.hardware.biometrics.BiometricManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -36,6 +33,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
 import com.polaris2.app.AndroidUiEnvironment
+import com.polaris2.app.LauncherAppCatalog
 import com.polaris2.app.LibboxReadyHost
 import com.polaris2.app.ScreenOrientationHost
 import com.polaris2.app.WifiScenePermissionHost
@@ -43,7 +41,6 @@ import com.polaris2.app.PolarisBackupAgent
 import com.polaris2.app.BuildConfig
 import io.nekohasekai.libbox.Libbox
 import java.io.File
-import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
@@ -1108,7 +1105,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
      * 判据是 `Intent(ACTION_MAIN) + CATEGORY_LAUNCHER` 的 `queryIntentActivities` —— 它返回的
      * 恰好是「用户能在桌面点开的应用」，也就是用户在分流界面上认得出来的那批。无界面的服务、
      * 输入法、系统组件不在其中，那正是本命令**不要** `QUERY_ALL_PACKAGES` 的理由
-     * （路线声明见 [PACKAGE_VISIBILITY_ROUTE]）。
+     * （路线声明见 [LauncherAppCatalog.PACKAGE_VISIBILITY_ROUTE]）。
      *
      * # 不带图标（如实登记的射程收窄）
      *
@@ -1129,7 +1126,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         Thread({
             try {
                 val apps = JSArray()
-                for (entry in launcherApps()) apps.put(entry)
+                for (app in LauncherAppCatalog.launcherApps(activity)) apps.put(installedApp(app))
                 val result = JSObject()
                 result.put("apps", apps)
                 invoke.resolve(result)
@@ -1256,46 +1253,6 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     /** [handOffToSystemInstaller] 的结局：交出去了没有 + 没交出去的**原因码**。 */
     private class Handoff(val handedOff: Boolean, val reason: String?)
 
-    /** 已装应用列表（按显示名排序、按包名去重、剔除本应用自己）。 */
-    private fun launcherApps(): List<JSObject> {
-        val pm = activity.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
-        } else {
-            // API 26–32 使用旧签名。
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(intent, 0)
-        }
-        val seen = HashSet<String>()
-        val out = ArrayList<JSObject>()
-        for (info in resolved) {
-            val pkg = info.activityInfo?.packageName ?: continue
-            // 本应用不进候选：「把自己排除出隧道」是 VpnService 那侧的事
-            // （`addDisallowedApplication(自己)`），不该让用户在分流列表里再选一次。
-            if (pkg == activity.packageName) continue
-            // 一个包可以有多个带 LAUNCHER 的 activity（多入口应用），按包名去重。
-            if (!seen.add(pkg)) continue
-            out.add(installedApp(pm, info))
-        }
-        out.sortWith(
-            compareBy(
-                { it.optString("label").lowercase(Locale.ROOT) },
-                { it.optString("packageName") },
-            ),
-        )
-        if (out.isEmpty()) {
-            // 空列表在这条腿上几乎必然是**声明问题**而不是事实：targetSdk ≥ 30 时包可见性过滤
-            // 生效，`<queries>` 没声明对就恰好长这样（不报错、不抛异常）。留一行能归因的日志。
-            Log.w(
-                TAG,
-                "已装应用枚举为空（包可见性路线=$PACKAGE_VISIBILITY_ROUTE）—— targetSdk≥30 上" +
-                    "这通常是 AndroidManifest 的 <queries> 没生效，而不是机器上真的没有应用",
-            )
-        }
-        return out
-    }
-
     /**
      * 一条已装应用的回包元素。
      *
@@ -1305,14 +1262,11 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
      *
      * `system` 是给渲染端分组用的（系统应用与第三方应用混在一张表里很难挑）；后端不消费它。
      */
-    private fun installedApp(pm: PackageManager, info: ResolveInfo): JSObject {
+    private fun installedApp(app: LauncherAppCatalog.Entry): JSObject {
         val entry = JSObject()
-        entry.put("label", info.loadLabel(pm).toString())
-        entry.put("packageName", info.activityInfo.packageName)
-        entry.put(
-            "system",
-            (info.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-        )
+        entry.put("label", app.label)
+        entry.put("packageName", app.packageName)
+        entry.put("system", app.system)
         return entry
     }
 
@@ -1432,39 +1386,6 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         const val ERR_ENDPOINT_RETIRED = "API_ENDPOINT_RETIRED"
         const val ERR_MAIN_BUSY_NO_BIRTH = "ANDROID_MAIN_BUSY_NO_BIRTH"
         const val ERR_NATIVE_ADMISSION_CLOSED = ANDROID_CORE_ADMISSION_CLOSED
-
-        /**
-         * 包可见性路线（Android 11 / API 30 起的 package visibility filtering）——
-         * **本仓走 `<queries>`，不要 `QUERY_ALL_PACKAGES`**。
-         *
-         * # 事实前提（不是选型偏好，是 API 约束）
-         *
-         * `app/build.gradle.kts` 里 `targetSdk = 37`（≥ 30）⇒ 包可见性过滤**生效**：
-         * `queryIntentActivities` / `getInstalledPackages` 只返回「对本应用可见」的那部分包，
-         * 而默认可见集**不含**普通第三方应用。什么都不声明的后果不是编译错、不是运行时异常，
-         * 是真机上拿到一个**空列表** —— 而在低 targetSdk 的旧机器/某些模拟器上它反而是满的，
-         * 这正是这条坑容易被「本地看着好好的」放过去的原因。
-         *
-         * # 两条路，为什么选窄的
-         *
-         * | 路线 | 拿到什么 | 代价 |
-         * |---|---|---|
-         * | `<queries>` + 带 LAUNCHER 的 intent | 用户能在桌面点开的应用 —— 恰好是分流要选的集合 | 无 |
-         * | `QUERY_ALL_PACKAGES` 权限 | 全部已装包（含无界面服务 / 输入法 / 系统组件） | Play 视为敏感权限需单独说明；把权限画像整体放宽 |
-         *
-         * 本仓走 GitHub Releases 分发、不上架，Play 的审核成本对我们不存在 —— **但权限画像仍按
-         * 最小必要**：分流列表要的就是「有启动器图标的应用」，`QUERY_ALL_PACKAGES` 多拿到的那部分
-         * 在这个界面上一条都用不上。多要一个敏感权限换零收益是纯负债。
-         *
-         * # 这个常量不是注释，是**判据物**
-         *
-         * `src-tauri/tests/android_native_surface_wiring.rs` 的包可见性门读它，并要求它与
-         * `AndroidManifest.xml` 的事实一致：取 `queries-launcher` ⇒ manifest 必须有带
-         * MAIN + LAUNCHER 的 `<queries>` 且**不得**声明 `QUERY_ALL_PACKAGES`；取
-         * `query-all-packages` ⇒ 反过来。写一句注释说「我们走 queries」与 manifest 里真的写了
-         * 什么，是两份可以各自漂的东西；写成常量之后它们被一道门钉在一起。
-         */
-        const val PACKAGE_VISIBILITY_ROUTE = "queries-launcher"
 
         /** APK 的 MIME —— 系统安装器就是靠它认领 `ACTION_VIEW` 的。 */
         const val APK_MIME = "application/vnd.android.package-archive"

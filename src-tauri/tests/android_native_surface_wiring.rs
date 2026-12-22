@@ -43,7 +43,7 @@
 //!   `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 来自 `androidx.core:core:1.13.1`
 //!   （出处见 `app/build/outputs/logs/manifest-merger-arm64-debug-report.txt`）。
 //!   出厂集由 `scripts/verify-apk.mjs` 的判据 ⑦ 在**产物侧**（`aapt2 dump permissions <apk>`）守。
-//! - **不覆盖 `MainActivity.kt` 与 `StatsBridge.kt`**：取材面只有 `PolarisVpnPlugin.kt` 与
+//! - **不覆盖 `MainActivity.kt` 与 `StatsBridge.kt`**：取材面包含 `PolarisVpnPlugin.kt`、`LauncherAppCatalog.kt` 与
 //!   `AndroidManifest.xml`。别的 Kotlin 文件里另写一份包枚举/安装腿，本门看不见
 //!   （`scripts/check-android-bridge.mjs` 的 A11d 会拦「`@Command` 搬出插件类文件」这一形，
 //!   但拦不住「不是 `@Command` 的普通函数」）。
@@ -65,9 +65,11 @@ use std::collections::BTreeSet;
 
 /// 被审的 Android manifest（相对 workspace 根）。
 const MANIFEST: &str = "src-tauri/gen/android/app/src/main/AndroidManifest.xml";
-/// 被审的 Tauri Android 插件类（两条新腿的实现所在，相对 workspace 根）。
+/// 被审的 Tauri Android 插件类（相对 workspace 根）。
 const PLUGIN_KT: &str =
     "src-tauri/gen/android/app/src/main/java/com/polaris2/app/vpn/PolarisVpnPlugin.kt";
+const LAUNCHER_CATALOG_KT: &str =
+    "src-tauri/gen/android/app/src/main/java/com/polaris2/app/LauncherAppCatalog.kt";
 /// APK permission owner shared by the Android UI hosts.
 const APK_PERMISSION_OWNER_KT: &str =
     "src-tauri/gen/android/app/src/main/java/com/polaris2/app/vpn/ApkInstallPermissionOwner.kt";
@@ -242,7 +244,17 @@ fn package_visibility_route_agrees_across_constant_manifest_and_code() {
         ".vpn.PolarisVpnService",
     ));
 
-    let route = kotlin_str_const(&kt, "PACKAGE_VISIBILITY_ROUTE");
+    let catalog = polaris_source_probe::mask_comments(&polaris_source_probe::expect_marker(
+        polaris_source_probe::repo_file!(LAUNCHER_CATALOG_KT),
+        LAUNCHER_CATALOG_KT,
+        "internal object LauncherAppCatalog",
+    ));
+    let bridge_fn = kotlin_fn_body(&kt, "listInstalledApps");
+    assert!(
+        bridge_fn.contains("LauncherAppCatalog.launcherApps(activity)"),
+        "listInstalledApps must read launcher rows from the Kotlin catalog"
+    );
+    let route = kotlin_str_const(&catalog, "PACKAGE_VISIBILITY_ROUTE");
     // **封闭词表**：认不出来的取值一律红，不猜一个默认。方向是 fail-closed。
     assert!(
         route == ROUTE_QUERIES || route == ROUTE_QUERY_ALL,
@@ -271,7 +283,7 @@ fn package_visibility_route_agrees_across_constant_manifest_and_code() {
         // 第三向：代码真的按「带 LAUNCHER 的 intent」取材。
         // 取材面是**枚举腿的函数体**，不是整份 Kotlin：整文件 `contains` 会被一份搬进死函数、
         // 或写在别的命令里的同名调用喂饱，而那时 `listInstalledApps` 走的可能是另一条 API。
-        let launcher_fn = kotlin_fn_body(&kt, "launcherApps");
+        let launcher_fn = kotlin_fn_body(&catalog, "launcherApps");
         assert!(
             launcher_fn.contains("queryIntentActivities("),
             "声明走 `{ROUTE_QUERIES}`，而枚举腿 launcherApps 里没有 queryIntentActivities —— \
@@ -284,7 +296,10 @@ fn package_visibility_route_agrees_across_constant_manifest_and_code() {
              <queries> 里声明的过滤器与代码问的问题必须是同一个，否则声明放行不了这次查询"
         );
         assert!(
-            !kt.contains("getInstalledPackages(") && !kt.contains("getInstalledApplications("),
+            [&kt, &catalog].into_iter().all(|source| {
+                !source.contains("getInstalledPackages(")
+                    && !source.contains("getInstalledApplications(")
+            }),
             "声明走 `{ROUTE_QUERIES}`，代码却用了 getInstalledPackages/getInstalledApplications。\n\
              那两条 API 拿的是**另一个集合**，且 <queries> 的 intent 声明对它们不起作用 —— \
              两边都写着「走 queries」而真机上列表是空的，正是这条断言要抓的形态。"
