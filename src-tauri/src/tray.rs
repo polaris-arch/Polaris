@@ -54,6 +54,7 @@ pub use commands::*;
 use lifecycle::OverlayLifecycle;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use lifecycle::OverlayOpenProbe;
+pub(crate) use model::native_window_appearance;
 // `tray` 是私有 mod，无消费者的 `pub use` 在 `-D warnings` 下是死导入红——同 `TRAY_AUTOSAVE_NAME`。
 pub use model::{
     apply_fake_ip_tun_entry, native_dark, native_theme_override, surface_color, theme_boot_script,

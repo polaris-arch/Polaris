@@ -297,14 +297,27 @@ fn os_dark(app: &AppHandle) -> Option<bool> {
 
 /// 显式主题优先，否则读取系统明暗。
 pub fn native_dark(app: &AppHandle) -> bool {
-    let ui_theme = ui_theme(app);
-    let theme = ui_theme.as_deref();
-    let system_dark = if native_theme_override(theme).is_none() {
-        os_dark(app)
+    native_window_appearance(app).1
+}
+
+/// Sample the override and first-frame color from one saved configuration read.
+/// System appearance is still live, and is read only without an explicit override.
+pub(crate) fn native_window_appearance(app: &AppHandle) -> (Option<tauri::Theme>, bool) {
+    let saved = ui_theme(app);
+    native_appearance_from_saved(saved.as_deref(), || os_dark(app))
+}
+
+fn native_appearance_from_saved(
+    saved: Option<&str>,
+    system_dark: impl FnOnce() -> Option<bool>,
+) -> (Option<tauri::Theme>, bool) {
+    let native_theme = native_theme_override(saved);
+    let system_dark = if native_theme.is_none() {
+        system_dark()
     } else {
         None
     };
-    resolve_native_dark(theme, system_dark)
+    (native_theme, resolve_native_dark(saved, system_dark))
 }
 
 /// 主窗 FOUC 预解析脚本（`initialization_script` 注入，**先于页面任何脚本、且不受页面 CSP

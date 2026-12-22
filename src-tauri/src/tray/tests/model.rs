@@ -70,6 +70,47 @@ fn native_theme_override_is_the_single_explicit_theme_parser() {
 }
 
 #[test]
+fn native_appearance_seeds_override_and_backplate_from_the_same_saved_value() {
+    use std::cell::Cell;
+
+    for (saved, native, system, dark, reads) in [
+        (Some(" light "), Some(tauri::Theme::Light), Some(true), false, 0),
+        (Some("dark"), Some(tauri::Theme::Dark), Some(false), true, 0),
+        (Some("system"), None, Some(false), false, 1),
+        (Some("invalid"), None, Some(true), true, 1),
+        (None, None, None, true, 1),
+    ] {
+        let samples = Cell::new(0);
+        let observed = native_appearance_from_saved(saved, || {
+            samples.set(samples.get() + 1);
+            system
+        });
+        assert_eq!(observed, (native, dark), "{saved:?}");
+        assert_eq!(samples.get(), reads, "{saved:?}");
+    }
+}
+
+#[test]
+fn first_popup_frame_uses_the_paired_native_seed_but_reload_stays_live() {
+    let model = crate::commands::guard_scan::top_level_fn_body(
+        &crate_code("tray/model.rs"),
+        "pub(crate) fn native_window_appearance(",
+    );
+    assert_eq!(model.matches("ui_theme(app)").count(), 1);
+    let popup = crate::commands::guard_scan::top_level_fn_body(
+        &crate_code("runtime/update_popup.rs"),
+        "fn build_popup_window(",
+    );
+    assert_eq!(popup.matches("native_window_appearance(app)").count(), 1);
+    assert!(!popup.contains("native_dark(app)") && !popup.contains("ui_theme(app)"));
+    let seed = popup.find("native_window_appearance(app)").unwrap();
+    let backplate = popup.find("surface_color(dark)").unwrap();
+    let document = popup.find("theme_boot_script(dark)").unwrap();
+    let reload = popup.find("ui_theme(window.app_handle())").unwrap();
+    assert!(seed < backplate && backplate < document && document < reload);
+}
+
+#[test]
 fn theme_colors_differ_between_light_and_dark() {
     // 变异锁：把 light/dark 映射到同一个色（例如"先都用深色，回头再说"）必须转红 —— 那等于 B 没做。
     assert_ne!(window_bg_color(true).0, window_bg_color(false).0);

@@ -175,8 +175,7 @@ fn build_popup_window(
     updater: Weak<UpdaterRuntime>,
     generation: u64,
 ) -> Result<tauri::WebviewWindow, String> {
-    let native_theme = crate::tray::native_theme_override(crate::tray::ui_theme(app).as_deref());
-    let dark = crate::tray::native_dark(app);
+    let (native_theme, dark) = crate::tray::native_window_appearance(app);
     let bg = crate::tray::surface_color(dark);
 
     let mut builder =
