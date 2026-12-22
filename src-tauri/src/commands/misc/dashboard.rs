@@ -11,6 +11,10 @@ use crate::response::ApiResponse;
 use crate::runtime::proxy::runtime_config::api_handoff::ApiRelayEpoch;
 use crate::runtime::AppRuntime;
 
+mod intent;
+
+use intent::DashboardWindowIntent;
+
 /// sing-box 官方面板内窗口 label（单例：已存在则聚焦复用，对齐 上游 `dashboardWindow`）。
 pub(crate) const DASHBOARD_WINDOW_LABEL: &str = "singbox-dashboard";
 // The preload and navigation boundary are fixed at construction. Store no raw credential.
@@ -98,8 +102,9 @@ pub(crate) fn observe_singbox_dashboard_close() {
 pub async fn open_singbox_dashboard(app: AppHandle, locale: Option<String>) -> ApiResponse<Value> {
     reconcile_dashboard_window(
         &app,
-        Some(map_locale_to_dashboard_lang(locale.as_deref())),
-        None,
+        DashboardWindowIntent::OpenByUser {
+            language: map_locale_to_dashboard_lang(locale.as_deref()),
+        },
     )
     .await
 }
@@ -110,20 +115,23 @@ pub(crate) fn refresh_open_singbox_dashboard(
 ) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = reconcile_dashboard_window(&app, None, confirmed_handoff).await;
+        let _ = reconcile_dashboard_window(
+            &app,
+            DashboardWindowIntent::RefreshOpen { confirmed_handoff },
+        )
+        .await;
     });
 }
 
 async fn reconcile_dashboard_window(
     app: &AppHandle,
-    requested_language: Option<&'static str>,
-    confirmed_handoff: Option<Arc<ApiRelayEpoch>>,
+    intent: DashboardWindowIntent<ApiRelayEpoch>,
 ) -> ApiResponse<Value> {
     let mut active = DASHBOARD_BINDING.lock().await;
-    let Some(language) = requested_language.or_else(|| active.as_ref().map(|b| b.language)) else {
+    let Some(language) = intent.language(active.as_ref().map(|b| b.language)) else {
         return ApiResponse::ok(json!({ "ok": false }));
     };
-    let opening = requested_language.is_some();
+    let opening = intent.is_user_open();
     let (parsed, api_url, script, binding) = loop {
         let window = app.get_webview_window(DASHBOARD_WINDOW_LABEL);
         let close_revision = DASHBOARD_CLOSE_REVISION.load(Ordering::Acquire);
@@ -142,10 +150,7 @@ async fn reconcile_dashboard_window(
         else {
             return ApiResponse::ok(json!({ "ok": false }));
         };
-        if confirmed_handoff
-            .as_ref()
-            .is_some_and(|expected| !Arc::ptr_eq(&epoch, expected))
-        {
+        if !intent.accepts_endpoint(&epoch) {
             return ApiResponse::ok(json!({ "ok": false }));
         }
         if !enabled {
@@ -233,7 +238,10 @@ async fn reconcile_dashboard_window(
     if let Some(args) = crate::graphics_compat::webview_additional_browser_args() {
         builder = builder.additional_browser_args(args);
     }
-    if !opening && binding.close_revision != DASHBOARD_CLOSE_REVISION.load(Ordering::Acquire) {
+    if !intent.allows_build_after_close(
+        binding.close_revision,
+        DASHBOARD_CLOSE_REVISION.load(Ordering::Acquire),
+    ) {
         *active = None;
         return ApiResponse::ok(json!({ "ok": false }));
     }
