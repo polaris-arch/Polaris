@@ -81,6 +81,7 @@ import { nsisHelperCleanupViolations } from './lib/nsis-helper-cleanup.mjs';
 import { assetMatches, assetNames } from './release-assets.mjs';
 import { verifySelectedCoreManifest } from './lib/core-identity.mjs';
 import { loadReleaseContract, regularPath, releasePayloadMembers, verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
+import { linuxDebBindingViolations, linuxReleaseResourceRows } from './lib/linux-deb-layout.mjs';
 import { generated } from './desktop-core/import-release.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -394,6 +395,7 @@ function checkConfs() {
     fail('tauri.conf.json: bundle.resources 缺失或不是数组');
     return;
   }
+  for (const violation of linuxDebBindingViolations(base)) fail(`tauri.conf.json: ${violation}`);
   const desktopResources = new Map([['tauri.conf.json', baseResources]]);
 
   // 【已删除：Rust 常量 ↔ productName 对拍】Linux 运行时按 `<root>/usr/bin` 反推
@@ -2426,8 +2428,10 @@ function payloadAllowRules(label, coreDir, srsCount, releaseContract) {
   // Legal/source/provenance bytes retain their original reviewed archive paths.
   // No directory-wide exemption for arbitrary files.
   const members = releaseContract ? releasePayloadMembers(releaseContract, coreDir) : [];
-  for (const member of members) rules.push({
-    id: `release-member:${member}`, re: new RegExp(`^${reQuote(`_up_/resources/${coreDir}/${member}`)}$`),
+  const rows = label === 'linux' ? linuxReleaseResourceRows(members)
+    : members.map(id => ({ id, member: `_up_/resources/${coreDir}/${id}` }));
+  for (const { id, member } of rows) rules.push({
+    id: `release-member:${id}`, re: new RegExp(`^${reQuote(member)}$`),
     min: 1, max: 1, releaseMember: true,
     why: '已验发布合同本平台 archive.members 中的许可、对应源码索引或原出处；必须按原路径随核分发。',
   });
