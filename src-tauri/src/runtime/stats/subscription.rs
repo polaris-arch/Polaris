@@ -257,7 +257,7 @@ pub struct StatsRelay {
     /// stats topic（上下行速率 + 累计 + 连接数）的 `SubscribeStatus` 长驻流 relay（`Some` = 在跑）。
     pub(super) stats_poller: Mutex<Option<AggregatePoller>>,
     #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
-    desktop_mailbox: Arc<DesktopMailbox<StatsEvent>>,
+    desktop_mailbox: Arc<DesktopMailbox<DesktopStatsReceipt>>,
     /// Slot retirement revokes delivery immediately; cancellation of the
     /// asynchronous source may finish later. Serialize both adapters until
     /// the retiring source has actually unwound.
@@ -271,6 +271,21 @@ pub struct StatsRelay {
 
 #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
 const DESKTOP_STATS_LABEL: &str = "::desktop-native-status";
+
+/// Keep even a sample-less native receipt tied to the owner that produced it.
+/// The compatibility wire continues to carry only the original StatsEvent.
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+struct DesktopStatsReceipt {
+    generation: u64,
+    event: StatsEvent,
+}
+
+#[cfg(all(desktop, feature = "slint-desktop-host"))]
+impl DesktopStatsReceipt {
+    fn into_current_event(self, current_generation: u64) -> Option<StatsEvent> {
+        (self.generation == current_generation).then_some(self.event)
+    }
+}
 
 /// The UI owns the lease, not the Core process or the status relay registry.
 #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
@@ -297,23 +312,28 @@ impl DesktopStatsLease {
     #[cfg(feature = "slint-desktop-host")]
     pub(crate) fn take_rate_observation(
         &self,
+        current_generation: impl FnOnce() -> u64,
     ) -> Option<crate::slint_desktop::SlintRateObservation> {
-        self.relay
+        let (receipt, boundary_before) = self
+            .relay
             .desktop_mailbox
-            .take_latest_with_boundary(self.id)
-            .map(|(event, boundary_before)| match event {
-                StatsEvent::Timed {
-                    stats,
-                    traffic_sample,
-                } => crate::slint_desktop::SlintRateObservation::from_timing(
-                    traffic_sample
-                        .as_ref()
-                        .map(|sample| sample.desktop_timing()),
-                    (stats.upload_speed, stats.download_speed),
-                    boundary_before,
-                ),
-                StatsEvent::Snapshot(_) => crate::slint_desktop::SlintRateObservation::Unmeasured,
-            })
+            .take_latest_with_boundary(self.id)?;
+        // Recheck at drain. The producer may have been current when it
+        // published and retired before this existing window tick.
+        let event = receipt.into_current_event(current_generation())?;
+        Some(match event {
+            StatsEvent::Timed {
+                stats,
+                traffic_sample,
+            } => crate::slint_desktop::SlintRateObservation::from_timing(
+                traffic_sample
+                    .as_ref()
+                    .map(|sample| sample.desktop_timing()),
+                (stats.upload_speed, stats.download_speed),
+                boundary_before,
+            ),
+            StatsEvent::Snapshot(_) => crate::slint_desktop::SlintRateObservation::Unmeasured,
+        })
     }
 
     /// Called from the UI event loop; the relay worker only publishes to the bounded mailbox.
@@ -321,7 +341,7 @@ impl DesktopStatsLease {
         self.relay
             .desktop_mailbox
             .take_latest(self.id)
-            .map(serde_json::to_value)
+            .map(|receipt| serde_json::to_value(receipt.event))
             .transpose()
     }
 }
@@ -821,10 +841,16 @@ impl StatsRelay {
             stop.clone(),
             StreamGate::desktop_stats(self.gate.clone()),
             move || visible.is_visible(id),
-            move |proxy, target, event| {
-                if target.is_none_or(|target| target.is_current(proxy)) {
+            move |proxy, target, generation, event| {
+                if target.is_none_or(|target| target.is_current(proxy))
+                    && proxy.core_generation() == generation
+                {
                     let is_boundary = event.breaks_rate_series();
-                    frames.publish_with_boundary(id, event, is_boundary);
+                    frames.publish_with_boundary(
+                        id,
+                        DesktopStatsReceipt { generation, event },
+                        is_boundary,
+                    );
                 }
             },
         );

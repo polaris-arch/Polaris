@@ -287,7 +287,7 @@ impl SlintDesktopHost {
             )
             .map(|lease| SlintStatusView {
                 lease,
-                _host: self.clone(),
+                host: self.clone(),
             })
     }
 }
@@ -305,7 +305,7 @@ impl SlintDesktopHost {
 pub struct SlintStatusView {
     lease: DesktopStatsLease,
     // Detach the status worker before relinquishing its workspace borrow.
-    _host: SlintDesktopHost,
+    host: SlintDesktopHost,
 }
 
 impl SlintStatusView {
@@ -332,7 +332,8 @@ impl SlintStatusView {
 
     /// Only the measured rate projection consumed by this UI.
     pub fn take_rate_observation(&self) -> Option<SlintRateObservation> {
-        self.lease.take_rate_observation()
+        self.lease
+            .take_rate_observation(|| self.host.0.runtime.proxy().core_generation())
     }
 
     /// # Errors

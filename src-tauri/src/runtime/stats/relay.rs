@@ -1134,7 +1134,7 @@ pub(super) async fn run_stats_stream(
         stop,
         gate,
         visible,
-        move |proxy, target, event| {
+        move |proxy, target, _generation, event| {
             if let Some(target) = target {
                 broadcast_stream_event(&app, proxy, target, EVENT_STATS_UPDATED, event);
             } else {
@@ -1153,7 +1153,7 @@ pub(super) async fn run_stats_stream_for_host(
     stop: Arc<AtomicBool>,
     mut gate: StreamGate,
     visible: impl Fn() -> bool + Send + Sync,
-    emit: impl Fn(&ProxyRuntime, Option<&source::StreamTarget>, StatsEvent) + Send + Sync,
+    emit: impl Fn(&ProxyRuntime, Option<&source::StreamTarget>, u64, StatsEvent) + Send + Sync,
 ) {
     let mut meter = StatsAggregator::new();
     // 正在运行但管理口尚不可用时，清零快照没有可用于图表的采样。
@@ -1183,7 +1183,7 @@ pub(super) async fn run_stats_stream_for_host(
                         traffic_sample: None,
                     }
                 };
-                emit(&proxy, None, event);
+                emit(&proxy, None, status.main_generation, event);
                 unavailable_running = Some(status.running);
             }
             meter.reset(); // 停核 = 旧基线作废（核回来是新的一条生命线，累计从 0 重来）
@@ -1256,7 +1256,7 @@ pub(super) async fn run_stats_stream_for_host(
                         // 门关的一瞬可能正好收到一帧（`wait_until(false, ..)` 那条腿还没被调度到）→
                         // emit 前再看一次订阅门，别把帧推给已经没人看的窗口。
                         if gate.topic_open(Topic::Stats) {
-                            emit(&proxy, Some(&target), event);
+                            emit(&proxy, Some(&target), generation, event);
                             if available {
                                 reprime = false;
                             }
