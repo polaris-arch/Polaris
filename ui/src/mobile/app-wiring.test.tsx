@@ -846,11 +846,18 @@ describe('③ Tailscale：原始帧整帧落 store，折叠登录态过判决门
   });
 
   it('挂载兜底：只查 state 目录，空节点集不打 IPC', async () => {
+    useAppStore.getState().setProxyStatus({ running: false });
     hydrateTailscaleStates([]);
     expect(tailscaleStateExistsMock).not.toHaveBeenCalled();
 
     tailscaleStateExistsMock.mockResolvedValueOnce({ 'ts-9': true });
     hydrateTailscaleStates(['ts-9']);
+    await settle();
+    expect(useAppStore.getState().tailscaleLoginStates['ts-9']).toBe(true);
+
+    tailscaleStateExistsMock.mockResolvedValueOnce({ 'ts-9': false });
+    hydrateTailscaleStates(['ts-9']);
+    useAppStore.getState().setProxyStatus({ running: true });
     await settle();
     expect(useAppStore.getState().tailscaleLoginStates['ts-9']).toBe(true);
   });

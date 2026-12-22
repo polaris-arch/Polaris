@@ -1,11 +1,10 @@
 /**
  * Taildrop 的纯判定（无 DOM / 无网络 / 无 react，可直测）。
  *
- * 只放两件事：**后端错误 code → i18n 键**的查表，和**能不能用**的三态判定。两者都是「同一个判据
- * 会在多处被问到」的东西 —— 弹窗要问、入口按钮要问、角标要问，写三份必然漂。
+ * 桌面和移动端共用能力判定、收件设备和错误提示。
  */
 
-import type { TailscaleStatusEvent } from '@/contracts/tailscale-status';
+import type { TailscaleStatusEvent, TailscaleStatusPeer } from '@/contracts/tailscale-status';
 
 /**
  * 后端 `ApiResponse.code` → i18n 键。
@@ -50,6 +49,20 @@ export function taildropAvailability(
 ): TaildropAvailability {
   if (!status || !status.loggedIn) return 'offline';
   return status.canShareFiles ? 'ready' : 'notGranted';
+}
+
+/** 在线与收件权限分别显示，同名设备保留组网地址和独立的收件 ID。 */
+export function taildropRecipients(peers: readonly TailscaleStatusPeer[] = [], t: (key: string) => string) {
+  return peers.flatMap((peer) => {
+    if (!peer.stableID) return [];
+    const canReceive = peer.details?.canReceiveFiles === true;
+    const description = [
+      peer.ip,
+      peer.online ? t('ts.peerOnline') : t('taildrop.peerOffline'),
+      peer.online && !canReceive && t('taildrop.peerCannotReceive'),
+    ].filter(Boolean).join(' · ');
+    return [{ value: peer.stableID, label: peer.hostName, description, disabled: !peer.online || !canReceive }];
+  });
 }
 
 /**

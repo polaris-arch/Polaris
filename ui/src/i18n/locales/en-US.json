@@ -2899,6 +2899,7 @@
     "exitNodeCustom": "Custom Exit Node",
     "exitNone": "None (No Exit Node)",
     "exitNotAdvertised": "not an exit node",
+    "peerOnline": "online",
     "exitOffline": "offline",
     "hostname": "Hostname",
     "hostnamePlaceholder": "Leave blank for automatic naming",

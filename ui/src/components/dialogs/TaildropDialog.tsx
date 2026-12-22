@@ -28,7 +28,7 @@ import { IpcError } from '@/ipc/ipc-client';
 import type { TaildropInbox } from '@/contracts/taildrop';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeText } from '@/lib/relative-time';
-import { taildropAvailability, taildropErrorKey, receivingPercent } from '@/domain/taildrop';
+import { taildropRecipients, taildropAvailability, taildropErrorKey, receivingPercent } from '@/domain/taildrop';
 import { useConfirmTwice } from '@/lib/confirm-twice';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/store/app-store';
@@ -64,23 +64,7 @@ export function TaildropDialog({ serverId }: { serverId: string }) {
   const markedReadServer = useRef<string | null>(null);
 
   const peerOptions: CselOption[] = useMemo(
-    () =>
-      (status?.peers ?? [])
-        .filter((peer) => !!peer.stableID)
-        .map((peer) => {
-          const canReceive = peer.details?.canReceiveFiles === true;
-          const unavailable = !peer.online
-            ? t('taildrop.peerOffline')
-            : !canReceive
-              ? t('taildrop.peerCannotReceive')
-              : '';
-          return {
-            value: peer.stableID!,
-            label: peer.hostName,
-            description: [peer.ip, unavailable].filter(Boolean).join(' · '),
-            disabled: !peer.online || !canReceive,
-          };
-        }),
+    () => taildropRecipients(status?.peers, t),
     [status?.peers, t]
   );
 

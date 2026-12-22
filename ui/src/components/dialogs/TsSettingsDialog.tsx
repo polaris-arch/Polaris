@@ -38,7 +38,7 @@ import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { api } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import type { TailscaleSettings } from '@/contracts/types';
-import type { TailscaleStatusPeer } from '@/contracts/tailscale-status';
+import { useTsNodeStatus } from '@/hooks/use-ts-node-status';
 import { Modal } from './Modal';
 import {
   FormTabs,
@@ -53,7 +53,6 @@ import {
   initTsDraft,
   invalidTsCidrs,
   invalidControlUrl,
-  peersForTsNode,
   tsCredentialClearIntent,
   tsCredentialSource,
   tsCredentialSaveErrorKey,
@@ -111,8 +110,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   );
   const interfaces = useNetworkInterfaces();
 
-  const [peers, setPeers] = useState<TailscaleStatusPeer[]>([]);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const { status, connected, snapshot } = useTsNodeStatus(node?.id);
   const [hasLoginState, setHasLoginState] = useState<boolean | null>(null);
   const [draft, setDraft] = useState<FormValues>(() => ({
     ...initTsDraft(node),
@@ -137,41 +135,27 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const [credentialClearIntent, setCredentialClearIntent] = useState(node?.tailscaleCredentialIntent);
   const { armed, confirmTwice } = useConfirmTwice();
 
-  // 出口候选：拉状态快照（核未跑 / 无节点时为空）。connected=false 时静态提示手动填写。
-  // **原样收下当前节点的全部 peer**，不在这里筛 `exitNodeOption` —— 「没广告出口」与「不在 tailnet 里」
-  // 此前在界面上是同一种表现（都不在列表里），用户无从知道该去哪台机器上开那个开关。
-  // 筛/排/去重/禁用/注记一律下沉 `exitNodeOptions`（纯函数，有单测）。
   useEffect(() => {
     const id = node?.id;
-    if (!id) return;
+    if (!id || !snapshot) {
+      setHasLoginState(null);
+      return;
+    }
     let alive = true;
-    let revision = 0;
-    setPeers([]);
-    setConnected(null);
-    setHasLoginState(null);
-    const readState = (): void => {
-      const request = ++revision;
-      void api.server.tailscaleGetStatus().then(async (snap) => {
-        if (!alive || request !== revision) return;
-        setConnected(snap.connected);
-        setPeers(peersForTsNode(snap, id));
-        const states = await readTsLoginHints([id], useAppStore.getState().proxyStatus, snap);
-        if (alive && request === revision) setHasLoginState(states[id] ?? null);
-      }).catch(() => {
-        if (alive && request === revision) setHasLoginState(null);
-      });
-    };
-    readState();
-    window.addEventListener('focus', readState);
-    return () => { alive = false; window.removeEventListener('focus', readState); };
-  }, [node?.id]);
+    void readTsLoginHints([id], useAppStore.getState().proxyStatus, snapshot).then((states) => {
+      if (alive) setHasLoginState(states[id] ?? null);
+    }).catch(() => { if (alive) setHasLoginState(null); });
+    return () => { alive = false; };
+  }, [node?.id, snapshot]);
 
+  const peers = connected ? status?.peers ?? [] : [];
   // 判据取**已保存值**而非草稿值（禁用豁免须在整个弹窗生命期内稳定，见 exitNodeOptions 头注）。
   const savedExit = node?.tailscaleSettings?.exitNode ?? '';
   const exitOpts = exitNodeOptions(peers, savedExit, {
     none: t('ts.exitNone'),
     custom: t('common.customEllipsis'),
     inUse: t('ts.exitInUse'),
+    online: t('ts.peerOnline'),
     offline: t('ts.exitOffline'),
     notAdvertised: t('ts.exitNotAdvertised'),
   });

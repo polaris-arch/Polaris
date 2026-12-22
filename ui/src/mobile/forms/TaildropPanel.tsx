@@ -84,7 +84,7 @@ import { IpcError } from '@/ipc/ipc-client';
 import type { TaildropInbox, TaildropTaskSnapshot } from '@/contracts/taildrop';
 import { fmtBytes } from '@/components/screens/shared/format';
 import { relativeTimeText } from '@/lib/relative-time';
-import { receivingPercent, taildropAvailability, taildropErrorKey } from '@/domain/taildrop';
+import { receivingPercent, taildropRecipients, taildropAvailability, taildropErrorKey } from '@/domain/taildrop';
 import { iosObservedTailscaleByServer, observedTailscaleForNode, useAppStore, useEffectiveServers } from '@/store/app-store';
 import { useTaildropTaskStore, visibleTaildropTasks } from '@/store/use-taildrop-task-store';
 import { FormSheet } from './FormSheet';
@@ -147,22 +147,7 @@ export function TaildropPanel({
    * 直接过滤掉会让用户以为「那台设备不在我的 tailnet 里」，那是另一回事。
    */
   const peerOptions = useMemo(
-    () =>
-      (status?.peers ?? [])
-        .filter((peer) => Boolean(peer.stableID))
-        .map((peer) => {
-          const canReceive = peer.details?.canReceiveFiles === true;
-          const why = !peer.online
-            ? t('taildrop.peerOffline')
-            : !canReceive
-              ? t('taildrop.peerCannotReceive')
-              : '';
-          return {
-            value: peer.stableID as string,
-            label: why ? `${peer.hostName} · ${why}` : peer.hostName,
-            disabled: !peer.online || !canReceive,
-          };
-        }),
+    () => taildropRecipients(status?.peers, t),
     [status?.peers, t],
   );
 
@@ -369,7 +354,7 @@ export function TaildropPanel({
             {peerOptions.length === 0 && <option value="">{t('taildrop.peerPlaceholder')}</option>}
             {peerOptions.map((p) => (
               <option key={p.value} value={p.value} disabled={p.disabled}>
-                {p.label}
+                {[p.label, p.description].filter(Boolean).join(' · ')}
               </option>
             ))}
           </MobileSelect>

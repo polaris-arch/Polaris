@@ -16,7 +16,13 @@
  * 仅影响卡片副标题（已连接·实时 IP vs 已登录·上次），由组件层据 proxyRunning 决定文案，不进本派生。
  */
 import type { ServerConfig } from '../contracts/types';
-import type { TailscaleStatusDetails } from '../contracts/tailscale-status';
+import type { TailscaleStatusDetails, TailscaleStatusSnapshot } from '../contracts/tailscale-status';
+
+/** The native snapshot contains every tailnet. Never borrow another endpoint's peers. */
+export function tsNodeStatus(snapshot: TailscaleStatusSnapshot | undefined, serverId: string | undefined) {
+  if (!serverId) return;
+  return snapshot?.statuses.find((frame) => frame.serverId === serverId);
+}
 
 export type TsCardState =
   | 'no-node' // 无 TS 节点 → 显示「连接 Tailscale」入口

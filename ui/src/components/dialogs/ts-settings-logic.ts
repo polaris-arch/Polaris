@@ -32,7 +32,7 @@
  */
 
 import type { ServerConfig, TailscaleSettings } from '@/contracts/types';
-import type { TailscaleStatusPeer, TailscaleStatusSnapshot } from '@/contracts/tailscale-status';
+import type { TailscaleStatusPeer } from '@/contracts/tailscale-status';
 import type { FormValues, SelectOption } from './field-spec';
 import { splitCsv } from './wg-logic';
 import { detourDraftValue } from './detour-options';
@@ -42,12 +42,6 @@ import { stripTsCredentialMetadata } from './ts-login-server';
 
 /** 「自定义…」哨兵（与 `TsSettingsDialog` 的 `when` 谓词、`buildTsSettings` 的分支同一常量）。 */
 export const EXIT_CUSTOM = '__custom__';
-
-/** Exit candidates belong only to the current TS node's tailnet. */
-export function peersForTsNode(snapshot: TailscaleStatusSnapshot, serverId: string | undefined): TailscaleStatusPeer[] {
-  if (!serverId) return [];
-  return snapshot.statuses.find((status) => status.serverId === serverId)?.peers ?? [];
-}
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -223,6 +217,7 @@ export interface ExitNodeLabels {
   none: string;
   custom: string;
   inUse: string;
+  online: string;
   offline: string;
   notAdvertised: string;
 }
@@ -242,17 +237,11 @@ function peerDisabled(peer: TailscaleStatusPeer, savedExit: string): boolean {
   return !peer.exitNodeOption && !peerMatches(peer, savedExit);
 }
 
-/**
- * 行文案：`hostName · ip · [使用中] · [离线] · [未广告出口]`。
- *
- * 三个状态**独立叠加**不是互斥分支 —— 一台机器可以同时「离线 · 未广告出口」。
- * `Csel` 的 `CselOption` 没有 `note` 字段，而本仓本来就把 `hostName · ip` 拼进 label，
- * 状态顺着同一条 label 走即可，不必为此给原语加字段。
- */
+/** 在线状态与是否可作出口无关。灰显只表示这行不可选。 */
 function peerLabel(peer: TailscaleStatusPeer, labels: ExitNodeLabels): string {
   const parts = [peer.hostName, peer.ip].filter(Boolean);
   if (peer.exitNode) parts.push(labels.inUse);
-  if (!peer.online) parts.push(labels.offline);
+  parts.push(peer.online ? labels.online : labels.offline);
   if (!peer.exitNodeOption) parts.push(labels.notAdvertised);
   return parts.join(' · ');
 }
