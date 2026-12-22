@@ -134,6 +134,19 @@ class SystemStartStatusArgs {
     lateinit var lifecycleEvents: Channel
 }
 
+/** The existing Tauri IPC wire stays at the current host boundary. */
+private fun Channel.lifecycleSink(): AndroidLifecycleSink = AndroidLifecycleSink { notice ->
+    when (notice) {
+        AndroidLifecycleNotice.SystemStartChanged -> sendObject("systemStartChanged")
+        is AndroidLifecycleNotice.SetRouting -> sendObject(mapOf("setRouting" to notice.mode))
+        is AndroidLifecycleNotice.Terminal -> send(
+            JSObject().put("runId", notice.target.runId)
+                .put("birthNonce", notice.target.birthNonce)
+                .put("state", notice.state.wireValue)
+        )
+    }
+}
+
 internal sealed interface MainStartSlot {
     val runId: String
     val nativeTicket: AndroidNativeAdmission.Ticket
@@ -151,7 +164,7 @@ internal data class MainStartRequest(
     val configDigest: String,
     val claim: String?,
     override val nativeTicket: AndroidNativeAdmission.Ticket,
-    val lifecycleEvents: Channel? = null,
+    val lifecycleEvents: AndroidLifecycleSink? = null,
 ) : MainStartSlot
 
 @InvokeArg
@@ -724,7 +737,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
             invoke.reject("Android 起核准入已结束", ERR_MAIN_BUSY_NO_BIRTH)
             return
         }
-        if (!VpnBridge.beginStart(MainStartRequest(cfg, args.runId, args.configDigest, args.claim, nativeTicket, args.lifecycleEvents), invoke)) {
+        if (!VpnBridge.beginStart(MainStartRequest(cfg, args.runId, args.configDigest, args.claim, nativeTicket, args.lifecycleEvents.lifecycleSink()), invoke)) {
             invoke.reject("Android 起核准入已结束", ERR_MAIN_BUSY_NO_BIRTH)
             return
         }
@@ -867,7 +880,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     fun systemStartStatus(invoke: Invoke) {
         val args = invoke.parseArgs(SystemStartStatusArgs::class.java)
         val result = JSObject()
-        VpnBridge.systemStartObservationWithEvents(args.lifecycleEvents)?.let { observed ->
+        VpnBridge.systemStartObservationWithEvents(args.lifecycleEvents.lifecycleSink())?.let { observed ->
             result.put("phase", observed.phase.wireValue)
             result.put("runId", observed.target.runId).put("birthNonce", observed.target.birthNonce)
         }
@@ -1553,7 +1566,7 @@ internal object VpnBridge {
     private var systemAttempt: MainKernelAttempt<*>? = null
     /** Rust 已接管 [systemAttempt]。 */
     private var systemAdopted = false
-    private var systemStatusEvents: Channel? = null
+    private var systemStatusEvents: AndroidLifecycleSink? = null
 
     /** 小组件上点的分流策略，Rust 还没起来时先记在这里。 */
     private var waitingRouting: String? = null
@@ -1636,7 +1649,7 @@ internal object VpnBridge {
 
     /** Only the existing bridge command may install its own invalidation subscriber. */
     @Synchronized
-    fun systemStartObservationWithEvents(events: Channel): AndroidSystemStartObservation? {
+    fun systemStartObservationWithEvents(events: AndroidLifecycleSink): AndroidSystemStartObservation? {
         systemStatusEvents = events
         deliverRouting()
         return systemStartObservationLocked()
@@ -1676,11 +1689,11 @@ internal object VpnBridge {
     }
 
     private fun deliverRouting(): Boolean {
-        val channel = systemStatusEvents ?: return false
+        val sink = systemStatusEvents ?: return false
         val mode = waitingRouting ?: return true
         waitingRouting = null
         Handler(Looper.getMainLooper()).post {
-            runCatching { channel.sendObject(mapOf("setRouting" to mode)) }
+            runCatching { sink.send(AndroidLifecycleNotice.SetRouting(mode)) }
                 .onFailure { Log.e(TAG, "切换分流策略的请求投递失败", it) }
         }
         return true
@@ -1813,28 +1826,34 @@ internal object VpnBridge {
 
     private fun systemStatusDeliveryLocked(attempt: MainKernelAttempt<*>?): (() -> Unit)? {
         if (attempt == null || systemAttempt !== attempt) return null
-        val channel = systemStatusEvents ?: return null
+        val sink = systemStatusEvents ?: return null
         return {
             Handler(Looper.getMainLooper()).post {
-                runCatching { channel.sendObject("systemStartChanged") }
+                runCatching { sink.send(AndroidLifecycleNotice.SystemStartChanged) }
                     .onFailure { Log.e(TAG, "系统主核状态通知投递失败", it) }
             }
         }
     }
 
     private fun lifecycleDeliveryLocked(attempt: MainKernelAttempt<*>?, state: String): (() -> Unit)? {
-        check(state == "unavailable" || state == "closed")
+        val terminal = when (state) {
+            "unavailable" -> AndroidLifecycleNotice.Terminal.TerminalState.Unavailable
+            "closed" -> AndroidLifecycleNotice.Terminal.TerminalState.Closed
+            else -> error("Check failed.")
+        }
         if (attempt == null) return null
-        val channel = if (systemAttempt === attempt) systemStatusEvents else {
+        val sink = if (systemAttempt === attempt) systemStatusEvents else {
             val current = request as? MainStartRequest ?: return null
             if (current.runId != attempt.runId || current.nativeTicket != attempt.nativeTicket) return null
             current.lifecycleEvents
         } ?: return null
-        val event = JSObject().put("runId", attempt.runId)
-            .put("birthNonce", attempt.birthNonce).put("state", state)
+        val event = AndroidLifecycleNotice.Terminal(
+            MainKernelExactTarget(attempt.runId, attempt.birthNonce),
+            terminal,
+        )
         return {
             Handler(Looper.getMainLooper()).post {
-                runCatching { channel.send(event) }
+                runCatching { sink.send(event) }
                     .onFailure { Log.e(TAG, "主核状态事件投递失败", it) }
             }
         }

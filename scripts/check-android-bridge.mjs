@@ -1703,6 +1703,57 @@ a14SelfCheck();
   }`)) fail('A17 backup picker must reject a stale/inactive owner before launch');
 }
 
+// A18: The two existing lifecycle registrations must keep the one Rust
+// process channel and exact Kotlin delivery owner, independent of that transport.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app/vpn');
+  const read = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const plugin = read('PolarisVpnPlugin.kt');
+  const neutral = read('AndroidLifecycleSink.kt');
+  const ownerAt = plugin.indexOf('internal object VpnBridge {');
+  const owner = ownerAt < 0 ? '' : plugin.slice(ownerAt);
+  const rust = stripComments(readFileSync(join(RUST_SRC, 'runtime/proxy/android_bridge.rs'), 'utf8'));
+  const compact = (code) => (code ?? '').replace(/\s+/g, '');
+  if (!neutral.includes('internal fun interface AndroidLifecycleSink') ||
+      /app\.tauri|\b(?:Channel|JSObject|Invoke)\b/.test(neutral) ||
+      /\b(?:Channel|sendObject)\b/.test(owner) ||
+      !owner.includes('private var systemStatusEvents: AndroidLifecycleSink? = null') ||
+      !plugin.includes('val lifecycleEvents: AndroidLifecycleSink? = null,')) {
+    fail('A18 lifecycle owner must hold only a transport-neutral sink');
+  }
+  if ((plugin.match(/args\.lifecycleEvents\.lifecycleSink\(\)/g) ?? []).length !== 2 ||
+      !compact(kotlinFnBody(plugin, 'start')).includes('nativeTicket,args.lifecycleEvents.lifecycleSink())') ||
+      !compact(kotlinFnBody(plugin, 'systemStartStatus'))
+        .includes('VpnBridge.systemStartObservationWithEvents(args.lifecycleEvents.lifecycleSink())') ||
+      compact(kotlinFnBody(owner, 'systemStartObservationWithEvents')) !==
+        '{systemStatusEvents=eventsdeliverRouting()returnsystemStartObservationLocked()}' ||
+      (rust.match(/static EVENTS: OnceLock<tauri::ipc::Channel>/g) ?? []).length !== 1 ||
+      (rust.match(/lifecycle_events: handle::events\(\)/g) ?? []).length !== 2) {
+    fail('A18 system status and explicit Start must retain their current process callback registration');
+  }
+  const adapterAt = plugin.indexOf('private fun Channel.lifecycleSink()');
+  const adapter = compact(adapterAt < 0 ? '' : braceBlock(plugin, adapterAt));
+  if (!adapter.includes('SystemStartChanged->sendObject("systemStartChanged")') ||
+      !adapter.includes('SetRouting->sendObject(mapOf("setRouting"tonotice.mode))') ||
+      !adapter.includes('Terminal->send(JSObject().put("runId",notice.target.runId)') ||
+      !adapter.includes('.put("birthNonce",notice.target.birthNonce).put("state",notice.state.wireValue)') ||
+      !compact(neutral).includes('Unavailable("unavailable"),Closed("closed"),')) {
+    fail('A18 lifecycle wire adapter must preserve all three current envelopes');
+  }
+  const terminal = compact(kotlinFnBody(owner, 'lifecycleDeliveryLocked'));
+  const system = compact(kotlinFnBody(owner, 'systemStatusDeliveryLocked'));
+  const routing = compact(kotlinFnBody(owner, 'deliverRouting'));
+  if (!terminal.includes('if(systemAttempt===attempt)systemStatusEvents') ||
+      !terminal.includes('current.runId!=attempt.runId||current.nativeTicket!=attempt.nativeTicket') ||
+      !terminal.includes('MainKernelExactTarget(attempt.runId,attempt.birthNonce)') ||
+      !terminal.includes('Handler(Looper.getMainLooper()).post{runCatching{sink.send(event)}') ||
+      !system.includes('if(attempt==null||systemAttempt!==attempt)returnnull') ||
+      !system.includes('Handler(Looper.getMainLooper()).post{runCatching{sink.send(AndroidLifecycleNotice.SystemStartChanged)}') ||
+      !routing.includes('waitingRouting=nullHandler(Looper.getMainLooper()).post{runCatching{sink.send(AndroidLifecycleNotice.SetRouting(mode))}')) {
+    fail('A18 queued lifecycle delivery must retain exact attempt, target identity, and main-looper ownership');
+  }
+}
+
 // Actual Android Start/Reload input observations and acknowledgements remain product diagnostics.
 {
   const box = stripComments(readFileSync(join(KOTLIN_SRC, 'com/polaris2/app/vpn/BoxService.kt'), 'utf8'));
