@@ -111,7 +111,10 @@ final class ViewportObserver: UIView {
         if window == nil { releaseObservations(); return }
         guard !detached, let webview else { return }
         ScreenOrientation.attach(to: window)
-        TurnCover.install(for: self, in: window?.rootViewController)
+        TurnCover.install(in: window?.rootViewController) { [weak self] in
+            guard let self, !self.hasHinge, let content = self.superview as? WKWebView else { return nil }
+            return TurnCover.Source(view: content, backgroundColor: { content.underPageBackgroundColor })
+        }
         let scene = window?.windowScene
         if themeScene !== scene {
             releaseThemeObservation()
