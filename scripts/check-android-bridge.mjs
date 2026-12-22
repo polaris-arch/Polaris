@@ -1729,6 +1729,16 @@ a14SelfCheck();
   if (/app\.tauri|\b(?:Invoke|JSObject)\b/.test(owner) || main.includes('import app.tauri.plugin.Invoke')) {
     fail('A17 Android backup lifecycle owner must not depend on the old IPC transport');
   }
+  const settlement = kotlinFnBody(owner, 'complete') ?? '';
+  const custody = load('BackupPickerCustody.kt');
+  if (/app\.tauri|androidx|import android\./.test(custody) ||
+      !exactlyOnce(owner, 'private val custody = BackupPickerCustody()') ||
+      !exactlyOnce(settlement, 'val request = custody.claimResult() ?: return') ||
+      !exactlyOnce(settlement, 'if (custody.retire(request)) request.reply.resolve(uri?.toString())') ||
+      !exactlyOnce(settlement, 'if (custody.retire(request)) request.reply.resolve(uri.toString(), name)') ||
+      !exactlyOnce(owner, 'custody.abandon()?.reply?.reject("The backup picker window closed")')) {
+    fail('A17 backup picker must keep the result and delayed metadata with the same single reply');
+  }
   if (compact(kotlinFnBody(main, 'pickBackupFile')) !== compact(`{
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
       reply.reject("The backup picker needs an active Polaris window")
