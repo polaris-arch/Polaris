@@ -16,7 +16,6 @@
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use polaris_config_engine::user_config::ProxyModeType;
 use polaris_core_supervisor::config_gate::ConfigCheckVerdict;
 use polaris_core_supervisor::{run_check_raw, RawCheck};
 
@@ -1074,31 +1073,12 @@ impl From<polaris_system_integration::proxy_ops::SystemProxyLiveStatus>
 pub async fn system_proxy_get_status(
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<SystemProxyLiveResponse>, ()> {
-    let status = state.proxy().status();
-    // 核未运行 / 端口未解析 → 没有「本进程的 mixed 入站」可比对，任何判定都是编的。
-    if !status.running || status.mixed_port == 0 {
-        return Ok(ApiResponse::err("核未运行，无 mixed 入站可比对"));
-    }
-    // 两代状态不得拼判据：结构性切换会先落磁盘新模式，再去抖重启旧核；此外 `running:true` 会在
-    // `start_inner` 内核就绪后先落，而 `starting` 要到整条接管事务返回才归零。两种窗口里 OS 设置都还
-    // 不能代表新会话，须返回 unknown（失败信封由前端折 unknown），绝不能编成 not-effective。
-    if status.starting {
-        return Ok(ApiResponse::err("代理接管仍在启动，系统代理活态尚未落定"));
-    }
-    if state.proxy().running_effective_proxy_mode_type() != Some(ProxyModeType::SystemProxy) {
-        return Ok(ApiResponse::err("当前运行核不是系统代理接管模式"));
-    }
-    let mixed_port = status.mixed_port;
-    // 比对基准与 `runtime/proxy::maybe_enable_system_proxy` 的 `ProxyEnableRequest.address` 同源
-    // （那里恒 `127.0.0.1`）。两处不一致 = 恒判「未生效」，改一处必须改另一处。
-    let outcome = tokio::task::spawn_blocking(move || {
-        polaris_system_integration::production_system_proxy_live_status("127.0.0.1", mixed_port)
-    })
-    .await;
-    Ok(match outcome {
-        Ok(Ok(live)) => ApiResponse::ok(SystemProxyLiveResponse::from(live)),
-        Ok(Err(e)) => ApiResponse::err(format!("读取系统代理设置失败: {e}")),
-        Err(e) => ApiResponse::err(format!("系统代理活态查询 join 失败: {e}")),
+    let live = crate::ui_read::UiReadDispatch::from_owner(&state)
+        .system_proxy_live()
+        .await;
+    Ok(match live {
+        Ok(live) => ApiResponse::ok(SystemProxyLiveResponse::from(live)),
+        Err(error) => ApiResponse::err(error.to_string()),
     })
 }
 

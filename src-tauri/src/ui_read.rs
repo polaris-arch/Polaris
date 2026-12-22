@@ -1,5 +1,8 @@
 //! Shared UI read contracts. Platform VPN adoption and the window event loop
 //! remain responsibilities of the caller; this code never starts a Core.
+
+mod system_proxy;
+
 use polaris_unlock::{detector::unix_millis, UnlockSnapshot};
 use serde_json::Value;
 
