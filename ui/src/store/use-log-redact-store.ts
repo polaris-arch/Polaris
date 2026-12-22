@@ -14,22 +14,18 @@
  * 面（看哪个域名命中哪条规则），默认全遮会伤调试。开是 opt-in（愿以调试可见性换常态隐私的用户自取）。
  */
 import { create } from 'zustand';
-
-const STORAGE_KEY = 'polaris.logRedactSensitive';
+import { LOG_MASK_PREFERENCE_KEY, readLegacyLogMaskHandoff } from '@/domain/log-mask-preference';
 
 /** 导出供单测直接验证。 */
 export function loadLogRedact(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === 'true';
-  } catch {
-    /* 无 localStorage / 受限上下文 → 默认关 */
-    return false;
-  }
+  // Keep the Web default exactly as before. The migration handoff retains
+  // missing/unavailable/invalid separately and must not apply this fallback.
+  return readLegacyLogMaskHandoff().preference === 'always-mask';
 }
 
 function persist(value: boolean): void {
   try {
-    localStorage.setItem(STORAGE_KEY, value ? 'true' : 'false');
+    localStorage.setItem(LOG_MASK_PREFERENCE_KEY, value ? 'true' : 'false');
   } catch {
     /* 持久化失败不阻断 → 退化为会话内记忆 */
   }

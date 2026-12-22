@@ -10,6 +10,9 @@ use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
 
+mod preference;
+pub use preference::{LegacyLogMaskHandoff, LegacyLogMaskPreference};
+
 const MASK: &str = "•••";
 const MAX_INPUT_BYTES: usize = 16 * 1024; // Product ring's per-message budget.
 // A valid IPv6 suffix needs at most eight colons, including the compressed
