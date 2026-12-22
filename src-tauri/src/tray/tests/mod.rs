@@ -290,17 +290,20 @@ fn actual_web_tray_check_invokes_the_typed_workflow_before_encoding() {
     let runtime = wrapper.find("app.state::<crate::runtime::AppRuntime>()").unwrap();
     let version = wrapper.find("app.package_info().version.to_string()").unwrap();
     let workflow = wrapper.find("check_for_tray_update(&state, current,").unwrap();
-    let popup = wrapper.find("crate::commands::update_popup_show(").unwrap();
+    let presenter = "show_update_popup(popup_app, &updater, popup)";
+    let popup = wrapper.find(presenter).unwrap();
     let wire = wrapper.find("tray_update_wire_response(receipt,").unwrap();
     assert!(runtime < version && version < workflow && workflow < popup && popup < wire);
-    assert_eq!(wrapper.matches("crate::commands::update_popup_show(").count(), 1);
+    assert_eq!(wrapper.matches(presenter).count(), 1);
+    assert!(!wrapper.contains("crate::commands::update_popup_show("));
     assert!(!wrapper.contains("run_app_update_check("));
     let runner = crate::commands::guard_scan::top_level_fn_body(
         &source,
         "pub(crate) async fn check_for_tray_update<F>(",
     );
     assert!(!runner.contains("app.") && !runner.contains("update_popup_show("));
-    assert!(runner.contains("present_popup(version, current, include_prerelease).await"));
+    assert!(runner.contains("UpdatePopupState::remind_with_channel(version, current, include_prerelease)"));
+    assert!(runner.contains("present_popup(Arc::clone(&state.updater), popup).await"));
 }
 
 // ── 「检查更新」结果文案：五语齐备 + 成功/失败不得同形 ────────────────────────

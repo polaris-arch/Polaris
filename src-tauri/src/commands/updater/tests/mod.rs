@@ -1057,10 +1057,16 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
     assert_eq!(args, ["&state", "request"], "{file}");
     let success = body.find("if !resp.success").unwrap();
     let version = body.find(".pointer(\"/updateInfo/version\")").unwrap();
-    let popup = body.find("crate::commands::update_popup_show(").unwrap();
-    assert_eq!(body.matches("crate::commands::update_popup_show(").count(), 1, "{file}");
+    let invite = body.find("UpdatePopupState::remind_with_channel(").unwrap();
+    let presenter = "crate::runtime::update_popup::show_update_popup(";
+    let popup = body.find(presenter).unwrap();
+    assert_eq!(body.matches(presenter).count(), 1, "{file}");
+    assert!(compact.replace(",)", ")").contains(
+        "crate::runtime::update_popup::show_update_popup(&app,&state.updater,popup)"
+    ), "{file}");
+    assert!(!body.contains("crate::commands::update_popup_show("), "{file}");
     let tail = body.find(tail).unwrap();
-    assert!(at < success && success < version && version < popup && popup < tail, "{file}");
+    assert!(at < success && success < version && version < invite && invite < popup && popup < tail, "{file}");
 
     let tray = top_level_fn_body(
         &crate::test_support::crate_code("tray/commands.rs"),
@@ -1077,11 +1083,12 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
     assert_eq!(args, ["state", "request"]);
     let success = tray.find("if !resp.success").unwrap();
     let version = tray.find(".pointer(\"/updateInfo/version\")").unwrap();
-    let callback = "present_popup(version, current, include_prerelease).await";
+    let initial = tray.find("UpdatePopupState::remind_with_channel(version, current, include_prerelease)").unwrap();
+    let callback = "present_popup(Arc::clone(&state.updater), popup).await";
     assert_eq!(tray.matches(callback).count(), 1);
     let popup = tray.find(callback).unwrap();
     let receipt = tray.find("Ok(TrayUpdateCheckReceipt::PopupPresented)").unwrap();
-    assert!(at < success && success < version && version < popup && popup < receipt);
+    assert!(at < success && success < version && version < initial && initial < popup && popup < receipt);
 
     let popup = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
     let compact: String = popup.chars().filter(|c| !c.is_whitespace()).collect();

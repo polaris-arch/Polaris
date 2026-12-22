@@ -9,14 +9,18 @@
 //! `tray::__tauri_command_name_*` 两个包装宏（`tauri-macros` 的 `Handler::parse` 只替换路径末段），
 //! 故 façade 必须整体 `pub use commands::*;` 把它们一并再导出——invoke_handler 里的路径因此零改动。
 
+use std::sync::Arc;
+
 use polaris_system_integration::tray_overlay::main_window::{
     TrayMainRequest, TrayMainTarget, TrayMainWindowHost,
 };
+use polaris_updater::popup::UpdatePopupState;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use crate::i18n::{app_lang, key, t};
 use crate::response::{ok_void, ApiResponse};
+use crate::runtime::{update_popup::show_update_popup, updater::UpdaterRuntime};
 
 use super::placement::{overlay_placement, reposition, set_overlay_size};
 use super::transition::enter_lightweight_transition;
@@ -228,22 +232,9 @@ pub(super) fn tray_update_wire_response(
 pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
     let state = app.state::<crate::runtime::AppRuntime>();
     let current = app.package_info().version.to_string();
-    let receipt = check_for_tray_update(&state, current, |version, current, include_prerelease| {
-        let popup_app = app.clone();
-        async move {
-            let response = crate::commands::update_popup_show(
-                popup_app,
-                version,
-                current,
-                Some(include_prerelease),
-            )
-            .await;
-            if response.success {
-                Ok(())
-            } else {
-                Err(response.error.unwrap_or_else(|| "no error detail".to_owned()))
-            }
-        }
+    let popup_app = &app;
+    let receipt = check_for_tray_update(&state, current, |updater, popup| async move {
+        show_update_popup(popup_app, &updater, popup)
     })
     .await;
     tray_update_wire_response(receipt, |key| t(app_lang(&app), key))
@@ -255,7 +246,7 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
 pub(crate) async fn check_for_tray_update<F>(
     state: &crate::runtime::AppRuntime,
     current: String,
-    present_popup: impl FnOnce(String, String, bool) -> F,
+    present_popup: impl FnOnce(Arc<UpdaterRuntime>, UpdatePopupState) -> F,
 ) -> Result<TrayUpdateCheckReceipt, TrayUpdateCheckFailure>
 where
     F: std::future::Future<Output = Result<(), String>>,
@@ -289,7 +280,8 @@ where
         log::warn!("托盘检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
         return Err(TrayUpdateCheckFailure::IncompleteUpdateInfo);
     };
-    match present_popup(version, current, include_prerelease).await {
+    let popup = UpdatePopupState::remind_with_channel(version, current, include_prerelease);
+    match present_popup(Arc::clone(&state.updater), popup).await {
         Ok(()) => Ok(TrayUpdateCheckReceipt::PopupPresented),
         Err(error) => {
             log::warn!("托盘打开更新提醒失败: {error}");

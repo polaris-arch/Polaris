@@ -191,7 +191,7 @@ fn spawn_auto_connect(app: AppHandle) {
     });
 }
 
-/// 5s：启动后自动检查更新。有更新 → 走既有 `update_popup_show`（真弹 mini 窗，对齐 上游
+/// 5s：启动后自动检查更新。有更新 → 走既有更新提醒窗口（真弹 mini 窗，对齐上游
 /// `showUpdateDialog`）+ 按 `autoDownloadUpdate` 决定要不要**后台下载**（见 [`spawn_auto_download`]）。
 /// 无更新 / 失败一律只记日志——后台检查不该抢用户注意力。
 fn spawn_auto_check_update(app: AppHandle) {
@@ -239,18 +239,17 @@ fn spawn_auto_check_update(app: AppHandle) {
         // Checking and optional background downloading remain enabled on every platform.
         #[cfg(desktop)]
         {
-            let r = crate::commands::update_popup_show(
-                app.clone(),
+            let popup = polaris_updater::popup::UpdatePopupState::remind_with_channel(
                 version,
                 current,
-                Some(include_prerelease),
-            )
-            .await;
-            if !r.success {
-                log::warn!(
-                    "更新提醒弹窗打开失败: {}",
-                    r.error.as_deref().unwrap_or("未知错误")
-                );
+                include_prerelease,
+            );
+            if let Err(error) = crate::runtime::update_popup::show_update_popup(
+                &app,
+                &state.updater,
+                popup,
+            ) {
+                log::warn!("更新提醒弹窗打开失败: {error}");
             }
         }
         // 「自动下载更新」——只下载，不安装（见 spawn_auto_download）。
