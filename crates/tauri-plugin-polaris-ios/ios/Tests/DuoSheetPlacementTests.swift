@@ -1,6 +1,6 @@
 import Foundation
 
-/// Compile with Sources/DuoSheetPlacement.swift.
+/// Compile with platform/ios/ui/DuoSheetPlacement.swift.
 @main
 struct DuoSheetPlacementTests {
     static func main() {

@@ -7,6 +7,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// These same sources are compiled directly by the alternative UIKit host.
+pub(crate) const SHARED_UI_SOURCES: [&str; 3] = [
+    "DuoSheetPlacement.swift",
+    "SceneNotifications.swift",
+    "ViewportGeometry.swift",
+];
+
 const MAX_ENTRIES: usize = 256;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -59,7 +66,7 @@ fn owned_directory(path: &Path) -> io::Result<()> {
     directory(path)
 }
 
-pub(crate) fn stage(source: &Path, out: &Path) -> io::Result<PathBuf> {
+pub(crate) fn stage(source: &Path, shared_ui: &Path, out: &Path) -> io::Result<PathBuf> {
     directory(source)?;
     let source = source.canonicalize()?;
     let out = out.canonicalize()?;
@@ -80,6 +87,27 @@ pub(crate) fn stage(source: &Path, out: &Path) -> io::Result<PathBuf> {
         &mut bytes,
     )?);
     inputs.extend(files(&source.join("Sources"), &mut entries, &mut bytes)?);
+    directory(shared_ui)?;
+    let shared_ui = shared_ui.canonicalize()?;
+    if shared_ui.starts_with(&source) || shared_ui.starts_with(&out) {
+        return Err(reject());
+    }
+    // Preserve the SwiftPM source membership but reject any old source shadow.
+    let mut shared_inputs = Vec::new();
+    for name in SHARED_UI_SOURCES {
+        let shared = shared_ui.join(name);
+        if !fs::symlink_metadata(&shared)?.is_file()
+            || inputs
+                .iter()
+                .any(|(path, _)| path.file_name().is_some_and(|old| old == name))
+        {
+            return Err(reject());
+        }
+        let (_, content) = files(&shared, &mut entries, &mut bytes)?
+            .pop()
+            .ok_or_else(reject)?;
+        shared_inputs.push((name, content));
+    }
     let root = out.join("polaris-ios-package");
     owned_directory(&root)?;
     let package = root.join("ios");
@@ -108,6 +136,9 @@ pub(crate) fn stage(source: &Path, out: &Path) -> io::Result<PathBuf> {
         }
         fs::create_dir_all(destination.parent().ok_or_else(reject)?)?;
         fs::write(destination, content)?;
+    }
+    for (name, content) in shared_inputs {
+        fs::write(sources.join(name), content)?;
     }
     Ok(package)
 }
@@ -220,10 +251,18 @@ mod tests {
             )
             .unwrap();
             fs::write(root.join("ios/Sources/Plugin.swift"), b"unchanged Swift").unwrap();
+            fs::create_dir(root.join("shared")).unwrap();
+            for name in SHARED_UI_SOURCES {
+                fs::write(root.join("shared").join(name), name).unwrap();
+            }
             Self(root)
         }
         fn stage(&self) -> io::Result<PathBuf> {
-            stage(&self.0.join("ios"), &self.0.join("out"))
+            stage(
+                &self.0.join("ios"),
+                &self.0.join("shared"),
+                &self.0.join("out"),
+            )
         }
     }
     impl Drop for Fixture {
@@ -265,6 +304,31 @@ mod tests {
             b"new source"
         );
         assert!(!package.join("Sources/Removed.swift").exists());
+    }
+
+    #[test]
+    fn shared_ui_is_exact_and_retired_source_cannot_shadow() {
+        let fixture = Fixture::new();
+        let package = fixture.stage().unwrap();
+        for name in SHARED_UI_SOURCES {
+            let canonical = fixture.0.join("shared").join(name);
+            let old = fixture.0.join("ios/Sources").join(name);
+            let staged = package.join("Sources").join(name);
+            assert!(!old.exists());
+            assert_eq!(fs::read(&staged).unwrap(), fs::read(&canonical).unwrap());
+            fs::write(&old, b"retired duplicate").unwrap();
+            assert!(fixture.stage().is_err());
+            assert_eq!(fs::read(&staged).unwrap(), name.as_bytes());
+            fs::remove_file(old).unwrap();
+            fs::write(&canonical, b"changed canonical source").unwrap();
+        }
+        assert_eq!(fixture.stage().unwrap(), package);
+        let name = SHARED_UI_SOURCES[0];
+        let staged = package.join("Sources").join(name);
+        assert_eq!(fs::read(&staged).unwrap(), b"changed canonical source");
+        fs::remove_file(fixture.0.join("shared").join(name)).unwrap();
+        assert!(fixture.stage().is_err());
+        assert_eq!(fs::read(&staged).unwrap(), b"changed canonical source");
     }
 
     #[test]
@@ -335,7 +399,7 @@ mod tests {
     fn overlap_and_input_budgets_fail_before_staging() {
         let fixture = Fixture::new();
         let source = fixture.0.join("ios");
-        assert!(stage(&source, &source).is_err());
+        assert!(stage(&source, &fixture.0.join("shared"), &source).is_err());
         fs::write(
             source.join("Sources/TooLarge.swift"),
             vec![0; MAX_BYTES as usize + 1],
@@ -355,12 +419,17 @@ mod tests {
     #[test]
     fn redirected_input_output_or_resolver_never_touches_external_files() {
         use std::os::unix::fs::symlink;
-        for place in ["input", "output", "resolver", "sources"] {
+        for place in ["input", "shared", "output", "resolver", "sources"] {
             let fixture = Fixture::new();
             let outside = fixture.0.join("outside");
             fs::write(&outside, b"must remain exact").unwrap();
             match place {
                 "input" => symlink(&outside, fixture.0.join("ios/Sources/Redirect.swift")).unwrap(),
+                "shared" => {
+                    let shared = fixture.0.join("shared").join(SHARED_UI_SOURCES[0]);
+                    fs::remove_file(&shared).unwrap();
+                    symlink(&outside, shared).unwrap();
+                }
                 "output" => symlink(&outside, fixture.0.join("out/polaris-ios-package")).unwrap(),
                 "resolver" => {
                     let package = fixture.stage().unwrap();

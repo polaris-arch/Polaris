@@ -7,7 +7,11 @@ fn main() {
         let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         println!("cargo:rerun-if-changed=ios/Package.swift");
         println!("cargo:rerun-if-changed=ios/Sources");
-        let package = swift_package::stage(&manifest.join("ios"), &out)
+        let shared_ui = manifest.join("../../platform/ios/ui");
+        for name in swift_package::SHARED_UI_SOURCES {
+            println!("cargo:rerun-if-changed={}", shared_ui.join(name).display());
+        }
+        let package = swift_package::stage(&manifest.join("ios"), &shared_ui, &out)
             .expect("cannot stage the frozen iOS Swift package");
         println!("cargo:rerun-if-changed=ios/Package.resolved");
         tauri_plugin::Builder::new(&[]).ios_path(&package).build();

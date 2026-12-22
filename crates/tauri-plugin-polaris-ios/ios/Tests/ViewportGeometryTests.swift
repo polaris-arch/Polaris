@@ -1,6 +1,6 @@
 import Foundation
 
-/// Compile with Sources/ViewportGeometry.swift; no UIKit/WK host.
+/// Compile with platform/ios/ui/ViewportGeometry.swift; no UIKit/WK host.
 @main
 struct ViewportGeometryTests {
     static func main() throws {
