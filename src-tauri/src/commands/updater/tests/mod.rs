@@ -2160,6 +2160,15 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     let prepared = show.find("Ok(session)").unwrap();
     assert!(present < seed && seed < bind && bind < show_window && show_window < prepared);
     assert!(!show.contains(".lock()"));
+    assert!(show.contains("Arc::downgrade(updater), session.generation()"));
+    let builder = top_level_fn_body(&host, "fn build_popup_window(");
+    assert_eq!(builder.matches("win.listen(\"tauri://webview-created\", move |_|").count(), 1);
+    assert!(builder.contains(".and_then(|updater| updater.replay_popup(generation))"));
+    assert!(!builder.contains(".try_state::<"));
+    let replay = impl_method_body(&owner, "    pub(crate) fn replay_popup(");
+    let matched = replay.find("session.generation() == generation").unwrap();
+    let replay_frame = replay.find("Some(session.replay())").unwrap();
+    assert!(matched < replay_frame);
     let open = impl_method_body(&owner, "    pub(crate) fn present_popup(");
     let lock = open.find(".lock()").unwrap();
     let reuse = open.find("session.reuse_attached_window(state)?").unwrap();

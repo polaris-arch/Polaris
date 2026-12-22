@@ -325,6 +325,17 @@ impl UpdaterRuntime {
         Ok(())
     }
 
+    /// Replay the last frame only to the presentation that owns this generation.
+    /// Missing/expired owners are silent; a matched session reports the actual
+    /// transport outcome. This does not create a new publication or receipt.
+    pub(crate) fn replay_popup(&self, generation: u64) -> Option<Result<bool, String>> {
+        let slot = self.popup.lock().ok()?;
+        let session = slot
+            .as_ref()
+            .filter(|session| session.generation() == generation)?;
+        Some(session.replay())
+    }
+
     /// Admit a popup intent under the one slot used by startup and tray.
     /// The selected version and channel leave the lock as owned data; this
     /// does not start an update, close a window, or schedule the terminal timer.

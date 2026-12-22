@@ -2335,7 +2335,7 @@ pub async fn update_popup_show(
     include_prerelease: Option<bool>,
 ) -> ApiResponse<()> {
     let state = app.state::<AppRuntime>();
-    let u = state.updater();
+    let u = &state.updater;
     let st = UpdatePopupState::remind_with_channel(
         version,
         current_version,

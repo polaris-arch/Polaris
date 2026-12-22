@@ -16,7 +16,7 @@
 //! | `backgroundColor: dark?'#161C24':'#FFFFFF'` | `.background_color(...)` | 防白闪 |
 //! | `resizable/minimizable/maximizable: false` | `.resizable(false)` 等 | 固定尺寸 |
 //! | `setWindowOpenHandler(deny)` | 无子窗入口（Tauri 默认不开） | 拒绝子窗 |
-//! | `did-finish-load` 重放 | `.on_page_load(Finished)` 重放 | 崩溃/reload 自愈 |
+//! | `did-finish-load` 重放 | `tauri://webview-created` 重放 | 使用现有建 WebView 事件（不是普通页面 reload 回执） |
 //!
 //! # 与主窗的隔离
 //!
@@ -24,7 +24,7 @@
 //! 不复用主窗的 `index.html` —— 否则 380×184 的 toast 里会挂载整个 React 应用（含 i18n/路由/
 //! 全部 provider），既慢又会让主窗的白屏自愈门（`window_health.rs` 只认 label=="main"）误判。
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use polaris_updater::popup::action::dismiss_orphaned_popup;
 use polaris_updater::popup::{
@@ -129,7 +129,7 @@ impl PopupTransport for TauriPopupTransport {
 /// 当前会话窗口状态未知、发布失败或建窗失败。
 pub fn show_update_popup(
     app: &AppHandle,
-    updater: &UpdaterRuntime,
+    updater: &Arc<UpdaterRuntime>,
     state: UpdatePopupState,
 ) -> Result<(), String> {
     updater.present_popup(state, |state| {
@@ -147,7 +147,7 @@ pub fn show_update_popup(
         let mut session = RuntimePopupSession::new(transport.clone());
         let boot = session.seed(state).web_bootstrap();
 
-        let win = build_popup_window(app, &boot, session.generation())?;
+        let win = build_popup_window(app, &boot, Arc::downgrade(updater), session.generation())?;
         // Capture the exact Wry window once. An old receipt must never resolve
         // the same label to a later native instance.
         transport.attach_window(win.clone())?;
@@ -163,6 +163,7 @@ pub fn show_update_popup(
 fn build_popup_window(
     app: &AppHandle,
     boot: &PopupBootstrap,
+    updater: Weak<UpdaterRuntime>,
     generation: u64,
 ) -> Result<tauri::WebviewWindow, String> {
     let native_theme = crate::tray::native_theme_override(crate::tray::ui_theme(app).as_deref());
@@ -251,22 +252,19 @@ fn build_popup_window(
     }
     position_popup_bottom_right(&win, boot);
 
-    // did-finish-load 等价：页面每次加载完成（含 reload / renderer 崩溃重建）重放 last_state。
-    // 用 `.on(...)`（非 once）语义：崩溃自愈靠的就是重复重放。
-    // 注：本移植下初始态已随文档注入，重放是**第二层**兜底（上游那里它是唯一一层，故 #300 一击致命）。
-    let app_for_load = app.clone();
+    // Keep the existing Wry created-event readback; it is not an ordinary
+    // page-load receipt. The first frame still comes from document bootstrap.
     win.listen("tauri://webview-created", move |_| {
-        if let Some(rt) = app_for_load.try_state::<crate::runtime::AppRuntime>() {
-            if let Ok(slot) = rt.updater().popup().lock() {
-                if let Some(s) = slot.as_ref().filter(|s| s.generation() == generation) {
-                    match s.replay() {
-                        Ok(true) => log::debug!("弹窗重放 last_state 完成"),
-                        // 不可达：open 必然 seed。真出现说明不变式被破坏 → 大声报（这正是 #300 的现场）。
-                        Ok(false) => log::error!("弹窗重放无状态可放 —— #300 不变式被破坏！"),
-                        Err(e) => log::warn!("弹窗重放失败 {e}"),
-                    }
-                }
-            }
+        let Some(replay) = updater
+            .upgrade()
+            .and_then(|updater| updater.replay_popup(generation))
+        else {
+            return;
+        };
+        match replay {
+            Ok(true) => log::debug!("弹窗重放 last_state 完成"),
+            Ok(false) => log::error!("弹窗重放无状态可放 —— #300 不变式被破坏！"),
+            Err(e) => log::warn!("弹窗重放失败 {e}"),
         }
     });
 

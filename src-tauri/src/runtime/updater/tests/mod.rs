@@ -8,11 +8,14 @@ fn rt(dir: &Path) -> UpdaterRuntime {
 #[derive(Default)]
 struct PopupCloseProbe {
     attempts: std::sync::atomic::AtomicUsize,
+    replayed: std::sync::atomic::AtomicUsize,
     refuses_close: std::sync::atomic::AtomicBool,
 }
 
 impl polaris_updater::popup::PopupTransport for PopupCloseProbe {
     fn send_state(&self, _: polaris_updater::popup::PopupPublication<'_>) -> Result<(), String> {
+        self.replayed
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
@@ -83,6 +86,38 @@ fn updater_terminal_popup_close_refusal_keeps_the_exact_publication() {
     assert_eq!(runtime.dismiss_terminal_popup(receipt), Ok(true));
     assert_eq!(runtime.dismiss_terminal_popup(receipt), Ok(false));
     assert_eq!(probe.attempts.load(Relaxed), 2);
+}
+
+#[test]
+fn popup_replay_keeps_the_current_receipt_and_ignores_the_replaced_generation() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let tmp = TestDir::new("polaris-popup-replay-");
+    let runtime = rt(tmp.path());
+    let first = Arc::new(PopupCloseProbe::default());
+    let mut prior = RuntimePopupSession::new(first.clone());
+    let _ = prior.seed(UpdatePopupState::remind("v2", "v1"));
+    let previous_generation = prior.generation();
+
+    let second = Arc::new(PopupCloseProbe::default());
+    let mut current = RuntimePopupSession::new(second.clone());
+    let _ = current.seed(UpdatePopupState::remind("v3", "v1"));
+    let generation = current.generation();
+    assert_eq!(runtime.replay_popup(generation), None);
+    let receipt = current.view().unwrap().action_receipt();
+
+    *runtime.popup.lock().unwrap() = Some(prior);
+    assert_eq!(runtime.replay_popup(previous_generation), Some(Ok(true)));
+    *runtime.popup.lock().unwrap() = Some(current);
+    assert_eq!(runtime.replay_popup(previous_generation), None);
+    for _ in 0..2 {
+        assert_eq!(runtime.replay_popup(generation), Some(Ok(true)));
+    }
+    assert_eq!(first.replayed.load(Relaxed), 1);
+    assert_eq!(second.replayed.load(Relaxed), 2);
+    let slot = runtime.popup.lock().unwrap();
+    let current = slot.as_ref().unwrap();
+    assert_eq!(current.view().unwrap().action_receipt(), receipt);
+    assert_eq!(current.last_state().unwrap().version.as_deref(), Some("v3"));
 }
 
 #[test]
