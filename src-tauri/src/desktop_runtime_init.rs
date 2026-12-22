@@ -39,11 +39,19 @@ impl DesktopPublication {
 }
 
 impl DesktopRuntimePermit<'_> {
-    /// A refusal from the existing app registry means another runtime already
-    /// owns that slot. Fail this setup without arming jobs or retrying assembly.
-    pub(crate) fn confirm_managed(self, managed: bool) -> Result<(), &'static str> {
+    /// Move the admitted owner into the selected product host while the
+    /// assembly claim is still active. No caller-supplied success receipt.
+    ///
+    /// A registry refusal means a pre-existing owner, not permission to try
+    /// another host or assemble again. Keep the slot occupied on both legs.
+    pub(crate) fn publish_to<T>(
+        self,
+        owner: T,
+        install: impl FnOnce(T) -> bool,
+    ) -> Result<(), &'static str> {
+        let installed = install(owner);
         self.publish(());
-        if managed {
+        if installed {
             Ok(())
         } else {
             Err("desktop application runtime is already managed")
@@ -89,7 +97,7 @@ mod tests {
             Err("desktop runtime initialization is already in progress")
         ));
         drop(probe);
-        assert!(claim().unwrap().confirm_managed(true).is_ok());
+        assert!(claim().unwrap().publish_to((), |()| true).is_ok());
         assert!(claim().is_err());
     }
 
@@ -102,7 +110,33 @@ mod tests {
             Err("desktop runtime initialization is already in progress")
         ));
         drop(permit);
-        assert!(process.claim().unwrap().confirm_managed(true).is_ok());
+        assert!(process.claim().unwrap().publish_to((), |()| true).is_ok());
+        assert!(matches!(
+            process.claim(),
+            Err("desktop runtime is already initialized")
+        ));
+    }
+
+    #[test]
+    fn product_handoff_moves_the_exact_owner_before_publishing() {
+        let process = DesktopPublication::new();
+        let owner = Box::new(String::from("already admitted"));
+        let identity = std::ptr::from_ref(owner.as_ref());
+        let mut registry = None;
+        assert!(process
+            .claim()
+            .unwrap()
+            .publish_to(owner, |received| {
+                assert!(matches!(
+                    process.claim(),
+                    Err("desktop runtime initialization is already in progress")
+                ));
+                assert_eq!(std::ptr::from_ref(received.as_ref()), identity);
+                registry = Some(received);
+                true
+            })
+            .is_ok());
+        assert_eq!(std::ptr::from_ref(registry.as_deref().unwrap()), identity);
         assert!(matches!(
             process.claim(),
             Err("desktop runtime is already initialized")
@@ -112,7 +146,7 @@ mod tests {
     #[test]
     fn a_product_registry_refusal_never_admits_a_replacement() {
         let process = DesktopPublication::new();
-        let result = process.claim().unwrap().confirm_managed(false);
+        let result = process.claim().unwrap().publish_to((), |()| false);
         assert_eq!(
             result,
             Err("desktop application runtime is already managed")
@@ -145,7 +179,7 @@ mod tests {
                         start.wait();
                         process
                             .claim()
-                            .is_ok_and(|permit| permit.confirm_managed(true).is_ok())
+                            .is_ok_and(|permit| permit.publish_to((), |()| true).is_ok())
                     })
                 })
                 .collect::<Vec<_>>()

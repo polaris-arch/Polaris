@@ -178,15 +178,21 @@ def verify(root, overrides=None):
         owner,
     )
     desktop_publish = re.search(
-        r"#\[cfg\(desktop\)\]\s*desktop_runtime_permit\.confirm_managed\(runtime_managed\)\?;",
+        r"#\[cfg\(desktop\)\]\s*desktop_runtime_permit\.publish_to\(app_runtime, \|owner\| app\.manage\(owner\)\)\?;",
+        owner,
+    )
+    mobile_publish = re.search(
+        r"#\[cfg\(not\(desktop\)\)\]\s*let runtime_managed = app\.manage\(app_runtime\);",
         owner,
     )
     require(
         re.search(r"#\[cfg\(desktop\)\]\s*mod desktop_runtime_init;", owner)
-        and desktop_claim is not None and desktop_publish is not None
+        and desktop_claim is not None and desktop_publish is not None and mobile_publish is not None
         and ordered(owner, "let config_dir = workspace.root().to_path_buf();",
-                    desktop_claim.group(), desktop_ctor.group(), "let runtime_managed = app.manage(app_runtime);",
-                    desktop_publish.group(), "scheduler.start(app.handle().clone())"),
+                    desktop_claim.group(), desktop_ctor.group(), desktop_publish.group(),
+                    mobile_publish.group(), "scheduler.start(app.handle().clone())")
+        and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn publish_to<T>",
+                    "let installed = install(owner);", "self.publish(());", "if installed"),
         "desktop process claim follows workspace admission and uses the actual publisher receipt",
     )
     require(ordered(code(SLINT_DESKTOP), "let desktop_runtime_permit = desktop_runtime_init::claim()?",
@@ -329,9 +335,13 @@ def negative_tests(root):
         (LIB, "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
          "let desktop_runtime_permit = bypass_process_claim()?;",
          "desktop process claim follows workspace admission"),
-        (LIB, "desktop_runtime_permit.confirm_managed(runtime_managed)?;",
-         "desktop_runtime_permit.confirm_managed(true)?;",
+        (LIB, "desktop_runtime_permit.publish_to(app_runtime, |owner| app.manage(owner))?;",
+         "desktop_runtime_permit.publish_to(app_runtime, |_owner| true)?;",
          "desktop process claim follows workspace admission"),
+        (LIB, "#[cfg(not(desktop))]\n            let runtime_managed = app.manage(app_runtime);",
+         "let runtime_managed = app.manage(app_runtime);", "desktop process claim follows workspace admission"),
+        ("src-tauri/src/desktop_runtime_init.rs", "let installed = install(owner);",
+         "let installed = true;", "desktop process claim follows workspace admission"),
         (SLINT_DESKTOP, "Ok(desktop_runtime_permit.publish(owner))", "Ok(owner)",
          "desktop isolated runtime requires the existing guarded workspace custody"),
         (SLINT_DESKTOP, "workspace.start_runtime(AppRuntime::new)?", "AppRuntime::new(workspace.root().into())?",
