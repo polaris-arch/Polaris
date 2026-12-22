@@ -16,6 +16,9 @@ pub struct RouteConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule_set: Option<Vec<RuleSet>>,
     pub rules: Vec<RouteRule>,
+    /// 本机服务有显式入站策略的用户态端点。其余端点沿用系统 TUN 投递。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_endpoint_inbound: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_domain_resolver: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -533,6 +533,7 @@ pub fn build_route_config_with_report(
     let mut route_config = RouteConfig {
         rule_set: None,
         rules: rules.clone(),
+        local_endpoint_inbound: Vec::new(),
         default_domain_resolver: Some("dns-bootstrap".to_string()),
         // 只在 TUN 使用全局自动探测：此时 sing-box 自己控制 TUN 路由并需要避开回环。
         // System/manual 没有 TUN 路由上下文，全局探测会把所有默认拨号器（含 direct/DNS）锁到
@@ -1600,6 +1601,7 @@ pub fn build_route_config_with_report(
                 route: Some(RouteConfig {
                     rule_set: route_config.rule_set.clone(),
                     rules,
+                    local_endpoint_inbound: Vec::new(),
                     default_domain_resolver: None,
                     auto_detect_interface: None,
                     final_outbound: None,

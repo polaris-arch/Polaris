@@ -32,7 +32,7 @@ fn reject(tag: &str, destinations: Option<Vec<String>>) -> RouteRule {
 }
 
 fn legacy_local_direct(tag: &str) -> RouteRule {
-    // 五种 userspace endpoint 的内核实现都会把「本机分配地址」映射到双栈回环。
+    // 未经 TUN 投递的 userspace 入站会把「本机分配地址」映射到双栈回环。
     // 这条只作用于该 endpoint 入站，避免选中全隧道节点时把 ::1 再拨回自身。
     RouteRule {
         inbound: Some(ingress(tag)),
@@ -113,6 +113,7 @@ pub fn apply_mesh_inbound_policies(
 ) -> Result<(), String> {
     let mut route_head = Vec::new();
     let mut dns_head = Vec::new();
+    let mut local_endpoints = Vec::new();
     for server in &config.servers {
         let Some(policy) = server.mesh_inbound_policy.as_ref() else {
             continue;
@@ -133,6 +134,7 @@ pub fn apply_mesh_inbound_policies(
         if endpoint_requests_system_interface(endpoint) {
             return Err(SYSTEM_INTERFACE_POLICY_ERROR.into());
         }
+        local_endpoints.push(tag.clone());
         if let MeshInboundPolicy::Allowlist { rules } = policy {
             for rule in rules
                 .iter()
@@ -171,6 +173,9 @@ pub fn apply_mesh_inbound_policies(
     }
     if !route_head.is_empty() {
         let route = singbox.route.as_mut().ok_or("mesh-inbound-route-missing")?;
+        if singbox.inbounds.iter().any(|i| i.type_field == "tun") {
+            route.local_endpoint_inbound = local_endpoints;
+        }
         route_head.append(&mut route.rules);
         route.rules = route_head;
     }

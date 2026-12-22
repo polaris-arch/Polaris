@@ -1814,6 +1814,7 @@ fn legacy_userspace_mesh_local_mapping_is_inbound_scoped_and_independent_of_lan_
                 generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap(),
             )
             .unwrap();
+            assert!(output["route"].get("local_endpoint_inbound").is_none());
             let endpoints = output["endpoints"].as_array().expect("emitted endpoints");
             assert_eq!(endpoints.len(), 1, "{protocol:?}, bypass_lan={bypass_lan}");
             let tag = endpoints[0]["tag"].as_str().unwrap();
@@ -1979,6 +1980,7 @@ fn legacy_mesh_local_mapping_is_absent_for_system_warp_and_unemitted_endpoints()
 fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
     use crate::user_config::server_config::MeshInboundPolicy;
     let mut cfg = mesh_policy_config();
+    cfg.proxy_mode_type = ProxyModeType::Tun;
     cfg.servers[0].mesh_inbound_policy = Some(
         serde_json::from_value(serde_json::json!({
             "mode":"allowlist", "rules":[
@@ -1991,6 +1993,10 @@ fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
     let built = generate_sing_box_config(&cfg, &BTreeMap::new(), &deps_default()).unwrap();
     let output = serde_json::to_value(built).unwrap();
     let tag = output["endpoints"][0]["tag"].as_str().unwrap();
+    assert_eq!(
+        output["route"]["local_endpoint_inbound"],
+        serde_json::json!([tag])
+    );
     let route = output["route"]["rules"].as_array().unwrap();
     assert_eq!(route[0]["inbound"][0], tag);
     assert_eq!(route[0]["action"], "route");
@@ -2041,6 +2047,10 @@ fn mesh_policy_heads_generated_route_and_dns_with_scope_separation() {
     assert_eq!(blocked["route"]["rules"][0]["action"], "reject");
     assert!(blocked["route"]["rules"][0].get("ip_cidr").is_none());
     let blocked_tag = blocked["endpoints"][0]["tag"].as_str().unwrap();
+    assert_eq!(
+        blocked["route"]["local_endpoint_inbound"],
+        serde_json::json!([blocked_tag])
+    );
     assert_eq!(
         blocked["route"]["rules"]
             .as_array()
