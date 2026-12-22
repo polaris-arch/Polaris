@@ -263,6 +263,10 @@ pub struct StatsRelay {
     /// the retiring source has actually unwound.
     #[cfg(desktop)]
     status_worker_turn: Arc<tokio::sync::Mutex<()>>,
+    // Independent of Status: the successor cannot poll its source until the
+    // cancelled connection future drops the preceding source.
+    #[cfg(desktop)]
+    pub(super) connection_worker_turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
@@ -344,6 +348,8 @@ impl StatsRelay {
             desktop_mailbox: Arc::new(DesktopMailbox::default()),
             #[cfg(desktop)]
             status_worker_turn: Arc::new(tokio::sync::Mutex::new(())),
+            #[cfg(desktop)]
+            connection_worker_turn: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -687,7 +693,7 @@ impl StatsRelay {
                 .reset();
         });
         let stop = Arc::new(AtomicBool::new(false));
-        let handle = tauri::async_runtime::spawn(run_connections_stream(
+        let worker = run_connections_stream(
             app.clone(),
             proxy,
             config,
@@ -699,7 +705,10 @@ impl StatsRelay {
                 active_connections: self.active_connections.clone(),
                 closed_history: self.closed_history.clone(),
             },
-        ));
+        );
+        #[cfg(desktop)]
+        let worker = run_exclusive_worker(self.connection_worker_turn.clone(), worker);
+        let handle = tauri::async_runtime::spawn(worker);
         *slot = Some(AggregatePoller {
             stop,
             connection_epoch: Some(epoch),
@@ -790,7 +799,7 @@ impl StatsRelay {
                 }
             },
         );
-        let handle = executor.spawn(run_exclusive_status_worker(
+        let handle = executor.spawn(run_exclusive_worker(
             self.status_worker_turn.clone(),
             worker,
         ));
@@ -860,7 +869,7 @@ impl StatsRelay {
             StreamGate::stats(self.gate.clone()),
         );
         #[cfg(desktop)]
-        let worker = run_exclusive_status_worker(self.status_worker_turn.clone(), worker);
+        let worker = run_exclusive_worker(self.status_worker_turn.clone(), worker);
         let handle = tauri::async_runtime::spawn(worker);
         *slot = Some(AggregatePoller {
             stop,
@@ -906,10 +915,10 @@ fn retire_status_worker(slot: &mut MutexGuard<'_, Option<AggregatePoller>>) -> b
 }
 
 /// Window detach can abort without blocking its event loop. The replacement
-/// worker may be queued immediately, but cannot poll a second Status source
+/// worker may be queued immediately, but cannot poll its source
 /// until Rust drops the retiring source future.
 #[cfg(desktop)]
-pub(super) async fn run_exclusive_status_worker(
+pub(super) async fn run_exclusive_worker(
     turn: Arc<tokio::sync::Mutex<()>>,
     work: impl std::future::Future<Output = ()> + Send,
 ) {

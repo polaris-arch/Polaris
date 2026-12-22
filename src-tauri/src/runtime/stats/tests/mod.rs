@@ -1224,10 +1224,23 @@ fn dummy_poller(connection_epoch: Option<u64>) -> AggregatePoller {
 #[cfg(desktop)]
 #[tokio::test]
 async fn replacement_status_worker_waits_until_cancelled_source_drops() {
-    let turn = Arc::new(tokio::sync::Mutex::new(()));
+    assert_replacement_waits_until_cancelled_source_drops(Arc::new(tokio::sync::Mutex::new(())))
+        .await;
+}
+
+#[cfg(desktop)]
+#[tokio::test]
+async fn replacement_connection_worker_waits_until_cancelled_source_drops() {
+    let relay = StatsRelay::new();
+    assert_replacement_waits_until_cancelled_source_drops(relay.connection_worker_turn.clone())
+        .await;
+}
+
+#[cfg(desktop)]
+async fn assert_replacement_waits_until_cancelled_source_drops(turn: Arc<tokio::sync::Mutex<()>>) {
     let (source_entered, wait_for_source) = tokio::sync::oneshot::channel();
     let (source_lifetime, mut source_dropped) = tokio::sync::oneshot::channel::<()>();
-    let first = tokio::spawn(run_exclusive_status_worker(turn.clone(), async move {
+    let first = tokio::spawn(run_exclusive_worker(turn.clone(), async move {
         // Channel closure is sequenced at cancellation of the pending source.
         let source = source_lifetime;
         source_entered.send(()).unwrap();
@@ -1235,7 +1248,7 @@ async fn replacement_status_worker_waits_until_cancelled_source_drops() {
         drop(source);
     }));
     wait_for_source.await.unwrap();
-    let mut replacement = Box::pin(run_exclusive_status_worker(turn, async {
+    let mut replacement = Box::pin(run_exclusive_worker(turn, async {
         assert!(matches!(
             source_dropped.try_recv(),
             Err(tokio::sync::oneshot::error::TryRecvError::Closed)
@@ -1247,6 +1260,20 @@ async fn replacement_status_worker_waits_until_cancelled_source_drops() {
         .await
         .unwrap();
     assert!(first.await.unwrap_err().is_cancelled());
+}
+
+#[test]
+fn desktop_connections_spawn_behind_its_own_worker_turn() {
+    let src = module_code("runtime/stats");
+    let body = method_body(&src, "    fn ensure_connections_stream(");
+    let construct = body.find("let worker = run_connections_stream(").unwrap();
+    let serialize = body
+        .find("let worker = run_exclusive_worker(self.connection_worker_turn.clone(), worker);")
+        .unwrap();
+    let spawn = body.find("tauri::async_runtime::spawn(worker)").unwrap();
+    assert!(construct < serialize && serialize < spawn);
+    assert!(!body.contains("status_worker_turn"));
+    assert_eq!(body.matches("tauri::async_runtime::spawn(").count(), 1);
 }
 
 #[cfg(desktop)]
