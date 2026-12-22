@@ -367,10 +367,10 @@ pub async fn proxy_get_status(
         // Native adoption stays with this host; the shared snapshot runs after it.
         let mut response = crate::ui_read::runtime_snapshot(state.config(), state.proxy()).await;
         #[cfg(target_os = "android")]
-        if let Some(status) = response
+        if let Some(observation) = response
             .data
             .as_mut()
-            .filter(|status| !status.running && !status.starting)
+            .and_then(crate::ui_read::android_system_start::AndroidSystemStartUi::capture)
         {
             let phase = crate::runtime::proxy::android_bridge::system_start_phase().await;
             if phase == Some(crate::runtime::proxy::AndroidSystemVpnPhase::Ready)
@@ -379,9 +379,7 @@ pub async fn proxy_get_status(
                 state.proxy().refresh_native_auto_observation().await;
                 return proxy_status_response(state.proxy());
             }
-            if state.proxy().core_generation() == status.main_generation {
-                status.android_system_vpn = phase;
-            }
+            observation.publish(phase, state.proxy().core_generation());
         }
         #[cfg(target_os = "ios")]
         if let Some(((_, phase), status)) =

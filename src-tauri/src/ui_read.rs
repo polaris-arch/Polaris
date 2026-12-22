@@ -2,6 +2,9 @@
 //! remain responsibilities of the caller; this code never starts a Core.
 use serde_json::Value;
 
+#[cfg(target_os = "android")]
+pub(crate) mod android_system_start;
+
 use crate::commands::config::{apply_frontend_view, run_startup_maintenance_once};
 use crate::response::ApiResponse;
 use crate::runtime::{
