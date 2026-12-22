@@ -33,6 +33,7 @@ const BOOT_GLOBALS = [
   { name: '__POLARIS_PREVIOUS_PROFILE__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_SCREEN__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_GENERATION__', kind: 'rust-seed-to-ts-read' },
+  { name: '__POLARIS_TRAY_OS__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_UPDATE_POPUP_INITIAL__', kind: 'rust-seed-to-ts-read' },
   { name: '__POLARIS_TRAY_EDGE__', kind: 'rust-raw-self-consume' },
   { name: '__POLARIS_SET_TRAY_EDGE__', kind: 'rust-raw-self-consume' },

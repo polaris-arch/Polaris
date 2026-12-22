@@ -87,7 +87,6 @@ mockIPC((cmd, payload) => {
         ...snapshot, frontendConfigDigest, generation: null, startTime: null,
       }));
     }
-    case 'plugin:os|platform': return Promise.resolve(os === 'mac' ? 'macos' : os === 'win' ? 'windows' : 'linux');
     case 'tray_resize': {
       // Record the renderer request; Playwright separately applies the native 80..700/720 clamp
       // to its viewport. This mock itself does NOT resize a browser or native window.

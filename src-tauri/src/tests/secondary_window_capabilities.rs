@@ -475,6 +475,9 @@ fn tray_plugin_capability_is_resolved_only_on_overlay_hosts() {
     assert_eq!(capability.windows, ["tray"]);
     assert!(capability.webviews.is_empty());
     assert!(capability.local && capability.remote.is_none());
+    let main_capability: Capability = serde_json::from_str(&crate_file("capabilities/default.json"))
+        .expect("the main capability must parse with Tauri's actual schema");
+    assert_eq!(main_capability.windows, ["main"]);
 
     let acl = serde_json::from_str(&crate_file("gen/schemas/acl-manifests.json"))
         .expect("the same plugin manifest used by the window capability check must parse");
@@ -499,7 +502,27 @@ fn tray_plugin_capability_is_resolved_only_on_overlay_hosts() {
     for target in [Target::MacOS, Target::Windows] {
         assert!(capability.is_active(&target));
         let resolved = resolve(capability.clone(), target);
-        assert!(!resolved.allowed_commands.is_empty());
+        assert!(
+            !resolved
+                .allowed_commands
+                .keys()
+                .any(|command| command.starts_with("plugin:os|")),
+            "the tray's platform seed must not require any OS plugin command"
+        );
+        for command in [
+            "plugin:event|listen",
+            "plugin:notification|is_permission_granted",
+            "plugin:notification|request_permission",
+            "plugin:notification|notify",
+        ] {
+            assert!(resolved.allowed_commands.contains_key(command), "{command}");
+        }
+        assert!(
+            resolve(main_capability.clone(), target)
+                .allowed_commands
+                .contains_key("plugin:os|platform"),
+            "the main window still calls the platform plugin"
+        );
     }
     for target in [Target::Linux, Target::Android, Target::Ios] {
         assert!(!capability.is_active(&target));

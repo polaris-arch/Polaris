@@ -222,8 +222,13 @@ fn build_overlay(app: &AppHandle, generation: u64) -> Option<tauri::WebviewWindo
         .map(|placement| placement.edge)
         .unwrap_or_else(default_tray_edge);
     let edge_script = tray_edge_boot_script(initial_edge);
+    // The CSS platform token is a build-target fact, not a renderer query.
+    #[cfg(target_os = "macos")]
+    const TRAY_OS: &str = "mac";
+    #[cfg(target_os = "windows")]
+    const TRAY_OS: &str = "win";
     let initialization_script = format!(
-        "window.__POLARIS_TRAY_GENERATION__ = {generation};\n{edge_script}\n{TRAY_BLUR_DISMISS_JS}"
+        "window.__POLARIS_TRAY_GENERATION__ = {generation};\nwindow.__POLARIS_TRAY_OS__ = '{TRAY_OS}';\n{edge_script}\n{TRAY_BLUR_DISMISS_JS}"
     );
     let mut builder = WebviewWindowBuilder::new(app, TRAY_LABEL, WebviewUrl::App(TRAY_PAGE.into()))
         .title("Polaris")

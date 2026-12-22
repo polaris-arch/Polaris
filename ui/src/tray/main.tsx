@@ -11,7 +11,6 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { invoke } from '@tauri-apps/api/core';
 import TrayMenu from './TrayMenu';
 import { applyTrayTheme } from './tray-theme';
 import { disableNativeContextMenu } from '../lib/native-context-menu';
@@ -20,19 +19,22 @@ import '../styles/index.css';
 // 浮层窗差异覆盖（透明 body + 卡片静态填充）。
 import './tray-overlay.css';
 
-/** 设 <html data-os>（tokens 的 transparent 分区 / 圆角驱动）：先 UA 兜底，再由 tauri-plugin-os 校正。 */
+declare global {
+  interface Window {
+    __POLARIS_TRAY_OS__?: 'mac' | 'win';
+  }
+}
+
+/** Prefer the host's document-start CSS token. Only browser previews need a UA fallback. */
 function applyOs(): void {
+  const hostOs = window.__POLARIS_TRAY_OS__;
+  if (hostOs === 'mac' || hostOs === 'win') {
+    document.documentElement.setAttribute('data-os', hostOs);
+    return;
+  }
   const ua = navigator.userAgent.toLowerCase();
   const fallback = ua.includes('mac') ? 'mac' : ua.includes('win') ? 'win' : 'lin';
   document.documentElement.setAttribute('data-os', fallback);
-  invoke<string>('plugin:os|platform')
-    .then((p) => {
-      const os = p === 'macos' ? 'mac' : p === 'windows' ? 'win' : 'lin';
-      document.documentElement.setAttribute('data-os', os);
-    })
-    .catch(() => {
-      /* 非 Tauri（浏览器预览）：保留 UA 兜底 */
-    });
 }
 
 applyOs();
