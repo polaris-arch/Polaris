@@ -285,6 +285,104 @@ mod tests {
         }
     }
 
+    #[test]
+    fn typed_apply_envelope_keeps_the_existing_wire_receipts() {
+        use crate::response::ApiResponse;
+        use crate::runtime::proxy::runtime_config::{
+            host_effects::{HostEffectKind, HostEffectOutcome, HostEffectPreview, HostEffectResult},
+            NativeRetirementDebt, RuntimeApplyReason, RuntimeImpactPreview,
+        };
+        use serde_json::{json, Value};
+
+        // Compare Tauri's JSON encoding of the typed data with the old
+        // intermediate Value. The command's opaque tokens and owner stamps
+        // must keep the same presence, names, and values in both shapes.
+        let encode = |receipt: RuntimeApplyResult| {
+            let legacy = ApiResponse::ok(serde_json::to_value(&receipt).unwrap());
+            let typed = ApiResponse::ok(receipt);
+            let wire: Value = serde_json::from_str(&serde_json::to_string(&typed).unwrap()).unwrap();
+            assert_eq!(wire, serde_json::to_value(legacy).unwrap());
+            wire
+        };
+        assert_eq!(
+            encode(RuntimeApplyResult::status("skipped")),
+            json!({"success": true, "data": {
+                "status": "skipped", "ok": false, "reasons": [],
+                "pendingApply": false, "restartRequired": false
+            }})
+        );
+
+        let mut scheduled = RuntimeApplyResult::status("deferred");
+        scheduled.apply_id = Some(17);
+        scheduled.runtime_generation = Some(8);
+        scheduled.selection_intent_generation = Some(0);
+        let scheduled = encode(scheduled);
+        assert_eq!(scheduled["data"]["applyId"], 17);
+        assert_eq!(scheduled["data"]["runtimeGeneration"], 8);
+        assert_eq!(scheduled["data"]["selectionIntentGeneration"], 0);
+
+        let mut restart = RuntimeApplyResult::status("restartRequired");
+        restart.restart_confirmation = Some("opaque-restart-fixture".into());
+        let restart = encode(restart);
+        assert_eq!(restart["data"]["restartConfirmation"], "opaque-restart-fixture");
+        assert_eq!(restart["data"]["restartRequired"], true);
+
+        let mut impact = RuntimeApplyResult::status("impactConfirmationRequired");
+        impact.impact_confirmation = Some("opaque-impact-fixture".into());
+        impact.core_impacts.push(RuntimeImpactPreview {
+            path: "inbounds".into(),
+            update_class: 2,
+            reason: "listener".into(),
+            affected_session_classes: vec!["tcp".into()],
+            reconnect_required: true,
+        });
+        let impact = encode(impact);
+        assert_eq!(impact["data"]["impactConfirmation"], "opaque-impact-fixture");
+        assert_eq!(impact["data"]["coreImpacts"][0]["reconnectRequired"], true);
+
+        let mut durability = RuntimeApplyResult::status("hotDurabilityPending");
+        durability.transaction_id = Some("txn-fixture".into());
+        durability.configuration_durable = Some(false);
+        durability.persistence_retryable = Some(true);
+        let durability = encode(durability);
+        assert_eq!(durability["data"]["transactionId"], "txn-fixture");
+        assert_eq!(durability["data"]["configurationDurable"], false);
+
+        let preview = HostEffectPreview {
+            kind: HostEffectKind::SystemProxy,
+            scope_digest: "scope".into(),
+            before_digest: "old".into(),
+            target_digest: "new".into(),
+        };
+        let mut cleanup = RuntimeApplyResult::status("nativeCleanupUnknown");
+        cleanup.host_execution_id = Some("execution-fixture".into());
+        cleanup.host_effect_previews.push(preview.clone());
+        cleanup.host_effects.push(HostEffectResult {
+            preview,
+            outcome: HostEffectOutcome::FailedRestored,
+            receipt_id: None,
+            cleanup_pending: true,
+            retryable: false,
+            reason_code: None,
+        });
+        cleanup.native_retirements.push(NativeRetirementDebt {
+            transaction_id: "native-fixture".into(),
+            runtime_generation: 8,
+            selection_intent_generation: 2,
+            retirement_state: "unknown",
+            reason: RuntimeApplyReason {
+                code: "LISTENER_RETIREMENT_FAILED",
+                path: "inbounds".into(),
+            },
+        });
+        let cleanup = encode(cleanup);
+        assert_eq!(cleanup["data"]["hostEffects"][0]["outcome"], "failedRestored");
+        assert_eq!(
+            cleanup["data"]["nativeRetirements"][0]["reason"]["code"],
+            "LISTENER_RETIREMENT_FAILED"
+        );
+    }
+
     fn event(
         kind: &'static str,
         phase: &'static str,

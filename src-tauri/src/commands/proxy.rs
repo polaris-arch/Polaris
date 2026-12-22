@@ -453,7 +453,7 @@ pub async fn proxy_apply_pending_changes(
     cancel_impact_confirmation: Option<String>,
     cancel_restart_confirmation: Option<String>,
     takeover_owner: Option<crate::runtime::proxy::runtime_config::TakeoverApplyOwner>,
-) -> Result<ApiResponse<Value>, ()> {
+) -> Result<ApiResponse<crate::runtime::proxy::runtime_config::RuntimeApplyResult>, ()> {
     let action = crate::runtime::proxy::PendingApplyRequest {
         restart_confirmation,
         retry_persistence_transaction_id,
@@ -467,9 +467,8 @@ pub async fn proxy_apply_pending_changes(
     let result = Box::pin(state.proxy.dispatch_pending_apply(action))
         .await
         .into_legacy_receipt();
-    Ok(ApiResponse::ok(
-        serde_json::to_value(result).map_err(|_| ())?,
-    ))
+    // Keep the runtime receipt typed until Tauri serializes the unchanged envelope.
+    Ok(ApiResponse::ok(result))
 }
 
 /// Restore reversible saved proxy settings from the running generation.
