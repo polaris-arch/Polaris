@@ -2363,7 +2363,7 @@ pub async fn update_popup_show(
         current_version,
         include_prerelease.unwrap_or(false),
     );
-    match show_update_popup(&app, u.popup(), st) {
+    match show_update_popup(&app, u, st) {
         Ok(()) => ok_void(),
         Err(e) => ApiResponse::err(e),
     }

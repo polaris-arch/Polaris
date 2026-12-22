@@ -297,6 +297,34 @@ impl UpdaterRuntime {
         &self.popup
     }
 
+    /// Reuse the existing exact transport, or let the active host prepare,
+    /// bind and show a new session. The slot stays locked from admission to
+    /// commit, as on the existing Wry path. The host must not re-enter the
+    /// updater during this callback or substitute a label for window identity.
+    pub(crate) fn present_popup(
+        &self,
+        state: UpdatePopupState,
+        open: impl FnOnce(UpdatePopupState) -> Result<RuntimePopupSession, String>,
+    ) -> Result<(), String> {
+        let mut slot = self
+            .popup
+            .lock()
+            .map_err(|e| format!("popup 锁中毒: {e}"))?;
+
+        let state = if let Some(session) = slot.as_mut() {
+            let Some(state) = session.reuse_attached_window(state)? else {
+                return Ok(());
+            };
+            // Only this session's own transport can certify destruction.
+            *slot = None;
+            state
+        } else {
+            state
+        };
+        *slot = Some(open(state)?);
+        Ok(())
+    }
+
     /// Admit a popup intent under the one slot used by startup and tray.
     /// The selected version and channel leave the lock as owned data; this
     /// does not start an update, close a window, or schedule the terminal timer.

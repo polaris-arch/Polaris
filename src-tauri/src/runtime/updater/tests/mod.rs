@@ -82,6 +82,83 @@ fn updater_terminal_popup_close_refusal_keeps_the_exact_publication() {
 }
 
 #[test]
+fn updater_uses_observed_popup_presence_before_selecting_a_provider() {
+    use polaris_updater::popup::{PopupPublication, PopupTransport, PopupWindowPresence};
+
+    struct Presentation(PopupWindowPresence);
+
+    impl PopupTransport for Presentation {
+        fn window_presence(&self) -> PopupWindowPresence {
+            self.0
+        }
+
+        fn send_state(&self, _: PopupPublication<'_>) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn set_content_height(&self, _: u32) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn session(presence: PopupWindowPresence, state: UpdatePopupState) -> RuntimePopupSession {
+        let mut session = RuntimePopupSession::new(Arc::new(Presentation(presence)));
+        let _ = session.seed(state);
+        session
+    }
+
+    let tmp = TestDir::new("polaris-popup-open-owner-");
+    let runtime = rt(tmp.path());
+    let reads = || {
+        runtime.popup.lock().unwrap().as_ref().map(|session| {
+            (
+                session.generation(),
+                session.last_state().unwrap().version.clone(),
+            )
+        })
+    };
+    let state = || UpdatePopupState::remind("v3", "v1");
+
+    for presence in [PopupWindowPresence::Unknown, PopupWindowPresence::Attached] {
+        let existing = session(presence, UpdatePopupState::remind("v2", "v1"));
+        let generation = existing.generation();
+        *runtime.popup.lock().unwrap() = Some(existing);
+        let reused = runtime.present_popup(state(), |_| panic!("no new window admitted"));
+        if presence == PopupWindowPresence::Attached {
+            assert_eq!(reused, Ok(()));
+            assert_eq!(reads(), Some((generation, Some("v3".into()))));
+        } else {
+            assert!(reused.is_err());
+            assert_eq!(reads(), Some((generation, Some("v2".into()))));
+        }
+    }
+
+    let closed = session(
+        PopupWindowPresence::Destroyed,
+        UpdatePopupState::remind("v2", "v1"),
+    );
+    let previous = closed.generation();
+    *runtime.popup.lock().unwrap() = Some(closed);
+    runtime
+        .present_popup(state(), |state| Ok(session(PopupWindowPresence::Attached, state)))
+        .unwrap();
+    let (generation, version) = reads().unwrap();
+    assert_ne!(previous, generation);
+    assert_eq!(version.as_deref(), Some("v3"));
+    runtime
+        .present_popup(state(), |_| panic!("new owner already attached"))
+        .unwrap();
+    assert_eq!(reads().unwrap().0, generation);
+
+    *runtime.popup.lock().unwrap() = Some(session(PopupWindowPresence::Destroyed, state()));
+    assert_eq!(
+        runtime.present_popup(state(), |_| Err("provider refused to open".into())),
+        Err("provider refused to open".into())
+    );
+    assert!(reads().is_none());
+}
+
+#[test]
 fn bundled_core_version_uses_the_same_selected_build_as_http() {
     assert_eq!(
         bundled_core_version(),

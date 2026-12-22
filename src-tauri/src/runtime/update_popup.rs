@@ -37,6 +37,7 @@ use polaris_updater::popup::{
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::events::channel::EVENT_UPDATE_POPUP_STATE;
+use crate::runtime::updater::UpdaterRuntime;
 
 /// 弹窗窗口 label（Tauri 内唯一标识；主窗为 `"main"`）。
 pub const POPUP_LABEL: &str = "update-popup";
@@ -143,48 +144,34 @@ impl PopupTransport for TauriPopupTransport {
 /// 当前会话窗口状态未知、发布失败或建窗失败。
 pub fn show_update_popup(
     app: &AppHandle,
-    session_slot: &Mutex<Option<RuntimePopupSession>>,
+    updater: &UpdaterRuntime,
     state: UpdatePopupState,
 ) -> Result<(), String> {
-    let mut slot = session_slot
-        .lock()
-        .map_err(|e| format!("popup 锁中毒: {e}"))?;
+    updater.present_popup(state, |state| {
+        // Legacy Wry orphan recovery only, never an owner/presence lookup for a
+        // session. The Wry builder still enforces label uniqueness during close.
+        if let Some(orphan) = app.get_webview_window(POPUP_LABEL) {
+            log::warn!("弹窗窗口存在但会话缺失：关窗重建（避免无人驱动的挂死窗）");
+            let _ = orphan.close();
+        }
 
-    let state = if let Some(session) = slot.as_mut() {
-        let Some(state) = session.reuse_attached_window(state)? else {
-            return Ok(());
-        };
-        // Only this session's own transport can certify destruction.
-        *slot = None;
-        state
-    } else {
-        state
-    };
+        // ── 新建分支 ──
+        // seed() 先写 last_state；同一渲染帧转成 bootstrap：拿不到 script 就建不出窗，
+        // 于是「建窗但没初始态」写不出来（#300 不变式的结构性落点）。
+        let transport = Arc::new(TauriPopupTransport::new(app.clone()));
+        let mut session = RuntimePopupSession::new(transport.clone());
+        let boot = session.seed(state).web_bootstrap();
 
-    // Legacy Wry orphan recovery only, never an owner/presence lookup for a
-    // session. The Wry builder still enforces label uniqueness during close.
-    if let Some(orphan) = app.get_webview_window(POPUP_LABEL) {
-        log::warn!("弹窗窗口存在但会话缺失：关窗重建（避免无人驱动的挂死窗）");
-        let _ = orphan.close();
-    }
-
-    // ── 新建分支 ──
-    // seed() 先写 last_state；同一渲染帧转成 bootstrap：拿不到 script 就建不出窗，
-    // 于是「建窗但没初始态」写不出来（#300 不变式的结构性落点）。
-    let transport = Arc::new(TauriPopupTransport::new(app.clone()));
-    let mut session = RuntimePopupSession::new(transport.clone());
-    let boot = session.seed(state).web_bootstrap();
-
-    let win = build_popup_window(app, &boot, session.generation())?;
-    // Capture the exact Wry window once. An old receipt must never resolve
-    // the same label to a later native instance.
-    transport.attach_window(win.clone())?;
-    if let Err(e) = win.show() {
-        let _ = queue_popup_close(&win);
-        return Err(format!("显示更新弹窗失败: {e}"));
-    }
-    *slot = Some(session);
-    Ok(())
+        let win = build_popup_window(app, &boot, session.generation())?;
+        // Capture the exact Wry window once. An old receipt must never resolve
+        // the same label to a later native instance.
+        transport.attach_window(win.clone())?;
+        if let Err(e) = win.show() {
+            let _ = queue_popup_close(&win);
+            return Err(format!("显示更新弹窗失败: {e}"));
+        }
+        Ok(session)
+    })
 }
 
 /// 按 bootstrap 建出弹窗窗口。

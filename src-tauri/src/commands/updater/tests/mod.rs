@@ -2149,8 +2149,20 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     let show = top_level_fn_body(&host, "pub fn show_update_popup(");
     let seed = show.find("RuntimePopupSession::new(transport.clone())").unwrap();
     let bind = show.find("transport.attach_window(win.clone())").unwrap();
-    let publish = show.find("*slot = Some(session)").unwrap();
-    assert!(seed < bind && bind < publish);
+    let present = show.find("updater.present_popup(state, |state|").unwrap();
+    let show_window = show.find("win.show()").unwrap();
+    let prepared = show.find("Ok(session)").unwrap();
+    assert!(present < seed && seed < bind && bind < show_window && show_window < prepared);
+    assert!(!show.contains(".lock()"));
+    let open = impl_method_body(&owner, "    pub(crate) fn present_popup(");
+    let lock = open.find(".lock()").unwrap();
+    let reuse = open.find("session.reuse_attached_window(state)?").unwrap();
+    let commit = open.find("*slot = Some(open(state)?)").unwrap();
+    assert!(lock < reuse && reuse < commit);
+    assert!(!open.contains("get_webview_window"));
+    let ingress = crate::test_support::crate_code("commands/updater/app_update.rs");
+    assert!(top_level_fn_body(&ingress, "pub async fn update_popup_show(")
+        .contains("show_update_popup(&app, u, st)"));
     let attach = impl_method_body(&host, "    fn attach_window(");
     assert!(attach.contains("tauri::WindowEvent::Destroyed"));
     assert!(!attach.contains("get_webview_window"));
