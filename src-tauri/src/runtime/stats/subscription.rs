@@ -361,7 +361,7 @@ impl StatsRelay {
         topic: Topic,
     ) -> Result<bool, String> {
         // 同时持两把锁完成「查重 + 两侧登记」，否则两个并发 subscribe 都可能先读到不存在再各自插入。
-        // 其它路径在取 subs 后都会先释放再取 registry，不构成反向嵌套。
+        // 注销使用同一个 subs → registry 锁序；门态读取不会反向取 subs。
         let mut subs = self
             .subs
             .lock()
@@ -471,45 +471,48 @@ impl StatsRelay {
     }
 
     fn remove_subscription(&self, window_label: &str, topic: Topic) {
-        let token = {
-            let mut subs = match self.subs.lock() {
-                Ok(g) => g,
-                Err(e) => {
-                    log::warn!("stats subs lock: {e}");
-                    return;
-                }
-            };
-            let pos = subs
-                .iter()
-                .position(|(label, t, _)| label == window_label && *t == topic);
-            pos.map(|i| subs.remove(i).2)
-        };
-        if let Some(token) = token {
-            if let Ok(mut reg) = self.gate.registry.lock() {
-                reg.unsubscribe(topic, token);
-            }
-            self.gate.bump(); // 订阅集变了 → 门重判（下一拍即降流，不空转）
+        match self.remove_subscriptions(window_label, Some(topic)) {
+            Ok(true) => self.gate.bump(),
+            Ok(false) => {}
+            Err(error) => log::warn!("{error}"),
         }
+    }
+
+    /// Registration and revocation both take subs → registry. A successor
+    /// host cannot observe ownership released in subs while the outgoing
+    /// token is still counted by the gate. Release both locks before bumping
+    /// the gate or checking either worker slot.
+    fn remove_subscriptions(
+        &self,
+        window_label: &str,
+        only_topic: Option<Topic>,
+    ) -> Result<bool, String> {
+        let mut subs = self
+            .subs
+            .lock()
+            .map_err(|error| format!("stats subs lock: {error}"))?;
+        let mut registry = self
+            .gate
+            .registry
+            .lock()
+            .map_err(|error| format!("stats registry lock: {error}"))?;
+        let mut changed = false;
+        subs.retain(|(label, topic, token)| {
+            if label != window_label || only_topic.is_some_and(|only| only != *topic) {
+                return true;
+            }
+            registry.unsubscribe(*topic, *token);
+            changed = true;
+            false
+        });
+        Ok(changed)
     }
 
     /// 窗口关闭：清该窗口全部订阅（Polaris registry 兜底防泄漏）+ aggregate 归零则停 relay。
     pub fn clear_window(&self, window_label: &str) {
-        let removed = {
-            let mut subs = match self.subs.lock() {
-                Ok(g) => g,
-                Err(_) => return,
-            };
-            let (keep, drop) = subs
-                .iter()
-                .cloned()
-                .partition(|(label, _, _)| label != window_label);
-            *subs = keep;
-            drop
-        };
-        if let Ok(mut reg) = self.gate.registry.lock() {
-            for (_, topic, token) in removed {
-                reg.unsubscribe(topic, token);
-            }
+        if let Err(error) = self.remove_subscriptions(window_label, None) {
+            log::warn!("{error}");
+            return;
         }
         self.gate.bump();
         if self.connections_subscriber_count() == 0 {

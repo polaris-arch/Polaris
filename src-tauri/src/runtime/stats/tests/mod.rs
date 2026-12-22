@@ -971,6 +971,87 @@ fn duplicate_window_topic_subscription_is_idempotent() {
     assert_eq!(relay.connections_subscriber_count(), 0);
 }
 
+#[test]
+fn connection_revoke_keeps_both_ledgers_locked_until_exact_token_is_removed() {
+    let relay = StatsRelay::new();
+    assert!(relay.register_subscription("main", Topic::Closed).unwrap());
+    let outgoing = relay.subs.lock().unwrap()[0].2;
+
+    std::thread::scope(|threads| {
+        use std::sync::TryLockError::WouldBlock;
+        use std::time::{Duration, Instant};
+
+        let registry = relay.gate.registry.lock().unwrap();
+        let revoker = threads.spawn(|| relay.clear_window("main"));
+        // While the gate cannot yet release the outgoing token, the revoker
+        // must hold the ledger that a successor needs for ownership admission.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let retained = loop {
+            if matches!(relay.subs.try_lock(), Err(WouldBlock)) {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::yield_now();
+        };
+        assert_eq!(registry.subscriber_count(Topic::Closed), 1);
+        assert!(retained, "release did not retain the ledger");
+        let successor = threads.spawn(|| relay.register_subscription("main", Topic::Closed));
+        drop(registry);
+        revoker.join().unwrap();
+        assert!(successor.join().unwrap().unwrap());
+    });
+
+    let incoming = relay.subs.lock().unwrap()[0].2;
+    assert_ne!(outgoing, incoming);
+    assert!(!relay
+        .gate
+        .registry
+        .lock()
+        .unwrap()
+        .unsubscribe(Topic::Closed, outgoing));
+    assert_eq!(relay.connections_subscriber_count(), 1);
+}
+
+#[test]
+fn removing_one_connection_topic_leaves_other_demands_registered() {
+    let relay = StatsRelay::new();
+    for topic in [Topic::Topology, Topic::Detail, Topic::Stats] {
+        assert!(relay.register_subscription("main", topic).unwrap());
+    }
+
+    relay.unsubscribe("main", "topology");
+    assert_eq!(relay.connections_subscriber_count(), 1);
+    assert_eq!(relay.stats_subscriber_count(), 1);
+    assert!(!relay.register_subscription("main", Topic::Detail).unwrap());
+    assert!(relay.register_subscription("main", Topic::Topology).unwrap());
+    assert_eq!(relay.connections_subscriber_count(), 2);
+}
+
+#[test]
+fn revocation_keeps_ownership_when_the_registry_cannot_commit() {
+    let relay = StatsRelay::new();
+    assert!(relay.register_subscription("main", Topic::Closed).unwrap());
+
+    // The old check/remove/release sequence discarded the outgoing owner
+    // even when the gate registry could not release its exact token.
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _registry = relay.gate.registry.lock().unwrap();
+        panic!("poison the subscription gate for this test");
+    }));
+    assert!(failure.is_err());
+
+    relay.unsubscribe("main", "closed");
+    relay.clear_window("main");
+
+    let subs = relay.subs.lock().unwrap();
+    assert_eq!(subs.len(), 1);
+    assert_eq!(subs[0].1, Topic::Closed);
+    let registry = relay.gate.registry.lock().unwrap_err().into_inner();
+    assert_eq!(registry.subscriber_count(Topic::Closed), 1);
+}
+
 // ── BUG-P2-2：clear_window 清账（webview reload 后旧上下文订阅无人退订）──
 
 /// reload：旧上下文的订阅无人退订，label 仍是 "main" → 必须由 clear_window 清账 + 停 relay，
