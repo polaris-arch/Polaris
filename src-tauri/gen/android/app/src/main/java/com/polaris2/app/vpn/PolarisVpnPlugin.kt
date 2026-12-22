@@ -591,7 +591,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     /** 授权独立于起核：用户阅读系统弹窗的时间不占用 Rust 的 30 秒起核预算。 */
     @Command
     fun requestVpnPermission(invoke: Invoke) {
-        if (pendingVpnPermission != null || apkInstallFlow.busy()) {
+        if (pendingVpnPermission != null || apkInstallPermission.busy()) {
             invoke.reject("系统授权或安装窗口已打开，请先完成当前操作", ERR_VPN_PERMISSION_DENIED)
             return
         }
@@ -646,9 +646,7 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     override fun onDestroy(activity: AppCompatActivity) {
         cancelVpnPermission()
         pendingVpnPermission = null
-        apkInstallFlow.destroy()?.reject("安装授权已中断，请再次点击安装重试")
-        apkInstallFlow = ApkInstallPermissionFlow<Invoke>()
-        clearApkPermissionTimeout()
+        apkInstallPermission.onDestroy()
         super.onDestroy(activity)
     }
 
@@ -691,17 +689,13 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     }
 
     override fun onPause(activity: AppCompatActivity) {
-        apkInstallFlow.paused()
+        apkInstallPermission.onPause()
         super.onPause(activity)
     }
 
     override fun onResume(activity: AppCompatActivity) {
         super.onResume(activity)
-        apkInstallFlow.resumed()
-        // AppCompat's lifecycle becomes RESUMED after its onResume dispatch has finished.
-        apkPermissionHandler.post {
-            if (installActivityResumed()) completeApkInstallPermission()
-        }
+        apkInstallPermission.onResume()
     }
 
     /**
@@ -1169,20 +1163,20 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         val args = invoke.parseArgs(InstallApkArgs::class.java)
         activity.runOnUiThread {
             if (System.currentTimeMillis() >= args.expiresAtEpochMs ||
-                !installActivityResumed() || pendingVpnPermission != null || !apkInstallFlow.beginInstall()
+                !installActivityResumed() || pendingVpnPermission != null || !apkInstallPermission.beginInstall()
             ) {
                 invoke.reject("请回到应用完成当前安装操作后重试")
                 return@runOnUiThread
             }
             try {
                 val outcome = handOffToSystemInstaller(args.apkPath, args.expiresAtEpochMs)
-                apkInstallFlow.finishInstall(outcome.handedOff)
+                apkInstallPermission.finishInstall(outcome.handedOff)
                 val result = JSObject()
                 result.put("handedOff", outcome.handedOff)
                 result.put("reason", outcome.reason)
                 invoke.resolve(result)
             } catch (e: Throwable) {
-                apkInstallFlow.finishInstall(false)
+                apkInstallPermission.finishInstall(false)
                 // 走到这里说明连「为什么交不出去」都没算出来（FileProvider 授权面没配、
                 // canonicalFile 触到 I/O 错误…）。原样回传，Rust 侧会落成一个有原因的失败 ——
                 // 吞掉它就又回到「点了更新什么都没发生」。
@@ -1192,84 +1186,33 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         }
     }
 
-    private var apkInstallFlow = ApkInstallPermissionFlow<Invoke>()
     private val apkPermissionHandler = Handler(Looper.getMainLooper())
-    private var apkPermissionTimeout: Runnable? = null
+    private val apkInstallPermission = ApkInstallPermissionOwner(
+        isResumed = ::installActivityResumed,
+        currentTimeMillis = System::currentTimeMillis,
+        elapsedRealtime = SystemClock::elapsedRealtime,
+        hasPermission = { activity.packageManager.canRequestPackageInstalls() },
+        openSettings = ::openUnknownSourcesSettings,
+        post = { apkPermissionHandler.post(it) },
+        postDelayed = { task, delay -> apkPermissionHandler.postDelayed(task, delay) },
+        remove = { apkPermissionHandler.removeCallbacks(it) },
+        resolve = ::resolveApkInstallPermission,
+        reject = { invoke, message -> invoke.reject(message) },
+    )
 
     /** This command only grants permission; the waiting user click still owns installation. */
     @Command
     fun requestApkInstallPermission(invoke: Invoke) {
         val args = invoke.parseArgs(ApkInstallPermissionArgs::class.java)
         activity.runOnUiThread {
-            val remaining = (args.expiresAtEpochMs - System.currentTimeMillis()).coerceAtMost(90_000L)
-            if (remaining <= 0 || !installActivityResumed()) {
-                invoke.reject("安装授权请求已过期或应用不在前台，请重试")
-                return@runOnUiThread
-            }
-            if (pendingVpnPermission != null ||
-                !apkInstallFlow.beginPermission(invoke, SystemClock.elapsedRealtime() + remaining)
-            ) {
-                invoke.reject("系统授权或安装窗口已打开，请先完成当前操作")
-                return@runOnUiThread
-            }
-            try {
-                if (activity.packageManager.canRequestPackageInstalls()) {
-                    completeApkInstallPermission(invoke)
-                    return@runOnUiThread
-                }
-                val timeout = Runnable {
-                    apkInstallFlow.expire(invoke, SystemClock.elapsedRealtime())?.let {
-                        clearApkPermissionTimeout()
-                        it.reject("等待安装授权超时，请完成授权后再次点击安装")
-                    }
-                }
-                apkPermissionTimeout = timeout
-                apkPermissionHandler.postDelayed(timeout, remaining)
-                openUnknownSourcesSettings(invoke)
-            } catch (e: ActivityNotFoundException) {
-                apkInstallFlow.takeReturned(invoke)
-                clearApkPermissionTimeout()
-                resolveApkInstallPermission(invoke, false, REASON_UNKNOWN_SOURCES_NO_SETTINGS)
-            } catch (e: Exception) {
-                apkInstallFlow.takeReturned(invoke)
-                clearApkPermissionTimeout()
-                invoke.reject("无法打开或确认安装授权：${e.message}")
-            }
+            apkInstallPermission.request(invoke, args.expiresAtEpochMs, pendingVpnPermission != null)
         }
     }
 
     @ActivityCallback
     fun apkInstallPermissionResult(invoke: Invoke, @Suppress("UNUSED_PARAMETER") result: ActivityResult) {
-        // Settings has no reliable RESULT_OK contract. Query the actual permission on return.
-        if (installActivityResumed()) completeApkInstallPermission(invoke)
-    }
-
-    private fun completeApkInstallPermission(invoke: Invoke? = null) {
-        val pending = apkInstallFlow.takeReturned(invoke) ?: return
-        clearApkPermissionTimeout()
-        if (SystemClock.elapsedRealtime() >= pending.deadline) {
-            pending.invoke.reject("等待安装授权超时，请再次点击安装")
-            return
-        }
-        try {
-            val granted = activity.packageManager.canRequestPackageInstalls()
-            if (SystemClock.elapsedRealtime() >= pending.deadline) {
-                pending.invoke.reject("等待安装授权超时，请再次点击安装")
-                return
-            }
-            resolveApkInstallPermission(
-                pending.invoke,
-                granted,
-                if (granted) null else REASON_UNKNOWN_SOURCES_DENIED,
-            )
-        } catch (e: Exception) {
-            pending.invoke.reject("无法确认安装授权：${e.message}")
-        }
-    }
-
-    private fun clearApkPermissionTimeout() {
-        apkPermissionTimeout?.let(apkPermissionHandler::removeCallbacks)
-        apkPermissionTimeout = null
+        // Settings has no reliable RESULT_OK contract. The owner rechecks PackageManager.
+        apkInstallPermission.onActivityResult(invoke)
     }
 
     private fun resolveApkInstallPermission(invoke: Invoke, granted: Boolean, reason: String? = null) {
@@ -1405,10 +1348,15 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
     }
 
     /** Permission settings only. The result/resume path observes permission, never installs. */
-    private fun openUnknownSourcesSettings(invoke: Invoke) {
+    private fun openUnknownSourcesSettings(invoke: Invoke): Boolean {
         val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
             .setData(Uri.parse("package:${activity.packageName}"))
-        startActivityForResult(invoke, intent, "apkInstallPermissionResult")
+        return try {
+            startActivityForResult(invoke, intent, "apkInstallPermissionResult")
+            true
+        } catch (_: ActivityNotFoundException) {
+            false // The owner converts this into the existing settings-unavailable receipt.
+        }
     }
 
     // ── 数据面：连接列表 + 流量统计 ──────────────────────────────────────────────
@@ -1514,10 +1462,10 @@ class PolarisVpnPlugin(private val firstActivity: Activity) : Plugin(firstActivi
         const val APK_MIME = "application/vnd.android.package-archive"
 
         /** 从设置返回后仍未授予，或安装前授权已经撤销。 */
-        const val REASON_UNKNOWN_SOURCES_DENIED = "unknown-sources-denied"
+        const val REASON_UNKNOWN_SOURCES_DENIED = APK_PERMISSION_REASON_DENIED
 
         /** 没授予，且连那一页都打不开（定制 ROM 摘掉了那个 Activity）。 */
-        const val REASON_UNKNOWN_SOURCES_NO_SETTINGS = "unknown-sources-settings-unavailable"
+        const val REASON_UNKNOWN_SOURCES_NO_SETTINGS = APK_PERMISSION_REASON_NO_SETTINGS
 
         /** 给的路径不在应用私有 cache 目录里 —— 接线错误，不是用户能修的。 */
         const val REASON_NOT_APP_PRIVATE = "package-not-app-private"
