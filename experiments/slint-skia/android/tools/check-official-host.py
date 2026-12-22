@@ -145,18 +145,30 @@ def verify(root, overrides=None):
                     "runtime::core_paths::init_base_dir(config_dir.clone())", "AppRuntime::new(config_dir)?",
                     "app.manage(app_runtime)", "scheduler.start(app.handle().clone())"),
             "TLS/bridge/config/runtime/dispatcher ordering")
+    runtime_publish = "android_init_permit.publish(runtime_managed,runtime::proxy::android_bridge::visit_tauri_runtime,)?"
     require(
         owner.count("android_product_init::claim()") == 1
-        and owner.count("android_init_permit.publish(runtime_managed)?") == 1
+        and re.sub(r"\s+", "", owner).count(runtime_publish) == 1
         and ordered(
             owner_without_desktop, "android_tls::assert_ready_before_any_https()",
             "StartupAction::Run { hidden } => hidden,", "android_product_init::claim()",
             "let builder = tauri::Builder::default()", "android_bridge::init()",
             "android_ui_bootstrap::compare_legacy_config_root(&config_dir)", "AppRuntime::new(config_dir)?",
-            "let runtime_managed = app.manage(app_runtime)", "android_init_permit.publish(runtime_managed)?",
+            "let runtime_managed = app.manage(app_runtime)", "android_init_permit.publish(",
             "scheduler.start(app.handle().clone())",
         ),
         "process initialization must claim before setup and publish only from the real owner receipt",
+    )
+    witness = code("src-tauri/src/android_product_init.rs")
+    require(
+        "type RuntimeBorrow = fn(&mut dyn FnMut(&AppRuntime));" in witness
+        and "borrow: OnceLock<RuntimeBorrow>" in witness
+        and "AppHandle" not in witness and "Arc<" not in witness
+        and ordered(witness, "fn with_runtime<R>", "self.phase.load(Ordering::Acquire) != PUBLISHED",
+                    "self.borrow.get()?", "callback.take()")
+        and ordered(witness, "fn publish(", "if !managed", ".set(borrow)",
+                    "self.0.phase.store(PUBLISHED, Ordering::Release)"),
+        "process runtime borrow must use the owner callback only after successful publication",
     )
     require('#[cfg(all(desktop, feature = "slint-desktop-host"))]' in source(LIB)
             and re.search(r'#\[cfg\(all\(desktop, feature = "slint-desktop-host"\)\)\]\s*pub mod slint_desktop;', source(LIB)),
@@ -315,8 +327,12 @@ def negative_tests(root):
          "one official AppRuntime"),
         (LIB, "android_product_init::claim()", "another_entry_claim()",
          "process initialization must claim before setup"),
-        (LIB, "android_init_permit.publish(runtime_managed)?", "android_init_permit.publish(true)?",
+        (LIB, "android_init_permit.publish(\n                runtime_managed,",
+         "android_init_permit.publish(\n                true,", "publish only from the real owner receipt"),
+        (LIB, "runtime::proxy::android_bridge::visit_tauri_runtime,", "another_runtime_provider,",
          "publish only from the real owner receipt"),
+        ("src-tauri/src/android_product_init.rs", "self.phase.load(Ordering::Acquire) != PUBLISHED",
+         "false", "process runtime borrow must use the owner callback only after successful publication"),
         ("vendor/wry/src/android/kotlin/WryActivity.kt",
          "ProcessLifecycleOwner.get().lifecycle.addObserver(WryLifecycleObserver)",
          "lifecycle.addObserver(WryLifecycleObserver)",

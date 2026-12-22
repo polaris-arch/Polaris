@@ -866,11 +866,11 @@ mod lifecycle_effects;
 
 #[cfg(target_os = "android")]
 mod handle {
-    use super::lifecycle_effects::follow_system_and_invalidate;
+    use super::lifecycle_effects::{follow_system_and_invalidate, FollowSystemWork};
     use super::lifecycle_observation::{receive_process_event, LifecycleEffect};
     use std::sync::OnceLock;
     use tauri::plugin::PluginHandle;
-    use tauri::{Manager, Wry};
+    use tauri::Wry;
 
     /// 插件句柄。
     ///
@@ -888,11 +888,11 @@ mod handle {
                     if let tauri::ipc::InvokeResponseBody::Json(json) = body {
                         match receive_process_event(&json) {
                             LifecycleEffect::FollowSystemAndInvalidate => {
-                                let runtime = PLUGIN.get().and_then(|plugin| {
-                                    plugin.app().try_state::<crate::AppRuntime>()
-                                });
+                                let work = crate::android_product_init::with_published_runtime(
+                                    FollowSystemWork::from_runtime,
+                                );
                                 follow_system_and_invalidate(
-                                    runtime.as_ref().map(|state| state.inner()),
+                                    work,
                                     |follow| {
                                         tauri::async_runtime::spawn(follow.run());
                                     },
@@ -916,6 +916,17 @@ mod handle {
                 })
             })
             .clone()
+    }
+}
+
+/// Existing product publisher adapter. The receiver chooses this only after
+/// Tauri has managed its one AppRuntime; no window or Activity owns the borrow.
+#[cfg(target_os = "android")]
+pub(crate) fn visit_tauri_runtime(visit: &mut dyn FnMut(&crate::AppRuntime)) {
+    use tauri::Manager;
+
+    if let Some(state) = plugin().and_then(|plugin| plugin.app().try_state::<crate::AppRuntime>()) {
+        visit(state.inner());
     }
 }
 

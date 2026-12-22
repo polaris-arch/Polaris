@@ -12,6 +12,10 @@ use super::super::ProxyRuntime;
 pub(super) struct FollowSystemWork(Arc<ProxyRuntime>);
 
 impl FollowSystemWork {
+    pub(super) fn from_runtime(runtime: &AppRuntime) -> Self {
+        Self(Arc::clone(&runtime.proxy))
+    }
+
     pub(super) async fn run(self) {
         // The hint is not an exact-generation receipt. The existing runtime
         // re-observes its generation and exact Android service owner itself.
@@ -22,12 +26,12 @@ impl FollowSystemWork {
 /// Capture only the current managed runtime. Request the same immediate UI
 /// reread after submission; do not wait for or inline reconciliation.
 pub(super) fn follow_system_and_invalidate(
-    runtime: Option<&AppRuntime>,
+    work: Option<FollowSystemWork>,
     enqueue: impl FnOnce(FollowSystemWork),
     invalidate: impl FnOnce(),
 ) {
-    if let Some(runtime) = runtime {
-        enqueue(FollowSystemWork(Arc::clone(&runtime.proxy)));
+    if let Some(work) = work {
+        enqueue(work);
     }
     invalidate();
 }

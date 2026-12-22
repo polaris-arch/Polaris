@@ -2,6 +2,13 @@
 //! This is not a profile, service admission, callback registry, or UI-ready signal.
 
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::OnceLock;
+
+use crate::runtime::AppRuntime;
+
+/// The published owner lends a synchronous reference, never a second runtime
+/// or a renderer handle. A reader cannot choose a different provider.
+pub(crate) type RuntimeBorrow = fn(&mut dyn FnMut(&AppRuntime));
 
 const UNCLAIMED: u8 = 0;
 const CLAIMED: u8 = 1;
@@ -10,6 +17,7 @@ const ABANDONED: u8 = 3;
 
 struct InitWitness {
     phase: AtomicU8,
+    borrow: OnceLock<RuntimeBorrow>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -26,6 +34,7 @@ impl InitWitness {
     const fn new() -> Self {
         Self {
             phase: AtomicU8::new(UNCLAIMED),
+            borrow: OnceLock::new(),
         }
     }
 
@@ -40,14 +49,33 @@ impl InitWitness {
             Err(_) => Err(InitRefusal::Abandoned),
         }
     }
+
+    fn with_runtime<R>(&self, use_runtime: impl FnOnce(&AppRuntime) -> R) -> Option<R> {
+        if self.phase.load(Ordering::Acquire) != PUBLISHED {
+            return None;
+        }
+        let borrow = self.borrow.get()?;
+        let mut callback = Some(use_runtime);
+        let mut result = None;
+        borrow(&mut |runtime| {
+            if let Some(callback) = callback.take() {
+                result = Some(callback(runtime));
+            }
+        });
+        result
+    }
 }
 
 impl InitPermit<'_> {
     /// Call only with the existing owner's actual publication receipt.
-    pub(crate) fn publish(self, managed: bool) -> Result<(), &'static str> {
+    pub(crate) fn publish(self, managed: bool, borrow: RuntimeBorrow) -> Result<(), &'static str> {
         if !managed {
             return Err("Android product runtime is already managed");
         }
+        self.0
+            .borrow
+            .set(borrow)
+            .map_err(|_| "Android product runtime borrow is already installed")?;
         self.0.phase.store(PUBLISHED, Ordering::Release);
         Ok(())
     }
@@ -72,23 +100,65 @@ pub(crate) fn claim() -> Result<InitPermit<'static>, InitRefusal> {
     PRODUCT_INIT.claim()
 }
 
+/// A native window may borrow only after the process has actually published
+/// its single runtime. It never receives a reference that escapes this call.
+#[cfg(target_os = "android")]
+pub(crate) fn with_published_runtime<R>(use_runtime: impl FnOnce(&AppRuntime) -> R) -> Option<R> {
+    PRODUCT_INIT.with_runtime(use_runtime)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        static BORROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn unavailable_runtime(_visit: &mut dyn FnMut(&AppRuntime)) {
+        BORROWS.with(|count| count.set(count.get() + 1));
+    }
+
+    #[test]
+    fn runtime_provider_is_never_consulted_before_publication_or_after_failure() {
+        let process = InitWitness::new();
+        assert_eq!(process.with_runtime(|_| panic!("unpublished")), None::<()>);
+        let permit = process.claim().unwrap();
+        assert_eq!(process.with_runtime(|_| panic!("in progress")), None::<()>);
+        assert!(permit.publish(false, unavailable_runtime).is_err());
+        assert_eq!(process.with_runtime(|_| panic!("abandoned")), None::<()>);
+        assert_eq!(BORROWS.with(std::cell::Cell::get), 0);
+
+        let new_process = InitWitness::new();
+        new_process
+            .claim()
+            .unwrap()
+            .publish(true, unavailable_runtime)
+            .unwrap();
+        assert_eq!(
+            new_process.with_runtime(|_| panic!("no managed state")),
+            None::<()>
+        );
+        assert_eq!(BORROWS.with(std::cell::Cell::get), 1);
+    }
 
     #[test]
     fn successful_publication_blocks_later_entries() {
         let process = InitWitness::new();
         let permit = process.claim().unwrap();
         assert!(matches!(process.claim(), Err(InitRefusal::InProgress)));
-        permit.publish(true).unwrap();
+        permit.publish(true, unavailable_runtime).unwrap();
         assert!(matches!(process.claim(), Err(InitRefusal::Published)));
     }
 
     #[test]
     fn publisher_refusal_and_dropped_bootstrap_are_distinct_from_publication() {
         let managed_elsewhere = InitWitness::new();
-        assert!(managed_elsewhere.claim().unwrap().publish(false).is_err());
+        assert!(managed_elsewhere
+            .claim()
+            .unwrap()
+            .publish(false, unavailable_runtime)
+            .is_err());
         assert!(matches!(
             managed_elsewhere.claim(),
             Err(InitRefusal::Abandoned)
@@ -99,7 +169,11 @@ mod tests {
         assert!(matches!(setup_failed.claim(), Err(InitRefusal::Abandoned)));
 
         let new_process = InitWitness::new();
-        assert!(new_process.claim().unwrap().publish(true).is_ok());
+        assert!(new_process
+            .claim()
+            .unwrap()
+            .publish(true, unavailable_runtime)
+            .is_ok());
     }
 
     #[test]
@@ -113,7 +187,7 @@ mod tests {
                         barrier.wait();
                         process
                             .claim()
-                            .is_ok_and(|permit| permit.publish(true).is_ok())
+                            .is_ok_and(|permit| permit.publish(true, unavailable_runtime).is_ok())
                     })
                 })
                 .collect::<Vec<_>>()

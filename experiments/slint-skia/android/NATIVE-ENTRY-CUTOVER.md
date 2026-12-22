@@ -15,6 +15,15 @@
 | Kotlin 主 Looper → Rust 执行层 | `PolarisVpnPlugin.start / systemStartStatus` 的既有 `AndroidLifecycleSink`；`VpnBridge` 以 `Handler(Looper.getMainLooper())` 投递；Rust 的 `handle::events` 注册唯一 Tauri Channel。 | 原生传输接入同一进程事件账本。保留确切 runId/birthNonce、旧回执丢弃、终态确认、分流保存与重新查询次序。当前 Rust 效果仍借 `PluginHandle<Wry>` / `AppHandle.try_state::<AppRuntime>()`；先把这些真实宿主依赖替换成能借到已发布运行时的适配器。JNI 局部引用不可转交其他线程；Slint 更新须回其 UI loop。 |
 | libbox 就绪提示 | `tlsFingerprintCapabilities` 的既有 worker → `PolarisApplication.readLoadedLibbox` → 同一 `ensureSetup`、`LibboxReadyHost` 与 Application 的 `nativeLibraryDir/libbox.so`。当前 `MainActivity` 只在 `runOnUiThread` 发原刷新提示。 | 这是重查提示，不是 VPN 许可、首次连接、TLS 已正确加载或 Runtime 已就绪的证明。已有 libbox、setup 失败或没有窗口时保持原行为，不另开启动腿。 |
 
+## 已接好的进程借用入口
+
+正式 Rust 入口在 `app.manage(app_runtime)` 成功后，随原初始化许可发布一个
+同步借用函数，不存第二个 Runtime、Arc 或 Activity/AppHandle。旧
+`FollowSystemAndInvalidate` 已用 `android_product_init::with_published_runtime`
+借到同一 owner，再向既有执行器提交原接管任务。发布前或本次装配失败不能借用；
+临时引用不能跨出调用，Activity 重建也无需重新注册。后续正式 NativeActivity
+可复用这个入口，不能另立 owner 或用 UI 就绪覆盖 Runtime 发布结果。
+
 ## 两步替代正式入口
 
 1. 先保留官方清单，在同一个 Rust 进程组装点收口真实 profile、单一 AppRuntime、

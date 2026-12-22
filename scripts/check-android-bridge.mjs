@@ -1745,11 +1745,13 @@ a14SelfCheck();
     fail('A18 the single Rust observation must receive every lifecycle receipt without owning host effects');
   }
   if (/tauri::|PluginHandle|AppHandle|\.spawn\(|\.start\(|\.stop\(/.test(follow) ||
-      !compact(follow).includes('runtime:Option<&AppRuntime>') ||
-      !compact(follow).includes('enqueue(FollowSystemWork(Arc::clone(&runtime.proxy)));}invalidate();') ||
+      !compact(follow).includes('fnfrom_runtime(runtime:&AppRuntime)->Self{Self(Arc::clone(&runtime.proxy))}') ||
+      !compact(follow).includes('work:Option<FollowSystemWork>') ||
+      !compact(follow).includes('enqueue(work);}invalidate();') ||
       !compact(follow).includes('self.0.adopt_system_core().await;') ||
-      !compact(rust).includes('.and_then(|plugin|{plugin.app().try_state::<crate::AppRuntime>()});follow_system_and_invalidate(') ||
-      !compact(rust).includes('runtime.as_ref().map(|state|state.inner()),|follow|{tauri::async_runtime::spawn(follow.run());},super::publish_status_invalidation,') ||
+      !compact(rust).includes('android_product_init::with_published_runtime(FollowSystemWork::from_runtime,);follow_system_and_invalidate(') ||
+      !compact(rust).includes('fnvisit_tauri_runtime(visit:&mutdynFnMut(&crate::AppRuntime)){usetauri::Manager;ifletSome(state)=plugin().and_then(|plugin|plugin.app().try_state::<crate::AppRuntime>()){visit(state.inner());}}') ||
+      !compact(rust).includes('work,|follow|{tauri::async_runtime::spawn(follow.run());},super::publish_status_invalidation,') ||
       (rust.match(/follow_system_and_invalidate\(/g) ?? []).length !== 1) {
     fail('A18 follow must borrow the one published runtime, queue through the existing executor and invalidate immediately');
   }
