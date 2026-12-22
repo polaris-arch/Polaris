@@ -27,6 +27,9 @@ abstract class BuildTask : DefaultTask() {
     private val tauriCli = project.providers.environmentVariable("POLARIS_TAURI_CLI")
     private val ndkHome = project.providers.environmentVariable("NDK_HOME")
 
+    @get:InputFile
+    val productManifest: File get() = File(moduleDir, "src/main/AndroidManifest.xml")
+
     @get:Optional
     @get:InputFile
     var initialLibrary: File? = null
@@ -40,6 +43,11 @@ abstract class BuildTask : DefaultTask() {
 
     @TaskAction
     fun assemble() {
+        try {
+            productManifest.inputStream().use(AndroidProductManifest::requireLegacyLauncher)
+        } catch (failure: Exception) {
+            throw GradleException("Android product launcher cannot use the current Rust build task: ${failure.message}", failure)
+        }
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")

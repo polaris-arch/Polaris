@@ -2002,6 +2002,7 @@ a14SelfCheck();
   const gradle = load(join(android, 'app/build.gradle.kts'));
   const plugin = load(join(buildSrc, 'RustPlugin.kt'));
   const task = load(join(buildSrc, 'BuildTask.kt'));
+  const manifestInput = load(join(buildSrc, 'AndroidProductManifest.kt'));
   const library = load(join(buildSrc, 'AndroidProductLibrary.kt'));
   const tls = load(join(KOTLIN_SRC, 'com/polaris2/app/PolarisTls.kt'));
   const rustTls = load(join(RUST_SRC, 'android_tls.rs'));
@@ -2031,6 +2032,10 @@ a14SelfCheck();
       !library.includes('const val FILE_NAME = "libpolaris_lib.so"') ||
       !library.includes('"src/main/jniLibs/$abi/$FILE_NAME"') ||
       !plugin.includes('merge$targetArchCapitalized${profileCapitalized}JniLibFolders') ||
+      !compact(task).includes('@get:InputFilevalproductManifest:Fileget()=File(moduleDir,"src/main/AndroidManifest.xml")') ||
+      !/fun assemble\(\)\s*\{\s*try\s*\{\s*productManifest\.inputStream\(\)\.use\(AndroidProductManifest::requireLegacyLauncher\)/.test(task) ||
+      !manifestInput.includes('"android.app.lib_name", "android.app.func_name"') ||
+      !compact(manifestInput).includes('singleOrNull{it.android("name")==".MainActivity"}') ||
       !task.includes('commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)') ||
       !compact(task).includes('valexports=AndroidProductLibrary.inspectInitialExports(symbols.toString())if(exports.missing.isNotEmpty()){throwGradleException(') ||
       !compact(task).includes('if(exports.hasNativeActivityEntry){throwGradleException(') ||
