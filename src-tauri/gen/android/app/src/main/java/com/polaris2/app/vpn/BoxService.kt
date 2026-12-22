@@ -381,8 +381,8 @@ class BoxService(
                         when (e) {
                             is SystemEndpointGuard.Unsupported -> SystemEndpointGuard.ERROR
                             is AndroidNativeAdmission.CapacityClosed -> AndroidNativeAdmission.CAPACITY_CODE
-                            is AndroidNativeAdmission.AdmissionClosed -> PolarisVpnPlugin.ERR_NATIVE_ADMISSION_CLOSED
-                            else -> PolarisVpnPlugin.ERR_STARTUP_FAILED
+                            is AndroidNativeAdmission.AdmissionClosed -> ANDROID_CORE_ADMISSION_CLOSED
+                            else -> ANDROID_CORE_START_FAILED
                         },
                         attempt = attempt,
                     )

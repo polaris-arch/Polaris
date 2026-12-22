@@ -1,7 +1,5 @@
 package com.polaris2.app.vpn
 
-import app.tauri.plugin.Invoke
-import com.fasterxml.jackson.databind.ObjectMapper
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -322,7 +320,8 @@ class LegacyAdmissionFenceTest {
         val cancelledTicket = AndroidNativeAdmission.Ticket("unused-cancelled", AndroidNativeAdmission.Kind.Main, cancelledRunId)
         var booked = 0
         val reserve = { booked++; ticket }
-        val appInvoke = Invoke(0L, "start", 1L, 2L, { _, _ -> error("no bridge callback expected") }, "{}", ObjectMapper())
+        val appStartReply = AndroidStartReply { error("no start callback expected") }
+        val appStopReply = AndroidStopReply { error("no stop callback expected") }
         try {
             assertEquals(true, LegacySystemStartFence.admit { VpnBridge.beginSystemStart(original) })
             assertEquals("starting", VpnBridge.systemStartObservation()?.phase?.wireValue)
@@ -330,7 +329,7 @@ class LegacyAdmissionFenceTest {
             assertEquals("ready", VpnBridge.systemStartObservation()?.phase?.wireValue)
             assertFalse(VpnBridge.reserveStart(appRequest.runId, reserve))
             assertEquals(0, booked)
-            assertFalse(VpnBridge.beginStart(appRequest, appInvoke))
+            assertFalse(VpnBridge.beginStart(appRequest, appStartReply))
             assertNull(VpnBridge.currentStartRequest())
             assertFalse(VpnBridge.beginSystemStart(stale))
             VpnBridge.finishStop(attempt = stale)
@@ -349,7 +348,7 @@ class LegacyAdmissionFenceTest {
             assertEquals(ticket, VpnBridge.reservedTicket(appRequest.runId))
             VpnBridge.releaseStart(appRequest.runId)
             assertTrue(VpnBridge.reserveStart(cancelledRunId) { cancelledTicket })
-            assertEquals(VpnBridge.StopAdmission.AlreadyStopped, VpnBridge.beginStop(appInvoke))
+            assertEquals(VpnBridge.StopAdmission.AlreadyStopped, VpnBridge.beginStop(appStopReply))
             assertNull(VpnBridge.reservedTicket(cancelledRunId))
             assertFalse(VpnBridge.beginSystemStart(stale))
             VpnBridge.releaseStart(cancelledRunId)

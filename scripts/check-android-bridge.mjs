@@ -871,11 +871,11 @@ for (const [structName, rust] of rustStructs) {
 // in an unrelated call must never become its serde contract by name alone.
 const fenceFields = ['fenceId', 'processNonce', 'state', 'runId', 'closedRunId', 'reason'];
 const fenceResponse = rustStructs.get('AndroidLegacyDrainStatus');
-const fenceFactory = kotlinFnBody(pluginKtSrc, 'response');
+const fenceFactory = kotlinFnBody(pluginKtSrc, 'drainObservationWire');
 if (!fenceResponse || !fenceFactory || !sameSet(fenceResponse.wireFields, fenceFields) ||
     !sameSet(allPutKeys(fenceFactory), fenceFields) ||
     !rustCalls.some(call => call.command === 'legacyDrainStatus' && call.responseType === 'AndroidLegacyDrainStatus') ||
-    !(kotlinCommands.get('legacyDrainStatus')?.body ?? '').includes('invoke.resolve(LegacySystemStartFence.response(id))')) {
+    !(kotlinCommands.get('legacyDrainStatus')?.body ?? '').includes('invoke.resolve(drainObservationWire(LegacySystemStartFence.observe(id)))')) {
   fail('A12 legacyDrainStatus must consume the exact six-field fence factory through its actual typed response');
 }
 if (elementContracts < 1) {
@@ -1710,8 +1710,7 @@ a14SelfCheck();
   const read = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
   const plugin = read('PolarisVpnPlugin.kt');
   const neutral = read('AndroidLifecycleSink.kt');
-  const ownerAt = plugin.indexOf('internal object VpnBridge {');
-  const owner = ownerAt < 0 ? '' : plugin.slice(ownerAt);
+  const owner = read('VpnBridge.kt');
   const rust = stripComments(readFileSync(join(RUST_SRC, 'runtime/proxy/android_bridge.rs'), 'utf8'));
   const receiptOwner = stripComments(readFileSync(
     join(RUST_SRC, 'runtime/proxy/android_bridge/lifecycle_observation.rs'), 'utf8'));
@@ -1722,7 +1721,7 @@ a14SelfCheck();
       /app\.tauri|\b(?:Channel|JSObject|Invoke)\b/.test(neutral) ||
       /\b(?:Channel|sendObject)\b/.test(owner) ||
       !owner.includes('private var systemStatusEvents: AndroidLifecycleSink? = null') ||
-      !plugin.includes('val lifecycleEvents: AndroidLifecycleSink? = null,')) {
+      !owner.includes('val lifecycleEvents: AndroidLifecycleSink? = null,')) {
     fail('A18 lifecycle owner must hold only a transport-neutral sink');
   }
   if ((plugin.match(/args\.lifecycleEvents\.lifecycleSink\(\)/g) ?? []).length !== 2 ||
@@ -1895,6 +1894,43 @@ a14SelfCheck();
         'funlegacyFileName(packageName:String):String=LEGACY_ACTIVITY_CLASS.removePrefix("$packageName.")}',
       ].join('')) {
     fail('A21 the official Activity must open only the old private appearance preference file');
+  }
+}
+
+// A23: Real service and the current UI adapter share one non-IPC start/stop owner.
+{
+  const dir = join(KOTLIN_SRC, 'com/polaris2/app/vpn');
+  const read = (file) => stripComments(readFileSync(join(dir, file), 'utf8'));
+  const bridge = read('VpnBridge.kt');
+  const plugin = read('PolarisVpnPlugin.kt');
+  const box = read('BoxService.kt');
+  const compact = (code) => code.replace(/\s+/g, '');
+  if (/app\.tauri|\b(?:Channel|JSObject|JSONArray|Invoke|PolarisVpnPlugin)\b/.test(bridge) ||
+      !/internal object VpnBridge \{/.test(bridge) || /object VpnBridge/.test(plugin) ||
+      /\bPolarisVpnPlugin\b/.test(box) ||
+      !box.includes('VpnBridge.finishStart(null, attempt = attempt)') ||
+      !box.includes('VpnBridge.takeFinishStop(')) {
+    fail('A23 official service must use the single Kotlin bridge without Tauri IPC types');
+  }
+  if (!compact(kotlinFnBody(plugin, 'start')).includes(
+      'nativeTicket,args.lifecycleEvents.lifecycleSink()),invoke.startReply()))') ||
+      !compact(kotlinFnBody(plugin, 'stop')).includes('VpnBridge.beginStop(invoke.stopReply())') ||
+      !compact(kotlinFnBody(plugin, 'legacyDrainStatus')).includes(
+        'invoke.resolve(drainObservationWire(LegacySystemStartFence.observe(id)))') ||
+      !bridge.includes('internal const val ANDROID_CORE_START_FAILED = "STARTUP_FAILED"') ||
+      !bridge.includes('internal const val ANDROID_CORE_ADMISSION_CLOSED = "ANDROID_NATIVE_ADMISSION_CLOSED"') ||
+      !bridge.includes('internal const val ANDROID_CORE_STOP_FAILED = "ANDROID_CORE_STOP_FAILED"') ||
+      !bridge.includes('private var pendingStart: AndroidStartReply? = null') ||
+      !bridge.includes('private var pendingStop: AndroidStopReply? = null')) {
+    fail('A23 the current command adapter must still acknowledge through the real service owner');
+  }
+  const finishStart = compact(kotlinFnBody(bridge, 'finishStart'));
+  if (!finishStart.includes('StartSettlement(pending,currentRequest,failed,systemAttempt!=null)}val(reply,startRequest,failure,wasSystemStarted)=settlement') ||
+      !finishStart.includes('reply.complete(AndroidStartOutcome.Ready(MainKernelExactTarget(attempt.runId,attempt.birthNonce),startRequest.configDigest,startRequest.claim,attempt.currentTunScope(),))') ||
+      !finishStart.includes('if(delivered.isFailure){synchronized(this){if(request===startRequest)running=false}') ||
+      !compact(bridge).includes('valstopReply=pendingStoppendingStop=nullstopping=falsevalstartReply=pendingStart') ||
+      !compact(bridge).includes('terminal.forEach{it()}runCatching{startReply?.complete(')) {
+    fail('A23 bridge must detach before delivering, preserve exact attempt identity, and fail closed when delivery fails');
   }
 }
 

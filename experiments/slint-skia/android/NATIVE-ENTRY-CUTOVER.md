@@ -24,6 +24,16 @@
 临时引用不能跨出调用，Activity 重建也无需重新注册。后续正式 NativeActivity
 可复用这个入口，不能另立 owner 或用 UI 就绪覆盖 Runtime 发布结果。
 
+## 已脱离 Tauri 的 Kotlin 服务回执
+
+正式 `BoxService`、系统起核和当前 UI 共用 `VpnBridge.kt` 的同一个
+起停结账 owner。服务只交回精确 attempt 的类型化回执；旧
+`PolarisVpnPlugin` 仍是其当前命令适配器，并按原字段同步翻成 IPC 回包。
+排序不变：在原锁内摘下 pending 回执、在原锁外投递，成功回执送达失败
+时仍由原 attempt 走关闭，不改授权、起核、停核或取消行为。迁移屏障也只
+提供原状态观察，`processNonce` 与可空字段仍由现有插件逐项封包。
+此处没有注册任何新入口，也没有为新宿主另开一个服务状态机。
+
 ## 两步替代正式入口
 
 1. 先保留官方清单，在同一个 Rust 进程组装点收口真实 profile、单一 AppRuntime、
