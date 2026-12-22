@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeSelectedCoreManifest, actualCoreFile, coreIdentityId, selectedCoreManifest } from './lib/core-identity.mjs';
 import { releaseInstallationContract, verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
+import { readDesktopAppVersion } from './lib/desktop-app-version.mjs';
 import { requireGraph as demand } from './desktop-core/source-graph.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,7 +34,7 @@ if (selection === 'local-development') {
 demand(selection === 'formal', 'Unknown compiler selection');
 rejectLocalDistribution(root, directory);
 const input = json(join(root, 'src-tauri/core-manifest.json'));
-const appVersion = json(join(root, 'src-tauri/tauri.conf.json')).version;
+const appVersion = readDesktopAppVersion(root);
 // Verify the original acquisition/member/signature evidence as well as the
 // selected installation bytes; an environment path is never evidence.
 const contract = releaseInstallationContract(root, input);

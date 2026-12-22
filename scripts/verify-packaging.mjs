@@ -81,6 +81,7 @@ import { nsisCoreSweepViolations, nativeSweepViolations } from './lib/nsis-core-
 import { nsisHelperCleanupViolations } from './lib/nsis-helper-cleanup.mjs';
 import { assetMatches, assetNames } from './release-assets.mjs';
 import { verifySelectedCoreManifest } from './lib/core-identity.mjs';
+import { readDesktopAppVersion, verifyLegacyDesktopAppVersion } from './lib/desktop-app-version.mjs';
 import { loadReleaseContract, regularPath, releasePayloadMembers, verifyPackagedRelease } from './desktop-core/release-consumer.mjs';
 import { linuxBundleResourceRoot, linuxDebBindingViolations } from './lib/linux-deb-layout.mjs';
 import { generated } from './desktop-core/import-release.mjs';
@@ -393,6 +394,8 @@ function checkConfs() {
     join(SRC_TAURI, 'tauri.conf.json'),
     '不变量 A（公共资源逐条同步到四份 conf）与「base 不得含平台内核」都无从断言'
   );
+  try { verifyLegacyDesktopAppVersion(readDesktopAppVersion(ROOT), base); }
+  catch (error) { fail(`Desktop App identity: ${error.message}`); }
   const baseResources = base.bundle?.resources;
   if (!Array.isArray(baseResources)) {
     fail('tauri.conf.json: bundle.resources 缺失或不是数组');

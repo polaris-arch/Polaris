@@ -141,7 +141,8 @@ export function copyPackagingSource(original, root) {
     symlinkSync(dirname(require.resolve('tar/package.json')), join(modules, 'tar'), 'dir');
   }
   mkdirSync(join(root,'src-tauri'),{recursive:true});
-  for (const name of ['core-manifest.json','build.rs','tauri.conf.json','tauri.linux.conf.json','tauri.windows.conf.json','tauri.macos-x64.conf.json','tauri.macos-arm64.conf.json']) copyFileSync(join(original,'src-tauri',name),join(root,'src-tauri',name));
+  copyFileSync(join(original, 'Cargo.toml'), join(root, 'Cargo.toml'));
+  for (const name of ['Cargo.toml','core-manifest.json','build.rs','tauri.conf.json','tauri.linux.conf.json','tauri.windows.conf.json','tauri.macos-x64.conf.json','tauri.macos-arm64.conf.json']) copyFileSync(join(original,'src-tauri',name),join(root,'src-tauri',name));
 }
 export function writeLinuxFixture(stage, path) {
   if (path.endsWith('.deb')) {
