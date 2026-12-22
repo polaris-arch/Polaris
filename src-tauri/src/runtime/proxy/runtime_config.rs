@@ -4132,6 +4132,8 @@ impl ProxyRuntime {
             // Only the subscription reconciler owns membership, validators and
             // the fallback selection when a refresh removes the selected node.
             HotEditSource::Subscription => &["servers", "subscriptions", "selectedServerId"],
+            // Ordinary node edits and route changes to existing mesh endpoints
+            // use the live listener ports and still need Core admission.
             HotEditSource::Editor
                 if changed("servers")
                     && crate::commands::server::is_manual_server_edit(before, after) =>
@@ -9144,6 +9146,8 @@ impl ProxyRuntime {
         self.schedule_restart_for_generation(choice.generation);
         let mut result = RuntimeApplyResult::status("applied");
         result.apply_id = Some(id);
+        result.runtime_generation = Some(choice.generation);
+        result.selection_intent_generation = Some(choice.intent);
         self.runtime_native_result(result)
     }
 

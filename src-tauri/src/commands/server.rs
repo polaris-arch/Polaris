@@ -380,6 +380,7 @@ pub(crate) async fn commit_server_edit<R>(
                     .ok_or_else(conflict)?;
             }
             HotConfigEditOutcome::BlockedByPending if !cfg!(target_os = "ios") => {
+                let _serial = proxy.lock_config_write().await.ok_or_else(conflict)?;
                 config
                     .commit_prepared_config_edit(&edit, || true, |_| {})
                     .map_err(&store_error)?
@@ -688,7 +689,7 @@ fn remove_server_row(cfg: &mut Value, server_id: &str) -> Option<Value> {
 }
 
 /// Only a deletion may carry the resulting fallback selection and history cleanup.
-/// Endpoints and subscription-managed nodes have their own lifecycle.
+/// Existing manual endpoints may also change their routing without replacing the endpoint.
 pub(crate) fn is_manual_server_edit(before: &Value, after: &Value) -> bool {
     use polaris_config_engine::user_config::server_config::{lands_in_endpoints, Protocol};
 
@@ -732,7 +733,10 @@ pub(crate) fn is_manual_server_edit(before: &Value, after: &Value) -> bool {
             let Some((a, b)) = edits.next() else {
                 return false;
             };
-            if a["id"] != b["id"] || !ordinary(a) || !ordinary(b) || edits.next().is_some() {
+            if a["id"] != b["id"]
+                || edits.next().is_some()
+                || !(ordinary(a) && ordinary(b) || is_mesh_route_edit(a, b))
+            {
                 return false;
             }
         }
@@ -743,6 +747,72 @@ pub(crate) fn is_manual_server_edit(before: &Value, after: &Value) -> bool {
         crate::runtime::proxy::native_auto::invalidate_changed_pins(before, &mut expected);
     }
     expected == *after
+}
+
+/// Let Core plan a route edit for an existing endpoint over the live listener ports.
+/// Preserve the endpoint's identity and all settings outside the route edit.
+fn is_mesh_route_edit(before: &Value, after: &Value) -> bool {
+    use polaris_config_engine::user_config::server_config::{
+        declares_mesh_routes, lands_in_endpoints, Protocol,
+    };
+
+    let Ok(protocol) = serde_json::from_value::<Protocol>(before["protocol"].clone()) else {
+        return false;
+    };
+    if !lands_in_endpoints(protocol)
+        || before["protocol"] != after["protocol"]
+        || before["id"].as_str().is_none_or(str::is_empty)
+        || before["subscriptionId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    {
+        return false;
+    }
+
+    let endpoint_settings = |node: &Value| {
+        let mut node = node.as_object()?.clone();
+        node.remove("meshInboundPolicy");
+        if declares_mesh_routes(protocol) {
+            node.remove("meshRoutes");
+        }
+        // Only normalize values the existing editors omit or materialize without changing behavior.
+        let key = match protocol {
+            Protocol::Tailscale => "tailscaleSettings",
+            Protocol::Wireguard => "wireguardSettings",
+            Protocol::Openconnect => "openconnectSettings",
+            Protocol::OpenvpnClient => "openvpnClientSettings",
+            _ => return Some(node),
+        };
+        if let Some(settings) = node.get_mut(key).and_then(Value::as_object_mut) {
+            settings.retain(|field, value| match (protocol, field.as_str()) {
+                (Protocol::Tailscale | Protocol::Wireguard, "alwaysRouteSubnets")
+                | (Protocol::Tailscale, "routes" | "acceptRoutes" | "advertiseRoutes")
+                | (Protocol::Wireguard, "allowedIPs") => false,
+                (Protocol::Tailscale | Protocol::Wireguard, "reverseMesh")
+                | (
+                    Protocol::Tailscale,
+                    "ephemeral"
+                    | "sshServer"
+                    | "exitNodeAllowLanAccess"
+                    | "resolveByName"
+                    | "acceptDefaultResolvers",
+                )
+                | (Protocol::Openconnect | Protocol::OpenvpnClient, "system")
+                | (Protocol::Openconnect, "no_udp" | "pfs" | "allow_insecure_crypto") => {
+                    value.as_bool() != Some(false)
+                }
+                (Protocol::Wireguard, "allowInternet") => value.as_bool() != Some(true),
+                _ => true,
+            });
+            if settings.is_empty() {
+                node.remove(key);
+            }
+        }
+        Some(node)
+    };
+    endpoint_settings(before)
+        .zip(endpoint_settings(after))
+        .is_some_and(|(before, after)| before == after)
 }
 
 /// Individual-node batch actions never remove subscription-managed rows. Source

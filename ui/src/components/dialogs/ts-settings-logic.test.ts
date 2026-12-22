@@ -264,9 +264,10 @@ describe('invalidTsCidrs：口径与后端 sanitize_cidr_list 一致', () => {
     expect(invalidTsCidrs(d)).toEqual(['10.0.0.0/40', '300.300.300.300', 'abc']);
   });
 
-  it('两个字段都查（此前只有 advertiseRoutes 有输入口，也一样没人校验过）', () => {
-    const d = { ...initTsDraft(node({})), routes: '', advertiseRoutes: '1.2.3.4/33' };
-    expect(invalidTsCidrs(d)).toEqual(['1.2.3.4/33']);
+  it('本机路由接受主机地址，宣告子网需清除主机位且不能是默认路由', () => {
+    const bad = ['1.2.3.4/33', '1.2.3.4', '1.2.3.4/24', 'fd00::1/64', '::/0', '0.0.0.0/0'];
+    const d = { ...initTsDraft(node({})), routes: '1.2.3.4', advertiseRoutes: [...bad, '1.2.3.4/32', 'fd00::1/128'].join(', ') };
+    expect(invalidTsCidrs(d)).toEqual(bad);
   });
 
   it('空输入不算非法（可选字段）', () => {

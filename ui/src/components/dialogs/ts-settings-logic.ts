@@ -37,6 +37,7 @@ import type { FormValues, SelectOption } from './field-spec';
 import { splitCsv } from './wg-logic';
 import { detourDraftValue } from './detour-options';
 import { isValidIpCidr } from '@/domain/rules';
+import { isSubnetPrefix } from '@/domain/ip-cidr';
 import { controlUrlReject, type ControlUrlReject } from '@/domain/control-url';
 import { stripTsCredentialMetadata } from './ts-login-server';
 
@@ -74,20 +75,12 @@ export function initTsDraft(node?: ServerConfig): FormValues {
   };
 }
 
-/**
- * 提交前的 CIDR 校验：返回**非法项**（全合法 → 空数组）。
- *
- * 口径与后端 `crates/store/src/sanitize.rs:303` 的 `sanitize_cidr_list` 对齐（那里同样只作用于
- * `routes` / `advertiseRoutes`），判据同源用 `domain/rules.ts` 的 `isValidIpCidr` —— 它就是 Rust
- * `rule_validate.rs:107` `is_valid_ip_cidr` 的前端孪生。
- *
- * 为什么必须前端拦：后端对非法项是**静默丢弃**（保留合法的、丢掉坏的，不报错）。前端不拦，用户就会
- * 遇到「界面收下了、盘上没有」——既没有报错也没有回显，无从得知自己填错了。
- */
+/** 本机路由允许裸 IP。Core 对外宣告只接受网络前缀，默认路由另由出口节点处理。 */
 export function invalidTsCidrs(draft: FormValues): string[] {
-  return [...splitCsv(draft.routes), ...splitCsv(draft.advertiseRoutes)].filter(
-    (c) => !isValidIpCidr(c)
-  );
+  return [
+    ...splitCsv(draft.routes).filter((route) => !isValidIpCidr(route)),
+    ...splitCsv(draft.advertiseRoutes).filter((route) => !isSubnetPrefix(route)),
+  ];
 }
 
 /**

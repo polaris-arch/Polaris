@@ -681,6 +681,9 @@ pub async fn backup_import_apply(
     // 回填隐私 hash（备份导出侧脱敏，不回填 = 导入即拆锁）、以本机磁盘回正后端权威字段（外机 MRU /
     // geo 元数据不得灌进本机）、全局 UA 变更时作废受影响订阅的条件 GET 验证器（不清 = 换 UA 后恒 304）。
     let platform = node_platform();
+    let Some(serial) = state.proxy.lock_config_write().await else {
+        return Ok(ApiResponse::ok(backup_failure("busy")));
+    };
     let saved = match crate::commands::config::backup_import_save_core(
         state.config(),
         &parsed.config,
@@ -694,6 +697,7 @@ pub async fn backup_import_apply(
             return Ok(ApiResponse::ok(backup_failure(code)));
         }
     };
+    drop(serial);
     if saved.unavailable_interface_bindings > 0 {
         log::warn!(
             "[backup] 导入配置引用了本机不存在的网卡：已将 {} 处绑定回退为自动/继承",
