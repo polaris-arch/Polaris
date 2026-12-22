@@ -41,23 +41,58 @@ fn final_platform_exit_fences_dns_before_drain_but_normal_quit_keeps_its_flush()
 #[test]
 fn only_ready_commit_owns_irreversible_shutdown_marker_and_restart_request() {
     let source = crate_code("exit_lifecycle.rs");
+    for signature in [
+        "pub(crate) async fn prepare_desktop_exit(",
+        "pub(crate) async fn prepare_desktop_runtime_exit(",
+    ] {
+        let prepare = top_level_fn_body(&source, signature);
+        assert!(!prepare.contains("mark_clean_exit") && !prepare.contains("shutdown_begin"));
+    }
     let prepare = top_level_fn_body(&source, "pub(crate) async fn prepare_desktop_exit(");
-    assert!(!prepare.contains("mark_clean_exit") && !prepare.contains("shutdown_begin"));
-    let commit = top_level_fn_body(&source, "pub(crate) fn commit_desktop_exit(");
-    let ready = commit.find("ready.commit(identity, || {").unwrap();
-    let begin = commit
+    assert!(prepare.contains("prepare_desktop_runtime_exit(&runtime, &state).await"));
+
+    let facade = top_level_fn_body(&source, "pub(crate) fn commit_desktop_runtime_exit(");
+    let identity = facade
+        .find("DesktopExitPorts::from_runtime(runtime).identity()")
+        .unwrap();
+    let ready = facade.find("ready.commit(identity, || {").unwrap();
+    let started = facade.find("on_commit_started()").unwrap();
+    let begin = facade
         .find("subscription_create().shutdown_begin()")
         .unwrap();
-    let parser = commit.find("subscription_parse().shutdown()").unwrap();
-    let wait = commit
+    let parser = facade.find("subscription_parse().shutdown()").unwrap();
+    let wait = facade
         .find("subscription_create().shutdown_wait()")
         .unwrap();
-    let mark = commit.find("mark_clean_exit(app);").unwrap();
+    let finalized = facade.find("on_business_shutdown(runtime)").unwrap();
+    assert!(
+        identity < ready
+            && ready < started
+            && started < begin
+            && begin < parser
+            && parser < wait
+            && wait < finalized
+    );
+    assert!(!facade.contains("AppHandle") && !facade.contains("mark_unless_restarting"));
+
+    let commit = top_level_fn_body(&source, "pub(crate) fn commit_desktop_exit(");
+    let delegate = commit.find("commit_desktop_runtime_exit(").unwrap();
+    let restart_state = commit.find("RestartState").unwrap();
+    let same_runtime = commit.find("|runtime| {").unwrap();
+    let mark = commit
+        .find("crate::clean_exit::mark_unless_restarting(")
+        .unwrap();
     let restart = commit.find("app.request_restart()").unwrap();
-    assert!(ready < begin && begin < parser && parser < wait && wait < mark && mark < restart);
-    assert!(commit.find("RestartState").unwrap() < mark);
-    let mark = top_level_fn_body(&source, "fn mark_clean_exit(");
-    assert!(mark.contains("RestartState") && mark.contains("mark_unless_restarting"));
+    assert!(
+        delegate < restart_state
+            && restart_state < same_runtime
+            && same_runtime < mark
+            && mark < restart
+    );
+    assert!(commit[mark..restart].contains("runtime.config.dir(),"));
+    assert!(commit[mark..restart].contains("consume_restart_state(app)"));
+    let consume = top_level_fn_body(&source, "fn consume_restart_state(");
+    assert!(consume.contains("RestartState") && consume.contains("swap(false"));
 }
 
 #[test]
@@ -222,7 +257,7 @@ mod desktop {
     #[async_trait]
     impl ExitPorts for FakePorts {
         fn identity(&self) -> RuntimeIdentity {
-            [1, 2]
+            [1, 2, 3]
         }
 
         fn fence_main(&self) -> Result<(), String> {
@@ -339,7 +374,7 @@ mod desktop {
         let ready = state.prepare(&ports, Duration::from_secs(1)).await.unwrap();
         let effects = AtomicUsize::new(0);
         assert!(ready
-            .commit([7, 8], || {
+            .commit([7, 2, 3], || {
                 effects.fetch_add(1, Ordering::SeqCst);
             })
             .is_err());
@@ -372,7 +407,7 @@ mod desktop {
     #[async_trait]
     impl ExitPorts for DnsExitPorts {
         fn identity(&self) -> RuntimeIdentity {
-            [Arc::as_ptr(&self.proxy) as usize, 0]
+            [0, Arc::as_ptr(&self.proxy) as usize, 0]
         }
         fn fence_main(&self) -> Result<(), String> {
             self.proxy.begin_shutdown()
@@ -486,7 +521,7 @@ mod desktop {
     #[async_trait]
     impl ExitPorts for HelperTerminalExitPorts {
         fn identity(&self) -> RuntimeIdentity {
-            [Arc::as_ptr(&self.proxy) as usize, 0]
+            [0, Arc::as_ptr(&self.proxy) as usize, 0]
         }
         fn fence_main(&self) -> Result<(), String> {
             self.other.fence(0, "main-fence")?;
@@ -552,9 +587,7 @@ mod desktop {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn helper_terminal_cannot_bypass_confirmed_dns_restoration() {
-        use crate::runtime::proxy::tests::{
-            helper_terminal_exit_fixture, install_dns_recovery_fixture,
-        };
+        use crate::runtime::proxy::tests::{helper_terminal_exit_fixture, install_dns_recovery_fixture};
         let (proxy, _dir, frames) = helper_terminal_exit_fixture(true).await;
         let dns = install_dns_recovery_fixture(&proxy);
         let ports = HelperTerminalExitPorts {

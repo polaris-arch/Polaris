@@ -21,7 +21,7 @@ use crate::{runtime::AppRuntime, startup::RestartState};
 const EXIT_PREPARE_BUDGET: Duration = Duration::from_secs(15);
 
 #[cfg(desktop)]
-type RuntimeIdentity = [usize; 2];
+type RuntimeIdentity = [usize; 3];
 
 #[cfg(desktop)]
 #[derive(Default)]
@@ -157,37 +157,34 @@ impl DesktopExitReady {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-struct DesktopExitPorts {
-    proxy: Arc<crate::runtime::proxy::ProxyRuntime>,
-    mesh: Arc<crate::runtime::mesh::MeshRuntime>,
+struct DesktopExitPorts<'a> {
+    runtime: &'a AppRuntime,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-impl DesktopExitPorts {
-    fn from_runtime(runtime: &AppRuntime) -> Self {
-        Self {
-            proxy: runtime.proxy.clone(),
-            mesh: runtime.mesh.clone(),
-        }
+impl<'a> DesktopExitPorts<'a> {
+    fn from_runtime(runtime: &'a AppRuntime) -> Self {
+        Self { runtime }
     }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[async_trait]
-impl ExitPorts for DesktopExitPorts {
+impl ExitPorts for DesktopExitPorts<'_> {
     fn identity(&self) -> RuntimeIdentity {
         [
-            Arc::as_ptr(&self.proxy) as usize,
-            Arc::as_ptr(&self.mesh) as usize,
+            std::ptr::from_ref(self.runtime) as usize,
+            Arc::as_ptr(&self.runtime.proxy) as usize,
+            Arc::as_ptr(&self.runtime.mesh) as usize,
         ]
     }
 
     fn fence_main(&self) -> Result<(), String> {
-        self.proxy.begin_shutdown()
+        self.runtime.proxy.begin_shutdown()
     }
 
     fn fence_login(&self) -> Result<(), String> {
-        self.mesh.begin_shutdown();
+        self.runtime.mesh.begin_shutdown();
         Ok(())
     }
 
@@ -201,11 +198,11 @@ impl ExitPorts for DesktopExitPorts {
     }
 
     async fn drain_main(&self) -> Result<(), String> {
-        self.proxy.shutdown_for_exit().await
+        self.runtime.proxy.shutdown_for_exit().await
     }
 
     async fn drain_login(&self) -> Result<(), String> {
-        self.mesh.shutdown_for_exit().await
+        self.runtime.mesh.shutdown_for_exit().await
     }
 
     async fn drain_temp(&self) -> Result<(), String> {
@@ -219,6 +216,37 @@ impl ExitPorts for DesktopExitPorts {
     }
 }
 
+/// Borrow the already published desktop runtime. The host still owns the
+/// process coordinator, lookups and any platform-specific exit callback.
+#[cfg(desktop)]
+pub(crate) async fn prepare_desktop_runtime_exit(
+    runtime: &AppRuntime,
+    state: &ExitCleanupState,
+) -> Result<DesktopExitReady, String> {
+    let ports = DesktopExitPorts::from_runtime(runtime);
+    state.prepare(&ports, EXIT_PREPARE_BUDGET).await
+}
+
+/// Commit only for the same runtime that prepared the Ready receipt. The
+/// caller supplies host/process effects; this facade cannot exit, mark a
+/// profile, restart, unsubscribe from the session, or remove a package itself.
+#[cfg(desktop)]
+pub(crate) fn commit_desktop_runtime_exit(
+    runtime: &AppRuntime,
+    ready: DesktopExitReady,
+    on_commit_started: impl FnOnce(),
+    on_business_shutdown: impl FnOnce(&AppRuntime),
+) -> Result<(), String> {
+    let identity = DesktopExitPorts::from_runtime(runtime).identity();
+    ready.commit(identity, || {
+        on_commit_started();
+        runtime.subscription_create().shutdown_begin();
+        runtime.subscription_parse().shutdown();
+        runtime.subscription_create().shutdown_wait();
+        on_business_shutdown(runtime);
+    })
+}
+
 /// 唯一桌面退出准备门；没有装配实际 runtime 不代表 NoOwner，须明确失败。
 pub(crate) async fn prepare_desktop_exit(
     app: &tauri::AppHandle,
@@ -230,12 +258,11 @@ pub(crate) async fn prepare_desktop_exit(
             let _ = polaris_core_supervisor::begin_check_shutdown();
             return Err("运行时尚未装配，无法确认本地内核已关闭".into());
         };
-        let ports = DesktopExitPorts::from_runtime(&runtime);
         let Some(state) = app.try_state::<ExitCleanupState>() else {
-            fence_all(&ports)?;
+            fence_all(&DesktopExitPorts::from_runtime(&runtime))?;
             return Err("退出协调尚未装配，无法确认本地内核已关闭".into());
         };
-        state.prepare(&ports, EXIT_PREPARE_BUDGET).await
+        prepare_desktop_runtime_exit(&runtime, &state).await
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -263,22 +290,27 @@ pub(crate) fn commit_desktop_exit(
         let runtime = app
             .try_state::<AppRuntime>()
             .ok_or_else(|| "运行时已不可用，拒绝提交退出".to_string())?;
-        let identity = DesktopExitPorts::from_runtime(&runtime).identity();
-        ready.commit(identity, || {
-            app.state::<QuitState>().0.store(true, Ordering::SeqCst);
-            app.state::<RestartState>()
-                .0
-                .store(matches!(kind, ExitKind::Restart), Ordering::SeqCst);
-            runtime.subscription_create().shutdown_begin();
-            runtime.subscription_parse().shutdown();
-            runtime.subscription_create().shutdown_wait();
-            mark_clean_exit(app);
-            match kind {
-                ExitKind::Quit => app.exit(0),
-                ExitKind::Restart => app.request_restart(),
-                ExitKind::Final => {}
-            }
-        })
+        commit_desktop_runtime_exit(
+            &runtime,
+            ready,
+            || {
+                app.state::<QuitState>().0.store(true, Ordering::SeqCst);
+                app.state::<RestartState>()
+                    .0
+                    .store(matches!(kind, ExitKind::Restart), Ordering::SeqCst);
+            },
+            |runtime| {
+                crate::clean_exit::mark_unless_restarting(
+                    runtime.config.dir(),
+                    consume_restart_state(app),
+                );
+                match kind {
+                    ExitKind::Quit => app.exit(0),
+                    ExitKind::Restart => app.request_restart(),
+                    ExitKind::Final => {}
+                }
+            },
+        )
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -426,10 +458,14 @@ pub(crate) fn run_android_exit_once(app: &tauri::AppHandle) {
 }
 
 #[cfg(not(target_os = "ios"))]
+fn consume_restart_state(app: &tauri::AppHandle) -> bool {
+    app.try_state::<RestartState>()
+        .is_some_and(|s| s.0.swap(false, Ordering::SeqCst))
+}
+
+#[cfg(target_os = "android")]
 fn mark_clean_exit(app: &tauri::AppHandle) {
-    let restarting = app
-        .try_state::<RestartState>()
-        .is_some_and(|s| s.0.swap(false, Ordering::SeqCst));
+    let restarting = consume_restart_state(app);
     if let Some(runtime) = app.try_state::<AppRuntime>() {
         crate::clean_exit::mark_unless_restarting(runtime.config.dir(), restarting);
     }
