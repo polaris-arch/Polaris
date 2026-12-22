@@ -74,9 +74,8 @@ open class RustPlugin : Plugin<Project> {
                         rootDirRel = config.rootDirRel
                         target = targetName
                         release = profile == "release"
-                        if (initialTarget == "$targetName:$profile") {
-                            initialLibrary = project.file(output.stagedJniPath)
-                        }
+                        stagedLibraryPath = output.stagedJniPath
+                        reuseInitialLibrary = initialTarget == "$targetName:$profile"
                     }
 
                     buildTask.dependsOn(targetBuildTask)

@@ -81,18 +81,21 @@
   `src-tauri/src/lib.rs::run` 的进程入口；`android_product_init::claim` 仍只由
   这个真实装配点调用。不能从 Kotlin 的 resume/pause、实验 `android_main`
   或额外 JNI 调用启动一个 Runtime。
-- 正式 `RustPlugin.kt` 仍按既有 ABI/profile 选择首个已暂存 so。首个 ABI 的
-  `BuildTask.kt::assemble` 只用原来一次 NDK `llvm-nm -D --defined-only --extern-only --format=posix`，
+- 正式 `RustPlugin.kt` 仍按既有 ABI/profile 选择首个已暂存 so。每个实际执行的
+  `BuildTask.kt::assemble` 都在对应 ABI 的暂存库上只调一次 NDK `llvm-nm -D --defined-only --extern-only --format=posix`，
   通过 `AndroidProductLibrary` 检查这一个 `libpolaris_lib.so` 同时导出旧
   `Java_app_tauri_plugin_PluginManager_handlePluginResponse`、WryActivity 实际调用的
   `Java_com_polaris2_app_Rust_{onCreate,onFirstActivityCreate,onFirstActivityCreateWry}`
   和下面两个早期 Application JNI。六项都必须恰好是全局已定义的代码符号（`T`），
   同名数据、弱符号或静态表里的记录不算。仅有 CLI marker 与两个 Application JNI，
-  但缺实际 attach、产品启动或 WebView 启动导出的库不能进入复用；
+  但缺实际 attach、产品启动或 WebView 启动导出的库不能交给 Gradle 合并；
   即使六个旧符号齐全，含有精确定义的 `ANativeActivity_onCreate` 导出也拒绝，
-  避免旧构建接收混合入口库。只约束此显式复用点，不声明其他 ABI 或产物已经验收，
-  也不是改变旧运行时容错。
-  其他 ABI 仍经 `tauri android android-studio-script`。在同一个正式切换中替换这两条旧
+  避免旧构建接收混合入口库。首个 ABI 直接核对已暂存库；其余 ABI 仍只调用一次
+  `tauri android android-studio-script`，成功返回后再核对这次暂存的库。依据
+  [Tauri CLI 2.13.0](https://github.com/tauri-apps/tauri/blob/9379ff12ec0d87b969bb3e845acc5e34f19f5b31/crates/tauri-cli/src/mobile/android/android_studio_script.rs#L123-L166)
+  锁定的 [cargo-mobile2 0.23.0](https://github.com/tauri-apps/cargo-mobile2/blob/35b154a1082f0b7c14045dae05db2f8d73acde28/src/android/target.rs#L280-L336)，
+  producer 在返回成功前完成本 ABI 的暂存；Windows 权限受限时可能是普通文件而非符号链接。
+  这不是正式多 ABI 产物验收，也不承诺并发 Gradle 进程隔离。在同一个正式切换中替换这两条旧
   构建路由，再由 `NativeActivity` 从同一 `polaris_lib` 调用
   `ANativeActivity_onCreate`（android-activity glue）进入唯一 Rust `android_main`。
   `PolarisApplication.onCreate` 早期两个原 JNI
@@ -135,10 +138,9 @@
   现有 `minSdk` 已是 26。这三个量和 Activity 类名不是同一个标识。
 - `scripts/build-android-apk.mjs` 现在先由现有 Tauri CLI 启动 Android 构建。
   `RustPlugin.kt` 按 ABI/构建类型把 `merge*JniLibFolders` 绑定到 `BuildTask.kt`，
-  首个产物复用路径确切为 `src/main/jniLibs/<abi>/libpolaris_lib.so`。
-  `BuildTask` 复用首个 so 前用原来的 NDK LLVM 核对旧宿主及早期 Application JNI；
-  其它目标仍调用
-  `tauri android android-studio-script`。这个旧校验不能提前删：需要在实际替换
+  每个实际构建目标的库路径都是 `src/main/jniLibs/<abi>/libpolaris_lib.so`。
+  `BuildTask` 复用首个 so 前核对旧宿主及早期 Application JNI；其余目标在同一 CLI 成功
+  暂存后、Gradle 合并前执行同一个核对。这个旧校验不能提前删：需要在实际替换
   构建图时，与同一正式 so 的 NativeActivity 入口及现有 Application TLS/根路径 JNI
   检查一起切换，而不是为探针再开一个构建链。
 - 设置的屏幕方向命令现在只依赖 `ScreenOrientationHost`。正式 Activity 启动、

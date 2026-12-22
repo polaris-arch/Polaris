@@ -2022,9 +2022,14 @@ a14SelfCheck();
         ?: throw GradleException("Android Rust target $targetName has no flavor")
       val output = AndroidProductLibrary.output(targetName, targetArch)
         ?: throw GradleException("Android Rust target $targetName does not produce flavor $targetArch")`)) ||
-      !compact(plugin).includes(compact(`if (initialTarget == "$targetName:$profile") {
-        initialLibrary = project.file(output.stagedJniPath)
-      }`)) ||
+      !compact(plugin).includes(compact(`stagedLibraryPath = output.stagedJniPath
+        reuseInitialLibrary = initialTarget == "$targetName:$profile"`)) ||
+      !compact(task).includes(compact(`@get:Input lateinit var stagedLibraryPath: String
+        @get:Input var reuseInitialLibrary: Boolean = false
+        @get:Optional @get:InputFile val initialLibrary: File?
+          get() = if (reuseInitialLibrary) File(moduleDir, stagedLibraryPath) else null`)) ||
+      !compact(task).includes('initialLibrary?.let{library->requireLegacyProductLibrary(library)return}') ||
+      !compact(task).includes('args(listOf("--target",target))}.assertNormalExitValue()requireLegacyProductLibrary(File(moduleDir,stagedLibraryPath))') ||
       !compact(plugin).includes('outputs.forEach{output->create(output.flavor){dimension="abi"ndk{abiFilters.add(output.abi)}}}') ||
       !compact(library).includes('valoutputs=listOf(Output("aarch64","arm64","arm64-v8a"),Output("armv7","arm","armeabi-v7a"),' +
         'Output("i686","x86","x86"),Output("x86_64","x86_64","x86_64"),)') ||
@@ -2037,14 +2042,14 @@ a14SelfCheck();
       !manifestInput.includes('"android.app.lib_name", "android.app.func_name"') ||
       !compact(manifestInput).includes('singleOrNull{it.android("name")==".MainActivity"}') ||
       !task.includes('commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "--extern-only", "--format=posix", library)') ||
-      !compact(task).includes('AndroidProductLibrary.inspectInitialExports(symbols.toString())') ||
+      !compact(task).includes('AndroidProductLibrary.inspectLegacyExports(symbols.toString())') ||
       !compact(task).includes('if(exports.missingTextEntries.isNotEmpty()){throwGradleException(') ||
       !compact(task).includes('if(exports.hasNativeActivityEntry){throwGradleException(') ||
-      !compact(library).includes('privatevalrequiredInitialExports=listOf(' +
+      !compact(library).includes('privatevalrequiredLegacyExports=listOf(' +
         '"Java_app_tauri_plugin_PluginManager_handlePluginResponse",' + entries +
         '"Java_com_polaris2_app_PolarisTls_initPlatformVerifier",' +
         '"Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",)') ||
-      !compact(library).includes('returnInitialExports(missingTextEntries=requiredInitialExports.filter{exportKinds[it]!=listOf("T")},hasNativeActivityEntry="ANativeActivity_onCreate"inexportKinds,)') ||
+      !compact(library).includes('returnLegacyExports(missingTextEntries=requiredLegacyExports.filter{exportKinds[it]!=listOf("T")},hasNativeActivityEntry="ANativeActivity_onCreate"inexportKinds,)') ||
       !wry.includes('Rust.onCreate(this)') ||
       !wryKeep.includes('-keep class {{package-unescaped}}.* {\n  native <methods>;') ||
       !gradle.includes('file("src/main/java/com/polaris2/app/generated/proguard-wry.pro")') ||

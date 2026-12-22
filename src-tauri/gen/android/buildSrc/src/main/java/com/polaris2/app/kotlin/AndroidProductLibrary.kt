@@ -21,7 +21,7 @@ internal object AndroidProductLibrary {
     // attaches through Rust.onCreate, then its process observer calls the
     // Tao (product startup) and Wry (webview startup) entry points in order.
     // Application still runs the two bootstrap JNI calls before any Activity.
-    private val requiredInitialExports = listOf(
+    private val requiredLegacyExports = listOf(
         "Java_app_tauri_plugin_PluginManager_handlePluginResponse",
         "Java_com_polaris2_app_Rust_onCreate",
         "Java_com_polaris2_app_Rust_onFirstActivityCreate",
@@ -30,19 +30,19 @@ internal object AndroidProductLibrary {
         "Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",
     )
 
-    data class InitialExports(val missingTextEntries: List<String>, val hasNativeActivityEntry: Boolean)
+    data class LegacyExports(val missingTextEntries: List<String>, val hasNativeActivityEntry: Boolean)
 
     private val posixSymbol = Regex("""^(\S+)\s+([A-Za-z?])(?:\s+[0-9A-Fa-f]+){1,2}$""")
 
     /** Inspect the exact defined, external dynamic symbols of the reused library. */
-    fun inspectInitialExports(definedSymbols: String): InitialExports {
+    fun inspectLegacyExports(definedSymbols: String): LegacyExports {
         val exportKinds = definedSymbols.lineSequence().map(String::trim).filter(String::isNotEmpty)
             .map { row ->
                 val fields = requireNotNull(posixSymbol.matchEntire(row)) { "Malformed POSIX dynamic symbol row" }
                 fields.groupValues[1] to fields.groupValues[2]
             }.groupBy({ it.first }, { it.second })
-        return InitialExports(
-            missingTextEntries = requiredInitialExports.filter { exportKinds[it] != listOf("T") },
+        return LegacyExports(
+            missingTextEntries = requiredLegacyExports.filter { exportKinds[it] != listOf("T") },
             hasNativeActivityEntry = "ANativeActivity_onCreate" in exportKinds,
         )
     }
