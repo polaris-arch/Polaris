@@ -17,17 +17,35 @@ final class TurnCover: UIViewController {
     /// A child controller hears about every turn of its parent. The scene's
     /// current renderer supplies a view only when it needs this cover.
     static func install(in root: UIViewController?, source: @escaping @MainActor () -> Source?) {
-        guard let root, UIDevice.current.userInterfaceIdiom == .phone,
-              !root.children.contains(where: { $0 is TurnCover }) else { return }
+        guard let root, UIDevice.current.userInterfaceIdiom == .phone else { return }
+        if let cover = root.children.lazy.compactMap({ $0 as? TurnCover }).first {
+            // Keep a live owner. A replacement can take over the same child
+            // only after the old source no longer belongs to this root.
+            guard cover.liveSource(in: root) == nil, let replacement = source(),
+                  Self.belongs(replacement, to: root) else { return }
+            cover.source = source
+            return
+        }
         let cover = TurnCover()
         cover.source = source
         root.addChild(cover)
         cover.didMove(toParent: root)
     }
 
+    private static func belongs(_ source: Source, to root: UIViewController) -> Bool {
+        guard let rootView = root.viewIfLoaded, let window = rootView.window else { return false }
+        return window.rootViewController === root && source.view.window === window &&
+            source.view.isDescendant(of: rootView)
+    }
+
+    private func liveSource(in root: UIViewController) -> Source? {
+        guard let current = source?(), Self.belongs(current, to: root) else { return nil }
+        return current
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        guard let source = source?(), let host = source.view.superview,
+        guard let parent, let source = liveSource(in: parent), let host = source.view.superview,
               coordinator.isAnimated, (size.width > size.height) != (host.bounds.width > host.bounds.height),
               let picture = source.view.snapshotView(afterScreenUpdates: false) else { return }
         let cover = UIView(frame: host.bounds)
