@@ -65,6 +65,7 @@ pub struct HomeApplicationState {
     phase: CorePhase,
     exit: ExitLabel,
     saved_stopped_exit: ExitLabel,
+    stopped_generation: Option<u64>,
     stopped_fault: HomeStoppedFault,
     waiting_for_network: bool,
     traffic: traffic_trend::TrafficTrend,
@@ -87,6 +88,7 @@ impl HomeApplicationState {
         let waiting_for_network = running && waiting_for_network;
         let exit = if running { exit } else { ExitLabel::Unknown };
         self.traffic.observe_core(phase);
+        self.stopped_generation = None;
         if phase != CorePhase::Stopped {
             self.saved_stopped_exit = ExitLabel::Unknown;
             self.stopped_fault = HomeStoppedFault::None;
@@ -102,11 +104,25 @@ impl HomeApplicationState {
         }
     }
 
-    /// A different authoritative generation can only reject an old run.
+    /// Observe a stopped receipt from the same runtime as the render-time stamp.
+    pub fn observe_owned_stopped(&mut self, generation: u64) {
+        if self.stopped_generation.is_some_and(|previous| previous != generation) {
+            self.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
+        }
+        self.observe_core(CorePhase::Stopped, ExitLabel::Unknown);
+        self.stopped_generation = Some(generation);
+    }
+
+    /// A different authoritative generation can only reject an old receipt.
     /// Unknown is not Stopped, and the stamp cannot establish a new run.
     /// Leave the independently sourced pending configuration alone.
     pub fn invalidate_replaced_run(&mut self, current_generation: u64) {
-        if matches!(self.phase, CorePhase::Running(run) if run.generation != current_generation) {
+        let generation = match self.phase {
+            CorePhase::Running(run) => Some(run.generation),
+            CorePhase::Stopped => self.stopped_generation,
+            _ => None,
+        };
+        if generation.is_some_and(|generation| generation != current_generation) {
             self.observe_core(CorePhase::Unavailable, ExitLabel::Unknown);
         }
     }
@@ -363,6 +379,36 @@ mod tests {
         let starting = state.view();
         state.invalidate_replaced_run(10);
         assert_eq!(state.view(), starting);
+    }
+
+    #[test]
+    fn stopped_owner_stamp_rejects_cached_and_delayed_stopped_receipts() {
+        let mut state = HomeApplicationState::default();
+        state.observe_owned_stopped(0);
+        state.observe_saved_stopped_exit(ExitLabel::Named("saved".into()));
+        state.observe_stopped_fault(HomeStoppedFault::Generic);
+        state.observe_pending(PendingApplication::SavedConfig);
+        state.invalidate_replaced_run(0);
+        assert_eq!(state.view().label, PhaseLabel::Stopped);
+        assert_eq!(state.view().stopped_fault, HomeStoppedFault::Generic);
+
+        state.invalidate_replaced_run(1);
+        assert_eq!(state.view().label, PhaseLabel::Unavailable);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+        assert_eq!(state.view().stopped_fault, HomeStoppedFault::None);
+        assert_eq!(state.view().pending, PendingApplication::SavedConfig);
+
+        state.observe_owned_stopped(0);
+        state.invalidate_replaced_run(1);
+        assert_eq!(state.view().label, PhaseLabel::Unavailable);
+        state.observe_owned_stopped(1);
+        state.observe_saved_stopped_exit(ExitLabel::Named("updated".into()));
+        state.observe_owned_stopped(1);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Named("updated".into()));
+        state.observe_owned_stopped(2);
+        assert_eq!(state.view().saved_stopped_exit, ExitLabel::Unknown);
+        state.invalidate_replaced_run(2);
+        assert_eq!(state.view().label, PhaseLabel::Stopped);
     }
 
     fn running(generation: u64, pid: u64) -> CorePhase {

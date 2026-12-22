@@ -165,16 +165,19 @@ fn run_dashboard(
     let poller = executor.spawn(async move {
         let mut pending_cursor = SlintPendingCursor::default();
         let mut saved_exit_cursor = SlintSavedExitCursor::default();
+        let mut last_stopped_generation = None;
         while poll_running.load(Ordering::Acquire) {
             let snapshot = if configured {
                 reader.home_snapshot().await
             } else {
                 SlintHomeSnapshot::unavailable()
             };
-            let (phase, exit) = match snapshot.core {
-                SlintHomeObservation::Unavailable => (CorePhase::Unavailable, ExitLabel::Unknown),
-                SlintHomeObservation::Stopped { .. } => (CorePhase::Stopped, ExitLabel::Unknown),
-                SlintHomeObservation::Starting => (CorePhase::Starting, ExitLabel::Unknown),
+            let (phase, exit, stopped_generation) = match snapshot.core {
+                SlintHomeObservation::Unavailable => (CorePhase::Unavailable, ExitLabel::Unknown, None),
+                SlintHomeObservation::Stopped { generation } => {
+                    (CorePhase::Stopped, ExitLabel::Unknown, Some(generation))
+                }
+                SlintHomeObservation::Starting => (CorePhase::Starting, ExitLabel::Unknown, None),
                 SlintHomeObservation::Running { run, exit } => (
                     CorePhase::Running(CoreRun {
                         generation: run.generation,
@@ -182,9 +185,14 @@ fn run_dashboard(
                         started_at: run.started_at,
                     }),
                     exit_text(exit),
+                    None,
                 ),
             };
-            let saved_exit = if phase == CorePhase::Stopped {
+            if last_stopped_generation != stopped_generation {
+                saved_exit_cursor = SlintSavedExitCursor::default();
+                last_stopped_generation = stopped_generation;
+            }
+            let saved_exit = if stopped_generation.is_some() {
                 reader.read_saved_home_exit_if_changed(&mut saved_exit_cursor)
             } else {
                 saved_exit_cursor = SlintSavedExitCursor::default();
@@ -196,7 +204,11 @@ fn run_dashboard(
                 SlintPendingRead::Superseded
             };
             if let Ok(mut state) = poll_state.lock() {
-                state.observe_core_status(phase, exit, snapshot.waiting_for_network);
+                if let Some(generation) = stopped_generation {
+                    state.observe_owned_stopped(generation);
+                } else {
+                    state.observe_core_status(phase, exit, snapshot.waiting_for_network);
+                }
                 state.observe_stopped_fault(match snapshot.stopped_fault {
                     SlintStoppedFault::None => HomeStoppedFault::None,
                     SlintStoppedFault::Generic => HomeStoppedFault::Generic,
