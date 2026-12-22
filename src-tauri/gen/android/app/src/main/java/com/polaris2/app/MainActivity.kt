@@ -419,6 +419,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   }
 
   private val quickConnect = QuickConnectHandoff<WebView>()
+  private val launchCurtain = AndroidLaunchCurtainOwner<WebView>()
 
   /**
    * 回前台遮挡。WebView 回前台先画离开前那一帧，页面判锁要一次 IPC，期间原页面可见。
@@ -551,6 +552,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
   }
 
   override fun onDestroy() {
+    launchCurtain.revoke()
     wifiScenePermissionResult.finish(false)
     quickConnect.close()
     val installer = apkPermissionHost
@@ -601,10 +603,12 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     ) return
 
     val decor = window.decorView as ViewGroup
-    decor.findViewById<View>(R.id.launch_brand)?.let { decor.removeView(it) }
     val brand = layoutInflater.inflate(R.layout.launch_brand, decor, false)
     brand.setBackgroundColor(if (windowDark) PRIVACY_COVER_DARK else PRIVACY_COVER_LIGHT)
     decor.addView(brand)
+    val generation = launchCurtain.begin(webView) {
+      if (brand.parent === decor) decor.removeView(brand)
+    }
 
     WebViewCompat.addDocumentStartJavaScript(webView, """
       if (window === top) document.addEventListener('DOMContentLoaded', () => {
@@ -621,11 +625,11 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     """, setOf("*"))
     WebViewCompat.addWebMessageListener(webView, "polarisFirstFrame", setOf("*")) { view, _, _, mainFrame, _ ->
       if (!mainFrame || view !== webViewTarget) return@addWebMessageListener
-      val cover = decor.findViewById<View>(R.id.launch_brand) ?: return@addWebMessageListener
+      if (!launchCurtain.isCurrent(generation, view) || brand.parent !== decor) return@addWebMessageListener
       view.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
         override fun onComplete(requestId: Long) {
-          // Like the other bridges, keep the listener with its WebView. Only retire the cover.
-          if (view === webViewTarget) decor.removeView(cover)
+          if (view !== webViewTarget || brand.parent !== decor) return
+          launchCurtain.complete(generation, view)
         }
       })
     }
