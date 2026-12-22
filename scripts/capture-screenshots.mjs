@@ -18,7 +18,8 @@
  *   node scripts/capture-screenshots.mjs            # 全部
  *   node scripts/capture-screenshots.mjs home nodes # 指定
  *
- * 产物落 `docs/screenshots/<name>.png`。需要先 `cd ui && npx vite build`。
+ * 临时截图默认落 `ui/test-results/readme-captures/<name>.png`（不入库）；可用
+ * `POLARIS_SCREENSHOT_OUT` 指定目录。需要先 `cd ui && npx vite build`。
  */
 import { createServer } from 'node:http';
 import { readFile, mkdir, realpath, stat } from 'node:fs/promises';
@@ -29,7 +30,7 @@ import { createRequire } from 'node:module';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = join(ROOT, 'ui/dist');
-const OUT = process.env.POLARIS_SCREENSHOT_OUT ? resolve(process.env.POLARIS_SCREENSHOT_OUT) : join(ROOT, 'docs/screenshots');
+const OUT = process.env.POLARIS_SCREENSHOT_OUT ? resolve(process.env.POLARIS_SCREENSHOT_OUT) : join(ROOT, 'ui/test-results/readme-captures');
 const PORT = 4731;
 
 // playwright 是 `ui/` 的 devDep，本脚本在仓根跑 ⇒ ESM 解析不到。从 ui 的 node_modules 显式解析，
