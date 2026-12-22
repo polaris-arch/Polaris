@@ -273,8 +273,8 @@ impl DesktopStatsLease {
     ) -> Option<crate::slint_desktop::SlintRateObservation> {
         self.relay
             .desktop_mailbox
-            .take_latest(self.id)
-            .map(|event| match event {
+            .take_latest_with_boundary(self.id)
+            .map(|(event, boundary_before)| match event {
                 StatsEvent::Timed {
                     stats,
                     traffic_sample,
@@ -283,6 +283,7 @@ impl DesktopStatsLease {
                         .as_ref()
                         .map(|sample| sample.desktop_timing()),
                     (stats.upload_speed, stats.download_speed),
+                    boundary_before,
                 ),
                 StatsEvent::Snapshot(_) => crate::slint_desktop::SlintRateObservation::Unmeasured,
             })
@@ -746,7 +747,8 @@ impl StatsRelay {
             move || visible.is_visible(id),
             move |proxy, target, event| {
                 if target.is_none_or(|target| target.is_current(proxy)) {
-                    frames.publish(id, event);
+                    let is_boundary = event.breaks_rate_series();
+                    frames.publish_with_boundary(id, event, is_boundary);
                 }
             },
         );

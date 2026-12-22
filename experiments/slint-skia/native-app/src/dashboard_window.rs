@@ -118,11 +118,15 @@ impl WindowPlacement {
                         generation,
                         observed_at_ms,
                         measured,
-                    }) => state.observe_rates(RateSample {
-                        generation,
-                        observed_at_ms,
-                        measured,
-                    }),
+                        boundary_before,
+                    }) => state.observe_rates_with_boundary(
+                        RateSample {
+                            generation,
+                            observed_at_ms,
+                            measured,
+                        },
+                        boundary_before,
+                    ),
                     Some(SlintRateObservation::Unmeasured) => state.clear_unmeasured(),
                     None => {}
                 }

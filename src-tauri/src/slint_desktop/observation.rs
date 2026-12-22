@@ -69,16 +69,22 @@ pub enum SlintRateObservation {
         generation: u64,
         observed_at_ms: u64,
         measured: Option<(u64, u64)>,
+        boundary_before: bool,
     },
 }
 
 impl SlintRateObservation {
-    pub(crate) fn from_timing(timing: Option<(u64, u64, bool)>, rates: (u64, u64)) -> Self {
+    pub(crate) fn from_timing(
+        timing: Option<(u64, u64, bool)>,
+        rates: (u64, u64),
+        boundary_before: bool,
+    ) -> Self {
         timing.map_or(Self::Unmeasured, |(generation, observed_at_ms, reprime)| {
             Self::Timed {
                 generation,
                 observed_at_ms,
                 measured: (!reprime).then_some(rates),
+                boundary_before,
             }
         })
     }
@@ -425,23 +431,25 @@ mod tests {
     #[test]
     fn reprime_uses_the_session_stamp_but_never_claims_a_measured_zero() {
         assert_eq!(
-            SlintRateObservation::from_timing(None, (0, 0)),
+            SlintRateObservation::from_timing(None, (0, 0), false),
             SlintRateObservation::Unmeasured
         );
         assert_eq!(
-            SlintRateObservation::from_timing(Some((4, 7, true)), (0, 0)),
+            SlintRateObservation::from_timing(Some((4, 7, true)), (0, 0), false),
             SlintRateObservation::Timed {
                 generation: 4,
                 observed_at_ms: 7,
-                measured: None
+                measured: None,
+                boundary_before: false,
             }
         );
         assert_eq!(
-            SlintRateObservation::from_timing(Some((4, 8, false)), (0, 0)),
+            SlintRateObservation::from_timing(Some((4, 8, false)), (0, 0), true),
             SlintRateObservation::Timed {
                 generation: 4,
                 observed_at_ms: 8,
-                measured: Some((0, 0))
+                measured: Some((0, 0)),
+                boundary_before: true,
             }
         );
     }

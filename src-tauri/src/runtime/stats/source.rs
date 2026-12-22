@@ -333,6 +333,22 @@ pub(super) enum StatsEvent {
     },
 }
 
+#[cfg(all(desktop, any(test, feature = "slint-desktop-host")))]
+impl StatsEvent {
+    pub(super) fn breaks_rate_series(&self) -> bool {
+        match self {
+            Self::Timed {
+                traffic_sample: Some(sample),
+                ..
+            } => sample.reprime,
+            Self::Timed {
+                traffic_sample: None, ..
+            }
+            | Self::Snapshot(_) => true,
+        }
+    }
+}
+
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg(any(not(target_os = "ios"), test))]

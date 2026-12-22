@@ -57,8 +57,17 @@ impl TrafficTrend {
         }
     }
 
+    #[cfg(test)]
+    fn observe_rates(&mut self, sample: RateSample) -> bool {
+        self.observe_rates_with_boundary(sample, false)
+    }
+
     /// Returns whether this receipt passed the current run and monotonic fences.
-    pub fn observe_rates(&mut self, sample: RateSample) -> bool {
+    pub(crate) fn observe_rates_with_boundary(
+        &mut self,
+        sample: RateSample,
+        boundary_before: bool,
+    ) -> bool {
         if self.run.is_none_or(|r| r.generation != sample.generation)
             || self
                 .latest_at_ms
@@ -72,7 +81,7 @@ impl TrafficTrend {
                 at: sample.observed_at_ms,
                 up,
                 down,
-                break_before: self.break_before_next,
+                break_before: self.break_before_next || boundary_before,
             });
             self.latest_is_measured = true;
             self.break_before_next = false;
@@ -274,6 +283,28 @@ mod tests {
         state.observe_rates(sample(8000, Some((4, 6))));
         state.observe_rates(sample(9000, Some((4, 6))));
         assert_eq!(state.view(9000).download_path.matches('M').count(), 4);
+    }
+
+    #[test]
+    fn coalesced_reset_breaks_only_an_accepted_point_without_hiding_its_measured_zero() {
+        let mut state = running();
+        state.observe_rates(sample(1000, Some((4, 6))));
+        state.observe_rates(sample(1250, Some((4, 6))));
+        assert!(!state.observe_rates_with_boundary(sample(1250, Some((99, 99))), true));
+        assert!(!state.observe_rates_with_boundary(
+            RateSample {
+                generation: 7,
+                ..sample(1300, Some((99, 99)))
+            },
+            true
+        ));
+        state.observe_rates(sample(1500, Some((4, 6))));
+        assert_eq!(state.view(1500).download_path.matches('C').count(), 2);
+        assert!(state.observe_rates_with_boundary(sample(1750, Some((0, 0))), true));
+        assert_eq!(state.view(1750).current.unwrap().download_bps, 0);
+        state.observe_rates(sample(2000, Some((0, 0))));
+        assert_eq!(state.view(2000).download_path.matches('M').count(), 2);
+        assert_eq!(state.view(2000).download_path.matches('C').count(), 3);
     }
 
     #[test]

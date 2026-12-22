@@ -16,7 +16,13 @@ pub(super) enum AttachError {
 struct Active<T> {
     id: LeaseId,
     visible: bool,
-    latest: Option<T>,
+    latest: Option<Latest<T>>,
+}
+
+struct Latest<T> {
+    value: T,
+    is_boundary: bool,
+    boundary_before: bool,
 }
 
 struct State<T> {
@@ -90,10 +96,23 @@ impl<T> DesktopMailbox<T> {
             .unwrap_or(false)
     }
 
-    pub(super) fn publish(&self, id: LeaseId, value: T) -> bool {
+    #[cfg(test)]
+    fn publish(&self, id: LeaseId, value: T) -> bool {
+        self.publish_with_boundary(id, value, false)
+    }
+
+    pub(super) fn publish_with_boundary(&self, id: LeaseId, value: T, is_boundary: bool) -> bool {
         self.with_active(id, |active| {
             if active.visible {
-                active.latest = Some(value);
+                let boundary_before = active
+                    .latest
+                    .as_ref()
+                    .is_some_and(|old| old.is_boundary || old.boundary_before);
+                active.latest = Some(Latest {
+                    value,
+                    is_boundary,
+                    boundary_before,
+                });
             }
             active.visible
         })
@@ -101,8 +120,15 @@ impl<T> DesktopMailbox<T> {
     }
 
     pub(super) fn take_latest(&self, id: LeaseId) -> Option<T> {
+        self.take_latest_with_boundary(id).map(|(value, _)| value)
+    }
+
+    /// Coalescing may discard a reprime or unavailable frame, never its boundary.
+    /// The boundary and latest frame are taken atomically for the same visible lease.
+    pub(super) fn take_latest_with_boundary(&self, id: LeaseId) -> Option<(T, bool)> {
         self.with_active(id, |active| active.latest.take())
             .flatten()
+            .map(|latest| (latest.value, latest.boundary_before))
     }
 
     fn with_active<R>(&self, id: LeaseId, f: impl FnOnce(&mut Active<T>) -> R) -> Option<R> {
@@ -149,6 +175,36 @@ mod tests {
         assert!(mailbox.is_visible(current));
         assert!(mailbox.publish(current, 30));
         assert_eq!(mailbox.take_latest(current), Some(30));
+    }
+
+    #[test]
+    fn coalescing_retains_a_boundary_exactly_until_this_lease_drains_or_hides() {
+        let mailbox = DesktopMailbox::default();
+        let id = mailbox.attach().unwrap();
+        assert!(mailbox.set_visible(id, true));
+        assert!(mailbox.publish_with_boundary(id, 1, true));
+        assert!(mailbox.publish(id, 2));
+        assert!(mailbox.publish(id, 3));
+        assert_eq!(mailbox.take_latest_with_boundary(id), Some((3, true)));
+        assert_eq!(mailbox.take_latest_with_boundary(id), None);
+        assert!(mailbox.publish(id, 4));
+        assert_eq!(mailbox.take_latest_with_boundary(id), Some((4, false)));
+        assert!(mailbox.publish_with_boundary(id, 5, true));
+        assert!(mailbox.set_visible(id, false));
+        assert!(!mailbox.publish_with_boundary(id, 6, true));
+        assert!(mailbox.set_visible(id, true));
+        assert!(mailbox.publish(id, 7));
+        assert_eq!(mailbox.take_latest_with_boundary(id), Some((7, false)));
+        assert!(mailbox.publish_with_boundary(id, 8, true));
+        assert!(mailbox.detach(id));
+        let reopened = mailbox.attach().unwrap();
+        assert!(mailbox.set_visible(reopened, true));
+        assert!(!mailbox.publish_with_boundary(id, 9, true));
+        assert!(mailbox.publish(reopened, 10));
+        assert_eq!(
+            mailbox.take_latest_with_boundary(reopened),
+            Some((10, false))
+        );
     }
 
     #[test]

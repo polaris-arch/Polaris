@@ -128,7 +128,13 @@ impl HomeApplicationState {
     }
 
     pub fn observe_rates(&mut self, sample: RateSample) {
-        if self.traffic.observe_rates(sample) {
+        self.observe_rates_with_boundary(sample, false);
+    }
+
+    /// The existing status mailbox can coalesce frames while the window is busy.
+    /// Keep a discarded reset as a chart boundary, not as an unknown latest sample.
+    pub fn observe_rates_with_boundary(&mut self, sample: RateSample, boundary_before: bool) {
+        if self.traffic.observe_rates_with_boundary(sample, boundary_before) {
             self.view_revision = self.view_revision.wrapping_add(1);
         }
     }
