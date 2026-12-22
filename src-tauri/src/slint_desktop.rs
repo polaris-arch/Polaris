@@ -16,14 +16,20 @@ use crate::{
 
 mod appearance;
 mod cold_check;
+mod nodes;
 mod observation;
 mod pending;
 
 use observation::{project_home_snapshot, DesktopStatusReceipt};
 pub use appearance::{SlintAppearance, SlintTheme};
 pub use crate::i18n::Lang as SlintLocale;
+pub use nodes::{
+    SlintNodeSubscription, SlintSavedNode, SlintSavedNodes, SlintSavedNodesCursor,
+    SlintSavedNodesRead,
+};
 pub use observation::{
     SlintDesktopRun, SlintExitLabel, SlintHomeObservation, SlintHomeSnapshot, SlintRateObservation,
+    SlintRuntimeNodeSelection,
 };
 
 use pending::PendingStamp;
@@ -132,6 +138,20 @@ impl SlintDesktopHost {
     pub fn bundled_core_version(&self) -> Option<&str> {
         let baseline = self.0.runtime.updater().bundled_core_version();
         (!baseline.is_empty() && baseline != "unknown").then_some(baseline)
+    }
+
+    /// Read only the saved Nodes publication when the active surface needs it.
+    /// No extra subscription, disk startup, measurements, raw config, or
+    /// assumption that database import order is the rendered sort order.
+    pub fn read_saved_nodes_if_changed(
+        &self,
+        cursor: &mut SlintSavedNodesCursor,
+    ) -> SlintSavedNodesRead {
+        self.0
+            .runtime
+            .config()
+            .observe_published_projection(&mut cursor.0, SlintSavedNodes::project)
+            .into()
     }
 
     /// Source of truth includes PID, startup time and main generation on

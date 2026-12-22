@@ -27,6 +27,18 @@ pub enum SlintHomeObservation {
 pub struct SlintHomeSnapshot {
     pub core: SlintHomeObservation,
     pub waiting_for_network: bool,
+    runtime_node: SlintRuntimeNodeSelection,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum SlintRuntimeNodeSelection {
+    #[default]
+    Unconfirmed,
+    Inactive,
+    Confirmed {
+        run: SlintDesktopRun,
+        id: String,
+    },
 }
 
 impl SlintHomeSnapshot {
@@ -35,7 +47,13 @@ impl SlintHomeSnapshot {
         Self {
             core: SlintHomeObservation::Unavailable,
             waiting_for_network: false,
+            runtime_node: SlintRuntimeNodeSelection::Unconfirmed,
         }
+    }
+
+    /// Same status receipt as Home; a saved selector is never substituted.
+    pub fn runtime_node(&self) -> &SlintRuntimeNodeSelection {
+        &self.runtime_node
     }
 }
 
@@ -87,7 +105,24 @@ pub(super) fn project_home_snapshot(
     resolve_exit: impl FnOnce(&str) -> SlintExitLabel,
 ) -> SlintHomeSnapshot {
     let network_offline = status.as_ref().is_some_and(|status| status.network_offline);
+    let actual = status.as_ref().and_then(|status| status.actual_exit);
     let core = project_home(status, resolve_exit);
+    let runtime_node = match (&core, actual) {
+        (SlintHomeObservation::Stopped { .. }, _) => SlintRuntimeNodeSelection::Inactive,
+        (SlintHomeObservation::Running { run, exit }, Some(id))
+            if !id.trim().is_empty()
+                && !matches!(exit, SlintExitLabel::Direct | SlintExitLabel::Blocked) =>
+        {
+            // A removed/renamed saved row can leave Home without a display
+            // name. The runtime owner's receipt still has its confirmed ID;
+            // the catalog consumer must not synthesize a row for it.
+            SlintRuntimeNodeSelection::Confirmed {
+                run: *run,
+                id: id.to_owned(),
+            }
+        }
+        _ => SlintRuntimeNodeSelection::Unconfirmed,
+    };
     // Waiting for network is not a different Core phase or Stop. A stale
     // flag on a transitioning or incomplete status must not replace that phase.
     let waiting_for_network =
@@ -95,6 +130,7 @@ pub(super) fn project_home_snapshot(
     SlintHomeSnapshot {
         core,
         waiting_for_network,
+        runtime_node,
     }
 }
 
@@ -137,6 +173,67 @@ pub(super) fn project_home(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_node_is_from_the_exact_ready_receipt_and_never_the_saved_choice() {
+        let confirmed =
+            project_home_snapshot(Some(ready()), |_| SlintExitLabel::Named("Shown".into()));
+        assert_eq!(
+            confirmed.runtime_node(),
+            &SlintRuntimeNodeSelection::Confirmed {
+                run: SlintDesktopRun {
+                    generation: 4,
+                    pid: 42,
+                    started_at: 20
+                },
+                id: "observed-id".into(),
+            }
+        );
+        assert_eq!(
+            project_home_snapshot(Some(ready()), |_| SlintExitLabel::Unknown).runtime_node(),
+            confirmed.runtime_node(),
+        );
+        for phase in [
+            DesktopStatusReceipt {
+                starting: true,
+                ..ready()
+            },
+            DesktopStatusReceipt {
+                busy: true,
+                ..ready()
+            },
+            DesktopStatusReceipt {
+                generation: 0,
+                ..ready()
+            },
+            DesktopStatusReceipt { pid: 0, ..ready() },
+        ] {
+            assert_eq!(
+                project_home_snapshot(Some(phase), |_| SlintExitLabel::Named("stale".into()))
+                    .runtime_node(),
+                &SlintRuntimeNodeSelection::Unconfirmed
+            );
+        }
+        assert_eq!(
+            project_home_snapshot(
+                Some(DesktopStatusReceipt {
+                    running: false,
+                    ..ready()
+                }),
+                |_| SlintExitLabel::Named("stale".into())
+            )
+            .runtime_node(),
+            &SlintRuntimeNodeSelection::Inactive,
+        );
+        assert_eq!(
+            project_home_snapshot(Some(ready()), |_| SlintExitLabel::Direct).runtime_node(),
+            &SlintRuntimeNodeSelection::Unconfirmed
+        );
+        assert_eq!(
+            project_home_snapshot(Some(ready()), |_| SlintExitLabel::Blocked).runtime_node(),
+            &SlintRuntimeNodeSelection::Unconfirmed
+        );
+    }
 
     fn ready() -> DesktopStatusReceipt<'static> {
         DesktopStatusReceipt {

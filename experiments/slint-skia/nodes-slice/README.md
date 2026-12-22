@@ -56,7 +56,12 @@ are explicitly synthetic: EN desktop 920×440, EN narrow 390×515, and FA dark
 620×470. They are not live data, native-device screenshots, a strict P140 pixel
 diff, or proof of OS accessibility, scrolling performance, or omitted actions.
 
-Next integration contract: inject an existing host-neutral query/state/ledger
-adapter, keep the source's per-ID update/revision at the adapter, and feed
-real localized display text. No raw config, address, target URL or credentials
-are needed by the Slint row model; run diagnostic tools only with fixtures.
+The desktop runtime now exposes a saved-catalog receipt from its published
+ConfigManager cache and an independent runtime selection from the existing
+Home status receipt. This is not yet an enabled screen: the saved-catalog
+source preserves store order, which must not be substituted for the existing
+locale-aware Nodes Name sort. The real query/draft/measurement owners must
+supply ordered IDs, active scope and accepted readings to the existing Slint
+panel. A renderer does not receive raw config, addresses, target URLs, or
+credentials for this projection. A later address query must stay inside its
+owner, not add an address column or copy that data into the panel.

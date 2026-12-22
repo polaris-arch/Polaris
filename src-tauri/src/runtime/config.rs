@@ -523,6 +523,103 @@ struct PublishedConfig {
     provisional_tailscale_rows: BTreeMap<String, (Value, Weak<AtomicBool>)>,
 }
 
+/// Window-local read cursor. A weak pointer retains no private configuration.
+#[cfg(feature = "slint-desktop-host")]
+#[derive(Default)]
+pub(crate) struct ConfigPublicationCursor {
+    last: Option<(u64, Weak<Value>)>,
+}
+
+#[cfg(feature = "slint-desktop-host")]
+pub(crate) enum ConfigPublicationRead<T> {
+    Unavailable,
+    Unchanged,
+    Snapshot { revision: u64, value: T },
+}
+
+#[cfg(feature = "slint-desktop-host")]
+impl ConfigPublicationCursor {
+    fn observe<T>(
+        &mut self,
+        published: Option<(&Arc<Value>, u64)>,
+        project: impl FnOnce(&Value) -> T,
+    ) -> ConfigPublicationRead<T> {
+        let Some((config, revision)) = published else {
+            self.last = None;
+            return ConfigPublicationRead::Unavailable;
+        };
+        let key = Arc::downgrade(config);
+        if self
+            .last
+            .as_ref()
+            .is_some_and(|(last_revision, last_config)| {
+                *last_revision == revision && last_config.ptr_eq(&key)
+            })
+        {
+            return ConfigPublicationRead::Unchanged;
+        }
+        let value = project(config);
+        self.last = Some((revision, key));
+        ConfigPublicationRead::Snapshot { revision, value }
+    }
+}
+
+#[cfg(all(test, feature = "slint-desktop-host"))]
+mod published_projection_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn published_cursor_skips_same_identity_but_not_same_revision_reload_or_replacement() {
+        let mut cursor = ConfigPublicationCursor::default();
+        let reads = Cell::new(0);
+        let product = |cfg: &Value| {
+            reads.set(reads.get() + 1);
+            cfg["value"].as_u64().unwrap()
+        };
+        let first = Arc::new(serde_json::json!({"value": 7}));
+        let reload = Arc::new(serde_json::json!({"value": 8}));
+        assert!(matches!(
+            cursor.observe(Some((&first, 2)), product),
+            ConfigPublicationRead::Snapshot { revision: 2, value: 7 }
+        ));
+        for _ in 0..10 {
+            assert!(matches!(
+                cursor.observe(Some((&first, 2)), product),
+                ConfigPublicationRead::Unchanged
+            ));
+        }
+        assert!(matches!(
+            cursor.observe(Some((&reload, 2)), product),
+            ConfigPublicationRead::Snapshot { revision: 2, value: 8 }
+        ));
+        assert!(matches!(
+            cursor.observe(Some((&reload, 3)), product),
+            ConfigPublicationRead::Snapshot { revision: 3, value: 8 }
+        ));
+        assert_eq!(reads.get(), 3);
+        assert_eq!(Arc::strong_count(&reload), 1, "no private config is retained");
+    }
+
+    #[test]
+    fn missing_publication_clears_previous_window_receipt_without_loading() {
+        let mut cursor = ConfigPublicationCursor::default();
+        let config = Arc::new(serde_json::json!({}));
+        assert!(matches!(
+            cursor.observe(Some((&config, 0)), |_| ()),
+            ConfigPublicationRead::Snapshot { revision: 0, .. }
+        ));
+        assert!(matches!(
+            cursor.observe::<()>(None, |_| panic!("no capture on a cold publication")),
+            ConfigPublicationRead::Unavailable
+        ));
+        assert!(matches!(
+            cursor.observe(Some((&config, 0)), |_| ()),
+            ConfigPublicationRead::Snapshot { revision: 0, .. }
+        ));
+    }
+}
+
 fn server_row<'a>(config: &'a Value, id: &str) -> Option<&'a Value> {
     config["servers"]
         .as_array()?
@@ -1053,6 +1150,25 @@ impl ConfigManager {
         let cache = self.cache.read().ok()?;
         let saved = cache.as_ref()?;
         Some((saved.value.as_ref().clone(), saved.revision))
+    }
+
+    /// Nonblocking projection of the **published cache**, not the latest
+    /// durable-write counter, which can advance before cache publication.
+    /// Never warms the cache or clones the document, and must not reenter
+    /// the store. The candidate number alone does not identify a reload.
+    #[cfg(feature = "slint-desktop-host")]
+    pub(crate) fn observe_published_projection<T>(
+        &self,
+        cursor: &mut ConfigPublicationCursor,
+        project: impl FnOnce(&Value) -> T,
+    ) -> ConfigPublicationRead<T> {
+        deny_inside_projection("observe_published_projection");
+        let cache = self.cache.try_read().ok();
+        let published = cache.as_ref().and_then(|guard| {
+            guard.as_ref().map(|saved| (&saved.value, saved.revision))
+        });
+        let _probe = ReentrancyProbe::enter();
+        cursor.observe(published, project)
     }
 
     fn mesh_marker_path(&self) -> PathBuf {
