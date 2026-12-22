@@ -80,6 +80,27 @@ test('actual desktop install identity writer takes native App version for all fo
   }
 });
 
+test('actual release confs bind the old launcher default to the desktop product identity', () => {
+  const canonical = 'packaging/desktop-product-identifier.txt';
+  const expected = readFileSync(new URL('../' + canonical, import.meta.url), 'utf8').trim();
+  assert.equal(expected, base.identifier);
+  const mutated = [
+    [['src-tauri/tauri.conf.json', JSON.stringify({ ...base, identifier: 'com.polaris.app' })]],
+    [[canonical, 'com.polarisarch.polaris.stale\n']],
+    [[canonical, '\u00a0' + expected + '\n']],
+  ];
+  for (const [index, input] of [[], ...mutated].entries()) {
+    const run = runScript('verify-packaging.mjs', ['confs'], input);
+    assert.ifError(run.error);
+    const reason = /checked-in bundle identifier must match packaging\/desktop-product-identifier\.txt/u;
+    if (index === 0) assert.doesNotMatch(run.stderr, reason);
+    else {
+      assert.equal(run.status, 1, run.stderr);
+      assert.match(run.stderr, reason);
+    }
+  }
+});
+
 test('actual legacy release confs and local producer reject mismatched versions at their own boundaries', () => {
   const releases = [[], [['Cargo.toml', withCargo(changed)]],
     [['src-tauri/tauri.conf.json', JSON.stringify({ ...base, version: changed })]]];

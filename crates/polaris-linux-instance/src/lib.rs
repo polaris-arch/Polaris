@@ -11,7 +11,8 @@ use std::time::Duration;
 use zbus::{connection, fdo, interface, names::WellKnownName, Connection, ObjectPath};
 
 /// The identifier of the formally installed Polaris desktop app.
-pub const POLARIS_ID: &str = "com.polarisarch.polaris";
+pub const POLARIS_ID: &str =
+    include_str!("../../../packaging/desktop-product-identifier.txt").trim_ascii();
 const INTERFACE: &str = "org.SingleInstance.DBus";
 const METHOD: &str = "ExecuteCallback";
 

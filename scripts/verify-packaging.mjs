@@ -396,6 +396,14 @@ function checkConfs() {
   );
   try { verifyLegacyDesktopAppVersion(readDesktopAppVersion(ROOT), base); }
   catch (error) { fail(`Desktop App identity: ${error.message}`); }
+  try {
+    // Compare only the checked-in release default, not explicit developer overlays.
+    const identifier = readFileSync(join(ROOT, 'packaging/desktop-product-identifier.txt'), 'utf8')
+      .replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '');
+    if (!/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/u.test(identifier) || base.identifier !== identifier) {
+      throw Error('checked-in bundle identifier must match packaging/desktop-product-identifier.txt');
+    }
+  } catch (error) { fail(`Desktop App identity: ${error.message}`); }
   const baseResources = base.bundle?.resources;
   if (!Array.isArray(baseResources)) {
     fail('tauri.conf.json: bundle.resources 缺失或不是数组');

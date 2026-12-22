@@ -134,6 +134,8 @@ export function copyPackagingSource(original, root) {
   for (const name of ['verify-packaging.mjs', 'postprocess-appimage.mjs', 'release-assets.mjs', 'retired-brand-source.mjs']) {
     copyFileSync(join(original, 'scripts', name), join(root, 'scripts', name));
   }
+  mkdirSync(join(root, 'packaging'), { recursive: true });
+  copyFileSync(join(original, 'packaging/desktop-product-identifier.txt'), join(root, 'packaging/desktop-product-identifier.txt'));
   mkdirSync(join(root, 'assets/branding'), { recursive: true });
   copyFileSync(join(original, 'assets/branding/polaris-logo.svg'), join(root, 'assets/branding/polaris-logo.svg'));
   if (process.platform === 'linux') {
