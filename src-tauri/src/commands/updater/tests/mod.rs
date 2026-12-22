@@ -1294,7 +1294,9 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     );
     let worker = top_level_fn_body(src(), "fn download_progress_emitter(");
     assert!(worker.contains("emit_progress_for_download("));
+    assert!(worker.contains("&updater,"));
     assert!(worker.contains("&progress,"));
+    assert!(!worker.contains("AppHandle"));
     assert!(worker.contains("popup,"));
     let owned = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
     let reserve = owned.find("begin_popup_operation(&app, admitted)").unwrap();
@@ -1306,9 +1308,33 @@ fn popup_progress_is_scoped_without_cancelling_the_global_download() {
     let plain = top_level_fn_body(src(), "pub async fn update_download(");
     assert!(plain.contains("update_download_inner(app, state, update_info, None).await"));
     let real = top_level_fn_body(src(), "async fn update_download_inner(");
-    assert!(real.contains("AppUpdateProgress::new(state.updater().progress_feed(), app.clone())"));
-    assert!(real.contains("download_progress_emitter(&app, progress.clone(), update_info.clone(), popup)"));
-    assert!(real.contains("emit_progress_for_download(&app, &progress, &update_info, stage, popup)"));
+    assert!(real.contains("let updater = Arc::clone(&state.updater);"));
+    assert!(real.contains("AppUpdateProgress::new(updater.progress_feed(), app.clone())"));
+    let compact: String = real.chars().filter(|ch| !ch.is_whitespace()).collect();
+    assert!(compact.replace(",)", ")").contains("download_progress_emitter(Arc::clone(&updater),progress.clone(),update_info.clone(),popup)"));
+    assert!(real.contains("emit_progress_for_download(&updater, &progress, &update_info, stage, popup)"));
+
+    assert!(!emit.contains("AppHandle"));
+    assert!(emit.contains("updater.publish_popup_operation(operation, popup_state_for(info, stage))"));
+    assert_eq!(owned.matches("updater.publish_popup_operation(").count(), 4);
+    assert!(owned.contains("let updater = &state.updater;"));
+    let runtime = crate::test_support::crate_code("runtime/updater.rs");
+    let publication = crate::commands::guard_scan::impl_method_body(
+        &runtime,
+        "    pub(crate) fn publish_popup_operation(",
+    );
+    assert!(publication.contains("self.popup.lock()"));
+    assert!(publication.contains("publish_operation(operation, state)"));
+    assert!(!publication.contains("AppHandle"));
+
+    let timer = top_level_fn_body(src(), "fn schedule_popup_auto_close(");
+    let borrow = timer.find("Arc::downgrade(updater)").unwrap();
+    let wait = timer.find("tokio::time::sleep(").unwrap();
+    let load = timer.find("updater.upgrade()").unwrap();
+    let close = timer.find("close_update_popup_if_current(updater.popup(), receipt)").unwrap();
+    assert!(borrow < wait && wait < load && load < close);
+    assert!(!timer.contains("AppHandle"));
+    assert!(!timer.contains("try_state"));
 }
 
 // ── W8：「跳过此版本」存的与比的必须同口径 ─────────────────────────────
@@ -2035,7 +2061,7 @@ fn the_no_download_path_never_claims_a_download() {
                 "「没有可下的东西」仍须把弹窗推出 progress（否则永远转圈），且必须推 `no_update` 那一档",
             ),
             (
-                "schedule_popup_auto_close(&app, NO_UPDATE_AUTO_CLOSE_MS, receipt)",
+                "schedule_popup_auto_close(updater, NO_UPDATE_AUTO_CLOSE_MS, receipt)",
                 "`noupdate` 终态没有排自动关窗，或沿用了 done 的 800ms —— 后者一闪而过，等于没说",
             ),
         ] {

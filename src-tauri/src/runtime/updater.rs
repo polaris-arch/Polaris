@@ -33,9 +33,10 @@ use std::sync::{Arc, Mutex};
 use polaris_updater::extract_version_token;
 use polaris_updater::popup::action::{
     admit_popup_action, AcceptedPopupAction, PopupActionInput, PopupActionReceipt,
-    PopupActionRejection,
+    PopupActionRejection, PopupOperationReceipt,
 };
-use polaris_updater::popup::RuntimePopupSession;
+use polaris_updater::popup::projection::PopupAutoClose;
+use polaris_updater::popup::{RuntimePopupSession, UpdatePopupState};
 use polaris_updater::progress::ProgressFeed;
 use serde::{Deserialize, Serialize};
 
@@ -314,6 +315,22 @@ impl UpdaterRuntime {
             .ok_or(PopupActionRejection::Closed)?
             .action_receipt();
         Ok((action, frame))
+    }
+
+    /// Publish through the same slot that admitted the popup operation.
+    /// The receipt fences old work; the transport owns rendering and no host
+    /// handle is needed to recover the updater from an app registry.
+    pub(crate) fn publish_popup_operation(
+        &self,
+        operation: PopupOperationReceipt,
+        state: UpdatePopupState,
+    ) -> Option<PopupAutoClose> {
+        let mut slot = self.popup.lock().ok()?;
+        let (close, transport_error) = slot.as_mut()?.publish_operation(operation, state);
+        if let Some(error) = transport_error {
+            log::debug!("弹窗状态推送失败（窗可能已关）: {error}");
+        }
+        close
     }
 
     /// Borrow the single feed for this runtime. Download jobs may move a
