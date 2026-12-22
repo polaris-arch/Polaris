@@ -157,6 +157,68 @@ pub async fn admit(
     }
 }
 
+/// The installed launch policy distinguishes a real primary lease from the
+/// existing fallback when a listener could not be created. A forwarded launch
+/// cannot construct a profile, runtime, or second host.
+pub enum InstalledAdmission {
+    Primary(Lease),
+    Forwarded,
+    WithoutListener(zbus::Error),
+}
+
+#[derive(Debug)]
+pub enum InstalledAdmissionError {
+    Address(zbus::Error),
+    Forward(zbus::Error),
+}
+
+impl std::fmt::Display for InstalledAdmissionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Address(error) => write!(f, "{error}"),
+            Self::Forward(error) => {
+                write!(
+                    f,
+                    "failed to forward arguments to the running instance: {error}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for InstalledAdmissionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Address(error) | Self::Forward(error) => Some(error),
+        }
+    }
+}
+
+/// The shipping desktop launcher forwards actual argv/cwd, with the existing
+/// method-timeout default. Only failure to establish the listener preserves
+/// the installed fallback; neither an address error nor an ambiguous delivery
+/// to a primary authorizes launch. Private proofs must call the strict
+/// transport, not this policy.
+pub async fn admit_installed(
+    identifier: &str,
+    suffix: Option<&str>,
+    on_launch: impl FnMut(Launch) -> fdo::Result<()> + Send + Sync + 'static,
+) -> Result<InstalledAdmission, InstalledAdmissionError> {
+    resolve_installed(admit(identifier, suffix, on_launch, Launch::current_process, None).await)
+}
+
+fn resolve_installed(
+    admission: Result<Admission, AdmissionError>,
+) -> Result<InstalledAdmission, InstalledAdmissionError> {
+    match admission {
+        Ok(Admission::Primary(lease)) => Ok(InstalledAdmission::Primary(lease)),
+        Ok(Admission::Forwarded) => Ok(InstalledAdmission::Forwarded),
+        Err(AdmissionError::Listen(error)) => Ok(InstalledAdmission::WithoutListener(error)),
+        Err(AdmissionError::Address(error)) => Err(InstalledAdmissionError::Address(error)),
+        Err(AdmissionError::Forward(error)) => Err(InstalledAdmissionError::Forward(error)),
+    }
+}
+
 /// A queued recall can coalesce further clicks. Disconnect is a negative
 /// acknowledgement, never a silent success once the owning window loop stops.
 pub fn offer_recall(sender: &std::sync::mpsc::SyncSender<()>) -> fdo::Result<()> {
@@ -184,6 +246,37 @@ mod tests {
         assert!(matches!(
             address("not a name", None),
             Err(AdmissionError::Address(_))
+        ));
+    }
+
+    #[test]
+    fn installed_listener_failure_is_distinct_from_a_lease_or_a_forward() {
+        let failure = zbus::Error::Failure("fixture: no session listener".to_owned());
+        assert!(matches!(
+            resolve_installed(Err(AdmissionError::Listen(failure))),
+            Ok(InstalledAdmission::WithoutListener(error))
+                if error.to_string().contains("fixture: no session listener")
+        ));
+        assert!(matches!(
+            resolve_installed(Ok(Admission::Forwarded)),
+            Ok(InstalledAdmission::Forwarded)
+        ));
+    }
+
+    #[test]
+    fn installed_address_and_forward_failures_never_authorize_startup() {
+        let malformed = zbus::Error::Failure("fixture: invalid address".to_owned());
+        assert!(matches!(
+            resolve_installed(Err(AdmissionError::Address(malformed))),
+            Err(InstalledAdmissionError::Address(error))
+                if error.to_string().contains("fixture: invalid address")
+        ));
+        let no_delivery = zbus::Error::Failure("fixture: no acknowledgement".to_owned());
+        assert!(matches!(
+            resolve_installed(Err(AdmissionError::Forward(no_delivery))),
+            Err(error @ InstalledAdmissionError::Forward(_))
+                if error.to_string().starts_with("failed to forward arguments to the running instance:")
+                    && error.to_string().ends_with("fixture: no acknowledgement")
         ));
     }
 

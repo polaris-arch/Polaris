@@ -8,7 +8,7 @@ use crate::semver_compat::semver_compat_string;
 use std::{future::Future, thread};
 
 use crate::{SingleInstanceCallback, manage_instance_lock};
-use polaris_linux_instance::{Admission, AdmissionError, Launch, Lease};
+use polaris_linux_instance::{InstalledAdmission, InstalledAdmissionError, Launch, Lease};
 use tauri::{
     Resource, Runtime,
     plugin::{self, TauriPlugin},
@@ -69,29 +69,27 @@ pub fn init<R: Runtime>(
             let suffix: Option<String> = None;
 
             let app_handle = app.clone();
-            match block_on(polaris_linux_instance::admit(
+            match block_on(polaris_linux_instance::admit_installed(
                 identifier,
                 suffix.as_deref(),
                 move |Launch { argv, cwd }| {
                     block_in_place(|| callback(&app_handle, argv, cwd));
                     Ok(())
                 },
-                Launch::current_process,
-                None,
             )) {
-                Ok(Admission::Primary(lease)) => {
+                Ok(InstalledAdmission::Primary(lease)) => {
                     manage_instance_lock(app, InstanceLock(Some(lease)));
                 }
-                Ok(Admission::Forwarded) => {
+                Ok(InstalledAdmission::Forwarded) => {
                     app.cleanup_before_exit();
                     std::process::exit(0);
                 }
-                Err(AdmissionError::Address(error)) => return Err(error.into()),
-                Err(AdmissionError::Forward(error)) => {
-                    return Err(format!("failed to forward arguments to the running instance: {error}").into());
+                Err(InstalledAdmissionError::Address(error)) => return Err(error.into()),
+                Err(error @ InstalledAdmissionError::Forward(_)) => {
+                    return Err(error.to_string().into());
                 }
-                Err(AdmissionError::Listen(error)) => {
-                    // Preserve legacy fallback only here, not in the native launcher.
+                Ok(InstalledAdmission::WithoutListener(error)) => {
+                    // Keep the installed listener-unavailable warning at the host.
                     tracing::warn!(
                         "single-instance: D-Bus session bus unavailable, launching normally: {error}"
                     );

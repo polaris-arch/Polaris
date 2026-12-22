@@ -7,6 +7,9 @@ const DESKTOP_BOOT: &str = include_str!("../src/desktop_runtime_init.rs");
 const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
 const SLINT_STAGE: &str = include_str!("../src/slint_desktop.rs");
 const SLINT_RUNNER: &str = include_str!("../../experiments/slint-skia/native-app/src/main.rs");
+const LINUX_INSTANCE: &str = include_str!("../../crates/polaris-linux-instance/src/lib.rs");
+const LINUX_PLUGIN: &str =
+    include_str!("../../vendor/tauri-plugin-single-instance/src/platform_impl/linux.rs");
 const WIN: &str =
     include_str!("../../vendor/tauri-plugin-single-instance/src/platform_impl/windows.rs");
 const WIN_GATE: &str = include_str!("../src/windows_single_instance.rs");
@@ -149,6 +152,61 @@ fn informational_commands_exit_before_either_desktop_launches_a_host() {
             "run_linux_admitted(&executor)",
         ],
     );
+}
+
+#[test]
+fn linux_installed_ingress_keeps_the_compatibility_route_out_of_private_staging() {
+    let product = between(
+        LINUX_INSTANCE,
+        "pub async fn admit_installed(",
+        "fn resolve_installed(",
+    );
+    in_order(
+        product,
+        &["admit(", "Launch::current_process", "None", ".await"],
+    );
+    let wire = between(
+        LINUX_INSTANCE,
+        "pub async fn admit(",
+        "pub enum InstalledAdmission",
+    );
+    in_order(
+        wire,
+        &[
+            ".replace_existing_names(false)",
+            ".allow_name_replacements(false)",
+            "Ok(connection) => Ok(Admission::Primary(Lease",
+            "Err(zbus::Error::NameTaken)",
+            "builder.build().await.map_err(AdmissionError::Forward)?;",
+            "let launch = secondary_payload();",
+            ".call_method(",
+            ".map_err(AdmissionError::Forward)?;",
+            "Ok(Admission::Forwarded)",
+            "Err(error) => Err(AdmissionError::Listen(error))",
+        ],
+    );
+    in_order(
+        LINUX_PLUGIN,
+        &[
+            "impl Drop for InstanceLock",
+            "block_on(lease.release());",
+            "match block_on(polaris_linux_instance::admit_installed(",
+            "suffix.as_deref(),",
+            "block_in_place(|| callback(&app_handle, argv, cwd));",
+            "Ok(InstalledAdmission::Primary(lease))",
+            "manage_instance_lock(app, InstanceLock(Some(lease)));",
+            "Ok(InstalledAdmission::Forwarded)",
+            "app.cleanup_before_exit();",
+            "std::process::exit(0);",
+            "Err(InstalledAdmissionError::Address(error))",
+            "Err(error @ InstalledAdmissionError::Forward(_))",
+            "Ok(InstalledAdmission::WithoutListener(error))",
+            "D-Bus session bus unavailable, launching normally",
+        ],
+    );
+    let stage = between(SLINT_RUNNER, "fn run_linux_admitted(", "fn run_dashboard(");
+    assert!(stage.contains("Launch::recall_only,"));
+    assert!(!stage.contains("admit_installed") && !stage.contains("WithoutListener"));
 }
 
 #[test]
