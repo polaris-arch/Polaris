@@ -45,6 +45,10 @@ impl WindowStatusAttachment for StageStatusAttachment {
         self.0.set_visible(visible);
     }
 
+    fn set_home_visible(&self, visible: bool) {
+        self.0.set_home_visible(visible);
+    }
+
     fn apply_latest_rate(&self, state: &mut HomeApplicationState) {
         match self.0.take_rate_observation() {
             Some(SlintRateObservation::Timed {

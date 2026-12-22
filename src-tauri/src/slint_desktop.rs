@@ -313,6 +313,12 @@ impl SlintStatusView {
         self.lease.set_visible(visible);
     }
 
+    /// Publish the existing window's Home-route visibility on its exact
+    /// attachment. This grants no new data demand and never launches a worker.
+    pub fn set_home_visible(&self, visible: bool) {
+        self.lease.set_home_visible(visible);
+    }
+
     /// The window owner must sample its own visibility on the UI thread.
     /// This shares the shipped desktop relay policy without polling the window.
     pub fn window_consumes_status(visible: bool, read_minimized: impl FnOnce() -> bool) -> bool {

@@ -153,6 +153,10 @@ export component Dashboard inherits Window {
     in property <bool> settings-enabled;
     property <bool> settings-requested: false;
     property <bool> settings-open: root.settings-enabled && !root.fixture && root.settings-requested;
+    // A route fact only: no subscription permission is decided in Slint.
+    out property <bool> home-context-active: !root.settings-open && !root.fixture;
+    callback home-context-changed(bool);
+    changed home-context-active => { root.home-context-changed(root.home-context-active); }
     callback show-settings(bool);
     show-settings(open) => {
         let available = root.settings-enabled && !root.fixture;

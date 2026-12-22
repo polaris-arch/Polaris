@@ -7,6 +7,14 @@ use std::sync::Mutex;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct LeaseId(u64);
 
+/// Same lease plus one uninterrupted visit to the real Home view. A
+/// Settings round trip cannot reauthorize frames from an earlier visit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct HomeVisit {
+    lease: LeaseId,
+    sequence: u64,
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub(super) enum AttachError {
     Busy,
@@ -17,6 +25,8 @@ struct Active<T> {
     id: LeaseId,
     visible: bool,
     latest: Option<Latest<T>>,
+    home_visit: Option<u64>,
+    last_home_visit: u64,
 }
 
 struct Latest<T> {
@@ -62,6 +72,8 @@ impl<T> DesktopMailbox<T> {
             id,
             visible: false,
             latest: None,
+            home_visit: None,
+            last_home_visit: 0,
         });
         Ok(id)
     }
@@ -85,10 +97,40 @@ impl<T> DesktopMailbox<T> {
             active.visible = visible;
             if !visible {
                 active.latest = None;
+                active.home_visit = None;
             }
             changed
         })
         .unwrap_or(false)
+    }
+
+    #[cfg(any(test, feature = "slint-desktop-host"))]
+    pub(super) fn set_home_visible(&self, id: LeaseId, visible: bool) -> Option<HomeVisit> {
+        self.with_active(id, |active| {
+            if !visible || !active.visible {
+                active.home_visit = None;
+                return None;
+            }
+            let sequence = if let Some(sequence) = active.home_visit {
+                sequence
+            } else {
+                let sequence = active.last_home_visit.checked_add(1)?;
+                active.last_home_visit = sequence;
+                active.home_visit = Some(sequence);
+                sequence
+            };
+            Some(HomeVisit { lease: id, sequence })
+        }).flatten()
+    }
+
+    // A receipt consumer must also check the exact connection source,
+    // confirmed Core, privacy and actual card mount. This is only its window proof.
+    #[cfg(any(test, feature = "slint-desktop-host"))]
+    #[allow(dead_code, reason = "used when the real Home connection card attaches")]
+    pub(super) fn accepts_home_visit(&self, visit: HomeVisit) -> bool {
+        self.with_active(visit.lease, |active| {
+            active.visible && active.home_visit == Some(visit.sequence)
+        }).unwrap_or(false)
     }
 
     pub(super) fn is_visible(&self, id: LeaseId) -> bool {
@@ -175,6 +217,35 @@ mod tests {
         assert!(mailbox.is_visible(current));
         assert!(mailbox.publish(current, 30));
         assert_eq!(mailbox.take_latest(current), Some(30));
+    }
+
+    #[test]
+    fn home_route_is_an_exact_visit_and_does_not_close_status() {
+        let mailbox = DesktopMailbox::<u8>::default();
+        let id = mailbox.attach().unwrap();
+        assert_eq!(mailbox.set_home_visible(id, true), None);
+        assert!(mailbox.set_visible(id, true));
+        let first = mailbox.set_home_visible(id, true).unwrap();
+        assert_eq!(mailbox.set_home_visible(id, true), Some(first));
+        assert!(mailbox.accepts_home_visit(first));
+        assert_eq!(mailbox.set_home_visible(id, false), None);
+        assert!(mailbox.is_visible(id));
+        assert!(mailbox.publish(id, 1));
+        assert!(!mailbox.accepts_home_visit(first));
+        let returned = mailbox.set_home_visible(id, true).unwrap();
+        assert_ne!(returned, first);
+        assert!(!mailbox.accepts_home_visit(first));
+        assert!(mailbox.accepts_home_visit(returned));
+        assert_eq!(mailbox.take_latest(id), Some(1));
+        assert!(mailbox.set_visible(id, false));
+        assert!(!mailbox.accepts_home_visit(returned));
+        assert!(mailbox.detach(id));
+        let replacement = mailbox.attach().unwrap();
+        assert!(mailbox.set_visible(replacement, true));
+        assert_eq!(mailbox.set_home_visible(id, true), None);
+        let newer = mailbox.set_home_visible(replacement, true).unwrap();
+        assert!(!mailbox.accepts_home_visit(returned));
+        assert!(mailbox.accepts_home_visit(newer));
     }
 
     #[test]

@@ -287,6 +287,11 @@ impl DesktopStatsLease {
         }
     }
 
+    #[cfg(feature = "slint-desktop-host")]
+    pub(crate) fn set_home_visible(&self, visible: bool) {
+        let _ = self.relay.desktop_mailbox.set_home_visible(self.id, visible);
+    }
+
     /// This is the same mailbox drained by the compatibility JSON endpoint.
     /// Return only the observed timing and measured rates, not counters/IDs.
     #[cfg(feature = "slint-desktop-host")]

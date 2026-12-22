@@ -27,6 +27,9 @@ pub trait WindowStatusSource: 'static {
 
 pub trait WindowStatusAttachment {
     fn set_visible(&self, visible: bool);
+    /// Separate from Status: the host may use this route edge to admit
+    /// Home-only receipts on the same window lease.
+    fn set_home_visible(&self, _visible: bool) {}
     fn apply_latest_rate(&self, state: &mut HomeApplicationState);
 }
 
@@ -260,6 +263,19 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
         let close_timer = Rc::downgrade(&timer);
         let can_park = wake.is_some();
 
+        let route_lease = lease.clone();
+        let route_window = ui.as_weak();
+        ui.on_home_context_changed(move |home| {
+            let lease = route_lease.borrow();
+            let Some(view) = lease.as_ref() else {
+                return;
+            };
+            let visible = home && route_window.upgrade().is_some_and(|ui| {
+                window_consumes_status::<S>(&ui)
+            });
+            view.set_home_visible(visible);
+        });
+
         let close_lease = lease.clone();
         let close_cursor = cursor.clone();
         let close_state = state.clone();
@@ -296,6 +312,9 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
         let drive = Rc::new(RefCell::new(move || {
             if quit.load(Ordering::Acquire) {
                 pending_attachment.reset();
+                if let Some(view) = tick_lease.borrow().as_ref() {
+                    view.set_home_visible(false);
+                }
                 tick_inbox.borrow_mut().take();
                 if let Some(wake) = tick_wake.as_ref() {
                     wake.close();
@@ -348,6 +367,7 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 status_active = active;
                 if let Some(view) = delivery.as_ref() {
                     view.set_visible(consumes);
+                    view.set_home_visible(consumes && ui.get_home_context_active());
                     if consumes {
                         view.apply_latest_rate(&mut state);
                     }
@@ -383,6 +403,7 @@ impl<L: WindowStatusAttachment + 'static> WindowPlacement<L> {
                 match status.attach() {
                     Ok(view) if !quit.load(Ordering::Acquire) => {
                         view.set_visible(true);
+                        view.set_home_visible(ui.get_home_context_active());
                         *tick_lease.borrow_mut() = Some(view);
                         status_active = true;
                     }
@@ -454,6 +475,7 @@ impl<L: WindowStatusAttachment> Drop for WindowPlacement<L> {
         // insufficient to release a visible window and its subscription.
         if let Some(ui) = self.ui.upgrade() {
             ui.on_launcher_wake(|| {});
+            ui.on_home_context_changed(|_| {});
             if let Err(error) = ui.hide() {
                 eprintln!("desktop shutdown could not hide the window: {error}");
             }
