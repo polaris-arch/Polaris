@@ -81,8 +81,8 @@ pub(super) fn focus_overlay(win: &tauri::WebviewWindow) {
     install_mouse_monitor(win.app_handle());
 }
 
-/// 非 mac：仅聚焦（Win/Linux 辅助窗 `Focused(false)` 递送与 mac borderless-key 坑无关）。
-#[cfg(not(target_os = "macos"))]
+/// Windows 自绘浮层使用现有的窗口聚焦行为。
+#[cfg(target_os = "windows")]
 pub(super) fn focus_overlay(win: &tauri::WebviewWindow) {
     let _ = win.set_focus();
 }

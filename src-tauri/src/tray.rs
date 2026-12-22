@@ -50,7 +50,9 @@ mod window;
 // 的 `Handler::parse` 只替换路径末段）⇒ 逐项具名再导出会漏掉 16 个宏名。glob 与 `commands.rs`
 // 顶层项一一对应。
 pub use commands::*;
-use lifecycle::{OverlayLifecycle, OverlayOpenProbe};
+use lifecycle::OverlayLifecycle;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use lifecycle::OverlayOpenProbe;
 // `tray` 是私有 mod，无消费者的 `pub use` 在 `-D warnings` 下是死导入红——同 `TRAY_AUTOSAVE_NAME`。
 pub use model::{
     apply_fake_ip_tun_entry, native_dark, native_theme_override, surface_color, theme_boot_script,
@@ -132,6 +134,7 @@ pub struct TrayOverlay {
     anchor: Mutex<Option<PhysicalRect>>,
     lifecycle: Mutex<OverlayLifecycle>,
     /// 点击到 renderer-ready / show 的真机时延探针。只记录运行期指标，不参与状态机判定。
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     open_probe: Mutex<Option<OverlayOpenProbe>>,
     /// A1「打开设置」的**首帧种子腿**：主窗已被 C16 轻量模式销毁时，目标屏存在这里，等
     /// `create_main_window` 重建时注入首帧脚本（事件腿此刻必丢，见 [`tray_show_main`]）。
@@ -156,6 +159,7 @@ impl Default for TrayOverlay {
             last_hidden: Mutex::default(),
             anchor: Mutex::default(),
             lifecycle: Mutex::default(),
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             open_probe: Mutex::default(),
             pending_screen: Mutex::default(),
             reclaim_generation: AtomicU64::default(),

@@ -1,11 +1,15 @@
 //! 托盘宿主的观测、驻留与退出守卫；窗口代次和用户打开回执在共享 Rust 所有者。
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::time::Instant;
 
-pub(super) use polaris_system_integration::tray_overlay::{OverlayLifecycle, OverlayReveal};
+pub(super) use polaris_system_integration::tray_overlay::OverlayLifecycle;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(super) use polaris_system_integration::tray_overlay::OverlayReveal;
 #[cfg(any(target_os = "macos", target_os = "windows", all(desktop, test)))]
 pub(super) use polaris_system_integration::tray_overlay::OverlayOpenAction;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 #[derive(Clone, Copy)]
 pub(super) struct OverlayOpenProbe {
     pub(super) started: Instant,

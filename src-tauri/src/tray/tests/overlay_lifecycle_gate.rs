@@ -267,6 +267,11 @@ fn native_menu_platforms_do_not_compile_the_tray_webview_cold_chain() {
         "pub fn toggle_overlay(",
         "pub(crate) fn prewarm_overlay_if_enabled(",
         "pub(crate) fn reconcile_overlay_retention(",
+        "pub(super) fn cancel_overlay_reveal(",
+        "pub(super) fn fulfill_overlay_reveal(",
+        "pub(super) fn show_ready_overlay(",
+        "struct WebOverlayPresenter",
+        "impl OverlayPresenter for WebOverlayPresenter",
     ] {
         assert!(window.contains(&format!("{host_cfg}\n{item}")), "{item}");
     }
@@ -289,8 +294,27 @@ fn native_menu_platforms_do_not_compile_the_tray_webview_cold_chain() {
     assert!(lib.contains("reconcile_tray(&callback_app);"));
     assert!(lib.contains("tray::tray_take_pending_screen,"));
 
+    assert!(lib.contains("tray::tray_renderer_ready,"));
     let commands = crate_code("tray/commands.rs");
     assert!(commands.contains("request.dispatch(&mut TauriTrayMainHost(app));"));
+    let ready = crate::commands::guard_scan::top_level_fn_body(
+        &commands,
+        "pub async fn tray_renderer_ready(",
+    );
+    let ready = ready.split_whitespace().collect::<String>();
+    let ready = ready
+        .strip_prefix("pubasyncfntray_renderer_ready(app:AppHandle,generation:u64)->ApiResponse<()>{")
+        .expect("the registered ready signature is unchanged");
+    let active = format!("{cfg}{{letreceipt=app.try_state::<TrayOverlay>()");
+    let inactive =
+        r#"#[cfg(not(any(target_os="macos",target_os="windows")))]let_=(app,generation);"#;
+    assert!(ready.starts_with(&format!("{inactive}{active}")));
+    assert!(ready.ends_with("}}ok_void()"));
+    assert_eq!(window.matches("lifecycle.request_open(").count(), 1);
+    assert_eq!(window.matches("lifecycle.request_prewarm(").count(), 1);
+    let platform = crate_code("tray/platform.rs");
+    assert!(platform.contains("#[cfg(target_os = \"macos\")]\npub(super) fn focus_overlay("));
+    assert!(platform.contains("#[cfg(target_os = \"windows\")]\npub(super) fn focus_overlay("));
 }
 
 #[test]

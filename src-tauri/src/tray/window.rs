@@ -7,6 +7,7 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use polaris_system_integration::tray_overlay::{ClaimedOverlayReveal, OverlayPresenter};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use serde_json::Value;
@@ -15,17 +16,19 @@ use tauri::{AppHandle, Manager};
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use super::lifecycle::{
-    rollback_owned_exit_guard, should_arm_last_webview_exit_guard, OverlayReveal,
+    rollback_owned_exit_guard, should_arm_last_webview_exit_guard,
 };
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::lifecycle::{
     overlay_retention_action, OverlayOpenAction, OverlayOpenProbe, OverlayRetentionAction,
+    OverlayReveal,
 };
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::placement::{
-    default_tray_edge, overlay_placement, physical_tray_rect, tray_edge_boot_script,
+    default_tray_edge, overlay_placement, physical_tray_rect, reposition, tray_edge_boot_script,
 };
-use super::placement::{reposition, PhysicalRect};
+use super::placement::PhysicalRect;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use super::platform::focus_overlay;
 #[cfg(target_os = "macos")]
 use super::platform::{
@@ -140,6 +143,7 @@ fn begin_open_probe(app: &AppHandle, cold: bool) {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn clear_open_probe(app: &AppHandle) {
     if let Some(state) = app.try_state::<TrayOverlay>() {
         if let Ok(mut probe) = state.open_probe.lock() {
@@ -148,6 +152,7 @@ fn clear_open_probe(app: &AppHandle) {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn log_open_probe(app: &AppHandle, stage: &str, take: bool) {
     let probe = app.try_state::<TrayOverlay>().and_then(|state| {
         state
@@ -195,10 +200,12 @@ fn hide_overlay_with_reason(app: &AppHandle, explicit: bool) {
     // Explicit cancellation above still applies when no window exists yet.
     if !should_reclaim {
         if explicit {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             clear_open_probe(app);
         }
         return;
     }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     clear_open_probe(app);
     mark_hidden(app);
     #[cfg(target_os = "macos")]
@@ -429,6 +436,7 @@ fn schedule_overlay_ready_timeout(app: &AppHandle, generation: u64) {
     });
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn cancel_overlay_reveal(app: &AppHandle, receipt: OverlayReveal) {
     if let Some(state) = app.try_state::<TrayOverlay>() {
         if let Ok(mut lifecycle) = state.lifecycle.lock() {
@@ -440,6 +448,7 @@ pub(super) fn cancel_overlay_reveal(app: &AppHandle, receipt: OverlayReveal) {
 /// Both a warm click and a queued cold-ready callback must claim the same
 /// one-shot owner receipt. This must run on the UI lane; don't hold the
 /// lifecycle lock through the platform show/reposition/focus operations.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn fulfill_overlay_reveal(app: &AppHandle, receipt: OverlayReveal) {
     let Some(win) = app.get_webview_window(TRAY_LABEL) else {
         cancel_overlay_reveal(app, receipt);
@@ -457,6 +466,7 @@ pub(super) fn fulfill_overlay_reveal(app: &AppHandle, receipt: OverlayReveal) {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn show_ready_overlay(
     app: &AppHandle,
     win: &tauri::WebviewWindow,
@@ -470,10 +480,12 @@ pub(super) fn show_ready_overlay(
     log_open_probe(app, "shown", true);
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 struct WebOverlayPresenter<'a> {
     window: &'a tauri::WebviewWindow,
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 impl OverlayPresenter for WebOverlayPresenter<'_> {
     type ShowError = tauri::Error;
 
@@ -719,6 +731,7 @@ fn destroy_overlay(app: &AppHandle) -> bool {
                 lifecycle.reset();
             }
         }
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         clear_open_probe(app);
     }
     destroyed

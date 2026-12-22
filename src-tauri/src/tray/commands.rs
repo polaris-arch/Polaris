@@ -20,10 +20,9 @@ use crate::response::{ok_void, ApiResponse};
 
 use super::placement::{overlay_placement, reposition, set_overlay_size};
 use super::transition::enter_lightweight_transition;
-use super::window::{
-    anchor, cancel_overlay_reveal, fulfill_overlay_reveal, hide_overlay, log_open_probe,
-    TRAY_MAX_HEIGHT_LOGICAL, TRAY_WIDTH,
-};
+use super::window::{anchor, hide_overlay, TRAY_MAX_HEIGHT_LOGICAL, TRAY_WIDTH};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use super::window::{cancel_overlay_reveal, fulfill_overlay_reveal, log_open_probe};
 use super::{TrayOverlay, TRAY_LABEL};
 
 /// 浮层量出内容高度后回报 → 设窗高（宽固定 [`TRAY_WIDTH`]）并重定位（自适应高）。
@@ -47,23 +46,30 @@ pub fn tray_resize(app: AppHandle, height: f64) -> ApiResponse<()> {
 /// async，使兑现腿不在 WebKit IPC 分发栈内直接 show，而是排回下一轮主线程事件循环。
 #[tauri::command]
 pub async fn tray_renderer_ready(app: AppHandle, generation: u64) -> ApiResponse<()> {
-    let receipt = app.try_state::<TrayOverlay>().and_then(|state| {
-        state
-            .lifecycle
-            .lock()
-            .ok()
-            .and_then(|mut lifecycle| lifecycle.mark_ready(generation))
-    });
-    let Some(receipt) = receipt else {
-        return ok_void();
-    };
-    log_open_probe(&app, "renderer-ready", false);
-    let callback_app = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || {
-        fulfill_overlay_reveal(&callback_app, receipt);
-    }) {
-        log::debug!("托盘浮层上屏投递失败：{e}");
-        cancel_overlay_reveal(&app, receipt);
+    // Preserve the shared IPC contract even where no tray renderer exists.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = (app, generation);
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let receipt = app.try_state::<TrayOverlay>().and_then(|state| {
+            state
+                .lifecycle
+                .lock()
+                .ok()
+                .and_then(|mut lifecycle| lifecycle.mark_ready(generation))
+        });
+        let Some(receipt) = receipt else {
+            return ok_void();
+        };
+        log_open_probe(&app, "renderer-ready", false);
+        let callback_app = app.clone();
+        if let Err(e) = app.run_on_main_thread(move || {
+            fulfill_overlay_reveal(&callback_app, receipt);
+        }) {
+            log::debug!("托盘浮层上屏投递失败：{e}");
+            cancel_overlay_reveal(&app, receipt);
+        }
     }
     ok_void()
 }
