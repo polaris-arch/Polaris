@@ -24,15 +24,12 @@
 //! 不复用主窗的 `index.html` —— 否则 380×184 的 toast 里会挂载整个 React 应用（含 i18n/路由/
 //! 全部 provider），既慢又会让主窗的白屏自愈门（`window_health.rs` 只认 label=="main"）误判。
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex, OnceLock,
-};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use polaris_updater::popup::action::dismiss_orphaned_popup;
 use polaris_updater::popup::{
     PopupBootstrap, PopupPublication, PopupTransport, PopupWindowPresence, RuntimePopupSession,
-    UpdatePopupState, POPUP_WIDTH,
+    TrackedPopupWindow, UpdatePopupState, POPUP_WIDTH,
 };
 use tauri::{AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -48,12 +45,7 @@ const POPUP_PAGE: &str = "update-popup.html";
 /// Tauri 实现的 [`PopupTransport`]：经 `emit_to(label, ...)` 推状态、经窗口句柄改窗高。
 pub struct TauriPopupTransport {
     app: AppHandle,
-    window: OnceLock<TrackedPopupWindow>,
-}
-
-struct TrackedPopupWindow {
-    handle: tauri::WebviewWindow,
-    destroyed: Arc<AtomicBool>,
+    window: OnceLock<TrackedPopupWindow<tauri::WebviewWindow>>,
 }
 
 impl std::fmt::Debug for TauriPopupTransport {
@@ -73,33 +65,26 @@ impl TauriPopupTransport {
     }
 
     fn attach_window(&self, window: tauri::WebviewWindow) -> Result<(), String> {
-        let destroyed = Arc::new(AtomicBool::new(false));
-        let destroyed_by_host = Arc::clone(&destroyed);
         // Track this exact handle, not its reusable label. A request to close
         // may be refused; only the destruction event is authoritative.
-        window.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                destroyed_by_host.store(true, Ordering::Release);
-            }
+        let bound = TrackedPopupWindow::track(window, |window, witness| {
+            window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    witness.observe_destroyed();
+                }
+            });
         });
         self.window
-            .set(TrackedPopupWindow {
-                handle: window,
-                destroyed,
-            })
+            .set(bound)
             .map_err(|_| "更新弹窗已绑定".to_owned())
     }
 }
 
 impl PopupTransport for TauriPopupTransport {
     fn window_presence(&self) -> PopupWindowPresence {
-        match self.window.get() {
-            None => PopupWindowPresence::Unknown,
-            Some(window) if window.destroyed.load(Ordering::Acquire) => {
-                PopupWindowPresence::Destroyed
-            }
-            Some(_) => PopupWindowPresence::Attached,
-        }
+        self.window
+            .get()
+            .map_or(PopupWindowPresence::Unknown, TrackedPopupWindow::presence)
     }
 
     fn send_state(&self, publication: PopupPublication<'_>) -> Result<(), String> {
@@ -114,7 +99,7 @@ impl PopupTransport for TauriPopupTransport {
             // 窗口已销毁：对齐上游 `sendPopupState` 的 destroyed 检查（静默跳过，不报错升级）。
             return Ok(());
         };
-        win.handle.set_size(tauri::LogicalSize::new(
+        win.handle().set_size(tauri::LogicalSize::new(
             f64::from(POPUP_WIDTH),
             f64::from(height),
         ))
@@ -127,7 +112,7 @@ impl PopupTransport for TauriPopupTransport {
             .get()
             .ok_or_else(|| "更新弹窗未绑定".to_owned())?;
         // The stored Wry handle targets its native ID, never a current label lookup.
-        queue_popup_close(&window.handle)
+        queue_popup_close(window.handle())
     }
 }
 

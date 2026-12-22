@@ -2164,7 +2164,10 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     assert!(top_level_fn_body(&ingress, "pub async fn update_popup_show(")
         .contains("show_update_popup(&app, u, st)"));
     let attach = impl_method_body(&host, "    fn attach_window(");
-    assert!(attach.contains("tauri::WindowEvent::Destroyed"));
+    assert!(attach.contains("TrackedPopupWindow::track(window, |window, witness|"));
+    assert!(attach.contains("window.on_window_event("));
+    assert!(attach.contains("if matches!(event, tauri::WindowEvent::Destroyed) {"));
+    assert_eq!(attach.matches("witness.observe_destroyed()").count(), 1);
     assert!(!attach.contains("get_webview_window"));
     assert!(!host.contains("fn close_update_popup_if_current("));
     assert!(!host.contains("fn close_update_popup("));
@@ -2182,7 +2185,7 @@ fn popup_runtime_erases_only_its_transport_and_closes_the_bound_window() {
     assert!(!close.contains("get_webview_window"));
     let close = impl_method_body(&host, "    fn enqueue_close(&self) -> Result<(), String>");
     let stored_handle = close.find(".window").unwrap();
-    let queue = close.find("queue_popup_close(&window.handle)").unwrap();
+    let queue = close.find("queue_popup_close(window.handle())").unwrap();
     assert!(stored_handle < queue);
     assert!(!close.contains("get_webview_window"));
 }

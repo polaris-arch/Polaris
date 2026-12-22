@@ -1,4 +1,37 @@
 use super::*;
+
+#[test]
+fn queued_close_is_not_destruction_and_the_old_event_cannot_mark_a_new_handle() {
+    let attach = |handle| {
+        let mut callback = None;
+        let bound = TrackedPopupWindow::track(handle, |exact, witness| {
+            assert_eq!(*exact, handle);
+            callback = Some(witness);
+        });
+        (bound, callback.expect("bound destruction observer"))
+    };
+
+    let (first, first_destroyed) = attach(41);
+    let mut close_queue = Vec::new();
+    close_queue.push(*first.handle());
+    assert_eq!(close_queue, [41]);
+    assert_eq!(first.presence(), PopupWindowPresence::Attached);
+
+    let (second, second_destroyed) = attach(42);
+    first_destroyed.observe_destroyed();
+    first_destroyed.observe_destroyed();
+    assert_eq!(first.presence(), PopupWindowPresence::Destroyed);
+    assert_eq!(second.presence(), PopupWindowPresence::Attached);
+
+    second_destroyed.observe_destroyed();
+    assert_eq!(second.presence(), PopupWindowPresence::Destroyed);
+}
+
+#[test]
+fn destruction_during_registration_is_not_lost_when_the_binding_is_published() {
+    let bound = TrackedPopupWindow::track(41, |_, witness| witness.observe_destroyed());
+    assert_eq!(bound.presence(), PopupWindowPresence::Destroyed);
+}
 use std::cell::{Cell, RefCell};
 
 /// 记录型 transport：把推送过的状态与窗高留痕，供断言。

@@ -38,7 +38,10 @@
 //! 语义与上游一致：先写 `last_state`、再推 renderer（对齐 `UpdateService.ts:637` 的「写在 destroyed 检查之前」）。
 
 use crate::state::PopupPhase;
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 /// 弹窗宽度（= 上游 `UPDATE_POPUP_WIDTH`，`update-popup-layout.ts:11`）。
 pub const POPUP_WIDTH: u32 = 380;
@@ -490,6 +493,46 @@ pub enum PopupWindowPresence {
     Destroyed,
     /// The transport has not established lifecycle evidence.
     Unknown,
+}
+
+/// One exact host window and the evidence attached to it at creation. The
+/// platform still owns window operations and the authority to report destruction.
+pub struct TrackedPopupWindow<W> {
+    handle: W,
+    destroyed: Arc<AtomicBool>,
+}
+
+/// Bound once to the window's real destruction callback. A close request,
+/// successful enqueue, hide or a reused label is not this observation.
+pub struct PopupDestroyedWitness(Arc<AtomicBool>);
+
+impl PopupDestroyedWitness {
+    pub fn observe_destroyed(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+impl<W> TrackedPopupWindow<W> {
+    /// Install the window-specific observer before publishing this binding.
+    pub fn track(handle: W, register: impl FnOnce(&W, PopupDestroyedWitness)) -> Self {
+        let destroyed = Arc::new(AtomicBool::new(false));
+        register(&handle, PopupDestroyedWitness(Arc::clone(&destroyed)));
+        Self { handle, destroyed }
+    }
+
+    #[must_use]
+    pub fn handle(&self) -> &W {
+        &self.handle
+    }
+
+    #[must_use]
+    pub fn presence(&self) -> PopupWindowPresence {
+        if self.destroyed.load(Ordering::Acquire) {
+            PopupWindowPresence::Destroyed
+        } else {
+            PopupWindowPresence::Attached
+        }
+    }
 }
 
 /// 状态推送通道（宿主注入真实 Tauri `emit_to`；测试注入记录器）。

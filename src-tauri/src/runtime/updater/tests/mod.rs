@@ -83,13 +83,17 @@ fn updater_terminal_popup_close_refusal_keeps_the_exact_publication() {
 
 #[test]
 fn updater_uses_observed_popup_presence_before_selecting_a_provider() {
-    use polaris_updater::popup::{PopupPublication, PopupTransport, PopupWindowPresence};
+    use polaris_updater::popup::{
+        PopupPublication, PopupTransport, PopupWindowPresence, TrackedPopupWindow,
+    };
 
-    struct Presentation(PopupWindowPresence);
+    struct Presentation(Option<TrackedPopupWindow<u64>>);
 
     impl PopupTransport for Presentation {
         fn window_presence(&self) -> PopupWindowPresence {
             self.0
+                .as_ref()
+                .map_or(PopupWindowPresence::Unknown, TrackedPopupWindow::presence)
         }
 
         fn send_state(&self, _: PopupPublication<'_>) -> Result<(), String> {
@@ -102,7 +106,14 @@ fn updater_uses_observed_popup_presence_before_selecting_a_provider() {
     }
 
     fn session(presence: PopupWindowPresence, state: UpdatePopupState) -> RuntimePopupSession {
-        let mut session = RuntimePopupSession::new(Arc::new(Presentation(presence)));
+        let window = (presence != PopupWindowPresence::Unknown).then(|| {
+            TrackedPopupWindow::track(41, |_, witness| {
+                if presence == PopupWindowPresence::Destroyed {
+                    witness.observe_destroyed();
+                }
+            })
+        });
+        let mut session = RuntimePopupSession::new(Arc::new(Presentation(window)));
         let _ = session.seed(state);
         session
     }
@@ -133,12 +144,17 @@ fn updater_uses_observed_popup_presence_before_selecting_a_provider() {
         }
     }
 
-    let closed = session(
-        PopupWindowPresence::Destroyed,
-        UpdatePopupState::remind("v2", "v1"),
-    );
-    let previous = closed.generation();
-    *runtime.popup.lock().unwrap() = Some(closed);
+    let mut destruction = None;
+    let attached = TrackedPopupWindow::track(41, |_, witness| destruction = Some(witness));
+    let mut existing = RuntimePopupSession::new(Arc::new(Presentation(Some(attached))));
+    let _ = existing.seed(UpdatePopupState::remind("v2", "v1"));
+    let previous = existing.generation();
+    *runtime.popup.lock().unwrap() = Some(existing);
+    runtime
+        .present_popup(state(), |_| panic!("no replacement before native destruction"))
+        .unwrap();
+    assert_eq!(reads(), Some((previous, Some("v3".into()))));
+    destruction.expect("observer registered during attachment").observe_destroyed();
     runtime
         .present_popup(state(), |state| Ok(session(PopupWindowPresence::Attached, state)))
         .unwrap();
