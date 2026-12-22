@@ -238,24 +238,31 @@ pub(crate) async fn proxy_stop_unconditional(
     app: AppHandle,
     state: State<'_, AppRuntime>,
 ) -> Result<ApiResponse<()>, ()> {
+    Ok(stop_runtime_with_stopped_signal(&state, || {
+        let _ = app.emit(EVENT_PROXY_STOPPED, json!({}));
+    })
+    .await)
+}
+
+/// Stop or cancel through the existing application owner. The host supplies
+/// only its existing stopped signal; a failed stop never publishes it.
+pub(crate) async fn stop_runtime_with_stopped_signal(
+    state: &AppRuntime,
+    on_stopped: impl FnOnce(),
+) -> ApiResponse<()> {
     let proxy = state.proxy.clone();
     // Stop the session that is running, not one it has already replaced.
     #[cfg(target_os = "ios")]
     proxy.retire_replaced_ios_session().await;
     #[cfg(target_os = "android")]
     proxy.retire_closed_android_core().await;
-    Ok(match proxy.stop().await {
+    match proxy.stop().await {
         Ok(()) => {
-            let _ = app.emit(EVENT_PROXY_STOPPED, json!({}));
-            ApiResponse {
-                success: true,
-                data: None,
-                error: None,
-                code: None,
-            }
+            on_stopped();
+            ok_void()
         }
         Err(e) => ApiResponse::err(e),
-    })
+    }
 }
 
 fn stop_expectation(
