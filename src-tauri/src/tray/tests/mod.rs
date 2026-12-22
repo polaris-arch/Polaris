@@ -392,6 +392,65 @@ fn legacy_and_native_tray_actions_share_the_real_typed_main_window_port() {
     assert!(boot.contains("builder.initialization_script(tray::tray_screen_boot_script(screen))"));
 }
 
+#[test]
+fn web_tray_check_maps_typed_receipts_to_the_existing_json_envelopes() {
+    use super::commands::tray_update_wire_response;
+    use crate::i18n::key as k;
+
+    for (receipt, expected) in [
+        (TrayUpdateCheckReceipt::NoUpdate, false),
+        (TrayUpdateCheckReceipt::PopupPresented, true),
+    ] {
+        let wire = tray_update_wire_response(Ok(receipt), |_| panic!("success never localizes"));
+        assert_eq!(
+            serde_json::to_value(wire).unwrap(),
+            serde_json::json!({ "success": true, "data": expected })
+        );
+    }
+
+    for (failure, code) in [
+        (
+            TrayUpdateCheckFailure::CheckFailed,
+            k::TRAY_UPDATE_CHECK_FAILED,
+        ),
+        (
+            TrayUpdateCheckFailure::IncompleteUpdateInfo,
+            k::NATIVE_UPDATE_INFO_INCOMPLETE,
+        ),
+        (
+            TrayUpdateCheckFailure::PopupFailed,
+            k::NATIVE_UPDATE_POPUP_FAILED,
+        ),
+    ] {
+        let wire = tray_update_wire_response(Err(failure), |key| t(Lang::EnUS, key));
+        assert_eq!(
+            serde_json::to_value(wire).unwrap(),
+            serde_json::json!({ "success": false, "error": t(Lang::EnUS, code), "code": code })
+        );
+    }
+}
+
+#[test]
+fn actual_web_tray_check_invokes_the_typed_workflow_before_encoding() {
+    let source = crate::test_support::crate_code("tray/commands.rs");
+    let wrapper =
+        crate::commands::guard_scan::top_level_fn_body(&source, "pub async fn tray_check_update(");
+    let runtime = wrapper.find("app.state::<crate::runtime::AppRuntime>()").unwrap();
+    let version = wrapper.find("app.package_info().version.to_string()").unwrap();
+    let workflow = wrapper.find("check_for_tray_update(&state, current,").unwrap();
+    let popup = wrapper.find("crate::commands::update_popup_show(").unwrap();
+    let wire = wrapper.find("tray_update_wire_response(receipt,").unwrap();
+    assert!(runtime < version && version < workflow && workflow < popup && popup < wire);
+    assert_eq!(wrapper.matches("crate::commands::update_popup_show(").count(), 1);
+    assert!(!wrapper.contains("run_app_update_check("));
+    let runner = crate::commands::guard_scan::top_level_fn_body(
+        &source,
+        "pub(crate) async fn check_for_tray_update<F>(",
+    );
+    assert!(!runner.contains("app.") && !runner.contains("update_popup_show("));
+    assert!(runner.contains("present_popup(version, current, include_prerelease).await"));
+}
+
 // ── 「检查更新」结果文案：五语齐备 + 成功/失败不得同形 ────────────────────────
 
 #[test]

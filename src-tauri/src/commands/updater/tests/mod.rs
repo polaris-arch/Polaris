@@ -1039,28 +1039,49 @@ fn every_internal_update_check_preserves_channel_and_disables_current_version_re
         }
     }
 
-    for (file, anchor, tail) in [
-        ("runtime/startup_tasks.rs", "fn spawn_auto_check_update(", "spawn_auto_download("),
-        ("tray/commands.rs", "pub async fn tray_check_update(", "ApiResponse::ok(true)"),
-    ] {
-        let body = top_level_fn_body(&crate::test_support::crate_code(file), anchor);
-        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-        assert_eq!(compact.matches("app.package_info().version.to_string()").count(), 1, "{file}");
-        assert!(compact.contains("AppUpdateCheckRequest::newer(current.clone(),Some(include_prerelease),)"), "{file}");
-        assert_eq!(body.matches("app_update_channel_is_prerelease(&config)").count(), 1, "{file}");
-        assert!(!body.contains("AppUpdateCheckRequest::from_ipc("), "{file}");
-        let check = "run_app_update_check(";
-        assert_eq!(body.matches(check).count(), 1, "{file}");
-        let at = body.find(check).unwrap();
-        let args = call_args(&body, at + "run_app_update_check".len());
-        assert_eq!(args, ["&state", "request"], "{file}");
-        let success = body.find("if !resp.success").unwrap();
-        let version = body.find(".pointer(\"/updateInfo/version\")").unwrap();
-        let popup = body.find("crate::commands::update_popup_show(").unwrap();
-        assert_eq!(body.matches("crate::commands::update_popup_show(").count(), 1, "{file}");
-        let tail = body.find(tail).unwrap();
-        assert!(at < success && success < version && version < popup && popup < tail, "{file}");
-    }
+    let (file, anchor, tail) = (
+        "runtime/startup_tasks.rs",
+        "fn spawn_auto_check_update(",
+        "spawn_auto_download(",
+    );
+    let body = top_level_fn_body(&crate::test_support::crate_code(file), anchor);
+    let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+    assert_eq!(compact.matches("app.package_info().version.to_string()").count(), 1, "{file}");
+    assert!(compact.contains("AppUpdateCheckRequest::newer(current.clone(),Some(include_prerelease),)"), "{file}");
+    assert_eq!(body.matches("app_update_channel_is_prerelease(&config)").count(), 1, "{file}");
+    assert!(!body.contains("AppUpdateCheckRequest::from_ipc("), "{file}");
+    let check = "run_app_update_check(";
+    assert_eq!(body.matches(check).count(), 1, "{file}");
+    let at = body.find(check).unwrap();
+    let args = call_args(&body, at + "run_app_update_check".len());
+    assert_eq!(args, ["&state", "request"], "{file}");
+    let success = body.find("if !resp.success").unwrap();
+    let version = body.find(".pointer(\"/updateInfo/version\")").unwrap();
+    let popup = body.find("crate::commands::update_popup_show(").unwrap();
+    assert_eq!(body.matches("crate::commands::update_popup_show(").count(), 1, "{file}");
+    let tail = body.find(tail).unwrap();
+    assert!(at < success && success < version && version < popup && popup < tail, "{file}");
+
+    let tray = top_level_fn_body(
+        &crate::test_support::crate_code("tray/commands.rs"),
+        "pub(crate) async fn check_for_tray_update<F>(",
+    );
+    let compact: String = tray.chars().filter(|c| !c.is_whitespace()).collect();
+    assert_eq!(tray.matches("app_update_channel_is_prerelease(&config)").count(), 1);
+    assert!(compact.contains("AppUpdateCheckRequest::newer(current.clone(),Some(include_prerelease),)"));
+    assert!(!tray.contains("AppUpdateCheckRequest::from_ipc("));
+    let check = "run_app_update_check(";
+    assert_eq!(tray.matches(check).count(), 1);
+    let at = tray.find(check).unwrap();
+    let args = call_args(&tray, at + "run_app_update_check".len());
+    assert_eq!(args, ["state", "request"]);
+    let success = tray.find("if !resp.success").unwrap();
+    let version = tray.find(".pointer(\"/updateInfo/version\")").unwrap();
+    let callback = "present_popup(version, current, include_prerelease).await";
+    assert_eq!(tray.matches(callback).count(), 1);
+    let popup = tray.find(callback).unwrap();
+    let receipt = tray.find("Ok(TrayUpdateCheckReceipt::PopupPresented)").unwrap();
+    assert!(at < success && success < version && version < popup && popup < receipt);
 
     let popup = top_level_fn_body(src(), "pub(crate) async fn dispatch_popup_input(");
     let compact: String = popup.chars().filter(|c| !c.is_whitespace()).collect();

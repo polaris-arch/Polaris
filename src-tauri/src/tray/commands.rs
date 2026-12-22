@@ -175,48 +175,105 @@ pub fn tray_screen_boot_script(target: TrayMainTarget) -> String {
     format!("window.__POLARIS_TRAY_SCREEN__ = '{screen}';\n")
 }
 
-/// 「检查更新」（A1）：托盘浮层与**原生兜底菜单**共用的唯一实现。
-///
-/// 返回 `true` 表示发现更新并弹出了提醒窗，`false` 表示本次检查暂无可用更新。
-/// 检查或弹窗失败通过错误信封返回。
-///
-/// # 为什么这条链落在 Rust 而不是浮层的 JS 里
-///
-/// 弹提醒窗要的是 `update_popup_show(version, currentVersion)`，其中 `currentVersion` 的真值是
-/// `app.package_info().version` —— 在主进程手里。放前端就得先绕一趟 `version_get_info` 再拼参数，
-/// 平白多一条可能与 `startup_tasks` 那条链读出不同值的路径。
-///
-/// 链本身与 `startup_tasks::spawn_update_check` 逐段相同（check → hasUpdate → version → popup），
-/// 含「`hasUpdate:true` 却缺 version = 后端契约破损，宁可不弹也不弹个空版本号」这条边界。
-/// 预发布口径从 `config.appUpdateChannel` 读取，并随本次提醒写进弹窗会话；用户点“更新”时按
-/// 会话里记录的口径复查，不受期间配置变化影响。
-///
-/// 失败回执携带文案键，原生通知按显示时的语言翻译，浮层按成功与否显示简短徽标。原始诊断留在日志。
+/// Renderer-neutral receipt for the existing tray check. A successful popup
+/// receipt certifies the update window presenter returned success, not that a
+/// new update is merely available or that anything has been installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayUpdateCheckReceipt {
+    NoUpdate,
+    PopupPresented,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrayUpdateCheckFailure {
+    CheckFailed,
+    IncompleteUpdateInfo,
+    PopupFailed,
+}
+
+impl TrayUpdateCheckFailure {
+    pub(crate) const fn message_key(self) -> &'static str {
+        match self {
+            Self::CheckFailed => key::TRAY_UPDATE_CHECK_FAILED,
+            Self::IncompleteUpdateInfo => key::NATIVE_UPDATE_INFO_INCOMPLETE,
+            Self::PopupFailed => key::NATIVE_UPDATE_POPUP_FAILED,
+        }
+    }
+}
+
+pub(super) fn tray_update_wire_response(
+    receipt: Result<TrayUpdateCheckReceipt, TrayUpdateCheckFailure>,
+    localize: impl FnOnce(&'static str) -> String,
+) -> ApiResponse<bool> {
+    match receipt {
+        Ok(TrayUpdateCheckReceipt::NoUpdate) => ApiResponse::ok(false),
+        Ok(TrayUpdateCheckReceipt::PopupPresented) => ApiResponse::ok(true),
+        Err(error) => {
+            let key = error.message_key();
+            ApiResponse::err_with_code(localize(key), key)
+        }
+    }
+}
+
+/// Preserve the original WebView invoke envelope. The floating tray uses
+/// true to make way for the popup, false for the no-update badge, and an
+/// error for its inline failure badge.
 #[tauri::command]
 pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
-    let failure = |text_key| ApiResponse::err_with_code(t(app_lang(&app), text_key), text_key);
     let state = app.state::<crate::runtime::AppRuntime>();
+    let current = app.package_info().version.to_string();
+    let receipt = check_for_tray_update(&state, current, |version, current, include_prerelease| {
+        let popup_app = app.clone();
+        async move {
+            let response = crate::commands::update_popup_show(
+                popup_app,
+                version,
+                current,
+                Some(include_prerelease),
+            )
+            .await;
+            if response.success {
+                Ok(())
+            } else {
+                Err(response.error.unwrap_or_else(|| "no error detail".to_owned()))
+            }
+        }
+    })
+    .await;
+    tray_update_wire_response(receipt, |key| t(app_lang(&app), key))
+}
+
+/// Renderer callers must use the same live updater, package version, configured
+/// release channel and real popup presenter. Call from the existing async
+/// lane, not synchronously inside the tray event callback.
+pub(crate) async fn check_for_tray_update<F>(
+    state: &crate::runtime::AppRuntime,
+    current: String,
+    present_popup: impl FnOnce(String, String, bool) -> F,
+) -> Result<TrayUpdateCheckReceipt, TrayUpdateCheckFailure>
+where
+    F: std::future::Future<Output = Result<(), String>>,
+{
     let include_prerelease = state
         .config()
         .load_full()
         .map(|config| crate::commands::updater::app_update_channel_is_prerelease(&config))
         .unwrap_or(false);
-    let current = app.package_info().version.to_string();
     let request = crate::commands::updater::AppUpdateCheckRequest::newer(
         current.clone(),
         Some(include_prerelease),
     );
-    let resp = crate::commands::updater::run_app_update_check(&state, request).await;
+    let resp = crate::commands::updater::run_app_update_check(state, request).await;
     if !resp.success {
         log::warn!(
             "托盘检查更新失败: {}",
             resp.error.as_deref().unwrap_or("no error detail")
         );
-        return failure(key::TRAY_UPDATE_CHECK_FAILED);
+        return Err(TrayUpdateCheckFailure::CheckFailed);
     }
     let data = resp.data.unwrap_or(Value::Null);
     if data.get("hasUpdate").and_then(Value::as_bool) != Some(true) {
-        return ApiResponse::ok(false);
+        return Ok(TrayUpdateCheckReceipt::NoUpdate);
     }
     let Some(version) = data
         .pointer("/updateInfo/version")
@@ -224,19 +281,14 @@ pub async fn tray_check_update(app: AppHandle) -> ApiResponse<bool> {
         .map(str::to_string)
     else {
         log::warn!("托盘检查更新：hasUpdate 为真但缺 updateInfo.version，跳过弹窗");
-        return failure(key::NATIVE_UPDATE_INFO_INCOMPLETE);
+        return Err(TrayUpdateCheckFailure::IncompleteUpdateInfo);
     };
-    let r =
-        crate::commands::update_popup_show(app.clone(), version, current, Some(include_prerelease))
-            .await;
-    if r.success {
-        ApiResponse::ok(true)
-    } else {
-        log::warn!(
-            "托盘打开更新提醒失败: {}",
-            r.error.as_deref().unwrap_or("no error detail")
-        );
-        failure(key::NATIVE_UPDATE_POPUP_FAILED)
+    match present_popup(version, current, include_prerelease).await {
+        Ok(()) => Ok(TrayUpdateCheckReceipt::PopupPresented),
+        Err(error) => {
+            log::warn!("托盘打开更新提醒失败: {error}");
+            Err(TrayUpdateCheckFailure::PopupFailed)
+        }
     }
 }
 
