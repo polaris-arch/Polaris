@@ -65,6 +65,7 @@ fn only_the_four_existing_wire_targets_are_accepted() {
         "../settings",
         "helper-recovery/install",
         "Helper-Recovery",
+        "reveal-from-native-menu",
     ] {
         assert_eq!(TrayMainTarget::from_wire(unknown), None);
         assert_eq!(
@@ -130,5 +131,21 @@ fn explicit_show_never_touches_pending_or_notifies() {
             );
             assert_eq!(host.pending, pending);
         }
+    }
+}
+
+#[test]
+fn native_menu_reveal_only_uses_the_same_show_port() {
+    let pending = Some(TrayMainTarget::HelperRecovery);
+    for exists in [false, true] {
+        let mut host = RecordedHost {
+            exists,
+            pending,
+            ..Default::default()
+        };
+        TrayMainRequest::RevealFromNativeMenu.dispatch(&mut host);
+        assert_eq!(host.calls, [Call::ShowMain]);
+        assert!(host.exists);
+        assert_eq!(host.pending, pending);
     }
 }

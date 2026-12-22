@@ -1135,7 +1135,9 @@ fn native_update_notice(
 /// 第二实现 —— 那正是本仓反复出现的分叉源。
 pub(crate) fn run_menu_action(app: &tauri::AppHandle, action: MenuAction) {
     match action {
-        MenuAction::Show => show_main_window(app),
+        MenuAction::Show => {
+            tray::present_main_from_tray(app, TrayMainRequest::RevealFromNativeMenu);
+        }
         MenuAction::Quit => crate::exit_lifecycle::queue_quit(app),
         MenuAction::ManageNodes => {
             let lang = i18n::app_lang(app);

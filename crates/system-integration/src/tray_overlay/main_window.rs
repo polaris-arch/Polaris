@@ -40,6 +40,9 @@ impl TrayMainTarget {
 pub enum TrayMainRequest {
     Show,
     Navigate(TrayMainTarget),
+    /// The native menu is not the custom overlay. Reveal the same window
+    /// without cancelling an overlay lifecycle or touching navigation.
+    RevealFromNativeMenu,
 }
 
 /// Runs on the caller's existing host/event path; no extra window or state
@@ -61,6 +64,10 @@ impl TrayMainRequest {
     }
 
     pub fn dispatch(self, host: &mut impl TrayMainWindowHost) {
+        if self == Self::RevealFromNativeMenu {
+            host.show_main_window();
+            return;
+        }
         let already_open = host.main_window_exists();
         if let Self::Navigate(target) = self {
             host.record_pending_destination(target);

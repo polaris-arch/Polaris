@@ -219,10 +219,21 @@ fn legacy_and_native_tray_actions_share_the_real_typed_main_window_port() {
     assert!(dispatch.contains("request.dispatch(&mut TauriTrayMainHost(app))"));
     let native_src = crate_code("app_tray.rs");
     let native = top_level_fn_body(&native_src, "pub(crate) fn run_menu_action(");
-    assert_eq!(native.matches("tray::present_main_from_tray(").count(), 2);
+    assert_eq!(native.matches("tray::present_main_from_tray(").count(), 3);
     assert!(native.contains("TrayMainRequest::Navigate(TrayMainTarget::Nodes)"));
     assert!(native.contains("TrayMainRequest::Navigate(TrayMainTarget::Settings)"));
-    assert!(native.contains("MenuAction::Show => show_main_window(app)"));
+    assert!(native.contains(concat!(
+        "MenuAction::Show => {\n",
+        "            tray::present_main_from_tray(app, TrayMainRequest::RevealFromNativeMenu);",
+    )));
+    let show = command_src
+        .split_once("fn show_main_window(&mut self) {")
+        .unwrap()
+        .1
+        .split_once("fn notify_existing_main_window(")
+        .unwrap()
+        .0;
+    assert!(show.contains("crate::show_main_window(self.0);"));
 
     let take = top_level_fn_body(&command_src, "pub fn take_pending_screen(");
     assert!(take.contains("s.pending_screen.lock().ok().and_then(|mut g| g.take())"));
