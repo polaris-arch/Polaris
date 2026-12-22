@@ -2098,8 +2098,18 @@ impl LedgerView {
 
 /// 计划状态（状态命令与状态事件共用）。调度器没装上时也答得出来：如实报停滞。
 pub(crate) fn status(app: &AppHandle) -> Value {
-    let core_running = app.state::<AppRuntime>().proxy().status().running;
-    match app.try_state::<Arc<MeasurementScheduler>>() {
+    status_for(app.state::<AppRuntime>().proxy(), || {
+        app.try_state::<Arc<MeasurementScheduler>>()
+            .map(|scheduler| scheduler.inner().as_ref())
+    })
+}
+
+pub(crate) fn status_for<'a>(
+    proxy: &crate::runtime::proxy::ProxyRuntime,
+    scheduler: impl FnOnce() -> Option<&'a MeasurementScheduler>,
+) -> Value {
+    let core_running = proxy.status().running;
+    match scheduler() {
         Some(scheduler) => {
             let now = scheduler.now();
             let shared = scheduler.lock();

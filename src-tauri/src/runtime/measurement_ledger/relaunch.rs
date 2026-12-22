@@ -159,56 +159,55 @@ fn view(
     .with_core_binary_sha256(binary_sha256)
 }
 
-/// App 离开前台时调用：被划掉或被系统回收之前必经这一步。
+/// Save the current owner’s displayed values off the UIKit/main thread.
 #[cfg(target_os = "ios")]
-pub(crate) fn save(app: tauri::AppHandle) {
-    tauri::async_runtime::spawn_blocking(move || {
-        use tauri::Manager;
-        let runtime = app.state::<crate::runtime::AppRuntime>();
-        let proxy = runtime.proxy();
-        let generation = proxy.core_generation();
-        let observed = proxy.ios_observed_read(generation);
-        let Some(session) =
-            proxy.with_ios_traffic_history_owner(generation, observed.as_deref(), |owner| {
-                session_key(
-                    &owner.session_id,
-                    &owner.request_id,
-                    owner.extension_generation,
-                )
-            })
-        else {
-            return;
-        };
-        let (Ok(config), Some(snapshot)) = (
-            runtime.config().current_snapshot(),
-            super::display::snapshot(&app).data,
-        ) else {
-            return;
-        };
-        let view = view(&config, generation, None);
-        let saved = super::global().shown_values(
-            &snapshot["rows"],
-            session,
-            view.url_digest.clone(),
-            view.main_connections(),
-        );
-        if saved.values.is_empty() {
-            return;
-        }
-        let written = serde_json::to_string(&saved)
+pub(crate) fn save_from_owners(
+    config_manager: &crate::runtime::config::ConfigManager,
+    proxy: &crate::runtime::proxy::ProxyRuntime,
+    scheduler: Option<&crate::runtime::measurement_scheduler::MeasurementScheduler>,
+) {
+    let generation = proxy.core_generation();
+    let observed = proxy.ios_observed_read(generation);
+    let Some(session) =
+        proxy.with_ios_traffic_history_owner(generation, observed.as_deref(), |owner| {
+            session_key(
+                &owner.session_id,
+                &owner.request_id,
+                owner.extension_generation,
+            )
+        })
+    else {
+        return;
+    };
+    let (Ok(config), Some(snapshot)) = (
+        config_manager.current_snapshot(),
+        super::display::snapshot_for(config_manager, proxy, || scheduler).data,
+    ) else {
+        return;
+    };
+    let view = view(&config, generation, None);
+    let saved = super::global().shown_values(
+        &snapshot["rows"],
+        session,
+        view.url_digest.clone(),
+        view.main_connections(),
+    );
+    if saved.values.is_empty() {
+        return;
+    }
+    let written = serde_json::to_string(&saved)
+        .map_err(|error| error.to_string())
+        .and_then(|text| {
+            polaris_store::fs::durable_atomic_write(
+                &config_manager.dir().join(FILE),
+                &text,
+                "relaunch",
+            )
             .map_err(|error| error.to_string())
-            .and_then(|text| {
-                polaris_store::fs::durable_atomic_write(
-                    &runtime.config().dir().join(FILE),
-                    &text,
-                    "relaunch",
-                )
-                .map_err(|error| error.to_string())
-            });
-        if let Err(error) = written {
-            log::warn!("测速值未能留给下次打开：{error}");
-        }
-    });
+        });
+    if let Err(error) = written {
+        log::warn!("测速值未能留给下次打开：{error}");
+    }
 }
 
 /// 首次接管一个仍在运行的会话时调用。

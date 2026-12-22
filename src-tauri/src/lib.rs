@@ -1807,7 +1807,21 @@ pub fn run() {
                 stats.set_ios_stats_foreground(false);
             }
             #[cfg(target_os = "ios")]
-            runtime::measurement_ledger::relaunch::save(app_handle.clone());
+            {
+                let state = app_handle.state::<AppRuntime>();
+                let config = std::sync::Arc::clone(&state.config);
+                let proxy = std::sync::Arc::clone(&state.proxy);
+                let scheduler = app_handle
+                    .try_state::<Arc<runtime::measurement_scheduler::MeasurementScheduler>>()
+                    .map(|scheduler| scheduler.inner().clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    runtime::measurement_ledger::relaunch::save_from_owners(
+                        &config,
+                        &proxy,
+                        scheduler.as_deref(),
+                    );
+                });
+            }
             if let Some(scheduler) =
                 app_handle.try_state::<Arc<runtime::measurement_scheduler::MeasurementScheduler>>()
             {

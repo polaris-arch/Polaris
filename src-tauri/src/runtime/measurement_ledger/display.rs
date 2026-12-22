@@ -19,6 +19,8 @@ use crate::runtime::{
     measurement_scheduler::{
         self, freshness_period_index, indexed_entry_freshness_cap_ms, LedgerView,
     },
+    config::ConfigManager,
+    proxy::ProxyRuntime,
     AppRuntime,
 };
 
@@ -260,8 +262,18 @@ impl MeasurementLedger {
 /// no apparently current rows; the window feed will read again on its next event.
 pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
     let runtime = app.state::<AppRuntime>();
-    let proxy = runtime.proxy();
-    let config = match runtime.config().current_snapshot() {
+    snapshot_for(runtime.config(), runtime.proxy(), || {
+        app.try_state::<std::sync::Arc<measurement_scheduler::MeasurementScheduler>>()
+            .map(|scheduler| scheduler.inner().as_ref())
+    })
+}
+
+pub(super) fn snapshot_for<'a>(
+    config_manager: &ConfigManager,
+    proxy: &ProxyRuntime,
+    scheduler: impl FnOnce() -> Option<&'a measurement_scheduler::MeasurementScheduler>,
+) -> ApiResponse<Value> {
+    let config = match config_manager.current_snapshot() {
         Ok(config) => config,
         Err(error) => return ApiResponse::err(error.to_string()),
     };
@@ -342,13 +354,12 @@ pub(crate) fn snapshot(app: &AppHandle) -> ApiResponse<Value> {
             config_content_hash_from_canonical(&text),
         )
     };
-    let schedule = measurement_scheduler::status(app);
+    let schedule = measurement_scheduler::status_for(proxy, scheduler);
     let after = proxy.status();
     let cold_after = (!after.running)
         .then(|| proxy.ios_measurement_display_context())
         .flatten();
-    let consistent = runtime
-        .config()
+    let consistent = config_manager
         .with_current(|value| value == config.as_ref())
         .unwrap_or(false)
         && before.running == after.running
