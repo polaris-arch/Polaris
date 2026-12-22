@@ -19,6 +19,35 @@ fn maximize_observation_only_commits_real_transitions() {
 }
 
 #[test]
+fn native_os_arguments_use_the_product_query_precedence_without_starting_a_host() {
+    use std::ffi::OsString;
+
+    let native = ["--linux-desktop-admission", "--help", "-V"].map(OsString::from);
+    assert_eq!(desktop_cli_query(&native), Some(DesktopCliQuery::Version));
+    assert_eq!(
+        desktop_cli_query(&[OsString::from("-h")]),
+        Some(DesktopCliQuery::Help),
+    );
+    assert_eq!(desktop_cli_query(&[OsString::from("--headless-check")]), None);
+    assert_eq!(
+        desktop_cli_query(&[OsString::from("--prepare-deb-removal")]),
+        None,
+    );
+    assert_eq!(desktop_cli_query(&[OsString::from("--unknown")]), None);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let lookalike = OsString::from_vec(b"--version\xff".to_vec());
+        assert_eq!(desktop_cli_query(&[lookalike]), None);
+    }
+    assert_eq!(
+        desktop_cli_version_line(),
+        concat!("Polaris ", env!("CARGO_PKG_VERSION")),
+    );
+    assert!(cli_help_text().starts_with(desktop_cli_version_line()));
+}
+
+#[test]
 fn version_and_help_win_over_everything() {
     // CLI 查询优先级最高：即便无显示 / 带 --hidden 也先返 Version/Help（三平台通用）。
     assert_eq!(

@@ -891,7 +891,7 @@ pub fn run() {
     let has_display = true;
     let arg_hidden = match resolve_startup(&args, has_display) {
         StartupAction::Version => {
-            println!("Polaris {}", env!("CARGO_PKG_VERSION"));
+            println!("{}", startup::desktop_cli_version_line());
             return;
         }
         StartupAction::Help => {

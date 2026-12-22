@@ -107,6 +107,35 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
 }
 
 #[test]
+fn informational_commands_exit_before_either_desktop_launches_a_host() {
+    in_order(
+        APP,
+        &[
+            "arg == deb_removal::CHECK_ARG",
+            "let arg_hidden = match resolve_startup",
+            "StartupAction::Version",
+            "startup::desktop_cli_version_line()",
+            "StartupAction::HeadlessExit",
+            "tauri::generate_context!()",
+        ],
+    );
+    in_order(
+        SLINT_RUNNER,
+        &[
+            "match desktop_cli_query(&mode)",
+            "Some(DesktopCliQuery::Version)",
+            "installed package not checked",
+            "return Ok(());",
+            "Some(DesktopCliQuery::Help)",
+            "return Ok(());",
+            "tokio::runtime::Builder::new_multi_thread()",
+            "SlintDesktopHost::isolated()",
+            "run_linux_admitted(&executor)",
+        ],
+    );
+}
+
+#[test]
 fn linux_admitted_runner_only_creates_a_dashboard_owner_inside_the_primary_arm() {
     let admission = between(SLINT_RUNNER, "fn run_linux_admitted(", "fn run_dashboard(");
     in_order(

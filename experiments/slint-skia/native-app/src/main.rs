@@ -32,8 +32,31 @@ fn exit_text(exit: SlintExitLabel) -> ExitLabel {
     }
 }
 
+#[cfg(target_os = "linux")]
+const LAUNCHER_USAGE: &str =
+    "usage: polaris-slint-native-app [--version | --help | --headless-check | --linux-desktop-admission]";
+#[cfg(not(target_os = "linux"))]
+const LAUNCHER_USAGE: &str =
+    "usage: polaris-slint-native-app [--version | --help | --headless-check]";
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use polaris_lib::slint_desktop::{desktop_cli_query, desktop_cli_version_line, DesktopCliQuery};
+
     let mode = std::env::args_os().skip(1).collect::<Vec<_>>();
+    match desktop_cli_query(&mode) {
+        Some(DesktopCliQuery::Version) => {
+            println!(
+                "{} (product build version; installed package not checked)",
+                desktop_cli_version_line(),
+            );
+            return Ok(());
+        }
+        Some(DesktopCliQuery::Help) => {
+            println!("{LAUNCHER_USAGE}");
+            return Ok(());
+        }
+        None => {}
+    }
     let executor = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -48,9 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         #[cfg(target_os = "linux")]
         [mode] if mode == "--linux-desktop-admission" => run_linux_admitted(&executor),
-        _ => Err(
-            "usage: polaris-slint-native-app [--headless-check | --linux-desktop-admission]".into(),
-        ),
+        _ => Err(LAUNCHER_USAGE.into()),
     }
 }
 

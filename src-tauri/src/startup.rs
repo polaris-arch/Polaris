@@ -28,26 +28,51 @@ pub(crate) enum StartupAction {
     Run { hidden: bool },
 }
 
-pub(crate) fn resolve_startup(args: &[String], has_display: bool) -> StartupAction {
-    let has = |flags: &[&str]| args.iter().any(|a| flags.contains(&a.as_str()));
+/// Informational CLI requests never select a profile or construct a desktop host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopCliQuery {
+    Version,
+    Help,
+}
+
+/// Both launchers answer these queries before loading the native UI or an executor.
+pub fn desktop_cli_query<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Option<DesktopCliQuery> {
+    let has = |flags: &[&str]| {
+        args.iter()
+            .any(|argument| flags.iter().any(|flag| argument.as_ref() == std::ffi::OsStr::new(flag)))
+    };
     if has(&["-V", "--version"]) {
-        return StartupAction::Version;
+        Some(DesktopCliQuery::Version)
+    } else if has(&["-h", "--help"]) {
+        Some(DesktopCliQuery::Help)
+    } else {
+        None
     }
-    if has(&["-h", "--help"]) {
-        return StartupAction::Help;
+}
+
+/// Product version, not the isolated launcher's own package version.
+pub fn desktop_cli_version_line() -> &'static str {
+    concat!("Polaris ", env!("CARGO_PKG_VERSION"))
+}
+
+pub(crate) fn resolve_startup(args: &[String], has_display: bool) -> StartupAction {
+    match desktop_cli_query(args) {
+        Some(DesktopCliQuery::Version) => return StartupAction::Version,
+        Some(DesktopCliQuery::Help) => return StartupAction::Help,
+        None => {}
     }
     if !has_display {
         return StartupAction::HeadlessExit;
     }
     StartupAction::Run {
-        hidden: has(&["--hidden"]),
+        hidden: args.iter().any(|argument| argument == "--hidden"),
     }
 }
 
 pub(crate) fn cli_help_text() -> String {
     format!(
-        "Polaris {}\n\nUsage: polaris [options]\n  -V, --version   Show version and exit\n  -h, --help      Show this help and exit\n  --hidden        Start hidden to the system tray\n",
-        env!("CARGO_PKG_VERSION")
+        "{}\n\nUsage: polaris [options]\n  -V, --version   Show version and exit\n  -h, --help      Show this help and exit\n  --hidden        Start hidden to the system tray\n",
+        desktop_cli_version_line()
     )
 }
 
