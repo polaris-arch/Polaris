@@ -9,6 +9,7 @@ use std::{
 };
 
 use crate::{
+    desktop_profile_transfer::AdmittedDesktopWorkspace,
     runtime::{stats::DesktopStatsLease, AppRuntime},
     ui_read::{config_snapshot, runtime_snapshot},
 };
@@ -35,7 +36,14 @@ static STARTED: Mutex<bool> = Mutex::new(false);
 /// Process-owned runtime; windows only borrow by cloning this handle and
 /// independently holding a status attachment.
 #[derive(Clone)]
-pub struct SlintDesktopHost(Arc<AppRuntime>);
+pub struct SlintDesktopHost(Arc<IsolatedDesktopRuntime>);
+
+struct IsolatedDesktopRuntime {
+    runtime: AppRuntime,
+    // Keep the generated workspace alive through every window/poller borrow.
+    // Rust drops the runtime field before the temporary-directory owner.
+    _profile: tempfile::TempDir,
+}
 
 fn resolve_exit(
     actual: Option<&str>,
@@ -62,31 +70,42 @@ pub struct SlintAppearance {
 }
 
 impl SlintDesktopHost {
-    /// Accepts only a fresh test-owned directory. Existing installations,
-    /// imports and privileged service custody are deliberately out of scope.
+    /// Creates the temporary directory itself; there is no caller-provided
+    /// profile, production import, or privileged service custody in staging.
+    /// A staged single-instance entry calls this only after acquiring its lease.
     ///
     /// # Errors
     /// Fails on duplicate process ownership or a nonempty/noncanonical path.
-    pub fn isolated(profile: &Path) -> Result<Self, String> {
+    pub fn isolated() -> Result<Self, String> {
         let mut started = STARTED
             .lock()
             .map_err(|_| "desktop owner lock unavailable".to_string())?;
         if *started {
             return Err("desktop runtime already initialized".into());
         }
-        if !profile.is_absolute()
-            || profile.canonicalize().map_err(|error| error.to_string())? != profile
-            || profile
-                .read_dir()
-                .map_err(|error| error.to_string())?
-                .next()
-                .is_some()
-        {
-            return Err("desktop proof requires a fresh absolute profile".into());
-        }
-        let runtime = Arc::new(AppRuntime::new(profile.to_path_buf())?);
+        let profile = tempfile::Builder::new()
+            .prefix("polaris-slint-native-")
+            .tempdir()
+            .map_err(|error| error.to_string())?;
+        let root = profile
+            .path()
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
+        let workspace = AdmittedDesktopWorkspace::admit_fresh_staging(root)
+            .map_err(|error| error.to_string())?;
+        let runtime = workspace.start_runtime(AppRuntime::new)?;
         *started = true;
-        Ok(Self(runtime))
+        Ok(Self(Arc::new(IsolatedDesktopRuntime {
+            runtime,
+            _profile: profile,
+        })))
+    }
+
+    /// Observe the actual runtime root without granting any profile ingress.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn isolated_profile_path(&self) -> &Path {
+        self.0.runtime.config().dir()
     }
 
     /// Serialize the same rendering view as the original host.
@@ -94,7 +113,7 @@ impl SlintDesktopHost {
     /// # Errors
     /// Returns a serialization failure if the receipt cannot be represented.
     pub fn config(&self) -> Result<Value, serde_json::Error> {
-        serde_json::to_value(config_snapshot(self.0.config()))
+        serde_json::to_value(config_snapshot(self.0.runtime.config()))
     }
 
     /// Resolve appearance after the startup configuration has been read.
@@ -104,6 +123,7 @@ impl SlintDesktopHost {
     pub fn appearance(&self) -> Result<SlintAppearance, String> {
         let (choice, dark_override) = self
             .0
+            .runtime
             .config()
             .with_current(|config| {
                 let choice = config
@@ -131,7 +151,9 @@ impl SlintDesktopHost {
     /// # Errors
     /// Returns a serialization failure if the receipt cannot be represented.
     pub async fn status(&self) -> Result<Value, serde_json::Error> {
-        serde_json::to_value(runtime_snapshot(self.0.config(), self.0.proxy()).await)
+        serde_json::to_value(
+            runtime_snapshot(self.0.runtime.config(), self.0.runtime.proxy()).await,
+        )
     }
 
     /// Read directly from the existing runtime, without a JSON IPC roundtrip.
@@ -143,7 +165,7 @@ impl SlintDesktopHost {
     /// Read the Core and confirmed default-path hint from one authoritative
     /// status receipt. This does not perform a network probe or subscribe.
     pub async fn home_snapshot(&self) -> SlintHomeSnapshot {
-        let receipt = runtime_snapshot(self.0.config(), self.0.proxy()).await;
+        let receipt = runtime_snapshot(self.0.runtime.config(), self.0.runtime.proxy()).await;
         let status = receipt
             .data
             .as_ref()
@@ -173,6 +195,7 @@ impl SlintDesktopHost {
     fn exit_label_for_runtime_id(&self, actual: Option<&str>) -> SlintExitLabel {
         resolve_exit(actual, |id| {
             self.0
+                .runtime
                 .config()
                 .with_current(|config| {
                     config["servers"]
@@ -193,13 +216,13 @@ impl SlintDesktopHost {
         &self,
         expected: &mut PendingRestartExpectation,
     ) -> PendingRestartState {
-        self.0.proxy().observe_pending_restart(expected)
+        self.0.runtime.proxy().observe_pending_restart(expected)
     }
 
     /// Read-only count of Status viewers for the native smoke and diagnostics.
     #[must_use]
     pub fn status_viewers(&self) -> usize {
-        self.0.stats.slint_viewer_count()
+        self.0.runtime.stats.slint_viewer_count()
     }
 
     /// The handle must come from the process-owned Tokio runtime, not a window.
@@ -211,9 +234,17 @@ impl SlintDesktopHost {
         executor: &tokio::runtime::Handle,
     ) -> Result<SlintStatusView, String> {
         self.0
+            .runtime
             .stats
-            .attach_desktop_stats(executor, self.0.proxy.clone(), self.0.config.clone())
-            .map(SlintStatusView)
+            .attach_desktop_stats(
+                executor,
+                self.0.runtime.proxy.clone(),
+                self.0.runtime.config.clone(),
+            )
+            .map(|lease| SlintStatusView {
+                lease,
+                _host: self.clone(),
+            })
     }
 }
 
@@ -222,8 +253,8 @@ impl SlintDesktopHost {
     /// change. Calling from the existing Home pass never schedules a second
     /// poll and unchanged stamps never recalculate node fingerprints.
     pub fn read_pending_if_changed(&self, cursor: &mut SlintPendingCursor) -> SlintPendingRead {
-        let proxy = self.0.proxy();
-        let config = self.0.config();
+        let proxy = self.0.runtime.proxy();
+        let config = self.0.runtime.config();
         cursor.read(
             || PendingStamp {
                 runtime_generation: proxy.core_generation(),
@@ -248,21 +279,25 @@ impl SlintDesktopHost {
 }
 
 /// The only per-window owner. Dropping it detaches the stream, never the Core.
-pub struct SlintStatusView(DesktopStatsLease);
+pub struct SlintStatusView {
+    lease: DesktopStatsLease,
+    // Detach the status worker before relinquishing its workspace borrow.
+    _host: SlintDesktopHost,
+}
 
 impl SlintStatusView {
     pub fn set_visible(&self, visible: bool) {
-        self.0.set_visible(visible);
+        self.lease.set_visible(visible);
     }
 
     /// Only the measured rate projection consumed by this UI.
     pub fn take_rate_observation(&self) -> Option<SlintRateObservation> {
-        self.0.take_rate_observation()
+        self.lease.take_rate_observation()
     }
 
     /// # Errors
     /// Returns a serialization failure for the most recent frame, if any.
     pub fn take_latest(&self) -> Result<Option<Value>, serde_json::Error> {
-        self.0.take_latest()
+        self.lease.take_latest()
     }
 }

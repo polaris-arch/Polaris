@@ -11,15 +11,15 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     i_slint_backend_testing::init_integration_test_with_mock_time();
     let queue_tick = || i_slint_backend_testing::mock_elapsed_time(WINDOW_TICK);
 
-    let profile = tempfile::Builder::new()
-        .prefix("polaris-slint-recall-test-")
-        .tempdir()?;
-    let path = profile.path().canonicalize()?;
     let executor = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let host = SlintDesktopHost::isolated(&path)?;
+    let host = SlintDesktopHost::isolated()?;
+    let path = host.isolated_profile_path().to_path_buf();
+    assert!(path.is_dir());
+    assert_eq!(path.canonicalize()?, path);
+    assert!(SlintDesktopHost::isolated().is_err());
     let before = executor.block_on(host.home_snapshot());
     let SlintHomeObservation::Stopped { generation } = before.core else {
         panic!("cold fixture needs the real stopped acknowledgement");
@@ -89,7 +89,7 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
         assert_eq!(after.core, SlintHomeObservation::Stopped { generation });
         assert!(!after.waiting_for_network);
         assert_eq!(host.config()?, config);
-        assert_eq!(profile.path().canonicalize()?, path);
+        assert_eq!(host.isolated_profile_path(), path);
     }
 
     // Explicit quit is intentionally exercised with the component visible;
@@ -128,7 +128,6 @@ fn cold_native_window_closes_recalls_and_quits_on_one_runtime(
     );
     drop(host);
     drop(executor);
-    drop(profile);
     assert!(!path.exists(), "the only temporary profile was released");
     Ok(())
 }

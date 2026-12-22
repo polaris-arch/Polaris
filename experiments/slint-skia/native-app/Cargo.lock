@@ -5007,7 +5007,6 @@ dependencies = [
  "polaris-linux-instance",
  "slint",
  "slint-build",
- "tempfile",
  "tokio",
 ]
 

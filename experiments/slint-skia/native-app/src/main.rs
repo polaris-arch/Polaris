@@ -87,11 +87,7 @@ fn run_dashboard(
     headless: bool,
     recall: Option<Receiver<()>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let profile = tempfile::Builder::new()
-        .prefix("polaris-slint-native-")
-        .tempdir()?;
-    let profile_path = profile.path().canonicalize()?;
-    let host = SlintDesktopHost::isolated(&profile_path)?;
+    let host = SlintDesktopHost::isolated()?;
     if headless {
         return executor.block_on(polaris_lib::slint_desktop::verify_cold_wiring(
             &host,
@@ -223,6 +219,5 @@ fn run_dashboard(
     poller.abort();
     let _ = executor.block_on(poller);
     drop(host);
-    drop(profile);
     result.map_err(Into::into)
 }

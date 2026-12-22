@@ -3,7 +3,11 @@
 The shipped Linux adapter and the staged Slint native launcher share the
 same D-Bus transport. The explicit `--linux-desktop-admission` path starts
 an isolated temporary AppRuntime only after acquiring the name and
-publishing the callback; a secondary does not initialize a profile. The
+publishing the callback; a secondary does not initialize a profile.
+The staging owner generates and retains its own temporary directory and
+consumes the same one-use workspace custody as the production desktop host.
+It does not run production transfer/elevation policy against a fake path,
+read a prior installation, or accept a path supplied by the caller. The
 callback admits a bounded recall before replying; the Slint loop separately
 restores the window and statistics attachment. An unavailable name owner
 or receiver is an error in this mode, not permission to launch a runtime.

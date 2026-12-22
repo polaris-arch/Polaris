@@ -24,7 +24,7 @@ impl StartupProfileNotice {
     }
 }
 
-/// The result of one production profile admission. Holds the exact root used
+/// The result of one desktop workspace admission. Holds the exact root used
 /// during transfer, so startup cannot accidentally build stores at another
 /// path after completing transfer or takeover checks.
 ///
@@ -44,6 +44,24 @@ impl AdmittedDesktopWorkspace {
     ) -> io::Result<Self> {
         let notice = prepare(&root)?;
         Ok(Self { root, notice })
+    }
+
+    /// For the generated staging directory only. Unlike production admission,
+    /// this path does not discover, read or transfer an installation profile.
+    #[cfg(any(feature = "slint-desktop-host", test))]
+    pub(crate) fn admit_fresh_staging(root: PathBuf) -> io::Result<Self> {
+        Self::admit(root, |root| {
+            if !root.is_absolute()
+                || root.canonicalize()? != root
+                || root.read_dir()?.next().transpose()?.is_some()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "desktop proof requires a fresh absolute profile",
+                ));
+            }
+            Ok(None)
+        })
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -109,6 +127,34 @@ mod tests {
         });
         assert_eq!(result, Err("runtime constructor error"));
         assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn staging_consumes_only_the_exact_empty_root_without_a_transfer_notice() {
+        let profile = tempfile::tempdir().unwrap();
+        let root = profile.path().canonicalize().unwrap();
+        let admitted = AdmittedDesktopWorkspace::admit_fresh_staging(root.clone()).unwrap();
+        assert_eq!(admitted.notice(), None);
+        assert_eq!(admitted.start_runtime(|root| root), root);
+
+        let relative = PathBuf::from("not-an-absolute-profile");
+        assert!(matches!(
+            AdmittedDesktopWorkspace::admit_fresh_staging(relative),
+            Err(error) if error.kind() == ErrorKind::InvalidInput
+        ));
+        let missing = root.join("missing");
+        assert!(matches!(
+            AdmittedDesktopWorkspace::admit_fresh_staging(missing.clone()),
+            Err(error) if error.kind() == ErrorKind::NotFound
+        ));
+        assert!(!missing.exists());
+
+        std::fs::write(root.join("config.json"), b"fixture").unwrap();
+        assert!(matches!(
+            AdmittedDesktopWorkspace::admit_fresh_staging(root.clone()),
+            Err(error) if error.kind() == ErrorKind::InvalidInput
+        ));
+        assert_eq!(std::fs::read(root.join("config.json")).unwrap(), b"fixture");
     }
 
     #[test]
