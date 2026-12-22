@@ -76,7 +76,16 @@ impl UnlockEventSink for FifoSink {
 #[test]
 fn held_event_delivery_orders_terminal_then_clear_and_rejects_old_blocked_result() {
     let runtime = runtime();
-    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let scheduler = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let mut receiver = None;
+    let sender = runtime
+        .event_queue
+        .attach(|rx| {
+            receiver = Some(rx);
+            scheduler.spawn(std::future::pending::<()>()).abort_handle()
+        })
+        .unwrap();
+    let mut receiver = receiver.unwrap();
     let sink = FifoSink(sender);
     let old_epoch = runtime.epoch();
     let old = UnlockSnapshot::blocked(polaris_unlock::UnlockBlockedReason::ProxyNotRunning);
@@ -104,12 +113,37 @@ fn held_event_delivery_orders_terminal_then_clear_and_rejects_old_blocked_result
 #[test]
 fn shutdown_event_queue_is_permanent_and_drops_pending_delivery() {
     let runtime = runtime();
-    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-    runtime.event_queue.lock().unwrap().sender = Some(sender);
+    let scheduler = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let mut task = None;
+    let sender = runtime
+        .event_queue
+        .attach(|receiver| {
+            let drain = scheduler.spawn(async move {
+                let _receiver = receiver;
+                std::future::pending::<()>().await;
+            });
+            let abort = drain.abort_handle();
+            task = Some(drain);
+            abort
+        })
+        .unwrap();
+    let second = runtime
+        .event_queue
+        .attach(|_| panic!("already attached"))
+        .unwrap();
+    assert!(sender.same_channel(&second));
+    let sink = FifoSink(sender);
+    let result = UnlockSnapshot::default();
+    assert!(runtime.publish_terminal(&sink, runtime.epoch(), &result));
     runtime.shutdown_events();
-    assert!(runtime.event_queue.lock().unwrap().closed);
-    assert!(runtime.event_queue.lock().unwrap().sender.is_none());
-    drop(receiver);
+    runtime.shutdown_events();
+    let cancellation = scheduler.block_on(task.unwrap()).unwrap_err();
+    assert!(cancellation.is_cancelled());
+    assert!(sink.0.is_closed());
+    assert!(runtime
+        .event_queue
+        .attach(|_| panic!("closed owner cannot attach"))
+        .is_none());
 }
 
 #[tokio::test]

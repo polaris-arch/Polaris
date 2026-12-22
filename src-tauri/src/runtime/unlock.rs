@@ -279,19 +279,15 @@ pub trait UnlockEventSink {
     }
 }
 
-/// 生产事件出口：经 `AppHandle` 广播给所有 webview。
+/// Typed local records. The current Web adapter maps them to framework events.
 enum UnlockEvent {
     Progress(UnlockProgress),
     Updated(UnlockSnapshot),
     Invalidated(InvalidatedPayload),
 }
 
-#[derive(Default)]
-struct UnlockEventQueue {
-    sender: Option<tokio::sync::mpsc::UnboundedSender<UnlockEvent>>,
-    task: Option<tokio::task::AbortHandle>,
-    closed: bool,
-}
+mod publication;
+use publication::PublicationQueue;
 
 pub struct BroadcastSink<'a> {
     handle: &'a AppHandle,
@@ -304,7 +300,27 @@ impl<'a> BroadcastSink<'a> {
         use tauri::Manager;
         let sender = handle
             .try_state::<crate::runtime::AppRuntime>()
-            .and_then(|runtime| runtime.unlock.event_sender(handle));
+            .and_then(|runtime| {
+                runtime.unlock.event_queue.attach(|mut receiver| {
+                    let app = handle.clone();
+                    let task = tauri::async_runtime::spawn(async move {
+                        while let Some(event) = receiver.recv().await {
+                            match event {
+                                UnlockEvent::Progress(payload) => {
+                                    broadcast(&app, EVENT_UNLOCK_PROGRESS, payload)
+                                }
+                                UnlockEvent::Updated(payload) => {
+                                    broadcast(&app, EVENT_UNLOCK_UPDATED, payload)
+                                }
+                                UnlockEvent::Invalidated(payload) => {
+                                    broadcast(&app, EVENT_UNLOCK_INVALIDATED, payload)
+                                }
+                            }
+                        }
+                    });
+                    task.inner().abort_handle()
+                })
+            });
         Self { handle, sender }
     }
 }
@@ -417,7 +433,7 @@ pub fn selected_exit_changed(old_selected: Option<&str>, new_selected: Option<&s
 pub struct UnlockRuntime {
     /// Serializes all detector commits with invalidate. Never held across await or actual event delivery; only FIFO enqueue is allowed.
     commit_lock: Mutex<()>,
-    event_queue: Mutex<UnlockEventQueue>,
+    event_queue: PublicationQueue<UnlockEvent>,
     /// 归属世代：invalidate 递增，作废在飞轮的 commit（别把旧出口结果标给新出口）。
     epoch: AtomicU64,
     /// 最近一轮的终态快照（TTL 内 `unlock_get` 零网络水合）。
@@ -452,7 +468,7 @@ impl Default for UnlockRuntime {
     fn default() -> Self {
         Self {
             commit_lock: Mutex::new(()),
-            event_queue: Mutex::new(UnlockEventQueue::default()),
+            event_queue: PublicationQueue::default(),
             epoch: AtomicU64::new(0),
             cache: Mutex::new(None),
             run_lock: tokio::sync::Mutex::new(()),
@@ -479,48 +495,10 @@ impl Drop for UnlockRuntime {
 }
 
 impl UnlockRuntime {
-    fn event_sender(
-        &self,
-        app: &AppHandle,
-    ) -> Option<tokio::sync::mpsc::UnboundedSender<UnlockEvent>> {
-        let mut queue = self.event_queue.lock().ok()?;
-        if queue.closed {
-            return None;
-        }
-        if queue.sender.is_none() {
-            let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-            let app = app.clone();
-            let task = tauri::async_runtime::spawn(async move {
-                while let Some(event) = receiver.recv().await {
-                    match event {
-                        UnlockEvent::Progress(payload) => {
-                            broadcast(&app, EVENT_UNLOCK_PROGRESS, payload)
-                        }
-                        UnlockEvent::Updated(payload) => {
-                            broadcast(&app, EVENT_UNLOCK_UPDATED, payload)
-                        }
-                        UnlockEvent::Invalidated(payload) => {
-                            broadcast(&app, EVENT_UNLOCK_INVALIDATED, payload)
-                        }
-                    }
-                }
-            });
-            queue.task = Some(task.inner().abort_handle());
-            queue.sender = Some(sender);
-        }
-        queue.sender.clone()
-    }
-
     /// Final application exit discards pending UI notifications; no new dispatcher can be created.
     /// Normal stop/reconnect does NOT close this queue: its invalidation must stay in FIFO order.
     pub(crate) fn shutdown_events(&self) {
-        if let Ok(mut queue) = self.event_queue.lock() {
-            queue.closed = true;
-            queue.sender.take();
-            if let Some(task) = queue.task.take() {
-                task.abort();
-            }
-        }
+        self.event_queue.close();
     }
 
     /// Command-level blocked results use the same epoch admission and ordered sink as detector results.
