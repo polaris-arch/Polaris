@@ -35,6 +35,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use log::{Level, LevelFilter, Metadata, Record};
 use polaris_log_budget::{OpenMode, RotatingFile, DEFAULT_GENERATION_BYTES};
 
+pub(crate) mod ui_lease;
 pub(crate) mod ui_read;
 
 /// sink 单例：`log::set_logger` 要求 `&'static dyn Log`，故存 static。

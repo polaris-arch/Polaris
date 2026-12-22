@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -11,10 +10,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::commands::config::with_log_view_privacy;
 use crate::commands::picked_file::{
     classify, display_of, with_picked_gateway, write_picked, FileGateway, FilePath, PickedTarget,
 };
 use crate::i18n::{key, t};
+use crate::logging::ui_lease::LogViewLeases;
 use crate::logging::ui_read::{self, ts_ms_to_iso, UiLogRow};
 use crate::response::{ok_void, ApiResponse};
 use crate::runtime::AppRuntime;
@@ -200,50 +201,20 @@ const LOG_BATCH_INTERVAL_MS: u64 = 150;
 /// 批量日志推送任务的单次启动闸（首个日志页订阅时惰性起，进程内幂等）。
 static LOG_BATCH_STARTED: AtomicBool = AtomicBool::new(false);
 
-/// 日志流当前读取游标。注册表从空变为非空时由同锁快照的 cursor 重置，保证水合与直播首尾相接。
-static LOG_STREAM_CURSOR: AtomicU64 = AtomicU64::new(0);
-
-/// 页面级订阅账：window label → 本次 LogsScreen mount 的唯一 token。
-///
-/// token 不能省：React StrictMode 或快速切屏时，旧页面的异步 cleanup 可能晚于新页面订阅到达；若只按
-/// window label 删除，旧 cleanup 会误删新页面所有权。按 token 比对后，陈旧退订天然无效。
-static LOG_SUBSCRIBERS: OnceLock<Mutex<LogSubscriberRegistry>> = OnceLock::new();
+/// One owner holds the current main-window subscription and its live cursor.
+static LOG_SUBSCRIBERS: OnceLock<Mutex<LogViewLeases>> = OnceLock::new();
 
 /// 唤醒长期 emitter 的世代通道。没有订阅时任务 park 在 `watch::Receiver::changed`，不做 150ms 空转。
 static LOG_STREAM_WAKE: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
 
-#[derive(Default)]
-struct LogSubscriberRegistry {
-    by_window: HashMap<String, String>,
+fn log_view_leases() -> &'static Mutex<LogViewLeases> {
+    LOG_SUBSCRIBERS.get_or_init(|| Mutex::new(LogViewLeases::default()))
 }
 
-impl LogSubscriberRegistry {
-    /// 返回注册前是否为空。相同 window 的新 token 替换旧 token，旧 cleanup 不再拥有删除权。
-    fn register(&mut self, window: &str, token: &str) -> bool {
-        let was_empty = self.by_window.is_empty();
-        self.by_window.insert(window.to_string(), token.to_string());
-        was_empty
-    }
-
-    fn unregister(&mut self, window: &str, token: &str) -> bool {
-        if self.by_window.get(window).map(String::as_str) != Some(token) {
-            return false;
-        }
-        self.by_window.remove(window);
-        true
-    }
-
-    fn clear_window(&mut self, window: &str) -> bool {
-        self.by_window.remove(window).is_some()
-    }
-
-    fn windows(&self) -> Vec<String> {
-        self.by_window.keys().cloned().collect()
-    }
-}
-
-fn log_subscribers() -> &'static Mutex<LogSubscriberRegistry> {
-    LOG_SUBSCRIBERS.get_or_init(|| Mutex::new(LogSubscriberRegistry::default()))
+fn log_subscribers() -> std::sync::MutexGuard<'static, LogViewLeases> {
+    log_view_leases()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn log_stream_wake() -> &'static tokio::sync::watch::Sender<u64> {
@@ -256,10 +227,7 @@ fn notify_log_stream() {
 
 /// 窗口 reload / destroy 的后端兜底：旧 JS 上下文来不及执行 cleanup 时仍能释放日志订阅。
 pub(crate) fn clear_log_stream_window(window: &str) {
-    let removed = log_subscribers()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clear_window(window);
+    let removed = log_subscribers().clear_window(window);
     if removed {
         notify_log_stream();
     }
@@ -328,25 +296,38 @@ fn ensure_log_batch_emitter(app: &AppHandle) {
                 _ = wake.changed() => continue,
             }
             let visible = visible_log_windows(&app, &subscribed_log_windows());
-            if visible.is_empty() {
+            let Some(label) = visible.first() else {
                 continue;
-            }
-
-            let cursor = LOG_STREAM_CURSOR.load(Ordering::Acquire);
-            let next = ui_read::delta(cursor);
+            };
+            let Some(read) = with_log_view_privacy(|privacy| {
+                log_view_leases().try_lock().ok()?.prepare(label, privacy)
+            })
+            .flatten() else {
+                continue;
+            };
+            let next = ui_read::delta(read.next_seq());
             if next.rows.is_empty() {
                 continue;
             }
-            // Consume the full suffix, including rows omitted from the display batch.
-            LOG_STREAM_CURSOR.store(next.next_seq, Ordering::Release);
-            for label in visible {
-                if let Some(window) = app.get_webview_window(&label) {
-                    if let Err(error) =
-                        window.emit(crate::events::channel::EVENT_LOG_RECEIVED_BATCH, &next.rows)
-                    {
-                        log::warn!("向日志订阅窗口 `{label}` 推送批次失败：{error}");
-                    }
-                }
+            let Some(window) = app.get_webview_window(label) else {
+                continue;
+            };
+            // Only the prepared mount can consume this suffix. A privacy or
+            // window transition rejects it without consuming the next cursor.
+            let committed = with_log_view_privacy(|privacy| {
+                log_view_leases()
+                    .try_lock()
+                    .ok()
+                    .is_some_and(|mut lease| lease.commit(read, next.next_seq, privacy))
+            })
+            .unwrap_or(false);
+            if !committed {
+                continue;
+            }
+            if let Err(error) =
+                window.emit(crate::events::channel::EVENT_LOG_RECEIVED_BATCH, &next.rows)
+            {
+                log::warn!("向日志订阅窗口 `{label}` 推送批次失败：{error}");
             }
             if next.dropped > 0 {
                 // 自曝截断：不写出来的话，「UI 隐藏期间掉了 N 行直播」与「本来就没这几行」输出无区别。
@@ -362,9 +343,10 @@ fn ensure_log_batch_emitter(app: &AppHandle) {
 
 fn subscribed_log_windows() -> Vec<String> {
     log_subscribers()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .windows()
+        .window()
+        .map(str::to_owned)
+        .into_iter()
+        .collect()
 }
 
 fn visible_log_windows(app: &AppHandle, labels: &[String]) -> Vec<String> {
@@ -397,19 +379,22 @@ pub fn logs_get(
     subscription_id: String,
     limit: Option<usize>,
 ) -> ApiResponse<Vec<UiLogRow>> {
-    // 快照与 cursor 同锁取；注册表从空变为非空时从该 cursor 开始直播，水合与增量首尾相接。
-    let hydration = ui_read::hydrate(limit);
-    if window.label() == "main" && !subscription_id.is_empty() {
-        let was_empty = log_subscribers()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .register(window.label(), &subscription_id);
-        if was_empty {
-            LOG_STREAM_CURSOR.store(hydration.next_seq, Ordering::Release);
+    let hydration = if window.label() == "main" && !subscription_id.is_empty() {
+        // Do not let the outgoing mount commit a cursor between this capture
+        // and the new mount's admission. Ring snapshot and cursor already come
+        // from one ring lock; publication takes the outer lease lock first.
+        let mut leases = log_subscribers();
+        let hydration = ui_read::hydrate(limit);
+        let registered = leases.register(window.label(), &subscription_id, hydration.next_seq);
+        drop(leases);
+        if registered {
+            ensure_log_batch_emitter(&app);
+            notify_log_stream();
         }
-        ensure_log_batch_emitter(&app);
-        notify_log_stream();
-    }
+        hydration
+    } else {
+        ui_read::hydrate(limit)
+    };
     ApiResponse::ok(hydration.rows)
 }
 
@@ -440,10 +425,7 @@ pub fn logs_search(
 )]
 #[tauri::command]
 pub fn logs_unsubscribe(window: WebviewWindow, subscription_id: String) -> ApiResponse<()> {
-    let removed = log_subscribers()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .unregister(window.label(), &subscription_id);
+    let removed = log_subscribers().unregister(window.label(), &subscription_id);
     if removed {
         notify_log_stream();
     }

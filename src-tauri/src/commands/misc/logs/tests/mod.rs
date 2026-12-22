@@ -120,28 +120,6 @@ fn legacy_delete_is_explicit_regular_file_only_and_idempotent() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-#[test]
-fn log_subscription_tokens_protect_new_mount_from_stale_cleanup() {
-    let mut registry = LogSubscriberRegistry::default();
-    assert!(registry.register("main", "mount-1"));
-    assert!(!registry.register("main", "mount-2"));
-    assert!(
-        !registry.unregister("main", "mount-1"),
-        "旧页面 cleanup 不得删除同一窗口的新页面订阅"
-    );
-    assert_eq!(registry.windows(), vec!["main"]);
-    assert!(registry.unregister("main", "mount-2"));
-    assert!(registry.windows().is_empty());
-}
-
-#[test]
-fn log_subscription_window_cleanup_is_idempotent() {
-    let mut registry = LogSubscriberRegistry::default();
-    registry.register("main", "mount-1");
-    assert!(registry.clear_window("main"));
-    assert!(!registry.clear_window("main"));
-}
-
 // ══════════════════════════════════════════════════════════════════════════
 // 核在跑的真实日志级别：级别名投影
 // ══════════════════════════════════════════════════════════════════════════
