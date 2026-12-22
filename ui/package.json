@@ -12,6 +12,8 @@
     "dev": "vite",
     "check:ipc": "node scripts/check-ipc-args.mjs",
     "build": "node scripts/check-ipc-args.mjs && node ../scripts/check-android-bridge.mjs && tsc && vite build",
+    "build:ios": "TAURI_ENV_PLATFORM=ios TAURI_ENV_TARGET_TRIPLE=aarch64-apple-ios pnpm run build",
+    "build:ios-sim": "TAURI_ENV_PLATFORM=ios TAURI_ENV_TARGET_TRIPLE=aarch64-apple-ios-sim pnpm run build",
     "preview": "vite preview",
     "test": "vitest run"
   },

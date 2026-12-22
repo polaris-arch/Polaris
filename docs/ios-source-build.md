@@ -13,7 +13,7 @@ iOS 和 iPadOS 在本机 Mac 从源码构建并自行签名。GitHub Actions 对
 ```sh
 rustup target add aarch64-apple-ios
 pnpm --dir ui install --frozen-lockfile
-pnpm --dir ui build
+pnpm --dir ui run build:ios
 node scripts/mobile-core/build-apple-app.mjs \
   --source "$CORE_SOURCE" \
   --go "$GO_BIN" --gomobile "$GOMOBILE_BIN" --gobind "$GOBIND_BIN" \
@@ -22,7 +22,9 @@ node scripts/mobile-core/build-apple-app.mjs \
 
 将命令中的变量设为实际路径。脚本沿用 `xcode-select` 选中的 Xcode，已有 `DEVELOPER_DIR` 时沿用该设置。工作目录和缓存目录须可写并位于同一文件系统。脚本会生成或核验共享组件，再构建 App 和 PacketTunnel。传入 `--signing-team` 可选择签名团队，默认仅编译和链接。
 
-App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 18.5。支持 ARM64 真机与 ARM64 模拟器，默认构建真机目标。检查模拟器链接时先运行 `rustup target add aarch64-apple-ios-sim`，再给构建命令加上 `--simulator`。真机与模拟器各用一个空的 `--work` 目录，二者可共用 `--cache`。
+App、PacketTunnel 和共享 Libbox 组件的最低版本均为 iOS 18.5。支持 ARM64 真机与 ARM64 模拟器，默认构建真机目标。检查模拟器链接时先运行 `rustup target add aarch64-apple-ios-sim`，改用 `pnpm --dir ui run build:ios-sim`，再给构建命令加上 `--simulator`。真机与模拟器各用一个空的 `--work` 目录，二者可共用 `--cache`。
+
+这两个前端命令仍运行同一套检查和构建，只针对实际 iOS 目标清理并重建 `ui/dist`，不输出 iOS 用不到的桌面托盘页面。普通 `pnpm --dir ui build` 仍保留所有 Web 入口。正式归档继续使用已准备的前端产物，Xcode 验证阶段不会重新构建前端。
 
 | 设备 | 系统标签栏与原生导航 |
 | --- | --- |

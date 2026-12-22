@@ -164,7 +164,12 @@ original receipts/logs and final source-consumption receipts are retained as
 Actions evidence, not new public SDK publication.
 
 Apple's Mac entry is `node scripts/mobile-core/build-apple-app.mjs` with the same source/tool/slot arguments.
-It builds/revalidates the static SDK, freezes an App-specific link context, runs
+Prepare the frontend as described in [iOS source build](../../docs/ios-source-build.md):
+`pnpm --dir ui run build:ios` for device or `pnpm --dir ui run build:ios-sim` for the
+ARM64 simulator. These explicit preparations omit the desktop tray from the iOS
+frontend. The direct archive consumes the already-built frontend; the Xcode
+verification phase does not run either command.
+The archive entry builds/revalidates the static SDK, freezes an App-specific link context, runs
 the pure measurement-state Swift controls, and compiles/archives App and
 PacketTunnel. `--simulator` selects the arm64 simulator link probe
 (`--simulator-arch arm64` only); omit it for the unsigned device compile/link
