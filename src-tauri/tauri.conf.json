@@ -70,14 +70,14 @@
     "linux": {
       "appimage": {
         "files": {
-          "/usr/share/metainfo/com.polarisarch.polaris.appdata.xml": "linux/com.polarisarch.polaris.appdata.xml"
+          "/usr/share/metainfo/com.polarisarch.polaris.appdata.xml": "../packaging/linux/appimage/com.polarisarch.polaris.appdata.xml"
         }
       },
       "deb": {
         "postInstallScript": "../packaging/linux/deb/postinst",
         "preRemoveScript": "../packaging/linux/deb/prerm",
         "files": {
-          "/usr/share/polkit-1/actions/com.polarisarch.polaris.privacy.policy": "linux/com.polarisarch.polaris.privacy.policy"
+          "/usr/share/polkit-1/actions/com.polarisarch.polaris.privacy.policy": "../packaging/linux/deb/com.polarisarch.polaris.privacy.policy"
         },
         "recommends": [
           "pkexec | policykit-1",

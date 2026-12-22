@@ -760,7 +760,7 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     kernel: false,
     platforms: Object.freeze(['linux']),
     android: false,
-    why: 'Linux 专属 AppStream/Polkit 源；回溯历史范围时也覆盖此处迁出的旧 Debian 控制脚本。',
+    why: 'Linux AppStream、Polkit 和 Debian 控制脚本迁移前的历史 diff 路径，仍只选 Linux。',
   },
   'src-tauri/src/deb_removal.rs': {
     kernel: false,
@@ -1015,6 +1015,8 @@ const LINUX_PACKAGE_PATHS = new Set([
   'scripts/postprocess-appimage.mjs',
   'packaging/linux/deb/postinst',
   'packaging/linux/deb/prerm',
+  'packaging/linux/deb/com.polarisarch.polaris.privacy.policy',
+  'packaging/linux/appimage/com.polarisarch.polaris.appdata.xml',
 ]);
 
 function normalized(path) {

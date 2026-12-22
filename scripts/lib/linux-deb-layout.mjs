@@ -1,7 +1,7 @@
 // Installed paths already used by the Linux package verifier.
 const bundleResources = '_up_/resources';
 const policyMember = '/usr/share/polkit-1/actions/com.polarisarch.polaris.privacy.policy';
-const policySource = 'linux/com.polarisarch.polaris.privacy.policy';
+const policySource = '../packaging/linux/deb/com.polarisarch.polaris.privacy.policy';
 // The pinned Tauri bundler reads these OS-owned sources from the app directory
 // and writes them as fixed postinst/prerm members of the Debian control archive.
 const controlHooks = [

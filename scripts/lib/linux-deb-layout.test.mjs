@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { linuxDebBindingViolations } from './linux-deb-layout.mjs';
+import { classifyImpact } from '../classify-ci-impact.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const config = () => JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
@@ -19,6 +20,32 @@ test('Linux keeps the configured DEB files with the required permissions', () =>
     const stat = statSync(join(root, 'src-tauri', relative));
     assert.ok(stat.isFile() && stat.size > 0);
     if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, mode);
+  }
+});
+
+test('Linux carrier metadata keeps its installed path and distribution scope after moving checkout inputs', () => {
+  const cfg = config();
+  const { deb, appimage } = cfg.bundle.linux;
+  const rows = [
+    ['deb', '/usr/share/polkit-1/actions', 'com.polarisarch.polaris.privacy.policy', deb.files, appimage.files],
+    ['appimage', '/usr/share/metainfo', 'com.polarisarch.polaris.appdata.xml', appimage.files, deb.files],
+  ];
+  for (const [carrier, installDir, file, own, other] of rows) {
+    const installed = installDir + '/' + file;
+    const canonical = 'packaging/linux/' + carrier + '/' + file;
+    assert.equal(own[installed], '../' + canonical);
+    assert.ok(!Object.hasOwn(other, installed));
+    const stat = lstatSync(join(root, canonical));
+    assert.ok(stat.isFile() && stat.size > 0);
+    if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o644);
+    for (const path of [canonical, 'src-tauri/linux/' + file]) {
+      const impact = classifyImpact([path]);
+      assert.deepEqual(impact.platforms, ['linux']);
+      assert.equal(impact.kernel, false);
+      assert.equal(impact.android, false);
+      assert.equal(impact.preflight, true);
+      assert.deepEqual(impact.unregisteredScopes, []);
+    }
   }
 });
 
