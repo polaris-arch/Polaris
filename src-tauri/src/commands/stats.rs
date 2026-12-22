@@ -67,6 +67,7 @@ pub fn stats_project_topology(
     generation: u64,
 ) -> ApiResponse<Option<ConnectionsAggregate>> {
     ApiResponse::from_result(state.stats().project_topology(
+        state.proxy(),
         &query,
         slots.clamp(4, 128),
         generation,

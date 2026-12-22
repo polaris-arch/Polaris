@@ -64,6 +64,69 @@ fn engine_conn(id: &str, closed_at: i64) -> SingBoxConnection {
 }
 
 #[test]
+fn active_projection_skips_stopped_busy_and_stale_owners_without_reading_the_table() {
+    use std::cell::Cell;
+    let owner = Cell::new((7, true, false));
+    let is_current = |wanted| {
+        let (generation, running, busy) = owner.get();
+        generation == wanted && running && !busy
+    };
+    for (wanted, generation, running, busy) in [
+        (0, 0, true, false),
+        (7, 8, true, false),
+        (7, 7, false, false),
+        (7, 7, true, true),
+    ] {
+        owner.set((generation, running, busy));
+        assert_eq!(
+            read_current_activity::<(), ()>(wanted, is_current, || panic!("stale entered table")),
+            Ok(None)
+        );
+    }
+}
+
+#[test]
+fn activity_owner_must_survive_projection_and_completed_empty_remains_truthful() {
+    use std::cell::Cell;
+    let mut active = ActiveConnections::default();
+    let owner = Cell::new((7, true, false));
+    let is_current = |wanted| {
+        let (generation, running, busy) = owner.get();
+        wanted == generation && running && !busy
+    };
+    let project = |active: &ActiveConnections| Ok::<_, ()>(active.project_topology("", 16, 7));
+    assert!(read_current_activity(7, is_current, || project(&active)).unwrap().is_none());
+    active.snapshot_generation = Some(7);
+    let empty = read_current_activity(7, is_current, || project(&active))
+        .unwrap()
+        .expect("completed empty is not missing");
+    assert_eq!(empty.total, 0);
+    active.table.append_connection_snapshot(&[SingBoxConnectionEvent {
+        kind: ConnectionEventType::New,
+        id: "test".into(),
+        connection: Some(engine_conn("test", 0)),
+        ..Default::default()
+    }]);
+    assert_eq!(
+        read_current_activity(7, is_current, || project(&active)).unwrap().unwrap().total,
+        1
+    );
+    for change in [(8, true, false), (7, false, false), (7, true, true)] {
+        owner.set((7, true, false));
+        assert!(read_current_activity(7, is_current, || {
+            let result = project(&active);
+            owner.set(change);
+            result
+        }).unwrap().is_none(), "completed table alone is not current proof");
+    }
+    owner.set((7, true, false));
+    assert_eq!(
+        read_current_activity::<(), _>(7, is_current, || Err("locked")),
+        Err("locked")
+    );
+}
+
+#[test]
 fn connection_snapshot_publishes_only_on_completion_and_obeys_latest_history_cutoff() {
     use super::source::ConnectionFrame;
 

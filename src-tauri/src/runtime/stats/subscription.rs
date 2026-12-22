@@ -218,6 +218,24 @@ impl ActiveConnections {
     }
 }
 
+/// A completed activity table belongs only to the ready Core that admitted it.
+/// Keep this non-transactional read cheap: validate before and after, never
+/// lock the Core across the existing table projection.
+#[cfg(any(desktop, test))]
+pub(super) fn read_current_activity<T, E>(
+    generation: u64,
+    is_current: impl Fn(u64) -> bool,
+    project: impl FnOnce() -> Result<Option<T>, E>,
+) -> Result<Option<T>, E> {
+    if generation == 0 || !is_current(generation) {
+        return Ok(None);
+    }
+    let Some(aggregate) = project()? else {
+        return Ok(None);
+    };
+    Ok(is_current(generation).then_some(aggregate))
+}
+
 /// stats 运行时（`State`-managed，单实例）。
 pub struct StatsRelay {
     /// 降流门态（订阅注册表 + 门变更信号）；与两条 relay `Arc` 共享。
@@ -539,16 +557,36 @@ impl StatsRelay {
     /// 在完整活动连接表上先过滤、再按首页实际画布槽位投影；返回载荷只随槽位增长。
     pub fn project_topology(
         &self,
+        proxy: &ProxyRuntime,
         query: &str,
         slots: usize,
         generation: u64,
     ) -> Result<Option<ConnectionsAggregate>, String> {
-        match self.active_connections.lock() {
+        let project = || match self.active_connections.lock() {
             Ok(active) => Ok(active.project_topology(query, slots, generation)),
             Err(error) => {
                 log::warn!("活动连接流向投影 lock: {error}");
                 Err(format!("活动连接数据暂不可用：{error}"))
             }
+        };
+        #[cfg(desktop)]
+        {
+            // Separate observations: never invert the relay's table -> Core
+            // order. Status is read and released before the generation guard.
+            read_current_activity(
+                generation,
+                |generation| {
+                    proxy.core_running()
+                        && proxy.with_idle_core_generation(generation, || ()).is_some()
+                },
+                project,
+            )
+        }
+        #[cfg(not(desktop))]
+        {
+            // iOS observed extension sessions own their distinct admission.
+            let _ = proxy;
+            project()
         }
     }
 
