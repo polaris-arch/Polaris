@@ -433,12 +433,34 @@ def verify(root, overrides=None):
             "retain product maintenance before shared startup projection")
     slint_reads = compact(SLINT_DESKTOP)
     slint_owner = "UiReadDispatch::from_owner(&self.0.runtime)"
+    slint_home = slint_reads.partition("pubasyncfnhome_snapshot_with_exit_scope(")[2].partition(
+        "pubfnhome_core_generation(")[0]
     require(slint_reads.count(slint_owner + ".with_loaded_config(") == 1
             and ".config_snapshot()" not in slint_reads
-            and slint_reads.count(slint_owner + ".runtime_snapshot().await") == 2
+            and slint_reads.count(slint_owner + ".runtime_snapshot().await") == 1
+            and slint_reads.count(".runtime_snapshot().await") == 1
+            and ordered(slint_home, "letowner=" + slint_owner + ";",
+                        "letproxy=self.0.runtime.proxy();",
+                        "letreceipt=owner.published_desktop_home_status().await;",
+                        "proxy.published_native_home_exit(status.main_generation)")
+            and slint_reads.count(".published_desktop_home_status().await") == 1
+            and ".refresh_native_auto_observation(" not in slint_home
             and slint_reads.count(slint_owner + ".pending_banner_if_changed(cursor)") == 1
             and slint_reads.count("UiReadDispatch::from_owner(") == 4,
             "existing Slint proof uses the same single-owner query seam")
+    # The mounted view may retry a busy published status, not refresh Core or
+    # fetch management status. Keep the ordinary product/status query above.
+    passive_home = re.sub(r"\s+", "", ui_reads).partition(
+        "asyncfnpublished_desktop_home_status(&self)->ApiResponse<ProxyStatus>{")[2].partition(
+            "pub(crate)asyncfnruntime_snapshot(")[0]
+    require(re.fullmatch(
+                r'letproxy=self\.owner\.proxy\(\);letmutresponse=proxy_status_response\(proxy\);'
+                r'for_in0\.\.\d+\{ifresponse\.code\.as_deref\(\)!=Some\("PROXY_STATUS_WRITER_BUSY"\)'
+                r'\{break;\}tokio::time::sleep\(std::time::Duration::from_millis\(\d+\)\)\.await;'
+                r'response=proxy_status_response\(proxy\);\}response\}', passive_home)
+            and ordered(ui_reads, "fn proxy_status_response(proxy: &ProxyRuntime)",
+                        "match proxy.status_with_owned_stop_context()", "ApiResponse::ok(status)"),
+            "mounted Slint Home reads only the published status from the existing owner")
     native_launcher = compact("experiments/slint-skia/native-app/src/main.rs")
     require(native_launcher.count("host.prepare_isolated_appearance()") == 1
             and "host.config()" not in native_launcher
@@ -533,9 +555,24 @@ def negative_tests(root):
          "UiReadDispatch::from_owner(other_profile())\n            .runtime_snapshot()", "current UI reads dispatch from managed AppRuntime"),
         ("src-tauri/src/commands/proxy.rs", "UiReadDispatch::from_owner(state.inner()).pending_summary()",
          "UiReadDispatch::from_owner(other_profile()).pending_summary()", "current UI reads dispatch from managed AppRuntime"),
-        (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime)\n            .runtime_snapshot()",
-         "UiReadDispatch::from_owner(other_profile())\n            .runtime_snapshot()",
+        (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime)\n                .runtime_snapshot()",
+         "UiReadDispatch::from_owner(other_profile())\n                .runtime_snapshot()",
          "existing Slint proof uses the same single-owner query seam"),
+        (SLINT_DESKTOP, "let owner = UiReadDispatch::from_owner(&self.0.runtime);",
+         "let owner = UiReadDispatch::from_owner(other_profile());",
+         "existing Slint proof uses the same single-owner query seam"),
+        (SLINT_DESKTOP, "let receipt = owner.published_desktop_home_status().await;",
+         "let receipt = owner.runtime_snapshot().await;",
+         "existing Slint proof uses the same single-owner query seam"),
+        (SLINT_DESKTOP, "let receipt = owner.published_desktop_home_status().await;",
+         "proxy.refresh_native_auto_observation().await; let receipt = owner.published_desktop_home_status().await;",
+         "existing Slint proof uses the same single-owner query seam"),
+        ("src-tauri/src/ui_read.rs", "published_desktop_home_status(&self) -> ApiResponse<ProxyStatus> {\n        let proxy = self.owner.proxy();",
+         "published_desktop_home_status(&self) -> ApiResponse<ProxyStatus> {\n        let proxy = other_profile.proxy();",
+         "mounted Slint Home reads only the published status from the existing owner"),
+        ("src-tauri/src/ui_read.rs", "published_desktop_home_status(&self) -> ApiResponse<ProxyStatus> {\n        let proxy = self.owner.proxy();",
+         "published_desktop_home_status(&self) -> ApiResponse<ProxyStatus> {\n        let proxy = self.owner.proxy();\n        proxy.refresh_native_auto_observation().await;",
+         "mounted Slint Home reads only the published status from the existing owner"),
         (SLINT_DESKTOP, "UiReadDispatch::from_owner(&self.0.runtime).pending_banner_if_changed(cursor)",
          "UiReadDispatch::from_owner(other_profile()).pending_banner_if_changed(cursor)",
          "existing Slint proof uses the same single-owner query seam"),
