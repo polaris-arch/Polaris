@@ -85,7 +85,10 @@
   `BuildTask.kt::assemble` 只用原来一次 NDK `llvm-nm -D --defined-only -j`，
   现在通过 `AndroidProductLibrary` 检查这一个 `libpolaris_lib.so` 同时导出旧
   `Java_app_tauri_plugin_PluginManager_handlePluginResponse` 与下面两个早期 Application JNI。
-  只带旧 marker 或只带新宿主入口的旧缓存/不完整库均不能进入复用；不是改变旧运行时容错。
+  只带旧 marker 或只带新宿主入口的旧缓存/不完整库均不能进入复用；
+  即使三个旧符号齐全，含有精确定义的 `ANativeActivity_onCreate` 导出也拒绝，
+  避免旧构建接收混合入口库。只约束此显式复用点，不声明其他 ABI 或产物已经验收，
+  也不是改变旧运行时容错。
   其他 ABI 仍经 `tauri android android-studio-script`。在同一个正式切换中替换这两条旧
   构建路由，再由 `NativeActivity` 从同一 `polaris_lib` 调用
   `ANativeActivity_onCreate`（android-activity glue）进入唯一 Rust `android_main`。
@@ -93,6 +96,20 @@
   `PolarisTls.initPlatformVerifier`、`AndroidUiProcessBootstrap.registerConfigRoot`
   必须继续从该产品库解析；窗口就绪不能替代它们或发布回执。实际 ABI 符号和
   合并 Manifest 核对留给正式构建，当前只验源码，不接入口或改默认清单。
+
+正式源码/链接互斥的取材点：
+
+- 根 `Cargo.lock`/产品 `src-tauri/Cargo.toml` 没有 `android-activity`；
+  `ndk-context` 和 vendored NDK 的 extern 声明不等于 NativeActivity 导出。
+  Slint 的 `backend-android-activity-06` 在独立实验 crate 里，不会进入正式库。
+- 旧 `lib.rs::run` 挂的 `tauri::mobile_entry_point` 通过 vendored
+  `tauri::android_binding!`/Tao JNI 接收 `Rust.onCreate`、`onFirstActivityCreate`；
+  旧 attach 已调用 `ndk_context::initialize_android_context`，不能让两个宿主都 attach。
+  两个 Application JNI 则独立于 Activity 入口，不是互斥的换壳开关。
+- 正式切换必须在同一变更内替换旧 attach、唯一运行时发布点和正式 ABI 构建路由；
+  新宿主单独验证 Application 的两个 JNI 仍定义，NativeActivity glue 唯一且只接一个
+  `android_main`，旧 Wry 入口不再可调。ELF 导出不能证明 `android_main` 的链接、
+  线程归属或实际发布，需补多 ABI 链接与合并清单/冷启动测试，无需再加独立 probe。
 
 ## 两步替代正式入口
 

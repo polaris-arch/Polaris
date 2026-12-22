@@ -13,9 +13,14 @@ internal object AndroidProductLibrary {
         "Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",
     )
 
-    /** Parse only the exact names from `llvm-nm -D --defined-only -j`. */
-    fun missingInitialExports(definedSymbols: String): List<String> {
+    data class InitialExports(val missing: List<String>, val hasNativeActivityEntry: Boolean)
+
+    /** Parse only the exact defined dynamic names from the existing library scan. */
+    fun inspectInitialExports(definedSymbols: String): InitialExports {
         val exports = definedSymbols.lineSequence().toSet()
-        return requiredInitialExports.filterNot(exports::contains)
+        return InitialExports(
+            missing = requiredInitialExports.filterNot(exports::contains),
+            hasNativeActivityEntry = "ANativeActivity_onCreate" in exports,
+        )
     }
 }

@@ -52,9 +52,12 @@ abstract class BuildTask : DefaultTask() {
                 commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)
                 standardOutput = symbols
             }.assertNormalExitValue()
-            val missing = AndroidProductLibrary.missingInitialExports(symbols.toString())
-            if (missing.isNotEmpty()) {
-                throw GradleException("Android initial Rust library $library is missing defined JNI exports: ${missing.joinToString()}")
+            val exports = AndroidProductLibrary.inspectInitialExports(symbols.toString())
+            if (exports.missing.isNotEmpty()) {
+                throw GradleException("Android initial Rust library $library is missing defined JNI exports: ${exports.missing.joinToString()}")
+            }
+            if (exports.hasNativeActivityEntry) {
+                throw GradleException("Android initial Rust library $library exports ANativeActivity_onCreate while the official host is still Tauri")
             }
             return
         }

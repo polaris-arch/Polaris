@@ -1978,12 +1978,13 @@ a14SelfCheck();
       !library.includes('"src/main/jniLibs/$abi/$FILE_NAME"') ||
       !plugin.includes('merge$targetArchCapitalized${profileCapitalized}JniLibFolders') ||
       !task.includes('commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)') ||
-      !compact(task).includes('valmissing=AndroidProductLibrary.missingInitialExports(symbols.toString())if(missing.isNotEmpty()){throwGradleException(') ||
+      !compact(task).includes('valexports=AndroidProductLibrary.inspectInitialExports(symbols.toString())if(exports.missing.isNotEmpty()){throwGradleException(') ||
+      !compact(task).includes('if(exports.hasNativeActivityEntry){throwGradleException(') ||
       !compact(library).includes('privatevalrequiredInitialExports=listOf(' +
         '"Java_app_tauri_plugin_PluginManager_handlePluginResponse",' +
         '"Java_com_polaris2_app_PolarisTls_initPlatformVerifier",' +
         '"Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",)') ||
-      !compact(library).includes('returnrequiredInitialExports.filterNot(exports::contains)') ||
+      !compact(library).includes('returnInitialExports(missing=requiredInitialExports.filterNot(exports::contains),hasNativeActivityEntry="ANativeActivity_onCreate"inexports,)') ||
       !task.includes('listOf("android", "android-studio-script")') ||
       !tls.includes('System.loadLibrary("polaris_lib")') ||
       !rustTls.includes('jni_mangle("com.polaris2.app.PolarisTls", "initPlatformVerifier")') ||
