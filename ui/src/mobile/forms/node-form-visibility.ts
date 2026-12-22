@@ -1,13 +1,6 @@
 import { draftFromSpecs, type FieldSpec, type FormValues } from '@/components/dialogs/field-spec';
 import { allFields, nodeFormGroups, type NodeFieldGroupId, type NodeProto } from '@/components/dialogs/node-spec';
 
-export function mobileNodeFormGroups(proto: NodeProto) {
-  return nodeFormGroups(proto).map(group => ({
-    ...group,
-    fields: group.fields.filter(field => field.k !== 'sysIface'),
-  }));
-}
-
 /** Display a saved optional group only when its currently visible values differ from this protocol's real blank draft. */
 function configured(field: FieldSpec, draft: FormValues, defaults: FormValues): boolean {
   if (field.when && !field.when(draft)) return false;
@@ -31,7 +24,7 @@ export function initialNodeFormGroups(
     bindInterfaceEditable?: boolean;
   },
 ): ReadonlySet<NodeFieldGroupId> {
-  const groups = mobileNodeFormGroups(proto);
+  const groups = nodeFormGroups(proto);
   const open = new Set<NodeFieldGroupId>(['basic']);
   if (groups.some(group => group.id === 'transport')) open.add('transport');
   if (options?.editing) {

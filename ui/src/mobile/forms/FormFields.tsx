@@ -257,7 +257,7 @@ export function MobileFields({ fields, values, onChange, t }: MobileFieldsProps)
   return (
     <>
       {fields
-        .filter((f) => f.k !== 'reverseMesh' && (!f.when || f.when(values)))
+        .filter((f) => !f.when || f.when(values))
         .map((f) => (
           <MobileField
             key={f.k}

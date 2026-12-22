@@ -19,7 +19,6 @@
  * 缺省口径逐条对齐**消费侧谓词**，不在这里另立一套：
  *  - `alwaysRouteSubnets` 缺省 **true**：`meshAlwaysRoutesSubnets`（domain/endpoint-routes.ts:162）与
  *    Rust `mesh_always_routes_subnets` 都是 `unwrap_or(true)`；
- *  - `reverseMesh` 缺省 **false**：`meshUsesSystemInterface` / `mesh_uses_system_interface` 均 `unwrap_or(false)`；
  *  - `resolveByName` 缺省 **false**，且后端取的是 `== Some(true)`（builder/dns.rs:1214）；
  *  - `relayServerPort` 缺席 = 未设 → `undefined`（R2：number 空绝不塞 0）。
  *
@@ -56,7 +55,6 @@ export function initTsDraft(node?: ServerConfig): FormValues {
     hostname: ts?.hostname ?? '',
     exitNode: ts?.exitNode ?? '',
     exitNodeCustom: '',
-    reverseMesh: ts?.reverseMesh === true,
     alwaysRouteSubnets: ts?.alwaysRouteSubnets !== false,
     acceptRoutes: !!ts?.acceptRoutes,
     routes: (ts?.routes ?? []).join(', '),
@@ -141,6 +139,14 @@ export function buildTsSettings(
 ): TailscaleSettings {
   const next: TailscaleSettings = { ...(base ?? {}) };
   stripTsCredentialMetadata(next);
+  const legacy = next as TailscaleSettings & {
+    reverseMesh?: unknown;
+    system_interface?: unknown;
+    system_interface_name?: unknown;
+  };
+  delete legacy.reverseMesh;
+  delete legacy.system_interface;
+  delete legacy.system_interface_name;
   // 删键而不是写空串：空串同样会被 `hasTsAuthKey` 判成「没有」，但它会在磁盘上留下一个
   // `"authKey": ""`——日后任何一次「这个键在不在」的判断都得多带一层空串语义。
   if (clearAuthKey) delete next.authKey;
@@ -162,13 +168,11 @@ export function buildTsSettings(
   next.ephemeral = !!draft.ephemeral;
   next.sshServer = !!draft.sshServer;
 
-  // ── 以下四项：缺省即默认，用户没开就**删键**而不是写 false/0/[]（见文件头）。
+  // ── 以下各项：缺省即默认，用户没开就**删键**而不是写 false/0/[]（见文件头）。
   // 上面那批既有字段沿用原写法（无条件写显式值），本轮不动：改它们会改到既有节点的落盘形状，
   // 属独立一批，且值与默认等价、无行为差。
   if (routes.length) next.routes = routes;
   else delete next.routes;
-  if (draft.reverseMesh === true) next.reverseMesh = true;
-  else delete next.reverseMesh;
   if (draft.resolveByName === true) next.resolveByName = true;
   else delete next.resolveByName;
   // acceptDefaultResolvers 只在 resolveByName 为真的分支里被后端读到（builder/dns.rs:1069）。

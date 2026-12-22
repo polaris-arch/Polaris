@@ -401,8 +401,8 @@ export function NodesScreen() {
    * 会把「代理没跑时的 TS 节点」当可测发出去，换回一个必然的 `-1`（UI 上读作「真实超时」）。
    */
   const speedTestCaps = useMemo<SpeedTestCaps>(
-    () => desktopSpeedTestCaps(proxyStatus, savedConfig?.proxyModeType),
-    [proxyStatus, savedConfig?.proxyModeType]
+    () => desktopSpeedTestCaps(proxyStatus),
+    [proxyStatus]
   );
 
   const {

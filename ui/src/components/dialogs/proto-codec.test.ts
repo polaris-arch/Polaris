@@ -205,7 +205,7 @@ const SAMPLES: Record<NodeProto, ServerConfig> = {
     protocol: 'openconnect',
     openconnectSettings: {
       server: 'vpn.example.com:443', username: 'u', password: 'p',
-      flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true, system: true,
+      flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true,
     },
   },
   // OpenVPN：证书类字段落盘是 PEM 逐行数组（内核要的形态），表单里是多行文本。
@@ -409,7 +409,7 @@ const KEY_ASSERTS: Record<NodeProto, (out: ServerConfig) => void> = {
     expect(o.openconnectSettings?.auth_group).toBe('grp');
     expect(o.openconnectSettings?.mtu).toBe(1400);
     expect(o.openconnectSettings?.no_udp).toBe(true);
-    expect(o.openconnectSettings?.system).toBe(true);
+    expect(o.openconnectSettings).not.toHaveProperty('system');
   },
   'openvpn-client': (o) => {
     expect(o.openvpnClientSettings?.username).toBe('u');
@@ -2060,6 +2060,24 @@ describe('custom：JSON 校验（镜像后端 store/validate.rs#protocol_require
     );
   });
 
+  it.each(['system', 'system_interface'])('rejects custom endpoints that enable %s', (key) => {
+    const draft = protoCodec.custom.fromConfig(base);
+    draft.isEndpoint = true;
+    draft.outbound = JSON.stringify({ type: 'wireguard', [key]: true });
+    expect(() => protoCodec.custom.toConfig(draft, base)).toThrow(
+      expect.objectContaining<Partial<ProtoCodecError>>({ code: 'systemInterfaceUnsupported', field: 'outbound' }),
+    );
+  });
+
+  it('preserves unrelated custom outbound options and permits userspace endpoints', () => {
+    const draft = protoCodec.custom.fromConfig(base);
+    draft.outbound = '{"type":"direct","domain_resolver":{"server":"local"},"system":true}';
+    expect(protoCodec.custom.toConfig(draft, base).customSettings?.outbound).toEqual(JSON.parse(draft.outbound));
+    draft.isEndpoint = true;
+    draft.outbound = '{"type":"wireguard","system":false,"name":"metadata"}';
+    expect(protoCodec.custom.toConfig(draft, base).customSettings?.outbound).toEqual(JSON.parse(draft.outbound));
+  });
+
   it('合法 JSON → 正常提交', () => {
     const draft = protoCodec.custom.fromConfig(base);
     draft.outbound = '{"type":"shadowtls","server":"a.com"}';
@@ -3201,6 +3219,28 @@ describe('Tailcat 表单编解码', () => {
   });
 });
 
+describe('retired interface options in managed mesh client JSON', () => {
+  it.each([
+    ['openconnect', 'openconnectSettings'],
+    ['openvpn-client', 'openvpnClientSettings'],
+    ['ikev2-client', 'ikev2ClientSettings'],
+    ['masque-client', 'masqueClientSettings'],
+  ] as const)('discards system interface settings for %s without discarding other options', (protocol, key) => {
+    const sample = SAMPLES[protocol];
+    const legacy = { system: true, name: 'old-tun', system_interface: true, system_interface_name: 'old-tun' };
+    const from = { ...sample, [key]: { ...sample[key], ...legacy } };
+    const codec = protoCodec[protocol];
+    const draft = codec.fromConfig(from);
+    const advanced = JSON.parse(String(draft.extraJson || '{}'));
+    for (const retired of Object.keys(legacy)) expect(advanced).not.toHaveProperty(retired);
+
+    draft.extraJson = JSON.stringify({ ...advanced, ...legacy, example_interval: '30s' });
+    const saved = codec.toConfig(draft, from)[key];
+    for (const retired of Object.keys(legacy)) expect(saved).not.toHaveProperty(retired);
+    expect(saved).toHaveProperty('example_interval', '30s');
+  });
+});
+
 describe('透传袋删键不复活：openconnect / openvpn-client / hysteria / tor 设置块不以 base 起底', () => {
   // 缺陷原型：toConfig 先展开 `...base.xxxSettings` 再叠袋 ⇒ 用户在「原样 JSON」里删掉的键从旧配置复活，
   // 清空袋也删不掉。参照物是 masque-client / tailcat（设置块 = 具名字段 + 当前袋）。
@@ -3223,7 +3263,7 @@ describe('透传袋删键不复活：openconnect / openvpn-client / hysteria / t
           drop_me: 'd', keep_me: 'k', network: 'tcp',
         },
       },
-      named: { username: 'u', flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true, system: true },
+      named: { username: 'u', flavor: 'anyconnect', auth_group: 'grp', mtu: 1400, no_udp: true },
       hidden: { network: 'tcp' },
     },
     'openvpn-client': {

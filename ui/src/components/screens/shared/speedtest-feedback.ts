@@ -39,8 +39,8 @@ export function speedTestErrorMessage(err: unknown, t: TFunction): string {
       return t('prerequisite.saveConfiguration');
     case 'ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED':
       return t('errors.androidNativeCapacityClosed');
-    case 'SYSTEM_INTERFACE_REQUIRES_HELPER':
-      return t('nodes.speedTestSystemInterfaceRequiresHelper');
+    case 'SYSTEM_INTERFACE_UNSUPPORTED':
+      return t('errors.systemInterfaceUnsupported');
     case 'SPEEDTEST_NO_ACTIVE_EXIT':
       return t('nodes.speedTestNoActiveExit');
     case 'SPEEDTEST_PROBE_POOL_UNWIRED':
@@ -70,10 +70,10 @@ export function speedTestErrorMessage(err: unknown, t: TFunction): string {
 /**
  * 本波「请求了但没测」的节点 → 提示文案；全测到则返 null（不打扰）。
  *
- * 分别报告运行核测速池缺席、配置未生效、Tailscale 登录未就绪与系统接口限制，沿用后端分类。
+ * 分别报告运行核测速池缺席、配置未生效、Tailscale 登录未就绪，沿用后端分类。
  */
 export function notInPoolMessage(
-  r: Pick<SpeedTestInvokeResult, 'notInPool' | 'dirty' | 'tsNotReady' | 'systemInterfaceBlocked'>,
+  r: Pick<SpeedTestInvokeResult, 'notInPool' | 'dirty' | 'tsNotReady'>,
   t: TFunction
 ): string | null {
   const parts: string[] = [];
@@ -93,9 +93,6 @@ export function notInPoolMessage(
         count: tsNotReady,
       })
     );
-  }
-  if (r?.systemInterfaceBlocked?.length) {
-    parts.push(t('nodes.speedTestSkippedSystemInterface', { count: r.systemInterfaceBlocked.length }));
   }
   return parts.length > 0 ? parts.join('\n') : null;
 }
@@ -132,10 +129,6 @@ export function speedTestBlockedMessage(reason: SpeedTestBlockReason, t: TFuncti
   switch (reason) {
     case 'staged-only':
       return t('nodes.speedTestBlockedStagedOnly');
-    case 'system-interface':
-      return t('nodes.speedTestBlockedSystem');
-    case 'system-interface-requires-helper':
-      return t('nodes.speedTestSystemInterfaceRequiresHelper');
     case 'ts-no-exit':
       return t('nodes.speedTestBlockedTsNoExit');
     case 'lan-only':

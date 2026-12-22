@@ -33,14 +33,13 @@ describe('mesh inbound policy editor boundary', () => {
     expect(meshInboundPolicyError(grant(), 'wireguard', ['10.8.0.1/24'])).toBe('meshInbound.wgHostPrefix');
     expect(meshInboundPolicyError(grant(), 'wireguard', ['10.8.0.1/32'])).toBeNull();
     expect(meshInboundPolicyError({ mode: 'block' }, 'wireguard', [])).toBeNull();
-    expect(meshInboundPolicyError({ mode: 'block' }, 'wireguard', [], true)).toBe('errors.meshInboundSystemInterface');
-    expect(meshInboundPolicyError(undefined, 'tailscale', [], true)).toBeNull();
   });
 
-  it('cannot grant DNS UDP53 or pure loopback and unspecified target aliases', () => {
+  it('allows port 53 and the full range without treating local aliases as subnet targets', () => {
     for (const network of ['udp', 'both'] as const) {
-      expect(meshInboundPolicyError(grant({ network, ports: ['50-60'] }), 'tailscale'))
-        .toBe('meshInbound.udp53');
+      for (const port of ['53', '50-60', '1-65535']) {
+        expect(meshInboundPolicyError(grant({ network, ports: [port] }), 'tailscale')).toBeNull();
+      }
     }
     for (const cidr of ['127.0.0.1/32', '0.0.0.0/32', '0:0:0:0:0:0:0:1/128',
       '::ffff:127.0.0.1/128', '::ffff:0.0.0.0/128']) {

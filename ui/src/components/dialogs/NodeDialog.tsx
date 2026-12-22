@@ -28,7 +28,6 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
 import { getEffectiveConfig, useAppStore, useEffectiveConfig, useEffectiveServers } from '@/store/app-store';
-import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { useStagedConfigStore } from '@/store/staged-config-store';
 import { useStagingActive } from '@/store/use-staging-active';
 import { configCanonicalText, editRoute } from '@/lib/staged-config';
@@ -67,8 +66,7 @@ import { protoCodec, ProtoCodecError } from './proto-codec';
 import { blockedByMeshSingleton } from '@/domain/mesh-singleton-guard';
 import { isAddresslessProtocol, tailcatSettingsError } from '@/domain/server-completeness';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { desktopMeshFields, desktopSystemInterfaceRequested, meshTunnelDraftError, nodeFormPort } from './mesh-form-layout';
-import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
+import { meshTunnelDraftError, nodeFormPort } from './mesh-form-layout';
 import { applyDetour, detourDraftValue, endpointDetourOptions } from './detour-options';
 import { InfoIcon } from '@/components/InfoIcon';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
@@ -147,7 +145,6 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
   const [detour, setDetour] = useState(detourDraftValue(base));
   const [bindInterface, setBindInterface] = useState(base?.bindInterface ?? '');
   const config = useEffectiveConfig((value) => value);
-  const proxyModeType = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
   const interfaces = useNetworkInterfaces();
   const [draft, setDraft] = useState<FormValues>(() =>
     base && isNodeProto(base.protocol)
@@ -347,7 +344,7 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
       return;
     }
     const policy = normalizeMeshInboundPolicy(meshPolicy);
-    const policyError = isMeshTunnelNodeProtocol(proto) ? meshInboundPolicyError(policy, proto, [], systemInterface) : null;
+    const policyError = isMeshTunnelNodeProtocol(proto) ? meshInboundPolicyError(policy, proto) : null;
     if (policyError) {
       revealFormGroup('routing');
       toast.error(t(policyError));
@@ -445,7 +442,9 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
       const codecGroup = e instanceof ProtoCodecError && e.field ? nodeFieldGroup(proto, e.field) : null;
       if (codecGroup) revealFormGroup(codecGroup);
       const detail = e instanceof ProtoCodecError
-        ? t(`node.codecError.${e.code}`, e.code === 'customJsonInvalid' ? {} : { detail: e.detail ?? '' })
+        ? e.code === 'systemInterfaceUnsupported'
+          ? t('errors.systemInterfaceUnsupported')
+          : t(`node.codecError.${e.code}`, e.code === 'customJsonInvalid' ? {} : { detail: e.detail ?? '' })
         : t('errors.operationFailed');
       toast.error(t('common.saveFailed'), detail);
     } finally {
@@ -453,19 +452,13 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
     }
   };
 
-  const savedSystemInterface = openedWith?.protocol === proto
-    && (proto === 'openconnect' ? openedWith.openconnectSettings?.system : openedWith.openvpnClientSettings?.system) === true;
-  const groups = nodeFormGroups(proto).map(group => group.id === 'routing' ? {
-    ...group,
-    fields: desktopMeshFields(group.fields, shellPlatformFromDataOs(), proxyModeType, savedSystemInterface, 'sysIface'),
-  } : group);
+  const groups = nodeFormGroups(proto);
   const usesTabs = nodeFormUsesTabs(proto);
   const basicFields = groups.find((group) => group.id === 'basic')?.fields ?? [];
   const connectionFields = groups
     .filter((group) => group.id === 'basic' || group.id === 'transport')
     .flatMap((group) => group.fields);
   const routingFields = groups.find((group) => group.id === 'routing')?.fields ?? [];
-  const systemInterface = desktopSystemInterfaceRequested(routingFields, proxyModeType, draft.sysIface === true, 'sysIface');
   const advancedFields = groups.find((group) => group.id === 'advanced')?.fields ?? [];
   const middleGroups = groups.filter((group) => group.id !== 'basic' && group.id !== 'advanced');
   const groupTitle = (group: NodeFieldGroupId) =>
@@ -684,7 +677,6 @@ function NodeForm({ instanceId, base, serverId, servers, initialProto, onAdded }
                     ? <MeshInboundPolicyEditor
                         idPrefix="node"
                         value={meshPolicy}
-                        systemInterfaceRequested={systemInterface}
                         onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
                       />
                     : undefined }]

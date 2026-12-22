@@ -13,6 +13,7 @@ const routing = async (page: import('@playwright/test').Page) => {
   await expect(page.locator('#ts-settings-form-tab-routing')).toBeVisible();
   await page.locator('#ts-settings-form-tab-routing').click();
   await expect(page.locator('#ts-mesh-inbound-mode')).toBeVisible();
+  await expect(page.getByText('System Access Mode (Kernel Interface)', { exact: true })).toHaveCount(0);
 };
 const mode = async (page: import('@playwright/test').Page, value: 'legacy' | 'block' | 'allowlist') => {
   await page.locator('#ts-mesh-inbound-mode').click();
@@ -44,14 +45,17 @@ test('real Tailscale form saves, reopens, edits and removes ingress policy', asy
   });
   const absent = { 'mesh-ingress-ts': false, 'mesh-no-state': false };
   expect(presence).toEqual([absent, absent, absent, {}]);
+  await expect(page.locator('#ts-mesh-inbound-mode')).toContainText(enUS.meshInbound.legacy);
   await mode(page, 'allowlist');
   await page.getByRole('button', { name: enUS.meshInbound.add, exact: true }).click();
   await page.locator('#ts-mesh-source-0').fill('10.77.0.2/32');
+  await expect(page.locator('#ts-mesh-ports-0')).toHaveValue('1-65535');
+  await expect(page.locator('#ts-mesh-network-0')).toContainText('TCP + UDP');
   await page.locator('#ts-mesh-ports-0').fill('8080');
   await save(page);
   await expect.poll(() => savedPolicy(page)).toEqual({
     mode: 'allowlist',
-    rules: [{ sourceCidrs: ['10.77.0.2/32'], network: 'tcp', ports: ['8080'], target: 'local' }],
+    rules: [{ sourceCidrs: ['10.77.0.2/32'], network: 'both', ports: ['8080'], target: 'local' }],
   });
 
   await page.reload();

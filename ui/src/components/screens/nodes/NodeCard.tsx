@@ -160,8 +160,7 @@ function NodeCardView({
      内容与「配置值 vs 运行期值怎么分」见 MeshInfoHoverCard.tsx 的文件头。 */
   const meshInfo = useHoverCard<HTMLButtonElement>();
   const hasMeshInfo = isMeshNode(server);
-  // 延迟位与 ⚡ 都跟着**同一个**可测性判定走（此前跟的是 lanOnly 这条弱判定：reverseMesh 的 WG
-  // 与无出口的 TS 照样显 ⚡ + 显数值，而它们要么测出直连假好值、要么必假超时）。
+  // 延迟和测速按钮使用同一个可测性判定。
   const testable = speedTestable !== false;
   const level = testable ? latLevel(latencyMs) : 'none';
   const latText = !testable

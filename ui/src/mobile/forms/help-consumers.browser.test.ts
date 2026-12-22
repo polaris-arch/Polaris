@@ -55,7 +55,7 @@ createRoot(document.getElementById('root')).render(nodePlatform
   ? <RegionFixture desktop={regionFixture === 'desktop'} />
   : <main className="mobile-root">
   <MobileField spec={field} value="fixture-pin" t={t} onChange={() => test.changes++} />
-  <MobileField spec={{t:'switch',k:'mesh',label:'wg.reverseMesh',hint:'wg.reverseMeshHint',disabled:true,disabledHint:'wg.reverseMeshWarp'}} value={false} t={t} onChange={() => test.changes++} />
+  <MobileField spec={{t:'switch',k:'mesh',label:'wg.alwaysRoute',hint:'wg.alwaysRouteHint',disabled:true,disabledHint:'meshInbound.pendingApply'}} value={false} t={t} onChange={() => test.changes++} />
   <SettingsRow id="logs" label="日志" descDetails={t('settings.advanced.disableLogFileDescFull')} problem="当前校验错误" hint="当前不可操作原因" control={<MobileSwitch checked={false} ariaLabel="日志开关" onChange={() => test.changes++} />} />
   <SettingsRow id="backup" label="系统备份" descDetails={t('mobileSettings.backup.systemBackupDesc')} />
   <div className="m-form-hint" data-auth-switch><MobileInfo title="Auth Key" summary={t('mobileHelp.tsAuthKeySwitch')} details={t('ts.authKeySwitchLogoutNote')} /></div>
@@ -98,13 +98,13 @@ describe.runIf(process.env.POLARIS_BROWSER_TESTS === '1')('mobile authored help 
     expect(await page.locator('label button, p .m-info-trigger, button button').count()).toBe(0);
     const disabled = page.locator('.m-form-switch');
     expect(await disabled.locator('.m-info-trigger').count()).toBe(0);
-    expect(await disabled.innerText()).not.toContain('WARP');
+    expect(await disabled.innerText()).not.toContain('运行中的隧道');
     const switchHelp = disabled.getByRole('switch');
     expect(await switchHelp.getAttribute('data-disabled-reason')).toBe('');
     await switchHelp.focus();
     await switchHelp.press('Space');
     await dialog.waitFor();
-    expect(await dialog.innerText()).toContain('WARP');
+    expect(await dialog.innerText()).toContain('运行中的隧道');
     expect(await switchHelp.getAttribute('aria-checked')).toBe('false');
     expect(await page.evaluate(() => (window as any).__helpTest.changes)).toBe(0);
     await page.keyboard.press('Escape');

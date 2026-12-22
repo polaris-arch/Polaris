@@ -879,7 +879,6 @@ export const ND_SPEC: Record<NodeProto, NodeSpec> = {
         id: 'routing',
         fields: [
           { t: 'textarea', k: 'meshRoutes', label: 'node.field.meshRoutes', hint: 'node.field.meshRoutesHint', mono: true, rows: 3, opt: true, ph: '10.10.0.0/16' },
-          { t: 'switch', k: 'sysIface', label: 'node.field.sysIface', hint: 'node.field.sysIfaceHint' },
         ],
       },
       {
@@ -919,7 +918,6 @@ export const ND_SPEC: Record<NodeProto, NodeSpec> = {
         fields: [
           { t: 'textarea', k: 'meshRoutes', label: 'node.field.meshRoutes', hint: 'node.field.meshRoutesHint', mono: true, rows: 3, opt: true, ph: '10.10.0.0/16' },
           { t: 'switch', k: 'redirectGw', label: 'node.field.redirectGw', hint: 'node.field.redirectGwHint' },
-          { t: 'switch', k: 'sysIface', label: 'node.field.sysIface', hint: 'node.field.sysIfaceHint' },
         ],
       },
       {

@@ -42,8 +42,8 @@ describe('speedTestErrorMessage', () => {
     expect(speedTestErrorMessage(new IpcError('server_speed_test', 'ANDROID_NATIVE_LEDGER_CAPACITY_CLOSED', 'SPEEDTEST_TEMP_CORE_FAILED'), t)).toBe('nodes.speedTestInterrupted');
   });
   it('系统接口拒绝有可行动说明，不误报网络中断', () => {
-    const err = new IpcError('server_speed_test', 'private diagnostics', 'SYSTEM_INTERFACE_REQUIRES_HELPER');
-    expect(speedTestErrorMessage(err, t)).toBe('nodes.speedTestSystemInterfaceRequiresHelper');
+    const err = new IpcError('server_speed_test', 'private diagnostics', 'SYSTEM_INTERFACE_UNSUPPORTED');
+    expect(speedTestErrorMessage(err, t)).toBe('errors.systemInterfaceUnsupported');
   });
   it('无活跃出口 → 专用文案（不是笼统「失败」）', () => {
     const err = new IpcError('server_speed_test', 'backend msg', 'SPEEDTEST_NO_ACTIVE_EXIT');
@@ -79,11 +79,6 @@ describe('speedTestErrorMessage', () => {
 });
 
 describe('notInPoolMessage', () => {
-  it('系统接口节点单独计数，不发重启内核纳入的提示', () => {
-    const message = notInPoolMessage({ notInPool: [], tsNotReady: [], systemInterfaceBlocked: ['oc', 'ov'] }, t);
-    expect(message).toBe('nodes.speedTestSkippedSystemInterface:2');
-    expect(message).not.toContain('nodes.speedTestSkipped:');
-  });
   it('全部测到 → null（不打扰）', () => {
     expect(notInPoolMessage({ notInPool: [], tsNotReady: [] }, t)).toBeNull();
   });
@@ -143,8 +138,6 @@ describe('speedTestBlockedMessage', () => {
   /** 与 `SpeedTestBlockReason` 联合类型逐项对齐；漏一项 → 下面的穷尽断言转红。 */
   const EXPECTED: Record<Exclude<SpeedTestBlockReason, 'other'>, string> = {
     'staged-only': 'nodes.speedTestBlockedStagedOnly',
-    'system-interface': 'nodes.speedTestBlockedSystem',
-    'system-interface-requires-helper': 'nodes.speedTestSystemInterfaceRequiresHelper',
     'ts-no-exit': 'nodes.speedTestBlockedTsNoExit',
     'lan-only': 'nodes.speedTestBlockedLanOnly',
     'ts-core-not-ready': 'nodes.speedTestBlockedTsCoreNotReady',
@@ -176,11 +169,6 @@ describe('speedTestBlockedMessage', () => {
       ({ id: 'x', name: 'x', protocol: 'vless', address: 'a', port: 1, ...over }) as ServerConfig;
     // WG 夹具只填被谓词读到的键；其余必填键（privateKey 等）与本判定无关，故整体断言（同 nodes-logic.test.ts）。
     const cases: Array<[ServerConfig, { mainCorePool: boolean }, boolean]> = [
-      [
-        srv({ protocol: 'wireguard', wireguardSettings: { reverseMesh: true } } as Partial<ServerConfig>),
-        { mainCorePool: true },
-        false,
-      ],
       [srv({ protocol: 'tailscale', tailscaleSettings: {} }), { mainCorePool: true }, false],
       [
         srv({

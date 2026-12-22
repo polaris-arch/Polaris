@@ -1,10 +1,14 @@
 /** Shared mesh inbound policy normalization and validation for desktop and mobile. */
-import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
+import type { MeshInboundGrant, MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import { isValidIpCidr, validateRuleValue } from '@/domain/rules';
 
-export function meshInboundHelp(t: (key: string) => string, tailscale: boolean, system = false): string {
+export const newMeshInboundGrant = (): MeshInboundGrant => ({
+  sourceCidrs: [], network: 'both', ports: ['1-65535'], target: 'local',
+});
+
+export function meshInboundHelp(t: (key: string) => string, tailscale: boolean): string {
   return [
-    t(system ? 'meshInbound.systemBoundary' : 'meshInbound.boundary'),
+    t('meshInbound.boundary'),
     tailscale && t('meshInbound.tsBoundary'),
     t('meshInbound.pendingApply'),
   ].filter(Boolean).join('\n');
@@ -50,10 +54,8 @@ export function meshInboundPolicyError(
   policy: MeshInboundPolicy | undefined,
   protocol: ServerConfig['protocol'],
   wgAddresses: string[] = [],
-  systemInterfaceRequested = false,
 ): string | null {
   if (!policy) return null;
-  if (systemInterfaceRequested) return 'errors.meshInboundSystemInterface';
   if (!['wireguard', 'tailscale', 'masque-client', 'openconnect', 'openvpn-client', 'ikev2-client'].includes(protocol)) {
     return 'meshInbound.unsupported';
   }
@@ -72,10 +74,6 @@ export function meshInboundPolicyError(
       rule.targetCidrs.some((cidr) => !validCidr(cidr) || loopbackOnly(cidr)))) {
       return 'meshInbound.targetInvalid';
     }
-    if (rule.network !== 'tcp' && rule.ports.some((port) => {
-      const [start, end = start] = port.split('-').map(Number);
-      return start <= 53 && end >= 53;
-    })) return 'meshInbound.udp53';
   }
   return null;
 }

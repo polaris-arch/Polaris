@@ -166,7 +166,7 @@ describe('TsSettingsDialog：按 serverId 寻址（不再是单例，不许自�
 
   it('keeps multi-account guidance in field help without exposing the other account or showing System globally', () => {
     seed(twoNodes.map(node => ({ ...node, tailscaleSettings: {
-      ...node.tailscaleSettings, reverseMesh: true, authKey: SENTINEL,
+      ...node.tailscaleSettings, authKey: SENTINEL,
     } })));
     const livePrivacy = useAppStore.getState().privacyMode;
     const ssrPrivacy = useAppStore.getInitialState().privacyMode;
@@ -184,7 +184,6 @@ describe('TsSettingsDialog：按 serverId 寻址（不再是单例，不许自�
       expect(markup).toContain('>common.save</button>');
       expect(markup).not.toMatch(/<button[^>]*class="btn flow"[^>]*disabled/);
       expect(markup).toContain('data-tip="ts.userspaceCoexistenceHint"');
-      expect(markup).not.toContain('ts.systemInstanceBoundary');
     } finally {
       useAppStore.setState({ privacyMode: livePrivacy });
       Object.assign(useAppStore.getInitialState(), { privacyMode: ssrPrivacy });

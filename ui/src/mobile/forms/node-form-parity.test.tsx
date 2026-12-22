@@ -215,10 +215,6 @@ describe('⑤ 渲染：逐协议、逐字段真的画出来（字段表与分组
       const fields = nodeFormGroups(proto).flatMap((g) => g.fields);
       expect(fields.length, `${proto} 的分组里一个字段都没有`).toBeGreaterThan(0);
       for (const f of fields) {
-        if (f.k === 'sysIface') {
-          expect(html, `${proto} 的桌面专用系统接口开关出现在移动端`).not.toContain(tx(f.label));
-          continue;
-        }
         if (f.k === 'engine') {
           expect(html).not.toContain(tx(f.label));
           continue;
@@ -304,21 +300,34 @@ describe('⑥ 提交：抓住真的提交闭包，看写出去的 ServerConfig',
   it.each([
     {
       protocol: 'openconnect', key: 'openconnectSettings',
-      settings: { server: 'vpn.example:443', username: 'user', password: 'test', system: true },
+      settings: { server: 'vpn.example:443', username: 'user', password: 'test', system: true, name: 'old-tun' },
     },
     {
       protocol: 'openvpn-client', key: 'openvpnClientSettings',
       settings: {
-        server: 'vpn.example', server_port: 443, username: 'user', password: 'test', system: true,
+        server: 'vpn.example', server_port: 443, username: 'user', password: 'test', system: true, name: 'old-tun',
         tls: { certificate: ['-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----'] },
       },
     },
-  ] as const)('keeps the saved desktop system interface when editing $protocol on mobile', async ({ protocol, key, settings }) => {
+  ] as const)('drops the legacy system interface when editing $protocol on mobile', async ({ protocol, key, settings }) => {
     await submitEdit({
       id: 'vpn', name: 'VPN', address: 'vpn.example', port: 443, protocol, [key]: settings,
     } as ServerConfig);
     expect(probe.save).toHaveBeenCalledTimes(1);
-    expect(probe.save.mock.calls[0][0].servers[0][key]?.system).toBe(true);
+    const saved = probe.save.mock.calls[0][0].servers[0][key];
+    expect(saved).not.toHaveProperty('system');
+    expect(saved).not.toHaveProperty('name');
+    expect(saved).toMatchObject({ username: 'user', password: 'test' });
+  });
+
+  it('refuses to save a custom endpoint that requests a system interface', async () => {
+    await submitEdit({
+      id: 'custom-endpoint', name: 'Custom endpoint', address: '', port: 0, protocol: 'custom',
+      customSettings: { isEndpoint: true, outbound: { type: 'tailscale', system_interface: true } },
+    });
+    expect(probe.get).not.toHaveBeenCalled();
+    expect(probe.save).not.toHaveBeenCalled();
+    expect(probe.update).toEqual([]);
   });
 
   it('a. Tailcat 键形态不合法 ⇒ 同宽门拦下，一次写都不发', async () => {

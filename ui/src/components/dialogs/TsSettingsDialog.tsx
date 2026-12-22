@@ -34,7 +34,6 @@ import { toast } from '@/lib/error-handler';
 import { readTsLoginHints, tsLoginErrorReason } from './ts-login-server';
 import { loginFailureReasonKey } from '@/domain/tailscale-login-progress';
 import { useAppStore, useEffectiveServers } from '@/store/app-store';
-import { desktopTakeoverMode } from '@/domain/endpoint-routes';
 import { api } from '@/ipc';
 import type { MeshInboundPolicy, ServerConfig } from '@/contracts/types';
 import type { TailscaleSettings } from '@/contracts/types';
@@ -68,8 +67,7 @@ import { useDialogStore } from './dialog-store';
 import { confirmStopThenTsLogout } from './ts-logout-confirm';
 import { isMainCoreLogoutError } from './ts-logout-flow';
 import { INVALID_NODE_REASON_KEY } from '@/domain/invalid-node-reason';
-import { desktopMeshFields, desktopSystemInterfaceRequested, groupTsFields } from './mesh-form-layout';
-import { shellPlatformFromDataOs } from '@/components/screens/settings/settings-logic';
+import { groupTsFields } from './mesh-form-layout';
 import { buildNetworkInterfaceChoices, useNetworkInterfaces } from '@/hooks/use-network-interfaces';
 import { hasTsAuthKey, hasTsRetainedAuthKey } from '@/domain/tailscale-conn-state';
 import { useConfirmTwice } from '@/lib/confirm-twice';
@@ -97,7 +95,6 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   const closeInstance = useDialogStore((state) => state.closeInstance);
   const close = useCallback(() => closeInstance(instanceId), [closeInstance, instanceId]);
   const loadConfig = useAppStore((s) => s.loadConfig);
-  const proxyModeType = useAppStore((s) => desktopTakeoverMode(s.proxyStatus, s.config?.proxyModeType));
   const stagingEnabled = useStagingActive();
   const submitEdit = useStagedConfigStore((s) => s.submit);
   const stagedEntries = useStagedConfigStore((s) => s.entries);
@@ -181,10 +178,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
     setDraft((d) => ({ ...d, [k]: v }));
     setDirty(true);
   };
-  const groups = groupTsFields(desktopMeshFields(
-    [...spec, ...TS_ADV_SPEC], shellPlatformFromDataOs(), proxyModeType, node?.tailscaleSettings?.reverseMesh === true
-  ));
-  const systemInterface = desktopSystemInterfaceRequested(groups.routing, proxyModeType, draft.reverseMesh === true);
+  const groups = groupTsFields([...spec, ...TS_ADV_SPEC]);
 
   const requestClose = () => {
     if (!dirty) {
@@ -244,7 +238,7 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
       return;
     }
     const policy = normalizeMeshInboundPolicy(meshPolicy);
-    const policyError = meshInboundPolicyError(policy, 'tailscale', [], systemInterface);
+    const policyError = meshInboundPolicyError(policy, 'tailscale');
     if (policyError) {
       setFormTab('routing');
       toast.error(t(policyError));
@@ -465,7 +459,6 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
                 idPrefix="ts"
                 tailscale
                 value={meshPolicy}
-                systemInterfaceRequested={systemInterface}
                 onChange={(next) => { setMeshPolicy(next); setDirty(true); }}
               />
             </> },

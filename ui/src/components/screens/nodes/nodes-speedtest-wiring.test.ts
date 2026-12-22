@@ -4,7 +4,6 @@
  * 为什么必须是源码结构守卫（而不是又一组逻辑单测）：被守的缺陷根本不在算法里。
  * `isSpeedTestable` / `speedTestableIds` 一直是对的、也一直有单测（`domain/speed-testable-ids.test.ts`），
  * 但节点屏**零消费**它们，自己另起了一条弱判定 `lanOnly = allowInternet === false`：
- *  - reverseMesh（System 内核接口）的 WireGuard 照样显 ⚡ → dial 走 OS default → 测出**直连的假好值**，
  *    挂在组网节点名下；
  *  - 无 exitNode 的 Tailscale 照样显 ⚡ → 公网黑洞 → 必假超时（`-1` 在 UI 上读作「真实超时」而非「未测」）；
  *  - 页头「全部测速」`api.server.speedTest()` 连 id 集都不传 → 同一句「全部测速」在首页与本屏**不同义**。
@@ -66,7 +65,7 @@ describe('T1：全量、分组和选中节点沿用同一测速能力判定', ()
 describe('T2：节点卡不得再自造弱判定（谓词在、调用点却绕开它，是本轮的根因形态）', () => {
   it('NodesScreen **不得**出现 `allowInternet === false` 这条自造判定', () => {
     // 被替换掉的原文形态：`const lanOnly = isMesh && server.wireguardSettings?.allowInternet === false;`
-    // 它漏掉 Tailscale 一族（TS 的外网出口由 exitNode 派生），也管不了 reverseMesh。
+    // 它漏掉 Tailscale 一族（TS 的外网出口由 exitNode 派生）。
     // `lanOnly` 的实际计算已随 `<NodeCard>` 调用点搬进 NodesGrid，负向断言须一并扫它。
     expect(NODES + GRID).not.toMatch(/allowInternet\s*===\s*false/);
   });

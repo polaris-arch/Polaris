@@ -164,76 +164,7 @@ describe('往返对称 (parse → build → draftFromServer)', () => {
   });
 });
 
-/**
- * 接入模式（reverseMesh）——「缺省即默认」这条纪律**没有任何自动门守得住**：类型/build/覆盖门
- * 都只看得见「有没有这个键」，看不见「没开时写没写 false」。故本组是它唯一的牙。
- * 判据出处见 `wg-logic.ts` 文件头（回显口径 = 消费侧 `meshUsesSystemInterface` 的 `=== true`）。
- */
-describe('reverseMesh：缺省即默认', () => {
-  const wgNode = (ws: WireGuardSettings): ServerConfig => ({
-    id: 'w',
-    name: 'n',
-    protocol: 'wireguard',
-    address: '203.0.113.7',
-    port: 51820,
-    wireguardSettings: ws,
-  });
-  const base: WireGuardSettings = { privateKey: 'p', localAddress: ['10.0.0.2/32'], peerPublicKey: 'q' };
-  /** 提交必填齐，否则测的就不是本字段。 */
-  const filled = (d: WgDraft): WgDraft => ({
-    ...d,
-    address: d.address || '203.0.113.7',
-    privateKey: 'p',
-    localAddress: '10.0.0.2/32',
-    peerPublicKey: 'q',
-  });
-
-  it('缺席回显 false（不是 true，也不是 undefined）', () => {
-    // 牙：把 `s?.reverseMesh === true` 写成 `!== false` → 缺席变 true → 红。
-    expect(draftFromServer(wgNode(base)).reverseMesh).toBe(false);
-    expect(emptyWgDraft().reverseMesh).toBe(false);
-    expect((parseConfToDraft(SAMPLE_CONF) as WgDraft).reverseMesh).toBe(false);
-  });
-
-  it('存量 true 回显 true（起底值不能在编辑态丢失）', () => {
-    expect(draftFromServer(wgNode({ ...base, reverseMesh: true })).reverseMesh).toBe(true);
-  });
-
-  it('用户没开 → **不落键**（写 false 就是把当下默认复制进磁盘）', () => {
-    // 牙：把 `else delete settings.reverseMesh` 改成 `else settings.reverseMesh = false` → 红。
-    const s = buildWgServer('n', filled(emptyWgDraft()));
-    expect(Object.prototype.hasOwnProperty.call(s.wireguardSettings!, 'reverseMesh')).toBe(false);
-  });
-
-  it('关掉存量 true → 删键（`...base` 起底会把旧值带过来，不删就关不掉）', () => {
-    // 牙：删掉 `else delete` 那一支 → 旧 true 经 `...base?.wireguardSettings` 幸存 → 红。
-    const node = wgNode({ ...base, reverseMesh: true });
-    const draft = { ...draftFromServer(node), reverseMesh: false };
-    const s = buildWgServer('n', draft, node);
-    expect(Object.prototype.hasOwnProperty.call(s.wireguardSettings!, 'reverseMesh')).toBe(false);
-  });
-
-  it('用户开了 → 落 true', () => {
-    const s = buildWgServer('n', { ...filled(emptyWgDraft()), reverseMesh: true });
-    expect(s.wireguardSettings!.reverseMesh).toBe(true);
-  });
-
-  it('往返：true 存下去再读回来仍是 true', () => {
-    const first = buildWgServer('n', { ...filled(emptyWgDraft()), reverseMesh: true });
-    expect(draftFromServer(first).reverseMesh).toBe(true);
-  });
-});
-
-/**
- * WARP 否决 —— WARP 的 `system:true` 会与主 TUN 抢内核 utun → `Connect: resource busy` FATAL。
- *
- * 「读」那一侧现在两端都已否决（渲染端 `meshUsesSystemInterface` + Rust
- * `builder/endpoint_routes.rs:120` 的 `crate::warp::is_warp_server`，同源由
- * `contracts/warp-veto-parity.test.ts` 守）。**但那守的是不发射，不是不落盘**：一个
- * `reverseMesh:true` 的 WARP 节点仍能躺在 config.json 里，随下一次编辑经 `...base` 复制下去。
- * 控件禁用同样只挡新写入。故提交侧必须自己再拦一道 —— 本组就是它的牙。
- */
-describe('reverseMesh：WARP 恒 gVisor', () => {
+describe('WireGuard and WARP userspace forms', () => {
   const WARP_ADDR = 'engage.cloudflareclient.com';
   const draft = (over: Partial<WgDraft>): WgDraft => ({
     ...emptyWgDraft(),
@@ -261,51 +192,32 @@ describe('reverseMesh：WARP 恒 gVisor', () => {
     expect(isWarpDraft(draft({ address: '203.0.113.7' }), base)).toBe(true);
   });
 
-  it('WARP 草稿即使 reverseMesh=true 也不落键', () => {
-    // 牙：把 `&& !isWarpDraft(draft, base)` 去掉 → WARP 落 reverseMesh:true → 红。
-    const s = buildWgServer('warp', draft({ address: WARP_ADDR, reverseMesh: true }));
-    expect(Object.prototype.hasOwnProperty.call(s.wireguardSettings!, 'reverseMesh')).toBe(false);
+  it('drops a legacy kernel interface when saving a WireGuard node', () => {
+    const seeded = buildWgServer('wg', draft({ allowedIPs: '10.1.0.0/16' }));
+    const legacy = { ...seeded.wireguardSettings!, reverseMesh: true };
+    const base = { ...seeded, wireguardSettings: legacy };
+    const editable = draftFromServer(base);
+    expect(editable).not.toHaveProperty('reverseMesh');
+    const saved = buildWgServer('wg', editable, base).wireguardSettings;
+    expect(saved).not.toHaveProperty('reverseMesh');
+    expect(saved?.allowedIPs).toEqual(['10.1.0.0/16']);
+    expect(legacy.reverseMesh).toBe(true);
   });
 });
 
-/**
- * WarpDialog 的提交腿 —— `buildWarpSettings`。
- *
- * 这里钉的核心是**否决与控件无关**：WARP 弹窗不展示 System 接入模式，但真正会把
- * `reverseMesh:true` 送上盘的是 `...base` ——
- * 存量值来自导入配置 / 手改 config.json / 从 上游 迁移这三条**不经渲染端**的入口。
- * 故下面每一条都刻意让 `base` 带着 true 进来。
- */
-describe('buildWarpSettings：WARP 提交腿恒否决 System 接入模式', () => {
+describe('buildWarpSettings', () => {
   const baseDraft = { mtu: undefined, keepalive: undefined };
 
-  it('base 带 reverseMesh:true（导入/手改/迁移的存量值）→ 提交后不落键', () => {
-    // 牙：删掉 `delete s.reverseMesh` → true 经 `...base` 幸存 → 红。
-    const s = buildWarpSettings({ privateKey: 'p', reverseMesh: true }, { ...baseDraft });
-    expect(Object.prototype.hasOwnProperty.call(s, 'reverseMesh')).toBe(false);
-  });
-
-  it('draft 里硬塞 reverseMesh:true（绕过禁用控件）→ 同样不落键', () => {
-    const s = buildWarpSettings({ privateKey: 'p' }, { ...baseDraft, reverseMesh: true });
-    expect(Object.prototype.hasOwnProperty.call(s, 'reverseMesh')).toBe(false);
-  });
-
-  it('删的是键不是写 false —— 缺省即默认，不在盘上造第二个默认值真值源', () => {
-    const s = buildWarpSettings({ reverseMesh: true }, { ...baseDraft });
-    expect(s.reverseMesh).toBeUndefined();
-    expect(JSON.stringify(s)).not.toContain('reverseMesh');
-  });
-
-  it('阴性对照：否决只针对 reverseMesh，base 的其余字段原样带过', () => {
-    // 防「一刀切把 base 清了」——注册态的 warpDevice / reserved 丢了 = WARP 连得上但不通。
-    const s = buildWarpSettings(
-      { privateKey: 'p', peerPublicKey: 'q', reserved: [1, 2, 3], warpDevice: { deviceId: 'd', token: 't' }, reverseMesh: true },
-      { ...baseDraft }
-    );
-    expect(s.privateKey).toBe('p');
-    expect(s.peerPublicKey).toBe('q');
-    expect(s.reserved).toEqual([1, 2, 3]);
-    expect(s.warpDevice).toEqual({ deviceId: 'd', token: 't' });
+  it('drops a legacy kernel interface and preserves the registration', () => {
+    const legacy = {
+      privateKey: 'p', peerPublicKey: 'q', reserved: [1, 2, 3],
+      warpDevice: { deviceId: 'd', token: 't' }, reverseMesh: true,
+    };
+    const saved = buildWarpSettings(legacy, baseDraft);
+    expect(saved).not.toHaveProperty('reverseMesh');
+    expect(saved).toMatchObject({
+      privateKey: 'p', peerPublicKey: 'q', reserved: [1, 2, 3], warpDevice: legacy.warpDevice,
+    });
   });
 
   it('MTU 与保活可覆盖；0 保活保留为关闭语义', () => {

@@ -5,10 +5,9 @@ import { revealElement, useRevealAfterCommit } from '@/components/reveal';
 import { MobileInfo } from '../MobileInfo';
 import { MobileSelect } from '../MobileSelect';
 import { FormGroup } from './FormGroup';
-import { meshInboundHelp } from '@/components/dialogs/mesh-inbound-policy';
+import { meshInboundHelp, newMeshInboundGrant } from '@/components/dialogs/mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
-const emptyGrant = (): MeshInboundGrant => ({ sourceCidrs: [], network: 'tcp', ports: [], target: 'local' });
 
 /** Mobile presentation of the shared policy model; validation and normalization live in mesh-inbound-policy.ts. */
 export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersion, idPrefix, protocol }: {
@@ -102,7 +101,7 @@ export function MeshInboundPolicyFields({ value, onChange, errorKey, errorVersio
             {t('meshInbound.remove')}
           </button>
         </div>)}
-        <button type="button" className="m-form-btn m-mesh-policy-action" onClick={() => onChange({ mode: 'allowlist', rules: [...rules, emptyGrant()] })}>
+        <button type="button" className="m-form-btn m-mesh-policy-action" onClick={() => onChange({ mode: 'allowlist', rules: [...rules, newMeshInboundGrant()] })}>
           {t('meshInbound.add')}
         </button>
       </>}

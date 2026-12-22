@@ -195,13 +195,11 @@ export interface SpeedTestInvokeResult {
   outcome: SpeedTestOutcome;
   notInPool: string[];
   tsNotReady: string[];
-  /** System endpoints cannot run in an unmanaged temporary core. */
-  systemInterfaceBlocked?: string[];
 }
 
 export function speedTestSkippedCount(result: SpeedTestInvokeResult): number {
   return new Set([
-    ...result.notInPool, ...result.tsNotReady, ...(result.dirty ?? []), ...(result.systemInterfaceBlocked ?? []),
+    ...result.notInPool, ...result.tsNotReady, ...(result.dirty ?? []),
   ]).size;
 }
 

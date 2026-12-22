@@ -107,6 +107,7 @@ export function proxyErrorCategory(code: unknown): ErrorCategory | null {
     case ProxyErrorCode.CONFIG_INVALID:
     case ProxyErrorCode.PORT_IN_USE:
     case ProxyErrorCode.CLASH_API_PORT_RECYCLING:
+    case ProxyErrorCode.SYSTEM_INTERFACE_UNSUPPORTED:
       return ErrorCategory.Config;
     case ProxyErrorCode.PERMISSION_DENIED:
     case ProxyErrorCode.SYSTEM_PROXY_FAILED:
@@ -126,8 +127,6 @@ export function proxyErrorCategory(code: unknown): ErrorCategory | null {
     case ProxyErrorCode.BINARY_NOT_FOUND:
     case ProxyErrorCode.CRONET_LIB_MISSING:
     case ProxyErrorCode.CORE_LIBRARY_LOAD_FAILED:
-    case ProxyErrorCode.SYSTEM_INTERFACE_REQUIRES_HELPER:
-    case ProxyErrorCode.MESH_INBOUND_SYSTEM_INTERFACE:
     case ProxyErrorCode.HELPER_NOT_INSTALLED:
     case ProxyErrorCode.HELPER_UPGRADE_REQUIRED:
     case ProxyErrorCode.HELPER_USER_REGISTRATION_FAILED:

@@ -3,17 +3,15 @@ import { useTranslation } from 'react-i18next';
 import type { MeshInboundGrant, MeshInboundPolicy } from '@/contracts/types';
 import { InfoIcon } from '../InfoIcon';
 import { Csel } from './Csel';
-import { meshInboundHelp } from './mesh-inbound-policy';
+import { meshInboundHelp, newMeshInboundGrant } from './mesh-inbound-policy';
 export { normalizeMeshInboundPolicy, meshInboundPolicyError, applyMeshInboundPolicy } from './mesh-inbound-policy';
 
 const split = (text: string): string[] => text.split(/[\n,]/).map((part) => part.trim());
-const emptyGrant = (): MeshInboundGrant => ({ sourceCidrs: [], network: 'tcp', ports: [], target: 'local' });
 
-export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInterfaceRequested, tailscale = false }: {
+export function MeshInboundPolicyEditor({ value, onChange, idPrefix, tailscale = false }: {
   value: MeshInboundPolicy | undefined;
   onChange: (next: MeshInboundPolicy | undefined) => void;
   idPrefix: string;
-  systemInterfaceRequested: boolean;
   tailscale?: boolean;
 }) {
   const { t } = useTranslation();
@@ -26,11 +24,9 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInter
     <div className="fld">
       <div className="fld-l fld-l-info">
         <span>{t('meshInbound.title')}</span>
-        <InfoIcon tip={meshInboundHelp(t, tailscale, systemInterfaceRequested)} triggerLabel={t('common.viewDetails', { title: t('meshInbound.title') })} />
+        <InfoIcon tip={meshInboundHelp(t, tailscale)} triggerLabel={t('common.viewDetails', { title: t('meshInbound.title') })} />
       </div>
-      {systemInterfaceRequested && !value ? (
-        <div className="card-sub">{t('meshInbound.systemManaged')}</div>
-      ) : <Csel
+      <Csel
         id={`${idPrefix}-mesh-inbound-mode`}
         ariaLabel={t('meshInbound.title')}
         value={mode}
@@ -40,10 +36,7 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInter
           { value: 'allowlist', label: t('meshInbound.allowlist') },
         ]}
         onChange={(next) => onChange(next === 'legacy' ? undefined : next === 'block' ? { mode: 'block' } : { mode: 'allowlist', rules: [] })}
-      />}
-      {systemInterfaceRequested && value && (
-        <div className="warn-line" role="status">{t('errors.meshInboundSystemInterface')}</div>
-      )}
+      />
       {mode === 'allowlist' && <>
         {rules.length === 0 && <div className="warn-line" role="status">{t('meshInbound.emptyBlocks')}</div>}
         {rules.map((rule, index) => <div key={index} className="fld">
@@ -77,7 +70,7 @@ export function MeshInboundPolicyEditor({ value, onChange, idPrefix, systemInter
             {t('meshInbound.remove')}
           </button>
         </div>)}
-        <button type="button" className="btn ghost sm" onClick={() => onChange({ mode: 'allowlist', rules: [...rules, emptyGrant()] })}>
+        <button type="button" className="btn ghost sm" onClick={() => onChange({ mode: 'allowlist', rules: [...rules, newMeshInboundGrant()] })}>
           {t('meshInbound.add')}
         </button>
       </>}

@@ -109,7 +109,6 @@ export interface OpenconnectSettings {
   allow_insecure_crypto?: boolean;
   user_agent?: string;
   reported_os?: string;
-  system?: boolean;
 }
 
 /** OpenVPN 的 TLS 材料（内核 OpenVPNOutboundTLSOptions 的子集）。 */
@@ -132,7 +131,6 @@ export interface OpenvpnClientSettings {
   auth?: string;
   mtu?: number;
   redirect_gateway?: boolean;
-  system?: boolean;
   tls?: OpenvpnTlsSettings;
 }
 
@@ -308,9 +306,6 @@ export interface WireGuardSettings {
   reserved?: number[]; // 3 字节 reserved（Cloudflare WARP 等需要）
   mtu?: number; // 普通 WireGuard 缺省 1408；WARP 缺省 1280
   workers?: number; // sing-box WireGuard 并行 worker 数；缺省由内核按 CPU 数选择
-  // Phase 2：反向 mesh（system=真内核 WG 接口，提供「被组网访问/作 subnet router」反向可达）；默认 false=userspace
-  // gVisor 栈。true 时 peer.allowed_ips 恒 specific-only（去 0/0，结论A：内核接口永不当全局出口），需 helper/提权。
-  reverseMesh?: boolean;
   // Cloudflare WARP 设备凭据（仅 WARP 注册产出的节点填；普通 WG 节点无）。deviceId+token 是注册时一次性返回、
   // 事后无法再取的「自删凭据」——删除此节点时据它发 DELETE /reg/{deviceId} 注销远端匿名设备（见 WARP 设计 §设备移除）。
   // token 与 privateKey 同信任类（device-scoped、客户端所有），随 config 落盘 + 经诊断脱敏（SECRET_KEYS 含 token）。
@@ -345,7 +340,6 @@ export interface TailscaleSettings {
   hostname?: string; // 节点名（默认系统主机名）
   ephemeral?: boolean; // 临时节点（离线即注销）
   advertiseRoutes?: string[]; // 本机作子网路由器对外广告的段
-  reverseMesh?: boolean; // Phase 2：反向 mesh（system_interface=真 TUN，被组网访问）；默认 false=userspace
   // P4a endpoint 新字段（1.14，全可选；sing-box check 实证 alpha.32）：
   advertiseTags?: string[]; // 向 tailnet 广告的 ACL 标签（如 tag:server）；按标签授权场景
   sshServer?: boolean; // 节点跑 Tailscale SSH（tailnet:22，ACL 控权）→ endpoint.ssh_server:true

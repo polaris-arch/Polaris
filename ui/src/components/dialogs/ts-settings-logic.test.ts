@@ -32,7 +32,6 @@ describe('initTsDraft：缺席回显 = 该字段真实缺省', () => {
     // 缺省 true 的那一个（meshAlwaysRoutesSubnets / mesh_always_routes_subnets 都是 unwrap_or(true)）
     expect(d.alwaysRouteSubnets).toBe(true);
     // 缺省 false 的那一批
-    expect(d.reverseMesh).toBe(false);
     expect(d.resolveByName).toBe(false);
     expect(d.acceptRoutes).toBe(false);
     expect(d.acceptDefaultResolvers).toBe(false);
@@ -48,14 +47,12 @@ describe('initTsDraft：缺席回显 = 该字段真实缺省', () => {
     const d = initTsDraft(
       node({
         alwaysRouteSubnets: false,
-        reverseMesh: true,
         resolveByName: true,
         relayServerPort: 41641,
         routes: ['192.168.50.0/24', '10.0.0.0/24'],
       })
     );
     expect(d.alwaysRouteSubnets).toBe(false);
-    expect(d.reverseMesh).toBe(true);
     expect(d.resolveByName).toBe(true);
     expect(d.relayServerPort).toBe(41641);
     expect(d.routes).toBe('192.168.50.0/24, 10.0.0.0/24');
@@ -64,17 +61,12 @@ describe('initTsDraft：缺席回显 = 该字段真实缺省', () => {
   it('无节点（未登录）也给出全套合法草稿，不是 undefined 洞', () => {
     const d = initTsDraft(undefined);
     expect(d.alwaysRouteSubnets).toBe(true);
-    expect(d.reverseMesh).toBe(false);
     expect(d.exitNode).toBe('');
   });
 });
 
 describe('buildTsSettings：用户没动过就不写显式值（删键而非写 false/0/[]）', () => {
-  /**
-   * 牙：把 `else delete next.reverseMesh` 改成 `else next.reverseMesh = false` → `'reverseMesh' in out`
-   * 变 true → 转红。四个键各一条，逐个钉。
-   */
-  it('空设置往返一圈后，四个新字段一个都不落到磁盘上', () => {
+  it('空设置往返一圈后，默认字段不落盘', () => {
     const out = buildTsSettings({}, initTsDraft(node({})));
     expect(Object.prototype.hasOwnProperty.call(out, 'reverseMesh')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(out, 'resolveByName')).toBe(false);
@@ -84,18 +76,33 @@ describe('buildTsSettings：用户没动过就不写显式值（删键而非写 
   });
 
   it('开了才写，且只写 true（不写 false 占位）', () => {
-    const d = { ...initTsDraft(node({})), reverseMesh: true, resolveByName: true };
+    const d = { ...initTsDraft(node({})), resolveByName: true };
     const out = buildTsSettings({}, d);
-    expect(out.reverseMesh).toBe(true);
     expect(out.resolveByName).toBe(true);
   });
 
   it('从开到关：磁盘上的旧显式值被**删掉**，不是留一个 false', () => {
-    const base: TailscaleSettings = { reverseMesh: true, resolveByName: true, routes: ['10.0.0.0/8'] };
-    const out = buildTsSettings(base, { ...initTsDraft(node(base)), reverseMesh: false, resolveByName: false, routes: '' });
+    const base: TailscaleSettings = { resolveByName: true, routes: ['10.0.0.0/8'] };
+    const out = buildTsSettings(base, { ...initTsDraft(node(base)), resolveByName: false, routes: '' });
     expect(Object.prototype.hasOwnProperty.call(out, 'reverseMesh')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(out, 'resolveByName')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(out, 'routes')).toBe(false);
+  });
+
+  it('drops legacy interface options while retaining received and advertised routes', () => {
+    const legacy = {
+      reverseMesh: true, system_interface: true, system_interface_name: 'old-tun',
+      routes: ['10.0.0.0/8'], advertiseRoutes: ['192.168.50.0/24'],
+    };
+    const draft = initTsDraft(node(legacy));
+    expect(draft).not.toHaveProperty('reverseMesh');
+    const saved = buildTsSettings(legacy, draft);
+    for (const key of ['reverseMesh', 'system_interface', 'system_interface_name']) {
+      expect(saved).not.toHaveProperty(key);
+    }
+    expect(saved).toMatchObject({
+      acceptRoutes: true, routes: legacy.routes, advertiseRoutes: legacy.advertiseRoutes,
+    });
   });
 
   it('acceptDefaultResolvers 受 resolveByName 门控：关了按名解析就不留残值', () => {
@@ -198,7 +205,6 @@ const FULL_TS: TailscaleSettings = {
   hostname: 'sway-macbook',
   ephemeral: true,
   advertiseRoutes: ['10.0.0.0/8'],
-  reverseMesh: true,
   advertiseTags: ['tag:server'],
   sshServer: true,
   relayServerPort: 41641,

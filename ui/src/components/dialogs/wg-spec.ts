@@ -22,22 +22,10 @@
  * 只在 `wg-logic.ts` 里加读写而不在这张表里加一项，字段仍然是「用户改不了」，门会红。
  */
 
-import type { ServerConfig } from '@/contracts/types';
-import type { FieldSpec, FormValues, SelectOption } from './field-spec';
-import { isWarpDraft } from './wg-logic';
+import type { FieldSpec, SelectOption } from './field-spec';
 import { ON_DEMAND_FIELD } from './on-demand-field';
 
-/**
- * WG 字段表。`draft` / `base` 只被接入模式那一项的禁用判定用到（WARP 判据 = 端点域名 + `warpDevice`
- * 标记，两者分别来自草稿与存量设置），故收成函数（同 `TsSettingsDialog` 的 `mainSpec(exitOpts)`）
- * 而非模块级常量。
- *
- * `draft` 是**必传**：`FieldSpec.disabled` 是静态布尔（见 `FieldSpec.tsx` 那条的文档），少传一个
- * 可选参数就会把禁用静默退化成可用，而这个开关禁用与否是阻断级的。
- */
 export function wgSpec(
-  draft: FormValues,
-  base: ServerConfig | undefined,
   detourOpts: readonly SelectOption[],
   interfaceOpts: readonly SelectOption[],
 ): FieldSpec[] {
@@ -58,19 +46,6 @@ export function wgSpec(
     // 这 3 字节把包分派回正确的会话，填不上就只是**连得上、不通**，没有任何报错。此前它只有
     // `WarpDialog` 有入口，普通 WG 节点在 UI 上改不了（`wg-logic.ts` 靠 `...base` 原样带过）。
     { t: 'text', k: 'reserved', label: 'wg.reserved', ph: '0, 0, 0', mono: true, opt: true },
-    // 接入模式（上游 `shared/mesh-fields.tsx:32` 的 `AccessModeField`，同绑 reverseMesh）：上游 归常显的
-    // 「接入与出口」段、紧邻全隧道开关，故摆在 allowInternet 之前，不入任何折叠——它决定
-    // `meshUsesSystemInterface`，进而决定该节点是否参与测速（domain/endpoint-routes.ts:320）。
-    // 藏起来 = 用户卡在「为什么这个节点测不出速」。
-    //
-    // 共用字段保存用户选择；桌面表单按当前接管方式提供可用性说明，后端决定实际接口。
-    //
-    // WARP 下**可见但禁用**，不再整条隐掉（此前是 `when: v => !isWarpDraft(v, base)`，上游
-    // `wireguard-form.tsx:299` 的 `{!isWarp && …}` 同款）。不能开是对的（判据与真机实证见
-    // `wg-logic.ts#isWarpDraft`），但**隐藏且不解释**会让用户分不清「不支持」与「没做」——
-    // 同一形态本轮已在 `WarpDialog` 一并改掉，两个弹窗对同一个概念呈现一致。
-    // ⚠️ 禁用只挡住「这次编辑新写入」，提交侧另有否决（`buildWgServer` 的 `isWarpDraft` 那支）。
-    { t: 'switch', k: 'reverseMesh', label: 'wg.reverseMesh', hint: 'wg.reverseMeshHint', disabled: isWarpDraft(draft, base), disabledHint: 'wg.reverseMeshWarp' },
     { t: 'switch', k: 'allowInternet', label: 'wg.allowInternet', hint: 'wg.allowInternetHint' },
     { t: 'switch', k: 'alwaysRouteSubnets', label: 'wg.alwaysRoute', hint: 'wg.alwaysRouteHint' },
     // 前置代理 —— **对 上游的有意偏离**（它的 WG 表单没有这一项，`SingBoxEndpoint` 类型也没有

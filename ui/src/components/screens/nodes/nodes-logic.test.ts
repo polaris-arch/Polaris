@@ -141,12 +141,11 @@ describe('speedTestIdsForSelection —— 测所选，不是测整组；且过 i
   });
 
   it('勾中了结构上不可测的节点 → 剔除（变异锁：去掉 speedTestableIds 这层 → 本条转红）', () => {
-    // reverseMesh 的 WG：dial 走 OS default，测出的是直连假好值，不能挂在组网节点名下。
     const list = [
       srv('ok'),
-      srv('rev', { protocol: 'wireguard', wireguardSettings: { reverseMesh: true } } as Partial<ServerConfig>),
+      srv('private', { protocol: 'wireguard', wireguardSettings: { allowInternet: false } } as Partial<ServerConfig>),
     ];
-    expect(speedTestIdsForSelection(list, new Set(['ok', 'rev']))).toEqual(['ok']);
+    expect(speedTestIdsForSelection(list, new Set(['ok', 'private']))).toEqual(['ok']);
   });
 
   it('caps 透传：TS-exit 仅主核池可用时才纳入（path-aware，与首页同口径）', () => {
@@ -171,25 +170,6 @@ describe('speedTestBlockReason —— 置灰要给得出理由，且与 isSpeedT
         caps
       )
     ).toBeNull();
-  });
-
-  it('reverseMesh（System 内核接口）→ system-interface（WG / TS 两族同判）', () => {
-    expect(
-      speedTestBlockReason(
-        srv('w', { protocol: 'wireguard', wireguardSettings: { reverseMesh: true } } as Partial<ServerConfig>),
-        caps
-      )
-    ).toBe('system-interface');
-    // TS 即使配了出口，reverseMesh 也优先命中（分支序必须镜像 isSpeedTestable）。
-    expect(
-      speedTestBlockReason(
-        srv('t', {
-          protocol: 'tailscale',
-          tailscaleSettings: { exitNode: 'x', reverseMesh: true },
-        } as Partial<ServerConfig>),
-        caps
-      )
-    ).toBe('system-interface');
   });
 
   it('TS 无 exitNode → ts-no-exit；WG 关「允许访问外网」→ lan-only（两族理由不同，不得混说）', () => {
@@ -230,13 +210,8 @@ describe('speedTestBlockReason —— 置灰要给得出理由，且与 isSpeedT
       srv('plain'),
       srv('wg', { protocol: 'wireguard', wireguardSettings: {} } as Partial<ServerConfig>),
       srv('wg-lan', { protocol: 'wireguard', wireguardSettings: { allowInternet: false } } as Partial<ServerConfig>),
-      srv('wg-rev', { protocol: 'wireguard', wireguardSettings: { reverseMesh: true } } as Partial<ServerConfig>),
       srv('ts-mesh', { protocol: 'tailscale' } as Partial<ServerConfig>),
       srv('ts-exit', { protocol: 'tailscale', tailscaleSettings: { exitNode: 'x' } } as Partial<ServerConfig>),
-      srv('ts-rev', {
-        protocol: 'tailscale',
-        tailscaleSettings: { exitNode: 'x', reverseMesh: true },
-      } as Partial<ServerConfig>),
       srv('cus', { protocol: 'custom', customSettings: { isEndpoint: true } } as Partial<ServerConfig>),
       srv('cus-plain', { protocol: 'custom', customSettings: {} } as Partial<ServerConfig>),
     ];
