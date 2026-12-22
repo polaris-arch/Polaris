@@ -11,7 +11,7 @@ import { api } from '@/ipc';
 import { toast } from '@/lib/error-handler';
 import { Modal } from './Modal';
 import { useDialogStore, type NodeAdded } from './dialog-store';
-import { cancelTsLoginWithPreparedFallback, executeTsLogin, nextTsNodeName, persistTsLoginServer, planTsLoginSubmit, tsAccountActionsUseNormalMain, tsLoginUsesBackendCredentials, tsLoginUsesBackendReplacement } from './ts-login-server';
+import { cancelTsLoginWithPreparedFallback, executeTsLogin, nextTsNodeName, persistTsLoginServer, planTsLoginSubmit, readTsLoginHints, tsAccountActionsUseNormalMain, tsLoginUsesBackendCredentials, tsLoginUsesBackendReplacement } from './ts-login-server';
 import { captureMainCoreOwner, stopOwnedCore } from './ts-logout-flow';
 import { groupServersBySubscription } from '@/domain/server-grouping';
 import { TsLoginModeSwitch } from './TsLoginModeSwitch';
@@ -76,8 +76,7 @@ export function TsLoginDialog({ instanceId, serverId, replaceIdentity = false, o
       return;
     }
     let cancelled = false;
-    api.server
-      .tailscaleStateExists([id], true)
+    readTsLoginHints([id], useAppStore.getState().proxyStatus)
       .then((map) => {
         if (!cancelled) setHasState(map[id] === true);
       })

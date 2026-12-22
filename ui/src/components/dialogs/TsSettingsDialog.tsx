@@ -31,7 +31,7 @@ import { configWriteFeedback } from '@/store/config-write-feedback';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/lib/error-handler';
-import { tsLoginErrorReason } from './ts-login-server';
+import { readTsLoginHints, tsLoginErrorReason } from './ts-login-server';
 import { loginFailureReasonKey } from '@/domain/tailscale-login-progress';
 import { useAppStore, useEffectiveServers } from '@/store/app-store';
 import { desktopTakeoverMode } from '@/domain/endpoint-routes';
@@ -142,37 +142,24 @@ function TsSettingsForm({ instanceId, node }: { instanceId: string; node?: Serve
   // 此前在界面上是同一种表现（都不在列表里），用户无从知道该去哪台机器上开那个开关。
   // 筛/排/去重/禁用/注记一律下沉 `exitNodeOptions`（纯函数，有单测）。
   useEffect(() => {
-    let cancelled = false;
-    setPeers([]);
-    setConnected(null);
-    api.server
-      .tailscaleGetStatus()
-      .then((snap) => {
-        if (cancelled) return;
-        setConnected(snap.connected);
-        setPeers(peersForTsNode(snap, node?.id));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPeers([]); // 非 Tauri / 失败 → 空候选，走手动填写降级。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [node?.id]);
-
-  useEffect(() => {
     const id = node?.id;
     if (!id) return;
     let alive = true;
     let revision = 0;
+    setPeers([]);
+    setConnected(null);
+    setHasLoginState(null);
     const readState = (): void => {
       const request = ++revision;
-      setHasLoginState(null);
-      void api.server.tailscaleStateExists([id], true).then(
-        (states) => { if (alive && request === revision) setHasLoginState(typeof states[id] === 'boolean' ? states[id] : null); },
-        () => { if (alive && request === revision) setHasLoginState(null); },
-      );
+      void api.server.tailscaleGetStatus().then(async (snap) => {
+        if (!alive || request !== revision) return;
+        setConnected(snap.connected);
+        setPeers(peersForTsNode(snap, id));
+        const states = await readTsLoginHints([id], useAppStore.getState().proxyStatus, snap);
+        if (alive && request === revision) setHasLoginState(states[id] ?? null);
+      }).catch(() => {
+        if (alive && request === revision) setHasLoginState(null);
+      });
     };
     readState();
     window.addEventListener('focus', readState);

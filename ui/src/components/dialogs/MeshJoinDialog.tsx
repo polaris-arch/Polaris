@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '@/ipc';
+import { readTsLoginHints } from './ts-login-server';
 import type { ServerConfig } from '@/contracts/types';
 import { useAppStore, useEffectiveServers } from '@/store/app-store';
 import { taildropBadgeCount } from '@/domain/taildrop';
@@ -68,7 +68,7 @@ export function MeshJoinDialog(props: MeshJoinDialogProps) {
     const readStates = (): void => {
       const request = ++revision;
       setTsStates({});
-      void api.server.tailscaleStateExists(tsNodeIds, true).then(
+      void readTsLoginHints(tsNodeIds, useAppStore.getState().proxyStatus).then(
         (states) => { if (alive && request === revision) setTsStates(states); },
         () => { if (alive && request === revision) setTsStates({}); },
       );

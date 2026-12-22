@@ -23,7 +23,7 @@ import { useTailscaleLoginProgressStore } from '@/store/use-tailscale-login-prog
 import { claimLoginUrl, loginAttemptActive, mainAuthUrlOwner, openLoginUrl } from '@/domain/tailscale-login-progress';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { startPendingChangesSync, useAppStore, useEffectiveConfig } from './store/app-store';
+import { isTailscaleMainStopped, startPendingChangesSync, useAppStore, useEffectiveConfig } from './store/app-store';
 import type { UnlockDisplayState } from './store/app-store';
 import { subscribeLatencyEvents, useLatencyStore } from './store/use-latency-store';
 import { subscribeSpeedTestRun } from './store/use-speed-test-run';
@@ -241,16 +241,23 @@ export default function App() {
   useEffect(() => startPrivacyModeSync(api.config,
     (locked) => useAppStore.getState().setPrivacyMode(locked)), []);
 
-  // Tailscale 登录态挂载兜底：不起核、只查 state 目录「登录过没」，喂 tailscaleLoginStates
-  // （组网卡角标的三条 feed 之一，见 domain/tailscale-conn-state.ts）。
+  // 受管核运行时由 STATUS 校正登录态。macOS 助手在停核时才归还状态文件。
+  const tsStopped = useAppStore(isTailscaleMainStopped);
   useEffect(() => {
+    if (!tsStopped) return;
     const ids = servers.filter((s) => s.protocol === 'tailscale').map((s) => s.id);
     if (ids.length === 0) return;
+    let active = true;
     void api.server
       .tailscaleStateExists(ids, true)
-      .then((states) => useAppStore.getState().applyTailscaleStateExists(states))
+      .then((states) => {
+        if (active && isTailscaleMainStopped(useAppStore.getState())) {
+          useAppStore.getState().applyTailscaleStateExists(states);
+        }
+      })
       .catch((err) => console.error('[App] tailscaleStateExists failed:', err));
-  }, [servers]);
+    return () => { active = false; };
+  }, [servers, tsStopped]);
 
   // Tailscale STATUS 实时校正（tailscaleLoginStates 的第三条 feed）：**A3 relay 已让后端真 emit**
   // `event:tailscaleStatus`——核就绪后订阅 sing-box 管理 API `SubscribeTailscaleStatus` 流，逐端点推

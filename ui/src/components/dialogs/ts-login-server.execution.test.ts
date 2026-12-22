@@ -2,7 +2,27 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TsLoginModeSwitch } from './TsLoginModeSwitch';
 import type { ServerConfig } from '@/contracts/types';
-import { executeTsLogin, planTsLoginSubmit, tsLoginErrorReason, type TsLoginExecution } from './ts-login-server';
+import { api } from '@/ipc';
+import { executeTsLogin, planTsLoginSubmit, readTsLoginHints, tsLoginErrorReason, type TsLoginExecution } from './ts-login-server';
+
+it('reads only idle profiles from disk and never treats a missing or old STATUS as logout', async () => {
+  const disk = vi.spyOn(api.server, 'tailscaleStateExists').mockResolvedValue({ idle: false });
+  const snapshot = {
+    connected: true,
+    mainCoreHold: { mainGeneration: 7, serverIds: ['live', 'starting'] },
+    statuses: [{ serverId: 'live', backendState: 'Running', loggedIn: true, expired: false,
+      tailscaleIPs: [], peers: [], canShareFiles: false, waitingFileCount: 0, receivingFileCount: 0, unreadFileCount: 0 }],
+  };
+  try {
+    const proxy = { running: true, mainGeneration: 7 };
+    expect(await readTsLoginHints(['live'], null)).toEqual({});
+    expect(await readTsLoginHints(['live', 'starting', 'idle'], proxy, snapshot)).toEqual({ live: true, idle: false });
+    expect(await readTsLoginHints(['live'], { ...proxy, mainGeneration: 8 }, snapshot)).toEqual({});
+    expect(disk).toHaveBeenCalledExactlyOnceWith(['idle'], true);
+  } finally {
+    disk.mockRestore();
+  }
+});
 
 function execution(overrides: Partial<TsLoginExecution> = {}): TsLoginExecution {
   return { isActive: () => true, prepare: vi.fn(async () => {}), logout: vi.fn(async () => {}),

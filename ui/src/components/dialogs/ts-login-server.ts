@@ -8,10 +8,33 @@
  *
  * 登录前预订的 attempt 已绑定到渲染端生成的 id，新增节点时后端保留此 id。
  */
-import type { ServerConfig, TailscaleSettings, TailscaleCredentialMetadata } from '@/contracts/types';
-import { hasTsRetainedAuthKey } from '@/domain/tailscale-conn-state';
+import type { ProxyStatus, ServerConfig, TailscaleSettings, TailscaleCredentialMetadata } from '@/contracts/types';
+import { hasTsRetainedAuthKey, isDefinitiveTsLoginFrame } from '@/domain/tailscale-conn-state';
+import type { TailscaleStatusSnapshot } from '@/contracts/tailscale-status';
 import { api } from '@/ipc';
 import type { TailscaleProfileSave } from '@/ipc/api/servers';
+import { tsNodeHoldByRunningCore } from './ts-logout-flow';
+
+/** 仅用于展示。替换凭据仍单独验证落盘状态，不能用在线提示决定登出。 */
+export async function readTsLoginHints(
+  ids: string[],
+  proxy: ProxyStatus | null,
+  snapshot?: TailscaleStatusSnapshot,
+): Promise<Record<string, boolean>> {
+  if (!proxy) return {};
+  if (!snapshot && !proxy.running && !proxy.starting) return api.server.tailscaleStateExists(ids, true);
+  const status = snapshot ?? await api.server.tailscaleGetStatus();
+  const byId = new Map(status.statuses.map((frame) => [frame.serverId, frame]));
+  const hints: Record<string, boolean> = {};
+  const inactive: string[] = [];
+  for (const id of ids) {
+    const frame = byId.get(id);
+    const held = tsNodeHoldByRunningCore(proxy, status, id);
+    if (held === 'notHeld') inactive.push(id);
+    else if (held === 'held' && frame && isDefinitiveTsLoginFrame(frame)) hints[id] = frame.loggedIn;
+  }
+  return inactive.length ? { ...hints, ...await api.server.tailscaleStateExists(inactive, true) } : hints;
+}
 
 /** Only call with a new editable copy: retained secrets and view metadata never enter candidates. */
 export function stripTsCredentialMetadata(copy: {
