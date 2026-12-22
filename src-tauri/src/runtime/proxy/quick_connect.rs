@@ -401,22 +401,32 @@ fn write_if_changed(path: &std::path::Path, content: &str) -> Result<(), StoreEr
 }
 
 /// `setup` 收尾时调用：界面没开过也要让小组件拿到已保存的选择，再补上点小组件打开 App 的那一次切换。
-#[cfg(mobile)]
+#[cfg(target_os = "android")]
+pub(crate) fn quick_controls_ready() {
+    let Some(proxy) =
+        crate::android_product_init::with_published_runtime(|owner| Arc::clone(&owner.proxy))
+    else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        proxy.push_pending_changes();
+        proxy.adopt_system_core().await;
+        // Kotlin replays a pending widget selection at its existing status bridge.
+        // Keep this explicit read even when adoption did not need to read the bridge.
+        let _ = super::android_bridge::system_start_phase().await;
+    });
+}
+
+#[cfg(target_os = "ios")]
 pub(crate) fn quick_controls_ready(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let proxy = &app.state::<AppRuntime>().proxy;
         proxy.push_pending_changes();
         proxy.adopt_system_core().await;
-        // Kotlin 记着那次点击，头一次拿到事件通道时交过来。
-        #[cfg(target_os = "android")]
-        let _ = super::android_bridge::system_start_phase().await;
-        #[cfg(target_os = "ios")]
-        {
-            let waiting = WAITING_MODE.lock().ok().and_then(|mut mode| mode.take());
-            if let Some(mode) = waiting {
-                set_quick_mode(&app, mode).await;
-            }
+        let waiting = WAITING_MODE.lock().ok().and_then(|mut mode| mode.take());
+        if let Some(mode) = waiting {
+            set_quick_mode(&app, mode).await;
         }
     });
 }

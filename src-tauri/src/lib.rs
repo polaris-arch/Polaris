@@ -1207,7 +1207,9 @@ pub fn run() {
             // ── 启动期延迟任务（#9 自动连接 2s / 自动检查更新 5s + #17 内核基线提醒 6s）──
             // 挂在建窗**之后**（对齐 上游 whenReady 内的两个 setTimeout：窗口/服务先就位再连）。
             // 三条腿全 fire-and-forget，任何失败只记日志，绝不阻断启动。
-            #[cfg(mobile)]
+            #[cfg(target_os = "android")]
+            runtime::proxy::quick_controls_ready();
+            #[cfg(target_os = "ios")]
             runtime::proxy::quick_controls_ready(app.handle());
 
             runtime::startup_tasks::spawn(app.handle().clone());

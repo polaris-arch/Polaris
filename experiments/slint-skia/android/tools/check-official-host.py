@@ -203,6 +203,28 @@ def verify(root, overrides=None):
                     "workspace.start_runtime(AppRuntime::new)?", "let owner = Self(Arc::new(IsolatedDesktopRuntime",
                     "_profile: profile", "Ok(desktop_runtime_permit.publish(owner))"),
             "desktop isolated runtime requires the existing guarded workspace custody")
+    quick_source = code("src-tauri/src/runtime/proxy/quick_connect.rs")
+    android_quick = re.search(
+        r'#\[cfg\(target_os = "android"\)\]\s*pub\(crate\) fn quick_controls_ready\(\) \{(.*?)'
+        r'#\[cfg\(target_os = "ios"\)\]\s*pub\(crate\) fn quick_controls_ready',
+        quick_source,
+        flags=re.S,
+    )
+    require(
+        re.search(r'#\[cfg\(target_os = "android"\)\]\s*runtime::proxy::quick_controls_ready\(\);', owner)
+        and owner.count("runtime::proxy::quick_controls_ready();") == 1
+        and ordered(owner, "android_init_permit.publish_to(", "runtime::proxy::quick_controls_ready();",
+                    "runtime::startup_tasks::spawn(app.handle().clone())")
+        and re.search(r'#\[cfg\(target_os = "ios"\)\]\s*runtime::proxy::quick_controls_ready\(app.handle\(\)\);', owner)
+        and android_quick is not None
+        and ordered(android_quick.group(1),
+                    "with_published_runtime(|owner| Arc::clone(&owner.proxy))", "return;",
+                    "tauri::async_runtime::spawn", "proxy.push_pending_changes();",
+                    "proxy.adopt_system_core().await;", "super::android_bridge::system_start_phase().await;")
+        and "AppHandle" not in android_quick.group(1)
+        and "app.state" not in android_quick.group(1),
+        "Android quick controls must enqueue from the published owner before explicit widget replay",
+    )
     require(ordered(code(APPLICATION), "AndroidNativeAdmissionGate.bootstrap(this)", "BundledRules.prepare(this)",
                     "PolarisTls.initPlatformVerifier(this)", "AndroidUiProcessBootstrap.publish(this)",
                     'Thread({ ensureSetup() }, "polaris-libbox-setup").start()',
@@ -362,6 +384,14 @@ def negative_tests(root):
          "process runtime borrow must use the owner callback only after successful publication"),
         ("src-tauri/src/android_product_init.rs", "self.phase.load(Ordering::Acquire) != PUBLISHED",
          "false", "process runtime borrow must use the owner callback only after successful publication"),
+        (LIB, "runtime::proxy::quick_controls_ready();", "runtime::proxy::quick_controls_ready(app.handle());",
+         "Android quick controls must enqueue from the published owner"),
+        ("src-tauri/src/runtime/proxy/quick_connect.rs",
+         "with_published_runtime(|owner| Arc::clone(&owner.proxy))", "runtime_from_the_current_window()",
+         "Android quick controls must enqueue from the published owner"),
+        ("src-tauri/src/runtime/proxy/quick_connect.rs",
+         "let _ = super::android_bridge::system_start_phase().await;", "",
+         "Android quick controls must enqueue from the published owner"),
         ("vendor/wry/src/android/kotlin/WryActivity.kt",
          "ProcessLifecycleOwner.get().lifecycle.addObserver(WryLifecycleObserver)",
          "lifecycle.addObserver(WryLifecycleObserver)",
