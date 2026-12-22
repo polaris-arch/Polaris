@@ -123,6 +123,28 @@ class RetirementInventoryTests(unittest.TestCase):
             self.assertEqual(row["scope"], "installed-assets")
             self.assertEqual(row["lines"], [])
 
+    def test_implicit_tauri_plists_are_not_invisible_to_the_inventory(self):
+        implicit = {
+            "src-tauri/Info.plist",
+            "src-tauri/Info.ios.plist",
+            "src-tauri/gen/apple/ExportOptions.plist",
+        }
+        root, _ = self.build_fixture({
+            **dict.fromkeys(implicit, "<plist><dict/></plist>"),
+            "packaging/macos-metadata/Info.macos.plist": "<plist><dict/></plist>",
+            "src-tauri/gen/apple/polaris_iOS/Info.plist": "<plist><dict/></plist>",
+            "tests/snapshots/src-tauri/gen/apple/ExportOptions.plist": "<plist><dict/></plist>",
+        })
+        rc, result = self.invoke(root, "--retirement-gate")
+        self.assertEqual((rc, result["status"]), (2, "legacy-consumers-remain"))
+        self.assertEqual(result["blocking_references"], len(implicit))
+        self.assertEqual({row["path"] for row in result["references"]}, implicit)
+        self.assertEqual(result["unresolved"], [])
+        for row in result["references"]:
+            self.assertEqual(row["rule"], "implicit-tauri-plist-input")
+            self.assertEqual(row["scope"], "installed-assets")
+            self.assertEqual(row["lines"], [])
+
     def test_incomplete_text_is_not_silently_ignored(self):
         root, _ = self.build_fixture({"src-tauri/src/lib.rs": b"\xff\x00\xee"})
         status, result = self.invoke(root)

@@ -78,6 +78,10 @@ RULES = (
     Rule("retired-authored-brand-path", "installed-assets",
          r"^(?:ui/public/polaris-logo\.svg|src-tauri/icons/(?:polaris-logo|"
          r"tray-star-(?:connecting|error|filled|outline))\.svg)$"),
+    # The pinned Tauri CLI merges these locations even without config keys.
+    # Keep the CLI inputs visible until the corresponding host is retired.
+    Rule("implicit-tauri-plist-input", "installed-assets",
+         r"^src-tauri/(?:Info(?:\.ios)?\.plist|gen/apple/ExportOptions\.plist)$"),
     Rule("web-bundle-entry", "installed-assets",
          r"^(?:ui/(?:index|tray|update-popup|mobile)\.html|src-tauri/capabilities/[^/]+\.json)$"),
     Rule("runtime-web-asset-loader", "installed-assets",
