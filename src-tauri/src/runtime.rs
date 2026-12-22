@@ -23,6 +23,8 @@ pub(crate) mod core_identity;
 pub mod core_paths;
 pub(crate) mod core_version;
 pub(crate) mod core_version_probe;
+#[cfg(desktop)]
+mod desktop_startup;
 /// 路径型环境逃生门的信任级判定单点（`POLARIS_HELPER_PATH`）。
 pub(crate) mod env_trust;
 pub mod geo_seed;
@@ -220,6 +222,17 @@ impl AppRuntime {
     #[must_use]
     pub fn mesh(&self) -> &MeshRuntime {
         &self.mesh
+    }
+
+    /// Prepare the bundled path for the existing desktop startup readers.
+    /// The path is not an execution receipt and is not selected by the host.
+    #[cfg(desktop)]
+    pub(crate) fn prepare_desktop_startup_core_candidate(
+        &self,
+    ) -> Result<std::path::PathBuf, String> {
+        desktop_startup::prepare_core_candidate(proxy::resolve_core_candidate, |path| {
+            self.updater().with_core_binary(path);
+        })
     }
 
     /// 更新运行时。

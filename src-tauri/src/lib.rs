@@ -1140,11 +1140,8 @@ pub fn run() {
             // 把现役内核路径注入 UpdaterRuntime（版本读取的探测目标）。Android / iOS 的内核不是
             // 独立可执行文件，没有可探测的对象。这里只取路径，整文件哈希留给首次起核。
             #[cfg(desktop)]
-            let builtin_rule_check_core = match runtime::proxy::resolve_core_candidate() {
-                Ok(core) => {
-                    app_runtime.updater().with_core_binary(core.clone());
-                    Some(core)
-                }
+            let builtin_rule_check_core = match app_runtime.prepare_desktop_startup_core_candidate() {
+                Ok(core) => Some(core),
                 Err(e) => {
                     log::warn!("未解析到随包内核，版本读取将报未知：{e}");
                     None
