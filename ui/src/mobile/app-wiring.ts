@@ -73,9 +73,8 @@ import { subscribeSpeedTestRun } from '@/store/use-speed-test-run';
 
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isTauri } from '@tauri-apps/api/core';
-
 import { api } from '@/ipc';
+import { isTauri } from '@/ipc/ipc-client';
 import { autoNodeSwitchFeedback } from '@/lib/auto-node-switch-feedback';
 import type { UserConfig } from '@/contracts/types';
 import { shouldArmIdleLock } from '@/domain/privacy';
@@ -603,7 +602,10 @@ export function useMobileAppWiring(): void {
   useEffect(() => {
     if (!autoPrivacyMode) return undefined;
     window.__polarisPrivacyResume = () =>
-      resumePrivacyLock(() => useAppStore.getState().setPrivacyMode(true));
+      resumePrivacyLock(
+        () => useAppStore.getState().setPrivacyMode(true), undefined, undefined,
+        window.__polarisReadPrivacyPolicyReady,
+      );
     return () => {
       delete window.__polarisPrivacyResume;
     };

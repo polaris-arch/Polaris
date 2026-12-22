@@ -1189,6 +1189,44 @@ describe('E 冷启动与回前台：后端判定，前端只在后端确认已�
     expect(applyLocked).toHaveBeenCalledTimes(2);
   });
 
+  it('returns a receipt only for observed lock state and real animation callbacks under the same enabled publication', async () => {
+    const now = (cb: () => void) => cb();
+    const applyLocked = vi.fn();
+    const policy = { configSerial: 9, enabled: true };
+    getPrivacyModeMock.mockResolvedValueOnce(true);
+    await expect(resumePrivacyLock(applyLocked, now, fakeTimers(), () => policy))
+      .resolves.toEqual({ configSerial: 9, lock: 'locked', frameWait: 'two-animation-frames' });
+
+    getPrivacyModeMock.mockResolvedValueOnce(false);
+    await expect(resumePrivacyLock(applyLocked, now, fakeTimers(), () => policy))
+      .resolves.toEqual({ configSerial: 9, lock: 'unlocked', frameWait: 'two-animation-frames' });
+
+    getPrivacyModeMock.mockRejectedValueOnce(new Error('down'));
+    await expect(resumePrivacyLock(applyLocked, now, fakeTimers(), () => policy)).resolves.toBeNull();
+
+    const changed = vi.fn().mockReturnValueOnce(policy).mockReturnValueOnce({ ...policy, configSerial: 10 });
+    getPrivacyModeMock.mockResolvedValueOnce(true);
+    await expect(resumePrivacyLock(applyLocked, now, fakeTimers(), changed)).resolves.toBeNull();
+
+    const revoked = vi.fn().mockReturnValueOnce(policy).mockReturnValueOnce(null);
+    getPrivacyModeMock.mockResolvedValueOnce(true);
+    await expect(resumePrivacyLock(applyLocked, now, fakeTimers(), revoked)).resolves.toBeNull();
+
+    const timers = fakeTimers();
+    getPrivacyModeMock.mockResolvedValueOnce(true);
+    const timedOut = resumePrivacyLock(applyLocked, () => undefined, timers, () => policy);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(timers.fire()).toBe(true);
+    await expect(timedOut).resolves.toBeNull();
+
+    getPrivacyModeMock.mockResolvedValueOnce(true);
+    await expect(resumePrivacyLock(applyLocked, now, fakeTimers(), () => {
+      throw new Error('readiness disappeared');
+    })).resolves.toBeNull();
+    expect(applyLocked).toHaveBeenCalledTimes(5);
+  });
+
   it('两帧不来也放行（原生遮挡层不能一直挂着）', async () => {
     const timers = fakeTimers();
     const done = resumePrivacyLock(() => undefined, () => undefined, timers);

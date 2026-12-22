@@ -31,11 +31,12 @@
 
 import { api } from '@/ipc';
 import { IDLE_PRIVACY_LOCK_MS, resolveUnlockAttempt } from '@/domain/privacy';
+import type { PrivacyPolicyReadiness } from './privacy-resume-readiness';
 
 declare global {
   interface Window {
     /** iOS 原生遮挡层回前台时调用（`PrivacyShield.swift`）；由 `app-wiring.ts` 在开关打开时注册。 */
-    __polarisPrivacyResume?: () => Promise<void>;
+    __polarisPrivacyResume?: () => Promise<PrivacyResumeReceipt | null | void>;
   }
 }
 
@@ -386,10 +387,30 @@ export async function resumePrivacyLock(
   applyLocked: () => void,
   frame?: (callback: () => void) => unknown,
   timers?: IdleTimers,
-): Promise<void> {
-  // The mounted legacy host still waits for either two frames or its existing
-  // deadline. Neither an unavailable read nor a deadline is a successor proof.
-  await observePrivacyResume(applyLocked, frame, timers);
+  readPolicy?: () => PrivacyPolicyReadiness | null,
+): Promise<PrivacyResumeReceipt | null> {
+  const captureEnabledSerial = (): number | null => {
+    try {
+      const policy = readPolicy?.();
+      return policy?.enabled === true && Number.isSafeInteger(policy.configSerial) && policy.configSerial > 0
+        ? policy.configSerial : null;
+    } catch {
+      return null; // An unavailable policy is not evidence; still complete the legacy wait below.
+    }
+  };
+  const serial = captureEnabledSerial();
+  const observed = await observePrivacyResume(applyLocked, frame, timers);
+  if (serial === null || captureEnabledSerial() !== serial
+    || observed.lock === 'unknown' || observed.frameWait !== 'two-animation-frames') return null;
+  return { configSerial: serial, lock: observed.lock, frameWait: observed.frameWait };
+}
+
+/** A current document's authoritative enabled-policy and renderer-side evidence.
+ * Native still owns the exact window, mount, activation and physical presentation. */
+export interface PrivacyResumeReceipt {
+  configSerial: number;
+  lock: 'locked' | 'unlocked';
+  frameWait: 'two-animation-frames';
 }
 
 export interface PrivacyResumeObservation {

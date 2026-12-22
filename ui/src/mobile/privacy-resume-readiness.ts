@@ -4,7 +4,7 @@ export interface PrivacyPolicyReadiness {
 }
 
 interface PrivacyPolicyWindow {
-  __polarisPrivacyResume?: () => Promise<void>;
+  __polarisPrivacyResume?: () => Promise<unknown>;
   __polarisReadPrivacyPolicyReady?: () => PrivacyPolicyReadiness | null;
 }
 
