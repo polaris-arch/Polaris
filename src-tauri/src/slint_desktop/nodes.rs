@@ -1,6 +1,12 @@
 //! Safe saved-catalog lens. The renderer's ordered-query and draft state
 //! remain separate; never invent raw search or latency data in this adapter.
 use crate::runtime::config::{ConfigPublicationCursor, ConfigPublicationRead};
+use polaris_config_engine::user_config::{
+    auto_select::{pin_from, AutoSelectPin, AutoSelectTarget},
+    dns_constants::is_sentinel_selection,
+};
+use polaris_store::auto_select::{target, ENABLED_KEY, PINS_KEY};
+use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -16,12 +22,12 @@ pub enum SlintSavedExitRead {
     Snapshot(SlintExitLabel),
 }
 
-/// The existing Home card can show its explicit saved choice when stopped.
-/// Auto, which may require saved pins or effective drafts, stays unknown in
-/// this narrower read; do not substitute the last concrete stored selection.
+/// Existing Home stopped flow: a manual choice, or the current scope's
+/// saved pin only when Auto is explicitly disabled. A historical concrete
+/// choice never substitutes for a missing/unknown Auto pin.
 pub(super) fn saved_home_exit(config: &Value) -> SlintExitLabel {
     if config["selectionIntent"]["mode"].as_str() == Some("auto") {
-        return SlintExitLabel::Unknown;
+        return pinned_home_outlet(config).map_or(SlintExitLabel::Unknown, SlintExitLabel::Named);
     }
     resolve_exit(config["selectedServerId"].as_str(), |id| {
         config["servers"]
@@ -31,6 +37,51 @@ pub(super) fn saved_home_exit(config: &Value) -> SlintExitLabel {
             .and_then(|row| row["name"].as_str())
             .map(str::to_owned)
     })
+}
+
+fn pinned_home_outlet(config: &Value) -> Option<String> {
+    // A missing or malformed flag is not proof that Auto is disabled.
+    if config.get(ENABLED_KEY).and_then(Value::as_bool) != Some(false) {
+        return None;
+    }
+    let target = target(config)?;
+    let pins = Vec::<AutoSelectPin>::deserialize(config.get(PINS_KEY)?).ok()?;
+    // Normal storage rejects duplicate targets. If an ambiguous publication
+    // is ever supplied, do not resolve it by array order on this surface.
+    if pins
+        .iter()
+        .filter(|pin| pin.target == target)
+        .nth(1)
+        .is_some()
+    {
+        return None;
+    }
+    let id = pin_from(&pins, &target)?;
+    if id.trim().is_empty() || is_sentinel_selection(Some(id)) {
+        return None;
+    }
+    let mut rows = config["servers"]
+        .as_array()?
+        .iter()
+        .filter(|row| row["id"].as_str() == Some(id));
+    let selected = rows.next()?;
+    if rows.next().is_some() {
+        return None;
+    }
+    if let AutoSelectTarget::Subscription { subscription_id } = target {
+        if selected["subscriptionId"].as_str() != Some(subscription_id.as_str())
+            || !config["subscriptions"]
+                .as_array()?
+                .iter()
+                .any(|row| row["id"].as_str() == Some(subscription_id.as_str()))
+        {
+            return None;
+        }
+    }
+    selected["name"]
+        .as_str()
+        .filter(|name| !name.trim().is_empty())
+        .map(str::to_owned)
 }
 
 #[derive(Default)]
@@ -163,6 +214,70 @@ mod tests {
         auto["selectionIntent"] = json!({"mode":"auto","scope":"global"});
         assert_eq!(saved_home_exit(&auto), SlintExitLabel::Unknown);
         assert_eq!(saved_home_exit(&json!({})), SlintExitLabel::Unknown);
+    }
+
+    fn auto_fixture() -> Value {
+        json!({
+            "autoSelectEnabled": false,
+            "selectionIntent": {"mode":"auto", "scope":"subscription", "subscriptionId":"sub A"},
+            "selectedServerId": "stale-selected",
+            "subscriptions": [{"id":"sub A"}, {"id":"sub/B"}],
+            "autoSelectPins": [
+                {"target":{"scope":"subscription","subscriptionId":"sub/B"},"serverId":"pin-b"},
+                {"target":{"scope":"global"},"serverId":"stale-selected"},
+                {"target":{"scope":"subscription","subscriptionId":"sub A"},"serverId":"pin-a"}
+            ],
+            "servers": [
+                {"id":"pin-a","name":"香港 A","subscriptionId":"sub A"},
+                {"id":"pin-b","name":"臺北 B","subscriptionId":"sub/B"},
+                {"id":"stale-selected","name":"Not the stopped Auto choice"}
+            ],
+        })
+    }
+
+    #[test]
+    fn stopped_auto_uses_only_its_exact_disabled_saved_pin() {
+        let mut saved = auto_fixture();
+        assert_eq!(
+            saved_home_exit(&saved),
+            SlintExitLabel::Named("香港 A".into())
+        );
+        saved["selectionIntent"]["subscriptionId"] = json!("sub/B");
+        assert_eq!(
+            saved_home_exit(&saved),
+            SlintExitLabel::Named("臺北 B".into())
+        );
+        saved["autoSelectEnabled"] = json!(true);
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
+        saved["autoSelectEnabled"] = Value::Null;
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
+    }
+
+    #[test]
+    fn invalid_auto_pin_never_falls_back_to_a_last_server_or_another_scope() {
+        let mut saved = auto_fixture();
+        saved["selectionIntent"]["subscriptionId"] = json!("sub C");
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
+
+        let mut saved = auto_fixture();
+        saved["autoSelectPins"][2]["serverId"] = json!("pin-b");
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
+        saved["autoSelectPins"][2]["serverId"] = json!("deleted");
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
+        saved["autoSelectPins"][2]["serverId"] = json!("__block__");
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
+
+        let mut saved = auto_fixture();
+        saved["subscriptions"] = json!([{"id":"sub/B"}]);
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
+
+        let mut saved = auto_fixture();
+        let duplicate = saved["autoSelectPins"][2].clone();
+        saved["autoSelectPins"]
+            .as_array_mut()
+            .unwrap()
+            .push(duplicate);
+        assert_eq!(saved_home_exit(&saved), SlintExitLabel::Unknown);
     }
 
     #[test]
