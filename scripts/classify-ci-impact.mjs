@@ -786,6 +786,16 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: 'NSIS 钩子迁移前的历史 diff 路径，仍只选 Windows 安装器。',
   },
+  'packaging/desktop-icons/32x32.png': {
+    kernel: false,
+    platforms: ALL,
+    why: '共享 PNG：Linux 包图标与非 Windows Tauri 默认窗口图标输入；保留原各平台打包预检范围。',
+  },
+  'packaging/desktop-icons/128x128.png': {
+    kernel: false,
+    platforms: ALL,
+    why: '共享 PNG：Linux 包图标与非 Windows Tauri 默认窗口图标输入；保留原各平台打包预检范围。',
+  },
   'packaging/windows/icon.ico': {
     kernel: false,
     platforms: Object.freeze(['windows']),

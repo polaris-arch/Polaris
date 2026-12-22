@@ -17,7 +17,7 @@ test('formal and local Windows inherit one ICO for both executable and NSIS with
   assert.equal(win.bundle.icon, undefined);
   assert.equal(win.bundle.windows?.nsis?.installerIcon, undefined);
   assert.deepEqual(base.bundle.icon.filter(path => !path.endsWith('.ico')),
-    ['icons/32x32.png', 'icons/128x128.png', '../packaging/macos-metadata/icon.icns']);
+    ['../packaging/desktop-icons/32x32.png', '../packaging/desktop-icons/128x128.png', '../packaging/macos-metadata/icon.icns']);
   assert.equal(lstatSync(join(sourceRoot, 'icons/icon.ico'), { throwIfNoEntry: false }), undefined);
   assert.ok(lstatSync(join(sourceRoot, 'icons/icon.png')).isFile());
   const icon = readFileSync(join(sourceRoot, canonical));

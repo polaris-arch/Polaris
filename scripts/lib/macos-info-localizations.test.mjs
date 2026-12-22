@@ -99,7 +99,7 @@ test('both Mac producers inherit the same ICNS basename without changing other i
   assert.equal(icon.subarray(0, 4).toString('ascii'), 'icns');
   assert.equal(icon.readUInt32BE(4), icon.length);
   assert.deepEqual(cfg.bundle.icon.filter(path => !path.endsWith('.icns')),
-    ['icons/32x32.png', 'icons/128x128.png', '../packaging/windows/icon.ico']);
+    ['../packaging/desktop-icons/32x32.png', '../packaging/desktop-icons/128x128.png', '../packaging/windows/icon.ico']);
   assert.equal(cfg.bundle.windows.nsis.installerIcon, '../packaging/windows/icon.ico');
   for (const arch of ['arm64', 'x64']) {
     const overlay = JSON.parse(readFileSync(join(sourceRoot, `tauri.macos-${arch}.conf.json`), 'utf8'));
