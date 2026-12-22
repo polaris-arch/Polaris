@@ -177,8 +177,7 @@ final class VpnPlugin: Plugin {
     private var statusEvents: Channel?
 
     private func groupDirectory(create: Bool = false) throws -> URL {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "PolarisAppGroup") as? String,
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        guard let container = AppGroupContainer.resolve()
         else { throw vpnError("App Group is unavailable. Sign the iOS App and Packet Tunnel with the same group.") }
         return try vpnAppGroupStorageDirectory(in: container, create: create)
     }
