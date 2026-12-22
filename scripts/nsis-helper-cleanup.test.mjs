@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { nsisHelperCleanupViolations, HELPER_CLEANUP_LINES } from './lib/nsis-helper-cleanup.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const hook = readFileSync(`${root}src-tauri/nsis-hooks.nsh`, 'utf8');
+const hook = readFileSync(`${root}packaging/nsis-hooks.nsh`, 'utf8');
 const worker = readFileSync(`${root}crates/windows-cleaner/src/windows.rs`, 'utf8');
 const compact = worker.replace(/\s+/g, '');
 const policy = readFileSync(`${root}crates/windows-cleaner/src/lib.rs`, 'utf8');

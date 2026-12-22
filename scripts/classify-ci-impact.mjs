@@ -768,11 +768,17 @@ export const PACKAGE_IMPACT_SCOPES = Object.freeze({
     android: false,
     why: '仅 Linux 编译的 Debian 卸载前清理与确认入口。',
   },
+  'packaging/nsis-hooks.nsh': {
+    kernel: false,
+    platforms: Object.freeze(['windows']),
+    android: false,
+    why: 'NSIS 安装/卸载钩子，Windows 安装器源码和 confs 现役读入。',
+  },
   'src-tauri/nsis-hooks.nsh': {
     kernel: false,
     platforms: Object.freeze(['windows']),
     android: false,
-    why: 'NSIS 安装/卸载钩子，只进 windows 安装器。',
+    why: 'NSIS 钩子迁移前的历史 diff 路径，仍只选 Windows 安装器。',
   },
   'scripts/patch-nsis-reinstall.mjs': {
     kernel: false,

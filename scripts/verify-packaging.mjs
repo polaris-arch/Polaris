@@ -980,14 +980,16 @@ function checkWindowsInstallMode(base) {
 function checkWindowsInstallerHooks(base) {
   const errorsBefore = errors.length;
   checkWindowsNsisLocalization(base);
+  const canonical = 'packaging/nsis-hooks.nsh';
+  const expected = '../' + canonical;
   const configured = base.bundle?.windows?.nsis?.installerHooks;
-  if (configured !== 'nsis-hooks.nsh') {
+  if (configured !== expected) {
     fail(
-      `tauri.conf.json: bundle.windows.nsis.installerHooks 应为 'nsis-hooks.nsh'，实为 ${JSON.stringify(configured)}`
+      `tauri.conf.json: bundle.windows.nsis.installerHooks 应为 '${expected}'，实为 ${JSON.stringify(configured)}`
     );
     return;
   }
-  const hookPath = resolve(SRC_TAURI, configured);
+  const hookPath = resolve(ROOT, canonical);
   if (!existsSync(hookPath)) {
     fail(`Windows NSIS installerHooks 文件不存在：${hookPath}`);
     return;

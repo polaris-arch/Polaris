@@ -2165,7 +2165,7 @@ fn sweep_selector_contract_is_complete(source: &str, nsis: &str) -> bool {
 #[test]
 fn sweep_environment_is_a_bounded_current_token_selector() {
     let source = polaris_source_probe::repo_file!("crates/windows-cleaner/src/windows/sweep.rs");
-    let nsis = polaris_source_probe::repo_file!("src-tauri/nsis-hooks.nsh");
+    let nsis = polaris_source_probe::repo_file!("packaging/nsis-hooks.nsh");
     assert!(sweep_selector_contract_is_complete(&source, &nsis));
     for broken in [
         source.replace("match sweep_root(&path)", "match unchecked_root(&path)"),

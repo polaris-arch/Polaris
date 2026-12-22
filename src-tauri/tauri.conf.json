@@ -140,7 +140,7 @@
         "installerIcon": "icons/icon.ico",
         "compression": "lzma",
         "template": null,
-        "installerHooks": "nsis-hooks.nsh",
+        "installerHooks": "../packaging/nsis-hooks.nsh",
         "startMenuFolder": "Polaris"
       },
       "allowDowngrades": false,

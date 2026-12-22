@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { win32 } from 'node:path';
 import {
   NSIS_APP_CHECK, NSIS_SWEEP_CALL, NSIS_SWEEP_HOOKS, NSIS_SWEEP_MACRO,
   NSIS_SWEEP_LINES, NSIS_SWEEP_OPERATORS,
@@ -9,7 +10,8 @@ import {
 } from './lib/nsis-core-sweep.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = path => readFileSync(root + path, 'utf8').replace(/\r\n/g, '\n');
-const hook = source('src-tauri/nsis-hooks.nsh');
+const hookFile = 'packaging/nsis-hooks.nsh';
+const hook = source(hookFile);
 const native = source('crates/windows-cleaner/src/windows/sweep.rs');
 const nativeTests = source('crates/windows-cleaner/src/windows/sweep/tests/mod.rs');
 const samples = JSON.parse(source('scripts/fixtures/windows-core-sweep-samples.json'));
@@ -22,6 +24,23 @@ function inMacro(text, name, from, to) {
   const body = lines.join('\n');
   return replaceOnce(text, body, replaceOnce(body, from, to));
 }
+test('the live NSIS hook source preserves both include-relative build inputs', () => {
+  const config = JSON.parse(source('src-tauri/tauri.conf.json'));
+  assert.equal(config.bundle.windows.nsis.installerHooks, '../' + hookFile);
+  const repo = "C:\\Polaris CI 检查 'workspace'";
+  const oldInclude = win32.join(repo, 'src-tauri', 'nsis-hooks.nsh');
+  const newInclude = win32.resolve(repo, 'src-tauri', config.bundle.windows.nsis.installerHooks);
+  assert.equal(newInclude, win32.join(repo, hookFile));
+  const inputs = [...hook.split('\n').slice(0, 4).join('\n').matchAll(/\$\{__FILEDIR__\}[\\/](\.\.[\\\/][^"']+)/gu)]
+    .map(match => match[1]);
+  assert.equal(inputs.length, 2);
+  const inputPaths = include => inputs.map(input => win32.resolve(win32.dirname(include), input));
+  assert.deepEqual(inputPaths(newInclude), [
+    win32.join(repo, 'resources/win/polaris-helper-setup.exe'),
+    win32.join(repo, 'scripts/patch-nsis-reinstall.mjs'),
+  ]);
+  assert.deepEqual(inputPaths(newInclude), inputPaths(oldInclude));
+});
 test('real PRE native producer and Rust source satisfy executable contracts', () => {
   assert.deepEqual(nsisCoreSweepViolations(hook), []);
   assert.deepEqual(nativeSweepViolations(native), []);
