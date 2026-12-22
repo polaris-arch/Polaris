@@ -26,7 +26,7 @@ internal data class WindowFoldFeature(
   val isFlat: Boolean,
 )
 
-internal data class WebFoldRegion(
+internal data class SurfaceFoldRegion(
   val bounds: FoldBounds,
   val orientation: FoldOrientation,
   val isSeparating: Boolean,
@@ -38,15 +38,28 @@ internal data class WebFoldRegion(
 }
 
 internal data class FoldViewportSnapshot(val window: FoldWindow, val features: List<WindowFoldFeature>) {
-  fun regionsFor(current: FoldWindow, view: FoldBounds): List<WebFoldRegion> {
+  fun regionsFor(current: FoldWindow, view: FoldBounds): List<SurfaceFoldRegion> {
     if (window != current) return emptyList()
     val visible = FoldViewportProjection.intersection(
       view.physical(),
       Rect(0, 0, current.bounds.width, current.bounds.height),
     )
     if (!visible.hasArea()) return emptyList()
-    return features.mapNotNull { it.inWebView(view, visible) }.distinct()
+    return features.mapNotNull { it.inSurface(view, visible) }.distinct()
   }
+}
+
+/** Physical-pixel projection for the Activity's current attached rendering surface. */
+internal data class FoldSurfaceFrame(
+  val window: FoldWindow,
+  val surface: FoldBounds,
+  val regions: List<SurfaceFoldRegion>,
+  val multiWindow: Boolean,
+) {
+  // adjustResize can shorten the surface without rotating the app window.
+  val windowAspectRatio: Double?
+    get() = if (window.bounds.width > 0 && window.bounds.height > 0)
+      window.bounds.width.toDouble() / window.bounds.height else null
 }
 
 /**
@@ -72,16 +85,21 @@ internal class FoldViewportOwner {
       (reported?.displayId != changedDisplayId || reported.rotation != rotation)
   }
 
-  fun regionsFor(current: FoldWindow, view: FoldBounds): List<WebFoldRegion> {
+  fun regionsFor(current: FoldWindow, view: FoldBounds): List<SurfaceFoldRegion> {
     // Never revive a tracker report after a detour through a different window or rotation.
     if (snapshot?.window != current) snapshot = null
     return snapshot?.regionsFor(current, view).orEmpty()
   }
 
+  fun frameFor(current: FoldWindow, surface: FoldBounds, multiWindow: Boolean): FoldSurfaceFrame? {
+    if (surface.width <= 0 || surface.height <= 0) return null
+    return FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)
+  }
+
   fun markReported(window: FoldWindow) { lastReportedWindow = window }
 }
 
-private fun WindowFoldFeature.inWebView(view: FoldBounds, visible: Rect): WebFoldRegion? {
+private fun WindowFoldFeature.inSurface(view: FoldBounds, visible: Rect): SurfaceFoldRegion? {
   if (!isSeparating && !fullyOccluding) return null
 
   val clipped = FoldViewportProjection.intersection(bounds.physical(), visible)
@@ -98,7 +116,7 @@ private fun WindowFoldFeature.inWebView(view: FoldBounds, visible: Rect): WebFol
   }
   if (!area && !separatingLine) return null
 
-  return WebFoldRegion(
+  return SurfaceFoldRegion(
     clipped.relativeTo(view.left, view.top).foldBounds(),
     orientation,
     isSeparating,

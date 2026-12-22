@@ -984,14 +984,14 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   /** Fold bounds and the WebView origin share window coordinates. Publish the full snapshot. */
   private fun publishFoldViewport(webView: WebView) {
-    if (!webView.isAttachedToWindow || webView.width <= 0 || webView.height <= 0) return
+    if (webView !== webViewTarget || !webView.isAttachedToWindow || webView.width <= 0 || webView.height <= 0) return
     val current = currentFoldWindow()
     val origin = IntArray(2)
     webView.getLocationInWindow(origin)
     val view = FoldBounds(origin[0], origin[1], origin[0] + webView.width, origin[1] + webView.height)
-    val projected = foldViewport.regionsFor(current, view)
+    val frame = foldViewport.frameFor(current, view, isInMultiWindowMode) ?: return
     val regions = JSONArray()
-    for (feature in projected) {
+    for (feature in frame.regions) {
       val bounds = feature.bounds
       val region = JSONObject().put("kind", feature.kind).put("x", bounds.left).put("y", bounds.top)
         .put("orientation", feature.orientation.wireValue)
@@ -1000,17 +1000,14 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
       if (feature.isFlatHinge) region.put("isFlatHinge", true)
       regions.put(region)
     }
-    val value = JSONObject().put("width", webView.width).put("height", webView.height)
+    val value = JSONObject().put("width", frame.surface.width).put("height", frame.surface.height)
       .put("reservedRegions", regions)
-      .put("multiWindow", isInMultiWindowMode)
-    // adjustResize can shorten the WebView without rotating the app window.
-    if (current.bounds.width > 0 && current.bounds.height > 0) {
-      value.put("windowAspectRatio", current.bounds.width.toDouble() / current.bounds.height)
-    }
-    foldViewport.markReported(current)
+      .put("multiWindow", frame.multiWindow)
+    frame.windowAspectRatio?.let { value.put("windowAspectRatio", it) }
+    foldViewport.markReported(frame.window)
     if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
       // Display rotation compensates the physical turn: 90 is a left turn.
-      when (current.rotation) {
+      when (frame.window.rotation) {
         Surface.ROTATION_90 -> value.put("portraitBottomSide", "right")
         Surface.ROTATION_270 -> value.put("portraitBottomSide", "left")
       }

@@ -292,6 +292,19 @@ def verify(root, overrides=None):
         and "tauri" not in android_back and "androidx" not in android_back,
         "only the current live Activity surface may deliver a committed top-frame Back result",
     )
+    fold_owner = code(KT + "FoldViewport.kt")
+    require(
+        ordered(activity, "private fun publishFoldViewport(webView: WebView)",
+                "webView !== webViewTarget || !webView.isAttachedToWindow", "currentFoldWindow()",
+                "webView.getLocationInWindow(origin)", "foldViewport.frameFor(current, view, isInMultiWindowMode) ?: return",
+                "for (feature in frame.regions)", "frame.windowAspectRatio", "foldViewport.markReported(frame.window)",
+                "val sequence = ++foldViewportSequence", "webView.evaluateJavascript(js, null)")
+        and ordered(fold_owner, "fun frameFor(", "if (surface.width <= 0 || surface.height <= 0) return null",
+                    "FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)")
+        and ordered(activity, "ViewCompat.setOnApplyWindowInsetsListener(host)", "WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()",
+                    "publishSafeArea(webView, bars, view.resources.displayMetrics.density)", "ViewCompat.onApplyWindowInsets(view, insets)"),
+        "Android Fold projection must come from the current attached surface; the original insets dispatch is separate",
+    )
     wry = code("vendor/wry/src/android/kotlin/WryActivity.kt")
     require("class MainActivity : TauriActivity()" in code(KT + "MainActivity.kt")
             and wry.count("Rust.onFirstActivityCreate()") == 1
@@ -388,6 +401,10 @@ def negative_tests(root):
          "AndroidRootBack.background(this, source, source)", "committed top-frame Back result"),
         (KT + "AndroidRootBack.kt", "sourceWindow !== activity.window.peekDecorView()?.windowToken", "false",
          "committed top-frame Back result"),
+        (KT + "MainActivity.kt", "webView !== webViewTarget || !webView.isAttachedToWindow",
+         "!webView.isAttachedToWindow", "Fold projection must come from the current attached surface"),
+        (KT + "FoldViewport.kt", "FoldSurfaceFrame(current, surface, regionsFor(current, surface), multiWindow)",
+         "FoldSurfaceFrame(current, surface, emptyList(), multiWindow)", "Fold projection must come from the current attached surface"),
         (PLATFORM_PATH, "context.dataDir", "context.filesDir", "native root must use"),
         (KT + "vpn/AndroidNativeAdmission.kt", "AndroidRuntimePaths.configRoot(context)", "context.filesDir",
          "shared root consumer"),

@@ -64,4 +64,35 @@ class FoldViewportOwnerTest {
     assertTrue(owner.regionsFor(window, view).isEmpty())
     assertFalse(owner.needsDisplayReport(displayId = 1, rotation = 0, changedDisplayId = 1))
   }
+
+  @Test fun frameRetainsWindowAspectAndSurfaceBoundsAcrossImeResize() {
+    val owner = FoldViewportOwner()
+    val landscape = window.copy(bounds = FoldBounds(120, 280, 1320, 880), rotation = 1)
+    val shortSurface = FoldBounds(20, 40, 920, 340)
+    owner.observe(landscape, listOf(first))
+    val frame = requireNotNull(owner.frameFor(landscape, shortSurface, multiWindow = true))
+    assertEquals(landscape, frame.window)
+    assertEquals(shortSurface, frame.surface)
+    assertEquals(2.0, frame.windowAspectRatio)
+    assertEquals(true, frame.multiWindow)
+    assertEquals(listOf(FoldBounds(240, 0, 264, 300)), frame.regions.map { it.bounds })
+    assertTrue(owner.needsDisplayReport(1, 1, 1))
+    owner.markReported(frame.window)
+    assertFalse(owner.needsDisplayReport(1, 1, 1))
+  }
+
+  @Test fun unpublishedOrOldWindowDoesNotReviveFeatureGeometry() {
+    val owner = FoldViewportOwner()
+    owner.observe(window, listOf(first))
+    val empty = FoldBounds(view.left, view.top, view.left, view.bottom)
+    assertEquals(null, owner.frameFor(window, empty, multiWindow = false))
+    assertEquals(1, requireNotNull(owner.frameFor(window, view, multiWindow = false)).regions.size)
+    val other = window.copy(rotation = 2)
+    assertTrue(requireNotNull(owner.frameFor(other, view, multiWindow = false)).regions.isEmpty())
+    assertTrue(requireNotNull(owner.frameFor(window, view, multiWindow = false)).regions.isEmpty())
+    val noMetrics = FoldWindow(FoldBounds(0, 0, 0, 0), null, null)
+    val frame = requireNotNull(owner.frameFor(noMetrics, view, multiWindow = false))
+    assertEquals(null, frame.windowAspectRatio)
+    assertTrue(frame.regions.isEmpty())
+  }
 }
