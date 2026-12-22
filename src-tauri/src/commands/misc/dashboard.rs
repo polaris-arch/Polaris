@@ -1,6 +1,5 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -304,32 +303,15 @@ if(g==='TEXTAREA'?!h.disabled:g==='INPUT'\
 e.preventDefault();\
 });})();";
 
-/// sing-box 官方面板资源缓存目录名（`<config_dir>/singbox-dashboard`）。核首启时若该目录为空，从
-/// `download_url` 拉 zip 解此 + 写 `.etag`；「刷新面板资源」清此目录使核下次启动重拉。对齐 上游
-/// `getSingboxDashboardDir()`（`<userData>/singbox-dashboard`，utils/paths.ts）。
-const SINGBOX_DASHBOARD_DIR: &str = "singbox-dashboard";
-
-/// 清 sing-box 面板资源缓存目录（best-effort，幂等）。抽出为纯函数便于单测喂临时目录。
-///
-/// 对齐 上游 `clearSingboxDashboardCache`（helper-handlers.ts）：`fs.rmSync(dir, {recursive, force})`——
-/// 删失败 / 目录不存在（ENOENT）均**不致命**（核启动若目录仍非空只是沿用旧资源，下次仍可重试清理），
-/// 故忽略错误。
-fn clear_singbox_dashboard_cache(dashboard_dir: &Path) {
-    let _ = std::fs::remove_dir_all(dashboard_dir);
-}
-
-/// 上游 `REFRESH_SINGBOX_DASHBOARD`：清面板资源缓存目录（核下次启动重拉）。
-///
-/// 对齐 上游 helper-handlers `REFRESH_SINGBOX_DASHBOARD`：清 `<config_dir>/singbox-dashboard` → 核下次
-/// 启动（或下次配置变更触发的 `switch_mode` 重启）重拉新 zip。**不在此触发重启**（保「不打断连接」语义）
-/// ——UI 提示用户重连 / 下次启动生效。删目录幂等，不存在不报错。
+/// 清理运行时面板资源覆盖；下次启动继续按原优先级选择面板资源。
+/// 不重启当前 Core；保留幂等、best-effort 回包。
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri IPC command owns its deserialized payload across the call"
 )]
 #[tauri::command]
 pub fn refresh_singbox_dashboard(state: State<'_, AppRuntime>) -> ApiResponse<Value> {
-    clear_singbox_dashboard_cache(&state.config().dir().join(SINGBOX_DASHBOARD_DIR));
+    crate::runtime::dashboard_assets::clear_download_override(state.config().dir());
     ApiResponse::ok(json!({ "ok": true }))
 }
 

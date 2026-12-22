@@ -23,6 +23,7 @@ pub(crate) mod core_identity;
 pub mod core_paths;
 pub(crate) mod core_version;
 pub(crate) mod core_version_probe;
+pub(crate) mod dashboard_assets;
 #[cfg(desktop)]
 mod desktop_startup;
 /// 路径型环境逃生门的信任级判定单点（`POLARIS_HELPER_PATH`）。

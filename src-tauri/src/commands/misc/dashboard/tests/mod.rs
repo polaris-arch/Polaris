@@ -1,36 +1,4 @@
 use super::*;
-use crate::test_support::TestDir;
-
-fn temp_dir(tag: &str) -> TestDir {
-    TestDir::new(&format!("polaris-misc-test-{tag}-"))
-}
-
-/// A6：清面板缓存目录须真删（变异：`clear_singbox_dashboard_cache` 退回 no-op 桩时此断言转红）。
-#[test]
-fn clear_dashboard_cache_removes_existing_dir() {
-    let root = temp_dir("dash-clear");
-    let dash = root.join(SINGBOX_DASHBOARD_DIR);
-    std::fs::create_dir_all(&dash).unwrap();
-    std::fs::write(dash.join("index.html"), b"<html></html>").unwrap();
-    std::fs::write(dash.join(".etag"), b"abc").unwrap();
-    assert!(dash.exists(), "前置：缓存目录应存在");
-
-    clear_singbox_dashboard_cache(&dash);
-
-    assert!(!dash.exists(), "清缓存后目录须被删除");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-/// A6：目录不存在时清理须幂等、不 panic（best-effort 语义，对齐 上游 `force: true`）。
-#[test]
-fn clear_dashboard_cache_missing_dir_is_noop() {
-    let root = temp_dir("dash-missing");
-    let dash = root.join(SINGBOX_DASHBOARD_DIR); // 从未创建
-    assert!(!dash.exists());
-    clear_singbox_dashboard_cache(&dash);
-    assert!(!dash.exists());
-    let _ = std::fs::remove_dir_all(&root);
-}
 
 /// 面板语言映射：繁体前缀 → zh-Hant；简体/其它 zh → zh-Hans；fa/ru 命中；缺省/未知 → en。
 #[test]

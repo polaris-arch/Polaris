@@ -319,10 +319,6 @@ pub(crate) fn ensure_core_executable(core: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// sing-box 官方面板运行时下载覆盖目录名（`<config_dir>/singbox-dashboard`）。
-/// 与 `commands/misc.rs` 的 `SINGBOX_DASHBOARD_DIR` 同名同义：「刷新面板资源」清此目录 → 核下次启动回落随包内置。
-const SINGBOX_DASHBOARD_DIR_NAME: &str = "singbox-dashboard";
-
 /// 解析 sing-box 官方面板 `services[].dashboard.path`（对齐 上游 `resolveDashboardServeDir`）。
 ///
 /// 优先级：**运行时下载覆盖**（`<config_dir>/singbox-dashboard` 含 `index.html`）→ **随包内置**
@@ -335,8 +331,7 @@ const SINGBOX_DASHBOARD_DIR_NAME: &str = "singbox-dashboard";
 /// ——根治噪音的首选路径。
 pub(crate) fn resolve_dashboard_serve_dir(config_dir: &std::path::Path) -> Option<String> {
     // 1) 运行时下载覆盖优先。
-    let override_dir = config_dir.join(SINGBOX_DASHBOARD_DIR_NAME);
-    if override_dir.join("index.html").is_file() {
+    if let Some(override_dir) = crate::runtime::dashboard_assets::ready_download_override(config_dir) {
         return Some(override_dir.to_string_lossy().into_owned());
     }
     // 2) 随包内置 resources/dashboard（非平台特定 → 借 bundle_resource_candidates 以 "dashboard" 作子目录、
