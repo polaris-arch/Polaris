@@ -3,6 +3,7 @@
 //! this file doesn't stand in for their native execution.
 
 const APP: &str = include_str!("../src/lib.rs");
+const DESKTOP_BOOT: &str = include_str!("../src/desktop_runtime_init.rs");
 const APP_RUNTIME: &str = include_str!("../src/runtime.rs");
 const SLINT_STAGE: &str = include_str!("../src/slint_desktop.rs");
 const SLINT_RUNNER: &str = include_str!("../../experiments/slint-skia/native-app/src/main.rs");
@@ -32,7 +33,7 @@ fn plugin_is_registered_before_app_runtime_and_releases_startup_gate_after_valid
         &[
             "windows_single_instance::StartupGate::acquire(&single_instance_identifier)",
             ".plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd|",
-            "let app_runtime = AppRuntime::start_admitted_desktop_product(workspace)?;",
+            "let desktop_product = desktop_runtime_permit.start_product(workspace)?;",
             ".build(ctx)",
             "windows_single_instance::verify_listener(&single_instance_identifier)",
             "drop(single_instance_startup_gate);",
@@ -59,8 +60,12 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
         &[
             "let workspace = match desktop_profile_transfer::prepare_on_start(",
             "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
-            "let app_runtime = AppRuntime::start_admitted_desktop_product(workspace)?;",
-            "desktop_runtime_permit.publish_to(app_runtime, |owner| app.manage(owner))?;",
+            "let desktop_product = desktop_runtime_permit.start_product(workspace)?;",
+            "let app_runtime = desktop_product.runtime();",
+            "let exit_cleanup = desktop_product.publish_to(|owner| app.manage(owner))?;",
+            "app.manage(exit_cleanup);",
+            "linux_session_end::install(app.handle());",
+            "deb_removal::listen(app.handle());",
         ],
     );
     let admit = between(
@@ -74,6 +79,17 @@ fn desktop_product_uses_the_admitted_root_without_granting_it_to_staging() {
             "Err(error) =>",
             "report_transfer_error(app.handle(), &error);",
             "return Ok(());",
+        ],
+    );
+    in_order(
+        DESKTOP_BOOT,
+        &[
+            "fn start_product(",
+            "self.prepare_product(",
+            "AppRuntime::start_admitted_desktop_product(workspace)",
+            "ExitCleanupState::default,",
+            "let runtime = build_runtime()?;",
+            "let exit = build_exit();",
         ],
     );
     let constructor = between(

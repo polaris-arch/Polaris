@@ -1137,7 +1137,9 @@ pub fn run() {
 
             // ── 配置根目录注入（供无 AppHandle 的自由函数取用）+ 装配运行时 ──
             #[cfg(desktop)]
-            let app_runtime = AppRuntime::start_admitted_desktop_product(workspace)?;
+            let desktop_product = desktop_runtime_permit.start_product(workspace)?;
+            #[cfg(desktop)]
+            let app_runtime = desktop_product.runtime();
             #[cfg(not(desktop))]
             let app_runtime = {
                 runtime::core_paths::init_base_dir(config_dir.clone());
@@ -1218,7 +1220,7 @@ pub fn run() {
                 });
             }
             #[cfg(desktop)]
-            desktop_runtime_permit.publish_to(app_runtime, |owner| app.manage(owner))?;
+            let exit_cleanup = desktop_product.publish_to(|owner| app.manage(owner))?;
             #[cfg(target_os = "android")]
             android_init_permit.publish_to(
                 app_runtime,
@@ -1235,7 +1237,9 @@ pub fn run() {
             // Q1-b ④：「本次退出是 app:restart 发起的」，默认 false = 真退出（照落正常退出标记）。
             app.manage(RestartState(AtomicBool::new(false)));
             // 正常退出准备可失败重试；Ready 持锁到实际退出提交，防止并发重复提交。
-            app.manage(exit_lifecycle::ExitCleanupState::default());
+            #[cfg(not(desktop))]
+            let exit_cleanup = exit_lifecycle::ExitCleanupState::default();
+            app.manage(exit_cleanup);
             #[cfg(windows)]
             windows_session_end::install(app.handle())?;
             #[cfg(target_os = "linux")]

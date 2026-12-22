@@ -1,6 +1,7 @@
 //! One desktop process assembles its application runtime only once at a time.
 //! This witness does not acquire the OS single-instance lease, admit a profile,
-//! or own the runtime, window, or startup jobs.
+//! or own the window or startup jobs. The product uses its claim to assemble
+//! one runtime and its matching exit coordinator before host registration.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -38,7 +39,63 @@ impl DesktopPublication {
     }
 }
 
-impl DesktopRuntimePermit<'_> {
+/// The only prepared product owner. While the host still needs to wire event
+/// adapters, it may borrow the runtime, but cannot publish a replacement or
+/// obtain an exit coordinator for a failed runtime installation.
+#[must_use = "publish this exact product runtime and its exit coordinator"]
+pub(crate) struct PreparedDesktopProduct<'a, R, E> {
+    permit: DesktopRuntimePermit<'a>,
+    runtime: R,
+    exit: E,
+}
+
+impl<R, E> PreparedDesktopProduct<'_, R, E> {
+    pub(crate) fn runtime(&self) -> &R {
+        &self.runtime
+    }
+
+    /// Hosts with separate typed registries install the runtime first and
+    /// receive its exit coordinator only on success. Listeners must not be
+    /// installed until both are registered.
+    pub(crate) fn publish_to(self, install: impl FnOnce(R) -> bool) -> Result<E, &'static str> {
+        self.permit.publish_to(self.runtime, install)?;
+        Ok(self.exit)
+    }
+}
+
+impl<'a> DesktopRuntimePermit<'a> {
+    #[cfg(desktop)]
+    pub(crate) fn start_product(
+        self,
+        workspace: crate::desktop_profile_transfer::AdmittedDesktopWorkspace,
+    ) -> Result<
+        PreparedDesktopProduct<
+            'a,
+            crate::runtime::AppRuntime,
+            crate::exit_lifecycle::ExitCleanupState,
+        >,
+        String,
+    > {
+        self.prepare_product(
+            || crate::runtime::AppRuntime::start_admitted_desktop_product(workspace),
+            crate::exit_lifecycle::ExitCleanupState::default,
+        )
+    }
+
+    fn prepare_product<R, E, Error>(
+        self,
+        build_runtime: impl FnOnce() -> Result<R, Error>,
+        build_exit: impl FnOnce() -> E,
+    ) -> Result<PreparedDesktopProduct<'a, R, E>, Error> {
+        let runtime = build_runtime()?;
+        let exit = build_exit();
+        Ok(PreparedDesktopProduct {
+            permit: self,
+            runtime,
+            exit,
+        })
+    }
+
     /// Move the admitted owner into the selected product host while the
     /// assembly claim is still active. No caller-supplied success receipt.
     ///
@@ -166,6 +223,73 @@ mod tests {
         assert!(process.claim().is_err());
         // A separate process has its own registry; this is not an OS lease.
         assert!(DesktopPublication::new().claim().is_ok());
+    }
+
+    #[test]
+    fn product_boot_binds_one_exit_coordinator_to_the_published_runtime() {
+        use std::cell::Cell;
+
+        let process = DesktopPublication::new();
+        let phase = Cell::new(0);
+        let expected_runtime = Arc::new(());
+        let expected_exit = Arc::new(());
+        let prepared = process
+            .claim()
+            .unwrap()
+            .prepare_product(
+                || {
+                    assert_eq!(phase.replace(1), 0);
+                    assert!(process.claim().is_err());
+                    Ok::<_, ()>(expected_runtime.clone())
+                },
+                || {
+                    assert_eq!(phase.replace(2), 1);
+                    assert!(process.claim().is_err());
+                    expected_exit.clone()
+                },
+            )
+            .unwrap();
+        assert!(Arc::ptr_eq(prepared.runtime(), &expected_runtime));
+        let received_exit = prepared
+            .publish_to(|received_runtime| {
+                assert_eq!(phase.replace(3), 2);
+                assert!(Arc::ptr_eq(&received_runtime, &expected_runtime));
+                assert!(process.claim().is_err());
+                true
+            })
+            .unwrap();
+        assert!(Arc::ptr_eq(&received_exit, &expected_exit));
+        assert_eq!(phase.get(), 3);
+        assert!(process.claim().is_err());
+    }
+
+    #[test]
+    fn failed_product_construction_never_creates_exit_state() {
+        let process = DesktopPublication::new();
+        let boot = process
+            .claim()
+            .unwrap()
+            .prepare_product(|| Err::<(), _>("runtime failed"), || panic!("no exit owner"));
+        assert!(matches!(boot, Err("runtime failed")));
+        assert!(process.claim().is_ok());
+    }
+
+    #[test]
+    fn refused_product_runtime_never_exposes_its_exit_state() {
+        let process = DesktopPublication::new();
+        let exit = Arc::new(());
+        let weak_exit = Arc::downgrade(&exit);
+        let boot = process
+            .claim()
+            .unwrap()
+            .prepare_product(|| Ok::<_, ()>(()), || exit)
+            .unwrap();
+        assert_eq!(
+            boot.publish_to(|()| false),
+            Err("desktop application runtime is already managed")
+        );
+        assert!(weak_exit.upgrade().is_none());
+        assert!(process.claim().is_err());
     }
 
     #[test]

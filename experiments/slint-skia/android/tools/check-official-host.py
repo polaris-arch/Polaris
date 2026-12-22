@@ -106,9 +106,8 @@ def verify(root, overrides=None):
     # android nor ios. Exempt exactly the desktop-custody constructor under
     # that predicate; count every other call, including any in a shared path.
     desktop_ctor = re.search(
-        r"#\[cfg\(desktop\)\]\s*let app_runtime = workspace\.start_runtime\(\|root\| \{\s*"
-        r"runtime::core_paths::init_base_dir\(root\.clone\(\)\);\s*"
-        r"AppRuntime::new\(root\)\s*\}\)\?;",
+        r"#\[cfg\(desktop\)\]\s*let desktop_product = desktop_runtime_permit\.start_product\(workspace\)\?;"
+        r"\s*#\[cfg\(desktop\)\]\s*let app_runtime = desktop_product\.runtime\(\);",
         owner,
     )
     require(desktop_ctor is not None, "desktop custody AppRuntime must stay desktop-only")
@@ -178,7 +177,7 @@ def verify(root, overrides=None):
         owner,
     )
     desktop_publish = re.search(
-        r"#\[cfg\(desktop\)\]\s*desktop_runtime_permit\.publish_to\(app_runtime, \|owner\| app\.manage\(owner\)\)\?;",
+        r"#\[cfg\(desktop\)\]\s*let exit_cleanup = desktop_product\.publish_to\(\|owner\| app\.manage\(owner\)\)\?;",
         owner,
     )
     mobile_publish = re.search(
@@ -190,7 +189,11 @@ def verify(root, overrides=None):
         and desktop_claim is not None and desktop_publish is not None and mobile_publish is not None
         and ordered(owner, "let config_dir = workspace.root().to_path_buf();",
                     desktop_claim.group(), desktop_ctor.group(), desktop_publish.group(),
-                    mobile_publish.group(), "scheduler.start(app.handle().clone())")
+                    mobile_publish.group(), "app.manage(exit_cleanup);", "scheduler.start(app.handle().clone())")
+        and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn start_product(",
+                    "AppRuntime::start_admitted_desktop_product(workspace)", "ExitCleanupState::default,")
+        and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn publish_to(self",
+                    "self.permit.publish_to(self.runtime, install)?;", "Ok(self.exit)")
         and ordered(code("src-tauri/src/desktop_runtime_init.rs"), "fn publish_to<T>",
                     "let installed = install(owner);", "self.publish(());", "if installed"),
         "desktop process claim follows workspace admission and uses the actual publisher receipt",
@@ -293,8 +296,8 @@ def negative_tests(root):
          "one official AppRuntime"),
         (LIB, "runtime::core_paths::init_base_dir(config_dir.clone());", "",
          "non-desktop AppRuntime binding"),
-        (LIB, "#[cfg(desktop)]\n            let app_runtime = workspace.start_runtime",
-         '#[cfg(any(desktop, target_os = "android"))]\n            let app_runtime = workspace.start_runtime',
+        (LIB, "#[cfg(desktop)]\n            let desktop_product = desktop_runtime_permit.start_product",
+         '#[cfg(any(desktop, target_os = "android"))]\n            let desktop_product = desktop_runtime_permit.start_product',
          "desktop custody AppRuntime must stay desktop-only"),
         (LIB, "#[cfg(not(desktop))]\n            let app_runtime = {",
          "            let app_runtime = {", "non-desktop AppRuntime binding"),
@@ -335,8 +338,8 @@ def negative_tests(root):
         (LIB, "let desktop_runtime_permit = desktop_runtime_init::claim()?;",
          "let desktop_runtime_permit = bypass_process_claim()?;",
          "desktop process claim follows workspace admission"),
-        (LIB, "desktop_runtime_permit.publish_to(app_runtime, |owner| app.manage(owner))?;",
-         "desktop_runtime_permit.publish_to(app_runtime, |_owner| true)?;",
+        (LIB, "desktop_product.publish_to(|owner| app.manage(owner))?;",
+         "desktop_product.publish_to(|_owner| true)?;",
          "desktop process claim follows workspace admission"),
         (LIB, '#[cfg(all(not(desktop), not(target_os = "android")))]\n            let _ = app.manage(app_runtime);',
          "let _ = app.manage(app_runtime);", "desktop process claim follows workspace admission"),
