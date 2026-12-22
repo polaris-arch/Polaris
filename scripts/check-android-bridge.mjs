@@ -2036,14 +2036,15 @@ a14SelfCheck();
       !/fun assemble\(\)\s*\{\s*try\s*\{\s*productManifest\.inputStream\(\)\.use\(AndroidProductManifest::requireLegacyLauncher\)/.test(task) ||
       !manifestInput.includes('"android.app.lib_name", "android.app.func_name"') ||
       !compact(manifestInput).includes('singleOrNull{it.android("name")==".MainActivity"}') ||
-      !task.includes('commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)') ||
-      !compact(task).includes('valexports=AndroidProductLibrary.inspectInitialExports(symbols.toString())if(exports.missing.isNotEmpty()){throwGradleException(') ||
+      !task.includes('commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "--extern-only", "--format=posix", library)') ||
+      !compact(task).includes('AndroidProductLibrary.inspectInitialExports(symbols.toString())') ||
+      !compact(task).includes('if(exports.missingTextEntries.isNotEmpty()){throwGradleException(') ||
       !compact(task).includes('if(exports.hasNativeActivityEntry){throwGradleException(') ||
       !compact(library).includes('privatevalrequiredInitialExports=listOf(' +
         '"Java_app_tauri_plugin_PluginManager_handlePluginResponse",' + entries +
         '"Java_com_polaris2_app_PolarisTls_initPlatformVerifier",' +
         '"Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",)') ||
-      !compact(library).includes('returnInitialExports(missing=requiredInitialExports.filterNot(exports::contains),hasNativeActivityEntry="ANativeActivity_onCreate"inexports,)') ||
+      !compact(library).includes('returnInitialExports(missingTextEntries=requiredInitialExports.filter{exportKinds[it]!=listOf("T")},hasNativeActivityEntry="ANativeActivity_onCreate"inexportKinds,)') ||
       !wry.includes('Rust.onCreate(this)') ||
       !wryKeep.includes('-keep class {{package-unescaped}}.* {\n  native <methods>;') ||
       !gradle.includes('file("src/main/java/com/polaris2/app/generated/proguard-wry.pro")') ||

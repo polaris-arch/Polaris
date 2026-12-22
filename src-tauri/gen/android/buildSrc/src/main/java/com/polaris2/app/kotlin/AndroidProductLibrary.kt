@@ -30,14 +30,20 @@ internal object AndroidProductLibrary {
         "Java_com_polaris2_app_AndroidUiProcessBootstrap_registerConfigRoot",
     )
 
-    data class InitialExports(val missing: List<String>, val hasNativeActivityEntry: Boolean)
+    data class InitialExports(val missingTextEntries: List<String>, val hasNativeActivityEntry: Boolean)
 
-    /** Parse only the exact defined dynamic names from the existing library scan. */
+    private val posixSymbol = Regex("""^(\S+)\s+([A-Za-z?])(?:\s+[0-9A-Fa-f]+){1,2}$""")
+
+    /** Inspect the exact defined, external dynamic symbols of the reused library. */
     fun inspectInitialExports(definedSymbols: String): InitialExports {
-        val exports = definedSymbols.lineSequence().toSet()
+        val exportKinds = definedSymbols.lineSequence().map(String::trim).filter(String::isNotEmpty)
+            .map { row ->
+                val fields = requireNotNull(posixSymbol.matchEntire(row)) { "Malformed POSIX dynamic symbol row" }
+                fields.groupValues[1] to fields.groupValues[2]
+            }.groupBy({ it.first }, { it.second })
         return InitialExports(
-            missing = requiredInitialExports.filterNot(exports::contains),
-            hasNativeActivityEntry = "ANativeActivity_onCreate" in exports,
+            missingTextEntries = requiredInitialExports.filter { exportKinds[it] != listOf("T") },
+            hasNativeActivityEntry = "ANativeActivity_onCreate" in exportKinds,
         )
     }
 }

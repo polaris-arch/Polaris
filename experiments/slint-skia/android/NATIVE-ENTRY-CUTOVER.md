@@ -82,11 +82,12 @@
   这个真实装配点调用。不能从 Kotlin 的 resume/pause、实验 `android_main`
   或额外 JNI 调用启动一个 Runtime。
 - 正式 `RustPlugin.kt` 仍按既有 ABI/profile 选择首个已暂存 so。首个 ABI 的
-  `BuildTask.kt::assemble` 只用原来一次 NDK `llvm-nm -D --defined-only -j`，
+  `BuildTask.kt::assemble` 只用原来一次 NDK `llvm-nm -D --defined-only --extern-only --format=posix`，
   通过 `AndroidProductLibrary` 检查这一个 `libpolaris_lib.so` 同时导出旧
   `Java_app_tauri_plugin_PluginManager_handlePluginResponse`、WryActivity 实际调用的
   `Java_com_polaris2_app_Rust_{onCreate,onFirstActivityCreate,onFirstActivityCreateWry}`
-  和下面两个早期 Application JNI。仅有 CLI marker 与两个 Application JNI，
+  和下面两个早期 Application JNI。六项都必须恰好是全局已定义的代码符号（`T`），
+  同名数据、弱符号或静态表里的记录不算。仅有 CLI marker 与两个 Application JNI，
   但缺实际 attach、产品启动或 WebView 启动导出的库不能进入复用；
   即使六个旧符号齐全，含有精确定义的 `ANativeActivity_onCreate` 导出也拒绝，
   避免旧构建接收混合入口库。只约束此显式复用点，不声明其他 ABI 或产物已经验收，

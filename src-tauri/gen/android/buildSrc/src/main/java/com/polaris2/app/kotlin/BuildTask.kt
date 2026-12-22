@@ -57,12 +57,16 @@ abstract class BuildTask : DefaultTask() {
         initialLibrary?.let { library ->
             val symbols = ByteArrayOutputStream()
             execOperations.exec {
-                commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "-j", library)
+                commandLine(ndkTool(File(ndkHome.get()), "llvm-nm"), "-D", "--defined-only", "--extern-only", "--format=posix", library)
                 standardOutput = symbols
             }.assertNormalExitValue()
-            val exports = AndroidProductLibrary.inspectInitialExports(symbols.toString())
-            if (exports.missing.isNotEmpty()) {
-                throw GradleException("Android initial Rust library $library is missing defined JNI exports: ${exports.missing.joinToString()}")
+            val exports = try {
+                AndroidProductLibrary.inspectInitialExports(symbols.toString())
+            } catch (failure: IllegalArgumentException) {
+                throw GradleException("Android initial Rust library $library has unreadable dynamic symbols", failure)
+            }
+            if (exports.missingTextEntries.isNotEmpty()) {
+                throw GradleException("Android initial Rust library $library is missing defined JNI text entries: ${exports.missingTextEntries.joinToString()}")
             }
             if (exports.hasNativeActivityEntry) {
                 throw GradleException("Android initial Rust library $library exports ANativeActivity_onCreate while the official host is still Tauri")
