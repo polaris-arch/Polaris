@@ -403,21 +403,18 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
    * 字号没有等价的系统回调可借（`Configuration` 变化不经过 inset 通道），只能自己拿着。
    */
   private var webViewTarget: WebView? = null
-  private var foldViewportSnapshot: FoldViewportSnapshot? = null
+  private val foldViewport = FoldViewportOwner()
   private var foldViewportScript: ScriptHandler? = null
   private var foldViewportSequence = 0L
-  private var lastPublishedFoldWindow: FoldWindow? = null
   private val viewportDisplayListener = object : DisplayManager.DisplayListener {
     override fun onDisplayAdded(displayId: Int) = Unit
     override fun onDisplayRemoved(displayId: Int) = Unit
     override fun onDisplayChanged(displayId: Int) {
       val webView = webViewTarget ?: return
       val display = webView.display ?: return
-      val reported = lastPublishedFoldWindow
-      // A 180-degree turn can leave the view bounds and insets unchanged.
-      if (display.displayId == displayId &&
-        (reported?.displayId != displayId || reported.rotation != display.rotation)
-      ) publishFoldViewport(webView)
+      if (foldViewport.needsDisplayReport(display.displayId, display.rotation, displayId)) {
+        publishFoldViewport(webView)
+      }
     }
   }
   private val foldLayoutListener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -528,11 +525,11 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
                 feature.state == FoldingFeature.State.FLAT,
               )
             }
-            foldViewportSnapshot = FoldViewportSnapshot(currentFoldWindow(), features)
+            foldViewport.observe(currentFoldWindow(), features)
             webViewTarget?.let { publishFoldViewport(it) }
           }
         } finally {
-          foldViewportSnapshot = null
+          foldViewport.dropObservation()
           webViewTarget?.let { publishFoldViewport(it) }
         }
       }
@@ -566,8 +563,8 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     webViewTarget?.removeOnLayoutChangeListener(foldLayoutListener)
     foldViewportScript?.remove()
     foldViewportScript = null
-    foldViewportSnapshot = null
-    lastPublishedFoldWindow = null
+    foldViewport.dropObservation()
+    foldViewport.resetReportedWindow()
     webViewTarget = null
     super.onDestroy()
   }
@@ -650,7 +647,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
 
   override fun onWebViewCreate(webView: WebView) {
     showLaunchBrand(webView)
-    if (webViewTarget !== webView) lastPublishedFoldWindow = null
+    if (webViewTarget !== webView) foldViewport.resetReportedWindow()
     val host = insetHost()
     insetTarget = host
     webViewTarget?.removeOnLayoutChangeListener(foldLayoutListener)
@@ -1024,10 +1021,9 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     val origin = IntArray(2)
     webView.getLocationInWindow(origin)
     val view = FoldBounds(origin[0], origin[1], origin[0] + webView.width, origin[1] + webView.height)
-    // Retire geometry from the old window even if a later resize returns to its original rectangle.
-    if (foldViewportSnapshot?.window != current) foldViewportSnapshot = null
+    val projected = foldViewport.regionsFor(current, view)
     val regions = JSONArray()
-    for (feature in foldViewportSnapshot?.regionsFor(current, view).orEmpty()) {
+    for (feature in projected) {
       val bounds = feature.bounds
       val region = JSONObject().put("kind", feature.kind).put("x", bounds.left).put("y", bounds.top)
         .put("orientation", feature.orientation.wireValue)
@@ -1043,7 +1039,7 @@ class MainActivity : TauriActivity(), WifiScenePermissionHost, BackupPickerHost,
     if (current.bounds.width > 0 && current.bounds.height > 0) {
       value.put("windowAspectRatio", current.bounds.width.toDouble() / current.bounds.height)
     }
-    lastPublishedFoldWindow = current
+    foldViewport.markReported(current)
     if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
       // Display rotation compensates the physical turn: 90 is a left turn.
       when (current.rotation) {

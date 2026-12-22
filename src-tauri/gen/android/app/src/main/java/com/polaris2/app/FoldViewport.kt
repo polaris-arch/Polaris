@@ -49,6 +49,38 @@ internal data class FoldViewportSnapshot(val window: FoldWindow, val features: L
   }
 }
 
+/**
+ * One activity's window-coordinate observations, independent of its renderer.
+ * The window's main-thread callbacks own all reads and mutations.
+ */
+internal class FoldViewportOwner {
+  private var snapshot: FoldViewportSnapshot? = null
+  private var lastReportedWindow: FoldWindow? = null
+
+  fun observe(window: FoldWindow, features: List<WindowFoldFeature>) {
+    snapshot = FoldViewportSnapshot(window, features)
+  }
+
+  fun dropObservation() { snapshot = null }
+
+  fun resetReportedWindow() { lastReportedWindow = null }
+
+  fun needsDisplayReport(displayId: Int, rotation: Int, changedDisplayId: Int): Boolean {
+    val reported = lastReportedWindow
+    // A 180-degree turn can leave both the view bounds and insets unchanged.
+    return displayId == changedDisplayId &&
+      (reported?.displayId != changedDisplayId || reported.rotation != rotation)
+  }
+
+  fun regionsFor(current: FoldWindow, view: FoldBounds): List<WebFoldRegion> {
+    // Never revive a tracker report after a detour through a different window or rotation.
+    if (snapshot?.window != current) snapshot = null
+    return snapshot?.regionsFor(current, view).orEmpty()
+  }
+
+  fun markReported(window: FoldWindow) { lastReportedWindow = window }
+}
+
 private fun WindowFoldFeature.inWebView(view: FoldBounds, visible: Rect): WebFoldRegion? {
   if (!isSeparating && !fullyOccluding) return null
 
